@@ -5,6 +5,8 @@ import '@genoffice/host/process-global'
 import {
   convertPdfToDocx,
   convertPdfToDocxParallel,
+  convertPdfToPptx,
+  convertPdfToXlsx,
   localRangeWorker,
   openPdfDocument,
   PdfRangeSession,
@@ -82,9 +84,19 @@ function rangeWorkers(
   return workers
 }
 
-serveOneShot<PdfImportRequest, PdfImportResult>(async ({ bytes, maxPages }, progress) => {
+serveOneShot<PdfImportRequest, PdfImportResult>(async ({ bytes, maxPages, format }, progress) => {
   const pdfium = await loadPdfium()
   const pdf = new Uint8Array(bytes)
+  // a deck or a workbook (the PDF editor's Convert menu) on this worker alone
+  if (format === 'pptx' || format === 'xlsx') {
+    const options = { pdfium, maxPages, onProgress: progress }
+    const out =
+      format === 'pptx'
+        ? (await convertPdfToPptx(pdf, options)).pptx
+        : (await convertPdfToXlsx(pdf, options)).xlsx
+    const file = ownBuffer(out)
+    return { value: { file, pages: 0 }, transfer: [file] }
+  }
   const count = rangeWorkerCount(pdfium, pdf)
   const result =
     count > 1
@@ -92,6 +104,6 @@ serveOneShot<PdfImportRequest, PdfImportResult>(async ({ bytes, maxPages }, prog
           onProgress: progress,
         })
       : await convertPdfToDocx(pdf, { pdfium, maxPages, onProgress: progress })
-  const docx = ownBuffer(result.docx)
-  return { value: { docx, pages: result.pages }, transfer: [docx] }
+  const file = ownBuffer(result.docx)
+  return { value: { file, pages: result.pages }, transfer: [file] }
 })

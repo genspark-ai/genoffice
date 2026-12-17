@@ -1,0 +1,41 @@
+{
+  "name": "@genoffice/pdf",
+  "version": "0.1.0",
+  "license": "Apache-2.0",
+  "private": true,
+  "description": "PDF editor for the browser: PDF.js render and text layer, PDFium and pdf-lib edits; Word opens PDFs in it",
+  "exports": {
+    "./embed": "./src/shared/embed.ts"
+  },
+  "scripts": {
+    "dev": "vite --config vite.renderer.config.ts",
+    "build": "vite build --config vite.renderer.config.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@embedpdf/pdfium": "^2.15.1",
+    "@genoffice/font-metrics": "*",
+    "@genoffice/host": "*",
+    "@genoffice/i18n": "*",
+    "@genoffice/pdf2docx": "*",
+    "@genoffice/ui": "*",
+    "harfbuzzjs": "^0.10.3",
+    "node-forge": "^1.4.4",
+    "pdf-lib": "^1.17.1",
+    "pdfjs-dist": "^6.2.108"
+  },
+  "devDependencies": {
+    "@types/node-forge": "^1.3.14",
+    "@types/react": "^19.2.14",
+    "@types/react-dom": "^19.2.3",
+    "@vitejs/plugin-react": "^5.0.4",
+    "jsdom": "^28.0.0",
+    "react": "^19.2.4",
+    "react-dom": "^19.2.4",
+    "typescript": "^5.9.3",
+    "vite": "^7.3.7",
+    "vitest": "^4.1.12"
+  },
+  "author": "GenOffice"
+}

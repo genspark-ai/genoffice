@@ -20895,3 +20895,18 @@ span[data-ea-brackets='curly']::after {
 .modal-customize-keyboard .ck-reset {
   margin-inline-end: auto;
 }
+
+/* a PDF open over Word: the PDF editor, framed full-window (browser/pdf-view.ts) */
+.pdf-view {
+  position: fixed;
+  inset: 0;
+  z-index: 10000;
+  background: var(--surface);
+}
+
+.pdf-view-frame {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+}

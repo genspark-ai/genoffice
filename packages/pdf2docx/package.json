@@ -4,9 +4,10 @@
   "license": "Apache-2.0",
   "private": true,
   "type": "module",
-  "description": "local PDF → DOCX conversion in the browser: PDFium (wasm) char-level extraction, pure-geometry layout analysis, docx-engine rebuild",
+  "description": "local PDF \u2192 DOCX conversion in the browser: PDFium (wasm) char-level extraction, pure-geometry layout analysis, docx-engine rebuild",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./png": "./src/extract/png.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",

@@ -39,6 +39,7 @@
   "dependencies": {
     "@genoffice/font-metrics": "*",
     "@genoffice/host": "*",
+    "@genoffice/pdf": "*",
     "@genoffice/pdf2docx": "*",
     "@genoffice/pptx-render": "*",
     "@genoffice/redact": "*",

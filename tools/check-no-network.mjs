@@ -19,7 +19,7 @@ import { join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const ROOT = join(fileURLToPath(import.meta.url), '../..')
-const APPS = ['docs', 'sheets', 'slides']
+const APPS = ['docs', 'sheets', 'slides', 'pdf']
 
 /** files allowed to call a network API, and why */
 const NETWORK_ALLOW = new Map([
@@ -30,6 +30,8 @@ const NETWORK_ALLOW = new Map([
   ['apps/docs/src/renderer/editor/graphics-fill.ts', 'blob: picture bytes'],
   ['apps/docs/src/renderer/editor/picture-bytes.ts', 'blob: picture bytes'],
   ['apps/docs/src/renderer/reduce-pictures.ts', 'blob: picture bytes'],
+  ['apps/pdf/src/browser/backend.ts', 'bundled fonts'],
+  ['apps/pdf/src/main/wasm-path.ts', 'the bundled PDFium and HarfBuzz wasm'],
   ['apps/sheets/src/worker/worker.ts', 'the bundled xlsx-engine wasm'],
   [
     'apps/desktop/src/main/index.ts',

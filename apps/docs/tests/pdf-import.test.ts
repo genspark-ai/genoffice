@@ -52,7 +52,7 @@ describe('convertPdfToDocxInWorker', () => {
     const docx = new Uint8Array([0x50, 0x4b, 3, 4])
     const { factory, state } = fakeWorker(() => ({
       ok: true,
-      value: { docx: docx.slice().buffer, pages: 1 },
+      value: { file: docx.slice().buffer, pages: 1 },
     }))
     const input = pdfBytes()
     const out = await convertPdfToDocxInWorker(input, factory)
@@ -113,7 +113,7 @@ describe('convertPdfToDocxInWorker', () => {
             worker.onmessage?.({ data: { progress: { done: 'x', total: 4 } } } as MessageEvent)
             worker.onmessage?.({ data: { progress: { done: 4, total: 4 } } } as MessageEvent)
             worker.onmessage?.({
-              data: { ok: true, value: { docx: docx.slice().buffer, pages: 2 } },
+              data: { ok: true, value: { file: docx.slice().buffer, pages: 2 } },
             } as MessageEvent)
           })
         },

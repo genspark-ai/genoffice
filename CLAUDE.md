@@ -48,6 +48,11 @@ system mode).
 - Slides' `src/main` and `src/preload` run in the page, against the in-page
   Electron stand-in `apps/slides/src/browser/electron.ts`; import Electron
   APIs from there, never from `electron`, and mock that module in tests.
+- The PDF editor (`apps/pdf`) runs in the page the same way, against
+  `apps/pdf/src/browser/electron.ts`. Word shows it in a same-origin frame
+  (`dist/pdf`, built by Docs' `vite-pdf-editor.ts`); the frame reaches the
+  host through `@genoffice/host/frame`, and asks Word to close it or convert
+  the PDF with the messages in `@genoffice/pdf/embed`.
 - Opening, saving and exporting documents go through `getHost()` from
   `@genoffice/host` (never a hand-rolled download or file picker), so the
   Foundry host sees every save.

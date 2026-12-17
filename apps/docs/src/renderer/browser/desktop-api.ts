@@ -37,7 +37,9 @@ import { MENU_STRINGS, type MenuStringKey } from '../menu-bar/menu-strings'
 import { t } from '../i18n/locale'
 import { promptName } from '@genoffice/ui/message-box'
 import { MEASUREMENT_UNIT_PREF, measurementUnitState } from '@genoffice/ui/measurement'
+import { openPdfView } from './pdf-view'
 import {
+  convertPdfInWorker,
   convertPdfToDocxInWorker,
   PDF_IMPORT_MAX_BYTES,
   PDF_IMPORT_MAX_PAGES,
@@ -211,6 +213,11 @@ async function toOpenResult(
   extra: Partial<OpenFileResult> = {},
 ): Promise<OpenDocxResult> {
   const kind = docImportKindForPath(doc.name)
+  if (kind === 'pdf') {
+    // a PDF opens in the PDF editor and stays a PDF (Edit in Word converts it)
+    openPdfView(doc, pdfViewDeps)
+    return null
+  }
   if (kind) {
     let docx: Uint8Array
     try {
@@ -257,6 +264,45 @@ async function toOpenResult(
     hash: hashOf(doc.bytes),
     ...extra,
   }
+}
+
+const PPTX_MIME = 'application/vnd.openxmlformats-officedocument.presentationml.presentation'
+const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+
+const pdfViewDeps = {
+  host,
+  theme: () => getUiTheme(),
+  watchTheme: (listener: (theme: string) => void) => watchPref<string>(PREF.theme, listener),
+  async openAsWord(name: string, pdf: Uint8Array): Promise<void> {
+    let docx: Uint8Array
+    try {
+      docx = await convertLegacy('pdf', pdf)
+    } catch (error) {
+      window.alert(importFailureMessage(name, error))
+      return
+    }
+    openDocx.emit({
+      path: '',
+      name: withDocxExtension(name),
+      dataUrl: bytesUrl(docx),
+      hash: hashOf(docx),
+      unsaved: true,
+    })
+  },
+  async exportConverted(name: string, pdf: Uint8Array, format: 'pptx' | 'xlsx'): Promise<void> {
+    let bytes: Uint8Array
+    try {
+      bytes = await convertPdfInWorker(pdf, format)
+    } catch (error) {
+      window.alert(importFailureMessage(name, error))
+      return
+    }
+    await host().exportFile({
+      name: name.replace(/\.pdf$/i, '') + `.${format}`,
+      bytes,
+      mime: format === 'pptx' ? PPTX_MIME : XLSX_MIME,
+    })
+  },
 }
 
 /** what the user is told when an imported file cannot be converted */

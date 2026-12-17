@@ -22,14 +22,20 @@ export const PDF_IMPORT_MAX_PAGES = 1000
 /** a conversion still running after this long is stopped */
 export const PDF_IMPORT_TIMEOUT_MS = 10 * 60 * 1000
 
+/** what a PDF converts to: a Word document (the import), a deck or a workbook */
+export type PdfConvertTarget = 'docx' | 'pptx' | 'xlsx'
+
 export interface PdfImportRequest {
   bytes: ArrayBuffer
   maxPages: number
+  /** absent: docx */
+  format?: PdfConvertTarget
 }
 
 /** what the worker gives back for a PDF it converted */
 export interface PdfImportResult {
-  docx: ArrayBuffer
+  /** the converted file, in the requested format */
+  file: ArrayBuffer
   pages: number
 }
 
@@ -52,11 +58,22 @@ const defaultWorker: PdfImportWorkerFactory = () =>
   new Worker(new URL('./pdf-import-worker.ts', import.meta.url), { type: 'module' })
 
 /** convert PDF bytes to .docx bytes; failures throw PdfImportError */
-export async function convertPdfToDocxInWorker(
+export function convertPdfToDocxInWorker(
   bytes: Uint8Array,
   createWorker: PdfImportWorkerFactory = defaultWorker,
   timeoutMs = PDF_IMPORT_TIMEOUT_MS,
   /** how far the conversion has got (see ConvertOptions.onProgress) */
+  onProgress?: (progress: OneShotProgress) => void,
+): Promise<Uint8Array> {
+  return convertPdfInWorker(bytes, 'docx', createWorker, timeoutMs, onProgress)
+}
+
+/** convert PDF bytes to a .docx, .pptx or .xlsx; failures throw PdfImportError */
+export async function convertPdfInWorker(
+  bytes: Uint8Array,
+  format: PdfConvertTarget,
+  createWorker: PdfImportWorkerFactory = defaultWorker,
+  timeoutMs = PDF_IMPORT_TIMEOUT_MS,
   onProgress?: (progress: OneShotProgress) => void,
 ): Promise<Uint8Array> {
   if (bytes.byteLength > PDF_IMPORT_MAX_BYTES) {
@@ -70,13 +87,13 @@ export async function convertPdfToDocxInWorker(
   try {
     const result = await runInOneShotWorker<PdfImportResult>({
       createWorker,
-      request: { bytes: copy, maxPages: PDF_IMPORT_MAX_PAGES } satisfies PdfImportRequest,
+      request: { bytes: copy, maxPages: PDF_IMPORT_MAX_PAGES, format } satisfies PdfImportRequest,
       transfer: [copy],
       timeoutMs,
       what: 'PDF conversion',
       onProgress,
     })
-    return new Uint8Array(result.docx)
+    return new Uint8Array(result.file)
   } catch (error) {
     if (!(error instanceof OneShotWorkerError)) throw error
     // the converter's own refusals (password, too many pages, not a PDF) keep their code

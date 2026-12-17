@@ -25,6 +25,7 @@
     "src",
     "tests",
     "vite.renderer.config.ts",
+    "vite-pdf-editor.ts",
     "vitest.config.ts",
     "../../packages/pdf2docx/src/bidi-js.d.ts"
   ]

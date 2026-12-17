@@ -17,7 +17,8 @@
     "./process-global": "./src/node-shims/process-global.ts",
     "./vite-browser": "./vite-browser.ts",
     "./memfs": "./src/node-shims/memfs.ts",
-    "./one-shot-worker": "./src/one-shot-worker.ts"
+    "./one-shot-worker": "./src/one-shot-worker.ts",
+    "./frame": "./src/frame.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
