@@ -1,3 +1,4 @@
+import type { CreateDocumentRequest, CreateDocumentResult } from './create-document'
 import type { AiPanelPrefs, ThemeColorPick, ThemePaletteCell } from '@genoffice/ui'
 /**
  * slides main-process <-> renderer IPC contract (Phase 3: open/save/edit, AI not included yet).
@@ -903,6 +904,13 @@ export interface AnimationItem {
   sourceId: string
   /** the target is a member of this top-level group, at any depth (`sourceId` is the member's id) */
   groupId?: string
+  /**
+   * The effect plays on these shapes of the diagram `sourceId` is, not on the whole of it
+   * (filled by the main process from the kept effect; none for a part with no shape)
+   */
+  partIds?: string[]
+  /** The sound the effect plays as it starts: its relationship id on the slide (filled by the main process) */
+  sound?: string
   /** Target element display name (shown in the animation pane, filled by the main process) */
   targetName: string
   effect: AnimEffectKind
@@ -2874,6 +2882,8 @@ export interface SlidesApi {
   getLinkedDeckSlides: () => Promise<RenderSlide[] | null>
   /** the slide's transition sound as a data URL for the show; null when it has none */
   getTransitionSoundUrl: (slideIndex: number) => Promise<string | null>
+  /** The sound an effect of the slide plays, by its relationship id, as a data URL */
+  getEffectSoundUrl: (slideIndex: number, rId: string) => Promise<string | null>
   /** Give every other slide the transition, direction, duration and advance settings of one slide, in one undo step; false when no slide was changed */
   applyTransitionToAll: (slideIndex: number) => Promise<boolean>
   getShowTiming: (slideIndex: number) => Promise<ShowTiming>
@@ -3142,6 +3152,8 @@ export interface SlidesApi {
       layout?: LayoutSkeleton
     },
   ) => Promise<{ ok: boolean; error?: string }>
+  /** AI create_document: a new standalone file in the default save folder, opened in a new tab */
+  createDocument: (request: CreateDocumentRequest) => Promise<CreateDocumentResult>
   /** List saved Style templates */
   listStyleTemplates: () => Promise<Array<{ name: string; topic: string; createdAt: string }>>
   /** Load a given Style template's content */

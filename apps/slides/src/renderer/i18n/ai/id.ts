@@ -32,7 +32,7 @@ export const id = {
   aiSwitchModel: 'Ganti model AI',
   aiNewChat: 'Obrolan baru',
   aiCollapsePanel: 'Ciutkan panel',
-  aiHistorySep: '—— percakapan sebelumnya ——',
+  aiHistorySep: 'percakapan sebelumnya',
   aiEmptyTitle: 'Biarkan AI menyempurnakan slide Anda',
   aiEmptyBody1: 'Berikan instruksi atau langsung ajukan pertanyaan;',
   aiEmptyBody2:
@@ -95,6 +95,8 @@ export const id = {
   aiSend: 'Kirim',
   aiSnapshotsTitle: 'Snapshot versi',
   aiRollback: 'Kembalikan',
+  aiRolledBack: 'Perubahan dikembalikan',
+  aiRollbackUndo: 'Terapkan lagi',
   aiStarterPolishTitle: 'Perbaiki judul dan teks slide ini',
   aiStarterTighten: 'Buat poin-poin slide ini lebih ringkas',
   aiStarterProofread: 'Periksa salah ketik di seluruh presentasi dan perbaiki',
@@ -202,6 +204,7 @@ export const id = {
   aiFailChartEdit: 'Edit bagan',
   aiFailSaveTemplate: 'Simpan templat gaya',
   aiFailListTemplates: 'Daftar templat gaya',
+  aiFailCreateDocument: 'Buat dokumen baru',
   aiSumReadSlide: 'Baca slide {n}',
   aiSumScriptNoop: 'Edit skrip (slide {n}, tanpa perubahan)',
   aiSumScript: 'Edit skrip di slide {n} ({count} operasi)',
@@ -222,4 +225,5 @@ export const id = {
   aiSumSaveTemplate: 'Menyimpan templat gaya "{name}"',
   aiSumTemplatesEmpty: 'Daftar templat gaya (kosong)',
   aiSumListTemplates: 'Menampilkan {count} templat gaya',
+  aiSumCreatedDocument: '{name} dibuat',
 } satisfies Record<keyof typeof zh, string>

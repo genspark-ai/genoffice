@@ -37,6 +37,20 @@ describe('applyEditParagraphs: a theme colour picked in the editor', () => {
   })
 })
 
+describe('applyEditParagraphs: spacing the run inherits', () => {
+  const old: Paragraph[] = [{ runs: [{ text: 'a', letterSpacingInherited: 6 }] }]
+
+  it('is not baked into the run when the editor reads it back unchanged', () => {
+    const [p] = applyEditParagraphs(old, [{ runs: [{ text: 'ab', letterSpacing: 6, srcRun: 0 }] }])
+    expect(p!.runs[0]!.letterSpacing).toBeUndefined()
+  })
+
+  it('is overridden by a spacing set in the editor, 0 included', () => {
+    const [p] = applyEditParagraphs(old, [{ runs: [{ text: 'a', letterSpacing: 0, srcRun: 0 }] }])
+    expect(p!.runs[0]!.letterSpacing).toBe(0)
+  })
+})
+
 describe('setText with a theme-coloured run', () => {
   let opened: OpenedPptx
   let id: string

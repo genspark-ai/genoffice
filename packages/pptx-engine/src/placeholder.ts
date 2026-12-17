@@ -52,6 +52,8 @@ export interface LevelTextStyle {
   italic?: boolean
   /** Character casing <a:defRPr cap>: 'all' | 'small' | 'none' */
   cap?: string
+  /** Letter spacing <a:defRPr spc> (pt) */
+  letterSpacing?: number
   color?: string
   /** <a:defRPr><a:effectLst><a:outerShdw> (rare; e.g. watermark text boxes) */
   shadow?: import('./types').ShadowEffect
@@ -406,6 +408,8 @@ export function parseDefRPrStyle(
   if (defRPr['@_b'] != null) out.bold = defRPr['@_b'] === '1' || defRPr['@_b'] === 'true'
   if (defRPr['@_i'] != null) out.italic = defRPr['@_i'] === '1' || defRPr['@_i'] === 'true'
   if (defRPr['@_cap'] != null) out.cap = String(defRPr['@_cap'])
+  const spc = parseInt(String(defRPr['@_spc']), 10)
+  if (Number.isFinite(spc)) out.letterSpacing = spc / 100
   const color = resolveColorNode(defRPr['a:solidFill'], theme, phClr)
   if (color) out.color = color
   const ln = asXmlNode(defRPr['a:ln'])
@@ -696,6 +700,8 @@ export function mergeTextStyleChain(
       src.italic = from
     }
     if (out.cap == null && lvl.cap != null) out.cap = lvl.cap
+    if (out.letterSpacing == null && lvl.letterSpacing != null)
+      out.letterSpacing = lvl.letterSpacing
     if (out.color == null && lvl.color != null) {
       out.color = lvl.color
       src.color = from

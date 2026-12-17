@@ -44,6 +44,8 @@ import {
   insetFillTile,
   isDegenerateImage,
   isOverlayShadow,
+  overlayShadowCaster,
+  overlayShadowPath,
   konvaBaselineDrop,
   linearGradientDirection,
   linearRampStops,
@@ -645,10 +647,10 @@ function shapeGeom(shape: ShapeRenderNode): {
   }
 }
 
-function shadowGeom(shape: ShapeRenderNode): ShadowGeom {
+function shadowGeom(shape: ShapeRenderNode, outline = false): ShadowGeom {
   const { w, h } = shape.box
-  if (shape.fillPathData || shape.pathData)
-    return { kind: 'path', data: (shape.fillPathData ?? shape.pathData)! }
+  const data = overlayShadowPath(shape, outline)
+  if (data) return { kind: 'path', data }
   if (shape.polygonPoints) return { kind: 'polygon', points: shape.polygonPoints }
   if (presetToShapeKind(shape.presetGeometry) === 'ellipse') return { kind: 'ellipse', w, h }
   return {
@@ -1634,8 +1636,15 @@ function emitShape(b: PageBuilder, shape: ShapeRenderNode, flip: FlipParity): st
 
   let shadowUnder = ''
   let shadowOver = ''
-  if (isOverlayShadow(shape.shadow) && (!shape.extrusion || shape.extrusion.flat)) {
-    const ov = shapeShadowOverlay(shape.shadow, shadowGeom(shape), box.w, box.h)
+  const shadowCaster = overlayShadowCaster(shape)
+  if (isOverlayShadow(shape.shadow) && shadowCaster && (!shape.extrusion || shape.extrusion.flat)) {
+    const ov = shapeShadowOverlay(
+      shape.shadow,
+      shadowGeom(shape, !!shadowCaster.outlinePx),
+      box.w,
+      box.h,
+      shadowCaster.outlinePx,
+    )
     if (ov) {
       const img = overlayImage(b, ov)
       if (ov.under) shadowUnder = img

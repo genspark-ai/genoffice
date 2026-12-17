@@ -1,8 +1,9 @@
 import type { Editor } from '@tiptap/core'
 import type { Node as PmNode } from '@tiptap/pm/model'
 import { NodeSelection } from '@tiptap/pm/state'
-import { NEW_PICTURE_SVG_SUFFIX, retargetImageBlip } from '@genoffice/docx-engine'
+import { NEW_PICTURE_SVG_SUFFIX, pictureCropOf, retargetImageBlip } from '@genoffice/docx-engine'
 import { getActiveSubEditor } from './active-editor'
+import type { CropWindow } from './auto-crop'
 import { heldPictureToken } from './convert'
 import { originalPictureSize, pictureDensityOf } from './picture-density'
 import { pictureVectorAttr } from './picture-vectors'
@@ -69,6 +70,38 @@ export function changePictureEditor(editor: Editor): Editor | null {
   return subPictureEditor(editor) ?? (canChangePicture(editor) ? editor : null)
 }
 
+/** what Crop and Remove Background open on */
+export interface PictureEditSource {
+  /** the editor that holds the picture: the result goes back to its selection */
+  editor: Editor
+  dataUrl: string
+  /** the part of the bytes the picture shows, when its file crops it */
+  shown: CropWindow | null
+}
+
+/** The selected picture Crop and Remove Background can work on: a picture block, or a picture in a line of text. */
+export function pictureEditSource(editor: Editor): PictureEditSource | null {
+  const target = changePictureEditor(editor)
+  if (!target) return null
+  const run = selectedRunPicture(target)
+  if (!run) {
+    const dataUrl = target.getAttributes('docProtected').imageDataUrl
+    return dataUrl ? { editor: target, dataUrl: String(dataUrl), shown: null } : null
+  }
+  const xml = String(run.attrs.xml ?? '')
+  // a VML picture has no blip for the new bytes to be saved through
+  if (!run.attrs.dataUrl || (xml && !/<a:blip\b/.test(xml))) return null
+  const crop = pictureCropOf(xml)
+  // a side cropped outward adds blank room, not bytes: the bytes show up to their own edge there
+  const shown = crop && {
+    l: Math.max(0, crop.l),
+    t: Math.max(0, crop.t),
+    r: Math.max(0, crop.r),
+    b: Math.max(0, crop.b),
+  }
+  return { editor: target, dataUrl: String(run.attrs.dataUrl), shown }
+}
+
 /**
  * A right-click on a picture in a header, footer or text box selects it in the editor
  * that holds it, as a right-click on a picture of the document does; false when it is not on one.
@@ -119,6 +152,9 @@ async function replaceRunPictureBytes(
       heightPx,
       // bytes that no longer come from the linked file: the drawing drops the link with them
       link: null,
+      // retargetImageBlip resets the fill window, and the new bytes are no metafile
+      fillRect: null,
+      metafile: false,
       // a picture not saved yet has no drawing: the save writes one from its bytes
       xml:
         xml && retargetImageBlip(xml, token, vector ? token + NEW_PICTURE_SVG_SUFFIX : undefined),

@@ -11,7 +11,7 @@ import { buildDocx } from '../../../packages/docx-engine/tests/helpers/build-doc
 import { blocksToPmDoc, pmDocToSavePlan, type PmNode } from '../src/renderer/editor/convert'
 import { editorExtensions } from '../src/renderer/editor/extensions'
 import { makeGapHfEl, type HfStripGeom } from '../src/renderer/editor/hf-dom'
-import { runPictureCropDecls, runPictureCropStyle } from '../src/renderer/editor/image-rotation'
+import { runPictureCropDecls, runPicturePaintStyle } from '../src/renderer/editor/image-rotation'
 import {
   inlineDrawingForNewBytes,
   runPictureShownShare,
@@ -95,11 +95,11 @@ describe('runPictureCropDecls', () => {
   })
 
   it('is the same as a style object', () => {
-    expect(runPictureCropStyle({ xml: picture(ALL) })).toEqual({
+    expect(runPicturePaintStyle({ xml: picture(ALL) })).toEqual({
       objectViewBox: 'inset(20% 30% 40% 10%)',
       objectFit: 'fill',
     })
-    expect(runPictureCropStyle({ xml: picture('') })).toEqual({})
+    expect(runPicturePaintStyle({ xml: picture('') })).toEqual({})
   })
 })
 

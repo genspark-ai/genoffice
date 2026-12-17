@@ -1,0 +1,430 @@
+/* The AI conversation stream, shared by every editor's AI panel: loaded with the
+   AiWorkSession component, so each app gets one copy of these rules. */
+
+/* macOS' native smoothing, as the Genspark chat renders: the editors' app-wide grayscale
+   `antialiased` drew the same font, size, weight and color visibly thinner and paler */
+/* the panel root is `.ai-panel` in Docs and Slides, `.copilot` in the other editors */
+.ai-panel,
+.copilot {
+  -webkit-font-smoothing: auto;
+}
+
+/* the user bubble's 80% cap includes its padding in every editor (one of them has no
+   app-wide border-box reset, so its bubbles ran 32px wider) */
+.ai-msg-user {
+  box-sizing: border-box;
+}
+
+/* reply footer: the actions lead, anything else rests at the far end. The action glyphs sit
+   in an 18px box: Genspark's 20px icons stand beside 16px text, and the pane's text is 14px,
+   so the same proportion is 20 x 14/16 */
+.ai-msg-toolbar {
+  display: flex;
+  gap: 4px;
+  margin-top: 8px;
+}
+
+/* the copy glyph is drawn half a pixel low in its 18px box: lift it onto the row's center line */
+.ai-msg-tool-btn .ai-copy-glyph {
+  position: relative;
+  top: -0.5px;
+}
+
+/* "Earlier conversation" divider between the restored transcript and the live turn:
+   a caption between two hairlines that take up the rest of the row (drawn here, so every
+   language gets the same rule) */
+.ai-history-sep {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 30px;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--color-text-tertiary);
+  white-space: nowrap;
+}
+
+.ai-history-sep::before,
+.ai-history-sep::after {
+  content: '';
+  flex: 1;
+  min-width: 16px;
+  height: 1px;
+  background: var(--color-border-default);
+}
+
+/* Hairline before the roll-back action; hidden unless an icon action precedes it */
+.ai-rollback-sep {
+  display: none;
+  width: 1px;
+  height: 14px;
+  align-self: center;
+  background: var(--color-border-default);
+}
+
+.ai-msg-tool-btn ~ .ai-rollback-sep {
+  display: block;
+}
+
+/* Roll-back in the message toolbar (after copy/regenerate): the same ink, plate and
+   corner as the icon buttons beside it, plus a label because it acts on the document */
+.ai-rollback-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+  height: 30px;
+  border: none;
+  background: none;
+  color: var(--color-text-secondary);
+  font-size: 12px;
+  font-family: inherit;
+  padding: 0 8px 0 5px;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: background-color 0.15s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+/* the label's glyphs sit half a pixel above the icons' center line */
+.ai-rollback-label {
+  position: relative;
+  top: 0.5px;
+}
+
+.ai-rollback-btn:hover:not(:disabled) {
+  background: var(--color-bg-subtle);
+}
+
+.ai-rollback-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+/* A rolled-back run with no action left to offer says so in the action's place: status, in
+   the caption ink, at the button's height so the row does not move */
+.ai-rolled-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+  height: 30px;
+  padding-inline-start: 5px;
+  font-size: 12px;
+  color: var(--color-text-tertiary);
+  white-space: nowrap;
+}
+
+/* ---- Work session: the working phase of a turn as one collapsible row ----
+   "Working… 52s" with every step on a status timeline while the turn runs,
+   folding to "Worked · N steps" once it ends. */
+.ai-work-session {
+  margin: 0;
+}
+
+/* a session and whatever shares its reply (prose before it, or the answer after it in a
+   restored transcript) keep the stream's 16px block gap */
+.ai-msg > * + .ai-work-session,
+.ai-msg > .ai-work-session + * {
+  margin-top: 16px;
+}
+
+.ai-work-session-summary {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  gap: 8px;
+  padding: 4px 0;
+  margin: 0;
+  background: none;
+  border: none;
+  cursor: pointer;
+  user-select: none;
+  text-align: start;
+  font-family: var(--gs-font-sans);
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 1.5;
+  color: var(--color-text-tertiary);
+  transition: color 150ms cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.ai-work-session-summary:hover {
+  color: var(--color-text-secondary);
+}
+
+.ai-work-session-summary:focus-visible,
+.ai-timeline-summary:focus-visible {
+  outline: 2px solid var(--color-text-secondary);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+.ai-work-session-text {
+  font-variant-numeric: tabular-nums;
+}
+
+/* shimmer while working: a 70%-wide highlight swept across the label */
+.ai-work-session-text.shimmer {
+  -webkit-text-fill-color: transparent;
+  background: var(--ai-shimmer-quiet)
+    linear-gradient(
+      to left,
+      var(--ai-shimmer-quiet),
+      var(--ai-shimmer-hi) 50%,
+      var(--ai-shimmer-quiet)
+    );
+  background-clip: text;
+  -webkit-background-clip: text;
+  background-repeat: no-repeat;
+  background-size: 70% 100%;
+  animation: ai-work-shimmer 1.2s infinite alternate linear;
+}
+
+@keyframes ai-work-shimmer {
+  0% {
+    background-position: -100% top;
+  }
+  100% {
+    background-position: 250% top;
+  }
+}
+
+.ai-work-caret {
+  display: inline-block;
+  flex: none;
+  margin-left: 4px;
+  opacity: 0.7;
+  transition: transform 150ms cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.ai-work-session.open > .ai-work-session-summary .ai-work-caret,
+.ai-timeline-item.open .ai-timeline-summary .ai-work-caret {
+  transform: rotate(90deg);
+}
+
+.ai-work-session-body {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows 250ms cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.ai-work-session.open > .ai-work-session-body {
+  grid-template-rows: 1fr;
+}
+
+.ai-work-session-body-inner {
+  overflow: hidden;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.ai-work-session.open > .ai-work-session-body > .ai-work-session-body-inner {
+  padding-top: 8px;
+}
+
+/* Timeline node: 16px status dot on a continuous 1px rail, 12px from its label */
+.ai-timeline-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.ai-timeline-rail {
+  position: relative;
+  width: 16px;
+  flex-shrink: 0;
+  align-self: stretch;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+/* the dot centers on the label's 29px first line (4px padding + 21px line box) */
+.ai-timeline-dot {
+  position: relative;
+  z-index: 1;
+  margin-top: 6px;
+  width: 16px;
+  height: 16px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--color-text-tertiary);
+}
+
+.ai-timeline-item.is-error .ai-timeline-dot {
+  color: var(--color-error);
+}
+
+.ai-timeline-hourglass {
+  animation:
+    ai-timeline-hourglass-flip 1.8s ease-in-out infinite,
+    ai-work-pulse 1500ms linear infinite;
+}
+
+@keyframes ai-timeline-hourglass-flip {
+  0%,
+  12% {
+    transform: rotate(0deg);
+  }
+  44%,
+  56% {
+    transform: rotate(180deg);
+  }
+  88%,
+  100% {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes ai-work-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.4;
+  }
+}
+
+/* rail segments: the top one reaches up through the 16px gap to the node above */
+.ai-timeline-rail::before,
+.ai-timeline-rail::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 1px;
+  background: var(--color-border-default);
+  display: none;
+}
+
+.ai-timeline-item.has-prev .ai-timeline-rail::before {
+  display: block;
+  top: -16px;
+  height: 22px;
+}
+
+.ai-timeline-item.has-next .ai-timeline-rail::after {
+  display: block;
+  top: 22px;
+  bottom: 0;
+}
+
+.ai-timeline-content {
+  flex: 1;
+  min-width: 0;
+}
+
+.ai-timeline-summary {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  gap: 8px;
+  padding: 4px 0;
+  margin: 0;
+  background: none;
+  border: none;
+  user-select: none;
+  text-align: start;
+  font-family: var(--gs-font-sans);
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 1.5;
+  color: var(--color-text-tertiary);
+  transition: color 150ms cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+button.ai-timeline-summary {
+  cursor: pointer;
+}
+
+button.ai-timeline-summary:hover {
+  color: var(--color-text-secondary);
+}
+
+/* one line at any panel width: the label gives way with an ellipsis and the caret stays
+   right behind it (the full text is in the ScreenTip, the output in the expanded row) */
+.ai-timeline-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ai-timeline-detail {
+  margin: 4px 0;
+}
+
+/* Live row: a step whose content is still streaming in, under the timeline */
+.ai-live-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 20px 0 4px;
+  padding: 4px 0;
+  font-family: var(--gs-font-sans);
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--color-text-secondary);
+  font-variant-numeric: tabular-nums;
+  animation: ai-work-live-pulse 1500ms linear infinite;
+}
+
+.ai-work-session:not(.open) > .ai-live-row {
+  margin-top: 4px;
+}
+
+.ai-live-dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--color-brand-secondary);
+  animation: ai-work-dot-pulse 1.4s ease-in-out infinite;
+}
+
+.ai-live-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@keyframes ai-work-live-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.45;
+  }
+}
+
+@keyframes ai-work-dot-pulse {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.4;
+    transform: scale(1.3);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ai-work-session-text.shimmer,
+  .ai-timeline-hourglass,
+  .ai-live-row,
+  .ai-live-dot {
+    animation: none;
+  }
+
+  .ai-work-caret,
+  .ai-work-session-body {
+    transition: none;
+  }
+}

@@ -292,14 +292,17 @@ describe('Border Painter', () => {
     const before = editor.state.doc
     const cell = editor.view.dom.querySelector('td')!
     const press = new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0 })
-    // jsdom has no hit testing for the editor's own caret placement
-    const doc = document as { elementFromPoint?: unknown }
-    const hitTest = doc.elementFromPoint
+    // jsdom has no hit testing for the editor's own caret placement and picture probes
+    const doc = document as unknown as Record<string, unknown>
+    const probes = ['elementFromPoint', 'caretRangeFromPoint', 'elementsFromPoint']
+    const kept = probes.map((name) => doc[name])
     doc.elementFromPoint = () => null
+    doc.caretRangeFromPoint = () => null
+    doc.elementsFromPoint = () => []
     try {
       cell.dispatchEvent(press)
     } finally {
-      doc.elementFromPoint = hitTest
+      probes.forEach((name, i) => (doc[name] = kept[i]))
     }
     expect(editor.state.doc.eq(before)).toBe(true)
     editor.destroy()

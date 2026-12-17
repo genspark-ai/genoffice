@@ -257,6 +257,42 @@ describe('connectors', () => {
     expect(world(kept[1]).slice(1, -1)).toEqual([a, { x: b.x + 40, y: b.y }, c])
   })
 
+  it('turns a loop with its object, and draws it again when the object turns', () => {
+    const upright = world(followConnectors([box('a', 0, 0), link('a', 'a')])[1])
+    const turned = followConnectors([box('a', 0, 0, { rotation: 90 }), link('a', 'a')])
+    const center = { x: 50, y: 30 }
+    const quarter = (p: { x: number; y: number }) => ({
+      x: center.x - (p.y - center.y),
+      y: center.y + (p.x - center.x),
+    })
+    world(turned[1]).forEach((point, index) => {
+      expect(point.x).toBeCloseTo(quarter(upright[index]).x, 6)
+      expect(point.y).toBeCloseTo(quarter(upright[index]).y, 6)
+    })
+    // the stored corners are still the board's after the object turns back
+    const back = followConnectors([box('a', 0, 0), turned[1]])
+    world(back[1]).forEach((point, index) => {
+      expect(point.x).toBeCloseTo(upright[index].x, 6)
+      expect(point.y).toBeCloseTo(upright[index].y, 6)
+    })
+  })
+
+  it('turns a loop from a port with its object, and draws it again when the object turns back', () => {
+    const ported = link('a', 'a', { fromAt: { x: 0, y: 0.5 } })
+    const upright = world(followConnectors([box('a', 0, 0), ported])[1])
+    const turned = followConnectors([box('a', 0, 0, { rotation: 90 }), ported])
+    const center = { x: 50, y: 30 }
+    world(turned[1]).forEach((point, index) => {
+      expect(point.x).toBeCloseTo(center.x - (upright[index].y - center.y), 6)
+      expect(point.y).toBeCloseTo(center.y + (upright[index].x - center.x), 6)
+    })
+    const back = followConnectors([box('a', 0, 0), turned[1]])
+    world(back[1]).forEach((point, index) => {
+      expect(point.x).toBeCloseTo(upright[index].x, 6)
+      expect(point.y).toBeCloseTo(upright[index].y, 6)
+    })
+  })
+
   it('loops from a port when the other end comes onto the same object', () => {
     // a line out of a's left side into b; its end at b is dragged onto a
     const ported = link('a', 'b', { fromAt: { x: 0, y: 0.5 } })
@@ -352,6 +388,9 @@ describe('connectors', () => {
     expect(midpoint(points)).toEqual({ x: 100, y: 0 })
     expect(midpoint(points, 0.25)).toEqual({ x: 50, y: 0 })
     expect(midpoint(points, 1)).toEqual({ x: 100, y: 100 })
+    // the end stays the end past a rounding error and on a last run of no length
+    expect(midpoint([...points, { x: 100, y: 100 }], 1)).toEqual({ x: 100, y: 100 })
+    expect(midpoint(points, 1 + 1e-12)).toEqual({ x: 100, y: 100 })
   })
 
   it('joins the lines round a deleted object without the bends or ports it no longer fits', () => {

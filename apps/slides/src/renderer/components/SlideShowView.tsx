@@ -1078,6 +1078,7 @@ export function SlideShowView({
                     slideIndex={order[pos]!}
                     width={fitW}
                     commands={player.mediaCmds}
+                    triggerSounds={player.triggerSounds}
                     epoch={player.epoch}
                     mediaBase={player.mediaBase}
                     interactive={!held}

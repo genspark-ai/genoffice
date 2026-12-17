@@ -47,7 +47,8 @@ export interface HtmlDocAccess {
   /** brief drafting as its own streamed request (see brief-writer.ts); resolves with the raw JSON object */
   planBrief?(spec: BriefPlanSpec, signal?: AbortSignal): Promise<BriefPlanResult>
   /** brief card; resolves with the confirmed (possibly edited) brief, a request for another one, or cancelled */
-  confirmBrief?(brief: Brief): Promise<BriefDecision>
+  /** `mode` tells the card what confirming will do: generate a page, restyle it, or only pin the plan */
+  confirmBrief?(brief: Brief, mode: PlanMode): Promise<BriefDecision>
   /** whole-page generation as its own streamed request (see page-writer.ts); the app previews the draft and asks about partial pages */
   writePage?(spec: PageWriteSpec, signal?: AbortSignal): Promise<PageWriteResult>
   /** the instruction of the current run, handed to the page writer (which never sees the conversation) */
@@ -1061,7 +1062,7 @@ export function createHtmlSkillCore(access: HtmlDocAccess): {
                 summary: t('aiToolPlanFailed'),
               }
             const context = contextText(drafted.raw.context)
-            const decision = await confirmBrief(brief)
+            const decision = await confirmBrief(brief, mode)
             if (decision.kind === 'cancelled')
               return {
                 output:

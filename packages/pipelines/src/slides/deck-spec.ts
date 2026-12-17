@@ -5,6 +5,7 @@
 import {
   mergeSlideFromPptx,
   openPptx,
+  autofitGeneratedTextBoxes,
   promoteSlideBackground,
   savePptx,
 } from '@genoffice/pptx-engine'
@@ -69,6 +70,39 @@ function styleOf(v: unknown): DeckStyle | undefined {
   return parsed.ok ? parsed.style : undefined
 }
 
+/** Font names settled onto families the machine has, where the page is resolved with its style. */
+export interface FontSettling {
+  style(style: DeckStyle): DeckStyle
+  /** A family a page writes; `body` is the body font of the style the page is resolved with */
+  family(name: string, body?: string): string
+}
+
+/** Every `"font"` of a page whose style names are resolved; the page as given when none changes. */
+function settlePageFonts(page: unknown, fonts: FontSettling, body?: string): unknown {
+  const walk = (v: unknown): unknown => {
+    if (Array.isArray(v)) {
+      const out = v.map(walk)
+      return out.every((x, i) => x === v[i]) ? v : out
+    }
+    if (!v || typeof v !== 'object') return v
+    let changed = false
+    const out: Record<string, unknown> = {}
+    for (const [k, value] of Object.entries(v)) {
+      // a style the page carries has been resolved onto it already
+      const next =
+        k === 'font' && typeof value === 'string'
+          ? fonts.family(value, body)
+          : k === 'style'
+            ? value
+            : walk(value)
+      if (next !== value) changed = true
+      out[k] = next
+    }
+    return changed ? out : v
+  }
+  return walk(page)
+}
+
 /**
  * The deck spec text made ready for the parser: style names resolved (against
  * a `"style"` object the deck or a page carries, or the one passed in), then
@@ -78,28 +112,36 @@ function styleOf(v: unknown): DeckStyle | undefined {
  */
 export async function expandDeckLayout(
   raw: string,
-  env: Pick<LayoutEnv, 'fontMetrics'> & { style?: DeckStyle } = {},
+  env: Pick<LayoutEnv, 'fontMetrics'> & {
+    style?: DeckStyle
+    fonts?: FontSettling
+    /** The canvas of the deck the pages belong to, `[width, height]` in px: it replaces a size the spec names */
+    canvas?: readonly [number, number]
+  } = {},
 ): Promise<string> {
   if (typeof raw !== 'string') return raw
-  if (!env.style && !/"(row|column|style|textStyle|fit)"/.test(raw)) return raw
+  if (!env.style && !env.fonts && !env.canvas && !/"(row|column|style|textStyle|fit)"/.test(raw))
+    return raw
   const result = parseLenientJson(raw)
   if (!result.ok) return raw
   const parsed = result.value
   const pages = rawPagesOf(parsed)
   if (!pages) return raw
-  const size = Array.isArray(parsed)
-    ? undefined
-    : parseDeckSize((parsed as { size?: unknown }).size)
+  const size = env.canvas
+    ? parseDeckSize([...env.canvas])
+    : Array.isArray(parsed)
+      ? undefined
+      : parseDeckSize((parsed as { size?: unknown }).size)
   const canvas = size ? canvasForSlideSize(size) : { w: SPEC_CANVAS_W, h: SPEC_CANVAS_H }
   const deckStyle =
     (Array.isArray(parsed) ? undefined : styleOf((parsed as { style?: unknown }).style)) ??
     env.style
   const expanded: unknown[] = []
   for (const page of pages) {
-    const styled = applyDeckStyle(
-      page,
-      styleOf((page as { style?: unknown } | null)?.style) ?? deckStyle,
-    )
+    const written = styleOf((page as { style?: unknown } | null)?.style) ?? deckStyle
+    const style = written && env.fonts ? env.fonts.style(written) : written
+    const resolved = applyDeckStyle(page, style)
+    const styled = env.fonts ? settlePageFonts(resolved, env.fonts, style?.fonts.body) : resolved
     expanded.push(
       await expandPageLayout(styled, {
         fontMetrics: env.fontMetrics,
@@ -108,6 +150,10 @@ export async function expandDeckLayout(
         ...(size ? { slideSize: size } : {}),
       }),
     )
+  }
+  if (env.canvas) {
+    const deck = !Array.isArray(parsed) && 'pages' in (parsed as object) ? (parsed as object) : {}
+    return JSON.stringify({ ...deck, size: env.canvas, pages: expanded })
   }
   if (expanded.every((page, i) => page === pages[i])) return raw
   if (Array.isArray(parsed)) return JSON.stringify(expanded)
@@ -189,7 +235,12 @@ export interface BuildDeckResult {
   imageWarnings: { page: number; message: string }[]
 }
 
-export async function buildDeckPptx(spec: DeckSpec, deps: BuildPageDeps): Promise<BuildDeckResult> {
+/** `autofit`: text boxes grow with their text once the deck is edited, as on a page the app lands. `onPage`: each page as built on its own, before the deck is put together. */
+export async function buildDeckPptx(
+  spec: DeckSpec,
+  deps: BuildPageDeps,
+  opts: { autofit?: boolean; onPage?: (index: number, bytes: Uint8Array) => Promise<void> } = {},
+): Promise<BuildDeckResult> {
   const imageFailures: BuildDeckResult['imageFailures'] = []
   const imageWarnings: BuildDeckResult['imageWarnings'] = []
   const pages: Uint8Array[] = []
@@ -201,11 +252,15 @@ export async function buildDeckPptx(spec: DeckSpec, deps: BuildPageDeps): Promis
       spec.size,
     )
     pages.push(r.bytes)
+    await opts.onPage?.(i, r.bytes)
     for (const url of r.imageFailures) imageFailures.push({ page: i, url })
     for (const message of r.imageWarnings) imageWarnings.push({ page: i, message })
   }
   const base = await openPptx(pages[0]!)
   for (const one of pages.slice(1)) await mergeSlideFromPptx(base, one)
-  for (const s of base.deck.slides) promoteSlideBackground(s, base.deck.size)
+  for (const s of base.deck.slides) {
+    promoteSlideBackground(s, base.deck.size)
+    if (opts.autofit) autofitGeneratedTextBoxes(s)
+  }
   return { bytes: await savePptx(base), imageFailures, imageWarnings }
 }

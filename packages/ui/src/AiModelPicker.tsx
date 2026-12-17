@@ -7,6 +7,7 @@ import {
   withAiModelSelection,
   type AiModelPickerSelection,
 } from './ai-model-picker-options'
+import { modelVendorLogoId } from './model-vendor'
 import { ProviderLogo } from './provider-logos'
 import { useDismissablePopover } from './popover-dismiss'
 import { AI_MODEL_PICKER_STRINGS } from './strings-ai-model-picker'
@@ -131,14 +132,17 @@ export function AiModelPicker({
         data-tip={`${strings.title}: ${chipText}`}
         aria-label={`${strings.title}: ${chipText}`}
       >
-        {currentUsable && current && <ProviderLogo id={current.provider} />}
+        {/* the mark of whoever makes the model; of the service it comes through when the name gives no clue */}
+        {currentUsable && current && (
+          <ProviderLogo id={modelVendorLogoId(current.model) ?? current.provider} />
+        )}
         <span className="ai-model-chip-text">{chipText}</span>
-        <svg className="ai-model-chip-caret" width="10" height="10" viewBox="0 0 10 10" aria-hidden>
+        <svg className="ai-model-chip-caret" width="12" height="12" viewBox="0 0 12 12" aria-hidden>
           <path
-            d="M2 6.5 5 3.5l3 3"
+            d="M3 4.5 6 7.5l3-3"
             fill="none"
             stroke="currentColor"
-            strokeWidth="1.4"
+            strokeWidth="1.5"
             strokeLinecap="round"
             strokeLinejoin="round"
           />
@@ -155,8 +159,8 @@ export function AiModelPicker({
           <div className="ai-model-pop-list">
             {groups.map((g) => (
               <div key={g.endpoint ? `${g.id}:${g.endpoint}` : g.id} className="ai-model-group">
+                {/* a caption for where the models below come from: no mark, so it does not read as one more choice */}
                 <div className="ai-model-group-head">
-                  <ProviderLogo id={g.id} />
                   <span>{g.label}</span>
                 </div>
                 {(g.models.length > 0 ? g.models : ['']).map((m) => {
@@ -170,6 +174,7 @@ export function AiModelPicker({
                       className={`ai-model-item${selected ? ' selected' : ''}`}
                       onClick={() => pick({ provider: g.id, endpoint: g.endpoint, model: m })}
                     >
+                      <ProviderLogo id={modelVendorLogoId(m) ?? g.id} />
                       <span className="ai-model-item-text">{m || g.label}</span>
                       {selected && (
                         <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden>

@@ -28,9 +28,9 @@ describe('warpGlyphs', () => {
     expect(out[0]!.rotation).toBe(0) // waves stay upright
   })
 
-  it('arch rotates characters along the tangent and centers the block', () => {
-    const out = warpGlyphs([glyph('abcd', 0)], 200, 40, { prst: 'textArchUp' }, measure)!
-    expect(out[0]!.rotation!).toBeLessThan(0) // rising into the arch
+  it('curve rotates characters along the tangent and centers the block', () => {
+    const out = warpGlyphs([glyph('abcd', 0)], 200, 40, { prst: 'textCurveUp' }, measure)!
+    expect(out[0]!.rotation!).toBeLessThan(0) // rising into the curve
     expect(out[3]!.rotation!).toBeGreaterThan(0)
     const centers = out.map((g) => g.x)
     expect((centers[0]! + centers[3]!) / 2).toBeCloseTo(100, 0) // centered in the box
@@ -48,7 +48,7 @@ describe('warpGlyphs', () => {
       [glyph('ab', 0), picture, glyph('cd', 80)],
       200,
       40,
-      { prst: 'textArchUp' },
+      { prst: 'textCurveUp' },
       measure,
     )!
     // one glyph for the picture, not one for each character of its reading
@@ -268,6 +268,94 @@ describe('warpGlyphs: the kinds drawn on the preset paths', () => {
     // text longer than the path shrinks to fit it
     const long = warpGlyphs([glyph('x'.repeat(100), 0)], 200, 200, { prst: 'textCircle' }, measure)!
     expect(long[0]!.scaleX).toBeCloseTo((2 * Math.PI * 100) / 1000, 1)
+  })
+
+  it('Arch keeps the text size on the upper half of the ellipse, Arch Down on the lower half', () => {
+    // a box far larger than the text: the text must not grow to fill it
+    const up = warpGlyphs([glyph('abcd', 0)], 400, 400, { prst: 'textArchUp' }, measure, 'center')!
+    for (const g of up) {
+      expect(g.scaleX).toBeCloseTo(1)
+      expect(g.scaleY).toBeCloseTo(1)
+      const [bx, by] = land(g, 5, 16)
+      expect(Math.hypot(bx - 200, by - 200)).toBeCloseTo(200, 0)
+      expect(by).toBeLessThan(10)
+      expect(Math.hypot(...land(g, 5, 0).map((v) => v - 200))).toBeGreaterThan(200)
+    }
+    expect((up[1]!.x + up[2]!.x) / 2).toBeCloseTo(200, 0)
+    expect(up[0]!.rotation!).toBeLessThan(0)
+    expect(up[3]!.rotation!).toBeGreaterThan(0)
+    // left-aligned text starts where the path does, at the left end
+    const left = warpGlyphs([glyph('abcd', 0)], 400, 400, { prst: 'textArchUp' }, measure)!
+    expect(left[0]!.x).toBeLessThan(10)
+    expect(left[1]!.y).toBeLessThan(left[0]!.y)
+
+    const down = warpGlyphs(
+      [glyph('abcd', 0)],
+      400,
+      400,
+      { prst: 'textArchDown' },
+      measure,
+      'center',
+    )!
+    for (const g of down) {
+      expect(g.scaleX).toBeCloseTo(1)
+      const [bx, by] = land(g, 5, 16)
+      expect(Math.hypot(bx - 200, by - 200)).toBeCloseTo(200, 0)
+      expect(by).toBeGreaterThan(390)
+      // upright: tops toward the centre
+      expect(land(g, 5, 0)[1]).toBeLessThan(by)
+    }
+    expect(down[3]!.x).toBeGreaterThan(down[0]!.x)
+
+    // the file's angle moves the start of the arch: from the top, a quarter turn to the right
+    const quarter = warpGlyphs(
+      [glyph('abcd', 0)],
+      400,
+      400,
+      { prst: 'textArchUp', adj: { adj: 16200000 } },
+      measure,
+    )!
+    expect(quarter[0]!.x).toBeGreaterThan(200)
+    expect(quarter[0]!.y).toBeLessThan(10)
+  })
+
+  it('runs of different sizes on one layout line share the path, each baseline on it', () => {
+    // the smaller run starts lower in the layout: its line index keeps it on the first line
+    const big = { ...glyph('ab', 0), line: 0 }
+    const small = { ...glyph('cd', 20), y: 8, fontSize: 10, line: 0 }
+    const out = warpGlyphs([big, small], 400, 400, { prst: 'textArchUp' }, measure, 'center')!
+    expect(out.map((g) => g.text)).toEqual(['a', 'b', 'c', 'd'])
+    for (const g of out) {
+      expect(g.scaleX).toBeCloseTo(1)
+      const [bx, by] = land(g, 5, g.fontSize * 0.8)
+      expect(Math.hypot(bx - 200, by - 200)).toBeCloseTo(200, 0)
+    }
+    expect(out[2]!.x).toBeGreaterThan(out[1]!.x)
+    expect(out[2]!.offsetY).toBeCloseTo(6)
+    // a second layout line stacks inside the first by the taller size
+    const two = warpGlyphs(
+      [big, small, { ...glyph('ef', 0), y: 30, line: 1 }],
+      400,
+      400,
+      { prst: 'textArchUp' },
+      measure,
+      'center',
+    )!
+    const [ex, ey] = land(two[4]!, 5, 16)
+    expect(Math.hypot(ex - 200, ey - 200)).toBeCloseTo(200 - 24, 0)
+  })
+
+  it('runs of different sizes on one stretched line share its box and baseline', () => {
+    const big = { ...glyph('ab', 0), line: 0 }
+    const small = { ...glyph('cd', 20), y: 8, fontSize: 10, line: 0 }
+    for (const prst of ['textPlain', 'textCurveUp']) {
+      const out = warpGlyphs([big, small], 400, 200, { prst }, measure, 'center')!
+      expect(out.map((g) => g.text)).toEqual(['a', 'b', 'c', 'd'])
+      // the line box is the taller run's; the smaller run starts 0.8 * (20 - 10) lower in it
+      expect(out[0]!.offsetY).toBeCloseTo(12)
+      expect(out[2]!.offsetY).toBeCloseTo(4)
+      expect(out[2]!.scaleY).toBeCloseTo(out[1]!.scaleY!)
+    }
   })
 
   it('Button puts three lines on the top arc, the middle line and the bottom arc', () => {

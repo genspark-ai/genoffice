@@ -71,7 +71,7 @@ export const ar = {
   aiSwitchModelTitle: 'تبديل نموذج الذكاء الاصطناعي',
   aiNewChatTitle: 'محادثة جديدة',
   aiCollapseTitle: 'طي اللوحة',
-  aiHistorySep: '—— المحادثة السابقة ——',
+  aiHistorySep: 'المحادثة السابقة',
   aiEmptyTitle: 'دع الذكاء الاصطناعي يساعدك في الكتابة والتحرير',
   aiEmptyBody1: 'يمكنك إعطاء تعليمات أو طرح سؤال مباشرة؛',
   aiEmptyBody2: 'عند تحديد نص، تُطبَّق أوامر إعادة الكتابة على التحديد.',
@@ -88,6 +88,8 @@ export const ar = {
   aiRegenerateTitle: 'إعادة الإنشاء',
   aiSnapshotsTitle: 'لقطات الإصدارات',
   aiRollback: 'استرجاع',
+  aiRolledBack: 'تم التراجع عن التغييرات',
+  aiRollbackUndo: 'إعادة التطبيق',
   aiScopeSelected: 'تم تحديد {count} فقرة',
   aiScopeEmptyDoc: 'مستند فارغ',
   aiScopeCursor: 'عند المؤشر',
@@ -104,7 +106,7 @@ export const ar = {
   aiTrackOnTitle:
     'تعقب التغييرات مفعّل: تُوضع علامة على تغييرات محتوى الذكاء الاصطناعي كمراجعات (الإدراجات مسطّرة والحذف مشطوب)؛ اقبلها أو ارفضها في «مراجعة»',
   aiTrackOffTitle:
-    'تعقب التغييرات متوقف: تُطبَّق تغييرات الذكاء الاصطناعي فورًا (لا يزال بإمكانك الاسترجاع عبر لقطات الإصدارات)',
+    'تعقب التغييرات متوقف: تُطبَّق تغييرات الذكاء الاصطناعي فورًا (لا يزال بإمكانك الاسترجاع من أسفل الرد)',
   aiRevisionBarTitle: 'المراجعات',
   aiRevisionCount: '{count} تغييرات معلقة',
   aiRevisionRejectAll: 'رفض الكل',

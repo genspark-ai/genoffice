@@ -21,7 +21,7 @@ export const nl = {
   aiSetUp: 'AI instellen',
   aiNewChat: 'Nieuw gesprek',
   aiCollapsePanel: 'AI-paneel samenvouwen',
-  aiHistorySep: '—— Eerder gesprek ——',
+  aiHistorySep: 'Eerder gesprek',
   aiEmptyTitle: 'Stel de AI een vraag over deze werkmap',
   aiEmptyBodyLine1: 'Beschrijf een wijziging of stel een vraag over de gegevens.',
   aiThinkingAria: 'Aan het nadenken',

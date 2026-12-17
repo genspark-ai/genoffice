@@ -1661,7 +1661,8 @@ export async function recalcWorkbook(path: string, outputPath: string): Promise<
   // engine reads an empty <v></v> as 0 or as the empty string: a formula that
   // computes just that is not listed and stays uncached. Those are read out
   // one by one and written too.
-  const missing = scan.uncached.filter((cell) => !uncomputed.includes(cell))
+  const unparsed = new Set(uncomputed)
+  const missing = scan.uncached.filter((cell) => !unparsed.has(cell))
   if (missing.length > 0) {
     const wanted = new Map<string, Set<string>>()
     for (const at of missing) {
@@ -1689,7 +1690,7 @@ export async function recalcWorkbook(path: string, outputPath: string): Promise<
       scan = await scanFormulaCaches(written)
     }
   }
-  for (const cell of scan.uncached) if (!uncomputed.includes(cell)) uncomputed.push(cell)
+  for (const cell of scan.uncached) if (!unparsed.has(cell)) uncomputed.push(cell)
   return {
     formulas: scan.formulas,
     recalculated,

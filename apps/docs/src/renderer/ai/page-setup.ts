@@ -2,6 +2,7 @@ import {
   applyPageNumType,
   applySectionSettings,
   applyTitlePg,
+  gutterSide,
   type SectionInfo,
   type SectionSettings,
 } from '@genoffice/docx-engine'
@@ -121,6 +122,7 @@ export function describeSection(
 ): AiSectionState {
   const s = info.settings
   const gutter = s.gutter ?? 0
+  const side = gutterSide(s)
   return {
     index,
     firstBlock,
@@ -130,10 +132,10 @@ export function describeSection(
     height: s.pageHeight,
     orientation: s.orientation,
     margins: {
-      top: s.marginTop - (s.gutterAtTop ? gutter : 0),
-      right: s.marginRight,
+      top: s.marginTop - (side === 'top' ? gutter : 0),
+      right: s.marginRight - (side === 'right' ? gutter : 0),
       bottom: s.marginBottom,
-      left: s.marginLeft - (s.gutterAtTop ? 0 : gutter),
+      left: s.marginLeft - (side === 'left' ? gutter : 0),
       header: s.headerDist ?? 720,
       footer: s.footerDist ?? 720,
       gutter,
@@ -354,11 +356,12 @@ export function resolvePageSetup(
   }
 
   const gutter0 = cur.gutter ?? 0
+  const side = gutterSide(cur)
   const margins = {
-    top: cur.marginTop - (cur.gutterAtTop ? gutter0 : 0),
-    right: cur.marginRight,
+    top: cur.marginTop - (side === 'top' ? gutter0 : 0),
+    right: cur.marginRight - (side === 'right' ? gutter0 : 0),
     bottom: cur.marginBottom,
-    left: cur.marginLeft - (cur.gutterAtTop ? 0 : gutter0),
+    left: cur.marginLeft - (side === 'left' ? gutter0 : 0),
     header: cur.headerDist ?? 720,
     footer: cur.footerDist ?? 720,
     gutter: gutter0,
@@ -422,10 +425,10 @@ export function resolvePageSetup(
       pageWidth: width,
       pageHeight: height,
       orientation,
-      marginTop: margins.top + (cur.gutterAtTop ? margins.gutter : 0),
-      marginRight: margins.right,
+      marginTop: margins.top + (side === 'top' ? margins.gutter : 0),
+      marginRight: margins.right + (side === 'right' ? margins.gutter : 0),
       marginBottom: margins.bottom,
-      marginLeft: margins.left + (cur.gutterAtTop ? 0 : margins.gutter),
+      marginLeft: margins.left + (side === 'left' ? margins.gutter : 0),
       marginTopFixed,
       marginBottomFixed,
       gutter: margins.gutter,

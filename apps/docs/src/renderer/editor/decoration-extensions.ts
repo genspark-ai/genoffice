@@ -290,6 +290,7 @@ interface MeasuredTab {
   /** stop past the right edge with only whitespace behind it: the tab opens a
    *  new (blank) line and advances to its first stop there */
   wrap?: boolean
+  rtl?: boolean
 }
 
 export interface TabTargetInput {
@@ -499,14 +500,49 @@ function spaceWidthPx(cs: CSSStyleDeclaration): number {
   return Math.max(1, w * 1.2)
 }
 
-function tabGlyphLeft(view: EditorView, pos: number): number | null {
+type InkRect = { left: number; right: number; top: number; bottom: number }
+
+/** bidi reorders an RTL segment's runs, so its two end carets do not span it: its boxes do */
+export function tabSegmentRectsWidth(
+  rects: ReadonlyArray<InkRect>,
+  paraW: number,
+  zoom: number,
+): number {
+  const ink = rects.filter((r) => r.right > r.left)
+  if (ink.length === 0) return 0
+  if (ink.some((r) => !sameVisualLine(r, ink[0]))) return paraW
+  const left = Math.min(...ink.map((r) => r.left))
+  const right = Math.max(...ink.map((r) => r.right))
+  return (right - left) / zoom
+}
+
+/** tab position from the tab origin: Word counts an RTL paragraph's stops from the right column edge */
+export function tabInlineX(
+  edge: number,
+  origin: number,
+  alignShift: number,
+  zoom: number,
+  rtl: boolean,
+): number {
+  return rtl ? (origin - edge - alignShift) / zoom : (edge - alignShift - origin) / zoom
+}
+
+function tabGlyphRect(view: EditorView, pos: number): DOMRect | null {
   const { node, offset } = view.domAtPos(pos, 1)
   if (node.nodeType !== Node.TEXT_NODE || node.nodeValue?.[offset] !== '\t') return null
   const range = document.createRange()
   range.setStart(node, offset)
   range.setEnd(node, offset + 1)
-  const rect = range.getClientRects()[0]
-  return rect ? rect.left : null
+  return range.getClientRects()[0] ?? null
+}
+
+function segmentRects(view: EditorView, from: number, to: number): DOMRect[] {
+  const start = view.domAtPos(from, 1)
+  const end = view.domAtPos(to, -1)
+  const range = document.createRange()
+  range.setStart(start.node, start.offset)
+  range.setEnd(end.node, end.offset)
+  return Array.from(range.getClientRects())
 }
 
 /**
@@ -798,7 +834,9 @@ class TabLayoutView {
       const measured = measuredAll[i]
       if (!measured) return
       measurable = true
-      paraRanges.push({ from: para.pos, to: para.pos + para.node.nodeSize })
+      // a paragraph left out of the layout keeps the browser's own tab advance
+      if (measured.length > 0)
+        paraRanges.push({ from: para.pos, to: para.pos + para.node.nodeSize })
       tabs.push(...measured)
     })
 
@@ -845,13 +883,14 @@ class TabLayoutView {
       const glue = t.glue && !fixed ? ' doc-tab-glue' : ''
       const box = fixed ? ' doc-tab-fixed' : ''
       const wrap = t.wrap ? ' doc-tab-wrap' : ''
+      const rtl = t.rtl && leader ? ' doc-tab-rtl' : ''
       decos.push(
         // inline-rules: allow — maps the tab layout's result for one tab character
         Decoration.inline(
           t.pos,
           t.pos + 1,
           {
-            class: `doc-tab${leader}${underline}${collapse}${glue}${box}${wrap}`,
+            class: `doc-tab${leader}${underline}${collapse}${glue}${box}${wrap}${rtl}`,
             style: fixed ? `width:${t.fixed}px` : `tab-size:${t.cssSize}px`,
           },
           { wrap: t.wrap },
@@ -949,21 +988,24 @@ class TabLayoutView {
     // emit are layout px, so divide all measured distances by the scale factor
     const zoom = rect.width / el.offsetWidth
     const cs = window.getComputedStyle(el)
-    if (cs.direction === 'rtl') return null
+    // measured mirrored: Chromium advances an RTL tab from the right content edge
+    const rtl = cs.direction === 'rtl'
+    // runs without w:rtl sit in one LTR item, where a tab advances rightwards
+    if (rtl && el.querySelector(':scope > .doc-ltr-runs')) return []
     // Word's tab-stop origin: the text column edge (excludes paragraph indent,
     // whether it is margin-left on docParagraph or padding-left on list items)
-    const marginLeft = parseFloat(cs.marginLeft) || 0
-    const paddingLeft = parseFloat(cs.paddingLeft) || 0
-    const paddingRight = parseFloat(cs.paddingRight) || 0
-    const originX = rect.left - marginLeft * zoom
-    // paragraph right content edge in tab-origin space
-    const paraW = marginLeft + el.clientWidth - paddingRight
+    const marginStart = parseFloat(rtl ? cs.marginRight : cs.marginLeft) || 0
+    const paddingStart = parseFloat(rtl ? cs.paddingRight : cs.paddingLeft) || 0
+    const paddingEnd = parseFloat(rtl ? cs.paddingLeft : cs.paddingRight) || 0
+    const originX = rtl ? rect.right + marginStart * zoom : rect.left - marginStart * zoom
+    // paragraph end content edge in tab-origin space
+    const paraW = marginStart + el.clientWidth - paddingEnd
     // CSS tab-size origin: the paragraph content edge, offset from the column
     // edge by the full indent. Known limit: a hanging list marker that escapes
     // its hang box (--li-tab) shifts Chromium's real anchor by amounts that
     // depend on the rendered marker width; such lines can settle one grid
     // cell off (rare TOC-style list entries with wide roman markers).
-    const contentEdge = marginLeft + paddingLeft
+    const contentEdge = marginStart + paddingStart
 
     // Chromium expands tabs in left-aligned space and only then shifts the
     // line by text-align (same order as Word). coordsAtPos returns post-shift
@@ -977,27 +1019,36 @@ class TabLayoutView {
     const align = (node.attrs?.align as string | null) ?? cs.textAlign
     let lineRects: DOMRect[] | null = null
     let firstLineTop = Infinity
-    if (align === 'center' || align === 'right' || align === 'end') {
+    if (rtl || align === 'center' || align === 'right' || align === 'end') {
       const range = alignRange()
       range.selectNodeContents(el)
       lineRects = Array.from(range.getClientRects())
       for (const r of lineRects) if (r.height > 0) firstLineTop = Math.min(firstLineTop, r.top)
     }
-    const contentLeft = rect.left + ((parseFloat(cs.borderLeftWidth) || 0) + paddingLeft) * zoom
+    const dir = rtl ? -1 : 1
+    const contentStart = rtl
+      ? rect.right - ((parseFloat(cs.borderRightWidth) || 0) + paddingStart) * zoom
+      : rect.left + ((parseFloat(cs.borderLeftWidth) || 0) + paddingStart) * zoom
     const textIndent = parseFloat(cs.textIndent) || 0
+    const lineAt = (coords: { top: number; bottom: number }) => {
+      const mid = (coords.top + coords.bottom) / 2
+      let left = Infinity
+      let right = -Infinity
+      let top = Infinity
+      for (const r of lineRects ?? []) {
+        if (r.top > mid || r.bottom < mid) continue
+        left = Math.min(left, r.left)
+        right = Math.max(right, r.right)
+        top = Math.min(top, r.top)
+      }
+      return { start: rtl ? right : left, end: rtl ? left : right, top }
+    }
     const alignShiftAt = (coords: { top: number; bottom: number }): number => {
       if (!lineRects) return 0
-      const mid = (coords.top + coords.bottom) / 2
-      let lineLeft = Infinity
-      let lineTop = Infinity
-      for (const r of lineRects) {
-        if (r.top > mid || r.bottom < mid) continue
-        lineLeft = Math.min(lineLeft, r.left)
-        lineTop = Math.min(lineTop, r.top)
-      }
-      if (!Number.isFinite(lineLeft)) return 0
-      const expected = contentLeft + (lineTop <= firstLineTop + 1 ? textIndent * zoom : 0)
-      return Math.max(0, lineLeft - expected)
+      const line = lineAt(coords)
+      if (!Number.isFinite(line.start)) return 0
+      const expected = contentStart + dir * (line.top <= firstLineTop + 1 ? textIndent * zoom : 0)
+      return Math.max(0, dir * (line.start - expected))
     }
 
     // Chromium renders a tab whose distance to the next multiple is smaller
@@ -1068,6 +1119,7 @@ class TabLayoutView {
         node.textBetween(segStart - pos - 1, segEnd - pos - 1).trim(),
       )
       try {
+        if (rtl) return tabSegmentRectsWidth(segmentRects(view, segStart, segEnd), paraW, zoom)
         return tabSegmentWidth(
           view.coordsAtPos(segStart, 1),
           view.coordsAtPos(segEnd, -1),
@@ -1105,12 +1157,15 @@ class TabLayoutView {
         coords = view.coordsAtPos(tabPos, wrapped ? -1 : 1)
         // coordsAtPos measures whitespace with an empty-range caret rect, which
         // drifts inside line-height:0 runs (doc-ws-run); the glyph's own rect is exact
-        const glyphLeft = wrapped ? null : tabGlyphLeft(view, tabPos)
-        if (glyphLeft !== null) coords = { ...coords, left: glyphLeft }
+        const glyph = wrapped ? null : tabGlyphRect(view, tabPos)
+        if (glyph) coords = { ...coords, left: rtl ? glyph.right : glyph.left }
+        // the text before a wrapped tab ends at its line's left end
+        else if (rtl && wrapped && Number.isFinite(lineAt(coords).end))
+          coords = { ...coords, left: lineAt(coords).end }
       } catch {
         continue
       }
-      const measuredX = (coords.left - alignShiftAt(coords) - originX) / zoom
+      const measuredX = tabInlineX(coords.left, originX, alignShiftAt(coords), zoom, rtl)
       const sameLine = prevLine != null && sameVisualLine(coords, prevLine)
       let x = sameLine ? prevEnd : measuredX
       prevLine = { top: coords.top, bottom: coords.bottom }
@@ -1162,6 +1217,7 @@ class TabLayoutView {
         collapsed,
         glue,
         wrap,
+        rtl: rtl || undefined,
         fixed: inHang
           ? Math.round((start - x) * 2) / 2
           : boxed

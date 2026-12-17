@@ -40,6 +40,9 @@ export const MAX_CREATE_DOCUMENT_CONTENT_CHARS = 2_000_000
 /// preload validator). `&G` pictures ride along as base64 data URLs — the
 /// sidecar skips pictures over 2 MiB, so three slots fit under this cap.
 export const MAX_PDF_TEMPLATE_CHARS = 12_000_000
+/// Laid-out HTML one print or PDF export request may carry (the IPC schema and the
+/// preload validator).
+export const MAX_PRINT_HTML_CHARS = 20_000_000
 /// Parts one PDF export may be split into (`part.count`): a job too large
 /// for one request goes in consecutive parts, each under the html cap.
 export const MAX_PDF_EXPORT_PARTS = 10_000

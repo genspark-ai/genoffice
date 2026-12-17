@@ -77,7 +77,7 @@ export const hu = {
   aiSwitchModelTitle: 'AI-modell váltása',
   aiNewChatTitle: 'Új csevegés',
   aiCollapseTitle: 'Panel összecsukása',
-  aiHistorySep: '—— Korábbi beszélgetés ——',
+  aiHistorySep: 'Korábbi beszélgetés',
   aiEmptyTitle: 'Hadd segítson az AI az írásban és szerkesztésben',
   aiEmptyBody1: 'Adj egy utasítást, vagy egyszerűen tegyél fel egy kérdést;',
   aiEmptyBody2: 'kijelölt szöveg esetén az átfogalmazási parancsok a kijelölésre vonatkoznak.',
@@ -94,6 +94,8 @@ export const hu = {
   aiRegenerateTitle: 'Újragenerálás',
   aiSnapshotsTitle: 'Pillanatképek',
   aiRollback: 'Visszaállítás',
+  aiRolledBack: 'Módosítások visszaállítva',
+  aiRollbackUndo: 'Újra alkalmaz',
   aiScopeSelected: '{count} bekezdés kijelölve',
   aiScopeEmptyDoc: 'Üres dokumentum',
   aiScopeCursor: 'A kurzornál',
@@ -110,7 +112,7 @@ export const hu = {
   aiTrackOnTitle:
     'Változáskövetés bekapcsolva: az AI tartalmi módosításai követett módosításként jelennek meg (a beszúrások aláhúzva, a törlések áthúzva); elfogadásuk vagy elutasításuk a Véleményezés lapon',
   aiTrackOffTitle:
-    'Változáskövetés kikapcsolva: az AI módosításai azonnal érvényesülnek (pillanatképekkel továbbra is visszaállíthatod)',
+    'Változáskövetés kikapcsolva: az AI módosításai azonnal érvényesülnek (a válasz alatt továbbra is visszaállíthatod)',
   aiRevisionBarTitle: 'Módosítások',
   aiRevisionCount: '{count} függőben lévő módosítás',
   aiRevisionRejectAll: 'Összes elutasítása',

@@ -303,6 +303,9 @@ export {
   holdLockedPaths,
   animTargets,
   animTargetCentre,
+  animDiagramPart,
+  animOnDiagramPart,
+  animEffectSound,
   type AnimTarget,
 } from './animation'
 export { animOptionSections, animVariantOf } from './anim-presets'
@@ -620,6 +623,7 @@ export {
 } from './custom-shows'
 export {
   readSlideTransitionSoundBytes,
+  readSlideSoundBytes,
   setSlideTransitionSound,
   setSlideTransitionSoundLoop,
   type NewTransitionSound,

@@ -7,6 +7,7 @@ import type { SectionSettings } from '@genoffice/docx-engine'
 import {
   documentDialogChanges,
   gutterMoved,
+  marginsForGutterSide,
   marginsWithGutter,
   marginsWithoutGutter,
   type DocumentDialogValue,
@@ -155,6 +156,37 @@ describe('margins beside a gutter', () => {
     const shown = marginsWithoutGutter(atTop)
     expect(shown).toEqual({ top: 1440, right: 1800, bottom: 1440, left: 1800 })
     expect(marginsWithGutter(shown, atTop)).toMatchObject({ top: 2160, left: 1800 })
+  })
+
+  it('takes a right-to-left gutter out of the right margin, and moves it to the top and back', () => {
+    const rtl = section({ gutter: 720, rtlGutter: true, marginRight: 2520, marginLeft: 1800 })
+    const shown = marginsWithoutGutter(rtl)
+    expect(shown).toEqual({ top: 1440, right: 1800, bottom: 1440, left: 1800 })
+    expect(marginsWithGutter(shown, rtl)).toMatchObject({ top: 1440, right: 2520, left: 1800 })
+    const atTop = gutterMoved(rtl, true)
+    expect(atTop).toMatchObject({ marginTop: 2160, marginRight: 1800, marginLeft: 1800 })
+    expect(gutterMoved(atTop, false)).toMatchObject({
+      marginTop: 1440,
+      marginRight: 2520,
+      marginLeft: 1800,
+    })
+  })
+
+  it('hands margins to a section whose gutter is on the other side', () => {
+    const folded = { top: 1440, right: 1800, bottom: 1440, left: 2520 }
+    const ltr = section({})
+    const rtl = section({ rtlGutter: true })
+    expect(marginsForGutterSide(folded, ltr, rtl, 720)).toEqual({
+      top: 1440,
+      right: 2520,
+      bottom: 1440,
+      left: 1800,
+    })
+    expect(
+      marginsForGutterSide(marginsForGutterSide(folded, ltr, rtl, 720), rtl, ltr, 720),
+    ).toEqual(folded)
+    expect(marginsForGutterSide(folded, ltr, ltr, 720)).toBe(folded)
+    expect(marginsForGutterSide(folded, ltr, rtl, 0)).toBe(folded)
   })
 
   it('puts the gutter on the side the dialog names, whatever the section was read with', () => {

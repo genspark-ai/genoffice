@@ -7,7 +7,7 @@
  * Free of the pptx engine: the renderer imports this file on its own.
  */
 import { DESIGN_PARTS, fillTemplate } from './design-parts'
-import { MAX_GENERATED_PICTURES_PER_PAGE } from './outline'
+import { GENERATED_PICTURES_HINT } from './outline'
 import imagePickMd from './prompts/image-pick.md?raw'
 import outlineMd from './prompts/outline.md?raw'
 import pageSpecMd from './prompts/page-spec.md?raw'
@@ -161,9 +161,7 @@ export function outlineRequest(r: OutlineRequest): PromptText {
       ? `\nPlan ${r.count} pages in total.`
       : `\nThe deck has ${whole} pages in total and is planned in parts. Plan pages ${start}-${end} now${rest}.`
   const canvasHint = canvasLine(r.canvas, 'plan layouts and the amount of content per page')
-  const generationHint = r.imageGeneration
-    ? `\nPictures can be generated here as well as searched for. A picture of something real (a person, a product, a place, an event, a screenshot, a logo) is searched for through image_queries and never generated. A picture that does not exist yet (an illustration, a background, a scene in this deck's own look) can be generated: the page lists it in "image_prompts", one entry per picture saying what it shows, at most ${MAX_GENERATED_PICTURES_PER_PAGE} a page. Text and figures inside a generated picture are not reliable.`
-    : ''
+  const generationHint = r.imageGeneration ? `\n${GENERATED_PICTURES_HINT}` : ''
   return {
     system: OUTLINE_PROMPT,
     user: `Topic: ${r.topic}${r.context ? `\nReference material/requirements: ${r.context}` : ''}${styleBlock}${canvasHint}${generationHint}${contHint}\nOutput the JSON.`,

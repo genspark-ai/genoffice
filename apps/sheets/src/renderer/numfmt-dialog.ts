@@ -3,6 +3,12 @@ import { numfmt } from '@univerjs/core'
 import { getSystemShortDate } from '@genoffice/xlsx-gateway/shared/short-date'
 
 import { numfmtDisplayLocale } from './number-separators'
+import {
+  currencyToken,
+  regionalCurrency,
+  regionalDisplayPattern,
+  SYSTEM_LONG_DATE,
+} from './regional-format'
 
 /// Model behind the Format Cells → Number tab: category + sub-options ⇄
 /// OOXML pattern. The ribbon's category dropdown (number-format.ts) derives
@@ -54,6 +60,12 @@ export const NEGATIVE_STYLES: readonly NegativeStyle[] = ['minus', 'red', 'paren
 
 export const CURRENCY_SYMBOLS: readonly string[] = ['¥', '$', '€', '£', 'US$', 'HK$', '₩']
 
+/// The symbol list with the region's own currency in it.
+export function currencySymbols(): readonly string[] {
+  const { symbol } = regionalCurrency()
+  return CURRENCY_SYMBOLS.includes(symbol) ? CURRENCY_SYMBOLS : [symbol, ...CURRENCY_SYMBOLS]
+}
+
 export const DATE_PATTERNS: readonly string[] = [
   'yyyy-mm-dd',
   'yyyy/m/d',
@@ -69,11 +81,12 @@ export const DATE_PATTERNS: readonly string[] = [
   'yyyy-mm-dd hh:mm',
 ]
 
-/// The Date list with the workbook's system short date first, so a pattern
-/// applied by the ribbon's Short Date category classifies as Date.
+/// The Date list with the workbook's system short date and the system long
+/// date first, so a pattern applied by the ribbon's Short Date or Long Date
+/// category classifies as Date.
 export function datePatterns(): readonly string[] {
   const system = getSystemShortDate()
-  return [system, ...DATE_PATTERNS.filter((pattern) => pattern !== system)]
+  return [system, SYSTEM_LONG_DATE, ...DATE_PATTERNS.filter((pattern) => pattern !== system)]
 }
 
 export const TIME_PATTERNS: readonly string[] = [
@@ -109,6 +122,27 @@ export const DEFAULT_NUMFMT_OPTIONS: NumfmtOptions = {
   custom: '',
 }
 
+/// The defaults with the region's currency symbol, as Excel's dialog offers it.
+export function defaultNumfmtOptions(): NumfmtOptions {
+  return { ...DEFAULT_NUMFMT_OPTIONS, symbol: regionalCurrency().symbol }
+}
+
+const usesCurrency = (category: NumfmtCategory): boolean =>
+  category === 'currency' || category === 'accounting'
+
+/// The change picking a category makes: Currency and Accounting start at the
+/// region's decimal places (none for won or yen), as Excel's dialog does.
+export function categoryPatch(
+  current: NumfmtOptions,
+  category: NumfmtCategory,
+  pattern: string,
+): Partial<NumfmtOptions> {
+  if (category === 'custom') return { category, custom: pattern }
+  if (usesCurrency(category) && !usesCurrency(current.category))
+    return { category, decimals: regionalCurrency().decimals }
+  return { category }
+}
+
 export function clampDecimals(value: number): number {
   if (!Number.isFinite(value)) return 0
   return Math.min(30, Math.max(0, Math.trunc(value)))
@@ -117,12 +151,6 @@ export function clampDecimals(value: number): number {
 function digits(decimals: number): string {
   const count = clampDecimals(decimals)
   return count > 0 ? `.${'0'.repeat(count)}` : ''
-}
-
-/// Single-char symbols stay bare ($#,##0); multi-char ones need quoting.
-function symbolToken(symbol: string): string {
-  if (!symbol) return ''
-  return symbol.length === 1 ? symbol : `"${symbol}"`
 }
 
 /// Excel's four negative-number styles around a positive-section base.
@@ -150,11 +178,11 @@ export function numfmtPattern(options: NumfmtOptions): string {
       )
     case 'currency':
       return withNegative(
-        `${symbolToken(options.symbol)}#,##0${digits(options.decimals)}`,
+        `${currencyToken(options.symbol)}#,##0${digits(options.decimals)}`,
         options.negative,
       )
     case 'accounting': {
-      const symbol = symbolToken(options.symbol)
+      const symbol = currencyToken(options.symbol)
       const base = `#,##0${digits(options.decimals)}`
       const zero = `"-"${'?'.repeat(clampDecimals(options.decimals))}`
       return `_(${symbol}* ${base}_);_(${symbol}* (${base});_(${symbol}* ${zero}_);_(@_)`
@@ -187,7 +215,7 @@ export function isAccountingPattern(pattern: string): boolean {
 /// Best-effort reverse of numfmtPattern: extract candidate options, rebuild,
 /// and only accept on an exact round-trip; anything else lands in Custom.
 export function numfmtOptionsOf(pattern: string): NumfmtOptions {
-  const defaults = DEFAULT_NUMFMT_OPTIONS
+  const defaults = defaultNumfmtOptions()
   if (!pattern || pattern === 'General') return { ...defaults, category: 'general' }
   if (pattern === '@') return { ...defaults, category: 'text' }
   if (datePatterns().includes(pattern))
@@ -234,7 +262,7 @@ export function numfmtOptionsOf(pattern: string): NumfmtOptions {
 
 export function numfmtPreview(pattern: string, value: number | string): string {
   try {
-    return numfmt.format(pattern || 'General', value, {
+    return numfmt.format(regionalDisplayPattern(pattern || 'General'), value, {
       throws: false,
       locale: numfmtDisplayLocale(),
     })

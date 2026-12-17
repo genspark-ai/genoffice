@@ -23,9 +23,11 @@ import {
   buildSteps,
   buildTriggerSteps,
   computeMediaCommands,
+  hasLiveRepeat,
   computeNodeStates,
   fireTrigger,
   triggerCursorsOf,
+  triggerSoundsAt,
   triggerSyncOf,
   parseParaStateKey,
   animGroupProps,
@@ -56,7 +58,7 @@ import {
 } from '../anim-text'
 import { measureRun } from './MorphStage'
 import { fillToKonva } from '../konva-adapter'
-import { isEnterable, memberOnSlide } from '../group-members'
+import { hasMemberWhere, memberOnSlide } from '../group-members'
 import { StaticNode } from '../NodeBody'
 import { STAGE_BACKDROP, STAGE_CONTENT } from '../transition-options'
 
@@ -67,6 +69,8 @@ export interface AnimPlayer {
   mediaCmds: MediaCommand[]
   /** How many of mediaCmds the last load/seek treated as already fired (landing on a played state must not replay them) */
   mediaBase: number
+  /** The sounds (relationship ids) the effects of trigger sequences have started on this page, in order */
+  triggerSounds: string[]
   /** Whether the current step is playing */
   playing: boolean
   /** Whether there are steps left to play */
@@ -104,6 +108,16 @@ export interface AnimPlayer {
   ) => void
 }
 
+/** The running step over: the next is up, and this one is on record as begun when it did. */
+function stepDone<
+  S extends { played: number; startedAt: number | null; starts: Array<number | undefined> },
+>(s: S): S {
+  if (s.startedAt == null) return s
+  const starts = s.starts.slice()
+  starts[s.played] = s.startedAt
+  return { ...s, played: s.played + 1, startedAt: null, starts }
+}
+
 export function useAnimPlayer(canvasHpx: number, canvasWpx?: number): AnimPlayer {
   const [state, setState] = useState<{
     steps: AnimStep[]
@@ -111,7 +125,9 @@ export function useAnimPlayer(canvasHpx: number, canvasWpx?: number): AnimPlayer
     startedAt: number | null
     epoch: number
     mediaBase: number
-  }>({ steps: [], played: 0, startedAt: null, epoch: 0, mediaBase: 0 })
+    /** when each step done began; none for one landed on already played */
+    starts: Array<number | undefined>
+  }>({ steps: [], played: 0, startedAt: null, epoch: 0, mediaBase: 0, starts: [] })
   const [elapsed, setElapsed] = useState(0)
   const stateRef = useRef(state)
   stateRef.current = state
@@ -151,6 +167,20 @@ export function useAnimPlayer(canvasHpx: number, canvasWpx?: number): AnimPlayer
     return () => cancelAnimationFrame(raf)
   }, [triggers])
 
+  const [triggerSounds, setTriggerSounds] = useState<string[]>([])
+  const firedSounds = useRef(new Set<string>())
+  const soundedCursors = useRef(triggers.cursors)
+  useEffect(() => {
+    const before = soundedCursors.current
+    soundedCursors.current = triggers.cursors
+    const fresh = triggerSoundsAt(triggers.steps, triggers.cursors, triggerNow, before).filter(
+      (s) => !firedSounds.current.has(s.key),
+    )
+    if (!fresh.length) return
+    for (const s of fresh) firedSounds.current.add(s.key)
+    setTriggerSounds((list) => [...list, ...fresh.map((s) => s.sound)])
+  }, [triggers, triggerNow])
+
   const fire = useCallback((triggerId: string): boolean => {
     const s = triggersRef.current
     const steps = s.steps.get(triggerId)
@@ -172,7 +202,7 @@ export function useAnimPlayer(canvasHpx: number, canvasWpx?: number): AnimPlayer
       const t = performance.now() - state.startedAt!
       const total = state.steps[state.played]?.totalMs ?? 0
       if (t >= total) {
-        setState((s) => ({ ...s, played: s.played + 1, startedAt: null }))
+        setState(stepDone)
       } else {
         setElapsed(t)
         raf = requestAnimationFrame(tick)
@@ -185,13 +215,25 @@ export function useAnimPlayer(canvasHpx: number, canvasWpx?: number): AnimPlayer
   const seekTriggers = useCallback((items: AnimationItem[], sync: TriggerSync) => {
     const now = performance.now()
     setTriggerNow(now)
-    setTriggers({ steps: buildTriggerSteps(items), cursors: triggerCursorsOf(sync, now) })
+    setTriggers((s) => {
+      const cursors = triggerCursorsOf(sync, now)
+      // a step still running where the presenter's is goes on: it is not started (and sounded) again
+      for (const [id, c] of Object.entries(cursors)) {
+        const had = s.cursors[id]
+        if (c.startedAt != null && had?.startedAt != null && had.played === c.played) {
+          cursors[id] = had
+        }
+      }
+      return { steps: buildTriggerSteps(items), cursors }
+    })
   }, [])
 
   const load = useCallback((items: AnimationItem[], mode: 'fresh' | 'all', clickable = false) => {
     const steps = buildSteps(items)
     setElapsed(0)
     setTriggers({ steps: clickable ? buildTriggerSteps(items) : new Map(), cursors: {} })
+    firedSounds.current.clear()
+    setTriggerSounds([])
     setState((s) =>
       mode === 'all'
         ? {
@@ -200,6 +242,7 @@ export function useAnimPlayer(canvasHpx: number, canvasWpx?: number): AnimPlayer
             startedAt: null,
             epoch: s.epoch + 1,
             mediaBase: computeMediaCommands(steps, steps.length, null).length,
+            starts: [],
           }
         : {
             steps,
@@ -207,6 +250,7 @@ export function useAnimPlayer(canvasHpx: number, canvasWpx?: number): AnimPlayer
             startedAt: steps[0]?.auto ? performance.now() : null,
             epoch: s.epoch + 1,
             mediaBase: 0,
+            starts: [],
           },
     )
   }, [])
@@ -222,7 +266,10 @@ export function useAnimPlayer(canvasHpx: number, canvasWpx?: number): AnimPlayer
       setElapsed(0)
       setState((s) => {
         const p = Math.max(0, Math.min(played, steps.length))
+        // the same page a step further on: what was playing has been going since it began
+        const starts = media === 'keep' ? stepDone(s).starts.slice(0, p) : []
         return {
+          starts,
           steps,
           played: p,
           startedAt: playing && p < steps.length ? performance.now() : null,
@@ -243,7 +290,7 @@ export function useAnimPlayer(canvasHpx: number, canvasWpx?: number): AnimPlayer
     const s = stateRef.current
     if (s.startedAt != null) {
       // Playing: complete the current step immediately
-      setState({ ...s, played: s.played + 1, startedAt: null })
+      setState(stepDone(s))
       return true
     }
     if (s.played < s.steps.length) {
@@ -254,6 +301,23 @@ export function useAnimPlayer(canvasHpx: number, canvasWpx?: number): AnimPlayer
     return false
   }, [])
 
+  // an effect that repeats past its step keeps the page moving with no step running
+  const [now, setNow] = useState(0)
+  const live = useMemo(
+    () => hasLiveRepeat(state.steps, state.played, state.startedAt != null, state.starts),
+    [state],
+  )
+  useEffect(() => {
+    if (!live) return
+    let raf = 0
+    const tick = () => {
+      setNow(performance.now())
+      raf = requestAnimationFrame(tick)
+    }
+    tick()
+    return () => cancelAnimationFrame(raf)
+  }, [live])
+
   const states = useMemo(() => {
     const w = canvasWpx ?? (canvasHpx * 16) / 9
     return withTriggerStates(
@@ -263,6 +327,7 @@ export function useAnimPlayer(canvasHpx: number, canvasWpx?: number): AnimPlayer
         state.startedAt != null ? elapsed : null,
         canvasHpx,
         w,
+        live ? { now: Math.max(now, performance.now()), starts: state.starts } : undefined,
       ),
       triggers.steps,
       triggers.cursors,
@@ -270,7 +335,7 @@ export function useAnimPlayer(canvasHpx: number, canvasWpx?: number): AnimPlayer
       canvasHpx,
       w,
     )
-  }, [state, elapsed, triggers, triggerNow, canvasHpx, canvasWpx])
+  }, [state, elapsed, triggers, triggerNow, canvasHpx, canvasWpx, live, now])
   const triggerIds = useMemo(() => new Set(triggers.steps.keys()), [triggers.steps])
   const triggerSync = useMemo(() => triggerSyncOf(triggers.cursors), [triggers.cursors])
 
@@ -283,6 +348,7 @@ export function useAnimPlayer(canvasHpx: number, canvasWpx?: number): AnimPlayer
     states,
     mediaCmds,
     mediaBase: state.mediaBase,
+    triggerSounds,
     playing: state.startedAt != null,
     pending: state.played < state.steps.length,
     played: state.played,
@@ -328,11 +394,10 @@ export function AnimatedSlideStage({
   const firstOwn = slide.nodes.findIndex((n) => !n.decoration)
   const contentFrom = firstOwn < 0 ? slide.nodes.length : firstOwn
   const animated = (n: RenderNode): boolean => states.has(n.sourceId) || paraStates.has(n.sourceId)
-  const hasAnimatedMember = (g: GroupRenderNode): boolean =>
-    g.children.some((c) => animated(c) || (isEnterable(c) && hasAnimatedMember(c)))
   const animNode = (n: RenderNode): React.ReactElement =>
-    // a group with an effect on a member is drawn member by member, each as it stands on the slide
-    states.size > 0 && !n.decoration && isEnterable(n) && hasAnimatedMember(n) ? (
+    // a group with an effect on a member is drawn member by member, each as it stands on the slide;
+    // so is a diagram with an effect on one of its shapes
+    states.size > 0 && !n.decoration && n.type === 'group' && hasMemberWhere(n, animated) ? (
       <AnimGroup
         key={n.id}
         node={n}

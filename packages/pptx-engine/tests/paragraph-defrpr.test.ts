@@ -161,3 +161,54 @@ describe('theme colors survive rebuild (no srgbClr materialization)', () => {
     expect(out).not.toContain('schemeClr')
   })
 })
+
+describe('inherited letter spacing (<a:defRPr spc>)', () => {
+  const LST = '<a:lstStyle><a:lvl1pPr><a:defRPr sz="2800" spc="600"/></a:lvl1pPr></a:lstStyle>'
+
+  it('a run without spc takes the level spacing for display and keeps none of its own', () => {
+    const el = parseOne(
+      `<a:bodyPr/>${LST}<a:p><a:r><a:rPr lang="en-US"/><a:t>Wide</a:t></a:r></a:p>`,
+    )
+    const p = el.text!.paragraphs[0]!
+    expect(p.runs[0]!.letterSpacingInherited).toBe(6)
+    expect(p.runs[0]!.letterSpacing).toBeUndefined()
+    expect(generateParagraphXml(p)).not.toContain('spc=')
+  })
+
+  it('the run spc wins, including an explicit 0', () => {
+    const el = parseOne(
+      `<a:bodyPr/>${LST}<a:p><a:r><a:rPr spc="0"/><a:t>a</a:t></a:r>` +
+        '<a:r><a:rPr spc="-150"/><a:t>b</a:t></a:r></a:p>',
+    )
+    const [zero, tight] = el.text!.paragraphs[0]!.runs
+    expect(zero).toMatchObject({ letterSpacing: 0 })
+    expect(tight).toMatchObject({ letterSpacing: -1.5 })
+    expect(zero!.letterSpacingInherited).toBeUndefined()
+  })
+
+  it('the paragraph defRPr spc overrides the level and survives a rebuild', () => {
+    const el = parseOne(
+      `<a:bodyPr/>${LST}<a:p><a:pPr><a:defRPr spc="200"/></a:pPr>` +
+        '<a:r><a:rPr lang="en-US"/><a:t>x</a:t></a:r></a:p>',
+    )
+    const p = el.text!.paragraphs[0]!
+    expect(p.runs[0]!.letterSpacingInherited).toBe(2)
+    expect(generateParagraphXml(p)).toContain('<a:defRPr spc="200"/>')
+  })
+})
+
+describe('repeated <a:pPr> in one paragraph', () => {
+  it('reads the first one instead of dropping the paragraph properties', () => {
+    const pPr =
+      '<a:pPr algn="ctr" indent="0" marL="0"><a:lnSpc><a:spcPct val="102000"/></a:lnSpc><a:buNone/></a:pPr>'
+    const el = parseOne(
+      `<a:bodyPr/><a:p>${pPr}<a:r><a:rPr sz="2400"/><a:t>First line</a:t></a:r>${pPr}` +
+        '<a:endParaRPr lang="en-US"/></a:p>' +
+        `<a:p>${pPr}<a:r><a:rPr sz="2400"/><a:t>Second line</a:t></a:r></a:p>`,
+    )
+    const [first, second] = el.text!.paragraphs
+    expect(first).toMatchObject({ align: 'center', lineHeight: 102, bullet: { type: 'none' } })
+    expect(first!.align).toBe(second!.align)
+    expect(first!.runs.map((r) => r.text)).toEqual(['First line'])
+  })
+})

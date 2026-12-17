@@ -146,6 +146,20 @@ describe('parseDocx with emf media', () => {
     const cell = doc.blocks[0].table?.rows[0]?.[0]
     const run = cell?.richParas?.[0]?.runs.find((r) => r.image)
     expect(run?.image?.dataUrl).toBe('data:image/png;base64,EMFPNG')
+    expect(run?.image?.metafile).toBe(true)
+  })
+
+  it('flags an emf picture in a line of text as a metafile', async () => {
+    const doc = await parseDocx(
+      await buildDocx({
+        bodyXml: `<w:p><w:r><w:t>Text </w:t></w:r><w:r>${DRAWING_XML}</w:r></w:p>`,
+        extraRels: EMF_REL,
+        binaryParts: [EMF_BINARY_PART],
+      }),
+    )
+    const run = doc.blocks[0].runs?.find((r) => r.image)
+    expect(run?.image?.dataUrl).toBe('data:image/png;base64,EMFPNG')
+    expect(run?.image?.metafile).toBe(true)
   })
 
   it('keeps the empty-frame degrade when conversion fails', async () => {

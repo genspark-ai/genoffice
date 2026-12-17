@@ -110,6 +110,7 @@ export function revisionAuthorCss(
     const a = cssString(author)
     rules.push(
       `.doc-ins[data-ins-author=${a}]{color:inherit;text-decoration:none;font-weight:inherit;font-style:inherit}`,
+      `.doc-ins[data-ins-author=${a}] .doc-inline-pic::after{content:none}`,
       `.doc-del[data-del-author=${a}]{display:none}`,
       `.doc-protected[data-block-rev='del'][data-del-author=${a}]{display:none}`,
       `.doc-protected[data-block-rev='ins'][data-ins-author=${a}] .doc-img-wrap::after{content:none}`,

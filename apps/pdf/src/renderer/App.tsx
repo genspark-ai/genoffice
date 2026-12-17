@@ -228,6 +228,7 @@ import type { CharStyle } from './color-runs'
 import { platformShortcuts } from '@genoffice/i18n'
 import {
   Dropdown,
+  IconAiSpark,
   RibbonEdgeScroll,
   aiPanelInitiallyOpen,
   rememberAiPanelOpen,
@@ -4160,13 +4161,8 @@ export default function App() {
     const merged = mergeTextDraft(textEdits, d, () => {
       overlaps = true
     })
-    if (merged === 'overflow') {
-      // Keep the editor open so the user can shorten the text (or Escape out)
-      showNotice(t('textBlockOverflow'))
-      return textEdits
-    }
     setTextDraft(null)
-    if (!merged) return textEdits
+    if (!merged || merged === 'overflow') return textEdits
     applyEditOps(textEditListOps(textEdits, merged))
     if (overlaps) showNotice(t('textBlockOverlaps'))
     // New edits append; re-opened ones keep their id
@@ -4366,11 +4362,7 @@ export default function App() {
         overlaps = true
       },
     })
-    if (res === 'overflow') {
-      showNotice(t('textBlockOverflow'))
-      return
-    }
-    if (!res) return
+    if (!res || res === 'overflow') return
     applyEditOps(textEditListOps(textEdits, res.list))
     if (res.te) validateTextEdit(res.te)
     if (overlaps) showNotice(t('textBlockOverlaps'))
@@ -12010,12 +12002,7 @@ export default function App() {
                   aria-label={t('aiAskBtn')}
                   onClick={openAskPopover}
                 >
-                  <svg viewBox="0 0 24 24" width="15" height="15" fill="none" aria-hidden>
-                    <path
-                      d="M12 3l1.7 4.6L18 9.3l-4.3 1.7L12 15.6l-1.7-4.6L6 9.3l4.3-1.7L12 3zM19 15l.85 2.3L22 18.15l-2.15.85L19 21.3l-.85-2.3-2.15-.85 2.15-.85L19 15z"
-                      fill="currentColor"
-                    />
-                  </svg>
+                  <IconAiSpark />
                   {t('aiAskBtn')}
                 </button>
               </div>

@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   MAX_PARA_ROUNDS,
   SettledParagraphCache,
+  domAtWithin,
   measureNatural,
   noteFloatTransaction,
   structureGeneration,
@@ -609,6 +610,72 @@ describe('SettledParagraphCache.textblockDom', () => {
     })
     expect(expected.length).toBe(4)
     expect(Array.from(byPos.keys())).toEqual(expected)
+  })
+})
+
+describe('domAtWithin', () => {
+  it('answers as view.domAtPos does for every position in a textblock, without asking the view', () => {
+    const cell = (text: string) => ({
+      type: 'docTableCell',
+      content: [{ type: 'docParagraph', content: [{ type: 'text', text }] }],
+    })
+    const editor = new Editor({
+      element: document.createElement('div'),
+      extensions: editorExtensions,
+      content: {
+        type: 'doc',
+        content: [
+          { type: 'docParagraph', content: [{ type: 'text', text: 'one two' }] },
+          {
+            type: 'docParagraph',
+            content: [
+              { type: 'text', text: 'plain ' },
+              { type: 'text', text: 'bold', marks: [{ type: 'bold' }] },
+              { type: 'hardBreak' },
+              { type: 'text', text: ' tail words' },
+            ],
+          },
+          {
+            type: 'docTable',
+            content: [{ type: 'docTableRow', content: [cell('a b'), cell('cd')] }],
+          },
+          { type: 'docParagraph' },
+        ],
+      },
+    })
+    liveEditors.push(editor)
+    const { view } = editor
+    const byPos = SettledParagraphCache.textblockDom(view)
+    const expected: Array<{ node: Node; offset: number }> = []
+    const places: Array<{ node: ProseMirrorNode; pos: number; at: number }> = []
+    view.state.doc.descendants((n, pos) => {
+      if (!n.isTextblock) return true
+      for (let at = pos + 1; at < pos + n.nodeSize; at++) {
+        const { node, offset } = view.domAtPos(at)
+        expected.push({ node, offset })
+        places.push({ node: n, pos, at })
+      }
+      return false
+    })
+    expect(places.length).toBeGreaterThan(30)
+    const asked = vi.spyOn(view, 'domAtPos')
+    const got = places.map(({ node, pos, at }) => {
+      const found = domAtWithin(view, node, pos, byPos.get(pos)!)(at)
+      return { node: found.node, offset: found.offset }
+    })
+    expect(asked).not.toHaveBeenCalled()
+    got.forEach((g, i) => {
+      expect(g.node).toBe(expected[i].node)
+      expect(g.offset).toBe(expected[i].offset)
+    })
+  })
+
+  it('asks the view when the element is not the paragraph it was given', () => {
+    const editor = makeEditor()
+    const { view } = editor
+    const para = view.state.doc.firstChild!
+    const stray = document.createElement('p')
+    expect(domAtWithin(view, para, 0, stray)(2)).toEqual(view.domAtPos(2))
   })
 })
 

@@ -1,6 +1,7 @@
 import { BaselineOffset, BooleanNumber, type IStyleData, WrapStrategy } from '@univerjs/core'
 
 import { isAccountingPattern } from './numfmt-dialog'
+import { isCurrencyLiteral } from './regional-format'
 
 /// One OOXML indent step rendered as left cell padding, in px — roughly the
 /// width of three spaces at the default 11pt font.
@@ -145,8 +146,11 @@ export function numberFormatLabel(pattern: string): string {
   if (bare.includes('%')) return 'Percentage'
   if (isAccountingPattern(pattern)) return 'Accounting'
   // Accounting is currency plus the aligning fill/padding tokens (_( and *).
-  const quoted = pattern.match(/"[^"]*"/g)?.join('') ?? ''
-  const currency = /[$¥€£]/.test(bare + quoted) || /\[\$[^\-\]]/.test(pattern)
+  const quoted = pattern.match(/"[^"]*"/g) ?? []
+  const currency =
+    isCurrencyLiteral(bare) ||
+    quoted.some((literal) => isCurrencyLiteral(literal.slice(1, -1))) ||
+    /\[\$[^\-\]]/.test(pattern)
   if (currency && bare.includes('_(') && bare.includes('*')) return 'Accounting'
   // Currency symbols appear bare ($#,##0), quoted ("$"#,##0), or as a
   // [$<symbol>-<locale>] prefix — a plain [$-409] locale tag is not one.

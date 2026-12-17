@@ -16,6 +16,7 @@ import {
 import type { LazyWorkbookState, UniverRuntime, UniverWorksheet } from './univer-state'
 import { largeFilterSelectValuesMessage } from './i18n/large-filter'
 import { t as appText } from './i18n/locale'
+import { formatNumberForDisplay } from './numfmt-fix'
 
 const PANEL_KEY = 'FILTER_PANEL_POPUP'
 const VALUES_SERVICE = 'sheets-filter.generate-filter-values.service'
@@ -313,7 +314,7 @@ function ValuesPanel({
     const pattern =
       value.styleIndex === undefined ? undefined : state.file.styles[value.styleIndex]?.numberFormat
     if (pattern && numfmt.getFormatInfo(pattern)?.isDate && Number.isFinite(Number(value.text))) {
-      return numfmt.format(pattern, Number(value.text))
+      return formatNumberForDisplay(pattern, Number(value.text))
     }
     return value.text
   }

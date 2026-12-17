@@ -877,6 +877,7 @@ export function applyRevisions(
             // fields above agree with it, so the merge keeps its bytes
             if (oldRPr != null) nextAttrs.rawRPr = oldRPr ? `<w:rPr>${oldRPr}</w:rPr>` : null
             if (ts) nextAttrs.tblRun = ts.attrs.tblRun ?? null
+            if (old.effRtl === true) nextAttrs.effRtl = true
             const hasAny = Object.values(nextAttrs).some((v) => v !== null && v !== undefined)
             if (ts || hasAny) tr.addMark(from, to, tsType.create(nextAttrs))
           }

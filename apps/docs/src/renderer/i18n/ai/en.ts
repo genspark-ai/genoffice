@@ -72,7 +72,7 @@ export const en = {
   aiSwitchModelTitle: 'Switch AI model',
   aiNewChatTitle: 'New chat',
   aiCollapseTitle: 'Collapse panel',
-  aiHistorySep: '—— Earlier conversation ——',
+  aiHistorySep: 'Earlier conversation',
   aiEmptyTitle: 'Let AI help you write and edit',
   aiEmptyBody1: 'Give an instruction or just ask a question;',
   aiEmptyBody2: 'with text selected, rewrite commands apply to the selection.',
@@ -88,7 +88,9 @@ export const en = {
   aiCopied: 'Copied',
   aiRegenerateTitle: 'Regenerate',
   aiSnapshotsTitle: 'Snapshots',
-  aiRollback: 'Roll back',
+  aiRollback: 'Revert changes',
+  aiRolledBack: 'Changes reverted',
+  aiRollbackUndo: 'Reapply',
   aiScopeSelected: 'Selected {count} paragraph(s)',
   aiScopeEmptyDoc: 'Blank document',
   aiScopeCursor: 'At cursor',
@@ -105,7 +107,7 @@ export const en = {
   aiTrackOnTitle:
     'Track changes on: AI content edits are marked as revisions (insertions underlined, deletions struck through); accept or reject in Review',
   aiTrackOffTitle:
-    'Track changes off: AI edits apply immediately (you can still roll back via snapshots)',
+    'Track changes off: AI edits apply immediately (you can still revert them below the reply)',
   aiRevisionBarTitle: 'Revisions',
   aiRevisionCount: '{count} pending changes',
   aiRevisionRejectAll: 'Reject all',

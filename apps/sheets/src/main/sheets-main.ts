@@ -3126,6 +3126,9 @@ export function registerSheetsIpc(): void {
     () =>
       process.env.GENOFFICE_NUMBER_LOCALE ?? (isHeadlessMode() ? 'en-US' : app.getSystemLocale()),
   )
+  // the same rule for month names, the long date and the default currency
+  ipcMain.removeHandler('sheets:is-headless-export')
+  ipcMain.handle('sheets:is-headless-export', () => isHeadlessMode())
 
   /** returns true once when shell opened this tab for a new blank workbook */
   ipcMain.handle('sheets:consume-new-blank', () => {
@@ -3896,7 +3899,9 @@ export function registerSheetsIpc(): void {
     sessionFor(event)
     const request = workbookExportPdfRequestSchema.parse(input)
     const result = await exportPdf(event, request)
-    if (!result.canceled && result.path) openGeneratedFile(result.path)
+    // a job sent in parts has its file once the last part is joined, not before
+    const written = !request.part || request.part.index === request.part.count - 1
+    if (written && !result.canceled && result.path) openGeneratedFile(result.path)
     return result
   })
 

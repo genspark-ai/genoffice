@@ -60,6 +60,7 @@ import { syncPreviewColumnRules } from '../editor/column-rules'
 import type { EditorView } from '@tiptap/pm/view'
 import { revWhen, type AnchorBlock } from '../editor/margin-annotations'
 import {
+  marginStripPictureX,
   pageBorderArtStripStyle,
   pageBorderStyleOf,
   stampCutSpansAt,
@@ -146,6 +147,8 @@ import {
   leadLeakCss,
   measureCommentSpots,
   measureRevisionSpots,
+  blockPictureBox,
+  blockPictureOverlayHtml,
   pageRelXPictureHtml,
   pinnedCloneCss,
   prunedCloneHtml,
@@ -889,6 +892,32 @@ export function PaginationPreview({
           html: pageRelXPictureHtml(f.el),
         })
       }
+      // a block picture in a page margin floats from its column in the clone,
+      // where the column window clips it: same overlay
+      blocks.forEach((b, bi) => {
+        const el = b.el
+        if (!el?.dataset.pagePinX) return
+        delete el.dataset.pvOverlaid
+        const pg = owners.blocks.get(bi)
+        const slice = pg === undefined ? undefined : computed[pg]
+        if (pg === undefined || !slice || slice.repeatHeader) return
+        const win = hoistWindow(slice, b.top)
+        const textW = liveGeoms[slice.section]?.contentWidth
+        if (!win?.multiCol || textW === undefined) return
+        const x = marginStripPictureX(el, textW)
+        if (x === null) return
+        const box = blockPictureBox(el, factor)
+        if (!box) return
+        el.dataset.pvOverlaid = '1'
+        relXPics.push({
+          page: pg,
+          offX: x,
+          fromPaperEdge: false,
+          topY: win.dy + box.dropPx + anchorShiftPx(el),
+          behind: false,
+          html: blockPictureOverlayHtml(box.pic),
+        })
+      })
       setRelXPictures(relXPics)
       const wrapFloats = new Map<HTMLElement, FloatBox[]>()
       for (const f of floats) {

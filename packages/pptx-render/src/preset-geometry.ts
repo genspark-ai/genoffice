@@ -889,6 +889,8 @@ export function presetPath(
           .d(),
       }
     }
+    case 'pieWedge':
+      return { path: new PathB().arc(w, h, w, h, 180, 90, 'M').L(w, h).Z().d() }
     case 'pie': {
       const a1 = ang('adj1', 0)
       const a2 = ang('adj2', 16200000)

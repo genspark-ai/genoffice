@@ -20,7 +20,7 @@ export const ms = {
   aiSetUp: 'Sediakan AI',
   aiNewChat: 'Perbualan baharu',
   aiCollapsePanel: 'Runtuhkan panel AI',
-  aiHistorySep: '—— Perbualan terdahulu ——',
+  aiHistorySep: 'Perbualan terdahulu',
   aiEmptyTitle: 'Tanya AI tentang buku kerja ini',
   aiEmptyBodyLine1: 'Terangkan perubahan yang diingini atau tanya tentang data.',
   aiThinkingAria: 'Sedang berfikir',

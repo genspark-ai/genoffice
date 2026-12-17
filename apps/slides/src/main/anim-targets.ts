@@ -3,6 +3,8 @@
  * element by its id, a member of a group by its id and its top-level group's.
  */
 import {
+  animDiagramPart,
+  animOnDiagramPart,
   animTargets,
   groupMemberRows,
   type AnimTarget,
@@ -50,4 +52,26 @@ export function animRefs(
       target,
     }
   }
+}
+
+/**
+ * The shapes of a diagram an effect on one of its parts plays on, by their ids in the
+ * drawing, with the part's text. Undefined for an effect on the whole object, and for a
+ * diagram whose drawing does not say which part each shape draws: that one plays whole.
+ */
+export function diagramPartOf(
+  el: SlideElement,
+  presetXml: string | undefined,
+): { ids: string[]; text: string } | undefined {
+  if (el.type !== 'passthrough' || !animOnDiagramPart(presetXml)) return undefined
+  const shapes = el.previewShapes ?? []
+  if (!shapes.some((sh) => sh.modelId)) return undefined
+  const part = animDiagramPart(presetXml)
+  const own = part ? shapes.filter((sh) => sh.modelId === part) : []
+  const text = own
+    .flatMap((sh) => ('text' in sh && sh.text ? sh.text.paragraphs : []))
+    .map((p) => p.runs.map((r) => r.text).join(''))
+    .join(' ')
+    .trim()
+  return { ids: own.map((sh) => sh.id), text }
 }

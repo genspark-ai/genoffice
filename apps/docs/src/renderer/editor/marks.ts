@@ -756,6 +756,8 @@ export const TextStyleMark = Mark.create({
       cs: { default: null as boolean | null, rendered: false },
       // explicit w:rtl (tri-state); generate rebuilds the w:rtl group from the model
       rtl: { default: null as boolean | null, rendered: false },
+      // Run.effRtl: w:rtl resolved through the style chain at parse time. Never saved
+      effRtl: { default: null as boolean | null, rendered: false },
       styleId: { default: null as string | null },
       // raw rPr slice pass-through (not rendered; on save mergeRPrModel preserves unmodeled attributes)
       rawRPr: { default: null as string | null, rendered: false },

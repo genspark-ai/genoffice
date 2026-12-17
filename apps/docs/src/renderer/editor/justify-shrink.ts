@@ -3,7 +3,12 @@ import { Plugin, PluginKey, type EditorState } from '@tiptap/pm/state'
 import { Decoration, DecorationSet, type EditorView } from '@tiptap/pm/view'
 import type { Node as ProseMirrorNode } from '@tiptap/pm/model'
 import { rangeSlot } from '../dom-range'
-import { DeferredMeasure, SettledParagraphCache, noteFloatTransaction } from './settled-measure'
+import {
+  DeferredMeasure,
+  SettledParagraphCache,
+  domAtWithin,
+  noteFloatTransaction,
+} from './settled-measure'
 import { applyDecorations, planDecorations } from './shrink-decorations'
 import { PHASED_CONTENT_SETTLED_EVENT, isPhasedContentPending } from '../phased-content'
 import {
@@ -514,9 +519,10 @@ class JustifyShrinkView {
     const styleCache = new Map<Element, number>()
     // a space starts where the previous word ended: the DOM is static within a pass
     const domCache = new Map<number, { node: Node; offset: number }>()
+    const resolve = domAtWithin(view, node, pos, el)
     const domAt = (p: number) => {
       let d = domCache.get(p)
-      if (!d) domCache.set(p, (d = view.domAtPos(p)))
+      if (!d) domCache.set(p, (d = resolve(p)))
       return d
     }
     const spaceGap = (t: Extract<Token, { kind: 'space' }>): ShrinkGap => {

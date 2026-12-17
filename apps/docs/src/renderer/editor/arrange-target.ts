@@ -1,6 +1,6 @@
 import type { Editor } from '@tiptap/core'
-import { NodeSelection } from '@tiptap/pm/state'
-import { parseLazyMediaUrl, type TextboxDisplay } from '@genoffice/docx-engine'
+import { NodeSelection, type Transaction } from '@tiptap/pm/state'
+import { parseLazyMediaUrl, runPictureAltOf, type TextboxDisplay } from '@genoffice/docx-engine'
 import { SHAPE_INLINE_WRAP, shapeWrapOf } from './floating-z-order'
 import { selectedBoxIndex } from './selected-box'
 
@@ -48,7 +48,7 @@ function runPictureOf(editor: Editor): { pos: number; attrs: Record<string, unkn
 
 const NEW_ANCHOR_DIST_EMU = 114300
 const RASTER_SRC = /^data:(image\/(?:png|jpeg|gif));base64,(.+)$/
-// what a new picture block does not write: a crop, a link, an outline
+// what a new picture block does not write: a crop, a link, an outline, a recolor, a fill placement
 const BLOCK_LOSES = /<a:srcRect\s[^>]*\b[ltrb]="-?[1-9]|<a:hlinkClick\b/
 
 /** a picture among the text of a body paragraph that can be written again as a picture block */
@@ -60,8 +60,12 @@ function movesToBlock(editor: Editor, run: { pos: number; attrs: Record<string, 
   if (!doc.canReplaceWith($pos.index(0), $pos.index(0), blockType)) return false
   const src = String(run.attrs.dataUrl)
   if (!RASTER_SRC.test(src) && !parseLazyMediaUrl(src)) return false
+  // a block written from the file's media has nowhere to name the file a picture is linked to
+  if (run.attrs.link && !RASTER_SRC.test(src)) return false
   if (!Number(run.attrs.widthPx) || !Number(run.attrs.heightPx)) return false
-  return !run.attrs.layers && !run.attrs.border && !BLOCK_LOSES.test(String(run.attrs.xml ?? ''))
+  const { layers, border, effects, fillRect, metafile } = run.attrs
+  if (layers || border || effects || fillRect || metafile) return false
+  return !BLOCK_LOSES.test(String(run.attrs.xml ?? ''))
 }
 
 function selectedBox(editor: Editor): { boxes: TextboxDisplay[]; index: number } | null {
@@ -220,7 +224,25 @@ export function positionSelectedPicture(
   const target = arrangeEditor(editor, sub)
   const run = target === editor ? runPictureOf(editor) : null
   if (!run) return target.chain().focus().updateAttributes('docProtected', presetAttrs(h, v)).run()
-  const { state, view } = editor
+  editor.view.dispatch(runPictureToPresetTr(editor, run, h, v).scrollIntoView())
+  editor.view.focus()
+  return true
+}
+
+/** whether the selected picture among text can take a preset place by becoming a picture block */
+export function runPictureTakesPreset(editor: Editor): boolean {
+  const run = runPictureOf(editor)
+  return !!run && movesToBlock(editor, run)
+}
+
+/** The step that takes a picture among text out of its line into a picture block at a preset place, selected. */
+export function runPictureToPresetTr(
+  editor: Editor,
+  run: { pos: number; attrs: Record<string, unknown> },
+  h: PositionH,
+  v: PositionV,
+): Transaction {
+  const { state } = editor
   const a = run.attrs
   const src = String(a.dataUrl)
   const raster = RASTER_SRC.exec(src)
@@ -234,7 +256,9 @@ export function positionSelectedPicture(
     imageVector: a.vector ?? null,
     imageWidthPx: widthPx,
     imageHeightPx: heightPx,
-    imageAlt: a.altText ?? null,
+    // text typed in this session, else what the file's drawing holds
+    imageAlt: (a.altText ?? runPictureAltOf(String(a.xml ?? ''))) || null,
+    imageLink: a.link ?? null,
     imageRotDeg: a.rotDeg ?? null,
     imageFlipH: !!a.flipH,
     imageFlipV: !!a.flipV,
@@ -255,7 +279,5 @@ export function positionSelectedPicture(
   // alone in its paragraph the picture is that paragraph: the block takes its place
   if ($pos.parent.childCount === 1) tr.replaceWith(at, $pos.after(1), block)
   else tr.delete(run.pos, run.pos + 1).insert(at, block)
-  view.dispatch(tr.setSelection(NodeSelection.create(tr.doc, at)).scrollIntoView())
-  view.focus()
-  return true
+  return tr.setSelection(NodeSelection.create(tr.doc, at))
 }

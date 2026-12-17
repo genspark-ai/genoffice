@@ -1,3 +1,4 @@
+export { arabicContextualForms } from './arabic-forms'
 export { advanceWidths, fileAdvanceWidths, type AdvanceStyle } from './advance'
 export {
   findFontCovering,

@@ -130,6 +130,7 @@ import {
 } from './editor/convert'
 import {
   ANCHOR_REBASE_META,
+  type AnchorCarry,
   BatchTopLevelAttrStep,
   buildRebaseIndexMap,
   buildRebaseTableSignatures,
@@ -454,11 +455,25 @@ function inferPmEpoch(doc: PmNode): number | null {
   return null
 }
 
+/** Where each block went in a save that rewrites the document, when the saved file reads
+ *  block for block as the document it was saved from; nothing otherwise. */
+function rewriteCarry(
+  live: ProseMirrorNode,
+  saved: ProseMirrorNode,
+  fromEpoch: number | null,
+): AnchorCarry | undefined {
+  if (live.childCount !== saved.childCount) return undefined
+  for (let i = 0; i < live.childCount; i++) {
+    if (live.child(i).type !== saved.child(i).type) return undefined
+  }
+  return { fromEpoch, indexMap: buildRebaseIndexMap(live, saved, fromEpoch) }
+}
+
 /** The document as the saved file reads, in place of the one it was saved from: not a user edit. */
-export function showSavedDocument(editor: Editor, saved: PmNode): void {
+export function showSavedDocument(editor: Editor, saved: PmNode, carry?: AnchorCarry): void {
   editor
     .chain()
-    .setMeta(ANCHOR_REBASE_META, { kind: 'reset', epoch: inferPmEpoch(saved) })
+    .setMeta(ANCHOR_REBASE_META, { kind: 'reset', epoch: inferPmEpoch(saved), carry })
     .setMeta(TRACK_IGNORE, true)
     .setMeta(HEADING_COLLAPSE_KEEP, true)
     .setMeta(PERM_REGIONS_LOAD, true)
@@ -475,6 +490,7 @@ export function showSavedDocument(editor: Editor, saved: PmNode): void {
 function resetEditorHistory(
   editor: Editor,
   epoch: number | null = inferDocEpoch(editor.state.doc),
+  carry?: AnchorCarry,
 ): void {
   forgetEditPlaces(editor)
   const plugin = editor.state.plugins.find((p) =>
@@ -487,7 +503,7 @@ function resetEditorHistory(
   editor.view.dispatch(
     editor.state.tr
       .setMeta('addToHistory', false)
-      .setMeta(ANCHOR_REBASE_META, { kind: 'reset', epoch }),
+      .setMeta(ANCHOR_REBASE_META, { kind: 'reset', epoch, carry }),
   )
 }
 
@@ -2028,8 +2044,11 @@ async function saveOnce(
       const caretMarks =
         range.from === range.to || editor.state.storedMarks ? caretMarksSnapshot(editor) : null
       // Rebase saved anchors without recording the reload as a user edit.
-      showSavedDocument(editor, rebasedPm)
-      resetEditorHistory(editor, anchorEpochOf(reparsed.blocks))
+      const carry = rebasedNode
+        ? rewriteCarry(editor.state.doc, rebasedNode, previousEpoch)
+        : undefined
+      showSavedDocument(editor, rebasedPm, carry)
+      resetEditorHistory(editor, anchorEpochOf(reparsed.blocks), carry)
       // Restore the selection without scrolling away from the reading position.
       editor.chain().setTextSelection(range).run()
       restoreMarksAfterDocRewrite(editor, caretMarks)

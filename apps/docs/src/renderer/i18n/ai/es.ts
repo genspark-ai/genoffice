@@ -74,7 +74,7 @@ export const es = {
   aiSwitchModelTitle: 'Cambiar modelo de IA',
   aiNewChatTitle: 'Nueva conversación',
   aiCollapseTitle: 'Contraer panel',
-  aiHistorySep: '—— Conversación anterior ——',
+  aiHistorySep: 'Conversación anterior',
   aiEmptyTitle: 'Deja que la IA te ayude a escribir y editar',
   aiEmptyBody1: 'Da una instrucción o simplemente haz una pregunta;',
   aiEmptyBody2: 'con texto seleccionado, los comandos de reescritura se aplican a la selección.',
@@ -91,6 +91,8 @@ export const es = {
   aiRegenerateTitle: 'Regenerar',
   aiSnapshotsTitle: 'Instantáneas de versión',
   aiRollback: 'Revertir',
+  aiRolledBack: 'Cambios revertidos',
+  aiRollbackUndo: 'Volver a aplicar',
   aiScopeSelected: '{count} párrafo(s) seleccionado(s)',
   aiScopeEmptyDoc: 'Documento en blanco',
   aiScopeCursor: 'En el cursor',
@@ -107,7 +109,7 @@ export const es = {
   aiTrackOnTitle:
     'Control de cambios activado: los cambios de contenido de la IA se marcan como revisiones (inserciones subrayadas, eliminaciones tachadas); acéptalas o recházalas en Revisar',
   aiTrackOffTitle:
-    'Control de cambios desactivado: los cambios de la IA se aplican de inmediato (aún puedes revertir mediante instantáneas de versión)',
+    'Control de cambios desactivado: los cambios de la IA se aplican de inmediato (aún puedes revertirlos debajo de la respuesta)',
   aiRevisionBarTitle: 'Revisiones',
   aiRevisionCount: '{count} cambios pendientes',
   aiRevisionRejectAll: 'Rechazar todo',

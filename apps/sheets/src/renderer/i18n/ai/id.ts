@@ -19,7 +19,7 @@ export const id = {
   aiSetUp: 'Siapkan AI',
   aiNewChat: 'Percakapan baru',
   aiCollapsePanel: 'Ciutkan panel AI',
-  aiHistorySep: '—— Percakapan sebelumnya ——',
+  aiHistorySep: 'Percakapan sebelumnya',
   aiEmptyTitle: 'Tanyakan kepada AI tentang buku kerja ini',
   aiEmptyBodyLine1: 'Jelaskan perubahan yang diinginkan atau tanyakan tentang datanya.',
   aiThinkingAria: 'Berpikir',

@@ -18,6 +18,7 @@
  * anim-presets.ts read back as themselves, and any other effect keeps its bytes
  * (presetXml) under the name of the nearest effect of its class.
  */
+import { parRepeat } from './anim-behaviors'
 import { ANIM_PRESET_KINDS, animPresetOf, animVariantsById, expandPresetBody } from './anim-presets'
 import type { AnimPresetDef, AnimPresetKind } from './anim-presets'
 import {
@@ -799,7 +800,7 @@ function placeAnims(
     const grpId = builds.take(a)
     groups[groups.length - 1]!.items.push({ a, startMs: start, grpId })
     prevStart = start
-    prevEnd = start + Math.max(1, Math.round(a.durationMs))
+    prevEnd = start + Math.round(Math.max(1, Math.round(a.durationMs)) * passesOf(a.presetXml))
   }
   return groups
 }
@@ -943,9 +944,15 @@ function variantOfPar(
  * start; the behaviors inside keep their original bytes.
  */
 function placePresetXml(gen: IdGen, p: Placed): string {
-  let xml = p.a.presetXml!.replace(
-    /(<p:cTn\b[^>]*?\bid=")\d+(")/g,
-    (_m, a, b) => `${a}${gen.next()}${b}`,
+  const moved = new Map<string, number>()
+  let xml = p.a.presetXml!.replace(/(<p:cTn\b[^>]*?\bid=")(\d+)(")/g, (_m, a, old, b) => {
+    const id = gen.next()
+    moved.set(old, id)
+    return `${a}${id}${b}`
+  })
+  // a sound starts with the node it names: the name follows the node
+  xml = xml.replace(/(<p:r?tn val=")(\d+)(")/g, (m, a, old, b) =>
+    moved.has(old) ? `${a}${moved.get(old)}${b}` : m,
   )
   xml = xml.replace(/<p:cTn\b[^>]*>/, (open) => {
     let o = open.replace(/\s(?:grpId|nodeType)="[^"]*"/g, '')
@@ -1457,6 +1464,35 @@ export function readSlideTimingXml(bodySuffix: string): SlideAnimation[] {
   return [...main, ...triggered]
 }
 
+/** A target inside the object other than one of its paragraphs */
+const PART_TARGET_RE = /<p:spTgt\b[^/>]*>\s*<p:(?!txEl>\s*<p:pRg\b)/
+
+/**
+ * The diagram shape an effect kept as it came plays on: the model id its target names
+ * (`<a:dgm id>`), which the diagram's drawing gives the shape too. Null for an effect on
+ * the whole object, and for one on the diagram's background.
+ */
+export function animDiagramPart(presetXml: string | undefined): string | null {
+  const m = presetXml && /<p:graphicEl>\s*<a:dgm\b([^>]*)\/?>/.exec(presetXml)
+  if (!m || /\bbldStep="bg"/.test(m[1]!)) return null
+  return /\bid="([^"]*)"/.exec(m[1]!)?.[1] ?? null
+}
+
+/** Whether the effect names a part of a diagram at all, its background included */
+export const animOnDiagramPart = (presetXml: string | undefined): boolean =>
+  !!presetXml && /<p:graphicEl>\s*<a:dgm\b/.test(presetXml)
+
+/** The relationship id of the sound an effect kept as it came plays as it starts; null without one. */
+export function animEffectSound(presetXml: string | undefined): string | null {
+  return (presetXml && /<p:sndTgt\b[^>]*\br:embed="([^"]+)"/.exec(presetXml)?.[1]) || null
+}
+
+/** How many passes an effect holds what follows it for: its repeat count, one without or when open-ended. */
+function passesOf(par: string | null | undefined): number {
+  const repeat = par ? parRepeat(par) : null
+  return typeof repeat === 'number' ? repeat : 1
+}
+
 function readEffectsIn(timing: string, seq: { start: number; end: number }): SlideAnimation[] {
   const out: SlideAnimation[] = []
   const re = /<p:cTn\b([^>]*\bpresetClass="[^"]*"[^>]*)>/g
@@ -1529,7 +1565,7 @@ function readEffectsIn(timing: string, seq: { start: number; end: number }): Sli
     const base = trigger === 'afterPrev' ? prevEnd : trigger === 'withPrev' ? prevStart : 0
     const delayMs = Math.max(0, startMs - base)
     prevStart = startMs
-    prevEnd = startMs + Math.max(1, durationMs)
+    prevEnd = startMs + Math.round(Math.max(1, durationMs) * passesOf(parXml))
 
     const anim: SlideAnimation = { spid, effect, trigger, durationMs, delayMs }
     const grpAttr = /\bgrpId="(\d+)"/.exec(attrs)?.[1]
@@ -1560,6 +1596,12 @@ function readEffectsIn(timing: string, seq: { start: number; end: number }): Sli
     const head = body.slice(0, Math.max(0, body.indexOf('<p:childTnLst>')))
     if (!ownBuild && /<p:iterate\b[^>]*>\s*<p:tm(?:Pct|Abs) val="0*[1-9]\d*"/.test(head))
       modeled = false
+    // a part of the object (a diagram's shape, a chart's series, its background) is not a target written here
+    if (PART_TARGET_RE.test(body)) modeled = false
+    // nor is the sound an effect plays
+    if (/<p:sndTgt\b/.test(body)) modeled = false
+    // nor a repeat
+    if (/\brepeatCount=/.test(attrs)) modeled = false
     const direction = directionFromPreset(effect, psub)
     if (direction && psub !== presetIdsOf(effect).sub) anim.direction = direction
     if (!modeled && parStart >= 0 && parClose >= 0) {
@@ -1645,7 +1687,7 @@ function absStarts(anims: SlideAnimation[]): number[] {
     const start = base + Math.max(0, Math.round(a.delayMs))
     out.push(start)
     prevStart = start
-    prevEnd = start + Math.max(1, Math.round(a.durationMs))
+    prevEnd = start + Math.round(Math.max(1, Math.round(a.durationMs)) * passesOf(a.presetXml))
   }
   return out
 }

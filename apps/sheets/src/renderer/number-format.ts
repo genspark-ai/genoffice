@@ -1,5 +1,6 @@
 import { getSystemShortDate } from '@genoffice/xlsx-gateway/shared/short-date'
-import { DEFAULT_NUMFMT_OPTIONS, numfmtPattern, type NumfmtOptions } from './numfmt-dialog'
+import { defaultNumfmtOptions, numfmtPattern, type NumfmtOptions } from './numfmt-dialog'
+import { regionalCurrency, SYSTEM_LONG_DATE } from './regional-format'
 import { numberFormatLabel } from './selection-format'
 import type { StringKey } from './i18n/locale'
 
@@ -19,28 +20,27 @@ export const NUMBER_FORMAT_LABEL: Record<string, StringKey> = {
 }
 
 const pattern = (overrides: Partial<NumfmtOptions>): string =>
-  numfmtPattern({ ...DEFAULT_NUMFMT_OPTIONS, ...overrides })
+  numfmtPattern({ ...defaultNumfmtOptions(), ...overrides })
 
 /// Excel's Number-group category dropdown: label → representative pattern,
 /// built by the same builders as the Format Cells dialog (numfmt-dialog.ts).
-/// A function because Short Date follows the workbook's system pattern.
+/// A function because Short Date follows the workbook's system pattern and
+/// the currency follows the region.
 export function numberFormatCategories(): ReadonlyArray<{
   readonly label: string
   readonly pattern: string
 }> {
+  const { decimals } = regionalCurrency()
   return [
     { label: 'General', pattern: pattern({ category: 'general' }) },
     { label: 'Number', pattern: pattern({ category: 'number' }) },
-    { label: 'Currency', pattern: pattern({ category: 'currency' }) },
-    { label: 'Accounting', pattern: pattern({ category: 'accounting' }) },
+    { label: 'Currency', pattern: pattern({ category: 'currency', decimals }) },
+    { label: 'Accounting', pattern: pattern({ category: 'accounting', decimals }) },
     {
       label: 'Short Date',
       pattern: pattern({ category: 'date', datePattern: getSystemShortDate() }),
     },
-    {
-      label: 'Long Date',
-      pattern: pattern({ category: 'date', datePattern: 'dddd, mmmm dd, yyyy' }),
-    },
+    { label: 'Long Date', pattern: pattern({ category: 'date', datePattern: SYSTEM_LONG_DATE }) },
     { label: 'Time', pattern: pattern({ category: 'time', timePattern: 'h:mm:ss AM/PM' }) },
     { label: 'Percentage', pattern: pattern({ category: 'percentage' }) },
     { label: 'Fraction', pattern: pattern({ category: 'fraction' }) },

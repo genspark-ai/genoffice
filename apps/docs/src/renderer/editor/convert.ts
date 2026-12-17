@@ -58,6 +58,7 @@ import {
   type FieldTextPatch,
   type FormulaDisplay,
   type GeneratedBlock,
+  type ImageEffects,
   type ImageWrap,
   type NewChart,
   type DrawingGroup,
@@ -1897,6 +1898,9 @@ export function runsToInline(runs: Run[]): PmNode[] {
           zOrderWas: run.image.zOrder ?? null,
           zNormalized: !!run.image.zOrderNormalized,
           layers: run.image.layers ?? null,
+          effects: run.image.effects ?? null,
+          fillRect: run.image.fillRect ?? null,
+          metafile: !!run.image.metafile,
           rule: run.image.rule
             ? {
                 ...run.image.rule,
@@ -2219,6 +2223,7 @@ function runMarks(run: Run, allowScaleX = true): PmMark[] {
         eaLang: run.eastAsiaLang ?? null,
         cs: run.cs ?? null,
         rtl: run.rtl ?? null,
+        effRtl: run.effRtl ?? null,
         styleId: run.styleId ?? null,
         rawRPr: run.rawRPr ?? null,
         themeRFonts: run.themeRFonts ? JSON.stringify(run.themeRFonts) : null,
@@ -4984,6 +4989,11 @@ export function inlineToRuns(inline: PmNode[]): Run[] {
             ...(node.attrs?.flipH ? { flipH: true } : {}),
             ...(node.attrs?.flipV ? { flipV: true } : {}),
             ...(node.attrs?.layers ? { layers: node.attrs.layers as PictureLayer[] } : {}),
+            ...(node.attrs?.effects ? { effects: node.attrs.effects as ImageEffects } : {}),
+            ...(node.attrs?.fillRect
+              ? { fillRect: node.attrs.fillRect as NonNullable<Run['image']>['fillRect'] }
+              : {}),
+            ...(node.attrs?.metafile ? { metafile: true } : {}),
           },
         })
       }
@@ -5181,6 +5191,7 @@ function runFromMarks(text: string, marks: PmMark[]): Run {
       if (mark.attrs?.caps) run.caps = mark.attrs.caps as Run['caps']
       if (mark.attrs?.eaLang) run.eastAsiaLang = String(mark.attrs.eaLang)
       if (mark.attrs?.rtl != null) run.rtl = Boolean(mark.attrs.rtl)
+      if (mark.attrs?.effRtl) run.effRtl = true
       if (mark.attrs?.styleId) run.styleId = String(mark.attrs.styleId)
       if (mark.attrs?.rawRPr) run.rawRPr = String(mark.attrs.rawRPr)
       if (mark.attrs?.themeRFonts) {
@@ -5468,6 +5479,7 @@ function normalizedFormatFields(format: ParaFormat): unknown[] {
     format.autoSpaceDE ?? null,
     format.autoSpaceDN ?? null,
     format.emptyRunSizeHalfPoints ?? null,
+    format.frame ? JSON.stringify(format.frame) : null,
   ]
 }
 

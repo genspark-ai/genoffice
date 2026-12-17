@@ -20,7 +20,7 @@ export const vi = {
   aiSetUp: 'Thiết lập AI',
   aiNewChat: 'Cuộc trò chuyện mới',
   aiCollapsePanel: 'Thu gọn bảng điều khiển AI',
-  aiHistorySep: '—— Cuộc trò chuyện trước đó ——',
+  aiHistorySep: 'Cuộc trò chuyện trước đó',
   aiEmptyTitle: 'Hỏi AI về sổ làm việc này',
   aiEmptyBodyLine1: 'Mô tả thay đổi hoặc đặt câu hỏi về dữ liệu.',
   aiThinkingAria: 'Đang suy nghĩ',

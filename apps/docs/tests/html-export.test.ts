@@ -66,6 +66,16 @@ describe('buildStandaloneHtml', () => {
     expect(imgs[2]).not.toContain('object-')
   })
 
+  it('keeps the recolor of a picture', () => {
+    const root = mount(
+      '<p><img src="data:image/png;base64,AAAA" style="width:120px;height:40px;filter:grayscale(1)">' +
+        '<img src="data:image/png;base64,AAAA" style="width:120px;height:40px"></p>',
+    )
+    const imgs = buildStandaloneHtml(root, { title: 'T' }).match(/<img [^>]*>/g) ?? []
+    expect(imgs[0]).toContain('filter:grayscale(1)')
+    expect(imgs[1]).not.toContain('filter')
+  })
+
   it('keeps the raised-run offset but drops the paragraph leading shift', () => {
     const root = mount(
       '<p class="doc-p" style="position:relative;top:-2px">base' +

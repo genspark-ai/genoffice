@@ -299,6 +299,8 @@ function styleDecls(cs: CSSStyleDeclaration, o: StyleOpts): string[] {
     const viewBox = cs.getPropertyValue('object-view-box')
     if (viewBox && viewBox !== 'none') out.push(`object-view-box:${viewBox}`)
     if (cs.objectFit === 'none') out.push('object-fit:none', `object-position:${cs.objectPosition}`)
+    // the recolor its file gives the picture
+    if (cs.filter && cs.filter !== 'none') out.push(`filter:${cs.filter}`)
   }
   if (o.tag !== 'img') {
     if ((sized || o.authoredWidth) && cs.width && cs.width !== 'auto') out.push(`width:${cs.width}`)

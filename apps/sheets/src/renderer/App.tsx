@@ -53,6 +53,7 @@ import {
   setSplitPanes,
 } from './pinned-panes'
 import { installVirtualScrollbar } from './virtual-scrollbar'
+import { installFloatDomScrollbarClip } from './float-dom-scrollbar-clip'
 // Excel's scrollbar rail; patched at import, before the first sheet renders
 import './scrollbar-track'
 import { installCanvasResize } from './canvas-resize'
@@ -510,9 +511,11 @@ import { collectNotePictures, type NotePicture, type PendingNotePicture } from '
 import { handleRemoveNotePicture } from './note-picture-actions'
 import { installFormulaNullResultFix } from './formula-null-result'
 import { installDayFirstDateEntry } from './date-entry-runtime'
+import { onNumberSeparatorsChange } from './number-separators'
 import { installNumberSeparators } from './number-separators-runtime'
 import { installLeadingSignFormula } from './leading-sign-formula-runtime'
 import { installGraphemeDelete } from './delete-grapheme'
+import { repaintCellText } from './display-repaint'
 import { installNumberFormatFix } from './numfmt-fix'
 import { installIfsEmptySetFix } from './ifs-empty-set'
 import { installExcel365Aggregators } from './excel-365-aggregators'
@@ -1159,7 +1162,7 @@ export function App({
   /// goes through the one function the grid installs, so all of them keep
   /// working while a cell is being edited. It takes the percent the user sees
   /// (zoom-range.ts).
-  const applyZoomRef = useRef<(percent: number) => void>(() => {})
+  const applyZoomRef = useRef<(percent: number) => Promise<unknown>>(() => Promise.resolve())
   const chartEditRef = useRef<(chartPath: string, edit: ChartEditData) => void>(() => {})
   const chartVectorRef = useRef<(chartPath: string, range: string) => Promise<ChartVectorRead>>(
     () => Promise.reject(new Error('Workbook not ready.')),
@@ -2431,6 +2434,8 @@ export function App({
     splitRef.current = split
     // Excel's scroll thumbs: sized by the used range and the view, not the sheet
     const virtualScrollbarDispose = installVirtualScrollbar(runtime)
+    // pictures, charts and shapes stop at the scrollbars instead of covering them
+    const floatClipDispose = installFloatDomScrollbarClip(runtime)
     // the canvas follows its host even while the page is too busy for Univer's
     // idle-time resize
     const canvasResizeDispose = installCanvasResize(runtime)
@@ -2448,11 +2453,11 @@ export function App({
     /// user sees and draws it at the platform's ratio (zoom-range.ts). Unlike
     /// `worksheet.zoom()` the operation has no 0.1 floor, so 10% on a Mac
     /// draws at 0.075 and is still 10% in the status bar and the file.
-    const applyZoom = (percent: number): void => {
+    const applyZoom = (percent: number): Promise<unknown> => {
       const workbook = runtime.univerAPI.getActiveWorkbook()
       const sheet = workbook?.getActiveSheet()
-      if (!workbook || !sheet) return
-      void runtime.univer
+      if (!workbook || !sheet) return Promise.resolve()
+      const landed = runtime.univer
         .__getInjector()
         .get(ICommandService)
         .executeCommand(SET_ZOOM_OPERATION, {
@@ -2461,7 +2466,9 @@ export function App({
           zoomRatio: ratioFromPercent(percent),
         })
       setZoomPercent(clampZoomPercent(percent))
+      setAiSelectionAskAnchor(null)
       editorScrollFollow.refresh()
+      return landed
     }
     applyZoomRef.current = applyZoom
     // Excel's Ready / Enter / Edit indicator in the status bar
@@ -2621,6 +2628,8 @@ export function App({
     // Decimal-comma regions: the grid, the editors and the formula bar speak
     // the region's notation; the model stays canonical.
     const numberSeparatorsDisposable = installNumberSeparators(runtime)
+    // a language switch with the workbook open: the cells take the new names
+    const stopDisplayRepaint = onNumberSeparatorsChange(() => repaintCellText(runtime))
     // Day-first regions: typed dates commit day-first, format in that order.
     const dayFirstDateDisposable = installDayFirstDateEntry(runtime)
     const leadingSignFormulaDisposable = installLeadingSignFormula(runtime)
@@ -3103,8 +3112,24 @@ export function App({
                 // the workbook's other sheets
                 if (SHEET_ZOOM_BASE !== 1) {
                   setTimeout(() => {
-                    const added = runtime.univerAPI.getActiveWorkbook()?.getSheetBySheetId(id)
-                    if (added && added.getZoom() === 1) added.zoom(ratioFromPercent(100))
+                    const workbook = runtime.univerAPI.getActiveWorkbook()
+                    const added = workbook?.getSheetBySheetId(id)
+                    if (!workbook || !added || added.getZoom() !== 1) return
+                    // the operation, not `zoom()`: that is refused while a cell is edited
+                    void runtime.univer
+                      .__getInjector()
+                      .get(ICommandService)
+                      .executeCommand(SET_ZOOM_OPERATION, {
+                        unitId: workbook.getId(),
+                        subUnitId: id,
+                        zoomRatio: ratioFromPercent(100),
+                      })
+                      .then(() => {
+                        // the operation raises no zoom event, and the sheet was activated at 1.0
+                        if (workbook.getActiveSheet()?.getSheetId() === id) {
+                          setZoomPercent(percentFromRatio(added.getZoom()))
+                        }
+                      })
                   }, 0)
                 }
               }
@@ -4110,7 +4135,7 @@ export function App({
             const ratio = runtime.univerAPI.getActiveWorkbook()?.getActiveSheet()?.getZoom()
             return ratio === undefined ? undefined : ratio / SHEET_ZOOM_BASE
           },
-          setZoom: (zoom) => applyZoom(zoom * 100),
+          setZoom: (zoom) => void applyZoom(zoom * 100),
           // Univer's own pinch stops at the ratio limits of its facade, 0.1-4:
           // 10-400% only where 100% draws at 1.0
           continuousZoom: SHEET_ZOOM_BASE !== 1,
@@ -4266,6 +4291,7 @@ export function App({
       split.dispose()
       splitRef.current = null
       virtualScrollbarDispose()
+      floatClipDispose()
       canvasResizeDispose()
       editorScrollFollow.dispose()
       cellModeDispose()
@@ -4279,6 +4305,7 @@ export function App({
       formulaViewDisposable.dispose()
       formulaTextDisposable.dispose()
       numberSeparatorsDisposable.dispose()
+      stopDisplayRepaint()
       dayFirstDateDisposable.dispose()
       leadingSignFormulaDisposable.dispose()
       graphemeDeleteDisposable.dispose()

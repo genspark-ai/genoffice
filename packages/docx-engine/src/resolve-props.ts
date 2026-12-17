@@ -118,6 +118,9 @@ export interface EffectivePPr {
 export interface EffectiveRPr {
   styleId?: string
   cs: boolean
+  /** w:rtl through the chain (direct, character style, paragraph style, docDefaults);
+   *  w:cs sets `cs` without it */
+  rtl: boolean
   bold: boolean
   italic: boolean
   sizeHalfPoints: number
@@ -786,13 +789,12 @@ export function resolveRunProps(
   // the mark of a bidi paragraph reads the Cs twins even with its own w:rtl off
   // (Word probe 2026-11-03: sz 36 / rtl=0 marks under szCs 22 lay 11pt lines);
   // w:cs marks the run complex-script outright (a Thai title with w:cs + w:bCs is bold)
-  const cs =
-    (mark && para.bidi) ||
-    (rPr ? onOffOf(rPr, 'w:cs') : undefined) === true ||
+  const rtl =
     ((rPr ? onOffOf(rPr, 'w:rtl') : undefined) ??
       charStyle?.display?.rtl ??
       paraStyle?.display?.rtl ??
       ctx.docDefaults?.rtl) === true
+  const cs = (mark && para.bidi) || (rPr ? onOffOf(rPr, 'w:cs') : undefined) === true || rtl
 
   const source: Record<string, PropSource> = {}
   const acc: RLayer = {
@@ -862,6 +864,7 @@ export function resolveRunProps(
   return {
     ...(rStyleId ? { styleId: rStyleId } : {}),
     cs,
+    rtl,
     bold: acc.bold!,
     italic: acc.italic!,
     sizeHalfPoints: acc.sizeHalfPoints!,

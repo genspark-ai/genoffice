@@ -6,7 +6,11 @@
  * page-layout view), everything lands in the saved file.
  */
 import { isMetafileMime, metafileToDataUrl } from '@genoffice/docx-engine/metafile'
-import type { PrinterInfo } from '../shared/desktop-api'
+import type {
+  PrinterInfo,
+  WorkbookExportPdfRequest,
+  WorkbookExportPdfResult,
+} from '../shared/desktop-api'
 import type { FWorksheet } from '@univerjs/sheets/facade'
 import type { WorkbookOperation } from '@genoffice/xlsx-gateway/domain/workbook-dsl'
 import type { ApplyOutcome } from '@genoffice/xlsx-gateway/domain/workbook.types'
@@ -31,8 +35,8 @@ import { ensureSheetFileState, loadVisibleRange, runPayloadWrapMeasuresNow } fro
 import {
   layoutSheetPrint,
   PrintError,
-  printRequest,
   printRequestParts,
+  wholePrintRequest,
   type HeaderFooterPictureImage,
   type PrintWorksheet,
   type SheetPrintDocument,
@@ -534,7 +538,7 @@ export function createPrintPreviewHost(ctx: PageLayoutContext): PrintPreviewHost
     },
     listPrinters: () => window.desktopApi.listPrinters(),
     async print(job, output) {
-      const request = printRequest(job.documents, job.fileName, include(output.pages))
+      const request = wholePrintRequest(job.documents, job.fileName, include(output.pages))
       const result = await window.desktopApi.printWorkbook({
         ...request,
         ...(output.deviceName === null ? {} : { deviceName: output.deviceName }),
@@ -546,8 +550,8 @@ export function createPrintPreviewHost(ctx: PageLayoutContext): PrintPreviewHost
       return result.error === undefined ? t('appPrintCanceled') : t('appPrintFailed')
     },
     async exportPdf(job, pages) {
-      const result = await window.desktopApi.exportPdf(
-        printRequest(job.documents, job.fileName, include(pages)),
+      const result = await sendExportParts(
+        printRequestParts(job.documents, job.fileName, undefined, include(pages)),
       )
       return result.canceled ? t('appPdfCanceled') : t('appPdfExported', { path: result.path })
     },
@@ -708,6 +712,25 @@ async function workbookPrintPayload(
   return { documents, fileName: `${baseName}.pdf` }
 }
 
+/// Sends an export to the main process, part by part when it is in several: the first part
+/// opens the save dialog (or takes `outPath`), the last one writes the joined PDF.
+async function sendExportParts(
+  parts: readonly WorkbookExportPdfRequest[],
+  outPath?: string,
+): Promise<WorkbookExportPdfResult> {
+  const id = parts.length > 1 ? crypto.randomUUID() : ''
+  let result: WorkbookExportPdfResult = { canceled: true }
+  for (const [index, request] of parts.entries()) {
+    result = await window.desktopApi.exportPdf({
+      ...request,
+      ...(outPath ? { outPath } : {}),
+      ...(parts.length > 1 ? { part: { id, index, count: parts.length } } : {}),
+    })
+    if (result.canceled) break
+  }
+  return result
+}
+
 /// Lays the active sheet out as HTML with its Page Layout settings and asks
 /// the main process to render the PDF (hidden window + save dialog).
 /// `outPath` (headless export only) skips the dialog and prints every visible
@@ -724,17 +747,10 @@ export async function handleExportPdf(ctx: PageLayoutContext, outPath?: string):
       ? await workbookPrintPayload(ctx, messages)
       : await activeSheetPrintPayload(ctx, messages)
     if (!payload) return false
-    const parts = printRequestParts(payload.documents, payload.fileName)
-    const id = parts.length > 1 ? crypto.randomUUID() : ''
-    let result: Awaited<ReturnType<typeof window.desktopApi.exportPdf>> = { canceled: true }
-    for (const [index, request] of parts.entries()) {
-      result = await window.desktopApi.exportPdf({
-        ...request,
-        ...(outPath ? { outPath } : {}),
-        ...(parts.length > 1 ? { part: { id, index, count: parts.length } } : {}),
-      })
-      if (result.canceled) break
-    }
+    const result = await sendExportParts(
+      printRequestParts(payload.documents, payload.fileName),
+      outPath,
+    )
     ctx.setMessage(
       result.canceled ? t('appPdfCanceled') : t('appPdfExported', { path: result.path }),
     )

@@ -5,6 +5,7 @@ import type { EditorView } from '@tiptap/pm/view'
 import type { LineAnchor } from '../pagination'
 import type { RowFillPatch } from '../pagination-types'
 import { rangeSlot } from '../dom-range'
+import { stripResizeChrome } from './table-resize-cursor'
 import { additiveParagraphSpacing, autoLineMultOf } from '../line-metrics'
 import type { PlanOf } from '../pagination-plan'
 import {
@@ -1891,6 +1892,7 @@ function fitPhantomRows(
       )
       if (!copy) {
         copy = td.cloneNode(true) as HTMLElement
+        stripResizeChrome(copy)
         copy.hidden = false
         copy.removeAttribute('id')
         copy.classList.add('page-rh-over')
@@ -2674,6 +2676,64 @@ export function pinPageRelXPictures(
     ) {
       img.style.setProperty('--page-rel-x-pin', `${pin.toFixed(1)}px`)
       img.dataset.pageRelXPin = String(pin)
+    }
+  })
+}
+
+/** left edge (px from the text area's left) of a side-wrapped block picture lying wholly in a page margin */
+export function marginStripPictureX(el: HTMLElement, textWidthPx: number): number | null {
+  const x = parseFloat(el.dataset.pagePinX ?? '')
+  const w = parseFloat(el.dataset.pagePinW ?? '')
+  if (!Number.isFinite(x) || !(w > 0)) return null
+  const ml =
+    el.dataset.pagePinFrom === 'page'
+      ? parseFloat(getComputedStyle(el).getPropertyValue('--doc-margin-left')) || 0
+      : 0
+  const left = x - ml
+  return left + w <= 0.5 || left >= textWidthPx - 0.5 ? left : null
+}
+
+/**
+ * A margin picture floats from its anchor's column, a column offset away from
+ * its page position: store the measured difference in --page-pin-dx.
+ * Idempotent: the applied shift is added back before measuring.
+ */
+export function pinMarginStripPictures(
+  pm: HTMLElement,
+  factor: number,
+  cuts?: readonly PageCut[],
+): void {
+  const els = Array.from(
+    pm.querySelectorAll<HTMLElement>(':scope > .doc-protected-image[data-page-pin-x]'),
+  )
+  if (els.length === 0) return
+  const pmRect = pm.getBoundingClientRect()
+  const firstMl = parseFloat(getComputedStyle(pm).paddingLeft) || 0
+  const pages = paperTopsOf(pm, factor, cuts)
+  const measured = els.map((el) => {
+    const r = el.querySelector(':scope > .doc-img-wrap')?.getBoundingClientRect()
+    const applied = parseFloat(el.dataset.pagePinDx ?? '') || 0
+    return r && r.height > 0 ? { left: r.left + applied * factor, top: r.top, applied } : null
+  })
+  els.forEach((el, i) => {
+    const m = measured[i]
+    if (!m) return
+    const idx = paperPageAt(pages, m.top)
+    const mr = parseFloat(getComputedStyle(el).getPropertyValue('--doc-margin-right')) || 0
+    // a narrower page is centred on the shared paper by --page-cx; a later
+    // page's gap margin already counts it, the canvas padding does not
+    const cx = parseFloat(getComputedStyle(el).getPropertyValue('--page-cx')) || 0
+    const bodyLeft = idx < 0 ? firstMl + cx : pages[idx].ml
+    const x = marginStripPictureX(el, pm.offsetWidth - bodyLeft - mr - cx)
+    const pin = x === null ? 0 : (m.left - pmRect.left) / factor - bodyLeft - x
+    if (Math.abs(pin) <= 0.5) {
+      if (el.dataset.pagePinDx) {
+        delete el.dataset.pagePinDx
+        el.style.removeProperty('--page-pin-dx')
+      }
+    } else if (Math.abs(pin - m.applied) > 0.5 || !el.dataset.pagePinDx) {
+      el.style.setProperty('--page-pin-dx', `${pin.toFixed(1)}px`)
+      el.dataset.pagePinDx = String(pin)
     }
   })
 }

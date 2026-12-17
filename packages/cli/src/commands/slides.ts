@@ -1,5 +1,18 @@
-import { readFileSync } from 'node:fs'
-import { basename, dirname } from 'node:path'
+import { fontsDetail } from '../formats/font-menu'
+import { existsSync, readFileSync } from 'node:fs'
+import { basename, dirname, join, resolve } from 'node:path'
+import { imageGenerationAvailable } from '@genoffice/ai-provider'
+import {
+  generateImageTool,
+  hasGskAuth,
+  imageSearchTool,
+  localMediaRoots,
+  readAiSettingsFile,
+} from '@genoffice/ai-search'
+import { aiSettingsPath, prepareCloud } from '../cloud'
+import { PickError, resolveDeckImages, writeContactSheets } from '../formats/deck-images'
+import { loadGeneratedImage } from './image'
+import { resultCount } from './search'
 import { flagBool, flagString } from '../args'
 import {
   applyOps,
@@ -11,7 +24,7 @@ import {
   saveDeck,
 } from '../formats/pptx'
 import { previewChars } from '../preview'
-import { readInput, resolveInput, resolveOutput, writeOutput } from '../fs'
+import { assertAllowed, readInput, resolveInput, resolveOutput, writeOutput } from '../fs'
 import { outputDirectory, parseScale, renderToPngs } from '../formats/render'
 import {
   auditDeckBytes,
@@ -19,10 +32,12 @@ import {
   deckAuditDetail,
   findStageFiles,
   pageIndexOf,
+  readOutline,
   replaceSlideFromSpec,
   stageContext,
 } from '../formats/slide-spec'
 import {
+  pictureLook,
   outlineRequest,
   pageRepairRequest,
   pageRequest,
@@ -43,12 +58,15 @@ import { BATCH_OPTIONS, batchCounts, batchMode, batchResult, failedBatch } from 
 import type { OpFailure } from '../op-errors'
 import { emuPer, isReadUnit, READ_UNITS, type ReadUnit } from '../length-units'
 
+const DEFAULT_CANDIDATES = 5
+const MAX_CANDIDATES = 6
+
 export const slidesCommand: CommandDef = {
   name: 'slides',
   summary:
     'Read, edit, audit or render a .pptx with the ops and layout audit the in-app AI uses; check an outline or page spec; rebuild one slide from its spec; print a generation request as the app sends it.',
   usage:
-    'slides <read|apply|audit|render|replace> <file.pptx> [options] | slides check <outline.json|page.json> | slides prompt <request.json> --stage <style|outline|page|repair>',
+    'slides <read|apply|audit|render|replace> <file.pptx> [options] | slides check <outline.json|page.json> | slides images <outline.json> [--page n] [--max n] [--out <dir>] | slides prompt <request.json> --stage <style|outline|page|repair>',
   options: [
     {
       name: 'slide',
@@ -90,7 +108,29 @@ export const slidesCommand: CommandDef = {
       value: 'mode',
       description: 'apply: atomic (default) or per_op (same as --best-effort)',
     },
-    { name: 'out', value: 'path', description: 'apply: write here instead of in place' },
+    {
+      name: 'out',
+      value: 'path',
+      description:
+        'apply: write here instead of in place; images: the folder for the pictures (default: assets beside the outline)',
+    },
+    {
+      name: 'max',
+      value: 'n',
+      description: `images: candidates per search (default ${DEFAULT_CANDIDATES}, at most ${MAX_CANDIDATES})`,
+    },
+    {
+      name: 'pick',
+      value: 'answer',
+      description:
+        'images, with --page: what you saw on a contact sheet. The candidates that fit the page, closest first ("3, 1"), or "none: <plainer words>" when every one shows something else: that search is made once and its sheet comes back. The page is then given a picture from the ones that fit',
+    },
+    {
+      name: 'query',
+      value: 'text',
+      description:
+        "images --pick: which of the page's searches the answer is for, when it has several",
+    },
     {
       name: 'force',
       description:
@@ -100,7 +140,7 @@ export const slidesCommand: CommandDef = {
       name: 'page',
       value: 'n',
       description:
-        "check <page.json>: the 0-based outline entry the page is checked against (default: the file's position among its folder's page files)",
+        "check <page.json>: the 0-based outline entry the page is checked against (default: the file's position among its folder's page files); images: only this outline page's photos",
     },
     {
       name: 'stage',
@@ -129,12 +169,14 @@ export const slidesCommand: CommandDef = {
         return check(file, args, ctx)
       case 'replace':
         return replace(file, args, ctx)
+      case 'images':
+        return images(file, args, ctx)
       case 'prompt':
         return prompt(file, args, ctx)
       default:
         throw new CliError(
           EXIT.usage,
-          'expected "slides read|apply|audit|render|replace <file.pptx>", "slides check <outline.json|page.json>" or "slides prompt <request.json> --stage <style|outline|page|repair>"',
+          'expected "slides read|apply|audit|render|replace <file.pptx>", "slides check <outline.json|page.json>", "slides images <outline.json>" or "slides prompt <request.json> --stage <style|outline|page|repair>"',
           undefined,
           {
             reason: verb === undefined ? 'missing_argument' : 'invalid_argument',
@@ -449,15 +491,15 @@ async function check(
   const r = await checkPageSpec(text, path, ctx, { context: stage, page })
   const outline = r.stage?.outline ?? []
   const offPalette = r.stage?.offPalette ?? []
-  const count =
-    r.warnings.length + r.imageFailures.length + r.audit.length + outline.length + offPalette.length
+  const count = r.fix.length + r.imageFailures.length + outline.length + offPalette.length
   const detail = {
     kind: 'page',
     page,
-    warnings: r.warnings,
+    fix: r.fix,
+    advice: r.advice,
     imageFailures: r.imageFailures,
-    audit: r.audit,
     measured: r.measured,
+    ...fontsDetail(r.fonts),
     outline: stage.outline ? { file: stage.outline.file, findings: outline } : null,
     style: stage.style
       ? {
@@ -481,11 +523,133 @@ async function check(
       detail,
     )
   }
+  const advice = r.advice.length ? `, ${r.advice.length} note(s) in advice` : ''
   return {
     summary: count
-      ? `${basename(path)}: ${count} finding(s)`
-      : `${basename(path)}: page builds clean`,
+      ? `${basename(path)}: ${count} finding(s) to fix${advice}`
+      : `${basename(path)}: page builds clean${advice}`,
     detail,
+  }
+}
+
+/** The photos the outline plans: every query searched once, the results saved, one suggested per page, a contact sheet per query. */
+async function images(
+  file: string | undefined,
+  args: Parameters<CommandDef['run']>[0],
+  ctx: CommandContext,
+): Promise<CommandResult> {
+  const path = resolveInput(file, ctx)
+  const outline = readOutline(path)
+  const only = pageFlagValue(args)
+  if (only !== undefined && only >= outline.pages.length) {
+    throw new CliError(
+      EXIT.usage,
+      `--page ${only}: the outline has ${outline.pages.length} pages`,
+      { valid_range: [0, outline.pages.length - 1] },
+      { reason: 'out_of_range' },
+    )
+  }
+  const assets = assertAllowed(
+    resolve(ctx.cwd, flagString(args, 'out') ?? join(dirname(path), 'assets')),
+    ctx.env,
+    'write',
+  )
+  const max = Math.min(MAX_CANDIDATES, resultCount(flagString(args, 'max')) ?? DEFAULT_CANDIDATES)
+  await prepareCloud(ctx.env)
+  const settings = aiSettingsPath(ctx.env)
+  // pictures are generated where GenOffice has image generation configured, and not planned for otherwise
+  const canGenerate = imageGenerationAvailable(readAiSettingsFile(settings), hasGskAuth())
+  // the style of this deck is the one beside its outline, not one a folder above
+  const styleFile = join(dirname(path), 'style.json')
+  const look = existsSync(styleFile)
+    ? pictureLook(readFileSync(assertAllowed(styleFile, ctx.env, 'read'), 'utf-8'))
+    : ''
+  // as the app: a canvas nearer 4:3 than 16:9 takes 4:3 pictures
+  const [w, h] = outline.size ?? [16, 9]
+  const aspect = w * 3 < h * 4.5 ? '4:3' : '16:9'
+  const reply = flagString(args, 'pick')
+  const pickedQuery = flagString(args, 'query')
+  if (reply !== undefined && only === undefined) {
+    throw new CliError(EXIT.usage, '--pick answers for one page: add --page <n>', undefined, {
+      reason: 'missing_argument',
+    })
+  }
+  const found = await resolveDeckImages(outline, assets, ctx, {
+    max,
+    ...(only === undefined ? {} : { only }),
+    ...(reply === undefined
+      ? {}
+      : {
+          pick: {
+            page: only!,
+            reply,
+            ...(pickedQuery === undefined ? {} : { query: pickedQuery }),
+          },
+        }),
+    ...(canGenerate
+      ? {
+          generate: async (prompt: string) => {
+            const r = await generateImageTool(
+              settings,
+              { prompt: look ? `${prompt}\n\n${look}` : prompt, aspectRatio: aspect },
+              { mediaRoots: localMediaRoots() },
+            )
+            if (!r.url) throw new Error(r.error ?? 'image generation failed')
+            return loadGeneratedImage(r.url)
+          },
+        }
+      : {}),
+    search: async (query, count) => {
+      const r = await imageSearchTool(settings, query, count)
+      if (r.method === 'error') throw new Error(r.error ?? 'image search failed')
+      return r.images
+    },
+  }).catch((err: unknown) => {
+    if (err instanceof PickError)
+      throw new CliError(EXIT.usage, err.message, undefined, { reason: 'invalid_argument' })
+    throw err
+  })
+  const queries = found.pages.flatMap((p) => p.queries)
+  const failed = queries.filter((q) => q.error && !q.generated)
+  if (failed.length && queries.every((q) => q.candidates.length === 0)) {
+    throw new CliError(EXIT.app, failed[0]!.error!, undefined, {
+      suggestion:
+        'run `genoffice capabilities --json`: without image search, plan pages that need no photo',
+    })
+  }
+  const notes = failed.map(
+    (q) => `the search for "${q.query}" failed (${q.error}): run the command again for it`,
+  )
+  for (const q of queries) {
+    if (q.generated && q.error)
+      notes.push(
+        `the picture "${q.query}" was not generated (${q.error}): run the command again for it, or compose the page without it`,
+      )
+  }
+  if (!canGenerate && found.planned > found.made) {
+    notes.push(
+      `image generation is not configured: ${found.planned - found.made} picture(s) the outline plans in image_prompts were not made; compose those pages without them`,
+    )
+  }
+  await writeContactSheets(found.pages, assets, ctx, ctx.log).catch((err: unknown) => {
+    notes.push(
+      `no contact sheets (${err instanceof Error ? err.message : String(err)}): open the candidate files to look at them`,
+    )
+  })
+  const searched = queries.filter((q) => !q.generated)
+  const empty = searched.filter((q) => q.candidates.length === 0).length
+  const generated = found.planned
+    ? `, ${found.made} of ${found.planned} generated picture(s) made`
+    : ''
+  return {
+    summary: `${searched.length} photo(s) planned on ${found.pages.length} page(s), ${searched.length - empty} with candidates, ${found.searched} search(es) made${generated}, in ${assets}`,
+    outputPath: assets,
+    detail: {
+      pages: found.pages,
+      previews: queries.flatMap((q) => (q.sheet ? [{ path: q.sheet }] : [])),
+      notes,
+      next: 'look at each contact sheet and answer for its page with `--page <n> --pick "<numbers that fit, closest first>"` (add `--query` when the page has several searches), or `--pick "none: <plainer words>"` when every candidate shows something else: that search is made once and its sheet comes back. Be generous: a candidate fits when it shows the subject, and only one that is plainly a different place, thing or topic is left out. `suggested` is then the page\'s picture, one no other page was given, and it goes on the page; a generated picture is its page\'s own and goes on it as it is',
+    },
   }
 }
 
@@ -558,6 +722,7 @@ async function replace(
       slide: index,
       issues: r.warnings,
       imageFailures: r.imageFailures,
+      ...fontsDetail(r.fonts),
       outline: stage.outline
         ? { file: stage.outline.file, findings: r.stage?.outline ?? [] }
         : null,

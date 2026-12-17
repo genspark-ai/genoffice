@@ -75,7 +75,7 @@ export const it = {
   aiSwitchModelTitle: 'Cambia modello IA',
   aiNewChatTitle: 'Nuova conversazione',
   aiCollapseTitle: 'Comprimi pannello',
-  aiHistorySep: '—— Conversazione precedente ——',
+  aiHistorySep: 'Conversazione precedente',
   aiEmptyTitle: "Lascia che l'IA ti aiuti a scrivere e modificare",
   aiEmptyBody1: "Dai un'istruzione o fai semplicemente una domanda;",
   aiEmptyBody2: 'con del testo selezionato, i comandi di riscrittura si applicano alla selezione.',
@@ -92,6 +92,8 @@ export const it = {
   aiRegenerateTitle: 'Rigenera',
   aiSnapshotsTitle: 'Snapshot delle versioni',
   aiRollback: 'Ripristina',
+  aiRolledBack: 'Modifiche annullate',
+  aiRollbackUndo: 'Riapplica',
   aiScopeSelected: '{count} paragrafo/i selezionato/i',
   aiScopeEmptyDoc: 'Documento vuoto',
   aiScopeCursor: 'Al cursore',
@@ -108,7 +110,7 @@ export const it = {
   aiTrackOnTitle:
     "Revisioni attivate: le modifiche ai contenuti dell'IA sono contrassegnate come revisioni (inserimenti sottolineati, eliminazioni barrate); accettale o rifiutale in Revisione",
   aiTrackOffTitle:
-    "Revisioni disattivate: le modifiche dell'IA vengono applicate subito (puoi comunque ripristinare tramite gli snapshot delle versioni)",
+    "Revisioni disattivate: le modifiche dell'IA vengono applicate subito (puoi comunque ripristinare sotto la risposta)",
   aiRevisionBarTitle: 'Revisioni',
   aiRevisionCount: '{count} modifiche in sospeso',
   aiRevisionRejectAll: 'Rifiuta tutto',

@@ -1,10 +1,17 @@
-import { advanceWidths, familyVerticalMetrics, isFamilyInstalled } from '@genoffice/font-metrics'
+import {
+  advanceWidths,
+  arabicContextualForms,
+  familyVerticalMetrics,
+  isFamilyInstalled,
+} from '@genoffice/font-metrics'
 import {
   HeuristicMetrics,
   type FontMetrics,
   type FontMetricsProvider,
   type RunStyle,
 } from '@genoffice/pptx-render'
+
+const FORM = /[\ufb50-\ufbff\ufe80-\ufefc]/
 
 /**
  * Text measured in the family it names when this machine has it, the way the
@@ -50,9 +57,9 @@ export class InstalledFontMetrics implements FontMetricsProvider {
     const face = `${style.fontFamily}|${style.bold ? 1 : 0}${style.italic ? 1 : 0}`
     let known = this.advances.get(face)
     if (!known) this.advances.set(face, (known = new Map()))
-    const chars = [...text]
-    const unknown = [...new Set(chars.filter((ch) => !known.has(ch)))]
-    if (unknown.length) {
+    const read = (list: string[]) => {
+      const unknown = [...new Set(list.filter((ch) => !known.has(ch)))]
+      if (!unknown.length) return
       // at 750pt a twip is a thousandth of an em
       const widths = advanceWidths(style.fontFamily, unknown.join(''), 750, {
         bold: style.bold,
@@ -60,6 +67,13 @@ export class InstalledFontMetrics implements FontMetricsProvider {
       })
       unknown.forEach((ch, i) => known.set(ch, (widths?.[i] ?? NaN) / 15000))
     }
+    // Arabic letters are measured in the form they take in their word; a font without that form gives the letter's own
+    const shaped = [...arabicContextualForms(text)]
+    read(shaped)
+    const chars = shaped.flatMap((ch) =>
+      Number.isNaN(known.get(ch)) && FORM.test(ch) ? [...ch.normalize('NFKC')] : [ch],
+    )
+    read(chars)
     let em = 0
     let px = 0
     for (const ch of chars) {

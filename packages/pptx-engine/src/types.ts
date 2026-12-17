@@ -227,6 +227,8 @@ export interface TextRun {
   fontSizeImplicit?: boolean
   /** Letter spacing <a:rPr spc> (pt, may be negative; PowerPoint stores 1/100pt) */
   letterSpacing?: number
+  /** spc the run takes from its paragraph/level defRPr when it has none of its own (pt); display only, never written back */
+  letterSpacingInherited?: number
   /** Kerning threshold <a:rPr kern> (pt): kern pairs apply only at fontSize ≥ this; 0 = never.
    *  Absent = PowerPoint's 12 pt default (probe-measured: 18 pt kerns, 10 pt does not). */
   kern?: number
@@ -352,6 +354,8 @@ export interface ParagraphDefaultRunProps {
   italic?: boolean
   /** cap: 'all' | 'small' | 'none' */
   cap?: string
+  /** spc (pt) */
+  letterSpacing?: number
   color?: ResolvedColor
   /** Raw <a:solidFill> child (schemeClr/prstClr/srgbClr+mods) captured verbatim so a rebuild
    *  re-emits the theme link and modifiers instead of baking the computed srgbClr. */
@@ -581,6 +585,8 @@ interface ElementBase {
    * tag, which differs from document order, so index alignment is not possible.
    */
   nvId?: string
+  /** A shape of a diagram's drawing: the id of the point of the data model it draws (`dsp:sp modelId`) */
+  modelId?: string
   /** Connector attachment <a:stCxn>/<a:endCxn>: target shape cNvPr id + connection point index (for move-following) */
   connection?: {
     start?: { id: number; idx: number }

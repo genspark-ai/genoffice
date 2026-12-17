@@ -1,3 +1,4 @@
+import { fontsDetail } from '../formats/font-menu'
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import { basename, dirname, extname, isAbsolute, join, resolve } from 'node:path'
 import { flagBool, flagString } from '../args'
@@ -281,6 +282,7 @@ async function createPptxFromSpec(
         files: built.files.map((f) => basename(f)),
         issues: built.issues,
         imageFailures: built.imageFailures,
+        ...fontsDetail(built.fonts),
         outline: stage.outline
           ? { file: stage.outline.file, findings: built.outlineFindings }
           : null,
@@ -305,7 +307,20 @@ async function createPptxFromSpec(
   return {
     bytes: built.bytes,
     slides: built.pages,
-    detail: { via: 'deck spec', issues: built.issues, imageFailures: built.imageFailures, next },
+    detail: {
+      via: 'deck spec',
+      issues: built.issues,
+      ...(built.fix?.length
+        ? {
+            fix: built.fix,
+            fix_note:
+              "what a corrected spec clears on the built pages (element N is the N-th entry of the page's elements, from 0): correct the spec once and build again; the design of a page is not a defect",
+          }
+        : {}),
+      imageFailures: built.imageFailures,
+      ...fontsDetail(built.fonts),
+      next,
+    },
   }
 }
 

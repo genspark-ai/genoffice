@@ -11,6 +11,7 @@
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { removeBackground, sampleBackgroundColors, type PixelImage, type RGB } from '../cutout'
+import { cropWindowBox, type CropWindow } from '../editor/auto-crop'
 import { useI18n, type StringKey } from '../i18n/locale'
 import { useModalKeys } from './modal-keys'
 
@@ -41,12 +42,14 @@ const CHECKERBOARD: React.CSSProperties = {
 
 interface CutoutProps {
   dataUrl: string
+  /** the part of the picture its file shows: the rest is left out of the result */
+  shown?: CropWindow | null
   /** Apply: the background-removed PNG dataUrl (with alpha channel) */
   onApply: (pngDataUrl: string) => void
   onCancel: () => void
 }
 
-export function CutoutDialog({ dataUrl, onApply, onCancel }: CutoutProps) {
+export function CutoutDialog({ dataUrl, shown, onApply, onCancel }: CutoutProps) {
   const { t } = useI18n()
   const [tolerance, setTolerance] = useState(DEFAULT_TOLERANCE)
   const [loaded, setLoaded] = useState(false)
@@ -77,18 +80,23 @@ export function CutoutDialog({ dataUrl, onApply, onCancel }: CutoutProps) {
     const img = new Image()
     img.onload = () => {
       if (cancelled) return
-      const w = img.naturalWidth
-      const h = img.naturalHeight
-      if (!w || !h) {
+      if (!img.naturalWidth || !img.naturalHeight) {
         setError('ribbonImageLoadFail')
         return
       }
+      const part = (shown && cropWindowBox(shown, img.naturalWidth, img.naturalHeight)) || {
+        x: 0,
+        y: 0,
+        w: img.naturalWidth,
+        h: img.naturalHeight,
+      }
+      const { w, h } = part
       const grab = (dw: number, dh: number): PixelImage => {
         const c = document.createElement('canvas')
         c.width = dw
         c.height = dh
         const ctx = c.getContext('2d')!
-        ctx.drawImage(img, 0, 0, dw, dh)
+        ctx.drawImage(img, part.x, part.y, w, h, 0, 0, dw, dh)
         const d = ctx.getImageData(0, 0, dw, dh)
         return { data: d.data, width: dw, height: dh }
       }
@@ -116,7 +124,7 @@ export function CutoutDialog({ dataUrl, onApply, onCancel }: CutoutProps) {
     return () => {
       cancelled = true
     }
-  }, [dataUrl, renderPreview])
+  }, [dataUrl, shown, renderPreview])
 
   const onTolerance = (v: number) => {
     setTolerance(v)
@@ -242,7 +250,7 @@ export function CutoutDialog({ dataUrl, onApply, onCancel }: CutoutProps) {
 /* ================= Crop ================= */
 
 /** Crop region (0..1 ratios, relative to the whole image) */
-interface CropRect {
+export interface CropRect {
   l: number
   t: number
   r: number
@@ -256,16 +264,25 @@ const MIN_CROP_PX = 16
 
 interface CropProps {
   dataUrl: string
+  /** the part of the picture its file shows: the crop box starts on it */
+  shown?: CropWindow | null
   /** Apply: the cropped dataUrl (png/jpeg follows the original format) */
   onApply: (croppedDataUrl: string) => void
   onCancel: () => void
 }
 
-export function CropDialog({ dataUrl, onApply, onCancel }: CropProps) {
+/** The crop box a picture's dialog opens with: what its file shows of it, the whole picture otherwise. */
+export function initialCropRect(shown?: CropWindow | null): CropRect {
+  const inside = shown && [shown.l, shown.t, shown.r, shown.b].every((share) => share >= 0)
+  if (!inside || shown.l + shown.r >= 1 || shown.t + shown.b >= 1) return { l: 0, t: 0, r: 1, b: 1 }
+  return { l: shown.l, t: shown.t, r: 1 - shown.r, b: 1 - shown.b }
+}
+
+export function CropDialog({ dataUrl, shown, onApply, onCancel }: CropProps) {
   const { t } = useI18n()
   const [loaded, setLoaded] = useState(false)
   const [error, setError] = useState<StringKey | null>(null)
-  const [crop, setCrop] = useState<CropRect>({ l: 0, t: 0, r: 1, b: 1 })
+  const [crop, setCrop] = useState<CropRect>(() => initialCropRect(shown))
   /** Preview display size (CSS px) */
   const [view, setView] = useState<{ w: number; h: number } | null>(null)
   const imgRef = useRef<HTMLImageElement | null>(null)

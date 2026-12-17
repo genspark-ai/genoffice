@@ -1,6 +1,7 @@
 import { Plugin, PluginKey } from '@tiptap/pm/state'
 import { Decoration, DecorationSet } from '@tiptap/pm/view'
 import { columnResizingPluginKey } from '@tiptap/pm/tables'
+import { cellPosAt, coverWithResizeCursor, setRowResizeCell } from './table-resize-cursor'
 import type { EditorView } from '@tiptap/pm/view'
 
 export interface RowHeightPreview {
@@ -22,7 +23,6 @@ export function previewRowHeights(view: EditorView, rows: RowHeightPreview[] | n
 /** pointer distance from a row's bottom border that arms the drag (screen px) */
 const EDGE_PX = 4
 const MIN_ROW_PX = 4
-const CURSOR_CLASS = 'row-resize-cursor'
 
 interface RowTarget {
   tr: HTMLTableRowElement
@@ -42,13 +42,30 @@ export function rowBorderAt(view: EditorView, event: MouseEvent): RowTarget | nu
   const cell = el?.closest('td,th')
   const table = cell?.closest('table.doc-table')
   if (!cell || !(table instanceof HTMLTableElement) || !view.dom.contains(table)) return null
+  // rows stand in order down the page, so only the ones around the pointer's
+  // own are read: a box per row of the table on every move stalled long tables
+  const rows = table.rows
+  const own = cell.closest('tr')
+  if (!(own instanceof HTMLTableRowElement) || rows[own.rowIndex] !== own) return null
+  const bottomOf = (tr: HTMLTableRowElement) => {
+    const r = tr.getBoundingClientRect()
+    return r.height === 0 && r.bottom === 0 ? null : r.bottom
+  }
+  let first = own.rowIndex
+  for (let i = first - 1; i >= 0; i--) {
+    const bottom = bottomOf(rows[i])
+    if (bottom === null) continue
+    if (bottom < event.clientY - EDGE_PX) break
+    first = i
+  }
   let hit: HTMLTableRowElement | null = null
-  for (const tr of Array.from(table.rows)) {
-    if (tr.closest('table') !== table || tr.classList.contains('page-gap-table')) continue
-    if (Math.abs(tr.getBoundingClientRect().bottom - event.clientY) <= EDGE_PX) {
-      hit = tr
-      break
-    }
+  for (let i = first; i < rows.length; i++) {
+    const bottom = bottomOf(rows[i])
+    if (bottom === null) continue
+    if (bottom > event.clientY + EDGE_PX) break
+    if (bottom < event.clientY - EDGE_PX || rows[i].classList.contains('page-gap-table')) continue
+    hit = rows[i]
+    break
   }
   if (!hit) return null
   let pos: number
@@ -129,10 +146,12 @@ function startDrag(view: EditorView, event: MouseEvent, target: RowTarget): bool
   const preview = (heightPx: number | null) =>
     previewRowHeights(view, heightPx === null ? null : [{ pos, heightPx }])
 
+  const uncover = coverWithResizeCursor(view.dom.ownerDocument, true)
   const cleanup = () => {
     win.removeEventListener('mousemove', move)
     win.removeEventListener('mouseup', finish)
     win.removeEventListener('keydown', cancel, true)
+    uncover()
   }
   function move(moveEvent: MouseEvent) {
     if (moveEvent.buttons === 0) return finish(moveEvent)
@@ -197,16 +216,15 @@ export function tableRowDrag(): Plugin {
     view(view) {
       const onMouseMove = (event: MouseEvent) => {
         const armed = view.editable && !columnHandleLive(view) && rowBorderAt(view, event) !== null
-        view.dom.classList.toggle(CURSOR_CLASS, armed)
+        setRowResizeCell(view, armed ? cellPosAt(view, event.target as Element) : null)
       }
-      const disarm = () => view.dom.classList.remove(CURSOR_CLASS)
+      const disarm = () => setRowResizeCell(view, null)
       view.dom.addEventListener('mousemove', onMouseMove)
       view.dom.addEventListener('mouseleave', disarm)
       return {
         destroy() {
           view.dom.removeEventListener('mousemove', onMouseMove)
           view.dom.removeEventListener('mouseleave', disarm)
-          disarm()
         },
       }
     },

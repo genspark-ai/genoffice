@@ -192,6 +192,12 @@ describe('presetPath', () => {
     expect(r.path).toMatch(/Z$/)
   })
 
+  it('pieWedge is the quarter disc centred on the bottom right corner', () => {
+    const r = presetPath('pieWedge', 100, 80)!
+    expect(r.path).toMatch(/^M 0 80 C /)
+    expect(r.path).toMatch(/ 100 0 L 100 80 Z$/)
+  })
+
   it('arc yields stroke-only arc + fill-only pie', () => {
     const r = presetPath('arc', 100, 100)!
     expect(r.strokePath).toMatch(/^M /)

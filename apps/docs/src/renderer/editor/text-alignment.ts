@@ -13,9 +13,13 @@
  */
 import { Extension } from '@tiptap/core'
 import type { Node as ProseMirrorNode } from '@tiptap/pm/model'
-import { Plugin, PluginKey } from '@tiptap/pm/state'
+import { Plugin, PluginKey, type EditorState, type Transaction } from '@tiptap/pm/state'
+import { columnResizingPluginKey, tableEditingKey } from '@tiptap/pm/tables'
 import { Decoration, DecorationSet, type EditorView } from '@tiptap/pm/view'
+import { rangeSlot } from '../dom-range'
 import { DOC_CSS_COMMITTED_EVENT, WRAP_WIDTHS_COMMITTED_EVENT } from './cjk-punct-shrink'
+import { tableResizeCursorKey } from './table-resize-cursor'
+import { SettledParagraphCache, noteFloatTransaction, structureGeneration } from './settled-measure'
 
 export type TextAlignmentMode = 'top' | 'center' | 'bottom'
 
@@ -39,7 +43,39 @@ export function textAlignmentShift(mode: TextAlignmentMode, big: RunBox, run: Ru
 const EAST_ASIAN_FACE =
   /sim(sun|hei)|song|hei|kai|fang|ming|mincho|gothic|yahei|jhenghei|pingfang|hiragino|yu ?(mincho|gothic)|meiryo|malgun|batang|gulim|dotum|noto (sans|serif) (cjk|sc|tc|jp|kr)|source han/i
 
-export const textAlignmentKey = new PluginKey<DecorationSet>('textAlignment')
+interface TextAlignmentState {
+  decos: DecorationSet
+  /** counts the transactions that may have moved a glyph */
+  gen: number
+}
+
+export const textAlignmentKey = new PluginKey<TextAlignmentState>('textAlignment')
+
+const metaName = (key: PluginKey) => (key as unknown as { key: string }).key
+
+/** metas of transactions that only move the selection, the focus or a hover state */
+const QUIET_METAS = new Set([
+  'pointer',
+  'uiEvent',
+  'addToHistory',
+  'appendedTransaction',
+  'focus',
+  'blur',
+  metaName(columnResizingPluginKey),
+  metaName(tableEditingKey),
+  metaName(tableResizeCursorKey),
+  metaName(textAlignmentKey),
+])
+
+/** false for a transaction that leaves every glyph where it is; an unknown meta may be another pass's decorations */
+export function mayMoveGlyphs(tr: Transaction): boolean {
+  if (tr.docChanged) return true
+  const metas = (tr as unknown as { meta: Record<string, unknown> }).meta
+  for (const name in metas) if (!QUIET_METAS.has(name)) return true
+  return false
+}
+
+const charRange = rangeSlot()
 
 interface Shift {
   from: number
@@ -58,40 +94,64 @@ class TextAlignmentView {
   private aligned = new WeakMap<ProseMirrorNode, boolean>()
   private resizeObserver?: ResizeObserver
   private width = 0
+  // the offsets in place are taken back out of what a pass reads, so one reading settles a paragraph
+  private results = new SettledParagraphCache<Shift[]>(
+    (shifts, delta) => shifts.map((s) => ({ ...s, from: s.from + delta, to: s.to + delta })),
+    () => true,
+    false,
+  )
+  /** every paragraph is read again, not only the ones typed in */
+  private full = true
+  /** the last pass could not read the layout: the next update of any kind tries again */
+  private pending = false
+  private structureSeen = -1
+  private genSeen: number
 
   constructor(private view: EditorView) {
-    document.addEventListener(DOC_CSS_COMMITTED_EVENT, this.schedule)
-    document.addEventListener(WRAP_WIDTHS_COMMITTED_EVENT, this.schedule)
+    this.genSeen = textAlignmentKey.getState(view.state)?.gen ?? 0
+    document.addEventListener(DOC_CSS_COMMITTED_EVENT, this.invalidate)
+    document.addEventListener(WRAP_WIDTHS_COMMITTED_EVENT, this.invalidate)
     document.fonts?.addEventListener('loadingdone', this.onFonts)
     if (typeof ResizeObserver !== 'undefined') {
       this.resizeObserver = new ResizeObserver(() => {
         if (view.dom.offsetWidth === this.width) return
         this.width = view.dom.offsetWidth
-        this.schedule()
+        this.invalidate()
       })
       this.resizeObserver.observe(view.dom)
     }
     this.schedule()
   }
 
-  // any transaction may move a character to another line (typing, a decoration
-  // of another pass, the kinsoku level): the pass is cheap when nothing is aligned
-  update() {
+  update(view: EditorView, prevState: EditorState) {
+    const gen = textAlignmentKey.getState(view.state)?.gen ?? 0
+    const sameDoc = view.state.doc === prevState.doc
+    if (sameDoc && gen === this.genSeen && !this.pending) return
+    // typing inside one paragraph leaves the others their lines; another
+    // pass's decorations or any other edit can re-wrap a paragraph it left alone
+    if (gen !== this.genSeen && (sameDoc || structureGeneration() !== this.structureSeen))
+      this.full = true
+    this.genSeen = gen
     this.schedule()
   }
 
   destroy() {
-    document.removeEventListener(DOC_CSS_COMMITTED_EVENT, this.schedule)
-    document.removeEventListener(WRAP_WIDTHS_COMMITTED_EVENT, this.schedule)
+    document.removeEventListener(DOC_CSS_COMMITTED_EVENT, this.invalidate)
+    document.removeEventListener(WRAP_WIDTHS_COMMITTED_EVENT, this.invalidate)
     document.fonts?.removeEventListener('loadingdone', this.onFonts)
     this.resizeObserver?.disconnect()
     if (this.raf) cancelAnimationFrame(this.raf)
   }
 
+  private invalidate = () => {
+    this.full = true
+    this.schedule()
+  }
+
   // the metrics cached so far may be a fallback face's
   private onFonts = () => {
     this.boxes.clear()
-    this.schedule()
+    this.invalidate()
   }
 
   private hasAligned(doc: ProseMirrorNode): boolean {
@@ -133,24 +193,32 @@ class TextAlignmentView {
 
   private measure() {
     const { view } = this
-    if (!view.dom.isConnected) return
     if (!this.hasAligned(view.state.doc) && this.lastSig === '[]') return
+    this.pending = true
+    if (!view.dom.isConnected) return
     // PDF export parks the editor subtree: a layout read would lay it out again per print chunk
     if (view.dom.closest('.app.pv-exporting')) return
-    const shifts: Shift[] = []
-    let unmeasured = false
+    const paras: Array<{ node: ProseMirrorNode; pos: number; mode: TextAlignmentMode }> = []
     view.state.doc.descendants((node, pos) => {
       if (!node.isTextblock) return true
       const mode = node.attrs.textAlignment as string | null
-      if (mode && MODES.has(mode)) {
-        const measured = this.measureParagraph(node, pos, mode as TextAlignmentMode)
-        if (measured) shifts.push(...measured)
-        else unmeasured = true
-      }
+      if (mode && MODES.has(mode)) paras.push({ node, pos, mode: mode as TextAlignmentMode })
       return false
     })
+    const typed = !this.full
+    if (this.full) this.results.clear()
+    this.full = false
+    this.structureSeen = structureGeneration()
+    const measured = this.results.measureAll(
+      view,
+      paras,
+      (para, el) => this.measureParagraph(para.node, para.pos, para.mode, el),
+      typed,
+    )
     // a paragraph that is not laid out right now keeps the offsets it has
-    if (unmeasured) return
+    if (measured.some((m) => m === null)) return
+    this.pending = false
+    const shifts = (measured as Shift[][]).flat()
     const sig = JSON.stringify(shifts)
     if (sig === this.lastSig) return
     this.lastSig = sig
@@ -168,25 +236,43 @@ class TextAlignmentView {
     node: ProseMirrorNode,
     pos: number,
     mode: TextAlignmentMode,
+    para: HTMLElement,
   ): Shift[] | null {
     const { view } = this
-    const para = view.nodeDOM(pos)
-    if (!(para instanceof HTMLElement) || para.offsetWidth === 0) return null
-    const zoom = para.getBoundingClientRect().width / para.offsetWidth || 1
+    if (para.offsetWidth === 0) return null
+    interface RunStyle {
+      font: string
+      size: number
+      raised: boolean
+      ea: boolean
+    }
+    interface Piece {
+      at: number
+      dom: Text
+      start: number
+      length: number
+      host: Element
+      style: RunStyle
+    }
     interface Char extends RunBox {
       at: number
       top: number
       bottom: number
       font: string
     }
-    const styles = new Map<Element, { font: string; size: number; raised: boolean; ea: boolean }>()
-    const chars: Char[] = []
+    const styles = new Map<Element, RunStyle>()
+    const pieces: Piece[] = []
+    const fonts = new Set<string>()
     node.forEach((child, offset) => {
       if (!child.isText || !child.text) return
-      for (let i = 0; i < child.text.length; i++) {
-        const at = pos + 1 + offset + i
-        const { node: dom, offset: domOffset } = view.domAtPos(at, 1)
-        if (!(dom instanceof Text) || domOffset >= dom.data.length || !dom.parentElement) continue
+      const from = pos + 1 + offset
+      for (let i = 0; i < child.text.length;) {
+        const { node: dom, offset: start } = view.domAtPos(from + i, 1)
+        if (!(dom instanceof Text) || start >= dom.data.length || !dom.parentElement) {
+          i++
+          continue
+        }
+        const length = Math.min(dom.data.length - start, child.text.length - i)
         const host = dom.parentElement
         let style = styles.get(host)
         if (!style) {
@@ -200,30 +286,42 @@ class TextAlignmentView {
           styles.set(host, style)
         }
         // superscript and subscript keep their own position
-        if (style.raised || style.size === 0) continue
-        const range = document.createRange()
-        range.setStart(dom, domOffset)
-        range.setEnd(dom, domOffset + 1)
-        const rect = range.getBoundingClientRect()
-        if (rect.height === 0) continue
-        // the offset this pass applied last time is taken back out
-        let applied = 0
-        for (let el: Element | null = host; el && el !== para; el = el.parentElement)
-          if (el.classList.contains('doc-ta-shift'))
-            applied += parseFloat((el as HTMLElement).style.top) || 0
-        const box = this.boxOf(style.font)
-        chars.push({
-          at,
-          top: rect.top / zoom - applied,
-          bottom: rect.bottom / zoom - applied,
-          font: style.font,
-          size: style.size,
-          ascent: box.ascent,
-          descent: box.descent,
-          eastAsian: style.ea,
-        })
+        if (!style.raised && style.size !== 0) {
+          pieces.push({ at: from + i, dom, start, length, host, style })
+          fonts.add(style.font)
+        }
+        i += length
       }
     })
+    // one font throughout: no run stands against a taller one, on whichever line
+    if (fonts.size < 2) return []
+    const zoom = para.getBoundingClientRect().width / para.offsetWidth || 1
+    const range = charRange()
+    const chars: Char[] = []
+    for (const piece of pieces) {
+      // the offset this pass applied last time is taken back out
+      let applied = 0
+      for (let el: Element | null = piece.host; el && el !== para; el = el.parentElement)
+        if (el.classList.contains('doc-ta-shift'))
+          applied += parseFloat((el as HTMLElement).style.top) || 0
+      const box = this.boxOf(piece.style.font)
+      for (let k = 0; k < piece.length; k++) {
+        range.setStart(piece.dom, piece.start + k)
+        range.setEnd(piece.dom, piece.start + k + 1)
+        const rect = range.getBoundingClientRect()
+        if (rect.height === 0) continue
+        chars.push({
+          at: piece.at + k,
+          top: rect.top / zoom - applied,
+          bottom: rect.bottom / zoom - applied,
+          font: piece.style.font,
+          size: piece.style.size,
+          ascent: box.ascent,
+          descent: box.descent,
+          eastAsian: piece.style.ea,
+        })
+      }
+    }
     const out: Shift[] = []
     let line: Char[] = []
     let lineTop = 0
@@ -263,20 +361,24 @@ export const TextAlignmentExtension = Extension.create({
   name: 'textAlignment',
   addProseMirrorPlugins() {
     return [
-      new Plugin<DecorationSet>({
+      new Plugin<TextAlignmentState>({
         key: textAlignmentKey,
         state: {
-          init: () => DecorationSet.empty,
+          init: () => ({ decos: DecorationSet.empty, gen: 0 }),
           apply(tr, old) {
+            noteFloatTransaction(tr)
             const meta = tr.getMeta(textAlignmentKey) as Decoration[] | undefined
+            let decos = old.decos
             if (meta)
-              return meta.length > 0 ? DecorationSet.create(tr.doc, meta) : DecorationSet.empty
-            return old.map(tr.mapping, tr.doc)
+              decos = meta.length > 0 ? DecorationSet.create(tr.doc, meta) : DecorationSet.empty
+            else if (tr.docChanged) decos = old.decos.map(tr.mapping, tr.doc)
+            const gen = mayMoveGlyphs(tr) ? old.gen + 1 : old.gen
+            return decos === old.decos && gen === old.gen ? old : { decos, gen }
           },
         },
         props: {
           decorations(state) {
-            return this.getState(state)
+            return this.getState(state)?.decos
           },
         },
         view: (view) => new TextAlignmentView(view),

@@ -22,6 +22,8 @@ export interface McpContext {
   files?: FileStore
   /** http mode: the URL the client reached this server at, used to build download links */
   baseUrl?: string
+  /** The slides guides (`design`, `spec`) this session was given, by the guide tool or as a resource */
+  guidesRead: Set<string>
 }
 
 export type Outcome = { ok: JsonOk; error?: undefined } | { ok?: undefined; error: JsonError }
@@ -44,6 +46,7 @@ export function createContext(base: {
     mode: base.mode ?? 'stdio',
     env: allowScratch(base.env, scratchDir),
     scratchDir,
+    guidesRead: new Set(),
   }
 }
 
@@ -111,8 +114,8 @@ export interface ImageBlock {
   mimeType: 'image/png'
 }
 
-const MAX_IMAGES = 12
-const MAX_IMAGE_BYTES = 6 * 1024 * 1024
+export const MAX_IMAGES = 12
+export const MAX_IMAGE_BYTES = 6 * 1024 * 1024
 
 /**
  * The rendered PNGs a result lists (`detail.files[].path` and

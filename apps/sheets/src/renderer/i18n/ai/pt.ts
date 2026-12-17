@@ -20,7 +20,7 @@ export const pt = {
   aiSetUp: 'Configurar IA',
   aiNewChat: 'Nova conversa',
   aiCollapsePanel: 'Recolher painel de IA',
-  aiHistorySep: '—— Conversa anterior ——',
+  aiHistorySep: 'Conversa anterior',
   aiEmptyTitle: 'Pergunte à IA sobre esta pasta de trabalho',
   aiEmptyBodyLine1: 'Descreva uma alteração ou pergunte sobre os dados.',
   aiThinkingAria: 'Pensando',

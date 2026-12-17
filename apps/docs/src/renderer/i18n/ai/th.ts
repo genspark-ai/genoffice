@@ -71,7 +71,7 @@ export const th = {
   aiSwitchModelTitle: 'สลับโมเดล AI',
   aiNewChatTitle: 'การสนทนาใหม่',
   aiCollapseTitle: 'ยุบแผง',
-  aiHistorySep: '—— ด้านบนคือการสนทนาก่อนหน้า ——',
+  aiHistorySep: 'ด้านบนคือการสนทนาก่อนหน้า',
   aiEmptyTitle: 'ให้ AI ช่วยคุณเขียนและแก้ไข',
   aiEmptyBody1: 'สามารถสั่งงานหรือถามคำถามได้โดยตรง',
   aiEmptyBody2: 'เมื่อเลือกข้อความไว้ คำสั่งเขียนใหม่จะมีผลกับส่วนที่เลือก',
@@ -88,6 +88,8 @@ export const th = {
   aiRegenerateTitle: 'สร้างใหม่',
   aiSnapshotsTitle: 'สแนปช็อตของเวอร์ชัน',
   aiRollback: 'ย้อนกลับ',
+  aiRolledBack: 'ย้อนกลับการเปลี่ยนแปลงแล้ว',
+  aiRollbackUndo: 'ใช้อีกครั้ง',
   aiScopeSelected: 'เลือก {count} ย่อหน้า',
   aiScopeEmptyDoc: 'เอกสารเปล่า',
   aiScopeCursor: 'ที่ตำแหน่งเคอร์เซอร์',
@@ -104,7 +106,7 @@ export const th = {
   aiTrackOnTitle:
     'เปิดการติดตามการเปลี่ยนแปลง: การแก้ไขเนื้อหาของ AI จะถูกทำเครื่องหมายเป็นการเปลี่ยนแปลง (แทรกขีดเส้นใต้ ลบขีดทับ) ยอมรับหรือปฏิเสธได้ในรีวิว',
   aiTrackOffTitle:
-    'ปิดการติดตามการเปลี่ยนแปลง: การแก้ไขของ AI มีผลทันที (ยังย้อนกลับได้ผ่านสแนปช็อตของเวอร์ชัน)',
+    'ปิดการติดตามการเปลี่ยนแปลง: การแก้ไขของ AI มีผลทันที (ยังย้อนกลับได้ที่ใต้คำตอบ)',
   aiRevisionBarTitle: 'การแก้ไข',
   aiRevisionCount: 'การเปลี่ยนแปลง {count} รายการ',
   aiRevisionRejectAll: 'ปฏิเสธทั้งหมด',

@@ -19,7 +19,7 @@ export const ar = {
   aiSetUp: 'إعداد الذكاء الاصطناعي',
   aiNewChat: 'محادثة جديدة',
   aiCollapsePanel: 'طي لوحة الذكاء الاصطناعي',
-  aiHistorySep: '—— المحادثة السابقة ——',
+  aiHistorySep: 'المحادثة السابقة',
   aiEmptyTitle: 'اسأل الذكاء الاصطناعي عن هذا المصنف',
   aiEmptyBodyLine1: 'صِف التغيير المطلوب أو اسأل عن البيانات.',
   aiThinkingAria: 'يفكّر',

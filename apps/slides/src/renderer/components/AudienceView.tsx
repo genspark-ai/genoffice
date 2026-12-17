@@ -432,6 +432,7 @@ export function AudienceView() {
                   slideIndex={sync.idx}
                   width={fitW}
                   commands={player.mediaCmds}
+                  triggerSounds={player.triggerSounds}
                   epoch={player.epoch}
                   mediaBase={player.mediaBase}
                   interactive={false}

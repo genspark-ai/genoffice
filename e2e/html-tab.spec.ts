@@ -176,8 +176,48 @@ test.describe('html editor', () => {
       await expect(editorPage.locator('.ribbon-body')).toBeVisible()
       await editorPage.locator('.rb-view', { hasText: /Source/ }).click()
       await editorPage.locator('.source-editor .cm-content').click()
+      // what the page saw of the save, for a failure: this case fails now and then on Linux
+      // runners only, with no save status at all
+      const pageErrors: string[] = []
+      editorPage.on('pageerror', (err) => pageErrors.push(err.message))
+      editorPage.on('console', (msg) => {
+        if (msg.type() === 'error') pageErrors.push(msg.text())
+      })
+      await editorPage.evaluate(() => {
+        const seen: string[] = []
+        ;(window as unknown as { __saveSeen: string[] }).__saveSeen = seen
+        const at = () => `${Math.round(performance.now())}ms`
+        window.addEventListener(
+          'keydown',
+          (e) =>
+            seen.push(`${at()} key ${e.ctrlKey ? 'Ctrl+' : ''}${e.metaKey ? 'Meta+' : ''}${e.key}`),
+          true,
+        )
+        const bar = document.querySelector('.status-right')
+        const read = () => seen.push(`${at()} status "${bar?.textContent ?? ''}"`)
+        if (bar)
+          new MutationObserver(read).observe(bar, {
+            childList: true,
+            subtree: true,
+            characterData: true,
+          })
+        read()
+      })
       await editorPage.keyboard.press('ControlOrMeta+s')
-      await expect(editorPage.locator('.status-save')).toHaveText(/Saved/)
+      const saved = expect(editorPage.locator('.status-save')).toHaveText(/Saved/)
+      await saved.catch(async (err: Error) => {
+        const state = await editorPage.evaluate(() => ({
+          seen: (window as unknown as { __saveSeen: string[] }).__saveSeen,
+          focused: document.hasFocus(),
+          active: `${document.activeElement?.tagName}.${document.activeElement?.className}`,
+          bars: [...document.querySelectorAll('.status-bar, [class*="notice"]')].map(
+            (el) => `${el.className}: ${el.textContent}`,
+          ),
+        }))
+        const onDisk = (await readFile(htmlPath, 'utf8')) === source ? 'unchanged' : 'changed'
+        err.message += `\nfile ${onDisk}; page errors ${JSON.stringify(pageErrors)}; ${JSON.stringify(state)}`
+        throw err
+      })
       expect(await readFile(htmlPath, 'utf8')).toBe(source)
     } finally {
       await closeAndSaveVideo(launched, 'html-identity-save')
@@ -463,7 +503,50 @@ test.describe('html editor', () => {
       await expect(undoBtn).toBeDisabled()
 
       // Delete inside the frame removes the element; the frame reloads without it
+      // the host acts on a key from the frame once it holds the selection: a key sent
+      // before the click has come back from the host is dropped
+      // what the host heard from the frame, for a failure: on Linux runners the click is
+      // now and then never taken as a selection
+      const loads: string[] = []
+      editorPage.on('framenavigated', (f) => {
+        if (f !== editorPage.mainFrame())
+          loads.push(`${Date.now() % 100000}ms ${f.url().slice(0, 60)}`)
+      })
+      await editorPage.evaluate(() => {
+        const heard: string[] = []
+        ;(window as unknown as { __heard: string[] }).__heard = heard
+        window.addEventListener('message', (e) => {
+          const d = e.data as {
+            type?: string
+            version?: number
+            element?: { sid?: unknown }
+          } | null
+          if (d && typeof d.type === 'string' && d.type.startsWith('gx:') && d.type !== 'gx:rect')
+            heard.push(
+              `${Math.round(performance.now())}ms ${d.type} v${d.version}${d.element ? ` sid ${String(d.element.sid)}` : ''}`,
+            )
+        })
+      })
       await frame.locator('p.note').click()
+      await expect(editorPage.locator('.hx-float'))
+        .toBeVisible()
+        .catch(async (err: Error) => {
+          const heard = await editorPage.evaluate(() => ({
+            heard: (window as unknown as { __heard: string[] }).__heard,
+            now: Math.round(performance.now()),
+            focused: document.hasFocus(),
+            bars: [...document.querySelectorAll('.status-bar')].map((el) => el.textContent),
+          }))
+          const inFrame = await frame.locator('body').evaluate((b) => ({
+            focused: b.ownerDocument.hasFocus(),
+            marked: [...b.querySelectorAll('*')].filter((el) =>
+              [...el.attributes].some((a) => a.name.startsWith('data-gx')),
+            ).length,
+            html: b.innerHTML.slice(0, 200),
+          }))
+          err.message += `\nframe loads ${JSON.stringify(loads)}; host ${JSON.stringify(heard)}; frame ${JSON.stringify(inFrame)}`
+          throw err
+        })
       await frame.locator('body').press('Delete')
       await expect(frame.locator('p.note')).toHaveCount(0)
       await expect(undoBtn).toBeEnabled()

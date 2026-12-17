@@ -1,5 +1,6 @@
 import type { Editor } from '@tiptap/core'
 import type { Node as ProseMirrorNode } from '@tiptap/pm/model'
+import { REDACT_MARK } from './redact'
 
 /** ProseMirror positions of a top-level child index range */
 export function blockRangePositions(
@@ -104,4 +105,28 @@ export function isTrackedDeleted(node: ProseMirrorNode): boolean {
     }
   })
   return hasContent && !hasLive
+}
+
+/** The pictures of a block a model is shown, in reading order with their offset in it: no rules, no pending deletions, no withheld pictures. */
+export function shownPictures(
+  block: ProseMirrorNode,
+): Array<{ node: ProseMirrorNode; offset: number }> {
+  const out: Array<{ node: ProseMirrorNode; offset: number }> = []
+  block.descendants((node, offset) => {
+    if (
+      node.type.name === 'docInlineImage' &&
+      !node.attrs.rule &&
+      !node.marks.some((m) => m.type.name === 'del' || m.type.name === REDACT_MARK)
+    )
+      out.push({ node, offset })
+    return true
+  })
+  return out
+}
+
+/** a paragraph that holds one picture and nothing else: what a picture alone on its line is */
+export function isPictureParagraph(node: ProseMirrorNode): boolean {
+  return (
+    node.type.name === 'docParagraph' && node.childCount === 1 && shownPictures(node).length === 1
+  )
 }

@@ -2,7 +2,12 @@ import { updateLabels } from '../mail-merge/label-sheet'
 import { insertHorizontalLine } from '../editor/horizontal-line'
 import type { Editor } from '@tiptap/core'
 import { clampDropCapLines, setDropCapFont } from '../editor/drop-cap'
-import { changePictureEditor, replaceSelectedPictureBytes } from '../editor/picture-bytes'
+import {
+  changePictureEditor,
+  pictureEditSource,
+  replaceSelectedPictureBytes,
+  type PictureEditSource,
+} from '../editor/picture-bytes'
 import { setSelectedGraphicFill } from '../editor/graphics-fill'
 import {
   insertLibraryIcons,
@@ -67,7 +72,12 @@ import { CHART_TYPES, type ChartType } from '../components/chart-types'
 import { MERGE_RULES, PLAIN_RULES, ruleNeedsList, type MergeRule } from '../mail-merge/rules'
 import type { ListDialogKind } from '../components/ListDialogs'
 import { marginsFitPage, type PageMargins } from '../components/MarginDialog'
-import { GRID_TYPES, MIN_LINE_PITCH_TWIPS, gutterMoved } from '../components/DocumentDialog'
+import {
+  GRID_TYPES,
+  MIN_LINE_PITCH_TWIPS,
+  gutterMoved,
+  marginsForGutterSide,
+} from '../components/DocumentDialog'
 import { CHAR_GRIDS, charSpaceInRange } from '../char-grid'
 import { sectionVertical } from '../pagination-sections'
 import { SECTION_VERTICAL, textDirectionTarget } from './text-direction'
@@ -387,8 +397,8 @@ export interface CommandHost {
   /** two lines in one, or horizontal in vertical, on or off for the text selected in that editor */
   /** Two Lines in One… / Horizontal in Vertical…: the dialog for the selected text */
   openAsianLayout(target: Editor, kind: 'combine' | 'vert'): void
-  /** crop or background removal for the picture with this data URL */
-  openPictureDialog(kind: PictureDialogKind, dataUrl: string): void
+  /** crop or background removal for that picture */
+  openPictureDialog(kind: PictureDialogKind, source: PictureEditSource): void
   pickImage(): Promise<{ mime: string; base64: string } | null>
   openFind(tab: 'find' | 'replace' | 'goto'): void
   /** moves to the next or previous match of the search in the Find panel, opening it if closed */
@@ -2355,9 +2365,19 @@ export const MENU_COMMAND_HANDLERS: Record<ActionCommandId, Handler> = {
     }
     // the section the break makes starts the way the dialog says, on a new page unless it says otherwise
     if (start && scope === 'whole') host.setSectionStart(start)
+    // the margins came folded for this section's gutter side; each section takes them on its own
+    const atTop = gutterAtTop ?? !!section.gutterAtTop
+    const binding = atTop ? 0 : (changes.gutter ?? section.gutter ?? 0)
     host.setSectionsIn(
       scope,
-      (s) => documentSection(s, changes, host.gridBasePt) ?? s,
+      (s) =>
+        documentSection(
+          s,
+          margins
+            ? { ...changes, margins: marginsForGutterSide(margins, section, s, binding) }
+            : changes,
+          host.gridBasePt,
+        ) ?? s,
       start ?? 'nextPage',
     )
     return null
@@ -2513,9 +2533,8 @@ export const MENU_COMMAND_HANDLERS: Record<ActionCommandId, Handler> = {
   // payload: crop or cutout
   'picture-edit': inserting((editor, payload, host) => {
     const kind = PICTURE_DIALOGS.find((k) => k === payload)
-    const attrs = editor.getAttributes('docProtected')
-    if (kind && attrs?.blockType === 'image' && attrs.imageDataUrl)
-      host.openPictureDialog(kind, attrs.imageDataUrl as string)
+    const source = kind && pictureEditSource(editor)
+    if (kind && source) host.openPictureDialog(kind, source)
   }),
   'picture-alt-text': (host) => {
     if (host.editor && host.hasDoc && selectedPictureAlt(host.editor) !== null)

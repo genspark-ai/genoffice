@@ -565,6 +565,21 @@ describe('buildChartNode', () => {
     expect(node.swatches).toHaveLength(3)
   })
 
+  it('writes pie and doughnut value labels in the number format of the labels', () => {
+    const shares: ChartModel = {
+      kind: 'pie',
+      holePct: 58,
+      categories: ['x', 'y', 'z'],
+      series: [{ values: [0.45, 0.3, 0.25] }],
+      dataLabels: true,
+    }
+    const texts = (model: ChartModel) =>
+      buildChartNode('r_fmt', 'el', model, box, vp, metrics)!.labels.map((l) => l.text)
+    expect(texts({ ...shares, dataLabelFmt: '0%' })).toEqual(['45%', '30%', '25%'])
+    // without a format the value is written as it is
+    expect(texts(shares)).toEqual(['0.45', '0.3', '0.25'])
+  })
+
   it('3-D pie with a single 360° slice still emits a filled face', () => {
     const pie: ChartModel = {
       kind: 'pie',

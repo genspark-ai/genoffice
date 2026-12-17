@@ -5,14 +5,16 @@ import { Plugin, PluginKey } from '@tiptap/pm/state'
 import { Decoration, DecorationSet } from '@tiptap/pm/view'
 import { t } from '../i18n/locale'
 import { containsNode, localEditBlocks, touchedNeedsRecompute } from './local-edit'
+import { SpaceMarkLayer } from './space-marks'
 
 /**
  * Word's formatting marks for breaks (Home > ¶). The pilcrow itself is CSS;
  * these are DOM widgets: a chip at a w:br page/column break, an arrow at a
  * line / text-wrapping break, and a section-break chip on the last line of
  * every section-ending paragraph (labelled with how the NEXT section starts,
- * as Word does). A non-breaking space gets Word's ° drawn over it. Screen only: the html export lifts .show-marks and print
- * hides the widgets.
+ * as Word does). A non-breaking space gets Word's ° drawn over it, an ordinary
+ * space its dot (space-marks.ts). Screen only: the html export lifts
+ * .show-marks and print hides the widgets.
  */
 export interface FormattingMarksMeta {
   on: boolean
@@ -196,16 +198,17 @@ export const FormattingMarksExtension = Extension.create({
           const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(schedule)
           ro?.observe(view.dom)
           schedule()
+          const spaces = new SpaceMarkLayer(view)
           return {
             update(v, prev) {
-              if (
-                v.state.doc !== prev.doc ||
-                formattingMarksPluginKey.getState(v.state) !==
-                  formattingMarksPluginKey.getState(prev)
-              )
+              const state = formattingMarksPluginKey.getState(v.state)
+              // Draft turns the plugin on for its break rules alone
+              spaces.setActive(!!state?.meta.on && !!v.dom.closest('.show-marks'))
+              if (v.state.doc !== prev.doc || state !== formattingMarksPluginKey.getState(prev))
                 schedule()
             },
             destroy() {
+              spaces.destroy()
               ro?.disconnect()
               if (frame) cancelAnimationFrame(frame)
             },

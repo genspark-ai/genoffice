@@ -133,10 +133,13 @@ describe('Slides main-process history batching', () => {
     setValue(session, 'user edited on top')
     expect(restoreAiSnapshot(session, id)).toBe(true)
     expect(valueOf(session)).toBe('before')
-    expect(restoreAiSnapshot(session, id)).toBe(false) // consumed
 
     restoreSnapshot(session, session.undoStack.pop()!) // ⌘Z returns to the pre-rollback state
     expect(valueOf(session)).toBe('user edited on top')
+
+    // the point outlives the roll-back: once that is undone, the same roll-back can be taken again
+    expect(restoreAiSnapshot(session, id)).toBe(true)
+    expect(valueOf(session)).toBe('before')
   })
 
   it('keeps registered snapshots isolated from later in-place deck mutations', () => {

@@ -139,6 +139,7 @@ import {
   formatForMeasure,
   SHRINK_TO_FIT_KEY,
 } from './numfmt-fix'
+import { withCanonicalNumbers } from './number-separators'
 import { t } from './i18n/locale'
 import { mapProtectedRanges } from './protected-ranges'
 import {
@@ -329,6 +330,8 @@ function loadSnapshotIntoUniverInner(
               maximumColumn + 10,
               sheet.gridColumns ?? 0,
             ),
+            // 100% at the platform's base, as an opened file gets (zoom-range.ts)
+            zoomRatio: ratioFromPercent(100),
             cellData,
           },
         ]
@@ -8856,7 +8859,8 @@ export function lazyCellReader(worksheet: UniverWorksheet): (address: string) =>
   return (address) => {
     const range = worksheet.getRange(address)
     const formula = range.getFormula()
-    const value = range.getValue() ?? null
+    // the AI and file-facing readers get the same text under every UI language
+    const value = withCanonicalNumbers(() => range.getValue()) ?? null
     // getValue() reads the view model, where numfmt interceptors have
     // replaced dates/formatted numbers with display strings; keep the raw
     // model value alongside for type-sensitive consumers (find_replace).

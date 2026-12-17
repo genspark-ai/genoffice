@@ -73,7 +73,7 @@ export const tr = {
   aiSwitchModelTitle: 'AI modelini değiştir',
   aiNewChatTitle: 'Yeni sohbet',
   aiCollapseTitle: 'Paneli daralt',
-  aiHistorySep: '—— Önceki konuşma ——',
+  aiHistorySep: 'Önceki konuşma',
   aiEmptyTitle: 'Yazmanıza ve düzenlemenize yapay zekâ yardım etsin',
   aiEmptyBody1: 'Bir talimat verin ya da sadece bir soru sorun;',
   aiEmptyBody2: 'metin seçiliyken yeniden yazma komutları seçime uygulanır.',
@@ -90,6 +90,8 @@ export const tr = {
   aiRegenerateTitle: 'Yeniden oluştur',
   aiSnapshotsTitle: 'Anlık görüntüler',
   aiRollback: 'Geri al',
+  aiRolledBack: 'Değişiklikler geri alındı',
+  aiRollbackUndo: 'Yeniden uygula',
   aiScopeSelected: '{count} paragraf seçildi',
   aiScopeEmptyDoc: 'Boş belge',
   aiScopeCursor: 'İmleçte',
@@ -106,7 +108,7 @@ export const tr = {
   aiTrackOnTitle:
     'Değişiklikleri izleme açık: AI içerik düzenlemeleri düzeltme olarak işaretlenir (eklemeler altı çizili, silmeler üstü çizili); Gözden Geçir sekmesinden kabul edin veya reddedin',
   aiTrackOffTitle:
-    'Değişiklikleri izleme kapalı: AI düzenlemeleri hemen uygulanır (anlık görüntülerle yine de geri alabilirsiniz)',
+    'Değişiklikleri izleme kapalı: AI düzenlemeleri hemen uygulanır (yanıtın altından yine de geri alabilirsiniz)',
   aiRevisionBarTitle: 'Düzeltmeler',
   aiRevisionCount: '{count} bekleyen değişiklik',
   aiRevisionRejectAll: 'Tümünü reddet',

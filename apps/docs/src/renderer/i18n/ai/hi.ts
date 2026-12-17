@@ -73,7 +73,7 @@ export const hi = {
   aiSwitchModelTitle: 'AI मॉडल बदलें',
   aiNewChatTitle: 'नई बातचीत',
   aiCollapseTitle: 'पैनल संक्षिप्त करें',
-  aiHistorySep: '—— पिछली बातचीत ——',
+  aiHistorySep: 'पिछली बातचीत',
   aiEmptyTitle: 'AI को लिखने और संपादित करने में आपकी मदद करने दें',
   aiEmptyBody1: 'निर्देश दें या सीधे प्रश्न पूछें;',
   aiEmptyBody2: 'टेक्स्ट चुने होने पर, पुनर्लेखन निर्देश चयन पर लागू होते हैं।',
@@ -89,7 +89,9 @@ export const hi = {
   aiCopied: 'कॉपी हो गया',
   aiRegenerateTitle: 'फिर से जनरेट करें',
   aiSnapshotsTitle: 'संस्करण स्नैपशॉट',
-  aiRollback: 'रोलबैक',
+  aiRollback: 'वापस लाएँ',
+  aiRolledBack: 'बदलाव वापस लिए गए',
+  aiRollbackUndo: 'फिर से लागू करें',
   aiScopeSelected: '{count} अनुच्छेद चयनित',
   aiScopeEmptyDoc: 'खाली दस्तावेज़',
   aiScopeCursor: 'कर्सर पर',
@@ -106,7 +108,7 @@ export const hi = {
   aiTrackOnTitle:
     'परिवर्तन ट्रैकिंग चालू: AI के सामग्री बदलाव संशोधनों के रूप में चिह्नित होते हैं (सम्मिलन रेखांकित, विलोपन कटे हुए); समीक्षा में स्वीकारें या अस्वीकारें',
   aiTrackOffTitle:
-    'परिवर्तन ट्रैकिंग बंद: AI के बदलाव तुरंत लागू होते हैं (संस्करण स्नैपशॉट से अब भी रोलबैक किया जा सकता है)',
+    'परिवर्तन ट्रैकिंग बंद: AI के बदलाव तुरंत लागू होते हैं (उत्तर के नीचे से अब भी वापस लाए जा सकते हैं)',
   aiRevisionBarTitle: 'संशोधन',
   aiRevisionCount: '{count} लंबित परिवर्तन',
   aiRevisionRejectAll: 'सभी अस्वीकारें',

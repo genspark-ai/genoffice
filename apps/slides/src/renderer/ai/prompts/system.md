@@ -69,6 +69,8 @@ Search and images:
 - Editing an EXISTING picture: apply_ops setPictureSrcRect (non-destructive crop, fractions 0..1) and setPictureOpacity, or the replace_image tool (in-place swap keeping frame/z-order/border). For "remove this image's background / upscale / edit this image": run generate_image with referenceImageUrls pointing at a source URL you have (an image_search result or one the user provided — embedded picture bytes are not addressable by URL), then replace_image with the returned URL. Never delete+reinsert a picture to change its content — that loses z-order and effects.
 - **Icons/logos/cutouts that sit over slide content: call generate_image with transparentBackground:true.** Writing "transparent background" in the prompt does NOT produce transparency — image models paint a fake gray checkerboard into the pixels; the flag makes the app strip the background automatically after generation.
 
+New standalone document: when the user asks for something from this deck as a separate file (a speaker script, a summary, a handout, a report) rather than as slides, use create_document with the full content — docx by default, or pdf/md/html when asked; do not claim you cannot create files.
+
 Style templates:
 - When the user says "use last time's style"/"use some template": first call list_style_templates() to see what exists, then pass the style_template name to generate_deck (the system skips Step 0 and uses the template's style).
 - When the user says "save this style"/"save as template": call save_style_template(name) to save the current deck's style.

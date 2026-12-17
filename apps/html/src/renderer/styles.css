@@ -897,16 +897,6 @@ html.genoffice-popover-open .ribbon-tabs {
   font-family: var(--gs-font-sans);
 }
 
-/* Boundary between the restored transcript and the live turn */
-.ai-history-sep {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  height: 30px;
-  font-size: 14px;
-  color: var(--text-tertiary);
-}
-
 .ai-chat-empty {
   margin-top: 36px;
   padding: 0 10px;
@@ -990,9 +980,11 @@ html.genoffice-popover-open .ribbon-tabs {
   white-space: normal;
 }
 
+/* an error reply: the shared AI error red at the 13px the other editors use */
 .ai-msg-error {
   border-color: var(--hx-error-border);
-  color: var(--hx-error);
+  color: var(--ai-error);
+  font-size: 13px;
 }
 
 .ai-md p,
@@ -1041,226 +1033,11 @@ html.genoffice-popover-open .ribbon-tabs {
   font-size: 14px;
 }
 
-/* Collapsible tool-activity group (ported from docs) */
-.ai-work-group {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  margin-top: 12px;
-}
-
-.ai-msg-assistant .ai-work-group:first-child,
-.ai-work-group:only-child {
-  margin-top: 0;
-}
-
-.ai-work-group-summary {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  padding: 4px 0;
-  margin: 0;
-  background: none;
-  border: none;
-  cursor: pointer;
-  user-select: none;
-  font-family: inherit;
-  font-size: 14px;
-  line-height: 1.5;
-  color: var(--color-text-tertiary);
-  transition: color 0.15s cubic-bezier(0.4, 0, 0.2, 1);
-}
-
-.ai-work-group-summary:hover {
-  color: var(--color-text-secondary);
-}
-
-.ai-work-group-summary:focus-visible {
-  outline: none;
-  box-shadow: 0 0 0 3px var(--hx-focus-ring);
-  border-radius: 4px;
-}
-
-.ai-work-group-summary.running {
-  color: var(--color-text-secondary);
-}
-
-.ai-work-group-summary.running .ai-work-group-label {
-  animation: ai-summary-pulse 1500ms linear infinite;
-}
-
-.ai-work-group-body {
-  align-self: stretch;
-  display: grid;
-  grid-template-rows: 0fr;
-  transition: grid-template-rows 0.25s cubic-bezier(0.4, 0, 0.2, 1);
-}
-
-.ai-work-group-body.open {
-  grid-template-rows: 1fr;
-}
-
-.ai-work-group-body-inner {
-  overflow: hidden;
-  min-height: 0;
-  padding: 0 0 0 8px;
-  transition: padding 0.25s cubic-bezier(0.4, 0, 0.2, 1);
-}
-
-.ai-work-group-body.open .ai-work-group-body-inner {
-  padding: 4px 0 8px 8px;
-}
-
-/* Step rows inside the group: 20px icon slot + 1px connector */
-.ai-step-row {
-  position: relative;
-  display: flex;
-  align-items: flex-start;
-  gap: 12px;
-  padding: 8px 0;
-  color: var(--color-text-tertiary);
-  animation: ai-row-ease-in 320ms ease-out;
-}
-
-.ai-step-row:not(:last-child) {
-  padding-bottom: 16px;
-}
-
-.ai-step-row:not(:last-child)::after {
-  content: '';
-  position: absolute;
-  left: 9.5px;
-  top: 32px;
-  bottom: -4px;
-  width: 1px;
-  background: var(--color-border-default);
-}
-
-.ai-step-icon {
-  flex-shrink: 0;
-  width: 20px;
-  height: 20px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--color-text-tertiary);
-}
-
-.ai-step-icon.done {
-  color: var(--color-text-secondary);
-}
-
-.ai-step-icon.error {
-  color: var(--hx-error);
-}
-
-.ai-step-icon.running svg {
-  animation: ai-hourglass-flip 1.8s ease-in-out infinite;
-}
-
-.ai-step-content {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding-top: 1px;
-}
-
-.ai-step-title {
-  font-size: 14px;
-  line-height: 1.3;
-  color: var(--color-text-secondary);
-  text-align: left;
-  background: none;
-  border: none;
-  padding: 0;
-  margin: 0;
-  font-family: inherit;
-}
-
-.ai-step-title.clickable {
-  cursor: pointer;
-  transition: color 0.15s cubic-bezier(0.4, 0, 0.2, 1);
-}
-
-.ai-step-title.clickable:hover {
-  color: var(--text-primary);
-}
-
-.ai-step-title.clickable:focus-visible {
-  outline: none;
-  box-shadow: 0 0 0 3px var(--hx-focus-ring);
-  border-radius: 4px;
-}
-
-/* Step detail opens instantly, no animation */
-.ai-step-detail {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  margin-top: 8px;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .ai-step-row,
-  .ai-step-icon.running svg,
-  .ai-work-group-summary.running .ai-work-group-label {
-    animation: none;
-  }
-}
-
-/* Running tool row: two grow/shrink brand dots */
-.ai-tool-chip-spinner {
-  flex-shrink: 0;
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  height: 12px;
-}
-
-.ai-tool-chip-spinner::before,
-.ai-tool-chip-spinner::after {
-  content: '';
-  width: 12px;
-  height: 12px;
-  border-radius: 50%;
-  background: var(--color-brand-secondary);
-}
-
-.ai-tool-chip-spinner::before {
-  animation: ai-tool-dot-grow 2s infinite;
-}
-
-.ai-tool-chip-spinner::after {
-  animation: ai-tool-dot-shrink 2s infinite;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .ai-tool-chip-spinner::before,
-  .ai-tool-chip-spinner::after {
-    animation: none;
-    opacity: 0.65;
-  }
-}
-
 /* Elapsed run time next to the typing indicator */
 .ai-typing-row {
   display: inline-flex;
   align-items: baseline;
   gap: 8px;
-}
-
-/* caret: text glyph right after the label, always visible, rotates open */
-.ai-tool-chip-caret {
-  margin-left: 4px;
-  opacity: 0.7;
-  display: inline-block;
-  transition: transform 0.15s cubic-bezier(0.4, 0, 0.2, 1);
-}
-
-.ai-tool-chip-caret.open {
-  transform: rotate(90deg);
 }
 
 /* expanded step detail: subtle gray card, no border */
@@ -1367,66 +1144,6 @@ html.genoffice-popover-open .ribbon-tabs {
   }
 }
 
-@keyframes ai-summary-pulse {
-  0%,
-  100% {
-    opacity: 1;
-  }
-  50% {
-    opacity: 0.45;
-  }
-}
-
-@keyframes ai-hourglass-flip {
-  0%,
-  12% {
-    transform: rotate(0);
-  }
-  44%,
-  56% {
-    transform: rotate(180deg);
-  }
-  88%,
-  100% {
-    transform: rotate(360deg);
-  }
-}
-
-@keyframes ai-tool-dot-grow {
-  0%,
-  100% {
-    transform: scale(0.333);
-    opacity: 0.45;
-  }
-  50% {
-    transform: scale(1);
-    opacity: 1;
-  }
-}
-
-@keyframes ai-tool-dot-shrink {
-  0%,
-  100% {
-    transform: scale(1);
-    opacity: 1;
-  }
-  50% {
-    transform: scale(0.333);
-    opacity: 0.45;
-  }
-}
-
-@keyframes ai-row-ease-in {
-  from {
-    opacity: 0;
-    transform: translateY(5px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-
 @keyframes ai-thinking-shimmer {
   0% {
     background-position: -100% top;
@@ -1500,8 +1217,8 @@ html.genoffice-popover-open .ribbon-tabs {
 }
 
 .ai-msg-tool-btn svg {
-  width: 20px;
-  height: 20px;
+  width: 18px;
+  height: 18px;
 }
 
 .ai-msg-tool-btn:hover {
@@ -1516,82 +1233,6 @@ html.genoffice-popover-open .ribbon-tabs {
 .ai-msg-tool-btn:active {
   filter: brightness(0.88);
   transform: scale(0.98);
-}
-
-/* Version snapshots footer (same as docs) */
-.ai-versions {
-  border-top: 1px solid var(--border);
-  padding: 8px 14px 10px;
-  max-height: 150px;
-  overflow-y: auto;
-}
-
-.ai-versions-title {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  font-size: 11.5px;
-  font-weight: 600;
-  color: var(--text-dim);
-  margin-bottom: 4px;
-}
-
-.ai-version-row {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 8px;
-  font-size: 12px;
-  padding: 4px 8px;
-  margin: 0 -8px;
-  border-radius: 6px;
-}
-
-.ai-version-row:hover {
-  background: var(--hover);
-}
-
-.ai-version-label {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  overflow: hidden;
-  white-space: nowrap;
-  color: var(--text);
-  min-width: 0;
-}
-
-.ai-version-label > :last-child {
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.ai-version-time {
-  flex-shrink: 0;
-  font-size: 11px;
-  color: var(--text-dim);
-  font-variant-numeric: tabular-nums;
-}
-
-.ai-version-rollback {
-  flex-shrink: 0;
-  border: none;
-  background: none;
-  color: var(--word-blue);
-  font-size: 12px;
-  padding: 2px 8px;
-  border-radius: 5px;
-  cursor: pointer;
-}
-
-.ai-version-rollback:hover {
-  background: var(--active-bg);
-}
-
-.ai-version-rollback:disabled {
-  color: var(--text-dim);
-  cursor: default;
-  background: none;
 }
 
 /* blank-document intent picker: a compact card row above the composer */
@@ -1869,108 +1510,6 @@ html.genoffice-popover-open .ribbon-tabs {
   outline-offset: -4px;
 }
 
-/* Composer floats over the chat scroll area — no top border (agent-shell §4.6) */
-.ai-composer {
-  border-top: none;
-  padding: 8px 12px 12px;
-  background: var(--color-bg-page);
-  font-family: var(--gs-font-sans);
-}
-
-/* composer card — 16px radius, default border, production float shadow */
-.ai-input-box {
-  border: 1px solid var(--color-border-default);
-  border-radius: var(--radius-16);
-  background: var(--color-bg-page);
-  box-shadow: 0 6px 30px var(--hx-shadow-soft);
-  transition:
-    border-color var(--transition-fast),
-    box-shadow var(--transition-fast);
-}
-
-.ai-input-box textarea {
-  display: block;
-  box-sizing: border-box;
-  width: 100%;
-  resize: none;
-  border: none;
-  background: none;
-  border-radius: var(--radius-16) var(--radius-16) 0 0;
-  padding: 12px 14px 4px;
-  font-size: 14px;
-  font-family: inherit;
-  line-height: 24px;
-  outline: none;
-  color: var(--color-text-primary);
-  min-height: 64px;
-  max-height: 147px;
-  overflow-y: auto;
-}
-
-.ai-input-box textarea::placeholder {
-  color: var(--color-text-tertiary);
-}
-
-.ai-input-footer {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 4px 8px 8px 10px;
-}
-
-.ai-input-hint {
-  font-size: var(--text-caption);
-  color: var(--color-text-tertiary);
-  user-select: none;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.ai-send-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 36px;
-  height: 36px;
-  padding: 0;
-  margin-left: auto;
-  flex-shrink: 0;
-  border: none;
-  border-radius: 35%;
-  background: transparent;
-  cursor: pointer;
-  transition: all var(--transition-fast);
-}
-
-.ai-send-btn img {
-  display: block;
-  width: 100%;
-  height: 100%;
-}
-
-.ai-send-btn:hover:not(:disabled) {
-  filter: brightness(0.92);
-}
-
-.ai-send-btn:active:not(:disabled) {
-  filter: brightness(0.88);
-  transform: scale(0.98);
-}
-
-.ai-send-btn:disabled {
-  cursor: default;
-}
-
-/* Stop button while generating: brand-supplied art (white square on black), transparent button chrome */
-.ai-send-btn.ai-stop-btn {
-  background: transparent;
-}
-
-.ai-send-btn.ai-stop-btn:hover {
-  filter: brightness(0.92);
-}
-
 .ai-msg-undelivered {
   margin-top: 6px;
   display: flex;
@@ -2026,14 +1565,6 @@ html.genoffice-popover-open .ribbon-tabs {
   font-size: 11.5px;
   color: var(--accent-dark);
   font-weight: 500;
-}
-
-.ai-scope-hint::before {
-  content: '';
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: currentColor;
 }
 
 .ai-scope-hint .ai-scope-label,
@@ -2993,143 +2524,630 @@ html.genoffice-popover-open .ribbon-tabs {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  padding: 12px 14px;
+  padding: 12px 16px;
   border: 1px solid var(--color-border-default);
   border-radius: 12px;
   background: var(--color-bg-page);
-  font-size: 12.5px;
-  max-height: 60vh;
+  color: var(--color-text-primary);
+  font-size: 13px;
+  max-height: 62vh;
   overflow: auto;
 }
 
+/* The plan proper: a header band, a scrolling body of three parts and a
+   footer that stays put. A part is a small heading over its content. One
+   rule tells the user what can be changed: it has a frame. Fields, dropdowns
+   and section rows share one hairline frame, a step lighter than the card's
+   own edge so the card stays the strongest outline in view; headings and
+   captions have none. */
+.brief-form {
+  container: brief / inline-size;
+  gap: 0;
+  padding: 0;
+  overflow: hidden;
+  /* half the window at most, so the conversation it answers stays in view
+     above it; the body scrolls for the rest */
+  max-height: min(480px, 50vh);
+  font-size: 14px;
+  line-height: 22px;
+}
+
 .brief-head {
+  position: relative;
   display: flex;
-  align-items: center;
-  justify-content: space-between;
+  flex-direction: column;
+  gap: 2px;
+  padding: 12px 16px;
+  /* the band's own tone sets it apart; no rule under it */
+  background: var(--color-bg-subtle);
+}
+
+.brief-title {
+  /* clear of the close mark */
+  padding-inline-end: 28px;
+  font-size: 16px;
   font-weight: 600;
+  line-height: 24px;
+}
+
+/* Dismissing the card is the close mark in the corner of its header, where a
+   card is closed everywhere else. The footer keeps the two buttons that move
+   the plan on, and two fit on one line in every language; with a third they
+   wrapped in ten of the 23. The mark is drawn 6px inside its 24px box, so it
+   ends on the same 16px edge as the text below. */
+.brief-close {
+  position: absolute;
+  top: 12px;
+  inset-inline-end: 10px;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--color-text-secondary);
+  cursor: pointer;
+}
+
+.brief-close:hover {
+  background: var(--color-bg-page);
   color: var(--color-text-primary);
+}
+
+.brief-close svg {
+  width: 12px;
+  height: 12px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.17px;
+  stroke-linecap: round;
 }
 
 .brief-hint {
-  color: var(--color-text-tertiary);
-  font-size: 11.5px;
-  font-weight: 400;
+  color: var(--color-text-secondary);
+  font-size: 12px;
+  line-height: 16px;
 }
 
-.brief-field {
+/* Text follows the outline of the card and nothing else is bold: the 16px
+   title; a part's heading, small and semibold in the secondary colour; 14px
+   regular primary for everything the plan says; 12px regular secondary for
+   every sub-label, caption and aside. Content never outweighs its heading. */
+.brief-body {
+  flex: 1;
+  min-height: 0;
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 32px;
+  /* 10px + the 6px scrollbar gutter = the same 16px as the other side; the
+     last 40px lie under the footer's fade, so the plan's own end is never
+     dimmed and what passes under the "more below" arrow is already nearly
+     gone */
+  padding: 16px 10px 40px 16px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
 }
 
-.brief-field > label {
+/* A hairline scrollbar that behaves like the system's: there while the plan
+   is scrolled or the pointer moves over it (BriefCard sets data-scrollbar),
+   gone after a moment of stillness. Its colour rides on a registered property
+   of the scroller — a rule written on the scrollbar pseudo-element itself is
+   not repainted when its state changes, so the bar would stay behind — and
+   being registered, the property can fade. */
+@property --brief-scrollbar {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: transparent;
+}
+
+.brief-body {
+  transition: --brief-scrollbar 0.3s;
+}
+
+.brief-body[data-scrollbar] {
+  --brief-scrollbar: var(--color-border-strong);
+  transition-duration: 0.1s;
+}
+
+.brief-body::-webkit-scrollbar {
+  width: 6px;
+}
+
+.brief-body::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.brief-body::-webkit-scrollbar-thumb {
+  border-radius: 3px;
+  background: var(--brief-scrollbar);
+}
+
+/* Grouping is carried by distance alone, no rules: 32px between parts against
+   12px between the items inside one, so what belongs together sits visibly
+   closer than what does not. A part's heading stands 8px over its content, a
+   sub-label 6px over its control. */
+.brief-part {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.brief-part-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  height: 16px;
+}
+
+.brief-label {
+  /* the darkest small text on the card: it names the group, sub-labels stay grey */
+  color: var(--color-text-primary);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 16px;
+}
+
+/* the way into the finer settings of the chosen direction */
+.brief-tune-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 24px;
+  margin-inline-end: -6px;
+  padding: 0 6px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
   color: var(--color-text-secondary);
-  font-size: 11px;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
+  font: inherit;
+  font-size: 12px;
+  line-height: 16px;
+  white-space: nowrap;
+  cursor: pointer;
 }
 
-.brief-field textarea,
-.brief-field input[type='text'],
-.brief-field select {
-  border: 1px solid var(--color-border-default);
-  border-radius: 8px;
-  padding: 6px 8px;
+.brief-tune-toggle:hover,
+.brief-tune-toggle[aria-expanded='true'] {
   background: var(--color-bg-subtle);
   color: var(--color-text-primary);
-  font: inherit;
-  resize: vertical;
 }
 
-.brief-field textarea:focus,
-.brief-field input:focus,
-.brief-field select:focus {
+.brief-close:focus-visible,
+.brief-tune-toggle:focus-visible,
+.brief-add:focus-visible {
   outline: none;
+  box-shadow: inset 0 0 0 2px var(--hx-focus-ring-strong);
+}
+
+.brief-tune-toggle svg {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.17px;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transition: transform 0.15s;
+}
+
+.brief-tune-toggle[aria-expanded='true'] svg {
+  transform: rotate(180deg);
+}
+
+/* The finer settings of the chosen direction open in line under the tiles:
+   no surface of their own, the same left and right edges as the rest of the
+   card, and built like every part of it — a small label, then its control
+   underneath. They read as belonging to the direction because they sit 12px
+   below it, against 32px to the next part. */
+.brief-props {
+  display: flex;
+  flex-direction: column;
+  margin-top: 4px;
+}
+
+.brief-props > label,
+.brief-props > span,
+.brief-prop-cell > label,
+.brief-prop-cell > span:not(.gs-dd) {
+  color: var(--color-text-secondary);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+/* One rhythm for every item, whatever its control: 6px from a label to what
+   it labels, 12px on to the next label. */
+.brief-props > label:not(:first-child),
+.brief-props > span:not(:first-child) {
+  margin-top: 12px;
+}
+
+/* Everything that can be changed in here is framed the same way — a field
+   for a sentence, a dropdown for a choice — so nothing editable passes for
+   a caption. */
+.brief-prop {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  max-height: 120px;
+  margin-top: 6px;
+  padding: 4px 9px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  outline: none;
+  background: var(--color-bg-page);
+  color: var(--color-text-primary);
+  font: inherit;
+  resize: none;
+  field-sizing: content;
+}
+
+.brief-prop:hover {
   border-color: var(--color-border-strong);
-  box-shadow: 0 0 0 3px var(--hx-focus-ring-soft);
 }
 
-.brief-row {
+/* being edited: the hairline darkens — no halo, which on a card this small
+   reads as a heavy double stroke */
+.brief-prop:focus {
+  border-color: var(--color-border-strong);
+}
+
+/* The short choices share rows by kind — the two typefaces, then the three
+   that set the feel (corners, shadow, density) — each still its label over
+   its control. */
+.brief-prop-grid {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 8px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 12px;
 }
 
+.brief-prop-grid-3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  column-gap: 8px;
+}
+
+.brief-prop-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+/* inside a part or a cell the gap above a field is the container's, not its own */
+.brief-part > .brief-prop,
+.brief-prop-cell > .brief-prop {
+  margin-top: 0;
+}
+
+.brief-part > .brief-prop-grid {
+  margin-top: 4px;
+}
+
+input.brief-prop {
+  height: 32px;
+  padding-block: 0;
+  field-sizing: fixed;
+  text-overflow: ellipsis;
+}
+
+/* A choice among options is the suite's own dropdown, framed like every
+   other dropdown and filling its cell so the rows line up. */
+.brief-dd.gs-dd {
+  display: flex;
+}
+
+.brief-dd .gs-dd-value {
+  display: block;
+  text-overflow: ellipsis;
+}
+
+.brief-dd .gs-dd-btn {
+  height: 32px;
+  gap: 4px;
+  padding: 0 6px 0 9px;
+  border-color: var(--border-subtle);
+  border-radius: 8px;
+  background: var(--color-bg-page);
+  color: var(--color-text-primary);
+  font-size: 14px;
+}
+
+.brief-dd .gs-dd-btn:hover,
+.brief-dd .gs-dd-btn:focus-visible,
+.brief-dd .gs-dd-btn[aria-expanded='true'] {
+  border-color: var(--color-border-strong);
+}
+
+.brief-dd .gs-dd-caret {
+  color: var(--color-text-secondary);
+}
+
+.brief-dd .gs-dd-pop {
+  border-color: var(--color-border-default);
+  border-radius: 10px;
+}
+
+.brief-dd .gs-dd-item {
+  min-height: 32px;
+  padding: 0 8px;
+  border-radius: 6px;
+  font-size: 14px;
+}
+
+/* five colours in a row; each names itself under the pointer */
 .brief-palette {
   display: flex;
-  gap: 8px;
-  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-top: 6px;
 }
 
 .brief-swatch {
   display: flex;
-  align-items: center;
-  gap: 4px;
-  color: var(--color-text-secondary);
-  font-size: 11px;
+  cursor: pointer;
 }
 
 .brief-swatch input[type='color'] {
-  width: 26px;
+  -webkit-appearance: none;
+  appearance: none;
+  box-sizing: border-box;
+  width: 22px;
   height: 22px;
   padding: 0;
-  border: 1px solid var(--color-border-default);
-  border-radius: 6px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: 50%;
   background: transparent;
+  overflow: hidden;
+  cursor: pointer;
 }
 
+.brief-swatch input[type='color']::-webkit-color-swatch-wrapper {
+  padding: 0;
+}
+
+.brief-swatch input[type='color']::-webkit-color-swatch {
+  border: none;
+  border-radius: 50%;
+}
+
+/* the one yes/no item closes the list on a row of its own */
+.brief-prop-check {
+  align-self: flex-start;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+  color: var(--color-text-secondary);
+  font-size: 12px;
+  line-height: 16px;
+  cursor: pointer;
+}
+
+.brief-prop-check input {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  margin: 0;
+  accent-color: var(--color-btn-primary);
+}
+
+/* The page structure: each section is one framed row — its number, its name,
+   and one line of what goes in it. That line grows in place while it is being
+   edited, and closes a moment after the caret leaves (see BriefCard), so a
+   click that took the caret away lands before the rows below move up. */
 .brief-sections {
   display: flex;
   flex-direction: column;
   gap: 6px;
+  counter-reset: brief-section;
 }
 
 .brief-section {
+  position: relative;
   display: grid;
-  grid-template-columns: 1fr auto;
-  gap: 2px 6px;
-  padding: 6px 8px;
-  border: 1px solid var(--color-border-default);
+  grid-template-columns: 16px minmax(0, 1fr);
+  column-gap: 4px;
+  align-items: center;
+  padding: 6px 9px;
+  border: 1px solid var(--border-subtle);
   border-radius: 8px;
+  background: var(--color-bg-page);
+  counter-increment: brief-section;
+}
+
+.brief-section:hover,
+.brief-section:focus-within {
+  border-color: var(--color-border-strong);
+}
+
+.brief-section::before {
+  content: counter(brief-section);
+  grid-column: 1;
+  grid-row: 1;
+  color: var(--color-text-secondary);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
 }
 
 .brief-section input,
 .brief-section textarea {
-  grid-column: 1;
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  padding: 0;
   border: none;
+  outline: none;
   background: transparent;
   color: var(--color-text-primary);
   font: inherit;
-  padding: 2px 0;
   resize: none;
 }
 
 .brief-section input {
-  font-weight: 600;
-}
-
-.brief-section-remove {
   grid-column: 2;
-  grid-row: 1;
-  border: none;
-  background: transparent;
-  color: var(--color-text-tertiary);
-  cursor: pointer;
+  height: 22px;
+  text-overflow: ellipsis;
 }
 
-.brief-section-remove:hover {
-  color: var(--hx-error);
+/* The description keeps one line of the row, cut with an ellipsis (a fade
+   reads as "this scrolls sideways"). Clicked, it becomes a field in the same
+   place and the row grows to show all of it — no layer over the rows below. */
+.brief-section-desc {
+  grid-column: 2;
+  grid-row: 2;
+  display: block;
+  min-width: 0;
+  color: var(--color-text-secondary);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+span.brief-section-desc {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: text;
+}
+
+span.brief-section-desc:focus {
+  outline: none;
+}
+
+.brief-section-desc.brief-placeholder {
+  color: var(--color-text-tertiary);
+}
+
+textarea.brief-section-desc {
+  max-height: 108px;
+  color: var(--color-text-primary);
+  font-size: 12px;
+  line-height: 18px;
+  overflow-y: auto;
+  field-sizing: content;
+}
+
+/* Removing a section is a badge on the row's corner, the way an attachment
+   is removed from a message: it shows with the pointer over the row, sits
+   half outside the frame so it reads as acting on the whole row, and leaves
+   the name its full line. */
+.brief-section-remove {
+  position: absolute;
+  top: -7px;
+  inset-inline-end: -7px;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: var(--color-bg-overlay);
+  color: var(--hx-on-accent);
+  opacity: 0;
+  cursor: pointer;
+  transition: opacity 0.12s;
+}
+
+.brief-section-remove svg {
+  width: 10px;
+  height: 10px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5px;
+  stroke-linecap: round;
+}
+
+.brief-section:hover .brief-section-remove,
+.brief-section-remove:focus-visible {
+  opacity: 0.8;
+}
+
+/* under the pointer it only firms up; it stays the same black */
+.brief-section:hover .brief-section-remove:hover {
+  opacity: 1;
 }
 
 .brief-add {
   align-self: flex-start;
-  border: 1px dashed var(--color-border-strong);
-  border-radius: 8px;
+  height: 24px;
+  margin: 0 -8px 0 2px;
+  padding: 0 8px;
+  border: none;
+  border-radius: 6px;
   background: transparent;
   color: var(--color-text-secondary);
   font: inherit;
-  padding: 4px 10px;
+  font-size: 12px;
+  line-height: 16px;
   cursor: pointer;
+}
+
+.brief-add:hover {
+  background: var(--color-bg-subtle);
+  color: var(--color-text-primary);
+}
+
+/* no rule over the buttons: the plan fades out as it scrolls under them */
+.brief-foot {
+  position: relative;
+  padding: 4px 16px 12px;
+}
+
+/* The fade is the footer's, laid over the last 40px of the body. A mask on
+   the body would do the same to the page, but it would also cut the dropdown
+   menus that open out of the body and leave their last options under the
+   buttons. */
+.brief-foot::before {
+  content: '';
+  position: absolute;
+  inset-inline: 0;
+  bottom: 100%;
+  height: 40px;
+  background: linear-gradient(to bottom, transparent, var(--color-bg-page));
+  pointer-events: none;
+}
+
+/* While the plan runs on below, a small arrow sits over the buttons and
+   scrolls it down — the fade alone says nothing when the cut falls in the
+   space between two parts. */
+.brief-more-below {
+  position: absolute;
+  top: -24px;
+  left: 50%;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  margin-left: -12px;
+  padding: 0;
+  border: 1px solid var(--color-border-default);
+  border-radius: 50%;
+  background: var(--color-bg-page);
+  box-shadow: 0 1px 4px var(--hx-shadow-soft);
+  color: var(--color-text-secondary);
+  cursor: pointer;
+}
+
+.brief-more-below:hover {
+  border-color: var(--color-border-strong);
+  color: var(--color-text-primary);
+}
+
+.brief-more-below svg {
+  width: 12px;
+  height: 12px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.17px;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
 .brief-actions {
@@ -3142,35 +3160,73 @@ html.genoffice-popover-open .ribbon-tabs {
 
 .brief-redo-input {
   flex: 1;
+  box-sizing: border-box;
   min-width: 140px;
-  border: 1px solid var(--color-border-default);
+  height: 36px;
+  border: 1px solid var(--border-subtle);
   border-radius: 8px;
-  padding: 6px 8px;
-  background: var(--color-bg-subtle);
+  padding: 0 10px;
+  background: var(--color-bg-page);
   color: var(--color-text-primary);
   font: inherit;
 }
 
+.brief-redo-input:focus {
+  outline: none;
+  border-color: var(--color-border-strong);
+}
+
+/* the same 36px buttons as the questionnaire card that shares this slot */
 .brief-btn {
+  height: 36px;
+  padding: 0 14px;
   border: 1px solid var(--color-border-default);
-  border-radius: 999px;
+  border-radius: 8px;
   background: transparent;
   color: var(--color-text-primary);
   font: inherit;
-  padding: 6px 14px;
+  font-size: 14px;
+  font-weight: 500;
+  white-space: nowrap;
   cursor: pointer;
+}
+
+.brief-btn:hover:not(:disabled) {
+  border-color: var(--color-border-strong);
 }
 
 .brief-btn.primary {
   background: var(--color-btn-primary);
   border-color: var(--color-btn-primary);
   color: var(--color-btn-primary-text);
-  font-weight: 600;
+}
+
+.brief-btn:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px var(--hx-focus-ring-soft);
 }
 
 .brief-btn:disabled {
-  opacity: 0.5;
+  opacity: 0.38;
   cursor: default;
+}
+
+/* The AI panel can be dragged down to 280px. There the three short menus
+   take two columns instead of three, and the footer buttons lose a little
+   padding so the two of them still share one line. */
+@container brief (max-width: 300px) {
+  .brief-prop-grid-3 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 12px;
+  }
+
+  .brief-actions {
+    gap: 6px;
+  }
+
+  .brief-btn {
+    padding: 0 10px;
+  }
 }
 
 .ai-partial-card .ai-partial-title {
@@ -3700,117 +3756,118 @@ html.genoffice-popover-open .ribbon-tabs {
   color: var(--text-muted);
 }
 
-/* Brief card: style-direction tiles. Inner colors/fonts come from the proposed document style (inline, per tile); only the frame is chrome. */
+/* Brief card: style-direction tiles, laid out like an appearance picker — a
+   thumbnail, its name underneath, and a thin ring with a gap around the
+   chosen one. The thumbnail is a miniature page; its colors/fonts come from
+   the proposed document style (inline, per tile). The ring is the neutral
+   black of the card's own primary button, so it never fights a palette. */
 .brief-directions {
   display: flex;
-  gap: 8px;
+  gap: 10px;
 }
 
 .brief-tile {
-  flex: 1 1 0;
+  flex: 0 1 calc((100% - 20px) / 3);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
   min-width: 0;
+  max-width: 116px;
   padding: 0;
-  border: 2px solid var(--color-border-default);
-  border-radius: 10px;
-  background: var(--color-bg-page);
+  border: none;
+  background: none;
+  font-family: inherit;
+  text-align: center;
   cursor: pointer;
-  text-align: left;
-  overflow: hidden;
-  transition: border-color 0.12s;
-}
-
-.brief-tile:hover {
-  border-color: var(--color-border-strong);
-}
-
-.brief-tile[aria-pressed='true'] {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 3px var(--hx-focus-ring-soft);
 }
 
 .brief-tile-page {
   display: flex;
   flex-direction: column;
-  gap: 5px;
-  height: 92px;
-  padding: 10px;
+  box-sizing: border-box;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  padding: 7px 8px 8px;
+  border-radius: 8px;
+  outline: 2px solid transparent;
+  outline-offset: 2px;
+  transition: outline-color 0.12s;
 }
 
-.brief-tile-heading {
-  font-size: 13px;
-  font-weight: 700;
-  line-height: 1.2;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+.brief-tile:hover .brief-tile-page {
+  outline-color: var(--color-border-strong);
 }
 
-.brief-tile-body {
-  font-size: 9.5px;
-  line-height: 1.3;
-  opacity: 0.8;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+.brief-tile[aria-checked='true'] .brief-tile-page {
+  outline-color: var(--color-text-primary);
 }
 
-.brief-tile-row {
+.brief-tile:focus-visible {
+  outline: none;
+}
+
+.brief-tile:focus-visible .brief-tile-page {
+  outline-color: var(--color-text-primary);
+}
+
+/* nav strip: a mark on the left, two links on the right */
+.brief-tile-nav {
   display: flex;
-  gap: 6px;
-  align-items: stretch;
-  margin-top: auto;
+  align-items: center;
+  gap: 3px;
+}
+
+.brief-tile-nav i {
+  width: 5px;
+  height: 5px;
+  margin-inline-end: auto;
+  border-radius: 50%;
+}
+
+.brief-tile-nav b {
+  width: 9px;
+  height: 2px;
+  border-radius: 1px;
+  background: currentColor;
+  opacity: 0.4;
+}
+
+.brief-tile-sample {
+  margin-top: 5px;
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 18px;
+  text-align: start;
 }
 
 .brief-tile-cta {
-  flex: 0 1 auto;
-  min-width: 0;
-  max-width: 55%;
-  padding: 3px 8px;
-  font-size: 9px;
-  font-weight: 600;
-  line-height: 1.4;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  width: 26px;
+  height: 8px;
+  margin-top: 4px;
 }
 
-.brief-tile-card {
-  flex: 1 1 0;
-  min-width: 0;
+.brief-tile-cards {
   display: flex;
-  flex-direction: column;
-  gap: 3px;
-  padding: 5px 6px;
+  gap: 4px;
+  margin-top: auto;
 }
 
-.brief-tile-card i {
-  display: block;
-  height: 3px;
-  border-radius: 2px;
-}
-
-.brief-tile-card i:first-child {
-  width: 60%;
+.brief-tile-cards i {
+  flex: 1 1 0;
+  height: 12px;
 }
 
 .brief-tile-name {
-  padding: 5px 8px;
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--color-text-primary);
+  color: var(--color-text-secondary);
+  font-size: 12px;
+  line-height: 16px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-.brief-row-3 {
-  grid-template-columns: 1fr 1fr 1fr;
-}
-
-.brief-row-3 input {
-  width: 100%;
-  min-width: 0;
-  box-sizing: border-box;
+.brief-tile[aria-checked='true'] .brief-tile-name {
+  color: var(--color-text-primary);
 }
 
 /* ================= Pages-flavoured chrome =================
@@ -4175,4 +4232,16 @@ html.genoffice-popover-open .ribbon-tabs {
 .hx-float-btn.on[aria-pressed='true']:hover {
   background: var(--accent);
   color: var(--color-btn-primary-text);
+}
+
+/* ---- AI pane edges, as on the Docs and Sheets chrome ----
+ * The pane is a white reading surface; its outer edge and the rule under
+ * its header are the chrome's hairline. */
+.copilot {
+  border-left-color: var(--toolbar-hairline);
+  border-right-color: var(--toolbar-hairline);
+}
+
+.copilot .ai-panel-header {
+  border-bottom-color: var(--toolbar-hairline);
 }

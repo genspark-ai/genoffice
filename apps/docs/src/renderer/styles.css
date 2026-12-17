@@ -110,7 +110,9 @@
  * page (.page-dark, further down) swaps in their darkPageColor() twins. A
  * filled text box on the dark page re-enters this rule: its text contrasts
  * with the box fill, not the paper, so everything inside it keeps the light
- * values (the box is a light island; see the .page-dark block). */
+ * values (the box is a light island; see the .page-dark block), and so do the
+ * space dots of its text, which are drawn outside it (space-marks.ts). */
+.page-dark .doc-fmt-spaces-island,
 :root,
 .page-dark .doc-textbox-filled {
   --ai-highlight: #fff3c4;
@@ -3458,6 +3460,29 @@ th[data-rev-fmt] {
   user-select: none;
 }
 
+/* space mark (genoffice#2809): Word's dot in every ordinary space, one path
+   for the spaces near the viewport (space-marks.ts), laid over the text */
+.doc-fmt-spaces {
+  display: none;
+}
+
+.show-marks .doc-fmt-spaces {
+  display: block;
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100px;
+  height: 1px;
+  overflow: visible;
+  opacity: 0.55;
+  pointer-events: none;
+  user-select: none;
+}
+
+.doc-fmt-spaces path {
+  fill: var(--docs-paper-mark);
+}
+
 /* tab mark (genspark-ai/genoffice#2809): Word's arrow at the start of each tab's
    gap. Drawn over the gap, out of flow, so the tab keeps its advance and the
    line its height; ::before belongs to the tab's leader and wrap break. */
@@ -3726,6 +3751,15 @@ th[data-rev-fmt] {
   --page-rel-x-undo: var(--page-rel-x-pin, var(--col-dx, 0px));
 }
 
+/* a side-wrapped picture in a page margin floats from its anchor's column:
+   pinMarginStripPictures measures how far that is from its page position */
+.editor-scroll .doc-page:not(.measuring-columns) > .doc-protected-image[data-page-pin-dx] {
+  transform: translate(
+    calc(var(--col-dx, 0px) + var(--page-cx, 0px) - var(--page-pin-dx, 0px)),
+    var(--col-dy, 0px)
+  );
+}
+
 /* sectPr w:textDirection sections (verticalTextSpecs): blocks are measured as
    horizontal paragraphs wrapping at the line length (--col-w) and shown as
    writing-mode boxes of that height, translated to their sideways slot. The
@@ -3786,6 +3820,25 @@ th[data-rev-fmt] {
   position: relative !important;
   height: auto !important;
   overflow: visible !important;
+}
+
+/* frame-move.ts: the frame the caret is in shows its border; a drag on it moves the frame */
+.ProseMirror-focused .doc-para-frame.doc-frame-active {
+  outline: 1px dashed var(--word-blue);
+  outline-offset: 2px;
+}
+
+.doc-frame-edge-hover,
+.doc-frame-edge-hover * {
+  cursor: move !important;
+}
+
+.doc-frame-drag-ghost {
+  position: fixed;
+  z-index: 1000;
+  box-sizing: border-box;
+  border: 1px dashed var(--word-blue);
+  pointer-events: none;
 }
 
 /* single-flow measuring state: transforms and the column-space pull-up must not
@@ -3937,7 +3990,7 @@ th[data-rev-fmt] {
    advances are laid out in left-aligned space (Chromium and Word alike), so
    the stretched spaces of a justified line must not enter the measurements */
 .ProseMirror.doc-tabs-measuring .has-tab-stops {
-  text-align: left !important;
+  text-align: start !important;
 }
 
 /* Word never stretches a tab on a justified line (the segment after it stays at
@@ -3980,7 +4033,7 @@ th[data-rev-fmt] {
   display: inline-block;
   tab-size: 0;
   text-indent: 0;
-  text-align: left;
+  text-align: start;
 }
 
 /* tab whose stop lies past the right edge with only whitespace behind it:
@@ -4028,6 +4081,10 @@ th[data-rev-fmt] {
 }
 .doc-tab-leader-hyphen::before {
   content: '------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------';
+}
+/* an RTL paragraph's stop is the tab's left end */
+.doc-tab-rtl::before {
+  direction: ltr;
 }
 .doc-tab-leader-underscore {
   border-bottom: 1px solid currentColor;
@@ -4227,7 +4284,8 @@ th[data-rev-fmt] {
    top-align; w:vAlign moves the paragraph stack inside the stretched cell) */
 .page-hf-row {
   display: flex;
-  text-align: left;
+  /* start, not left: a right-to-left cell paragraph without w:jc sits on the right */
+  text-align: start;
 }
 
 /* declared widths include the cell margins and borders (border-box); a tab laid
@@ -4956,6 +5014,35 @@ th[data-rev-fmt] {
 .doc-protected[data-block-rev='ins'] .doc-img-wrap::after {
   bottom: -3px;
   border-top: 2px solid var(--rev-ins-ink, var(--docs-paper-rev-ink));
+}
+
+/* a picture in a line of tracked text takes the same cue; the views hide it
+   with the text it sits in */
+.doc-ins .doc-inline-pic::after,
+.doc-del .doc-inline-pic::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  pointer-events: none;
+}
+
+.doc-ins .doc-inline-pic::after {
+  bottom: -3px;
+  border-top: 2px solid var(--rev-ins-ink, var(--docs-paper-rev-ink));
+}
+
+.doc-del .doc-inline-pic::after {
+  top: 50%;
+  bottom: auto;
+  border-top: 2px solid var(--rev-del-ink, var(--docs-paper-rev-ink));
+}
+
+.rev-display-none .doc-ins .doc-inline-pic::after,
+.rev-display-simple .doc-ins .doc-inline-pic::after,
+.rev-hide-insdel .doc-ins .doc-inline-pic::after,
+.rev-display-original .doc-del .doc-inline-pic::after {
+  content: none;
 }
 
 /* a block deleted or inserted as a whole (a replaced figure): out of the
@@ -6323,6 +6410,16 @@ th[data-rev-fmt] {
 .doc-page .page-break-before {
   position: relative;
   margin-top: 14pt;
+}
+
+/* a page lead never shows the indicator's margin: measured, the paginator's flow ran
+   14pt a page ahead of the canvas. Same specificity, so a declared space before still
+   wins; the first block has no gap above it and keeps the margin */
+:where(.app:not(.read-mode) .view-print)
+  .doc-page:where(.measuring-natural)
+  > :where(:not(.ProseMirror-widget))
+  ~ .page-break-before {
+  margin-top: 0;
 }
 
 .doc-page .page-break-before:where(:not(.doc-li))::before,
@@ -7846,20 +7943,34 @@ body.docs-crop-active .doc-protected[data-doc-protected='image'] .doc-img-wrap {
   background: color-mix(in srgb, var(--word-blue) 18%, transparent);
 }
 
-.doc-page.resize-cursor {
+/* the resize cursors ride the cells at the border under the pointer: a class on
+   the page would restyle every element of the document each time one is armed */
+.doc-table :is(td, th).col-resize-zone,
+.doc-table :is(td, th).col-resize-zone * {
   cursor: col-resize;
 }
 
-.doc-page.row-resize-cursor,
-.row-resize-cursor .doc-table td,
-.row-resize-cursor .doc-table th {
+.doc-table :is(td, th).row-resize-zone,
+.doc-table :is(td, th).row-resize-zone * {
   cursor: row-resize;
 }
 
-/* the handle is an absolute child of its cell; cells are positioned only while a
-   handle is live (prosemirror-tables sets resize-cursor), never in the export clone */
-.resize-cursor .doc-table td,
-.resize-cursor .doc-table th {
+/* over the window while a border is dragged: the pointer leaves its cell */
+.table-resize-cover {
+  position: fixed;
+  z-index: 10000;
+  inset: 0;
+  cursor: col-resize;
+}
+
+.table-resize-cover-row {
+  cursor: row-resize;
+}
+
+/* the handle is an absolute child of its cell; a cell is positioned only while
+   it holds a live handle, never in the export clone */
+.doc-table
+  :is(td, th):has(> .column-resize-handle, > :is(.cell-clip, .cell-vert) > .column-resize-handle) {
   position: relative;
 }
 
@@ -8334,7 +8445,8 @@ body.docs-crop-active .doc-protected[data-doc-protected='image'] .doc-img-wrap {
 }
 /* run pictures with a page-relative X draw as page overlays (PageRelXPicture);
    the clone copies stay for layout but never paint */
-.pv-clip img[data-pv-overlaid='1'] {
+.pv-clip img[data-pv-overlaid='1'],
+.pv-clip .doc-protected-image[data-pv-overlaid='1'] > .doc-img-wrap {
   visibility: hidden;
 }
 
@@ -9624,6 +9736,28 @@ body.docs-run-pic-dragging .doc-run-pic-frame {
   padding: 0 4px;
 }
 
+/* text in its own frame (dsp:txXfrm): a sibling of the shape it belongs to */
+.doc-diagram-textbox {
+  overflow: visible;
+  box-sizing: border-box;
+}
+
+.doc-diagram-textbox .doc-diagram-text {
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 0;
+}
+
+.doc-diagram-para {
+  display: block;
+}
+
+.doc-diagram-bullet {
+  display: inline-block;
+  text-indent: 0;
+  text-align: start;
+}
+
 /* drawing canvas (lockedCanvas): text keeps its raw font size and overflows
    the scaled child geometry downward instead of clipping (LO behavior) */
 .doc-diagram-canvas,
@@ -10504,23 +10638,7 @@ body.docs-crop-active
   background: var(--hover);
 }
 
-.ai-rail-text {
-  writing-mode: vertical-rl;
-  font-size: 12px;
-  letter-spacing: 2px;
-  color: var(--text-dim);
-}
-
 /* Boundary between the restored transcript and the live turn */
-.ai-history-sep {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  height: 30px;
-  font-size: 14px;
-  color: var(--color-text-tertiary);
-}
-
 /* clickable starter prompts in the empty state — suggestion chips:
  * 30px-radius outline pills, 13px/400 */
 /* Chat messages (scaled to the 14px panel): user = gray pill, AI = plain text without a bubble, no accent colors */
@@ -10576,193 +10694,6 @@ body.docs-crop-active
 }
 
 /* User pill: gray, fully rounded (no tail) */
-/* tool activity chips inside assistant bubbles */
-/* Collapsible tool-activity group */
-.ai-work-group {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  margin-top: 12px;
-}
-
-.ai-msg-assistant .ai-work-group:first-child,
-.ai-work-group:only-child {
-  margin-top: 0;
-}
-
-.ai-work-group-summary {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  padding: 4px 0;
-  margin: 0;
-  background: none;
-  border: none;
-  cursor: pointer;
-  user-select: none;
-  font-family: inherit;
-  font-size: 14px;
-  line-height: 1.5;
-  color: var(--color-text-tertiary);
-  transition: color 0.15s cubic-bezier(0.4, 0, 0.2, 1);
-}
-
-.ai-work-group-summary:hover {
-  color: var(--color-text-secondary);
-}
-
-.ai-work-group-summary:focus-visible {
-  outline: none;
-  box-shadow: 0 0 0 3px var(--docs-focus-ring);
-  border-radius: 4px;
-}
-
-.ai-work-group-summary.running {
-  color: var(--color-text-secondary);
-}
-
-.ai-work-group-summary.running .ai-work-group-label {
-  animation: ai-summary-pulse 1500ms linear infinite;
-}
-
-@keyframes ai-summary-pulse {
-  0%,
-  100% {
-    opacity: 1;
-  }
-  50% {
-    opacity: 0.45;
-  }
-}
-
-.ai-work-group-body {
-  align-self: stretch;
-  display: grid;
-  grid-template-rows: 0fr;
-  transition: grid-template-rows 0.25s cubic-bezier(0.4, 0, 0.2, 1);
-}
-
-.ai-work-group-body.open {
-  grid-template-rows: 1fr;
-}
-
-.ai-work-group-body-inner {
-  overflow: hidden;
-  min-height: 0;
-  padding: 0 0 0 8px;
-  transition: padding 0.25s cubic-bezier(0.4, 0, 0.2, 1);
-}
-
-.ai-work-group-body.open .ai-work-group-body-inner {
-  padding: 4px 0 8px 8px;
-}
-
-/* Step rows inside the group: 20px icon slot + 1px connector */
-.ai-step-row {
-  position: relative;
-  display: flex;
-  align-items: flex-start;
-  gap: 12px;
-  padding: 8px 0;
-  color: var(--color-text-tertiary);
-  animation: ai-row-ease-in 320ms ease-out;
-}
-
-.ai-step-row:not(:last-child) {
-  padding-bottom: 16px;
-}
-
-.ai-step-row:not(:last-child)::after {
-  content: '';
-  position: absolute;
-  left: 9.5px;
-  top: 32px;
-  bottom: -4px;
-  width: 1px;
-  background: var(--color-border-default);
-}
-
-.ai-step-icon {
-  flex-shrink: 0;
-  width: 20px;
-  height: 20px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--color-text-tertiary);
-}
-
-.ai-step-icon.done {
-  color: var(--color-text-secondary);
-}
-
-.ai-step-icon.error {
-  color: var(--color-error);
-}
-
-.ai-step-icon.running svg {
-  animation: ai-hourglass-flip 1.8s ease-in-out infinite;
-}
-
-@keyframes ai-hourglass-flip {
-  0%,
-  12% {
-    transform: rotate(0);
-  }
-  44%,
-  56% {
-    transform: rotate(180deg);
-  }
-  88%,
-  100% {
-    transform: rotate(360deg);
-  }
-}
-
-.ai-step-content {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding-top: 1px;
-}
-
-.ai-step-title {
-  font-size: 14px;
-  line-height: 1.3;
-  color: var(--color-text-secondary);
-  text-align: left;
-  background: none;
-  border: none;
-  padding: 0;
-  margin: 0;
-  font-family: inherit;
-}
-
-.ai-step-title.clickable {
-  cursor: pointer;
-  transition: color 0.15s cubic-bezier(0.4, 0, 0.2, 1);
-}
-
-.ai-step-title.clickable:hover {
-  color: var(--text-primary);
-}
-
-.ai-step-title.clickable:focus-visible {
-  outline: none;
-  box-shadow: 0 0 0 3px var(--docs-focus-ring);
-  border-radius: 4px;
-}
-
-/* Step detail opens instantly, no animation */
-.ai-step-detail {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  margin-top: 8px;
-}
-
 /* ---- interactive mind map card (generate_mindmap) ---- */
 .ai-mindmap {
   margin-top: 12px;
@@ -10928,107 +10859,11 @@ body.docs-crop-active
   stroke: var(--color-ai-action);
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .ai-step-row,
-  .ai-step-icon.running svg,
-  .ai-work-group-summary.running .ai-work-group-label {
-    animation: none;
-  }
-}
-
-/* Running tool row: two grow/shrink brand dots */
-.ai-tool-chip-spinner {
-  flex-shrink: 0;
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  height: 12px;
-}
-
-.ai-tool-chip-spinner::before,
-.ai-tool-chip-spinner::after {
-  content: '';
-  width: 12px;
-  height: 12px;
-  border-radius: 50%;
-  background: var(--color-brand-secondary);
-}
-
-.ai-tool-chip-spinner::before {
-  animation: ai-tool-dot-grow 2s infinite;
-}
-
-.ai-tool-chip-spinner::after {
-  animation: ai-tool-dot-shrink 2s infinite;
-}
-
-@keyframes ai-tool-dot-grow {
-  0%,
-  100% {
-    transform: scale(0.333);
-    opacity: 0.45;
-  }
-  50% {
-    transform: scale(1);
-    opacity: 1;
-  }
-}
-
-@keyframes ai-tool-dot-shrink {
-  0%,
-  100% {
-    transform: scale(1);
-    opacity: 1;
-  }
-  50% {
-    transform: scale(0.333);
-    opacity: 0.45;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .ai-tool-chip-spinner::before,
-  .ai-tool-chip-spinner::after {
-    animation: none;
-    opacity: 0.65;
-  }
-}
-
-/* Elapsed run time next to the typing indicator */
+/* Row holding the typing indicator and its elapsed count */
 .ai-typing-row {
   display: inline-flex;
   align-items: baseline;
   gap: 8px;
-}
-
-.ai-elapsed {
-  font-size: 14px;
-  color: var(--text-dim);
-  font-variant-numeric: tabular-nums;
-}
-
-/* caret: text glyph right after the label, always visible, rotates open */
-.ai-tool-chip-caret {
-  margin-left: 4px;
-  opacity: 0.7;
-  display: inline-block;
-  transition: transform 0.15s cubic-bezier(0.4, 0, 0.2, 1);
-}
-
-.ai-tool-chip-caret.open {
-  transform: rotate(90deg);
-}
-
-/* stream rows ease in */
-@keyframes ai-row-ease-in {
-  from {
-    opacity: 0;
-    transform: translateY(5px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
 }
 
 /* expanded step detail: subtle gray card, no border */
@@ -11086,46 +10921,6 @@ body.docs-crop-active
 
 /* hover actions under assistant messages (copy / regenerate):
  * borderless 30px icon buttons, radius 8, hover = subtle gray fill */
-/* Hairline before the roll-back action; hidden unless an icon action precedes it */
-.ai-rollback-sep {
-  display: none;
-  width: 1px;
-  height: 14px;
-  align-self: center;
-  background: var(--border);
-}
-
-.ai-msg-tool-btn ~ .ai-rollback-sep {
-  display: block;
-}
-
-/* Quiet roll-back in the message toolbar (after copy/regenerate): dim at rest, solid on hover */
-.ai-rollback-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  flex-shrink: 0;
-  height: 30px;
-  border: none;
-  background: none;
-  color: var(--text-dim);
-  font-size: 12px;
-  font-family: inherit;
-  padding: 0 8px;
-  border-radius: 6px;
-  cursor: pointer;
-}
-
-.ai-rollback-btn:hover:not(:disabled) {
-  color: var(--text);
-  background: var(--hover);
-}
-
-.ai-rollback-btn:disabled {
-  opacity: 0.5;
-  cursor: default;
-}
-
 /* Tooltip: dark pill under the button, 0.3s hover delay */
 /* Global press feedback */
 .ai-continue-btn {
@@ -11213,20 +11008,15 @@ body.docs-crop-active
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  padding: 3px 10px;
+  /* as tall as the "Selection only" pill beside it */
+  box-sizing: border-box;
+  height: 24px;
+  padding: 0 10px;
   border-radius: var(--radius-30);
   background: var(--docs-brand-ghost);
   font-size: var(--text-caption);
   color: var(--color-brand-secondary);
   font-weight: 500;
-}
-
-.ai-scope-hint::before {
-  content: '';
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: currentColor;
 }
 
 .ai-scope-row {
@@ -11240,11 +11030,6 @@ body.docs-crop-active
 /* the chip's preview takes its own line under the chip and the Selection only pill */
 .ai-scope-row .ai-scope-preview {
   flex-basis: 100%;
-}
-
-/* "Selection only" (genoffice#3161): the track-changes pill, sized to sit beside the chip */
-.ai-scope-only-btn {
-  height: 22px;
 }
 
 .ai-scope-hint .ai-scope-label,
@@ -11715,22 +11500,71 @@ body.docs-crop-active
   color: var(--color-text-primary);
 }
 
-.ai-track-btn .ai-track-dot {
-  width: 6px;
-  height: 6px;
-  flex-shrink: 0;
-  border-radius: 50%;
-  background: var(--color-border-strong);
-}
-
 .ai-track-btn.on {
   border-color: var(--docs-brand-ring);
   background: var(--docs-brand-ghost-weak);
   color: var(--color-brand-secondary);
 }
 
-.ai-track-btn.on .ai-track-dot {
-  background: var(--color-brand-secondary);
+/* in the composer footer the pill is one of the 36px controls (Genspark's
+   toggle pill: a mark, then the label); the one in the selection row above
+   keeps the small size */
+.ai-input-footer .ai-track-btn {
+  gap: 4px;
+  height: 36px;
+  padding: 0 12px;
+  flex-shrink: 0;
+  font-size: var(--text-small);
+  font-weight: 400;
+  line-height: 1.29;
+}
+
+.ai-input-footer .ai-track-btn svg {
+  flex-shrink: 0;
+}
+
+/* switched off it is still a live control: the secondary ink of Genspark's
+   Auto Prompt toggle, a step darker than the grey kept for hints and disabled things */
+.ai-input-footer .ai-track-btn:not(.on) {
+  border-color: var(--ai-chip-border);
+  color: var(--color-text-secondary);
+}
+
+/* hovering only lays a plate behind it: outline and ink stay as they are */
+.ai-input-footer .ai-track-btn:not(.on):hover {
+  background: var(--hover);
+  color: var(--color-text-secondary);
+}
+
+/* switched on: Genspark's active toggle — a tenth of the blue behind, the blue itself on the outline and ink */
+.ai-input-footer .ai-track-btn.on {
+  border-color: var(--color-brand-secondary);
+  background: color-mix(in srgb, var(--color-brand-secondary) 10%, transparent);
+  color: var(--color-brand-secondary);
+}
+
+.ai-input-footer .ai-track-btn.on:hover {
+  background: color-mix(in srgb, var(--color-brand-secondary) 15%, transparent);
+}
+
+/* Docs has one more pill in the row than the other editors, so the names run out of
+   room sooner. Both pills drop their label together, never one at a time, and only when
+   both really do not fit: "+" and send with their gaps take 96px, the tracking pill 104,
+   a typical model pill 138 - about 340px in all. */
+@container ai-input-footer (max-width: 340px) {
+  .ai-input-footer:has(.ai-track-btn) .ai-model-chip:has(.gs-provider-logo) {
+    gap: 4px;
+    padding: 0 8px;
+  }
+
+  .ai-input-footer:has(.ai-track-btn) .ai-model-chip:has(.gs-provider-logo) .ai-model-chip-text,
+  .ai-input-footer .ai-track-btn .ai-track-label {
+    display: none;
+  }
+
+  .ai-input-footer .ai-track-btn {
+    padding: 0 7px;
+  }
 }
 
 /* pending-revision summary above the composer: count + reject all / accept all */
@@ -12117,16 +11951,6 @@ body.docs-crop-active
 .ai-panel-dragover {
   outline: 2px dashed var(--word-blue);
   outline-offset: -4px;
-}
-
-.ai-input-hint {
-  font-size: var(--text-caption);
-  color: var(--color-text-tertiary);
-  user-select: none;
-  min-width: 0;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 /* icon-only enter key: transparent button chrome, visuals come from brand-supplied PNGs
@@ -13659,7 +13483,8 @@ body.docs-crop-active
 
   /* the tab and non-breaking space marks are out of flow, so they can go entirely */
   .doc-fmt-nbsp::after,
-  .doc-tab::after {
+  .doc-tab::after,
+  .doc-fmt-spaces {
     display: none !important;
   }
 
@@ -20994,9 +20819,10 @@ span[data-ea-brackets='curly']::after {
   background: var(--docs-pg-divider);
 }
 
-/* AI pane = Pages' inspector: grey well, hairline dividers, white fields */
+/* AI pane: a white reading surface, as the assistant panes of Word, Google
+   Docs and Genspark are; the hairlines are the chrome's */
 .ai-panel {
-  background: var(--docs-pg-sidebar);
+  border-left-color: var(--docs-pg-hairline);
   border-right-color: var(--docs-pg-hairline);
 }
 
@@ -21005,25 +20831,11 @@ span[data-ea-brackets='curly']::after {
   border-bottom-color: var(--docs-pg-hairline);
 }
 
-.ai-starter {
-  background: var(--surface);
-  border-color: var(--docs-pg-hairline);
-}
-
-.ai-starter:hover {
-  background: var(--surface);
-  border-color: var(--border-strong);
-}
-
 .status-bar {
   font-size: 11px;
   color: var(--docs-pg-label);
   background: var(--ribbon-frame-bg);
   border-top-color: var(--docs-pg-hairline);
-}
-
-.ai-composer {
-  background: transparent;
 }
 
 /* Pages-style rounding: 5px plates for hover/press */

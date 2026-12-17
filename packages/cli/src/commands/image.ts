@@ -154,6 +154,12 @@ export function siblingExtensions(outExt: string): string[] {
     .map(([, exts]) => exts[0]!)
 }
 
+/** A generated picture as the bytes and the extension of the format the provider chose. */
+export async function loadGeneratedImage(url: string): Promise<{ bytes: Uint8Array; ext: string }> {
+  const image = await loadImage(url)
+  return { bytes: image.bytes, ext: EXTS_BY_MIME[image.mime]?.[0] ?? 'png' }
+}
+
 /** Genspark returns an https URL, BYOK providers a file:// in the app's generated-image store; fetchRemoteImage serves both. */
 async function loadImage(url: string): Promise<{ bytes: Uint8Array; mime: string }> {
   const response = await fetchRemoteImage(url)

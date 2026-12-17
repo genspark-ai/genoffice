@@ -218,6 +218,28 @@ interface ViewDescLike {
   border: number
 }
 
+type DomPoint = { node: Node; offset: number }
+
+/**
+ * view.domAtPos for positions inside one textblock, off its own view descriptor:
+ * view.domAtPos walks every top-level block before it, N² over a document's words.
+ */
+export function domAtWithin(
+  view: EditorView,
+  node: ProseMirrorNode,
+  pos: number,
+  el: HTMLElement,
+): (at: number) => DomPoint {
+  type Desc = ViewDescLike & { domFromPos?: (pos: number, side: number) => DomPoint }
+  let desc: Desc | undefined
+  // under a node decoration the descriptor hangs on the wrapper
+  for (let d: Node | null = el; d && d !== view.dom && !desc; d = d.parentNode)
+    desc = (d as { pmViewDesc?: Desc }).pmViewDesc
+  if (desc?.node !== node || typeof desc.domFromPos !== 'function') return (at) => view.domAtPos(at)
+  const inside = desc
+  return (at) => inside.domFromPos!(at - pos - inside.border, 0)
+}
+
 interface Entry<T> {
   /** paragraph start when measured; results are stored at that offset */
   pos: number

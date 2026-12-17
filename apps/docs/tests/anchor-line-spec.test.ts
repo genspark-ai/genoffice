@@ -56,6 +56,33 @@ describe('floating textbox anchor line', () => {
     expect(line?.[1].style).toContain('margin-bottom')
   })
 
+  it('draws the line as its own strut under a side-wrapped first box', () => {
+    const out = DocProtected.config.renderHTML!.call(
+      DocProtected as never,
+      {
+        node: {
+          attrs: {
+            blockType: 'passthrough',
+            docxIndex: 3,
+            label: 'Text box',
+            imageWrap: 'square-right',
+            textboxes: [
+              { paras: [], floating: true, wrapSides: true, widthPx: 83, heightPx: 62 },
+              { paras: [], floating: true, wrapSides: true, widthPx: 83, heightPx: 62 },
+            ],
+            anchorLine: { styleId: 'Caption', spaceAfter: 160 },
+          },
+        },
+        HTMLAttributes: {},
+      } as never,
+    ) as unknown as [string, Record<string, string>, ...unknown[]]
+    expect(out[1]['data-line-style']).toBe('Caption')
+    const line = out.slice(2).find((c) => Array.isArray(c) && c[0] === 'p') as
+      [string, Record<string, string>] | undefined
+    expect(line?.[1].class).toContain('doc-anchor-strut')
+    expect(line?.[1].style).toContain('margin-bottom')
+  })
+
   it('lifts stray runs by their own face and puts the space-after on the wrapper', () => {
     const out = DocProtected.config.renderHTML!.call(
       DocProtected as never,

@@ -147,7 +147,7 @@ import {
   type VisualActionContext,
 } from './visual-actions'
 import type { ChartDialogKind, ChartEditData, ShapeEditChanges } from './WorkbookVisuals'
-import { clampZoomPercent, percentFromRatio, ratioFromPercent, stepZoomPercent } from './zoom-range'
+import { clampZoomPercent, percentFromRatio, stepZoomPercent } from './zoom-range'
 
 /** The App refs/state the ribbon dispatcher needs; built fresh per call. */
 export interface RibbonCommandContext {
@@ -168,8 +168,8 @@ export interface RibbonCommandContext {
   /// The grid's one zoom entry point: it applies the ratio and re-places the
   /// open cell editor, so the slider and the +/- buttons keep zooming while a
   /// cell is edited (worksheet.zoom() is refused there). It takes the percent
-  /// the user sees (zoom-range.ts).
-  applyZoom: (percent: number) => void
+  /// the user sees (zoom-range.ts) and resolves once the zoom has landed.
+  applyZoom: (percent: number) => Promise<unknown>
   selectedVisual: WorkbookVisualObject | null
   selectedChart: {
     readonly isPie: boolean
@@ -954,27 +954,20 @@ export function handleRibbonCommand(ctx: RibbonCommandContext, command: string):
       const viewWidth = render.engine.width - skeleton.rowHeaderWidthAndMarginLeft
       const viewHeight = render.engine.height - skeleton.columnHeaderHeightAndMarginTop
       if (right <= left || bottom <= top || viewWidth <= 0 || viewHeight <= 0) return
-      // the fit, as the whole percent the user will see, and back to what Univer draws at
+      // the fit, as the whole percent the user will see
       const percent = percentFromRatio(
         Math.min(viewWidth / (right - left), viewHeight / (bottom - top)),
       )
-      const ratio = ratioFromPercent(percent)
       // Scroll only after the zoom lands: the scroll target clamps against
       // the viewport extents, and at the old ratio a selection near the grid
       // edge clamps short and ends up off-screen.
-      void runtime.univerAPI
-        .executeCommand('sheet.command.set-zoom-ratio', {
-          unitId: workbook.getId(),
-          subUnitId: worksheet.getSheetId(),
-          zoomRatio: Number(ratio.toFixed(4)),
-        })
-        .then(() =>
-          runtime.univerAPI.executeCommand('sheet.command.scroll-to-cell', {
-            range: selection,
-            forceTop: true,
-            forceLeft: true,
-          }),
-        )
+      void ctx.applyZoom(percent).then(() =>
+        runtime.univerAPI.executeCommand('sheet.command.scroll-to-cell', {
+          range: selection,
+          forceTop: true,
+          forceLeft: true,
+        }),
+      )
       ctx.setMessage(t('appZoom', { percent }))
       return
     }

@@ -29,6 +29,7 @@
     "./image-viewer.css": "./src/image-viewer.css",
     "./fonts/*": "./src/fonts/*",
     "./genspark-panel.css": "./src/genspark-panel.css",
+    "./ai-composer.css": "./src/ai-composer.css",
     "./ai-model-picker.css": "./src/ai-model-picker.css",
     "./ai-skills.css": "./src/ai-skills.css"
   },

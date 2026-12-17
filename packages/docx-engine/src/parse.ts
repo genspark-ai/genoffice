@@ -73,6 +73,7 @@ import type {
   Block,
   ChartDisplay,
   DiagramDisplay,
+  DiagramPara,
   DiagramShape,
   DocDefaults,
   FieldRun,
@@ -1970,6 +1971,7 @@ async function buildBlockOf(
         if (!hasWsp && anchoredDrawings <= 1) {
           const meta = imageMeta(detect, ctx)
           const sect = ctx.sectionAt?.(el.start)
+          resolveSideMarginPicture(meta, detect, sect)
           if (
             (ctx.floatTableAhead &&
               pictureBesideFloatTable(meta, detect, ctx.floatTableAhead, sect)) ||
@@ -2071,8 +2073,12 @@ async function buildBlockOf(
       // empty spacer paragraph (w:sz 2-6 carrying only a divider rule) keeps
       // its 1-3pt line instead of a default-size strut; a side-wrapped anchor
       // gets its line from the float path
+      const sideFloat =
+        /-(?:left|right)$/.test(meta.imageWrap ?? '') &&
+        textboxes.length === 1 &&
+        textboxes[0].wrapSide !== undefined
       const anchorLine =
-        stray?.runs.length || (el.name === 'w:p' && !/-(?:left|right)$/.test(meta.imageWrap ?? ''))
+        stray?.runs.length || (el.name === 'w:p' && !sideFloat)
           ? strayAnchorLine(xml, ctx)
           : undefined
       return {
@@ -2734,6 +2740,28 @@ function alignedPictureXEmu(
   if (align === 'center') return Math.round(frameX + (frameW - picW) / 2)
   if (align === 'right' || align === 'outside') return Math.round(frameX + frameW - picW)
   return frameX
+}
+
+/**
+ * A picture anchored to a side-margin strip (relativeFrom leftMargin /
+ * rightMargin) restated from the text area's left edge, the origin the
+ * renderer places block pictures from; it hugs the side its strip is on.
+ */
+function resolveSideMarginPicture(
+  meta: ImageMeta,
+  xml: string,
+  sect: SectionSettings | undefined,
+): void {
+  const anchor = drawingAnchorMeta(xml)
+  const x = sideMarginXEmu(anchor, sect)
+  if (x === undefined) return
+  meta.imageOffsetXEmu = x
+  meta.imageRelH = 'margin'
+  delete meta.imagePosH
+  const wrap = /^(square|tight|through)-(?:left|right)$/.exec(meta.imageWrap ?? '')
+  if (wrap)
+    meta.imageWrap =
+      `${wrap[1]}-${anchor.relH === 'rightMargin' ? 'right' : 'left'}` as ImageMeta['imageWrap']
 }
 
 function pictureBesideFloatTable(
@@ -4973,6 +5001,7 @@ function fieldResultRuns(xml: string, ctx: BuildContext, visible: string): Field
     if (r.font) run.font = r.font
     if (r.fontAscii) run.fontAscii = r.fontAscii
     if (r.csFont) run.csFont = r.csFont
+    if (r.effRtl) run.effRtl = true
     if (r.link) run.link = r.link
     if (r.styleId) run.styleId = r.styleId
     if (r.math) run.math = r.math
@@ -5754,6 +5783,13 @@ function buildRun(
         if (vectorUrl) image.vectorUrl = vectorUrl
         const layers = groupPictureLayers(drawing, mediaByRid)
         if (layers) image.layers = layers
+        else {
+          const effects = blipEffectsOf(drawingXml)
+          if (effects) image.effects = effects
+          const fillRect = blipFillRectOf(drawingXml)
+          if (fillRect) image.fillRect = fillRect
+          if (rId && metafileRIds.get(mediaByRid)?.has(rId)) image.metafile = true
+        }
         const extentTag = /<wp:extent[^>]*\/?>/.exec(drawingXml)?.[0] ?? ''
         const cx = Number(/\bcx\s*=\s*["'](\d+)["']/.exec(extentTag)?.[1] ?? NaN)
         const cy = Number(/\bcy\s*=\s*["'](\d+)["']/.exec(extentTag)?.[1] ?? NaN)
@@ -5856,6 +5892,7 @@ function buildRun(
   const eff = effectiveRunOf(res, rPr, run.rawRPr)
   run.effective = eff
   if (eff.cs) run.cs = true
+  if (eff.rtl) run.effRtl = true
   if (eff.vanish) run.vanish = true
   if (eff.snapToGrid === false) run.offGrid = true
   if (eff.bdr) run.bdr = eff.bdr
@@ -6020,9 +6057,14 @@ function buildRun(
         if (oshd && oshd !== 'auto') old.shading = stripHash(oshd)
         const ortl = onOffOf(oldRPr, 'w:rtl')
         if (ortl !== undefined) old.rtl = ortl
+        const oldStyle = attrsOf(findChild(oldRPr, 'w:rStyle') ?? {})['w:val']
+        const oldChainRtl =
+          (oldStyle ? styles.get(oldStyle)?.display?.rtl : undefined) ?? res.paraRtl
+        if ((ortl ?? oldChainRtl) === true) old.effRtl = true
         if (oc && theme && attrsOf(findChild(oldRPr, 'w:color') ?? {})['w:themeColor'])
           old.themeColor = oc
       }
+      if (!oldRPr && res.paraRtl === true) old.effRtl = true
       run.rPrChange = {
         author: a['w:author'] ?? '',
         ...(a['w:date'] ? { date: a['w:date'] } : {}),
@@ -7072,6 +7114,7 @@ async function hfImages(
   partPath: string,
   partXml: string,
   paras?: HfParagraph[],
+  resolver?: ResolveCtx,
 ): Promise<HfImage[]> {
   if (
     !partXml.includes('<a:blip') &&
@@ -7132,8 +7175,13 @@ async function hfImages(
   const paraAlignAt = (at: number): HfImage['align'] => {
     const pStart = Math.max(partXml.lastIndexOf('<w:p ', at), partXml.lastIndexOf('<w:p>', at))
     if (pStart < 0) return undefined
-    const jc = /<w:jc w:val="(\w+)"/.exec(partXml.slice(pStart, at))?.[1]
-    return jc === 'left' || jc === 'center' || jc === 'right' ? jc : undefined
+    const head = partXml.slice(pStart, at)
+    const jc = /<w:jc w:val="(\w+)"/.exec(head)?.[1]
+    const own = jc === 'left' || jc === 'center' || jc === 'right' ? jc : undefined
+    const eff = resolver ? resolveParagraphPropsXml(head, resolver) : undefined
+    if (!eff?.bidi) return own
+    // right-to-left: the resolved side (w:jc is logical there), the right without one
+    return eff.align === 'left' || eff.align === 'center' ? eff.align : 'right'
   }
   let drawingOrdinal = -1
   for (const m of partXml.matchAll(HF_DRAWING_RE)) {
@@ -7627,7 +7675,10 @@ async function hfTableMedia(
         continue
       }
       const dataUrl = await mediaDataUrl(zip, rels, rId, partPath)
-      if (dataUrl) out.set(rId, dataUrl)
+      if (dataUrl) {
+        out.set(rId, dataUrl)
+        await noteMetafile(out, zip, rels, rId, partPath)
+      }
     }
   }
   return out.size > 0 ? out : undefined
@@ -8196,7 +8247,10 @@ async function readHeaderFooterPart(
     themeFonts,
     resolver,
   )
-  const images = bindHfImageAnchors(await hfImages(zip, path, xml, content.paras), content.paras)
+  const images = bindHfImageAnchors(
+    await hfImages(zip, path, xml, content.paras, resolver),
+    content.paras,
+  )
   return images.length > 0 ? { ...content, images } : content
 }
 
@@ -8235,7 +8289,10 @@ async function parseAllHfParts(
       themeFonts,
       resolver,
     )
-    const images = bindHfImageAnchors(await hfImages(zip, path, xml, content.paras), content.paras)
+    const images = bindHfImageAnchors(
+      await hfImages(zip, path, xml, content.paras, resolver),
+      content.paras,
+    )
     // a drawing dropped with a tracked deletion would shift the ordinals the save counts
     const linked =
       xml === raw && /\br:link\s*=/.test(xml)
@@ -8328,6 +8385,17 @@ function hfStyledParaFormat(pNode: XNode, ctx: BuildContext): ParaFormat {
     // display only: a saved strip keeps the fill on its style
     ...(!ownShd && eff.shading ? { shadingDisplay: eff.shading } : {}),
   }
+}
+
+/** direction a paragraph takes from its style chain, with the side its w:jc
+ *  then means; empty for a left-to-right paragraph, whose own format stands */
+function hfChainDirection(
+  pPr: XNode | undefined,
+  ctx: BuildContext,
+): Pick<ParaFormat, 'bidi' | 'align'> {
+  const eff = resolveParagraphProps(pPr, resolverOf(ctx))
+  if (!eff.bidi) return {}
+  return { bidi: true, ...(eff.align ? { align: eff.align } : {}) }
 }
 
 function withoutResolvedGeometry(direct: ParaFormat | undefined): Partial<ParaFormat> {
@@ -8809,10 +8877,16 @@ function hfCellContent(
       eff.mark.source.sizeHalfPoints === 'tableStyle'
         ? eff.mark.sizeHalfPoints
         : undefined
+    const bdr = eff.borders ? paraBordersOf(eff.borders) : undefined
     const props: NonNullable<HfTableCell['paraProps']>[number] = {
       ...(eff.align ? { align: eff.align } : {}),
+      ...(eff.bidi ? { bidi: true } : {}),
       ...(eff.indent.left ? { indentLeft: eff.indent.left } : {}),
+      ...(eff.indent.right ? { indentRight: eff.indent.right } : {}),
       ...(eff.indent.firstLine ? { indentFirstLine: eff.indent.firstLine } : {}),
+      ...(bdr?.borders ? { borders: bdr.borders } : {}),
+      ...(bdr?.borderLines ? { borderLines: bdr.borderLines } : {}),
+      ...(bdr?.borderPad ? { borderPad: bdr.borderPad } : {}),
       ...(sp.before ? { spaceBefore: sp.before } : {}),
       ...(sp.after ? { spaceAfter: sp.after } : {}),
       ...(eff.tabStops.length ? { tabStops: eff.tabStops } : {}),
@@ -8856,6 +8930,7 @@ function textboxParagraphs(pNode: XNode, ctx: BuildContext): HfParagraph[] {
         // it must not push the body down (Word), only display does
         out.push({
           ...(pPr ? extractParaFormat(pPr, ctx.themeColors) : {}),
+          ...hfChainDirection(pPr, ctx),
           runs,
           ...(box ? { boxAnchored: true, box } : {}),
         })
@@ -9214,6 +9289,19 @@ function blipEffectsOf(xml: string): ImageEffects | undefined {
   return Object.keys(out).length > 0 ? out : undefined
 }
 
+/** a:stretch/a:fillRect of the first picture fill that declares one, as fractions of the box */
+function blipFillRectOf(xml: string): { l: number; t: number; r: number; b: number } | undefined {
+  const fillRect = /<a:stretch>\s*<a:fillRect\s[^>]*\/>/.exec(xml)?.[0]
+  if (!fillRect) return undefined
+  const fr = {
+    l: rectFrac(fillRect, 'l'),
+    t: rectFrac(fillRect, 't'),
+    r: rectFrac(fillRect, 'r'),
+    b: rectFrac(fillRect, 'b'),
+  }
+  return fr.l || fr.t || fr.r || fr.b ? fr : undefined
+}
+
 /** a:srcRect / a:fillRect attribute (1000ths of a percent; some writers emit decimals) → fraction */
 function rectFrac(tag: string, name: string): number {
   const v = parseFloat(new RegExp(`\\b${name}="(-?[\\d.]+)"`).exec(tag)?.[1] ?? '')
@@ -9511,16 +9599,8 @@ function imageMeta(xml: string, ctx?: BuildContext): ImageMeta {
   }
   const effects = blipEffectsOf(xml)
   if (effects) meta.imageEffects = effects
-  const fillRect = /<a:stretch>\s*<a:fillRect\s[^>]*\/>/.exec(xml)?.[0]
-  if (fillRect) {
-    const fr = {
-      l: rectFrac(fillRect, 'l'),
-      t: rectFrac(fillRect, 't'),
-      r: rectFrac(fillRect, 'r'),
-      b: rectFrac(fillRect, 'b'),
-    }
-    if (fr.l || fr.t || fr.r || fr.b) meta.imageFillRect = fr
-  }
+  const fillRect = blipFillRectOf(xml)
+  if (fillRect) meta.imageFillRect = fillRect
   const anchor = /<wp:anchor[^>]*>/.exec(xml)?.[0]
   if (anchor) {
     const wrapDistance = (attr: string): number | undefined => {
@@ -9660,6 +9740,24 @@ function vmlImageMeta(xml: string): ImageMeta {
     }
   }
   return meta
+}
+
+/** rIds of a media map whose part is an EMF / WMF (the map holds their rasters) */
+const metafileRIds = new WeakMap<ReadonlyMap<string, string>, Set<string>>()
+
+async function noteMetafile(
+  media: Map<string, string>,
+  zip: JSZip,
+  rels: Map<string, RelInfo>,
+  rId: string,
+  sourcePath: string,
+): Promise<void> {
+  const rel = rels.get(rId)
+  const path = rel && resolveRelationshipTargetPath(sourcePath, rel.target)
+  if (!path || !isMetafileMime(await imagePartMime(zip, path))) return
+  let ids = metafileRIds.get(media)
+  if (!ids) metafileRIds.set(media, (ids = new Set()))
+  ids.add(rId)
 }
 
 /** resolve an image relationship id to a data URL (embedded parts only) */
@@ -9811,7 +9909,10 @@ async function tableBlipMedia(
       continue
     }
     const dataUrl = await mediaDataUrl(zip, rels, rId, sourcePath)
-    if (dataUrl) out.set(rId, dataUrl)
+    if (dataUrl) {
+      out.set(rId, dataUrl)
+      await noteMetafile(out, zip, rels, rId, sourcePath)
+    }
   }
   return out
 }
@@ -9953,13 +10054,12 @@ async function resolveBlipMedia(xml: string, ctx: BuildContext): Promise<void> {
       media.set(rId, rel.target)
       continue
     }
-    const dataUrl = await mediaDataUrl(
-      ctx.zip,
-      ctx.rels,
-      rId,
-      ctx.sourcePath ?? 'word/document.xml',
-    )
-    if (dataUrl) media.set(rId, dataUrl)
+    const sourcePath = ctx.sourcePath ?? 'word/document.xml'
+    const dataUrl = await mediaDataUrl(ctx.zip, ctx.rels, rId, sourcePath)
+    if (dataUrl) {
+      media.set(rId, dataUrl)
+      await noteMetafile(media, ctx.zip, ctx.rels, rId, sourcePath)
+    }
   }
 }
 
@@ -10102,6 +10202,8 @@ function extractLockedCanvas(xml: string, ctx: BuildContext): DiagramDisplay | n
     if (shape.wPx <= 0 || shape.hPx <= 0) continue
     const rot = parseInt(attrsOf(xfrm!)['rot'] ?? '', 10)
     if (Number.isFinite(rot) && rot !== 0) shape.rotDeg = Math.round(rot / 60000)
+    if (isOnValue(attrsOf(xfrm!)['flipH'])) shape.flipH = true
+    if (isOnValue(attrsOf(xfrm!)['flipV'])) shape.flipV = true
     const prst = attrsOf(findChild(spPr ?? {}, 'a:prstGeom') ?? {})['prst']
     if (prst && prst !== 'rect') shape.prst = prst
     if (name === 'a:pic') {
@@ -10201,6 +10303,47 @@ function extractLockedCanvas(xml: string, ctx: BuildContext): DiagramDisplay | n
   }
 }
 
+function isOnValue(v: string | undefined): boolean {
+  return v === '1' || v === 'true'
+}
+
+function diagramParaOf(text: string, pPr: XNode | undefined): DiagramPara {
+  const para: DiagramPara = { text }
+  if (!pPr) return para
+  const a = attrsOf(pPr)
+  if (a['algn'] === 'l') para.align = 'left'
+  else if (a['algn'] === 'ctr') para.align = 'center'
+  else if (a['algn'] === 'r') para.align = 'right'
+  else if (a['algn'] === 'just' || a['algn'] === 'dist') para.align = 'justify'
+  if (a['rtl'] === '1') para.rtl = true
+  const bullet = attrsOf(findChild(pPr, 'a:buChar') ?? {})['char']
+  // one glyph: some writers repeat the character
+  const glyph = bullet ? [...decodeNumericCharRefs(bullet)][0] : undefined
+  if (glyph) para.bullet = glyph
+  const marL = parseInt(a['marL'] ?? '', 10)
+  if (Number.isFinite(marL) && marL !== 0) para.marginPx = Math.round(marL / EMU_PER_PX)
+  const indent = parseInt(a['indent'] ?? '', 10)
+  if (Number.isFinite(indent) && indent !== 0) para.indentPx = Math.round(indent / EMU_PER_PX)
+  return para
+}
+
+function diagramTextBoxOf(
+  txXfrm: XNode | undefined,
+  shapeRot: number,
+): DiagramShape['textBox'] | undefined {
+  const off = txXfrm ? findChild(txXfrm, 'a:off') : undefined
+  const ext = txXfrm ? findChild(txXfrm, 'a:ext') : undefined
+  if (!txXfrm || !off || !ext) return undefined
+  const px = (node: XNode, name: string): number =>
+    Math.round(parseInt(attrsOf(node)[name] ?? '0', 10) / EMU_PER_PX)
+  const box = { xPx: px(off, 'x'), yPx: px(off, 'y'), wPx: px(ext, 'cx'), hPx: px(ext, 'cy') }
+  if (box.wPx <= 0 || box.hPx <= 0) return undefined
+  const txRot = parseInt(attrsOf(txXfrm)['rot'] ?? '', 10)
+  const total = (Number.isFinite(shapeRot) ? shapeRot : 0) + (Number.isFinite(txRot) ? txRot : 0)
+  const deg = ((Math.round(total / 60000) % 360) + 360) % 360
+  return deg ? { ...box, rotDeg: deg } : box
+}
+
 async function extractDiagramDrawing(
   xml: string,
   ctx: BuildContext,
@@ -10271,6 +10414,8 @@ async function extractDiagramDrawing(
       continue
     const rot = parseInt(attrsOf(xfrm!)['rot'] ?? '', 10)
     if (Number.isFinite(rot) && rot !== 0) shape.rotDeg = Math.round(rot / 60000)
+    if (isOnValue(attrsOf(xfrm!)['flipH'])) shape.flipH = true
+    if (isOnValue(attrsOf(xfrm!)['flipV'])) shape.flipV = true
     const ln = findChild(spPr, 'a:ln')
     if (ln && !findChild(ln, 'a:noFill')) {
       const lnHex = colorNodeHex(findChild(ln, 'a:solidFill'), ctx.themeColors)
@@ -10302,16 +10447,19 @@ async function extractDiagramDrawing(
       const srgb = solid ? attrsOf(findChild(solid, 'a:srgbClr') ?? {})['val'] : undefined
       const scheme = solid ? attrsOf(findChild(solid, 'a:schemeClr') ?? {})['val'] : undefined
       if (srgb) shape.fillHex = srgb
-      else if (scheme) {
-        const theme = ctx.themeColors as Record<string, string> | null | undefined
-        shape.fillHex = (theme && theme[scheme]) || '9AB5E4'
+      else if (scheme) shape.fillHex = colorNodeHex(solid, ctx.themeColors) ?? '9AB5E4'
+      else if (!solid) {
+        const grad = gradFillApproxHex(spPr, ctx.themeColors)
+        if (grad) shape.fillHex = grad
       }
     }
     const body = findChild(sp, 'dsp:txBody')
     if (body) {
       const texts: string[] = []
+      const paras: DiagramPara[] = []
       let sizePt: number | undefined
       let color: string | undefined
+      let bold = false
       for (const p of findChildren(body, 'a:p')) {
         const parts: string[] = []
         for (const r of findChildren(p, 'a:r')) {
@@ -10322,16 +10470,46 @@ async function extractDiagramDrawing(
             const sz = parseInt(attrsOf(rPr)['sz'] ?? '', 10)
             if (Number.isFinite(sz) && sz > 0) sizePt = Math.round(sz / 100)
             const fill = findChild(rPr, 'a:solidFill')
-            const c = fill ? attrsOf(findChild(fill, 'a:srgbClr') ?? {})['val'] : undefined
+            const c =
+              (fill ? attrsOf(findChild(fill, 'a:srgbClr') ?? {})['val'] : undefined) ??
+              colorNodeHex(fill, ctx.themeColors)
             if (c) color = c
+            bold = attrsOf(rPr)['b'] === '1'
           }
         }
-        if (parts.join('').trim() !== '') texts.push(parts.join(''))
+        if (parts.join('').trim() !== '') {
+          texts.push(parts.join(''))
+          paras.push(diagramParaOf(parts.join(''), findChild(p, 'a:pPr')))
+        }
       }
       if (texts.length > 0) {
         shape.texts = texts
         if (sizePt) shape.fontSizePt = sizePt
+        // a run without its own fill takes the style's font colour, else tx1;
+        // on an unfilled shape the text keeps following the page text colour
+        const fontRef = findChild(findChild(sp, 'dsp:style') ?? {}, 'a:fontRef')
+        color ??= colorNodeHex(fontRef, ctx.themeColors)
+        if (!color && fontRef && shape.fillHex) color = ctx.themeColors?.dk1 ?? '000000'
         if (color) shape.textColorHex = color
+        const textBox = diagramTextBoxOf(findChild(sp, 'dsp:txXfrm'), rot)
+        if (textBox) {
+          shape.textBox = textBox
+          shape.paras = paras
+          if (bold) shape.textBold = true
+          const bodyPr = attrsOf(findChild(body, 'a:bodyPr') ?? {})
+          const anchor = bodyPr['anchor']
+          if (anchor === 't' || anchor === 'ctr' || anchor === 'b') shape.textAnchor = anchor
+          const ins = (name: string, dflt: number): number => {
+            const v = parseInt(bodyPr[name] ?? '', 10)
+            return Math.round((Number.isFinite(v) ? v : dflt) / EMU_PER_PX)
+          }
+          shape.textInsetsPx = {
+            l: ins('lIns', 91440),
+            t: ins('tIns', 45720),
+            r: ins('rIns', 91440),
+            b: ins('bIns', 45720),
+          }
+        }
       }
     }
     shapes.push(shape)

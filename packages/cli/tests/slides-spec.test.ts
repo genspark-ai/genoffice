@@ -1,4 +1,12 @@
-import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
 import { join } from 'node:path'
 import JSZip from 'jszip'
 import { describe, expect, it } from 'vitest'
@@ -59,10 +67,131 @@ describe('genoffice create --type pptx --spec', () => {
     const zip = await JSZip.loadAsync(readFileSync(out))
     expect(await zip.file('ppt/slides/slide1.xml')!.async('string')).toContain('Cover title')
     expect(await zip.file('ppt/slides/slide2.xml')!.async('string')).toContain('Second page')
+    // text boxes grow with their text once someone edits the deck, as on a page the app lands
+    expect(await zip.file('ppt/slides/slide1.xml')!.async('string')).toContain('<a:spAutoFit')
     expect(Object.keys(zip.files).some((f) => /^ppt\/media\/.*\.png$/.test(f))).toBe(true)
 
     const read = await run(['slides', 'read', out, '--json'])
     expect(read.json().detail.slides).toBe(2)
+  })
+
+  it('lists per page what a corrected spec clears when a deck is built in one call', async () => {
+    const dir = tempDir()
+    const spec = specFile(dir, {
+      pages: [
+        { elements: [text('Fine', { x: 80, y: 80, w: 600, h: 60 })] },
+        {
+          elements: [
+            text('First block of text', { x: 80, y: 80, w: 600, h: 60 }),
+            text('Second block on the first', { x: 80, y: 100, w: 600, h: 60 }),
+          ],
+        },
+      ],
+    })
+    const r = await run([
+      'create',
+      '--type',
+      'pptx',
+      '--spec',
+      spec,
+      '--out',
+      join(dir, 'd.pptx'),
+      '--json',
+    ])
+    expect(r.code).toBe(0)
+    const fix = r.json().detail.fix as { page: number; fix: string[] }[]
+    expect(fix.map((f) => f.page)).toEqual([1])
+    expect(fix[0]!.fix.join(' ')).toContain('Overlap: element 0')
+  })
+
+  it('lays a page folder out on the slide size its outline names', async () => {
+    const dir = tempDir()
+    const pagesDir = join(dir, 'pages')
+    mkdirSync(pagesDir)
+    const entry = {
+      title: 'Cover',
+      type: 'cover',
+      layout: 'cover_typography_hero',
+      brief:
+        'Cover: the title of the deck and one line under it with the 2024 figure from the brief.',
+      image_queries: [],
+    }
+    const outline = join(dir, 'outline.json')
+    const write = (size: unknown) =>
+      writeFileSync(outline, JSON.stringify({ core_hook: 'One idea', size, pages: [entry] }))
+    write([960])
+    const unread = await run(['slides', 'check', outline, '--json'])
+    expect(unread.code).toBe(0)
+    expect(JSON.stringify(unread.json().detail.issues)).toContain(
+      'is not read and the deck is 16:9',
+    )
+
+    write([960, 720])
+    const page = join(pagesDir, '01.json')
+    const at = (x: number) =>
+      writeFileSync(
+        page,
+        JSON.stringify({
+          title: 'Cover',
+          type: 'cover',
+          layout: 'cover_typography_hero',
+          elements: [text('Cover', { x, y: 80, w: 300, h: 60 })],
+        }),
+      )
+    // inside a 1280 canvas, off a 960 one
+    at(1000)
+    const off = await run(['slides', 'check', page, '--json'])
+    expect(off.code).toBe(1)
+    expect(off.json().message).toContain('outside the 960x720 canvas')
+    at(80)
+    expect((await run(['slides', 'check', page, '--json'])).json().detail.fix).toEqual([])
+
+    const out = join(dir, 'deck.pptx')
+    expect((await run(['create', '--type', 'pptx', '--spec', pagesDir, '--out', out])).code).toBe(0)
+    const sldSz = async () =>
+      /<p:sldSz[^>]*>/.exec(
+        await (
+          await JSZip.loadAsync(readFileSync(out))
+        )
+          .file('ppt/presentation.xml')!
+          .async('string'),
+      )![0]
+    expect(await sldSz()).toContain('cx="9144000"')
+    expect(await sldSz()).toContain('cy="6858000"')
+    // a replaced page is laid out on the deck's canvas, whatever the files beside it say
+    writeFileSync(outline, JSON.stringify({ core_hook: 'One idea', pages: [entry] }))
+    at(1000)
+    const refusedPage = await run([
+      'slides',
+      'replace',
+      out,
+      '--slide',
+      '0',
+      '--spec',
+      page,
+      '--json',
+    ])
+    expect(refusedPage.json().message).toContain('outside the 960x720 canvas')
+    at(120)
+    const replaced = await run(['slides', 'replace', out, '--slide', '0', '--spec', page, '--json'])
+    expect(replaced.code).toBe(0)
+    // a one-page deck file is a page too, and the size it names gives way to the deck's
+    const asDeck = JSON.stringify({
+      size: [1280, 720],
+      pages: [JSON.parse(readFileSync(page, 'utf-8'))],
+    })
+    writeFileSync(page, asDeck)
+    const again = await run(['slides', 'replace', out, '--slide', '0', '--spec', page, '--json'])
+    expect(again.code).toBe(0)
+    write([960, 720])
+    expect((await run(['slides', 'check', page, '--json'])).json().detail.fix).toEqual([])
+    // and so is one a model wrote with a quote it did not escape
+    const loose = asDeck.replace('"text":"Cover"', '"text":"The "Cover" page"')
+    expect(() => JSON.parse(loose)).toThrow()
+    writeFileSync(page, loose)
+    const lenient = await run(['slides', 'replace', out, '--slide', '0', '--spec', page, '--json'])
+    expect(lenient.code).toBe(0)
+    expect(await sldSz()).toContain('cx="9144000"')
   })
 
   it('rejects a spec without pages and reads the spec from stdin-like "-" only when given', async () => {
@@ -458,8 +587,8 @@ describe('genoffice slides check', () => {
     const check = await run(['slides', 'check', page, '--json'])
     expect(check.code).toBe(0)
     expect(check.json().detail).toMatchObject({
-      warnings: ['element 0.1.1: shape without fill or stroke, dropped'],
-      audit: [],
+      advice: ['element 0.1.1: shape without fill or stroke, dropped'],
+      fix: [],
     })
 
     const out = join(dir, 'cards.pptx')
@@ -491,7 +620,7 @@ describe('genoffice slides check', () => {
         /^element 1: its text needs \d+px of height at 300px wide, the spec gave 40px$/,
       ),
     ])
-    expect(d.audit).toContainEqual(
+    expect(d.fix).toContainEqual(
       expect.stringMatching(/^Card overflow: element 1 runs \d+px past the bottom of element 0/),
     )
   })
@@ -508,9 +637,9 @@ describe('genoffice slides check', () => {
     expect(ok.json().summary).toContain('builds clean')
     expect(ok.json().detail).toMatchObject({
       kind: 'page',
-      warnings: [],
+      fix: [],
+      advice: [],
       imageFailures: [],
-      audit: [],
     })
 
     const messy = join(dir, 'messy.json')
@@ -527,14 +656,15 @@ describe('genoffice slides check', () => {
     )
     const r = await run(['slides', 'check', messy, '--json'])
     expect(r.code).toBe(0)
-    expect(r.json().summary).toMatch(/3 finding\(s\)/)
-    expect(r.json().detail.warnings).toEqual([
+    // an empty shape left out is advice: only the overlap and the missing picture are counted
+    expect(r.json().summary).toMatch(/2 finding\(s\) to fix, 1 note\(s\) in advice/)
+    expect(r.json().detail.advice).toEqual([
       expect.stringContaining('shape without fill or stroke'),
     ])
     expect(r.json().detail.imageFailures).toEqual(['missing.png'])
-    expect(r.json().detail.audit.some((s: string) => s.startsWith('Overlap:'))).toBe(true)
+    expect(r.json().detail.fix.some((s: string) => s.startsWith('Overlap:'))).toBe(true)
     // the defects name elements by their place in the page's own array, as the app's repair request does
-    expect(r.json().detail.audit).toContainEqual(
+    expect(r.json().detail.fix).toContainEqual(
       expect.stringMatching(/^Overlap: element 0"Alpha block" and element 1"Beta block"/),
     )
 
@@ -794,6 +924,36 @@ describe('genoffice slides replace', () => {
     expect(bad.json().message).toContain('--slide must be one 0-based slide index')
   })
 
+  it('a page in the pages folder of a deck finds a picture named from the deck folder', async () => {
+    const dir = tempDir()
+    mkdirSync(join(dir, 'deck', 'pages'), { recursive: true })
+    mkdirSync(join(dir, 'deck', 'assets'))
+    writeFileSync(join(dir, 'deck', 'assets', 'pic.png'), PNG_1PX)
+    const page = join(dir, 'deck', 'pages', '01.json')
+    const picture = (url: string) =>
+      JSON.stringify({
+        elements: [
+          text('Cover', { x: 80, y: 80, w: 600, h: 60 }),
+          { type: 'image', url, x: 80, y: 200, w: 300, h: 300 },
+        ],
+      })
+    writeFileSync(page, picture('assets/pic.png'))
+    const found = await run(['slides', 'check', page, '--json'])
+    expect(found.json().detail.imageFailures).toEqual([])
+    // a path that climbs is not looked for again above the deck
+    writeFileSync(join(dir, 'pic.png'), PNG_1PX)
+    writeFileSync(page, picture('../pic.png'))
+    expect((await run(['slides', 'check', page, '--json'])).json().detail.imageFailures).toEqual([
+      '../pic.png',
+    ])
+    rmSync(join(dir, 'pic.png'))
+    // only the deck folder is looked in, and only from its pages folder
+    writeFileSync(page, picture('pic.png'))
+    expect((await run(['slides', 'check', page, '--json'])).json().detail.imageFailures).toEqual([
+      'pic.png',
+    ])
+  })
+
   it('check reports an image box that crops away most of its picture', async () => {
     const dir = tempDir()
     writeFileSync(join(dir, 'pic.png'), PNG_1PX)
@@ -810,7 +970,7 @@ describe('genoffice slides replace', () => {
     )
     const r = await run(['slides', 'check', page, '--json'])
     expect(r.code).toBe(0)
-    const warnings = r.json().detail.warnings as string[]
+    const warnings = r.json().detail.advice as string[]
     expect(warnings.some((w) => w.includes('pic.png') && w.includes('only 10%'))).toBe(true)
     expect(r.json().detail.imageFailures).toEqual([])
   })
@@ -872,7 +1032,7 @@ describe('genoffice guide slides design|spec', () => {
     )
     const check = await run(['slides', 'check', join(pages, '01.json'), '--json'])
     expect(check.code).toBe(0)
-    expect(check.json().detail.warnings).toEqual([
+    expect(check.json().detail.fix).toEqual([
       'element 1.0: unknown style "nope", its text keeps the defaults',
     ])
 

@@ -21,7 +21,7 @@ export const fr = {
   aiSetUp: "Configurer l'IA",
   aiNewChat: 'Nouvelle conversation',
   aiCollapsePanel: 'Réduire le volet IA',
-  aiHistorySep: '—— Conversation précédente ——',
+  aiHistorySep: 'Conversation précédente',
   aiEmptyTitle: "Interroger l'IA sur ce classeur",
   aiEmptyBodyLine1: 'Décrivez une modification ou posez une question sur les données.',
   aiThinkingAria: 'Réflexion',

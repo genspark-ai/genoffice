@@ -2590,7 +2590,11 @@ function buildPieNode(
       const ov = pointLabelOverride(model, 0, i)
       const showPct = ov ? ov.pct : model.dataLabelsPct || model.dataLabelsValPct
       const showVal = ov ? ov.val : !model.dataLabelsPct
-      const valueText = [showVal ? fmtNum(v) : '', showPct ? pctText : '']
+      const fmt = labelFmt(model, 0)
+      const valueText = [
+        showVal ? (fmt ? fmtDataLabel(v, fmt) : fmtNum(v)) : '',
+        showPct ? pctText : '',
+      ]
         .filter(Boolean)
         .join(', ')
       const text = composeDataLabel(model, 0, i, valueText)

@@ -127,6 +127,11 @@ describe('gskChildEnv', () => {
     expect(env.HTTPS_PROXY).toBeUndefined()
   })
 
+  it('turns off the self-update of the bundled CLI', () => {
+    expect(gskChildEnv({ PATH: '/bin' }).GSK_NO_AUTO_UPDATE).toBe('1')
+    expect(gskChildEnv({ GSK_NO_AUTO_UPDATE: '0' }).GSK_NO_AUTO_UPDATE).toBe('1')
+  })
+
   it('forwards the proxy registered by the main-process bootstrap', () => {
     setGskProxyUrl('http://127.0.0.1:7890')
     const env = gskChildEnv({ PATH: '/bin' })

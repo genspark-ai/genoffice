@@ -19,7 +19,7 @@ export const he = {
   aiSetUp: 'הגדרת AI',
   aiNewChat: 'שיחה חדשה',
   aiCollapsePanel: 'כיווץ חלונית ה-AI',
-  aiHistorySep: '—— השיחה הקודמת ——',
+  aiHistorySep: 'השיחה הקודמת',
   aiEmptyTitle: 'שאלו את ה-AI על חוברת עבודה זו',
   aiEmptyBodyLine1: 'תארו שינוי רצוי או שאלו על הנתונים.',
   aiThinkingAria: 'חושב',

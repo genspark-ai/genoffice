@@ -297,11 +297,24 @@ describe('tab leader / glue CSS', () => {
     expect(css).toMatch(/\.doc-tab-leader-hyphen::before\s*\{[^}]*direction: rtl/)
   })
 
+  it('anchors an RTL paragraph leader at the left end of its tab', () => {
+    expect(css).toMatch(/\.doc-tab-rtl::before\s*\{\s*direction: ltr;\s*\}/)
+    expect(css.indexOf('.doc-tab-rtl::before')).toBeGreaterThan(
+      css.indexOf('.doc-tab-leader-hyphen::before {'),
+    )
+  })
+
+  it('measures tab paragraphs start-aligned, whatever their direction', () => {
+    expect(css).toMatch(/\.doc-tabs-measuring \.has-tab-stops\s*\{\s*text-align: start !important;/)
+  })
+
   it('renders hanging-area tabs as an inline-block box that resets the paragraph indent', () => {
     const rule = css.match(/\.doc-tab-fixed \{[^}]*\}/)?.[0] ?? ''
     expect(rule).toContain('display: inline-block')
     expect(rule).toContain('text-indent: 0')
     expect(rule).toContain('tab-size: 0')
+    // an RTL tab is measured at the box's right edge, where its text starts
+    expect(rule).toContain('text-align: start')
   })
 
   it('glues right-ish tabs with white-space: pre', () => {

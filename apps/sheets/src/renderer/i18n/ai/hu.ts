@@ -21,7 +21,7 @@ export const hu = {
   aiSetUp: 'AI beállítása',
   aiNewChat: 'Új beszélgetés',
   aiCollapsePanel: 'AI-panel összecsukása',
-  aiHistorySep: '—— Korábbi beszélgetés ——',
+  aiHistorySep: 'Korábbi beszélgetés',
   aiEmptyTitle: 'Kérdezd meg az AI-t erről a munkafüzetről',
   aiEmptyBodyLine1: 'Írd le a kívánt módosítást, vagy kérdezz az adatokról.',
   aiThinkingAria: 'Gondolkodás',

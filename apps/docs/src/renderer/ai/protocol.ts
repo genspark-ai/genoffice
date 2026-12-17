@@ -1,6 +1,5 @@
 import { eqLayoutText } from '../editor/eq-layout'
 import type { Editor } from '@tiptap/core'
-import { REDACT_MARK } from './redact'
 import type { Node as ProseMirrorNode } from '@tiptap/pm/model'
 import { TextSelection } from '@tiptap/pm/state'
 import {
@@ -22,7 +21,7 @@ import {
   leafTextForWordCount,
   listLabelText,
 } from '../word-count'
-import { blockRangePositions, isTrackedDeleted, liveText } from './doc-utils'
+import { blockRangePositions, isTrackedDeleted, liveText, shownPictures } from './doc-utils'
 import {
   modelTextOf,
   projectedNodeText,
@@ -63,7 +62,7 @@ export const OPS_GUIDE = [
   'Target (all conditions are ANDed; provide at least one):',
   '```',
   'interface Target {',
-  "  nodeType?: 'docHeading' | 'docParagraph' | 'docListItem' | 'image' | 'table'  // image = image block, table = editable table (row/column/merge/format ops)",
+  "  nodeType?: 'docHeading' | 'docParagraph' | 'docListItem' | 'image' | 'table'  // image = image block or a paragraph holding only a picture, table = editable table (row/column/merge/format ops)",
   "  headingLevel?: number        // only together with nodeType: 'docHeading'",
   '  containsText?: string        // block plain text contains this substring',
   '  matchCase?: boolean          // defaults to true',
@@ -682,6 +681,8 @@ interface ContextEntry {
   preview: string
   isHeading: boolean
   deleted: boolean
+  /** pictures in the block's lines, named after the preview */
+  pictures: number
 }
 
 /**
@@ -709,6 +710,7 @@ export function buildDocumentContext(
     let preview: string
     let isHeading = false
     let deleted: boolean
+    let pictures = 0
     if (node.type.name === 'docProtected') {
       // protected blocks can only be block-level deletions (blockRevision)
       deleted = isTrackedDeleted(node)
@@ -727,10 +729,7 @@ export function buildDocumentContext(
       // deleted blocks show their struck text so the model can talk about the
       // revision, but that text never counts as current content
       preview = deleted ? node.textContent : live
-      if (!deleted && !live.trim()) {
-        const pictures = inlineImagesOf(node).length
-        if (pictures > 0) preview = `(${pictures} picture${pictures === 1 ? '' : 's'}, no text)`
-      }
+      if (!deleted) pictures = inlineImagesOf(node).length
       if (!deleted)
         appendFullText(
           liveText(node, false, {
@@ -750,14 +749,24 @@ export function buildDocumentContext(
         type = 'p'
       }
     }
-    entries.push({ index, type, preview: preview.replace(/\s+/g, ' ').trim(), isHeading, deleted })
+    entries.push({
+      index,
+      type,
+      preview: preview.replace(/\s+/g, ' ').trim(),
+      isHeading,
+      deleted,
+      pictures,
+    })
     index++
   })
 
   const render = (bodyMax: number) =>
     entries.map((e) => {
       const body = clip(e.preview, e.isHeading ? PREVIEW_MAX_CHARS : bodyMax)
-      return `${e.index}|${e.type}|${e.deleted ? '[tracked deletion] ' : ''}${body}`
+      // after the clip, so a long paragraph still says it holds a picture
+      const held = e.pictures ? pictureHint(e.pictures, e.index, body ? undefined : 'no text') : ''
+      const shown = body && held ? `${body} ${held}` : body || held
+      return `${e.index}|${e.type}|${e.deleted ? '[tracked deletion] ' : ''}${shown}`
     })
   let lines = render(PREVIEW_MAX_CHARS)
   if (lines.join('\n').length > DOC_CONTEXT_MAX_CHARS) lines = render(PREVIEW_TIGHT_CHARS)
@@ -1271,22 +1280,20 @@ function parseBlockquote(el: Element): PmNode | null {
  * Parse a restricted HTML fragment returned by the model into top-level PmNodes.
  * Tolerates markdown code fences and plain-text responses.
  */
+/** how get_document_context names the pictures in a line of block `index`, with the way to see them */
+function pictureHint(count: number, index: number, also?: string): string {
+  const which =
+    count === 1 ? `blockIndex ${index}` : `blockIndex ${index} and pictureIndex 0-${count - 1}`
+  const what = `${count} picture${count === 1 ? '' : 's'}${also ? `, ${also}` : ''}`
+  return `(${what} — use analyze_media with ${which} to see ${count === 1 ? 'it' : 'them'})`
+}
+
 /** placeholder emitted by the parser for `<img src="doc:B.I">`; resolveImageRefs swaps in the real picture */
 const IMAGE_REF_NODE = '__imageRef'
 
 /** the pictures read_blocks showed for this block, in the same order: no rules, no pending deletions, no withheld pictures */
 function inlineImagesOf(block: ProseMirrorNode): ProseMirrorNode[] {
-  const out: ProseMirrorNode[] = []
-  block.descendants((n) => {
-    if (
-      n.type.name === 'docInlineImage' &&
-      !n.attrs.rule &&
-      !n.marks.some((m) => m.type.name === 'del' || m.type.name === REDACT_MARK)
-    )
-      out.push(n)
-    return true
-  })
-  return out
+  return shownPictures(block).map((picture) => picture.node)
 }
 
 /**
