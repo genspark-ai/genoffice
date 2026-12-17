@@ -596,14 +596,17 @@ export function startModelViewport(
     if (!page || !cut || cut.blank) return
     const margins = pageMargins(page.section, cut.pageNo, options.mirrorMargins)
     const left = rect.left + page.left * scale
+    const right = left + page.width * scale
     const paperTop = rect.top + page.top * scale
     const paperBottom = paperTop + page.height * scale
     return {
       index,
       left,
+      right,
       paperTop,
       paperBottom,
       marginLeft: left + (margins.left / 15) * scale,
+      marginRight: right - (margins.right / 15) * scale,
       marginTop: paperTop + (page.section.marginTop / 15) * scale,
       bodyTop: paperTop + effectiveTopPx(page.section, cut.hf.headerPx) * scale,
       bodyBottom: paperBottom - effectiveBottomPx(page.section, cut.hf.footerPx) * scale,

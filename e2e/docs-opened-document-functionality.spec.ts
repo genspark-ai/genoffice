@@ -360,6 +360,12 @@ test('changing wrap keeps the paper painted and reflows text inside a narrower s
           textOnLeft: beside.some((r) => r.right <= picture.left + 1),
           textOnRight: beside.some((r) => r.left >= picture.right - 1),
           overlap: beside.some((r) => r.right > picture.left + 1 && r.left < picture.right - 1),
+          textBeyondPaper: runRects.some(
+            (r) =>
+              r.top >= paper.top &&
+              r.bottom <= paper.bottom &&
+              (r.left < paper.left - 1 || r.right > paper.right + 1),
+          ),
           selected: anchor.classList.contains('ProseMirror-selectednode'),
         }
       }, paperSelector)
@@ -408,5 +414,71 @@ test('changing wrap keeps the paper painted and reflows text inside a narrower s
     expect(samples.length).toBeGreaterThan(2)
     expect(samples.filter(({ paper, picture }) => !paper || !picture)).toEqual([])
     expect(await savedXml(page, file)).toContain('<wp:wrapTopAndBottom')
+
+    await choose('Square · picture right', 'square-right')
+    const drag = async (dx: number, dy: number) => {
+      const start = (await image.boundingBox())!
+      const x = start.x + start.width / 2
+      const y = start.y + start.height / 2
+      await page.mouse.move(x, y)
+      await page.mouse.down()
+      await page.mouse.move(x + dx, y + dy, { steps: 8 })
+      const preview = await geometry()
+      expect(preview).not.toBeNull()
+      expect(Math.min(preview!.left, preview!.right)).toBeGreaterThanOrEqual(-1)
+      await page.evaluate(() => {
+        const pane = document.querySelector('.editor-scroll')!
+        const samples: { left: number; top: number }[] = []
+        const stop = new Promise<typeof samples>((resolve) => {
+          pane.ownerDocument.addEventListener(
+            'mouseup',
+            () => {
+              const frame = () => {
+                const img = pane.querySelector('img.doc-protected-img')!.getBoundingClientRect()
+                const sheet = Array.from(pane.querySelectorAll('.page-sheet'), (el) =>
+                  el.getBoundingClientRect(),
+                ).find((rect) => img.top >= rect.top && img.top < rect.bottom)
+                samples.push(
+                  sheet
+                    ? { left: img.left - sheet.left, top: img.top - sheet.top }
+                    : { left: -Infinity, top: -Infinity },
+                )
+                if (samples.length < 8) requestAnimationFrame(frame)
+                else resolve(samples)
+              }
+              requestAnimationFrame(frame)
+            },
+            { capture: true, once: true },
+          )
+        })
+        Reflect.set(window, '__floatDropFrames', stop)
+      })
+      await page.mouse.up()
+      const frames = await page.evaluate(
+        () => Reflect.get(window, '__floatDropFrames') as Promise<{ left: number; top: number }[]>,
+      )
+      for (const frame of frames) {
+        expect(Math.abs(frame.left - preview!.left)).toBeLessThanOrEqual(2)
+        expect(Math.abs(frame.top - preview!.top)).toBeLessThanOrEqual(2)
+      }
+      const landed = (await geometry())!
+      expect(Math.min(landed.left, landed.right, landed.top, landed.bottom)).toBeGreaterThanOrEqual(
+        -1,
+      )
+      expect(landed).toMatchObject({ overlap: false, textBeyondPaper: false, selected: true })
+      return landed
+    }
+
+    const movedRight = await drag(25, 24)
+    expect(movedRight).toMatchObject({ textOnLeft: true, textOnRight: false })
+    const atRightEdge = await drag(movedRight.right + 40, 12)
+    expect(atRightEdge.right).toBeCloseTo(0, 0)
+    const movedLeft = await drag(-(atRightEdge.left - 36), 12)
+    expect(movedLeft).toMatchObject({ textOnLeft: false, textOnRight: true })
+    const atLeftEdge = await drag(-80, 12)
+    expect(atLeftEdge.left).toBeCloseTo(0, 0)
+    expect(await savedXml(page, file)).toMatch(
+      /<wp:positionH relativeFrom="column"><wp:posOffset>-\d+<\/wp:posOffset><\/wp:positionH>/,
+    )
   })
 })

@@ -1530,6 +1530,7 @@ export function syncPageSheets(
     if (f.bottom - f.top <= 10) continue
     const el = document.createElement('div')
     el.className = 'page-sheet'
+    el.dataset.paperIndex = String(index)
     el.style.top = `${f.top}px`
     el.style.height = `${f.bottom - f.top}px`
     el.style.left = `${f.left}px`
@@ -2016,6 +2017,7 @@ export interface PaperTop {
   top: number
   mt: number
   ml: number
+  mr?: number
 }
 
 export function paperTopsOf(
@@ -2031,6 +2033,7 @@ export function paperTopsOf(
         (parseFloat(el.style.getPropertyValue('--gap-mt')) || 0) * factor,
       mt: parseFloat(el.style.getPropertyValue('--gap-mt')) || 0,
       ml: parseFloat(el.style.getPropertyValue('--gap-ml')) || 0,
+      mr: parseFloat(el.style.getPropertyValue('--gap-mr')) || 0,
     }))
   if (!cuts) return fromDom()
   const firstMt = parseFloat(getComputedStyle(pm).paddingTop) || 0

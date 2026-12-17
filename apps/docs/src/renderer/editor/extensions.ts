@@ -6297,7 +6297,9 @@ export interface FloatingObjectDragDocument {
 export interface FloatingPicturePaper extends ImageDropPage {
   index: number
   left: number
+  right: number
   marginLeft: number
+  marginRight: number
   marginTop: number
 }
 
@@ -6939,7 +6941,7 @@ function pickImageParagraphAnchor(
 function settleDroppedImage(
   view: EditorView,
   pos: number,
-  dropLeft: number,
+  dropLeft: number | undefined,
   dropTop: number,
   zoom: number,
 ): void {
@@ -6956,7 +6958,7 @@ function settleDroppedImage(
   const rect = box?.getBoundingClientRect()
   // not laid out (hidden view, test DOM): nothing to measure against
   if (!rect || !(rect.width > 0) || !(rect.height > 0)) return
-  const dx = (dropLeft - rect.left) / zoom
+  const dx = dropLeft === undefined ? 0 : (dropLeft - rect.left) / zoom
   const dy = (dropTop - rect.top) / zoom
   if (Math.abs(dx) < 1 && Math.abs(dy) < 1) return
   const [xKey, yKey] = run ? ['offsetXEmu', 'offsetYEmu'] : ['imageOffsetXEmu', 'imageOffsetYEmu']
@@ -6964,9 +6966,33 @@ function settleDroppedImage(
   // a topBottom band cannot rise above its anchor line
   if (run && node.attrs.wrap === 'topBottom') y = Math.max(0, y)
   const tr = view.state.tr
-    .setNodeAttribute(pos, xKey, Number(node.attrs[xKey] ?? 0) + Math.round(dx * EMU_PER_PX))
-    .setNodeAttribute(pos, yKey, y)
+  if (dx)
+    tr.setNodeAttribute(pos, xKey, Number(node.attrs[xKey] ?? 0) + Math.round(dx * EMU_PER_PX))
+  if (dy) tr.setNodeAttribute(pos, yKey, y)
   view.dispatch(tr.setSelection(NodeSelection.create(tr.doc, pos)))
+}
+
+type PictureDragPaper = Pick<FloatingPicturePaper, 'left' | 'right' | 'marginLeft' | 'marginRight'>
+
+function pictureDropLeft(left: number, width: number, paper?: PictureDragPaper): number {
+  if (!paper || width > paper.right - paper.left) return left
+  return Math.min(Math.max(left, paper.left), paper.right - width)
+}
+
+/** Convert the clamped visual coordinate to the document's horizontal basis. */
+function pictureDropOffset(
+  left: number,
+  width: number,
+  basis: unknown,
+  paper: PictureDragPaper,
+  zoom: number,
+): { emu: number; side: 'left' | 'right' } {
+  const placed = pictureDropLeft(left, width, paper)
+  const origin = basis === 'page' ? paper.left : paper.marginLeft
+  return {
+    emu: Math.round(((placed - origin) / zoom) * EMU_PER_PX),
+    side: 2 * placed + width > paper.marginLeft + paper.marginRight ? 'right' : 'left',
+  }
 }
 
 /** Client coordinates of the bases an existing page-positioned picture uses. */
@@ -7216,6 +7242,24 @@ function floatingObjectDragPlugin(dragDocument?: FloatingObjectDragDocument): Pl
           let sourceScroll = { x: 0, y: 0 }
           const onOriginalPage = (top: number) =>
             fixedPage && top >= fixedPage.top - 0.5 && top < fixedPage.bottom
+          const paperForDrop = (top: number, scroll: { x: number; y: number }) => {
+            if (modelPaper) {
+              if (anchorLocked) top = startVisualRect.top - scroll.y
+              return dragDocument?.paperAt?.(top)
+            }
+            if (!sourcePage) return
+            const y = top + scroll.y - sourceScroll.y
+            if (anchorLocked || (y >= sourcePage.top - 0.5 && y < sourcePage.bottom)) {
+              const dx = sourceScroll.x - scroll.x
+              return {
+                left: sourcePage.left + dx,
+                right: sourcePage.right + dx,
+                marginLeft: sourcePage.marginLeft + dx,
+                marginRight: sourcePage.marginRight + dx,
+              }
+            }
+            return dragPaperAt(view.dom, top, zoom)
+          }
 
           // The pointer stays in screen space. The preview is painted inside
           // the scrolling editor and must also cancel the canvas displacement.
@@ -7242,14 +7286,17 @@ function floatingObjectDragPlugin(dragDocument?: FloatingObjectDragDocument): Pl
             }
             dragging = true
             const previewTop = startVisualRect.top + dy
+            const previewLeft = pictureDropLeft(
+              startVisualRect.left + dx,
+              startVisualRect.width,
+              paperForDrop(previewTop, scroll),
+            )
             const keepAnchor = onOriginalPage(previewTop + scroll.y - sourceScroll.y)
             const placed =
-              isImage && !keepAnchor
-                ? placeAt(startVisualRect.left + dx, previewTop, scroll)
-                : undefined
+              isImage && !keepAnchor ? placeAt(previewLeft, previewTop, scroll) : undefined
             if (visual) {
               visual.style.transform =
-                `translate(${(dx + scroll.x) / zoom}px, ${(dy + scroll.y) / zoom}px)` +
+                `translate(${(previewLeft - startVisualRect.left + scroll.x) / zoom}px, ${(dy + scroll.y) / zoom}px)` +
                 (baseTransform ? ` ${baseTransform}` : '')
             }
             if (!anchorMarker) return
@@ -7304,8 +7351,13 @@ function floatingObjectDragPlugin(dragDocument?: FloatingObjectDragDocument): Pl
             const dy = (rawDy + scroll.y) / zoom
             // Word allows negative offsets (into the page margin / above the anchor).
             const newX = Math.round((startPxX + dx) * EMU_PER_PX)
-            const dropLeft = startVisualRect.left + rawDx
             let dropTop = startVisualRect.top + rawDy
+            const dropPaper = paperForDrop(dropTop, scroll)
+            const dropLeft = pictureDropLeft(
+              startVisualRect.left + rawDx,
+              startVisualRect.width,
+              dropPaper,
+            )
             const state = dragDocument?.readState() ?? view.state
             if (state.doc !== sourceDocument) return
             const position = dragDocument ? dragDocument.toSource(pos) : pos
@@ -7327,12 +7379,7 @@ function floatingObjectDragPlugin(dragDocument?: FloatingObjectDragDocument): Pl
               const nextWrap = wrapMode ?? 'topBottom'
               const horizontal = currentNode.attrs.imageRelH ?? (wasInline ? 'page' : 'column')
               const vertical = currentNode.attrs.imageRelV ?? 'paragraph'
-              const xOrigin =
-                horizontal === 'page'
-                  ? target.left
-                  : horizontal === 'margin' || target.index !== modelPaper.index
-                    ? target.marginLeft
-                    : wrapperStartRect.left - scroll.x
+              const x = pictureDropOffset(dropLeft, startVisualRect.width, horizontal, target, zoom)
               const anchors =
                 target.index !== modelPaper.index
                   ? (dragDocument.anchorsOnPaper?.(target.index) ?? [])
@@ -7363,7 +7410,7 @@ function floatingObjectDragPlugin(dragDocument?: FloatingObjectDragDocument): Pl
                 imageRelH: horizontal,
                 imageRelV: vertical,
                 ...standalonePictureOffsetPatch(
-                  Math.round(((dropLeft - xOrigin) / zoom) * EMU_PER_PX),
+                  x.emu,
                   Math.round(((landing.top - yOrigin) / zoom) * EMU_PER_PX),
                 ),
               }
@@ -7497,27 +7544,21 @@ function floatingObjectDragPlugin(dragDocument?: FloatingObjectDragDocument): Pl
               // position — Word wraps text on the open side of the picture
               const prev = (currentNode.attrs.imageWrap as string | null) ?? null
               const kindMatch = prev ? /^(square|tight|through)-(?:left|right)$/.exec(prev) : null
+              const relH = currentNode.attrs.imageRelH
+              const paper = crossPage ?? dropPaper
+              const horizontal = paper
+                ? pictureDropOffset(dropLeft, startVisualRect.width, relH, paper, zoom)
+                : undefined
               let nextWrap = prev ?? 'square-left'
               if (!prev || kindMatch) {
                 const kind = kindMatch?.[1] ?? 'square'
                 const centerX = startPxX + dx + imgW / 2
-                nextWrap = `${kind}-${colW > 0 && centerX > colW / 2 ? 'right' : 'left'}`
+                nextWrap = `${kind}-${horizontal?.side ?? (colW > 0 && centerX > colW / 2 ? 'right' : 'left')}`
               }
-              const relH = currentNode.attrs.imageRelH
-              const xOrigin =
-                crossPage && relH === 'page'
-                  ? crossPage.left
-                  : crossPage && relH === 'margin'
-                    ? crossPage.marginLeft
-                    : undefined
-              const placedX =
-                xOrigin === undefined
-                  ? newX
-                  : Math.round(((dropLeft - xOrigin) / zoom) * EMU_PER_PX)
               const attrs = {
                 ...currentNode.attrs,
                 imageWrap: nextWrap,
-                ...standalonePictureOffsetPatch(placedX, newY),
+                ...standalonePictureOffsetPatch(horizontal?.emu ?? newX, newY),
               }
               if (
                 paragraphAnchor &&
@@ -7565,15 +7606,23 @@ function floatingObjectDragPlugin(dragDocument?: FloatingObjectDragDocument): Pl
                 )
                 tr.insert(insertPos, movedNode)
                 tr.setSelection(NodeSelection.create(tr.doc, insertPos))
-                if (crossPage || dragDocument) tr.setMeta(COMMIT_GEOMETRY, crossPage ?? true)
+                if (crossPage || dragDocument || horizontal)
+                  tr.setMeta(COMMIT_GEOMETRY, crossPage ?? true)
                 dispatch(tr)
                 if (!crossPage && !dragDocument)
-                  settleDroppedImage(view, insertPos, dropLeft, dropTop, zoom)
+                  settleDroppedImage(
+                    view,
+                    insertPos,
+                    horizontal ? undefined : dropLeft,
+                    dropTop,
+                    zoom,
+                  )
               } else {
                 const tr = state.tr.setNodeMarkup(position, undefined, attrs)
-                if (dragDocument) tr.setMeta(COMMIT_GEOMETRY, true)
+                if (dragDocument || horizontal) tr.setMeta(COMMIT_GEOMETRY, true)
                 dispatch(tr)
-                if (!dragDocument) settleDroppedImage(view, pos, dropLeft, dropTop, zoom)
+                if (!dragDocument)
+                  settleDroppedImage(view, pos, horizontal ? undefined : dropLeft, dropTop, zoom)
               }
             }
           }
