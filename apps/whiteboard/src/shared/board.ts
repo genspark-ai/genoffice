@@ -39,6 +39,16 @@ const look = {
   fillOpacity: share.optional(),
   gradient: gradient.optional(),
 }
+// a line jump's shape, as Visio draws it: an arc, a gap, a square step or a two-sided peak
+const JUMP_STYLES = ['arc', 'gap', 'square', 'sharp'] as const
+// The board's line jumps, as a Visio page's: every line hops the lines it crosses in one style,
+// either over those drawn below it or, set to an axis, with its runs along that axis over the
+// lines across them. `hidden` keeps the choice while no line shows a hop.
+const lineJumps = z.object({
+  style: z.enum(JUMP_STYLES),
+  on: z.enum(['horizontal', 'vertical']).optional(),
+  hidden: z.boolean().optional(),
+})
 const shapeBase = {
   ...look,
   id: z.string().min(1).max(100),
@@ -139,6 +149,9 @@ const shape = z.discriminatedUnion('type', [
     ends: z.enum(['none', 'both']).optional(),
     // how a head is drawn; without it, as two open strokes
     head: z.enum(['triangle', 'oval', 'diamond']).optional(),
+    // its own line jumps, over the board's (lineJumps): never, or always in one style; without
+    // it, it hops as the board says
+    jump: z.enum(['never', ...JUMP_STYLES]).optional(),
   }),
   z.object({
     ...shapeBase,
@@ -157,6 +170,7 @@ export const boardSchema = z.object({
   format: z.literal('genoffice-whiteboard'),
   version: z.literal(1),
   title: z.string().max(200),
+  lineJumps: lineJumps.optional(),
   shapes: z
     .array(shape)
     .max(5000)
@@ -173,6 +187,8 @@ export type Gradient = z.infer<typeof gradient>
 export type TextShape = Extract<Shape, { text: string }>
 export type ArrowShape = Extract<Shape, { type: 'arrow' }>
 export type LaneShape = Extract<Shape, { type: 'lane' }>
+export type LineJumps = z.infer<typeof lineJumps>
+export type JumpStyle = LineJumps['style']
 
 /** The address typed for a link as the board keeps one: a bare one is a web or mail address. */
 export function linkFrom(text: string): string | undefined {

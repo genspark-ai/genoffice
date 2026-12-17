@@ -1986,6 +1986,33 @@ describe('visioToBoard looks', () => {
 })
 
 describe('visioToBoard pages and limits', () => {
+  it("takes the first page's line jumps for the board, and marks the lines of pages that differ", () => {
+    const { board } = convert({
+      pages: [
+        page({
+          lineJumps: { style: 'arc' },
+          connectors: [connector('1'), connector('2', { jump: 'gap' })],
+        }),
+        page({ id: '1', name: 'Page-2', connectors: [connector('3')] }),
+        page({
+          id: '2',
+          name: 'Page-3',
+          lineJumps: { style: 'square' },
+          connectors: [connector('4')],
+        }),
+      ],
+    })
+    expect(board.lineJumps).toEqual({ style: 'arc' })
+    // a line keeps its own; one on a page without line jumps never hops; one on a page in
+    // another style hops in that
+    expect(arrows(board.shapes).map((arrow) => arrow.jump)).toEqual([
+      undefined,
+      'gap',
+      'never',
+      'square',
+    ])
+  })
+
   it('lays pages out left to right in frames, backgrounds under their page', () => {
     const { board } = convert({
       pages: [

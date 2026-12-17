@@ -52,6 +52,47 @@ describe('svgPath', () => {
 })
 
 describe('boardToVisio', () => {
+  it("keeps the board's line jumps as the page's, and a line's own over them", async () => {
+    const line = (id: string, x: number, y: number, dx: number, dy: number, extra = {}) => ({
+      id,
+      type: 'arrow',
+      x,
+      y,
+      width: Math.max(1, dx),
+      height: Math.max(1, dy),
+      color: '#253247',
+      points: [
+        { x: 0, y: 0 },
+        { x: dx, y: dy },
+      ],
+      ...extra,
+    })
+    const source = {
+      ...board([
+        line('down', 200, 0, 0, 300),
+        line('never', 0, 100, 400, 0, { jump: 'never' }),
+        line('own', 0, 200, 400, 0, { jump: 'sharp' }),
+      ]),
+      lineJumps: { style: 'square' as const, on: 'horizontal' as const },
+    }
+    const bytes = await writeVsdx(boardToVisio(source).pages, { title: source.title })
+    const back = visioToBoard(await readVsdx(bytes), { title: source.title }).board
+    expect(back.lineJumps).toEqual({ style: 'square', on: 'horizontal' })
+    const arrows = back.shapes.filter((shape) => shape.type === 'arrow')
+    expect(arrows.map((a) => a.jump)).toEqual([undefined, 'never', 'sharp'])
+    // hidden line jumps are not drawn on the page either
+    const hidden = { ...source, lineJumps: { ...source.lineJumps, hidden: true } }
+    const page = await writeVsdx(boardToVisio(hidden).pages, { title: source.title })
+    const shown = visioToBoard(await readVsdx(page), { title: source.title }).board
+    expect(shown.lineJumps).toBeUndefined()
+    // and neither are a line's own: the app draws none of them while the board hides jumps
+    expect(shown.shapes.filter((shape) => shape.type === 'arrow').map((a) => a.jump)).toEqual([
+      undefined,
+      undefined,
+      undefined,
+    ])
+  })
+
   it('keeps the angle an object stands at', async () => {
     const shapes = await roundTrip(
       board([

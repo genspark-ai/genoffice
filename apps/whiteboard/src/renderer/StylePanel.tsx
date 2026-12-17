@@ -10,6 +10,8 @@ const OPACITIES = [1, 0.8, 0.6, 0.4, 0.2]
 const DASHES = { solid: '────', dash: '— — —', dot: '· · · · ·', dashDot: '— · — ·' }
 const ENDS = { none: '──', end: '─→', both: '←→' }
 const HEADS = { open: '→', triangle: '▶', oval: '●', diamond: '◆' }
+/** The look of a line jump, drawn over a crossing, for its menus. */
+export const JUMP_GLYPHS = { arc: '──⌒──', gap: '── ──', square: '──⊓──', sharp: '──∧──' }
 
 /** The look of the selected objects; each control shows the first object that has that part. */
 export function StylePanel({
@@ -168,6 +170,19 @@ export function StylePanel({
           keys(HEADS),
           (value) => HEADS[value],
           (head) => ({ head }),
+        )}
+      {arrow &&
+        choice(
+          t('lineJumps'),
+          arrow.jump,
+          ['board', 'never', ...keys(JUMP_GLYPHS)] as const,
+          (value) =>
+            value === 'board'
+              ? t('jumpFollowBoard')
+              : value === 'never'
+                ? t('jumpNever')
+                : JUMP_GLYPHS[value],
+          (jump) => ({ jump }),
         )}
       {fill && (
         <label className="setting-row">

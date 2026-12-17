@@ -10,6 +10,7 @@ import type {
   VisioShape,
   VisioShapeKind,
   VisioTextStyle,
+  VisioJump,
 } from '@genoffice/vsdx-reader'
 import {
   boardSchema,
@@ -114,6 +115,9 @@ interface Context {
   imageBytes: number
   imageBudget: number
   maxImageBytes: number
+  // what a connector on the page being read hops by, where the page's line jumps are not the
+  // board's: the page's own style, or never
+  pageJump?: NonNullable<ArrowShape['jump']>
 }
 
 type Part = { d: string; fill?: string; stroke?: string; opacity?: number; gradient?: Gradient }
@@ -1062,6 +1066,8 @@ function lineFor(
         ? { ends: 'none' as const }
         : {}),
     ...(head ? { head } : {}),
+    // its own line jumps, or its page's where they are not the board's
+    ...(connector.jump || ctx.pageJump ? { jump: connector.jump ?? ctx.pageJump } : {}),
   }
   return arrowThrough(arrow, held(arrow, drawn))
 }
@@ -1071,6 +1077,16 @@ function lineFor(
 function held(arrow: ArrowShape, line: Point[]): Point[] {
   const straight = (arrow.route ?? 'straight') === 'straight'
   return straight && (arrow.from || arrow.to) ? [line[0], line[line.length - 1]] : line
+}
+
+// What a page's connectors hop by on a board whose line jumps are `board`: nothing when the
+// page's are the same, else the page's style, or never when the page has none.
+function jumpsApart(
+  page: VisioJump | undefined,
+  board: VisioJump | undefined,
+): NonNullable<ArrowShape['jump']> | undefined {
+  if (page?.style === board?.style && page?.on === board?.on) return undefined
+  return page?.style ?? 'never'
 }
 
 function pageObjects(page: VisioPage, at: Point, ctx: Context): Shape[] {
@@ -1558,6 +1574,8 @@ export function visioToBoard(
   }
   const most = Math.min(options.maxShapes ?? 5000, 5000)
   const framed = document.pages.length > 1
+  // the first page's line jumps are the board's; another page's connectors keep their own
+  const lineJumps = document.pages[0]?.lineJumps
   const laid: { frame: Shape[]; under: Shape[][]; own: Shape[] }[] = []
   let left = 0
   for (const page of document.pages) {
@@ -1599,8 +1617,13 @@ export function visioToBoard(
       return kept
     }
     // the page before its backgrounds, so its own pictures get the picture budget first
+    ctx.pageJump = jumpsApart(page.lineJumps, lineJumps)
     const own = sound(pageObjects(page, at, ctx))
-    const under = backgrounds.map((background) => sound(pageObjects(background, at, ctx)))
+    const under = backgrounds.map((background) => {
+      ctx.pageJump = jumpsApart(background.lineJumps, lineJumps)
+      return sound(pageObjects(background, at, ctx))
+    })
+    ctx.pageJump = undefined
     laid.push({ frame: sound(frame), under, own })
   }
   let room = most
@@ -1632,6 +1655,7 @@ export function visioToBoard(
     format: 'genoffice-whiteboard',
     version: 1,
     title: options.title.slice(0, 200),
+    ...(lineJumps ? { lineJumps } : {}),
     shapes: routed,
   })
   const notes = (Object.keys(ctx.count) as VisioNoteKind[])

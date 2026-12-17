@@ -23,6 +23,8 @@ import {
   type VisioFill,
   type VisioGradient,
   type VisioGradientStop,
+  type VisioJump,
+  type VisioJumpStyle,
   type VisioImage,
   type VisioLine,
   type VisioPage,
@@ -102,6 +104,9 @@ interface PageContext {
   scale: number
   heightIn: number
   routeStyle: number
+  // the page's line jumps: which connectors hop (LineJumpCode) and how (LineJumpStyle)
+  jumpCode: number
+  jumpStyle: number
   variationColor: number
   variationStyle: number
   layers: Map<string, { name: string; visible: boolean }>
@@ -647,6 +652,37 @@ function routingOf(
   return dynamic || style !== 0 ? 'rightAngle' : 'straight'
 }
 
+// LineJumpStyle and ConLineJumpStyle: 0 and 1 an arc, 2 a gap, 3 a square, 4 two sides; three
+// sides and more are drawn as the square they come closest to
+function jumpStyleOf(value: number): VisioJumpStyle {
+  return value === 2 ? 'gap' : value === 3 || value >= 5 ? 'square' : value === 4 ? 'sharp' : 'arc'
+}
+
+/**
+ * The page's line jumps, from its LineJumpCode (0 none, 1 horizontal lines, 2 vertical lines,
+ * 3 last routed, 4 last displayed, 5 first displayed) and LineJumpStyle. A line hops the lines
+ * drawn below it unless an axis is named, so last routed and both display orders come in as that.
+ */
+function pageJumps(ctx: PageContext): { lineJumps?: VisioJump } {
+  if (ctx.jumpCode === 0) return {}
+  const on = ctx.jumpCode === 1 ? 'horizontal' : ctx.jumpCode === 2 ? 'vertical' : undefined
+  return { lineJumps: { style: jumpStyleOf(ctx.jumpStyle), ...(on ? { on } : {}) } }
+}
+
+/**
+ * A connector's own line jumps over the page's, from its ConLineJumpCode (0 as the page says,
+ * 1 never, 2 always, 3 the other one jumps, 4 neither) and ConLineJumpStyle (0 as the page).
+ */
+function jumpOf(ctx: PageContext, sheet: Sheet): { jump?: VisioJumpStyle | 'never' } {
+  const own = int(sheet.cell('ConLineJumpCode'), 0)
+  const style = int(sheet.cell('ConLineJumpStyle'), 0)
+  const hopping = ctx.jumpCode !== 0
+  if (own === 1 || own === 3 || own === 4) return hopping ? { jump: 'never' } : {}
+  if (own === 2) return { jump: jumpStyleOf(style || ctx.jumpStyle) }
+  // as the page says, in a style of its own
+  return hopping && style ? { jump: jumpStyleOf(style) } : {}
+}
+
 function connectorPath(
   ctx: PageContext,
   own: Transform,
@@ -817,6 +853,7 @@ async function walk(
         beginShapeId: glue?.begin ?? null,
         endShapeId: glue?.end ?? null,
         routing: routingOf(ctx, sheet, item, path.points, path.curved),
+        ...jumpOf(ctx, sheet),
         beginArrow: beginHead !== undefined,
         endArrow: endHead !== undefined,
         ...(beginHead ? { beginHead } : {}),
@@ -928,6 +965,9 @@ async function readPage(
     scale,
     heightIn,
     routeStyle: int(sheet.cell('RouteStyle'), 0),
+    // a page that names no line jumps has none, whatever Visio would set on a new page
+    jumpCode: int(sheet.cell('LineJumpCode'), 0),
+    jumpStyle: int(sheet.cell('LineJumpStyle'), 0),
     variationColor: variation('VariationColorIndex'),
     variationStyle: variation('VariationStyleIndex'),
     layers,
@@ -959,6 +999,7 @@ async function readPage(
     shapes: ctx.shapes,
     connectors: ctx.connectors,
     backgroundPageId: page.attrs.BackPage ?? null,
+    ...pageJumps(ctx),
   }
 }
 

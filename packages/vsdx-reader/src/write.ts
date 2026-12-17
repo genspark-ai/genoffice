@@ -10,6 +10,8 @@ import type {
   VisioRouting,
   VisioTextAlign,
   VisioTextVertical,
+  VisioJump,
+  VisioJumpStyle,
 } from './types'
 
 export interface VsdxDrawLine {
@@ -66,6 +68,8 @@ export interface VsdxDrawConnector {
   from?: string
   to?: string
   routing: VisioRouting
+  /** its own line jumps over the page's: never, or always in one style; as the page when absent */
+  jump?: VisioJumpStyle | 'never'
   beginArrow: boolean
   endArrow: boolean
   /** the head an arrow end is drawn with; open when absent */
@@ -81,6 +85,8 @@ export interface VsdxDrawPage {
   height: number
   /** back to front */
   items: (VsdxDrawShape | VsdxDrawConnector)[]
+  /** how the page's connectors hop the lines they cross; they cross them flat when absent */
+  lineJumps?: VisioJump
 }
 
 export interface WriteVsdxOptions {
@@ -94,6 +100,15 @@ const PKG_REL_NS = 'http://schemas.openxmlformats.org/package/2006/relationships
 const VISIO_REL = 'http://schemas.microsoft.com/visio/2010/relationships'
 const XML = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
 const PX_PER_INCH = 96
+
+// ConLineJumpStyle: 1 arc, 2 gap, 3 square, 4 two sides
+const JUMP_STYLE: Record<VisioJumpStyle, number> = { arc: 1, gap: 2, square: 3, sharp: 4 }
+
+// LineJumpCode for a page: 0 none, 1 horizontal lines, 2 vertical lines, 4 last displayed
+function jumpCodeOf(jumps: VisioJump | undefined): number {
+  if (!jumps) return 0
+  return jumps.on === 'horizontal' ? 1 : jumps.on === 'vertical' ? 2 : 4
+}
 
 const IMAGE_TYPES: Record<string, { extension: string; compression: string }> = {
   'image/png': { extension: 'png', compression: 'PNG' },
@@ -390,6 +405,15 @@ function connectorXml(page: PageBuild, connector: VsdxDrawConnector, glue: Pendi
           : []),
     ['FillPattern', 0],
     ...lineCells(connector.line),
+    // a connector's own line jumps over the page's: never, or always in its own style
+    ...(connector.jump === 'never'
+      ? ([['ConLineJumpCode', 1]] as Cells)
+      : connector.jump
+        ? ([
+            ['ConLineJumpCode', 2],
+            ['ConLineJumpStyle', JUMP_STYLE[connector.jump]],
+          ] as Cells)
+        : []),
     ['BeginArrow', connector.beginArrow ? ARROW_TYPE[connector.beginHead ?? 'open'] : 0],
     ['EndArrow', connector.endArrow ? ARROW_TYPE[connector.endHead ?? 'open'] : 0],
     ['BeginArrowSize', 2],
@@ -604,6 +628,10 @@ export async function writeVsdx(
           ['ShdwObliqueAngle', 0],
           ['ShdwScaleFactor', 1],
           ['DrawingResizeType', 1],
+          // the page's line jumps, written out so Visio's own default for a new page does not
+          // add jumps the page did not have
+          ['LineJumpCode', jumpCodeOf(source.lineJumps)],
+          ['LineJumpStyle', source.lineJumps ? JUMP_STYLE[source.lineJumps.style] : 0],
         ]) +
         `</PageSheet><Rel r:id="rId${index + 1}"/></Page>`,
     )
