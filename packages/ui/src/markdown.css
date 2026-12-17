@@ -37,3 +37,12 @@
   font-size: inherit;
   white-space: pre;
 }
+.ai-md-math-display {
+  display: block;
+  margin: 0 0 16px;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+.ai-md-math-display .katex-display {
+  margin: 0;
+}
