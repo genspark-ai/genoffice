@@ -1727,9 +1727,7 @@ export function wireChartEditing(
     if (JSON.stringify(next) === JSON.stringify(model)) return
     const pos = getPos()
     if (typeof pos !== 'number') return
-    view.dispatch(
-      view.state.tr.setNodeMarkup(pos, undefined, { ...current.attrs, chartDisplay: next }),
-    )
+    view.dispatch(view.state.tr.setNodeAttribute(pos, 'chartDisplay', next))
   }
   for (const target of targets) target.addEventListener('keydown', preventProtectedLineBreak)
   window.addEventListener('ai-docs-commit-tables', commit)

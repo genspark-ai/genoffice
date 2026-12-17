@@ -211,6 +211,7 @@ import {
 } from './word-count'
 import { CommentsPanel } from './components/CommentsPanel'
 import { EquationModal } from './components/EquationModal'
+import type { MathEditTarget } from './editor/equation'
 import { HeaderFooterArea } from './components/HeaderFooterArea'
 import { PageFootnotes, PageEndnotes } from './components/PageNoteAreas'
 import type { NoteKind } from './note-format'
@@ -1400,11 +1401,7 @@ export function App({
   const [showTableModal, setShowTableModal] = useState(false)
   const [showZoomDialog, setShowZoomDialog] = useState(false)
   const [showEquationModal, setShowEquationModal] = useState(false)
-  const [eqEditTarget, setEqEditTarget] = useState<{
-    pos: number
-    latex: string
-    kind: 'inline' | 'block'
-  } | null>(null)
+  const [eqEditTarget, setEqEditTarget] = useState<MathEditTarget | null>(null)
   const [ctxMenu, setCtxMenu] = useState<ContextMenuState | null>(null)
   const ctxSeq = useRef(0)
   useEffect(() => {
@@ -7580,9 +7577,8 @@ export function App({
   // double-click an inline equation / click an equation block's edit button (ones with LaTeX source) → reopen the equation dialog for editing
   useEffect(() => {
     const handler = (e: Event) => {
-      const detail = (e as CustomEvent<{ pos: number; latex: string; kind?: 'inline' | 'block' }>)
-        .detail
-      if (editor && doc && detail) setEqEditTarget({ kind: 'inline', ...detail })
+      const detail = (e as CustomEvent<MathEditTarget>).detail
+      if (editor && doc && detail) setEqEditTarget(detail)
     }
     window.addEventListener('ai-docs-edit-inline-math', handler)
     return () => window.removeEventListener('ai-docs-edit-inline-math', handler)

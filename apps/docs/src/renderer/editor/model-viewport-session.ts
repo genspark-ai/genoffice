@@ -40,6 +40,7 @@ import {
 } from './toc-refresh'
 import { locateModelViewportTarget } from './model-viewport-navigation'
 import { COMMIT_GEOMETRY } from './geometry-edit'
+import type { FloatingPicturePaper, ImageParagraphAnchor } from './extensions'
 import { tableGridEdit, type TableGridEdit } from './table-sizing'
 import { changesOnlyTableGeometry } from './viewport-editing'
 import { installViewportPointerSelection } from './viewport-pointer-selection'
@@ -538,6 +539,49 @@ export function startModelViewport(
     return stop
   }
 
+  function picturePaperAt(top: number): FloatingPicturePaper | undefined {
+    const current = result
+    if (!current || current.layout.document !== owner.read().state.doc) return
+    const rect = canvas.getBoundingClientRect()
+    const scale = canvas.offsetWidth ? rect.width / canvas.offsetWidth : 1
+    if (scale <= 0) return
+    const offset = (top - rect.top) / scale
+    const index = current.pages.findIndex((page) => offset < page.top + page.height)
+    const page = current.pages[index]
+    const cut = page && current.layout.cuts[page.cutIndex]
+    if (!page || !cut || cut.blank) return
+    const margins = pageMargins(page.section, cut.pageNo, options.mirrorMargins)
+    const left = rect.left + page.left * scale
+    const paperTop = rect.top + page.top * scale
+    const paperBottom = paperTop + page.height * scale
+    return {
+      index,
+      left,
+      paperTop,
+      paperBottom,
+      marginLeft: left + (margins.left / 15) * scale,
+      marginTop: paperTop + (page.section.marginTop / 15) * scale,
+      bodyTop: paperTop + effectiveTopPx(page.section, cut.hf.headerPx) * scale,
+      bodyBottom: paperBottom - effectiveBottomPx(page.section, cut.hf.footerPx) * scale,
+    }
+  }
+
+  function pictureAnchorsOnPaper(index: number): ImageParagraphAnchor[] {
+    const surface = mounts.get(index)?.surface
+    const view = surface?.view
+    const anchors: ImageParagraphAnchor[] = []
+    if (!surface || !view) return anchors
+    view.state.doc.forEach((node, local) => {
+      if (!node.isTextblock) return
+      const pos = surface.toSource(local)
+      const dom = view.nodeDOM(local)
+      if (pos !== undefined && dom instanceof HTMLElement) {
+        anchors.push({ pos, node, dom, rect: dom.getBoundingClientRect() })
+      }
+    })
+    return anchors
+  }
+
   function createMount(index: number, inert = false): PageMount {
     const root = host.ownerDocument.createElement('div')
     root.inert = inert
@@ -571,6 +615,11 @@ export function startModelViewport(
         }
       },
       tableHandles: { container: canvas, startMove: startTableMove },
+      objectDrag: {
+        dispatch: (transaction) => owner.dispatch(transaction),
+        paperAt: picturePaperAt,
+        anchorsOnPaper: pictureAnchorsOnPaper,
+      },
       readSource: () => owner.read(),
       dispatch: (tr) => {
         const previous = dispatching

@@ -29,7 +29,12 @@ import { bufferStreamingText } from './streaming-tail-guard'
 import { isPhasedContentPending } from '../phased-content'
 import { aiQueueAnchorsKey } from './ai-queue-anchors'
 import { fitFormattingMarks, formattingMarksPluginKey } from './formatting-marks'
-import { inlinePictureResizePlugin, protectedBoxPlugins, tableGridBorderPx } from './extensions'
+import {
+  inlinePictureResizePlugin,
+  protectedBoxPlugins,
+  tableGridBorderPx,
+  type FloatingObjectDragDocument,
+} from './extensions'
 import { tableBorderHover, tableColumnResize } from './table-border-hover'
 import { tableColumnDrag } from './table-column-drag'
 import { tableHandlePlugin } from './table-handle'
@@ -106,6 +111,7 @@ export interface ViewportSurfaceOptions {
   selectionBand?(): SelectionBand | null
   nodeViews?: EditorProps['nodeViews']
   tableHandles?: { container: HTMLElement; startMove(position: number): (() => void) | undefined }
+  objectDrag?: Pick<FloatingObjectDragDocument, 'dispatch' | 'paperAt' | 'anchorsOnPaper'>
   /** Decorations use viewport-local positions. */
   decorations?: (source: EditorState, editing: EditingViewport) => readonly Decoration[]
 }
@@ -463,7 +469,14 @@ export function createViewportSurface(
         ]
       : []),
     ...(nodes.docInlineImage ? [inlinePictureResizePlugin()] : []),
-    ...(nodes.docProtected ? protectedBoxPlugins() : []),
+    ...(nodes.docProtected
+      ? protectedBoxPlugins({
+          ...options.objectDrag,
+          readState: () => options.readSource().state,
+          dispatch: options.objectDrag?.dispatch ?? options.dispatch,
+          toSource: (position) => activeMap()?.toSource(position),
+        })
+      : []),
   ]
   const tableHandles = options.tableHandles
   if (tableHandles && nodes.docTable) {

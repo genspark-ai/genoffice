@@ -1,6 +1,15 @@
 import { latexToOmml, mathParagraphXml, mathTokensOf, ommlToMathML } from '@genoffice/docx-engine'
 import { t } from '../i18n/locale'
+import type { EditorView } from '@tiptap/pm/view'
 import type { PmNode } from './convert'
+
+/** The equation belongs to the view that supplied its current position. */
+export interface MathEditTarget {
+  view: EditorView
+  getPos(): number | undefined
+  latex: string
+  kind: 'inline' | 'block'
+}
 
 /**
  * Protected display-equation block built from LaTeX (throws on syntax outside

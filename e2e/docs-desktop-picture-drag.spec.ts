@@ -1,0 +1,68 @@
+import { expect, test } from '@playwright/test'
+import { readFile, writeFile } from 'node:fs/promises'
+import JSZip from 'jszip'
+import { buildLaterPagePicturesDocx } from '../packages/docx-engine/tests/helpers/build-docx'
+import { closeAndSaveVideo, launchShell, waitForPageWithUrl } from './helpers'
+
+for (const pictureNumber of [2, 1]) {
+  test(`desktop drag moves only picture ${pictureNumber} on a later page`, async () => {
+    const file = test.info().outputPath('pictures.docx')
+    await writeFile(file, await buildLaterPagePicturesDocx())
+    const videoDir = `desktop-picture-drag-${pictureNumber}`
+    const launched = await launchShell({ openFile: file, onboardingSeen: true, videoDir })
+    try {
+      const page = await waitForPageWithUrl(launched.app, '://docs/')
+      const viewport = page.locator('[data-model-viewport]')
+      await expect(viewport).toHaveAttribute('aria-busy', 'false')
+      const scroller = page.locator('.editor-scroll')
+      const firstPage = viewport.locator('.doc-page').first()
+      const firstPageHeight = (await firstPage.boundingBox())!.height
+      await scroller.evaluate((element, offset) => {
+        element.scrollTop = offset
+      }, firstPageHeight)
+
+      const pictures = viewport.locator('.doc-protected-image')
+      await expect(pictures).toHaveCount(2)
+      const target = pictures.nth(pictureNumber - 1)
+      const other = pictures.nth(2 - pictureNumber)
+      const image = target.locator('img.doc-protected-img')
+      await image.scrollIntoViewIfNeeded()
+      await expect(image).toBeInViewport({ ratio: 0.9 })
+      const scrollTop = await scroller.evaluate((element) => element.scrollTop)
+      expect(scrollTop).toBeGreaterThan(firstPageHeight / 2)
+
+      const start = (await image.boundingBox())!
+      const x = start.x + start.width / 2
+      const y = start.y + start.height / 2
+      await page.mouse.move(x, y)
+      await page.mouse.down()
+      await page.mouse.move(x + 40, y + 18, { steps: 8 })
+      const beforeRelease = (await image.boundingBox())!
+      await page.mouse.up()
+
+      await expect(target).toHaveClass(/ProseMirror-selectednode/)
+      await expect(other).not.toHaveClass(/ProseMirror-selectednode/)
+      await expect(target).toHaveClass(/img-wrap-topBottom/)
+      await expect(viewport).toHaveAttribute('aria-busy', 'false')
+      const landed = (await image.boundingBox())!
+      expect(Math.abs(landed.x - start.x - 40)).toBeLessThanOrEqual(4)
+      expect(Math.abs(landed.y - start.y - 18)).toBeLessThanOrEqual(4)
+      expect(Math.abs(landed.x - beforeRelease.x)).toBeLessThanOrEqual(3)
+      expect(Math.abs(landed.y - beforeRelease.y)).toBeLessThanOrEqual(3)
+      const after = await scroller.evaluate((element) => element.scrollTop)
+      expect(Math.abs(after - scrollTop)).toBeLessThanOrEqual(2)
+
+      await page.evaluate(() =>
+        (window as unknown as { __aidocs: { save(): Promise<void> } }).__aidocs.save(),
+      )
+      const archive = await JSZip.loadAsync(await readFile(file))
+      const xml = await archive.file('word/document.xml')!.async('string')
+      const persistedPictures = [...xml.matchAll(/<wp:(anchor|inline)\b/g)].map((match) => match[1])
+      expect(persistedPictures).toEqual(
+        pictureNumber === 1 ? ['anchor', 'inline'] : ['inline', 'anchor'],
+      )
+    } finally {
+      await closeAndSaveVideo(launched, videoDir)
+    }
+  })
+}

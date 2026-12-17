@@ -936,7 +936,7 @@ export const DocInlineMath = Node.create({
     return ['span', inlineMathDomAttrs(node), String(node.attrs.text ?? '')]
   },
   addNodeView() {
-    return ({ node, getPos }) => {
+    return ({ node, getPos, view }) => {
       let currentNode = node
       const dom = document.createElement('span')
       const render = () => {
@@ -951,11 +951,10 @@ export const DocInlineMath = Node.create({
       dom.addEventListener('dblclick', () => {
         // only editor-created formulas carry LaTeX and can be re-edited
         const latex = currentNode.attrs.latex
-        const pos = (getPos as () => number | undefined)()
-        if (latex && typeof pos === 'number') {
+        if (latex && view.editable && getPos() !== undefined) {
           window.dispatchEvent(
             new CustomEvent('ai-docs-edit-inline-math', {
-              detail: { pos, latex: String(latex), kind: 'inline' },
+              detail: { view, getPos, latex: String(latex), kind: 'inline' },
             }),
           )
         }
@@ -3513,7 +3512,7 @@ export const DocNestedTable = Node.create({
   // in-place cell editing: contenteditable island; on blur the text is committed back to the model attribute
   // (saving goes through the outer table's nested-text surgical patch; cells that themselves contain nested tables stay non-editable)
   addNodeView() {
-    return ({ node, editor, getPos }) => {
+    return ({ node, editor, getPos, view }) => {
       let currentNode = node
       const dom = document.createElement('div')
       dom.className = 'doc-nested-table'
@@ -3587,9 +3586,8 @@ export const DocNestedTable = Node.create({
         if (!changed) return
         const pos = getPos()
         if (typeof pos !== 'number') return
-        editor.view.dispatch(
-          editor.view.state.tr.setNodeMarkup(pos, undefined, { model: { ...model, rows } }),
-        )
+        if (view.isDestroyed || !view.editable) return
+        view.dispatch(view.state.tr.setNodeAttribute(pos, 'model', { ...model, rows }))
       }
 
       const onFocusOut = (e: Event) => {
@@ -4077,25 +4075,25 @@ export const DocProtected = Node.create({
     return protectedDomSpec(node) as never
   },
   addNodeView() {
-    return ({ node, editor, getPos }) => {
+    return ({ node, editor, getPos, view }) => {
       let currentNode = node
       const dom = buildProtectedDom(currentNode)
       const getNode = () => currentNode
       const pos = getPos as () => number | undefined
-      const textboxes = mountTextboxEditors(dom, getNode, pos, editor.view, editor)
-      const table = wireTableEditing(dom, getNode, pos, editor.view)
-      const field = wireFieldEditing(dom, getNode, pos, editor.view)
-      const formula = wireFormulaEditing(dom, getNode, pos, editor.view)
-      const chart = wireChartEditing(dom, getNode, pos, editor.view)
+      const textboxes = mountTextboxEditors(dom, getNode, pos, view, editor)
+      const table = wireTableEditing(dom, getNode, pos, view)
+      const field = wireFieldEditing(dom, getNode, pos, view)
+      const formula = wireFormulaEditing(dom, getNode, pos, view)
+      const chart = wireChartEditing(dom, getNode, pos, view)
       drawChartSvg(dom, currentNode.attrs.chartDisplay as ChartDisplay | null)
       const cleanups = [
         wireProtectedInteractionMode(
           dom,
           pos,
-          editor.view,
+          view,
           textboxes ?? table ?? field ?? formula ?? chart,
         ),
-        wireFormulaLatexEdit(dom, getNode, pos),
+        wireFormulaLatexEdit(dom, getNode, pos, view),
         table?.cleanup,
         field?.cleanup,
         formula?.cleanup,
@@ -4153,7 +4151,7 @@ export const DocProtected = Node.create({
     }
   },
   addProseMirrorPlugins() {
-    return [...protectedBoxPlugins(), floatingObjectDragPlugin(), selectedBoxPlugin()]
+    return protectedBoxPlugins()
   },
 })
 
@@ -4850,8 +4848,12 @@ function protectedDomSpec(node: PmNode): DomSpec {
         // its height (Word: logo above its anchor line must not push)
         if (ty < 0) imgWrapTransform = `margin-top:${ty.toFixed(1)}px`
         else if (ty > 0) {
-          wrapperCss.push(`margin-top:${ty.toFixed(1)}px`)
-          if (imageWrap !== 'topBottom') {
+          if (imageWrap === 'topBottom') {
+            // The space belongs to the picture's paragraph. A collapsible
+            // margin disappears when the paragraph opens a page.
+            wrapperCss.push(`padding-top:${ty.toFixed(1)}px`)
+          } else {
+            wrapperCss.push(`margin-top:${ty.toFixed(1)}px`)
             wrapperCss.push(`shape-outside:inset(${ty.toFixed(1)}px 0 0 0)`)
             // pagination measures the anchor slot, not the painted top: a
             // picture placed low on its anchor's page must not read as a
@@ -5428,9 +5430,7 @@ function wireTableEditing(
     if (!changed) return
     const pos = getPos()
     if (typeof pos !== 'number') return
-    view.dispatch(
-      view.state.tr.setNodeMarkup(pos, undefined, { ...current.attrs, table: { ...model, rows } }),
-    )
+    view.dispatch(view.state.tr.setNodeAttribute(pos, 'table', { ...model, rows }))
   }
 
   dom.addEventListener('focusout', (e) => {
@@ -5502,9 +5502,7 @@ function wireFieldEditing(
     if (JSON.stringify(next) === JSON.stringify(currentField)) return
     const pos = getPos()
     if (typeof pos !== 'number') return
-    view.dispatch(
-      view.state.tr.setNodeMarkup(pos, undefined, { ...current.attrs, fieldDisplay: next }),
-    )
+    view.dispatch(view.state.tr.setNodeAttribute(pos, 'fieldDisplay', next))
   }
   for (const target of targets) target.addEventListener('keydown', preventProtectedLineBreak)
   dom.addEventListener('input', markDirty)
@@ -5525,6 +5523,7 @@ function wireFormulaLatexEdit(
   dom: HTMLElement,
   getNode: () => PmNode,
   getPos: () => number | undefined,
+  view: EditorView,
 ): (() => void) | null {
   const formula = getNode().attrs.formulaDisplay as FormulaDisplay | null
   if (!formula?.latex) return null
@@ -5541,12 +5540,11 @@ function wireFormulaLatexEdit(
   button.addEventListener('click', (e) => {
     e.preventDefault()
     e.stopPropagation()
-    const pos = getPos()
     const latex = (getNode().attrs.formulaDisplay as FormulaDisplay | null)?.latex
-    if (typeof pos === 'number' && latex) {
+    if (view.editable && getPos() !== undefined && latex) {
       window.dispatchEvent(
         new CustomEvent('ai-docs-edit-inline-math', {
-          detail: { pos, latex, kind: 'block' },
+          detail: { view, getPos, latex, kind: 'block' },
         }),
       )
     }
@@ -5591,11 +5589,10 @@ function wireFormulaEditing(
     const nextFormula: FormulaDisplay = omml
       ? { tokens, omml, mathml: ommlToMathML(omml) }
       : { tokens }
-    const attrs: Record<string, unknown> = { ...current.attrs, formulaDisplay: nextFormula }
-    if (current.attrs.genXml) {
-      attrs.genXml = patchMathTokens(String(current.attrs.genXml), tokens)
-    }
-    view.dispatch(view.state.tr.setNodeMarkup(pos, undefined, attrs))
+    const tr = view.state.tr.setNodeAttribute(pos, 'formulaDisplay', nextFormula)
+    if (current.attrs.genXml)
+      tr.setNodeAttribute(pos, 'genXml', patchMathTokens(String(current.attrs.genXml), tokens))
+    view.dispatch(tr)
   }
   for (const target of targets) target.addEventListener('keydown', preventProtectedLineBreak)
   dom.addEventListener('input', markDirty)
@@ -5836,9 +5833,7 @@ function mountTextboxEditors(
     const pos = getPos()
     if (typeof pos !== 'number') return
     knownBoxes = next
-    view.dispatch(
-      view.state.tr.setNodeMarkup(pos, undefined, { ...current.attrs, textboxes: next }),
-    )
+    view.dispatch(view.state.tr.setNodeAttribute(pos, 'textboxes', next))
   }
 
   /** external model change (undo of a commit, AI edit): re-feed the sub-editors */
@@ -6290,8 +6285,30 @@ function floatingRunPicturePlugin(): Plugin {
   })
 }
 
-export function protectedBoxPlugins(): Plugin[] {
-  return [drawingChildInteraction(), imageResizePlugin(), shapeRotatePlugin()]
+/** The visible page computes a gesture. Whole-block moves use document positions. */
+export interface FloatingObjectDragDocument {
+  readState(): EditorState
+  dispatch(transaction: Transaction): void
+  toSource(position: number): number | undefined
+  paperAt?(top: number): FloatingPicturePaper | undefined
+  anchorsOnPaper?(index: number): ImageParagraphAnchor[]
+}
+
+export interface FloatingPicturePaper extends ImageDropPage {
+  index: number
+  left: number
+  marginLeft: number
+  marginTop: number
+}
+
+export function protectedBoxPlugins(document?: FloatingObjectDragDocument): Plugin[] {
+  return [
+    drawingChildInteraction(),
+    imageResizePlugin(),
+    shapeRotatePlugin(),
+    floatingObjectDragPlugin(document),
+    selectedBoxPlugin(),
+  ]
 }
 
 function imageResizePlugin(): Plugin {
@@ -7015,12 +7032,12 @@ function pictureParagraphOrigin(
   })
 }
 
-function floatingObjectDragPlugin(): Plugin {
+function floatingObjectDragPlugin(dragDocument?: FloatingObjectDragDocument): Plugin {
   return new Plugin({
     props: {
       handleDOMEvents: {
         mousedown: (view, event) => {
-          if (event.button !== 0) return false
+          if (!view.editable || event.button !== 0) return false
           const target = event.target as HTMLElement | null
           if (!target) return false
           // Activate on the move handle of an image block, anywhere on the
@@ -7086,7 +7103,8 @@ function floatingObjectDragPlugin(): Plugin {
 
           const zoom = displayedCanvasScale(wrapper.closest<HTMLElement>('.doc-zoom'))
           const { scroller, scrollOffset } = captureDragScroll(wrapper)
-          const dragDocument = view.state.doc
+          const localDocument = view.state.doc
+          const sourceDocument = dragDocument?.readState().doc ?? localDocument
           const startX = event.clientX
           const startY = event.clientY
           // Start position of the picture in its offset space (px). When the
@@ -7193,6 +7211,7 @@ function floatingObjectDragPlugin(): Plugin {
           const anchorMarkerLeft = anchorMarker?.style.left ?? ''
 
           let sourcePage: ReturnType<typeof dragPaperAt>
+          let modelPaper: FloatingPicturePaper | undefined
           let fixedPage: ReturnType<typeof pictureDragPage>
           let sourceScroll = { x: 0, y: 0 }
           const onOriginalPage = (top: number) =>
@@ -7206,7 +7225,7 @@ function floatingObjectDragPlugin(): Plugin {
           const paintDrag = () => {
             if (
               view.isDestroyed ||
-              view.state.doc !== dragDocument ||
+              view.state.doc !== localDocument ||
               !view.dom.contains(wrapper)
             ) {
               return cancel()
@@ -7217,6 +7236,7 @@ function floatingObjectDragPlugin(): Plugin {
             const scroll = scrollOffset()
             if (!dragging && isImage) {
               sourceScroll = scroll
+              modelPaper = dragDocument?.paperAt?.(startVisualRect.top - scroll.y)
               sourcePage = dragPaperAt(view.dom, startVisualRect.top - scroll.y, zoom)
               fixedPage = pictureDragPage(sourcePage, node.attrs)
             }
@@ -7270,7 +7290,8 @@ function floatingObjectDragPlugin(): Plugin {
             if (
               !dragging ||
               view.isDestroyed ||
-              view.state.doc !== dragDocument ||
+              !view.editable ||
+              view.state.doc !== localDocument ||
               !view.dom.contains(wrapper)
             ) {
               return
@@ -7285,8 +7306,84 @@ function floatingObjectDragPlugin(): Plugin {
             const newX = Math.round((startPxX + dx) * EMU_PER_PX)
             const dropLeft = startVisualRect.left + rawDx
             let dropTop = startVisualRect.top + rawDy
-            const currentNode = view.state.doc.nodeAt(pos)
-            if (!currentNode) return
+            const state = dragDocument?.readState() ?? view.state
+            if (state.doc !== sourceDocument) return
+            const position = dragDocument ? dragDocument.toSource(pos) : pos
+            if (position === undefined) return
+            const currentNode = state.doc.nodeAt(position)
+            if (!currentNode?.eq(node)) return
+            const dispatch = dragDocument ? dragDocument.dispatch : view.dispatch
+            if (isImage && modelPaper && dragDocument?.paperAt) {
+              const paper = dragDocument.paperAt(dropTop)
+              if (!paper) return
+              const movingToAnotherPaper = paper.index !== modelPaper.index
+              const mayReanchor =
+                !anchorLocked &&
+                !currentNode.attrs.blockRevision &&
+                Number(currentNode.attrs.imageRotDeg ?? 0) === 0
+              const target = movingToAnotherPaper && mayReanchor ? paper : modelPaper
+              // A floating object cannot outgrow the paper under its anchor.
+              const wasInline = !wrapMode
+              const nextWrap = wrapMode ?? 'topBottom'
+              const horizontal = currentNode.attrs.imageRelH ?? (wasInline ? 'page' : 'column')
+              const vertical = currentNode.attrs.imageRelV ?? 'paragraph'
+              const xOrigin =
+                horizontal === 'page'
+                  ? target.left
+                  : horizontal === 'margin' || target.index !== modelPaper.index
+                    ? target.marginLeft
+                    : wrapperStartRect.left - scroll.x
+              const anchors =
+                target.index !== modelPaper.index
+                  ? (dragDocument.anchorsOnPaper?.(target.index) ?? [])
+                  : []
+              const landing = placeImageDrop(
+                anchors,
+                dropLeft,
+                dropTop,
+                startVisualRect.height,
+                [target],
+                zoom,
+              )
+              const anchor = landing.anchor
+              if (target.index !== modelPaper.index && !anchor) return
+              const afterOpener = anchor?.node.attrs.pageBreakBefore === true
+              const yOrigin =
+                vertical === 'page'
+                  ? target.paperTop
+                  : vertical === 'margin'
+                    ? target.marginTop
+                    : anchor
+                      ? afterOpener
+                        ? anchor.rect.bottom
+                        : anchor.rect.top
+                      : wrapperStartRect.top - scroll.y
+              const attrs = {
+                ...currentNode.attrs,
+                imageWrap: nextWrap,
+                imageRelH: horizontal,
+                imageRelV: vertical,
+                ...standalonePictureOffsetPatch(
+                  Math.round(((dropLeft - xOrigin) / zoom) * EMU_PER_PX),
+                  Math.round(((landing.top - yOrigin) / zoom) * EMU_PER_PX),
+                ),
+              }
+              const tr = state.tr
+              if (anchor) {
+                tr.delete(position, position + currentNode.nodeSize)
+                const insert = tr.mapping.map(anchor.pos + (afterOpener ? anchor.node.nodeSize : 0))
+                tr.insert(
+                  insert,
+                  currentNode.type.create(attrs, currentNode.content, currentNode.marks),
+                )
+                tr.setSelection(NodeSelection.create(tr.doc, insert))
+              } else {
+                tr.setNodeMarkup(position, undefined, attrs)
+                tr.setSelection(NodeSelection.create(tr.doc, position))
+              }
+              dispatch(tr.setMeta(COMMIT_GEOMETRY, true))
+              return
+            }
             if (isImage && fixedPage && onOriginalPage(dropTop + scroll.y - sourceScroll.y)) {
               // The same positioning patch as setImagePosition. Moving on the
               // anchor's page does not change the anchor, bases or wrap side.
@@ -7298,9 +7395,9 @@ function floatingObjectDragPlugin(): Plugin {
               const y = Math.round(
                 ((dropTop + scroll.y - sourceScroll.y - fixedPage.yOrigin) / zoom) * EMU_PER_PX,
               )
-              view.dispatch(
-                view.state.tr
-                  .setNodeMarkup(pos, undefined, {
+              dispatch(
+                state.tr
+                  .setNodeMarkup(position, undefined, {
                     ...currentNode.attrs,
                     ...standalonePictureOffsetPatch(x, y),
                   })
@@ -7373,9 +7470,9 @@ function floatingObjectDragPlugin(): Plugin {
                     },
                   ]
                 : currentNode.attrs.textboxes
-              view.dispatch(
-                view.state.tr
-                  .setNodeMarkup(pos, undefined, {
+              dispatch(
+                state.tr
+                  .setNodeMarkup(position, undefined, {
                     ...currentNode.attrs,
                     textboxes: shapeBoxes,
                     imageWrap:
@@ -7451,18 +7548,25 @@ function floatingObjectDragPlugin(): Plugin {
                     )
                   }
                 }
-                const tr = view.state.tr.delete(pos, pos + currentNode.nodeSize)
+                const anchor = dragDocument
+                  ? dragDocument.toSource(paragraphAnchor.pos)
+                  : paragraphAnchor.pos
+                if (anchor === undefined) return
+                const tr = state.tr.delete(position, position + currentNode.nodeSize)
                 const insertPos = tr.mapping.map(
-                  paragraphAnchor.pos + (afterOpener ? paragraphAnchor.node.nodeSize : 0),
+                  anchor + (afterOpener ? paragraphAnchor.node.nodeSize : 0),
                 )
                 tr.insert(insertPos, movedNode)
                 tr.setSelection(NodeSelection.create(tr.doc, insertPos))
-                if (crossPage) tr.setMeta(COMMIT_GEOMETRY, crossPage)
-                view.dispatch(tr)
-                if (!crossPage) settleDroppedImage(view, insertPos, dropLeft, dropTop, zoom)
+                if (crossPage || dragDocument) tr.setMeta(COMMIT_GEOMETRY, crossPage ?? true)
+                dispatch(tr)
+                if (!crossPage && !dragDocument)
+                  settleDroppedImage(view, insertPos, dropLeft, dropTop, zoom)
               } else {
-                view.dispatch(view.state.tr.setNodeMarkup(pos, undefined, attrs))
-                settleDroppedImage(view, pos, dropLeft, dropTop, zoom)
+                const tr = state.tr.setNodeMarkup(position, undefined, attrs)
+                if (dragDocument) tr.setMeta(COMMIT_GEOMETRY, true)
+                dispatch(tr)
+                if (!dragDocument) settleDroppedImage(view, pos, dropLeft, dropTop, zoom)
               }
             }
           }

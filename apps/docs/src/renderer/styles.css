@@ -8753,7 +8753,7 @@ body.docs-run-pic-dragging .doc-run-pic-frame {
 }
 
 .ProseMirror-focused .doc-protected[data-doc-protected='image'].ProseMirror-selectednode {
-  border-color: transparent;
+  border: 0;
   outline: none;
   background: none;
 }

@@ -42,6 +42,38 @@ to make a candidate pass. An intentional change requires a separate protocol
 or fixture version and an overlap comparison. Use copies for edit, save and
 export. Keep raw run evidence outside the tracked fixture directory.
 
+## Functional acceptance for layout changes
+
+Run the functional regression suites on the reference revision and the
+candidate before using the timing results for acceptance. Use the same
+document fixtures, actions and assertions for both runs.
+
+Build each revision with `npm run build:all` and `npm run build:sdk`, then run:
+
+```sh
+npm run test:e2e -- e2e/docs-*.spec.ts
+npm run test:sdk:browser
+npm run test:sdk:electron
+```
+
+- Run `npm run test:e2e -- e2e/docs-truths.spec.ts` on macOS. The Linux
+  workflow skips these font-dependent rendered Word fixtures. Record pass,
+  failure and skip counts by suite and platform. A required case that did
+  not execute, or could not read the actual layout, blocks acceptance.
+- Cover the desktop editor, the supported SDK hosts and the MCP operations
+  affected by the change. Use the [Qt integration tests](../../apps/docs/sdk/README.md#qt-integration)
+  for the native Qt host. Exercise the native body and paginated body when both
+  can handle the document. Assert that the intended editing path is active in
+  each test before performing the action.
+- Test each affected editing action on the opening page and after scrolling.
+  Assert the target object, destination, viewport and saved document where
+  the action changes them.
+- For each defect found in a real document, reproduce the interaction with a
+  fictional fixture and add it to the existing end-to-end suites. Run the
+  case against the affected revision to verify that it detects the defect.
+- Keep the full desktop and SDK regression results with the performance
+  comparison. A failing functional assertion blocks acceptance.
+
 ## Run the reference benchmark
 
 From the repository root, with dependencies installed and Playwright Chromium

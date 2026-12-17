@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react'
 import type { Editor } from '@tiptap/core'
 import { latexToOmml, ommlToMathML } from '@genoffice/docx-engine'
 import { t, useI18n, type StringKey } from '../i18n/locale'
-import { equationBlockJson, inlineEquationNodeJson } from '../editor/equation'
+import { equationBlockJson, inlineEquationNodeJson, type MathEditTarget } from '../editor/equation'
 import { useModalKeys } from './modal-keys'
 
 /** Built-in equation library (the common preset set for the "Insert Equation" dropdown) */
@@ -54,13 +54,6 @@ export function insertInlineEquationFromLatex(editor: Editor, latex: string): vo
   editor.chain().focus().insertContent(inlineEquationNodeJson(latex)).run()
 }
 
-/** Equation re-edit target (inline = inline node; block = standalone protected equation block) */
-export interface MathEditTarget {
-  pos: number
-  latex: string
-  kind: 'inline' | 'block'
-}
-
 /** MathML preview (returns null with an error message when the LaTeX is invalid) */
 function previewOf(latex: string): { mathml: string } | { error: string } | null {
   if (!latex.trim()) return null
@@ -94,17 +87,22 @@ export function EquationModal({
   const insert = () => {
     if (!canInsert || !editor.isEditable) return
     if (editTarget) {
-      const node = editor.state.doc.nodeAt(editTarget.pos)
-      if (editTarget.kind === 'inline' && node?.type.name === 'docInlineMath') {
-        const next = inlineEquationNodeJson(latex)
-        editor.view.dispatch(editor.state.tr.setNodeMarkup(editTarget.pos, undefined, next.attrs))
-      } else if (editTarget.kind === 'block' && node?.type.name === 'docProtected') {
-        // rebuilt from LaTeX: the block loses its original anchor and saves as
-        // freshly generated OMML (that is the point of a full re-edit)
-        const next = editor.schema.nodeFromJSON(equationBlockJson(latex))
-        editor.view.dispatch(
-          editor.state.tr.replaceWith(editTarget.pos, editTarget.pos + node.nodeSize, next),
-        )
+      const { view, getPos, kind } = editTarget
+      const pos = view.isDestroyed ? undefined : getPos()
+      if (pos !== undefined && view.editable) {
+        const { state } = view
+        const current = state.doc.nodeAt(pos)
+        const type = kind === 'inline' ? 'docInlineMath' : 'docProtected'
+        const currentLatex =
+          kind === 'inline' ? current?.attrs.latex : current?.attrs.formulaDisplay?.latex
+        if (current?.type.name === type && currentLatex === editTarget.latex) {
+          const json = kind === 'inline' ? inlineEquationNodeJson(latex) : equationBlockJson(latex)
+          const next = state.schema.nodeFromJSON(json)
+          const tr = state.tr
+          for (const [key, value] of Object.entries(next.attrs))
+            if (value !== current.attrs[key]) tr.setNodeAttribute(pos, key, value)
+          if (tr.docChanged) view.dispatch(tr)
+        }
       }
     } else if (inline) {
       insertInlineEquationFromLatex(editor, latex)
