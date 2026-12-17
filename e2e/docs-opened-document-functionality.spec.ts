@@ -3,6 +3,7 @@ import type { Editor } from '@tiptap/core'
 import { copyFile, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import JSZip from 'jszip'
+import { PNG } from 'pngjs'
 import {
   buildDocx,
   buildLaterPagePicturesDocx,
@@ -183,6 +184,92 @@ for (const scenario of [
           .locator('p')
           .filter({ has: page.locator('img.doc-inline-img') }),
       ).toHaveText('Fictional chart caption')
+    })
+  })
+}
+
+for (const fullWidth of [false, true]) {
+  test(`the insertion point after a ${fullWidth ? 'column-width' : 'small'} picture is visible and follows text flow`, async () => {
+    const pictureWidth = fullWidth ? (11906 - 3600) * 635 : 609600
+    const pictureHeight = (fullWidth ? 800 : 48) * 9525
+    const bytes = await buildDocx({
+      withImage: true,
+      bodyXml: IMAGE_PARAGRAPH_XML.replace(
+        'cx="914400" cy="914400"',
+        `cx="${pictureWidth}" cy="${pictureHeight}"`,
+      ),
+      sectPrXml:
+        '<w:sectPr><w:pgSz w:w="11906" w:h="16838"/>' +
+        '<w:pgMar w:top="1440" w:right="1800" w:bottom="1440" w:left="1800"/></w:sectPr>',
+    })
+    await openDocument(bytes, async (page, file) => {
+      const image = body(page).locator('.doc-inline-pic img:visible')
+      const paragraph = body(page).locator('p:has(.doc-inline-pic img:visible)')
+      await expect(image).toBeInViewport({ ratio: fullWidth ? 0.4 : 1 })
+      await page.bringToFront()
+      const picture = (await image.boundingBox())!
+      const scroller = (await body(page).boundingBox())!
+      await page.mouse.click(
+        picture.x + picture.width + 16,
+        Math.min(picture.y + picture.height / 2, scroller.y + scroller.height - 20),
+      )
+      await expect
+        .poll(() =>
+          page.evaluate(() => {
+            const { selection } = (window as DocsWindow).__aidocs.editor.state
+            return selection.empty && selection.$head.nodeBefore?.type.name === 'docInlineImage'
+          }),
+        )
+        .toBe(true)
+
+      const current = (await image.boundingBox())!
+      const bottom = current.y + current.height
+      const top = Math.max(scroller.y, bottom - 25)
+      const clip = {
+        x: Math.floor(fullWidth ? current.x - 4 : current.x + current.width - 3),
+        y: Math.floor(top),
+        width: fullWidth ? Math.ceil(current.width) + 24 : 24,
+        height: Math.floor(Math.min(scroller.y + scroller.height, bottom + 30) - top),
+      }
+      const baseline = PNG.sync.read(
+        await page.screenshot({
+          clip,
+          caret: 'hide',
+          scale: 'css',
+          style: '.doc-picture-caret > span { visibility: hidden !important }',
+        }),
+      )
+      await expect
+        .poll(async () => {
+          const current = PNG.sync.read(
+            await page.screenshot({ clip, caret: 'initial', scale: 'css' }),
+          )
+          return !baseline.data.equals(current.data)
+        })
+        .toBe(true)
+
+      const caption = 'Fictional chart note'
+      await page.keyboard.insertText(caption)
+      await expect(paragraph).toHaveText(caption)
+      await expect(paragraph).not.toHaveClass(/doc-p-pic/)
+      const position = await paragraph.evaluate((p) => {
+        const box = p.querySelector('img.doc-inline-img')!.getBoundingClientRect()
+        const range = document.createRange()
+        range.selectNodeContents(p.lastChild!)
+        const text = range.getBoundingClientRect()
+        return {
+          inset: text.left - box.left,
+          belowPicture: text.top - box.bottom,
+          textBottom: text.bottom,
+        }
+      })
+      if (fullWidth) {
+        expect(Math.abs(position.inset)).toBeLessThan(2)
+        expect(position.belowPicture).toBeGreaterThanOrEqual(0)
+        expect(position.textBottom).toBeLessThanOrEqual(scroller.y + scroller.height + 1)
+      } else expect(position.inset).toBeGreaterThan(picture.width - 2)
+      const xml = await savedXml(page, file)
+      expect(xml).toMatch(/<\/wp:inline>(?:(?!<\/w:p>)[\s\S])*?Fictional chart note/)
     })
   })
 }

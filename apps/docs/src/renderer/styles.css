@@ -7647,6 +7647,7 @@ body.docs-crop-active .doc-protected[data-doc-protected='image'] .doc-img-wrap {
 }
 
 /* Word keeps a body picture's authored extent even if it reaches the margin. */
+.doc-inline-pic[data-body-picture],
 .doc-inline-pic > [data-body-picture='1'] {
   max-width: none;
 }
@@ -9157,6 +9158,53 @@ body.docs-run-pic-dragging .doc-run-pic-frame {
 
 .ProseMirror-focused .doc-inline-pic.ProseMirror-selectednode > .img-resize-handle {
   display: block;
+}
+
+/* A text caret at an inline object boundary. The slot takes part in wrapping
+   while the blinking stroke leaves the picture's line height alone. */
+.doc-picture-caret-line {
+  caret-color: transparent;
+}
+
+.doc-picture-caret {
+  display: inline-block;
+  position: relative;
+  inline-size: 1px;
+  block-size: 0;
+  line-height: 0;
+  vertical-align: baseline;
+  pointer-events: none;
+}
+
+.doc-picture-caret > span {
+  display: none;
+  position: absolute;
+  inset-inline-start: 0;
+  inset-block-end: 0;
+  inline-size: 1px;
+  block-size: 1em;
+  background: currentColor;
+}
+
+.ProseMirror-focused .doc-picture-caret > span {
+  display: block;
+  animation: docs-picture-caret-blink 1s step-end infinite;
+}
+
+.doc-picture-caret-wrapped > span {
+  inset-block: 0 auto;
+}
+
+@keyframes docs-picture-caret-blink {
+  50% {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ProseMirror-focused .doc-picture-caret > span {
+    animation: none;
+  }
 }
 
 /* the cell clip would cut the handles hanging 5px outside the picture */

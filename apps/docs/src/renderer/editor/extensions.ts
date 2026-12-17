@@ -20,6 +20,7 @@ import {
   standaloneFloatOf,
   standalonePictureOffsetPatch,
 } from './picture-layout'
+import { inlinePictureCaretPlugin } from './inline-picture-caret'
 import { COMMIT_GEOMETRY, dragPaperAt } from './geometry-edit'
 import { captureDragScroll, trackMouseGesture } from './mouse-gesture'
 import { createDragGuide } from './drag-guide'
@@ -28,7 +29,7 @@ import { drawingChildInteraction } from './drawing-child-interaction'
 import { drawingLineSize } from './drawing-line'
 import { StreamingTailGuardExtension } from './streaming-tail-guard'
 import { wrapGroupCss, type WrapPicture } from './wrap-group'
-import type { ChainedCommands, RawCommands } from '@tiptap/core'
+import type { ChainedCommands, NodeViewRendererProps, RawCommands } from '@tiptap/core'
 import { Gapcursor, UndoRedo } from '@tiptap/extensions'
 import { DOMSerializer } from '@tiptap/pm/model'
 import type { DOMOutputSpec, Node as PmNode } from '@tiptap/pm/model'
@@ -125,6 +126,7 @@ import {
   clipboardParaAttrs,
   fromPmNode,
   isBandOffsetPicture,
+  isPictureOnlyContent,
   isSpaceOnlyParagraph,
   layoutParaOf,
   markSizeHalfPoints,
@@ -926,6 +928,7 @@ export const DocInlineImage = Node.create({
       let picture = render(node)
       const dom = document.createElement('span')
       dom.className = INLINE_PIC_CLASS
+      dom.toggleAttribute('data-body-picture', node.attrs.bodyPicture === true)
       dom.appendChild(picture)
       for (const spec of imageSelectionControlsSpec())
         dom.appendChild(DOMSerializer.renderSpec(document, spec as never).dom)
@@ -934,6 +937,7 @@ export const DocInlineImage = Node.create({
         update: (n: PmNode) => {
           if (n.type !== node.type || n.attrs.rule || n.attrs.wrap) return false
           const fresh = render(n)
+          dom.toggleAttribute('data-body-picture', n.attrs.bodyPicture === true)
           if (fresh.tagName !== 'IMG' || picture.tagName !== 'IMG') {
             picture.replaceWith(fresh)
             picture = fresh
@@ -950,7 +954,7 @@ export const DocInlineImage = Node.create({
     }
   },
   addProseMirrorPlugins() {
-    return [inlinePictureResizePlugin(), floatingRunPicturePlugin()]
+    return [inlinePictureResizePlugin(), inlinePictureCaretPlugin(), floatingRunPicturePlugin()]
   },
 })
 
@@ -1309,10 +1313,57 @@ export const WordEditorShortcuts = Extension.create({
   },
 })
 
+/** Recompute content-dependent line styling at an image/text transition.
+ * Keep the text DOM itself so typing and composition retain the native caret. */
+function pictureParagraphView({ node, view }: NodeViewRendererProps) {
+  const render = (n: PmNode) =>
+    DOMSerializer.renderSpec(view.dom.ownerDocument, n.type.spec.toDOM!(n))
+  const { dom, contentDOM } = render(node)
+  const element = dom as HTMLElement
+  let current = node
+  let pictureOnly = isPictureOnlyContent(node)
+  return {
+    dom: element,
+    contentDOM,
+    update(next: PmNode) {
+      if (!current.sameMarkup(next)) return false
+      const nextPictureOnly = isPictureOnlyContent(next)
+      if (nextPictureOnly !== pictureOnly) {
+        const previous = render(current).dom as HTMLElement
+        const updated = render(next).dom as HTMLElement
+        // Change the paragraph's own styling while preserving page placement
+        // and typography decorations applied by the view.
+        for (const name of previous.classList) {
+          if (!updated.classList.contains(name)) element.classList.remove(name)
+        }
+        for (const name of updated.classList) element.classList.add(name)
+        const properties = new Set([...Array.from(previous.style), ...Array.from(updated.style)])
+        for (const property of properties) {
+          const value = updated.style.getPropertyValue(property)
+          if (
+            value === previous.style.getPropertyValue(property) ||
+            element.style.getPropertyPriority(property) === 'important'
+          )
+            continue
+          if (value)
+            element.style.setProperty(property, value, updated.style.getPropertyPriority(property))
+          else element.style.removeProperty(property)
+        }
+      }
+      pictureOnly = nextPictureOnly
+      current = next
+      return true
+    },
+  }
+}
+
 export const DocParagraph = Node.create({
   name: 'docParagraph',
   group: 'block',
   content: 'inline*',
+  addNodeView() {
+    return pictureParagraphView
+  },
   addAttributes() {
     return { ...anchorAttrs }
   },
@@ -1387,6 +1438,9 @@ export const DocHeading = Node.create({
   name: 'docHeading',
   group: 'block',
   content: 'inline*',
+  addNodeView() {
+    return pictureParagraphView
+  },
   addAttributes() {
     return directlyRenderedAttributes({
       ...anchorAttrs,
@@ -1414,6 +1468,9 @@ export const DocListItem = Node.create({
   name: 'docListItem',
   group: 'block',
   content: 'inline*',
+  addNodeView() {
+    return pictureParagraphView
+  },
   addAttributes() {
     return directlyRenderedAttributes({
       ...anchorAttrs,

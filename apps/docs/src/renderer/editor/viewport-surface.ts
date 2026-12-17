@@ -35,6 +35,7 @@ import {
   tableGridBorderPx,
   type FloatingObjectDragDocument,
 } from './extensions'
+import { inlinePictureCaretPlugin } from './inline-picture-caret'
 import { tableBorderHover, tableColumnResize } from './table-border-hover'
 import { tableColumnDrag } from './table-column-drag'
 import { tableHandlePlugin } from './table-handle'
@@ -470,7 +471,9 @@ export function createViewportSurface(
           tableColumnResize(),
         ]
       : []),
-    ...(nodes.docInlineImage ? [inlinePictureResizePlugin()] : []),
+    ...(nodes.docInlineImage
+      ? [inlinePictureResizePlugin(), inlinePictureCaretPlugin(() => current?.parked === false)]
+      : []),
     ...(nodes.docProtected
       ? protectedBoxPlugins({
           ...options.objectDrag,
@@ -665,13 +668,17 @@ export function createViewportSurface(
       source: confirmed.state,
     }
     const storedMarks = selection && !view.composing ? confirmed.state.storedMarks : null
-    if (!visible.docChanged && view.state.doc === editing.doc) {
-      // Caret/selection publication must not reset an in-flight native pointer
-      // gesture, whose plugin state belongs to this presentation.
-      const tr = view.state.tr
+    if (
+      (!visible.docChanged && view.state.doc === editing.doc) ||
+      (visible.scrolledIntoView && selection && visible.before === view.state.doc)
+    ) {
+      // Keep pointer gestures and the visible view's scroll-to-caret counter
+      // when the exact local transaction can be applied to its current state.
+      const tr = visible.docChanged ? visible : view.state.tr
       const next = selection ?? Selection.atStart(editing.doc)
       if (!tr.selection.eq(next)) tr.setSelection(next)
       tr.setStoredMarks(storedMarks)
+      if (visible.scrolledIntoView && selection) tr.scrollIntoView()
       view.updateState(view.state.apply(tr))
     } else {
       view.updateState(
