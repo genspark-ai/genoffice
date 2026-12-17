@@ -982,9 +982,14 @@ function RibbonInner({
   const [tab, setTab] = useState<RibbonTab>('home')
   const tabListRef = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
-    tabListRef.current
-      ?.querySelector('.ribbon-tab.active')
-      ?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    const list = tabListRef.current
+    if (!list || list.scrollWidth <= list.clientWidth) return
+    const active = list.querySelector('.ribbon-tab.active')
+    if (!active) return
+    const bounds = list.getBoundingClientRect()
+    const target = active.getBoundingClientRect()
+    if (target.left < bounds.left) list.scrollLeft += target.left - bounds.left
+    else if (target.right > bounds.right) list.scrollLeft += target.right - bounds.right
   }, [tab])
   const [dropdown, setDropdown] = useState<string | null>(null)
   // null = Automatic: the pen button clears the run colour instead of writing one
