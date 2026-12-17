@@ -3587,6 +3587,11 @@ export function App({
       const { signal } = controller
       outputRun.current = controller
       try {
+        if (intent === 'previewPdf' && !embedded) {
+          if (isPhasedContentPending())
+            setOutputProgress({ intent, progress: { stage: 'prepare' } })
+          return await openPagePreview(ctx)
+        }
         if (!host || (host.supports && !(await host.supports(intent)))) {
           if (intent === 'previewPdf') {
             showToast(t('appPreviewUnavailable'), 'error')
@@ -3689,7 +3694,15 @@ export function App({
         if (!signal.aborted) setOutputProgress(null)
       }
     },
-    [exportHtml, exportImages, exportMarkdown, exportPdf, revisionDisplay, setShowPagePreview],
+    [
+      embedded,
+      exportHtml,
+      exportImages,
+      exportMarkdown,
+      exportPdf,
+      revisionDisplay,
+      setShowPagePreview,
+    ],
   )
 
   // for real-device verification: trigger export directly via CDP (same as __pageDebug)
@@ -8912,7 +8925,7 @@ export function App({
     )
       return false
     if (command === 'new' || command === 'open') return !!editor && !docLoading
-    if (command === 'previewPdf' && !getDocsOutputHost()) return false
+    if (command === 'previewPdf' && embedded && !getDocsOutputHost()) return false
     if (!fileCtxRef.current.doc || !editor || docLoading) return false
     if (hasActiveDocumentDraft(editor)) return false
     if (operation === 'export') return !outputRun.current
@@ -10934,11 +10947,7 @@ export function App({
               clearFloatShifts(wrap as HTMLElement)
             }
           }}
-          onExportPdf={() =>
-            void (getDocsOutputHost()
-              ? runOutput('pdf')
-              : exportPdfImpl(fileCtxRef.current, undefined, 'preview'))
-          }
+          onExportPdf={() => void runOutput('pdf')}
           onClose={() => {
             if (previewExportState === 'cancelable') cancelGroupedPrint()
             else if (previewExportState === 'idle') setShowPagePreview(false)

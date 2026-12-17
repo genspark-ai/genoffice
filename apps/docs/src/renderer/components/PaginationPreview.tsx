@@ -1862,7 +1862,11 @@ export function PaginationPreview(props: PreviewProps) {
     <div className="pagination-preview">
       <div className="pv-toolbar">
         <span className="pv-title">{t('appPaginationPreview')}</span>
-        <span className="pv-count">{t('appTotalPagesN', { n: slices.length })}</span>
+        {slices.length ? (
+          <span className="pv-count">{t('appTotalPagesN', { n: slices.length })}</span>
+        ) : (
+          <progress aria-label={t('appNavPagesPending')} />
+        )}
         <span className="pv-hint">{t('appPvHint')}</span>
         <button className="pv-close" data-tip={t('appPvExportTip')} onClick={onExportPdf}>
           {t('appExportPdf')}

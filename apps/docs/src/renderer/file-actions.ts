@@ -2164,9 +2164,9 @@ function pagedOutputState(ctx: FileActionContext) {
   return authoredOutputState(ctx) ?? nativeTocOutputState(ctx)
 }
 
-export async function openPagePreview(ctx: FileActionContext, print = false): Promise<void> {
-  if (!ctx.doc || !canOutputDocument(ctx)) return
-  if (print && document.querySelector('.print-dialog')) return
+export async function openPagePreview(ctx: FileActionContext, print = false): Promise<boolean> {
+  if (!ctx.doc || !canOutputDocument(ctx)) return false
+  if (print && document.querySelector('.print-dialog')) return false
   if (isPhasedContentPending()) {
     const generation = currentDocGeneration()
     await waitForFullContent()
@@ -2175,11 +2175,11 @@ export async function openPagePreview(ctx: FileActionContext, print = false): Pr
       ctx.doc.parsed.extras.openingSections ||
       !canOutputDocument(ctx)
     )
-      return
+      return false
   }
   if (activePrintCapture() || ctx.pendingMixedExportRef.current) {
     setFileStatus(ctx, (t) => t('appExportingPdf'))
-    return
+    return false
   }
   const alreadyOpen = !!document.querySelector('.pagination-preview')
   const state = pagedOutputState(ctx)
@@ -2189,6 +2189,7 @@ export async function openPagePreview(ctx: FileActionContext, print = false): Pr
     if (!alreadyOpen) ctx.printAutoOpenedPreviewRef.current = true
     ctx.setShowPrintDialog(true)
   }
+  return true
 }
 
 type PrintGroup = { w: number; h: number; from: number; to: number }

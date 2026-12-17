@@ -8,10 +8,16 @@ import { closeAndSaveVideo, launchShell, waitForPageWithUrl } from './helpers'
 test('the PDF submenu previews in the document tab and saves directly for conversion', async () => {
   const workspace = await mkdtemp(join(tmpdir(), 'docs-pdf-output-'))
   const source = join(workspace, 'Forest.docx')
-  const destination = join(workspace, 'Converted.pdf')
+  const destinations = ['Converted.pdf', 'Exported from preview.pdf'].map((name) =>
+    join(workspace, name),
+  )
   await writeFile(
     source,
-    await buildDocx({ bodyXml: '<w:p><w:r><w:t>Forest canopy</w:t></w:r></w:p>' }),
+    await buildDocx({
+      bodyXml:
+        '<w:p><w:r><w:t>Forest canopy</w:t></w:r></w:p>' +
+        '<w:p><w:pPr><w:pageBreakBefore/></w:pPr><w:r><w:t>Forest floor</w:t></w:r></w:p>',
+    }),
   )
   const shell = await launchShell({
     onboardingSeen: true,
@@ -24,13 +30,15 @@ test('the PDF submenu previews in the document tab and saves directly for conver
     await expect(editor.locator('.editor-scroll .ProseMirror').first()).toContainText(
       'Forest canopy',
     )
-    await shell.app.evaluate(({ dialog }, path) => {
-      Reflect.set(globalThis, 'pdfOutputPicks', 0)
+    await shell.app.evaluate(({ dialog }, paths) => {
+      let count = 0
+      Reflect.set(globalThis, 'pdfOutputPicks', count)
       dialog.showSaveDialog = async () => {
-        Reflect.set(globalThis, 'pdfOutputPicks', Reflect.get(globalThis, 'pdfOutputPicks') + 1)
-        return { canceled: false, filePath: path }
+        const filePath = paths[count++]
+        Reflect.set(globalThis, 'pdfOutputPicks', count)
+        return { canceled: false, filePath }
       }
-    }, destination)
+    }, destinations)
     const picks = () => shell.app.evaluate(() => Reflect.get(globalThis, 'pdfOutputPicks'))
     const tabs = () => shell.page.locator('.tab-title').allTextContents()
     const sourceTabs = await tabs()
@@ -51,24 +59,45 @@ test('the PDF submenu previews in the document tab and saves directly for conver
     }
 
     await choose('Preview')
-    const preview = editor.getByRole('dialog', { name: 'PDF · Preview' })
-    await expect(preview.locator('canvas')).toBeVisible()
+    const preview = editor.locator('.pagination-preview')
+    const pages = preview.locator('.pv-page')
+    await expect(pages).toHaveCount(2)
+    await expect(pages.nth(0)).toBeInViewport()
+    const coversEditor = await preview.evaluate((surface) => {
+      const { top, left, right, bottom } = surface.getBoundingClientRect()
+      return top === 0 && left === 0 && right === innerWidth && bottom === innerHeight
+    })
+    expect(coversEditor).toBe(true)
+    await preview.locator('.pv-scroll').evaluate((scroll) => {
+      scroll.scrollTop = scroll.scrollHeight
+    })
+    await expect(pages.nth(1)).toBeInViewport()
     expect(await picks()).toBe(0)
-    expect(await sawProgress()).toBe(true)
     expect(await tabs()).toEqual(sourceTabs)
-    await expect(editor.locator('.pagination-preview')).toHaveCount(0)
-    await preview.getByRole('button', { name: 'Close', exact: true }).click()
+    await expect(editor.locator('.doc-output-preview')).toHaveCount(0)
+    await editor.keyboard.press('Escape')
     await expect(preview).toHaveCount(0)
     await expect(editor.locator('.editor-scroll .ProseMirror').first()).toBeVisible()
 
+    const assertConverted = async (index: number, name: string) => {
+      await expect.poll(picks).toBe(index + 1)
+      await expect(editor.locator('.app-toast.success').filter({ hasText: name })).toBeVisible()
+      expect(await sawProgress()).toBe(true)
+      expect((await readFile(destinations[index])).subarray(0, 4).toString()).toBe('%PDF')
+      await expect(editor.locator('.pagination-preview, .doc-output-preview')).toHaveCount(0)
+      expect(await tabs()).toEqual(sourceTabs)
+    }
+
     await editor.evaluate(() => Reflect.set(window, 'pdfOutputSawProgress', false))
     await choose('Convert')
-    await expect.poll(picks).toBe(1)
-    await expect(editor.locator('.app-toast.success')).toContainText('Converted.pdf')
-    expect(await sawProgress()).toBe(true)
-    expect((await readFile(destination)).subarray(0, 4).toString()).toBe('%PDF')
-    await expect(editor.locator('.pagination-preview, .doc-output-preview')).toHaveCount(0)
-    expect(await tabs()).toEqual(sourceTabs)
+    await assertConverted(0, 'Converted.pdf')
+
+    await choose('Preview')
+    await expect(pages).toHaveCount(2)
+    expect(await picks()).toBe(1)
+    await editor.evaluate(() => Reflect.set(window, 'pdfOutputSawProgress', false))
+    await preview.getByRole('button', { name: 'Export PDF', exact: true }).click()
+    await assertConverted(1, 'Exported from preview.pdf')
   } finally {
     await closeAndSaveVideo(shell, 'docs-pdf-output')
     await rm(workspace, { recursive: true, force: true })
