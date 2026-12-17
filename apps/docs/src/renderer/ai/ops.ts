@@ -2,10 +2,21 @@ import { checkPlaceholders, placeholderSource, REDACT_MARK } from './redact'
 import type { Editor } from '@tiptap/core'
 import type { Node as PmDocNode, Schema } from '@tiptap/pm/model'
 import type { Transaction } from '@tiptap/pm/state'
-import { generateTocFieldXml, type TabStop, type TocEntry } from '@genoffice/docx-engine'
+import {
+  generateTocFieldXml,
+  runPictureAltOf,
+  type TabStop,
+  type TocEntry,
+} from '@genoffice/docx-engine'
 import { isEastAsianFontName } from '../font-list'
 import { t } from '../i18n/locale'
-import { blockRangePositions, isTrackedDeleted, liveText } from './doc-utils'
+import {
+  blockRangePositions,
+  isPictureParagraph,
+  isTrackedDeleted,
+  liveText,
+  shownPictures,
+} from './doc-utils'
 import { tabSpecsToStops, validateTabs, type TabSpec } from './tab-stops'
 import { parseExactLineTwips } from './lengths'
 import { styleOpDefs, type AiStyleAccess } from './style-ops'
@@ -27,7 +38,7 @@ import { tableOpDefs } from './table-ops'
 
 /** All given conditions filter with AND; at least one condition is required */
 export interface Target {
-  /** 'image' matches protected image blocks (docProtected + blockType image); 'table' matches native (editable) tables */
+  /** 'image' matches image blocks (docProtected + blockType image) and paragraphs holding only a picture; 'table' matches native (editable) tables */
   nodeType?: 'docHeading' | 'docParagraph' | 'docListItem' | 'image' | 'table'
   /** Restrict heading level (only with nodeType: 'docHeading') */
   headingLevel?: number
@@ -209,7 +220,8 @@ const PARA_KEYS = [
   'borders',
   'tabs',
 ] as const
-const IMAGE_KEYS = ['widthPx', 'heightPx', 'align'] as const
+const IMAGE_SETTINGS = ['widthPx', 'heightPx', 'align', 'altText'] as const
+const IMAGE_KEYS = [...IMAGE_SETTINGS, 'pictureIndex'] as const
 
 function validateTarget(target: unknown, where: string): string | null {
   if (!target || typeof target !== 'object') return `${where}: missing target`
@@ -445,11 +457,14 @@ function blockText(node: PmDocNode): string {
   return liveText(node)
 }
 
+const isImageBlock = (node: PmDocNode): boolean =>
+  node.type.name === 'docProtected' && node.attrs.blockType === 'image'
+
 function matchTarget(doc: PmDocNode, target: Target, sel: SelRange): TopBlock[] {
   return topLevelBlocks(doc).filter((b) => {
     if (target.blockIndexes && !target.blockIndexes.includes(b.index)) return false
     if (target.nodeType === 'image') {
-      if (b.node.type.name !== 'docProtected' || b.node.attrs.blockType !== 'image') return false
+      if (!isImageBlock(b.node) && !isPictureParagraph(b.node)) return false
     } else if (target.nodeType === 'table') {
       if (b.node.type.name !== 'docTable') return false
     } else if (target.nodeType && b.node.type.name !== target.nodeType) {
@@ -1318,34 +1333,84 @@ function runClearList(op: Op, env: RunEnv): OpResult {
   return { op: 'clearList', matched: matched.length, changed, skippedProtected }
 }
 
+/** the size an image op asks for, the side it leaves out following in proportion; null when it asks for none it can give */
+function imageOpSize(op: Op, curW: number | null, curH: number | null) {
+  const wantW = (op.widthPx as number | null | undefined) ?? null
+  const wantH = (op.heightPx as number | null | undefined) ?? null
+  if (wantW && wantH) return { w: Math.round(wantW), h: Math.round(wantH) }
+  // a lone dimension with unknown original size cannot be scaled and is skipped
+  if (!curW || !curH) return null
+  if (wantW) return { w: Math.round(wantW), h: Math.round((wantW * curH) / curW) }
+  if (wantH) return { w: Math.round((wantH * curW) / curH), h: Math.round(wantH) }
+  return null
+}
+
+const dirtyAttrs = (next: Record<string, unknown>, was: Record<string, unknown>): boolean =>
+  Object.keys(next).some((k) => next[k] !== was[k])
+
 function runSetImageProperties(op: Op, env: RunEnv): OpResult {
-  const { tr, sel } = env
-  const matched = matchTarget(tr.doc, targetOf(op), sel)
+  const { tr, sel, ctx } = env
+  const target = targetOf(op)
+  const matched = matchTarget(tr.doc, target, sel)
+  const altText = op.altText === undefined ? undefined : String(op.altText ?? '').trim()
+  const only = op.pictureIndex as number | undefined
   let changed = 0
   for (const b of matched) {
-    if (b.node.type.name !== 'docProtected' || b.node.attrs.blockType !== 'image') continue
-    const attrs: Record<string, unknown> = { ...b.node.attrs }
-    if (op.align !== undefined) attrs.imageAlign = op.align ?? null
-    const wantW = (op.widthPx as number | null | undefined) ?? null
-    const wantH = (op.heightPx as number | null | undefined) ?? null
-    const curW = Number(b.node.attrs.imageWidthPx) || null
-    const curH = Number(b.node.attrs.imageHeightPx) || null
-    if (wantW && wantH) {
-      attrs.imageWidthPx = Math.round(wantW)
-      attrs.imageHeightPx = Math.round(wantH)
-    } else if (wantW && curW && curH) {
-      attrs.imageWidthPx = Math.round(wantW)
-      attrs.imageHeightPx = Math.round((wantW * curH) / curW)
-    } else if (wantH && curW && curH) {
-      attrs.imageHeightPx = Math.round(wantH)
-      attrs.imageWidthPx = Math.round((wantH * curW) / curH)
+    if (isImageBlock(b.node)) {
+      if (only) continue
+      const attrs: Record<string, unknown> = { ...b.node.attrs }
+      if (op.align !== undefined) attrs.imageAlign = op.align ?? null
+      if (altText !== undefined) attrs.imageAlt = altText || null
+      const size = imageOpSize(
+        op,
+        Number(b.node.attrs.imageWidthPx) || null,
+        Number(b.node.attrs.imageHeightPx) || null,
+      )
+      if (size) {
+        attrs.imageWidthPx = size.w
+        attrs.imageHeightPx = size.h
+      }
+      if (!dirtyAttrs(attrs, b.node.attrs)) continue
+      tr.setNodeMarkup(b.pos, undefined, attrs)
+      changed++
+      continue
     }
-    // save-side patching needs both dimensions; a lone dimension with unknown
-    // original size cannot be scaled and is skipped
-    const dirty = Object.keys(attrs).some((k) => attrs[k] !== b.node.attrs[k])
-    if (!dirty) continue
-    tr.setNodeMarkup(b.pos, undefined, attrs)
-    changed++
+    if (b.node.type.name === 'docProtected') continue
+    // a picture among text moves with its paragraph only when the op names that block
+    const aligns = op.align !== undefined && (isPictureParagraph(b.node) || !!target.blockIndexes)
+    shownPictures(b.node).forEach(({ node, offset }, i) => {
+      if (only !== undefined && i !== only) return
+      const pos = b.pos + 1 + offset
+      const attrs: Record<string, unknown> = { ...node.attrs }
+      const size = imageOpSize(
+        op,
+        Number(node.attrs.widthPx) || null,
+        Number(node.attrs.heightPx) || null,
+      )
+      if (size) {
+        attrs.widthPx = size.w
+        attrs.heightPx = size.h
+      }
+      const xml = String(node.attrs.xml ?? '')
+      // a picture inserted in this session gets its drawing, and the text with it, on save
+      const alt = node.attrs.altText ?? (xml ? runPictureAltOf(xml) : '')
+      if (altText !== undefined && alt !== null && altText !== alt) attrs.altText = altText
+      let touched = dirtyAttrs(attrs, node.attrs)
+      if (touched) tr.setNodeMarkup(pos, undefined, attrs)
+      if (aligns) {
+        const $pos = tr.doc.resolve(pos)
+        const align = op.align ?? null
+        if (PARAGRAPH_TYPES.has($pos.parent.type.name) && $pos.parent.attrs.align !== align) {
+          tr.setNodeMarkup(
+            $pos.before(),
+            undefined,
+            changedAttrs(ctx, { ...$pos.parent.attrs, align }),
+          )
+          touched = true
+        }
+      }
+      if (touched) changed++
+    })
   }
   return { op: 'setImageProperties', matched: matched.length, changed, skippedProtected: 0 }
 }
@@ -1545,7 +1610,7 @@ register({
 register({
   name: 'setImageProperties',
   signature:
-    '{ op: "setImageProperties", target, widthPx?, heightPx?, align?: "left"|"center"|"right"|null }  // image blocks only (target nodeType "image"); giving one dimension scales the other proportionally',
+    '{ op: "setImageProperties", target, widthPx?, heightPx?, align?: "left"|"center"|"right"|null, altText?, pictureIndex? }  // pictures of the matched blocks: image blocks and paragraphs holding only a picture (target nodeType "image"), and pictures in a line of text (name their block with blockIndexes; pictureIndex is the I of doc:B.I, omitted = every picture of the block; align then aligns that paragraph); giving one dimension scales the other proportionally; altText null or "" clears it',
   keys: IMAGE_KEYS,
   target: 'required',
   validate(op, where) {
@@ -1563,8 +1628,17 @@ register({
     ) {
       return `${where}: align must be left / center / right (or null)`
     }
-    if (present(op, IMAGE_KEYS).length === 0) {
-      return `${where}: give at least one of ${IMAGE_KEYS.join(', ')}`
+    if (op.altText !== undefined && op.altText !== null && typeof op.altText !== 'string') {
+      return `${where}: altText must be a string (or null)`
+    }
+    if (
+      op.pictureIndex !== undefined &&
+      !(Number.isInteger(op.pictureIndex) && Number(op.pictureIndex) >= 0)
+    ) {
+      return `${where}: pictureIndex must be a non-negative integer`
+    }
+    if (present(op, IMAGE_SETTINGS).length === 0) {
+      return `${where}: give at least one of ${IMAGE_SETTINGS.join(', ')}`
     }
     return null
   },

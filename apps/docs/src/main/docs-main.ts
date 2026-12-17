@@ -180,7 +180,12 @@ import type {
   TemplateEntry,
   TemplatePreviewRect,
 } from '../shared/ipc'
-import { ATTACHMENT_IMAGE_EXTS, MARKDOWN_MEDIA_DIR_TOKEN, type MarkdownImage } from '../shared/ipc'
+import {
+  ATTACHMENT_IMAGE_EXTS,
+  MARKDOWN_MEDIA_DIR_TOKEN,
+  MAX_COPY_IMAGE_META_CHARS,
+  type MarkdownImage,
+} from '../shared/ipc'
 import {
   COMMANDS,
   toCommandMenuState,
@@ -7484,6 +7489,7 @@ const docWritablePaths = new Map<number, Set<string>>()
 /** per-renderer PDF export targets authorized via the export save dialog */
 const pdfWritablePaths = new Map<number, Set<string>>()
 const tornDownWcIds = new Set<number>()
+const crashedWcIds = new Set<number>()
 
 // per renderer, kept current on open/save/save-as/rename; only the local-media allowlist reads it
 const openDocByWc = new Map<number, string>()
@@ -7636,7 +7642,9 @@ export function teardownDocsRenderer(contents: WebContents): void {
   // Sweep recovery copies for this renderer's documents: every non-crash close
   // either saved (docs:save already cleared it) or explicitly discarded, so a
   // copy still on disk here is a leftover from an in-flight recovery write.
-  for (const p of docWritablePaths.get(contents.id) ?? []) clearRecoveryCopy(p)
+  // A crashed renderer saved nothing: its copy is what the next open restores.
+  if (!contents.isDestroyed() && contents.isCrashed()) crashedWcIds.add(contents.id)
+  else for (const p of docWritablePaths.get(contents.id) ?? []) clearRecoveryCopy(p)
   // reclaim every per-wcId grant, not just doc saves — the orphaned renderer
   // must also lose its dialog-authorized PDF targets and disk-state cache
   docWritablePaths.delete(contents.id)
@@ -9024,11 +9032,11 @@ export function registerDocsIpc(): void {
       // revokes access) or the document saved (docs:save clears the copy) while
       // the write was in flight. A write that lost either race would offer
       // discarded or already-saved content as recovery on the next open — undo it.
-      if (
-        tornDownWcIds.has(event.sender.id) ||
-        !canDocWrite(event.sender.id, filePath) ||
-        (recoveryClearEpochs.get(filePath) ?? 0) !== epoch
-      ) {
+      // A renderer that crashed during the write discarded nothing: the copy stays.
+      const closed =
+        !crashedWcIds.has(event.sender.id) &&
+        (tornDownWcIds.has(event.sender.id) || !canDocWrite(event.sender.id, filePath))
+      if (closed || (recoveryClearEpochs.get(filePath) ?? 0) !== epoch) {
         clearRecoveryCopy(filePath)
         return { ok: false }
       }
@@ -9699,7 +9707,7 @@ export function registerDocsIpc(): void {
       let width = image.getSize().width
       let height = image.getSize().height
       let metaAttr = ''
-      if (typeof meta === 'string' && meta.length <= 2048) {
+      if (typeof meta === 'string' && meta.length <= MAX_COPY_IMAGE_META_CHARS) {
         try {
           const parsed = copyImageDisplaySize(meta)
           if (parsed.width !== undefined) width = parsed.width

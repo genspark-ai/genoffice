@@ -147,14 +147,13 @@ describe('staged-deck QA gate: outline agreement', () => {
     expect(issues[1]!.message).toContain('layout "hero_big_number"')
   })
 
-  it('errors on placeholder copy in the staged text', () => {
-    const p = stagedPage(
-      { title: entry.title },
-      ['Where the margin went', 'Growth of TBD here'],
-      true,
-    )
-    const issues = checkPageAgainstOutline(p.raw, p.spec, entry, 1)
-    expect(issues.some((i) => i.level === 'error' && i.message.includes('placeholder'))).toBe(true)
+  it('errors on filler in the staged text and only points at a stand-in word', () => {
+    const levels = (line: string) => {
+      const p = stagedPage({ title: entry.title }, ['Where the margin went', line], true)
+      return checkPageAgainstOutline(p.raw, p.spec, entry, 1).map((i) => i.level)
+    }
+    expect(levels('Growth of XX% here')).toEqual(['error'])
+    expect(levels('Churn: N/A (not disclosed)')).toEqual(['warning'])
   })
 
   it('warns when the outline title is missing and when a planned photo is absent', () => {

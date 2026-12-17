@@ -301,6 +301,9 @@ export interface Run {
   /** rtl run (explicit w:rtl, or inherited from its style chain): bold/italic/size
    * were read from the Cs twins (w:bCs/w:iCs/w:szCs) */
   cs?: boolean
+  /** right-to-left run: w:rtl of its own or from its style chain (`cs` is also set
+   *  by w:cs alone). Display only, never written */
+  effRtl?: boolean
   /** the run resolved through its whole chain (docDefaults, table style, paragraph
    *  style, character style, direct; Cs twins by the rtl chain, toggles XOR'd).
    *  Display only: the direct fields above are what saves */
@@ -441,6 +444,8 @@ export interface Run {
       positionHalfPoints?: number
       shading?: string
       rtl?: boolean
+      /** w:rtl of the earlier formatting, own or through its style chain */
+      effRtl?: boolean
       themeColor?: string
     }
   }
@@ -528,6 +533,12 @@ export interface Run {
     rotDeg?: number
     flipH?: boolean
     flipV?: boolean
+    /** picture recolor (a:lum / a:grayscl / a:biLevel), display-only */
+    effects?: ImageEffects
+    /** fill placement (a:stretch/a:fillRect) as fractions of the box; negative = bleed (display-only) */
+    fillRect?: { l: number; t: number; r: number; b: number }
+    /** the embedded part is an EMF / WMF: dataUrl is its raster */
+    metafile?: boolean
     /** stacking rank of a floating picture (wp:anchor relativeHeight above Word's base); absent is the base */
     zOrder?: number
     /** the rank was compressed from a wild relativeHeight the xml still carries */
@@ -997,8 +1008,10 @@ export interface SectionSettings {
   marginTopFixed?: boolean
   /** negative w:pgMar w:bottom: same fixed semantics for the footer side */
   marginBottomFixed?: boolean
-  /** w:pgMar w:gutter (twips): already folded into marginLeft (marginTop when gutterAtTop), kept to restore the raw value on save */
+  /** w:pgMar w:gutter (twips): already folded into the margin on its side (gutterSide), kept to restore the raw value on save */
   gutter?: number
+  /** sectPr w:rtlGutter: the binding-side gutter sits at the right of the page */
+  rtlGutter?: boolean
   /** settings.xml w:gutterAtTop: the gutter sits above the page instead of at the binding side */
   gutterAtTop?: boolean
   /** simple single-line box page border (w:pgBorders) */
@@ -1209,8 +1222,13 @@ export interface HfTableFloat {
 export type HfCellParaProps = Pick<
   ParaFormat,
   | 'align'
+  | 'bidi'
   | 'indentLeft'
+  | 'indentRight'
   | 'indentFirstLine'
+  | 'borders'
+  | 'borderLines'
+  | 'borderPad'
   | 'tabStops'
   | 'spaceBefore'
   | 'spaceAfter'
@@ -1597,6 +1615,7 @@ export type FieldRun = Pick<
   | 'font'
   | 'fontAscii'
   | 'csFont'
+  | 'effRtl'
   | 'link'
   | 'styleId'
   | 'math'
@@ -1848,6 +1867,30 @@ export interface DiagramShape {
   textColorHex?: string
   /** rotation in degrees (a:xfrm rot / 60000) */
   rotDeg?: number
+  flipH?: boolean
+  flipV?: boolean
+  /** dsp:txXfrm: the text's own frame in diagram px; rotDeg is its net turn
+   *  (shape rot + txXfrm rot), so text on a turned shape stays upright */
+  textBox?: { xPx: number; yPx: number; wPx: number; hPx: number; rotDeg?: number }
+  /** paragraphs of the txBody, set together with textBox */
+  paras?: DiagramPara[]
+  textBold?: boolean
+  /** a:bodyPr anchor */
+  textAnchor?: 't' | 'ctr' | 'b'
+  /** a:bodyPr lIns/tIns/rIns/bIns in px */
+  textInsetsPx?: { l: number; t: number; r: number; b: number }
+}
+
+/** One paragraph of a diagram shape's text */
+export interface DiagramPara {
+  text: string
+  align?: 'left' | 'center' | 'right' | 'justify'
+  rtl?: boolean
+  /** a:buChar */
+  bullet?: string
+  /** a:pPr marL / indent in px (a bullet hangs in a negative indent) */
+  marginPx?: number
+  indentPx?: number
 }
 
 /** SmartArt display-only degrade from diagrams/drawingN.xml (Word's resolved layout) */

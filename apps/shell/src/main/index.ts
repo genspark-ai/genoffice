@@ -377,7 +377,8 @@ import type { TabKind } from '../shared/tabs-api'
 import { TABS_CHANNELS } from '../shared/tabs-api'
 import { showErrorDialog } from './error-dialog'
 import { startRendererWatchdog } from './renderer-watchdog'
-import { handleRendererGone } from './renderer-gone'
+import { handleRendererGone, isUnexpectedGone } from './renderer-gone'
+import { createTaskLimitProbe, TASK_LIMIT_SAMPLE_MS } from './task-limit'
 import {
   capStatPaths,
   matchesExtFamily,
@@ -648,6 +649,7 @@ configureSlidesRuntime({
   rendererFilePath: join(SLIDES_OUT, 'renderer', 'index.html'),
   openGeneratedPath: (path) => openGeneratedDocument(path),
   renderObjectPreview: (bytes, ext) => renderObjectPreview(bytes, ext, objectPreviewDeps),
+  createDocument: createAiDocument,
 })
 configurePdfRuntime({
   preloadPath: join(PDF_OUT, 'preload', 'index.js'),
@@ -985,11 +987,13 @@ const tMain = createI18n({
     watchdogIgnore: '本次不再提醒',
     watchdogSharedTitle: '多个文档占用资源过高',
     watchdogSharedBody:
-      '此窗口中的 {count} 个文档共用同一个渲染进程，已持续数分钟占用大量内存或 CPU（合计内存 {memory} MB，CPU {cpu}%）。可以继续等待，或关闭其中任意一个（有未保存的改动会先询问是否保存）。诊断信息已记录。', // public-hygiene: allow
+      '{count} 个文档共用同一个渲染进程，已持续数分钟占用大量内存或 CPU（合计内存 {memory} MB，CPU {cpu}%）。可以继续等待，或关闭其中任意一个（有未保存的改动会先询问是否保存）。诊断信息已记录。', // public-hygiene: allow
     watchdogCloseNamed: '关闭“{title}”',
     rendererGoneTitle: '文档意外停止',
     rendererGoneBody:
       '“{title}” 意外关闭（{reason}）。很大的文档可能需要比这台电脑剩余更多的内存。可以重新打开再试，或关闭它。诊断信息已记录。', // public-hygiene: allow
+    rendererGoneTaskLimit:
+      '“{title}” 意外关闭（{reason}）。系统拒绝为 GenOffice 启动新线程，因为已达到任务数上限 {limit}。这个上限由系统或启动 GenOffice 的程序设置（cgroup pids.max / systemd TasksMax），并不是内存不足。在调高上限或关闭其他文档之前，重新打开还会失败。诊断信息已记录。', // public-hygiene: allow
     rendererGoneReopen: '重新打开',
     errFolderRootUnusable: '无法读取所选文件夹',
     menuFile: '文件',
@@ -1117,11 +1121,13 @@ const tMain = createI18n({
     watchdogIgnore: "Don't Remind Again",
     watchdogSharedTitle: 'Documents are using too many resources',
     watchdogSharedBody:
-      'The {count} documents in this window share one renderer, which has been using a lot of memory or CPU for several minutes ({memory} MB, {cpu}% CPU in total). You can keep waiting, or close any one of them (you will be asked to save unsaved changes first). Diagnostics have been recorded.',
+      '{count} open documents share one renderer, which has been using a lot of memory or CPU for several minutes ({memory} MB, {cpu}% CPU in total). You can keep waiting, or close any one of them (you will be asked to save unsaved changes first). Diagnostics have been recorded.',
     watchdogCloseNamed: 'Close “{title}”',
     rendererGoneTitle: 'A document stopped unexpectedly',
     rendererGoneBody:
       '“{title}” closed unexpectedly ({reason}). A very large document can need more memory than this computer has free. Reopen it to try again, or close it. Diagnostics have been recorded.',
+    rendererGoneTaskLimit:
+      '“{title}” closed unexpectedly ({reason}). The system refused to start new threads for GenOffice because a task limit of {limit} was reached. This limit is set on the system or by the program that launched GenOffice (cgroup pids.max / systemd TasksMax); the computer is not short of memory. Reopening will fail again until the limit is raised or other documents are closed. Diagnostics have been recorded.',
     rendererGoneReopen: 'Reopen',
     errFolderRootUnusable: 'The selected folder cannot be read',
     menuFile: 'File',
@@ -1259,11 +1265,13 @@ const tMain = createI18n({
     watchdogIgnore: 'Không nhắc lại nữa',
     watchdogSharedTitle: 'Nhiều tài liệu đang dùng quá nhiều tài nguyên',
     watchdogSharedBody:
-      '{count} tài liệu trong cửa sổ này dùng chung một trình kết xuất, đã dùng nhiều bộ nhớ hoặc CPU trong vài phút (tổng {memory} MB, {cpu}% CPU). Bạn có thể tiếp tục chờ hoặc đóng bất kỳ tài liệu nào trong số đó (sẽ hỏi lưu các thay đổi chưa lưu trước). Thông tin chẩn đoán đã được ghi lại.',
+      '{count} tài liệu đang mở dùng chung một trình kết xuất, đã dùng nhiều bộ nhớ hoặc CPU trong vài phút (tổng {memory} MB, {cpu}% CPU). Bạn có thể tiếp tục chờ hoặc đóng bất kỳ tài liệu nào trong số đó (sẽ hỏi lưu các thay đổi chưa lưu trước). Thông tin chẩn đoán đã được ghi lại.',
     watchdogCloseNamed: 'Đóng "{title}"',
     rendererGoneTitle: 'Tài liệu đã dừng đột ngột',
     rendererGoneBody:
       '“{title}” đã đóng đột ngột ({reason}). Một tài liệu rất lớn có thể cần nhiều bộ nhớ hơn mức máy tính này còn trống. Hãy mở lại để thử lần nữa hoặc đóng nó. Thông tin chẩn đoán đã được ghi lại.',
+    rendererGoneTaskLimit:
+      '“{title}” đã đóng đột ngột ({reason}). Hệ thống từ chối khởi tạo luồng mới cho GenOffice vì đã chạm giới hạn {limit} tác vụ. Giới hạn này do hệ thống hoặc chương trình khởi chạy GenOffice đặt ra (cgroup pids.max / systemd TasksMax); máy tính không thiếu bộ nhớ. Mở lại sẽ tiếp tục thất bại cho đến khi nâng giới hạn hoặc đóng các tài liệu khác. Thông tin chẩn đoán đã được ghi lại.',
     rendererGoneReopen: 'Mở lại',
     errFolderRootUnusable: 'Không thể đọc thư mục đã chọn',
     menuFile: 'Tệp',
@@ -1401,11 +1409,13 @@ const tMain = createI18n({
     watchdogIgnore: 'Bir Daha Hatırlatma',
     watchdogSharedTitle: 'Belgeler çok fazla kaynak kullanıyor',
     watchdogSharedBody:
-      'Bu penceredeki {count} belge aynı işleyiciyi paylaşıyor ve birkaç dakikadır çok fazla bellek veya CPU kullanıyor (toplam {memory} MB, %{cpu} CPU). Beklemeye devam edebilir ya da bunlardan herhangi birini kapatabilirsiniz (önce kaydedilmemiş değişiklikleri kaydetmeniz istenecek). Tanılama bilgileri kaydedildi.',
+      'Açık {count} belge aynı işleyiciyi paylaşıyor ve birkaç dakikadır çok fazla bellek veya CPU kullanıyor (toplam {memory} MB, %{cpu} CPU). Beklemeye devam edebilir ya da bunlardan herhangi birini kapatabilirsiniz (önce kaydedilmemiş değişiklikleri kaydetmeniz istenecek). Tanılama bilgileri kaydedildi.',
     watchdogCloseNamed: '"{title}" belgesini kapat',
     rendererGoneTitle: 'Bir belge beklenmedik şekilde durdu',
     rendererGoneBody:
       '“{title}” beklenmedik şekilde kapandı ({reason}). Çok büyük bir belge, bu bilgisayarın boş belleğinden fazlasına ihtiyaç duyabilir. Yeniden denemek için tekrar açın veya kapatın. Tanılama bilgileri kaydedildi.',
+    rendererGoneTaskLimit:
+      '“{title}” beklenmedik şekilde kapandı ({reason}). {limit} görevlik sınıra ulaşıldığı için sistem GenOffice için yeni iş parçacığı başlatmayı reddetti. Bu sınırı sistem veya GenOffice’i başlatan program belirler (cgroup pids.max / systemd TasksMax); bilgisayarın belleği yetersiz değil. Sınır yükseltilene veya başka belgeler kapatılana kadar yeniden açmak yine başarısız olur. Tanılama bilgileri kaydedildi.',
     rendererGoneReopen: 'Yeniden Aç',
     errFolderRootUnusable: 'Seçilen klasör okunamıyor',
     menuFile: 'Dosya',
@@ -1542,11 +1552,13 @@ const tMain = createI18n({
     watchdogIgnore: 'Ne emlékeztessen többé',
     watchdogSharedTitle: 'A dokumentumok túl sok erőforrást használnak',
     watchdogSharedBody:
-      'Az ablakban lévő {count} dokumentum ugyanazt a renderelőt használja, amely már több perce jelentős memória- vagy CPU-használatot mutat (összesen {memory} MB, {cpu}% CPU). Várhatsz tovább, vagy bezárhatod bármelyiket (a bezárás előtt megkérdezzük az elmentetlen módosítások mentését). A diagnosztikai adatok rögzítésre kerültek.',
+      '{count} megnyitott dokumentum ugyanazt a renderelőt használja, amely már több perce jelentős memória- vagy CPU-használatot mutat (összesen {memory} MB, {cpu}% CPU). Várhatsz tovább, vagy bezárhatod bármelyiket (a bezárás előtt megkérdezzük az elmentetlen módosítások mentését). A diagnosztikai adatok rögzítésre kerültek.',
     watchdogCloseNamed: '„{title}” bezárása',
     rendererGoneTitle: 'Egy dokumentum váratlanul leállt',
     rendererGoneBody:
       '„{title}” váratlanul bezárult ({reason}). Egy nagyon nagy dokumentumnak több memória kellhet, mint amennyi ezen a gépen szabad. Nyissa meg újra, vagy zárja be. A diagnosztikai adatok rögzítve.',
+    rendererGoneTaskLimit:
+      '„{title}” váratlanul bezárult ({reason}). A rendszer nem engedett új szálakat indítani a GenOffice számára, mert elérte a {limit} feladatos korlátot. Ezt a korlátot a rendszer vagy a GenOffice-t indító program állítja be (cgroup pids.max / systemd TasksMax); a gépen nem a memória fogyott el. Az újranyitás mindaddig sikertelen lesz, amíg a korlátot meg nem emelik, vagy más dokumentumokat be nem zárnak. A diagnosztikai adatok rögzítve.',
     rendererGoneReopen: 'Újranyitás',
     errFolderRootUnusable: 'A kijelölt mappa nem olvasható',
     menuFile: 'Fájl',
@@ -1684,11 +1696,13 @@ const tMain = createI18n({
     watchdogIgnore: '今回は再通知しない',
     watchdogSharedTitle: '複数のドキュメントのリソース使用量が過大です',
     watchdogSharedBody:
-      'このウィンドウの {count} 個のドキュメントが同じレンダラーを共有しており、数分間にわたり大量のメモリまたは CPU を使用しています（合計メモリ {memory} MB、CPU {cpu}%）。そのまま待つか、いずれかを閉じることができます（未保存の変更がある場合は保存を確認します）。診断情報を記録しました。',
+      '開いている {count} 個のドキュメントが同じレンダラーを共有しており、数分間にわたり大量のメモリまたは CPU を使用しています（合計メモリ {memory} MB、CPU {cpu}%）。そのまま待つか、いずれかを閉じることができます（未保存の変更がある場合は保存を確認します）。診断情報を記録しました。',
     watchdogCloseNamed: '「{title}」を閉じる',
     rendererGoneTitle: 'ドキュメントが予期せず停止しました',
     rendererGoneBody:
       '「{title}」が予期せず閉じました（{reason}）。非常に大きなドキュメントは、このコンピューターの空きメモリより多くを必要とする場合があります。もう一度開くか、閉じてください。診断情報を記録しました。',
+    rendererGoneTaskLimit:
+      '「{title}」が予期せず閉じました（{reason}）。タスク数の上限 {limit} に達したため、システムが GenOffice の新しいスレッドの開始を拒否しました。この上限はシステムまたは GenOffice を起動したプログラムが設定したもので（cgroup pids.max / systemd TasksMax）、メモリ不足ではありません。上限を引き上げるか他のドキュメントを閉じるまで、開き直しても再び失敗します。診断情報を記録しました。',
     rendererGoneReopen: 'もう一度開く',
     errFolderRootUnusable: '選択したフォルダーを読み取れません',
     menuFile: 'ファイル',
@@ -1826,11 +1840,13 @@ const tMain = createI18n({
     watchdogIgnore: '다시 알리지 않음',
     watchdogSharedTitle: '여러 문서가 리소스를 과도하게 사용하고 있습니다',
     watchdogSharedBody:
-      '이 창의 문서 {count}개가 하나의 렌더러를 공유하며 몇 분 동안 많은 메모리 또는 CPU를 사용하고 있습니다(총 메모리 {memory} MB, CPU {cpu}%). 계속 기다리거나 원하는 문서를 닫을 수 있습니다(저장되지 않은 변경 사항이 있으면 먼저 저장 여부를 묻습니다). 진단 정보가 기록되었습니다.',
+      '열려 있는 문서 {count}개가 하나의 렌더러를 공유하며 몇 분 동안 많은 메모리 또는 CPU를 사용하고 있습니다(총 메모리 {memory} MB, CPU {cpu}%). 계속 기다리거나 원하는 문서를 닫을 수 있습니다(저장되지 않은 변경 사항이 있으면 먼저 저장 여부를 묻습니다). 진단 정보가 기록되었습니다.',
     watchdogCloseNamed: '"{title}" 닫기',
     rendererGoneTitle: '문서가 예기치 않게 중지됨',
     rendererGoneBody:
       '“{title}” 문서가 예기치 않게 닫혔습니다({reason}). 매우 큰 문서는 이 컴퓨터의 여유 메모리보다 많은 메모리가 필요할 수 있습니다. 다시 열어 시도하거나 닫으세요. 진단 정보가 기록되었습니다.',
+    rendererGoneTaskLimit:
+      '“{title}” 문서가 예기치 않게 닫혔습니다({reason}). 작업 수 제한 {limit}에 도달하여 시스템이 GenOffice의 새 스레드 시작을 거부했습니다. 이 제한은 시스템 또는 GenOffice를 실행한 프로그램이 설정한 것이며(cgroup pids.max / systemd TasksMax), 메모리가 부족한 것이 아닙니다. 제한을 높이거나 다른 문서를 닫기 전에는 다시 열어도 또 실패합니다. 진단 정보가 기록되었습니다.',
     rendererGoneReopen: '다시 열기',
     errFolderRootUnusable: '선택한 폴더를 읽을 수 없습니다',
     menuFile: '파일',
@@ -1967,11 +1983,13 @@ const tMain = createI18n({
     watchdogIgnore: 'Ne plus rappeler',
     watchdogSharedTitle: 'Les documents consomment trop de ressources',
     watchdogSharedBody:
-      'Les {count} documents de cette fenêtre partagent un même moteur de rendu, qui utilise beaucoup de mémoire ou de processeur depuis plusieurs minutes ({memory} Mo, {cpu} % CPU au total). Vous pouvez continuer à attendre ou fermer l’un d’eux (il vous sera d’abord demandé d’enregistrer les modifications non sauvegardées). Les diagnostics ont été enregistrés.',
+      '{count} documents ouverts partagent un même moteur de rendu, qui utilise beaucoup de mémoire ou de processeur depuis plusieurs minutes ({memory} Mo, {cpu} % CPU au total). Vous pouvez continuer à attendre ou fermer l’un d’eux (il vous sera d’abord demandé d’enregistrer les modifications non sauvegardées). Les diagnostics ont été enregistrés.',
     watchdogCloseNamed: 'Fermer « {title} »',
     rendererGoneTitle: 'Un document s’est arrêté de façon inattendue',
     rendererGoneBody:
       '« {title} » s’est fermé de façon inattendue ({reason}). Un très gros document peut demander plus de mémoire que cet ordinateur n’en a de libre. Rouvrez-le pour réessayer, ou fermez-le. Les diagnostics ont été enregistrés.',
+    rendererGoneTaskLimit:
+      '« {title} » s’est fermé de façon inattendue ({reason}). Le système a refusé de démarrer de nouveaux threads pour GenOffice, car la limite de {limit} tâches a été atteinte. Cette limite est fixée par le système ou par le programme qui a lancé GenOffice (cgroup pids.max / systemd TasksMax) ; l’ordinateur ne manque pas de mémoire. La réouverture échouera de nouveau tant que la limite n’aura pas été relevée ou que d’autres documents n’auront pas été fermés. Les diagnostics ont été enregistrés.',
     rendererGoneReopen: 'Rouvrir',
     errFolderRootUnusable: 'Le dossier sélectionné ne peut pas être lu',
     menuFile: 'Fichier',
@@ -2110,11 +2128,13 @@ const tMain = createI18n({
     watchdogIgnore: 'Nicht mehr erinnern',
     watchdogSharedTitle: 'Dokumente beanspruchen zu viele Ressourcen',
     watchdogSharedBody:
-      'Die {count} Dokumente in diesem Fenster teilen sich einen Renderer, der seit mehreren Minuten viel Arbeitsspeicher oder CPU belegt ({memory} MB, {cpu} % CPU insgesamt). Sie können weiter warten oder eines davon schließen (bei ungespeicherten Änderungen werden Sie zuerst zum Speichern gefragt). Diagnosedaten wurden aufgezeichnet.',
+      '{count} geöffnete Dokumente teilen sich einen Renderer, der seit mehreren Minuten viel Arbeitsspeicher oder CPU belegt ({memory} MB, {cpu} % CPU insgesamt). Sie können weiter warten oder eines davon schließen (bei ungespeicherten Änderungen werden Sie zuerst zum Speichern gefragt). Diagnosedaten wurden aufgezeichnet.',
     watchdogCloseNamed: '„{title}“ schließen',
     rendererGoneTitle: 'Ein Dokument wurde unerwartet beendet',
     rendererGoneBody:
       '„{title}“ wurde unerwartet geschlossen ({reason}). Ein sehr großes Dokument kann mehr Speicher brauchen, als dieser Computer frei hat. Öffnen Sie es erneut oder schließen Sie es. Diagnosedaten wurden gespeichert.',
+    rendererGoneTaskLimit:
+      '„{title}“ wurde unerwartet geschlossen ({reason}). Das System hat GenOffice keine neuen Threads mehr starten lassen, weil das Limit von {limit} Tasks erreicht war. Dieses Limit wird vom System oder von dem Programm gesetzt, das GenOffice gestartet hat (cgroup pids.max / systemd TasksMax); dem Computer fehlt kein Speicher. Erneutes Öffnen schlägt wieder fehl, bis das Limit angehoben wird oder andere Dokumente geschlossen werden. Diagnosedaten wurden gespeichert.',
     rendererGoneReopen: 'Erneut öffnen',
     errFolderRootUnusable: 'Der ausgewählte Ordner kann nicht gelesen werden',
     menuFile: 'Datei',
@@ -2254,11 +2274,13 @@ const tMain = createI18n({
     watchdogIgnore: 'No recordar de nuevo',
     watchdogSharedTitle: 'Los documentos consumen demasiados recursos',
     watchdogSharedBody:
-      'Los {count} documentos de esta ventana comparten un mismo renderizador, que lleva varios minutos usando mucha memoria o CPU ({memory} MB, {cpu} % de CPU en total). Puedes seguir esperando o cerrar cualquiera de ellos (antes se te pedirá guardar los cambios sin guardar). Se ha registrado el diagnóstico.',
+      '{count} documentos abiertos comparten un mismo renderizador, que lleva varios minutos usando mucha memoria o CPU ({memory} MB, {cpu} % de CPU en total). Puedes seguir esperando o cerrar cualquiera de ellos (antes se te pedirá guardar los cambios sin guardar). Se ha registrado el diagnóstico.',
     watchdogCloseNamed: 'Cerrar «{title}»',
     rendererGoneTitle: 'Un documento se detuvo inesperadamente',
     rendererGoneBody:
       '«{title}» se cerró inesperadamente ({reason}). Un documento muy grande puede necesitar más memoria de la que este equipo tiene libre. Vuelve a abrirlo para intentarlo de nuevo o ciérralo. Se registraron los diagnósticos.',
+    rendererGoneTaskLimit:
+      '«{title}» se cerró inesperadamente ({reason}). El sistema se negó a iniciar nuevos hilos para GenOffice porque se alcanzó el límite de {limit} tareas. Este límite lo fija el sistema o el programa que inició GenOffice (cgroup pids.max / systemd TasksMax); al equipo no le falta memoria. Volver a abrirlo fallará de nuevo hasta que se suba el límite o se cierren otros documentos. Se registraron los diagnósticos.',
     rendererGoneReopen: 'Volver a abrir',
     errFolderRootUnusable: 'No se puede leer la carpeta seleccionada',
     menuFile: 'Archivo',
@@ -2397,11 +2419,13 @@ const tMain = createI18n({
     watchdogIgnore: 'ไม่ต้องเตือนอีก',
     watchdogSharedTitle: 'เอกสารหลายฉบับใช้ทรัพยากรมากเกินไป',
     watchdogSharedBody:
-      'เอกสาร {count} ฉบับในหน้าต่างนี้ใช้ตัวเรนเดอร์เดียวกัน ซึ่งใช้หน่วยความจำหรือ CPU จำนวนมากติดต่อกันหลายนาที (รวมหน่วยความจำ {memory} MB, CPU {cpu}%) คุณสามารถรอต่อไปหรือปิดฉบับใดฉบับหนึ่งได้ (หากมีการเปลี่ยนแปลงที่ยังไม่บันทึกจะถามให้บันทึกก่อน) บันทึกข้อมูลวินิจฉัยแล้ว',
+      'เอกสาร {count} ฉบับที่เปิดอยู่ใช้ตัวเรนเดอร์เดียวกัน ซึ่งใช้หน่วยความจำหรือ CPU จำนวนมากติดต่อกันหลายนาที (รวมหน่วยความจำ {memory} MB, CPU {cpu}%) คุณสามารถรอต่อไปหรือปิดฉบับใดฉบับหนึ่งได้ (หากมีการเปลี่ยนแปลงที่ยังไม่บันทึกจะถามให้บันทึกก่อน) บันทึกข้อมูลวินิจฉัยแล้ว',
     watchdogCloseNamed: 'ปิด "{title}"',
     rendererGoneTitle: 'เอกสารหยุดทำงานโดยไม่คาดคิด',
     rendererGoneBody:
       '“{title}” ปิดลงโดยไม่คาดคิด ({reason}) เอกสารที่ใหญ่มากอาจต้องใช้หน่วยความจำมากกว่าที่คอมพิวเตอร์เครื่องนี้มีว่าง เปิดใหม่เพื่อลองอีกครั้ง หรือปิดเอกสาร บันทึกข้อมูลวินิจฉัยไว้แล้ว',
+    rendererGoneTaskLimit:
+      '“{title}” ปิดลงโดยไม่คาดคิด ({reason}) ระบบปฏิเสธการเริ่มเธรดใหม่ให้ GenOffice เพราะถึงขีดจำกัดจำนวนงาน {limit} แล้ว ขีดจำกัดนี้กำหนดโดยระบบหรือโปรแกรมที่เปิด GenOffice (cgroup pids.max / systemd TasksMax) ไม่ใช่เพราะหน่วยความจำไม่พอ การเปิดใหม่จะล้มเหลวอีกจนกว่าจะเพิ่มขีดจำกัดหรือปิดเอกสารอื่น บันทึกข้อมูลวินิจฉัยไว้แล้ว',
     rendererGoneReopen: 'เปิดใหม่',
     errFolderRootUnusable: 'ไม่สามารถอ่านโฟลเดอร์ที่เลือกได้',
     menuFile: 'ไฟล์',
@@ -2536,11 +2560,13 @@ const tMain = createI18n({
     watchdogIgnore: 'Jangan ingatkan lagi',
     watchdogSharedTitle: 'Beberapa dokumen menggunakan terlalu banyak sumber daya',
     watchdogSharedBody:
-      '{count} dokumen di jendela ini berbagi satu perender, yang telah menggunakan banyak memori atau CPU selama beberapa menit (total {memory} MB, CPU {cpu}%). Anda dapat terus menunggu atau menutup salah satunya (perubahan yang belum disimpan akan ditanyakan lebih dulu). Diagnostik telah dicatat.',
+      '{count} dokumen yang terbuka berbagi satu perender, yang telah menggunakan banyak memori atau CPU selama beberapa menit (total {memory} MB, CPU {cpu}%). Anda dapat terus menunggu atau menutup salah satunya (perubahan yang belum disimpan akan ditanyakan lebih dulu). Diagnostik telah dicatat.',
     watchdogCloseNamed: 'Tutup "{title}"',
     rendererGoneTitle: 'Dokumen berhenti tiba-tiba',
     rendererGoneBody:
       '“{title}” tertutup tiba-tiba ({reason}). Dokumen yang sangat besar bisa membutuhkan memori lebih banyak daripada yang masih kosong di komputer ini. Buka ulang untuk mencoba lagi, atau tutup. Diagnostik sudah dicatat.',
+    rendererGoneTaskLimit:
+      '“{title}” tertutup tiba-tiba ({reason}). Sistem menolak memulai thread baru untuk GenOffice karena batas {limit} tugas sudah tercapai. Batas ini ditetapkan oleh sistem atau oleh program yang menjalankan GenOffice (cgroup pids.max / systemd TasksMax); komputer tidak kekurangan memori. Membuka ulang akan gagal lagi sampai batas dinaikkan atau dokumen lain ditutup. Diagnostik sudah dicatat.',
     rendererGoneReopen: 'Buka Ulang',
     errFolderRootUnusable: 'Folder yang dipilih tidak dapat dibaca',
     menuFile: 'File',
@@ -2679,11 +2705,13 @@ const tMain = createI18n({
     watchdogIgnore: 'Больше не напоминать',
     watchdogSharedTitle: 'Документы потребляют слишком много ресурсов',
     watchdogSharedBody:
-      '{count} документов в этом окне используют общий процесс рендеринга, который уже несколько минут потребляет много памяти или процессора (всего {memory} МБ, {cpu}% CPU). Можно подождать ещё или закрыть любой из них (при несохранённых изменениях сначала будет предложено сохранить). Диагностика записана.',
+      'Открытые документы ({count}) используют общий процесс рендеринга, который уже несколько минут потребляет много памяти или процессора (всего {memory} МБ, {cpu}% CPU). Можно подождать ещё или закрыть любой из них (при несохранённых изменениях сначала будет предложено сохранить). Диагностика записана.',
     watchdogCloseNamed: 'Закрыть «{title}»',
     rendererGoneTitle: 'Документ неожиданно остановлен',
     rendererGoneBody:
       '«{title}» неожиданно закрылся ({reason}). Очень большому документу может требоваться больше памяти, чем свободно на этом компьютере. Откройте его снова или закройте. Диагностика записана.',
+    rendererGoneTaskLimit:
+      '«{title}» неожиданно закрылся ({reason}). Система отказалась запускать новые потоки для GenOffice, потому что достигнут лимит в {limit} задач. Этот лимит задан системой или программой, запустившей GenOffice (cgroup pids.max / systemd TasksMax); памяти на компьютере достаточно. Повторное открытие снова завершится ошибкой, пока лимит не будет увеличен или не будут закрыты другие документы. Диагностика записана.',
     rendererGoneReopen: 'Открыть снова',
     errFolderRootUnusable: 'Не удалось прочитать выбранную папку',
     menuFile: 'Файл',
@@ -2822,11 +2850,13 @@ const tMain = createI18n({
     watchdogIgnore: 'عدم التذكير مجددًا',
     watchdogSharedTitle: 'المستندات تستهلك موارد كثيرة جدًا',
     watchdogSharedBody:
-      'تتشارك {count} مستندات في هذه النافذة في محرك عرض واحد، يستهلك قدرًا كبيرًا من الذاكرة أو المعالج منذ عدة دقائق (الإجمالي {memory} م.ب، المعالج {cpu}%). يمكنك مواصلة الانتظار أو إغلاق أي منها (سيُطلب حفظ التغييرات غير المحفوظة أولًا). تم تسجيل بيانات التشخيص.',
+      'تتشارك {count} مستندات مفتوحة في محرك عرض واحد، يستهلك قدرًا كبيرًا من الذاكرة أو المعالج منذ عدة دقائق (الإجمالي {memory} م.ب، المعالج {cpu}%). يمكنك مواصلة الانتظار أو إغلاق أي منها (سيُطلب حفظ التغييرات غير المحفوظة أولًا). تم تسجيل بيانات التشخيص.',
     watchdogCloseNamed: 'إغلاق "{title}"',
     rendererGoneTitle: 'توقف مستند بشكل غير متوقع',
     rendererGoneBody:
       'أُغلق «{title}» بشكل غير متوقع ({reason}). قد يحتاج المستند الكبير جدًا إلى ذاكرة أكثر مما هو متاح على هذا الكمبيوتر. أعد فتحه للمحاولة مجددًا أو أغلقه. تم تسجيل معلومات التشخيص.',
+    rendererGoneTaskLimit:
+      'أُغلق «{title}» بشكل غير متوقع ({reason}). رفض النظام بدء خيوط جديدة لـ GenOffice لأن حد المهام البالغ {limit} قد بُلغ. هذا الحد يضبطه النظام أو البرنامج الذي شغّل GenOffice (cgroup pids.max / systemd TasksMax)، وليس السبب نقصًا في الذاكرة. ستفشل إعادة الفتح مجددًا إلى أن يُرفع الحد أو تُغلق مستندات أخرى. تم تسجيل معلومات التشخيص.',
     rendererGoneReopen: 'إعادة الفتح',
     errFolderRootUnusable: 'لا يمكن قراءة المجلد المحدد',
     menuFile: 'ملف',
@@ -2961,11 +2991,13 @@ const tMain = createI18n({
     watchdogIgnore: 'Não lembrar novamente',
     watchdogSharedTitle: 'Os documentos estão consumindo muitos recursos',
     watchdogSharedBody:
-      'Os {count} documentos nesta janela compartilham um único renderizador, que está usando muita memória ou CPU há vários minutos ({memory} MB, {cpu}% de CPU no total). Você pode aguardar ou fechar qualquer um deles (será solicitado que salve as alterações pendentes primeiro). O diagnóstico foi registrado.',
+      '{count} documentos abertos compartilham um único renderizador, que está usando muita memória ou CPU há vários minutos ({memory} MB, {cpu}% de CPU no total). Você pode aguardar ou fechar qualquer um deles (será solicitado que salve as alterações pendentes primeiro). O diagnóstico foi registrado.',
     watchdogCloseNamed: 'Fechar "{title}"',
     rendererGoneTitle: 'Um documento parou inesperadamente',
     rendererGoneBody:
       '“{title}” fechou inesperadamente ({reason}). Um documento muito grande pode precisar de mais memória do que este computador tem livre. Reabra-o para tentar de novo ou feche-o. Os diagnósticos foram registrados.',
+    rendererGoneTaskLimit:
+      '“{title}” fechou inesperadamente ({reason}). O sistema se recusou a iniciar novas threads para o GenOffice porque o limite de {limit} tarefas foi atingido. Esse limite é definido pelo sistema ou pelo programa que iniciou o GenOffice (cgroup pids.max / systemd TasksMax); não falta memória no computador. Reabrir vai falhar de novo até que o limite seja aumentado ou outros documentos sejam fechados. Os diagnósticos foram registrados.',
     rendererGoneReopen: 'Reabrir',
     errFolderRootUnusable: 'Não é possível ler a pasta selecionada',
     menuFile: 'Arquivo',
@@ -3104,11 +3136,13 @@ const tMain = createI18n({
     watchdogIgnore: 'Non ricordare più',
     watchdogSharedTitle: 'I documenti stanno usando troppe risorse',
     watchdogSharedBody:
-      'I {count} documenti in questa finestra condividono un unico renderer, che sta usando molta memoria o CPU da diversi minuti ({memory} MB, {cpu}% CPU in totale). Puoi continuare ad attendere o chiudere uno di essi (ti verrà chiesto prima di salvare le modifiche non salvate). La diagnostica è stata registrata.',
+      '{count} documenti aperti condividono un unico renderer, che sta usando molta memoria o CPU da diversi minuti ({memory} MB, {cpu}% CPU in totale). Puoi continuare ad attendere o chiudere uno di essi (ti verrà chiesto prima di salvare le modifiche non salvate). La diagnostica è stata registrata.',
     watchdogCloseNamed: 'Chiudi "{title}"',
     rendererGoneTitle: 'Un documento si è interrotto inaspettatamente',
     rendererGoneBody:
       '«{title}» si è chiuso inaspettatamente ({reason}). Un documento molto grande può richiedere più memoria di quella libera su questo computer. Riaprilo per riprovare oppure chiudilo. La diagnostica è stata registrata.',
+    rendererGoneTaskLimit:
+      '«{title}» si è chiuso inaspettatamente ({reason}). Il sistema ha rifiutato di avviare nuovi thread per GenOffice perché è stato raggiunto il limite di {limit} attività. Questo limite è impostato dal sistema o dal programma che ha avviato GenOffice (cgroup pids.max / systemd TasksMax); al computer non manca memoria. La riapertura fallirà di nuovo finché il limite non viene alzato o non vengono chiusi altri documenti. La diagnostica è stata registrata.',
     rendererGoneReopen: 'Riapri',
     errFolderRootUnusable: 'Impossibile leggere la cartella selezionata',
     menuFile: 'File',
@@ -3247,11 +3281,13 @@ const tMain = createI18n({
     watchdogIgnore: 'Nie przypominaj ponownie',
     watchdogSharedTitle: 'Dokumenty zużywają zbyt dużo zasobów',
     watchdogSharedBody:
-      'Dokumenty w tym oknie ({count}) współdzielą jeden proces renderowania, który od kilku minut zużywa dużo pamięci lub procesora (łącznie {memory} MB, {cpu}% CPU). Możesz dalej czekać albo zamknąć dowolny z nich (najpierw pojawi się pytanie o zapisanie niezapisanych zmian). Dane diagnostyczne zostały zapisane.',
+      'Otwarte dokumenty ({count}) współdzielą jeden proces renderowania, który od kilku minut zużywa dużo pamięci lub procesora (łącznie {memory} MB, {cpu}% CPU). Możesz dalej czekać albo zamknąć dowolny z nich (najpierw pojawi się pytanie o zapisanie niezapisanych zmian). Dane diagnostyczne zostały zapisane.',
     watchdogCloseNamed: 'Zamknij „{title}”',
     rendererGoneTitle: 'Dokument nieoczekiwanie przestał działać',
     rendererGoneBody:
       '„{title}” zamknął się nieoczekiwanie ({reason}). Bardzo duży dokument może potrzebować więcej pamięci, niż ten komputer ma wolnej. Otwórz go ponownie albo zamknij. Diagnostyka została zapisana.',
+    rendererGoneTaskLimit:
+      '„{title}” zamknął się nieoczekiwanie ({reason}). System odmówił uruchomienia nowych wątków dla GenOffice, ponieważ osiągnięto limit {limit} zadań. Ten limit ustawia system albo program, który uruchomił GenOffice (cgroup pids.max / systemd TasksMax); komputerowi nie brakuje pamięci. Ponowne otwarcie znów się nie powiedzie, dopóki limit nie zostanie podniesiony lub inne dokumenty nie zostaną zamknięte. Diagnostyka została zapisana.',
     rendererGoneReopen: 'Otwórz ponownie',
     errFolderRootUnusable: 'Nie można odczytać wybranego folderu',
     menuFile: 'Plik',
@@ -3390,11 +3426,13 @@ const tMain = createI18n({
     watchdogIgnore: 'Znovu nepřipomínat',
     watchdogSharedTitle: 'Dokumenty spotřebovávají příliš mnoho prostředků',
     watchdogSharedBody:
-      'Dokumenty v tomto okně ({count}) sdílejí jeden renderer, který už několik minut využívá hodně paměti nebo procesoru (celkem {memory} MB, {cpu} % CPU). Můžete dál čekat, nebo zavřít kterýkoli z nich (u neuložených změn se nejdřív zeptáme na uložení). Diagnostika byla zaznamenána.',
+      'Otevřené dokumenty ({count}) sdílejí jeden renderer, který už několik minut využívá hodně paměti nebo procesoru (celkem {memory} MB, {cpu} % CPU). Můžete dál čekat, nebo zavřít kterýkoli z nich (u neuložených změn se nejdřív zeptáme na uložení). Diagnostika byla zaznamenána.',
     watchdogCloseNamed: 'Zavřít „{title}“',
     rendererGoneTitle: 'Dokument se neočekávaně zastavil',
     rendererGoneBody:
       '„{title}“ se neočekávaně zavřel ({reason}). Velmi velký dokument může potřebovat víc paměti, než má tento počítač volné. Otevřete ho znovu, nebo ho zavřete. Diagnostika byla zaznamenána.',
+    rendererGoneTaskLimit:
+      '„{title}“ se neočekávaně zavřel ({reason}). Systém odmítl spustit nová vlákna pro GenOffice, protože byl dosažen limit {limit} úloh. Tento limit nastavuje systém nebo program, který GenOffice spustil (cgroup pids.max / systemd TasksMax); počítači nechybí paměť. Opětovné otevření znovu selže, dokud se limit nezvýší nebo se nezavřou jiné dokumenty. Diagnostika byla zaznamenána.',
     rendererGoneReopen: 'Otevřít znovu',
     errFolderRootUnusable: 'Vybranou složku nelze načíst',
     menuFile: 'Soubor',
@@ -3531,11 +3569,13 @@ const tMain = createI18n({
     watchdogIgnore: 'Niet opnieuw herinneren',
     watchdogSharedTitle: 'Documenten gebruiken te veel systeembronnen',
     watchdogSharedBody:
-      'De {count} documenten in dit venster delen één renderer, die al enkele minuten veel geheugen of CPU gebruikt (samen {memory} MB, {cpu}% CPU). U kunt blijven wachten of een van de documenten sluiten (bij niet-opgeslagen wijzigingen wordt eerst gevraagd of u wilt opslaan). Diagnostische gegevens zijn vastgelegd.',
+      '{count} geopende documenten delen één renderer, die al enkele minuten veel geheugen of CPU gebruikt (samen {memory} MB, {cpu}% CPU). U kunt blijven wachten of een van de documenten sluiten (bij niet-opgeslagen wijzigingen wordt eerst gevraagd of u wilt opslaan). Diagnostische gegevens zijn vastgelegd.',
     watchdogCloseNamed: '"{title}" sluiten',
     rendererGoneTitle: 'Een document is onverwacht gestopt',
     rendererGoneBody:
       '‘{title}’ is onverwacht gesloten ({reason}). Een heel groot document kan meer geheugen nodig hebben dan deze computer vrij heeft. Open het opnieuw of sluit het. De diagnose is vastgelegd.',
+    rendererGoneTaskLimit:
+      '‘{title}’ is onverwacht gesloten ({reason}). Het systeem weigerde nieuwe threads voor GenOffice te starten omdat de limiet van {limit} taken was bereikt. Deze limiet is ingesteld door het systeem of door het programma dat GenOffice heeft gestart (cgroup pids.max / systemd TasksMax); de computer heeft geen geheugentekort. Opnieuw openen mislukt weer totdat de limiet is verhoogd of andere documenten zijn gesloten. De diagnose is vastgelegd.',
     rendererGoneReopen: 'Opnieuw openen',
     errFolderRootUnusable: 'De geselecteerde map kan niet worden gelezen',
     menuFile: 'Bestand',
@@ -3674,11 +3714,13 @@ const tMain = createI18n({
     watchdogIgnore: 'Jangan ingatkan lagi',
     watchdogSharedTitle: 'Dokumen menggunakan terlalu banyak sumber',
     watchdogSharedBody:
-      '{count} dokumen dalam tetingkap ini berkongsi satu penyampai, yang telah menggunakan banyak memori atau CPU selama beberapa minit (jumlah {memory} MB, CPU {cpu}%). Anda boleh terus menunggu atau menutup mana-mana satu daripadanya (perubahan yang belum disimpan akan ditanya dahulu). Diagnostik telah direkodkan.',
+      '{count} dokumen yang terbuka berkongsi satu penyampai, yang telah menggunakan banyak memori atau CPU selama beberapa minit (jumlah {memory} MB, CPU {cpu}%). Anda boleh terus menunggu atau menutup mana-mana satu daripadanya (perubahan yang belum disimpan akan ditanya dahulu). Diagnostik telah direkodkan.',
     watchdogCloseNamed: 'Tutup "{title}"',
     rendererGoneTitle: 'Dokumen berhenti tanpa diduga',
     rendererGoneBody:
       '“{title}” tertutup tanpa diduga ({reason}). Dokumen yang sangat besar mungkin memerlukan lebih banyak memori daripada yang kosong pada komputer ini. Buka semula untuk mencuba lagi, atau tutupnya. Diagnostik telah direkodkan.',
+    rendererGoneTaskLimit:
+      '“{title}” tertutup tanpa diduga ({reason}). Sistem enggan memulakan bebenang baharu untuk GenOffice kerana had {limit} tugas telah dicapai. Had ini ditetapkan oleh sistem atau oleh atur cara yang melancarkan GenOffice (cgroup pids.max / systemd TasksMax); komputer tidak kekurangan memori. Membuka semula akan gagal lagi sehingga had dinaikkan atau dokumen lain ditutup. Diagnostik telah direkodkan.',
     rendererGoneReopen: 'Buka Semula',
     errFolderRootUnusable: 'Folder yang dipilih tidak dapat dibaca',
     menuFile: 'Fail',
@@ -3816,11 +3858,13 @@ const tMain = createI18n({
     watchdogIgnore: 'לא להזכיר שוב',
     watchdogSharedTitle: 'מסמכים צורכים יותר מדי משאבים',
     watchdogSharedBody:
-      '{count} המסמכים בחלון הזה חולקים אותו מרנדר, שמשתמש בהרבה זיכרון או מעבד כבר כמה דקות (בסך הכול {memory} MB, מעבד {cpu}%). אפשר להמשיך לחכות או לסגור כל אחד מהם (אם יש שינויים שלא נשמרו, תתבקשו לשמור קודם). נתוני האבחון נרשמו.',
+      '{count} מסמכים פתוחים חולקים אותו מרנדר, שמשתמש בהרבה זיכרון או מעבד כבר כמה דקות (בסך הכול {memory} MB, מעבד {cpu}%). אפשר להמשיך לחכות או לסגור כל אחד מהם (אם יש שינויים שלא נשמרו, תתבקשו לשמור קודם). נתוני האבחון נרשמו.',
     watchdogCloseNamed: 'סגירת "{title}"',
     rendererGoneTitle: 'מסמך נעצר באופן בלתי צפוי',
     rendererGoneBody:
       '‏„{title}” נסגר באופן בלתי צפוי ({reason}). מסמך גדול מאוד עשוי לדרוש יותר זיכרון ממה שפנוי במחשב זה. פתחו אותו מחדש כדי לנסות שוב, או סגרו אותו. פרטי האבחון נרשמו.',
+    rendererGoneTaskLimit:
+      '‏„{title}” נסגר באופן בלתי צפוי ({reason}). המערכת סירבה להפעיל תהליכונים חדשים עבור GenOffice מפני שהושגה מגבלת המשימות של {limit}. את המגבלה הזו קובעת המערכת או התוכנית שהפעילה את GenOffice (cgroup pids.max / systemd TasksMax); לא חסר זיכרון במחשב. פתיחה מחדש תיכשל שוב עד שהמגבלה תועלה או שמסמכים אחרים ייסגרו. פרטי האבחון נרשמו.',
     rendererGoneReopen: 'פתיחה מחדש',
     errFolderRootUnusable: 'לא ניתן לקרוא את התיקייה שנבחרה',
     menuFile: 'קובץ',
@@ -3955,11 +3999,13 @@ const tMain = createI18n({
     watchdogIgnore: 'दोबारा याद न दिलाएँ',
     watchdogSharedTitle: 'कई दस्तावेज़ बहुत अधिक संसाधन ले रहे हैं',
     watchdogSharedBody:
-      'इस विंडो के {count} दस्तावेज़ एक ही रेंडरर साझा करते हैं, जो कई मिनटों से बहुत अधिक मेमोरी या CPU इस्तेमाल कर रहा है (कुल मेमोरी {memory} MB, CPU {cpu}%)। आप इंतज़ार जारी रख सकते हैं या इनमें से कोई भी दस्तावेज़ बंद कर सकते हैं (बिना सहेजे बदलाव होने पर पहले सहेजने के लिए पूछा जाएगा)। निदान जानकारी दर्ज कर ली गई है।',
+      'खुले हुए {count} दस्तावेज़ एक ही रेंडरर साझा करते हैं, जो कई मिनटों से बहुत अधिक मेमोरी या CPU इस्तेमाल कर रहा है (कुल मेमोरी {memory} MB, CPU {cpu}%)। आप इंतज़ार जारी रख सकते हैं या इनमें से कोई भी दस्तावेज़ बंद कर सकते हैं (बिना सहेजे बदलाव होने पर पहले सहेजने के लिए पूछा जाएगा)। निदान जानकारी दर्ज कर ली गई है।',
     watchdogCloseNamed: '"{title}" बंद करें',
     rendererGoneTitle: 'दस्तावेज़ अचानक रुक गया',
     rendererGoneBody:
       '“{title}” अचानक बंद हो गया ({reason})। बहुत बड़े दस्तावेज़ को इस कंप्यूटर में खाली मेमोरी से अधिक मेमोरी चाहिए हो सकती है। फिर से कोशिश करने के लिए इसे दोबारा खोलें, या बंद करें। निदान जानकारी दर्ज कर ली गई है।',
+    rendererGoneTaskLimit:
+      '“{title}” अचानक बंद हो गया ({reason})। सिस्टम ने GenOffice के लिए नए थ्रेड शुरू करने से मना कर दिया, क्योंकि {limit} कार्यों की सीमा पूरी हो गई थी। यह सीमा सिस्टम या GenOffice को शुरू करने वाले प्रोग्राम ने तय की है (cgroup pids.max / systemd TasksMax); कंप्यूटर में मेमोरी की कमी नहीं है। जब तक सीमा बढ़ाई नहीं जाती या दूसरे दस्तावेज़ बंद नहीं किए जाते, दोबारा खोलना फिर विफल होगा। निदान जानकारी दर्ज कर ली गई है।',
     rendererGoneReopen: 'फिर से खोलें',
     errFolderRootUnusable: 'चयनित फ़ोल्डर पढ़ा नहीं जा सका',
     menuFile: 'फ़ाइल',
@@ -4098,11 +4144,13 @@ const tMain = createI18n({
     watchdogIgnore: '本次不再提醒',
     watchdogSharedTitle: '多個文件佔用資源過高',
     watchdogSharedBody:
-      '此視窗中的 {count} 個文件共用同一個渲染程序，已持續數分鐘佔用大量記憶體或 CPU（合計記憶體 {memory} MB，CPU {cpu}%）。可以繼續等待，或關閉其中任意一個（有未儲存的變更會先詢問是否儲存）。診斷資訊已記錄。', // public-hygiene: allow
+      '{count} 個文件共用同一個渲染程序，已持續數分鐘佔用大量記憶體或 CPU（合計記憶體 {memory} MB，CPU {cpu}%）。可以繼續等待，或關閉其中任意一個（有未儲存的變更會先詢問是否儲存）。診斷資訊已記錄。', // public-hygiene: allow
     watchdogCloseNamed: '關閉「{title}」',
     rendererGoneTitle: '文件意外停止',
     rendererGoneBody:
       '「{title}」意外關閉（{reason}）。非常大的文件可能需要比這台電腦剩餘更多的記憶體。可以重新開啟再試，或關閉它。診斷資訊已記錄。', // public-hygiene: allow
+    rendererGoneTaskLimit:
+      '「{title}」意外關閉（{reason}）。系統拒絕為 GenOffice 啟動新的執行緒，因為已達到工作數上限 {limit}。這個上限由系統或啟動 GenOffice 的程式設定（cgroup pids.max / systemd TasksMax），並不是記憶體不足。在調高上限或關閉其他文件之前，重新開啟仍會失敗。診斷資訊已記錄。', // public-hygiene: allow
     rendererGoneReopen: '重新開啟',
     errFolderRootUnusable: '無法讀取所選資料夾',
     menuFile: '檔案',
@@ -8304,8 +8352,37 @@ app.whenReady().then(async () => {
     })
     // a document renderer that dies leaves a blank tab: say so, record what is
     // known, and offer to reopen the file or close the tab
+    const taskLimitProbe = createTaskLimitProbe({
+      platform: process.platform,
+      readFile: (path) => readFileSync(path, 'utf8'),
+      childPids: () =>
+        app
+          .getAppMetrics()
+          .map((m) => m.pid)
+          .filter((pid) => pid !== process.pid),
+    })
+    const taskLimit = (): ReturnType<typeof taskLimitProbe.check> => {
+      const hit = taskLimitProbe.check()
+      if (hit?.fresh)
+        console.warn(
+          `[shell] task limit reached: pids.max ${hit.limit}, pids.current ${hit.current}, ` +
+            `${hit.refused} refused, in ${hit.cgroup}. The system refuses new threads and ` +
+            'processes for the app until the limit is raised (cgroup pids.max / systemd TasksMax).',
+        )
+      return hit
+    }
+    // The refusal counters only tell anything against a recent reading: one taken
+    // long ago would blame this loss for a refusal from any time since, of this
+    // app or of a neighbour under the same limit.
+    taskLimitProbe.sample()
+    if (process.platform === 'linux')
+      setInterval(() => taskLimitProbe.sample(), TASK_LIMIT_SAMPLE_MS).unref()
+    app.on('child-process-gone', (_event, details) => {
+      if (isUnexpectedGone(details.reason)) taskLimit()
+    })
     app.on('render-process-gone', (_event, wc, details) => {
       void handleRendererGone(wc.id, details, {
+        taskLimit,
         describe: (id) => tabManager?.describeWebContents(id) ?? describeDetachedWebContents(id),
         record: (name, data) =>
           writeFile(join(app.getPath('userData'), name), JSON.stringify(data, null, 2)),

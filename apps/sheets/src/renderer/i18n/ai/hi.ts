@@ -20,7 +20,7 @@ export const hi = {
   aiSetUp: 'AI सेट करें',
   aiNewChat: 'नई बातचीत',
   aiCollapsePanel: 'AI पैनल संक्षिप्त करें',
-  aiHistorySep: '—— पिछली बातचीत ——',
+  aiHistorySep: 'पिछली बातचीत',
   aiEmptyTitle: 'इस कार्यपुस्तिका के बारे में AI से पूछें',
   aiEmptyBodyLine1: 'कोई बदलाव बताएं या डेटा के बारे में पूछें।',
   aiThinkingAria: 'सोच रहा है',

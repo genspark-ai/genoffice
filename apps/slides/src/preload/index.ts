@@ -3,6 +3,7 @@ import { MEASUREMENT_UNIT_CHANNELS } from '@genoffice/ui/measurement'
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import type { IpcRendererEvent } from 'electron'
 import { toCommandMenuState, type CommandMenuState } from '../shared/commands'
+import { CREATE_DOCUMENT_CHANNEL } from '../shared/create-document'
 import type { PictureAlternates } from '../shared/picture-alternates'
 import type { ProjectApi } from '@genoffice/project-store'
 import { installDropOpenBridge } from '@genoffice/electron-utils/drop-open'
@@ -487,6 +488,8 @@ const api: SlidesApi = {
   getLinkedDeckSlides: () => ipcRenderer.invoke('slides:linked-deck-slides'),
   getTransitionSoundUrl: (slideIndex: number) =>
     ipcRenderer.invoke('slides:get-transition-sound-url', slideIndex),
+  getEffectSoundUrl: (slideIndex: number, rId: string) =>
+    ipcRenderer.invoke('slides:get-effect-sound-url', slideIndex, rId),
   getShowTiming: (slideIndex: number) => ipcRenderer.invoke('slides:get-show-timing', slideIndex),
   setAdvanceTimes: (op: SetAdvanceTimesOp) => ipcRenderer.invoke('slides:set-advance-times', op),
   saveRecording: (op: SaveRecordingOp) => ipcRenderer.invoke('slides:save-recording', op),
@@ -713,6 +716,7 @@ const api: SlidesApi = {
     data: { topic: string; styleSkill: string; createdAt: string; layout?: unknown },
   ) => ipcRenderer.invoke('ai:save-style-template', name, data),
   listStyleTemplates: () => ipcRenderer.invoke('ai:list-style-templates'),
+  createDocument: (request) => ipcRenderer.invoke(CREATE_DOCUMENT_CHANNEL, request),
   loadStyleTemplate: (name: string) => ipcRenderer.invoke('ai:load-style-template', name),
   presenterStart: () => ipcRenderer.invoke('slides:presenter-start'),
   presenterSync: (state: ShowSyncState) => ipcRenderer.send('slides:presenter-sync', state),

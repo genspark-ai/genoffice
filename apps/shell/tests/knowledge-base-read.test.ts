@@ -37,3 +37,17 @@ describe('readKnowledgeFileText', () => {
     expect(page.offset).toBe(0)
   })
 })
+
+describe('readKnowledgeFilePage: page markers', () => {
+  it('names the page a chunk starts inside', async () => {
+    const file = join(dir, 'paged.txt')
+    writeFileSync(file, '[Page 1]\nfirst page\n\n[Page 2]\nsecond page body')
+    const whole = await readKnowledgeFileText(file)
+    const inside = await readKnowledgeFilePage(file, whole.indexOf('page body'))
+    expect(inside.text).toBe('[Page 2]\npage body')
+    const atMarker = await readKnowledgeFilePage(file, whole.indexOf('[Page 2]'))
+    expect(atMarker.text).toBe('[Page 2]\nsecond page body')
+    const first = await readKnowledgeFilePage(file, whole.indexOf('page\n'))
+    expect(first.text.startsWith('[Page 1]\npage\n')).toBe(true)
+  })
+})

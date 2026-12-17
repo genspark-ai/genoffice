@@ -680,3 +680,57 @@ describe('cell paragraph line factor and row-anchored pictures', () => {
     expect(hfRowBoxLeftPx(floated, { kind: 'header', columnPx: 600 })).toBe(100)
   })
 })
+
+describe('header table cell paragraph with a border', () => {
+  const line = { color: '000000', szPt: 1.5, spacePt: 1 }
+  const boxed = {
+    align: 'center' as const,
+    indentLeft: 113,
+    indentRight: 113,
+    borders: 'tblr',
+    borderLines: { t: line, b: line, l: line, r: line },
+  }
+
+  it('draws the four lines at the indents, the text one space inside them', () => {
+    const style = hfCellParaStyle(boxed, undefined, [{ text: '1' }])
+    for (const side of ['borderTop', 'borderBottom', 'borderLeft', 'borderRight'])
+      expect(style[side]).toMatch(/solid/)
+    expect(style.paddingTop).toBe('1pt')
+    expect(style.paddingInlineStart).toBe('1pt')
+    expect(style.paddingInlineEnd).toBe('1pt')
+    // 113 twips less the 1pt the line stands out
+    expect(parseFloat(style.marginInlineStart)).toBeCloseTo(6.2, 1)
+    expect(parseFloat(style.marginInlineEnd)).toBeCloseTo(6.2, 1)
+    expect(style.paddingLeft).toBeUndefined()
+    expect(style['--dk-b-t']).toBeTruthy()
+  })
+
+  it('keeps the right indent of a paragraph without a border', () => {
+    const style = hfCellParaStyle({ indentLeft: 113, indentRight: 226 }, undefined, [{ text: 'x' }])
+    expect(parseFloat(style.marginInlineEnd)).toBeCloseTo(15.07, 1)
+    expect(style.borderTop).toBeUndefined()
+  })
+
+  it('keeps the left indent of a bordered paragraph laid out by tabs', () => {
+    const style = hfCellParaStyle(boxed, undefined, [{ text: 'a\tb' }])
+    expect(parseFloat(style.paddingLeft)).toBeCloseTo(7.53, 1)
+    expect(style.marginInlineStart).toBeUndefined()
+    expect(style.marginInlineEnd).toBeUndefined()
+    expect(style.borderTop).toMatch(/solid/)
+  })
+
+  it('renders the box in the strip', () => {
+    const el = makeGapHfEl({
+      kind: 'header',
+      value: {
+        text: '1',
+        paras: [{ runs: [], cells: [{ paras: [[{ text: '1' }]], paraProps: [boxed] }] }],
+      },
+      pageNo: 1,
+      pageTotal: 1,
+    })
+    const para = el.querySelector<HTMLElement>('.page-hf-cell-para')!
+    expect(para.style.borderLeft).toMatch(/solid/)
+    expect(para.style.borderBottom).toMatch(/solid/)
+  })
+})

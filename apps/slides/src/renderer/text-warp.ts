@@ -6,11 +6,11 @@
  *   1. The text block scales to fill the shape's text area (WordArt bodies stretch
  *      their text to the frame; the plain layout is much smaller than the reference).
  *   2. Each character maps by its normalized center u ∈ [0,1] across the block:
- *      - baseline presets (waves, arches, cans) move the character along a curve,
- *        arches also rotate it to the tangent;
+ *      - baseline presets (waves, curves, cans) move the character along a curve,
+ *        curves also rotate it to the tangent;
  *      - envelope presets (inflate/triangle) squeeze it vertically between a top(u)
  *        and bottom(u) curve via scaleY;
- *      - band presets (square, fades, rings, circle, button, pours) follow the preset's
+ *      - band presets (square, fades, rings, arches, circle, button, pours) follow the preset's
  *        own paths: a character is sheared between a top and a bottom edge, or rides a
  *        single path at its own size.
  *   Whole-glyph transforms only — glyph outlines are not themselves bent, which reads
@@ -139,9 +139,7 @@ const WARPS: Record<string, WarpSpec> = {
   textWave2: { baseline: (u, a) => -1.5 * a * Math.sin(2 * Math.PI * u), defAdj: 12500 },
   textDoubleWave1: { baseline: (u, a) => 1.5 * a * Math.sin(4 * Math.PI * u), defAdj: 6250 },
   textWave4: { baseline: (u, a) => -1.5 * a * Math.sin(4 * Math.PI * u), defAdj: 6250 },
-  // Arches/curves: glyphs follow the curve tangent
-  textArchUp: { baseline: (u, a) => -a * bump(u), tangent: true, defAdj: 25000 },
-  textArchDown: { baseline: (u, a) => a * bump(u), tangent: true, defAdj: 25000 },
+  // Curves: glyphs follow the curve tangent
   textCurveUp: { baseline: (u, a) => -a * bump(u), tangent: true, defAdj: 45977 },
   textCurveDown: { baseline: (u, a) => a * bump(u), tangent: true, defAdj: 45977 },
   // Cans: both edges bow the same way; characters shift, height stays
@@ -213,6 +211,14 @@ const WARPS: Record<string, WarpSpec> = {
     },
     defAdj: 10800000,
   },
+  textArchUp: {
+    bands: (w, h, a1) => [{ top: arc(w / 2, h / 2, w / 2, h / 2, ...archUp(archAngle(a1))) }],
+    defAdj: 10800000,
+  },
+  textArchDown: {
+    bands: (w, h, a1) => [{ top: arc(w / 2, h / 2, w / 2, h / 2, ...archDown(archAngle(a1))) }],
+    defAdj: 0,
+  },
   textButton: {
     bands: (w, h, a1) => {
       const [stT, swT, stB, swB] = button(archAngle(a1))
@@ -277,7 +283,8 @@ export const drawsWarp = (prst: string): boolean => prst in WARPS
 
 /**
  * Split the runs into per-character glyphs, repacked contiguously by canvas-measured
- * widths, grouped into lines by their layout y. Layout x is only used for ordering:
+ * widths, grouped into lines by their layout line (runs of different sizes on one line
+ * start at different y), else by their layout y. Layout x is only used for ordering:
  * mixing layout positions with canvas widths would tear word gaps open.
  */
 function explode(
@@ -287,15 +294,16 @@ function explode(
   const byLine = new Map<number, GlyphDraw[]>()
   const letters = glyphs.filter((x) => !x.image)
   const tall = new Map<number, number>()
+  const lineKey = (g: GlyphDraw) => g.line ?? Math.round(g.y)
   for (const g of letters) {
-    const key = Math.round(g.y)
+    const key = lineKey(g)
     tall.set(key, Math.max(tall.get(key) ?? 0, g.fontSize))
   }
   // a picture (an equation, a picture bullet) starts higher than the letters of its line:
   // it joins the line of letters it overlaps most instead of making a line of its own
   for (const g of [...letters, ...glyphs.filter((x) => x.image)]) {
-    let key = Math.round(g.y)
-    if (g.image) {
+    let key = lineKey(g)
+    if (g.image && g.line == null) {
       const end = g.y + (g.imageH ?? g.fontSize)
       let most = 0
       for (const [k, h] of tall) {
@@ -375,6 +383,7 @@ function affineGlyph(
   ay: number,
   bx: number,
   by: number,
+  drop = 0,
 ): GlyphDraw {
   const sx = Math.hypot(ax, ay) || 1e-3
   const cos = ax / sx
@@ -389,13 +398,18 @@ function affineGlyph(
     x: c[0],
     y: c[1],
     offsetX: w / 2,
-    offsetY: h / 2,
+    offsetY: h / 2 - drop,
     rotation: (Math.atan2(ay, ax) * 180) / Math.PI,
     scaleX: sx,
     scaleY: sy,
     skewX: pin(-3, (bx * cos + by * sin) / sy, 3),
   }
 }
+
+const tallest = (line: Line): number => line.reduce((m, c) => Math.max(m, c.g.fontSize), 0)
+/** How far below the line box's top a smaller glyph starts to share the tallest one's baseline */
+const baselineDrop = (tall: number, g: GlyphDraw): number =>
+  g.image ? 0 : 0.8 * (tall - g.fontSize)
 
 /** A curve re-read by distance along it */
 function byLength(c: Curve): { len: number; at: (s: number) => Pt } {
@@ -433,8 +447,8 @@ function rideBands(lines: Line[], bands: Band[], align: string | undefined): Gly
       line.reduce((s, c) => Math.max(s, c.x + c.w), 0),
       1,
     )
-    const fs = line[0]!.g.fontSize
-    const localH = fs * 1.2
+    const tall = tallest(line)
+    const localH = tall * 1.2
     if (band.bottom) {
       const m = share[b]!
       const at = (u: number, f: number): Pt => {
@@ -460,6 +474,7 @@ function rideBands(lines: Line[], bands: Band[], align: string | undefined): Gly
             (r[1] - l[1]) / w,
             (bot[0] - top[0]) / localH,
             (bot[1] - top[1]) / localH,
+            baselineDrop(tall, g),
           ),
         )
       }
@@ -468,6 +483,7 @@ function rideBands(lines: Line[], bands: Band[], align: string | undefined): Gly
     const { len, at } = byLength(band.top)
     const fit = Math.min(1, len / lineW)
     const s0 = (len - lineW * fit) * (align === 'center' ? 0.5 : align === 'right' ? 1 : 0)
+    const pitch = Math.max(...line.map((c) => c.g.fontSize)) * 1.2
     for (const { g, w, x } of line) {
       const s = s0 + (x + w / 2) * fit
       const p = at(s)
@@ -478,12 +494,12 @@ function rideBands(lines: Line[], bands: Band[], align: string | undefined): Gly
       const ty = (p1[1] - p0[1]) / tl
       // the baseline sits on the path, a fifth of the size below the glyph center; further
       // lines stack on the far side
-      const drop = (j * localH - fs * 0.2) * fit
+      const drop = (j * pitch - g.fontSize * 0.2) * fit
       out.push(
         affineGlyph(
           g,
           w,
-          localH,
+          g.fontSize * 1.2,
           [p[0] - ty * drop, p[1] + tx * drop],
           tx * fit,
           ty * fit,
@@ -530,7 +546,8 @@ export function warpGlyphs(
     // Each line gets an equal horizontal band of the box
     const bandTop = (boxH / nLines) * li
     const bandH = boxH / nLines
-    const localH = line[0]!.g.fontSize * 1.2
+    const tall = tallest(line)
+    const localH = tall * 1.2
     // PowerPoint fits WordArt text uniformly (aspect kept) into the frame and centers
     // it; the warp curve then rides on top and may overflow the frame
     // 1.18: PowerPoint's fitted WordArt runs ~18% larger than a naive fit of the
@@ -551,7 +568,7 @@ export function warpGlyphs(
           scaleY: syChar,
           rotation: 0,
           offsetX: w / 2,
-          offsetY: localH / 2,
+          offsetY: localH / 2 - baselineDrop(tall, g),
         })
       } else {
         const yCenter = bandTop + bandH / 2 + spec.baseline!(u, a)
@@ -571,7 +588,7 @@ export function warpGlyphs(
           scaleY: fit,
           rotation: rot,
           offsetX: w / 2,
-          offsetY: localH / 2,
+          offsetY: localH / 2 - baselineDrop(tall, g),
         })
       }
     }

@@ -86,7 +86,7 @@ import { elementDurableId, matchesElementRef } from '@genoffice/pptx-engine/iden
 import { animSchemeColors, parProgram, presetProgram } from '@genoffice/pptx-engine/anim-behaviors'
 import { animBuildOf, animTextStyles, animTextVariants } from './anim-text'
 import type { SlideAnimation } from '@genoffice/pptx-engine'
-import { animRefs } from './anim-targets'
+import { animRefs, diagramPartOf } from './anim-targets'
 import {
   buildPagePptx,
   draftPageSpecJson,
@@ -189,6 +189,7 @@ import {
   getSlideTransitionOptions,
   elementSpid,
   animTargets,
+  animEffectSound,
   mediaCallSpids,
   narrationSpids,
   getSlideAdvanceTime,
@@ -222,6 +223,7 @@ import {
   type SlideElement,
   type ViewSettings,
   readSlideTransitionSoundBytes,
+  readSlideSoundBytes,
   readSlideTransitionSoundXml,
   patchSlideXml,
   savePptx,
@@ -5717,6 +5719,14 @@ export function registerSlidesIpc(): void {
     }
     return undefined
   }
+  ipcMain.handle('slides:get-effect-sound-url', (e, slideIndex: number, rId: string) => {
+    const session = showDeck(e.sender.id)
+    const sound = session && readSlideSoundBytes(session.opened, slideIndex, rId)
+    if (!sound) return null
+    const mime = AV_MIME[sound.ext] ?? 'audio/wav'
+    return `data:${mime};base64,${Buffer.from(sound.bytes).toString('base64')}`
+  })
+
   ipcMain.handle('slides:media-data', (e, slideIndex: number, sourceId: string) => {
     const session = showDeck(e.sender.id)
     const slide = session?.opened.deck.slides[slideIndex]
@@ -7226,10 +7236,15 @@ export function registerSlidesIpc(): void {
       const by = a.triggerSpid != null ? refOf(a.triggerSpid) : undefined
       // nothing can start an effect whose trigger shape is gone
       if (a.triggerSpid != null && !by) continue
+      const part = ref.target && diagramPartOf(ref.target.el, a.presetXml)
+      const sound = animEffectSound(a.presetXml)
+      const name = ref.name || tm('labelObject')
       out.push({
         sourceId: ref.id,
         ...(ref.groupId ? { groupId: ref.groupId } : {}),
-        targetName: ref.name || tm('labelObject'),
+        ...(part ? { partIds: part.ids } : {}),
+        ...(sound ? { sound } : {}),
+        targetName: part?.text ? `${name}: ${part.text}` : name,
         effect: a.effect,
         trigger: a.trigger,
         durationMs: a.durationMs,

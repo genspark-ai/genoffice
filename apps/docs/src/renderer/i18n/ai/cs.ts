@@ -73,7 +73,7 @@ export const cs = {
   aiSwitchModelTitle: 'Přepnout model AI',
   aiNewChatTitle: 'Nový chat',
   aiCollapseTitle: 'Sbalit panel',
-  aiHistorySep: '—— Předchozí konverzace ——',
+  aiHistorySep: 'Předchozí konverzace',
   aiEmptyTitle: 'Nechte si od AI pomoci s psaním a úpravami',
   aiEmptyBody1: 'Zadejte pokyn nebo jen položte otázku;',
   aiEmptyBody2: 'při vybraném textu se příkazy k přepsání vztahují na výběr.',
@@ -90,6 +90,8 @@ export const cs = {
   aiRegenerateTitle: 'Vygenerovat znovu',
   aiSnapshotsTitle: 'Snímky',
   aiRollback: 'Vrátit zpět',
+  aiRolledBack: 'Změny vráceny zpět',
+  aiRollbackUndo: 'Použít znovu',
   aiScopeSelected: 'Vybráno odstavců: {count}',
   aiScopeEmptyDoc: 'Prázdný dokument',
   aiScopeCursor: 'Na pozici kurzoru',
@@ -106,7 +108,7 @@ export const cs = {
   aiTrackOnTitle:
     'Sledování změn zapnuto: úpravy obsahu od AI se označují jako revize (vložení podtržené, odstranění přeškrtnuté); přijměte nebo odmítněte v části Revize',
   aiTrackOffTitle:
-    'Sledování změn vypnuto: úpravy AI se použijí okamžitě (stále se můžete vrátit pomocí snímků)',
+    'Sledování změn vypnuto: úpravy AI se použijí okamžitě (stále je můžete vrátit zpět pod odpovědí)',
   aiRevisionBarTitle: 'Revize',
   aiRevisionCount: 'Čekající změny: {count}',
   aiRevisionRejectAll: 'Odmítnout vše',

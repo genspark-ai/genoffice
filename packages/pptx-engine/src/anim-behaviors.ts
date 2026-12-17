@@ -315,7 +315,8 @@ export function parseAnimBehaviors(xml: string): AnimBehavior[] | null {
 }
 
 function programOf(headAttrs: string, body: string): AnimEffectProgram | null {
-  if (/\b(?:repeatCount|repeatDur|spd|autoRev)=/.test(headAttrs)) return null
+  // a repeat count plays the same program over (see parRepeat); the rest change what one pass is
+  if (/\b(?:repeatDur|spd|autoRev)=/.test(headAttrs)) return null
   const behaviors = parseAnimBehaviors(body)
   if (!behaviors) return null
   const ends = behaviors
@@ -367,6 +368,23 @@ export function parProgram(par: string): AnimEffectProgram | null {
     const build = program && buildOf(par.slice(0, open), program)
     return program && build ? { ...program, build } : program
   })
+}
+
+/** Timing > Repeat of an effect: a number of times, until the next click, or until the slide ends. */
+export type AnimRepeat = number | 'untilNext' | 'forever'
+
+/** How often an effect <p:par> kept from a file plays; null for once. */
+export function parRepeat(par: string): AnimRepeat | null {
+  const head = /^<p:par>\s*<p:cTn\b([^>]*)>/.exec(par)
+  const count = head && /\brepeatCount="([^"]*)"/.exec(head[1]!)?.[1]
+  if (!head || !count) return null
+  if (count === 'indefinite') {
+    const open = par.indexOf('<p:childTnLst>')
+    const own = par.slice(head[0].length, open < 0 ? undefined : open)
+    return /<p:endCondLst>[\s\S]*?\bevt="onNext"/.test(own) ? 'untilNext' : 'forever'
+  }
+  const times = Number(count) / 1000
+  return Number.isFinite(times) && times > 1 ? times : null
 }
 
 const SIZED = /ppt_[wh]/

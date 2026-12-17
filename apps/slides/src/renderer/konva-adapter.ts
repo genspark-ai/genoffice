@@ -542,6 +542,26 @@ export function isOverlayShadow(s: RenderShadow | undefined): boolean {
   return !!s && (!!s.inner || s.scaleX != null || s.scaleY != null || !!s.skewXDeg || !!s.skewYDeg)
 }
 
+/**
+ * What casts a shape's overlay shadow: {} = the filled silhouette, outlinePx = only the
+ * outline (unfilled shape), null = nothing. PowerPoint shadows what the shape paints.
+ */
+export function overlayShadowCaster(
+  shape: Pick<ShapeRenderNode, 'fill' | 'stroke' | 'shadow'>,
+): { outlinePx?: number } | null {
+  if (shape.shadow?.inner || shape.fill.kind !== 'none') return {}
+  return shape.stroke && shape.stroke.widthPx > 0 ? { outlinePx: shape.stroke.widthPx } : null
+}
+
+/** The path an overlay shadow traces: every stroked path for an outline, else the filled one */
+export function overlayShadowPath(
+  shape: Pick<ShapeRenderNode, 'pathData' | 'fillPathData' | 'strokePathData'>,
+  outline: boolean,
+): string | undefined {
+  const stroked = [shape.pathData, shape.strokePathData].filter(Boolean).join(' ')
+  return outline && stroked ? stroked : (shape.fillPathData ?? shape.pathData)
+}
+
 /** Outer shadow → Konva shadow attributes; without a shadow, glow is approximated with a zero-offset shadow.
  * Overlay shadows (inner/perspective) are excluded here — see shapeShadowOverlay. */
 export function shadowToKonva(
@@ -642,9 +662,10 @@ export function shapeShadowOverlay(
   geom: ShadowGeom,
   boxW: number,
   boxH: number,
+  outlinePx?: number,
 ): ShadowOverlay | null {
   if (!shadow || !isOverlayShadow(shadow) || boxW < 1 || boxH < 1) return null
-  const key = JSON.stringify([shadow, geom, Math.round(boxW * 4), Math.round(boxH * 4)])
+  const key = JSON.stringify([shadow, geom, Math.round(boxW * 4), Math.round(boxH * 4), outlinePx])
   const hit = shadowOverlayCache.get(key)
   if (hit !== undefined) return hit
   if (shadowOverlayCache.size > 200) shadowOverlayCache.clear()
@@ -693,8 +714,14 @@ export function shapeShadowOverlay(
       0,
     )
     ctx.translate(-ax, -ay)
-    ctx.fillStyle = normalizeColor(shadow.color)
-    ctx.fill(path)
+    if (outlinePx) {
+      ctx.strokeStyle = normalizeColor(shadow.color)
+      ctx.lineWidth = outlinePx
+      ctx.stroke(path)
+    } else {
+      ctx.fillStyle = normalizeColor(shadow.color)
+      ctx.fill(path)
+    }
     return { canvas, x: -pad, y: -pad, w: boxW + 2 * pad, h: boxH + 2 * pad, under: true }
   }
   const built = build()
@@ -1496,6 +1523,8 @@ export interface GlyphDraw {
   /** Konva Text y = top, derived from the baseline: baselineY - ascent ≈ fontSize*0.8 */
   y: number
   fontSize: number
+  /** Index of the layout line the run is on */
+  line?: number
   fontFamily: string
   fill: string
   fontStyle: string // 'bold' | 'italic' | 'bold italic' | 'normal'
@@ -1886,9 +1915,10 @@ export function glyphToDraw(run: GlyphRun): GlyphDraw {
 export function layoutGlyphs(text: RenderTextLayout | undefined): GlyphDraw[] {
   if (!text) return []
   const out: GlyphDraw[] = []
-  for (const line of text.lines) {
+  for (const [li, line] of text.lines.entries()) {
     for (const run of line.runs) {
       const g = glyphToDraw(run)
+      g.line = li
       // PowerPoint draws the highlight over the full line box (not just the glyph extent).
       // Vertical layouts are skipped entirely: their "lines" are full columns, so the
       // line box would paint a column-tall background.

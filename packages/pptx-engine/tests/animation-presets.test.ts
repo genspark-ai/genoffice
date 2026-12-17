@@ -237,6 +237,9 @@ describe('behaviours of an effect', () => {
       { filter: 'wheel(4)', t: 0.5, out: false },
     ])
     expect(parProgram(wheel4.replace('wheel(4)', 'pixelate'))).toBeNull()
-    expect(parProgram(wheel4.replace('fill="hold"', 'repeatCount="3000" fill="hold"'))).toBeNull()
+    expect(parProgram(wheel4.replace('fill="hold"', 'repeatDur="3000" fill="hold"'))).toBeNull()
+    expect(
+      parProgram(wheel4.replace('fill="hold"', 'repeatCount="3000" fill="hold"')),
+    ).not.toBeNull()
   })
 })

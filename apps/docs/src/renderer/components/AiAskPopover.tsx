@@ -10,7 +10,7 @@
  * editable there) instead of discarding it.
  */
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { useImeEnterGuard } from '@genoffice/ui'
+import { IconAiSpark, useImeEnterGuard } from '@genoffice/ui'
 import type { Editor } from '@tiptap/core'
 import { NodeSelection } from '@tiptap/pm/state'
 import { CellSelection } from '@tiptap/pm/tables'
@@ -66,6 +66,7 @@ function selectionKind(editor: Editor): SelectionKind {
   if (sel instanceof CellSelection) return 'table'
   if (sel instanceof NodeSelection) {
     if (sel.node.type.name === 'docTable') return 'table'
+    if (sel.node.type.name === 'docInlineImage' && !sel.node.attrs.rule) return 'image'
     if (sel.node.type.name === 'docProtected') {
       // native docx charts are passthrough blocks + chartDisplay; AI/UI-created ones are blockType 'chart'
       if (sel.node.attrs.chartDisplay) return 'chart'
@@ -424,12 +425,7 @@ export function AiAskPopover({
           onMouseDown={(e) => e.preventDefault()}
           onClick={openFromSelection}
         >
-          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" aria-hidden>
-            <path
-              d="M12 3l1.7 4.6L18 9.3l-4.3 1.7L12 15.6l-1.7-4.6L6 9.3l4.3-1.7L12 3zM19 15l.85 2.3L22 18.15l-2.15.85L19 21.3l-.85-2.3-2.15-.85 2.15-.85L19 15z"
-              fill="currentColor"
-            />
-          </svg>
+          <IconAiSpark />
           {t('aiAskBtn')}
         </button>
       )}

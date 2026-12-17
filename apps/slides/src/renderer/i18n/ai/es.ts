@@ -32,7 +32,7 @@ export const es = {
   aiSwitchModel: 'Cambiar de modelo de IA',
   aiNewChat: 'Nueva conversación',
   aiCollapsePanel: 'Contraer panel',
-  aiHistorySep: '—— conversación anterior ——',
+  aiHistorySep: 'conversación anterior',
   aiEmptyTitle: 'Deja que la IA pula tus diapositivas',
   aiEmptyBody1: 'Da instrucciones o simplemente haz preguntas;',
   aiEmptyBody2:
@@ -95,6 +95,8 @@ export const es = {
   aiSend: 'Enviar',
   aiSnapshotsTitle: 'Instantáneas de versión',
   aiRollback: 'Revertir',
+  aiRolledBack: 'Cambios revertidos',
+  aiRollbackUndo: 'Volver a aplicar',
   aiStarterPolishTitle: 'Mejorar el título y el texto de esta diapositiva',
   aiStarterTighten: 'Hacer más concisas las viñetas de esta diapositiva',
   aiStarterProofread: 'Revisar y corregir las erratas de toda la presentación',
@@ -204,6 +206,7 @@ export const es = {
   aiFailChartEdit: 'Editar gráfico',
   aiFailSaveTemplate: 'Guardar plantilla de estilo',
   aiFailListTemplates: 'Enumerar plantillas de estilo',
+  aiFailCreateDocument: 'Crear documento nuevo',
   aiSumReadSlide: 'Leer diapositiva {n}',
   aiSumScriptNoop: 'Editar script (diapositiva {n}, sin cambios)',
   aiSumScript: 'Script editado en la diapositiva {n} ({count} operaciones)',
@@ -224,4 +227,5 @@ export const es = {
   aiSumSaveTemplate: 'Plantilla de estilo "{name}" guardada',
   aiSumTemplatesEmpty: 'Plantillas de estilo (vacío)',
   aiSumListTemplates: 'Se enumeraron {count} plantillas de estilo',
+  aiSumCreatedDocument: '{name} creado',
 } satisfies Record<keyof typeof zh, string>

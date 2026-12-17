@@ -18,6 +18,7 @@ genoffice create --type pptx --ops deck.json --out deck.pptx
 genoffice create --type pptx --spec deck/pages --outline deck/outline.json --out deck.pptx   # one page spec file per slide (`genoffice guide slides design|spec`)
 genoffice create --type pptx --spec deck.json --out deck.pptx --render deck/previews --audit   # plus one PNG per slide (detail.previews) and the geometry audit (detail.audit) in the same call
 genoffice slides check deck/outline.json | deck/pages/03.json   # outline rules (exit 1 on errors) / build + audit one page file
+genoffice slides images deck/outline.json [--page n]   # the photos the outline plans: searched once, saved under deck/assets, one suggested per page, a contact sheet per query; after a look at a sheet, --page n --pick "3, 1" [--query "<the search>"] (or --pick "none: plainer words") says which candidates fit; with image generation configured, the pictures in image_prompts are made too
 genoffice slides replace deck.pptx --slide 2 --spec deck/pages/03.json   # rebuild one slide from its page file
 genoffice slides apply deck.pptx --ops edit.json [--dry-run] [--out copy.pptx]
 genoffice slides prompt request.json --stage style|outline|page|repair   # the system and user text of one generation request, as the app sends it
@@ -75,7 +76,7 @@ Workbook writes go through `@genoffice/xlsx-gateway` (the app's save path). The 
 
 `create`/`slides apply` take the same ops the in-app AI uses (`@genoffice/pptx-ops`), as a JSON array or `{ "ops": [...] }`; `--ops -` reads stdin. Image ops accept a local file path in their `bytes` field. A rejected op comes back with the guided error and its usage line so the caller can fix and retry; atomic transactions leave the file untouched.
 
-`create --type pptx --spec` is the CLI end of the app's deck generation pipeline (`@genoffice/pipelines`): the caller's agent does the design work following `genoffice guide slides design`, writing the deck style, the outline and one page spec file per slide (`genoffice guide slides spec`), and the same page builder the app uses turns them into a pptx, measuring every text box and growing it to its content. Where the app separates the stages into model calls, the CLI separates them into files: `slides check` validates the outline against the planning rules and builds and audits a single page file, then checks it against its outline entry and the deck style's palette (both found beside the page files), `create --spec <dir>` runs the same checks on every file and refuses to assemble a deck with pages missing or disagreeing with the outline, and `slides replace` rebuilds one slide from its file. `slides audit` runs the app's deterministic layout audit; `slides render` gives the agent PNGs to look at. No model call happens inside genoffice.
+`create --type pptx --spec` is the CLI end of the app's deck generation pipeline (`@genoffice/pipelines`): the caller's agent does the design work following `genoffice guide slides design`, writing the deck style, the outline and one page spec file per slide (`genoffice guide slides spec`), and the same page builder the app uses turns them into a pptx, measuring every text box and growing it to its content. Where the app separates the stages into model calls, the CLI separates them into files: `slides check` validates the outline against the planning rules and builds and audits a single page file, then checks it against its outline entry and the deck style's palette (both found beside the page files), `create --spec <dir>` runs the same checks on every file and refuses to assemble a deck with pages missing or disagreeing with the outline, and `slides replace` rebuilds one slide from its file. A deck that is not 16:9 names its size once, as `"size": [width, height]` in `outline.json`, and every page file is checked and built on that canvas; a deck built from one spec file gets the same per-page findings back in `detail.fix`. As in the app, a font name the machine does not have under that spelling is settled onto a family it has before a page is measured (`detail.fonts.replaced` of a check or build names each), and the text boxes of a built deck grow with their text when it is edited. `slides audit` runs the app's deterministic layout audit; `slides render` gives the agent PNGs to look at. No model call happens inside genoffice.
 
 Every command prints a one-line human summary by default or a single JSON
 object with `--json` (`{ status, command, summary, output_path?, warnings?, detail? }`);
@@ -165,9 +166,15 @@ plain arrays for clients with a small context budget. The op references are
 also resources (`genoffice://guide/docs`, `…/sheets`, `…/slides`,
 `…/slides/design`, `…/slides/spec`).
 
-A new deck goes through `deck_start` (deck style + outline, returns the
-design and spec guides), `deck_page` (one page per call, checked against its
-outline entry and the palette), `deck_build` and `deck_replace`
+A new deck goes through `guide slides design` / `guide slides spec` (read
+before the style and outline are written; `deck_start` hands them back only
+to a session that skipped them), `deck_start` (deck style + outline),
+`deck_images` (the photos the outline plans, searched once, one suggested
+per page, a contact sheet per query returned as an image; `pick` answers
+for a page after a look at its sheet),
+`deck_page` (one page per call, checked against its outline entry and the
+palette; a rewrite with more to fix than the page on disk is not kept),
+`deck_build` and `deck_replace`
 (`src/mcp/deck.ts`). The deck directory is the state, laid out exactly as the
 command line's staged flow, so a deck started from either side can be finished
 from the other.

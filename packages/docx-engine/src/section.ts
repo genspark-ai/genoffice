@@ -143,6 +143,15 @@ function pageBorderPropsOf(xml: string): SectionSettings['pageBorderProps'] {
   }
 }
 
+/** the margin a section's gutter widens: the top (settings.xml w:gutterAtTop), else the
+ *  binding side, which w:rtlGutter puts at the right (Word probe 2026-12-16: the section's
+ *  w:bidi alone leaves it at the left) */
+export function gutterSide(
+  settings: Pick<SectionSettings, 'gutterAtTop' | 'rtlGutter'>,
+): 'top' | 'left' | 'right' {
+  return settings.gutterAtTop ? 'top' : settings.rtlGutter ? 'right' : 'left'
+}
+
 /** Page setup from one w:sectPr XML slice. */
 export function sectionSettingsFromXml(
   xml: string,
@@ -183,23 +192,28 @@ export function sectionSettingsFromXml(
   const lineNumbers = lineNumberingOf(xml)
   const marginTop = intAttr(pgMar, 'w:top', DEFAULT_SECTION.marginTop)
   const marginBottom = intAttr(pgMar, 'w:bottom', DEFAULT_SECTION.marginBottom)
-  // Word widens the binding-side margin by the gutter (left, or top with gutterAtTop;
-  // mirrored inside margins are not modelled)
+  // Word widens the binding-side margin by the gutter (gutterSide; mirrored inside
+  // margins are not modelled)
   const gutter = Math.max(0, intAttr(pgMar, 'w:gutter', 0))
   const gutterAtTop = gutter > 0 && !!opts.gutterAtTop
+  const rtlGutter = onOffTagIn(xml, 'w:rtlGutter')
+  const side = gutterSide({ gutterAtTop, rtlGutter })
 
   return {
     pageWidth: intAttr(pgSz, 'w:w', DEFAULT_SECTION.pageWidth),
     pageHeight: intAttr(pgSz, 'w:h', DEFAULT_SECTION.pageHeight),
     orientation: strAttr(pgSz, 'w:orient') === 'landscape' ? 'landscape' : 'portrait',
-    marginTop: Math.abs(marginTop) + (gutterAtTop ? gutter : 0),
-    marginRight: intAttr(pgMar, 'w:right', DEFAULT_SECTION.marginRight),
+    marginTop: Math.abs(marginTop) + (side === 'top' ? gutter : 0),
+    marginRight:
+      intAttr(pgMar, 'w:right', DEFAULT_SECTION.marginRight) + (side === 'right' ? gutter : 0),
     marginBottom: Math.abs(marginBottom),
-    marginLeft: intAttr(pgMar, 'w:left', DEFAULT_SECTION.marginLeft) + (gutterAtTop ? 0 : gutter),
+    marginLeft:
+      intAttr(pgMar, 'w:left', DEFAULT_SECTION.marginLeft) + (side === 'left' ? gutter : 0),
     ...(marginTop < 0 ? { marginTopFixed: true } : {}),
     ...(marginBottom < 0 ? { marginBottomFixed: true } : {}),
     ...(gutter > 0 ? { gutter } : {}),
     ...(gutterAtTop ? { gutterAtTop: true } : {}),
+    ...(rtlGutter ? { rtlGutter: true } : {}),
     headerDist: intAttr(pgMar, 'w:header', 720),
     footerDist: intAttr(pgMar, 'w:footer', 720),
     ...(vAlignOf(xml) ? { vAlign: vAlignOf(xml) } : {}),
@@ -643,9 +657,14 @@ export function applySectionSettings(sectPrXml: string, settings: SectionSetting
     let tag = marMatch[0]
     // the gutter was folded into the parsed margin; a user-set margin below it writes 0, not a negative value
     const gutter = settings.gutter ?? 0
-    const top = Math.max(0, settings.marginTop - (settings.gutterAtTop ? gutter : 0))
+    const side = gutterSide(settings)
+    const top = Math.max(0, settings.marginTop - (side === 'top' ? gutter : 0))
     tag = replaceMarAttr(tag, 'w:top', settings.marginTopFixed ? -top : top)
-    tag = replaceMarAttr(tag, 'w:right', settings.marginRight)
+    tag = replaceMarAttr(
+      tag,
+      'w:right',
+      Math.max(0, settings.marginRight - (side === 'right' ? gutter : 0)),
+    )
     tag = replaceMarAttr(
       tag,
       'w:bottom',
@@ -654,7 +673,7 @@ export function applySectionSettings(sectPrXml: string, settings: SectionSetting
     tag = replaceMarAttr(
       tag,
       'w:left',
-      Math.max(0, settings.marginLeft - (settings.gutterAtTop ? 0 : gutter)),
+      Math.max(0, settings.marginLeft - (side === 'left' ? gutter : 0)),
     )
     if (settings.headerDist !== undefined)
       tag = replaceMarAttr(tag, 'w:header', settings.headerDist)
@@ -664,9 +683,10 @@ export function applySectionSettings(sectPrXml: string, settings: SectionSetting
     xml = xml.replace(marMatch[0], tag)
   } else {
     const gutter = settings.gutter ?? 0
+    const side = gutterSide(settings)
     const pgMar =
-      `<w:pgMar w:top="${settings.marginTop - (settings.gutterAtTop ? gutter : 0)}" w:right="${settings.marginRight}"` +
-      ` w:bottom="${settings.marginBottom}" w:left="${settings.marginLeft - (settings.gutterAtTop ? 0 : gutter)}"` +
+      `<w:pgMar w:top="${settings.marginTop - (side === 'top' ? gutter : 0)}" w:right="${settings.marginRight - (side === 'right' ? gutter : 0)}"` +
+      ` w:bottom="${settings.marginBottom}" w:left="${settings.marginLeft - (side === 'left' ? gutter : 0)}"` +
       ` w:header="708" w:footer="708" w:gutter="${gutter}"/>`
     xml = appendToSectPr(xml, pgMar)
   }

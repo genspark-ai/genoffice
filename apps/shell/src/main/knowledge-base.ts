@@ -152,11 +152,21 @@ export async function readKnowledgeFilePage(filePath: string, offset: number): P
   const text = await readKnowledgeFileText(filePath)
   const start = Number.isFinite(offset) ? Math.max(0, Math.floor(offset)) : 0
   if (start >= text.length) return { text: '', totalChars: text.length, offset: start }
+  const chunk = text.slice(start, start + KB_READ_CHUNK_CHARS)
   return {
-    text: text.slice(start, start + KB_READ_CHUNK_CHARS),
+    text: start > 0 && !chunk.startsWith('[Page ') ? pageMarkerBefore(text, start) + chunk : chunk,
     totalChars: text.length,
     offset: start,
   }
+}
+
+// a chunk that starts inside a PDF page still says which page it is on
+function pageMarkerBefore(text: string, start: number): string {
+  const at = text.lastIndexOf('\n\n[Page ', start)
+  const from = at >= 0 ? at + 2 : text.startsWith('[Page ') ? 0 : -1
+  if (from < 0) return ''
+  const marker = /^\[Page \d+\]/.exec(text.slice(from, from + 24))
+  return marker ? `${marker[0]}\n` : ''
 }
 
 // ---- create_document: the ask panel's one write path ----

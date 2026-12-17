@@ -10,13 +10,13 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 24px;
-  height: 24px;
+  width: 36px;
+  height: 36px;
   padding: 0;
-  border: 1px solid transparent;
-  border-radius: var(--radius-30);
+  border: 1px solid var(--ai-chip-border);
+  border-radius: 50%;
   background: none;
-  color: var(--text-secondary);
+  color: var(--color-text-primary);
   cursor: pointer;
   transition: all var(--transition-fast);
 }
@@ -24,7 +24,7 @@
 .ai-plus-btn:hover,
 .ai-plus-btn.open {
   background: var(--hover);
-  color: var(--text);
+  border-color: var(--ai-chip-border-hover);
 }
 
 .ai-plus-btn.has-skills {
@@ -224,7 +224,8 @@
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
-  padding: 8px 8px 0;
+  /* lines up with the footer controls under it */
+  padding: 8px 12px 0;
 }
 
 .ai-skill-chips-sent {

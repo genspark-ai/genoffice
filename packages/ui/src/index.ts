@@ -17,7 +17,13 @@ export { useChatRunQueue, type ChatRunQueue, type QueuedChatMessage } from './ch
 export { AI_QUEUE_LABELS, type AiQueueStripLabels } from './strings-ai-queue'
 export { AI_SKILLS_LABELS, type AiSkillsLabels } from './strings-ai-skills'
 export { AiSkillsMenu, AiSkillChips, type AiSkillsMenuEntry } from './AiSkillsMenu'
-export { AiUsageChip, addTokenUsage, formatTokenCount, type AiTokenUsageView } from './AiUsageChip'
+export {
+  AiUsageChip,
+  addTokenUsage,
+  formatTokenCount,
+  usageTipLines,
+  type AiTokenUsageView,
+} from './AiUsageChip'
 export { AI_USAGE_LABELS, type AiUsageLabels } from './strings-ai-usage'
 export { AiScopeQuote, type AiScopeQuoteData } from './AiScopeQuote'
 export {
@@ -108,7 +114,29 @@ export {
 export { RibbonEdgeScroll, ribbonEdges, type RibbonEdges } from './ribbon-edge-scroll'
 export { ribbonMotionRunning, withRibbonMotion, type RibbonMotionSpec } from './ribbon-fit-motion'
 export { AiTypingIndicator } from './AiTypingIndicator'
-export { IconSend, IconStop, type IconProps } from './icons'
+export { AiRollbackButton, AiRolledBackNote } from './AiRollbackButton'
+export {
+  boundRollbackPoints,
+  markRolledBack,
+  settleRolledBack,
+  unmarkRolledBack,
+  type RollbackEntry,
+} from './ai-rollback-points'
+export {
+  AiWorkSession,
+  formatWorkDuration,
+  planWorkSessions,
+  type AiWorkSessionPlan,
+  type AiWorkStep,
+} from './AiWorkSession'
+export {
+  IconAiSpark,
+  IconComposerEnter,
+  IconComposerStop,
+  IconSend,
+  IconStop,
+  type IconProps,
+} from './icons'
 export { InkPenGlyph, type InkPenGlyphKind } from './ink-pen-glyph'
 export { Markdown, type MarkdownNav } from './Markdown'
 export {

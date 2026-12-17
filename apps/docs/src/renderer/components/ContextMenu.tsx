@@ -38,7 +38,7 @@ import {
   type SpellTarget,
 } from './context-menu-model'
 import { headingFoldAt } from '../editor/heading-collapse'
-import { subPictureEditor } from '../editor/picture-bytes'
+import { pictureEditSource, subPictureEditor } from '../editor/picture-bytes'
 import { linkRangeAt, linkTarget, removeLink } from '../editor/link-actions'
 import { fieldRangeAt, toggleFieldCodes, type FieldRange } from '../editor/field-codes'
 import { hasRedactionIn } from '../editor/redaction'
@@ -785,7 +785,7 @@ export function EditorContextMenu({
             onClick: run(() => onCommand('picture-alt-text')),
           })}
           {item(t('appCropMenu'), {
-            disabled: !canEdit || !isImage,
+            disabled: !canEdit || !pictureEditSource(editor),
             onClick: run(() => onCommand('picture-edit', 'crop')),
           })}
           {item(t('appAutoCrop'), {

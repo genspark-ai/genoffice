@@ -92,4 +92,44 @@ describe('a document renderer that is gone', () => {
     expect(calls.closed).toEqual([7])
     expect(calls.reopened).toHaveLength(0)
   })
+  it('names the task limit instead of memory and stops defaulting to Reopen (genoffice#3215)', async () => {
+    const asked: { detail: string; defaultId: number }[] = []
+    const { d, calls } = deps({
+      taskLimit: () => ({ limit: 128 }),
+      ask: async (options) => {
+        asked.push(options)
+        return 1
+      },
+    })
+    expect(await handleRendererGone(7, { reason: 'launch-failed', exitCode: 1002 }, d)).toBe(
+      'closed',
+    )
+    expect(asked[0]!.detail).toContain('rendererGoneTaskLimit')
+    expect(asked[0]!.detail).toContain('"limit":128')
+    expect(asked[0]!.defaultId).toBe(1)
+    expect(calls.recorded[0]!.data).toMatchObject({ taskLimit: { limit: 128 } })
+    expect(calls.reopened).toHaveLength(0)
+  })
+
+  it('keeps the memory wording when no limit is hit or Electron reports memory', async () => {
+    const quiet = deps({ taskLimit: () => null })
+    await handleRendererGone(7, { reason: 'crashed', exitCode: 5 }, quiet.d)
+    expect(quiet.calls.asked[0]!.detail).toContain('rendererGoneBody')
+    const oom = deps({ taskLimit: () => ({ limit: 128 }) })
+    await handleRendererGone(7, { reason: 'oom', exitCode: -1 }, oom.d)
+    expect(oom.calls.asked[0]!.detail).toContain('rendererGoneBody')
+  })
+
+  it('checks the limit for a lost renderer that shows no document, so the log has it', async () => {
+    let checks = 0
+    const { d } = deps({
+      describe: () => null,
+      taskLimit: () => {
+        checks++
+        return null
+      },
+    })
+    await handleRendererGone(7, { reason: 'crashed', exitCode: 5 }, d)
+    expect(checks).toBe(1)
+  })
 })

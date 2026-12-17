@@ -65,6 +65,7 @@ vi.mock('electron', () => ({
   },
 }))
 
+import { AGENT_TOOLS } from '../src/renderer/ai/tools'
 import { PDF_CHANNELS } from '../src/shared/ipc'
 import { configurePdfRuntime, createPdfView, pdfIsDirty } from '../src/main/pdf-main'
 import type { CreateDocumentRequest, CreateDocumentResult } from '../src/shared/ipc'
@@ -132,6 +133,23 @@ describe('pdf create-document IPC', () => {
 
     expect(result).toEqual({ ok: true, path: '/tmp/Summary.pdf' })
     expect(createDocument).toHaveBeenCalledWith(request)
+  })
+
+  it('forwards every type the tool offers', async () => {
+    const createDocument = vi.fn(async (): Promise<CreateDocumentResult> => ({ ok: true }))
+    configurePdfRuntime({ preloadPath: '', createDocument })
+    createPdfView()
+    const handler = handlers.get(PDF_CHANNELS.createDocument)
+    const event = { sender: { id: lastWebContents.id } }
+    const createTool = AGENT_TOOLS.find((tool) => tool.name === 'create_document')
+    const types = (createTool?.inputSchema as { properties: { type: { enum: string[] } } })
+      .properties.type.enum
+    expect(types).toContain('html')
+
+    for (const type of types) {
+      await expect(handler?.(event, { ...request, type })).resolves.toEqual({ ok: true })
+    }
+    expect(createDocument).toHaveBeenCalledTimes(types.length)
   })
 
   it('rejects unregistered or destroyed senders', async () => {

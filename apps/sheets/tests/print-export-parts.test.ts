@@ -97,6 +97,50 @@ describe('PDF export in parts', () => {
     )
   })
 
+  it('splits only the pages asked for, as the Print dialog exports a page range', () => {
+    const document = layout(2000, 6)
+    const total = document.pages.length
+    const from = 3
+    const to = total - 2
+    const cap = Math.ceil(printRequest([document], 'Book.pdf').html.length / 4)
+    const parts = printRequestParts(
+      [document],
+      'Book.pdf',
+      cap,
+      (page) => page >= from && page <= to,
+    )
+    expect(parts.length).toBeGreaterThan(1)
+    expect(parts.reduce((sum, part) => sum + pageCount(part.html), 0)).toBe(to - from + 1)
+    // the first and last rows of the sheet lie on the pages left out
+    for (const part of parts) {
+      expect(part.html).not.toContain('>R0C0<')
+      expect(part.html).not.toContain('>R1999C0<')
+    }
+  })
+
+  it('counts the header picture every page carries, so no part outgrows the cap', () => {
+    const picture = {
+      dataUrl: `data:image/png;base64,${'A'.repeat(50_000)}`,
+      widthPt: 20,
+      heightPt: 20,
+    }
+    const document = layoutSheetPrint(
+      worksheet(600, 6),
+      { ...(setup as object), header: { center: '&G' } } as never,
+      'Book',
+      'S1',
+      new Map([['CH', picture]]),
+      { visuals: [], css: '' },
+      { now: new Date(2026, 0, 2) },
+    )
+    const cap = 400_000
+    const parts = printRequestParts([document], 'Book.pdf', cap)
+    expect(parts.length).toBeGreaterThan(1)
+    expect(parts.reduce((sum, part) => sum + pageCount(part.html), 0)).toBe(document.pages.length)
+    // one page with its picture may run a part over; a part never holds a second one past the cap
+    for (const part of parts) expect(part.html.length).toBeLessThan(cap + 80_000)
+  })
+
   it('lays out a 3,651 x 21 sheet (76,671 cells) instead of refusing it', () => {
     expect(layout(3651, 21).pages.length).toBeGreaterThan(100)
   })

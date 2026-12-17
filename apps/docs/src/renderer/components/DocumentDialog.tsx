@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { DEFAULT_LINE_PITCH_TWIPS } from '@genoffice/docx-engine'
+import { DEFAULT_LINE_PITCH_TWIPS, gutterSide } from '@genoffice/docx-engine'
 import type { DocGrid, DrawingGrid, SectionSettings } from '@genoffice/docx-engine'
 import type { SectionScope } from '../commands/menu-commands'
 import type { PageDefault } from '../design-default'
@@ -87,16 +87,17 @@ export function documentDialogChanges(
 }
 
 /**
- * The parsed left margin (top, for a gutter at the top) already holds the
+ * The parsed margin on the gutter's side (gutterSide) already holds the
  * gutter. Word lists the two apart, so the dialog shows the margin without it.
  */
 export function marginsWithoutGutter(section: SectionSettings): PageMargins {
   const gutter = section.gutter ?? 0
+  const side = gutterSide(section)
   return {
-    top: Math.max(0, section.marginTop - (section.gutterAtTop ? gutter : 0)),
-    right: section.marginRight,
+    top: Math.max(0, section.marginTop - (side === 'top' ? gutter : 0)),
+    right: Math.max(0, section.marginRight - (side === 'right' ? gutter : 0)),
     bottom: section.marginBottom,
-    left: Math.max(0, section.marginLeft - (section.gutterAtTop ? 0 : gutter)),
+    left: Math.max(0, section.marginLeft - (side === 'left' ? gutter : 0)),
   }
 }
 
@@ -107,22 +108,38 @@ export function marginsWithGutter(
   gutter = section.gutter ?? 0,
   atTop = !!section.gutterAtTop,
 ): PageMargins {
+  const side = gutterSide({ gutterAtTop: atTop, rtlGutter: section.rtlGutter })
   return {
     ...margins,
-    top: margins.top + (atTop ? gutter : 0),
-    left: margins.left + (atTop ? 0 : gutter),
+    top: margins.top + (side === 'top' ? gutter : 0),
+    right: margins.right + (side === 'right' ? gutter : 0),
+    left: margins.left + (side === 'left' ? gutter : 0),
   }
 }
 
-/** a section after the document's gutter position changed: its gutter moves between the left and the top margin */
+/** margins holding a binding-side gutter for one section, as another section holds it:
+ *  the gutter changes sides when the two differ in w:rtlGutter */
+export function marginsForGutterSide(
+  margins: PageMargins,
+  from: Pick<SectionSettings, 'rtlGutter'>,
+  to: Pick<SectionSettings, 'rtlGutter'>,
+  gutter: number,
+): PageMargins {
+  if (gutter <= 0 || !!from.rtlGutter === !!to.rtlGutter) return margins
+  const shift = to.rtlGutter ? gutter : -gutter
+  return { ...margins, left: margins.left - shift, right: margins.right + shift }
+}
+
+/** a section after the document's gutter position changed: its gutter moves between the binding-side and the top margin */
 export function gutterMoved(section: SectionSettings, atTop: boolean): SectionSettings {
   const gutter = section.gutter ?? 0
   if (gutter <= 0 || !!section.gutterAtTop === atTop) return section
   const { gutterAtTop: _was, ...rest } = section
+  const binding = section.rtlGutter ? 'marginRight' : 'marginLeft'
   return {
     ...rest,
     marginTop: section.marginTop + (atTop ? gutter : -gutter),
-    marginLeft: section.marginLeft + (atTop ? -gutter : gutter),
+    [binding]: section[binding] + (atTop ? -gutter : gutter),
     ...(atTop ? { gutterAtTop: true } : {}),
   }
 }
@@ -319,7 +336,13 @@ export function DocumentDialog({
   // Word's Default… applies the dialog as OK does and keeps it for new documents
   const keepAsDefault = () => {
     if (tooLarge || !columnsValid) return
-    const margins = marginsWithGutter(value.margins, section, value.gutter, value.gutterAtTop)
+    // a new blank document has no w:rtlGutter: its gutter sits on the left
+    const margins = marginsWithGutter(
+      value.margins,
+      { ...section, rtlGutter: false },
+      value.gutter,
+      value.gutterAtTop,
+    )
     onDefault({
       section: {
         marginTop: margins.top,

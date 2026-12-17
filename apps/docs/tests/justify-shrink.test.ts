@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import {
   breakOpportunity,
   decideLineShrinks,
@@ -273,6 +273,48 @@ describe('shrink meta survives plugin state application', () => {
       // the original array must not have been consumed either
       expect(decos.every((d) => d !== null)).toBe(true)
     } finally {
+      editor.destroy()
+    }
+  })
+})
+
+describe('measuring a long document', () => {
+  it('finds each word in its own paragraph, not from the document start', async () => {
+    const { Editor } = await import('@tiptap/core')
+    const { editorExtensions } = await import('../src/renderer/editor/extensions')
+    const { PHASED_CONTENT_SETTLED_EVENT } = await import('../src/renderer/phased-content')
+    const editor = new Editor({
+      element: document.body.appendChild(document.createElement('div')),
+      extensions: editorExtensions,
+      content: {
+        type: 'doc',
+        content: ['one two three', 'four five six'].map((text) => ({
+          type: 'docParagraph',
+          attrs: { align: 'justify' },
+          content: [{ type: 'text', text }],
+        })),
+      },
+    })
+    // jsdom lays nothing out: give every box a size and every word no rects
+    const box = { width: 400, height: 20, top: 0, bottom: 20, left: 0, right: 400 }
+    const stubs = [
+      vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(400),
+      vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(20),
+      vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue(box as DOMRect),
+    ]
+    const realRects = Range.prototype.getClientRects
+    Range.prototype.getClientRects = () => [] as unknown as DOMRectList
+    const starts = vi.spyOn(Range.prototype, 'setStart')
+    const fromRoot = vi.spyOn(editor.view, 'domAtPos')
+    try {
+      ;(editor.storage as { justifyShrink: { enabled: boolean } }).justifyShrink.enabled = true
+      document.dispatchEvent(new Event(PHASED_CONTENT_SETTLED_EVENT))
+      expect(starts.mock.calls.length).toBeGreaterThanOrEqual(6)
+      expect(fromRoot).not.toHaveBeenCalled()
+    } finally {
+      Range.prototype.getClientRects = realRects
+      for (const stub of [...stubs, starts, fromRoot]) stub.mockRestore()
+      editor.view.dom.parentElement?.remove()
       editor.destroy()
     }
   })

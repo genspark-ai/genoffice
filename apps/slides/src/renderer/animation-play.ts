@@ -14,8 +14,10 @@
 import {
   animFrameAt,
   parProgram,
+  parRepeat,
   presetProgram,
   type AnimEffectProgram,
+  type AnimRepeat,
   type AnimFrame,
 } from '@genoffice/pptx-engine/anim-behaviors'
 import {
@@ -31,6 +33,43 @@ export interface TimedAnim {
   /** Start/end within the step (ms) */
   startMs: number
   endMs: number
+  /** Timing > Repeat: the effect plays over, each pass `cycleMs` long */
+  repeat?: AnimRepeat
+  cycleMs?: number
+}
+
+/** When the steps of a page began (performance.now; none for a step landed on already played), and the time now */
+export interface AnimClock {
+  now: number
+  starts: ReadonlyArray<number | undefined>
+}
+
+/** An effect that goes on after its step is over: until the next click starts something, or for good. */
+export function repeatsOn(
+  repeat: AnimRepeat | undefined,
+  stepIndex: number,
+  played: number,
+  playing: boolean,
+): boolean {
+  if (repeat === 'forever') return true
+  return (
+    repeat === 'untilNext' && !(played > stepIndex + 1 || (played === stepIndex + 1 && playing))
+  )
+}
+
+/** Whether some effect of the steps done is still repeating: the page then moves with no step running. */
+export function hasLiveRepeat(
+  steps: AnimStep[],
+  played: number,
+  playing: boolean,
+  starts: AnimClock['starts'],
+): boolean {
+  return steps.some(
+    (step, si) =>
+      si < played &&
+      starts[si] != null &&
+      step.items.some((t) => repeatsOn(t.repeat, si, played, playing)),
+  )
 }
 
 export interface AnimStep {
@@ -104,11 +143,10 @@ export function animClassOf(
 
 export type MediaCommandKind = 'mediaPlay' | 'mediaPause' | 'mediaStop'
 
-/** One media command reached by the playback cursor (in fire order). */
-export interface MediaCommand {
-  sourceId: string
-  effect: MediaCommandKind
-}
+/** One media command reached by the playback cursor (in fire order): a media call, or the sound an effect starts with. */
+export type MediaCommand =
+  | { sourceId: string; effect: MediaCommandKind }
+  | { sourceId: string; effect: 'sound'; sound: string }
 
 /**
  * Media commands fired so far: every media item of the played steps, plus those of the
@@ -125,6 +163,8 @@ export function computeMediaCommands(
     if (si > played || (si === played && activeMs == null)) return
     const items = si < played ? step.items : step.items.filter((t) => activeMs! > t.startMs)
     for (const t of [...items].sort((a, b) => a.startMs - b.startMs)) {
+      if (t.item.sound)
+        out.push({ sourceId: t.item.sourceId, effect: 'sound', sound: t.item.sound })
       if (animClassOf(t.item.effect) === 'media') {
         out.push({ sourceId: t.item.sourceId, effect: t.item.effect as MediaCommandKind })
       }
@@ -181,6 +221,38 @@ export function triggerSyncOf(cursors: Record<string, TriggerCursor>): TriggerSy
   )
 }
 
+/**
+ * The sounds the trigger steps have reached at `now`, each under a key of its own for this
+ * run of its step: a sequence played again sounds again, a frame drawn again does not. A
+ * step of `before` that has ended since, on its own or cut short by a click, has reached
+ * all of its sounds, whatever frame saw it last.
+ */
+export function triggerSoundsAt(
+  triggers: Map<string, AnimStep[]>,
+  cursors: Record<string, TriggerCursor>,
+  now: number,
+  before: Record<string, TriggerCursor> = {},
+): Array<{ key: string; sound: string }> {
+  const out: Array<{ key: string; sound: string }> = []
+  const reached = (id: string, run: TriggerCursor, at: number): void => {
+    triggers.get(id)?.[run.played]?.items.forEach((t, i) => {
+      if (t.item.sound && at > t.startMs) {
+        out.push({ key: [id, run.played, i, run.startedAt].join(SEP), sound: t.item.sound })
+      }
+    })
+  }
+  for (const [id, was] of Object.entries(before)) {
+    const cur = cursors[id]
+    if (was.startedAt != null && cur?.startedAt == null && cur?.played === was.played + 1) {
+      reached(id, was, Infinity)
+    }
+  }
+  for (const [id, cur] of Object.entries(cursors)) {
+    if (cur.startedAt != null) reached(id, cur, now - cur.startedAt)
+  }
+  return out
+}
+
 /** The audience window's cursors for a synced state: a running step plays from its start. */
 export function triggerCursorsOf(sync: TriggerSync, now: number): Record<string, TriggerCursor> {
   return Object.fromEntries(
@@ -231,9 +303,18 @@ function groupSteps(items: AnimationItem[]): AnimStep[] {
     }
     const base = it.trigger === 'afterPrev' ? prevEnd : it.trigger === 'withPrev' ? prevStart : 0
     const start = base + Math.max(0, it.delayMs)
-    const end = start + Math.max(1, it.durationMs) + buildTailMs(it)
+    // one pass ends as the last piece of a build does: the wait before it starts, then its own length
+    const cycle = Math.max(1, it.durationMs) + buildTailMs(it)
+    const repeat = (it.presetXml && parRepeat(it.presetXml)) || undefined
+    // a counted repeat holds what follows it until its last pass; an open-ended one, for one pass
+    const end = start + cycle * (typeof repeat === 'number' ? repeat : 1)
     const step = steps[steps.length - 1]!
-    step.items.push({ item: it, startMs: start, endMs: end })
+    step.items.push({
+      item: it,
+      startMs: start,
+      endMs: end,
+      ...(repeat ? { repeat, cycleMs: cycle } : {}),
+    })
     step.totalMs = Math.max(step.totalMs, end)
     prevStart = start
     prevEnd = end
@@ -285,6 +366,10 @@ const SEP = '\u0000'
 export function animStateKey(sourceId: string, paragraph?: number): string {
   return paragraph == null ? sourceId : `${sourceId}${SEP}${paragraph}`
 }
+
+/** The states an effect drives: its target's, or each shape's of the diagram part it plays on. */
+const stateKeysOf = (item: AnimationItem): string[] =>
+  item.partIds ?? [animStateKey(item.sourceId, item.paragraph)]
 
 /** Paragraph key -> { sourceId, para }; returns null for whole-shape keys. */
 export function parseParaStateKey(key: string): { sourceId: string; para: number } | null {
@@ -796,15 +881,18 @@ export function computeNodeStates(
   canvasH: number,
   // Legacy call sites pass only height: estimate width as 16:9 (currently only motion-path horizontal offsets use it)
   canvasW: number = (canvasH * 16) / 9,
+  /** Without one an effect that repeats past its step rests once the step is done */
+  clock?: AnimClock,
 ): Map<string, NodeAnimState> {
   const states = new Map<string, NodeAnimState>()
   // Initial visibility: if the target's (shape or one paragraph) first animation is an entrance, start hidden until it plays
   for (const step of steps) {
     for (const t of step.items) {
       if (animClassOf(t.item.effect) === 'media') continue
-      const id = animStateKey(t.item.sourceId, t.item.paragraph)
-      if (!states.has(id)) {
-        states.set(id, { ...NORMAL, hidden: animClassOf(t.item.effect) === 'entrance' })
+      for (const id of stateKeysOf(t.item)) {
+        if (!states.has(id)) {
+          states.set(id, { ...NORMAL, hidden: animClassOf(t.item.effect) === 'entrance' })
+        }
       }
     }
   }
@@ -813,22 +901,42 @@ export function computeNodeStates(
     for (const t of step.items) {
       const cls = animClassOf(t.item.effect)
       if (cls === 'media') continue
-      const st = states.get(animStateKey(t.item.sourceId, t.item.paragraph))!
-      // Progress of this animation: played steps = 1; current step by time; not started = null (state unchanged)
-      let p: number | null
-      if (si < played) p = 1
+      // Time since this animation began: played steps = over; current step by time; not started = null (state unchanged)
+      let since: number | null
+      if (si < played) since = Infinity
       else if (si === played && activeMs != null) {
-        p =
-          activeMs <= t.startMs ? null : Math.min(1, (activeMs - t.startMs) / (t.endMs - t.startMs))
-      } else p = null
-      if (p == null) continue
-      // Playing/finished: reset to normal first, then apply this effect (later animations on the same node override earlier ones)
-      if (cls === 'entrance' || p >= 1) {
-        Object.assign(st, NORMAL, { hidden: st.hidden })
-        if (cls === 'entrance' || cls === 'exit') st.fx = undefined
+        since = activeMs <= t.startMs ? null : activeMs - t.startMs
+      } else since = null
+      const began = clock?.starts[si]
+      if (
+        since === Infinity &&
+        began != null &&
+        repeatsOn(t.repeat, si, played, activeMs != null)
+      ) {
+        since = Math.max(0, clock!.now - began - t.startMs)
       }
-      const elapsed = si < played ? Infinity : activeMs! - t.startMs
-      applyEffect(st, t.item, p, canvasW, canvasH, elapsed)
+      if (since == null) continue
+      let p = since === Infinity ? 1 : Math.min(1, since / (t.endMs - t.startMs))
+      let elapsed = since
+      if (t.repeat) {
+        // a count with a fraction comes to rest part way through its last pass
+        const passes =
+          typeof t.repeat === 'number' ? Math.min(t.repeat, since / t.cycleMs!) : since / t.cycleMs!
+        const part = passes - Math.floor(passes)
+        if (Number.isFinite(passes) && (part > 0 || passes !== t.repeat)) {
+          p = part
+          elapsed = p * t.cycleMs!
+        }
+      }
+      for (const id of stateKeysOf(t.item)) {
+        const st = states.get(id)!
+        // Playing/finished: reset to normal first, then apply this effect (later animations on the same node override earlier ones)
+        if (cls === 'entrance' || p >= 1) {
+          Object.assign(st, NORMAL, { hidden: st.hidden })
+          if (cls === 'entrance' || cls === 'exit') st.fx = undefined
+        }
+        applyEffect(st, t.item, p, canvasW, canvasH, elapsed)
+      }
     }
   })
   return states

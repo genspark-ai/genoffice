@@ -3,7 +3,8 @@
  * shows and accepts `5,47` and `=SUM(A1;B1)*1,5`, while the model, the file and
  * every non-UI consumer keep the canonical `5.47` and `=SUM(A1,B1)*1.5`.
  * Everything here is text-to-text, so the canonical parsers stay the only ones
- * that decide what a number or a formula is.
+ * that decide what a number or a formula is. Displayed dates take their month,
+ * weekday and AM/PM names from the UI language under the same rule.
  */
 import { numfmt } from '@univerjs/core'
 
@@ -17,26 +18,99 @@ export const CANONICAL_SEPARATORS: NumberSeparators = { decimal: '.', group: ','
 export const usesDecimalComma = (sep: NumberSeparators): boolean => sep.decimal === ','
 
 const HOST_NUMFMT_LOCALE = 'zz-ZZ'
+const NAME_FIELDS = ['mmmm', 'mmm', 'dddd', 'ddd', 'ampm'] as const
+export type DateNames = Partial<Record<(typeof NAME_FIELDS)[number], string[]>>
+
 let current = CANONICAL_SEPARATORS
+let names: DateNames | null = null
+let namesTag = 'en'
 let suspended = 0
 const listeners = new Set<() => void>()
+
+const localized = (): boolean => usesDecimalComma(current) || names !== null
 
 /** Separators the grid shows and the editors take; canonical inside withCanonicalNumbers. */
 export const getNumberSeparators = (): NumberSeparators =>
   suspended > 0 ? CANONICAL_SEPARATORS : current
 
-/** numfmt `locale` option for display text: English names, the region's separators. */
+/** Inside withCanonicalNumbers: the text is for a file or a machine reader. */
+export const isCanonicalDisplay = (): boolean => suspended > 0
+
+/** Whether the grid shows anything but canonical text (a decimal comma or local date names). */
+export const hasRegionalDisplay = (): boolean => localized()
+
+/** The UI language's month, weekday and AM/PM names; null when they are the English ones. */
+export const getDateNames = (): DateNames | null => (suspended === 0 ? names : null)
+
+/** BCP 47 tag of the language those names are in, for its case rules. */
+export const getDateNamesLocale = (): string => namesTag
+
+/** Whether displayed dates spell their month, weekday and AM/PM names in a language other than English. */
+export const hasLocalDateNames = (): boolean => suspended === 0 && names !== null
+
+/**
+ * numfmt `locale` option for display text: the UI language's month, weekday
+ * and AM/PM names with the region's separators. Everything else stays `en`,
+ * so what a number or a typed date is never depends on the language.
+ */
 export const numfmtDisplayLocale = (): string =>
-  usesDecimalComma(getNumberSeparators()) ? HOST_NUMFMT_LOCALE : 'en'
+  suspended === 0 && localized() ? HOST_NUMFMT_LOCALE : 'en'
+
+function registerHostLocale(): void {
+  if (!localized()) return
+  const picked: DateNames = {}
+  for (const field of NAME_FIELDS) if (names?.[field]) picked[field] = names[field]
+  numfmt.addLocale(
+    { ...numfmt.getLocale('en'), ...picked, decimal: current.decimal, group: current.group },
+    HOST_NUMFMT_LOCALE,
+  )
+}
 
 export function setNumberSeparators(sep: NumberSeparators): void {
   current = sep
-  if (usesDecimalComma(sep)) {
-    numfmt.addLocale(
-      { ...numfmt.getLocale('en'), decimal: sep.decimal, group: sep.group },
-      HOST_NUMFMT_LOCALE,
+  registerHostLocale()
+  for (const listener of listeners) listener()
+}
+
+function intlDateNames(tag: string): DateNames | null {
+  try {
+    const part = (options: Intl.DateTimeFormatOptions, date: number, type: string): string =>
+      new Intl.DateTimeFormat(tag, { ...options, calendar: 'gregory', timeZone: 'UTC' })
+        .formatToParts(date)
+        .find((entry) => entry.type === type)?.value ?? ''
+    const months = (month: 'long' | 'short'): string[] =>
+      Array.from({ length: 12 }, (_, index) => part({ month }, Date.UTC(2021, index, 15), 'month'))
+    // 1 August 2021 is a Sunday, the first entry of numfmt's weekday lists
+    const days = (weekday: 'long' | 'short'): string[] =>
+      Array.from({ length: 7 }, (_, index) =>
+        part({ weekday }, Date.UTC(2021, 7, 1 + index), 'weekday'),
+      )
+    const ampm = [3, 15].map((hour) =>
+      part({ hour: 'numeric', hour12: true }, Date.UTC(2021, 0, 1, hour), 'dayPeriod'),
     )
+    const found: DateNames = {
+      mmmm: months('long'),
+      mmm: months('short'),
+      dddd: days('long'),
+      ddd: days('short'),
+    }
+    if (ampm.every(Boolean)) found.ampm = ampm
+    return Object.values(found).every((list) => list.every(Boolean)) ? found : null
+  } catch {
+    return null
   }
+}
+
+/**
+ * The language displayed dates take their names from, as a BCP 47 tag; null
+ * or English keeps numfmt's own. numfmt's data wins where it has the language.
+ */
+export function setDateNamesLocale(tag: string | null): void {
+  const language = tag ? tag.split('-')[0] : 'en'
+  if (!tag || language === 'en') names = null
+  else names = numfmt.getLocale(tag) ?? numfmt.getLocale(language!) ?? intlDateNames(tag)
+  namesTag = names && tag ? tag : 'en'
+  registerHostLocale()
   for (const listener of listeners) listener()
 }
 
@@ -47,22 +121,26 @@ export function numberTextToLocal(text: string): string {
   return text.replace(/[.,]/g, (ch) => (ch === '.' ? sep.decimal : sep.group))
 }
 
-/** Fires whenever the text a number displays as may have changed (display caches drop). */
+/** Fires when the region or the language changes what numbers and dates display as (display caches drop). */
 export function onNumberSeparatorsChange(listener: () => void): () => void {
   listeners.add(listener)
   return () => listeners.delete(listener)
 }
 
-/** Runs `fn` with canonical display text: file exports must not follow the region. */
-export function withCanonicalNumbers<T>(fn: () => T): T {
-  const notify = usesDecimalComma(current) && suspended === 0
+export type Synchronous<T> = T extends PromiseLike<unknown> ? never : T
+
+/**
+ * Runs `fn` with canonical display text: files and machine readers follow
+ * neither region nor language. The read is synchronous, so no grid paint can
+ * run inside it and nothing it awaits later inherits the mode; the grid's own
+ * display caches are left alone (numfmt-fix keeps a separate canonical one).
+ */
+export function withCanonicalNumbers<T>(fn: () => Synchronous<T>): T {
   suspended += 1
-  if (notify) for (const listener of listeners) listener()
   try {
     return fn()
   } finally {
     suspended -= 1
-    if (notify) for (const listener of listeners) listener()
   }
 }
 

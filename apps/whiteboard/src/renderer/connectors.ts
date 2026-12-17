@@ -370,7 +370,12 @@ function portSide(at: Port): Side {
   return at.y < 0.5 ? 'top' : 'bottom'
 }
 
-const across = (side: Side) => side === 'left' || side === 'right'
+const SIDE_OUT: Record<Side, Point> = {
+  top: { x: 0, y: -1 },
+  right: { x: 1, y: 0 },
+  bottom: { x: 0, y: 1 },
+  left: { x: -1, y: 0 },
+}
 
 /**
  * A line from an object back to itself. Each end leaves its side straight out, from its port
@@ -379,6 +384,13 @@ const across = (side: Side) => side === 'left' || side === 'right'
  * corner and down into the top when neither end has a port.
  */
 function loopAround(shape: Shape, ports: { from?: Port; to?: Port } = {}): Point[] {
+  const tilt = turnOf(shape)
+  if (tilt) {
+    // drawn round the object as it lies upright, then turned with it
+    const center = centerOf(shape)
+    const upright = { ...shape, rotation: undefined } as Shape
+    return loopAround(upright, ports).map((point) => turnedPoint(point, center, tilt))
+  }
   const box = extent(shape)
   const left = box.x - LOOP
   const top = box.y - LOOP
@@ -438,22 +450,33 @@ function loopAround(shape: Shape, ports: { from?: Port; to?: Port } = {}): Point
   return [start.point, a, ...passed, b, end.point]
 }
 
-// Whether world points are a loop as `loopAround` draws it round some box, with these ports:
-// every run square, the first leaving across or along as the start's side does and the last
-// coming in as the end's does. Such a loop is the board's own and is drawn again round its
-// object as that moves or changes size; once one of its corners is moved it no longer
-// matches, and its corners are the user's bends.
+// Whether world points are a loop as `loopAround` draws it round some box with these ports, at
+// any turn: a stub out of each end, every run square to the next, and the last run lying to
+// the first as the end's side lies to the start's. Such a loop is the board's own and is drawn
+// again round its object as that moves, turns or changes size; once one of its corners is
+// moved it no longer matches, and its corners are the user's bends.
 function isLoop(points: readonly Point[], ports: { from?: Port; to?: Port }): boolean {
   if (points.length < 4 || points.length > 8) return false
-  const near = (p: number, q: number) => Math.abs(p - q) < 0.5
-  for (let i = 0; i + 1 < points.length; i++)
-    if (!near(points[i].x, points[i + 1].x) && !near(points[i].y, points[i + 1].y)) return false
-  const level = (p: Point, q: Point) => near(p.y, q.y) && !near(p.x, q.x)
-  const startAcross = ports.from ? across(portSide(ports.from)) : true
-  const endAcross = ports.to ? across(portSide(ports.to)) : false
-  const n = points.length
+  const runs = points.slice(1).map((p, i) => ({ x: p.x - points[i].x, y: p.y - points[i].y }))
+  const length = (v: Point) => Math.hypot(v.x, v.y)
+  const first = runs[0]
+  const last = runs[runs.length - 1]
+  const stub = (v: Point) => Math.abs(length(v) - (LOOP - GAP)) < 0.5
+  if (!stub(first) || !stub(last)) return false
+  for (let i = 0; i + 1 < runs.length; i++) {
+    const u = runs[i]
+    const v = runs[i + 1]
+    if (Math.abs(u.x * v.x + u.y * v.y) >= 0.5 * (length(u) + length(v))) return false
+  }
+  const out = SIDE_OUT[ports.from ? portSide(ports.from) : 'right']
+  const into = SIDE_OUT[ports.to ? portSide(ports.to) : 'top']
+  const scale = length(first) * length(last)
+  // the last run comes in against its side's way out
+  const dot = (first.x * last.x + first.y * last.y) / scale
+  const cross = (first.x * last.y - first.y * last.x) / scale
   return (
-    level(points[0], points[1]) === startAcross && level(points[n - 2], points[n - 1]) === endAcross
+    Math.abs(dot + (out.x * into.x + out.y * into.y)) < 0.05 &&
+    Math.abs(cross + (out.x * into.y - out.y * into.x)) < 0.05
   )
 }
 
@@ -479,14 +502,16 @@ export function routePoints(
     return arrow.route === 'curved' ? rounded(beside) : beside
   }
   const ports = { from: arrow.fromAt, to: arrow.toAt }
-  // a line from an object back to itself goes round it whatever its route: an elbow between
-  // one middle and itself has no way to go, and a curve rounds the loop's corners
-  if (from && from === to && arrow.route === 'elbow') return loopAround(from, ports)
-  if (from && from === to && arrow.route === 'curved') return rounded(loopAround(from, ports))
-  if (arrow.route === 'elbow') return elbow(start, end, from, to, arrow.axis, ports)
-  if (arrow.route === 'curved') return curve(elbow(start, end, from, to, arrow.axis, ports))
+  // both ends on one object: a loop round it whatever the route, each end from its port
+  const self = from && from === to ? from : undefined
+  if (arrow.route === 'elbow')
+    return self ? loopAround(self, ports) : elbow(start, end, from, to, arrow.axis, ports)
+  if (arrow.route === 'curved')
+    return self
+      ? rounded(loopAround(self, ports))
+      : curve(elbow(start, end, from, to, arrow.axis, ports))
   const bends = world.slice(1, -1)
-  if (from && from === to && (!bends.length || isLoop(world, ports))) return loopAround(from, ports)
+  if (self && (!bends.length || isLoop(world, ports))) return loopAround(self, ports)
   // each end leaves toward its nearest bend, or the other end
   const first = bends[0] ?? (to ? centerOf(to) : end)
   const last = bends[bends.length - 1] ?? (from ? centerOf(from) : start)
@@ -635,7 +660,8 @@ export function midpoint(points: readonly Point[], at = 0.5): Point {
     }
     half -= lengths[i]
   }
-  return points[0]
+  // past the last run by a rounding error, or a path that ends on a run of no length
+  return at > 0.5 ? points[points.length - 1] : points[0]
 }
 
 export function removeShapes(shapes: Shape[], ids: ReadonlySet<string>): Shape[] {

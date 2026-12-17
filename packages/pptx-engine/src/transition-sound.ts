@@ -64,6 +64,25 @@ export function setSlideTransitionSoundLoop(slide: Slide, loop: boolean): boolea
   return true
 }
 
+/**
+ * A sound the slide relates to as audio, by its relationship id: what an effect's
+ * `<p:sndTgt r:embed>` names. Null for another kind of relationship or a part not in the file.
+ */
+export function readSlideSoundBytes(
+  opened: OpenedPptx,
+  slideIndex: number,
+  rId: string,
+): { bytes: Uint8Array; ext: string } | null {
+  const slide = opened.deck.slides[slideIndex]
+  const rel = slide && opened.archive.readRels(slide.path).get(rId)
+  if (!slide || !rel || !/\/(?:audio|media)$/.test(rel.type)) return null
+  const part = resolveTarget(slide.path, rel.target)
+  const bytes = opened.archive.entries.get(part)
+  return bytes
+    ? { bytes: new Uint8Array(bytes), ext: part.split('.').pop()?.toLowerCase() ?? '' }
+    : null
+}
+
 /** The WAV the slide's transition plays, for the show; null when it plays none. */
 export function readSlideTransitionSoundBytes(
   opened: OpenedPptx,

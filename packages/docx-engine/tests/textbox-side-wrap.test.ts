@@ -54,3 +54,29 @@ describe('in-column wrapSquare textbox: side wrap', () => {
     expect(box.floating).toBe(true)
   })
 })
+
+describe('anchor line of an empty paragraph holding side-wrapped boxes', () => {
+  const drawingRun = (o: { x: number; cx: number }): string =>
+    /<w:r><w:drawing>[\s\S]*?<\/w:drawing><\/w:r>/.exec(callout(o))![0]
+  const emptyAnchor = (...boxes: { x: number; cx: number }[]): string =>
+    `<w:p><w:pPr><w:spacing w:after="160"/></w:pPr>${boxes.map(drawingRun).join('')}</w:p>`
+
+  it('carries the paragraph format when several boxes float over the line', async () => {
+    const doc = await parseDocx(
+      await buildDocx({
+        bodyXml: emptyAnchor({ x: 0, cx: 1500000 }, { x: 3000000, cx: 1500000 }),
+      }),
+    )
+    const block = doc.blocks[0]
+    expect(block.textboxes).toHaveLength(2)
+    expect(block.textboxes!.every((b) => b.floating)).toBe(true)
+    expect(block.imageWrap).toMatch(/-(?:left|right)$/)
+    expect(block.anchorLine?.format?.spaceAfter).toBe(160)
+  })
+
+  it('leaves the line of a single CSS-floated box to the float', async () => {
+    const doc = await parseDocx(await buildDocx({ bodyXml: emptyAnchor({ x: 0, cx: 2000000 }) }))
+    expect(doc.blocks[0].textboxes![0].wrapSide).toBe('left')
+    expect(doc.blocks[0].anchorLine).toBeUndefined()
+  })
+})

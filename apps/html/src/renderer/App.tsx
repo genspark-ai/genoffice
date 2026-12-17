@@ -437,6 +437,9 @@ export default function App() {
     setHistoryState((prev) => (prev.undo === undo && prev.redo === redo ? prev : { undo, redo }))
   }, [])
 
+  /** told of every text change (the AI panel retires an undoable roll-back when the document moves on) */
+  const docListenersRef = useRef(new Set<() => void>())
+
   /** every text change goes through here so the version counter and the map cache stay coherent */
   const commitText = useCallback(
     (next: string, manual: boolean, preservePending = false) => {
@@ -455,6 +458,7 @@ export default function App() {
       }
       setText(next)
       refreshHistory()
+      for (const handler of docListenersRef.current) handler()
     },
     [refreshHistory],
   )
@@ -1681,7 +1685,20 @@ export default function App() {
         replaceAll: (html) => replaceAll(html, true),
       },
       getSnapshot: () => ({ text: textRef.current }),
-      restoreSnapshot: (snapshot) => replaceAll(snapshot.text, false),
+      restoreSnapshot: (snapshot) => {
+        // open panel drafts and live style edits are part of what is being replaced: land them
+        // first, so the copy handed back is the page as it stood on screen
+        flushPending()
+        const replaced = { text: textRef.current }
+        replaceAll(snapshot.text, false)
+        return replaced
+      },
+      onDocChange: (handler) => {
+        docListenersRef.current.add(handler)
+        return () => {
+          docListenersRef.current.delete(handler)
+        }
+      },
       onPrompt: (text) => {
         if (pathRef.current || provisionalNameRef.current) return
         const name = deriveNameFromPrompt(text)

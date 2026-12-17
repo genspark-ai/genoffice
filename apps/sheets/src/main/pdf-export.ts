@@ -32,6 +32,21 @@ interface PartedExport {
 }
 const partedExports = new Map<string, PartedExport>()
 
+const watchedSenders = new WeakSet<WebContents>()
+
+/// A window closed part-way through a job leaves no later part to finish or
+/// replace it: its parts go with it.
+function dropPartsWithSender(sender: WebContents): void {
+  if (watchedSenders.has(sender)) return
+  watchedSenders.add(sender)
+  const prefix = `${sender.id}:`
+  sender.once('destroyed', () => {
+    for (const key of [...partedExports.keys()]) {
+      if (key.startsWith(prefix)) partedExports.delete(key)
+    }
+  })
+}
+
 export async function exportPdf(
   event: IpcMainInvokeEvent,
   request: WorkbookExportPdfRequest,
@@ -69,12 +84,18 @@ export async function exportPdf(
     filePath = selection.filePath
   }
 
+  if (part) dropPartsWithSender(event.sender)
   let pdf: Buffer
   try {
     pdf = await renderHtmlPdf(request)
   } catch (error) {
     if (part) partedExports.delete(key)
     throw error
+  }
+  // the window closed while this part printed: no later part will come for it
+  if (part && part.count > 1 && event.sender.isDestroyed()) {
+    partedExports.delete(key)
+    return { canceled: true }
   }
   if (!part || part.count === 1) {
     await atomicWriteFile(filePath, pdf)

@@ -741,6 +741,24 @@ describe('menu command handlers', () => {
     expect(docChange(section)).toMatchObject({ marginTop: 2000, vAlign: 'center' })
     const tiny = { ...section, pageHeight: 3000 }
     expect(docChange(tiny)).toBe(tiny)
+    // the margins hold the gutter on this section's side; a right-to-left gutter takes it on its own
+    runMenuCommand(
+      wide,
+      'document-settings',
+      JSON.stringify({
+        margins: { top: 1440, right: 1440, bottom: 1440, left: 2160 },
+        gutter: 720,
+        scope: 'whole',
+      }),
+    )
+    const withGutter = vi.mocked(wide.setSectionsIn).mock.lastCall![1]
+    expect(withGutter(section)).toMatchObject({ marginLeft: 2160, marginRight: 1440, gutter: 720 })
+    expect(withGutter({ ...section, rtlGutter: true })).toMatchObject({
+      marginLeft: 1440,
+      marginRight: 2160,
+      gutter: 720,
+      rtlGutter: true,
+    })
     runMenuCommand(
       wide,
       'document-settings',
@@ -2541,9 +2559,10 @@ describe('menu command handlers', () => {
 
     editor.view.dispatch(editor.state.tr.setSelection(NodeSelection.create(editor.state.doc, 0)))
     runMenuCommand(host, 'picture-edit', 'crop')
-    expect(host.openPictureDialog).toHaveBeenLastCalledWith('crop', dataUrl)
+    const source = { editor, dataUrl, shown: null }
+    expect(host.openPictureDialog).toHaveBeenLastCalledWith('crop', source)
     runMenuCommand(host, 'picture-edit', 'cutout')
-    expect(host.openPictureDialog).toHaveBeenLastCalledWith('cutout', dataUrl)
+    expect(host.openPictureDialog).toHaveBeenLastCalledWith('cutout', source)
     runMenuCommand(host, 'picture-edit', 'sideways')
     expect(host.openPictureDialog).toHaveBeenCalledTimes(2)
     runMenuCommand(host, 'picture-replace')

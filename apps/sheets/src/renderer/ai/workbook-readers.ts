@@ -10,6 +10,7 @@ import { MAX_PATCH_ENTRY_BYTES } from '../../shared/desktop-api'
 import type { InMemoryWorkbookAdapter } from '@genoffice/xlsx-gateway/domain/in-memory-workbook'
 import type { CellFormatState, CellScalar } from '@genoffice/xlsx-gateway/domain/workbook.types'
 import { planFileTableRegistrations } from '../file-tables'
+import { withCanonicalNumbers } from '../number-separators'
 import { toSelectionFormat } from '../selection-format'
 import { lazyCellReader } from '../univer-sync'
 import { lazySheetScreenExtent, type LazyWorkbookState, type UniverRuntime } from '../univer-state'
@@ -455,11 +456,26 @@ export function getActiveSheetInfo(
   }
 }
 
+type ReadCells = Record<
+  string,
+  { value: CellScalar; formula?: string; rawValue?: CellScalar | undefined }
+>
+
+/// One canonical read for the whole request: the AI and the MCP bridge get the
+/// same text under every UI language and region.
 export function readCells(
   ctx: WorkbookReadContext,
   addresses: readonly string[],
   sheetId?: string,
-): Record<string, { value: CellScalar; formula?: string; rawValue?: CellScalar | undefined }> {
+): ReadCells {
+  return withCanonicalNumbers(() => readCellsAsShown(ctx, addresses, sheetId))
+}
+
+function readCellsAsShown(
+  ctx: WorkbookReadContext,
+  addresses: readonly string[],
+  sheetId?: string,
+): ReadCells {
   const result: Record<
     string,
     { value: CellScalar; formula?: string; rawValue?: CellScalar | undefined }

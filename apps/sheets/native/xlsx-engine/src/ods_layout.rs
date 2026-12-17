@@ -22,6 +22,14 @@ const TEXT_NS: &str = "urn:oasis:names:tc:opendocument:xmlns:text:1.0";
 const DIGIT_PX: f64 = 7.0;
 /// Rows the row-height map can address (the shared writer's `u16` rows).
 const MAX_HEIGHT_ROWS: u32 = 65_536;
+/// The last row of the grid, 0-based.
+const MAX_ROW_INDEX: u32 = 1_048_575;
+/// A content.xml or styles.xml larger than this, unpacked, is not read for layout.
+const MAX_PART_BYTES: u64 = 256 * 1024 * 1024;
+/// Digits a number format repeats per attribute (Excel shows 30 decimals at most).
+const MAX_FORMAT_DIGITS: usize = 30;
+/// Cells one sheet keeps a format for: the most cells the reader takes from a sheet.
+const MAX_STYLED_CELLS: usize = 100_000_000;
 /// A repeated column or row run past this is the table's padding to the
 /// format's edge, not content.
 const MAX_RUN: u32 = 16_384;
@@ -89,6 +97,11 @@ pub(crate) fn read_ods_layout(source: &Path) -> Option<OdsWorkbookLayout> {
 
 fn read_part(archive: &mut zip::ZipArchive<File>, name: &str) -> Option<String> {
     let mut entry = archive.by_name(name).ok()?;
+    // the part is read whole and parsed into a tree: one too large for that goes without
+    // its layout, as before this pass existed
+    if entry.size() > MAX_PART_BYTES {
+        return None;
+    }
     let mut text = String::new();
     entry.read_to_string(&mut text).ok()?;
     Some(text)
@@ -309,15 +322,15 @@ fn sheet_layout(
             node.attribute((TABLE_NS, "visibility")),
             Some("collapse") | Some("filter")
         );
-        if repeat <= MAX_RUN && (width.is_some() || hidden) {
+        if repeat <= MAX_RUN && column < MAX_RUN && (width.is_some() || hidden) {
             let width = width
                 .map(|points| format!(r#" width="{}" customWidth="1""#, width_from_pt(points)))
                 .unwrap_or_default();
             let hidden = if hidden { r#" hidden="1""# } else { "" };
             cols.push_str(&format!(
                 r#"<col min="{}" max="{}"{width}{hidden}/>"#,
-                column + 1,
-                column + repeat
+                column.saturating_add(1).min(MAX_RUN),
+                column.saturating_add(repeat).min(MAX_RUN)
             ));
         }
         column = column.saturating_add(repeat);
@@ -357,31 +370,43 @@ fn sheet_layout(
                 && repeat <= MAX_RUN
                 && cell_repeat <= MAX_RUN
             {
-                let style = cell
-                    .attribute((TABLE_NS, "style-name"))
-                    .or(row_cell_style)
-                    .or_else(|| {
-                        column_cell_style
-                            .iter()
-                            .find(|(first, end, _)| *first <= cell_column && cell_column < *end)
-                            .map(|(_, _, style)| style.as_str())
-                    })
-                    .unwrap_or("Default");
-                if let Some(index) = formats.plain(style) {
+                let own = cell.attribute((TABLE_NS, "style-name")).or(row_cell_style);
+                // a repeated cell with no style of its own takes each column's
+                for c in cell_column..cell_column.saturating_add(cell_repeat) {
+                    let style = own
+                        .or_else(|| {
+                            column_cell_style
+                                .iter()
+                                .find(|(first, end, _)| *first <= c && c < *end)
+                                .map(|(_, _, style)| style.as_str())
+                        })
+                        .unwrap_or("Default");
+                    let Some(index) = formats.plain(style) else {
+                        continue;
+                    };
                     for r in row..row.saturating_add(repeat) {
-                        for c in cell_column..cell_column.saturating_add(cell_repeat) {
-                            layout.cell_styles.insert((r, c), index);
+                        // as many as the cells the reader itself holds, at most
+                        if layout.cell_styles.len() >= MAX_STYLED_CELLS {
+                            break;
                         }
+                        layout.cell_styles.insert((r, c), index);
                     }
                 }
             }
             let across = repeated(cell, "number-columns-spanned");
             let down = repeated(cell, "number-rows-spanned");
-            if is_table(cell, "table-cell") && (across > 1 || down > 1) {
+            if is_table(cell, "table-cell")
+                && (across > 1 || down > 1)
+                && row <= MAX_ROW_INDEX
+                && cell_column < MAX_RUN
+            {
                 merges.push(format!(
                     r#"<mergeCell ref="{}:{}"/>"#,
                     crate::xlsx_package::cell_reference(row, cell_column),
-                    crate::xlsx_package::cell_reference(row + down - 1, cell_column + across - 1),
+                    crate::xlsx_package::cell_reference(
+                        row.saturating_add(down - 1).min(MAX_ROW_INDEX),
+                        cell_column.saturating_add(across - 1).min(MAX_RUN - 1),
+                    ),
                 ));
             }
             cell_column = cell_column.saturating_add(cell_repeat);
@@ -497,6 +522,8 @@ fn data_style_code(name: &str, styles: &HashMap<String, Node>, depth: usize) -> 
             child.tag_name().namespace() == Some(STYLE_NS) && child.tag_name().name() == "map"
         })
         .filter_map(|map| map.attribute((STYLE_NS, "apply-style-name")))
+        // a number format has three numeric sections: more maps than that say nothing more
+        .take(2)
         .filter_map(|applied| data_style_code(applied, styles, depth + 1))
         .collect();
     if sections.is_empty() {
@@ -524,18 +551,24 @@ fn data_style_body(style: Node) -> Option<String> {
         match part.tag_name().name() {
             "number" => {
                 // no decimal-places: as many as the value needs (General)
-                let Some(decimals) = attr("decimal-places").and_then(|v| v.parse::<usize>().ok())
+                let Some(decimals) = attr("decimal-places")
+                    .and_then(|v| v.parse::<usize>().ok().map(|n| n.min(MAX_FORMAT_DIGITS)))
                 else {
                     code.push_str("General");
                     continue;
                 };
                 let integers = attr("min-integer-digits")
-                    .and_then(|v| v.parse::<usize>().ok())
+                    .and_then(|v| v.parse::<usize>().ok().map(|n| n.min(MAX_FORMAT_DIGITS)))
                     .unwrap_or(1);
                 let min_decimals = part
                     .attributes()
                     .find(|a| a.name() == "min-decimal-places")
-                    .and_then(|a| a.value().parse::<usize>().ok())
+                    .and_then(|a| {
+                        a.value()
+                            .parse::<usize>()
+                            .ok()
+                            .map(|n| n.min(MAX_FORMAT_DIGITS))
+                    })
                     .unwrap_or(decimals)
                     .min(decimals);
                 let mut integer = if integers == 0 {
@@ -559,10 +592,10 @@ fn data_style_body(style: Node) -> Option<String> {
             }
             "scientific-number" => {
                 let decimals = attr("decimal-places")
-                    .and_then(|v| v.parse::<usize>().ok())
+                    .and_then(|v| v.parse::<usize>().ok().map(|n| n.min(MAX_FORMAT_DIGITS)))
                     .unwrap_or(2);
                 let exponent = attr("min-exponent-digits")
-                    .and_then(|v| v.parse::<usize>().ok())
+                    .and_then(|v| v.parse::<usize>().ok().map(|n| n.min(MAX_FORMAT_DIGITS)))
                     .unwrap_or(2);
                 code.push_str(&format!(
                     "0.{}E+{}",
@@ -656,6 +689,9 @@ struct CellFormats {
 /// cellXfs 0..2 are the default, short date and date+time formats, as in
 /// STYLES_XML: a style's plain format starts at 3, its date twins follow it.
 const FIRST_STYLE_XF: u16 = 3;
+/// Looks a workbook can hold: each takes three cell formats (plain, date, date and time)
+/// and a cell names its format in sixteen bits.
+const MAX_LOOKS: usize = (u16::MAX - FIRST_STYLE_XF) as usize / 3;
 const DEFAULT_FONT: &str = "Arial";
 /// ODF's default text size where a document states none (LibreOffice writes
 /// none for its own 10pt default).
@@ -750,13 +786,15 @@ impl CellFormats {
             None
         } else {
             let position = match self.looks.iter().position(|seen| *seen == look) {
-                Some(position) => position,
+                Some(position) => Some(position),
+                // a look past the last index a cell can name keeps the default format
+                None if self.looks.len() >= MAX_LOOKS => None,
                 None => {
                     self.looks.push(look);
-                    self.looks.len() - 1
+                    Some(self.looks.len() - 1)
                 }
             };
-            Some(FIRST_STYLE_XF + 3 * position as u16)
+            position.map(|position| FIRST_STYLE_XF + 3 * position as u16)
         };
         self.by_name.insert(name.to_string(), index);
         index
@@ -1145,6 +1183,28 @@ mod tests {
             layout.styles_xml
         );
         assert!(layout.styles_xml.contains(r#"<xf numFmtId="14" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1" applyAlignment="1" applyNumberFormat="1"><alignment horizontal="center" wrapText="1"/></xf>"#), "{}", layout.styles_xml);
+    }
+
+    #[test]
+    fn a_repeated_cell_takes_the_default_style_of_each_column_it_covers() {
+        let dir = tempfile::tempdir().unwrap();
+        let content = format!(
+            r##"<office:document-content {NS}><office:automatic-styles>
+<style:style style:name="ce1" style:family="table-cell"><style:table-cell-properties fo:background-color="#ffcc00"/></style:style>
+<style:style style:name="ce2" style:family="table-cell"><style:table-cell-properties fo:background-color="#00ccff"/></style:style>
+</office:automatic-styles><office:body><office:spreadsheet>
+<table:table table:name="S1">
+<table:table-column table:default-cell-style-name="ce1"/><table:table-column table:default-cell-style-name="ce2"/><table:table-column/>
+<table:table-row><table:table-cell table:number-columns-repeated="3" office:value-type="float" office:value="1"><text:p>1</text:p></table:table-cell></table:table-row>
+</table:table></office:spreadsheet></office:body></office:document-content>"##
+        );
+        let styles = format!(r#"<office:document-styles {NS}/>"#);
+        let layout = read_ods_layout(&ods(dir.path(), &content, &styles)).unwrap();
+        // the first column's look, then the second's; the third has none
+        assert_eq!(
+            layout.sheets[0].cell_styles,
+            HashMap::from([((0, 0), 3), ((0, 1), 6)])
+        );
     }
 
     #[test]

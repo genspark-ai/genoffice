@@ -20,6 +20,12 @@ import {
 } from '../line-metrics'
 import { cssRunFontFamily } from '../text-layout/font-rules'
 import {
+  rtlNumberSeparators,
+  runIsRtl,
+  RTL_SEPARATOR_CLASS,
+  RTL_SEPARATOR_STYLE,
+} from '../text-layout/inline-segments'
+import {
   anchorXBand,
   anchorYBand,
   resolveAnchor,
@@ -30,9 +36,15 @@ import {
 } from './anchor-geometry'
 import { borderCssStyle, borderDrawnPx, cellDiagonalCss, isDrawnBorder } from './border-metrics'
 import { effectivePPrStyle, effectiveRPrStyle } from './effective-css'
-import { setDkBackground, setDkBackgroundImage, setDkBorder, setDkColor } from './dark-page'
+import {
+  dkStyleProps,
+  setDkBackground,
+  setDkBackgroundImage,
+  setDkBorder,
+  setDkColor,
+} from './dark-page'
 import { INLINE_RULE_CLASS, inlineRuleDecls } from './inline-rule'
-import { runPictureCropDecls } from './image-rotation'
+import { runPicturePaintDecls } from './image-rotation'
 import { hfParasOf } from './hf-text'
 import { docHyphenationSig } from './hyphenation'
 import {
@@ -101,8 +113,21 @@ export function hfBorderMergeFlags(paras: readonly HfParagraph[]): ParaBorderMer
 }
 
 /** border lines, padding and shading-box shadow of one strip paragraph (camelCase style) */
+type HfBorderedPara = Pick<
+  HfParagraph,
+  | 'borders'
+  | 'borderLines'
+  | 'borderPad'
+  | 'bidi'
+  | 'indentLeft'
+  | 'indentRight'
+  | 'shadingFill'
+  | 'shadingDisplay'
+  | 'runs'
+>
+
 export function hfParaBorderStyle(
-  para: HfParagraph,
+  para: HfBorderedPara,
   flags?: ParaBorderMergeFlags,
 ): { style: Record<string, string>; borders: Partial<Record<'t' | 'b' | 'l' | 'r', string>> } {
   const style: Record<string, string> = {}
@@ -163,7 +188,7 @@ const hfParaHasTab = (para: Pick<HfParagraph, 'runs' | 'bidi'>) =>
   hfFlowRuns(para).some((r) => r.text.includes('\t'))
 
 /** w:space (pt) of the drawn left/right sides; a tab-laid line keeps the column edge */
-function hfParaBorderOutset(para: HfParagraph): ParaBorderOutset | null {
+function hfParaBorderOutset(para: HfBorderedPara): ParaBorderOutset | null {
   if (hfParaHasTab(para)) return null
   return paraBorderOutset(
     para.borders ?? '',
@@ -483,6 +508,8 @@ export function hfCellParaBox(
         ? props.align
         : 'justify'
   }
+  // a tab-laid line is placed from the cell edge: its box keeps the left indent as padding
+  const tabbed = hfParaHasTab({ runs: runs ?? [], bidi: props.bidi })
   Object.assign(
     style,
     effectivePPrStyle(
@@ -490,12 +517,29 @@ export function hfCellParaBox(
         spaceBeforeTwips: props.spaceBefore || null,
         spaceAfterTwips: props.spaceAfter || null,
         indentLeftTwips: props.indentLeft || null,
+        indentRightTwips: tabbed ? null : props.indentRight || null,
         indentFirstLineTwips: props.indentFirstLine || null,
         additiveSpacing: row?.additiveSpacing === true,
       },
       { length: px, indentLeftAsPadding: true, line },
     ),
   )
+  // w:ind left is the start side: the right edge of a right-to-left paragraph
+  if (props.bidi && style.paddingLeft) {
+    style.paddingRight = style.paddingLeft
+    delete style.paddingLeft
+  }
+  if (props.borders || props.borderPad) {
+    const bordered = { ...props, runs: runs ?? [] }
+    const bs = hfParaBorderStyle(bordered, { suppressTop: !line.first, suppressBottom: !line.last })
+    // the lines draw at the indent edges: the indents stand outside the box
+    if (!tabbed) {
+      delete style.paddingLeft
+      delete style.paddingRight
+      Object.assign(style, hfParaIndentStyle({ ...bordered, indentFirstLine: undefined }))
+    }
+    Object.assign(style, bs.style, dkStyleProps({ borders: bs.borders }))
+  }
   return { style, classes: box.classes }
 }
 
@@ -883,6 +927,7 @@ export function hfCellTabLines(
   row: HfTableRow | undefined,
   display: (text: string) => string = (t) => t,
 ): HfTabLayout[] | null {
+  runs = hfFlowRuns({ runs, bidi: props?.bidi })
   if (!runs.some((r) => r.text.includes('\t'))) return null
   const opts: HfCellTabOpts = {
     startPx: Math.max(0, (props?.indentLeft ?? 0) + (props?.indentFirstLine ?? 0)) / TWIPS_PER_PX,
@@ -910,10 +955,24 @@ export function hfCellTabLines(
   return lines
 }
 
-/** cell segment placement: the box ends at the cell text edge (see hfCellTabLines) */
-export function hfCellSegStyle(seg: HfTabSegment): Record<string, string> {
+/** cell segment placement: the box ends at the cell text edge (see hfCellTabLines);
+ *  a right-to-left paragraph measures from the right edge (page-hf-tabbed-rtl) */
+export function hfCellSegStyle(seg: HfTabSegment, bidi?: boolean): Record<string, string> {
   const left = 'px' in seg.left ? seg.left.px : 0
-  return { left: `${left.toFixed(1)}px`, maxWidth: `calc(100% - ${left.toFixed(1)}px)` }
+  return {
+    [bidi ? 'right' : 'left']: `${left.toFixed(1)}px`,
+    maxWidth: `calc(100% - ${left.toFixed(1)}px)`,
+  }
+}
+
+/** class and text-align of one tab-laid cell line */
+export function hfCellTabLineBox(props: HfCellParaProps | undefined): {
+  className: string
+  textAlign: 'left' | 'right'
+} {
+  return props?.bidi
+    ? { className: 'page-hf-cell-para page-hf-tabbed page-hf-tabbed-rtl', textAlign: 'right' }
+    : { className: 'page-hf-cell-para page-hf-tabbed', textAlign: 'left' }
 }
 
 /** where a tab segment sits on its line: from the left edge, or from the right
@@ -1575,6 +1634,16 @@ export function wordArtSvgMarkup(img: HfImage): string {
 
 /** <img> for a header/footer picture; an a:srcRect crop becomes an
  *  overflow-hidden window over a scaled and offset image (body-path technique) */
+/** separators of each run's display text that order their number groups right to left */
+export function hfRtlSeparators(runs: readonly Run[], texts: readonly string[]): number[][] {
+  return rtlNumberSeparators(
+    runs.map((run, k) => ({
+      text: texts[k],
+      attrs: { rtl: runIsRtl(run) },
+    })),
+  )
+}
+
 /** run spans plus run pictures / rules, appended to host in run order */
 function hfRunNodes(
   runs: Run[],
@@ -1584,6 +1653,7 @@ function hfRunNodes(
 ): void {
   const texts = runs.map((run) => display(run.text))
   const pieces = hyphenPieces(texts)
+  const seps = hfRtlSeparators(runs, texts)
   runs.forEach((run, k) => {
     if (run.image?.rule) {
       const rule = document.createElement('span')
@@ -1596,18 +1666,81 @@ function hfRunNodes(
       if (!run.text) return
     } else if (run.image) {
       const im = hfImgNode(run.image)
-      const crop = runPictureCropDecls(run.image)
-      if (crop.length) im.setAttribute('style', `${im.style.cssText};${crop.join(';')}`)
+      const paint = runPicturePaintDecls(run.image)
+      if (paint.length) im.setAttribute('style', `${im.style.cssText};${paint.join(';')}`)
       im.classList.add(imgClass)
-      host.append(im)
+      if (run.ins || run.del) {
+        // a tracked picture follows the Markup views and takes the cue of the editable one
+        const rev = document.createElement('span')
+        if (run.ins) rev.classList.add('doc-ins')
+        if (run.del) rev.classList.add('doc-del')
+        const pic = document.createElement('span')
+        pic.className = 'doc-inline-pic'
+        pic.append(im)
+        rev.append(pic)
+        host.append(rev)
+      } else host.append(im)
       if (!run.text) return
     }
     const span = document.createElement('span')
-    if (pieces && pieces[k].length > 1) appendPieces(span, pieces[k])
+    if ((pieces && pieces[k].length > 1) || seps[k].length > 0)
+      appendTextParts(span, hfTextParts(texts[k], pieces?.[k], seps[k]))
     else span.textContent = texts[k]
     applyRunStyle(span, run)
     host.append(span)
   })
+}
+
+export interface HfTextPart {
+  text: string
+  /** a hyphenation point sits before this part */
+  shy?: true
+  /** an isolated rtl number separator */
+  sep?: true
+}
+
+/** a run's display text cut at its hyphenation points and its rtl number separators */
+export function hfTextParts(
+  text: string,
+  pieces: readonly string[] | undefined,
+  seps: readonly number[],
+): HfTextPart[] {
+  const out: HfTextPart[] = []
+  let base = 0
+  ;(pieces && pieces.length > 1 ? pieces : [text]).forEach((piece, i) => {
+    let shy = i > 0
+    let from = 0
+    const push = (part: string, sep: boolean) => {
+      if (!part && !shy) return
+      out.push({ text: part, ...(shy ? { shy: true } : {}), ...(sep ? { sep: true } : {}) })
+      shy = false
+    }
+    for (const at of seps) {
+      const rel = at - base
+      if (rel < 0 || rel >= piece.length) continue
+      push(piece.slice(from, rel), false)
+      push(piece[rel], true)
+      from = rel + 1
+    }
+    push(piece.slice(from), false)
+    base += piece.length
+  })
+  return out
+}
+
+function appendTextParts(host: HTMLElement, parts: readonly HfTextPart[]): void {
+  for (const part of parts) {
+    if (part.shy) appendPieces(host, ['', ''])
+    if (!part.sep) {
+      host.append(part.text)
+      continue
+    }
+    const sep = document.createElement('span')
+    sep.className = RTL_SEPARATOR_CLASS
+    sep.style.cssText = RTL_SEPARATOR_STYLE
+    sep.textContent = part.text
+    host.append(sep)
+  }
 }
 
 /** the spanning cell's overlay box: inside the cell margins, top-aligned */
@@ -2064,18 +2197,19 @@ export function makeGapHfEl(opts: {
           }
           tabLines.forEach((line, m) => {
             const paraEl = document.createElement('div')
-            paraEl.className = 'page-hf-cell-para page-hf-tabbed'
+            const lineBox = hfCellTabLineBox(props)
+            paraEl.className = lineBox.className
             const pos = { first: m === 0, last: m === tabLines.length - 1 }
             const box = hfCellParaBox(props, pos, runs, para.row)
             assignStyle(paraEl, box.style)
             paraEl.classList.add(...box.classes)
-            paraEl.style.textAlign = 'left'
+            paraEl.style.textAlign = lineBox.textAlign
             if (line.minHeightPt) paraEl.style.minHeight = `${line.minHeightPt}pt`
             spansOf(line.lead, paraEl)
             for (const seg of line.segments) {
               const segEl = document.createElement('span')
               segEl.className = `page-hf-tabseg page-hf-tabseg-${seg.anchor}`
-              Object.assign(segEl.style, hfCellSegStyle(seg))
+              Object.assign(segEl.style, hfCellSegStyle(seg, props?.bidi))
               spansOf(seg.runs, segEl)
               paraEl.append(segEl)
             }

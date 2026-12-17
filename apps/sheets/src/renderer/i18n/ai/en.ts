@@ -20,7 +20,7 @@ export const en = {
   aiSetUp: 'Set up AI',
   aiNewChat: 'New conversation',
   aiCollapsePanel: 'Collapse AI panel',
-  aiHistorySep: '—— Earlier conversation ——',
+  aiHistorySep: 'Earlier conversation',
   aiEmptyTitle: 'Ask AI about this workbook',
   aiEmptyBodyLine1: 'Describe a change or ask about the data.',
   aiThinkingAria: 'Thinking',

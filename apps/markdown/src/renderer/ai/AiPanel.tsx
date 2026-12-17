@@ -3,8 +3,17 @@ import {
   AiPanelSideButton,
   AiModelPicker,
   type AiModelPickerBridge,
+  AiRollbackButton,
+  AiRolledBackNote,
   AiSkillChips,
   AiSkillsMenu,
+  AiWorkSession,
+  boundRollbackPoints,
+  GensparkRetryIcon,
+  markRolledBack,
+  planWorkSessions,
+  settleRolledBack,
+  unmarkRolledBack,
 } from '@genoffice/ui'
 import {
   AI_PANEL_WIDTH_DEFAULT,
@@ -38,9 +47,6 @@ import {
 } from '@genoffice/ui'
 import type { Editor } from '@tiptap/core'
 import { aiLangDirective, t as tGlobal, useI18n } from '../i18n/locale'
-import sendEnterOn from '../assets/send-enter-on.png'
-import sendEnterOff from '../assets/send-enter-off.png'
-import sendStop from '../assets/send-stop.png'
 import { clearAiHighlights } from '../editor/aiHighlight'
 import { setInactiveSelectionShown } from '../editor/inactiveSelection'
 import { uiOp } from '../editor/ops'
@@ -77,7 +83,6 @@ function countWords(text: string): number {
 }
 
 const PANEL_WIDTH_KEY = 'markdown-ai-panel-width'
-const MAX_SNAPSHOTS = 20
 const TOOL_OUTPUT_MAX_CHARS = 2000
 /** progress chip refresh while a write streams */
 const CHIP_UPDATE_MS = 400
@@ -108,6 +113,12 @@ interface ChatEntry {
   skills?: string[]
   /** tokens the provider billed for this reply, summed across its turns (absent when unreported) */
   usage?: AiTokenUsageView
+  /** the document before this run's first edit: the reply's roll-back point (session-only) */
+  snapshot?: DocSnapshot
+  /** this run's edits were rolled back: the footer says so where it has no action to offer */
+  rolledBack?: boolean
+  /** the roll-back was started from this reply and can still be undone from it: the footer offers that instead */
+  rollbackUndo?: boolean
 }
 
 /** longest selection excerpt echoed on a user bubble */
@@ -122,11 +133,12 @@ export interface DocSnapshot {
   frontmatter: string
 }
 
-interface Snapshot {
-  label: string
-  time: string
-  doc: DocSnapshot
-}
+/** characters one roll-back point holds, for the panel's memory budget */
+const snapshotChars = (snapshot: DocSnapshot): number =>
+  snapshot.body.length + snapshot.frontmatter.length
+
+const sameSnapshot = (a: DocSnapshot, b: DocSnapshot): boolean =>
+  a.body === b.body && a.frontmatter === b.frontmatter
 
 /** Ribbon preset instruction; a new nonce triggers one auto-send */
 export interface AiPreset {
@@ -192,6 +204,8 @@ export function AiPanel({
   const writerEpochRef = useRef(0)
   const [prompt, setPrompt] = useState('')
   const [busy, setBusy] = useState(false)
+  /** wall-clock start of the current run: the running work-session row counts up from it */
+  const [workSince, setWorkSince] = useState<number | null>(null)
   /** messages queued while a reply runs; the pump re-runs them through send on settle */
   const msgQueue = useChatRunQueue<void>({
     busy,
@@ -203,7 +217,6 @@ export function AiPanel({
     },
   })
   const [copiedIdx, setCopiedIdx] = useState<number | null>(null)
-  const [snapshots, setSnapshots] = useState<Snapshot[]>([])
   // bumped on selection/doc changes so the scope chip & queue rows stay fresh
   const [, setScopeTick] = useState(0)
   /** the scope chip's expandable preview of the selected text */
@@ -250,13 +263,17 @@ export function AiPanel({
   const depsRef = useRef(deps)
   depsRef.current = deps
   const filePathRef = useRef(filePath)
-  /** instruction of the in-flight run, labels its rollback snapshot */
+  /** instruction of the in-flight run, resent by Regenerate */
   const runInstructionRef = useRef('')
   /** what the user saw for that instruction (queue submissions show a summary) */
   const runDisplayRef = useRef('')
   /** the scope quote of the last send, so a retry reuses it instead of re-reading the live selection */
   const lastScopeRef = useRef<AiScopeQuoteData | undefined>(undefined)
   const runMutatedRef = useRef(false)
+  /** the document before the in-flight run's first edit, pinned on its reply when the run ends */
+  const runSnapshotRef = useRef<DocSnapshot | null>(null)
+  /** the last roll-back while it can still be undone: the document it replaced and the one it left */
+  const rollbackUndoRef = useRef<{ before: DocSnapshot; after: DocSnapshot } | null>(null)
   /** tool activity of the whole run, for transcript persistence */
   const runToolsRef = useRef<ToolActivity[]>([])
   /** tokens billed so far in the in-flight run (summed across turns) */
@@ -431,15 +448,9 @@ export function AiPanel({
         },
         onToolExecuted: ({ call, execution, snapshotBefore }) => {
           if (execution.mutated) runMutatedRef.current = true
-          if (snapshotBefore !== undefined) {
-            const label = runInstructionRef.current.slice(0, 40)
-            const time = new Date().toLocaleTimeString([], {
-              hour: '2-digit',
-              minute: '2-digit',
-            })
-            setSnapshots((prev) =>
-              [...prev, { label, time, doc: snapshotBefore }].slice(-MAX_SNAPSHOTS),
-            )
+          // The run's first pre-edit state wins so one roll-back undoes the whole run
+          if (snapshotBefore !== undefined && !runSnapshotRef.current) {
+            runSnapshotRef.current = snapshotBefore
           }
           // mind maps ride the UI-only display side channel onto the message
           const display = execution.display
@@ -482,7 +493,9 @@ export function AiPanel({
             text: final || (last.tools?.length ? last.text : tGlobal('aiNoReply')),
             // A stop mid-tool can leave a running placeholder behind — drop it
             tools: last.tools?.filter((tl) => !tl.running),
+            snapshot: runSnapshotRef.current ?? undefined,
           }))
+          setChat((prev) => boundRollbackPoints(prev, snapshotChars))
           persistMessage('assistant', final, runToolsRef.current)
           const editor = depsRef.current.getEditor()
           if (editor) clearAiHighlights(editor)
@@ -507,9 +520,11 @@ export function AiPanel({
                 text: error,
                 isError: true,
                 tools: last.tools?.filter((tl) => !tl.running),
+                // edits made before the failure can still be rolled back
+                snapshot: runSnapshotRef.current ?? undefined,
               }
             }
-            return next
+            return boundRollbackPoints(next, snapshotChars)
           })
           setBusy(false)
         },
@@ -642,6 +657,7 @@ export function AiPanel({
     runInstructionRef.current = instruction
     runDisplayRef.current = displayText ?? instruction
     runMutatedRef.current = false
+    runSnapshotRef.current = null
     runToolsRef.current = []
     runUsageRef.current = undefined
     // a queue batch carries its own display text: no selection quote
@@ -665,6 +681,7 @@ export function AiPanel({
       { role: 'assistant', text: '', streaming: true },
     ])
     setPrompt('')
+    setWorkSince(Date.now())
     setBusy(true)
     // persist what the user saw — a restored transcript must not surface the
     // internal batch protocol text behind a queue submission
@@ -681,6 +698,7 @@ export function AiPanel({
           streaming: false,
           text: err instanceof Error ? err.message : String(err),
           isError: true,
+          snapshot: runSnapshotRef.current ?? undefined,
         })
         setBusy(false)
       }
@@ -716,6 +734,27 @@ export function AiPanel({
     return () => {
       editor.off('selectionUpdate', bump)
       editor.off('update', bump)
+    }
+  }, [])
+
+  // A roll-back stays undoable from its reply until the document changes again. Undo in the
+  // editor takes the roll-back back as well, so the reply follows that; any other change
+  // retires the offer.
+  useEffect(() => {
+    const editor = depsRef.current.getEditor()
+    if (!editor) return
+    const onDocChange = () => {
+      const pending = rollbackUndoRef.current
+      if (!pending) return
+      const now = depsRef.current.getSnapshot()
+      if (sameSnapshot(now, pending.after)) return
+      rollbackUndoRef.current = null
+      const undone = sameSnapshot(now, pending.before)
+      setChat((prev) => (undone ? unmarkRolledBack(prev) : settleRolledBack(prev)))
+    }
+    editor.on('update', onDocChange)
+    return () => {
+      editor.off('update', onDocChange)
     }
   }, [])
 
@@ -807,10 +846,30 @@ export function AiPanel({
     window.setTimeout(() => setCopiedIdx((cur) => (cur === idx ? null : cur)), 1200)
   }
 
-  const rollback = (snapshot: Snapshot): void => {
-    if (busy) return
-    depsRef.current.restoreSnapshot(snapshot.doc)
-    setSnapshots((prev) => prev.filter((s) => s !== snapshot))
+  const rollback = (entryIdx: number): void => {
+    const snapshot = chat[entryIdx]?.snapshot
+    if (busy || !snapshot) return
+    // an earlier roll-back can no longer be undone: this one starts from the document as it is
+    rollbackUndoRef.current = null
+    const before = depsRef.current.getSnapshot()
+    depsRef.current.restoreSnapshot(snapshot)
+    rollbackUndoRef.current = { before, after: depsRef.current.getSnapshot() }
+    // The document rewound to before this run: this reply and every later one say so
+    setChat((prev) => markRolledBack(prev, entryIdx))
+  }
+
+  /** Put back the document the last roll-back replaced */
+  const undoRollback = (): void => {
+    const pending = rollbackUndoRef.current
+    if (busy || !pending) return
+    rollbackUndoRef.current = null
+    // changed since without the editor saying so (the properties block): too late to undo
+    if (!sameSnapshot(depsRef.current.getSnapshot(), pending.after)) {
+      setChat((prev) => settleRolledBack(prev))
+      return
+    }
+    depsRef.current.restoreSnapshot(pending.before)
+    setChat((prev) => unmarkRolledBack(prev))
   }
 
   // Re-derive the display width on window resize (max is 60% of the window);
@@ -858,6 +917,9 @@ export function AiPanel({
     resizer.setPointerCapture(e.pointerId)
   }
 
+  // which assistant rounds share one work-session row (one pass over the transcript)
+  const workPlan = planWorkSessions(chat)
+
   return (
     <aside
       ref={asideRef}
@@ -891,6 +953,7 @@ export function AiPanel({
                 msgQueue.clear()
                 loopRef.current?.reset()
                 setBusy(false)
+                rollbackUndoRef.current = null
                 setChat([])
                 setAttachedSkills([])
               }}
@@ -970,22 +1033,55 @@ export function AiPanel({
               </div>
             )
           }
-          const hasTools = (entry.tools?.length ?? 0) > 0
-          if (!entry.text && !entry.streaming && !hasTools) return null
           const isLast = i === chat.length - 1
           // Action row appears once per completed reply: on the turn's final segment only
           // (mid-turn segments have a following assistant entry; the live turn ends when !busy)
           const nextEntry = chat[i + 1]
           const turnEnded = nextEntry ? nextEntry.role === 'user' : !busy
           const showToolbar = !entry.streaming && turnEnded && !!entry.text && !entry.isError
+          // Rounds with no prose between them share one work session, drawn by the first
+          const sessionSpan = workPlan.owners.get(i)
+          const inSession = sessionSpan !== undefined || workPlan.absorbed.has(i)
+          const sessionSteps = sessionSpan?.flatMap((j) => chat[j]?.tools ?? [])
+          // still working while the live turn's tail is part of this session (a step
+          // is running, or the model is deciding the next one)
+          const sessionRunning =
+            busy && sessionSpan !== undefined && sessionSpan.at(-1) === chat.length - 1
+          // the request's token total shows once, at the end of its reply's action row, after
+          // the run ends (earlier rounds only hold running subtotals of the same figure)
+          const showUsage = !!entry.usage && turnEnded
+          // the session row carries the running state for its rounds
+          const showTyping = !entry.text && !!entry.streaming && !inSession
+          // the run's roll-back point rides its final segment: an edits-only or failed
+          // reply still offers it
+          // once rolled back, the reply it was started from offers to put the edits back
+          const showReapply = !!entry.rollbackUndo && !entry.streaming && turnEnded
+          // a rolled-back run with no action to offer says so in the action's place
+          const showRolledBack =
+            !!entry.rolledBack && !entry.rollbackUndo && !entry.streaming && turnEnded
+          const showRollback =
+            !!entry.snapshot && !entry.rolledBack && !entry.streaming && turnEnded
+          if (
+            !entry.text &&
+            !sessionSteps &&
+            !showTyping &&
+            !showUsage &&
+            !showRollback &&
+            !showReapply &&
+            !showRolledBack &&
+            !entry.mindmap
+          )
+            return null
           return (
             <div
               key={i}
               className={`ai-msg ai-msg-assistant${entry.isError ? ' ai-msg-error' : ''}${entry.streaming ? ' ai-msg-streaming' : ''}`}
             >
-              {!entry.text && entry.streaming ? (
+              {showTyping ? (
                 <span className="ai-typing-row">
-                  <AiTypingIndicator label={hasTools ? t('aiWorking') : t('aiThinking')} />
+                  <AiTypingIndicator
+                    label={chat[i - 1]?.role === 'assistant' ? t('aiWorking') : t('aiThinking')}
+                  />
                 </span>
               ) : (
                 entry.text && (
@@ -994,7 +1090,17 @@ export function AiPanel({
                   </div>
                 )
               )}
-              {hasTools && <ToolChipList tools={entry.tools!} />}
+              {sessionSteps && (
+                <AiWorkSession
+                  steps={sessionSteps}
+                  running={sessionRunning}
+                  since={sessionRunning ? workSince : null}
+                  workingLabel={t('aiGroupWorking')}
+                  doneLabel={t('aiWorkedSteps', {
+                    n: sessionSteps.filter((step) => !step.running).length,
+                  })}
+                />
+              )}
               {entry.mindmap && (
                 <MindMapCard
                   tree={entry.mindmap}
@@ -1017,63 +1123,86 @@ export function AiPanel({
                   }}
                 />
               )}
-              {entry.usage && (
-                <div className="ai-message-usage">
-                  <AiUsageChip usage={entry.usage} lang={lang} />
-                </div>
-              )}
-              {showToolbar && (
+              {/* reply footer: actions lead, the request's token total rests at the far end */}
+              {(showToolbar || showUsage || showRollback || showReapply || showRolledBack) && (
                 <div className="ai-msg-toolbar">
-                  <button
-                    className="ai-msg-tool-btn"
-                    onClick={() => copyMessage(entry.text, i)}
-                    aria-label={t('aiCopyReplyTitle')}
-                    data-tip={t('aiCopyReplyTitle')}
-                  >
-                    {copiedIdx === i ? (
-                      <svg
-                        width="14"
-                        height="14"
-                        viewBox="0 0 24 24"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="1.8"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                      >
-                        <polyline points="20 6 9 17 4 12" />
-                      </svg>
-                    ) : (
-                      <svg width="20" height="20" viewBox="0 0 20 20" fill="none">
-                        <path
-                          d="M14.6113 5.34253C16.0608 5.3428 17.2363 6.518 17.2363 7.96753V15.5066C17.2361 16.956 16.0607 18.1313 14.6113 18.1316H7.07227C5.62267 18.1316 4.44751 16.9561 4.44727 15.5066V7.96753C4.44732 6.51783 5.62255 5.34253 7.07227 5.34253H14.6113ZM7.07227 6.59253C6.31291 6.59253 5.69732 7.20819 5.69727 7.96753V15.5066C5.69751 16.2658 6.31302 16.8816 7.07227 16.8816H14.6113C15.3703 16.8813 15.9861 16.2656 15.9863 15.5066V7.96753C15.9863 7.20835 15.3705 6.5928 14.6113 6.59253H7.07227ZM10.0176 2.8689C10.3626 2.86905 10.6426 3.14882 10.6426 3.4939C10.6425 3.83888 10.3626 4.11874 10.0176 4.1189H4.59961C3.84022 4.1189 3.22461 4.73451 3.22461 5.4939V11.324C3.22433 11.6689 2.94461 11.949 2.59961 11.949C2.25461 11.949 1.97489 11.6689 1.97461 11.324V5.4939C1.97461 4.04415 3.14987 2.8689 4.59961 2.8689H10.0176Z"
-                          fill="currentColor"
-                        />
-                      </svg>
-                    )}
-                  </button>
-                  {isLast && !busy && runInstructionRef.current && (
+                  {showToolbar && (
+                    <button
+                      className="ai-msg-tool-btn"
+                      onClick={() => copyMessage(entry.text, i)}
+                      aria-label={t('aiCopyReplyTitle')}
+                      data-tip={t('aiCopyReplyTitle')}
+                    >
+                      {copiedIdx === i ? (
+                        <svg
+                          width="14"
+                          height="14"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="1.8"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                        >
+                          <polyline points="20 6 9 17 4 12" />
+                        </svg>
+                      ) : (
+                        <svg
+                          className="ai-copy-glyph"
+                          width="18"
+                          height="18"
+                          viewBox="0 0 20 20"
+                          fill="none"
+                        >
+                          <path
+                            d="M14.6113 5.34253C16.0608 5.3428 17.2363 6.518 17.2363 7.96753V15.5066C17.2361 16.956 16.0607 18.1313 14.6113 18.1316H7.07227C5.62267 18.1316 4.44751 16.9561 4.44727 15.5066V7.96753C4.44732 6.51783 5.62255 5.34253 7.07227 5.34253H14.6113ZM7.07227 6.59253C6.31291 6.59253 5.69732 7.20819 5.69727 7.96753V15.5066C5.69751 16.2658 6.31302 16.8816 7.07227 16.8816H14.6113C15.3703 16.8813 15.9861 16.2656 15.9863 15.5066V7.96753C15.9863 7.20835 15.3705 6.5928 14.6113 6.59253H7.07227ZM10.0176 2.8689C10.3626 2.86905 10.6426 3.14882 10.6426 3.4939C10.6425 3.83888 10.3626 4.11874 10.0176 4.1189H4.59961C3.84022 4.1189 3.22461 4.73451 3.22461 5.4939V11.324C3.22433 11.6689 2.94461 11.949 2.59961 11.949C2.25461 11.949 1.97489 11.6689 1.97461 11.324V5.4939C1.97461 4.04415 3.14987 2.8689 4.59961 2.8689H10.0176Z"
+                            fill="currentColor"
+                          />
+                        </svg>
+                      )}
+                    </button>
+                  )}
+                  {showToolbar && isLast && !busy && runInstructionRef.current && (
                     <button
                       className="ai-msg-tool-btn"
                       onClick={retry}
                       aria-label={t('aiRegenerateTitle')}
                       data-tip={t('aiRegenerateTitle')}
                     >
-                      <svg
-                        width="20"
-                        height="20"
-                        viewBox="0 0 16 16"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="1"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        aria-hidden
-                      >
-                        <path d="M 12.68 6.65 a 4.86 4.86 0 0 0 -9 -1.08 M 3.32 9.35 a 4.86 4.86 0 0 0 9 1.08" />
-                        <path d="M 12.95 3.05 v 2.7 h -2.7 M 3.05 12.95 v -2.7 h 2.7" />
-                      </svg>
+                      <GensparkRetryIcon />
                     </button>
+                  )}
+                  {showRollback && (
+                    <>
+                      {/* hairline between reply actions (icons) and the document action (icon+label);
+                          CSS shows it only when an icon button actually precedes it */}
+                      <span className="ai-rollback-sep" aria-hidden />
+                      <AiRollbackButton
+                        label={t('aiRollback')}
+                        disabled={busy}
+                        onClick={() => rollback(i)}
+                      />
+                    </>
+                  )}
+                  {showRolledBack && (
+                    <>
+                      <span className="ai-rollback-sep" aria-hidden />
+                      <AiRolledBackNote label={t('aiRolledBack')} />
+                    </>
+                  )}
+                  {showReapply && (
+                    <>
+                      <span className="ai-rollback-sep" aria-hidden />
+                      <AiRollbackButton
+                        reapply
+                        label={t('aiRollbackUndo')}
+                        disabled={busy}
+                        onClick={undoRollback}
+                      />
+                    </>
+                  )}
+                  {showUsage && entry.usage && (
+                    <AiUsageChip usage={entry.usage} conversation={sessionUsage} lang={lang} />
                   )}
                 </div>
               )}
@@ -1081,26 +1210,6 @@ export function AiPanel({
           )
         })}
       </div>
-
-      {snapshots.length > 0 && (
-        <div className="ai-versions">
-          <div className="ai-versions-title">
-            <IconClock />
-            {t('aiSnapshotsTitle')}
-          </div>
-          {snapshots.map((s, i) => (
-            <div key={i} className="ai-version-row">
-              <span className="ai-version-label" data-tip={s.label}>
-                <span className="ai-version-time">{s.time}</span>
-                {s.label}
-              </span>
-              <button className="ai-version-rollback" disabled={busy} onClick={() => rollback(s)}>
-                {t('aiRollback')}
-              </button>
-            </div>
-          ))}
-        </div>
-      )}
 
       <div className="ai-composer">
         {activePartial && (
@@ -1206,8 +1315,6 @@ export function AiPanel({
           iconOnly
           footerStart={
             <>
-              <AiModelPicker bridge={MODEL_BRIDGE} lang={lang} />
-              {sessionUsage && <AiUsageChip usage={sessionUsage} session lang={lang} />}
               <AiSkillsMenu
                 lang={lang}
                 listSkills={listSkillsForMenu}
@@ -1215,11 +1322,9 @@ export function AiPanel({
                 onToggle={toggleSkill}
                 onManage={() => void window.markdownApi.openSkillsSettings?.()}
               />
+              <AiModelPicker bridge={MODEL_BRIDGE} lang={lang} />
             </>
           }
-          sendIconEnabled={<img src={sendEnterOn} alt="" aria-hidden />}
-          sendIconDisabled={<img src={sendEnterOff} alt="" aria-hidden />}
-          stopIcon={<img src={sendStop} alt="" aria-hidden />}
           textareaRef={inputRef}
           onChange={setPrompt}
           onSend={() => send(prompt, undefined, undefined, true)}
@@ -1227,139 +1332,6 @@ export function AiPanel({
         />
       </div>
     </aside>
-  )
-}
-
-/** Step-row status icons (timeline glyphs, unified with the other apps) */
-function StepIcon({ status }: { status: 'running' | 'done' | 'error' }) {
-  if (status === 'running') {
-    return (
-      <svg
-        viewBox="0 0 24 24"
-        width="14"
-        height="14"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.6"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        aria-hidden
-      >
-        <path d="M6.5 3.5h11M6.5 20.5h11M8 3.5v3.2c0 2.6 4 4.2 4 5.3 0 1.1 4 2.7 4 5.3v3.2M16 3.5v3.2c0 2.6-4 4.2-4 5.3 0 1.1-4 2.7-4 5.3v3.2" />
-      </svg>
-    )
-  }
-  if (status === 'error') {
-    return (
-      <svg
-        viewBox="0 0 24 24"
-        width="14"
-        height="14"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.6"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        aria-hidden
-      >
-        <circle cx="12" cy="12" r="9" />
-        <path d="m9.2 9.2 5.6 5.6M14.8 9.2l-5.6 5.6" />
-      </svg>
-    )
-  }
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      width="14"
-      height="14"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.6"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden
-    >
-      <circle cx="12" cy="12" r="9" />
-      <path d="m8.5 12.4 2.4 2.4 4.6-5" />
-    </svg>
-  )
-}
-
-/** Tool activity group (docs parity): auto-opens while tools run, auto-collapses into
- *  "Worked · N steps" when they finish; a manual toggle always wins */
-function ToolChipList({ tools }: { tools: ToolActivity[] }) {
-  const { t: tr } = useI18n()
-  const [expanded, setExpanded] = useState<Set<number>>(new Set())
-  const [userOpen, setUserOpen] = useState<boolean | null>(null)
-
-  const toggle = (j: number) => {
-    setExpanded((prev) => {
-      const next = new Set(prev)
-      if (next.has(j)) next.delete(j)
-      else next.add(j)
-      return next
-    })
-  }
-
-  const anyRunning = tools.some((tool) => tool.running)
-  const open = userOpen ?? anyRunning
-  const label = anyRunning ? tr('aiGroupWorking') : tr('aiWorkedSteps', { n: tools.length })
-
-  return (
-    <div className="ai-work-group">
-      <button
-        type="button"
-        className={`ai-work-group-summary${anyRunning ? ' running' : ''}`}
-        aria-expanded={open}
-        onClick={() => setUserOpen(!open)}
-      >
-        {anyRunning && !open && <span className="ai-tool-chip-spinner" aria-hidden />}
-        <span className="ai-work-group-label">{label}</span>
-        <span className={`ai-tool-chip-caret${open ? ' open' : ''}`} aria-hidden>
-          ›
-        </span>
-      </button>
-      <div className={`ai-work-group-body${open ? ' open' : ''}`}>
-        <div className="ai-work-group-body-inner">
-          {tools.map((tool, j) => {
-            const hasOutput = !tool.running && !!tool.output
-            const isOpen = expanded.has(j)
-            const stepStatus = tool.running ? 'running' : tool.isError ? 'error' : 'done'
-            return (
-              <div key={j} className="ai-step-row">
-                <span className={`ai-step-icon ${stepStatus}`} aria-hidden>
-                  <StepIcon status={stepStatus} />
-                </span>
-                <div className="ai-step-content">
-                  {hasOutput ? (
-                    <button
-                      type="button"
-                      className="ai-step-title clickable"
-                      data-tip={tool.name}
-                      aria-expanded={isOpen}
-                      onClick={() => toggle(j)}
-                    >
-                      {tool.summary}
-                    </button>
-                  ) : (
-                    <span className="ai-step-title" data-tip={tool.name}>
-                      {tool.summary}
-                    </span>
-                  )}
-                  {hasOutput && isOpen && (
-                    <div className="ai-step-detail">
-                      <div className="ai-tool-output">
-                        <div className="ai-tool-output-pre">{tool.output}</div>
-                      </div>
-                    </div>
-                  )}
-                </div>
-              </div>
-            )
-          })}
-        </div>
-      </div>
-    </div>
   )
 }
 
@@ -1407,24 +1379,6 @@ function IconCollapse(): ReactElement {
       <rect x="1.5" y="2.5" width="13" height="11" rx="1" />
       <path d="M5.5 2.5v11" />
       <path d="M12.5 8H8.1M9.8 5.9 7.7 8l2.1 2.1" strokeWidth="1.248" strokeLinejoin="round" />
-    </svg>
-  )
-}
-
-function IconClock(): ReactElement {
-  return (
-    <svg
-      width="12"
-      height="12"
-      viewBox="0 0 16 16"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.3"
-      strokeLinecap="round"
-      aria-hidden
-    >
-      <circle cx="8" cy="8" r="6" />
-      <path d="M8 4.8V8l2.2 1.6" />
     </svg>
   )
 }

@@ -1,12 +1,14 @@
 /**
- * Hooks day-first date entry into Univer's edit write chain: in a day-first
- * region the typed date text is resolved to its serial and region-ordered
- * format before Univer's month-first parser runs (date-entry.ts has the
- * rules). Everything else passes through untouched.
+ * Hooks regional date entry into Univer's edit write chain, before Univer's
+ * English, month-first parser runs: names in the UI language are read first
+ * (local-date-entry.ts), then in a day-first region the date text is resolved
+ * to its serial and region-ordered format (date-entry.ts). Everything else
+ * passes through untouched.
  */
 import { AFTER_CELL_EDIT, INumfmtService, SheetInterceptorService } from '@univerjs/sheets'
 
 import { cellWithDayFirstDate } from './date-entry'
+import { cellWithLocalDateNames } from './local-date-entry'
 import type { UniverRuntime } from './univer-state'
 
 export function installDayFirstDateEntry(runtime: UniverRuntime): { dispose(): void } {
@@ -23,7 +25,7 @@ export function installDayFirstDateEntry(runtime: UniverRuntime): { dispose(): v
         context.row,
         context.col,
       )?.pattern
-      return next(cellWithDayFirstDate(value, pattern))
+      return next(cellWithDayFirstDate(cellWithLocalDateNames(value, pattern), pattern))
     },
   })
   return {

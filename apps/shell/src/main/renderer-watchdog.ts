@@ -98,6 +98,8 @@ interface HostedDocument {
   info: WatchdogDocumentInfo
 }
 
+const MAX_LISTED_DOCUMENTS = 6
+
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms))
 
 /** short CDP CPU profile of a live renderer; false when another debugger holds it */
@@ -175,6 +177,8 @@ export function startRendererWatchdog(options: RendererWatchdogOptions): () => v
     try {
       const shared = documents.length > 1
       const target = documents[0]!.wc
+      // a button each for the first few: a dialog with a dozen buttons is no choice at all
+      const listed = documents.slice(0, MAX_LISTED_DOCUMENTS)
       const parent = opts.parentWindow(target)
       // one button per document when several share the renderer: the figures
       // are the renderer's, so the user picks what to close rather than being
@@ -182,7 +186,7 @@ export function startRendererWatchdog(options: RendererWatchdogOptions): () => v
       const buttons = shared
         ? [
             opts.t('watchdogWait'),
-            ...documents.map((d) => opts.t('watchdogCloseNamed', { title: d.info.title })),
+            ...listed.map((d) => opts.t('watchdogCloseNamed', { title: d.info.title })),
             opts.t('watchdogIgnore'),
           ]
         : [opts.t('watchdogWait'), opts.t('watchdogClose'), opts.t('watchdogIgnore')]
@@ -215,7 +219,7 @@ export function startRendererWatchdog(options: RendererWatchdogOptions): () => v
         state.ignored = true
         return
       }
-      const chosen = shared ? documents[response - 1]?.wc : target
+      const chosen = shared ? listed[response - 1]?.wc : target
       if (chosen && !chosen.isDestroyed()) await opts.closeDocument(chosen)
     } catch {
       /* a failed prompt only means the renderer keeps running */

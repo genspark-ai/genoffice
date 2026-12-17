@@ -84,6 +84,22 @@ describe('built-in table style Medium Style 2 (PowerPoint default)', () => {
     expect(t2.rows[0][1].fill).toEqual({ type: 'solid', color: '#4472C4' })
   })
 
+  it('explicit <a:noFill/> cell edges switch the style lines off', () => {
+    const edges = ['L', 'R', 'T'].map((e) => `<a:ln${e} w="12700"><a:noFill/></a:ln${e}>`).join('')
+    const slide2 = parseSlide({
+      path: 'ppt/slides/slide1.xml',
+      slideXml: tableSlideXml('firstRow="1"', '{5940675A-B579-460E-94D1-54222C63F5DA}').replace(
+        /<a:tcPr\/>/,
+        `<a:tcPr>${edges}</a:tcPr>`,
+      ),
+      ctx: { theme },
+    })
+    const t2 = slide2.elements[0] as any
+    expect(Object.keys(t2.rows[0][0].borders)).toEqual(['b'])
+    expect(t2.rows[0][0].borders.b.fill.color).toBe('#000000')
+    expect(Object.keys(t2.rows[0][1].borders).sort()).toEqual(['b', 'r', 't'])
+  })
+
   it('tblPr "true"/"True" flags enable header and banding like "1"', () => {
     const slide2 = parseSlide({
       path: 'ppt/slides/slide1.xml',

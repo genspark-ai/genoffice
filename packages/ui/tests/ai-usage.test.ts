@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { addTokenUsage, cacheHitPercent, formatTokenCount } from '../src/AiUsageChip'
+import { addTokenUsage, cacheHitPercent, formatTokenCount, usageTipLines } from '../src/AiUsageChip'
 import { AI_USAGE_LABELS } from '../src/strings-ai-usage'
 
 describe('formatTokenCount', () => {
@@ -70,5 +70,51 @@ describe('cacheHitPercent', () => {
         { inputTokens: 120, cacheReadTokens: 90 },
       ),
     ).toEqual({ inputTokens: 220, cacheReadTokens: 90, cacheWriteTokens: 90 })
+  })
+})
+
+describe('usageTipLines', () => {
+  const labels = AI_USAGE_LABELS.en
+
+  it('explains the request and adds nothing while the conversation is that one request', () => {
+    const usage = { inputTokens: 50_100, outputTokens: 504 }
+    expect(usageTipLines(usage, usage, labels)).toEqual({
+      request: 'This request: 50.1k input · 504 output tokens',
+      detail: undefined,
+    })
+  })
+
+  it('adds the conversation total from the second request on', () => {
+    const tip = usageTipLines(
+      { inputTokens: 12_000, outputTokens: 300 },
+      { inputTokens: 62_100, outputTokens: 804 },
+      labels,
+    )
+    expect(tip.detail).toBe('This conversation so far: 62.1k input · 804 output tokens')
+  })
+
+  it('puts the cache share on its own line above the conversation total', () => {
+    const tip = usageTipLines(
+      { inputTokens: 1000, outputTokens: 20, cacheReadTokens: 250 },
+      { inputTokens: 3000, outputTokens: 60 },
+      labels,
+    )
+    expect(tip.request).toBe('This request: 1k input · 20 output tokens')
+    expect(tip.detail).toBe('25% from cache\nThis conversation so far: 3k input · 60 output tokens')
+  })
+
+  it('marks a side the provider never reported', () => {
+    expect(usageTipLines({ inputTokens: 1000 }, undefined, labels).request).toBe(
+      'This request: 1k input · — output tokens',
+    )
+  })
+
+  it('has both lines, with both counts, in every language', () => {
+    for (const l of Object.values(AI_USAGE_LABELS)) {
+      for (const line of [l.requestTip, l.conversationTip]) {
+        expect(line).toContain('{in}')
+        expect(line).toContain('{out}')
+      }
+    }
   })
 })

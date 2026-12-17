@@ -2386,3 +2386,18 @@ export function IconBorderPainter(props: IconProps) {
     </Svg>
   )
 }
+
+/** Track changes on the AI composer's toggle pill: a page with two lines of
+ *  text and a pencil across its lower corner, the page outline left open
+ *  where the pencil crosses it. Drawn on the 24 canvas at the 1.5 stroke of
+ *  the other composer glyphs; the ribbon keeps IconTrackChanges, which is
+ *  drawn for its own 16 canvas. */
+export function IconTrackChangesPill(props: IconProps) {
+  return (
+    <SvgRatio {...props}>
+      <path d="M17.5 10.5V5a2 2 0 0 0-2-2h-9a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h4" />
+      <path d="M8 8h6M8 12h3.5" />
+      <path d="M19.2 12.3a1.63 1.63 0 0 1 2.3 2.3l-6.3 6.3-3 .7.7-3z" />
+    </SvgRatio>
+  )
+}

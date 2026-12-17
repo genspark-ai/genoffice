@@ -958,6 +958,12 @@ describe('Docs save preserves undo history and selections via epoch-tagged ancho
       .setContent(snapshotWithProtected as never)
       .run()
 
+    // the paragraph the rewrite kept is found again in the new epoch: the next save reuses
+    // its original instead of writing it anew
+    expect(droppedCase.editor.state.doc.child(0).attrs).toMatchObject({
+      docxIndex: 0,
+      docxEpoch: freshEpoch,
+    })
     // Protected block was pruned on disk; resurrected snapshot must have its stale anchor cleared
     expect(droppedCase.editor.state.doc.child(1).attrs).toMatchObject({
       docxIndex: null,

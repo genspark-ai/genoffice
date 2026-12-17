@@ -15,6 +15,14 @@ export interface Member {
 export const isEnterable = (n: RenderNode | null | undefined): n is GroupRenderNode =>
   n?.type === 'group' && !n.smartArt
 
+/**
+ * Whether something inside the group, at any depth, is one of `wanted`. A diagram counts
+ * with the groups here: an effect can be on one of its shapes.
+ */
+export function hasMemberWhere(g: GroupRenderNode, wanted: (n: RenderNode) => boolean): boolean {
+  return g.children.some((c) => wanted(c) || (c.type === 'group' && hasMemberWhere(c, wanted)))
+}
+
 export function findMember(top: GroupRenderNode, id: string): Member | null {
   for (const c of top.children) {
     if (c.sourceId === id) return { node: c, groups: [top] }

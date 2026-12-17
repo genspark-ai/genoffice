@@ -1,0 +1,186 @@
+/* The AI panel input box: the card, its text area, the footer row and the
+ * send / stop button. One definition for every editor — an app's own sheet
+ * only adds what is really its own (a panel on a grey well, extra footer
+ * controls), so a change here reaches all of them at once. Chrome tokens
+ * only; each app imports this next to its other @genoffice/ui sheets, ahead
+ * of its own styles.css.
+ *
+ * Layout and metrics follow the Genspark composer: 12px inside the card, the
+ * text two pixels further in, 10px down to a footer row of 36px controls —
+ * "+" first, then the model pill, the send button at the far end. */
+
+.ai-composer {
+  border-top: none;
+  padding: 8px 12px 12px;
+  background: var(--color-bg-page);
+  font-family: var(--gs-font-sans);
+}
+
+/* one border at rest and with the caret inside, as on the Genspark web composer:
+   the card is in focus most of the time, so a darker focus border read as its normal look */
+.ai-input-box {
+  border: 1px solid var(--color-border-default);
+  border-radius: var(--radius-16);
+  background: var(--ai-composer-bg);
+  box-shadow: var(--ai-composer-shadow);
+}
+
+.ai-input-box textarea {
+  display: block;
+  box-sizing: border-box;
+  width: calc(100% - 24px);
+  resize: none;
+  border: none;
+  background: none;
+  /* the card's 12px lives on margin, not padding: textarea padding scrolls
+   * away with the content, so clipped lines would sit flush against the
+   * chips above and the footer below */
+  padding: 0 2px;
+  margin: 12px 12px 0;
+  font-size: 14px;
+  font-family: inherit;
+  line-height: 21px;
+  outline: none;
+  color: var(--color-text-primary);
+  /* two lines at rest, eight at most — AiComposer's auto-grow stops at the same 168px */
+  min-height: 42px;
+  max-height: 168px;
+  overflow-y: auto;
+}
+
+/* the card shows focus; an app-wide textarea focus ring must not draw inside it */
+.ai-input-box textarea:focus,
+.ai-input-box textarea:focus-visible {
+  border-color: transparent;
+  box-shadow: none;
+}
+
+.ai-input-box textarea::placeholder {
+  color: var(--ai-composer-placeholder);
+}
+
+/* The row of chips above the text (what is selected, "Selection only"). The
+ * card has no padding of its own, so the row keeps the same 12px from the
+ * card's edge as the text and the footer controls; the text's own 12px
+ * margin is the gap under it. */
+.ai-input-box .ai-scope-row {
+  padding: 12px 12px 0;
+  margin-bottom: 0;
+}
+
+/* under a row of skill chips it is one more line of chips, not a new block */
+.ai-input-box .ai-skill-chips + .ai-scope-row {
+  padding-top: 6px;
+}
+
+/* The selection chip wears the AI blue in every editor, not the app's accent
+ * (a red chip in the PDF editor read as an error): a tenth of the blue
+ * behind, the blue itself on the ink. "Selection only" beside it is drawn
+ * the same way once switched on, with no outline of its own; switched off it
+ * stays an outlined pill - the filter-chip pattern. */
+.ai-input-box .ai-scope-hint,
+.ai-input-box .ai-scope-row .ai-scope-only-btn.on {
+  background: color-mix(in srgb, var(--color-brand-secondary) 10%, transparent);
+  color: var(--color-brand-secondary);
+}
+
+.ai-input-box .ai-scope-row .ai-scope-only-btn.on {
+  border-color: transparent;
+}
+
+/* the two stand side by side, so they are one height and one type size in every editor */
+.ai-input-box .ai-scope-hint,
+.ai-input-box .ai-scope-row .ai-scope-only-btn {
+  box-sizing: border-box;
+  height: 24px;
+  padding-top: 0;
+  padding-bottom: 0;
+  font-size: var(--text-caption);
+}
+
+.ai-input-footer {
+  /* its own width decides when the model pill drops its label */
+  container: ai-input-footer / inline-size;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 10px 12px 12px;
+}
+
+.ai-input-footer .ai-send-btn {
+  margin-left: auto;
+}
+
+/* when the row runs out of room the model name gives way first */
+.ai-input-footer .ai-model-picker {
+  flex-shrink: 20;
+}
+
+/* Not enough room for the names: a pill keeps its mark and drops its label,
+ * as the Genspark composer does in a narrow column - but only when the name
+ * really does not fit. "+" and the send button with their gaps take 88px and
+ * a typical model pill 138, so the row needs about 240px (a longer name
+ * ellipsizes before that). An app with more pills in the row sets its own,
+ * wider threshold and drops all its labels together. A pill without a mark
+ * keeps its name. */
+@container ai-input-footer (max-width: 240px) {
+  .ai-model-chip:has(.gs-provider-logo) {
+    gap: 4px;
+    padding: 0 8px;
+  }
+
+  .ai-model-chip:has(.gs-provider-logo) .ai-model-chip-text {
+    display: none;
+  }
+}
+
+.ai-input-hint {
+  font-size: var(--text-caption);
+  color: var(--color-text-tertiary);
+  user-select: none;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ai-send-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  flex-shrink: 0;
+  border: none;
+  border-radius: 35%;
+  background: var(--color-btn-primary);
+  color: var(--color-btn-primary-text);
+  cursor: pointer;
+  transition:
+    opacity var(--transition-fast),
+    background var(--transition-fast),
+    color var(--transition-fast);
+}
+
+.ai-send-btn svg {
+  display: block;
+  flex-shrink: 0;
+}
+
+.ai-send-btn:hover:not(:disabled) {
+  opacity: 0.8;
+}
+
+.ai-send-btn:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+/* nothing to send yet: a quiet plate; an app-wide button:disabled fade must not dim it again */
+.ai-send-btn:disabled {
+  background: var(--ai-send-disabled-bg);
+  color: var(--color-text-tertiary);
+  cursor: default;
+  opacity: 1;
+}

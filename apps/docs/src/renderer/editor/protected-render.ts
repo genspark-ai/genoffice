@@ -2,6 +2,7 @@ import type { Node as PmNode } from '@tiptap/pm/model'
 import { asciiFamilyResolver, runFaceDecls } from '../text-layout/run-faces'
 import {
   inlineRunsOf,
+  runIsRtl,
   inlineSegments,
   segmentsOfRun,
   type InlineSegments,
@@ -36,7 +37,7 @@ import {
 } from './shape-svg'
 import {
   pictureLayerDecls,
-  runPictureCropDecls,
+  runPicturePaintDecls,
   pictureTransformFns,
   quarterTurnInsetPx,
   quarterTurnMarginCss,
@@ -314,12 +315,13 @@ export function renderFieldSpec(field: FieldDisplay): DomSpec | null {
     // text); the wrapper keeps the dominant size for the line strut
     // EQ layouts: the MathML host is empty in the spec; buildProtectedDom fills it
     if (field.emptyLine) return ['div', attrs, '\u00a0']
-    if (field.runs)
+    if (field.runs) {
+      const segs = loneRunSegments(field.runs)
       return [
         'div',
         attrs,
-        ...field.runs.flatMap((r) => {
-          if (!r.math) return runSpanSpecs(r)
+        ...field.runs.flatMap((r, k) => {
+          if (!r.math) return runSpanSpecs(r, undefined, segs[k])
           const [, style] = textSpanSpec({ ...r, link: undefined }) as [string, object]
           const attrs = {
             ...style,
@@ -329,6 +331,7 @@ export function renderFieldSpec(field: FieldDisplay): DomSpec | null {
           return [['span', attrs, r.text] as DomSpec]
         }),
       ]
+    }
     return ['div', attrs, field.left]
   }
   return null
@@ -2694,15 +2697,25 @@ export function runSpanSpecs(run: Run, autoSpace?: AutoSpace, segs?: InlineSegme
     if (widthPx)
       styles.push(`width:${widthPx}px`, heightPx ? `height:${heightPx}px` : 'height:auto')
     styles.push(...pictureLayerDecls(run.image.layers))
-    styles.push(...runPictureCropDecls(run.image))
+    styles.push(...runPicturePaintDecls(run.image))
     const xf = pictureTransformFns(rotDeg, flipH, flipV)
     if (xf.length) styles.push(`transform:${xf.join(' ')}`)
     const qtMargin = quarterTurnMarginCss(quarterTurnInsetPx(widthPx ?? 0, heightPx ?? 0, rotDeg))
     if (qtMargin) styles.push(qtMargin)
     if (styles.length) attrs.style = styles.join(';')
-    out.push(['img', attrs])
+    const revClass = runRevClass(run)
+    // a tracked picture follows the Markup views and takes the cue of the editable one
+    out.push(
+      revClass
+        ? ['span', { class: revClass }, ['span', { class: 'doc-inline-pic' }, ['img', attrs]]]
+        : ['img', attrs],
+    )
   }
   return out
+}
+
+function runRevClass(run: Run): string {
+  return [run.ins && 'doc-ins', run.del && 'doc-del'].filter(Boolean).join(' ')
 }
 
 function textSpanSpec(
@@ -2746,9 +2759,7 @@ function textSpanSpec(
   const attrs: Record<string, string> = {}
   if (runStyle) attrs.style = runStyle
   if (run.styleId) attrs['data-style'] = run.styleId
-  const revClass = [run.ins && 'doc-ins', run.del && 'doc-del', run.offGrid && 'doc-off-grid']
-    .filter(Boolean)
-    .join(' ')
+  const revClass = [runRevClass(run), run.offGrid && 'doc-off-grid'].filter(Boolean).join(' ')
   if (revClass) attrs.class = revClass
   // cs-slot run: styles.css .doc-cs-mixed collapses its line box
   if (cs) attrs['data-cs'] = ''
@@ -2779,10 +2790,17 @@ type StaticPara = { styleId?: string } & Partial<
   Pick<ParaFormat, 'wordWrap' | 'lineRule' | 'lineRawTwips' | 'lineSpacing' | 'eastAsiaLang'>
 >
 
-function runSegments(runs: Run[], autoSpace?: AutoSpace, para?: StaticPara): InlineSegments[] {
+function runSegments(
+  runs: Run[],
+  autoSpace?: AutoSpace,
+  para?: StaticPara,
+  line?: { before: Run[]; after: Run[] },
+): InlineSegments[] {
   const { runs: inline, byRun } = inlineRunsOf(runs)
   const all = inlineSegments({
     runs: inline,
+    lineBefore: line && inlineRunsOf(line.before).runs,
+    lineAfter: line && inlineRunsOf(line.after).runs,
     autospace: autospaceMode(autoSpace),
     inheritedAscii: staticAsciiOf(para?.styleId),
     inheritedEa: null,
@@ -2794,6 +2812,23 @@ function runSegments(runs: Run[], autoSpace?: AutoSpace, para?: StaticPara): Inl
     lineMultiple: inlineLiftLineMultiple(para?.lineRule, para?.lineRawTwips, para?.lineSpacing),
   })
   return byRun.map((r) => segmentsOfRun(all, r))
+}
+
+/** segments of runs rendered one at a time: each stays its own paragraph and sees the
+ *  run on either side, where a date separator can sit on the run boundary */
+export function loneRunSegments(runs: Run[]): (InlineSegments | undefined)[] {
+  if (!runs.some(runIsRtl)) return runs.map(() => undefined)
+  const inked = (r: Run) => r.text !== '' || !!r.image
+  return runs.map(
+    (run, k) =>
+      runSegments([run], undefined, undefined, {
+        before: runs.slice(0, k).filter(inked).slice(-1),
+        after: runs
+          .slice(k + 1)
+          .filter(inked)
+          .slice(0, 1),
+      })[0],
+  )
 }
 
 /** camelCase style record (hf-dom helpers) as inline CSS text */

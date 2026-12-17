@@ -579,7 +579,22 @@ async function snapOnPageTwo(page: Page, z: number) {
   await page.mouse.down()
   await page.mouse.move(press!.x + 20, press!.y + 26, { steps: 4 })
   await page.mouse.move(press!.x + 41, press!.y + 53, { steps: 4 })
+  // the drop redraws the shape's block, and its place on the page comes back with the next
+  // layout pass: until then a page centred on a wider paper shows it whole steps off
+  type Laid = { __pageDebug?: unknown; __laidAtDrop?: unknown }
+  await page.evaluate(() => {
+    const w = window as unknown as Laid
+    w.__laidAtDrop = w.__pageDebug
+  })
   await page.mouse.up()
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const w = window as unknown as Laid
+        return w.__pageDebug !== w.__laidAtDrop
+      }),
+    )
+    .toBe(true)
   const seen = async () => {
     const now = await pagesState(page)
     const at = stepsOnPageTwo(now)

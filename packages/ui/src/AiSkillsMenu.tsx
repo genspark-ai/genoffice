@@ -94,11 +94,11 @@ export function AiSkillsMenu({
         aria-label={strings.addTitle}
         data-tip={strings.addTitle}
       >
-        <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden>
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden>
           <path
-            d="M7 1.5v11M1.5 7h11"
+            d="M12 5V19M5 12H19"
             stroke="currentColor"
-            strokeWidth="1.6"
+            strokeWidth="1.5"
             strokeLinecap="round"
           />
         </svg>

@@ -1,5 +1,6 @@
 @import '@genoffice/ui/tokens.css';
 @import '@genoffice/ui/genspark-panel.css';
+@import '@genoffice/ui/ai-composer.css';
 @import '@genoffice/ui/ai-model-picker.css';
 @import '@genoffice/ui/ai-panel-prefs.css';
 
@@ -929,16 +930,63 @@ kbd {
   height: 16px;
 }
 
-.whiteboard-ai-context {
-  field-sizing: content;
+/* The scope menu: one of the composer footer's 36px pills, a twin of the model pill
+   beside it. The native control keeps doing the work; its own arrow is switched off
+   and the model pill's caret is drawn in the same spot (10px from the end, 6px after
+   the label). */
+.whiteboard-ai-context-pill {
+  position: relative;
+  display: inline-flex;
+  /* keeps its short label whole: when the row is tight the model pill gives way first
+     (it ellipsizes its name), up to this pill's 47% cap */
+  flex: none;
   min-width: 0;
   max-width: 47%;
-  background: var(--color-bg-page);
-  border: 1px solid var(--color-border-default);
+  color: var(--color-text-primary);
+}
+
+.whiteboard-ai-context {
+  appearance: none;
+  field-sizing: content;
+  min-width: 0;
+  max-width: 100%;
+  height: 36px;
+  background: none;
+  border: 1px solid var(--ai-chip-border);
   border-radius: var(--radius-30);
-  padding: 4px 6px;
-  color: var(--color-text-secondary);
-  font-size: 12px;
+  /* room for the caret: 6px gap + 12px glyph + 10px to the edge */
+  padding: 0 28px 0 12px;
+  color: inherit;
+  font-family: inherit;
+  font-size: var(--text-small);
+  font-weight: 400;
+  text-overflow: ellipsis;
+  cursor: pointer;
+  transition: all var(--transition-fast);
+}
+
+.whiteboard-ai-context:hover:not(:disabled) {
+  background: var(--hover);
+  border-color: var(--ai-chip-border-hover);
+}
+
+.whiteboard-ai-context:focus-visible {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.whiteboard-ai-context:disabled {
+  cursor: default;
+}
+
+/* drawn over the control and never in its way: a click here still opens the menu */
+.whiteboard-ai-context-caret {
+  position: absolute;
+  inset-inline-end: 11px;
+  top: 50%;
+  margin-top: -6px;
+  opacity: 0.5;
+  pointer-events: none;
 }
 
 /* on the right it starts under the session pill's second row */

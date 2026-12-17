@@ -83,6 +83,10 @@ export default defineConfig({
         here,
         '../../packages/pipelines/src/slides/deck-style.ts',
       ),
+      '@genoffice/pipelines/slides/font-resolve': resolve(
+        here,
+        '../../packages/pipelines/src/slides/font-resolve.ts',
+      ),
       '@genoffice/pipelines/slides/outline': resolve(
         here,
         '../../packages/pipelines/src/slides/outline.ts',

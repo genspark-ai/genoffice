@@ -9,20 +9,26 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>GenOffice Update</title>
     <style>
+      /* Same card as the Genspark Super App update dialog: a quiet neutral
+         hero, bare version text and the suite's black primary button. Every
+         colour comes from the theme tokens (imported by src/update.ts), and
+         the window carries no data-theme, so the tokens' prefers-color-scheme
+         branch follows nativeTheme — light, dark and system all apply. */
       :root {
-        --accent: #2367ec;
-        --accent-hover: #1b58cf;
-        --text: #242424;
-        --text-muted: #878e96;
-        --border: #e3e6ea;
+        --upd-hero: #efefef;
+        /* one step past --color-bg-subtle, which is the dark hero itself */
+        --upd-track: color-mix(in srgb, var(--text-primary) 10%, var(--surface));
+        --ui-cjk: 'Microsoft YaHei', 'PingFang SC';
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --upd-hero: var(--color-bg-subtle);
+        }
       }
       * {
         margin: 0;
         padding: 0;
         box-sizing: border-box;
-      }
-      :root {
-        --ui-cjk: 'Microsoft YaHei', 'PingFang SC';
       }
       :root:lang(ja) {
         --ui-cjk:
@@ -39,22 +45,30 @@
         height: 100%;
         overflow: hidden;
         font-family: -apple-system, 'Segoe UI', var(--ui-cjk), sans-serif;
-        color: var(--text);
+        color: var(--text-primary);
         background: transparent;
         user-select: none;
-        -webkit-app-region: drag;
       }
-      #card {
-        height: 100%;
+      /* The card is as tall as its content (22 / 18 / 18 / 20 rhythm below the
+         hero, whatever the locale's line count) and centres in the window,
+         whose spare height stays transparent. */
+      body {
         display: flex;
         flex-direction: column;
-        background: #fff;
+        justify-content: center;
+      }
+      #card {
+        -webkit-app-region: drag;
+        flex: none;
+        display: flex;
+        flex-direction: column;
+        background: var(--surface);
         border-radius: 12px;
-        border: 1px solid var(--border);
+        border: 1px solid var(--color-border-default);
         overflow: hidden;
       }
       #hero {
-        background: linear-gradient(135deg, #3d7ff5, #1b58cf);
+        background: var(--upd-hero);
         padding: 30px 0 24px;
         display: flex;
         flex-direction: column;
@@ -65,105 +79,126 @@
         width: 64px;
         height: 64px;
         border-radius: 14px;
-        box-shadow: 0 6px 18px rgba(0, 0, 0, 0.25);
+        /* keeps the black icon's edge on the dark hero */
+        box-shadow: 0 0 0 1px color-mix(in srgb, var(--text-primary) 14%, transparent);
       }
       #headline {
-        color: #fff;
+        color: var(--text-primary);
         font-size: 18px;
         font-weight: 600;
         letter-spacing: 0.02em;
+        text-align: center;
+        padding: 0 28px;
       }
+      /* bare text, coupled with the headline: the hero gap is 12, this line
+         reads as one group with the title at 8 */
       #versions {
         display: inline-flex;
         align-items: center;
-        gap: 8px;
-        color: rgba(255, 255, 255, 0.92);
+        gap: 7px;
+        margin-top: -4px;
         font-size: 13px;
-      }
-      #versions .chip {
-        background: rgba(255, 255, 255, 0.18);
-        border-radius: 999px;
-        padding: 2px 10px;
         font-variant-numeric: tabular-nums;
       }
-      #versions .chip.new {
-        background: #fff;
-        color: var(--accent);
-        font-weight: 600;
+      #versions .ver-old {
+        color: var(--text-tertiary);
+      }
+      #versions .arrow {
+        font-size: 12px;
+        color: var(--text-tertiary);
+      }
+      #versions .ver-new {
+        color: var(--text-primary);
+        font-weight: 650;
       }
       #body {
-        flex: 1;
         display: flex;
         flex-direction: column;
         align-items: center;
-        justify-content: center;
         gap: 18px;
         padding: 22px 28px 20px;
       }
       #desc {
         font-size: 13px;
         line-height: 1.6;
-        color: var(--text-muted);
+        color: var(--text-secondary);
         text-align: center;
+        text-wrap: balance;
       }
       #desc.error {
-        color: #b3261e;
+        color: var(--danger);
       }
       #action {
         -webkit-app-region: no-drag;
+        flex: none;
         width: 100%;
-        height: 44px;
+        height: 40px;
         border: none;
-        border-radius: 10px;
-        background: var(--accent);
-        color: #fff;
+        border-radius: 12px;
+        background: var(--color-btn-primary);
+        color: var(--color-btn-primary-text);
+        font: inherit;
         font-size: 15px;
         font-weight: 600;
         cursor: pointer;
         transition: background 0.15s;
       }
       #action:hover {
-        background: var(--accent-hover);
+        background: var(--color-btn-primary-hover);
       }
+      /* as tall as the button it stands in for, so the card keeps its height */
       #progress {
+        flex: none;
         width: 100%;
+        min-height: 40px;
         display: none;
         flex-direction: column;
+        justify-content: center;
         gap: 8px;
       }
       #progress .track {
         width: 100%;
-        height: 8px;
+        height: 6px;
         border-radius: 999px;
-        background: #edf1f7;
+        background: var(--upd-track);
         overflow: hidden;
       }
       #progress .bar {
         height: 100%;
         width: 0;
         border-radius: 999px;
-        background: linear-gradient(90deg, #3d7ff5, #1b58cf);
+        background: var(--color-btn-primary);
         transition: width 0.2s;
       }
       #progress .label {
         display: flex;
         justify-content: space-between;
         font-size: 12px;
-        color: var(--text-muted);
+        color: var(--text-secondary);
         font-variant-numeric: tabular-nums;
       }
       #later {
         -webkit-app-region: no-drag;
+        flex: none;
         background: none;
         border: none;
+        font: inherit;
         font-size: 12px;
-        color: var(--text-muted);
+        color: var(--text-tertiary);
         cursor: pointer;
         text-decoration: underline;
         text-underline-offset: 3px;
       }
       #later:hover {
-        color: var(--text);
+        color: var(--text-primary);
+      }
+      #action:focus-visible,
+      #later:focus-visible {
+        outline: 2px solid var(--text-primary);
+        outline-offset: 2px;
+      }
+      #later:focus-visible {
+        border-radius: 4px;
       }
     </style>
   </head>
@@ -173,9 +208,9 @@
         <img src="./src/assets/app-icon.png" alt="GenOffice" />
         <div id="headline"></div>
         <div id="versions">
-          <span class="chip" id="ver-current"></span>
-          <span>→</span>
-          <span class="chip new" id="ver-new"></span>
+          <span class="ver-old" id="ver-current"></span>
+          <span class="arrow" aria-hidden="true">→</span>
+          <span class="ver-new" id="ver-new"></span>
         </div>
       </div>
       <div id="body">

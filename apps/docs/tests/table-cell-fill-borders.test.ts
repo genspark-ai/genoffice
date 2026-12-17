@@ -45,9 +45,10 @@ describe('filled cells keep the collapsed seams', () => {
     const block = css.match(/\n\.doc-table td,\n\.doc-table th \{([^}]*)\}/)
     expect(block).not.toBeNull()
     expect(block![1]).not.toMatch(/\bposition\s*:/)
-    // the column resize handle needs its cell as containing block: positioned only while live
+    // the column resize handle needs its cell as containing block: positioned only while it holds one
     expect(css).toMatch(
-      /\.resize-cursor \.doc-table td,\s*\.resize-cursor \.doc-table th\s*\{\s*position: relative;/,
+      /\.doc-table\s+:is\(td, th\):has\(\s*> \.column-resize-handle,[^{]*\{\s*position: relative;/,
     )
+    expect(css).not.toMatch(/\.resize-cursor/)
   })
 })

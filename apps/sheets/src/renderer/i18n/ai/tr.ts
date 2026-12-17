@@ -21,7 +21,7 @@ export const tr = {
   aiSetUp: 'AI’yı kur',
   aiNewChat: 'Yeni sohbet',
   aiCollapsePanel: 'AI panelini daralt',
-  aiHistorySep: '—— Önceki sohbet ——',
+  aiHistorySep: 'Önceki sohbet',
   aiEmptyTitle: 'Bu çalışma kitabı hakkında AI’ya sorun',
   aiEmptyBodyLine1: 'Bir değişiklik tarif edin veya veriler hakkında soru sorun.',
   aiThinkingAria: 'Düşünüyor',

@@ -2,7 +2,11 @@ import { readFileSync } from 'node:fs'
 
 import { describe, expect, it } from 'vitest'
 
-import { workbookFileSchema, workbookRangeResultSchema } from '../src/shared/desktop-api'
+import {
+  workbookCreateDocumentRequestSchema,
+  workbookFileSchema,
+  workbookRangeResultSchema,
+} from '../src/shared/desktop-api'
 
 /**
  * Tripwire for the preload-whitelist field-drop trap: the sidecar wire schema
@@ -78,6 +82,12 @@ describe('preload whitelist names every sidecar wire field', () => {
     const missing = commentKeys
       .filter(([key]) => !preloadSource.includes(key))
       .map(([, where]) => where)
+    expect(missing).toEqual([])
+  })
+  it('accepts every create-document type the main process takes', () => {
+    const { options } = workbookCreateDocumentRequestSchema.shape.type
+    expect(options).toContain('html')
+    const missing = options.filter((type) => !preloadSource.includes(`request.type !== '${type}'`))
     expect(missing).toEqual([])
   })
 })

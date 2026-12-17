@@ -1,8 +1,5 @@
 import React from 'react'
 import { AiComposer } from './AiComposer'
-import sendEnterOn from './assets/send-enter-on.png'
-import sendEnterOff from './assets/send-enter-off.png'
-import sendStop from './assets/send-stop.png'
 
 export function GensparkPanel({
   title,
@@ -65,15 +62,7 @@ export function GensparkComposer(
     'iconOnly' | 'sendIconEnabled' | 'sendIconDisabled' | 'stopIcon'
   >,
 ) {
-  return (
-    <AiComposer
-      {...props}
-      iconOnly
-      sendIconEnabled={<img src={sendEnterOn} alt="" aria-hidden />}
-      sendIconDisabled={<img src={sendEnterOff} alt="" aria-hidden />}
-      stopIcon={<img src={sendStop} alt="" aria-hidden />}
-    />
-  )
+  return <AiComposer {...props} iconOnly />
 }
 
 export function GensparkLoginButton(
@@ -84,12 +73,14 @@ export function GensparkLoginButton(
 
 export function GensparkRetryIcon() {
   return (
+    // 17px: the round glyph then draws level with the 18px copy glyph beside it; stroke 1.58
+    // on the 24 canvas paints 1.12px, that glyph's line weight at 18px
     <svg
-      style={{ width: 18, height: 18 }}
+      style={{ width: 17, height: 17 }}
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"
-      strokeWidth="1.5"
+      strokeWidth="1.58"
       strokeLinecap="round"
       strokeLinejoin="round"
       aria-hidden

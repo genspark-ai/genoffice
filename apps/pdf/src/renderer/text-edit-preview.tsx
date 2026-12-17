@@ -990,7 +990,8 @@ export function mergeTextDraft(
   }
   if (overflowed) {
     if (!ctx.onOverflow) return 'overflow'
-    ctx.onOverflow()
+    // with the page's boxes not read yet nothing is known to sit below
+    if (ctx.pageBlocks.has(d.origIdx)) ctx.onOverflow()
   }
   const input: TextEditInput = {
     pageIndex: d.origIdx,

@@ -165,7 +165,10 @@ export function applyEditParagraphs(oldParas: Paragraph[], edited: EditParagraph
           if (r.cap === 'none') delete merged.cap
           else merged.cap = r.cap
         }
-        if (r.letterSpacing !== undefined && r.letterSpacing !== (oldRun?.letterSpacing ?? 0)) {
+        if (
+          r.letterSpacing !== undefined &&
+          r.letterSpacing !== (oldRun?.letterSpacing ?? oldRun?.letterSpacingInherited ?? 0)
+        ) {
           merged.letterSpacing = r.letterSpacing
         }
         if (r.kern !== undefined && r.kern !== oldRun?.kern) merged.kern = r.kern

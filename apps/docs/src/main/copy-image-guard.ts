@@ -4,6 +4,8 @@
  * and only raster subtypes are accepted. Electron-free for direct unit tests.
  */
 
+import { MAX_COPY_IMAGE_META_CHARS } from '../shared/ipc'
+
 /** Renderer re-encodes via canvas.toDataURL, so photos routinely exceed 15 MB. */
 export const MAX_COPY_IMAGE_DATA_URL = 64 * 1024 * 1024
 
@@ -20,7 +22,7 @@ export function validCopyImageDataUrl(dataUrl: unknown): dataUrl is string {
 
 /** Display-size overrides for the pasted <img>: finite, clamped to 100000px. */
 export function copyImageDisplaySize(meta: unknown): { width?: number; height?: number } {
-  if (typeof meta !== 'string' || meta.length > 2048) return {}
+  if (typeof meta !== 'string' || meta.length > MAX_COPY_IMAGE_META_CHARS) return {}
   try {
     const parsed = JSON.parse(meta) as Record<string, unknown>
     const out: { width?: number; height?: number } = {}

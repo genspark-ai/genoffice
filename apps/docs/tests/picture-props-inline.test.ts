@@ -161,9 +161,9 @@ describe('Size and Position on a picture alone in its paragraph', () => {
     editor.destroy()
   })
 
-  it('offers no preset to a picture in a line of text', async () => {
+  it('offers a picture in a line of text the preset the Position gallery gives it, with none taken yet', async () => {
     const { editor } = await open(amongText('<wp:docPr id="1" name="Picture 1"/>'))
-    expect(selectedPictureGeometry(editor)).toMatchObject({ canPreset: false, preset: null })
+    expect(selectedPictureGeometry(editor)).toMatchObject({ canPreset: true, preset: null })
     editor.destroy()
   })
 })

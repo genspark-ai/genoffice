@@ -77,6 +77,7 @@ import {
   MAX_CREATE_DOCUMENT_TITLE_CHARS,
   MAX_CSV_EXPORT_CHARS,
   MAX_PDF_EXPORT_PARTS,
+  MAX_PRINT_HTML_CHARS,
   MAX_PDF_TEMPLATE_CHARS,
   MAX_SAVE_EDITS,
   MAX_SAVE_EDITS_TOTAL,
@@ -87,6 +88,7 @@ import { installDropOpenBridge } from '@genoffice/electron-utils/drop-open'
 const desktopApi: DesktopApi = {
   getLanguage: () => ipcRenderer.invoke('app:get-language'),
   getNumberLocale: () => ipcRenderer.invoke('sheets:get-number-locale'),
+  isHeadlessExport: () => ipcRenderer.invoke('sheets:is-headless-export'),
   openSourcePath: (path: string, opts?: { page?: number }) =>
     ipcRenderer.invoke('home:open-path', path, opts),
   onLanguageChanged(handler) {
@@ -624,7 +626,8 @@ const desktopApi: DesktopApi = {
         request.type !== 'csv' &&
         request.type !== 'docx' &&
         request.type !== 'pdf' &&
-        request.type !== 'md') ||
+        request.type !== 'md' &&
+        request.type !== 'html') ||
       typeof request.title !== 'string' ||
       request.title.length === 0 ||
       request.title.length > MAX_CREATE_DOCUMENT_TITLE_CHARS ||
@@ -3396,7 +3399,7 @@ function isPdfExportRequest(request: unknown): boolean {
     request.fileName.length > 255 ||
     typeof request.html !== 'string' ||
     request.html.length === 0 ||
-    request.html.length > 20_000_000 ||
+    request.html.length > MAX_PRINT_HTML_CHARS ||
     typeof request.landscape !== 'boolean' ||
     !isPdfPageSize(request.pageSize) ||
     !isRecord(request.margins) ||

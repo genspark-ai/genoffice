@@ -5,7 +5,9 @@
 .ai-usage-chip {
   display: inline-flex;
   align-items: center;
-  gap: 2px;
+  /* between the sent and received figures: four times the 2px that ties each arrow
+     to its own count, so the two read as separate pairs without a divider */
+  gap: 8px;
   font-size: 11px;
   line-height: 16px;
   color: var(--text-tertiary);
@@ -15,10 +17,37 @@
   flex-shrink: 0;
 }
 
+/* one side of the figure: its arrow, then the count */
+.ai-usage-part {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+/* drawn to the digits' height at any chip size; the figures sit a hair above the
+   line's center (their ascent outweighs their descent), so the arrow rises with them */
+.ai-usage-arrow {
+  flex: none;
+  position: relative;
+  top: -0.03em;
+  width: 0.61em;
+  height: 0.78em;
+}
+
 /* sits on its own quiet line under the reply text */
 .ai-message-usage {
   display: flex;
   justify-content: flex-start;
   padding: 0 2px;
   margin-top: -2px;
+}
+
+/* in a reply's action row (editors' toolbar, the home Ask panel's save row): the actions
+   lead and the figure rests at the far end, centered on the buttons, at the caption size */
+.ai-msg-toolbar > .ai-usage-chip,
+.kb-ask-actions > .ai-usage-chip {
+  align-self: center;
+  margin-inline-start: auto;
+  font-size: 12px;
+  line-height: 18px;
 }

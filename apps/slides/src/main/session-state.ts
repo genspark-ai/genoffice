@@ -4,6 +4,7 @@
  * per-renderer sessions, snapshot undo/redo history, runtime paths, window
  * references, and RenderSlide rebuild helpers.
  */
+import type { CreateDocumentRequest, CreateDocumentResult } from '../shared/create-document'
 import { BrowserWindow, webContents } from 'electron'
 import type { WebContents } from 'electron'
 import { join } from 'node:path'
@@ -44,6 +45,8 @@ export interface RuntimePaths {
     bytes: Uint8Array,
     ext: string,
   ) => Promise<{ png: Uint8Array; widthPt: number; heightPt: number } | null>
+  /** Host-owned creator behind the AI create_document tool (the shell routes it into the docs flow). */
+  createDocument?: (request: CreateDocumentRequest) => Promise<CreateDocumentResult>
 }
 
 export const runtime: RuntimePaths = {
@@ -58,6 +61,7 @@ export function configureSlidesRuntime(paths: RuntimePaths): void {
   runtime.rendererFilePath = paths.rendererFilePath
   runtime.openGeneratedPath = paths.openGeneratedPath
   runtime.renderObjectPreview = paths.renderObjectPreview
+  runtime.createDocument = paths.createDocument
 }
 
 // One session per renderer process (standalone window or shell tab), keyed by webContents.id
@@ -345,13 +349,16 @@ export function registerAiSnapshot(session: Session, snap: HistorySnapshot): num
   return id
 }
 
-/** Roll the deck back to a registered AI snapshot; the pre-rollback state becomes one undo step. */
+/**
+ * Roll the deck back to a registered AI snapshot; the pre-rollback state becomes one undo step.
+ * The snapshot stays registered: undoing the roll-back puts the run's edits back, and the reply
+ * offers the same roll-back again. The ring's cap is what releases it.
+ */
 export function restoreAiSnapshot(session: Session, id: number): boolean {
   const snap = session.aiSnapshots?.get(id)
   if (!snap) return false
   pushHistory(session)
   restoreSnapshot(session, snap)
-  session.aiSnapshots?.delete(id)
   return true
 }
 

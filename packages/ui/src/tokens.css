@@ -77,8 +77,10 @@
   --color-btn-primary: #232425;
   --color-btn-primary-hover: #393a3b;
   --color-btn-primary-text: #ffffff;
-  --color-ai-action: #e8663f;
-  --color-ai-action-hover: #d4552f;
+  /* everything AI wears one blue: the ribbon's AI icons, the panel's chips,
+     and through these the in-document AI entry and its confirm button */
+  --color-ai-action: var(--color-brand-secondary);
+  --color-ai-action-hover: color-mix(in srgb, var(--color-brand-secondary) 88%, black);
   --color-ai-action-text: #ffffff;
   --color-brand-secondary: #0f7fff;
   --color-text-primary: #232425;
@@ -120,10 +122,21 @@
 
   color-scheme: light;
   --ai-composer-shadow: 0 6px 30px rgb(0 0 0 / 8%);
+  /* AI input box (measured off the Genspark composer): the card, its hint
+     text, the outline shared by the footer pills, and the idle send plate */
+  --ai-composer-bg: #ffffff;
+  --ai-composer-placeholder: #757575;
+  --ai-chip-border: #efefef;
+  --ai-chip-border-hover: #e0e0e0;
+  --ai-send-disabled-bg: #f4f4f4;
+  /* turns a brand-coloured vendor mark into a one-ink glyph in the text colour */
+  --ai-logo-mono: brightness(0) invert(0.14);
   --ai-focus-ring: rgb(74 141 246 / 30%);
   --ai-error: #c62828;
   --ai-shimmer-base: #666666;
   --ai-shimmer-hi: #d9d9d9;
+  /* the running work-session header sweeps from a lighter gray than the thinking label */
+  --ai-shimmer-quiet: #888888;
 }
 
 [data-theme='dark'] {
@@ -174,8 +187,8 @@
   --color-btn-primary: #e4e4e4;
   --color-btn-primary-hover: #d0d0d0;
   --color-btn-primary-text: #1e1e1e;
-  --color-ai-action: #e8663f;
-  --color-ai-action-hover: #f07a55;
+  --color-ai-action: var(--color-brand-secondary);
+  --color-ai-action-hover: color-mix(in srgb, var(--color-brand-secondary) 85%, white);
   --color-ai-action-text: #ffffff;
   --color-brand-secondary: #4a9eff;
   --color-text-primary: #e4e4e4;
@@ -198,10 +211,17 @@
 
   color-scheme: dark;
   --ai-composer-shadow: 0 6px 30px rgb(0 0 0 / 30%);
+  --ai-composer-bg: #2b2b2e;
+  --ai-composer-placeholder: #b8bbbf;
+  --ai-chip-border: #444444;
+  --ai-chip-border-hover: #555555;
+  --ai-send-disabled-bg: rgb(238 238 238 / 19%);
+  --ai-logo-mono: brightness(0) invert(0.89);
   --ai-focus-ring: rgb(74 158 255 / 40%);
   --ai-error: #f28b82;
   --ai-shimmer-base: #8a8a8a;
   --ai-shimmer-hi: #d0d0d0;
+  --ai-shimmer-quiet: #8a8a8a;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -253,8 +273,8 @@
     --color-btn-primary: #e4e4e4;
     --color-btn-primary-hover: #d0d0d0;
     --color-btn-primary-text: #1e1e1e;
-    --color-ai-action: #e8663f;
-    --color-ai-action-hover: #f07a55;
+    --color-ai-action: var(--color-brand-secondary);
+    --color-ai-action-hover: color-mix(in srgb, var(--color-brand-secondary) 85%, white);
     --color-ai-action-text: #ffffff;
     --color-brand-secondary: #4a9eff;
     --color-text-primary: #e4e4e4;
@@ -277,9 +297,16 @@
 
     color-scheme: dark;
     --ai-composer-shadow: 0 6px 30px rgb(0 0 0 / 30%);
+    --ai-composer-bg: #2b2b2e;
+    --ai-composer-placeholder: #b8bbbf;
+    --ai-chip-border: #444444;
+    --ai-chip-border-hover: #555555;
+    --ai-send-disabled-bg: rgb(238 238 238 / 19%);
+    --ai-logo-mono: brightness(0) invert(0.89);
     --ai-focus-ring: rgb(74 158 255 / 40%);
     --ai-error: #f28b82;
     --ai-shimmer-base: #8a8a8a;
     --ai-shimmer-hi: #d0d0d0;
+    --ai-shimmer-quiet: #8a8a8a;
   }
 }

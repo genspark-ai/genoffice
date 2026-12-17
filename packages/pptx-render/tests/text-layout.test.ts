@@ -280,6 +280,29 @@ describe('2.3 text layout', () => {
     expect(xOf('\u05d0')).toBeLessThan(xOf('AB'))
   })
 
+  it('spacing inherited from the level style widens the run like an spc of its own', () => {
+    const widthOf = (run: Paragraph['runs'][number]) => {
+      const layout = layoutText({
+        body: body({ paragraphs: [{ runs: [run] }] }),
+        boxWidthPx: 2000,
+        boxHeightPx: 200,
+        metrics: new HeuristicMetrics(),
+        vp,
+      })
+      const r = layout.lines[0]!.runs[0]!
+      return { w: r.widthPx, ls: r.letterSpacingPx ?? 0 }
+    }
+    const plain = widthOf({ text: 'WIDE', fontSize: 28 })
+    const inherited = widthOf({ text: 'WIDE', fontSize: 28, letterSpacingInherited: 6 })
+    const own = widthOf({ text: 'WIDE', fontSize: 28, letterSpacing: 6 })
+    expect(inherited.ls).toBeGreaterThan(0)
+    expect(inherited).toEqual(own)
+    expect(inherited.w - plain.w).toBeCloseTo(inherited.ls * 4, 5)
+    // an explicit 0 on the run switches the inherited spacing off
+    const off = widthOf({ text: 'WIDE', fontSize: 28, letterSpacing: 0, letterSpacingInherited: 6 })
+    expect(off).toEqual(plain)
+  })
+
   it('single short line stays one line', () => {
     const layout = layoutText({
       body: body({ paragraphs: [{ runs: [{ text: 'Hi', fontSize: 18 }] }] }),
@@ -344,6 +367,22 @@ describe('2.3 text layout', () => {
       vp,
     })
     expect(layout.lines.length).toBe(1)
+  })
+
+  it('warped text keeps one line per paragraph in a wrapping box, and still reports the wrap', () => {
+    const long = 'word '.repeat(40).trim()
+    const layout = layoutText({
+      body: body({
+        txWarp: { prst: 'textArchUp' },
+        paragraphs: [{ runs: [{ text: long, fontSize: 18 }] }, { runs: [{ text: long }] }],
+      }),
+      boxWidthPx: 200,
+      boxHeightPx: 2000,
+      metrics: new HeuristicMetrics(),
+      vp,
+    })
+    expect(layout.lines.length).toBe(2)
+    expect(layout.wrap).toBe(true)
   })
 
   it('CJK wraps per-character', () => {
@@ -1969,9 +2008,85 @@ describe('latinOnly substitution hint', () => {
     expect(latin.length).toBeGreaterThan(0)
     expect(latin.every((s) => s.latinOnly === true)).toBe(true)
     const kr = lay([
-      { text: '안전 관리', fontSize: 14, fontFamily: 'NanumSquareExtraBold', fontScriptHint: 'ko' },
+      {
+        text: '\uc548\uc804\uad00\ub9ac',
+        fontSize: 14,
+        fontFamily: 'NanumSquareExtraBold',
+        fontScriptHint: 'ko',
+      },
     ])
     expect(kr.some((s) => s.latinOnly)).toBe(false)
+  })
+  it('a plain space between CJK glyphs sets in the Latin face, an ideographic space does not', () => {
+    const texts: Array<[string, RunStyle]> = []
+    const metrics: FontMetricsProvider = {
+      ...recording,
+      measure: (text, style) => {
+        texts.push([text, style])
+        return recording.measure(text, style)
+      },
+    }
+    layoutText({
+      body: body({
+        paragraphs: [
+          {
+            runs: [
+              {
+                text: '\u65e5\u671f \u5b66\u6821\u3000\u4e13\u4e1a',
+                fontSize: 18,
+                fontFamily: 'SimHei',
+                latinFamily: 'Arial',
+                fontScriptHint: 'sc',
+              },
+            ],
+          },
+        ],
+      }),
+      boxWidthPx: 600,
+      boxHeightPx: 200,
+      metrics,
+      vp,
+    })
+    const familiesOf = (t: string) => [
+      ...new Set(texts.filter(([text]) => text === t).map(([, s]) => s.fontFamily)),
+    ]
+    expect(familiesOf(' ')).toEqual(['Arial'])
+    expect(familiesOf('\u3000')).toEqual(['SimHei'])
+    expect(familiesOf('\u65e5')).toEqual(['SimHei'])
+  })
+
+  it('a plain space stays with the CJK glyphs when both font slots name one face', () => {
+    const spaces: RunStyle[] = []
+    const metrics: FontMetricsProvider = {
+      ...recording,
+      measure: (text, style) => {
+        if (text === ' ') spaces.push(style)
+        return recording.measure(text, style)
+      },
+    }
+    layoutText({
+      body: body({
+        paragraphs: [
+          {
+            runs: [
+              {
+                text: '\uc548\uc804 \uad00\ub9ac',
+                fontSize: 18,
+                fontFamily: 'Noto Sans KR',
+                latinFamily: 'Noto Sans KR',
+                fontScriptHint: 'ko',
+              },
+            ],
+          },
+        ],
+      }),
+      boxWidthPx: 600,
+      boxHeightPx: 200,
+      metrics,
+      vp,
+    })
+    expect(spaces.length).toBeGreaterThan(0)
+    expect(spaces.every((s) => !s.latinOnly)).toBe(true)
   })
   it('Latin tokens of a CJK-bucket run with one face for both slots still go latinOnly', () => {
     const styles = lay([

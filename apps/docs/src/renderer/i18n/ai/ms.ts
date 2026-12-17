@@ -73,7 +73,7 @@ export const ms = {
   aiSwitchModelTitle: 'Tukar model AI',
   aiNewChatTitle: 'Perbualan baharu',
   aiCollapseTitle: 'Runtuhkan panel',
-  aiHistorySep: '—— Perbualan terdahulu ——',
+  aiHistorySep: 'Perbualan terdahulu',
   aiEmptyTitle: 'Biarkan AI membantu anda menulis dan menyunting',
   aiEmptyBody1: 'Beri arahan atau terus ajukan soalan;',
   aiEmptyBody2: 'dengan teks dipilih, perintah tulis semula digunakan pada pilihan.',
@@ -90,6 +90,8 @@ export const ms = {
   aiRegenerateTitle: 'Jana semula',
   aiSnapshotsTitle: 'Snapshot versi',
   aiRollback: 'Kembalikan',
+  aiRolledBack: 'Perubahan dikembalikan',
+  aiRollbackUndo: 'Guna semula',
   aiScopeSelected: '{count} perenggan dipilih',
   aiScopeEmptyDoc: 'Dokumen kosong',
   aiScopeCursor: 'Pada kursor',
@@ -106,7 +108,7 @@ export const ms = {
   aiTrackOnTitle:
     'Jejak perubahan dihidupkan: suntingan kandungan AI ditandakan sebagai semakan (sisipan bergaris bawah, pemadaman bergaris batal); terima atau tolak dalam Semakan',
   aiTrackOffTitle:
-    'Jejak perubahan dimatikan: suntingan AI terus berkuat kuasa (masih boleh dikembalikan melalui snapshot versi)',
+    'Jejak perubahan dimatikan: suntingan AI terus berkuat kuasa (masih boleh dikembalikan di bawah balasan)',
   aiRevisionBarTitle: 'Semakan',
   aiRevisionCount: '{count} perubahan belum selesai',
   aiRevisionRejectAll: 'Tolak semua',

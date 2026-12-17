@@ -188,11 +188,12 @@ describe('system short date', () => {
       expect(numfmtOptionsOf('dd/mm/yyyy').category).toBe('date')
       expect(numfmtOptionsOf('dd/mm/yyyy').datePattern).toBe('dd/mm/yyyy')
       expect(datePatterns()[0]).toBe('dd/mm/yyyy')
-      // A pattern already in the static list moves to the front, no duplicate.
-      expect(datePatterns()).toHaveLength(DATE_PATTERNS.length)
+      // A pattern already in the static list moves to the front, no duplicate;
+      // the one extra entry is the system long date.
+      expect(datePatterns()).toHaveLength(DATE_PATTERNS.length + 1)
       setSystemShortDate('yyyy/m/d')
       expect(datePatterns()[0]).toBe('yyyy/m/d')
-      expect(datePatterns()).toHaveLength(DATE_PATTERNS.length)
+      expect(datePatterns()).toHaveLength(DATE_PATTERNS.length + 1)
     } finally {
       setSystemShortDate(previous)
     }

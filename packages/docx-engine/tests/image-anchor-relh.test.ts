@@ -62,3 +62,41 @@ describe('page-relative anchor horizontal offsets', () => {
     expect(aligned.blocks[0].imagePosH).toBe('left')
   })
 })
+
+describe('side-margin strip anchors (genoffice#2994)', () => {
+  // default test page: A4 with 1440-twip margins -> column 5731510 EMU, strips 914400 EMU
+  const COL_EMU = 5731510
+  const STRIP_EMU = 914400
+  const SQUARE = '<wp:wrapSquare wrapText="bothSides"/>'
+  const strip = (from: string, inner: string) =>
+    `<wp:positionH relativeFrom="${from}">${inner}</wp:positionH>`
+  const small = (xml: string) => xml.replaceAll('cx="6700000"', 'cx="336550"')
+
+  it('restates a rightMargin offset from the text area and hugs the right side', async () => {
+    const h = strip('rightMargin', '<wp:posOffset>69215</wp:posOffset>')
+    const doc = await open(small(`<w:p>${anchor(h, SQUARE)}</w:p>`))
+    const block = doc.blocks[0]
+    expect(block.type).toBe('image')
+    expect(block.imageOffsetXEmu).toBe(COL_EMU + 69215)
+    expect(block.imageRelH).toBe('margin')
+    expect(block.imageWrap).toBe('square-right')
+  })
+
+  it('restates a leftMargin offset as a negative x and hugs the left side', async () => {
+    const h = strip('leftMargin', '<wp:posOffset>100000</wp:posOffset>')
+    const doc = await open(small(`<w:p>${anchor(h, SQUARE)}</w:p>`))
+    const block = doc.blocks[0]
+    expect(block.imageOffsetXEmu).toBe(100000 - STRIP_EMU)
+    expect(block.imageRelH).toBe('margin')
+    expect(block.imageWrap).toBe('square-left')
+  })
+
+  it('resolves wp:align inside the strip to an offset', async () => {
+    const h = strip('rightMargin', '<wp:align>center</wp:align>')
+    const doc = await open(small(`<w:p>${anchor(h, SQUARE)}</w:p>`))
+    const block = doc.blocks[0]
+    expect(block.imageOffsetXEmu).toBe(COL_EMU + Math.round((STRIP_EMU - 336550) / 2))
+    expect(block.imagePosH).toBeUndefined()
+    expect(block.imageWrap).toBe('square-right')
+  })
+})

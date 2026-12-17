@@ -168,7 +168,7 @@ pub fn convert_to_xlsx(source: &Path, target: &Path) -> Result<ConvertResult, Si
     // spreadsheets convert without it.
     let binary = xls_biff::read_xls_binary(source);
     // ODF keeps its layout beside the cells calamine reads
-    let ods = match &workbook {
+    let mut ods = match &workbook {
         Sheets::Ods(_) => crate::ods_layout::read_ods_layout(source),
         _ => None,
     };
@@ -201,6 +201,11 @@ pub fn convert_to_xlsx(source: &Path, target: &Path) -> Result<ConvertResult, Si
         }
         let sheet_binary = binary.as_ref().and_then(|b| b.sheets.get(index));
         let styles = binary.as_ref().map(|b| &b.styles);
+        // moved out, not copied: a large sheet's styles are as many entries as its cells
+        let ods_cells = ods
+            .as_mut()
+            .and_then(|layout| layout.sheets.get_mut(index))
+            .map(|sheet| std::mem::take(&mut sheet.cell_styles));
         let ods_sheet = ods.as_ref().and_then(|layout| layout.sheets.get(index));
         let columns = match (sheet_binary, styles) {
             (Some(sheet), Some(styles)) => cols_xml(sheet, styles),
@@ -210,9 +215,9 @@ pub fn convert_to_xlsx(source: &Path, target: &Path) -> Result<ConvertResult, Si
         };
         let sheet_styles = match (sheet_binary, styles) {
             (Some(sheet), Some(styles)) => sheet_styles(sheet, styles),
-            _ => match (ods_sheet, &ods) {
-                (Some(sheet), Some(workbook)) => SheetStyles {
-                    cells: sheet.cell_styles.clone(),
+            _ => match (ods_cells, &ods) {
+                (Some(cells), Some(workbook)) => SheetStyles {
+                    cells,
                     rows: HashMap::new(),
                     date_variants: workbook.date_variants.clone(),
                 },
@@ -747,9 +752,12 @@ mod tests {
         convert_to_xlsx(fixture, &target).unwrap();
         assert_eq!(std::fs::read(fixture).unwrap(), original);
         let mut book = open_workbook_auto(&target).unwrap();
-        assert_eq!(book.sheet_names(), ["测试Sheet"]);
-        let cells = book.worksheet_range("测试Sheet").unwrap();
-        assert_eq!(cells[(0, 0)], Data::String("中文测试".into()));
+        assert_eq!(book.sheet_names(), ["\u{6d4b}\u{8bd5}Sheet"]);
+        let cells = book.worksheet_range("\u{6d4b}\u{8bd5}Sheet").unwrap();
+        assert_eq!(
+            cells[(0, 0)],
+            Data::String("\u{4e2d}\u{6587}\u{6d4b}\u{8bd5}".into())
+        );
         assert_eq!(cells[(0, 1)], Data::String("Café".into()));
         assert_eq!(cells[(0, 2)], Data::Float(123.45));
     }

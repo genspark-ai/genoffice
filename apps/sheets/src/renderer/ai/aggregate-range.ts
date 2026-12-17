@@ -12,6 +12,7 @@ import {
 } from '@genoffice/xlsx-gateway/domain/cell-address'
 import type { CellScalar } from '@genoffice/xlsx-gateway/domain/workbook.types'
 import { isSheetRemoved, journalEntriesInRange } from '../edit-journal'
+import { withCanonicalNumbers } from '../number-separators'
 import { createRangeAggregator, type RangeAggregate } from './aggregate'
 import { redactionsOf, type WorkbookReadContext } from './workbook-readers'
 import { countWithheldIn } from './redact'
@@ -293,7 +294,8 @@ export async function aggregateWorkbookRange(
       // value lives in Univer's formula engine — backfill like find_cells.
       if (cell.formula && value === null && worksheet) {
         try {
-          value = (worksheet.getRange(address).getValue() as CellScalar) ?? null
+          value =
+            withCanonicalNumbers(() => worksheet.getRange(address).getValue() as CellScalar) ?? null
         } catch {
           /* fail-open: count the cell as empty */
         }
@@ -363,8 +365,10 @@ export async function aggregateWorkbookRange(
     if (entry.formula && value === null && worksheet) {
       try {
         value =
-          (worksheet.getRange(formatAddress(entry.row, entry.column)).getValue() as CellScalar) ??
-          null
+          withCanonicalNumbers(
+            () =>
+              worksheet.getRange(formatAddress(entry.row, entry.column)).getValue() as CellScalar,
+          ) ?? null
       } catch {
         /* fail-open: count the cell as empty */
       }

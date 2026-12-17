@@ -460,19 +460,38 @@ export function AiPanel({
           footerStart={
             <>
               <AiModelPicker bridge={modelBridge} lang={lang} />
-              <select
-                className="whiteboard-ai-context"
-                aria-label={t('aiScopeLabel')}
-                value={scope === 'auto' && !selectionScope ? 'board' : scope}
-                disabled={busy}
-                onChange={(event) => setScope(event.target.value as typeof scope)}
-              >
-                {selectionScope && (
-                  <option value="auto">{t('aiScopeSelection', { n: selection.size })}</option>
-                )}
-                <option value="board">{t('aiScopeBoard')}</option>
-                <option value="none">{t('aiScopeNone')}</option>
-              </select>
+              {/* the scope menu wears the model pill's look: same caret glyph, in the same place */}
+              <span className="whiteboard-ai-context-pill">
+                <select
+                  className="whiteboard-ai-context"
+                  aria-label={t('aiScopeLabel')}
+                  value={scope === 'auto' && !selectionScope ? 'board' : scope}
+                  disabled={busy}
+                  onChange={(event) => setScope(event.target.value as typeof scope)}
+                >
+                  {selectionScope && (
+                    <option value="auto">{t('aiScopeSelection', { n: selection.size })}</option>
+                  )}
+                  <option value="board">{t('aiScopeBoard')}</option>
+                  <option value="none">{t('aiScopeNone')}</option>
+                </select>
+                <svg
+                  className="whiteboard-ai-context-caret"
+                  width="12"
+                  height="12"
+                  viewBox="0 0 12 12"
+                  aria-hidden
+                >
+                  <path
+                    d="M3 4.5 6 7.5l3-3"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.5"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+              </span>
             </>
           }
         />

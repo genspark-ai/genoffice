@@ -28,8 +28,19 @@ export interface AnchorRebaseTransition {
 
 export type AnchorRebaseMeta =
   | ({ readonly kind: 'transition' } & AnchorRebaseTransition)
-  | { readonly kind: 'reset'; readonly epoch: number | null }
+  | {
+      readonly kind: 'reset'
+      readonly epoch: number | null
+      /** a save that rewrote the document: where the blocks of the epoch before it went, so a
+       *  snapshot taken before the save (an assistant turn's rollback point) still finds them */
+      readonly carry?: AnchorCarry
+    }
   | { readonly kind: 'remap' }
+
+export interface AnchorCarry {
+  readonly fromEpoch: number | null
+  readonly indexMap: ReadonlyMap<number, number>
+}
 
 export interface AnchorRebaseState {
   readonly currentEpoch: number | null
@@ -381,9 +392,20 @@ export const AnchorRebaseExtension = Extension.create({
             const meta = tr.getMeta(ANCHOR_REBASE_META) as AnchorRebaseMeta | undefined
             if (!meta || meta.kind === 'remap') return value
             if (meta.kind === 'reset') {
+              const kept = new Map<
+                number | null,
+                { readonly toEpoch: number; readonly indexMap: ReadonlyMap<number, number> }
+              >()
+              if (meta.carry && meta.epoch !== null && meta.carry.fromEpoch !== meta.epoch) {
+                for (const [from, edge] of value.transitions) kept.set(from, edge)
+                kept.set(meta.carry.fromEpoch, {
+                  toEpoch: meta.epoch,
+                  indexMap: meta.carry.indexMap,
+                })
+              }
               return {
                 currentEpoch: meta.epoch,
-                transitions: new Map(),
+                transitions: kept,
                 tableSignatures:
                   meta.epoch !== null ? buildRebaseTableSignatures(tr.doc, meta.epoch) : new Map(),
               }

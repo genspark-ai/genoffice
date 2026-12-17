@@ -67,13 +67,9 @@ import {
   shouldInterceptClearSelection,
   shouldInterceptRedoRepeat,
 } from './clear-selection-keyboard'
-import {
-  accountingStyle,
-  COMMA_STYLE,
-  PERCENT_STYLE,
-  RIBBON_CURRENCY_SYMBOL,
-} from './excel-format-shortcuts'
+import { COMMA_STYLE, PERCENT_STYLE, ribbonAccountingStyle } from './excel-format-shortcuts'
 import { isModalOpen, resolveGlobalShortcut } from './global-shortcuts'
+import { regionalCurrency } from './regional-format'
 import { stepFontSize } from './font-size-ladder'
 import { installRibbonFit } from './ribbon-fit'
 import { scrollRibbonOnWheel } from './ribbon-wheel'
@@ -4054,9 +4050,9 @@ function Ribbon({
             <button
               data-tip={t('appCurrency')}
               aria-label={t('appCurrency')}
-              onClick={() => onCommand(`format:${accountingStyle(RIBBON_CURRENCY_SYMBOL)}`)}
+              onClick={() => onCommand(`format:${ribbonAccountingStyle()}`)}
             >
-              $
+              {regionalCurrency().symbol}
             </button>
             <button
               data-tip={t('appPercentTitle')}

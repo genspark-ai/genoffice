@@ -6,6 +6,7 @@ import type { AgentToolCall, AgentToolDef, CreateDocumentType } from '../../shar
 import { t } from '../i18n/locale'
 import { MIND_MAP_LIMITS, MIND_MAP_TOOL, parseMindMapTree } from '@genoffice/agent-core/mind-map'
 import { executeOps, opNames } from './ops'
+import { shownPictures } from './doc-utils'
 import { clipExcerpt, repliesOf, resolveCommentAnchor } from './comment-ops'
 import { redactTextBetween } from './redact-view'
 import { insertPictureAtSelection } from '../editor/insert-picture'
@@ -477,14 +478,19 @@ export const AGENT_TOOLS: AgentToolDef[] = [
   {
     name: 'analyze_media',
     description:
-      'Look at a picture that is in the document and answer questions about it, or analyze image/audio/video given by URL or local file path; returns the analysis as text. An image block in the document carries no text of its own — read_blocks cannot tell you what a picture shows, so this is the only way to see it. Pass blockIndex for an image block listed by get_document_context, and/or mediaUrls.',
+      'Look at a picture that is in the document and answer questions about it, or analyze image/audio/video given by URL or local file path; returns the analysis as text. A picture in the document carries no text of its own — read_blocks cannot tell you what a picture shows, so this is the only way to see it. Pass blockIndex for an image block or a block with a picture in its text, as listed by get_document_context, and/or mediaUrls.',
     inputSchema: {
       type: 'object',
       properties: {
         blockIndex: {
           type: 'integer',
           description:
-            'block index of an image block of the document, as listed by get_document_context',
+            'block index of an image block of the document, or of a block with a picture in its text, as listed by get_document_context',
+        },
+        pictureIndex: {
+          type: 'integer',
+          description:
+            'which picture of a block with several in its text: the I of <img src="doc:B.I"> in read_blocks, 0-based; omitted = the first',
         },
         mediaUrls: {
           type: 'array',
@@ -854,20 +860,22 @@ function rangeError(editor: Editor): string {
   return `block index invalid or out of range (the document has ${editor.state.doc.childCount} blocks); call get_document_context for fresh indexes`
 }
 
-/** the embedded picture of a top-level block; null when the block is not an image block */
-function imageBlockSource(
+/** The picture of a top-level block: an image block's own, or the one at `pictureIndex` among those in its lines; null when it has none there. */
+export function blockPictureSource(
   editor: Editor,
   index: unknown,
-): { src: string; label: string | undefined } | null {
-  if (!Number.isInteger(index)) return null
+  pictureIndex: unknown = 0,
+): string | null {
+  if (!Number.isInteger(index) || !Number.isInteger(pictureIndex)) return null
   const i = Number(index)
   const doc = editor.state.doc
   if (i < 0 || i >= doc.childCount) return null
   const node = doc.child(i)
-  if (node.type.name !== 'docProtected' || node.attrs.blockType !== 'image') return null
-  const src = typeof node.attrs.imageDataUrl === 'string' ? node.attrs.imageDataUrl : ''
-  if (!src) return null
-  return { src, label: typeof node.attrs.label === 'string' ? node.attrs.label : undefined }
+  const src =
+    node.type.name === 'docProtected'
+      ? node.attrs.blockType === 'image' && pictureIndex === 0 && node.attrs.imageDataUrl
+      : !isTrackedDeleted(node) && shownPictures(node)[Number(pictureIndex)]?.node.attrs.dataUrl
+  return typeof src === 'string' && src ? src : null
 }
 
 function validRange(
@@ -951,19 +959,19 @@ async function executeAsyncTool(
         ? (call.input.mediaUrls as unknown[]).map(String).filter(Boolean)
         : []
       if (call.input.blockIndex !== undefined) {
-        const image = imageBlockSource(editor, call.input.blockIndex)
-        if (!image) {
+        const src = blockPictureSource(editor, call.input.blockIndex, call.input.pictureIndex ?? 0)
+        if (!src) {
           return fail(
             t('aiSumAnalyzeMedia'),
-            `block ${String(call.input.blockIndex)} is not an image block of the document; call get_document_context for the current block list`,
+            `block ${String(call.input.blockIndex)} has no picture${call.input.pictureIndex === undefined ? '' : ` ${String(call.input.pictureIndex)}`}; call get_document_context for the current block list`,
           )
         }
-        urls.unshift(image.src)
+        urls.unshift(src)
       }
       if (!urls.length) {
         return fail(
           t('aiSumAnalyzeMedia'),
-          'give blockIndex (an image block of the document) or mediaUrls (URLs / local file paths)',
+          'give blockIndex (a block of the document that holds a picture) or mediaUrls (URLs / local file paths)',
         )
       }
       const r = await window.desktop.analyzeMedia({ mediaUrls: urls, requirements })

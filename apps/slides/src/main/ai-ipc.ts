@@ -4,6 +4,11 @@
  * to avoid renderer CORS), search tools, and the slides-only ai:* channels
  * (image generation, media analysis, style templates).
  */
+import {
+  CREATE_DOCUMENT_CHANNEL,
+  parseCreateDocumentRequest,
+  type CreateDocumentResult,
+} from '../shared/create-document'
 import { app, ipcMain, nativeImage, net, shell, webContents } from 'electron'
 import {
   appendFileSync,
@@ -66,7 +71,13 @@ import { coverCropFractions } from '@genoffice/pipelines/slides'
 import type { AiRunFailure } from '../shared/ipc'
 import { EMU_PER_PX_96 } from '@genoffice/pptx-render'
 import { tm } from './i18n-main'
-import { pushHistory, rebuildSlide, scheduleHistoryNotify, sessions } from './session-state'
+import {
+  pushHistory,
+  rebuildSlide,
+  runtime,
+  scheduleHistoryNotify,
+  sessions,
+} from './session-state'
 
 // ---- AI settings + streaming proxy (the main process does the networking to avoid renderer CORS; implementation shared via @genoffice/ai-provider) ----
 
@@ -341,6 +352,24 @@ export function registerAiIpc(): void {
 // never called; docs does not have these channels, so putting them in the wrong place raises
 // "No handler registered".
 export function registerSlidesOnlyAiIpc(): void {
+  ipcMain.handle(
+    CREATE_DOCUMENT_CHANNEL,
+    async (e, request: unknown): Promise<CreateDocumentResult> => {
+      if (!sessions.has(e.sender.id)) {
+        return { ok: false, error: 'slides: sender is not an open presentation' }
+      }
+      const parsed = parseCreateDocumentRequest(request)
+      if (!parsed) return { ok: false, error: 'slides: invalid create-document request' }
+      const create = runtime.createDocument
+      if (!create) return { ok: false, error: 'Document creation is unavailable in this host.' }
+      try {
+        return await create(parsed)
+      } catch (err) {
+        return { ok: false, error: err instanceof Error ? err.message : String(err) }
+      }
+    },
+  )
+
   // gsk (Genspark CLI) capabilities: AI image generation / media analysis. Returns an error prompt when not logged in.
   ipcMain.handle(
     'ai:generate-image',

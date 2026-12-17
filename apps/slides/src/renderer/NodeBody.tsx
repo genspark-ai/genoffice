@@ -39,6 +39,8 @@ import {
   shadowToKonva,
   tracePictureClip,
   isOverlayShadow,
+  overlayShadowCaster,
+  overlayShadowPath,
   shapeShadowOverlay,
   type GlyphDraw,
   type ShadowGeom,
@@ -843,24 +845,30 @@ export const NodeBody = React.memo(function NodeBody({
   // Inner/perspective shadows draw as an offscreen overlay (canvas shadow props can't express them)
   let shapeShadowUnder: React.ReactNode = null
   let shapeShadowOver: React.ReactNode = null
-  if (isOverlayShadow(shape.shadow) && (!shape.extrusion || shape.extrusion.flat) && !shape.line) {
-    const sg: ShadowGeom =
-      shape.fillPathData || shape.pathData
-        ? { kind: 'path', data: (shape.fillPathData ?? shape.pathData)! }
-        : shape.polygonPoints
-          ? { kind: 'polygon', points: shape.polygonPoints }
-          : presetToShapeKind(shape.presetGeometry) === 'ellipse'
-            ? { kind: 'ellipse', w: box.w, h: box.h }
-            : {
-                kind: 'rect',
-                w: box.w,
-                h: box.h,
-                cornerRadius:
-                  presetToShapeKind(shape.presetGeometry) === 'roundRect'
-                    ? (shape.cornerRadiusPx ?? Math.min(box.w, box.h) * 0.167)
-                    : (shape.cornerRadiusPx ?? 0),
-              }
-    const ov = shapeShadowOverlay(shape.shadow, sg, box.w, box.h)
+  const shadowCaster = overlayShadowCaster(shape)
+  if (
+    isOverlayShadow(shape.shadow) &&
+    shadowCaster &&
+    (!shape.extrusion || shape.extrusion.flat) &&
+    !shape.line
+  ) {
+    const shadowPath = overlayShadowPath(shape, !!shadowCaster.outlinePx)
+    const sg: ShadowGeom = shadowPath
+      ? { kind: 'path', data: shadowPath }
+      : shape.polygonPoints
+        ? { kind: 'polygon', points: shape.polygonPoints }
+        : presetToShapeKind(shape.presetGeometry) === 'ellipse'
+          ? { kind: 'ellipse', w: box.w, h: box.h }
+          : {
+              kind: 'rect',
+              w: box.w,
+              h: box.h,
+              cornerRadius:
+                presetToShapeKind(shape.presetGeometry) === 'roundRect'
+                  ? (shape.cornerRadiusPx ?? Math.min(box.w, box.h) * 0.167)
+                  : (shape.cornerRadiusPx ?? 0),
+            }
+    const ov = shapeShadowOverlay(shape.shadow, sg, box.w, box.h, shadowCaster.outlinePx)
     if (ov) {
       const img = (
         <KImage image={ov.canvas} x={ov.x} y={ov.y} width={ov.w} height={ov.h} listening={false} />

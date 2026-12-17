@@ -26,11 +26,13 @@ test('line jumps are set once for the board, a line can keep out of them, and th
     source,
     JSON.stringify({
       ...blankBoard('jumps'),
-      // an upright line drawn first, and two level ones across it drawn above it
+      // an upright line drawn first, and two level ones across it drawn above it. The
+      // board opens centred on them: kept close together, they stay in the middle of a
+      // small window (CI's screen is 640 by 480), clear of the bars along its edges
       shapes: [
-        line('down', 300, 100, 0, 300),
-        line('one', 100, 200, 400, 0),
-        line('two', 100, 300, 400, 0),
+        line('down', 300, 20, 0, 120),
+        line('one', 100, 60, 400, 0),
+        line('two', 100, 100, 400, 0),
       ],
     }),
   )
@@ -43,8 +45,13 @@ test('line jumps are set once for the board, a line can keep out of them, and th
     const board = await waitForPageWithUrl(launched.app, '://whiteboard/')
     // the AI panel floats over the left of the board in a small window (CI's screen is
     // 640 by 480), where it would take the click meant for a line
-    const ai = board.locator('button[aria-label="Genspark AI"][aria-pressed="true"]')
-    if (await ai.count()) await ai.click()
+    // the button is waited for: asked before it is drawn, the panel would stay open
+    const ai = board.locator('button[aria-label="Genspark AI"]')
+    await expect(ai).toBeVisible()
+    if ((await ai.getAttribute('aria-pressed')) === 'true') {
+      await ai.click()
+      await expect(ai).toHaveAttribute('aria-pressed', 'false')
+    }
     const hops = board.locator('[data-shape] path')
     const toggle = board.locator('.view-tools button[aria-label="Show line jumps"]')
     // a board without line jumps: every crossing is flat
@@ -74,7 +81,7 @@ test('line jumps are set once for the board, a line can keep out of them, and th
     // clicked on the line itself, clear of its hop: what lies at that point is checked
     // first, so a click something else would take fails here and names it
     const hit = (await two.locator('polyline').first().boundingBox())!
-    const point = { x: hit.x + 60, y: hit.y + hit.height / 2 }
+    const point = { x: hit.x + hit.width * 0.75, y: hit.y + hit.height / 2 }
     const under = await board.evaluate(({ x, y }) => {
       const el = document.elementFromPoint(x, y)
       if (!el) return 'nothing: the point is outside the window'

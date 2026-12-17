@@ -1104,6 +1104,7 @@ function defRPrXml(d: ParagraphDefaultRunProps): string {
   if (d.bold != null) attrs += ` b="${d.bold ? 1 : 0}"`
   if (d.italic != null) attrs += ` i="${d.italic ? 1 : 0}"`
   if (d.cap) attrs += ` cap="${escapeXmlAttr(d.cap)}"`
+  if (d.letterSpacing != null) attrs += ` spc="${Math.round(d.letterSpacing * 100)}"`
   let inner = ''
   if (d.colorNodeXml) inner += `<a:solidFill>${d.colorNodeXml}</a:solidFill>`
   else if (d.color) inner += `<a:solidFill><a:srgbClr val="${hex6(d.color)}"/></a:solidFill>`

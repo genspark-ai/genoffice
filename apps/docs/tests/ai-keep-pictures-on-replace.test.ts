@@ -79,7 +79,9 @@ describe('pictures are visible to the model and survive a block rewrite when ech
 
   it('the block list names a picture-only paragraph instead of leaving the preview blank', () => {
     const editor = createEditor([para([picture()]), para([text('Body')])])
-    expect(buildDocContext(editor)).toContain('(1 picture, no text)')
+    expect(buildDocContext(editor)).toContain(
+      '0|p|(1 picture, no text — use analyze_media with blockIndex 0 to see it)',
+    )
   })
 
   it('a rewrite that omits the picture deletes it and the result says so', async () => {

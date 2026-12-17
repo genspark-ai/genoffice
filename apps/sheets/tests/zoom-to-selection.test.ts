@@ -36,18 +36,21 @@ function makeHarness() {
       },
     },
     setMessage: () => {},
+    applyZoom: async (percent: number) => {
+      calls.push(`zoom ${percent}`)
+    },
   } as unknown as RibbonCommandContext
   return { ctx, calls }
 }
 
 describe('zoom-to-selection ordering', () => {
-  it('scrolls only after the zoom command resolves', async () => {
+  it('scrolls only after the zoom has landed', async () => {
     const { ctx, calls } = makeHarness()
     handleRibbonCommand(ctx, 'zoom-to-selection')
     // Synchronously only the zoom is dispatched; scrolling at the old ratio
     // clamps short near the grid edge.
-    expect(calls).toEqual(['sheet.command.set-zoom-ratio'])
+    expect(calls).toEqual(['zoom 200'])
     await new Promise((resolve) => setTimeout(resolve, 0))
-    expect(calls).toEqual(['sheet.command.set-zoom-ratio', 'sheet.command.scroll-to-cell'])
+    expect(calls).toEqual(['zoom 200', 'sheet.command.scroll-to-cell'])
   })
 })

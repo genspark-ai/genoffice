@@ -7,6 +7,7 @@
  * Build first: `npm run build:all`.
  */
 import { _electron as electron, type ElectronApplication, type Page } from '@playwright/test'
+import { execFileSync } from 'node:child_process'
 import { mkdtemp, writeFile } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -171,6 +172,19 @@ async function waitForDocumentReady(
   throw new Error(`Shell window never loaded (url: ${page.url()}, diag: ${JSON.stringify(diag)})`)
 }
 
+/** The processes of a group as `ps` lists them, one per line; empty when it cannot tell. */
+function processGroupListing(group: number): string {
+  try {
+    return execFileSync('ps', ['-eo', 'pid,ppid,pgid,stat,etime,args'], { encoding: 'utf8' })
+      .split('\n')
+      .filter((line) => line.trim().split(/\s+/)[2] === String(group))
+      .map((line) => line.slice(0, 400))
+      .join('\n')
+  } catch {
+    return ''
+  }
+}
+
 /**
  * Close the app and return the recorded video path for the given page.
  *
@@ -213,6 +227,9 @@ export async function closeAndSaveVideo(
     const settled = await Promise.race([closed, exited.then(() => pause(5_000)).then(() => false)])
     if (!settled) {
       if (process.platform !== 'win32' && child.pid) {
+        // name what outlived the app, so the log says which process to look at
+        console.warn(`[e2e] ${name}: left in the app's process group after it exited:`)
+        console.warn(processGroupListing(child.pid))
         try {
           process.kill(-child.pid, 'SIGKILL')
         } catch {

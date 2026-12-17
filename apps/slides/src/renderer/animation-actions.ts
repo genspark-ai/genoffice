@@ -66,6 +66,8 @@ const pathPresetOf = (path: string): Pick<AnimationItem, 'pathPreset'> => {
 // what the main process worked out for the kept effect on its own target goes with it
 const unkept = ({
   presetXml: _xml,
+  partIds: _parts,
+  sound: _sound,
   buildUnits: _units,
   buildSteps: _steps,
   buildBody: _body,
@@ -112,6 +114,8 @@ export async function commitAnimations(
         targetName: _t,
         triggerName: _n,
         schemeColors: _c,
+        partIds: _p,
+        sound: _o,
         buildUnits: _b,
         buildSteps: _s,
         buildBody: _y,

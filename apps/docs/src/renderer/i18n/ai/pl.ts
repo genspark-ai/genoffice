@@ -73,7 +73,7 @@ export const pl = {
   aiSwitchModelTitle: 'Przełącz model AI',
   aiNewChatTitle: 'Nowa rozmowa',
   aiCollapseTitle: 'Zwiń panel',
-  aiHistorySep: '—— Wcześniejsza rozmowa ——',
+  aiHistorySep: 'Wcześniejsza rozmowa',
   aiEmptyTitle: 'Pozwól AI pomóc Ci pisać i edytować',
   aiEmptyBody1: 'Wydaj polecenie lub po prostu zadaj pytanie;',
   aiEmptyBody2: 'przy zaznaczonym tekście polecenia przepisania dotyczą zaznaczenia.',
@@ -90,6 +90,8 @@ export const pl = {
   aiRegenerateTitle: 'Wygeneruj ponownie',
   aiSnapshotsTitle: 'Migawki wersji',
   aiRollback: 'Przywróć',
+  aiRolledBack: 'Zmiany cofnięte',
+  aiRollbackUndo: 'Zastosuj ponownie',
   aiScopeSelected: 'Zaznaczono akapitów: {count}',
   aiScopeEmptyDoc: 'Pusty dokument',
   aiScopeCursor: 'Przy kursorze',
@@ -106,7 +108,7 @@ export const pl = {
   aiTrackOnTitle:
     'Śledzenie zmian włączone: zmiany treści wprowadzane przez AI są oznaczane jako poprawki (wstawienia podkreślone, usunięcia przekreślone); zaakceptuj lub odrzuć je w sekcji Recenzja',
   aiTrackOffTitle:
-    'Śledzenie zmian wyłączone: zmiany AI są stosowane od razu (nadal możesz przywrócić stan przez migawki wersji)',
+    'Śledzenie zmian wyłączone: zmiany AI są stosowane od razu (nadal możesz przywrócić stan pod odpowiedzią)',
   aiRevisionBarTitle: 'Zmiany',
   aiRevisionCount: 'Oczekujące zmiany: {count}',
   aiRevisionRejectAll: 'Odrzuć wszystkie',

@@ -72,7 +72,7 @@ export const vi = {
   aiSwitchModelTitle: 'Chuyển đổi mô hình AI',
   aiNewChatTitle: 'Cuộc trò chuyện mới',
   aiCollapseTitle: 'Thu gọn bảng điều khiển',
-  aiHistorySep: '—— Cuộc trò chuyện trước đó ——',
+  aiHistorySep: 'Cuộc trò chuyện trước đó',
   aiEmptyTitle: 'Để AI giúp bạn viết và chỉnh sửa',
   aiEmptyBody1: 'Đưa ra yêu cầu hoặc chỉ cần đặt câu hỏi;',
   aiEmptyBody2: 'khi có văn bản được chọn, các lệnh viết lại sẽ áp dụng cho phần đã chọn.',
@@ -89,6 +89,8 @@ export const vi = {
   aiRegenerateTitle: 'Tạo lại',
   aiSnapshotsTitle: 'Bản chụp nhanh',
   aiRollback: 'Khôi phục',
+  aiRolledBack: 'Đã hoàn tác thay đổi',
+  aiRollbackUndo: 'Áp dụng lại',
   aiScopeSelected: 'Đã chọn {count} đoạn',
   aiScopeEmptyDoc: 'Tài liệu trống',
   aiScopeCursor: 'Tại vị trí con trỏ',
@@ -105,7 +107,7 @@ export const vi = {
   aiTrackOnTitle:
     'Bật theo dõi thay đổi: Các nội dung AI chỉnh sửa được đánh dấu là bản sửa đổi (chèn có gạch chân, xóa có gạch ngang); chấp nhận hoặc từ chối trong mục Xem lại',
   aiTrackOffTitle:
-    'Tắt theo dõi thay đổi: Các chỉnh sửa của AI được áp dụng ngay lập tức (bạn vẫn có thể khôi phục qua bản chụp nhanh)',
+    'Tắt theo dõi thay đổi: Các chỉnh sửa của AI được áp dụng ngay lập tức (bạn vẫn có thể khôi phục ở bên dưới câu trả lời)',
   aiRevisionBarTitle: 'Sửa đổi',
   aiRevisionCount: '{count} thay đổi đang chờ',
   aiRevisionRejectAll: 'Từ chối tất cả',

@@ -5,7 +5,7 @@
  * entry; these checks are where they matter.
  */
 import type { OutlineIssue, OutlinePage } from './outline'
-import { PLACEHOLDER } from './outline'
+import { placeholderIn, standInFinding } from './outline'
 import type { PageSpec, SpecElement, SpecParagraph } from './page-spec'
 
 function elementParagraphs(el: SpecElement): SpecParagraph[] {
@@ -96,10 +96,11 @@ export function checkPageAgainstOutline(
     }
   }
   const text = pageText(spec)
-  const placeholder = PLACEHOLDER.exec(text)
-  if (placeholder) {
+  const placeholder = placeholderIn(text)
+  if (placeholder?.standIn) warn(standInFinding(placeholder.word, 'page text'))
+  else if (placeholder) {
     err(
-      `placeholder "${placeholder[0]}" in the page text; every figure and name comes from the material`,
+      `placeholder "${placeholder.word}" in the page text; every figure and name comes from the material`,
     )
   }
   if (entry.title && !loose(text).includes(loose(entry.title))) {

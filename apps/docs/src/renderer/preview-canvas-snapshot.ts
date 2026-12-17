@@ -855,6 +855,32 @@ export function pageRelXPictureHtml(img: HTMLElement): string {
   return copy.outerHTML
 }
 
+/** a picture block's drawing and how far it sits below the block's top, in layout px */
+export function blockPictureBox(
+  el: HTMLElement,
+  factor: number,
+): { pic: HTMLElement; dropPx: number } | null {
+  const pic = el.querySelector<HTMLElement>(':scope > .doc-img-wrap')
+  if (!pic) return null
+  return {
+    pic,
+    dropPx: (pic.getBoundingClientRect().top - el.getBoundingClientRect().top) / factor,
+  }
+}
+
+/** a block picture's drawing alone, for a page overlay placed at its page position */
+export function blockPictureOverlayHtml(pic: HTMLElement): string {
+  const copy = pic.cloneNode(true) as HTMLElement
+  for (const kid of Array.from(copy.children)) {
+    if (!kid.matches('img, .doc-img-crop-viewport')) kid.remove()
+  }
+  copy.style.display = 'block'
+  copy.style.margin = '0'
+  // the overlay box has no width for a percentage cap to resolve against
+  copy.querySelector<HTMLElement>(':scope > img')?.style.setProperty('max-width', 'none')
+  return copy.outerHTML
+}
+
 /** hoisted boxes show in the body window owning their anchor only (data-pin-win
  *  stamped at hoist time, data-pv-win on each body clone of a regioned page) */
 export function hoistWindowCss(wins: ReadonlyMap<number, ReadonlySet<string>>): string {

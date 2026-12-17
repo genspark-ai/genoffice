@@ -1929,6 +1929,12 @@ function parseDiagramDrawing(
   const rawOf = (i: number): string | undefined =>
     rawSps.length === sps.length ? rawSps[i] : undefined
   const out: SlideElement[] = []
+  const keep = (el: SlideElement, sp: any): void => {
+    if (el.type === 'passthrough') return
+    const modelId = sp['@_modelId']
+    if (modelId != null && modelId !== '') el.modelId = String(modelId)
+    out.push(el)
+  }
   for (const [i, spNode] of sps.entries()) {
     let sp = spNode
     // The preview layer has no byte fidelity (never written back); the anchor is a placeholder
@@ -1952,8 +1958,7 @@ function parseDiagramDrawing(
     if (txXfrm && typeof txXfrm === 'object' && txBody) {
       const shapeOnly = { ...sp }
       delete shapeOnly['p:txBody']
-      const shapeEl = parseSpShape(shapeOnly, anchor, ctx, rawOf(i))
-      if (shapeEl.type !== 'passthrough') out.push(shapeEl)
+      keep(parseSpShape(shapeOnly, anchor, ctx, rawOf(i)), sp)
       const spRot = parseInt(sp['p:spPr']?.['a:xfrm']?.['@_rot'] ?? '0', 10) || 0
       const txRot = parseInt(txXfrm['@_rot'] ?? '0', 10) || 0
       const textXfrm = { ...txXfrm, '@_rot': String(spRot + txRot) }
@@ -1971,12 +1976,10 @@ function parseDiagramDrawing(
         ...(fontRef ? { 'p:style': { 'a:fontRef': fontRef } } : {}),
         'p:txBody': txBody,
       }
-      const textEl = parseSpShape(textSp, anchor, ctx)
-      if (textEl.type !== 'passthrough') out.push(textEl)
+      keep(parseSpShape(textSp, anchor, ctx), sp)
       continue
     }
-    const el = parseSpShape(sp, anchor, ctx, rawOf(i))
-    if (el.type !== 'passthrough') out.push(el)
+    keep(parseSpShape(sp, anchor, ctx, rawOf(i)), sp)
   }
   for (const el of out) if ('text' in el && el.text) splitDiagramParagraphs(el.text)
   return out
@@ -3629,6 +3632,8 @@ function parseTableCell(
 
   // Borders on four edges: a:lnL/R/T/B share a:ln's structure, so reuse parseStroke; style inside-borders as fallback
   const borders: TableCellBorders = {}
+  // an explicit <a:noFill/> edge switches the table style's line off
+  const cleared = new Set<keyof TableCellBorders>()
   for (const [key, tag] of [
     ['l', 'a:lnL'],
     ['r', 'a:lnR'],
@@ -3642,9 +3647,10 @@ function parseTableCell(
     if (ln['@_w'] === '0' && !('a:noFill' in ln)) continue
     const stroke = parseStroke({ 'a:ln': ln }, ctx)
     if (stroke) borders[key] = stroke
+    else if (stroke === null) cleared.add(key)
   }
   for (const k of ['l', 'r', 't', 'b'] as const) {
-    if (inside?.[k] && !borders[k]) borders[k] = inside[k]
+    if (inside?.[k] && !borders[k] && !cleared.has(k)) borders[k] = inside[k]
   }
   if (Object.keys(borders).length) cell.borders = borders
 
@@ -4099,7 +4105,9 @@ function parseParagraph(
   ctx: ParseContext,
   chain: Array<TextStyleLevels | undefined> = [],
 ): Paragraph {
-  const pPr = p['a:pPr'] ?? {}
+  // Some generators repeat <a:pPr> after the runs; the first one is the one the save path patches
+  const pPrNode = p['a:pPr']
+  const pPr = (Array.isArray(pPrNode) ? pPrNode[0] : pPrNode) ?? {}
   const alignMap: Record<string, Paragraph['align']> = {
     l: 'left',
     ctr: 'center',
@@ -4334,6 +4342,7 @@ function parseParagraphDefRPr(defRPrNode: any, style: LevelTextStyle): Paragraph
     ...(style.bold != null ? { bold: style.bold } : {}),
     ...(style.italic != null ? { italic: style.italic } : {}),
     ...(style.cap != null ? { cap: style.cap } : {}),
+    ...(style.letterSpacing != null ? { letterSpacing: style.letterSpacing } : {}),
     ...(style.color != null ? { color: style.color } : {}),
     ...(colorNode ? { colorNodeXml: colorNode } : {}),
     ...(latinFont ? { latinFont } : {}),
@@ -4626,7 +4635,11 @@ function parseRun(r: any, ctx: ParseContext, dflt?: LevelTextStyle): TextRun {
     ...(!latinRaw && !eaRaw ? { fontImplicit: true } : {}),
     fontSize: ownFontSize ?? dflt?.fontSize,
     ...(ownFontSize != null ? {} : { fontSizeImplicit: true }),
-    ...(ownLetterSpacing != null ? { letterSpacing: ownLetterSpacing } : {}),
+    ...(ownLetterSpacing != null
+      ? { letterSpacing: ownLetterSpacing }
+      : dflt?.letterSpacing
+        ? { letterSpacingInherited: dflt.letterSpacing }
+        : {}),
     ...(rPr['@_kern'] != null ? { kern: (parseInt(rPr['@_kern'], 10) || 0) / 100 } : {}),
     ...(rPr['@_baseline'] ? { baseline: percentPoints(rPr['@_baseline']) ?? 0 } : {}),
     fontFamily,

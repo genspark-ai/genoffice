@@ -6,6 +6,7 @@ import pageLayoutMd from './guides/parts/page-layout.md?raw'
 import qcDefectsMd from './guides/parts/qc-defects.md?raw'
 import styleGuideMd from './guides/parts/style-guide.md?raw'
 import styleShapeMd from './guides/parts/style-shape.md?raw'
+import { GENERATED_PICTURES_HINT } from './outline'
 
 /** Design text the app's prompts, the CLI guide and the QC pass all quote, so they cannot drift. */
 export const DESIGN_PARTS: Readonly<Record<string, string>> = {
@@ -17,6 +18,7 @@ export const DESIGN_PARTS: Readonly<Record<string, string>> = {
   page_layout_flat: pageLayoutMd.trimEnd(),
   anti_patterns: antiPatternsMd.trimEnd(),
   qc_defects: qcDefectsMd.trimEnd(),
+  generated_pictures: GENERATED_PICTURES_HINT,
 }
 
 /** Replaces `{{name}}` with its value; a placeholder alone on a line passes its indent on to every line of the value. */

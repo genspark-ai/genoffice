@@ -271,6 +271,15 @@ describe('mergeTextDraft: a box of several paragraphs', () => {
     expect(merged[0]!.input.lineBaselines).toEqual([700, 686, 672, 658])
   })
 
+  it('does not report an overlap while the page has no boxes read', () => {
+    let told = 0
+    const unread = { pageBlocks: new Map<number, TextBlock[]>(), newId: () => 'd-box' }
+    const d = boxDraft('Jane Doe and family\n12 Long Street\nSpringfield')
+    const merged = editsOf(mergeTextDraft([], d, { ...unread, onOverflow: () => told++ }))
+    expect(merged).toHaveLength(1)
+    expect(told).toBe(0)
+  })
+
   it('does not report an overlap when the box still fits', () => {
     let told = 0
     const d = boxDraft('Jane Doe and family\n12 Long Street\nSpringfield')

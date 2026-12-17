@@ -53,6 +53,8 @@ export interface InlineRunAttrs {
   csFont?: string | null
   /** the run's own w:lang w:eastAsia (direct or character style) */
   eaLang?: string | null
+  /** right-to-left run: w:rtl of its own or from its style chain (runIsRtl) */
+  rtl?: boolean | null
 }
 
 export interface InlineRun {
@@ -89,6 +91,10 @@ export interface InlineParagraph {
   lineMultiple?: number | 'inherited' | null
   /** w:lang w:eastAsia a run without its own inherits (paragraph style chain, then docDefaults) */
   eaLang?: string | null
+  /** the runs beside a run rendered alone (field result, stray line): only the rtl
+   *  separator rule reads them */
+  lineBefore?: InlineRun[]
+  lineAfter?: InlineRun[]
 }
 
 export interface Segment {
@@ -432,6 +438,72 @@ function csAsciiDigits(p: InlineParagraph): Segment[] {
   return out
 }
 
+/** the run's own w:rtl wins; without one the chain value the parser resolved stands.
+ *  w:cs alone selects the Cs set without making the run right-to-left */
+export const runIsRtl = (r: { rtl?: unknown; effRtl?: unknown }): boolean =>
+  typeof r.rtl === 'boolean' ? r.rtl : r.effRtl === true
+
+const isRtlRun = (a: InlineRunAttrs | null | undefined): boolean => a?.rtl === true
+
+const digitKind = (ch: string | undefined): number =>
+  !ch
+    ? 0
+    : ch >= '0' && ch <= '9'
+      ? 1
+      : ch >= '\u0660' && ch <= '\u0669'
+        ? 2
+        : ch >= '\u06f0' && ch <= '\u06f9'
+          ? 3
+          : 0
+
+/** Word orders the number groups of an rtl run right to left across "/", "-" and "+"
+ *  ("12/1/2020" reads 2020/1/12; Word for Mac probe 2026-12-16) and keeps them in
+ *  reading order only across "." "," ":". The bidi algorithm joins all of them into
+ *  one number; an isolated separator is a neutral again, so the groups take the
+ *  line's direction. A seam counts when the separator or a digit beside it is rtl.
+ *  Returns the separator offsets of each run. */
+export function rtlNumberSeparators(
+  runs: ReadonlyArray<{ text: string; attrs: InlineRunAttrs | null }>,
+): number[][] {
+  const out: number[][] = runs.map(() => [])
+  if (!runs.some((r) => r.text && isRtlRun(r.attrs))) return out
+  let prev = 0
+  let prevRtl = false
+  runs.forEach((run, k) => {
+    const t = run.text
+    const rtl = isRtlRun(run.attrs)
+    for (let i = 0; i < t.length; i++) {
+      const ch = t[i]
+      if (prev && (ch === '/' || ch === '-' || ch === '+')) {
+        const nextRun = i + 1 < t.length ? run : runs[k + 1]
+        const next = digitKind(i + 1 < t.length ? t[i + 1] : nextRun?.text[0])
+        if (next === prev && (rtl || prevRtl || isRtlRun(nextRun?.attrs))) out[k].push(i)
+      }
+      prev = digitKind(ch)
+      prevRtl = rtl
+    }
+    if (!t) prev = 0
+  })
+  return out
+}
+
+export const RTL_SEPARATOR_CLASS = 'doc-rtl-sep'
+export const RTL_SEPARATOR_STYLE = 'unicode-bidi:isolate'
+
+function rtlSeparatorSegments(p: InlineParagraph): Segment[] {
+  const before = p.lineBefore?.length ?? 0
+  const line = [...(p.lineBefore ?? []), ...p.runs, ...(p.lineAfter ?? [])]
+  const own = rtlNumberSeparators(line).slice(before, before + p.runs.length)
+  return own.flatMap((offsets, k) =>
+    offsets.map((i) => ({
+      from: p.runs[k].offset + i,
+      to: p.runs[k].offset + i + 1,
+      cls: RTL_SEPARATOR_CLASS,
+      style: RTL_SEPARATOR_STYLE,
+    })),
+  )
+}
+
 /** `added` with every range already covered by `taken` cut out (a pad on the first
  *  digit of a CJK-digit seam leaves the rest of the number its own span) */
 function subtractOverlaps(added: Segment[], taken: Segment[]): Segment[] {
@@ -462,7 +534,15 @@ export function inlineSegments(p: InlineParagraph): InlineSegments {
   segments.push(...symbolFallbacks(p))
   // a range another rule already wraps (autospace pad, balanced space) keeps that
   // span: the static emitter writes each segment's text once, overlaps would double it
-  segments.push(...subtractOverlaps(csAsciiDigits(p), segments))
+  const csDigits = csAsciiDigits(p)
+  for (const sep of subtractOverlaps(rtlSeparatorSegments(p), segments)) {
+    // a separator inside a number that moved to the ascii face keeps that face
+    const face = csDigits.find((d) => d.from <= sep.from && sep.to <= d.to)
+    segments.push(
+      face ? { ...sep, cls: `${face.cls} ${sep.cls}`, style: `${face.style};${sep.style}` } : sep,
+    )
+  }
+  segments.push(...subtractOverlaps(csDigits, segments))
   if (text.includes(MIDDLE_DOT) || text.includes(' :')) {
     const whole = middleDotNoBreaks(p)
     // a span another rule holds inside a glued range (balanced space) takes the wrap
@@ -508,6 +588,8 @@ export interface RunLike {
   rawRPr?: string | null
   csFont?: string | null
   cs?: boolean | null
+  rtl?: boolean | null
+  effRtl?: boolean | null
   eastAsiaLang?: string | null
 }
 
@@ -520,8 +602,9 @@ export function inlineRunsOf(runs: readonly RunLike[]): { runs: InlineRun[]; byR
   for (const r of runs) {
     // same gate as the static run span: the cs face applies to rtl runs and complex-script text
     const csFont = r.csFont && (r.cs || textHasComplexScript(r.text)) ? r.csFont : null
+    const rtl = runIsRtl(r)
     const attrs =
-      r.font || r.fontAscii || r.eastAsiaFont || r.rawRPr || csFont || r.eastAsiaLang
+      r.font || r.fontAscii || r.eastAsiaFont || r.rawRPr || csFont || r.eastAsiaLang || rtl
         ? {
             font: r.font,
             fontAscii: r.fontAscii,
@@ -530,6 +613,7 @@ export function inlineRunsOf(runs: readonly RunLike[]): { runs: InlineRun[]; byR
             rawRPr: r.rawRPr,
             csFont,
             eaLang: r.eastAsiaLang,
+            rtl,
           }
         : null
     const run: InlineRun = { text: r.text, offset, size: r.text.length, attrs }

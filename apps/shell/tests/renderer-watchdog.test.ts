@@ -284,6 +284,23 @@ describe('renderer watchdog when one renderer hosts several documents', () => {
     stop()
   })
 
+  it('offers a button for the first six documents only, and the last button still silences', async () => {
+    const closeDocument = vi.fn()
+    showMessageBox.mockResolvedValue({ response: 7 })
+    const stop = startHosting(
+      Array.from({ length: 9 }, (_, i): [number, string] => [i + 1, `book${i + 1}.xlsx`]),
+      closeDocument,
+    )
+    metrics = [tabMetric(10, 1_600, 0)]
+    await vi.advanceTimersByTimeAsync(2_100)
+    const options = showMessageBox.mock.calls[0]!.at(-1) as { buttons: string[] }
+    expect(options.buttons).toHaveLength(8)
+    expect(closeDocument).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(20_000)
+    expect(showMessageBox).toHaveBeenCalledTimes(1)
+    stop()
+  })
+
   it('the wait button closes nothing', async () => {
     const closeDocument = vi.fn()
     showMessageBox.mockResolvedValue({ response: 0 })

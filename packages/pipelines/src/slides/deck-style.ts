@@ -7,7 +7,7 @@
  *
  * Free of the pptx engine: the renderer imports this file on its own.
  */
-import { parseLenientJson } from './lenient-json'
+import { extractJsonObject, parseLenientJson } from './lenient-json'
 
 export interface TextStyle {
   sizePt?: number
@@ -261,8 +261,11 @@ export function resolvePageStyles(
     else changed = true
     return found ?? {}
   }
-  const family = (font: unknown): unknown =>
-    typeof font === 'string' && style.fonts[font] ? style.fonts[font] : font
+  const family = (font: unknown): unknown => {
+    if (typeof font !== 'string' || !style.fonts[font]) return font
+    changed = true
+    return style.fonts[font]
+  }
 
   const styledRun = (run: unknown, base: TextStyle, where: string): Raw => {
     const r = record(run)
@@ -382,4 +385,26 @@ export function resolvePageStyles(
     page: { ...root, ...(root.background !== undefined ? { background } : {}), elements },
     warnings,
   }
+}
+
+/** What a generated picture is told of the deck it is for: its palette and the style's own words. */
+export function pictureLook(styleSkill: string | undefined): string {
+  // read as the deck style itself is read: prose around the object and loose JSON are accepted
+  const found = extractJsonObject(styleSkill ?? '')
+  if (!found.ok || !found.value || typeof found.value !== 'object') return ''
+  const style = found.value as { colors?: Record<string, unknown>; language?: unknown }
+  const hex = (name: string) => {
+    const v = style.colors?.[name]
+    return typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v) ? `${name} ${v}` : []
+  }
+  const palette = ['background', 'text', 'accent1', 'accent2'].flatMap(hex).join(', ')
+  // the paragraph ends with the page frame in numbers, which a picture has no use for
+  const words = typeof style.language === 'string' ? style.language.trim().slice(0, 400) : ''
+  return [
+    'The picture is for a presentation slide.',
+    palette ? `The deck's palette: ${palette}.` : '',
+    words ? `The deck's look: ${words}` : '',
+  ]
+    .filter(Boolean)
+    .join(' ')
 }

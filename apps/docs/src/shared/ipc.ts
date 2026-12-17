@@ -922,4 +922,7 @@ export interface UserCliRun {
 }
 
 /** mirrors VIEW_IMAGE_CHANNEL in @genoffice/electron-utils (kept literal so the preload stays free of main-only deps) */
+/** the longest display payload a copied picture hands the clipboard bridge (a drawing's XML rides in it) */
+export const MAX_COPY_IMAGE_META_CHARS = 256 * 1024
+
 export const VIEW_IMAGE_CHANNEL = 'genoffice:view-image'

@@ -11,7 +11,15 @@ import {
 import { textParaLineBox } from '../text-layout/para-line-box'
 import { planStrayTab } from '../text-layout/stray-tab-stop'
 import { runOwnLatinFace } from '../text-layout/script-rules'
-import { inlineSegments, type InlineRun, type InlineSegments } from '../text-layout/inline-segments'
+import {
+  inlineSegments,
+  rtlNumberSeparators,
+  runIsRtl,
+  RTL_SEPARATOR_CLASS,
+  RTL_SEPARATOR_STYLE,
+  type InlineRun,
+  type InlineSegments,
+} from '../text-layout/inline-segments'
 import { isMultiSelectModifier, MultiSelect } from './multi-select'
 import { retypedCellParas } from './retyped-cell-paras'
 import { pictureDisplaySrc, type PictureVector } from './picture-vectors'
@@ -37,7 +45,7 @@ import { AnchorRebaseExtension, ANCHOR_REBASE_META } from './anchor-rebase'
 import { wrapGroupCss, type WrapPicture } from './wrap-group'
 import { linkMarkPairing } from './link-mark-pairing'
 import type { ChainedCommands, RawCommands } from '@tiptap/core'
-import { Gapcursor, UndoRedo } from '@tiptap/extensions'
+import { UndoRedo } from '@tiptap/extensions'
 import { DOMSerializer } from '@tiptap/pm/model'
 import { underlineDecls } from './run-typography'
 import type { DOMOutputSpec, Mark as PmMark, Node as PmNode } from '@tiptap/pm/model'
@@ -60,7 +68,6 @@ import type { EditorView } from '@tiptap/pm/view'
 import {
   CellSelection,
   addRowAfter,
-  columnResizing,
   columnResizingPluginKey,
   deleteTable,
   goToNextCell,
@@ -104,6 +111,7 @@ import {
   readEquationNumberField,
   type ChartDisplay,
   type DiagramDisplay,
+  type DiagramShape,
   type DocDefaults,
   type FieldDisplay,
   type FormulaDisplay,
@@ -219,7 +227,6 @@ import { activeTracking, TRACK_IGNORE, TrackChangesExtension } from './revisions
 import {
   cellSpacingBorderPx,
   cellSpacingGridSharesTwips,
-  heldPictureToken,
   inlineToRuns,
   runsToInline,
   textboxParaSignature,
@@ -249,12 +256,13 @@ import {
   renderTableSpec,
   renderTextboxSpec,
   runSpanSpecs,
+  loneRunSegments,
   textboxBoxStyle,
   textboxFloatPlacement,
   textboxIsFilled,
   wireChartEditing,
 } from './protected-render'
-import { isStraightLineKind } from './shape-svg'
+import { isStraightLineKind, shapeBackgroundCss } from './shape-svg'
 import {
   BoldMark,
   CommentMark,
@@ -296,9 +304,12 @@ import { JustifyShrinkExtension } from './justify-shrink'
 import { HyphenationExtension } from './hyphenation'
 import { followStaticHyphenation } from './hyphenation-static'
 import { CjkPunctShrinkExtension } from './cjk-punct-shrink'
+import { StableGapcursor } from './gap-cursor'
+import { columnResizingQuiet, tableResizeCursor } from './table-resize-cursor'
 import { TextAlignmentExtension } from './text-alignment'
 import { CellFitTextExtension } from './cell-fit-text'
 import { FrameGroupExtension } from './frame-group'
+import { FrameMoveExtension } from './frame-move'
 import { AutoDirectionExtension, firstStrongDir } from './direction'
 import { AutoCorrectExtension } from './autocorrect'
 import { LanguageDetectExtension } from './language-detect'
@@ -326,6 +337,15 @@ import { PageGapNavExtension } from './page-gap-nav'
 import { PromptFocusExtension } from './prompt-focus'
 import { TrailingTableExitExtension } from './trailing-table-exit'
 import { carriedBlock, carriedNoteRef } from './carried-nodes'
+import {
+  imgAsPngDataUrl,
+  ownDrawingXml,
+  pictureDataUrl,
+  RUN_PICTURE_PARSE_RULES,
+  runPictureClipboardMeta,
+  runPictureClipboardPlugin,
+} from './run-picture-clipboard'
+import { clipboardTableAttrs } from './table-clipboard'
 import { moveBlocks } from './move-block'
 import { tablePositionCss, tableWidthCss, type TableWidthInput } from './table-geometry'
 import {
@@ -335,7 +355,9 @@ import {
   foldQuarterTurnMargins,
   handleAxesOf,
   pictureLayerDecls,
-  runPictureCropDecls,
+  pictureFilterCss,
+  pictureWindowBox,
+  runPicturePaintDecls,
   pictureTransformFns,
   quarterTurnInsetPx,
   quarterTurnMarginCss,
@@ -886,7 +908,7 @@ export const DocInlineImage = Node.create({
   atom: true,
   selectable: true,
   addAttributes() {
-    return {
+    const attrs = {
       dataUrl: { default: '' },
       /** the picture as an SVG, drawn instead of the bitmap (see PictureVector) */
       vector: { default: null as PictureVector | null, rendered: false },
@@ -926,6 +948,14 @@ export const DocInlineImage = Node.create({
       zNormalized: { default: false, rendered: false },
       /** pictures of a picture-only group, bottom first, in fractions of the box (display only) */
       layers: { default: null as PictureLayer[] | null },
+      /** recolor (a:lum / a:grayscl / a:biLevel) and fill placement (a:fillRect) the xml carries (display only) */
+      effects: { default: null as ImageEffects | null, rendered: false },
+      fillRect: {
+        default: null as { l: number; t: number; r: number; b: number } | null,
+        rendered: false,
+      },
+      /** the file draws it from an EMF / WMF part: dataUrl is its raster */
+      metafile: { default: false, rendered: false },
       /** lowered inline image/OLE baseline shift (pt, negative = lowered) so line box expands instead of overlapping */
       baselineShiftPt: { default: null as number | null },
       /** original w:position (half-points) stripped from docTextStyle for lowered inline images */
@@ -939,10 +969,14 @@ export const DocInlineImage = Node.create({
       /** the rule opens a paragraph with text no larger than itself: a full line of the paragraph's font */
       leadRuleFull: { default: false },
     }
+    // pasted markup gives a picture through the parse rules only, never through attributes of its own
+    return Object.fromEntries(
+      Object.entries(attrs).map(([name, spec]) => [name, { ...spec, parseHTML: () => null }]),
+    )
   },
   parseHTML() {
     return [
-      { tag: 'img[data-inline-image]' },
+      ...RUN_PICTURE_PARSE_RULES,
       { tag: 'span[data-inline-rule]', getAttrs: (el) => parseInlineRuleEl(el as HTMLElement) },
     ]
   },
@@ -981,7 +1015,7 @@ export const DocInlineImage = Node.create({
       )
     }
     styles.push(...pictureLayerDecls(node.attrs.layers as PictureLayer[] | null))
-    styles.push(...runPictureCropDecls(node.attrs))
+    styles.push(...runPicturePaintDecls(node.attrs))
     const xf = pictureTransformFns(node.attrs.rotDeg, node.attrs.flipH, node.attrs.flipV)
     const px = (v: number) => `${v.toFixed(1)}px`
     const wrap = node.attrs.wrap as string | null
@@ -1284,7 +1318,11 @@ export const DocInlineImage = Node.create({
     }
   },
   addProseMirrorPlugins() {
-    return [inlinePictureResizePlugin(), floatingRunPicturePlugin()]
+    return [
+      inlinePictureResizePlugin(),
+      floatingRunPicturePlugin(),
+      runPictureClipboardPlugin(this.editor.schema),
+    ]
   },
 })
 
@@ -2039,6 +2077,7 @@ export function paragraphInlineSegments(
               rawRPr: a.rawRPr as string | null,
               csFont: a.csFont as string | null,
               eaLang: a.eaLang as string | null,
+              rtl: runIsRtl(a),
             }
           : null,
       })
@@ -2633,8 +2672,8 @@ function strayLineCss(spec: DomSpec, strayAttrs: Record<string, string>): string
 /** Word sizes the stray line by the faces on it: a run face with a taller line
  *  box than the document strut lifts its line (the editor's doc-run-lf
  *  decorations do the same for editable paragraphs) */
-function strayRunSpecs(run: Run): DomSpec[] {
-  const specs = runSpanSpecs(run)
+function strayRunSpecs(run: Run, segs?: InlineSegments): DomSpec[] {
+  const specs = runSpanSpecs(run, undefined, segs)
   const family = run.fontAscii ?? run.font
   const fallback = run.text ? fallbackGlyphLineFactor(run.text, family) : null
   if ((!family && fallback === null) || !run.text || specs[0]?.[0] !== 'span') return specs
@@ -2677,6 +2716,11 @@ function strayTabStops(line: Record<string, unknown>): TabStop[] {
 /** the stray line's tab: a Chromium tab-size grid, or (one right stop) the
  *  runs after the tab boxed flush to the stop (planStrayTab); the box width
  *  counts from the line's indent and is clamped at the column edge like Word */
+function strayLineSpecs(runs: Run[]): DomSpec[] {
+  const segs = loneRunSegments(runs)
+  return runs.flatMap((run, k) => strayRunSpecs(run, segs[k]))
+}
+
 function strayTabSpecs(
   runs: Run[],
   line: Record<string, unknown>,
@@ -2690,7 +2734,7 @@ function strayTabSpecs(
   if (plan.kind === 'grid' || runs[at].image || runs.some((r) => r.text.includes('\n')))
     return {
       css: `white-space:pre-wrap;tab-size:${(plan.kind === 'grid' ? plan.tabSizeTwips : plan.stopTwips - left) / 20}pt`,
-      specs: runs.flatMap((run) => strayRunSpecs(run)),
+      specs: strayLineSpecs(runs),
     }
   const i = runs[at].text.indexOf('\t')
   const before = [...runs.slice(0, at), { ...runs[at], text: runs[at].text.slice(0, i) }]
@@ -2700,14 +2744,23 @@ function strayTabSpecs(
   return {
     css: 'white-space:pre-wrap',
     specs: [
-      ...before.filter((r) => r.text || r.image).flatMap((run) => strayRunSpecs(run)),
+      ...strayLineSpecs(before.filter((r) => r.text || r.image)),
       [
         'span',
         { class: 'doc-stray-rtab', style: `width:min(${widthPt}pt,100%)` },
-        ...after.filter((r) => r.text || r.image).flatMap((run) => strayRunSpecs(run)),
+        ...strayLineSpecs(after.filter((r) => r.text || r.image)),
       ],
     ],
   }
+}
+
+/** the anchor paragraph's line is a sibling widget beside a side-wrapped
+ *  drawing; a text-box block with no text of its own draws it as its strut */
+function anchorLineBeside(attrs: Record<string, unknown>): boolean {
+  if (attrs.invisibleMarker || !/-(?:left|right)$/.test(String(attrs.imageWrap ?? ''))) return false
+  const boxes = attrs.textboxes as unknown[] | null
+  const stray = attrs.strayRuns as unknown[] | null
+  return !boxes?.length || !!stray?.length
 }
 
 export function anchorLineSpec(line: Record<string, unknown>): DomSpec {
@@ -2738,11 +2791,7 @@ export const AnchorLineExtension = Extension.create({
       doc.descendants((node, pos) => {
         if (node.type.name !== 'docProtected') return true
         const line = node.attrs.anchorLine as Record<string, unknown> | null
-        if (
-          line &&
-          !node.attrs.invisibleMarker &&
-          /-(?:left|right)$/.test(String(node.attrs.imageWrap ?? ''))
-        ) {
+        if (line && anchorLineBeside(node.attrs)) {
           decos.push(
             Decoration.widget(
               pos + node.nodeSize,
@@ -3770,7 +3819,13 @@ export const DocTable = Node.create({
     }
   },
   parseHTML() {
-    return [{ tag: 'table.doc-table' }, { tag: 'table' }]
+    return [
+      {
+        tag: 'table.doc-table',
+        getAttrs: (el) => clipboardTableAttrs(el as HTMLElement, 'docTable'),
+      },
+      { tag: 'table' },
+    ]
   },
   renderHTML({ node }) {
     const attrs: Record<string, string> = { class: 'doc-table' }
@@ -4006,7 +4061,7 @@ export const DocTableRow = Node.create({
     }
   },
   parseHTML() {
-    return [{ tag: 'tr' }]
+    return [{ tag: 'tr', getAttrs: (el) => clipboardTableAttrs(el as HTMLElement, 'docTableRow') }]
   },
   renderHTML({ node }) {
     const h = node.attrs.heightTwips as number | null
@@ -4049,7 +4104,7 @@ export const DocTableCell = Node.create({
     return tableCellAttrs
   },
   parseHTML() {
-    return [{ tag: 'td' }]
+    return [{ tag: 'td', getAttrs: (el) => clipboardTableAttrs(el as HTMLElement, 'docTableCell') }]
   },
   renderHTML({ node }) {
     return tableCellSpec('td', node)
@@ -4064,7 +4119,9 @@ export const DocTableHeader = Node.create({
     return tableCellAttrs
   },
   parseHTML() {
-    return [{ tag: 'th' }]
+    return [
+      { tag: 'th', getAttrs: (el) => clipboardTableAttrs(el as HTMLElement, 'docTableHeader') },
+    ]
   },
   renderHTML({ node }) {
     return tableCellSpec('th', node)
@@ -4317,7 +4374,8 @@ export const NativeTableSupport = Extension.create({
       }),
       tableColumnDrag(),
       tableRowDrag(),
-      columnResizing({ View: null, cellMinWidth: 40, lastColumnResizable: true }),
+      columnResizingQuiet({ View: null, cellMinWidth: 40, lastColumnResizable: true }),
+      tableResizeCursor(),
       tableEditing({ allowTableNodeSelection: true }),
       tableTextDragPlugin(),
       // Word never ends a body with a table: without a paragraph below it the
@@ -4369,39 +4427,9 @@ const isLazyImage = (src: string): boolean => {
 const persistableImage = (src: string): boolean =>
   PERSISTABLE_IMAGE_URL.test(src) || isLazyImage(src)
 
+export { pictureFilterCss }
+
 /** display attrs a copied picture needs to round-trip through clipboard HTML */
-/**
- * CSS filter pair for the affine map y = slope * (x + offset - 0.5) + 0.5.
- * contrast() pivots at 0.5 and brightness() at 0, so the two compose to any
- * such line; the order is chosen so the intermediate value never clips.
- */
-function affineFilterCss(slope: number, offset: number): string[] {
-  if (offset >= 0) {
-    const m = 1 + 2 * slope * offset
-    return [`contrast(${(slope / m).toFixed(4)})`, `brightness(${m.toFixed(4)})`]
-  }
-  const k = slope * (1 - 2 * offset)
-  return [`brightness(${(1 / (1 - 2 * offset)).toFixed(4)})`, `contrast(${k.toFixed(4)})`]
-}
-
-/** a:lum / a:grayscl / a:biLevel → `filter:` declaration ('' when none) */
-export function pictureFilterCss(fx: ImageEffects | null | undefined): string {
-  if (!fx) return ''
-  const fns: string[] = []
-  if (fx.grayscale || fx.biLevelThresh !== undefined) fns.push('grayscale(1)')
-  if (fx.bright || fx.contrast) {
-    // Word: contrast scales about mid-grey by (1 + c), brightness then adds b
-    // (measured against Word's rendering of bright/contrast +40%)
-    const slope = Math.max(0.01, 1 + Math.max(-1, Math.min(1, fx.contrast ?? 0)))
-    const bright = Math.max(-1, Math.min(1, fx.bright ?? 0))
-    fns.push(...affineFilterCss(slope, bright / slope))
-  }
-  if (fx.biLevelThresh !== undefined) {
-    fns.push(...affineFilterCss(1000, 0.5 - Math.max(0, Math.min(1, fx.biLevelThresh))))
-  }
-  return fns.length ? `filter:${fns.join(' ')}` : ''
-}
-
 const imageMetaJson = (attrs: Record<string, unknown>): string =>
   JSON.stringify({
     imageWidthPx: attrs.imageWidthPx ?? null,
@@ -4417,8 +4445,10 @@ export const ImageCopyExtension = Extension.create({
       const sel = view.state.selection
       if (!(sel instanceof NodeSelection)) return false
       const node = sel.node
-      if (node.type.name !== 'docProtected' || node.attrs.blockType !== 'image') return false
-      let dataUrl = node.attrs.imageDataUrl
+      const inLine = node.type.name === 'docInlineImage' && !node.attrs.rule && !node.attrs.layers
+      if (!inLine && (node.type.name !== 'docProtected' || node.attrs.blockType !== 'image'))
+        return false
+      let dataUrl = inLine ? node.attrs.dataUrl : node.attrs.imageDataUrl
       if (typeof dataUrl !== 'string') return false
       if (!dataUrl.startsWith('data:image/') && !isLazyImage(dataUrl)) return false
       const lazyPart = parseLazyMediaUrl(dataUrl)?.partPath
@@ -4431,21 +4461,17 @@ export const ImageCopyExtension = Extension.create({
       // default HTML copy (a lazy picture is read from the file by the main process)
       if (!directlyCopyable) {
         const dom = view.nodeDOM(sel.from) as HTMLElement | null
-        const img = dom?.querySelector?.('img.doc-protected-img') as HTMLImageElement | null
-        if (!img || !img.naturalWidth || !img.naturalHeight) return false
-        const canvas = document.createElement('canvas')
-        canvas.width = img.naturalWidth
-        canvas.height = img.naturalHeight
-        const ctx = canvas.getContext('2d')
-        if (!ctx) return false
-        ctx.drawImage(img, 0, 0)
-        try {
-          dataUrl = canvas.toDataURL('image/png')
-        } catch {
-          return false
-        }
+        const img = dom?.matches?.('img')
+          ? (dom as HTMLImageElement)
+          : (dom?.querySelector?.(
+              inLine ? 'img.doc-inline-img' : 'img.doc-protected-img',
+            ) as HTMLImageElement | null)
+        const png = imgAsPngDataUrl(img)
+        if (!png) return false
+        dataUrl = png
       }
-      const write = window.desktop?.copyImageToClipboard?.(dataUrl, imageMetaJson(node.attrs))
+      const meta = inLine ? runPictureClipboardMeta(node.attrs) : imageMetaJson(node.attrs)
+      const write = window.desktop?.copyImageToClipboard?.(dataUrl, meta)
       // no bridge: keep the default HTML-only copy instead of an empty clipboard
       if (!write) return false
       event.preventDefault()
@@ -4883,8 +4909,74 @@ export const DocProtected = Node.create({
  * displays (lockedCanvas) keep raw-size text overflowing the scaled child
  * boxes instead of clipping, like LO renders them.
  */
-function diagramSpecOf(diagram: DiagramDisplay): DomSpec {
-  const shapeSpecs: DomSpec[] = diagram.shapes.map((s) => {
+/** presets (and connectors) the diagram draws as a CSS box; every other one takes its real outline */
+const DIAGRAM_BOX_PRESETS = new Set(['rect', 'roundRect', 'ellipse', 'circle'])
+
+function diagramDrawsAsBox(prst: string): boolean {
+  return (
+    DIAGRAM_BOX_PRESETS.has(prst) ||
+    isStraightLineKind(prst) ||
+    /^(straight|bent|curved)Connector\d$/.test(prst)
+  )
+}
+
+const DIAGRAM_ANCHOR_CSS = { t: 'flex-start', ctr: 'center', b: 'flex-end' } as const
+
+/**
+ * A diagram shape's text in its own frame (dsp:txXfrm): a sibling of the shape,
+ * so a turned shape does not turn its text and the text wraps in the frame
+ * Word laid it out in.
+ */
+function diagramTextSpecOf(s: DiagramShape): DomSpec {
+  const box = s.textBox!
+  const ins = s.textInsetsPx
+  const style = [
+    `left:${box.xPx}px`,
+    `top:${box.yPx}px`,
+    `width:${box.wPx}px`,
+    `height:${box.hPx}px`,
+    ins ? `padding:${ins.t}px ${ins.r}px ${ins.b}px ${ins.l}px` : '',
+    s.textAnchor ? `align-items:${DIAGRAM_ANCHOR_CSS[s.textAnchor]}` : '',
+    box.rotDeg ? `transform:rotate(${box.rotDeg}deg)` : '',
+    s.fontSizePt ? `font-size:${s.fontSizePt}pt` : '',
+    s.textColorHex ? `color:#${s.textColorHex}` : '',
+    s.textBold ? 'font-weight:bold' : '',
+  ]
+    .filter(Boolean)
+    .join(';')
+  const paras = (s.paras ?? []).map((p): DomSpec => {
+    const hang = p.bullet ? Math.max(0, -(p.indentPx ?? 0)) : 0
+    const paraStyle = [
+      `text-align:${p.align ?? 'left'}`,
+      p.rtl ? 'direction:rtl' : '',
+      p.marginPx ? `padding-inline-start:${p.marginPx}px` : '',
+      p.indentPx ? `text-indent:${p.indentPx}px` : '',
+    ]
+      .filter(Boolean)
+      .join(';')
+    const attrs = { class: 'doc-diagram-para', ...(paraStyle ? { style: paraStyle } : {}) }
+    if (!p.bullet) return ['span', attrs, p.text]
+    const bulletStyle = hang ? `width:${hang}px` : ''
+    return [
+      'span',
+      attrs,
+      [
+        'span',
+        { class: 'doc-diagram-bullet', ...(bulletStyle ? { style: bulletStyle } : {}) },
+        p.bullet,
+      ],
+      p.text,
+    ]
+  })
+  return [
+    'span',
+    { class: 'doc-diagram-shape doc-diagram-textbox', style },
+    ['span', { class: 'doc-diagram-text' }, ...paras],
+  ]
+}
+
+export function diagramSpecOf(diagram: DiagramDisplay): DomSpec {
+  const shapeSpecs: DomSpec[] = diagram.shapes.flatMap((s): DomSpec[] => {
     // connectors (prst=line, zero cx or cy) render as solid rules along the axis
     if (s.lnHex && (s.wPx <= 0 || s.hPx <= 0)) {
       const w = Math.max(1, s.lnWPx ?? 1)
@@ -4905,7 +4997,7 @@ function diagramSpecOf(diagram: DiagramDisplay): DomSpec {
       )
         .concat(`background:#${s.lnHex}`)
         .join(';')
-      return ['span', { class: 'doc-diagram-shape', style }] as DomSpec
+      return [['span', { class: 'doc-diagram-shape', style }] as DomSpec]
     }
     const radius =
       s.prst === 'ellipse' || s.prst === 'circle'
@@ -4913,19 +5005,34 @@ function diagramSpecOf(diagram: DiagramDisplay): DomSpec {
         : s.prst === 'roundRect'
           ? `${Math.round(Math.min(s.wPx, s.hPx) * 0.12)}px`
           : '0'
+    const outline =
+      s.prst && !diagramDrawsAsBox(s.prst) && !s.imageDataUrl
+        ? shapeBackgroundCss(s.prst, s.wPx, s.hPx, s.fillHex, s.lnHex, undefined, s.lnWPx, {
+            h: s.flipH,
+            v: s.flipV,
+          })
+        : null
+    const ownText = s.textBox && s.paras?.length ? diagramTextSpecOf(s) : null
+    const textStyle = [
+      s.fontSizePt ? `font-size:${s.fontSizePt}pt` : '',
+      s.textColorHex ? `color:#${s.textColorHex}` : '',
+    ]
     const style = [
       `left:${s.xPx}px`,
       `top:${s.yPx}px`,
       `width:${s.wPx}px`,
       `height:${s.hPx}px`,
-      `border-radius:${radius}`,
-      s.fillHex ? `background:#${s.fillHex}` : '',
-      s.lnHex
-        ? `border:${Math.max(1, s.lnWPx ?? 1)}px solid #${s.lnHex};box-sizing:border-box`
-        : '',
+      ...(outline
+        ? [outline]
+        : [
+            `border-radius:${radius}`,
+            s.fillHex ? `background:#${s.fillHex}` : '',
+            s.lnHex
+              ? `border:${Math.max(1, s.lnWPx ?? 1)}px solid #${s.lnHex};box-sizing:border-box`
+              : '',
+          ]),
       s.rotDeg ? `transform:rotate(${s.rotDeg}deg)` : '',
-      s.fontSizePt ? `font-size:${s.fontSizePt}pt` : '',
-      s.textColorHex ? `color:#${s.textColorHex}` : '',
+      ...(ownText ? [] : textStyle),
     ]
       .filter(Boolean)
       .join(';')
@@ -4942,10 +5049,11 @@ function diagramSpecOf(diagram: DiagramDisplay): DomSpec {
       }
       kids.push(['img', { src: s.imageDataUrl, class: 'doc-diagram-img', style: imgStyle }])
     }
+    if (ownText) return [['span', { class: 'doc-diagram-shape', style }, ...kids], ownText]
     if (s.texts?.length) {
       kids.push(['span', { class: 'doc-diagram-text' }, s.texts.join('\n')])
     }
-    return ['span', { class: 'doc-diagram-shape', style }, ...kids]
+    return [['span', { class: 'doc-diagram-shape', style }, ...kids] as DomSpec]
   })
   const spanStyle = [
     `width:${diagram.widthPx}px`,
@@ -5101,8 +5209,7 @@ function protectedDomSpec(node: PmNode): DomSpec {
   // the anchor paragraph's style, for the sibling rules that pair same-style neighbours
   // (a side-wrapped picture's line is a sibling widget with its own data-style)
   const lineStyle = (node.attrs.anchorLine as { styleId?: unknown } | null)?.styleId
-  const lineBeside =
-    !node.attrs.invisibleMarker && /-(?:left|right)$/.test(String(node.attrs.imageWrap ?? ''))
+  const lineBeside = anchorLineBeside(node.attrs)
   if (lineStyle && !node.attrs.styleId && !lineBeside) attrs['data-line-style'] = String(lineStyle)
   if (node.attrs.pageBreakBefore) {
     attrs.class += ' page-break-before'
@@ -5313,7 +5420,7 @@ function protectedDomSpec(node: PmNode): DomSpec {
       const tab =
         line && strayRuns.some((r) => r.text.includes('\t'))
           ? strayTabSpecs(strayRuns, line, ind, listed)
-          : { css: '', specs: strayRuns.flatMap((run) => strayRunSpecs(run)) }
+          : { css: '', specs: strayLineSpecs(strayRuns) }
       const strayCss = [lineCss, tab.css, strayStyle, indCss, alignCss].filter(Boolean).join(';')
       if (strayCss) strayAttrs.style = strayCss
       if (node.attrs.strayStyleId) strayAttrs['data-style'] = String(node.attrs.strayStyleId)
@@ -5585,6 +5692,13 @@ function protectedDomSpec(node: PmNode): DomSpec {
       if (geom.x != null) {
         const tx = geom.x
         const w = Number(imageWidthPx ?? 0)
+        // the float places from its column; a picture in a page margin is
+        // re-pinned to the page from these (pinMarginStripPictures, preview overlay)
+        if (geom.pageRelX && imageWrap !== 'topBottom' && !target && !qt && w > 0) {
+          attrs['data-page-pin-x'] = tx.toFixed(1)
+          attrs['data-page-pin-w'] = w.toFixed(1)
+          if (pageRelH) attrs['data-page-pin-from'] = 'page'
+        }
         if (imageWrap === 'topBottom') {
           // an explicit X replaces the centered slot
           wrapperCss.push('text-align:left')
@@ -5689,30 +5803,11 @@ function protectedDomSpec(node: PmNode): DomSpec {
     const qtMargin = imgFloatPos ? '' : quarterTurnMarginCss(qt)
     // a:srcRect source crop / a:fillRect fill placement: an overflow-hidden
     // window at the declared extent over a scaled and offset image
-    const rect = (imageCrop ?? imageFillRect) as {
-      l: number
-      t: number
-      r: number
-      b: number
-    } | null
-    if (rect && imageWidthPx && imageHeightPx) {
-      const W = Number(imageWidthPx)
-      const H = Number(imageHeightPx)
-      const span = (a: number, b: number) => Math.max(0.01, 1 - a - b)
-      let sw: number, sh: number, dx: number, dy: number
-      if (imageCrop) {
-        // crop: the window shows the (1-l-r)×(1-t-b) slice of the source
-        sw = W / span(rect.l, rect.r)
-        sh = H / span(rect.t, rect.b)
-        dx = -rect.l * sw
-        dy = -rect.t * sh
-      } else {
-        // fillRect: the image occupies the inset (negative = bleeding) sub-rect
-        sw = W * (1 - rect.l - rect.r)
-        sh = H * (1 - rect.t - rect.b)
-        dx = rect.l * W
-        dy = rect.t * H
-      }
+    const W = Number(imageWidthPx)
+    const H = Number(imageHeightPx)
+    const windowBox = W && H ? pictureWindowBox(imageCrop, imageFillRect, W, H) : null
+    if (windowBox) {
+      const { sw, sh, dx, dy } = windowBox
       imgAttrs['style'] =
         `position:absolute;left:${dx.toFixed(1)}px;top:${dy.toFixed(1)}px;` +
         `width:${sw.toFixed(1)}px;height:${sh.toFixed(1)}px;max-width:none${filterCss ? `;${filterCss}` : ''}`
@@ -8245,38 +8340,6 @@ function startInlinePictureMove(
 /** the modifier that turns a picture drag into a copy: Option on a Mac, Ctrl elsewhere (Word) */
 const copyHeld = (e: MouseEvent): boolean => (IS_MAC ? e.altKey : e.ctrlKey)
 
-/** the picture's bytes as a data URL a new picture can be saved from (PNG, JPEG, GIF) */
-async function pictureDataUrl(src: string): Promise<string | null> {
-  if (/^data:image\/(?:png|jpeg|gif);base64,/.test(src)) return src
-  try {
-    const blob = await (await fetch(src)).blob()
-    if (!/^image\/(?:png|jpeg|gif)$/.test(blob.type)) return null
-    return await new Promise<string | null>((resolve) => {
-      const reader = new FileReader()
-      reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : null)
-      reader.onerror = () => resolve(null)
-      reader.readAsDataURL(blob)
-    })
-  } catch {
-    return null
-  }
-}
-
-const BLIP_EMBED = /(<a:blip\b[^>]*\br:embed=")[^"]*(")/
-const DOCPR_ID = /(<wp:docPr\b[^>]*?\sid=")[^"]*(")/
-
-/**
- * A drawing as a second picture of the file: the same XML under a placeholder
- * the save swaps for a media part and a drawing id of its own. '' when it is
- * not one embedded picture; the save then draws a plain one from the bytes.
- */
-function ownDrawingXml(xml: string): string {
-  if ((xml.match(/<pic:pic[\s>]/g) ?? []).length !== 1) return ''
-  if (!BLIP_EMBED.test(xml) || !DOCPR_ID.test(xml)) return ''
-  const token = heldPictureToken()
-  return xml.replace(BLIP_EMBED, `$1${token}$2`).replace(DOCPR_ID, `$1${token}$2`)
-}
-
 /** what a picture paragraph's picture holds, as the attributes of a picture in a line of text */
 function pictureRunAttrs(a: PmNode['attrs']): Record<string, unknown> {
   const run = a.imageDrawingRun as InlineDrawingRun
@@ -8291,6 +8354,9 @@ function pictureRunAttrs(a: PmNode['attrs']): Record<string, unknown> {
     rotDeg: a.imageRotDeg ?? null,
     flipH: !!a.imageFlipH,
     flipV: !!a.imageFlipV,
+    effects: a.imageEffects ?? null,
+    fillRect: a.imageFillRect ?? null,
+    metafile: !!a.imageMetafile,
   }
 }
 
@@ -8311,6 +8377,7 @@ async function copyPictureInto(view: EditorView, source: PmNode, into: number): 
     ...attrs,
     dataUrl,
     xml: ownDrawingXml(String(attrs.xml ?? '')),
+    metafile: false,
     groupId: null,
     groupBox: null,
   })
@@ -8929,6 +8996,60 @@ export const TextboxListRenumber = Extension.create({
   },
 })
 
+const rtlSeparatorCache = new WeakMap<PmNode, number[]>()
+
+/** content offsets of a text block's rtl number separators */
+function rtlSeparatorOffsets(block: PmNode): number[] {
+  const cached = rtlSeparatorCache.get(block)
+  if (cached) return cached
+  const runs: Array<{ text: string; attrs: { rtl: boolean } | null }> = []
+  const starts: number[] = []
+  let offset = 0
+  block.forEach((child) => {
+    const mark = child.marks.find((m) => m.type.name === 'docTextStyle')
+    runs.push({
+      text: child.isText ? (child.text ?? '') : '',
+      attrs: mark ? { rtl: runIsRtl(mark.attrs) } : null,
+    })
+    starts.push(offset)
+    offset += child.nodeSize
+  })
+  const out = rtlNumberSeparators(runs).flatMap((offsets, k) => offsets.map((i) => starts[k] + i))
+  rtlSeparatorCache.set(block, out)
+  return out
+}
+
+/** the body editor's separator segments (LineFactorExtension) for the header/footer and
+ *  text box editors, which run none of the other paragraph segment rules */
+const RtlSeparatorExtension = Extension.create({
+  name: 'rtlSeparators',
+  addProseMirrorPlugins() {
+    return [
+      new Plugin({
+        key: new PluginKey('rtlSeparators'),
+        props: {
+          decorations(state) {
+            const decos: Decoration[] = []
+            state.doc.descendants((node, pos) => {
+              if (!node.isTextblock) return true
+              for (const at of rtlSeparatorOffsets(node))
+                decos.push(
+                  // inline-rules: allow
+                  Decoration.inline(pos + 1 + at, pos + 2 + at, {
+                    class: RTL_SEPARATOR_CLASS,
+                    style: RTL_SEPARATOR_STYLE,
+                  }),
+                )
+              return false
+            })
+            return decos.length ? DecorationSet.create(state.doc, decos) : null
+          },
+        },
+      }),
+    ]
+  },
+})
+
 /** shared with the main editor: same mark names, so ribbon commands route 1:1 */
 export const textboxSubExtensions = [
   Node.create({ name: 'doc', topNode: true, content: 'block+' }),
@@ -8963,6 +9084,7 @@ export const textboxSubExtensions = [
   TextboxListRenumber,
   UndoRedo,
   HyphenationExtension.configure({ followDocument: true }),
+  RtlSeparatorExtension,
   SpellIgnoreOnceExtension,
   GrammarMarksExtension.configure({ textModeOnly: true }),
 ]
@@ -9115,7 +9237,7 @@ const declaredExtensions = [
   HeadingCollapseExtension,
   PageGapNavExtension,
   TrailingTableExitExtension,
-  Gapcursor,
+  StableGapcursor,
   ImageCopyExtension,
   EnterReplacesSelection,
   HeadingEnterNextStyle,
@@ -9134,6 +9256,7 @@ const declaredExtensions = [
   TextAlignmentExtension,
   CellFitTextExtension,
   FrameGroupExtension,
+  FrameMoveExtension,
   WsRunLineHeightExtension,
   TrailingSpaceFillExtension,
   DropCapExtension,

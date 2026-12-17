@@ -111,6 +111,16 @@ describe('resolvePageSetup', () => {
     })
   })
 
+  it('folds a right-to-left gutter into the right margin', () => {
+    const rtlSectPr = LETTER_SECT_PR.replace('<w:docGrid', '<w:rtlGutter/><w:docGrid')
+    const r = resolvePageSetup({ margins: { gutter: '1cm' } }, sectionFromSectPr(rtlSectPr, 0, 4))
+    if ('error' in r) throw new Error(r.error)
+    expect(r.settings).toMatchObject({ gutter: 567, marginLeft: 1440, marginRight: 1440 + 567 })
+    expect(applyResolvedPageSetup(rtlSectPr, r)).toMatch(
+      /w:right="1440"[^>]*w:left="1440"[^>]*w:gutter="567"/,
+    )
+  })
+
   it('folds a gutter into the binding-side margin the way the engine stores it', () => {
     const r = resolvePageSetup({ margins: { gutter: '1cm', left: '2cm' } }, section())
     if ('error' in r) throw new Error(r.error)

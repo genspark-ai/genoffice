@@ -332,6 +332,7 @@ export function hfEditablePara(para: HfParagraph): boolean {
 const HF_CELL_PARA_KEYS = [
   'styleId',
   'align',
+  'bidi',
   'indentLeft',
   'indentFirstLine',
   'spaceBefore',
