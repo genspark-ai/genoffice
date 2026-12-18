@@ -5,6 +5,13 @@ import { join } from 'node:path'
 import type { Page } from '@playwright/test'
 import { launchShell, closeAndSaveVideo, waitForPageWithUrl, screenshotPath } from './helpers'
 
+/// Home keeps Superscript / Subscript in the effects menu beside
+/// Strikethrough (Excel's Format Cells "Effects"), opened from its caret.
+async function pickEffect(sheets: Page, name: 'Superscript' | 'Subscript'): Promise<void> {
+  await sheets.locator('.split-tool .color-tool-caret[aria-label="Strikethrough"]').click()
+  await sheets.getByRole('option', { name, exact: true }).click()
+}
+
 // the preload exposes window.__genofficeDebug only under this env var; the
 // spec reads cell data and cell geometry through Univer's Facade
 process.env.GENOFFICE_DEBUG_HOOKS = '1'
@@ -193,7 +200,7 @@ test.describe('sheets: superscript and subscript', () => {
 
       // Superscript on the closed cell: style set, glyphs smaller and raised
       await sheets.mouse.click(cellA1.x, cellA1.y)
-      await sheets.getByRole('button', { name: 'Superscript' }).click()
+      await pickEffect(sheets, 'Superscript')
       await expect
         .poll(async () => (await probeCell(sheets, 0, 0)).styleVa, { timeout: 5_000 })
         .toBe(3)
@@ -209,7 +216,7 @@ test.describe('sheets: superscript and subscript', () => {
 
       // pressing the active button again returns to the baseline
       await sheets.mouse.click(cellA1.x, cellA1.y)
-      await sheets.getByRole('button', { name: 'Superscript' }).click()
+      await pickEffect(sheets, 'Superscript')
       await expect
         .poll(async () => (await probeCell(sheets, 0, 0)).styleVa ?? null, { timeout: 5_000 })
         .toBeNull()
@@ -222,7 +229,7 @@ test.describe('sheets: superscript and subscript', () => {
 
       // Subscript: smaller glyphs, lowered
       await sheets.mouse.click(cellA1.x, cellA1.y)
-      await sheets.getByRole('button', { name: 'Subscript' }).click()
+      await pickEffect(sheets, 'Subscript')
       await expect
         .poll(async () => (await probeCell(sheets, 0, 0)).styleVa, { timeout: 5_000 })
         .toBe(2)
@@ -242,7 +249,7 @@ test.describe('sheets: superscript and subscript', () => {
       await sheets.waitForTimeout(300)
       await sheets.keyboard.press('Shift+ArrowLeft')
       await sheets.keyboard.press('Shift+ArrowLeft')
-      await sheets.getByRole('button', { name: 'Superscript' }).click()
+      await pickEffect(sheets, 'Superscript')
       await sheets.waitForTimeout(200)
       await sheets.keyboard.press('Enter')
       await expect

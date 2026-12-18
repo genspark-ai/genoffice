@@ -1505,6 +1505,7 @@ export const pt = {
   appFindTitle: 'Localizar e Selecionar ⌘F',
   appReplace: 'Substituir',
   appGoTo: 'Ir para',
+  appFindSelect: 'Localizar e Selecionar',
   appModeReady: 'Pronto',
   appModeEnter: 'Inserir',
   appModeEdit: 'Editar',

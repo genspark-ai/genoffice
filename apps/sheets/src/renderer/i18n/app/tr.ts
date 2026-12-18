@@ -1493,6 +1493,7 @@ export const tr = {
   appFindTitle: 'Bul ve Seç ⌘F',
   appReplace: 'Değiştir',
   appGoTo: 'Git',
+  appFindSelect: 'Bul ve Seç',
   appModeReady: 'Hazır',
   appModeEnter: 'Gir',
   appModeEdit: 'Düzenle',

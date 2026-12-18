@@ -3,8 +3,16 @@ import { execSync } from 'node:child_process'
 import { copyFile, mkdtemp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import type { Page } from '@playwright/test'
+import type { Locator, Page } from '@playwright/test'
 import { launchShell, closeAndSaveVideo, waitForPageWithUrl, screenshotPath } from './helpers'
+
+/// A narrow window folds ribbon groups into one button (Excel's ribbon
+/// scaling); open the control's group first when it is folded away.
+async function reveal(sheets: Page, control: Locator): Promise<Locator> {
+  if (await control.isVisible()) return control
+  await sheets.locator('.ribbon-group', { has: control }).locator('.ribbon-group-fold').click()
+  return control
+}
 
 const FIXTURE = resolve(__dirname, '../apps/sheets/fixtures/generated/compatibility-basic.xlsx')
 
@@ -55,12 +63,19 @@ test.describe('sheets: ribbon batch-1 features', () => {
       await sheets.mouse.move(origin.x + 87 + 43, origin.y + 20 * 2 + 10, { steps: 8 })
       await sheets.mouse.up()
       await sheets.getByRole('button', { name: 'Formulas' }).click()
-      await sheets.locator('span.styles-row', { hasText: 'Create from Selection' }).click()
+      await (
+        await reveal(
+          sheets,
+          sheets.locator('span.styles-row', { hasText: 'Create from Selection' }),
+        )
+      ).click()
       await sheets.getByRole('option', { name: 'From top row' }).click()
       await expect(status).toContainText('Created 2 names', { timeout: 5_000 })
 
       // ── Use in Formula lists the new names ──
-      await sheets.locator('span.styles-row', { hasText: 'Use in Formula' }).click()
+      await (
+        await reveal(sheets, sheets.locator('span.styles-row', { hasText: 'Use in Formula' }))
+      ).click()
       await expect(sheets.getByRole('listbox')).toBeVisible()
       await sheets.keyboard.press('Escape')
 

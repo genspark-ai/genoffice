@@ -1437,6 +1437,7 @@ export const en = {
   appFindTitle: 'Find & Select ⌘F',
   appReplace: 'Replace',
   appGoTo: 'Go To',
+  appFindSelect: 'Find & Select',
   appModeReady: 'Ready',
   appModeEnter: 'Enter',
   appModeEdit: 'Edit',

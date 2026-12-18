@@ -1519,6 +1519,7 @@ export const de = {
   appFindTitle: 'Suchen und Auswählen ⌘F',
   appReplace: 'Ersetzen',
   appGoTo: 'Gehe zu',
+  appFindSelect: 'Suchen und Auswählen',
   appModeReady: 'Bereit',
   appModeEnter: 'Eingeben',
   appModeEdit: 'Bearbeiten',
