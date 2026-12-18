@@ -6,6 +6,7 @@ import {
   builtinTableStyleName,
   createBlankPptx,
   getSlideActions,
+  getSlideComments,
   getSlideLinks,
   getSlideNotes,
   listSlideLayouts,
@@ -211,6 +212,20 @@ export interface SlideSummary {
   /** the page timeline in play order; absent when the slide has no animations */
   animations?: AnimationEntry[]
   notes?: string
+  /** review comments on the page; `slides read --comments` lists them */
+  commentCount?: number
+}
+
+export interface SlideCommentSummary {
+  slide: number
+  slideId: string
+  /** with `idx`, what deleteComment targets */
+  authorId: number
+  idx: number
+  author: string
+  initials?: string
+  date?: string
+  text: string
 }
 
 export interface DeckSummary {
@@ -276,6 +291,26 @@ export function describeLayouts(opened: OpenedPptx): LayoutSummary[] {
   }))
 }
 
+/** Every review comment on the deck, with the slide it sits on and the authorId / idx deleteComment takes. */
+export function listDeckComments(opened: OpenedPptx): SlideCommentSummary[] {
+  const out: SlideCommentSummary[] = []
+  opened.deck.slides.forEach((slide, index) => {
+    for (const c of getSlideComments(opened.archive, slide.path)) {
+      out.push({
+        slide: index,
+        slideId: slideDurableId(slide),
+        authorId: c.authorId,
+        idx: c.idx,
+        author: c.author,
+        ...(c.initials ? { initials: c.initials } : {}),
+        ...(c.dt ? { date: c.dt } : {}),
+        text: c.text,
+      })
+    }
+  })
+  return out
+}
+
 function convertBoxes(el: ElementSummary, unit: ReadUnit): void {
   const { x, y, cx, cy } = el.box
   el.box = {
@@ -317,6 +352,8 @@ function summarizeSlide(
   }
   const animations = listSlideAnimations(slide)
   if (animations.length) out.animations = animations
+  const commentCount = getSlideComments(opened.archive, slide.path).length
+  if (commentCount) out.commentCount = commentCount
   if (full) {
     const notes = getSlideNotes(opened.archive, slide.path)
     if (notes) out.notes = notes

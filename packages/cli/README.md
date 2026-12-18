@@ -12,7 +12,7 @@ genoffice convert data.csv --to xlsx --out out/data.xlsx
 genoffice open report.docx
 genoffice convert scan.pdf --to pptx --json
 genoffice guide slides                         # op groups; `genoffice guide slides insert` for one group, `genoffice guide slides setText` for one op
-genoffice slides read deck.pptx [--full] --json # durable ids + geometry an agent targets ops at; --full: whole text, tables, notes; text elements add `effective` (displayed style of the first run + `src` = the inheritance layer each value comes from)
+genoffice slides read deck.pptx [--full] [--comments] --json # durable ids + geometry an agent targets ops at; --full: whole text, tables, notes; --comments lists every review comment (slide, slideId, authorId, idx, author, date, text; authorId + idx feed deleteComment) while each page carries commentCount; text elements add `effective` (displayed style of the first run + `src` = the inheritance layer each value comes from)
 genoffice slides read deck.pptx --units in --json # box and size in inches (or cm, pt, px at 96 dpi) with `unit` named; default emu
 genoffice create --type pptx --ops deck.json --out deck.pptx
 genoffice create --type pptx --spec deck/pages --outline deck/outline.json --out deck.pptx   # one page spec file per slide (`genoffice guide slides design|spec`)
@@ -32,7 +32,7 @@ genoffice whiteboard read plan.whiteboard [--full] --json   # every object: dura
 genoffice whiteboard apply plan.whiteboard --ops edit.json [--dry-run] [--out copy.whiteboard]   # add, update, move, resize, delete, connect, disconnect, lock, unlock, order
 genoffice create --type xlsx --from table.json --out book.xlsx   # 2-D array or {sheets:[{name,rows}]}; "=..." cells are formulas
 genoffice create --type xlsx --from data.csv --out data.xlsx [--header] [--decimal ,]   # ISO dates become real dates; sep= lines are honoured
-genoffice sheet read book.xlsx [--sheet Data] [--range A1:D20] [--formats] --json   # values, formulas, sheet features; --formats adds styles, widths, heights
+genoffice sheet read book.xlsx [--sheet Data] [--range A1:D20] [--formats] [--notes] --json   # values, formulas, sheet features; --formats adds styles, widths, heights; --notes lists the sheet's notes and threaded comments (sheet, A1 address, author, text; threads add id, parentId, date, done)
 genoffice sheet apply book.xlsx --cells cells.json    # [{cell:"B2", value|formula, style?, sheet?}]
 genoffice sheet apply book.xlsx --ops ops.json [--dry-run]   # workbook DSL: cells, formats, charts, tables, filters, conditional formats, validation, links, notes, panes, page setup, sheets (`genoffice guide sheets`)
 genoffice sheet check book.xlsx --json                # formula errors, missing-sheet references, broken defined names, chart ranges off the data, ### columns (suggest: set_col_width), placeholder text, existing rules; exit 0

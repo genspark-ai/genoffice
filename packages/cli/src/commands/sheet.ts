@@ -70,6 +70,11 @@ export const sheetCommand: CommandDef = {
         'read: also return cell formats (bold, fill, number format, alignment) by address, column widths and row heights',
     },
     {
+      name: 'notes',
+      description:
+        "read: list the sheet's notes and threaded comments (sheet, A1 address, author, text; threads and replies add id, parentId, date, done)",
+    },
+    {
       name: 'cells',
       value: 'file',
       description:
@@ -209,6 +214,7 @@ async function read(
     sheet: flagString(args, 'sheet'),
     range: flagString(args, 'range'),
     formats: flagBool(args, 'formats'),
+    notes: flagBool(args, 'notes'),
     cols: flagString(args, 'cols'),
     maxRows: positiveInt(flagString(args, 'max-rows'), '--max-rows'),
     where,
