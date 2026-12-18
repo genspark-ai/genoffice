@@ -112,6 +112,7 @@ import { BLANK_SLIDE_XML } from './blank'
 import { escapeXmlAttr, hasContentTypeOverride, maxRelationshipIdNumber } from './xml-utils'
 import { cNvPrIdsInXml, dropMediaEffects, elementSpid, pruneTimingForSpids } from './animation'
 import { stripStaleEmbeddedFonts } from './embedded-fonts'
+import { pruneDanglingContentTypeOverrides } from './resource-cleanup'
 import { placeConnectorsGluedTo, unglueConnectorsFrom } from './connector-follow'
 import { patchObjectBlock } from './member-block'
 import { canGroupElement, ensureCreationId, matchesElementRef } from './identity'
@@ -1388,6 +1389,7 @@ function buildZip(opened: OpenedPptx, copy?: ReadonlyMap<string, string>): JSZip
   const { deck, archive } = opened
   syncDiagramFrames(opened)
   stripStaleEmbeddedFonts(deck, archive)
+  pruneDanglingContentTypeOverrides(archive)
   const patched = new Map<string, string>(copy)
   for (const s of deck.slides) {
     if (slideIsDirty(s)) patched.set(s.path, patchSlideXml(s))
