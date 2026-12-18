@@ -370,4 +370,160 @@ test.describe('MCP open documents', () => {
       await closeAndSaveVideo(launched, 'mcp-open-docs-dirty')
     }
   })
+
+  test('reads and saves a source-mode .json document with BOM, CRLF and unsaved edits', async () => {
+    const port = await freeMcpPort()
+    const outDir = await mkdtemp(join(tmpdir(), 'genoffice-open-docs-json-'))
+    const jsonPath = join(outDir, 'config.json')
+    const initialRaw = '\uFEFF{\r\n  "name": "genoffice",\r\n  "count": 1\r\n}'
+    await writeFile(jsonPath, Buffer.from(initialRaw, 'utf8'))
+
+    const userDataDir = await mkdtemp(join(tmpdir(), 'genoffice-open-docs-json-userdata-'))
+    await writeFile(
+      join(userDataDir, 'app-settings.json'),
+      JSON.stringify({ onboardingSeen: true, mcpEnabled: true, mcpPort: port }),
+    )
+    const launched = await launchShell({ videoDir: 'mcp-open-docs-json', userDataDir })
+    const { app, page } = launched
+    try {
+      await waitForHealth(port)
+      const init = await postMcp(port, null, {
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'initialize',
+        params: {
+          protocolVersion: '2024-11-05',
+          capabilities: {},
+          clientInfo: { name: 'e2e', version: '1.0' },
+        },
+      })
+      const sessionId = String(init.headers['mcp-session-id'] ?? '')
+      await postMcp(port, sessionId, { jsonrpc: '2.0', method: 'notifications/initialized' })
+      const call = async (name: string, args: Record<string, unknown>) => {
+        const res = await postMcp(port, sessionId, {
+          jsonrpc: '2.0',
+          id: Math.floor(Math.random() * 1e6),
+          method: 'tools/call',
+          params: { name, arguments: args },
+        })
+        const body = res.body as {
+          result?: { isError?: boolean; content?: Array<{ text?: string }> }
+        }
+        const text = body?.result?.content?.map((c) => c.text ?? '').join('') ?? ''
+        return { isError: body?.result?.isError === true, text }
+      }
+
+      const opened = await call('open_in_genoffice', { path: jsonPath })
+      expect(opened.isError, opened.text).toBeFalsy()
+
+      // Read immediately without waiting for React state/editor mount: must return exact source bytes
+      const initialRead = await call('open_documents', { action: 'read', target: jsonPath })
+      expect(initialRead.isError, initialRead.text).toBeFalsy()
+      expect((JSON.parse(initialRead.text) as { content: string }).content).toBe(initialRaw)
+
+      const editorPage = await waitForPageWithUrl(app, 'genoffice-app://markdown')
+      const content = editorPage.locator('.source-editor .cm-content')
+      await expect(content).toBeVisible()
+      await content.click()
+      await editorPage.keyboard.press('ControlOrMeta+End')
+      await editorPage.keyboard.press('ArrowLeft')
+      await editorPage.keyboard.press('ArrowLeft')
+      await editorPage.keyboard.type('23')
+
+      await expect
+        .poll(async () => {
+          const listed = await call('open_documents', { action: 'list' })
+          const documents = JSON.parse(listed.text).documents as Array<{ dirty: boolean }>
+          return documents[0]?.dirty
+        })
+        .toBe(true)
+
+      const editedRaw = '\uFEFF{\r\n  "name": "genoffice",\r\n  "count": 123\r\n}'
+      const editedRead = await call('open_documents', { action: 'read', target: jsonPath })
+      expect(editedRead.isError, editedRead.text).toBeFalsy()
+      expect((JSON.parse(editedRead.text) as { content: string }).content).toBe(editedRaw)
+      expect(await readFile(jsonPath)).toEqual(Buffer.from(initialRaw, 'utf8'))
+
+      const editorTab = page.locator('.tab-bar .tab-item:not(.tab-home)')
+      const closed = await call('open_documents', { action: 'close', target: jsonPath })
+      expect(closed.isError, closed.text).toBeFalsy()
+      await expect(editorTab).toHaveCount(0)
+      expect(await readFile(jsonPath)).toEqual(Buffer.from(editedRaw, 'utf8'))
+    } finally {
+      await closeAndSaveVideo(launched, 'mcp-open-docs-json')
+    }
+  })
+
+  test('reads pending edits made in the Markdown source view', async () => {
+    const port = await freeMcpPort()
+    const outDir = await mkdtemp(join(tmpdir(), 'genoffice-open-docs-sourceview-'))
+    const docPath = join(outDir, 'sourceview.md')
+    await writeFile(docPath, '# Source View\n\nOriginal line.\n')
+
+    const userDataDir = await mkdtemp(join(tmpdir(), 'genoffice-open-docs-sourceview-userdata-'))
+    await writeFile(
+      join(userDataDir, 'app-settings.json'),
+      JSON.stringify({ onboardingSeen: true, mcpEnabled: true, mcpPort: port }),
+    )
+    const launched = await launchShell({ videoDir: 'mcp-open-docs-sourceview', userDataDir })
+    const { app } = launched
+    try {
+      await waitForHealth(port)
+      const init = await postMcp(port, null, {
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'initialize',
+        params: {
+          protocolVersion: '2024-11-05',
+          capabilities: {},
+          clientInfo: { name: 'e2e', version: '1.0' },
+        },
+      })
+      const sessionId = String(init.headers['mcp-session-id'] ?? '')
+      await postMcp(port, sessionId, { jsonrpc: '2.0', method: 'notifications/initialized' })
+      const call = async (name: string, args: Record<string, unknown>) => {
+        const res = await postMcp(port, sessionId, {
+          jsonrpc: '2.0',
+          id: Math.floor(Math.random() * 1e6),
+          method: 'tools/call',
+          params: { name, arguments: args },
+        })
+        const body = res.body as {
+          result?: { isError?: boolean; content?: Array<{ text?: string }> }
+        }
+        const text = body?.result?.content?.map((c) => c.text ?? '').join('') ?? ''
+        return { isError: body?.result?.isError === true, text }
+      }
+
+      const opened = await call('open_in_genoffice', { path: docPath })
+      expect(opened.isError, opened.text).toBeFalsy()
+      const editorPage = await waitForPageWithUrl(app, 'genoffice-app://markdown')
+      await expect(editorPage.locator('.doc-editor')).toBeVisible()
+
+      await editorPage.locator('.doc-editor').click()
+      await editorPage.keyboard.press('ControlOrMeta+e')
+      const sourceArea = editorPage.locator('.source-textarea')
+      await expect(sourceArea).toBeVisible()
+
+      const updatedSource = '# Source View\n\nEdited in source pane.\n'
+      await sourceArea.fill(updatedSource)
+
+      // Read immediately without waiting for the 150ms source-view debounce timer
+      const read = await call('open_documents', { action: 'read', target: docPath })
+      expect(read.isError, read.text).toBeFalsy()
+      expect((JSON.parse(read.text) as { content: string }).content).toContain(
+        'Edited in source pane.',
+      )
+      await expect(sourceArea).toHaveValue(updatedSource)
+
+      const closed = await call('open_documents', {
+        action: 'close',
+        target: docPath,
+        unsaved: 'discard',
+      })
+      expect(closed.isError, closed.text).toBeFalsy()
+    } finally {
+      await closeAndSaveVideo(launched, 'mcp-open-docs-sourceview')
+    }
+  })
 })
