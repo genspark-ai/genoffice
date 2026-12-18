@@ -106,7 +106,7 @@ test.describe('docs layout breaks menu', () => {
       await page.keyboard.press('End')
       await openBreaks()
       await menuItem('Column').click()
-      await expect(page.locator('.doc-page br.doc-col-br')).toHaveCount(1)
+      await expect(para('Beta').locator('br.doc-col-br')).toHaveCount(1)
 
       await para('Gamma').click()
       await page.keyboard.press('End')

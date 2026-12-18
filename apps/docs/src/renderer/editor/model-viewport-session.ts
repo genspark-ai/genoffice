@@ -1492,6 +1492,7 @@ export function startModelViewport(
   function reconcileSurfaces(
     snapshot: ReturnType<typeof owner.read>,
     accepted?: readonly Transaction[],
+    retainPaint = false,
   ) {
     const previousSelection = lastSelection
     const selection = (lastSelection = snapshot.state.selection)
@@ -1500,8 +1501,9 @@ export function startModelViewport(
         // Prepared neighbors cannot accept input. Their next publication
         // installs the current source when the page becomes visible.
         if (mount.root.inert) continue
-        if (index !== dispatching) mount.surface.reconcile(accepted)
-        mount.repeat?.surface?.reconcile(accepted)
+        mount.surface.reconcile(accepted, retainPaint || index === dispatching)
+        mount.repeat?.surface?.reconcile(accepted, retainPaint)
+        if (retainPaint) continue
         const repeat = mount.repeat
         const copy = repeat?.copy
         if (!repeat || !copy) continue
@@ -1616,8 +1618,7 @@ export function startModelViewport(
     // explicit drop replaces the screen anchor with the gesture's placement.
     const keepPicturePaint = !drop && accepted && capturePictureAnchor(snapshot, accepted)
     const keepGeometryPaint = !!geometryPaint || keepPicturePaint
-    if (!keepGeometryPaint) reconcileSurfaces(snapshot, accepted)
-    else lastSelection = snapshot.state.selection
+    reconcileSurfaces(snapshot, accepted, keepGeometryPaint)
     if (!isolatedCommit) refreshLayout(snapshot, commit || keepGeometryPaint, grid)
     else if (
       grid &&

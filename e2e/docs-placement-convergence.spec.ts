@@ -472,9 +472,30 @@ test('moving a fragmented table keeps every row on one authored table', async ()
     const goTo = page.locator('.find-goto-input')
     await goTo.fill('2')
     await goTo.press('Enter')
-    await expect(page.locator('.status-page')).toContainText('Page 2 of')
     await goTo.press('Escape')
-    await page.getByText('Fictional sample 9', { exact: true }).hover()
+    // The current page indicator uses the viewport midpoint, which can be past
+    // the requested short sheet. Find a body row on a visible continuation.
+    const continuations = page
+      .locator('[data-model-viewport] > div > div:not([inert]) table[data-idx="1"]')
+      .filter({ hasNot: page.getByText(rows[1], { exact: true }) })
+    const dataRows = continuations
+      .locator('tr')
+      .filter({ hasNot: page.getByText(rows[0], { exact: true }) })
+    const pointInContinuation = () =>
+      dataRows.evaluateAll((candidates) => {
+        for (const row of candidates) {
+          const cell = row.firstElementChild
+          if (!cell) continue
+          const bounds = cell.getBoundingClientRect()
+          const x = bounds.left + Math.min(12, bounds.width / 2)
+          const y = bounds.top + bounds.height / 2
+          if (cell.contains(document.elementFromPoint(x, y))) return { x, y }
+        }
+        return null
+      })
+    await expect.poll(pointInContinuation).not.toBeNull()
+    const pointer = (await pointInContinuation())!
+    await page.mouse.move(pointer.x, pointer.y)
     const offset = () =>
       page.evaluate(() => {
         const doc = (window as DocsWindow).__aidocs.editor.state.doc

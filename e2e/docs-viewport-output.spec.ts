@@ -754,7 +754,8 @@ for (const authored of [true, false]) {
               const title = [...body.querySelectorAll('span')].find(
                 (el) => !el.childElementCount && el.textContent === 'Output destination',
               )!
-              const dots = title.nextElementSibling!.firstElementChild!
+              const line = title.nextElementSibling!.firstElementChild!
+              const dots = line.firstElementChild!
               const number = dots.nextElementSibling!
               const a = title.getBoundingClientRect(),
                 b = number.getBoundingClientRect()

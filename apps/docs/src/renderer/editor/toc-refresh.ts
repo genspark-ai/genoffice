@@ -97,21 +97,27 @@ export interface TocGeometry {
 function writePage(page: Element, right: string): boolean {
   if (page.textContent === right) return false
   const previous = page.textContent
-  let slot = page.closest('.doc-toc-page-slot')
-  if (!slot && previous) {
+  const tail = page.closest('.doc-toc-tail')
+  let slot = tail?.querySelector(':scope > .doc-toc-page-slot')
+  if (!slot && previous && tail) {
     slot = page.cloneNode(false) as Element
     slot.classList.replace('doc-toc-page', 'doc-toc-page-slot')
-    page.before(slot)
-    slot.append(page)
+    slot.setAttribute('aria-hidden', 'true')
+    tail.append(slot)
   }
   if (slot) {
-    const labels = Array.from(slot.querySelectorAll<HTMLElement>('[data-toc-label]'))
-    for (const label of labels) if (label.dataset.tocLabel === right) label.remove()
-    if (previous && !labels.some((label) => label.dataset.tocLabel === previous)) {
+    const labels = new Set(
+      Array.from(
+        slot.querySelectorAll<HTMLElement>('[data-toc-label]'),
+        (sample) => sample.dataset.tocLabel,
+      ),
+    )
+    for (const value of [previous, right]) {
+      if (!value || labels.has(value)) continue
       const sample = page.ownerDocument.createElement('span')
-      sample.dataset.tocLabel = previous
-      sample.setAttribute('aria-hidden', 'true')
+      sample.dataset.tocLabel = value
       slot.append(sample)
+      labels.add(value)
     }
   }
   page.textContent = right

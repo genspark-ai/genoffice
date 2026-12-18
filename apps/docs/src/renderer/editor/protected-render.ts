@@ -217,17 +217,18 @@ export function renderFieldSpec(field: FieldDisplay): DomSpec | null {
       : []
     const pageAttrs = { class: 'doc-toc-page', contenteditable: 'false' }
     if (field.pageRun) Object.assign(pageAttrs, textSpanSpec(field.pageRun)[1])
-    const label = field.layoutPageLabels?.length
-      ? ([
-          'span',
-          { ...pageAttrs, class: 'doc-toc-page-slot' },
-          ['span', { class: 'doc-toc-page', contenteditable: 'false' }, field.right ?? ''],
-          ...field.layoutPageLabels.map((value): DomSpec => [
+    const reservedLabel: DomSpec[] = field.layoutPageLabels?.length
+      ? [
+          [
             'span',
-            { 'data-toc-label': value, 'aria-hidden': 'true' },
-          ]),
-        ] satisfies DomSpec)
-      : (['span', pageAttrs, field.right ?? ''] satisfies DomSpec)
+            { ...pageAttrs, class: 'doc-toc-page-slot', 'aria-hidden': 'true' },
+            ...[field.right ?? '', ...field.layoutPageLabels].map((value): DomSpec => [
+              'span',
+              { 'data-toc-label': value },
+            ]),
+          ],
+        ]
+      : []
     // Word: the title wraps across the full column; the right tab's leader and
     // page close the LAST line when they fit after it, else they take a line of
     // their own. The body is an inline flow doing that; TabLayoutView measures
@@ -243,18 +244,23 @@ export function renderFieldSpec(field: FieldDisplay): DomSpec | null {
         [
           'span',
           { class: 'doc-toc-tail', contenteditable: 'false' },
-          // real leader glyphs (clipped to the free width), not a border decoration:
-          // Word/LO leader dots are text, and exported-PDF text comparison sees them
           [
             'span',
-            {
-              class: `doc-toc-dots${field.leader === 'heavy' ? ' doc-toc-leader-heavy' : ''}`,
-              contenteditable: 'false',
-              ...(leaderStyles.length ? { style: leaderStyles.join(';') } : {}),
-            },
-            TOC_LEADER_GLYPH[field.leader ?? 'dot'].repeat(220),
+            { class: 'doc-toc-leader-line' },
+            // real leader glyphs (clipped to the free width), not a border decoration:
+            // Word/LO leader dots are text, and exported-PDF text comparison sees them
+            [
+              'span',
+              {
+                class: `doc-toc-dots${field.leader === 'heavy' ? ' doc-toc-leader-heavy' : ''}`,
+                contenteditable: 'false',
+                ...(leaderStyles.length ? { style: leaderStyles.join(';') } : {}),
+              },
+              TOC_LEADER_GLYPH[field.leader ?? 'dot'].repeat(220),
+            ],
+            ['span', pageAttrs, field.right ?? ''],
           ],
-          label,
+          ...reservedLabel,
         ],
       ],
     ]

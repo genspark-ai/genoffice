@@ -2042,11 +2042,32 @@ export function App({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [editor, trackedDeletedSectBreaks, docVersion])
   const openingSectionCatalog = doc?.parsed.extras.openingSections
+  const sectionBreaksTakeEffect = !!doc?.filePath
   const hfSections = useMemo(() => {
-    // The opening owner has not materialized later section marks yet.
-    // Those cataloged marks still exist and must not be treated as deletions.
+    // The opening catalog records breaks that the owner has yet to materialize.
     if (openingSectionCatalog || !editor || sections.length <= 1) return sections
-    const next = liveSectionsForDocument(sections, editor.state.doc, delSectBreaks)
+    let next = liveSectionsForDocument(sections, editor.state.doc, delSectBreaks)
+    if (!sectionBreaksTakeEffect && next.some((item) => item.pendingBreak)) {
+      // A new document draws the page setup of each section's first part until
+      // saving activates its pending breaks. Preserve any existing end marks.
+      const layoutSections: SectionInfo[] = []
+      let first = next[0]!
+      for (const [index, item] of next.entries()) {
+        if (item.pendingBreak && index < next.length - 1) continue
+        layoutSections.push(
+          item === first
+            ? item
+            : {
+                ...first,
+                lastBlockIndex: item.lastBlockIndex,
+                pendingBreak: item.pendingBreak,
+                pendingBreakId: item.pendingBreakId,
+              },
+        )
+        first = next[index + 1]!
+      }
+      next = layoutSections
+    }
     // every transaction re-runs this memo, and a streaming open appends a
     // chunk per frame: a fresh array per chunk re-ran the pagination effect
     // (a synchronous whole-document pass each) for every chunk. Unchanged
@@ -2057,7 +2078,7 @@ export function App({
     return next
     // docVersion: the doc identity is what changes, and it is not a React value
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [editor, sections, delSectBreaks, docVersion, openingSectionCatalog])
+  }, [editor, sections, delSectBreaks, docVersion, openingSectionCatalog, sectionBreaksTakeEffect])
   const hfState = useMemo<HfSectionState>(
     () => ({
       sections: hfSections,
@@ -5654,12 +5675,9 @@ export function App({
           lastPassChildCount,
         })
         tMeasure = performance.now() - t0
-        // multi-section: assign blocks to sections by docxIndex; each section has its own content height / forced breaks.
-        // liveSections: when a section-break block is deleted, that section merges into the next in real time (effective before saving)
-        const secList =
-          sections.length > 0
-            ? liveSectionsForDocument(sections, editor.state.doc, delSectBreaks)
-            : null
+        // Source order and the current layout's effective section boundaries
+        // determine the paper geometry. A generated draft break saves in the DOCX.
+        const secList = hfSections.length > 0 ? hfSections : null
         if (secList) {
           const ownership = documentSectionPositions(editor.state.doc, secList)
           assignSections(blocks, secList, 0, (pos) => ownership.get(pos))

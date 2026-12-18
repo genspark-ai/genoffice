@@ -8305,18 +8305,48 @@ body.docs-run-pic-dragging .doc-run-pic-frame {
   vertical-align: baseline;
 }
 
-.doc-toc-page-slot:has([data-toc-label]) {
-  display: inline-grid;
-  text-align: end;
+/* The hidden track reserves the widest label ever measured for line breaking.
+   The leader takes the entire space left by the actual label on that line. */
+.doc-toc-leader-line {
+  display: contents;
 }
 
-.doc-toc-page-slot > * {
+.doc-toc-tail:has(> .doc-toc-page-slot) {
+  display: inline-grid;
+}
+
+.doc-toc-tail:has(> .doc-toc-page-slot) > .doc-toc-leader-line {
+  display: flex;
+  grid-area: 1 / 1;
+  align-items: baseline;
+  min-width: 0;
+}
+
+.doc-toc-tail:has(> .doc-toc-page-slot) .doc-toc-dots {
+  flex: 1 0 0;
+  width: auto;
+  min-width: 0;
+  contain: inline-size;
+}
+
+.doc-toc-leader-line > .doc-toc-page {
+  flex: none;
+}
+
+.doc-toc-page-slot {
+  grid-area: 1 / 1;
+  display: grid;
+  justify-self: start;
+  margin-inline-start: var(--doc-toc-gap, 24px);
+  visibility: hidden;
+}
+
+.doc-toc-page-slot > [data-toc-label] {
   grid-area: 1 / 1;
 }
 
 .doc-toc-page-slot > [data-toc-label]::before {
   content: attr(data-toc-label);
-  visibility: hidden;
 }
 
 /* leader glyphs at the entry font's own advance (Word: a period every 0.25em

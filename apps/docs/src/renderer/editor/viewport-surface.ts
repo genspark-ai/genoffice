@@ -127,7 +127,7 @@ export interface ViewportSurface {
   activate(): void
   hitTest(point: { left: number; top: number }): { pos: number; inside: number } | null
   pageEdge(end: boolean): number | undefined
-  reconcile(transactions: readonly Transaction[]): void
+  reconcile(transactions: readonly Transaction[], retainPaint?: boolean): void
   refreshPresentation(): void
   previousNodeDOM(position: number, document: EditorState['doc']): Node | null
   nodeDOM(position: number): globalThis.Node | null
@@ -446,6 +446,7 @@ export function createViewportSurface(
         naturalFlow?: boolean
         naturalOffset?: number
         source: EditorState
+        pendingSource?: { document: EditorState['doc']; mapping: Mapping }
         stamp: Pick<ViewportPacket, 'revision' | 'publication'>
       }
     | undefined
@@ -676,6 +677,7 @@ export function createViewportSurface(
       parked: !selection,
       naturalFlow,
       source: confirmed.state,
+      pendingSource: undefined,
     }
     const storedMarks = selection && !view.composing ? confirmed.state.storedMarks : null
     if (
@@ -959,6 +961,57 @@ export function createViewportSurface(
         .setMeta('pointer', true),
     )
     return collapsingRange
+  }
+
+  const commitPaintedCaret = (local: EditorView, event: MouseEvent): boolean => {
+    const mounted = current
+    const source = options.readSource()
+    if (
+      !mounted ||
+      mounted.editing.source === source.state.doc ||
+      mounted.pendingSource?.document !== source.state.doc ||
+      !local.editable ||
+      local.composing ||
+      sourceCompositionKey.getState(source.state) ||
+      event.button !== 0 ||
+      event.detail !== 1 ||
+      event.shiftKey ||
+      event.altKey ||
+      event.ctrlKey ||
+      event.metaKey
+    )
+      return false
+    const native = local.dom.ownerDocument.getSelection()
+    const target = event.target
+    if (
+      !native?.isCollapsed ||
+      !native.focusNode ||
+      !local.dom.contains(native.focusNode) ||
+      !(target instanceof Element) ||
+      target.closest('[contenteditable]') !== local.dom ||
+      target.closest('.doc-inline-pic')
+    )
+      return false
+    const pos = local.posAtDOM(native.focusNode, native.focusOffset)
+    const position = local.state.doc.resolve(pos)
+    if (
+      position.depth < 1 ||
+      !position.parent.inlineContent ||
+      !local.nodeDOM(position.before())?.contains(target)
+    )
+      return false
+    // The browser clicked the still-visible paper. Translate its caret through
+    // the accepted edits without installing provisional geometry or replaying a
+    // document edit from that older surface.
+    const oldPosition = mounted.editing.toSource(pos)
+    if (oldPosition === undefined) return false
+    const mapped = mounted.pendingSource.mapping.mapResult(oldPosition)
+    const head = source.state.doc.resolve(mapped.pos)
+    if (mapped.deleted || !head.parent.inlineContent) return false
+    options.dispatch(
+      source.state.tr.setSelection(TextSelection.between(head, head)).setMeta('pointer', true),
+    )
+    return false
   }
 
   const adoptParkedCaret = (local: EditorView, event: MouseEvent): boolean => {
@@ -1546,6 +1599,7 @@ export function createViewportSurface(
         focus: ownerFocusEvent('focus'),
         blur: ownerFocusEvent('blur'),
         mousedown: adoptParkedCaret,
+        click: commitPaintedCaret,
         beforeinput: historyInput,
         compositionstart: startComposition,
         compositionend: finishComposition,
@@ -1746,18 +1800,27 @@ export function createViewportSurface(
     toLocal: (position) => activeMap()?.toLocal(position),
     toSource: (position) => activeMap()?.toSource(position),
     clipBounds,
-    reconcile(transactions) {
+    reconcile(transactions, retainPaint) {
       const mounted = current
       const confirmed = options.readSource()
       if (
         !view ||
         !mounted ||
         !transactions.length ||
-        mounted.editing.source !== transactions[0].before ||
         transactions.at(-1)?.doc !== confirmed.state.doc ||
         mounted.source === confirmed.state
       )
         return
+      const before = transactions[0].before
+      if (
+        transactions.some((tr) => tr.docChanged) &&
+        (mounted.pendingSource?.document ?? mounted.editing.source) === before
+      ) {
+        const mapping = mounted.pendingSource?.mapping ?? new Mapping()
+        for (const tr of transactions) mapping.appendMapping(tr.mapping)
+        mounted.pendingSource = { document: confirmed.state.doc, mapping }
+      }
+      if (retainPaint || mounted.editing.source !== before) return
       const projected = projectViewportFollowUps(
         mounted.editing,
         view.state,

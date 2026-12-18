@@ -529,7 +529,9 @@ export function measureTocLeader(el: HTMLElement) {
   const body = el.querySelector<HTMLElement>(':scope > .doc-toc-body')
   const title = body?.querySelector<HTMLElement>(':scope > .doc-toc-title')
   const tail = body?.querySelector<HTMLElement>(':scope > .doc-toc-tail')
-  const page = tail?.querySelector<HTMLElement>(':scope > :is(.doc-toc-page-slot, .doc-toc-page)')
+  const page =
+    tail?.querySelector<HTMLElement>(':scope > .doc-toc-page-slot') ??
+    tail?.querySelector<HTMLElement>('.doc-toc-page')
   if (!body || !title || !tail || !page || el.offsetWidth === 0) return
   const bodyRect = body.getBoundingClientRect()
   if (bodyRect.width === 0) return
