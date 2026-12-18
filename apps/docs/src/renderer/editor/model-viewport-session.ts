@@ -1605,13 +1605,17 @@ export function startModelViewport(
       pictureAnchor = mapViewportAnchor(pictureAnchor, accepted, snapshot.state)
     const drop = accepted?.map((tr) => tr.getMeta(HOLD_GEOMETRY_PAINT)).find(Boolean) as
       GeometryPaintHold | undefined
-    if (drop || (needsPaper && !geometryPaint)) {
+    if (drop) {
       finishGeometryPaint()
       pictureAnchor = undefined
-      geometryPaint = drop ?? { release() {} }
+      geometryPaint = drop
+    } else if (needsPaper && !geometryPaint) {
+      geometryPaint = { release() {} }
     }
-    const keepGeometryPaint =
-      !!geometryPaint || (accepted && capturePictureAnchor(snapshot, accepted))
+    // An atomic publication and a screen anchor are independent. Only an
+    // explicit drop replaces the screen anchor with the gesture's placement.
+    const keepPicturePaint = !drop && accepted && capturePictureAnchor(snapshot, accepted)
+    const keepGeometryPaint = !!geometryPaint || keepPicturePaint
     if (!keepGeometryPaint) reconcileSurfaces(snapshot, accepted)
     else lastSelection = snapshot.state.selection
     if (!isolatedCommit) refreshLayout(snapshot, commit || keepGeometryPaint, grid)
