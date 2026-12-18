@@ -119,6 +119,17 @@ describe('page gaps across edits next to them', () => {
     expect(gap.parentElement?.textContent).toBe('end of page onestart of page two')
   })
 
+  it('updates the widest section paper when its left edge stays fixed', () => {
+    const editor = createEditor([para(text)])
+    for (const pageWidth of [816, 1056]) {
+      setPageGaps(editor.view, [
+        { pos: breakAt, kind: 'inline', metrics: { ...m, pageLeft: 0, pageWidth } },
+      ])
+      const gap = editor.view.dom.querySelector<HTMLElement>('.page-gap')!
+      expect(gap.style.getPropertyValue('--gap-page-w')).toBe(pageWidth + 'px')
+    }
+  })
+
   it('a later pass replaces the kept break', () => {
     const editor = createEditor([para(text)])
     setPageGaps(editor.view, [{ pos: breakAt, kind: 'inline', metrics: m }])

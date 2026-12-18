@@ -1,4 +1,4 @@
-import type { Transaction } from '@tiptap/pm/state'
+import type { EditorState, Transaction } from '@tiptap/pm/state'
 import { AddMarkStep, RemoveMarkStep, ReplaceStep } from '@tiptap/pm/transform'
 import type { BlockBox, PageSlice } from '../pagination-types'
 
@@ -55,6 +55,30 @@ export function singleInlineEditIndex(tr: Transaction): number | null {
   return FAST_BLOCK_TYPES.has(tr.doc.child(index).type.name) ? index : null
 }
 
+const inlineEdits = new WeakMap<
+  EditorState,
+  { before: WeakRef<EditorState>; root: WeakRef<Transaction>; index: number }
+>()
+
+/** Keep the applied step scope through the state that ProseMirror publishes. */
+export function recordInlineEdit(tr: Transaction, before: EditorState, after: EditorState): void {
+  // Even a replacement that leaves identical text can remove mapped decorations.
+  const index = singleInlineEditIndex(tr)
+  const root = tr.getMeta('appendedTransaction') as Transaction | undefined
+  if (root) {
+    const prior = inlineEdits.get(before)
+    if (prior?.root.deref() === root && (!tr.docChanged || index === prior.index))
+      inlineEdits.set(after, prior)
+  } else if (index !== null) {
+    inlineEdits.set(after, { before: new WeakRef(before), root: new WeakRef(tr), index })
+  }
+}
+
+export function appliedInlineEditIndex(before: EditorState, after: EditorState): number | null {
+  const edit = inlineEdits.get(after)
+  return edit?.before.deref() === before ? edit.index : null
+}
+
 function textOnly(content: { forEach(f: (node: { isText: boolean }) => void): void }): boolean {
   let ok = true
   content.forEach((node) => {
@@ -107,26 +131,23 @@ export function blocksKeepSlicing(
  * (document attributes), which means the whole document.
  */
 export function firstChangedTopLevelIndex(tr: Transaction): number | null {
-  const maps = tr.mapping.maps
   let min = Infinity
-  let unknown = false
-  tr.steps.forEach((step, i) => {
-    const carry = (pos: number) => {
-      let p = pos
-      for (let j = i + 1; j < maps.length; j++) p = maps[j].map(p, -1)
-      return p
-    }
+  for (const [i, step] of tr.steps.entries()) {
+    const map = tr.mapping.maps[i]
+    // Position maps are monotone. Carry only the earliest change forward so
+    // a resize with one attribute step per cell takes a single walk.
+    if (min !== Infinity) min = map.map(min, -1)
     let moved = false
-    maps[i].forEach((_oldStart, _oldEnd, newStart) => {
+    map.forEach((_oldStart, _oldEnd, newStart) => {
       moved = true
-      min = Math.min(min, carry(newStart))
+      min = Math.min(min, newStart)
     })
-    if (moved) return
+    if (moved) continue
     const s = step as { from?: unknown; pos?: unknown }
-    if (typeof s.from === 'number') min = Math.min(min, carry(s.from))
-    else if (typeof s.pos === 'number') min = Math.min(min, carry(s.pos))
-    else unknown = true
-  })
-  if (unknown || min === Infinity) return null
+    if (typeof s.from === 'number') min = Math.min(min, s.from)
+    else if (typeof s.pos === 'number') min = Math.min(min, s.pos)
+    else return null
+  }
+  if (min === Infinity) return null
   return tr.doc.resolve(Math.max(0, Math.min(min, tr.doc.content.size))).index(0)
 }

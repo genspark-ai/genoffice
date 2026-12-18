@@ -2,6 +2,29 @@
 import type { DocsErrorCode, DocsSaveOutcome } from './operation-result'
 import type { Lang } from '@genoffice/i18n'
 
+export const PDF_PRINT_GROUP_PAGES = 10
+
+export interface ImageExportTarget {
+  rasterBatches?: true
+  dir: string
+  pdfPath: string
+  /** This host supports bounded binary reads and discard-only temp cleanup. */
+  chunkedPdf?: true
+}
+
+export type ImageExportBatch =
+  | { pdfPath: string; finish: true }
+  | {
+      pdfPath: string
+      baseName: string
+      first: number
+      pages: number
+      total: number
+      w: number
+      h: number
+      scale: number
+    }
+
 export interface OpenFileResult {
   path: string
   name: string
@@ -13,6 +36,9 @@ export interface OpenFileResult {
   encrypted?: boolean
   /** content came from a newer crash-recovery copy and still needs an explicit save */
   recovered?: boolean
+  /** Authored prefix and pending save inputs for this exact source revision. */
+  openingRecovery?: ArrayBuffer
+  openingRecoveryToken?: string
   /** Hosted content has identity and bytes independently of a filesystem path. */
   hosted?: import('./document-host').DocsHostedIdentity
   data?: ArrayBuffer
@@ -98,7 +124,14 @@ import type {
   AiStreamRequest,
   GenSparkAccountStatus,
 } from '@genoffice/ai-provider'
-import type { HeadlessExportTarget } from '@genoffice/electron-utils/headless-export'
+import type {
+  DocsHeadlessReport,
+  DocsHeadlessTarget,
+  DocsOutputProgress,
+  DocsOutputRequest,
+  DocsOutputResult,
+  DocsOutputSelection,
+} from './document-output'
 import type { FaceVerticalMetrics } from '@genoffice/font-metrics'
 import type { AiPanelPrefs } from '@genoffice/ui'
 
@@ -244,6 +277,7 @@ export type MenuCommand =
   | 'replace'
   | 'goto'
   | 'print'
+  | 'preview-pdf'
   | 'export-pdf'
   | 'export-html'
   | 'export-markdown'
@@ -543,14 +577,24 @@ export interface DocsEditorApi {
   discardDocPasswordIntents(throughRevision: number): Promise<{ ok: boolean }>
   /** mark the renderer ready and consume a file passed by Finder/Explorer at launch */
   consumePendingOpenDocx(): Promise<OpenDocxResult>
+  /** Claim a file assigned to this tab while the editor UI starts. */
+  consumeQueuedTabOpenDocx?(): Promise<{ result: OpenDocxResult } | null>
   /** returns true when this tab was created via "New Document" and should start blank */
   consumeNewBlankDoc(): Promise<boolean>
   /** AI-authored content queued for this tab by create_document; one-shot, null when none */
   consumeAiDocContent(): Promise<AiDocContent | null>
   /** Headless export mode: the path and format this hidden renderer must export, null in normal use */
-  consumeHeadlessExport(): Promise<HeadlessExportTarget | null>
+  consumeHeadlessExport(): Promise<DocsHeadlessTarget | null>
+  /** Native transports for the SDK's document output capability. */
+  selectDocumentOutput?(request: DocsOutputSelection): Promise<string | null>
+  runDocumentOutput?(request: DocsOutputRequest): Promise<DocsOutputResult>
+  cancelDocumentOutput?(id: string): void
+  onDocumentOutputProgress?(
+    listener: (id: string, progress: DocsOutputProgress) => void,
+  ): () => void
+  reportDocumentOutputProgress?(progress: DocsOutputProgress): void
   /** Headless export mode: report the export outcome so the main process can quit */
-  headlessExportDone(result: { ok: boolean; error?: string }): void
+  headlessExportDone(result: DocsHeadlessReport): void
   /** AI create_document: build a new standalone file and open it in a new tab */
   createDocument(request: CreateDocumentRequest): Promise<CreateDocumentResult>
   /** receive documents opened from Finder/Explorer while the app is running */
@@ -576,6 +620,7 @@ export interface DocsEditorApi {
   }>
   /** crash-recovery copy of a dirty document, stored under userData */
   writeRecoveryCopy(path: string, data: ArrayBuffer): Promise<{ ok: boolean }>
+  writeOpeningRecovery?(path: string, token: string, data: ArrayBuffer): Promise<{ ok: boolean }>
   /** tab closed but webContents kept alive (shell freeze workaround) — stop background timers */
   onTeardown(handler: () => void): () => void
   /** one trusted space keystroke into this webContents — the only thing that
@@ -662,6 +707,12 @@ export interface DocsEditorApi {
   ): Promise<{ ok: boolean; error?: string }>
   /** installed printers for the in-app print dialog */
   listPrinters(): Promise<PrinterInfo[]>
+  getPrintPaper?(job: PrintJobOptions): Promise<PrintPaper | null>
+  printPdfParts?(
+    parts: string[],
+    job: PrintJobOptions,
+    paper: PrintPaper,
+  ): Promise<{ ok: boolean; error?: string }>
   /** render the document to PDF and ask where to save; size in twips.
    *  outPath is only honored when a previous export dialog chose that exact path */
   exportPdf(
@@ -699,9 +750,19 @@ export interface DocsEditorApi {
   ): Promise<{ ok: boolean; path?: string; error?: string }>
   /** Export as images: the folder picker plus a pre-authorized temp PDF path the
    *  regular PDF export writes to silently (no reveal, no open) */
-  pickExportImagesTarget(): Promise<{ dir: string; pdfPath: string } | null>
+  pickExportImagesTarget(): Promise<ImageExportTarget | null>
+  exportImageBatch?(
+    batch: ImageExportBatch,
+  ): Promise<{ ok: boolean; error?: string; retryCapture?: boolean }>
+  readExportPdfChunk?(
+    pdfPath: string,
+    offset: number,
+  ): Promise<{ data: Uint8Array; fileSize: number }>
   /** Read back and delete the temp PDF written for an image export */
-  takeExportPdf(pdfPath: string): Promise<{ ok: boolean; base64?: string; error?: string }>
+  takeExportPdf(
+    pdfPath: string,
+    discardOnly?: boolean,
+  ): Promise<{ ok: boolean; base64?: string; error?: string }>
   /** Write one page PNG into the folder chosen by pickExportImagesTarget */
   writeExportImage(
     dir: string,
@@ -761,9 +822,14 @@ export interface DocsEditorApi {
   onMenuCommand(handler: (command: MenuCommand, payload?: string) => void): () => void
   /** Close guard: main process queries pre-close state (dirty flag + autosave switch; if autosave is on, save silently without a dialog) */
   onCloseCheck(handler: () => void): () => void
-  reportCloseCheck(state: { dirty: boolean; autoSave: boolean; filePath?: string | null }): void
+  reportCloseCheck(state: {
+    dirty: boolean
+    autoSave: boolean
+    filePath?: string | null
+    opening?: 'loading' | 'failed'
+  }): void
   /** Close guard chose "Save": main process asks the renderer to run the full save flow */
-  onCloseSaveRequest(handler: () => void): () => void
+  onCloseSaveRequest(handler: (recovery?: true) => void): () => void
   reportCloseSaveResult(ok: boolean): void
   /** keep the native View menu's checkbox items in sync with renderer state */
   reportViewMenuState(state: { aiSidebar: boolean; darkCanvas: boolean }): void

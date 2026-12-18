@@ -7,6 +7,7 @@
  * frees it again, Esc cancels). The shape lands where it was drawn through the
  * same floating-object posOffset attrs the move handle uses.
  */
+import { displayedCanvasScale } from '../canvas-scale'
 import type { Editor } from '@tiptap/core'
 import { shapeClipCss } from '@genoffice/ui/editor'
 import { LINE_KINDS } from '@genoffice/docx-engine'
@@ -136,7 +137,7 @@ export function startShapeDrawMode(
   // Same zoom handling as the floating-object drag plugin
   const zoomOf = () => {
     const el = document.querySelector('.doc-zoom') as HTMLElement | null
-    return el ? parseFloat(getComputedStyle(el).zoom || '1') || 1 : 1
+    return displayedCanvasScale(el)
   }
 
   const isLine = prst in LINE_KINDS

@@ -18,6 +18,8 @@ const zhTW = {
   dlgSaveAs: '另存新檔',
   closeUnsavedMsg: '此文件有未儲存的變更。',
   closeUnsavedDetail: '關閉前是否要儲存？',
+  btnKeepRecovery: '保留復原副本',
+  closeOpeningRecoveryDetail: '文件尚未完整開啟。您可以保留編輯，下次開啟原檔時復原。',
   closeNoReplyMsg: '文件沒有回應,可能有未儲存的變更。',
   closeNoReplyDetail: '仍要關閉嗎?未儲存的變更將遺失。',
   btnCloseAnyway: '仍要關閉',

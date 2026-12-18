@@ -122,6 +122,7 @@ describe('table property revisions in the editor', () => {
 
   it('reject all restores the previous properties on the page and in the file', async () => {
     const { editor, parsed } = await open(PROP_REVISION_TABLE_XML)
+    editor.view.dispatch(editor.state.tr.setNodeAttribute(0, 'authoredIndentTwips', 240))
     rejectAllRevisions(editor)
     expect(kinds(editor)).toEqual([])
     const table = editor.state.doc.firstChild!
@@ -136,6 +137,7 @@ describe('table property revisions in the editor', () => {
     const { reparsed, documentXml } = await saveAndReload(editor, parsed)
     expect(documentXml).not.toMatch(/PrChange|PrExChange|tblGridChange|cellMerge/)
     expect(documentXml).not.toContain('<w:jc')
+    expect(documentXml).not.toContain('<w:tblInd')
     expect(documentXml).toContain('<w:trHeight w:val="300"')
     expect(documentXml).not.toContain('w:fill="FF0000"')
     expect(documentXml).not.toContain('<w:tblPrEx')

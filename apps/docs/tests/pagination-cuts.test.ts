@@ -13,6 +13,7 @@ import {
   type GapLedgerEntry,
 } from '../src/renderer/pagination-cuts'
 import type { BlockBox, PageSlice, SectionGeom } from '../src/renderer/pagination-types'
+import { retainBlockGeometry } from '../src/renderer/pagination-types'
 
 const para = (top: number, height: number, extra: Partial<BlockBox> = {}): BlockBox => ({
   top,
@@ -35,6 +36,50 @@ const geom = (contentHeight: number, extra: Partial<SectionGeom> = {}): SectionG
 })
 
 describe('buildPageCuts', () => {
+  it('retains page and table seams after releasing a measured subtree', () => {
+    const host = document.createElement('div')
+    const blocks: BlockBox[] = [
+      para(0, 100, { docxIndex: 4 }),
+      table(100, [80, 120], { floatTable: true }),
+      para(300, 80), // a new paragraph has no import index
+      { top: 380, height: 50, isFloatSpill: true },
+    ]
+    for (const block of blocks) if (block.el) host.append(block.el)
+    document.body.append(host)
+    const pages = [
+      slice(0, 100),
+      slice(100, 180),
+      slice(180, 220),
+      slice(220, 300),
+      slice(300, 380),
+      slice(380, 430),
+    ]
+    const cuts = (boxes: BlockBox[]) =>
+      buildPageCuts(
+        boxes,
+        pages.map((p) => ({ ...p })),
+        [geom(150)],
+        [{ headerPx: 0, footerPx: 0 }],
+      )
+    const connected = cuts(blocks)
+    const detached = structuredClone(blocks.map(retainBlockGeometry))
+    host.remove()
+    expect(blocks[0].el!.isConnected).toBe(false)
+    expect(detached.every((b) => !('el' in b))).toBe(true)
+    expect(cuts(detached)).toEqual(connected)
+    expect(connected.map((p) => p.lead.kind)).toEqual([
+      'block',
+      'block',
+      'row',
+      'cell',
+      'block',
+      'tail',
+    ])
+    const heading = document.createElement('h1')
+    heading.dataset.idx = '4'
+    expect(headingPagesOf(detached, connected, [heading])).toEqual({ pages: [1], misses: 0 })
+  })
+
   it('classifies the lead of every page', () => {
     const blocks = [
       para(0, 300),
@@ -274,7 +319,18 @@ describe('headingPagesOf', () => {
     restamped.dataset.idx = '7'
     const stray = document.createElement('p')
     expect(headingPagesOf(blocks, cuts, [h1.el!, restamped])).toEqual({ pages: [1, 2], misses: 0 })
-    expect(headingPagesOf(blocks, cuts, [stray, null])).toEqual({ pages: [1, 1], misses: 2 })
+    expect(headingPagesOf(blocks, cuts, [stray, null])).toEqual({
+      pages: [undefined, undefined],
+      misses: 2,
+    })
+    const retained = blocks.map((block, i) => ({
+      ...retainBlockGeometry(block),
+      sourcePos: i * 10,
+    }))
+    expect(headingPagesOf(retained, cuts, [0, 20, 71])).toEqual({
+      pages: [1, 2, undefined],
+      misses: 1,
+    })
   })
 })
 

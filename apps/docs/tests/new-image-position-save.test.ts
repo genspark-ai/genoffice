@@ -7,15 +7,17 @@
  * imageRelH/imageRelV / imagePosH+imagePosV, so the reopened picture edits
  * like an original one.
  */
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 import { Editor } from '@tiptap/core'
 import { NodeSelection } from '@tiptap/pm/state'
 import type { Node as ProsemirrorNode } from '@tiptap/pm/model'
 import JSZip from 'jszip'
 import { buildBlankDocx, parseDocx, saveDocx } from '@genoffice/docx-engine'
 import { buildDocx } from '../../../packages/docx-engine/tests/helpers/build-docx'
+import { rebaseSavedAttributes } from '../src/renderer/file-actions'
 import { pictureNode } from '../src/renderer/ai/floating-ops'
 import { insertPictureAtSelection } from '../src/renderer/editor/insert-picture'
+import { setStandalonePictureLayout } from '../src/renderer/editor/floating-z-order'
 import { blocksToPmDoc, pmDocToSavePlan, type PmNode } from '../src/renderer/editor/convert'
 import { editorExtensions } from '../src/renderer/editor/extensions'
 
@@ -48,22 +50,34 @@ const picture = {
   label: 'Picture',
 }
 
-async function openBlank() {
-  const source = await buildBlankDocx()
-  const parsed = await parseDocx(source)
+const editors: Editor[] = []
+afterEach(() => {
+  for (const editor of editors.splice(0)) editor.destroy()
+})
+
+function editorFor(parsed: Awaited<ReturnType<typeof parseDocx>>) {
   const editor = new Editor({
     element: document.createElement('div'),
     extensions: editorExtensions,
     content: blocksToPmDoc(parsed.blocks) as never,
   })
-  return { editor, parsed }
+  editors.push(editor)
+  return editor
+}
+
+async function openBlank() {
+  const parsed = await parseDocx(await buildBlankDocx())
+  return { editor: editorFor(parsed), parsed }
 }
 
 function selectPicture(editor: Editor) {
   let target = -1
   editor.state.doc.descendants((node, pos) => {
     if (target >= 0) return false
-    if (node.type.name === 'docProtected' && node.attrs.blockType === 'image') {
+    if (
+      (node.type.name === 'docProtected' && node.attrs.blockType === 'image') ||
+      node.type.name === 'docInlineImage'
+    ) {
       target = pos
       return false
     }
@@ -82,12 +96,7 @@ async function save(editor: Editor, parsed: Awaited<ReturnType<typeof parseDocx>
 
 async function reopen(zip: JSZip) {
   const parsed = await parseDocx(await zip.generateAsync({ type: 'uint8array' }))
-  const editor = new Editor({
-    element: document.createElement('div'),
-    extensions: editorExtensions,
-    content: blocksToPmDoc(parsed.blocks) as never,
-  })
-  return { parsed, editor }
+  return { parsed, editor: editorFor(parsed) }
 }
 
 function savedImage(plan: Awaited<ReturnType<typeof pmDocToSavePlan>>) {
@@ -114,7 +123,7 @@ describe('new image floating position on save', () => {
     insertPictureAtSelection(editor, picture)
     selectPicture(editor)
     // what a drag commits: wrap keeps its kind, offsets replace the align pair
-    editor.commands.updateAttributes('docProtected', {
+    setStandalonePictureLayout(editor, {
       imageWrap: 'square-left',
       imageOffsetXEmu: 914400,
       imageOffsetYEmu: 457200,
@@ -140,7 +149,6 @@ describe('new image floating position on save', () => {
     expect(block?.imageOffsetYEmu).toBe(457200)
     // the reopened picture is an ordinary anchored original: later edits patch it
     expect(pmImage(reopened)?.attrs.docxIndex).not.toBeNull()
-    reopened.destroy()
   })
 
   it('keeps a Layout position preset of a newly inserted picture (margin align)', async () => {
@@ -148,7 +156,7 @@ describe('new image floating position on save', () => {
     insertPictureAtSelection(editor, picture)
     selectPicture(editor)
     // what applyPositionPreset writes (center/bottom cell of the nine-grid)
-    editor.commands.updateAttributes('docProtected', {
+    setStandalonePictureLayout(editor, {
       imageWrap: 'square-left',
       imagePosH: 'center',
       imagePosV: 'bottom',
@@ -175,6 +183,31 @@ describe('new image floating position on save', () => {
     expect(block?.imagePosH).toBe('center')
     expect(block?.imagePosV).toBe('bottom')
     expect(block?.imageOffsetXEmu).toBeUndefined()
+  })
+
+  it('rebases a saved inline MCP picture without rebuilding the document', async () => {
+    const altText = 'Fictional chart & scale'
+    const inserted = pictureNode({
+      base64: TINY_PNG_BASE64,
+      mime: 'image/png',
+      naturalWidth: 120,
+      naturalHeight: 80,
+      altText,
+    })
+    if ('error' in inserted) throw new Error(inserted.error)
+    const { editor, parsed } = await openBlank()
+    editor.commands.insertContentAt(editor.state.doc.content.size, inserted.node)
+    const { zip, xml } = await save(editor, parsed)
+    expect(xml).toContain('descr="Fictional chart &amp; scale"')
+    const saved = await parseDocx(await zip.generateAsync({ type: 'uint8array' }), {
+      editableInlinePictures: true,
+    })
+    const savedDoc = editor.schema.nodeFromJSON(blocksToPmDoc(saved.blocks))
+    expect(rebaseSavedAttributes(editor, savedDoc, saved.blocks)).toBe(true)
+    expect(editor.state.doc.lastChild?.firstChild).toMatchObject({
+      type: { name: 'docInlineImage' },
+      attrs: { altText },
+    })
   })
 
   it('keeps page-relative drag offsets of an AI-inserted picture', async () => {
@@ -248,11 +281,7 @@ describe('new image floating position on save', () => {
   it('keeps the position of a pasted copy of an original floating picture', async () => {
     const source = await buildDocx({ bodyXml: FLOATING_PIC_PARA, withImage: true })
     const parsed = await parseDocx(source)
-    const editor = new Editor({
-      element: document.createElement('div'),
-      extensions: editorExtensions,
-      content: blocksToPmDoc(parsed.blocks) as never,
-    })
+    const editor = editorFor(parsed)
     // a duplicate shares the source's docxIndex: the anchor is consumed by the
     // first occurrence, the copy rebuilds from its attrs via imageFromProtectedAttrs
     let node: ProsemirrorNode | undefined

@@ -1,6 +1,8 @@
-import type { Node as PmNode } from '@tiptap/pm/model'
+import { Mark, type Node as PmNode } from '@tiptap/pm/model'
 import type { Command, EditorState, Transaction } from '@tiptap/pm/state'
+import { AttrStep } from '@tiptap/pm/transform'
 import { TableMap, isInTable, selectedRect } from '@tiptap/pm/tables'
+import { sameLayoutValue } from '../pagination-value'
 
 export const MIN_TABLE_COLUMN_PX = 40
 
@@ -98,6 +100,8 @@ function tableGridWidths(
   const { map, table, tableStart } = target
   const columns = map.width
   if (columns <= 0) return null
+  const grid = table.attrs.gridWidthsPx as number[] | null
+  if (grid?.length === columns) return [...grid]
   const pct = (table.attrs.colWidthsPct as number[] | null) ?? []
   const fallback = maxWidth / columns
   const widths: number[] = []
@@ -112,42 +116,26 @@ function tableGridWidths(
   return widths
 }
 
-function writeGridWidths(
-  state: { doc: PmNode },
-  tr: Transaction,
-  target: GridTarget,
-  widths: number[],
-): Transaction {
-  const { map, table, tableStart } = target
-  const seen = new Set<number>()
-  for (let row = 0; row < map.height; row++) {
-    for (let col = 0; col < map.width; col++) {
-      const cellPos = map.map[row * map.width + col]
-      if (seen.has(cellPos)) continue
-      seen.add(cellPos)
-      const pos = tableStart + cellPos
-      const cell = state.doc.nodeAt(pos)
-      if (!cell) continue
-      const cellRect = map.findCell(cellPos)
-      tr = tr.setNodeMarkup(pos, undefined, {
-        ...cell.attrs,
-        colwidth: widths.slice(cellRect.left, cellRect.right),
-      })
-    }
-  }
+function writeGridWidths(tr: Transaction, target: GridTarget, widths: number[]): Transaction {
+  const { table, tableStart } = target
   const total = widths.reduce((sum, width) => sum + width, 0)
   // Word turns an AutoFit table into a fixed grid the moment a border is
   // dragged; leaving 'window' would keep rendering it at the full content width
-  const autoFit =
-    table.attrs.tblAutoFit === 'fixed' ? {} : { tblAutoFit: 'fixed', tblAutoFitEdited: true }
-  tr = tr.setNodeMarkup(tableStart - 1, undefined, {
-    ...table.attrs,
-    ...autoFit,
-    widthPx: total,
-    widthPct: null,
-    colWidthsPct: widths.map((width) => (width / total) * 100),
-  })
+  // Attribute steps keep the table's range and its mixed-section placement
+  // decoration intact until the next pagination pass.
+  const pos = tableStart - 1
+  if (table.attrs.tblAutoFit !== 'fixed') tr.setNodeAttribute(pos, 'tblAutoFit', 'fixed')
+  // Even an already-fixed table needs its absolute w:tblW updated with its grid.
+  if (!table.attrs.tblAutoFitEdited) tr.setNodeAttribute(pos, 'tblAutoFitEdited', true)
   return tr
+    .setNodeAttribute(pos, 'gridWidthsPx', widths)
+    .setNodeAttribute(pos, 'widthPx', total)
+    .setNodeAttribute(pos, 'widthPct', null)
+    .setNodeAttribute(
+      pos,
+      'colWidthsPct',
+      widths.map((width) => (width / total) * 100),
+    )
 }
 
 function resizeColumns(
@@ -167,7 +155,7 @@ function resizeColumns(
   const widths = fitColumnWidths(current, requested, maxWidthPx)
   const changed = widths.some((width, index) => Math.abs(width - current[index]) > 0.01)
   if (!changed && desiredPx !== null) return true
-  dispatch?.(writeGridWidths(state, state.tr, target, widths))
+  dispatch?.(writeGridWidths(state.tr, target, widths))
   return true
 }
 
@@ -202,9 +190,7 @@ export function distributeSelectedColumns(maxWidthPx: number): Command {
     const avg = current.slice(from, to).reduce((sum, w) => sum + w, 0) / Math.max(1, to - from)
     const requested = new Map<number, number>()
     for (let col = from; col < to; col++) requested.set(col, avg)
-    dispatch?.(
-      writeGridWidths(state, state.tr, target, fitColumnWidths(current, requested, maxWidthPx)),
-    )
+    dispatch?.(writeGridWidths(state.tr, target, fitColumnWidths(current, requested, maxWidthPx)))
     return true
   }
 }
@@ -226,6 +212,7 @@ export function tableGridAtCell(
   state: EditorState,
   cellPos: number,
   maxWidthPx: number,
+  renderedGridPx?: number,
 ): TableGridAtCell | null {
   const target = targetFromCellPos(state, cellPos)
   if (!target) return null
@@ -238,6 +225,7 @@ export function tableGridAtCell(
   const attrs = target.table.attrs
   const declaredTotal = current.reduce((sum, width) => sum + width, 0)
   const total =
+    finiteWidth(renderedGridPx, 0) ||
     finiteWidth(attrs.widthPx, 0) ||
     (attrs.widthPct ? (Number(attrs.widthPct) / 100) * maxWidthPx : 0) ||
     declaredTotal
@@ -251,14 +239,101 @@ export function tableGridAtCell(
   return { widths: shares.map((share) => (share / shareTotal) * total), col }
 }
 
-/** Commit a dragged grid: every cell gets its slice, the table its new total and percentages. */
+/** Commit the resized columns on the table, preserving its rows and cells. */
 export function setTableGridAtCell(cellPos: number, widths: number[]): Command {
   return (state, dispatch) => {
     const target = targetFromCellPos(state, cellPos)
     if (!target || widths.length !== target.map.width) return false
     if (!widths.every((width) => Number.isFinite(width) && width > 0)) return false
     const rounded = widths.map((width) => Math.max(1, Math.round(width * 100) / 100))
-    dispatch?.(writeGridWidths(state, state.tr, target, rounded))
+    dispatch?.(writeGridWidths(state.tr, target, rounded))
     return true
   }
+}
+
+/** Drag commits, undo and redo all carry the grid attribute step. */
+export function changesTableGrid(tr: Transaction): boolean {
+  return tr.steps.some((step) => step instanceof AttrStep && step.attr === 'colWidthsPct')
+}
+
+const tableGridFields = new Set([
+  'gridWidthsPx',
+  'colWidthsPct',
+  'widthPx',
+  'widthPct',
+  'tblAutoFit',
+  'tblAutoFitEdited',
+])
+
+/** Measured columns travel with the viewport's placement decoration. */
+export function measuredTableGrid(node: PmNode): Record<string, unknown> {
+  return Object.fromEntries(Array.from(tableGridFields, (field) => [field, node.attrs[field]]))
+}
+const cellGridFields = new Set(['colwidth'])
+const rowHeightFields = new Set(['heightTwips', 'heightRule'])
+
+export interface TableGridEdit {
+  previous: PmNode
+  index: number
+  pos: number
+}
+
+/** A column-width edit preserves every source position and all paragraph plans. */
+export function tableGridEdit(transactions: readonly Transaction[]): TableGridEdit | undefined {
+  const previous = transactions[0]?.before
+  if (!previous) return
+  const steps = transactions.flatMap((tr) => tr.steps)
+  const grid = steps.find(
+    (step): step is AttrStep => step instanceof AttrStep && step.attr === 'gridWidthsPx',
+  )
+  if (
+    !grid ||
+    !steps.every(
+      (step) => step instanceof AttrStep && step.pos === grid.pos && tableGridFields.has(step.attr),
+    )
+  )
+    return
+  const at = previous.resolve(grid.pos)
+  const table = at.nodeAfter
+  if (at.depth !== 0 || table?.type.spec.tableRole !== 'table' || table.attrs.tblFloatSource) return
+  return { previous, index: at.index(), pos: grid.pos }
+}
+
+function sameAttrsApartFrom(left: PmNode, right: PmNode, fields: ReadonlySet<string>) {
+  return (
+    Mark.sameSet(left.marks, right.marks) &&
+    Object.keys(left.attrs).every(
+      (name) => fields.has(name) || sameLayoutValue(left.attrs[name], right.attrs[name]),
+    )
+  )
+}
+
+/** A table resize retains its authored structure and all cell content. */
+export function onlyTableSizeChanged(before: PmNode, after: PmNode) {
+  if (
+    before.type !== after.type ||
+    before.type.spec.tableRole !== 'table' ||
+    before.childCount !== after.childCount ||
+    !sameAttrsApartFrom(before, after, tableGridFields)
+  )
+    return false
+  if (before.content === after.content) return true
+  return before.content.content.every((row, index) => {
+    const next = after.child(index)
+    return (
+      row === next ||
+      (row.type === next.type &&
+        sameAttrsApartFrom(row, next, rowHeightFields) &&
+        row.childCount === next.childCount &&
+        row.content.content.every((cell, i) => {
+          const updated = next.child(i)
+          return (
+            cell === updated ||
+            (cell.type === updated.type &&
+              sameAttrsApartFrom(cell, updated, cellGridFields) &&
+              cell.content.eq(updated.content))
+          )
+        }))
+    )
+  })
 }

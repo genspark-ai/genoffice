@@ -1,3 +1,4 @@
+import { drawingGroupBands, placedDrawingBoxes } from './drawing-group'
 /**
  * Model-side wrap obstacles of an anchor paragraph (X10): the side-wrapped
  * drawings and wrapTopAndBottom bands of a docProtected text-box block, as
@@ -126,8 +127,9 @@ export function obstacleFactsOf(
   col?: ColumnBox,
   heights?: ReadonlyArray<number | undefined>,
 ): ObstacleFacts | undefined {
-  const boxes = attrs.textboxes as TextboxDisplay[] | null
-  if (!Array.isArray(boxes) || boxes.length === 0) return undefined
+  const source = attrs.textboxes as TextboxDisplay[] | null
+  if (!Array.isArray(source) || source.length === 0) return undefined
+  const boxes = placedDrawingBoxes(source, attrs)
   const diagram = attrs.diagramDisplay as { floating?: boolean } | null
   const anyFloating = boxes.some((b) => b.floating) && (!diagram || !!diagram.floating)
   if (!anyFloating || boxes.every((b) => b.pagePinned)) return undefined
@@ -152,9 +154,15 @@ export function obstacleFactsOf(
     allSides: sides.length === boxes.length,
     bandKeep: boxes.some((b) => b.bandOverflow),
     // the renderer's data-bands at load: parse-time heights (autogrow refreshes both)
-    bands: boxes
-      .filter((b) => textboxBandBottom(b) > 0)
-      .map((b) => [Math.max(0, Math.round(textboxBandTop(b))), Math.round(textboxBandBottom(b))]),
+    bands: [
+      ...boxes
+        .filter((b) => textboxBandBottom(b) > 0)
+        .map((b): [number, number] => [
+          Math.max(0, Math.round(textboxBandTop(b))),
+          Math.round(textboxBandBottom(b)),
+        ]),
+      ...drawingGroupBands(boxes, attrs),
+    ],
   }
 }
 

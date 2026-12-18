@@ -73,6 +73,25 @@ function createEditor(content: JsonNode[]): Editor {
 const revisedDoc = () => [para(text('KE '), text('IN', [ins()]), text('DE', [del()]), text(' PT'))]
 
 describe('collectRevisions', () => {
+  it('rebases unchanged revisions after inserting text in an earlier block', () => {
+    const editor = createEditor([para(text('Before')), ...revisedDoc()])
+    try {
+      const initial = collectRevisions(editor.state.doc)
+      const inserted = 'new '
+      const edited = editor.state.tr.insertText(inserted, 1).doc
+      expect(collectRevisions(edited)).toEqual(
+        initial.map((range) => ({
+          ...range,
+          from: range.from + inserted.length,
+          to: range.to + inserted.length,
+        })),
+      )
+      expect(collectRevisions(editor.state.doc)).toEqual(initial)
+    } finally {
+      editor.destroy()
+    }
+  })
+
   it('finds contiguous revision ranges with kind and author', () => {
     const editor = createEditor(revisedDoc())
     const ranges = collectRevisions(editor.state.doc)

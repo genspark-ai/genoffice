@@ -18,6 +18,9 @@ const he = {
   dlgSaveAs: 'שמירה בשם',
   closeUnsavedMsg: 'במסמך זה יש שינויים שלא נשמרו.',
   closeUnsavedDetail: 'האם לשמור אותם לפני הסגירה?',
+  btnKeepRecovery: 'שמירת עותק שחזור',
+  closeOpeningRecoveryDetail:
+    'פתיחת המסמך טרם הושלמה. אפשר לשמור את השינויים ולשחזר אותם בפתיחה מחדש של הקובץ המקורי.',
   closeNoReplyMsg: 'המסמך אינו מגיב וייתכן שיש בו שינויים שלא נשמרו.',
   closeNoReplyDetail: 'לסגור בכל זאת? שינויים שלא נשמרו יאבדו.',
   btnCloseAnyway: 'סגור בכל זאת',

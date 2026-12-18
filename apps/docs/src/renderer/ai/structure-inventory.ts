@@ -63,6 +63,7 @@ export function inventoryStructures(
 }
 
 const TABLE_GEOMETRY = [
+  'gridWidthsPx',
   'colWidthsPct',
   'widthPx',
   'widthPct',

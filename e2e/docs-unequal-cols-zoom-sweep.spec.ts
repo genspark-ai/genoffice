@@ -98,10 +98,8 @@ test('unequal-column sections never collapse and pagination ignores zoom', async
     // sliver (~1-2 characters per line) while holding a full sentence
     const scan = () =>
       page.evaluate(() => {
-        const zoomFactor =
-          parseFloat(
-            getComputedStyle(document.querySelector<HTMLElement>('.doc-zoom')!).zoom ?? '1',
-          ) || 1
+        const paint = getComputedStyle(document.querySelector<HTMLElement>('.doc-zoom')!)
+        const zoomFactor = parseFloat(paint.scale) || parseFloat(paint.zoom) || 1
         const hits: Array<{ text: string; w: number; top: number }> = []
         for (const p of document.querySelectorAll('.doc-page p')) {
           const r = p.getBoundingClientRect()
@@ -213,10 +211,8 @@ test('a corrupt w:cols count flows as one full-width column, not character slive
     await awaitDocsEditor(page)
     await page.waitForTimeout(2500)
     const hits = await page.evaluate(() => {
-      const zoomFactor =
-        parseFloat(
-          getComputedStyle(document.querySelector<HTMLElement>('.doc-zoom')!).zoom ?? '1',
-        ) || 1
+      const paint = getComputedStyle(document.querySelector<HTMLElement>('.doc-zoom')!)
+      const zoomFactor = parseFloat(paint.scale) || parseFloat(paint.zoom) || 1
       const out: Array<{ text: string; w: number }> = []
       for (const p of document.querySelectorAll('.doc-page p')) {
         const r = p.getBoundingClientRect()

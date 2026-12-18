@@ -162,6 +162,7 @@ describe('docStyleCss grid strut face', () => {
     expect(css).toContain("@font-face { font-family:'GenOffice Grid Strut'")
     expect(css).toContain('ascent-override:114.3%')
     expect(css).toContain('descent-override:28.6%')
+    expect(css).toMatch(/GenOffice Grid Strut'; src:url\("data:[^"]+"\)/)
     expect(css).toContain('GenOfficePUABlank.woff2')
     // the Office-private MS Mincho renders through a stand-in, so the
     // inheriting .doc-ea-strut paragraphs share the strut too

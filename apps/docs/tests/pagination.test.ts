@@ -67,6 +67,7 @@ import {
   type TableRowBox,
 } from '../src/renderer/pagination'
 import { rowFillAttrs } from '../src/renderer/editor/pagination-gaps'
+import { retainBlockGeometry } from '../src/renderer/pagination-types'
 import { renderFieldSpec } from '../src/renderer/editor/protected-render'
 import { bodyWindowHeight, verticalPageCss } from '../src/renderer/components/PaginationPreview'
 
@@ -2006,12 +2007,16 @@ describe('computeSectionedSlicesF2 — line-level pagination', () => {
   it('keepNext chain block without line data asks for them and moves whole meanwhile', () => {
     const before = block(0, 100)
     const heading = lineBlock(100, [20], { keepNext: true, keepLines: true })
-    const body = block(120, 120, { keepNext: true, el: document.createElement('p') })
+    const body = block(120, 120, { keepNext: true, el: document.createElement('p'), sourcePos: 42 })
     const anchor = lineBlock(240, [20, 20])
     const out = { lineRequests: new Set<BlockBox>() }
     const slices = computeSectionedSlicesF2([before, heading, body, anchor], geoms1, 280, out)
     expect(slices.map((s) => s.start)).toEqual([0, 100])
     expect(out.lineRequests.has(body)).toBe(true)
+    const retained = [before, heading, body, anchor].map(retainBlockGeometry)
+    const replay = { lineRequests: new Set<BlockBox>() }
+    expect(computeSectionedSlicesF2(retained, geoms1, 280, replay)).toEqual(slices)
+    expect([...replay.lineRequests].map((b) => b.sourcePos)).toEqual([42])
   })
 
   it('overlong keepNext chain with a keepLines head keeps the head unsplit', () => {
@@ -3113,9 +3118,39 @@ describe('fillLineBoxes — keepNext chain anchors', () => {
   it('samples table rows even when the table fits on one page', () => {
     const heading: BlockBox = { top: 0, height: 20, keepNext: true }
     const table: BlockBox = { top: 20, height: 60, el: tableEl() }
+    table.el!.querySelector('tr')!.getBoundingClientRect = () => new DOMRect(0, 0, 100, 60)
     expect(fillLineBoxes([heading, table], geoms, 1)).toBe(true)
-    expect(table.tableRows).toEqual([{ height: 60, contentBottom: 0 }])
+    expect(table.tableRows).toEqual([{ height: 60, outsideRowPx: 0, contentBottom: 0 }])
   })
+
+  it.each([
+    { tops: [0.4, 20.4], height: 40.8, outside: [0.4, 0.4] },
+    { tops: [0.4], height: 20.8, outside: [0.8] },
+    { tops: [4, 26, 48], height: 73, outside: [6, 2, 5] },
+  ])(
+    'measures row pitch outside scaled tr boxes with outer edges and spacing: $outside',
+    ({ tops, height, outside }) => {
+      const zoom = 1.25
+      const gap = 12
+      const rect = (top: number, h: number) => new DOMRect(0, 100 + top * zoom, 80, h * zoom)
+      const el = document.createElement('table')
+      el.getBoundingClientRect = () => rect(0, height + gap)
+      tops.forEach((top, i) => {
+        const tr = el.insertRow()
+        const td = tr.insertCell()
+        tr.getBoundingClientRect = () => rect(top + (i === 0 ? 0 : gap), 20 + (i === 0 ? gap : 0))
+        if (i === 0) {
+          const widget = td.appendChild(document.createElement('div'))
+          widget.className = 'page-gap-inline'
+          widget.getBoundingClientRect = () => rect(top + 3, gap)
+        }
+      })
+      const block: BlockBox = { top: 0, height, el }
+      fillLineBoxes([block], [{ contentHeight: 15, forceBreak: false }], zoom)
+      expect(block.tableRows).toHaveLength(outside.length)
+      outside.forEach((value, i) => expect(block.tableRows![i].outsideRowPx).toBeCloseTo(value, 9))
+    },
+  )
 
   it('a table whose every row keeps with the next keeps with the following block', () => {
     const twoRows = () => {
@@ -4570,6 +4605,23 @@ describe('computeSectionedSlicesF2 — multi-column flow', () => {
     { contentHeight: 800, forceBreak: false, cols: 2, colWidths: [400, 200] },
   ]
 
+  it('replays unequal columns and requests missing wrap geometry after the source is released', () => {
+    for (const colWraps of [undefined, [wrap171()]]) {
+      const live = blocks171({ widowControl: false, colWraps })
+      const retained = live.map(retainBlockGeometry)
+      const solve = (blocks: BlockBox[]) => {
+        const out: SliceOutputs = { colWrapRequests: [] }
+        const slices = computeSectionedSlicesF2(blocks, geoms171, 400, out)
+        const splits = columnLineSplits(blocks, slices, (si) => geoms171[si].colWidths)
+        return { slices, splits, requests: out.colWrapRequests }
+      }
+      const reference = solve(live)
+      expect(solve(retained)).toEqual(reference)
+      expect(reference.requests).toHaveLength(colWraps ? 0 : 1)
+      if (colWraps) expect(reference.splits.length).toBeGreaterThan(0)
+    }
+  })
+
   it('unequal columns: with a wrap table the balance cuts inside the paragraph at the line minimizing the taller column, left column first on ties', () => {
     // block-top cut: 13 wide lines / 14 narrow lines; one head line: 14 / 13
     // (same maximum, fuller left column, Word); two head lines: 15 / 12
@@ -5587,29 +5639,39 @@ describe('computeSectionedSlicesF2 — multi-cell rows split per cell (Word row 
     expect(again.rowSplits).toEqual(out.rowSplits)
   })
 
-  it('a fractional row target round-trips through the integer CSS height without drifting', () => {
-    // 4 x 75.1px lines: the continuation ends at 310.2 over a 300.4 natural row.
-    // The DOM renders height 310 and stores extra 9.6 (310 - 300.4), so the
-    // remeasure recovers the same natural height and plan (extra 9.8 again)
-    const cells = [
-      { ...linesOf(15, 20, 5), alignDy: 0, alignFrac: 0 },
-      { ...linesOf(4, 75.1, 4, 2), alignDy: 0, alignFrac: 0 },
-    ]
-    const plan = (row: TableRowBox) => {
-      const out: SliceOutputs = { rowFills: [], rowSplits: [] }
-      computeSectionedSlicesF2([makeTableBlock(0, [{ height: 40 }, row])], page, 360, out)
-      return out
-    }
-    const first = plan({ height: 300.4, contentBottom: 300.4, cells })
-    expect(first.rowFills![0].targetPx).toBeCloseTo(310.2)
-    expect(first.rowFills![0].extraPx).toBeCloseTo(9.8)
-    const attrs = rowFillAttrs(first.rowFills![0].targetPx, first.rowFills![0].extraPx)
-    expect(attrs).toEqual({ style: 'height:310px', 'data-split-extra': '9.6' })
-    const again = plan({ height: 310, contentBottom: 300.4, cells, splitExtra: 9.6 })
-    expect(again.rowFills![0].targetPx).toBeCloseTo(310.2)
-    expect(again.rowFills![0].extraPx).toBeCloseTo(9.8)
-    expect(again.rowSplits).toEqual(first.rowSplits)
-  })
+  it.each([0, 0.4001007080078, 2])(
+    'a fractional row target round-trips with %s px outside the tr',
+    (outsideRowPx) => {
+      // 4 x 75.1px lines: the continuation ends at 310.2 over a 300.4 natural row.
+      const cells = [
+        { ...linesOf(15, 20, 5), alignDy: 0, alignFrac: 0 },
+        { ...linesOf(4, 75.1, 4, 2), alignDy: 0, alignFrac: 0 },
+      ]
+      const plan = (row: TableRowBox) => {
+        const out: SliceOutputs = { rowFills: [], rowSplits: [] }
+        computeSectionedSlicesF2([makeTableBlock(0, [{ height: 40 }, row])], page, 360, out)
+        return out
+      }
+      const first = plan({ height: 300.4, outsideRowPx, contentBottom: 300.4, cells })
+      expect(first.rowFills![0].targetPx).toBeCloseTo(310.2)
+      expect(first.rowFills![0].extraPx).toBeCloseTo(9.8)
+      const fill = first.rowFills![0]
+      expect(fill.outsideRowPx).toBe(outsideRowPx)
+      const attrs = rowFillAttrs(fill.targetPx, fill.extraPx, fill.outsideRowPx)
+      const height = parseFloat(attrs.style.slice('height:'.length))
+      expect(height).toBe(Math.round((310.2 - outsideRowPx) * 64) / 64)
+      const again = plan({
+        height: height + outsideRowPx,
+        outsideRowPx,
+        contentBottom: 300.4,
+        cells,
+        splitExtra: Number(attrs['data-split-extra']),
+      })
+      expect(again.rowFills![0].targetPx).toBeCloseTo(310.2)
+      expect(again.rowFills![0].extraPx).toBeCloseTo(9.8)
+      expect(again.rowSplits).toEqual(first.rowSplits)
+    },
+  )
 
   it('a forced cut below the page capacity never stretches the fragment past the page', () => {
     // 2 cells x 100 lines x 20px, page 800; the authored break sits at 1500px,

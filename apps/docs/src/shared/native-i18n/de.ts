@@ -18,6 +18,9 @@ const de = {
   dlgSaveAs: 'Speichern unter',
   closeUnsavedMsg: 'Dieses Dokument enthält ungespeicherte Änderungen.',
   closeUnsavedDetail: 'Vor dem Schließen speichern?',
+  btnKeepRecovery: 'Wiederherstellungskopie behalten',
+  closeOpeningRecoveryDetail:
+    'Das Dokument wurde noch nicht vollständig geöffnet. Sie können Ihre Änderungen behalten und beim erneuten Öffnen des Originals wiederherstellen.',
   closeNoReplyMsg:
     'Das Dokument reagiert nicht und enthält möglicherweise ungespeicherte Änderungen.',
   closeNoReplyDetail: 'Trotzdem schließen? Ungespeicherte Änderungen gehen verloren.',

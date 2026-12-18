@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { HfParagraph, HfTextBox } from '@genoffice/docx-engine'
+import { PAGE_MARK, type HfParagraph, type HfTextBox } from '@genoffice/docx-engine'
 import {
   hfTextBoxClass,
   hfTextBoxStyle,
@@ -86,6 +86,71 @@ describe('anchored footer boxes hosted by their paragraph', () => {
     expect(
       hfTextBoxStyle({ ...fixed, heightPx: undefined }, 'header', geom)!.overflow,
     ).toBeUndefined()
+  })
+
+  it('sizes an unwrapped autofit box to its text and centers it in the margin band', () => {
+    const box: HfTextBox = {
+      id: 9,
+      widthPx: 192,
+      nowrap: true,
+      autofit: true,
+      posHRel: 'margin',
+      posH: 'center',
+      posVRel: 'paragraph',
+      posYPx: 0,
+      anchorPara: 0,
+    }
+    const el = strip([{ ...line('anchor'), indentLeft: -1260 }, boxed('Label', box)])
+    const host = el.querySelector<HTMLElement>('.page-hf-anchor > .page-hf-textbox')!
+    expect(host.style.width).toBe('max-content')
+    // The host starts 84px before the margin. The shape centers on the 624px band.
+    expect(host.style.left).toBe('396px')
+    expect(host.style.transform).toContain('-50%')
+    for (const fixed of [
+      { ...box, nowrap: false },
+      { ...box, autofit: false },
+    ]) {
+      expect(hfTextBoxStyle(fixed, 'header', geom)!.width).toBe('192px')
+    }
+  })
+
+  it('keeps the authored tab band when a later box paragraph has a right-aligned page field', () => {
+    const box: HfTextBox = {
+      id: 11,
+      widthPx: 240,
+      nowrap: true,
+      autofit: true,
+      posHRel: 'margin',
+      posH: 'center',
+      posVRel: 'paragraph',
+      posYPx: 0,
+    }
+    const el = strip([
+      boxed('First line', box),
+      { ...boxed(`Label\tPage ${PAGE_MARK}`, box), ptabAligns: ['right'] },
+    ])
+    const host = el.querySelector<HTMLElement>('.page-hf-textbox')!
+    const field = host.querySelector<HTMLElement>('.page-hf-tabseg-right')!
+    expect(field.textContent).toBe('Page 7')
+    expect(field.style.left).toBe('100%')
+    expect(host.style.width).toBe('240px')
+    expect(host.style.left).toBe('192px')
+  })
+
+  it('uses the physical left indent of RTL hosts and the rendered origin of tabbed hosts', () => {
+    const box: HfTextBox = {
+      id: 10,
+      posHRel: 'margin',
+      posXPx: 20,
+      posVRel: 'paragraph',
+      posYPx: 0,
+      anchorPara: 0,
+    }
+    const anchor = { ...line('anchor'), bidi: true, indentLeft: 450, indentRight: 150 }
+    const left = (para: HfParagraph) =>
+      strip([para, boxed('Label', box)]).querySelector<HTMLElement>('.page-hf-textbox')!.style.left
+    expect(left(anchor)).toBe('10px')
+    expect(left({ ...anchor, ...line('left\tright') })).toBe('20px')
   })
 
   it('keeps a wrap="none" label on one line and page-aligns against the paper', () => {

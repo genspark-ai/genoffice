@@ -3,7 +3,7 @@
  * are the whole behaviour, so the fixture is a real tree on disk rather than a
  * stubbed fs.
  */
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync, utimesSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
@@ -157,6 +157,9 @@ describe('listing cache', () => {
     const dir = mkdtempSync(join(tmpdir(), 'wikicache-'))
     try {
       writeFileSync(join(dir, 'One.md'), '# one\n')
+      // Give the first listing an older mtime even when both writes share a clock tick.
+      const initialMtime = new Date('2000-01-01T00:00:00Z')
+      utimesSync(dir, initialMtime, initialMtime)
       const first = await fs.list(dir)
       expect(first.files).toEqual(['One.md'])
       writeFileSync(join(dir, 'Two.md'), '# two\n')

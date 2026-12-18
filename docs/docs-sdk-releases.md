@@ -1,9 +1,60 @@
 # Docs SDK versioning and delivery
 
-The Docs SDK is a private development package, currently version `0.1.0`, built
+The Docs SDK is a private development package, currently version `0.1.8`, built
 from the Docs workspace version. It can be copied, packed and installed locally;
 this project does not promise a published registry package or signed desktop
 installers merely because the corresponding build commands exist.
+
+## 0.1.8
+
+Dragging a column border in a multipage table updates the page breaks when
+text wraps at the new width. The running header and footer stay on their pages.
+
+## 0.1.7
+
+Centered header text boxes can grow to fit a single line. Paragraph borders
+are preserved independently inside the text box and on its anchor paragraph.
+Headers and footers use document typography at page breaks, including
+half-em spaces when the document requests East Asian balanced spacing.
+
+## 0.1.6
+
+In large documents, dragging across a page break selects table cells for merging.
+Arrow keys move or extend the text selection across pages. Go To Line can place
+the caret on a line outside the current editing window.
+
+## 0.1.5
+
+Resizing a row that continues on the next page excludes the paper margins
+from the saved row height. Editable row and column borders, including the
+left edge of a table, show where the next drag will apply. Updating a table of
+contents keeps page breaks in place while its page numbers refresh.
+
+## 0.1.4
+
+Page edges remain visible in documents with mixed paper widths. Headers and
+footers stay aligned with the paper while resizing a table column across a page break.
+
+## 0.1.3
+
+In the paged editor, clicking in text immediately after a drag selection
+places the caret at the click before the next edit.
+
+## 0.1.2
+
+Dragging an internal column border preserves the displayed table width and its
+position on the page, including in documents with different section margins.
+In the native editing surface, a page break inside a multi-cell table row
+shows the page margins and gutter across the table.
+
+## 0.1.1
+
+Large editable single-column DOCX files that qualify for lightweight editing
+open with a paged viewport in all SDK hosts. The editor publishes pages as
+layout advances and keeps the full document model available to MCP. Hosts
+upgrade the SDK package using the existing mount, document and MCP interfaces.
+Protected files and layouts requiring the native editing surface continue to
+use that surface.
 
 ## Compatibility policy
 

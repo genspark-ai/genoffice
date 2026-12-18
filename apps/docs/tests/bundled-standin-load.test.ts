@@ -4,7 +4,7 @@
  * autofit table pass sizes columns from those advances once.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { loadBundledStandIns } from '../src/renderer/line-metrics'
+import { loadBundledStandIns, primeAuthoredMetricFace } from '../src/renderer/line-metrics'
 
 function stubFonts(loaded: Set<string>, settle: () => Promise<unknown> = () => Promise.resolve()) {
   const load = vi.fn(async (spec: string) => {
@@ -80,4 +80,10 @@ describe('loadBundledStandIns', () => {
     Reflect.deleteProperty(document, 'fonts')
     await expect(loadBundledStandIns(['Calibri'])).resolves.toBeUndefined()
   })
+})
+
+it('starts the shared half-width metric asset without waiting for the font', () => {
+  const load = stubFonts(new Set(['16px "GenOffice Che Latin KR"']), () => new Promise(() => {}))
+  expect(primeAuthoredMetricFace()).toBeUndefined()
+  expect(load).toHaveBeenCalledExactlyOnceWith('16px "GenOffice SimSun Latin"', 'A')
 })

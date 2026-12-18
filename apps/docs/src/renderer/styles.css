@@ -503,14 +503,36 @@ html.genoffice-popover-open .ribbon-tabs {
   margin-right: 6px;
 }
 
+.ribbon-tab-list {
+  display: flex;
+  align-items: center;
+  gap: inherit;
+  min-width: 0;
+  /* Contextual tabs must keep the document origin fixed when they appear. */
+  overflow-x: scroll;
+  overflow-y: hidden;
+  -webkit-app-region: no-drag;
+}
+
+.ribbon-tab-list::-webkit-scrollbar {
+  height: 4px;
+}
+
+.ribbon-tab-list::-webkit-scrollbar-thumb {
+  border-radius: 2px;
+  background: var(--docs-scroll-thumb);
+}
+
 .ribbon-tab {
   position: relative;
+  flex-shrink: 0;
   border: none;
   background: none;
   padding: 7px 9px 6px;
   font-size: 13px;
   /* every tab label is semibold, not just the active one */
   font-weight: 600;
+  white-space: nowrap;
   color: inherit;
   cursor: pointer;
   /* transparent border keeps the row height; the visible underline is the
@@ -2863,6 +2885,14 @@ th[data-rev-fmt] {
   outline-offset: -2px;
 }
 
+.doc-fluid-slot {
+  display: contents;
+}
+.doc-scale-slot {
+  position: relative;
+  margin-inline: auto;
+}
+
 .doc-zoom {
   width: fit-content;
   margin: 0 auto;
@@ -2874,6 +2904,14 @@ th[data-rev-fmt] {
    scrollIntoView can shift it) offset to that page's band of the flow. */
 .doc-zoom.multipage {
   position: relative;
+}
+
+.doc-scale-slot > .doc-zoom {
+  position: absolute;
+  margin: 0;
+  top: 0;
+  left: 0;
+  transform-origin: top left;
 }
 
 .doc-zoom.multipage .doc-live {
@@ -3112,10 +3150,28 @@ th[data-rev-fmt] {
   user-select: none;
 }
 
+/* The individual paper is already centered by the viewport. Its editable
+   text fallback shares that origin with measured block placements. */
+.doc-page[data-paper-local-editor] > .doc-col-block {
+  --page-cx: 0px !important;
+}
+
 /* --page-cx: the block's page centered on a wider shared paper (differing-width
    documents); page-relative anchors below undo the column shift only */
 .editor-scroll .doc-page:not(.measuring-columns) .doc-col-block {
   transform: translate(calc(var(--col-dx, 0px) + var(--page-cx, 0px)), var(--col-dy, 0px));
+}
+
+/* Anchored overlays share the paper's z-order with body text. Relative
+   placement preserves the column offsets without isolating a picture's
+   front/behind layer inside its anchor's transform. */
+.editor-scroll
+  .doc-page:not(.measuring-columns)
+  .doc-col-block:is(.img-wrap-front, .img-wrap-behind, .doc-anchor-origin) {
+  position: relative;
+  left: calc(var(--col-dx, 0px) + var(--page-cx, 0px));
+  top: calc(var(--col-dy, 0px) + var(--doc-lead-shift, 0px));
+  transform: none;
 }
 
 /* w:docGrid charSpace character grid (Word probes 2026-09-02, 2026-10-22):
@@ -3209,7 +3265,7 @@ th[data-rev-fmt] {
    paragraph re-wraps naturally and every gapAbove/gapAccum read consistently
    sees zero-height gaps, so the virtual coordinates stay gapless by layout
    instead of by arithmetic. */
-.editor-scroll .doc-page.measuring-natural .page-gap-inline {
+.editor-scroll .measuring-natural .page-gap-inline {
   display: none !important;
 }
 
@@ -3219,7 +3275,7 @@ th[data-rev-fmt] {
    and every block below shifted by the difference — a different amount
    wherever the previous pass had cut, so passes disagreed and page counts
    oscillated. Hidden, the flow measures exactly as it would without pages. */
-.editor-scroll .doc-page.measuring-natural .page-gap:not(.page-gap-inline) {
+.editor-scroll .measuring-natural .page-gap:not(.page-gap-inline) {
   display: none !important;
 }
 
@@ -3229,7 +3285,7 @@ th[data-rev-fmt] {
    every later row a column right (cells collapse to 0 width, text wraps per
    character, the ballooned heights get stamped as split-row fills). Collapse
    removes the height but keeps the row in the grid. */
-.editor-scroll .doc-page.measuring-natural tr.page-gap-inline {
+.editor-scroll .measuring-natural tr.page-gap-inline {
   display: table-row !important;
   visibility: collapse;
 }
@@ -3555,6 +3611,10 @@ th[data-rev-fmt] {
   white-space: nowrap;
 }
 
+.page-hf-tabbed .doc-balanced-space {
+  white-space: pre;
+}
+
 /* text after the last tab that overflows the column wraps like body text */
 .page-hf-tabbed-flow {
   white-space: pre-wrap;
@@ -3696,6 +3756,14 @@ th[data-rev-fmt] {
   background: var(--selection-soft, var(--hover));
 }
 
+/* The browser draws its selection in only one editable page at a time. */
+@media screen {
+  [data-model-viewport] .viewport-text-selection {
+    background-color: Highlight;
+    color: HighlightText;
+  }
+}
+
 /* Word's "Header -Section 2-" / "Same as Previous" tags hang off the strip edge while editing */
 .page-hf-tags {
   position: absolute;
@@ -3796,15 +3864,15 @@ th[data-rev-fmt] {
     1px var(--cm-up);
   background-position:
     /* previous page bottom corners: arms down and outward from the boundary */
-    calc(var(--gap-ml, 96px) - var(--cm-len)) var(--cm-y),
-    var(--gap-ml, 96px) var(--cm-y),
-    calc(100% - var(--gap-mr, 96px) + var(--cm-len)) var(--cm-y),
-    calc(100% - var(--gap-mr, 96px)) var(--cm-y),
+    calc(var(--crop-prev-left, var(--gap-ml, 96px)) - var(--cm-len)) var(--cm-y),
+    var(--crop-prev-left, var(--gap-ml, 96px)) var(--cm-y),
+    calc(100% - var(--crop-prev-right, var(--gap-mr, 96px)) + var(--cm-len)) var(--cm-y),
+    calc(100% - var(--crop-prev-right, var(--gap-mr, 96px))) var(--cm-y),
     /* next page top corners (the gap ends at its text boundary): arms up and outward */
     calc(var(--gap-ml, 96px) - var(--cm-len)) 100%,
     var(--gap-ml, 96px) 100%,
-    calc(100% - var(--gap-mr, 96px) + var(--cm-len)) 100%,
-    calc(100% - var(--gap-mr, 96px)) 100%;
+    calc(100% - var(--crop-next-right, var(--gap-mr, 96px)) + var(--cm-len)) 100%,
+    calc(100% - var(--crop-next-right, var(--gap-mr, 96px))) 100%;
 }
 
 .page-wrap:not(.paper-mixed)::before,
@@ -3829,22 +3897,22 @@ th[data-rev-fmt] {
   top: calc(var(--page-mt, 96px) - var(--cm-h));
   height: var(--cm-h);
   background-position:
-    calc(var(--page-ml, 96px) - var(--cm-len)) 100%,
-    var(--page-ml, 96px) 0,
-    calc(100% - var(--page-mr, 96px) + var(--cm-len)) 100%,
-    calc(100% - var(--page-mr, 96px)) 0;
+    calc(var(--crop-first-ml, var(--page-ml, 96px)) - var(--cm-len)) 100%,
+    var(--crop-first-ml, var(--page-ml, 96px)) 0,
+    calc(100% - var(--crop-first-mr, var(--page-mr, 96px)) + var(--cm-len)) 100%,
+    calc(100% - var(--crop-first-mr, var(--page-mr, 96px))) 0;
 }
 
 /* last page bottom corners: the box starts at the bottom text boundary */
 .page-wrap:not(.paper-mixed)::after {
-  --cm-h: min(var(--cm-len), var(--page-mb, 96px));
-  bottom: calc(var(--page-mb, 96px) - var(--cm-h));
+  --cm-h: min(var(--cm-len), var(--crop-last-mb, var(--page-mb, 96px)));
+  bottom: calc(var(--crop-last-mb, var(--page-mb, 96px)) - var(--cm-h));
   height: var(--cm-h);
   background-position:
-    calc(var(--page-ml, 96px) - var(--cm-len)) 0,
-    var(--page-ml, 96px) 0,
-    calc(100% - var(--page-mr, 96px) + var(--cm-len)) 0,
-    calc(100% - var(--page-mr, 96px)) 0;
+    calc(var(--crop-last-ml, var(--page-ml, 96px)) - var(--cm-len)) 0,
+    var(--crop-last-ml, var(--page-ml, 96px)) 0,
+    calc(100% - var(--crop-last-mr, var(--page-mr, 96px)) + var(--cm-len)) 0,
+    calc(100% - var(--crop-last-mr, var(--page-mr, 96px))) 0;
 }
 
 /* preview/export clones carry full ink (selector outranks the washout above) */
@@ -5468,7 +5536,7 @@ th[data-rev-fmt] {
    in the margin above the paragraph — as a border + 14px padding it pushed the
    page's content down 15px, where Word reserves nothing. A list item's ::before
    is its numbering marker, so list items carry the band on ::after */
-.doc-page .page-break-before {
+.doc-page:where(:not(.exporting-html)) .page-break-before {
   position: relative;
   margin-top: 14pt;
 }
@@ -5500,7 +5568,8 @@ th[data-rev-fmt] {
   user-select: none;
 }
 
-.page-gap::before {
+.page-gap::before,
+.page-gap-cell-fill::before {
   content: '';
   position: absolute;
   top: var(--gap-mb, 96px);
@@ -5528,6 +5597,50 @@ th[data-rev-fmt] {
   z-index: 1;
 }
 
+/* Split-row geometry belongs to the editable canvas. Natural measurements and
+   output use the authored table, with its original row heights and alignment. */
+.editor-scroll .ProseMirror .page-split-row:not(.measuring-natural *, .exporting-html *) {
+  height: var(--page-split-row) !important;
+}
+.editor-scroll .ProseMirror .page-split-cell:not(.measuring-natural *, .exporting-html *) {
+  padding-bottom: var(--page-split-cell) !important;
+}
+.editor-scroll
+  .ProseMirror
+  .page-split-cell:not(.measuring-natural *, .exporting-html *)
+  > :not(.ProseMirror-widget) {
+  translate: 0 calc(var(--page-split-move, 0px) + var(--page-split-align, 0px));
+}
+.editor-scroll .ProseMirror .page-split-run:not(.measuring-natural *, .exporting-html *) {
+  position: relative;
+  top: var(--page-split-run);
+}
+/* A fixed-position child ignores cells positioned by a column resize handle.
+   Its own row establishes its containing block in the canvas and page clones. */
+.page-split-row,
+.page-gap-table,
+tr:has(> :is(td, th) .page-gap-cell-spacer) {
+  transform: translate(0);
+}
+.page-gap.page-gap-split-row {
+  position: fixed;
+  margin: 0 !important;
+}
+
+.page-gap-cell-spacer {
+  width: 100%;
+  background: transparent;
+}
+.page-gap-cell-spacer::before {
+  display: none;
+}
+.page-gap-cell-fill {
+  position: fixed;
+  /* The inline spacer provides the static vertical position. */
+  top: auto;
+  z-index: 1;
+}
+
 /* In-table gap at a row boundary. A real spanning cell isolates collapsed
    borders/backgrounds from the page gutter; the inner fill paints paper /
    canvas / paper bands without inheriting table-cell decoration. */
@@ -5549,12 +5662,12 @@ th[data-rev-fmt] {
   display: none;
 }
 
-/* absolute: height 100% of an auto-height td resolves to 0, hiding the bands.
+/* Block-axis insets span the real gap row even when its cell height is auto.
    left/width are re-anchored to the paper box by alignTableGapFills (inline
    styles): the cell's own box follows the table, not the paper */
 .page-gap-table-fill {
-  position: absolute;
-  inset: 0;
+  position: fixed;
+  inset: 0 auto 0 0;
   background: linear-gradient(
     to bottom,
     var(--page-bg, var(--docs-paper)) 0 var(--gap-mb, 96px),
@@ -5566,6 +5679,10 @@ th[data-rev-fmt] {
 /* differing-width documents (syncPageSheets): the shared paper goes transparent and
    every page paints its own centered sheet; the gap band's inset shadow would run
    past a narrower page's edges */
+.page-wrap[data-native-paint-pending] > :not([data-retained-paper]) {
+  visibility: hidden;
+}
+
 .page-wrap.paper-mixed {
   isolation: isolate;
 }
@@ -5575,7 +5692,8 @@ th[data-rev-fmt] {
   box-shadow: none;
 }
 
-.page-wrap.paper-mixed .page-gap::before {
+.page-wrap.paper-mixed .page-gap::before,
+.page-wrap.paper-mixed .page-gap-cell-fill::before {
   box-shadow: none;
 }
 
@@ -5583,13 +5701,50 @@ th[data-rev-fmt] {
   position: absolute;
   inset: 0;
   pointer-events: none;
-  z-index: -1;
 }
 
 .page-sheet {
   position: absolute;
+}
+
+.page-sheet::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
   background: var(--page-bg, var(--docs-paper));
-  box-shadow: var(--docs-page-shadow);
+}
+
+/* In a mixed-width document the gap can span the widest canvas. Place the
+   guides on each physical sheet, using that section's own text margins. */
+.page-wrap.paper-mixed .page-gap-paper::after {
+  display: none;
+}
+
+@media screen {
+  .page-sheet::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    /* Gap widgets mask document content across the gutter. Paint the sheet's
+       outer shadow above those masks, along with its crop marks. */
+    box-shadow: var(--docs-page-shadow);
+    --arm: 16px;
+    --ink: linear-gradient(var(--docs-paper-crop-mark), var(--docs-paper-crop-mark));
+    background:
+      var(--ink) left calc(var(--crop-left) - var(--arm)) top var(--crop-top) / var(--arm) 1px,
+      var(--ink) left var(--crop-left) top calc(var(--crop-top) - var(--arm)) / 1px var(--arm),
+      var(--ink) right calc(var(--crop-right) - var(--arm)) top var(--crop-top) / var(--arm) 1px,
+      var(--ink) right var(--crop-right) top calc(var(--crop-top) - var(--arm)) / 1px var(--arm),
+      var(--ink) left calc(var(--crop-left) - var(--arm)) bottom var(--crop-bottom) / var(--arm) 1px,
+      var(--ink) left var(--crop-left) bottom calc(var(--crop-bottom) - var(--arm)) / 1px var(--arm),
+      var(--ink) right calc(var(--crop-right) - var(--arm)) bottom var(--crop-bottom) / var(--arm)
+        1px,
+      var(--ink) right var(--crop-right) bottom calc(var(--crop-bottom) - var(--arm)) / 1px
+        var(--arm);
+    background-repeat: no-repeat;
+  }
 }
 
 /* footnote area at the top of a page gap (previous page's bottom, Word behavior): the gap was already enlarged by the reserved height;
@@ -5728,6 +5883,10 @@ th[data-rev-fmt] {
   box-sizing: border-box;
 }
 
+[data-model-viewport] .page-gap-hf:not(.page-hf-editing) .page-hf-textbox {
+  pointer-events: none;
+}
+
 .page-hf-textbox .page-hf-para {
   min-height: 0;
 }
@@ -5781,13 +5940,13 @@ th[data-rev-fmt] {
    the previous page: display-only, the measuring pass keeps the declared margin (else a
    natural lead fits back, loses the gap, overflows again). !important beats the inline
    spacing style; otherwise unscoped so pv clones and direct print match */
-.page-break-lead:not(.measuring-natural *) {
+.page-break-lead:not(.measuring-natural, .measuring-natural *, .exporting-html *) {
   margin-top: 0 !important;
 }
 
 /* the lead's own break keeps the part of its space before that exceeds the
    previous paragraph's space after (the rest fell at the page bottom) */
-.page-break-lead-trim:not(.measuring-natural *) {
+.page-break-lead-trim:not(.measuring-natural, .measuring-natural *, .exporting-html *) {
   margin-top: var(--lead-mt) !important;
 }
 
@@ -5826,7 +5985,7 @@ th[data-rev-fmt] {
    (the editor is covered by the opaque preview overlay; skipped pages keep
    their inline-sized box) keeps those flips from stalling Chromium for minutes
    on hundreds of table-heavy pages */
-.app.pv-exporting > *:not(.pagination-preview) {
+.app[data-pv-exporting] > *:not(.pagination-preview, .modal-backdrop:has(.print-dialog)) {
   content-visibility: hidden;
 }
 
@@ -6483,23 +6642,17 @@ body.docs-crop-active .doc-protected[data-doc-protected='image'] .doc-img-wrap {
   max-width: 100%;
 }
 
-.doc-protected-textboxes:hover > .box-rotator > .box-resize-handle,
-.ProseMirror-focused
-  .doc-protected-textboxes.ProseMirror-selectednode
-  > .box-rotator
-  > .box-resize-handle {
+:is(
+    .doc-protected-textboxes:hover,
+    .ProseMirror-focused .doc-protected-textboxes.ProseMirror-selectednode
+  )
+  > :is(.box-rotator, .doc-textbox-side)
+  .box-resize-handle {
   opacity: 1;
   pointer-events: auto;
 }
 
-/* charts have no rotator layer: their handle is still a direct wrapper child */
-.doc-protected-chart:hover > .box-resize-handle,
-.ProseMirror-focused .doc-protected-chart.ProseMirror-selectednode > .box-resize-handle {
-  opacity: 1;
-  pointer-events: auto;
-}
-
-.doc-content-editing > .box-rotator > .box-resize-handle,
+.doc-content-editing > :is(.box-rotator, .doc-textbox-side) .box-resize-handle,
 .doc-content-editing > .box-resize-handle {
   opacity: 0;
   pointer-events: none;
@@ -6523,16 +6676,17 @@ body.docs-crop-active .doc-protected[data-doc-protected='image'] .doc-img-wrap {
   pointer-events: none;
 }
 
-.doc-protected-textboxes:hover > .box-rotator > .box-rotate-handle,
-.ProseMirror-focused
-  .doc-protected-textboxes.ProseMirror-selectednode
-  > .box-rotator
-  > .box-rotate-handle {
+:is(
+    .doc-protected-textboxes:hover,
+    .ProseMirror-focused .doc-protected-textboxes.ProseMirror-selectednode
+  )
+  > :is(.box-rotator, .doc-textbox-side)
+  .box-rotate-handle {
   opacity: 1;
   pointer-events: auto;
 }
 
-.doc-content-editing > .box-rotator > .box-rotate-handle {
+.doc-content-editing > :is(.box-rotator, .doc-textbox-side) .box-rotate-handle {
   opacity: 0;
   pointer-events: none;
 }
@@ -6632,6 +6786,11 @@ body.docs-crop-active .doc-protected[data-doc-protected='image'] .doc-img-wrap {
 
 .doc-table.doc-table-autofit-contents {
   max-width: 100%;
+}
+
+/* A committed grid owns the columns; legacy cell widths belong to the imported grid. */
+.doc-table[data-table-grid] > tbody > tr > :is(td, th) {
+  width: auto !important;
 }
 
 .doc-table td,
@@ -6795,7 +6954,8 @@ body.docs-crop-active .doc-protected[data-doc-protected='image'] .doc-img-wrap {
   background: color-mix(in srgb, var(--word-blue) 18%, transparent);
 }
 
-.doc-page.resize-cursor {
+.doc-page.resize-cursor,
+.doc-page.table-start-resize-cursor {
   cursor: col-resize;
 }
 
@@ -6805,21 +6965,26 @@ body.docs-crop-active .doc-protected[data-doc-protected='image'] .doc-img-wrap {
   cursor: row-resize;
 }
 
-/* the handle is an absolute child of its cell; cells are positioned only while a
-   handle is live (prosemirror-tables sets resize-cursor), never in the export clone */
-.resize-cursor .doc-table td,
-.resize-cursor .doc-table th {
-  position: relative;
-}
+@media screen {
+  .ProseMirror .table-border-row > :is(td, th) {
+    box-shadow: inset 0 -3px var(--word-blue);
+  }
 
-.column-resize-handle {
-  position: absolute;
-  top: 0;
-  right: -2px;
-  bottom: -2px;
-  width: 4px;
-  pointer-events: none;
-  background: var(--word-blue);
+  .ProseMirror .table-border-start-cell {
+    box-shadow: inset 3px 0 var(--word-blue);
+  }
+
+  .ProseMirror .table-border-start[dir='rtl'] .table-border-start-cell {
+    box-shadow: inset -3px 0 var(--word-blue);
+  }
+
+  .ProseMirror .table-border-column-cell {
+    box-shadow: inset -3px 0 var(--word-blue);
+  }
+
+  .ProseMirror .doc-table[dir='rtl'] .table-border-column-cell {
+    box-shadow: inset 3px 0 var(--word-blue);
+  }
 }
 
 .table-ribbon-body {
@@ -7480,6 +7645,12 @@ body.docs-crop-active .doc-protected[data-doc-protected='image'] .doc-img-wrap {
   max-width: 100%;
 }
 
+/* Word keeps a body picture's authored extent even if it reaches the margin. */
+.doc-inline-pic[data-body-picture],
+.doc-inline-pic > [data-body-picture='1'] {
+  max-width: none;
+}
+
 /* picture-only paragraph (extensions isPictureOnlyContent): the line is the
    picture extent, no strut or descent below it; an auto multiple adds its
    (m - 1) x single line under the picture like Word (cf. .doc-img-para) */
@@ -8134,6 +8305,50 @@ body.docs-run-pic-dragging .doc-run-pic-frame {
   vertical-align: baseline;
 }
 
+/* The hidden track reserves the widest label ever measured for line breaking.
+   The leader takes the entire space left by the actual label on that line. */
+.doc-toc-leader-line {
+  display: contents;
+}
+
+.doc-toc-tail:has(> .doc-toc-page-slot) {
+  display: inline-grid;
+}
+
+.doc-toc-tail:has(> .doc-toc-page-slot) > .doc-toc-leader-line {
+  display: flex;
+  grid-area: 1 / 1;
+  align-items: baseline;
+  min-width: 0;
+}
+
+.doc-toc-tail:has(> .doc-toc-page-slot) .doc-toc-dots {
+  flex: 1 0 0;
+  width: auto;
+  min-width: 0;
+  contain: inline-size;
+}
+
+.doc-toc-leader-line > .doc-toc-page {
+  flex: none;
+}
+
+.doc-toc-page-slot {
+  grid-area: 1 / 1;
+  display: grid;
+  justify-self: start;
+  margin-inline-start: var(--doc-toc-gap, 24px);
+  visibility: hidden;
+}
+
+.doc-toc-page-slot > [data-toc-label] {
+  grid-area: 1 / 1;
+}
+
+.doc-toc-page-slot > [data-toc-label]::before {
+  content: attr(data-toc-label);
+}
+
 /* leader glyphs at the entry font's own advance (Word: a period every 0.25em
    in Times, no extra tracking), starting right after the title */
 .doc-toc-dots {
@@ -8294,7 +8509,8 @@ body.docs-run-pic-dragging .doc-run-pic-frame {
    No chip padding: the drawing must occupy exactly its wp:extent box or
    pagination gains ~20px per chart over Word and drifts across pages */
 .doc-protected-chart {
-  background: var(--docs-paper);
+  border-color: transparent;
+  background: transparent;
   padding: 0;
 }
 
@@ -8351,8 +8567,30 @@ body.docs-run-pic-dragging .doc-run-pic-frame {
 }
 
 .doc-chart-frame {
+  position: relative;
   max-width: 100%;
-  margin: 0 auto;
+  margin: 0 var(--doc-chart-margin-right, auto) 0 var(--doc-chart-offset-x, 0px);
+  background: var(--docs-paper);
+}
+
+.ProseMirror-focused .doc-protected-chart.ProseMirror-selectednode .doc-chart-frame {
+  outline: 1px solid var(--word-blue);
+}
+
+.doc-protected-chart .doc-chart-frame:hover > .doc-move-handle,
+.ProseMirror-focused
+  .doc-protected-chart.ProseMirror-selectednode
+  .doc-chart-frame
+  > .doc-move-handle {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.ProseMirror-focused
+  .doc-protected-chart.ProseMirror-selectednode:not(.doc-content-editing)
+  .doc-chart-frame
+  > .img-resize-handle {
+  display: block;
 }
 
 /* data grid is an editing affordance: visible while the chart block is
@@ -8431,6 +8669,13 @@ body.docs-run-pic-dragging .doc-run-pic-frame {
    reflow the page under the caret */
 .ProseMirror-focused .doc-protected-field.ProseMirror-selectednode {
   border: none;
+}
+
+/* The chart frame carries its selection chrome through a move. */
+.ProseMirror-focused .doc-protected-chart.ProseMirror-selectednode {
+  border-color: transparent;
+  outline: none;
+  background: transparent;
 }
 
 /* a floating anchor wrapper's selected border would push every block below
@@ -8625,7 +8870,7 @@ body.docs-run-pic-dragging .doc-run-pic-frame {
 }
 
 .ProseMirror-focused .doc-protected[data-doc-protected='image'].ProseMirror-selectednode {
-  border-color: transparent;
+  border: 0;
   outline: none;
   background: none;
 }
@@ -8809,7 +9054,7 @@ body.docs-run-pic-dragging .doc-run-pic-frame {
   float: right;
   width: fit-content;
   max-width: 60%;
-  margin: 0 0 0 12px;
+  margin: 0 var(--doc-float-tail-inset, 0px) 0 12px;
 }
 
 .doc-protected.img-wrap-topBottom {
@@ -8974,13 +9219,65 @@ body.docs-run-pic-dragging .doc-run-pic-frame {
   max-width: 100%;
 }
 
-.ProseMirror-focused .doc-inline-pic.ProseMirror-selectednode > img {
+.doc-inline-pic > [data-body-picture='1']:hover {
+  cursor: grab;
+  outline: 1px solid var(--border);
+}
+
+.ProseMirror-focused .doc-inline-pic.ProseMirror-selectednode > :is(img, .doc-img-crop) {
   outline: 1px solid var(--word-blue);
   outline-offset: -1px;
 }
 
 .ProseMirror-focused .doc-inline-pic.ProseMirror-selectednode > .img-resize-handle {
   display: block;
+}
+
+/* A text caret at an inline object boundary. The slot takes part in wrapping
+   while the blinking stroke leaves the picture's line height alone. */
+.doc-picture-caret-line {
+  caret-color: transparent;
+}
+
+.doc-picture-caret {
+  display: inline-block;
+  position: relative;
+  inline-size: 1px;
+  block-size: 0;
+  line-height: 0;
+  vertical-align: baseline;
+  pointer-events: none;
+}
+
+.doc-picture-caret > span {
+  display: none;
+  position: absolute;
+  inset-inline-start: 0;
+  inset-block-end: 0;
+  inline-size: 1px;
+  block-size: 1em;
+  background: currentColor;
+}
+
+.ProseMirror-focused .doc-picture-caret > span {
+  display: block;
+  animation: docs-picture-caret-blink 1s step-end infinite;
+}
+
+.doc-picture-caret-wrapped > span {
+  inset-block: 0 auto;
+}
+
+@keyframes docs-picture-caret-blink {
+  50% {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ProseMirror-focused .doc-picture-caret > span {
+    animation: none;
+  }
 }
 
 /* the cell clip would cut the handles hanging 5px outside the picture */
@@ -12574,7 +12871,14 @@ body.docs-crop-active
     background: none !important;
   }
 
+  .doc-scale-slot {
+    display: contents;
+  }
+  .doc-scale-slot > .doc-zoom {
+    position: static;
+  }
   .doc-zoom {
+    scale: none !important;
     zoom: 1 !important;
     width: auto !important;
   }
@@ -12617,6 +12921,10 @@ body.docs-crop-active
   .img-resize-handle,
   .doc-image-anchor-marker {
     display: none !important;
+  }
+
+  .doc-chart-frame {
+    outline: none !important;
   }
 
   /* opacity:0 chrome still emits glyphs into the PDF text layer */
@@ -12694,6 +13002,7 @@ body.docs-crop-active
   }
 
   .pv-scroll {
+    min-width: var(--pv-print-selection-width, 0px);
     overflow: visible;
     padding: 0;
   }
@@ -14024,7 +14333,7 @@ tr > .page-gap-cut {
   border-left: 1px solid var(--border);
 }
 
-.page-wrap.markup-left .markup-strip {
+.markup-left > .page-margin-annotations .markup-strip {
   border-left: 0;
   border-right: 1px solid var(--border);
 }
@@ -16317,4 +16626,77 @@ tr > .page-gap-cut {
   display: flex;
   align-items: center;
   gap: 2px;
+}
+
+.doc-drag-guide {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 10000;
+  box-sizing: border-box;
+  pointer-events: none;
+  contain: strict;
+  border-color: Highlight;
+  border-width: 1px;
+}
+
+.doc-drag-picture {
+  position: fixed;
+  z-index: 10000;
+  pointer-events: none;
+  transform-origin: top left;
+}
+
+.doc-drag-guide[data-kind='column'] {
+  border-left-style: dashed;
+}
+
+.doc-drag-guide[data-kind='row'] {
+  border-top-style: dashed;
+}
+
+.doc-drag-guide[data-kind='outline'] {
+  border-style: dashed;
+}
+
+.doc-output-progress {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 8px;
+  margin-inline-start: 10px;
+}
+.doc-output-progress progress {
+  width: 108px;
+}
+.doc-output-preview {
+  width: min(96vw, 1000px);
+  max-height: 92vh;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--text);
+  background: var(--surface);
+}
+.doc-output-preview header,
+.doc-output-preview nav {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.doc-output-preview header {
+  justify-content: space-between;
+  padding: 10px 16px;
+}
+.doc-output-preview-page {
+  display: grid;
+  place-items: start center;
+  overflow: auto;
+  max-height: 80vh;
+  padding: 12px;
+}
+.doc-output-preview-page canvas {
+  background: var(--docs-paper);
+  max-width: 100%;
+  height: auto !important;
 }

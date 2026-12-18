@@ -103,8 +103,10 @@ test.describe('docs web-HTML paste fonts', () => {
           },
           { html, text },
         )
-        await editorPage.keyboard.press('Control+v')
-        await editorPage.waitForTimeout(400)
+        await editorPage.keyboard.press('ControlOrMeta+v')
+        await expect
+          .poll(async () => (await runs()).map((run) => run.text).join(''))
+          .toContain(text)
       }
 
       // 1) generic-only chain mid-paragraph: caret font, source color kept
@@ -115,14 +117,18 @@ test.describe('docs web-HTML paste fonts', () => {
       expect(generic?.color).toBe('202122')
 
       // 2) whole-paragraph copy on an empty line: the block's concrete font
-      await editorPage.keyboard.press('Control+End')
+      await editorPage.keyboard.press(
+        process.platform === 'darwin' ? 'Meta+ArrowDown' : 'Control+End',
+      )
       await editorPage.keyboard.press('Enter')
       await paste(BLOCK_ROBOTO, 'web roboto block')
       state = await runs()
       expect(state.find((r) => r.text.includes('web roboto'))?.font).toBe('Roboto')
 
       // 3) internal clipboard HTML stays untouched (no caret-font fill)
-      await editorPage.keyboard.press('Control+End')
+      await editorPage.keyboard.press(
+        process.platform === 'darwin' ? 'Meta+ArrowDown' : 'Control+End',
+      )
       await editorPage.keyboard.press('Enter')
       await paste(INTERNAL_BARE, 'internal bare')
       state = await runs()

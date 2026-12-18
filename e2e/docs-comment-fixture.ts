@@ -8,6 +8,7 @@ import { launchSdkTestHost, type SdkTestHost } from './sdk-host'
 export async function withCommentEditor(
   data: Buffer,
   run: (page: Page) => Promise<void>,
+  bounded = false,
 ): Promise<void> {
   const root = resolve(__dirname, '../apps/docs/out/embedded')
   const server = createServer(async (request, response) => {
@@ -56,6 +57,8 @@ export async function withCommentEditor(
   try {
     browser = await launchSdkTestHost()
     const page = await browser.newPage({ viewport: { width: 1500, height: 1000 } })
+    if (bounded)
+      await page.addInitScript(() => sessionStorage.setItem('foraoffice.docs.modelViewport', '1'))
     await page.goto(`http://127.0.0.1:${address.port}/`)
     await page.waitForFunction(() => (window as unknown as { ready: boolean }).ready)
     await run(page)

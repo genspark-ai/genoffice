@@ -22,6 +22,28 @@ import type {
 import type { ProjectApi } from '@genoffice/project-store'
 import { installDropOpenBridge } from '@genoffice/electron-utils/drop-open'
 
+window.addEventListener('message', (event) => {
+  if (event.source !== window) return
+  if (event.data === 'docs:disconnect-layout') {
+    ipcRenderer.send('docs:disconnect-layout')
+    return
+  }
+  if (event.data?.type !== 'docs:connect-layout' || event.ports.length !== 1) return
+  const { width, height, expectedScale } = event.data
+  const deviceScaleFactor = window.devicePixelRatio
+  if (
+    typeof width !== 'number' ||
+    typeof height !== 'number' ||
+    expectedScale !== deviceScaleFactor
+  ) {
+    event.ports[0].close()
+    return
+  }
+  ipcRenderer.postMessage('docs:connect-layout', { width, height, deviceScaleFactor }, [
+    event.ports[0],
+  ])
+})
+
 const api: DesktopApi = {
   getLanguage: () => ipcRenderer.invoke('app:get-language'),
   getSystemLocale: () => ipcRenderer.invoke('docs:system-locale'),
@@ -98,6 +120,7 @@ const api: DesktopApi = {
   discardDocPasswordIntents: (throughRevision: number) =>
     ipcRenderer.invoke('docs:discard-password-intents', throughRevision),
   consumePendingOpenDocx: () => ipcRenderer.invoke('docs:consume-pending-open'),
+  consumeQueuedTabOpenDocx: () => ipcRenderer.invoke('docs:consume-queued-tab-open'),
   consumeNewBlankDoc: () => ipcRenderer.invoke('docs:consume-new-blank'),
   consumeAiDocContent: () => ipcRenderer.invoke('docs:consume-ai-doc-content'),
   reportCreatedDocument: (result) => ipcRenderer.send('docs:created-document', result),
@@ -121,6 +144,8 @@ const api: DesktopApi = {
     ipcRenderer.invoke('docs:save', path, data, auto === true),
   writeRecoveryCopy: (path: string, data: ArrayBuffer) =>
     ipcRenderer.invoke('docs:write-recovery', path, data),
+  writeOpeningRecovery: (path: string, sourceHash: string, data: ArrayBuffer) =>
+    ipcRenderer.invoke('docs:write-opening-recovery', path, sourceHash, data),
   onTeardown: (handler) => {
     const listener = () => handler()
     ipcRenderer.on('docs:teardown', listener)
@@ -165,6 +190,22 @@ const api: DesktopApi = {
   print: (scale?: number, job?: PrintJobOptions, paper?: PrintPaper) =>
     ipcRenderer.invoke('docs:print', scale, job, paper),
   listPrinters: () => ipcRenderer.invoke('docs:printers'),
+  ...(process.platform === 'win32' && {
+    getPrintPaper: (job: PrintJobOptions) => ipcRenderer.invoke('docs:get-print-paper', job),
+    printPdfParts: (parts: string[], job: PrintJobOptions, paper: PrintPaper) =>
+      ipcRenderer.invoke('docs:print-pdf-parts', parts, job, paper),
+  }),
+  selectDocumentOutput: (request) => ipcRenderer.invoke('docs:select-document-output', request),
+  runDocumentOutput: (request) => ipcRenderer.invoke('docs:run-document-output', request),
+  cancelDocumentOutput: (id) => ipcRenderer.send('docs:cancel-document-output', id),
+  onDocumentOutputProgress: (handler) => {
+    const listener = (_event: IpcRendererEvent, ...args: Parameters<typeof handler>) =>
+      handler(...args)
+    ipcRenderer.on('docs:document-output-progress', listener)
+    return () => ipcRenderer.removeListener('docs:document-output-progress', listener)
+  },
+  reportDocumentOutputProgress: (progress) =>
+    ipcRenderer.send('docs:report-document-output-progress', progress),
   exportPdf: (
     defaultName: string,
     pageWidthTwips: number,
@@ -199,7 +240,11 @@ const api: DesktopApi = {
     links?: PdfInternalLink[],
   ) => ipcRenderer.invoke('docs:save-merged-pdf', defaultName, base64Parts, outPath, links),
   pickExportImagesTarget: () => ipcRenderer.invoke('docs:pick-export-images-target'),
-  takeExportPdf: (pdfPath: string) => ipcRenderer.invoke('docs:take-export-pdf', pdfPath),
+  exportImageBatch: (batch) => ipcRenderer.invoke('docs:export-image-batch', batch),
+  readExportPdfChunk: (pdfPath: string, offset: number) =>
+    ipcRenderer.invoke('docs:read-export-pdf-chunk', pdfPath, offset),
+  takeExportPdf: (pdfPath: string, discardOnly?: boolean) =>
+    ipcRenderer.invoke('docs:take-export-pdf', pdfPath, discardOnly),
   writeExportImage: (dir: string, fileName: string, pngBase64: string) =>
     ipcRenderer.invoke('docs:write-export-image', dir, fileName, pngBase64),
   saveImageAs: (src: string) => ipcRenderer.invoke('docs:save-image-as', src),
@@ -272,14 +317,21 @@ const api: DesktopApi = {
       aiSidebar: state?.aiSidebar === true,
       darkCanvas: state?.darkCanvas === true,
     }),
-  reportCloseCheck: (state: { dirty: boolean; autoSave: boolean; filePath?: string | null }) =>
+  reportCloseCheck: (state: {
+    dirty: boolean
+    autoSave: boolean
+    filePath?: string | null
+    opening?: 'loading' | 'failed'
+  }) =>
     ipcRenderer.send('docs:close-check-result', {
       dirty: state?.dirty === true,
       autoSave: state?.autoSave === true,
       filePath: typeof state?.filePath === 'string' ? state.filePath : null,
+      opening:
+        state?.opening === 'loading' || state?.opening === 'failed' ? state.opening : undefined,
     }),
-  onCloseSaveRequest: (handler: () => void) => {
-    const listener = () => handler()
+  onCloseSaveRequest: (handler: (recovery?: true) => void) => {
+    const listener = (_: unknown, recovery?: true) => handler(recovery === true ? true : undefined)
     ipcRenderer.on('docs:close-save-request', listener)
     return () => ipcRenderer.removeListener('docs:close-save-request', listener)
   },

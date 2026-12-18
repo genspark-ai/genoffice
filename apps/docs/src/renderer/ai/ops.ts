@@ -25,7 +25,12 @@ import { describeStructureDeletion, inventoryStructures } from './structure-inve
 import type { DocsStructurePlan } from '../../shared/structure-plan'
 import { EMU_PER_PX } from '../editor/anchor-geometry'
 import {
-  canEditStandalonePicture,
+  canEditBodyPicture,
+  inlineParagraphOf,
+  runPictureWrapPatch,
+  mapPictureRange,
+  replacePictureRepresentation,
+  standaloneFloatOf,
   standalonePictureOffsetPatch,
   standalonePictureWrapPatch,
 } from '../editor/picture-layout'
@@ -46,7 +51,7 @@ import {
 /** All given conditions filter with AND; at least one condition is required */
 export interface Target {
   engine?: DocsEngineTarget
-  /** 'image' matches protected image blocks (docProtected + blockType image); 'table' matches native (editable) tables */
+  /** 'image' matches picture blocks; 'table' matches editable tables. */
   nodeType?: 'docHeading' | 'docParagraph' | 'docListItem' | 'image' | 'table'
   /** Restrict heading level (only with nodeType: 'docHeading') */
   headingLevel?: number
@@ -436,11 +441,23 @@ function blockText(node: PmDocNode): string {
   return liveText(node)
 }
 
-function matchTarget(doc: PmDocNode, target: Target, sel: SelRange): TopBlock[] {
+function matchTarget(
+  doc: PmDocNode,
+  target: Target,
+  sel: SelRange,
+  includeMixedPictures = false,
+): TopBlock[] {
   return topLevelBlocks(doc).filter((b) => {
     if (target.blockIndexes && !target.blockIndexes.includes(b.index)) return false
+    let embeddedPictures: PmDocNode[] = []
     if (target.nodeType === 'image') {
-      if (b.node.type.name !== 'docProtected' || b.node.attrs.blockType !== 'image') return false
+      if (b.node.isTextblock && (includeMixedPictures || b.node.childCount === 1))
+        embeddedPictures = b.node.content.content.filter((node) => canEditBodyPicture(node, 1))
+      if (
+        !embeddedPictures.length &&
+        (b.node.type.name !== 'docProtected' || b.node.attrs.blockType !== 'image')
+      )
+        return false
     } else if (target.nodeType === 'table') {
       if (b.node.type.name !== 'docTable') return false
     } else if (target.nodeType && b.node.type.name !== target.nodeType) {
@@ -451,7 +468,9 @@ function matchTarget(doc: PmDocNode, target: Target, sel: SelRange): TopBlock[] 
       if (Number(b.node.attrs.level) !== target.headingLevel) return false
     }
     if (target.containsText) {
-      const text = blockText(b.node)
+      const text = [blockText(b.node), ...embeddedPictures.map((node) => node.attrs.label)]
+        .filter(Boolean)
+        .join(' ')
       const hit =
         target.matchCase === false
           ? text.toLowerCase().includes(target.containsText.toLowerCase())
@@ -1265,6 +1284,9 @@ function runClearList(op: Op, env: RunEnv): OpResult {
 }
 
 const IMAGE_TARGET_OPS = ['setImageProperties', 'setImageWrap', 'setImagePosition']
+function mappedPictureKind(kind: string, type: string): string {
+  return type === 'docInlineImage' ? 'image' : type === 'docProtected' ? 'protected' : kind
+}
 
 function applyPictureAttrs(
   tr: Transaction,
@@ -1284,53 +1306,105 @@ function applyPictureAttrs(
 
 function runSetImageProperties(op: Op, env: RunEnv): OpResult {
   const { tr, sel } = env
-  const matched = matchTarget(tr.doc, targetOf(op), sel)
+  const target = targetOf(op)
+  const range = target.range
+  const image = range && tr.doc.nodeAt(range.from)
+  const matched =
+    image?.type.name === 'docInlineImage' &&
+    range &&
+    range.to === range.from + image.nodeSize &&
+    canEditBodyPicture(image, tr.doc.resolve(range.from).depth)
+      ? [{ node: image, pos: range.from }]
+      : matchTarget(tr.doc, target, sel, true).flatMap((block) => {
+          const { node, pos, clip } = block
+          if (node.type.name === 'docProtected' && node.attrs.blockType === 'image')
+            return [{ node, pos }]
+          const pictures: Array<{ node: PmDocNode; pos: number }> = []
+          if (node.isTextblock) {
+            node.forEach((child, offset) => {
+              const from = pos + 1 + offset
+              if ((!clip || (clip.from <= from && from < clip.to)) && canEditBodyPicture(child, 1))
+                pictures.push({ node: child, pos: from })
+            })
+          }
+          return pictures
+        })
   let changed = 0
-  for (const b of matched) {
-    if (b.node.type.name !== 'docProtected' || b.node.attrs.blockType !== 'image') continue
+  for (const { node, pos } of matched) {
+    const inline = node.type.name === 'docInlineImage'
+    const width = inline ? 'widthPx' : 'imageWidthPx'
+    const height = inline ? 'heightPx' : 'imageHeightPx'
     const attrs: Record<string, unknown> = {}
-    if (op.align !== undefined) attrs.imageAlign = op.align ?? null
+    let paragraphChanged = false
+    if (op.align !== undefined) {
+      if (inline) {
+        const $image = tr.doc.resolve(pos)
+        paragraphChanged = applyPictureAttrs(tr, $image.before(), $image.parent, {
+          align: op.align ?? null,
+        })
+      } else attrs.imageAlign = op.align ?? null
+    }
     const wantW = (op.widthPx as number | null | undefined) ?? null
     const wantH = (op.heightPx as number | null | undefined) ?? null
-    const curW = Number(b.node.attrs.imageWidthPx) || null
-    const curH = Number(b.node.attrs.imageHeightPx) || null
+    const curW = Number(node.attrs[width]) || null
+    const curH = Number(node.attrs[height]) || null
     const pixel = (value: number) => Math.max(1, Math.round(value))
     if (wantW && wantH) {
-      attrs.imageWidthPx = pixel(wantW)
-      attrs.imageHeightPx = pixel(wantH)
+      attrs[width] = pixel(wantW)
+      attrs[height] = pixel(wantH)
     } else if (wantW && curW && curH) {
-      attrs.imageWidthPx = pixel(wantW)
-      attrs.imageHeightPx = pixel((wantW * curH) / curW)
+      attrs[width] = pixel(wantW)
+      attrs[height] = pixel((wantW * curH) / curW)
     } else if (wantH && curW && curH) {
-      attrs.imageHeightPx = pixel(wantH)
-      attrs.imageWidthPx = pixel((wantH * curW) / curH)
+      attrs[height] = pixel(wantH)
+      attrs[width] = pixel((wantH * curW) / curH)
     }
-    // save-side patching needs both dimensions; a lone dimension with unknown
-    // original size cannot be scaled and is skipped
-    if (applyPictureAttrs(tr, b.pos, b.node, attrs)) changed++
+    if (applyPictureAttrs(tr, pos, node, attrs) || paragraphChanged) changed++
   }
   return { op: 'setImageProperties', matched: matched.length, changed, skippedProtected: 0 }
 }
 
 function runPictureLayout(op: Op, { tr }: RunEnv): OpResult {
-  const pos = targetOf(op).range!.from // the exact image target was validated and mapped
+  const pos = targetOf(op).range!.from
   const node = tr.doc.nodeAt(pos)!
+  const inline = node.type.name === 'docInlineImage'
   let attrs: Record<string, unknown>
   let detail: string
   if (op.op === 'setImageWrap') {
-    attrs = standalonePictureWrapPatch(op.wrap as string | null)
+    const wrap = op.wrap as string | null
+    const $image = tr.doc.resolve(pos)
+    const float =
+      inline && wrap && $image.depth === 1 ? standaloneFloatOf($image.parent) : undefined
+    const paragraph = !inline && !wrap ? inlineParagraphOf(node) : undefined
+    if (float || paragraph) {
+      if (float) {
+        const placed = float.type.create({ ...float.attrs, imageWrap: wrap })
+        replacePictureRepresentation(tr, $image.before(), $image.after(), placed)
+      } else if (paragraph) replacePictureRepresentation(tr, pos, pos + node.nodeSize, paragraph)
+      return {
+        op: op.op,
+        matched: 1,
+        changed: 1,
+        skippedProtected: 0,
+        detail: String(wrap ?? 'inline'),
+      }
+    }
+    attrs = inline
+      ? runPictureWrapPatch(node.attrs.wrap, op.wrap as string | null)
+      : standalonePictureWrapPatch(op.wrap as string | null)
     detail = String(op.wrap ?? 'inline')
   } else {
-    if (!node.attrs.imageWrap)
+    if (!(inline ? node.attrs.wrap : node.attrs.imageWrap))
       throw new Error('Positioning requires a floating image. Set its wrap first if allowed.')
-    attrs = standalonePictureOffsetPatch(
-      Math.round(Number(op.xPx) * EMU_PER_PX),
-      Math.round(Number(op.yPx) * EMU_PER_PX),
-    )
+    const x = Math.round(Number(op.xPx) * EMU_PER_PX)
+    const y = Math.round(Number(op.yPx) * EMU_PER_PX)
+    attrs = inline
+      ? { offsetXEmu: x, offsetYEmu: y, posH: null, posV: null, lineCenterV: false }
+      : standalonePictureOffsetPatch(x, y)
     if (op.relativeTo !== undefined) {
       const basis = op.relativeTo === 'paragraph' ? null : op.relativeTo
-      attrs.imageRelH = basis
-      attrs.imageRelV = basis
+      attrs[inline ? 'relH' : 'imageRelH'] = basis
+      attrs[inline ? 'relV' : 'imageRelV'] = basis
     }
     detail = `${String(op.xPx)}, ${String(op.yPx)} px (${String(op.relativeTo ?? 'current bases')})`
   }
@@ -1808,7 +1882,7 @@ export function executeOps(editor: Editor, ops: unknown, ctx: OpContext = {}): E
         const target = op.target.engine
         const imageTarget = target.kind === 'image'
         if (imageTarget && (!IMAGE_TARGET_OPS.includes(op.op) || target.address || target.cell))
-          throw new Error('Image targets support standalone image layout operations only.')
+          throw new Error('Image targets support image layout operations only.')
         if ((target.cell || target.kind === 'cell') && op.op !== 'setTableCellText')
           throw new Error(
             'Cell targets support setTableCellText only; query a block target for structural operations.',
@@ -1838,28 +1912,20 @@ export function executeOps(editor: Editor, ops: unknown, ctx: OpContext = {}): E
           range.to !== range.from + original.nodeSize
         )
           throw new Error('Engine target type or extent does not match the document')
-        if (
-          imageTarget &&
-          (tr.before.resolve(range.from).depth !== 0 || !canEditStandalonePicture(original))
-        )
-          throw new Error('Only editable standalone images support this operation.')
-        const from = tr.mapping.mapResult(range.from, 1)
-        const to = tr.mapping.mapResult(range.to, -1)
-        if (from.deletedAcross || to.deletedAcross || from.pos >= to.pos)
-          throw new Error('Engine target was removed by an earlier operation')
-        const current = tr.doc.nodeAt(from.pos)
+        if (imageTarget && !canEditBodyPicture(original, tr.before.resolve(range.from).depth))
+          throw new Error('Only editable body pictures support this operation.')
+        const mapped = mapPictureRange(tr, range, original.type.name, imageTarget)
+        if (!mapped) throw new Error('Engine target was removed by an earlier operation')
+        const current = tr.doc.nodeAt(mapped.from)
         if (
           !current ||
-          current.type.name !== target.expectedType ||
-          current.nodeSize !== to.pos - from.pos
+          current.type.name !== mapped.type ||
+          current.nodeSize !== mapped.to - mapped.from
         )
           throw new Error('Engine target no longer resolves to its expected object')
-        if (
-          imageTarget &&
-          (tr.doc.resolve(from.pos).depth !== 0 || !canEditStandalonePicture(current))
-        )
-          throw new Error('The image target is no longer an editable standalone image.')
-        resolved = { ...op, target: { ...op.target, range: { from: from.pos, to: to.pos } } }
+        if (imageTarget && !canEditBodyPicture(current, tr.doc.resolve(mapped.from).depth))
+          throw new Error('The image target is no longer an editable body picture.')
+        resolved = { ...op, target: { ...op.target, range: { from: mapped.from, to: mapped.to } } }
         if (target.cell) {
           const originalMap = TableMap.get(original)
           const { row, col } = target.cell
@@ -1896,7 +1962,7 @@ export function executeOps(editor: Editor, ops: unknown, ctx: OpContext = {}): E
                 )
           const mappedOwner = tr.mapping.mapResult(range.from + 1 + owner, 1)
           const currentMap = TableMap.get(current)
-          const relative = mappedOwner.pos - from.pos - 1
+          const relative = mappedOwner.pos - mapped.from - 1
           if (mappedOwner.deleted || !currentMap.map.includes(relative))
             throw new Error('The targeted physical cell was removed by an earlier operation')
           const rect = currentMap.findCell(relative)
@@ -1919,34 +1985,43 @@ export function executeOps(editor: Editor, ops: unknown, ctx: OpContext = {}): E
       const result = def.apply(resolved, { tr, schema, sel, ctx, editor })
       if (ctx.source !== 'ui') {
         const after = inventoryStructures(tr.doc)
-        const mapping = tr.mapping.slice(stepStart)
         const removed =
           op.op === 'moveBlocks'
             ? []
             : structures.filter((item) => {
-                const from = mapping.mapResult(item.from, 1)
-                const to = mapping.mapResult(item.to, -1)
+                const mapped = mapPictureRange(
+                  tr,
+                  item,
+                  '',
+                  item.kind === 'image' || item.kind === 'protected',
+                  stepStart,
+                )
                 return (
-                  from.deletedAcross ||
-                  to.deletedAcross ||
+                  !mapped ||
                   !after.some(
                     (next) =>
-                      next.kind === item.kind && next.from === from.pos && next.to === to.pos,
+                      next.kind === mappedPictureKind(item.kind, mapped.type) &&
+                      next.from === mapped.from &&
+                      next.to === mapped.to,
                   )
                 )
               })
         const actual = removed.map((item) => item.id).sort()
-        const sourceMap = tr.mapping.slice(0, stepStart)
         const toSource = (item: (typeof structures)[number]) =>
           sourceStructures.find((source) => {
-            const from = sourceMap.mapResult(source.from, 1)
-            const to = sourceMap.mapResult(source.to, -1)
+            const mapped = mapPictureRange(
+              tr,
+              source,
+              '',
+              source.kind === 'image' || source.kind === 'protected',
+              0,
+              stepStart,
+            )
             return (
-              !from.deletedAcross &&
-              !to.deletedAcross &&
-              source.kind === item.kind &&
-              from.pos === item.from &&
-              to.pos === item.to
+              mapped &&
+              mappedPictureKind(source.kind, mapped.type) === item.kind &&
+              mapped.from === item.from &&
+              mapped.to === item.to
             )
           })
         const sourceRemoved = removed.map(toSource)

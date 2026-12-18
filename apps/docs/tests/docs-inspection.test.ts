@@ -1,5 +1,6 @@
-import { afterEach, expect, it } from 'vitest'
+import { afterEach, expect, it, vi } from 'vitest'
 import { Editor } from '@tiptap/core'
+import { mountDocumentPresentation } from '../src/renderer/editor/document-presentation'
 import { editorExtensions } from '../src/renderer/editor/extensions'
 import { createDocsInspection } from '../src/renderer/sdk/inspection'
 
@@ -60,4 +61,30 @@ it('refuses old references after editing, undo and document replacement', () => 
   expect(() => api.locate(next.matches[0])).toThrow(/stale/i)
   api.dispose()
   expect(() => api.find('same')).toThrow(/disposed/i)
+})
+
+it('routes a checked text selection through the mounted paginated presentation', () => {
+  const { api, editor } = fixture()
+  const match = api.find('same').matches[2]
+  const revealSelection = vi.fn()
+  const release = mountDocumentPresentation(editor, {
+    dom: editor.view.dom,
+    editorView: {},
+    revealSelection,
+    focus: vi.fn(),
+  })
+  try {
+    api.locate(match, { focus: true })
+    expect(revealSelection).toHaveBeenCalledWith(
+      expect.objectContaining({ from: match.from, to: match.to }),
+      true,
+    )
+    api.locate(match)
+    expect(revealSelection).toHaveBeenLastCalledWith(
+      expect.objectContaining({ from: match.from, to: match.to }),
+      false,
+    )
+  } finally {
+    release()
+  }
 })

@@ -1,5 +1,7 @@
-import { describe, expect, it } from 'vitest'
-import { measureBlocks } from '../src/renderer/pagination'
+import { describe, expect, it, vi } from 'vitest'
+import { computeSectionedSlicesF2, measureBlocks } from '../src/renderer/pagination'
+import { prepareLineSampling } from '../src/renderer/pagination-lines'
+import type { BlockBox } from '../src/renderer/pagination-types'
 
 const rectOf = (top: number, height: number, width = 100) =>
   ({
@@ -25,6 +27,98 @@ function flowOf(specs: Array<{ top: number; height: number; inner: string; tag?:
   }
   return pm
 }
+
+describe('line sampling after a measurement window is released', () => {
+  it('retains the atomic wrapper, image and applied clip gates', () => {
+    const pm = flowOf([
+      { top: 0, height: 300, inner: 'shape' },
+      { top: 300, height: 300, inner: 'band' },
+      { top: 600, height: 100, inner: 'image' },
+      { top: 700, height: 100, inner: 'clipped' },
+    ])
+    pm.children[0].classList.add('doc-protected-textboxes')
+    pm.children[1].classList.add('img-wrap-band')
+    pm.children[2].classList.add('doc-protected-image')
+    pm.children[3].setAttribute('data-oversize-clip', '100')
+    const { blocks } = measureBlocks(pm, 0, 1)
+    for (const block of blocks) delete block.el
+    const geoms = [{ contentHeight: 150, forceBreak: false }]
+    const requested = new Set(blocks)
+    const sampling = prepareLineSampling(blocks, geoms, undefined, requested)
+    expect(sampling.candidateIndexes()).toEqual([2, 3])
+    blocks[2].lineLeadPx = 0
+    expect(sampling.candidateIndexes()).toEqual([3])
+  })
+
+  it('honors first-page capacity and skips sampled and virtual blocks', () => {
+    const blocks: BlockBox[] = [
+      { sourceKind: 'body', top: 10, height: 60 },
+      { sourceKind: 'body', top: 70, height: 60, lineBoxes: [{ offsetInBlock: 0, height: 60 }] },
+      { top: 130, height: 201 },
+      { sourceKind: 'body', top: 331, height: 60 },
+    ]
+    const geoms = [{ contentHeight: 200, firstContentHeight: 50, forceBreak: false }]
+    const slices = [
+      { start: 0, end: 150, section: 0 },
+      { start: 150, end: 391, section: 0 },
+    ]
+    expect(prepareLineSampling(blocks, geoms, slices).candidateIndexes()).toEqual([0])
+  })
+
+  it('samples only the mounted target of a keepNext chain', () => {
+    const table = () => {
+      const el = document.createElement('table')
+      el.insertRow().insertCell()
+      return el
+    }
+    const blocks: BlockBox[] = [
+      { sourceKind: 'body', top: 0, height: 20, keepNext: true },
+      { sourceKind: 'table', top: 20, height: 40, el: table() },
+      { sourceKind: 'table', top: 60, height: 40, hasCellBreak: true, el: table() },
+    ]
+    const geoms = [{ contentHeight: 200, forceBreak: false }]
+    const sampling = prepareLineSampling(blocks, geoms)
+    expect(sampling.candidateIndexes()).toEqual([1, 2])
+    expect(sampling.fill(1, undefined, new Set([1]))).toBe(true)
+    expect(blocks[1].tableRows).toHaveLength(1)
+    expect(blocks[2].tableRows).toBeUndefined()
+  })
+
+  it('uses the same mixed-column boundaries in separately mounted batches', () => {
+    const blocks: BlockBox[] = Array.from({ length: 6 }, (_, i) => ({
+      sourceKind: 'table',
+      top: i * 40,
+      height: 40,
+      section: i < 5 ? 0 : 1,
+    }))
+    const geoms = [
+      { contentHeight: 200, forceBreak: false, cols: 2 },
+      { contentHeight: 200, forceBreak: false },
+    ]
+    const slices = computeSectionedSlicesF2(blocks, geoms, 240)
+    expect(slices[0].regions?.map((r) => r.columns.length)).toEqual([2, 1])
+    const targets = slices[0].regions!.map((r) =>
+      blocks.findIndex((b) => b.top === r.columns.at(-1)!.start),
+    )
+    const sampling = prepareLineSampling(blocks, geoms, slices)
+    const revisit = vi.spyOn(slices, 'forEach')
+    try {
+      expect(sampling.candidateIndexes()).toEqual(targets)
+      for (const index of targets) {
+        const table = document.createElement('table')
+        table.insertRow().insertCell()
+        blocks[index].el = table
+        expect(sampling.fill(1, undefined, new Set([index]))).toBe(true)
+        expect(blocks[index].tableRows).toHaveLength(1)
+        delete blocks[index].el
+      }
+      expect(sampling.candidateIndexes()).toEqual([])
+      expect(revisit).not.toHaveBeenCalled()
+    } finally {
+      revisit.mockRestore()
+    }
+  })
+})
 
 describe('measureBlocks — whole-flow break scan (genoffice#526 bucketing)', () => {
   it('a page-type break in a body paragraph forces the next block to a new page', () => {

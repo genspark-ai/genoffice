@@ -242,6 +242,51 @@ function recordNativeArrow(view: EditorView, dir: -1 | 1, extend: boolean): void
   }
 }
 
+/** A horizontal move over an authored page turn is a document boundary, not a gap widget. */
+export function authoredPageBreakMove(selection: Selection, direction: -1 | 1, extend: boolean) {
+  if (!(selection instanceof TextSelection) || (!extend && !selection.empty)) return
+  const head = selection.$head
+  if (head.depth !== 1 || !head.parent.isTextblock) return
+  const adjacent = head.doc.maybeChild(head.index(0) + direction)
+  if (!adjacent?.isTextblock) return
+  let position: number
+  if (direction === 1) {
+    if (head.parentOffset !== head.parent.content.size || !adjacent.attrs.pageBreakBefore) return
+    position = head.after(1) + 1
+  } else {
+    if (head.parentOffset !== 0 || !head.parent.attrs.pageBreakBefore) return
+    position = head.before(1) - 1
+  }
+  return TextSelection.create(head.doc, extend ? selection.anchor : position, position)
+}
+
+function crossAuthoredPageBreak(view: EditorView, event: KeyboardEvent) {
+  const { state } = view
+  if (view.dom.closest('[data-model-viewport]')) return false
+  if (state.selection.$head.depth !== 1 || event.isComposing || view.composing) return false
+  const forward = authoredPageBreakMove(state.selection, 1, event.shiftKey)
+  const backward = authoredPageBreakMove(state.selection, -1, event.shiftKey)
+  if (!forward && !backward) return false
+  const block = view.nodeDOM(state.selection.$head.before(1))
+  if (!(block instanceof HTMLElement)) return false
+  const style = getComputedStyle(block)
+  if (style.writingMode.startsWith('vertical') || style.writingMode.startsWith('sideways'))
+    return false
+  const next = (event.key === 'ArrowRight') !== (style.direction === 'rtl') ? forward : backward
+  if (!next) return false
+  view.dispatch(state.tr.setSelection(next).scrollIntoView())
+  // A native view mounted from a bounded page can have the right selection
+  // before its DOM observer has attached it to the scrolling container.
+  const pane = scrollableAncestor(view.dom)
+  if (pane) {
+    const bounds = pane.getBoundingClientRect()
+    const caret = view.coordsAtPos(next.head, 1)
+    if (caret.top < bounds.top || caret.bottom > bounds.bottom)
+      pane.scrollTop += (caret.top + caret.bottom - bounds.top - bounds.bottom) / 2
+  }
+  return true
+}
+
 export const PageGapNavExtension = Extension.create({
   name: 'pageGapArrowNav',
 
@@ -251,8 +296,10 @@ export const PageGapNavExtension = Extension.create({
         key,
         props: {
           handleKeyDown(view, event) {
-            if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return false
             if (event.altKey || event.ctrlKey || event.metaKey) return false
+            if (event.key === 'ArrowRight' || event.key === 'ArrowLeft')
+              return crossAuthoredPageBreak(view, event)
+            if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return false
             const dir = event.key === 'ArrowDown' ? 1 : -1
             const handled = crossPageGap(view, dir, event.shiftKey)
             if (handled) nativeArrow = null

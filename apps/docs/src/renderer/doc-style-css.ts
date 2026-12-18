@@ -1,3 +1,5 @@
+import blankGridFont from './fonts/GenOfficePUABlank.woff2?inline'
+import blankGridFontUrl from './fonts/GenOfficePUABlank.woff2?no-inline'
 import {
   paraCsFormat,
   readSections,
@@ -224,52 +226,6 @@ export function docAutospaceOff(parsed: ParsedDocFull): boolean {
   return isBundledFont(declared) || !isFontAvailable(declared)
 }
 
-/**
- * src of the bundled blank PUA face (fonts.css, build-hashed URL), read from the
- * loaded stylesheet so dev and packaged builds resolve the same file. The
- * typed-grid strut alias reuses this glyphless font under metric overrides.
- * Null (and re-probed) until the sheet is present (tests/jsdom stay null).
- */
-let blankSrcCache: string | null = null
-function blankFontFaceSrc(): string | null {
-  if (blankSrcCache != null) return blankSrcCache
-  try {
-    for (const sheet of Array.from(document.styleSheets)) {
-      let cssRules: CSSRuleList
-      try {
-        cssRules = sheet.cssRules
-      } catch {
-        continue // cross-origin sheet
-      }
-      for (const rule of Array.from(cssRules)) {
-        const ff = rule as CSSFontFaceRule
-        if (
-          rule.type === CSSRule.FONT_FACE_RULE &&
-          ff.style.getPropertyValue('font-family').includes('GenOffice PUA Blank')
-        ) {
-          blankSrcCache = ff.style.getPropertyValue('src') || null
-        }
-      }
-    }
-  } catch {
-    blankSrcCache = null
-  }
-  if (blankSrcCache == null) {
-    // jsdom drops @font-face rules from the CSSOM: scan raw <style> text
-    try {
-      for (const el of Array.from(document.querySelectorAll('style'))) {
-        const m = /@font-face\s*{[^}]*GenOffice PUA Blank[^}]*?src:\s*([^;}]+)/.exec(
-          el.textContent ?? '',
-        )
-        if (m) blankSrcCache = m[1].trim()
-      }
-    } catch {
-      blankSrcCache = null
-    }
-  }
-  return blankSrcCache
-}
-
 /** the w:default="1" paragraph style's display (Word's baseline for un-styled paragraphs) */
 export function defaultParaDisplay(parsed: ParsedDocFull): StyleDisplay | undefined {
   for (const info of parsed.styles.values()) {
@@ -411,6 +367,7 @@ export function docStyleCss(parsed: ParsedDocFull): string {
   const SB = spaceBeforeProp(additive)
   const autoPt = autoSpacingPt(additive)
   const listGroups = listGroupSelectors(parsed)
+  const styledListItems = { before: [] as string[], after: [] as string[] }
   const liCollapse = (item: string, side: 'before' | 'after', important = ''): void => {
     for (const g of listGroups) {
       rules.push(
@@ -576,8 +533,9 @@ export function docStyleCss(parsed: ParsedDocFull): string {
       base.eastAsia && baseLatin !== base.eastAsia
         ? cssDualFontFamily(baseLatin, base.eastAsia)
         : cssFontFamily(base.eastAsia ?? baseLatin)
-    decls.push(`font-family:${baseFamily}`, ...fontBoxCss(baseFamily))
-    if (base.eastAsia) decls.push(`--doc-east-asian-font:${cssFontFamily(base.eastAsia)}`)
+    const baseFonts = [`font-family:${baseFamily}`, ...fontBoxCss(baseFamily)]
+    if (base.eastAsia) baseFonts.push(`--doc-east-asian-font:${cssFontFamily(base.eastAsia)}`)
+    decls.push(...baseFonts)
     // Mixed declared/inherited-font paragraphs under a typed grid (blockAttrs
     // .doc-grid-strut): Chromium's line box unions the strut's and every inline
     // box's half-leading geometry, so a Latin-primary strut under EA-primary
@@ -607,12 +565,14 @@ export function docStyleCss(parsed: ParsedDocFull): string {
     const eaFace = aliasFace ? baseEa : eaFaceForGridStrut(textCtx)
     if (eaFace && (typedGrid || aliasFace || standIn)) {
       const metrics = fontChainMetricsPct(cssFontFamily(eaFace))
-      const blankSrc = metrics ? blankFontFaceSrc() : null
-      if (metrics && blankSrc) {
+      if (metrics) {
         gridStrut = true
         eaStrut = !!aliasFace || standIn
         rules.push(
-          `@font-face { font-family:'GenOffice Grid Strut'; src:${blankSrc}; ` +
+          // The 312-byte glyphless strut is part of the geometry. Inline it
+          // to avoid a late fetch, with a URL for hosts that forbid data fonts.
+          `@font-face { font-family:'GenOffice Grid Strut'; ` +
+            `src:url("${blankGridFont}") format('woff2'),url("${blankGridFontUrl}") format('woff2'); ` +
             `ascent-override:${metrics.ascentPct}%; descent-override:${metrics.descentPct}%; ` +
             `line-gap-override:0% }`,
         )
@@ -666,6 +626,22 @@ export function docStyleCss(parsed: ParsedDocFull): string {
       stripVars.push(`--doc-line-mult:${docMult}`)
     }
     rules.push(`.page-wrap { ${stripVars.join(';')} }`)
+    // A page break can sit inside a styled body run or table. The header/footer
+    // is a separate Word story and starts from the document's own typography.
+    const stripType = [
+      ...baseFonts,
+      ...stripVars,
+      `--doc-grid-strut-tail:${baseFamily}`,
+      `--doc-latin-chain:${docLatinChainCss(baseLatin)}`,
+      `font-weight:${(normal?.bold ?? dd?.bold) ? 600 : 400}`,
+      `font-style:${(normal?.italic ?? dd?.italic) ? 'italic' : 'normal'}`,
+      `letter-spacing:${normal?.charSpacingTwips ? `${normal.charSpacingTwips / 20}pt` : 'normal'}`,
+      `text-transform:${normal?.caps === 'all' ? 'uppercase' : 'none'}`,
+      `font-variant-caps:${normal?.caps === 'small' ? 'small-caps' : 'normal'}`,
+      `line-height:${lh ?? cssGridLineBase()}`,
+    ]
+    if (!docMult) stripType.push('--doc-line-mult:1')
+    rules.push(`.page-hf, .doc-page .page-gap-hf { ${stripType.join(';')} }`)
     const docLeadTop = cssLeadTop(lhSrc?.lineRule, lhSrc?.lineRawTwips, lhSrc?.lineSpacing)
     if (docLeadTop && docLeadTop !== 'initial') decls.push(`--doc-lead-top:${docLeadTop}`)
     const docCap = cssExactLineCap(lhSrc?.lineRule, lhSrc?.lineRawTwips)
@@ -835,18 +811,33 @@ export function docStyleCss(parsed: ParsedDocFull): string {
     // w:tblLook opts a table out of its style's bands / header row (data-tbl-* set
     // from tblLook); band1 = first data row after the header, or row 1 without one
     const banded = `${sel}:not([data-tbl-nohband])`
-    const bandRules = (fill: string, withHeader: string, noHeader: string) => {
+    const bandRules = (
+      fill: string,
+      withHeader: string,
+      noHeader: string,
+      sourceWithHeader: 'odd' | 'even',
+      sourceNoHeader: 'odd' | 'even',
+    ) => {
       const bandSel = [
-        `${banded}:not([data-tbl-nofirstrow]) ${withHeader} td`,
-        `${banded}[data-tbl-nofirstrow] ${noHeader} td`,
+        `${banded}:not([data-tbl-nofirstrow]) ${withHeader}:where(:not([data-table-source-row])) td`,
+        `${banded}[data-tbl-nofirstrow] ${noHeader}:where(:not([data-table-source-row])) td`,
+        `${banded}:not([data-tbl-nofirstrow]) tr[data-table-source-row="${sourceWithHeader}"] td`,
+        `${banded}[data-tbl-nofirstrow] tr[data-table-source-row="${sourceNoHeader}"] td`,
       ].join(', ')
       rules.push(`${bandSel} { background:#${fill} }`)
       darkTwin(bandSel, [`background:${darkPageColor(fill)}`])
       autoInk(bandSel, fill, tableDark)
     }
-    if (t.band1Fill) bandRules(t.band1Fill, 'tr:nth-child(even)', 'tr:nth-child(odd)')
+    if (t.band1Fill)
+      bandRules(t.band1Fill, 'tr:nth-child(even)', 'tr:nth-child(odd)', 'odd', 'even')
     if (t.band2Fill) {
-      bandRules(t.band2Fill, 'tr:nth-child(odd):not(:first-child)', 'tr:nth-child(even)')
+      bandRules(
+        t.band2Fill,
+        'tr:nth-child(odd):not(:first-child)',
+        'tr:nth-child(even)',
+        'even',
+        'odd',
+      )
     }
     if (t.firstRow) {
       const decls: string[] = []
@@ -872,9 +863,14 @@ export function docStyleCss(parsed: ParsedDocFull): string {
       else if (t.firstRow.caps === 'small') decls.push('font-variant-caps:small-caps')
       // Word extends header-row formatting over the leading w:tblHeader rows;
       // kept as a comma list because the ink helpers split on ','
-      const headerTr = 'tr[data-repeat-header="1"]:not(tr:not([data-repeat-header="1"]) ~ tr)'
+      const headerTr =
+        'tr[data-repeat-header="1"]:where(:not([data-table-source-row])):not(tr:not([data-repeat-header="1"]) ~ tr)'
       const headed = `${sel}:not([data-tbl-nofirstrow])`
-      const firstRowSel = [`${headed} tr:first-child`, `${headed} ${headerTr}`]
+      const firstRowSel = [
+        `${headed} tr:first-child:where(:not([data-table-source-row]))`,
+        `${headed} ${headerTr}`,
+        `${headed} tr[data-table-source-header]`,
+      ]
         .flatMap((tr) => [`${tr} td`, `${tr} th`])
         .join(', ')
       if (decls.length > 0) rules.push(`${firstRowSel} { ${decls.join(';')} }`)
@@ -1109,11 +1105,11 @@ export function docStyleCss(parsed: ParsedDocFull): string {
     if (d.spaceAfterAuto || d.spaceBeforeAuto) {
       const sa = `[data-style="${CSS.escape(info.styleId)}"]`
       if (d.spaceAfterAuto) {
-        liCollapse(sa, 'after')
+        styledListItems.after.push(sa)
         rules.push(`${CELL_BLOCK}${sa}${CELL_LAST} { margin-bottom:0 }`)
       }
       if (d.spaceBeforeAuto) {
-        liCollapse(sa, 'before')
+        styledListItems.before.push(sa)
         rules.push(`${docFirstBlockSel(sa)} { ${SB}:0 }`)
         rules.push(`${CELL_BLOCK}${sa}${CELL_FIRST} { ${SB}:0 }`)
       }
@@ -1201,6 +1197,31 @@ export function docStyleCss(parsed: ParsedDocFull): string {
           `${rowClosing(':is(p, .doc-li):not([data-style], .ctx-sp-off)')} { margin-bottom:0 !important }`,
         )
       }
+    }
+  }
+  // Match the list item before inspecting either set of alternatives. Keep
+  // adjacent and across-widget rules separate to preserve their specificity.
+  for (const side of ['before', 'after'] as const) {
+    const items = styledListItems[side]
+    if (items.length === 0) continue
+    if (items.length === 1) {
+      liCollapse(items[0], side)
+      continue
+    }
+    const property = side === 'before' ? SB : 'margin-bottom'
+    for (const widget of [false, true]) {
+      const adjacency = listGroups.map((group) => {
+        const member = `.doc-li${group}`
+        if (side === 'before') {
+          const target = group || '*'
+          return widget ? acrossWidget(member, target) : `${member} + ${target}`
+        }
+        const next = widget ? acrossWidget('', member) : `+ ${member}`
+        return `${group}:has(${next})`
+      })
+      rules.push(
+        `.doc-page .doc-li:is(${adjacency.join(',')}):is(${items.join(',')}) { ${property}:0 }`,
+      )
     }
   }
   // .doc-cs gate: an rtl run reads the Cs size of its chain (w:szCs, paraCsFormat),

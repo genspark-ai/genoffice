@@ -1,7 +1,7 @@
 /**
- * Dragging a column border previews the new grid while the mouse is still
- * down: the dragged cell widens and the text reflows before mouseup, for
- * tables with and without a saved tblGrid (genoffice#1156).
+ * Dragging a column border previews the guide while the mouse is still
+ * down and applies the grid on release, for tables with or without a saved
+ * tblGrid (genoffice#1156).
  */
 import { test, expect } from '@playwright/test'
 import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
@@ -45,7 +45,7 @@ async function docx(): Promise<Buffer> {
   return zip.generateAsync({ type: 'nodebuffer' })
 }
 
-test('column border drag previews the width before mouseup', async () => {
+test('column border drag leaves the grid in place until mouseup', async () => {
   test.setTimeout(150_000)
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'genoffice-e2e-col-resize-')))
   const docPath = join(dir, 'tables.docx')
@@ -68,6 +68,9 @@ test('column border drag previews the width before mouseup', async () => {
           const t = document.querySelectorAll('.doc-page table.doc-table')[i] as HTMLTableElement
           return Math.round(t.rows[0].cells[0].getBoundingClientRect().width)
         }, idx)
+      const canvas = page.locator('[data-model-viewport]')
+      if (await canvas.count()) await expect(canvas).toHaveAttribute('aria-busy', 'false')
+      await tables.nth(idx).locator('tr').first().locator('td').first().scrollIntoViewIfNeeded()
       const before = await firstCellWidth()
       const cell = await tables.nth(idx).locator('tr').first().locator('td').first().boundingBox()
       if (!cell) throw new Error('no first cell')
@@ -80,10 +83,12 @@ test('column border drag previews the width before mouseup', async () => {
         await page.mouse.move(x + step * 10, y)
         await page.waitForTimeout(30)
       }
-      await expect.poll(firstCellWidth, { timeout: 3_000 }).toBeGreaterThan(before + 40)
+      const guide = page.locator('.doc-drag-guide[data-kind=column]')
+      await expect(guide).toHaveCSS('border-left-style', 'dashed')
+      expect(await firstCellWidth()).toBe(before)
       await page.mouse.up()
-      await page.waitForTimeout(300)
-      expect(await firstCellWidth()).toBeGreaterThan(before + 20)
+      await expect(guide).toHaveCount(0)
+      await expect.poll(firstCellWidth).toBeGreaterThan(before + 20)
     }
   } finally {
     await closeAndSaveVideo(launched)

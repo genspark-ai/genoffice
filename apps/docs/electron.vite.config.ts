@@ -35,15 +35,41 @@ export default defineConfig({
       }),
     ],
     resolve: { alias: localAlias },
+    build: {
+      rollupOptions: {
+        input: {
+          index: resolve(__dirname, 'src/main/index.ts'),
+          'docs-output-pdf-worker': resolve(__dirname, 'src/main/output-pdf-worker.ts'),
+        },
+      },
+    },
   },
   preload: {
     // Sandboxed preload scripts cannot require arbitrary npm packages at
     // runtime, so the drop-open bridge must be bundled, not externalized.
     plugins: [externalizeDepsPlugin({ exclude: ['@genoffice/electron-utils'] })],
+    build: {
+      rollupOptions: {
+        input: {
+          index: resolve(__dirname, 'src/preload/index.ts'),
+          layout: resolve(__dirname, 'src/preload/layout.ts'),
+          'image-raster': resolve(__dirname, 'src/preload/image-raster.ts'),
+        },
+      },
+    },
   },
   renderer: {
     plugins: [react()],
     resolve: { alias: localAlias },
+    build: {
+      rollupOptions: {
+        input: {
+          index: resolve(__dirname, 'src/renderer/index.html'),
+          layout: resolve(__dirname, 'src/renderer/layout.html'),
+          'image-raster': resolve(__dirname, 'src/renderer/image-raster.html'),
+        },
+      },
+    },
     server: {
       // Overridable so multiple genoffice dev instances can coexist (default 5173).
       port: Number(process.env.DOCS_DEV_PORT) || 5173,

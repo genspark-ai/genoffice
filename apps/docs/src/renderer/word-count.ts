@@ -7,7 +7,7 @@
  * Asian-character figure.
  */
 
-import type { Node as ProseMirrorNode } from '@tiptap/pm/model'
+import type { Fragment, Node as ProseMirrorNode } from '@tiptap/pm/model'
 import type { Selection } from '@tiptap/pm/state'
 
 // Han (incl. radicals/compat/ext-B+), kana, hangul, bopomofo, CJK symbols
@@ -60,6 +60,27 @@ export function selectedWordCount(doc: ProseMirrorNode, selection: Selection): n
 export function documentTextForWordCount(doc: ProseMirrorNode): string {
   // ProseMirror textContent skips Tiptap renderText serializers on atomic leaves.
   return doc.textBetween(0, doc.content.size, ' ', leafTextForWordCount)
+}
+
+const fragmentWordCounts = new WeakMap<Fragment, number>()
+
+export function documentWordCount(node: ProseMirrorNode): number {
+  if (node.isLeaf) return countWords(node.text ?? leafTextForWordCount(node))
+  const cached = fragmentWordCounts.get(node.content)
+  if (cached !== undefined) return cached
+  let count = 0
+  if (node.inlineContent) {
+    // Adjacent inline nodes can contribute to the same word.
+    count = countWords(documentTextForWordCount(node))
+  } else {
+    // textBetween separates contributing block leaves and textblocks by spaces.
+    // Reuse unchanged fragments, including cells under an edited table.
+    node.forEach((child) => {
+      count += documentWordCount(child)
+    })
+  }
+  fragmentWordCounts.set(node.content, count)
+  return count
 }
 
 /**

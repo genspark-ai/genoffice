@@ -9,11 +9,22 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import JSZip from 'jszip'
 import { XMLParser } from 'fast-xml-parser'
+import { buildShapeParagraphXml } from '../packages/docx-engine/src/generate'
+import { GROUPED_DRAWING } from '../packages/docx-engine/tests/helpers/grouped-drawing'
 import type { DocsEditorHandle } from '../apps/docs/src/renderer/embedded'
-import type { DocsQueryResult } from '../apps/docs/src/shared/document-query'
+import type { DocsImagePageRect, DocsQueryResult } from '../apps/docs/src/shared/document-query'
 import type { DocsOperationResult } from '../apps/docs/src/shared/operation-result'
+import { renderedDocsPageSelector } from './helpers'
 import { launchSdkTestHost, sdkHostIsElectron, type SdkTestHost } from './sdk-host'
-import { buildDocx, IMAGE_PARAGRAPH_XML } from '../packages/docx-engine/tests/helpers/build-docx'
+import {
+  buildDocx,
+  buildLaterPagePicturesDocx,
+  CHART_PARAGRAPH_XML,
+  CHART_PART_XML,
+  CHART_RELS,
+  IMAGE_PARAGRAPH_XML,
+  MATH_PARAGRAPH_XML,
+} from '../packages/docx-engine/tests/helpers/build-docx'
 import type { createDocsHttpMcpServer } from '../apps/docs/src/services'
 
 type FixtureWindow = Window & {
@@ -26,9 +37,21 @@ async function withHostedDocument(
   original: Buffer,
   run: (page: Page) => Promise<void>,
   autoSave = false,
-  { intervalMs = 60_000, onBlur = true }: { intervalMs?: number; onBlur?: boolean } = {},
+  {
+    intervalMs = 60_000,
+    onBlur = true,
+    bounded = false,
+    beforeNavigate,
+  }: {
+    intervalMs?: number
+    onBlur?: boolean
+    bounded?: boolean
+    beforeNavigate?: (page: Page) => Promise<void>
+  } = {},
 ) {
-  const root = resolve(__dirname, '../apps/docs/out/embedded')
+  const root = resolve(
+    process.env.FORAOFFICE_DRAG_SDK_DIR ?? resolve(__dirname, '../apps/docs/out/embedded'),
+  )
   const savePath = test.info().outputPath('hosted-saved.docx')
   const server = createServer(async (request, response) => {
     const path = new URL(request.url ?? '/', 'http://localhost').pathname
@@ -47,6 +70,7 @@ async function withHostedDocument(
           if(name==='confirmDocumentReplace')return async()=>true;
           return async()=>defaults[name];
         }});
+        if (${bounded}) sessionStorage.setItem('foraoffice.docs.modelViewport','1');
         window.fixture={saved:[],saves:0,savePath:${JSON.stringify(savePath)}};
         const host=createExternalDocsHost('${sdkHostIsElectron ? 'electron' : 'browser'}',services);
         const initial=Uint8Array.from(atob('${original.toString('base64')}'),c=>c.charCodeAt(0));
@@ -107,6 +131,7 @@ async function withHostedDocument(
     )
     const errors: string[] = []
     page.on('pageerror', (error) => errors.push(error.message))
+    await beforeNavigate?.(page)
     await page.goto(`http://127.0.0.1:${address.port}/`)
     await page.waitForFunction(() => (window as unknown as FixtureWindow).ready)
     await run(page)
@@ -116,6 +141,88 @@ async function withHostedDocument(
     await new Promise<void>((done) => server.close(() => done()))
   }
 }
+
+test('the bounded first page accepts editing before a paper-only header font loads', async () => {
+  const font = await readFile(
+    resolve(__dirname, '../apps/docs/src/renderer/fonts/GenOfficeCheLatinKR.woff2'),
+  )
+  const original = Buffer.from(
+    await buildDocx({
+      bodyXml: [
+        '<w:p><w:r><w:t>Editable opening sentence</w:t></w:r></w:p>',
+        ...Array.from(
+          { length: 80 },
+          (_, index) => `<w:p><w:r><w:t>New page seed ${index}</w:t></w:r></w:p>`,
+        ),
+      ].join(''),
+      headerXml: '<w:p><w:r><w:t>Retained paper header</w:t></w:r></w:p>',
+    }),
+  )
+  let release!: () => void
+  let requested!: () => void
+  const requestedFont = new Promise<void>((resolve) => (requested = resolve))
+  const releaseFont = new Promise<void>((resolve) => (release = resolve))
+  const fontFace = 'Test Pending Paper Header'
+  try {
+    await withHostedDocument(
+      original,
+      async (page) => {
+        try {
+          await requestedFont
+          const body = page.locator('[data-model-viewport] .ProseMirror p', {
+            hasText: 'Editable opening sentence',
+          })
+          await body.click({ timeout: 4_000 })
+          await page.keyboard.press('End')
+          await page.keyboard.type('!')
+          await expect(body).toHaveText('Editable opening sentence!')
+          const pending = await page.evaluate(
+            (family) =>
+              [...document.fonts].some(
+                (face) => face.family === family && face.status === 'loading',
+              ),
+            fontFace,
+          )
+          expect(pending).toBe(true)
+        } finally {
+          release()
+        }
+        await expect(
+          page.locator('[data-model-viewport] [data-hf-kind="header"]').first(),
+        ).toHaveText('Retained paper header')
+      },
+      false,
+      {
+        bounded: true,
+        beforeNavigate: async (page) => {
+          await page.route('**/pending-paper-header.woff2', async (route) => {
+            requested()
+            await releaseFont
+            await route.fulfill({ body: font, contentType: 'font/woff2' })
+          })
+          await page.addInitScript((family) => {
+            const style = document.createElement('style')
+            style.textContent = `
+              @font-face {
+                font-family: "${family}";
+                src: url("/pending-paper-header.woff2") format("woff2");
+              }
+              [data-model-viewport] [data-hf-kind="header"][data-hf-page-idx],
+              [data-model-viewport] [data-hf-kind="header"][data-hf-page-idx] * {
+                font-family: "${family}" !important;
+              }
+            `
+            document.addEventListener('DOMContentLoaded', () => document.head.append(style), {
+              once: true,
+            })
+          }, fontFace)
+        },
+      },
+    )
+  } finally {
+    release()
+  }
+})
 
 async function connectHostedMcp(page: Page) {
   const bindingId = crypto.randomUUID()
@@ -334,7 +441,7 @@ for (const resize of [true, false]) {
           },
         ])
         const preview = await mcp.call('apply_ops', { ops, dryRun: true })
-        expect(preview.structuredContent).toMatchObject({
+        expect(preview.structuredContent, JSON.stringify(preview.structuredContent)).toMatchObject({
           committed: false,
           revision: initial.revision,
           receipt: {
@@ -488,6 +595,9 @@ test('inline tables align within their section on a mixed-width canvas and in pr
       '<w:sectPr><w:pgSz w:w="16838" w:h="11906" w:orient="landscape"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440"/></w:sectPr>',
   })
   await withHostedDocument(Buffer.from(original), async (page) => {
+    await expect(
+      page.locator('.editor-scroll .doc-page > p').filter({ hasText: /^Portrait reference$/ }),
+    ).toBeVisible()
     const geometry = () =>
       page.evaluate(() => {
         const reference = [...document.querySelectorAll<HTMLElement>('.doc-page > p')].find(
@@ -530,8 +640,10 @@ test('inline tables align within their section on a mixed-width canvas and in pr
 })
 
 for (const balanced of [true, false]) {
-  for (const mode of ['document', 'command', 'auto', 'runtime'] as const) {
-    test(`a caller can query and edit after an acknowledged equivalent save without rereading side stores (${mode}, balance=${balanced})`, async () => {
+  for (const route of ['document', 'command', 'auto', 'runtime', 'bounded'] as const) {
+    const bounded = route === 'bounded'
+    if (bounded && !balanced) continue
+    test(`a caller can query and edit after an acknowledged equivalent save without rereading side stores (${route}, balance=${balanced})`, async () => {
       const original = await buildDocx({
         bodyXml:
           '<w:p><w:r><w:rPr><w:rFonts w:ascii="Calibri" w:eastAsia="SimSun"/>' +
@@ -551,7 +663,14 @@ for (const balanced of [true, false]) {
       await withHostedDocument(
         Buffer.from(original),
         async (page) => {
-          const result = await page.evaluate(async (mode) => {
+          // The open acknowledgement makes the document available to the SDK
+          // before the first sheet is painted. Measure spacing on the live sheet.
+          const paragraph = page.locator(
+            '.editor-scroll .doc-page.ProseMirror[contenteditable="true"] p',
+          )
+          await expect(paragraph.getByText('测试字符间距文本', { exact: true })).toBeVisible()
+          const result = await page.evaluate(async (route) => {
+            const mode = route === 'bounded' ? 'runtime' : route
             const { editor, fixture } = window as unknown as FixtureWindow
             const caller = editor.runtime.connect({ id: 'save-and-continue' })
             let sequence = 0
@@ -625,9 +744,12 @@ for (const balanced of [true, false]) {
               ]) {
                 if (!(await save())) throw new Error('Save did not finish')
                 savedBytes.push([...fixture.saved])
-                const span = [...document.querySelectorAll<HTMLElement>('.doc-page p span')].find(
-                  (el) => el.textContent?.includes(find),
-                )!
+                const span = [
+                  ...document.querySelectorAll<HTMLElement>(
+                    '.editor-scroll .doc-page.ProseMirror[contenteditable="true"] p span',
+                  ),
+                ].find((el) => el.textContent?.includes(find))
+                if (!span) throw new Error('The saved text is missing from the active page')
                 displaySpacing.push(getComputedStyle(span).letterSpacing)
                 const afterSave = await replace(find, replacement)
                 edits.push(afterSave)
@@ -644,11 +766,16 @@ for (const balanced of [true, false]) {
               caller.close()
               editor.commands.disconnect('command-save-and-continue')
             }
-          }, mode)
+          }, route)
           expect(result.edits).toHaveLength(3)
           for (const edit of result.edits) expect(edit.isError, edit.output).not.toBe(true)
           expect(result.text).toContain('完成字符间距文本')
           expect(result.saves).toBe(3)
+          if (bounded) {
+            await expect(
+              page.locator('[data-model-viewport] .ProseMirror p').first(),
+            ).toContainText('完成字符间距文本')
+          }
           expect(new Set(result.displaySpacing).size).toBe(1)
           for (const bytes of result.savedBytes) {
             const zip = await JSZip.loadAsync(Uint8Array.from(bytes))
@@ -660,7 +787,8 @@ for (const balanced of [true, false]) {
             )
           }
         },
-        mode === 'auto',
+        route === 'auto',
+        { bounded },
       )
     })
   }
@@ -683,7 +811,7 @@ for (const position of ['middle', 'end'] as const) {
       ),
     )
     await withHostedDocument(await original.generateAsync({ type: 'nodebuffer' }), async (page) => {
-      const documentPage = page.locator('.doc-page[contenteditable="true"]')
+      const documentPage = page.locator('.doc-page[contenteditable="true"]').first()
       await expect(documentPage).toBeVisible()
       const initialPaperWidth = (await documentPage.boundingBox())!.width
       await page.locator('.ribbon-tab', { hasText: /^Layout$/ }).click()
@@ -720,7 +848,7 @@ for (const position of ['middle', 'end'] as const) {
         .filter({ has: page.locator('b', { hasText: /^A5$/ }) })
         .click()
       // Mixed paper sizes paint individual sheets inside the shared flow container.
-      const firstSheet = page.locator('.page-sheet').first()
+      const firstSheet = page.locator(renderedDocsPageSelector).first()
       await expect(firstSheet).toBeVisible()
       await expect
         .poll(async () => (await firstSheet.boundingBox())?.width ?? 0)
@@ -1642,6 +1770,76 @@ test('standard MCP aligns side-wrapped pictures without changing their anchor pa
   )
 })
 
+test('standard MCP reports and persists visible picture geometry in the bounded editor', async () => {
+  const original = Buffer.from(
+    await buildDocx({
+      withImage: true,
+      bodyXml: '<w:p><w:r><w:t>Visible picture</w:t></w:r></w:p>' + IMAGE_PARAGRAPH_XML,
+    }),
+  )
+  const options = { bounded: true }
+  const savePath = test.info().outputPath('hosted-saved.docx')
+  await withHostedDocument(
+    original,
+    async (page) => {
+      await expect(page.locator('[data-model-viewport]')).toBeVisible()
+      const mcp = await connectHostedMcp(page)
+      try {
+        const image = async () => (await mcp.query('images')).items[0]
+        await expect.poll(async () => (await image())?.imageLayout?.pageRect?.pageNumber).toBe(1)
+        const before = await image()
+        expect(before.imageLayout?.pageRect?.widthPx).toBeCloseTo(96, 0)
+        const resize = await mcp.call('apply_ops', {
+          ops: [
+            {
+              op: 'setImageProperties',
+              target: { engine: before.target },
+              widthPx: 74,
+              heightPx: 48,
+            },
+          ],
+        })
+        expect(resize.structuredContent).toMatchObject({ committed: true })
+        await expect(async () => {
+          const next = await image()
+          expect(next.imageId).toBe(before.imageId)
+          expect(next.imageLayout?.pageRect?.widthPx).toBeCloseTo(74, 0)
+          expect(next.imageLayout?.pageRect?.heightPx).toBeCloseTo(48, 0)
+        }).toPass({ timeout: 5000 })
+        await expect(page.locator('[data-model-viewport]')).toBeVisible()
+        expect(
+          (await mcp.call('save_document', { path: savePath })).structuredContent,
+        ).toMatchObject({
+          committed: true,
+        })
+      } finally {
+        await mcp.close()
+      }
+    },
+    false,
+    options,
+  )
+  await withHostedDocument(
+    await readFile(savePath),
+    async (page) => {
+      const mcp = await connectHostedMcp(page)
+      try {
+        await expect
+          .poll(async () => (await mcp.query('images')).items[0]?.imageLayout?.pageRect?.pageNumber)
+          .toBe(1)
+        const picture = (await mcp.query('images')).items[0].imageLayout
+        expect(picture).toMatchObject({ widthPx: 74, heightPx: 48 })
+        expect(picture?.pageRect?.widthPx).toBeCloseTo(74, 0)
+        expect(picture?.pageRect?.heightPx).toBeCloseTo(48, 0)
+      } finally {
+        await mcp.close()
+      }
+    },
+    false,
+    options,
+  )
+})
+
 test('timed autosave preserves an equivalent engine target after disk commit', async () => {
   const original = Buffer.from(
     await buildDocx({
@@ -1731,6 +1929,408 @@ for (const allowOverlap of [false, true]) {
         await mcp.close()
       }
     })
+  })
+}
+
+const dragTable = (floating = false, rows = floating ? 2 : 36) => {
+  const row = (i: number) =>
+    `<w:tr>${['North', 'South', 'West'].map((text) => `<w:tc><w:p><w:r><w:t>${text} ${i}</w:t></w:r></w:p></w:tc>`).join('')}</w:tr>`
+  const position = floating
+    ? '<w:tblpPr w:horzAnchor="margin" w:vertAnchor="text" w:tblpXSpec="center" w:tblpY="0"/>'
+    : ''
+  return `<w:tbl><w:tblPr>${position}<w:tblW w:w="4500" w:type="dxa"/><w:tblLayout w:type="fixed"/></w:tblPr><w:tblGrid>${'<w:gridCol w:w="1500"/>'.repeat(3)}</w:tblGrid>${Array.from({ length: rows }, (_, i) => row(i)).join('')}</w:tbl>`
+}
+
+async function trackDragFrames(page: Page, selector: string, index = 0) {
+  await page.evaluate(
+    ({ selector, index }) => {
+      const frames: number[][] = []
+      let running = true
+      const read = () => {
+        const box = document.querySelectorAll(selector)[index]?.getBoundingClientRect()
+        if (box?.width && box.height) frames.push([box.x, box.y, box.width, box.height])
+      }
+      let sampled = 0
+      const frame = () => {
+        if (!running) return
+        read()
+        sampled++
+        requestAnimationFrame(frame)
+      }
+      window.addEventListener('mouseup', () => requestAnimationFrame(frame), { once: true })
+      Object.assign(window, {
+        readDragFrames: async () => {
+          while (sampled < 24) await new Promise(requestAnimationFrame)
+          running = false
+          return frames
+        },
+      })
+    },
+    { selector, index },
+  )
+  return () =>
+    page.evaluate(() =>
+      (window as Window & { readDragFrames: () => Promise<number[][]> }).readDragFrames(),
+    )
+}
+
+async function measureDragMotion(page: Page, x: number, y: number, dx: number, dy: number) {
+  const cdp =
+    process.env.FORAOFFICE_DRAG_MEASURE && !sdkHostIsElectron
+      ? await page.context().newCDPSession(page)
+      : null
+  await cdp?.send('Performance.enable')
+  const stats = async () =>
+    Object.fromEntries(
+      (await cdp?.send('Performance.getMetrics'))?.metrics.map(({ name, value }) => [
+        name,
+        value,
+      ]) ?? [],
+    )
+  try {
+    const before = await stats()
+    for (let step = 1; step <= 24; step++) {
+      await page.mouse.move(x + (dx * step) / 24, y + (dy * step) / 24)
+      await page.evaluate(() => new Promise(requestAnimationFrame))
+    }
+    if (!cdp) return
+    const during = await stats()
+    const measures = Object.fromEntries(
+      ['LayoutCount', 'RecalcStyleCount', 'LayoutDuration', 'TaskDuration'].map((key) => [
+        key,
+        during[key] - before[key],
+      ]),
+    )
+    await test.info().attach('pointer preview metrics', {
+      body: JSON.stringify(measures),
+      contentType: 'application/json',
+    })
+  } finally {
+    await cdp?.detach()
+  }
+}
+
+const tableResizeCases = [
+  { grip: 'column', bounded: false },
+  { grip: 'row', bounded: false },
+  { grip: 'corner', bounded: false },
+  { grip: 'row', bounded: true },
+  { grip: 'corner', bounded: true },
+] as const
+
+for (const { grip, bounded } of tableResizeCases) {
+  const surface = bounded ? ' in the bounded editor' : ''
+  test(`table ${grip} resize previews a dashed guide and applies geometry on release${surface}`, async () => {
+    const bytes = Buffer.from(
+      await buildDocx({ bodyXml: dragTable(false, grip === 'corner' && bounded ? 12 : undefined) }),
+    )
+    const checkResize = async (page: Page) => {
+      if (grip === 'corner') await page.setViewportSize({ width: 1280, height: 1400 })
+      const editor = page.locator(
+        bounded ? '[data-model-viewport] .ProseMirror[contenteditable=true]' : '.editor-scroll',
+      )
+      const table = editor.locator('table.doc-table').first()
+      const first = table.locator('tr').first().locator('td').first()
+      const sizes = () =>
+        table.evaluate((el) => {
+          const r = (el as HTMLTableElement).rows[0]
+          return [
+            r.cells[0].getBoundingClientRect().width,
+            r.getBoundingClientRect().height,
+            el.getBoundingClientRect().width,
+          ]
+        })
+      const hover = async () => {
+        if (grip !== 'corner') return first.hover()
+        const target = () =>
+          editor.evaluate((root) => {
+            const tables = [...root.querySelectorAll<HTMLTableElement>('table.doc-table')].reverse()
+            for (const el of tables) {
+              const cell = el.rows[el.rows.length - 1]?.cells
+              const last = cell?.[cell.length - 1]
+              if (!last) continue
+              const rect = last.getBoundingClientRect()
+              const x = rect.left + rect.width / 2
+              const y = rect.bottom - Math.min(8, rect.height / 2)
+              if (last.contains(document.elementFromPoint(x, y))) return { x, y }
+            }
+            return null
+          })
+        let point = await target()
+        if (!point) {
+          await page.locator('.editor-scroll').evaluate((el) => {
+            el.scrollTop = el.scrollHeight
+          })
+          await expect.poll(target).not.toBeNull()
+          point = await target()
+        }
+        await page.mouse.move(point!.x, point!.y)
+      }
+      await hover()
+      const cell = (await first.boundingBox())!
+      let at =
+        grip === 'row'
+          ? { x: cell.x + cell.width / 2, y: cell.y + cell.height - 1 }
+          : { x: cell.x + cell.width - 1, y: cell.y + cell.height / 2 }
+      if (grip === 'corner') {
+        const handle = page.locator('.doc-table-resize').filter({ visible: true })
+        await page.locator('.editor-scroll').evaluate((el) => {
+          if (el.scrollTop < 1) return
+          return new Promise<void>((resolve) => {
+            el.addEventListener('scroll', () => resolve(), { once: true })
+            el.scrollTop -= 1
+          })
+        })
+        await expect(handle).toBeVisible()
+        const box = (await handle.boundingBox())!
+        at = { x: box.x + box.width / 2, y: box.y + box.height / 2 }
+      }
+      const dx = grip === 'row' ? 0 : 35
+      const dy = grip === 'column' ? 0 : grip === 'corner' ? -40 : 35
+      await page.mouse.move(at.x, at.y)
+      await page.mouse.down()
+      const before = await sizes()
+      const guide = page.locator('.doc-drag-guide')
+      await measureDragMotion(page, at.x, at.y, dx, dy)
+      expect(await sizes()).toEqual(before)
+      await expect(guide).toBeVisible()
+      await expect(guide).toHaveCSS(
+        grip === 'column' ? 'border-left-style' : 'border-top-style',
+        'dashed',
+      )
+      await page.keyboard.press('Escape')
+      await page.mouse.up()
+      await expect(guide).toHaveCount(0)
+      expect(await sizes()).toEqual(before)
+      await hover()
+      await page.mouse.move(at.x, at.y)
+      await page.mouse.down()
+      await page.mouse.move(at.x + dx, at.y + dy, { steps: 8 })
+      await expect(guide).toBeVisible()
+      await page.mouse.up()
+      await expect(guide).toHaveCount(0)
+      const metric = grip === 'column' ? 0 : grip === 'row' ? 1 : 2
+      await expect.poll(async () => (await sizes())[metric] - before[metric]).toBeGreaterThan(25)
+      if (grip === 'column') expect((await sizes())[2]).toBeCloseTo(before[2], 0)
+      if (bounded) {
+        const saved = await page.evaluate(async () => {
+          const { editor, fixture } = window as unknown as FixtureWindow
+          if (!(await editor.documents.save())) throw new Error('Unable to save resized row')
+          return fixture.saved
+        })
+        const document = await JSZip.loadAsync(Buffer.from(saved))
+        const xml = await document.file('word/document.xml')!.async('string')
+        expect(xml).toMatch(/<w:trHeight\b[^>]*w:val="\d+"/)
+      }
+    }
+    await withHostedDocument(bytes, checkResize, false, { bounded })
+  })
+}
+
+for (const bounded of [false, true]) {
+  const surface = bounded ? ' in the bounded editor' : ''
+  test(`floating table uses an outline while moving and lands horizontally without a jump${surface}`, async () => {
+    const before = '<w:p><w:r><w:t>Table placement check</w:t></w:r></w:p>'
+    const bytes = Buffer.from(await buildDocx({ bodyXml: before + dragTable(true) + before }))
+    const move = async (page: Page) => {
+      const selector = '.editor-scroll table.doc-table'
+      const table = page.locator(selector).first()
+      await table.locator('td').first().hover()
+      const handle = page.locator('.doc-table-handle').filter({ visible: true })
+      await expect(handle).toBeVisible()
+      const box = (await handle.boundingBox())!
+      const start = (await table.boundingBox())!
+      const x = box.x + box.width / 2
+      const y = box.y + box.height / 2
+      await page.mouse.move(x, y)
+      await page.mouse.down()
+      await measureDragMotion(page, x, y, 36, 30)
+      expect(await table.boundingBox()).toEqual(start)
+      await expect(page.locator('.doc-drag-guide')).toHaveCSS('border-top-style', 'dashed')
+      const frames = await trackDragFrames(page, selector)
+      await page.mouse.up()
+      await expect.poll(async () => (await table.boundingBox())!.x).toBeCloseTo(start.x + 36, 0)
+      const painted = await frames()
+      expect(painted.length).toBeGreaterThanOrEqual(24)
+      const final = (await table.boundingBox())!
+      for (const [left, top] of painted) {
+        expect(Math.abs(left - final.x)).toBeLessThan(1)
+        expect(Math.abs(top - final.y)).toBeLessThan(1)
+      }
+      expect(Math.abs(final.y - (start.y + 30))).toBeLessThanOrEqual(2)
+      await expect(page.locator('.doc-drag-guide')).toHaveCount(0)
+    }
+    await withHostedDocument(bytes, move, false, { bounded })
+  })
+}
+
+test('drag matrix: floating table lands at the guide after scrolling', async () => {
+  const note = (i: number) => `<w:p><w:r><w:t>Morrow station log ${i}</w:t></w:r></w:p>`
+  const bytes = Buffer.from(
+    await buildDocx({
+      bodyXml:
+        note(0) + dragTable(true) + Array.from({ length: 64 }, (_, i) => note(i + 1)).join(''),
+    }),
+  )
+  await withHostedDocument(bytes, async (page) => {
+    const scroller = page.locator('.editor-scroll')
+    const table = scroller.locator('table.doc-table').first()
+    await table.locator('td').first().hover()
+    const handle = page.locator('.doc-table-handle')
+    await expect(handle).toBeVisible()
+    const box = (await handle.boundingBox())!
+    const x = box.x + box.width / 2
+    const y = box.y + box.height / 2
+    const initialScroll = await scroller.evaluate((el) => el.scrollTop)
+    await page.mouse.move(x, y)
+    await page.mouse.down()
+    await page.mouse.move(x + 36, y + 24, { steps: 6 })
+    const guide = page.locator('.doc-drag-guide')
+    await expect(guide).toBeVisible()
+    const target = (await guide.boundingBox())!
+    await page.mouse.wheel(0, 96)
+    await expect
+      .poll(() => scroller.evaluate((el) => el.scrollTop))
+      .toBeGreaterThan(initialScroll + 70)
+    expect(await guide.boundingBox()).toEqual(target)
+    const frames = await trackDragFrames(page, '.editor-scroll table.doc-table')
+    await page.mouse.up()
+    await expect(guide).toHaveCount(0)
+    const painted = await frames()
+    expect(painted).toHaveLength(24)
+    for (const [left, top] of painted) {
+      expect(Math.abs(left - target.x)).toBeLessThanOrEqual(2)
+      expect(Math.abs(top - target.y)).toBeLessThanOrEqual(2)
+    }
+  })
+})
+
+for (const bounded of [false, true]) {
+  const surface = bounded ? ' in the bounded editor' : ''
+  test(`an in-flow table moves using the same outline${surface}`, async () => {
+    const paragraph = (text: string) => `<w:p><w:r><w:t>${text}</w:t></w:r></w:p>`
+    const bytes = Buffer.from(
+      await buildDocx({
+        bodyXml:
+          paragraph('First paragraph') +
+          dragTable(false, 2) +
+          paragraph('Between') +
+          paragraph('Destination'),
+      }),
+    )
+    const move = async (page: Page) => {
+      const editor = page
+        .locator(bounded ? '[data-model-viewport] .ProseMirror' : '.editor-scroll .ProseMirror')
+        .first()
+      const table = editor.locator('table.doc-table').first()
+      await table.locator('td').first().hover()
+      const handle = await page.locator('.doc-table-handle').filter({ visible: true }).boundingBox()
+      const destination = await page.getByText('Destination', { exact: true }).boundingBox()
+      expect(handle && destination).toBeTruthy()
+      const start = (await table.boundingBox())!
+      const x = handle!.x + handle!.width / 2
+      const y = handle!.y + handle!.height / 2
+      const endX = destination!.x + 5
+      const endY = destination!.y + destination!.height / 2
+      await page.mouse.move(x, y)
+      await page.mouse.down()
+      await measureDragMotion(page, x, y, endX - x, endY - y)
+      await page.mouse.move(endX + 2, endY)
+      expect(await table.boundingBox()).toEqual(start)
+      await expect(page.locator('.doc-drag-guide')).toBeVisible()
+      await page.mouse.up()
+      await expect(page.locator('.doc-drag-guide')).toHaveCount(0)
+      await expect
+        .poll(() =>
+          editor.evaluate((el) =>
+            [...el.children]
+              .filter((child) => child.matches('p,table'))
+              .map((child) => (child.tagName === 'TABLE' ? 'table' : child.textContent)),
+          ),
+        )
+        .toEqual(['First paragraph', 'Between', 'table', 'Destination'])
+    }
+    await withHostedDocument(bytes, move, false, { bounded })
+  })
+}
+
+for (const bounded of [false, true]) {
+  const surface = bounded ? ' in the bounded editor' : ''
+  test(`drag matrix: inline table moves across a section break and reopens in the new section${surface}`, async () => {
+    const portrait = '<w:pgSz w:w="9000" w:h="4500"/>'
+    const wide = '<w:pgSz w:w="10500" w:h="4500" w:orient="landscape"/>'
+    const margins = '<w:pgMar w:top="480" w:right="720" w:bottom="480" w:left="720"/>'
+    const original = Buffer.from(
+      await buildDocx({
+        bodyXml:
+          '<w:p><w:r><w:t>Juniper dispatch</w:t></w:r></w:p>' +
+          dragTable(false, 2) +
+          `<w:p><w:pPr><w:sectPr>${portrait}${margins}</w:sectPr></w:pPr></w:p>` +
+          '<w:p><w:r><w:t>Alder dispatch</w:t></w:r></w:p>' +
+          '<w:p><w:r><w:t>Alder destination</w:t></w:r></w:p>',
+        sectPrXml: `<w:sectPr>${wide}${margins}</w:sectPr>`,
+      }),
+    )
+    let saved: Buffer | undefined
+    const relatedBlocks = (page: Page) =>
+      page.evaluate(() => {
+        const state = (
+          window as unknown as {
+            __aidocs: {
+              editor: {
+                state: {
+                  doc: {
+                    content: { content: readonly { type: { name: string }; textContent: string }[] }
+                  }
+                }
+              }
+            }
+          }
+        ).__aidocs.editor.state
+        return state.doc.content.content.flatMap((child) => {
+          if (child.type.name === 'docTable') return ['table']
+          return ['Juniper dispatch', 'Alder dispatch', 'Alder destination'].includes(
+            child.textContent,
+          )
+            ? [child.textContent]
+            : []
+        })
+      })
+    const move = async (page: Page) => {
+      const table = page.locator('.editor-scroll table.doc-table').first()
+      await table.locator('td').first().hover()
+      const grip = page.locator('.doc-table-handle').filter({ visible: true })
+      const destination = page.getByText('Alder destination', { exact: true })
+      await expect(grip).toBeVisible()
+      await expect(destination).toBeInViewport()
+      const handle = (await grip.boundingBox())!
+      const finish = (await destination.boundingBox())!
+      const x = handle.x + handle.width / 2
+      const y = handle.y + handle.height / 2
+      await page.mouse.move(x, y)
+      await page.mouse.down()
+      await measureDragMotion(page, x, y, finish.x + 5 - x, finish.y + finish.height / 2 - y)
+      await page.mouse.move(finish.x + 7, finish.y + finish.height / 2)
+      await expect(page.locator('.doc-drag-guide')).toBeVisible()
+      await page.mouse.up()
+      await expect
+        .poll(() => relatedBlocks(page))
+        .toEqual(['Juniper dispatch', 'Alder dispatch', 'table', 'Alder destination'])
+      saved = Buffer.from(
+        await page.evaluate(async () => {
+          const { editor, fixture } = window as unknown as FixtureWindow
+          if (!(await editor.documents.save())) throw new Error('Unable to save moved table')
+          return fixture.saved
+        }),
+      )
+    }
+    await withHostedDocument(original, move, false, { bounded })
+    const checkReopened = async (page: Page) => {
+      await expect
+        .poll(() => relatedBlocks(page))
+        .toEqual(['Juniper dispatch', 'Alder dispatch', 'table', 'Alder destination'])
+    }
+    await withHostedDocument(saved!, checkReopened, false, { bounded })
   })
 }
 
@@ -1827,7 +2427,19 @@ for (const { basis, locked, x, y, pageX, pageY } of pictureMoves) {
             await page.mouse.move(centerX + pageX - rect.leftPx, centerY + pageY - rect.topPx, {
               steps: 14,
             })
+            const visual = '.editor-scroll .doc-protected[data-doc-protected=image] .doc-img-wrap'
+            const readFrames = await trackDragFrames(page, visual, 2)
             await page.mouse.up()
+            await expectPosition(mcp)
+            const frames = await readFrames()
+            expect(frames.length).toBeGreaterThanOrEqual(24)
+            const left = box!.x + pageX - rect.leftPx
+            const last = frames.at(-1)!
+            expect(Math.abs(last[0] - left)).toBeLessThanOrEqual(2)
+            for (const [x, y] of frames) {
+              expect(Math.abs(x - last[0])).toBeLessThan(1)
+              expect(Math.abs(y - last[1])).toBeLessThan(1)
+            }
           }
           await expectPosition(mcp)
           const path = test.info().outputPath('hosted-saved.docx')
@@ -1859,3 +2471,1098 @@ for (const { basis, locked, x, y, pageX, pageY } of pictureMoves) {
     }
   })
 }
+
+for (const { basis, direction, dropY } of [
+  { basis: 'page', direction: 'down', dropY: 100 },
+  { basis: 'page', direction: 'down', dropY: 50 },
+  { basis: 'margin', direction: 'up', dropY: 100 },
+  { basis: 'paragraph', direction: 'down', dropY: 100 },
+] as const) {
+  test(`cross-page picture drag ${direction} preserves ${basis} placement at ${dropY}px from release through reopen`, async () => {
+    const paragraph = (text: string, pageBreak = false) =>
+      `<w:p>${pageBreak ? '<w:pPr><w:pageBreakBefore/></w:pPr>' : ''}<w:r><w:t>${text}</w:t></w:r></w:p>`
+    const first = ['Juniper opening', 'Juniper note', 'Juniper end']
+    const second = ['Alder opening', 'Alder note', 'Alder end']
+    const picture = squareRightPicture(0, 240, 35, 48)
+      .replace('relativeFrom="margin"', `relativeFrom="${basis === 'page' ? 'page' : 'margin'}"`)
+      .replace('<wp:positionV relativeFrom="margin">', `<wp:positionV relativeFrom="${basis}">`)
+    const body =
+      first.map((text) => paragraph(text)).join('') +
+      (direction === 'down' ? picture : '') +
+      second.map((text, i) => paragraph(text, i === 0)).join('') +
+      (direction === 'up' ? picture : '')
+    const original = Buffer.from(
+      await buildDocx({
+        bodyXml: body,
+        withImage: true,
+        sectPrXml:
+          '<w:sectPr><w:pgSz w:w="10320" w:h="4500"/>' +
+          '<w:pgMar w:top="480" w:right="720" w:bottom="480" w:left="720" w:header="0" w:footer="0" w:gutter="0"/></w:sectPr>',
+      }),
+    )
+    const source = direction === 'down' ? 1 : 2
+    const destination = direction === 'down' ? 2 : 1
+    const selector = '.editor-scroll .doc-protected[data-doc-protected=image] .doc-img-wrap'
+    let saved: Buffer | undefined
+    let savedRect: DocsImagePageRect | undefined
+    await withHostedDocument(original, async (page) => {
+      const mcp = await connectHostedMcp(page)
+      try {
+        const layout = async () => (await mcp.query('images')).items[0]?.imageLayout
+        await expect.poll(async () => (await layout())?.pageRect?.pageNumber).toBe(source)
+        const image = page.locator(selector)
+        const box = (await image.boundingBox())!
+        const readPaper = () =>
+          page
+            .locator('.editor-scroll .doc-page')
+            .first()
+            .evaluate((el) => {
+              const r = el.getBoundingClientRect()
+              const gap = el.querySelector<HTMLElement>('.page-gap')!
+              return {
+                x: r.left,
+                tops: [
+                  r.top,
+                  gap.getBoundingClientRect().bottom -
+                    parseFloat(gap.style.getPropertyValue('--gap-mt')),
+                ],
+              }
+            })
+        const paper = await readPaper()
+        const x = paper.x + 350
+        const y = paper.tops[destination - 1] + dropY
+        const pointer = [box.x + box.width / 2, box.y + box.height / 2] as const
+        const target = [x + box.width / 2, y + box.height / 2] as const
+        const viewport = page.viewportSize() ?? { width: 1280, height: 800 }
+        for (const [cx, cy] of [pointer, target]) {
+          expect(cx).toBeGreaterThan(0)
+          expect(cx).toBeLessThan(viewport.width)
+          expect(cy).toBeGreaterThan(0)
+          expect(cy).toBeLessThan(viewport.height)
+        }
+        await page.mouse.move(...pointer)
+        await page.mouse.down()
+        await measureDragMotion(page, ...pointer, target[0] - pointer[0], target[1] - pointer[1])
+        const readFrames = await trackDragFrames(page, selector)
+        await page.mouse.up()
+        const frames = await readFrames()
+        await expect.poll(async () => Boolean((await layout())?.pageRect)).toBe(true)
+        const settled = await layout()
+        const finalPaper = await readPaper()
+        const capture = await page.evaluate(async () => {
+          const { editor, fixture } = window as unknown as FixtureWindow
+          return { ok: await editor.documents.save(), data: fixture.saved }
+        })
+        expect(capture.ok).toBe(true)
+        saved = Buffer.from(capture.data)
+        const xml = await (await JSZip.loadAsync(saved)).file('word/document.xml')!.async('string')
+        await test.info().attach('cross-page positions', {
+          body: JSON.stringify(
+            {
+              paper,
+              finalPaper,
+              box,
+              target: [x, y],
+              frames,
+              settled,
+              drawing: xml.match(/<wp:positionH[\s\S]*?<\/wp:positionV>/)?.[0],
+            },
+            null,
+            2,
+          ),
+          contentType: 'application/json',
+        })
+        let after = -1
+        for (const line of [...first, ...second]) {
+          expect(xml.indexOf(line)).toBeGreaterThan(after)
+          after = xml.indexOf(line)
+        }
+        expect(xml.match(/<wp:anchor\b/g)).toHaveLength(1)
+        expect(xml.match(/<w:pageBreakBefore\b/g)).toHaveLength(1)
+        expect(xml).toContain(`<wp:positionV relativeFrom="${basis}">`)
+        expect(xml).toContain(
+          `<wp:positionH relativeFrom="${basis === 'page' ? 'page' : 'margin'}">`,
+        )
+        expect(xml).toContain('<wp:wrapSquare wrapText="left"/>')
+        expect(settled?.pageRect?.pageNumber).toBe(destination)
+        savedRect = settled!.pageRect!
+        expect(Math.abs(savedRect.leftPx - 350)).toBeLessThanOrEqual(3)
+        expect(Math.abs(savedRect.topPx - dropY)).toBeLessThanOrEqual(3)
+        expect(frames).toHaveLength(24)
+        const [finalX, finalY] = frames.at(-1)!
+        for (const [fx, fy] of frames) {
+          expect(Math.abs(fx - finalX)).toBeLessThan(1)
+          expect(Math.abs(fy - finalY)).toBeLessThan(1)
+        }
+      } finally {
+        await mcp.close()
+      }
+    })
+    await withHostedDocument(saved!, async (page) => {
+      const mcp = await connectHostedMcp(page)
+      try {
+        await expect(async () => {
+          const rect = (await mcp.query('images')).items[0]?.imageLayout?.pageRect
+          expect(rect?.pageNumber).toBe(destination)
+          expect(Math.abs(rect!.leftPx - savedRect!.leftPx)).toBeLessThanOrEqual(2)
+          expect(Math.abs(rect!.topPx - savedRect!.topPx)).toBeLessThanOrEqual(2)
+        }).toPass({ timeout: 4000 })
+      } finally {
+        await mcp.close()
+      }
+    })
+  })
+}
+
+for (const { basis, direction, zoomPct } of [
+  { basis: 'page', direction: 'down', zoomPct: 100 },
+  { basis: 'page', direction: 'down', zoomPct: 120 },
+  { basis: 'margin', direction: 'up', zoomPct: 100 },
+  { basis: 'paragraph', direction: 'down', zoomPct: 100 },
+] as const) {
+  test(`picture drag with wheel scrolling ${direction} with ${basis} placement at ${zoomPct}% tracks the pointer and keeps the destination in view`, async () => {
+    const paragraph = (text: string, startsPage = false) =>
+      `<w:p>${startsPage ? '<w:pPr><w:pageBreakBefore/></w:pPr>' : ''}<w:r><w:t>${text}</w:t></w:r></w:p>`
+    const paragraphBased = basis === 'paragraph'
+    const image = squareRightPicture(0, 325, paragraphBased ? 35 : 225, 64)
+      .replace('relativeFrom="margin"', `relativeFrom="${basis === 'page' ? 'page' : 'margin'}"`)
+      .replace('<wp:positionV relativeFrom="margin">', `<wp:positionV relativeFrom="${basis}">`)
+    const source = direction === 'down' ? 1 : 2
+    const destination = direction === 'down' ? 2 : 1
+    const note = (name: string, index: number) =>
+      paragraph(`${name} notes for the sample document ${index}`)
+    const fixture = Buffer.from(
+      await buildDocx({
+        withImage: true,
+        bodyXml: ['Juniper', 'Alder', 'Birch']
+          .map(
+            (name, index) =>
+              paragraph(`${name} opening`, index > 0) +
+              (index + 1 === source && !paragraphBased ? image : '') +
+              Array.from({ length: paragraphBased ? 3 : 8 }, (_, row) => note(name, row)).join('') +
+              (index + 1 === source && paragraphBased ? image : ''),
+          )
+          .join(''),
+        sectPrXml:
+          `<w:sectPr><w:pgSz w:w="10320" w:h="${paragraphBased ? 9000 : 11700}"/>` +
+          '<w:pgMar w:top="480" w:right="720" w:bottom="480" w:left="720" w:header="0" w:footer="0" w:gutter="0"/></w:sectPr>',
+      }),
+    )
+    const selector = '.editor-scroll .doc-protected[data-doc-protected=image] img.doc-protected-img'
+    let saved: Buffer | undefined
+    let settled: DocsImagePageRect | undefined
+    await withHostedDocument(fixture, async (page) => {
+      const mcp = await connectHostedMcp(page)
+      try {
+        const layout = async () => (await mcp.query('images')).items[0]?.imageLayout?.pageRect
+        if (zoomPct !== 100) {
+          await page.locator('.zoom-slider').evaluate((input: HTMLInputElement, value) => {
+            const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!
+            set.call(input, String(value))
+            input.dispatchEvent(new Event('input', { bubbles: true }))
+            input.dispatchEvent(new Event('change', { bubbles: true }))
+          }, zoomPct)
+        }
+        const scale = zoomPct / 100
+        await expect.poll(async () => (await layout())?.pageNumber).toBe(source)
+        const visibleImage = page.locator(selector)
+        await visibleImage.scrollIntoViewIfNeeded()
+        const rails = page.locator('.editor-scroll').first()
+        const state = () =>
+          rails.evaluate((el, scale) => {
+            const root =
+              el.querySelector('.page-wrap > .doc-page') ?? el.querySelector('.doc-page')!
+            const paper = root.getBoundingClientRect()
+            const gaps = Array.from(
+              root.querySelectorAll<HTMLElement>('.page-gap:not(.page-gap-carry)'),
+            )
+            return {
+              left: paper.left,
+              tops: [
+                paper.top,
+                ...gaps.map(
+                  (gap) =>
+                    gap.getBoundingClientRect().bottom -
+                    (parseFloat(gap.style.getPropertyValue('--gap-mt')) || 0) * scale,
+                ),
+              ],
+              scroll: el.scrollTop,
+            }
+          }, scale)
+        await expect
+          .poll(async () => ((await visibleImage.boundingBox())?.width ?? 0) / 64)
+          .toBeCloseTo(scale, 2)
+        const oldBox = (await visibleImage.boundingBox())!
+        const viewport = (await rails.boundingBox())!
+        const start = [oldBox.x + oldBox.width / 2, oldBox.y + oldBox.height / 2] as const
+        const pointer = [
+          start[0] + 20,
+          Math.max(viewport.y + 100, Math.min(viewport.y + 210, start[1])),
+        ] as const
+        await page.mouse.move(...start)
+        await page.mouse.down()
+        await page.mouse.move(...pointer, { steps: 5 })
+        const before = await state()
+        const wheel = Math.round(
+          before.tops[destination - 1] + 100 * scale + oldBox.height / 2 - pointer[1],
+        )
+        const expectedX = pointer[0] - oldBox.width / 2
+        const expectedY = pointer[1] - oldBox.height / 2
+        const wheelSamples = []
+        let scrolled = before
+        let sent = 0
+        for (let step = 1; step <= 3; step++) {
+          const next = Math.round((wheel * step) / 3)
+          await page.mouse.wheel(0, next - sent)
+          sent = next
+          const previous = scrolled.scroll
+          await expect.poll(async () => (await state()).scroll).not.toBe(previous)
+          // The pointer stays still while the scrolling canvas moves.
+          await page.evaluate(
+            () =>
+              new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+          )
+          scrolled = await state()
+          wheelSamples.push({ scroll: scrolled.scroll, image: (await visibleImage.boundingBox())! })
+        }
+        expect(Math.abs(scrolled.scroll - before.scroll)).toBeGreaterThan(250)
+        const readFrames = await trackDragFrames(page, selector)
+        await page.mouse.up()
+        const frames = await readFrames()
+        await expect.poll(async () => Boolean(await layout())).toBe(true)
+        settled = await layout()
+        const final = await state()
+        await test.info().attach('scrolling picture positions', {
+          body: JSON.stringify(
+            { before, scrolled, final, wheelSamples, expectedX, expectedY, frames, settled },
+            null,
+            2,
+          ),
+          contentType: 'application/json',
+        })
+        for (const { image } of wheelSamples) {
+          expect(Math.abs(image.x - expectedX)).toBeLessThanOrEqual(2)
+          expect(Math.abs(image.y - expectedY)).toBeLessThanOrEqual(2)
+        }
+        expect(
+          Math.abs(final.tops[destination - 1] - scrolled.tops[destination - 1]),
+        ).toBeLessThanOrEqual(1)
+        expect(settled?.pageNumber).toBe(destination)
+        expect(Math.abs(settled!.leftPx - (expectedX - scrolled.left) / scale)).toBeLessThanOrEqual(
+          3,
+        )
+        expect(
+          Math.abs(settled!.topPx - (expectedY - scrolled.tops[destination - 1]) / scale),
+        ).toBeLessThanOrEqual(3)
+        expect(frames).toHaveLength(24)
+        for (const [x, y] of frames) {
+          expect(Math.abs(x - expectedX)).toBeLessThanOrEqual(3)
+          expect(Math.abs(y - expectedY)).toBeLessThanOrEqual(3)
+        }
+        const savedResult = await page.evaluate(async () => {
+          const { editor, fixture } = window as unknown as FixtureWindow
+          return { ok: await editor.documents.save(), bytes: fixture.saved }
+        })
+        expect(savedResult.ok).toBe(true)
+        saved = Buffer.from(savedResult.bytes)
+      } finally {
+        await mcp.close()
+      }
+    })
+    await withHostedDocument(saved!, async (page) => {
+      const mcp = await connectHostedMcp(page)
+      try {
+        await expect(async () => {
+          const rect = (await mcp.query('images')).items[0]?.imageLayout?.pageRect
+          expect(rect?.pageNumber).toBe(destination)
+          expect(Math.abs(rect!.leftPx - settled!.leftPx)).toBeLessThanOrEqual(2)
+          expect(Math.abs(rect!.topPx - settled!.topPx)).toBeLessThanOrEqual(2)
+        }).toPass({ timeout: 4000 })
+      } finally {
+        await mcp.close()
+      }
+    })
+  })
+}
+
+test('dragging either picture on a later page keeps the picture selected and the page in place', async () => {
+  const bytes = Buffer.from(await buildLaterPagePicturesDocx())
+  for (const ordinal of [1, 0]) {
+    let saved: Buffer | undefined
+    let landing: { x: number; y: number; scrollTop: number } | undefined
+    await withHostedDocument(
+      bytes,
+      async (page) => {
+        const scroller = page.locator('.editor-scroll')
+        await expect(page.locator('[data-model-viewport]')).toHaveAttribute('aria-busy', 'false')
+        await scroller.evaluate((element) => {
+          element.scrollTop = 1140
+        })
+        const pictures = scroller.locator('img.doc-inline-img, img.doc-protected-img')
+        await expect(pictures).toHaveCount(2)
+        const image = pictures.nth(ordinal)
+        const other = pictures.nth(1 - ordinal)
+        await image.scrollIntoViewIfNeeded()
+        const start = (await image.boundingBox())!
+        const scrollTop = await scroller.evaluate((element) => element.scrollTop)
+        const x = start.x + start.width / 2
+        const y = start.y + start.height / 2
+        await page.mouse.move(x, y)
+        await page.mouse.down()
+        await page.mouse.move(x + 40, y + 18, { steps: 6 })
+        await page.mouse.up()
+        await expect(
+          image.locator('xpath=ancestor::*[contains(@class, "ProseMirror-selectednode")]'),
+        ).toHaveCount(1)
+        await expect(
+          other.locator('xpath=ancestor::*[contains(@class, "ProseMirror-selectednode")]'),
+        ).toHaveCount(0)
+        await expect
+          .poll(async () =>
+            Math.abs((await scroller.evaluate((element) => element.scrollTop)) - scrollTop),
+          )
+          .toBeLessThanOrEqual(2)
+        await expect
+          .poll(async () => {
+            const landed = await image.boundingBox()
+            return landed
+              ? Math.max(Math.abs(landed.x - start.x - 40), Math.abs(landed.y - start.y - 18))
+              : Infinity
+          })
+          .toBeLessThanOrEqual(4)
+        const landed = (await image.boundingBox())!
+        landing = { x: landed.x, y: landed.y, scrollTop }
+        const data = await page.evaluate(async () => {
+          const { editor, fixture } = window as unknown as FixtureWindow
+          return (await editor.documents.save()) ? fixture.saved : []
+        })
+        expect(data.length).toBeGreaterThan(0)
+        saved = Buffer.from(data)
+      },
+      false,
+      { bounded: true },
+    )
+    await withHostedDocument(
+      saved!,
+      async (page) => {
+        const scroller = page.locator('.editor-scroll')
+        await expect(page.locator('[data-model-viewport]')).toHaveAttribute('aria-busy', 'false')
+        await scroller.evaluate((element, top) => {
+          element.scrollTop = top
+        }, landing!.scrollTop)
+        const image = scroller.locator('img.doc-inline-img, img.doc-protected-img').nth(ordinal)
+        await expect(image).toBeInViewport()
+        const reopened = (await image.boundingBox())!
+        expect(
+          Math.max(Math.abs(reopened.x - landing!.x), Math.abs(reopened.y - landing!.y)),
+        ).toBeLessThanOrEqual(4)
+      },
+      false,
+      { bounded: true },
+    )
+  }
+})
+
+test('a picture dragged while scrolling is anchored to the destination page', async () => {
+  const opening = (text: string, pageBreak = false) =>
+    '<w:p>' +
+    (pageBreak ? '<w:pPr><w:pageBreakBefore/></w:pPr>' : '') +
+    '<w:r><w:t>' +
+    text +
+    '</w:t></w:r></w:p>'
+  const bytes = Buffer.from(
+    await buildDocx({
+      withImage: true,
+      bodyXml:
+        opening('Fictional Juniper opening') +
+        IMAGE_PARAGRAPH_XML.replaceAll('914400', '609600') +
+        opening('Fictional Alder opening', true) +
+        opening('Fictional Alder notes') +
+        opening('Fictional Birch opening', true),
+      sectPrXml:
+        '<w:sectPr><w:pgSz w:w="10320" w:h="11700"/>' +
+        '<w:pgMar w:top="480" w:right="720" w:bottom="480" w:left="720" w:header="0" w:footer="0" w:gutter="0"/></w:sectPr>',
+    }),
+  )
+  await withHostedDocument(
+    bytes,
+    async (page) => {
+      const mcp = await connectHostedMcp(page)
+      try {
+        const scroller = page.locator('.editor-scroll')
+        const image = scroller.locator('img.doc-inline-img, img.doc-protected-img')
+        const viewport = page.locator('[data-model-viewport]')
+        await expect(viewport).toHaveAttribute('aria-busy', 'false')
+        await expect
+          .poll(async () => (await mcp.query('images')).items[0]?.imageLayout?.pageRect?.pageNumber)
+          .toBe(1)
+        await image.scrollIntoViewIfNeeded()
+        const box = (await image.boundingBox())!
+        const x = box.x + box.width / 2
+        const y = box.y + box.height / 2
+        await page.mouse.move(x, y)
+        await page.mouse.down()
+        await page.mouse.move(x + 20, y, { steps: 4 })
+        const opening = scroller.getByText('Fictional Alder opening', { exact: true })
+        const heading = (await opening.boundingBox())!
+        const wheel = Math.round(heading.y - box.y + 100)
+        const before = await scroller.evaluate((el) => el.scrollTop)
+        await page.mouse.wheel(0, wheel)
+        await expect
+          .poll(() => scroller.evaluate((el) => el.scrollTop))
+          .toBeGreaterThan(before + wheel - 5)
+        await expect(opening).toBeInViewport()
+        await expect(viewport).toHaveCount(1)
+        await page.mouse.up()
+        await expect
+          .poll(async () => (await mcp.query('images')).items[0]?.imageLayout?.pageRect?.pageNumber)
+          .toBe(2)
+        await expect(image).toHaveCount(1)
+        await expect
+          .poll(async () => Math.abs((await image.boundingBox())!.y - box.y))
+          .toBeLessThanOrEqual(4)
+        await expect(viewport).toHaveCount(1)
+      } finally {
+        await mcp.close()
+      }
+    },
+    false,
+    { bounded: true },
+  )
+})
+
+for (const object of [
+  { name: 'chart', xml: CHART_PARAGRAPH_XML, selector: '.doc-protected-chart' },
+  {
+    name: 'text box',
+    xml:
+      '<w:p><w:r><w:pict><v:shape xmlns:v="urn:schemas-microsoft-com:vml" id="SurveyNote" style="width:170pt;height:50pt">' +
+      '<v:textbox inset="0,0,0,0"><w:txbxContent><w:p><w:r><w:t>Imaginary survey note</w:t></w:r></w:p></w:txbxContent></v:textbox>' +
+      '</v:shape></w:pict></w:r></w:p>',
+    selector: '.doc-protected-textboxes',
+  },
+  { name: 'equation', xml: MATH_PARAGRAPH_XML, selector: '.doc-protected-formula' },
+]) {
+  test(
+    'pressing the ' + object.name + ' on another page selects that object immediately',
+    async () => {
+      const opening = '<w:p><w:r><w:t>The fictional survey begins on this page.</w:t></w:r></w:p>'
+      const nextPage = '<w:p><w:pPr><w:pageBreakBefore/></w:pPr>'
+      const bytes = Buffer.from(
+        await buildDocx({
+          bodyXml:
+            opening +
+            object.xml.replace('<w:p>', nextPage) +
+            object.xml +
+            nextPage +
+            '<w:r><w:t>End of the fictional survey.</w:t></w:r></w:p>',
+          ...(object.name === 'chart'
+            ? {
+                extraRels: CHART_RELS,
+                extraParts: [
+                  {
+                    path: 'word/charts/chart1.xml',
+                    xml: CHART_PART_XML,
+                    contentType:
+                      'application/vnd.openxmlformats-officedocument.drawingml.chart+xml',
+                  },
+                ],
+              }
+            : {}),
+        }),
+      )
+      await withHostedDocument(
+        bytes,
+        async (page) => {
+          const scroller = page.locator('.editor-scroll')
+          await expect(page.locator('[data-model-viewport]')).toHaveAttribute('aria-busy', 'false')
+          await scroller.evaluate((element) => {
+            element.scrollTop = 1140
+          })
+          const objects = scroller.locator(object.selector)
+          await expect(objects).toHaveCount(2)
+          const target = objects.nth(1)
+          await target.scrollIntoViewIfNeeded()
+          const box = (await target.boundingBox())!
+          const top = await scroller.evaluate((element) => element.scrollTop)
+          await page.mouse.move(
+            box.x + Math.min(25, box.width / 2),
+            box.y + Math.min(15, box.height / 2),
+          )
+          await page.mouse.down()
+          await expect(target).toHaveClass(/ProseMirror-selectednode/)
+          await expect(objects.first()).not.toHaveClass(/ProseMirror-selectednode/)
+          await page.mouse.up()
+          expect(await scroller.evaluate((element) => element.scrollTop)).toBe(top)
+        },
+        false,
+        { bounded: true },
+      )
+    },
+  )
+}
+
+test('a nested table edit on a later page saves to that cell', async () => {
+  const paragraph = (text: string) => '<w:p><w:r><w:t>' + text + '</w:t></w:r></w:p>'
+  const table = (body: string) =>
+    '<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w="2400"/></w:tblGrid><w:tr>' +
+    '<w:tc><w:tcPr><w:tcW w:w="2400" w:type="dxa"/></w:tcPr>' +
+    body +
+    '</w:tc></w:tr></w:tbl>'
+  const bytes = Buffer.from(
+    await buildDocx({
+      bodyXml:
+        paragraph('Fictional first sheet') +
+        '<w:p><w:pPr><w:pageBreakBefore/></w:pPr><w:r><w:t>Fictional later sheet</w:t></w:r></w:p>' +
+        table(table(paragraph('Original sample cell')) + '<w:p/>') +
+        paragraph('Unrelated outside text'),
+    }),
+  )
+  let saved: Buffer | undefined
+  await withHostedDocument(
+    bytes,
+    async (page) => {
+      const scroller = page.locator('.editor-scroll')
+      await expect(page.locator('[data-model-viewport]')).toHaveAttribute('aria-busy', 'false')
+      await scroller.evaluate((element) => {
+        element.scrollTop = 1140
+      })
+      const cell = scroller.locator('.doc-nested-table td[contenteditable=true]')
+      await expect(cell).toHaveText('Original sample cell')
+      await cell.scrollIntoViewIfNeeded()
+      await cell.click()
+      await expect(cell).toBeFocused()
+      await cell.evaluate((el) => {
+        const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT)
+        const text = walker.nextNode()
+        if (!text) throw new Error('Sample cell has no text')
+        document.getSelection()!.collapse(text, text.textContent!.length)
+      })
+      await page.keyboard.insertText(' updated')
+      await expect(cell).toHaveText('Original sample cell updated')
+      await scroller.getByText('Unrelated outside text').click()
+      const data = await page.evaluate(async () => {
+        const { editor, fixture } = window as unknown as FixtureWindow
+        return (await editor.documents.save()) ? fixture.saved : []
+      })
+      expect(data.length).toBeGreaterThan(0)
+      saved = Buffer.from(data)
+      const xml = await (await JSZip.loadAsync(saved)).file('word/document.xml')!.async('string')
+      expect(xml).toContain('Original sample cell updated')
+      expect(xml).toContain('Fictional first sheet')
+      expect(xml).toContain('Unrelated outside text')
+    },
+    false,
+    { bounded: true },
+  )
+  await withHostedDocument(
+    saved!,
+    async (page) => {
+      const scroller = page.locator('.editor-scroll')
+      await expect(page.locator('[data-model-viewport]')).toHaveAttribute('aria-busy', 'false')
+      await scroller.evaluate((element) => {
+        element.scrollTop = 1140
+      })
+      await expect(scroller.locator('.doc-nested-table')).toContainText(
+        'Original sample cell updated',
+      )
+    },
+    false,
+    { bounded: true },
+  )
+})
+
+test('re-editing a later-page equation updates the original equation', async () => {
+  const bytes = Buffer.from(
+    await buildDocx({
+      bodyXml:
+        '<w:p><w:r><w:t>Fictional first sheet</w:t></w:r></w:p>' +
+        '<w:p><w:pPr><w:pageBreakBefore/></w:pPr><w:r><w:t>Fictional equation sheet</w:t></w:r></w:p>',
+    }),
+  )
+  await withHostedDocument(
+    bytes,
+    async (page) => {
+      const scroller = page.locator('.editor-scroll')
+      await expect(page.locator('[data-model-viewport]')).toHaveAttribute('aria-busy', 'false')
+      await scroller.evaluate((element) => {
+        element.scrollTop = 1140
+      })
+      await scroller.getByText('Fictional equation sheet', { exact: true }).click()
+      await page.getByRole('button', { name: 'Insert', exact: true }).click()
+      await page.getByRole('button', { name: 'Equation', exact: true }).click()
+      await page.getByRole('button', { name: 'Insert New Equation', exact: false }).click()
+      const modal = page.locator('.equation-modal')
+      await modal.getByRole('textbox', { name: 'LaTeX' }).fill('x + 1')
+      await modal.getByRole('checkbox').check()
+      await modal.getByRole('button', { name: 'Insert', exact: true }).click()
+      const equation = scroller.locator('.doc-inline-math')
+      await expect(equation).toContainText('x')
+      await equation.dblclick()
+      await modal.getByRole('textbox', { name: 'LaTeX' }).fill('z + 7')
+      await modal.getByRole('button', { name: 'Update', exact: true }).click()
+      await expect(equation).toContainText('z')
+      await expect(equation).toContainText('7')
+    },
+    false,
+    { bounded: true },
+  )
+})
+
+const gestureFixtures = [
+  { kind: 'block move', run: false, resize: false },
+  { kind: 'block resize', run: false, resize: true },
+  { kind: 'inline block resize', run: false, resize: true, inline: true, bounded: true },
+  { kind: 'floating run move', run: true, resize: false },
+  { kind: 'floating run resize', run: true, resize: true },
+  { kind: 'inline run resize', run: true, resize: true, inline: true },
+  { kind: 'inline run resize', run: true, resize: true, inline: true, bounded: true },
+] as const
+
+test('resizing a picture keeps its section margin from the first frame after release', async () => {
+  const section = (left: number) =>
+    '<w:sectPr><w:pgSz w:w="11906" w:h="16838"/>' +
+    `<w:pgMar w:top="1080" w:right="1080" w:bottom="1080" w:left="${left}"/></w:sectPr>`
+  const bytes = await buildDocx({
+    withImage: true,
+    bodyXml:
+      `<w:p><w:pPr>${section(0)}</w:pPr><w:r><w:t>Aster Observatory</w:t></w:r></w:p>` +
+      IMAGE_PARAGRAPH_XML,
+    sectPrXml: section(2700),
+  })
+  await withHostedDocument(Buffer.from(bytes), async (page) => {
+    const picture = page.locator('.editor-scroll .doc-inline-pic')
+    await picture.click()
+    const grip = page.locator('.editor-scroll .img-resize-handle-se')
+    await expect(grip).toBeVisible()
+    await grip.scrollIntoViewIfNeeded()
+    const handle = (await grip.boundingBox())!
+    const before = (await picture.boundingBox())!
+    await page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2)
+    await page.mouse.down()
+    await page.mouse.move(handle.x + handle.width / 2 + 32, handle.y + handle.height / 2 + 32)
+    await expect(page.locator('.doc-drag-guide[data-kind="outline"]')).toBeVisible()
+    await picture.evaluate((el) => {
+      el.ownerDocument.defaultView!.addEventListener(
+        'mouseup',
+        () => {
+          requestAnimationFrame(() => {
+            const bounds = document
+              .querySelector('.editor-scroll .doc-inline-pic')!
+              .getBoundingClientRect()
+            document.documentElement.dataset.resizeFirstFrame = JSON.stringify([
+              bounds.left,
+              bounds.width,
+            ])
+          })
+        },
+        { once: true, capture: true },
+      )
+    })
+    await page.mouse.up()
+    const capture = page.locator('html')
+    await expect(capture).toHaveAttribute('data-resize-first-frame', /\[/)
+    const [left, width] = JSON.parse((await capture.getAttribute('data-resize-first-frame'))!)
+    expect(Math.abs(left - before.x)).toBeLessThanOrEqual(1)
+    expect(width - before.width).toBeGreaterThan(20)
+  })
+})
+
+for (const gesture of gestureFixtures) {
+  const { kind, run, resize } = gesture
+  const inline = 'inline' in gesture
+  const bounded = 'bounded' in gesture
+  const surface = bounded ? ' in the bounded editor' : ''
+  test(`drag matrix: picture ${kind} previews, cancels, commits and reopens${surface}`, async () => {
+    const note = '<w:r><w:t>Fictional layout notes for the Morrow observatory</w:t></w:r>'
+    const anchored = squareRightPicture(0, 300, 30, 96)
+    const picture = inline ? IMAGE_PARAGRAPH_XML : anchored
+    const bodyXml =
+      (run ? picture.replace('<w:p>', '<w:p>' + note) : picture + '<w:p>' + note + '</w:p>') +
+      Array.from(
+        { length: 24 },
+        (_, i) => '<w:p><w:r><w:t>Observatory log ' + i + '</w:t></w:r></w:p>',
+      ).join('')
+    const bytes = Buffer.from(await buildDocx({ withImage: true, bodyXml }))
+    const selector =
+      inline && !run
+        ? '.doc-inline-pic'
+        : run
+          ? 'img.doc-inline-img'
+          : resize
+            ? '.doc-img-wrap'
+            : 'img.doc-protected-img'
+    let savedBytes: number[] = []
+    let committed: number[] = []
+    const drag = async (page: Page) => {
+      if (bounded)
+        await expect(page.locator('[data-model-viewport]').locator(selector)).toBeVisible()
+      const visual = page.locator('.editor-scroll').locator(selector).first()
+      await expect(visual).toBeVisible()
+      const box = (await visual.boundingBox())!
+      const bounds = async () => {
+        const { x, y, width, height } = (await visual.boundingBox())!
+        return [x, y, width, height].map(Math.round)
+      }
+      if (resize) await visual.click()
+      const grip =
+        run && !inline
+          ? page.locator('.doc-run-pic-frame .img-resize-handle-se')
+          : inline
+            ? page.locator('.doc-inline-pic .img-resize-handle-se')
+            : page.locator('.doc-img-wrap .img-resize-handle-se')
+      if (resize) await expect(grip.first()).toBeVisible()
+      const handle = resize ? (await grip.first().boundingBox())! : box
+      const x = handle.x + handle.width / 2
+      const y = handle.y + handle.height / 2
+      const start = await bounds()
+      const begin = async () => {
+        await page.mouse.move(x, y)
+        await page.mouse.down()
+        await page.evaluate(() => new Promise(requestAnimationFrame))
+      }
+      const ask = page.locator('.ai-ask-trigger')
+      const expectAskOutsidePicture = async () => {
+        await expect
+          .poll(async () => {
+            const action = await ask.boundingBox()
+            const image = await visual.boundingBox()
+            return !!(
+              action &&
+              image &&
+              (action.y >= image.y + image.height || action.y + action.height <= image.y)
+            )
+          })
+          .toBe(true)
+      }
+      await begin()
+      await measureDragMotion(page, x, y, 48, 48)
+      const guide = page.locator('.doc-drag-guide')
+      if (resize) {
+        await expect(guide).toBeVisible({ timeout: 2000 })
+        expect(await bounds()).toEqual(start)
+      } else {
+        const enlargedOrMoved = (await bounds())[resize ? 2 : 0] - start[resize ? 2 : 0]
+        expect(enlargedOrMoved).toBeGreaterThan(25)
+      }
+      await page.keyboard.press('Escape')
+      await page.mouse.up()
+      await expect(guide).toHaveCount(0)
+      await expect.poll(bounds, { timeout: 1000 }).toEqual(start)
+
+      if (run && !resize) await expectAskOutsidePicture()
+      await begin()
+      await page.mouse.move(x + 48, y + 48, { steps: 8 })
+      await page.mouse.up()
+      const index = resize ? 2 : 0
+      await expect.poll(async () => (await bounds())[index] - start[index]).toBeGreaterThan(25)
+      committed = await bounds()
+      savedBytes = await page.evaluate(async () => {
+        const { editor, fixture } = window as unknown as FixtureWindow
+        if (!(await editor.documents.save())) throw new Error('Unable to save dragged picture')
+        return fixture.saved
+      })
+      if (run && !resize) {
+        await expectAskOutsidePicture()
+        await ask.click()
+        await expect(page.locator('.ai-ask-pop')).toBeVisible()
+      }
+    }
+    await withHostedDocument(bytes, drag, false, { bounded })
+    const checkReopened = async (page: Page) => {
+      const visual = page.locator('.editor-scroll').locator(selector).first()
+      await expect(visual).toBeVisible()
+      await expect
+        .poll(async () => {
+          const { x, y, width, height } = (await visual.boundingBox())!
+          const actual = resize ? [width, height] : [x, y]
+          const expected = resize ? committed.slice(2) : committed.slice(0, 2)
+          return Math.max(...actual.map((value, i) => Math.abs(value - expected[i])))
+        })
+        .toBeLessThanOrEqual(2)
+    }
+    await withHostedDocument(Buffer.from(savedBytes), checkReopened, false, { bounded })
+  })
+}
+
+test('a page retains grouped drawings with authored text in the bounded editor', async () => {
+  const data = Buffer.from(
+    await buildDocx({
+      bodyXml:
+        '<w:p><w:r><w:t>North wind survey</w:t></w:r></w:p>' +
+        GROUPED_DRAWING +
+        '<w:p><w:r><w:t>South wind survey</w:t></w:r></w:p>',
+    }),
+  )
+  await withHostedDocument(
+    data,
+    async (page) => {
+      const surface = page.locator('[data-model-viewport]')
+      await expect(surface).toHaveAttribute('aria-busy', 'false')
+      await expect(surface.getByText('North wind survey')).toBeVisible()
+      await expect(surface.getByText('South wind survey')).toBeVisible()
+      const drawings = surface.locator('.doc-textbox')
+      await expect(drawings.first()).toBeVisible()
+    },
+    false,
+    { bounded: true },
+  )
+})
+
+for (const restart of ['continuous', 'newPage'] as const) {
+  test(`the bounded editor numbers authored lines across paper (${restart})`, async () => {
+    const paragraph = (text: string, properties = '') =>
+      `<w:p>${properties}<w:r><w:t>${text}</w:t></w:r></w:p>`
+    const bytes = await buildDocx({
+      bodyXml:
+        paragraph('First counted line') +
+        paragraph('Unnumbered line', '<w:pPr><w:suppressLineNumbers/></w:pPr>') +
+        paragraph('Second counted line') +
+        paragraph('Third counted line', '<w:pPr><w:pageBreakBefore/></w:pPr>') +
+        paragraph('Fourth counted line'),
+      sectPrXml:
+        '<w:sectPr><w:pgSz w:w="9000" w:h="5700"/>' +
+        '<w:pgMar w:top="720" w:bottom="720" w:left="960" w:right="960"/>' +
+        `<w:lnNumType w:countBy="1" w:start="0" w:distance="300" w:restart="${restart}"/></w:sectPr>`,
+    })
+    await withHostedDocument(
+      Buffer.from(bytes),
+      async (page) => {
+        const surface = page.locator('[data-model-viewport]')
+        await expect(surface.locator('.pv-line-number')).toHaveText(
+          restart === 'continuous' ? ['1', '2', '3', '4'] : ['1', '2', '1', '2'],
+        )
+      },
+      false,
+      { bounded: true },
+    )
+  })
+}
+
+for (const { kind, grouped, bounded } of [false, true].flatMap((grouped) =>
+  (['move', 'resize', 'rotate'] as const).flatMap((kind) =>
+    (grouped ? [false, true] : [false]).map((bounded) => ({ kind, grouped, bounded })),
+  ),
+)) {
+  const surface = bounded ? ' from the bounded editor' : ''
+  test(`drag matrix: ${grouped ? 'grouped ' : ''}shape ${kind} cancels, commits and reopens${surface}`, async () => {
+    const shape = grouped
+      ? GROUPED_DRAWING
+      : buildShapeParagraphXml({ prst: 'roundRect', withTextbox: true, id: 42 }).replace(
+          '<wp:positionH relativeFrom="column"><wp:align>center</wp:align></wp:positionH>',
+          '<wp:positionH relativeFrom="column"><wp:posOffset>500000</wp:posOffset></wp:positionH>',
+        )
+    const bodyXml = shape + '<w:p><w:r><w:t>Model of a fictional weather shelter.</w:t></w:r></w:p>'
+    const bytes = Buffer.from(await buildDocx({ bodyXml }))
+    let saved: Buffer | undefined
+    let after: number[] = []
+    let afterAngle = ''
+    const drag = async (page: Page) => {
+      const visual = page.locator('.editor-scroll .doc-textbox').first()
+      await visual.click({ position: { x: 20, y: 20 } })
+      await expect(
+        visual.locator('xpath=ancestor::*[contains(@class, "doc-protected-textboxes")]'),
+      ).toHaveClass(/ProseMirror-selectednode/)
+      const turns = page.locator('.editor-scroll .box-rotator').first()
+      const locator = kind === 'move' ? visual : page.locator(`.box-${kind}-handle`).first()
+      await expect(locator).toBeVisible()
+      if (kind !== 'move')
+        await expect(locator).toHaveCSS('pointer-events', 'auto', { timeout: 2000 })
+      const bounds = async () => {
+        const box = (await visual.boundingBox())!
+        return [box.x, box.y, box.width, box.height].map(Math.round)
+      }
+      const start = await bounds()
+      const angle = () => turns.evaluate((el) => (el as HTMLElement).style.transform)
+      const originalAngle = await angle()
+      const grip = (await locator.boundingBox())!
+      const x = grip.x + (kind === 'move' ? 20 : grip.width / 2)
+      const y = grip.y + (kind === 'move' ? 20 : grip.height / 2)
+      const dx = kind === 'rotate' ? 120 : 48
+      const begin = async () => {
+        if (grouped && kind !== 'move') await visual.hover()
+        await page.mouse.move(x, y)
+        await page.mouse.down()
+        await page.evaluate(() => new Promise(requestAnimationFrame))
+      }
+      await begin()
+      await measureDragMotion(page, x, y, dx, 48)
+      if (kind === 'rotate') expect(await angle()).not.toEqual(originalAngle)
+      else if (kind === 'resize') {
+        await expect(page.locator('.doc-drag-guide')).toBeVisible({ timeout: 2000 })
+        expect(await bounds()).toEqual(start)
+      } else expect(await bounds()).not.toEqual(start)
+      await page.keyboard.press('Escape')
+      await page.mouse.up()
+      await expect.poll(bounds, { timeout: 1000 }).toEqual(start)
+      expect(await angle()).toEqual(originalAngle)
+      await expect(page.locator('.doc-drag-guide')).toHaveCount(0)
+      await begin()
+      await page.mouse.move(x + dx, y + 48, { steps: 8 })
+      await page.mouse.up()
+      if (kind === 'rotate') await expect.poll(angle).not.toEqual(originalAngle)
+      else await expect.poll(bounds).not.toEqual(start)
+      after = await bounds()
+      afterAngle = await angle()
+      if (kind === 'move') {
+        expect(Math.abs(after[0] - start[0] - dx)).toBeLessThanOrEqual(2)
+        expect(Math.abs(after[1] - start[1] - 48)).toBeLessThanOrEqual(2)
+      }
+      saved = Buffer.from(
+        await page.evaluate(async () => {
+          const { editor, fixture } = window as unknown as FixtureWindow
+          if (!(await editor.documents.save())) throw new Error('Unable to save dragged shape')
+          return fixture.saved
+        }),
+      )
+    }
+    await withHostedDocument(bytes, drag, false, { bounded })
+    const checkReopened = async (page: Page) => {
+      const visual = page.locator('.editor-scroll .doc-textbox').first()
+      const turn = page.locator('.editor-scroll .box-rotator').first()
+      await expect(visual).toBeVisible()
+      await expect.poll(() => turn.evaluate((el) => el.style.transform)).toEqual(afterAngle)
+      await expect
+        .poll(async () => {
+          const box = (await visual.boundingBox())!
+          return Math.max(
+            ...[box.x, box.y, box.width, box.height].map((value, i) => Math.abs(value - after[i])),
+          )
+        })
+        .toBeLessThanOrEqual(2)
+    }
+    await withHostedDocument(saved!, checkReopened, false, { bounded })
+  })
+}
+
+const headerPictureDragCases = [
+  { kind: 'move', bounded: false },
+  { kind: 'resize', bounded: false },
+  { kind: 'move', bounded: true },
+  { kind: 'resize', bounded: true },
+] as const
+
+for (const { kind, bounded } of headerPictureDragCases) {
+  const surface = bounded ? ' from the bounded editor' : ''
+  test(`drag matrix: floating header picture ${kind} cancels and commits${surface}`, async () => {
+    const headerXml = squareRightPicture(0, 180, 22, 48)
+      .replaceAll('relativeFrom="margin"', 'relativeFrom="page"')
+      .replace('<wp:wrapSquare wrapText="left"/>', '<wp:wrapNone/>')
+    const zip = await JSZip.loadAsync(await buildDocx({ withImage: true, headerXml }))
+    zip.file(
+      'word/_rels/header1.xml.rels',
+      '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId10" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/image1.png"/></Relationships>',
+    )
+    const bytes = await zip.generateAsync({ type: 'nodebuffer' })
+    let saved: Buffer | undefined
+    let after: number[] = []
+    const drag = async (page: Page) => {
+      if (bounded)
+        await expect(page.locator('[data-model-viewport] .page-hf-float-img')).toBeVisible()
+      const visual = page.locator('.page-hf-float-img').first()
+      await expect(visual).toBeVisible()
+      const box = (await visual.boundingBox())!
+      await page.mouse.dblclick(box.x + box.width / 2, box.y + box.height / 2)
+      const frame = page.locator('.hf-float-frame')
+      await expect(frame).toBeVisible()
+      const editingStory = page.locator('[data-model-viewport] .page-hf-editing')
+      if (bounded) await expect(editingStory).toBeVisible()
+      const locator = kind === 'resize' ? frame.locator('.img-resize-handle-se') : visual
+      const bounds = async () => {
+        const rect = (await visual.boundingBox())!
+        return [rect.x, rect.y, rect.width, rect.height].map(Math.round)
+      }
+      const start = await bounds()
+      const begin = async () => {
+        const handle = (await locator.boundingBox())!
+        const x = handle.x + handle.width / 2
+        const y = handle.y + handle.height / 2
+        await page.mouse.move(x, y)
+        await page.mouse.down()
+        await page.evaluate(() => new Promise(requestAnimationFrame))
+        return { x, y }
+      }
+      const { x, y } = await begin()
+      await measureDragMotion(page, x, y, 48, 48)
+      if (kind === 'resize') {
+        await expect(page.locator('.doc-drag-guide')).toBeVisible({ timeout: 2000 })
+        expect(await bounds()).toEqual(start)
+      }
+      await page.keyboard.press('Escape')
+      await page.mouse.up()
+      await expect.poll(bounds, { timeout: 1000 }).toEqual(start)
+      const commit = await begin()
+      if (bounded) {
+        // A paper repaint replaces the image while the active story stays mounted.
+        await visual.evaluate((node) => node.replaceWith(node.cloneNode(true)))
+      }
+      await page.mouse.move(commit.x + 48, commit.y + 48, { steps: 8 })
+      if (kind === 'resize') await expect(page.locator('.doc-drag-guide')).toBeVisible()
+      await page.mouse.up()
+      const i = kind === 'resize' ? 2 : 0
+      await expect.poll(async () => (await bounds())[i] - start[i]).toBeGreaterThan(25)
+      if (bounded) await expect(editingStory).toBeVisible()
+      after = await bounds()
+      saved = Buffer.from(
+        await page.evaluate(async () => {
+          const { editor, fixture } = window as unknown as FixtureWindow
+          if (!(await editor.documents.save())) throw new Error('Unable to save edited header')
+          return fixture.saved
+        }),
+      )
+    }
+    await withHostedDocument(bytes, drag, false, { bounded })
+    const checkReopened = async (page: Page) => {
+      const visual = page.locator('.page-hf-float-img').first()
+      await expect(visual).toBeVisible()
+      const box = (await visual.boundingBox())!
+      for (const [i, value] of [box.x, box.y, box.width, box.height].entries()) {
+        expect(Math.abs(value - after[i])).toBeLessThanOrEqual(2)
+      }
+    }
+    await withHostedDocument(saved!, checkReopened, false, { bounded })
+  })
+}
+
+test('drag matrix: floating run picture follows the pointer during scrolling and lands there', async () => {
+  const picture = squareRightPicture(0, 300, 32, 96).replace(
+    '<w:p>',
+    '<w:p><w:r><w:t>Fictional observatory records</w:t></w:r>',
+  )
+  const bodyXml =
+    picture +
+    Array.from(
+      { length: 65 },
+      (_, i) => `<w:p><w:r><w:t>Morrow station observation ${i}</w:t></w:r></w:p>`,
+    ).join('')
+  const bytes = Buffer.from(await buildDocx({ bodyXml, withImage: true }))
+  await withHostedDocument(bytes, async (page) => {
+    const scroller = page.locator('.editor-scroll')
+    const selector = '.editor-scroll img.doc-inline-img'
+    const visual = page.locator(selector).first()
+    await expect(visual).toBeVisible()
+    const old = (await visual.boundingBox())!
+    const x = old.x + old.width / 2
+    const y = old.y + old.height / 2
+    const initialScroll = await scroller.evaluate((el) => el.scrollTop)
+    await page.mouse.move(x, y)
+    await page.mouse.down()
+    await page.mouse.move(x + 38, y + 22, { steps: 6 })
+    const target = (await visual.boundingBox())!
+    await page.mouse.wheel(0, 96)
+    await expect
+      .poll(() => scroller.evaluate((el) => el.scrollTop))
+      .toBeGreaterThan(initialScroll + 70)
+    const distance = async () => {
+      const box = (await visual.boundingBox())!
+      return Math.max(Math.abs(box.x - target.x), Math.abs(box.y - target.y))
+    }
+    await expect.poll(distance, { timeout: 1000 }).toBeLessThanOrEqual(2)
+    const after = await trackDragFrames(page, selector)
+    await page.mouse.up()
+    for (const [left, top] of await after()) {
+      expect(Math.abs(left - target.x)).toBeLessThanOrEqual(2)
+      expect(Math.abs(top - target.y)).toBeLessThanOrEqual(2)
+    }
+  })
+})

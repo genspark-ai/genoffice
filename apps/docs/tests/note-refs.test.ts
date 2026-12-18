@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, onTestFinished } from 'vitest'
 import { Editor } from '@tiptap/core'
 import type { Node as ProseNode } from '@tiptap/pm/model'
 import JSZip from 'jszip'
@@ -21,11 +21,13 @@ import {
 } from '../src/renderer/ai/note-ops'
 
 function createEditor(content: PmNode[]): Editor {
-  return new Editor({
+  const editor = new Editor({
     element: document.createElement('div'),
     extensions: editorExtensions,
     content: { type: 'doc', content },
   })
+  onTestFinished(() => editor.destroy())
+  return editor
 }
 
 describe('footnote / endnote reference conversion', () => {
@@ -62,6 +64,7 @@ describe('footnote / endnote reference conversion', () => {
       extensions: editorExtensions,
       content: blocksToPmDoc(parsed.blocks) as never,
     })
+    onTestFinished(() => editor.destroy())
     // the op: reword the text run; the marker atom is not touched
     editor.commands.insertContentAt(2, 'X')
     const plan = pmDocToSavePlan(editor.getJSON() as PmNode, parsed.blocks)
@@ -122,7 +125,6 @@ describe('footnote / endnote reference conversion', () => {
     const html = editor.getHTML()
     expect(html).toContain('data-note-ref="5"')
     expect(html).toContain('data-xe-term="glossary term"')
-    editor.destroy()
   })
 })
 
@@ -145,7 +147,6 @@ describe('noteInsertPos', () => {
     })
     expect(noteInsertPos(doc, 0, 'Table 12')).toEqual({ pos: 1 + 'See Table 12'.length })
     expect(noteInsertPos(doc, 0, 'See')).toEqual({ pos: 1 + 'See'.length })
-    editor.destroy()
   })
 })
 

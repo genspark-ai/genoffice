@@ -60,10 +60,15 @@ describe('atomic export destinations', () => {
     const html = section(source, "'docs:export-html'", "'docs:print-pdf-buffer'")
     const merged = section(source, "'docs:save-merged-pdf'", "'win:new'")
 
-    expect(pdf).toContain('await atomicWriteFile(filePath, data)')
+    const writer = read('apps/docs/src/main/image-export-pdf.ts')
+    for (const handler of [pdf, merged]) {
+      expect(handler).toMatch(/const writePdf = pdfOutputWriter\(\s*filePath,/)
+      expect(handler).toContain('await writePdf(')
+    }
+    expect(writer).toContain('await atomicWriteFile(path, data)')
+    expect(writer).not.toMatch(/\bwriteFile(?:Sync)?\(path,/)
     expect(image).toMatch(/await atomicWriteFile\(\s*filePath,/)
     expect(html).toMatch(/await atomicWriteFile\(\s*filePath,/)
-    expect(merged).toMatch(/await atomicWriteFile\(\s*filePath,/)
     expect(`${pdf}${image}${html}${merged}`).not.toMatch(/writeFile(?:Sync)?\(filePath/)
   })
 

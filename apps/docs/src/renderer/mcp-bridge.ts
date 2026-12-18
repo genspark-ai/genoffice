@@ -4,6 +4,7 @@ import type { McpCommandMessage } from '../shared/ipc'
 import type { FileActionContext } from './file-actions'
 import type { DocsRuntime } from './runtime/docs-runtime'
 import { createDocsCommandRouter } from './runtime/command-router'
+import { isPhasedContentPending, waitForFullContent } from './phased-content'
 import { DocsOperationError } from '../shared/operation-result'
 
 export interface McpBridgeDeps {
@@ -26,8 +27,16 @@ async function announceWhenLoaded(
   while (!isCancelled()) {
     const ctx = deps.getCtx()
     if (ctx?.editor && ctx.doc) {
-      signal()
-      return
+      const doc = ctx.doc
+      await waitForFullContent()
+      if (isCancelled()) return
+      if (
+        deps.getCtx().doc === doc &&
+        (!isPhasedContentPending() || doc.parsed.extras.openingSections)
+      ) {
+        signal()
+        return
+      }
     }
     const slow = Date.now() - startedAt > READY_FAST_WINDOW_MS
     await new Promise((resolve) => setTimeout(resolve, slow ? READY_SLOW_POLL_MS : READY_POLL_MS))
@@ -43,7 +52,21 @@ export function installMcpBridge(deps: McpBridgeDeps): () => void {
   const lifetime = new AbortController()
   const unsubscribe = desktop.onMcpCommand((message: McpCommandMessage) => {
     if (!message || typeof message.requestId !== 'string' || cancelled) return
-    void router.handle(message, lifetime.signal).then(
+    const respond = async () => {
+      const current = deps.getCtx().doc
+      if (
+        current?.parsed.extras.openingSections &&
+        message.command !== 'close_caller' &&
+        message.command !== 'cancel_operation'
+      ) {
+        await waitForFullContent()
+        lifetime.signal.throwIfAborted()
+        if (deps.getCtx().doc !== current || current.parsed.extras.openingSections)
+          throw new Error('The document import is incomplete')
+      }
+      return router.handle(message, lifetime.signal)
+    }
+    void respond().then(
       (result) => desktop.reportMcpResult({ requestId: message.requestId, ok: true, result }),
       (error: unknown) =>
         desktop.reportMcpResult({

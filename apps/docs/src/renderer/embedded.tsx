@@ -17,6 +17,15 @@ import type { DocTheme, UiTheme } from '../shared/ipc'
 export { createExternalDocsHost } from './host/docs-host'
 export { createQtDocsHost } from './host/qt'
 export type { DocsQtChannel, QtSignal } from './host/qt'
+export type {
+  DocsOutputHost,
+  DocsOutputIntent,
+  DocsOutputFormat,
+  DocsOutputProgress,
+  DocsOutputRequest,
+  DocsOutputResult,
+  DocsOutputSelection,
+} from '../shared/document-output'
 export type { DocsHostAdapter, DocsEditorServices } from './host/docs-host'
 export type {
   DocsEditorAction,

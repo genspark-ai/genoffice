@@ -1,3 +1,5 @@
+import { clearSplitRowAlignment, type SplitRowBand } from './split-row-bands'
+import { AttrStep } from '@tiptap/pm/transform'
 import { Extension } from '@tiptap/core'
 import { Plugin, PluginKey, type EditorState, type Transaction } from '@tiptap/pm/state'
 import { Decoration, DecorationSet } from '@tiptap/pm/view'
@@ -24,6 +26,7 @@ import { appliedFloatShift, floatShiftTarget, layoutHealth, writeFloatShift } fr
 const anchorRange = rangeSlot()
 
 const key = new PluginKey<DecorationSet>('paginationGaps')
+export { key as paginationGapsKey }
 
 /**
  * The decoration metas of one pagination pass, dispatched as a single
@@ -45,9 +48,11 @@ export class LayoutBatch {
     this.after.push(fn)
   }
 
-  commit(): void {
-    if (this.metas.length > 0) {
-      let tr = this.view.state.tr.setMeta('addToHistory', false)
+  /** Cached field attributes can change the DOM nodes used to place gaps.
+   * Install those position-preserving updates together with the decorations. */
+  commit(fieldUpdate?: Transaction): void {
+    if (this.metas.length > 0 || fieldUpdate) {
+      let tr = (fieldUpdate ?? this.view.state.tr).setMeta('addToHistory', false)
       for (const [k, v] of this.metas) tr = tr.setMeta(k, v)
       this.view.dispatch(tr)
     }
@@ -69,6 +74,7 @@ export const PaginationGapsExtension = Extension.create({
     return [
       new Plugin<DecorationSet>({
         key,
+        view: (view) => ({ destroy: () => clearSplitRowAlignment(view) }),
         state: {
           init: () => DecorationSet.empty,
           apply(tr, set) {
@@ -162,7 +168,33 @@ function keptGaps(
   return out
 }
 
-const rowFillKey = new PluginKey<DecorationSet>('paginationRowFills')
+export const rowFillKey = new PluginKey<DecorationSet>('paginationRowFills')
+
+export function rowFillPlugin(initial = DecorationSet.empty): Plugin<DecorationSet> {
+  return new Plugin({
+    key: rowFillKey,
+    state: {
+      init: () => initial,
+      apply(tr, set) {
+        const next = tr.getMeta(rowFillKey) as DecorationSet | undefined
+        if (next) return next
+        let mapped = set.map(tr.mapping, tr.doc)
+        // An old row fill would mask the new authored minimum even while
+        // measuring natural layout. Keep the paper bands until the next pass.
+        if (mapped !== DecorationSet.empty) {
+          tr.steps.forEach((step, index) => {
+            if (!(step instanceof AttrStep) || !['heightTwips', 'heightRule'].includes(step.attr))
+              return
+            const pos = tr.mapping.slice(index + 1).map(step.pos)
+            mapped = mapped.remove(mapped.find(pos, pos + 1).filter((deco) => deco.from === pos))
+          })
+        }
+        return mapped
+      },
+    },
+    props: { decorations: (state) => rowFillKey.getState(state) },
+  })
+}
 
 /**
  * Split declared-height table rows: node decorations stretching the tr to the
@@ -173,48 +205,41 @@ const rowFillKey = new PluginKey<DecorationSet>('paginationRowFills')
 export const RowFillsExtension = Extension.create({
   name: 'paginationRowFills',
   addProseMirrorPlugins() {
-    return [
-      new Plugin<DecorationSet>({
-        key: rowFillKey,
-        state: {
-          init: () => DecorationSet.empty,
-          apply(tr, set) {
-            const next = tr.getMeta(rowFillKey) as DecorationSet | undefined
-            if (next) return next
-            return set.map(tr.mapping, tr.doc)
-          },
-        },
-        props: {
-          decorations(state) {
-            return rowFillKey.getState(state)
-          },
-        },
-      }),
-    ]
+    return [rowFillPlugin()]
   },
 })
 
-/** The fill renders an integer CSS height, so the stored extra is measured
- *  against that rounded height: the next pass recovers the natural height
- *  exactly instead of drifting by the rounding remainder every remeasure. */
+// Blink resolves layout lengths in 1/64 CSS pixel units. Use the same pitch
+// in the style and the recovered natural height on each measurement pass.
+const rowLayoutPx = (px: number) => Math.round(px * 64) / 64
+
+function rowFillGeometry(targetPx: number, extraPx = 0, outsideRowPx = 0) {
+  const height = rowLayoutPx(targetPx - outsideRowPx)
+  const extra = extraPx > 0 ? Math.max(0, height + outsideRowPx - (targetPx - extraPx)) : 0
+  return { height, extra }
+}
+
 export function rowFillAttrs(
   targetPx: number,
   extraPx = 0,
-  gapPx = 0,
+  outsideRowPx = 0,
 ): { style: string; 'data-split-extra'?: string } {
-  // the target is a row pitch (tr top to tr top): a separate-borders row owns the
-  // border-spacing below it, which the tr height would otherwise add once per pass
-  const h = Math.round(targetPx - gapPx)
-  const extra = extraPx > 0 ? h + gapPx - (targetPx - extraPx) : 0
-  return { style: `height:${h}px`, ...(extra > 0 ? { 'data-split-extra': extra.toFixed(1) } : {}) }
+  const { height, extra } = rowFillGeometry(targetPx, extraPx, outsideRowPx)
+  return {
+    style: `height:${height}px`,
+    ...(extra > 0 ? { 'data-split-extra': String(Number(extra.toFixed(9))) } : {}),
+  }
 }
 
-/** the canvas zoom as applied to the `.doc-zoom` host (its inline `zoom`), not
+/** the canvas zoom as applied to the `.doc-zoom` host, not
  *  the React state a closure captured: a pass that measures the DOM at factor 1
  *  while the host is still zoomed lands every split-row fill in zoomed px */
-export function canvasZoomOf(zoomEl: { style: { zoom: string } } | null, fallback: number): number {
+export function canvasZoomOf(
+  zoomEl: { style: { zoom: string; scale?: string } } | null,
+  fallback: number,
+): number {
   if (!zoomEl) return fallback
-  const z = parseFloat(zoomEl.style.zoom || '1')
+  const z = parseFloat(zoomEl.style.scale || zoomEl.style.zoom || '1')
   return Number.isFinite(z) && z > 0 ? z : 1
 }
 
@@ -228,31 +253,29 @@ function rowGapPx(tr: Element): number {
   return parseFloat(parts[1] ?? parts[0]) || 0
 }
 
-/** Identity of a pass's applied row fills: a change re-lays out the table (the
- *  filled tr grows), so the slices computed from the pre-fill DOM are stale and
- *  the pass must run once more; equal signatures end the chain. */
-export function rowFillsSig(fills: readonly RowFillPatch[]): string {
-  return fills
-    .map(
-      (f) =>
-        `${Math.round(f.blockTop)}:${f.row}:${Math.round(f.targetPx)}:${Math.round(f.extraPx ?? 0)}`,
-    )
-    .join(',')
+export function rowFillSignature(fill: Omit<RowFillPatch, 'blockTop'>): string {
+  const { height, extra } = rowFillGeometry(fill.targetPx, fill.extraPx, fill.outsideRowPx)
+  return `${fill.row}:${height}:${rowLayoutPx(extra)}`
 }
 
-/** Apply/replace the split-row height patches (an empty list clears them). */
-export function setRowFills(
+export interface RowFillTarget extends Omit<RowFillPatch, 'blockTop' | 'row'> {
+  el: Element
+}
+
+/** Resolve real PM rows; a read-only table NodeView can contain DOM rows with
+ * no corresponding row node. An empty set clears the previous pass's fills. */
+export function rowFillDecorations(
   view: EditorView,
-  fills: Array<{ el: Element; targetPx: number; extraPx?: number }>,
-  batch?: LayoutBatch,
-): void {
+  fills: readonly RowFillTarget[],
+): DecorationSet | undefined {
   const decos: Decoration[] = []
   for (const [i, fill] of fills.entries()) {
-    const attrs = rowFillAttrs(fill.targetPx, fill.extraPx, rowGapPx(fill.el))
+    const attrs = rowFillAttrs(fill.targetPx, fill.extraPx, fill.outsideRowPx ?? rowGapPx(fill.el))
     try {
       const $inside = view.state.doc.resolve(view.posAtDOM(fill.el, 0))
       for (let d = $inside.depth; d > 0; d--) {
         if ($inside.node(d).type.name !== 'docTableRow') continue
+        if (view.nodeDOM($inside.before(d)) !== fill.el) break
         decos.push(
           Decoration.node($inside.before(d), $inside.after(d), attrs, {
             key: `row-fill-${i}-${attrs.style}-${attrs['data-split-extra'] ?? ''}`,
@@ -266,10 +289,20 @@ export function setRowFills(
   }
   const next = DecorationSet.create(view.state.doc, decos)
   const prev = rowFillKey.getState(view.state)
-  if (!prev || !sameGaps(prev, next)) {
-    if (batch) batch.set(rowFillKey, next)
-    else view.dispatch(view.state.tr.setMeta(rowFillKey, next).setMeta('addToHistory', false))
-  }
+  return prev && sameGaps(prev, next) ? undefined : next
+}
+
+/** Apply the split-row height patches. Report whether the painted rows changed. */
+export function setRowFills(
+  view: EditorView,
+  fills: RowFillTarget[],
+  batch?: LayoutBatch,
+): boolean {
+  const next = rowFillDecorations(view, fills)
+  if (!next) return false
+  if (batch) batch.set(rowFillKey, next)
+  else view.dispatch(view.state.tr.setMeta(rowFillKey, next).setMeta('addToHistory', false))
+  return true
 }
 
 /**
@@ -528,6 +561,7 @@ export interface GapMetrics {
    *  header/footer strips belong (alignGapHfStrips); defaults to marginLeft/Right */
   sectionMarginLeft?: number
   sectionMarginRight?: number
+  cropSides?: { previousLeft: number; previousRight: number; nextRight: number }
   sectionMarginTop?: number
   /** the next page's left edge and width on the shared paper (differing-width
    *  documents center narrower pages); absent = the page spans the paper */
@@ -623,7 +657,12 @@ export function gapLedgerOf(
   return out
 }
 
-export function makeGapEl(m: GapMetrics, kind: GapKind, cols?: number): HTMLElement {
+export function makeGapEl(
+  m: GapMetrics,
+  kind: GapKind,
+  cols?: number,
+  rowOffset?: number,
+): HTMLElement {
   const gap = document.createElement(kind === 'table' ? 'tr' : 'div')
   gap.contentEditable = 'false'
   if (m.pageLeft !== undefined && m.pageWidth !== undefined) {
@@ -648,6 +687,11 @@ export function makeGapEl(m: GapMetrics, kind: GapKind, cols?: number): HTMLElem
   // (indent included), which is the wrong place for a strip
   gap.style.setProperty('--gap-ml', `${m.sectionMarginLeft ?? m.marginLeft}px`)
   gap.style.setProperty('--gap-mr', `${m.sectionMarginRight ?? m.marginRight}px`)
+  if (m.cropSides) {
+    gap.style.setProperty('--crop-prev-left', `${m.cropSides.previousLeft}px`)
+    gap.style.setProperty('--crop-prev-right', `${m.cropSides.previousRight}px`)
+    gap.style.setProperty('--crop-next-right', `${m.cropSides.nextRight}px`)
+  }
   if (kind === 'table') {
     // A real spanning cell is required here. Chromium's collapsed-border table
     // painting can leak the neighboring row's border/fill through a cell-less
@@ -667,13 +711,23 @@ export function makeGapEl(m: GapMetrics, kind: GapKind, cols?: number): HTMLElem
     gap.appendChild(cell)
     return gap
   }
+  if (kind === 'cell' && rowOffset === undefined) {
+    // Keep the break's height and line box in the cell. The visible paper
+    // uses the row as its containing block, independent of the column grid.
+    gap.className = 'page-gap page-gap-inline page-gap-cell-spacer'
+    const fill = document.createElement('div')
+    fill.className = 'page-gap-paper page-gap-cell page-gap-cell-fill'
+    fill.style.height = gap.style.height
+    gap.appendChild(fill)
+    return gap
+  }
+  if (rowOffset !== undefined) {
+    gap.className = 'page-gap page-gap-paper page-gap-inline page-gap-cell page-gap-split-row'
+    gap.style.top = rowOffset + 'px'
+    return gap
+  }
   gap.className =
-    kind === 'cell'
-      ? // in-cell gap (single-column in-row table cut): inline gap + opaque bands covering the cell's fill/borders
-        'page-gap page-gap-paper page-gap-inline page-gap-cell'
-      : kind === 'inline'
-        ? 'page-gap page-gap-paper page-gap-inline'
-        : 'page-gap page-gap-paper'
+    kind === 'inline' ? 'page-gap page-gap-paper page-gap-inline' : 'page-gap page-gap-paper'
   gap.style.marginLeft = `-${m.marginLeft}px`
   gap.style.marginRight = `-${m.marginRight}px`
   // inline-block (not block-level): avoids block-in-inline anonymous-box splitting,
@@ -685,6 +739,7 @@ export function makeGapEl(m: GapMetrics, kind: GapKind, cols?: number): HTMLElem
 
 /** Page gap anchor: el = top-level page-leading block (inserted before it); pos = document position at a mid-paragraph/mid-table break */
 export type PageGapSpec = {
+  splitBand?: SplitRowBand
   metrics: GapMetrics
   /** Previous page's bottom footnote area (a ready-made positioned/sized element) and its content signature (change triggers rebuild) */
   notes?: HTMLElement
@@ -705,9 +760,6 @@ export type PageGapSpec = {
   /** mixed-column page above: pull the gap (and everything below) up over the
    *  vacated stacked-column space (negative margin-top, neutralized while measuring) */
   pullUp?: number
-  /** slice boundary (gapless flow px) this gap opens: part of the widget key,
-   *  so a reused widget never keeps a stale boundary */
-  boundaryY?: number
   /** index of the page this gap opens (gap ledger, applyGapLedger) */
   page?: number
   /** rendered height of the repeated header clones below a table gap */
@@ -736,9 +788,11 @@ export function setPageGaps(
    *  (not page-gap: page-boundary consumers must not count it as a page) */
   firstPageEls?: { els: HTMLElement[]; key: string },
   batch?: LayoutBatch,
-): void {
+  splitDecorations: Decoration[] = [],
+): Map<number, number> {
   const positions = new TopLevelPositions(view)
-  const decos: Decoration[] = []
+  const pageStarts = new Map<number, number>()
+  const decos: Decoration[] = [...splitDecorations]
   if (firstPageEls?.els.length) {
     decos.push(
       Decoration.widget(
@@ -815,11 +869,31 @@ export function setPageGaps(
       pos = gap.pos
       kind = gap.kind ?? 'inline'
     }
-    // boundaryY in the key: a reused widget must not keep a stale boundary
-    // (cols too: a table-structure edit must rebuild the spanning cell)
-    const mKey = `${metrics.marginTop},${metrics.marginBottom},${metrics.bodyMarginBottom ?? -1},${metrics.marginLeft},${metrics.marginRight},${Math.round(gap.pullUp ?? 0)},${Math.round(gap.boundaryY ?? -1)},${gap.cols ?? 0},${Math.round(metrics.pageLeft ?? -1)}`
+    if (gap.page !== undefined) pageStarts.set(gap.page, pos)
+    // Only geometry painted by the widget belongs in its key. Moving a table
+    // above this page changes its flow coordinate without changing its paper.
+    const mKey = [
+      gap.splitBand?.rowOffset,
+      metrics.marginTop,
+      metrics.marginBottom,
+      metrics.bodyMarginBottom,
+      metrics.bodyPad?.toFixed(1),
+      metrics.bodyHeight?.toFixed(1),
+      metrics.marginLeft,
+      metrics.marginRight,
+      gap.pullUp,
+      gap.cols,
+      metrics.pageLeft,
+      metrics.pageWidth,
+      metrics.sectionMarginLeft,
+      metrics.sectionMarginRight,
+      metrics.cropSides?.previousLeft,
+      metrics.cropSides?.previousRight,
+      metrics.cropSides?.nextRight,
+    ].join(',')
+    const slot = ordinal
     const build = (as: GapKind) => {
-      const el = makeGapEl(metrics, as, gap.cols)
+      const el = makeGapEl(metrics, as, gap.cols, gap.splitBand?.rowOffset)
       // margins don't apply to table-rows and cuts are zero-height markers;
       // tables inside mixed-column regions are out of scope anyway (v1)
       if (gap.pullUp && as !== 'cut' && as !== 'table') el.style.marginTop = `-${gap.pullUp}px`
@@ -827,10 +901,21 @@ export function setPageGaps(
       // cut marker has none and carries neither
       const paper = el.classList.contains('page-gap-paper')
         ? el
-        : el.querySelector('.page-gap-paper')
+        : el.querySelector<HTMLElement>('.page-gap-paper')
       if (paper) {
         if (notes) paper.appendChild(notes)
         for (const hf of hfEls ?? []) paper.appendChild(hf)
+        if (as === 'cell' || as === 'table') {
+          paper.dataset.tableGap = String(slot)
+          const cached = tablePaperBoxes.get(view.dom)?.[slot]
+          if (cached) Object.assign(paper.style, cached)
+          // All direct children share this page's origin. Place even fresh
+          // strips, watermarks and notes before PM mounts a replacement widget.
+          for (const child of Array.from(paper.children) as HTMLElement[]) {
+            const x = child.dataset.paperX ?? child.style.getPropertyValue('--hf-ml')
+            if (x) child.style.left = parseFloat(x) - (metrics.pageLeft ?? 0) + 'px'
+          }
+        }
       }
       return el
     }
@@ -847,7 +932,7 @@ export function setPageGaps(
       toDOM,
       inlineDOM: kind === 'block' ? () => build('inline') : undefined,
     }
-    decos.push(Decoration.widget(pos, toDOM, spec))
+    decos.push(Decoration.widget(gap.splitBand?.widgetPos ?? pos, toDOM, spec))
     // repeated header rows (w:tblHeader) directly after the table gap: one widget per
     // cloned tr, side 0 so they land between the gap (side -1) and the split row
     if (kind === 'table' && gap.repeatHeaderEls?.length) {
@@ -880,6 +965,7 @@ export function setPageGaps(
   }
   if (batch) batch.then(bridge)
   else bridge()
+  return pageStarts
 }
 
 /** Line top of a cut anchor (screen px); falls back to the parent element's top. */
@@ -1426,6 +1512,7 @@ export function syncPageSheets(
   zoomFactor: number,
   first: { left: number; width: number } | null,
   cuts?: readonly PageCut[],
+  marginsOf?: (cut: PageCut) => { top: number; right: number; bottom: number; left: number },
 ): void {
   let layer = wrap.querySelector(':scope > .page-sheets') as HTMLElement | null
   if (!first) {
@@ -1438,14 +1525,21 @@ export function syncPageSheets(
     wrap.appendChild(layer)
   }
   layer.textContent = ''
-  for (const f of pageFramesFromGaps(wrap, zoomFactor, first, cuts)) {
+  const framedCuts = cuts?.filter((cut, index) => index === 0 || cut.gap)
+  for (const [index, f] of pageFramesFromGaps(wrap, zoomFactor, first, cuts).entries()) {
     if (f.bottom - f.top <= 10) continue
     const el = document.createElement('div')
     el.className = 'page-sheet'
+    el.dataset.paperIndex = String(index)
     el.style.top = `${f.top}px`
     el.style.height = `${f.bottom - f.top}px`
     el.style.left = `${f.left}px`
     el.style.width = `${f.width}px`
+    const cut = framedCuts?.[index]
+    if (cut && marginsOf) {
+      for (const [side, value] of Object.entries(marginsOf(cut)))
+        el.style.setProperty(`--crop-${side}`, `${value}px`)
+    }
     layer.appendChild(el)
   }
 }
@@ -1923,6 +2017,7 @@ export interface PaperTop {
   top: number
   mt: number
   ml: number
+  mr?: number
 }
 
 export function paperTopsOf(
@@ -1938,6 +2033,7 @@ export function paperTopsOf(
         (parseFloat(el.style.getPropertyValue('--gap-mt')) || 0) * factor,
       mt: parseFloat(el.style.getPropertyValue('--gap-mt')) || 0,
       ml: parseFloat(el.style.getPropertyValue('--gap-ml')) || 0,
+      mr: parseFloat(el.style.getPropertyValue('--gap-mr')) || 0,
     }))
   if (!cuts) return fromDom()
   const firstMt = parseFloat(getComputedStyle(pm).paddingTop) || 0
@@ -2150,55 +2246,53 @@ export function clampCellImageTops(pm: HTMLElement, factor: number): void {
   })
 }
 
-/**
- * In-table page gaps paint their bands inside the spanning cell's
- * .page-gap-table-fill, whose containing block is the cell — origin at the
- * table's left edge, width the table's. An indented, margin-spilling, or
- * narrower-than-paper table therefore shifted the whole footer + gray band +
- * header strip off the paper (public issue #174: a full-width w:tblInd table
- * pushed the band 32px right of the page). Re-anchor each fill to the paper
- * box by measurement (idempotent — the absolute fill has no layout feedback;
- * runs after setPageGaps/setColumnLayout while the widgets' rects are final).
- * Strips and floating images inside the fill then live in paper coordinates,
- * same as block/inline gap boxes.
- */
-export function alignTableGapFills(pm: HTMLElement, factor: number): void {
-  const fills = pm.querySelectorAll<HTMLElement>('.page-gap-table-fill')
-  if (fills.length === 0) return
-  // 0.1px-rounded without forced decimals: serialized style values round-trip
-  // ('-32.0px' would read back as '-32px' and defeat the dirty checks)
-  const px = (v: number) => `${Math.round(v * 10) / 10}px`
-  const pmRect = pm.getBoundingClientRect()
-  // measure every cell before the first style write (one layout, not one per fill)
-  const cellLefts = Array.from(fills, (fill) => fill.parentElement?.getBoundingClientRect().left)
-  Array.from(fills).forEach((fill, i) => {
-    const cellLeft = cellLefts[i]
-    if (cellLeft === undefined) return
-    // differing-width documents: the fill covers the table's own page, not the paper
+// PM may rebuild a table between layout passes, including when equal widget
+// keys reuse the preceding pass's DOM. Seed each replacement with the last
+// measured paper box for that turn, independent of its widget factory.
+const tablePaperBoxes = new WeakMap<HTMLElement, { left: string; width: string }[]>()
+const tablePaperSelector = '.page-gap-split-row, .page-gap-table-fill, .page-gap-cell-fill'
+
+export function alignTableGapFills(pm: HTMLElement, factor: number, scope = pm): void {
+  const fills = scope.querySelectorAll<HTMLElement>(tablePaperSelector)
+  if (!fills.length) return
+  const paper = pm.getBoundingClientRect()
+  const boxes = tablePaperBoxes.get(pm) ?? []
+  tablePaperBoxes.set(pm, boxes)
+  // Every paper is positioned by its row. Read the row origins together
+  // before writing to keep one layout even for a table spanning many pages.
+  const positions = Array.from(fills, (fill) => {
+    const row = fill.closest('tr')
     const gap = fill.closest<HTMLElement>('.page-gap')
-    const pageX = parseFloat(gap?.style.getPropertyValue('--gap-page-x') ?? '')
-    const pageW = parseFloat(gap?.style.getPropertyValue('--gap-page-w') ?? '')
-    const onPage = Number.isFinite(pageX) && Number.isFinite(pageW)
-    const left = px((pmRect.left - cellLeft) / factor + (onPage ? pageX : 0))
-    const width = px(onPage ? pageW : pmRect.width / factor)
+    if (!row || !gap) return
+    const pageX = parseFloat(gap.style.getPropertyValue('--gap-page-x')) || 0
+    const pageW = parseFloat(gap.style.getPropertyValue('--gap-page-w')) || paper.width / factor
+    const left = (paper.left - row.getBoundingClientRect().left) / factor + pageX - row.clientLeft
+    return {
+      fill,
+      left: Math.round(left * 100) / 100 + 'px',
+      width: Math.round(pageW * 100) / 100 + 'px',
+    }
+  })
+  for (const position of positions) {
+    if (!position) continue
+    const { fill, left, width } = position
+    if (fill.dataset.tableGap !== undefined) boxes[Number(fill.dataset.tableGap)] = { left, width }
     if (fill.style.left !== left) fill.style.left = left
     if (fill.style.width !== width) fill.style.width = width
-    // inset:0 from the stylesheet would over-constrain against the explicit width
-    if (fill.style.right !== 'auto') fill.style.right = 'auto'
-  })
+  }
 }
 
 /**
  * Differing-width documents: gap header/footer strips live inside gap boxes whose
- * origin shifts with the next section's margins (and, for in-table gaps, with the
- * spanning cell's grid position), so no static left fits every gap kind. Align
- * each strip to the body blocks' left edge by measurement (idempotent; runs after
+ * origin shifts with the next section's margins. Table gaps position their
+ * direct children on their own paper as they mount. Align the remaining
+ * strips to the body blocks' left edge by measurement (idempotent; runs after
  * setPageGaps while the widgets' rects are final).
  */
 export function alignGapHfStrips(pm: HTMLElement, bodyLeftPx: number, factor: number): void {
-  const pmLeft = pm.getBoundingClientRect().left
-  const canvasTarget = pmLeft + bodyLeftPx * factor
-  const strips = Array.from(pm.querySelectorAll<HTMLElement>('.page-gap-hf'))
+  const strips = Array.from(
+    pm.querySelectorAll<HTMLElement>('.page-gap-hf:not([data-table-gap] > *)'),
+  )
   // widget DOM reused from an equal-width era still carries the stylesheet
   // centering (left:50% + translateX(-50%)): pin every strip before measuring,
   // or the increment is applied against the wrong base. Pins, then one round
@@ -2208,7 +2302,15 @@ export function alignGapHfStrips(pm: HTMLElement, bodyLeftPx: number, factor: nu
     if (el.style.transform !== 'none') el.style.transform = 'none'
     if (!el.style.left) el.style.left = '0px'
   }
+  const pmLeft = pm.getBoundingClientRect().left
+  const canvasTarget = pmLeft + bodyLeftPx * factor
   const stripLefts = strips.map((el) => el.getBoundingClientRect().left)
+  // Floating images and footnotes are positioned from their host, independently
+  // of the strips' left offsets. Read both sets before updating either one.
+  const anchored = Array.from(
+    pm.querySelectorAll<HTMLElement>('.page-gap [data-paper-x]:not([data-table-gap] > *)'),
+  )
+  const hostLefts = anchored.map((el) => el.offsetParent?.getBoundingClientRect().left)
   strips.forEach((el, i) => {
     // prefer the strip's own section inset (--hf-ml: the footer above a section
     // break belongs to the PREVIOUS section, the header below it to the next one),
@@ -2226,8 +2328,6 @@ export function alignGapHfStrips(pm: HTMLElement, bodyLeftPx: number, factor: nu
   })
   // floating header images and footnote areas carry their paper x; an image's own
   // rect includes the anchor translate, so re-anchor from the positioned host's origin
-  const anchored = Array.from(pm.querySelectorAll<HTMLElement>('.page-gap [data-paper-x]'))
-  const hostLefts = anchored.map((el) => el.offsetParent?.getBoundingClientRect().left)
   anchored.forEach((el, i) => {
     const hostLeft = hostLefts[i]
     if (hostLeft === undefined) return

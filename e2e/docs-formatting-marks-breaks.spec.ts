@@ -61,17 +61,42 @@ test.describe('formatting marks show breaks', () => {
       await expect(page.locator('.doc-fmt-mark')).toHaveCount(0)
 
       await page.getByRole('button', { name: 'Show/hide formatting marks' }).click()
-      await expect(page.locator('.doc-fmt-pagebr')).toHaveText('Page Break')
-      await expect(page.locator('.doc-fmt-wrapbr')).toHaveCount(1)
-      const sectChips = page.locator('.doc-fmt-sectbr')
-      await expect(sectChips).toHaveCount(3)
-      await expect(sectChips.nth(0)).toHaveText('Section Break (Continuous)')
-      await expect(sectChips.nth(1)).toHaveText('Section Break (Even Page)')
-      await expect(sectChips.nth(2)).toHaveText('Section Break (Odd Page)')
+      const scroller = page.locator('.editor-scroll')
+      const seen = new Set<string>()
+      const markSelector = '.doc-fmt-pagebr, .doc-fmt-wrapbr, .doc-fmt-sectbr'
+      if (await page.locator('[data-model-viewport]').count())
+        await expect(page.locator('[data-model-viewport]')).toHaveAttribute('aria-busy', 'false')
+      const height = await scroller.evaluate((el) => el.scrollHeight - el.clientHeight)
+      const step = await scroller.evaluate((el) => el.clientHeight / 2)
+      for (let offset = 0; offset < height + step; offset += step) {
+        await scroller.evaluate((el, fraction) => {
+          el.scrollTop = fraction
+          return new Promise<void>((resolve) =>
+            requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+          )
+        }, offset)
+        await page.waitForTimeout(100)
+        for (const el of await page.locator(markSelector).all()) {
+          const cls = await el.getAttribute('class')
+          if (cls?.includes('doc-fmt-wrapbr')) seen.add('Text Wrapping Break')
+          else {
+            const value = await el.textContent()
+            if (value) seen.add(value)
+          }
+        }
+      }
+      expect(seen).toEqual(
+        new Set([
+          'Page Break',
+          'Text Wrapping Break',
+          'Section Break (Continuous)',
+          'Section Break (Even Page)',
+          'Section Break (Odd Page)',
+        ]),
+      )
       // the chip replaces the paragraph's pilcrow, as in Word
       const pilcrow = await page
-        .locator('.doc-page p.doc-sect-break-mark')
-        .first()
+        .locator('.doc-page p.doc-sect-break-mark', { hasText: 'Tail' })
         .evaluate((el) => getComputedStyle(el, '::after').content)
       expect(pilcrow).toBe('none')
 

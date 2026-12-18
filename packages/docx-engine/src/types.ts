@@ -143,7 +143,7 @@ export interface Run {
   cs?: boolean
   /** the run resolved through its whole chain (docDefaults, table style, paragraph
    *  style, character style, direct; Cs twins by the rtl chain, toggles XOR'd).
-   *  Display only: the direct fields above are what saves */
+   *  A shared display projection: do not mutate it. The direct fields above are what saves. */
   effective?: EffectiveRPr
   /** superscript / subscript (w:vertAlign) */
   vertAlign?: 'superscript' | 'subscript'
@@ -189,6 +189,9 @@ export interface Run {
   refInstr?: string
   /** Generic inline field (DATE/TIME/NUMPAGES/FILENAME etc.): full instruction text; run text is the cached result */
   instrField?: string
+  /** Identifies the field enclosing these editable cached-result runs. outerDepth
+   * counts content controls outside the field, with the remaining ones inside. */
+  fieldResultGroup?: { id: number; outerDepth: number }
   /** Logical Zotero field shared by all cached-result runs, including runs in adjacent paragraphs. */
   zoteroFieldId?: number
   /** Position of this run inside a Zotero field that may span several paragraphs. */
@@ -201,6 +204,11 @@ export interface Run {
   /** w:sdtPr of a content-control checkbox (w14:checkbox) wrapping this run; the run text is the
    * box glyph, and write-back sets w14:checked from it */
   sdtCheckboxXml?: string
+  /** Inline controls enclosing this run, outermost first. The occurrence distinguishes
+   * adjacent controls with identical properties (including controls without w:id). */
+  inlineSdt?: Array<{ occurrence: number; openXml: string; closeXml: string }>
+  /** An inline control with no representable run content. */
+  emptySdtXml?: string
   /**
    * Run-level formatting revision (w:rPrChange): records the review info, the modeled
    * subset of the pre-revision formatting (drives the on-screen reject preview) and the
@@ -265,9 +273,12 @@ export interface Run {
    */
   image?: {
     dataUrl: string
+    altText?: string
     widthPx?: number
     heightPx?: number
     xml: string
+    /** Ordinary body drawing whose run can be edited by the picture commands. */
+    bodyEditable?: boolean
     wrap?: ImageWrap
     offsetXEmu?: number
     offsetYEmu?: number
@@ -287,6 +298,9 @@ export interface Run {
     noOverlap?: boolean
     /** picture outline (pic:spPr a:ln solid fill, display-only) */
     border?: { color: string; widthPt: number }
+    crop?: { l: number; t: number; r: number; b: number }
+    fillRect?: { l: number; t: number; r: number; b: number }
+    effects?: ImageEffects
     /** wp:positionV relativeFrom="line" align="center": the floating picture
      *  centers on its anchor line instead of hanging below it (display-only) */
     lineCenterV?: boolean
@@ -664,7 +678,7 @@ export interface ParaFormat {
   emptyRunFontFamily?: string
   /** w:sz (half-points) of the paragraph-mark rPr: Word sizes a list number or bullet from the mark, not from the first run */
   markSizeHalfPoints?: number
-  /** the paragraph resolved through its whole chain (display only; the direct fields above are what saves) */
+  /** A shared display projection of the paragraph's property chain. The direct fields above are what saves. */
   effective?: EffectivePPr
 }
 
@@ -1228,6 +1242,8 @@ export type FieldRun = Pick<
 export interface FieldDisplay {
   /** tocLine: "text .... page"; text: plain visible result; pageBreak: invisible marker */
   kind: 'tocLine' | 'text' | 'pageBreak'
+  /** Page labels already measured by the editor for this live TOC entry. */
+  layoutPageLabels?: string[]
   /** visible text (tocLine: entry title; text: whole result) */
   left?: string
   /** page number for tocLine */
@@ -1236,6 +1252,8 @@ export interface FieldDisplay {
   level?: number
   /** bookmark anchor of the tocLine hyperlink (_Toc...), for click-to-jump */
   anchor?: string
+  /** Bookmark of a TOC page-number field whose entry has no hyperlink. */
+  pageRef?: string
   /** tocLine whose whole result is a tracked deletion (left/right hold the deleted text) */
   deleted?: boolean
   /** the deleted tocLine's paragraph mark is deleted too: Word's markup view shows no line at all */
@@ -1262,11 +1280,16 @@ export interface FieldDisplay {
   hangTwips?: number
   /** leader of the tocLine's right tab stop (direct pPr, else the style); undefined = unknown, drawn as dots */
   leader?: TabStop['leader']
+  /** Effective formatting of the tab run that draws the leader. */
+  leaderFormat?: { fontFamily?: string; sizeHalfPoints?: number; bold?: boolean }
   /** position (twips, from the column edge) of that right tab stop; absent = the column edge */
   rightTabTwips?: number
-  /** formatted result runs of a text field (italic journal names, a manual
-   *  drop-cap letter next to body text); their joined text equals `left` */
+  /** Formatted result runs whose joined text equals `left`, including TOC titles. */
   runs?: FieldRun[]
+  /** Format of the TOC page number, also used after live page-number updates. */
+  pageRun?: FieldRun
+  /** Runs of an outline number found before its own tab. */
+  numRuns?: FieldRun[]
   /** text field with no visible result (a paragraph holding only a fldChar end):
    *  Word shows an empty paragraph, so the renderer keeps its line box */
   emptyLine?: boolean
@@ -1399,6 +1422,8 @@ export interface ChartDisplay {
   series: ChartSeries[]
   /** series color cycle from the chart style + theme accents (hex, no '#'); absent = Office default */
   palette?: string[]
+  /** One drawing owns its paragraph placement. */
+  layoutEditable?: true
   /** display size (from wp:extent), editable via the corner resize handle */
   widthPx?: number
   heightPx?: number
@@ -1608,6 +1633,8 @@ export interface TableModel {
   borders?: TableBorders
   /** table horizontal alignment (tblPr w:jc); default left */
   align?: 'left' | 'center' | 'right'
+  /** Horizontal position edited independently of the other floating-table properties. */
+  floatXTwips?: number
   /** table left indent (w:tblInd, twips; effective only with left alignment) */
   indentTwips?: number
   /**
@@ -1835,6 +1862,8 @@ export interface Block {
   rawPPr?: string
   /** rich text content (paragraph / heading / listItem) */
   runs?: Run[]
+  /** Authoring paragraph for a standalone DrawingML picture exposed by the file API. */
+  imageParagraph?: Omit<Block, 'id' | 'docxIndex' | 'originalXml' | 'imageParagraph'>
   /** human label for protected blocks (localized strings like "Table 3×4", "Image", "Chart") */
   label?: string
   /** plain-text preview for protected blocks */
@@ -2080,6 +2109,22 @@ export interface TextboxParaDisplay extends ParaFormat {
   row?: HfTableRow
 }
 
+/** Translation of an outer DrawingML group from its imported placement. */
+export interface DrawingGroupTranslation {
+  dxEmu: number
+  dyEmu: number
+}
+
+export type DrawingGroupTranslations = Readonly<Record<number, DrawingGroupTranslation>>
+
+export interface DrawingGroupSource {
+  inline: boolean
+  originXEmu: number
+  originYEmu: number
+  heightPx: number
+  bandTopPx?: number
+}
+
 /**
  * Display model of an anchored textbox. Text edits are patched back into the
  * original XML via patchTextboxParas; everything else saves byte-identical.
@@ -2149,6 +2194,7 @@ export interface TextboxDisplay {
     scaleX: number
     scaleY: number
     grouped: boolean
+    group?: DrawingGroupSource
     name?: string
   }
   /** Authored connector paint, kept separate from editor interaction bounds. */

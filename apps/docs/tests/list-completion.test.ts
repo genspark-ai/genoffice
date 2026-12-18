@@ -24,6 +24,7 @@ import { EMPTY_PENDING_NUMBERING, type PendingNumbering } from '../src/renderer/
 import {
   addPictureBullet,
   allocateListNumId,
+  assignMissingListIds,
   changeListLevel,
   createCustomListDef,
   currentListValue,
@@ -127,6 +128,45 @@ const markers = (editor: Editor) => {
 }
 
 const numberingXml = (zip: JSZip) => zip.file('word/numbering.xml')!.async('string')
+
+describe('Assign pasted list numbering', () => {
+  it('reuses the first matching definition and assigns missing nested items after an edit', async () => {
+    const { editor } = await harness()
+    const list = (kind: 'bullet' | 'ordered', numId: string | null) => ({
+      type: 'docListItem',
+      attrs: { kind, numId },
+      content: [{ type: 'text', text: 'Entry' }],
+    })
+    setDoc(editor, [list('ordered', '12'), list('ordered', '15')])
+    const allocated: string[] = []
+    const allocate = (kind: 'bullet' | 'ordered') => {
+      allocated.push(kind)
+      return '21'
+    }
+    expect(assignMissingListIds(editor.state, allocate)).toBeUndefined()
+    const pasted = editor.schema.nodeFromJSON({
+      type: 'docTable',
+      content: [
+        {
+          type: 'docTableRow',
+          content: [
+            { type: 'docTableCell', content: [list('ordered', null), list('bullet', null)] },
+          ],
+        },
+      ],
+    })
+    editor.view.dispatch(editor.state.tr.insert(editor.state.doc.content.size, pasted))
+    const assigned = assignMissingListIds(editor.state, allocate)
+    expect(allocated).toEqual(['bullet'])
+    const nested: string[] = []
+    assigned?.doc.descendants((node, _pos, parent) => {
+      if (node.type.name === 'docListItem' && parent?.type.name === 'docTableCell')
+        nested.push(node.attrs.numId)
+    })
+    expect(nested).toEqual(['12', '21'])
+    expect(assignMissingListIds(editor.state.apply(assigned!), allocate)).toBeUndefined()
+  })
+})
 
 describe('Set Numbering Value', () => {
   it('starts a new list at the value: startOverride in the save, markers update live, undo reverts', async () => {

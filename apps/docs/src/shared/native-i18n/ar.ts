@@ -18,6 +18,9 @@ const ar = {
   dlgSaveAs: 'حفظ باسم',
   closeUnsavedMsg: 'يحتوي هذا المستند على تغييرات غير محفوظة.',
   closeUnsavedDetail: 'هل تريد حفظها قبل الإغلاق؟',
+  btnKeepRecovery: 'الاحتفاظ بنسخة الاسترداد',
+  closeOpeningRecoveryDetail:
+    'لم يكتمل فتح المستند بعد. يمكنك الاحتفاظ بتعديلاتك واستعادتها عند إعادة فتح الملف الأصلي.',
   closeNoReplyMsg: 'المستند لا يستجيب وقد يحتوي على تغييرات غير محفوظة.',
   closeNoReplyDetail: 'هل تريد الإغلاق رغم ذلك؟ ستفقد التغييرات غير المحفوظة.',
   btnCloseAnyway: 'إغلاق على أي حال',

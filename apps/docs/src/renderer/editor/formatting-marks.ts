@@ -88,7 +88,7 @@ function fitChip(chip: HTMLElement, pass = 0): void {
   if (pass === 0) fitChip(chip, 1)
 }
 
-function fitAll(root: HTMLElement): void {
+export function fitFormattingMarks(root: HTMLElement): void {
   root.querySelectorAll<HTMLElement>('.doc-fmt-chip').forEach((chip) => fitChip(chip))
 }
 
@@ -175,7 +175,7 @@ export const FormattingMarksExtension = Extension.create({
             if (frame) return
             frame = requestAnimationFrame(() => {
               frame = 0
-              fitAll(view.dom)
+              fitFormattingMarks(view.dom)
             })
           }
           const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(schedule)

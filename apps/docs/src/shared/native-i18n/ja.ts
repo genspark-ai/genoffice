@@ -18,6 +18,9 @@ const ja = {
   dlgSaveAs: '名前を付けて保存',
   closeUnsavedMsg: 'このドキュメントに未保存の変更があります。',
   closeUnsavedDetail: '閉じる前に保存しますか？',
+  btnKeepRecovery: '回復用コピーを保持',
+  closeOpeningRecoveryDetail:
+    '文書はまだ完全には開いていません。編集内容を保持して、元のファイルを開き直すときに回復できます。',
   closeNoReplyMsg: 'ドキュメントが応答していません。未保存の変更がある可能性があります。',
   closeNoReplyDetail: 'それでも閉じますか?未保存の変更は失われます。',
   btnCloseAnyway: '閉じる',

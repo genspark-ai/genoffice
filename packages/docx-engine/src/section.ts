@@ -1,4 +1,5 @@
 import type {
+  Block,
   ParsedDoc,
   SectionInfo,
   SectionSettings,
@@ -259,8 +260,13 @@ function textDirectionOf(xml: string): string | undefined {
   return val && val !== 'lrTb' ? val : undefined
 }
 
+interface SectionSource {
+  blocks: readonly Pick<Block, 'originalXml' | 'docxIndex' | 'hidden'>[]
+  gutterAtTop?: boolean
+}
+
 /** Read page setup from the trailing (hidden) w:sectPr. */
-export function readSectionSettings(parsed: ParsedDoc): SectionSettings {
+export function readSectionSettings(parsed: SectionSource): SectionSettings {
   const sectBlock = parsed.blocks.find((b) => b.hidden && b.originalXml?.includes('<w:sectPr'))
   return sectionSettingsFromXml(sectBlock?.originalXml ?? '', { gutterAtTop: parsed.gutterAtTop })
 }
@@ -402,7 +408,7 @@ function insertBefore(sectPrXml: string, tag: string, followers: RegExp): string
  * (section-break paragraph) closes its section; the trailing hidden sectPr closes the last.
  * Block ranges use docxIndex (body child order), boundaries inclusive.
  */
-export function readSections(parsed: ParsedDoc): SectionInfo[] {
+export function readSections(parsed: SectionSource): SectionInfo[] {
   const sections: SectionInfo[] = []
   let first = 0
   for (const block of parsed.blocks) {

@@ -3,6 +3,7 @@ import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from '
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import JSZip from 'jszip'
+import { defaultMeasurementUnit } from '../apps/docs/src/renderer/units'
 import { launchShell, closeAndSaveVideo, waitForPageWithUrl } from './helpers'
 
 /**
@@ -69,13 +70,6 @@ async function pdfTextLefts(path: string): Promise<number[]> {
   return lefts
 }
 
-const colShift = (page: Page, text: string) =>
-  page
-    .locator('.doc-page p', { hasText: text })
-    .first()
-    .evaluate((el) => parseFloat(el.style.getPropertyValue('--col-dx')) || 0)
-
-/** left edge of a header/footer strip relative to the paper, in unzoomed px */
 const stripInset = (page: Page, selector: string) =>
   page
     .locator(selector)
@@ -86,7 +80,10 @@ const stripInset = (page: Page, selector: string) =>
       // while the layout settles, and an element resolved just before that
       // re-render is detached by the time this runs — closest() then answers
       // null and the poll below would fail on its first attempt.
-      const paper = el.closest('.page-wrap')?.querySelector('.doc-page') as HTMLElement | null
+      const body = el.closest('.page-wrap')?.querySelector('.doc-page') as HTMLElement | null
+      const paper = el.closest('[data-model-viewport]')
+        ? el.parentElement?.parentElement?.querySelector<HTMLElement>('.doc-page')
+        : body
       if (!paper) return Number.NaN
       const pr = paper.getBoundingClientRect()
       if (!pr.width) return Number.NaN
@@ -136,7 +133,7 @@ test.describe('docs mirrored margins', () => {
       const alpha = page.locator('.doc-page p', { hasText: 'Alpha' }).first()
       const beta = page.locator('.doc-page p', { hasText: 'Beta' }).first()
       await expect(beta).toBeVisible()
-      await expect(page.locator('.doc-page .page-gap')).toHaveCount(1)
+      await expect(page.locator('.status-page')).toContainText('of 2')
 
       await showTab(page, /^View$/)
       await page.getByRole('button', { name: 'Ruler', exact: true }).click()
@@ -146,38 +143,31 @@ test.describe('docs mirrored margins', () => {
       await showTab(page, /^Layout$/)
       await page.getByRole('button', { name: 'Margins', exact: true }).click()
       await page.locator('[data-rb-panel] button', { hasText: 'Mirrored' }).click()
-      await expect
-        .poll(() =>
-          page
-            .locator('.doc-page')
-            .first()
-            .evaluate((el) => parseFloat(getComputedStyle(el).paddingLeft)),
-        )
-        .toBe(120)
-      // the even page's blocks translate by outside - inside
-      await expect.poll(() => colShift(page, 'Beta')).toBe(-24)
-      expect(await colShift(page, 'Alpha')).toBe(0)
-      const zoom = await page
-        .locator('.doc-page')
-        .first()
-        .evaluate((el) => el.getBoundingClientRect().width / (el as HTMLElement).offsetWidth)
-      const alphaLeft = (await alpha.boundingBox())!.x
-      const betaLeft = (await beta.boundingBox())!.x
-      expect(betaLeft - alphaLeft).toBeCloseTo(-24 * zoom, 0)
+      const model = page.locator('[data-model-viewport]')
+      const modelMounted = !!(await model.count())
+      const marginFromText = (paragraph: typeof alpha) =>
+        paragraph.evaluate((text) => {
+          const editor = text.closest<HTMLElement>('.doc-page')!
+          const bounds = editor.getBoundingClientRect()
+          const left = text.getBoundingClientRect().left
+          return (left - bounds.left) / (bounds.width / editor.offsetWidth)
+        })
+      await expect.poll(() => marginFromText(alpha)).toBeCloseTo(120, 0)
+      await expect.poll(() => marginFromText(beta)).toBeCloseTo(96, 0)
 
-      // header/footer strips sit on their page's own margin: 1.25in on page 1, 1in on page 2
-      await expect
-        .poll(() => stripInset(page, '.page-wrap .page-hf-header:not(.page-gap-hf)'))
-        .toBeCloseTo(120, 0)
-      await expect
-        .poll(() => stripInset(page, '.page-wrap .page-gap-hf[data-hf-kind="footer"]'))
-        .toBeCloseTo(120, 0)
-      await expect
-        .poll(() => stripInset(page, '.page-wrap .page-gap-hf[data-hf-kind="header"]'))
-        .toBeCloseTo(96, 0)
-      await expect
-        .poll(() => stripInset(page, '.page-wrap .page-hf-footer:not(.page-gap-hf)'))
-        .toBeCloseTo(96, 0)
+      // Header and footer strips sit on their own paper's text margin.
+      const strips = modelMounted
+        ? [0, 1].flatMap((index) =>
+            ['header', 'footer'].map((kind) => `.page-hf-${kind}[data-hf-page-idx="${index}"]`),
+          )
+        : [
+            '.page-wrap .page-hf-header:not(.page-gap-hf)',
+            '.page-wrap .page-gap-hf[data-hf-kind="footer"]',
+            '.page-wrap .page-gap-hf[data-hf-kind="header"]',
+            '.page-wrap .page-hf-footer:not(.page-gap-hf)',
+          ]
+      for (const [index, selector] of strips.entries())
+        await expect.poll(() => stripInset(page, selector)).toBeCloseTo(index < 2 ? 120 : 96, 0)
 
       // the ruler follows the caret's page: left margin 1.25in on page 1, 1in on page 2
       await alpha.click()
@@ -192,14 +182,16 @@ test.describe('docs mirrored margins', () => {
       await expect(page.locator('[data-rb-panel] button.active b')).toHaveText('Mirrored')
       await page.getByRole('button', { name: 'Custom Margins…' }).click()
       const dialog = page.locator('.modal', { hasText: 'Custom Page Margins' })
-      await expect(dialog.getByRole('textbox', { name: 'Inside', exact: true })).toHaveValue(
-        '1.25"',
+      const unit = defaultMeasurementUnit(await page.evaluate(() => navigator.language))
+      const [inside, outside] = unit === 'in' ? ['1.25"', '1"'] : ['3.18 cm', '2.54 cm']
+      await expect(dialog.getByRole('textbox', { name: 'Inside', exact: true })).toHaveValue(inside)
+      await expect(dialog.getByRole('textbox', { name: 'Outside', exact: true })).toHaveValue(
+        outside,
       )
-      await expect(dialog.getByRole('textbox', { name: 'Outside', exact: true })).toHaveValue('1"')
       const pages = dialog.getByRole('combobox')
       await expect(pages).toHaveValue('mirror')
       await pages.selectOption('normal')
-      await expect(dialog.getByRole('textbox', { name: 'Left', exact: true })).toHaveValue('1.25"')
+      await expect(dialog.getByRole('textbox', { name: 'Left', exact: true })).toHaveValue(inside)
       await pages.selectOption('mirror')
       await dialog.getByRole('button', { name: 'Cancel' }).click()
 
@@ -229,7 +221,7 @@ test.describe('docs mirrored margins', () => {
       await page.getByRole('button', { name: 'Custom Margins…' }).click()
       await dialog.getByRole('combobox').selectOption('normal')
       await dialog.getByRole('button', { name: 'OK', exact: true }).click()
-      await expect.poll(() => colShift(page, 'Beta')).toBe(0)
+      await expect.poll(() => marginFromText(beta)).toBeCloseTo(120, 0)
       await beta.click()
       await expect.poll(() => leftRulerZone(page)).toBe(120)
     } finally {

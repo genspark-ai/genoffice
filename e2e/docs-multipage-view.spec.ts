@@ -31,6 +31,15 @@ test('multiple pages grid follows clicks and the caret, collapses at 100%', asyn
     await editor.locator('.rb-big', { hasText: /^Multiple Pages$/ }).click()
     const grid = editor.locator('.doc-zoom.multipage')
     await grid.waitFor(POLL)
+    await expect
+      .poll(() =>
+        grid.evaluate((el) => {
+          const paper = el.getBoundingClientRect()
+          const slot = el.parentElement!.getBoundingClientRect()
+          return Math.max(Math.abs(paper.left - slot.left), Math.abs(paper.bottom - slot.bottom))
+        }),
+      )
+      .toBeLessThan(1)
     const slots = editor.locator('.mp-slot')
     await expect(slots).toHaveCount(2, POLL)
     await editor.screenshot({ path: 'test-results/docs-multipage-view-grid.png' })

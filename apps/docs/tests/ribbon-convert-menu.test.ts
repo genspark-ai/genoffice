@@ -37,13 +37,14 @@ describe('Home → Convert', () => {
     onConvert.mockClear()
   })
 
-  function render(hasDoc: boolean) {
+  function render(hasDoc: boolean, props: Partial<Parameters<typeof Ribbon>[0]> = {}) {
     act(() =>
       root.render(
         createElement(Ribbon, {
           ...ribbonProps(editor, computeFormatState(editor)),
           hasDoc,
           onConvert,
+          ...props,
         }),
       ),
     )
@@ -52,20 +53,47 @@ describe('Home → Convert', () => {
     )!
   }
 
-  it('offers PDF, HTML, Markdown and images and routes the pick', () => {
+  it('opens a PDF submenu and routes its preview and conversion separately', () => {
     const btn = render(true)
     expect(btn.disabled).toBe(false)
-    act(() => btn.click())
-    const items = [...container.querySelectorAll<HTMLButtonElement>('.spacing-menu button')]
-    expect(items.map((b) => b.textContent)).toEqual([
+    const title = t('ribbonConvertPdf').replace(/…$/, '')
+    const openPdf = () => {
+      act(() => btn.click())
+      const items = [...container.querySelectorAll<HTMLButtonElement>('.file-menu [role=menuitem]')]
+      expect(items.map((b) => b.textContent)).toEqual([
+        `${title}›`,
+        t('ribbonConvertHtml'),
+        t('ribbonConvertMarkdown'),
+        t('ribbonConvertImages'),
+      ])
+      expect(items[0].getAttribute('aria-haspopup')).toBe('menu')
+      act(() => items[0].click())
+      expect(container.querySelector('.file-submenu')?.getAttribute('aria-label')).toBe(title)
+      expect(onConvert).toHaveBeenCalledTimes(0)
+      const children = [...container.querySelectorAll<HTMLButtonElement>('.file-submenu button')]
+      expect(children.map((b) => b.textContent)).toEqual([t('ribbonPbPreview'), t('ribbonConvert')])
+      return children
+    }
+    const [preview] = openPdf()
+    act(() => preview.click())
+    expect(onConvert).toHaveBeenLastCalledWith('previewPdf')
+    expect(container.querySelector('.file-menu')).toBeNull()
+    onConvert.mockClear()
+    const [, convert] = openPdf()
+    act(() => convert.click())
+    expect(onConvert).toHaveBeenLastCalledWith('pdf')
+    expect(container.querySelector('.file-menu')).toBeNull()
+  })
+
+  it('keeps the full PDF command label when an SDK menu places it outside the submenu', () => {
+    render(true, {
+      embedded: true,
+      fileMenuItems: [{ type: 'command', id: 'pdf', command: 'exportPdf' }],
+    })
+    act(() => container.querySelector<HTMLButtonElement>('.ribbon-tab-file')!.click())
+    expect(container.querySelector('.file-menu [role=menuitem]')?.textContent).toBe(
       t('ribbonConvertPdf'),
-      t('ribbonConvertHtml'),
-      t('ribbonConvertMarkdown'),
-      t('ribbonConvertImages'),
-    ])
-    act(() => items[2].click())
-    expect(onConvert).toHaveBeenCalledWith('md')
-    expect(container.querySelector('.spacing-menu')).toBeNull()
+    )
   })
 
   it('is disabled without a document', () => {

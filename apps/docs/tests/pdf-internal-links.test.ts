@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import { collectPdfInternalLinks } from '../src/renderer/pdf-internal-links'
+import { collectPdfInternalLinks, createPdfLinkCollector } from '../src/renderer/pdf-internal-links'
 
 type Box = { left: number; top: number; width: number; height: number }
 const rect = (b: Box) =>
@@ -72,6 +72,85 @@ afterEach(() => {
 })
 
 describe('collectPdfInternalLinks', () => {
+  it('uses the same half-pixel boundary as the displayed TOC page', () => {
+    const pages = mount()
+    const target = pages[0].querySelector<HTMLElement>('[data-pv-body] h1')!
+    const bookmark = [{ docxIndex: 5, hiddenBookmarks: ['_Toc1'] }]
+    target.dataset.pvTargetFlowY = '149.25'
+    expect(collectPdfInternalLinks(pages, bookmark)[0].toPage).toBe(0)
+    target.dataset.pvTargetFlowY = '149.5'
+    expect(collectPdfInternalLinks(pages, bookmark)[0].toPage).toBe(1)
+  })
+
+  it('keeps a first-page link and its bookmark when the clip opens into the top margin', () => {
+    const pages = mount()
+    const body = pages[0].querySelector<HTMLElement>('[data-pv-body]')!
+    body.dataset.pvWin = '0.0'
+    body.dataset.pvCutInset = '96'
+    body.querySelector<HTMLElement>('h1')!.dataset.pvTargetFlowY = '30'
+    const link = body.querySelector<HTMLElement>('[data-toc-anchor]')!
+    link.getClientRects = () =>
+      [rect({ left: 10, top: 173, width: 80, height: 10 })] as unknown as DOMRectList
+    expect(
+      collectPdfInternalLinks(pages, [{ docxIndex: 5, hiddenBookmarks: ['_Toc1'] }]),
+    ).toContainEqual({
+      page: 0,
+      x: 0.1,
+      y: 0.865,
+      w: 0.8,
+      h: 0.05,
+      toPage: 0,
+      toY: 0.73,
+    })
+  })
+
+  it('uses the layout cut and sheet-local distances at a fractional width near the end of a long document', () => {
+    const pages = mount()
+    const body = pages[1].querySelector<HTMLElement>('[data-pv-body]')!
+    const clipTop = body.parentElement!.getBoundingClientRect().top
+    body.dataset.pvWin = '1000000.0'
+    // offsetWidth rounds the fractional CSS width. Extrapolating that ratio
+    // over a million pixels puts a bookmark hundreds of pixels before its sheet.
+    Object.defineProperty(body, 'offsetWidth', { value: 100 })
+    body.getBoundingClientRect = () =>
+      rect({ left: 0, top: clipTop - 1000000, width: 99.96, height: 1100000 })
+    for (const page of pages) {
+      page.querySelector<HTMLElement>('[data-pv-body] h1')!.dataset.pvTargetFlowY = '1000100'
+    }
+    const [link] = collectPdfInternalLinks(pages, [{ docxIndex: 5, hiddenBookmarks: ['_Toc1'] }])
+    expect(link.toPage).toBe(1)
+    expect(link.toY).toBeCloseTo(0.6, 3)
+  })
+
+  it('places a bookmark on its measured source page when the first overscan clone lays it out earlier', () => {
+    const pages = mount()
+    for (const page of pages) {
+      const heading = page.querySelector<HTMLElement>('[data-pv-body] h1')!
+      heading.dataset.pvTargetFlowY = '170'
+      heading.dataset.pvTargetInset = '12'
+    }
+    const collector = createPdfLinkCollector([{ docxIndex: 5, hiddenBookmarks: ['_Toc1'] }])
+    for (const page of pages) {
+      collector.add([page])
+      page.remove()
+    }
+    expect(collector.finish()[0]).toMatchObject({ page: 0, toPage: 1, toY: 0.26 })
+  })
+
+  it('resolves destinations after the measured groups are released, including out-of-order groups', () => {
+    const pages = mount()
+    const blocks = [{ docxIndex: 9, bookmarks: ['_Ref9'] }]
+    const expected = collectPdfInternalLinks(pages, blocks)
+    const groups = createPdfLinkCollector(blocks)
+    for (const page of pages.reverse()) {
+      groups.add([page])
+      page.replaceChildren()
+      page.remove()
+    }
+    expect(expected).toHaveLength(4)
+    expect(groups.finish()).toEqual(expected)
+  })
+
   it('assigns sources and targets to pages by flow position, once each', () => {
     const pages = mount()
     const links = collectPdfInternalLinks(pages, [

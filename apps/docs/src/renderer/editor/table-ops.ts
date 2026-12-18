@@ -1,8 +1,11 @@
+import { displayedCanvasScale } from '../canvas-scale'
 import type { Fragment, Node as PmNode, Schema } from '@tiptap/pm/model'
 import type { Command, EditorState, Transaction } from '@tiptap/pm/state'
 import { NodeSelection, TextSelection } from '@tiptap/pm/state'
 import type { EditorView } from '@tiptap/pm/view'
 import {
+  addColumnAfter,
+  addColumnBefore,
   CellSelection,
   TableMap,
   deleteColumn,
@@ -310,6 +313,14 @@ export function splitGridCell(
   }
 
   const attrs = { ...table.attrs }
+  const grid = table.attrs.gridWidthsPx as number[] | null
+  if (grid?.length === g.map.width) {
+    attrs.gridWidthsPx = grid.flatMap((width, x) =>
+      x >= T.left && x < T.left + cs
+        ? Array.from({ length: k[x - T.left] }, () => width / k[x - T.left])
+        : [width],
+    )
+  }
   const pct = table.attrs.colWidthsPct as number[] | null
   if (pct && pct.length === g.map.width) {
     attrs.colWidthsPct = pct.flatMap((p, x) =>
@@ -451,7 +462,7 @@ function rowRange(rect: ReturnType<typeof selectedRect>): [number, number] {
 
 function zoomOf(view: EditorView): number {
   const zoomEl = view.dom.closest('.doc-zoom') as HTMLElement | null
-  return zoomEl ? parseFloat(getComputedStyle(zoomEl).zoom || '1') || 1 : 1
+  return displayedCanvasScale(zoomEl)
 }
 
 /** Distribute Rows Evenly: the selected rows (or all) take their measured average height */
@@ -556,6 +567,17 @@ export function insertRowsOrColumns(
     if (track) recordColumnInsert(tr, tablePos, at, at + n, track.author)
     dispatch?.(tr)
     return true
+  }
+}
+
+export function insertTableColumn(side: 'left' | 'right', maxWidthPx: number): Command {
+  return (state, dispatch, view) => {
+    if (!isInTable(state)) return false
+    const legacy = side === 'left' ? addColumnBefore : addColumnAfter
+    const insert = selectedRect(state).table.attrs.gridWidthsPx
+      ? insertRowsOrColumns(1, side, maxWidthPx)
+      : legacy
+    return insert(state, dispatch, view)
   }
 }
 

@@ -101,6 +101,44 @@ interface CommentEditDraft {
   focused: boolean
 }
 
+interface CommentReplyDraft {
+  value: string
+  caret: number
+  focused: boolean
+}
+
+export interface MarginDrafts {
+  replies: Map<string, CommentReplyDraft>
+  edits: Map<string, CommentEditDraft>
+}
+
+export function readMarginDrafts(
+  layer: HTMLElement,
+  drafts: MarginDrafts,
+  keepFocus: boolean,
+): void {
+  const active = keepFocus ? layer.ownerDocument.activeElement : null
+  for (const input of layer.querySelectorAll<HTMLInputElement>('.comment-reply-input')) {
+    const id = input.closest<HTMLElement>('.comment-bubble')?.dataset.commentId
+    if (id !== undefined && (input.value || active === input))
+      drafts.replies.set(id, {
+        value: input.value,
+        caret: input.selectionStart ?? input.value.length,
+        focused: active === input,
+      })
+  }
+  for (const input of layer.querySelectorAll<HTMLTextAreaElement>('.comment-edit-input')) {
+    const id = input.closest<HTMLElement>('[data-entry-id]')?.dataset.entryId
+    if (id !== undefined)
+      drafts.edits.set(id, {
+        value: input.value,
+        from: input.selectionStart,
+        to: input.selectionEnd,
+        focused: active === input,
+      })
+  }
+}
+
 function makeBalloonIcon(c: CommentInfo, on: boolean, onJump: () => void): HTMLElement {
   const btn = document.createElement('button')
   btn.type = 'button'
@@ -751,7 +789,16 @@ function pageBandsOf(
   return bands
 }
 
+const pendingMargins = new WeakMap<
+  HTMLElement,
+  {
+    ready: Promise<FontFaceSet>
+    paint(): void
+  }
+>()
+
 export function clearMarginAnnotations(wrap: HTMLElement): void {
+  pendingMargins.delete(wrap)
   wrap.querySelector(':scope > .page-margin-annotations')?.remove()
   wrap.classList.remove('has-markup-area')
 }
@@ -761,6 +808,15 @@ export interface AnchorBlock {
   type?: string
   docxIndex?: number | null
   originalXml?: string | null
+}
+
+interface ProjectedPaper {
+  index: number
+  endpoints: ReadonlyMap<string, number>
+  drafts: MarginDrafts
+  clipBounds(): { top: number; bottom: number } | undefined
+  toLocal(position: number): number | undefined
+  toSource(position: number): number | undefined
 }
 
 export function syncMarginAnnotations(
@@ -773,10 +829,48 @@ export function syncMarginAnnotations(
   handlers?: MarginHandlers,
   cuts?: readonly PageCut[],
   firstPage?: { left: number; width: number },
+  paper?: ProjectedPaper,
 ): void {
+  const fonts = wrap.ownerDocument.fonts
+  if (fonts?.status === 'loading' && wrap.isConnected) {
+    const ready = fonts.ready
+    const paint = () => {
+      if (!wrap.isConnected || !wrap.contains(pm) || view?.isDestroyed) return
+      syncMarginAnnotations(
+        wrap,
+        pm,
+        comments,
+        zoomFactor,
+        blocks,
+        view,
+        handlers,
+        cuts,
+        firstPage,
+        paper,
+      )
+    }
+    const pending = pendingMargins.get(wrap)
+    if (pending?.ready === ready) pending.paint = paint
+    else {
+      const publication = { ready, paint }
+      pendingMargins.set(wrap, publication)
+      void ready.then(() => {
+        if (pendingMargins.get(wrap) !== publication) return
+        pendingMargins.delete(wrap)
+        publication.paint()
+      })
+    }
+    return
+  }
+  pendingMargins.delete(wrap)
   const f = zoomFactor
   const wrapRect = wrap.getBoundingClientRect()
   const pmRect = pm.getBoundingClientRect()
+  const clip = paper?.clipBounds()
+  const onPaper = (y: number) => !clip || (y >= clip.top && y < clip.bottom)
+  const anchorOnPaper = (r: Pick<DOMRect, 'top' | 'bottom'>) => onPaper((r.top + r.bottom) / 2)
+  const visibleLine = (r: Pick<DOMRect, 'top' | 'bottom'>) =>
+    !clip || (r.top < clip.bottom && r.bottom > clip.top)
   const simple = !!wrap.closest('.rev-display-simple')
   const opts = trackChangesOptionsState.current
   const balloons = currentBalloonMode(wrap)
@@ -802,18 +896,18 @@ export function syncMarginAnnotations(
         }
       }
       for (const r of el.getClientRects()) {
-        if (r.height > 0)
+        if (r.height > 0 && visibleLine(r))
           segs.push({ top: (r.top - wrapRect.top) / f, bottom: (r.bottom - wrapRect.top) / f, pos })
       }
     }
   }
   // one bubble per open top-level thread that has an anchor range in the body
-  const anchorOf = new Map<string, DOMRect>()
+  const anchorOf = new Map<string, { span: HTMLElement; rect: DOMRect }>()
   for (const span of pm.querySelectorAll<HTMLElement>('.doc-comment')) {
-    const rect = [...span.getClientRects()].filter((r) => r.height > 0).at(-1)
+    const rect = [...span.getClientRects()].filter((r) => r.height > 0 && anchorOnPaper(r)).at(-1)
     if (!rect) continue
     for (const id of (span.dataset.commentIds ?? '').split(' ')) {
-      if (id) anchorOf.set(id, rect)
+      if (id) anchorOf.set(id, { span, rect })
     }
   }
   type Placed = {
@@ -833,7 +927,7 @@ export function syncMarginAnnotations(
     onCommentDelete: handlers?.onCommentDelete,
     onCommentCollapse: handlers?.onCommentCollapse,
   }
-  const endpoints = view ? commentEndpoints(view, blocks) : new Map<string, number>()
+  const endpoints = paper ? paper.endpoints : view && commentEndpoints(view, blocks)
   const localThread = (
     c: CommentInfo,
     rect: DOMRect,
@@ -879,17 +973,27 @@ export function syncMarginAnnotations(
   }
   for (const c of comments) {
     if (inline || c.parentId || c.done) continue
-    const endpoint = endpoints.get(c.id)
+    const endpoint = endpoints?.get(c.id)
     if (endpoint !== undefined && view) {
-      const point = view.coordsAtPos(endpoint, -1)
-      const anchor = view.domAtPos(endpoint, -1).node
+      const pos = paper ? paper.toLocal(endpoint) : endpoint
+      if (pos === undefined) continue
+      const marked = anchorOf.get(c.id)
+      // The painted inline span has the actual font box. A caret rectangle
+      // can include the line's extra leading, even at the same source position.
+      if (marked && view.posAtDOM(marked.span, marked.span.childNodes.length) === pos) {
+        localThread(c, marked.rect, null)
+        continue
+      }
+      const point = view.coordsAtPos(pos, -1)
+      if (!anchorOnPaper(point)) continue
+      const anchor = view.domAtPos(pos, -1).node
       const el = anchor.nodeType === 1 ? (anchor as HTMLElement) : anchor.parentElement
       localThread(c, new DOMRect(point.left, point.top, 0, point.bottom - point.top), el, true)
       continue
     }
-    const rect = anchorOf.get(c.id)
-    if (rect) {
-      localThread(c, rect, null)
+    const marked = anchorOf.get(c.id)
+    if (marked) {
+      localThread(c, marked.rect, null)
       continue
     }
     // Cross-paragraph ranges carry block markers rather than text marks.
@@ -903,7 +1007,8 @@ export function syncMarginAnnotations(
     const block = markerBlock('RangeEnd') ?? markerBlock('Reference') ?? markerBlock('RangeStart')
     const blockEl =
       block && (pm.querySelector(`[data-idx="${block.docxIndex}"]`) as HTMLElement | null)
-    const blockRect = blockEl && [...blockEl.getClientRects()].filter((r) => r.height > 0).at(-1)
+    const blockRect =
+      blockEl && [...blockEl.getClientRects()].filter((r) => r.height > 0 && onPaper(r.top)).at(-1)
     if (blockEl && blockRect) localThread(c, blockRect, blockEl)
   }
 
@@ -915,7 +1020,7 @@ export function syncMarginAnnotations(
     for (const r of collectRevisions(view.state.doc)) {
       if (r.kind !== 'rowDel' && r.kind !== 'cellDel') continue
       const p = anchorPointFor(view, pm, r.from)
-      if (p) segs.push(hiddenLineSeg(p, wrapRect, f, r.from))
+      if (p && onPaper(p.top)) segs.push(hiddenLineSeg(p, wrapRect, f, r.from))
     }
   }
   if (view && (simple || revKinds.size > 0)) {
@@ -923,7 +1028,7 @@ export function syncMarginAnnotations(
       const hiddenDel = g.kind === 'del' && (simple || delInBalloons)
       if (!hiddenDel && !revKinds.has(g.kind)) continue
       const p = anchorPointFor(view, pm, g.from)
-      if (!p) continue
+      if (!p || !onPaper(p.top)) continue
       if (hiddenDel) segs.push(hiddenLineSeg(p, wrapRect, f, g.from))
       if (simple || !revKinds.has(g.kind)) continue
       placed.push({
@@ -951,27 +1056,9 @@ export function syncMarginAnnotations(
     wrap.appendChild(layer)
   }
   // selecting a card rebuilds this layer: carry a half-typed reply over to the new card
-  const drafts = new Map(
-    [...layer.querySelectorAll<HTMLInputElement>('.comment-reply-input')].map((input) => [
-      input.closest<HTMLElement>('.comment-bubble')?.dataset.commentId,
-      {
-        value: input.value,
-        caret: input.selectionStart ?? input.value.length,
-        focused: document.activeElement === input,
-      },
-    ]),
-  )
-  const editDrafts = new Map(
-    [...layer.querySelectorAll<HTMLTextAreaElement>('.comment-edit-input')].map((input) => [
-      input.closest<HTMLElement>('[data-entry-id]')?.dataset.entryId,
-      {
-        value: input.value,
-        from: input.selectionStart,
-        to: input.selectionEnd,
-        focused: document.activeElement === input,
-      },
-    ]),
-  )
+  const drafts = paper?.drafts ?? { replies: new Map(), edits: new Map() }
+  readMarginDrafts(layer, drafts, true)
+  const editDrafts = drafts.edits
   const scrollOffsets = new Map(
     [...layer.querySelectorAll<HTMLElement>('.comment-page')].map((page) => [
       page.dataset.page,
@@ -1004,10 +1091,12 @@ export function syncMarginAnnotations(
   const paperNow = pm.getBoundingClientRect()
   const wrapNow = wrap.getBoundingClientRect()
   const shiftX = (paperNow.left - pmRect.left + wrapRect.left - wrapNow.left) / f
-  const paperLeft = (paperNow.left - wrapNow.left) / f
-  const paperRight = (paperNow.right - wrapNow.left) / f
-  const bands = pageBandsOf(pm, wrapRect, wrapRect.height / f, f, cuts)
-  const frames = pageFramesFromGaps(wrap, f, firstPage, cuts)
+  const paperLeft = paper ? 0 : (paperNow.left - wrapNow.left) / f
+  const paperRight = paper ? wrapNow.width / f : (paperNow.right - wrapNow.left) / f
+  const frames = paper
+    ? [{ top: 0, bottom: wrapNow.height / f, left: paperLeft, width: paperRight }]
+    : pageFramesFromGaps(wrap, f, firstPage, cuts)
+  const bands = paper ? frames : pageBandsOf(pm, wrapRect, wrapRect.height / f, f, cuts)
   const frameAt = (y: number) =>
     frames.find((frame) => y >= frame.top && y <= frame.bottom) ??
     frames.find((frame) => y < frame.top) ??
@@ -1032,8 +1121,8 @@ export function syncMarginAnnotations(
     el.style.top = `${b.top}px`
     el.style.height = `${b.bottom - b.top}px`
     if (simple && b.pos != null && handlers?.onChangeBar) {
-      const pos = b.pos
-      el.addEventListener('click', () => handlers.onChangeBar?.(pos))
+      const pos = paper ? paper.toSource(b.pos) : b.pos
+      if (pos !== undefined) el.addEventListener('click', () => handlers.onChangeBar?.(pos))
     }
     layer.appendChild(el)
   }
@@ -1128,7 +1217,7 @@ export function syncMarginAnnotations(
     if (isCard) {
       path.setAttribute('class', 'comment-leader')
       path.dataset.commentId = bubble.dataset.commentId
-      const clipId = `comment-page-clip-${frames.indexOf(frame)}`
+      const clipId = `comment-page-clip-${paper?.index ?? frames.indexOf(frame)}`
       path.setAttribute('clip-path', `url(#${clipId})`)
       const page = pages.get(frame)!
       if (page.items.length === 0) {
@@ -1164,8 +1253,10 @@ export function syncMarginAnnotations(
       })
     }
     svg.appendChild(path)
-    const draft = drafts.get(bubble.dataset.commentId)
-    if (draft) {
+    const id = bubble.dataset.commentId
+    const draft = id === undefined ? undefined : drafts.replies.get(id)
+    if (id !== undefined && draft) {
+      drafts.replies.delete(id)
       const input = bubble.querySelector<HTMLInputElement>('.comment-reply-input')
       if (input) {
         input.value = draft.value
@@ -1174,8 +1265,11 @@ export function syncMarginAnnotations(
       }
     }
     for (const input of bubble.querySelectorAll<HTMLTextAreaElement>('.comment-edit-input')) {
-      const edit = editDrafts.get(input.closest<HTMLElement>('[data-entry-id]')?.dataset.entryId)
+      const id = input.closest<HTMLElement>('[data-entry-id]')?.dataset.entryId
+      if (id === undefined) continue
+      const edit = editDrafts.get(id)
       if (!edit) continue
+      editDrafts.delete(id)
       if (edit.focused) focusAfterLayout = input
       input.setSelectionRange(edit.from, edit.to)
     }

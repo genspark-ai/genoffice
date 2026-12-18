@@ -17,6 +17,36 @@ async function chartEditor() {
 }
 
 describe('embedded chart editing', () => {
+  it('committing a document preserves chart labels that were never edited', async () => {
+    const { editor } = await chartEditor()
+    try {
+      const tr = editor.state.tr
+      editor.state.doc.forEach((node, pos) => {
+        if (node.attrs.chartDisplay) {
+          const chart = node.attrs.chartDisplay
+          tr.setNodeMarkup(pos, undefined, {
+            ...node.attrs,
+            chartDisplay: { ...chart, categories: [' North ', ...chart.categories.slice(1)] },
+          })
+        }
+      })
+      editor.view.dispatch(tr)
+      const before = editor.state.doc
+      window.dispatchEvent(new Event('ai-docs-commit-tables'))
+      expect(editor.state.doc).toBe(before)
+      const cell = editor.view.dom.querySelector<HTMLElement>('.doc-chart-val')!
+      cell.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, button: 0 }))
+      cell.textContent = '123'
+      window.dispatchEvent(new Event('ai-docs-commit-tables'))
+      const chart = editor.getJSON().content!.find((node) => node.attrs?.chartDisplay)!.attrs!
+        .chartDisplay
+      expect(chart.categories[0]).toBe(' North ')
+      expect(chart.series[0].values[0]).toBe(123)
+    } finally {
+      editor.destroy()
+    }
+  })
+
   it('renders an SVG preview and a data grid for the chart block', async () => {
     const { editor } = await chartEditor()
     const chart = editor.view.dom.querySelector('.doc-protected-chart') as HTMLElement

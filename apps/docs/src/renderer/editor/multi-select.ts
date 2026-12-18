@@ -51,7 +51,7 @@ interface MultiSelectState {
   readonly ranges: readonly MultiSelectRange[]
 }
 
-const multiSelectKey = new PluginKey<MultiSelectState>('docsMultiSelect')
+export const multiSelectKey = new PluginKey<MultiSelectState>('docsMultiSelect')
 
 const EMPTY: MultiSelectState = { ranges: [] }
 

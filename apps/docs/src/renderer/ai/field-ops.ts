@@ -3,6 +3,7 @@ import type { Mark, Node as PmNode } from '@tiptap/pm/model'
 import type { Transaction } from '@tiptap/pm/state'
 import type { Op, OpDef, OpResult, RunEnv, Target, TopBlock } from './ops'
 import { posAfterText } from './after-text'
+import { editableFieldText, replaceControlledFieldResult } from '../editor/field-result'
 
 /**
  * Word field ops: insert an inline field with a locally computed (or given)
@@ -499,21 +500,22 @@ interface FieldRun {
 function fieldRuns(doc: PmNode): FieldRun[] {
   const out: FieldRun[] = []
   doc.descendants((node, pos) => {
-    if (!node.isText) return true
+    if (!node.isInline) return true
     const instr = markOf(node, 'instrField')
     const ref = markOf(node, 'refField')
     const mark = instr ?? ref
-    if (!mark) return true
+    if (!mark || (!node.isText && !mark.attrs.resultGroup)) return true
+    const text = mark.attrs.resultGroup ? editableFieldText(node) : (node.text ?? '')
     const prev = out[out.length - 1]
     if (prev && prev.end === pos && (prev.instr ?? prev.ref)!.eq(mark)) {
       prev.end += node.nodeSize
-      prev.text += node.text ?? ''
+      prev.text += text
       prev.split = true
     } else {
       out.push({
         pos,
         end: pos + node.nodeSize,
-        text: node.text ?? '',
+        text,
         marks: node.marks,
         split: false,
         instr,
@@ -543,7 +545,16 @@ function runUpdateFields(op: Op, env: RunEnv, h: FieldOpHelpers, now = new Date(
     const text = value || ' '
     const from = tr.mapping.map(run.pos)
     const to = tr.mapping.map(run.end)
-    const wasDirty = (run.instr ?? run.ref)!.attrs.dirty === true
+    const field = (run.instr ?? run.ref)!
+    const wasDirty = field.attrs.dirty === true
+    if (field.attrs.resultGroup) {
+      const mark = dirty === null ? field : field.type.create({ ...field.attrs, dirty })
+      if (text !== run.text) replaceControlledFieldResult(tr, from, to, text, mark)
+      else if (!field.eq(mark)) tr.addMark(from, to, mark)
+      else return
+      h.markChanged(tr, tr.doc.resolve(from).before(1), env.ctx)
+      return
+    }
     if (text === run.text) {
       if (dirty === null || dirty === wasDirty) return
       // same result: flip the flag on every node so formatting applied to part of it stays put

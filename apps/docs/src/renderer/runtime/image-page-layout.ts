@@ -14,6 +14,19 @@ interface ImagePageLayout {
 }
 
 const imagePageLayouts = new WeakMap<Editor, ImagePageLayout>()
+const modelImageReaders = new WeakMap<Editor, (pos: number) => DocsImagePageRect | null>()
+
+/** Bounded pages have their own DOM and page origins. Keep the reader separate
+ * from native invalidation so handoff cannot retain obsolete geometry. */
+export function registerModelImageReader(
+  editor: Editor,
+  read: (pos: number) => DocsImagePageRect | null,
+) {
+  modelImageReaders.set(editor, read)
+  return () => {
+    if (modelImageReaders.get(editor) === read) modelImageReaders.delete(editor)
+  }
+}
 
 export function invalidateImagePageLayout(editor: Editor): void {
   imagePageLayouts.delete(editor)
@@ -36,11 +49,7 @@ export function publishImagePageLayout(
   })
 }
 
-export function measureImagePageRect(editor: Editor, pos: number): DocsImagePageRect | null {
-  const layout = imagePageLayouts.get(editor)
-  if (!layout || layout.doc !== editor.state.doc || !layout.wrap.contains(editor.view.dom))
-    return null
-  const dom = editor.view.nodeDOM(pos)
+export function renderedImageBounds(dom: globalThis.Node | null | undefined): DOMRect | null {
   if (!(dom instanceof HTMLElement)) return null
   const image =
     dom instanceof HTMLImageElement
@@ -50,7 +59,17 @@ export function measureImagePageRect(editor: Editor, pos: number): DocsImagePage
 
   const displayedImage = image.closest('.doc-img-crop') ?? image
   const bounds = displayedImage.getBoundingClientRect()
-  if (!(bounds.width > 0 && bounds.height > 0)) return null
+  return bounds.width > 0 && bounds.height > 0 ? bounds : null
+}
+
+export function measureImagePageRect(editor: Editor, pos: number): DocsImagePageRect | null {
+  const readModelImage = modelImageReaders.get(editor)
+  if (readModelImage) return readModelImage(pos)
+  const layout = imagePageLayouts.get(editor)
+  if (!layout || layout.doc !== editor.state.doc || !layout.wrap.contains(editor.view.dom))
+    return null
+  const bounds = renderedImageBounds(editor.view.nodeDOM(pos))
+  if (!bounds) return null
   const origin = layout.wrap.getBoundingClientRect()
   const left = (bounds.left - origin.left) / layout.zoom
   const top = (bounds.top - origin.top) / layout.zoom

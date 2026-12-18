@@ -390,7 +390,12 @@ export type SaveBlock = (
    *  of a rebuilt page): one block instead of one empty paragraph per picture */
   | { kind: 'images'; images: NewImage[] }
   /** a new embedded chart; data becomes word/charts/chartN.xml + relationship */
-  | { kind: 'chart'; chart: NewChart; extentPx?: { w: number; h: number } }
+  | {
+      kind: 'chart'
+      chart: NewChart
+      extentPx?: { w: number; h: number }
+      offsetEmu?: { x: number; y: number }
+    }
 ) & {
   /** Top-level tracked insertion/deletion wrapper. */
   revision?: { kind: 'ins' | 'del' } & RevisionInfo
@@ -1973,6 +1978,7 @@ export async function saveDocx(
       if (fb.replaceImage) xml = retargetImageBlip(xml, embedImageMedia(fb.replaceImage))
     } else if (fb.kind === 'chart') {
       xml = await embedChart(fb.chart, fb.extentPx)
+      if (fb.offsetEmu) xml = applyImageWrap(xml, 'topBottom', fb.offsetEmu)
     } else if (fb.kind === 'images') {
       xml = embedImages(fb.images)
     } else {

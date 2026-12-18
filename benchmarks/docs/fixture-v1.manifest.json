@@ -1,0 +1,41 @@
+{
+  "fixtureVersion": 1,
+  "file": "fixture-v1.docx",
+  "provenance": "Fully fictional text and procedural PNGs generated without reading source documents or assets.",
+  "sha256": "91201615aa60557b4d795a347ed83e8f7ef7d04b0e1946410fa6b95179f3c7f4",
+  "bytes": 3991588,
+  "bodyTextSha256": "7a3dca32ade5fde156825514c715c11f664d6947738923df295ef5a0c777cbf2",
+  "bodyTextCharacters": 894599,
+  "anchors": [
+    "FVP1-FIRST",
+    "FVP1-EDIT-START",
+    "FVP1-TABLE-TOP",
+    "FVP1-CELL-A",
+    "FVP1-CELL-B",
+    "FVP1-RESIZE-CELL",
+    "FVP1-EDIT-MIDDLE",
+    "FVP1-MEDIA",
+    "FVP1-BREAK-BEFORE",
+    "FVP1-BREAK-AFTER",
+    "FVP1-EDIT-TAIL",
+    "FVP1-FINAL"
+  ],
+  "structure": {
+    "paragraphs": 16881,
+    "tables": 170,
+    "cells": 14489,
+    "sectionDefinitions": 29,
+    "drawingPlacements": 85
+  },
+  "mediaSha256": {
+    "word/media/synthetic-00.png": "3331b2e603842e1555f0299b9664f7473e62c3f83df258f530ed50905d4c672b",
+    "word/media/synthetic-01.png": "292d4ea06ce352cf6c526a0b6469ed9454c9efb696843cc42a9040e279b349e1",
+    "word/media/synthetic-02.png": "b8b2bd71841d629af1a4f8cd9e9d1c9860c268729d1983d4a1fb9507a948a35a",
+    "word/media/synthetic-03.png": "b7ba98f1ccf9b631d6235068aae82cac58b8ebb69b72d18851ebcbd1fde7a716",
+    "word/media/synthetic-04.png": "c4731843462ab4db2a609c0e5c2a786958af8cfc364625e655e4d37b163b9dfc",
+    "word/media/synthetic-05.png": "00c76cd32816bd1b417adb3f3ca397d99459b3f34e02ad9283d81e6d7386fd01",
+    "word/media/synthetic-06.png": "9496c7b1e9a7a905a5e24196e2b54f523971250faf845291c4c580707d759ae5",
+    "word/media/synthetic-07.png": "f201698c84868d0fe58e48c26694c233233864c4e3b28a4d5ba774b342301582",
+    "word/media/synthetic-08.png": "da1ddf336c5bfc8e0e5cae4a316308693be4874dd5175d9326a2e128092c3444"
+  }
+}

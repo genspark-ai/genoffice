@@ -134,16 +134,29 @@ test('native Electron MCP preserves table revision modes and bound cell selectio
     await expect(page.locator('.ribbon-tabs')).not.toHaveClass(/ribbon-tabs-embedded/)
     await expect(native.shellPage.locator('.tab-bar .tab-item:not(.tab-home)')).toHaveCount(1)
     const file = page.getByRole('button', { name: 'File', exact: true })
-    await file.click()
-    const menuItems = page.getByRole('menuitem')
-    await expect(menuItems.first()).toBeFocused()
-    await expect(menuItems.first()).toHaveCSS('outline-style', 'none')
-    await page.keyboard.press('ArrowDown')
-    await expect(menuItems.nth(1)).toBeFocused()
-    await expect(menuItems.nth(1)).toHaveCSS('outline-style', 'solid')
-    await page.keyboard.press('Escape')
-    await expect(file).toBeFocused()
-    await expect(file).toHaveCSS('outline-style', 'solid')
+    if (process.platform === 'darwin') {
+      await expect(file).toHaveCount(0)
+      await expect
+        .poll(() =>
+          native.app.evaluate(({ Menu }) =>
+            Menu.getApplicationMenu()
+              ?.items.find((item) => item.label === 'File')
+              ?.submenu?.items.map((item) => item.label),
+          ),
+        )
+        .toEqual(expect.arrayContaining(['Open…', 'Save', 'Page Setup…']))
+    } else {
+      await file.click()
+      const menuItems = page.getByRole('menuitem')
+      await expect(menuItems.first()).toBeFocused()
+      await expect(menuItems.first()).toHaveCSS('outline-style', 'none')
+      await page.keyboard.press('ArrowDown')
+      await expect(menuItems.nth(1)).toBeFocused()
+      await expect(menuItems.nth(1)).toHaveCSS('outline-style', 'solid')
+      await page.keyboard.press('Escape')
+      await expect(file).toBeFocused()
+      await expect(file).toHaveCSS('outline-style', 'solid')
+    }
 
     await page.getByRole('button', { name: 'Review', exact: true }).click()
     const track = page.getByRole('button', { name: 'Track Changes', exact: true })
@@ -259,11 +272,13 @@ test('native Electron production CSP permits data/blob media and embeds images w
       url: dataUrl,
       label: 'CSP regression PNG',
     })
-    await expect(page.locator('.ProseMirror img').first()).toBeVisible()
+    await expect(
+      page.locator('.ProseMirror :is(img.doc-inline-img, img.doc-protected-img)').first(),
+    ).toBeVisible()
     await expect
       .poll(() =>
         page
-          .locator('.ProseMirror img')
+          .locator('.ProseMirror :is(img.doc-inline-img, img.doc-protected-img)')
           .first()
           .evaluate((img) => (img as HTMLImageElement).naturalWidth),
       )
@@ -283,11 +298,13 @@ test('native Electron production CSP permits data/blob media and embeds images w
       (path) => (window as unknown as NativeWindow).__aidocs.openPath(path),
       native.document,
     )
-    await expect(page.locator('.ProseMirror img').first()).toBeVisible()
+    await expect(
+      page.locator('.ProseMirror :is(img.doc-inline-img, img.doc-protected-img)').first(),
+    ).toBeVisible()
     await expect
       .poll(() =>
         page
-          .locator('.ProseMirror img')
+          .locator('.ProseMirror :is(img.doc-inline-img, img.doc-protected-img)')
           .first()
           .evaluate((img) => (img as HTMLImageElement).naturalWidth),
       )

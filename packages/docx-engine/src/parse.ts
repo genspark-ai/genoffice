@@ -10,9 +10,15 @@ import { isMetafileMime, metafileToDataUrl } from './metafile'
 import { isTiffMime, tiffToDataUrlAsync } from './tiff'
 import { ommlEndsWithBreak, ommlFragmentsOf, ommlToLatex, ommlToMathML } from './math'
 import { splitXmlChildren } from './generate'
+import { emptySdtXml, inlineSdtShell, parseInlineSdtSource } from './inline-sdt'
 import { readPropChangeXml } from './revision-xml'
 import { NOTE_PART_PATH, parseNotesXml, type NoteParagraphReader } from './notes'
 import { scanBody, type BodyElement } from './scan'
+import {
+  hasUnresolvedOpeningDrawings,
+  planDocxOpening,
+  type OpeningBodyBudget,
+} from './docx-opening'
 import {
   hfReferenceRId,
   hfReferenceTags,
@@ -29,7 +35,7 @@ import { computeListMarkerInfos, type ListItemRef } from './list-markers'
 import { FONT_TABLE_PART_PATH, parseFontTable, readEmbeddedFonts } from './font-table'
 import { DEFAULT_THEME_COLORS, THEME_PART_PATH, readThemeColors, readThemeFonts } from './theme'
 import { PAGE_MARK, SECTION_PAGES_MARK, TOTAL_PAGES_MARK } from './types'
-import { assertZipWithinLimits, loadDocxZip } from './zip-load'
+import { assertZipWithinLimits, loadDocxPackage } from './zip-load'
 import { altChunkToDocx, hasAltChunkHtmlConverter } from './alt-chunk'
 import type {
   FormulaDisplay,
@@ -65,6 +71,7 @@ import type {
   RevisionInfo,
   RuleOverlay,
   Run,
+  SectionInfo,
   SectionSettings,
   SourceInfo,
   StrayIndent,
@@ -348,6 +355,8 @@ async function imagePartMime(zip: JSZip, path: string): Promise<string | undefin
 export interface ParseExtras {
   /** ranges of top-level body elements, aligned with docxIndex */
   elements: BodyElement[]
+  openingBudget?: OpeningBodyBudget
+  openingSections?: { sections: SectionInfo[]; defaultSection: SectionSettings }
   opaqueRegions: Array<{ start: number; end: number }>
   /** original XML of chart parts referenced by chart blocks (partPath -> xml) */
   chartParts: Record<string, string>
@@ -361,27 +370,33 @@ export interface ParseExtras {
 }
 
 export interface ParseOptions {
+  /** Include the authoring paragraph alongside the standalone picture record. */
+  editableInlinePictures?: boolean
   /** expand w:altChunk parts into display blocks (off inside the chunk's own parse) */
   expandAltChunks?: boolean
   /** run the property resolver beside the legacy path and collect disagreements in extras.resolveDiff */
   shadowResolve?: boolean
+  deliverOpening?: (doc: ParsedDoc & { extras: ParseExtras }) => Promise<void>
 }
 
 export async function parseDocx(
   bytes: Uint8Array,
   options: ParseOptions = {},
 ): Promise<ParsedDoc & { extras: ParseExtras }> {
-  const zip = await loadDocxZip(bytes)
+  performance.mark('open-v2:zip:begin')
+  const { zip, readXml } = await loadDocxPackage(bytes)
   assertZipWithinLimits(zip)
-  const docPath = await resolveMainDocumentPath(zip)
-  if (!docPath) {
+  const resolvedDocPath = await resolveMainDocumentPath(zip)
+  if (!resolvedDocPath) {
     const mime = (await zip.file('mimetype')?.async('string'))?.trim()
     if (mime?.startsWith('application/vnd.oasis.opendocument'))
       throw new Error(`OpenDocument file (${mime}), not OOXML — save as .docx to open`)
     throw new Error('not a docx: missing word/document.xml')
   }
-  const documentXml = await zip.file(docPath)!.async('string')
+  const docPath = resolvedDocPath
+  const documentXml = await readXml(zip.file(docPath)!)
 
+  performance.mark('open-v2:zip:body')
   const theme = await parseTheme(zip)
   const { styles, docDefaults } = await parseStyles(zip, theme.colors, theme.fonts)
   const headingStyleIds = new Map<number, string>()
@@ -420,7 +435,9 @@ export async function parseDocx(
     comments.map((c) => c.id).filter((id) => !rangedCommentIds.has(id)),
   )
 
+  performance.mark('open-v2:metadata:done')
   const scan = scanBody(documentXml)
+  performance.mark('open-v2:body:scan')
   const mediaByRid = await tableBlipMedia(scan.elements, documentXml, zip, rels, docPath)
   const externalTxbxByRid = await externalTxbxParts(documentXml, zip, rels, docPath)
   // sections end at their w:sectPr: the one governing an offset is the first
@@ -458,6 +475,7 @@ export async function parseDocx(
     themeFonts: theme.fonts,
     themeColors: theme.colors,
     compat,
+    inherited: { paragraphs: new Map(), runs: new WeakMap() },
   }
   const resolveDiff: ResolveDiff[] | undefined = options.shadowResolve ? [] : undefined
   // note paragraphs read through the same run extraction and resolver as the body
@@ -476,6 +494,7 @@ export async function parseDocx(
   const noteNumbers = noteNumbersOf(documentXml, footnotes, endnotes, footnoteProps, endnoteProps)
   const buildCtx: BuildContext = {
     zip,
+    editableInlinePictures: options.editableInlinePictures,
     compat,
     resolver,
     ...(resolveDiff ? { resolveDiff } : {}),
@@ -514,9 +533,101 @@ export async function parseDocx(
       return cands.length > 0 ? Math.min(...cands) : undefined
     })(),
   }
-  for (const el of scan.elements) {
+  async function readStories() {
+    const readHf = (kind: 'header' | 'footer', hfType: 'default' | 'first' | 'even') =>
+      readHeaderFooterPart(
+        zip,
+        documentXml,
+        rels,
+        kind,
+        hfType,
+        theme.colors,
+        styles,
+        compatibilityMode,
+        theme.fonts,
+        resolver,
+        docPath,
+      )
+    const header = await readHf('header', 'default')
+    const footer = await readHf('footer', 'default')
+    const headerFirst = await readHf('header', 'first')
+    const footerFirst = await readHf('footer', 'first')
+    const headerEven = await readHf('header', 'even')
+    const footerEven = await readHf('footer', 'even')
+    const titlePg = xmlFlagOn(documentXml, 'w:titlePg')
+    const evenAndOddHeaders = await parseSettingsFlag(zip, 'w:evenAndOddHeaders')
+    const mirrorMargins = await parseSettingsFlag(zip, 'w:mirrorMargins')
+    const trackRevisions = await parseSettingsFlag(zip, 'w:trackRevisions')
+    const hfParts = await parseAllHfParts(
+      zip,
+      rels,
+      styles,
+      theme.colors,
+      compatibilityMode,
+      theme.fonts,
+      resolver,
+      docPath,
+    )
+    return {
+      header,
+      footer,
+      headerFirst,
+      footerFirst,
+      headerEven,
+      footerEven,
+      titlePg,
+      evenAndOddHeaders,
+      mirrorMargins,
+      trackRevisions,
+      hfParts,
+    }
+  }
+  const opening =
+    options.deliverOpening &&
+    !resolveDiff &&
+    !footnotes.length &&
+    !endnotes.length &&
+    !protection?.enforced &&
+    !writeProtection?.hash
+      ? planDocxOpening(
+          scan.elements,
+          documentXml,
+          gutterAtTop,
+          options.expandAltChunks !== false,
+          !resolveParagraphProps(undefined, resolver).hidden,
+        )
+      : undefined
+  let stories: Awaited<ReturnType<typeof readStories>> | undefined
+  performance.mark('open-v2:body:build')
+  for (const [sourceIndex, el] of scan.elements.entries()) {
+    if (opening?.through === sourceIndex - 1 && !hasUnresolvedOpeningDrawings(blocks)) {
+      performance.mark('open-v2:body:opening')
+      stories = await readStories()
+      // Finalize the same block transforms on the closed source range. The
+      // published prefix cannot mutate the parser's continuation state.
+      const prefix = structuredClone(blocks)
+      const projectionCtx = { ...buildCtx, openMoves: buildCtx.openMoves?.slice() }
+      normalizeBody(prefix, projectionCtx)
+      if (layoutSettings.balanceDbcsSpacing)
+        applyBalancedDbcsSpacing(blockRunGroups(prefix), docDefaults?.eastAsiaFont)
+      const preview = snapshot(stories, prefix, [])
+      if (layoutSettings.balanceDbcsSpacing)
+        applyBalancedDbcsSpacing(storyRunGroups(stories), docDefaults?.eastAsiaFont)
+      preview.extras.openingSections = {
+        sections: opening.sections,
+        defaultSection: opening.defaultSection,
+      }
+      preview.extras.openingBudget = opening.budget
+      preview.internal.originalBytes = new Uint8Array()
+      await options.deliverOpening!(preview)
+    }
     const xml = documentXml.slice(el.start, el.end)
-    const sdtParts = el.name === 'w:sdt' ? splitSdtParts(xml) : null
+    const sdtParts =
+      el.name === 'w:sdt'
+        ? opening?.controls.has(el)
+          ? opening.controls.get(el)
+          : splitSdtParts(xml)
+        : null
     if (sdtParts) {
       const meta = sdtMeta(xml)
       const group = buildCtx.sdtGroupSeq++
@@ -576,7 +687,24 @@ export async function parseDocx(
       continue
     }
     if (el.name === 'w:altChunk' && options.expandAltChunks !== false) {
-      const expanded = await expandAltChunk(xml, zip, rels, styles, numbering, docPath)
+      const styleCount = styles.size
+      const numberingCount = numbering.size
+      const expanded = await expandAltChunk(
+        xml,
+        zip,
+        rels,
+        styles,
+        numbering,
+        docPath,
+        options.editableInlinePictures,
+      )
+      if (styles.size !== styleCount || numbering.size !== numberingCount) {
+        // Imported definitions can turn a previously unresolved style into
+        // an inherited format. Earlier blocks keep their original projection.
+        resolver.inherited?.paragraphs.clear()
+        resolver.styleMemo?.clear()
+        resolver.cache = undefined
+      }
       if (expanded.length > 0) {
         // the chunk element keeps its bytes under the first block; the rest
         // anchor to empty ranges so an untouched save re-emits nothing for them
@@ -595,63 +723,36 @@ export async function parseDocx(
     blocks.push(block)
     buildCtx.floatTableAhead = floatTableColumnSpan(block, sectionAt(el.start))
   }
-  foldFieldCodeParagraphs(blocks, buildCtx)
-  applyTocEntryNumbers(blocks, numbering)
-  bandWrappedBoxesBeforeTables(blocks)
-  normalizeImageZOrders(blocks)
-  applyProtectedLeadingBreaks(blocks)
-
-  const readHf = (kind: 'header' | 'footer', hfType: 'default' | 'first' | 'even') =>
-    readHeaderFooterPart(
-      zip,
-      documentXml,
-      rels,
-      kind,
-      hfType,
-      theme.colors,
-      styles,
-      compatibilityMode,
-      theme.fonts,
-      resolver,
-      docPath,
-    )
-  const header = await readHf('header', 'default')
-  const footer = await readHf('footer', 'default')
-  const headerFirst = await readHf('header', 'first')
-  const footerFirst = await readHf('footer', 'first')
-  const headerEven = await readHf('header', 'even')
-  const footerEven = await readHf('footer', 'even')
-  const titlePg = xmlFlagOn(documentXml, 'w:titlePg')
-  const evenAndOddHeaders = await parseSettingsFlag(zip, 'w:evenAndOddHeaders')
-  const mirrorMargins = await parseSettingsFlag(zip, 'w:mirrorMargins')
-  const trackRevisions = await parseSettingsFlag(zip, 'w:trackRevisions')
-  const hfParts = await parseAllHfParts(
-    zip,
-    rels,
-    styles,
-    theme.colors,
-    compatibilityMode,
-    theme.fonts,
-    resolver,
-    docPath,
-  )
+  performance.mark('open-v2:body:built')
+  normalizeBody(blocks, buildCtx)
+  performance.mark('open-v2:body:normalized')
+  const story = stories ?? (await readStories())
   if (layoutSettings.balanceDbcsSpacing) {
-    const hfGroups: Array<Run[] | undefined> = []
+    applyBalancedDbcsSpacing(
+      [...blockRunGroups(blocks), ...storyRunGroups(story)],
+      docDefaults?.eastAsiaFont,
+    )
+  }
+
+  function storyRunGroups(story: Awaited<ReturnType<typeof readStories>>) {
+    const { header, footer, headerFirst, footerFirst, headerEven, footerEven, hfParts } = story
+    const groups: Array<Run[] | undefined> = []
     for (const part of [header, footer, headerFirst, footerFirst, headerEven, footerEven]) {
       for (const para of part?.paras ?? []) {
-        hfGroups.push(para.runs)
-        for (const cell of para.cells ?? []) hfGroups.push(...cell.paras)
+        groups.push(para.runs)
+        for (const cell of para.cells ?? []) groups.push(...cell.paras)
       }
     }
     for (const part of Object.values(hfParts ?? {})) {
       for (const para of part.paras) {
-        hfGroups.push(para.runs)
-        for (const cell of para.cells ?? []) hfGroups.push(...cell.paras)
+        groups.push(para.runs)
+        for (const cell of para.cells ?? []) groups.push(...cell.paras)
       }
     }
-    applyBalancedDbcsSpacing([...blockRunGroups(blocks), ...hfGroups], docDefaults?.eastAsiaFont)
+    return groups
   }
 
+  performance.mark('open-v2:stories:done')
   // ink annotations (freehand strokes): our own anchored floating pictures, restored
   // into an editable overlay layer instead of being shown as image blocks
   const inks: InkInfo[] = []
@@ -670,75 +771,106 @@ export async function parseDocx(
     }
   }
 
-  return {
-    blocks,
-    zoteroDocumentData,
-    properties,
-    comments,
-    protection,
-    writeProtection,
-    removePersonalInfo,
-    footnotes,
-    endnotes,
-    ...(footnoteProps ? { footnoteProps } : {}),
-    ...(endnoteProps ? { endnoteProps } : {}),
-    noteNumbers: Object.fromEntries(noteNumbers),
-    sources,
-    inks,
-    themeFonts: theme.fonts,
-    themeColors: theme.colors,
-    ...(fontTable.length > 0 ? { fontTable } : {}),
-    ...(embeddedFonts.length > 0 ? { embeddedFonts } : {}),
-    watermarkText: header?.watermark ?? null,
-    watermarkPicture: header?.watermarkPicture ?? null,
-    headerText: header?.text ?? null,
-    headerParas: header?.paras ?? null,
-    footerParas: footer?.paras ?? null,
-    headerImages: header?.images ?? null,
-    footerImages: footer?.images ?? null,
-    footerText: footer?.text ?? null,
-    footerHasPageNumber: footer?.hasPageNumber ?? false,
-    headerHasPageNumber: header?.hasPageNumber ?? false,
-    titlePg,
-    evenAndOddHeaders,
-    ...(mirrorMargins ? { mirrorMargins } : {}),
-    ...(trackRevisions ? { trackRevisions } : {}),
-    ...(gutterAtTop ? { gutterAtTop } : {}),
-    compatibilityMode,
-    ...layoutSettings,
-    headerFirst: hfPartInfo(headerFirst),
-    footerFirst: hfPartInfo(footerFirst),
-    headerEven: hfPartInfo(headerEven),
-    footerEven: hfPartInfo(footerEven),
-    hfParts,
-    styles,
-    docDefaults,
-    headingStyleIds,
-    listParagraphStyleId,
-    numbering,
-    internal: {
-      originalBytes: bytes,
-      documentXml,
-      bodyInnerStart: scan.innerStart,
-      bodyInnerEnd: scan.innerEnd,
-      bodyContentStart: scan.bodyContentStart,
-      bodyContentEnd: scan.bodyContentEnd,
-    },
-    extras: {
-      elements,
-      opaqueRegions: scan.opaqueRegions,
-      chartParts,
-      lazyMediaHashes: [...(lazyHashesByZip.get(zip) ?? [])],
-      ...(unconvertedChunksByZip.get(zip)
-        ? { altChunksNeedConverter: unconvertedChunksByZip.get(zip) }
-        : {}),
-      ...(resolveDiff ? { resolveDiff } : {}),
-    },
+  performance.mark('open-v2:parse:done')
+  return snapshot(story, blocks, inks)
+
+  function snapshot(
+    story: Awaited<ReturnType<typeof readStories>>,
+    snapshotBlocks: Block[],
+    inks: InkInfo[],
+  ): ParsedDoc & { extras: ParseExtras } {
+    const {
+      header,
+      footer,
+      headerFirst,
+      footerFirst,
+      headerEven,
+      footerEven,
+      titlePg,
+      evenAndOddHeaders,
+      mirrorMargins,
+      trackRevisions,
+      hfParts,
+    } = story
+    return {
+      blocks: snapshotBlocks,
+      zoteroDocumentData,
+      properties,
+      comments,
+      protection,
+      writeProtection,
+      removePersonalInfo,
+      footnotes,
+      endnotes,
+      ...(footnoteProps ? { footnoteProps } : {}),
+      ...(endnoteProps ? { endnoteProps } : {}),
+      noteNumbers: Object.fromEntries(noteNumbers),
+      sources,
+      inks,
+      themeFonts: theme.fonts,
+      themeColors: theme.colors,
+      ...(fontTable.length > 0 ? { fontTable } : {}),
+      ...(embeddedFonts.length > 0 ? { embeddedFonts } : {}),
+      watermarkText: header?.watermark ?? null,
+      watermarkPicture: header?.watermarkPicture ?? null,
+      headerText: header?.text ?? null,
+      headerParas: header?.paras ?? null,
+      footerParas: footer?.paras ?? null,
+      headerImages: header?.images ?? null,
+      footerImages: footer?.images ?? null,
+      footerText: footer?.text ?? null,
+      footerHasPageNumber: footer?.hasPageNumber ?? false,
+      headerHasPageNumber: header?.hasPageNumber ?? false,
+      titlePg,
+      evenAndOddHeaders,
+      ...(mirrorMargins ? { mirrorMargins } : {}),
+      ...(trackRevisions ? { trackRevisions } : {}),
+      ...(gutterAtTop ? { gutterAtTop } : {}),
+      compatibilityMode,
+      ...layoutSettings,
+      headerFirst: hfPartInfo(headerFirst),
+      footerFirst: hfPartInfo(footerFirst),
+      headerEven: hfPartInfo(headerEven),
+      footerEven: hfPartInfo(footerEven),
+      hfParts,
+      styles,
+      docDefaults,
+      headingStyleIds,
+      listParagraphStyleId,
+      numbering,
+      internal: {
+        originalBytes: bytes,
+        documentXml,
+        bodyInnerStart: scan.innerStart,
+        bodyInnerEnd: scan.innerEnd,
+        bodyContentStart: scan.bodyContentStart,
+        bodyContentEnd: scan.bodyContentEnd,
+      },
+      extras: {
+        elements: elements.slice(),
+        opaqueRegions: scan.opaqueRegions,
+        chartParts,
+        lazyMediaHashes: [...(lazyHashesByZip.get(zip) ?? [])],
+        ...(unconvertedChunksByZip.get(zip)
+          ? { altChunksNeedConverter: unconvertedChunksByZip.get(zip) }
+          : {}),
+        ...(resolveDiff ? { resolveDiff } : {}),
+      },
+    }
   }
+}
+
+function normalizeBody(blocks: Block[], ctx: BuildContext): void {
+  foldFieldCodeParagraphs(blocks, ctx)
+  applyTocEntryNumbers(blocks, ctx.numbering)
+  bandWrappedBoxesBeforeTables(blocks)
+  normalizeImageZOrders(blocks)
+  applyProtectedLeadingBreaks(blocks)
 }
 
 interface BuildContext {
   zip: JSZip
+  editableInlinePictures?: boolean
   sourcePath?: string
   styles: Map<string, StyleInfo>
   rels: Map<string, RelInfo>
@@ -776,6 +908,7 @@ interface BuildContext {
   /** next block-level control chain id: one id per w:sdt instance, shared by
    *  every level and every block of a split control */
   sdtGroupSeq: number
+  inlineSdtSeq?: number
   /** settings.xml compatibilityMode (0 = legacy layout) */
   compatibilityMode?: number
   /** settings.xml compat flags the property resolver applies */
@@ -851,6 +984,7 @@ async function expandAltChunk(
   styles: Map<string, StyleInfo>,
   numbering: Map<string, NumberingDef>,
   sourcePath = 'word/document.xml',
+  editableInlinePictures?: boolean,
 ): Promise<Block[]> {
   const rId = /\br:id\s*=\s*["']([^"']+)["']/.exec(xml)?.[1]
   if (!rId) return []
@@ -872,7 +1006,7 @@ async function expandAltChunk(
       }
       return []
     }
-    const sub = await parseDocx(bytes, { expandAltChunks: false })
+    const sub = await parseDocx(bytes, { expandAltChunks: false, editableInlinePictures })
     for (const [id, info] of sub.styles) if (!styles.has(id)) styles.set(id, info)
     let nextNumId = 1
     for (const id of numbering.keys()) nextNumId = Math.max(nextNumId, (Number(id) || 0) + 1)
@@ -1489,6 +1623,24 @@ async function buildBlock(
       // (photos, gallery shapes): extract those too, each at its own anchor,
       // instead of silently dropping everything but the diagram
       const frags = topLevelDrawings(detect)
+      const chartDrawing =
+        chartDisplay && frags.length === 1 ? drawingAnchorMeta(frags[0]) : undefined
+      if (chartDrawing && chartDisplay) chartDisplay.layoutEditable = true
+      const chartPosition =
+        chartDrawing?.topBottom &&
+        chartDrawing.relH === 'column' &&
+        chartDrawing.relV === 'paragraph' &&
+        chartDrawing.offsetXEmu != null &&
+        chartDrawing.offsetYEmu != null
+          ? {
+              imageWrap: 'topBottom' as const,
+              imageOffsetXEmu: chartDrawing.offsetXEmu,
+              imageOffsetYEmu: chartDrawing.offsetYEmu,
+            }
+          : {}
+      const chartAlign = chartDisplay
+        ? resolveParagraphPropsXml(detect, resolverOf(ctx)).align
+        : undefined
       let siblingBoxes: TextboxDisplay[] = []
       if (!isChart && frags.length > 1) {
         if (diagramDisplay) {
@@ -1513,6 +1665,8 @@ async function buildBlock(
         type: 'passthrough',
         label: isChart ? 'Chart' : 'SmartArt',
         ...(chartDisplay ? { chartDisplay, previewText: chartDisplay.title ?? '' } : {}),
+        ...chartPosition,
+        ...(chartAlign === 'center' || chartAlign === 'right' ? { imageAlign: chartAlign } : {}),
         ...(caption?.kind === 'text' ? { fieldDisplay: caption } : {}),
         ...(diagramText ? { previewText: diagramText } : {}),
         ...(diagramDisplay ? { diagramDisplay } : {}),
@@ -1545,6 +1699,7 @@ async function buildBlock(
     // wps shapes would vanish on the plain-paragraph and single-image paths:
     // paragraphs carrying them prefer the box-extraction route below
     const hasWsp = detect.includes('<wps:wsp')
+    const hasMixedDrawingGroup = hasWsp && detect.includes('<wpg:wgp')
     // text next to a row of side-wrapped pictures covering the column: no text
     // fits beside the row, so the pictures band (photo-box route) instead of
     // stacking as CSS floats that cannot share a line
@@ -1577,8 +1732,9 @@ async function buildBlock(
           anchoredDrawings === 1 &&
           drawings.some((f) => !f.includes('<wp:anchor') && f.includes('<pic:pic'))
         if (
-          (hasText && !hasWsp) ||
-          (multiPic && (!detect.includes('<wp:anchor') || (inlineBesideAnchor && !hasWsp)))
+          !hasMixedDrawingGroup &&
+          ((hasText && !hasWsp) ||
+            (multiPic && (!detect.includes('<wp:anchor') || (inlineBesideAnchor && !hasWsp))))
         ) {
           await resolveBlipMedia(detect, ctx)
           // inline pictures must keep flowing: the photo-box route freezes the
@@ -1626,12 +1782,23 @@ async function buildBlock(
           // Word lays out the anchor paragraph's own (empty) line beside a
           // side-wrapped picture and under a behind/in-front one alike
           const overlay = meta.imageWrap === 'front' || meta.imageWrap === 'behind'
+          let imageParagraph: Block['imageParagraph']
+          if (ctx.editableInlinePictures && el.name === 'w:p' && drawings.length === 1) {
+            await resolveBlipMedia(detect, ctx)
+            const paragraph = buildTextParagraph(base, xml, ctx, true, el.start)
+            if (paragraph.runs?.some((run) => run.image && !run.image.rule)) {
+              const { id: _id, docxIndex: _index, originalXml: _xml, ...editable } = paragraph
+              imageParagraph = editable
+            }
+          }
           return {
             ...base,
             type: 'image',
             label: 'Image',
             imageDataUrl: image,
             ...meta,
+            ...(ctx.editableInlinePictures ? { rawPPr: rawPPrOf(xml) } : {}),
+            ...(imageParagraph ? { imageParagraph } : {}),
             ...((sideWrapped && !meta.imageBand) || overlay
               ? { anchorLine: anchorLineOf(xml, ctx) }
               : {}),
@@ -1694,7 +1861,10 @@ async function buildBlock(
         detect.includes('<wp:anchor') &&
         topLevelDrawings(detect).some(
           (f) =>
-            !f.includes('<wp:anchor') && f.includes('<pic:pic') && !f.includes('<w:txbxContent'),
+            !f.includes('<wp:anchor') &&
+            f.includes('<pic:pic') &&
+            !(f.includes('<wpg:wgp') && f.includes('<wps:wsp')) &&
+            !f.includes('<w:txbxContent'),
         )
       const stray =
         strayText !== '' || inlineRunPics ? strayParaRuns(detect, ctx, inlineRunPics) : null
@@ -2073,6 +2243,14 @@ const DIRECT_RUN_KEYS = [
 ] as const
 
 function effectiveRunOf(res: RunResolve, rPr: XNode | undefined, key = ''): EffectiveRPr {
+  const inherited = res.rctx.inherited?.runs
+  if (!rPr && inherited) {
+    const existing = inherited.get(res.eff)
+    if (existing) return existing
+    const effective = resolveRunProps(rPr, res.eff, res.rctx)
+    inherited.set(res.eff, effective)
+    return effective
+  }
   const hit = res.memo.get(key)
   if (hit) return hit
   const eff = resolveRunProps(rPr, res.eff, res.rctx)
@@ -2366,7 +2544,7 @@ function buildTextParagraph(
 ): Block {
   let parsed: XNode[]
   try {
-    parsed = xmlParser.parse(xml) as XNode[]
+    parsed = parseInlineSdtSource(xml)
   } catch {
     // unparseable paragraph (e.g. pathological nesting): keep the original bytes
     return { ...base, type: 'passthrough', label: 'Paragraph', previewText: plainText(xml) }
@@ -2422,6 +2600,13 @@ function buildTextParagraph(
     { eff: eff0, rctx },
   )
   shadowParaFormat(ctx, 'body', pPr, styleBidiOf(ctx, styleId, listRef), direct, runs)
+  if (ctx.editableInlinePictures) {
+    for (const run of runs) {
+      const image = run.image
+      if (image && !image.rule && /<wp:(?:inline|anchor)\b/.test(image.xml))
+        image.bodyEditable = true
+    }
+  }
   const spaceOnly = runs.length > 0 && spaceOnlyRuns(runs) && !hasLayoutRunContent(pNode)
   // a paragraph holding only page/column breaks lays its break line like an
   // empty one: by the mark's face and size, else the break run's
@@ -2660,7 +2845,7 @@ function strayParaRuns(
         if (frag.includes('<wp:anchor')) strayXml = strayXml.replace(frag, '')
       }
     }
-    const parsed = xmlParser.parse(strayXml) as XNode[]
+    const parsed = parseInlineSdtSource(strayXml)
     const pNode = parsed.find((n) => nameOf(n) === 'w:p')
     if (!pNode) return null
     const runs = extractRuns(pNode, ctx, [], [], withImages).filter((r) => r.text !== '' || r.image)
@@ -2864,7 +3049,7 @@ function paragraphStrayBox(pXml: string, ctx: BuildContext): TextboxDisplay | nu
   const stripped = stripTextboxes(pXml).replace(/<w:pict>[\s\S]*?<\/w:pict>/g, '')
   let parsed: XNode[]
   try {
-    parsed = xmlParser.parse(stripped) as XNode[]
+    parsed = parseInlineSdtSource(stripped)
   } catch {
     return null
   }
@@ -3473,8 +3658,13 @@ function extractTextboxes(
     const pagePos = meta.pageXEmu === undefined ? resolveAnchorPagePos(meta, opts?.section) : null
     let wspCount = 0
     let sourceShapeCount = 0
+    let sourcePictureCount = 0
     const extentCy = parseInt(/<wp:extent[^>]*cy="(\d+)"/.exec(frag)?.[1] ?? '', 10)
     const inlineExtentPx = !meta.anchored && extentCy > 0 ? emuToPx(extentCy) : 0
+    const groupStart = out.length
+    const childOrigins = new Map<TextboxDisplay, { x: number; y: number }>()
+    const rememberGroupOrigin = (box: TextboxDisplay) =>
+      childOrigins.set(box, { x: box.offsetXEmu ?? 0, y: box.offsetYEmu ?? 0 })
     const pushShape = (
       shape: XNode,
       ctm: GroupCtm | null,
@@ -3522,12 +3712,15 @@ function extractTextboxes(
         box.floating = true
         if (inlineExtentPx > 0) box.inlineExtentPx = inlineExtentPx
       }
+      if (ctm) rememberGroupOrigin(box)
       applyAnchor(box, meta, pagePos, ctm !== null)
       out.push(box)
     }
     // grouped pic:pic (photo inside a wpg group): a photo box at the mapped
     // child offset, painted in document order between its sibling shapes
-    const pushPic = (node: XNode, ctm: GroupCtm | null): void => {
+    const pushPic = (node: XNode, ctm: GroupCtm | null, nested: boolean): void => {
+      const shapeIndex = sourcePictureCount++
+      if (!ctm || !opts?.pictures) return
       const blip = findChild(findChild(node, 'pic:blipFill') ?? {}, 'a:blip')
       const blipAttrs = attrsOf(blip ?? {})
       const rId = blipAttrs['r:embed'] ?? blipAttrs['r:link']
@@ -3539,14 +3732,25 @@ function extractTextboxes(
       const cy = parseInt(ext['cy'] ?? '', 10)
       if (!(cx > 0) || !(cy > 0)) return
       const rot = parseInt(attrsOf(xfrm ?? {})['rot'] ?? '', 10)
-      const picId = attrsOf(findChild(findChild(node, 'pic:nvPicPr') ?? {}, 'pic:cNvPr') ?? {})[
-        'id'
-      ]
+      const props = attrsOf(findChild(findChild(node, 'pic:nvPicPr') ?? {}, 'pic:cNvPr') ?? {})
+      const picId = props.id
       const box: TextboxDisplay = {
         paras: [],
         readOnly: true,
         picture: true,
         ...(picId ? { shapeId: picId } : {}),
+        ...(nested
+          ? {}
+          : {
+              drawingSource: {
+                drawingIndex: fragIndex,
+                shapeIndex,
+                scaleX: ctm.sx,
+                scaleY: ctm.sy,
+                grouped: true,
+                name: props.name,
+              },
+            }),
         fillImageDataUrl: dataUrl,
         widthPx: emuToPx(cx * (ctm?.sx ?? 1)),
         heightPx: emuToPx(cy * (ctm?.sy ?? 1)),
@@ -3565,7 +3769,8 @@ function extractTextboxes(
         box.floating = true
         if (inlineExtentPx > 0) box.inlineExtentPx = inlineExtentPx
       }
-      applyAnchor(box, meta, pagePos, ctm !== null)
+      rememberGroupOrigin(box)
+      applyAnchor(box, meta, pagePos, true)
       out.push(box)
     }
     // document-order walk (box order must match w:txbxContent order for the
@@ -3580,7 +3785,7 @@ function extractTextboxes(
       for (const node of nodes) {
         const name = nameOf(node)
         if (name === 'wps:wsp') pushShape(node, ctm, groupFill, nested)
-        if (name === 'pic:pic' && opts?.pictures && ctm) pushPic(node, ctm)
+        if (name === 'pic:pic') pushPic(node, ctm, nested)
         if (name === 'wpg:wgp' || name === 'wpg:grpSp') {
           const fill =
             colorNodeHex(
@@ -3599,12 +3804,29 @@ function extractTextboxes(
       }
     }
     walkShapes(parsedFrag, null)
+    const groupChildren = out.slice(groupStart).filter((box) => box.drawingSource?.grouped)
+    const first = groupChildren[0]
+    if (first && extentCy > 0) {
+      const origin = childOrigins.get(first)!
+      const originXEmu = (first.offsetXEmu ?? 0) - origin.x
+      const originYEmu = (first.offsetYEmu ?? 0) - origin.y
+      const topBottom = meta.topBottom && (meta.relV === 'paragraph' || meta.relV === 'line')
+      const group = {
+        inline: !meta.anchored,
+        originXEmu,
+        originYEmu,
+        heightPx: emuToPx(extentCy),
+        ...(topBottom ? { bandTopPx: Math.round(originYEmu / EMU_PER_PX) } : {}),
+      }
+      for (const child of groupChildren) child.drawingSource!.group = group
+    }
     // picture-only drawing sharing a multi-drawing paragraph: a photo box.
     // Inline pics in a paragraph that also anchors drawings stay out — they
     // flow as stray run images, keeping every box floating (overlay layout)
     if (
       opts?.pictures &&
       wspCount === 0 &&
+      groupChildren.length === 0 &&
       frag.includes('<pic:pic') &&
       (meta.anchored || !xml.includes('<wp:anchor'))
     ) {
@@ -3648,7 +3870,7 @@ function extractTextboxes(
   let parsed: XNode[] | null = null
   if (/<v:(?:shape|rect|roundrect|oval)\b/.test(xml)) {
     try {
-      parsed = xmlParser.parse(xml) as XNode[]
+      parsed = parseInlineSdtSource(xml)
     } catch {
       parsed = null
     }
@@ -4368,8 +4590,11 @@ const RESULT_FORMAT_SKIP = new Set([
   'refInstr',
   'instrField',
   'fldBeginXml',
+  'fieldResultGroup',
   'fldDirty',
   'sdtCheckboxXml',
+  'inlineSdt',
+  'emptySdtXml',
   'commentIds',
   'commentEndIds',
   'commentEndBeforeIds',
@@ -4382,7 +4607,7 @@ const RESULT_FORMAT_SKIP = new Set([
 function fieldResultRuns(xml: string, ctx: BuildContext, visible: string): FieldRun[] | null {
   let parsed: XNode[]
   try {
-    parsed = xmlParser.parse(stripTextboxes(xml)) as XNode[]
+    parsed = parseInlineSdtSource(stripTextboxes(xml))
   } catch {
     return null
   }
@@ -4455,6 +4680,7 @@ function extractRuns(
   const runs: Run[] = []
   let mathIndex = 0
   let mathParaDepth = 0
+  let inlineSdt: Run['inlineSdt']
   let rubyIndex = 0
   const pStyleId = attrsOf(findChild(findChild(pNode, 'w:pPr') ?? {}, 'w:pStyle') ?? {})['w:val']
   const res = runResolveOf(ctx, pNode, para)
@@ -4482,8 +4708,8 @@ function extractRuns(
   let fieldDepth = zoteroField && zoteroField.part !== 'begin' ? 1 : 0
   let fieldInstr = zoteroField?.instruction ?? ''
   let fieldSeparated = zoteroField !== undefined && zoteroField.part !== 'begin'
-  let fieldCached = ''
   let fieldCachedRuns: Run[] = []
+  let fieldOuterDepth = 0
   const pendingFieldCommentEnds: string[] = []
   let fieldBeginRun: XNode | null = null
   let fieldDirty = false
@@ -4513,19 +4739,48 @@ function extractRuns(
     run.commentIds = [...new Set([...(run.commentIds ?? []), ...ids])].sort()
   }
   const pushRun = (run: Run, rev?: RevCtx) => {
+    if (inlineSdt && !run.inlineSdt) run.inlineSdt = inlineSdt
     if (pendingCommentEnds.length)
       run.commentEndBeforeIds = [
         ...(run.commentEndBeforeIds ?? []),
         ...pendingCommentEnds.splice(0),
       ]
-    if (activeComments.size > 0) run.commentIds = [...activeComments].sort()
+    if (activeComments.size > 0) addCommentIds(run, [...activeComments])
     if (pendingRefIds.length > 0) {
       addCommentIds(run, pendingRefIds)
       pendingRefIds = []
     }
     if (rev?.ins) run.ins = rev.ins
     if (rev?.del) run.del = rev.del
-    runs.push(run)
+    if (fieldDepth === 1 && fieldSeparated && (inlineSdt?.length ?? 0) > fieldOuterDepth)
+      fieldCachedRuns.push(run)
+    else runs.push(run)
+  }
+  const pushResult = (run: Run, cached: Run[], outerDepth: number, rev?: RevCtx) => {
+    if (
+      (run.refField !== undefined || (run.instrField !== undefined && !run.fldBeginXml)) &&
+      cached.some(
+        (r) => r.emptySdtXml || r.sdtCheckboxXml || (r.inlineSdt?.length ?? 0) > outerDepth,
+      )
+    ) {
+      const id = (ctx.inlineSdtSeq = (ctx.inlineSdtSeq ?? 0) + 1)
+      const fieldResultGroup = { id, outerDepth }
+      if (run.commentEndBeforeIds?.length)
+        (cached[0].commentEndBeforeIds ??= []).unshift(...run.commentEndBeforeIds)
+      for (const entry of cached) {
+        pushRun(
+          {
+            ...entry,
+            fieldResultGroup,
+            ...(run.refField !== undefined && { refField: run.refField, refInstr: run.refInstr }),
+            ...(run.instrField !== undefined && { instrField: run.instrField }),
+            ...(run.fldDirty && { fldDirty: run.fldDirty }),
+            ...(run.link && !entry.link && { link: run.link }),
+          },
+          rev,
+        )
+      }
+    } else pushRun(projectFieldCommentEnds(run, cached), rev)
   }
   const pushFieldRun = (run: Run, rev?: RevCtx) => {
     if (pendingFieldCommentEnds.length)
@@ -4533,10 +4788,10 @@ function extractRuns(
         ...(run.commentEndBeforeIds ?? []),
         ...pendingFieldCommentEnds.splice(0),
       ]
-    pushRun(projectFieldCommentEnds(run, fieldCachedRuns), rev)
+    pushResult(run, fieldCachedRuns, fieldOuterDepth, rev)
   }
   const pushZoteroCachedRuns = (part: ZoteroFieldPart, rev?: RevCtx) => {
-    const cachedRuns = fieldCachedRuns.length > 0 ? fieldCachedRuns : [{ text: fieldCached || ' ' }]
+    const cachedRuns = fieldCachedRuns.length > 0 ? fieldCachedRuns : [{ text: ' ' }]
     const id = zoteroField?.id ?? ctx.nextZoteroFieldId ?? 1
     if (!zoteroField) ctx.nextZoteroFieldId = id + 1
     cachedRuns.forEach((cached, index) => {
@@ -4565,7 +4820,7 @@ function extractRuns(
         if (fieldDepth === 1) {
           fieldInstr = ''
           fieldSeparated = false
-          fieldCached = ''
+          fieldOuterDepth = inlineSdt?.length ?? 0
           fieldCachedRuns = []
           pendingFieldCommentEnds.length = 0
           fieldBeginRun = node
@@ -4576,6 +4831,7 @@ function extractRuns(
       } else if (type === 'end') {
         fieldDepth = Math.max(0, fieldDepth - 1)
         if (fieldDepth === 0) {
+          const fieldCached = fieldCachedRuns.map((r) => r.text).join('')
           let merge: RegExpExecArray | null
           const xe = XE_INSTR_RE.exec(fieldInstr)
           const ref = REF_INSTR_RE.exec(fieldInstr)
@@ -4692,7 +4948,6 @@ function extractRuns(
           }
           fieldInstr = ''
           fieldSeparated = false
-          fieldCached = ''
           fieldCachedRuns = []
           fieldBeginRun = null
         }
@@ -4718,7 +4973,10 @@ function extractRuns(
         if (cached) {
           if (pendingFieldCommentEnds.length)
             cached.commentEndBeforeIds = pendingFieldCommentEnds.splice(0)
-          fieldCached += cached.text
+          if (inlineSdt) cached.inlineSdt = inlineSdt
+          if (activeComments.size) addCommentIds(cached, [...activeComments])
+          if (rev?.ins) cached.ins = rev.ins
+          if (rev?.del) cached.del = rev.del
           fieldCachedRuns.push(cached)
         }
       }
@@ -4815,17 +5073,17 @@ function extractRuns(
     const first = runs.length
     walk(childrenOf(node), link, rev)
     const cached = runs.splice(first)
-    const pushResult = (run: Run, rev?: RevCtx) =>
-      pushRun(projectFieldCommentEnds(run, cached), rev)
+    const pushSimpleResult = (run: Run, rev?: RevCtx) =>
+      pushResult(run, cached, inlineSdt?.length ?? 0, rev)
     const text = cached.map((r) => r.text).join('')
     const format = cached[0]
       ? Object.fromEntries(Object.entries(cached[0]).filter(([k]) => !RESULT_FORMAT_SKIP.has(k)))
       : {}
     const dirty = /^(?:true|1)$/.test(String(attrsOf(node)['w:dirty'] ?? ''))
-    if (xe) pushResult({ text: '', xeTerm: xe[1] ?? xe[2] }, rev)
+    if (xe) pushSimpleResult({ text: '', xeTerm: xe[1] ?? xe[2] }, rev)
     else if (ref) {
       const name = ref[1] ?? ref[2]
-      pushResult(
+      pushSimpleResult(
         {
           ...format,
           text: text || name,
@@ -4837,7 +5095,7 @@ function extractRuns(
         rev,
       )
     } else if (merge) {
-      pushResult(
+      pushSimpleResult(
         {
           ...format,
           text: text || `«${merge[1] ?? merge[2]}»`,
@@ -4848,7 +5106,7 @@ function extractRuns(
         rev,
       )
     } else {
-      pushResult(
+      pushSimpleResult(
         {
           ...format,
           text: text || ' ',
@@ -4952,14 +5210,37 @@ function extractRuns(
         // one glyph run per control, whatever the content held; the state, not
         // the file's text, picks the glyph, as Word does when it draws the box
         const control = sdtCheckboxControl(node)!
-        const first = runs.length
+        const cached = fieldDepth === 1 && fieldSeparated
+        const target = cached ? fieldCachedRuns : runs
+        const first = target.length
         walk(childrenOf(node), link, rev)
-        const base = runs.slice(first).find((r) => r.text.trim() !== '') ?? runs[first]
-        runs.length = first
-        pushRun({ ...(base ?? {}), text: control.glyph, sdtCheckboxXml: control.sdtPrXml }, rev)
+        const base = target.slice(first).find((r) => r.text.trim() !== '') ?? target[first]
+        target.length = first
+        const glyph = { ...(base ?? {}), text: control.glyph, sdtCheckboxXml: control.sdtPrXml }
+        if (cached) target.push(glyph)
+        else pushRun(glyph, rev)
+      } else if (name === 'w:sdt') {
+        const content = findChild(node, 'w:sdtContent')
+        const parent = inlineSdt
+        const first = runs.length
+        const cached = fieldDepth === 1 && fieldSeparated ? fieldCachedRuns : undefined
+        const firstCached = cached?.length
+        if (content) {
+          const occurrence = (ctx.inlineSdtSeq = (ctx.inlineSdtSeq ?? 0) + 1)
+          inlineSdt = [...(parent ?? []), inlineSdtShell(node, content, occurrence)]
+          walk(childrenOf(content), link, rev)
+          inlineSdt = parent
+        }
+        if (cached && fieldDepth === 1 && cached.length === firstCached)
+          cached.push({
+            text: '',
+            emptySdtXml: emptySdtXml(node),
+            ...(parent && { inlineSdt: parent }),
+          })
+        else if (first === runs.length && fieldDepth === 0)
+          pushRun({ text: '', emptySdtXml: emptySdtXml(node) }, rev)
       } else if (
         name === 'w:smartTag' ||
-        name === 'w:sdt' ||
         name === 'w:sdtContent' ||
         name === 'w:dir' ||
         name === 'w:bdo'
@@ -5053,6 +5334,9 @@ function buildRun(
       const dataUrl = rId ? mediaByRid.get(rId) : undefined
       if (dataUrl) {
         image = { dataUrl, xml: drawingXml }
+        const placement = findChild(drawing, 'wp:inline') ?? findChild(drawing, 'wp:anchor')
+        const altText = attrsOf(findChild(placement ?? {}, 'wp:docPr') ?? {}).descr
+        if (altText !== undefined) image.altText = altText
         const layers = groupPictureLayers(drawing, mediaByRid)
         if (layers) image.layers = layers
         const extentTag = /<wp:extent[^>]*\/?>/.exec(drawingXml)?.[0] ?? ''
@@ -5068,6 +5352,10 @@ function buildRun(
         if (xf.flipV) image.flipV = true
         // anchored (floating) picture kept as a run image: carry the wrap kind
         // and anchor offsets so the editor can float it instead of inlining
+        const fill = pictureFillGeometryOf(drawingXml)
+        if (fill.imageCrop) image.crop = fill.imageCrop
+        if (fill.imageFillRect) image.fillRect = fill.imageFillRect
+        if (fill.imageEffects) image.effects = fill.imageEffects
         Object.assign(image, runPictureAnchorOf(drawingXml))
       }
     }
@@ -5355,7 +5643,7 @@ function extractTable(xml: string, ctx: BuildContext, docOffset?: number): Table
   // whole try: hostile depth inside a cell paragraph can overflow the
   // run-extraction recursion — degrade to a protected block, not a failed document
   try {
-    const parsed = deepXmlParser.parse(xml) as XNode[]
+    const parsed = parseInlineSdtSource(xml, deepXmlParser)
     const tbl = parsed.find((n) => nameOf(n) === 'w:tbl')
     if (!tbl) return undefined
     const model = extractTableModel(tbl, ctx, 1, docOffset)
@@ -7638,7 +7926,7 @@ function hfParagraphs(
 ): HfParagraph[] {
   let parsed: XNode[]
   try {
-    parsed = xmlParser.parse(partXml) as XNode[]
+    parsed = parseInlineSdtSource(partXml)
   } catch {
     return []
   }
@@ -8364,7 +8652,7 @@ function noteParagraphReader(ctx: BuildContext): NoteParagraphReader {
   return (pXml) => {
     let pNode: XNode | undefined
     try {
-      pNode = (xmlParser.parse(pXml) as XNode[]).find((n) => nameOf(n) === 'w:p')
+      pNode = parseInlineSdtSource(pXml).find((n) => nameOf(n) === 'w:p')
     } catch {
       pNode = undefined
     }
@@ -8661,6 +8949,37 @@ export function runPictureAnchorOf(drawingXml: string): RunPictureAnchor {
   return anchor
 }
 
+function pictureFillGeometryOf(
+  xml: string,
+): Pick<ImageMeta, 'imageCrop' | 'imageEffects' | 'imageFillRect'> {
+  const meta: Pick<ImageMeta, 'imageCrop' | 'imageEffects' | 'imageFillRect'> = {}
+  // source crop (a:srcRect) and fill placement (a:stretch/a:fillRect): applied
+  // by the renderer as an overflow-hidden window over a scaled/offset image
+  const srcRect = /<a:srcRect\s[^>]*\/>/.exec(xml)?.[0]
+  if (srcRect) {
+    const crop = {
+      l: rectFrac(srcRect, 'l'),
+      t: rectFrac(srcRect, 't'),
+      r: rectFrac(srcRect, 'r'),
+      b: rectFrac(srcRect, 'b'),
+    }
+    if (crop.l || crop.t || crop.r || crop.b) meta.imageCrop = crop
+  }
+  const effects = blipEffectsOf(xml)
+  if (effects) meta.imageEffects = effects
+  const fillRect = /<a:stretch>\s*<a:fillRect\s[^>]*\/>/.exec(xml)?.[0]
+  if (fillRect) {
+    const fr = {
+      l: rectFrac(fillRect, 'l'),
+      t: rectFrac(fillRect, 't'),
+      r: rectFrac(fillRect, 'r'),
+      b: rectFrac(fillRect, 'b'),
+    }
+    if (fr.l || fr.t || fr.r || fr.b) meta.imageFillRect = fr
+  }
+  return meta
+}
+
 function imageMeta(xml: string, ctx?: BuildContext): ImageMeta {
   const meta: ImageMeta = {}
   const drawingAt = xml.search(/<w:(?:drawing|pict)[\s>]/)
@@ -8786,30 +9105,7 @@ function imageMeta(xml: string, ctx?: BuildContext): ImageMeta {
   if (xf.flipV) meta.imageFlipV = true
   const border = picBorderOf(xml)
   if (border) meta.imageBorder = border
-  // source crop (a:srcRect) and fill placement (a:stretch/a:fillRect): applied
-  // by the renderer as an overflow-hidden window over a scaled/offset image
-  const srcRect = /<a:srcRect\s[^>]*\/>/.exec(xml)?.[0]
-  if (srcRect) {
-    const crop = {
-      l: rectFrac(srcRect, 'l'),
-      t: rectFrac(srcRect, 't'),
-      r: rectFrac(srcRect, 'r'),
-      b: rectFrac(srcRect, 'b'),
-    }
-    if (crop.l || crop.t || crop.r || crop.b) meta.imageCrop = crop
-  }
-  const effects = blipEffectsOf(xml)
-  if (effects) meta.imageEffects = effects
-  const fillRect = /<a:stretch>\s*<a:fillRect\s[^>]*\/>/.exec(xml)?.[0]
-  if (fillRect) {
-    const fr = {
-      l: rectFrac(fillRect, 'l'),
-      t: rectFrac(fillRect, 't'),
-      r: rectFrac(fillRect, 'r'),
-      b: rectFrac(fillRect, 'b'),
-    }
-    if (fr.l || fr.t || fr.r || fr.b) meta.imageFillRect = fr
-  }
+  Object.assign(meta, pictureFillGeometryOf(xml))
   const anchor = /<wp:anchor[^>]*>/.exec(xml)?.[0]
   if (anchor) {
     const wrapDistance = (attr: string): number | undefined => {

@@ -257,21 +257,59 @@ export const HIGHLIGHT_CSS: Record<string, string> = {
   white: '#FFFFFF',
 }
 
+// Each paste gets fresh field identities. The same result may appear in
+// multiple spans when it contains controls or mixed character formatting.
+let nextPastedField = -1
+const pastedFieldGroups = new WeakMap<Node, Map<number, number>>()
+function fieldGroupFromHTML(el: HTMLElement) {
+  if (!el.hasAttribute('data-field-result-id')) return null
+  const id = Number(el.getAttribute('data-field-result-id'))
+  const outerDepth = Number(el.getAttribute('data-field-result-depth'))
+  if (!Number.isSafeInteger(id) || !Number.isSafeInteger(outerDepth) || outerDepth < 0) return null
+  const root = el.getRootNode()
+  let groups = pastedFieldGroups.get(root)
+  if (!groups) pastedFieldGroups.set(root, (groups = new Map()))
+  if (!groups.has(id)) groups.set(id, nextPastedField--)
+  return { id: groups.get(id)!, outerDepth }
+}
+
+function fieldGroupHTML(group: { id: number; outerDepth: number } | null) {
+  return group
+    ? { 'data-field-result-id': group.id, 'data-field-result-depth': group.outerDepth }
+    : {}
+}
+
 /** Cross-reference (REF field): gray background, title hints the target bookmark, text is the cached display result */
 export const RefFieldMark = Mark.create({
   name: 'refField',
   addAttributes() {
     // instr: the original instruction with its switches (null = plain REF name \h); dirty: Word recomputes on open
-    return { name: { default: '' }, instr: { default: null }, dirty: { default: false } }
+    return {
+      name: { default: '' },
+      instr: { default: null },
+      dirty: { default: false },
+      resultGroup: { default: null, rendered: false },
+    }
   },
   parseHTML() {
-    return [{ tag: 'span[data-ref-field]' }]
+    return [
+      {
+        tag: 'span[data-ref-field]',
+        getAttrs: (el) => ({
+          name: el.getAttribute('data-ref-field') ?? '',
+          instr: el.getAttribute('data-ref-instr'),
+          resultGroup: fieldGroupFromHTML(el),
+        }),
+      },
+    ]
   },
   renderHTML({ mark }) {
     return [
       'span',
       {
         'data-ref-field': String(mark.attrs.name),
+        'data-ref-instr': mark.attrs.instr,
+        ...fieldGroupHTML(mark.attrs.resultGroup),
         class: 'doc-ref-field',
         title: t('editorCrossReference', { name: String(mark.attrs.name) }),
       },
@@ -410,6 +448,7 @@ export const InstrFieldMark = Mark.create({
     return {
       instr: { default: '' },
       beginXml: { default: null },
+      resultGroup: { default: null, rendered: false },
       dirty: { default: false },
       fieldId: { default: null, rendered: false },
       fieldPart: { default: null, rendered: false },
@@ -424,7 +463,10 @@ export const InstrFieldMark = Mark.create({
         // loses its instruction and saves as an empty w:instrText — which the
         // next parse turns into a protected passthrough, locking the whole
         // paragraph (genoffice#2099).
-        getAttrs: (el) => ({ instr: el.getAttribute('data-instr-field') ?? '' }),
+        getAttrs: (el) => ({
+          instr: el.getAttribute('data-instr-field') ?? '',
+          resultGroup: fieldGroupFromHTML(el),
+        }),
       },
     ]
   },
@@ -437,6 +479,7 @@ export const InstrFieldMark = Mark.create({
       'span',
       {
         'data-instr-field': instruction,
+        ...fieldGroupHTML(mark.attrs.resultGroup),
         class: `doc-ref-field${zoteroClass}`,
         title: t('editorFieldHint', { instr: instruction }),
       },

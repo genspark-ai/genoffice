@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { Editor } from '@tiptap/core'
@@ -6,6 +6,7 @@ import { Markdown } from '@genoffice/ui'
 import { editorExtensions } from '../src/renderer/editor/extensions'
 import { DOC_NAV_SCHEME, navigateToBlock, parseDocNavHref } from '../src/renderer/ai/doc-nav'
 import { AGENT_SYSTEM_PROMPT } from '../src/renderer/ai/protocol'
+import { mountDocumentPresentation } from '../src/renderer/editor/document-presentation'
 
 const editors = new Set<Editor>()
 afterEach(() => {
@@ -75,6 +76,25 @@ describe('navigateToBlock', () => {
     navigateToBlock(editor, 1)
     const { from, to } = editor.state.selection
     expect(editor.state.doc.textBetween(from, to)).toBe('second target')
+  })
+
+  it('asks the paged presentation to reveal and focus the cited range', () => {
+    const editor = createEditor([para('first page'), para('later citation')])
+    const revealSelection = vi.fn()
+    const release = mountDocumentPresentation(editor, {
+      dom: editor.view.dom,
+      editorView: {},
+      revealSelection,
+      focus: vi.fn(),
+    })
+    try {
+      navigateToBlock(editor, 1)
+      const [[selection, focus]] = revealSelection.mock.calls
+      expect(focus).toBe(true)
+      expect(editor.state.doc.textBetween(selection.from, selection.to)).toBe('later citation')
+    } finally {
+      release()
+    }
   })
 
   it('does not throw on atom blocks (images) or out-of-range indexes', () => {

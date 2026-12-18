@@ -1,3 +1,4 @@
+import { observeTypographyWidth } from './typography-width'
 import { Extension } from '@tiptap/core'
 import { Plugin, PluginKey, type EditorState } from '@tiptap/pm/state'
 import { Decoration, DecorationSet, type EditorView } from '@tiptap/pm/view'
@@ -255,8 +256,7 @@ class JustifyShrinkView {
   private frozen = false
   private retryRaf = 0
   private retries = 0
-  private resizeObserver?: ResizeObserver
-  private lastDomWidth = -1
+  private stopObservingWidth: () => void
   private results = new SettledParagraphCache<MeasuredShrink[]>(
     (r, d) => r.map((s) => ({ ...s, from: s.from + d, to: s.to + d })),
     (r) => r.length === 0,
@@ -279,21 +279,15 @@ class JustifyShrinkView {
     private view: EditorView,
     private storage: JustifyShrinkStorage,
   ) {
-    this.measure()
+    this.stopObservingWidth = observeTypographyWidth(
+      view.dom,
+      () => this.measure(),
+      () => this.invalidate(),
+    )
     document.fonts?.addEventListener('loadingdone', this.onFontsLoaded)
     document.addEventListener(DOC_CSS_COMMITTED_EVENT, this.onDocCss)
     document.addEventListener(WRAP_WIDTHS_COMMITTED_EVENT, this.onDocCss)
     document.addEventListener(PHASED_CONTENT_SETTLED_EVENT, this.onPhasedSettled)
-    if (typeof ResizeObserver !== 'undefined') {
-      this.resizeObserver = new ResizeObserver(() => {
-        const w = this.view.dom.offsetWidth
-        if (w === this.lastDomWidth) return
-        this.lastDomWidth = w
-        this.invalidate()
-        this.measure()
-      })
-      this.resizeObserver.observe(view.dom)
-    }
   }
 
   /** layout input changed (resize, fonts): every paragraph re-measures */
@@ -327,7 +321,7 @@ class JustifyShrinkView {
     document.removeEventListener(DOC_CSS_COMMITTED_EVENT, this.onDocCss)
     document.removeEventListener(WRAP_WIDTHS_COMMITTED_EVENT, this.onDocCss)
     document.removeEventListener(PHASED_CONTENT_SETTLED_EVENT, this.onPhasedSettled)
-    this.resizeObserver?.disconnect()
+    this.stopObservingWidth()
     if (this.retryRaf) cancelAnimationFrame(this.retryRaf)
   }
 
@@ -348,9 +342,9 @@ class JustifyShrinkView {
     const { view } = this
     // a streamed tail is still landing: measured once, when it has (settled event)
     if (isPhasedContentPending()) return
-    // PDF export parks the editor subtree (.app.pv-exporting); any layout
+    // PDF export parks the editor subtree (.app[data-pv-exporting]); any layout
     // read here would force the parked document to re-lay out per print chunk
-    if (view.dom.closest('.app.pv-exporting')) {
+    if (view.dom.closest('.app[data-pv-exporting]')) {
       this.retries = 0
       this.scheduleRetry()
       return

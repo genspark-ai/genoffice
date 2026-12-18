@@ -2,6 +2,7 @@
 // @vitest-environment node
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
+import { EventEmitter } from 'node:events'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { buildDocx } from '../../../packages/docx-engine/tests/helpers/build-docx'
@@ -37,7 +38,7 @@ vi.mock('electron', () => ({
   },
   WebContentsView: class {},
   Menu: { buildFromTemplate: () => ({}), setApplicationMenu: vi.fn() },
-  dialog: { showSaveDialog: state.pick },
+  dialog: { showSaveDialog: state.pick, showOpenDialog: state.pick },
   ipcMain: {
     handle: (name: string, handler: IpcHandler) => state.handlers.set(name, handler),
     on: vi.fn(),
@@ -65,6 +66,40 @@ beforeEach(async () => {
 afterEach(() => rmSync(state.root, { recursive: true, force: true }))
 
 const blocker = () => join(state.root, 'documents', 'GenOffice')
+
+it.each(['did-start-navigation', 'render-process-gone'])(
+  'revokes picked image targets and outstanding pickers on %s',
+  async (eventName) => {
+    const sender = Object.assign(new EventEmitter(), {
+      id: 81,
+      mainFrame: {},
+      isDestroyed: () => false,
+      getOwnerBrowserWindow: () => null,
+    })
+    const event = { sender, senderFrame: sender.mainFrame }
+    const answer = { canceled: false, filePaths: [join(state.root, 'picked')] }
+    state.pick.mockResolvedValueOnce(answer)
+    const pick = () =>
+      state.handlers.get('docs:pick-export-images-target')!(event) as Promise<{
+        pdfPath: string
+      } | null>
+    const target = await pick()
+    let choose!: () => void
+    state.pick.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          choose = () => resolve(answer)
+        }),
+    )
+    const later = pick()
+    sender.emit(eventName, { isMainFrame: true, isSameDocument: false })
+    choose()
+    expect(await later).toBeNull()
+    expect(
+      await state.handlers.get('docs:take-export-pdf')!(event, target!.pdfPath, true),
+    ).toMatchObject({ ok: false })
+  },
+)
 const selected = () => join(state.root, 'picked', 'saved.docx')
 const documentBytes = () => buildDocx({ bodyXml: '<w:p><w:r><w:t>Save fixture</w:t></w:r></w:p>' })
 

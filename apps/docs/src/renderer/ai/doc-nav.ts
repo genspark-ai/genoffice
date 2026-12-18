@@ -1,6 +1,7 @@
 import type { Editor } from '@tiptap/core'
 import { Selection, TextSelection } from '@tiptap/pm/state'
 import { blockRangePositions } from './protocol'
+import { mountedDocumentPresentation } from '../editor/document-presentation'
 
 /**
  * In-answer citations: the model links passages as [label](docnav://block/N);
@@ -26,6 +27,11 @@ export function navigateToBlock(editor: Editor, index: number): void {
   const selection = node.isTextblock
     ? TextSelection.create(doc, from + 1, to - 1)
     : Selection.near(doc.resolve(from), 1)
+  const presentation = mountedDocumentPresentation(editor)
+  if (presentation?.revealSelection) {
+    presentation.revealSelection(selection, true)
+    return
+  }
   editor.view.dispatch(editor.state.tr.setSelection(selection).scrollIntoView())
   editor.view.focus()
 }

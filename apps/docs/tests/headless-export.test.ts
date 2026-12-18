@@ -9,24 +9,14 @@ import type { DocumentReadiness } from '../src/renderer/headless-export'
  * settled, and it must fail loudly instead of hanging when it never does.
  */
 
-type PageDebugWindow = typeof globalThis & { __pageDebug?: { pageCutSig?: string } }
+let pageCutSignature = ''
 
-/** a PageCut signature with `count` pages (the e2e-visible shape, one entry per page) */
-function setSlices(count: number | null): void {
-  const w = globalThis as PageDebugWindow
-  if (count === null) delete w.__pageDebug
-  else
-    w.__pageDebug = {
-      pageCutSig: Array.from({ length: count }, (_, i) => `${i}:${i + 1}`).join('|'),
-    }
-}
-
-function setSig(sig: string): void {
-  ;(globalThis as PageDebugWindow).__pageDebug = { pageCutSig: sig }
+function setSlices(count: number): void {
+  pageCutSignature = Array.from({ length: count }, (_, i) => `${i}:${i + 1}`).join('|')
 }
 
 afterEach(() => {
-  setSlices(null)
+  pageCutSignature = ''
   vi.restoreAllMocks()
 })
 
@@ -36,12 +26,12 @@ const fast = { pollMs: 1, timeoutMs: 400 }
 const ready = (over: Partial<DocumentReadiness> = {}): DocumentReadiness => ({
   opened: true,
   failed: false,
+  pageCutSignature,
   ...over,
 })
 
 describe('waitForDocumentSettled', () => {
   it('waits for a document and a page count that repeats', async () => {
-    setSlices(null)
     let hasDoc = false
     setTimeout(() => {
       hasDoc = true
@@ -67,7 +57,7 @@ describe('waitForDocumentSettled', () => {
     const sigs = ['0:10|10:20', '0:11|11:20', '0:12|12:20', '0:12|12:20', '0:12|12:20']
     let i = 0
     const timer = setInterval(() => {
-      if (i < sigs.length) setSig(sigs[i++]!)
+      if (i < sigs.length) pageCutSignature = sigs[i++]!
     }, 2)
     await waitForDocumentSettled(ready, fast)
     clearInterval(timer)
@@ -78,6 +68,12 @@ describe('waitForDocumentSettled', () => {
     await expect(waitForDocumentSettled(() => ready({ opened: false }), fast)).rejects.toThrow(
       'did not open',
     )
+  })
+
+  it('exports nonpaged formats without waiting for page cuts', async () => {
+    await expect(
+      waitForDocumentSettled(() => ready({ pageCutSignature: undefined }), fast),
+    ).resolves.toBeUndefined()
   })
 
   it('fails when pagination produced no pages at all', async () => {

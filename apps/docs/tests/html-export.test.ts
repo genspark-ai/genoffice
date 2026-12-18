@@ -4,8 +4,17 @@
  * output carries no app class names (jsdom resolves inline styles only, so
  * the cascade itself is exercised on the real app).
  */
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
+import { Editor } from '@tiptap/core'
+import { editorExtensions } from '../src/renderer/editor/extensions'
+import { setPageGaps } from '../src/renderer/editor/pagination-gaps'
 import { buildStandaloneHtml, resolveContent } from '../src/renderer/html-export'
+import {
+  exportWithNaturalTypography,
+  withoutScreenTypography,
+} from '../src/renderer/editor/model-html-typography'
+import { waitForMeasurementResources } from '../src/renderer/editor/model-measure-presentation'
+import { createModelMeasureWindow } from '../src/renderer/editor/model-measure-window'
 
 function mount(html: string): HTMLElement {
   const root = document.createElement('div')
@@ -16,6 +25,226 @@ function mount(html: string): HTMLElement {
 }
 
 describe('buildStandaloneHtml', () => {
+  it('exports CJK text, linked character formatting and broken images in the same natural window', async () => {
+    const scroller = document.body.appendChild(document.createElement('div'))
+    scroller.className = 'editor-scroll'
+    const host = scroller.appendChild(document.createElement('div'))
+    host.className = 'page-wrap'
+    const text = {
+      type: 'text',
+      text: '甲，乙。',
+      marks: [
+        { type: 'link', attrs: { href: '#ChapterOne' } },
+        { type: 'docTextStyle', attrs: { charSpacingTwips: 15 } },
+      ],
+    }
+    const picture = 'data:image/png;base64,AAAA'
+    const editor = new Editor({
+      element: host,
+      extensions: editorExtensions,
+      editorProps: { attributes: { class: 'doc-page' } },
+      content: {
+        type: 'doc',
+        content: [
+          { type: 'docParagraph', content: [text] },
+          {
+            type: 'docParagraph',
+            content: [
+              text,
+              { type: 'docInlineImage', attrs: { dataUrl: picture, widthPx: 20, heightPx: 20 } },
+              { type: 'docInlineImage', attrs: { dataUrl: picture } },
+            ],
+          },
+        ],
+      },
+    })
+    const fonts = Object.getOwnPropertyDescriptor(document, 'fonts')
+    Object.defineProperty(document, 'fonts', {
+      configurable: true,
+      value: { ready: Promise.resolve() },
+    })
+    try {
+      for (const img of editor.view.dom.querySelectorAll('img'))
+        img.alt = 'Unavailable illustration'
+      const live = editor.view.dom.querySelector<HTMLElement>('p [style*="letter-spacing"]')!
+      live.style.letterSpacing = '-9px'
+      // This computed value belongs to the screen layout. The mixed paragraph
+      // keeps its image and the linked text on either side follows its marks.
+      const state = editor.state
+      const exporting = exportWithNaturalTypography(
+        editor.view,
+        state,
+        { title: 'Mixed' },
+        (revision, target, signal, purpose) => ({
+          doc: revision.doc,
+          signal,
+          marginTopPx: 0,
+          prepare: async ({ view }) => {
+            const images = view.dom.querySelectorAll('img[src]')
+            expect(images).toHaveLength(2)
+            // jsdom does not fetch images. Complete one failed request before
+            // capture and deliver the other error while export is waiting.
+            Object.defineProperty(images[0], 'complete', { value: true })
+            const ready = waitForMeasurementResources(view.dom, signal, purpose ? 'output' : false)
+            images[1].dispatchEvent(new Event('error'))
+            await ready
+          },
+          window: createModelMeasureWindow(target, withoutScreenTypography(revision), {
+            attributes: { class: 'doc-page' },
+            nodeViews: editor.extensionManager.nodeViews,
+          }),
+        }),
+        new AbortController().signal,
+        true,
+      )
+      editor.commands.insertContentAt(1, 'later')
+      const html = await exporting
+      const result = new DOMParser().parseFromString(html, 'text/html')
+      expect(
+        Array.from(result.querySelectorAll('p a'), (a) => [a.getAttribute('href'), a.textContent]),
+      ).toEqual([
+        ['#ChapterOne', text.text],
+        ['#ChapterOne', text.text],
+      ])
+      const images = Array.from(result.querySelectorAll('p + p img'))
+      expect(images.map((img) => [img.getAttribute('src'), img.getAttribute('alt')])).toEqual([
+        [picture, 'Unavailable illustration'],
+        [picture, 'Unavailable illustration'],
+      ])
+      expect(images[0].getAttribute('width')).toBe('20')
+      expect(html).not.toContain('-9px')
+      expect(html).toMatch(/letter-spacing:(?:0\.75pt|1px)/)
+      expect(scroller.querySelector('[data-model-measure]')).toBeNull()
+    } finally {
+      if (fonts) Object.defineProperty(document, 'fonts', fonts)
+      else Reflect.deleteProperty(document, 'fonts')
+      editor.destroy()
+      scroller.remove()
+    }
+  })
+
+  it.each(['abort', 'failure'])(
+    'cleans the natural paper when preparation ends in %s',
+    async (reason) => {
+      const scroller = document.body.appendChild(document.createElement('div'))
+      scroller.className = 'editor-scroll'
+      const parent = scroller.appendChild(document.createElement('div'))
+      parent.className = 'page-wrap'
+      const editor = new Editor({
+        element: parent,
+        extensions: editorExtensions,
+        content: {
+          type: 'doc',
+          content: [
+            { type: 'docParagraph', content: [{ type: 'text', text: '\u4e2d\uff0c\u6587\u3002' }] },
+          ],
+        },
+      })
+      const before = editor.state
+      const controller = new AbortController()
+      const error = new Error(reason)
+      const release = vi.fn(() => {
+        if (reason === 'abort') controller.abort(error)
+      })
+      const flow = vi.fn(() => {
+        throw error
+      })
+      try {
+        await expect(
+          exportWithNaturalTypography(
+            editor.view,
+            before,
+            { title: 'Body' },
+            flow,
+            controller.signal,
+            true,
+            release,
+          ),
+        ).rejects.toBe(error)
+        expect(release).toHaveBeenCalledTimes(1)
+        expect(flow).toHaveBeenCalledTimes(reason === 'abort' ? 0 : 1)
+        expect(scroller.querySelector('[data-model-measure]')).toBeNull()
+        expect(editor.view.dom.isConnected).toBe(true)
+        expect(editor.state).toBe(before)
+      } finally {
+        editor.destroy()
+        scroller.remove()
+      }
+    },
+  )
+
+  it('exports the original page-leading paragraph and picture table with pagination applied', () => {
+    const host = document.body.appendChild(document.createElement('div'))
+    const picture = 'data:image/png;base64,AAAA'
+    const editor = new Editor({
+      element: host,
+      extensions: editorExtensions,
+      editorProps: { attributes: { class: 'doc-page' } },
+      content: {
+        type: 'doc',
+        content: [
+          { type: 'docParagraph', content: [{ type: 'text', text: 'Page one' }] },
+          {
+            type: 'docParagraph',
+            attrs: { pageBreakBefore: true },
+            content: [{ type: 'text', text: 'Page two' }],
+          },
+          {
+            type: 'docTable',
+            content: [
+              {
+                type: 'docTableRow',
+                content: [
+                  {
+                    type: 'docTableCell',
+                    content: [
+                      {
+                        type: 'docParagraph',
+                        content: [
+                          {
+                            type: 'docInlineImage',
+                            attrs: { dataUrl: picture, widthPx: 48, heightPx: 32 },
+                          },
+                        ],
+                      },
+                    ],
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+    })
+    try {
+      const root = editor.view.dom
+      const opts = { title: 'Pages' }
+      const original = buildStandaloneHtml(root, opts)
+      const metrics = { marginTop: 80, marginBottom: 80, marginLeft: 80, marginRight: 80 }
+      setPageGaps(
+        editor.view,
+        Array.from(root.children)
+          .slice(1)
+          .map((el) => ({
+            el: el as HTMLElement,
+            metrics,
+            suppressLeadMt: true,
+          })),
+      )
+      expect(root.querySelectorAll('.page-break-lead')).toHaveLength(2)
+      expect(root.querySelectorAll('.page-gap')).toHaveLength(2)
+      const exported = buildStandaloneHtml(root, opts)
+      expect(exported).toContain('Page two')
+      expect(exported).toContain('<table')
+      expect(exported).toContain(picture)
+      expect(exported).toBe(original)
+      expect(root.classList.contains('exporting-html')).toBe(false)
+    } finally {
+      editor.destroy()
+      host.remove()
+    }
+  })
+
   it('drops widgets and tracked deletions, unwraps comments and insertions', () => {
     const root = mount(
       '<p class="doc-p">Hello <span class="doc-comment">noted</span> ' +
@@ -43,6 +272,37 @@ describe('buildStandaloneHtml', () => {
     expect(out).toMatch(/<td colspan="2" style="[^"]*width:200px/)
     expect(out).toContain('max-width:600px')
     expect(out).toMatch(/^<!DOCTYPE html>/)
+  })
+
+  it('writes authored page breaks and list numbers without the localized editing labels', () => {
+    const root = mount(
+      '<p class="page-break-before" data-page-break-label="分页符">Header</p>' +
+        '<p class="page-break-before doc-li" data-page-break-label="分页符">List item</p>' +
+        '<div class="doc-field-pagebreak"><span>分页符</span></div>',
+    )
+    const computed = window.getComputedStyle.bind(window)
+    const style = vi.spyOn(window, 'getComputedStyle').mockImplementation((el, pseudo) => {
+      if (!pseudo) return computed(el)
+      const marker = document.createElement('span')
+      marker.style.content =
+        el.hasAttribute('data-page-break-label') &&
+        pseudo === (el.classList.contains('doc-li') ? '::after' : '::before')
+          ? '"分页符"'
+          : el.classList.contains('doc-li') && pseudo === '::before'
+            ? '"1."'
+            : 'none'
+      return marker.style
+    })
+    try {
+      const html = buildStandaloneHtml(root, { title: '' })
+      expect(html).not.toContain('分页符')
+      expect(html).toContain('1.</span>List item')
+      expect(html.match(/page-break-before:always/g)).toHaveLength(2)
+      expect(html).toContain('page-break-after:always')
+    } finally {
+      style.mockRestore()
+      root.remove()
+    }
   })
 
   it('keeps the raised-run offset but drops the paragraph leading shift', () => {

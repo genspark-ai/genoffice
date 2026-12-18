@@ -18,6 +18,9 @@ const es = {
   dlgSaveAs: 'Guardar como',
   closeUnsavedMsg: 'Este documento tiene cambios sin guardar.',
   closeUnsavedDetail: '¿Desea guardarlos antes de cerrar?',
+  btnKeepRecovery: 'Conservar copia de recuperación',
+  closeOpeningRecoveryDetail:
+    'El documento aún no se ha abierto por completo. Puedes conservar tus cambios y recuperarlos al volver a abrir el original.',
   closeNoReplyMsg: 'El documento no responde y puede tener cambios sin guardar.',
   closeNoReplyDetail: '¿Cerrar de todos modos? Los cambios sin guardar se perderán.',
   btnCloseAnyway: 'Cerrar de todos modos',

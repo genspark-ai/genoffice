@@ -18,6 +18,9 @@ const it = {
   dlgSaveAs: 'Salva con nome',
   closeUnsavedMsg: 'Questo documento contiene modifiche non salvate.',
   closeUnsavedDetail: 'Salvarle prima di chiudere?',
+  btnKeepRecovery: 'Conserva copia di ripristino',
+  closeOpeningRecoveryDetail:
+    'Il documento non è ancora aperto completamente. Puoi conservare le modifiche e ripristinarle quando riapri l’originale.',
   closeNoReplyMsg: 'Il documento non risponde e potrebbe avere modifiche non salvate.',
   closeNoReplyDetail: 'Chiudere comunque? Le modifiche non salvate andranno perse.',
   btnCloseAnyway: 'Chiudi comunque',

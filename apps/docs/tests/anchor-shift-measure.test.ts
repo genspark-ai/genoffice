@@ -273,3 +273,28 @@ describe('hoistSlotOf', () => {
     expect(hoistSlotOf(box('top:0px'))).toBeNull()
   })
 })
+
+it('retains an overlay picture anchor in the section flow without charging its height', () => {
+  const pm = document.createElement('div')
+  const picture = document.createElement('div')
+  picture.className = 'doc-protected doc-protected-image doc-img-float img-wrap-front'
+  picture.dataset.idx = '14'
+  picture.getBoundingClientRect = () => rectOf(100, 0)
+  const wrap = document.createElement('div')
+  wrap.className = 'doc-img-wrap'
+  wrap.getBoundingClientRect = () => rectOf(100, 80)
+  picture.append(wrap)
+  const before = document.createElement('p')
+  before.textContent = 'Before the photograph'
+  before.getBoundingClientRect = () => rectOf(0, 100)
+  const after = document.createElement('p')
+  after.textContent = 'Following the photograph'
+  after.getBoundingClientRect = () => rectOf(100, 30)
+  pm.append(before, picture, after)
+
+  const { blocks, floats, totalHeight } = measureBlocks(pm, 0, 1)
+  expect(blocks[1]).toMatchObject({ el: picture, docxIndex: 14, top: 100, height: 0 })
+  expect(blocks[2]).toMatchObject({ el: after, top: 100, height: 30 })
+  expect(floats[0]).toMatchObject({ el: wrap, anchorTop: 100, height: 80 })
+  expect(totalHeight).toBe(130)
+})

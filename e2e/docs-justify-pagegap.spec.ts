@@ -25,18 +25,40 @@ async function sparseReport(editor: Page): Promise<Array<{ words: number; ratio:
   return editor.evaluate(() => {
     const out: Array<{ words: number; ratio: number }> = []
     const canvas = document.createElement('canvas').getContext('2d')!
-    for (const gap of Array.from(document.querySelectorAll('.page-gap-inline'))) {
+    const cuts: Array<{ para: Element; gap: Element | null; top: number }> = Array.from(
+      document.querySelectorAll('.page-gap-inline'),
+    ).flatMap((gap) => {
       const para = gap.closest('p') ?? gap.parentElement
-      if (!para || gap.closest('table')) continue
+      return para && !gap.closest('table')
+        ? [{ para, gap, top: gap.getBoundingClientRect().top }]
+        : []
+    })
+    const layers = Array.from(
+      document.querySelectorAll<HTMLElement>(
+        '[data-model-viewport] [style*="clip-path:"]:has(.doc-page)',
+      ),
+    ).sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top)
+    for (let i = 1; i < layers.length; i++) {
+      const layer = layers[i - 1]
+      const previous = layer.querySelector<HTMLElement>('.doc-page')!
+      const next = layers[i].querySelector<HTMLElement>('.doc-page')!
+      const edges = (layer.style.clipPath.match(/-?[\d.]+px/g) ?? []).map(parseFloat)
+      const box = layer.getBoundingClientRect()
+      const scale = box.width / layer.offsetWidth
+      for (const para of previous.querySelectorAll<HTMLElement>('p[data-idx]')) {
+        if (!next.querySelector(`p[data-idx="${para.dataset.idx}"]`)) continue
+        cuts.push({ para, gap: null, top: box.bottom - (edges[2] ?? edges[0]) * scale })
+      }
+    }
+    for (const { para, gap, top: gapTop } of cuts) {
       const cs = getComputedStyle(para)
       canvas.font = `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`
       const spaceW = canvas.measureText(' ').width
-      const gapTop = gap.getBoundingClientRect().top
       const walker = document.createTreeWalker(para, NodeFilter.SHOW_TEXT)
       const boxes: Array<{ l: number; r: number; t: number; b: number }> = []
       let tn: Node | null
       while ((tn = walker.nextNode())) {
-        if (!(gap.compareDocumentPosition(tn) & Node.DOCUMENT_POSITION_PRECEDING)) continue
+        if (gap && !(gap.compareDocumentPosition(tn) & Node.DOCUMENT_POSITION_PRECEDING)) continue
         const text = tn.textContent ?? ''
         const re = /[^ ]+/g
         let m: RegExpExecArray | null
@@ -78,7 +100,7 @@ test('page-crossing justified lines keep natural word gaps across reflows', asyn
   const { app } = launched
   try {
     const editor = await waitForPageWithUrl(app, '://docs/')
-    await editor.locator('.doc-page .page-gap-inline').first().waitFor({ timeout: 30000 })
+    await editor.locator('.doc-page p').first().waitFor({ timeout: 30000 })
     await wait(2500) // pagination + shrink settle
 
     const baseline = await sparseReport(editor)

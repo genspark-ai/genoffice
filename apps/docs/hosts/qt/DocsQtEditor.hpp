@@ -25,6 +25,7 @@ struct DocsQtOptions {
     QString defaultSaveDirectory;
     QString initialPath;
     QJsonObject initialContent;
+    QJsonObject initialOutput;
     /** Optional managed-document service configuration; callbacks use setServiceHandler. */
     QJsonObject documentHost;
     QStringList documentCheckers;
@@ -77,6 +78,8 @@ public:
     /** An empty handler restores the default; a handler's cancellation/failure never falls back. */
     void setServiceHandler(const QString& service, ServiceHandler handler);
     void setServiceEnabled(const QString& service, bool enabled);
+    /** Report progress for a custom runDocumentOutput service from the GUI thread. */
+    void reportDocumentOutputProgress(const QString& jobId, const QJsonObject& progress);
     /** Invoke a named public browser SDK operation; completion is a JSON-RPC result/error. */
     void callSdk(const QString& operation, const QJsonObject& arguments, Completion done);
     /** Host-controlled standard HTTP MCP for the current document; no AI action is required. */
@@ -98,6 +101,8 @@ signals:
     void ready();
     void failed(QString message);
     void documentCreated(QJsonObject outcome);
+    void backgroundOutputProgress(QJsonObject progress);
+    void backgroundOutputFinished(QJsonObject outcome);
     /** Custom file-menu actions only. Built-in commands execute inside the editor. */
     void menuActionTriggered(QString actionId, QJsonObject context);
     /** Custom ribbon actions from tabs, appended groups and quick access. */
@@ -133,6 +138,8 @@ private:
     void resolveCloseCheck(bool allowed);
     void requestCloseState();
     DocsQtOptions options_;
+    DocsQtEditor* outputEditor_ = nullptr;
+    QString outputRequest_;
     QJsonObject nativeLocales_;
     QJsonObject nativeStrings_;
     QString statusKey_ = QStringLiteral("dlgOpenDoc");

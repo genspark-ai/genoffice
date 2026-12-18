@@ -18,6 +18,9 @@ const pl = {
   dlgSaveAs: 'Zapisz jako',
   closeUnsavedMsg: 'Ten dokument zawiera niezapisane zmiany.',
   closeUnsavedDetail: 'Czy zapisać je przed zamknięciem?',
+  btnKeepRecovery: 'Zachowaj kopię odzyskiwania',
+  closeOpeningRecoveryDetail:
+    'Dokument nie został jeszcze w pełni otwarty. Możesz zachować zmiany i odzyskać je po ponownym otwarciu oryginału.',
   closeNoReplyMsg: 'Dokument nie odpowiada i może zawierać niezapisane zmiany.',
   closeNoReplyDetail: 'Zamknąć mimo to? Niezapisane zmiany zostaną utracone.',
   btnCloseAnyway: 'Zamknij mimo to',

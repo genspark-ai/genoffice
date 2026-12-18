@@ -123,7 +123,9 @@ test.describe('docs header/footer rich editing', () => {
         undefined,
         { timeout: 30_000 },
       )
-      const header = page.locator('.page-wrap > .page-hf-header')
+      const header = page.locator(
+        '.page-wrap > .page-hf-header, .page-hf-header[data-hf-page-idx="0"]',
+      )
       await expect(header).toContainText('Plain header')
       // the open-time respell kick focuses the body and shields keystrokes for a moment
       await page.waitForTimeout(1500)
@@ -159,6 +161,9 @@ test.describe('docs header/footer rich editing', () => {
       await expect(header).toContainText('Plain header Bold 1')
 
       // section 2 inherits section 1's header: unlink it on its first page and retype
+      await page.locator('.editor-scroll').evaluate((root) => {
+        root.scrollTop = root.scrollHeight
+      })
       const gapHeader = page.locator('.page-gap-hf.page-hf-header[data-hf-section="1"]').first()
       await gapHeader.scrollIntoViewIfNeeded()
       await expect(gapHeader).toContainText('Plain header Bold')
@@ -174,9 +179,10 @@ test.describe('docs header/footer rich editing', () => {
       await page.keyboard.press('ControlOrMeta+a')
       await page.keyboard.type('Second section header')
       await page.getByRole('button', { name: 'Close Header and Footer' }).click()
-      await expect(page.locator('.page-wrap > .page-hf-header')).toContainText(
-        'Plain header Bold 1',
-      )
+      await page.locator('.editor-scroll').evaluate((root) => {
+        root.scrollTop = 0
+      })
+      await expect(header).toContainText('Plain header Bold 1')
 
       expect(await page.evaluate(() => (window as unknown as AidocsWindow).__aidocs!.save!())).toBe(
         true,
@@ -202,6 +208,9 @@ test.describe('docs header/footer rich editing', () => {
 
       // Link to Previous with the editor still open on section 2: the strip being
       // discarded must not land in section 1's part, and the own reference goes
+      await page.locator('.editor-scroll').evaluate((root) => {
+        root.scrollTop = root.scrollHeight
+      })
       await expect(gapHeader).toContainText('Second section header')
       await gapHeader.dblclick()
       await expect(gapHeader.locator('.page-hf-editor')).toBeVisible()
@@ -212,9 +221,10 @@ test.describe('docs header/footer rich editing', () => {
       await expect(gapHeader.locator('.page-hf-editor')).toHaveCount(0)
       await expect(gapHeader).toContainText('Plain header Bold')
       await expect(gapHeader).not.toContainText('junk')
-      await expect(page.locator('.page-wrap > .page-hf-header')).toContainText(
-        'Plain header Bold 1',
-      )
+      await page.locator('.editor-scroll').evaluate((root) => {
+        root.scrollTop = 0
+      })
+      await expect(header).toContainText('Plain header Bold 1')
       expect(await page.evaluate(() => (window as unknown as AidocsWindow).__aidocs!.save!())).toBe(
         true,
       )
@@ -249,7 +259,9 @@ test.describe('docs header/footer rich editing', () => {
         undefined,
         { timeout: 30_000 },
       )
-      const header = page.locator('.page-wrap > .page-hf-header')
+      const header = page.locator(
+        '.page-wrap > .page-hf-header, .page-hf-header[data-hf-page-idx="0"]',
+      )
       await expect(header).toContainText('Letterhead Company Ltd')
       await page.waitForTimeout(1500)
       await header.dblclick()

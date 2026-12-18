@@ -309,4 +309,42 @@ describe('header/footer border groups', () => {
     expect(style['--pbdr-fill']).toBe('#EEEEEE')
     expect(style.boxShadow).toContain('var(--pbdr-fill)')
   })
+
+  it('keeps the bottom borders of an anchor and its floating textbox', () => {
+    const el = makeGapHfEl({
+      kind: 'header',
+      value: {
+        text: 'Brand',
+        paras: [
+          blank,
+          { ...rule, box: { id: 1, anchorPara: 0, posVRel: 'paragraph', posYPx: 0, widthPx: 100 } },
+        ],
+      },
+      pageNo: 1,
+      pageTotal: 1,
+      geom,
+    })
+    const anchor = el.querySelector<HTMLElement>('.page-hf-anchor')
+    const inside = anchor?.querySelector<HTMLElement>('.page-hf-textbox > .page-hf-para')
+    expect(anchor?.style.borderBottom).toBe('1px solid rgb(0, 174, 239)')
+    expect(inside?.style.borderBottom).toBe('1px solid rgb(0, 174, 239)')
+  })
+
+  it('joins adjacent paragraphs within each story in document order', () => {
+    const box = { id: 1 }
+    const flags = hfBorderMergeFlags([
+      rule,
+      { ...rule, box },
+      { ...blank, box },
+      { ...rule, textbox: { index: 1, paragraph: 0 } },
+      blank,
+    ])
+    expect(flags).toEqual([
+      { suppressTop: false, suppressBottom: true },
+      { suppressTop: false, suppressBottom: true },
+      { suppressTop: true, suppressBottom: false },
+      { suppressTop: false, suppressBottom: false },
+      { suppressTop: true, suppressBottom: false },
+    ])
+  })
 })

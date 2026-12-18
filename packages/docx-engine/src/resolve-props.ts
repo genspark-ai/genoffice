@@ -71,6 +71,11 @@ export interface ResolveCtx {
   /** per-ctx caches (filled lazily) */
   cache?: WeakMap<XNode, { key: string; eff: EffectivePPr }>
   styleMemo?: Map<string, PLayer>
+  /** Document-owned pure projections for content with no direct properties. */
+  inherited?: {
+    paragraphs: Map<string, EffectivePPr>
+    runs: WeakMap<EffectivePPr, EffectiveRPr>
+  }
 }
 
 export interface LineSpacing {
@@ -475,6 +480,13 @@ export function resolveParagraphProps(
   opts?: ResolveParaOptions,
 ): EffectivePPr {
   const key = cacheKey(ctx, opts)
+  if (!pPr && !opts?.charUnits && ctx.inherited) {
+    const existing = ctx.inherited.paragraphs.get(key)
+    if (existing) return existing
+    const effective = resolveParagraphPropsUncached(pPr, ctx, opts)
+    ctx.inherited.paragraphs.set(key, effective)
+    return effective
+  }
   const cache = (ctx.cache ??= new WeakMap())
   if (pPr) {
     const hit = cache.get(pPr)

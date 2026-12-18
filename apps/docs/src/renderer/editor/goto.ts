@@ -7,6 +7,7 @@
 import type { Node as PmNode } from '@tiptap/pm/model'
 import type { EditorView } from '@tiptap/pm/view'
 import { BlockIndex } from '../pagination-index'
+import { sliceStartsVisiblePage } from '../pagination-slices'
 import type { FlowCarry, PageCut } from '../pagination-cuts'
 import type {
   BlockBox,
@@ -45,6 +46,8 @@ export interface GoToItem {
 }
 
 export interface PageLayout {
+  /** Physical page leads published by the pass that measured this model revision. */
+  pageStarts?: { document: PmNode; positions: Array<number | null> }
   blocks: BlockBox[]
   slices: PageSlice[]
   sections: Array<{ firstBlockIndex: number }>
@@ -128,8 +131,15 @@ const blockPos = (view: EditorView, block: BlockBox | undefined): number | null 
   }
 }
 
-/** index of the block whose DOM element contains `pos`, or -1 */
+/** Find the source block containing `pos` in this revision, or -1. */
 export function blockIndexAtPos(view: EditorView, layout: PageLayout, pos: number): number {
+  if (layout.pageStarts && layout.pageStarts.document === view.state.doc) {
+    for (let i = layout.blocks.length - 1; i >= 0; i--) {
+      const block = layout.blocks[i]
+      if (block.el) break
+      if (block.sourcePos !== undefined && block.sourcePos <= pos) return i
+    }
+  }
   let node: Node | null
   try {
     node = view.domAtPos(pos).node
@@ -148,11 +158,29 @@ export function pageOfBlock(layout: PageLayout, blockIndex: number): number {
 }
 
 export function pagePositions(view: EditorView, layout: PageLayout): Array<number | null> {
+  if (layout.pageStarts?.document === view.state.doc) return layout.pageStarts.positions
   return visiblePageStartBlocks(layout).map((i) => blockPos(view, layout.blocks[i]))
 }
 
+export function physicalPagePositions(
+  slices: readonly PageSlice[],
+  positionsByCut: ReadonlyMap<number, number>,
+): Array<number | null> {
+  const positions: Array<number | null> = []
+  slices.forEach((slice, i) => {
+    if (!sliceStartsVisiblePage(slice, slices[i - 1])) return
+    const start = i === 0 ? 0 : positionsByCut.get(i)
+    positions.push(slice.end === slice.start ? null : (start ?? null))
+  })
+  return positions
+}
+
 export function sectionPositions(view: EditorView, layout: PageLayout): Array<number | null> {
-  return layout.sections.map((s) => {
+  return layout.sections.map((s, index) => {
+    if (layout.pageStarts?.document === view.state.doc) {
+      const retained = layout.blocks.find((b) => b.section === index && b.sourcePos !== undefined)
+      if (retained) return retained.sourcePos!
+    }
     const block =
       layout.blocks.find((b) => b.docxIndex === s.firstBlockIndex) ??
       layout.blocks[Math.min(s.firstBlockIndex, layout.blocks.length - 1)]
@@ -160,9 +188,12 @@ export function sectionPositions(view: EditorView, layout: PageLayout): Array<nu
   })
 }
 
-/** cumulative measured lines per block (a block without line boxes counts as one line) */
+/** Number of navigable lines in each block. Virtual spill blocks have no source caret. */
 export function lineCounts(layout: PageLayout): number[] {
-  return layout.blocks.map((b) => Math.max(1, b.lineBoxes?.length ?? 1))
+  return layout.blocks.map((b) => {
+    if (b.el) return Math.max(1, b.lineBoxes?.length ?? 1)
+    return b.sourcePos === undefined ? 0 : 1 + (b.paragraphLines?.continuationOffsets?.length ?? 0)
+  })
 }
 
 /** index of the line box containing a vertical offset inside the block (clamped) */
@@ -178,6 +209,22 @@ export function lineAtOffset(
   return idx
 }
 
+function mountedLineBlock(
+  view: EditorView,
+  layout: PageLayout,
+  block: BlockBox,
+): HTMLElement | null {
+  if (block.el) return block.el
+  if (
+    !block.lineBoxes ||
+    block.sourcePos === undefined ||
+    layout.pageStarts?.document !== view.state.doc
+  )
+    return null
+  const el = view.nodeDOM(block.sourcePos)
+  return el instanceof HTMLElement ? el : null
+}
+
 /** 0-based document line under the caret: lines of the blocks before it plus its line within the block */
 export function lineIndexAtPos(view: EditorView, layout: PageLayout, pos: number): number {
   const bi = blockIndexAtPos(view, layout, pos)
@@ -185,7 +232,14 @@ export function lineIndexAtPos(view: EditorView, layout: PageLayout, pos: number
   const counts = lineCounts(layout)
   const before = counts.slice(0, bi).reduce((a, b) => a + b, 0)
   const block = layout.blocks[bi]
-  if (!block.el || block.height <= 0) return before
+  const el = mountedLineBlock(view, layout, block)
+  if (!el && block.sourcePos !== undefined) {
+    const offset = pos - block.sourcePos
+    return (
+      before + (block.paragraphLines?.continuationOffsets?.filter((p) => p <= offset).length ?? 0)
+    )
+  }
+  if (!el || block.height <= 0) return before
   let caretTop: number
   try {
     const c = view.coordsAtPos(pos)
@@ -193,29 +247,41 @@ export function lineIndexAtPos(view: EditorView, layout: PageLayout, pos: number
   } catch {
     return before
   }
-  const rect = block.el.getBoundingClientRect()
+  const rect = el.getBoundingClientRect()
   const zoom = rect.height / block.height
   return before + lineAtOffset(block.lineBoxes, (caretTop - rect.top) / zoom)
 }
 
-/** document position of the 1-based `line`, via the block's DOM box and the line's offset */
+/** Document position of the 1-based line in the measured layout. */
 export function linePosition(view: EditorView, layout: PageLayout, line: number): number | null {
   const counts = lineCounts(layout)
   let acc = 0
   for (let i = 0; i < counts.length; i++) {
     if (line <= acc + counts[i]) {
       const block = layout.blocks[i]
-      const start = blockPos(view, block)
-      if (start === null || !block.el) return null
-      const box = block.lineBoxes?.[line - acc - 1]
-      if (!box || block.height <= 0) return start
-      const rect = block.el.getBoundingClientRect()
-      const zoom = rect.height / block.height
-      const hit = view.posAtCoords({
-        left: rect.left + 2,
-        top: rect.top + (box.offsetInBlock + box.height / 2) * zoom,
-      })
-      return hit ? hit.pos : start
+      const index = line - acc - 1
+      const el = mountedLineBlock(view, layout, block)
+      const box = block.lineBoxes?.[index]
+      if (el && box && block.height > 0 && view.dom.contains(el)) {
+        const rect = el.getBoundingClientRect()
+        const point = {
+          left: rect.left + 2,
+          top: rect.top + (box.offsetInBlock + box.height / 2) * (rect.height / block.height),
+        }
+        // A mounted page may clip part of a paragraph or sit outside the viewport.
+        // Only the visible fragment can resolve its native caret, including on an empty line.
+        if (block.el || el.contains(view.root.elementFromPoint(point.left, point.top))) {
+          const hit = view.posAtCoords(point)
+          if (hit) return hit.pos
+        }
+      }
+      if (!block.el && block.sourcePos !== undefined) {
+        if (layout.pageStarts?.document !== view.state.doc) return null
+        if (index === 0) return block.sourcePos
+        const offset = block.paragraphLines?.continuationOffsets?.[index - 1]
+        return offset === undefined ? null : block.sourcePos + offset
+      }
+      return blockPos(view, block)
     }
     acc += counts[i]
   }

@@ -1,6 +1,10 @@
+import { version } from '../../package.json'
 import { createInterface } from 'node:readline'
 import { Console } from 'node:console'
-import { mkdir } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import type { DocsHeadlessTarget, DocsOutputFormat } from '../shared/document-output'
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
 import { createDocsFileAccess, type DocsFileAccess } from './file-access'
@@ -53,6 +57,20 @@ const messageSchema = z
       ? !('result' in message) && !('error' in message)
       : message.id !== undefined && 'result' in message !== 'error' in message,
   )
+const outputFormat = z.enum(['pdf', 'html', 'md', 'images'])
+const initialOutputSchema = z
+  .object({
+    format: outputFormat,
+    name: z.string().optional(),
+    outPath: z.string().min(1),
+    revisionDisplay: z.enum(['simple', 'all', 'none', 'original']).optional(),
+  })
+  .strict()
+let initialOutput: DocsHeadlessTarget | undefined
+let pendingOutput: DocsHeadlessTarget | undefined
+let selectedOutput: { token: string; path: string; format: DocsOutputFormat } | undefined
+let runningOutput: { id: string; controller: AbortController } | undefined
+
 const initSchema = z
   .object({
     stateDirectory: z.string(),
@@ -60,6 +78,7 @@ const initSchema = z
     writeRoots: z.array(z.string()),
     defaultSaveDirectory: z.string(),
     initialPath: z.string().optional(),
+    initialOutput: initialOutputSchema.optional(),
     initialContent: z
       .object({
         title: z.string(),
@@ -247,7 +266,7 @@ function startHttpMcp(): Promise<unknown> {
         ),
       )
     const service = await createDocsHttpMcpServer({
-      version: '0.1.0',
+      version,
       endpoint: documentEndpoint,
       ...binding,
       releaseScope: (bindingId) => notify('editor.releaseScope', { bindingId }),
@@ -259,7 +278,7 @@ function startHttpMcp(): Promise<unknown> {
     let readOnlyService: DocsHttpMcpServer
     try {
       readOnlyService = await createDocsHttpMcpServer({
-        version: '0.1.0',
+        version,
         endpoint: documentEndpoint,
         ...binding,
         readOnly: true,
@@ -308,7 +327,10 @@ async function callService(method: string, args: unknown[]): Promise<unknown> {
     case 'consumePendingOpenDocx': {
       const path = pendingPath
       pendingPath = undefined
-      return path ? services.openDocxPath(path) : null
+      const result = path ? await services.openDocxPath(path) : null
+      return result && 'name' in result && initialOutput?.name
+        ? { ...result, name: initialOutput.name }
+        : result
     }
     case 'consumeNewBlankDoc': {
       const blank = newBlank
@@ -320,7 +342,86 @@ async function callService(method: string, args: unknown[]): Promise<unknown> {
       initialContent = null
       return content
     }
-    case 'consumeHeadlessExport':
+    case 'consumeHeadlessExport': {
+      const output = pendingOutput
+      pendingOutput = undefined
+      return output ?? null
+    }
+    case 'selectDocumentOutput': {
+      const selection = z.object({ name: z.string(), format: outputFormat }).strict().parse(args[0])
+      if (runningOutput) throw new Error('A document output is already running')
+      const path =
+        selection.format === 'images'
+          ? await exportServices.selectOutputDirectory()
+          : await exportServices.target(selection.name, selection.format)
+      selectedOutput = path ? { token: randomUUID(), path, format: selection.format } : undefined
+      return selectedOutput?.token ?? null
+    }
+    case 'runDocumentOutput': {
+      const request = z
+        .object({
+          id: z.string().min(1).max(128),
+          format: outputFormat,
+          name: z.string(),
+          target: optionalTextSchema,
+          document: bufferSchema,
+          revisionDisplay: initialOutputSchema.shape.revisionDisplay,
+        })
+        .strict()
+        .parse(args[0])
+      const preview = !request.target && request.format === 'pdf'
+      const selection = selectedOutput
+      if (
+        runningOutput ||
+        (!preview &&
+          (!selection || request.target !== selection.token || request.format !== selection.format))
+      )
+        throw new Error('Document output destination is not authorized or busy')
+      if (!preview) selectedOutput = undefined
+      const controller = new AbortController()
+      runningOutput = { id: request.id, controller }
+      let directory: string | undefined
+      try {
+        const data = bytes(request.document)
+        if (!data.byteLength) throw new Error('Empty document output')
+        directory = await mkdtemp(join(tmpdir(), 'fora-qt-output-'))
+        const input = join(directory, 'snapshot.docx')
+        const outPath = preview ? join(directory, 'preview.pdf') : selection!.path
+        await writeFile(input, new Uint8Array(data), { signal: controller.signal })
+        const output = await nativeRequest(
+          'host.runDocumentOutput',
+          {
+            id: request.id,
+            input,
+            directory,
+            output: {
+              format: request.format,
+              name: request.name,
+              outPath,
+              revisionDisplay: request.revisionDisplay,
+            },
+          },
+          controller.signal,
+        )
+        const report = z
+          .object({
+            ok: z.boolean(),
+            error: z.string().optional(),
+            imagesDropped: z.number().int().nonnegative().optional(),
+          })
+          .parse(output)
+        return !report.ok
+          ? report
+          : preview
+            ? { ok: true, preview: { base64: (await readFile(outPath)).toString('base64') } }
+            : { ok: true, path: outPath, imagesDropped: report.imagesDropped }
+      } finally {
+        runningOutput = undefined
+        if (directory) await rm(directory, { recursive: true, force: true }).catch(() => {})
+      }
+    }
+    case 'cancelDocumentOutput':
+      if (runningOutput?.id === text(0)) runningOutput.controller.abort()
       return null
     case 'openDocx':
       return services.openDocx()
@@ -391,7 +492,9 @@ async function callService(method: string, args: unknown[]): Promise<unknown> {
         exportLinksSchema.parse(args[3]),
       )
     case 'pickExportImagesTarget':
-      return exportServices.pickExportImagesTarget()
+      return exportServices.pickExportImagesTarget(
+        initialOutput?.format === 'images' ? initialOutput.outPath : undefined,
+      )
     case 'takeExportPdf':
       return exportServices.takeExportPdf(text(0))
     case 'writeExportImage':
@@ -566,6 +669,9 @@ async function dispatch(method: string, params: unknown): Promise<unknown> {
       throw new Error('The native host closed during initialization')
     }
     exportServices = createdExports
+    initialOutput = pendingOutput = options.initialOutput
+    if (initialOutput && initialOutput.format !== 'images')
+      await exportServices.approveOutputFile(initialOutput.outPath)
     mailMerge = createDocsMailMergeServices({
       access: createdAccess,
       materialize: (data) => createdFiles.materializeDocx(data),

@@ -86,11 +86,15 @@ describe('docStyleCss character formatting from styles.xml', () => {
       firstRow: { caps: 'all', color: '4F81BD', fontAscii: 'Cambria', charSpacingTwips: 20 },
     }
     const css = docStyleCss(parsedWith({ styleId: 'Calendar2', type: 'table', tableDisplay }))
-    const headerTr = 'tr[data-repeat-header="1"]:not(tr:not([data-repeat-header="1"]) ~ tr)'
-    const rule = css.split('\n').find((line) => line.includes('tr:first-child td'))
+    const natural = ':where(:not([data-table-source-row]))'
+    const headerTr = `tr[data-repeat-header="1"]${natural}:not(tr:not([data-repeat-header="1"]) ~ tr)`
     const headed = 'table[data-tbl-style="Calendar2"]:not([data-tbl-nofirstrow])'
-    expect(rule).toContain(`${headed} tr:first-child td`)
+    const rule = css
+      .split('\n')
+      .find((line) => line.includes(`${headed} tr:first-child${natural} td`))
+    expect(rule).toContain(`${headed} tr:first-child${natural} td`)
     expect(rule).toContain(`${headed} ${headerTr} td`)
+    expect(rule).toContain(`${headed} tr[data-table-source-header] td`)
     expect(rule).toContain('text-transform:uppercase')
     expect(rule).toContain('letter-spacing:1pt')
     expect(rule).toMatch(/font-family:[^;]*Cambria/)

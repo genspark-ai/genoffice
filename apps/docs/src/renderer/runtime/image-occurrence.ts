@@ -1,6 +1,7 @@
 import { Extension, type Editor } from '@tiptap/core'
 import type { Node } from '@tiptap/pm/model'
 import { Plugin, PluginKey, type Transaction } from '@tiptap/pm/state'
+import { mapPictureRange } from '../editor/picture-layout'
 
 interface Occurrences {
   documentId: string | null
@@ -19,22 +20,24 @@ function uniquePositions(doc: Node, candidates: Set<Node>): Map<Node, number | n
 
 function mapOccurrences(entry: Occurrences, transaction: Transaction): Occurrences {
   if (!transaction.docChanged || entry.ids.size === 0) return entry
-  const { before, doc, mapping } = transaction
+  const { before, doc } = transaction
   const ids = new Map<number, string>()
   const moved = new Map<Node, string>()
   for (const [pos, id] of entry.ids) {
     const node = before.nodeAt(pos)
     if (!node) continue
-    const start = mapping.mapResult(pos, 1)
-    const end = mapping.mapResult(pos + node.nodeSize, -1)
-    const next = doc.nodeAt(start.pos)
-    if (
-      !start.deleted &&
-      !end.deleted &&
-      next?.type === node.type &&
-      end.pos - start.pos === next.nodeSize
-    ) {
-      ids.set(start.pos, id)
+    const mapped = mapPictureRange(
+      transaction,
+      { from: pos, to: pos + node.nodeSize },
+      node.type.name,
+      true,
+      0,
+      transaction.steps.length,
+      true,
+    )
+    const next = mapped && doc.nodeAt(mapped.from)
+    if (mapped && next?.type.name === mapped.type && mapped.to - mapped.from === next.nodeSize) {
+      ids.set(mapped.from, id)
     } else {
       moved.set(node, id)
     }

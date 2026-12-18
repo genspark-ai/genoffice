@@ -222,26 +222,30 @@ describe('image wrap in the editor', () => {
     })
 
     let imageBox = editor.view.dom.querySelector<HTMLElement>('.doc-img-wrap')!
+    const widthBefore = imageBox.style.width
     imageBox
       .querySelector<HTMLElement>('.img-resize-handle-w')!
       .dispatchEvent(
         new MouseEvent('mousedown', { bubbles: true, button: 0, clientX: 100, clientY: 100 }),
       )
     window.dispatchEvent(new MouseEvent('mousemove', { clientX: 90, clientY: 100 }))
-    expect(imageBox.style.left).toBe('-10px')
-    expect(imageBox.style.width).toBe('110px')
+    const widthGuide = document.querySelector<HTMLElement>('.doc-drag-guide')!
+    expect(widthGuide.style.transform).toBe('translate3d(-10px, 0px, 0) scale(110, 50)')
+    expect(imageBox.style.width).toBe(widthBefore)
     window.dispatchEvent(new MouseEvent('mouseup', { clientX: 90, clientY: 100 }))
     expect(editor.state.doc.nodeAt(0)!.attrs.imageOffsetXEmu).toBe(90 * emu)
 
     imageBox = editor.view.dom.querySelector<HTMLElement>('.doc-img-wrap')!
+    const heightBefore = imageBox.style.height
     imageBox
       .querySelector<HTMLElement>('.img-resize-handle-n')!
       .dispatchEvent(
         new MouseEvent('mousedown', { bubbles: true, button: 0, clientX: 100, clientY: 100 }),
       )
     window.dispatchEvent(new MouseEvent('mousemove', { clientX: 100, clientY: 90 }))
-    expect(imageBox.style.top).toBe('-10px')
-    expect(imageBox.style.height).toBe('60px')
+    const heightGuide = document.querySelector<HTMLElement>('.doc-drag-guide')!
+    expect(heightGuide.style.transform).toBe('translate3d(0px, -10px, 0) scale(110, 60)')
+    expect(imageBox.style.height).toBe(heightBefore)
     window.dispatchEvent(new MouseEvent('mouseup', { clientX: 100, clientY: 90 }))
     expect(editor.state.doc.nodeAt(0)!.attrs.imageOffsetYEmu).toBe(-10 * emu)
     editor.destroy()

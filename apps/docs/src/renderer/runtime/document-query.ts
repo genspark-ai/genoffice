@@ -7,7 +7,7 @@ import type { RuntimeDocument } from './docs-runtime'
 import { inventoryStructures } from '../ai/structure-inventory'
 import { hasDeletionRevision } from '../ai/doc-utils'
 import { ordinaryCellTextState } from '../ai/table-ops'
-import { canEditStandalonePicture, describePictureLayout } from '../editor/picture-layout'
+import { canEditBodyPicture, describePictureLayout } from '../editor/picture-layout'
 import { IMAGE_POSITION_BASES } from '../../shared/op-contracts'
 import { imageOccurrenceId } from './image-occurrence'
 import { measureImagePageRect } from './image-page-layout'
@@ -367,14 +367,16 @@ export function queryDocument(
           ...describePictureLayout(image),
           pageRect: measureImagePageRect(editor, pos + from),
         }
-        const editable = image === node && canEditStandalonePicture(image)
+        const imagePos = pos + from
+        const editable = canEditBodyPicture(image, editor.state.doc.resolve(imagePos).depth)
+        if (editable && from && node.attrs.align) imageLayout.align = node.attrs.align
         add({
           target: {
             kind: 'image',
             documentId,
             revision,
-            range: { from: pos, to: pos + node.nodeSize },
-            expectedType: node.type.name,
+            range: { from: imagePos, to: imagePos + image.nodeSize },
+            expectedType: image.type.name,
           },
           type: 'image',
           blockIndex: index,

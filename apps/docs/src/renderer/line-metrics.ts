@@ -805,6 +805,23 @@ function bundledPrimary(chain: string): string | null {
   return null
 }
 
+/** The half-width East Asian metric face is shared by the SimSun and
+ * fixed-pitch Korean fallback chains. Start its one asset in parallel with
+ * parsing a prospective authored document. Layout still waits for real font
+ * readiness, and opening never waits for this prefetch itself. */
+export function primeAuthoredMetricFace() {
+  const fonts = typeof document === 'undefined' ? undefined : document.fonts
+  if (!fonts?.load) return
+  for (const family of ['GenOffice SimSun Latin', 'GenOffice Che Latin KR']) {
+    const spec = `16px "${family}"`
+    try {
+      if (!fonts.check(spec, 'A')) void fonts.load(spec, 'A').catch(() => {})
+    } catch {
+      // Hosts without FontFaceSet still follow the normal measurement path.
+    }
+  }
+}
+
 const FACE_VARIANTS = ['', 'bold ', 'italic ', 'bold italic ']
 
 /**

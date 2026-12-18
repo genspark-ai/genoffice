@@ -10,6 +10,7 @@ import type { Editor } from '@tiptap/core'
 import type { Mark, Node as PmNode } from '@tiptap/pm/model'
 import { Plugin, PluginKey, type EditorState, type Transaction } from '@tiptap/pm/state'
 import { Decoration, DecorationSet, type EditorView } from '@tiptap/pm/view'
+import { controlledFieldText, replaceControlledFieldResult } from './field-result'
 
 export interface FieldRange {
   from: number
@@ -41,7 +42,7 @@ export function fieldRangeAt(state: EditorState, pos: number): FieldRange | null
   const parent = $pos.parent
   if (!parent.isTextblock) return null
   const markOf = (node: PmNode | null | undefined) =>
-    node?.isText ? node.marks.find((m) => m.type === markType) : undefined
+    node?.marks.find((m) => m.type === markType && (node.isText || m.attrs.resultGroup))
   const after = parent.childAfter($pos.parentOffset)
   let mark = markOf(after.node)
   let index = after.index
@@ -79,7 +80,9 @@ export function collectFields(
     let offset = pos + 1
     while (i < node.childCount) {
       const child = node.child(i)
-      const mark = child.isText ? child.marks.find((m) => m.type === markType) : undefined
+      const mark = child.marks.find(
+        (m) => m.type === markType && (child.isText || m.attrs.resultGroup),
+      )
       if (!mark) {
         offset += child.nodeSize
         i++
@@ -100,6 +103,34 @@ export function collectFields(
 /** Word's code view text: braces with one space padding around the instruction */
 export function fieldCodeText(instr: string): string {
   return `{ ${instr.trim()} }`
+}
+
+/** F9 refreshes ordinary result runs individually. An imported result with
+ * embedded controls must receive the new field value once across its range. */
+export function refreshFieldValues(state: EditorState, valueOf: (instr: string) => string) {
+  const tr = state.tr
+  let count = 0
+  for (const field of collectFields(state.doc).reverse()) {
+    if (field.mark.attrs.resultGroup) {
+      const value = valueOf(field.instr)
+      if (value && value !== controlledFieldText(state.doc, field.from, field.to)) {
+        replaceControlledFieldResult(tr, field.from, field.to, value, field.mark)
+        count++
+      }
+      continue
+    }
+    const replacements: Array<{ pos: number; node: PmNode; value: string }> = []
+    state.doc.nodesBetween(field.from, field.to, (node, pos) => {
+      if (!node.isText) return
+      const value = valueOf(field.instr)
+      if (value && value !== node.text) replacements.push({ pos, node, value })
+    })
+    for (const { pos, node, value } of replacements.reverse()) {
+      tr.replaceWith(pos, pos + node.nodeSize, state.schema.text(value, node.marks))
+      count++
+    }
+  }
+  return { tr, count }
 }
 
 const overlaps = (a: Range, b: Range) => a.from < b.to && b.from < a.to
@@ -201,8 +232,21 @@ export function setFieldInstr(
   const markType = state.schema.marks.instrField
   if (!markType) return false
   const mark = markType.create({ ...range.mark.attrs, instr: next, dirty: true })
-  const text = value || state.doc.textBetween(range.from, range.to, '')
+  const previous = mark.attrs.resultGroup
+    ? controlledFieldText(state.doc, range.from, range.to)
+    : state.doc.textBetween(range.from, range.to, '')
+  const text = value || previous
+  if (mark.attrs.resultGroup && text === previous) {
+    editor.view.dispatch(state.tr.addMark(range.from, range.to, mark))
+    return true
+  }
   if (!text) return false
+  if (mark.attrs.resultGroup) {
+    const tr = state.tr
+    replaceControlledFieldResult(tr, range.from, range.to, text, mark)
+    editor.view.dispatch(tr)
+    return true
+  }
   const runMarks = state.doc.nodeAt(range.from)?.marks ?? []
   const marks = [...markType.removeFromSet(runMarks), mark]
   const tr = state.tr.replaceWith(range.from, range.to, state.schema.text(text, marks))

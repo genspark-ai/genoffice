@@ -1,3 +1,4 @@
+import { observeTypographyWidth } from './typography-width'
 import { Extension, type Editor } from '@tiptap/core'
 import { Plugin, PluginKey, type EditorState, type Transaction } from '@tiptap/pm/state'
 import { Decoration, DecorationSet, type EditorView } from '@tiptap/pm/view'
@@ -492,19 +493,18 @@ export function tocLeaderGap(
   return Math.max(0, stopRight - lineLeft - pageWidth)
 }
 
-/** last client rect of a node's contents, taking a wrapped line's trailing fragment */
+/** Measure the title's inline fragments so mixed run metrics share a line box. */
 function lastLineRect(el: HTMLElement): DOMRect | null {
-  const range = alignRange()
-  range.selectNodeContents(el)
-  const rects = Array.from(range.getClientRects()).filter((r) => r.width > 0 || r.height > 0)
-  if (rects.length === 0) return null
-  let last = rects[0]
-  for (const r of rects)
+  let last: DOMRect | null = null
+  for (const rect of el.getClientRects()) {
+    if (rect.width === 0 && rect.height === 0) continue
     if (
-      r.bottom > last.bottom + 0.5 ||
-      (Math.abs(r.bottom - last.bottom) <= 0.5 && r.right > last.right)
+      !last ||
+      rect.top > last.top + 0.5 ||
+      (Math.abs(rect.top - last.top) <= 0.5 && rect.right > last.right)
     )
-      last = r
+      last = rect
+  }
   return last
 }
 
@@ -524,18 +524,55 @@ const MEASURE_SIGS_MAX = 8
 /** times the tab measurer gave up converging (read by the pagination debug snapshot) */
 export const tabLayoutDiag = { freezes: 0 }
 
+/** Measure a TOC right tab after its title, page string or available width changes. */
+export function measureTocLeader(el: HTMLElement) {
+  const body = el.querySelector<HTMLElement>(':scope > .doc-toc-body')
+  const title = body?.querySelector<HTMLElement>(':scope > .doc-toc-title')
+  const tail = body?.querySelector<HTMLElement>(':scope > .doc-toc-tail')
+  const page =
+    tail?.querySelector<HTMLElement>(':scope > .doc-toc-page-slot') ??
+    tail?.querySelector<HTMLElement>('.doc-toc-page')
+  if (!body || !title || !tail || !page || el.offsetWidth === 0) return
+  const bodyRect = body.getBoundingClientRect()
+  if (bodyRect.width === 0) return
+  const zoom = el.getBoundingClientRect().width / el.offsetWidth
+  const titleLast = lastLineRect(title)
+  if (!titleLast) return
+  const cs = getComputedStyle(body)
+  const bodyLeft = bodyRect.left + (parseFloat(cs.paddingLeft) || 0) * zoom
+  const bodyRight = bodyRect.right - (parseFloat(cs.paddingRight) || 0) * zoom
+  // the right tab stop is measured from the column edge (the wrapper's margin box)
+  const stopPt = parseFloat(cs.getPropertyValue('--doc-toc-stop'))
+  const wrap = el.parentElement
+  const stopX =
+    Number.isFinite(stopPt) && wrap
+      ? Math.min(
+          bodyRight,
+          wrap.getBoundingClientRect().left +
+            ((stopPt * 96) / 72 - (parseFloat(getComputedStyle(wrap).marginLeft) || 0)) * zoom,
+        )
+      : bodyRight
+  const pageW = page.getBoundingClientRect().width
+  // Word fills a gap narrower than one leader glyph with nothing but still
+  // keeps the number on the line; a tiny positive min keeps it measurable
+  const minGap = 1 * zoom
+  const free = tocLeaderGap(titleLast.right, bodyLeft, stopX, pageW, minGap)
+  // a unit sized to the exact free width overflows by sub-pixel rounding and
+  // wraps anyway: give back one layout px (Word's number is flush right)
+  const gapPx = free > 0 ? Math.max(0, free / zoom - TOC_GAP_SLACK_PX) : 0
+  const gap = `${gapPx.toFixed(2)}px`
+  return { tail, gap }
+}
+
 class TabLayoutView {
   private lastSig = ''
   private seenSigs = new Set<string>()
   private frozen = false
   private retryRaf = 0
   private retries = 0
-  private resizeObserver?: ResizeObserver
-  private lastDomWidth = -1
+  private stopObservingWidth: () => void
   /** tab paragraph heights before the last decoration dispatch */
   private heightsBefore = new Map<number, number>()
-  /** toc entries already sized, keyed by element; the gap they were given */
-  private tocGaps = new WeakMap<HTMLElement, string>()
   // font swaps change text metrics, which shifts every tab's start x
   private onFontsLoaded = () => {
     this.invalidate()
@@ -550,24 +587,17 @@ class TabLayoutView {
     private view: EditorView,
     private storage: TabStopStorage,
   ) {
-    this.measure()
+    this.stopObservingWidth = observeTypographyWidth(
+      view.dom,
+      () => this.measure(),
+      () => this.invalidate(),
+    )
     document.fonts?.addEventListener('loadingdone', this.onFontsLoaded)
     document.addEventListener(PHASED_CONTENT_SETTLED_EVENT, this.onPhasedSettled)
     // section wrap widths / document CSS land after the first measure and
     // re-wrap TOC titles without touching the editor root's width
     document.addEventListener(DOC_CSS_COMMITTED_EVENT, this.onPhasedSettled)
     document.addEventListener(WRAP_WIDTHS_COMMITTED_EVENT, this.onPhasedSettled)
-    if (typeof ResizeObserver !== 'undefined') {
-      // width-only trigger: height changes on every keystroke
-      this.resizeObserver = new ResizeObserver(() => {
-        const w = this.view.dom.offsetWidth
-        if (w === this.lastDomWidth) return
-        this.lastDomWidth = w
-        this.invalidate()
-        this.measure()
-      })
-      this.resizeObserver.observe(view.dom)
-    }
   }
 
   /** external layout input changed: start a fresh convergence run */
@@ -609,7 +639,7 @@ class TabLayoutView {
     document.removeEventListener(PHASED_CONTENT_SETTLED_EVENT, this.onPhasedSettled)
     document.removeEventListener(DOC_CSS_COMMITTED_EVENT, this.onPhasedSettled)
     document.removeEventListener(WRAP_WIDTHS_COMMITTED_EVENT, this.onPhasedSettled)
-    this.resizeObserver?.disconnect()
+    this.stopObservingWidth()
     if (this.retryRaf) cancelAnimationFrame(this.retryRaf)
   }
 
@@ -744,47 +774,16 @@ class TabLayoutView {
     const pending: Array<{ tail: HTMLElement; gap: string; el: HTMLElement }> = []
     // read everything first, then write: alternating would relayout per entry
     for (const el of lines) {
-      const body = el.querySelector<HTMLElement>(':scope > .doc-toc-body')
-      const title = body?.querySelector<HTMLElement>(':scope > .doc-toc-title')
-      const tail = body?.querySelector<HTMLElement>(':scope > .doc-toc-tail')
-      const page = tail?.querySelector<HTMLElement>(':scope > .doc-toc-page')
-      if (!body || !title || !tail || !page || el.offsetWidth === 0) continue
-      const bodyRect = body.getBoundingClientRect()
-      if (bodyRect.width === 0) continue
-      const zoom = el.getBoundingClientRect().width / el.offsetWidth
-      const titleLast = lastLineRect(title)
-      if (!titleLast) continue
-      const cs = getComputedStyle(body)
-      const bodyLeft = bodyRect.left + (parseFloat(cs.paddingLeft) || 0) * zoom
-      const bodyRight = bodyRect.right - (parseFloat(cs.paddingRight) || 0) * zoom
-      // the right tab stop is measured from the column edge (the wrapper's margin box)
-      const stopPt = parseFloat(cs.getPropertyValue('--doc-toc-stop'))
-      const wrap = el.parentElement
-      const stopX =
-        Number.isFinite(stopPt) && wrap
-          ? Math.min(
-              bodyRight,
-              wrap.getBoundingClientRect().left +
-                ((stopPt * 96) / 72 - (parseFloat(getComputedStyle(wrap).marginLeft) || 0)) * zoom,
-            )
-          : bodyRight
-      const pageW = page.getBoundingClientRect().width
-      // Word fills a gap narrower than one leader glyph with nothing but still
-      // keeps the number on the line; a tiny positive min keeps it measurable
-      const minGap = 1 * zoom
-      const free = tocLeaderGap(titleLast.right, bodyLeft, stopX, pageW, minGap)
-      // a unit sized to the exact free width overflows by sub-pixel rounding and
-      // wraps anyway: give back one layout px (Word's number is flush right)
-      const gapPx = free > 0 ? Math.max(0, free / zoom - TOC_GAP_SLACK_PX) : 0
-      const gap = `${gapPx.toFixed(2)}px`
-      if (this.tocGaps.get(tail) === gap) continue
+      const placement = measureTocLeader(el)
+      if (!placement) continue
+      const { tail, gap } = placement
+      if (tail.style.getPropertyValue('--doc-toc-gap') === gap) continue
       pending.push({ tail, gap, el })
     }
     if (pending.length === 0) return
     for (const p of pending) changed.push({ el: p.el, before: p.el.getBoundingClientRect().height })
     for (const p of pending) {
       p.tail.style.setProperty('--doc-toc-gap', p.gap)
-      this.tocGaps.set(p.tail, p.gap)
     }
     let from: number | null = null
     for (const c of changed) {

@@ -19,10 +19,11 @@ import {
   pageBorderArtStripStyle,
   pageBorderStyleOf,
   rowFillAttrs,
+  setRowFills,
   syncPageBorders,
   syncFloatShifts,
 } from '../src/renderer/editor/pagination-gaps'
-import { leadDropsSpaceBefore } from '../src/renderer/pagination-cuts'
+import { leadDropsSpaceBefore, type PageCut } from '../src/renderer/pagination-cuts'
 import { measureBlocks } from '../src/renderer/pagination-measure'
 import { createLineRectsCache, singleCutCell } from '../src/renderer/pagination'
 import { Editor } from '@tiptap/core'
@@ -40,6 +41,21 @@ const rowOf = (cells: number): HTMLTableRowElement => {
 }
 
 const m = { marginTop: 96, marginBottom: 96, marginLeft: 90, marginRight: 90 }
+
+it('keeps the closing and opening crop marks at their respective section margins', () => {
+  const el = makeGapEl(
+    {
+      ...m,
+      sectionMarginLeft: 120,
+      cropSides: { previousLeft: 48, previousRight: 90, nextRight: 60 },
+    },
+    'block',
+  )
+  expect(el.style.getPropertyValue('--crop-prev-left')).toBe('48px')
+  expect(el.style.getPropertyValue('--crop-prev-right')).toBe('90px')
+  expect(el.style.getPropertyValue('--gap-ml')).toBe('120px')
+  expect(el.style.getPropertyValue('--crop-next-right')).toBe('60px')
+})
 
 describe('gap ledger', () => {
   it('records the header push even when zero so a later page clears an earlier one', () => {
@@ -133,7 +149,14 @@ describe('in-row table cut decorations', () => {
     expect(el.classList.contains('page-gap-cut')).toBe(false)
     expect(el.style.height).toBe(`${96 + GAP_BAND + 96}px`)
     expect(el.style.getPropertyValue('--gap-mb')).toBe('96px')
-    expect(el.style.width).toBe('calc(100% + 180px)')
+    expect(el.querySelector<HTMLElement>('.page-gap-cell-fill')?.style.height).toBe(el.style.height)
+  })
+
+  it('keeps a continuation in its vertical merge across a phantom gap row', () => {
+    const table = document.createElement('table')
+    table.innerHTML =
+      '<tbody><tr><td rowspan="3" data-base-rowspan="2"></td><td></td></tr><tr class="page-gap"><td></td></tr><tr><td></td></tr></tbody>'
+    expect(singleCutCell(table.rows[2])).toBeNull()
   })
 
   it('multi-cell rows without an anchor / missing rows keep the zero-height cut marker', () => {
@@ -498,7 +521,7 @@ describe('alignTableGapFills', () => {
     pm.getBoundingClientRect = () => ({ left: 0, width: 816 }) as DOMRect
     const gap = makeGapEl(m, 'table', 2)
     const cell = gap.firstElementChild as HTMLElement
-    cell.getBoundingClientRect = () => ({ left: cellLeft, width: cellWidth }) as DOMRect
+    gap.getBoundingClientRect = () => ({ left: cellLeft, width: cellWidth }) as DOMRect
     const fill = cell.firstElementChild as HTMLElement
     pm.appendChild(gap)
     return { pm, fill }
@@ -510,7 +533,6 @@ describe('alignTableGapFills', () => {
     alignTableGapFills(pm, 1)
     expect(fill.style.left).toBe('-32px')
     expect(fill.style.width).toBe('816px')
-    expect(fill.style.right).toBe('auto')
   })
 
   it('widens a narrower-than-paper table band to the full paper width', () => {
@@ -542,7 +564,7 @@ describe('alignTableGapFills', () => {
     pm.getBoundingClientRect = () => ({ left: 0, width: 1056 }) as DOMRect
     const gap = makeGapEl({ ...m, pageLeft: 120, pageWidth: 816 }, 'table', 2)
     const cell = gap.firstElementChild as HTMLElement
-    cell.getBoundingClientRect = () => ({ left: 120 + 96, width: 624 }) as DOMRect
+    gap.getBoundingClientRect = () => ({ left: 120 + 96, width: 624 }) as DOMRect
     pm.appendChild(gap)
     const fill = cell.firstElementChild as HTMLElement
     alignTableGapFills(pm, 1)
@@ -600,6 +622,30 @@ describe('page frames and sheets (differing-width documents, genoffice#246)', ()
     paper.getBoundingClientRect = () => rect(0, 1056, 0, 816)
     wrap.appendChild(paper)
     expect(pageFramesFromGaps(wrap, 1)).toEqual([{ top: 0, bottom: 1056, left: 0, width: 816 }])
+  })
+
+  it('positions crop guides on each physical sheet, including the first and last', () => {
+    const wrap = wrapEl()
+    const cuts = [{ pageNo: 1 }, { pageNo: 2, gap: {} }, { pageNo: 3, gap: {} }] as PageCut[]
+    const marginsOf = ({ pageNo }: PageCut) => ({
+      left: pageNo === 2 ? 80 : 120,
+      right: pageNo === 2 ? 100 : 90,
+      top: 50 + pageNo,
+      bottom: 60 - pageNo,
+    })
+    syncPageSheets(wrap, 1, { left: 120, width: 816 }, cuts, marginsOf)
+    const sheets = [...wrap.querySelectorAll<HTMLElement>('.page-sheet')]
+    expect(
+      sheets.map((el) =>
+        ['left', 'right', 'top', 'bottom'].map((side) =>
+          el.style.getPropertyValue(`--crop-${side}`),
+        ),
+      ),
+    ).toEqual([
+      ['120px', '90px', '51px', '59px'],
+      ['80px', '100px', '52px', '58px'],
+      ['120px', '90px', '53px', '57px'],
+    ])
   })
 
   it('paints one sheet per page and clears the layer when the paper is uniform again', () => {
@@ -1036,20 +1082,43 @@ describe('pageBorderStyleOf', () => {
 })
 
 describe('rowFillAttrs', () => {
-  it('measures the stored split extra against the rounded CSS height', () => {
-    expect(rowFillAttrs(310.4, 10.4)).toEqual({ style: 'height:310px', 'data-split-extra': '10.0' })
-    expect(rowFillAttrs(309.6, 9.6)).toEqual({ style: 'height:310px', 'data-split-extra': '10.0' })
-    expect(rowFillAttrs(310.4)).toEqual({ style: 'height:310px' })
+  it('preserves fractional targets and recovers the exact natural row pitch', () => {
+    for (const [target, natural, gap] of [
+      [310.4, 300, 0],
+      [309.6, 300, 0],
+      [125.430212, 114.5, 0],
+      [310.4, 300, 2],
+    ]) {
+      const attrs = rowFillAttrs(target, target - natural, gap)
+      const pitch = parseFloat(attrs.style.slice('height:'.length)) + gap
+      expect(Math.abs(pitch - target)).toBeLessThanOrEqual(1 / 128)
+      expect(pitch - Number(attrs['data-split-extra'])).toBeCloseTo(natural, 10)
+    }
+    expect(rowFillAttrs(310.4, 0, 2)).toEqual({ style: 'height:308.40625px' })
   })
 
-  // border-spacing 2px: the measured pitch is tr height + 2, so the tr gets the
-  // pitch less the gap and the extra is measured against the pitch it renders
-  it('takes the border-spacing gap out of a separate-borders row height', () => {
-    expect(rowFillAttrs(310.4, 10.4, 2)).toEqual({
-      style: 'height:308px',
-      'data-split-extra': '10.0',
+  it('reuses an unchanged row fill and reports when it changes or clears', async () => {
+    const parsed = await parseDocx(
+      await buildDocx({
+        bodyXml:
+          '<w:tbl><w:tr><w:tc><w:p><w:r><w:t>Aster observatory</w:t></w:r></w:p></w:tc></w:tr></w:tbl>',
+      }),
+    )
+    const editor = new Editor({
+      element: document.createElement('div'),
+      extensions: editorExtensions,
+      content: blocksToPmDoc(parsed.blocks) as never,
     })
-    expect(rowFillAttrs(310.4, 0, 2)).toEqual({ style: 'height:308px' })
+    try {
+      const row = editor.view.dom.querySelector('tr')!
+      expect(setRowFills(editor.view, [{ el: row, targetPx: 120, extraPx: 40 }])).toBe(true)
+      expect(setRowFills(editor.view, [{ el: row, targetPx: 120, extraPx: 40 }])).toBe(false)
+      expect(setRowFills(editor.view, [{ el: row, targetPx: 130, extraPx: 50 }])).toBe(true)
+      expect(setRowFills(editor.view, [])).toBe(true)
+      expect(setRowFills(editor.view, [])).toBe(false)
+    } finally {
+      editor.destroy()
+    }
   })
 })
 
@@ -1072,9 +1141,9 @@ describe('page-break-lead margin drop', () => {
     join(dirname(fileURLToPath(import.meta.url)), '../src/renderer/styles.css'),
     'utf8',
   )
-  it('is display-only: the measuring pass still sees the declared space-before', () => {
+  it('preserves declared space-before in natural measurement and HTML export', () => {
     expect(css).toMatch(
-      /\.page-break-lead:not\(\.measuring-natural \*\)\s*\{\s*margin-top: 0 !important;/,
+      /\.page-break-lead:not\(\.measuring-natural, \.measuring-natural \*, \.exporting-html \*\)\s*\{\s*margin-top: 0 !important;/,
     )
     expect(css).not.toMatch(/\n\.page-break-lead\s*\{/)
   })

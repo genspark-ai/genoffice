@@ -24,16 +24,12 @@ test.describe('sheets: tiled paste of formulas survives save', () => {
     })
     try {
       const { app, page } = launched
-      await app.evaluate(({ app: electronApp }, dir) => {
-        electronApp.setPath('documents', dir)
-      }, scratch)
-      const saveDir = join(scratch, 'GenOffice')
       // the workbook has no file yet: Save answers the Save As picker (genoffice#1036)
       await app.evaluate(
         ({ dialog }, target) => {
           dialog.showSaveDialog = async () => ({ canceled: false, filePath: target })
         },
-        join(saveDir, 'pasted.xlsx'),
+        join(scratch, 'pasted.xlsx'),
       )
 
       await expect(page.locator('.quick-card').nth(1)).toContainText('AI Sheets')
@@ -75,7 +71,7 @@ test.describe('sheets: tiled paste of formulas survives save', () => {
         await sheet.getRange(0, 0, 1, 3).setValues([[10, 'hi', '=A1&"-x"']])
         sheet.getRange(0, 0, 1, 3).activate()
       })
-      await sheets.keyboard.press('Control+c')
+      await sheets.keyboard.press('ControlOrMeta+c')
       await sheets.waitForTimeout(300)
 
       // tile-paste into A2:C3 — row 3's formula cell becomes an si follower
@@ -96,7 +92,7 @@ test.describe('sheets: tiled paste of formulas survives save', () => {
         }
         debug.univerAPI.getActiveWorkbook().getActiveSheet().getRange(1, 0, 2, 3).activate()
       })
-      await sheets.keyboard.press('Control+v')
+      await sheets.keyboard.press('ControlOrMeta+v')
       await sheets.waitForTimeout(800)
 
       await app.evaluate(({ webContents }) => {
@@ -105,10 +101,10 @@ test.describe('sheets: tiled paste of formulas survives save', () => {
       })
 
       await expect(async () => {
-        const files = (await readdir(saveDir)).filter((f) => f.endsWith('.xlsx'))
+        const files = (await readdir(scratch)).filter((f) => f.endsWith('.xlsx'))
         expect(files).toHaveLength(1)
         const xml = execSync(
-          `unzip -p "${join(saveDir, files[0])}" xl/worksheets/sheet1.xml`,
+          `unzip -p "${join(scratch, files[0])}" xl/worksheets/sheet1.xml`,
         ).toString()
         // both pasted repetitions keep values and a row-shifted formula
         expect(xml).toContain('<c r="A2" s="1"><v>10</v></c>')

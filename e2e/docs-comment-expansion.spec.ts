@@ -157,9 +157,11 @@ for (const kind of ['reply', 'edit'] as const) {
         )
         await input.fill('Retain focus without moving the document')
         const previous = await page.locator('.editor-scroll').evaluate((el) => el.scrollTop)
-        const oldInput = (await input.elementHandle())!
+        const bounds = await page.locator('.editor-scroll').boundingBox()
         await page.setViewportSize({ width: 1450, height: 1000 })
-        await expect.poll(() => oldInput.evaluate((el) => el.isConnected)).toBe(false)
+        await expect
+          .poll(async () => (await page.locator('.editor-scroll').boundingBox())?.width)
+          .toBeLessThan(bounds!.width)
         await expect(input).toBeFocused()
         await expect(input).toHaveValue('Retain focus without moving the document')
         await expect

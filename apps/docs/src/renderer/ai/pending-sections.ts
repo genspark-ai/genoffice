@@ -3,19 +3,23 @@ import type { Editor } from '@tiptap/core'
 import type { Node as PmDocNode } from '@tiptap/pm/model'
 import type { SectionInfo } from '@genoffice/docx-engine'
 import { markDocSeen } from './tools'
+import { documentSectionPositions } from '../pagination-sections'
 
 /**
- * Section owning a top-level block. Blocks are mapped by the docxIndex of the
- * nearest original block at or before them; a section-break paragraph inserted
- * this session (`pendingBreak`, its sectPr in a generated paragraph's genXml)
- * ends its section, so blocks after it belong to the following one.
+ * Section owning a top-level block in the current model. Older unsaved
+ * breaks without a pending identity are resolved by their generated XML.
  */
 export function sectionIndexAtBlock(
   pmDoc: PmDocNode,
   sections: SectionInfo[],
   topIndex: number,
 ): number {
-  if (sections.length === 0) return 0
+  if (sections.length < 2 || pmDoc.childCount === 0) return 0
+  if (sections.every((section) => !section.pendingBreak || section.pendingBreakId)) {
+    const index = Math.max(0, Math.min(topIndex, pmDoc.childCount - 1))
+    const pos = pmDoc.resolve(0).posAtIndex(index, 0)
+    return documentSectionPositions(pmDoc, sections).get(pos) ?? 0
+  }
   const ownId =
     topIndex >= 0 && topIndex < pmDoc.childCount
       ? pmDoc.child(topIndex).attrs.pendingSectionId

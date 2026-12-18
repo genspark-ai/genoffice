@@ -106,7 +106,7 @@ test.describe('docs layout breaks menu', () => {
       await page.keyboard.press('End')
       await openBreaks()
       await menuItem('Column').click()
-      await expect(page.locator('.doc-page br.doc-col-br')).toHaveCount(1)
+      await expect(para('Beta').locator('br.doc-col-br')).toHaveCount(1)
 
       await para('Gamma').click()
       await page.keyboard.press('End')
@@ -184,11 +184,21 @@ test.describe('docs layout breaks menu', () => {
       const remove = page.locator('.cover-gallery-remove')
       await expect(remove).toBeDisabled()
       await page.locator('.cover-card').first().click()
+      const scroller = page.locator('.editor-scroll')
+      await scroller.evaluate((element) => {
+        element.scrollTop = 0
+      })
       await expect(page.locator('.doc-page p').first()).not.toHaveText(/Alpha/)
 
       await coverButton.click()
       await expect(remove).toBeEnabled()
       await remove.click()
+      await coverButton.click()
+      await expect(remove).toBeDisabled()
+      await coverButton.click()
+      await scroller.evaluate((element) => {
+        element.scrollTop = 0
+      })
       await expect(page.locator('.doc-page p').first()).toHaveText(/Alpha/)
       await expect(page.locator('.doc-page br.doc-col-br')).toHaveCount(1)
     } finally {

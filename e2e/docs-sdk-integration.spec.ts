@@ -8,7 +8,10 @@ import { mkdtemp, readFile, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, extname, join, resolve, sep } from 'node:path'
 import JSZip from 'jszip'
+import { PDFDocument } from 'pdf-lib'
 import { createRequire } from 'node:module'
+import { buildDocx } from '../packages/docx-engine/tests/helpers/build-docx'
+import { generateTocFieldXml } from '../packages/docx-engine/src/generate'
 import type { PdfiumModule } from '../packages/pdf2docx/src'
 import type { DocsEditorHandle } from '../apps/docs/src/renderer/embedded'
 import type { DocsFileMenuAction } from '../apps/docs/src/renderer/sdk/file-menu'
@@ -36,6 +39,13 @@ type FixtureWindow = Window & {
     agentActions: DocsEditorAction[]
     documentStates: boolean[]
     saveKinds: boolean[]
+    output: {
+      selections: string[]
+      requests: { format: string; target?: string; data: number[] }[]
+      finishSelect(target: string | null): void
+      finishOutput(): void
+      pdf: number[]
+    }
     closeState?: { autoSave: boolean }
   }
 }
@@ -120,8 +130,7 @@ test('the real Qt public SDK preserves DOCX resources and identical printed cont
   expect(decorated).toEqual(clean)
 })
 
-test('a browser host owns pathless storage while native inspection and advisory annotations keep their semantics', async () => {
-  test.setTimeout(120_000)
+async function startSdkFixture() {
   const root = resolve(__dirname, '../apps/docs/out/embedded')
   const server = createServer(async (request, response) => {
     const path = new URL(request.url ?? '/', 'http://localhost').pathname
@@ -146,6 +155,23 @@ test('a browser host owns pathless storage while native inspection and advisory 
           return async(...args)=>{if(name.startsWith('saveDocx'))window.fixture.fallback.push(name);return defaults[name];};
         }});
         const host=createExternalDocsHost('${sdkHostIsElectron ? 'electron' : 'browser'}',services,{submit:async action=>{window.fixture.agentActions.push(action);}});
+        if (location.search.includes('output')) {
+          const output=window.fixture.output={selections:[],requests:[],pdf:[]};
+          host.output={
+            select: ({format})=>{
+              output.selections.push(format);
+              return new Promise(resolve=>{output.finishSelect=resolve;});
+            },
+            run: async (request, report)=>{
+              const {format,target,document}=request;
+              output.requests.push({format,target,data:Array.from(new Uint8Array(document))});
+              report({stage:'render',completed:1,total:3});
+              await new Promise(resolve=>{output.finishOutput=resolve;});
+              return target ? {ok:true,path:'host://fixture/' + target,pages:3}
+                : {ok:true,preview:Uint8Array.from(output.pdf)};
+            }
+          };
+        }
         const doc=()=>({id:'browser:object',name:'Browser.docx',readOnly:window.fixture.readonly,
           ...(window.fixture.saved.length?{data:Uint8Array.from(window.fixture.saved).buffer}:{})});
         host.documents={autoSave:{enabled:true,intervalMs:600000,onBlur:true},initialDocument:async()=>location.search.includes('empty')?null:doc(),
@@ -187,10 +213,12 @@ test('a browser host owns pathless storage while native inspection and advisory 
       response.setHeader(
         'content-type',
         (
-          { '.js': 'text/javascript', '.css': 'text/css', '.woff2': 'font/woff2' } as Record<
-            string,
-            string
-          >
+          {
+            '.js': 'text/javascript',
+            '.mjs': 'text/javascript',
+            '.css': 'text/css',
+            '.woff2': 'font/woff2',
+          } as Record<string, string>
         )[extname(file)] ?? 'application/octet-stream',
       )
       response.end(await readFile(file))
@@ -201,6 +229,703 @@ test('a browser host owns pathless storage while native inspection and advisory 
   await new Promise<void>((done) => server.listen(0, '127.0.0.1', done))
   const address = server.address()
   if (!address || typeof address === 'string') throw new Error('No browser fixture port')
+  return { server, address }
+}
+
+test('the SDK File menu uses the embedding host for output and preserves the captured revision', async () => {
+  test.setTimeout(60000)
+  const { server, address } = await startSdkFixture()
+  let host: SdkTestHost | undefined
+  try {
+    host = await launchSdkTestHost()
+    const page = await host.newPage()
+    await page.goto(`http://127.0.0.1:${address.port}/?output`)
+    await page.waitForFunction(() => (window as unknown as FixtureWindow).sdkReady)
+    const pdf = await PDFDocument.create()
+    pdf.addPage().drawText('Fictional conversion preview')
+    const body = page.locator('.ProseMirror').first()
+    await body.click()
+    await page.keyboard.insertText('Fictional storage export')
+    const commands = [
+      'previewPdf',
+      'exportPdf',
+      'exportImages',
+      'exportMarkdown',
+      'exportHtml',
+    ] as const
+    await page.evaluate(
+      ({ commands, pdf }) => {
+        const { editor, fixture } = window as unknown as FixtureWindow
+        fixture.output.pdf = pdf
+        editor.ui.fileMenu.set({
+          documentToken: editor.documents.state()!.documentToken,
+          items: commands.map((command) => ({
+            type: 'command',
+            id: command,
+            command,
+            label: command,
+          })),
+        })
+      },
+      { commands, pdf: Array.from(await pdf.save()) },
+    )
+    const activate = async (command: (typeof commands)[number]) => {
+      await page.getByRole('button', { name: 'File', exact: true }).click()
+      await page.getByRole('menuitem', { name: command }).click()
+    }
+    const requests = () =>
+      page.evaluate(() => (window as unknown as FixtureWindow).fixture.output.requests)
+    const selections = () =>
+      page.evaluate(() => (window as unknown as FixtureWindow).fixture.output.selections)
+    const pick = (target: string | null) =>
+      page.evaluate(
+        (target) => (window as unknown as FixtureWindow).fixture.output.finishSelect(target),
+        target,
+      )
+    const finish = () =>
+      page.evaluate(() => (window as unknown as FixtureWindow).fixture.output.finishOutput())
+    const progress = page.locator('.doc-output-progress progress')
+    const preview = page.locator('.doc-output-preview[open]')
+    await activate('previewPdf')
+    await expect(progress).toHaveAttribute('max', '3')
+    expect(await selections()).toEqual([])
+    await finish()
+    await expect(preview.locator('canvas')).toBeVisible()
+    await preview.getByRole('button', { name: 'Close' }).click()
+    await activate('exportPdf')
+    await expect.poll(async () => (await selections()).length).toBe(1)
+    await pick(null)
+    expect(await requests()).toHaveLength(1)
+    await expect(progress).toHaveCount(0)
+    for (const [index, format] of ['pdf', 'images', 'md', 'html'].entries()) {
+      await activate(commands[index + 1])
+      await expect.poll(async () => (await selections()).at(-1)).toBe(format)
+      await expect(progress).toHaveCount(0)
+      const target = `selected-${format}`
+      await pick(target)
+      await expect(progress).toHaveAttribute('value', '1')
+      await expect(preview).toHaveCount(0)
+      const request = (await requests()).at(-1)!
+      expect(request).toMatchObject({ format, target })
+      const file = await JSZip.loadAsync(Uint8Array.from(request.data))
+      const xml = await file.file('word/document.xml')!.async('string')
+      expect(xml).toContain('Fictional storage export')
+      if (index === 0) {
+        await body.click()
+        await page.keyboard.insertText(' later edit')
+        expect(xml).not.toContain('later edit')
+      } else {
+        expect(xml).toContain('later edit')
+      }
+      await finish()
+      await expect(progress).toHaveCount(0)
+      await expect(page.getByText(`host://fixture/${target}`, { exact: false })).toBeVisible()
+    }
+    expect(await selections()).toEqual(['pdf', 'pdf', 'images', 'md', 'html'])
+  } finally {
+    await host?.close()
+    await new Promise<void>((resolve) => server.close(() => resolve()))
+  }
+})
+
+test('resizing a centered cell preserves the paper and both running margins', async () => {
+  const paragraph = (text: string) => `<w:p><w:r><w:t>${text}</w:t></w:r></w:p>`
+  // The narrower section has its own paper origin and running margins.
+  const cover =
+    '<w:p><w:pPr><w:sectPr><w:pgSz w:w="15840" w:h="8640"/><w:pgMar w:top="1008" w:bottom="1008" w:left="1008" w:right="1008"/></w:sectPr></w:pPr><w:r><w:t>Cover</w:t></w:r></w:p>'
+  const bytes = await buildDocx({
+    headerXml: paragraph('Running header'),
+    footerXml: paragraph('Running footer'),
+    sectPrXml:
+      '<w:sectPr><w:pgSz w:w="11520" w:h="8640"/><w:pgMar w:top="1008" w:bottom="1008" w:left="1008" w:right="1008" w:header="480" w:footer="480"/></w:sectPr>',
+    bodyXml: `${cover}<w:tbl><w:tblPr><w:tblW w:type="dxa" w:w="4896"/><w:jc w:val="center"/><w:tblLayout w:type="fixed"/></w:tblPr><w:tblGrid><w:gridCol w:w="4896"/></w:tblGrid><w:tr><w:tc><w:tcPr><w:tcW w:type="dxa" w:w="4896"/></w:tcPr>${Array.from({ length: 38 }, (_, i) => paragraph('Measured line ' + i)).join('')}</w:tc></w:tr></w:tbl>`,
+  })
+  const { server, address } = await startSdkFixture()
+  let host: SdkTestHost | undefined
+  try {
+    host = await launchSdkTestHost()
+    const page = await host.newPage({ viewport: { width: 1280, height: 900 } })
+    await page.goto(`http://127.0.0.1:${address.port}/?empty`)
+    await page.waitForFunction(() => (window as unknown as FixtureWindow).sdkReady)
+    expect(
+      await page.evaluate((data) => {
+        const { editor, fixture } = window as unknown as FixtureWindow
+        fixture.saved = data
+        return editor.documents.open()
+      }, Array.from(bytes)),
+    ).toBe(true)
+    const viewport = page.locator('[data-model-viewport]')
+    await expect(viewport).toHaveAttribute('aria-busy', 'false')
+    const cell = viewport.locator('table.doc-table td').first()
+    await cell
+      .locator('p')
+      .first()
+      .evaluate((p) => p.scrollIntoView({ block: 'center' }))
+    const paper = viewport
+      .locator(':scope > div > div')
+      .filter({ has: page.locator('table.doc-table td') })
+      .first()
+    const strips = paper.locator('.page-gap-hf')
+    await expect(strips).toHaveCount(2)
+    const read = () =>
+      paper.evaluate((el) => {
+        const rect = el.getBoundingClientRect()
+        return [
+          rect.width,
+          ...Array.from(
+            el.querySelectorAll('.page-gap-hf'),
+            (strip) => strip.getBoundingClientRect().left - rect.left,
+          ),
+        ]
+      })
+    const before = await read()
+    expect(before[0]).toBeCloseTo(11520 / 15, 0)
+    for (const x of before.slice(1)) expect(x).toBeCloseTo(1008 / 15, 0)
+    const rect = (await cell.boundingBox())!
+    const x = rect.x + rect.width - 1
+    const y = rect.y + 8
+    await page.mouse.move(x, y)
+    await page.mouse.down()
+    await page.mouse.move(x - 48, y, { steps: 4 })
+    await expect(page.locator('.doc-drag-guide')).toBeVisible()
+    expect(await read()).toEqual(before)
+    const release = await paper.evaluateHandle((pageElement, expected) => {
+      const samples = new Promise<number[]>((done) => {
+        window.addEventListener(
+          'mouseup',
+          () => {
+            const samples: number[] = []
+            const sample = () => {
+              const paper = pageElement.getBoundingClientRect()
+              const strips = Array.from(pageElement.querySelectorAll('.page-gap-hf'))
+              samples.push(
+                strips.length === 2
+                  ? Math.max(
+                      Math.abs(paper.width - expected[0]),
+                      ...strips.map((strip, i) =>
+                        Math.abs(strip.getBoundingClientRect().left - paper.left - expected[i + 1]),
+                      ),
+                    )
+                  : Infinity,
+              )
+              if (samples.length === 12) done(samples)
+              else requestAnimationFrame(sample)
+            }
+            requestAnimationFrame(sample)
+          },
+          { once: true, capture: true },
+        )
+      })
+      return { samples }
+    }, before)
+    await page.mouse.up()
+    const samples = await release.evaluate((x) => x.samples)
+    expect(Math.max(...samples)).toBeLessThan(1)
+    await release.dispose()
+    await expect.poll(async () => (await cell.boundingBox())!.width).toBeLessThan(rect.width - 32)
+    expect(await read()).toEqual(before)
+  } finally {
+    await host?.close()
+    await new Promise<void>((done, reject) =>
+      server.close((error) => (error ? reject(error) : done())),
+    )
+  }
+})
+
+test('column resizing reflows merged text while the cross-page gutter and running margins stay on paper', async () => {
+  const p = (text: string) => `<w:p><w:r><w:t>${text}</w:t></w:r></w:p>`
+  const cell = (body: string, merge = '') =>
+    `<w:tc><w:tcPr><w:tcW w:w="3200" w:type="dxa"/>${merge}</w:tcPr>${body}</w:tc>`
+  const lines = Array.from({ length: 20 }, (_, i) => p('Continued line ' + i)).join('')
+  // The wide cover gives the narrower table section an independent physical sheet per page.
+  const cover =
+    '<w:p><w:pPr><w:sectPr><w:pgSz w:w="14400" w:h="7200"/></w:sectPr></w:pPr><w:r><w:t>Cover</w:t></w:r></w:p>'
+  const bytes = await buildDocx({
+    headerXml: p('Running header'),
+    footerXml: p('Running footer'),
+    sectPrXml:
+      '<w:sectPr><w:pgSz w:w="9000" w:h="7200"/><w:pgMar w:top="900" w:bottom="900" w:left="900" w:right="900" w:header="400" w:footer="400"/></w:sectPr>',
+    bodyXml:
+      cover +
+      '<w:tbl><w:tblPr><w:tblW w:w="6400" w:type="dxa"/><w:tblLayout w:type="fixed"/></w:tblPr><w:tblGrid><w:gridCol w:w="3200"/><w:gridCol w:w="3200"/></w:tblGrid>' +
+      `<w:tr>${cell(p('Wrapped words '.repeat(12)), '<w:vMerge w:val="restart"/>')}${cell(p('First'))}</w:tr>` +
+      `<w:tr>${cell('<w:p/>', '<w:vMerge/>')}${cell(p('Second'))}</w:tr>` +
+      `<w:tr>${cell(lines)}${cell(lines)}</w:tr></w:tbl>`,
+  })
+  const { server, address } = await startSdkFixture()
+  let host: SdkTestHost | undefined
+  try {
+    host = await launchSdkTestHost()
+    const page = await host.newPage({ viewport: { width: 1280, height: 2400 } })
+    await page.goto(`http://127.0.0.1:${address.port}/?empty`)
+    await page.waitForFunction(() => (window as unknown as FixtureWindow).sdkReady)
+    expect(
+      await page.evaluate((data) => {
+        const { editor, fixture } = window as unknown as FixtureWindow
+        fixture.saved = data
+        return editor.documents.open()
+      }, Array.from(bytes)),
+    ).toBe(true)
+    const surface = page.locator('[data-model-viewport]')
+    await expect(surface).toHaveAttribute('aria-busy', 'false')
+    const merged = surface.locator('table.doc-table td[rowspan="2"]').first()
+    await expect(merged).toBeAttached()
+    const geometry = () =>
+      surface.evaluate((root) => {
+        const mounted = Array.from(root.querySelectorAll<HTMLDivElement>(':scope > div > div'))
+        const papers = mounted
+          .flatMap((page) => {
+            const table = page.querySelector<HTMLTableElement>('table.doc-table')
+            const row = Array.from(table?.rows ?? []).find((row) =>
+              row.textContent?.includes('Continued line 0'),
+            )
+            const header = page.querySelector<HTMLElement>('[data-hf-kind="header"]')
+            const footer = page.querySelector<HTMLElement>('[data-hf-kind="footer"]')
+            const clip = row?.closest<HTMLDivElement>('[style*="clip-path:"]')
+            if (!row || !header || !footer || !clip) return []
+            const p = page.getBoundingClientRect()
+            const offsets = (clip.style.clipPath.match(/-?[\d.]+px/g) ?? []).map(parseFloat)
+            const scale = p.width / page.offsetWidth
+            const lo = p.top + offsets[0] * scale
+            const hi = p.bottom - (offsets[2] ?? offsets[0]) * scale
+            const lines = Array.from(
+              row.cells,
+              (cell) =>
+                [...cell.querySelectorAll(':scope > p')].filter((p) => {
+                  const range = document.createRange()
+                  range.selectNodeContents(p)
+                  return [...range.getClientRects()].some((line) => {
+                    const y = line.top + line.height / 2
+                    const x = line.left + line.width / 2
+                    return (
+                      line.width > 0 &&
+                      y >= lo &&
+                      y < hi &&
+                      p.contains(document.elementFromPoint(x, y))
+                    )
+                  })
+                }).length,
+            )
+            return [
+              {
+                index: Number(header.dataset.hfPageIdx),
+                lines,
+                sheet: p.top,
+                footer: footer.getBoundingClientRect().bottom - p.bottom,
+                header: header.getBoundingClientRect().top - p.top,
+                clipBefore: lo - p.top,
+                clipAfter: p.bottom - hi,
+              },
+            ]
+          })
+          .filter((p) => p.lines.some((n) => n > 0))
+          .sort((a, b) => a.index - b.index)
+        return papers
+      })
+    const measureCell = () =>
+      merged.evaluate((td) => {
+        const rect = td.getBoundingClientRect()
+        return {
+          x: rect.right - 1,
+          y: rect.top + 9,
+          width: rect.width,
+          textHeight: td.querySelector('p')!.getBoundingClientRect().height,
+        }
+      })
+    const cell = await measureCell()
+    await expect.poll(async () => (await geometry()).length).toBeGreaterThanOrEqual(2)
+    const before = await geometry()
+    const aligned = async () => {
+      const now = await geometry()
+      expect(now).toHaveLength(before.length)
+      expect(now[1].sheet - now[0].sheet).toBeCloseTo(before[1].sheet - before[0].sheet, 0)
+      for (const p of now) {
+        expect(p.header).toBeCloseTo(400 / 15, 0)
+        expect(p.footer).toBeCloseTo(-400 / 15, 0)
+        for (const n of p.lines) expect(n).toBeGreaterThan(0)
+      }
+      for (let col = 0; col < 2; col++)
+        expect(now.reduce((total, p) => total + (p.lines[col] ?? 0), 0)).toBe(20)
+      return now[0].lines[0]
+    }
+    const guide = page.locator('.doc-drag-guide[data-kind="column"]')
+    for (const cancel of [true, false]) {
+      const { x, y } = await measureCell()
+      await page.mouse.move(x - 9, y)
+      await page.mouse.move(x, y)
+      await page.mouse.down()
+      await page.mouse.move(x - 60, y, { steps: 4 })
+      await expect(guide).toBeVisible()
+      await expect(guide).toHaveCSS('border-left-style', 'dashed')
+      expect(Math.abs((await guide.boundingBox())!.x - (x - 60))).toBeLessThan(1.5)
+      expect(await measureCell()).toMatchObject({ width: cell.width, textHeight: cell.textHeight })
+      expect(await aligned()).toBe(before[0].lines[0])
+      if (cancel) await page.keyboard.press('Escape')
+      await page.mouse.up()
+      await expect(guide).toHaveCount(0)
+      if (cancel) {
+        expect(await measureCell()).toMatchObject({
+          width: cell.width,
+          textHeight: cell.textHeight,
+        })
+        expect(await aligned()).toBe(before[0].lines[0])
+        continue
+      }
+
+      await expect.poll(async () => (await measureCell()).width).toBeLessThan(cell.width - 50)
+      const resized = await measureCell()
+      expect(resized.textHeight).toBeGreaterThan(cell.textHeight + 10)
+      expect(await aligned()).toBeLessThan(before[0].lines[0])
+      await merged.locator('p').click()
+      await page.keyboard.press('ControlOrMeta+z')
+      await expect
+        .poll(async () => Math.abs((await measureCell()).width - cell.width))
+        .toBeLessThan(1)
+      await expect(aligned).toPass({ timeout: 5_000 })
+      await page.keyboard.press('ControlOrMeta+Shift+z')
+      await expect.poll(async () => (await measureCell()).width).toBeCloseTo(resized.width, 0)
+      await expect(aligned).toPass({ timeout: 5_000 })
+    }
+  } finally {
+    await host?.close()
+    await new Promise<void>((done, reject) =>
+      server.close((error) => (error ? reject(error) : done())),
+    )
+  }
+})
+
+test('refreshing a page-leading TOC field keeps every paper band in the same layout pass', async () => {
+  const title = 'Chapter'
+  const entries = Array.from({ length: 30 }, () => ({ level: 1, text: title, pageNo: 99 }))
+  const bytes = await buildDocx({
+    sectPrXml:
+      '<w:sectPr><w:pgSz w:w="10800" w:h="6000"/><w:pgMar w:top="720" w:bottom="720" w:left="720" w:right="720"/></w:sectPr>',
+    bodyXml:
+      '<w:p><w:r><w:t>Edit here</w:t></w:r></w:p>' +
+      generateTocFieldXml(entries).join('') +
+      `<w:p><w:pPr><w:pStyle w:val="Heading1"/><w:pageBreakBefore/></w:pPr><w:r><w:t>${title}</w:t></w:r></w:p>`,
+  })
+  const { server, address } = await startSdkFixture()
+  let host: SdkTestHost | undefined
+  try {
+    host = await launchSdkTestHost()
+    const page = await host.newPage()
+    await page.goto(`http://127.0.0.1:${address.port}/?empty`)
+    await page.waitForFunction(() => (window as unknown as FixtureWindow).sdkReady)
+    expect(
+      await page.evaluate((data) => {
+        const w = window as unknown as FixtureWindow
+        w.fixture.saved = data
+        return w.editor.documents.open()
+      }, Array.from(bytes)),
+    ).toBe(true)
+    const surface = page.locator('[data-model-viewport]')
+    await expect(surface).toHaveAttribute('aria-busy', 'false')
+    const editHere = surface.getByText('Edit here', { exact: true })
+    const firstPage = surface.locator('.doc-toc-page').first()
+    await expect(firstPage).toHaveText('99')
+    await editHere.click()
+    await page.keyboard.press(process.platform === 'darwin' ? 'Alt+Meta+g' : 'Control+g')
+    const goTo = page.locator('.find-panel')
+    await goTo.locator('.find-goto-input').fill('2')
+    const monitor = await surface.evaluateHandle((root) => {
+      const samples: Array<{ tops: number[]; status: string }> = []
+      const record = () => {
+        if (root.getAttribute('aria-busy') !== 'false') return
+        if (root.querySelector('.doc-toc-page')?.textContent === '99') return
+        samples.push({
+          tops: [...root.querySelectorAll<HTMLElement>(':scope > div > div:has(.doc-page)')].map(
+            (paper) => Number.parseFloat(paper.style.top),
+          ),
+          status: document.querySelector('.status-page')?.textContent ?? '',
+        })
+      }
+      const observer = new MutationObserver(record)
+      observer.observe(root, {
+        subtree: true,
+        attributes: true,
+        childList: true,
+        characterData: true,
+      })
+      return {
+        finish: () => {
+          record()
+          observer.disconnect()
+          return samples
+        },
+      }
+    })
+    await editHere.click()
+    await page.keyboard.press(process.platform === 'darwin' ? 'Meta+ArrowRight' : 'End')
+    await page.keyboard.press('Enter')
+    await expect(firstPage).not.toHaveText('99')
+    await expect(surface).toHaveAttribute('aria-busy', 'false')
+    const samples = await monitor.evaluate((m) => m.finish())
+    await monitor.dispose()
+    expect(samples.length).toBeGreaterThan(0)
+    for (const pass of samples) {
+      expect(pass.tops).toContain(0)
+      expect(pass.tops.every((top) => top >= 0 && Math.abs(top % 428) < 1)).toBe(true)
+      expect(pass.status).toMatch(/of [2-9]/)
+    }
+    await goTo.locator('.find-action-primary').click()
+    await expect(goTo.locator('.find-hint-miss')).toHaveCount(0)
+    await expect
+      .poll(() =>
+        page.evaluate(() => {
+          const selection = (
+            window as unknown as {
+              __aidocs: {
+                editor: {
+                  state: { selection: { node?: { attrs: { fieldDisplay?: { kind: string } } } } }
+                }
+              }
+            }
+          ).__aidocs.editor.state.selection
+          return selection.node?.attrs.fieldDisplay?.kind
+        }),
+      )
+      .toBe('tocLine')
+    const resolved = await firstPage.textContent()
+    const saved = await page.evaluate(async () => {
+      const w = window as unknown as FixtureWindow
+      if (!(await w.editor.documents.save())) throw Error('Save failed')
+      return w.fixture.saved
+    })
+    const archive = await JSZip.loadAsync(Uint8Array.from(saved))
+    const xml = await archive.file('word/document.xml')!.async('string')
+    expect(xml).not.toMatch(/<w:t[^>]*>99<\/w:t>/)
+    expect(xml).toContain(`>${resolved}</w:t>`)
+  } finally {
+    await host?.close()
+    await new Promise<void>((done, reject) =>
+      server.close((error) => (error ? reject(error) : done())),
+    )
+  }
+})
+
+test('a small drag on a continued row changes its document height by the mouse delta', async () => {
+  const paragraph = (text: string) => `<w:p><w:r><w:t>${text}</w:t></w:r></w:p>`
+  const cell = (text: string) =>
+    `<w:tc><w:tcPr><w:tcW w:type="dxa" w:w="3200"/></w:tcPr>${text}</w:tc>`
+  const lines = Array.from({ length: 26 }, (_, i) => paragraph('Line ' + i)).join('')
+  const bytes = await buildDocx({
+    headerXml: paragraph('Header'),
+    footerXml: paragraph('Footer'),
+    sectPrXml:
+      '<w:sectPr><w:pgSz w:w="9000" w:h="7200"/><w:pgMar w:top="900" w:bottom="900" w:left="900" w:right="900" w:header="400" w:footer="400"/></w:sectPr>',
+    bodyXml: `<w:tbl><w:tblPr><w:tblW w:type="dxa" w:w="6400"/><w:tblLayout w:type="fixed"/></w:tblPr><w:tblGrid><w:gridCol w:w="3200"/><w:gridCol w:w="3200"/></w:tblGrid><w:tr>${cell(lines)}${cell(lines)}</w:tr><w:tr>${cell(paragraph('After'))}${cell(paragraph('End'))}</w:tr></w:tbl>`,
+  })
+  const { server, address } = await startSdkFixture()
+  let host: SdkTestHost | undefined
+  try {
+    host = await launchSdkTestHost()
+    const page = await host.newPage({ viewport: { width: 1280, height: 900 } })
+    await page.goto(`http://127.0.0.1:${address.port}/?empty`)
+    await page.waitForFunction(() => (window as unknown as FixtureWindow).sdkReady)
+    expect(
+      await page.evaluate((data) => {
+        const { editor, fixture } = window as unknown as FixtureWindow
+        fixture.saved = data
+        return editor.documents.open()
+      }, Array.from(bytes)),
+    ).toBe(true)
+    const surface = page.locator('[data-model-viewport]')
+    await expect(surface).toHaveAttribute('aria-busy', 'false')
+    const scroller = page.locator('.editor-scroll')
+    const showTail = async () => {
+      await scroller.evaluate((el) => {
+        el.scrollTop = el.scrollHeight
+      })
+      const ending = surface.locator('tr').filter({ has: page.getByText('After', { exact: true }) })
+      await expect(ending.first()).toBeAttached()
+      await ending.evaluateAll((rows) => {
+        const last = rows.sort(
+          (a, b) => b.getBoundingClientRect().top - a.getBoundingClientRect().top,
+        )[0]
+        last?.scrollIntoView({ block: 'center' })
+      })
+    }
+    await showTail()
+    const rowAtPointer = () =>
+      surface.evaluate((root) => {
+        const viewport = root.closest('.editor-scroll')!.getBoundingClientRect()
+        for (const tr of root.querySelectorAll<HTMLTableRowElement>(
+          'table.doc-table tr:first-child',
+        )) {
+          const rect = tr.getBoundingClientRect()
+          const cell = tr.cells[0].getBoundingClientRect()
+          const x = cell.left + cell.width / 2
+          const y = rect.bottom - 1
+          if (y <= viewport.top || y >= viewport.bottom) continue
+          if (document.elementFromPoint(x, y)?.closest('tr') !== tr) continue
+          const scale = cell.width / tr.cells[0].offsetWidth
+          return {
+            x,
+            y,
+            height: rect.height,
+            bottom: rect.bottom,
+            scale,
+            body: rect.height / scale - Number(tr.dataset.splitExtra || 0),
+          }
+        }
+        return null
+      })
+    await expect.poll(rowAtPointer).not.toBeNull()
+    const before = (await rowAtPointer())!
+    const row = surface.locator('.table-border-row')
+    await page.mouse.move(before.x, before.y)
+    await expect(row).toHaveCount(1)
+    const draggedRow = (await row.elementHandle())!
+    await page.mouse.down()
+    await page.mouse.move(before.x, before.y + 8, { steps: 4 })
+    const guide = page.locator('.doc-drag-guide[data-kind="row"]')
+    await expect(guide).toHaveCSS('border-top-style', 'dashed')
+    expect(Math.abs((await guide.boundingBox())!.y - before.bottom - 8)).toBeLessThan(1.5)
+    expect(await draggedRow.evaluate((el) => el.getBoundingClientRect().height)).toBe(before.height)
+    await draggedRow.dispose()
+    await page.mouse.up()
+    await expect(guide).toHaveCount(0)
+    await expect(surface).toHaveAttribute('aria-busy', 'false')
+    const saved = await page.evaluate(async () => {
+      const { editor, fixture } = window as unknown as FixtureWindow
+      if (!(await editor.documents.save())) throw new Error('Save failed')
+      return fixture.saved
+    })
+    const archive = await JSZip.loadAsync(Uint8Array.from(saved))
+    const xml = await archive.file('word/document.xml')!.async('string')
+    const height = await page.evaluate((doc) => {
+      const attrs = new DOMParser()
+        .parseFromString(doc, 'application/xml')
+        .getElementsByTagNameNS('*', 'trHeight')[0]
+      return Number(attrs?.getAttributeNS(attrs.namespaceURI, 'val'))
+    }, xml)
+    expect(height).toBeGreaterThan(0)
+    expect(Math.abs(height / 15 - before.body - 8 / before.scale)).toBeLessThan(5)
+    await expect.poll(rowAtPointer).not.toBeNull()
+    const after = (await rowAtPointer())!.height
+    expect(
+      await page.evaluate(() => (window as unknown as FixtureWindow).editor.documents.open()),
+    ).toBe(true)
+    await expect(surface).toHaveAttribute('aria-busy', 'false')
+    await showTail()
+    await expect
+      .poll(async () => Math.abs(((await rowAtPointer())?.height ?? Infinity) - after))
+      .toBeLessThan(1.5)
+  } finally {
+    await host?.close()
+    await new Promise<void>((done, reject) =>
+      server.close((error) => (error ? reject(error) : done())),
+    )
+  }
+})
+
+test('a pathless SDK document paginates large content by default and preserves edits on reopen', async () => {
+  const pageCount = 12
+  // Hidden authored text crosses the lite threshold without adding visible pages.
+  const hidden = `<w:r><w:rPr><w:vanish/></w:rPr><w:t>${'x'.repeat(445_000)}</w:t></w:r>`
+  const bytes = await buildDocx({
+    bodyXml: Array.from(
+      { length: pageCount },
+      (_, i) =>
+        `<w:p>${i ? '<w:pPr><w:pageBreakBefore/></w:pPr>' : ''}<w:r><w:t>Sheet ${i + 1}</w:t></w:r>${i === 0 ? hidden : ''}</w:p>`,
+    ).join(''),
+  })
+  const { server, address } = await startSdkFixture()
+  let browser: SdkTestHost | undefined
+  try {
+    browser = await launchSdkTestHost()
+    const page = await browser.newPage({ viewport: { width: 1280, height: 720 } })
+    await page.goto(`http://127.0.0.1:${address.port}/?empty`)
+    await page.waitForFunction(() => (window as unknown as FixtureWindow).sdkReady)
+    expect(
+      await page.evaluate(async (bytes) => {
+        const { fixture, editor } = window as unknown as FixtureWindow
+        fixture.saved = bytes
+        return editor.documents.open()
+      }, Array.from(bytes)),
+    ).toBe(true)
+    const surface = page.locator('[data-model-viewport][aria-busy="false"]')
+    const bodies = surface.locator('.ProseMirror[contenteditable=true]')
+    await expect(page.locator('.status-page')).toHaveText(`Page 1 of ${pageCount}`)
+    await expect(bodies.first()).toContainText('Sheet 1')
+    expect(await bodies.count()).toBeLessThanOrEqual(3)
+
+    const scrollToEnd = () =>
+      page.locator('.editor-scroll').evaluate((el) => {
+        el.scrollTop = el.scrollHeight
+      })
+    const first = bodies.locator('p').filter({ hasText: /^Sheet 1(?:x|$)/ })
+    await first.click()
+    await page.keyboard.press('Control+End')
+    const last = bodies.getByText(`Sheet ${pageCount}`, { exact: true })
+    await expect(last).toBeInViewport()
+    await expect(
+      bodies.filter({ has: page.getByText(`Sheet ${pageCount}`, { exact: true }) }),
+    ).toBeFocused()
+    await page.keyboard.insertText(' edited')
+    const edited = `Sheet ${pageCount} edited`
+    await expect(bodies.getByText(edited, { exact: true })).toBeVisible()
+    await page.keyboard.press('Control+Home')
+    await expect(first).toBeInViewport()
+    await expect(bodies.filter({ hasText: 'Sheet 1' }).first()).toBeFocused()
+    await page.keyboard.insertText('start ')
+    await expect(bodies.locator('p').filter({ hasText: /^start Sheet 1(?:x|$)/ })).toBeVisible()
+    expect(
+      await page.evaluate(async () => {
+        const { editor, fixture } = window as unknown as FixtureWindow
+        await editor.documents.save()
+        return {
+          path: editor.documents.state()?.path,
+          saves: fixture.saveKinds,
+          opened: await editor.documents.open(),
+        }
+      }),
+    ).toEqual({ path: null, saves: [false], opened: true })
+    await expect(surface).toBeVisible()
+    await scrollToEnd()
+    await expect(bodies.getByText(edited, { exact: true })).toBeVisible()
+    expect(await bodies.count()).toBeLessThanOrEqual(3)
+
+    // A real page break at the beginning changes the measured extent. The
+    // one-shot scroll is issued before the new pagination is committed.
+    await page.locator('.editor-scroll').evaluate((el) => {
+      el.scrollTop = 0
+    })
+    const editedFirst = bodies.locator('p').filter({ hasText: /^start Sheet 1(?:x|$)/ })
+    await expect(editedFirst).toBeInViewport()
+    await editedFirst.click()
+    await page.keyboard.press('Home')
+    await page.keyboard.press('ControlOrMeta+Enter')
+    expect(
+      await page.locator('.editor-scroll').evaluate((el) => {
+        const busy = el.querySelector('[data-model-viewport]')?.getAttribute('aria-busy')
+        el.scrollTop = el.scrollHeight
+        return busy
+      }),
+    ).toBe('true')
+    await expect(page.locator('.status-page')).toHaveText(
+      `Page ${pageCount + 1} of ${pageCount + 1}`,
+    )
+    await expect(bodies.getByText(edited, { exact: true })).toBeVisible()
+    await expect
+      .poll(() =>
+        page
+          .locator('.editor-scroll')
+          .evaluate((el) => Math.abs(el.scrollHeight - el.clientHeight - el.scrollTop)),
+      )
+      .toBeLessThanOrEqual(2)
+  } finally {
+    await browser?.close()
+    await new Promise<void>((done, reject) =>
+      server.close((error) => (error ? reject(error) : done())),
+    )
+  }
+})
+
+test('a browser host owns pathless storage while native inspection and advisory annotations keep their semantics', async () => {
+  test.setTimeout(120_000)
+  const { server, address } = await startSdkFixture()
   let browser: SdkTestHost | undefined
   const errors: string[] = []
   try {

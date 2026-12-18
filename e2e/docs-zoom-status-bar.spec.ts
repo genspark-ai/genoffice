@@ -24,6 +24,14 @@ test('zoom 10–500, zoom dialog, page counter, view buttons and track changes',
 
     const zoomValue = editor.locator('.zoom-value')
     await expect(zoomValue).toHaveText('100%')
+    const textBox = () =>
+      docPage.evaluate((el) => {
+        const range = document.createRange()
+        range.selectNodeContents(el.querySelector('p')!)
+        const rect = range.getBoundingClientRect()
+        return { width: rect.width, height: rect.height }
+      })
+    const naturalText = await textBox()
     const width100 = (await docPage.boundingBox())!.width
     const widthRatio = async () => (await docPage.boundingBox())!.width / width100
 
@@ -35,6 +43,18 @@ test('zoom 10–500, zoom dialog, page counter, view buttons and track changes',
     await editor.keyboard.press('End')
     await expect(zoomValue).toHaveText('500%')
     await expect.poll(widthRatio, POLL).toBeGreaterThan(4.9)
+    await expect
+      .poll(() =>
+        editor.locator('.editor-scroll').evaluate((scroller) => {
+          scroller.scrollTop = scroller.scrollHeight
+          const paper = scroller.querySelector('.doc-zoom')!.getBoundingClientRect()
+          const bottom = scroller.getBoundingClientRect().top + scroller.clientHeight
+          return Math.abs(
+            bottom - paper.bottom - parseFloat(getComputedStyle(scroller).paddingBottom),
+          )
+        }),
+      )
+      .toBeLessThan(2)
     await expect(docPage).toContainText('Zoom range check.')
     await editor.keyboard.press('Home')
     await expect(zoomValue).toHaveText('10%')
@@ -74,6 +94,9 @@ test('zoom 10–500, zoom dialog, page counter, view buttons and track changes',
     await percent.fill('37')
     await percent.press('Enter')
     await expect(zoomValue).toHaveText('37%')
+    const paintedText = await textBox()
+    expect(Math.abs(paintedText.width / 0.37 - naturalText.width)).toBeLessThan(0.02)
+    expect(Math.abs(paintedText.height / 0.37 - naturalText.height)).toBeLessThan(0.02)
 
     // ---- View tab Zoom button opens the same dialog ----
     await editor.locator('.ribbon-tab', { hasText: /^View$/ }).click()

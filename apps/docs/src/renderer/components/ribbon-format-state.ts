@@ -275,7 +275,8 @@ export function computeFormatState(
       const colwidth = (cellNode?.attrs.colwidth as number[] | null) ?? null
       cellKey = rect.tableStart * 100000 + cellPos
       cellHeightTwips = (rowNode?.attrs.heightTwips as number | null) || null
-      cellWidthPx = colwidth?.[0] || null
+      cellWidthPx =
+        (rect.table.attrs.gridWidthsPx as number[] | null)?.[rect.left] ?? colwidth?.[0] ?? null
       cellVAlign = (cellNode?.attrs.vAlign as string | null) ?? null
       cellTextDirection = (cellNode?.attrs.textDirection as string | null) ?? null
       canSplitTable = splitTableAtSelection()(tableState)
@@ -338,15 +339,17 @@ export function computeFormatState(
           ? str(protAttrs.imageDataUrl)
           : null,
     imageWrap: inlinePic ? str(inlinePic.wrap) : box ? shapeWrapOf(box) : str(protAttrs.imageWrap),
-    imageAlign: str(protAttrs.imageAlign),
+    imageAlign: inlinePic
+      ? str(ed.state.selection.$from.parent.attrs.align)
+      : str(protAttrs.imageAlign),
     imageWidthPx: num(
       inlinePic ? inlinePic.widthPx : pictureBox ? box?.widthPx : protAttrs.imageWidthPx,
     ),
     imageHeightPx: num(
       inlinePic ? inlinePic.heightPx : pictureBox ? box?.heightPx : protAttrs.imageHeightPx,
     ),
-    imageFlipH: !!protAttrs.imageFlipH,
-    imageFlipV: !!protAttrs.imageFlipV,
+    imageFlipH: inlinePic ? !!inlinePic.flipH : !!protAttrs.imageFlipH,
+    imageFlipV: inlinePic ? !!inlinePic.flipV : !!protAttrs.imageFlipV,
     imageHasDocxIndex: protAttrs.docxIndex != null,
     imageKey: imageSelected ? ed.state.selection.from : null,
     textboxSelected: !!box && !pictureBox,

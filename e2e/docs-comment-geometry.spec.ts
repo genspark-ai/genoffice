@@ -1,6 +1,7 @@
 ﻿import { test, expect } from '@playwright/test'
 import { buildDocx } from '../packages/docx-engine/tests/helpers/build-docx'
 import { withCommentEditor } from './docs-comment-fixture'
+import { renderedDocsPageSelector } from './helpers'
 
 test('a popup connector remains visible through the card edge without reserving a column', async () => {
   test.setTimeout(120_000)
@@ -10,7 +11,9 @@ test('a popup connector remains visible through the card edge without reserving 
     await expect(page.locator('.comment-bubble')).toHaveCount(0)
     await page.locator('.comment-balloon[data-comment-id="1"]').click()
     await expect(page.locator('.comment-popup[data-comment-id="1"]')).toBeVisible()
-    await expect(page.locator('.page-wrap')).not.toHaveClass(/has-markup-area/)
+    await expect(page.locator('.editor-scroll .page-wrap:has(.doc-page)').first()).not.toHaveClass(
+      /has-markup-area/,
+    )
     const bounds = await page.locator('.comment-leader[data-comment-id="1"]').evaluate((el) => {
       const path = el as SVGPathElement
       const end = path.getPointAtLength(path.getTotalLength()).matrixTransform(path.getScreenCTM()!)
@@ -37,7 +40,7 @@ const comments =
     .join('') +
   '</w:comments>'
 
-async function mixedPages(): Promise<Buffer> {
+async function mixedPages(extraPages = 0): Promise<Buffer> {
   return Buffer.from(
     await buildDocx({
       bodyXml:
@@ -49,7 +52,12 @@ async function mixedPages(): Promise<Buffer> {
         ).join('') +
         '<w:p><w:pPr><w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1440" w:bottom="1440" w:left="1440" w:right="1440"/></w:sectPr></w:pPr><w:commentRangeStart w:id="3"/><w:r><w:t>Cross range begins</w:t></w:r></w:p>' +
         '<w:p><w:r><w:t>Cross range ends</w:t></w:r><w:commentRangeEnd w:id="3"/><w:r><w:commentReference w:id="3"/><w:t xml:space="preserve"> untouched suffix</w:t></w:r></w:p>' +
-        '<w:p><w:commentRangeStart w:id="2"/><w:r><w:t>wide target</w:t></w:r><w:commentRangeEnd w:id="2"/><w:r><w:commentReference w:id="2"/></w:r></w:p>',
+        '<w:p><w:commentRangeStart w:id="2"/><w:r><w:t>wide target</w:t></w:r><w:commentRangeEnd w:id="2"/><w:r><w:commentReference w:id="2"/></w:r></w:p>' +
+        Array.from(
+          { length: extraPages },
+          (_, i) =>
+            `<w:p><w:pPr><w:pageBreakBefore/></w:pPr><w:r><w:t>Field notes page ${i + 1}</w:t></w:r></w:p>`,
+        ).join(''),
       sectPrXml:
         '<w:sectPr><w:pgSz w:w="16838" w:h="11906" w:orient="landscape"/><w:pgMar w:top="1440" w:bottom="1440" w:left="1440" w:right="1440"/></w:sectPr>',
       extraRels:
@@ -66,13 +74,63 @@ async function mixedPages(): Promise<Buffer> {
   )
 }
 
+test('bounded review keeps comment anchors and drafts when a paper leaves the viewport', async () => {
+  await withCommentEditor(
+    await mixedPages(8),
+    async (page) => {
+      const body = page.locator('[data-model-viewport]')
+      await expect(body).toHaveAttribute('aria-busy', 'false')
+      const card = body.locator('.comment-bubble[data-comment-id="1"]')
+      const balloon = body.locator('.comment-balloon[data-comment-id="1"]')
+      await expect(card).toBeVisible()
+      const paper = async () =>
+        card.evaluate((el) => {
+          const frame = el.closest('.page-margin-annotations')!.parentElement!
+          return el.getBoundingClientRect().left - frame.getBoundingClientRect().right
+        })
+      expect(await paper()).toBeCloseTo(14, 0)
+      await balloon.click()
+      const input = card.getByRole('textbox', { name: 'Reply' })
+      await input.fill('Retain this draft across pages')
+      await input.blur()
+      const scroll = page.locator('.editor-scroll')
+      await scroll.evaluate((el) => {
+        el.scrollTop = el.scrollHeight
+      })
+      await expect(body.getByText('Field notes page 8', { exact: true })).toBeVisible()
+      await expect(card).toHaveCount(0)
+      await scroll.evaluate((el) => {
+        el.scrollTop = 0
+      })
+      await expect(input).toHaveValue('Retain this draft across pages')
+      expect(await paper()).toBeCloseTo(14, 0)
+    },
+    true,
+  )
+})
+
 test('comments follow real range endpoints and the width of their endpoint page', async () => {
   test.setTimeout(120_000)
   await withCommentEditor(await mixedPages(), async (page) => {
     await expect(page.locator('.comment-bubble')).toHaveCount(3)
-    await expect(page.locator('.page-sheet')).toHaveCount(2)
+    await expect(page.locator(renderedDocsPageSelector)).toHaveCount(2)
+    const showBothPapers = async () => {
+      await page.evaluate((papers) => {
+        const canvas = document.querySelector('[data-model-viewport]')
+        if (!canvas) return
+        const first = document.querySelector(papers)
+        const scroll = document.querySelector('.editor-scroll')
+        if (scroll && first)
+          scroll.scrollTop +=
+            first.getBoundingClientRect().bottom -
+            scroll.getBoundingClientRect().top -
+            scroll.clientHeight * 0.55
+      }, renderedDocsPageSelector)
+      await expect(page.locator('.comment-leader[data-comment-id="1"]')).toBeVisible()
+      await expect(page.locator('.comment-leader[data-comment-id="3"]')).toBeVisible()
+    }
     const geometry = () =>
-      page.evaluate(() => {
+      page.evaluate((papers) => {
         const rect = (el: Element) => {
           const r = el.getBoundingClientRect()
           return { left: r.left, right: r.right, top: r.top, bottom: r.bottom }
@@ -83,12 +141,12 @@ test('comments follow real range endpoints and the width of their endpoint page'
             rect(el),
           ]),
         )
-        const sheets = [...document.querySelectorAll('.page-sheet')].map(rect)
+        const sheets = [...document.querySelectorAll(papers)].map(rect)
         const span = [...document.querySelectorAll('.doc-comment')]
           .filter((el) => el.getAttribute('data-comment-ids') === '1')
           .at(-1)!
         const target = [...span.getClientRects()].at(-1)!
-        const path = document.querySelector<SVGPathElement>('.comment-leader')!
+        const path = document.querySelector<SVGPathElement>('.comment-leader[data-comment-id="1"]')!
         const point = path.getPointAtLength(0).matrixTransform(path.getScreenCTM()!)
         const paragraph = [...document.querySelectorAll('.ProseMirror p')].find((p) =>
           p.textContent?.includes('Cross range ends'),
@@ -105,7 +163,9 @@ test('comments follow real range endpoints and the width of their endpoint page'
           end = [...range.getClientRects()].at(-1)
           break
         }
-        const crossPath = document.querySelectorAll<SVGPathElement>('.comment-leader')[1]
+        const crossPath = document.querySelector<SVGPathElement>(
+          '.comment-leader[data-comment-id="3"]',
+        )!
         const crossPoint = crossPath.getPointAtLength(0).matrixTransform(crossPath.getScreenCTM()!)
         return {
           cards,
@@ -114,7 +174,7 @@ test('comments follow real range endpoints and the width of their endpoint page'
           point: { x: point.x, y: point.y },
           cross: { x: crossPoint.x, y: crossPoint.y, right: end!.right, bottom: end!.bottom },
         }
-      })
+      }, renderedDocsPageSelector)
     await expect
       .poll(async () => {
         const g = await geometry()
@@ -130,6 +190,7 @@ test('comments follow real range endpoints and the width of their endpoint page'
     expect(Math.abs(g.cross.x - g.cross.right)).toBeLessThan(1)
     expect(Math.abs(g.cross.y - (g.cross.bottom - 1))).toBeLessThan(1)
     await page.locator('.comment-bubble[data-comment-id="1"]').click()
+    await showBothPapers()
     await expect
       .poll(async () => {
         const next = await geometry()
@@ -156,6 +217,7 @@ test('comments follow real range endpoints and the width of their endpoint page'
         document.dispatchEvent(new Event('selectionchange'))
       }, where)
       await page.keyboard.type(where === 'before' ? 'Prefix ' : ' after')
+      await showBothPapers()
       await expect
         .poll(async () => {
           const next = await geometry()
@@ -167,6 +229,7 @@ test('comments follow real range endpoints and the width of their endpoint page'
     await slider.press('ArrowLeft')
     await slider.press('ArrowLeft')
     await expect(slider).toHaveValue('80')
+    await showBothPapers()
     await expect
       .poll(async () => {
         const next = await geometry()

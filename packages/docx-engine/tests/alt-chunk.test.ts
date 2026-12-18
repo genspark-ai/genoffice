@@ -155,6 +155,31 @@ describe('w:altChunk expansion', () => {
     expect(def?.abstractNumId).not.toBe(parsed.numbering.get('1')?.abstractNumId)
   })
 
+  it('resolves inherited table formatting against styles imported by a preceding chunk', async () => {
+    const table = (text: string) =>
+      '<w:tbl><w:tblPr><w:tblStyle w:val="Imported"/></w:tblPr>' +
+      '<w:tblGrid><w:gridCol w:w="4000"/></w:tblGrid>' +
+      `<w:tr><w:tc><w:p><w:r><w:t>${text}</w:t></w:r></w:p></w:tc></w:tr></w:tbl>`
+    setAltChunkHtmlConverter(() =>
+      buildDocx({
+        bodyXml: '<w:p><w:r><w:t>Imported content</w:t></w:r></w:p>',
+        extraStylesXml:
+          '<w:style w:type="table" w:styleId="Imported"><w:name w:val="Imported"/>' +
+          '<w:pPr><w:spacing w:before="240"/></w:pPr><w:rPr><w:b/></w:rPr></w:style>',
+      }),
+    )
+    const parsed = await parseDocx(
+      await buildDocx({
+        bodyXml: table('Before') + '<w:altChunk r:id="rIdChunk"/>' + table('After'),
+        extraRels: CHUNK_REL,
+        extraParts: [{ path: 'word/afchunk.htm', xml: HTML, contentType: 'text/html' }],
+      }),
+    )
+    const cells = parsed.blocks.flatMap((b) => b.table?.rows[0][0]?.richParas ?? [])
+    expect(cells.map((para) => para.effective?.spacing.before)).toEqual([0, 240])
+    expect(cells.map((para) => para.runs[0]?.effective?.bold)).toEqual([false, true])
+  })
+
   it('decodes an MHT chunk (quoted-printable, charset) before converting', async () => {
     installStubConverter()
     const mht =

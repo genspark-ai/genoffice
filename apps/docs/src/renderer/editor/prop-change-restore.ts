@@ -44,6 +44,11 @@ export function tblPrRestoreAttrs(oldXml: string): Record<string, unknown> {
   out.tblStyleId = attr(oldXml, 'w:tblStyle', 'w:val') ?? null
   const ind = Number(attr(oldXml, 'w:tblInd', 'w:w'))
   out.indentTwips = Number.isFinite(ind) && ind !== 0 ? ind : null
+  out.authoredIndentTwips = null
+  out.tblFloatXEdited = false
+  const floatX = Number(attr(oldXml, 'w:tblpPr', 'w:tblpX'))
+  out.tblFloatXTwips = Number.isFinite(floatX) ? floatX : null
+  out.tblFloatXSpec = attr(oldXml, 'w:tblpPr', 'w:tblpXSpec') ?? null
   const fill = attr(oldXml, 'w:shd', 'w:fill')
   out.tblFill = fill && fill !== 'auto' ? fill.toUpperCase() : null
   out.cellMar = cellMarginsOf(oldXml, 'w:tblCellMar')

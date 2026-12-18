@@ -2,6 +2,7 @@
 // one definition, in the package both carriers and both apps can reach
 export { REDACT_EL, REDACT_NS, REDACT_PREFIX } from '@genoffice/agent-core/redact-range'
 export * from './types'
+export { copiedInlineSdt, type InlineSdt } from './inline-sdt'
 export { displayCharSpacingTwips } from './parse-block-passes'
 export {
   deobfuscateOdttf,
@@ -11,7 +12,7 @@ export {
   sfntLineMetrics,
 } from './font-table'
 export { decodeEntities } from './parse-xml-text'
-export { patchDrawingShapes } from './drawing-edit'
+export { patchDrawingGroups, patchDrawingShapes } from './drawing-edit'
 export { sdtCheckboxGlyphs, sdtCheckboxIsChecked } from './checkbox-control'
 export {
   buildContentControlXml,

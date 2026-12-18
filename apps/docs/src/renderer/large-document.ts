@@ -1,4 +1,4 @@
-import type { Block, TableModel } from '@genoffice/docx-engine'
+import type { Block, ParsedDocFull, TableModel } from '@genoffice/docx-engine'
 
 /**
  * Opening tiers by document weight = blocks + characters / CHARS_PER_BLOCK.
@@ -33,8 +33,21 @@ export function openTierFor(weight: number): OpenTier {
   return 'normal'
 }
 
+const weightOf = (blocks: number, text: number) => blocks + Math.round(text / CHARS_PER_BLOCK)
+
 export function docWeight(blocks: Block[]): number {
-  return blocks.length + Math.round(docTextLength(blocks) / CHARS_PER_BLOCK)
+  return weightOf(blocks.length, docTextLength(blocks))
+}
+
+/** An early edit may begin only when every weight in the import's proved
+ * interval has the same admission as the authoritative model. */
+export function openingTier(parsed: ParsedDocFull): OpenTier | undefined {
+  const budget = parsed.extras.openingBudget
+  if (!budget) return
+  const prefixText = docTextLength(parsed.blocks)
+  const low = openTierFor(weightOf(budget.blocks, prefixText + budget.minTailText))
+  const high = openTierFor(weightOf(budget.blocks, prefixText + budget.maxTailText))
+  return low === high ? low : undefined
 }
 
 /** characters of body text: paragraph runs and table cell text (nested tables included) */

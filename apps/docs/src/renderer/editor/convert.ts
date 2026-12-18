@@ -1,3 +1,4 @@
+import { drawingGroupTranslations } from './drawing-group'
 // Modified for ForaOffice from GenOffice v0.12.852.
 import {
   mergePPrFormat,
@@ -27,6 +28,7 @@ import {
   patchDrawingExtent,
   patchTextboxSizes,
   patchShapeStyles,
+  patchDrawingGroups,
   patchDrawingShapes,
   type ShapeStylePatch,
   type TextboxSizePatch,
@@ -913,6 +915,25 @@ function blockToPmNode(
   options: PmDocOptions = {},
   followers: Block[] = [],
 ): PmNode {
+  const imageParagraph = block.imageParagraph
+    ? blockToPmNode(
+        { ...block, ...block.imageParagraph, imageParagraph: undefined },
+        rowCapTwips,
+        budget,
+        options,
+        followers,
+      )
+    : null
+  if (imageParagraph && !block.imageWrap) {
+    for (const child of imageParagraph.content ?? []) {
+      if (child.type === 'docInlineImage' && child.attrs) child.attrs.standaloneSource = true
+    }
+    return imageParagraph
+  }
+  const sourceImage =
+    imageParagraph?.type === 'docParagraph' && imageParagraph.content?.length === 1
+      ? imageParagraph.content[0]
+      : null
   if (block.altChunk && options.legacyTableIndent)
     options = { ...options, legacyTableIndent: false }
   const commentEndOffsets: Record<string, number> = {}
@@ -1066,6 +1087,15 @@ function blockToPmNode(
           imageWrap: block.imageWrap ?? null,
           imageLayoutEditable:
             block.type === 'image' && canPatchPictureLayoutXml(block.originalXml),
+          ...(sourceImage?.type === 'docInlineImage' && sourceImage.attrs?.bodyPicture
+            ? {
+                imageRunXml: sourceImage.attrs.xml,
+                imageRunProperties: sourceImage.attrs.rawRPr,
+                imageAltText: sourceImage.attrs.altText,
+                imageRunMarks: sourceImage.marks ?? null,
+                imageParagraphAttrs: imageParagraph?.attrs,
+              }
+            : {}),
           imageBand: block.imageBand ?? false,
           imageWrapDistTopEmu: block.imageWrapDistTopEmu ?? null,
           imageWrapDistBottomEmu: block.imageWrapDistBottomEmu ?? null,
@@ -1332,7 +1362,16 @@ export function tableModelToPmNode(
     sideRoom.roomTwips < FLOAT_SIDE_MIN_TWIPS &&
     !bandFloat &&
     !floatSideWordless(followers, sideRoom.roomTwips)
-  const tblFloatSuppressed = tblFloatSource !== null && (minHeightTwips > 12960 || floatNoSideRoom)
+  const position = model.floatPos
+  // A table whose wrap distances exclude the full column on both sides
+  // keeps its positioning while text flows before and after its block.
+  const fullColumnWrap =
+    (position?.vertAnchor ?? 'text') === 'text' &&
+    fitTwips != null &&
+    (position?.distanceTwips?.left ?? 0) >= fitTwips &&
+    (position?.distanceTwips?.right ?? 0) >= fitTwips
+  const tblFloatSuppressed =
+    tblFloatSource !== null && (minHeightTwips > 12960 || floatNoSideRoom || fullColumnWrap)
   const tblFloat = tblFloatSuppressed ? null : tblFloatSource
   const table: PmNode = {
     type: 'docTable',
@@ -1377,6 +1416,16 @@ export function tableModelToPmNode(
       // w:tblpPr supersedes w:tblInd: a float keeps only the legacy cell-margin hang
       indentTwips:
         tblFloat && !(legacyIndent && marginHungFloat(model)) ? null : (model.indentTwips ?? null),
+      legacyIndentOffset: legacyIndent
+        ? -(
+            legacyIndentTable({
+              ...sourceModel,
+              align: 'left',
+              floatSide: undefined,
+              indentTwips: 0,
+            }).indentTwips ?? 0
+          )
+        : 0,
       tblStyleId: model.tblStyleId ?? null,
       tblLook: model.tableLook ?? null,
       tblLookEdited: false,
@@ -1571,6 +1620,7 @@ export function tableStructureSignature(table: PmNode): string {
   return JSON.stringify({
     sourceTable: table.attrs?.sourceTable ?? null,
     widths: table.attrs?.colWidthsPct ?? null,
+    ...(table.attrs?.gridWidthsPx ? { gridWidthsPx: table.attrs.gridWidthsPx } : {}),
     widthPx: table.attrs?.widthPx ?? null,
     widthPct: table.attrs?.widthPct ?? null,
     autoFit: table.attrs?.tblAutoFit ?? null,
@@ -1586,6 +1636,10 @@ export function tableStructureSignature(table: PmNode): string {
     tblFloatVertAnchor: table.attrs?.tblFloatVertAnchor ?? null,
     tblFloatDistance: table.attrs?.tblFloatDistance ?? null,
     tblFloatEdited: table.attrs?.tblFloatEdited ?? false,
+    ...(table.attrs?.authoredIndentTwips != null
+      ? { indentTwips: table.attrs.authoredIndentTwips }
+      : {}),
+    ...(table.attrs?.tblFloatXEdited ? { tblFloatXEdited: true } : {}),
     tblLook: table.attrs?.tblLook ?? null,
     tblLookEdited: table.attrs?.tblLookEdited ?? false,
     tblCaption: table.attrs?.tblCaption ?? null,
@@ -2118,7 +2172,9 @@ export function pmTableToModel(table: PmNode): TableModel {
   let colWidthsPct = (table.attrs?.colWidthsPct as number[] | null) ?? undefined
   let colWidthsTwips: number[] | undefined
   const firstRow = table.content?.[0]?.content ?? []
-  const explicit = firstRow.flatMap((cell) => (cell.attrs?.colwidth as number[] | null) ?? [])
+  const explicit =
+    (table.attrs?.gridWidthsPx as number[] | null) ??
+    firstRow.flatMap((cell) => (cell.attrs?.colwidth as number[] | null) ?? [])
   if (explicit.length === maximumColumns && explicit.every((width) => width > 0)) {
     const total = explicit.reduce((sum, width) => sum + width, 0)
     colWidthsPct = explicit.map((width) => (width / total) * 100)
@@ -2199,6 +2255,10 @@ export function pmTableToModel(table: PmNode): TableModel {
     // explicit only when set ('left' = remove w:jc); null leaves the original
     // tblPr untouched so unmapped w:jc values (e.g. 'start') survive rebuilds
     ...(table.attrs?.tblAlign ? { align: table.attrs.tblAlign as TableModel['align'] } : {}),
+    ...(table.attrs?.authoredIndentTwips != null
+      ? { indentTwips: Number(table.attrs.authoredIndentTwips) }
+      : {}),
+    ...(table.attrs?.tblFloatXEdited ? { floatXTwips: Number(table.attrs.tblFloatXTwips) } : {}),
     ...(tablePropsEdited('tblAutoFitEdited')
       ? { autoFit: table.attrs?.tblAutoFit as NonNullable<TableModel['autoFit']> }
       : {}),
@@ -2251,6 +2311,10 @@ export function runsToInline(runs: Run[], commentEndOffsets?: Record<string, num
     runStart = commentEndOffsets && run.commentEndTextOffsets ? inlineSize() : 0
     const marks = runMarks(run)
     const atomMarks = marks.length > 0 ? { marks } : {}
+    if (run.emptySdtXml) {
+      nodes.push({ type: 'emptyInlineSdt', ...atomMarks, attrs: { xml: run.emptySdtXml } })
+      continue
+    }
     if (run.math) {
       nodes.push({
         type: 'docInlineMath',
@@ -2315,6 +2379,10 @@ export function runsToInline(runs: Run[], commentEndOffsets?: Record<string, num
           widthPx: run.image.widthPx ?? null,
           heightPx: run.image.heightPx ?? null,
           xml: run.image.xml,
+          ...(run.image.altText !== undefined ? { altText: run.image.altText } : {}),
+          ...(run.image.bodyEditable && canPatchPictureLayoutXml(run.image.xml)
+            ? { bodyPicture: true }
+            : {}),
           wrap: run.image.wrap ?? null,
           offsetXEmu: run.image.offsetXEmu ?? null,
           offsetYEmu: run.image.offsetYEmu ?? null,
@@ -2327,6 +2395,9 @@ export function runsToInline(runs: Run[], commentEndOffsets?: Record<string, num
           wrapDistLeftEmu: run.image.wrapDistLeftEmu ?? null,
           wrapDistRightEmu: run.image.wrapDistRightEmu ?? null,
           border: run.image.border ?? null,
+          ...(run.image.crop ? { crop: run.image.crop } : {}),
+          ...(run.image.fillRect ? { fillRect: run.image.fillRect } : {}),
+          ...(run.image.effects ? { effects: run.image.effects } : {}),
           lineCenterV: run.image.lineCenterV ?? false,
           rotDeg: run.image.rotDeg ?? null,
           flipH: run.image.flipH ?? false,
@@ -2384,6 +2455,9 @@ function styleXorValue(run: Run, key: 'bold' | 'italic'): boolean | null {
 function runMarks(run: Run): PmMark[] {
   const marks: PmMark[] = []
   const cs = run.effective?.cs ? run.effective : undefined
+  run.inlineSdt?.forEach((shell, depth) =>
+    marks.push({ type: 'inlineSdt', attrs: { shell, depth } }),
+  )
   if (run.bold) marks.push({ type: 'bold' })
   if (run.italic) marks.push({ type: 'italic' })
   if (run.underline) marks.push({ type: 'underline' })
@@ -2401,7 +2475,12 @@ function runMarks(run: Run): PmMark[] {
   if (run.refField !== undefined)
     marks.push({
       type: 'refField',
-      attrs: { name: run.refField, instr: run.refInstr ?? null, dirty: run.fldDirty === true },
+      attrs: {
+        name: run.refField,
+        instr: run.refInstr ?? null,
+        dirty: run.fldDirty === true,
+        resultGroup: run.fieldResultGroup ?? null,
+      },
     })
   if (run.sym) marks.push({ type: 'docSym', attrs: { font: run.sym.font, char: run.sym.char } })
   if (run.instrField !== undefined) {
@@ -2420,6 +2499,7 @@ function runMarks(run: Run): PmMark[] {
       attrs: {
         instr: run.instrField,
         beginXml: run.fldBeginXml ?? null,
+        resultGroup: run.fieldResultGroup ?? null,
         dirty: run.fldDirty === true,
         fieldId,
         fieldPart: run.zoteroFieldPart ?? null,
@@ -2945,16 +3025,6 @@ export function pmDocToSavePlan(inputDoc: PmNode, originalBlocks: Block[]): Save
         const textboxTexts = textboxParasPatch(node, original)
         const textboxSizes = textboxSizesPatch(node, original)
         const textboxStyles = textboxStylesPatch(node, original)
-        const drawingXml =
-          original.originalXml && node.attrs?.textboxes && original.textboxes
-            ? patchDrawingShapes(
-                original.originalXml,
-                original.textboxes,
-                node.attrs.textboxes as TextboxDisplay[],
-              )
-            : original.originalXml
-        const drawingChanged = drawingXml !== original.originalXml
-        const shapeWrapChanges = shapeWrapPatchOf(node, original)
         const textboxOffsetX =
           node.attrs?.imageOffsetXEmu != null ? Number(node.attrs.imageOffsetXEmu) : undefined
         const textboxOffsetY =
@@ -2965,6 +3035,29 @@ export function pmDocToSavePlan(inputDoc: PmNode, originalBlocks: Block[]): Save
           textboxOffsetY !== undefined &&
           (textboxOffsetX !== original.imageOffsetXEmu ||
             textboxOffsetY !== original.imageOffsetYEmu)
+        let drawingXml =
+          original.originalXml && node.attrs?.textboxes && original.textboxes
+            ? patchDrawingShapes(
+                original.originalXml,
+                original.textboxes,
+                (node.attrs.textboxes as TextboxDisplay[]).map((box, index) =>
+                  textboxPositionChanged &&
+                  original.textboxes?.length === 1 &&
+                  !box.drawingSource?.grouped
+                    ? {
+                        ...box,
+                        offsetXEmu: original.textboxes[index].offsetXEmu,
+                        offsetYEmu: original.textboxes[index].offsetYEmu,
+                      }
+                    : box,
+                ),
+              )
+            : original.originalXml
+        const groupMoves = drawingGroupTranslations(node.attrs ?? {})
+        if (drawingXml && original.textboxes && Object.keys(groupMoves).length)
+          drawingXml = patchDrawingGroups(drawingXml, original.textboxes, groupMoves)
+        const drawingChanged = drawingXml !== original.originalXml
+        const shapeWrapChanges = shapeWrapPatchOf(node, original)
         const fieldText = fieldTextPatch(node, original)
         const formulaTokens = formulaTokensPatch(node, original)
         // chart data edits live in the chart's own part; the body block stays original
@@ -2982,6 +3075,12 @@ export function pmDocToSavePlan(inputDoc: PmNode, originalBlocks: Block[]): Save
             chartDisplay.heightPx !== original.chartDisplay?.heightPx)
             ? { w: chartDisplay.widthPx, h: chartDisplay.heightPx }
             : null
+        const chartPosition = chartPlacementOf(node)
+        const chartMoved =
+          chartPosition &&
+          original.chartDisplay &&
+          (chartPosition.x !== original.imageOffsetXEmu ||
+            chartPosition.y !== original.imageOffsetYEmu)
         const imageReplace =
           original.type === 'image'
             ? (node.attrs?.imageReplace as { base64: string; mime: string } | null)
@@ -3090,14 +3189,26 @@ export function pmDocToSavePlan(inputDoc: PmNode, originalBlocks: Block[]): Save
                 : node.attrs?.imageZOrder != null
                   ? Number(node.attrs.imageZOrder)
                   : undefined
-            xml = applyImageWrap(
-              xml,
-              wrap,
-              { x: textboxOffsetX!, y: textboxOffsetY! },
-              undefined,
-              rank,
-            )
+            xml = /<wp:anchor[\s>]/.test(xml)
+              ? patchImageParagraphXml(xml, {
+                  posOffsetX: textboxOffsetX,
+                  posOffsetY: textboxOffsetY,
+                })
+              : applyImageWrap(
+                  xml,
+                  wrap,
+                  { x: textboxOffsetX!, y: textboxOffsetY! },
+                  undefined,
+                  rank,
+                )
           }
+          pushBlock({ kind: 'xml', xml })
+        } else if ((chartSize || chartMoved) && original.originalXml) {
+          changedCount++
+          let xml = original.originalXml
+          if (chartSize) xml = patchDrawingExtent(xml, chartSize.w, chartSize.h)
+          if (chartMoved) xml = applyImageWrap(xml, 'topBottom', chartPosition)
+          if (fieldText) xml = patchFieldParagraphXml(xml, fieldText)
           pushBlock({ kind: 'xml', xml })
         } else if (fieldText && original.originalXml) {
           changedCount++
@@ -3105,12 +3216,6 @@ export function pmDocToSavePlan(inputDoc: PmNode, originalBlocks: Block[]): Save
         } else if (formulaTokens && original.originalXml) {
           changedCount++
           pushBlock({ kind: 'xml', xml: patchMathTokens(original.originalXml, formulaTokens) })
-        } else if (chartSize && original.originalXml) {
-          changedCount++
-          pushBlock({
-            kind: 'xml',
-            xml: patchDrawingExtent(original.originalXml, chartSize.w, chartSize.h),
-          })
         } else if (
           harmonizeZOrders &&
           original.type === 'image' &&
@@ -3257,6 +3362,7 @@ export function pmDocToSavePlan(inputDoc: PmNode, originalBlocks: Block[]): Save
         pushBlock({
           kind: 'chart',
           chart: spec,
+          offsetEmu: chartPlacementOf(node),
           ...(display?.widthPx && display.heightPx
             ? { extentPx: { w: display.widthPx, h: display.heightPx } }
             : {}),
@@ -3282,7 +3388,9 @@ export function pmDocToSavePlan(inputDoc: PmNode, originalBlocks: Block[]): Save
       original &&
       !usedIndexes.has(idx!) &&
       node.attrs?.sectionBoundary !== false &&
-      signatureOfBlock(original) === signatureOfGenerated(generated)
+      signatureOfBlock(
+        original.imageParagraph ? { ...original, ...original.imageParagraph } : original,
+      ) === signatureOfGenerated(generated)
     ) {
       usedIndexes.add(idx!)
       mapAnchor(idx!)
@@ -3297,7 +3405,10 @@ export function pmDocToSavePlan(inputDoc: PmNode, originalBlocks: Block[]): Save
       if (replacesOriginal) {
         usedIndexes.add(idx!)
         mapAnchor(idx!)
-        applyRawPPr(generated, original!)
+        const source = original!.imageParagraph
+          ? { ...original!, ...original!.imageParagraph }
+          : original!
+        applyRawPPr(generated, source)
         if (node.attrs?.sectionBoundary === false && generated.rawPPr)
           generated.rawPPr = withoutSectionProperties(generated.rawPPr)
       } else if (original) {
@@ -3500,6 +3611,13 @@ function stripAnchorMarkers(xml: string): string {
     /<w:(?:bookmarkStart|bookmarkEnd|commentRangeStart|commentRangeEnd|commentReference)\b[^>]*\/>/g,
     '',
   )
+}
+
+function chartPlacementOf(node: PmNode): { x: number; y: number } | undefined {
+  if (!node.attrs?.chartDisplay || node.attrs.imageWrap !== 'topBottom') return
+  const x = node.attrs.imageOffsetXEmu
+  const y = node.attrs.imageOffsetYEmu
+  if (typeof x === 'number' && typeof y === 'number') return { x, y }
 }
 
 /** chart data changes vs the parsed model; null when untouched or unpatchable */
@@ -4076,8 +4194,8 @@ function nodeFormat(node: PmNode): ParaFormat | undefined {
   // on both sides. Before this, the signature compared the effective value with
   // the direct one, so every style-inherited paragraph looked edited and an
   // untouched document came back carrying a frozen direct indent.
-  const firstLineChars = Number(node.attrs?.indentFirstLineChars)
-  if (Number.isFinite(firstLineChars) && firstLineChars > 0) {
+  const firstLineChars = Number(node.attrs?.indentFirstLineChars ?? NaN)
+  if (Number.isFinite(firstLineChars) && firstLineChars >= 0) {
     format.charIndents = { ...format.charIndents, firstLine: firstLineChars }
     format.directCharIndents = { ...format.directCharIndents, firstLine: firstLineChars }
   }
@@ -4326,11 +4444,19 @@ function newPictureXml(node: PmNode): string {
     newPictureTokenOf.set(node, token)
   }
   newPictures.set(token, bytes)
+  const original = String(node.attrs?.xml ?? '')
+  if (node.attrs?.replaceBytes && /\br:embed="/.test(original)) {
+    return original
+      .replace(/\br:embed="[^"]*"/, `r:embed="${token}"`)
+      .replace(/\s*<a:srcRect\b[^>]*\/>/g, '')
+      .replace(/<a:fillRect\b[^>]*\/>/g, '<a:fillRect/>')
+  }
   return inlinePictureDrawingXml({
     rId: token,
     docPrId: token,
     widthPx,
     heightPx,
+    altText: typeof node.attrs?.altText === 'string' ? node.attrs.altText : undefined,
     rotDeg: node.attrs?.rotDeg ? Number(node.attrs.rotDeg) : undefined,
     flipH: !!node.attrs?.flipH,
     flipV: !!node.attrs?.flipV,
@@ -4340,6 +4466,10 @@ function newPictureXml(node: PmNode): string {
 export function inlineToRuns(content: PmNode[]): Run[] {
   const runs: Run[] = []
   for (const node of content) {
+    if (node.type === 'emptyInlineSdt') {
+      runs.push({ ...atomBase(node), text: '', emptySdtXml: String(node.attrs?.xml) })
+      continue
+    }
     if (node.type === 'hardBreak') {
       // the break lives inside the preceding m:oMath fragment, which saves verbatim
       if (node.attrs?.mathBreak) continue
@@ -4410,7 +4540,9 @@ export function inlineToRuns(content: PmNode[]): Run[] {
       const rule = node.attrs?.rule as NonNullable<Run['image']>['rule'] | null | undefined
       const w = Number(node.attrs?.widthPx)
       const h = Number(node.attrs?.heightPx)
-      let xml = String(node.attrs?.xml ?? '') || (rule ? '' : newPictureXml(node))
+      let xml = node.attrs?.replaceBytes
+        ? newPictureXml(node)
+        : String(node.attrs?.xml ?? '') || (rule ? '' : newPictureXml(node))
       // size, wrap and position edits; untouched geometry keeps the bytes
       if (xml && !rule) {
         const a = node.attrs ?? {}
@@ -4424,6 +4556,13 @@ export function inlineToRuns(content: PmNode[]): Run[] {
           relV: (a.relV as RunPictureGeometry['relV']) ?? null,
           lineCenterV: !!a.lineCenterV,
         })
+        if (a.pictureTransformEdited) {
+          xml = patchImageParagraphXml(xml, {
+            rotDeg: Number(a.rotDeg) || 0,
+            flipH: Boolean(a.flipH),
+            flipV: Boolean(a.flipV),
+          })
+        }
       }
       if ((dataUrl || rule) && xml) {
         runs.push({
@@ -4478,6 +4617,11 @@ function atomBase(node: PmNode): Partial<Run> {
 
 function runFromMarks(text: string, marks: PmMark[]): Run {
   const run: Run = { text }
+  if (marks.some((m) => m.type === 'inlineSdt'))
+    run.inlineSdt = marks
+      .filter((m) => m.type === 'inlineSdt')
+      .sort((a, b) => Number(a.attrs?.depth) - Number(b.attrs?.depth))
+      .map((m) => m.attrs?.shell as NonNullable<Run['inlineSdt']>[number])
   for (const mark of marks) {
     if (mark.type === 'redaction') {
       // rawRPr is the whole story: it carries both the w:bdr Word draws and the
@@ -4500,6 +4644,8 @@ function runFromMarks(text: string, marks: PmMark[]): Run {
       }
     } else if (mark.type === 'refField') {
       run.refField = String(mark.attrs?.name ?? '')
+      if (mark.attrs?.resultGroup)
+        run.fieldResultGroup = mark.attrs.resultGroup as Run['fieldResultGroup']
       if (mark.attrs?.instr) run.refInstr = String(mark.attrs.instr)
       if (mark.attrs?.dirty === true) run.fldDirty = true
     } else if (mark.type === 'docSym') {
@@ -4508,6 +4654,8 @@ function runFromMarks(text: string, marks: PmMark[]): Run {
         run.text = symbolGlyph(run.sym.font, run.sym.char) ?? run.text
     } else if (mark.type === 'instrField') {
       run.instrField = String(mark.attrs?.instr ?? '')
+      if (mark.attrs?.resultGroup)
+        run.fieldResultGroup = mark.attrs.resultGroup as Run['fieldResultGroup']
       if (mark.attrs?.beginXml) run.fldBeginXml = String(mark.attrs.beginXml)
       if (mark.attrs?.dirty === true) run.fldDirty = true
       if (/^\s*(?:ADDIN\s+)?(?:ZOTERO_|CSL_)/i.test(run.instrField)) {
@@ -4607,6 +4755,8 @@ function mergeRuns(runs: Run[]): Run[] {
     // reference markers / index entries / inline math / fields are atomic and
     // never merge — two identical FORMCHECKBOX runs must stay two fields
     const atomic =
+      run.emptySdtXml ||
+      prev?.emptySdtXml ||
       run.noteRef ||
       run.xeTerm !== undefined ||
       run.instrField !== undefined ||
@@ -4669,8 +4819,11 @@ function runStyleKey(run: Run): string {
     run.refField ?? null,
     run.instrField ?? null,
     run.fldBeginXml ?? null,
+    run.fieldResultGroup ?? null,
     run.fldDirty ?? null,
     run.sdtCheckboxXml ?? null,
+    run.inlineSdt ?? null,
+    run.emptySdtXml ?? null,
     run.math?.omml ?? null,
     run.sym ? [run.sym.font, run.sym.char] : null,
     run.ruby?.xml ?? null,
@@ -4698,11 +4851,33 @@ function revisionKey(run: Run): string | null {
 // ---- signatures: "did the user actually change this block?" ----
 
 function normalizedRuns(runs: Run[]): unknown[] {
+  // Parser occurrence numbers are document-wide. A save/reopen can renumber
+  // them after an earlier edit without changing any control in this paragraph.
+  const occurrences = new Map<number, number>()
+  const fields = new Map<number, number>()
+  const fieldMembership = (r: Run) => {
+    if (!r.fieldResultGroup) return null
+    const { id, outerDepth } = r.fieldResultGroup
+    if (!fields.has(id)) fields.set(id, fields.size)
+    return [fields.get(id), outerDepth]
+  }
+  const membership = (r: Run) =>
+    r.inlineSdt?.map(({ occurrence, openXml, closeXml }) => {
+      if (!occurrences.has(occurrence)) occurrences.set(occurrence, occurrences.size)
+      return [occurrences.get(occurrence), openXml, closeXml]
+    }) ?? null
   return mergeRuns(runs).map((r) =>
     // a picture/rule run's rPr-derived display fields do not survive the image
     // node round trip; its identity is the fragment plus the raw rPr it re-emits
     r.text === '' && r.image
-      ? ['image', r.rawRPr ?? null, r.image.xml, r.link?.href ?? null, revisionKey(r)]
+      ? [
+          'image',
+          r.rawRPr ?? null,
+          r.image.xml,
+          r.link?.href ?? null,
+          revisionKey(r),
+          membership(r),
+        ]
       : [
           r.text,
           // Managed values are merged into the retained source XML on save.
@@ -4730,8 +4905,11 @@ function normalizedRuns(runs: Run[]): unknown[] {
           r.instrField ?? null,
           r.zoteroFieldPart ?? null,
           r.fldBeginXml ?? null,
+          fieldMembership(r),
           r.fldDirty ?? null,
           r.sdtCheckboxXml ?? null,
+          membership(r),
+          r.emptySdtXml ?? null,
           r.math?.omml ?? null,
           r.sym ? [r.sym.font, r.sym.char] : null,
           r.ruby?.xml ?? null,

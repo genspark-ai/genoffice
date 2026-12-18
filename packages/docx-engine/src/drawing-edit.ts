@@ -1,6 +1,12 @@
 // Modified for ForaOffice: source-addressed DrawingML edits in parent coordinates.
-import type { TextboxDisplay } from './types'
-import { patchShapeProperties, xmlSegments, type ShapeStylePatch } from './generate'
+import type { DrawingGroupTranslations, TextboxDisplay } from './types'
+import {
+  applyImageWrap,
+  patchImageParagraphXml,
+  patchShapeProperties,
+  xmlSegments,
+  type ShapeStylePatch,
+} from './generate'
 import { attrsOf, childrenOf, nameOf, xmlParser, type XNode } from './xml-utils'
 import { vmlGroupScale, type VmlGroupScale } from './parse-vml'
 
@@ -21,10 +27,7 @@ export function patchDrawingShapes(
   after: readonly TextboxDisplay[],
 ): string {
   const edits: Array<{ start: number; end: number; xml: string }> = []
-  const fallbacks = xmlSegments(xml, 'mc:Fallback', 0, xml.length)
-  const drawings = xmlSegments(xml, 'w:drawing', 0, xml.length).filter(
-    (s) => !fallbacks.some((f) => s.start > f.start && s.end < f.end),
-  )
+  const drawings = editableDrawings(xml)
   after.forEach((box, i) => {
     const old = before[i]
     const source = old?.drawingSource
@@ -43,16 +46,20 @@ export function patchDrawingShapes(
       return
     const drawing = drawings[source.drawingIndex]
     if (!drawing) throw new Error('Drawing edit target is missing')
-    const shapes = xmlSegments(xml, 'wps:wsp', drawing.start, drawing.end)
+    const shapeTag = old.picture ? 'pic:pic' : 'wps:wsp'
+    const shapes = xmlSegments(xml, shapeTag, drawing.start, drawing.end)
+    const idPattern = old.picture
+      ? /<pic:cNvPr\b[^>]*\bid="([^"]+)"/
+      : /<wps:cNvPr\b[^>]*\bid="([^"]+)"/
     const shape = old.shapeId
-      ? shapes.find(
-          (s) =>
-            /<wps:cNvPr\b[^>]*\bid="([^"]+)"/.exec(xml.slice(s.start, s.end))?.[1] === old.shapeId,
-        )
+      ? shapes.find((s) => idPattern.exec(xml.slice(s.start, s.end))?.[1] === old.shapeId)
       : shapes[source.shapeIndex]
     if (!shape) throw new Error('Drawing child edit target is missing')
     let next = xml.slice(shape.start, shape.end)
-    next = next.replace(/<wps:spPr(?:\s[^>]*)?>[\s\S]*?<\/wps:spPr>/, (spPr) =>
+    const shapeProperties = old.picture
+      ? /<pic:spPr(?:\s[^>]*)?>[\s\S]*?<\/pic:spPr>/
+      : /<wps:spPr(?:\s[^>]*)?>[\s\S]*?<\/wps:spPr>/
+    next = next.replace(shapeProperties, (spPr) =>
       spPr.replace(/<a:xfrm\b[^>]*>[\s\S]*?<\/a:xfrm>/, (xfrm) => {
         let out = xfrm
         if (width !== undefined || height !== undefined)
@@ -83,8 +90,11 @@ export function patchDrawingShapes(
         return out
       }),
     )
-    next = patchShapeProperties(next, style)
-    if (height !== undefined)
+    if (old.picture) {
+      if (style.rotDeg !== undefined)
+        next = patchImageParagraphXml(next, { rotDeg: style.rotDeg ?? 0 })
+    } else next = patchShapeProperties(next, style)
+    if (!old.picture && height !== undefined)
       next = next.replace(/<a:spAutoFit\s*\/>|<a:spAutoFit\s*>\s*<\/a:spAutoFit>/, '<a:noAutofit/>')
     edits.push({ ...shape, xml: next })
     // An ungrouped shape owns the outer drawing extent as well.
@@ -124,6 +134,132 @@ export function patchDrawingShapes(
   for (const edit of edits.sort((a, b) => b.start - a.start))
     xml = xml.slice(0, edit.start) + edit.xml + xml.slice(edit.end)
   return xml
+}
+
+type XmlSpan = { start: number; end: number }
+
+function editableDrawings(xml: string): XmlSpan[] {
+  const fallbacks = xmlSegments(xml, 'mc:Fallback', 0, xml.length)
+  return xmlSegments(xml, 'w:drawing', 0, xml.length).filter(
+    (s) => !fallbacks.some((f) => s.start > f.start && s.end < f.end),
+  )
+}
+
+/** Move the outer anchor. Its extent, group transform and all child XML stay in place. */
+export function patchDrawingGroups(
+  xml: string,
+  boxes: readonly TextboxDisplay[],
+  moves: DrawingGroupTranslations,
+): string {
+  const drawings = editableDrawings(xml)
+  const edits = new Map<XmlSpan, string>()
+  for (const [key, move] of Object.entries(moves)) {
+    const index = Number(key)
+    if (!move.dxEmu && !move.dyEmu) continue
+    const drawing = drawings[index]
+    const group = boxes.find(
+      (b) => b.drawingSource?.group && b.drawingSource.drawingIndex === index,
+    )?.drawingSource?.group
+    if (!drawing || !group) throw new Error('Drawing group edit target is missing')
+
+    const original = xml.slice(drawing.start, drawing.end)
+    const graphic = original.search(/<a:graphic[\s>]/)
+    if (graphic < 0) throw new Error('Drawing group graphic is missing')
+    const placement = original.slice(0, graphic)
+    const contents = original.slice(graphic)
+    if (group.inline) {
+      const ids = /<wp:inline\b[^>]*>/
+        .exec(placement)?.[0]
+        ?.match(/\s+wp14:(?:anchorId|editId)\s*=\s*(?:"[^"]*"|'[^']*')/g)
+      const anchor = applyImageWrap(placement, 'topBottom', {
+        x: move.dxEmu,
+        y: move.dyEmu,
+      }).replace(/<wp:anchor\b[^>]*>/, (tag) => tag.slice(0, -1) + (ids?.join('') ?? '') + '>')
+      edits.set(
+        drawing,
+        anchor + contents.replace(/<\/wp:inline>(?=\s*<\/w:drawing>)/, '</wp:anchor>'),
+      )
+    } else {
+      const offset = (axis: 'H' | 'V') => {
+        const position = new RegExp(
+          `<wp:position${axis}\\b[^>]*>([\\s\\S]*?)<\\/wp:position${axis}>`,
+        ).exec(placement)
+        const value = /<wp:posOffset>(-?\d+)<\/wp:posOffset>/.exec(position?.[1] ?? '')?.[1]
+        return value === undefined ? undefined : Number(value)
+      }
+      const x = offset('H')
+      const y = offset('V')
+      const anchor = patchImageParagraphXml(placement, {
+        ...(move.dxEmu
+          ? {
+              posOffsetX: (x ?? group.originXEmu) + move.dxEmu,
+              ...(x === undefined ? { posRelH: 'column' } : {}),
+            }
+          : {}),
+        ...(move.dyEmu
+          ? {
+              posOffsetY: (y ?? group.originYEmu) + move.dyEmu,
+              ...(y === undefined ? { posRelV: 'paragraph' } : {}),
+            }
+          : {}),
+      })
+      edits.set(drawing, anchor + contents)
+    }
+
+    const fallback = drawingFallbackGroup(xml, drawing)
+    if (fallback) {
+      let legacy = patchFallback(
+        xml.slice(fallback.start, fallback.end),
+        null,
+        undefined,
+        undefined,
+        move.dxEmu,
+        move.dyEmu,
+        {},
+      )
+      if (group.inline) {
+        legacy = legacy
+          .replace(/^<v:group\b[^>]*>/, (tag) => {
+            const style = (/\bstyle="([^"]*)"/.exec(tag)?.[1] ?? '').replace(
+              /(?:^|;)(?:position|mso-position-horizontal-relative|mso-position-vertical-relative):[^;]*/g,
+              '',
+            )
+            return setAttr(
+              tag,
+              'style',
+              style.replace(/^;/, '') +
+                ';position:absolute;mso-position-horizontal-relative:text;mso-position-vertical-relative:text',
+            )
+          })
+          .replace(
+            /<\/v:group>$/,
+            '<w10:wrap type="topAndBottom" xmlns:w10="urn:schemas-microsoft-com:office:word"/></v:group>',
+          )
+      }
+      edits.set(fallback, legacy)
+    }
+  }
+  for (const [span, replacement] of [...edits].sort(([a], [b]) => b.start - a.start))
+    xml = xml.slice(0, span.start) + replacement + xml.slice(span.end)
+  return xml
+}
+
+function drawingFallbackGroup(xml: string, drawing: XmlSpan): XmlSpan | undefined {
+  const alternative = xmlSegments(xml, 'mc:AlternateContent', 0, xml.length).find(
+    (span) => span.start < drawing.start && span.end > drawing.end,
+  )
+  if (!alternative) return
+  const choice = xmlSegments(xml, 'mc:Choice', alternative.start, alternative.end).find(
+    (span) => span.start < drawing.start && span.end > drawing.end,
+  )
+  const fallback = xmlSegments(xml, 'mc:Fallback', alternative.start, alternative.end)[0]
+  if (!choice || !fallback) return
+  const sources = xmlSegments(xml, 'w:drawing', choice.start, choice.end).filter((span) =>
+    xml.slice(span.start, span.end).includes('<wpg:wgp'),
+  )
+  const groups = xmlSegments(xml, 'v:group', fallback.start, fallback.end)
+  if (sources.length !== groups.length) return
+  return groups[sources.findIndex((span) => span.start === drawing.start)]
 }
 
 function fallbackShape(

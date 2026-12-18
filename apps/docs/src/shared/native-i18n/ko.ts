@@ -18,6 +18,9 @@ const ko = {
   dlgSaveAs: '다른 이름으로 저장',
   closeUnsavedMsg: '이 문서에 저장하지 않은 변경 사항이 있습니다.',
   closeUnsavedDetail: '닫기 전에 저장하시겠습니까?',
+  btnKeepRecovery: '복구 사본 보관',
+  closeOpeningRecoveryDetail:
+    '문서를 아직 완전히 열지 못했습니다. 편집 내용을 보관했다가 원본 파일을 다시 열 때 복구할 수 있습니다.',
   closeNoReplyMsg: '문서가 응답하지 않으며 저장하지 않은 변경 사항이 있을 수 있습니다.',
   closeNoReplyDetail: '그래도 닫을까요? 저장하지 않은 변경 사항은 사라집니다.',
   btnCloseAnyway: '닫기',

@@ -1,6 +1,7 @@
 import { test, expect } from '@playwright/test'
 import { capacityDocument } from './docs-comment-capacity-fixture'
 import { withCommentEditor } from './docs-comment-fixture'
+import { renderedDocsPageSelector } from './helpers'
 
 test('page capacity selects every compression tier from real discussion heights', async () => {
   test.setTimeout(180_000)
@@ -198,19 +199,19 @@ test('a wide page followed by a narrow page keeps independent card boundaries', 
   await withCommentEditor(
     await capacityDocument({ height: 4500, secondPage: true, widths: [12000, 9000] }),
     async (page) => {
-      await expect(page.locator('.page-sheet')).toHaveCount(2)
+      await expect(page.locator(renderedDocsPageSelector)).toHaveCount(2)
       await expect(page.locator('.comment-page')).toHaveCount(2)
-      const geometry = await page.evaluate(() => {
+      const geometry = await page.evaluate((papers) => {
         const rect = (el: Element) => {
           const r = el.getBoundingClientRect()
           return { right: r.right, left: r.left, top: r.top, bottom: r.bottom }
         }
         return {
-          sheets: [...document.querySelectorAll('.page-sheet')].map(rect),
+          sheets: [...document.querySelectorAll(papers)].map(rect),
           regions: [...document.querySelectorAll('.comment-page')].map(rect),
           cards: [...document.querySelectorAll('.comment-bubble')].map(rect),
         }
-      })
+      }, renderedDocsPageSelector)
       expect(geometry.regions[1].left).toBeLessThan(geometry.regions[0].left)
       for (let i = 0; i < 2; i++)
         expect(Math.abs(geometry.regions[i].left - geometry.sheets[i].right - 14)).toBeLessThan(1)

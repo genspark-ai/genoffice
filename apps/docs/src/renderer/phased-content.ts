@@ -1,3 +1,5 @@
+import type { Transaction } from '@tiptap/pm/state'
+import type { Editor } from '@tiptap/core'
 import type { PmNode } from './editor/convert'
 
 /**
@@ -59,11 +61,48 @@ export function isPhasedContentPending(): boolean {
   return cancelPending !== null
 }
 
+/** Whole-document consumers observe source changes, including non-edit hydration. */
+export function observeCompleteDocument(editor: Editor, changed: () => void): () => void {
+  const onTransaction = ({ transaction }: { transaction: Transaction }) => {
+    if (transaction.docChanged && !isPhasedContentPending()) changed()
+  }
+  editor.on('transaction', onTransaction)
+  document.addEventListener(PHASED_CONTENT_SETTLED_EVENT, changed)
+  return () => {
+    editor.off('transaction', onTransaction)
+    document.removeEventListener(PHASED_CONTENT_SETTLED_EVENT, changed)
+  }
+}
+
+/** A committed opening may remain visible after a failure. Wake waiters
+ * without advertising complete content in that case. */
+export function beginContentHydration() {
+  cancelPhasedContent()
+  let settle!: () => void
+  settled = new Promise<void>((resolve) => (settle = resolve))
+  cancelPending = settle
+  let failed = false
+  return {
+    complete() {
+      if (failed || cancelPending !== settle) return
+      cancelPending = null
+      settle()
+      document.dispatchEvent(new Event(PHASED_CONTENT_SETTLED_EVENT))
+    },
+    fail() {
+      if (cancelPending !== settle) return
+      failed = true
+      settle()
+    },
+  }
+}
+
 /** Any full content replacement outside the phased path must drop a pending tail. */
 export function cancelPhasedContent(): void {
   token++
   cancelPending?.()
   cancelPending = null
+  settled = Promise.resolve()
 }
 
 /**

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { Editor } from '@tiptap/core'
 import { TextSelection } from '@tiptap/pm/state'
 import { editorExtensions, pendingCommentPluginKey } from '../src/renderer/editor/extensions'
+import { sourceCommentEndpoints } from '../src/renderer/editor/comment-endpoints'
 import {
   addCommentToSelection,
   nextCommentId,
@@ -127,6 +128,30 @@ describe('removeCommentFromDoc', () => {
     expect(editor.state.doc.child(1).attrs.commentEnds).toBeNull()
     editor.destroy()
   })
+})
+
+it('discovers a newly available comment endpoint and maps endpoints in unchanged paragraphs', () => {
+  const editor = createEditor([
+    para(text('first')),
+    paraWithAttrs({ commentEnds: ['empty'] }, text('x')),
+    paraWithAttrs({ commentEndOffsets: { later: 3 } }, text('last')),
+  ])
+  const before = sourceCommentEndpoints(editor.state)
+  expect(before.has('empty')).toBe(false)
+  const empty = editor.state.doc.child(0).nodeSize + 1
+  editor.view.dispatch(editor.state.tr.delete(empty, empty + 1))
+  expect(sourceCommentEndpoints(editor.state).get('empty')).toBe(empty)
+  expect(sourceCommentEndpoints(editor.state).get('later')).toBe(before.get('later')! - 1)
+
+  const end = editor.state.doc.content.size
+  editor.view.dispatch(
+    editor.state.tr.insert(
+      end,
+      editor.schema.nodes.docParagraph.create({ commentEnds: ['arrived'] }),
+    ),
+  )
+  expect(sourceCommentEndpoints(editor.state).get('arrived')).toBe(end + 1)
+  editor.destroy()
 })
 
 describe('pending comment highlight', () => {

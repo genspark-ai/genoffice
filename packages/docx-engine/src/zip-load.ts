@@ -95,16 +95,32 @@ const STORY_PART_RE =
 // their rels; prefix oddities live in document.xml).
 const NORMALIZE_GATE_PARTS = ['word/document.xml', 'word/_rels/document.xml.rels', '_rels/.rels']
 
+const utf8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true })
+
+async function readXml(file: JSZip.JSZipObject): Promise<string> {
+  const bytes = await file.async('uint8array')
+  try {
+    return utf8.decode(bytes)
+  } catch {
+    // Preserve the ZIP reader's handling of malformed XML encodings.
+    return file.async('string')
+  }
+}
+
 /**
  * ISO Strict OOXML and non-canonical namespace prefixes are normalized here,
  * at the single zip entry point, so parseDocx offsets and saveDocx patches
  * operate on identical part text (and saved packages come out transitional).
  */
-async function normalizeOoxmlParts(zip: JSZip): Promise<void> {
+async function normalizeOoxmlParts(zip: JSZip) {
+  const gateXml = new Map<string, string>()
   let needed = false
   for (const path of NORMALIZE_GATE_PARTS) {
     const file = zip.file(path)
-    if (file && needsOoxmlNormalization(await file.async('string'))) {
+    if (!file) continue
+    const xml = await readXml(file)
+    gateXml.set(path, xml)
+    if (needsOoxmlNormalization(xml)) {
       needed = true
       break
     }
@@ -113,22 +129,36 @@ async function normalizeOoxmlParts(zip: JSZip): Promise<void> {
     if (file.dir) continue
     const story = STORY_PART_RE.test(file.name)
     if (!story && (!needed || !/\.(xml|rels)$/i.test(file.name))) continue
-    let xml = await file.async('string')
-    const original = xml
+    const original = gateXml.get(file.name) ?? (await readXml(file))
+    let xml = original
     if (needed && needsOoxmlNormalization(xml)) xml = normalizeOoxmlXml(xml)
     if (story && hasDuplicateStyleRefs(xml)) xml = dedupeStyleRefs(xml)
-    if (xml !== original) zip.file(file.name, xml)
+    if (xml !== original) {
+      zip.file(file.name, xml)
+      if (gateXml.has(file.name)) gateXml.set(file.name, xml)
+    }
   }
+  return gateXml
 }
 
-/** Load a docx/zip resolving part names the way Word does. */
-export async function loadDocxZip(bytes: Uint8Array): Promise<JSZip> {
+/** Keep the XML already decoded for normalization available to the body parser. */
+export async function loadDocxPackage(bytes: Uint8Array) {
   const prepared = neutralizeUnicodePathFields(bytes)
   // Metered inflation first: past this point no part is larger than a limit,
   // so the inflates normalizeOoxmlParts and every caller perform are bounded.
   await assertZipInflatesWithinLimits(prepared)
   const zip = await JSZip.loadAsync(prepared)
   assertZipWithinLimits(zip)
-  await normalizeOoxmlParts(zip)
-  return zip
+  const gateXml = await normalizeOoxmlParts(zip)
+  return {
+    zip,
+    async readXml(file: JSZip.JSZipObject) {
+      return gateXml.get(file.name) ?? readXml(file)
+    },
+  }
+}
+
+/** Load a docx/zip resolving part names the way Word does. */
+export async function loadDocxZip(bytes: Uint8Array): Promise<JSZip> {
+  return (await loadDocxPackage(bytes)).zip
 }

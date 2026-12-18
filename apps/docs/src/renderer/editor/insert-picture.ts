@@ -8,6 +8,14 @@ export interface NewPicture {
   widthPx: number
   heightPx: number
   label: string
+  altText?: string
+}
+
+export function inlinePictureNode(
+  picture: Pick<NewPicture, 'dataUrl' | 'widthPx' | 'heightPx' | 'label' | 'altText'>,
+  bodyPicture = true,
+) {
+  return { type: 'docInlineImage', attrs: { ...picture, bodyPicture } }
 }
 
 function cellDepthOf($pos: ResolvedPos): number {
@@ -28,48 +36,27 @@ function cellContentWidthPx(editor: Editor, cellPos: number): number {
 }
 
 /**
- * Insert a picture at the caret. In the body it is a protected block (Word's
- * inline picture paragraph); inside a table cell, where that block is not
- * allowed, it becomes an inline picture run scaled to the cell width.
+ * Embed a picture in the paragraph at the caret. Inside a cell it is scaled
+ * to the cell width.
  */
 export function insertPictureAtSelection(editor: Editor, picture: NewPicture): boolean {
   const { $from } = editor.state.selection
   const cellDepth = cellDepthOf($from)
-  if (cellDepth > 0) {
-    const cellWidth = cellContentWidthPx(editor, $from.before(cellDepth))
-    const scale = cellWidth > 0 ? Math.min(1, cellWidth / picture.widthPx) : 1
-    return editor
-      .chain()
-      .focus()
-      .insertContent({
-        type: 'docInlineImage',
-        attrs: {
-          dataUrl: picture.dataUrl,
-          widthPx: Math.max(1, Math.round(picture.widthPx * scale)),
-          heightPx: Math.max(1, Math.round(picture.heightPx * scale)),
-        },
-      })
-      .run()
-  }
+  const cellWidth = cellDepth > 0 ? cellContentWidthPx(editor, $from.before(cellDepth)) : 0
+  const scale = cellWidth > 0 ? Math.min(1, cellWidth / picture.widthPx) : 1
+  const image = inlinePictureNode(
+    {
+      dataUrl: picture.dataUrl,
+      widthPx: Math.max(1, Math.round(picture.widthPx * scale)),
+      heightPx: Math.max(1, Math.round(picture.heightPx * scale)),
+      label: picture.label,
+      altText: picture.altText,
+    },
+    cellDepth === -1,
+  )
   return editor
     .chain()
     .focus()
-    .insertContent({
-      type: 'docProtected',
-      attrs: {
-        docxIndex: null,
-        blockType: 'image',
-        label: picture.label,
-        imageDataUrl: picture.dataUrl,
-        imageWidthPx: picture.widthPx,
-        imageHeightPx: picture.heightPx,
-        genImage: {
-          base64: picture.base64,
-          mime: picture.mime,
-          widthPx: picture.widthPx,
-          heightPx: picture.heightPx,
-        },
-      },
-    })
+    .insertContent($from.parent.isTextblock ? image : { type: 'docParagraph', content: [image] })
     .run()
 }

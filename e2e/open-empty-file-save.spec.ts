@@ -10,15 +10,16 @@ import { join } from 'node:path'
  * instead of failing the parse and silently saving elsewhere.
  */
 const KINDS = [
-  { ext: 'docx', url: '://docs/', channel: 'menu:command' },
-  { ext: 'xlsx', url: '://sheets/', channel: 'menu:action' },
-  { ext: 'pptx', url: '://slides/', channel: 'slides:menu' },
+  { ext: 'docx', url: '://docs/' },
+  { ext: 'xlsx', url: '://sheets/' },
+  { ext: 'pptx', url: '://slides/' },
 ]
 
-for (const { ext, url, channel } of KINDS) {
+for (const { ext, url } of KINDS) {
   test(`empty .${ext} opens blank and saves back to its own path`, async () => {
     const dir = await mkdtemp(join(tmpdir(), 'genoffice-empty-'))
-    const filePath = join(dir, `empty.${ext}`)
+    const filename = `empty.${ext}`
+    const filePath = join(dir, filename)
     await writeFile(filePath, '')
     const launched = await launchShell({
       onboardingSeen: true,
@@ -33,25 +34,26 @@ for (const { ext, url, channel } of KINDS) {
         }) as typeof dialog.showSaveDialog
       })
       const editor = await waitForPageWithUrl(app, url)
-      await editor.waitForTimeout(2000)
-      await app.evaluate(
-        ({ webContents }, [u, ch]) => {
-          webContents
-            .getAllWebContents()
-            .find((w) => w.getURL().includes(u))
-            ?.send(ch, 'save')
-        },
-        [url, channel],
-      )
+      if (ext === 'xlsx') {
+        await expect(editor.getByRole('button', { name: /^Save As \(/ })).toBeEnabled()
+        await expect(editor.locator('.app-shell')).toHaveAttribute('aria-busy', 'false')
+      } else {
+        await expect(editor.locator('footer .status-msg')).toContainText(`Opened ${filename}`)
+      }
+      await app.evaluate(({ Menu }) => {
+        const save = Menu.getApplicationMenu()
+          ?.items.find((item) => item.label === 'File')
+          ?.submenu?.items.find((item) => item.label === 'Save')
+        if (!save) throw new Error('File → Save is unavailable for the active tab')
+        save.click()
+      })
       await expect
         .poll(async () => (await stat(filePath)).size, { timeout: 15_000 })
         .toBeGreaterThan(0)
       expect((await readFile(filePath)).subarray(0, 2).toString()).toBe('PK')
       // the tab still shows the file, not an untitled document
       const shellPage = await waitForPageWithUrl(app, 'shell/out')
-      await expect(shellPage.locator('.tab-bar .tab-item:not(.tab-home)')).toContainText(
-        `empty.${ext}`,
-      )
+      await expect(shellPage.locator('.tab-bar .tab-item:not(.tab-home)')).toContainText(filename)
     } finally {
       await closeAndSaveVideo(launched, `open-empty-${ext}`)
     }

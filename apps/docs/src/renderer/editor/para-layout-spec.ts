@@ -615,11 +615,13 @@ export function clipboardParaAttrs(el: HTMLElement): Record<string, unknown> | n
 
 /** every inline child is an in-flow picture (no wrap, no rule): the paragraph's
  *  line is the picture extent (CSS .doc-p-pic) */
-function isPictureOnlyContent(node: {
+export function isPictureOnlyContent(node: {
   childCount?: number
+  firstChild?: PmNode | null
   descendants?: PmNode['descendants']
 }): boolean {
-  if (!node.descendants) return false
+  if (!node.descendants || !node.childCount) return false
+  if (node.firstChild && node.firstChild.type.name !== 'docInlineImage') return false
   let ok = true
   node.descendants((child) => {
     if (child.type.name !== 'docInlineImage' || child.attrs.wrap || child.attrs.rule) ok = false
@@ -1264,7 +1266,7 @@ export function fromPmNode(
   // in-line pictures and nothing else: Word sizes the line to the picture
   // extent, no strut or descent under it (probe 2026-10-13: a 19.5pt icon in a
   // tcMar 40 cell makes a 23.52pt row; a text run beside it adds its descent)
-  const picOnly = !node.textContent && (node.childCount ?? 0) > 0 && isPictureOnlyContent(node)
+  const picOnly = isPictureOnlyContent(node)
   if (picOnly) classes.push('doc-p-pic')
   // the picture's containing block is already inset by the start indent, which
   // a column-relative X subtracts again (--anchor-ind / --anchor-pad)

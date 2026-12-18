@@ -2,12 +2,14 @@
 // (F2 model with table-row and line-level placement), plus page lookups.
 import { alignedOffset } from './editor/anchor-geometry'
 import { FOOTNOTE_SEPARATOR_H } from './line-metrics'
+import { blockSourceKind } from './pagination-types'
 import type {
   BlockBox,
   PageSlice,
   RowCellBox,
   RowSplitRule,
   SectionGeom,
+  PageRestart,
   SliceOutputs,
   TableRowBox,
   ColumnLineSplit,
@@ -81,6 +83,23 @@ export function tableRowTops(table: {
     y += row.height
   }
   return tops
+}
+
+/**
+ * Height of a page's (or column's) body window (px): the slice span capped at the
+ * content height (`full` opens the whole capacity: last page, vertical text), grown by
+ * the kept last line's spilled leading so its glyphs are not clipped — unless
+ * footnotes own that band.
+ */
+export function bodyWindowHeight(
+  slice: Pick<PageSlice, 'start' | 'end' | 'repeatHeader' | 'leadSpill'>,
+  contentH: number,
+  opts: { full: boolean; hasNotes: boolean; seamExtend: number },
+): number {
+  const cap =
+    contentH - (slice.repeatHeader?.height ?? 0) + (opts.hasNotes ? 0 : (slice.leadSpill ?? 0))
+  if (opts.full) return cap
+  return Math.max(0, Math.min(slice.end - slice.start, cap) + opts.seamExtend)
 }
 
 /** preview window adjustments at table seams (px): `lift` opens this page's
@@ -207,12 +226,12 @@ export function markTableSeamSlices(slices: PageSlice[], blocks: BlockBox[]): vo
     if (s.regions) continue
     while (bi < blocks.length && blocks[bi].top < s.start - ROW_SEAM_TOL_PX) bi++
     const lead = blocks[bi]
-    if (lead?.el?.tagName === 'TABLE' && seamDecision([lead.top], s.start)) {
+    if (lead && blockSourceKind(lead) === 'table' && seamDecision([lead.top], s.start)) {
       s.leadTable = true
       continue
     }
     const prev = blocks[bi - 1]
-    if (prev?.el?.tagName !== 'TABLE') continue
+    if (!prev || blockSourceKind(prev) !== 'table') continue
     // the inter-block gap and the page-bottom footnote reservation are folded into the height
     const boxBottom =
       prev.top + prev.height - (prev.spaceAfterPx ?? 0) - (prev.footnoteExtraPx ?? 0)
@@ -433,6 +452,7 @@ export function computeSectionedSlicesF2(
   totalHeight: number,
   out?: SliceOutputs,
   resume?: SliceResume,
+  stopBefore?: number,
 ): PageSlice[] {
   if (out?.rowFills) out.rowFills.length = 0
   if (out?.rowSplits) out.rowSplits.length = 0
@@ -443,6 +463,8 @@ export function computeSectionedSlicesF2(
   if (out?.floatSplits) out.floatSplits.length = 0
   if (out?.oversizeClips) out.oversizeClips.length = 0
   if (out?.colWrapRequests) out.colWrapRequests.length = 0
+  if (out?.restartPoints) out.restartPoints.length = 0
+  if (out) delete out.stoppedAtSection
   rowSplitOverflows = 0
   const total = Math.max(totalHeight, 0)
   // sections whose every block collapsed to a zero-height chip (lone sectPr
@@ -795,7 +817,7 @@ export function computeSectionedSlicesF2(
     const trailOf = (b: BlockBox) => (b.spaceAfterPx ?? 0) + (b.footnoteExtraPx ?? 0)
     // undefined: not cuttable inside; null: cuttable, table not measured yet
     const tableOf = (p: Piece, c: number) => {
-      if (!p.w || !p.b.el || p.b.keepLines || p.h <= 0.01) return undefined
+      if (!p.w || !blockSourceKind(p.b) || p.b.keepLines || p.h <= 0.01) return undefined
       if (Math.abs(colWs[c] - colWs[c + 1]) < 0.5) return undefined
       return (
         p.b.colWraps?.find(
@@ -958,6 +980,39 @@ export function computeSectionedSlicesF2(
     }
   }
 
+  const pageRestart = (): PageRestart => ({
+    block: curBi,
+    page: pages.length - 1,
+    number: curPageNo,
+    top: pageStart,
+    firstOfSection: curFirstOfSection,
+  })
+  const advanceWholeParagraph = (y: number, section: number) => {
+    const previousPage = pages.length
+    newColumn(y, section)
+    const block = blocks[curBi]
+    // A whole paragraph at a clean page top can be placed from a fresh cursor.
+    // Cuts inside lines and runs tied to an earlier paragraph cannot resume here.
+    if (
+      out?.restartPoints &&
+      pages.length > previousPage &&
+      colCount === 1 &&
+      curBi > 0 &&
+      !curFirstOfSection &&
+      !pages.at(-1)?.continued &&
+      !runaway &&
+      !curBlockNotes &&
+      chainStart[curBi] === -1 &&
+      y === block.top &&
+      pageStart === y &&
+      !block.breakBefore &&
+      !block.colBreakBefore &&
+      !(block.extraBreaksBefore ?? 0) &&
+      fits(block.height - (block.spaceAfterPx ?? 0) - (block.lineLeadPx ?? 0))
+    )
+      out.restartPoints.push(pageRestart())
+  }
+
   // ── Main loop ───────────────────────────────────────────────────────────────
   for (let bi = 0; bi < blocks.length; bi++) {
     const block = blocks[bi]
@@ -988,7 +1043,22 @@ export function computeSectionedSlicesF2(
       // that overflow opened (not one an empty section claimed, nor one already
       // holding the previous section's float) takes it over
       if (g.forceBreak && (pageOccupied() || emptySectionClaimsPage(bSection))) {
+        const clean =
+          !pendingBreak &&
+          !pendingColBreak &&
+          !pendingExtraBreaks &&
+          !pendingBandBottom &&
+          !runaway &&
+          !blocks[bi - 1]?.keepNext
         startPage(breakY(block.top), bSection)
+        if (out?.restartPoints && clean && curFirstOfSection && pageStart === block.top) {
+          const start = pageRestart()
+          out.restartPoints.push(start)
+          if (stopBefore === bi) {
+            out.stoppedAtSection = start
+            break
+          }
+        }
       } else if (pageBlank() && !claimed && pageFloatBottom <= 0) {
         const page = pages[pages.length - 1]
         page.section = bSection
@@ -1410,9 +1480,10 @@ export function computeSectionedSlicesF2(
 
     // ── Tables: row-level page breaking ────────────────────────────────────
     if (block.tableRows && block.tableRows.length > 0) {
+      const rows = block.tableRows
       const chargedNotes = _placeTable(
         block,
-        block.tableRows,
+        rows,
         freshColH(),
         fits,
         place,
@@ -1426,6 +1497,7 @@ export function computeSectionedSlicesF2(
                 blockTop: block.top,
                 row,
                 targetPx,
+                outsideRowPx: rows[row].outsideRowPx,
                 ...(extraPx ? { extraPx } : {}),
               })
           : undefined,
@@ -1588,7 +1660,13 @@ export function computeSectionedSlicesF2(
       // natural position straddles the bottom never lies on a page edge once
       // the chain moves, so ask for its lines and decide on the next pass
       const requestLines = (b: BlockBox) => {
-        if (!b.lineBoxes && b.el && !b.tableRows && !b.keepLines && b.oversizeLineH === undefined)
+        if (
+          !b.lineBoxes &&
+          blockSourceKind(b) &&
+          !b.tableRows &&
+          !b.keepLines &&
+          b.oversizeLineH === undefined
+        )
           out?.lineRequests?.add(b)
       }
       const splitHead = (b: BlockBox, room: number): number | undefined => {
@@ -1782,6 +1860,7 @@ export function computeSectionedSlicesF2(
       colCount > 1 && geomOf(curSection).colWidths === undefined
         ? () => Math.min(capColH(), freshColH())
         : undefined,
+      out?.restartPoints && block.fixedWidthPx === undefined ? advanceWholeParagraph : undefined,
     )
     queueBreakAfter(block)
     if (block.colBreakAfter) pendingColBreak = true
@@ -1790,7 +1869,7 @@ export function computeSectionedSlicesF2(
   // a trailing page break keeps its deliberate blank last page (Word: the final
   // paragraph mark lands after the break; LO dropping it is tdf#99090); a trailing
   // column break advances the same way (new page when the last column is used)
-  if (pendingBreak) {
+  if (!out?.stoppedAtSection && pendingBreak) {
     for (let k = 0; k <= pendingExtraBreaks; k++) startPage(Math.max(total, pageStart), curSection)
   } else if (pendingColBreak && !colEmpty()) {
     newColumn(Math.max(total, pageStart), curSection)
@@ -1799,7 +1878,7 @@ export function computeSectionedSlicesF2(
   // ── Output: flatten column starts into ranges, aggregate by page (pages with cols>1 regions get regions attached) ──
   const flat: ColEntry[] = []
   for (const p of pages) for (const r of p.regions) for (const e of r.entries) flat.push(e)
-  const flowEnd = Math.max(total, pageStart)
+  const flowEnd = out?.stoppedAtSection?.top ?? Math.max(total, pageStart)
   const endOf = new Map<ColEntry, number>()
   flat.forEach((e, i) => endOf.set(e, i + 1 < flat.length ? flat[i + 1].y : flowEnd))
   if (out) {
@@ -2512,6 +2591,7 @@ function _placeParaBlock(
   /** live capacity of the column a whole push would land in, when line cuts must
    *  be avoided (equal-width multi-column seams: the painter has no cut realization) */
   noCutColH?: () => number,
+  wholeBlockAdvance?: (y: number, section: number) => void,
 ) {
   if (
     block.innerBreaks?.length &&
@@ -2541,12 +2621,12 @@ function _placeParaBlock(
   // opens a page by a natural break (Word probe 2026-10-22): the page window
   // starts below it and it costs no capacity
   const pad = block.padBeforePx ?? 0
-  const newPagePastPad = (): void => {
-    newPage(block.top + pad, curSection)
+  const newPagePastPad = (advance = newPage): void => {
+    advance(block.top + pad, curSection)
     place(-pad)
   }
   const pushWhole = (): void => {
-    if (!pageEmpty()) newPagePastPad()
+    if (!pageEmpty()) newPagePastPad(wholeBlockAdvance)
     place(totalH)
   }
 
@@ -2894,17 +2974,16 @@ export function pageOfY(slices: ReadonlyArray<{ start: number }>, top: number, t
  * neighbouring slice and draws no page, so NUMPAGES, the status bar, and the gap
  * header/footer widgets all count only distinct slice starts (up to `upTo` slices).
  */
+export function sliceStartsVisiblePage(slice: PageSlice, previous?: PageSlice): boolean {
+  return !previous || slice.start !== previous.start || previous.end === previous.start
+}
+
 export function visiblePageCount(slices: PageSlice[], upTo = slices.length): number {
   let n = 0
   for (let i = 0; i < Math.min(upTo, slices.length); i++) {
     // a zero-height predecessor is a deliberate blank page (leading/double w:br,
     // even/odd parity): the page after it is still its own visible page
-    if (
-      i === 0 ||
-      slices[i].start !== slices[i - 1].start ||
-      slices[i - 1].end === slices[i - 1].start
-    )
-      n++
+    if (sliceStartsVisiblePage(slices[i], slices[i - 1])) n++
   }
   return n
 }
@@ -2972,7 +3051,7 @@ export function columnLineSplits(
     let idx = -1
     for (let j = bi; j < blocks.length && blocks[j].top < cut - 0.5; j++) {
       const x = blocks[j]
-      if (x.floated || x.tableRows || x.fixedWidthPx !== undefined || !x.el) continue
+      if (x.floated || x.tableRows || x.fixedWidthPx !== undefined || !blockSourceKind(x)) continue
       if (cut < x.top + x.height - 0.5) {
         idx = j
         break

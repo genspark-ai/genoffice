@@ -14,6 +14,7 @@
  */
 import type { Block } from '@genoffice/docx-engine'
 import type { PdfInternalLink } from '../shared/ipc'
+import { pageOfY } from './pagination-slices'
 
 interface PageBox {
   index: number
@@ -24,19 +25,17 @@ interface PageBox {
 }
 
 interface FlowWindow {
-  el: HTMLElement
   page: PageBox
   start: number
-  /** viewport y of flow position 0 */
-  top: number
+  /** viewport y of the declared cut, including lifted or margin-opened clips */
+  cutTop: number
   /** rendered px per flow px (print-markup scale) */
   k: number
 }
 
 const norm = (s: string) => s.replace(/\s+/g, '')
 
-function flowWindows(pvPages: HTMLElement[]): FlowWindow[] {
-  const out: FlowWindow[] = []
+function* flowWindows(pvPages: HTMLElement[]) {
   for (const pageEl of pvPages) {
     const r = pageEl.getBoundingClientRect()
     if (r.width <= 0 || r.height <= 0) continue
@@ -52,10 +51,15 @@ function flowWindows(pvPages: HTMLElement[]): FlowWindow[] {
       if (!clip) continue
       const cr = el.getBoundingClientRect()
       const k = el.offsetWidth > 0 && cr.width > 0 ? cr.width / el.offsetWidth : 1
-      out.push({ el, page, start: (clip.getBoundingClientRect().top - cr.top) / k, top: cr.top, k })
+      const clipTop = clip.getBoundingClientRect().top
+      // The slicer already records this cut in document coordinates. Inferring
+      // it from offsetWidth (integer pixels) compounds rounding across pages.
+      const start =
+        el.dataset.pvWin === undefined ? (clipTop - cr.top) / k : Number(el.dataset.pvWin)
+      const cutTop = clipTop + Number(el.dataset.pvCutInset ?? 0) * k
+      yield { el, page, start, cutTop, k }
     }
   }
-  return out.sort((a, b) => a.start - b.start || a.page.index - b.page.index)
 }
 
 /** the last window whose slice starts at or before the flow position */
@@ -68,91 +72,113 @@ function windowAt(windows: FlowWindow[], flowY: number): FlowWindow {
   return hit
 }
 
-export function collectPdfInternalLinks(
-  pvPages: HTMLElement[],
-  blocks: Pick<Block, 'docxIndex' | 'bookmarks' | 'hiddenBookmarks'>[],
-): PdfInternalLink[] {
-  const windows = flowWindows(pvPages)
-  if (windows.length === 0) return []
+type BookmarkBlock = Pick<Block, 'docxIndex' | 'bookmarks' | 'hiddenBookmarks'>
+type Target = { win: FlowWindow; flowY: number; inset: number }
+type LinkRect = Pick<PdfInternalLink, 'page' | 'x' | 'y' | 'w' | 'h'>
 
-  const sources: Array<{ el: HTMLElement; win: FlowWindow; anchor: string; title: string }> = []
-  for (const win of windows) {
-    const els = win.el.querySelectorAll<HTMLElement>('a[href^="#"], .doc-toc-line')
-    for (const el of els) {
-      const href = el.getAttribute('href')
-      const anchor = href ? href.slice(1) : (el.dataset.tocAnchor ?? '')
-      const title = href ? '' : norm(el.dataset.tocTitle ?? '')
-      if (anchor || title) sources.push({ el, win, anchor, title })
-    }
-  }
-  if (sources.length === 0) return []
+const windowOrder = (a: FlowWindow, b: FlowWindow) =>
+  a.start - b.start || a.page.index - b.page.index
 
+/** Measure a print group while its sheets exist. Only numbers and bookmark names
+ * survive the next mount, including targets whose source is in a later group. */
+export function createPdfLinkCollector(blocks: BookmarkBlock[]) {
   const idxByAnchor = new Map<string, number>()
   for (const b of blocks) {
     if (b.docxIndex == null) continue
     for (const a of [...(b.hiddenBookmarks ?? []), ...(b.bookmarks ?? [])])
       if (!idxByAnchor.has(a)) idxByAnchor.set(a, b.docxIndex)
   }
-  const neededIdx = new Set<number>()
-  const neededTitles = new Set<string>()
-  for (const s of sources) {
-    const idx = idxByAnchor.get(s.anchor)
-    if (idx !== undefined) neededIdx.add(idx)
-    else if (s.title) neededTitles.add(s.title)
+  const bookmarkIdx = new Set(idxByAnchor.values())
+  const byIdx = new Map<number, Target>()
+  const byTitle = new Map<string, Target>()
+  const windows: FlowWindow[] = []
+  const sources: Array<{
+    win: FlowWindow
+    flowY: number
+    idx?: number
+    title: string
+    rect: LinkRect
+  }> = []
+
+  function measureTarget<K>(targets: Map<K, Target>, key: K, el: HTMLElement, win: FlowWindow) {
+    const prev = targets.get(key)
+    if (prev && windowOrder(prev.win, win) <= 0) return
+    const sourceY = el.dataset.pvTargetFlowY
+    const flowY =
+      sourceY === undefined
+        ? win.start + (el.getBoundingClientRect().top - win.cutTop) / win.k
+        : Number(sourceY)
+    targets.set(key, { win, flowY, inset: Number(el.dataset.pvTargetInset ?? 0) })
   }
 
-  const flowOf = (viewportY: number, win: FlowWindow) => (viewportY - win.top) / win.k
-  const destination = (flowY: number) => {
-    const win = windowAt(windows, flowY)
-    const y = win.top - win.page.top + flowY * win.k
-    return { page: win.page.index, yFrac: Math.min(1, Math.max(0, y / win.page.height)) }
-  }
-
-  const byIdx = new Map<number, { page: number; yFrac: number }>()
-  const byTitle = new Map<string, { page: number; yFrac: number }>()
-  for (const win of windows) {
-    if (neededIdx.size > byIdx.size) {
-      for (const el of win.el.querySelectorAll<HTMLElement>('[data-idx]')) {
-        const idx = Number(el.dataset.idx)
-        if (!neededIdx.has(idx) || byIdx.has(idx)) continue
-        byIdx.set(idx, destination(flowOf(el.getBoundingClientRect().top, win)))
+  function add(pages: HTMLElement[]) {
+    for (const { el, ...win } of flowWindows(pages)) {
+      windows.push(win)
+      const { page } = win
+      for (const target of el.querySelectorAll<HTMLElement>('[data-idx]')) {
+        const idx = Number(target.dataset.idx)
+        if (bookmarkIdx.has(idx)) measureTarget(byIdx, idx, target, win)
+      }
+      for (const target of el.querySelectorAll<HTMLElement>('h1,h2,h3,h4,h5,h6')) {
+        measureTarget(byTitle, norm(target.textContent ?? ''), target, win)
+      }
+      for (const link of el.querySelectorAll<HTMLElement>('a[href^="#"], .doc-toc-line')) {
+        const href = link.getAttribute('href')
+        const idx = idxByAnchor.get(href ? href.slice(1) : (link.dataset.tocAnchor ?? ''))
+        const title = href ? '' : norm(link.dataset.tocTitle ?? '')
+        if (idx === undefined && !title) continue
+        for (const r of link.getClientRects()) {
+          const x1 = Math.max(0, r.left - page.left)
+          const y1 = Math.max(0, r.top - page.top)
+          const x2 = Math.min(page.width, r.right - page.left)
+          const y2 = Math.min(page.height, r.bottom - page.top)
+          if (x2 - x1 < 1 || y2 - y1 < 1) continue
+          sources.push({
+            win,
+            idx,
+            title,
+            flowY: win.start + ((r.top + r.bottom) / 2 - win.cutTop) / win.k,
+            rect: {
+              page: page.index,
+              x: x1 / page.width,
+              y: y1 / page.height,
+              w: (x2 - x1) / page.width,
+              h: (y2 - y1) / page.height,
+            },
+          })
+        }
       }
     }
-    if (neededTitles.size > byTitle.size) {
-      for (const el of win.el.querySelectorAll(':is(h1,h2,h3,h4,h5,h6)')) {
-        const title = norm(el.textContent ?? '')
-        if (!neededTitles.has(title) || byTitle.has(title)) continue
-        byTitle.set(title, destination(flowOf(el.getBoundingClientRect().top, win)))
-      }
-    }
   }
 
-  const out: PdfInternalLink[] = []
-  for (const s of sources) {
-    const idx = idxByAnchor.get(s.anchor)
-    const target = idx !== undefined ? byIdx.get(idx) : byTitle.get(s.title)
-    if (!target) continue
-    const { page } = s.win
-    for (const r of s.el.getClientRects()) {
-      // each line box belongs to exactly one window's clone
-      if (windowAt(windows, flowOf((r.top + r.bottom) / 2, s.win)) !== s.win) continue
-      const x1 = Math.max(0, r.left - page.left)
-      const y1 = Math.max(0, r.top - page.top)
-      const x2 = Math.min(page.width, r.right - page.left)
-      const y2 = Math.min(page.height, r.bottom - page.top)
-      if (x2 - x1 < 1 || y2 - y1 < 1) continue
+  function finish(): PdfInternalLink[] {
+    windows.sort(windowOrder)
+    sources.sort((a, b) => windowOrder(a.win, b.win))
+    const out: PdfInternalLink[] = []
+    for (const { win, flowY, idx, title, rect } of sources) {
+      const target = idx !== undefined ? byIdx.get(idx) : byTitle.get(title)
+      if (!target || windowAt(windows, flowY) !== win) continue
+      const dest = windows[pageOfY(windows, target.flowY)]
+      const y = dest.cutTop - dest.page.top + (target.flowY + target.inset - dest.start) * dest.k
       out.push({
-        page: page.index,
-        x: x1 / page.width,
-        y: y1 / page.height,
-        w: (x2 - x1) / page.width,
-        h: (y2 - y1) / page.height,
-        toPage: target.page,
-        toY: target.yFrac,
+        ...rect,
+        toPage: dest.page.index,
+        toY: Math.min(1, Math.max(0, y / dest.page.height)),
       })
     }
+    return out
   }
-  return out
+  return { add, finish }
+}
+
+export function collectPdfInternalLinks(
+  pvPages: HTMLElement[],
+  blocks: BookmarkBlock[],
+): PdfInternalLink[] {
+  if (!pvPages.some((page) => page.querySelector('a[href^="#"], .doc-toc-line'))) return []
+  const collector = createPdfLinkCollector(blocks)
+  collector.add(pvPages)
+  return collector.finish()
 }
 
 /** the edit canvas holds links the direct (preview-less) print would export dead */

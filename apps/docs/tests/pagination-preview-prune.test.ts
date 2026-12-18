@@ -1,5 +1,7 @@
+// @vitest-environment jsdom
 import { describe, expect, it } from 'vitest'
 import {
+  cloneBlockHtml,
   prunedCloneHtml,
   shouldPruneClones,
   type CloneChild,
@@ -19,6 +21,26 @@ const spacerHeights = (html: string): number[] =>
 // window pad is 2000px (CLONE_PRUNE_PAD): from=10000/to=11000 keeps [8000, 13000]
 const FROM = 10000
 const TO = 11000
+
+it('carries the measured destination coordinate on the printed copy only', () => {
+  const heading = document.createElement('h2')
+  heading.textContent = 'Appendix'
+  expect(cloneBlockHtml(heading, { top: 78000.25, leadFoldPx: 12 })).toBe(
+    '<h2 data-pv-target-flow-y="78000.25" data-pv-target-inset="12">Appendix</h2>',
+  )
+  expect(heading.hasAttribute('data-pv-target-flow-y')).toBe(false)
+})
+
+it('omits editor resize controls from printed copies while preserving the image and editor controls', () => {
+  const block = document.createElement('p')
+  block.innerHTML =
+    '<a href="#dest"><img src="test.png" width="320" height="200" alt="Figure">' +
+    '<span class="img-resize-handle" data-resize-handle="n" aria-hidden="true"></span></a>'
+  expect(cloneBlockHtml(block)).toBe(
+    '<p><a href="#dest"><img src="test.png" width="320" height="200" alt="Figure"></a></p>',
+  )
+  expect(block.querySelector('[data-resize-handle]')).not.toBeNull()
+})
 
 describe('prunedCloneHtml', () => {
   it('keeps in-window blocks verbatim without spacers', () => {
@@ -69,6 +91,32 @@ describe('prunedCloneHtml', () => {
     // flow position (3000), not from the pre-marker base — the buggy stale
     // base would re-add the 3000px already consumed and shift B a page down
     expect(spacerHeights(out)).toEqual([3000, 9000 - 20 - 3000])
+  })
+
+  it('omits only remote empty range ends while retaining fractional spacer boundaries', () => {
+    const kids = [
+      kid({ html: '<p>early</p>', vTop: 0, vBottom: 500 }),
+      kid({
+        html: '<div data-idx="4"></div>',
+        vTop: 1300.01,
+        vBottom: 1300.01,
+        zero: true,
+        emptyRangeEnd: true,
+      }),
+      kid({ html: '<p>early</p>', vTop: 1300, vBottom: 1500 }),
+      kid({
+        html: '<div data-idx="6"></div>',
+        vTop: 8300,
+        vBottom: 8300,
+        zero: true,
+        emptyRangeEnd: true,
+      }),
+      kid({ html: '<p>visible</p>', vTop: 8300, vBottom: 9000 }),
+    ]
+    const out = prunedCloneHtml(kids, FROM, TO)
+    expect(out).not.toContain('data-idx="4"')
+    expect(out).toContain('<div data-idx="6"></div><p>visible</p>')
+    expect(spacerHeights(out)).toEqual([1300.01, 8300 - 1300.01])
   })
 })
 

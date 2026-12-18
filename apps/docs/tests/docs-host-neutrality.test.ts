@@ -3,10 +3,34 @@ import {
   createExternalDocsHost,
   getDocsHost,
   getNativeAgentServices,
+  installDocsHost,
+  supportsPdfPartPrinting,
   type DocsEditorServices,
 } from '../src/renderer/host/docs-host'
 
 afterEach(() => vi.unstubAllGlobals())
+
+it('uses an explicit PDF print capability when an embedded RPC host proxies every method', () => {
+  const rpc = vi.fn()
+  const services = new Proxy({} as DocsEditorServices, { get: () => rpc })
+  const adapter = createExternalDocsHost('qt', services)
+  vi.stubGlobal('desktop', { getPrintPaper: rpc, printPdfParts: rpc })
+  expect(supportsPdfPartPrinting()).toBe(true)
+  const dispose = installDocsHost(adapter)
+  try {
+    expect(typeof getDocsHost().getPrintPaper).toBe('function')
+    expect(supportsPdfPartPrinting()).toBe(false)
+    expect(rpc).not.toHaveBeenCalled()
+  } finally {
+    dispose()
+  }
+  const optIn = installDocsHost({ ...adapter, supportsPdfPartPrinting: true })
+  try {
+    expect(supportsPdfPartPrinting()).toBe(true)
+  } finally {
+    optIn()
+  }
+})
 
 it('adapts a frozen preload service object without changing its property invariants', async () => {
   const getTheme = vi.fn(async () => 'light' as const)

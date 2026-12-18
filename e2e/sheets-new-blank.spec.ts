@@ -16,15 +16,17 @@ import { launchShell, closeAndSaveVideo, waitForPageWithUrl, screenshotPath } fr
 test.describe('sheets: new blank workbook', () => {
   test('quick-create saves the first edit through Save As and leaves the default folder empty', async () => {
     const scratch = await mkdtemp(join(tmpdir(), 'genoffice-sheets-blank-'))
-    const launched = await launchShell({ onboardingSeen: true, videoDir: 'sheets-new-blank' })
+    const defaultDir = join(scratch, 'GenOffice')
+    const launched = await launchShell({
+      onboardingSeen: true,
+      settings: { defaultSaveDir: defaultDir },
+      videoDir: 'sheets-new-blank',
+    })
     try {
       const { app, page } = launched
-      // keep the auto-created workbook out of the real ~/Documents/GenOffice
-      await app.evaluate(({ app: electronApp }, dir) => {
-        electronApp.setPath('documents', dir)
-      }, scratch)
-      const saveDir = join(scratch, 'GenOffice')
-      const workbook = join(saveDir, 'quick-create.xlsx')
+      const workbook = join(scratch, 'quick-create.xlsx')
+      const defaultWorkbooks = async () =>
+        existsSync(defaultDir) ? (await readdir(defaultDir)).filter((f) => f.endsWith('.xlsx')) : []
       // the workbook has no file yet, so Save answers the Save As picker
       await app.evaluate(({ dialog }, target) => {
         dialog.showSaveDialog = async () => ({ canceled: false, filePath: target })
@@ -40,10 +42,7 @@ test.describe('sheets: new blank workbook', () => {
       await sheets.waitForTimeout(1_500)
 
       // nothing lands in the default folder before the user saves (genoffice#1036)
-      const before = existsSync(saveDir)
-        ? (await readdir(saveDir)).filter((f) => f.endsWith('.xlsx'))
-        : []
-      expect(before).toHaveLength(0)
+      expect(await defaultWorkbooks()).toHaveLength(0)
 
       const grid = await sheets.evaluate(() => {
         for (const canvas of document.querySelectorAll('canvas')) {
@@ -67,6 +66,7 @@ test.describe('sheets: new blank workbook', () => {
         const xml = execSync(`unzip -p "${workbook}" xl/worksheets/sheet1.xml`).toString()
         expect(xml).toContain('<v>42</v>')
       }).toPass({ timeout: 15_000 })
+      expect(await defaultWorkbooks()).toHaveLength(0)
     } finally {
       await closeAndSaveVideo(launched, 'sheets-new-blank')
     }

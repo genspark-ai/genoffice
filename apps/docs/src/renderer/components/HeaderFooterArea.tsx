@@ -27,6 +27,7 @@ import {
   hfRowRightOverhangPx,
   hfRowStyle,
   hfRunFace,
+  hfRunTextParts,
   hfSegHasImage,
   hfSegLeftCss,
   hfTabLeadNeedsStrut,
@@ -36,6 +37,7 @@ import {
   hfTabOverflowPx,
   hfBoxAnchorEl,
   hfTextBoxClass,
+  hfTextBoxFitsWidth,
   hfTextBoxStyle,
   hfUsesLegacyHash,
   hfBorderMergeFlags,
@@ -89,11 +91,9 @@ function runStyle(run: Run): React.CSSProperties {
   if (kerning) style.fontKerning = kerning
   if (face.font || face.fontAscii) style.fontFamily = cssRunFontFamily(face.fontAscii, face.font)
   if (run.textOutline) style.WebkitTextStroke = textOutlineCssValue(run.textOutline)
-  if (run.caps === 'all') style.textTransform = 'uppercase'
-  else if (run.caps === 'small') style.fontVariantCaps = 'small-caps'
-  else if (run.caps === 'none') {
-    style.textTransform = 'none'
-    style.fontVariantCaps = 'normal'
+  if (run.caps) {
+    style.textTransform = run.caps === 'all' ? 'uppercase' : 'none'
+    style.fontVariantCaps = run.caps === 'small' ? 'small-caps' : 'normal'
   }
   return style
 }
@@ -372,7 +372,15 @@ export function HfContent({
             }}
           />
         )}
-        {display(run.text)}
+        {hfRunTextParts(runs, l, display).map((part, k) =>
+          part.balanced ? (
+            <span key={k} className="doc-balanced-space">
+              {part.text}
+            </span>
+          ) : (
+            part.text
+          ),
+        )}
       </span>
     ))
   const mergeFlags = hfBorderMergeFlags(paras)
@@ -581,7 +589,10 @@ export function HfContent({
   }
   for (let i = 0; i < paras.length;) {
     const box = paras[i].box
-    const css = box && boxGeom ? hfTextBoxStyle(box, kind, boxGeom) : null
+    const anchor = box ? hfBoxAnchorEl(box, indices) : null
+    const host = anchor != null && drawn(anchor) ? paras[anchor] : undefined
+    const css =
+      box && boxGeom ? hfTextBoxStyle(box, kind, boxGeom, host, hfTextBoxFitsWidth(paras, i)) : null
     if (!css) {
       if (drawn(i)) out.push(indices[i])
       i += 1
@@ -589,7 +600,6 @@ export function HfContent({
     }
     const items: React.ReactNode[] = []
     const start = i
-    const anchor = hfBoxAnchorEl(box!, indices)
     if (!owned(anchor ?? start)) {
       for (; i < paras.length && paras[i].box?.id === box?.id; i += 1);
       continue

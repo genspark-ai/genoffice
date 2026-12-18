@@ -41,7 +41,7 @@ function collectTocEntries(editor: Editor): TocEntry[] {
 /** Heading entries + real page numbers (headingPages and collectTocEntries share document order) */
 function collectTocEntriesWithPages(
   editor: Editor,
-  headingPages?: () => number[] | null,
+  headingPages?: () => Array<number | undefined> | null,
 ): TocEntry[] {
   const entries = collectTocEntries(editor)
   const pages = headingPages?.()
@@ -88,7 +88,7 @@ function xmlOfNode(node: { attrs: Record<string, unknown> }, blocks: Block[]): s
 function updateTocField(
   editor: Editor,
   blocks: Block[],
-  headingPages?: () => number[] | null,
+  headingPages?: () => Array<number | undefined> | null,
 ): void {
   const entries = collectTocEntriesWithPages(editor, headingPages)
   if (entries.length === 0) {
@@ -356,7 +356,7 @@ interface ReferencesTabProps extends TabProps {
   zoteroNoteFields?: boolean
   onAddSource: (source: SourceInfo) => void
   /** TOC page-number backfill: docHeadings in document order → real page numbers */
-  headingPages?: () => number[] | null
+  headingPages?: () => Array<number | undefined> | null
 }
 
 export function ReferencesTab({

@@ -1,0 +1,38 @@
+{
+  "protocolVersion": "docs-resize-scale-v1",
+  "scenario": "table.cross-page:resize",
+  "pairsPerCase": 3,
+  "metrics": ["tableResize", "tableWidthVisible"],
+  "fixtures": {
+    "base": {
+      "sha256": "91201615aa60557b4d795a347ed83e8f7ef7d04b0e1946410fa6b95179f3c7f4",
+      "targetRows": 25,
+      "addedBodyParagraphs": 0
+    },
+    "long": {
+      "sha256": "d3547a1529a6b6c2d2f52a12beb47710a71802311343d97765c6c95ff793f1c1",
+      "bodyTextSha256": "f79b7611ec47a83ced70bbd28bd708456fef8bc3eccaffe58cdcfbc09b9513ec",
+      "tailIdentityAnchor": "星盐档案 07200。虚构巡航纪要。绒月艇沿着星盐海的倒影绕航，雾纸塔把晨光折成七片薄页。澄晶谷的无影钟每隔六拍变换一种颜色，守塔人记录这些颜色以整理云朵的虚构档案。紫蒲港的纸船按方位依次穿过蓝环，羽蜡库保存了每只纸船的空白刻度与星屑编号。",
+      "targetRows": 25,
+      "addedBodyParagraphs": 7200
+    },
+    "late": {
+      "sha256": "c89e1cd77f53f71e2576897b200de34b7ac5b9a84539282d8dfdf2f9775b3a77",
+      "bodyTextSha256": "760af80b0ebd73cbd93bb3efb1c3087adc414e92e6eeb84d64164f57f81c162b",
+      "targetRows": 25,
+      "addedBodyParagraphs": 7200
+    },
+    "single-section": {
+      "sha256": "0c440debb0b4af14a94bbab39b9fddad150dc9617dfc759e211b9cb2eb8adcae",
+      "bodyTextSha256": "760af80b0ebd73cbd93bb3efb1c3087adc414e92e6eeb84d64164f57f81c162b",
+      "targetRows": 25,
+      "addedBodyParagraphs": 7200
+    },
+    "rows": {
+      "sha256": "b7b88e3fba3ced078d5633f93fb1a2acc7e2e659d0bb7344a552078b6af5ef13",
+      "bodyTextSha256": "f74847d0cd2ed420721a06853f6819028ef93c7a4b6b3c419a488012ae7913f3",
+      "targetRows": 100,
+      "addedBodyParagraphs": 0
+    }
+  }
+}

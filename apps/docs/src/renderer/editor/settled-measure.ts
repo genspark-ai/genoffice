@@ -19,6 +19,73 @@ const FLOAT_SELECTOR = [
   '.doc-cell-boxes',
 ].join(', ')
 
+// Floats contained by a table cell or a band host cannot wrap another body paragraph.
+export const CROSS_BLOCK_WRAP = [
+  FLOAT_SELECTOR,
+  '.doc-col-split-float',
+  '.doc-hf-wrap-float',
+  '.doc-para-frame-float',
+  '.doc-textbox-side',
+].join(', ')
+
+export const UNBOUNDED_WRAP_SELECTOR = '.has-drop-cap, .doc-para-frame-box-float'
+const WRAP_INPUT_SELECTOR = `${UNBOUNDED_WRAP_SELECTOR}, ${CROSS_BLOCK_WRAP}`
+const wrapInputsByRoot = new WeakMap<HTMLElement, { elements: Set<Element>; read: () => void }>()
+
+/** Index the small set of nodes that can couple paragraphs. The browser still
+ * resolves current column, float, and containment styles when they matter. */
+function wrapInputs(root: HTMLElement): Set<Element> {
+  let inputs = wrapInputsByRoot.get(root)
+  if (!inputs) {
+    const elements = new Set(root.querySelectorAll(WRAP_INPUT_SELECTOR))
+    const update = (changes: MutationRecord[]) => {
+      if (changes.length === 0) return
+      for (const change of changes) {
+        if (change.type === 'attributes') {
+          const element = change.target as Element
+          if (element !== root && root.contains(element) && element.matches(WRAP_INPUT_SELECTOR))
+            elements.add(element)
+          else elements.delete(element)
+        }
+        for (const node of change.addedNodes) {
+          if (node.nodeType !== Node.ELEMENT_NODE || !root.contains(node)) continue
+          const element = node as Element
+          if (element.matches(WRAP_INPUT_SELECTOR)) elements.add(element)
+          for (const child of element.querySelectorAll(WRAP_INPUT_SELECTOR)) elements.add(child)
+        }
+      }
+      for (const element of elements) if (!root.contains(element)) elements.delete(element)
+    }
+    const observer = new MutationObserver(update)
+    observer.observe(root, { childList: true, subtree: true, attributeFilter: ['class'] })
+    inputs = { elements, read: () => update(observer.takeRecords()) }
+    wrapInputsByRoot.set(root, inputs)
+  }
+  inputs.read()
+  return inputs.elements
+}
+
+export function independentParagraphEdit(view: EditorView, index: number) {
+  const node = view.state.doc.child(index)
+  if (!node.isTextblock || Number(getComputedStyle(view.dom).columnCount) > 1) return
+  for (const wrap of wrapInputs(view.dom)) {
+    if (wrap.matches(UNBOUNDED_WRAP_SELECTOR)) return
+    if (wrap.closest('td, th, .doc-band-host') || wrap.classList.contains('doc-table-float-flow'))
+      continue
+    const style = getComputedStyle(wrap)
+    if (style.cssFloat !== 'none' && style.display !== 'none') return
+  }
+  let from = 0
+  for (let i = 0; i < index; i++) from += view.state.doc.child(i).nodeSize
+  const element = view.nodeDOM(from)
+  if (
+    element instanceof HTMLElement &&
+    element.parentElement === view.dom &&
+    !element.matches('.doc-para-join-head, .doc-para-join-tail')
+  )
+    return { node, from, to: from + node.nodeSize, element }
+}
+
 /** float bands of one editor state, shared by every cache measuring against it */
 const floatBandsByState = new WeakMap<object, number[][]>()
 /** the float elements of the last scan of one editor; null once a transaction may have added one */
@@ -134,6 +201,10 @@ export class SettledParagraphCache<T> {
     private shift: (result: T, delta: number) => T,
     private stableNow: (result: T) => boolean = () => false,
   ) {}
+
+  forget(node: ProseMirrorNode): void {
+    this.results.delete(node)
+  }
 
   clear(): void {
     this.results.clear()

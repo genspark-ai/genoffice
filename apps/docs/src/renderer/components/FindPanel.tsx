@@ -3,7 +3,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Editor } from '@tiptap/core'
 import { TextSelection, type Transaction } from '@tiptap/pm/state'
 import { useI18n, type StringKey } from '../i18n/locale'
+import { observeCompleteDocument, isPhasedContentPending } from '../phased-content'
 import { searchPluginKey } from '../editor/extensions'
+import {
+  mountedDocumentPresentation,
+  revealDocumentSelection,
+  type DocumentPageOverview,
+} from '../editor/document-presentation'
 import {
   HIGHLIGHT_CAP,
   RESULTS_LIST_CAP,
@@ -63,6 +69,8 @@ interface FindPanelProps {
   focusGoToNonce?: number
   /** last pagination pass, for page / section / line targets */
   layout?: () => PageLayout | null
+  modelPages?: () => DocumentPageOverview | null
+  currentPage?: number
 }
 
 const SCAN_DEBOUNCE_MS = 150
@@ -102,13 +110,9 @@ function lastAtOrBefore(positions: Array<number | null>, caret: number): number 
 
 /** place the caret at `pos` (nearest valid text position) and bring it on screen */
 function jumpTo(editor: Editor, pos: number): void {
-  const { state, view } = editor
-  const clamped = Math.max(0, Math.min(pos, state.doc.content.size))
-  const sel = TextSelection.near(state.doc.resolve(clamped), 1)
-  view.dispatch(state.tr.setSelection(sel).scrollIntoView())
-  const { node } = view.domAtPos(sel.from)
-  const el = node instanceof HTMLElement ? node : node.parentElement
-  el?.scrollIntoView({ block: 'center' })
+  const { doc } = editor.state
+  const clamped = Math.max(0, Math.min(pos, doc.content.size))
+  revealDocumentSelection(editor, TextSelection.near(doc.resolve(clamped), 1))
 }
 
 export function FindPanel({
@@ -118,6 +122,8 @@ export function FindPanel({
   focusReplaceNonce,
   focusGoToNonce,
   layout,
+  modelPages,
+  currentPage,
 }: FindPanelProps) {
   const { t } = useI18n()
   const canEdit = editor.isEditable
@@ -160,6 +166,11 @@ export function FindPanel({
 
   const scrollTo = useCallback(
     (range: Range) => {
+      const presentation = mountedDocumentPresentation(editor)
+      if (presentation?.scrollTo) {
+        presentation.scrollTo(range.from, range.to)
+        return
+      }
       const { node } = editor.view.domAtPos(range.from)
       const el = node instanceof HTMLElement ? node : node.parentElement
       el?.scrollIntoView({ block: 'center' })
@@ -189,6 +200,12 @@ export function FindPanel({
       setScanning(false)
       // hits of a superseded query must never drive Next / Replace
       matchesRef.current = []
+      if (q && isPhasedContentPending()) {
+        setMatches([])
+        setScanning(true)
+        highlight([], 0)
+        return null
+      }
       if (!q) {
         setError(null)
         return commit([], 0)
@@ -214,7 +231,7 @@ export function FindPanel({
       })
       return null
     },
-    [editor, options, commit],
+    [editor, options, commit, highlight],
   )
 
   const refreshRef = useRef(refresh)
@@ -300,10 +317,7 @@ export function FindPanel({
     const onUpdate = () => {
       if (queryRef.current) scheduleRefresh(queryRef.current, 'current')
     }
-    editor.on('update', onUpdate)
-    return () => {
-      editor.off('update', onUpdate)
-    }
+    return observeCompleteDocument(editor, onUpdate)
   }, [editor, scheduleRefresh])
 
   const close = useCallback(() => {
@@ -408,13 +422,26 @@ export function FindPanel({
     const view = editor.view
     let positions: Array<number | null>
     let current: number
+    if (target === 'page' && modelPages) {
+      const overview = modelPages()
+      if (!overview) return setGotoMiss(true)
+      const idx = resolveGoToIndex(
+        explicit ? gotoInput : '',
+        Math.max(0, (currentPage ?? 1) - 1),
+        overview.pages.length,
+        dir,
+      )
+      if (idx === null) return setGotoMiss(true)
+      setGotoMiss(false)
+      overview.reveal(idx, true)
+      return
+    }
     if (target === 'page' || target === 'section') {
       if (!lay) return setGotoMiss(true)
       positions = target === 'page' ? pagePositions(view, lay) : sectionPositions(view, lay)
-      const bi = blockIndexAtPos(view, lay, caret)
       current =
-        target === 'page'
-          ? pageOfBlock(lay, Math.max(bi, 0)) - 1
+        target === 'page' && lay.pageStarts?.document !== view.state.doc
+          ? pageOfBlock(lay, Math.max(blockIndexAtPos(view, lay, caret), 0)) - 1
           : Math.max(0, lastAtOrBefore(positions, caret))
     } else if (target === 'line') {
       if (!lay) return setGotoMiss(true)

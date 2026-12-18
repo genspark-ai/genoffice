@@ -528,6 +528,7 @@ export function sectionWidthSpecs(
   // the canvas pads by sections[0] (App.tsx's canvasSection): placement offsets
   // are relative to that inset, and the first section sits on it unshifted
   const canvasInsetLeftPx = sections[0]?.settings ? twipsToPx(sections[0].settings.marginLeft) : 0
+  const canvasInsetRightPx = sections[0]?.settings ? twipsToPx(sections[0].settings.marginRight) : 0
   const differsAt = (i: number): boolean => {
     const g = geoms[i]
     const set = sections[i]?.settings
@@ -540,7 +541,7 @@ export function sectionWidthSpecs(
   if (canvasW === undefined || !geoms.some((_, i) => differsAt(i))) return []
   const specs: ColumnBlockPlacement[] = []
   for (const b of blocks) {
-    if (!b.el || b.floated) continue
+    if (!b.el || (b.floated && !b.floatPicture)) continue
     const si = Math.max(0, Math.min(b.section ?? 0, geoms.length - 1))
     const w = geoms[si]?.contentWidth
     if (w === undefined) continue
@@ -555,6 +556,14 @@ export function sectionWidthSpecs(
       contentWPx: w,
       marginLeftPx: set ? twipsToPx(set.marginLeft) : 0,
       marginRightPx: set ? twipsToPx(set.marginRight) : 0,
+    }
+    // A picture and the text wrapping it share the section's visual origin.
+    // Keep the float's natural exclusion inside the same column before applying
+    // that translation. A right float otherwise uses the full canvas width.
+    if (b.floatPicture) {
+      spec.floatTailInsetPx = paperW - canvasInsetLeftPx - canvasInsetRightPx - w
+      specs.push(spec)
+      continue
     }
     // blocks with an own inline width (tables, textboxes) size themselves;
     // paragraphs get the section width minus their indent margins
@@ -1036,13 +1045,68 @@ export function sameSectionInfos(a: readonly SectionInfo[], b: readonly SectionI
   return true
 }
 
-/** Tag each block's owning section by the sections' block ranges (lastBlockIndex); new blocks without docxIndex inherit from the previous block */
-export function assignSections(blocks: BlockBox[], sections: SectionInfo[]): void {
+const sectionPositionsByDocument = new WeakMap<
+  ProseMirrorNode,
+  { sections: readonly SectionInfo[]; positions: ReadonlyMap<number, number> }
+>()
+
+/** Section breaks belong to the authored order. Original indexes remain save identities, even when an object moves. */
+export function documentSectionPositions(doc: ProseMirrorNode, sections: readonly SectionInfo[]) {
+  const cached = sectionPositionsByDocument.get(doc)
+  if (cached?.sections === sections) return cached.positions
+  const result = new Map<number, number>()
+  sectionPositionsByDocument.set(doc, { sections, positions: result })
+  if (sections.length < 2) {
+    doc.forEach((_node, pos) => result.set(pos, 0))
+    return result
+  }
+  const original = new Map<number, number>()
+  const pending = new Map<string, number>()
+  doc.forEach((node, pos) => {
+    if (typeof node.attrs.docxIndex === 'number') original.set(node.attrs.docxIndex, pos)
+    if (typeof node.attrs.pendingSectionId === 'string')
+      pending.set(node.attrs.pendingSectionId, pos)
+  })
+  const ends = sections
+    .slice(0, -1)
+    .map((section) =>
+      section.pendingBreakId
+        ? pending.get(section.pendingBreakId)
+        : original.get(section.lastBlockIndex),
+    )
+  let section = 0
+  if (ends.every((end, index) => end !== undefined && end >= (ends[index - 1] ?? 0))) {
+    doc.forEach((_node, pos) => {
+      while (section < ends.length && pos > ends[section]!) section++
+      result.set(pos, section)
+    })
+  } else {
+    // During phased import some of the original break paragraphs may not be present yet.
+    doc.forEach((node, pos) => {
+      const index = node.attrs.docxIndex
+      if (typeof index === 'number') {
+        const found = sections.findIndex(({ lastBlockIndex }) => index <= lastBlockIndex)
+        section = found < 0 ? Math.max(0, sections.length - 1) : found
+      }
+      result.set(pos, section)
+    })
+  }
+  return result
+}
+
+/** Assign using the live model when available, or the imported ranges for an opening prefix. */
+export function assignSections(
+  blocks: BlockBox[],
+  sections: SectionInfo[],
+  previous = 0,
+  sectionAt?: (pos: number) => number | undefined,
+): void {
   const ends = sections.map((s) => s.lastBlockIndex)
-  let prev = 0
+  let prev = previous
   for (const block of blocks) {
-    let s = prev
-    if (block.docxIndex !== undefined) {
+    const live = block.sourcePos === undefined ? undefined : sectionAt?.(block.sourcePos)
+    let s = live ?? prev
+    if (live === undefined && block.docxIndex !== undefined) {
       const i = ends.findIndex((end) => block.docxIndex! <= end)
       s = i >= 0 ? i : ends.length - 1
     }
@@ -1062,9 +1126,15 @@ export function foldSectionStartSpaceBefore(blocks: BlockBox[], geoms: SectionGe
     const block = blocks[i]
     const prev = blocks[i - 1]
     const sec = block.section ?? 0
-    if (!block.el || sec === (prev.section ?? sec) || !geoms[sec]?.forceBreak) continue
+    if (
+      (!block.el && !block.sourceKind) ||
+      sec === (prev.section ?? sec) ||
+      !geoms[sec]?.forceBreak
+    )
+      continue
     const after = prev.spaceAfterPx ?? 0
-    const margin = block.marginBeforePx ?? (parseFloat(getComputedStyle(block.el).marginTop) || 0)
+    const margin =
+      block.marginBeforePx ?? (block.el ? parseFloat(getComputedStyle(block.el).marginTop) || 0 : 0)
     const sb = Math.min(margin, after)
     if (sb <= 0.5) continue
     prev.spaceAfterPx = after - sb

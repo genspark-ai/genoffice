@@ -1008,6 +1008,7 @@ export function mergeRuns(runs: Run[]): Run[] {
 }
 
 function sameStyle(a: Run, b: Run): boolean {
+  if (a.inlineSdt !== b.inlineSdt || a.emptySdtXml || b.emptySdtXml) return false
   if (
     a.commentEndIds ||
     b.commentEndIds ||

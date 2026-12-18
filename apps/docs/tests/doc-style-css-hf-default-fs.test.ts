@@ -52,4 +52,20 @@ describe('docStyleCss --hf-default-fs', () => {
     expect(css).toContain('font-size:10pt')
     expect(css).toContain('--hf-default-fs:10pt')
   })
+
+  it.each([undefined, 1.25])(
+    'restores document typography inside a body run (multiple %s)',
+    (lineSpacing) => {
+      const parsed = parsedWith({})
+      parsed.docDefaults = { asciiFont: 'Arial', lineSpacing }
+      const css = docStyleCss(parsed)
+      const strip = css.match(/^\.page-hf, \.doc-page \.page-gap-hf \{ ([^}]+) \}/m)?.[1]
+      const family = css.match(/^\.doc-page, \.pv-page \{ [^}]*?font-family:([^;}]+)/m)?.[1]
+      expect(family).toContain('Arial')
+      expect(strip).toContain(`font-family:${family};`)
+      expect(strip).toContain(`--doc-grid-strut-tail:${family};`)
+      expect(strip).toContain(`--doc-line-mult:${lineSpacing ?? 1}`)
+      expect(strip).toContain('letter-spacing:normal;text-transform:none;font-variant-caps:normal')
+    },
+  )
 })

@@ -39,6 +39,13 @@ export function selectBoxAt(tr: Transaction, pos: number, index: number): Transa
   return tr.setSelection(NodeSelection.create(tr.doc, pos)).setMeta(key, { pos, index })
 }
 
+/** Carry the addressed child across a page's coordinate mapping. */
+export function projectSelectedBox(source: Transaction, target: Transaction): void {
+  const box = source.getMeta(key) as SelectedBoxState | undefined
+  if (box && target.selection instanceof NodeSelection)
+    target.setMeta(key, { pos: target.selection.from, index: box.index })
+}
+
 /** the box whose text the active sub-editor edits: its ordinal among the node's rendered boxes */
 function subEditorBoxIndex(sub: Editor): number | null {
   const el = sub.view.dom.closest('.doc-textbox')

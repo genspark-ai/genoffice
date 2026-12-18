@@ -18,6 +18,9 @@ const nl = {
   dlgSaveAs: 'Opslaan als',
   closeUnsavedMsg: 'Dit document bevat niet-opgeslagen wijzigingen.',
   closeUnsavedDetail: 'Wilt u ze opslaan voordat u sluit?',
+  btnKeepRecovery: 'Herstelkopie bewaren',
+  closeOpeningRecoveryDetail:
+    'Het document is nog niet volledig geopend. Je kunt je wijzigingen bewaren en herstellen wanneer je het origineel opnieuw opent.',
   closeNoReplyMsg: 'Het document reageert niet en heeft mogelijk niet-opgeslagen wijzigingen.',
   closeNoReplyDetail: 'Toch sluiten? Niet-opgeslagen wijzigingen gaan verloren.',
   btnCloseAnyway: 'Toch sluiten',

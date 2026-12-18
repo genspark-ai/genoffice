@@ -1,4 +1,8 @@
-import { createExternalDocsHost, type DocsEditorServices } from './docs-host'
+import {
+  createExternalDocsHost,
+  createNativeDocsOutput,
+  type DocsEditorServices,
+} from './docs-host'
 import type { McpCommandMessage } from '../../shared/ipc'
 import type { DocsAiInstructionRequest, DocsEditorAction } from '../../shared/editor-action'
 import type { DocsOperationResult } from '../../shared/operation-result'
@@ -65,6 +69,7 @@ const notifications = new Set([
   'reportCreatedDocument',
   'reportDocumentPath',
   'headlessExportDone',
+  'reportDocumentOutputProgress',
   'respondToZotero',
   'spellDiag',
   'armContextMenu',
@@ -317,6 +322,23 @@ export function createQtDocsHost(channel: DocsQtChannel) {
     },
     () => resources,
   )
+  const output = createNativeDocsOutput(services)!
+  host.output = {
+    supports: async (intent) =>
+      (await request('services.call', { method: 'supportsDocumentOutput', args: [intent] })) ===
+      true,
+    select: output.select,
+    async run(request, progress, signal) {
+      const result = await output.run(request, progress, signal)
+      const preview = result.preview as unknown as { base64?: string } | undefined
+      return preview?.base64
+        ? {
+            ...result,
+            preview: Uint8Array.from(atob(preview.base64), (char) => char.charCodeAt(0)),
+          }
+        : result
+    },
+  }
   host.supportsPrintScale = false
   const sourceRead = async <T>(operation: () => Promise<T>): Promise<T> => {
     try {

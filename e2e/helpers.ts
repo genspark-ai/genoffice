@@ -18,6 +18,10 @@ import { createServer } from 'node:net'
 export const SHELL_DIR = resolve(__dirname, '../apps/shell')
 export const ARTIFACTS_DIR = resolve(__dirname, 'artifacts')
 
+// Physical pages painted by the whole-document and page-backed editors.
+export const renderedDocsPageSelector =
+  '.editor-scroll .page-sheet, .editor-scroll [data-model-viewport] > div:first-child > div:has(.doc-page)'
+
 const SHELL_MAIN = join(SHELL_DIR, 'out/main/index.js')
 
 interface LaunchOptions {
@@ -46,21 +50,27 @@ export interface LaunchedApp {
 }
 
 export async function launchShell(options: LaunchOptions): Promise<LaunchedApp> {
-  if (!existsSync(SHELL_MAIN)) {
+  const packagedExecutable = process.env.FORAOFFICE_E2E_EXECUTABLE
+  if (packagedExecutable && !existsSync(packagedExecutable)) {
+    throw new Error(`Missing packaged app executable at ${packagedExecutable}`)
+  }
+  if (!packagedExecutable && !existsSync(SHELL_MAIN)) {
     throw new Error(`Missing build output at ${SHELL_MAIN} — run \`npm run build:all\` first`)
   }
   const userDataDir = options.userDataDir ?? (await mkdtemp(join(tmpdir(), 'genoffice-e2e-')))
-  if (options.onboardingSeen || options.settings) {
+  const settingsPath = join(userDataDir, 'app-settings.json')
+  if (options.onboardingSeen || options.settings || !existsSync(settingsPath)) {
     await writeFile(
-      join(userDataDir, 'app-settings.json'),
+      settingsPath,
       JSON.stringify({
+        defaultSaveDir: join(userDataDir, 'Documents'),
         ...(options.onboardingSeen ? { onboardingSeen: true } : {}),
         ...options.settings,
       }),
     )
   }
   const require = createRequire(join(SHELL_DIR, 'package.json'))
-  const executablePath = require('electron') as unknown as string
+  const executablePath = packagedExecutable ?? (require('electron') as string)
   // ELECTRON_RUN_AS_NODE (set by VS Code/CI hosts) would boot Electron as
   // plain Node with no windows — strip it so the app always starts as an app
   const { ELECTRON_RUN_AS_NODE: _electronRunAsNode, ...hostEnv } = process.env
@@ -71,7 +81,8 @@ export async function launchShell(options: LaunchOptions): Promise<LaunchedApp> 
   // and they never leak into the argv the app parses for documents to open.
   const args: string[] = []
   if (process.platform === 'linux') args.push('--no-sandbox', '--disable-gpu')
-  args.push(SHELL_DIR)
+  if (packagedExecutable) args.push(`--user-data-dir=${userDataDir}`)
+  else args.push(SHELL_DIR)
   if (options.openFile) args.push(options.openFile)
   const app = await electron.launch({
     executablePath,
@@ -81,6 +92,12 @@ export async function launchShell(options: LaunchOptions): Promise<LaunchedApp> 
       GENOFFICE_USER_DATA: userDataDir,
       GENOFFICE_NO_SPARE_VIEW: '1',
       GENOFFICE_LANG: options.lang ?? 'en',
+      ...(packagedExecutable
+        ? {
+            GENOFFICE_AUTH_DIR: join(userDataDir, 'cli-state'),
+            XDG_BIN_HOME: join(userDataDir, 'bin'),
+          }
+        : {}),
       ...(options.env ?? {}),
       ...(process.platform === 'linux' ? { ELECTRON_DISABLE_SANDBOX: '1' } : {}),
     },

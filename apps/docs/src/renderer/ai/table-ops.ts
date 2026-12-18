@@ -211,6 +211,8 @@ function cellsInRect(map: TableMap, rect: Rect): number[] {
 
 /** px per grid column when the table carries absolute widths */
 export function columnWidthsPx(table: PmNode, map: TableMap): number[] | null {
+  const grid = table.attrs.gridWidthsPx as number[] | null
+  if (grid?.length === map.width) return [...grid]
   const widths: number[] = []
   const first = table.firstChild
   if (!first) return null
@@ -249,7 +251,7 @@ export function reflowColumns(
   const map = TableMap.get(table)
   const start = tablePos + 1
   const seen = new Set<number>()
-  for (let i = 0; i < map.map.length; i++) {
+  for (let i = 0; !table.attrs.gridWidthsPx && i < map.map.length; i++) {
     const pos = map.map[i]!
     if (seen.has(pos)) continue
     seen.add(pos)
@@ -262,6 +264,7 @@ export function reflowColumns(
   const total = pct.reduce((s, p) => s + p, 0) || 1
   tr.setNodeMarkup(tablePos, undefined, {
     ...table.attrs,
+    gridWidthsPx: table.attrs.gridWidthsPx ? widths : null,
     colWidthsPct: pct.map((p) => (p / total) * 100),
     widthPx:
       widths && table.attrs.widthPx != null

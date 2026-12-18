@@ -6,7 +6,9 @@
  * stage by stage; until then the canvas shadows it (`pageCutMismatch`).
  */
 import { BlockIndex } from './pagination-index'
+import { blockSourceKind } from './pagination-types'
 import { formatPageNumber, hfVariantOf, hfVariantReservedPx, type HfVariant } from './pagination-hf'
+import { shiftSlice } from './pagination-model-tail'
 import {
   applyLeadSpills,
   applyLiftTops,
@@ -313,31 +315,32 @@ export function hoistWindow(
   return null
 }
 
-/** page number of each heading element: its block by element identity, else
- *  by data-idx (a pagination pass can restamp the node, like the caret-page
- *  lookup); a heading with no block counts as a miss and takes the first page */
+/** Source positions identify retained headings across view windows. Native
+ * headings use their current element or the imported index after a restamp. */
 export function headingPagesOf(
   blocks: readonly BlockBox[],
   cuts: readonly PageCut[],
-  headings: ReadonlyArray<HTMLElement | null>,
-): { pages: number[]; misses: number } {
+  headings: ReadonlyArray<HTMLElement | number | null>,
+): { pages: Array<number | undefined>; misses: number } {
   const byEl = new Map<HTMLElement, BlockBox>()
+  const byPos = new Map<number, BlockBox>()
   const byIdx = new Map<string, BlockBox>()
   for (const b of blocks) {
-    if (!b.el) continue
-    byEl.set(b.el, b)
+    if (!blockSourceKind(b)) continue
+    if (b.el) byEl.set(b.el, b)
+    if (b.sourcePos !== undefined) byPos.set(b.sourcePos, b)
     if (b.docxIndex !== undefined && !byIdx.has(String(b.docxIndex)))
       byIdx.set(String(b.docxIndex), b)
   }
   let misses = 0
-  const pages = headings.map((el) => {
-    const idx = el?.dataset.idx
-    const block = el
-      ? (byEl.get(el) ?? (idx !== undefined ? byIdx.get(idx) : undefined))
-      : undefined
-    if (!block) {
+  const pages = headings.map((heading) => {
+    const block =
+      typeof heading === 'number'
+        ? byPos.get(heading)
+        : heading && (byEl.get(heading) ?? byIdx.get(heading.dataset.idx ?? ''))
+    if (!block || !cuts.length) {
       misses++
-      return cuts[0].pageNo
+      return undefined
     }
     const i = pageOfY(cuts as PageCut[], block.top)
     return cuts[Math.min(Math.max(i, 0), cuts.length - 1)].pageNo
@@ -421,12 +424,14 @@ function leadOf(
   floatSplits: FloatSplitPatch[] | undefined,
 ): PageLead {
   const fsplit = floatSplits?.find((f) => f.cutYs.some((c) => Math.abs(c - y) < 0.5))
-  const fsIdx = fsplit ? index.firstAtTop(fsplit.blockTop, (bb) => !!bb.el && !!bb.floatTable) : -1
+  const fsIdx = fsplit
+    ? index.firstAtTop(fsplit.blockTop, (bb) => !!blockSourceKind(bb) && !!bb.floatTable)
+    : -1
   const fsBlock = fsIdx >= 0 ? blocks[fsIdx] : undefined
   const i = fsBlock ? -1 : index.firstAtTop(y)
-  if (i >= 0 && blocks[i].el) return { block: i, kind: 'block' }
-  const b = fsBlock ?? index.containing(y, (bb) => !!bb.el)
-  if (!b?.el) return { block: -1, kind: 'tail' }
+  if (i >= 0 && blockSourceKind(blocks[i])) return { block: i, kind: 'block' }
+  const b = fsBlock ?? index.containing(y, (bb) => !!blockSourceKind(bb))
+  if (!b) return { block: -1, kind: 'tail' }
   const bi = blocks.indexOf(b)
   const cutOff = y - b.top - (b.spaceBeforePx ?? 0) - (fsBlock ? fsplit!.dyPx : 0)
   const rows = b.tableRows
@@ -449,17 +454,18 @@ export function buildPageCuts(
   geoms: SectionGeom[],
   hfHeights: SectionHfHeights[],
   opts: PageCutOptions = {},
+  preceding?: Pick<PageCut, 'pageNo' | 'section'>,
 ): PageCut[] {
   const index = new BlockIndex(blocks)
   const firsts = sectionFirstPages(slices)
   const geomOf = (s: number) => geoms[Math.max(0, Math.min(s, geoms.length - 1))]
   const floats: number[][] = slices.map(() => [])
   blocks.forEach((b, i) => {
-    if (b.el && (b.floated || b.floatTable) && slices.length > 0)
+    if ((b.floated || b.floatTable) && blockSourceKind(b) && slices.length > 0)
       floats[pinnedFloatPage(slices, b.top)].push(i)
   })
-  let prevNo = 0
-  let prevSection = -1
+  let prevNo = preceding?.pageNo ?? 0
+  let prevSection = preceding?.section ?? -1
   const cuts: PageCut[] = slices.map((s, i) => {
     const g = geomOf(s.section)
     const pageNo = pageNoAfterOf(geomOf, prevNo, prevSection, s.section)
@@ -515,4 +521,37 @@ export function buildPageCuts(
   })
   applyPageWindows(cuts, blocks, geoms)
   return cuts
+}
+
+/** A retained page keeps its lead, paper capacity and clipping geometry.
+ * Page numbers and story variants follow the new sequence of sections. */
+export function appendTailCuts(
+  prefix: PageCut[],
+  suffix: readonly PageCut[],
+  dy: number,
+  geoms: SectionGeom[],
+  hfHeights: SectionHfHeights[],
+  opts: PageCutOptions,
+): PageCut[] {
+  const geomOf = (s: number) => geoms[Math.max(0, Math.min(s, geoms.length - 1))]
+  let number = prefix.at(-1)?.pageNo ?? 0
+  let section = prefix.at(-1)?.section ?? -1
+  return prefix.concat(
+    suffix.map((cut) => {
+      const first = cut.section !== section && !cut.continuedSection
+      number = pageNoAfterOf(geomOf, number, section, cut.section)
+      section = cut.section
+      const variant = hfVariantOf(opts.titlePgOf?.(section), first, !!opts.evenOddHf, number)
+      const h = hfHeights[Math.max(0, Math.min(section, hfHeights.length - 1))] ?? {
+        headerPx: 0,
+        footerPx: 0,
+      }
+      return {
+        ...(shiftSlice(cut, dy) as PageCut),
+        pageNo: number,
+        display: formatPageNumber(number, opts.pageNumberFmtOf?.(section)),
+        hf: { variant, ...hfVariantReservedPx(h, variant) },
+      }
+    }),
+  )
 }

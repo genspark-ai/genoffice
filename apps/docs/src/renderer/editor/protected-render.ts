@@ -148,7 +148,7 @@ export function renderFieldSpec(field: FieldDisplay): DomSpec | null {
     }
     if (field.anchor) attrs['data-toc-anchor'] = field.anchor
     const titleAttrs: Record<string, string> = { class: 'doc-toc-title', contenteditable: 'false' }
-    if (field.runStyleId) titleAttrs['data-style'] = field.runStyleId
+    if (!field.runs && field.runStyleId) titleAttrs['data-style'] = field.runStyleId
     // direct pPr/run metrics of the entry paragraph beat the inherited body size
     const tocStyles: string[] = []
     if (field.fontFamily) {
@@ -194,7 +194,41 @@ export function renderFieldSpec(field: FieldDisplay): DomSpec | null {
     if (field.hangTwips) bodyStyles.push(`--doc-toc-hang:${field.hangTwips / 20}pt`)
     if (field.rightTabTwips) bodyStyles.push(`--doc-toc-stop:${field.rightTabTwips / 20}pt`)
     if (bodyStyles.length > 0) bodyAttrs.style = bodyStyles.join(';')
-    const num: DomSpec[] = field.num ? [['span', numAttrs, field.num]] : []
+    const leaderStyles = field.leaderFormat ? effectiveRPrCss(field.leaderFormat) : []
+    if (field.leaderFormat && !field.leaderFormat.bold && field.leader !== 'heavy')
+      leaderStyles.push('font-weight:normal')
+    const titleRuns = field.runs?.flatMap((run) => runSpanSpecs(run))
+    const singleTitle = titleRuns?.length === 1 ? titleRuns[0] : undefined
+    // A single run can style the title itself. Mixed formatting needs inline
+    // runs inside the title, while the title and tab tail remain siblings.
+    if (singleTitle?.[0] === 'span')
+      Object.assign(titleAttrs, singleTitle[1], { class: 'doc-toc-title' })
+    const title =
+      singleTitle?.[0] === 'span' ? singleTitle.slice(2) : (titleRuns ?? [field.left || '\u00a0'])
+    const numRuns = field.numRuns?.map((run) => run.text).join('') === field.num && field.numRuns
+    const num: DomSpec[] = field.num
+      ? [
+          [
+            'span',
+            numAttrs,
+            ...(numRuns ? numRuns.flatMap((run) => runSpanSpecs(run)) : [field.num]),
+          ],
+        ]
+      : []
+    const pageAttrs = { class: 'doc-toc-page', contenteditable: 'false' }
+    if (field.pageRun) Object.assign(pageAttrs, textSpanSpec(field.pageRun)[1])
+    const reservedLabel: DomSpec[] = field.layoutPageLabels?.length
+      ? [
+          [
+            'span',
+            { ...pageAttrs, class: 'doc-toc-page-slot', 'aria-hidden': 'true' },
+            ...[field.right ?? '', ...field.layoutPageLabels].map((value): DomSpec => [
+              'span',
+              { 'data-toc-label': value },
+            ]),
+          ],
+        ]
+      : []
     // Word: the title wraps across the full column; the right tab's leader and
     // page close the LAST line when they fit after it, else they take a line of
     // their own. The body is an inline flow doing that; TabLayoutView measures
@@ -206,21 +240,27 @@ export function renderFieldSpec(field: FieldDisplay): DomSpec | null {
         'span',
         bodyAttrs,
         ...num,
-        ['span', titleAttrs, field.left || '\u00a0'],
+        ['span', titleAttrs, ...title],
         [
           'span',
           { class: 'doc-toc-tail', contenteditable: 'false' },
-          // real leader glyphs (clipped to the free width), not a border decoration:
-          // Word/LO leader dots are text, and exported-PDF text comparison sees them
           [
             'span',
-            {
-              class: `doc-toc-dots${field.leader === 'heavy' ? ' doc-toc-leader-heavy' : ''}`,
-              contenteditable: 'false',
-            },
-            TOC_LEADER_GLYPH[field.leader ?? 'dot'].repeat(220),
+            { class: 'doc-toc-leader-line' },
+            // real leader glyphs (clipped to the free width), not a border decoration:
+            // Word/LO leader dots are text, and exported-PDF text comparison sees them
+            [
+              'span',
+              {
+                class: `doc-toc-dots${field.leader === 'heavy' ? ' doc-toc-leader-heavy' : ''}`,
+                contenteditable: 'false',
+                ...(leaderStyles.length ? { style: leaderStyles.join(';') } : {}),
+              },
+              TOC_LEADER_GLYPH[field.leader ?? 'dot'].repeat(220),
+            ],
+            ['span', pageAttrs, field.right ?? ''],
           ],
-          ['span', { class: 'doc-toc-page', contenteditable: 'false' }, field.right ?? ''],
+          ...reservedLabel,
         ],
       ],
     ]
@@ -358,7 +398,7 @@ function minNum(values: ArrayLike<number>, seed: number): number {
  * (rows = series, columns = categories); its cells and the title become
  * editable on double-click, everything else stays protected.
  */
-export function renderChartSpec(chart: ChartDisplay): DomSpec {
+export function renderChartSpec(chart: ChartDisplay, handles: DomSpec[] = []): DomSpec {
   const frame: DomSpec[] = []
   if (chart.title !== undefined) {
     const titleStyle: Record<string, string> =
@@ -389,6 +429,7 @@ export function renderChartSpec(chart: ChartDisplay): DomSpec {
           (chart.frameLine ? `;box-shadow:inset 0 0 0 1px #${chart.frameLine}` : ''),
       },
       ...frame,
+      ...handles,
     ],
   ]
 
@@ -465,7 +506,7 @@ interface ChartGeom {
 }
 
 export function chartPlotWidth(chart: ChartDisplay): number {
-  return Math.min(chart.widthPx ?? 560, CHART_MAX_WIDTH_PX)
+  return chart.widthPx ?? 560
 }
 
 /** c:marker/c:size default (5pt) in px */
@@ -527,7 +568,6 @@ function drawMarker(svg: Element, x: number, y: number, s: number, color: string
 }
 
 /** widest a chart draws at; the resize handle clamps to this too so mouseup never snaps back */
-export const CHART_MAX_WIDTH_PX = 660
 
 /** height of the title row above the plot SVG; heightPx = title row + plot,
  * so the resize write-back must add it before storing the measured SVG height */
@@ -1662,11 +1702,15 @@ export function wireChartEditing(
   const targets = Array.from(dom.querySelectorAll<HTMLElement>('.doc-chart-cell, .doc-chart-title'))
   if (targets.length === 0) return null
 
+  let originalText: Map<HTMLElement, string> | undefined
   const setEditable = (editable: boolean) => {
+    if (editable) originalText ??= new Map(targets.map((cell) => [cell, protectedText(cell)]))
+    else originalText = undefined
     for (const target of targets)
       target.setAttribute('contenteditable', editable ? 'true' : 'false')
   }
   const commit = () => {
+    if (!originalText) return
     const current = getNode()
     const model = current.attrs.chartDisplay as ChartDisplay | null
     if (!model) return
@@ -1675,33 +1719,32 @@ export function wireChartEditing(
       categories: [...model.categories],
       series: model.series.map((s) => ({ ...s, values: [...s.values] })),
     }
-    const title = dom.querySelector<HTMLElement>('.doc-chart-title')
-    if (title && next.title !== undefined) next.title = protectedText(title).trim()
-    for (const cat of Array.from(dom.querySelectorAll<HTMLElement>('.doc-chart-cat'))) {
-      const c = parseInt(cat.dataset.cat ?? '', 10)
-      if (c >= 0 && c < next.categories.length) next.categories[c] = protectedText(cat).trim()
-    }
-    for (const name of Array.from(
-      dom.querySelectorAll<HTMLElement>('.doc-chart-name.doc-chart-cell'),
-    )) {
-      const s = parseInt(name.dataset.ser ?? '', 10)
-      if (next.series[s]) next.series[s].name = protectedText(name).trim()
-    }
-    for (const cell of Array.from(dom.querySelectorAll<HTMLElement>('.doc-chart-val'))) {
-      const s = parseInt(cell.dataset.ser ?? '', 10)
-      const c = parseInt(cell.dataset.val ?? '', 10)
-      const ser = next.series[s]
-      if (!ser || c < 0 || c >= ser.values.length) continue
-      const parsed = Number(protectedText(cell).trim().replace(/,/g, ''))
-      // unparseable input keeps the original number instead of corrupting the cache
-      if (Number.isFinite(parsed)) ser.values[c] = parsed
+    for (const cell of targets) {
+      const text = protectedText(cell)
+      if (originalText.get(cell) === text) continue
+      originalText.set(cell, text)
+      if (cell.classList.contains('doc-chart-title')) {
+        if (next.title !== undefined) next.title = text.trim()
+      } else if (cell.classList.contains('doc-chart-cat')) {
+        const category = Number(cell.dataset.cat)
+        if (category >= 0 && category < next.categories.length)
+          next.categories[category] = text.trim()
+      } else {
+        const series = next.series[Number(cell.dataset.ser)]
+        if (!series) continue
+        if (cell.classList.contains('doc-chart-name')) series.name = text.trim()
+        else {
+          const index = Number(cell.dataset.val)
+          const value = Number(text.trim().replace(/,/g, ''))
+          if (index >= 0 && index < series.values.length && Number.isFinite(value))
+            series.values[index] = value
+        }
+      }
     }
     if (JSON.stringify(next) === JSON.stringify(model)) return
     const pos = getPos()
     if (typeof pos !== 'number') return
-    view.dispatch(
-      view.state.tr.setNodeMarkup(pos, undefined, { ...current.attrs, chartDisplay: next }),
-    )
+    view.dispatch(view.state.tr.setNodeAttribute(pos, 'chartDisplay', next))
   }
   for (const target of targets) target.addEventListener('keydown', preventProtectedLineBreak)
   window.addEventListener('ai-docs-commit-tables', commit)

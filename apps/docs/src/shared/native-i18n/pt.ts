@@ -18,6 +18,9 @@ const pt = {
   dlgSaveAs: 'Salvar Como',
   closeUnsavedMsg: 'Este documento tem alterações não salvas.',
   closeUnsavedDetail: 'Deseja salvá-las antes de fechar?',
+  btnKeepRecovery: 'Manter cópia de recuperação',
+  closeOpeningRecoveryDetail:
+    'O documento ainda não foi completamente aberto. Você pode manter as alterações e recuperá-las ao reabrir o original.',
   closeNoReplyMsg: 'O documento não está respondendo e pode ter alterações não salvas.',
   closeNoReplyDetail: 'Fechar mesmo assim? As alterações não salvas serão perdidas.',
   btnCloseAnyway: 'Fechar mesmo assim',

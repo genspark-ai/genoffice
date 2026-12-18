@@ -2,7 +2,14 @@ import type { Editor } from '@tiptap/core'
 import { NodeSelection } from '@tiptap/pm/state'
 import type { ImageWrap, TextboxDisplay } from '@genoffice/docx-engine'
 import { selectedBoxIndex } from './selected-box'
-import { standalonePictureWrapPatch } from './picture-layout'
+import { COMMIT_GEOMETRY } from './geometry-edit'
+import {
+  inlineParagraphOf,
+  replacePictureRepresentation,
+  runPictureWrapPatch,
+  standaloneFloatOf,
+  standalonePictureWrapPatch,
+} from './picture-layout'
 
 const EMU_PER_PX = 9525
 
@@ -113,26 +120,53 @@ function normalizedShapeWrap(wrap: string | null): ImageWrap | null | undefined 
   return undefined
 }
 
+function commitWrap(editor: Editor, pos: number, attrs: Record<string, unknown>) {
+  const { state, view } = editor
+  const node = state.doc.nodeAt(pos)
+  if (!node) return
+  const tr = state.tr
+  for (const [name, value] of Object.entries(attrs)) {
+    if (node.attrs[name] !== value) tr.setNodeAttribute(pos, name, value)
+  }
+  if (tr.docChanged) view.dispatch(tr.setMeta(COMMIT_GEOMETRY, true))
+  view.focus()
+}
+
+/** Commit page-positioned geometry for a picture in its own body paragraph. */
+export function setStandalonePictureLayout(
+  editor: Editor,
+  attrs: Record<string, unknown>,
+): boolean {
+  const sel = editor.state.selection
+  if (!(sel instanceof NodeSelection)) return false
+  if (sel.node.type.name === 'docProtected' && sel.node.attrs.blockType === 'image') {
+    commitWrap(editor, sel.from, attrs)
+    return true
+  }
+  const $image = sel.$from
+  const float = $image.depth === 1 ? standaloneFloatOf($image.parent) : undefined
+  if (!float) return false
+  const pos = $image.before()
+  const tr = editor.state.tr
+  replacePictureRepresentation(
+    tr,
+    pos,
+    $image.after(),
+    float.type.create({ ...float.attrs, ...attrs }),
+  )
+  editor.view.dispatch(
+    tr.setSelection(NodeSelection.create(tr.doc, pos)).setMeta(COMMIT_GEOMETRY, true),
+  )
+  editor.view.focus()
+  return true
+}
+
 /** Wrap Text on the selection: the shape's box model for a shape, the anchor attrs for an image. */
 export function setFloatingWrap(editor: Editor, wrap: string | null): void {
-  const { state, view } = editor
-  const sel = state.selection
+  const sel = editor.state.selection
   if (sel instanceof NodeSelection && sel.node.type.name === 'docInlineImage') {
-    // a run picture wraps through its own node; entering or leaving the flow
-    // drops the old placement, so it starts at its column edge
-    const attrs: Record<string, unknown> = { ...sel.node.attrs, wrap }
-    if (!wrap || !sel.node.attrs.wrap) {
-      Object.assign(attrs, {
-        offsetXEmu: null,
-        offsetYEmu: null,
-        relH: null,
-        relV: null,
-        lineCenterV: false,
-      })
-    }
-    const tr = state.tr.setNodeMarkup(sel.from, undefined, attrs)
-    view.dispatch(tr.setSelection(NodeSelection.create(tr.doc, sel.from)))
-    view.focus()
+    if (wrap && setStandalonePictureLayout(editor, { imageWrap: wrap })) return
+    commitWrap(editor, sel.from, runPictureWrapPatch(sel.node.attrs.wrap, wrap))
     return
   }
   const box = selectedShapeBox(editor)
@@ -144,7 +178,20 @@ export function setFloatingWrap(editor: Editor, wrap: string | null): void {
     })
     return
   }
-  // an inline image drops its floating-position attrs (the existing image behaviour)
+  if (sel instanceof NodeSelection && sel.node.type.name === 'docProtected') {
+    const paragraph = wrap ? undefined : inlineParagraphOf(sel.node)
+    if (paragraph) {
+      const tr = editor.state.tr
+      replacePictureRepresentation(tr, sel.from, sel.to, paragraph)
+      editor.view.dispatch(
+        tr.setSelection(NodeSelection.create(tr.doc, sel.from + 1)).setMeta(COMMIT_GEOMETRY, true),
+      )
+      editor.view.focus()
+      return
+    }
+    commitWrap(editor, sel.from, standalonePictureWrapPatch(wrap))
+    return
+  }
   editor.chain().focus().updateAttributes('docProtected', standalonePictureWrapPatch(wrap)).run()
 }
 
@@ -182,7 +229,7 @@ function setZOrder(editor: Editor, z: number): void {
   const attrs: Record<string, unknown> = { imageZOrder: z }
   const wrap = editor.getAttributes('docProtected').imageWrap as string | null | undefined
   if (wrap !== 'front' && wrap !== 'behind') attrs.imageWrap = 'front'
-  editor.chain().focus().updateAttributes('docProtected', attrs).run()
+  setStandalonePictureLayout(editor, attrs)
 }
 
 export function bringToFront(editor: Editor): void {

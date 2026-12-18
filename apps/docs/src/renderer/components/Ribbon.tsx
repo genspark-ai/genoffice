@@ -2,6 +2,7 @@
 import { getDocsHost } from '../host/docs-host'
 import type { DocsAiOperation } from '../../shared/editor-action'
 import { FileMenu } from './FileMenu'
+import { pdfOutputLabels } from '../../shared/pdf-output-labels'
 import { ASSISTANT_ICON_SIZE, HOME_RIBBON_ICON_SIZE, RIBBON_ICON_SIZE } from './ribbon-metrics'
 import { RibbonExtensionGroups, RibbonQuickAccess, ribbonItemVisible } from './RibbonExtensions'
 import type { DocsRibbonConfiguration } from '../sdk/ribbon'
@@ -10,7 +11,8 @@ import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'rea
 import { createPortal } from 'react-dom'
 import type { Lang } from '@genoffice/i18n'
 
-export type ConvertFormat = 'pdf' | 'html' | 'md' | 'images'
+export type ConvertFormat = DocsOutputIntent
+import type { DocsOutputIntent } from '../../shared/document-output'
 import type {
   ChangeEvent,
   KeyboardEvent as ReactKeyboardEvent,
@@ -22,8 +24,6 @@ import { NodeSelection, type Command } from '@tiptap/pm/state'
 import { closeHistory } from '@tiptap/pm/history'
 import type { Mark, Node as PMNode, ResolvedPos } from '@tiptap/pm/model'
 import {
-  addColumnAfter,
-  addColumnBefore,
   addRowAfter,
   addRowBefore,
   deleteTable,
@@ -97,6 +97,7 @@ import {
   distributeRowsEvenly,
   enterSelectedTable,
   inTableOrSelected,
+  insertTableColumn,
   selectTablePart,
   tableCellsSelection,
   setCellAlignment,
@@ -355,7 +356,7 @@ interface RibbonProps {
   zoteroNoteFields?: boolean
   onAddSource: (source: SourceInfo) => void
   /** TOC page-number backfill: docHeadings in document order → real page numbers (null when not computable) */
-  headingPages?: () => number[] | null
+  headingPages?: () => Array<number | undefined> | null
   zoom: number
   onZoom: (zoom: number) => void
   /** compute zoom from the current window size (Word: page width / whole page) */
@@ -979,6 +980,17 @@ function RibbonInner({
   // The one-click AI actions need text to work on; grey them out on an empty document
   const docEmpty = !hasDoc || fs.docEmpty
   const [tab, setTab] = useState<RibbonTab>('home')
+  const tabListRef = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const list = tabListRef.current
+    if (!list || list.scrollWidth <= list.clientWidth) return
+    const active = list.querySelector('.ribbon-tab.active')
+    if (!active) return
+    const bounds = list.getBoundingClientRect()
+    const target = active.getBoundingClientRect()
+    if (target.left < bounds.left) list.scrollLeft += target.left - bounds.left
+    else if (target.right > bounds.right) list.scrollLeft += target.right - bounds.right
+  }, [tab])
   const [dropdown, setDropdown] = useState<string | null>(null)
   // null = Automatic: the pen button clears the run colour instead of writing one
   const [penColor, setPenColor] = useState<string | null>('FF0000')
@@ -1178,6 +1190,21 @@ function RibbonInner({
   // ---- Picture Format (contextual tab when an image block is selected, same mechanism as tables) ----
   const inImage = fs.imageSelected && (!sub || fs.inlinePicture)
   const imageDataUrl = inImage ? fs.imageDataUrl : null
+  const pictureSelection = ed.state.selection
+  const bodyInlinePicture =
+    fs.inlinePicture &&
+    pictureSelection instanceof NodeSelection &&
+    pictureSelection.node.attrs.bodyPicture === true
+
+  const updateInlinePicture = (attrs: Record<string, unknown>) => {
+    const { state, view } = ed
+    const sel = state.selection
+    if (!(sel instanceof NodeSelection) || sel.node.type.name !== 'docInlineImage') return
+    const tr = state.tr
+    for (const [key, value] of Object.entries(attrs)) tr.setNodeAttribute(sel.from, key, value)
+    view.dispatch(tr.setSelection(NodeSelection.create(tr.doc, sel.from)))
+    view.focus()
+  }
 
   useEffect(() => {
     if (inImage && !wasInImage.current) {
@@ -1435,6 +1462,29 @@ function RibbonInner({
     if (!canEdit) return
     const m = /^data:(image\/(?:png|jpeg|gif));base64,(.*)$/s.exec(dataUrl)
     if (!m) return
+    if (bodyInlinePicture) {
+      try {
+        const natural = await imageSizeOf(dataUrl)
+        if (
+          !ed.state.selection.eq(pictureSelection) ||
+          !(pictureSelection instanceof NodeSelection) ||
+          ed.state.doc.nodeAt(pictureSelection.from) !== pictureSelection.node
+        )
+          return
+        const widthPx = fs.imageWidthPx || Math.min(natural.width, 620)
+        updateInlinePicture({
+          dataUrl,
+          widthPx,
+          heightPx: Math.max(1, Math.round((widthPx * natural.height) / natural.width)),
+          replaceBytes: true,
+          crop: null,
+          fillRect: null,
+        })
+      } catch {
+        // Keep the current picture when the selected file cannot be decoded.
+      }
+      return
+    }
     const attrs = editor.getAttributes('docProtected')
     if (attrs?.blockType !== 'image') return
     try {
@@ -1473,6 +1523,12 @@ function RibbonInner({
 
   const rotatePicture = (deltaDeg: number) => {
     if (!canEdit) return
+    if (bodyInlinePicture) {
+      const attrs = ed.getAttributes('docInlineImage')
+      const angle = ((((Number(attrs.rotDeg) || 0) + deltaDeg) % 360) + 360) % 360
+      updateInlinePicture({ rotDeg: angle || null, pictureTransformEdited: true })
+      return
+    }
     const attrs = editor.getAttributes('docProtected')
     if (attrs?.blockType !== 'image') return
     const next = ((((Number(attrs.imageRotDeg) || 0) + deltaDeg) % 360) + 360) % 360
@@ -1485,6 +1541,14 @@ function RibbonInner({
 
   const flipPicture = (axis: 'h' | 'v') => {
     if (!canEdit) return
+    if (bodyInlinePicture) {
+      const key = axis === 'h' ? 'flipH' : 'flipV'
+      updateInlinePicture({
+        [key]: !ed.getAttributes('docInlineImage')[key],
+        pictureTransformEdited: true,
+      })
+      return
+    }
     const attrs = editor.getAttributes('docProtected')
     if (attrs?.blockType !== 'image') return
     const key = axis === 'h' ? 'imageFlipH' : 'imageFlipV'
@@ -1527,17 +1591,7 @@ function RibbonInner({
   /** inline run pictures size through their own node; block pictures through docProtected */
   const setPicturePx = (widthPx: number, heightPx: number) => {
     if (fs.inlinePicture) {
-      const { state, view } = ed
-      const sel = state.selection
-      if (!(sel instanceof NodeSelection)) return
-      // keep the picture selected: the Size boxes stay for the next edit
-      const tr = state.tr.setNodeMarkup(sel.from, undefined, {
-        ...sel.node.attrs,
-        widthPx,
-        heightPx,
-      })
-      view.dispatch(tr.setSelection(NodeSelection.create(tr.doc, sel.from)))
-      view.focus()
+      updateInlinePicture({ widthPx, heightPx })
       return
     }
     editor
@@ -2380,25 +2434,44 @@ function RibbonInner({
     </button>
   )
 
-  const convertItems = (
-    [
-      ['pdf', 'ribbonConvertPdf'],
-      ['html', 'ribbonConvertHtml'],
-      ['md', 'ribbonConvertMarkdown'],
-      ['images', 'ribbonConvertImages'],
-    ] as const
-  ).map(([format, key]) => (
-    <button
-      key={format}
-      disabled={!hasDoc}
-      onClick={() => {
-        setDropdown(null)
-        onConvert(format)
-      }}
-    >
-      {t(key)}
-    </button>
-  ))
+  const pdfLabels = pdfOutputLabels(lang)
+  const outputItems: DocsFileMenuItem[] = [
+    {
+      type: 'submenu',
+      id: 'pdf',
+      label: pdfLabels.parent,
+      enabled: hasDoc,
+      items: [
+        { type: 'command', id: 'previewPdf', command: 'previewPdf', label: pdfLabels.preview },
+        { type: 'command', id: 'exportPdf', command: 'exportPdf', label: pdfLabels.convert },
+      ],
+    },
+    { type: 'command', id: 'exportHtml', command: 'exportHtml' },
+    { type: 'command', id: 'exportMarkdown', command: 'exportMarkdown' },
+    { type: 'command', id: 'exportImages', command: 'exportImages' },
+  ]
+  const outputCommandLabel = (command: DocsFileMenuCommand) => {
+    if (command === 'previewPdf') return `PDF · ${pdfLabels.preview}`
+    return t(
+      {
+        new: 'appNew',
+        open: 'ribbonOpen',
+        save: 'ribbonSave',
+        saveAs: 'ribbonSaveAs',
+        exportPdf: 'ribbonConvertPdf',
+        exportHtml: 'ribbonConvertHtml',
+        exportMarkdown: 'ribbonConvertMarkdown',
+        exportImages: 'ribbonConvertImages',
+      }[command] as StringKey,
+    )
+  }
+  const outputIntents: Record<string, ConvertFormat> = {
+    previewPdf: 'previewPdf',
+    exportPdf: 'pdf',
+    exportHtml: 'html',
+    exportMarkdown: 'md',
+    exportImages: 'images',
+  }
 
   return (
     <div
@@ -2436,31 +2509,11 @@ function RibbonInner({
                 {
                   type: 'group',
                   id: 'exports',
-                  items: [
-                    { type: 'command', id: 'exportPdf', command: 'exportPdf' },
-                    { type: 'command', id: 'exportHtml', command: 'exportHtml' },
-                    { type: 'command', id: 'exportMarkdown', command: 'exportMarkdown' },
-                    { type: 'command', id: 'exportImages', command: 'exportImages' },
-                  ],
+                  items: outputItems,
                 },
               ]
             }
-            commandLabel={(command) =>
-              t(
-                (
-                  {
-                    new: 'appNew',
-                    open: 'ribbonOpen',
-                    save: 'ribbonSave',
-                    saveAs: 'ribbonSaveAs',
-                    exportPdf: 'ribbonConvertPdf',
-                    exportHtml: 'ribbonConvertHtml',
-                    exportMarkdown: 'ribbonConvertMarkdown',
-                    exportImages: 'ribbonConvertImages',
-                  } as const
-                )[command],
-              )
-            }
+            commandLabel={outputCommandLabel}
             canExecute={
               canExecuteFileCommand ??
               ((command) => command === 'open' || command === 'new' || hasDoc)
@@ -2477,17 +2530,7 @@ function RibbonInner({
               else if (id === 'save') onSave()
               else if (id === 'saveAs') onSaveAs()
               else if (id === 'name-with-ai') onNameWithAi()
-              else
-                onConvert(
-                  (
-                    {
-                      exportPdf: 'pdf',
-                      exportHtml: 'html',
-                      exportMarkdown: 'md',
-                      exportImages: 'images',
-                    } as const
-                  )[id as 'exportPdf'],
-                )
+              else if (id in outputIntents) onConvert(outputIntents[id])
             }}
           />
         )}
@@ -2496,99 +2539,101 @@ function RibbonInner({
           items={ribbonConfiguration?.quickAccess ?? []}
           {...extensionInteraction}
         />
-        {TABS.filter((tabName) => tabName !== 'file').map((tabName) => (
-          <button
-            key={tabName}
-            className={`ribbon-tab ${collapse.tabClass(tab === tabName)}`}
-            data-tip={collapse.tabTip(tab === tabName)}
-            onClick={() => {
-              collapse.onTabPress(tab === tabName)
-              lastRegularTab.current = tabName
-              setTab(tabName)
-              setDropdown(null)
-            }}
-          >
-            {t(TAB_LABEL_KEYS[tabName])}
-          </button>
-        ))}
-        {extensionTabs.map((candidate) => (
-          <button
-            type="button"
-            key={candidate.id}
-            data-ribbon-tab={candidate.id}
-            className={`ribbon-tab ${collapse.tabClass(tab === `extension:${candidate.id}`)}`}
-            data-tip={collapse.tabTip(tab === `extension:${candidate.id}`)}
-            disabled={candidate.enabled === false}
-            onClick={() => {
-              collapse.onTabPress(tab === `extension:${candidate.id}`)
-              lastRegularTab.current = `extension:${candidate.id}`
-              setTab(`extension:${candidate.id}`)
-              setDropdown(null)
-            }}
-          >
-            {candidate.label}
-          </button>
-        ))}
-        {/* contextual tabs render as plain tabs appended to the row, like current Word */}
-        {inTable &&
-          TABLE_TABS.map((tableTab) => (
+        <div className="ribbon-tab-list" ref={tabListRef}>
+          {TABS.filter((tabName) => tabName !== 'file').map((tabName) => (
             <button
-              key={tableTab}
-              className={`ribbon-tab ${collapse.tabClass(tab === tableTab)}`}
-              data-tip={collapse.tabTip(tab === tableTab)}
+              key={tabName}
+              className={`ribbon-tab ${collapse.tabClass(tab === tabName)}`}
+              data-tip={collapse.tabTip(tab === tabName)}
               onClick={() => {
-                collapse.onTabPress(tab === tableTab)
-                setTab(tableTab)
+                collapse.onTabPress(tab === tabName)
+                lastRegularTab.current = tabName
+                setTab(tabName)
                 setDropdown(null)
               }}
             >
-              {t(TAB_LABEL_KEYS[tableTab])}
+              {t(TAB_LABEL_KEYS[tabName])}
             </button>
           ))}
-        {inImage &&
-          IMAGE_TABS.map((imageTab) => (
+          {extensionTabs.map((candidate) => (
             <button
-              key={imageTab}
-              className={`ribbon-tab ${collapse.tabClass(tab === imageTab)}`}
-              data-tip={collapse.tabTip(tab === imageTab)}
+              type="button"
+              key={candidate.id}
+              data-ribbon-tab={candidate.id}
+              className={`ribbon-tab ${collapse.tabClass(tab === `extension:${candidate.id}`)}`}
+              data-tip={collapse.tabTip(tab === `extension:${candidate.id}`)}
+              disabled={candidate.enabled === false}
               onClick={() => {
-                collapse.onTabPress(tab === imageTab)
-                setTab(imageTab)
+                collapse.onTabPress(tab === `extension:${candidate.id}`)
+                lastRegularTab.current = `extension:${candidate.id}`
+                setTab(`extension:${candidate.id}`)
                 setDropdown(null)
               }}
             >
-              {t(TAB_LABEL_KEYS[imageTab])}
+              {candidate.label}
             </button>
           ))}
-        {inShape &&
-          SHAPE_TABS.map((shapeTab) => (
-            <button
-              key={shapeTab}
-              className={`ribbon-tab ${collapse.tabClass(tab === shapeTab)}`}
-              data-tip={collapse.tabTip(tab === shapeTab)}
-              onClick={() => {
-                collapse.onTabPress(tab === shapeTab)
-                setTab(shapeTab)
-                setDropdown(null)
-              }}
-            >
-              {t(TAB_LABEL_KEYS[shapeTab])}
-            </button>
-          ))}
-        {inHf &&
-          HF_TABS.map((hfTab) => (
-            <button
-              key={hfTab}
-              className={`ribbon-tab ${tab === hfTab ? 'active' : ''}`}
-              onClick={() => {
-                collapse.onTabPress(tab === hfTab)
-                setTab(hfTab)
-                setDropdown(null)
-              }}
-            >
-              {t(TAB_LABEL_KEYS[hfTab])}
-            </button>
-          ))}
+          {/* contextual tabs render as plain tabs appended to the row, like current Word */}
+          {inTable &&
+            TABLE_TABS.map((tableTab) => (
+              <button
+                key={tableTab}
+                className={`ribbon-tab ${collapse.tabClass(tab === tableTab)}`}
+                data-tip={collapse.tabTip(tab === tableTab)}
+                onClick={() => {
+                  collapse.onTabPress(tab === tableTab)
+                  setTab(tableTab)
+                  setDropdown(null)
+                }}
+              >
+                {t(TAB_LABEL_KEYS[tableTab])}
+              </button>
+            ))}
+          {inImage &&
+            IMAGE_TABS.map((imageTab) => (
+              <button
+                key={imageTab}
+                className={`ribbon-tab ${collapse.tabClass(tab === imageTab)}`}
+                data-tip={collapse.tabTip(tab === imageTab)}
+                onClick={() => {
+                  collapse.onTabPress(tab === imageTab)
+                  setTab(imageTab)
+                  setDropdown(null)
+                }}
+              >
+                {t(TAB_LABEL_KEYS[imageTab])}
+              </button>
+            ))}
+          {inShape &&
+            SHAPE_TABS.map((shapeTab) => (
+              <button
+                key={shapeTab}
+                className={`ribbon-tab ${collapse.tabClass(tab === shapeTab)}`}
+                data-tip={collapse.tabTip(tab === shapeTab)}
+                onClick={() => {
+                  collapse.onTabPress(tab === shapeTab)
+                  setTab(shapeTab)
+                  setDropdown(null)
+                }}
+              >
+                {t(TAB_LABEL_KEYS[shapeTab])}
+              </button>
+            ))}
+          {inHf &&
+            HF_TABS.map((hfTab) => (
+              <button
+                key={hfTab}
+                className={`ribbon-tab ${tab === hfTab ? 'active' : ''}`}
+                onClick={() => {
+                  collapse.onTabPress(tab === hfTab)
+                  setTab(hfTab)
+                  setDropdown(null)
+                }}
+              >
+                {t(TAB_LABEL_KEYS[hfTab])}
+              </button>
+            ))}
+        </div>
         <span className="ribbon-tabs-spacer" />
         <div className="ribbon-mode-cluster">
           <div className="ribbon-mode-split">
@@ -2843,7 +2888,7 @@ function RibbonInner({
           <div className="table-ribbon-body">{floatArrangeGroup(false)}</div>
         ) : tab === 'pictureFormat' && inImage ? (
           <div className="table-ribbon-body">
-            {!fs.inlinePicture && (
+            {(!fs.inlinePicture || bodyInlinePicture) && (
               <>
                 {/* ---- Adjust: remove background / crop / replace picture ---- */}
                 <div className="ribbon-group">
@@ -2933,14 +2978,7 @@ function RibbonInner({
                         value: opt.value ?? '',
                         label: t(opt.labelKey),
                       }))}
-                      onPick={(v) => {
-                        if (!canEdit) return
-                        editor
-                          .chain()
-                          .focus()
-                          .updateAttributes('docProtected', { imageWrap: v || null })
-                          .run()
-                      }}
+                      onPick={(v) => canEdit && setFloatingWrap(editor, v || null)}
                     />
                   </div>
                   <div className="table-tool-row">
@@ -2963,6 +3001,10 @@ function RibbonInner({
                         aria-label={label}
                         onClick={() => {
                           if (!canEdit) return
+                          if (bodyInlinePicture) {
+                            setSelectionAlign(ed, value)
+                            return
+                          }
                           editor
                             .chain()
                             .focus()
@@ -2981,7 +3023,7 @@ function RibbonInner({
                 <div className="ribbon-sep" />
               </>
             )}
-            {fs.inlinePicture && (
+            {fs.inlinePicture && !bodyInlinePicture && (
               <>
                 {/* ---- Arrange: wrap text of a run picture (its own node) ---- */}
                 <div className="table-tool-group">
@@ -3379,11 +3421,19 @@ function RibbonInner({
                       <IconRowInsertBelow />
                       {t('ribbonInsertBelow')}
                     </button>
-                    <button onClick={() => runTableCommand(addColumnBefore)}>
+                    <button
+                      onClick={() =>
+                        runTableCommand(insertTableColumn('left', sectionContentWidthPx))
+                      }
+                    >
                       <IconColInsertLeft />
                       {t('ribbonInsertLeft')}
                     </button>
-                    <button onClick={() => runTableCommand(addColumnAfter)}>
+                    <button
+                      onClick={() =>
+                        runTableCommand(insertTableColumn('right', sectionContentWidthPx))
+                      }
+                    >
                       <IconColInsertRight />
                       {t('ribbonInsertRight')}
                     </button>
@@ -3774,26 +3824,28 @@ function RibbonInner({
 
             <div className="ribbon-group">
               <div className="ribbon-group-items">
-                <div className="rb-split-wrap">
-                  <button
-                    className={`rb-big${dropdown === 'convert' ? ' active' : ''}`}
-                    disabled={!hasDoc}
-                    data-tip={t('ribbonConvertTip')}
-                    aria-expanded={dropdown === 'convert'}
-                    onClick={() => setDropdown((v) => (v === 'convert' ? null : 'convert'))}
-                  >
-                    <span className="rb-big-icon">
-                      <IconConvert size={HOME_RIBBON_ICON_SIZE} />
-                      <IconCaret />
-                    </span>
-                    <span>{t('ribbonConvert')}</span>
-                  </button>
-                  {dropdown === 'convert' && (
-                    <div data-rb-panel="" className="spacing-menu paste-menu" role="menu">
-                      {convertItems}
-                    </div>
-                  )}
-                </div>
+                <FileMenu
+                  className="rb-split-wrap"
+                  buttonClassName={`rb-big${dropdown === 'convert' ? ' active' : ''}`}
+                  label={t('ribbonConvert')}
+                  tooltip={t('ribbonConvertTip')}
+                  disabled={!hasDoc}
+                  open={dropdown === 'convert'}
+                  onOpenChange={(open) => setDropdown(open ? 'convert' : null)}
+                  items={outputItems}
+                  commandLabel={outputCommandLabel}
+                  canExecute={canExecuteFileCommand ?? (() => hasDoc)}
+                  onInvoke={(id) => onConvert(outputIntents[id])}
+                  buttonContent={
+                    <>
+                      <span className="rb-big-icon">
+                        <IconConvert size={HOME_RIBBON_ICON_SIZE} />
+                        <IconCaret />
+                      </span>
+                      <span>{t('ribbonConvert')}</span>
+                    </>
+                  }
+                />
               </div>
               <div className="ribbon-group-label">{t('ribbonConvert')}</div>
             </div>

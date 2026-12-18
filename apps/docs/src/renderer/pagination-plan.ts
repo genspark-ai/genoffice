@@ -547,11 +547,21 @@ export function planByElement(
   props: PlanProps,
   shiftOf?: (pos: number) => FloatShiftState | undefined,
 ): PlanOf {
+  return mapPlanElements(doc, buildBlockPlan(doc, props, shiftOf), view)
+}
+
+export function mapPlanElements(
+  doc: PmNode,
+  plans: Pick<ReadonlyMap<PmNode, BlockPlan>, 'get'>,
+  view: { nodeDOM(pos: number): Node | null },
+): PlanOf {
   const byEl = new Map<HTMLElement, BlockPlan>()
-  for (const p of buildBlockPlan(doc, props, shiftOf).values()) {
-    const dom = view.nodeDOM(p.pos)
+  doc.forEach((node, pos) => {
+    const p = plans.get(node)
+    if (!p) return
+    const dom = view.nodeDOM(pos)
     if (dom instanceof HTMLElement) byEl.set(dom, p)
-  }
+  })
   return (el) => byEl.get(el)
 }
 

@@ -5,6 +5,7 @@ import {
   asianCharCount,
   countWords,
   documentTextForWordCount,
+  documentWordCount,
   nonAsianWordCount,
 } from '../src/renderer/word-count'
 
@@ -102,10 +103,34 @@ describe('document word-count text', () => {
       expect(editor.state.doc.textContent).not.toContain('E = mc 2')
       const text = documentTextForWordCount(editor.state.doc)
       expect(countWords(text)).toBe(7)
+      expect(documentWordCount(editor.state.doc)).toBe(7)
       expect(text).toContain('E = mc 2')
       expect(text).toContain('ruby')
       expect(text).not.toContain('index')
       expect(text).not.toContain('7')
+    } finally {
+      editor.destroy()
+    }
+  })
+
+  it('keeps block boundaries and inline words across table and body edits', () => {
+    const editor = new Editor({
+      element: document.createElement('div'),
+      extensions: editorExtensions,
+      content:
+        '<p>state-<strong>of-the-art</strong></p><table><tbody><tr><td><p>alpha</p></td><td><p>beta 世界</p></td></tr></tbody></table><p>tail</p>',
+    })
+
+    try {
+      const { doc } = editor.state
+      expect(documentWordCount(doc)).toBe(6)
+      const tablePos = doc.firstChild!.nodeSize
+      const resize = editor.state.tr.setNodeAttribute(tablePos, 'widthPx', 240)
+      expect(resize.doc.child(1).attrs.widthPx).toBe(240)
+      expect(documentWordCount(resize.doc)).toBe(6)
+      const edit = resize.insertText('extra ', tablePos + 4)
+      expect(documentWordCount(edit.doc)).toBe(7)
+      expect(documentWordCount(edit.doc)).toBe(countWords(documentTextForWordCount(edit.doc)))
     } finally {
       editor.destroy()
     }

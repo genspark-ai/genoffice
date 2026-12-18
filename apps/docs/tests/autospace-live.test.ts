@@ -289,7 +289,7 @@ describe('balanced-space advance', () => {
   const read = (rel: string) => readFileSync(new URL(rel, import.meta.url), 'utf8')
 
   it('draws the wrapped space from the fixed half-width (0.5em) space face', () => {
-    const rule = /\.doc-balanced-space\s*\{([^}]*)\}/.exec(read('../src/renderer/styles.css'))
+    const rule = /^\.doc-balanced-space\s*\{([^}]*)\}/m.exec(read('../src/renderer/styles.css'))
     expect(rule?.[1]).toContain("font-family: 'GenOffice Balanced Space'")
     const face = /font-family: 'GenOffice Balanced Space';([^}]*)\}/.exec(
       read('../src/renderer/fonts/fonts.css'),

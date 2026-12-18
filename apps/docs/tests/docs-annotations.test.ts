@@ -1,4 +1,4 @@
-import { afterEach, expect, it } from 'vitest'
+import { afterEach, expect, it, vi } from 'vitest'
 import { Editor } from '@tiptap/core'
 import { editorExtensions } from '../src/renderer/editor/extensions'
 import { createDocsInspection } from '../src/renderer/sdk/inspection'
@@ -28,6 +28,41 @@ function fixture() {
     },
   }
 }
+
+it('publishes the current diagnostic revision without projecting text or dispatching empty decorations', async () => {
+  const { annotations, inspection, editor } = fixture()
+  const initial = annotations.snapshot()
+  const projectText = vi.spyOn(inspection, 'snapshot')
+  const observed = vi.fn(() => annotations.snapshot().version)
+  annotations.onChange(observed)
+  const transactions = vi.fn()
+  editor.on('transaction', transactions)
+
+  editor.commands.insertContentAt(1, 'Changed ')
+  await Promise.resolve()
+
+  expect(projectText).not.toHaveBeenCalled()
+  expect(transactions).toHaveBeenCalledTimes(1)
+  expect(observed).toHaveBeenCalledTimes(1)
+  expect(annotations.snapshot()).toMatchObject({
+    documentId: initial.documentId,
+    revision: initial.revision + 1,
+    version: initial.version + 1,
+    complete: true,
+  })
+})
+
+it('projects text once for a registered checker and validates its result against the revision', async () => {
+  const { annotations, inspection } = fixture()
+  const projectText = vi.spyOn(inspection, 'snapshot')
+  const checker = vi.fn(() => [{ from: 1, to: 4, message: 'Check this word' }])
+  annotations.registerChecker('host', checker)
+  await Promise.resolve()
+  expect(checker).toHaveBeenCalledTimes(1)
+  expect(projectText).toHaveBeenCalledTimes(1)
+  expect(annotations.snapshot().diagnostics[0].message).toBe('Check this word')
+  expect(projectText).toHaveBeenCalledTimes(1)
+})
 
 it('updates advisory rules and independent decorations without authoring content or undo entries', async () => {
   const { editor, annotations } = fixture()

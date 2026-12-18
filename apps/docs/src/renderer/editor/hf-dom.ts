@@ -15,6 +15,8 @@ import {
   type SectionSettings,
 } from '@genoffice/docx-engine'
 import {
+  balancedSpaceOffsets,
+  balancedSpaceWideningOn,
   cssAutoLineMult,
   cssRunFontFamily,
   estimateHfAnchorFloorPx,
@@ -36,7 +38,7 @@ import { setDkBackground, setDkBackgroundImage, setDkBorder, setDkColor } from '
 import { INLINE_RULE_CLASS, inlineRuleDecls } from './inline-rule'
 import { hfParasOf } from './hf-text'
 import { currentRevisionDisplay, runHiddenIn } from './revision-view'
-import { borderMergeFlags, type ParaBorderAttrs } from './para-border-merge'
+import { borderGroupKey } from './para-border-merge'
 import {
   fromHfParagraph,
   hfLineFactorNumber,
@@ -71,21 +73,32 @@ export {
 
 export type ParaBorderMergeFlags = { suppressTop: boolean; suppressBottom: boolean }
 
-/** Word border groups over the strip paragraphs (identical pBdr + shading merge; rows split) */
+/** Textbox paragraphs share the flat strip list but belong to a separate story. */
 export function hfBorderMergeFlags(paras: readonly HfParagraph[]): ParaBorderMergeFlags[] {
-  return borderMergeFlags(
-    paras.map((para): ParaBorderAttrs =>
-      para.cells
-        ? { break: true }
-        : {
-            borders: para.borders ?? null,
-            borderLines: para.borderLines ? JSON.stringify(para.borderLines) : null,
-            borderPad: para.borderPad ? JSON.stringify(para.borderPad) : null,
-            shadingFill: para.shadingFill ?? null,
-            shadingDisplay: para.shadingDisplay ?? null,
-          },
-    ),
-  )
+  const previous = new Map<
+    number | string | undefined,
+    { key: string; flags: ParaBorderMergeFlags }
+  >()
+  return paras.map((para) => {
+    const story = para.textbox?.index != null ? `textbox:${para.textbox.index}` : para.box?.id
+    const flags = { suppressTop: false, suppressBottom: false }
+    const key = para.cells
+      ? ''
+      : borderGroupKey({
+          borders: para.borders,
+          borderLines: JSON.stringify(para.borderLines),
+          borderPad: JSON.stringify(para.borderPad),
+          shadingFill: para.shadingFill,
+          shadingDisplay: para.shadingDisplay,
+        })
+    const prev = previous.get(story)
+    if (key && prev?.key === key) {
+      flags.suppressTop = true
+      prev.flags.suppressBottom = true
+    }
+    previous.set(story, { key, flags })
+    return flags
+  })
 }
 
 /** border lines, padding and shading-box shadow of one strip paragraph (camelCase style) */
@@ -468,11 +481,9 @@ function applyRunStyle(span: HTMLElement, run: Run): void {
   }
   const letterSpacing = runLetterSpacingCss(run)
   if (letterSpacing) span.style.letterSpacing = letterSpacing
-  if (run.caps === 'all') span.style.textTransform = 'uppercase'
-  else if (run.caps === 'small') span.style.fontVariantCaps = 'small-caps'
-  else if (run.caps === 'none') {
-    span.style.textTransform = 'none'
-    span.style.fontVariantCaps = 'normal'
+  if (run.caps) {
+    span.style.textTransform = run.caps === 'all' ? 'uppercase' : 'none'
+    span.style.fontVariantCaps = run.caps === 'small' ? 'small-caps' : 'normal'
   }
 }
 
@@ -526,6 +537,40 @@ function hfBaseFontPt(): number {
 }
 
 let hfMeasureCtx: CanvasRenderingContext2D | null | undefined
+
+/** Field substitution precedes Word's half-em space selection. Formatting
+ *  boundaries preserve adjacency, while an inline picture breaks it. */
+export function hfRunTextParts(runs: Run[], index: number, display: (text: string) => string) {
+  const run = runs[index]
+  const text = display(run.text)
+  if (!balancedSpaceWideningOn() || !text.includes(' ')) return [{ text, balanced: false }]
+  const neighbor = (step: -1 | 1) => {
+    for (let i = index + step; i >= 0 && i < runs.length; i += step) {
+      const other = runs[i]
+      if (runHiddenIn(currentRevisionDisplay(), other)) continue
+      if (step === 1 && other.image) break
+      if (other.text) return display(other.text)
+      if (other.image) break
+    }
+    return ''
+  }
+  const offsets = balancedSpaceOffsets(
+    text,
+    !run.image && text.startsWith(' ') ? neighbor(-1) : '',
+    text.endsWith(' ') ? neighbor(1) : '',
+  )
+  const parts: { text: string; balanced: boolean }[] = []
+  let start = 0
+  for (let i = 0; i < offsets.length; i++) {
+    const at = offsets[i]
+    if (start < at) parts.push({ text: text.slice(start, at), balanced: false })
+    while (offsets[i + 1] === offsets[i] + 1) i++
+    start = offsets[i] + 1
+    parts.push({ text: text.slice(at, start), balanced: true })
+  }
+  if (start < text.length) parts.push({ text: text.slice(start), balanced: false })
+  return parts
+}
 /** approximate rendered width of hf runs (px): canvas mirror of applyRunStyle's font mapping.
  *  `display` is the caller's field substitution (PAGE_MARK -> the page digits): the raw
  *  private-use marks measure as notdef boxes and would skew stop placement. */
@@ -536,11 +581,9 @@ function hfRunsWidthPx(runs: Run[], display: (text: string) => string): number {
   }
   let w = 0
   const basePt = hfBaseFontPt()
-  for (const run of runs) {
+  for (const [i, run] of runs.entries()) {
     if (run.image?.widthPx) w += run.image.widthPx
     if (!run.text) continue
-    const shown = display(run.text)
-    const text = run.caps === 'all' ? shown.toUpperCase() : shown
     const face = hfRunFace(run)
     const sizePt = face.sizeHalfPoints ? face.sizeHalfPoints / 2 : basePt
     if (hfMeasureCtx) {
@@ -550,12 +593,16 @@ function hfRunsWidthPx(runs: Run[], display: (text: string) => string): number {
       // the whole assignment would be ignored): inline each var's fallback chain
       const canvasFamily = family.replace(/var\(--[\w-]+,([^)]*)\)/g, '$1')
       hfMeasureCtx.font = `${face.italic ? 'italic ' : ''}${face.bold ? '600 ' : ''}${(sizePt * 4) / 3}px ${canvasFamily}`
-      w += hfMeasureCtx.measureText(text).width
-    } else {
-      w += text.length * sizePt * 0.5 * (4 / 3)
     }
     const spacing = displayCharSpacingTwips(run)
-    if (spacing) w += (((spacing / 20) * 4) / 3) * text.length
+    for (const part of hfRunTextParts(runs, i, display)) {
+      const text = run.caps === 'all' ? part.text.toUpperCase() : part.text
+      w +=
+        part.balanced || !hfMeasureCtx
+          ? text.length * sizePt * 0.5 * (4 / 3)
+          : hfMeasureCtx.measureText(text).width
+      if (spacing) w += (((spacing / 20) * 4) / 3) * text.length
+    }
   }
   return w
 }
@@ -1478,7 +1525,7 @@ function hfRunNodes(
   display: (text: string) => string,
   imgClass: string,
 ): void {
-  for (const run of runs) {
+  for (const [i, run] of runs.entries()) {
     if (run.image?.rule) {
       const rule = document.createElement('span')
       rule.className = INLINE_RULE_CLASS
@@ -1495,7 +1542,14 @@ function hfRunNodes(
       if (!run.text) continue
     }
     const span = document.createElement('span')
-    span.textContent = display(run.text)
+    for (const part of hfRunTextParts(runs, i, display)) {
+      if (part.balanced) {
+        const spaces = document.createElement('span')
+        spaces.className = 'doc-balanced-space'
+        spaces.textContent = part.text
+        span.append(spaces)
+      } else span.append(part.text)
+    }
     applyRunStyle(span, run)
     host.append(span)
   }
@@ -1647,6 +1701,31 @@ export function hfStripGeom(set: SectionSettings, legacyBands?: boolean): HfStri
 /** Word's textbox text insets (0.1in / 0.05in) when bodyPr declares none */
 const TEXTBOX_INSETS_PX: [number, number, number, number] = [9.6, 4.8, 9.6, 4.8]
 
+/** Physical left edge of a positioned paragraph's padding box within the strip. */
+function hfHostLeftPx(para: HfParagraph, kind: 'header' | 'footer', geom: HfStripGeom): number {
+  if (para.cells) {
+    const row = hfRowStyle(para.row, hfRowGeomOf(kind, geom))
+    return parseFloat(row.marginLeft ?? '0')
+  }
+  const indent = hfParaIndentStyle(para)
+  const margin = para.bidi ? indent.marginInlineEnd : indent.marginInlineStart
+  const border = para.borders?.includes('l') ? paraBorderCss(para.borderLines?.l ?? undefined) : '0'
+  return parseFloat(margin ?? '0') + parseFloat(border)
+}
+
+/** Positioned tab segments do not contribute to intrinsic width. Keep their
+ *  existing tab-stop band for the whole box, including multi-paragraph boxes. */
+export function hfTextBoxFitsWidth(paras: readonly HfParagraph[], start: number): boolean {
+  const box = paras[start].box
+  if (!box?.autofit || !box.nowrap) return false
+  const hasTab = (runs: Run[]) => runs.some((r) => r.text.includes('\t'))
+  for (let i = start; i < paras.length && paras[i].box?.id === box.id; i++) {
+    const para = paras[i]
+    if (hasTab(para.runs) || para.cells?.some((cell) => cell.paras.some(hasTab))) return false
+  }
+  return true
+}
+
 /**
  * Strip-relative placement of a floating textbox (the strip starts at the left
  * margin; a header strip's top edge is headerStripTop, a footer strip's bottom
@@ -1657,6 +1736,8 @@ export function hfTextBoxStyle(
   box: HfTextBox,
   kind: 'header' | 'footer',
   geom: HfStripGeom,
+  host?: HfParagraph,
+  fitWidth = box.autofit && box.nowrap,
 ): Record<string, string> | null {
   if (box.posXPx == null && box.posYPx == null && !box.posH && !box.posV) return null
   const pos = hfFloatPagePos(box, {
@@ -1670,15 +1751,18 @@ export function hfTextBoxStyle(
     sectMarginTop: geom.marginTop,
     sectMarginBottom: geom.marginBottom,
   })
-  const w = box.widthPx
+  // With wrap="none", spAutoFit resizes the shape to the unbroken text.
+  // Its anchor must use that rendered width, including after field substitution.
+  const w = fitWidth ? undefined : box.widthPx
   const h = box.heightPx
   let x = pos.x + (w != null ? (w * pos.translateX) / 100 : 0)
   // Word keeps anchored objects on the paper: a box past the right edge is pulled back in
   if (w != null) x = Math.max(0, Math.min(x, geom.pageW - w))
   const y = pos.y + (h != null ? (h * pos.translateY) / 100 : 0)
   const [l, t, r, b] = box.insets ?? TEXTBOX_INSETS_PX
+  const hostX = (geom.stripLeft ?? geom.marginLeft) + (host ? hfHostLeftPx(host, kind, geom) : 0)
   const style: Record<string, string> = {
-    left: `${x - (geom.stripLeft ?? geom.marginLeft)}px`,
+    left: `${x - hostX}px`,
     padding: `${t}px ${r}px ${b}px ${l}px`,
   }
   const tx: number = w == null ? pos.translateX : 0
@@ -1701,16 +1785,21 @@ export function hfTextBoxStyle(
   } else {
     style.top = `${y - geom.headerStripTop}px`
   }
-  if (w != null) style.width = `${w}px`
+  if (fitWidth) style.width = 'max-content'
+  else if (w != null) style.width = `${w}px`
   if (h != null) {
     style.height = `${h}px`
     // Word clips a fixed-size box's overflow (a wrapped tail past the declared height is not drawn)
     if (!box.autofit) style.overflow = 'hidden'
   }
-  // the anchor-point translate composes ahead of the rotation: centering
-  // shifts stay axis-aligned while the box itself turns about its centre
+  // As with fixed boxes, clamp to the paper edges. CSS percentages resolve
+  // against the final box width, which can change with the page number and font.
+  const shiftX = fitWidth
+    ? `clamp(${-pos.x}px, ${tx}%, calc(${geom.pageW - pos.x}px - 100%))`
+    : `${tx}%`
   const transforms = [
-    tx || ty ? `translate(${tx}%, ${ty}%)` : '',
+    // Keep the anchor translation in page coordinates before rotating the shape.
+    fitWidth || tx || ty ? `translate(${shiftX}, ${ty}%)` : '',
     box.rotDeg ? `rotate(${box.rotDeg}deg)` : '',
   ].filter(Boolean)
   if (transforms.length > 0) style.transform = transforms.join(' ')
@@ -1834,14 +1923,23 @@ export function makeGapHfEl(opts: {
     if (para.box?.id !== boxId) {
       boxId = para.box?.id
       boxHost = null
-      const css = para.box && geom ? hfTextBoxStyle(para.box, kind, geom) : null
+      const anchor = para.box && hfBoxAnchorEl(para.box, paraEls)
+      const css =
+        para.box && geom
+          ? hfTextBoxStyle(
+              para.box,
+              kind,
+              geom,
+              anchor ? paras[para.box.anchorPara!] : undefined,
+              hfTextBoxFitsWidth(paras, index),
+            )
+          : null
       if (css) {
         boxHost = document.createElement('div')
         boxHost.className = hfTextBoxClass(para.box!)
         Object.assign(boxHost.style, css)
         wrap.classList.add('page-hf-has-boxes')
         // a box sharing its paragraph with text hangs off that paragraph
-        const anchor = hfBoxAnchorEl(para.box!, paraEls)
         if (anchor) anchor.classList.add('page-hf-anchor')
         ;(anchor ?? wrap).append(boxHost)
       }

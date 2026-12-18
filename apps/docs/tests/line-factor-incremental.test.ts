@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { Editor } from '@tiptap/core'
-import type { Decoration, DecorationSet } from '@tiptap/pm/view'
+import type { Decoration } from '@tiptap/pm/view'
 import { editorExtensions } from '../src/renderer/editor/extensions'
 
 const editors: Editor[] = []
@@ -29,9 +29,11 @@ function liveDecos(editor: Editor): string[] {
   const plugin = editor.state.plugins.find((p) =>
     String((p as unknown as { key: string }).key).startsWith('lineFactorLive$'),
   )!
-  const set = plugin.getState(editor.state) as DecorationSet
-  return set
-    .find()
+  const spans: Decoration[] = []
+  plugin.props.decorations
+    ?.call(plugin, editor.state)
+    ?.forEachSet((set) => spans.push(...set.find()))
+  return spans
     .map((d: Decoration) => {
       const type = (d as unknown as { type: { attrs?: unknown; spec?: unknown } }).type
       return JSON.stringify([d.from, d.to, type.attrs])

@@ -60,10 +60,19 @@ describe('w:tblLook opt-outs reach the table element', () => {
     } as StyleInfo)
     const css = docStyleCss({ styles, docDefaults: {}, blocks: [] } as unknown as ParsedDocFull)
     const sel = '.doc-page table[data-tbl-style="Banded"]'
-    expect(css).toContain(
-      `${sel}:not([data-tbl-nohband]):not([data-tbl-nofirstrow]) tr:nth-child(even) td, ${sel}:not([data-tbl-nohband])[data-tbl-nofirstrow] tr:nth-child(odd) td { background:#cccccc }`,
-    )
-    expect(css).toContain(`${sel}:not([data-tbl-nofirstrow]) tr:first-child td`)
+    const banded = `${sel}:not([data-tbl-nohband])`
+    const withHeader = `${banded}:not([data-tbl-nofirstrow])`
+    const withoutHeader = `${banded}[data-tbl-nofirstrow]`
+    const natural = ':where(:not([data-table-source-row]))'
+    const rows = [
+      `${withHeader} tr:nth-child(even)${natural}`,
+      `${withoutHeader} tr:nth-child(odd)${natural}`,
+      `${withHeader} tr[data-table-source-row="odd"]`,
+      `${withoutHeader} tr[data-table-source-row="even"]`,
+    ]
+    expect(css).toContain(`${rows.map((row) => `${row} td`).join(', ')} { background:#cccccc }`)
+    expect(css).toContain(`${sel}:not([data-tbl-nofirstrow]) tr:first-child${natural} td`)
+    expect(css).toContain(`${sel}:not([data-tbl-nofirstrow]) tr[data-table-source-header] td`)
     expect(css).not.toMatch(/table\[data-tbl-style="Banded"\] tr:nth-child\(even\)/)
   })
 })

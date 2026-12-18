@@ -8,7 +8,15 @@ export default defineConfig({
   // so externalizing them would break Node ESM resolution at runtime.
   main: {
     // node:sqlite is a Node 22+ builtin the bundler's builtin list may predate
-    build: { rollupOptions: { external: ['node:sqlite'] } },
+    build: {
+      rollupOptions: {
+        external: ['node:sqlite'],
+        input: {
+          index: resolve(__dirname, 'src/main/index.ts'),
+          'docs-output-pdf-worker': resolve(__dirname, '../docs/src/main/output-pdf-worker.ts'),
+        },
+      },
+    },
   },
   preload: {
     build: {

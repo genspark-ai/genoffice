@@ -37,6 +37,8 @@ export function updateSelectedTableAttrs(patch: Record<string, unknown>): Comman
 }
 
 function fixedGridWidths(table: PmNode, columnCount: number, contentWidthPx: number): number[] {
+  const grid = table.attrs.gridWidthsPx as number[] | null
+  if (grid?.length === columnCount) return grid
   const firstRow = table.firstChild
   const explicit: number[] = []
   firstRow?.forEach((cell) => {
@@ -74,6 +76,7 @@ export function setTableAutoFit(mode: TableAutoFitMode, contentWidthPx: number):
     }
 
     if (mode === 'contents') {
+      tablePatch.gridWidthsPx = null
       tablePatch.widthPx = null
       tablePatch.widthPct = null
       tablePatch.colWidthsPct = null
@@ -92,18 +95,19 @@ export function setTableAutoFit(mode: TableAutoFitMode, contentWidthPx: number):
       tablePatch.widthPx = total
       tablePatch.widthPct = null
       tablePatch.colWidthsPct = widths.map((width) => (width / total) * 100)
-      table.descendants((node, pos) => {
-        if (node.type.name !== 'docTableCell' && node.type.name !== 'docTableHeader') return
-        try {
-          const cell = rect.map.findCell(pos)
-          tr = tr.setNodeMarkup(tableStart + pos, undefined, {
-            ...node.attrs,
-            colwidth: widths.slice(cell.left, cell.right),
-          })
-        } catch {
-          // A malformed grid should not prevent the table-level mode switch.
-        }
-      })
+      if (!table.attrs.gridWidthsPx)
+        table.descendants((node, pos) => {
+          if (node.type.name !== 'docTableCell' && node.type.name !== 'docTableHeader') return
+          try {
+            const cell = rect.map.findCell(pos)
+            tr = tr.setNodeMarkup(tableStart + pos, undefined, {
+              ...node.attrs,
+              colwidth: widths.slice(cell.left, cell.right),
+            })
+          } catch {
+            // A malformed grid should not prevent the table-level mode switch.
+          }
+        })
     }
 
     tr = tr.setNodeMarkup(selected.pos, undefined, { ...table.attrs, ...tablePatch })

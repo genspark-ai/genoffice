@@ -143,12 +143,13 @@ async function singleLineBoxPx(page: Page, docxIndex: number): Promise<number> {
     if (tops.size !== 1) throw new Error(`${sel} lays out ${tops.size} lines, expected one`)
     const cs = getComputedStyle(el)
     const zoomHost = el.closest('.doc-zoom') as HTMLElement | null
-    const zoom = zoomHost ? parseFloat(getComputedStyle(zoomHost).zoom || '1') || 1 : 1
-    const inner =
-      el.getBoundingClientRect().height -
+    const paint = zoomHost && getComputedStyle(zoomHost)
+    const zoom = paint ? parseFloat(paint.scale) || parseFloat(paint.zoom) || 1 : 1
+    return (
+      el.getBoundingClientRect().height / zoom -
       (parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom)) -
       (parseFloat(cs.borderTopWidth) + parseFloat(cs.borderBottomWidth))
-    return inner / zoom
+    )
   }, BLOCK_SEL(docxIndex))
 }
 
@@ -165,7 +166,8 @@ async function firstTextTopPx(page: Page, docxIndex: number): Promise<number> {
     range.selectNodeContents(first)
     const rect = range.getClientRects()[0]
     const zoomHost = el.closest('.doc-zoom') as HTMLElement | null
-    const zoom = zoomHost ? parseFloat(getComputedStyle(zoomHost).zoom || '1') || 1 : 1
+    const paint = zoomHost && getComputedStyle(zoomHost)
+    const zoom = paint ? parseFloat(paint.scale) || parseFloat(paint.zoom) || 1 : 1
     const origin = pm.getBoundingClientRect().top
     return (rect.top - origin) / zoom
   }, BLOCK_SEL(docxIndex))
@@ -185,7 +187,8 @@ async function pictureBoxPt(
       const img = el.querySelectorAll<HTMLElement>('img.doc-inline-img')[nth]
       if (!img) throw new Error(`${sel} has no picture ${nth}`)
       const zoomHost = el.closest('.doc-zoom') as HTMLElement | null
-      const zoom = zoomHost ? parseFloat(getComputedStyle(zoomHost).zoom || '1') || 1 : 1
+      const paint = zoomHost && getComputedStyle(zoomHost)
+      const zoom = paint ? parseFloat(paint.scale) || parseFloat(paint.zoom) || 1 : 1
       const r = img.getBoundingClientRect()
       const left = paper.getBoundingClientRect().left
       const pt = (px: number) => (px / zoom) * 0.75
@@ -210,7 +213,8 @@ async function pageTextTopPt(
       const wrap = pm?.closest('.page-wrap') as HTMLElement | null
       if (!pm || !wrap) throw new Error('no editor page wrap')
       const zoomHost = pm.closest('.doc-zoom') as HTMLElement | null
-      const zoom = zoomHost ? parseFloat(getComputedStyle(zoomHost).zoom || '1') || 1 : 1
+      const paint = zoomHost && getComputedStyle(zoomHost)
+      const zoom = paint ? parseFloat(paint.scale) || parseFloat(paint.zoom) || 1 : 1
       const wr = wrap.getBoundingClientRect()
       const gaps = Array.from(
         wrap.querySelectorAll<HTMLElement>('.page-gap:not(.page-gap-carry), .page-gap-cut'),
@@ -328,11 +332,11 @@ async function nestedTableTopPt(page: Page, docxIndex: number, nth: number): Pro
       if (!nested) throw new Error(`no nested table ${nth} in ${sel}`)
       const td = nested.closest('td')!
       const cs = getComputedStyle(td)
-      const contentTop =
-        td.getBoundingClientRect().top + parseFloat(cs.borderTopWidth) + parseFloat(cs.paddingTop)
       const zoomHost = td.closest('.doc-zoom') as HTMLElement | null
-      const zoom = zoomHost ? parseFloat(getComputedStyle(zoomHost).zoom || '1') || 1 : 1
-      return (((nested.getBoundingClientRect().top - contentTop) / zoom) * 72) / 96
+      const paint = zoomHost && getComputedStyle(zoomHost)
+      const zoom = paint ? parseFloat(paint.scale) || parseFloat(paint.zoom) || 1 : 1
+      const offset = (nested.getBoundingClientRect().top - td.getBoundingClientRect().top) / zoom
+      return ((offset - parseFloat(cs.borderTopWidth) - parseFloat(cs.paddingTop)) * 72) / 96
     },
     { sel: BLOCK_SEL(docxIndex), nth },
   )
@@ -346,7 +350,8 @@ async function mathBoxPt(page: Page, docxIndex: number, nth: number): Promise<nu
       const el = document.querySelectorAll<HTMLElement>(`${sel} span[data-inline-math]`)[nth]
       if (!el) throw new Error(`no equation ${nth} in ${sel}`)
       const zoomHost = el.closest('.doc-zoom') as HTMLElement | null
-      const zoom = zoomHost ? parseFloat(getComputedStyle(zoomHost).zoom || '1') || 1 : 1
+      const paint = zoomHost && getComputedStyle(zoomHost)
+      const zoom = paint ? parseFloat(paint.scale) || parseFloat(paint.zoom) || 1 : 1
       return ((el.getBoundingClientRect().height / zoom) * 72) / 96
     },
     { sel: BLOCK_SEL(docxIndex), nth },

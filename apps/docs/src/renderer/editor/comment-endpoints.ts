@@ -1,6 +1,6 @@
 ﻿import { Extension } from '@tiptap/core'
 import type { Node as PmNode } from '@tiptap/pm/model'
-import { Plugin, PluginKey } from '@tiptap/pm/state'
+import { Plugin, PluginKey, type EditorState } from '@tiptap/pm/state'
 import type { EditorView } from '@tiptap/pm/view'
 import type { AnchorBlock } from './margin-annotations'
 
@@ -11,8 +11,13 @@ interface Endpoints {
 
 const key = new PluginKey<Endpoints>('commentEndpoints')
 
-function resolveEndpoints(doc: PmNode, positions: Map<string, number>): void {
-  doc.descendants((node, pos) => {
+function resolveEndpoints(
+  doc: PmNode,
+  positions: Map<string, number>,
+  from = 0,
+  to = doc.content.size,
+): void {
+  doc.nodesBetween(from, to, (node, pos) => {
     if (!node.isTextblock) return
     const offsets = node.attrs.commentEndOffsets as Record<string, number> | null
     for (const [id, offset] of Object.entries(offsets ?? {})) {
@@ -49,8 +54,19 @@ export const CommentEndpointsExtension = Extension.create({
             const positions = new Map(
               [...previous.positions].map(([id, pos]) => [id, tr.mapping.map(pos, -1)]),
             )
-            // Later paragraphs of phased imports may only have arrived now.
-            resolveEndpoints(tr.doc, positions)
+            // Stored positions are already mapped. Only edited or newly
+            // imported paragraphs can contribute an endpoint we have not seen.
+            const start = tr.before.content.findDiffStart(tr.doc.content)
+            if (start !== null) {
+              const end = tr.before.content.findDiffEnd(tr.doc.content)?.b ?? start
+              // Include the surviving paragraph at a split or deletion boundary.
+              resolveEndpoints(
+                tr.doc,
+                positions,
+                Math.max(0, start - 1),
+                Math.min(tr.doc.content.size, Math.max(start, end) + 1),
+              )
+            }
             return { ...previous, positions }
           },
         },
@@ -70,4 +86,28 @@ export function commentEndpoints(
   resolveEndpoints(view.state.doc, positions)
   view.dispatch(view.state.tr.setMeta(key, { source, positions }).setMeta('addToHistory', false))
   return positions
+}
+
+const markedEnds = new WeakMap<PmNode, Map<string, number>>()
+
+/** A marked range can appear in several page views. Its final source position
+ * owns the margin card when the file has no explicit end marker to map. */
+export function sourceCommentEndpoints(state: EditorState): ReadonlyMap<string, number> {
+  const { doc, schema } = state
+  let ends = markedEnds.get(doc)
+  if (!ends) {
+    ends = new Map()
+    const collect = ends
+    doc.descendants((node, pos) => {
+      if (!node.isText) return
+      const mark = schema.marks.comment?.isInSet(node.marks)
+      if (!mark) return
+      for (const id of String(mark.attrs.ids ?? '').split(' ')) {
+        if (id) collect.set(id, pos + node.nodeSize)
+      }
+    })
+    markedEnds.set(doc, ends)
+  }
+  const explicit = key.getState(state)?.positions
+  return explicit?.size ? new Map([...ends, ...explicit]) : ends
 }

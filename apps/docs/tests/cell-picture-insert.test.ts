@@ -173,14 +173,12 @@ describe('insert picture in a table cell', () => {
     )
   })
 
-  it('keeps the body insert as a protected picture block', async () => {
+  it('embeds a body picture in the paragraph at the caret', async () => {
     const { editor } = await openBlank()
     expect(insertPictureAtSelection(editor, picture)).toBe(true)
-    let blockPictures = 0
-    editor.state.doc.descendants((node) => {
-      if (node.type.name === 'docProtected' && node.attrs.blockType === 'image') blockPictures++
-      return true
-    })
-    expect(blockPictures).toBe(1)
+    const paragraph = editor.state.doc.firstChild
+    expect(paragraph?.type.name).toBe('docParagraph')
+    expect(paragraph?.firstChild?.type.name).toBe('docInlineImage')
+    expect(paragraph?.firstChild?.attrs.widthPx).toBe(120)
   })
 })

@@ -168,6 +168,23 @@ export const IMAGE_PARAGRAPH_XML =
   '<pic:pic><pic:blipFill><a:blip r:embed="rId10"/></pic:blipFill></pic:pic>' +
   '</a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>'
 
+export function buildLaterPagePicturesDocx() {
+  const picture = IMAGE_PARAGRAPH_XML.replace(
+    'cx="914400" cy="914400"',
+    'cx="2286000" cy="1828800"',
+  )
+  const opening =
+    '<w:p><w:r><w:t>Fictional observatory readings from an earlier sheet.</w:t></w:r></w:p>'
+  const pageOpeningPicture = picture.replace('<w:p>', '<w:p><w:pPr><w:pageBreakBefore/></w:pPr>')
+  const caption = '<w:p><w:r><w:t>Plate from the imaginary lunar station</w:t></w:r></w:p>'
+  const end =
+    '<w:p><w:pPr><w:pageBreakBefore/></w:pPr><w:r><w:t>Fictional closing remarks</w:t></w:r></w:p>'
+  return buildDocx({
+    bodyXml: opening + pageOpeningPicture + caption + picture + end,
+    withImage: true,
+  })
+}
+
 export const MATH_PARAGRAPH_XML = '<w:p><m:oMath><m:r><m:t>E=mc^2</m:t></m:r></m:oMath></w:p>'
 
 export const CHART_PARAGRAPH_XML =

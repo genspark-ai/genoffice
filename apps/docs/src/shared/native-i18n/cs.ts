@@ -18,6 +18,9 @@ const cs = {
   dlgSaveAs: 'Uložit jako',
   closeUnsavedMsg: 'Tento dokument obsahuje neuložené změny.',
   closeUnsavedDetail: 'Chcete je před zavřením uložit?',
+  btnKeepRecovery: 'Ponechat kopii pro obnovení',
+  closeOpeningRecoveryDetail:
+    'Dokument ještě není plně otevřený. Změny můžete zachovat a obnovit při příštím otevření originálu.',
   closeNoReplyMsg: 'Dokument neodpovídá a může obsahovat neuložené změny.',
   closeNoReplyDetail: 'Přesto zavřít? Neuložené změny budou ztraceny.',
   btnCloseAnyway: 'Přesto zavřít',
