@@ -4,7 +4,14 @@ import { tmpdir } from 'node:os'
 import { fileURLToPath } from 'node:url'
 import { dirname, join } from 'node:path'
 import JSZip from 'jszip'
-import { openPptx, savePptx, savePptxToFile, commitSaved, addElement } from '../src/index'
+import {
+  openPptx,
+  savePptx,
+  savePptxToFile,
+  saveTemplateToFile,
+  commitSaved,
+  addElement,
+} from '../src/index'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const fx = (name: string) => readFileSync(join(here, 'fixtures', name))
@@ -41,7 +48,7 @@ describe('savePptxToFile', () => {
     expect(xml).toContain('streamed edit')
   })
 
-  it('leaves media uncompressed, with no stored entry behind a data descriptor', async () => {
+  it('leaves media uncompressed and writes standard local headers with no bit 3 data descriptors', async () => {
     const zipIn = await JSZip.loadAsync(fx('01_standard_business.pptx'))
     // incompressible on purpose: a deflated copy would not be smaller either way
     const noise = (n: number) => {
@@ -64,37 +71,51 @@ describe('savePptxToFile', () => {
     const target = out()
     await savePptxToFile(input, target)
 
-    // the central directory: method and general-purpose flags of every entry
+    // the central directory and every local file header: no bit 3 data descriptors
     const file = readFileSync(target)
     const end = file.lastIndexOf(Buffer.from('PK\x05\x06', 'latin1'))
     let at = file.readUInt32LE(end + 16)
-    const entries = new Map<string, { flags: number; method: number; packed: number }>()
+    const entries = new Map<
+      string,
+      { flags: number; method: number; crc32: number; packed: number; unpacked: number }
+    >()
     for (let i = 0; i < file.readUInt16LE(end + 10); i++) {
       expect(file.readUInt32LE(at)).toBe(0x02014b50)
+      const cdFlags = file.readUInt16LE(at + 8)
+      const cdMethod = file.readUInt16LE(at + 10)
+      const cdCrc = file.readUInt32LE(at + 16)
+      const cdPacked = file.readUInt32LE(at + 20)
+      const cdUnpacked = file.readUInt32LE(at + 24)
       const nameLen = file.readUInt16LE(at + 28)
       const name = file.toString('utf8', at + 46, at + 46 + nameLen)
       const local = file.readUInt32LE(at + 42)
-      // the local header says the same as the directory
-      expect(file.readUInt16LE(local + 6), name).toBe(file.readUInt16LE(at + 8))
-      expect(file.readUInt16LE(local + 8), name).toBe(file.readUInt16LE(at + 10))
+      expect(file.readUInt32LE(local), name).toBe(0x04034b50)
+      // no data descriptor (bit 3) and the local header matches the central directory
+      expect(cdFlags & 0x8, name).toBe(0)
+      expect(file.readUInt16LE(local + 6), name).toBe(cdFlags)
+      expect(file.readUInt16LE(local + 8), name).toBe(cdMethod)
+      expect(file.readUInt32LE(local + 14), name).toBe(cdCrc)
+      expect(file.readUInt32LE(local + 18), name).toBe(cdPacked)
+      expect(file.readUInt32LE(local + 22), name).toBe(cdUnpacked)
       entries.set(name, {
-        flags: file.readUInt16LE(at + 8),
-        method: file.readUInt16LE(at + 10),
-        packed: file.readUInt32LE(at + 20),
+        flags: cdFlags,
+        method: cdMethod,
+        crc32: cdCrc,
+        packed: cdPacked,
+        unpacked: cdUnpacked,
       })
       at += 46 + nameLen + file.readUInt16LE(at + 30) + file.readUInt16LE(at + 32)
     }
-    const streamedAndStored = [...entries].filter(([, e]) => e.method === 0 && (e.flags & 8) !== 0)
-    expect(streamedAndStored.map(([name]) => name)).toEqual([])
 
-    // not deflated again: the bytes plus the block headers, 5 per 64 KB at most
+    // genuine STORE for media/binary parts (no deflate wrapper, no data descriptor)
     for (const [path, bytes] of Object.entries(added)) {
-      const { method, packed } = entries.get(path)!
-      expect(method, path).toBe(8)
-      expect(packed, path).toBeGreaterThanOrEqual(bytes.length)
-      expect(packed - bytes.length, path).toBeLessThanOrEqual(5 * Math.ceil(bytes.length / 16_384))
+      const { method, packed, unpacked } = entries.get(path)!
+      expect(method, path).toBe(0)
+      expect(packed, path).toBe(bytes.length)
+      expect(unpacked, path).toBe(bytes.length)
     }
     const xml = entries.get('ppt/presentation.xml')!
+    expect(xml.method).toBe(8)
     expect(xml.packed).toBeLessThan(before.get('ppt/presentation.xml')!.length)
 
     // every part unpacks to the bytes it had
@@ -105,6 +126,38 @@ describe('savePptxToFile', () => {
         true,
       )
     }
+  })
+
+  it('saveTemplateToFile writes standard local headers with no bit 3 data descriptors and stores thumbnail', async () => {
+    const opened = await openPptx(fx('01_standard_business.pptx'))
+    const target = join(mkdtempSync(join(tmpdir(), 'save-stream-potx-')), 'out.potx')
+    const jpeg = Uint8Array.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 0xff, 0xd9])
+    await saveTemplateToFile(opened, target, jpeg)
+
+    const file = readFileSync(target)
+    const end = file.lastIndexOf(Buffer.from('PK\x05\x06', 'latin1'))
+    let at = file.readUInt32LE(end + 16)
+    let thumbMethod: number | undefined
+    for (let i = 0; i < file.readUInt16LE(end + 10); i++) {
+      expect(file.readUInt32LE(at)).toBe(0x02014b50)
+      const cdFlags = file.readUInt16LE(at + 8)
+      const cdMethod = file.readUInt16LE(at + 10)
+      const cdCrc = file.readUInt32LE(at + 16)
+      const cdPacked = file.readUInt32LE(at + 20)
+      const cdUnpacked = file.readUInt32LE(at + 24)
+      const nameLen = file.readUInt16LE(at + 28)
+      const name = file.toString('utf8', at + 46, at + 46 + nameLen)
+      const local = file.readUInt32LE(at + 42)
+      expect(cdFlags & 0x8, name).toBe(0)
+      expect(file.readUInt16LE(local + 6), name).toBe(cdFlags)
+      expect(file.readUInt16LE(local + 8), name).toBe(cdMethod)
+      expect(file.readUInt32LE(local + 14), name).toBe(cdCrc)
+      expect(file.readUInt32LE(local + 18), name).toBe(cdPacked)
+      expect(file.readUInt32LE(local + 22), name).toBe(cdUnpacked)
+      if (name === 'docProps/thumbnail.jpeg') thumbMethod = cdMethod
+      at += 46 + nameLen + file.readUInt16LE(at + 30) + file.readUInt16LE(at + 32)
+    }
+    expect(thumbMethod).toBe(0)
   })
 
   it('the in-memory save stores media, with sizes in the local header', async () => {
