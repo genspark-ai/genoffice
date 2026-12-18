@@ -108,6 +108,49 @@ test.describe('sheets: row sizes survive a save', () => {
     }
   })
 
+  test('undoing an auto-fit saves the height the row had before it', async () => {
+    const { launched, workbook } = await open('sheets-row-autofit-undo-save')
+    try {
+      const sheets = await waitForPageWithUrl(launched.app, '://sheets/')
+      await waitForWorkbook(sheets)
+      const rowHeight = () =>
+        sheets.evaluate(() =>
+          (
+            window as unknown as { __genofficeDebug: { univerAPI: Facade } }
+          ).__genofficeDebug.univerAPI
+            .getActiveWorkbook()
+            .getActiveSheet()
+            .getRowHeight(7),
+        )
+      const run = (step: 'fit' | 'undo') =>
+        sheets.evaluate(async (step) => {
+          const api = (window as unknown as { __genofficeDebug: { univerAPI: Facade } })
+            .__genofficeDebug.univerAPI
+          const rows = { startRow: 7, endRow: 7, startColumn: 0, endColumn: 20 }
+          if (step === 'undo') return api.undo()
+          const cell = api.getActiveWorkbook().getActiveSheet().getRange(7, 5)
+          cell.setValue('a wrapped note that needs several lines in a narrow column')
+          cell.setWrap(true)
+          await api.executeCommand('sheet.command.set-row-height', { ranges: [rows], value: 40 })
+          return api.executeCommand('sheet.command.set-row-is-auto-height', { ranges: [rows] })
+        }, step)
+
+      await run('fit')
+      const fitted = await rowHeight()
+      expect(fitted).toBeGreaterThan(40)
+      await run('undo')
+      await expect.poll(rowHeight).toBe(40)
+
+      // the row shows its own 40 px (30 pt) again, and that is what is saved
+      await save(launched)
+      await expect(() => {
+        expect(rowTag(workbook, 8)).toContain(' ht="30" customHeight="1"')
+      }).toPass({ timeout: 20_000 })
+    } finally {
+      await closeAndSaveVideo(launched, 'sheets-row-autofit-undo-save')
+    }
+  })
+
   test('undoing a many-row resize several times still saves', async () => {
     const { launched, workbook } = await open('sheets-row-resize-undo-save')
     try {
