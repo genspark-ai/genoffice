@@ -159,7 +159,14 @@ export async function startHttp(opts: HttpServeOptions): Promise<HttpHandle> {
       res.end()
       return
     }
-    const body = await readJson(req)
+    let body: unknown
+    try {
+      body = await readJson(req)
+    } catch (err) {
+      if (!(err instanceof SyntaxError)) throw err
+      rpcError(res, 400, -32700, 'Parse error')
+      return
+    }
     if (sessionId && !existing) {
       rpcError(res, 404, -32001, `Session not found: ${sessionId}`)
       return
@@ -396,8 +403,8 @@ function readJson(req: IncomingMessage): Promise<unknown> {
       if (!raw) return resolve(undefined)
       try {
         resolve(JSON.parse(raw))
-      } catch {
-        reject(new Error('invalid JSON body'))
+      } catch (err) {
+        reject(err)
       }
     })
     req.on('error', reject)
