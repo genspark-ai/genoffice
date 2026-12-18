@@ -81,7 +81,7 @@ export const sheetCommand: CommandDef = {
       description:
         'apply: JSON array of workbook DSL ops (the in-app propose_operations vocabulary; `genoffice guide sheets`); "-" reads stdin',
     },
-    { name: 'dry-run', description: 'apply --ops: validate and print the plan without writing' },
+    { name: 'dry-run', description: 'apply: validate and print the plan without writing' },
     ...BATCH_OPTIONS,
     {
       name: 'out',
@@ -538,12 +538,14 @@ async function applyCells(
   const inputs = readJsonList(spec, '--cells', ctx)
   // addresses are checked before the workbook engine is even started
   cellEditsFromInputs(inputs as CellInput[], '')
-  const output = resolveOutput(flagString(args, 'out'), ctx, {
-    fallback: path,
-    force: flagBool(args, 'force'),
-    // in-place edits overwrite by design; --out onto another existing file needs --force
-    fresh: flagString(args, 'out') !== undefined,
-  })
+  const output = flagBool(args, 'dry-run')
+    ? undefined
+    : resolveOutput(flagString(args, 'out'), ctx, {
+        fallback: path,
+        force: flagBool(args, 'force'),
+        // in-place edits overwrite by design; --out onto another existing file needs --force
+        fresh: flagString(args, 'out') !== undefined,
+      })
   const summary = await workbookSummary(path)
   const defaultSheet = flagString(args, 'sheet') ?? summary.activeSheet ?? summary.sheets[0]?.name
   if (!defaultSheet) throw new CliError(EXIT.conversion, 'workbook has no sheets')
@@ -557,6 +559,12 @@ async function applyCells(
       { sheets: [...known] },
       sheetNotFoundHints(unknown.sheetName, [...known]),
     )
+  }
+  if (output === undefined) {
+    return {
+      summary: `dry run: ${edits.length} cell edit(s) validated, nothing written`,
+      detail: { cells: edits.length },
+    }
   }
   const r = await writeWorkbook(readFileSync(path), edits, output)
   return {
