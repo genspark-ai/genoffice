@@ -72,17 +72,18 @@ describe('styles.css flow gaps', () => {
     )
   })
 
-  it('charts reveal their direct-child resize handle (they have no rotator)', () => {
+  it('reveals resize handles inside the selected chart frame and floating shape box', () => {
     expect(
       rule(`
       :is(.doc-protected-textboxes:hover, .ProseMirror-focused .doc-protected-textboxes.ProseMirror-selectednode)
       > :is(.box-rotator, .doc-textbox-side) .box-resize-handle
     `),
     ).toMatch(/opacity:\s*1/)
-    expect(rule('.doc-protected-chart:hover > .box-resize-handle')).toMatch(/opacity:\s*1/)
-    // the rotator-nested chart selector would never match: charts emit the
-    // handle straight onto the wrapper
-    expect(rule('.doc-protected-chart:hover > .box-rotator > .box-resize-handle')).toBe('')
+    expect(
+      rule(
+        '.ProseMirror-focused .doc-protected-chart.ProseMirror-selectednode:not(.doc-content-editing) .doc-chart-frame > .img-resize-handle',
+      ),
+    ).toMatch(/display:\s*block/)
     expect(rule('.doc-content-editing > .box-resize-handle')).toMatch(/opacity:\s*0/)
   })
 })

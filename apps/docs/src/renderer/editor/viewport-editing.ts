@@ -20,6 +20,8 @@ import {
   type Mappable,
   type Step,
 } from '@tiptap/pm/transform'
+import { COMMIT_GEOMETRY, HOLD_GEOMETRY_PAINT } from './geometry-edit'
+import { DRAWING_GROUP_TRANSLATIONS } from './drawing-group'
 import { PHASED_APPEND } from './streaming-tail-guard'
 import { projectSelectedBox } from './selected-box'
 
@@ -303,6 +305,47 @@ export function isViewportTableGeometryEdit(transaction: Transaction): boolean {
   )
 }
 
+/** A markup replacement of the same authored leaf still owns its measured slot. */
+export function viewportPlacementMapping(transaction: Transaction): Mapping {
+  const mapping = new Mapping()
+  for (const [index, step] of transaction.steps.entries()) {
+    if (step instanceof ReplaceStep && step.to === step.from + 1 && step.slice.size === 1) {
+      const before = transaction.docs[index].nodeAt(step.from)
+      const after = step.slice.content.firstChild
+      if (
+        before?.isLeaf &&
+        after?.type === before.type &&
+        before.attrs.docxIndex != null &&
+        before.attrs.docxIndex === after.attrs.docxIndex &&
+        before.attrs.blockType === after.attrs.blockType
+      )
+        continue
+    }
+    mapping.appendMap(step.getMap())
+  }
+  return mapping
+}
+
+/** These edits need a new measured page even if their text positions survive. */
+export function needsGeometryPublication(transaction: Transaction): boolean {
+  if (!transaction.docChanged) return false
+  if (transaction.getMeta(HOLD_GEOMETRY_PAINT)) return true
+  if (
+    transaction.steps.some(
+      (step) => step instanceof AttrStep && step.attr === DRAWING_GROUP_TRANSLATIONS,
+    )
+  )
+    return true
+  if (!transaction.getMeta(COMMIT_GEOMETRY)) return false
+  return viewportPlacementMapping(transaction).maps.some((map) => {
+    let changed = false
+    map.forEach(() => {
+      changed = true
+    })
+    return changed
+  })
+}
+
 /** Replay supported steps only against the exact source revision the window
  * represents. The caller owns dispatch, history, and publishing the next window. */
 export function projectViewportTransaction(
@@ -490,5 +533,8 @@ function finishViewportTransaction(result: Transaction, local: Transaction): Tra
   if (uiEvent === 'paste' || uiEvent === 'cut' || uiEvent === 'drop')
     result.setMeta('uiEvent', uiEvent)
   if (local.getMeta('pointer') === true) result.setMeta('pointer', true)
+  if (local.getMeta(COMMIT_GEOMETRY)) result.setMeta(COMMIT_GEOMETRY, true)
+  const hold = local.getMeta(HOLD_GEOMETRY_PAINT)
+  if (hold) result.setMeta(HOLD_GEOMETRY_PAINT, hold)
   return result
 }

@@ -8,6 +8,7 @@ import {
   sectionCharSpaceSpecs,
   sectionGridPitchSpecs,
   sectionPageStartSpecs,
+  documentSectionPositions,
   sectionTopMarginSpecs,
   sectionWidthSpecs,
 } from '../pagination-sections'
@@ -34,7 +35,7 @@ const sectionsByDocument = new WeakMap<
   PmNode,
   {
     sections: SectionInfo[]
-    positions: Map<number, number>
+    positions: ReadonlyMap<number, number>
   }
 >()
 
@@ -130,18 +131,9 @@ export function createModelMeasurePreparation({
   // including when that predecessor is outside this window.
   const previous = sectionsByDocument.get(previousDocument ?? source.doc)
   const sectionsByPosition =
-    previous?.sections === sections ? previous.positions : new Map<number, number>()
-  if (sectionsByPosition !== previous?.positions) {
-    let section = 0
-    source.doc.forEach((node, pos) => {
-      const idx = node.attrs.docxIndex
-      if (typeof idx === 'number') {
-        const found = sections.findIndex((s) => idx <= s.lastBlockIndex)
-        section = found < 0 ? Math.max(0, sections.length - 1) : found
-      }
-      sectionsByPosition.set(pos, section)
-    })
-  }
+    previous?.sections === sections
+      ? previous.positions
+      : documentSectionPositions(source.doc, sections)
   sectionsByDocument.set(source.doc, { sections, positions: sectionsByPosition })
 
   const prepare = async (mounted: MountedModelWindow, rowFills?: ModelRowFills) => {

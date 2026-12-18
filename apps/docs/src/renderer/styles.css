@@ -3150,6 +3150,12 @@ th[data-rev-fmt] {
   user-select: none;
 }
 
+/* The individual paper is already centered by the viewport. Its editable
+   text fallback shares that origin with measured block placements. */
+.doc-page[data-paper-local-editor] > .doc-col-block {
+  --page-cx: 0px !important;
+}
+
 /* --page-cx: the block's page centered on a wider shared paper (differing-width
    documents); page-relative anchors below undo the column shift only */
 .editor-scroll .doc-page:not(.measuring-columns) .doc-col-block {
@@ -6646,13 +6652,6 @@ body.docs-crop-active .doc-protected[data-doc-protected='image'] .doc-img-wrap {
   pointer-events: auto;
 }
 
-/* charts have no rotator layer: their handle is still a direct wrapper child */
-.doc-protected-chart:hover > .box-resize-handle,
-.ProseMirror-focused .doc-protected-chart.ProseMirror-selectednode > .box-resize-handle {
-  opacity: 1;
-  pointer-events: auto;
-}
-
 .doc-content-editing > :is(.box-rotator, .doc-textbox-side) .box-resize-handle,
 .doc-content-editing > .box-resize-handle {
   opacity: 0;
@@ -8306,6 +8305,20 @@ body.docs-run-pic-dragging .doc-run-pic-frame {
   vertical-align: baseline;
 }
 
+.doc-toc-page-slot:has([data-toc-label]) {
+  display: inline-grid;
+  text-align: end;
+}
+
+.doc-toc-page-slot > * {
+  grid-area: 1 / 1;
+}
+
+.doc-toc-page-slot > [data-toc-label]::before {
+  content: attr(data-toc-label);
+  visibility: hidden;
+}
+
 /* leader glyphs at the entry font's own advance (Word: a period every 0.25em
    in Times, no extra tracking), starting right after the title */
 .doc-toc-dots {
@@ -8466,7 +8479,8 @@ body.docs-run-pic-dragging .doc-run-pic-frame {
    No chip padding: the drawing must occupy exactly its wp:extent box or
    pagination gains ~20px per chart over Word and drifts across pages */
 .doc-protected-chart {
-  background: var(--docs-paper);
+  border-color: transparent;
+  background: transparent;
   padding: 0;
 }
 
@@ -8523,8 +8537,30 @@ body.docs-run-pic-dragging .doc-run-pic-frame {
 }
 
 .doc-chart-frame {
+  position: relative;
   max-width: 100%;
-  margin: 0 auto;
+  margin: 0 var(--doc-chart-margin-right, auto) 0 var(--doc-chart-offset-x, 0px);
+  background: var(--docs-paper);
+}
+
+.ProseMirror-focused .doc-protected-chart.ProseMirror-selectednode .doc-chart-frame {
+  outline: 1px solid var(--word-blue);
+}
+
+.doc-protected-chart .doc-chart-frame:hover > .doc-move-handle,
+.ProseMirror-focused
+  .doc-protected-chart.ProseMirror-selectednode
+  .doc-chart-frame
+  > .doc-move-handle {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.ProseMirror-focused
+  .doc-protected-chart.ProseMirror-selectednode:not(.doc-content-editing)
+  .doc-chart-frame
+  > .img-resize-handle {
+  display: block;
 }
 
 /* data grid is an editing affordance: visible while the chart block is
@@ -8603,6 +8639,13 @@ body.docs-run-pic-dragging .doc-run-pic-frame {
    reflow the page under the caret */
 .ProseMirror-focused .doc-protected-field.ProseMirror-selectednode {
   border: none;
+}
+
+/* The chart frame carries its selection chrome through a move. */
+.ProseMirror-focused .doc-protected-chart.ProseMirror-selectednode {
+  border-color: transparent;
+  outline: none;
+  background: transparent;
 }
 
 /* a floating anchor wrapper's selected border would push every block below
@@ -12850,6 +12893,10 @@ body.docs-crop-active
     display: none !important;
   }
 
+  .doc-chart-frame {
+    outline: none !important;
+  }
+
   /* opacity:0 chrome still emits glyphs into the PDF text layer */
   .doc-move-handle {
     display: none !important;
@@ -16561,6 +16608,13 @@ tr > .page-gap-cut {
   contain: strict;
   border-color: Highlight;
   border-width: 1px;
+}
+
+.doc-drag-picture {
+  position: fixed;
+  z-index: 10000;
+  pointer-events: none;
+  transform-origin: top left;
 }
 
 .doc-drag-guide[data-kind='column'] {

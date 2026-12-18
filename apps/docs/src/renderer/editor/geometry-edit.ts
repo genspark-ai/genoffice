@@ -3,6 +3,14 @@ import { pageFramesFromGaps, paperTopsOf } from './pagination-gaps'
 /** A direct layout gesture needs its final paper geometry before the next paint. */
 export const COMMIT_GEOMETRY = 'commitDocumentGeometry'
 
+/** Retain the previous page and gesture preview until the new layout is visible. */
+export const HOLD_GEOMETRY_PAINT = 'holdGeometryPaint'
+
+export interface GeometryPaintHold {
+  release(): void
+  revealPicture?: boolean
+}
+
 /** Pin this paper to the same client position across the committed layout. */
 export interface GeometryPaperAnchor {
   index: number

@@ -303,7 +303,7 @@ describe('shape rotation handle', () => {
     editor.destroy()
   })
 
-  it('keeps the chart resize handle a direct wrapper child (charts have no rotator)', async () => {
+  it('puts all eight chart resize handles on the chart frame', async () => {
     const parsed = await parseDocx(await buildChartDocx())
     const editor = new Editor({
       element: document.createElement('div'),
@@ -312,9 +312,8 @@ describe('shape rotation handle', () => {
     })
     const chart = editor.view.dom.querySelector('.doc-protected-chart') as HTMLElement
     expect(chart).not.toBeNull()
-    // no rotator layer on charts: the stylesheet must reveal a direct child
     expect(chart.querySelector('.box-rotator')).toBeNull()
-    expect(chart.querySelector(':scope > .box-resize-handle')).not.toBeNull()
+    expect(chart.querySelectorAll('.doc-chart-frame > .img-resize-handle')).toHaveLength(8)
     editor.destroy()
   })
 })

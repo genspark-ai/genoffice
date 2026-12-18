@@ -111,10 +111,23 @@ export function scaleRowHeights(start: readonly number[], delta: number): number
   return start.map((height) => height * factor)
 }
 
+export interface TableMoveStart {
+  pointer: { x: number; y: number }
+  table: DOMRect
+  firstRowHeight: number
+  rowCount: number
+  showPreview(left: number, top: number): void
+  hidePreview(): void
+  holdPreview(): () => void
+}
+
 interface TableHandlePresentation {
   container: HTMLElement
-  visibleCorners(table: DOMRect, position: number): { move: boolean; resize: boolean }
-  startMove(position: number): (() => void) | undefined
+  visibleCorners(
+    table: DOMRect,
+    position: number,
+  ): { move: boolean; resize: boolean; moveTop?: number }
+  startMove(position: number, start: TableMoveStart): (() => void) | undefined
   resizeSource?(position: number):
     | (ViewportTableCorner & {
         position: number
@@ -201,12 +214,13 @@ export function tableHandlePlugin(presentation?: TableHandlePresentation): Plugi
         // DOMRect values are viewport pixels, absolute offsets inside the zoomed
         // page are layout pixels — divide the deltas so the handle scales once
         // with the page instead of twice
-        const scale = container.offsetWidth ? containerRect.width / container.offsetWidth : 1
+        const scale = displayedCanvasScale(container.closest<HTMLElement>('.doc-zoom'))
         tablePos = pos
         const top = (tableRect.top - containerRect.top) / scale + container.scrollTop
         const corners = presentation?.visibleCorners(tableRect, pos)
         handle.style.display = corners?.move === false ? 'none' : 'flex'
-        handle.style.top = `${top - 18}px`
+        const moveTop = corners?.moveTop ?? tableRect.top
+        handle.style.top = `${(moveTop - containerRect.top) / scale + container.scrollTop - 18}px`
         handle.style.left = `${(tableRect.left - containerRect.left) / scale - 18}px`
         resizer.style.display = corners?.resize === false ? 'none' : 'flex'
         resizer.style.top = `${top + tableRect.height / scale + 2}px`
@@ -261,14 +275,8 @@ export function tableHandlePlugin(presentation?: TableHandlePresentation): Plugi
         const dom = view.nodeDOM(selection.from)
         if (!(dom instanceof HTMLElement)) return event.preventDefault()
         stopDrag?.()
-        const stopMove = presentation?.startMove(selection.from)
-        if (presentation && !stopMove) return event.preventDefault()
-        view.dispatch(view.state.tr.setSelection(selection))
-        if (presentation) view.focus()
-        else view.dragging = { slice: selection.content(), move: true }
-        event.dataTransfer.effectAllowed = 'move'
-        event.dataTransfer.setData('text/plain', ' ')
-        const rect = dom.getBoundingClientRect()
+        const table = dom instanceof HTMLTableElement ? dom : dom.querySelector('table')
+        const rect = (table ?? dom).getBoundingClientRect()
         const guide = createDragGuide(
           dom.ownerDocument,
           'outline',
@@ -277,6 +285,25 @@ export function tableHandlePlugin(presentation?: TableHandlePresentation): Plugi
           rect.width,
           rect.height,
         )
+        let held = false
+        const stopMove = presentation?.startMove(selection.from, {
+          pointer: { x: event.clientX, y: event.clientY },
+          table: rect,
+          firstRowHeight: table?.rows[0]?.getBoundingClientRect().height ?? rect.height,
+          rowCount: table?.rows.length ?? selection.node.childCount,
+          showPreview: (left, top) => guide.show(left - rect.left, top - rect.top),
+          hidePreview: guide.remove,
+          holdPreview() {
+            held = true
+            return guide.remove
+          },
+        })
+        if (presentation && !stopMove) return event.preventDefault()
+        view.dispatch(view.state.tr.setSelection(selection))
+        if (presentation) view.focus()
+        else view.dragging = { slice: selection.content(), move: true }
+        event.dataTransfer.effectAllowed = 'move'
+        event.dataTransfer.setData('text/plain', ' ')
         // Let ProseMirror own the native block drop, with the same guide used
         // for a floating table. Suppress the browser's separate drag image.
         const blank = dom.ownerDocument.createElement('canvas')
@@ -286,14 +313,14 @@ export function tableHandlePlugin(presentation?: TableHandlePresentation): Plugi
           guide.show(e.clientX - event.clientX, e.clientY - event.clientY)
         const cleanup = () => {
           stopMove?.()
-          guide.remove()
+          if (!held) guide.remove()
           window.removeEventListener('dragover', move, true)
           window.removeEventListener('dragend', cleanup)
           stopDrag = null
         }
         stopDrag = cleanup
         guide.show()
-        window.addEventListener('dragover', move, true)
+        if (!presentation) window.addEventListener('dragover', move, true)
         window.addEventListener('dragend', cleanup)
       }
 

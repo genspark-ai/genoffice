@@ -1,17 +1,22 @@
 import { Schema } from '@tiptap/pm/model'
 import { AllSelection, EditorState, NodeSelection, TextSelection } from '@tiptap/pm/state'
+import { Decoration, DecorationSet } from '@tiptap/pm/view'
 import { describe, expect, it } from 'vitest'
 import {
   createViewportEditing,
   projectViewportFollowUps,
   projectViewportTransaction,
+  needsGeometryPublication,
+  viewportPlacementMapping,
 } from '../src/renderer/editor/viewport-editing'
 
+import { COMMIT_GEOMETRY } from '../src/renderer/editor/geometry-edit'
 import { PHASED_APPEND } from '../src/renderer/editor/streaming-tail-guard'
 
 const schema = new Schema({
   nodes: {
-    doc: { content: '(docParagraph | docTable)+' },
+    doc: { content: '(docParagraph | docTable | docProtected)+' },
+    docProtected: { atom: true, attrs: { docxIndex: {}, width: {} } },
     docTable: {
       content: 'docTableRow+',
       tableRole: 'table',
@@ -73,6 +78,32 @@ function pictureDocument() {
 }
 
 describe('editable document viewport', () => {
+  it('keeps the measured slot for a legacy markup edit but not for an object replacement', () => {
+    const leaf = schema.nodes.docProtected.create({ docxIndex: 12, width: 100 })
+    const doc = schema.node('doc', null, [leaf, paragraph('Caption')])
+    const state = EditorState.create({ doc })
+    const placement = DecorationSet.create(doc, [Decoration.node(0, 1, { style: 'left:35px' })])
+    const edit = state.tr.setNodeMarkup(0, undefined, { ...leaf.attrs, width: 120 })
+    expect(edit.mapping.mapResult(0).deleted).toBe(true)
+    expect(placement.map(viewportPlacementMapping(edit), edit.doc).find()).toHaveLength(1)
+    expect(needsGeometryPublication(edit.setMeta(COMMIT_GEOMETRY, true))).toBe(false)
+
+    const replacement = state.tr
+      .replaceWith(
+        0,
+        1,
+        schema.nodes.docProtected.create({
+          docxIndex: 13,
+          width: 100,
+        }),
+      )
+      .setMeta(COMMIT_GEOMETRY, true)
+    expect(
+      placement.map(viewportPlacementMapping(replacement), replacement.doc).find(),
+    ).toHaveLength(0)
+    expect(needsGeometryPublication(replacement)).toBe(true)
+  })
+
   it('projects visible table rows while committing a column resize to the whole table', () => {
     const rows = ['first', 'middle', 'last'].map((text) =>
       schema.node('docTableRow', null, [schema.node('docTableCell', null, [paragraph(text)])]),

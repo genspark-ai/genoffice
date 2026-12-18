@@ -217,6 +217,17 @@ export function renderFieldSpec(field: FieldDisplay): DomSpec | null {
       : []
     const pageAttrs = { class: 'doc-toc-page', contenteditable: 'false' }
     if (field.pageRun) Object.assign(pageAttrs, textSpanSpec(field.pageRun)[1])
+    const label = field.layoutPageLabels?.length
+      ? ([
+          'span',
+          { ...pageAttrs, class: 'doc-toc-page-slot' },
+          ['span', { class: 'doc-toc-page', contenteditable: 'false' }, field.right ?? ''],
+          ...field.layoutPageLabels.map((value): DomSpec => [
+            'span',
+            { 'data-toc-label': value, 'aria-hidden': 'true' },
+          ]),
+        ] satisfies DomSpec)
+      : (['span', pageAttrs, field.right ?? ''] satisfies DomSpec)
     // Word: the title wraps across the full column; the right tab's leader and
     // page close the LAST line when they fit after it, else they take a line of
     // their own. The body is an inline flow doing that; TabLayoutView measures
@@ -243,7 +254,7 @@ export function renderFieldSpec(field: FieldDisplay): DomSpec | null {
             },
             TOC_LEADER_GLYPH[field.leader ?? 'dot'].repeat(220),
           ],
-          ['span', pageAttrs, field.right ?? ''],
+          label,
         ],
       ],
     ]
@@ -381,7 +392,7 @@ function minNum(values: ArrayLike<number>, seed: number): number {
  * (rows = series, columns = categories); its cells and the title become
  * editable on double-click, everything else stays protected.
  */
-export function renderChartSpec(chart: ChartDisplay): DomSpec {
+export function renderChartSpec(chart: ChartDisplay, handles: DomSpec[] = []): DomSpec {
   const frame: DomSpec[] = []
   if (chart.title !== undefined) {
     const titleStyle: Record<string, string> =
@@ -412,6 +423,7 @@ export function renderChartSpec(chart: ChartDisplay): DomSpec {
           (chart.frameLine ? `;box-shadow:inset 0 0 0 1px #${chart.frameLine}` : ''),
       },
       ...frame,
+      ...handles,
     ],
   ]
 
@@ -488,7 +500,7 @@ interface ChartGeom {
 }
 
 export function chartPlotWidth(chart: ChartDisplay): number {
-  return Math.min(chart.widthPx ?? 560, CHART_MAX_WIDTH_PX)
+  return chart.widthPx ?? 560
 }
 
 /** c:marker/c:size default (5pt) in px */
@@ -550,7 +562,6 @@ function drawMarker(svg: Element, x: number, y: number, s: number, color: string
 }
 
 /** widest a chart draws at; the resize handle clamps to this too so mouseup never snaps back */
-export const CHART_MAX_WIDTH_PX = 660
 
 /** height of the title row above the plot SVG; heightPx = title row + plot,
  * so the resize write-back must add it before storing the measured SVG height */

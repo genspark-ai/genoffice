@@ -57,6 +57,7 @@ export function retainPages(
   geoms: SectionGeom[],
   position: number,
   sections: SectionInfo[] = [],
+  sectionAt?: (pos: number) => number | undefined,
 ) {
   // Spill pages are a whole-flow constraint. Keep them on the ordinary solve.
   if (flow.floats.length || old.floats.length || old.blocks.length !== flow.blocks.length) return
@@ -88,7 +89,8 @@ export function retainPages(
   const blocks = flow.blocks
     .slice(context, end ? end.block + 1 : undefined)
     .map((block) => ({ ...block }))
-  if (sections.length) assignSections(blocks, sections, begin ? old.blocks[context].section : 0)
+  if (sections.length)
+    assignSections(blocks, sections, begin ? old.blocks[context].section : 0, sectionAt)
   let start: SliceResume | undefined
   let retainedPrefix: RetainedPagePrefix | undefined
   if (begin) {

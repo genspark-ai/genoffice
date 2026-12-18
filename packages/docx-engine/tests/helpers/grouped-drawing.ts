@@ -50,3 +50,15 @@ export const GROUPED_DRAWING_WITH_FALLBACK = GROUPED_DRAWING.replace(
     '<v:line id="Line 12" style="position:absolute" from="3200,2400" to="4200,2400"/>' +
     '</v:group></w:pict></mc:Fallback></mc:AlternateContent></w:r></w:p>',
 )
+
+export const GROUPED_DRAWING_WITH_PICTURE = GROUPED_DRAWING_WITH_FALLBACK.replace(
+  '</wpg:wgp>',
+  '<pic:pic><pic:nvPicPr><pic:cNvPr id="15" name="Weather tile"/><pic:cNvPicPr/></pic:nvPicPr>' +
+    '<pic:blipFill><a:blip r:embed="rId10"/></pic:blipFill><pic:spPr>' +
+    '<a:xfrm><a:off x="7400" y="2400"/><a:ext cx="1600" cy="1200"/></a:xfrm>' +
+    '<a:prstGeom prst="rect"/></pic:spPr></pic:pic></wpg:wgp>',
+).replace(
+  '</v:group>',
+  '<v:shape id="Weather tile" style="position:absolute;left:7400;top:2400;width:1600;height:1200">' +
+    '<v:imagedata r:id="rId10"/></v:shape></v:group>',
+)

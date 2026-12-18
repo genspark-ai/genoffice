@@ -250,6 +250,7 @@ import {
   createLineRectsCache,
   anchorElement,
   liveSectionsForDocument,
+  documentSectionPositions,
   sourceSectionIndex,
   measureBlocks,
   alignJoinedParagraphs,
@@ -359,6 +360,7 @@ import {
 } from './editor/pagination-gaps'
 import { changesTableGrid, type TableGridEdit } from './editor/table-sizing'
 import { COMMIT_GEOMETRY, type GeometryPaperAnchor } from './editor/geometry-edit'
+import { displayedCanvasScale } from './canvas-scale'
 import { syncWrapObstacles } from './editor/wrap-obstacles'
 import { newObstacleShadow, obstaclePlanDiffs } from './editor/obstacle-plan'
 import { MultipageGrid, snapshotCanvas, type CanvasSnapshot } from './components/MultipageGrid'
@@ -1949,7 +1951,7 @@ export function App({
       const wrap = openedOwner.editor.view.dom.closest<HTMLElement>('.page-wrap')
       const layout = pageLayoutRef.current
       if (wrap && layout) {
-        const factor = wrap.getBoundingClientRect().width / wrap.offsetWidth
+        const factor = displayedCanvasScale(wrap.closest<HTMLElement>('.doc-zoom'))
         const frames = pageFramesFromGaps(wrap, factor, undefined, layout.cuts)
         const page = frames[Math.min(pending.destination.index, frames.length - 1)]
         if (page) {
@@ -4900,7 +4902,7 @@ export function App({
     let frames: readonly { top: number; height: number }[] = []
     const locate = () => {
       if (!frames.length) return
-      const scale = host.getBoundingClientRect().width / host.offsetWidth || 1
+      const scale = displayedCanvasScale(host.closest<HTMLElement>('.doc-zoom'))
       const pane = scroller.getBoundingClientRect()
       const y = ((pane.top + pane.bottom) / 2 - host.getBoundingClientRect().top) / scale
       let first = 0
@@ -5658,7 +5660,10 @@ export function App({
           sections.length > 0
             ? liveSectionsForDocument(sections, editor.state.doc, delSectBreaks)
             : null
-        if (secList) assignSections(blocks, secList)
+        if (secList) {
+          const ownership = documentSectionPositions(editor.state.doc, secList)
+          assignSections(blocks, secList, 0, (pos) => ownership.get(pos))
+        }
         // the endnote area takes part in page slicing (placed together at the document end; overflows continue on later pages)
         // floating boxes below the flow end still need pages to land on; boxes
         // reaching only into the last page's bottom margin stay there (Word
@@ -7171,8 +7176,9 @@ export function App({
       return
     }
     const locateSection = () => {
-      const { $head } = editor.state.selection
-      const topIndex = $head.depth > 0 ? $head.index(0) : 0
+      const selection = editor.state.selection
+      const $head = selection instanceof NodeSelection ? selection.$from : selection.$head
+      const topIndex = $head.index(0)
       const live = liveSectionsForDocument(sections, editor.state.doc, delSectBreaks)
       const owner = live[sectionIndexAtBlock(editor.state.doc, live, topIndex)]
       setActiveSection(Math.max(0, sourceSectionIndex(sections, owner)))
@@ -8770,11 +8776,12 @@ export function App({
           aiHfFlagsRef.current.deletedBreaks,
         )
         const ranges = live.map(() => ({ first: -1, last: -1 }))
-        for (let i = 0; i < pmDoc.childCount; i++) {
-          const r = ranges[sectionIndexAtBlock(pmDoc, live, i)]!
+        const ownership = documentSectionPositions(pmDoc, live)
+        pmDoc.forEach((_node, pos, i) => {
+          const r = ranges[ownership.get(pos) ?? 0]!
           if (r.first < 0) r.first = i
           r.last = i
-        }
+        })
         return live.map((sec, i) =>
           describeSection(sec, i, Math.max(ranges[i]!.first, 0), Math.max(ranges[i]!.last, 0)),
         )

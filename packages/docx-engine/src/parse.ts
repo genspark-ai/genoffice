@@ -1623,6 +1623,24 @@ async function buildBlock(
       // (photos, gallery shapes): extract those too, each at its own anchor,
       // instead of silently dropping everything but the diagram
       const frags = topLevelDrawings(detect)
+      const chartDrawing =
+        chartDisplay && frags.length === 1 ? drawingAnchorMeta(frags[0]) : undefined
+      if (chartDrawing && chartDisplay) chartDisplay.layoutEditable = true
+      const chartPosition =
+        chartDrawing?.topBottom &&
+        chartDrawing.relH === 'column' &&
+        chartDrawing.relV === 'paragraph' &&
+        chartDrawing.offsetXEmu != null &&
+        chartDrawing.offsetYEmu != null
+          ? {
+              imageWrap: 'topBottom' as const,
+              imageOffsetXEmu: chartDrawing.offsetXEmu,
+              imageOffsetYEmu: chartDrawing.offsetYEmu,
+            }
+          : {}
+      const chartAlign = chartDisplay
+        ? resolveParagraphPropsXml(detect, resolverOf(ctx)).align
+        : undefined
       let siblingBoxes: TextboxDisplay[] = []
       if (!isChart && frags.length > 1) {
         if (diagramDisplay) {
@@ -1647,6 +1665,8 @@ async function buildBlock(
         type: 'passthrough',
         label: isChart ? 'Chart' : 'SmartArt',
         ...(chartDisplay ? { chartDisplay, previewText: chartDisplay.title ?? '' } : {}),
+        ...chartPosition,
+        ...(chartAlign === 'center' || chartAlign === 'right' ? { imageAlign: chartAlign } : {}),
         ...(caption?.kind === 'text' ? { fieldDisplay: caption } : {}),
         ...(diagramText ? { previewText: diagramText } : {}),
         ...(diagramDisplay ? { diagramDisplay } : {}),
@@ -1679,6 +1699,7 @@ async function buildBlock(
     // wps shapes would vanish on the plain-paragraph and single-image paths:
     // paragraphs carrying them prefer the box-extraction route below
     const hasWsp = detect.includes('<wps:wsp')
+    const hasMixedDrawingGroup = hasWsp && detect.includes('<wpg:wgp')
     // text next to a row of side-wrapped pictures covering the column: no text
     // fits beside the row, so the pictures band (photo-box route) instead of
     // stacking as CSS floats that cannot share a line
@@ -1711,8 +1732,9 @@ async function buildBlock(
           anchoredDrawings === 1 &&
           drawings.some((f) => !f.includes('<wp:anchor') && f.includes('<pic:pic'))
         if (
-          (hasText && !hasWsp) ||
-          (multiPic && (!detect.includes('<wp:anchor') || (inlineBesideAnchor && !hasWsp)))
+          !hasMixedDrawingGroup &&
+          ((hasText && !hasWsp) ||
+            (multiPic && (!detect.includes('<wp:anchor') || (inlineBesideAnchor && !hasWsp))))
         ) {
           await resolveBlipMedia(detect, ctx)
           // inline pictures must keep flowing: the photo-box route freezes the
@@ -1839,7 +1861,10 @@ async function buildBlock(
         detect.includes('<wp:anchor') &&
         topLevelDrawings(detect).some(
           (f) =>
-            !f.includes('<wp:anchor') && f.includes('<pic:pic') && !f.includes('<w:txbxContent'),
+            !f.includes('<wp:anchor') &&
+            f.includes('<pic:pic') &&
+            !(f.includes('<wpg:wgp') && f.includes('<wps:wsp')) &&
+            !f.includes('<w:txbxContent'),
         )
       const stray =
         strayText !== '' || inlineRunPics ? strayParaRuns(detect, ctx, inlineRunPics) : null
@@ -3633,8 +3658,13 @@ function extractTextboxes(
     const pagePos = meta.pageXEmu === undefined ? resolveAnchorPagePos(meta, opts?.section) : null
     let wspCount = 0
     let sourceShapeCount = 0
+    let sourcePictureCount = 0
     const extentCy = parseInt(/<wp:extent[^>]*cy="(\d+)"/.exec(frag)?.[1] ?? '', 10)
     const inlineExtentPx = !meta.anchored && extentCy > 0 ? emuToPx(extentCy) : 0
+    const groupStart = out.length
+    const childOrigins = new Map<TextboxDisplay, { x: number; y: number }>()
+    const rememberGroupOrigin = (box: TextboxDisplay) =>
+      childOrigins.set(box, { x: box.offsetXEmu ?? 0, y: box.offsetYEmu ?? 0 })
     const pushShape = (
       shape: XNode,
       ctm: GroupCtm | null,
@@ -3682,12 +3712,15 @@ function extractTextboxes(
         box.floating = true
         if (inlineExtentPx > 0) box.inlineExtentPx = inlineExtentPx
       }
+      if (ctm) rememberGroupOrigin(box)
       applyAnchor(box, meta, pagePos, ctm !== null)
       out.push(box)
     }
     // grouped pic:pic (photo inside a wpg group): a photo box at the mapped
     // child offset, painted in document order between its sibling shapes
-    const pushPic = (node: XNode, ctm: GroupCtm | null): void => {
+    const pushPic = (node: XNode, ctm: GroupCtm | null, nested: boolean): void => {
+      const shapeIndex = sourcePictureCount++
+      if (!ctm || !opts?.pictures) return
       const blip = findChild(findChild(node, 'pic:blipFill') ?? {}, 'a:blip')
       const blipAttrs = attrsOf(blip ?? {})
       const rId = blipAttrs['r:embed'] ?? blipAttrs['r:link']
@@ -3699,14 +3732,25 @@ function extractTextboxes(
       const cy = parseInt(ext['cy'] ?? '', 10)
       if (!(cx > 0) || !(cy > 0)) return
       const rot = parseInt(attrsOf(xfrm ?? {})['rot'] ?? '', 10)
-      const picId = attrsOf(findChild(findChild(node, 'pic:nvPicPr') ?? {}, 'pic:cNvPr') ?? {})[
-        'id'
-      ]
+      const props = attrsOf(findChild(findChild(node, 'pic:nvPicPr') ?? {}, 'pic:cNvPr') ?? {})
+      const picId = props.id
       const box: TextboxDisplay = {
         paras: [],
         readOnly: true,
         picture: true,
         ...(picId ? { shapeId: picId } : {}),
+        ...(nested
+          ? {}
+          : {
+              drawingSource: {
+                drawingIndex: fragIndex,
+                shapeIndex,
+                scaleX: ctm.sx,
+                scaleY: ctm.sy,
+                grouped: true,
+                name: props.name,
+              },
+            }),
         fillImageDataUrl: dataUrl,
         widthPx: emuToPx(cx * (ctm?.sx ?? 1)),
         heightPx: emuToPx(cy * (ctm?.sy ?? 1)),
@@ -3725,7 +3769,8 @@ function extractTextboxes(
         box.floating = true
         if (inlineExtentPx > 0) box.inlineExtentPx = inlineExtentPx
       }
-      applyAnchor(box, meta, pagePos, ctm !== null)
+      rememberGroupOrigin(box)
+      applyAnchor(box, meta, pagePos, true)
       out.push(box)
     }
     // document-order walk (box order must match w:txbxContent order for the
@@ -3740,7 +3785,7 @@ function extractTextboxes(
       for (const node of nodes) {
         const name = nameOf(node)
         if (name === 'wps:wsp') pushShape(node, ctm, groupFill, nested)
-        if (name === 'pic:pic' && opts?.pictures && ctm) pushPic(node, ctm)
+        if (name === 'pic:pic') pushPic(node, ctm, nested)
         if (name === 'wpg:wgp' || name === 'wpg:grpSp') {
           const fill =
             colorNodeHex(
@@ -3759,12 +3804,29 @@ function extractTextboxes(
       }
     }
     walkShapes(parsedFrag, null)
+    const groupChildren = out.slice(groupStart).filter((box) => box.drawingSource?.grouped)
+    const first = groupChildren[0]
+    if (first && extentCy > 0) {
+      const origin = childOrigins.get(first)!
+      const originXEmu = (first.offsetXEmu ?? 0) - origin.x
+      const originYEmu = (first.offsetYEmu ?? 0) - origin.y
+      const topBottom = meta.topBottom && (meta.relV === 'paragraph' || meta.relV === 'line')
+      const group = {
+        inline: !meta.anchored,
+        originXEmu,
+        originYEmu,
+        heightPx: emuToPx(extentCy),
+        ...(topBottom ? { bandTopPx: Math.round(originYEmu / EMU_PER_PX) } : {}),
+      }
+      for (const child of groupChildren) child.drawingSource!.group = group
+    }
     // picture-only drawing sharing a multi-drawing paragraph: a photo box.
     // Inline pics in a paragraph that also anchors drawings stay out — they
     // flow as stray run images, keeping every box floating (overlay layout)
     if (
       opts?.pictures &&
       wspCount === 0 &&
+      groupChildren.length === 0 &&
       frag.includes('<pic:pic') &&
       (meta.anchored || !xml.includes('<wp:anchor'))
     ) {

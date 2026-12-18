@@ -1,6 +1,6 @@
 import type { Node as PmNode } from '@tiptap/pm/model'
 import type { Transaction } from '@tiptap/pm/state'
-import type { Block } from '@genoffice/docx-engine'
+import type { Block, FieldDisplay } from '@genoffice/docx-engine'
 import type { EditorView } from '@tiptap/pm/view'
 
 import { measureTocLeader } from './decoration-extensions'
@@ -33,9 +33,13 @@ export function applyTocPageDisplays(
     headings,
     displays,
     (pos, right) => {
-      const attrs = doc.nodeAt(pos)!.attrs
-      if (attrs.fieldDisplay.right === right) return false
-      tr.setNodeAttribute(pos, 'fieldDisplay', { ...attrs.fieldDisplay, right })
+      const field = doc.nodeAt(pos)!.attrs.fieldDisplay as FieldDisplay
+      if (field.right === right) return false
+      // A page number can change whether the TOC tail needs its own line.
+      // Retain the space for labels already seen so a shorter result cannot
+      // undo the pagination that produced it. Only right is written to DOCX.
+      const layoutPageLabels = previousPageLabels(field.layoutPageLabels, field.right, right)
+      tr.setNodeAttribute(pos, 'fieldDisplay', { ...field, right, layoutPageLabels })
       return true
     },
     pageOfBookmark,
@@ -92,8 +96,37 @@ export interface TocGeometry {
 
 function writePage(page: Element, right: string): boolean {
   if (page.textContent === right) return false
+  const previous = page.textContent
+  let slot = page.closest('.doc-toc-page-slot')
+  if (!slot && previous) {
+    slot = page.cloneNode(false) as Element
+    slot.classList.replace('doc-toc-page', 'doc-toc-page-slot')
+    page.before(slot)
+    slot.append(page)
+  }
+  if (slot) {
+    const labels = Array.from(slot.querySelectorAll<HTMLElement>('[data-toc-label]'))
+    for (const label of labels) if (label.dataset.tocLabel === right) label.remove()
+    if (previous && !labels.some((label) => label.dataset.tocLabel === previous)) {
+      const sample = page.ownerDocument.createElement('span')
+      sample.dataset.tocLabel = previous
+      sample.setAttribute('aria-hidden', 'true')
+      slot.append(sample)
+    }
+  }
   page.textContent = right
   return true
+}
+
+function previousPageLabels(
+  labels: string[] | undefined,
+  previous: string | undefined,
+  right: string,
+) {
+  const reserve = new Set(labels)
+  if (previous) reserve.add(previous)
+  reserve.delete(right)
+  return [...reserve]
 }
 
 export function tocBookmarkPages(source: readonly TocBlock[], { blocks, cuts }: TocGeometry) {

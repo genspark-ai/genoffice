@@ -1242,6 +1242,8 @@ export type FieldRun = Pick<
 export interface FieldDisplay {
   /** tocLine: "text .... page"; text: plain visible result; pageBreak: invisible marker */
   kind: 'tocLine' | 'text' | 'pageBreak'
+  /** Page labels already measured by the editor for this live TOC entry. */
+  layoutPageLabels?: string[]
   /** visible text (tocLine: entry title; text: whole result) */
   left?: string
   /** page number for tocLine */
@@ -1420,6 +1422,8 @@ export interface ChartDisplay {
   series: ChartSeries[]
   /** series color cycle from the chart style + theme accents (hex, no '#'); absent = Office default */
   palette?: string[]
+  /** One drawing owns its paragraph placement. */
+  layoutEditable?: true
   /** display size (from wp:extent), editable via the corner resize handle */
   widthPx?: number
   heightPx?: number
@@ -2105,6 +2109,22 @@ export interface TextboxParaDisplay extends ParaFormat {
   row?: HfTableRow
 }
 
+/** Translation of an outer DrawingML group from its imported placement. */
+export interface DrawingGroupTranslation {
+  dxEmu: number
+  dyEmu: number
+}
+
+export type DrawingGroupTranslations = Readonly<Record<number, DrawingGroupTranslation>>
+
+export interface DrawingGroupSource {
+  inline: boolean
+  originXEmu: number
+  originYEmu: number
+  heightPx: number
+  bandTopPx?: number
+}
+
 /**
  * Display model of an anchored textbox. Text edits are patched back into the
  * original XML via patchTextboxParas; everything else saves byte-identical.
@@ -2174,6 +2194,7 @@ export interface TextboxDisplay {
     scaleX: number
     scaleY: number
     grouped: boolean
+    group?: DrawingGroupSource
     name?: string
   }
   /** Authored connector paint, kept separate from editor interaction bounds. */

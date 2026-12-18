@@ -1,3 +1,4 @@
+import { drawingGroupTranslations } from './drawing-group'
 // Modified for ForaOffice from GenOffice v0.12.852.
 import {
   mergePPrFormat,
@@ -27,6 +28,7 @@ import {
   patchDrawingExtent,
   patchTextboxSizes,
   patchShapeStyles,
+  patchDrawingGroups,
   patchDrawingShapes,
   type ShapeStylePatch,
   type TextboxSizePatch,
@@ -1360,7 +1362,16 @@ export function tableModelToPmNode(
     sideRoom.roomTwips < FLOAT_SIDE_MIN_TWIPS &&
     !bandFloat &&
     !floatSideWordless(followers, sideRoom.roomTwips)
-  const tblFloatSuppressed = tblFloatSource !== null && (minHeightTwips > 12960 || floatNoSideRoom)
+  const position = model.floatPos
+  // A table whose wrap distances exclude the full column on both sides
+  // keeps its positioning while text flows before and after its block.
+  const fullColumnWrap =
+    (position?.vertAnchor ?? 'text') === 'text' &&
+    fitTwips != null &&
+    (position?.distanceTwips?.left ?? 0) >= fitTwips &&
+    (position?.distanceTwips?.right ?? 0) >= fitTwips
+  const tblFloatSuppressed =
+    tblFloatSource !== null && (minHeightTwips > 12960 || floatNoSideRoom || fullColumnWrap)
   const tblFloat = tblFloatSuppressed ? null : tblFloatSource
   const table: PmNode = {
     type: 'docTable',
@@ -3024,7 +3035,7 @@ export function pmDocToSavePlan(inputDoc: PmNode, originalBlocks: Block[]): Save
           textboxOffsetY !== undefined &&
           (textboxOffsetX !== original.imageOffsetXEmu ||
             textboxOffsetY !== original.imageOffsetYEmu)
-        const drawingXml =
+        let drawingXml =
           original.originalXml && node.attrs?.textboxes && original.textboxes
             ? patchDrawingShapes(
                 original.originalXml,
@@ -3042,6 +3053,9 @@ export function pmDocToSavePlan(inputDoc: PmNode, originalBlocks: Block[]): Save
                 ),
               )
             : original.originalXml
+        const groupMoves = drawingGroupTranslations(node.attrs ?? {})
+        if (drawingXml && original.textboxes && Object.keys(groupMoves).length)
+          drawingXml = patchDrawingGroups(drawingXml, original.textboxes, groupMoves)
         const drawingChanged = drawingXml !== original.originalXml
         const shapeWrapChanges = shapeWrapPatchOf(node, original)
         const fieldText = fieldTextPatch(node, original)
@@ -3061,6 +3075,12 @@ export function pmDocToSavePlan(inputDoc: PmNode, originalBlocks: Block[]): Save
             chartDisplay.heightPx !== original.chartDisplay?.heightPx)
             ? { w: chartDisplay.widthPx, h: chartDisplay.heightPx }
             : null
+        const chartPosition = chartPlacementOf(node)
+        const chartMoved =
+          chartPosition &&
+          original.chartDisplay &&
+          (chartPosition.x !== original.imageOffsetXEmu ||
+            chartPosition.y !== original.imageOffsetYEmu)
         const imageReplace =
           original.type === 'image'
             ? (node.attrs?.imageReplace as { base64: string; mime: string } | null)
@@ -3183,18 +3203,19 @@ export function pmDocToSavePlan(inputDoc: PmNode, originalBlocks: Block[]): Save
                 )
           }
           pushBlock({ kind: 'xml', xml })
+        } else if ((chartSize || chartMoved) && original.originalXml) {
+          changedCount++
+          let xml = original.originalXml
+          if (chartSize) xml = patchDrawingExtent(xml, chartSize.w, chartSize.h)
+          if (chartMoved) xml = applyImageWrap(xml, 'topBottom', chartPosition)
+          if (fieldText) xml = patchFieldParagraphXml(xml, fieldText)
+          pushBlock({ kind: 'xml', xml })
         } else if (fieldText && original.originalXml) {
           changedCount++
           pushBlock({ kind: 'xml', xml: patchFieldParagraphXml(original.originalXml, fieldText) })
         } else if (formulaTokens && original.originalXml) {
           changedCount++
           pushBlock({ kind: 'xml', xml: patchMathTokens(original.originalXml, formulaTokens) })
-        } else if (chartSize && original.originalXml) {
-          changedCount++
-          pushBlock({
-            kind: 'xml',
-            xml: patchDrawingExtent(original.originalXml, chartSize.w, chartSize.h),
-          })
         } else if (
           harmonizeZOrders &&
           original.type === 'image' &&
@@ -3341,6 +3362,7 @@ export function pmDocToSavePlan(inputDoc: PmNode, originalBlocks: Block[]): Save
         pushBlock({
           kind: 'chart',
           chart: spec,
+          offsetEmu: chartPlacementOf(node),
           ...(display?.widthPx && display.heightPx
             ? { extentPx: { w: display.widthPx, h: display.heightPx } }
             : {}),
@@ -3589,6 +3611,13 @@ function stripAnchorMarkers(xml: string): string {
     /<w:(?:bookmarkStart|bookmarkEnd|commentRangeStart|commentRangeEnd|commentReference)\b[^>]*\/>/g,
     '',
   )
+}
+
+function chartPlacementOf(node: PmNode): { x: number; y: number } | undefined {
+  if (!node.attrs?.chartDisplay || node.attrs.imageWrap !== 'topBottom') return
+  const x = node.attrs.imageOffsetXEmu
+  const y = node.attrs.imageOffsetYEmu
+  if (typeof x === 'number' && typeof y === 'number') return { x, y }
 }
 
 /** chart data changes vs the parsed model; null when untouched or unpatchable */

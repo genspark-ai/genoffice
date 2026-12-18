@@ -1045,13 +1045,68 @@ export function sameSectionInfos(a: readonly SectionInfo[], b: readonly SectionI
   return true
 }
 
-/** Tag each block's owning section by the sections' block ranges (lastBlockIndex); new blocks without docxIndex inherit from the previous block */
-export function assignSections(blocks: BlockBox[], sections: SectionInfo[], previous = 0): void {
+const sectionPositionsByDocument = new WeakMap<
+  ProseMirrorNode,
+  { sections: readonly SectionInfo[]; positions: ReadonlyMap<number, number> }
+>()
+
+/** Section breaks belong to the authored order. Original indexes remain save identities, even when an object moves. */
+export function documentSectionPositions(doc: ProseMirrorNode, sections: readonly SectionInfo[]) {
+  const cached = sectionPositionsByDocument.get(doc)
+  if (cached?.sections === sections) return cached.positions
+  const result = new Map<number, number>()
+  sectionPositionsByDocument.set(doc, { sections, positions: result })
+  if (sections.length < 2) {
+    doc.forEach((_node, pos) => result.set(pos, 0))
+    return result
+  }
+  const original = new Map<number, number>()
+  const pending = new Map<string, number>()
+  doc.forEach((node, pos) => {
+    if (typeof node.attrs.docxIndex === 'number') original.set(node.attrs.docxIndex, pos)
+    if (typeof node.attrs.pendingSectionId === 'string')
+      pending.set(node.attrs.pendingSectionId, pos)
+  })
+  const ends = sections
+    .slice(0, -1)
+    .map((section) =>
+      section.pendingBreakId
+        ? pending.get(section.pendingBreakId)
+        : original.get(section.lastBlockIndex),
+    )
+  let section = 0
+  if (ends.every((end, index) => end !== undefined && end >= (ends[index - 1] ?? 0))) {
+    doc.forEach((_node, pos) => {
+      while (section < ends.length && pos > ends[section]!) section++
+      result.set(pos, section)
+    })
+  } else {
+    // During phased import some of the original break paragraphs may not be present yet.
+    doc.forEach((node, pos) => {
+      const index = node.attrs.docxIndex
+      if (typeof index === 'number') {
+        const found = sections.findIndex(({ lastBlockIndex }) => index <= lastBlockIndex)
+        section = found < 0 ? Math.max(0, sections.length - 1) : found
+      }
+      result.set(pos, section)
+    })
+  }
+  return result
+}
+
+/** Assign using the live model when available, or the imported ranges for an opening prefix. */
+export function assignSections(
+  blocks: BlockBox[],
+  sections: SectionInfo[],
+  previous = 0,
+  sectionAt?: (pos: number) => number | undefined,
+): void {
   const ends = sections.map((s) => s.lastBlockIndex)
   let prev = previous
   for (const block of blocks) {
-    let s = prev
-    if (block.docxIndex !== undefined) {
+    const live = block.sourcePos === undefined ? undefined : sectionAt?.(block.sourcePos)
+    let s = live ?? prev
+    if (live === undefined && block.docxIndex !== undefined) {
       const i = ends.findIndex((end) => block.docxIndex! <= end)
       s = i >= 0 ? i : ends.length - 1
     }

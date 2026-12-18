@@ -132,6 +132,16 @@ describe('live pending section boundaries', () => {
     expect(sourceSectionIndex(sections, owner)).toBe(1)
   })
 
+  it('assigns a moved block to the live section while keeping its original save identity', () => {
+    const sections = [section(0, 1), section(2, 3)]
+    const doc = schema.node('doc', null, [paragraph(1), paragraph(2), paragraph(0), paragraph(3)])
+    expect(liveSectionsForDocument(sections, doc)).toBe(sections)
+    expect(doc.child(2).attrs.docxIndex).toBe(0)
+    expect(doc.content.content.map((_node, i) => sectionIndexAtBlock(doc, sections, i))).toEqual([
+      0, 1, 1, 1,
+    ])
+  })
+
   it('distinguishes empty sections with equal source boundaries and never substitutes an original for a missing pending identity', () => {
     const first = pendingInfo('first', 0, 0)
     const second = pendingInfo('second', 1, 0)

@@ -21,11 +21,18 @@ import {
   standalonePictureOffsetPatch,
 } from './picture-layout'
 import { inlinePictureCaretPlugin } from './inline-picture-caret'
-import { COMMIT_GEOMETRY, dragPaperAt } from './geometry-edit'
+import { COMMIT_GEOMETRY, HOLD_GEOMETRY_PAINT, dragPaperAt } from './geometry-edit'
 import { captureDragScroll, trackMouseGesture } from './mouse-gesture'
 import { createDragGuide } from './drag-guide'
 import { selectBoxAt, selectedBoxPlugin } from './selected-box'
 import { drawingChildInteraction } from './drawing-child-interaction'
+import {
+  DRAWING_EMU_PER_PX,
+  DRAWING_GROUP_TRANSLATIONS,
+  drawingGroupBands,
+  drawingGroupTranslations,
+  placedDrawingBoxes,
+} from './drawing-group'
 import { drawingLineSize } from './drawing-line'
 import { StreamingTailGuardExtension } from './streaming-tail-guard'
 import { wrapGroupCss, type WrapPicture } from './wrap-group'
@@ -203,7 +210,6 @@ import { PERSISTABLE_IMAGE_URL } from './persistable-image'
  */
 
 import {
-  CHART_MAX_WIDTH_PX,
   chartTitleRowPx,
   cellBoxesSpec,
   drawChartSvg,
@@ -4089,6 +4095,7 @@ export const DocProtected = Node.create({
       anchorLine: { default: null as Record<string, unknown> | null },
       /** display-only anchored textboxes (code boxes, callout cards) */
       textboxes: { default: null as TextboxDisplay[] | null },
+      [DRAWING_GROUP_TRANSLATIONS]: { default: null },
       anchorSnapToGrid: { default: null as false | null },
       /** the anchor paragraph's own runs next to content textboxes (display-only) */
       strayRuns: { default: null as Run[] | null },
@@ -4534,9 +4541,8 @@ function protectedDomSpec(node: PmNode): DomSpec {
     if (boxAlign === 'center' || boxAlign === 'right') {
       attrs.class += ` doc-protected-boxes-${boxAlign}`
     }
-    const boxes = textboxes as TextboxDisplay[]
-    if (boxes.length > 1 && boxes.some((b) => b.drawingSource?.grouped))
-      attrs.class += ' doc-protected-drawing-group'
+    const boxes = placedDrawingBoxes(textboxes as TextboxDisplay[], node.attrs)
+    if (boxes.some((b) => b.drawingSource?.grouped)) attrs.class += ' doc-protected-drawing-group'
     const diagram = node.attrs.diagramDisplay as DiagramDisplay | null
     // every box floats at its own anchor offset (wrapNone / multi-drawing
     // paragraphs): the wrapper leaves the flow like Word instead of stacking.
@@ -4566,7 +4572,16 @@ function protectedDomSpec(node: PmNode): DomSpec {
       // wrapTopAndBottom band: the wrapper reserves flow height down to the
       // lowest such box bottom so following text resumes below (min-height,
       // not a sum — stray flow content on the same paragraph must not add)
-      const band = Math.max(0, ...boxes.map((b) => textboxBandBottom(b)))
+      const bands = [
+        ...boxes
+          .filter((b) => textboxBandBottom(b) > 0)
+          .map((b) => [
+            Math.max(0, Math.round(textboxBandTop(b))),
+            Math.round(textboxBandBottom(b)),
+          ]),
+        ...drawingGroupBands(boxes, node.attrs),
+      ]
+      const band = Math.max(0, ...bands.map(([, bottom]) => bottom))
       if (band > 0) {
         attrs.style = `min-height:${band}px`
         // consecutive anchor paragraphs share the page in Word: expose the raw
@@ -4576,13 +4591,7 @@ function protectedDomSpec(node: PmNode): DomSpec {
         // anchor's page and lets the band overflow the bottom margin (Word)
         if (boxes.some((b) => b.bandOverflow)) attrs['data-band-keep'] = '1'
         if (boxes.some((b) => b.bandBeside)) attrs['data-band-beside'] = '1'
-        attrs['data-bands'] = boxes
-          .filter((b) => textboxBandBottom(b) > 0)
-          .map(
-            (b) =>
-              `${Math.max(0, Math.round(textboxBandTop(b)))}:${Math.round(textboxBandBottom(b))}`,
-          )
-          .join(' ')
+        attrs['data-bands'] = bands.map(([top, bottom]) => `${top}:${bottom}`).join(' ')
       } else {
         const inlineH = Math.max(0, ...boxes.map((b) => b.inlineExtentPx ?? 0))
         if (inlineH > 0) attrs.style = `min-height:${inlineH}px`
@@ -4707,7 +4716,24 @@ function protectedDomSpec(node: PmNode): DomSpec {
       const spec = renderFieldSpec(fieldDisplay as FieldDisplay)
       if (spec) children.push(spec)
     }
-    return ['div', attrs, moveHandleSpec(t('editorMoveTextbox')), ...children]
+    const groups = new Map<
+      number,
+      NonNullable<NonNullable<TextboxDisplay['drawingSource']>['group']>
+    >()
+    for (const { drawingSource: source } of boxes)
+      if (source?.group) groups.set(source.drawingIndex, source.group)
+    const handles = [...groups].map(([index, group]) => {
+      const move = drawingGroupTranslations(node.attrs)[index]
+      const x = (group.originXEmu + (move?.dxEmu ?? 0)) / DRAWING_EMU_PER_PX
+      const y = (group.originYEmu + (move?.dyEmu ?? 0)) / DRAWING_EMU_PER_PX
+      return moveHandleSpec(t('editorMoveTextbox'), {
+        'data-drawing-group': String(index),
+        style: `left:${x - 14}px;top:${y - 14}px`,
+      })
+    })
+    if (!groups.size || boxes.some((box) => !box.drawingSource?.group))
+      handles.push(moveHandleSpec(t('editorMoveTextbox')))
+    return ['div', attrs, ...handles, ...children]
   }
   // empty section-break paragraphs (page-per-section converter output): Word
   // shows nothing here, so render a near-invisible strip (hover reveals it)
@@ -5187,15 +5213,28 @@ function protectedDomSpec(node: PmNode): DomSpec {
     attrs.class += ' doc-protected-chart'
     // caption text sharing the chart's paragraph (SEQ figure numbers) sits under the plot
     const caption = fieldDisplay ? renderFieldSpec(fieldDisplay as FieldDisplay) : null
-    const chartH = (chartDisplay as ChartDisplay).heightPx
-    if (chartH) attrs.style = `${attrs.style ? `${attrs.style};` : ''}--doc-obj-h:${chartH}px`
+    const chart = chartDisplay as ChartDisplay
+    const styles = [attrs.style, chart.heightPx ? `--doc-obj-h:${chart.heightPx}px` : '']
+    if (node.attrs.imageWrap === 'topBottom') {
+      const x = Number(node.attrs.imageOffsetXEmu ?? 0) / EMU_PER_PX
+      const y = Number(node.attrs.imageOffsetYEmu ?? 0) / EMU_PER_PX
+      styles.push(`padding-top:${Math.max(0, y)}px`, `--doc-chart-offset-x:${x}px`)
+    } else {
+      const align = node.attrs.imageAlign
+      if (align === 'center' || align === 'right') styles.push('--doc-chart-offset-x:auto')
+      if (align === 'right') styles.push('--doc-chart-margin-right:0px')
+    }
+    attrs.style = styles.filter(Boolean).join(';')
     return [
       'div',
       attrs,
-      moveHandleSpec(t('editorMoveChart')),
-      renderChartSpec(chartDisplay as ChartDisplay),
+      renderChartSpec(chart, [
+        ...(chart.layoutEditable || node.attrs.genChart
+          ? [moveHandleSpec(t('editorMoveChart'))]
+          : []),
+        ...imageSelectionControlsSpec(),
+      ]),
       ...(caption ? [['div', { class: 'doc-chart-caption' }, caption] as DomSpec] : []),
-      ['span', { class: 'box-resize-handle', contenteditable: 'false' }],
     ]
   }
   if (fieldDisplay) {
@@ -5311,10 +5350,11 @@ function oleTypeLabel(progId: unknown): string {
   return id ? `${t('editorOleGeneric')} (${id.split('.')[0]})` : t('editorOleGeneric')
 }
 
-function moveHandleSpec(label: string): DomSpec {
+function moveHandleSpec(label: string, attrs?: Record<string, string>): DomSpec {
   return [
     'span',
     {
+      ...attrs,
       class: 'doc-move-handle',
       title: label,
       'aria-label': label,
@@ -5826,19 +5866,22 @@ function mountTextboxEditors(
   // below would overlap a box that outgrew its parse-time height
   const refreshBand = () => {
     if (!knownBoxes || !dom.classList.contains('doc-protected-floating')) return
-    const bottoms = knownBoxes.map((b, i) => textboxBandBottom(b, measuredHeights[i]))
-    const band = Math.max(0, ...bottoms)
+    const placed = placedDrawingBoxes(knownBoxes, getNode().attrs)
+    const bottoms = placed.map((b, i) => textboxBandBottom(b, measuredHeights[i]))
+    const bands = drawingGroupBands(placed, getNode().attrs)
+    const band = Math.max(0, ...bottoms, ...bands.map(([, bottom]) => bottom))
     if (band > 0) {
       // the band data drives syncAnchorBands: refresh it too, or the next
       // remeasure would restore the stale parse-time band over the autogrow
       dom.dataset.band = String(Math.round(band))
-      dom.dataset.bands = knownBoxes
+      dom.dataset.bands = placed
         .map((b, i) =>
           bottoms[i] > 0
             ? `${Math.max(0, Math.round(textboxBandTop(b, measuredHeights[i])))}:${Math.round(bottoms[i])}`
             : null,
         )
         .filter(Boolean)
+        .concat(bands.map(([top, bottom]) => `${top}:${bottom}`))
         .join(' ')
       // a run-adjusted wrapper keeps its syncAnchorBands layout — writing the
       // own-band value here would break the whole run mid-edit; the next
@@ -5870,6 +5913,7 @@ function mountTextboxEditors(
       measureBox(index)
     })
   }
+  const placed = placedDrawingBoxes(knownBoxes, getNode().attrs)
   boxEls.forEach((el, i) => {
     const box = knownBoxes![i]
     if (!box) return
@@ -5893,7 +5937,7 @@ function mountTextboxEditors(
     sub.storage.balancedSpacing.owner = owner
     // TipTap initializes the host element and may clear attributes emitted by
     // the static DOM spec, so reapply the shape geometry after mounting.
-    el.setAttribute('style', boxStyle(box, el))
+    el.setAttribute('style', boxStyle(placed[i], el))
     el.classList.toggle('doc-textbox-filled', textboxIsFilled(box))
     editors[i] = sub
   })
@@ -5940,15 +5984,16 @@ function mountTextboxEditors(
   const sync = (boxes: TextboxDisplay[] | null) => {
     if (!boxes || boxes === knownBoxes) return
     knownBoxes = boxes
+    const placed = placedDrawingBoxes(boxes, getNode().attrs)
     boxes.forEach((box, i) => {
       const sub = editors[i]
       if (sub && !sub.isDestroyed) sub.commands.setContent(textboxDocJson(box))
       const el = boxEls[i]
       if (el) {
-        el.setAttribute('style', boxStyle(box, el))
+        el.setAttribute('style', boxStyle(placed[i], el))
         el.classList.toggle('doc-textbox-filled', textboxIsFilled(box))
         if (el.parentElement?.classList.contains('box-rotator')) {
-          el.parentElement.setAttribute('style', shapeRotatorStyle(box))
+          el.parentElement.setAttribute('style', shapeRotatorStyle(placed[i]))
         }
       }
       // corner resize only rewrites the attrs; without refreshing the minimum
@@ -5963,7 +6008,7 @@ function mountTextboxEditors(
     const rotator = dom.querySelector<HTMLElement>(
       ':scope > .box-rotator, :scope > .doc-textbox-side > .box-rotator',
     )
-    const single = boxes[0]
+    const single = placed[0]
     if (rotator && single && boxes.length === 1) {
       // the float slot and rank move with the turn: a drag commit, wrap change
       // or undo re-renders the box inside, so the rotator reseats around it.
@@ -6410,7 +6455,7 @@ export interface FloatingObjectDragDocument {
   readState(): EditorState
   dispatch(transaction: Transaction): void
   toSource(position: number): number | undefined
-  paperAt?(top: number): FloatingPicturePaper | undefined
+  paperAt?(top: number, index?: number): FloatingPicturePaper | undefined
   anchorsOnPaper?(index: number): ImageParagraphAnchor[]
 }
 
@@ -6425,15 +6470,15 @@ export interface FloatingPicturePaper extends ImageDropPage {
 
 export function protectedBoxPlugins(document?: FloatingObjectDragDocument): Plugin[] {
   return [
-    drawingChildInteraction(),
-    imageResizePlugin(),
+    drawingChildInteraction(document),
+    imageResizePlugin(document),
     shapeRotatePlugin(),
     floatingObjectDragPlugin(document),
     selectedBoxPlugin(),
   ]
 }
 
-function imageResizePlugin(): Plugin {
+function imageResizePlugin(dragDocument?: FloatingObjectDragDocument): Plugin {
   return new Plugin({
     props: {
       handleDOMEvents: {
@@ -6442,10 +6487,7 @@ function imageResizePlugin(): Plugin {
           const target = event.target as HTMLElement
           if (target.classList?.contains('box-resize-handle')) {
             const boxWrapper = target.closest('.doc-protected') as HTMLElement | null
-            const isChart = !!boxWrapper?.classList.contains('doc-protected-chart')
-            const boxEl = boxWrapper?.querySelector(
-              isChart ? '.doc-chart-canvas svg' : '.doc-textbox',
-            ) as HTMLElement | null
+            const boxEl = boxWrapper?.querySelector<HTMLElement>('.doc-textbox')
             if (!boxWrapper || !boxEl) return false
             let boxPos = -1
             view.state.doc.descendants((node, p) => {
@@ -6456,33 +6498,23 @@ function imageResizePlugin(): Plugin {
             if (boxPos === -1) return false
             const attrs = view.state.doc.nodeAt(boxPos)?.attrs
             const boxes = attrs?.textboxes as TextboxDisplay[] | null
-            const chart = attrs?.chartDisplay as ChartDisplay | null
-            if (!isChart && (!Array.isArray(boxes) || boxes.length !== 1)) return false
-            if (isChart && !chart) return false
+            if (!Array.isArray(boxes) || boxes.length !== 1) return false
             event.preventDefault()
             view.dispatch(view.state.tr.setSelection(NodeSelection.create(view.state.doc, boxPos)))
 
             const zoomEl = document.querySelector('.doc-zoom') as HTMLElement | null
             const zoom = displayedCanvasScale(zoomEl)
             const startRect = boxEl.getBoundingClientRect()
-            const startW = isChart
-              ? startRect.width / zoom
-              : parseFloat(getComputedStyle(boxEl).width) || boxes![0].widthPx || 189
-            const startH = isChart
-              ? startRect.height / zoom
-              : parseFloat(getComputedStyle(boxEl).height) || boxes![0].heightPx || 113
+            const startW = parseFloat(getComputedStyle(boxEl).width) || boxes[0].widthPx || 189
+            const startH = parseFloat(getComputedStyle(boxEl).height) || boxes[0].heightPx || 113
             const startX = event.clientX
             const startY = event.clientY
 
             // horizontal lines resize in length only (their saved extent is zero-height)
-            const lockH = !isChart && isStraightLineKind(boxes![0].prst)
-            const minW = isChart ? 120 : 24
-            const minH = isChart ? 80 : 8
-            // charts never draw wider than the render cap, so don't let the model exceed it
-            const maxW = isChart ? CHART_MAX_WIDTH_PX : Infinity
+            const lockH = isStraightLineKind(boxes[0].prst)
             const sizeAt = (e: MouseEvent) => ({
-              w: Math.min(maxW, Math.max(minW, startW + (e.clientX - startX) / zoom)),
-              h: lockH ? startH : Math.max(minH, startH + (e.clientY - startY) / zoom),
+              w: Math.max(24, startW + (e.clientX - startX) / zoom),
+              h: lockH ? startH : Math.max(8, startH + (e.clientY - startY) / zoom),
             })
             const guide = createDragGuide(
               boxEl.ownerDocument,
@@ -6503,22 +6535,6 @@ function imageResizePlugin(): Plugin {
               const { w, h } = sizeAt(e)
               const node = view.state.doc.nodeAt(boxPos)
               if (!node) return
-              if (isChart) {
-                const display = node.attrs.chartDisplay as ChartDisplay | null
-                if (!display) return
-                view.dispatch(
-                  view.state.tr.setNodeMarkup(boxPos, undefined, {
-                    ...node.attrs,
-                    chartDisplay: {
-                      ...display,
-                      widthPx: Math.round(w),
-                      // the handle measures the plot SVG; heightPx spans title row + plot
-                      heightPx: Math.round(h) + chartTitleRowPx(display),
-                    },
-                  }),
-                )
-                return
-              }
               const box = (node.attrs.textboxes as TextboxDisplay[] | null)?.[0]
               if (!box) return
               // straight lines keep their zero-height extent: never give them a heightPx
@@ -6544,9 +6560,10 @@ function imageResizePlugin(): Plugin {
           const direction = handle?.dataset.resizeHandle as ImageResizeHandle | undefined
           if (!handle || !direction || !IMAGE_RESIZE_HANDLES.includes(direction)) return false
           const wrapper = handle.closest('.doc-protected') as HTMLElement | null
-          const imageBox = handle.closest('.doc-img-wrap') as HTMLElement | null
-          const img = wrapper?.querySelector('img.doc-protected-img') as HTMLImageElement | null
-          if (!wrapper || !imageBox || !img) return false
+          const chartFrame = handle.closest<HTMLElement>('.doc-chart-frame')
+          const imageBox = chartFrame ?? handle.closest<HTMLElement>('.doc-img-wrap')
+          const img = wrapper?.querySelector<HTMLImageElement>('img.doc-protected-img')
+          if (!wrapper || !imageBox || (!chartFrame && !img)) return false
           event.preventDefault()
           event.stopPropagation()
 
@@ -6569,10 +6586,23 @@ function imageResizePlugin(): Plugin {
           const selectedNode = view.state.doc.nodeAt(pos)
           const modelW = Number(selectedNode?.attrs.imageWidthPx)
           const modelH = Number(selectedNode?.attrs.imageHeightPx)
-          const startW = modelW > 0 ? modelW : imageBox.offsetWidth || img.offsetWidth
-          const startH = modelH > 0 ? modelH : imageBox.offsetHeight || img.offsetHeight
-          if (!(startW > 0) || !(startH > 0)) return false
           const rect = imageBox.getBoundingClientRect()
+          const chart = chartFrame
+            ? (selectedNode?.attrs.chartDisplay as ChartDisplay | null)
+            : null
+          const startW = chart
+            ? rect.width / zoom
+            : modelW || imageBox.offsetWidth || img?.offsetWidth || 0
+          const startH = chart
+            ? rect.height / zoom
+            : modelH || imageBox.offsetHeight || img?.offsetHeight || 0
+          if (!(startW > 0) || !(startH > 0)) return false
+          const chartPaper =
+            chart && (dragDocument?.paperAt?.(rect.top) ?? dragPaperAt(view.dom, rect.top, zoom))
+          const chartAnchored = !!chart && selectedNode?.attrs.imageWrap === 'topBottom'
+          const chartAlign = selectedNode?.attrs.imageAlign
+          const anchorFraction = chartAlign === 'right' ? 1 : chartAlign === 'center' ? 0.5 : 0
+          const chartOrigin = wrapper.getBoundingClientRect()
           const guide = createDragGuide(
             imageBox.ownerDocument,
             'outline',
@@ -6581,7 +6611,7 @@ function imageResizePlugin(): Plugin {
             rect.width,
             rect.height,
           )
-          const dragDocument = view.state.doc
+          const localDocument = view.state.doc
           const startX = event.clientX
           const startY = event.clientY
           const west = direction.includes('w')
@@ -6594,6 +6624,36 @@ function imageResizePlugin(): Plugin {
             const dy = (e.clientY - startY) / zoom
             let w = startW
             let h = startH
+            if (chart) {
+              const maxWidth = Math.min(
+                chartOrigin.width / zoom,
+                !chartPaper || !chartAnchored
+                  ? Infinity
+                  : (west ? rect.right - chartPaper.left : chartPaper.right - rect.left) / zoom,
+              )
+              const paperBottom =
+                chartPaper &&
+                ('bodyBottom' in chartPaper ? chartPaper.bodyBottom : chartPaper.bottom)
+              if (west || east) w = Math.min(maxWidth, Math.max(120, startW + (west ? -dx : dx)))
+              if (north || south) {
+                const maxHeight =
+                  north && chartAnchored
+                    ? (rect.bottom - chartOrigin.top) / zoom
+                    : paperBottom
+                      ? (paperBottom - rect.top) / zoom
+                      : Infinity
+                h = Math.min(
+                  Math.max(startH, maxHeight),
+                  Math.max(80 + chartTitleRowPx(chart), startH + (north ? -dy : dy)),
+                )
+              }
+              return {
+                w,
+                h,
+                shiftX: chartAnchored ? (west ? startW - w : 0) : (startW - w) * anchorFraction,
+                shiftY: chartAnchored && north ? startH - h : 0,
+              }
+            }
             if ((west || east) && (north || south)) {
               // Project the pointer onto the aspect-ratio diagonal. Corner
               // handles keep picture proportions, matching Word's default.
@@ -6625,7 +6685,7 @@ function imageResizePlugin(): Plugin {
           }
           const onUp = (e: MouseEvent) => {
             guide.remove()
-            if (view.isDestroyed || view.state.doc !== dragDocument) return
+            if (view.isDestroyed || view.state.doc !== localDocument) return
             // A plain click on the handle must not rewrite the stored size.
             if (Math.abs(e.clientX - startX) < 2 && Math.abs(e.clientY - startY) < 2) return
             const node = view.state.doc.nodeAt(pos)
@@ -6633,6 +6693,35 @@ function imageResizePlugin(): Plugin {
             const geometry = geometryAt(e)
             const w = Math.round(geometry.w)
             const h = Math.round(geometry.h)
+            if (chart) {
+              const state = dragDocument?.readState() ?? view.state
+              const source = dragDocument ? dragDocument.toSource(pos) : pos
+              if (source === undefined) return
+              const original = state.doc.nodeAt(source)
+              if (!original?.attrs.chartDisplay) return
+              const tr = state.tr
+                .setNodeAttribute(source, 'chartDisplay', { ...chart, widthPx: w, heightPx: h })
+                .setMeta(COMMIT_GEOMETRY, true)
+              if (chartAnchored && west)
+                tr.setNodeAttribute(
+                  source,
+                  'imageOffsetXEmu',
+                  Number(original.attrs.imageOffsetXEmu) + Math.round(geometry.shiftX * EMU_PER_PX),
+                )
+              if (chartAnchored && north)
+                tr.setNodeAttribute(
+                  source,
+                  'imageOffsetYEmu',
+                  Math.max(
+                    0,
+                    Number(original.attrs.imageOffsetYEmu) +
+                      Math.round(geometry.shiftY * EMU_PER_PX),
+                  ),
+                )
+              const dispatch = dragDocument?.dispatch ?? view.dispatch
+              dispatch(tr.setSelection(NodeSelection.create(tr.doc, source)))
+              return
+            }
             // Keep the section position mapped while pagination measures the new size.
             const tr = view.state.tr
               .setNodeAttribute(pos, 'imageWidthPx', w)
@@ -6819,6 +6908,8 @@ export interface ImageParagraphAnchor {
   dom: HTMLElement
   /** client rect in the layout the drop produces (picture taken out of its slot) */
   rect: DOMRect
+  /** Flow start following a paragraph that must keep its own page break. */
+  afterTop?: number
 }
 
 /** A wrapping picture and its companion anchor line occupy one authored slot.
@@ -7191,11 +7282,15 @@ function floatingObjectDragPlugin(dragDocument?: FloatingObjectDragDocument): Pl
           // textbox/shape body — its text isn't edited in place, so the
           // body gesture is unambiguous
           const handle = target.closest('.doc-move-handle') as HTMLElement | null
+          const chartBody = target.closest('.img-resize-handle, .doc-chart-title')
+            ? null
+            : target.closest<HTMLElement>('.doc-chart-frame')
           let body = handle ? null : (target.closest('.doc-textbox') as HTMLElement | null)
           let imgBody: HTMLElement | null = null
           if (
             !handle &&
             !body &&
+            !chartBody &&
             !target.closest('.img-resize-handle') &&
             !document.body.classList.contains('docs-crop-active')
           ) {
@@ -7209,7 +7304,7 @@ function floatingObjectDragPlugin(dragDocument?: FloatingObjectDragDocument): Pl
             ? target.closest<HTMLElement>('.doc-inline-pic')
             : null
           const wrapper =
-            (handle ?? body ?? imgBody)?.closest<HTMLElement>('.doc-protected') ??
+            (handle ?? body ?? imgBody ?? chartBody)?.closest<HTMLElement>('.doc-protected') ??
             inlineImage?.closest<HTMLElement>('p')
           if (!wrapper) return false
 
@@ -7231,7 +7326,9 @@ function floatingObjectDragPlugin(dragDocument?: FloatingObjectDragDocument): Pl
           const embedded = inlineImage && carrier.type.name === 'docParagraph'
           const node = embedded ? standaloneFloatOf(carrier) : carrier
           if (!node) return false
-          const isImage = node.attrs.blockType === 'image'
+          const chart = node.attrs.chartDisplay as ChartDisplay | null
+          const isChart = !!chart && (chart.layoutEditable === true || !!node.attrs.genChart)
+          const isImage = node.attrs.blockType === 'image' || isChart
           const isTextbox = Array.isArray(node.attrs.textboxes) && node.attrs.textboxes.length > 0
           if (!isImage && !isTextbox) return false
           // Body activation is for prst shapes and pictures: plain text
@@ -7244,7 +7341,8 @@ function floatingObjectDragPlugin(dragDocument?: FloatingObjectDragDocument): Pl
           // read-only box: it is a picture, so grab it like one
           const isPictureBox = !!pressedBox?.picture
           const isShapeBody = isTextbox && (!!boxes[0]?.prst || isPictureBox)
-          if (!handle && !isShapeBody && !((imgBody || embedded) && isImage)) return false
+          if (!handle && !isShapeBody && !((imgBody || embedded || chartBody) && isImage))
+            return false
 
           event.preventDefault()
           event.stopPropagation()
@@ -7272,7 +7370,9 @@ function floatingObjectDragPlugin(dragDocument?: FloatingObjectDragDocument): Pl
           // attrs carry no numeric offset (fresh floats, align presets,
           // inline pictures) derive it from the rendered slot, so the drop
           // lands exactly where the user let go instead of jumping.
-          const innerWrap = inlineImage ?? wrapper.querySelector<HTMLElement>('.doc-img-wrap')
+          const innerWrap =
+            inlineImage ??
+            wrapper.querySelector<HTMLElement>(isChart ? '.doc-chart-frame' : '.doc-img-wrap')
           const startVisualRect = (innerWrap ?? wrapper).getBoundingClientRect()
           const wrapperStartRect = wrapper.getBoundingClientRect()
           const anchorLocked = !!node.attrs.imageAnchorLocked
@@ -7359,7 +7459,11 @@ function floatingObjectDragPlugin(dragDocument?: FloatingObjectDragDocument): Pl
           const visual = (
             isTextbox
               ? (wrapper.querySelector('.box-rotator') ?? wrapper.querySelector('.doc-textbox'))
-              : wrapper.querySelector('.doc-img-crop, .doc-protected-img, .doc-inline-img')
+              : wrapper.querySelector(
+                  isChart
+                    ? '.doc-chart-frame'
+                    : '.doc-img-crop, .doc-protected-img, .doc-inline-img',
+                )
           ) as HTMLElement | null
           // Images may already carry a rotation/flip transform: the drag translate
           // must compose with it (prepended = applied in screen space) and the
@@ -7375,8 +7479,105 @@ function floatingObjectDragPlugin(dragDocument?: FloatingObjectDragDocument): Pl
           let modelPaper: FloatingPicturePaper | undefined
           let fixedPage: ReturnType<typeof pictureDragPage>
           let sourceScroll = { x: 0, y: 0 }
+          let dragImage: HTMLElement | undefined
+          const visualVisibility = visual?.style.visibility ?? ''
+          const releaseDragImage = () => {
+            dragImage?.remove()
+            dragImage = undefined
+            if (visual) visual.style.visibility = visualVisibility
+          }
+          const paintImage = (
+            left: number,
+            top: number,
+            scroll: { x: number; y: number },
+            acrossPages: boolean,
+          ) => {
+            if (!visual) return
+            if (acrossPages && scroller) {
+              // A page clips its own editor contents. The preview belongs to
+              // the scroll viewport so it can travel across that clip.
+              if (!dragImage) {
+                dragImage = document.createElement('div')
+                dragImage.className = 'doc-drag-picture'
+                dragImage.setAttribute('aria-hidden', 'true')
+                const copy = visual.cloneNode(true) as HTMLElement
+                copy.style.width = `${visual.offsetWidth}px`
+                copy.style.height = `${visual.offsetHeight}px`
+                copy.style.maxWidth = 'none'
+                copy.style.transform = baseTransform
+                dragImage.append(copy)
+                document.body.append(dragImage)
+                visual.style.visibility = 'hidden'
+              }
+              const pane = scroller.getBoundingClientRect()
+              dragImage.style.left = `${left}px`
+              dragImage.style.top = `${top}px`
+              dragImage.style.width = `${startVisualRect.width / zoom}px`
+              dragImage.style.height = `${startVisualRect.height / zoom}px`
+              dragImage.style.transform = `scale(${zoom})`
+              const inset = (value: number) => `${Math.max(0, value / zoom)}px`
+              dragImage.style.clipPath = `inset(${inset(pane.top - top)} ${inset(left + startVisualRect.width - pane.right)} ${inset(top + startVisualRect.height - pane.bottom)} ${inset(pane.left - left)})`
+              return
+            }
+            releaseDragImage()
+            visual.style.transform =
+              `translate(${(left - startVisualRect.left + scroll.x) / zoom}px, ${(top - startVisualRect.top + scroll.y) / zoom}px)` +
+              (baseTransform ? ` ${baseTransform}` : '')
+          }
           const onOriginalPage = (top: number) =>
             fixedPage && top >= fixedPage.top - 0.5 && top < fixedPage.bottom
+          const modelPlacement = (left: number, top: number, scroll: { x: number; y: number }) => {
+            if (!modelPaper || !dragDocument?.paperAt) return
+            const original = dragDocument.paperAt(top, modelPaper.index)
+            if (!original) return
+            const mayReanchor =
+              !anchorLocked &&
+              !node.attrs.blockRevision &&
+              Number(node.attrs.imageRotDeg ?? 0) === 0
+            let paper = (mayReanchor && dragDocument.paperAt(top)) || original
+            const width = startVisualRect.width
+            const height = startVisualRect.height
+            const nextWrap = wrapMode ?? 'topBottom'
+            const flow = nextWrap === 'topBottom'
+            const inPaper = (sheet: FloatingPicturePaper): ImageDropPage =>
+              flow && height <= sheet.bodyBottom - sheet.bodyTop
+                ? { ...sheet, paperTop: sheet.bodyTop, paperBottom: sheet.bodyBottom }
+                : sheet
+            const sourceTop = wrapperStartRect.top - scroll.y
+            const lastTop = paper.bodyBottom - height
+            const needsNewAnchor =
+              paper.index !== original.index || (flow && Math.min(top, lastTop) < sourceTop - 0.5)
+            let x = pictureDropLeft(left, width, paper)
+            const sourcePosition = dragDocument.toSource(pos)
+            const originOf = (candidate: ImageParagraphAnchor) =>
+              candidate.node.attrs.pageBreakBefore === true
+                ? (candidate.afterTop ?? candidate.rect.bottom)
+                : candidate.rect.top
+            const candidates =
+              mayReanchor && needsNewAnchor
+                ? (dragDocument.anchorsOnPaper?.(paper.index) ?? []).filter(
+                    (candidate) =>
+                      candidate.pos !== sourcePosition &&
+                      (!flow ||
+                        height > paper.bodyBottom - paper.bodyTop ||
+                        originOf(candidate) <= lastTop + 0.5),
+                  )
+                : []
+            let landing = placeImageDrop(candidates, x, top, height, [inPaper(paper)], zoom)
+            if (paper.index !== original.index && !landing.anchor) {
+              paper = original
+              x = pictureDropLeft(left, width, paper)
+              landing = placeImageDrop([], x, top, height, [inPaper(paper)], zoom)
+            }
+            const { anchor } = landing
+            const afterOpener = anchor?.node.attrs.pageBreakBefore === true
+            const anchorTop = anchor ? originOf(anchor) : sourceTop
+            // A top/bottom band's flow starts at its anchor. Moving it above
+            // that point paints over preceding lines, which cannot wrap back
+            // around a later block. Choose the anchor before committing the Y.
+            const landingTop = flow ? Math.max(landing.top, anchorTop) : landing.top
+            return { paper, left: x, top: landingTop, anchor, afterOpener, anchorTop, nextWrap }
+          }
           const paperForDrop = (top: number, scroll: { x: number; y: number }) => {
             if (modelPaper) {
               if (anchorLocked) top = startVisualRect.top - scroll.y
@@ -7421,26 +7622,34 @@ function floatingObjectDragPlugin(dragDocument?: FloatingObjectDragDocument): Pl
             }
             dragging = true
             const previewTop = startVisualRect.top + dy
-            const previewLeft = pictureDropLeft(
-              startVisualRect.left + dx,
-              startVisualRect.width,
-              paperForDrop(previewTop, scroll),
-            )
+            const model = modelPlacement(startVisualRect.left + dx, previewTop, scroll)
+            const previewLeft =
+              model?.left ??
+              pictureDropLeft(
+                startVisualRect.left + dx,
+                startVisualRect.width,
+                paperForDrop(previewTop, scroll),
+              )
             const keepAnchor = onOriginalPage(previewTop + scroll.y - sourceScroll.y)
             const placed =
-              isImage && !keepAnchor ? placeAt(previewLeft, previewTop, scroll) : undefined
-            if (visual) {
-              visual.style.transform =
-                `translate(${(previewLeft - startVisualRect.left + scroll.x) / zoom}px, ${(dy + scroll.y) / zoom}px)` +
-                (baseTransform ? ` ${baseTransform}` : '')
-            }
+              !model && isImage && !keepAnchor
+                ? placeAt(previewLeft, previewTop, scroll)
+                : undefined
+            paintImage(
+              previewLeft,
+              model?.top ?? previewTop,
+              scroll,
+              !!model && model.paper.index !== modelPaper?.index,
+            )
             if (!anchorMarker) return
-            const anchor = placed?.anchor
+            const anchor = model?.anchor ?? placed?.anchor
             if (anchor) {
               const markerY =
-                (anchor.rect.top - placed.anchorDy + scroll.y - wrapperStartRect.top) / zoom
+                (anchor.rect.top - (placed?.anchorDy ?? 0) + scroll.y - wrapperStartRect.top) / zoom
               const markerX =
-                (anchor.rect.left - placed.anchorDx + scroll.x - wrapperStartRect.left) / zoom - 32
+                (anchor.rect.left - (placed?.anchorDx ?? 0) + scroll.x - wrapperStartRect.left) /
+                  zoom -
+                32
               anchorMarker.style.transform = `translateY(${markerY.toFixed(1)}px)`
               anchorMarker.style.left = `${markerX.toFixed(1)}px`
               anchorMarker.dataset.anchorTargetPos = String(anchor.pos)
@@ -7460,6 +7669,7 @@ function floatingObjectDragPlugin(dragDocument?: FloatingObjectDragDocument): Pl
           }
           const cleanup = () => {
             scroller?.removeEventListener('scroll', onScroll)
+            releaseDragImage()
             if (visual) visual.style.transform = baseTransform
             if (anchorMarker) {
               anchorMarker.style.transform = anchorMarkerTransform
@@ -7503,45 +7713,27 @@ function floatingObjectDragPlugin(dragDocument?: FloatingObjectDragDocument): Pl
             if (!currentNode) return
             const dispatch = dragDocument ? dragDocument.dispatch : view.dispatch
             if (isImage && modelPaper && dragDocument?.paperAt) {
-              const paper = dragDocument.paperAt(dropTop)
-              if (!paper) return
-              const movingToAnotherPaper = paper.index !== modelPaper.index
-              const mayReanchor =
-                !anchorLocked &&
-                !currentNode.attrs.blockRevision &&
-                Number(currentNode.attrs.imageRotDeg ?? 0) === 0
-              const target = movingToAnotherPaper && mayReanchor ? paper : modelPaper
-              // A floating object cannot outgrow the paper under its anchor.
+              const landing = modelPlacement(startVisualRect.left + rawDx, dropTop, scroll)
+              if (!landing) return
+              const { paper: target, anchor, afterOpener, anchorTop, nextWrap } = landing
               const wasInline = !wrapMode
-              const nextWrap = wrapMode ?? 'topBottom'
-              const horizontal = currentNode.attrs.imageRelH ?? (wasInline ? 'page' : 'column')
+              const horizontal = isChart
+                ? 'column'
+                : (currentNode.attrs.imageRelH ?? (wasInline ? 'page' : 'column'))
               const vertical = currentNode.attrs.imageRelV ?? 'paragraph'
-              const x = pictureDropOffset(dropLeft, startVisualRect.width, horizontal, target, zoom)
-              const anchors =
-                target.index !== modelPaper.index
-                  ? (dragDocument.anchorsOnPaper?.(target.index) ?? [])
-                  : []
-              const landing = placeImageDrop(
-                anchors,
-                dropLeft,
-                dropTop,
-                startVisualRect.height,
-                [target],
+              const x = pictureDropOffset(
+                landing.left,
+                startVisualRect.width,
+                horizontal,
+                target,
                 zoom,
               )
-              const anchor = landing.anchor
-              if (target.index !== modelPaper.index && !anchor) return
-              const afterOpener = anchor?.node.attrs.pageBreakBefore === true
               const yOrigin =
                 vertical === 'page'
                   ? target.paperTop
                   : vertical === 'margin'
                     ? target.marginTop
-                    : anchor
-                      ? afterOpener
-                        ? anchor.rect.bottom
-                        : anchor.rect.top
-                      : wrapperStartRect.top - scroll.y
+                    : anchorTop
               const attrs = {
                 imageWrap: nextWrap,
                 imageRelH: horizontal,
@@ -7585,17 +7777,22 @@ function floatingObjectDragPlugin(dragDocument?: FloatingObjectDragDocument): Pl
               }
               // A replacement has no measured slot in the old paper. Keep the
               // drag image at its release point until the new paper is published.
-              if (embedded && !anchor && visual) {
-                visual.style.transform =
-                  `translate(${(dropLeft - startVisualRect.left + scroll.x) / zoom}px, ${(landing.top - startVisualRect.top + scroll.y) / zoom}px)` +
-                  (baseTransform ? ` ${baseTransform}` : '')
-              }
-              dispatch(tr.setMeta(COMMIT_GEOMETRY, true))
-              if (dragDocument.readState().doc === state.doc && visual)
-                visual.style.transform = baseTransform
+              paintImage(landing.left, landing.top, scroll, target.index !== modelPaper.index)
+              dispatch(
+                tr.setMeta(COMMIT_GEOMETRY, true).setMeta(HOLD_GEOMETRY_PAINT, {
+                  release: cleanup,
+                  revealPicture: true,
+                }),
+              )
+              if (dragDocument.readState().doc === state.doc) cleanup()
               return
             }
-            if (isImage && fixedPage && onOriginalPage(dropTop + scroll.y - sourceScroll.y)) {
+            if (
+              isImage &&
+              !isChart &&
+              fixedPage &&
+              onOriginalPage(dropTop + scroll.y - sourceScroll.y)
+            ) {
               // The same positioning patch as setImagePosition. Moving on the
               // anchor's page does not change the anchor, bases or wrap side.
               // A DOM rect read before repagination still has the old float
@@ -7701,7 +7898,7 @@ function floatingObjectDragPlugin(dragDocument?: FloatingObjectDragDocument): Pl
               // position — Word wraps text on the open side of the picture
               const prev = (currentNode.attrs.imageWrap as string | null) ?? null
               const kindMatch = prev ? /^(square|tight|through)-(?:left|right)$/.exec(prev) : null
-              const relH = currentNode.attrs.imageRelH
+              const relH = isChart ? 'column' : currentNode.attrs.imageRelH
               const paper = crossPage ?? dropPaper
               const horizontal = paper
                 ? pictureDropOffset(dropLeft, startVisualRect.width, relH, paper, zoom)
@@ -7714,8 +7911,12 @@ function floatingObjectDragPlugin(dragDocument?: FloatingObjectDragDocument): Pl
               }
               const attrs = {
                 ...currentNode.attrs,
-                imageWrap: nextWrap,
-                ...standalonePictureOffsetPatch(horizontal?.emu ?? newX, newY),
+                imageWrap: isChart ? 'topBottom' : nextWrap,
+                ...(isChart ? { imageRelH: 'column', imageRelV: 'paragraph' } : {}),
+                ...standalonePictureOffsetPatch(
+                  horizontal?.emu ?? newX,
+                  isChart ? Math.max(0, newY) : newY,
+                ),
               }
               if (
                 paragraphAnchor &&
@@ -7766,7 +7967,7 @@ function floatingObjectDragPlugin(dragDocument?: FloatingObjectDragDocument): Pl
                 if (crossPage || dragDocument || horizontal)
                   tr.setMeta(COMMIT_GEOMETRY, crossPage ?? true)
                 dispatch(tr)
-                if (!crossPage && !dragDocument)
+                if (!crossPage && !dragDocument && !isChart)
                   settleDroppedImage(
                     view,
                     insertPos,
@@ -7785,7 +7986,7 @@ function floatingObjectDragPlugin(dragDocument?: FloatingObjectDragDocument): Pl
                 if (embedded) tr.setSelection(NodeSelection.create(tr.doc, position))
                 if (dragDocument || horizontal) tr.setMeta(COMMIT_GEOMETRY, true)
                 dispatch(tr)
-                if (!dragDocument)
+                if (!dragDocument && !isChart)
                   settleDroppedImage(view, pos, horizontal ? undefined : dropLeft, dropTop, zoom)
               }
             }

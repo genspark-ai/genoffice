@@ -14,6 +14,7 @@ import { paginationGapsKey, setPageGaps } from './pagination-gaps'
 import { connectModelLayout, layoutAppearance } from '../model-layout-client'
 import type { ModelLayoutReservation } from '../model-layout-port'
 import type { ModelLayoutEnvironment } from '../model-layout-environment'
+import { displayedCanvasScale } from '../canvas-scale'
 import { PRINT_CANVAS_PARKED, PRINT_CANVAS_RESUMED } from '../print-capture'
 import {
   sameLayoutValue,
@@ -41,11 +42,12 @@ import {
 } from './toc-refresh'
 import type { DocumentPageOverview } from './document-presentation'
 import { locateModelViewportTarget } from './model-viewport-navigation'
-import { COMMIT_GEOMETRY } from './geometry-edit'
+import { COMMIT_GEOMETRY, HOLD_GEOMETRY_PAINT, type GeometryPaintHold } from './geometry-edit'
 import { mapPictureRange } from './picture-layout'
 import type { FloatingPicturePaper, ImageParagraphAnchor } from './extensions'
 import { tableGridEdit, type TableGridEdit } from './table-sizing'
-import { changesOnlyTableGeometry } from './viewport-editing'
+import type { TableMoveStart } from './table-handle'
+import { changesOnlyTableGeometry, needsGeometryPublication } from './viewport-editing'
 import { installViewportPointerSelection } from './viewport-pointer-selection'
 import { copyViewportTableHeader, type ViewportTableHeaderCopy } from './viewport-table-header'
 import type { LayoutBox } from './viewport-fragments'
@@ -353,6 +355,11 @@ export function startModelViewport(
   const win = host.ownerDocument.defaultView!
   const app = host.closest('.app')
   let handingOffPaint = false
+  let geometryPaint: GeometryPaintHold | undefined
+  const finishGeometryPaint = () => {
+    geometryPaint?.release()
+    geometryPaint = undefined
+  }
   const canvasParked = () => handingOffPaint || app?.hasAttribute('data-pv-exporting') === true
   const presentation = (
     next: ModelViewportOptions,
@@ -371,6 +378,7 @@ export function startModelViewport(
   const canvas = host.ownerDocument.createElement('div')
   canvas.style.cssText = 'position:relative;margin-inline:auto'
   host.append(canvas)
+  const canvasScale = () => displayedCanvasScale(canvas.closest<HTMLElement>('.doc-zoom'))
   let paintAnnotations: PaintAnnotations | undefined
   const marginDrafts: MarginDrafts = { replies: new Map(), edits: new Map() }
   let revision = -1
@@ -539,17 +547,125 @@ export function startModelViewport(
     schedule()
   }
 
-  function startTableMove(from: number): (() => void) | undefined {
+  function startTableMove(from: number, start: TableMoveStart): (() => void) | undefined {
     const { doc } = owner.read().state
     const table = doc.nodeAt(from)
     if (table?.type.name !== 'docTable') return
     const selection = NodeSelection.create(doc, from)
     const slice = selection.content()
+    const originalPaper = paperAtClientY(start.table.top)
+    if (!originalPaper) return
+    const fragmented = start.rowCount < table.childCount
+    const scale = canvasScale()
+    const priorIndex = doc.resolve(from).index(0) - 1
+    const priorPos = priorIndex < 0 ? undefined : doc.resolve(from).posAtIndex(priorIndex, 0)
+    const prior =
+      priorPos === undefined
+        ? undefined
+        : result?.layout.blocks.find((block) => block.sourcePos === priorPos)
+    const priorDom =
+      priorPos === undefined
+        ? undefined
+        : mounts.get(originalPaper.index)?.surface.nodeDOM(priorPos)
+    const priorBottom =
+      !prior?.floated && priorDom instanceof HTMLElement
+        ? priorDom.getBoundingClientRect().bottom
+        : undefined
+    // tblpY specifies the clearance from the preceding flow, whose paragraph
+    // margin can already account for part of that distance.
+    const anchorY =
+      priorBottom === undefined
+        ? Math.max(0, Number(table.attrs.tblFloatYTwips ?? 0) / 15)
+        : Math.max(0, (start.table.top - priorBottom) / scale)
+    const minY =
+      priorBottom === undefined ? 0 : Math.min(anchorY, Math.max(0, prior?.marginAfterPx ?? 0))
     const drag = new AbortController()
     const stop = () => drag.abort()
     const events = { capture: true, signal: drag.signal }
     lifetime.signal.addEventListener('abort', stop, { once: true, signal: drag.signal })
-    canvas.addEventListener('dragover', (event) => event.preventDefault(), events)
+    const destinationAt = (event: DragEvent) => {
+      const left = start.table.left + event.clientX - start.pointer.x
+      const top = start.table.top + event.clientY - start.pointer.y
+      const sourcePaper = paperAtClientY(top, originalPaper.index)
+      if (!sourcePaper) return
+      const startTop = sourcePaper.paperTop + start.table.top - originalPaper.paperTop
+      const startLeft = sourcePaper.left + start.table.left - originalPaper.left
+      const clampLeft = (paper: FloatingPicturePaper) =>
+        Math.max(paper.left, Math.min(left, paper.right - start.table.width))
+      // A drag inside the original flow slot moves the table by its outline,
+      // including when the pointer is still above the table on the grip.
+      const outlinePaper = paperAtClientY(top)
+      const inSourceSlot =
+        outlinePaper?.index === originalPaper.index &&
+        top >= startTop - (anchorY - minY) * scale &&
+        top < startTop + start.table.height
+      if (!inSourceSlot) {
+        // Outside that slot the pointer chooses an insertion point in the
+        // document. Display the outline at the same resolved block boundary.
+        const paper = paperAtClientY(event.clientY)
+        const surface = paper && mounts.get(paper.index)?.surface
+        if (!paper || !surface || event.clientX < paper.left || event.clientX > paper.right) return
+        const body = surface.clipBounds()
+        const insideBody = !body || (event.clientY >= body.top && event.clientY < body.bottom)
+        const hit = insideBody
+          ? surface.hitTest({
+              left: Math.max(paper.marginLeft + 1, Math.min(paper.marginRight - 1, event.clientX)),
+              top: event.clientY,
+            })
+          : null
+        const pos =
+          hit?.pos ?? surface.pageEdge(event.clientY >= (body?.bottom ?? paper.bodyBottom))
+        const destination = pos === undefined ? null : dropPoint(doc, pos, slice)
+        if (destination != null && (destination < selection.from || destination > selection.to)) {
+          const boundary = surface.nodeDOM(destination)
+          return {
+            destination,
+            left: clampLeft(paper),
+            top: boundary instanceof HTMLElement ? boundary.getBoundingClientRect().top : top,
+          }
+        }
+        if (paper.index !== originalPaper.index) return
+      }
+      const targetLeft = clampLeft(sourcePaper)
+      const dy = Math.min(
+        top - startTop,
+        sourcePaper.bodyBottom -
+          startTop -
+          (fragmented ? start.firstRowHeight : start.table.height),
+      )
+      const y = Math.max(minY, anchorY + dy / scale)
+      if (Math.abs(targetLeft - startLeft) < 1 && Math.abs(y - anchorY) * scale < 1) return
+      return {
+        left: targetLeft,
+        top: startTop + (y - anchorY) * scale,
+        offsets: {
+          x: Math.round(((targetLeft - sourcePaper.left) / scale) * 15),
+          y: Math.round(y * 15),
+          sideClearance: Math.ceil(((sourcePaper.right - sourcePaper.left) / scale) * 15),
+        },
+      }
+    }
+    const submit = (tr: Transaction) => {
+      const release = start.holdPreview()
+      owner.dispatch(
+        tr
+          .setMeta(COMMIT_GEOMETRY, true)
+          .setMeta(HOLD_GEOMETRY_PAINT, { release })
+          .setMeta('uiEvent', 'drop'),
+      )
+      if (owner.read().state.doc === doc) release()
+    }
+    canvas.addEventListener(
+      'dragover',
+      (event) => {
+        event.preventDefault()
+        const drop = destinationAt(event)
+        if (drop) start.showPreview(drop.left, drop.top)
+        else start.hidePreview()
+        if (event.dataTransfer) event.dataTransfer.dropEffect = drop ? 'move' : 'none'
+      },
+      events,
+    )
     canvas.addEventListener(
       'drop',
       (event) => {
@@ -557,21 +673,38 @@ export function startModelViewport(
         event.stopPropagation()
         stop()
         const { state } = owner.read()
-        if (state.doc !== doc || !owner.editor.isEditable || !(event.target instanceof Element))
+        if (state.doc !== doc || !owner.editor.isEditable) return
+        const drop = destinationAt(event)
+        if (!drop) return
+        start.showPreview(drop.left, drop.top)
+        if (drop.offsets) {
+          submit(
+            state.tr
+              .setNodeAttribute(from, 'tblFloatSource', 'left')
+              .setNodeAttribute(from, 'tblFloatSuppressed', true)
+              .setNodeAttribute(from, 'tblFloatEdited', true)
+              .setNodeAttribute(from, 'tblFloatHorzAnchor', 'page')
+              .setNodeAttribute(from, 'tblFloatVertAnchor', 'text')
+              .setNodeAttribute(from, 'tblFloatXSpec', null)
+              .setNodeAttribute(from, 'tblFloatYSpec', null)
+              .setNodeAttribute(from, 'tblFloatXTwips', drop.offsets.x)
+              .setNodeAttribute(from, 'tblFloatYTwips', drop.offsets.y)
+              .setNodeAttribute(from, 'tblFloatDistance', {
+                left: drop.offsets.sideClearance,
+                right: drop.offsets.sideClearance,
+                // A fragmented table must still be able to split at its rows.
+                top: fragmented ? 0 : drop.offsets.y,
+              }),
+          )
           return
-        const hit = surfaceAt(event.target)?.hitTest({ left: event.clientX, top: event.clientY })
-        const destination = hit && dropPoint(doc, hit.pos, slice)
-        if (destination == null || (destination >= selection.from && destination <= selection.to))
-          return
+        }
         // Both positions belong to the authoritative document, even when the
         // browser started and ended the drag in different editable pages.
         const tr = state.tr.delete(selection.from, selection.to)
-        const position = tr.mapping.map(destination)
+        const position = tr.mapping.map(drop.destination)
         tr.replaceRangeWith(position, position, table)
         if (!tr.doc.nodeAt(position)?.eq(table)) return
-        owner.dispatch(
-          tr.setSelection(NodeSelection.create(tr.doc, position)).setMeta('uiEvent', 'drop'),
-        )
+        submit(tr.setSelection(NodeSelection.create(tr.doc, position)))
         const confirmed = owner.read()
         navigate({
           reason: 'selection',
@@ -585,14 +718,14 @@ export function startModelViewport(
     return stop
   }
 
-  function picturePaperAt(top: number): FloatingPicturePaper | undefined {
+  function paperAtClientY(top: number, requested?: number): FloatingPicturePaper | undefined {
     const current = result
     if (!current || current.layout.document !== owner.read().state.doc) return
     const rect = canvas.getBoundingClientRect()
-    const scale = canvas.offsetWidth ? rect.width / canvas.offsetWidth : 1
+    const scale = canvasScale()
     if (scale <= 0) return
     const offset = (top - rect.top) / scale
-    const index = current.pages.findIndex((page) => offset < page.top + page.height)
+    const index = requested ?? current.pages.findIndex((page) => offset < page.top + page.height)
     const page = current.pages[index]
     const cut = page && current.layout.cuts[page.cutIndex]
     if (!page || !cut || cut.blank) return
@@ -625,7 +758,9 @@ export function startModelViewport(
       const pos = surface.toSource(local)
       const dom = view.nodeDOM(local)
       if (pos !== undefined && dom instanceof HTMLElement) {
-        anchors.push({ pos, node, dom, rect: dom.getBoundingClientRect() })
+        const next = view.nodeDOM(local + node.nodeSize)
+        const afterTop = next instanceof HTMLElement ? next.getBoundingClientRect().top : undefined
+        anchors.push({ pos, node, dom, rect: dom.getBoundingClientRect(), afterTop })
       }
     })
     return anchors
@@ -678,7 +813,7 @@ export function startModelViewport(
       tableHandles: { container: canvas, startMove: startTableMove },
       objectDrag: {
         dispatch: (transaction) => owner.dispatch(transaction),
-        paperAt: picturePaperAt,
+        paperAt: paperAtClientY,
         anchorsOnPaper: pictureAnchorsOnPaper,
       },
       readSource: () => owner.read(),
@@ -738,7 +873,7 @@ export function startModelViewport(
 
   function viewportWindow(current: Publication) {
     const rect = canvas.getBoundingClientRect()
-    const scale = canvas.offsetWidth ? rect.width / canvas.offsetWidth : 1
+    const scale = canvasScale()
     const visible = new Set<number>()
     if (scale <= 0) return { scale, visible }
     const pane = scroller.getBoundingClientRect()
@@ -883,7 +1018,7 @@ export function startModelViewport(
 
   function scrollPageY(y: number, align?: ScrollLogicalPosition) {
     const rect = canvas.getBoundingClientRect()
-    const scale = canvas.offsetWidth ? rect.width / canvas.offsetWidth : 1
+    const scale = canvasScale()
     const screenY = rect.top + y * scale
     const pane = scroller.getBoundingClientRect()
     if (align === 'start') scroller.scrollTop += screenY - pane.top - 8
@@ -1039,18 +1174,19 @@ export function startModelViewport(
         if (!preparation) visiblePages = [...visible]
         const demand = preparation ? [preparation.index] : visible
         const pagePublication = publication
-        // Every visible fragment of the grid must switch widths and row clips
-        // together. Collect their packets before updating any mounted page.
-        const gridBodies = current.atomicGrid
-          ? new Map<number, Awaited<ReturnType<Publication['readPage']>>>()
-          : undefined
-        if (gridBodies) {
+        // Geometry edits replace the old page bodies and their clips together.
+        // Collect the new packets before updating any visible page.
+        const pageBodies =
+          current.atomicGrid || geometryPaint
+            ? new Map<number, Awaited<ReturnType<Publication['readPage']>>>()
+            : undefined
+        if (pageBodies) {
           for (const i of demand) {
             if (
               mounts.get(i)?.publication !== pagePublication &&
               !current.layout.cuts[current.pages[i].cutIndex].blank
             )
-              gridBodies.set(i, await current.readPage(i))
+              pageBodies.set(i, await current.readPage(i))
             if (disposed || canvasParked() || current !== result || current.signal.aborted) break
           }
           if (disposed || canvasParked() || current !== result || current.signal.aborted) continue
@@ -1101,7 +1237,7 @@ export function startModelViewport(
             mount.publication = publication
             continue
           }
-          const body = gridBodies?.get(i) ?? (await current.readPage(i))
+          const body = pageBodies?.get(i) ?? (await current.readPage(i))
           if (
             disposed ||
             canvasParked() ||
@@ -1121,6 +1257,7 @@ export function startModelViewport(
               continue
             }
             if (options.onUnavailable) {
+              finishGeometryPaint()
               options.onUnavailable(
                 i,
                 body.unavailable,
@@ -1146,6 +1283,27 @@ export function startModelViewport(
           if (i === 0) performance.mark('open-v2:page:content')
           paintStories(mount, current, page)
           mount.publication = publication
+        }
+        if (
+          geometryPaint &&
+          !preparation &&
+          !current.partial &&
+          current === result &&
+          !current.signal.aborted &&
+          [...visible].every((i) => mounts.get(i)?.publication === publication)
+        ) {
+          const selection = owner.read().state.selection
+          if (geometryPaint.revealPicture && selection instanceof NodeSelection) {
+            const pane = scroller.getBoundingClientRect()
+            for (const i of visible) {
+              const image = renderedImageBounds(mounts.get(i)?.surface.nodeDOM(selection.from))
+              if (!image || (image.bottom > pane.top && image.top < pane.bottom)) continue
+              if (image.top >= pane.bottom) scroller.scrollTop += image.top - pane.bottom + 32
+              else scroller.scrollTop += image.bottom - pane.top - 32
+              break
+            }
+          }
+          finishGeometryPaint()
         }
         if (
           !preparation &&
@@ -1220,8 +1378,10 @@ export function startModelViewport(
         let failed = failedPreparation.get(preparation.layout)
         if (!failed) failedPreparation.set(preparation.layout, (failed = new Set()))
         failed.add(preparation.index)
-      } else if (!disposed && !(error instanceof DOMException && error.name === 'AbortError'))
+      } else if (!disposed && !(error instanceof DOMException && error.name === 'AbortError')) {
+        finishGeometryPaint()
         options.onError(error)
+      }
     } finally {
       painting = false
       if (attempted?.onPresented) {
@@ -1428,9 +1588,10 @@ export function startModelViewport(
 
   function refresh(accepted?: readonly Transaction[]) {
     const snapshot = owner.read()
-    const commit = accepted?.some(
-      (tr) => tr.getMeta(COMMIT_GEOMETRY) || changesOnlyTableGeometry(tr),
-    )
+    const needsPaper = accepted?.some(needsGeometryPublication)
+    const commit =
+      needsPaper ||
+      accepted?.some((tr) => tr.getMeta(COMMIT_GEOMETRY) || changesOnlyTableGeometry(tr))
     const isolatedCommit = remote && commit
     const grid = accepted && commit ? tableGridEdit(accepted) : undefined
     const previous = result
@@ -1442,10 +1603,18 @@ export function startModelViewport(
     if (isolatedCommit) refreshLayout(snapshot, commit, grid)
     if (pictureAnchor && accepted?.length)
       pictureAnchor = mapViewportAnchor(pictureAnchor, accepted, snapshot.state)
-    const keepPicturePaint = accepted && capturePictureAnchor(snapshot, accepted)
-    if (!keepPicturePaint) reconcileSurfaces(snapshot, accepted)
+    const drop = accepted?.map((tr) => tr.getMeta(HOLD_GEOMETRY_PAINT)).find(Boolean) as
+      GeometryPaintHold | undefined
+    if (drop || (needsPaper && !geometryPaint)) {
+      finishGeometryPaint()
+      pictureAnchor = undefined
+      geometryPaint = drop ?? { release() {} }
+    }
+    const keepGeometryPaint =
+      !!geometryPaint || (accepted && capturePictureAnchor(snapshot, accepted))
+    if (!keepGeometryPaint) reconcileSurfaces(snapshot, accepted)
     else lastSelection = snapshot.state.selection
-    if (!isolatedCommit) refreshLayout(snapshot, commit || keepPicturePaint, grid)
+    if (!isolatedCommit) refreshLayout(snapshot, commit || keepGeometryPaint, grid)
     else if (
       grid &&
       previous &&
@@ -1715,7 +1884,10 @@ export function startModelViewport(
     let calculation: Promise<void> | undefined
     const start = () =>
       (calculation ??= calculate().catch((error) => {
-        if (!signal.aborted && !disposed) options.onError(error)
+        if (!signal.aborted && !disposed) {
+          finishGeometryPaint()
+          options.onError(error)
+        }
       }))
     completeLayout = start
     if (commit && remote) void start()
@@ -1986,6 +2158,7 @@ export function startModelViewport(
       }
     },
     destroy() {
+      finishGeometryPaint()
       disposed = true
       lifetime.abort()
       stopImageReader()

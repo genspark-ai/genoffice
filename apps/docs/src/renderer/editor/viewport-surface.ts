@@ -38,7 +38,7 @@ import {
 import { inlinePictureCaretPlugin } from './inline-picture-caret'
 import { tableBorderHover, tableColumnResize } from './table-border-hover'
 import { tableColumnDrag } from './table-column-drag'
-import { tableHandlePlugin } from './table-handle'
+import { type TableMoveStart, tableHandlePlugin } from './table-handle'
 import { tableRowDrag } from './table-row-drag'
 import { authoredPageBreakMove } from './page-gap-nav'
 import {
@@ -56,8 +56,10 @@ import {
   clippedTextSelection,
   createViewportEditing,
   isViewportTableGeometryEdit,
+  needsGeometryPublication,
   projectViewportFollowUps,
   projectViewportTransaction,
+  viewportPlacementMapping,
   type EditingViewport,
 } from './viewport-editing'
 import type { LayoutBox } from './viewport-fragments'
@@ -112,7 +114,10 @@ export interface ViewportSurfaceOptions {
   > & { beforePaste?: NonNullable<EditorProps['handleDOMEvents']>['paste'] }
   selectionBand?(): SelectionBand | null
   nodeViews?: EditorProps['nodeViews']
-  tableHandles?: { container: HTMLElement; startMove(position: number): (() => void) | undefined }
+  tableHandles?: {
+    container: HTMLElement
+    startMove(position: number, start: TableMoveStart): (() => void) | undefined
+  }
   objectDrag?: Pick<FloatingObjectDragDocument, 'dispatch' | 'paperAt' | 'anchorsOnPaper'>
   /** Decorations use viewport-local positions. */
   decorations?: (source: EditorState, editing: EditingViewport) => readonly Decoration[]
@@ -121,6 +126,7 @@ export interface ViewportSurfaceOptions {
 export interface ViewportSurface {
   activate(): void
   hitTest(point: { left: number; top: number }): { pos: number; inside: number } | null
+  pageEdge(end: boolean): number | undefined
   reconcile(transactions: readonly Transaction[]): void
   refreshPresentation(): void
   previousNodeDOM(position: number, document: EditorState['doc']): Node | null
@@ -494,10 +500,10 @@ export function createViewportSurface(
           if (!bounds) return { move: true, resize: true }
           const { top, bottom } = bounds
           const block = projectedTable(position)
-          const move = !block?.tableRows || block.tableRows.from === block.from + 1
           const resize = !block?.tableRows || block.tableRows.to === block.to - 1
           return {
-            move: move && table.top >= top - 1 && table.top < bottom,
+            move: table.bottom > top && table.top < bottom,
+            moveTop: Math.max(table.top, top),
             resize: resize && table.bottom > top && table.bottom <= bottom + 1,
           }
         },
@@ -511,12 +517,12 @@ export function createViewportSurface(
             dispatch: (tr) => options.dispatch(tr),
           }
         },
-        startMove(position) {
+        startMove(position, start) {
           const editing = activeMap()
           const from =
             editing?.projectedTables?.find(({ local }) => local === position)?.source ??
             editing?.toSource(position)
-          return from === undefined ? undefined : tableHandles.startMove(from)
+          return from === undefined ? undefined : tableHandles.startMove(from, start)
         },
       }),
     )
@@ -561,6 +567,7 @@ export function createViewportSurface(
     const { width, height } = content.canvas
     return {
       ...options.attributes,
+      'data-paper-local-editor': 'true',
       style: [
         options.attributes?.style,
         'position:relative !important',
@@ -630,7 +637,7 @@ export function createViewportSurface(
   ): boolean => {
     if (current !== mounted || !view) return false
     const editing = confirmedEditing(mounted.editing, visible, confirmed.state.doc)
-    let geometry = mounted.geometry.map(visible.mapping, editing.doc)
+    let geometry = mounted.geometry.map(viewportPlacementMapping(visible), editing.doc)
     let naturalFlow = mounted.naturalFlow
     let anchor: { y: number; min: number; max: number; scale: number } | undefined
     if (
@@ -638,6 +645,9 @@ export function createViewportSurface(
       !naturalFlow &&
       !retainsPlacements(mounted.editing, editing, mounted.content, geometry)
     ) {
+      // Object operations wait for their next placement instead of rendering
+      // the edited object and its neighbors in the provisional text flow.
+      if (!(confirmed.state.selection instanceof TextSelection)) return false
       // A split/merge has already committed. Keep native input on the new
       // bounded document in ordinary flow until its page geometry arrives.
       if (mounted.content.blocks.some((b) => b.pictures || b.paragraph || b.tableCellText))
@@ -773,6 +783,7 @@ export function createViewportSurface(
     const applied = options.dispatch(projected)
     if (!mounted || current !== mounted || !view) return
     const confirmed = options.readSource()
+    if (needsGeometryPublication(projected) && confirmed.state.doc !== source.state.doc) return
     if (mounted.editing.source !== source.state.doc) return request('source', confirmed)
     if (
       !transaction.docChanged &&
@@ -804,6 +815,7 @@ export function createViewportSurface(
       return continueAtCaret(confirmed)
 
     if (!showConfirmed(mounted, confirmed, visible)) {
+      if (confirmed.state.selection instanceof NodeSelection) return
       // The owner has the edit. Keep the last measured window until a new
       // publication can place the resulting blocks rather than flowing them
       // at the canvas origin.
@@ -1083,6 +1095,7 @@ export function createViewportSurface(
         updated.state.selection.eq(source.state.selection)
       )
         return
+      if (needsGeometryPublication(transaction) && updated.state.doc !== source.state.doc) return
       const accepted =
         applied ?? (transaction.doc === updated.state.doc ? [transaction] : undefined)
       if (
@@ -1102,7 +1115,7 @@ export function createViewportSurface(
           accepted,
         )
         if (!visible || !showConfirmed(mounted, updated, visible)) {
-          continueAtCaret(updated)
+          if (!(updated.state.selection instanceof NodeSelection)) continueAtCaret(updated)
           return
         }
       }
@@ -1423,19 +1436,34 @@ export function createViewportSurface(
       options.onPublished?.(packet)
       return 'applied'
     }
-    const editing = readWindow(source.state, content)
-    if (!editing) {
+    const measured = readWindow(source.state, content)
+    if (!measured) {
       request('layout', source)
       return 'needs-range'
     }
     root.style.width = `${content.canvas.width}px`
+    // A geometry publication for the same editable range updates placements.
+    // Recreating the state here would also destroy active pointer plugins.
+    const retained =
+      view &&
+      current?.editing.source === measured.source &&
+      current.editing.sourceRange.from === measured.sourceRange.from &&
+      current.editing.sourceRange.to === measured.sourceRange.to &&
+      current.editing.localRange.from === measured.localRange.from &&
+      current.editing.localRange.to === measured.localRange.to &&
+      view.state.doc.eq(measured.doc)
+        ? view.state
+        : undefined
+    const editing = retained ? { ...measured, doc: retained.doc } : measured
     const selection = localSelection(source.state.selection, editing)
-    const state = EditorState.create({
-      doc: editing.doc,
-      selection,
-      plugins: resizePlugins,
-      storedMarks: selection ? source.state.storedMarks : null,
-    })
+    const storedMarks = selection ? source.state.storedMarks : null
+    const state = retained
+      ? retained.apply(
+          retained.tr
+            .setSelection(selection ?? Selection.atStart(editing.doc))
+            .setStoredMarks(storedMarks),
+        )
+      : EditorState.create({ doc: editing.doc, selection, plugins: resizePlugins, storedMarks })
     discardDepartedPrefix(editing, source)
     current = {
       content,
@@ -1705,6 +1733,11 @@ export function createViewportSurface(
   return {
     activate,
     hitTest,
+    pageEdge(end) {
+      if (!current || !activeMap()) return
+      const blocks = current.content.blocks
+      return end ? blocks.at(-1)?.to : blocks[0]?.from
+    },
     nodeDOM,
     previousNodeDOM(position, document) {
       const editing = current?.editing

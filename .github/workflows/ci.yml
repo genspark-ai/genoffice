@@ -433,7 +433,7 @@ jobs:
         run: npm run build -w @genoffice/docs -w @genoffice/shell
 
       - name: Windows desktop picture drag regressions
-        run: npm run test:e2e -- e2e/docs-desktop-picture-drag.spec.ts
+        run: npm run test:e2e -- e2e/docs-desktop-picture-drag.spec.ts e2e/docs-placement-convergence.spec.ts
 
       - name: Windows desktop table of contents regressions
         run: npm run test:e2e -- e2e/docs-toc-leaders.spec.ts

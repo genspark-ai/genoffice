@@ -160,7 +160,14 @@ export async function paginateModelDocument(
       : undefined
   const range =
     reuse?.gridEdit && previousRowLayout && edit && !source.hasVertical && !settings.endnotes.length
-      ? retainPages(natural, previousRowLayout, settings.geoms, edit.pos, settings.sections)
+      ? retainPages(
+          natural,
+          previousRowLayout,
+          settings.geoms,
+          edit.pos,
+          settings.sections,
+          source.prepare.sectionAt,
+        )
       : undefined
   const trialSource = () => (source.paint ? { ...source, paint: new Map(source.paint) } : source)
   const retained =
@@ -247,7 +254,14 @@ export async function paginateTablePrefix(
     blocks: previous.blocks.slice(0, last + 1),
     paint: settledPaint,
   }
-  const range = retainPages(flow, prefix, settings.geoms, grid.pos, settings.sections)
+  const range = retainPages(
+    flow,
+    prefix,
+    settings.geoms,
+    grid.pos,
+    settings.sections,
+    trial.prepare.sectionAt,
+  )
   return settleModelFlow(
     trial,
     { ...settings, endnotes: [] },
@@ -272,7 +286,8 @@ async function settleModelFlow(
   range?: ReturnType<typeof retainPages>,
 ) {
   let previousFills: ModelRowFills = source.rowFills ?? new Map()
-  if (!range && settings.sections.length) assignSections(flow.blocks, settings.sections)
+  if (!range && settings.sections.length)
+    assignSections(flow.blocks, settings.sections, 0, source.prepare.sectionAt)
   for (let pass = 0; pass <= MAX_FOLLOW_UP_PASSES; pass++) {
     const blocks = flow.blocks.slice()
     const floats = flow.floats.map((box) => ({ ...box }))
@@ -377,7 +392,8 @@ async function settleModelFlow(
       onFullRemeasure?.()
       source.paint?.clear()
       flow = await measureModelFlow(source)
-      if (settings.sections.length) assignSections(flow.blocks, settings.sections)
+      if (settings.sections.length)
+        assignSections(flow.blocks, settings.sections, 0, source.prepare.sectionAt)
     }
   }
 }

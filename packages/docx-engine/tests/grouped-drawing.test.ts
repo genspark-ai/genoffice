@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest'
 import { parseDocx } from '../src/parse'
 import { saveDocx } from '../src/patch'
 import { buildDocx } from './helpers/build-docx'
-import { GROUPED_DRAWING } from './helpers/grouped-drawing'
-import { patchDrawingShapes } from '../src/drawing-edit'
+import { GROUPED_DRAWING, GROUPED_DRAWING_WITH_PICTURE } from './helpers/grouped-drawing'
+import { patchDrawingGroups, patchDrawingShapes } from '../src/drawing-edit'
 
 describe('grouped DrawingML child coordinates', () => {
   it('maps small child extents before converting to pixels and keeps every line', async () => {
@@ -83,6 +83,75 @@ describe('grouped DrawingML child coordinates', () => {
     const saved = await parseDocx(await buildDocx({ bodyXml: changed }))
     expect(saved.blocks[0].textboxes!.find((b) => b.shapeId === '21')?.widthPx).toBe(240)
     expect(saved.blocks[0].textboxes!.find((b) => b.shapeId === '11')?.widthPx).toBe(200)
+  })
+
+  it('moves the outer group and resizes its picture without writing over its siblings', async () => {
+    const input = GROUPED_DRAWING_WITH_PICTURE
+    const doc = await parseDocx(await buildDocx({ bodyXml: input, withImage: true }))
+    const boxes = doc.blocks[0].textboxes!
+    const photo = boxes.at(-1)!
+    expect(photo.drawingSource).toMatchObject({
+      drawingIndex: 0,
+      grouped: true,
+      name: 'Weather tile',
+    })
+    const edited = patchDrawingShapes(input, boxes, [
+      ...boxes.slice(0, -1),
+      { ...photo, offsetXEmu: photo.offsetXEmu! + 95250, widthPx: 180, heightPx: 135 },
+    ])
+    const dxEmu = 285750
+    const dyEmu = 190500
+    const moved = patchDrawingGroups(edited, boxes, { 0: { dxEmu, dyEmu } })
+    const parsed = await parseDocx(await buildDocx({ bodyXml: moved, withImage: true }))
+    const saved = parsed.blocks[0].textboxes!
+    expect(saved).toHaveLength(boxes.length)
+    for (const [i, before] of boxes.slice(0, -1).entries()) {
+      expect(saved[i]).toMatchObject({
+        widthPx: before.widthPx,
+        heightPx: before.heightPx,
+        offsetXEmu: before.offsetXEmu! + dxEmu,
+        offsetYEmu: before.offsetYEmu! + dyEmu,
+      })
+    }
+    expect(saved.at(-1)).toMatchObject({
+      picture: true,
+      fillImageDataUrl: photo.fillImageDataUrl,
+      widthPx: 180,
+      heightPx: 135,
+      offsetXEmu: photo.offsetXEmu! + dxEmu + 95250,
+      offsetYEmu: photo.offsetYEmu! + dyEmu,
+    })
+    expect(moved).toContain('<wp:wrapTopAndBottom/>')
+    expect(moved).toContain('<a:chOff x="1000" y="2000"/>')
+    expect(moved).toContain('margin-left:22.5pt;margin-top:15pt;position:absolute')
+    expect(moved).toContain('left:7500;top:2400;width:1800;height:1350')
+  })
+
+  it('keeps multiple pictures in the same drawing group', async () => {
+    const picture = /<pic:pic>[\s\S]*?<\/pic:pic>/.exec(GROUPED_DRAWING_WITH_PICTURE)![0]
+    const xml = GROUPED_DRAWING_WITH_PICTURE.replace(
+      '</wpg:wgp>',
+      picture.replace('id="15"', 'id="16"').replace('name="Weather tile"', 'name="Cloud tile"') +
+        '</wpg:wgp>',
+    )
+    const parsed = await parseDocx(await buildDocx({ bodyXml: xml, withImage: true }))
+    const pictures = parsed.blocks[0].textboxes!.filter((box) => box.picture)
+    expect(pictures.map((box) => box.shapeId)).toEqual(['15', '16'])
+    expect(pictures.map((box) => box.drawingSource?.drawingIndex)).toEqual([0, 0])
+  })
+
+  it('retains the anchor basis and wrap when moving an existing group again', async () => {
+    const doc = await parseDocx(await buildDocx({ bodyXml: GROUPED_DRAWING }))
+    const xml = patchDrawingGroups(GROUPED_DRAWING, doc.blocks[0].textboxes!, {
+      0: { dxEmu: 10000, dyEmu: 5000 },
+    }).replace('relativeFrom="column"', 'relativeFrom="margin"')
+    const anchored = await parseDocx(await buildDocx({ bodyXml: xml }))
+    const moved = patchDrawingGroups(xml, anchored.blocks[0].textboxes!, {
+      0: { dxEmu: -5000, dyEmu: 15000 },
+    })
+    expect(moved).toContain('<wp:positionH relativeFrom="margin"><wp:posOffset>5000')
+    expect(moved).toContain('<wp:positionV relativeFrom="paragraph"><wp:posOffset>20000')
+    expect(moved).toContain('<wp:wrapTopAndBottom/>')
   })
 
   it('does not paint a grouped line whose stroke is explicitly disabled', async () => {

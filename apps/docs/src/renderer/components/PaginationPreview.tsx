@@ -21,6 +21,7 @@ import {
   effectiveTopPx,
   formatPageNumber,
   liveSectionsForDocument,
+  documentSectionPositions,
   measureBlocks,
   noteAreaPlacement,
   type HfSet,
@@ -1113,7 +1114,10 @@ function measureOutputPaper(
   const origin = pm.getBoundingClientRect().top + canvasTop * factor
   const { blocks, totalHeight, floats } = measureBlocks(pm, origin, factor, blockPlans?.(view))
   const live = liveSectionsForDocument(sections, view.state.doc, delSectBreaks)
-  if (live.length > 0) assignSections(blocks, live)
+  if (live.length > 0) {
+    const ownership = documentSectionPositions(view.state.doc, live)
+    assignSections(blocks, live, 0, (pos) => ownership.get(pos))
+  }
   const withEndnotes = appendEndnotesBlock(
     blocks,
     totalHeight,
