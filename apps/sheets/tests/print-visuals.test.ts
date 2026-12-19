@@ -2,7 +2,12 @@
 import { describe, expect, it } from 'vitest'
 
 import { collectPrintCss, snapshotPrintVisuals } from '../src/renderer/print-visuals'
-import type { InstalledVisualFrame } from '../src/renderer/WorkbookVisuals'
+import {
+  EMU_PER_PIXEL,
+  installWorkbookVisuals,
+  installedVisualFrames,
+  type InstalledVisualFrame,
+} from '../src/renderer/WorkbookVisuals'
 import type { WorkbookVisualObject } from '../src/shared/desktop-api'
 
 function mount(css: string, body: string): void {
@@ -74,6 +79,57 @@ describe('snapshotPrintVisuals', () => {
     expect(v!.html).not.toContain('contenteditable')
     expect(v!.html).not.toContain('tabindex')
     expect(snap.css).toContain('.xlsx-chart')
+  })
+
+  it('carries a one-cell chart extent past the anchor row and column', () => {
+    let rows = 8
+    let columns = 4
+    const worksheet = {
+      getMaxRows: () => rows,
+      getMaxColumns: () => columns,
+      setRowCount: (count: number) => {
+        rows = count
+      },
+      setColumnCount: (count: number) => {
+        columns = count
+      },
+      getRowHeight: () => 20,
+      getColumnWidth: () => 100,
+      getRange: () => ({}),
+      getSheet: () => ({ getConfig: () => ({}) }),
+      addFloatDomToRange: () => null,
+    }
+    const runtime = {
+      univerAPI: {
+        getActiveWorkbook: () => ({ getId: () => 'book', getSheetBySheetId: () => worksheet }),
+        registerComponent: () => ({ dispose() {} }),
+      },
+    } as unknown as Parameters<typeof installWorkbookVisuals>[0]
+    const visual: WorkbookVisualObject = {
+      id: 'chart',
+      sheetId: 'extent-sheet',
+      kind: 'chart',
+      anchor: {
+        fromRow: 7,
+        fromColumn: 0,
+        toRow: 7,
+        toColumn: 0,
+        fromRowOffset: 0,
+        fromColumnOffset: 0,
+        toRowOffset: 280 * EMU_PER_PIXEL,
+        toColumnOffset: 560 * EMU_PER_PIXEL,
+      },
+    }
+    installWorkbookVisuals(runtime, { sessionId: 'session', visuals: [visual] }, visual.sheetId)
+    mount('', '<div data-print-visual="chart"><figure>Chart</figure></div>')
+    const snapshots = snapshotPrintVisuals(document, installedVisualFrames(visual.sheetId))
+    expect(snapshots.visuals[0]).toMatchObject({
+      fromRow: 7,
+      toRow: 20,
+      toColumn: 5,
+      heightPx: 280,
+    })
+    expect({ rows, columns }).toEqual({ rows: 21, columns: 6 })
   })
 
   it('returns nothing (and no css) when no visual is in the document', () => {
