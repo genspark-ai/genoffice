@@ -2305,8 +2305,10 @@ export function anchorLineSpec(line: Record<string, unknown>): DomSpec {
 
 const pictureAnchorWidgetPositions = new WeakMap<Element, () => number | undefined>()
 
-function floatingPictureAnchorLine(node: PmNode): Record<string, unknown> | null {
-  return !node.attrs.invisibleMarker && /-(?:left|right)$/.test(String(node.attrs.imageWrap ?? ''))
+export function floatingPictureAnchorLine(node: PmNode): Record<string, unknown> | null {
+  return node.type.name === 'docProtected' &&
+    !node.attrs.invisibleMarker &&
+    /-(?:left|right)$/.test(String(node.attrs.imageWrap ?? ''))
     ? (node.attrs.anchorLine as Record<string, unknown> | null)
     : null
 }

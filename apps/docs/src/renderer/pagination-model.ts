@@ -335,6 +335,17 @@ function measureNativeWindow(
   for (const block of measured.blocks) {
     const el = block.el!
     const entry = nodes.get(el)
+    if (!entry && el.matches('.doc-anchor-line.ProseMirror-widget')) {
+      // The line belongs to the floating picture preceding the widget. Its
+      // box affects flow, but it has no authored position of its own.
+      const end = window.view.posAtDOM(el, 0)
+      const owner = window.view.state.doc.resolve(end).nodeBefore
+      if (owner?.type.name === 'docProtected' && owner.attrs.anchorLine) {
+        const ownerPos = window.sourceFrom + end - owner.nodeSize
+        if (ownerPos >= from && ownerPos < to) extent = Math.max(extent, block.top + block.height)
+        continue
+      }
+    }
     if (!entry) throw new Error('Measured block has no source position')
     const { pos, style, index: ordinal } = entry
     if (pos < from || pos >= to) continue

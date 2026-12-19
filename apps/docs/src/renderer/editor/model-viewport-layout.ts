@@ -564,6 +564,7 @@ async function readViewportPageWindow(
     if (!hasLead(cut.lead) || (next && next.lead.kind !== 'tail' && !hasLead(next.lead)))
       return { unavailable: 'Page cut has no mapped source anchor' }
     const blocks: Placement[] = []
+    const bandDecorations: Span[] = []
     let paintLeft = clip.left
     let paintRight = clip.left + clip.width
     let from = first.sourcePos!
@@ -648,6 +649,29 @@ async function readViewportPageWindow(
         }
       }
       const leaders = measured ? measured.tocLeaders : tocLeadersOf(el as HTMLElement)
+      // Protected drawing blocks are repainted from their authored node. Carry
+      // the natural flow's wrap band adjustments into that new presentation.
+      if (el instanceof HTMLElement && el.classList.contains('doc-protected-floating')) {
+        const drop = el.querySelector<HTMLElement>(
+          ':scope > .doc-anchor-strut, :scope > .doc-textbox-stray',
+        )?.style.paddingTop
+        const minHeight = el.dataset.bandAdj
+        if (drop || minHeight !== undefined)
+          bandDecorations.push({
+            from,
+            to,
+            through: to,
+            inline: false,
+            attrs: {
+              style: [
+                drop && `--doc-anchor-band-drop:${drop}`,
+                minHeight !== undefined && `min-height:${minHeight}px !important`,
+              ]
+                .filter(Boolean)
+                .join(';'),
+            },
+          })
+      }
       blocks.push({
         from,
         to,
@@ -771,7 +795,7 @@ async function readViewportPageWindow(
       const header = repeatedHeader.content.blocks[0]
       repeatedHeader.content.decorations = fragmentPaintSpans(header, facts.get(header.from)!.spans)
     }
-    decorations.push(...splitDecorations)
+    decorations.push(...bandDecorations, ...splitDecorations)
     decorations.sort((a, b) => a.from - b.from)
     for (let i = 1; i < decorations.length; i++)
       decorations[i].through = Math.max(decorations[i].to, decorations[i - 1].through)

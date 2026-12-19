@@ -768,6 +768,7 @@ export function startModelViewport(
 
   function createMount(index: number, inert = false, preview?: HTMLElement): PageMount {
     const root = host.ownerDocument.createElement('div')
+    root.dataset.docPage = String(index + 1)
     root.inert = inert
     root.style.cssText = 'position:absolute;box-shadow:var(--docs-page-shadow)'
     const paper = host.ownerDocument.createElement('div')

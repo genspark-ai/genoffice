@@ -683,8 +683,10 @@ editor package.
   also return `pages`. Return `{ ok: false, error }` if the job fails.
 - PDF preview skips `select`. The request has `format: 'pdf'` and no
   `target`. Return `{ ok: true, preview }` with PDF bytes to display the PDF
-  within the document editor, as ForaOffice desktop does. A host that presents
-  the preview in its own UI can return `{ ok: true, previewPresented: true }`.
+  within the document editor as a continuously scrollable preview. Its toolbar
+  exports through the host's normal PDF destination picker and output job.
+  A host that presents the preview in its own UI can return
+  `{ ok: true, previewPresented: true }`.
 
 ForaOffice desktop and `DocsQtEditor` provide default implementations. Qt
 embedders can override `selectDocumentOutput` and `runDocumentOutput` with

@@ -486,10 +486,10 @@ private slots:
                 if (!command) throw Error('Missing PDF preview command');
                 command.click();
                 while (performance.now() < deadline) {
-                    const dialog = document.querySelector('dialog.doc-output-preview');
+                    const preview = document.querySelector('section.doc-output-preview');
                     const failure = document.querySelector('.app-toast.error');
-                    if (failure || dialog?.querySelector('[role=alert]')) throw Error((failure ?? dialog).textContent);
-                    if (dialog?.querySelector('canvas:not([hidden])')) return {sawProgress, sawPrintLayout};
+                    if (failure || preview?.querySelector('[role=alert]')) throw Error((failure ?? preview).textContent);
+                    if (preview?.querySelector('canvas:not([hidden])')) return {sawProgress, sawPrintLayout};
                     await frame();
                 }
                 throw Error(document.querySelector('[role=alert]')?.textContent ?? 'PDF preview timed out');
@@ -499,8 +499,6 @@ private slots:
         const auto result = outcome.value("result").toObject();
         QVERIFY(result.value("sawProgress").toBool());
         QVERIFY(!result.value("sawPrintLayout").toBool());
-        QVERIFY(script(*editor, "document.querySelector('.doc-output-preview header > button').click()")
-            .value("ok").toBool());
         const auto before = call(*editor, "documents.state").value("result").toObject();
         QDir root(workspace.path());
         for (const auto& command : QStringList{"export-pdf", "export-markdown", "export-html", "export-images"}) {
@@ -513,7 +511,14 @@ private slots:
                 window.outputObserver.observe(document.body, {childList:true,subtree:true});
                 return true;
             })())JS").value("ok").toBool());
-            editor->triggerMenuCommand(command);
+            if (command == "export-pdf") {
+                QVERIFY(script(*editor, R"JS((() => {
+                    const button = document.querySelector('.doc-output-preview .pv-toolbar button[data-tip]');
+                    if (!button || button.disabled) throw Error('Preview export is unavailable');
+                    button.click();
+                    return true;
+                })())JS").value("ok").toBool());
+            } else editor->triggerMenuCommand(command);
             const auto liveDialog = [&]() -> QFileDialog* {
                 for (auto* dialog : editor->findChildren<QFileDialog*>())
                     if (dialog->isVisible()) return dialog;

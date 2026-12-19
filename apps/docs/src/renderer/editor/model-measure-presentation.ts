@@ -18,6 +18,7 @@ import { columnLayoutKey, setColumnLayout } from './column-layout'
 import { tabStopPluginKey } from './decoration-extensions'
 import { justifyShrinkPluginKey } from './justify-shrink'
 import type { MountedModelWindow } from './model-measure-window'
+import { syncAnchorBands } from './pagination-gaps'
 
 interface PreparationOptions {
   source: EditorState
@@ -25,6 +26,7 @@ interface PreparationOptions {
   geoms: SectionGeom[]
   plans: Pick<ReadonlyMap<PmNode, BlockPlan>, 'get'>
   balanced: boolean
+  modernLayout: boolean
   signal: AbortSignal
   /** Output keeps the browser fallback for missing authored images. */
   layoutOnlyImages?: boolean | 'output'
@@ -119,6 +121,7 @@ export function createModelMeasurePreparation({
   geoms,
   plans,
   balanced,
+  modernLayout,
   signal,
   layoutOnlyImages,
   previousDocument,
@@ -188,6 +191,7 @@ export function createModelMeasurePreparation({
     signal.throwIfAborted()
     view.updateState(view.state.reconfigure({ plugins: [...view.state.plugins, ...typography] }))
     commitTypographyWidth(root)
+    syncAnchorBands(root, 1, modernLayout)
   }
   return Object.assign(prepare, { sectionAt: (pos: number) => sectionsByPosition.get(pos) })
 }

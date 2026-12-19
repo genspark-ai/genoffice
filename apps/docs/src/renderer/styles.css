@@ -5971,13 +5971,32 @@ tr:has(> :is(td, th) .page-gap-cell-spacer) {
 }
 
 /* pagination preview: read-only overlay, one fixed-size box per page, content clone clipped via negative margin */
-.pagination-preview {
+.pagination-preview,
+.doc-output-preview {
   position: fixed;
   inset: 0;
   z-index: 60;
   display: flex;
   flex-direction: column;
   background: var(--docs-pv-canvas);
+}
+
+.app:has(> .doc-output-preview) {
+  position: relative;
+}
+
+.doc-output-preview {
+  position: absolute;
+}
+
+.doc-output-preview canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.doc-output-preview canvas[hidden] {
+  display: none;
 }
 
 /* chunked PDF export: each printToPDF flips print<->screen media over the whole
@@ -8381,6 +8400,10 @@ body.docs-run-pic-dragging .doc-run-pic-frame {
    clone it is paginated against (the injected `normal` collapsed them to one line) */
 .ProseMirror [contenteditable='false'] .doc-textbox-stray {
   white-space: pre-wrap;
+}
+
+.doc-protected-floating > :is(.doc-anchor-strut, .doc-textbox-stray) {
+  padding-top: var(--doc-anchor-band-drop, 0px);
 }
 
 .doc-field-pagebreak {
@@ -16668,35 +16691,4 @@ tr > .page-gap-cut {
 }
 .doc-output-progress progress {
   width: 108px;
-}
-.doc-output-preview {
-  width: min(96vw, 1000px);
-  max-height: 92vh;
-  padding: 0;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  color: var(--text);
-  background: var(--surface);
-}
-.doc-output-preview header,
-.doc-output-preview nav {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-.doc-output-preview header {
-  justify-content: space-between;
-  padding: 10px 16px;
-}
-.doc-output-preview-page {
-  display: grid;
-  place-items: start center;
-  overflow: auto;
-  max-height: 80vh;
-  padding: 12px;
-}
-.doc-output-preview-page canvas {
-  background: var(--docs-paper);
-  max-width: 100%;
-  height: auto !important;
 }

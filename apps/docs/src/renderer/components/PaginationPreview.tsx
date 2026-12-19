@@ -107,6 +107,7 @@ import {
   wordArtSvgMarkup,
 } from '../editor/hf-dom'
 import { HeaderFooterArea } from './HeaderFooterArea'
+import { PagePreviewToolbar } from './PagePreviewToolbar'
 
 const twipsToPx = (twips: number) => (twips / 1440) * 96
 
@@ -1864,21 +1865,12 @@ export function PaginationPreview(props: PreviewProps) {
 
   return (
     <div className="pagination-preview">
-      <div className="pv-toolbar">
-        <span className="pv-title">{t('appPaginationPreview')}</span>
-        {slices.length ? (
-          <span className="pv-count">{t('appTotalPagesN', { n: slices.length })}</span>
-        ) : (
-          <progress aria-label={t('appNavPagesPending')} />
-        )}
-        <span className="pv-hint">{t('appPvHint')}</span>
-        <button className="pv-close" data-tip={t('appPvExportTip')} onClick={onExportPdf}>
-          {t('appExportPdf')}
-        </button>
-        <button className="pv-close" disabled={props.closeDisabled} onClick={onClose}>
-          {t('appClose')}
-        </button>
-      </div>
+      <PagePreviewToolbar
+        pages={slices.length}
+        onExport={onExportPdf}
+        onClose={onClose}
+        closeDisabled={props.closeDisabled}
+      />
       <style>{pinCss}</style>
       {splitCss && <style>{splitCss}</style>}
       {hoistWinCss && <style>{hoistWinCss}</style>}

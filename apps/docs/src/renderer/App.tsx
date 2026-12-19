@@ -516,6 +516,7 @@ import { setSelectionAlign } from './editor/direction'
 import {
   editorExtensions,
   findFloatImageAt,
+  floatingPictureAnchorLine,
   runPictureAtEvent,
   resolvedCommentsPluginKey,
   revisionDisplayState,
@@ -3730,7 +3731,7 @@ export function App({
     intent: DocsOutputIntent
     progress: DocsOutputProgress
   } | null>(null)
-  const [pdfPreview, setPdfPreview] = useState<Uint8Array>()
+  const [pdfPreview, setPdfPreview] = useState<{ bytes: Uint8Array; generation: number }>()
   useEffect(() => () => outputRun.current?.abort(), [])
 
   const runOutput = useCallback(
@@ -3811,7 +3812,7 @@ export function App({
         if (intent === 'previewPdf') {
           if (!result.previewPresented) {
             if (!result.preview?.byteLength) throw new Error(t('appPreviewUnavailable'))
-            setPdfPreview(result.preview)
+            setPdfPreview({ bytes: result.preview, generation })
           }
         } else {
           const path = result.path ?? ''
@@ -4853,6 +4854,7 @@ export function App({
           geoms,
           plans: data.plans,
           balanced: doc.parsed.balanceDbcsSpacing === true,
+          modernLayout: (doc.parsed.compatibilityMode ?? 0) >= 15,
           layoutOnlyImages: purpose ? 'output' : false,
           signal,
         })
@@ -5004,6 +5006,14 @@ export function App({
       onLayout: (layout, pages) => {
         const { state } = modelOwner.read()
         if (layout.document !== state.doc) return
+        // The bounded page painter cannot reproduce the companion line of a
+        // side-wrapped picture. Keep native placement for these documents
+        // even when the picture starts on an offscreen page.
+        if (state.doc.content.content.some(floatingPictureAnchorLine)) {
+          performance.mark('open-v2:native:unavailable:side-wrapped-picture-anchor-line')
+          showNativeBody()
+          return
+        }
         if (
           dirtyRef.current &&
           state.doc.content.content.some((node) => node.attrs.fieldDisplay?.kind === 'tocLine')
@@ -5285,6 +5295,11 @@ export function App({
     }
     let lastPassAt = 0
     let lastPassMs = 0
+    const pendingSectionClears = new Set<HTMLElement>()
+    const releaseSectionClears = () => {
+      for (const opener of pendingSectionClears) opener.classList.remove('doc-sect-page-start')
+      pendingSectionClears.clear()
+    }
     let lastBlocks: BlockBox[] = []
     let lastPre: PageSlice[] = []
     let lastOut: SliceOutputs | null = null
@@ -5561,6 +5576,7 @@ export function App({
         }
       } finally {
         lastPassMs = performance.now() - lastPassAt
+        releaseSectionClears()
         // a pass that threw between the add and the pre-setPageGaps remove
         // must not leave the gap widgets hidden
         pmEl()?.classList.remove('measuring-natural')
@@ -5626,16 +5642,40 @@ export function App({
       }
       let obstaclesChanged = false
       const startFullMeasurement = () => {
+        // A section's first measurement must already clear the preceding floats.
+        // The column layout commit takes ownership of these classes afterwards.
+        if (viewMode === 'print' && !readMode && hfSections.length > 1) {
+          for (const part of hfSections.slice(1)) {
+            if (part.startType === 'continuous' || part.startType === 'nextColumn') continue
+            const opener = pm.querySelector<HTMLElement>(
+              `:scope > [data-idx="${part.firstBlockIndex}"]`,
+            )
+            if (opener && !opener.classList.contains('doc-sect-page-start')) {
+              opener.classList.add('doc-sect-page-start')
+              pendingSectionClears.add(opener)
+            }
+          }
+        }
         syncAnchorBands(pm, factor, (doc?.parsed.compatibilityMode ?? 0) >= 15)
-        obstaclesChanged = syncWrapObstacles(
-          pm,
-          factor,
-          editor.view,
-          planOf,
-          obstacleShadow,
-          pageLeads,
-          headerObstaclesOf,
-        )
+        const syncObstacles = () =>
+          syncWrapObstacles(
+            pm,
+            factor,
+            editor.view,
+            planOf,
+            obstacleShadow,
+            pageLeads,
+            headerObstaclesOf,
+          )
+        obstaclesChanged = syncObstacles()
+        // Turning a float into an overlay changes the flow positions of the
+        // following paragraphs. Resolve that dependency before slicing pages.
+        if (obstaclesChanged) {
+          obstacleShadow.diffs.length = 0
+          obstacleShadow.wrappers = 0
+          obstacleShadow.boxes = 0
+          syncObstacles()
+        }
         // natural-flow measuring state: in-paragraph gap widgets force a line break
         // at the PREVIOUS pass's cut, so measuring with them in layout re-confirms
         // that cut even after decoration-only reflows (justify space-shrink) moved
@@ -6713,6 +6753,7 @@ export function App({
         // Read column widths and indents in the same layout as the cuts. Restore
         // the displayed gaps together with their replacements in this commit.
         pm.classList.remove('measuring-natural')
+        releaseSectionClears()
         layoutBatch.commit(tocUpdate)
         if (tocUpdate) carryDocSeen(editor, tocUpdate.before)
         // The commit may replace a TOC NodeView. Apply bookmark displays to
@@ -8443,6 +8484,7 @@ export function App({
       save: () => save(false),
       getStatus: () => status,
       pageLayout: () => pageLayoutRef.current,
+      revealPage: (index: number) => modelSession.current?.pageOverview()?.reveal(index, false),
       exportPdfTo: (path: string) => exportPdf(path),
       exportHtmlTo: (path: string) => exportHtml(path),
       exportMarkdownTo: (path: string) => exportMarkdown(path),
@@ -10096,7 +10138,13 @@ export function App({
       data-comment-popup={commentPopup ?? undefined}
     >
       <ToastHost />
-      {pdfPreview && <PdfOutputPreview bytes={pdfPreview} close={() => setPdfPreview(undefined)} />}
+      {pdfPreview?.generation === currentDocGeneration() && (
+        <PdfOutputPreview
+          bytes={pdfPreview.bytes}
+          close={() => setPdfPreview(undefined)}
+          onExport={() => void runOutput('pdf')}
+        />
+      )}
       {docCss && <style data-doc-css="">{docCss}</style>}
       {presentation.authorStyle && <style data-rev-authors="">{presentation.authorStyle}</style>}
       {presentation.optionsStyle && <style data-rev-options="">{presentation.optionsStyle}</style>}
