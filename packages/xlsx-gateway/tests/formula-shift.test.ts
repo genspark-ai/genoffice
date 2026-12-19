@@ -194,6 +194,13 @@ describe('shiftFormulaRefs at the grid edge', () => {
 })
 
 describe('offsetFormulaRefs', () => {
+  it('shifts unquoted Unicode sheet references on fill, including whole rows and columns', () => {
+    expect(offsetFormulaRefs('=明细!B2', 1, 0)).toBe('=明细!B3')
+    expect(offsetFormulaRefs('=SUM(明细!$B2:C$4,集計!B:D,بيانات!2:4)', 1, 1)).toBe(
+      '=SUM(明细!$B3:D$4,集計!C:E,بيانات!3:5)',
+    )
+  })
+
   it('shifts lowercase cell refs and whole-column spans on fill', () => {
     expect(offsetFormulaRefs('=sum(a1:b2)+sum($b:d)', 0, 1)).toBe('=sum(B1:C2)+sum($B:E)')
   })
@@ -207,6 +214,16 @@ describe('offsetFormulaRefs', () => {
 })
 
 describe('shiftFormulaRefs cross-sheet', () => {
+  it('matches the entire unquoted sheet name when editing rows or columns', () => {
+    const formula = '=明细Data!B2+Data!B2+B2'
+    expect(shiftFormulaRefs(formula, insertRows(2), false, '明细Data').formula).toBe(
+      '=明细Data!B3+Data!B2+B2',
+    )
+    expect(shiftFormulaRefs(formula, insertCols('B'), false, 'Data').formula).toBe(
+      '=明细Data!B2+Data!C2+B2',
+    )
+  })
+
   it('leaves bare refs alone when the formula lives on another sheet', () => {
     const result = shiftFormulaRefs('=A3', insertRows(2, 1), false, SHEET)
     expect(result.formula).toBe('=A3')
@@ -244,6 +261,12 @@ describe('shiftFormulaRefs cross-sheet', () => {
 })
 
 describe('shiftFormulaRefs literals and names', () => {
+  it('keeps cell-like parts of names and table headers intact', () => {
+    expect(offsetFormulaRefs('=税率A1+A1金额+Q1_Total+SUM(销售[Q1])+A1', 1, 0)).toBe(
+      '=税率A1+A1金额+Q1_Total+SUM(销售[Q1])+A2',
+    )
+  })
+
   it('skips refs inside quoted string literals', () => {
     const result = shiftFormulaRefs('="A3"+A3', insertRows(2, 1), true, SHEET)
     expect(result.formula).toBe('="A3"+A4')
