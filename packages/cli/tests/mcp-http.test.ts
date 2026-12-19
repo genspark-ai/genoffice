@@ -153,6 +153,19 @@ describe('genoffice mcp --http', () => {
     expect(again.json().detail.items[0].text).toContain('Remote')
   })
 
+  it('merges a template without an out path and returns the file', async () => {
+    const template = await call('create_docx', { markdown: '# Hello {{name}}' })
+    expect(template.isError).toBe(false)
+
+    const merged = await call('merge', { file: template.json().output_url, data: { name: 'Ada' } })
+    expect(merged.json()).toMatchObject({
+      status: 'ok',
+      output_url: expect.stringMatching(/\.docx$/),
+    })
+    const doc = await call('docs_read', { file: merged.json().output_url, range: '0', full: true })
+    expect(doc.json().detail.items[0].text).toBe('Hello Ada')
+  })
+
   it('reports an unreachable URL as a file error', async () => {
     const r = await call('info', { file: `${handle.url}/files/0123456789abcdef/gone.docx` })
     expect(r.isError).toBe(true)
@@ -249,7 +262,14 @@ describe('remote defaults', () => {
       defaultOut(tools.get('create_pdf')!, created, ctx)
       expect(String(created.out)).toMatch(/\/notes\.pdf$/)
       const kept: Record<string, unknown> = { file: 'a.docx', out: 'b.docx' }
+      for (const extension of ['docx', 'pptx', 'xlsx']) {
+        const args: Record<string, unknown> = { file: `template.${extension}` }
+        defaultOut(tools.get('merge')!, args, ctx)
+        expect(String(args.out)).toMatch(new RegExp(`/out-[0-9a-f]{8}/merged\\.${extension}$`))
+      }
       defaultOut(tools.get('docs_apply')!, kept, ctx)
+      expect(kept.out).toBe('b.docx')
+      defaultOut(tools.get('merge')!, kept, ctx)
       expect(kept.out).toBe('b.docx')
       const inPlace: Record<string, unknown> = { file: 'a.docx' }
       defaultOut(tools.get('docs_apply')!, inPlace, ctx)
