@@ -996,7 +996,9 @@ export function isoDateSerial(value: string): { serial: number; format: string }
   const [y, mo, d, hh, mm, ss] = m
     .slice(1)
     .map((part) => (part === undefined ? undefined : Number(part)))
-  const utc = Date.UTC(y!, mo! - 1, d!, hh ?? 0, mm ?? 0, ss ?? 0)
+  // Keep earlier dates as CSV text. Excel's 1900 date system starts at serial 1.
+  if (y === undefined || y < 1900) return undefined
+  const utc = Date.UTC(y, mo! - 1, d!, hh ?? 0, mm ?? 0, ss ?? 0)
   const date = new Date(utc)
   if (date.getUTCFullYear() !== y || date.getUTCMonth() !== mo! - 1 || date.getUTCDate() !== d) {
     return undefined

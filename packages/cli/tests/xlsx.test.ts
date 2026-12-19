@@ -141,6 +141,20 @@ describe('genoffice create --type xlsx / sheet', () => {
     })
   })
 
+  it('keeps CSV dates before 1900 as text and writes 1900-01-01 as serial 1', async () => {
+    const dir = tempDir()
+    const csv = join(dir, 'history.csv')
+    const out = join(dir, 'history.xlsx')
+    writeFileSync(csv, 'date\n1879-03-14\n1899-12-31\n1899-12-31T23:59:59\n1900-01-01\n')
+    const r = await run(['create', '--type', 'xlsx', '--from', csv, '--out', out])
+    expect(r.code).toBe(0)
+    const sheet = await part(out, 'xl/worksheets/sheet1.xml')
+    expect(sheet).toContain('>1879-03-14</t>')
+    expect(sheet).toContain('>1899-12-31</t>')
+    expect(sheet).toContain('>1899-12-31T23:59:59</t>')
+    expect(sheet).toMatch(/<c r="A5" s="\d+"><v>1<\/v><\/c>/)
+  })
+
   // Excel's 1900 date system counts a phantom 1900-02-29 (serial 60): serials
   // before 1900-03-01 are days since 1899-12-31, after it days since 1899-12-30
   describe('isoDateSerial around the phantom 1900-02-29', () => {
