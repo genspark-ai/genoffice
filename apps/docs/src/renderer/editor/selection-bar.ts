@@ -153,7 +153,14 @@ function select(view: EditorView, sel: Selection): void {
 export function installSelectionBar(editor: Editor): () => void {
   const view = editor.view
   const dom = view.dom as HTMLElement
-  let drag: { band: Band; unit: Unit; anchor: Range } | null = null
+  let drag: {
+    band: Band
+    unit: Unit
+    anchor: Range
+    pane: HTMLElement | null
+    clientY: number
+  } | null = null
+  let frame = 0
 
   const enabled = () => !getActiveSubEditor() && !dom.closest('.page-wrap.hf-editing')
 
@@ -193,28 +200,64 @@ export function installSelectionBar(editor: Editor): () => void {
       view,
       (unit === 'line' && rowSelectionFor(view, range)) || between(view, range.from, range.to),
     )
-    drag = { band, unit, anchor: range }
+    // In the Multiple Pages grid the other slots are display-only clones.
+    const pane = dom.closest('.doc-zoom.multipage')
+      ? null
+      : dom.closest<HTMLElement>('.editor-scroll')
+    drag = { band, unit, anchor: range, pane, clientY: e.clientY }
     window.addEventListener('mousemove', onDragMove, true)
     window.addEventListener('mouseup', onDragEnd, true)
+    window.addEventListener('blur', onDragEnd)
   }
 
-  const onDragMove = (e: MouseEvent) => {
+  // Preventing native selection also disables its autoscroll. Keep probing the
+  // visible edge as new lines scroll under a stationary pointer.
+  const updateDrag = (elapsed = 0) => {
     if (!drag) return
+    const { pane, anchor } = drag
+    let { clientY } = drag
+    if (pane?.clientHeight) {
+      const top = pane.getBoundingClientRect().top + pane.clientTop
+      const bottom = top + pane.clientHeight
+      clientY = Math.max(top + 1, Math.min(bottom - 1, clientY))
+      // Ramp up over the outer 24 px to about 700 px/s, independent of mouse event rate.
+      const edge = Math.min(24, pane.clientHeight / 2)
+      const distance = clientY - Math.max(top + edge, Math.min(bottom - edge, clientY))
+      if (distance && !frame) {
+        if (elapsed) {
+          const before = pane.scrollTop
+          pane.scrollTop += Math.sign(distance) * Math.ceil((Math.abs(distance) * elapsed) / 32)
+          if (pane.scrollTop === before) return
+        }
+        const start = performance.now()
+        frame = requestAnimationFrame(() => {
+          frame = 0
+          updateDrag(Math.min(50, performance.now() - start))
+        })
+      }
+    }
     const root = bandOf(dom) ?? drag.band
-    const y = Math.min(Math.max(e.clientY, root.top), root.bottom)
+    const y = Math.min(Math.max(clientY, root.top), root.bottom)
     const cur = unitRangeAt(view, bandAt(view, root, y), y, drag.unit)
     if (!cur) return
-    const { anchor } = drag
     const sel =
       cur.from >= anchor.from
         ? between(view, anchor.from, Math.max(cur.to, anchor.to))
         : between(view, anchor.to, cur.from)
     if (!sel.eq(view.state.selection)) view.dispatch(view.state.tr.setSelection(sel))
   }
+  const onDragMove = (e: MouseEvent) => {
+    if (!drag || !(e.buttons & 1)) return onDragEnd()
+    drag.clientY = e.clientY
+    updateDrag()
+  }
   const onDragEnd = () => {
+    if (frame) cancelAnimationFrame(frame)
+    frame = 0
     drag = null
     window.removeEventListener('mousemove', onDragMove, true)
     window.removeEventListener('mouseup', onDragEnd, true)
+    window.removeEventListener('blur', onDragEnd)
   }
 
   dom.addEventListener('mousedown', onDown, true)
