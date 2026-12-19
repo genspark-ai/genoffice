@@ -1659,19 +1659,38 @@ button {
 }
 
 /* Print dialog: a boxed top band, the options down the left and a preview of
- * the printed sheets on the right */
+ * the printed sheets on the right. Sized against the mask (the app's visible
+ * area), not 100vh, so it never runs past the bottom of the window; it scrolls
+ * inside while the title and footer stick to the edges. */
+.pdf-print-mask {
+  padding: 12px;
+  overflow: hidden;
+}
+
 .pdf-print-modal {
-  width: min(880px, calc(100vw - 32px));
-  max-height: calc(100vh - 72px);
-  margin-top: 36px;
+  width: min(880px, 100%);
+  max-height: 100%;
+  margin-top: 0;
+  padding: 12px;
+  gap: 8px;
   overflow-y: auto;
+}
+
+.pdf-print-title {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--surface);
+  cursor: move;
+  user-select: none;
+  touch-action: none;
 }
 
 .pdf-print-section {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 10px 12px;
+  gap: 6px;
+  padding: 8px 10px;
   border: 1px solid var(--border);
   border-radius: 10px;
   background: var(--surface-subtle);
@@ -1679,7 +1698,7 @@ button {
 }
 
 .pdf-print-section-title {
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 600;
   color: var(--text);
 }
@@ -1687,7 +1706,7 @@ button {
 .pdf-print-body {
   display: grid;
   grid-template-columns: minmax(0, 1.25fr) minmax(300px, 1fr);
-  gap: 12px;
+  gap: 10px;
   align-items: start;
 }
 
@@ -1701,7 +1720,7 @@ button {
 .pdf-print-fieldset {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 8px;
   min-width: 0;
 }
 
@@ -1719,14 +1738,14 @@ button {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 8px 14px;
+  gap: 6px 10px;
 }
 
 .pdf-print-field {
   display: flex;
   align-items: center;
-  gap: 10px;
-  font-size: 13px;
+  gap: 8px;
+  font-size: 12px;
   color: var(--text);
 }
 
@@ -1834,8 +1853,8 @@ button {
 .pdf-print-inline {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  font-size: 13px;
+  gap: 5px;
+  font-size: 12px;
   color: var(--text);
 }
 
@@ -1851,23 +1870,23 @@ button {
 .pdf-print-options {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 6px;
 }
 
 .pdf-print-checks {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px 16px;
+  gap: 6px 12px;
 }
 
 .pdf-print-number {
   flex: none;
-  width: 64px;
+  width: 60px;
 }
 
 .pdf-print-unit {
   color: var(--text-secondary);
-  font-size: 12px;
+  font-size: 11px;
 }
 
 /* Size / Poster / Multiple / Booklet: four equal buttons, the chosen one pressed */
@@ -1878,12 +1897,12 @@ button {
 }
 
 .pdf-print-mode {
-  height: 32px;
+  height: 28px;
   border: 1px solid var(--border-strong);
   border-radius: 6px;
   background: var(--surface);
   color: var(--text);
-  font-size: 13px;
+  font-size: 12px;
   cursor: pointer;
 }
 
@@ -1901,12 +1920,12 @@ button {
   align-self: flex-start;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
   padding: 0;
   border: none;
   background: none;
   color: var(--text);
-  font-size: 13px;
+  font-size: 12px;
   cursor: pointer;
 }
 
@@ -1929,13 +1948,13 @@ button {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 10px;
-  min-height: 430px;
+  gap: 8px;
+  min-height: 360px;
 }
 
 .pdf-print-preview-size,
 .pdf-print-preview-count {
-  font-size: 13px;
+  font-size: 12px;
   color: var(--text);
 }
 
@@ -1945,7 +1964,7 @@ button {
   justify-content: center;
   width: 300px;
   max-width: 100%;
-  height: 320px;
+  height: 280px;
 }
 
 .pdf-print-preview-sheet {
@@ -1971,8 +1990,41 @@ button {
 }
 
 .pdf-print-preview-none {
-  font-size: 13px;
+  font-size: 12px;
   color: var(--text-secondary);
+}
+
+/* Print dialog reuses the shared modal chrome one step smaller */
+.pdf-print-modal .pdf-modal-title {
+  font-size: 12px;
+}
+
+.pdf-print-modal .pdf-modal-hint {
+  font-size: 11px;
+}
+
+.pdf-print-modal .pdf-modal-check {
+  gap: 5px;
+  font-size: 12px;
+}
+
+.pdf-print-modal .pdf-modal-input {
+  height: 26px;
+  font-size: 12px;
+}
+
+.pdf-print-modal .pdf-modal-btn {
+  height: 28px;
+  padding: 0 12px;
+  font-size: 12px;
+}
+
+.pdf-print-modal .pdf-modal-actions {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  gap: 6px;
+  background: var(--surface);
 }
 
 /* N-up option buttons fill the row instead of hugging the right edge */
