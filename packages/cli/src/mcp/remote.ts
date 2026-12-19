@@ -45,6 +45,10 @@ export function defaultOut(
     args.out = join(ctx.scratchDir, `render-${id}`)
     return
   }
+  if (tool.command === 'merge' && typeof args.file === 'string') {
+    args.out = join(ctx.scratchDir, `out-${id}`, `merged${extname(args.file)}`)
+    return
+  }
   if (tool.command !== 'create') return
   const type = tool.fixed?.[tool.fixed.indexOf('--type') + 1] ?? 'docx'
   const from = typeof args.from === 'string' ? basename(args.from, extname(args.from)) : ''
