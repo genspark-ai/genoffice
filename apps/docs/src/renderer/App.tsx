@@ -4855,7 +4855,7 @@ export function App({
           plans: data.plans,
           balanced: doc.parsed.balanceDbcsSpacing === true,
           modernLayout: (doc.parsed.compatibilityMode ?? 0) >= 15,
-          layoutOnlyImages: purpose ? 'output' : false,
+          imageMode: purpose ? 'output' : 'layout',
           signal,
         })
         return { ...data, signal, prepare, window }

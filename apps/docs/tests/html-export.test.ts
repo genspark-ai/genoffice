@@ -85,7 +85,11 @@ describe('buildStandaloneHtml', () => {
             // jsdom does not fetch images. Complete one failed request before
             // capture and deliver the other error while export is waiting.
             Object.defineProperty(images[0], 'complete', { value: true })
-            const ready = waitForMeasurementResources(view.dom, signal, purpose ? 'output' : false)
+            const ready = waitForMeasurementResources(
+              view.dom,
+              signal,
+              purpose ? 'output' : 'layout',
+            )
             images[1].dispatchEvent(new Event('error'))
             await ready
           },

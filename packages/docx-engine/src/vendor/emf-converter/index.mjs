@@ -5955,9 +5955,12 @@ async function convertWmfToDataUrl(buffer, options, recursionDepth = 0) {
       emfLog("convertWmfToDataUrl: invalid dimensions \u2014 returning null");
       return null;
     }
+    // Placeable bounds are logical units. Keep them for replay and size the
+    // raster in CSS pixels before applying the requested device scale.
+    const cssPixelsPerUnit = 96 / header.unitsPerInch;
     const setup = createCanvas(
-      logicalW,
-      logicalH,
+      logicalW * cssPixelsPerUnit,
+      logicalH * cssPixelsPerUnit,
       effectiveMaxWidth,
       effectiveMaxHeight,
       dpiScale,

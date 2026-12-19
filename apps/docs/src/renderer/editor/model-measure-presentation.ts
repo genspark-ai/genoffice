@@ -29,7 +29,7 @@ interface PreparationOptions {
   modernLayout: boolean
   signal: AbortSignal
   /** Output keeps the browser fallback for missing authored images. */
-  layoutOnlyImages?: boolean | 'output'
+  imageMode?: 'layout' | 'output'
   previousDocument?: PmNode
 }
 
@@ -79,12 +79,11 @@ function waitForSizedImage(img: HTMLImageElement, signal: AbortSignal, allowBrok
 export async function waitForMeasurementResources(
   root: HTMLElement,
   signal: AbortSignal,
-  layoutOnlyImages: PreparationOptions['layoutOnlyImages'] = false,
+  imageMode: PreparationOptions['imageMode'] = 'layout',
 ) {
   signal.throwIfAborted()
   const listeners = new AbortController()
-  const sizing =
-    layoutOnlyImages === true && root.isConnected && root.matches('.ProseMirror.measuring-natural')
+  const sizing = root.isConnected && root.matches('.ProseMirror.measuring-natural')
   let onAbort: () => void
   const canceled = new Promise<never>((_resolve, reject) => {
     onAbort = () => reject(signal.reason)
@@ -94,10 +93,12 @@ export async function waitForMeasurementResources(
     const images = Array.from(root.querySelectorAll<HTMLImageElement>('img[src],img[srcset]'))
       .filter((img) => img.getAttribute('src') || img.getAttribute('srcset'))
       .map((img) => {
-        if (layoutOnlyImages === 'output') {
+        if (imageMode === 'output') {
           if (img.loading === 'lazy') img.loading = 'eager'
           return waitForSizedImage(img, listeners.signal, true)
         }
+        // Fixed-size layout only needs the image's load state. Rendering
+        // decodes the bitmap separately when the picture is displayed.
         return sizing && hasFixedImageSize(img)
           ? waitForSizedImage(img, listeners.signal, false)
           : img.decode()
@@ -123,7 +124,7 @@ export function createModelMeasurePreparation({
   balanced,
   modernLayout,
   signal,
-  layoutOnlyImages,
+  imageMode,
   previousDocument,
 }: PreparationOptions) {
   const column = columnLayoutKey.get(source)
@@ -187,7 +188,7 @@ export function createModelMeasurePreparation({
       setColumnLayout(view, [...specs.values()])
     }
     if (rowFills) applyModelRowFills(mounted, rowFills)
-    await waitForMeasurementResources(root, signal, layoutOnlyImages)
+    await waitForMeasurementResources(root, signal, imageMode)
     signal.throwIfAborted()
     view.updateState(view.state.reconfigure({ plugins: [...view.state.plugins, ...typography] }))
     commitTypographyWidth(root)

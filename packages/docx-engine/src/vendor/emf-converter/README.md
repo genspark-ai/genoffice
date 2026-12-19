@@ -27,6 +27,8 @@ Local modifications to `index.mjs` (2026-08, GenOffice):
   added the 6-byte header on top and never matched)
 - WMF without a placeable header derives logical bounds from the leading
   SETWINDOWORG/SETWINDOWEXT records instead of assuming 800×600
+- Placeable WMF raster sizes use the header's units per inch to convert the
+  logical bounds to CSS pixels before applying the device scale
 - EMR_ALPHABLEND implemented (Word 2007-era OLE icon previews draw the icon
   bitmap with it): 32bpp DIB decoded with its real alpha channel (AC_SRC_ALPHA
   premultiplied colors un-premultiplied), SrcConstantAlpha applied via

@@ -42,7 +42,7 @@ function image() {
 it('awaits pending sized resources and accepts a previously loaded bitmap without decoding', async () => {
   const { img, decode } = image()
   const listen = vi.spyOn(img, 'addEventListener')
-  const ready = waitForMeasurementResources(root, new AbortController().signal, true)
+  const ready = waitForMeasurementResources(root, new AbortController().signal)
   const listeners = (listen.mock.calls[0][2] as AddEventListenerOptions).signal!
   const completed = vi.fn()
   void ready.then(completed)
@@ -53,12 +53,21 @@ it('awaits pending sized resources and accepts a previously loaded bitmap withou
   img.dispatchEvent(new Event('load'))
   await ready
   expect(listeners.aborted).toBe(true)
-  await waitForMeasurementResources(root, new AbortController().signal, true)
+  await waitForMeasurementResources(root, new AbortController().signal)
+  expect(decode).not.toHaveBeenCalled()
+})
+
+it('measures a loaded fixed-size image whose pixel decode can fail', async () => {
+  const { img, decode } = image()
+  Object.defineProperty(img, 'complete', { value: true })
+  decode.mockRejectedValue(new DOMException('Pixel decode failed', 'EncodingError'))
+  await expect(
+    waitForMeasurementResources(root, new AbortController().signal),
+  ).resolves.toBeUndefined()
   expect(decode).not.toHaveBeenCalled()
 })
 
 it.each([
-  'foreground',
   'detached',
   'visible',
   'lazy',
@@ -77,7 +86,7 @@ it.each([
   if (kind === 'cascade-auto') computed.mockReturnValueOnce({ unit: '', value: 0 })
   if (kind === 'cascade-zero') computed.mockReturnValueOnce({ unit: 'px', value: 0 })
   if (kind === 'no-typed-css') Object.defineProperty(img, 'computedStyleMap', { value: undefined })
-  await waitForMeasurementResources(root, new AbortController().signal, kind !== 'foreground')
+  await waitForMeasurementResources(root, new AbortController().signal)
   expect(decode).toHaveBeenCalledOnce()
 })
 
@@ -90,7 +99,7 @@ it.each(['error', 'broken', 'abort'])(
     if (kind === 'broken')
       Object.defineProperties(img, { complete: { value: true }, naturalWidth: { value: 0 } })
     const run = new AbortController()
-    const ready = waitForMeasurementResources(root, run.signal, true)
+    const ready = waitForMeasurementResources(root, run.signal)
     if (kind === 'error') img.dispatchEvent(new Event('error'))
     if (kind === 'abort') run.abort()
     await expect(ready).rejects.toHaveProperty(

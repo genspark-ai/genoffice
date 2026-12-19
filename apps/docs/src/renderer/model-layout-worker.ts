@@ -314,7 +314,6 @@ export function runModelLayoutPort(port: MessagePort, disposed: () => void) {
           plans,
           balanced: environment.balanceDbcsSpacing === true,
           modernLayout: (environment.compatibilityMode ?? 0) >= 15,
-          layoutOnlyImages: true,
           previousDocument: tablePrefix ? undefined : baseDoc,
           signal,
         }),

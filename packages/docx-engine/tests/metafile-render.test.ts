@@ -171,9 +171,9 @@ describe('WMF DIB blts (ole-icon.wmf)', () => {
     reset()
     const result = await convertWmfToDataUrl(loadFixture('ole-icon.wmf'), { dpiScale: 2 })
     expect(result).toMatch(/^data:image\/png;base64,/)
-    // placeable bounds 90×50 at dpiScale 2
-    expect(canvases[0]?.width).toBe(180)
-    expect(canvases[0]?.height).toBe(100)
+    // The 90×50 placeable bounds are expressed in 95 units per inch.
+    expect(canvases[0]?.width).toBe(182)
+    expect(canvases[0]?.height).toBe(101)
     const draws = calls.filter((c) => c.method === 'drawImage')
     expect(draws).toHaveLength(2)
     for (const draw of draws) {
@@ -181,11 +181,11 @@ describe('WMF DIB blts (ole-icon.wmf)', () => {
       expect(draw.args).toHaveLength(9)
       const [, sx, sy, sw, sh, dx, dy, dw, dh] = draw.args as [unknown, ...number[]]
       expect([sx, sy, sw, sh]).toEqual([0, 0, 32, 32])
-      // dest (29,0,32,32) logical → ×2 device
-      expect(dx).toBeCloseTo(58)
+      // The bitmap stays at its authored destination inside the resized canvas.
+      expect(dx).toBeCloseTo(58.64)
       expect(dy).toBeCloseTo(0)
-      expect(dw).toBeCloseTo(64)
-      expect(dh).toBeCloseTo(64)
+      expect(dw).toBeCloseTo(64.71)
+      expect(dh).toBeCloseTo(64.64)
     }
     const gcos = calls
       .filter((c) => c.method === 'set:globalCompositeOperation')
@@ -336,10 +336,13 @@ describe('WMF TA_UPDATECP text (MathType OLE previews)', () => {
     expect(runs[0]!.args[2]).toBeCloseTo(0)
   })
 
-  it('the MathType repro replays every run at its own position', async () => {
+  it('renders the MathType preview at its physical size with each run in its own position', async () => {
     reset()
     const result = await convertWmfToDataUrl(loadFixture('mathtype-equation.wmf'), { dpiScale: 2 })
     expect(result).toMatch(/^data:image\/png;base64,/)
+    // The placeable header describes a 0.6803 × 0.4304 inch equation.
+    expect(canvases[0]?.width).toBe(131)
+    expect(canvases[0]?.height).toBe(83)
     const runs = calls.filter((c) => c.method === 'fillText')
     // ρ_L = L_total / A: six text runs plus the fraction line record
     expect(runs.length).toBeGreaterThanOrEqual(6)
@@ -1069,7 +1072,7 @@ describe('gzipped metafiles (.emz/.wmz)', () => {
     const gz = gzipSync(Buffer.from(loadFixture('ole-icon.wmf')))
     const result = await metafileToDataUrl(new Uint8Array(gz), 'image/x-wmz')
     expect(result).toMatch(/^data:image\/png;base64,/)
-    expect(canvases[0]?.width).toBe(180)
+    expect(canvases[0]?.width).toBe(182)
   })
 
   it('gunzips gzip-compressed bytes even under a plain emf/wmf mime', async () => {
