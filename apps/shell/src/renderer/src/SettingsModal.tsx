@@ -2767,6 +2767,7 @@ export function SettingsModal({
 /** Friendly label per declared protocol; the wire ids stay the stored value. */
 const PROTOCOL_LABEL_KEYS: Record<AiCustomProtocol, StringKey> = {
   'openai-compatible': 'setAiApiOpenai',
+  'openai-responses': 'setAiApiResponses',
   anthropic: 'setAiApiAnthropic',
   gemini: 'setAiApiGemini',
 }

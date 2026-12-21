@@ -54,11 +54,12 @@ export interface AiProviderConfig {
 }
 
 /**
- * Wire protocols a user-hosted endpoint can speak. The three the package
- * already implements, so a self-hosted gateway that ships an Anthropic- or
- * Gemini-shaped route becomes reachable without any code change.
+ * Wire protocols a user-hosted endpoint can speak. Each one the package
+ * already implements, so a self-hosted gateway that ships an OpenAI
+ * Responses-, Anthropic- or Gemini-shaped route becomes reachable without
+ * any code change.
  */
-export type AiCustomProtocol = 'openai-compatible' | 'anthropic' | 'gemini'
+export type AiCustomProtocol = 'openai-compatible' | 'openai-responses' | 'anthropic' | 'gemini'
 
 /**
  * Vendor quirks an endpoint can declare instead of leaving the built-in

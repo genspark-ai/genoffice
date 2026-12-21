@@ -37,6 +37,9 @@ import type {
  *   versioned root. A bare host gets the documented `/v1beta`; a host with
  *   any path (a gateway mounted at `/v1`, `/api/google/v1beta`, …) is used
  *   as stored.
+ * - `openai-responses`: shares the openai-compatible contract — the protocol
+ *   appends `responses` to the stored base, so a pasted `https://…/v1` is
+ *   already the address it needs.
  *
  * The model-list probe composes its route from the same function, so the
  * settings pane can never ask a different address than the one a chat turn
@@ -57,6 +60,7 @@ export function customProtocolBaseUrl(protocol: AiCustomProtocol, raw: string): 
 /** The protocols a user-hosted endpoint may declare, in picker order. */
 export const AI_CUSTOM_PROTOCOLS: readonly AiCustomProtocol[] = [
   'openai-compatible',
+  'openai-responses',
   'anthropic',
   'gemini',
 ] as const

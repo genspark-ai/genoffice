@@ -150,6 +150,18 @@ describe('custom adapter protocol dispatch', () => {
     expect(bare.baseUrl).toBe('https://gw.example.com/v1beta')
   })
 
+  it('routes an OpenAI Responses gateway on the stored base URL', () => {
+    const e = AI_PROVIDER_ADAPTERS.custom.resolveEndpoint(
+      config({ profile: { api: 'openai-responses' } }),
+    )
+    expect(e.protocol).toBe('openai-responses')
+    expect(e.baseUrl).toBe('https://gw.example.com/v1')
+    const bare = AI_PROVIDER_ADAPTERS.custom.resolveEndpoint(
+      config({ baseUrl: 'https://gw.example.com', profile: { api: 'openai-responses' } }),
+    )
+    expect(bare.baseUrl).toBe('https://gw.example.com/')
+  })
+
   it('keeps the historic exact contract when no profile is stored', () => {
     expect(AI_PROVIDER_ADAPTERS.custom.resolveEndpoint(config())).toEqual({
       protocol: 'openai-compatible',
@@ -183,6 +195,7 @@ describe('custom adapter protocol dispatch', () => {
       ['gemini', 'https://gw.example.com'],
       ['gemini', 'https://gw.example.com/v1beta'],
       ['openai-compatible', 'https://gw.example.com/v1'],
+      ['openai-responses', 'https://gw.example.com/v1'],
     ] as const) {
       const endpoint = AI_PROVIDER_ADAPTERS.custom.resolveEndpoint(
         config({ baseUrl: stored, profile: { api } }),

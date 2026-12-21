@@ -69,6 +69,15 @@ describe('Sheets AI settings IPC profiles', () => {
     expect(parsed.customEndpoints?.[0]?.probedProfiles).toEqual(profile.probedProfiles)
   })
 
+  it('accepts the OpenAI Responses protocol on custom endpoints', () => {
+    const settings = settingsWithProfile()
+    settings.providers.custom!.profile = { ...profile, api: 'openai-responses' }
+    settings.customEndpoints![0] = { ...settings.customEndpoints![0]!, api: 'openai-responses' }
+    const parsed = aiSettingsInputSchema.parse(settings)
+    expect(parsed.providers.custom?.profile?.api).toBe('openai-responses')
+    expect(parsed.customEndpoints?.[0]?.api).toBe('openai-responses')
+  })
+
   it('keeps legacy settings without a profile unchanged', () => {
     const settings = defaultAiSettings()
     expect(aiSettingsInputSchema.parse(settings)).toEqual(settings)

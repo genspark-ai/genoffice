@@ -3196,7 +3196,7 @@ const aiCustomModelProfileSchema = z
 // legality and profile size bounds, just like the other apps' settings gate.
 const aiCustomProfileSchema = z
   .object({
-    api: z.enum(['openai-compatible', 'anthropic', 'gemini']).optional(),
+    api: z.enum(['openai-compatible', 'openai-responses', 'anthropic', 'gemini']).optional(),
     apiKeyEnv: z.string().optional(),
     headers: z.record(z.string(), z.string()).optional(),
     idleTimeoutMs: z.number().int().positive().optional(),

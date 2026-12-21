@@ -1,8 +1,8 @@
 // Live model list for the `custom` provider — a user-hosted endpoint (OMLX,
 // Ollama, LM Studio, vLLM, OpenRouter…) — over the listing route its declared
-// protocol speaks: `GET {baseUrl}/models` for OpenAI-compatible servers,
-// `GET {baseUrl}/v1/models` for Anthropic-shaped gateways, `GET
-// {baseUrl}/models` with the Google header for Gemini-shaped ones. A server
+// protocol speaks: `GET {baseUrl}/models` for OpenAI-compatible and OpenAI
+// Responses servers, `GET {baseUrl}/v1/models` for Anthropic-shaped gateways,
+// `GET {baseUrl}/models` with the Google header for Gemini-shaped ones. A server
 // that answers the wrong probe simply yields the empty catalogue, so the
 // protocol-aware form degrades to the old behavior rather than breaking.
 // `codex` gets the same list from its app-server's `model/list`; the settings
@@ -12,7 +12,7 @@
 // failure, which is right for a chat turn and wrong for a background probe of a
 // local server that is very often simply not running. The user agent it would
 // have added is still set, since gateways reject a bare `node`.
-import { customProtocolBaseUrl } from './custom-profile'
+import { AI_CUSTOM_PROTOCOLS, customProtocolBaseUrl } from './custom-profile'
 import type { AiCustomModelProfile, AiCustomProtocol, CodexModelCatalog } from './types'
 import { withUserAgent } from './fetch'
 import { endpointUrl, readCappedResponseText } from './protocols/shared'
@@ -226,8 +226,8 @@ export async function listCustomModels(
 export function listCustomModelsForIpc(input: unknown): Promise<CodexModelCatalog> {
   const raw = (input ?? {}) as { baseUrl?: unknown; apiKey?: unknown; api?: unknown }
   const api =
-    raw.api === 'anthropic' || raw.api === 'gemini' || raw.api === 'openai-compatible'
-      ? raw.api
+    typeof raw.api === 'string' && (AI_CUSTOM_PROTOCOLS as readonly string[]).includes(raw.api)
+      ? (raw.api as AiCustomProtocol)
       : undefined
   return listCustomModels(
     typeof raw.baseUrl === 'string' ? raw.baseUrl : '',

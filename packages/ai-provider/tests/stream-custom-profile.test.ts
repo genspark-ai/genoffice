@@ -87,6 +87,29 @@ describe('streamForProvider: custom endpoint protocol dispatch', () => {
     )
   })
 
+  it('speaks the OpenAI Responses route when declared', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(sse(['data: [DONE]']))
+    vi.stubGlobal('fetch', fetchMock)
+    const { cb } = collector()
+    await streamForProvider(
+      'custom',
+      { ...BASE, profile: { api: 'openai-responses' } },
+      'sys',
+      [],
+      [],
+      100,
+      cb,
+    ).catch(() => {})
+    expect(fetchMock).toHaveBeenCalledWith('https://gw.example.com/v1/responses', expect.anything())
+    const body = JSON.parse(fetchMock.mock.calls[0]![1].body as string)
+    expect(body).toMatchObject({
+      model: 'step-3.7-flash',
+      instructions: 'sys',
+      max_output_tokens: 100,
+      stream: true,
+    })
+  })
+
   it('sends declared headers on the wire', async () => {
     const fetchMock = vi.fn().mockResolvedValue(sse(['data: [DONE]']))
     vi.stubGlobal('fetch', fetchMock)
@@ -202,6 +225,28 @@ describe('chatForProvider: custom endpoint protocol dispatch', () => {
       'https://gw.example.com/v1/messages',
       expect.objectContaining({ headers: expect.objectContaining({ 'x-api-key': 'k' }) }),
     )
+  })
+
+  it('uses the OpenAI Responses route for the one-shot test path', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      jsonResponse({
+        output: [{ type: 'message', content: [{ type: 'output_text', text: 'OK' }] }],
+      }),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+    const r = await chatForProvider(
+      'custom',
+      { ...BASE, profile: { api: 'openai-responses' } },
+      'sys',
+      'ping',
+    )
+    expect(r).toEqual({ ok: true, content: 'OK' })
+    expect(fetchMock).toHaveBeenCalledWith(
+      'https://gw.example.com/v1/responses',
+      expect.objectContaining({ headers: expect.objectContaining({ Authorization: 'Bearer k' }) }),
+    )
+    const body = JSON.parse(fetchMock.mock.calls[0]![1].body as string)
+    expect(body).toMatchObject({ model: 'step-3.7-flash', instructions: 'sys', stream: false })
   })
 
   it('reports a missing Base URL as a failed reply, not a rejection', async () => {
