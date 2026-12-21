@@ -49,6 +49,7 @@
     "@genoffice/i18n": "*",
     "@genoffice/pptx-render": "*",
     "@genoffice/agent-core": "*",
-    "@genoffice/ai-provider": "*"
+    "@genoffice/ai-provider": "*",
+    "katex": "^0.18.2"
   }
 }
