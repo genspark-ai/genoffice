@@ -576,6 +576,8 @@ export interface TextEditValidation {
   /** Base fill color of the matched run (its first object in reading order), for
       display while editing — a uniformly colored run has no colorRuns to seed from */
   baseColor?: [number, number, number]
+  /** New chars no kept face has glyphs for, and the family the save draws them in */
+  substitute?: { chars: string; face: string }
   /** The matched run draws nothing (render mode 3): the OCR bake layer's
       invisible form. The reveal toggle follows the data, so a scan that was
       recognized, saved and reopened still offers it. */

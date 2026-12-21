@@ -42,9 +42,17 @@ file:
 - `@font-face` is allowed with installed fonts (`local(...)`) or a font
   embedded as a `data:` URL;
 - a theme loads nothing: `@import` is removed, and a property whose value uses
-  a URL other than a `data:` URL (`url(...)`, `image-set(...)`) is dropped.
-  Use fonts installed on the computer, by name, and embed small pictures as
-  `data:` URLs.
+  a URL other than a `data:` URL (`url(...)`, `image-set(...)`) is dropped,
+  also when the URL is in a `var()` fallback. Use fonts installed on the
+  computer, by name, and embed small pictures as `data:` URLs;
+- a property is also dropped when its value cannot be read as plainly free of
+  URLs: a backslash escape outside a quoted string (`"\201C"` inside quotes is
+  fine), a closing bracket or a comment with no space before the next word
+  (`var(--a)var(--b)`; write `var(--a) var(--b)`), or `attr()` in any form
+  other than `attr(name)`;
+- custom properties and `var()` work as usual, in shorthands too
+  (`border: 1px solid var(--line)`); `@property`, `@layer`, `@container` and
+  other at-rules not listed above are removed.
 
 ## What a theme can target
 

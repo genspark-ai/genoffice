@@ -1,4 +1,5 @@
 import { FileBadge } from './file-badge'
+import { VoiceTabButton } from './voice/shell-entry'
 import { useEffect, useRef, useState } from 'react'
 import type { CSSProperties, PointerEvent as ReactPointerEvent, ReactElement } from 'react'
 import type { TabsApi, TabSummary } from '../../shared/tabs-api'
@@ -652,6 +653,7 @@ export function TabBar() {
         </button>
       </div>
       <div className="tab-bar-drag-gutter" />
+      <VoiceTabButton />
       <button
         className="tab-overflow-btn"
         title={t('tabList')}

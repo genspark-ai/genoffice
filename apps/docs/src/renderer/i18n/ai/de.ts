@@ -113,9 +113,10 @@ export const de = {
     'Änderungsnachverfolgung aus: KI-Änderungen werden sofort übernommen (Zurücksetzen unter der Antwort weiterhin möglich)',
   aiRevisionBarTitle: 'Änderungen',
   aiRevisionCount: '{count} ausstehende Änderungen',
+  aiRevisionKindReplace: 'Ersetzt',
+  aiRevisionKindInsert: 'Eingefügt',
   aiRevisionRejectAll: 'Alle ablehnen',
   aiRevisionAcceptAll: 'Alle annehmen',
-  aiRevisionPara: 'Absatz {n}',
   aiTurnLimit:
     '(Limit für Toolaufrufe in dieser Anfrage erreicht; die obige Antwort basiert auf den bisher abgeschlossenen Schritten und ist möglicherweise unvollständig.)',
   aiStopped: '(Gestoppt)',

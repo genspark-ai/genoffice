@@ -33,6 +33,7 @@ import {
   updateVisualAdd,
 } from './edit-journal'
 import { readNamedChartColumns } from './chart-column-read'
+import { type ChartGridValue, readSettledChartGrid } from './chart-sync-pending'
 import { t } from './i18n/locale'
 import { filePivotAtSelection, type PivotActionContext } from './pivot-actions'
 import {
@@ -49,6 +50,7 @@ import {
   absRangeRef,
   pushVisualUndo,
   queueVisualInstall,
+  readChartGrid,
   readChartGridValues,
 } from './univer-sync'
 import type { LazyWorkbookState, UniverRuntime } from './univer-state'
@@ -89,6 +91,20 @@ function queueCtxVisualInstall(ctx: VisualActionContext, runtime: UniverRuntime)
     ctx.chartVectorRef,
     ctx.shapeEditRef,
   )
+}
+
+/// What an AI chart op reads: the batch that adds or edits the chart may have
+/// written formulas into its range a moment ago. Streamed workbooks keep
+/// formula results out of the grid, so there is nothing to wait for there.
+function readChartValuesOnceComputed(
+  state: LazyWorkbookState,
+  runtime: UniverRuntime,
+  sheetId: string,
+  range: string,
+): Promise<ChartGridValue[][]> {
+  return state.formulaMode
+    ? readSettledChartGrid(() => readChartGrid(state, runtime, sheetId, range))
+    : readChartGridValues(state, runtime, sheetId, range)
 }
 
 function pushVisualAddUndo(
@@ -509,7 +525,7 @@ export async function buildAiChartEdit(
     const vector = async (
       range: string,
     ): Promise<(string | number | boolean | null | undefined)[]> =>
-      (await readChartGridValues(state, runtime, sheetId, range)).flat()
+      (await readChartValuesOnceComputed(state, runtime, sheetId, range)).flat()
     series.push({
       index: entry.index,
       ...(entry.name === undefined ? {} : { name: entry.name }),
@@ -659,11 +675,11 @@ export async function insertAiChartVisual(
   const workbook = runtime.univerAPI.getActiveWorkbook()
   const target = workbook?.getSheetBySheetId(op.sheetId)
   if (!workbook || !target) throw new Error(`Unknown sheet: ${op.sheetId}`)
+  const readRange = (range: string): Promise<ChartGridValue[][]> =>
+    readChartValuesOnceComputed(state, runtime, op.sheetId, range)
   const values = op.columns
-    ? await readNamedChartColumns(parseRange(op.dataRange), op.columns, (range) =>
-        readChartGridValues(state, runtime, op.sheetId, range),
-      )
-    : await readChartGridValues(state, runtime, op.sheetId, op.dataRange)
+    ? await readNamedChartColumns(parseRange(op.dataRange), op.columns, readRange)
+    : await readRange(op.dataRange)
   const visual: WorkbookVisualObject = buildChartVisual({
     id: `added-chart-${Date.now().toString(36)}-${state.editJournal.visualAdds.length + 1}`,
     sheetId: op.sheetId,

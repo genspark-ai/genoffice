@@ -128,3 +128,19 @@ export function formulaResultSyncBounds(
   const bounds = boundsOf(event.params?.cellValue)
   return bounds ? { sheetId, bounds } : null
 }
+
+export const PENDING_FORMULA_WAIT_MS = 3_000
+
+/// A formula written a moment ago has no result yet: read again until it has
+/// one, so a chart added in the same batch does not find its column empty.
+export async function readSettledChartGrid(
+  read: () => Promise<StreamedChartGrid>,
+  waitMs = PENDING_FORMULA_WAIT_MS,
+): Promise<ChartGridValue[][]> {
+  const deadline = Date.now() + waitMs
+  for (;;) {
+    const grid = await read()
+    if (!grid.pendingFormula || Date.now() >= deadline) return grid.values
+    await new Promise((resolve) => setTimeout(resolve, 25))
+  }
+}

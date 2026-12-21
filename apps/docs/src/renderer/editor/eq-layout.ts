@@ -1,8 +1,15 @@
 import type { Editor } from '@tiptap/core'
 import type { Mark, Schema } from '@tiptap/pm/model'
 import { NodeSelection, type EditorState } from '@tiptap/pm/state'
-import type { EncloseStyle } from '@genoffice/docx-engine'
+import { eqLayoutOf, type EncloseStyle } from '@genoffice/docx-engine'
 import { fontFamilyMarkAttrs } from '../font-list'
+import {
+  childElementsOnly,
+  hasWordAttributesOnly,
+  holdsOnly,
+  pastedWordElements,
+  wordNames,
+} from './pasted-values'
 
 export type EqLayoutKind = 'enclose' | 'combine'
 
@@ -15,6 +22,38 @@ export function eqLayoutText(attrs: { kind?: unknown; a?: unknown; b?: unknown }
   return attrs.kind === 'combine'
     ? `${String(attrs.a ?? '')}${String(attrs.b ?? '')}`
     : String(attrs.b ?? '')
+}
+
+const isBare = (el: Element): boolean => hasWordAttributesOnly(el) && el.childNodes.length === 0
+
+/** what a run's properties can be, each an empty element */
+const RUN_PROPERTIES = {
+  'w:rPr': wordNames(
+    'rStyle rFonts b bCs i iCs caps smallCaps strike dstrike outline shadow emboss imprint noProof snapToGrid vanish webHidden color spacing w kern position sz szCs highlight u effect bdr shd fitText vertAlign rtl cs em lang eastAsianLayout specVanish',
+  ),
+}
+
+function isFieldRunPart(part: Element): boolean {
+  if (part.nodeName === 'w:instrText' || part.nodeName === 'w:t')
+    return hasWordAttributesOnly(part, 'xml:space') && !part.firstElementChild
+  if (part.nodeName === 'w:rPr') return holdsOnly(part, RUN_PROPERTIES)
+  return part.nodeName === 'w:fldChar' && isBare(part)
+}
+
+/** a pasted field's XML is saved as it is, so only plain runs of this one field pass; '' has the save write a new one */
+export function pastedEqFieldXml(xml: string): string {
+  const runs = pastedWordElements(xml)
+  const plain =
+    !!runs?.length &&
+    runs.every(
+      (run) =>
+        run.nodeName === 'w:r' &&
+        hasWordAttributesOnly(run) &&
+        !!childElementsOnly(run)?.every(isFieldRunPart),
+    )
+  if (!plain) return ''
+  const code = runs.flatMap((run) => Array.from(run.getElementsByTagName('w:instrText')))
+  return eqLayoutOf(code.map((el) => el.textContent ?? '').join('')) ? xml : ''
 }
 
 const MARK_CLASSES: Record<string, string> = {

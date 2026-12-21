@@ -41,6 +41,7 @@ import {
   addTokenUsage,
   createFileNav,
   Markdown,
+  useAiStreamScroll,
   useChatRunQueue,
   type AiScopeQuoteData,
   type AiTokenUsageView,
@@ -601,17 +602,8 @@ export function AiPanel({
       })
   }, [filePath])
 
-  useEffect(() => {
-    if (stickToBottomRef.current) {
-      chatRef.current?.scrollTo({ top: chatRef.current.scrollHeight })
-    }
-  }, [chat, busy])
-
-  const onChatScroll = (): void => {
-    const el = chatRef.current
-    if (!el) return
-    stickToBottomRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 48
-  }
+  // a sent query rests at the top of the stream; the reply follows unless the reader scrolls up
+  const onChatScroll = useAiStreamScroll(chatRef, stickToBottomRef, [chat, busy])
 
   /** retryScope: null = a retry that had no scope; undefined = capture the live selection */
 

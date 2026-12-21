@@ -5,6 +5,7 @@ import {
   cacheLessRefs,
   formulaResultSyncBounds,
   hasPendingFormulaCells,
+  readSettledChartGrid,
   unionBounds,
 } from '../src/renderer/chart-sync-pending'
 
@@ -229,5 +230,22 @@ describe('formulaResultSyncBounds', () => {
         boundsOf,
       ),
     ).toBeNull()
+  })
+})
+
+describe('readSettledChartGrid', () => {
+  it('reads again until the formulas in the range have results', async () => {
+    const reads = [
+      { values: [['Total'], [null]], pendingFormula: true },
+      { values: [['Total'], [42]], pendingFormula: false },
+    ]
+    let at = 0
+    expect(await readSettledChartGrid(async () => reads[at++]!)).toEqual([['Total'], [42]])
+    expect(at).toBe(2)
+  })
+
+  it('gives up on a formula that never gets a result', async () => {
+    const pending = { values: [[null]], pendingFormula: true }
+    expect(await readSettledChartGrid(async () => pending, 60)).toEqual([[null]])
   })
 })

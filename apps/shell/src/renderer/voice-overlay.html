@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; style-src 'self' 'unsafe-inline'"
+    />
+    <title>Voice control</title>
+    <style>
+      :root {
+        --takeover: #e5484d;
+        --takeover-text: #ffffff;
+      }
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        background: transparent;
+        overflow: hidden;
+        pointer-events: none;
+        user-select: none;
+      }
+      .frame {
+        position: fixed;
+        inset: 0;
+        border: 4px solid var(--takeover);
+        box-sizing: border-box;
+      }
+      .badge {
+        position: fixed;
+        top: 6px;
+        left: 50%;
+        transform: translateX(-50%);
+        padding: 3px 10px;
+        border-radius: 999px;
+        background: var(--takeover);
+        color: var(--takeover-text);
+        font:
+          500 11px/1.4 -apple-system,
+          'PingFang SC',
+          'Segoe UI',
+          sans-serif;
+        white-space: nowrap;
+      }
+      .step {
+        position: fixed;
+        top: 32px;
+        left: 50%;
+        transform: translateX(-50%);
+        max-width: 60vw;
+        padding: 2px 10px;
+        border-radius: 999px;
+        border: 1px solid var(--takeover);
+        background: var(--takeover-text);
+        color: var(--takeover);
+        font:
+          500 11px/1.4 -apple-system,
+          'PingFang SC',
+          'Segoe UI',
+          sans-serif;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .pointer {
+        position: fixed;
+        top: 0;
+        left: 0;
+        width: 22px;
+        height: 22px;
+        transition: transform 220ms ease-out;
+        fill: var(--takeover);
+        stroke: var(--takeover-text);
+        stroke-width: 1.5;
+      }
+      .ripple {
+        position: fixed;
+        width: 44px;
+        height: 44px;
+        margin: -22px 0 0 -22px;
+        border-radius: 50%;
+        border: 2px solid var(--takeover);
+        box-sizing: border-box;
+        animation: ripple 450ms ease-out forwards;
+      }
+      @keyframes ripple {
+        from {
+          transform: scale(0.2);
+          opacity: 1;
+        }
+        to {
+          transform: scale(1);
+          opacity: 0;
+        }
+      }
+      .resting .frame,
+      .resting .badge,
+      .resting .step,
+      .resting .pointer {
+        display: none;
+      }
+      .mark {
+        position: fixed;
+        box-sizing: border-box;
+        border: 3px solid var(--takeover);
+        border-radius: 8px;
+        animation: mark-in 180ms ease-out;
+      }
+      .mark-label {
+        position: absolute;
+        left: -3px;
+        bottom: calc(100% + 5px);
+        padding: 2px 8px;
+        border-radius: 6px;
+        background: var(--takeover);
+        color: var(--takeover-text);
+        font:
+          600 12px/1.4 -apple-system,
+          'PingFang SC',
+          'Segoe UI',
+          sans-serif;
+        white-space: nowrap;
+      }
+      .mark-label.below {
+        bottom: auto;
+        top: calc(100% + 5px);
+      }
+      @keyframes mark-in {
+        from {
+          transform: scale(1.15);
+          opacity: 0;
+        }
+      }
+      [hidden] {
+        display: none;
+      }
+    </style>
+  </head>
+  <body class="resting">
+    <div class="frame"></div>
+    <div class="badge">Voice control is operating · Esc to stop</div>
+    <div class="step" hidden></div>
+    <svg class="pointer" viewBox="0 0 22 22" hidden>
+      <path d="M2 2 L2 18 L6.5 13.5 L10 20.5 L13 19 L9.5 12.5 L16 12.5 Z" />
+    </svg>
+    <script type="module" src="/src/voice/overlay.ts"></script>
+  </body>
+</html>

@@ -1417,19 +1417,16 @@ export function handleRibbonCommand(ctx: RibbonCommandContext, command: string):
     // file units: points for rows (max 409.5), character width for columns (max 255)
     if (!Number.isFinite(value) || value < 0 || value > (isRow ? 409.5 : 255)) return
     const area = active.getRange()
-    if (isRow) {
-      worksheet.setRowHeightsForced(
-        area.startRow,
-        area.endRow - area.startRow + 1,
-        Math.round((value * 96) / 72),
-      )
-    } else {
-      worksheet.setColumnWidths(
-        area.startColumn,
-        area.endColumn - area.startColumn + 1,
-        Math.round(characterWidthToPixels(value)),
-      )
-    }
+    const pixels = Math.round(isRow ? (value * 96) / 72 : characterWidthToPixels(value))
+    const first = isRow ? area.startRow : area.startColumn
+    const count = (isRow ? area.endRow : area.endColumn) - first + 1
+    // a size that comes to no pixels hides the lines, as Excel does with 0;
+    // Unhide brings them back at the height they had
+    if (pixels <= 0) {
+      if (isRow) worksheet.hideRows(first, count)
+      else worksheet.hideColumns(first, count)
+    } else if (isRow) worksheet.setRowHeightsForced(first, count, pixels)
+    else worksheet.setColumnWidths(first, count, pixels)
     return
   }
   if (command.startsWith('zoom:')) {

@@ -195,9 +195,9 @@ describe('shiftFormulaRefs at the grid edge', () => {
 
 describe('offsetFormulaRefs', () => {
   it('shifts unquoted Unicode sheet references on fill, including whole rows and columns', () => {
-    expect(offsetFormulaRefs('=明细!B2', 1, 0)).toBe('=明细!B3')
-    expect(offsetFormulaRefs('=SUM(明细!$B2:C$4,集計!B:D,بيانات!2:4)', 1, 1)).toBe(
-      '=SUM(明细!$B3:D$4,集計!C:E,بيانات!3:5)',
+    expect(offsetFormulaRefs('=\u660e\u7ec6!B2', 1, 0)).toBe('=\u660e\u7ec6!B3')
+    expect(offsetFormulaRefs('=SUM(\u660e\u7ec6!$B2:C$4,\u96c6\u8a08!B:D,بيانات!2:4)', 1, 1)).toBe(
+      '=SUM(\u660e\u7ec6!$B3:D$4,\u96c6\u8a08!C:E,بيانات!3:5)',
     )
   })
 
@@ -215,12 +215,12 @@ describe('offsetFormulaRefs', () => {
 
 describe('shiftFormulaRefs cross-sheet', () => {
   it('matches the entire unquoted sheet name when editing rows or columns', () => {
-    const formula = '=明细Data!B2+Data!B2+B2'
-    expect(shiftFormulaRefs(formula, insertRows(2), false, '明细Data').formula).toBe(
-      '=明细Data!B3+Data!B2+B2',
+    const formula = '=\u660e\u7ec6Data!B2+Data!B2+B2'
+    expect(shiftFormulaRefs(formula, insertRows(2), false, '\u660e\u7ec6Data').formula).toBe(
+      '=\u660e\u7ec6Data!B3+Data!B2+B2',
     )
     expect(shiftFormulaRefs(formula, insertCols('B'), false, 'Data').formula).toBe(
-      '=明细Data!B2+Data!C2+B2',
+      '=\u660e\u7ec6Data!B2+Data!C2+B2',
     )
   })
 
@@ -262,9 +262,9 @@ describe('shiftFormulaRefs cross-sheet', () => {
 
 describe('shiftFormulaRefs literals and names', () => {
   it('keeps cell-like parts of names and table headers intact', () => {
-    expect(offsetFormulaRefs('=税率A1+A1金额+Q1_Total+SUM(销售[Q1])+A1', 1, 0)).toBe(
-      '=税率A1+A1金额+Q1_Total+SUM(销售[Q1])+A2',
-    )
+    expect(
+      offsetFormulaRefs('=\u7a0e\u7387A1+A1\u91d1\u989d+Q1_Total+SUM(\u9500\u552e[Q1])+A1', 1, 0),
+    ).toBe('=\u7a0e\u7387A1+A1\u91d1\u989d+Q1_Total+SUM(\u9500\u552e[Q1])+A2')
   })
 
   it('skips refs inside quoted string literals', () => {

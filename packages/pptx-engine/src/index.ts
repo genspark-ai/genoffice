@@ -1296,6 +1296,8 @@ export async function saveTemplateToFile(
   filePath: string,
   thumbnailJpeg?: Uint8Array,
 ): Promise<void> {
+  // the copy below replaces the archive's content types, so it has to start from the pruned ones
+  pruneDanglingContentTypeOverrides(opened.archive)
   const types = contentTypesAs(opened.archive.readText('[Content_Types].xml') ?? '', 'template')
   if (types === null) throw new Error('not a presentation')
   const { createWriteStream } = await import('node:fs')

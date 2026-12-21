@@ -1,0 +1,83 @@
+import type { zh } from './zh'
+
+export const vi = {
+  windowTitle: 'Điều khiển bằng giọng nói (thử nghiệm)',
+  takeoverBadge: 'Điều khiển bằng giọng nói đang thao tác · Nhấn Esc để dừng',
+  takeoverPaused: 'Đang chờ trong khi bạn dùng chuột hoặc bàn phím · Nhấn Esc để dừng',
+  micTurnOn: 'Bật micrô',
+  micTurnOff: 'Tắt micrô',
+  idle: 'Sẵn sàng',
+  listening: 'Đang nghe',
+  hearing: 'Đang nghe bạn nói…',
+  transcribing: 'Đang nhận dạng…',
+  thinking: 'Đang xử lý…',
+  replying: 'Đang nói…',
+  micOffState: 'Micrô đang tắt — nhấp để bắt đầu',
+  noDocument: 'Không có tài liệu nào đang mở',
+  fastNotReady:
+    'Mô hình nhanh chưa được thiết lập. Đăng nhập Genspark, hoặc điền trong Cài đặt \u203a Chung \u203a Mô hình điều khiển bằng giọng nói.',
+  asrNotReady:
+    'Nhận dạng giọng nói chưa được thiết lập nên chỉ dùng được lệnh nhập bằng bàn phím. Đăng nhập Genspark, hoặc điền trong Cài đặt \u203a Chung \u203a Mô hình điều khiển bằng giọng nói.',
+  ttsNotReady:
+    'Trả lời bằng giọng nói chưa được thiết lập nên câu trả lời chỉ hiện dưới dạng văn bản. Đăng nhập Genspark, hoặc điền trong Cài đặt \u203a Chung \u203a Mô hình điều khiển bằng giọng nói.',
+  micDenied: 'Quyền truy cập micrô đã bị từ chối.',
+  micMissing: 'Không tìm thấy micrô. Hãy kết nối micrô rồi thử lại.',
+  micBusy: 'Không mở được micrô. Có thể ứng dụng khác đang dùng micrô.',
+  micSilent:
+    'Không có âm thanh từ micrô. Hãy kiểm tra xem micrô có bị tắt tiếng không hoặc chọn micrô khác.',
+  micBlockedWindows:
+    'Windows đang chặn micrô. Hãy cho phép ứng dụng trên máy tính dùng micrô trong Cài đặt > Quyền riêng tư & bảo mật > Micrô.',
+  microphone: 'Micrô',
+  placeholder: 'Hoặc nhập lệnh',
+  attach: 'Đính kèm tệp',
+  removeFile: 'Gỡ',
+  fileType: '{name}: không thể đính kèm loại tệp này.',
+  fileSize: '{name}: tệp quá lớn.',
+  fileCount: '{name}: đã đính kèm quá nhiều tệp.',
+  send: 'Gửi',
+  stop: 'Dừng tác vụ hiện tại',
+  clear: 'Xóa cuộc trò chuyện',
+  stopped: 'Đã dừng.',
+  done: 'Đã xong.',
+  nothingDone: 'Không có gì thay đổi. Hãy thử nói theo cách khác.',
+  unfinished: 'Tác vụ đã dừng trước khi hoàn tất. Hãy xem đã làm đến đâu rồi nói phần còn lại.',
+  title: 'Mô hình điều khiển bằng giọng nói',
+  asr: 'Nhận dạng giọng nói',
+  tts: 'Trả lời bằng giọng nói',
+  fast: 'Mô hình nhanh',
+  genspark: 'Genspark',
+  main: 'Mô hình chính',
+  custom: 'Tùy chỉnh (tương thích OpenAI)',
+  voice: 'Giọng đọc',
+  asrGenspark: 'Nhận dạng ngay khi bạn nói, qua tài khoản Genspark của bạn.',
+  ttsGenspark: 'Giọng đọc qua tài khoản Genspark của bạn.',
+  fastGenspark:
+    'DeepSeek V4.1 Flash Ultra-fast qua tài khoản Genspark của bạn. Hiểu từng lệnh và chọn thao tác.',
+  fastMain:
+    'Dùng mô hình đã chọn trong Mô hình AI (hiện tại: {model}). Mô hình phải hỗ trợ gọi công cụ và đầu vào hình ảnh; mô hình chậm hơn sẽ làm mọi lệnh chậm hơn.',
+  fastMainNone: 'Chưa có mô hình nào được thiết lập trong Mô hình AI.',
+  fastMainSignIn:
+    'Mô hình đã chọn trong Mô hình AI là của Genspark. Đăng nhập Genspark, hoặc chọn mô hình khác ở đó.',
+  asrUrlHint: 'Phải cung cấp /audio/transcriptions',
+  ttsUrlHint: 'Phải cung cấp /audio/speech',
+  fastUrlHint: 'Phải cung cấp /chat/completions có gọi công cụ và đầu vào hình ảnh',
+  signedOut:
+    'Bạn chưa đăng nhập Genspark. Đăng nhập để dùng Genspark cho cả ba mục, hoặc điền nhà cung cấp của riêng bạn bên dưới.',
+  notSetUp: 'Chưa thiết lập',
+  needsSignIn: 'Đăng nhập Genspark',
+  needs: 'Chưa thiết lập: {blocks}',
+  prefsTitle: 'Tùy chọn điều khiển bằng giọng nói',
+  shortcut: 'Phím tắt',
+  shortcutHint:
+    'Đưa cửa sổ giọng nói ra phía trước từ bất kỳ ứng dụng nào. Nhấp vào rồi nhấn tổ hợp phím bạn muốn.',
+  shortcutPress: 'Nhấn tổ hợp phím…',
+  shortcutTaken: 'Một ứng dụng khác đang dùng phím tắt này.',
+  shortcutReset: 'Đặt lại',
+  pace: 'Nhịp độ trong ứng dụng khác',
+  paceHint: 'Chế độ chậm sẽ dừng một chút trước mỗi lần nhấp và nhấn phím để bạn kịp theo dõi.',
+  paceNormal: 'Bình thường',
+  paceSlow: 'Chậm',
+  notes: 'Cần ghi nhớ',
+  notesHint:
+    'Được áp dụng cho mọi lệnh: cách xưng hô với bạn, ngôn ngữ trả lời, ứng dụng bạn ưa dùng. Nói “hãy nhớ…” để thêm một dòng bằng giọng nói.',
+} satisfies Record<keyof typeof zh, string>

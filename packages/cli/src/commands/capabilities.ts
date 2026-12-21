@@ -15,13 +15,17 @@ import { appLaunch } from '../resources'
  * What the cloud commands can do on this machine, decided from GenOffice's
  * own settings without a network call: a Genspark login with cloud tools on,
  * a BYOK key, or explicitly selected free Parallel search. Unkeyed fallbacks in the
- * default chain (free Parallel MCP, DuckDuckGo) do not count as configured. Agents
- * check this once before planning work that needs photos or web facts.
+ * default chain (free Parallel MCP, DuckDuckGo) do not count as configured, but
+ * `search` still answers through them: `fallback` says so, so `available: false`
+ * never reads as "the search command fails". Agents check this once before
+ * planning work that needs photos or web facts.
  */
+const KEYLESS_FALLBACK = 'keyless'
+
 export const capabilitiesCommand: CommandDef = {
   name: 'capabilities',
   summary:
-    'Report which cloud features (search, image search, image generation, media analysis) are configured in GenOffice, whether the app is installed, and the font families a deck style can name.',
+    'Report which cloud features (search, image search, image generation, media analysis) are configured in GenOffice, whether the app is installed, and the font families a deck style can name. An unconfigured search or image search reports `fallback: "keyless"`: the search command still answers through free public backends, best effort.',
   usage: 'capabilities',
   async run(_args, ctx) {
     await prepareCloud(ctx.env)
@@ -41,10 +45,12 @@ export const capabilitiesCommand: CommandDef = {
       search: {
         available: search,
         via: customSearch ? searchProvider : gskSearch ? 'genspark' : null,
+        ...(search ? {} : { fallback: KEYLESS_FALLBACK }),
       },
       image_search: {
         available: imageSearch,
         via: keyedImageSearch ? searchProvider : gskSearch ? 'genspark' : null,
+        ...(imageSearch ? {} : { fallback: KEYLESS_FALLBACK }),
       },
       image_generation: {
         available: imageGeneration,

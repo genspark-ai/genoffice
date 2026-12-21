@@ -270,3 +270,44 @@ describe('in-cell editor inline formatting', () => {
     expect(cellWrites.fontSize).toHaveLength(0)
   })
 })
+
+describe('handleRibbonCommand row height and column width (genoffice#3300)', () => {
+  function harness() {
+    const calls: string[] = []
+    const worksheet = {
+      setRowHeightsForced: (start: number, count: number, px: number) =>
+        calls.push(`rows ${start}+${count} ${px}px`),
+      setColumnWidths: (start: number, count: number, px: number) =>
+        calls.push(`cols ${start}+${count} ${px}px`),
+      hideRows: (start: number, count: number) => calls.push(`hide rows ${start}+${count}`),
+      hideColumns: (start: number, count: number) => calls.push(`hide cols ${start}+${count}`),
+    }
+    const range = {
+      getRange: () => ({ startRow: 2, endRow: 4, startColumn: 1, endColumn: 2 }),
+    }
+    const workbook = { getActiveSheet: () => worksheet, getActiveRange: () => range }
+    const ctx = {
+      univerRef: { current: { univerAPI: { getActiveWorkbook: () => workbook } } },
+      setMessage: () => {},
+    } as unknown as RibbonCommandContext
+    return { ctx, calls }
+  }
+
+  it('sets a height that comes to at least a pixel', () => {
+    const { ctx, calls } = harness()
+    handleRibbonCommand(ctx, 'row-height:15')
+    expect(calls).toEqual(['rows 2+3 20px'])
+  })
+
+  it.each(['0', '0.1', '0.3'])('hides the rows for a height of %s, which is no pixels', (pt) => {
+    const { ctx, calls } = harness()
+    handleRibbonCommand(ctx, `row-height:${pt}`)
+    expect(calls).toEqual(['hide rows 2+3'])
+  })
+
+  it('hides the columns for a width of 0', () => {
+    const { ctx, calls } = harness()
+    handleRibbonCommand(ctx, 'col-width:0')
+    expect(calls).toEqual(['hide cols 1+2'])
+  })
+})

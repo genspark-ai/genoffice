@@ -37,7 +37,7 @@ test('markdown theme picker applies, persists and restarts', async () => {
     const page = await waitForPageWithUrl(app, '://markdown/')
     await awaitDocsEditor(page)
 
-    const themeButton = page.locator('.md-theme-wrap > .rb-btn').first()
+    const themeButton = page.locator('.md-theme-wrap > .rb-big').first()
     await themeButton.click()
     const menu = page.locator('.md-theme-menu')
     await expect(menu).toBeVisible()
@@ -116,7 +116,7 @@ test('the theme menu stays whole: inside the viewport, not clipped by the ribbon
     const page = await waitForPageWithUrl(app, '://markdown/')
     await awaitDocsEditor(page)
 
-    const themeButton = page.locator('.md-theme-wrap > .rb-btn').first()
+    const themeButton = page.locator('.md-theme-wrap > .rb-big').first()
     await themeButton.click()
     const menu = page.locator('.md-theme-menu')
     await expect(menu).toBeVisible()

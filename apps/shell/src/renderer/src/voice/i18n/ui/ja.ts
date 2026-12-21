@@ -1,0 +1,83 @@
+import type { zh } from './zh'
+
+export const ja = {
+  windowTitle: '音声コントロール（試験的）',
+  takeoverBadge: '音声コントロールが操作中 · Esc で停止',
+  takeoverPaused: '操作が終わるまで音声コントロールは待機中 · Esc で停止',
+  micTurnOn: 'マイクをオンにする',
+  micTurnOff: 'マイクをオフにする',
+  idle: '準備完了',
+  listening: '聞き取り中',
+  hearing: '聞こえています…',
+  transcribing: '認識中…',
+  thinking: '処理中…',
+  replying: '読み上げ中…',
+  micOffState: 'マイクはオフです。クリックで開始',
+  noDocument: '開いているドキュメントがありません',
+  fastNotReady:
+    '高速モデルが設定されていません。Genspark にサインインするか、設定 \u203a 一般 \u203a 音声コントロールのモデル で設定してください。',
+  asrNotReady:
+    '音声認識が設定されていないため、入力したコマンドのみ使えます。Genspark にサインインするか、設定 \u203a 一般 \u203a 音声コントロールのモデル で設定してください。',
+  ttsNotReady:
+    '返答の読み上げが設定されていないため、返答はテキストのみで表示されます。Genspark にサインインするか、設定 \u203a 一般 \u203a 音声コントロールのモデル で設定してください。',
+  micDenied: 'マイクへのアクセスが拒否されました。',
+  micMissing: 'マイクが見つかりません。接続してからもう一度お試しください。',
+  micBusy: 'マイクを開けませんでした。ほかのアプリが使用している可能性があります。',
+  micSilent:
+    'マイクから音が入ってきません。ミュートになっていないか確認するか、別のマイクを選んでください。',
+  micBlockedWindows:
+    'Windows がマイクをブロックしています。「設定 > プライバシーとセキュリティ > マイク」でデスクトップ アプリによるアクセスを許可してください。',
+  microphone: 'マイク',
+  placeholder: 'コマンドを入力することもできます',
+  attach: 'ファイルを添付',
+  removeFile: '削除',
+  fileType: '{name}：この種類のファイルは添付できません。',
+  fileSize: '{name}：ファイルが大きすぎます。',
+  fileCount: '{name}：添付ファイルが多すぎます。',
+  send: '送信',
+  stop: '現在のタスクを停止',
+  clear: '会話を消去',
+  stopped: '停止しました。',
+  done: '完了しました。',
+  nothingDone: '何も変更されませんでした。別の言い方で試してください。',
+  unfinished: '完了する前に停止しました。どこまで進んだかを確認して、残りを指示してください。',
+  title: '音声コントロールのモデル',
+  asr: '音声認識',
+  tts: '返答の読み上げ',
+  fast: '高速モデル',
+  genspark: 'Genspark',
+  main: 'メインモデル',
+  custom: 'カスタム（OpenAI 互換）',
+  voice: 'ボイス',
+  asrGenspark: 'Genspark アカウント経由で、話している間に認識します。',
+  ttsGenspark: 'Genspark アカウント経由のボイスで読み上げます。',
+  fastGenspark:
+    'Genspark アカウント経由で DeepSeek V4.1 Flash Ultra-fast を使用します。各コマンドを理解し、操作を選びます。',
+  fastMain:
+    '「AIモデル」で選択したモデル（現在: {model}）を使用します。ツール呼び出しと画像入力に対応している必要があります。モデルが遅いと、すべてのコマンドが遅くなります。',
+  fastMainNone: '「AIモデル」でまだモデルが設定されていません。',
+  fastMainSignIn:
+    '「AIモデル」で選択されているのは Genspark のモデルです。Genspark にサインインするか、そこで別のモデルを選んでください。',
+  asrUrlHint: '/audio/transcriptions を提供している必要があります',
+  ttsUrlHint: '/audio/speech を提供している必要があります',
+  fastUrlHint: 'ツール呼び出しと画像入力に対応した /chat/completions を提供している必要があります',
+  signedOut:
+    'Genspark にサインインしていません。サインインして 3 つすべてに Genspark を使うか、下に独自のプロバイダーを入力してください。',
+  notSetUp: '未設定',
+  needsSignIn: 'Genspark にサインイン',
+  needs: '未設定: {blocks}',
+  prefsTitle: '音声コントロールの設定',
+  shortcut: 'ショートカット',
+  shortcutHint:
+    'どのアプリからでも音声ウインドウを呼び出します。クリックしてから、使いたいキーを押してください。',
+  shortcutPress: 'キーを押してください…',
+  shortcutTaken: 'このショートカットは別のアプリが使用しています。',
+  shortcutReset: 'リセット',
+  pace: 'ほかのアプリを操作する速さ',
+  paceHint: '「ゆっくり」では、クリックやキー入力の前に少し間を置き、動きを追いやすくします。',
+  paceNormal: '標準',
+  paceSlow: 'ゆっくり',
+  notes: '覚えておくこと',
+  notesHint:
+    'すべての指示で守ります：呼び方、返答の言語、よく使うアプリなど。「覚えておいて…」と話しかけても追加できます。',
+} satisfies Record<keyof typeof zh, string>

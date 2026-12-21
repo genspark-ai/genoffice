@@ -7,7 +7,7 @@ import {
   opencodeSessionHeaders,
 } from '../providers'
 import type { AiChatResponse, AiProviderConfig, AiTokenUsage } from '../types'
-import { createStreamWatchdog, type StreamWatchdog } from '../watchdog'
+import { createEndpointWatchdog, type StreamWatchdog } from '../watchdog'
 import {
   endpointUrl,
   jsonBodyInsteadOfSse,
@@ -239,7 +239,7 @@ export async function streamAnthropic(
   baseUrl = ANTHROPIC_BASE_URL,
   options: AnthropicRequestOptions = {},
 ): Promise<void> {
-  const wd = createStreamWatchdog(cb.signal, undefined, options.idleTimeoutMs)
+  const wd = createEndpointWatchdog(cb.signal, options.idleTimeoutMs, cb.onActivity)
   return wd.guard(() =>
     anthropicTurn(config, system, messages, tools, maxTokens, cb, baseUrl, wd, options),
   )

@@ -22,7 +22,6 @@
 .ai-queue-strip .ai-queue-head {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   /* declared rather than absent: the apps style a `.ai-queue-head` too, and a
      padding they set would otherwise reach this element by name alone */
   padding: 0;
@@ -48,16 +47,29 @@
   color: var(--color-text-primary);
 }
 
+/* The strip's icon buttons wear the ink of its label: the paler icon grey
+   reads as switched off, and at this size it is hard to see at all. */
+
+/* the head's buttons sit together at its end: with the head spreading its
+   children evenly, pause floated alone in the middle of the strip */
+.ai-queue-strip .ai-queue-head > .ai-queue-pause,
+.ai-queue-strip .ai-queue-head > :not(.ai-queue-pause) + .ai-queue-clear {
+  margin-inline-start: auto;
+}
+
 .ai-queue-strip .ai-queue-clear {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   width: 22px;
   height: 22px;
+  /* a button's own side padding is wider than what a 22px box has to spare:
+     left in, it squeezes the icon to a few pixels */
+  padding: 0;
   border: none;
   border-radius: 5px;
   background: none;
-  color: var(--icon-muted);
+  color: var(--color-text-secondary);
   cursor: pointer;
 }
 
@@ -72,10 +84,11 @@
   justify-content: center;
   width: 22px;
   height: 22px;
+  padding: 0;
   border: none;
   border-radius: 5px;
   background: none;
-  color: var(--icon-muted);
+  color: var(--color-text-secondary);
   cursor: pointer;
 }
 
@@ -111,7 +124,11 @@
 .ai-queue-strip .ai-queue-item {
   display: flex;
   align-items: center;
-  gap: 4px;
+  /* the head's gap, so a row's two buttons stand under the head's two */
+  gap: 6px;
+  /* the text starts where the composer's text below does, and the head's
+     chevron above: the strip's 8px, this, and the box's 12px + 2px agree */
+  padding-inline-start: 6px;
 }
 
 .ai-queue-strip .ai-queue-text {
@@ -145,12 +162,14 @@
   align-items: center;
   justify-content: center;
   flex: none;
-  width: 20px;
-  height: 20px;
+  /* the head buttons' box: one column of icons down the strip */
+  width: 22px;
+  height: 22px;
+  padding: 0;
   border: none;
-  border-radius: 4px;
+  border-radius: 5px;
   background: none;
-  color: var(--icon-muted);
+  color: var(--color-text-secondary);
   cursor: pointer;
 }
 

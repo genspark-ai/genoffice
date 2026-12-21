@@ -12,6 +12,9 @@
 <p align="center"><b>A világ első, teljes értékű, nyílt forráskódú AI-irodai programcsomagja.</b><br>
 Word-, Excel-, PowerPoint- és PDF-fájlok, amelyeket te és az AI-d szerkesztetek, és amelyek valódi formátumban mentődnek vissza.</p>
 
+<p align="center"><b>Újdonság:</b> <a href="#voice-control"><b>hangvezérlés — mint az OpenAI Skydive, csak nyílt forráskódú</b></a>.<br>
+Mondj ki egy parancsot, és a valódi fájlt szerkeszti — Macen, Windowson és Linuxon. Kísérleti, alapértelmezés szerint kikapcsolva.</p>
+
 <p align="center">
   <a href="../../LICENSE"><img src="https://img.shields.io/github/license/genspark-ai/genoffice" alt="Licenc: Apache-2.0"></a>
   <a href="https://github.com/genspark-ai/genoffice/releases/latest"><img src="https://img.shields.io/github/v/release/genspark-ai/genoffice" alt="Legutóbbi kiadás"></a>
@@ -24,6 +27,7 @@ Word-, Excel-, PowerPoint- és PDF-fájlok, amelyeket te és az AI-d szerkesztet
 
 <p align="center">
   <a href="#download"><b>Letöltés</b></a> ·
+  <a href="#voice-control"><b>Hangvezérlés</b></a> ·
   <a href="#skills"><b>Képességek</b></a> ·
   <a href="#command-line-and-agent-skill"><b>CLI</b></a> ·
   <a href="#mcp-server"><b>MCP</b></a> ·
@@ -73,6 +77,10 @@ a mentés mindig OOXML-be ír, soha az eredeti formátumba.
   Qwen, Doubao, MiniMax, Grok, Mistral, OpenRouter, Requesty, Opper, Cheaper
   Inference, Atlas Cloud, illetve bármely OpenAI-kompatibilis végpont, a helyi
   szervereket is beleértve.
+- **Beszélj hozzá.** Kísérleti hangvezérlés az OpenAI Skydive szellemében,
+  nyílt forráskóddal: mondd azt, hogy "make a three-slide deck from this" vagy
+  "undo that", és a GenOffice szerkeszti a megnyitott fájlt. Alapértelmezés
+  szerint kikapcsolva — lásd: [Hangvezérlés](#voice-control).
 - **Szkriptelhető és ügynökbarát.** Az alkalmazás `genoffice` parancssort és egy
   képességet (skillt) mellékel a Claude Code, Codex, Cursor, Gemini CLI, GitHub Copilot, OpenCode
   és Windsurf számára, így egy kódoló ügynök valódi Office-fájlokat hozhat
@@ -82,6 +90,51 @@ a mentés mindig OOXML-be ír, soha az eredeti formátumba.
 [Windows](https://github.com/genspark-ai/genoffice/releases/latest) (x64 és Arm) ·
 [Linux](https://github.com/genspark-ai/genoffice/releases/latest) (deb, rpm, AppImage) —
 a részletekkel és a rendszerkövetelményekkel a [Letöltés](#download) részben találod.
+
+## <a id="voice-control"></a>Hangvezérlés — mint az OpenAI Skydive, csak nyílt forráskódú
+
+**Mondd ki, és a GenOffice megcsinálja — a valódi fájlban.** A Skydive
+megmutatta, milyen érzés lehet beszélni a gépedhez. A GenOffice ugyanezt az
+ötletet egy olyan irodai programcsomagba hozza el, amelynek a forráskódját
+elolvashatod: mondj ki egy parancsot, és szerkeszti a megnyitott dokumentumot,
+újat készít belőle, és visszavonja az utolsó lépést, ha azt mondod: "undo that".
+
+<img src="../assets/readme/voice-control-motion.webp" alt="A GenOffice hangvezérlését bemutató videó néma, ismétlődő lejátszásban: a hangvezérlést bekapcsolják a Beállításokban, egy kimondott parancs pirosra színezi a 100 000 feletti szeptemberi cellákat, egy másik visszavonja, a munkafüzetből bemutató készül, a címe nagyobb és kék lesz, egy táblára folyamatábra kerül, végül elkészül egy kávézó nyitóoldala, amelyet átneveznek és átszíneznek" width="100%">
+
+A videóban minden az alkalmazásról készült felvétel, amint végrehajtja a
+feliratban látható parancsot; a várakozásokat felgyorsítottuk, a parancsokat
+pedig egy szkript küldte a hangablaknak.
+
+- **"Give every September figure above one hundred thousand a red background."**
+  Feltételes formázás kerül a munkalapra. **"Undo that."** — és már el is tűnt.
+- **"Make a three-slide deck from this."** A munkafüzet átkerül a Slides
+  alkalmazáshoz, és szerkeszthető `.pptx` fájlként jön vissza.
+  **"Make the title bigger and turn it blue."** A cím a szemed előtt változik
+  meg a dián.
+- **"Open a whiteboard and draw our order approval flow."** Új tábla, rajta
+  az úszósávos diagrammal.
+- **"Make a landing page for a small neighborhood coffee shop."** Megíródik egy
+  oldal, majd a **"Change the shop name to Blue Door Coffee."** és a
+  **"Make the buttons green."** parancs tovább szerkeszti.
+
+|              | GenOffice hangvezérlés                                                                     | OpenAI Skydive                  |
+| ------------ | ------------------------------------------------------------------------------------------ | ------------------------------- |
+| Hol fut      | macOS, Windows, Linux                                                                      | macOS (a Windows készül)        |
+| Forráskód    | Nyílt, Apache-2.0                                                                          | Zárt                            |
+| Hozzáférés   | Ingyenes alkalmazás; jelentkezz be Gensparkkal, vagy használd a saját modelljeidet         | ChatGPT Pro és Business Premium |
+| Min dolgozik | A GenOffice-ban megnyitott dokumentumon, valamint más alkalmazásokon macOS-en és Windowson | A Maceden lévő alkalmazásokon   |
+
+**Kísérleti, alapértelmezés szerint kikapcsolva.** Itt kapcsolhatod be:
+**Settings › General › Experimental › Voice control**; ekkor egy mikrofon
+gomb jelenik meg a lapsávon. Beszélj, vagy írd be ugyanazt a parancsot a
+hangablakba. Ha be vagy jelentkezve a Gensparkba, a beszéded és a parancs a
+Gensparkhoz kerül felismerésre és végrehajtásra; egyébként add meg a saját
+modelljeidet itt: **Settings › General › Voice control models**. Azt, hogy
+az egyes parancsokat hogyan hajtja végre, a modell dönti el, így ugyanaz a
+mondat nem mindig ugyanazon az úton halad — mondd azt, hogy "undo that", ha egy
+lépés nem az lett, amire gondoltál. Más alkalmazások kezeléséhez a rendszer
+kisegítő lehetőségekre és képernyőfelvételre vonatkozó engedélye szükséges, és
+ez macOS-en és Windowson érhető el.
 
 ## <a id="demo"></a>Demó
 

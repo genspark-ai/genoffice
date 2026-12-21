@@ -93,4 +93,28 @@ describe('applying an assistant reply', () => {
     expect(reply({ answer: '', ops: [{ op: 'lock', id: 'a' }] }).ops).toHaveLength(1)
     expect(reply({ ops: 'move everything' }).ops).toBeUndefined()
   })
+
+  it('places a generated picture on the board, scaled down, and nothing for one not generated', () => {
+    const reply = parseBoardReply(
+      '{"answer":"A house.","groups":[],"picture":{"prompt":"a small house","aspect":"4:3"}}',
+    )
+    expect(reply.picture).toEqual({ prompt: 'a small house', aspect: '4:3' })
+    const src = 'data:image/png;base64,AAAA'
+    const outcome = applyReply(
+      board,
+      { ...reply, image: { src, width: 1600, height: 1200 } },
+      origin,
+      ids(),
+    )
+    expect(outcome?.generated).toEqual([
+      { id: 'n1', type: 'image', color: '#ffffff', x: 2000, y: 0, src, width: 480, height: 360 },
+    ])
+    expect(outcome?.board.shapes).toHaveLength(3)
+  })
+
+  it('drops a picture request it cannot read and keeps the rest of the reply', () => {
+    const reply = parseBoardReply('{"answer":"Done.","groups":[],"picture":{"aspect":"4:3"}}')
+    expect(reply.picture).toBeUndefined()
+    expect(reply.answer).toBe('Done.')
+  })
 })

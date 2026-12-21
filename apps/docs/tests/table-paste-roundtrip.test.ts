@@ -37,7 +37,7 @@ const TABLE = {
             colwidth: [176, 274],
             fill: '1F4E79',
             borders: { bottom: { style: 'double', szEighths: 6 } },
-            rawTcPr: '<w:shd w:val="clear" w:fill="1F4E79"/>',
+            rawTcPr: '<w:tcPr><w:shd w:val="clear" w:fill="1F4E79"/></w:tcPr>',
             vAlign: 'center',
             cellRevision: { kind: 'ins' },
           },
@@ -103,7 +103,7 @@ describe('a copied table keeps its formatting when pasted (genoffice#3037)', () 
       colwidth: [176, 274],
       fill: '1F4E79',
       borders: { bottom: { style: 'double', szEighths: 6 } },
-      rawTcPr: '<w:shd w:val="clear" w:fill="1F4E79"/>',
+      rawTcPr: '<w:tcPr><w:shd w:val="clear" w:fill="1F4E79"/></w:tcPr>',
       vAlign: 'center',
     })
     expect(row.child(1).attrs.noWrap).toBe(false)
@@ -208,6 +208,72 @@ describe('a copied table keeps its formatting when pasted (genoffice#3037)', () 
     const table = tables(editor)[0]
     expect(table.attrs).toMatchObject({ widthPx: null, tblStyleId: null, indentTwips: 20 })
     expect(table.child(0).child(0).attrs.fill).toBeNull()
+    editor.destroy()
+  })
+
+  it.each([
+    ['content inside the properties', '<w:trPr><w:p/></w:trPr>'],
+    ['a second element after them', '<w:trPr></w:trPr><w:tc><w:p/></w:tc><w:trPr></w:trPr>'],
+    ['markup that does not close', '<w:trPr><w:cantSplit></w:trPr>'],
+    ['another element', '<w:tcPr><w:cantSplit/></w:tcPr>'],
+    ['a relationship', '<w:trPr><w:cantSplit r:id="rId9"/></w:trPr>'],
+    ['a prefix the file may not declare', '<w:trPr><zz:x/></w:trPr>'],
+    ['an attribute of another namespace', '<w:trPr><w:cantSplit w14:x="1"/></w:trPr>'],
+    ['a bookmark', '<w:trPr><w:bookmarkStart w:id="1" w:name="b"/></w:trPr>'],
+    ['a link', '<w:trPr><w:hyperlink w:anchor="b"/></w:trPr>'],
+    ['a field', '<w:trPr><w:fldSimple w:instr="PAGE"/></w:trPr>'],
+    ['a revision', '<w:trPr><w:ins w:id="1" w:author="a"/></w:trPr>'],
+    ['a property nested where Word never puts it', '<w:trPr><w:jc><w:jc/></w:jc></w:trPr>'],
+    ['text between the properties', '<w:trPr>x<w:cantSplit/></w:trPr>'],
+    ['a comment', '<w:trPr><!-- x --><w:cantSplit/></w:trPr>'],
+  ])('leaves raw property bytes with %s behind', (_name, raw) => {
+    const clip = JSON.stringify({ rawTrPr: raw, rawTblPrEx: raw, cantSplit: true })
+    const cell = JSON.stringify({ rawTcPr: raw.replace(/trPr/g, 'tcPr'), fill: 'FF0000' })
+    const editor = new Editor({
+      element: document.createElement('div'),
+      extensions: editorExtensions,
+      content: `<table><tr data-tbl-clip='${clip}'><td data-tbl-clip='${cell}'><p>x</p></td></tr></table>`,
+    })
+    const row = tables(editor)[0].child(0)
+    expect(row.attrs).toMatchObject({ rawTrPr: null, rawTblPrEx: null, cantSplit: true })
+    if (!raw.startsWith('<w:tcPr'))
+      expect(row.child(0).attrs).toMatchObject({ rawTcPr: null, fill: 'FF0000' })
+    editor.destroy()
+  })
+
+  it('keeps the raw properties Word writes on a row, its exceptions and a cell', () => {
+    const row =
+      '<w:trPr><w:cantSplit/><w:trHeight w:val="400" w:hRule="exact"/><w:jc w:val="center"/></w:trPr>'
+    const ex =
+      '<w:tblPrEx><w:tblBorders><w:top w:val="single" w:sz="4" w:space="0" w:color="auto"/></w:tblBorders>' +
+      '<w:tblCellMar><w:left w:w="100" w:type="dxa"/></w:tblCellMar></w:tblPrEx>'
+    const cell =
+      '<w:tcPr><w:tcW w:w="2400" w:type="dxa"/><w:gridSpan w:val="2"/><w:vMerge w:val="restart"/>' +
+      '<w:tcBorders><w:tl2br w:val="single" w:sz="4" w:space="0" w:color="FF0000"/></w:tcBorders>' +
+      '<w:shd w:val="clear" w:color="auto" w:fill="1F4E79" w:themeFill="accent1"/>' +
+      '<w:tcMar><w:start w:w="0" w:type="dxa"/></w:tcMar><w:textDirection w:val="btLr"/>' +
+      '<w:vAlign w:val="center"/><w:hideMark/></w:tcPr>'
+    const clip = JSON.stringify({ rawTrPr: row, rawTblPrEx: ex })
+    const editor = new Editor({
+      element: document.createElement('div'),
+      extensions: editorExtensions,
+      content: `<table><tr data-tbl-clip='${clip}'><td data-tbl-clip='${JSON.stringify({ rawTcPr: cell })}'><p>x</p></td></tr></table>`,
+    })
+    const pasted = tables(editor)[0].child(0)
+    expect(pasted.attrs).toMatchObject({ rawTrPr: row, rawTblPrEx: ex })
+    expect(pasted.child(0).attrs.rawTcPr).toBe(cell)
+    editor.destroy()
+  })
+
+  it('reads no raw property bytes from attributes of the elements themselves', () => {
+    const editor = new Editor({
+      element: document.createElement('div'),
+      extensions: editorExtensions,
+      content: `<table><tr rawtrpr="&lt;w:trPr/&gt;" rawtblprex="x"><td rawtcpr="&lt;w:p/&gt;"><p>x</p></td></tr></table>`,
+    })
+    const row = tables(editor)[0].child(0)
+    expect(row.attrs).toMatchObject({ rawTrPr: null, rawTblPrEx: null })
+    expect(row.child(0).attrs.rawTcPr).toBeNull()
     editor.destroy()
   })
 

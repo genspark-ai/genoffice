@@ -648,10 +648,6 @@ html.markdown-graph-open .ribbon-tabs {
   margin: 2px 6px;
 }
 
-.rb-spacer {
-  flex: 1;
-}
-
 /* ---- quick-access buttons (save / undo / redo), same as the docs QAT ---- */
 
 .qa-btn {
@@ -3446,8 +3442,13 @@ div.tiptap-mathematics-render {
  * raised card, grey glyphs with small grey captions, one 1.15px line on every
  * glyph, and quiet rules. Colours come from the shared --toolbar-* tokens.
  * stroke-width is in viewBox units: 1.15px x canvas / rendered size.
- * The band is one row of icon buttons beside the big AI buttons, so that row
- * sits on the band's centre line (the middle line of a Docs three-row stack).
+ * The band holds the four forms the Docs, Sheets and Slides ribbons hold, on
+ * the suite's row lines (band 39 -> 119). Two lines carry everything that
+ * stands in two rows: the glyph line (66.5) and the caption line (92). A big
+ * button's glyph and caption are on them, and so are both rows of the format
+ * cluster and of a pair of small captioned buttons. A three-row column of
+ * small buttons is centred on the band (59, 79, 99), as the rules between
+ * groups are.
  * Kept in step with the HTML app's section of the same name. */
 
 .ribbon {
@@ -3496,8 +3497,13 @@ div.tiptap-mathematics-render {
 
 /* ---- big buttons: the Docs ribbon's two lines ----
  * 3px pad, a 28px glyph plate, 5px, then a two-line caption block of 13px
- * lines: 65px in all, centred on the band. */
+ * lines: 65px in all. A caption here is always one line, so centred on the
+ * band the glyph and its caption stood 6.5px above the band's middle, and
+ * above the rules between groups. The button stands 3px lower: its glyph on
+ * 66.5, its caption on 92, and the two-row stacks keep to those two lines. */
 .ribbon-body .rb-big {
+  position: relative;
+  top: 3px;
   gap: 5px;
   padding: 3px 7px;
   border-radius: 5px;
@@ -3518,20 +3524,38 @@ div.tiptap-mathematics-render {
   color: var(--toolbar-ink);
 }
 
-/* the AI entries hover like every big button on the Docs band: the plate is
-   the glyph row, not the whole button */
+/* a big button hovers and presses as on the Docs band: the plate is the
+   glyph row, not the whole button (the AI entries tinted all of it) */
 .ribbon-body .rb-big.ai-entry:hover:not(:disabled),
 .ribbon-body .rb-big.ai-entry.active {
   background: transparent;
   color: var(--toolbar-label);
 }
 
-.ribbon-body .rb-big.ai-entry:hover:not(:disabled) .rb-big-icon {
+.ribbon-body .rb-big:hover:not(:disabled) .rb-big-icon {
   background: var(--toolbar-hover);
 }
 
-.ribbon-body .rb-big.ai-entry.active .rb-big-icon {
+/* on: a view that is showing, a menu that is open */
+.ribbon-body .rb-big.active .rb-big-icon {
   background: var(--toolbar-pressed);
+}
+
+/* a command glyph on a big button: 22px on the 1.15px line */
+.ribbon-body .rb-big-icon > svg[viewBox='0 0 16 16'] {
+  width: 22px;
+  height: 22px;
+  stroke-width: 0.84;
+}
+
+/* the chevron of a big button that opens a menu: 8px, beside the glyph on the
+   same plate, in the caption's grey */
+.ribbon-body .rb-big-icon > .rb-caret-svg {
+  flex: 0 0 auto;
+  width: 8px;
+  height: 8px;
+  margin-left: 4px;
+  color: var(--toolbar-label);
 }
 
 /* The Genspark mark is a solid brand badge, not a line glyph: in the grey
@@ -3562,13 +3586,13 @@ div.tiptap-mathematics-render {
   stroke-width: 0.84;
 }
 
-/* ---- icon buttons: 26px plates, 18px glyphs ---- */
+/* ---- icon buttons: 22px plates (a row of the format cluster), 18px glyphs ---- */
 .ribbon-body .ribbon-group-items {
   gap: 3px;
 }
 
 .ribbon-body .rb-btn {
-  height: 26px;
+  height: 22px;
   border-radius: 5px;
   color: var(--toolbar-ink);
   font-size: 14px;
@@ -3591,7 +3615,10 @@ div.tiptap-mathematics-render {
 
 /* a child that pins its own stroke escapes the size-based weight above;
    deliberately finer interior strokes (fractional values under 1) stay */
-.ribbon-body .rb-btn > svg :is([stroke-width='1'], [stroke-width='1.4'], [stroke-width='1.5']),
+.ribbon-body
+  :is(.rb-btn, .rb-small, .rb-big-icon)
+  > svg
+  :is([stroke-width='1'], [stroke-width='1.4'], [stroke-width='1.5']),
 .ribbon-body .ai-feature-icon > svg :is([stroke-width='1'], [stroke-width='1.5']) {
   stroke-width: inherit;
 }
@@ -3616,16 +3643,100 @@ div.tiptap-mathematics-render {
   color: var(--md-on-accent);
 }
 
-/* an open drop-down is a pressed control, not a toggled-on one */
-.ribbon-body .md-theme-wrap > .rb-btn.active,
-.ribbon-body .md-theme-wrap > .rb-btn.active:hover:not(:disabled) {
-  background: var(--toolbar-pressed);
+/* ---- the format cluster: a Home tab's two icon rows ----
+ * Two 22px rows on the glyph line and the caption line (66.5 and 92, 25.5px
+ * apart), as the font group of the Docs, Sheets and Slides Home tabs: the
+ * second row of glyphs runs level with the big buttons' captions. The 47.5px
+ * stack is centred on the band; half a pixel over it sets the rows on whole
+ * device pixels. The block-style field takes what the list buttons leave of
+ * the top row, so both rows end together. */
+.ribbon-body .rb-rows {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 3.5px;
+  padding-top: 0.5px;
+}
+
+.ribbon-body .rb-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 3px;
+}
+
+.ribbon-body .rb-row > .rb-style.gs-dd {
+  flex: 1 1 0;
+  min-width: 84px;
+}
+
+.ribbon-body .rb-row .rb-style .gs-dd-btn {
+  width: 100%;
+}
+
+/* ---- small captioned buttons, stacked ----
+ * The Docs ribbon's secondary form: a 16px glyph, 5px, an 11px caption.
+ * Three to a column are 20px rows with no gap (lines 59, 79, 99). A pair is
+ * two 22px rows on the big buttons' own lines (glyph 66.5, caption 92), laid
+ * out as the format cluster's rows are. */
+.ribbon-body .rb-col {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 0;
+}
+
+.ribbon-body .rb-col.rb-pair {
+  gap: 3.5px;
+  padding-top: 0.5px;
+}
+
+.ribbon-body .rb-small {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  box-sizing: border-box;
+  height: 20px;
+  padding: 0 8px;
+  border: none;
+  border-radius: 5px;
+  background: none;
+  color: var(--toolbar-label);
+  font: inherit;
+  font-size: 11px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.ribbon-body .rb-pair > .rb-small {
+  height: 22px;
+}
+
+.ribbon-body .rb-small > svg[viewBox='0 0 16 16'] {
+  flex: 0 0 auto;
+  width: 16px;
+  height: 16px;
   color: var(--toolbar-ink);
+  stroke-width: 1.15;
+}
+
+.ribbon-body .rb-small:hover:not(:disabled) {
+  background: var(--toolbar-hover);
+}
+
+/* on: a pane that is showing, a switch that is set */
+.ribbon-body .rb-small.active {
+  background: var(--toolbar-pressed);
+}
+
+.ribbon-body .rb-small:disabled {
+  opacity: 0.35;
+  cursor: default;
 }
 
 /* ---- the block-style field: one flat rounded field, hairline border ---- */
 .ribbon-body .rb-style .gs-dd-btn {
-  height: 26px;
+  height: 22px;
   border-color: var(--toolbar-field-border);
   border-radius: 5px;
   box-shadow: none;
@@ -3658,12 +3769,6 @@ div.tiptap-mathematics-render {
     no-repeat;
 }
 
-/* the stretch between the editing groups and the view group has no rule; it
-   keeps the same least room as a cell once the band runs out of width */
-.ribbon-body > .rb-spacer {
-  min-width: 8px;
-}
-
 /* ---- no scrollbar under the band: edge arrows instead ----
  * (@genoffice/ui ribbon-edge-scroll). The collapse chevron owns the band's
  * bottom corner on the side the band ends, so the arrow's plate stands just
@@ -3686,8 +3791,8 @@ div.tiptap-mathematics-render {
 /* ---- a band short of room (components/ribbon-fit.ts) ----
  * The ladder of the Docs and Sheets ribbons, one class on the band per step,
  * each set only while the band would otherwise scroll: spacing gives first,
- * then the big captions, and only then the band scrolls under its edge
- * arrows. Only horizontal values change, so the band keeps its height and
+ * then the small captions, then the big ones, and only then the band scrolls
+ * under its edge arrows. Only horizontal values change, so the band keeps its height and
  * every row line stays where it is. */
 
 /* step 1, tight: the band's inset, the big buttons' side padding, the gaps in
@@ -3709,19 +3814,37 @@ div.tiptap-mathematics-render {
   padding-inline: 3px;
 }
 
-/* step 2, snug: the cells between groups squeeze to 10px ink to ink, the last
-   room spacing can give before a caption goes. The stretch before the view
-   group keeps its 8px. (Before the captionless rules: same weight, they win.) */
+/* step 2, small-bare: the small buttons stand as their glyphs alone. Their
+   captions stay in the DOM and the accessibility tree, and data-tip still
+   names each on hover. */
+.ribbon-body.ribbon-small-bare .rb-small {
+  position: relative;
+  padding-inline: 5px;
+}
+
+.ribbon-body.ribbon-small-bare .rb-small > .rb-small-label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* step 3, snug: the cells between groups squeeze to 10px ink to ink, the last
+   room spacing can give before a big caption goes. (Before the captionless
+   rules: same weight, they win.) */
 .ribbon-body.ribbon-snug > .rb-sep {
   min-width: 2px;
 }
 
-/* step 3, captionless: every big button stands as its glyph plate alone, on
+/* step 4, captionless: every big button stands as its glyph plate alone, on
    the icon row's line (the button is centred on the band, so the plate is).
    The caption stays in the DOM and the accessibility tree, and data-tip still
    names the button on hover. */
 .ribbon-body.ribbon-captionless .rb-big {
-  position: relative;
+  top: 0;
 }
 
 .ribbon-body.ribbon-captionless .rb-big > span:not(.rb-big-icon) {
@@ -3746,7 +3869,7 @@ div.tiptap-mathematics-render {
 /* Bare plates stand closer together: the room the captions freed no longer
    flows into the cells between groups. The cell is the rule alone, drawn half
    a pixel into each neighbour: 8px ink to ink with the groups' own padding.
-   What room is left goes to the stretch before the view group. */
+   What room is left stands after the last group. */
 .ribbon-body.ribbon-captionless > .rb-sep {
   flex: 0 0 1px;
   min-width: 1px;

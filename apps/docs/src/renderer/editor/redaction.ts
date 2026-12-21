@@ -53,7 +53,7 @@ export const DocRedaction = Mark.create({
        * element carrying the label. The save path writes this back verbatim,
        * so the mark needs no separate modelling.
        */
-      rawRPr: { default: null as string | null, rendered: false },
+      rawRPr: { default: null as string | null, rendered: false, parseHTML: () => null },
     }
   },
 

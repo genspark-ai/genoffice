@@ -6,12 +6,24 @@ import { layoutSheetPrint, mergeMaps, type PrintWorksheet } from '../src/rendere
 type Merge = readonly [row: number, column: number, height: number, width: number]
 
 /// `rows` x `columns` grid whose cells read `R<row>C<column>`.
-function worksheet(rows: number, columns: number, merges: readonly Merge[]): PrintWorksheet {
+type Borders = Partial<Record<'t' | 'b' | 'l' | 'r', { s: number }>>
+
+function worksheet(
+  rows: number,
+  columns: number,
+  merges: readonly Merge[],
+  borders: Readonly<Record<string, Borders>> = {},
+  hidden: { rows?: readonly number[]; columns?: readonly number[] } = {},
+): PrintWorksheet {
   const block = (row: number, column: number, numRows = 1, numColumns = 1) =>
     Array.from({ length: numRows }, (_, i) =>
       Array.from({ length: numColumns }, (_, j) => `R${row + i}C${column + j}`),
     )
   return {
+    getSheet: () => ({
+      getRowVisible: (row: number) => !hidden.rows?.includes(row),
+      getColVisible: (column: number) => !hidden.columns?.includes(column),
+    }),
     getLastRow: () => rows - 1,
     getLastColumn: () => columns - 1,
     getRowHeight: () => 20,
@@ -26,7 +38,8 @@ function worksheet(rows: number, columns: number, merges: readonly Merge[]): Pri
     getRange: ((row: number, column: number, numRows?: number, numColumns?: number) => ({
       getDisplayValues: () => block(row, column, numRows, numColumns),
       getValues: () => block(row, column, numRows, numColumns),
-      getCellStyleData: () => null,
+      getCellStyleData: () =>
+        borders[`${row}:${column}`] ? { bd: borders[`${row}:${column}`] } : null,
     })) as PrintWorksheet['getRange'],
   }
 }
@@ -117,5 +130,64 @@ describe('printing inside a merge (genoffice#2788)', () => {
     expect(body).toContain('colspan="3"')
     expect(body).toContain('R0C0')
     expect(body).not.toContain('R0C1')
+  })
+})
+
+describe('a merge\u2019s far borders (genoffice#3293)', () => {
+  const shadowOf = (body: string, text: string): string =>
+    new RegExp(`<td[^>]*style="([^"]*)"[^>]*>(?:(?!</td>).)*${text}`).exec(body)?.[1] ?? ''
+
+  it('draws the right border stored on the last column of a one-row merge', () => {
+    // A1:D1 merged; the file keeps left on A1 and right on D1, as Excel writes it
+    const body = print(
+      worksheet(3, 6, [[0, 0, 1, 4]], { '0:0': { l: { s: 1 } }, '0:3': { r: { s: 1 } } }),
+      {},
+    )
+    const css = shadowOf(body, 'R0C0')
+    expect(css).toContain('inset 0.75pt 0 0 #000000')
+    expect(css).toContain('inset -0.75pt 0 0 #000000')
+  })
+
+  it('draws the bottom border stored on the last row of a tall merge', () => {
+    const body = print(worksheet(6, 3, [[0, 0, 3, 1]], { '2:0': { b: { s: 1 } } }), {})
+    expect(shadowOf(body, 'R0C0')).toContain('inset 0 -0.75pt 0 #000000')
+  })
+
+  it('keeps a border the anchor alone declares', () => {
+    const body = print(worksheet(3, 6, [[0, 0, 1, 4]], { '0:0': { r: { s: 1 }, b: { s: 1 } } }), {})
+    const css = shadowOf(body, 'R0C0')
+    expect(css).toContain('inset -0.75pt 0 0 #000000')
+    expect(css).toContain('inset 0 -0.75pt 0 #000000')
+  })
+
+  it('keeps the far borders when the merge ends in a hidden column or row', () => {
+    const body = print(
+      worksheet(
+        6,
+        6,
+        [[0, 0, 3, 4]],
+        { '0:3': { r: { s: 1 } }, '2:0': { b: { s: 1 } } },
+        { rows: [2], columns: [3] },
+      ),
+      {},
+    )
+    const css = shadowOf(body, 'R0C0')
+    expect(css).toContain('inset -0.75pt 0 0 #000000')
+    expect(css).toContain('inset 0 -0.75pt 0 #000000')
+  })
+
+  it('does not take a hidden inner cell\u2019s border when the merge goes on past the printed area', () => {
+    // A1:F1 merged, A1:C1 printed, D hidden with a right border, E:F visible but not printed
+    const body = print(
+      worksheet(3, 8, [[0, 0, 1, 6]], { '0:3': { r: { s: 1 } } }, { columns: [3] }),
+      {},
+      'A1:C3',
+    )
+    expect(shadowOf(body, 'R0C0')).not.toContain('inset -0.75pt 0 0')
+  })
+
+  it('leaves the merge open where its last cell has no border', () => {
+    const body = print(worksheet(3, 6, [[0, 0, 1, 4]], { '0:0': { l: { s: 1 } } }), {})
+    expect(shadowOf(body, 'R0C0')).not.toContain('inset -0.75pt 0 0')
   })
 })

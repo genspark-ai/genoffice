@@ -109,9 +109,10 @@ export const ar = {
     'تعقب التغييرات متوقف: تُطبَّق تغييرات الذكاء الاصطناعي فورًا (لا يزال بإمكانك الاسترجاع من أسفل الرد)',
   aiRevisionBarTitle: 'المراجعات',
   aiRevisionCount: '{count} تغييرات معلقة',
+  aiRevisionKindReplace: 'مُستبدل',
+  aiRevisionKindInsert: 'مُدرج',
   aiRevisionRejectAll: 'رفض الكل',
   aiRevisionAcceptAll: 'قبول الكل',
-  aiRevisionPara: 'الفقرة {n}',
   aiTurnLimit:
     '(تم بلوغ الحد الأقصى لجولات استدعاء الأدوات لهذا الطلب؛ الإجابة أعلاه تستند إلى الخطوات المكتملة وقد تكون غير كاملة.)',
   aiStopped: '(تم الإيقاف)',

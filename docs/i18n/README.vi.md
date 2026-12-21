@@ -12,6 +12,9 @@
 <p align="center"><b>Bộ ứng dụng văn phòng AI mã nguồn mở đầy đủ tính năng đầu tiên trên thế giới.</b><br>
 Tệp Word, Excel, PowerPoint và PDF do bạn và AI của bạn cùng chỉnh sửa, được lưu lại đúng định dạng gốc.</p>
 
+<p align="center"><b>Mới:</b> <a href="#voice-control"><b>điều khiển bằng giọng nói — giống OpenAI Skydive, nhưng mã nguồn mở</b></a>.<br>
+Nói một câu lệnh và nó chỉnh sửa tệp thật, trên Mac, Windows và Linux. Thử nghiệm và tắt theo mặc định.</p>
+
 <p align="center">
   <a href="../../LICENSE"><img src="https://img.shields.io/github/license/genspark-ai/genoffice" alt="License: Apache-2.0"></a>
   <a href="https://github.com/genspark-ai/genoffice/releases/latest"><img src="https://img.shields.io/github/v/release/genspark-ai/genoffice" alt="Latest release"></a>
@@ -24,6 +27,7 @@ Tệp Word, Excel, PowerPoint và PDF do bạn và AI của bạn cùng chỉnh 
 
 <p align="center">
   <a href="#download"><b>Tải xuống</b></a> ·
+  <a href="#voice-control"><b>Điều khiển bằng giọng nói</b></a> ·
   <a href="#skills"><b>Skill</b></a> ·
   <a href="#command-line-and-agent-skill"><b>CLI</b></a> ·
   <a href="#mcp-server"><b>MCP</b></a> ·
@@ -73,6 +77,10 @@ mở — lưu thì ghi OOXML, không bao giờ ghi định dạng nguồn.
   Kimi, GLM, Qwen, Doubao, MiniMax, Grok, Mistral, OpenRouter, Requesty,
   Opper, Cheaper Inference, Atlas Cloud, hoặc bất kỳ điểm cuối tương thích
   OpenAI nào, kể cả máy chủ mô hình cục bộ.
+- **Nói chuyện với nó.** Điều khiển bằng giọng nói thử nghiệm, theo tinh thần
+  của OpenAI Skydive và mã nguồn mở: nói "make a three-slide deck from this"
+  hoặc "undo that" và GenOffice chỉnh sửa tệp đang mở. Tắt theo mặc định — xem
+  [Điều khiển bằng giọng nói](#voice-control).
 - **Viết script được và sẵn sàng cho agent.** Ứng dụng đi kèm dòng lệnh
   `genoffice` và một skill cho Claude Code, Codex, Cursor, Gemini CLI,
   GitHub Copilot, OpenCode và Windsurf, để agent lập trình có thể tạo,
@@ -83,6 +91,49 @@ mở — lưu thì ghi OOXML, không bao giờ ghi định dạng nguồn.
 [Windows](https://github.com/genspark-ai/genoffice/releases/latest) (x64 và Arm) ·
 [Linux](https://github.com/genspark-ai/genoffice/releases/latest) (deb, rpm, AppImage) —
 chi tiết và yêu cầu hệ thống xem mục [Tải xuống](#download).
+
+## <a id="voice-control"></a>Điều khiển bằng giọng nói — giống OpenAI Skydive, nhưng mã nguồn mở
+
+**Nói ra, và GenOffice làm — ngay trong tệp thật.** Skydive đã cho thấy việc trò
+chuyện với máy tính có thể mang lại cảm giác thế nào. GenOffice đưa cùng ý tưởng
+đó vào một bộ ứng dụng văn phòng mà bạn đọc được mã nguồn: nói một câu lệnh và
+nó chỉnh sửa tài liệu đang mở, tạo một tài liệu mới từ đó, và hoàn tác bước vừa
+rồi khi bạn nói "undo that".
+
+<img src="../assets/readme/voice-control-motion.webp" alt="Video điều khiển bằng giọng nói của GenOffice phát lặp lại không có tiếng: điều khiển bằng giọng nói được bật trong Cài đặt, một câu lệnh nói tô đỏ các ô tháng Chín trên 100.000 và một câu lệnh khác hoàn tác việc đó, một bộ slide được tạo từ sổ làm việc và tiêu đề của nó được làm to hơn và chuyển sang màu xanh dương, một lưu đồ được vẽ trên bảng trắng, và một trang landing cho quán cà phê được tạo, đổi tên và đổi màu" width="100%">
+
+Mọi thứ trong video đều là bản ghi ứng dụng thực hiện câu lệnh trong phụ đề;
+thời gian chờ được tua nhanh và các câu lệnh được một script gửi tới cửa sổ
+giọng nói.
+
+- **"Give every September figure above one hundred thousand a red background."**
+  Một định dạng có điều kiện được áp lên trang tính. **"Undo that."** — nó biến
+  mất.
+- **"Make a three-slide deck from this."** Sổ làm việc được chuyển cho Slides và
+  trở về dưới dạng một tệp `.pptx` chỉnh sửa được. **"Make the title bigger and
+  turn it blue."** Tiêu đề thay đổi trên slide ngay trước mắt bạn.
+- **"Open a whiteboard and draw our order approval flow."** Một bảng trắng mới,
+  với sơ đồ làn bơi trên đó.
+- **"Make a landing page for a small neighborhood coffee shop."** Một trang được
+  viết ra, rồi **"Change the shop name to Blue Door Coffee."** và **"Make the
+  buttons green."** tiếp tục chỉnh sửa nó.
+
+|                | Điều khiển bằng giọng nói của GenOffice                                      | OpenAI Skydive                       |
+| -------------- | ---------------------------------------------------------------------------- | ------------------------------------ |
+| Chạy trên      | macOS, Windows, Linux                                                        | macOS (Windows đang được phát triển) |
+| Mã nguồn       | Mở, Apache-2.0                                                               | Đóng                                 |
+| Quyền truy cập | Ứng dụng miễn phí; đăng nhập Genspark hoặc dùng mô hình của riêng bạn        | ChatGPT Pro và Business Premium      |
+| Hoạt động trên | Tài liệu đang mở trong GenOffice, và các ứng dụng khác trên macOS và Windows | Các ứng dụng trên máy Mac của bạn    |
+
+**Thử nghiệm và tắt theo mặc định.** Bật tại **Settings › General › Experimental
+› Voice control**; một nút micrô xuất hiện trên thanh tab. Hãy nói, hoặc gõ cùng
+câu lệnh đó vào cửa sổ giọng nói. Khi bạn đã đăng nhập Genspark, giọng nói và
+câu lệnh của bạn được gửi tới Genspark để nhận dạng và thực hiện; nếu không, hãy
+điền mô hình của riêng bạn tại **Settings › General › Voice control models**. Mô
+hình quyết định cách thực hiện từng câu lệnh, nên cùng một câu không phải lúc
+nào cũng đi theo cùng một cách — hãy nói "undo that" khi một bước không đúng ý
+bạn. Việc điều khiển các ứng dụng khác cần quyền trợ năng và ghi màn hình của hệ
+thống, và có trên macOS và Windows.
 
 ## Demo
 

@@ -1,0 +1,99 @@
+import { useEffect, useState } from 'react'
+import { VOICE_SUMMON_SHORTCUT, type VoiceShellApi } from '../../../shared/voice-shell-api'
+import { useI18n, type TFunc } from '../locale'
+import { voiceUiStrings } from './i18n/strings-voice-ui'
+import { shortcutLabel } from '../../../shared/voice-prefs'
+import { VoiceModelsSettings } from './VoiceModelsSettings'
+import { VoicePrefsSettings } from './VoicePrefsSettings'
+import './shell-entry.css'
+
+// Experimental voice control, as the shell window sees it: a switch in
+// Settings and, while it is on, a microphone button in the tab bar.
+
+const api = (): VoiceShellApi | undefined =>
+  (window as unknown as { genofficeVoiceShell?: VoiceShellApi }).genofficeVoiceShell
+
+function useVoiceEnabled(): [boolean, (on: boolean) => void] {
+  const [enabled, setEnabled] = useState(false)
+  useEffect(() => {
+    let alive = true
+    void api()
+      ?.getEnabled()
+      .then((on) => {
+        if (alive) setEnabled(on)
+      })
+    const off = api()?.onEnabledChanged(setEnabled)
+    return () => {
+      alive = false
+      off?.()
+    }
+  }, [])
+  return [enabled, (on) => void api()?.setEnabled(on).then(setEnabled)]
+}
+
+export function VoiceSettingsSection({ t }: { t: TFunc }) {
+  const [enabled, setEnabled] = useVoiceEnabled()
+  if (!api()) return null
+  return (
+    <>
+      <h4 className="set-pane-subtitle">{t('setGrpExperimental')}</h4>
+      <div className="set-field">
+        <div className="set-field-text">
+          <div className="set-field-stack">
+            <div className="set-field-label">{t('setVoiceControl')}</div>
+            <div className="set-field-desc">{t('setVoiceControlDesc')}</div>
+          </div>
+        </div>
+        <button
+          className="set-switch"
+          role="switch"
+          aria-checked={enabled}
+          aria-label={t('setVoiceControl')}
+          onClick={() => setEnabled(!enabled)}
+        />
+      </div>
+      {enabled && <VoiceModelsSettings api={api()!} />}
+      {enabled && <VoicePrefsSettings api={api()!} />}
+    </>
+  )
+}
+
+export function VoiceTabButton() {
+  const [enabled] = useVoiceEnabled()
+  const [shortcut, setShortcut] = useState(VOICE_SUMMON_SHORTCUT)
+  useEffect(() => {
+    let alive = true
+    const show = (state: { shortcut: string; shortcutBound: boolean }): void => {
+      if (alive) setShortcut(state.shortcutBound ? state.shortcut : '')
+    }
+    // read again when it is turned on: that is when the shortcut is bound
+    if (enabled) void api()?.getPrefs().then(show)
+    const off = api()?.onPrefsChanged(show)
+    return () => {
+      alive = false
+      off?.()
+    }
+  }, [enabled])
+  const title = voiceUiStrings(useI18n().lang).windowTitle
+  const mac = navigator.platform.startsWith('Mac')
+  const label = shortcut ? `${title} (${shortcutLabel(shortcut, mac)})` : title
+  if (!enabled) return null
+  return (
+    <button
+      className="tab-voice-btn"
+      title={label}
+      aria-label={label}
+      onClick={() => api()?.showWindow()}
+    >
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+        <rect x="9" y="3" width="6" height="11" rx="3" stroke="currentColor" strokeWidth="1.5" />
+        <path
+          d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3M9 21h6"
+          stroke="currentColor"
+          strokeWidth="1.5"
+          strokeLinecap="round"
+        />
+      </svg>
+    </button>
+  )
+}

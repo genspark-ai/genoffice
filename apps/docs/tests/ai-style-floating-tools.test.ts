@@ -3,7 +3,7 @@ import { Editor } from '@tiptap/core'
 import type { PictureWatermarkSpec, StyleUpsert, WatermarkSpec } from '@genoffice/docx-engine'
 import { editorExtensions } from '../src/renderer/editor/extensions'
 import { pmDocToSavePlan, type PmNode } from '../src/renderer/editor/convert'
-import { executeTool, type AiDocExtras } from '../src/renderer/ai/tools'
+import { executeTool, markDocSeen, type AiDocExtras } from '../src/renderer/ai/tools'
 import type { AiStyleInfo } from '../src/renderer/ai/style-ops'
 import { pictureNode, textBoxNode } from '../src/renderer/ai/floating-ops'
 import { MAX_FONT_SIZE_PT, MIN_FONT_SIZE_PT } from '../src/renderer/ai/ops'
@@ -391,6 +391,37 @@ describe('set_watermark', () => {
       const removed = await run(editor, 'set_watermark', { image: null }, extras)
       expect(removed.output).toBe('Watermark removed.')
       expect(seen[1]).toBeNull()
+    } finally {
+      globalThis.Image = RealImage
+    }
+  })
+})
+
+describe('insert_picture after a user edit', () => {
+  it('goes to the end with no block named; with one named it waits for a re-read', async () => {
+    const RealImage = globalThis.Image
+    class FakeImage {
+      naturalWidth = 400
+      naturalHeight = 200
+      onload: (() => void) | null = null
+      set src(_v: string) {
+        queueMicrotask(() => this.onload?.())
+      }
+    }
+    globalThis.Image = FakeImage as unknown as typeof Image
+    try {
+      const editor = createEditor([para('a'), para('b')])
+      markDocSeen(editor)
+      editor.view.dispatch(editor.state.tr.insertText('typed ', 1))
+      const url = `data:image/png;base64,${PNG}`
+      const named = await run(editor, 'insert_picture', { url, afterBlockIndex: 0 })
+      expect(named.isError).toBe(true)
+      expect(named.output).toContain('edited by the user')
+      const atEnd = await run(editor, 'insert_picture', { url })
+      expect(atEnd.isError).toBeUndefined()
+      expect(editor.state.doc.childCount).toBe(3)
+      const still = await run(editor, 'insert_picture', { url, afterBlockIndex: 0 })
+      expect(still.isError).toBe(true)
     } finally {
       globalThis.Image = RealImage
     }

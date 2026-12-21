@@ -112,9 +112,10 @@ export const nl = {
     'Wijzigingen bijhouden uit: AI-bewerkingen worden direct toegepast (terugzetten kan nog steeds onder het antwoord)',
   aiRevisionBarTitle: 'Revisies',
   aiRevisionCount: '{count} openstaande wijzigingen',
+  aiRevisionKindReplace: 'Vervangen',
+  aiRevisionKindInsert: 'Ingevoegd',
   aiRevisionRejectAll: 'Alles weigeren',
   aiRevisionAcceptAll: 'Alles accepteren',
-  aiRevisionPara: 'Alinea {n}',
   aiTurnLimit:
     '(Limiet voor toolaanroepen voor dit verzoek bereikt; het antwoord hierboven is gebaseerd op de tot nu toe voltooide stappen en is mogelijk onvolledig.)',
   aiStopped: '(Gestopt)',

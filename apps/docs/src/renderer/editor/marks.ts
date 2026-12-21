@@ -7,6 +7,7 @@ import { Decoration, DecorationSet } from '@tiptap/pm/view'
 import { cssRunFontFamily, wordSlotFaces } from '../text-layout/font-rules'
 import { t } from '../i18n/locale'
 import { dkBackground } from './dark-page'
+import { isFontName, isPlainValue } from './pasted-values'
 import { runBorderDecls } from './run-border'
 import { eaLayoutDecls, fitTextDecls, parseEaLayoutAttr } from './asian-layout'
 import { fillInk } from './shading-ink'
@@ -450,7 +451,7 @@ export const InstrFieldMark = Mark.create({
     // fieldId/fieldPart are runtime-only and keep cross-paragraph Zotero fields addressable.
     return {
       instr: { default: '' },
-      beginXml: { default: null },
+      beginXml: { default: null, parseHTML: () => null },
       dirty: { default: false },
       locked: { default: false, rendered: false },
       // Cmd+F9: the text is the code being typed, not a result yet (field-chars.ts)
@@ -540,6 +541,7 @@ export function fontAttrsFromFamilyChain(chain: string | undefined): Record<stri
     .filter(
       (x) =>
         x &&
+        isFontName(x) &&
         // var(--doc-latin-chain, ...) fragments from eastAsia-only chains
         !/^var\(|\)$/.test(x) &&
         !/^(serif|sans-serif|monospace|cursive|fantasy|system-ui)$/i.test(x) &&
@@ -624,6 +626,7 @@ function clipboardTextStyleAttrs(el: HTMLElement): Record<string, unknown> | nul
     const v = (parsed as Record<string, unknown>)[key]
     if (typeof v !== type) continue
     if (type === 'number' && !Number.isFinite(v)) continue
+    if (!isPlainValue(key, v)) continue
     attrs[key] = v
   }
   return Object.keys(attrs).length > 0 ? attrs : null
@@ -760,7 +763,7 @@ export const TextStyleMark = Mark.create({
       effRtl: { default: null as boolean | null, rendered: false },
       styleId: { default: null as string | null },
       // raw rPr slice pass-through (not rendered; on save mergeRPrModel preserves unmodeled attributes)
-      rawRPr: { default: null as string | null, rendered: false },
+      rawRPr: { default: null as string | null, rendered: false, parseHTML: () => null },
       // JSON of Run.themeRFonts (theme-resolved font values); keeps raw theme refs from materializing on save
       themeRFonts: { default: null as string | null, rendered: false },
       // Run.themeColor (theme-resolved hex); keeps the raw w:themeColor ref and cached w:val on save

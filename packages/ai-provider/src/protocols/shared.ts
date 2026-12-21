@@ -285,7 +285,8 @@ export interface StreamCallbacks {
   onStopReason?: (reason: string) => void
   /** tokens the provider billed for this turn; fires once at stream end when the provider reports usage at all */
   onUsage?: (usage: AiTokenUsage) => void
-  /** bytes arrived on the wire (fires per network chunk, including SSE pings; used for keepalive) */
+  /** the request is alive: bytes arrived on the wire (per network chunk, including SSE pings), or
+   * the watchdog is still inside a configured budget longer than the default; used for keepalive */
   onActivity?: () => void
   /** Stable renderer transport id for providers with native sessions. */
   sessionId?: string

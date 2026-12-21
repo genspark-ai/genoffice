@@ -71,6 +71,45 @@ MIT License, which permits the bundling and redistribution this application
 performs. An icon inserted into a document is a copy of one of these
 drawings.
 
+Lucide icons
+
+Some interface icons are outlines taken from Lucide, drawn inline in the
+source: the working, done and failed marks of the assistant's work row
+(packages/ui/src/AiWorkSession.tsx) and the eye, eye-off and alert icons of
+the PDF password dialog (apps/pdf/src/renderer/icons.tsx):
+https://github.com/lucide-icons/lucide
+
+Copyright (c) Lucide Icons and Contributors. Lucide is distributed under the
+ISC License; the icons it derives from Feather are Copyright (c) 2013-present
+Cole Bemis and distributed under the MIT License. Both permit the bundling
+and redistribution this application performs. The complete notices are
+reproduced in LICENSE-LUCIDE.txt.
+
+Lobe Icons
+
+packages/ui/src/provider-logos.tsx draws the marks of AI model vendors shown
+in Settings and in the assistant's model picker. Their outlines are adapted
+from Lobe Icons (npm package @lobehub/icons):
+https://github.com/lobehub/lobe-icons
+
+Copyright (c) 2023 LobeHub. The set is distributed under the MIT License,
+which permits the bundling and redistribution this application performs; the
+complete notice is reproduced in LICENSE-LOBE-ICONS.txt. The marks themselves
+are trademarks of their respective owners and are used only to identify the
+vendor of a model.
+
+Silero VAD
+
+apps/shell/src/renderer/src/voice/silero-vad-v5.onnx is the Silero voice
+activity detection model, version 5.1.2, unmodified
+(src/silero_vad/data/silero_vad.onnx in that release). Voice control uses it
+to tell when somebody is speaking:
+https://github.com/snakers4/silero-vad
+
+Copyright (c) 2020-present Silero Team. The model is distributed under the
+MIT License, which permits the bundling and redistribution this application
+performs. The complete notice is reproduced in LICENSE-SILERO-VAD.txt.
+
 Office Open XML schemas
 
 tools/ooxml-validate/schemas contains the ISO/IEC 29500-4:2016 (ECMA-376

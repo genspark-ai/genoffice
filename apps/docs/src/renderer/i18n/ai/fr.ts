@@ -113,9 +113,10 @@ export const fr = {
     "Suivi des modifications désactivé : les modifications de l'IA s'appliquent immédiatement (vous pouvez toujours restaurer sous la réponse)",
   aiRevisionBarTitle: 'Révisions',
   aiRevisionCount: '{count} modifications en attente',
+  aiRevisionKindReplace: 'Remplacé',
+  aiRevisionKindInsert: 'Inséré',
   aiRevisionRejectAll: 'Tout refuser',
   aiRevisionAcceptAll: 'Tout accepter',
-  aiRevisionPara: 'Paragraphe {n}',
   aiTurnLimit:
     "(Limite de tours d'appels d'outils atteinte pour cette requête ; la réponse ci-dessus reflète les étapes déjà effectuées et peut être incomplète.)",
   aiStopped: '(Arrêté)',

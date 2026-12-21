@@ -177,7 +177,10 @@ import {
 } from './cloud-projects'
 import { handleDroppedFiles, unsupportedDropMessage } from './dropped-files'
 import { collectLaunchPaths } from './launch-paths'
+import { MAX_GENERATED_IMAGE_BYTES } from '@genoffice/electron-utils/generated-images'
+import { fetchRemoteImage, readBodyCapped } from '@genoffice/electron-utils/remote-image'
 import {
+  generateImageTool,
   genofficeLogout,
   gskLoginInfo,
   loadGenofficeAuth,
@@ -226,6 +229,7 @@ import { blankXlsxBuffer } from '@genoffice/xlsx-gateway/gateway/csv-import-xlsx
 import { blankPdfBuffer } from '../../../pdf/src/main/blank-pdf'
 import {
   applyMcpSettings,
+  buildInProcessTools,
   clearMcpLogs,
   configureMcpRuntime,
   getMcpRecentLogs,
@@ -237,6 +241,7 @@ import {
   type McpSettings,
 } from './mcp/app-mcp'
 import { createCliRunner } from './mcp/cli-runner'
+import { installVoiceControl } from './voice/voice-control'
 import { DEFAULT_MCP_PORT } from './mcp/mcp-server'
 import { createDocsControl, installDocsBridge } from './mcp/docs-bridge'
 import { createSlidesControl } from './mcp/slides-bridge'
@@ -481,6 +486,7 @@ import {
   takeTornTab,
 } from './detached-windows'
 import { applyUpdateChannel, checkForUpdatesNow, initAutoUpdater } from './updater'
+import { holdUpdateWindow } from './update-window'
 import { isUpdateChannel, type UpdateChannel } from '../shared/update-api'
 
 /**
@@ -896,6 +902,10 @@ function initAnalytics(): void {
   } catch {
     // analytics must never block startup
   }
+}
+
+function voiceControlEnabled(): boolean {
+  return readAppSettings(APP_SETTINGS_PATH()).voiceControlEnabled === true
 }
 
 // ---- first-run onboarding ----
@@ -6023,6 +6033,11 @@ function registerHomeIpc(): void {
     }
   })
 
+  // the update card waits while the first-run guide is on screen
+  ipcMain.handle(HOME_CHANNELS.setOnboardingOnScreen, (_event, onScreen: unknown): void => {
+    holdUpdateWindow(onScreen === true)
+  })
+
   ipcMain.handle(HOME_CHANNELS.getTheme, (): UiTheme => currentTheme())
   // editor tabs ask via the app-wide channel (symmetric with app:get-language)
   ipcMain.handle('app:get-theme', (): UiTheme => currentTheme())
@@ -8058,6 +8073,15 @@ app.whenReady().then(async () => {
     language: currentLang,
     theme: currentTheme,
     aiModelSettings: true,
+    generatePicture: async (prompt, aspect) => {
+      const made = await generateImageTool(join(app.getPath('userData'), 'ai-settings.json'), {
+        prompt,
+        aspectRatio: aspect,
+      })
+      const image = made.url ? await fetchRemoteImage(made.url) : null
+      if (!image?.ok) throw new Error(made.error ?? 'The generated image could not be fetched.')
+      return readBodyCapped(image, MAX_GENERATED_IMAGE_BYTES)
+    },
     insertPicture: async (wc, target, picture) => {
       if (!boardInsertHost) throw new Error('GenOffice is not ready')
       await insertIntoLatestTab(boardInsertHost, target, picture)
@@ -8202,6 +8226,7 @@ app.whenReady().then(async () => {
     ),
   )
   analytics.track('app_launch')
+  if (voiceControlEnabled()) analytics.track('voice_control_on')
   startSheetsCaptureServer()
   // Register the docs renderer bridge listeners before the MCP server can take
   // a visible-editing request.
@@ -8324,6 +8349,43 @@ app.whenReady().then(async () => {
   installUiScale()
   installTabKeys()
   createShellWindow()
+  installVoiceControl({
+    tools: buildInProcessTools,
+    documents: async () => (tabManager ? await tabManager.openDocuments() : []),
+    cli: {
+      executable: process.execPath,
+      entry: app.isPackaged
+        ? join(process.resourcesPath, 'cli', 'genoffice.cjs')
+        : join(APPS_ROOT, '..', 'packages', 'cli', 'dist', 'genoffice.cjs'),
+    },
+    parentWindow: () => shellWindow,
+    tabContents: (id) => tabManager?.webContentsForTab(id),
+    activeTab: () => {
+      const tab = tabManager?.list().find((entry) => entry.active)
+      return tab && tab.kind !== 'home' && tab.kind !== 'help' ? tab : null
+    },
+    showTab: (id) => tabManager?.activateTab(id),
+    showWindow: () => {
+      if (!shellWindow || shellWindow.isDestroyed()) return
+      if (shellWindow.isMinimized()) shellWindow.restore()
+      shellWindow.show()
+      shellWindow.moveTop()
+      app.focus({ steal: true })
+    },
+    newTab: (kind) =>
+      ({
+        pdf: newPdfTab,
+        markdown: newMarkdownTab,
+        html: newHtmlTab,
+        whiteboard: newWhiteboardTab,
+      })[kind](),
+    enabled: voiceControlEnabled,
+    setEnabled: (on) => {
+      const turnedOn = on && !voiceControlEnabled()
+      writeAppSetting(APP_SETTINGS_PATH(), 'voiceControlEnabled', on)
+      if (turnedOn) analytics.track('voice_control_on')
+    },
+  })
   // deferred to ready: labels need currentLang(), which reads app.getLocale()
   installBackToHomeItems()
   installDockMenu()

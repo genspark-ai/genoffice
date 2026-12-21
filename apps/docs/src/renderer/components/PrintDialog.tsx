@@ -16,6 +16,7 @@ import type { PrintDuplex, PrintPaper, PrinterInfo } from '../../shared/ipc'
 import { useI18n } from '../i18n/locale'
 import { blockIdAtSelection, initialPrintPageIndex, pageBlockIds } from '../print-page-of-selection'
 import { parsePrintRange } from '../print-range'
+import { planPrintTurns, type SheetPx } from '../print-turn'
 import { clearPrintZoom, setPrintZoom } from '../print-zoom'
 
 type RangeMode = 'all' | 'current' | 'custom'
@@ -32,18 +33,13 @@ const pvPages = (): HTMLElement[] => [
   ...document.querySelectorAll<HTMLElement>('.pagination-preview .pv-page'),
 ]
 
-/** The document's own paper in twips, read off the first preview sheet: the
- * pagination slices pages at the section geometry (96 px per inch), so the
- * sheet's layout box maps back 1:1. `offsetWidth`/`offsetHeight` ignore the
- * preview's visual zoom. Null when no sheet exists yet — the CUPS route then
- * keeps Chromium's default paper rather than printing a wrong size. */
-function paperOfPreview(): PrintPaper | undefined {
-  const page = pvPages()[0]
-  if (!page) return undefined
-  const w = page.offsetWidth
-  const h = page.offsetHeight
-  if (!(w > 0) || !(h > 0)) return undefined
-  return { widthTwips: Math.round(w * 15), heightTwips: Math.round(h * 15) }
+/** The job's paper in twips, from the preview sheets' layout boxes: the
+ * pagination slices pages at the section geometry (96 px per inch), so a
+ * sheet's box maps back 1:1. Undefined when no sheet exists yet — the CUPS
+ * route then keeps Chromium's default paper rather than printing a wrong size. */
+function paperTwips(paper: SheetPx | undefined): PrintPaper | undefined {
+  if (!paper || !(paper.w > 0) || !(paper.h > 0)) return undefined
+  return { widthTwips: Math.round(paper.w * 15), heightTwips: Math.round(paper.h * 15) }
 }
 
 export function PrintDialog({
@@ -180,12 +176,19 @@ export function PrintDialog({
     // pv-print-skip only takes effect in the print stylesheet: the on-screen
     // (hidden) preview keeps its layout while unselected sheets don't print.
     els.forEach((el, i) => el.classList.toggle('pv-print-skip', !sel.has(i)))
+    // `offsetWidth`/`offsetHeight` ignore the preview's visual zoom
+    const plan = planPrintTurns(els.map((el) => ({ w: el.offsetWidth, h: el.offsetHeight })))
+    els.forEach((el, i) => {
+      const turn = plan?.turns[i] ?? null
+      el.classList.toggle('pv-print-turn', turn !== null)
+      if (turn !== null && turn < 1) el.style.setProperty('--pv-turn-scale', String(turn))
+    })
     const scale = setPrintZoom('printer')
     try {
       const r = await window.desktop.print(
         scale,
         systemDialog ? { deviceName: null } : { deviceName, copies, collate, duplex },
-        paperOfPreview(),
+        paperTwips(plan?.paper),
       )
       if (r.ok) {
         onClose()
@@ -195,7 +198,10 @@ export function PrintDialog({
       // not ok without an error = canceled in the system dialog: keep the dialog open
     } finally {
       clearPrintZoom()
-      els.forEach((el) => el.classList.remove('pv-print-skip'))
+      els.forEach((el) => {
+        el.classList.remove('pv-print-skip', 'pv-print-turn')
+        el.style.removeProperty('--pv-turn-scale')
+      })
       setPrinting(false)
     }
   }

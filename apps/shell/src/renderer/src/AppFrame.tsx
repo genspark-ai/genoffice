@@ -37,6 +37,14 @@ export function AppFrame({ initialOnboardingSeen }: AppFrameProps) {
     }
   }, [showOnboarding])
 
+  // The update card is a window of its own and would land on top of the
+  // guide; the main process keeps it back for as long as the guide is on
+  // screen, and brings it out once the guide is finished or skipped.
+  const onboardingOnScreen = showOnboarding && homeActive
+  useEffect(() => {
+    void window.aiOffice.setOnboardingOnScreen?.(onboardingOnScreen)
+  }, [onboardingOnScreen])
+
   const finishOnboarding = async (): Promise<boolean> => {
     try {
       const persisted = await window.aiOffice.setOnboardingSeen()

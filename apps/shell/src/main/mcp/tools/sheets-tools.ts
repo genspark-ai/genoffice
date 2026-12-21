@@ -288,7 +288,10 @@ function createGridContentTools(deps: SheetsToolDeps, host: SessionHost): McpToo
         "by NAME with `sheet` (also `sourceSheet`/`targetSheet`) — the CLI's stable vocabulary — " +
         'or with `sheetId` from read_sheet; a name that is not in the workbook is rejected before ' +
         'anything applies. The target sheet is brought into view so the user sees the edit. ' +
-        'Addresses are A1. One batch applies as one undo step; a failed batch changes nothing.',
+        'Addresses are A1. Ops run in order: what follows a row, column or sheet op addresses the ' +
+        'workbook it left, so a sheet added in the batch is written to by its name in the same ' +
+        'batch. One batch applies as one undo step. A batch that is rejected changes nothing; one ' +
+        'that fails after its first ops applied says so.',
       inputSchema: {
         ops: z
           .array(z.any())
@@ -307,10 +310,15 @@ function createGridContentTools(deps: SheetsToolDeps, host: SessionHost): McpToo
         const result = (await sheets.runCommand(wc, 'apply_ops', {
           ops: args.ops,
           dryRun: args.dryRun === true,
-        })) as { ok?: boolean; reason?: string }
+        })) as { ok?: boolean; reason?: string; partiallyApplied?: boolean; undoDropped?: boolean }
         // a rejected batch is a tool-level error so the caller reacts to it
         if (result?.ok === false) {
-          throw new Error(result.reason ?? 'the batch could not be applied')
+          const reason = result.reason ?? 'the batch could not be applied'
+          throw new Error(
+            result.partiallyApplied
+              ? `${reason}\nThe ops before the one that failed were applied (${result.undoDropped ? 'too large for the undo history: undo will not revert them' : 'one undo step'}): send only what is still missing, not the whole batch again.`
+              : reason,
+          )
         }
         return result
       },

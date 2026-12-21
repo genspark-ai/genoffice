@@ -337,7 +337,12 @@ export const resolveTextEdit = (
   edits: LocalTextEdit[],
   input: TextEditInput,
 ):
-  | { input: TextEditInput; replaces: LocalTextEdit[]; moveBy?: [number, number] }
+  | {
+      input: TextEditInput
+      replaces: LocalTextEdit[]
+      moveBy?: [number, number]
+      prior?: LocalTextEdit
+    }
   | { reason: string } => {
   const key = blockRectKey(input.rect)
   const inside = (r: readonly number[], of: readonly number[]) => {
@@ -346,6 +351,22 @@ export const resolveTextEdit = (
     return cx >= of[0]! && cx <= of[2]! && cy >= of[1]! && cy <= of[3]!
   }
   const onPage = edits.filter((e) => e.input.pageIndex === input.pageIndex)
+  const sameRun =
+    input.blockSource === undefined
+      ? onPage.find((e) => !isBlockEdit(e) && blockRectKey(e.input.rect) === key)
+      : undefined
+  if (sameRun) {
+    const at = sameRun.input
+    return {
+      input:
+        at.origin && !input.origin
+          ? { ...input, origin: at.origin, lineLeading: input.lineLeading ?? at.lineLeading }
+          : input,
+      replaces: [sameRun],
+      moveBy: sameRun.moveBy,
+      prior: sameRun,
+    }
+  }
   if (input.origin === undefined) {
     const blocker = onPage.find(
       (e) =>
@@ -372,7 +393,30 @@ export const resolveTextEdit = (
       : input,
     replaces,
     moveBy,
+    prior: owner,
   }
+}
+
+/** Compared by id, input and move: a background dry-run re-creates an edit only to attach `cover` */
+export const resolvesAs = (
+  edits: LocalTextEdit[],
+  input: TextEditInput,
+  replaces: readonly LocalTextEdit[],
+): boolean => {
+  const now = resolveTextEdit(edits, input)
+  return (
+    !('reason' in now) &&
+    now.replaces.length === replaces.length &&
+    now.replaces.every((e, i) => {
+      const was = replaces[i]!
+      return (
+        e.id === was.id &&
+        e.input === was.input &&
+        e.moveBy?.[0] === was.moveBy?.[0] &&
+        e.moveBy?.[1] === was.moveBy?.[1]
+      )
+    })
+  )
 }
 
 /** Land `te` on the live pending list: replace it in place by id and drop the edits it

@@ -241,6 +241,42 @@ function planSize(pages: readonly PageBox[], layout: PrintLayout): PlannedSheet[
   })
 }
 
+/** The one paper a printer job has, for sheets that start with `first`. Stated
+ *  portrait, as it lies in the tray: a wide custom paper is left to the driver,
+ *  which may fall back to its own default (genoffice#3250). */
+export function jobPaper(first: PageBox): PageBox {
+  return portrait(first)
+}
+
+/** A page or laid-out sheet on the job's paper, as the sheet is read */
+export interface JobPaperPlacement {
+  /** turned a quarter counter-clockwise on the paper: its top lies along the paper's left edge */
+  rotate: boolean
+  scale: number
+  /** the paper, turned with the page */
+  sheet: PageBox
+  /** the page's top-left corner on `sheet` */
+  x: number
+  y: number
+}
+
+/** How `page` goes onto `paper`: turned when the two differ in orientation, then
+ *  fitted, against the paper's top edge and centred across it (where the print
+ *  stylesheet puts the page image). */
+export function placeOnJobPaper(page: PageBox, paper: PageBox): JobPaperPlacement {
+  const rotate =
+    page.width !== page.height &&
+    paper.width !== paper.height &&
+    page.width > page.height !== paper.width > paper.height
+  const sheet = rotate ? { width: paper.height, height: paper.width } : paper
+  const scale = sizingScale(page, sheet, 'fit', 100)
+  const across =
+    (rotate ? sheet.height - page.height * scale : sheet.width - page.width * scale) / 2
+  return rotate
+    ? { rotate, scale, sheet, x: sheet.width - page.width * scale, y: across }
+    : { rotate, scale, sheet, x: across, y: 0 }
+}
+
 /** Columns and rows for `perSheet` pages on a portrait or landscape sheet */
 export function multipleGrid(perSheet: number, landscape: boolean): { cols: number; rows: number } {
   const square = Math.round(Math.sqrt(perSheet))

@@ -42,7 +42,6 @@ import {
 } from '../show-ink'
 import { KeepInkDialog } from './KeepInkDialog'
 import {
-  gotoPosition,
   INITIAL_SHOW_KEYS,
   reduceAudienceNav,
   isInkPointer,
@@ -54,6 +53,7 @@ import {
   type ShowKeyState,
   type ShowScreen,
 } from '../show-keys'
+import { registerShowRemote, runShowNav, type ShowRemote } from '../show-remote'
 import { liftShowCurtain } from '../show-actions'
 import { leaveShowFullscreen } from '../show-fullscreen'
 import { hitTrigger } from '../animation-play'
@@ -665,6 +665,27 @@ export function PresenterView({
   clickDoesRef.current = clickDoes
 
   const clearInkRef = useRef(() => {})
+  const remoteRef = useRef<ShowRemote | null>(null)
+  remoteRef.current = {
+    nav: (action) => {
+      if (heldInput(holdRef.current, 'key') !== 'run') return 'held'
+      const blank = showKeysRef.current.screen !== 'none'
+      setKeys(INITIAL_SHOW_KEYS)
+      if (blank) return 'restored'
+      runShowNav(action, { next, prev, goTo: (p) => goTo(p, false), setEnded, order })
+      return 'ran'
+    },
+    at: () => ({ pos, slide: (order[pos] ?? 0) + 1, ended }),
+  }
+  useEffect(
+    () =>
+      registerShowRemote({
+        nav: (action) => remoteRef.current!.nav(action),
+        at: () => remoteRef.current!.at(),
+      }),
+    [],
+  )
+
   // Keyboard navigation (capture beats the editor's generic shortcuts; keys match SlideShowView)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -699,26 +720,12 @@ export function PresenterView({
           exitRef.current()
           return
         case 'next':
-          next()
-          return
         case 'prev':
-          prev()
-          return
         case 'first':
-          setEnded(false)
-          goTo(0, false)
-          return
         case 'last':
-          setEnded(false)
-          goTo(order.length - 1, false)
+        case 'goto':
+          runShowNav(r.action, { next, prev, goTo: (p) => goTo(p, false), setEnded, order })
           return
-        case 'goto': {
-          const p = gotoPosition(r.action.slideNumber, order)
-          if (p == null) return
-          setEnded(false)
-          goTo(p, false)
-          return
-        }
       }
     }
     window.addEventListener('keydown', onKey, true)

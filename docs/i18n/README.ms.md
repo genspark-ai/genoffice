@@ -12,6 +12,9 @@
 <p align="center"><b>Rangkaian Office AI sumber terbuka pertama di dunia yang paling lengkap ciri.</b><br>
 Fail Word, Excel, PowerPoint dan PDF, disunting oleh anda dan AI anda, disimpan semula dalam format sebenar.</p>
 
+<p align="center"><b>Baharu:</b> <a href="#voice-control"><b>kawalan suara — seperti OpenAI Skydive, tetapi sumber terbuka</b></a>.<br>
+Sebut satu arahan dan ia menyunting fail sebenar, pada Mac, Windows dan Linux. Eksperimen, dan dimatikan secara lalai.</p>
+
 <p align="center">
   <a href="../../LICENSE"><img src="https://img.shields.io/github/license/genspark-ai/genoffice" alt="License: Apache-2.0"></a>
   <a href="https://github.com/genspark-ai/genoffice/releases/latest"><img src="https://img.shields.io/github/v/release/genspark-ai/genoffice" alt="Latest release"></a>
@@ -24,6 +27,7 @@ Fail Word, Excel, PowerPoint dan PDF, disunting oleh anda dan AI anda, disimpan 
 
 <p align="center">
   <a href="#download"><b>Muat Turun</b></a> ·
+  <a href="#voice-control"><b>Kawalan suara</b></a> ·
   <a href="#skills"><b>Skill</b></a> ·
   <a href="#command-line-and-agent-skill"><b>CLI</b></a> ·
   <a href="#mcp-server"><b>MCP</b></a> ·
@@ -77,6 +81,10 @@ format sumber.
   OpenAI, Gemini, DeepSeek, Kimi, GLM, Qwen, Doubao, MiniMax, Grok, Mistral,
   OpenRouter, Requesty, Opper, Cheaper Inference, Atlas Cloud, atau mana-mana
   titik akhir yang serasi dengan OpenAI, termasuk pelayan setempat.
+- **Bercakap dengannya.** Kawalan suara eksperimen, dalam semangat OpenAI
+  Skydive dan bersumber terbuka: sebut "make a three-slide deck from this"
+  atau "undo that" dan GenOffice menyunting fail yang sedang dibuka. Dimatikan
+  secara lalai — lihat [Kawalan suara](#voice-control).
 - **Boleh dijalankan melalui skrip dan sedia untuk agen.** Aplikasi ini
   disertakan dengan baris arahan `genoffice` dan skill untuk Claude Code,
   Codex, Cursor, Gemini CLI, GitHub Copilot, OpenCode dan Windsurf, jadi agen
@@ -87,6 +95,52 @@ format sumber.
 [Windows](https://github.com/genspark-ai/genoffice/releases/latest) (x64 dan Arm) ·
 [Linux](https://github.com/genspark-ai/genoffice/releases/latest) (deb, rpm, AppImage) —
 butiran dan keperluan dalam [Muat Turun](#download).
+
+## <a id="voice-control"></a>Kawalan suara — seperti OpenAI Skydive, tetapi sumber terbuka
+
+**Sebut sahaja, dan GenOffice melakukannya — dalam fail sebenar.** Skydive
+menunjukkan bagaimana rasanya bercakap dengan komputer anda. GenOffice membawa
+idea yang sama ke rangkaian pejabat yang kod sumbernya boleh anda baca: sebut
+satu arahan dan ia menyunting dokumen yang sedang dibuka, membina dokumen
+baharu daripadanya, dan membatalkan langkah terakhir apabila anda menyebut
+"undo that".
+
+<img src="../assets/readme/voice-control-motion.webp" alt="Video kawalan suara GenOffice yang dimainkan sebagai gelung senyap: kawalan suara dihidupkan dalam Settings, satu arahan lisan mewarnakan merah sel September yang melebihi 100,000 dan satu lagi membatalkannya, sebuah deck dibina daripada buku kerja dan tajuknya dibesarkan serta dijadikan biru, satu carta alir dilukis pada papan putih, dan sebuah halaman pendaratan kedai kopi dibina, ditukar nama dan ditukar warna" width="100%">
+
+Semua yang ada dalam video ialah rakaman aplikasi yang melaksanakan arahan
+dalam kapsyen; masa menunggu dipercepatkan dan arahan dihantar ke tetingkap
+suara oleh satu skrip.
+
+- **"Give every September figure above one hundred thousand a red
+  background."** Format bersyarat dikenakan pada helaian. **"Undo that."** —
+  ia hilang.
+- **"Make a three-slide deck from this."** Buku kerja diserahkan kepada Slides
+  dan kembali sebagai `.pptx` yang boleh disunting. **"Make the title bigger
+  and turn it blue."** Tajuk berubah pada slaid di hadapan anda.
+- **"Open a whiteboard and draw our order approval flow."** Papan putih
+  baharu, dengan rajah swimlane di atasnya.
+- **"Make a landing page for a small neighborhood coffee shop."** Sebuah
+  halaman ditulis, kemudian **"Change the shop name to Blue Door Coffee."**
+  dan **"Make the buttons green."** terus menyuntingnya.
+
+|                          | Kawalan suara GenOffice                                                       | OpenAI Skydive                    |
+| ------------------------ | ----------------------------------------------------------------------------- | --------------------------------- |
+| Berjalan pada            | macOS, Windows, Linux                                                         | macOS (Windows sedang diusahakan) |
+| Kod sumber               | Terbuka, Apache-2.0                                                           | Tertutup                          |
+| Akses                    | Aplikasi percuma; log masuk dengan Genspark atau gunakan model anda sendiri   | ChatGPT Pro dan Business Premium  |
+| Apa yang dikendalikannya | Dokumen yang dibuka dalam GenOffice, dan aplikasi lain pada macOS dan Windows | Aplikasi pada Mac anda            |
+
+**Eksperimen, dan dimatikan secara lalai.** Hidupkannya di bawah **Settings ›
+General › Experimental › Voice control**; butang mikrofon muncul pada bar tab.
+Bercakap, atau taip arahan yang sama ke dalam tetingkap suara. Apabila anda
+log masuk ke Genspark, pertuturan dan arahan anda dihantar ke Genspark untuk
+dikenali dan dilaksanakan; jika tidak, isikan model anda sendiri di bawah
+**Settings › General › Voice control models**. Model yang menentukan cara
+melaksanakan setiap arahan, jadi ayat yang sama tidak semestinya melalui
+laluan yang sama — sebut "undo that" apabila sesuatu langkah bukan seperti
+yang anda maksudkan. Mengendalikan aplikasi lain memerlukan kebenaran
+kebolehcapaian dan rakaman skrin daripada sistem, dan tersedia pada macOS dan
+Windows.
 
 ## Demo
 

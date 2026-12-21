@@ -98,6 +98,7 @@ import {
   Markdown,
   addTokenUsage,
   useAiPanelPrefs,
+  useAiStreamScroll,
   useChatRunQueue,
   type AiScopeQuoteData,
   type AiTokenUsageView,
@@ -1577,17 +1578,8 @@ export function AiPanel({
   }, [preset?.nonce])
 
   // `open` dep: re-expanding lands on messages streamed while collapsed
-  useEffect(() => {
-    if (stickToBottomRef.current) {
-      logRef.current?.scrollTo({ top: logRef.current.scrollHeight })
-    }
-  }, [chat, open])
-
-  const onLogScroll = () => {
-    const el = logRef.current
-    if (!el) return
-    stickToBottomRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 48
-  }
+  // a sent query rests at the top of the stream; the reply follows unless the reader scrolls up
+  const onLogScroll = useAiStreamScroll(logRef, stickToBottomRef, [chat, open])
 
   // Input box auto-sizes, up to seven lines (keep in sync with the CSS max-height);
   // empty clears the inline height outright so the CSS min-height governs

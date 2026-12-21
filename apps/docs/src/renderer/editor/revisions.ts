@@ -1575,6 +1575,22 @@ export function selectRevision(editor: Editor, target: RevisionRange): void {
   editor.view.dispatch(tr)
 }
 
+/**
+ * After selectRevision from a side panel. A click there leaves the editor
+ * without focus, and an unfocused editor neither draws its selection nor
+ * scrolls to it: the change is selected and nothing on screen says so. Focus
+ * the editor and bring the start of the change on screen — a long change is
+ * selected whole, and its end, where the selection's own scroll would go, can
+ * be pages further on.
+ */
+export function revealSelectedRevision(editor: Editor): void {
+  const { view } = editor
+  view.focus()
+  const dom = view.domAtPos(view.state.selection.from).node
+  const el = dom instanceof HTMLElement ? dom : dom.parentElement
+  el?.scrollIntoView({ block: 'center' })
+}
+
 /** move the selection to the next / previous revision (wraps around) */
 export function gotoRevision(editor: Editor, dir: 1 | -1): RevisionRange | null {
   const target = nextRevision(editor, dir)

@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import type { Board, Point, Shape } from '../../shared/board'
 import { describeBoard, opCatalogText } from '../../ops'
+import { PICTURE_ASPECTS } from '../../shared/picture'
 import { diagramShapes, NODE_SHAPES } from './diagram-layout'
 import { sequenceShapes } from './sequence-layout'
 
@@ -89,16 +90,31 @@ const replySchema = z
       .default([]),
     diagram: diagramSchema.optional(),
     sequence: sequenceSchema.optional(),
+    picture: z
+      .object({
+        prompt: z.string().trim().min(1).max(2000),
+        aspect: z.enum(PICTURE_ASPECTS).optional().catch(undefined),
+      })
+      .optional()
+      .catch(undefined),
     // checked one by one when they are applied, so one bad entry does not lose the reply
     ops: z.array(z.unknown()).optional().catch(undefined),
   })
   .refine((reply) =>
     Boolean(
-      reply.answer || reply.groups.length || reply.diagram || reply.sequence || reply.ops?.length,
+      reply.answer ||
+      reply.groups.length ||
+      reply.diagram ||
+      reply.sequence ||
+      reply.picture ||
+      reply.ops?.length,
     ),
   )
 
-export type BoardReply = z.infer<typeof replySchema>
+/** `image` is the picture generated for `picture`, added once it is there. */
+export type BoardReply = z.infer<typeof replySchema> & {
+  image?: { src: string; width: number; height: number }
+}
 
 export function parseBoardReply(raw: string): BoardReply {
   const text = raw.trim().replace(/^\x60\x60\x60(?:json)?\s*([\s\S]+?)\s*\x60\x60\x60$/i, '$1')
@@ -131,6 +147,10 @@ export const BOARD_SYSTEM_PROMPT = [
   'To change objects already on the board or place single objects, return "ops", an array applied in order, and say in "answer" what it does. Use the "id" values of the board objects and never invent one; x, y are the top-left corner and y grows downward. New sets of notes and new diagrams still go in "groups" or "diagram". When the objects needed were not provided, return no ops and say so.',
   opCatalogText('text, frame, comment or a shape name above'),
 ].join(' ')
+
+export const PICTURE_PROMPT = `When the user asks to draw, paint or illustrate something as a picture (a house, a cat, a logo, a scene) rather than as a diagram, return an empty groups array, no diagram, no ops, and a "picture": { "prompt": what the picture shows, in the detail an image model needs, under 800 characters, "aspect": optional ${PICTURE_ASPECTS.map((aspect) => `"${aspect}"`).join(' | ')} }. The picture is generated from it and placed on the board; say in "answer" what it shows.`
+
+const PICTURE_SIDE = 480
 
 export function buildBoardPrompt(
   board: Board,
@@ -199,6 +219,21 @@ export function buildBoardRequest(
 
 export function makeReplyShapes(reply: BoardReply, origin: Point, id: () => string): Shape[] {
   const colors = ['#fef08a', '#bfdbfe', '#bbf7d0', '#fecdd3', '#e9d5ff']
+  if (reply.image) {
+    const { src, width, height } = reply.image
+    const scale = Math.min(1, PICTURE_SIDE / Math.max(width, height))
+    return [
+      {
+        ...origin,
+        id: id(),
+        type: 'image',
+        color: '#ffffff',
+        src,
+        width: width * scale,
+        height: height * scale,
+      },
+    ]
+  }
   if (reply.diagram) return diagramShapes(reply.diagram, origin, id)
   if (reply.sequence) return sequenceShapes(reply.sequence, origin, id)
   if (!reply.groups.length) {

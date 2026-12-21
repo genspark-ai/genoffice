@@ -125,6 +125,8 @@ export class FileIndexer {
         } else walked = false
       }
       if (walked) this.diff(seen, complete)
+      // a walk that failed is tried again a minute later, not on every search
+      else this.lastScanAt = Date.now()
     } finally {
       this.scanning = false
       this.scheduleIdleRecycle()
@@ -290,7 +292,11 @@ export class FileIndexer {
       posted.clear()
     }
     this.postedTo.set(w, new Set())
-    w.on('error', drop)
+    w.on('error', (e: unknown) => {
+      // the worker's own failures are otherwise invisible: search just stays empty
+      console.warn('[file-index] worker failed:', e instanceof Error ? e.message : e)
+      drop()
+    })
     w.on('exit', drop)
     this.worker = w
     return w

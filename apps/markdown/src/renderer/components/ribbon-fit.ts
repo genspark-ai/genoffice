@@ -3,26 +3,29 @@
 ///
 /// 1. The band goes tight (TIGHT_CLASS): narrower padding, gaps and icon
 ///    buttons. Where everything fits it is never set.
-/// 2. The cells between groups squeeze to their narrowest (SNUG_CLASS): the
-///    last room spacing can give before any caption has to go.
-/// 3. The big buttons give up their captions, all of them at once
+/// 2. The small buttons give up their captions, all of them at once
+///    (SMALL_BARE_CLASS): the secondary commands go bare before a primary one
+///    does.
+/// 3. The cells between groups squeeze to their narrowest (SNUG_CLASS): the
+///    last room spacing can give before a big caption has to go.
+/// 4. The big buttons give up their captions, all of them at once
 ///    (CAPTIONLESS_CLASS), so the band never shows some with a caption and
 ///    some without. Every one of them carries `data-tip`, so its name still
 ///    shows on hover, and the caption stays in the accessibility tree.
 ///
-/// (Docs and Sheets drop the labels of their small buttons between 1 and 2;
-/// this band has none.) A band that still does not fit scrolls sideways, with
-/// an arrow at the edge that hides commands (@genoffice/ui RibbonEdgeScroll).
+/// A band that still does not fit scrolls sideways, with an arrow at the edge
+/// that hides commands (@genoffice/ui RibbonEdgeScroll).
 /// Widen the window and every step undoes.
 
 import { withRibbonMotion, type RibbonMotionSpec } from '@genoffice/ui/ribbon-fit-motion'
 
 export const TIGHT_CLASS = 'ribbon-tight'
+export const SMALL_BARE_CLASS = 'ribbon-small-bare'
 export const SNUG_CLASS = 'ribbon-snug'
 export const CAPTIONLESS_CLASS = 'ribbon-captionless'
 
 /** the steps in the order they are taken */
-const LADDER = [TIGHT_CLASS, SNUG_CLASS, CAPTIONLESS_CLASS] as const
+const LADDER = [TIGHT_CLASS, SMALL_BARE_CLASS, SNUG_CLASS, CAPTIONLESS_CLASS] as const
 
 interface FitBand {
   readonly scrollWidth: number
@@ -33,6 +36,8 @@ interface FitBand {
 export interface FitResult {
   /** the tight metrics are on */
   readonly tight: boolean
+  /** the small buttons show no captions */
+  readonly smallBare: boolean
   /** the cells between groups are at their narrowest */
   readonly snug: boolean
   /** the big buttons show no captions */
@@ -54,7 +59,7 @@ export function fitRibbon(band: FitBand): FitResult {
   for (const step of LADDER) band.classList.remove(step)
   let taken = 0
   while (taken < LADDER.length && overflows(band)) band.classList.add(LADDER[taken++]!)
-  return { tight: taken > 0, snug: taken > 1, captionless: taken > 2 }
+  return { tight: taken > 0, smallBare: taken > 1, snug: taken > 2, captionless: taken > 3 }
 }
 
 /** an open drop-down is anchored to its trigger: a trigger holding one does not slide */
@@ -64,7 +69,7 @@ const MOTION: RibbonMotionSpec = {
   parts: `.ribbon-group-items > :not(:has(${POPOVERS}))`,
   // every step is a class on the band itself, which the motion already reads
   steps: ':not(*)',
-  captions: '.rb-big > span:not(.rb-big-icon)',
+  captions: '.rb-big > span:not(.rb-big-icon), .rb-small > .rb-small-label',
   skip: POPOVERS,
 }
 

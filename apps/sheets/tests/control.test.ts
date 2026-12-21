@@ -152,4 +152,80 @@ describe('sheets control hook', () => {
       },
     })
   })
+
+  describe('view requests', () => {
+    const host = (wb: ReturnType<typeof fakeWorkbook>, zoom = 100) => ({
+      ribbon: vi.fn((command: string) => {
+        if (command === 'page-row:1') wb.setActiveRange('A21')
+      }),
+      edge: vi.fn(async () => wb.setActiveRange('A1')),
+      zoomPercent: () => zoom,
+    })
+
+    it('pages with the active cell and says where it landed', async () => {
+      const wb = fakeWorkbook(['Data', 'Summary'])
+      wb.setActiveRange('A1')
+      const h = host(wb)
+      expect(
+        await handleSheetsControl({ cmd: 'view', view: { step: 'down' } }, wb.workbook, true, h),
+      ).toEqual({ status: 'ok', result: { moved: true, at: 'sheet Data, cell A21' } })
+      expect(h.ribbon).toHaveBeenCalledWith('page-row:1')
+      expect(
+        await handleSheetsControl({ cmd: 'view', view: { step: 'left' } }, wb.workbook, true, h),
+      ).toEqual({ status: 'ok', result: { moved: false, at: 'sheet Data, cell A21' } })
+      expect(h.ribbon).toHaveBeenLastCalledWith('page-col:-1')
+      expect(
+        await handleSheetsControl({ cmd: 'view', view: { step: 'start' } }, wb.workbook, true, h),
+      ).toMatchObject({ result: { moved: true, at: 'sheet Data, cell A1' } })
+    })
+
+    it('does not page under an open cell editor', async () => {
+      const wb = fakeWorkbook(['Data'])
+      wb.setActiveRange('A1')
+      const h = host(wb)
+      const editing = Object.assign(wb.workbook, { isCellEditing: () => true })
+      expect(
+        await handleSheetsControl({ cmd: 'view', view: { step: 'down' } }, editing, true, h),
+      ).toMatchObject({ status: 'error', error: { reason: 'unsupported' } })
+      expect(h.ribbon).not.toHaveBeenCalled()
+    })
+
+    it('shows another worksheet by name and rejects one that is not there', async () => {
+      const wb = fakeWorkbook(['Data', 'Summary'])
+      const h = host(wb)
+      expect(
+        await handleSheetsControl(
+          { cmd: 'view', view: { sheet: 'summary' } },
+          wb.workbook,
+          true,
+          h,
+        ),
+      ).toEqual({ status: 'ok', result: { moved: true, at: 'sheet Summary' } })
+      expect(wb.workbook.setActiveSheet).toHaveBeenCalledWith(wb.sheets[1])
+      expect(
+        await handleSheetsControl({ cmd: 'view', view: { sheet: 'Nope' } }, wb.workbook, true, h),
+      ).toMatchObject({ status: 'error', error: { reason: 'sheet_not_found' } })
+    })
+
+    it('zooms by a step or to a percent, and waits for a sheet that is still booting', async () => {
+      const wb = fakeWorkbook(['Data'])
+      const h = host(wb, 120)
+      expect(
+        await handleSheetsControl({ cmd: 'view', view: { zoom: 'out' } }, wb.workbook, true, h),
+      ).toEqual({ status: 'ok', result: { moved: true, at: 'zoom 110%' } })
+      expect(h.ribbon).toHaveBeenCalledWith('zoom:110')
+      expect(
+        await handleSheetsControl({ cmd: 'view', view: { zoom: 900 } }, wb.workbook, true, h),
+      ).toMatchObject({ result: { at: 'zoom 400%' } })
+      const booting = fakeWorkbook(['Data'], 'Data', false)
+      expect(
+        await handleSheetsControl(
+          { cmd: 'view', view: { step: 'down' } },
+          booting.workbook,
+          true,
+          h,
+        ),
+      ).toEqual({ status: 'not_ready' })
+    })
+  })
 })

@@ -4,7 +4,7 @@ import { httpBodyDetail } from '../http-error'
 import { gensparkAttributionHeaders, opencodeSessionHeaders } from '../providers'
 import { modelEchoesReasoning } from '../registry'
 import type { AiChatResponse, AiProviderConfig } from '../types'
-import { createStreamWatchdog, type StreamWatchdog } from '../watchdog'
+import { createEndpointWatchdog, type StreamWatchdog } from '../watchdog'
 import {
   endpointUrl,
   jsonBodyInsteadOfSse,
@@ -184,7 +184,7 @@ export async function streamOpenAiCompatible(
   cb: StreamCallbacks,
   options: OpenAiRequestOptions = {},
 ): Promise<void> {
-  const wd = createStreamWatchdog(cb.signal, undefined, options.idleTimeoutMs)
+  const wd = createEndpointWatchdog(cb.signal, options.idleTimeoutMs, cb.onActivity)
   return wd.guard(() =>
     openAiCompatibleTurn(baseUrl, config, system, messages, tools, maxTokens, cb, wd, {
       ...options,

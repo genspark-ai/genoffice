@@ -22,6 +22,8 @@ export interface Snapshot {
   theme: Theme
   aiModelSettings?: boolean
   insertTargets?: boolean
+  // the assistant can have a picture generated
+  aiPictures?: boolean
   // objects copied on some board are waiting to be pasted
   copied?: boolean
 }
@@ -45,6 +47,8 @@ export interface WhiteboardApi {
   // `only` keeps the drawing to those objects
   exportVisio(only?: string[]): Promise<Uint8Array<ArrayBuffer>>
   insertPicture(target: InsertTarget, dataUrl: string, width: number, height: number): Promise<void>
+  // an image generated from a description, as the `src` of a board picture
+  generatePicture(prompt: string, aspect?: string): Promise<{ dataUrl?: string; error?: string }>
   // a PNG onto the system clipboard
   copyPicture(dataUrl: string, width: number, height: number): Promise<void>
   // in the system's browser or mail program; only an address an object on the board carries
@@ -75,6 +79,7 @@ export const WHITEBOARD_CHANNELS = {
   exportVisio: 'whiteboard:export-visio',
   insertPicture: 'whiteboard:insert-picture',
   copyPicture: 'whiteboard:copy-picture',
+  generatePicture: 'whiteboard:generate-picture',
   openLink: 'whiteboard:open-link',
   copyObjects: 'whiteboard:copy-objects',
   copiedObjects: 'whiteboard:copied-objects',

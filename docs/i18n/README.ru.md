@@ -12,6 +12,9 @@
 <p align="center"><b>Первый в мире полнофункциональный офисный пакет с открытым исходным кодом и ИИ.</b><br>
 Файлы Word, Excel, PowerPoint и PDF, редактируемые вами и вашим ИИ, сохраняются обратно в реальных форматах.</p>
 
+<p align="center"><b>Новое:</b> <a href="#voice-control"><b>голосовое управление — как OpenAI Skydive, но с открытым исходным кодом</b></a>.<br>
+Произнесите команду — и она изменит настоящий файл, на Mac, Windows и Linux. Экспериментальная функция, по умолчанию выключена.</p>
+
 <p align="center">
   <a href="../../LICENSE"><img src="https://img.shields.io/github/license/genspark-ai/genoffice" alt="Лицензия: Apache-2.0"></a>
   <a href="https://github.com/genspark-ai/genoffice/releases/latest"><img src="https://img.shields.io/github/v/release/genspark-ai/genoffice" alt="Последний релиз"></a>
@@ -24,6 +27,7 @@
 
 <p align="center">
   <a href="#download"><b>Скачать</b></a> ·
+  <a href="#voice-control"><b>Голосовое управление</b></a> ·
   <a href="#skills"><b>Скиллы</b></a> ·
   <a href="#command-line-and-agent-skill"><b>CLI</b></a> ·
   <a href="#mcp-server"><b>MCP</b></a> ·
@@ -76,6 +80,10 @@ GenOffice — бесплатная альтернатива Microsoft Office с 
   DeepSeek, Kimi, GLM, Qwen, Doubao, MiniMax, Grok, Mistral, OpenRouter, Requesty,
   Opper, Cheaper Inference, Atlas Cloud или любого совместимого с OpenAI
   эндпоинта, включая локальные серверы.
+- **Говорите с ним.** Экспериментальное голосовое управление в духе OpenAI
+  Skydive, с открытым исходным кодом: скажите «make a three-slide deck from
+  this» или «undo that», и GenOffice отредактирует открытый файл. По умолчанию
+  выключено — см. [Голосовое управление](#voice-control).
 - **Скриптуемость и готовность к агентам.** В комплекте с приложением идёт
   командная строка `genoffice` и скилл для Claude Code, Codex, Cursor,
   Gemini CLI, GitHub Copilot, OpenCode и Windsurf, так что кодинг-агент может
@@ -86,6 +94,49 @@ GenOffice — бесплатная альтернатива Microsoft Office с 
 [Windows](https://github.com/genspark-ai/genoffice/releases/latest) (x64 и Arm) ·
 [Linux](https://github.com/genspark-ai/genoffice/releases/latest) (deb, rpm, AppImage) —
 подробности и системные требования в разделе [Скачать](#download).
+
+## <a id="voice-control"></a>Голосовое управление — как OpenAI Skydive, но с открытым исходным кодом
+
+**Скажите — и GenOffice сделает это, прямо в настоящем файле.** Skydive показал,
+каким может быть разговор с компьютером. GenOffice переносит ту же идею в
+офисный пакет, исходный код которого можно прочитать: произнесите команду, и он
+отредактирует открытый документ, создаст на его основе новый и отменит последний
+шаг, когда вы скажете «undo that».
+
+<img src="../assets/readme/voice-control-motion.webp" alt="Видео о голосовом управлении GenOffice, воспроизводимое по кругу без звука: голосовое управление включается в настройках, голосовая команда заливает красным сентябрьские ячейки со значениями выше 100 000, а другая отменяет это, из книги создаётся презентация, её заголовок становится крупнее и синим, на доске рисуется блок-схема, а лендинг кофейни создаётся, переименовывается и перекрашивается" width="100%">
+
+Всё, что показано в видео, — запись того, как приложение выполняет команду из
+субтитра; ожидания ускорены, а команды отправлял в голосовое окно скрипт.
+
+- **"Give every September figure above one hundred thousand a red background."**
+  На листе появляется условное форматирование. **"Undo that."** — и его больше
+  нет.
+- **"Make a three-slide deck from this."** Книга передаётся в Slides и
+  возвращается редактируемым `.pptx`. **"Make the title bigger and turn it
+  blue."** Заголовок меняется на слайде прямо у вас на глазах.
+- **"Open a whiteboard and draw our order approval flow."** Новая доска с
+  диаграммой с дорожками на ней.
+- **"Make a landing page for a small neighborhood coffee shop."** Страница
+  написана, а затем **"Change the shop name to Blue Door Coffee."** и **"Make
+  the buttons green."** продолжают её редактировать.
+
+|                | Голосовое управление GenOffice                                           | OpenAI Skydive                 |
+| -------------- | ------------------------------------------------------------------------ | ------------------------------ |
+| Работает на    | macOS, Windows, Linux                                                    | macOS (Windows в разработке)   |
+| Исходный код   | Открытый, Apache-2.0                                                     | Закрытый                       |
+| Доступ         | Бесплатное приложение; войдите через Genspark или подключите свои модели | ChatGPT Pro и Business Premium |
+| С чем работает | Документ, открытый в GenOffice, и другие приложения на macOS и Windows   | Приложения на вашем Mac        |
+
+**Экспериментальная функция, по умолчанию выключена.** Включите её в **Settings
+› General › Experimental › Voice control**; на панели вкладок появится кнопка
+микрофона. Говорите или введите ту же команду в голосовом окне. Если вы вошли в
+Genspark, ваша речь и команда отправляются в Genspark для распознавания и
+выполнения; иначе укажите свои модели в **Settings › General › Voice control
+models**. Как выполнить каждую команду, решает модель, поэтому одна и та же
+фраза не всегда идёт одним путём — скажите «undo that», если шаг оказался не
+тем, что вы имели в виду. Для управления другими приложениями нужны системные
+разрешения на универсальный доступ и запись экрана; оно доступно на macOS и
+Windows.
 
 ## <a id="demo"></a>Демонстрация
 

@@ -18,6 +18,12 @@ export type ToInspector =
   | { type: 'gx:mark'; marks: Array<{ sid: number; label: string }> }
   /** restore the window scroll of the copy an edit just replaced */
   | { type: 'gx:scrollTo'; y: number }
+  /** scroll what the page scrolls by screenfuls or to an edge; answered with gx:viewAt */
+  | {
+      type: 'gx:scrollView'
+      step: 'down' | 'up' | 'left' | 'right' | 'next' | 'previous' | 'start' | 'end'
+      times: number
+    }
 
 /** effective styles of the selected element (px numbers without unit, colours as #rrggbb, '' when transparent) */
 export interface ComputedSnapshot {
@@ -74,6 +80,8 @@ export type FromInspectorBody =
   | { type: 'gx:ready'; title: string; docHeight: number }
   /** the window scrolled (coalesced per frame); the host hands it back after a reload */
   | { type: 'gx:scroll'; y: number }
+  /** where gx:scrollView left the page: `range` is how far it scrolls in all */
+  | { type: 'gx:viewAt'; moved: boolean; top: number; range: number }
   | { type: 'gx:hover'; sid: number | null }
   | {
       type: 'gx:rect'
@@ -133,6 +141,7 @@ export type FromInspectorBody =
 const KNOWN_FROM_INSPECTOR = new Set([
   'gx:ready',
   'gx:scroll',
+  'gx:viewAt',
   'gx:hover',
   'gx:rect',
   'gx:select',

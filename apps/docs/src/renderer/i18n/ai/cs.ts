@@ -111,9 +111,10 @@ export const cs = {
     'Sledování změn vypnuto: úpravy AI se použijí okamžitě (stále je můžete vrátit zpět pod odpovědí)',
   aiRevisionBarTitle: 'Revize',
   aiRevisionCount: 'Čekající změny: {count}',
+  aiRevisionKindReplace: 'Nahrazeno',
+  aiRevisionKindInsert: 'Vloženo',
   aiRevisionRejectAll: 'Odmítnout vše',
   aiRevisionAcceptAll: 'Přijmout vše',
-  aiRevisionPara: 'Odstavec {n}',
   aiTurnLimit:
     'Tento úkol byl pozastaven před dokončením všech kroků. Dokončené úpravy jsou zachovány; vyberte Pokračovat pro dokončení zbývající práce.',
   aiStopped: '(Zastaveno)',

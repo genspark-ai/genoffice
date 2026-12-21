@@ -111,9 +111,10 @@ export const id = {
     'Lacak perubahan nonaktif: perubahan AI langsung diterapkan (masih dapat dikembalikan di bawah balasan)',
   aiRevisionBarTitle: 'Revisi',
   aiRevisionCount: '{count} perubahan tertunda',
+  aiRevisionKindReplace: 'Diganti',
+  aiRevisionKindInsert: 'Disisipkan',
   aiRevisionRejectAll: 'Tolak semua',
   aiRevisionAcceptAll: 'Terima semua',
-  aiRevisionPara: 'Paragraf {n}',
   aiTurnLimit:
     '(Batas putaran pemanggilan alat untuk permintaan ini tercapai; jawaban di atas berdasarkan langkah yang telah selesai dan mungkin tidak lengkap.)',
   aiStopped: '(Dihentikan)',

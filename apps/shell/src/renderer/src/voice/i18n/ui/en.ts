@@ -1,0 +1,83 @@
+import type { zh } from './zh'
+
+export const en = {
+  windowTitle: 'Voice control (experimental)',
+  takeoverBadge: 'Voice control is operating · Esc to stop',
+  takeoverPaused: 'Waiting while you use the mouse or keyboard · Esc to stop',
+  micTurnOn: 'Turn microphone on',
+  micTurnOff: 'Turn microphone off',
+  idle: 'Ready',
+  listening: 'Listening',
+  hearing: 'Hearing you…',
+  transcribing: 'Recognizing…',
+  thinking: 'Working…',
+  replying: 'Speaking…',
+  micOffState: 'Microphone off — click to start',
+  noDocument: 'No document open',
+  fastNotReady:
+    'The fast model is not set up. Sign in to Genspark, or fill it in under Settings \u203a General \u203a Voice control models.',
+  asrNotReady:
+    'Speech recognition is not set up, so only typed commands work. Sign in to Genspark, or fill it in under Settings \u203a General \u203a Voice control models.',
+  ttsNotReady:
+    'Spoken replies are not set up, so replies show as text only. Sign in to Genspark, or fill them in under Settings \u203a General \u203a Voice control models.',
+  micDenied: 'Microphone access was denied.',
+  micMissing: 'No microphone was found. Connect one, then try again.',
+  micBusy: 'The microphone could not be opened. Another app may be using it.',
+  micSilent:
+    'No sound is coming from the microphone. Check that it is not muted, or pick another one.',
+  micBlockedWindows:
+    'Windows is blocking the microphone. Allow desktop apps to use it under Settings > Privacy & security > Microphone.',
+  microphone: 'Microphone',
+  placeholder: 'Or type a command',
+  attach: 'Attach files',
+  removeFile: 'Remove',
+  fileType: '{name}: this kind of file cannot be attached.',
+  fileSize: '{name}: the file is too large.',
+  fileCount: '{name}: too many files are attached.',
+  send: 'Send',
+  stop: 'Stop current task',
+  clear: 'Clear conversation',
+  stopped: 'Stopped.',
+  done: 'Done.',
+  nothingDone: 'Nothing was changed. Try saying it another way.',
+  unfinished: 'This stopped before it was finished. Check how far it got, then say what is left.',
+  title: 'Voice control models',
+  asr: 'Speech recognition',
+  tts: 'Spoken replies',
+  fast: 'Fast model',
+  genspark: 'Genspark',
+  main: 'Main model',
+  custom: 'Custom (OpenAI-compatible)',
+  voice: 'Voice',
+  asrGenspark: 'Recognizes while you speak, through your Genspark account.',
+  ttsGenspark: 'Voices through your Genspark account.',
+  fastGenspark:
+    'DeepSeek V4.1 Flash Ultra-fast through your Genspark account. Understands each command and picks the action.',
+  fastMain:
+    'Uses the model chosen under AI Model (now: {model}). It must support tool calls and image input; a slower model makes every command slower.',
+  fastMainNone: 'No model is set up under AI Model yet.',
+  fastMainSignIn:
+    'The model chosen under AI Model is Genspark\u2019s. Sign in to Genspark, or choose another model there.',
+  asrUrlHint: 'Must serve /audio/transcriptions',
+  ttsUrlHint: 'Must serve /audio/speech',
+  fastUrlHint: 'Must serve /chat/completions with tool calls and image input',
+  signedOut:
+    'You are not signed in to Genspark. Sign in to use Genspark for all three, or fill in your own providers below.',
+  notSetUp: 'Not set up',
+  needsSignIn: 'Sign in to Genspark',
+  needs: 'Not set up: {blocks}',
+  prefsTitle: 'Voice control preferences',
+  shortcut: 'Shortcut',
+  shortcutHint:
+    'Brings the voice window forward from any application. Click, then press the keys you want.',
+  shortcutPress: 'Press the keys…',
+  shortcutTaken: 'Another application is using this shortcut.',
+  shortcutReset: 'Reset',
+  pace: 'Pace in other applications',
+  paceHint: 'Slow pauses before each click and key press so you can follow along.',
+  paceNormal: 'Normal',
+  paceSlow: 'Slow',
+  notes: 'Keep in mind',
+  notesHint:
+    'Followed in every command: what to call you, the language to answer in, the apps you prefer. Say “remember…” to add a line by voice.',
+} satisfies Record<keyof typeof zh, string>

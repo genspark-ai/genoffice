@@ -71,19 +71,23 @@ function renderRibbon(sourceMode: boolean, sourceViewOpen = false) {
 
 /**
  * The style dropdown is the one formatting control with its own class, and it
- * only makes sense for a block document. The remaining formatting buttons are
- * plain icon buttons, so they are counted in the toolbar body instead — a
- * source-mode ribbon keeps only the spellcheck button down there.
+ * only makes sense for a block document. The remaining commands come in the
+ * band's three button forms (an icon button in the format rows, a small
+ * captioned button, a big captioned one), so they are counted across all
+ * three, the AI entries aside — a source-mode ribbon keeps only the spellcheck
+ * switch and the two disabled page pickers down there.
  */
 function counts(container: HTMLElement) {
   return {
     styleDropdown: container.querySelectorAll('.rb-style').length,
-    // every icon button in the toolbar body, minus the one the source ribbon keeps
-    iconButtons: container.querySelectorAll('.ribbon-body button.rb-btn').length,
-    themePickerDisabled: container.querySelector<HTMLButtonElement>('.md-theme-wrap > .rb-btn')
+    // every command button in the toolbar body, whichever form it takes
+    commands: container.querySelectorAll(
+      '.ribbon-body :is(button.rb-btn, button.rb-small, button.rb-big:not(.ai-entry))',
+    ).length,
+    themePickerDisabled: container.querySelector<HTMLButtonElement>('.md-theme-wrap > .rb-big')
       ?.disabled,
     pageSizePickerDisabled: container.querySelectorAll<HTMLButtonElement>(
-      '.md-theme-wrap > .rb-btn',
+      '.md-theme-wrap > .rb-big',
     )[1]?.disabled,
   }
 }
@@ -94,19 +98,17 @@ describe('Ribbon source mode', () => {
     const markdown = counts(renderRibbon(false))
     expect(markdown.styleDropdown).toBe(1)
     expect(source.styleDropdown).toBe(0)
-    // 14 block-formatting controls, plus this PR's withhold toggle, plus the
-    // markdown-only source-view toggle (absent for a .txt/.json, which has no
-    // use for it), plus the image-host button, which is not a formatting
-    // control and so renders in either mode, plus the paper-theme picker and
-    // the backlinks and graph buttons, which are markdown-only views like the
-    // source-view toggle, plus the copy-block-link button beside the link one,
-    // plus the page-size picker beside the theme picker.
-    expect(markdown.iconButtons).toBe(24)
+    // 12 block-formatting controls (nine icon buttons in the two format rows,
+    // then table, image and divider), the source-view toggle, the outline and
+    // properties panes, the four note-linking buttons (backlinks, tags, graph,
+    // copy block link), the paper-theme and page-size pickers, and the three
+    // options (spellcheck, the withhold toggle, the image-host settings)
+    expect(markdown.commands).toBe(24)
     // source mode keeps exactly three: the spellcheck toggle (the withhold
     // toggle gates the block editor's marks, which source mode does not carry),
     // the paper-theme picker and the page-size picker, both disabled there
     // (source text sits outside the themed paper)
-    expect(source.iconButtons).toBe(3)
+    expect(source.commands).toBe(3)
     expect(source.themePickerDisabled).toBe(true)
     expect(source.pageSizePickerDisabled).toBe(true)
     expect(markdown.themePickerDisabled).toBe(false)
@@ -133,13 +135,13 @@ describe('Ribbon source mode', () => {
     // aria-label lookup would be asserting on a translation. What matters is
     // how many controls are live, and whether the ribbon lost any of them.
     const disabledIn = (container: HTMLElement) =>
-      container.querySelectorAll('button.rb-btn:disabled').length
+      container.querySelectorAll('.ribbon-body button:disabled').length
     // Relative, not absolute: undo and redo are already disabled on a fresh
     // document, so the claim is that opening the view quiets MORE of them.
     expect(disabledIn(open)).toBeGreaterThan(disabledIn(plain))
     // nothing was removed: the reader's ribbon does not jump on toggle, and
     // the controls come back enabled when the view closes
-    expect(counts(open).iconButtons).toBe(counts(plain).iconButtons)
+    expect(counts(open).commands).toBe(counts(plain).commands)
   })
 
   it('keeps Save As live in both modes and Find live only outside the source view', () => {
@@ -159,12 +161,9 @@ describe('Ribbon source mode', () => {
   })
 
   it('shows the formatting controls again for a markdown file', () => {
-    const { styleDropdown, iconButtons } = counts(renderRibbon(false))
+    const { styleDropdown, commands } = counts(renderRibbon(false))
     expect(styleDropdown).toBe(1)
-    // The same 24 as the markdown document above: the source-view toggle, the
-    // withhold toggle, the image-host button, the paper-theme picker, the
-    // page-size picker beside it and the backlinks and graph buttons are all
-    // present for a markdown file
-    expect(iconButtons).toBe(24)
+    // the same 24 as the markdown document above
+    expect(commands).toBe(24)
   })
 })

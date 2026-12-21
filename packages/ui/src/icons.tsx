@@ -101,18 +101,6 @@ export function IconTrash(props: IconProps) {
   )
 }
 
-/** broom for the clear-queue action */
-export function IconBroom(props: IconProps) {
-  return (
-    <Svg {...props}>
-      <path d="M13.6 2.4L8.5 7.5" />
-      <path d="M6.2 5.2l4.6 4.6" strokeLinejoin="round" />
-      <path d="M7.8 8.4L4 12.2c-.8-.2-1.6-1-1.8-1.8L6 6.6z" strokeLinejoin="round" />
-      <path d="M3.2 13.6c1.2.4 2.4.4 3.4-.1" />
-    </Svg>
-  )
-}
-
 /** chevron down for the queue strip's expand toggle */
 export function IconChevronDown(props: IconProps) {
   return (

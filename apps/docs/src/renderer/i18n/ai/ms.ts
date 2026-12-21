@@ -111,9 +111,10 @@ export const ms = {
     'Jejak perubahan dimatikan: suntingan AI terus berkuat kuasa (masih boleh dikembalikan di bawah balasan)',
   aiRevisionBarTitle: 'Semakan',
   aiRevisionCount: '{count} perubahan belum selesai',
+  aiRevisionKindReplace: 'Diganti',
+  aiRevisionKindInsert: 'Disisipkan',
   aiRevisionRejectAll: 'Tolak semua',
   aiRevisionAcceptAll: 'Terima semua',
-  aiRevisionPara: 'Perenggan {n}',
   aiTurnLimit:
     '(Had pusingan panggilan alat untuk permintaan ini telah dicapai; jawapan di atas berdasarkan langkah yang telah selesai dan mungkin tidak lengkap.)',
   aiStopped: '(Dihentikan)',

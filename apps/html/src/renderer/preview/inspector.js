@@ -1231,6 +1231,26 @@
     if (editing && e.target === editing.el) finishEdit(true)
   })
 
+  /** What a spoken "scroll down" moves: the window, or the largest scrolling box of a page that keeps the window still. */
+  const viewScroller = () => {
+    const root = document.scrollingElement || document.documentElement
+    if (root.scrollHeight > root.clientHeight + 1 || root.scrollWidth > root.clientWidth + 1)
+      return root
+    let best = root
+    let area = 0
+    for (const el of document.body ? document.body.querySelectorAll('*') : []) {
+      if (el.scrollHeight <= el.clientHeight + 1 && el.scrollWidth <= el.clientWidth + 1) continue
+      const style = window.getComputedStyle(el)
+      if (!/auto|scroll/.test(style.overflowY + style.overflowX)) continue
+      const size = el.clientWidth * el.clientHeight
+      if (size > area) {
+        best = el
+        area = size
+      }
+    }
+    return best
+  }
+
   window.addEventListener('message', (e) => {
     const msg = e.data
     if (!msg || typeof msg.type !== 'string') return
@@ -1306,6 +1326,35 @@
       case 'gx:scrollTo':
         window.scrollTo(0, msg.y)
         break
+      case 'gx:scrollView': {
+        const el = viewScroller()
+        const left = el.scrollLeft
+        const top = el.scrollTop
+        const sideways = msg.step === 'left' || msg.step === 'right'
+        const back = msg.step === 'up' || msg.step === 'left' || msg.step === 'previous'
+        const screen = Math.max(40, (sideways ? el.clientWidth : el.clientHeight) - 40)
+        const by = screen * (Number(msg.times) || 1) * (back ? -1 : 1)
+        // instant: a page with smooth scrolling would still be where it was when this is read back
+        el.scrollTo({
+          left: sideways ? left + by : left,
+          top:
+            msg.step === 'start'
+              ? 0
+              : msg.step === 'end'
+                ? el.scrollHeight
+                : sideways
+                  ? top
+                  : top + by,
+          behavior: 'instant',
+        })
+        post({
+          type: 'gx:viewAt',
+          moved: Math.abs(el.scrollLeft - left) >= 1 || Math.abs(el.scrollTop - top) >= 1,
+          top: el.scrollTop,
+          range: el.scrollHeight - el.clientHeight,
+        })
+        break
+      }
       case 'gx:theme':
         dark = !!msg.dark
         document.documentElement.style.setProperty('--gx-select', dark ? '#4a9eff' : '#0f7fff')

@@ -64,6 +64,9 @@ export interface FitResult {
   readonly collapsed: number
 }
 
+/// dropdowns a ribbon control renders inside its group while open
+const OPEN_MENUS = '.menu-select-drop, .sheets-color-pop'
+
 function overflows(ribbon: FitRibbon): boolean {
   // 1px slack: a fractional --ui-scale zoom rounds scrollWidth up
   return ribbon.scrollWidth > ribbon.clientWidth + 1
@@ -77,8 +80,15 @@ function canGoMedium(group: FitGroup): boolean {
 
 /// A group holding a single control (New Comment, Link) keeps it: folding it
 /// would swap a one-click button for a dropdown of that same button.
+/// The entries of a menu the control has open are not controls of the group:
+/// counting them would fold the group, and hide the menu, as soon as it opens.
 function canFold(group: FitGroup): boolean {
-  return (group.querySelectorAll?.(':scope > .ribbon-group-content button').length ?? 2) > 1
+  const buttons = group.querySelectorAll?.(':scope > .ribbon-group-content button')
+  if (!buttons) return true
+  const own = Array.from(buttons as ArrayLike<Partial<Element> | undefined>).filter(
+    (button) => !button?.closest?.(OPEN_MENUS),
+  )
+  return own.length > 1
 }
 
 const STEP_CLASS: Record<ScalingStep, Step> = {

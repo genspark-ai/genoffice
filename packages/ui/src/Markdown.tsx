@@ -2,7 +2,6 @@ import { Fragment, type ReactNode } from 'react'
 import katex from 'katex'
 // Every chat host renders through this component, so the KaTeX stylesheet
 // rides along here instead of being repeated in each app's entry.
-import 'katex/dist/katex.min.css'
 
 /**
  * Minimal markdown for chat bubbles: paragraphs, ul/ol, headings, pipe

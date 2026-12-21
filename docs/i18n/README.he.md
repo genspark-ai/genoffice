@@ -12,6 +12,9 @@
 <p align="center" dir="rtl"><b>הסוויטה המשרדית הראשונה בעולם מבוססת AI, בקוד פתוח ומלאת יכולות.</b><br>
 קבצי Word, Excel, PowerPoint ו-PDF, נערכים על ידיכם ועל ידי ה-AI שלכם, ונשמרים בחזרה בפורמטים המקוריים.</p>
 
+<p align="center" dir="rtl"><b>חדש:</b> <a href="#voice-control"><b>שליטה קולית — כמו OpenAI Skydive, אבל בקוד פתוח</b></a>.<br>
+אמרו פקודה והיא עורכת את הקובץ האמיתי, ב-Mac,‏ Windows ו-Linux. ניסיוני, וכבוי כברירת מחדל.</p>
+
 <p align="center">
   <a href="../../LICENSE"><img src="https://img.shields.io/github/license/genspark-ai/genoffice" alt="License: Apache-2.0"></a>
   <a href="https://github.com/genspark-ai/genoffice/releases/latest"><img src="https://img.shields.io/github/v/release/genspark-ai/genoffice" alt="Latest release"></a>
@@ -24,6 +27,7 @@
 
 <p align="center" dir="rtl">
   <a href="#download"><b>הורדה</b></a> ·
+  <a href="#voice-control"><b>שליטה קולית</b></a> ·
   <a href="#skills"><b>Skills</b></a> ·
   <a href="#command-line-and-agent-skill"><b>CLI</b></a> ·
   <a href="#mcp-server"><b>MCP</b></a> ·
@@ -70,6 +74,9 @@ Windows ו-Linux. היא פותחת ושומרת קבצי `.docx`,‏ `.xlsx` ו
   Kimi,‏ GLM,‏ Qwen,‏ Doubao,‏ MiniMax,‏ Grok,‏ Mistral,‏ OpenRouter,‏ Requesty,‏ Opper,‏ Cheaper Inference,‏
   Atlas Cloud, או כל
   endpoint תואם-OpenAI, כולל שרתים מקומיים.
+- **דברו איתו.** שליטה קולית ניסיונית, ברוח OpenAI Skydive ובקוד פתוח: אמרו
+  "make a three-slide deck from this" או "undo that" ו-GenOffice עורך את
+  הקובץ הפתוח. כבוי כברירת מחדל — ראו [שליטה קולית](#voice-control).
 - **ניתן לסקריפטים ומוכן לסוכנים.** האפליקציה מגיעה עם שורת פקודה `genoffice`
   ועם skill עבור Claude Code,‏ Codex,‏ Cursor,‏ Gemini CLI,‏ GitHub Copilot,‏
   OpenCode ו-Windsurf, כך שסוכן קוד יכול ליצור, להמיר, לקרוא ולערוך קבצי
@@ -79,6 +86,45 @@ Windows ו-Linux. היא פותחת ושומרת קבצי `.docx`,‏ `.xlsx` ו
 [Windows](https://github.com/genspark-ai/genoffice/releases/latest) ‏(x64 ו-Arm) ·
 [Linux](https://github.com/genspark-ai/genoffice/releases/latest) ‏(deb,‏ rpm,‏ AppImage) —
 פרטים ודרישות בסעיף [הורדה](#download).
+
+## <a id="voice-control"></a>שליטה קולית — כמו OpenAI Skydive, אבל בקוד פתוח
+
+**אמרו את זה, ו-GenOffice עושה את זה — בקובץ האמיתי.** Skydive הראה איך
+מרגיש לדבר עם המחשב. GenOffice מביא את אותו רעיון לסוויטה משרדית שאפשר לקרוא
+את קוד המקור שלה: אמרו פקודה והיא עורכת את המסמך הפתוח, בונה ממנו מסמך חדש,
+ומבטלת את הצעד האחרון כשאתם אומרים "undo that".
+
+<img src="../assets/readme/voice-control-motion.webp" alt="סרטון השליטה הקולית של GenOffice מתנגן כלולאה שקטה: השליטה הקולית מופעלת בהגדרות, פקודה קולית צובעת באדום את תאי ספטמבר שמעל 100,000 ופקודה נוספת מבטלת זאת, מצגת נבנית מחוברת העבודה והכותרת שלה מוגדלת ונצבעת בכחול, תרשים זרימה מצויר על לוח לבן, ודף נחיתה של בית קפה נבנה, שמו משתנה וצבעיו מוחלפים" width="100%">
+
+כל מה שרואים בסרטון הוא הקלטה של האפליקציה מבצעת את הפקודה שבכתובית;
+זמני ההמתנה הואצו, והפקודות נשלחו לחלון הקול על ידי סקריפט.
+
+- **"Give every September figure above one hundred thousand a red background."**
+  עיצוב מותנה נוסף לגיליון. **"Undo that."** — והוא נעלם.
+- **"Make a three-slide deck from this."** חוברת העבודה מועברת ל-Slides
+  וחוזרת כקובץ `.pptx` שאפשר לערוך. **"Make the title bigger and turn it blue."**
+  הכותרת משתנה בשקופית שמולכם.
+- **"Open a whiteboard and draw our order approval flow."** לוח לבן חדש,
+  ועליו תרשים המסלולים.
+- **"Make a landing page for a small neighborhood coffee shop."** נכתב דף,
+  ואחר כך **"Change the shop name to Blue Door Coffee."** ו-**"Make the buttons green."**
+  ממשיכות לערוך אותו.
+
+|               | השליטה הקולית של GenOffice                                   | OpenAI Skydive                 |
+| ------------- | ------------------------------------------------------------ | ------------------------------ |
+| רץ על         | macOS,‏ Windows,‏ Linux                                      | macOS‏ (Windows בעבודה)        |
+| קוד מקור      | פתוח, Apache-2.0                                             | סגור                           |
+| גישה          | אפליקציה חינמית; התחברו עם Genspark או הביאו מודלים משלכם    | ChatGPT Pro ו-Business Premium |
+| על מה זה עובד | המסמך הפתוח ב-GenOffice, ואפליקציות אחרות ב-macOS וב-Windows | האפליקציות שב-Mac שלכם         |
+
+**ניסיוני, וכבוי כברירת מחדל.** הפעילו אותו תחת
+**Settings › General › Experimental › Voice control**; כפתור מיקרופון
+מופיע בסרגל הלשוניות. דברו, או הקלידו את אותה פקודה בחלון הקול. כשאתם מחוברים
+ל-Genspark, הדיבור שלכם והפקודה נשלחים ל-Genspark לזיהוי ולביצוע; אחרת, מלאו
+מודלים משלכם תחת **Settings › General › Voice control models**. המודל מחליט
+איך לבצע כל פקודה, ולכן אותו משפט לא תמיד עובר באותו מסלול — אמרו "undo that"
+כשצעד אינו מה שהתכוונתם אליו. הפעלת אפליקציות אחרות דורשת את הרשאות הנגישות
+והקלטת המסך של המערכת, והיא זמינה ב-macOS וב-Windows.
 
 ## <a id="demo"></a>הדגמה
 

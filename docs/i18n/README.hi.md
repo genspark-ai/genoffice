@@ -12,6 +12,9 @@
 <p align="center"><b>दुनिया का पहला फ़ुल-फ़ीचर्ड ओपन-सोर्स AI ऑफ़िस सूट।</b><br>
 Word, Excel, PowerPoint और PDF फ़ाइलें, आपके और आपके AI द्वारा एडिट की गई, असली फ़ॉर्मैट में ही सेव होती हैं।</p>
 
+<p align="center"><b>नया:</b> <a href="#voice-control"><b>वॉइस कंट्रोल — OpenAI Skydive जैसा, लेकिन ओपन सोर्स</b></a>।<br>
+कमांड बोलिए और वह असली फ़ाइल को एडिट करता है — Mac, Windows और Linux पर। प्रयोगात्मक, और डिफ़ॉल्ट रूप से बंद।</p>
+
 <p align="center">
   <a href="../../LICENSE"><img src="https://img.shields.io/github/license/genspark-ai/genoffice" alt="License: Apache-2.0"></a>
   <a href="https://github.com/genspark-ai/genoffice/releases/latest"><img src="https://img.shields.io/github/v/release/genspark-ai/genoffice" alt="Latest release"></a>
@@ -24,6 +27,7 @@ Word, Excel, PowerPoint और PDF फ़ाइलें, आपके और �
 
 <p align="center">
   <a href="#download"><b>डाउनलोड</b></a> ·
+  <a href="#voice-control"><b>वॉइस कंट्रोल</b></a> ·
   <a href="#skills"><b>Skills</b></a> ·
   <a href="#command-line-and-agent-skill"><b>CLI</b></a> ·
   <a href="#mcp-server"><b>MCP</b></a> ·
@@ -41,12 +45,35 @@ GenOffice, macOS, Windows और Linux के लिए Microsoft Office का 
 - **फ़ाइलें उनके कंटेंट से खोजें।** होम स्क्रीन एक लोकल SQLite इंडेक्स से आपकी `.docx`, `.xlsx`, `.pptx`, PDF, Markdown और HTML फ़ाइलों के नाम, फ़ोल्डर और पूरा टेक्स्ट खोजती है, CJK सहित। चाहें तो टॉप नतीजों को System One जजमेंट मॉडल **[TypeSafe Jev](https://typesafe.ai/)** से री-रैंक कराएँ, ताकि आपके सवाल का जवाब देने वाली फ़ाइल सबसे ऊपर आए।
 - **अपनी फ़ाइलों से पूछें, स्रोतों के साथ।** डॉक्यूमेंट्स के एक सेट को स्टार करें और होम स्क्रीन पर **Ask AI** उन सबके आधार पर सवालों के जवाब देता है, और हर दावे के पीछे की फ़ाइल साइट करता है ताकि आप उसे खोलकर जाँच सकें।
 - **आपकी कीज़ या कोई कीज़ नहीं।** Genspark से साइन इन करें और कीज़ की झंझट से बचें, या Claude, OpenAI, Gemini, DeepSeek, Kimi, GLM, Qwen, Doubao, MiniMax, Grok, Mistral, OpenRouter, Requesty, Opper, Cheaper Inference, Atlas Cloud या किसी भी OpenAI-compatible endpoint के लिए अपनी खुद की key लाएँ — लोकल सर्वर भी शामिल हैं।
+- **इससे बात करें।** प्रयोगात्मक वॉइस कंट्रोल, OpenAI Skydive की तर्ज़ पर और ओपन सोर्स: "make a three-slide deck from this" या "undo that" कहें और GenOffice खुली हुई फ़ाइल को एडिट कर देता है। डिफ़ॉल्ट रूप से बंद — देखें [वॉइस कंट्रोल](#voice-control)।
 - **स्क्रिप्ट करने योग्य और एजेंट के लिए तैयार।** ऐप के साथ एक `genoffice` कमांड लाइन और Claude Code, Codex, Cursor, Gemini CLI, GitHub Copilot, OpenCode और Windsurf के लिए एक skill आती है, ताकि कोई कोडिंग एजेंट बिना कोई विंडो खोले आपकी मशीन पर असली Office फ़ाइलें बना, कन्वर्ट, पढ़ और एडिट कर सके।
 
 **पाएँ:** [macOS](https://github.com/genspark-ai/genoffice/releases/latest) (Apple Silicon और Intel) ·
 [Windows](https://github.com/genspark-ai/genoffice/releases/latest) (x64 और Arm) ·
 [Linux](https://github.com/genspark-ai/genoffice/releases/latest) (deb, rpm, AppImage) —
 विवरण और आवश्यकताएँ [डाउनलोड](#download) में देखें।
+
+## <a id="voice-control"></a>वॉइस कंट्रोल — OpenAI Skydive जैसा, लेकिन ओपन सोर्स
+
+**बोलिए, और GenOffice कर देता है — असली फ़ाइल में।** Skydive ने दिखाया कि अपने कंप्यूटर से बात करना कैसा लग सकता है। GenOffice वही विचार एक ऐसे ऑफ़िस सूट में लाता है जिसका सोर्स आप पढ़ सकते हैं: कमांड बोलिए और वह खुले हुए दस्तावेज़ को एडिट करता है, उससे नया दस्तावेज़ बनाता है, और जब आप "undo that" कहते हैं तो आख़िरी कदम वापस ले लेता है।
+
+<img src="../assets/readme/voice-control-motion.webp" alt="GenOffice वॉइस कंट्रोल का वीडियो बिना आवाज़ के लूप में चलता हुआ: Settings में वॉइस कंट्रोल चालू किया जाता है, एक बोली गई कमांड 100,000 से ऊपर की सितंबर वाली सेल को लाल कर देती है और दूसरी उसे वापस ले लेती है, वर्कबुक से एक डेक बनता है और उसका शीर्षक बड़ा और नीला किया जाता है, व्हाइटबोर्ड पर एक फ़्लोचार्ट बनता है, और एक कॉफ़ी शॉप का लैंडिंग पेज बनाया जाता है, उसका नाम और रंग बदला जाता है" width="100%">
+
+वीडियो में जो कुछ है वह ऐप की रिकॉर्डिंग है जिसमें वह कैप्शन में दिखी कमांड को पूरा कर रहा है; इंतज़ार वाले हिस्से तेज़ किए गए हैं और कमांड वॉइस विंडो को एक स्क्रिप्ट ने भेजी थीं।
+
+- **"Give every September figure above one hundred thousand a red background."** शीट पर एक कंडीशनल फ़ॉर्मैट लग जाता है। **"Undo that."** — और वह हट जाता है।
+- **"Make a three-slide deck from this."** वर्कबुक Slides को सौंपी जाती है और एडिट करने योग्य `.pptx` बनकर लौटती है। **"Make the title bigger and turn it blue."** आपके सामने वाली स्लाइड पर शीर्षक बदल जाता है।
+- **"Open a whiteboard and draw our order approval flow."** एक नया व्हाइटबोर्ड, जिस पर स्विमलेन डायग्राम बना है।
+- **"Make a landing page for a small neighborhood coffee shop."** एक पेज लिखा जाता है, फिर **"Change the shop name to Blue Door Coffee."** और **"Make the buttons green."** उसे आगे एडिट करती रहती हैं।
+
+|                    | GenOffice वॉइस कंट्रोल                                              | OpenAI Skydive                   |
+| ------------------ | ------------------------------------------------------------------- | -------------------------------- |
+| किस पर चलता है     | macOS, Windows, Linux                                               | macOS (Windows पर काम चल रहा है) |
+| सोर्स              | ओपन, Apache-2.0                                                     | क्लोज़्ड                         |
+| एक्सेस             | मुफ़्त ऐप; Genspark से साइन इन करें या अपने मॉडल लाएँ               | ChatGPT Pro और Business Premium  |
+| किस पर काम करता है | GenOffice में खुला दस्तावेज़, और macOS व Windows पर दूसरे ऐप्लिकेशन | आपके Mac के ऐप्लिकेशन            |
+
+**प्रयोगात्मक, और डिफ़ॉल्ट रूप से बंद।** इसे **Settings › General › Experimental › Voice control** में चालू करें; टैब बार पर एक माइक्रोफ़ोन बटन दिखने लगता है। बोलिए, या वही कमांड वॉइस विंडो में टाइप कीजिए। जब आप Genspark में साइन इन होते हैं, तो आपकी आवाज़ और कमांड पहचाने जाने और पूरा किए जाने के लिए Genspark को भेजे जाते हैं; वरना **Settings › General › Voice control models** में अपने मॉडल भरें। हर कमांड को कैसे पूरा करना है यह मॉडल तय करता है, इसलिए एक ही वाक्य हमेशा एक ही रास्ता नहीं लेता — जब कोई कदम वैसा न हो जैसा आप चाहते थे, तो "undo that" कहें। दूसरे ऐप्लिकेशन चलाने के लिए सिस्टम की एक्सेसिबिलिटी और स्क्रीन-रिकॉर्डिंग अनुमति चाहिए, और यह macOS और Windows पर उपलब्ध है।
 
 ## <a id="demo"></a>डेमो
 

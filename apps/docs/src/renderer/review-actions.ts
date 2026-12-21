@@ -51,6 +51,7 @@ import {
   type RevisionRange,
   revisionCount,
 } from './editor/revisions'
+import { listedRangeNow } from './editor/listed-positions'
 import {
   filterRevisions,
   revisionsInSelection,
@@ -513,6 +514,62 @@ export function handleRevisionRange(
     return
   }
   applyRevisions(editor, [live], action)
+  ctx.dirtyRef.current = true
+}
+
+/**
+ * AI panel: one listed change, which may stand for several revisions (a
+ * rewrite is the text it deleted and the text it inserted). They resolve in
+ * one step, all of them or none: when one is no longer there the list the
+ * click came from is out of date, and resolving the rest would leave half a
+ * rewrite pending (its new text accepted, its old text still struck).
+ *
+ * The list is a moment old by the click. Each range is carried to where its
+ * text stands now (listed-positions), and what is resolved is the revision of
+ * its kind and author there: the same one, or what it has become since if it
+ * grew, joined a neighbour or was parted.
+ */
+export function handleRevisionRanges(
+  ctx: ReviewContext,
+  action: 'accept' | 'reject',
+  targets: RevisionRange[],
+): void {
+  const editor = ctx.editor
+  if (!editor) return
+  const stories = targets.filter((r): r is StoryRevision => !!r.story)
+  const all = collectRevisions(editor.state.doc)
+  const live = new Set<RevisionRange>()
+  for (const target of targets) {
+    if (target.story) continue
+    const now = listedRangeNow(editor, target)
+    let there = all.filter(
+      (r) =>
+        r.kind === target.kind && r.author === target.author && r.from < now.to && r.to > now.from,
+    )
+    if (target.kind === 'protectedIns' || target.kind === 'protectedDel') {
+      // a protected block lists each of its records over the block's whole
+      // range: a record is told by its own id (by its date where it has none),
+      // and one listed record is one record
+      const own = there.find((r) =>
+        target.recordId != null
+          ? r.recordId === target.recordId
+          : r.recordId == null && r.date === target.date && !live.has(r),
+      )
+      there = own ? [own] : []
+    }
+    if (there.length === 0) {
+      ctx.setStatus(t('appNoRevisionsToHandle'))
+      return
+    }
+    for (const r of there) live.add(r)
+  }
+  // stories first: textbox entries address their anchor node by position, which body edits shift
+  const applied = stories.length ? ctx.applyStoryRevisions(stories, action) : 0
+  if (live.size === 0 && applied === 0) {
+    ctx.setStatus(t('appNoRevisionsToHandle'))
+    return
+  }
+  applyRevisions(editor, [...live], action)
   ctx.dirtyRef.current = true
 }
 

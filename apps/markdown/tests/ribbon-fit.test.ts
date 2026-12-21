@@ -5,22 +5,25 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import {
   CAPTIONLESS_CLASS,
+  SMALL_BARE_CLASS,
   SNUG_CLASS,
   TIGHT_CLASS,
   fitRibbon,
   installRibbonFit,
 } from '../src/renderer/components/ribbon-fit'
 
-const NONE = { tight: false, snug: false, captionless: false }
+const NONE = { tight: false, smallBare: false, snug: false, captionless: false }
 
 /// A band whose width depends on the classes fitRibbon sets, the way the real
 /// layout does: `tight` is what the tight metrics give back, `gaps` what the
-/// cells between groups give back once they squeeze, and `captions` what the
-/// big buttons' captions add across the band.
-function band(clientWidth: number, content: number, tight = 0, gaps = 0, captions = 0) {
+/// cells between groups give back once they squeeze, `captions` what the big
+/// buttons' captions add across the band, and `small` what the small buttons'
+/// captions add (0: a band without any, where that step gives nothing back).
+function band(clientWidth: number, content: number, tight = 0, gaps = 0, captions = 0, small = 0) {
   const set = new Set<string>()
   const saves: Record<string, number> = {
     [TIGHT_CLASS]: tight,
+    [SMALL_BARE_CLASS]: small,
     [SNUG_CLASS]: gaps,
     [CAPTIONLESS_CLASS]: captions,
   }
@@ -50,23 +53,32 @@ describe('fitRibbon', () => {
     expect([...b.set]).toEqual([TIGHT_CLASS])
   })
 
-  it('squeezes the cells between groups before any caption goes', () => {
+  it('bares the small buttons before the cells between groups squeeze', () => {
+    // tight 800 in 770: the small captions give back 40, and the cells keep
+    // their width
+    const b = band(770, 900, 100, 20, 80, 40)
+    expect(fitRibbon(b)).toEqual({ ...NONE, tight: true, smallBare: true })
+    expect([...b.set]).toEqual([TIGHT_CLASS, SMALL_BARE_CLASS])
+    expect(b.scrollWidth).toBe(760)
+  })
+
+  it('squeezes the cells between groups before any big caption goes', () => {
     // tight 800 in 790: the cells give back 20, and the captions stay
     const b = band(790, 900, 100, 20, 80)
-    expect(fitRibbon(b)).toEqual({ tight: true, snug: true, captionless: false })
+    expect(fitRibbon(b)).toEqual({ tight: true, smallBare: true, snug: true, captionless: false })
     expect(b.set.has(CAPTIONLESS_CLASS)).toBe(false)
     expect(b.scrollWidth).toBe(780)
   })
 
   it('hides the big captions once spacing has nothing left to give', () => {
     const b = band(750, 900, 100, 20, 80)
-    expect(fitRibbon(b)).toEqual({ tight: true, snug: true, captionless: true })
+    expect(fitRibbon(b)).toEqual({ tight: true, smallBare: true, snug: true, captionless: true })
     expect(b.scrollWidth).toBe(700)
   })
 
   it('leaves a band that fits no way at all to scroll, with every step taken', () => {
     const b = band(600, 900, 100, 20, 80)
-    expect(fitRibbon(b)).toEqual({ tight: true, snug: true, captionless: true })
+    expect(fitRibbon(b)).toEqual({ tight: true, smallBare: true, snug: true, captionless: true })
     expect(b.scrollWidth).toBe(700)
   })
 
@@ -74,7 +86,7 @@ describe('fitRibbon', () => {
     const b = band(750, 900, 100, 20, 80)
     fitRibbon(b)
     b.clientWidth = 790
-    expect(fitRibbon(b)).toEqual({ tight: true, snug: true, captionless: false })
+    expect(fitRibbon(b)).toEqual({ tight: true, smallBare: true, snug: true, captionless: false })
     b.clientWidth = 850
     expect(fitRibbon(b)).toEqual({ ...NONE, tight: true })
     b.clientWidth = 1000
@@ -92,7 +104,7 @@ describe('fitRibbon', () => {
     const fresh = band(780, 900, 100, 20, 80)
     for (const b of [from, fresh]) {
       const first = fitRibbon(b)
-      expect(first).toEqual({ tight: true, snug: true, captionless: false })
+      expect(first).toEqual({ tight: true, smallBare: true, snug: true, captionless: false })
       expect(fitRibbon(b)).toEqual(first)
     }
   })
@@ -160,7 +172,7 @@ describe('installRibbonFit', () => {
     const { root, body, size } = ribbon(750, 900)
     const dispose = installRibbonFit(root)
     view.frame()
-    expect([...body.classList]).toEqual([TIGHT_CLASS, SNUG_CLASS])
+    expect([...body.classList]).toEqual([TIGHT_CLASS, SMALL_BARE_CLASS])
     size.clientWidth = 1000
     view.resize()
     view.frame()
@@ -201,7 +213,7 @@ describe('installRibbonFit', () => {
     root.classList.add('ribbon-collapsed')
     await Promise.resolve()
     view.frame()
-    expect([...body.classList]).toEqual([TIGHT_CLASS, SNUG_CLASS])
+    expect([...body.classList]).toEqual([TIGHT_CLASS, SMALL_BARE_CLASS])
     size.clientWidth = 850
     root.classList.remove('ribbon-collapsed')
     await Promise.resolve()
@@ -242,8 +254,14 @@ describe('ribbon fit stylesheet', () => {
     expect(css.slice(bare)).toMatch(/^[^}]*flex: 0 0 1px;/s)
   })
 
-  it('keeps the least room of the stretch before the view group', () => {
-    expect(css).toMatch(/\.ribbon-body > \.rb-spacer \{[^}]*min-width: 8px;/s)
-    expect(css).not.toMatch(/ribbon-(tight|snug|captionless)[^{]*\.rb-spacer/)
+  it('hides the small captions from the eye only', () => {
+    expect(css).toMatch(
+      /\.ribbon-body\.ribbon-small-bare \.rb-small > \.rb-small-label \{[^}]*clip-path: inset\(50%\);/s,
+    )
+    expect(css).not.toMatch(/\.ribbon-small-bare[^{]*\{[^}]*display: none/s)
+  })
+
+  it('has no stretch between the groups: the band runs left to right, as on the other apps', () => {
+    expect(css).not.toMatch(/\.rb-spacer/)
   })
 })

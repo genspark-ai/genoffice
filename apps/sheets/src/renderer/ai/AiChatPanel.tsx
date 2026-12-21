@@ -15,6 +15,7 @@ import {
   AiUsageChip,
   type AiScopeQuoteData,
   type AiTokenUsageView,
+  useAiStreamScroll,
   useChatRunQueue,
 } from '@genoffice/ui'
 import { GensparkMark } from '../ribbon-icons'
@@ -33,6 +34,7 @@ import {
 import { useI18n, type TFunc } from '../i18n/locale'
 import { AiSkillChips, AiSkillsMenu, createFileNav, Markdown } from '@genoffice/ui'
 import { SHEET_NAV_SCHEME } from './sheet-nav'
+import { workRowRunning } from './work-row'
 
 export function scopeLabel(range: string, columns: readonly string[] | null, t: TFunc): string {
   if (columns?.length === 1) return t('aiScopeColumn', { name: columns[0] ?? '' })
@@ -294,12 +296,8 @@ export function AiChatPanel({
     return () => window.removeEventListener('resize', onResize)
   }, [isOpen])
 
-  // follow the stream, but stop yanking once the user scrolls up to read
-  useEffect(() => {
-    if (stickToBottomRef.current) {
-      chatRef.current?.scrollTo({ top: chatRef.current.scrollHeight })
-    }
-  }, [chat, preview])
+  // a sent query rests at the top of the stream; the reply follows unless the reader scrolls up
+  const onChatScroll = useAiStreamScroll(chatRef, stickToBottomRef, [chat, preview])
 
   const resizeCleanupRef = useRef<(() => void) | null>(null)
   useEffect(() => () => resizeCleanupRef.current?.(), [])
@@ -342,12 +340,6 @@ export function AiChatPanel({
     // lostpointercapture also fires if the resizer is unmounted mid-drag (panel collapse)
     resizer.addEventListener('lostpointercapture', cleanup)
     resizer.setPointerCapture(e.pointerId)
-  }
-
-  const onChatScroll = (): void => {
-    const el = chatRef.current
-    if (!el) return
-    stickToBottomRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 48
   }
 
   if (!isOpen) {
@@ -551,12 +543,14 @@ export function AiChatPanel({
               </>
             ) : (
               <>
-                {/* the working phase as one row: running until the answer starts, then folded */}
+                {/* the working phase as one row: folded once the answer starts and no step runs */}
                 {entry.tools.length > 0 && (
                   <AiWorkSession
                     steps={entry.tools}
-                    running={aiBusy && index === chat.length - 1 && !entry.text}
-                    since={aiBusy && index === chat.length - 1 && !entry.text ? workSince : null}
+                    running={workRowRunning(aiBusy, index === chat.length - 1, entry)}
+                    since={
+                      workRowRunning(aiBusy, index === chat.length - 1, entry) ? workSince : null
+                    }
                     workingLabel={t('aiGroupWorking')}
                     doneLabel={t('aiWorkedSteps', {
                       n: entry.tools.filter((step) => !step.running).length,

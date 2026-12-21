@@ -1,7 +1,7 @@
 {
   "name": "@genoffice/shell",
   "productName": "GenOffice",
-  "version": "0.14.0",
+  "version": "0.15.0",
   "license": "Apache-2.0",
   "homepage": "https://github.com/genspark-ai/genoffice",
   "private": true,
@@ -46,10 +46,11 @@
     "electron-vite": "^5.0.0",
     "jszip": "^3.10.1",
     "officecrypto-tool": "^0.0.19",
+    "onnxruntime-web": "1.31.1",
     "react": "^19.2.4",
     "react-dom": "^19.2.4",
     "typescript": "^5.9.3",
-    "vite": "^7.3.7",
+    "vite": "^7.3.8",
     "vitest": "^4.1.12"
   },
   "author": "GenOffice"

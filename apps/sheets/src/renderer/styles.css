@@ -476,8 +476,12 @@ textarea:disabled {
  * Manager, Pivot, Consolidate, Subtotal, Advanced Filter and Insert Function,
  * all under .dialog-backdrop (z-index: 40) — and "dialogs always dismiss the
  * popover first" covers only dialogs opened FROM a popover, not popovers
- * opened INSIDE a dialog. */
-.excel-header:has(.menu-select-drop, .sheets-color-pop) {
+ * opened INSIDE a dialog. A folded group's popup is hosted here as well. */
+.excel-header:has(
+  .menu-select-drop,
+  .sheets-color-pop,
+  .ribbon-group.ribbon-collapsed[data-group-open]
+) {
   z-index: 1500;
 }
 
@@ -8254,6 +8258,30 @@ body:has(.note-pictures-pane) .threaded-comments-pane {
   top: calc(100% - 1.5px);
 }
 
+/* ---- colour bars: the glyph and its bar are centred as one ----
+ * A glyph that carries a colour bar is one glyph. The glyph used to stand on
+ * the row's line like its neighbours with the bar hung under it, 3px clear,
+ * so the pair ran 3.5px below the row's middle and the bar stood under every
+ * neighbour's ink (and, on a 22px row, half a pixel out of the plate). Word
+ * centres the pair on the row instead: the glyph a little higher, the bar
+ * close under it. Here the glyph box stands 2.5px higher and the bar 1px
+ * closer to it, a pixel clear of the glyph's ink: the pair runs 8px either
+ * side of the row's middle, inside the 22px plate. Compact density is left
+ * alone. */
+.excel-header:not(.ribbon-compact) .inline-tools .swatch-letter {
+  top: -2.5px;
+}
+
+/* a 15px letter's feet stand lower in its box than a line glyph's ink */
+.excel-header:not(.ribbon-compact) .inline-tools .swatch-letter i {
+  top: 100%;
+}
+
+/* the fill and border glyphs fill more of their box than a letter does */
+.excel-header:not(.ribbon-compact) .inline-tools .swatch-letter .tool-symbol ~ i {
+  top: calc(100% - 2px);
+}
+
 /* ---- split buttons (font colour, fill colour): the Docs pill ----
  * Only the outer corners round, so the two halves read as one control;
  * hovering either half washes both, and the half under the pointer (or whose
@@ -8291,9 +8319,26 @@ body:has(.note-pictures-pane) .threaded-comments-pane {
   padding-bottom: 1.5px;
 }
 
+/* Centred on the band, a big button's glyph and the first line of its caption
+   stood above the band's middle, and above the rules between groups. The
+   button stands 3px lower, by the two lines every two-row stack keeps to (the
+   glyph line 27.5px and the caption line 53px under the band's top). */
 .excel-header:not(.ribbon-compact) .ribbon-tool.large {
+  position: relative;
+  top: 3px;
   gap: 5px;
   padding: 3px 7px;
+}
+
+/* a folded group's button wears the big-button look, and stands with them */
+.excel-header:not(.ribbon-compact) .ribbon .ribbon-group.ribbon-collapsed > .ribbon-group-fold {
+  position: relative;
+  top: 3px;
+}
+
+/* a group shrunk to small rows is a three-row stack: centred on the band */
+.excel-header:not(.ribbon-compact) .ribbon-group.ribbon-medium .ribbon-tool.large {
+  top: 0;
 }
 
 .excel-header:not(.ribbon-compact) .ribbon-tool.large .tool-icon-row {
@@ -8391,9 +8436,10 @@ body:has(.note-pictures-pane) .threaded-comments-pane {
 }
 
 /* ---- every stack sits on the ribbon's shared row grid ----
- * The Docs band has three sets of lines and nothing else: a big button's
- * glyph line and caption line (centres 24.5px and 50px below the band top),
- * two rows of icon buttons (25px / 55px), and three 20px rows (20 / 40 / 60).
+ * The Docs band has two sets of lines and nothing else: a big button's glyph
+ * line and caption line (centres 27.5px and 53px below the band top), which
+ * every two-row stack shares, rows of icon buttons included, and three 20px
+ * rows centred on the band (20 / 40 / 60).
  * Sheets' stacks each kept their own pitch (17, 18 or 19px rows, 1-2px gaps),
  * so side by side their rows landed 1-10px off those lines and off each
  * other. Compact density lays stacks out as single rows and is left alone. */
@@ -8416,8 +8462,8 @@ body:has(.note-pictures-pane) .threaded-comments-pane {
  * Page Layout > Sheet Options and View > Show keep Excel's arrangement (a
  * name over View over Print; the Show boxes in two columns), on three 17px
  * rows that run from the top of the glyph row to the bottom of the caption
- * row (49 -> 100), where the big buttons and the two-row stacks beside them
- * end. On the 20px pitch of the icon stacks their last row hung 9px below
+ * row (52 -> 103), where the big buttons and the two-row stacks beside them
+ * end. On the 20px pitch of the icon stacks their last row hung 6px below
  * every neighbour. Only check boxes take the tighter pitch: a 13px box has
  * the room, a 16px glyph does not, so three-row stacks of buttons stay on
  * 20px rows. On a band whose captions are gone the column is centred with
@@ -8432,7 +8478,7 @@ body:has(.note-pictures-pane) .threaded-comments-pane {
 }
 
 .excel-header:not(.ribbon-compact) .ribbon:not(.ribbon-captionless) .check-column {
-  margin-bottom: 9px;
+  margin-bottom: 3px;
 }
 
 /* A field on a 22px caption row is as tall as its row. At the band's 26px it
@@ -8451,11 +8497,13 @@ body:has(.note-pictures-pane) .threaded-comments-pane {
   height: 20px;
 }
 
-/* two rows: on the big buttons' glyph line and caption line */
+/* two rows: on the big buttons' glyph line and caption line. The 47.5px stack
+   is centred on the band; half a pixel over it sets the rows on whole device
+   pixels (55.5 -> 77.5 and 81 -> 103). */
 .excel-header:not(.ribbon-compact)
   :is(.row-stack, .styles-stack):has(> * + *):not(:has(> * + * + *)) {
   row-gap: 3.5px;
-  margin-bottom: 5.5px;
+  margin-top: 0.5px;
 }
 
 .excel-header:not(.ribbon-compact)
@@ -8471,12 +8519,38 @@ body:has(.note-pictures-pane) .threaded-comments-pane {
   grid-template-rows: repeat(2, 22px);
   grid-auto-flow: column;
   gap: 3.5px 6px;
-  margin-bottom: 5.5px;
+  margin-top: 0.5px;
 }
 
 .excel-header:not(.ribbon-compact) .row-stack:has(> * + * + * + *) > * {
   height: 22px;
   min-height: 22px;
+}
+
+/* ---- rows of icon buttons are two-row stacks too ----
+ * Home's Font, Alignment, Number, Cells and Editing groups stood on their own
+ * lines (26px rows 4px apart, centred on the band), so the second row of
+ * glyphs hung 5px under the big buttons' captions. They take the two-row
+ * lines like every other stack: 22px rows 25.5px apart around the same 18px
+ * glyphs. The glyph and caption spans inside a button keep their own box. */
+.excel-header:not(.ribbon-compact) .ribbon-rows {
+  gap: 3.5px;
+  margin-top: 0.5px;
+}
+
+.excel-header:not(.ribbon-compact)
+  .ribbon-rows
+  :is(.inline-tools, .menu-select)
+  :is(span, button):not(.menu-select-drop *) {
+  height: 22px;
+}
+
+.excel-header:not(.ribbon-compact)
+  .ribbon-rows
+  :is(.inline-tools, .menu-select)
+  :is(button, label)
+  span:not(.menu-select-drop *) {
+  height: auto;
 }
 
 /* ---- no scrollbar under the band ----
@@ -8498,6 +8572,7 @@ body:has(.note-pictures-pane) .threaded-comments-pane {
  * its glyph plate alone, centred on the band. The caption stays in the DOM and
  * the accessibility tree; data-tip still names the button on hover. */
 .excel-header:not(.ribbon-compact) .ribbon-captionless .ribbon-tool.large {
+  top: 0;
   justify-content: center;
   gap: 0;
   min-width: 0;

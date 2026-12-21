@@ -1,4 +1,11 @@
 import type { DOMOutputSpec, Node as PmNode } from '@tiptap/pm/model'
+import {
+  holdsNoMarkup,
+  holdsOnly,
+  pastedWordElements,
+  wordNames,
+  type AllowedChildren,
+} from './pasted-values'
 
 type AttrKind = 'string' | 'number' | 'boolean' | 'record' | 'numbers'
 type AttrKinds = Record<string, AttrKind>
@@ -104,7 +111,46 @@ function matches(v: unknown, kind: AttrKind): boolean {
   return typeof v === kind
 }
 
-const RAW_KEYS = new Set(['rawTcPr', 'rawTrPr', 'rawTblPrEx'])
+const RAW_TAGS: Record<string, string> = {
+  rawTcPr: 'w:tcPr',
+  rawTrPr: 'w:trPr',
+  rawTblPrEx: 'w:tblPrEx',
+}
+const RAW_KEYS = new Set(Object.keys(RAW_TAGS))
+// a save escapes these
+const TEXT_KEYS = new Set(['tblCaption', 'tblDescription'])
+
+const SIDES = 'top left start bottom right end insideH insideV tl2br tr2bl'
+/** what Word puts inside each property element; one not listed holds nothing */
+const PROPERTY_CHILDREN: AllowedChildren = Object.fromEntries(
+  Object.entries({
+    'w:tcPr':
+      'tcW gridSpan hMerge vMerge tcBorders shd noWrap tcMar textDirection tcFitText vAlign hideMark headers cnfStyle',
+    'w:trPr':
+      'cnfStyle divId gridBefore gridAfter wBefore wAfter cantSplit trHeight tblHeader tblCellSpacing jc hidden',
+    'w:tblPrEx': 'tblW jc tblCellSpacing tblInd tblBorders shd tblLayout tblCellMar tblLook',
+    'w:tcBorders': SIDES,
+    'w:tblBorders': SIDES,
+    'w:tcMar': SIDES,
+    'w:tblCellMar': SIDES,
+    'w:headers': 'header',
+  }).map(([parent, names]) => [parent, wordNames(names)]),
+)
+
+/**
+ * Raw property bytes land in the saved file as they are, and the clipboard
+ * may be anybody's: one element of that name, holding only the properties
+ * Word puts there.
+ */
+function isPropertyXml(xml: string, tag: string): boolean {
+  const elements = pastedWordElements(xml)
+  return (
+    elements?.length === 1 &&
+    elements[0].nodeName === tag &&
+    holdsOnly(elements[0], PROPERTY_CHILDREN)
+  )
+}
+const isPlain = (key: string, value: unknown) => TEXT_KEYS.has(key) || holdsNoMarkup(value)
 const REVISION_MARKUP =
   /<w:(cellIns|cellDel|cellMerge|ins|del|tcPrChange|trPrChange|tblPrExChange)\b(?:[^>]*\/>|[\s\S]*?<\/w:\1>)/g
 
@@ -137,7 +183,11 @@ export function clipboardTableAttrs(
   if (!isRecord(parsed)) return null
   const attrs: Record<string, unknown> = {}
   for (const [key, kind] of Object.entries(KINDS[nodeName])) {
-    if (matches(parsed[key], kind)) attrs[key] = parsed[key]
+    const value = parsed[key]
+    if (!matches(value, kind)) continue
+    if (RAW_TAGS[key] ? !isPropertyXml(value as string, RAW_TAGS[key]) : !isPlain(key, value))
+      continue
+    attrs[key] = value
   }
   return Object.keys(attrs).length > 0 ? attrs : null
 }

@@ -111,9 +111,10 @@ export const tr = {
     'Değişiklikleri izleme kapalı: AI düzenlemeleri hemen uygulanır (yanıtın altından yine de geri alabilirsiniz)',
   aiRevisionBarTitle: 'Düzeltmeler',
   aiRevisionCount: '{count} bekleyen değişiklik',
+  aiRevisionKindReplace: 'Değiştirildi',
+  aiRevisionKindInsert: 'Eklendi',
   aiRevisionRejectAll: 'Tümünü reddet',
   aiRevisionAcceptAll: 'Tümünü kabul et',
-  aiRevisionPara: 'Paragraf {n}',
   aiTurnLimit:
     'Bu görev tüm adımlar tamamlanmadan duraklatıldı. Tamamlanan düzenlemeler korunur; kalan işi bitirmek için Devam et seçeneğini seçin.',
   aiStopped: '(Durduruldu)',

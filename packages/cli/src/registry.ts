@@ -8,6 +8,8 @@ export interface CommandContext {
   log: (message: string) => void
   /** advisories that belong in the result: merged into `warnings` when the command returns */
   warn: (warning: Warning) => void
+  /** the process outlives the command (an MCP server): work still running when it returns can finish */
+  keepsRunning?: boolean
 }
 
 export interface OptionDef {

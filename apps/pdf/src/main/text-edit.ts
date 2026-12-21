@@ -2,7 +2,13 @@ import { readFileSync } from 'node:fs'
 import { PDFDict, PDFDocument, PDFName, PDFRawStream, decodePDFRawStream } from 'pdf-lib'
 import { fontCoversText } from './font-cmap'
 import { findFontCovering, findSystemFont, installedFamilies, isTruetype } from './font-locate'
-import { isItalicFace, renameInstance, variationFor, weightClass } from './font-instance'
+import {
+  familyName,
+  isItalicFace,
+  renameInstance,
+  variationFor,
+  weightClass,
+} from './font-instance'
 import { identityCffCharset, subsetTtf } from './font-subset'
 import { tableOffset } from './font-cmap'
 import { pdfiumWasmPath } from './wasm-path'
@@ -236,6 +242,26 @@ const FALLBACK_SYSTEM_FACES: readonly (readonly [string, string])[] = [
   ['LiberationSans-Regular', 'Liberation Sans'],
 ]
 
+/** Tried first for a serif run, so a missing glyph is not drawn sans in the middle of it */
+const FALLBACK_SERIF_FACES: readonly (readonly [string, string])[] = [
+  ['TimesNewRomanPSMT', 'Times New Roman'],
+  ['HiraMinProN-W3', 'Hiragino Mincho ProN'],
+  ['YuMin-Medium', 'YuMincho'],
+  ['STSongti-SC-Regular', 'Songti SC'],
+  ['SimSun', 'SimSun'],
+  ['MS-Mincho', 'MS Mincho'],
+  ['Batang', 'Batang'],
+  ['NotoSerifCJKsc-Regular', 'Noto Serif CJK SC'],
+  ['DejaVuSerif', 'DejaVu Serif'],
+  ['LiberationSerif', 'Liberation Serif'],
+]
+
+export const isSerifFontName = (name: string): boolean =>
+  !/sans|gothic|grotesk/i.test(name) &&
+  /serif|mincho|yumin|hiramin|mingliu|song|simsun|times|garamond|georgia|minion|palatino|cambria|batang|myungjo|myeongjo/i.test(
+    name,
+  )
+
 const fallbackPathCache = new Map<string, Buffer | null>()
 
 function readFallbackPath(p: string): Buffer | null {
@@ -256,7 +282,11 @@ function readFallbackPath(p: string): Buffer | null {
     fallback across every installed font, so text the user already SEES must find
     an embeddable face too. Null only when nothing monochrome covers the text
     (color-emoji faces display but cannot embed as PDF text). */
-export function fallbackFontFor(drawn: string): Buffer | null {
+export function fallbackFontFor(drawn: string, serif = false): Buffer | null {
+  for (const [ps, family] of serif ? FALLBACK_SERIF_FACES : []) {
+    const bytes = findSystemFont(ps, family)
+    if (bytes && fontCoversText(bytes, drawn)) return bytes
+  }
   for (const p of FALLBACK_FONT_PATHS) {
     const bytes = readFallbackPath(p)
     if (bytes && fontCoversText(bytes, drawn)) return bytes
@@ -1367,6 +1397,109 @@ function findInstalledFace(ps: string, family: string): Buffer | null {
   return null
 }
 
+/** A fragment match rewrites its container, which the paragraph position overrides would drag */
+const unplaced = (edit: TextEditInput, whole: boolean): TextEditInput =>
+  whole
+    ? edit
+    : {
+        ...edit,
+        origin: undefined,
+        lineLeading: undefined,
+        lineXOffsets: undefined,
+        lineBaselines: undefined,
+      }
+
+const runPsName = (m: Pdfium, font: number): string =>
+  fontString(m, (b, l) => m._FPDFFont_GetBaseFontName(font, b, l)).replace(/^[A-Z]{6}\+/, '')
+
+const runIsSerif = (m: Pdfium, font: number): boolean =>
+  !!font &&
+  isSerifFontName(
+    `${runPsName(m, font)} ${fontString(m, (b, l) => m._FPDFFont_GetFamilyName(font, b, l))}`,
+  )
+
+/** Mirrors the faces resolveRebuildFont tries before the fallback */
+function keptFaces(
+  m: Pdfium,
+  fonts: readonly number[],
+  edit: TextEditInput,
+): (text: string) => boolean {
+  const present = (faces: (Buffer | null)[]) => faces.filter((f): f is Buffer => f !== null)
+  if (edit.newFont) {
+    const styles: EditFontStyle[] = ['regular', 'bold', 'italic', 'bolditalic']
+    const chosen = present(styles.map((s) => loadEditFont(edit.newFont!, s)))
+    return (text) => chosen.some((f) => fontCoversText(f, text))
+  }
+  const own = fonts.map((font) => {
+    const ps = runPsName(m, font)
+    const family = fontString(m, (b, l) => m._FPDFFont_GetFamilyName(font, b, l))
+    const named = (name: string) => (name || family ? findInstalledFace(name, family) : null)
+    // An italic rebuild draws in the family's installed italic face when it has one
+    const italic = edit.newItalic
+      ? [
+          named(`${ps}-italic`),
+          named(`${ps.replace(/bolditalic|bold|italic|oblique/gi, '')}-italic`),
+        ]
+      : []
+    return {
+      ps,
+      embedded: !!m._FPDFFont_GetIsEmbedded(font),
+      faces: present([embeddedFontData(m, font), named(ps), ...italic]),
+    }
+  })
+  return (text) =>
+    own.some(
+      (o) =>
+        keptStandardFont(o.ps, o.embedded, edit, text) !== null ||
+        o.faces.some((f) => fontCoversText(f, text)),
+    )
+}
+
+/** Chars the run already showed count as drawable unless a restyle redraws all of it */
+function substituteFor(
+  m: Pdfium,
+  objects: PageTextObj[],
+  plan: PlannedMatch,
+  edit: TextEditInput,
+): TextEditValidation['substitute'] {
+  const { matches, newText, whole } = plan
+  if (edit.translate || !newText.trim()) return undefined
+  const eff = unplaced(edit, whole)
+  if (canReuseFont(eff, newText, matches, objects, whole)) return undefined
+  // A fragment the save may split off its container can keep its font too
+  if (plan.fragment && canReuseFont(eff, plan.fragment.text, matches, objects, true)) {
+    return undefined
+  }
+  // The save picks faces per styled stretch, so a face named here could be wrong: miss the note instead
+  if (
+    editStyleRuns(edit)?.some(
+      (r) => r.font !== undefined || r.bold !== undefined || r.italic !== undefined,
+    )
+  ) {
+    return undefined
+  }
+  const restyled =
+    edit.reveal === true ||
+    edit.newFontSize !== undefined ||
+    edit.newFont !== undefined ||
+    !!edit.newBold ||
+    !!edit.newItalic
+  const shown = new Set(restyled ? '' : matches.map((t) => t.text).join(''))
+  const fonts = [...new Set(matches.map((t) => t.font).filter((f) => f))]
+  const drawn = newText.replace(/\s/g, '')
+  const typed = [...new Set(drawn)].filter((ch) => !shown.has(ch))
+  const draws = keptFaces(m, fonts, edit)
+  // A chosen font draws the whole text or none of it; the run's own faces go by char
+  const chars = (
+    edit.newFont ? (draws(typed.join('')) ? [] : typed) : typed.filter((ch) => !draws(ch))
+  ).join('')
+  if (!chars) return undefined
+  const serif = !edit.newFont && fonts.some((f) => runIsSerif(m, f))
+  const face = fallbackFontFor(drawn, serif) ?? fallbackFontFor(chars, serif)
+  const name = face && familyName(face)
+  return name ? { chars, face: name } : undefined
+}
+
 /** Rebuild font plus whether bold must be synthesized by stroking. A bold toggle on
     "keep original" never swaps the face: the same glyphs with a thin same-color
     stroke keep every advance, so the surrounding layout survives (a bold face file
@@ -1493,7 +1626,7 @@ async function resolveRebuildFont(
     }
   }
   if (ownFaceOnly) throw new UndrawableTextError('the face cannot draw the replacement')
-  const fallback = fallbackFontFor(drawn)
+  const fallback = fallbackFontFor(drawn, !edit.newFont && runIsSerif(m, font))
   // No face covers the text (emoji, rare CJK extensions — or a machine with none of
   // the fallback fonts): embedding missing glyphs would fail read-back verification
   // and block the whole save — reject this one edit instead (it is reported as
@@ -3221,15 +3354,7 @@ async function applyPageEdits(
     }
     // A fragment match rewrites its whole container run; the paragraph position
     // overrides would drag the container's surrounding text to the block corner
-    const eff = whole
-      ? edit
-      : {
-          ...edit,
-          origin: undefined,
-          lineLeading: undefined,
-          lineXOffsets: undefined,
-          lineBaselines: undefined,
-        }
+    const eff = unplaced(edit, whole)
     // Unless the container places its glyphs apart (table cells in one object):
     // then it splits, and only the fragment's own object is rewritten
     let wholeNow = whole
@@ -3466,6 +3591,8 @@ async function validateTextEditsInner(
             ),
             ...(res.engineText !== undefined ? { engineText: res.engineText } : {}),
           }
+          const substitute = probe ? undefined : substituteFor(m, objects, res, e)
+          if (substitute) results[indexOf.get(e)!]!.substitute = substitute
         }
       } finally {
         m._free(colPtr)
