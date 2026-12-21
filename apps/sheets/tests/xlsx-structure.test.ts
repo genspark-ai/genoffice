@@ -1007,6 +1007,30 @@ describe('axis attribute operations', () => {
     expect(xml).toContain('<row r="1" spans="1:4">')
   })
 
+  it('updates a row that has customHeight without ht without mangling the attribute', () => {
+    // WPS-exported sheets often contain rows carrying only customHeight="1".
+    // This must not turn `customHeight` into the bare attribute `customHeig`.
+    const xml =
+      '<worksheet><sheetData><row r="1" customHeight="1" spans="1:4"><c r="A1"><v>1</v></c></row></sheetData></worksheet>'
+    const resized = applyStructuralOps(
+      xml,
+      [{ kind: 'set-row-size', start: 0, end: 0, size: 30 }],
+      SHEET,
+    )
+    expect(resized).toContain(
+      '<row r="1" spans="1:4" ht="30" customHeight="1"><c r="A1"><v>1</v></c></row>',
+    )
+    expect(resized).not.toContain('customHeig ')
+
+    const fitted = applyStructuralOps(
+      xml,
+      [{ kind: 'set-row-size', start: 0, end: 0, size: 20.25, fitted: true }],
+      SHEET,
+    )
+    expect(fitted).toContain('<row r="1" spans="1:4" ht="20.25"><c r="A1"><v>1</v></c></row>')
+    expect(fitted).not.toContain('customHeight')
+  })
+
   it('stores a fitted row height without customHeight, as Excel does', async () => {
     const xml = applyStructuralOps(
       await fixtureWorksheet(),
