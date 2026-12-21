@@ -25,6 +25,15 @@ vi.mock('electron', () => ({
     static getAllWindows = () => []
     static getFocusedWindow = () => null
     webContents = { id: AUDIENCE, isDestroyed: () => false, send: () => {} }
+    isDestroyed = () => false
+    isFullScreen = () => false
+    isSimpleFullScreen = () => false
+    setBounds() {}
+    showInactive() {}
+    setFullScreen() {}
+    setSimpleFullScreen() {}
+    removeListener() {}
+    close() {}
     once() {}
     on() {}
     loadURL() {}
@@ -35,6 +44,8 @@ vi.mock('electron', () => ({
       { id: 1, bounds: { x: 0, y: 0, width: 800, height: 600 } },
       { id: 2, bounds: { x: 800, y: 0, width: 800, height: 600 } },
     ],
+    getDisplayMatching: () => ({ id: 1, bounds: { x: 0, y: 0, width: 800, height: 600 } }),
+    on: () => {},
   },
   webContents: { getAllWebContents: () => [], fromId: () => ({ send: () => {} }) },
   Menu: { buildFromTemplate: () => ({}), setApplicationMenu: () => {} },
@@ -71,7 +82,7 @@ import type { RenderSlide } from '@genoffice/pptx-render'
 const PRESENTER = 1
 const call = (id: number, channel: string, ...args: unknown[]): any =>
   (handlers.get(channel) as (...args: unknown[]) => unknown)(
-    { sender: { id, once: () => {} } },
+    { sender: { id, once: () => {}, isDestroyed: () => false, send: () => {}, focus: () => {} } },
     ...args,
   )
 const slidesOf = async (id: number): Promise<number> =>

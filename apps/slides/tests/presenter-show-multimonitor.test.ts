@@ -329,4 +329,42 @@ describe('presenter-show multi-monitor handling', () => {
 
     await invoke(presenter, 'slides:presenter-end')
   })
+
+  it('waits 600ms after leave-full-screen before moving native fullscreen host on macOS', async () => {
+    vi.useFakeTimers()
+    Object.defineProperty(process, 'platform', { value: 'darwin', configurable: true })
+
+    const host = new FakeBrowserWindow(DISPLAY_1.bounds)
+    host.fullscreen = true
+    setSlidesShellWindow(host as unknown as Electron.BrowserWindow)
+
+    const presenter = makePresenterWc(7)
+    sessions.set(7, {} as Session)
+
+    await invoke(presenter, 'slides:presenter-start')
+    const audience = FakeBrowserWindow.instances[1]!
+    audience.emit('ready-to-show')
+    host.calls = []
+
+    expect(await invoke(presenter, 'slides:presenter-swap')).toBe(true)
+    expect(host.calls).toEqual(['setFullScreen:false'])
+
+    // 580ms passes before macOS emits leave-full-screen: fallback (2000ms) must NOT have fired
+    vi.advanceTimersByTime(580)
+    expect(host.calls).toEqual(['setFullScreen:false'])
+
+    host.emit('leave-full-screen')
+    // Must still wait 600ms after leave-full-screen before setBounds + setFullScreen(true)
+    vi.advanceTimersByTime(599)
+    expect(host.calls).toEqual(['setFullScreen:false'])
+
+    vi.advanceTimersByTime(1)
+    expect(host.calls).toEqual([
+      'setFullScreen:false',
+      'setBounds:1920,0,1920,1080',
+      'setFullScreen:true',
+    ])
+
+    await invoke(presenter, 'slides:presenter-end')
+  })
 })

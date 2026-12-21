@@ -25,7 +25,10 @@ const presenterShows = new Map<number, PresenterShow>()
 const audiencePresenter = new Map<number, number>()
 /** Pending async leave-full-screen transitions per window, cancelled before starting a new move or on close. */
 const pendingFullScreenMoves = new WeakMap<BrowserWindow, () => void>()
-const FULLSCREEN_LEAVE_TIMEOUT_MS = 400
+/** Last-resort fallback if a window manager never emits leave-full-screen. */
+const FULLSCREEN_LEAVE_FALLBACK_MS = 2000
+/** macOS native fullscreen exit animation still clamps bounds immediately on leave-full-screen. */
+const MAC_FULLSCREEN_SETTLE_MS = 600
 let screenListenersRegistered = false
 
 /** The presenter an audience window mirrors, by webContents id */
@@ -38,9 +41,7 @@ function presenterHostWindow(wc: WebContents): BrowserWindow | null {
 }
 
 function hostDisplayFor(host: BrowserWindow | null): Electron.Display {
-  return host && typeof screen.getDisplayMatching === 'function'
-    ? screen.getDisplayMatching(host.getBounds())
-    : screen.getPrimaryDisplay()
+  return host ? screen.getDisplayMatching(host.getBounds()) : screen.getPrimaryDisplay()
 }
 
 function pickExternalDisplay(host: BrowserWindow | null): Electron.Display | undefined {
@@ -58,50 +59,69 @@ function cancelPendingFullScreenMove(win: BrowserWindow): void {
 }
 
 /**
+ * Exit native fullscreen and run `place` once the window manager has settled.
+ * On macOS, native fullscreen needs a brief post-event settle delay before
+ * setBounds + setFullScreen(true), otherwise bounds clamp back to the old display.
+ */
+function afterLeaveFullScreen(win: BrowserWindow, place: () => void): void {
+  let settled = false
+  let settleTimer: ReturnType<typeof setTimeout> | undefined
+  const runPlace = (): void => {
+    pendingFullScreenMoves.delete(win)
+    if (!win.isDestroyed()) place()
+  }
+  const onLeft = (): void => {
+    if (settled) return
+    settled = true
+    clearTimeout(fallbackTimer)
+    win.removeListener('leave-full-screen', onLeft)
+    if (process.platform === 'darwin') {
+      settleTimer = setTimeout(runPlace, MAC_FULLSCREEN_SETTLE_MS)
+    } else {
+      runPlace()
+    }
+  }
+  const fallbackTimer = setTimeout(() => {
+    if (settled) return
+    settled = true
+    win.removeListener('leave-full-screen', onLeft)
+    runPlace()
+  }, FULLSCREEN_LEAVE_FALLBACK_MS)
+  pendingFullScreenMoves.set(win, () => {
+    settled = true
+    clearTimeout(fallbackTimer)
+    if (settleTimer !== undefined) clearTimeout(settleTimer)
+    win.removeListener('leave-full-screen', onLeft)
+  })
+  win.once('leave-full-screen', onLeft)
+  win.setFullScreen(false)
+}
+
+/**
  * Fullscreen a window on a given display.
  * macOS uses simpleFullScreen to avoid Spaces animations and cross-screen move restrictions.
- * On Linux/Windows, setFullScreen(false) is asynchronous, so wait for leave-full-screen
- * (with a fallback timer) before moving and re-entering fullscreen.
  */
 function fullScreenOnDisplay(
   win: BrowserWindow,
   bounds: Electron.Rectangle,
   onDone?: () => void,
 ): void {
-  if (win.isDestroyed?.()) return
+  if (win.isDestroyed()) return
   cancelPendingFullScreenMove(win)
   if (process.platform === 'darwin') {
-    if (win.isSimpleFullScreen?.()) win.setSimpleFullScreen(false)
+    if (win.isSimpleFullScreen()) win.setSimpleFullScreen(false)
     win.setBounds(bounds)
     win.setSimpleFullScreen(true)
     onDone?.()
     return
   }
   const place = (): void => {
-    if (win.isDestroyed?.()) return
     win.setBounds(bounds)
     win.setFullScreen(true)
     onDone?.()
   }
-  if (win.isFullScreen?.()) {
-    let settled = false
-    const finish = (): void => {
-      if (settled) return
-      settled = true
-      clearTimeout(timer)
-      win.removeListener?.('leave-full-screen', finish)
-      pendingFullScreenMoves.delete(win)
-      place()
-    }
-    const timer = setTimeout(finish, FULLSCREEN_LEAVE_TIMEOUT_MS)
-    pendingFullScreenMoves.set(win, () => {
-      if (settled) return
-      settled = true
-      clearTimeout(timer)
-      win.removeListener?.('leave-full-screen', finish)
-    })
-    win.once('leave-full-screen', finish)
-    win.setFullScreen(false)
+  if (win.isFullScreen()) {
+    afterLeaveFullScreen(win, place)
   } else {
     place()
   }
@@ -113,31 +133,15 @@ function moveHostToDisplay(
   workArea: Electron.Rectangle,
   onDone?: () => void,
 ): void {
-  if (host.isDestroyed?.()) return
+  if (host.isDestroyed()) return
   cancelPendingFullScreenMove(host)
-  if (host.isFullScreen?.()) {
-    let settled = false
-    const finish = (): void => {
-      if (settled) return
-      settled = true
-      clearTimeout(timer)
-      host.removeListener?.('leave-full-screen', finish)
-      pendingFullScreenMoves.delete(host)
-      if (host.isDestroyed?.()) return
+  if (host.isFullScreen()) {
+    afterLeaveFullScreen(host, () => {
       host.setBounds(workArea)
       host.setFullScreen(true)
       onDone?.()
-    }
-    const timer = setTimeout(finish, FULLSCREEN_LEAVE_TIMEOUT_MS)
-    pendingFullScreenMoves.set(host, () => {
-      if (settled) return
-      settled = true
-      clearTimeout(timer)
-      host.removeListener?.('leave-full-screen', finish)
     })
-    host.once('leave-full-screen', finish)
-    host.setFullScreen(false)
-  } else if (host.isSimpleFullScreen?.()) {
+  } else if (host.isSimpleFullScreen()) {
     host.setSimpleFullScreen(false)
     host.setBounds(workArea)
     host.setSimpleFullScreen(true)
@@ -150,8 +154,8 @@ function moveHostToDisplay(
 
 function notifyAudienceState(show: PresenterShow): void {
   const wc = show.presenterWc
-  if (!wc.isDestroyed?.() && typeof wc.send === 'function') {
-    const active = show.audienceWin != null && !show.audienceWin.isDestroyed?.()
+  if (!wc.isDestroyed()) {
+    const active = show.audienceWin != null && !show.audienceWin.isDestroyed()
     wc.send('slides:presenter-audience-changed', active)
   }
 }
@@ -160,9 +164,9 @@ function closeAudienceWindow(show: PresenterShow): void {
   const win = show.audienceWin
   show.audienceWin = null
   show.audienceDisplayId = null
-  if (win && !win.isDestroyed?.()) {
+  if (win && !win.isDestroyed()) {
     cancelPendingFullScreenMove(win)
-    if (process.platform === 'darwin' && win.isSimpleFullScreen?.()) {
+    if (process.platform === 'darwin' && win.isSimpleFullScreen()) {
       win.setSimpleFullScreen(false)
     }
     win.close()
@@ -199,15 +203,12 @@ function openAudienceWindow(show: PresenterShow, external: Electron.Display): bo
   const audienceWcId = win.webContents.id
   viewerWcIds.add(audienceWcId)
   win.once('ready-to-show', () => {
-    if (win.isDestroyed?.()) return
-    win.setBounds?.(external.bounds)
+    if (win.isDestroyed()) return
+    win.setBounds(external.bounds)
     // Show inactive so the audience window does not steal focus while Presenter View enters fullscreen
-    if (typeof win.showInactive === 'function') win.showInactive()
-    else win.show()
+    win.showInactive()
     fullScreenOnDisplay(win, external.bounds, () => {
-      if (!show.presenterWc.isDestroyed?.() && typeof show.presenterWc.focus === 'function') {
-        show.presenterWc.focus()
-      }
+      if (!show.presenterWc.isDestroyed()) show.presenterWc.focus()
     })
   })
   win.on('closed', () => {
@@ -227,12 +228,12 @@ function openAudienceWindow(show: PresenterShow, external: Electron.Display): bo
 }
 
 function ensureScreenListeners(): void {
-  if (screenListenersRegistered || typeof screen.on !== 'function') return
+  if (screenListenersRegistered) return
   screenListenersRegistered = true
 
   screen.on('display-added', () => {
     for (const show of presenterShows.values()) {
-      if (show.audienceWin && !show.audienceWin.isDestroyed?.()) continue
+      if (show.audienceWin && !show.audienceWin.isDestroyed()) continue
       const external = pickExternalDisplay(presenterHostWindow(show.presenterWc))
       if (external && openAudienceWindow(show, external)) {
         notifyAudienceState(show)
@@ -244,7 +245,7 @@ function ensureScreenListeners(): void {
     const remainingIds = new Set(screen.getAllDisplays().map((d) => d.id))
     for (const show of presenterShows.values()) {
       const win = show.audienceWin
-      if (!win || win.isDestroyed?.()) continue
+      if (!win || win.isDestroyed()) continue
       const lostDisplay =
         show.audienceDisplayId === oldDisplay.id ||
         (show.audienceDisplayId != null && !remainingIds.has(show.audienceDisplayId))
@@ -265,7 +266,7 @@ function ensureScreenListeners(): void {
     if (!changedMetrics.some((m) => m === 'bounds' || m === 'scaleFactor')) return
     for (const show of presenterShows.values()) {
       const win = show.audienceWin
-      if (!win || win.isDestroyed?.()) continue
+      if (!win || win.isDestroyed()) continue
       if (show.audienceDisplayId === display.id) {
         fullScreenOnDisplay(win, display.bounds)
       }
@@ -279,11 +280,11 @@ export function registerPresenterIpc(): void {
     ensureScreenListeners()
     const existing = presenterShows.get(e.sender.id)
     if (existing) {
-      if (!existing.audienceWin || existing.audienceWin.isDestroyed?.()) {
+      if (!existing.audienceWin || existing.audienceWin.isDestroyed()) {
         const external = pickExternalDisplay(presenterHostWindow(e.sender))
         if (external) openAudienceWindow(existing, external)
       }
-      return { audience: existing.audienceWin != null && !existing.audienceWin.isDestroyed?.() }
+      return { audience: existing.audienceWin != null && !existing.audienceWin.isDestroyed() }
     }
     const show: PresenterShow = {
       presenterWc: e.sender,
@@ -316,7 +317,7 @@ export function registerPresenterIpc(): void {
     const show = presenterShows.get(e.sender.id)
     const aWin = show?.audienceWin
     const host = presenterHostWindow(e.sender)
-    if (!show || !aWin || aWin.isDestroyed?.() || !host || host.isDestroyed?.()) return false
+    if (!show || !aWin || aWin.isDestroyed() || !host || host.isDestroyed()) return false
     const hDisplay = hostDisplayFor(host)
     const matchedAudience = screen.getDisplayMatching(aWin.getBounds())
     const allDisplays = screen.getAllDisplays()
@@ -330,9 +331,7 @@ export function registerPresenterIpc(): void {
     show.audienceDisplayId = hDisplay.id
     fullScreenOnDisplay(aWin, hDisplay.bounds)
     moveHostToDisplay(host, aDisplay.workArea, () => {
-      if (!show.presenterWc.isDestroyed?.() && typeof show.presenterWc.focus === 'function') {
-        show.presenterWc.focus()
-      }
+      if (!show.presenterWc.isDestroyed()) show.presenterWc.focus()
     })
     return true
   })
