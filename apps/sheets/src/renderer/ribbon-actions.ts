@@ -1413,16 +1413,21 @@ export function handleRibbonCommand(ctx: RibbonCommandContext, command: string):
       return
     }
     const isRow = command.startsWith('row-height:')
-    const value = Number(command.slice(command.indexOf(':') + 1))
+    const raw = command.slice(command.indexOf(':') + 1).trim()
+    if (!raw) return
+    const value = Number(raw)
     // file units: points for rows (max 409.5), character width for columns (max 255)
     if (!Number.isFinite(value) || value < 0 || value > (isRow ? 409.5 : 255)) return
     const area = active.getRange()
     if (isRow) {
-      worksheet.setRowHeightsForced(
-        area.startRow,
-        area.endRow - area.startRow + 1,
-        Math.round((value * 96) / 72),
-      )
+      const count = area.endRow - area.startRow + 1
+      // Zero hides the rows. A positive height rounded to 0 px would block saving the workbook.
+      if (value === 0) {
+        worksheet.hideRows(area.startRow, count)
+      } else {
+        const pixels = Math.max(1, Math.round((value * 96) / 72))
+        worksheet.setRowHeightsForced(area.startRow, count, pixels)
+      }
     } else {
       worksheet.setColumnWidths(
         area.startColumn,

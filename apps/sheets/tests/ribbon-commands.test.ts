@@ -1,12 +1,20 @@
+import JSZip from 'jszip'
 import { describe, expect, it } from 'vitest'
 
 import { EDITOR_ACTIVATED, HorizontalAlign } from '@univerjs/core'
+import {
+  applyCellEditsToXlsx,
+  assertOnlyTouchedEntriesChanged,
+} from '@genoffice/xlsx-gateway/gateway/xlsx-gateway'
+import type { StructuralOp } from '@genoffice/xlsx-gateway/gateway/xlsx-structure'
 
 import {
   handleRibbonCommand,
   parseStyleCommand,
   type RibbonCommandContext,
 } from '../src/renderer/ribbon-actions'
+import { workbookStructuralOpSchema } from '../src/shared/desktop-api'
+import { buildStructureFixture } from './fixture-builder'
 
 describe('parseStyleCommand', () => {
   it('splits plain name:argument commands', () => {
@@ -130,6 +138,63 @@ describe('handleRibbonCommand number format', () => {
     const { ctx, model } = makeDispatchHarness()
     handleRibbonCommand(ctx, 'format:h:mm:ss AM/PM')
     expect(model.numberFormat).toBe('h:mm:ss AM/PM')
+  })
+})
+
+describe('handleRibbonCommand row height', () => {
+  function setHeight(value: string) {
+    const ops: StructuralOp[] = []
+    // Mirror the two Univer mutations as App records them, converting pixels back to points.
+    const sheet = {
+      hideRows(start: number, count: number) {
+        ops.push({ kind: 'set-rows-hidden', start, end: start + count - 1, hidden: true })
+      },
+      setRowHeightsForced(start: number, count: number, pixels: number) {
+        ops.push({ kind: 'set-row-size', start, end: start + count - 1, size: pixels * 0.75 })
+      },
+    }
+    const workbook = {
+      getActiveSheet: () => sheet,
+      getActiveRange: () => ({ getRange: () => ({ startRow: 3, endRow: 5 }) }),
+    }
+    const ctx = {
+      univerRef: { current: { univerAPI: { getActiveWorkbook: () => workbook } } },
+    } as unknown as RibbonCommandContext
+    handleRibbonCommand(ctx, `row-height:${value}`)
+    return ops
+  }
+
+  it.each([
+    ['0', 'hidden="1"'],
+    ['0.1', 'ht="0.75"'],
+  ])('saves %s pt together with an unrelated cell edit', async (value, attribute) => {
+    const ops = setHeight(value)
+    expect(ops).toHaveLength(1)
+    workbookStructuralOpSchema.parse({ sheetId: 'sheet-1', ...ops[0] })
+    const saved = await applyCellEditsToXlsx(
+      await buildStructureFixture(),
+      [{ sheetName: 'Data', row: 0, column: 0, writeValue: true, cell: { value: 4242 } }],
+      [{ sheetName: 'Data', ops }],
+    )
+    assertOnlyTouchedEntriesChanged(saved)
+    expect(saved.touchedEntries).not.toContain('xl/worksheets/sheet2.xml')
+    const zip = await JSZip.loadAsync(saved.buffer)
+    const xml = await zip.file('xl/worksheets/sheet1.xml')?.async('text')
+    expect(xml).toContain('<v>4242</v>')
+    for (const row of [4, 5, 6]) expect(xml).toContain(`<row r="${row}" ${attribute}`)
+  })
+
+  it.each([
+    [0.374, 0.75],
+    [0.375, 0.75],
+    [18, 18],
+    [409.5, 409.5],
+  ])('rounds %s pt to %s pt on the selected rows', (points, size) => {
+    expect(setHeight(String(points))).toEqual([{ kind: 'set-row-size', start: 3, end: 5, size }])
+  })
+
+  it.each(['', ' ', '-1', 'NaN', '409.51'])('ignores invalid height "%s"', (value) => {
+    expect(setHeight(value)).toEqual([])
   })
 })
 
