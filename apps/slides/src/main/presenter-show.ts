@@ -275,9 +275,8 @@ function ensureScreenListeners(): void {
 
 /** Register the slides:presenter-* / slides:audience-* channels (called from registerSlidesIpc). */
 export function registerPresenterIpc(): void {
-  ensureScreenListeners()
-
   ipcMain.handle('slides:presenter-start', (e) => {
+    ensureScreenListeners()
     const existing = presenterShows.get(e.sender.id)
     if (existing) {
       if (!existing.audienceWin || existing.audienceWin.isDestroyed?.()) {
