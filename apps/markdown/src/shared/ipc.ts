@@ -48,6 +48,10 @@ export const MARKDOWN_CHANNELS = {
   setImageHost: 'markdown:set-image-host',
   getMarkdownTheme: 'markdown:get-theme',
   setMarkdownTheme: 'markdown:set-theme',
+  listUserThemes: 'markdown:list-user-themes',
+  readUserTheme: 'markdown:read-user-theme',
+  openUserThemesFolder: 'markdown:open-user-themes-folder',
+  userThemesChanged: 'markdown:user-themes-changed',
   getMarkdownPageSize: 'markdown:get-page-size',
   setMarkdownPageSize: 'markdown:set-page-size',
   uploadImage: 'markdown:upload-image',
@@ -346,7 +350,7 @@ export interface ImageData {
 }
 
 /** API exposed by preload to the renderer (window.markdownApi) */
-import type { MarkdownTheme } from './markdown-theme'
+import type { MarkdownTheme, UserMarkdownTheme, UserMarkdownThemeInfo } from './markdown-theme'
 import type { MarkdownPageSize } from './markdown-page'
 export interface MarkdownApi {
   /** Take the md path pending for this view (queued at tab creation); null = new untitled document */
@@ -450,6 +454,14 @@ export interface MarkdownApi {
   /** Paper theme for the editor (default = the light/dark document theme) */
   getMarkdownTheme(): Promise<MarkdownTheme>
   setMarkdownTheme(theme: MarkdownTheme): Promise<MarkdownTheme>
+  /** themes the user added as CSS files in the themes folder (genoffice#3170) */
+  listUserThemes?(): Promise<UserMarkdownThemeInfo[]>
+  /** a user theme's CSS; null when its file is gone */
+  readUserTheme?(id: UserMarkdownTheme): Promise<string | null>
+  /** create the themes folder if needed and show it in the file manager */
+  openUserThemesFolder?(): Promise<boolean>
+  /** a theme file was added, changed or removed */
+  onUserThemesChanged?(handler: () => void): () => void
   /** The picked page geometry (view width and PDF export sheet); 'auto' = stock */
   getMarkdownPageSize(): Promise<MarkdownPageSize>
   setMarkdownPageSize(size: MarkdownPageSize): Promise<MarkdownPageSize>
