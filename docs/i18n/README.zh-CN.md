@@ -12,6 +12,9 @@
 <p align="center"><b>全球首款功能完整的开源 AI 办公套件。</b><br>
 Word、Excel、PowerPoint 和 PDF 文件，由你与你的 AI 共同编辑，并以原生格式保存。</p>
 
+<p align="center"><b>新功能：</b><a href="#voice-control"><b>语音控制——类似 OpenAI Skydive，但开源</b></a>。<br>
+说一句指令，它就直接修改真实文件，支持 Mac、Windows 和 Linux。实验性功能，默认关闭。</p>
+
 <p align="center">
   <a href="../../LICENSE"><img src="https://img.shields.io/github/license/genspark-ai/genoffice" alt="许可证：Apache-2.0"></a>
   <a href="https://github.com/genspark-ai/genoffice/releases/latest"><img src="https://img.shields.io/github/v/release/genspark-ai/genoffice" alt="最新版本"></a>
@@ -24,6 +27,7 @@ Word、Excel、PowerPoint 和 PDF 文件，由你与你的 AI 共同编辑，并
 
 <p align="center">
   <a href="#download"><b>下载</b></a> ·
+  <a href="#voice-control"><b>语音控制</b></a> ·
   <a href="#skills"><b>Skills</b></a> ·
   <a href="#command-line-and-agent-skill"><b>CLI</b></a> ·
   <a href="#mcp-server"><b>MCP</b></a> ·
@@ -63,6 +67,7 @@ OOXML 副本形式打开，旧版 Word `.doc`/`.dot`、Excel 97 `.xls`、PowerPo
   Claude、OpenAI、Gemini、DeepSeek、Kimi、GLM、Qwen、Doubao、MiniMax、Grok、
   Mistral、OpenRouter、Requesty、Opper、Cheaper Inference、Atlas Cloud 的密钥，
   或任何 OpenAI 兼容端点，包括本地模型服务。
+- **直接开口说。** 实验性的语音控制，思路与 OpenAI Skydive 相同，而且开源：说一句 "make a three-slide deck from this" 或 "undo that"，GenOffice 就会修改当前打开的文件。默认关闭——详见[语音控制](#voice-control)。
 - **可脚本化，随时可供智能体调用。** 应用自带 `genoffice` 命令行和一份面向
   Claude Code、Codex、Cursor、Gemini CLI、GitHub Copilot、OpenCode 和 Windsurf
   的 agent skill，让编程智能体无需打开任何窗口，就能在你的电脑上创建、转换、
@@ -72,6 +77,28 @@ OOXML 副本形式打开，旧版 Word `.doc`/`.dot`、Excel 97 `.xls`、PowerPo
 [Windows](https://github.com/genspark-ai/genoffice/releases/latest)（x64 和 Arm）·
 [Linux](https://github.com/genspark-ai/genoffice/releases/latest)（deb、rpm、AppImage）——
 详情与系统要求见[下载](#download)。
+
+## <a id="voice-control"></a>语音控制——类似 OpenAI Skydive，但开源
+
+**说出来，GenOffice 就照做——改的是真实文件。** Skydive 让大家看到了和电脑对话可以是什么样。GenOffice 把同样的思路带进一套你能读到源码的办公套件：说一句指令，它就修改当前打开的文档、基于它生成一份新文档，并在你说 "undo that" 时撤销上一步。
+
+<img src="../assets/readme/voice-control-motion.webp" alt="GenOffice 语音控制视频的静音循环画面：在设置里打开语音控制，一句语音指令把九月里超过 100,000 的单元格填成红色，另一句把它撤销；由工作簿生成一份演示文稿，标题被放大并改成蓝色；在白板上画出一张流程图；生成一个咖啡店落地页，然后改名、换色" width="100%">
+
+视频里的每个画面都是应用执行字幕中那条指令的实录；等待的部分做了加速，指令由脚本发送到语音窗口。
+
+- **"Give every September figure above one hundred thousand a red background."** 工作表上多了一条条件格式。**"Undo that."**——它就没了。
+- **"Make a three-slide deck from this."** 工作簿被交给 Slides，返回一份可编辑的 `.pptx`。**"Make the title bigger and turn it blue."** 标题就在你眼前的幻灯片上变了。
+- **"Open a whiteboard and draw our order approval flow."** 新建一块白板，上面画好了泳道图。
+- **"Make a landing page for a small neighborhood coffee shop."** 先写出一个页面，接着 **"Change the shop name to Blue Door Coffee."** 和 **"Make the buttons green."** 继续修改它。
+
+|          | GenOffice 语音控制                                         | OpenAI Skydive                  |
+| -------- | ---------------------------------------------------------- | ------------------------------- |
+| 运行平台 | macOS、Windows、Linux                                      | macOS（Windows 版开发中）       |
+| 源代码   | 开源，Apache-2.0                                           | 闭源                            |
+| 使用方式 | 应用免费；登录 Genspark 或自带模型                         | ChatGPT Pro 和 Business Premium |
+| 操作对象 | GenOffice 中打开的文档，以及 macOS 和 Windows 上的其他应用 | 你 Mac 上的应用                 |
+
+**实验性功能，默认关闭。** 在 **Settings › General › Experimental › Voice control** 中开启后，标签栏上会出现一个麦克风按钮。可以直接说，也可以把同样的指令输入语音窗口。登录 Genspark 时，你的语音和指令会发送到 Genspark 进行识别和执行；否则请在 **Settings › General › Voice control models** 中填入你自己的模型。每条指令怎么执行由模型决定，所以同一句话不一定每次都走同一条路——某一步不是你想要的，就说 "undo that"。操作其他应用需要系统的辅助功能和屏幕录制权限，在 macOS 和 Windows 上可用。
 
 ## <a id="demo"></a>演示
 

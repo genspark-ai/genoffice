@@ -11574,37 +11574,79 @@ body.docs-crop-active
   align-items: center;
   gap: 8px;
   margin-bottom: 8px;
-  padding: 8px 10px;
+  /* 12px at the sides: the count and the row text start on the composer's
+     content edge below, and the buttons end on it */
+  padding: 10px 12px 8px;
   border: 1px solid var(--border);
   border-radius: var(--radius-12);
   background: var(--color-bg-subtle);
 }
 
 .ai-revision-bar .ai-revision-count {
-  flex: 1;
+  flex: 0 1 auto;
   min-width: 0;
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  padding: 0;
+  gap: 6px;
+  /* the hover plate hugs the label; the negative margin keeps the text on the card's inset */
+  margin-inline: -6px auto;
+  padding: 4px 6px;
   border: 0;
+  border-radius: var(--radius-6);
   background: none;
   text-align: start;
   font: inherit;
   font-size: var(--text-caption);
-  color: var(--color-text-secondary);
+  font-weight: 500;
+  color: var(--text);
   cursor: pointer;
+}
+
+.ai-revision-bar .ai-revision-count:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--text) 6%, transparent);
 }
 
 .ai-revision-bar .ai-revision-count:disabled {
   cursor: default;
 }
 
+/* reject all / accept all stay a pair at the card's end: the count's auto
+   margin takes the free space, so the shared send button's own auto margin
+   must not split it and strand "reject all" mid-row */
+.ai-revision-bar > .ai-queue-send {
+  margin-inline-start: 0;
+  /* the panel's one blue (the track-changes pill, the selection chips), not
+     the app accent beside it */
+  background: var(--color-ai-action);
+  color: var(--color-ai-action-text);
+}
+
+.ai-revision-bar > .ai-queue-send:hover:not(:disabled) {
+  background: var(--color-ai-action-hover);
+}
+
+/* one type size across the card */
+.ai-revision-bar > .ai-queue-send,
+.ai-revision-bar > .ai-queue-discard {
+  font-size: var(--text-caption);
+}
+
+/* one language for the whole card: reject is plain text, accept carries the
+   plate (filled up here, outlined on a row) */
+.ai-revision-bar > .ai-queue-discard {
+  border-color: transparent;
+}
+
+.ai-revision-bar > .ai-queue-discard:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--text) 8%, transparent);
+  color: var(--text);
+}
+
 .ai-revision-chevron {
   width: 6px;
   height: 6px;
-  border-right: 1.5px solid currentColor;
-  border-bottom: 1.5px solid currentColor;
+  border-right: 1.2px solid var(--color-text-secondary);
+  border-bottom: 1.2px solid var(--color-text-secondary);
   transform: translateY(-2px) rotate(45deg);
 }
 
@@ -11612,97 +11654,165 @@ body.docs-crop-active
   transform: translateY(1px) rotate(-135deg);
 }
 
+/* the queued-edits card's list: one surface, rows inset from the card edge as
+   rounded plates, no rules between them. A row is a change: its kind, then
+   its text on one line — a rewrite takes two, the text that goes over the text
+   that comes. The kinds share a column sized by the longest of them, so the
+   text starts on one edge in every language */
 .ai-revision-list {
-  flex-basis: 100%;
-  margin: 0 -10px -8px;
-  border-top: 1px solid var(--border);
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  align-content: start;
+  /* 100% is the card's content box; 8px of each side's padding is given back
+     so a row's plate stops 4px short of the card edge, concentric with its
+     corner, and the row text lines up with the count above */
+  flex-basis: calc(100% + 16px);
+  margin: -2px -8px -4px;
   max-height: 40vh;
   overflow-y: auto;
 }
 
 .ai-revision-row {
-  padding: 8px 10px;
-  border-bottom: 1px solid var(--border);
+  /* opaque, so the actions can sit on the same fill and cover the text under them */
+  --ai-revision-row-fill: var(--color-bg-subtle);
+
+  position: relative;
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  column-gap: 10px;
+  /* a rewrite's kind sits on its first line, not between its two */
+  align-items: start;
+  padding: 7px 8px;
+  border-radius: var(--radius-8);
+  background: var(--ai-revision-row-fill);
   font-size: var(--text-caption);
+  line-height: 18px;
   cursor: pointer;
 }
 
-.ai-revision-row:last-child {
-  border-bottom: 0;
+.ai-revision-row:hover {
+  --ai-revision-row-fill: color-mix(in srgb, var(--text) 5%, var(--color-bg-subtle));
 }
 
-.ai-revision-row:hover,
 .ai-revision-row.active {
-  background: var(--hover);
+  --ai-revision-row-fill: color-mix(in srgb, var(--text) 9%, var(--color-bg-subtle));
 }
 
-.ai-revision-row-head {
-  display: flex;
-  align-items: center;
-  gap: 4px;
+/* the kind is the quiet column, the text is what gets read */
+.ai-revision-row-kind {
   color: var(--color-text-secondary);
+  white-space: nowrap;
 }
 
-.ai-revision-row-head b {
-  color: var(--text);
-  font-weight: 600;
-}
-
-.ai-revision-dot {
-  width: 6px;
-  height: 6px;
-  margin-inline-end: 2px;
-  border-radius: 50%;
-  background: var(--color-border-strong);
-}
-
-.ai-revision-dot.ins {
-  background: var(--success);
-}
-
-.ai-revision-dot.del {
-  background: var(--danger);
+.ai-revision-row-main {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
 }
 
 .ai-revision-row-text {
-  margin-top: 3px;
+  flex: 1;
+  min-width: 0;
   color: var(--text);
+  /* <ins> carries the new text of a rewrite: it reads as plain text here */
+  text-decoration: none;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-.ai-revision-row-text.del {
-  text-decoration: line-through;
-  color: var(--color-text-secondary);
+/* a rewrite: the text that goes, struck and quiet, over the text that comes.
+   The one place the card strikes text — it is what tells the two lines apart */
+.ai-revision-row-pair {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
 }
 
+/* a step lighter than the kind beside it: the strike adds weight of its own,
+   and this is the line that is going away */
+.ai-revision-row-pair > del {
+  color: var(--color-text-tertiary);
+  text-decoration: line-through;
+}
+
+/* header / footer / note / textbox: where a change outside the body lives */
+.ai-revision-row-where {
+  flex: none;
+  margin-inline-start: auto;
+  color: var(--color-text-secondary);
+  white-space: nowrap;
+}
+
+/* accept / reject sit at the row's end and show for
+   the row under the pointer, the current row and keyboard focus. They carry
+   the row's fill, with a short fade ahead of them, so the text runs out under
+   them instead of being cut */
 .ai-revision-row-actions {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: 0;
   display: flex;
-  justify-content: flex-end;
-  gap: 4px;
-  margin-top: 6px;
+  align-items: center;
+  gap: 2px;
+  padding-inline-end: 8px;
+  border-start-end-radius: var(--radius-8);
+  border-end-end-radius: var(--radius-8);
+  background: var(--ai-revision-row-fill);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.ai-revision-row-actions::before {
+  content: '';
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: 100%;
+  width: 20px;
+  background: linear-gradient(to right, transparent, var(--ai-revision-row-fill));
+}
+
+.ai-revision-row-actions:dir(rtl)::before {
+  background: linear-gradient(to left, transparent, var(--ai-revision-row-fill));
+}
+
+.ai-revision-row:hover .ai-revision-row-actions,
+.ai-revision-row.active .ai-revision-row-actions,
+.ai-revision-row:focus-within .ai-revision-row-actions {
+  opacity: 1;
+  pointer-events: auto;
 }
 
 .ai-revision-reject,
 .ai-revision-accept {
-  padding: 3px 10px;
+  height: 24px;
+  padding: 0 8px;
   border: 1px solid transparent;
   border-radius: var(--radius-6);
   background: transparent;
   color: var(--color-text-secondary);
-  font-size: 11.5px;
+  font: inherit;
+  font-size: var(--text-caption);
+  line-height: 1;
   cursor: pointer;
 }
 
 .ai-revision-accept {
   border-color: var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font-weight: 500;
+}
+
+.ai-revision-reject:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--text) 8%, transparent);
   color: var(--text);
 }
 
-.ai-revision-reject:hover:not(:disabled),
 .ai-revision-accept:hover:not(:disabled) {
-  background: var(--surface);
   border-color: var(--color-border-strong);
 }
 
@@ -13654,6 +13764,15 @@ body.docs-crop-active
 
   .pv-page:last-child {
     break-after: auto;
+  }
+
+  /* a sheet lying the other way from the job's paper prints turned a quarter
+     counter-clockwise, its top along the paper's left edge (print-turn.ts);
+     a transform, so the sheet's own layout stays as paginated */
+  .pv-page.pv-print-turn {
+    transform-origin: 0 0;
+    transform: translateY(calc(var(--page-w) * var(--pv-turn-scale, 1))) rotate(-90deg)
+      scale(var(--pv-turn-scale, 1));
   }
 
   /* grouped export: the job's last page is rarely :last-child; its forced
@@ -21230,13 +21349,14 @@ span[data-ea-brackets='curly']::after {
 }
 
 /* Two-row stacks sit on the big buttons' two lines: row centres on the glyph
- * line (24.5px) and the caption line (50px), 25.5px apart. They were 27px
- * apart and centred on the band, so both rows hung 2-3.5px low. */
+ * line (27.5px under the band's top) and the caption line (53px), 25.5px
+ * apart. The 47.5px stack is centred on the band; half a pixel over it sets
+ * the rows on whole device pixels (55.5 -> 77.5 and 81 -> 103). */
 .ribbon-body .rb-col.rb-pair:not(.rb-col-wide) {
   /* 22px rows: 3.5px between them is the 25.5px pitch (4.5px ended the second
      row half a pixel under the caption row) */
   gap: 3.5px;
-  margin-bottom: 5.5px;
+  margin-top: 0.5px;
 }
 
 /* Layout ▸ Indent / Spacing: the "Indent" / "Spacing" head stacked above its
@@ -21250,7 +21370,7 @@ span[data-ea-brackets='curly']::after {
   align-content: center;
   column-gap: 6px;
   row-gap: 3.5px;
-  margin-bottom: 5.5px;
+  margin-top: 0.5px;
 }
 
 .ribbon-body .layout-col:has(> .layout-col-head) > .layout-col-head {
@@ -21268,7 +21388,7 @@ span[data-ea-brackets='curly']::after {
 
 .ribbon-compact .rb-col.rb-pair,
 .ribbon-compact .layout-col:has(> .layout-col-head) {
-  margin-bottom: 0;
+  margin-top: 0;
 }
 
 .ribbon-compact .layout-col:has(> .layout-col-head) {
@@ -21894,15 +22014,76 @@ span[data-ea-brackets='curly']::after {
   padding-bottom: 0;
 }
 
-/* Shape Format ▸ Text: bold / italic / underline / colour over the four
-   alignments are two rows of icon buttons, and stand on the lines of Home's
-   Font and Paragraph rows (26px plates, 4px apart, 51 -> 107). As three 20px
-   rows with the Text Direction field for a third, the plates overlapped and
-   the field stood over the alignment buttons; the field now stands beside the
-   rows on the band's middle line, like Outline Weight. */
-.ribbon:not(.ribbon-compact) .ribbon-body .rb-col:not(.rb-pair):has(> .rb-row + .rb-row) {
+/* Rows of icon buttons are two-row stacks too. Home's Font and Paragraph rows
+   stood on their own lines (26px plates 4px apart, centred on the band), so
+   their second row of glyphs hung 5px under the big buttons' captions. They
+   take the two-row lines like every other stack: 22px plates 25.5px apart
+   around the same 18px glyphs, the font fields as tall as their row.
+
+   Shape Format ▸ Text is the same form (bold / italic / underline / colour
+   over the four alignments). As three 20px rows with the Text Direction field
+   for a third, the plates overlapped and the field stood over the alignment
+   buttons; the field stands beside the rows on the band's middle line, like
+   Outline Weight. */
+.ribbon:not(.ribbon-compact)
+  .ribbon-body
+  :is(.rb-font-group, .rb-col:not(.rb-pair):has(> .rb-row + .rb-row)) {
   justify-content: center;
-  gap: 4px;
+  gap: 3.5px;
+  margin-top: 0.5px;
+}
+
+.ribbon:not(.ribbon-compact)
+  .ribbon-body
+  :is(.rb-font-group, .rb-col:not(.rb-pair):has(> .rb-row + .rb-row))
+  > .rb-row
+  :is(.rb-icon, .rb-caret, .rb-select):not([data-rb-panel] *) {
+  height: 22px;
+}
+
+/* ---- colour bars: the glyph and its bar are centred as one ----
+ * A glyph that carries a colour bar is one glyph. The glyph used to stand on
+ * the row's line like its neighbours with the bar hung under it, 3px clear,
+ * so the pair ran 3.5px below the row's middle and the bar stood under every
+ * neighbour's ink (and, on a 22px row, half a pixel out of the plate). Word
+ * centres the pair on the row instead: the glyph a little higher, the bar
+ * close under it. Here the glyph box stands 2.5px higher and the bar 1px
+ * closer to it, a pixel clear of the glyph's ink: the pair runs 8px either
+ * side of the row's middle, inside the 22px plate. Compact density is left
+ * alone. */
+.ribbon:not(.ribbon-compact) .ribbon-body .rb-icon .rb-color-glyph-svg {
+  top: -2.5px;
+}
+
+.ribbon:not(.ribbon-compact) .ribbon-body .rb-icon .rb-color-glyph-svg .rb-color-bar {
+  top: calc(100% - 2.5px);
+}
+
+/* ---- the two lines stand 3px under the band's centre ----
+ * A big button is a 28px glyph plate over a block of two caption lines,
+ * centred on the band. Most captions take one line (every one of them in
+ * CJK), so the glyph and its caption stood 6.5px
+ * above the band's middle, and above the rules between groups. The button
+ * stands 3px lower, its glyph line 27.5px and its caption line 53px under the
+ * band's top; the ⌄ plate of a split button, the pen slots and the wide small
+ * buttons (Insert ▸ Pages and Links, drawn as big buttons), which stand on
+ * the same glyph line, go with it. A caption of two lines ends 3px lower than
+ * it did. With the captions gone the bare plates are centred on the band. */
+.ribbon:not(.ribbon-compact)
+  .ribbon-body
+  :is(.rb-big, .rb-big-split-caret, .ink-pen-slot, .rb-col-wide .rb-small):not([data-rb-panel] *) {
+  position: relative;
+  top: 3px;
+}
+
+.ribbon:not(.ribbon-compact)
+  .ribbon-body:has(.rb-group-tight, .rb-big-tight)
+  :is(.rb-big, .rb-big-split-caret, .rb-col-wide .rb-small):not([data-rb-panel] *),
+.ribbon:not(.ribbon-compact)
+  .ribbon-body
+  .rb-col-wide.rb-col-tight
+  .rb-small:not([data-rb-panel] *) {
+  top: 0;
 }
 
 .ribbon:not(.ribbon-compact) .ribbon-body .rb-col:not(.rb-pair):has(> .rb-row + .rb-row) + .gs-dd {
@@ -21946,7 +22127,7 @@ span[data-ea-brackets='curly']::after {
   > .table-size-inputs {
   justify-content: center;
   gap: 3.5px;
-  margin-bottom: 5.5px;
+  margin-top: 0.5px;
 }
 
 .ribbon:not(.ribbon-compact)
@@ -22004,7 +22185,7 @@ span[data-ea-brackets='curly']::after {
   align-items: flex-start;
   justify-content: center;
   gap: 3.5px;
-  margin-bottom: 5.5px;
+  margin-top: 0.5px;
 }
 
 .ribbon:not(.ribbon-compact)

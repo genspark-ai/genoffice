@@ -1,7 +1,10 @@
 import { describe, it, expect } from 'vitest'
+import { mkdtempSync, readFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import JSZip from 'jszip'
 import PptxGenJS from 'pptxgenjs'
-import { openPptx, savePptx } from '../src/index'
+import { openPptx, savePptx, saveTemplateToFile } from '../src/index'
 
 async function buildZipBytes(parts: Record<string, string | Uint8Array>): Promise<Uint8Array> {
   const zip = new JSZip()
@@ -71,6 +74,23 @@ describe('pruneDanglingContentTypeOverrides on save', () => {
     expect(savedCt).not.toContain('/ppt/slideMasters/slideMaster3.xml')
   })
 
+  it('prunes them from a template copy too', async () => {
+    const pptx = new PptxGenJS()
+    pptx.addSlide().addText('Slide 1', { x: 1, y: 1, w: 4, h: 1 })
+    pptx.addSlide().addText('Slide 2', { x: 1, y: 1, w: 4, h: 1 })
+    const opened = await openPptx(
+      new Uint8Array((await pptx.write({ outputType: 'nodebuffer' })) as Buffer),
+    )
+    const target = join(mkdtempSync(join(tmpdir(), 'ct-prune-potx-')), 'out.potx')
+    await saveTemplateToFile(opened, target, Uint8Array.from([0xff, 0xd8, 0xff, 0xd9]))
+
+    const zip = await JSZip.loadAsync(readFileSync(target))
+    const ct = await zip.file('[Content_Types].xml')!.async('string')
+    expect(ct).toContain('presentationml.template.main+xml')
+    expect(ct).toContain('/ppt/slideMasters/slideMaster1.xml')
+    expect(ct).not.toContain('/ppt/slideMasters/slideMaster2.xml')
+  })
+
   it('deduplicates repeated overrides and keeps valid percent-encoded or case-differing parts', async () => {
     const ctXml =
       '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
@@ -83,6 +103,7 @@ describe('pruneDanglingContentTypeOverrides on save', () => {
       '<Override PartName="/ppt/slides/slide1.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slide+xml"/>' +
       '<Override PartName="/ppt/slides/SLIDE1.XML" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slide+xml"/>' +
       '<Override PartName="/ppt/media/my%20note.xml" ContentType="application/xml"/>' +
+      '<Override PartName="/ppt/media/q&amp;a.xml" ContentType="application/xml"/>' +
       '<Override PartName="/ppt/slideMasters/slideMaster2.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slideMaster+xml"/>' +
       '</Types>'
 
@@ -114,6 +135,7 @@ describe('pruneDanglingContentTypeOverrides on save', () => {
         '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideLayout" Target="../slideLayouts/slideLayout1.xml"/>' +
         '</Relationships>',
       'ppt/media/my note.xml': '<note/>',
+      'ppt/media/q&a.xml': '<note/>',
     })
 
     const opened = await openPptx(bytes)
@@ -124,6 +146,7 @@ describe('pruneDanglingContentTypeOverrides on save', () => {
     expect(savedCt).toContain('/ppt/slides/slide1.xml')
     expect(savedCt).not.toContain('/ppt/slides/SLIDE1.XML')
     expect(savedCt).toContain('/ppt/media/my%20note.xml')
+    expect(savedCt).toContain('/ppt/media/q&amp;a.xml')
     expect(savedCt).not.toContain('/ppt/slideMasters/slideMaster2.xml')
   })
 

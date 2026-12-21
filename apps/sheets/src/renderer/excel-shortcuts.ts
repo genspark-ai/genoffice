@@ -82,8 +82,8 @@ const KEY_NUMPAD_ADD = 107
 const KEY_NUMPAD_SUBTRACT = 109
 
 const ACTIVATE_ADJACENT_SHEET_ID = 'genoffice.command.activate-adjacent-sheet'
-const SELECT_SHEET_HOME_ID = 'genoffice.command.select-sheet-home'
-const SELECT_SHEET_END_ID = 'genoffice.command.select-sheet-end'
+export const SELECT_SHEET_HOME_ID = 'genoffice.command.select-sheet-home'
+export const SELECT_SHEET_END_ID = 'genoffice.command.select-sheet-end'
 const SELECT_ROW_HOME_ID = 'genoffice.command.select-row-home'
 const SELECT_WHOLE_COLUMN_ID = 'genoffice.command.select-whole-column'
 const SELECT_WHOLE_ROW_ID = 'genoffice.command.select-whole-row'

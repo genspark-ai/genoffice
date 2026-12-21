@@ -146,6 +146,7 @@ import type { CropFractions, ImageBakeOp } from './image-bake'
 import { removeBackground, type PixelImage } from './cutout'
 import { navAction, shouldHandleDocumentUndo } from './keyNav'
 import { rowOfVisIdx, spreadRows, stepPage } from './spread'
+import { zoomStop } from '@genoffice/ui/view-control'
 import {
   captureViewState,
   captureZoomAnchor,
@@ -262,6 +263,7 @@ import type {
   StampInput,
   TextEditFailure,
   TextEditInput,
+  TextEditValidation,
   TextInsertFailure,
   TextInsertInput,
 } from '../shared/ipc'
@@ -306,6 +308,7 @@ import {
   isBlockEditOf,
   patchPendingEdits,
   resolveTextEdit,
+  resolvesAs,
   shiftPendingEdit,
   shiftRect,
   unionCover,
@@ -594,6 +597,19 @@ export default function App() {
   }, [aiCollapsed])
   /** One-shot prompt pushed by the ribbon AI buttons; the panel auto-runs it (docs preset pattern) */
   const [aiPreset, setAiPreset] = useState<{ text: string; nonce: number } | null>(null)
+
+  // experimental voice control hands a request to the panel from the main process
+  useEffect(() => {
+    const ask = (event: Event): void => {
+      const text = (event as CustomEvent<unknown>).detail
+      if (typeof text === 'string' && text.trim()) {
+        setAiCollapsed(false)
+        setAiPreset({ text, nonce: Date.now() })
+      }
+    }
+    window.addEventListener('genoffice:ask-assistant', ask)
+    return () => window.removeEventListener('genoffice:ask-assistant', ask)
+  }, [])
   const [ribbonTab, setRibbonTab] = useState<RibbonTab>('home')
   const [spread, setSpread] = useState<1 | 2>(1)
   const themeDark = useUiThemeIsDark()
@@ -2158,7 +2174,7 @@ export default function App() {
   const recomputeFit = useCallback(() => {
     const mode = fitModeRef.current
     const el = scrollRef.current
-    if (!mode || !el || rows.length === 0) return
+    if (!mode || !el || rows.length === 0) return null
     const dims = rows.map((r) => rowSize(r))
     const maxW = Math.max(...dims.map((s) => s.width))
     // The comments margin sits beside the pages and must fit inside the same viewport
@@ -2174,6 +2190,7 @@ export default function App() {
           )
     anchorZoomScroll(next)
     setScale(next)
+    return next
   }, [rows, rowSize, anchorZoomScroll, noteMarginOn])
 
   useEffect(() => {
@@ -2259,19 +2276,27 @@ export default function App() {
   /** Page-top offset of a visible position (used for search positioning) */
   const pageTop = useCallback((visIdx: number) => rowTop(rowOfVis(visIdx)), [rowTop, rowOfVis])
 
+  const pageAtScroll = useCallback(
+    (share = 0.4): number | null => {
+      const el = scrollRef.current
+      if (!el || rows.length === 0) return null
+      const anchor = el.scrollTop + (share ? el.clientHeight * share : PAGE_GAP)
+      let rowIdx = 0
+      for (let i = 0; i < rows.length; i++) {
+        if (rowTop(i) <= anchor) rowIdx = i
+        else break
+      }
+      return visList.indexOf(rows[rowIdx]![0]!) + 1
+    },
+    [rows, rowTop, visList],
+  )
+
   const handleScroll = useCallback(() => {
-    const el = scrollRef.current
-    if (!el || rows.length === 0) return
-    const anchor = el.scrollTop + el.clientHeight * 0.4
-    let rowIdx = 0
-    for (let i = 0; i < rows.length; i++) {
-      if (rowTop(i) <= anchor) rowIdx = i
-      else break
-    }
-    const page = visList.indexOf(rows[rowIdx]![0]!) + 1
+    const page = pageAtScroll()
+    if (page === null) return
     setCurrentPage(page)
     setPageInput(String(page))
-  }, [rows, rowTop, visList])
+  }, [pageAtScroll])
 
   const scrollToPage = (n: number) => {
     const el = scrollRef.current
@@ -2289,6 +2314,21 @@ export default function App() {
         currentPage,
         scrollToPage,
         selectedText: () => window.getSelection()?.toString() ?? '',
+        scroller: () => scrollRef.current,
+        pageNow: () => pageAtScroll() ?? currentPage,
+        pageAtTop: () => pageAtScroll(0) ?? currentPage,
+        stepPage: (page, dir) => stepPage(visList, spread, page, dir),
+        zoom: (to) => {
+          let next: number
+          if (to === 'fit') {
+            fitModeRef.current = 'width'
+            next = recomputeFit() ?? scale
+          } else {
+            next = clampScale(zoomStop(ZOOM_STEPS, scale, typeof to === 'number' ? to / 100 : to))
+            applyScale(next, null)
+          }
+          return { percent: Math.round(next * 100), changed: Math.abs(next - scale) > 0.001 }
+        },
       })
   })
 
@@ -7618,22 +7658,38 @@ export default function App() {
     editText: async (raw) => {
       const resolved = resolveTextEdit(textEditsRef.current, raw)
       if ('reason' in resolved) return resolved.reason
-      const { input, replaces, moveBy } = resolved
-      let cover: [number, number, number, number] | undefined
+      const { input, replaces, moveBy, prior } = resolved
+      let cover = prior?.cover
+      let substitute: TextEditValidation['substitute']
       if (filePath) {
         try {
           const [v] = await window.pdfApi.validateTextEdits({ path: filePath, edits: [input] })
           if (v?.reason) return v.reason
-          cover = v?.bounds
+          cover = v?.bounds ?? cover
+          substitute = v?.substitute
         } catch {
           /* best-effort: the save path skips-and-reports unmatched edits anyway */
         }
+        if (!resolvesAs(textEditsRef.current, raw, replaces)) {
+          return 'the pending edits changed while the edit was validated; read the page again and retry'
+        }
       }
-      const te: LocalTextEdit = { id: newId(), input, cover, moveBy }
+      const te: LocalTextEdit = {
+        id: newId(),
+        input,
+        cover,
+        moveBy,
+        ...(prior && {
+          baseInk: prior.baseInk,
+          baseFont: prior.baseFont,
+          paper: prior.paper,
+          boxWidth: prior.boxWidth,
+        }),
+      }
       const gone = new Set(replaces.map((e) => e.id))
       const prev = textEditsRef.current
       const plan = applyEditOpsRef.current(textEditListOps(prev, patchPendingEdits(prev, te, gone)))
-      return plan.failures[0]?.error ?? null
+      return plan.failures[0]?.error ?? (substitute ? { substitute } : null)
     },
     moveTextBlock: async (origIdx, block, d) => {
       const plan = planBlockMove(origIdx, block, d, textEditsRef.current)
@@ -7680,6 +7736,8 @@ export default function App() {
       return plan.failures.length > 0 ? { error: plan.failures[0]!.error } : { id }
     },
     textInserts: () => textInsertsRef.current,
+    textEdits: () => textEditsRef.current,
+    pageEntry: getPageEntry,
     updateTextInsert: (id, edit) => {
       applyEditOpsRef.current([{ op: 'patchTextInsert', id, input: edit }])
     },

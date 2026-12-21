@@ -198,6 +198,11 @@ function buildTools(): McpToolDefinition[] {
   ]
 }
 
+/** The tool set for a caller inside the app (voice control): no server needs to be listening. */
+export function buildInProcessTools(): McpToolDefinition[] {
+  return buildTools()
+}
+
 function ensureService(): McpServerService {
   if (!deps) throw new Error('MCP runtime not configured')
   if (!service) {

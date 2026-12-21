@@ -24,7 +24,9 @@ describe('normalizeMarkdownTheme', () => {
 describe('user theme ids', () => {
   it('passes a user theme file through', () => {
     expect(normalizeMarkdownTheme('user:legal-brief.css')).toBe('user:legal-brief.css')
-    expect(normalizeMarkdownTheme('user:公文 主题.css')).toBe('user:公文 主题.css')
+    expect(normalizeMarkdownTheme('user:\u516c\u6587 \u4e3b\u9898.css')).toBe(
+      'user:\u516c\u6587 \u4e3b\u9898.css',
+    )
     expect(userThemeFile('user:legal-brief.css')).toBe('legal-brief.css')
   })
 

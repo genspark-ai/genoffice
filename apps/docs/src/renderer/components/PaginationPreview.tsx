@@ -397,7 +397,7 @@ function ExportProgressDialog({ progress }: { progress: ExportProgress }) {
       style={progress.backdrop ? { backgroundImage: `url(${progress.backdrop})` } : undefined}
     >
       <div className="pv-export-shade">
-        <div className="modal pv-export-dialog" role="dialog" aria-modal="true">
+        <div className="modal pv-export-dialog" role="dialog" aria-modal="true" aria-busy="true">
           <h2>{t('appExportingPdf')}</h2>
           <div className="pv-export-bar">
             <div
@@ -530,8 +530,8 @@ export function PaginationPreview({
    * Clears the canvas page-gap decorations before the snapshot measure. In-table
    * gap/repeated-header widgets are extra <tr>s that consume rowspan slots, so a
    * vMerge-heavy table measures with collapsed columns (exploding row heights)
-   * while they are present; the canvas rebuilds them on its next debounced
-   * remeasure after the snapshot.
+   * while they are present; the canvas rebuilds them with the pass it runs
+   * when the preview closes.
    */
   clearPageGaps?: () => void
   /** Comment threads: open threads print as Word-style margin balloons (scaled sheet + markup strip) */

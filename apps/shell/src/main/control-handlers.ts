@@ -53,7 +53,7 @@ export function controlHandler(host: ControlHost): (req: ControlRequest) => Prom
           supported: expected ? [flagFor(expected)] : [],
         })
       }
-      return ask(tab.webContents, { cmd: 'goto', target: req.target }, host.readyTimeoutMs)
+      return askTab(tab.webContents, { cmd: 'goto', target: req.target }, host.readyTimeoutMs)
     }
     const tab = host.findTab(req.path)
     if (!tab) {
@@ -61,7 +61,7 @@ export function controlHandler(host: ControlHost): (req: ControlRequest) => Prom
         suggestion: `genoffice open ${req.path}`,
       })
     }
-    return ask(tab.webContents, { cmd: 'selection' }, host.readyTimeoutMs)
+    return askTab(tab.webContents, { cmd: 'selection' }, host.readyTimeoutMs)
   }
 }
 
@@ -105,10 +105,11 @@ export async function gotoTabTarget(
   target: ControlTarget,
   readyTimeoutMs?: number,
 ): Promise<ControlReply> {
-  return ask(wc, { cmd: 'goto', target }, readyTimeoutMs)
+  return askTab(wc, { cmd: 'goto', target }, readyTimeoutMs)
 }
 
-async function ask(
+/** One request to an open tab's `window.__genofficeControl`, asked again while its document is still loading. */
+export async function askTab(
   wc: WebContents,
   request: RendererControlRequest,
   readyTimeoutMs = 20_000,

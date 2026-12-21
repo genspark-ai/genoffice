@@ -841,8 +841,13 @@ const INDEX_WRITE_SUMMARIES: Record<string, () => string> = {
   add_comment: () => t('aiSumAddComment'),
 }
 
+const namesBlock = (call: AgentToolCall): boolean =>
+  call.input.afterBlockIndex !== undefined && call.input.afterBlockIndex !== null
+
 /** set_page_setup only addresses the document by index through blockIndex; section / all-sections stay valid */
 function staleSummaryOf(call: AgentToolCall): (() => string) | undefined {
+  // a picture with no block named goes to the end, which no edit moves
+  if (call.name === 'insert_picture' && !namesBlock(call)) return undefined
   if (call.name === 'set_page_setup') {
     const { blockIndex } = call.input
     return blockIndex === undefined || blockIndex === null
@@ -1169,13 +1174,15 @@ async function insertPicture(
     ...(typeof call.input.altText === 'string' ? { altText: call.input.altText } : {}),
   })
   if ('error' in built) return fail(summary, built.error)
-  if (editedExternally(editor)) return fail(summary, STALE_DOC_ERROR)
+  const edited = editedExternally(editor)
+  if (edited && namesBlock(call)) return fail(summary, STALE_DOC_ERROR)
   const pos = insertPosition(editor, call.input.afterBlockIndex)
   if ('error' in pos) return fail(summary, pos.error)
   withAiScopeEnforced(editor, () => editor.chain().insertContentAt(pos.pos, built.node).run())
-  markDocSeen(editor)
+  // the indexes the model holds from before the user's edit stay stale
+  if (!edited) markDocSeen(editor)
   return {
-    output: `Inserted the ${float ? 'floating ' : ''}picture (${built.widthPx}x${built.heightPx}px) after block ${at.after}.`,
+    output: `Inserted the ${float ? 'floating ' : ''}picture (${built.widthPx}x${built.heightPx}px) after block ${pos.after}.`,
     mutated: true,
     summary,
   }

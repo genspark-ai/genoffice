@@ -14,6 +14,7 @@
  * open workbook's sheets. A caller that still sends ids keeps working
  * unchanged.
  */
+import { isStructuralOp, type WorkbookOperation } from '@genoffice/xlsx-gateway/domain/workbook-dsl'
 
 /** one worksheet of the open workbook, as the read context reports it */
 export interface SheetRef {
@@ -42,10 +43,16 @@ export type SheetRefRewrite =
  * An unknown name fails the whole batch before anything applies: dropping the
  * reference would let the op fall back to the active sheet and write into the
  * wrong place, which is the failure this addressing exists to prevent.
+ *
+ * `first` is the batch index of ops[0], for the message. With `pending`, a
+ * name the workbook does not have yet stands in as its own id: the ops are
+ * only being checked for shape, ahead of the ops that add that sheet.
  */
 export function normalizeSheetRefs(
   ops: readonly unknown[],
   sheets: readonly SheetRef[],
+  first = 0,
+  pending = false,
 ): SheetRefRewrite {
   if (!ops.some((op) => namesASheet(op))) return { ok: true, ops: [...ops] }
   const byName = new Map<string, string>()
@@ -61,8 +68,8 @@ export function normalizeSheetRefs(
   const known = sheets.length === 0 ? 'none' : sheets.map((sheet) => sheet.name).join(', ')
   const resolved: unknown[] = []
   for (let index = 0; index < ops.length; index += 1) {
-    const rewritten = rewriteOne(ops[index], byName, byId, known)
-    if (!rewritten.ok) return { ok: false, error: `op #${index} ${rewritten.error}` }
+    const rewritten = rewriteOne(ops[index], byName, byId, known, pending)
+    if (!rewritten.ok) return { ok: false, error: `op #${first + index} ${rewritten.error}` }
     resolved.push(rewritten.value)
   }
   return { ok: true, ops: resolved }
@@ -87,11 +94,12 @@ function rewriteOne(
   byName: ReadonlyMap<string, string>,
   byId: ReadonlySet<string>,
   known: string,
+  pending: boolean,
 ): RewriteStep {
   if (Array.isArray(value)) {
     const items: unknown[] = []
     for (const item of value) {
-      const step = rewriteOne(item, byName, byId, known)
+      const step = rewriteOne(item, byName, byId, known, pending)
       if (!step.ok) return step
       items.push(step.value)
     }
@@ -115,7 +123,7 @@ function rewriteOne(
       record[idField] ??= given
       continue
     }
-    const id = byName.get(given.trim().toLowerCase())
+    const id = byName.get(given.trim().toLowerCase()) ?? (pending ? given : undefined)
     if (id === undefined) {
       return {
         ok: false,
@@ -128,11 +136,47 @@ function rewriteOne(
   }
   for (const [key, nested] of Object.entries(record)) {
     if (key === 'op') continue
-    const step = rewriteOne(nested, byName, byId, known)
+    const step = rewriteOne(nested, byName, byId, known, pending)
     if (!step.ok) return step
     record[key] = step.value
   }
   return { ok: true, value: record }
+}
+
+/** ops[start..] of a batch that are resolved against the same state of the workbook */
+const READS_CELLS = new Set(['add_chart', 'edit_chart'])
+const CELL_WRITES = new Set(['set_cell', 'set_formula', 'set_range', 'clear_cell', 'clear_range'])
+
+export interface OpRun {
+  readonly start: number
+  readonly ops: readonly unknown[]
+}
+
+/**
+ * A batch runs in order (the guide every caller is given says so): what
+ * follows a row, column or sheet op addresses the workbook that op left, and
+ * a sheet added or renamed earlier in the batch goes by its new name. None of
+ * that can be resolved or planned before the op has applied, so each such op
+ * is a run by itself and the ops between them are one. A chart reads its data
+ * as it is added or edited and a run does that before it writes its cells, so
+ * a chart op that follows cell writes starts a run too.
+ */
+export function opRuns(ops: readonly unknown[]): OpRun[] {
+  const runs: { start: number; ops: unknown[] }[] = []
+  let alone = true
+  let wrote = false
+  ops.forEach((op, index) => {
+    const record = typeof op === 'object' && op !== null ? (op as WorkbookOperation) : undefined
+    const shapes = record !== undefined && (isStructuralOp(record) || record.op === 'rename_sheet')
+    if (shapes || alone || (wrote && READS_CELLS.has(record?.op ?? ''))) {
+      runs.push({ start: index, ops: [] })
+      wrote = false
+    }
+    alone = shapes
+    if (record !== undefined && CELL_WRITES.has(record.op)) wrote = true
+    runs[runs.length - 1]!.ops.push(op)
+  })
+  return runs
 }
 
 /**

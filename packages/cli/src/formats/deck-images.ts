@@ -174,9 +174,56 @@ function stateFile(assets: string): string {
   return join(assets, 'images.json')
 }
 
-export function readDeckImages(assets: string): DeckImages {
+function pickedSearch(outline: DeckOutline, pick: ImagePick): string {
+  const keys = [
+    ...new Set(
+      (outline.pages[pick.page]?.image_queries ?? [])
+        .filter((q) => q.trim() && !isUrl(q))
+        .map(normQuery),
+    ),
+  ]
+  const key =
+    pick.query === undefined
+      ? keys.length === 1
+        ? keys[0]
+        : undefined
+      : keys.find((k) => k === normQuery(pick.query!))
+  if (key) return key
+  throw new PickError(
+    keys.length === 0
+      ? `page ${pick.page} plans no photo search`
+      : pick.query === undefined
+        ? `page ${pick.page} plans ${keys.length} searches: name the one the pick answers`
+        : `page ${pick.page} plans no search for "${pick.query}"`,
+  )
+}
+
+function namesNoCandidate(reply: string): PickError {
+  return new PickError(
+    `the pick "${reply}" names no candidate: the numbers that fit, closest first ("3, 1"), or "none: <plainer words to search for>"`,
+  )
+}
+
+const turns = new Map<string, Promise<void>>()
+
+/** Calls on one assets folder in this process run one after another: each reads and rewrites the folder's whole state. */
+export function oneAtATime<T>(assets: string, run: () => Promise<T>): Promise<T> {
+  const turn = (turns.get(assets) ?? Promise.resolve()).then(run)
+  const done = turn.then(
+    () => {},
+    () => {},
+  )
+  turns.set(assets, done)
+  void done.then(() => {
+    if (turns.get(assets) === done) turns.delete(assets)
+  })
+  return turn
+}
+
+export function readDeckImages(assets: string, env: NodeJS.ProcessEnv): DeckImages {
+  const file = assertAllowed(stateFile(assets), env, 'read')
   try {
-    const raw = JSON.parse(readFileSync(stateFile(assets), 'utf-8')) as Partial<DeckImages>
+    const raw = JSON.parse(readFileSync(file, 'utf-8')) as Partial<DeckImages>
     // a picture removed from the folder is no candidate, and a search left with none is made again
     const queries = Object.entries(raw.queries ?? {}).flatMap(([key, list]) => {
       const there = list.filter((c) => existsSync(c.file))
@@ -222,6 +269,8 @@ export async function resolveDeckImages(
     generate?: (prompt: string) => Promise<{ bytes: Uint8Array; ext: string }>
     /** What a look at one page's candidates answered */
     pick?: ImagePick
+    /** The process outlives the call: a picture not ready in time is saved when it arrives */
+    keepsRunning?: boolean
   },
 ): Promise<{
   pages: { page: number; title: string; queries: PageQuery[] }[]
@@ -230,7 +279,11 @@ export async function resolveDeckImages(
   planned: number
   made: number
 }> {
-  const state = readDeckImages(assets)
+  // refused before a search or a picture is paid for
+  const pickKey = opts.pick ? pickedSearch(outline, opts.pick) : undefined
+  if (opts.pick && !parseImagePick(opts.pick.reply, MAX_ON_SHEET))
+    throw namesNoCandidate(opts.pick.reply)
+  const state = readDeckImages(assets, ctx.env)
   const prompts = outline.pages.flatMap((p, page) =>
     opts.only === undefined || opts.only === page
       ? generatedPicturePrompts(p).map((prompt, slot, all) => {
@@ -262,6 +315,27 @@ export async function resolveDeckImages(
   for (const w of wanted)
     if (!written.has(normQuery(w.query))) written.set(normQuery(w.query), w.query.trim())
   const toSearch = [...written.keys()].filter((key) => !state.queries[key])
+  const numbered = (list: ImageCandidate[]) => list.map((c, n) => ({ ...c, n: n + 1 }))
+  // what a page is shown: the results of its search, or of the one made again for it, as many
+  // as a sheet draws and numbered as it draws them
+  const againFor = (page: number, key: string) => {
+    const again = state.again[page]?.[key]
+    const there = again?.candidates.filter((c) => existsSync(c.file)) ?? []
+    return there.length ? { query: again!.query, candidates: there } : undefined
+  }
+  const shownTo = (page: number, key: string): ImageCandidate[] =>
+    numbered((againFor(page, key)?.candidates ?? state.queries[key] ?? []).slice(0, MAX_ON_SHEET))
+  const unfit = (): PickError | undefined => {
+    const shown = shownTo(opts.pick!.page, pickKey!)
+    if (shown.length === 0) return new PickError(`"${pickKey}" has no candidates to pick from`)
+    return parseImagePick(opts.pick!.reply, shown.length)
+      ? undefined
+      : namesNoCandidate(opts.pick!.reply)
+  }
+  if (pickKey && (!toSearch.includes(pickKey) || againFor(opts.pick!.page, pickKey))) {
+    const refused = unfit()
+    if (refused) throw refused
+  }
   mkdirSync(assets, { recursive: true })
   // a folder of its own for every search made, also one made again after others were saved
   const foldersUsed = Math.max(
@@ -288,15 +362,20 @@ export async function resolveDeckImages(
             makingNow.set(target, picture)
           }
           let giveUp: ReturnType<typeof setTimeout> | undefined
-          const late = new Promise<null>((done) => {
-            giveUp = setTimeout(() => done(null), PICTURE_WAIT_MS)
-          })
+          // a process that exits with the call cannot save a late picture: it waits for it
+          const late = opts.keepsRunning
+            ? new Promise<null>((done) => {
+                giveUp = setTimeout(() => done(null), PICTURE_WAIT_MS)
+              })
+            : undefined
           try {
-            const made = await Promise.race([picture, late])
+            const made = await (late ? Promise.race([picture, late]) : picture)
             if (made) (state.generated[page] ??= {})[key] = made
             else {
-              // it is saved when it does arrive, so the next call finds it and asks for nothing
-              notMade.set(`${page}:${key}`, 'the picture was not ready in time')
+              notMade.set(
+                `${page}:${key}`,
+                `not ready after ${PICTURE_WAIT_MS / 1000} s; it is still being made and is saved when it arrives`,
+              )
               void picture.catch(() => {})
             }
           } catch (err) {
@@ -326,7 +405,7 @@ export async function resolveDeckImages(
         if (!source || !size || !/^[a-z0-9]{2,5}$/.test(source.ext)) return
         mkdirSync(dir, { recursive: true })
         const file = join(dir, `${String(at + 1).padStart(2, '0')}.${source.ext}`)
-        writeFileSync(file, source.bytes)
+        writeFileSync(assertAllowed(file, ctx.env, 'write'), source.bytes)
         kept[at] = {
           n: 0,
           file,
@@ -339,56 +418,20 @@ export async function resolveDeckImages(
     )
     return kept.filter((c): c is ImageCandidate => c !== null)
   }
-  const numbered = (list: ImageCandidate[]) => list.map((c, n) => ({ ...c, n: n + 1 }))
   await Promise.all(
     toSearch.map(async (key) => {
       const candidates = numbered(await searchInto(written.get(key)!, opts.max, key))
       if (candidates.length) state.queries[key] = candidates
     }),
   )
-
-  // what a page is shown: the results of its search, or of the one made again for it, as many
-  // as a sheet draws and numbered as it draws them
-  const againFor = (page: number, key: string) => {
-    const again = state.again[page]?.[key]
-    const there = again?.candidates.filter((c) => existsSync(c.file)) ?? []
-    return there.length ? { query: again!.query, candidates: there } : undefined
-  }
-  const shownTo = (page: number, key: string): ImageCandidate[] =>
-    numbered((againFor(page, key)?.candidates ?? state.queries[key] ?? []).slice(0, MAX_ON_SHEET))
   let searchedAgain = 0
-  if (opts.pick) {
+  // a pick only the search just made can refuse is refused once what was gathered is saved
+  const refused = pickKey ? unfit() : undefined
+  if (opts.pick && pickKey && !refused) {
     const { page, reply } = opts.pick
-    const keys = [
-      ...new Set(
-        (outline.pages[page]?.image_queries ?? [])
-          .filter((q) => q.trim() && !isUrl(q))
-          .map(normQuery),
-      ),
-    ]
-    const key =
-      opts.pick.query === undefined
-        ? keys.length === 1
-          ? keys[0]
-          : undefined
-        : keys.find((k) => k === normQuery(opts.pick!.query!))
-    if (!key) {
-      throw new PickError(
-        keys.length === 0
-          ? `page ${page} plans no photo search`
-          : opts.pick.query === undefined
-            ? `page ${page} plans ${keys.length} searches: name the one the pick answers`
-            : `page ${page} plans no search for "${opts.pick.query}"`,
-      )
-    }
+    const key = pickKey
     const shown = shownTo(page, key)
-    if (shown.length === 0) throw new PickError(`"${key}" has no candidates to pick from`)
-    const fit = parseImagePick(reply, shown.length)
-    if (!fit) {
-      throw new PickError(
-        `the pick "${reply}" names no candidate: the numbers that fit, closest first ("3, 1"), or "none: <plainer words to search for>"`,
-      )
-    }
+    const fit = parseImagePick(reply, shown.length)!
     const picks = (state.picks[page] ??= {})
     if (fit.length) picks[key] = fit.map((i) => shown[i]!.file)
     else {
@@ -435,7 +478,8 @@ export async function resolveDeckImages(
     }
   })
   state.suggested = suggested
-  writeFileSync(stateFile(assets), JSON.stringify(state, null, 2))
+  writeFileSync(assertAllowed(stateFile(assets), ctx.env, 'write'), JSON.stringify(state, null, 2))
+  if (refused) throw refused
 
   const pages = new Map<number, PageQuery[]>()
   for (const { page, query } of wanted) {
@@ -575,7 +619,7 @@ export async function writeContactSheets(
   const dir = join(assets, 'sheets')
   // beside the sheets: the same volume and the same allowed root as the deck
   const work = join(dir, `.work-${randomUUID()}`)
-  mkdirSync(work, { recursive: true })
+  mkdirSync(assertAllowed(work, ctx.env, 'write'), { recursive: true })
   try {
     const built = await buildDeckFromSpec(sheetSpec(shown), 'contact sheets', ctx)
     const pptx = join(work, 'sheets.pptx')
@@ -585,7 +629,7 @@ export async function writeContactSheets(
       const entry = shown[f.page]
       if (!entry || !existsSync(f.path)) continue
       const out = join(dir, entry.name)
-      renameSync(f.path, out)
+      renameSync(f.path, assertAllowed(out, ctx.env, 'write'))
       entry.q.sheet = out
     }
   } finally {

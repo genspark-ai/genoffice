@@ -6,14 +6,87 @@
  */
 import { describe, expect, it, vi, beforeEach } from 'vitest'
 import { installSheetsMcpBridge, type McpSheetHandlers } from '../src/renderer/mcp-bridge'
-import { normalizeSheetRefs, primaryCellOf, primarySheetId } from '../src/renderer/mcp-sheet-refs'
+import {
+  normalizeSheetRefs,
+  opRuns,
+  primaryCellOf,
+  primarySheetId,
+} from '../src/renderer/mcp-sheet-refs'
 
 const SHEETS = [
   { id: 'sheet-1', name: 'Summary' },
   { id: 'jg_nIT-Asw-tL3tvR3f4q', name: 'Data 2024' },
 ]
 
+describe('opRuns', () => {
+  it('keeps a batch of one kind whole', () => {
+    const ops = [
+      { op: 'set_cell', sheet: 'Summary', address: 'A1', value: 1 },
+      { op: 'format_range', sheet: 'Summary', range: 'A1', format: { bold: true } },
+    ]
+    expect(opRuns(ops)).toEqual([{ start: 0, ops }])
+  })
+
+  it('gives each op that changes rows, columns or sheets a run of its own', () => {
+    const ops = [
+      { op: 'add_sheet', name: 'Refunds' },
+      { op: 'insert_rows', sheet: 'Refunds', row: 1, count: 1 },
+      { op: 'set_cell', sheet: 'Refunds', address: 'A1', value: 1 },
+      { op: 'set_cell', sheet: 'Refunds', address: 'B1', value: 2 },
+      { op: 'rename_sheet', sheet: 'Refunds', name: 'Returned' },
+      { op: 'set_cell', sheet: 'Returned', address: 'C1', value: 3 },
+    ]
+    expect(opRuns(ops)).toEqual([
+      { start: 0, ops: ops.slice(0, 1) },
+      { start: 1, ops: ops.slice(1, 2) },
+      { start: 2, ops: ops.slice(2, 4) },
+      { start: 4, ops: ops.slice(4, 5) },
+      { start: 5, ops: ops.slice(5) },
+    ])
+  })
+})
+
+describe('opRuns with charts', () => {
+  it('starts a run at a chart that follows cell writes', () => {
+    const ops = [
+      { op: 'set_cell', sheet: 'Summary', address: 'E1', value: 'Total' },
+      { op: 'set_formula', sheet: 'Summary', address: 'E2', formula: '=SUM(B2:D2)' },
+      { op: 'add_chart', sheet: 'Summary', chartType: 'column', dataRange: 'A1:E2' },
+      { op: 'format_range', sheet: 'Summary', range: 'E1', format: { bold: true } },
+      { op: 'add_chart', sheet: 'Summary', chartType: 'pie', dataRange: 'A1:E2' },
+    ]
+    expect(opRuns(ops)).toEqual([
+      { start: 0, ops: ops.slice(0, 2) },
+      { start: 2, ops: ops.slice(2) },
+    ])
+  })
+
+  it('starts a run at a chart edit that follows cell writes', () => {
+    const ops = [
+      { op: 'set_formula', sheet: 'Summary', address: 'E2', formula: '=SUM(B2:D2)' },
+      { op: 'edit_chart', chartPath: 'xl/charts/chart1.xml', seriesData: [] },
+    ]
+    expect(opRuns(ops)).toEqual([
+      { start: 0, ops: ops.slice(0, 1) },
+      { start: 1, ops: ops.slice(1) },
+    ])
+  })
+
+  it('keeps a chart of existing data with the ops before it', () => {
+    const ops = [
+      { op: 'format_range', sheet: 'Summary', range: 'A1', format: { bold: true } },
+      { op: 'add_chart', sheet: 'Summary', chartType: 'column', dataRange: 'A1:B5' },
+    ]
+    expect(opRuns(ops)).toEqual([{ start: 0, ops }])
+  })
+})
+
 describe('normalizeSheetRefs', () => {
+  it('numbers a rejected op by its place in the batch', () => {
+    const result = normalizeSheetRefs([{ op: 'set_cell', sheet: 'Nope', address: 'A1' }], SHEETS, 3)
+    expect(result).toMatchObject({ ok: false, error: expect.stringContaining('op #3 ') })
+  })
+
   it('turns a name into the id the DSL expects', () => {
     const result = normalizeSheetRefs([{ op: 'set_cell', sheet: 'Summary', address: 'A1' }], SHEETS)
     expect(result.ok).toBe(true)
@@ -254,7 +327,11 @@ describe('mcp bridge sheet addressing', () => {
   }
 
   it('applies a name-addressed batch and focuses the addressed sheet', async () => {
-    const applyOpsFn = vi.fn().mockResolvedValue({ ok: true })
+    const received: unknown[][] = []
+    const applyOpsFn = vi.fn(async (steps: ReadonlyArray<() => unknown[]>) => {
+      for (const step of steps) received.push(step())
+      return { ok: true }
+    })
     const focusSheet = vi.fn()
     const { reply } = await send(
       'apply_ops',
@@ -268,13 +345,12 @@ describe('mcp bridge sheet addressing', () => {
     )
     expect(reply.ok, reply.error).toBe(true)
     // the DSL receives ids, in batch order
-    expect(applyOpsFn).toHaveBeenCalledWith(
+    expect(received).toEqual([
       [
         { op: 'set_cell', sheetId: 'jg_nIT-Asw-tL3tvR3f4q', address: 'C7', value: 5 },
         { op: 'set_formula', sheetId: 'sheet-1', address: 'B1', formula: '=1/3' },
       ],
-      false,
-    )
+    ])
     // focus follows the FIRST op, so the user watches the sheet that changes first
     expect(focusSheet).toHaveBeenCalledWith('jg_nIT-Asw-tL3tvR3f4q', 'C7')
   })

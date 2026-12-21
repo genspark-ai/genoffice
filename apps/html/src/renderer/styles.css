@@ -3939,6 +3939,18 @@ textarea.brief-section-desc {
 /* ---- big buttons: the Docs ribbon's two lines ----
  * 3px pad, a 28px glyph plate, 5px, then a two-line caption block of 13px
  * lines: 65px in all, centred on the band. */
+
+/* Every control on this band is a big button, whichever class draws it, and a
+ * caption here is always one line: centred on the band, the glyphs and their
+ * captions stood 6.5px above the band's middle and above the rules between
+ * groups. Each stands 3px lower, on the suite's glyph line (66.5) and caption
+ * line (92). A wrapper moves with its button, so a split button's caret and
+ * the menu anchored to it follow. */
+.ribbon-body .ribbon-group-items > * {
+  position: relative;
+  top: 3px;
+}
+
 .ribbon-body .rb-big {
   gap: 5px;
   padding: 3px 7px;

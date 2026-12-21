@@ -109,9 +109,10 @@ export const th = {
     'ปิดการติดตามการเปลี่ยนแปลง: การแก้ไขของ AI มีผลทันที (ยังย้อนกลับได้ที่ใต้คำตอบ)',
   aiRevisionBarTitle: 'การแก้ไข',
   aiRevisionCount: 'การเปลี่ยนแปลง {count} รายการ',
+  aiRevisionKindReplace: 'แทนที่',
+  aiRevisionKindInsert: 'แทรก',
   aiRevisionRejectAll: 'ปฏิเสธทั้งหมด',
   aiRevisionAcceptAll: 'ยอมรับทั้งหมด',
-  aiRevisionPara: 'ย่อหน้า {n}',
   aiTurnLimit:
     '(ถึงขีดจำกัดรอบการเรียกเครื่องมือของคำขอนี้แล้ว คำตอบด้านบนอิงจากขั้นตอนที่เสร็จสิ้นแล้ว อาจไม่สมบูรณ์)',
   aiStopped: '(หยุดแล้ว)',

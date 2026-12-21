@@ -343,6 +343,11 @@ describe('what a pasted picture may bring along', () => {
     expect(attrs).toMatchObject({ xml: '', altText: 'A logo' })
   })
 
+  it('takes no link from the clipboard', () => {
+    for (const meta of [full, { altText: 'x' }])
+      expect(withMeta({ ...meta, link: 'file://host/share/x.png' })).not.toHaveProperty('link')
+  })
+
   it('reads nothing from attributes of the element itself', async () => {
     const { editor, pasteAtEnd, close } = await open()
     pasteAtEnd(

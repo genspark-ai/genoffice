@@ -177,6 +177,17 @@ test.describe('MCP visible grid session', () => {
       expect(read.text).toContain('Widgets')
       expect(read.text).toContain('SUM(B2:B2)')
 
+      // a sheet added in a batch is written to by name in the same batch
+      const added = await call('apply_sheet_ops', {
+        ops: [
+          { op: 'add_sheet', name: 'Refunds' },
+          { op: 'set_cell', sheet: 'Refunds', address: 'A1', value: 'Refunded' },
+        ],
+      })
+      expect(added.isError, added.text).toBeFalsy()
+      const refunds = await call('read_sheet', { sheet: 'Refunds', addresses: ['A1'] })
+      expect(refunds.text).toContain('Refunded')
+
       // the visible tab really renders the grid (canvas mounted)
       await expect(editorPage.locator('canvas').first()).toBeVisible({ timeout: 15_000 })
 

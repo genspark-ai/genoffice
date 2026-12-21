@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { Editor } from '@tiptap/core'
 import { editorExtensions } from '../src/renderer/editor/extensions'
-import { handleDocsControl } from '../src/renderer/control'
+import { handleDocsControl, type DocsViewHost } from '../src/renderer/control'
 
 const editors = new Set<Editor>()
 afterEach(() => {
@@ -65,6 +65,73 @@ describe('docs control hook', () => {
     expect(handleDocsControl({ cmd: 'selection' }, editor, true)).toEqual({
       status: 'ok',
       result: { blocks: [0, 0], text: 'Alpha beta.', collapsed: false },
+    })
+  })
+
+  describe('view requests', () => {
+    const scroller = (scrollTop = 0) => ({
+      scrollTop,
+      scrollLeft: 0,
+      scrollHeight: 4000,
+      clientHeight: 800,
+      clientWidth: 600,
+    })
+    const host = (el: ReturnType<typeof scroller>, tops: number[] | null): DocsViewHost => ({
+      scroller: () => el as unknown as HTMLElement,
+      pageTops: () => tops,
+      zoom: () => ({ percent: 110, changed: true }),
+    })
+    const view = (
+      editor: Editor,
+      h: DocsViewHost,
+      request: Parameters<typeof handleDocsControl>[0],
+    ) => handleDocsControl(request, editor, true, h)
+
+    it('turns to the next paper from the page in the window, not from the caret', () => {
+      const editor = createEditor(['One.'])
+      const el = scroller(1100)
+      const h = host(el, [0, 1000, 2000, 3000])
+      expect(view(editor, h, { cmd: 'view', view: { step: 'next' } })).toEqual({
+        status: 'ok',
+        result: { moved: true, at: 'page 3 of 4' },
+      })
+      expect(el.scrollTop).toBe(2000)
+      // zoomed out, three papers fit the window: the next one is still the one after the top
+      const small = scroller(0)
+      const many = host(small, [0, 250, 500, 750, 1000])
+      view(editor, many, { cmd: 'view', view: { step: 'next' } })
+      expect(small.scrollTop).toBe(250)
+      view(editor, many, { cmd: 'view', view: { step: 'next' } })
+      expect(small.scrollTop).toBe(500)
+      expect(view(editor, h, { cmd: 'view', view: { page: 1 } })).toMatchObject({
+        result: { moved: true, at: 'page 1 of 4' },
+      })
+      expect(view(editor, h, { cmd: 'view', view: { step: 'previous' } })).toMatchObject({
+        result: { moved: false, at: 'page 1 of 4' },
+      })
+      expect(view(editor, h, { cmd: 'view', view: { page: 5 } })).toMatchObject({
+        status: 'error',
+        error: { reason: 'out_of_range' },
+      })
+      expect(editor.state.selection.from).toBe(1)
+    })
+
+    it('scrolls by the screen where the view draws no pages', () => {
+      const editor = createEditor(['One.'])
+      const el = scroller()
+      const h = host(el, null)
+      expect(view(editor, h, { cmd: 'view', view: { step: 'next' } })).toEqual({
+        status: 'ok',
+        result: { moved: true, at: '24% of the way down' },
+      })
+      expect(view(editor, h, { cmd: 'view', view: { page: 2 } })).toMatchObject({
+        status: 'error',
+        error: { reason: 'unsupported' },
+      })
+      expect(view(editor, h, { cmd: 'view', view: { zoom: 'in' } })).toEqual({
+        status: 'ok',
+        result: { moved: true, at: 'zoom 110%' },
+      })
     })
   })
 })

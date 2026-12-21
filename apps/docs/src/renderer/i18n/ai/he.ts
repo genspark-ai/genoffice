@@ -107,9 +107,10 @@ export const he = {
   aiTrackOffTitle: 'מעקב אחר שינויים כבוי: שינויי ה-AI חלים מיד (עדיין אפשר לשחזר מתחת לתשובה)',
   aiRevisionBarTitle: 'שינויים',
   aiRevisionCount: '{count} שינויים ממתינים',
+  aiRevisionKindReplace: 'הוחלף',
+  aiRevisionKindInsert: 'הוסף',
   aiRevisionRejectAll: 'דחה הכול',
   aiRevisionAcceptAll: 'קבל הכול',
-  aiRevisionPara: 'פסקה {n}',
   aiTurnLimit:
     '(הגעתם למגבלת סבבי קריאות הכלים לבקשה זו; התשובה שלמעלה מבוססת על השלבים שהושלמו עד כה ועשויה להיות חלקית.)',
   aiStopped: '(נעצר)',

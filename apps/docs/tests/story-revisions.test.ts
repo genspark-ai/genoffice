@@ -27,6 +27,7 @@ import {
 } from '../src/renderer/editor/story-revisions'
 import { listRevisionEntries } from '../src/renderer/ai/revision-ops'
 import { collectRevisions, applyRevisions } from '../src/renderer/editor/revisions'
+import { handleRevisionRanges, type ReviewContext } from '../src/renderer/review-actions'
 import type { HfSectionState } from '../src/renderer/hf-sections'
 import { buildDocx } from '../../../packages/docx-engine/tests/helpers/build-docx'
 
@@ -580,5 +581,51 @@ describe('textbox paragraph-property revisions (#2892)', () => {
       expect(reopened.blocks[0].textboxes![0].paras[0].align).toBeUndefined()
       editor.destroy()
     }
+  })
+})
+
+describe('a protected block with several records', () => {
+  const paraWithMark = (id: number, text: string) =>
+    `<w:p><w:pPr><w:rPr><w:ins w:id="${id}" w:author="Cara" w:date="2026-10-01T00:00:00Z"></w:ins></w:rPr></w:pPr>` +
+    `<w:r><w:t xml:space="preserve">${text}</w:t></w:r></w:p>`
+  const TWO_MARKS =
+    '<w:p><w:r><w:drawing><wp:anchor behindDoc="0" simplePos="0" locked="0" layoutInCell="1" allowOverlap="1">' +
+    '<wp:simplePos x="0" y="0"/><wp:extent cx="6038850" cy="1704975"/>' +
+    '<a:graphic><a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingShape">' +
+    '<wps:wsp xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape">' +
+    '<wps:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="6038850" cy="1704975"/></a:xfrm>' +
+    '<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></wps:spPr>' +
+    `<wps:txbx><w:txbxContent>${paraWithMark(9, 'First')}${paraWithMark(10, 'Second')}</w:txbxContent></wps:txbx></wps:wsp>` +
+    '</a:graphicData></a:graphic></wp:anchor></w:drawing></w:r></w:p>'
+
+  const protectedOf = (editor: Editor) =>
+    collectRevisions(editor.state.doc).filter(
+      (r) => r.kind === 'protectedIns' || r.kind === 'protectedDel',
+    )
+
+  it('one listed record resolves alone: the others of its kind and author on the block stay', async () => {
+    const parsed = await parseDocx(await buildDocx({ bodyXml: TWO_MARKS }))
+    const editor = new Editor({
+      extensions: editorExtensions,
+      content: blocksToPmDoc(parsed.blocks),
+    })
+    const listed = protectedOf(editor)
+    // both records are listed over the whole block, by the same author
+    expect(listed.map((r) => [r.kind, r.author, r.recordId])).toEqual([
+      ['protectedIns', 'Cara', '9'],
+      ['protectedIns', 'Cara', '10'],
+    ])
+    expect(listed[0]!.from).toBe(listed[1]!.from)
+    const status: string[] = []
+    const ctx = {
+      editor,
+      dirtyRef: { current: false },
+      setStatus: (s: string) => status.push(s),
+      applyStoryRevisions: () => 0,
+    } as unknown as ReviewContext
+    handleRevisionRanges(ctx, 'accept', [listed[0]!])
+    expect(status).toEqual([])
+    expect(protectedOf(editor).map((r) => r.recordId)).toEqual(['10'])
+    editor.destroy()
   })
 })

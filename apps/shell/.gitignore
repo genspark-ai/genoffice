@@ -1,0 +1,4 @@
+native/desktop-sidecar
+native/desktop-sidecar.arm64
+native/desktop-sidecar.x86_64
+native/desktop-sidecar.exe

@@ -41,6 +41,47 @@ function sheetXml(workbookPath: string): string {
 }
 
 test.describe('sheets: ribbon batch-1 features', () => {
+  test('a folded group opened in a narrow window stays closed after the window widens and narrows again', async () => {
+    const launched = await launchShell({
+      onboardingSeen: true,
+      videoDir: 'sheets-ribbon-fold-resize',
+      openFile: FIXTURE,
+    })
+    try {
+      const sheets = await waitForPageWithUrl(launched.app, '://sheets/')
+      await waitForWorkbook(sheets)
+      const setWidth = (width: number): Promise<void> =>
+        launched.app.evaluate(({ BrowserWindow }, w) => {
+          for (const win of BrowserWindow.getAllWindows()) win.setContentSize(w, 800)
+        }, width)
+      const folded = (): Promise<string[]> =>
+        sheets
+          .locator('.ribbon-group.ribbon-collapsed[data-group]:visible')
+          .evaluateAll((groups) => groups.map((group) => group.getAttribute('data-group') ?? ''))
+
+      await setWidth(1600)
+      await sheets.waitForTimeout(500)
+      const foldedWide = await folded()
+      await setWidth(760)
+      let id: string | undefined
+      await expect
+        .poll(async () => (id = (await folded()).find((key) => !foldedWide.includes(key))))
+        .toBeTruthy()
+      const group = sheets.locator(`.ribbon-group[data-group="${id}"]:visible`)
+
+      await group.locator('.ribbon-group-fold').click()
+      await expect(group).toHaveAttribute('data-group-open', /.*/)
+      await setWidth(1600)
+      await expect(group).not.toHaveClass(/ribbon-collapsed/)
+      await expect(group).not.toHaveAttribute('data-group-open', /.*/)
+      await setWidth(760)
+      await expect(group).toHaveClass(/ribbon-collapsed/)
+      await expect(group).not.toHaveAttribute('data-group-open', /.*/)
+    } finally {
+      await closeAndSaveVideo(launched, 'sheets-ribbon-fold-resize')
+    }
+  })
+
   test('headings toggle, zoom to selection, names, watch window, calc options', async () => {
     const scratch = await mkdtemp(join(tmpdir(), 'genoffice-ribbon-e2e-'))
     const workbook = join(scratch, 'ribbon-batch.xlsx')

@@ -1,0 +1,268 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self' mediastream:; connect-src 'self' ws://localhost:*"
+    />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Voice control</title>
+    <style>
+      * {
+        box-sizing: border-box;
+        margin: 0;
+        padding: 0;
+      }
+      html,
+      body {
+        height: 100%;
+      }
+      body {
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+        padding: 12px;
+        font:
+          13px/1.45 -apple-system,
+          'PingFang SC',
+          'Segoe UI',
+          sans-serif;
+        color: var(--text);
+        background: var(--surface);
+      }
+      header {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+      }
+      #mic {
+        flex: none;
+        width: 44px;
+        height: 44px;
+        border-radius: 50%;
+        border: 1px solid var(--border);
+        background: var(--surface-subtle);
+        color: var(--text);
+        font-size: 12px;
+        cursor: pointer;
+      }
+      #mic svg {
+        display: block;
+        margin: auto;
+        stroke: currentColor;
+        stroke-width: 1.5;
+        stroke-linecap: round;
+      }
+      #mic:hover {
+        background: var(--hover);
+      }
+      #mic:focus-visible {
+        outline: 2px solid var(--color-btn-primary);
+        outline-offset: 2px;
+      }
+      #mic[data-on='false'] {
+        color: var(--text-muted);
+      }
+      #mic[data-on='true'] {
+        background: var(--color-btn-primary);
+        color: var(--color-btn-primary-text);
+        border-color: var(--color-btn-primary);
+      }
+      #mic[data-on='true']:hover {
+        background: var(--color-btn-primary-hover);
+      }
+      #mic[data-on='true'] .slash {
+        display: none;
+      }
+      #mic[data-speaking='true'] {
+        box-shadow: 0 0 0 4px color-mix(in srgb, var(--color-btn-primary) 25%, transparent);
+      }
+      #state {
+        font-weight: 600;
+      }
+      #doc,
+      #hint {
+        color: var(--text-muted);
+        font-size: 12px;
+      }
+      #device {
+        width: 100%;
+        padding: 4px 6px;
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        background: var(--bg-content);
+        color: var(--text);
+        font: inherit;
+        font-size: 12px;
+      }
+      #meter {
+        height: 4px;
+        border-radius: 2px;
+        background: var(--surface-subtle);
+        overflow: hidden;
+      }
+      #level {
+        height: 100%;
+        width: 0;
+        background: var(--success);
+      }
+      #level[data-speaking='true'] {
+        background: var(--color-btn-primary);
+      }
+      #log {
+        flex: 1;
+        overflow-y: auto;
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        padding: 8px;
+        border: 1px solid var(--border-subtle);
+        border-radius: 8px;
+        background: var(--bg-content);
+      }
+      .line {
+        word-break: break-word;
+      }
+      .line.heard {
+        font-weight: 600;
+      }
+      .line.partial {
+        color: var(--text-muted);
+      }
+      .line.note {
+        color: var(--text-muted);
+        font-size: 12px;
+      }
+      .line.error {
+        color: var(--danger);
+      }
+      form,
+      #actions {
+        display: flex;
+        gap: 6px;
+      }
+      #files {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+      }
+      #files[hidden] {
+        display: none;
+      }
+      .file {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        max-width: 100%;
+        padding: 3px 4px 3px 6px;
+        border: 1px solid var(--border-subtle);
+        border-radius: 6px;
+        background: var(--surface-subtle);
+        font-size: 12px;
+      }
+      .file img {
+        flex: none;
+        height: 24px;
+        max-width: 48px;
+        border-radius: 3px;
+        object-fit: cover;
+      }
+      .file span {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .file button {
+        flex: none;
+        width: 18px;
+        height: 18px;
+        border: 0;
+        border-radius: 4px;
+        background: none;
+        color: var(--text-muted);
+        font: inherit;
+        line-height: 1;
+        cursor: pointer;
+      }
+      .file button:hover {
+        background: var(--hover);
+        color: var(--text);
+      }
+      #attach {
+        padding: 6px 8px;
+      }
+      #attach svg {
+        display: block;
+        stroke: currentColor;
+        stroke-width: 1.5;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+      }
+      body[data-dropping='true'] #log {
+        border-color: var(--color-btn-primary);
+      }
+      #actions button {
+        flex: 1;
+      }
+      #text {
+        flex: 1;
+        min-width: 0;
+        padding: 6px 8px;
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        background: var(--bg-content);
+        color: var(--text);
+        font: inherit;
+      }
+      button.plain {
+        padding: 6px 10px;
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        background: var(--surface-subtle);
+        color: var(--text);
+        font: inherit;
+        cursor: pointer;
+      }
+      button.plain:hover {
+        background: var(--hover);
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <button id="mic" type="button" data-on="false">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <rect x="9" y="3" width="6" height="11" rx="3" />
+          <path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3M9 21h6" />
+          <path class="slash" d="M4 4l16 16" />
+        </svg>
+      </button>
+      <div>
+        <div id="state"></div>
+        <div id="doc"></div>
+      </div>
+    </header>
+    <select id="device" hidden></select>
+    <div id="meter"><div id="level"></div></div>
+    <div id="hint"></div>
+    <div id="log"></div>
+    <div id="files" hidden></div>
+    <form id="form">
+      <button class="plain" type="button" id="attach">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <path
+            d="M20 11.5l-8.2 8.2a5 5 0 0 1-7-7l8.5-8.5a3.3 3.3 0 0 1 4.7 4.7l-8.5 8.5a1.7 1.7 0 0 1-2.4-2.4l7.9-7.9"
+          />
+        </svg>
+      </button>
+      <input id="text" type="text" autocomplete="off" />
+      <button class="plain" type="submit" id="send"></button>
+    </form>
+    <div id="actions">
+      <button class="plain" type="button" id="stop"></button>
+      <button class="plain" type="button" id="clear"></button>
+    </div>
+    <script type="module" src="/src/voice/voice.ts"></script>
+  </body>
+</html>

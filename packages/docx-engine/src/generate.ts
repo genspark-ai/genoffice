@@ -77,6 +77,8 @@ export interface ImagePatch {
    */
   posOffsetX?: number
   posOffsetY?: number
+  /** posOffsetX counts from the text area's left edge though the anchor names a side-margin strip */
+  posXFromMargin?: boolean
   /** rotation in degrees clockwise; 0 removes the rot attribute; undefined keeps */
   rotDeg?: number
   /** mirror flips; false removes the attribute; undefined keeps */
@@ -217,6 +219,11 @@ export function patchImageParagraphXml(xml: string, patch: ImagePatch): string {
   }
   setOffset('H', patch.posOffsetX)
   setOffset('V', patch.posOffsetY)
+  if (patch.posXFromMargin && patch.posOffsetX !== undefined && Number.isFinite(patch.posOffsetX))
+    out = out.replace(
+      /(<wp:positionH\b[^>]*\brelativeFrom=")(?:leftMargin|rightMargin)(")/,
+      '$1margin$2',
+    )
   return out
 }
 

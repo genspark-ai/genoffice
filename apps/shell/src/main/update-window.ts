@@ -21,6 +21,24 @@ interface UpdateActions {
   onOpenDownload: () => void
 }
 
+/** the card's window size */
+const CARD = { width: 400, height: 430 }
+
+/**
+ * Top-left corner that centers the card over the shell window. Without a
+ * position the OS centers a new window on the screen, which is only the
+ * middle of the shell window when that window happens to sit mid-screen.
+ */
+export function cardPositionOver(shell: { x: number; y: number; width: number; height: number }): {
+  x: number
+  y: number
+} {
+  return {
+    x: Math.round(shell.x + (shell.width - CARD.width) / 2),
+    y: Math.round(shell.y + (shell.height - CARD.height) / 2),
+  }
+}
+
 let updateWin: BrowserWindow | null = null
 let currentState: UpdateUiState | null = null
 let actions: UpdateActions | null = null
@@ -31,6 +49,10 @@ let lastParent: BrowserWindow | null = null
 // distinguishes programmatic close (install/quit) from the user closing the
 // window some other way (Alt+F4…), which counts as "later"
 let closingProgrammatically = false
+/** the shell window is showing something the card must not land on (the first-run guide) */
+let held = false
+/** the card was kept back or put away by the hold, and comes out when the hold lifts */
+let owed = false
 
 /** The shell window is recreated on macOS after close, so it is resolved per call, never cached. */
 export function setUpdateParentWindow(getter: () => BrowserWindow | null): void {
@@ -42,8 +64,46 @@ function parentWindow(): BrowserWindow | null {
   return win && !win.isDestroyed() ? win : null
 }
 
+/** re-surface the card where it belongs: the shell window may have moved since it was last shown */
+function showCentered(win: BrowserWindow): void {
+  const shell = parentWindow()
+  if (shell) {
+    const { x, y } = cardPositionOver(shell.getBounds())
+    win.setPosition(x, y)
+  }
+  win.show()
+  win.focus()
+}
+
 function broadcastState(): void {
   parentWindow()?.webContents.send(UPDATE_CHANNELS.stateChanged, currentState)
+}
+
+/**
+ * Keep the card off the shell window while it shows its first-run guide: two
+ * cards stacked on one window ask a new user for two decisions at once. The
+ * update itself carries on underneath — only the card waits, and it comes out
+ * the moment the hold lifts.
+ */
+export function holdUpdateWindow(hold: boolean): void {
+  if (hold === held) return
+  held = hold
+  const win = updateWin && !updateWin.isDestroyed() ? updateWin : null
+  if (hold) {
+    if (win?.isVisible()) {
+      owed = true
+      win.hide()
+    }
+    return
+  }
+  if (!owed) return
+  owed = false
+  if (win) {
+    showCentered(win)
+    return
+  }
+  const parent = parentWindow()
+  if (parent && currentState) showUpdateWindow(parent, currentState, actions ?? dummyActions)
 }
 
 /**
@@ -66,11 +126,12 @@ function registerSettingsIpc(): void {
   ipcMain.handle(UPDATE_CHANNELS.openForUpdate, (): boolean => {
     if (!currentState) return false
     if (updateWin && !updateWin.isDestroyed()) {
-      updateWin.show()
-      updateWin.focus()
+      showCentered(updateWin)
     } else {
       const parent = parentWindow()
-      if (parent) showUpdateWindow(parent, currentState, actions ?? dummyActions)
+      if (parent) {
+        showUpdateWindow(parent, currentState, actions ?? dummyActions, { userAsked: true })
+      }
     }
     if (currentState.phase === 'available' || currentState.phase === 'error') actions?.onDownload()
     return true
@@ -106,28 +167,38 @@ export function currentUpdateUiState(): UpdateUiState | null {
   return currentState
 }
 
+/**
+ * `userAsked`: the user asked for the card just now (Check for Updates…,
+ * Settings → About), so it shows even over the first-run guide.
+ */
 export function showUpdateWindow(
   parent: BrowserWindow | null,
   state: UpdateUiState,
   windowActions: UpdateActions,
+  { userAsked = false }: { userAsked?: boolean } = {},
 ): void {
   currentState = state
   actions = windowActions
   if (parent && !parent.isDestroyed()) lastParent = parent
   registerIpc()
   broadcastState()
+  const wait = held && !userAsked
 
   if (updateWin && !updateWin.isDestroyed()) {
     updateWin.webContents.send(UPDATE_CHANNELS.changed, currentState)
-    updateWin.show()
-    updateWin.focus()
+    if (wait) owed = true
+    else showCentered(updateWin)
+    return
+  }
+  if (wait) {
+    // no window yet: it is created, centered and shown when the hold lifts
+    owed = true
     return
   }
 
   const win = new BrowserWindow({
-    width: 400,
-    height: 430,
-    ...(parent && !parent.isDestroyed() ? { parent } : {}),
+    ...CARD,
+    ...(parent && !parent.isDestroyed() ? { parent, ...cardPositionOver(parent.getBounds()) } : {}),
     frame: false,
     transparent: true,
     backgroundColor: '#00000000',
@@ -146,7 +217,11 @@ export function showUpdateWindow(
   })
   updateWin = win
 
-  win.once('ready-to-show', () => win.show())
+  win.once('ready-to-show', () => {
+    // the guide can come up while the card is still loading
+    if (held && !userAsked) owed = true
+    else win.show()
+  })
   win.on('closed', () => {
     updateWin = null
     if (!closingProgrammatically) actions?.onLater()
@@ -181,6 +256,7 @@ export function clearUpdateState(): void {
 }
 
 export function closeUpdateWindow(): void {
+  owed = false
   if (updateWin && !updateWin.isDestroyed()) {
     closingProgrammatically = true
     updateWin.close()

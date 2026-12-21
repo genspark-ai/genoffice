@@ -8,7 +8,7 @@ import { openSource, source } from './helpers'
  * therefore the save path — no separate write route.
  */
 
-const SOURCE_BUTTON = '.rb-btn[aria-label="Source"]'
+const SOURCE_BUTTON = '.rb-big[aria-label="Source"]'
 
 test('the source view shows the exact file text and routes edits through the editor', async ({
   page,

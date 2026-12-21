@@ -12,7 +12,7 @@ import {
   toggleThinkingBodyFor,
 } from './thinking-effort'
 import type { AiChatResponse, AiProviderConfig, AiProviderId } from './types'
-import { AI_CHAT_RESPONSE_TIMEOUT_MS, createStreamWatchdog } from './watchdog'
+import { AI_CHAT_RESPONSE_TIMEOUT_MS, createEndpointWatchdog } from './watchdog'
 
 /** route a one-shot (non-streaming, non-tool-calling) chat call by provider id */
 export async function chatForProvider(
@@ -34,7 +34,12 @@ export async function chatForProvider(
   }
   // non-streaming: the server generates the full answer before the headers arrive,
   // so the connect phase gets the long budget; the body read then gets the idle budget
-  const wd = createStreamWatchdog(signal, AI_CHAT_RESPONSE_TIMEOUT_MS, endpoint.idleTimeoutMs)
+  const wd = createEndpointWatchdog(
+    signal,
+    endpoint.idleTimeoutMs,
+    undefined,
+    AI_CHAT_RESPONSE_TIMEOUT_MS,
+  )
   const result = wd.guard(() => {
     if (endpoint.model) config = { ...config, model: endpoint.model }
     switch (endpoint.protocol) {

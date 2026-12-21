@@ -427,6 +427,8 @@ export interface HomeApi {
   onboardingSeen(): Promise<boolean>
   /** mark onboarding done; analytics remains enabled unless separately opted out */
   setOnboardingSeen(): Promise<boolean>
+  /** tell the main process whether the onboarding is on screen: the update card stays away while it is */
+  setOnboardingOnScreen?(onScreen: boolean): Promise<void>
   /** current UI theme preference (persisted in userData/app-settings.json) */
   getTheme(): Promise<UiTheme>
   /** switch + persist the UI theme; broadcasts 'app:theme-changed' to all web contents */
@@ -740,6 +742,7 @@ export const HOME_CHANNELS = {
   getAppVersion: 'home:get-app-version',
   onboardingSeen: 'home:onboarding-seen',
   setOnboardingSeen: 'home:set-onboarding-seen',
+  setOnboardingOnScreen: 'home:set-onboarding-on-screen',
   getTheme: 'home:get-theme',
   setTheme: 'home:set-theme',
   getDocumentTheme: 'home:get-document-theme',

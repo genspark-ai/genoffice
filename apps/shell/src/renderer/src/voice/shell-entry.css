@@ -1,0 +1,65 @@
+.tab-voice-btn {
+  -webkit-app-region: no-drag;
+  flex-shrink: 0;
+  align-self: center;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  margin: 0 2px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--tabstrip-text);
+  cursor: pointer;
+}
+
+.tab-voice-btn:hover {
+  background: var(--tab-btn-hover);
+  color: var(--tabstrip-text-active);
+}
+
+.set-voice-models-head {
+  margin-top: 18px;
+}
+
+.set-voice-models-gap {
+  flex: 1;
+}
+
+.set-voice-models-head .set-pane-subtitle {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.set-voice-models .set-input[aria-invalid='true'] {
+  border-color: var(--danger);
+}
+
+.set-voice-shortcut {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 8px;
+  width: 46%;
+  min-width: 200px;
+}
+
+.set-voice-shortcut .set-input {
+  flex: 1;
+  width: auto;
+  min-width: 0;
+}
+
+.set-voice-prefs .set-input[aria-invalid='true'] {
+  border-color: var(--danger);
+}
+
+.set-voice-warn {
+  color: var(--danger);
+}
+
+.set-dialog .set-voice-notes {
+  font-family: inherit;
+}

@@ -12,6 +12,9 @@
 <p align="center"><b>ชุดโปรแกรม Office AI แบบโอเพนซอร์สที่ครบฟีเจอร์รายแรกของโลก</b><br>
 ไฟล์ Word, Excel, PowerPoint และ PDF แก้ไขโดยคุณและ AI ของคุณ บันทึกกลับเป็นฟอร์แมตจริง</p>
 
+<p align="center"><b>ใหม่:</b> <a href="#voice-control"><b>การควบคุมด้วยเสียง — เหมือน OpenAI Skydive แต่เป็นโอเพนซอร์ส</b></a><br>
+พูดคำสั่งแล้วมันจะแก้ไขไฟล์จริง บน Mac, Windows และ Linux เป็นฟีเจอร์ทดลองและปิดไว้เป็นค่าเริ่มต้น</p>
+
 <p align="center">
   <a href="../../LICENSE"><img src="https://img.shields.io/github/license/genspark-ai/genoffice" alt="License: Apache-2.0"></a>
   <a href="https://github.com/genspark-ai/genoffice/releases/latest"><img src="https://img.shields.io/github/v/release/genspark-ai/genoffice" alt="Latest release"></a>
@@ -24,6 +27,7 @@
 
 <p align="center">
   <a href="#download"><b>ดาวน์โหลด</b></a> ·
+  <a href="#voice-control"><b>ควบคุมด้วยเสียง</b></a> ·
   <a href="#skills"><b>สกิล</b></a> ·
   <a href="#command-line-and-agent-skill"><b>CLI</b></a> ·
   <a href="#mcp-server"><b>MCP</b></a> ·
@@ -70,6 +74,7 @@ Windows และ Linux เปิดและบันทึกไฟล์ `.do
   Gemini, DeepSeek, Kimi, GLM, Qwen, Doubao, MiniMax, Grok, Mistral,
   OpenRouter, Requesty, Opper, Cheaper Inference, Atlas Cloud หรือ endpoint
   ที่รองรับ OpenAI-compatible ใดๆ รวมถึงเซิร์ฟเวอร์โมเดลภายในเครื่องด้วย
+- **พูดกับมันได้เลย** การควบคุมด้วยเสียงแบบทดลอง ในแนวทางเดียวกับ OpenAI Skydive และเป็นโอเพนซอร์ส: พูดว่า "make a three-slide deck from this" หรือ "undo that" แล้ว GenOffice จะแก้ไขไฟล์ที่เปิดอยู่ ปิดไว้เป็นค่าเริ่มต้น — ดู [การควบคุมด้วยเสียง](#voice-control)
 - **เขียนสคริปต์ได้และพร้อมสำหรับเอเจนต์** แอปมาพร้อมบรรทัดคำสั่ง `genoffice`
   และสกิลสำหรับ Claude Code, Codex, Cursor, Gemini CLI, GitHub Copilot,
   OpenCode และ Windsurf ทำให้เอเจนต์เขียนโค้ดสามารถสร้าง แปลง อ่าน
@@ -79,6 +84,28 @@ Windows และ Linux เปิดและบันทึกไฟล์ `.do
 [Windows](https://github.com/genspark-ai/genoffice/releases/latest) (x64 และ Arm) ·
 [Linux](https://github.com/genspark-ai/genoffice/releases/latest) (deb, rpm, AppImage) —
 รายละเอียดและความต้องการของระบบดูได้ในหัวข้อ [ดาวน์โหลด](#download)
+
+## <a id="voice-control"></a>การควบคุมด้วยเสียง — เหมือน OpenAI Skydive แต่เป็นโอเพนซอร์ส
+
+**พูดออกมา แล้ว GenOffice จะทำให้ — ในไฟล์จริง** Skydive แสดงให้เห็นว่าการพูดคุยกับคอมพิวเตอร์ให้ความรู้สึกอย่างไร GenOffice นำแนวคิดเดียวกันมาสู่ชุดโปรแกรม Office ที่คุณอ่านซอร์สโค้ดได้: พูดคำสั่งแล้วมันจะแก้ไขเอกสารที่เปิดอยู่ สร้างเอกสารใหม่จากเอกสารนั้น และย้อนขั้นตอนล่าสุดกลับเมื่อคุณพูดว่า "undo that"
+
+<img src="../assets/readme/voice-control-motion.webp" alt="วิดีโอการควบคุมด้วยเสียงของ GenOffice ที่เล่นวนแบบไม่มีเสียง: เปิดการควบคุมด้วยเสียงในการตั้งค่า คำสั่งเสียงหนึ่งเติมสีแดงให้เซลล์เดือนกันยายนที่มีค่ามากกว่า 100,000 และอีกคำสั่งหนึ่งยกเลิกการเปลี่ยนแปลงนั้น สร้างสไลด์จากเวิร์กบุ๊กแล้วทำให้ชื่อเรื่องใหญ่ขึ้นและเป็นสีน้ำเงิน วาดโฟลว์ชาร์ตบนไวท์บอร์ด และสร้างหน้า landing page ของร้านกาแฟ เปลี่ยนชื่อ และเปลี่ยนสี" width="100%">
+
+ทุกอย่างในวิดีโอเป็นการบันทึกแอปขณะทำตามคำสั่งในคำบรรยาย ช่วงเวลารอถูกเร่งความเร็ว และคำสั่งถูกส่งไปยังหน้าต่างเสียงด้วยสคริปต์
+
+- **"Give every September figure above one hundred thousand a red background."** การจัดรูปแบบตามเงื่อนไขถูกใส่ลงในชีต **"Undo that."** — แล้วมันก็หายไป
+- **"Make a three-slide deck from this."** เวิร์กบุ๊กถูกส่งต่อให้ Slides แล้วกลับมาเป็นไฟล์ `.pptx` ที่แก้ไขได้ **"Make the title bigger and turn it blue."** ชื่อเรื่องเปลี่ยนบนสไลด์ตรงหน้าคุณ
+- **"Open a whiteboard and draw our order approval flow."** ไวท์บอร์ดใหม่ พร้อมไดอะแกรมแบบสวิมเลนอยู่บนนั้น
+- **"Make a landing page for a small neighborhood coffee shop."** หน้าเว็บถูกเขียนขึ้น จากนั้น **"Change the shop name to Blue Door Coffee."** และ **"Make the buttons green."** ก็แก้ไขหน้านั้นต่อ
+
+|            | การควบคุมด้วยเสียงของ GenOffice                                      | OpenAI Skydive                   |
+| ---------- | -------------------------------------------------------------------- | -------------------------------- |
+| ทำงานบน    | macOS, Windows, Linux                                                | macOS (Windows กำลังพัฒนา)       |
+| ซอร์สโค้ด  | เปิด, Apache-2.0                                                     | ปิด                              |
+| การเข้าถึง | แอปฟรี ลงชื่อเข้าใช้ด้วย Genspark หรือใช้โมเดลของคุณเอง              | ChatGPT Pro และ Business Premium |
+| ใช้งานกับ  | เอกสารที่เปิดอยู่ใน GenOffice และแอปพลิเคชันอื่นบน macOS และ Windows | แอปพลิเคชันบน Mac ของคุณ         |
+
+**เป็นฟีเจอร์ทดลองและปิดไว้เป็นค่าเริ่มต้น** เปิดใช้ได้ที่ **Settings › General › Experimental › Voice control** แล้วปุ่มไมโครโฟนจะปรากฏบนแถบแท็บ พูด หรือพิมพ์คำสั่งเดียวกันลงในหน้าต่างเสียง เมื่อคุณลงชื่อเข้าใช้ Genspark อยู่ เสียงพูดและคำสั่งของคุณจะถูกส่งไปยัง Genspark เพื่อรู้จำและดำเนินการ มิฉะนั้นให้กรอกโมเดลของคุณเองที่ **Settings › General › Voice control models** โมเดลเป็นผู้ตัดสินใจว่าจะทำตามแต่ละคำสั่งอย่างไร ประโยคเดียวกันจึงไม่ได้ไปเส้นทางเดิมเสมอ — พูดว่า "undo that" เมื่อขั้นตอนใดไม่ตรงกับที่คุณต้องการ การควบคุมแอปพลิเคชันอื่นต้องใช้สิทธิ์การช่วยการเข้าถึงและการบันทึกหน้าจอของระบบ และใช้ได้บน macOS และ Windows
 
 ## <a id="demo"></a>เดโม
 

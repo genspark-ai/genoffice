@@ -12,6 +12,9 @@
 <p align="center" dir="rtl"><b>أول حزمة Office متكاملة المزايا ومفتوحة المصدر تعمل بالذكاء الاصطناعي في العالم.</b><br>
 ملفات Word و Excel و PowerPoint و PDF، يحرّرها أنت والذكاء الاصطناعي الخاص بك، وتُحفظ بالصيغ الأصلية نفسها.</p>
 
+<p align="center" dir="rtl"><b>جديد:</b> <a href="#voice-control"><b>التحكم الصوتي — مثل OpenAI Skydive، لكنه مفتوح المصدر</b></a>.<br>
+انطق أمرًا فيحرّر الملف الحقيقي، على Mac و Windows و Linux. ميزة تجريبية ومُعطَّلة افتراضيًا.</p>
+
 <p align="center">
   <a href="../../LICENSE"><img src="https://img.shields.io/github/license/genspark-ai/genoffice" alt="الترخيص: Apache-2.0"></a>
   <a href="https://github.com/genspark-ai/genoffice/releases/latest"><img src="https://img.shields.io/github/v/release/genspark-ai/genoffice" alt="أحدث إصدار"></a>
@@ -24,6 +27,7 @@
 
 <p align="center" dir="rtl">
   <a href="#download"><b>التنزيل</b></a> ·
+  <a href="#voice-control"><b>التحكم الصوتي</b></a> ·
   <a href="#skills"><b>المهارات</b></a> ·
   <a href="#command-line-and-agent-skill"><b>CLI</b></a> ·
   <a href="#mcp-server"><b>MCP</b></a> ·
@@ -71,6 +75,9 @@ GenOffice بديل مجاني ومفتوح المصدر لـ Microsoft Office ع
   GLM أو Qwen أو Doubao أو MiniMax أو Grok أو Mistral أو OpenRouter أو Requesty أو Opper أو
   Cheaper Inference أو Atlas Cloud، أو أي
   نقطة نهاية متوافقة مع OpenAI، بما في ذلك الخوادم المحلية.
+- **تحدَّث إليه.** تحكم صوتي تجريبي، على نهج OpenAI Skydive ومفتوح المصدر: قل
+  "make a three-slide deck from this" أو "undo that" فيحرّر GenOffice الملف
+  المفتوح. مُعطَّل افتراضيًا — راجع [التحكم الصوتي](#voice-control).
 - **قابل للبرمجة وجاهز للوكلاء.** يأتي التطبيق مع سطر أوامر `genoffice` ومهارة
   لكل من Claude Code وCodex وCursor وGemini CLI وGitHub Copilot وOpenCode
   وWindsurf، ليتمكّن وكيل البرمجة من إنشاء ملفات Office حقيقية وتحويلها
@@ -80,6 +87,46 @@ GenOffice بديل مجاني ومفتوح المصدر لـ Microsoft Office ع
 [Windows](https://github.com/genspark-ai/genoffice/releases/latest) (x64 و Arm) ·
 [Linux](https://github.com/genspark-ai/genoffice/releases/latest) (deb، rpm، AppImage) —
 التفاصيل والمتطلبات في [التنزيل](#download).
+
+## <a id="voice-control"></a>التحكم الصوتي — مثل OpenAI Skydive، لكنه مفتوح المصدر
+
+**قلها، وGenOffice ينفّذها — في الملف الحقيقي.** أظهر Skydive كيف يمكن أن
+يكون التحدث إلى حاسوبك. ينقل GenOffice الفكرة نفسها إلى حزمة مكتبية يمكنك
+قراءة شيفرتها المصدرية: انطق أمرًا فيحرّر المستند المفتوح، وينشئ منه مستندًا
+جديدًا، ويتراجع عن الخطوة الأخيرة حين تقول "undo that".
+
+<img src="../assets/readme/voice-control-motion.webp" alt="فيديو التحكم الصوتي في GenOffice يُعرض كحلقة صامتة متكررة: يُفعَّل التحكم الصوتي من الإعدادات، وأمر منطوق يلوّن خلايا سبتمبر التي تتجاوز 100,000 بالأحمر وأمر آخر يتراجع عن ذلك، ويُنشأ عرض تقديمي من المصنف ويُكبَّر عنوانه ويُلوَّن بالأزرق، ويُرسم مخطط انسيابي على لوح أبيض، وتُنشأ صفحة هبوط لمقهى ثم يُغيَّر اسمها وألوانها" width="100%">
+
+كل ما في الفيديو تسجيل للتطبيق وهو ينفّذ الأمر الظاهر في التعليق النصي؛
+فترات الانتظار مُسرَّعة، والأوامر أرسلها سكربت إلى نافذة الصوت.
+
+- **"Give every September figure above one hundred thousand a red background."**
+  يُضاف تنسيق شرطي إلى الورقة. **"Undo that."** — فيختفي.
+- **"Make a three-slide deck from this."** يُسلَّم المصنف إلى Slides
+  ويعود كملف `.pptx` قابل للتحرير. **"Make the title bigger and turn it blue."**
+  يتغيّر العنوان على الشريحة أمامك.
+- **"Open a whiteboard and draw our order approval flow."** لوح أبيض جديد،
+  وعليه مخطط المسارات.
+- **"Make a landing page for a small neighborhood coffee shop."** تُكتب صفحة،
+  ثم يواصل الأمران **"Change the shop name to Blue Door Coffee."** و
+  **"Make the buttons green."** تحريرها.
+
+|                   | التحكم الصوتي في GenOffice                                       | OpenAI Skydive                  |
+| ----------------- | ---------------------------------------------------------------- | ------------------------------- |
+| يعمل على          | macOS و Windows و Linux                                          | macOS (Windows قيد الإعداد)     |
+| الشيفرة المصدرية  | مفتوحة، Apache-2.0                                               | مغلقة                           |
+| الوصول            | تطبيق مجاني؛ سجّل الدخول بواسطة Genspark أو استخدم نماذجك الخاصة | ChatGPT Pro و Business Premium  |
+| ما الذي يعمل عليه | المستند المفتوح في GenOffice، وتطبيقات أخرى على macOS و Windows  | التطبيقات على جهاز Mac الخاص بك |
+
+**ميزة تجريبية ومُعطَّلة افتراضيًا.** فعِّلها من
+**Settings › General › Experimental › Voice control**؛ فيظهر زر ميكروفون
+على شريط علامات التبويب. تحدَّث، أو اكتب الأمر نفسه في نافذة الصوت. عندما تكون
+مسجّل الدخول إلى Genspark، يُرسَل كلامك والأمر إلى Genspark للتعرّف عليهما
+وتنفيذهما؛ وإلا فأدخل نماذجك الخاصة من
+**Settings › General › Voice control models**. النموذج هو من يقرّر كيفية
+تنفيذ كل أمر، ولذلك لا تسلك الجملة نفسها المسار نفسه دائمًا — قل "undo that"
+عندما لا تكون الخطوة ما قصدته. يتطلّب تشغيل التطبيقات الأخرى إذنَي إمكانية
+الوصول وتسجيل الشاشة في النظام، وهو متاح على macOS و Windows.
 
 ## <a id="demo"></a>العرض التوضيحي
 

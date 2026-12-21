@@ -12,6 +12,9 @@
 <p align="center"><b>De eerste volwaardige open-source AI-officesuite ter wereld.</b><br>
 Word-, Excel-, PowerPoint- en PDF-bestanden, bewerkt door jou en je AI, opgeslagen in de echte formaten.</p>
 
+<p align="center"><b>Nieuw:</b> <a href="#voice-control"><b>spraakbesturing — zoals OpenAI Skydive, maar open source</b></a>.<br>
+Spreek een opdracht uit en het echte bestand wordt bewerkt, op Mac, Windows en Linux. Experimenteel, en standaard uitgeschakeld.</p>
+
 <p align="center">
   <a href="../../LICENSE"><img src="https://img.shields.io/github/license/genspark-ai/genoffice" alt="Licentie: Apache-2.0"></a>
   <a href="https://github.com/genspark-ai/genoffice/releases/latest"><img src="https://img.shields.io/github/v/release/genspark-ai/genoffice" alt="Nieuwste release"></a>
@@ -24,6 +27,7 @@ Word-, Excel-, PowerPoint- en PDF-bestanden, bewerkt door jou en je AI, opgeslag
 
 <p align="center">
   <a href="#download"><b>Download</b></a> ·
+  <a href="#voice-control"><b>Spraakbesturing</b></a> ·
   <a href="#skills"><b>Skills</b></a> ·
   <a href="#command-line-and-agent-skill"><b>CLI</b></a> ·
   <a href="#mcp-server"><b>MCP</b></a> ·
@@ -75,6 +79,10 @@ bronformaat.
   Kimi, GLM, Qwen, Doubao, MiniMax, Grok, Mistral, OpenRouter, Requesty,
   Opper, Cheaper Inference, Atlas Cloud, of elk OpenAI-compatibel endpoint,
   inclusief lokale servers.
+- **Praat ertegen.** Experimentele spraakbesturing, in de geest van OpenAI
+  Skydive en open source: zeg "make a three-slide deck from this" of "undo
+  that" en GenOffice bewerkt het geopende bestand. Standaard uitgeschakeld —
+  zie [Spraakbesturing](#voice-control).
 - **Scriptbaar en klaar voor agents.** De app levert een
   `genoffice`-opdrachtregel en een skill voor Claude Code, Codex, Cursor,
   Gemini CLI, GitHub Copilot, OpenCode en Windsurf mee, zodat een coding
@@ -85,6 +93,50 @@ bronformaat.
 [Windows](https://github.com/genspark-ai/genoffice/releases/latest) (x64 en Arm) ·
 [Linux](https://github.com/genspark-ai/genoffice/releases/latest) (deb, rpm, AppImage) —
 details en vereisten in [Download](#download).
+
+## <a id="voice-control"></a>Spraakbesturing — zoals OpenAI Skydive, maar open source
+
+**Zeg het, en GenOffice doet het — in het echte bestand.** Skydive liet zien
+hoe het kan voelen om tegen je computer te praten. GenOffice brengt hetzelfde
+idee naar een officesuite waarvan je de broncode kunt lezen: spreek een
+opdracht uit en de app bewerkt het geopende document, maakt er een nieuw
+document van, en draait de laatste stap terug wanneer je "undo that" zegt.
+
+<img src="../assets/readme/voice-control-motion.webp" alt="De video over GenOffice-spraakbesturing, afgespeeld als stille loop: spraakbesturing wordt aangezet in Settings, een gesproken opdracht kleurt de septembercellen boven 100.000 rood en een tweede maakt dat ongedaan, van de werkmap wordt een deck gemaakt waarvan de titel groter en blauw wordt, op een whiteboard wordt een stroomdiagram getekend, en een landingspagina voor een koffiezaak wordt gebouwd, hernoemd en van kleur veranderd" width="100%">
+
+Alles in de video is een opname van de app die de opdracht uit het
+onderschrift uitvoert; de wachttijden zijn versneld en de opdrachten zijn door
+een script naar het spraakvenster gestuurd.
+
+- **"Give every September figure above one hundred thousand a red
+  background."** Er komt een voorwaardelijke opmaak op het blad. **"Undo
+  that."** — en die is weer weg.
+- **"Make a three-slide deck from this."** De werkmap wordt aan Slides
+  doorgegeven en komt terug als bewerkbare `.pptx`. **"Make the title bigger
+  and turn it blue."** De titel verandert op de dia die je voor je hebt.
+- **"Open a whiteboard and draw our order approval flow."** Een nieuw
+  whiteboard, met het swimlanediagram erop.
+- **"Make a landing page for a small neighborhood coffee shop."** Er wordt een
+  pagina geschreven, waarna **"Change the shop name to Blue Door Coffee."** en
+  **"Make the buttons green."** die verder bewerken.
+
+|                   | GenOffice-spraakbesturing                                                           | OpenAI Skydive                  |
+| ----------------- | ----------------------------------------------------------------------------------- | ------------------------------- |
+| Draait op         | macOS, Windows, Linux                                                               | macOS (Windows in de maak)      |
+| Broncode          | Open, Apache-2.0                                                                    | Gesloten                        |
+| Toegang           | Gratis app; log in met Genspark of gebruik je eigen modellen                        | ChatGPT Pro en Business Premium |
+| Waar het op werkt | Het document dat in GenOffice geopend is, en andere applicaties op macOS en Windows | De applicaties op je Mac        |
+
+**Experimenteel, en standaard uitgeschakeld.** Zet het aan onder **Settings ›
+General › Experimental › Voice control**; er verschijnt een microfoonknop op
+de tabbalk. Spreek, of typ dezelfde opdracht in het spraakvenster. Als je bij
+Genspark bent ingelogd, gaan je spraak en de opdracht naar Genspark om te
+worden herkend en uitgevoerd; vul anders je eigen modellen in onder **Settings
+› General › Voice control models**. Het model bepaalt hoe elke opdracht wordt
+uitgevoerd, dus dezelfde zin volgt niet altijd dezelfde route — zeg "undo
+that" als een stap niet is wat je bedoelde. Het bedienen van andere
+applicaties vereist de toegankelijkheids- en schermopnamerechten van het
+systeem en is beschikbaar op macOS en Windows.
 
 ## Demo
 

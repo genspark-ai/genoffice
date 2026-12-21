@@ -111,9 +111,10 @@ export const hi = {
     'परिवर्तन ट्रैकिंग बंद: AI के बदलाव तुरंत लागू होते हैं (उत्तर के नीचे से अब भी वापस लाए जा सकते हैं)',
   aiRevisionBarTitle: 'संशोधन',
   aiRevisionCount: '{count} लंबित परिवर्तन',
+  aiRevisionKindReplace: 'बदला गया',
+  aiRevisionKindInsert: 'सम्मिलित',
   aiRevisionRejectAll: 'सभी अस्वीकारें',
   aiRevisionAcceptAll: 'सभी स्वीकारें',
-  aiRevisionPara: 'अनुच्छेद {n}',
   aiTurnLimit:
     '(इस अनुरोध के लिए टूल कॉल की सीमा पूरी हो गई; ऊपर का उत्तर अब तक पूर्ण हुए चरणों पर आधारित है और अधूरा हो सकता है।)',
   aiStopped: '(रोका गया)',

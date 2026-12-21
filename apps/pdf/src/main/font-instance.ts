@@ -126,6 +126,8 @@ const styleWords = (ps: string): string => {
 
 const key = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '')
 
+export const familyName = (font: Buffer): string | null => nameString(font, 1)
+
 /** Axis values that draw the style `psName` names, one per axis of the face; null
     for a static face (nothing to pin). A named instance with that PostScript name
     wins; otherwise the name's weight and slant words set wght / ital / slnt, and

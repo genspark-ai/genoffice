@@ -12,6 +12,9 @@
 <p align="center"><b>Dünyanın ilk tam özellikli açık kaynaklı yapay zekâ Office paketi.</b><br>
 Word, Excel, PowerPoint ve PDF dosyaları; siz ve yapay zekânız tarafından düzenlenir, gerçek biçimlerinde geri kaydedilir.</p>
 
+<p align="center"><b>Yeni:</b> <a href="#voice-control"><b>sesli kontrol — OpenAI Skydive gibi, ama açık kaynak</b></a>.<br>
+Bir komut söyleyin, gerçek dosyayı düzenlesin; Mac, Windows ve Linux'ta. Deneysel ve varsayılan olarak kapalı.</p>
+
 <p align="center">
   <a href="../../LICENSE"><img src="https://img.shields.io/github/license/genspark-ai/genoffice" alt="Lisans: Apache-2.0"></a>
   <a href="https://github.com/genspark-ai/genoffice/releases/latest"><img src="https://img.shields.io/github/v/release/genspark-ai/genoffice" alt="Son sürüm"></a>
@@ -24,6 +27,7 @@ Word, Excel, PowerPoint ve PDF dosyaları; siz ve yapay zekânız tarafından d�
 
 <p align="center">
   <a href="#download"><b>İndir</b></a> ·
+  <a href="#voice-control"><b>Sesli kontrol</b></a> ·
   <a href="#skills"><b>Skills</b></a> ·
   <a href="#command-line-and-agent-skill"><b>CLI</b></a> ·
   <a href="#mcp-server"><b>MCP</b></a> ·
@@ -75,6 +79,10 @@ her zaman OOXML yazar, asla kaynak biçimi yazmaz.
   Qwen, Doubao, MiniMax, Grok, Mistral, OpenRouter, Requesty, Opper, Cheaper
   Inference, Atlas Cloud veya yerel sunucular dahil herhangi bir OpenAI uyumlu
   uç nokta için kendi anahtarınızı getirin.
+- **Onunla konuşun.** OpenAI Skydive'ın izinden giden, açık kaynaklı deneysel
+  sesli kontrol: "make a three-slide deck from this" ya da "undo that" deyin,
+  GenOffice açık dosyayı düzenlesin. Varsayılan olarak kapalı — bkz. [Sesli
+  kontrol](#voice-control).
 - **Betiklenebilir ve ajanlara hazır.** Uygulama bir `genoffice` komut satırı
   ve Claude Code, Codex, Cursor, Gemini CLI, GitHub Copilot, OpenCode ve
   Windsurf için bir skill ile gelir; böylece bir kodlama ajanı, hiçbir pencere
@@ -85,6 +93,48 @@ her zaman OOXML yazar, asla kaynak biçimi yazmaz.
 [Windows](https://github.com/genspark-ai/genoffice/releases/latest) (x64 ve Arm) ·
 [Linux](https://github.com/genspark-ai/genoffice/releases/latest) (deb, rpm, AppImage) —
 ayrıntılar ve gereksinimler [İndir](#download) bölümünde.
+
+## <a id="voice-control"></a>Sesli kontrol — OpenAI Skydive gibi, ama açık kaynak
+
+**Söyleyin, GenOffice yapsın — gerçek dosyada.** Skydive, bilgisayarınızla
+konuşmanın nasıl bir his olabileceğini gösterdi. GenOffice aynı fikri, kaynak
+kodunu okuyabileceğiniz bir ofis paketine taşıyor: bir komut söyleyin; açık
+belgeyi düzenlesin, ondan yeni bir belge oluştursun ve "undo that" dediğinizde
+son adımı geri alsın.
+
+<img src="../assets/readme/voice-control-motion.webp" alt="Sessiz bir döngü olarak oynatılan GenOffice sesli kontrol videosu: sesli kontrol Ayarlar'da açılıyor, sesli bir komut 100.000'in üzerindeki Eylül hücrelerini kırmızıya boyuyor ve bir başkası bunu geri alıyor, çalışma kitabından bir sunum oluşturuluyor ve başlığı büyütülüp maviye çevriliyor, beyaz tahtaya bir akış şeması çiziliyor ve bir kahve dükkânı açılış sayfası oluşturuluyor, yeniden adlandırılıyor ve yeniden renklendiriliyor" width="100%">
+
+Videodaki her şey, uygulamanın alt yazıdaki komutu yerine getirirken alınmış
+kaydıdır; beklemeler hızlandırılmış, komutlar ise ses penceresine bir betikle
+gönderilmiştir.
+
+- **"Give every September figure above one hundred thousand a red background."**
+  Sayfaya bir koşullu biçimlendirme uygulanır. **"Undo that."** — ve kaybolur.
+- **"Make a three-slide deck from this."** Çalışma kitabı Slides'a aktarılır ve
+  düzenlenebilir bir `.pptx` olarak geri gelir. **"Make the title bigger and
+  turn it blue."** Başlık, gözünüzün önündeki slaytta değişir.
+- **"Open a whiteboard and draw our order approval flow."** Üzerinde kulvar
+  diyagramı olan yeni bir beyaz tahta.
+- **"Make a landing page for a small neighborhood coffee shop."** Bir sayfa
+  yazılır; ardından **"Change the shop name to Blue Door Coffee."** ve **"Make
+  the buttons green."** onu düzenlemeyi sürdürür.
+
+|                        | GenOffice sesli kontrol                                                        | OpenAI Skydive                       |
+| ---------------------- | ------------------------------------------------------------------------------ | ------------------------------------ |
+| Çalıştığı yer          | macOS, Windows, Linux                                                          | macOS (Windows üzerinde çalışılıyor) |
+| Kaynak                 | Açık, Apache-2.0                                                               | Kapalı                               |
+| Erişim                 | Ücretsiz uygulama; Genspark ile oturum açın ya da kendi modellerinizi kullanın | ChatGPT Pro ve Business Premium      |
+| Neyin üzerinde çalışır | GenOffice'te açık olan belge ve macOS ile Windows'taki diğer uygulamalar       | Mac'inizdeki uygulamalar             |
+
+**Deneysel ve varsayılan olarak kapalı.** **Settings › General › Experimental ›
+Voice control** altından açın; sekme çubuğunda bir mikrofon düğmesi belirir.
+Konuşun ya da aynı komutu ses penceresine yazın. Genspark'ta oturum açtığınızda
+konuşmanız ve komut, tanınmak ve yerine getirilmek üzere Genspark'a gider; aksi
+hâlde **Settings › General › Voice control models** altında kendi modellerinizi
+girin. Her komutun nasıl yerine getirileceğine model karar verir, bu yüzden aynı
+cümle her zaman aynı yolu izlemez — bir adım istediğiniz gibi değilse "undo
+that" deyin. Diğer uygulamaları kullanmak, sistemin erişilebilirlik ve ekran
+kaydı iznini gerektirir; macOS ve Windows'ta kullanılabilir.
 
 ## Demo
 

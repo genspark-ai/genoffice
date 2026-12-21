@@ -477,6 +477,18 @@ export function App({ initial, api }: { initial: Snapshot; api: WhiteboardApi })
   const aiSidebarEnabled = useAiSidebarEnabled(setAiOpen)
   const { side: aiSide } = useAiPanelPrefs()
   useEffect(() => rememberAiPanelOpen('whiteboard.showAi', aiOpen), [aiOpen])
+  const [aiAsked, setAiAsked] = useState<{ text: string; nonce: number }>()
+  // experimental voice control hands a request to the panel from the main process
+  useEffect(() => {
+    const ask = (event: Event): void => {
+      const text = (event as CustomEvent<unknown>).detail
+      if (typeof text !== 'string' || !text.trim()) return
+      setAiOpen(true)
+      setAiAsked((last) => ({ text, nonce: (last?.nonce ?? 0) + 1 }))
+    }
+    window.addEventListener('genoffice:ask-assistant', ask)
+    return () => window.removeEventListener('genoffice:ask-assistant', ask)
+  }, [])
   const [query, setQuery] = useState('')
   // which objects the Find list shows; the Comments button opens it on comments
   const [scope, setScope] = useState<FindScope>('all')
@@ -3032,6 +3044,8 @@ export function App({ initial, api }: { initial: Snapshot; api: WhiteboardApi })
             hasModelSettings={Boolean(initial.aiModelSettings)}
             board={board}
             selection={selection}
+            asked={aiAsked}
+            generatePicture={initial.aiPictures ? api.generatePicture : undefined}
             onClose={() => setAiOpen(false)}
             onInsert={insertAiReply}
           />

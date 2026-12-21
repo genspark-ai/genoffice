@@ -110,9 +110,10 @@ export const ko = {
     '변경 내용 추적 꺼짐: AI 변경 사항이 바로 적용됩니다(답변 아래에서 변경 전으로 되돌릴 수 있음)',
   aiRevisionBarTitle: '변경 내용',
   aiRevisionCount: '변경 {count}건',
+  aiRevisionKindReplace: '교체됨',
+  aiRevisionKindInsert: '삽입됨',
   aiRevisionRejectAll: '모두 거부',
   aiRevisionAcceptAll: '모두 적용',
-  aiRevisionPara: '{n}번째 단락',
   aiTurnLimit:
     '(요청당 도구 호출 한도에 도달하여, 지금까지 완료한 내용을 기반으로 한 답변입니다. 불완전할 수 있습니다.)',
   aiStopped: '(중지됨)',

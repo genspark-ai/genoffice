@@ -226,6 +226,17 @@ export function IconPalette(props: IconProps) {
   )
 }
 
+/** Paper size: a sheet with its corner folded. It had the Properties sliders,
+ *  so two buttons on one band showed the same glyph. */
+export function IconPageSize(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <path d="M4.1 2.2h5L11.9 5v8.8H4.1z" />
+      <path d="M9.1 2.2V5h2.8" />
+    </Svg>
+  )
+}
+
 /** A tag: the # glyph */
 export function IconTag(props: IconProps) {
   return (

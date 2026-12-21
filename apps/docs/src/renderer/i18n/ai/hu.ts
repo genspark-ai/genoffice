@@ -115,9 +115,10 @@ export const hu = {
     'Változáskövetés kikapcsolva: az AI módosításai azonnal érvényesülnek (a válasz alatt továbbra is visszaállíthatod)',
   aiRevisionBarTitle: 'Módosítások',
   aiRevisionCount: '{count} függőben lévő módosítás',
+  aiRevisionKindReplace: 'Lecserélve',
+  aiRevisionKindInsert: 'Beszúrva',
   aiRevisionRejectAll: 'Összes elutasítása',
   aiRevisionAcceptAll: 'Összes elfogadása',
-  aiRevisionPara: '{n}. bekezdés',
   aiTurnLimit:
     'A feladat szünetelt, mielőtt minden lépés befejeződött volna. A befejezett módosítások megmaradtak; a hátralévő munka befejezéséhez válaszd a Folytatás lehetőséget.',
   aiStopped: '(Leállítva)',

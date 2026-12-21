@@ -110,9 +110,10 @@ export const vi = {
     'Tắt theo dõi thay đổi: Các chỉnh sửa của AI được áp dụng ngay lập tức (bạn vẫn có thể khôi phục ở bên dưới câu trả lời)',
   aiRevisionBarTitle: 'Sửa đổi',
   aiRevisionCount: '{count} thay đổi đang chờ',
+  aiRevisionKindReplace: 'Đã thay thế',
+  aiRevisionKindInsert: 'Đã chèn',
   aiRevisionRejectAll: 'Từ chối tất cả',
   aiRevisionAcceptAll: 'Chấp nhận tất cả',
-  aiRevisionPara: 'Đoạn {n}',
   aiTurnLimit:
     'Tác vụ này đã tạm dừng trước khi hoàn tất tất cả các bước. Các chỉnh sửa đã hoàn thành được giữ nguyên; chọn Tiếp tục để hoàn thành công việc còn lại.',
   aiStopped: '(Đã dừng)',

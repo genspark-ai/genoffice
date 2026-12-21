@@ -143,3 +143,28 @@ describe('FileIndexer wedged-worker recovery', () => {
     expect(store.listAll().get(notesPath())?.status).toBe('ok')
   })
 })
+
+describe('FileIndexer with a worker that cannot load', () => {
+  it('says so, ends the scan, and does not start another on the next search', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      indexer = new FileIndexer(
+        store,
+        join(__dirname, 'file-index-crash-worker.mjs'),
+        { roots: () => [dir], extraPaths: () => [] },
+        400,
+      )
+      await indexer.scan()
+      expect(warn).toHaveBeenCalledWith(
+        '[file-index] worker failed:',
+        'worker module failed to load',
+      )
+      expect(indexer.progress()).toEqual({ indexed: 0, pending: 0, scanning: false })
+      // what a search does on every call: a scan that just failed is not stale yet
+      indexer.refreshIfStale(60_000)
+      expect(indexer.progress().scanning).toBe(false)
+    } finally {
+      warn.mockRestore()
+    }
+  })
+})

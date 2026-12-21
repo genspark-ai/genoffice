@@ -8,8 +8,10 @@ import {
   bookletSheetRange,
   bookletSides,
   isPlainLayout,
+  jobPaper,
   multipleCell,
   multipleGrid,
+  placeOnJobPaper,
   planPrintSheets,
   posterTiles,
   sanitizePrintLayout,
@@ -437,5 +439,137 @@ describe('manual two-sided passes', () => {
       sidePass: 'back',
       backReverse: true,
     })
+  })
+})
+
+describe('placeOnJobPaper', () => {
+  const A3 = { width: 841.89, height: 1190.55 }
+  const A3L = { width: 1190.55, height: 841.89 }
+  /** each planned sheet on the paper of a job that starts with the first one */
+  const onJob = (boxes: { width: number; height: number }[], over: Partial<PrintLayout>) => {
+    const sheets = planPrintSheets(boxes, layout(over))
+    const paper = jobPaper(sheets[0]!)
+    return sheets.map((s) => placeOnJobPaper(s, paper))
+  }
+
+  it('states the paper of a job portrait, whichever way its first sheet lies', () => {
+    expect(jobPaper(A4)).toEqual(A4)
+    expect(jobPaper(A4L)).toEqual(A4)
+    expect(jobPaper({ width: 500, height: 500 })).toEqual({ width: 500, height: 500 })
+  })
+
+  it('leaves a page that lies as the paper does where it is, at full size', () => {
+    expect(placeOnJobPaper(A4, A4)).toEqual({ rotate: false, scale: 1, sheet: A4, x: 0, y: 0 })
+    expect(placeOnJobPaper(A4L, A4L)).toEqual({ rotate: false, scale: 1, sheet: A4L, x: 0, y: 0 })
+  })
+
+  it('turns a landscape page on a portrait paper, filling it', () => {
+    expect(placeOnJobPaper(A4L, A4)).toEqual({ rotate: true, scale: 1, sheet: A4L, x: 0, y: 0 })
+  })
+
+  it('turns a portrait page on a landscape paper, filling it', () => {
+    expect(placeOnJobPaper(A4, A4L)).toEqual({ rotate: true, scale: 1, sheet: A4, x: 0, y: 0 })
+  })
+
+  it('fits a turned page of another size: a landscape A3 page halves onto A4', () => {
+    const placed = placeOnJobPaper(A3L, A4)
+    expect(placed.rotate).toBe(true)
+    expect(placed.scale).toBeCloseTo(595.28 / 841.89, 4)
+    expect(placed.sheet).toEqual(A4L)
+    expect(placed.x).toBeCloseTo(0, 0)
+    expect(placed.y).toBeCloseTo(0, 0)
+  })
+
+  it('keeps pages of the same orientation and another size upright, fitted as before', () => {
+    const big = placeOnJobPaper(A3, A4)
+    expect(big.rotate).toBe(false)
+    expect(big.scale).toBeCloseTo(595.28 / 841.89, 4)
+    // a narrower page stands against the top edge, centred across the paper
+    const narrow = placeOnJobPaper({ width: 300, height: 841.89 }, A4)
+    expect(narrow).toMatchObject({ rotate: false, scale: 1, y: 0 })
+    expect(narrow.x).toBeCloseTo((595.28 - 300) / 2, 6)
+    // a wider, shorter page spans the paper from its top edge
+    const short = placeOnJobPaper({ width: 595.28, height: 700 }, A4)
+    expect(short).toEqual({ rotate: false, scale: 1, sheet: A4, x: 0, y: 0 })
+  })
+
+  it('puts a turned page against the edge that is the top of the paper', () => {
+    // a wide strip on a portrait paper: turned, the paper's top edge is the reader's right
+    const placed = placeOnJobPaper({ width: 600, height: 200 }, { width: 400, height: 800 })
+    expect(placed).toEqual({
+      rotate: true,
+      scale: 4 / 3,
+      sheet: { width: 800, height: 400 },
+      x: 0,
+      y: (400 - 200 * (4 / 3)) / 2,
+    })
+    const shortStrip = placeOnJobPaper({ width: 400, height: 300 }, { width: 400, height: 800 })
+    expect(shortStrip.rotate).toBe(true)
+    expect(shortStrip.scale).toBeCloseTo(4 / 3, 10)
+    expect(shortStrip.x).toBeCloseTo(800 - 400 * (4 / 3), 10)
+    expect(shortStrip.y).toBeCloseTo(0, 10)
+  })
+
+  it('never turns a square page, nor a page on a square paper', () => {
+    const square = { width: 500, height: 500 }
+    expect(placeOnJobPaper(square, A4)).toMatchObject({ rotate: false, sheet: A4 })
+    expect(placeOnJobPaper(square, A4).scale).toBeCloseTo(595.28 / 500, 10)
+    expect(placeOnJobPaper(A4L, square)).toMatchObject({ rotate: false, sheet: square })
+    expect(placeOnJobPaper(A4, square).rotate).toBe(false)
+  })
+
+  it('auto-rotate: the landscape pages of a mixed document turn onto the job paper', () => {
+    const placed = onJob([A4, A4L, A4], {})
+    expect(placed.map((p) => p.rotate)).toEqual([false, true, false])
+    expect(placed.every((p) => p.scale === 1)).toBe(true)
+  })
+
+  it('auto-rotate: a document that opens on a landscape page turns that one instead', () => {
+    const placed = onJob([A4L, A4], {})
+    expect(placed.map((p) => p.rotate)).toEqual([true, false])
+    expect(placed.every((p) => p.scale === 1)).toBe(true)
+  })
+
+  it('forced portrait: the landscape page is already fitted upright on its sheet, nothing turns', () => {
+    const over = { orientation: 'portrait', paper: 'A4', paperChosen: true } as const
+    const sheets = planPrintSheets([A4, A4L], layout(over))
+    expect(sheets[1]).toMatchObject({ width: A4.width, height: A4.height })
+    expect(sheets[1]!.items[0]!.scale).toBeCloseTo(595.28 / 841.89, 4)
+    expect(onJob([A4, A4L], over).map((p) => p.rotate)).toEqual([false, false])
+  })
+
+  it('forced landscape: every sheet turns onto the paper whole', () => {
+    const placed = onJob([A4, A4L], { orientation: 'landscape', paper: 'A4', paperChosen: true })
+    expect(placed.map((p) => p.rotate)).toEqual([true, true])
+    expect(placed.every((p) => p.scale === 1 && p.x === 0 && p.y === 0)).toBe(true)
+  })
+
+  it.each(['fit', 'actual', 'shrink', 'custom'] as const)(
+    'sizing %s: the sheet carries the scale and goes onto the paper whole',
+    (sizing) => {
+      const over = { sizing, customScale: 50, paper: 'A4', paperChosen: true } as const
+      const sheets = planPrintSheets([A4, A3L], layout(over))
+      const want = { fit: 595.28 / 841.89, actual: 1, shrink: 595.28 / 841.89, custom: 0.5 }
+      expect(sheets[1]!.items[0]!.scale).toBeCloseTo(want[sizing], 4)
+      const placed = onJob([A4, A3L], over)
+      expect(placed.map((p) => p.rotate)).toEqual([false, true])
+      expect(placed.every((p) => p.scale === 1)).toBe(true)
+    },
+  )
+
+  it('booklet and multiple-per-sheet: landscape sheets all turn onto the portrait paper', () => {
+    const over = { paper: 'A4', paperChosen: true } as const
+    expect(onJob(pages(8), { ...over, mode: 'booklet' }).every((p) => p.rotate)).toBe(true)
+    const two = onJob(pages(4), { ...over, mode: 'multiple', perSheet: 2 })
+    expect(two.map((p) => p.rotate)).toEqual([true, true])
+    const four = onJob(pages(4), { ...over, mode: 'multiple', perSheet: 4 })
+    expect(four.map((p) => p.rotate)).toEqual([false])
+  })
+
+  it('poster: the tiles of a landscape page turn, those of a portrait page do not', () => {
+    const placed = onJob([A4, A4L], { mode: 'poster', paper: 'A4', paperChosen: true })
+    expect(placed).toHaveLength(8)
+    expect(placed.map((p) => p.rotate)).toEqual([...Array(4).fill(false), ...Array(4).fill(true)])
+    expect(placed.every((p) => p.scale === 1)).toBe(true)
   })
 })

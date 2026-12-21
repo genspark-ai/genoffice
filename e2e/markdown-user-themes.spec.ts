@@ -19,7 +19,9 @@ const theme = (heading: string) =>
     // the paper through its documented variables only
     `.doc-page { --surface: rgb(253, 246, 227); --md-paper-light: rgb(253, 246, 227); }`,
     `.doc-editor h1 { color: ${heading}; }`,
-    '.doc-page { --text: rgb(10, 20, 30); }',
+    '.doc-page { --text: rgb(10, 20, 30); --brief-line: rgb(40, 50, 60); }',
+    // a shorthand that uses var(), with a later longhand overriding part of it
+    '.doc-editor h1 { border: 2px solid var(--brief-line); border-left: 0; }',
     // `&` is the canvas around the page, and applies only while the theme is picked
     '& { --brief-probe: on; }',
   ].join('\n')
@@ -30,6 +32,11 @@ const looks = (page: Page) =>
     paper: getComputedStyle(document.querySelector('.doc-page')!).backgroundColor,
     heading: getComputedStyle(document.querySelector('.doc-editor h1')!).color,
     text: getComputedStyle(document.querySelector('.doc-editor p')!).color,
+    border: ['border-top-width', 'border-top-color', 'border-left-width']
+      .map((name) =>
+        getComputedStyle(document.querySelector('.doc-editor h1')!).getPropertyValue(name),
+      )
+      .join(' '),
     probe: getComputedStyle(document.querySelector('.editor-scroll')!)
       .getPropertyValue('--brief-probe')
       .trim(),
@@ -57,7 +64,7 @@ test('a CSS file in the themes folder is a theme: listed, applied, live, persist
     const before = await looks(page)
 
     // the menu lists it after the built-in themes, with the folder item last
-    await page.locator('.md-theme-wrap > .rb-btn').first().click()
+    await page.locator('.md-theme-wrap > .rb-big').first().click()
     const menu = page.locator('.md-theme-menu')
     await expect(menu.locator('.md-theme-section')).toHaveText('Your themes')
     await expect(menu.locator('.md-theme-item')).toHaveCount(8)
@@ -73,6 +80,7 @@ test('a CSS file in the themes folder is a theme: listed, applied, live, persist
         paper: 'rgb(253, 246, 227)',
         heading: 'rgb(200, 0, 0)',
         text: 'rgb(10, 20, 30)',
+        border: '2px rgb(40, 50, 60) 0px',
         probe: 'on',
       })
     await page.screenshot({ path: test.info().outputPath('picked.png') })
@@ -101,7 +109,7 @@ test('a CSS file in the themes folder is a theme: listed, applied, live, persist
     // the file is removed: back to the default paper, nothing of the theme left
     await unlink(themeFile)
     await expect.poll(() => looks(page), { timeout: 10_000 }).toEqual(before)
-    await page.locator('.md-theme-wrap > .rb-btn').first().click()
+    await page.locator('.md-theme-wrap > .rb-big').first().click()
     await expect(menu.locator('.md-theme-section')).toHaveCount(0)
     await expect(menu.locator('.md-theme-item')).toHaveCount(7)
   } finally {
@@ -134,6 +142,10 @@ test('a theme cannot reach the app chrome, escape its scope or make requests', a
       `@import url("http://127.0.0.1:${port}/import.css");`,
       `@font-face { font-family: HostileFace; src: local('Helvetica'), url("http://127.0.0.1:${port}/f.woff2"); }`,
       '.ribbon, .status-bar, .md-theme-wrap { display: none !important; }',
+      // a nested rule that places `&` itself, an escaped bracket ahead of a comma, a string keyframes name
+      'p { :root:has(&) .ribbon { visibility: hidden !important; } }',
+      '.a\\(, .status-bar { visibility: hidden !important; }',
+      `@keyframes "x { } .ribbon { background-image: url(http://127.0.0.1:${port}/k.png); visibility: hidden } @keyframes y" { from { opacity: 1 } }`,
       // a stray brace: the rules after it must stay scoped
       '.doc-page { color: rgb(1, 2, 3); } }',
       'html body .ribbon { visibility: hidden !important; }',
@@ -141,6 +153,12 @@ test('a theme cannot reach the app chrome, escape its scope or make requests', a
       `.doc-page { background-image: url("${remote('bg.png')}"); }`,
       `a[href*="example"] { background-image: url("${remote('leak')}"); }`,
       '.doc-editor h1 { background-image: url(file:///etc/hosts); }',
+      // a URL function spelled with an escape in a custom property, and one in a var() fallback
+      `a[href*="example"] { --leak: \\75rl(${remote('escaped')}); background-image: var(--leak); }`,
+      `a[href*="example"] { --set: \\69mage-set("${remote('set')}" 1x); background: var(--set); }`,
+      `.doc-editor h1 { background: var(--none, url("${remote('fallback')}")); }`,
+      // a property name that would close the rule if written unescaped
+      '.doc-page { --\\7d\\7d: {} .ribbon { visibility: hidden !important } }',
       '.doc-editor p { background-image: url("data:image/gif;base64,R0lGODlhAQABAAAAACw="); }',
     ].join('\n'),
   )
@@ -155,7 +173,7 @@ test('a theme cannot reach the app chrome, escape its scope or make requests', a
   try {
     const page = await waitForPageWithUrl(launched.app, '://markdown/')
     await page.locator('.ProseMirror').first().waitFor({ timeout: 45_000 })
-    await page.locator('.md-theme-wrap > .rb-btn').first().click()
+    await page.locator('.md-theme-wrap > .rb-big').first().click()
     await page.locator('.md-theme-menu .md-theme-item', { hasText: 'Hostile' }).click()
     await expect
       .poll(() => page.evaluate(() => document.documentElement.getAttribute('data-markdown-theme')))

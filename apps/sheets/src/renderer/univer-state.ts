@@ -301,6 +301,11 @@ export function undoPayloadCells(item: UndoRedoItemLike, cap: number): number {
   return cells
 }
 
+interface BatchedUndoItem {
+  redoMutations: unknown[]
+  undoMutations: unknown[]
+}
+
 let undoFilterInstalled = false
 
 /// Drops undo-stack entries pushed while journalSuppression is active.
@@ -344,6 +349,16 @@ export function installJournalSuppressionUndoFilter(): void {
       aiBulkUndoGate.pushed += 1
     }
     originalPush.call(this, item)
+  }
+  // Univer appends a batched item's undo after the earlier ones, so the batch
+  // undoes oldest first: a write followed by a bold of the same cell then
+  // comes back, because the bold's undo restores the cell it found.
+  const batching = LocalUndoRedoService.prototype as unknown as {
+    _tryBatchingElements(item: BatchedUndoItem, newItem: BatchedUndoItem): void
+  }
+  batching._tryBatchingElements = function (item, newItem) {
+    item.redoMutations.push(...newItem.redoMutations)
+    item.undoMutations.unshift(...newItem.undoMutations)
   }
 }
 

@@ -214,6 +214,23 @@ describe('image posOffset (free-position drag)', () => {
     expect(out).not.toContain('<wp:align>')
   })
 
+  it.each(['leftMargin', 'rightMargin'])(
+    'a moved %s strip picture is saved against the margin its offset counts from',
+    (strip) => {
+      const xml = ANCHOR_IMAGE_XML.replace('relativeFrom="column"', `relativeFrom="${strip}"`)
+      const out = patchImageParagraphXml(xml, { posOffsetX: -731520, posXFromMargin: true })
+      expect(out).toContain(
+        '<wp:positionH relativeFrom="margin"><wp:posOffset>-731520</wp:posOffset></wp:positionH>',
+      )
+      expect(patchImageParagraphXml(xml, { posOffsetY: 1, posXFromMargin: true })).toContain(
+        `<wp:positionH relativeFrom="${strip}"><wp:posOffset>914400</wp:posOffset>`,
+      )
+      expect(
+        patchImageParagraphXml(ANCHOR_IMAGE_XML, { posOffsetX: 5, posXFromMargin: true }),
+      ).toContain('<wp:positionH relativeFrom="column"><wp:posOffset>5</wp:posOffset>')
+    },
+  )
+
   it('patchImageParagraphXml leaves images without posOffset unchanged', () => {
     // IMAGE_PARAGRAPH_XML is inline (no posOffset) — no rewrite should happen
     const unchanged = patchImageParagraphXml(IMAGE_PARAGRAPH_XML, {

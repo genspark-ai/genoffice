@@ -76,7 +76,7 @@ import { COMMA_STYLE, PERCENT_STYLE, ribbonAccountingStyle } from './excel-forma
 import { isModalOpen, resolveGlobalShortcut } from './global-shortcuts'
 import { regionalCurrency } from './regional-format'
 import { stepFontSize } from './font-size-ladder'
-import { installRibbonFit } from './ribbon-fit'
+import { COLLAPSED_CLASS, installRibbonFit } from './ribbon-fit'
 import { scrollRibbonOnWheel } from './ribbon-wheel'
 
 import type { ChartSeriesVisualState } from '@genoffice/xlsx-gateway/domain/chart-visual'
@@ -269,6 +269,8 @@ interface ExcelShellProps {
   readonly onAddAttachmentPaths: (paths: readonly string[]) => void
   readonly onAddPastedImage: (data: ArrayBuffer, ext: string) => void
   readonly onRemoveAttachment: (path: string) => void
+  /** files that arrive with a request handed over from outside the panel */
+  readonly onAttach: (files: readonly AttachmentMeta[]) => void
   readonly onPromptChange: (prompt: string) => void
   /** Send the composer text, or the given instruction when provided (Retry also
    *  resends that message's original attachments and passes the failed bubble's
@@ -518,6 +520,7 @@ export function ExcelShell({
   onAddAttachmentPaths,
   onAddPastedImage,
   onRemoveAttachment,
+  onAttach,
   onGetSortColumns,
   onGetSheetProtection,
   onProtectSheet,
@@ -630,6 +633,27 @@ export function ExcelShell({
   )
   // the sidebar switch is a soft hide; it closes the panel when it turns off
   const aiSidebarEnabled = useAiSidebarEnabled(setIsCopilotOpen)
+  // experimental voice control hands a request to the panel from the main process
+  const sendRef = useRef(onSend)
+  sendRef.current = onSend
+  const attachRef = useRef(onAttach)
+  attachRef.current = onAttach
+  useEffect(() => {
+    const ask = (event: Event): void => {
+      const detail = (event as CustomEvent<unknown>).detail
+      const request =
+        typeof detail === 'string'
+          ? { text: detail }
+          : (detail as { text?: string; attachments?: AttachmentMeta[] } | null)
+      const text = request?.text
+      if (typeof text !== 'string' || !text.trim()) return
+      setIsCopilotOpen(true)
+      if (request?.attachments?.length) attachRef.current(request.attachments)
+      sendRef.current(text)
+    }
+    window.addEventListener('genoffice:ask-assistant', ask)
+    return () => window.removeEventListener('genoffice:ask-assistant', ask)
+  }, [])
   // Native listener, delegated because each ribbon tab mounts its own `.ribbon`,
   // and because React registers wheel as passive, which forbids preventDefault.
   useEffect(() => {
@@ -3771,6 +3795,7 @@ function Ribbon({
             aria-label={t('appFormatPainter')}
             aria-pressed={formatPainterActive}
             className={formatPainterActive ? 'is-active' : ''}
+            data-group-stay=""
             onClick={(event) =>
               onCommand(event.detail >= 2 ? 'format-painter:dblclick' : 'format-painter')
             }
@@ -4784,6 +4809,17 @@ function RibbonGroup({
   const contentRef = useRef<HTMLDivElement>(null)
   useDismissablePopover(open, () => setOpen(false), { inside: () => [groupRef.current] })
   useEscapeClose(open, () => setOpen(false))
+  // A wider window unfolds the group; left open, the popup would come back
+  // unasked the next time the group folds.
+  useEffect(() => {
+    const group = groupRef.current
+    if (!open || !group) return
+    const observer = new MutationObserver(() => {
+      if (!group.classList.contains(COLLAPSED_CLASS)) setOpen(false)
+    })
+    observer.observe(group, { attributes: true, attributeFilter: ['class'] })
+    return () => observer.disconnect()
+  }, [open])
   // The folded button wears the group's first glyph, as Excel's group buttons
   // do; copied after each render so it follows the group's contents.
   useLayoutEffect(() => {
@@ -4830,10 +4866,13 @@ function RibbonGroup({
         className="ribbon-group-content"
         onClick={(event) => {
           // a command run from the popup closes it; a trigger that opens a
-          // menu of its own (aria-haspopup) keeps it open
+          // menu of its own (aria-haspopup) keeps it open, and so does a
+          // button whose second click means something (data-group-stay)
           if (!open) return
           const button = (event.target as HTMLElement).closest('button')
-          if (button && !button.hasAttribute('aria-haspopup')) setOpen(false)
+          if (!button) return
+          if (button.hasAttribute('aria-haspopup') || button.hasAttribute('data-group-stay')) return
+          setOpen(false)
         }}
       >
         {children}

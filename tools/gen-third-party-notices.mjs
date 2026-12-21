@@ -428,6 +428,16 @@ https://www.unicode.org/Public/17.0.0/ucd/EquivalentUnifiedIdeograph.txt
 `
 out += readFileSync(join(ROOT, 'LICENSE-UNICODE.txt'), 'utf8').trim() + '\n'
 
+out += hr('5. Icon sets drawn inline in the source')
+out += sub('Lucide (https://github.com/lucide-icons/lucide)')
+out += readFileSync(join(ROOT, 'LICENSE-LUCIDE.txt'), 'utf8').trim() + '\n'
+out += sub('Lobe Icons (https://github.com/lobehub/lobe-icons)')
+out += readFileSync(join(ROOT, 'LICENSE-LOBE-ICONS.txt'), 'utf8').trim() + '\n'
+
+out += hr('6. Speech model')
+out += sub('Silero VAD v5.1.2 (https://github.com/snakers4/silero-vad)')
+out += readFileSync(join(ROOT, 'LICENSE-SILERO-VAD.txt'), 'utf8').trim() + '\n'
+
 for (const term of ['@embedpdf/pdfium', 'Copyright 2014 PDFium Authors', 'Apache License']) {
   if (!out.includes(term)) {
     throw new Error(`generated third-party notice is missing PDFium term: ${term}`)

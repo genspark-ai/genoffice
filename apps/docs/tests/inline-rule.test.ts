@@ -6,7 +6,11 @@ import { inlineToRuns, runsToInline } from '../src/renderer/editor/convert'
 import { docStyleCss } from '../src/renderer/doc-style-css'
 import { runSpanSpecs } from '../src/renderer/editor/protected-render'
 import { makeGapHfEl } from '../src/renderer/editor/hf-dom'
-import { inlineRuleDecls, inlineRuleStyle } from '../src/renderer/editor/inline-rule'
+import {
+  inlineRuleDecls,
+  inlineRuleStyle,
+  parseInlineRuleEl,
+} from '../src/renderer/editor/inline-rule'
 import { parseDocx, saveDocx, type HeaderFooter } from '@genoffice/docx-engine'
 import JSZip from 'jszip'
 import { buildDocx } from '../../../packages/docx-engine/tests/helpers/build-docx'
@@ -21,6 +25,9 @@ import type { ParsedDocFull, StyleInfo } from '@genoffice/docx-engine'
 const HR_XML =
   '<w:pict><v:rect style="width:0;height:1.5pt" o:hr="t" fillcolor="#a0a0a0"/></w:pict>'
 const RULE = { colorHex: 'A0A0A0', thicknessPx: 2 }
+const PASTED_HR_XML =
+  '<w:pict><v:rect xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office"' +
+  ' style="width:0;height:1.5pt" o:hr="t" fillcolor="#a0a0a0"/></w:pict>'
 
 describe('VML horizontal rule sharing a text paragraph', () => {
   it('renders the rule run as a full-width inline rule, not an image', () => {
@@ -352,8 +359,35 @@ describe('VML horizontal rule sharing a text paragraph', () => {
     const nodes: PmNode[] = []
     para.forEach((n) => nodes.push(n))
     const node = nodes.find((n) => n.type.name === 'docInlineImage')
-    expect(node?.attrs).toMatchObject({ dataUrl: '', xml: HR_XML, rule: RULE })
+    expect(node?.attrs).toMatchObject({ dataUrl: '', xml: PASTED_HR_XML, rule: RULE })
     pasted.destroy()
+  })
+
+  it('takes from a pasted rule only what draws a rule', () => {
+    const el = (xml: string, rule = '{}') => {
+      const span = document.createElement('span')
+      span.setAttribute('data-inline-rule', rule)
+      span.setAttribute('data-xml', xml)
+      return span
+    }
+    const dressed =
+      '<w:pict w14:anchorId="1"><v:rect id="_x0000_i1025" style="width:0;height:1.5pt" href="https://example.com/"' +
+      ' o:hralign="center" o:hrstd="t" o:hr="t" fillcolor="#a0a0a0" stroked="f" r:id="rId9"/></w:pict>' +
+      '</w:r></w:p><w:p><w:r><w:t>more</w:t>'
+    const hostile = JSON.stringify({
+      colorHex: 'red;x',
+      thicknessPx: '2',
+      align: 'left',
+      widthPx: 96,
+    })
+    expect(parseInlineRuleEl(el(dressed, hostile))).toMatchObject({
+      xml:
+        '<w:pict><v:rect xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office"' +
+        ' id="_x0000_i1025" style="width:0;height:1.5pt" o:hralign="center" o:hrstd="t" o:hr="t" fillcolor="#a0a0a0" stroked="f"/></w:pict>',
+      rule: { widthPx: 96 },
+    })
+    expect(parseInlineRuleEl(el('<w:pict><v:rect fillcolor="#a0a0a0"/></w:pict>'))).toBe(false)
+    expect(parseInlineRuleEl(el('<w:p><w:r><w:t>text</w:t></w:r></w:p>'))).toBe(false)
   })
 
   it('renders the rule in textbox/table-cell run specs instead of a broken image', () => {

@@ -5411,8 +5411,15 @@ button {
  * row centres on one line and the caption's first line on another, the same
  * two lines on every tab (and the same ones as Docs and Sheets). The plate is
  * a fixed 28px, so a smaller glyph never lifts its caption. Compact density
- * keeps its own geometry. */
+ * keeps its own geometry.
+ *
+ * A caption here is always one line, so centred on the band the glyph and its
+ * caption stood 6.5px above the band's middle, and above the rules between
+ * groups. The button stands 3px lower (glyph line 66.5, caption line 92), and
+ * the two-row stack beside it keeps to those two lines. */
 .ribbon:not(.ribbon-compact) .ribbon-body .rb-big:has(> .rb-big-icon) {
+  position: relative;
+  top: 3px;
   gap: 5px;
   padding: 3px 7px;
 }
@@ -5529,6 +5536,11 @@ button {
   border-radius: 0 5px 5px 0;
 }
 
+/* level with the glyph plate, which stands 3px lower with its button */
+.ribbon:not(.ribbon-compact) .ribbon-body:not(.ribbon-captionless) .rb-highlight-caret {
+  top: 6px;
+}
+
 .ribbon-body .rb-highlight-split > .rb-highlight-main > .rb-big-icon {
   border-radius: 5px 0 0 5px;
 }
@@ -5603,7 +5615,9 @@ button {
 }
 
 /* The full band: two 22px rows on the big buttons' glyph line and caption
- * line, ending on the caption row's bottom like every neighbour (the 26px
+ * line (66.5 and 92: the 47.5px stack centred on the band, half a pixel over
+ * it for whole device pixels), ending on the caption row's bottom like every
+ * neighbour (the 26px
  * rows, 30px apart, are the pitch of a tab of icon rows: beside big buttons
  * the second row hung 5px under the caption line). With the captions gone the
  * big buttons are centred on the band, and so is the stack.
@@ -5618,12 +5632,12 @@ button {
   /* 4px of air before the big buttons: the stepper's last glyph now shares a
      line with their captions and must not read as part of one */
   margin-right: 4px;
-  margin-bottom: 5.5px;
+  margin-top: 0.5px;
 }
 
 .ribbon:not(.ribbon-compact) .ribbon-body.ribbon-captionless .rb-col {
   gap: 4px;
-  margin-bottom: 0;
+  margin-top: 0;
 }
 
 .ribbon:not(.ribbon-compact) .ribbon-body .rb-col > .rb-row {
@@ -5753,6 +5767,7 @@ button {
    rows and the status text are not captions and stay. */
 .ribbon:not(.ribbon-compact) .ribbon-body.ribbon-captionless .rb-big {
   position: relative;
+  top: 0;
 }
 
 .ribbon:not(.ribbon-compact) .ribbon-body.ribbon-captionless .rb-big > span:not(.rb-big-icon) {

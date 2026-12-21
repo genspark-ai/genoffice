@@ -4,6 +4,7 @@ import type { PDFDocumentProxy, RenderTask } from 'pdfjs-dist'
 import { useI18n } from './i18n/locale'
 import { openPdfFile } from './open-document'
 import type { PrintPreviewSource } from './usePrintJob'
+import { jobPaper, placeOnJobPaper } from '../shared/print-layout'
 
 /** the preview box, CSS pixels */
 const BOX_W = 300
@@ -73,6 +74,7 @@ export function PrintPreview({
   const shown = Math.min(index, Math.max(0, count - 1))
 
   const pageNumber = pages[shown]
+  const firstNumber = source?.onePaper ? pages[0] : undefined
 
   useEffect(() => {
     const canvas = canvasRef.current
@@ -84,15 +86,32 @@ export function PrintPreview({
         const page = await doc.getPage(pageNumber)
         if (cancelled) return
         const unit = page.getViewport({ scale: 1 })
-        setSheetSize({ width: unit.width, height: unit.height })
-        const fit = Math.min(BOX_W / unit.width, BOX_H / unit.height)
+        // the sheet as it is read: the page itself, or the job's paper with the
+        // page placed (and the paper turned) as the print puts it there
+        let placed = { scale: 1, sheet: { width: unit.width, height: unit.height }, x: 0, y: 0 }
+        if (firstNumber !== undefined) {
+          const first =
+            firstNumber === pageNumber
+              ? unit
+              : (await doc.getPage(firstNumber)).getViewport({ scale: 1 })
+          if (cancelled) return
+          placed = placeOnJobPaper(unit, jobPaper(first))
+        }
+        const { sheet } = placed
+        setSheetSize(sheet)
+        const fit = Math.min(BOX_W / sheet.width, BOX_H / sheet.height)
         const dpr = window.devicePixelRatio || 1
-        const viewport = page.getViewport({ scale: fit * dpr })
-        canvas.width = Math.floor(viewport.width)
-        canvas.height = Math.floor(viewport.height)
-        canvas.style.width = `${Math.floor(viewport.width / dpr)}px`
-        canvas.style.height = `${Math.floor(viewport.height / dpr)}px`
-        task = page.render({ canvas, viewport })
+        const k = fit * dpr
+        const viewport = page.getViewport({ scale: placed.scale * k })
+        canvas.width = Math.floor(sheet.width * k)
+        canvas.height = Math.floor(sheet.height * k)
+        canvas.style.width = `${Math.floor(canvas.width / dpr)}px`
+        canvas.style.height = `${Math.floor(canvas.height / dpr)}px`
+        task = page.render({
+          canvas,
+          viewport,
+          transform: [1, 0, 0, 1, placed.x * k, placed.y * k],
+        })
         await task.promise
       } catch {
         // a destroyed document or a cancelled render: the next effect paints again
@@ -102,7 +121,7 @@ export function PrintPreview({
       cancelled = true
       task?.cancel()
     }
-  }, [doc, pageNumber])
+  }, [doc, pageNumber, firstNumber])
 
   const number = new Intl.NumberFormat(lang, { maximumFractionDigits: 2 })
   const name = sheetSize && paperName(sheetSize.width, sheetSize.height)

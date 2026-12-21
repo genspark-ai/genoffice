@@ -29,6 +29,8 @@ export interface PrintPreviewSource {
   version: number
   /** laid-out sheets written for this preview, released when it moves on */
   sheets?: true
+  /** the print goes out as one job on one paper: sheets lying the other way are turned onto it */
+  onePaper?: true
 }
 
 export interface PrintJobInput {
@@ -346,8 +348,18 @@ export function usePrintJob(input: PrintJobInput) {
     return () => void window.pdfApi.releasePrintSheets(previewSheets)
   }, [previewSheets])
   const previewLayout = sheetLayoutFor(printLayout)
+  // a macOS queue is handed the pages themselves, each at its own size
+  const onePaper = IS_MAC && printDevice !== PRINT_SYSTEM_DIALOG ? {} : { onePaper: true as const }
   const previewKey = printDlg
-    ? JSON.stringify([filePath, previewLayout, printMode, printInput, printParity, layoutLocked])
+    ? JSON.stringify([
+        filePath,
+        previewLayout,
+        printMode,
+        printInput,
+        printParity,
+        layoutLocked,
+        onePaper,
+      ])
     : ''
   useEffect(() => {
     if (!previewKey) {
@@ -362,7 +374,7 @@ export function usePrintJob(input: PrintJobInput) {
         return
       }
       if (isPlainLayout(previewLayout)) {
-        setPrintPreview({ path: filePath, pages, version: Date.now() })
+        setPrintPreview({ path: filePath, pages, version: Date.now(), ...onePaper })
         return
       }
       void window.pdfApi
@@ -372,7 +384,9 @@ export function usePrintJob(input: PrintJobInput) {
             if (r.ok) void window.pdfApi.releasePrintSheets(r.path)
             return
           }
-          setPrintPreview(r.ok ? { path: r.path, version: Date.now(), sheets: true } : null)
+          setPrintPreview(
+            r.ok ? { path: r.path, version: Date.now(), sheets: true, ...onePaper } : null,
+          )
         })
         .catch(() => {
           if (!stale) setPrintPreview(null)

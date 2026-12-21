@@ -8,6 +8,8 @@ import {
   mergeEngineCodepoints,
   textInsertAxes,
   eraseTextRuns,
+  fallbackFontFor,
+  isSerifFontName,
   keptStandardFont,
   loadPdfium,
   saveDoc,
@@ -15,6 +17,7 @@ import {
   winAnsiCovers,
   withDocument,
 } from '../src/main/text-edit'
+import { familyName } from '../src/main/font-instance'
 import { SYNTHETIC_BOLD_STROKE_EM } from '../src/shared/ipc'
 import type { TextEditInput, TextInsertInput } from '../src/shared/ipc'
 
@@ -1170,6 +1173,74 @@ describe('validateTextEdits', () => {
     // No bounds for an edit that does not match
     const [miss] = await validateTextEdits(f.bytes, [edit(f, 'Never was here', 'X')])
     expect(miss!.bounds).toBeUndefined()
+  })
+
+  it("names no substitute face when the run's own font draws the new text", async () => {
+    const f = await makeFixture('Total 2030')
+    const [v] = await validateTextEdits(f.bytes, [edit(f, 'Total 2030', 'Total 2038')])
+    expect(v!.reason).toBeNull()
+    expect(v!.substitute).toBeUndefined()
+  })
+
+  it("names the characters the run's font lacks and the face that draws them", async () => {
+    const typed = '\u4e2d'
+    if (fallbackFontFor(typed) === null) return // machine has no CJK face at all
+    const f = await makeFixture('Total 2030')
+    const [v] = await validateTextEdits(f.bytes, [edit(f, 'Total 2030', `Total ${typed}`)])
+    expect(v!.reason).toBeNull()
+    expect(v!.substitute).toEqual({
+      chars: typed,
+      face: familyName(fallbackFontFor(`Total${typed}`)!),
+    })
+    // a deletion and a move draw nothing new
+    const [gone, moved] = await validateTextEdits(f.bytes, [
+      edit(f, 'Total 2030', ''),
+      { ...edit(f, 'Total 2030', 'Total 2030'), translate: [5, 5] },
+    ])
+    expect(gone!.substitute).toBeUndefined()
+    expect(moved!.substitute).toBeUndefined()
+  })
+
+  it('names no substitute for an edit whose style runs set a face', async () => {
+    const typed = '\u4e2d'
+    const f = await makeFixture('Total 2030')
+    const base = edit(f, 'Total 2030', `Total ${typed}`)
+    const results = await validateTextEdits(f.bytes, [
+      { ...base, styleRuns: [{ start: 0, end: 5, bold: true }] },
+      { ...base, styleRuns: [{ start: 6, end: 7, font: 'courier' }] },
+      { ...base, styleRuns: [{ start: 0, end: 5, italic: true }] },
+    ])
+    for (const v of results) {
+      expect(v!.reason).toBeNull()
+      expect(v!.substitute).toBeUndefined()
+    }
+  })
+
+  it('picks the substitute among serif faces for a run set in a serif font', async () => {
+    const typed = '\u4e2d'
+    const serif = fallbackFontFor(`Total${typed}`, true)
+    if (serif === null) return
+    const f = await makeFixture('Total 2030', StandardFonts.TimesRoman)
+    const [v] = await validateTextEdits(f.bytes, [edit(f, 'Total 2030', `Total ${typed}`)])
+    expect(v!.substitute?.face).toBe(familyName(serif))
+  })
+})
+
+describe('substitute face classification', () => {
+  it('reads serif off a font name, CJK serif styles included', () => {
+    for (const name of ['YuMin-Demibold', 'Times-Roman', 'HiraMinProN-W6', 'NotoSerifCJKjp-Bold'])
+      expect(isSerifFontName(name)).toBe(true)
+    for (const name of ['Helvetica', 'YuGothic-Bold', 'NotoSansCJKsc-Regular', 'MS-Gothic'])
+      expect(isSerifFontName(name)).toBe(false)
+  })
+
+  it('tries serif faces first only when asked', () => {
+    const serif = fallbackFontFor('8', true)
+    const plain = fallbackFontFor('8')
+    if (!serif || !plain) return
+    expect(isSerifFontName(familyName(plain) ?? '')).toBe(false)
+    if (serif.equals(plain)) return // no serif face installed
+    expect(isSerifFontName(familyName(serif) ?? '')).toBe(true)
   })
 })
 

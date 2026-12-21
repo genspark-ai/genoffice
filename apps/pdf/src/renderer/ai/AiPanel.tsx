@@ -30,6 +30,7 @@ import {
   AiTypingIndicator,
   AiUsageChip,
   addTokenUsage,
+  useAiStreamScroll,
   useChatRunQueue,
   type AiScopeQuoteData,
   type AiTokenUsageView,
@@ -419,6 +420,8 @@ export function AiPanel({
       formWidgets: (idx) => apiRef.current.formWidgets(idx),
       pageBoxes: (idx) => apiRef.current.pageBoxes(idx),
       textInserts: () => apiRef.current.textInserts(),
+      textEdits: () => apiRef.current.textEdits(),
+      pageEntry: (idx) => apiRef.current.pageEntry(idx),
       updateTextInsert: (id, edit) => apiRef.current.updateTextInsert(id, edit),
       moveTextInsert: (id, origin) => apiRef.current.moveTextInsert(id, origin),
       deleteTextInsert: (id) => apiRef.current.deleteTextInsert(id),
@@ -536,17 +539,8 @@ export function AiPanel({
     })
   }
 
-  useEffect(() => {
-    if (stickToBottomRef.current) {
-      chatRef.current?.scrollTo({ top: chatRef.current.scrollHeight })
-    }
-  }, [chat, busy, fileOpConfirm])
-
-  const onChatScroll = (): void => {
-    const el = chatRef.current
-    if (!el) return
-    stickToBottomRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 48
-  }
+  // a sent query rests at the top of the stream; the reply follows unless the reader scrolls up
+  const onChatScroll = useAiStreamScroll(chatRef, stickToBottomRef, [chat, busy, fileOpConfirm])
 
   /** retryScope: null = a retry that had no scope; undefined = capture the live selection */
   const send = (

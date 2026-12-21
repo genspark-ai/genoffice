@@ -111,9 +111,10 @@ export const ru = {
     'Запись исправлений выключена: изменения ИИ применяются сразу (их по-прежнему можно отменить под ответом)',
   aiRevisionBarTitle: 'Исправления',
   aiRevisionCount: 'Изменений: {count}',
+  aiRevisionKindReplace: 'Заменено',
+  aiRevisionKindInsert: 'Вставлено',
   aiRevisionRejectAll: 'Отклонить все',
   aiRevisionAcceptAll: 'Принять все',
-  aiRevisionPara: 'Абзац {n}',
   aiTurnLimit:
     '(Достигнут лимит вызовов инструментов для этого запроса; ответ выше основан на уже выполненных шагах и может быть неполным.)',
   aiStopped: '(Остановлено)',

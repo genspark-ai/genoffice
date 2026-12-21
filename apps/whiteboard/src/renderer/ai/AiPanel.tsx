@@ -15,12 +15,14 @@ import {
   IconNewChat,
   useAiPanelPrefs,
 } from '@genoffice/ui'
-import type { WhiteboardAiApi } from '../../shared/api'
+import type { WhiteboardAiApi, WhiteboardApi } from '../../shared/api'
+import { fitPicture } from './fit-picture'
 import type { Board } from '../../shared/board'
 import { Icon } from '../icons'
 import { summarizeOps, type OpName, type RejectedOp, type RejectReason } from '../../ops'
 import {
   BOARD_SYSTEM_PROMPT,
+  PICTURE_PROMPT,
   buildBoardRequest,
   parseBoardReply,
   type BoardReply,
@@ -82,6 +84,8 @@ export function AiPanel({
   hasModelSettings,
   board,
   selection,
+  asked,
+  generatePicture,
   onClose,
   onInsert,
 }: {
@@ -91,6 +95,10 @@ export function AiPanel({
   hasModelSettings: boolean
   board: Board
   selection: ReadonlySet<string>
+  /** a request spoken to voice control: sent as it arrives, and its reply goes onto the board */
+  asked?: { text: string; nonce: number }
+  /** absent where no image can be generated: the assistant is then not told about pictures */
+  generatePicture?: WhiteboardApi['generatePicture']
   onClose(): void
   onInsert(
     reply: BoardReply,
@@ -182,8 +190,8 @@ export function AiPanel({
     }
   }
 
-  async function send(retry?: Request) {
-    const prompt = retry?.prompt ?? draft.trim().slice(0, 2000)
+  async function send(retry?: Request, spoken?: string) {
+    const prompt = retry?.prompt ?? (spoken ?? draft).trim().slice(0, 2000)
     if (!prompt || run.current) return
     const request = retry ?? {
       prompt,
@@ -191,7 +199,7 @@ export function AiPanel({
     }
     const controller = new AbortController()
     run.current = controller
-    if (!retry) setDraft('')
+    if (!retry && spoken === undefined) setDraft('')
     setBusy(true)
     setPendingPrompt(prompt)
     setFailed(undefined)
@@ -219,7 +227,7 @@ export function AiPanel({
       })
       const result = await streamText({
         transport,
-        system: BOARD_SYSTEM_PROMPT,
+        system: generatePicture ? `${BOARD_SYSTEM_PROMPT} ${PICTURE_PROMPT}` : BOARD_SYSTEM_PROMPT,
         user: request.user,
         signal: controller.signal,
         maxChars: 22000,
@@ -235,7 +243,34 @@ export function AiPanel({
         return
       }
       const reply = parseBoardReply(result.text)
-      setHistory((last) => [...last, { prompt, reply, ids: request.ids }])
+      if (reply.picture && generatePicture) {
+        // generation cannot be cancelled: Stop leaves it behind instead of waiting it out
+        const stopped = new Promise<undefined>((resolve) =>
+          controller.signal.addEventListener('abort', () => resolve(undefined), { once: true }),
+        )
+        const made = await Promise.race([
+          generatePicture(reply.picture.prompt, reply.picture.aspect),
+          stopped,
+        ])
+        if (!made || controller.signal.aborted) return
+        if (!made.dataUrl) {
+          fail(made.error || t('aiRequestFailed'))
+          return
+        }
+        reply.image = await fitPicture(made.dataUrl)
+        if (controller.signal.aborted) return
+      }
+      // nobody is at the panel to press Apply for a spoken request
+      const outcome = spoken !== undefined && insert.current(reply, request.ids)
+      setHistory((last) => [
+        ...last,
+        {
+          prompt,
+          reply,
+          ids: request.ids,
+          ...(outcome ? { inserted: outcome.applied, rejected: outcome.rejected } : {}),
+        },
+      ])
     } catch {
       if (!controller.signal.aborted) fail(t('aiUnreadable'))
     } finally {
@@ -244,10 +279,20 @@ export function AiPanel({
         setBusy(false)
         setPendingPrompt('')
         setReceiving(false)
-        if (controller.signal.aborted && !retry) setDraft((current) => current || prompt)
+        if (controller.signal.aborted && !retry && spoken === undefined) {
+          setDraft((current) => current || prompt)
+        }
       }
     }
   }
+
+  const insert = useRef(onInsert)
+  insert.current = onInsert
+  const sendSpoken = useRef(send)
+  sendSpoken.current = send
+  useEffect(() => {
+    if (asked) void sendSpoken.current(undefined, asked.text)
+  }, [asked])
 
   function startDraft(text: string, useBoard = false) {
     if (useBoard) setScope('auto')
@@ -348,6 +393,9 @@ export function AiPanel({
             </div>
             <div className="ai-msg ai-msg-assistant">
               {item.reply.answer && <div dir="auto">{item.reply.answer}</div>}
+              {item.reply.image && (
+                <img className="whiteboard-ai-picture" src={item.reply.image.src} alt="" />
+              )}
               {item.reply.groups.map((group, groupIndex) => (
                 <div className="whiteboard-ai-group" key={groupIndex} dir="auto">
                   <strong>{group.title}</strong>

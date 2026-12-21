@@ -12,6 +12,9 @@
 <p align="center"><b>世界初のフル機能を備えたオープンソース AI オフィススイート。</b><br>
 Word、Excel、PowerPoint、PDF ファイルを、あなたとあなたの AI が編集し、実際のファイル形式のまま保存します。</p>
 
+<p align="center"><b>新機能：</b><a href="#voice-control"><b>音声コントロール — OpenAI Skydive のような体験を、オープンソースで</b></a>。<br>
+コマンドを話しかけると、Mac・Windows・Linux で実際のファイルを編集します。実験的機能で、既定ではオフです。</p>
+
 <p align="center">
   <a href="../../LICENSE"><img src="https://img.shields.io/github/license/genspark-ai/genoffice" alt="License: Apache-2.0"></a>
   <a href="https://github.com/genspark-ai/genoffice/releases/latest"><img src="https://img.shields.io/github/v/release/genspark-ai/genoffice" alt="Latest release"></a>
@@ -24,6 +27,7 @@ Word、Excel、PowerPoint、PDF ファイルを、あなたとあなたの AI �
 
 <p align="center">
   <a href="#download"><b>ダウンロード</b></a> ·
+  <a href="#voice-control"><b>音声コントロール</b></a> ·
   <a href="#skills"><b>スキル</b></a> ·
   <a href="#command-line-and-agent-skill"><b>CLI</b></a> ·
   <a href="#mcp-server"><b>MCP</b></a> ·
@@ -41,12 +45,35 @@ GenOffice は、macOS・Windows・Linux で動作する、Microsoft Office に�
 - **ファイルを中身で探す。** ホーム画面では、`.docx`・`.xlsx`・`.pptx`・PDF・Markdown・HTML ファイルの名前、フォルダー、全文を、ローカルの SQLite インデックスから検索できます。CJK にも対応しています。オプションで、上位のヒットを System One の判定モデル **[TypeSafe Jev](https://typesafe.ai/)** が並べ替え、質問に答えているファイルが先頭に来るようにします。
 - **ファイルに質問し、出典付きで答えを得る。** ドキュメントにスターを付けておくと、ホーム画面の **Ask AI** がそれらを横断して質問に答え、主張ごとに根拠となるファイルを引用するので、開いて確かめられます。
 - **キーを使うか使わないかはあなた次第。** Genspark でサインインすればキーの用意は不要です。あるいは、Claude、OpenAI、Gemini、DeepSeek、Kimi、GLM、Qwen、Doubao、MiniMax、Grok、Mistral、OpenRouter、Requesty、Opper、Cheaper Inference、Atlas Cloud、または任意の OpenAI 互換エンドポイント（ローカルサーバーを含む）向けに、自分の API キーを持ち込むこともできます。
+- **話しかけて操作。** OpenAI Skydive と同じ発想の、オープンソースで実験的な音声コントロールです。「make a three-slide deck from this」や「undo that」と話しかけると、GenOffice が開いているファイルを編集します。既定ではオフです — [音声コントロール](#voice-control)を参照してください。
 - **スクリプト化でき、エージェントからも使える。** アプリには `genoffice` コマンドラインと、Claude Code、Codex、Cursor、Gemini CLI、GitHub Copilot、OpenCode、Windsurf 向けのスキルが同梱されているため、コーディングエージェントはウィンドウを一つも開かずに、お使いのマシン上で本物の Office ファイルを作成・変換・読み取り・編集できます。
 
 **入手方法：** [macOS](https://github.com/genspark-ai/genoffice/releases/latest)（Apple Silicon および Intel）·
 [Windows](https://github.com/genspark-ai/genoffice/releases/latest)（x64 および Arm）·
 [Linux](https://github.com/genspark-ai/genoffice/releases/latest)（deb、rpm、AppImage）—
 詳細と要件は[ダウンロード](#download)を参照してください。
+
+## <a id="voice-control"></a>音声コントロール — OpenAI Skydive のような体験を、オープンソースで
+
+**話しかければ、GenOffice が実行します — 実際のファイルの中で。** Skydive は、コンピューターに話しかけるとはどういう体験かを示しました。GenOffice は同じ発想を、ソースコードを読めるオフィススイートに持ち込みます。コマンドを話しかけると、開いているドキュメントを編集し、そこから新しいドキュメントを作り、「undo that」と言えば直前の操作を元に戻します。
+
+<img src="../assets/readme/voice-control-motion.webp" alt="GenOffice の音声コントロール動画の無音ループ再生：Settings で音声コントロールをオンにし、音声コマンドで 9 月の 100,000 を超えるセルを赤く塗り、別のコマンドでそれを元に戻し、ワークブックからデッキを作ってタイトルを大きく青くし、ホワイトボードにフローチャートを描き、コーヒーショップのランディングページを作って店名と色を変える" width="100%">
+
+動画の内容はすべて、字幕に表示されたコマンドをアプリが実行している様子の録画です。待ち時間は早送りし、コマンドはスクリプトから音声ウィンドウに送信しています。
+
+- **"Give every September figure above one hundred thousand a red background."** 条件付き書式がシートに適用されます。 **"Undo that."** — 書式は消えます。
+- **"Make a three-slide deck from this."** ワークブックが Slides に渡され、編集可能な `.pptx` として戻ってきます。 **"Make the title bigger and turn it blue."** 目の前のスライドでタイトルが変わります。
+- **"Open a whiteboard and draw our order approval flow."** 新しいホワイトボードに、スイムレーン図が描かれます。
+- **"Make a landing page for a small neighborhood coffee shop."** ページが作成され、続く **"Change the shop name to Blue Door Coffee."** と **"Make the buttons green."** でさらに編集されます。
+
+|              | GenOffice 音声コントロール                                                    | OpenAI Skydive                  |
+| ------------ | ----------------------------------------------------------------------------- | ------------------------------- |
+| 対応 OS      | macOS、Windows、Linux                                                         | macOS（Windows は開発中）       |
+| ソースコード | オープン、Apache-2.0                                                          | クローズド                      |
+| 利用条件     | 無料アプリ。Genspark でサインインするか、自分のモデルを使用                   | ChatGPT Pro と Business Premium |
+| 操作対象     | GenOffice で開いているドキュメントと、macOS・Windows 上の他のアプリケーション | Mac 上のアプリケーション        |
+
+**実験的機能で、既定ではオフです。** **Settings › General › Experimental › Voice control** でオンにすると、タブバーにマイクボタンが表示されます。話しかけるか、同じコマンドを音声ウィンドウに入力します。Genspark にサインインしている場合、音声とコマンドは Genspark に送信され、そこで認識・実行されます。サインインしていない場合は、**Settings › General › Voice control models** で自分のモデルを設定してください。各コマンドをどう実行するかはモデルが判断するため、同じ文でも毎回同じ手順になるとは限りません — 意図と違う操作になったら「undo that」と言ってください。他のアプリケーションの操作には、システムのアクセシビリティと画面収録の権限が必要で、macOS と Windows で利用できます。
 
 ## <a id="demo"></a>デモ
 

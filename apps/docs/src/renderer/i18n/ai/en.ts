@@ -110,9 +110,10 @@ export const en = {
     'Track changes off: AI edits apply immediately (you can still revert them below the reply)',
   aiRevisionBarTitle: 'Revisions',
   aiRevisionCount: '{count} pending changes',
+  aiRevisionKindReplace: 'Replaced',
+  aiRevisionKindInsert: 'Inserted',
   aiRevisionRejectAll: 'Reject all',
   aiRevisionAcceptAll: 'Accept all',
-  aiRevisionPara: 'Paragraph {n}',
   aiTurnLimit:
     'This task paused before every step was finished. Completed edits are preserved; select Continue to finish the remaining work.',
   aiStopped: '(Stopped)',

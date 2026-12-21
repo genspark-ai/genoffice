@@ -8,6 +8,7 @@
  */
 import type { Slide } from './types'
 import { PackageArchive, relsPathFor, resolveTarget } from './zip'
+import { decodeNumericCharRefs } from './xml-utils'
 
 export interface ResourceCleanupStats {
   relationshipsRemoved: number
@@ -389,6 +390,15 @@ export function removePartWithOwnedResources(
   }
 }
 
+function unescapeXmlAttr(value: string): string {
+  return decodeNumericCharRefs(value)
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'")
+    .replace(/&amp;/g, '&')
+}
+
 function safeDecodeURIComponent(value: string): string {
   try {
     return decodeURIComponent(value)
@@ -424,7 +434,7 @@ export function pruneDanglingContentTypeOverrides(archive: PackageArchive): numb
   const next = xml.replace(OVERRIDE_TAG, (tag) => {
     const rawPartName = PART_NAME_ATTRIBUTE.exec(tag)?.[2]
     if (!rawPartName) return tag
-    const partName = rawPartName.replace(/^\/+/, '')
+    const partName = unescapeXmlAttr(rawPartName).replace(/^\/+/, '')
     const rawLower = partName.toLowerCase()
     const decodedLower = safeDecodeURIComponent(partName).toLowerCase()
     const exists = existingEntries.has(rawLower) || existingEntries.has(decodedLower)

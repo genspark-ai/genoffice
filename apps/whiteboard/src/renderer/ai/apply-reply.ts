@@ -25,7 +25,11 @@ export function applyReply(
   const ops = reply.ops?.length ? applyOps(board, reply.ops, { id, alias }) : undefined
   const base = ops?.board ?? board
   const generates =
-    !ops || reply.groups.length > 0 || Boolean(reply.diagram) || Boolean(reply.sequence)
+    !ops ||
+    reply.groups.length > 0 ||
+    Boolean(reply.diagram) ||
+    Boolean(reply.sequence) ||
+    Boolean(reply.image)
   const generated = generates ? makeReplyShapes(reply, origin(base.shapes), id) : []
   if (generates && (!generated.length || base.shapes.length + generated.length > 5000)) return
   const shapes = generated.length ? followConnectors([...base.shapes, ...generated]) : base.shapes

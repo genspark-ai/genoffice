@@ -12,6 +12,7 @@ import {
   eqLayoutFontOf,
   eqLayoutTargetOf,
   eqLayoutText,
+  pastedEqFieldXml,
 } from '../src/renderer/editor/eq-layout'
 import { editorExtensions } from '../src/renderer/editor/extensions'
 import { leafTextForWordCount } from '../src/renderer/word-count'
@@ -180,6 +181,36 @@ describe('enclosed and combined characters', () => {
     holder.appendChild(html)
     const back = PmDOMParser.fromSchema(editor.schema).parse(holder).firstChild?.firstChild
     expect(back?.attrs).toEqual(node.attrs)
+  })
+
+  it('keeps the markup of a pasted field only when it is that field and nothing more', () => {
+    const run = (inner: string) => `<w:r>${inner}</w:r>`
+    const code = (text: string) => run(`<w:instrText xml:space="preserve">${text}</w:instrText>`)
+    const begin = run('<w:rPr><w:b/><w:sz w:val="24"/></w:rPr><w:fldChar w:fldCharType="begin"/>')
+    const end = run('<w:fldChar w:fldCharType="end"/>')
+    const field = begin + code(' eq \\o\\ac(\u25cb,A)') + end
+    expect(pastedEqFieldXml(field)).toBe(field)
+    for (const other of [
+      begin + code(' INCLUDEPICTURE "https://example.com/x.png" \\d') + end,
+      field + '<w:p><w:r><w:t>more</w:t></w:r></w:p>',
+      field + run('<w:drawing/>'),
+      begin + code(' eq \\o\\ac(\u25cb,A)') + run('<w:fldChar w:fldCharType="end" r:id="rId1"/>'),
+      begin.replace('<w:b/>', '<w:rPrChange w:id="1"><w:rPr/></w:rPrChange>') +
+        code(' eq \\o\\ac(\u25cb,A)') +
+        end,
+      begin + code(' eq \\o\\ac(\u25cb,A)') + '<zz:x/>' + end,
+      field + '</w:p><w:p>',
+      ...[
+        '<foo/>',
+        '<script/>',
+        '<w:p/>',
+        '<w:drawing/>',
+        '<w:rPrChange/>',
+        '<w:b><w:i/></w:b>',
+      ].map((child) => begin.replace('<w:b/>', child) + code(' eq \\o\\ac(\u25cb,A)') + end),
+      '',
+    ])
+      expect(pastedEqFieldXml(other), other).toBe('')
   })
 
   it('saves as the run that writes the field, and reads a file back as the same node', async () => {

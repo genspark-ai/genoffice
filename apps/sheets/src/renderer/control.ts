@@ -1,8 +1,28 @@
 import type { FWorkbook, FWorksheet } from '@univerjs/sheets/facade'
 
-/** Request/reply the shell relays from `genoffice open --range` and `genoffice selection`. */
+import {
+  isBackward,
+  viewError,
+  viewOk,
+  viewTimes,
+  type ViewRequest,
+} from '@genoffice/ui/view-control'
+import { clampZoomPercent, stepZoomPercent } from './zoom-range'
+
+/** Request/reply the shell relays from `genoffice open --range`, `genoffice selection` and voice control. */
 export type ControlRequest =
-  { cmd: 'goto'; target: { kind: string; sheet?: string; range?: string } } | { cmd: 'selection' }
+  | { cmd: 'goto'; target: { kind: string; sheet?: string; range?: string } }
+  | { cmd: 'selection' }
+  | { cmd: 'view'; view: ViewRequest }
+
+/** What moving the view needs from the app: the paging and zoom its own keys and ribbon run. */
+export interface SheetsViewHost {
+  /** `page-row:1`, `page-col:-1`, `zoom:120`: a screen of rows or columns with the active cell, as PageDown does */
+  ribbon: (command: string) => void
+  /** Ctrl+Home and Ctrl+End */
+  edge: (edge: 'start' | 'end') => Promise<void>
+  zoomPercent: () => number
+}
 
 export type ControlReply =
   | { status: 'ok'; result: Record<string, unknown> }
@@ -24,13 +44,77 @@ export function splitSheetRange(spec: string): { sheet?: string; range: string }
   return sheet ? { sheet, range } : { range }
 }
 
+const findSheet = (workbook: FWorkbook, name: string): FWorksheet | undefined =>
+  workbook.getSheetByName(name) ??
+  workbook.getSheets().find((s) => s.getSheetName().toLowerCase() === name.toLowerCase())
+
+function viewSheets(
+  view: ViewRequest,
+  workbook: FWorkbook,
+  host: SheetsViewHost,
+): ControlReply | Promise<ControlReply> {
+  const where = (): string => {
+    const cell = workbook.getActiveRange()?.getA1Notation()
+    return `sheet ${workbook.getActiveSheet().getSheetName()}${cell ? `, cell ${cell}` : ''}`
+  }
+  if ('page' in view) {
+    return viewError('unsupported', 'a workbook has no pages: name a worksheet or a cell')
+  }
+  if ('zoom' in view) {
+    const now = host.zoomPercent()
+    const percent =
+      view.zoom === 'fit'
+        ? 100
+        : typeof view.zoom === 'number'
+          ? clampZoomPercent(view.zoom)
+          : stepZoomPercent(now, view.zoom === 'in' ? 1 : -1)
+    host.ribbon(`zoom:${percent}`)
+    return viewOk(percent !== now, `zoom ${percent}%`)
+  }
+  if ('sheet' in view) {
+    const sheet = findSheet(workbook, view.sheet)
+    if (!sheet) {
+      return viewError('sheet_not_found', `no worksheet named ${view.sheet}`, {
+        sheets: workbook.getSheets().map((s) => s.getSheetName()),
+      })
+    }
+    const moved = workbook.getActiveSheet().getSheetName() !== sheet.getSheetName()
+    if (moved) workbook.setActiveSheet(sheet)
+    return viewOk(moved, `sheet ${sheet.getSheetName()}`)
+  }
+  // PageDown belongs to the cell editor while it is open, and the app's paging leaves it alone
+  if ((workbook as unknown as { isCellEditing?(): boolean }).isCellEditing?.()) {
+    return viewError('unsupported', 'a cell is being edited: finish or cancel the edit first')
+  }
+  // paging moves the active cell: before the sheet has one there is nothing to page from
+  if (!workbook.getActiveRange()) return { status: 'not_ready' }
+  const before = where()
+  const landed = (): ControlReply => viewOk(where() !== before, where())
+  if (view.step === 'start' || view.step === 'end') return host.edge(view.step).then(landed)
+  const axis = view.step === 'left' || view.step === 'right' ? 'col' : 'row'
+  const command = `page-${axis}:${isBackward(view.step) ? -1 : 1}`
+  for (let n = viewTimes(view.times); n > 0; n--) host.ribbon(command)
+  return landed()
+}
+
 export function handleSheetsControl(
   req: ControlRequest,
   workbook: FWorkbook | null | undefined,
   fileLoaded: boolean,
-): ControlReply {
+  host?: SheetsViewHost,
+): ControlReply | Promise<ControlReply> {
   // a pre-warmed spare view has a placeholder workbook mounted before the file is in
   if (!workbook || !fileLoaded) return { status: 'not_ready' }
+  if (req.cmd === 'view') {
+    if (!host) return { status: 'not_ready' }
+    try {
+      // throws until the sheet's render controllers exist
+      workbook.getActiveSheet().getVisibleRange()
+      return viewSheets(req.view, workbook, host)
+    } catch {
+      return { status: 'not_ready' }
+    }
+  }
   if (req.cmd === 'selection') {
     const sheet = workbook.getActiveSheet()
     try {
@@ -63,10 +147,7 @@ export function handleSheetsControl(
   }
   const wanted = sheetName ?? parsed.sheet
   const names = workbook.getSheets().map((s) => s.getSheetName())
-  const sheet = wanted
-    ? (workbook.getSheetByName(wanted) ??
-      workbook.getSheets().find((s) => s.getSheetName().toLowerCase() === wanted.toLowerCase()))
-    : workbook.getActiveSheet()
+  const sheet = wanted ? findSheet(workbook, wanted) : workbook.getActiveSheet()
   if (!sheet) {
     return {
       status: 'error',

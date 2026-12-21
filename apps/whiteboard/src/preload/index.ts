@@ -32,6 +32,7 @@ const api: WhiteboardApi = {
   exportVisio: (only) => ipcRenderer.invoke(ipc.exportVisio, only),
   insertPicture: (target, dataUrl, width, height) =>
     ipcRenderer.invoke(ipc.insertPicture, target, dataUrl, width, height),
+  generatePicture: (prompt, aspect) => ipcRenderer.invoke(ipc.generatePicture, prompt, aspect),
   copyPicture: (dataUrl, width, height) =>
     ipcRenderer.invoke(ipc.copyPicture, dataUrl, width, height),
   openLink: (link) => ipcRenderer.send(ipc.openLink, link),

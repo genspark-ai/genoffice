@@ -58,7 +58,19 @@ export type ControlReply =
  * What a renderer answers to `window.__genofficeControl(req)`; `not_ready`
  * means the document has not finished loading and the shell should ask again.
  */
-export type RendererControlRequest = { cmd: 'goto'; target: ControlTarget } | { cmd: 'selection' }
+export type RendererControlRequest =
+  { cmd: 'goto'; target: ControlTarget } | { cmd: 'selection' } | { cmd: 'view'; view: ControlView }
+
+/** Moving what an open document shows, without changing it; answered with `{ moved, at }`. */
+export type ControlView =
+  | {
+      step: 'down' | 'up' | 'left' | 'right' | 'next' | 'previous' | 'start' | 'end'
+      times?: number
+    }
+  /** 1-based page of a document, or slide of a deck */
+  | { page: number }
+  | { sheet: string }
+  | { zoom: 'in' | 'out' | 'fit' | number }
 
 export type RendererControlReply =
   | { status: 'ok'; result: Record<string, unknown> }

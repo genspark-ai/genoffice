@@ -5,7 +5,13 @@ import {
   workbookOperationSchema,
   type WorkbookOperation,
 } from '@genoffice/xlsx-gateway/domain/workbook-dsl'
-import { normalizeSheetRefs, primaryCellOf, primarySheetId, type SheetRef } from './mcp-sheet-refs'
+import {
+  normalizeSheetRefs,
+  opRuns,
+  primaryCellOf,
+  primarySheetId,
+  type SheetRef,
+} from './mcp-sheet-refs'
 
 /**
  * Renderer half of the MCP → sheets-grid bridge.
@@ -37,8 +43,14 @@ export interface McpSheetHandlers {
   readCells: (addresses: string[], sheetId?: string) => unknown
   /** the workbook's worksheets, for resolving name-addressed ops */
   sheets: () => readonly SheetRef[]
-  /** apply a workbook DSL batch (planFromOps + applyChangePlan) */
-  applyOps: (ops: WorkbookOperation[], dryRun: boolean) => Promise<unknown>
+  /** apply a workbook DSL batch as one undo step; a step is called once the steps before it
+   * have applied, and a dry run plans the first alone. `batch` is all of it as checked for
+   * shape: a sheet a later step is yet to resolve still goes by its name there */
+  applyOps: (
+    steps: ReadonlyArray<() => WorkbookOperation[]>,
+    dryRun: boolean,
+    batch: readonly WorkbookOperation[],
+  ) => Promise<unknown>
   /** bring a sheet (and optionally a cell) into view before/after an edit */
   focusSheet: (sheetId: string, address?: string) => void
   /** save to an explicit absolute path (dialog-free) */
@@ -158,25 +170,52 @@ export function installSheetsMcpBridge(handlers: McpSheetHandlers): () => void {
           }
           // Worksheet names are the stable reference (the CLI's vocabulary);
           // ids remain accepted. Resolved here, in the renderer, because only
-          // this process knows the open workbook's sheets.
-          const named = normalizeSheetRefs(ops, handlers.sheets())
-          if (!named.ok) {
-            reply(false, undefined, named.error)
-            return
+          // this process knows the open workbook's sheets. The whole batch is
+          // checked for shape before anything applies; a run after the first
+          // is resolved again once the runs before it have applied, which is
+          // when a sheet they add exists.
+          const runs = opRuns(ops)
+          const checked: unknown[] = []
+          for (const [index, run] of runs.entries()) {
+            const named = normalizeSheetRefs(run.ops, handlers.sheets(), run.start, index > 0)
+            if (!named.ok) {
+              reply(false, undefined, named.error)
+              return
+            }
+            checked.push(...named.ops)
           }
           // Same validation the built-in AI path applies (ai/tools.ts): without
           // it a missing sheetId surfaces later as a cryptic
           // "Unknown sheet: undefined" from the planner instead of naming the op.
-          const parsed = z.array(workbookOperationSchema).safeParse(named.ops)
+          const parsed = z.array(workbookOperationSchema).safeParse(checked)
           if (!parsed.success) {
-            reply(false, undefined, describeOpError(named.ops, parsed.error))
+            reply(false, undefined, describeOpError(checked, parsed.error))
             return
           }
-          const sheetId = primarySheetId(parsed.data)
           const dryRun = payload.dryRun === true
-          if (sheetId !== undefined && !dryRun)
-            handlers.focusSheet(sheetId, primaryCellOf(parsed.data))
-          reply(true, await handlers.applyOps(parsed.data, dryRun))
+          const steps = runs.map((run, index) => (): WorkbookOperation[] => {
+            let resolved = parsed.data.slice(run.start, run.start + run.ops.length)
+            if (index > 0) {
+              const named = normalizeSheetRefs(run.ops, handlers.sheets(), run.start)
+              if (!named.ok) throw new Error(named.error)
+              resolved = z.array(workbookOperationSchema).parse(named.ops)
+            }
+            const sheetId = primarySheetId(resolved)
+            if (sheetId !== undefined && !dryRun)
+              handlers.focusSheet(sheetId, primaryCellOf(resolved))
+            return resolved
+          })
+          const result = await handlers.applyOps(steps, dryRun, parsed.data)
+          const unplanned = runs[1]?.start
+          reply(
+            true,
+            dryRun && unplanned !== undefined && isRecord(result) && result.ok !== false
+              ? {
+                  ...result,
+                  note: `ops from #${unplanned} on are planned once the ops before them have applied; they are not in this preview`,
+                }
+              : result,
+          )
           return
         }
         case 'save_sheet': {
@@ -202,4 +241,8 @@ export function installSheetsMcpBridge(handlers: McpSheetHandlers): () => void {
       reply(false, undefined, error instanceof Error ? error.message : String(error))
     }
   }
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null
 }

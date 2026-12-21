@@ -47,7 +47,6 @@ import { needsParts, snapshotStage, TransitionCanvas } from './TransitionCanvas'
 import { MorphStage, morphOption } from './MorphStage'
 import { ContextMenu } from './ContextMenu'
 import {
-  gotoPosition,
   INITIAL_SHOW_KEYS,
   isInkPointer,
   nextPointer,
@@ -62,6 +61,7 @@ import {
   type ShowPointer,
   type ShowScreen,
 } from '../show-keys'
+import { registerShowRemote, runShowNav, type ShowRemote } from '../show-remote'
 import { InkLayer } from './ShowInk'
 import { useShowInk } from '../use-show-ink'
 import { DEFAULT_INK_COLOR, DEFAULT_LASER_COLOR, hasInk, type ShowInk } from '../show-ink'
@@ -812,6 +812,28 @@ export function SlideShowView({
     )
   }
 
+  const remoteRef = useRef<ShowRemote | null>(null)
+  remoteRef.current = {
+    nav: (action) => {
+      if (menuRef.current || heldInput(holdRef.current, 'key') !== 'run') return 'held'
+      if (kiosk && !kioskTakesKey(action.type)) return 'held'
+      const blank = showKeysRef.current.screen !== 'none'
+      setKeys(INITIAL_SHOW_KEYS)
+      if (blank) return 'restored'
+      runShowNav(action, { next, prev, goTo: (p) => goTo(p, false), setEnded, order })
+      return 'ran'
+    },
+    at: () => ({ pos, slide: (order[pos] ?? 0) + 1, ended }),
+  }
+  useEffect(
+    () =>
+      registerShowRemote({
+        nav: (action) => remoteRef.current!.nav(action),
+        at: () => remoteRef.current!.at(),
+      }),
+    [],
+  )
+
   // Keyboard navigation (capture beats the editor's generic shortcuts). The menu and the
   // keep-ink question own the keys while they are up.
   useEffect(() => {
@@ -847,26 +869,12 @@ export function SlideShowView({
           exitRef.current()
           return
         case 'next':
-          next()
-          return
         case 'prev':
-          prev()
-          return
         case 'first':
-          setEnded(false)
-          goTo(0, false)
-          return
         case 'last':
-          setEnded(false)
-          goTo(order.length - 1, false)
+        case 'goto':
+          runShowNav(r.action, { next, prev, goTo: (p) => goTo(p, false), setEnded, order })
           return
-        case 'goto': {
-          const p = gotoPosition(r.action.slideNumber, order)
-          if (p == null) return
-          setEnded(false)
-          goTo(p, false)
-          return
-        }
       }
     }
     window.addEventListener('keydown', onKey, true)

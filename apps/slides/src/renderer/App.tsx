@@ -9,6 +9,7 @@ import type {
   TableRenderNode,
 } from '@genoffice/pptx-render'
 import { handleSlidesControl, type ControlRequest } from './control'
+import { showRemote } from './show-remote'
 import type {
   AiSettings,
   AnimEffectKind,
@@ -1638,6 +1639,22 @@ export function App() {
     },
     [],
   )
+
+  // experimental voice control hands a request to the panel from the main process
+  useEffect(() => {
+    const ask = (event: Event): void => {
+      const detail = (event as CustomEvent<unknown>).detail
+      const request =
+        typeof detail === 'string'
+          ? { text: detail }
+          : (detail as { text?: string; attachments?: AttachmentMeta[] } | null)
+      if (request?.text?.trim()) {
+        pushAiPreset(request.text, true, undefined, request.attachments)
+      }
+    }
+    window.addEventListener('genoffice:ask-assistant', ask)
+    return () => window.removeEventListener('genoffice:ask-assistant', ask)
+  }, [pushAiPreset])
 
   // ── AI element edit queue ──────────────────────────────────────────────
   // Session-only: annotations are a scratchpad for the next AI submission, not
@@ -4639,17 +4656,41 @@ export function App() {
 
   const _fileName = slide ? path?.split('/').pop() || t('appUntitledPresentation') : undefined
 
+  const controlSlideRef = useRef(current)
+  controlSlideRef.current = current
   // genoffice CLI (`open --slide/--el`, `selection`): the shell evaluates this hook
   useEffect(() => {
     ;(window as unknown as Record<string, unknown>).__genofficeControl = (req: ControlRequest) =>
       handleSlidesControl(req, {
         slides,
         path,
-        current,
+        // a second request can arrive before the render the first one asked for
+        get current() {
+          return controlSlideRef.current
+        },
         selectedIds,
-        setCurrent,
+        setCurrent: (index) => {
+          controlSlideRef.current = index
+          setCurrent(index)
+        },
         setSelectedIds,
         clearEditing: () => setEditing(null),
+        showRunning: Boolean(slideShow || presenter),
+        masterOpen,
+        get show() {
+          return showRemote()
+        },
+        showSettled: () => new Promise((resolve) => setTimeout(resolve, 150)),
+        zoom: (to) => {
+          const now = zoomGestureRef.current.pending ?? zoomLiveRef.current
+          const next =
+            to === 'fit'
+              ? fitZoom(slide)
+              : clampZoom(to === 'in' ? nextPreset(now) : to === 'out' ? prevPreset(now) : to / 100)
+          if (to === 'fit') zoomToFit()
+          else previewZoom(next)
+          return { percent: Math.round(next * 100), changed: Math.abs(next - now) > 0.001 }
+        },
       })
   })
 

@@ -14,6 +14,10 @@ const handlers = new Map<string, Handler>()
 const sent: Array<{ channel: string; state: UpdateUiState | null }> = []
 const winOptions: Array<Record<string, unknown>> = []
 const shown = vi.fn()
+const positioned = vi.fn()
+const hidden = vi.fn()
+/** where the shell window sits: off to one side of a wide screen */
+const SHELL_BOUNDS = { x: 100, y: 60, width: 1288, height: 820 }
 const focused = vi.fn()
 
 class FakeWebContents {
@@ -24,14 +28,29 @@ class FakeWebContents {
 
 class FakeBrowserWindow {
   webContents = new FakeWebContents()
+  visible = false
   constructor(options: Record<string, unknown>) {
     winOptions.push(options)
   }
   isDestroyed(): boolean {
     return false
   }
+  getBounds(): typeof SHELL_BOUNDS {
+    return SHELL_BOUNDS
+  }
+  setPosition(x: number, y: number): void {
+    positioned(x, y)
+  }
   show(): void {
+    this.visible = true
     shown()
+  }
+  hide(): void {
+    this.visible = false
+    hidden()
+  }
+  isVisible(): boolean {
+    return this.visible
   }
   focus(): void {
     focused()
@@ -91,6 +110,8 @@ beforeEach(() => {
   sent.length = 0
   winOptions.length = 0
   shown.mockClear()
+  positioned.mockClear()
+  hidden.mockClear()
   focused.mockClear()
 })
 
@@ -104,6 +125,67 @@ describe('update window — settings-facing surface', () => {
     mod.showUpdateWindow(parent, state('available'), actions())
     expect(winOptions[0]!.modal).toBeUndefined()
     expect(winOptions[0]!.parent).toBe(parent)
+  })
+
+  it('opens centered over the shell window, not the screen', async () => {
+    const mod = await loadModule()
+    mod.showUpdateWindow(parent, state('available'), actions())
+    // 400×430 card over a 1288×820 window at (100, 60)
+    expect(winOptions[0]).toMatchObject({ width: 400, height: 430, x: 544, y: 255 })
+  })
+
+  it('re-centers when it is surfaced again, in case the shell window moved', async () => {
+    const mod = await loadModule()
+    mod.showUpdateWindow(parent, state('available'), actions())
+    mod.showUpdateWindow(parent, state('downloading'), actions())
+    expect(positioned).toHaveBeenCalledWith(544, 255)
+  })
+
+  it('waits while the first-run guide is on screen, and comes out when it is done', async () => {
+    const mod = await loadModule()
+    mod.holdUpdateWindow(true)
+    mod.showUpdateWindow(parent, state('available'), actions())
+    expect(winOptions).toHaveLength(0)
+    // the update is known all the same: Settings → About can offer it
+    expect(mod.currentUpdateUiState()?.phase).toBe('available')
+    mod.holdUpdateWindow(false)
+    expect(winOptions).toHaveLength(1)
+  })
+
+  it('steps aside when the guide comes up over an open card, then returns', async () => {
+    const mod = await loadModule()
+    mod.showUpdateWindow(parent, state('available'), actions())
+    mod.showUpdateWindow(parent, state('downloading'), actions())
+    shown.mockClear()
+    mod.holdUpdateWindow(true)
+    expect(hidden).toHaveBeenCalledTimes(1)
+    mod.holdUpdateWindow(false)
+    expect(shown).toHaveBeenCalledTimes(1)
+    expect(winOptions).toHaveLength(1)
+  })
+
+  it('shows over the guide when the user asked for it', async () => {
+    const mod = await loadModule()
+    mod.holdUpdateWindow(true)
+    mod.showUpdateWindow(parent, state('available'), actions(), { userAsked: true })
+    expect(winOptions).toHaveLength(1)
+  })
+
+  it('owes nothing once the card was dismissed while waiting', async () => {
+    const mod = await loadModule()
+    mod.holdUpdateWindow(true)
+    mod.showUpdateWindow(parent, state('available'), actions())
+    mod.closeUpdateWindow()
+    mod.holdUpdateWindow(false)
+    expect(winOptions).toHaveLength(0)
+  })
+
+  it('does nothing when the guide ends with no update known', async () => {
+    const mod = await loadModule()
+    mod.holdUpdateWindow(true)
+    mod.holdUpdateWindow(false)
+    expect(winOptions).toHaveLength(0)
+    expect(shown).not.toHaveBeenCalled()
   })
 
   it('broadcasts every state push to the shell window', async () => {

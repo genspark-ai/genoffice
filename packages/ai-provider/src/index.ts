@@ -124,7 +124,10 @@ export {
   AI_CHAT_RESPONSE_TIMEOUT_MS,
   AI_CONNECT_TIMEOUT_MS,
   AI_IDLE_TIMEOUT_MS,
+  AI_WATCHDOG_HEARTBEAT_MS,
+  AI_WATCHDOG_MAX_TIMEOUT_MS,
   AiTimeoutError,
+  createEndpointWatchdog,
   createStreamWatchdog,
 } from './watchdog'
 export type { StreamWatchdog } from './watchdog'

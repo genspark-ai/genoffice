@@ -24,7 +24,14 @@ import { isMultiSelectModifier, MultiSelect } from './multi-select'
 import { retypedCellParas } from './retyped-cell-paras'
 import { pictureDisplaySrc, type PictureVector } from './picture-vectors'
 import { CrossCellDrag } from './cross-cell-drag'
-import { Editor, Extension, Node, type AnyExtension } from '@tiptap/core'
+import {
+  Editor,
+  Extension,
+  Node,
+  getExtensionField,
+  type AnyExtension,
+  type Attribute,
+} from '@tiptap/core'
 import { SHAPE_INLINE_WRAP } from './floating-z-order'
 import { resizeDragOf, snappedDragPointer, snappedResize } from './drawing-grid'
 import { selectBoxAt, selectedBoxPlugin } from './selected-box'
@@ -36,7 +43,7 @@ import {
   type ObjectUnit,
   type OffsetFrame,
 } from './object-multi-select'
-import { encloseMarkClass, eqLayoutText } from './eq-layout'
+import { encloseMarkClass, eqLayoutText, pastedEqFieldXml } from './eq-layout'
 import { StreamingTailGuardExtension } from './streaming-tail-guard'
 import { SectionEditGuardExtension } from './section-edit-guard'
 import { PermRegionsExtension } from './perm-regions'
@@ -346,6 +353,7 @@ import {
   runPictureClipboardPlugin,
 } from './run-picture-clipboard'
 import { clipboardTableAttrs } from './table-clipboard'
+import { holdsNoMarkup } from './pasted-values'
 import { moveBlocks } from './move-block'
 import { tablePositionCss, tableWidthCss, type TableWidthInput } from './table-geometry'
 import {
@@ -388,6 +396,24 @@ const ANCHOR_IND_SUB = ' - var(--anchor-ind,0px) - var(--anchor-pad,0px)'
 const BLOCK_PICTURE_CTX = RUN_PICTURE_CTX
 const FLOAT_TABLE_CTX = RUN_PICTURE_CTX
 
+function htmlAlign(el: HTMLElement): string | null {
+  const align = el.getAttribute('align')?.toLowerCase() ?? ''
+  return ['left', 'center', 'right', 'justify'].includes(align) ? align : null
+}
+
+const HTML_VALIGN = new Map([
+  ['top', 'top'],
+  ['middle', 'center'],
+  ['bottom', 'bottom'],
+])
+const htmlVAlign = (el: HTMLElement): string | null =>
+  HTML_VALIGN.get(el.getAttribute('valign')?.toLowerCase() ?? '') ?? null
+
+const htmlSpan = (name: 'colspan' | 'rowspan') => (el: HTMLElement) => {
+  const span = Number(el.getAttribute(name))
+  return Number.isInteger(span) && span >= 1 ? span : null
+}
+
 const anchorAttrs = {
   docxIndex: { default: null as number | null },
   /** Anchor generation paired with parsed.blocks; stale epochs are regenerated rather than matched by index. */
@@ -410,7 +436,7 @@ const anchorAttrs = {
   /** Endpoints of cross-paragraph comment ranges (only one end in this paragraph); written back on paragraph rebuild to avoid orphan marks */
   commentStarts: { default: null as string[] | null },
   commentEnds: { default: null as string[] | null },
-  align: { default: null as string | null },
+  align: { default: null as string | null, parseHTML: htmlAlign },
   lineSpacing: { default: null as number | null },
   /** Word line-spacing rule (auto/atLeast/exact); null = auto */
   lineRule: { default: null as string | null },
@@ -593,7 +619,7 @@ export const DocNoteRef = Node.create({
       mark: { default: null as string | null, rendered: false },
       // the marker run's own rPr bytes, so a styled reference survives a save
       // that rebuilds its paragraph (same bargain as the inline image's attr)
-      rawRPr: { default: null as string | null, rendered: false },
+      rawRPr: { default: null as string | null, rendered: false, parseHTML: () => null },
       // bookmarks on the mark alone: the target of a NOTEREF cross-reference
       hiddenBookmarks: { default: null as string[] | null, rendered: false },
     }
@@ -763,7 +789,7 @@ export const DocRuby = Node.create({
     return {
       base: { default: '' },
       rt: { default: '' },
-      xml: { default: '' },
+      xml: { default: '', parseHTML: () => null },
     }
   },
   parseHTML() {
@@ -863,7 +889,10 @@ export const DocEqLayout = Node.create({
       a: onElement('a', 'data-a', ''),
       b: onElement('b', 'data-b', ''),
       style: onElement('style', 'data-fit', null),
-      xml: onElement('xml', 'data-field', ''),
+      xml: {
+        ...onElement('xml', 'data-field', ''),
+        parseHTML: (el: HTMLElement) => pastedEqFieldXml(el.getAttribute('data-field') ?? ''),
+      },
     }
   },
   parseHTML() {
@@ -3199,9 +3228,9 @@ export const ListNumberingExtension = Extension.create<object, ListNumberingStor
 const tableCellAttrs = {
   /** the whole cell lies in an editing permission range open to everyone: editable while the document is protected read-only (display only, never written back) */
   permEditable: { default: false },
-  vAlign: { default: null as string | null },
+  vAlign: { default: null as string | null, parseHTML: htmlVAlign },
   borders: { default: null as Record<string, unknown> | null },
-  rawTcPr: { default: null as string | null },
+  rawTcPr: { default: null as string | null, parseHTML: () => null },
   /** tcPr w:cellIns/w:cellDel cell revision ({kind, author, ...} | null) */
   cellRevision: { default: null as Record<string, string> | null },
   /** tracked cell-property change (tcPr w:tcPrChange); null = accepted, resolved:'reject' = rejected */
@@ -3229,8 +3258,8 @@ const tableCellAttrs = {
   /** inert grid space standing in for a merged-away cell no rowspan covers;
    *  its real cell is rebuilt from the table's continuationCells record */
   mergeGap: { default: false },
-  colspan: { default: 1 },
-  rowspan: { default: 1 },
+  colspan: { default: 1, parseHTML: htmlSpan('colspan') },
+  rowspan: { default: 1, parseHTML: htmlSpan('rowspan') },
   colwidth: { default: null as number[] | null },
   fill: { default: null as string | null },
   /** the table style's shading and lines for this cell under the table's w:tblLook
@@ -3240,7 +3269,7 @@ const tableCellAttrs = {
   styleBorders: { default: null as Record<string, unknown> | null },
   color: { default: null as string | null },
   bold: { default: false },
-  align: { default: null as string | null },
+  align: { default: null as string | null, parseHTML: htmlAlign },
 }
 
 export function borderWidthPx(b: BorderLine): number {
@@ -4049,13 +4078,13 @@ export const DocTableRow = Node.create({
       /** w:cantSplit (the row may not break across pages) */
       cantSplit: { default: false },
       cantSplitEdited: { default: false },
-      rawTrPr: { default: null as string | null },
+      rawTrPr: { default: null as string | null, parseHTML: () => null },
       /** trPr w:ins/w:del row-level revision ({kind, author, ...} | null) */
       rowRevision: { default: null as Record<string, string> | null },
       /** tracked row-property change (trPr w:trPrChange) */
       trPrChange: { default: null as Record<string, string> | null },
       /** raw <w:tblPrEx> bytes (table-property exceptions, passed through) */
-      rawTblPrEx: { default: null as string | null },
+      rawTblPrEx: { default: null as string | null, parseHTML: () => null },
       /** tracked exception change (tblPrEx w:tblPrExChange) */
       tblPrExChange: { default: null as Record<string, string> | null },
     }
@@ -4139,7 +4168,7 @@ export const DocCellBoxes = Node.create({
     return {
       boxes: { default: null as TextboxDisplay[] | null },
       /** per box: a paragraph of its anchor's drawings alone, which the boxes save from once out of the table */
-      xml: { default: null as (string | null)[] | null, rendered: false },
+      xml: { default: null as (string | null)[] | null, rendered: false, parseHTML: () => null },
     }
   },
   parseHTML() {
@@ -4591,7 +4620,11 @@ export const DocProtected = Node.create({
       /** the picture as an SVG, drawn instead of the bitmap (see PictureVector) */
       imageVector: { default: null as PictureVector | null, rendered: false },
       /** a file's in-line picture paragraph: its picture run, for a drop into a line of text */
-      imageDrawingRun: { default: null as InlineDrawingRun | null, rendered: false },
+      imageDrawingRun: {
+        default: null as InlineDrawingRun | null,
+        rendered: false,
+        parseHTML: () => null,
+      },
       imageMetafile: { default: false, rendered: false },
       oleProgId: { default: null as string | null },
       /** display size in CSS px (blockType === 'image'), editable via drag handles */
@@ -4704,7 +4737,7 @@ export const DocProtected = Node.create({
       /** display-only SmartArt degrade (precomputed diagram drawing shapes) */
       diagramDisplay: { default: null as DiagramDisplay | null },
       /** self-contained OOXML fragment for editor-created content (new tables) */
-      genXml: { default: null as string | null },
+      genXml: { default: null as string | null, parseHTML: () => null },
       /** how a block brought in from another file looked on arrival: while it still does, genXml saves as it came */
       genPristine: { default: null as string | null, rendered: false },
       /** new image awaiting embedding at save time */
@@ -4718,7 +4751,7 @@ export const DocProtected = Node.create({
       /** alternative text (wp:docPr descr) */
       imageAlt: { default: null as string | null, rendered: false },
       imageLink: { default: null as string | null, rendered: false },
-      linkXml: { default: null as string | null, rendered: false },
+      linkXml: { default: null as string | null, rendered: false, parseHTML: () => null },
       /** picture outline (pic:spPr a:ln solid fill, display-only) */
       imageBorder: { default: null as { color: string; widthPt: number } | null },
       /** replacement bytes for an original image (crop/background removal/replace):
@@ -4745,7 +4778,7 @@ export const DocProtected = Node.create({
         /* stripped payload: size falls back below */
       }
       const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : null)
-      const str = (v: unknown) => (typeof v === 'string' && v ? v : null)
+      const str = (v: unknown) => (typeof v === 'string' && v && holdsNoMarkup(v) ? v : null)
       return {
         blockType: 'image',
         label: 'Image',
@@ -4782,7 +4815,7 @@ export const DocProtected = Node.create({
             /* foreign img without our payload: presentation size below */
           }
           const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : null)
-          const str = (v: unknown) => (typeof v === 'string' && v ? v : null)
+          const str = (v: unknown) => (typeof v === 'string' && v && holdsNoMarkup(v) ? v : null)
           return {
             blockType: 'image',
             label: 'Image',
@@ -8807,7 +8840,7 @@ export const TextboxParagraph = Node.create({
   addAttributes() {
     return {
       styleId: { default: null as string | null },
-      align: { default: null as string | null },
+      align: { default: null as string | null, parseHTML: htmlAlign },
       bidi: { default: null as boolean | null },
       bidiInherited: { default: null as boolean | null },
       lineSpacing: { default: null as number | null },
@@ -9050,8 +9083,36 @@ const RtlSeparatorExtension = Extension.create({
   },
 })
 
-/** shared with the main editor: same mark names, so ribbon commands route 1:1 */
-export const textboxSubExtensions = [
+type DeclaredAttributes = Record<string, Partial<Attribute>>
+const readFromNoElement = () => null
+
+/**
+ * Tiptap reads an attribute without a parseHTML from the element's attribute
+ * of that name. Nothing this app writes carries one, so only foreign HTML set
+ * values that way, and a save writes many of them into the file as they are.
+ */
+export function withoutSameNameAttributeParsing(extension: AnyExtension): AnyExtension {
+  if (extension.type === 'extension') return extension
+  const declare = getExtensionField<(() => DeclaredAttributes) | undefined>(
+    extension,
+    'addAttributes',
+    { name: extension.name, options: extension.options, storage: extension.storage },
+  )
+  if (Object.values(declare?.() ?? {}).every((spec) => spec.parseHTML)) return extension
+  return (extension as Node).extend({
+    addAttributes() {
+      const declared = (this.parent?.() ?? {}) as DeclaredAttributes
+      return Object.fromEntries(
+        Object.entries(declared).map(([name, spec]) => [
+          name,
+          spec.parseHTML ? spec : { ...spec, parseHTML: readFromNoElement },
+        ]),
+      )
+    },
+  })
+}
+
+const textboxSubDeclared: AnyExtension[] = [
   Node.create({ name: 'doc', topNode: true, content: 'block+' }),
   PromptFocusExtension,
   DocText,
@@ -9088,6 +9149,11 @@ export const textboxSubExtensions = [
   SpellIgnoreOnceExtension,
   GrammarMarksExtension.configure({ textModeOnly: true }),
 ]
+
+/** shared with the main editor: same mark names, so ribbon commands route 1:1 */
+export const textboxSubExtensions: AnyExtension[] = textboxSubDeclared.map(
+  withoutSameNameAttributeParsing,
+)
 
 /** what a text box on the page runs: its own red lines beside the text extensions */
 export const textboxEditorExtensions = [
@@ -9295,6 +9361,6 @@ function withoutDefaultAttributeRendering(extension: AnyExtension): AnyExtension
 /** the list before that change: the test renders with both and compares */
 export const editorExtensionsAsDeclared: AnyExtension[] = declaredExtensions
 
-export const editorExtensions: AnyExtension[] = declaredExtensions.map(
-  withoutDefaultAttributeRendering,
-)
+export const editorExtensions: AnyExtension[] = declaredExtensions
+  .map(withoutDefaultAttributeRendering)
+  .map(withoutSameNameAttributeParsing)

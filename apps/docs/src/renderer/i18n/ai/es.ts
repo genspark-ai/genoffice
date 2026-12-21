@@ -112,9 +112,10 @@ export const es = {
     'Control de cambios desactivado: los cambios de la IA se aplican de inmediato (aún puedes revertirlos debajo de la respuesta)',
   aiRevisionBarTitle: 'Revisiones',
   aiRevisionCount: '{count} cambios pendientes',
+  aiRevisionKindReplace: 'Reemplazado',
+  aiRevisionKindInsert: 'Insertado',
   aiRevisionRejectAll: 'Rechazar todo',
   aiRevisionAcceptAll: 'Aceptar todo',
-  aiRevisionPara: 'Párrafo {n}',
   aiTurnLimit:
     '(Se alcanzó el límite de llamadas a herramientas de esta solicitud; la respuesta anterior refleja los pasos completados hasta ahora y puede estar incompleta.)',
   aiStopped: '(Detenido)',

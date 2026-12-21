@@ -211,7 +211,9 @@ export function pastedRunPictureAttrs(img: HTMLElement): Attrs | false {
   if (!carried) return { dataUrl, widthPx: px(img.style.width), heightPx: px(img.style.height) }
   const attrs: Attrs = { dataUrl }
   for (const key of NUMBERS) if (isNumber(carried[key])) attrs[key] = carried[key]
-  for (const key of STRINGS) if (typeof carried[key] === 'string') attrs[key] = carried[key]
+  // a link names a target Word fetches when it opens the file: never taken from the clipboard
+  for (const key of STRINGS)
+    if (key !== 'link' && typeof carried[key] === 'string') attrs[key] = carried[key]
   for (const key of FLAGS) if (carried[key] === true) attrs[key] = true
   const rPr = String(attrs.rawRPr ?? '')
   if (rPr && !(/^<w:rPr>[\s\S]*<\/w:rPr>$/.test(rPr) && isWellFormed(rPr))) delete attrs.rawRPr

@@ -109,9 +109,10 @@ export const ja = {
   aiTrackOffTitle: '変更履歴オフ:AI の変更はすぐに反映されます(返信の下から変更前に戻せます)',
   aiRevisionBarTitle: '変更履歴',
   aiRevisionCount: '{count} 件の変更',
+  aiRevisionKindReplace: '置換',
+  aiRevisionKindInsert: '挿入',
   aiRevisionRejectAll: 'すべて元に戻す',
   aiRevisionAcceptAll: 'すべて承諾',
-  aiRevisionPara: '段落 {n}',
   aiTurnLimit:
     '（1 回のリクエストのツール呼び出し上限に達したため、ここまでに完了した内容に基づく回答です。不完全な場合があります。）',
   aiStopped: '(停止しました)',

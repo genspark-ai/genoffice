@@ -12,6 +12,9 @@
 <p align="center"><b>세계 최초의 완전한 기능을 갖춘 오픈소스 AI 오피스 스위트.</b><br>
 Word, Excel, PowerPoint, PDF 파일을 당신과 당신의 AI가 함께 편집하고, 실제 포맷 그대로 저장합니다.</p>
 
+<p align="center"><b>새 기능:</b> <a href="#voice-control"><b>음성 제어 — OpenAI Skydive와 비슷하지만 오픈소스</b></a>.<br>
+명령을 말하면 Mac, Windows, Linux에서 실제 파일을 편집합니다. 실험적 기능이며 기본적으로 꺼져 있습니다.</p>
+
 <p align="center">
   <a href="../../LICENSE"><img src="https://img.shields.io/github/license/genspark-ai/genoffice" alt="라이선스: Apache-2.0"></a>
   <a href="https://github.com/genspark-ai/genoffice/releases/latest"><img src="https://img.shields.io/github/v/release/genspark-ai/genoffice" alt="최신 릴리스"></a>
@@ -24,6 +27,7 @@ Word, Excel, PowerPoint, PDF 파일을 당신과 당신의 AI가 함께 편집�
 
 <p align="center">
   <a href="#download"><b>다운로드</b></a> ·
+  <a href="#voice-control"><b>음성 제어</b></a> ·
   <a href="#skills"><b>스킬</b></a> ·
   <a href="#command-line-and-agent-skill"><b>CLI</b></a> ·
   <a href="#mcp-server"><b>MCP</b></a> ·
@@ -73,6 +77,7 @@ PowerPoint 97–2003 `.ppt` 파일과 한컴 문서(`.hwp`, `.hwpx`)도 마찬�
   Qwen, Doubao, MiniMax, Grok, Mistral, OpenRouter, Requesty, Opper, Cheaper
   Inference, Atlas Cloud는 물론 OpenAI 호환 엔드포인트(로컬 서버 포함)까지 직접
   가져올 수 있습니다.
+- **말로 시키세요.** OpenAI Skydive와 같은 발상의 오픈소스 실험적 음성 제어입니다. "make a three-slide deck from this"나 "undo that"이라고 말하면 GenOffice가 열려 있는 파일을 편집합니다. 기본적으로 꺼져 있습니다 — [음성 제어](#voice-control)를 참고하세요.
 - **스크립트로 다룰 수 있고, 에이전트가 바로 쓸 수 있습니다.** 앱에는
   `genoffice` 명령줄과 Claude Code, Codex, Cursor, Gemini CLI, GitHub Copilot,
   OpenCode, Windsurf용 스킬이 함께 제공되어, 코딩 에이전트가 창 하나 열지
@@ -83,6 +88,28 @@ PowerPoint 97–2003 `.ppt` 파일과 한컴 문서(`.hwp`, `.hwpx`)도 마찬�
 [Windows](https://github.com/genspark-ai/genoffice/releases/latest) (x64 및 Arm) ·
 [Linux](https://github.com/genspark-ai/genoffice/releases/latest) (deb, rpm, AppImage) —
 자세한 내용과 요구 사항은 [다운로드](#download) 섹션을 참고하세요.
+
+## <a id="voice-control"></a>음성 제어 — OpenAI Skydive와 비슷하지만 오픈소스
+
+**말하면 GenOffice가 합니다 — 실제 파일에서.** Skydive는 컴퓨터에 말을 건다는 것이 어떤 느낌인지 보여 주었습니다. GenOffice는 같은 발상을 소스 코드를 읽어 볼 수 있는 오피스 스위트로 가져옵니다. 명령을 말하면 열려 있는 문서를 편집하고, 그 문서로 새 문서를 만들고, "undo that"이라고 말하면 마지막 단계를 되돌립니다.
+
+<img src="../assets/readme/voice-control-motion.webp" alt="소리 없이 반복 재생되는 GenOffice 음성 제어 영상: Settings에서 음성 제어를 켜고, 음성 명령 하나가 100,000을 넘는 9월 셀을 빨간색으로 채우고 다른 명령이 이를 되돌리며, 통합 문서로 덱을 만들어 제목을 더 크고 파랗게 바꾸고, 화이트보드에 순서도를 그리고, 커피숍 랜딩 페이지를 만들어 이름과 색을 바꾼다" width="100%">
+
+영상의 모든 장면은 자막에 나온 명령을 앱이 수행하는 모습을 녹화한 것입니다. 대기 시간은 빠르게 돌렸고, 명령은 스크립트가 음성 창으로 보냈습니다.
+
+- **"Give every September figure above one hundred thousand a red background."** 시트에 조건부 서식이 적용됩니다. **"Undo that."** — 서식이 사라집니다.
+- **"Make a three-slide deck from this."** 통합 문서가 Slides로 넘어가 편집 가능한 `.pptx`로 돌아옵니다. **"Make the title bigger and turn it blue."** 눈앞의 슬라이드에서 제목이 바뀝니다.
+- **"Open a whiteboard and draw our order approval flow."** 스윔레인 다이어그램이 그려진 새 화이트보드가 열립니다.
+- **"Make a landing page for a small neighborhood coffee shop."** 페이지가 작성되고, 이어서 **"Change the shop name to Blue Door Coffee."** 그리고 **"Make the buttons green."** 명령으로 계속 편집합니다.
+
+|           | GenOffice 음성 제어                                                    | OpenAI Skydive                  |
+| --------- | ---------------------------------------------------------------------- | ------------------------------- |
+| 실행 환경 | macOS, Windows, Linux                                                  | macOS(Windows 준비 중)          |
+| 소스      | 공개, Apache-2.0                                                       | 비공개                          |
+| 이용 방법 | 무료 앱. Genspark로 로그인하거나 직접 모델을 연결                      | ChatGPT Pro 및 Business Premium |
+| 작업 대상 | GenOffice에 열려 있는 문서, 그리고 macOS와 Windows의 다른 애플리케이션 | Mac의 애플리케이션              |
+
+**실험적 기능이며 기본적으로 꺼져 있습니다.** **Settings › General › Experimental › Voice control**에서 켜면 탭 표시줄에 마이크 버튼이 나타납니다. 말하거나, 같은 명령을 음성 창에 입력하세요. Genspark에 로그인한 상태에서는 음성과 명령이 Genspark로 전송되어 인식되고 수행됩니다. 그렇지 않다면 **Settings › General › Voice control models**에서 직접 모델을 지정하세요. 각 명령을 어떻게 수행할지는 모델이 정하므로 같은 문장이라도 항상 같은 경로로 처리되지는 않습니다 — 원하던 단계가 아니면 "undo that"이라고 말하세요. 다른 애플리케이션을 조작하려면 시스템의 손쉬운 사용 및 화면 기록 권한이 필요하며, macOS와 Windows에서 사용할 수 있습니다.
 
 ## <a id="demo"></a>데모
 

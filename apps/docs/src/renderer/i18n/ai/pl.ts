@@ -111,9 +111,10 @@ export const pl = {
     'Śledzenie zmian wyłączone: zmiany AI są stosowane od razu (nadal możesz przywrócić stan pod odpowiedzią)',
   aiRevisionBarTitle: 'Zmiany',
   aiRevisionCount: 'Oczekujące zmiany: {count}',
+  aiRevisionKindReplace: 'Zastąpiono',
+  aiRevisionKindInsert: 'Wstawiono',
   aiRevisionRejectAll: 'Odrzuć wszystkie',
   aiRevisionAcceptAll: 'Zaakceptuj wszystkie',
-  aiRevisionPara: 'Akapit {n}',
   aiTurnLimit:
     '(Osiągnięto limit rund wywołań narzędzi dla tego żądania; powyższa odpowiedź opiera się na dotychczas ukończonych krokach i może być niepełna.)',
   aiStopped: '(Zatrzymano)',

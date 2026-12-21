@@ -113,9 +113,10 @@ export const it = {
     "Revisioni disattivate: le modifiche dell'IA vengono applicate subito (puoi comunque ripristinare sotto la risposta)",
   aiRevisionBarTitle: 'Revisioni',
   aiRevisionCount: '{count} modifiche in sospeso',
+  aiRevisionKindReplace: 'Sostituito',
+  aiRevisionKindInsert: 'Inserito',
   aiRevisionRejectAll: 'Rifiuta tutto',
   aiRevisionAcceptAll: 'Accetta tutto',
-  aiRevisionPara: 'Paragrafo {n}',
   aiTurnLimit:
     '(Raggiunto il limite di chiamate agli strumenti per questa richiesta; la risposta sopra riflette i passaggi completati finora e potrebbe essere incompleta.)',
   aiStopped: '(Interrotto)',

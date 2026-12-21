@@ -1,4 +1,12 @@
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { PNG } from 'pngjs'
@@ -15,6 +23,7 @@ const pictures = vi.hoisted(() => ({
   configured: false,
   asked: [] as { prompt: string; aspectRatio?: string }[],
   failing: [] as string[],
+  held: undefined as Promise<void> | undefined,
   webp: false,
   broken: false,
   mislabeled: false,
@@ -42,6 +51,7 @@ vi.mock('@genoffice/ai-search', () => ({
   localMediaRoots: () => [],
   generateImageTool: async (_settings: string, input: { prompt: string; aspectRatio?: string }) => {
     pictures.asked.push(input)
+    await pictures.held
     return pictures.failing.some((words) => input.prompt.startsWith(words))
       ? { error: 'the provider refused' }
       : { url: 'https://x.test/made.png' }
@@ -84,6 +94,8 @@ afterEach(() => {
   pictures.configured = false
   pictures.asked = []
   pictures.failing = []
+  pictures.held = undefined
+  vi.useRealTimers()
   pictures.webp = false
   pictures.broken = false
   pictures.mislabeled = false
@@ -228,7 +240,7 @@ describe('slides images', () => {
       const out = await run(dir, { page: '0', pick })
       return (out.detail as unknown as Detail).pages[0]!.queries[0]!
     }
-    await run(dir)
+    const first = (await run(dir)).detail as unknown as Detail
     const again = await ask('none: quay')
     expect(again.candidates.map((c) => [c.n, letter(c.file)])).toEqual(
       [...'defghi'].map((name, i) => [i + 1, name]),
@@ -240,6 +252,11 @@ describe('slides images', () => {
       [...'efghi'].map((name, i) => [i + 1, name]),
     )
     expect(picked.picked!.map(letter)).toEqual(['f'])
+    // the first search's picture is gone too: what the page is shown still refuses a pick at once
+    rmSync(first.pages[0]!.queries[0]!.candidates[0]!.file)
+    const made = [...searches.made]
+    await expect(run(dir, { page: '0', pick: '6' })).rejects.toThrow('names no candidate')
+    expect(searches.made).toEqual(made)
   })
 
   it('searches a query once, drops what cannot be placed and gives each page its own picture', async () => {
@@ -472,6 +489,159 @@ describe('slides images', () => {
     const third = (await run(dir)).detail as unknown as Detail
     expect(pictures.asked).toHaveLength(3)
     expect(third.pages[0]!.queries[0]!.error).toBeUndefined()
+  })
+
+  it('keeps what every one of several calls made at once on a deck did', async () => {
+    const dir = tempDir()
+    dirs.push(dir)
+    writeFileSync(
+      join(dir, 'outline.json'),
+      JSON.stringify({
+        core_hook: 'Ports move the world',
+        pages: [page('Cover', ['port']), page('Cranes', ['crane']), page('Ships', ['ship'])],
+      }),
+    )
+    const urls = (names: string) => [...names].map((name) => `https://x.test/${name}`)
+    searches.hits = { port: urls('ab'), crane: urls('cd'), ship: urls('ef') }
+    const letter = (file: string | null) =>
+      String.fromCharCode(PNG.sync.read(readFileSync(file!)).data[0]!)
+
+    // two pages searched for the first time at once: each search keeps a folder of its own
+    await Promise.all([run(dir, { page: '0' }), run(dir, { page: '1' })])
+    expect(readdirSync(join(dir, 'assets')).filter((name) => /^q\d+$/.test(name))).toHaveLength(2)
+    expect(searches.made.sort()).toEqual(['crane', 'port'])
+    searches.made = []
+    const all = ((await run(dir)).detail as unknown as Detail).pages
+    expect(searches.made).toEqual(['ship'])
+    expect(all.map((p) => p.queries[0]!.candidates.map((c) => letter(c.file)))).toEqual([
+      ['a', 'b'],
+      ['c', 'd'],
+      ['e', 'f'],
+    ])
+
+    // three looks answered at once: none is lost to the one that wrote last
+    await Promise.all(['0', '1', '2'].map((at) => run(dir, { page: at, pick: '2' })))
+    const after = ((await run(dir)).detail as unknown as Detail).pages
+    expect(after.map((p) => p.queries[0]!.picked?.map(letter))).toEqual([['b'], ['d'], ['f']])
+
+    // a call that fails does not hold up the ones after it
+    await expect(run(dir, { page: '0', pick: '5' })).rejects.toThrow('names no candidate')
+    expect((await run(dir, { page: '0', pick: '1' })).summary).toContain('1 photo(s) planned')
+  })
+
+  it('refuses a pick that cannot be taken before anything is searched or generated', async () => {
+    const dir = tempDir()
+    dirs.push(dir)
+    writeFileSync(
+      join(dir, 'outline.json'),
+      JSON.stringify({
+        core_hook: 'Ports move the world',
+        pages: [
+          { ...page('Cover', ['port']), image_prompts: ['A paper-cut harbour at dawn'] },
+          page('Ships', ['ship', 'dock']),
+          page('Close', []),
+        ],
+      }),
+    )
+    pictures.configured = true
+    searches.hits = { port: ['https://x.test/a', 'https://x.test/b'] }
+    const untouched = () => {
+      expect(searches.made).toEqual([])
+      expect(pictures.asked).toEqual([])
+      expect(existsSync(join(dir, 'assets', 'images.json'))).toBe(false)
+    }
+    await expect(run(dir, { page: '0', pick: 'the second one' })).rejects.toThrow(
+      'names no candidate',
+    )
+    await expect(run(dir, { page: '0', pick: '9' })).rejects.toThrow('names no candidate')
+    await expect(run(dir, { page: '0', query: 'harbour', pick: '1' })).rejects.toThrow(
+      'plans no search for "harbour"',
+    )
+    await expect(run(dir, { page: '1', pick: '1' })).rejects.toThrow('plans 2 searches')
+    await expect(run(dir, { page: '2', pick: '1' })).rejects.toThrow('plans no photo search')
+    untouched()
+
+    // only the search itself shows that 3 is one too many: what it brought is kept
+    await expect(run(dir, { page: '0', pick: '3' })).rejects.toThrow('names no candidate')
+    expect(searches.made).toEqual(['port'])
+    expect(pictures.asked).toHaveLength(1)
+    const kept = (await run(dir, { page: '0' })).detail as unknown as Detail
+    expect(searches.made).toEqual(['port'])
+    expect(pictures.asked).toHaveLength(1)
+    expect(kept.pages[0]!.queries.map((q) => q.candidates.length)).toEqual([2, 1])
+
+    // with the candidates saved, the same pick is refused before anything else
+    await expect(run(dir, { page: '0', pick: '3' })).rejects.toThrow('names no candidate')
+    expect(pictures.asked).toHaveLength(1)
+  })
+
+  it('waits for a slow picture where the process ends with the call, and saves it late where it stays', async () => {
+    const outline = JSON.stringify({
+      core_hook: 'Ports move the world',
+      pages: [{ ...page('Cover', []), image_prompts: ['A paper-cut harbour at dawn'] }],
+    })
+    pictures.configured = true
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const slow = async (keepsRunning: boolean) => {
+      const dir = tempDir()
+      dirs.push(dir)
+      writeFileSync(join(dir, 'outline.json'), outline)
+      let arrive = () => {}
+      pictures.held = new Promise<void>((done) => (arrive = done))
+      const call = () =>
+        slidesCommand.run(
+          { positionals: ['images', 'outline.json'], flags: {} },
+          { cwd: dir, env: {}, log: () => {}, warn: () => {}, keepsRunning },
+        )
+      let settled = false
+      const first = call().finally(() => (settled = true))
+      await vi.advanceTimersByTimeAsync(200_000)
+      return { call, first, arrive, settled: () => settled }
+    }
+
+    const cli = await slow(false)
+    expect(cli.settled()).toBe(false)
+    cli.arrive()
+    expect((await cli.first).summary).toContain('1 of 1 generated picture(s) made')
+
+    const server = await slow(true)
+    const gaveUp = (await server.first).detail as unknown as Detail
+    expect(gaveUp.notes.join(' ')).toContain('is saved when it arrives')
+    server.arrive()
+    await vi.advanceTimersByTimeAsync(0)
+    expect((await server.call()).summary).toContain('1 of 1 generated picture(s) made')
+    expect(pictures.asked).toHaveLength(2)
+  })
+
+  it('writes nothing through a link that leaves the allowed roots', async () => {
+    const dir = tempDir()
+    const outside = tempDir()
+    dirs.push(dir, outside)
+    writeFileSync(
+      join(dir, 'outline.json'),
+      JSON.stringify({ core_hook: 'Ports move the world', pages: [page('Cover', ['port'])] }),
+    )
+    searches.hits = { port: ['https://x.test/a'] }
+    const confined = () =>
+      slidesCommand.run(
+        { positionals: ['images', 'outline.json'], flags: {} },
+        { cwd: dir, env: { GENOFFICE_ALLOWED_ROOTS: dir }, log: () => {}, warn: () => {} },
+      )
+    mkdirSync(join(dir, 'assets'))
+    mkdirSync(join(outside, 'sheets'))
+    symlinkSync(join(outside, 'sheets'), join(dir, 'assets', 'sheets'))
+    const found = (await confined()).detail as unknown as Detail
+    expect(found.notes.join(' ')).toContain('outside GENOFFICE_ALLOWED_ROOTS')
+    expect(readdirSync(join(outside, 'sheets'))).toEqual([])
+
+    rmSync(join(dir, 'assets'), { recursive: true })
+    mkdirSync(join(dir, 'assets'))
+    writeFileSync(join(outside, 'images.json'), '{}')
+    symlinkSync(join(outside, 'images.json'), join(dir, 'assets', 'images.json'))
+    searches.made = []
+    await expect(confined()).rejects.toThrow('outside GENOFFICE_ALLOWED_ROOTS')
+    expect(searches.made).toEqual([])
+    expect(readFileSync(join(outside, 'images.json'), 'utf-8')).toBe('{}')
   })
 
   it('refuses a page the outline does not have', async () => {

@@ -439,8 +439,22 @@ export function layoutSheetPrint(
     heightPt: number,
     near: Neighbours,
     overflow?: TextOverflow,
+    mergeEnd?: { readonly row: number; readonly column: number },
   ): string => {
-    const style = styleAt(row, column)
+    const own = styleAt(row, column)
+    // a merge keeps its far borders on the cells along its right and bottom
+    // sides, not on the anchor
+    const style =
+      mergeEnd && (mergeEnd.row !== row || mergeEnd.column !== column)
+        ? {
+            ...own,
+            bd: {
+              ...own?.bd,
+              r: borderEdge(styleAt(row, mergeEnd.column), 'r') ?? own?.bd?.r ?? null,
+              b: borderEdge(styleAt(mergeEnd.row, column), 'b') ?? own?.bd?.b ?? null,
+            },
+          }
+        : own
     const text = displayAt(values, row, column)
     const align = style?.vt === 1 ? 'flex-start' : style?.vt === 2 ? 'center' : 'flex-end'
     const custom = (r: number | null, c: number | null, edge: 't' | 'b' | 'l' | 'r'): boolean =>
@@ -577,6 +591,11 @@ export function layoutSheetPrint(
               ` rowspan="${spannedRows.length}" colspan="${spannedColumns.length}"`,
               spanned,
               { ...near, below: rowAfter(lastRow), rightOf: columnAfter(lastColumn) },
+              undefined,
+              {
+                row: pastHidden(lastRow, row + anchor.rows, rowHeightPt),
+                column: pastHidden(lastColumn, column + anchor.columns, columnWidthPt),
+              },
             ),
           )
           return
@@ -1081,6 +1100,14 @@ function offsets(
     position += sizeOf(index)
   }
   return result
+}
+
+/// The merge's own last row or column when everything after `last` in it is
+/// hidden: the printed edge is then the merge's edge. A merge that goes on
+/// visibly (next page, outside the area) is cut at `last`.
+function pastHidden(last: number, end: number, sizePt: (index: number) => number): number {
+  for (let index = last + 1; index < end; index++) if (sizePt(index) > 0) return last
+  return end - 1
 }
 
 /// Merge anchors, and the cells each merge covers. Only covered cells inside
