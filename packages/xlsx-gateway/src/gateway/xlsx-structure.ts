@@ -440,7 +440,9 @@ function applyRowAttributeOp(xml: string, op: AxisAttributeOp): string {
     seen.add(rowIndex)
     let patched = attributes
     if ('size' in op) {
-      patched = patched.replace(/\s*ht="[^"]*"/, '').replace(/\s*customHeight="[^"]*"/, '')
+      // Require leading whitespace: `\s*ht=` would match the tail of
+      // `customHeight=` and leave a malformed bare `customHeig` attribute.
+      patched = patched.replace(/\s+ht="[^"]*"/, '').replace(/\s+customHeight="[^"]*"/, '')
       if (op.size !== null) patched += ` ht="${formatSize(op.size)}"${customHeight}`
     } else if ('level' in op) {
       patched = patched.replace(/\s*outlineLevel="[^"]*"/, '')
