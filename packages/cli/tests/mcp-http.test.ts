@@ -5,11 +5,13 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { defaultRegistry } from '../src/cli'
+import { blankWorkbook } from '../src/formats/xlsx'
 import { fetchToFile, FileStore, safeName } from '../src/mcp/files'
 import { startHttp, type HttpHandle } from '../src/mcp/http'
 import { defaultOut } from '../src/mcp/remote'
 import { createContext, disposeContext } from '../src/mcp/run'
 import { resolveTools } from '../src/mcp/tools'
+import { xlsxSidecarPath } from '../src/resources'
 import { tempDir } from './helpers'
 
 const REPO = resolve(__dirname, '../../..')
@@ -17,6 +19,7 @@ const DOCX = join(REPO, 'apps/docs/tests/pagination-corpus/docx/01-simple-englis
 const TOKEN = 'secret-token'
 
 const registry = defaultRegistry()
+const hasXlsxSidecar = Boolean(xlsxSidecarPath())
 
 type Content = {
   type: string
@@ -140,6 +143,43 @@ describe('genoffice mcp --http', () => {
     const check = await call('docs_read', { file: local, range: '0', full: true })
     expect(check.isError).toBe(true)
     expect(check.json().error).toBe('outside_allowed_roots')
+  })
+
+  it.skipIf(!hasXlsxSidecar)('previews sheet cell edits without writing the upload', async () => {
+    const bytes = await blankWorkbook()
+    const url = await upload('preview.xlsx', bytes)
+    const r = await call('sheet_apply', {
+      file: url,
+      cells: [{ cell: 'A2', value: 999 }],
+      dry_run: true,
+    })
+
+    expect(r.isError, r.text).toBe(false)
+    expect.soft(r.json()).toMatchObject({
+      status: 'ok',
+      summary: 'dry run: 1 cell edit(s) validated, nothing written',
+      detail: { cells: 1 },
+    })
+
+    const download = await fetch(url, { headers })
+    expect(download.status).toBe(200)
+    const unchanged = Buffer.from(await download.arrayBuffer()).equals(bytes)
+    expect.soft(unchanged, 'uploaded workbook bytes changed').toBe(true)
+    expect(r.json()).not.toHaveProperty('output_path')
+    expect(r.json()).not.toHaveProperty('output_url')
+    expect(r.content.map((c) => c.type)).toEqual(['text'])
+  })
+
+  it.skipIf(!hasXlsxSidecar)('rejects unknown sheets in a cell edit preview', async () => {
+    const url = await upload('unknown-sheet.xlsx', await blankWorkbook())
+    const r = await call('sheet_apply', {
+      file: url,
+      cells: [{ sheet: 'Missing', cell: 'A2', value: 999 }],
+      dry_run: true,
+    })
+
+    expect(r.isError).toBe(true)
+    expect(r.json().message).toBe('sheet not found: Missing')
   })
 
   it('creates a document without an out path and returns the file', async () => {
