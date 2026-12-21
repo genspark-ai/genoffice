@@ -83,7 +83,6 @@ const README_FENCE_OPTION_OMISSIONS = new Set([
   'styles',
   'sections',
   'fields',
-  'notes',
   'track',
   'index',
   'fingerprint',

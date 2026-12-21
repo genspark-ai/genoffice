@@ -77,7 +77,7 @@ interface OpenedWorkbook {
     freeze?: { frozenRows: number; frozenColumns: number } | null
     hidden?: boolean
     tables?: { range: CellArea; name?: string }[]
-    comments?: { row: number; column: number }[]
+    comments?: OpenedNote[]
     pivotTables?: { path: string; outputRef: string }[]
   }[]
   activeTab: number
@@ -93,6 +93,31 @@ interface OpenedWorkbook {
     chart?: { chartTypes: string[]; title: string; series: unknown[] }
   }[]
   date1904?: boolean
+}
+
+interface OpenedNoteThreadReply {
+  id: string
+  author: string
+  dT: string
+  text: string
+}
+
+interface OpenedNoteThread {
+  id: string
+  author: string
+  dT: string
+  done: boolean
+  text: string
+  replies: OpenedNoteThreadReply[]
+}
+
+/** A cell note or threaded comment as the sidecar's workbook model carries it. */
+interface OpenedNote {
+  row: number
+  column: number
+  author: string
+  text: string
+  thread?: OpenedNoteThread
 }
 
 interface CellStyle {
@@ -342,6 +367,7 @@ export interface ReadOptions {
   maxRows?: number
   where?: ReadWhere
   stats?: boolean
+  notes?: boolean
 }
 
 export interface MatchedCell {
@@ -387,6 +413,23 @@ export interface SheetRead {
   columnWidths?: Record<string, number>
   /** with `formats`: row heights in points for rows the file sizes */
   rowHeights?: Record<string, number>
+  /** with `notes`: every note on the sheet, threads flattened to a root entry plus reply entries */
+  notes?: SheetNoteInfo[]
+}
+
+/** A note or threaded-comment entry as `sheet read --notes` reports it (fields shared with docs_read comments). */
+export interface SheetNoteInfo {
+  sheet: string
+  address: string
+  author: string
+  text: string
+  /** threaded comments and their replies: the comment id (the reply's own id on a reply) */
+  id?: string
+  /** replies: the id of the thread root */
+  parentId?: string
+  date?: string
+  /** threaded comments: whether the thread is resolved */
+  done?: boolean
 }
 
 /** Excel's sheet limits; the gateway would write anything beyond them into a file no reader accepts. */
@@ -561,6 +604,7 @@ export async function readSheet(path: string, opts: ReadOptions): Promise<SheetR
       ...(keptColumns ? { columns: keptColumns.map(columnLabel) } : {}),
       features: sheetFeatures(wb, meta, result),
     }
+    if (opts.notes) read.notes = sheetNoteEntries(meta.name, meta.comments)
     if (opts.where) {
       const cells: MatchedCell[] = []
       const columns = keptColumns ?? Array.from({ length: width }, (_, k) => bounds.startColumn + k)
@@ -784,6 +828,44 @@ const PX_PER_CHAR = 7
 
 function areaLabel(a: CellArea): string {
   return `${columnLabel(a.startColumn)}${a.startRow + 1}:${columnLabel(a.endColumn)}${a.endRow + 1}`
+}
+
+/** Notes of one sheet as read rows: a legacy note is one entry, a threaded comment adds its replies as parentId entries. */
+function sheetNoteEntries(
+  sheet: string,
+  comments: readonly OpenedNote[] | undefined,
+): SheetNoteInfo[] {
+  const out: SheetNoteInfo[] = []
+  for (const note of comments ?? []) {
+    const address = `${columnLabel(note.column)}${note.row + 1}`
+    const thread = note.thread
+    if (!thread) {
+      out.push({ sheet, address, author: note.author, text: note.text })
+      continue
+    }
+    out.push({
+      sheet,
+      address,
+      id: thread.id,
+      author: thread.author,
+      ...(thread.dT ? { date: thread.dT } : {}),
+      text: thread.text,
+      done: thread.done,
+    })
+    for (const reply of thread.replies) {
+      out.push({
+        sheet,
+        address,
+        id: reply.id,
+        parentId: thread.id,
+        author: reply.author,
+        ...(reply.dT ? { date: reply.dT } : {}),
+        text: reply.text,
+        done: false,
+      })
+    }
+  }
+  return out
 }
 
 /** Structure the values alone do not show: panes, filter, visuals and rule counts for the sheet; merges and links for the range. */
