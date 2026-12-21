@@ -90,6 +90,27 @@ describe('genoffice mcp --http', () => {
     expect(mcp.status).toBe(401)
   })
 
+  it('returns a JSON-RPC parse error for malformed POST bodies', async () => {
+    const res = await fetch(`${handle.url}/mcp`, {
+      method: 'POST',
+      headers: {
+        ...headers,
+        accept: 'application/json, text/event-stream',
+        'content-type': 'application/json',
+      },
+      body: '{invalid json',
+    })
+    expect({
+      status: res.status,
+      contentType: res.headers.get('content-type'),
+      body: await res.json(),
+    }).toEqual({
+      status: 400,
+      contentType: 'application/json',
+      body: { jsonrpc: '2.0', error: { code: -32700, message: 'Parse error' }, id: null },
+    })
+  })
+
   it('tells the model it is remote, drops open, and makes out optional', async () => {
     expect(client.getInstructions()).toContain(`curl -T report.docx ${handle.url}/files/`)
     const { tools } = await client.listTools()
