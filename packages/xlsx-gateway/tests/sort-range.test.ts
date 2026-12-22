@@ -82,3 +82,53 @@ describe('sort_range over formatted cells', () => {
     expect(plan.cellChanges.map((change) => change.after.value)).toEqual([10, 20, 30])
   })
 })
+
+describe('computeSortedRowOrder CJK text', () => {
+  const sortedKeys = (keys: readonly string[], ascending = true): string[] => {
+    const rows = keys.map((key) => [key])
+    const order = computeSortedRowOrder(rows, 0, ascending)
+    return order.map((index) => keys[index]!)
+  }
+
+  it('orders Han characters by pinyin rather than Unicode code point', () => {
+    // Code point order is 安(U+5B89) < 橙(U+6A59) < 白(U+767D); pinyin is an < bai < cheng.
+    expect(sortedKeys(['安', '橙', '白'])).toEqual(['安', '白', '橙'])
+  })
+
+  it('orders common Chinese words by pinyin', () => {
+    // Codepoint order puts 橙(U+6A59) before 白(U+767D); pinyin is bai < cheng.
+    expect(sortedKeys(['橙色', '安全', '白色'])).toEqual(['安全', '白色', '橙色'])
+  })
+
+  it('reverses the pinyin order for descending sorts', () => {
+    expect(sortedKeys(['安', '橙', '白'], false)).toEqual(['橙', '白', '安'])
+  })
+
+  it('keeps Latin text ahead of Han text and pinyin order inside the Han group', () => {
+    expect(sortedKeys(['白色', 'apple', '橙色', 'banana'])).toEqual([
+      'apple',
+      'banana',
+      '白色',
+      '橙色',
+    ])
+  })
+
+  it('is order-independent on a mixed Latin/bridge/Chinese column (transitivity)', () => {
+    // Issue #3310's column mixes pure-Latin rows, Latin-prefixed Chinese bridge
+    // rows and pure-Chinese rows. A pairwise dual-collator gate formed an
+    // A < B < C < A cycle; every input permutation must now yield one order.
+    const bridge = ['DOP 平台 69', 'EU-BU 143', '财务中心 116']
+    const permutations = (items: readonly string[]): string[][] => {
+      if (items.length <= 1) return [[...items]]
+      const out: string[][] = []
+      items.forEach((item, index) => {
+        const rest = [...items.slice(0, index), ...items.slice(index + 1)]
+        for (const perm of permutations(rest)) out.push([item, ...perm])
+      })
+      return out
+    }
+    const outcomes = new Set(permutations(bridge).map((order) => JSON.stringify(sortedKeys(order))))
+    expect(outcomes.size).toBe(1)
+    expect([...outcomes][0]).toBe(JSON.stringify(['EU-BU 143', '财务中心 116', 'DOP 平台 69']))
+  })
+})
