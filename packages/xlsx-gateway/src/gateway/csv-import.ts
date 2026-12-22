@@ -117,20 +117,21 @@ export function splitSepDeclaration(text: string): { text: string; delimiter?: s
   return { text: text.slice(match[0].length), delimiter: match[1]! }
 }
 
-/// Counts delimiter occurrences outside quotes over the first lines and
-/// picks the most frequent one; ties favor the comma. A `sep=` line wins.
+/// Prefer separators that give complete records a consistent width. Fall
+/// back to frequency (comma first on ties). A `sep=` line always wins.
 export function sniffDelimiter(input: string): string {
   const { text, delimiter } = splitSepDeclaration(input)
   if (delimiter !== undefined) return delimiter
-  const sample = text
-    .slice(0, 64 * 1024)
-    .split(/\r?\n/)
-    .slice(0, 20)
+  const sample = text.slice(0, 64 * 1024)
+  const lines = sample.split(/\r\n?|\n/, 21)
   const counts = new Map<string, number>(DELIMITERS.map((d) => [d, 0]))
+  const rows: Map<string, number>[] = []
+  let row = new Map<string, number>()
   // Quote state carries across lines: a quoted field may span line breaks,
   // and delimiters inside it must never be counted.
   let quoted = false
-  for (const line of sample) {
+  for (const [lineIndex, line] of lines.slice(0, 20).entries()) {
+    if (!quoted && line === '') continue
     for (let index = 0; index < line.length; index += 1) {
       const character = line[index]
       if (character === undefined) continue
@@ -144,12 +145,21 @@ export function sniffDelimiter(input: string): string {
         }
       } else if (!quoted && counts.has(character)) {
         counts.set(character, (counts.get(character) ?? 0) + 1)
+        row.set(character, (row.get(character) ?? 0) + 1)
       }
     }
+    if (quoted) continue
+    // The character limit may cut the last sampled record in half.
+    if (lineIndex < lines.length - 1 || sample.length === text.length) rows.push(row)
+    row = new Map()
   }
+  const consistent = DELIMITERS.filter((d) => {
+    const width = rows[0]?.get(d)
+    return rows.length >= 2 && width !== undefined && rows.every((r) => r.get(d) === width)
+  })
   let best: string = DELIMITERS[0]
   let bestCount = -1
-  for (const delimiter of DELIMITERS) {
+  for (const delimiter of consistent.length > 0 ? consistent : DELIMITERS) {
     const count = counts.get(delimiter) ?? 0
     if (count > bestCount) {
       best = delimiter
@@ -407,10 +417,8 @@ export function buildWorksheetXml(rows: readonly (readonly string[])[]): string 
 }
 
 /**
- * Delimiter for the open-file path. The sniffer counts raw occurrences, so a
- * single-column prose file whose notes hold more semicolons/tabs than commas
- * ("hello; world") mis-sniffs and shatters into phantom columns — the same
- * trap sheetCsvToXlsxBuffer avoids by pinning comma for the AI grid path.
+ * Delimiter for the open-file path. The frequency fallback can split
+ * single-column prose containing semicolons or tabs into phantom columns.
  * Guard: when the sniffed delimiter opens a single-field header row, the
  * body rows do not agree on a field count, and a comma parse stays
  * single-column throughout, the file is prose, not delimited data — keep it
