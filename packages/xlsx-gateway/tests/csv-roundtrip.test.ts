@@ -53,6 +53,21 @@ describe('xlsx-gateway csv import round trip', () => {
     expect(cells['C3']?.value).toBe('007')
   })
 
+  it('keeps comma-separated columns when notes contain more semicolons than separators', async () => {
+    const csv = 'id,notes\r\n1,red;blue;green;yellow\r\n2,yellow;green;blue;red\r\n'
+    const cells = await sheetCells(await csvToXlsxBuffer(csv))
+    expect(cells['A1']?.value).toBe('id')
+    expect(cells['B2']?.value).toBe('red;blue;green;yellow')
+    expect(cells['C2']).toBeUndefined()
+  })
+
+  it('keeps decimal commas in a semicolon-delimited table', async () => {
+    const cells = await sheetCells(await csvToXlsxBuffer('net;gross\n12,50;15,25\n10,00;11,20'))
+    expect(cells['A2']?.value).toBe('12,50')
+    expect(cells['B2']?.value).toBe('15,25')
+    expect(cells['B3']?.value).toBe('11,20')
+  })
+
   it('preserves unicode and multiline quoted fields', async () => {
     const csv =
       'id,comment\n1,"caf\u00E9 \u2603 \u2014 na\u00EFve"\n2,"line one\nline two"\n3,"emoji \u{1F389} test"'

@@ -102,6 +102,22 @@ describe('sniffDelimiter', () => {
     expect(sniffDelimiter('plain text without delimiters')).toBe(',')
   })
 
+  it('counts complete records across quoted line breaks and ignores empty lines', () => {
+    const text = 'key,notes\r\n\r\n1,"one;two\r\nthree"\r\n2,a;b;c;d;e'
+    expect(sniffDelimiter(text)).toBe(',')
+    expect(parseCsv(text)[3]).toEqual(['2', 'a;b;c;d;e'])
+  })
+
+  it('keeps the frequency fallback for an ambiguous or uneven sample', () => {
+    expect(sniffDelimiter('a,b;c\n1,2;3')).toBe(',')
+    expect(sniffDelimiter('Title\na;b;c\n1;2;3')).toBe(';')
+  })
+
+  it('disregards the partial record at the sample limit', () => {
+    const csv = 'id,notes\n1,red;blue;green;yellow\n' + 'x'.repeat(65_536) + ',tail'
+    expect(sniffDelimiter(csv)).toBe(',')
+  })
+
   it('ignores delimiters inside quoted fields', () => {
     expect(sniffDelimiter('"a;b",c\n"d;e",f')).toBe(',')
   })
