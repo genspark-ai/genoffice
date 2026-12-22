@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest'
 
-import type { EffectivePageSetup } from '../src/renderer/print-settings'
+import {
+  createEditJournal,
+  recordPageSetup,
+  recordStructuralOp,
+} from '../src/renderer/edit-journal'
+import { resolveEffectivePageSetup, type EffectivePageSetup } from '../src/renderer/print-settings'
 import { layoutSheetPrint, mergeMaps, type PrintWorksheet } from '../src/renderer/print-html'
 
 type Merge = readonly [row: number, column: number, height: number, width: number]
@@ -136,6 +141,22 @@ describe('printing inside a merge (genoffice#2788)', () => {
 describe('a merge\u2019s far borders (genoffice#3293)', () => {
   const shadowOf = (body: string, text: string): string =>
     new RegExp(`<td[^>]*style="([^"]*)"[^>]*>(?:(?!</td>).)*${text}`).exec(body)?.[1] ?? ''
+
+  it('prints the far border after inserting a column left of a newly set print area', () => {
+    const journal = createEditJournal()
+    recordPageSetup(journal, 's', { printArea: 'A1:F2' })
+    recordStructuralOp(journal, 's', { kind: 'insert-cols', index: 0, count: 1 })
+    const page = resolveEffectivePageSetup(
+      journal.pageSetup.get('s')!,
+      null,
+      null,
+      journal.structuralOps.get('s'),
+    )
+    const body = print(worksheet(2, 8, [[0, 1, 1, 6]], { '0:6': { r: { s: 1 } } }), page)
+    expect(shadowOf(body, 'R0C1')).toContain('inset -0.75pt 0 0 #000000')
+    expect(body).toContain('R1C6')
+    expect(body).not.toContain('R1C7')
+  })
 
   it('draws the right border stored on the last column of a one-row merge', () => {
     // A1:D1 merged; the file keeps left on A1 and right on D1, as Excel writes it
