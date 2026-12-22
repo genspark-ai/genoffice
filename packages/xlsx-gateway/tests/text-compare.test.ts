@@ -116,6 +116,10 @@ describe('compareToolbarTextAsc (Univer profile)', () => {
     expect(compareToolbarTextAsc('a-b', 'ab')).toBe(0)
     expect(compareToolbarTextAsc("a'b", 'ab')).toBe(0)
     expect(compareToolbarTextAsc('EU-BU', 'EUBU')).toBe(0)
+    // A punctuation run between Han runs must vanish before segmentation so it
+    // cannot create an extra run slot that changes the order.
+    expect(compareToolbarTextAsc('中-文', '中文')).toBe(0)
+    expect(compareToolbarTextAsc("中'文", '中文')).toBe(0)
   })
 
   it('compares digits lexically instead of numerically', () => {

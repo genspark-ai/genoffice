@@ -65,25 +65,21 @@ function splitRuns(value: string): TextRun[] {
 }
 
 function compareRuns(a: string, b: string, collators: Collators, profile: CompareProfile): number {
-  const runsA = splitRuns(a)
-  const runsB = splitRuns(b)
+  // Strip ignored punctuation before segmentation so a hyphen/apostrophe never
+  // leaves its own run slot between Han runs (mirrors Univer's removeStringSymbol).
+  const normalizedA = profile.stripIgnoredPunctuation ? a.replace(/[-']/g, '') : a
+  const normalizedB = profile.stripIgnoredPunctuation ? b.replace(/[-']/g, '') : b
+  const runsA = splitRuns(normalizedA)
+  const runsB = splitRuns(normalizedB)
   const shared = Math.min(runsA.length, runsB.length)
   for (let i = 0; i < shared; i += 1) {
     const runA = runsA[i]
     const runB = runsB[i]
     if (!runA || !runB) continue
     if (runA.han !== runB.han) return runA.han ? 1 : -1
-    let textA = runA.text
-    let textB = runB.text
-    if (profile.stripIgnoredPunctuation) {
-      // Univer's built-in compareString removes hyphens and apostrophes before
-      // comparing so Excel-ignored punctuation does not affect text order.
-      textA = textA.replace(/[-']/g, '')
-      textB = textB.replace(/[-']/g, '')
-    }
     const order = runA.han
-      ? collators.han.compare(textA, textB)
-      : collators.nonHan.compare(textA, textB)
+      ? collators.han.compare(runA.text, runB.text)
+      : collators.nonHan.compare(runA.text, runB.text)
     if (order !== 0) return order
   }
   return runsA.length - runsB.length
