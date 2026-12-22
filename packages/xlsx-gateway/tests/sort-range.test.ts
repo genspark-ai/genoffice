@@ -91,12 +91,12 @@ describe('computeSortedRowOrder CJK text', () => {
   }
 
   it('orders Han characters by pinyin rather than Unicode code point', () => {
-    // Code point order is 安(U+5B89) < 橙(U+6A59) < 白(U+767D); pinyin is an < bai < cheng.
+    // Code point order is an (U+5B89) < cheng (U+6A59) < bai (U+767D); pinyin is an < bai < cheng.
     expect(sortedKeys(['安', '橙', '白'])).toEqual(['安', '白', '橙'])
   })
 
   it('orders common Chinese words by pinyin', () => {
-    // Codepoint order puts 橙(U+6A59) before 白(U+767D); pinyin is bai < cheng.
+    // Code point order puts cheng (U+6A59) before bai (U+767D); pinyin is bai < cheng.
     expect(sortedKeys(['橙色', '安全', '白色'])).toEqual(['安全', '白色', '橙色'])
   })
 
@@ -129,6 +129,46 @@ describe('computeSortedRowOrder CJK text', () => {
     }
     const outcomes = new Set(permutations(bridge).map((order) => JSON.stringify(sortedKeys(order))))
     expect(outcomes.size).toBe(1)
-    expect([...outcomes][0]).toBe(JSON.stringify(['EU-BU 143', '财务中心 116', 'DOP 平台 69']))
+    expect([...outcomes][0]).toBe(JSON.stringify(['DOP 平台 69', 'EU-BU 143', '财务中心 116']))
+  })
+
+  it('matches Excel order on the 24 rows reported in issue #3310', () => {
+    // The reporter's screenshot column; Excel puts the Latin-led bridge rows
+    // first and the first Han-led row at position seven.
+    const rows = [
+      '业务规划与营销管理平台 13',
+      '中国品牌事业部 104',
+      '中国基地 603',
+      '产品与技术平台 59',
+      '人力资源中心 75',
+      '外联部 12',
+      '工程与自动化平台 170',
+      '总管理处 16',
+      '法务合规与知识产权部 14',
+      '泰国基地 493',
+      '海外品牌事业部 253',
+      '稽核部 8',
+      '行政服务中心 78',
+      '计划与供应链平台 229',
+      '证券事务部 3',
+      '财务中心 116',
+      '质量与合规平台 374',
+      '通用照明 BU 185',
+      'DOP 平台 69',
+      'EU-BU 143',
+      'IoT-BU 267',
+      'JP-BU 152',
+      'NA-BU 241',
+      'X-BU 191',
+    ]
+    expect(sortedKeys(rows).slice(0, 7)).toEqual([
+      'DOP 平台 69',
+      'EU-BU 143',
+      'IoT-BU 267',
+      'JP-BU 152',
+      'NA-BU 241',
+      'X-BU 191',
+      '财务中心 116',
+    ])
   })
 })

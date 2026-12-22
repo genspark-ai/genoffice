@@ -1,40 +1,106 @@
-/// Text ordering shared by the sheet sort engine and the Univer sort adapter.
+/// Segment-aware text ordering shared by the sheet sort engine and the Univer
+/// sort adapter.
 ///
-/// The runtime-default collator orders Han characters by Unicode code point on
-/// locales without Chinese collation data, so Chinese sorts come out in code
-/// point order instead of pinyin. Each string is assigned one unary group
-/// (CJK-bearing vs not); strings in the CJK group compare with an explicit
-/// Simplified-Chinese pinyin collator and the rest with the default collator.
-/// The group is a property of the element rather than the pair, so the
-/// comparator stays transitive on mixed columns (pure-Latin rows, Latin-prefixed
-/// Chinese bridge rows and pure-Chinese rows can never form an A < B < C < A
-/// cycle). The Chinese collator gives embedded digits natural numeric order
-/// (e.g. 2 before 10), matching the engine comparator's numeric option.
+/// Each string is split into maximal Han and non-Han runs. Runs are compared
+/// lexicographically: at the same position a non-Han run sorts before a Han
+/// run, within a run the matching collator decides (pinyin for Han runs, the
+/// default collator otherwise). Comparing run keys in sequence is a strict
+/// total order, so mixed Latin/Han columns cannot form the A < B < C < A cycle
+/// that a pairwise "both Han?" gate produces.
 
 const CJK_IDEOGRAPH = /\p{Ideographic}/u
 
-const PINYIN_COLLATOR = new Intl.Collator('zh-Hans-CN', {
-  numeric: true,
-  sensitivity: 'base',
-})
+const PINYIN_LOCALES = 'zh-Hans-CN'
 
-const DEFAULT_TEXT_COLLATOR = new Intl.Collator(undefined, {
-  numeric: true,
-  sensitivity: 'base',
-})
+interface CompareProfile {
+  numeric: boolean
+  stripIgnoredPunctuation: boolean
+}
+
+/// Engine profile: natural numeric order (2 before 10), punctuation kept,
+/// matching the pre-existing sort engine comparator.
+const ENGINE_PROFILE: CompareProfile = { numeric: true, stripIgnoredPunctuation: false }
+
+/// Toolbar profile: lexical digits and hyphen/apostrophe stripping to mirror
+/// Excel and Univer's built-in text comparator.
+const TOOLBAR_PROFILE: CompareProfile = { numeric: false, stripIgnoredPunctuation: true }
+
+interface Collators {
+  han: Intl.Collator
+  nonHan: Intl.Collator
+}
+
+function createCollators(profile: CompareProfile): Collators {
+  return {
+    han: new Intl.Collator(PINYIN_LOCALES, { numeric: profile.numeric, sensitivity: 'base' }),
+    nonHan: new Intl.Collator(undefined, { numeric: profile.numeric, sensitivity: 'base' }),
+  }
+}
+
+const ENGINE_COLLATORS = createCollators(ENGINE_PROFILE)
+const TOOLBAR_COLLATORS = createCollators(TOOLBAR_PROFILE)
+
+interface TextRun {
+  han: boolean
+  text: string
+}
+
+function splitRuns(value: string): TextRun[] {
+  const runs: TextRun[] = []
+  let text = ''
+  let han: boolean | null = null
+  for (const char of value) {
+    const charIsHan = CJK_IDEOGRAPH.test(char)
+    if (han === null) {
+      han = charIsHan
+    } else if (charIsHan !== han) {
+      runs.push({ han, text })
+      text = ''
+      han = charIsHan
+    }
+    text += char
+  }
+  if (han !== null) runs.push({ han, text })
+  return runs
+}
+
+function compareRuns(a: string, b: string, collators: Collators, profile: CompareProfile): number {
+  const runsA = splitRuns(a)
+  const runsB = splitRuns(b)
+  const shared = Math.min(runsA.length, runsB.length)
+  for (let i = 0; i < shared; i += 1) {
+    const runA = runsA[i]
+    const runB = runsB[i]
+    if (!runA || !runB) continue
+    if (runA.han !== runB.han) return runA.han ? 1 : -1
+    let textA = runA.text
+    let textB = runB.text
+    if (profile.stripIgnoredPunctuation) {
+      // Univer's built-in compareString removes hyphens and apostrophes before
+      // comparing so Excel-ignored punctuation does not affect text order.
+      textA = textA.replace(/[-']/g, '')
+      textB = textB.replace(/[-']/g, '')
+    }
+    const order = runA.han
+      ? collators.han.compare(textA, textB)
+      : collators.nonHan.compare(textA, textB)
+    if (order !== 0) return order
+  }
+  return runsA.length - runsB.length
+}
 
 export function hasCjkIdeograph(value: string): boolean {
   return CJK_IDEOGRAPH.test(value)
 }
 
-/// Ascending text comparison: negative when `a` sorts before `b`. The caller
-/// owns ascending/descending orientation. This is a strict total order.
+/// Ascending comparison for the sort engine: natural numeric order inside runs.
+/// Negative when `a` sorts before `b`; the caller owns ascending/descending.
 export function compareSortTextAsc(a: string, b: string): number {
-  const cjkA = hasCjkIdeograph(a)
-  const cjkB = hasCjkIdeograph(b)
-  if (cjkA && cjkB) return PINYIN_COLLATOR.compare(a, b)
-  if (!cjkA && !cjkB) return DEFAULT_TEXT_COLLATOR.compare(a, b)
-  // Cross-group pair: a fixed unary group order (non-CJK first) breaks the
-  // pairwise-collator cycle on mixed-language columns.
-  return cjkA ? 1 : -1
+  return compareRuns(a, b, ENGINE_COLLATORS, ENGINE_PROFILE)
+}
+
+/// Ascending comparison for the Univer toolbar path: lexical digits and
+/// hyphen/apostrophe stripping, matching Excel text sorting.
+export function compareToolbarTextAsc(a: string, b: string): number {
+  return compareRuns(a, b, TOOLBAR_COLLATORS, TOOLBAR_PROFILE)
 }
