@@ -56,7 +56,13 @@ test.beforeAll(async ({ browserName }, info) => {
     },
     bundle: true,
     outfile: join(output, 'bundle.js'),
-    loader: { '.png': 'dataurl', '.svg': 'dataurl', '.ttf': 'file', '.woff2': 'file' },
+    loader: {
+      '.png': 'dataurl',
+      '.svg': 'dataurl',
+      '.ttf': 'file',
+      '.woff': 'file',
+      '.woff2': 'file',
+    },
     define: { 'import.meta.env.DEV': 'false' },
   })
   server = createServer((request, response) => {
