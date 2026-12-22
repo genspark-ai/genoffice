@@ -24,6 +24,7 @@ import { splitSheetRef } from '@genoffice/xlsx-gateway/domain/chart-visual'
 import { CHART_CATEGORY_WIRE_MAX, CHART_TEXT_WIRE_MAX } from '../shared/desktop-api'
 import { ADDABLE_SHAPE_TYPES } from '@genoffice/xlsx-gateway/shared/shape-types'
 import { INDENT_STEP_PX } from './selection-format'
+import { mapAreasToScreen, mapTitleRowsToScreen } from './print-settings'
 import type { SharedFormulaResolver } from './shared-formula-journal'
 import type { SheetProtectionInfo } from './sheet-protection'
 import { fileToScreen } from './view-transform'
@@ -1865,9 +1866,20 @@ export function recordStructuralOp(
     }
     journal.hyperlinks.set(sheetId, shiftedLinks)
   }
-  // Journaled manual page breaks are a screen-space replacement set; a break
-  // sitting on a deleted line disappears with it.
+  // Session print ranges already include earlier edits. Only the new operation
+  // moves them. File-defined ranges are mapped separately at print/save time.
   const pageSetup = journal.pageSetup.get(sheetId)
+  if (pageSetup?.printArea) {
+    recordPageSetup(journal, sheetId, {
+      printArea: mapAreasToScreen([pageSetup.printArea], [op])[0] ?? null,
+    })
+  }
+  if (axis === 'row' && pageSetup?.printTitles && /^\d+:\d+$/.test(pageSetup.printTitles)) {
+    recordPageSetup(journal, sheetId, {
+      printTitles: mapTitleRowsToScreen(pageSetup.printTitles, [op]),
+    })
+  }
+  // A manual page break sitting on a deleted line disappears with it.
   const breaksKey = axis === 'row' ? 'rowBreaks' : 'colBreaks'
   const breaks = pageSetup?.[breaksKey]
   if (pageSetup && breaks !== undefined) {
@@ -1878,7 +1890,7 @@ export function recordStructuralOp(
           .filter((position): position is number => position !== null && position > 0),
       ),
     ].sort((a, b) => a - b)
-    journal.pageSetup.set(sheetId, { ...pageSetup, [breaksKey]: moved })
+    recordPageSetup(journal, sheetId, { [breaksKey]: moved })
   }
   // Session visuals and pending chart edits follow the same shift: the save
   // appends/applies them after the file's own structural pass, so they must

@@ -107,7 +107,10 @@ export interface FilePrintNames {
 /// File-space A1 areas → this session's screen space (envelope semantics,
 /// like streamed merges). Fully deleted areas drop out; when nothing
 /// survives the caller falls back to the used range.
-function mapAreasToScreen(areas: readonly string[], ops: readonly StructuralJournalOp[]): string[] {
+export function mapAreasToScreen(
+  areas: readonly string[],
+  ops: readonly StructuralJournalOp[],
+): string[] {
   if (ops.length === 0) return [...areas]
   const mapped: string[] = []
   for (const area of areas) {
@@ -129,13 +132,13 @@ function mapAreasToScreen(areas: readonly string[], ops: readonly StructuralJour
 
 /// File-space title rows → screen space (row axis only — column edits must
 /// not drop them). Deleted rows shrink the span; all deleted → null.
-function mapTitleRowsToScreen(
+export function mapTitleRowsToScreen(
   titles: string | null,
   ops: readonly StructuralJournalOp[],
 ): string | null {
   if (titles === null || ops.length === 0) return titles
   const match = /^([0-9]{1,7}):([0-9]{1,7})$/.exec(titles)
-  if (!match) return null
+  if (!match || Number(match[2]) - Number(match[1]) >= MAX_PRINT_TITLE_ROWS) return null
   const rows: number[] = []
   for (let row = Number(match[1]) - 1; row <= Number(match[2]) - 1; row += 1) {
     const screen = fileToScreen(ops, 'row', row)
