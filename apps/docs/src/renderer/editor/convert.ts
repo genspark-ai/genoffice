@@ -88,6 +88,7 @@ import {
   effectiveCellFill,
   type RevisionResolution,
   rawPPrOf,
+  patchParagraphText,
   dropPictureParagraphRevision,
 } from '@genoffice/docx-engine'
 import { t } from '../i18n/locale'
@@ -2593,6 +2594,13 @@ export function pmDocToSavePlan(
     emits.push({ at, idx, open, close })
   }
 
+  // the halves of a split paragraph share its anchor
+  const docxIndexUses = new Map<number, number>()
+  for (const node of doc.content ?? []) {
+    const idx = validDocxIndex(node.attrs, expectedEpoch)
+    if (idx !== null) docxIndexUses.set(idx, (docxIndexUses.get(idx) ?? 0) + 1)
+  }
+
   const pagedTables = pagedTableStarts(doc.content ?? [])
   for (const node of doc.content ?? []) {
     const revision = node.attrs?.blockRevision as {
@@ -3148,6 +3156,7 @@ export function pmDocToSavePlan(
         usedIndexes.add(idx!)
         mapAnchor(idx!)
         applyRawPPr(generated, original!)
+        if (docxIndexUses.get(idx!) === 1) keepRawParagraph(generated, original!)
       } else if (original) {
         // A split twin inherits the source node's attrs, but pPrChange and
         // bookmark anchors belong only to the anchored original.
@@ -4257,7 +4266,11 @@ function applyRawPPr(generated: GeneratedBlock, original: Block): void {
   // Strip pPrChange when the user accepted/rejected it (pPrChange: null in generated block)
   if (generated.pPrChange === null && original.pPrChangeInfo !== undefined) {
     rawPPr = stripPPrChange(rawPPr)
-  } else if (generated.pPrChange) {
+  } else if (
+    generated.pPrChange &&
+    // an untouched record keeps its bytes: rebuilding it would add the id it may lack
+    !(formatSame && generated.pPrChange === JSON.stringify(original.pPrChangeInfo))
+  ) {
     rawPPr = setPPrChange(rawPPr, generated.pPrChange)
   }
   if (generated.paraMarkDel === null && original.paraMarkDel)
@@ -4286,6 +4299,46 @@ function applyRawPPr(generated: GeneratedBlock, original: Block): void {
     if (hasColor(original.runs) && !hasColor(generated.runs)) rawPPr = stripParaMarkColor(rawPPr)
   }
   generated.rawPPr = rawPPr
+}
+
+/**
+ * When nothing but text changed since the paragraph was read, carry its source bytes with the
+ * text replaced in place, so the save does not rebuild the runs around it.
+ */
+function keepRawParagraph(generated: GeneratedBlock, original: Block): void {
+  if (!original.originalXml || !original.runs) return
+  const before = mergeRuns(original.runs)
+  const after = mergeRuns(generated.runs)
+  if (before.length !== after.length) return
+  const textOnly = before.every((run, i) =>
+    // the signature below compares a picture, all but its comments
+    run.text === '' && run.image
+      ? run.commentIds?.join(' ') === after[i].commentIds?.join(' ')
+      : runStyleKey(run) === runStyleKey(after[i]),
+  )
+  if (!textOnly) return
+  const asRead = after.map((run, i) => ({ ...run, text: before[i].text }))
+  if (signatureOfGenerated({ ...generated, runs: asRead }) !== signatureOfBlock(original)) return
+  const shell = original.sdtShell
+  const xml = shell
+    ? original.originalXml.slice(
+        shell.openXml.length,
+        original.originalXml.length - shell.closeXml.length,
+      )
+    : original.originalXml
+  const raw = patchParagraphText(
+    xml,
+    before.map((run, i) =>
+      // the model's text for these marks is not text in the file
+      run.noteRef || run.sym
+        ? { before: '', after: '' }
+        : { before: run.text, after: after[i].text },
+    ),
+  )
+  if (!raw) return
+  generated.rawParagraph = raw
+  if (original.rawPPr === undefined) delete generated.rawPPr
+  else generated.rawPPr = original.rawPPr
 }
 
 const PAGINATION_FLAG_KEYS = [

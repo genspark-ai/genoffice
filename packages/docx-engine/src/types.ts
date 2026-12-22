@@ -2810,6 +2810,8 @@ export interface GeneratedBlock {
   format?: ParaFormat
   /** emit this exact <w:pPr> instead of rebuilding it (see Block.rawPPr) */
   rawPPr?: string
+  /** a text-only edit: emit this start tag and content instead of rebuilding the runs (see patchParagraphText) */
+  rawParagraph?: { open: string; content: string }
   /** bookmark names to re-emit at the paragraph start (w:bookmarkStart/End pair) */
   bookmarks?: string[]
   /** internal (_-prefixed) bookmark names, re-emitted before `bookmarks` */
