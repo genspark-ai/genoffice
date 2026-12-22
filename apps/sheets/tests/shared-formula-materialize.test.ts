@@ -26,6 +26,13 @@ describe('translateSharedFormula', () => {
     )
   })
 
+  it('keeps table column names while moving real cell references in a follower', () => {
+    expect(translateSharedFormula('SUM(Sales[Q1])+[@Q2]+D2', 1, 0)).toBe('SUM(Sales[Q1])+[@Q2]+D3')
+    expect(translateSharedFormula("'[1]Sheet 1'!A1+[1]Data!A1", 1, 0)).toBe(
+      "'[1]Sheet 1'!A2+[1]Data!A2",
+    )
+  })
+
   it('keeps sheet-qualified relative references moving', () => {
     expect(translateSharedFormula('Other!C3*2', 1, 1)).toBe('Other!D4*2')
   })

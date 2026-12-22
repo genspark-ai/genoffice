@@ -93,9 +93,14 @@ const REF_RE =
 // must `[[#Headers],[Q1]]`. ONE capturing group around the whole alternation, so
 // every protected run lands at an odd index of a split and the existing
 // `index % 2` guard covers both kinds. One level of nesting covers [[...],[...]].
-// The lookbehind keeps external-workbook prefixes (`[1]Sheet1!A1`, `'[Book.xlsx]Sheet 1'!A1`)
-// out of the skip: they follow a quote or `=`/operator, never a table name.
-const REWRITE_SKIP_RE = /((?:"(?:[^"]|"")*")|(?:(?<=[\p{L}\p{N}_.\\])\[(?:[^\][]|\[[^\][]*\])*\]))/u
+// A table may omit its name inside the table (e.g. [@Q1]). Keep an
+// external workbook prefix with its sheet name so the qualifier stays intact.
+const REWRITE_SKIP_RE =
+  /("(?:[^"]|"")*"|(?<!['\\])\[(?:'.|[^\][']|\[(?:'.|[^\]['])*\])*\](?![\p{L}\p{N}_.]))/su
+
+export function splitFormulaForRewrite(formula: string): string[] {
+  return formula.split(REWRITE_SKIP_RE)
+}
 
 function decodeQuotedSheetName(quoted: string): string {
   return quoted.replaceAll("''", "'")
@@ -153,7 +158,7 @@ const ROW_SPAN_RE =
  */
 export function offsetFormulaRefs(formula: string, rowDelta: number, columnDelta: number): string {
   if (rowDelta === 0 && columnDelta === 0) return formula
-  const segments = formula.split(REWRITE_SKIP_RE)
+  const segments = splitFormulaForRewrite(formula)
   const rewritten = segments.map((segment, index) => {
     if (index % 2 === 1) return segment
     let out = segment.replace(
@@ -240,7 +245,7 @@ export function shiftFormulaRefs(
 
   // Split on string literals and bracketed structured-reference contents so refs
   // inside "..." and inside Table1[...] are never rewritten.
-  const segments = formula.split(REWRITE_SKIP_RE)
+  const segments = splitFormulaForRewrite(formula)
   const rewritten = segments.map((segment, index) => {
     if (index % 2 === 1) return segment
     let out = segment.replace(
