@@ -817,7 +817,10 @@ describe('structural save integration', () => {
     return zip.generateAsync({ type: 'nodebuffer' })
   }
 
-  it('preserves table column names that look like cells when saving an inserted column', async () => {
+  it.each([
+    { kind: 'insert-cols', index: 5, cell: 'R1', range: 'A1:B3' },
+    { kind: 'insert-rows', index: 0, cell: 'Q2', range: 'A2:B4' },
+  ] as const)('preserves table column names on $kind', async ({ kind, index, cell, range }) => {
     const zip = await JSZip.loadAsync(await buildAnchoredFixture())
     const sheet = 'xl/worksheets/sheet1.xml'
     const table = 'xl/tables/table1.xml'
@@ -831,12 +834,12 @@ describe('structural save integration', () => {
     const mutation = await applyCellEditsToXlsx(
       await zip.generateAsync({ type: 'nodebuffer' }),
       [],
-      [{ sheetName: SHEET, ops: [{ kind: 'insert-cols', index: 5, count: 1 }] }],
+      [{ sheetName: SHEET, ops: [{ kind, index, count: 1 }] }],
     )
     assertOnlyTouchedEntriesChanged(mutation)
     const saved = await JSZip.loadAsync(mutation.buffer)
-    expect(await saved.file(sheet)!.async('text')).toContain(`<f>${formula}+R1</f>`)
-    expect(await saved.file(table)!.async('text')).toBe(tableXml)
+    expect(await saved.file(sheet)!.async('text')).toContain(`<f>${formula}+${cell}</f>`)
+    expect(await saved.file(table)!.async('text')).toBe(tableXml.replaceAll('A1:B3', range))
   })
 
   it('a row insert inside the table shifts table, drawing anchors, and chart refs together', async () => {
