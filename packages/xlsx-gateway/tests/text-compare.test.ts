@@ -144,19 +144,16 @@ describe('compareToolbarTextAsc (Univer profile)', () => {
 })
 
 describe('prefix boundary before a Han continuation', () => {
-  // First entry must sort before the second in both input orders. In each
-  // pair the first run of the second string is a collator prefix of the
-  // longer first run; that shorter run is followed by a Han run, so the
-  // longer string keeps a non-Han continuation at the divergence point and
-  // must sort first (non-Han before Han).
-  const pairs: Array<[string, string]> = [
+  // These pairs diverge at a letter/punctuation boundary, so the longer string
+  // keeps a non-Han continuation where the shorter run hits Han. The longer
+  // run sorts first under both profiles and both input orders.
+  const boundaryPairs: Array<[string, string]> = [
     ['DOP BU 12', 'DOP 平台 69'],
     ['AB组', 'A部门'],
-    ['12', '1中'],
     ['A-1', 'A区'],
   ]
 
-  it.each(pairs)(
+  it.each(boundaryPairs)(
     'orders %s before %s under both profiles and both input orders',
     (first, second) => {
       for (const compare of [compareSortTextAsc, compareToolbarTextAsc]) {
@@ -166,6 +163,17 @@ describe('prefix boundary before a Han continuation', () => {
     },
   )
 
+  it('splits the digit-prefix pair by profile', () => {
+    // The toolbar collator compares digits lexically, so the longer digit run
+    // continues in non-Han characters and '12' precedes the '1' plus Han row.
+    // The engine collator uses numeric ordering like main's localeCompare: the
+    // number 1 precedes 12, so the '1' plus Han row precedes '12' there.
+    expect(compareToolbarTextAsc('12', '1中')).toBeLessThan(0)
+    expect(compareToolbarTextAsc('1中', '12')).toBeGreaterThan(0)
+    expect(compareSortTextAsc('1中', '12')).toBeLessThan(0)
+    expect(compareSortTextAsc('12', '1中')).toBeGreaterThan(0)
+  })
+
   it('keeps the shorter prefix first when it ends its own string', () => {
     // The prefix run is the last run, so the ordinary shorter-prefix rule
     // still applies instead of the Han-followed flip.
@@ -173,6 +181,95 @@ describe('prefix boundary before a Han continuation', () => {
       expect(compare('DOP', 'DOP BU 12')).toBeLessThan(0)
       expect(compare('DOP BU 12', 'DOP')).toBeGreaterThan(0)
       expect(compare('A', 'AB')).toBeLessThan(0)
+    }
+  })
+
+  // A pairwise comparator must be a strict total order: sorting a list and its
+  // reverse must reach the same sequence. The engine numeric profile is the one
+  // where a prefix flip can cut a number in two and form a cycle.
+  const orderDependentLists = [
+    ['12', '1中', '5'],
+    ['2', '02区 A', '1部aA1', '111', '部B'],
+  ]
+
+  function mulberry32(seed: number): () => number {
+    let state = seed
+    return () => {
+      state |= 0
+      state = (state + 0x6d2b79f5) | 0
+      let t = Math.imul(state ^ (state >>> 15), 1 | state)
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+    }
+  }
+
+  it('is order-independent for pinned and realistic random lists under both profiles', () => {
+    // Real spreadsheet cells from the #3310 column and the prefix edge cases:
+    // BU/code prefixes, Chinese org names and trailing counts.
+    const realisticCells = [
+      'DOP 平台 69',
+      'EU-BU 143',
+      'IoT-BU 267',
+      'JP-BU 152',
+      'NA-BU 241',
+      'X-BU 191',
+      '财务中心 116',
+      '产品与技术平台 59',
+      '法务合规与知识产权部 14',
+      '工程与自动化平台 170',
+      '海外品牌事业部 253',
+      '稽核部 8',
+      '计划与供应链平台 229',
+      '人力资源中心 75',
+      '泰国基地 493',
+      '通用照明 BU 185',
+      '外联部 12',
+      '行政服务中心 78',
+      '业务规划与营销管理平台 13',
+      '证券事务部 3',
+      '质量与合规平台 374',
+      '中国基地 603',
+      '中国品牌事业部 104',
+      '总管理处 16',
+      'DOP BU 12',
+      'DOP',
+      'DOP ',
+      'AB组',
+      'A部门',
+      'A-1',
+      'A区',
+      '12',
+      '1中',
+      '1',
+      '5',
+      '111',
+      '2',
+      '02区 A',
+      '1部aA1',
+      '部B',
+    ]
+    const rand = mulberry32(20261223)
+    const pick = <T>(items: readonly T[]): T => items[Math.floor(rand() * items.length)] as T
+
+    const check = (list: readonly string[]): void => {
+      for (const compare of [compareSortTextAsc, compareToolbarTextAsc]) {
+        // Collation intentionally equates some distinct strings (base-sensitivity
+        // case, numeric leading zeros, stripped hyphen/apostrophe). Break those
+        // ties by the raw value so this asserts order independence against
+        // cycles rather than stable-sort placement of equivalent strings.
+        const totalCompare = (a: string, b: string): number =>
+          compare(a, b) || (a < b ? -1 : a > b ? 1 : 0)
+        const forward = [...list].sort(totalCompare)
+        const reversed = [...list].reverse().sort(totalCompare)
+        expect(forward).toEqual(reversed)
+      }
+    }
+
+    orderDependentLists.forEach(check)
+
+    for (let i = 0; i < 12000; i += 1) {
+      const length = 2 + Math.floor(rand() * 5)
+      check(Array.from({ length }, () => pick(realisticCells)))
     }
   })
 })
