@@ -144,10 +144,12 @@ Text is not handled crudely by DOM tag alone; instead it is converted into style
 - `text-transform: uppercase`;
 - hyperlinks;
 - line breaks (including author line breaks split by line inside `white-space: pre-wrap/pre-line` text);
-- small inline images;
+- inline images;
 - column positions and tab stops produced by wide spaces.
 
 Consecutive text nodes and inline elements are merged into a single paragraph, so that not every `<span>` produces a separate paragraph.
+
+An image larger than 64 px becomes a block of its own when it is a direct child of its container. Inside a link or a `<span>`, or in a heading, list item, or table cell, it stays in its line, scaled like a block image and never wider than that line. Images positioned with `absolute` or `fixed` are not part of a line.
 
 ### 4.2 Paragraph styling
 

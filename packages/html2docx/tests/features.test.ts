@@ -1681,3 +1681,68 @@ test('maps document meta, html lang, and footer page numbers to native Word part
   assert.match(footer, />NUMPAGES</)
   assert.match(footer, /社外秘/) // public-hygiene: fixture
 })
+
+const PICTURE_SRC =
+  "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='200' height='120'%3E%3Crect width='200' height='120' fill='%2379d0da'/%3E%3C/svg%3E"
+const PICTURE = `<img src="${PICTURE_SRC}" width="200" height="120">`
+
+// The text of every paragraph, with [pic] for a picture and / for a line break.
+function outline(documentXml: string): string[] {
+  return (documentXml.match(/<w:p>.*?<\/w:p>/gs) || [])
+    .map((paragraph) =>
+      [...paragraph.matchAll(/<w:drawing>|<w:br\/>|<w:t(?: [^>]*)?>([^<]*)/g)]
+        .map(([tag, text]) => (tag === '<w:drawing>' ? '[pic]' : tag === '<w:br/>' ? '/' : text))
+        .join(''),
+    )
+    .filter(Boolean)
+}
+
+test('keeps large pictures in links, spans, headings, lists and table cells', async () => {
+  const { xml } = await convertHtml(
+    `<!doctype html><html><body>
+      <p>Before <a href="https://example.com/">${PICTURE}</a> after</p>
+      <p><span>${PICTURE}</span></p>
+      <h1>${PICTURE} Report</h1>
+      <ol><li>Open the settings ${PICTURE}</li></ol>
+      <table><tr><td>${PICTURE}</td><td><canvas width="120" height="30"></canvas></td></tr></table>
+    </body></html>`,
+    'pictures-in-lines',
+  )
+  assert.deepEqual(outline(await xml('word/document.xml')), [
+    'Before [pic] after',
+    '[pic]',
+    '[pic] Report',
+    'Open the settings [pic]',
+    '[pic]',
+    '[pic]',
+  ])
+})
+
+test('starts a new line for a block next to a large picture in a link', async () => {
+  const { xml } = await convertHtml(
+    `<!doctype html><html><head><style>.block { display:block; }</style></head><body>
+      <p><a href="https://example.com/">${PICTURE} <span class="block">Caption</span></a></p>
+      <p><a href="https://example.com/"><span class="block">${PICTURE}</span>Text</a></p>
+      <p><a href="https://example.com/"><img class="block" src="${PICTURE_SRC}">Below</a></p>
+    </body></html>`,
+    'picture-captions',
+  )
+  assert.deepEqual(outline(await xml('word/document.xml')), [
+    '[pic] /Caption',
+    '[pic]/Text',
+    '[pic]/Below',
+  ])
+})
+
+test('leaves positioned art and broken pictures out of the line', async () => {
+  const { xml } = await convertHtml(
+    `<!doctype html><html><body>
+      <h1 style="position:relative"><span><svg style="position:absolute; top:0; left:0"
+        width="600" height="90"><rect width="600" height="90" fill="red"/></svg></span>Title</h1>
+      <p>See <a href="https://example.com/"><img src="file:///definitely-missing-image.png"
+        alt="the launch" width="200" height="120"></a> here</p>
+    </body></html>`,
+    'pictures-not-in-lines',
+  )
+  assert.deepEqual(outline(await xml('word/document.xml')), ['Title', 'See the launch here'])
+})

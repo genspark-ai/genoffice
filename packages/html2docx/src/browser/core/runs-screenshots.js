@@ -49,6 +49,12 @@
   function runsFromNodes(nodes, baseEl) {
     const runs = [];
     const baseRect = baseEl ? baseEl.getBoundingClientRect() : null;
+    // Content laid out below a large picture (a caption in the same link)
+    // must not continue on the picture's line.
+    const breakAfterPicture = (node) => {
+      const last = runs.findLast((run) => run.inlineImage || /[^ ]/.test(run.text));
+      if (last?.large) runs.push({ text: '\n', ...runStyleOf(node.parentElement || node) });
+    };
     function walk(node) {
       if (node.nodeType === Node.TEXT_NODE) {
         // A long run of spaces/nbsp is a column separator (Word-exported HTML
@@ -135,6 +141,7 @@
         }
       }
       if (!isVisible(node)) return;
+      if (cs(node).display === 'block') breakAfterPicture(node);
       // Preceding content glued to this element in the source (no whitespace
       // text node): a block child renders on its own LINE in the browser
       // (August 16<span class="h3-sub" style="display:block">Arrival…), and
@@ -185,9 +192,23 @@
         }
         return;
       }
-      if (node.tagName === 'SVG' || node.tagName === 'svg' || node.tagName === 'IMG') {
+      if (
+        node.tagName === 'SVG' ||
+        node.tagName === 'svg' ||
+        node.tagName === 'IMG' ||
+        node.tagName === 'CANVAS'
+      ) {
+        const missingAlt = missingImageAlt(node);
+        if (missingAlt !== null) {
+          if (missingAlt) runs.push({ text: missingAlt, ...runStyleOf(node.parentElement || node) });
+          return;
+        }
+        // processChildren lifts a large picture out as a block of its own, but
+        // only a direct child. One inside a link or a <span>, or in a heading,
+        // list item or table cell, gets here and stays in its line.
         const r = node.getBoundingClientRect();
-        if (r.width <= 64 && r.height <= 64) {
+        const large = r.width > 64 || r.height > 64;
+        if (!large || !isOutOfFlow(node, baseEl)) {
           const shot = markForScreenshot(node);
           runs.push({
             text: '',
@@ -195,8 +216,14 @@
             shotId: shot.shotId,
             width: shot.width,
             height: shot.height,
+            ...(large ? { large } : {}),
+            ...(shot.clip ? { clip: shot.clip } : {}),
           });
           const style = cs(node);
+          if (large && style.display === 'block') {
+            breakAfterPicture(node);
+            return;
+          }
           const parentStyle = node.parentElement ? cs(node.parentElement) : null;
           const gapPx = Math.max(
             parseFloat(style.marginRight) || 0,
@@ -366,6 +393,7 @@
       ) {
         runs.push({ text: '\n', ...runStyleOf(node.parentElement || node) });
       }
+      if (nodeStyle.display === 'block') breakAfterPicture(node);
       if (highlightedInline) {
         const rightPad = paddedSpaces(parseFloat(nodeStyle.paddingRight) || 0);
         if (rightPad) runs.push({ text: rightPad, ...runStyleOf(node), preserveWhitespace: true });
@@ -470,9 +498,9 @@
     return false;
   }
 
-  // Replaced elements (img/svg/canvas) are excluded from inline runs, so a
-  // wrapper holding only an inline <img> must still walk children as blocks
-  // or the image silently disappears.
+  // Replaced elements (img/svg/canvas) are blocks of their own when they are
+  // direct children of a container, so a wrapper holding only an inline <img>
+  // must still walk children as blocks.
   function isReplacedTag(el) {
     const t = el.tagName;
     if (
@@ -497,6 +525,25 @@
       'img, svg, canvas, iframe, video, audio, textarea, select, input:not([type=checkbox]):not([type=radio])',
     )) {
       if (isVisible(d)) return true;
+    }
+    return false;
+  }
+
+  // What stands in for a picture that did not load: its alt text ('' without
+  // one). null when the element itself is the thing to show: it did load, or
+  // the author painted the box it was meant to fill.
+  function missingImageAlt(el) {
+    if (el.tagName !== 'IMG' || (el.complete && el.naturalWidth > 0)) return null;
+    const rect = el.getBoundingClientRect();
+    if (rect.width >= 80 && rect.height >= 60 && (bgHex(el) || paintedBgHex(el))) return null;
+    return (el.getAttribute('alt') || '').trim();
+  }
+
+  // Placed by position: absolute/fixed, itself or a wrapper inside `container`.
+  function isOutOfFlow(el, container) {
+    for (let cur = el; cur && cur !== container; cur = cur.parentElement) {
+      const { position } = cs(cur);
+      if (position === 'absolute' || position === 'fixed') return true;
     }
     return false;
   }

@@ -206,6 +206,13 @@ class Generator {
     return out
   }
 
+  // The runs of a paragraph with the options `opts`: pictures in them get the
+  // width that its left indent leaves.
+  nodeRuns(node, opts) {
+    const avail = Math.max(300, this.avail - (opts.indent?.left || 0))
+    return makeNodeRuns(this.context, node, this.images, avail)
+  }
+
   renderNode(node, depth) {
     const context = this.context
     switch (node.type) {
@@ -237,7 +244,7 @@ class Generator {
         const { paragraphStyle, spacingAfterPx, spacingBeforePx } = splitVerticalBorderSpacing(
           node.style,
         )
-        const opts = paraOptions(context, paragraphStyle)
+        const opts = paraOptions(context, paragraphStyle, node.runs)
         // Built-in Word heading styles add their own top/bottom spacing.
         // Override both sides explicitly so CSS margin: 0 remains zero.
         opts.spacing = {
@@ -251,7 +258,7 @@ class Generator {
           context,
           new Paragraph({
             heading: HEADING_LEVELS[Math.min(node.level, 6) - 1],
-            children: withBookmarks(makeNodeRuns(context, node, this.images), node.bookmarks),
+            children: withBookmarks(this.nodeRuns(node, opts), node.bookmarks),
             keepNext: this.forceKeepNext
               ? true
               : node.style?.keepNext === false || this.suppressKeepNext
@@ -276,7 +283,7 @@ class Generator {
         const { paragraphStyle, spacingAfterPx, spacingBeforePx } = splitVerticalBorderSpacing(
           node.style,
         )
-        const opts = paraOptions(context, paragraphStyle)
+        const opts = paraOptions(context, paragraphStyle, node.runs)
         const stops = tabStopsFor(context, node.runs)
         if (stops.length) opts.tabStops = stops
         if (node.style?.bullet) {
@@ -289,7 +296,7 @@ class Generator {
         return withExternalBorderSpacing(
           context,
           new Paragraph({
-            children: withBookmarks(makeNodeRuns(context, node, this.images), node.bookmarks),
+            children: withBookmarks(this.nodeRuns(node, opts), node.bookmarks),
             ...opts,
           }),
           spacingBeforePx,
@@ -309,7 +316,7 @@ class Generator {
           // Older IR snapshots stored runs directly; accept both shapes so
           // callers that persist/debug IR remain compatible.
           const item = Array.isArray(entry) ? { runs: entry, style: {} } : entry
-          const opts = paraOptions(context, item.style)
+          const opts = paraOptions(context, item.style, item.runs)
           const markerWidthPx = Math.max(10, Math.min(16, (item.runs[0]?.sizePx || 14) * 0.8))
           opts.indent = {
             left: context.pxToTwips(item.indentLeftPx || node.indentLeftPx || 22),
@@ -341,7 +348,7 @@ class Generator {
           }
           return new Paragraph({
             children: withBookmarks(
-              makeNodeRuns(context, { runs: item.runs, style: item.style }, this.images),
+              this.nodeRuns({ runs: item.runs, style: item.style }, opts),
               item.bookmarks,
             ),
             ...opts,

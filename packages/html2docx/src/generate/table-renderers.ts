@@ -63,7 +63,7 @@ function cellChildrenInner(generator, entry, depth) {
     const carried = entry.bookmarks?.length ? carryBookmarks(entry.children, entry.bookmarks) : null
     children = generator.render(carried || entry.children, depth + 1)
   } else {
-    const opts = paraOptions(generator.context, entry.style)
+    const opts = paraOptions(generator.context, entry.style, entry.runs)
     const spacing = {
       ...(opts.spacing || {}),
       before: 0,
@@ -78,7 +78,7 @@ function cellChildrenInner(generator, entry, depth) {
     children = [
       new Paragraph({
         children: withBookmarks(
-          makeRuns(generator.context, entry.runs || [], generator.images),
+          makeRuns(generator.context, entry.runs || [], generator.images, generator.avail),
           entry.bookmarks,
         ),
         alignment: align,
@@ -770,7 +770,7 @@ function renderColorBar(generator, node) {
               children: [
                 new Paragraph({
                   children: withBookmarks(
-                    makeRuns(context, node.runs, generator.images),
+                    makeRuns(context, node.runs, generator.images, generator.avail),
                     node.bookmarks,
                   ),
                   alignment: align,

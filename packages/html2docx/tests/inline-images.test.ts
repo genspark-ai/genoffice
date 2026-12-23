@@ -1,0 +1,87 @@
+import JSZip from 'jszip'
+import { describe, expect, it } from 'vitest'
+import { generateDocx } from '../src/generate'
+
+// 1x1 transparent PNG
+const PNG_1PX = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
+  'base64',
+)
+const EMU_PER_PX = 9525
+
+const picture = (width: number, height: number) => ({
+  text: '',
+  inlineImage: true,
+  large: width > 64 || height > 64,
+  shotId: 's1',
+  width,
+  height,
+})
+
+async function documentXml(ir: unknown[]): Promise<string> {
+  const zip = await JSZip.loadAsync(await generateDocx(ir, { s1: PNG_1PX }, {}))
+  return zip.file('word/document.xml')!.async('string')
+}
+
+/** Width and height of every picture, in px. */
+function sizes(xml: string): number[][] {
+  return [...xml.matchAll(/<wp:extent cx="(\d+)" cy="(\d+)"\/>/g)].map(([, cx, cy]) => [
+    Math.round(Number(cx) / EMU_PER_PX),
+    Math.round(Number(cy) / EMU_PER_PX),
+  ])
+}
+
+describe('pictures in a line of text', () => {
+  it('fits a picture into the page and keeps its proportions', async () => {
+    const xml = await documentXml([
+      { type: 'para', runs: [{ text: 'Icon ' }, picture(20, 20), picture(200, 120)] },
+      { type: 'para', runs: [{ text: 'Wide ' }, picture(1600, 800)] },
+    ])
+    const [icon, small, wide] = sizes(xml)
+    expect(icon).toEqual([20, 20])
+    expect(small).toEqual([200, 120])
+    // an A4 page of 794 px with margins of 1134 twentieths of a point
+    expect(wide).toEqual([Math.floor(794 - (2 * 1134) / 15), 321])
+  })
+
+  it('leaves room for the indent of a list and for the other cells of a row', async () => {
+    const [paragraph] = sizes(await documentXml([{ type: 'para', runs: [picture(1600, 800)] }]))
+    const [item] = sizes(
+      await documentXml([
+        { type: 'list', items: [{ runs: [picture(1600, 800)], indentLeftPx: 100 }] },
+      ]),
+    )
+    expect(paragraph[0] - item[0]).toBe(100)
+    const [cell] = sizes(
+      await documentXml([
+        {
+          type: 'table',
+          colWidths: [300, 300],
+          rows: [{ cells: [{ runs: [picture(1600, 800)] }, { runs: [{ text: 'x' }] }] }],
+        },
+      ]),
+    )
+    expect(cell[0]).toBeLessThanOrEqual(Math.ceil(paragraph[0] / 2))
+  })
+
+  it('does not cut a picture down to an exact line height', async () => {
+    const style = { cjk: true, exactLineHeightPx: 24 }
+    const text = { text: '产品图片' }
+    const table = (runs: unknown[]) => ({
+      type: 'table',
+      colWidths: [300],
+      rows: [{ cells: [{ runs, style }] }],
+    })
+    // The line rule of the paragraph that holds the text.
+    const rule = (xml: string) => {
+      const paragraphs = xml.match(/<w:p>.*?<\/w:p>/gs) || []
+      const holder = paragraphs.find((paragraph) => paragraph.includes(text.text))
+      return /w:lineRule="(\w+)"/.exec(holder ?? '')?.[1]
+    }
+    for (const node of [(runs: unknown[]) => ({ type: 'para', runs, style }), table]) {
+      expect(rule(await documentXml([node([text])]))).toBe('exact')
+      expect(rule(await documentXml([node([text, picture(16, 16)])]))).toBe('exact')
+      expect(rule(await documentXml([node([text, picture(200, 120)])]))).toBe('atLeast')
+    }
+  })
+})

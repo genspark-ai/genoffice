@@ -33,7 +33,7 @@ function runText(value) {
   return value == null ? '' : String(value)
 }
 
-function makeRuns(context, runs, images: any = {}) {
+function makeRuns(context, runs, images: any = {}, availDxa = context.contentDxa) {
   const out = []
   for (const r of runs) {
     if (r.pageNumberField) {
@@ -56,11 +56,17 @@ function makeRuns(context, runs, images: any = {}) {
     if (r.inlineImage) {
       const image = images[r.shotId]
       if (image) {
+        const width = finitePx(r.width)
+        const height = finitePx(r.height)
+        // Icons keep their size. A picture follows the page scale, as block
+        // images do, and never gets wider than its line.
+        const maxPx = Math.floor(availDxa / 15)
+        const scale = r.large ? Math.min(context.measurementScale, maxPx / width) : 1
         out.push(
           new ImageRun({
             type: 'png',
             data: image,
-            transformation: { width: finitePx(r.width), height: finitePx(r.height) },
+            transformation: { width: finitePx(width * scale), height: finitePx(height * scale) },
           }),
         )
       }
@@ -138,8 +144,8 @@ function makeRuns(context, runs, images: any = {}) {
 /** hard ceiling on the inset spacer, so a bogus geometry cannot balloon it */
 const MAX_INSET_SPACES = 1024
 
-function makeNodeRuns(context, node, images: any = {}) {
-  const runs = makeRuns(context, node.runs, images)
+function makeNodeRuns(context, node, images: any = {}, availDxa = context.contentDxa) {
+  const runs = makeRuns(context, node.runs, images, availDxa)
   const insetPx = node.style?.borderLeftSpacePx || 0
   if (insetPx > 0) {
     const sample = node.runs.find((run) => run.text) || {}
@@ -186,7 +192,7 @@ function tabStopsFor(context, runs) {
   return stops
 }
 
-function paraOptions(context, style: any = {}) {
+function paraOptions(context, style: any = {}, runs: any[] = []) {
   const opts: any = {}
   // w:bidi: paragraph flows right-to-left (default alignment becomes right)
   if (style.rtl) opts.bidirectional = true
@@ -221,9 +227,13 @@ function paraOptions(context, style: any = {}) {
     // Bordered paragraphs (left accent bars) must not use EXACT: Word drops
     // the text to the line bottom while the border hugs the paragraph box,
     // so the accent bar floats visibly above the heading text.
+    // EXACT would also cut a picture in the text down to the height of the line.
+    const holdsPicture = runs.some((r) => r.inlineImage && r.height > style.exactLineHeightPx)
     opts.spacing.line = context.pxToTwips(style.exactLineHeightPx)
     opts.spacing.lineRule =
-      style.borderLeft || style.borderRight ? LineRuleType.AT_LEAST : LineRuleType.EXACT
+      style.borderLeft || style.borderRight || holdsPicture
+        ? LineRuleType.AT_LEAST
+        : LineRuleType.EXACT
   }
   if (style.shading) opts.shading = { type: ShadingType.CLEAR, fill: style.shading }
   if (style.borderLeft || style.borderRight || style.borderTop || style.borderBottom) {
