@@ -782,7 +782,7 @@ export function App({
   const visualInstallTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const sparklineDisposablesRef = useRef<{ dispose(): void }[]>([])
   const sparklineTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const visualViewportKeyRef = useRef('')
+  const sparklineViewportKeyRef = useRef('')
   const demoVisualDisposablesRef = useRef<{ dispose(): void }[]>([])
   const demoVisualInstallTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const [prompt, setPrompt] = useState('')
@@ -2848,28 +2848,23 @@ export function App({
             ? { row: eventStart.sheetViewStartRow, column: eventStart.sheetViewStartColumn }
             : undefined,
         )
+        // Sheet drawings are mounted for the whole sheet. Univer already moves
+        // them on scroll. Reinstalling them here resets measured SVG text to
+        // its default size for a frame and makes bar labels and gutters jump.
+        // Sparklines still need fresh values as lazy cells come into view.
         let visible: ReturnType<typeof worksheet.getVisibleRange>
         try {
           visible = worksheet.getVisibleRange()
         } catch {
           // The lazy loader falls back to the top-left viewport while Univer
-          // replaces its scroll controller; visual installation can wait.
+          // replaces its scroll controller; the sparkline refresh can wait.
           return
         }
         const viewportKey = visible
           ? `${worksheet.getSheetId()}:${visible.startRow}:${visible.endRow}:${visible.startColumn}:${visible.endColumn}`
           : worksheet.getSheetId()
-        if (visualViewportKeyRef.current === viewportKey) return
-        visualViewportKeyRef.current = viewportKey
-        queueVisualInstall(
-          runtime,
-          lazyWorkbookRef,
-          visualDisposablesRef,
-          visualInstallTimerRef,
-          chartEditRef,
-          chartVectorRef,
-          shapeEditRef,
-        )
+        if (sparklineViewportKeyRef.current === viewportKey) return
+        sparklineViewportKeyRef.current = viewportKey
         queueSparklineInstall(runtime, lazyWorkbookRef, sparklineDisposablesRef, sparklineTimerRef)
       },
     )
@@ -2926,19 +2921,23 @@ export function App({
         // zoom is per-sheet state; echo the new sheet's level
         setZoomPercent(percentFromRatio(activeSheet.getZoom()))
         refreshSelectionFormatRef.current()
-        visualViewportKeyRef.current = ''
-        if (!lazyWorkbookRef.current) {
+        sparklineViewportKeyRef.current = ''
+        if (!state) {
           queueDemoVisualInstall(runtime)
+        } else if (state.installedVisualSheetId !== sheetId) {
+          // Background loads restore focus via ActiveSheetChanged even when
+          // the same sheet's drawings are still mounted. Edits and explicit
+          // layout changes schedule their own installs.
+          queueVisualInstall(
+            runtime,
+            lazyWorkbookRef,
+            visualDisposablesRef,
+            visualInstallTimerRef,
+            chartEditRef,
+            chartVectorRef,
+            shapeEditRef,
+          )
         }
-        queueVisualInstall(
-          runtime,
-          lazyWorkbookRef,
-          visualDisposablesRef,
-          visualInstallTimerRef,
-          chartEditRef,
-          chartVectorRef,
-          shapeEditRef,
-        )
         queueSparklineInstall(runtime, lazyWorkbookRef, sparklineDisposablesRef, sparklineTimerRef)
       },
     )
@@ -4422,7 +4421,7 @@ export function App({
       if (selectionAskSettleRaf !== null) cancelAnimationFrame(selectionAskSettleRaf)
       if (visualInstallTimerRef.current) clearTimeout(visualInstallTimerRef.current)
       disposeVisuals(visualDisposablesRef.current)
-      visualViewportKeyRef.current = ''
+      sparklineViewportKeyRef.current = ''
       const lazyState = lazyWorkbookRef.current
       lazyWorkbookRef.current = null
       clearLazyState(lazyState)

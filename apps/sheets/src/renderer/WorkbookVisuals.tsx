@@ -1,4 +1,12 @@
-import { Fragment, useEffect, useId, useRef, useState, useSyncExternalStore } from 'react'
+import {
+  Fragment,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react'
 import { createPortal } from 'react-dom'
 import { BooleanNumber } from '@univerjs/core'
 import { SheetCanvasFloatDomManagerService } from '@univerjs/sheets-drawing-ui'
@@ -2692,7 +2700,9 @@ function useChartTextBox(
   chartKey: string,
 ): ChartTextBox | undefined {
   const [box, setBox] = useState<ChartTextBox | undefined>(undefined)
-  useEffect(() => {
+  // Measure before paint so a new chart never flashes the unmeasured
+  // text scale and shifts its axis gutter on the next frame.
+  useLayoutEffect(() => {
     const body = bodyRef.current
     const svg = body?.querySelector('svg.chart-svg')
     const figure = body?.parentElement
