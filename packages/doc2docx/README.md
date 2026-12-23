@@ -315,7 +315,10 @@ exported under. An Office Open XML file is passed through unchanged;
 - **HTML** (office automation systems, "export to Word" buttons) and **web
   archives** (Confluence) are decoded, pictures inlined, and handed to the
   `htmlToDocx` converter the host passes in, since html2docx needs a browser.
-  Without one, or when it fails, the code is `html_failed`.
+  Without one, or when it fails, the code is `html_failed`. The page gets a
+  content security policy in front that turns its scripts off, and is refused
+  above 64 MB (`limits_exceeded`). When it names no charset and is not UTF-8,
+  it is read in the `legacyCharset` of the host.
 - **RTF** (`rtf`) and **Word XML** (`word_xml`) have no reader; they are
   refused under their own code so that callers can name the format.
 

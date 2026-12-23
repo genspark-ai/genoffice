@@ -2176,6 +2176,11 @@ export interface LegacyDocConvertOptions {
    * out in a browser, so the host brings it; without one an HTML .doc is refused.
    */
   htmlToDocx?: (html: string) => Promise<Uint8Array | null>
+  /**
+   * What an HTML .doc is read in that names no charset and is not UTF-8:
+   * 'gb18030' for a Chinese user, say. windows-1252 when it is left out.
+   */
+  legacyCharset?: string
 }
 
 /**
@@ -2196,7 +2201,7 @@ export async function convertLegacyDocToDocx(
 ): Promise<{ docx: Uint8Array; warnings: string[] }> {
   if (isZipArchive(bytes))
     return { docx: bytes, warnings: ['the file is already Office Open XML; it was kept as is'] }
-  const foreign = foreignDocContent(bytes)
+  const foreign = foreignDocContent(bytes, options.legacyCharset)
   if (foreign) return convertForeignDoc(foreign, options)
   // dynamic import keeps the module graph acyclic: index.ts re-exports this file
   const { readLegacyDoc } = await import('./index')

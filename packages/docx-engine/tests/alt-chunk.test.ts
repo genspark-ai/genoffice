@@ -4,6 +4,7 @@ import { parseDocx } from '../src/parse'
 import { saveDocx } from '../src/patch'
 import {
   altChunkPartPath,
+  decodeHtmlBytes,
   decodeMhtToHtml,
   decodeQuotedPrintable,
   setAltChunkHtmlConverter,
@@ -300,6 +301,17 @@ describe('MIME decoding helpers', () => {
     const bytes = Uint8Array.from(mht, (c) => c.charCodeAt(0) & 0xff)
     expect(decodeMhtToHtml(bytes)).toBe(
       `<img src="data:image/png;base64,${png}"><a href="data.bin">data</a>`,
+    )
+  })
+
+  it('keeps UTF-8 that is damaged or was saved with replacement characters', () => {
+    const utf8 = (text: string) => new TextEncoder().encode(text)
+    const cut = utf8('<p>\u4e2d\u6587\u4e2d\u6587').subarray(0, -1)
+    expect(decodeHtmlBytes(cut)).toBe('<p>\u4e2d\u6587\u4e2d\ufffd')
+    expect(decodeHtmlBytes(utf8('<p>it\ufffds'))).toBe('<p>it\ufffds')
+    // not UTF-8 at all
+    expect(decodeHtmlBytes(Uint8Array.from('<p>caf\xe9', (c) => c.charCodeAt(0)))).toBe(
+      '<p>caf\u00e9',
     )
   })
 

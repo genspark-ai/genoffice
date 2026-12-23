@@ -123,7 +123,8 @@ describe('genoffice convert legacy .doc import', () => {
     expect(Buffer.from(bytes).toString()).toBe('the converted page')
     expect(detail.warnings).toEqual([expect.stringContaining('HTML')])
     expect(sent).toHaveLength(1)
-    expect(sent[0]!.page).toBe(page('utf-8', '\u4e2d\u6587'))
+    expect(sent[0]!.page).toMatch(/^<meta http-equiv="Content-Security-Policy"/)
+    expect(sent[0]!.page).toContain(page('utf-8', '\u4e2d\u6587'))
     const [, input, , target] = sent[0]!.args
     expect(input).toMatch(/\.html$/)
     expect(target).toBe('docx')

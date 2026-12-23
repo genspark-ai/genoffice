@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from 'vitest'
 import { buildDocx } from '../../../packages/docx-engine/tests/helpers/build-docx'
+import { getUiLang, setUiLang } from '@genoffice/i18n'
 
 /**
  * A .doc is opened by what it holds: a page goes through the html2docx chain
@@ -102,12 +103,16 @@ beforeEach(async () => {
 })
 
 /** picks a file with this content in the dialog of the channel */
-async function pick(channel: 'docs:open' | 'docs:open-template', name: string, content: string) {
+async function pick(
+  channel: 'docs:open' | 'docs:open-template',
+  name: string,
+  content: string | Buffer,
+) {
   const source = join(state.root, 'picked', name)
   writeFileSync(source, content)
   state.openDialog.mockResolvedValue({ canceled: false, filePaths: [source] })
   const opened = await state.handlers.get(channel)!({ sender })
-  expect(readFileSync(source, 'utf8')).toBe(content)
+  expect(readFileSync(source)).toEqual(Buffer.from(content as string))
   return opened
 }
 
@@ -120,9 +125,26 @@ const errors = () =>
 it('opens a .doc that holds HTML as the .docx copy the user picked', async () => {
   const opened = await pick('docs:open', 'record.doc', PAGE)
   expect(opened).toMatchObject({ path: copy(), name: 'record.docx' })
-  expect(state.rendered).toEqual([`\ufeff${PAGE}`])
+  // with its scripts turned off
+  expect(state.rendered).toEqual([
+    expect.stringMatching(
+      /^\ufeff<meta http-equiv="Content-Security-Policy" content="default-src 'none'/,
+    ),
+  ])
+  expect(state.rendered[0]).toContain(PAGE)
   expect(readFileSync(copy())).toEqual(Buffer.from(state.converted!))
   expect(errors()).toEqual([])
+})
+
+it('reads a page that names no charset in the one of the UI language', async () => {
+  const lang = getUiLang()
+  setUiLang('zh')
+  try {
+    await pick('docs:open', 'record.doc', Buffer.from('<div>\xd6\xd0\xce\xc4</div>', 'latin1'))
+  } finally {
+    setUiLang(lang)
+  }
+  expect(state.rendered[0]).toContain('<div>\u4e2d\u6587</div>')
 })
 
 it('starts a document from a .dot that holds HTML', async () => {

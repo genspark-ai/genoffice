@@ -60,24 +60,55 @@ function latin1(bytes: Uint8Array, limit = bytes.length): string {
   return s
 }
 
-function decodeWithCharset(bytes: Uint8Array, charset: string | undefined): string {
+/** null when the label is unknown or, with `fatal`, the bytes do not fit it */
+function tryDecode(bytes: Uint8Array, label: string, fatal: boolean): string | null {
+  try {
+    return new TextDecoder(label, { fatal }).decode(bytes)
+  } catch {
+    return null
+  }
+}
+
+function decodeWithCharset(
+  bytes: Uint8Array,
+  charset: string | undefined,
+  legacyCharset?: string,
+): string {
   const label = (charset ?? '')
     .trim()
     .replace(/^["']|["']$/g, '')
     .toLowerCase()
-  for (const candidate of [label, 'utf-8']) {
-    if (!candidate) continue
-    try {
-      return new TextDecoder(candidate, { fatal: candidate === 'utf-8' }).decode(bytes)
-    } catch {
-      /* unknown label or invalid utf-8: try the next */
-    }
+  if (label && !/^utf-?8$/.test(label)) {
+    const named = tryDecode(bytes, label, false)
+    if (named !== null) return named
   }
-  return new TextDecoder('windows-1252').decode(bytes)
+  const strict = tryDecode(bytes, 'utf-8', true)
+  if (strict !== null) return strict
+  const lenient = new TextDecoder('utf-8').decode(bytes)
+  if (isMostlyUtf8(lenient)) return lenient
+  return (
+    (legacyCharset ? tryDecode(bytes, legacyCharset, true) : null) ??
+    new TextDecoder('windows-1252').decode(bytes)
+  )
 }
 
-/** HTML bytes -> string: BOM, then <meta charset>, then utf-8 with a 1252 fallback */
-export function decodeHtmlBytes(bytes: Uint8Array): string {
+/** A damaged byte costs UTF-8 text one character; text in another charset loses most of them. */
+function isMostlyUtf8(decoded: string): boolean {
+  let read = 0
+  let lost = 0
+  for (let i = 0; i < decoded.length; i++) {
+    const code = decoded.charCodeAt(i)
+    if (code === 0xfffd) lost++
+    else if (code > 0x7f) read++
+  }
+  return read > lost
+}
+
+/**
+ * HTML bytes -> string: BOM, then <meta charset>, then utf-8, then the legacy
+ * charset the caller expects, then windows-1252
+ */
+export function decodeHtmlBytes(bytes: Uint8Array, legacyCharset?: string): string {
   if (bytes.length >= 3 && bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf) {
     return new TextDecoder('utf-8').decode(bytes.subarray(3))
   }
@@ -91,7 +122,9 @@ export function decodeHtmlBytes(bytes: Uint8Array): string {
   const meta =
     /<meta[^>]+charset\s*=\s*["']?\s*([\w-]+)/i.exec(head)?.[1] ??
     /<\?xml[^>]+encoding\s*=\s*["']([\w-]+)/i.exec(head)?.[1]
-  return decodeWithCharset(bytes, meta)
+  // the tag was found byte by byte, so UTF-16 is the one thing the page is not: browsers read UTF-8 then
+  const charset = /^(?:utf-?16|unicode|ucs-?2)/i.test(meta ?? '') ? undefined : meta
+  return decodeWithCharset(bytes, charset, legacyCharset)
 }
 
 interface MimePart {
@@ -211,7 +244,7 @@ function decodeTransfer(part: MimePart): Uint8Array {
  * image parts are inlined as data URLs by Content-Location / Content-ID so
  * the converter sees them without the package.
  */
-export function decodeMhtToHtml(bytes: Uint8Array): string | null {
+export function decodeMhtToHtml(bytes: Uint8Array, legacyCharset?: string): string | null {
   const top = splitHeadersBody(bytes)
   const type = top.headers.get('content-type') ?? ''
   const boundary = headerParam(type, 'boundary')
@@ -222,7 +255,9 @@ export function decodeMhtToHtml(bytes: Uint8Array): string | null {
   if (!htmlPart) return null
   const htmlBytes = decodeTransfer(htmlPart)
   const charset = headerParam(htmlPart.headers.get('content-type'), 'charset')
-  const html = charset ? decodeWithCharset(htmlBytes, charset) : decodeHtmlBytes(htmlBytes)
+  const html = charset
+    ? decodeWithCharset(htmlBytes, charset, legacyCharset)
+    : decodeHtmlBytes(htmlBytes, legacyCharset)
   const baseLocation = htmlPart.headers.get('content-location') ?? ''
   // one map + one pass over the html: per-part regexes made this parts x html
   const inline = new Map<string, string>()
@@ -232,7 +267,12 @@ export function decodeMhtToHtml(bytes: Uint8Array): string | null {
     // Confluence declares the pictures of its Word export as opaque bytes
     const opaque = ct === 'application/octet-stream'
     if (!opaque && !ct.startsWith('image/')) continue
-    const data = decodeTransfer(part)
+    let data: Uint8Array
+    try {
+      data = decodeTransfer(part)
+    } catch {
+      continue // damaged base64 costs this picture, not the page
+    }
     const mime = opaque ? rasterInfo(data)?.mime : ct
     if (!mime) continue
     const dataUrl = `data:${mime};base64,${btoa(latin1(data))}`

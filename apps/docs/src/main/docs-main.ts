@@ -90,7 +90,7 @@ import {
   familyAliases,
   familyVerticalMetrics,
 } from '@genoffice/font-metrics'
-import { createI18n, getUiLang, normalizeLang, setUiLang } from '@genoffice/i18n'
+import { createI18n, getUiLang, normalizeLang, setUiLang, type Lang } from '@genoffice/i18n'
 import { ProjectStore } from '@genoffice/project-store'
 import type {
   IpcMainInvokeEvent,
@@ -101,7 +101,11 @@ import type {
   WebContents,
 } from 'electron'
 import { parseFileToText } from '@genoffice/file-parse'
-import { convertLegacyDocToDocx, isLegacyDocError } from '../../../../packages/doc2docx/src'
+import {
+  convertLegacyDocToDocx,
+  isLegacyDocError,
+  type LegacyDocConvertOptions,
+} from '../../../../packages/doc2docx/src'
 import { convertHtmlToDocx } from '../../../../packages/html2docx/src'
 import { ElectronBrowserDriver } from '../../../../packages/html2docx/src/drivers/electron'
 import { convertOdtToDocx } from '../../../../packages/odf2ooxml/src'
@@ -7873,7 +7877,7 @@ async function prepareDocumentForOpen(
     }
     const source = new Uint8Array(await readFile(filePath))
     const result = word97
-      ? await convertLegacyDocToDocx(source, { htmlToDocx })
+      ? await convertLegacyDocToDocx(source, legacyDocOptions())
       : isHwp
         ? await convertHwpToDocx(source)
         : await convertOdtToDocx(source)
@@ -7889,6 +7893,21 @@ async function prepareDocumentForOpen(
     return null
   }
   return picked.filePath
+}
+
+/**
+ * For a .doc that holds HTML. Its charset may only have been in the HTTP header
+ * of the server it was saved from; then the UI language decides, as it does for
+ * CSV files in Sheets.
+ */
+function legacyDocOptions(): LegacyDocConvertOptions {
+  const byLang: Partial<Record<Lang, string>> = {
+    zh: 'gb18030',
+    'zh-TW': 'big5',
+    ja: 'shift_jis',
+    ko: 'euc-kr',
+  }
+  return { htmlToDocx, legacyCharset: byLang[getUiLang()] }
 }
 
 /** Why an import failed: a format that goes by .doc but has no reader here is named. */
@@ -10163,7 +10182,7 @@ export function registerDocsIpc(): void {
         if ((await stat(filePath)).size > MAX_OPEN_BYTES) return tooLarge()
         try {
           const source = new Uint8Array(await readFile(filePath))
-          const converted = await convertLegacyDocToDocx(source, { htmlToDocx })
+          const converted = await convertLegacyDocToDocx(source, legacyDocOptions())
           return opened(Buffer.from(converted.docx))
         } catch (error) {
           await showOpenError(event.sender.id, `${basename(filePath)}: ${importErrorText(error)}`)
