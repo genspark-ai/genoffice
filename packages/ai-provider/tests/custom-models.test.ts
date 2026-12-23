@@ -297,6 +297,18 @@ describe('listCustomModelsForIpc validates the payload', () => {
     expect(sentHeaders(mock).get('authorization')).toBe('Bearer sk-secret')
   })
 
+  it('accepts the OpenAI Responses protocol and probes the models route with Bearer auth', async () => {
+    const mock = stubFetch(jsonBody(OMLX_BODY))
+    const catalog = await listCustomModelsForIpc({
+      baseUrl: BASE_URL,
+      apiKey: 'sk-secret',
+      api: 'openai-responses',
+    })
+    expect(catalog.models).toHaveLength(16)
+    expect(requestedUrl(mock)).toBe(`${BASE_URL}/models`)
+    expect(sentHeaders(mock).get('authorization')).toBe('Bearer sk-secret')
+  })
+
   it('never throws on junk, and never sends a credential it was not given', async () => {
     const mock = stubFetch(jsonBody(OMLX_BODY))
     for (const junk of [undefined, null, 'string', 42, [], { baseUrl: 5 }, {}]) {
