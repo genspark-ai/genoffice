@@ -39,18 +39,21 @@ function cellChildren(
   entry,
   depth,
   cellDxa,
-  { keepWithNext = generator.forceKeepNext } = {},
+  { keepWithNext = generator.forceKeepNext, marginDxa = 0 } = {},
 ) {
   const saved = generator.avail
+  const savedMargin = generator.lineMargin
   const savedKeep = generator.suppressKeepNext
   const savedForce = generator.forceKeepNext
   if (cellDxa) generator.avail = Math.max(300, cellDxa)
+  generator.lineMargin = marginDxa
   generator.suppressKeepNext = !keepWithNext
   generator.forceKeepNext = keepWithNext
   try {
     return cellChildrenInner(generator, entry, depth)
   } finally {
     generator.avail = saved
+    generator.lineMargin = savedMargin
     generator.suppressKeepNext = savedKeep
     generator.forceKeepNext = savedForce
   }
@@ -78,7 +81,7 @@ function cellChildrenInner(generator, entry, depth) {
     children = [
       new Paragraph({
         children: withBookmarks(
-          makeRuns(generator.context, entry.runs || [], generator.images, generator.avail),
+          makeRuns(generator.context, entry.runs || [], generator.images, generator.lineWidth()),
           entry.bookmarks,
         ),
         alignment: align,
@@ -233,9 +236,34 @@ function renderTable(generator, node, depth) {
         }
         const pad = cell.padPx || {}
         const tablePad = node.padPx || {}
+        const margins = layout
+          ? {
+              top: cell.shading ? 40 : 0,
+              bottom: rowIdx < node.rows.length - 1 ? rowGap : 0,
+              left: cell.shading ? 60 : 0,
+              // shaded layout cells (planner headers) form contiguous bars
+              right: cell.shading ? 60 : 200,
+            }
+          : {
+              top: context.pxToTwips(
+                (pad.top ?? 4) * padScale + (rowIdx === 0 ? tablePad.top || 0 : 0),
+              ),
+              bottom: context.pxToTwips(
+                (pad.bottom ?? 4) * padScale +
+                  (rowIdx === node.rows.length - 1 ? tablePad.bottom || 0 : 0),
+              ),
+              left: context.pxToTwips(
+                (pad.left ?? 6) * padScale + (ci === 0 ? tablePad.left || 0 : 0),
+              ),
+              right: context.pxToTwips(
+                (pad.right ?? 6) * padScale +
+                  (ci === row.cells.length - 1 ? tablePad.right || 0 : 0),
+              ),
+            }
         return new TableCell({
           children: cellChildren(generator, cell, depth, cellDxa, {
             keepWithNext: keepWhole && rowIdx < node.rows.length - 1,
+            marginDxa: margins.left + margins.right,
           }),
           width: cellDxa ? { size: cellDxa, type: WidthType.DXA } : undefined,
           columnSpan: cell.colspan > 1 ? cell.colspan : undefined,
@@ -256,30 +284,7 @@ function renderTable(generator, node, depth) {
               : cell.vAlign === 'bottom'
                 ? VerticalAlign.BOTTOM
                 : undefined,
-          margins: layout
-            ? {
-                top: cell.shading ? 40 : 0,
-                bottom: rowIdx < node.rows.length - 1 ? rowGap : 0,
-                left: cell.shading ? 60 : 0,
-                // shaded layout cells (planner headers) form contiguous bars
-                right: cell.shading ? 60 : 200,
-              }
-            : {
-                top: context.pxToTwips(
-                  (pad.top ?? 4) * padScale + (rowIdx === 0 ? tablePad.top || 0 : 0),
-                ),
-                bottom: context.pxToTwips(
-                  (pad.bottom ?? 4) * padScale +
-                    (rowIdx === node.rows.length - 1 ? tablePad.bottom || 0 : 0),
-                ),
-                left: context.pxToTwips(
-                  (pad.left ?? 6) * padScale + (ci === 0 ? tablePad.left || 0 : 0),
-                ),
-                right: context.pxToTwips(
-                  (pad.right ?? 6) * padScale +
-                    (ci === row.cells.length - 1 ? tablePad.right || 0 : 0),
-                ),
-              },
+          margins,
         })
       }),
     })
@@ -770,7 +775,7 @@ function renderColorBar(generator, node) {
               children: [
                 new Paragraph({
                   children: withBookmarks(
-                    makeRuns(context, node.runs, generator.images, generator.avail),
+                    makeRuns(context, node.runs, generator.images, generator.lineWidth()),
                     node.bookmarks,
                   ),
                   alignment: align,
@@ -1164,6 +1169,7 @@ function renderKpiRow(generator, node, depth) {
                 cellEntry,
                 depth,
                 colDxa[ci] - (loneCard ? cellMargins.left + cellMargins.right : 0),
+                { marginDxa: loneCard ? 0 : cellMargins.left + cellMargins.right },
               ),
               width: { size: colDxa[ci], type: WidthType.DXA },
               shading:

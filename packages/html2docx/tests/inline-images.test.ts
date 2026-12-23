@@ -44,6 +44,23 @@ describe('pictures in a line of text', () => {
     expect(wide).toEqual([Math.floor(794 - (2 * 1134) / 15), 321])
   })
 
+  it('never makes a picture taller than the page', async () => {
+    const [size] = sizes(
+      await documentXml([{ type: 'para', runs: [{ text: 'Tall ' }, picture(600, 2400)] }]),
+    )
+    expect(size[1]).toBeLessThan(1123 - (2 * 1134) / 15)
+    expect(size[0]).toBe(Math.round(size[1] / 4))
+  })
+
+  it('keeps the link of a picture', async () => {
+    const xml = await documentXml([
+      { type: 'para', runs: [{ text: 'See ' }, { ...picture(200, 120), href: 'https://e.org/' }] },
+      { type: 'para', runs: [{ text: 'See ' }, { ...picture(200, 120), anchor: 'part' }] },
+    ])
+    expect(xml).toMatch(/<w:hyperlink [^>]*r:id="[^"]+"[^>]*><w:r><w:drawing>/)
+    expect(xml).toMatch(/<w:hyperlink [^>]*w:anchor="h2d_part_[^"]+"[^>]*><w:r><w:drawing>/)
+  })
+
   it('leaves room for the indent of a list and for the other cells of a row', async () => {
     const [paragraph] = sizes(await documentXml([{ type: 'para', runs: [picture(1600, 800)] }]))
     const [item] = sizes(
@@ -57,11 +74,18 @@ describe('pictures in a line of text', () => {
         {
           type: 'table',
           colWidths: [300, 300],
-          rows: [{ cells: [{ runs: [picture(1600, 800)] }, { runs: [{ text: 'x' }] }] }],
+          rows: [
+            {
+              cells: [
+                { runs: [picture(1600, 800)], padPx: { left: 20, right: 20 } },
+                { runs: [{ text: 'x' }] },
+              ],
+            },
+          ],
         },
       ]),
     )
-    expect(cell[0]).toBeLessThanOrEqual(Math.ceil(paragraph[0] / 2))
+    expect(cell[0]).toBe(Math.floor(paragraph[0] / 2) - 40)
   })
 
   it('does not cut a picture down to an exact line height', async () => {

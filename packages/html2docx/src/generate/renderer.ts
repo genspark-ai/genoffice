@@ -4,7 +4,6 @@
 import {
   AlignmentType,
   BorderStyle,
-  ExternalHyperlink,
   HeightRule,
   ImageRun,
   LineRuleType,
@@ -29,9 +28,11 @@ import {
   NO_BORDERS,
   NO_TABLE_BORDERS,
   makeNodeRuns,
+  maxLineHeightPx,
   paraOptions,
   spacerParagraph,
   tabStopsFor,
+  withLink,
   wordBorder,
 } from './word-utils'
 
@@ -83,6 +84,8 @@ class Generator {
     this.contentControl = createContentControlFactory()
     // width (dxa) available to the node being rendered; shrinks inside table cells
     this.avail = context.contentDxa
+    // the part of it that the margins of the current table cell take
+    this.lineMargin = 0
     // page-anchored floating images, attached to the first paragraph
     this.floats = []
     // Repeated from the header so printed pages retain the authored backdrop.
@@ -206,11 +209,14 @@ class Generator {
     return out
   }
 
-  // The runs of a paragraph with the options `opts`: pictures in them get the
-  // width that its left indent leaves.
+  // Width (dxa) of a line of text with that indent.
+  lineWidth(indentDxa = 0) {
+    return Math.max(300, this.avail - this.lineMargin - indentDxa)
+  }
+
+  // The runs of a paragraph with the options `opts`.
   nodeRuns(node, opts) {
-    const avail = Math.max(300, this.avail - (opts.indent?.left || 0))
-    return makeNodeRuns(this.context, node, this.images, avail)
+    return makeNodeRuns(this.context, node, this.images, this.lineWidth(opts.indent?.left))
   }
 
   renderNode(node, depth) {
@@ -583,29 +589,12 @@ class Generator {
         underline: node.href ? {} : undefined,
         noProof: true,
       })
-      return [
-        new Paragraph({
-          children: node.href
-            ? [new ExternalHyperlink({ children: [fallbackRun], link: node.href })]
-            : [fallbackRun],
-        }),
-      ]
+      return [new Paragraph({ children: [withLink(node, fallbackRun)] })]
     }
     const bleedLeftPx = node.bleedLeftPx || 0
     const bleedRightPx = node.bleedRightPx || 0
     const maxPx = Math.floor((this.avail + this.context.pxToTwips(bleedLeftPx + bleedRightPx)) / 15)
-    const pageContentHeightPx =
-      (this.context.pageHeightDxa -
-        this.context.pageMargins.top -
-        this.context.pageMargins.bottom) /
-      15
-    // Word (Mac) starts the first line ~26px below the page top even at zero
-    // margins, and the image line adds baseline descent below. A slice scaled
-    // to (content height - 4) therefore clipped its bottom ~25px at the page
-    // edge (lost resume contact rows). 45px absorbs the inset plus variance.
-    const pageScale = node.pageComposition
-      ? Math.max(0.01, pageContentHeightPx - 45) / node.height
-      : Infinity
+    const pageScale = node.pageComposition ? maxLineHeightPx(this.context) / node.height : Infinity
     const scale = Math.min(this.context.measurementScale, maxPx / node.width, pageScale)
     const output = []
     // Full-page composition slides: the page margins already carry the
@@ -626,9 +615,7 @@ class Generator {
     })
     output.push(
       new Paragraph({
-        children: node.href
-          ? [new ExternalHyperlink({ children: [imageRun], link: node.href })]
-          : [imageRun],
+        children: [withLink(node, imageRun)],
         // wide short strips are section banners — never strand one at a
         // page bottom with its section content on the next page
         keepNext:

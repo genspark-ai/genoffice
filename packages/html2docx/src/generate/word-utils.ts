@@ -27,10 +27,26 @@ function finitePx(value) {
   return Math.max(1, Math.round(value))
 }
 
+// Word (Mac) starts the first line ~26px below the page top even at zero
+// margins, and the image line adds baseline descent below. A slice scaled
+// to (content height - 4) therefore clipped its bottom ~25px at the page
+// edge (lost resume contact rows). 45px absorbs the inset plus variance.
+function maxLineHeightPx(context) {
+  const { top, bottom } = context.pageMargins
+  return Math.max(1, (context.pageHeightDxa - top - bottom) / 15 - 45)
+}
+
 // Persisted IR may carry a non-string text; keep the content instead of throwing.
 function runText(value) {
   if (typeof value === 'string') return value
   return value == null ? '' : String(value)
+}
+
+/** `child` with the link of the run or image node that it stands for. */
+function withLink({ anchor, href }, child) {
+  if (anchor) return new InternalHyperlink({ children: [child], anchor: bookmarkName(anchor) })
+  if (href) return new ExternalHyperlink({ children: [child], link: href })
+  return child
 }
 
 function makeRuns(context, runs, images: any = {}, availDxa = context.contentDxa) {
@@ -59,15 +75,20 @@ function makeRuns(context, runs, images: any = {}, availDxa = context.contentDxa
         const width = finitePx(r.width)
         const height = finitePx(r.height)
         // Icons keep their size. A picture follows the page scale, as block
-        // images do, and never gets wider than its line.
+        // images do, and never gets wider than its line or taller than the page.
         const maxPx = Math.floor(availDxa / 15)
-        const scale = r.large ? Math.min(context.measurementScale, maxPx / width) : 1
+        const scale = r.large
+          ? Math.min(context.measurementScale, maxPx / width, maxLineHeightPx(context) / height)
+          : 1
         out.push(
-          new ImageRun({
-            type: 'png',
-            data: image,
-            transformation: { width: finitePx(width * scale), height: finitePx(height * scale) },
-          }),
+          withLink(
+            r,
+            new ImageRun({
+              type: 'png',
+              data: image,
+              transformation: { width: finitePx(width * scale), height: finitePx(height * scale) },
+            }),
+          ),
         )
       }
       continue
@@ -128,13 +149,7 @@ function makeRuns(context, runs, images: any = {}, availDxa = context.contentDxa
         // standalone <br> produces an empty segment that must still emit the break
         if (!children.length && !needsBreak) return
         const run = new TextRun({ ...style, children, break: needsBreak ? 1 : undefined })
-        if (r.anchor) {
-          out.push(new InternalHyperlink({ children: [run], anchor: bookmarkName(r.anchor) }))
-        } else if (r.href) {
-          out.push(new ExternalHyperlink({ children: [run], link: r.href }))
-        } else {
-          out.push(run)
-        }
+        out.push(withLink(r, run))
       })
     })
   }
@@ -382,9 +397,11 @@ export {
   NO_TABLE_BORDERS,
   makeNodeRuns,
   makeRuns,
+  maxLineHeightPx,
   paraOptions,
   runText,
   spacerParagraph,
   tabStopsFor,
+  withLink,
   wordBorder,
 }

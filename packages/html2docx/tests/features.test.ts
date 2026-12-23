@@ -1045,12 +1045,15 @@ test('keeps broken image alt text as an editable fallback', async () => {
   const { xml } = await convertHtml(
     `<!doctype html><html><body>
       <div><img src="file:///definitely-missing-image.png" alt="Rocket"><strong>FAUGET CO.</strong></div>
+      <p>See <a href="https://example.com/"><img src="file:///definitely-missing-image.png"
+        alt="the launch" width="200" height="120">here</a></p>
     </body></html>`,
     'broken-image-alt',
   )
   const documentXml = await xml('word/document.xml')
   assert.match(documentXml, /Rocket/)
   assert.match(documentXml, /FAUGET CO\./)
+  assert.ok(outline(documentXml).includes('See the launch here'))
 })
 
 test('rasterizes painted broken-image placeholders at their authored size', async () => {
@@ -1718,31 +1721,72 @@ test('keeps large pictures in links, spans, headings, lists and table cells', as
   ])
 })
 
-test('starts a new line for a block next to a large picture in a link', async () => {
+test('keeps large pictures and blocks on lines of their own', async () => {
+  const block = `<img class="block" src="${PICTURE_SRC}">`
   const { xml } = await convertHtml(
     `<!doctype html><html><head><style>.block { display:block; }</style></head><body>
-      <p><a href="https://example.com/">${PICTURE} <span class="block">Caption</span></a></p>
+      <p><a href="https://example.com/"><img src="${PICTURE_SRC}" style="margin-right:12px">
+        <span class="block">Caption</span></a></p>
       <p><a href="https://example.com/"><span class="block">${PICTURE}</span>Text</a></p>
-      <p><a href="https://example.com/"><img class="block" src="${PICTURE_SRC}">Below</a></p>
+      <p><a href="https://example.com/"><img src="${PICTURE_SRC}" style="float:left"></a>Beside</p>
+      <h2>
+        <a href="https://example.com/">
+          ${block}
+        </a>
+      </h2>
+      <ol><li>Open the settings.
+        ${block}
+      </li></ol>
+      <p><a href="https://example.com/" style="display:inline-flex">${PICTURE}<b>Acme</b></a></p>
     </body></html>`,
-    'picture-captions',
+    'pictures-and-blocks',
   )
-  assert.deepEqual(outline(await xml('word/document.xml')), [
+  const lines = outline(await xml('word/document.xml')).map((line) =>
+    line.replace(/\s+/g, ' ').trim(),
+  )
+  assert.deepEqual(lines, [
     '[pic] /Caption',
     '[pic]/Text',
-    '[pic]/Below',
+    '[pic]/Beside',
+    '[pic]',
+    'Open the settings. /[pic]',
+    '[pic]Acme',
   ])
 })
 
-test('leaves positioned art and broken pictures out of the line', async () => {
+test('treats a picture that is alone in its paragraph like one without a link', async () => {
+  const picture = `<img src="${PICTURE_SRC}" style="display:block; margin:20px auto">`
+  const { xml, ir } = await convertHtml(
+    `<!doctype html><html><body>
+      <div>${picture}</div>
+      <div><a href="https://example.com/target">${picture}</a></div>
+      <p>End</p>
+    </body></html>`,
+    'lone-linked-picture',
+  )
+  const [plain, linked] = ir
+    .filter((node) => node.type === 'image')
+    .map(({ shotId: _shotId, ...node }) => node)
+  assert.deepEqual(linked, { ...plain, href: 'https://example.com/target' })
+  assert.match(
+    await xml('word/document.xml'),
+    /<w:hyperlink [^>]*r:id="[^"]+"[^>]*><w:r><w:drawing>/,
+  )
+})
+
+test('crops a picture like its wrapper and leaves positioned art out of the text', async () => {
   const { xml } = await convertHtml(
     `<!doctype html><html><body>
       <h1 style="position:relative"><span><svg style="position:absolute; top:0; left:0"
         width="600" height="90"><rect width="600" height="90" fill="red"/></svg></span>Title</h1>
-      <p>See <a href="https://example.com/"><img src="file:///definitely-missing-image.png"
-        alt="the launch" width="200" height="120"></a> here</p>
+      <a href="https://example.com/" style="display:inline-block; width:200px; height:60px;
+        overflow:hidden">${PICTURE}</a>
+      <p>The text below the picture</p>
     </body></html>`,
-    'pictures-not-in-lines',
+    'cropped-picture',
   )
-  assert.deepEqual(outline(await xml('word/document.xml')), ['Title', 'See the launch here'])
+  const documentXml = await xml('word/document.xml')
+  assert.deepEqual(outline(documentXml), ['Title', '[pic]', 'The text below the picture'])
+  const [, cx, cy] = documentXml.match(/<wp:extent cx="(\d+)" cy="(\d+)"/)!
+  assert.equal(Math.round((Number(cx) / Number(cy)) * 10) / 10, 3.3)
 })
