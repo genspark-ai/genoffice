@@ -64,6 +64,43 @@ function splitRuns(value: string): TextRun[] {
   return runs
 }
 
+/// Whether `shorter` compares equal to the leading code points of `longer`
+/// that have the same code-point length as `shorter`.
+function isCollatorPrefix(shorter: string, longer: string, collator: Intl.Collator): boolean {
+  const shorterPoints = Array.from(shorter)
+  const longerPoints = Array.from(longer)
+  if (shorterPoints.length === 0 || shorterPoints.length >= longerPoints.length) return false
+  const prefix = longerPoints.slice(0, shorterPoints.length).join('')
+  return collator.compare(shorter, prefix) === 0
+}
+
+/// Compare two non-Han runs, refining the collator's prefix order at a run
+/// boundary that hides the real script divergence.
+function compareNonHanRuns(
+  runA: TextRun,
+  runB: TextRun,
+  runsA: TextRun[],
+  runsB: TextRun[],
+  index: number,
+  collator: Intl.Collator,
+): number {
+  const order = collator.compare(runA.text, runB.text)
+  if (order === 0) return 0
+
+  // The collator ranks a prefix run first, but if that shorter run is itself
+  // followed by a Han run while the longer run still continues in non-Han
+  // characters, the two strings actually diverge at a non-Han/Han boundary.
+  // Non-Han sorts first there, so the longer-run string wins. When the shorter
+  // run ends its own string the ordinary shorter-prefix order is correct.
+  if (isCollatorPrefix(runA.text, runB.text, collator) && runsA[index + 1]?.han === true) {
+    return 1
+  }
+  if (isCollatorPrefix(runB.text, runA.text, collator) && runsB[index + 1]?.han === true) {
+    return -1
+  }
+  return order
+}
+
 function compareRuns(a: string, b: string, collators: Collators, profile: CompareProfile): number {
   // Strip ignored punctuation before segmentation so a hyphen/apostrophe never
   // leaves its own run slot between Han runs (mirrors Univer's removeStringSymbol).
@@ -79,7 +116,7 @@ function compareRuns(a: string, b: string, collators: Collators, profile: Compar
     if (runA.han !== runB.han) return runA.han ? 1 : -1
     const order = runA.han
       ? collators.han.compare(runA.text, runB.text)
-      : collators.nonHan.compare(runA.text, runB.text)
+      : compareNonHanRuns(runA, runB, runsA, runsB, i, collators.nonHan)
     if (order !== 0) return order
   }
   return runsA.length - runsB.length

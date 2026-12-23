@@ -143,6 +143,40 @@ describe('compareToolbarTextAsc (Univer profile)', () => {
   })
 })
 
+describe('prefix boundary before a Han continuation', () => {
+  // First entry must sort before the second in both input orders. In each
+  // pair the first run of the second string is a collator prefix of the
+  // longer first run; that shorter run is followed by a Han run, so the
+  // longer string keeps a non-Han continuation at the divergence point and
+  // must sort first (non-Han before Han).
+  const pairs: Array<[string, string]> = [
+    ['DOP BU 12', 'DOP 平台 69'],
+    ['AB组', 'A部门'],
+    ['12', '1中'],
+    ['A-1', 'A区'],
+  ]
+
+  it.each(pairs)(
+    'orders %s before %s under both profiles and both input orders',
+    (first, second) => {
+      for (const compare of [compareSortTextAsc, compareToolbarTextAsc]) {
+        expect(compare(first, second)).toBeLessThan(0)
+        expect(compare(second, first)).toBeGreaterThan(0)
+      }
+    },
+  )
+
+  it('keeps the shorter prefix first when it ends its own string', () => {
+    // The prefix run is the last run, so the ordinary shorter-prefix rule
+    // still applies instead of the Han-followed flip.
+    for (const compare of [compareSortTextAsc, compareToolbarTextAsc]) {
+      expect(compare('DOP', 'DOP BU 12')).toBeLessThan(0)
+      expect(compare('DOP BU 12', 'DOP')).toBeGreaterThan(0)
+      expect(compare('A', 'AB')).toBeLessThan(0)
+    }
+  })
+})
+
 describe('segment comparator is transitive', () => {
   const triple = ['DOP 平台 69', 'EU-BU 143', '财务中心 116']
 
