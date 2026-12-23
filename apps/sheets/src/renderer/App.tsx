@@ -1254,6 +1254,20 @@ export function App({
     }
   }
 
+  function requestVisualInstall(): void {
+    const runtime = univerRef.current
+    if (!runtime) return
+    queueVisualInstall(
+      runtime,
+      lazyWorkbookRef,
+      visualDisposablesRef,
+      visualInstallTimerRef,
+      chartEditRef,
+      chartVectorRef,
+      shapeEditRef,
+    )
+  }
+
   function pageLayoutContext(): PageLayoutContext {
     return {
       univerRef,
@@ -1261,19 +1275,7 @@ export function App({
       setMessage,
       setPendingEdits,
       refreshPageBreakPreview,
-      requestVisualInstall: () => {
-        const runtime = univerRef.current
-        if (!runtime) return
-        queueVisualInstall(
-          runtime,
-          lazyWorkbookRef,
-          visualDisposablesRef,
-          visualInstallTimerRef,
-          chartEditRef,
-          chartVectorRef,
-          shapeEditRef,
-        )
-      },
+      requestVisualInstall,
       runOps: runUiOps,
     }
   }
@@ -2928,15 +2930,7 @@ export function App({
           // Background loads restore focus via ActiveSheetChanged even when
           // the same sheet's drawings are still mounted. Edits and explicit
           // layout changes schedule their own installs.
-          queueVisualInstall(
-            runtime,
-            lazyWorkbookRef,
-            visualDisposablesRef,
-            visualInstallTimerRef,
-            chartEditRef,
-            chartVectorRef,
-            shapeEditRef,
-          )
+          requestVisualInstall()
         }
         queueSparklineInstall(runtime, lazyWorkbookRef, sparklineDisposablesRef, sparklineTimerRef)
       },
@@ -3043,6 +3037,8 @@ export function App({
         const rowColumn = ROW_COLUMN_MUTATIONS[event.id]
         const merge = MERGE_MUTATIONS[event.id]
         const axisAttr = AXIS_ATTR_MUTATIONS[event.id]
+        const autoHeight = event.id === 'sheet.mutation.set-worksheet-row-auto-height'
+        const filter = FILTER_MUTATIONS.has(event.id)
         if (
           event.id !== SET_RANGE_VALUES_MUTATION &&
           event.id !== SET_NUMFMT_MUTATION &&
@@ -3050,9 +3046,10 @@ export function App({
           !rowColumn &&
           !merge &&
           !axisAttr &&
+          !autoHeight &&
           !SHEET_LIFECYCLE_MUTATIONS.has(event.id) &&
           event.id !== REORDER_RANGE_MUTATION &&
-          !FILTER_MUTATIONS.has(event.id) &&
+          !filter &&
           !CF_MUTATIONS.has(event.id) &&
           !DV_MUTATIONS.has(event.id) &&
           !DEFINED_NAME_MUTATIONS.has(event.id) &&
@@ -3235,6 +3232,17 @@ export function App({
           return
         }
         if (!params.subUnitId) return
+        // Univer moves floats on scroll, but their pixel spans are measured
+        // at install time. Inserts and deletes already refresh after shifting
+        // the anchors in the structural edit handler below.
+        if (
+          (axisAttr || autoHeight || filter) &&
+          visualDisposablesRef.current.length > 0 &&
+          runtime.univerAPI.getActiveWorkbook()?.getActiveSheet()?.getSheetId() === params.subUnitId
+        ) {
+          requestVisualInstall()
+        }
+        if (autoHeight) return // Derived layout, never a journal entry.
         if (axisAttr) {
           const attrParams = event.params as {
             ranges?: IRange[]
@@ -3331,7 +3339,7 @@ export function App({
           setPendingEdits(journalSize(state.editJournal))
           return
         }
-        if (FILTER_MUTATIONS.has(event.id)) {
+        if (filter) {
           recordFilterChange(state.editJournal, params.subUnitId)
           if (
             event.id === 'sheet.mutation.set-filter-range' &&
@@ -3887,6 +3895,8 @@ export function App({
                   worksheet &&
                   workbook.getActiveSheet()?.getSheetId() === subUnitId
                 ) {
+                  // Streamed filters update the visibility mask outside the journal.
+                  if (visualDisposablesRef.current.length > 0) requestVisualInstall()
                   const range = filterModelFor(runtime, worksheet)?.getRange()
                   const anchor = getScrollAnchor(workbook, worksheet)
                   const column = anchor?.column ?? 0

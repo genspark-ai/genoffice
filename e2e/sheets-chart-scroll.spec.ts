@@ -1,4 +1,6 @@
 import { expect, test } from '@playwright/test'
+import type { FWorksheet } from '@univerjs/sheets/facade'
+import type {} from '@univerjs/sheets-filter/facade'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -11,10 +13,10 @@ import {
 import { buildStructureFixture } from '../apps/sheets/tests/fixture-builder'
 import { closeAndSaveVideo, launchShell, waitForPageWithUrl } from './helpers'
 
-async function chartWorkbook(): Promise<Buffer> {
+async function chartWorkbook(firstRow = 4, count = 18): Promise<Buffer> {
   const source = await buildStructureFixture()
-  const charts: SheetVisualAddition[] = Array.from({ length: 18 }, (_, i) => {
-    const row = 4 + 22 * Math.floor(i / 3)
+  const charts: SheetVisualAddition[] = Array.from({ length: count }, (_, i) => {
+    const row = firstRow + 22 * Math.floor(i / 3)
     const col = 1 + 8 * (i % 3)
     return {
       sheetName: 'Data',
@@ -126,6 +128,76 @@ test('wheel scrolling moves existing charts without remounting their SVG text', 
     await expect.poll(async () => (await layout()).unit).toMatch(/^(?!1px$).+px$/)
   } finally {
     await closeAndSaveVideo(launched, 'sheets-chart-scroll')
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+test('chart frames follow row and column changes without switching sheets', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'sheets-chart-geometry-'))
+  const file = join(dir, 'charts.xlsx')
+  await writeFile(file, await chartWorkbook(30, 1))
+  const launched = await launchShell({
+    onboardingSeen: true,
+    env: { GENOFFICE_DEBUG_HOOKS: '1' },
+    openFile: file,
+    videoDir: 'sheets-chart-geometry',
+  })
+  try {
+    const page = await waitForPageWithUrl(launched.app, '://sheets/')
+    const chart = page.locator('.xlsx-chart')
+    const height = () => chart.evaluate((el) => el.getBoundingClientRect().height)
+    const width = () => chart.evaluate((el) => el.getBoundingClientRect().width)
+    await expect.poll(height).toBeGreaterThan(0)
+    const sheet = await page.evaluateHandle(() => {
+      type API = { getActiveWorkbook(): { getActiveSheet(): FWorksheet } }
+      const { univerAPI } = (window as unknown as { __genofficeDebug: { univerAPI: API } })
+        .__genofficeDebug
+      return univerAPI.getActiveWorkbook().getActiveSheet()
+    })
+
+    // The chart spans rows 30–48 and columns 1–8. Change only interior cells.
+    const originalHeight = await height()
+    const rowHeight = await sheet.evaluate((s) => s.getRowHeight(34))
+    // The fixture starts with 18 equal rows. Use the rendered scale so the
+    // assertion also works at different zoom levels.
+    const scale = originalHeight / (18 * rowHeight)
+    const taller = originalHeight + 4 * (150 - rowHeight) * scale
+    await sheet.evaluate((s) => void s.setRowHeights(34, 4, 150))
+    await expect.poll(height).toBeCloseTo(taller, 0)
+    await sheet.evaluate((s) => void s.hideRows(34, 4))
+    await expect.poll(height).toBeCloseTo(originalHeight - 4 * rowHeight * scale, 0)
+    await sheet.evaluate((s) => void s.showRows(34, 4))
+    await expect.poll(height).toBeCloseTo(taller, 0)
+
+    const originalWidth = await width()
+    await sheet.evaluate((s) => void s.setColumnWidths(3, 2, 200))
+    await expect.poll(width).toBeGreaterThan(originalWidth)
+    const wider = await width()
+    await sheet.evaluate((s) => void s.hideColumns(3, 2))
+    await expect.poll(width).toBeLessThan(originalWidth)
+    await sheet.evaluate((s) => void s.showColumns(3, 2))
+    await expect.poll(width).toBeCloseTo(wider, 0)
+
+    await sheet.evaluate((s) => void s.insertRowsBefore(40, 2))
+    await expect.poll(height).toBeGreaterThan(taller)
+    await sheet.evaluate((s) => void s.deleteRows(40, 2))
+    await expect.poll(height).toBeCloseTo(taller, 0)
+    await sheet.evaluate((s) => void s.insertColumnsBefore(6, 2))
+    await expect.poll(width).toBeGreaterThan(wider)
+    await sheet.evaluate((s) => void s.deleteColumns(6, 2))
+    await expect.poll(width).toBeCloseTo(wider, 0)
+
+    await sheet.evaluate(async (s) => {
+      const range = s.getRange(33, 0, 5, 1)
+      await range.setValues([['Group'], ['keep'], ['drop'], ['keep'], ['drop']])
+      range.createFilter()
+      s.getFilter()?.setColumnFilterCriteria(0, { colId: 0, filters: { filters: ['keep'] } })
+    })
+    await expect.poll(height).toBeCloseTo(taller - 2 * 150 * scale, 0)
+    await sheet.evaluate((s) => s.getFilter()?.remove())
+    await expect.poll(height).toBeCloseTo(taller, 0)
+  } finally {
+    await closeAndSaveVideo(launched, 'sheets-chart-geometry')
     await rm(dir, { recursive: true, force: true })
   }
 })

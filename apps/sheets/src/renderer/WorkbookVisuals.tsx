@@ -230,6 +230,18 @@ export function installedVisualFrames(sheetId: string): readonly InstalledVisual
   return installedFrames.get(sheetId) ?? []
 }
 
+// Hidden rows and columns retain their stored sizes, but occupy no space
+// between anchor markers. Use the same geometry for display and drag.
+function visualCellSizes(worksheet: UniverWorksheet) {
+  const sheet = worksheet.getSheet()
+  return {
+    columnWidth: (index: number) =>
+      sheet.getColVisible(index) ? Math.max(worksheet.getColumnWidth(index), 1) : 0,
+    rowHeight: (index: number) =>
+      sheet.getRowVisible(index) ? Math.max(worksheet.getRowHeight(index), 1) : 0,
+  }
+}
+
 export function installWorkbookVisuals(
   runtime: UniverRuntime,
   file: VisualHost,
@@ -296,8 +308,7 @@ export function installWorkbookVisuals(
     // Pixel-exact frame (Excel twoCellAnchor semantics): each marker is a
     // cell plus an EMU offset inside it, so the box runs from the `from`
     // marker to the `to` marker — not across the whole cell range.
-    const columnWidth = (index: number): number => Math.max(worksheet.getColumnWidth(index), 1)
-    const rowHeight = (index: number): number => Math.max(worksheet.getRowHeight(index), 1)
+    const { columnWidth, rowHeight } = visualCellSizes(worksheet)
     let marginX = Math.max(0, visual.anchor.fromColumnOffset / EMU_PER_PIXEL)
     let marginY = Math.max(0, visual.anchor.fromRowOffset / EMU_PER_PIXEL)
     const explicitTo = visual.anchor.explicitTo === true
@@ -1082,16 +1093,13 @@ function EditableShapeVisual({
     // defaults — install grows the grid to the committed anchor, and Univer
     // gives the new rows/columns exactly these default sizes.
     const config = worksheet.getSheet().getConfig()
+    const sizes = visualCellSizes(worksheet)
     const gridColumns = worksheet.getMaxColumns()
     const gridRows = worksheet.getMaxRows()
     const columnWidth = (index: number): number =>
-      index < gridColumns
-        ? Math.max(worksheet.getColumnWidth(index), 1)
-        : Math.max(config.defaultColumnWidth, 1)
+      index < gridColumns ? sizes.columnWidth(index) : Math.max(config.defaultColumnWidth, 1)
     const rowHeight = (index: number): number =>
-      index < gridRows
-        ? Math.max(worksheet.getRowHeight(index), 1)
-        : Math.max(config.defaultRowHeight, 1)
+      index < gridRows ? sizes.rowHeight(index) : Math.max(config.defaultRowHeight, 1)
     const maxColumn = XLSX_MAX_COLUMN
     const maxRow = XLSX_MAX_ROW
     let fromX = markerFrom(anchor.fromColumn, anchor.fromColumnOffset)
