@@ -306,6 +306,19 @@ with actionable `LegacyDocError` codes (`not_cfb`, `truncated`, `bad_fib`,
 `bad_hdd`, `bad_table`, `bad_picture`, `bad_list`, `limits_exceeded`,
 `corrupt`).
 
+## Files that are a .doc by name only
+
+Word goes by a file's content, and `.doc` is also the name other formats are
+exported under. An Office Open XML file is passed through unchanged;
+`src/content.ts` recognises the rest:
+
+- **HTML** (office automation systems, "export to Word" buttons) and **web
+  archives** (Confluence) are decoded, pictures inlined, and handed to the
+  `htmlToDocx` converter the host passes in, since html2docx needs a browser.
+  Without one, or when it fails, the code is `html_failed`.
+- **RTF** (`rtf`) and **Word XML** (`word_xml`) have no reader; they are
+  refused under their own code so that callers can name the format.
+
 ## Comments
 
 Word 97-2003 annotations become `word/comments.xml`. `src/comments.ts` reads

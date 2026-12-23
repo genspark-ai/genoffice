@@ -221,7 +221,7 @@ async function run(
     return { bytes: r.bytes, detail: r.detail }
   }
   if (from === 'doc' || from === 'dot') {
-    const r = await convertLegacyDoc(readInput(input))
+    const r = await convertLegacyDoc(readInput(input), { env: ctx.env, log: ctx.log })
     return { bytes: r.bytes, detail: r.detail }
   }
   if (from === 'ppt') {

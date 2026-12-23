@@ -286,6 +286,23 @@ describe('MIME decoding helpers', () => {
     expect(decodeMhtToHtml(bytes)).toBe('<html><body>\u00e9</body></html>')
   })
 
+  it('knows a picture declared as opaque bytes by its signature', () => {
+    const png =
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='
+    const part = (name: string, body: string) =>
+      '--b\r\nContent-Type: application/octet-stream\r\nContent-Transfer-Encoding: base64\r\n' +
+      `Content-Location: file:///C:/${name}\r\n\r\n${body}\r\n`
+    const mht =
+      'Content-Type: multipart/related; boundary="b"\r\n\r\n' +
+      '--b\r\nContent-Type: text/html\r\nContent-Location: file:///C:/exported.html\r\n\r\n' +
+      '<img src="8b7b49a0"><a href="data.bin">data</a>\r\n' +
+      `${part('8b7b49a0', png)}${part('data.bin', 'AAEC')}--b--\r\n`
+    const bytes = Uint8Array.from(mht, (c) => c.charCodeAt(0) & 0xff)
+    expect(decodeMhtToHtml(bytes)).toBe(
+      `<img src="data:image/png;base64,${png}"><a href="data.bin">data</a>`,
+    )
+  })
+
   it('inlines thousands of image parts in one pass over the html', () => {
     const boundary = 'bomb'
     let mht =

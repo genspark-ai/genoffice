@@ -6,6 +6,9 @@
  */
 export const LEGACY_DOC_ERROR_CODES = [
   'not_cfb',
+  'rtf',
+  'word_xml',
+  'html_failed',
   'truncated',
   'bad_fib',
   'unsupported_version',
@@ -33,6 +36,9 @@ export type LegacyDocErrorCode = (typeof LEGACY_DOC_ERROR_CODES)[number]
 const HINTS: Record<LegacyDocErrorCode, string> = {
   not_cfb:
     'the file is not an OLE2 compound document; a .docx renamed to .doc is imported by the Office Open XML reader instead',
+  rtf: 'open it in Word or LibreOffice and save it as .docx',
+  word_xml: 'open it in Word or LibreOffice and save it as .docx',
+  html_failed: 'open it in Word or LibreOffice and save it as .docx',
   truncated:
     'the file is incomplete (truncated download or copy); get an intact copy of the .doc file',
   bad_fib: 'the Word header is invalid; open the file in Word or LibreOffice and save it again',

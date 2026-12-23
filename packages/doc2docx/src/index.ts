@@ -544,3 +544,4 @@ export {
   toParaFormat,
   writeLegacyDocx,
 } from './docx-writer'
+export type { LegacyDocConvertOptions } from './docx-writer'

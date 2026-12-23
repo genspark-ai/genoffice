@@ -34,6 +34,8 @@ import {
   type ParagraphFrame,
   isPositionedFrame,
 } from './formatting'
+import { foreignDocContent, type ForeignDocContent } from './content'
+import { LegacyDocError } from './errors'
 import type { HeaderFooterStory, SectionHeaderFooter } from './headers'
 import { fontNamesFor } from './fonts'
 import { legacyStyleId } from './styles'
@@ -2168,6 +2170,14 @@ export function conversionWarnings(
   return warnings
 }
 
+export interface LegacyDocConvertOptions {
+  /**
+   * Turns a page into a .docx, or null when it cannot. html2docx lays the page
+   * out in a browser, so the host brings it; without one an HTML .doc is refused.
+   */
+  htmlToDocx?: (html: string) => Promise<Uint8Array | null>
+}
+
 /**
  * Read a legacy .doc and convert it into a .docx. Documents with a stylesheet
  * are read through the style resolver (stage 3b): style-based formatting is
@@ -2177,13 +2187,17 @@ export function conversionWarnings(
  * contributes, so the rendering is unchanged while the styles gallery and
  * style edits work on the converted file). Every section's geometry and
  * header/footer stories are written; the sectPr of all but the last section
- * sits in its last paragraph.
+ * sits in its last paragraph. A file that is a .doc by name only is converted
+ * by what it holds.
  */
 export async function convertLegacyDocToDocx(
   bytes: Uint8Array,
+  options: LegacyDocConvertOptions = {},
 ): Promise<{ docx: Uint8Array; warnings: string[] }> {
   if (isZipArchive(bytes))
     return { docx: bytes, warnings: ['the file is already Office Open XML; it was kept as is'] }
+  const foreign = foreignDocContent(bytes)
+  if (foreign) return convertForeignDoc(foreign, options)
   // dynamic import keeps the module graph acyclic: index.ts re-exports this file
   const { readLegacyDoc } = await import('./index')
   const { model, layout, body, stylesResolved, styleDefs } = readLegacyDoc(bytes)
@@ -2192,6 +2206,20 @@ export async function convertLegacyDocToDocx(
   const warnings = conversionWarnings(model, { stylesResolved, layout, tablesHandled })
   for (const warning of body.warnings) if (!warnings.includes(warning)) warnings.push(warning)
   return { docx, warnings }
+}
+
+async function convertForeignDoc(
+  content: ForeignDocContent,
+  { htmlToDocx }: LegacyDocConvertOptions,
+): Promise<{ docx: Uint8Array; warnings: string[] }> {
+  if (content.kind !== 'html') {
+    const format = content.kind === 'rtf' ? 'an RTF' : 'a Word XML'
+    throw new LegacyDocError(content.kind, `the file is ${format} document`)
+  }
+  const docx = await htmlToDocx?.(content.html)
+  if (!docx)
+    throw new LegacyDocError('html_failed', 'the file is an HTML page that could not be converted')
+  return { docx, warnings: ['the file is an HTML page; it was converted as a browser shows it'] }
 }
 
 function isZipArchive(bytes: Uint8Array): boolean {

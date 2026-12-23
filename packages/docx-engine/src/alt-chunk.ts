@@ -5,6 +5,7 @@
  * then reads like any other document. A .docx chunk is parsed directly.
  */
 import type JSZip from 'jszip'
+import { rasterInfo } from './media-reduce'
 import { resolveRelationshipTargetPath } from './parse-package'
 import type { RelInfo } from './parse-xml-text'
 
@@ -228,8 +229,13 @@ export function decodeMhtToHtml(bytes: Uint8Array): string | null {
   for (const part of parts) {
     if (part === htmlPart) continue
     const ct = (part.headers.get('content-type') ?? '').split(';')[0].trim().toLowerCase()
-    if (!ct.startsWith('image/')) continue
-    const dataUrl = `data:${ct};base64,${btoa(latin1(decodeTransfer(part)))}`
+    // Confluence declares the pictures of its Word export as opaque bytes
+    const opaque = ct === 'application/octet-stream'
+    if (!opaque && !ct.startsWith('image/')) continue
+    const data = decodeTransfer(part)
+    const mime = opaque ? rasterInfo(data)?.mime : ct
+    if (!mime) continue
+    const dataUrl = `data:${mime};base64,${btoa(latin1(data))}`
     const location = part.headers.get('content-location')
     if (location) {
       inline.set(location.toLowerCase(), dataUrl)

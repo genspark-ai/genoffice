@@ -1,9 +1,12 @@
-import { copyFileSync, readFileSync, writeFileSync } from 'node:fs'
+import { EventEmitter } from 'node:events'
+import { copyFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { PassThrough } from 'node:stream'
 import { fileURLToPath } from 'node:url'
 import JSZip from 'jszip'
 import { describe, expect, it } from 'vitest'
 import { parseDocx } from '../../docx-engine/src/index'
+import { convertLegacyDoc } from '../src/formats/legacy-doc'
 import { run, tempDir } from './helpers'
 
 const FIXTURE = fileURLToPath(new URL('./fixtures/legacy.doc', import.meta.url))
@@ -89,6 +92,54 @@ describe('genoffice convert legacy .doc import', () => {
     expect(payload.status).toBe('error')
     expect(payload.error).toBe('conversion_failed')
     expect(payload.detail.reason).toBe('not_cfb')
+  })
+
+  it('converts a .doc that holds HTML through the app, as it does an .html file', async () => {
+    const sent: { args: string[]; page: string }[] = []
+    const app = ((_command: string, args: string[]) => {
+      const child = Object.assign(new EventEmitter(), {
+        stdout: new PassThrough(),
+        stderr: new PassThrough(),
+        kill: () => true,
+      })
+      sent.push({ args, page: readFileSync(args[args.indexOf('--headless-export') + 1]!, 'utf8') })
+      setImmediate(() => {
+        writeFileSync(args[args.indexOf('--out') + 1]!, 'the converted page')
+        child.stdout.end('{"status":"ok","summary":"exported"}\n')
+        child.stderr.end()
+        setImmediate(() => child.emit('close', 0, null))
+      })
+      return child
+    }) as unknown as typeof import('node:child_process').spawn
+    // "Chinese" in GB2312, which the page names; the app reads .html files as UTF-8
+    const page = (charset: string, text: string) =>
+      `<html><head><meta charset="${charset}"></head><body>${text}</body></html>`
+    const doc = Buffer.from(page('gb2312', '\xd6\xd0\xce\xc4'), 'latin1')
+
+    const { bytes, detail } = await convertLegacyDoc(new Uint8Array(doc), {
+      env: { GENOFFICE_APP_BIN: 'genoffice' },
+      spawn: app,
+    })
+    expect(Buffer.from(bytes).toString()).toBe('the converted page')
+    expect(detail.warnings).toEqual([expect.stringContaining('HTML')])
+    expect(sent).toHaveLength(1)
+    expect(sent[0]!.page).toBe(page('utf-8', '\u4e2d\u6587'))
+    const [, input, , target] = sent[0]!.args
+    expect(input).toMatch(/\.html$/)
+    expect(target).toBe('docx')
+    expect(existsSync(input!)).toBe(false)
+  })
+
+  it('names RTF saved under a .doc name', async () => {
+    const dir = tempDir()
+    const rtf = join(dir, 'letter.doc')
+    writeFileSync(rtf, '{\\rtf1\\ansi\\pard Dear reader\\par}')
+    const out = join(dir, 'letter.docx')
+    const r = await run(['convert', rtf, '--to', 'docx', '--out', out, '--json'])
+    expect(r.code).toBe(3)
+    expect(r.json().detail.reason).toBe('rtf')
+    expect(r.json().message).toContain('RTF')
+    expect(existsSync(out)).toBe(false)
   })
 
   it('leaves the other route tables untouched', async () => {

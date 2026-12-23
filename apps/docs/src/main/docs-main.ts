@@ -101,7 +101,7 @@ import type {
   WebContents,
 } from 'electron'
 import { parseFileToText } from '@genoffice/file-parse'
-import { convertLegacyDocToDocx } from '../../../../packages/doc2docx/src'
+import { convertLegacyDocToDocx, isLegacyDocError } from '../../../../packages/doc2docx/src'
 import { convertHtmlToDocx } from '../../../../packages/html2docx/src'
 import { ElectronBrowserDriver } from '../../../../packages/html2docx/src/drivers/electron'
 import { convertOdtToDocx } from '../../../../packages/odf2ooxml/src'
@@ -335,6 +335,8 @@ const tMain = createI18n({
     errTooLarge: '超过 {mb}MB 上限',
     errImageTooLarge: '图片超过 5MB 上限',
     errUnreadable: '无法读取',
+    errDocFormat:
+      '内容是 {format}，不是 Word 97-2003 文档；请先在 Word 或 LibreOffice 中另存为 .docx，再打开该文件', // public-hygiene: allow
     errFileTooLarge: '文件超过大小上限',
     errParseFailed: '文件解析失败',
     errImageNoText: '图片附件不提供文本,已作为图像随用户消息发送,直接看图即可',
@@ -629,6 +631,8 @@ const tMain = createI18n({
     errTooLarge: 'exceeds the {mb}MB limit',
     errImageTooLarge: 'image exceeds the 5MB limit',
     errUnreadable: 'cannot be read',
+    errDocFormat:
+      'contains {format}, not a Word 97-2003 document; save it as .docx in Word or LibreOffice and open that file',
     errFileTooLarge: 'File exceeds the size limit',
     errParseFailed: 'Failed to parse file',
     errImageNoText: 'Image attachments have no text; the image is sent along with the user message',
@@ -925,6 +929,8 @@ const tMain = createI18n({
     errTooLarge: 'vượt quá giới hạn {mb}MB',
     errImageTooLarge: 'hình ảnh vượt quá giới hạn 5MB',
     errUnreadable: 'không thể đọc được',
+    errDocFormat:
+      'chứa {format}, không phải tài liệu Word 97-2003; hãy lưu thành .docx bằng Word hoặc LibreOffice rồi mở tệp đó',
     errFileTooLarge: 'Tệp vượt quá giới hạn kích thước',
     errParseFailed: 'Không thể phân tích tệp',
     errImageNoText:
@@ -1222,6 +1228,8 @@ const tMain = createI18n({
     errTooLarge: '{mb}MB sınırını aşıyor',
     errImageTooLarge: 'resim 5MB sınırını aşıyor',
     errUnreadable: 'okunamıyor',
+    errDocFormat:
+      'Word 97-2003 belgesi değil, {format} içeriyor; Word veya LibreOffice ile .docx olarak kaydedip o dosyayı açın',
     errFileTooLarge: 'Dosya boyut sınırını aşıyor',
     errParseFailed: 'Dosya ayrıştırılamadı',
     errImageNoText: 'Resim eklerinde metin yok; resim kullanıcı iletisiyle birlikte gönderilir',
@@ -1519,6 +1527,8 @@ const tMain = createI18n({
     errTooLarge: 'túllépi a(z) {mb}MB-os korlátot',
     errImageTooLarge: 'a kép túllépi az 5MB-os korlátot',
     errUnreadable: 'nem olvasható',
+    errDocFormat:
+      '{format} tartalmú, nem Word 97-2003 dokumentum; mentsd .docx formátumban a Wordben vagy a LibreOffice-ban, és azt a fájlt nyisd meg',
     errFileTooLarge: 'A fájl túllépi a méretkorlátot',
     errParseFailed: 'Nem sikerült értelmezni a fájlt',
     errImageNoText:
@@ -1815,6 +1825,8 @@ const tMain = createI18n({
     errTooLarge: '{mb}MB の上限を超えています',
     errImageTooLarge: '画像が 5MB の上限を超えています',
     errUnreadable: '読み取れません',
+    errDocFormat:
+      'Word 97-2003 文書ではなく {format} です。Word または LibreOffice で .docx として保存してから開いてください',
     errFileTooLarge: 'ファイルがサイズ上限を超えています',
     errParseFailed: 'ファイルの解析に失敗しました',
     errImageNoText:
@@ -2112,6 +2124,8 @@ const tMain = createI18n({
     errTooLarge: '{mb}MB 제한을 초과했습니다',
     errImageTooLarge: '이미지가 5MB 제한을 초과했습니다',
     errUnreadable: '읽을 수 없습니다',
+    errDocFormat:
+      'Word 97-2003 문서가 아니라 {format} 형식입니다. Word나 LibreOffice에서 .docx로 저장한 뒤 그 파일을 여세요',
     errFileTooLarge: '파일이 크기 제한을 초과했습니다',
     errParseFailed: '파일을 분석하지 못했습니다',
     errImageNoText:
@@ -2410,6 +2424,8 @@ const tMain = createI18n({
     errTooLarge: 'dépasse la limite de {mb} Mo',
     errImageTooLarge: "l'image dépasse la limite de 5 Mo",
     errUnreadable: 'lecture impossible',
+    errDocFormat:
+      'contient du {format}, pas un document Word 97-2003 ; enregistrez-le en .docx dans Word ou LibreOffice, puis ouvrez ce fichier',
     errFileTooLarge: 'Le fichier dépasse la taille maximale',
     errParseFailed: "Échec de l'analyse du fichier",
     errImageNoText:
@@ -2708,6 +2724,8 @@ const tMain = createI18n({
     errTooLarge: 'überschreitet das Limit von {mb} MB',
     errImageTooLarge: 'Bild überschreitet das Limit von 5 MB',
     errUnreadable: 'kann nicht gelesen werden',
+    errDocFormat:
+      'enthält {format}, kein Word 97-2003-Dokument; speichern Sie die Datei in Word oder LibreOffice als .docx und öffnen Sie diese',
     errFileTooLarge: 'Datei überschreitet die maximale Größe',
     errParseFailed: 'Datei konnte nicht analysiert werden',
     errImageNoText:
@@ -3005,6 +3023,8 @@ const tMain = createI18n({
     errTooLarge: 'supera el límite de {mb} MB',
     errImageTooLarge: 'la imagen supera el límite de 5 MB',
     errUnreadable: 'no se puede leer',
+    errDocFormat:
+      'contiene {format}, no un documento de Word 97-2003; guárdalo como .docx en Word o LibreOffice y abre ese archivo',
     errFileTooLarge: 'El archivo supera el tamaño máximo',
     errParseFailed: 'No se pudo analizar el archivo',
     errImageNoText:
@@ -3302,6 +3322,8 @@ const tMain = createI18n({
     errTooLarge: 'เกินขีดจำกัด {mb}MB',
     errImageTooLarge: 'รูปภาพเกินขีดจำกัด 5MB',
     errUnreadable: 'ไม่สามารถอ่านได้',
+    errDocFormat:
+      'มีเนื้อหาเป็น {format} ไม่ใช่เอกสาร Word 97-2003 โปรดบันทึกเป็น .docx ใน Word หรือ LibreOffice แล้วเปิดไฟล์นั้น',
     errFileTooLarge: 'ไฟล์เกินขนาดสูงสุด',
     errParseFailed: 'แยกวิเคราะห์ไฟล์ไม่สำเร็จ',
     errImageNoText:
@@ -3599,6 +3621,8 @@ const tMain = createI18n({
     errTooLarge: 'melebihi batas {mb}MB',
     errImageTooLarge: 'gambar melebihi batas 5MB',
     errUnreadable: 'tidak dapat dibaca',
+    errDocFormat:
+      'berisi {format}, bukan dokumen Word 97-2003; simpan sebagai .docx di Word atau LibreOffice, lalu buka file tersebut',
     errFileTooLarge: 'File melebihi batas ukuran',
     errParseFailed: 'Gagal mengurai file',
     errImageNoText:
@@ -3895,6 +3919,8 @@ const tMain = createI18n({
     errTooLarge: 'превышает лимит {mb} МБ',
     errImageTooLarge: 'изображение превышает лимит 5 МБ',
     errUnreadable: 'не удается прочитать',
+    errDocFormat:
+      'содержит {format}, а не документ Word 97-2003; сохраните его как .docx в Word или LibreOffice и откройте этот файл',
     errFileTooLarge: 'Файл превышает максимальный размер',
     errParseFailed: 'Не удалось разобрать файл',
     errImageNoText:
@@ -4192,6 +4218,8 @@ const tMain = createI18n({
     errTooLarge: 'يتجاوز الحد {mb}MB',
     errImageTooLarge: 'الصورة تتجاوز حد 5MB',
     errUnreadable: 'تعذرت القراءة',
+    errDocFormat:
+      'يحتوي على {format} وليس مستند Word 97-2003؛ احفظه بتنسيق ‎.docx في Word أو LibreOffice ثم افتح ذلك الملف',
     errFileTooLarge: 'الملف يتجاوز الحد الأقصى للحجم',
     errParseFailed: 'فشل تحليل الملف',
     errImageNoText:
@@ -4489,6 +4517,8 @@ const tMain = createI18n({
     errTooLarge: 'excede o limite de {mb}MB',
     errImageTooLarge: 'a imagem excede o limite de 5MB',
     errUnreadable: 'não é possível ler',
+    errDocFormat:
+      'contém {format}, não um documento do Word 97-2003; salve-o como .docx no Word ou no LibreOffice e abra esse arquivo',
     errFileTooLarge: 'O arquivo excede o limite de tamanho',
     errParseFailed: 'Falha ao analisar o arquivo',
     errImageNoText:
@@ -4786,6 +4816,8 @@ const tMain = createI18n({
     errTooLarge: 'supera il limite di {mb} MB',
     errImageTooLarge: "l'immagine supera il limite di 5 MB",
     errUnreadable: 'impossibile leggere',
+    errDocFormat:
+      'contiene {format}, non un documento Word 97-2003; salvalo come .docx in Word o LibreOffice e apri quel file',
     errFileTooLarge: 'Il file supera il limite di dimensione',
     errParseFailed: 'Impossibile analizzare il file',
     errImageNoText:
@@ -5083,6 +5115,8 @@ const tMain = createI18n({
     errTooLarge: 'przekracza limit {mb} MB',
     errImageTooLarge: 'obraz przekracza limit 5 MB',
     errUnreadable: 'nie można odczytać',
+    errDocFormat:
+      'zawiera {format}, a nie dokument Word 97-2003; zapisz go jako .docx w programie Word lub LibreOffice i otwórz ten plik',
     errFileTooLarge: 'Plik przekracza limit rozmiaru',
     errParseFailed: 'Nie udało się przeanalizować pliku',
     errImageNoText:
@@ -5380,6 +5414,8 @@ const tMain = createI18n({
     errTooLarge: 'překračuje limit {mb} MB',
     errImageTooLarge: 'obrázek překračuje limit 5 MB',
     errUnreadable: 'nelze přečíst',
+    errDocFormat:
+      'obsahuje {format}, nikoli dokument Word 97-2003; uložte jej ve Wordu nebo LibreOffice jako .docx a otevřete tento soubor',
     errFileTooLarge: 'Soubor překračuje limit velikosti',
     errParseFailed: 'Soubor se nepodařilo zpracovat',
     errImageNoText:
@@ -5677,6 +5713,8 @@ const tMain = createI18n({
     errTooLarge: 'overschrijdt de limiet van {mb} MB',
     errImageTooLarge: 'afbeelding overschrijdt de limiet van 5 MB',
     errUnreadable: 'kan niet worden gelezen',
+    errDocFormat:
+      'bevat {format}, geen Word 97-2003-document; sla het in Word of LibreOffice op als .docx en open dat bestand',
     errFileTooLarge: 'Bestand overschrijdt de maximale grootte',
     errParseFailed: 'Kan bestand niet parseren',
     errImageNoText:
@@ -5974,6 +6012,8 @@ const tMain = createI18n({
     errTooLarge: 'melebihi had {mb}MB',
     errImageTooLarge: 'imej melebihi had 5MB',
     errUnreadable: 'tidak dapat dibaca',
+    errDocFormat:
+      'mengandungi {format}, bukan dokumen Word 97-2003; simpan sebagai .docx dalam Word atau LibreOffice, kemudian buka fail itu',
     errFileTooLarge: 'Fail melebihi had saiz',
     errParseFailed: 'Gagal menghurai fail',
     errImageNoText:
@@ -6270,6 +6310,8 @@ const tMain = createI18n({
     errTooLarge: 'חורג מהמגבלה של {mb}MB',
     errImageTooLarge: 'התמונה חורגת מהמגבלה של 5MB',
     errUnreadable: 'לא ניתן לקרוא',
+    errDocFormat:
+      'מכיל {format} ולא מסמך Word 97-2003; שמרו אותו כקובץ ‎.docx ב-Word או ב-LibreOffice ופתחו את הקובץ הזה',
     errFileTooLarge: 'הקובץ חורג ממגבלת הגודל',
     errParseFailed: 'ניתוח הקובץ נכשל',
     errImageNoText:
@@ -6565,6 +6607,8 @@ const tMain = createI18n({
     errTooLarge: '{mb}MB की सीमा से अधिक है',
     errImageTooLarge: 'छवि 5MB की सीमा से अधिक है',
     errUnreadable: 'पढ़ा नहीं जा सकता',
+    errDocFormat:
+      'Word 97-2003 दस्तावेज़ नहीं, {format} है; इसे Word या LibreOffice में .docx के रूप में सहेजें और वही फ़ाइल खोलें',
     errFileTooLarge: 'फ़ाइल आकार सीमा से अधिक है',
     errParseFailed: 'फ़ाइल पार्स करने में विफल',
     errImageNoText:
@@ -6860,6 +6904,8 @@ const tMain = createI18n({
     errTooLarge: '超過 {mb}MB 上限',
     errImageTooLarge: '圖片超過 5MB 上限',
     errUnreadable: '無法讀取',
+    errDocFormat:
+      '內容是 {format}，不是 Word 97-2003 文件；請先在 Word 或 LibreOffice 中另存為 .docx，再開啟該檔案', // public-hygiene: allow
     errFileTooLarge: '檔案超過大小上限',
     errParseFailed: '檔案解析失敗',
     errImageNoText: '圖片附件不提供文字,已作為影像隨使用者訊息傳送,直接看圖即可',
@@ -7827,22 +7873,30 @@ async function prepareDocumentForOpen(
     }
     const source = new Uint8Array(await readFile(filePath))
     const result = word97
-      ? await convertLegacyDocToDocx(source)
+      ? await convertLegacyDocToDocx(source, { htmlToDocx })
       : isHwp
         ? await convertHwpToDocx(source)
         : await convertOdtToDocx(source)
     await atomicWriteFile(picked.filePath, Buffer.from(result.docx))
-  } catch {
+  } catch (error) {
     if (parent && !parent.isDestroyed()) {
       await dialog.showMessageBox(parent, {
         type: 'error',
         message: tm('dlgOpenDoc'),
-        detail: `${basename(filePath)}: ${tm('errUnreadable')}`,
+        detail: `${basename(filePath)}: ${importErrorText(error)}`,
       })
     }
     return null
   }
   return picked.filePath
+}
+
+/** Why an import failed: a format that goes by .doc but has no reader here is named. */
+function importErrorText(error: unknown): string {
+  const code = isLegacyDocError(error) ? error.code : null
+  if (code === 'rtf') return tm('errDocFormat', { format: 'RTF' })
+  if (code === 'word_xml') return tm('errDocFormat', { format: 'Word XML' })
+  return tm('errUnreadable')
 }
 
 /** The lossy-import warning, unless the user asked not to see it again for this kind; false cancels. */
@@ -8687,11 +8741,54 @@ export function registerProjectIpc(): void {
 }
 
 /** A4 at 96dpi, as the HTML app exports */
-const ALT_CHUNK_VIEWPORT = { width: 794, height: 1123, deviceScaleFactor: 2 }
-const ALT_CHUNK_HTML_MAX_CHARS = 64 * 1024 * 1024
+const HTML_IMPORT_VIEWPORT = { width: 794, height: 1123, deviceScaleFactor: 2 }
+const HTML_IMPORT_MAX_CHARS = 64 * 1024 * 1024
 // An AI-generated page whose scripts never yield must not strand the hidden
 // conversion window; the slides export path uses the same shape.
-const ALT_CHUNK_TIMEOUT_MS = 120_000
+const HTML_IMPORT_TIMEOUT_MS = 120_000
+
+/**
+ * The HTML of a w:altChunk or a .doc as a .docx: the same html2docx chain as
+ * the HTML app's export, in a hidden window. Null when it does not convert.
+ */
+async function htmlToDocx(html: string): Promise<Uint8Array | null> {
+  if (!html.trim() || html.length > HTML_IMPORT_MAX_CHARS) return null
+  const workDir = await mkdtemp(join(tmpdir(), 'genoffice-html-import-'))
+  let driver: ElectronBrowserDriver | null = null
+  try {
+    const htmlPath = join(workDir, 'page.html')
+    // the BOM outranks a stale <meta charset> left in the decoded markup
+    await writeFile(htmlPath, `\ufeff${html}`, 'utf8')
+    driver = await ElectronBrowserDriver.create(HTML_IMPORT_VIEWPORT)
+    // The markup is unsanitised, an AI artifact or a page from anywhere: a
+    // script that never yields would otherwise keep executeJavaScript pending
+    // forever, and the finally below would never run (the hidden window and
+    // workDir leak for good). Race a watchdog and destroy the window on
+    // timeout, matching the slides export guard.
+    const conversion = convertHtmlToDocx({ url: pathToFileURL(htmlPath).href }, driver, {
+      naturalTableWidth: true,
+    }).then(({ docx }) => docx)
+    let watchdog: ReturnType<typeof setTimeout> | undefined
+    const docx = await Promise.race([
+      conversion,
+      new Promise<null>((resolve) => {
+        watchdog = setTimeout(() => {
+          if (driver && !driver.isWindowDestroyed()) driver.destroyNow()
+          driver = null
+          console.warn('[docs] HTML conversion timed out; window destroyed')
+          resolve(null)
+        }, HTML_IMPORT_TIMEOUT_MS)
+      }),
+    ]).finally(() => clearTimeout(watchdog))
+    return docx
+  } catch (err) {
+    console.warn('[docs] HTML conversion failed:', err)
+    return null
+  } finally {
+    await driver?.close()
+    await rm(workDir, { recursive: true, force: true }).catch(() => {})
+  }
+}
 
 /** an encrypted save leaves no plain file to serve lazy pictures from: the
  *  renderer takes the materialized document back and leaves lazy mode */
@@ -8763,48 +8860,10 @@ export function registerDocsIpc(): void {
     return loadDocx(prepared, event.sender.id)
   })
 
-  // w:altChunk HTML: the same html2docx chain as the HTML app's export, in a
-  // hidden window; the renderer parses the result and shows its blocks
-  ipcMain.handle('docs:altchunk-html-to-docx', async (_event, html: unknown) => {
-    if (typeof html !== 'string' || !html.trim() || html.length > ALT_CHUNK_HTML_MAX_CHARS) {
-      return null
-    }
-    const workDir = await mkdtemp(join(tmpdir(), 'genoffice-altchunk-'))
-    let driver: ElectronBrowserDriver | null = null
-    try {
-      const htmlPath = join(workDir, 'chunk.html')
-      // the BOM outranks a stale <meta charset> left in the decoded markup
-      await writeFile(htmlPath, `\ufeff${html}`, 'utf8')
-      driver = await ElectronBrowserDriver.create(ALT_CHUNK_VIEWPORT)
-      // The markup is an unsanitised AI artifact: a script that never yields
-      // would otherwise keep executeJavaScript pending forever, and the
-      // finally below would never run (the hidden window and workDir leak for
-      // good). Race a watchdog and destroy the window on timeout, matching
-      // the slides export guard.
-      const conversion = convertHtmlToDocx({ url: pathToFileURL(htmlPath).href }, driver, {
-        naturalTableWidth: true,
-      }).then(({ docx }) => docx)
-      let watchdog: ReturnType<typeof setTimeout> | undefined
-      const docx = await Promise.race([
-        conversion,
-        new Promise<null>((resolve) => {
-          watchdog = setTimeout(() => {
-            if (driver && !driver.isWindowDestroyed()) driver.destroyNow()
-            driver = null
-            console.warn('[docs] altChunk conversion timed out; window destroyed')
-            resolve(null)
-          }, ALT_CHUNK_TIMEOUT_MS)
-        }),
-      ]).finally(() => clearTimeout(watchdog))
-      return docx
-    } catch (err) {
-      console.warn('[docs] altChunk conversion failed:', err)
-      return null
-    } finally {
-      await driver?.close()
-      await rm(workDir, { recursive: true, force: true }).catch(() => {})
-    }
-  })
+  // w:altChunk HTML: the renderer parses the result and shows its blocks
+  ipcMain.handle('docs:altchunk-html-to-docx', (_event, html: unknown) =>
+    typeof html === 'string' ? htmlToDocx(html) : null,
+  )
 
   // Review > Protect > Encrypt with Password: set/clear the open password.
   // Takes effect on the next save (docs:save / save-as / save-new all consult the store).
@@ -10103,10 +10162,11 @@ export function registerDocsIpc(): void {
         if (!(await confirmLossyImport(filePath, 'word97', dialogParent(event)))) return null
         if ((await stat(filePath)).size > MAX_OPEN_BYTES) return tooLarge()
         try {
-          const converted = await convertLegacyDocToDocx(new Uint8Array(await readFile(filePath)))
+          const source = new Uint8Array(await readFile(filePath))
+          const converted = await convertLegacyDocToDocx(source, { htmlToDocx })
           return opened(Buffer.from(converted.docx))
-        } catch {
-          await showOpenError(event.sender.id, `${basename(filePath)}: ${tm('errUnreadable')}`)
+        } catch (error) {
+          await showOpenError(event.sender.id, `${basename(filePath)}: ${importErrorText(error)}`)
           return null
         }
       }
