@@ -5,9 +5,17 @@
  * list as an unindented Normal paragraph.
  */
 import { Editor } from '@tiptap/core'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 import type { NumberingDef } from '@genoffice/docx-engine'
 import { editorExtensions } from '../src/renderer/editor/extensions'
+import { setAutocorrectPref } from '../src/renderer/autocorrect-pref'
+
+/** Word's AutoFormat "set left- and first-indent with tabs and backspaces" — this file's Backspace-indent cases depend on it */
+const TAB_INDENTS_DEFAULT = true
+
+afterEach(() => {
+  setAutocorrectPref('tabIndents', TAB_INDENTS_DEFAULT)
+})
 
 interface JsonNode {
   type: string
@@ -183,7 +191,65 @@ describe('Backspace at the start of a list item', () => {
     editor.destroy()
   })
 
-  it('a first-line indent alone is not a left indent: the paragraph joins', () => {
+  it('a first-line indent is deleted first: one Backspace clears it, the next joins', () => {
+    const editor = createEditor([para('above'), para('below', { indentFirstLine: 420 })])
+    caretAtStart(editor, 1)
+    expect(press(editor, 'Backspace')).toBe(true)
+    expect(blocks(editor).map((b) => b.text)).toEqual(['above', 'below'])
+    expect(blocks(editor)[1]).toMatchObject({ indentLeft: null, indentFirstLine: null })
+    press(editor, 'Backspace')
+    expect(blocks(editor).map((b) => b.text)).toEqual(['abovebelow'])
+    editor.destroy()
+  })
+
+  it('a first-line indent in chars is deleted the same way', () => {
+    const editor = createEditor([para('above'), para('below', { indentFirstLineChars: 2 })])
+    caretAtStart(editor, 1)
+    expect(press(editor, 'Backspace')).toBe(true)
+    expect(blocks(editor).map((b) => b.text)).toEqual(['above', 'below'])
+    const below = editor.state.doc.content.content[1]
+    expect(below.attrs.indentFirstLineChars).toBeNull()
+    expect(below.attrs.indentFirstLine).toBeNull()
+    editor.destroy()
+  })
+
+  it('a style-inherited first-line indent is deleted into an explicit 0', () => {
+    const editor = createEditor([para('above'), para('below', { styleId: 'Quotation' })])
+    const storage = editor.storage.listNumbering as {
+      styles?: Map<string, { display?: { indentFirstLineTwips?: number } }>
+    }
+    storage.styles = new Map([['Quotation', { display: { indentFirstLineTwips: 420 } }]])
+    caretAtStart(editor, 1)
+    expect(press(editor, 'Backspace')).toBe(true)
+    expect(blocks(editor).map((b) => b.text)).toEqual(['above', 'below'])
+    expect(blocks(editor)[1]).toMatchObject({ indentFirstLine: 0 })
+    editor.destroy()
+  })
+
+  it('an explicit 0 first-line indent has nothing to delete and joins at once', () => {
+    const editor = createEditor([para('above'), para('below', { indentFirstLine: 0 })])
+    caretAtStart(editor, 1)
+    press(editor, 'Backspace')
+    expect(blocks(editor).map((b) => b.text)).toEqual(['abovebelow'])
+    editor.destroy()
+  })
+
+  it('the first paragraph of the document deletes its first-line indent, then nothing', () => {
+    const editor = createEditor([para('first', { indentFirstLine: 420 })])
+    caretAtStart(editor, 0)
+    expect(press(editor, 'Backspace')).toBe(true)
+    const first = () => editor.state.doc.content.content[0]
+    expect(first().attrs.indentFirstLine).toBeNull()
+    expect(blocks(editor).map((b) => b.text)).toEqual(['first'])
+    // nothing left to delete and no previous paragraph to join: the block stays
+    press(editor, 'Backspace')
+    expect(blocks(editor).map((b) => b.text)).toEqual(['first'])
+    expect(first().attrs.indentFirstLine).toBeNull()
+    editor.destroy()
+  })
+
+  it('with the AutoFormat option off, the first Backspace joins directly', () => {
+    setAutocorrectPref('tabIndents', false)
     const editor = createEditor([para('above'), para('below', { indentFirstLine: 420 })])
     caretAtStart(editor, 1)
     press(editor, 'Backspace')

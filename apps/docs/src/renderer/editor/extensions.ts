@@ -1780,10 +1780,32 @@ export const DocParagraph = Node.create({
         const { $from, empty } = state.selection
         if (!empty || $from.parentOffset !== 0) return false
         const node = $from.parent
-        if (node.type.name !== 'docParagraph' || !(Number(node.attrs.indentLeft) > 0)) return false
+        if (node.type.name !== 'docParagraph') return false
         const styleLeft = styleIndentLeftTw(node.attrs.styleId as string | null, this.editor)
         const firstLine = node.attrs.indentFirstLine as number | null
+        // Word: the first Backspace at the paragraph start deletes the first-line
+        // indent (direct or style-inherited, resolved like the line-factor
+        // decorations above) before it can join the previous line; hanging
+        // (negative) indents stay for the left-indent branch below
+        const chars = node.attrs.indentFirstLineChars as number | null
+        const styleFirst = styleFirstLineIndent((node.attrs.styleId as string | null) ?? null, true)
+        const effectiveFirst = chars || (firstLine ?? styleFirst)
+        // AutoFormat "Set left- and first-indent with tabs and backspaces" (Word):
+        // this is the Backspace half of that option — off, the first Backspace
+        // joins the previous paragraph directly, as before the feature
+        if (effectiveFirst > 0 && !autocorrectEnabled('tabIndents')) return false
+        const hasLeft = Number(node.attrs.indentLeft) > 0
+        if (!(effectiveFirst > 0) && !hasLeft) return false
         return this.editor.commands.command(({ tr }) => {
+          if (effectiveFirst > 0) {
+            tr.setNodeMarkup($from.before(), undefined, {
+              ...node.attrs,
+              indentFirstLineChars: null,
+              // an explicit 0 also cancels a style's first-line indent
+              indentFirstLine: styleFirst > 0 ? 0 : null,
+            })
+            return true
+          }
           tr.setNodeMarkup($from.before(), undefined, {
             ...node.attrs,
             indentLeft: styleLeft ? 0 : null,
