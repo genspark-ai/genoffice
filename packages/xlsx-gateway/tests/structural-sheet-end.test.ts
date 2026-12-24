@@ -3,8 +3,12 @@
  * file with a row or column beyond the last one. An insert has to leave the end
  * of such a range where it is.
  */
+import JSZip from 'jszip'
 import { describe, expect, it } from 'vitest'
 
+import { applyCfRules } from '../src/gateway/xlsx-cf'
+import { applyCellEditsToXlsx } from '../src/gateway/xlsx-gateway'
+import { applyProtectedRanges } from '../src/gateway/xlsx-protection'
 import {
   applyStructuralOps,
   shiftCellArea,
@@ -84,18 +88,185 @@ describe('an insert into a sheet with ranges down to its end', () => {
 
   it('drops blank rows and cells that no longer fit', () => {
     const rows =
-      '<row r="1"><c r="A1"><v>1</v></c><c r="XFD1" s="2"/></row><row r="1048576" ht="20"><c r="A1048576" s="1"/></row>'
+      '<row r="1"><c r="A1"><v>1</v></c><c r="XFD1" s="2"/></row><row r="1048576" ht="20"><c r="A1048576" s="1"/><c r="B1048576"><v></v></c></row>'
     expect(applyStructuralOps(sheet(rows), INSERT_ROW, 'Data')).toBe(
       sheet('<row r="1"><c r="A1"><v>1</v></c><c r="XFD1" s="2"/></row>'),
     )
     expect(applyStructuralOps(sheet(rows), INSERT_COLUMN, 'Data')).not.toContain('XFD1')
   })
 
+  it('leaves a reference to the cell above, which goes around the end of the sheet', () => {
+    const differs = (cells: string, formula: string): string =>
+      sheet(
+        '',
+        `<conditionalFormatting sqref="${cells}"><cfRule type="expression" priority="1"><formula>${formula}</formula></cfRule></conditionalFormatting>`,
+      )
+    const above = differs('A1:A1048576', 'A1&lt;&gt;A1048576')
+    expect(applyStructuralOps(above, INSERT_ROW, 'Data')).toBe(above)
+    expect(applyStructuralOps(above, [{ kind: 'insert-rows', index: 0, count: 2 }], 'Data')).toBe(
+      differs('A3:A1048576', 'A3&lt;&gt;A2'),
+    )
+    expect(applyStructuralOps(differs('A1:C9', 'A$1&lt;&gt;XFD$1'), INSERT_COLUMN, 'Data')).toBe(
+      differs('A1:D9', 'A$1&lt;&gt;XFD$1'),
+    )
+    const name = '<definedName name="Above">Data!A1048576</definedName>'
+    expect(shiftDefinedNames(name, 'Data', INSERT_ROW)).toBe(name)
+    const link = sheet(
+      '',
+      '<hyperlinks><hyperlink ref="A1" location="Data!A1048576"/></hyperlinks>',
+    )
+    expect(shiftCrossSheetFormulas(link, 'Data', INSERT_ROW)).toBe(link)
+  })
+
   it.each([
-    ['a row with a value', '<row r="1048576"><c r="A1048576"><v>7</v></c></row>', INSERT_ROW],
-    ['a cell with text', '<row r="1"><c r="XFD1" t="s"><v>0</v></c></row>', INSERT_COLUMN],
+    ['a value', '<row r="1048576"><c r="A1048576"><v>7</v></c></row>', INSERT_ROW],
+    ['a formula', '<row r="1"><c r="XFD1" s="2"><f>1+1</f><v>2</v></c></row>', INSERT_COLUMN],
     ['a cell that a formula needs', '<row r="1"><c r="A1"><f>A1048576</f></c></row>', INSERT_ROW],
+    [
+      'a cell that a rule needs',
+      '</sheetData><conditionalFormatting sqref="A1"><cfRule><formula>$A$1048576</formula></cfRule></conditionalFormatting><sheetData>',
+      INSERT_ROW,
+    ],
   ])('refuses to push off %s', (_what, rows, ops) => {
     expect(() => applyStructuralOps(sheet(rows), ops, 'Data')).toThrow(/off the end of the sheet/)
   })
 })
+
+/**
+ * After an insert, the app sends formulas, names, rules, filters and merged
+ * cells as its own model has them, with the end one row or column too far.
+ */
+describe('a save with ranges from the app that end past the sheet', () => {
+  const column = { startRow: 2, endRow: 1_048_576, startColumn: 1, endColumn: 1 }
+  const cell = { startRow: 8, endRow: 8, startColumn: 3, endColumn: 3 }
+  const formula =
+    '=SUM(B3:B$1048577)+SUM(Data!B1048577:B3)+SUM(3:1048577)+SUM($C:XFE)&"B1:B1048577"'
+  const onSheet =
+    'SUM(B3:B$1048576)+SUM(Data!B1048576:B3)+SUM(3:1048576)+SUM($C:XFD)&amp;"B1:B1048577"'
+
+  it('ends formulas, rules, filters and merged cells on the last row or column', async () => {
+    const saved = await applyCellEditsToXlsx(
+      await workbook(),
+      [
+        {
+          sheetName: 'Data',
+          row: 0,
+          column: 0,
+          writeValue: true,
+          cell: { value: null, formula },
+        },
+      ],
+      [{ sheetName: 'Data', ops: [...INSERT_ROW, { kind: 'merge-cells', range: column }] }],
+      [],
+      undefined,
+      [
+        {
+          sheetName: 'Data',
+          filter: { range: column, columns: [] },
+          hiddenRows: [],
+          visibilityRange: { ...column, endRow: 4 },
+        },
+      ],
+      [],
+      [
+        {
+          sheetName: 'Data',
+          rules: [
+            {
+              ranges: [column],
+              stopIfTrue: false,
+              rule: {
+                type: 'highlightCell',
+                subType: 'formula',
+                value: '=B3>MAX(B$3:B$1048577)/2',
+                style: {},
+              },
+            },
+          ],
+        },
+      ],
+      [
+        {
+          sheetName: 'Data',
+          rules: [{ ranges: [cell], rule: { type: 'list', formula1: '=$D$1:$D$1048577' } }],
+        },
+      ],
+    )
+    const xml = await part(saved.buffer, 'xl/worksheets/sheet1.xml')
+    expect(xml).toContain(`<f>${onSheet}</f>`)
+    expect(xml).toContain('<autoFilter ref="B3:B1048576"/>')
+    expect(xml).toContain('<mergeCell ref="B3:B1048576"/>')
+    expect(xml).toContain('<conditionalFormatting sqref="B3:B1048576">')
+    expect(xml).toContain('<formula>B3&gt;MAX(B$3:B$1048576)/2</formula>')
+    expect(xml).toContain('sqref="D9"><formula1>$D$1:$D$1048576</formula1>')
+  })
+
+  it('ends names, print areas and ranges that stay editable there', async () => {
+    const names = [{ name: 'Values', formula: '=Data!$B$3:$B$1048577' }]
+    const saved = await applyCellEditsToXlsx(
+      ...([await workbook(), [], [], [], undefined, [], [], [], [], []] as const),
+      { names, preserveNames: [] },
+      [{ sheetName: 'Data', printArea: 'A1:C1048577' }],
+    )
+    const xml = await part(saved.buffer, 'xl/workbook.xml')
+    expect(xml).toContain('<definedName name="Values">Data!$B$3:$B$1048576</definedName>')
+    expect(xml).toContain("'Data'!$A$1:$C$1048576</definedName>")
+    expect(
+      applyProtectedRanges(sheet(''), [{ name: 'Input', sqref: 'B1:B1048577 D2:D9' }]),
+    ).toContain('sqref="B1:B1048576 D2:D9"')
+  })
+
+  // The app has B1:B1048576 for this rule after the insert, too. A rule with an
+  // extension is only left alone when both are the same.
+  it('keeps the extension of a data bar for a whole column', () => {
+    const bar = sheet(
+      '',
+      '<conditionalFormatting sqref="B1:B1048576"><cfRule type="dataBar" priority="1"><dataBar><cfvo type="min"/><cfvo type="max"/><color rgb="FF638EC6"/></dataBar>' +
+        '<extLst><ext uri="{B025F937-C7B1-47D3-B67F-A62EFF666E3E}"><x14:id>{BAR}</x14:id></ext></extLst></cfRule></conditionalFormatting>',
+    )
+    const rule = {
+      ranges: [{ startRow: 0, endRow: 1_048_575, startColumn: 1, endColumn: 1 }],
+      stopIfTrue: false,
+      rule: {
+        type: 'dataBar',
+        config: { min: { type: 'min' }, max: { type: 'max' }, positiveColor: '#638EC6' },
+      },
+    }
+    expect(
+      applyCfRules(applyStructuralOps(bar, INSERT_ROW, 'Data'), [rule], { internDxf: () => 0 }),
+    ).toBe(bar)
+  })
+})
+
+async function part(xlsx: Buffer, name: string): Promise<string> {
+  const text = await (await JSZip.loadAsync(xlsx)).file(name)?.async('string')
+  if (text === undefined) throw new Error(`no ${name}`)
+  return text
+}
+
+async function workbook(): Promise<Buffer> {
+  const main = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main'
+  const office = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships'
+  const relations = 'http://schemas.openxmlformats.org/package/2006/relationships'
+  const type = 'application/vnd.openxmlformats-officedocument.spreadsheetml'
+  const parts = {
+    '[Content_Types].xml':
+      '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">' +
+      '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>' +
+      `<Override PartName="/xl/workbook.xml" ContentType="${type}.sheet.main+xml"/>` +
+      `<Override PartName="/xl/worksheets/sheet1.xml" ContentType="${type}.worksheet+xml"/>` +
+      `<Override PartName="/xl/styles.xml" ContentType="${type}.styles+xml"/></Types>`,
+    '_rels/.rels': `<Relationships xmlns="${relations}"><Relationship Id="rId1" Type="${office}/officeDocument" Target="xl/workbook.xml"/></Relationships>`,
+    'xl/workbook.xml': `<workbook xmlns="${main}" xmlns:r="${office}"><sheets><sheet name="Data" sheetId="1" r:id="rId1"/></sheets></workbook>`,
+    'xl/_rels/workbook.xml.rels':
+      `<Relationships xmlns="${relations}"><Relationship Id="rId1" Type="${office}/worksheet" Target="worksheets/sheet1.xml"/>` +
+      `<Relationship Id="rId2" Type="${office}/styles" Target="styles.xml"/></Relationships>`,
+    'xl/styles.xml':
+      `<styleSheet xmlns="${main}"><fonts count="1"><font/></fonts><fills count="1"><fill/></fills>` +
+      '<borders count="1"><border/></borders><cellXfs count="1"><xf/></cellXfs></styleSheet>',
+    'xl/worksheets/sheet1.xml': `<worksheet xmlns="${main}"><sheetData><row r="1"><c r="A1"><v>1</v></c></row></sheetData></worksheet>`,
+  }
+  const zip = new JSZip()
+  for (const [name, xml] of Object.entries(parts)) zip.file(name, xml)
+  return zip.generateAsync({ type: 'nodebuffer' })
+}

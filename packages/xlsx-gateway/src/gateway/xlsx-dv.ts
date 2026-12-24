@@ -8,6 +8,7 @@
 /// Excel itself writes for those rules.
 
 import { MAX_GRID_COLUMNS, MAX_GRID_ROWS } from '../shared/grid-bounds'
+import { formulaOnGrid } from './xlsx-structure'
 
 export class DvEditError extends Error {}
 
@@ -478,7 +479,7 @@ function errorStyleName(value: unknown): string | undefined {
 /// date/time strings become Excel serial numbers.
 function formulaText(type: string | undefined, raw: unknown): string | undefined {
   if (raw === undefined || raw === null) return undefined
-  const text = String(raw)
+  const text = formulaOnGrid(String(raw))
   if (text === '') return undefined
   if (type === 'list') {
     return text.startsWith('=') ? text.slice(1) : `"${text.replaceAll('"', '""')}"`
