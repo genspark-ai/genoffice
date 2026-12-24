@@ -81,11 +81,19 @@ describe('buildLabelMatrix', () => {
     expect(matrix[2]?.[1]).toEqual({ f: '=SUMIF(Q2!$D$2:$D$3,$G3,Q2!E2:E3)' })
   })
 
-  it('average divides summed parts by counted parts', () => {
+  it('average divides summed parts by the number of numeric cells', () => {
     const matrix = buildLabelMatrix('average', areas, labels, { row: 0, column: 6 })
     if (typeof matrix === 'string') throw new Error(matrix)
     expect(matrix[2]?.[1]?.f).toBe(
-      '=(SUMIF(Q2!$D$2:$D$3,$G3,Q2!E2:E3))/(COUNTIF(Q2!$D$2:$D$3,$G3))',
+      '=(SUMIF(Q2!$D$2:$D$3,$G3,Q2!E2:E3))/MAX(1,COUNTIFS(Q2!$D$2:$D$3,$G3,Q2!E2:E3,"<1e+307"))',
+    )
+  })
+
+  it('count looks at the value cells, not only at the labels', () => {
+    const matrix = buildLabelMatrix('count', areas, labels, { row: 0, column: 6 })
+    if (typeof matrix === 'string') throw new Error(matrix)
+    expect(matrix[1]?.[1]?.f).toBe(
+      '=COUNTIFS(Q1!$A$2:$A$4,$G2,Q1!B2:B4,"<>")+COUNTIFS(Q2!$D$2:$D$3,$G2,Q2!E2:E3,"<>")',
     )
   })
 
