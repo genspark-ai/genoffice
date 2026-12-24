@@ -819,6 +819,23 @@ describe('recordStructuralOp', () => {
     })
   })
 
+  it('saves the fitted height of a row next to many heights that the user set', () => {
+    const journal = createEditJournal()
+    for (let row = 0; row < 1_100; row += 1) {
+      const size = 20 + (row % 2)
+      recordStructuralOp(journal, 'sheet-1', { kind: 'set-row-size', start: row, end: row, size })
+    }
+    recordStructuralOp(journal, 'sheet-1', {
+      kind: 'set-row-size',
+      start: 2_000,
+      end: 2_000,
+      size: null,
+    })
+    const ops = toSaveStructuralOps(journal, () => 20.25)
+    expect(ops).toHaveLength(1_101)
+    expect(ops.at(-1)).toMatchObject({ start: 2_000, size: 20.25, fitted: true })
+  })
+
   it('leaves fitted rows as plain auto rows when there are too many heights', () => {
     const journal = createEditJournal()
     recordStructuralOp(journal, 'sheet-1', {

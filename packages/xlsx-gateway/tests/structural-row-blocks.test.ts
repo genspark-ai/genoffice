@@ -11,6 +11,7 @@ import {
   shiftChartReferences,
   shiftCrossSheetFormulas,
   shiftDefinedNames,
+  shiftDrawingAnchors,
   type StructuralOp,
 } from '../src/gateway/xlsx-structure'
 
@@ -71,6 +72,17 @@ function worksheet(random: (below: number) => number): string {
   )
 }
 
+/** Pictures from a random row to one at most eight rows further down. */
+function drawing(random: (below: number) => number): string {
+  const mark = (kind: string, row: number): string =>
+    `<xdr:${kind}><xdr:col>1</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>${row}</xdr:row><xdr:rowOff>9525</xdr:rowOff></xdr:${kind}>`
+  const anchors = Array.from({ length: 6 }, () => {
+    const from = random(ROWS)
+    return `<xdr:twoCellAnchor>${mark('from', from)}${mark('to', from + random(9))}</xdr:twoCellAnchor>`
+  })
+  return `<xdr:wsDr>${anchors.join('')}</xdr:wsDr>`
+}
+
 const OTHER_SHEET =
   `<worksheet><sheetData><row r="1"><c r="A1"><f>SUM(Data!A1:A${ROWS})+Data!A1+A20</f></c></row>` +
   '<row r="2"><c r="A2"><f t="shared" ref="A2:A9" si="3">SUM(Data!A$1:A4)</f></c></row>' +
@@ -88,6 +100,7 @@ interface Parts {
   readonly otherSheet: string
   readonly names: string
   readonly chart: string
+  readonly drawing: string
 }
 
 function replay(parts: Parts, ops: readonly StructuralOp[]): Parts {
@@ -96,6 +109,7 @@ function replay(parts: Parts, ops: readonly StructuralOp[]): Parts {
     otherSheet: shiftCrossSheetFormulas(parts.otherSheet, 'Data', ops),
     names: shiftDefinedNames(parts.names, 'Data', ops),
     chart: shiftChartReferences(parts.chart, 'Data', ops),
+    drawing: shiftDrawingAnchors(parts.drawing, ops),
   }
 }
 
@@ -120,6 +134,7 @@ describe('a run of row deletions or inserts', () => {
         otherSheet: OTHER_SHEET,
         names: NAMES,
         chart: CHART,
+        drawing: drawing(random),
       }
       const deletions = deletedBlocks(random)
       expect(deletions.length).toBeGreaterThan(3)
@@ -157,7 +172,47 @@ describe('a run of row deletions or inserts', () => {
     expect(() => shiftCrossSheetFormulas(needed, 'Data', ops)).toThrow(/deleted range \(A6\)/)
   })
 
-  // A pass for each of the 3,000 blocks took minutes.
+  describe('with two inserts around a range written from the bottom up', () => {
+    const inserts: StructuralOp[] = [
+      { kind: 'insert-rows', index: 3, count: 1 },
+      { kind: 'insert-rows', index: 8, count: 1 },
+    ]
+
+    it('moves both ends of the range', () => {
+      const sheet =
+        '<worksheet><sheetData><row r="1"><c r="D1"><f>SUM(B12:B2)</f></c></row></sheetData></worksheet>'
+      expect(applyStructuralOps(sheet, inserts, 'Data')).toContain('<f>SUM(B14:B2)</f>')
+      const other =
+        '<worksheet><sheetData><row r="1"><c r="A1"><f>SUM(Data!B12:B2)</f></c></row></sheetData></worksheet>'
+      expect(shiftCrossSheetFormulas(other, 'Data', inserts)).toContain('SUM(Data!B14:B2)')
+      const names = '<definedName name="N">Data!$B$12:$B$2</definedName>'
+      expect(shiftDefinedNames(names, 'Data', inserts)).toContain('Data!$B$14:$B$2')
+    })
+
+    it('does the same for a sum that is filled past the end of its range', () => {
+      const filled = [10, 11, 12]
+        .map((row) => `<row r="${row}"><c r="C${row}"><f t="shared" si="0"/></c></row>`)
+        .join('')
+      const sheet = `<worksheet><sheetData><row r="9"><c r="C9"><f t="shared" ref="C9:C12" si="0">SUM(B9:B$10)</f></c></row>${filled}</sheetData></worksheet>`
+      const oneByOne = inserts.reduce((xml, op) => applyStructuralOps(xml, [op], 'Data'), sheet)
+      expect(applyStructuralOps(sheet, inserts, 'Data')).toBe(oneByOne)
+    })
+  })
+
+  it('drops a rule with its cells, whatever its formula refers to', () => {
+    const sheet =
+      '<worksheet><sheetData><row r="3"><c r="A3"/></row><row r="9"><c r="A9"/></row></sheetData>' +
+      '<conditionalFormatting sqref="A9:B9"><cfRule type="expression" priority="1"><formula>$A$3&gt;5</formula></cfRule></conditionalFormatting></worksheet>'
+    const ops: StructuralOp[] = [
+      { kind: 'remove-rows', index: 8, count: 1 },
+      { kind: 'remove-rows', index: 2, count: 1 },
+    ]
+    expect(applyStructuralOps(sheet, ops, 'Data')).toBe(
+      '<worksheet><sheetData></sheetData></worksheet>',
+    )
+  })
+
+  // A pass for each of the 3,000 blocks took more than a minute.
   it('replays every second row of a long list', { timeout: 20_000 }, () => {
     const rows = Array.from(
       { length: 6_001 },

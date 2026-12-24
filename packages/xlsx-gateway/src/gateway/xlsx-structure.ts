@@ -220,8 +220,9 @@ function transformRows(worksheetXml: string, sheetName: string, shift: Shift): s
   let xml = worksheetXml
   if (!shift.swap) xml = materializeSharedGroupsTheShiftBreaks(xml, sheetName, shift, 'row', true)
   xml = transformSheetRows(xml, shift)
-  xml = transformFormulas(xml, sheetName, shift, 'row')
-  return transformRangedFeatures(xml, shift, 'row')
+  // Before the formulas: a rule without cells goes, whatever its formula refers to.
+  xml = transformRangedFeatures(xml, shift, 'row')
+  return transformFormulas(xml, sheetName, shift, 'row')
 }
 
 /// Embedded OLE objects anchor through the worksheet's own `<oleObjects>`
@@ -734,9 +735,7 @@ function rowColumnShifts(ops: readonly StructuralOp[]): { shift: Shift; axis: Ax
 /// absoluteAnchor is EMU-positioned and unaffected.
 export function shiftDrawingAnchors(drawingXml: string, ops: readonly StructuralOp[]): string {
   let xml = drawingXml
-  for (const op of rowColumnOps(ops)) {
-    const axis: Axis = axisOf(op)
-    const shift = toShift(op)
+  for (const { shift, axis } of rowColumnShifts(ops)) {
     const tag = axis === 'row' ? 'row' : 'col'
     if (shift.swap) {
       xml = swapDrawingAnchors(xml, shift, tag)
@@ -807,8 +806,14 @@ function swapDrawingAnchors(xml: string, shift: BlockSwap, tag: string): string 
 
 function moveAnchorMark(
   position: number,
-  shift: LinearShift,
+  shift: LinearShift | RowBlocks,
 ): { position: number; clamped: boolean } {
+  if (shift.blocks) {
+    const block = blockAbove(position, shift)
+    if (!block) return { position, clamped: false }
+    const clamped = position <= block.end
+    return { position: (clamped ? block.end + 1 : position) + block.delta, clamped }
+  }
   if (shift.deleted) {
     if (position > shift.deleted.end) return { position: position + shift.delta, clamped: false }
     if (position >= shift.deleted.start) return { position: shift.deleted.start, clamped: true }
@@ -1541,7 +1546,9 @@ function moveRange(
     const last = below && end <= below.end ? below.start - 1 : end
     const newStart = movePosition(first, shift)
     const newEnd = movePosition(last, shift)
-    return last < first || newStart === null || newEnd === null
+    // A range that no block cuts can still be written from the bottom up (B10:B2).
+    const cut = first !== start || last !== end
+    return (cut && last < first) || newStart === null || newEnd === null
       ? null
       : { start: newStart, end: newEnd }
   }

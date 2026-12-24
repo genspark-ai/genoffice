@@ -2067,8 +2067,8 @@ export function toSaveStructuralOps(
   const fitted = build(true)
   // Many differently fitted rows must not cost the save: they fall back to
   // plain auto rows, which reopen at the default height.
-  const sizes = fitted.filter((op) => 'size' in op).length
-  return sizes > MAX_SAVE_FITTED_SIZES ? build(false) : fitted
+  const heights = fitted.filter((op) => op.kind === 'set-row-size' && op.fitted).length
+  return heights > MAX_SAVE_FITTED_SIZES ? build(false) : fitted
 }
 
 export interface BulkConstantFillRecord {
