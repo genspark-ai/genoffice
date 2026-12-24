@@ -841,7 +841,7 @@ function moveAnchorMark(
     return { position, clamped: false }
   }
   return {
-    position: position >= shift.boundary ? position + shift.delta : position,
+    position: position >= shift.boundary ? Math.min(position + shift.delta, shift.last) : position,
     clamped: false,
   }
 }
@@ -1170,16 +1170,29 @@ interface Span {
   readonly end: number
 }
 
-interface LinearShift {
+interface DeleteShift {
   readonly swap?: undefined
   readonly blocks?: undefined
   /// 0-based first affected index on the op's axis.
   readonly boundary: number
-  /// positive for insert, negative for delete
+  /// negative
   readonly delta: number
-  /// inclusive deleted index range in the pre-op space, or null for inserts
-  readonly deleted: { start: number; end: number } | null
+  /// inclusive deleted index range in the pre-op space
+  readonly deleted: { start: number; end: number }
 }
+
+interface InsertShift {
+  readonly swap?: undefined
+  /// 0-based first affected index on the op's axis.
+  readonly boundary: number
+  /// positive
+  readonly delta: number
+  readonly deleted: null
+  /// 0-based last index of the axis: what an insert pushes past it leaves the sheet.
+  readonly last: number
+}
+
+type LinearShift = DeleteShift | InsertShift
 
 /// A whole-row move expressed as two adjacent index blocks swapping places —
 /// a bijection over the axis, so positions never map to null.
@@ -1278,7 +1291,8 @@ function toShift(op: RowColumnOp): OpShift {
         }
   }
   if (op.kind === 'insert-rows' || op.kind === 'insert-cols') {
-    return { boundary: op.index, delta: op.count, deleted: null }
+    const last = (op.kind === 'insert-rows' ? MAX_GRID_ROWS : MAX_GRID_COLUMNS) - 1
+    return { boundary: op.index, delta: op.count, deleted: null, last }
   }
   return {
     boundary: op.index,
@@ -1508,7 +1522,8 @@ function plainFormulaAttributes(openTag: string): string {
   return openTag.slice(2, openTag.endsWith('/>') ? -2 : -1).replace(/\s+(?:t|ref|si)="[^"]*"/g, '')
 }
 
-/// Shifts a single 0-based position; null means it was deleted.
+/// Shifts a single 0-based position; null means it was deleted, or pushed off
+/// the sheet by an insert.
 function movePosition(position: number, shift: Shift): number | null {
   if (shift.swap) {
     const { first, second } = shift.swap
@@ -1529,12 +1544,14 @@ function movePosition(position: number, shift: Shift): number | null {
     if (position >= shift.deleted.start && position <= shift.deleted.end) return null
     return position > shift.deleted.end ? position + shift.delta : position
   }
-  return position >= shift.boundary ? position + shift.delta : position
+  const moved = position >= shift.boundary ? position + shift.delta : position
+  return moved > shift.last ? null : moved
 }
 
 /// Shifts an inclusive 0-based range. Deleting part of it shrinks it (Excel
 /// semantics for merges, scoped ranges, and SUM-style range references);
-/// null only when the whole range is deleted. Inserting inside expands it.
+/// null only when the whole range is deleted. Inserting inside expands it, but
+/// not past the last row or column: B2:B1048576 becomes B3:B1048576.
 /// For swaps the mapping is three-way: ranges outside or containing the
 /// swapped blocks stay put, ranges inside one block move with it, and
 /// anything partially overlapping fails closed — there is no faithful
@@ -1580,10 +1597,19 @@ function moveRange(
     const newEnd = end > de ? end + shift.delta : end >= ds ? ds - 1 : end
     return newEnd < newStart ? null : { start: newStart, end: newEnd }
   }
-  return {
-    start: start >= shift.boundary ? start + shift.delta : start,
-    end: end >= shift.boundary ? end + shift.delta : end,
-  }
+  const newStart = start >= shift.boundary ? start + shift.delta : start
+  const newEnd = end >= shift.boundary ? end + shift.delta : end
+  if (newStart > shift.last && newEnd > shift.last) return null
+  return { start: Math.min(newStart, shift.last), end: Math.min(newEnd, shift.last) }
+}
+
+/// A deletion takes its cells along with whatever they hold. An insert may only
+/// push blank ones off the end of the sheet.
+function assertNoContentPushedOff(cells: string, shift: Shift): void {
+  if (shift.swap || shift.deleted || !/<(?:v|f|is)\b/.test(cells)) return
+  throw new StructuralShiftError(
+    'The insert would push cells with content off the end of the sheet — insert aborted.',
+  )
 }
 
 function transformSheetRows(xml: string, shift: Shift): string {
@@ -1591,7 +1617,10 @@ function transformSheetRows(xml: string, shift: Shift): string {
     /<row\b[^>]*?\br="([0-9]+)"[^>]*?(?:\/>|>[\s\S]*?<\/row>)/g,
     (full, rowNumber: string) => {
       const moved = movePosition(Number(rowNumber) - 1, shift)
-      if (moved === null) return ''
+      if (moved === null) {
+        assertNoContentPushedOff(full, shift)
+        return ''
+      }
       if (moved === Number(rowNumber) - 1) return full
       const patched = full.replace(
         /(<row\b[^>]*?\br=")[0-9]+(")/,
@@ -1706,7 +1735,10 @@ function transformColumnOperation(xml: string, sheetName: string, shift: OpShift
       (cell, letters: string) => {
         const column = lettersToColumn(letters)
         const moved = movePosition(column, shift)
-        if (moved === null) return ''
+        if (moved === null) {
+          assertNoContentPushedOff(cell, shift)
+          return ''
+        }
         if (moved === column) return cell
         return cell.replace(
           /(<c\b[^>]*?\br=")[A-Z]{1,3}([0-9]+")/,
@@ -1761,7 +1793,10 @@ function transformSheetColumns(xml: string, shift: Shift): string {
     /<c\b[^>]*?\br="([A-Z]{1,3})[0-9]+"[^>]*?(?:\/>|>[\s\S]*?<\/c>)/g,
     (full, letters: string) => {
       const moved = movePosition(lettersToColumn(letters), shift)
-      if (moved === null) return ''
+      if (moved === null) {
+        assertNoContentPushedOff(full, shift)
+        return ''
+      }
       if (moved === lettersToColumn(letters)) return full
       return full.replace(
         /(<c\b[^>]*?\br=")[A-Z]{1,3}([0-9]+")/,
@@ -2041,7 +2076,9 @@ function shiftFormulaSegment(
       const shifted = shiftReferenceToken(token, shift, axis)
       if (shifted === null) {
         throw new StructuralShiftError(
-          `A formula references the deleted range (${token}) — deletion aborted.`,
+          !shift.swap && !shift.deleted
+            ? `A formula references cells that the insert pushes off the end of the sheet (${token}) — insert aborted.`
+            : `A formula references the deleted range (${token}) — deletion aborted.`,
         )
       }
       return `${lead}${qualifier === undefined ? '' : `${qualifier}!`}${shifted}`
