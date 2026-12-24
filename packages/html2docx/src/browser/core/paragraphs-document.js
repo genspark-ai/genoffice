@@ -21,7 +21,26 @@
     return { type: 'para', runs, style };
   }
 
+  // A picture that has its paragraph to itself is a block, like one without a
+  // link or <span> around it.
+  function lonePictureNodes(runs, style) {
+    const shown = runs.filter((run) => run.inlineImage || run.text.trim());
+    if (shown.length !== 1 || !shown[0].large) return null;
+    const { shotId, href, anchor } = shown[0];
+    const picture = document.querySelector(`[data-h2d-id="${shotId}"]`);
+    // text-align moves a picture in a line, but not one with display: block
+    const align = startsLine(picture) ? undefined : style.align;
+    return processElement(picture, 1).map((node) => ({
+      ...node,
+      align: align === 'center' || align === 'right' ? align : node.align,
+      ...(href ? { href } : {}),
+      ...(anchor ? { anchor } : {}),
+    }));
+  }
+
   function makeParaNodes(runs, style) {
+    const picture = lonePictureNodes(runs, style);
+    if (picture) return picture;
     if (style.align !== 'justify' || !runs.some((run) => (run.text || '').includes('\n'))) {
       return [makePara(runs, style)];
     }

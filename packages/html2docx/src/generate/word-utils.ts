@@ -21,10 +21,22 @@ import {
 import { bookmarkName } from './bookmarks'
 import { runFont } from './fonts'
 
+const HYPERLINK_TYPE =
+  'http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink'
+
 // An unloaded image measures 0, which would emit an invalid wp:extent.
 function finitePx(value) {
   if (!Number.isFinite(value)) return 1
   return Math.max(1, Math.round(value))
+}
+
+// Word (Mac) starts the first line ~26px below the page top even at zero
+// margins, and the image line adds baseline descent below. A slice scaled
+// to (content height - 4) therefore clipped its bottom ~25px at the page
+// edge (lost resume contact rows). 45px absorbs the inset plus variance.
+function maxLineHeightPx(context) {
+  const { top, bottom } = context.pageMargins
+  return Math.max(1, (context.pageHeightDxa - top - bottom) / 15 - 45)
 }
 
 // Persisted IR may carry a non-string text; keep the content instead of throwing.
@@ -33,7 +45,37 @@ function runText(value) {
   return value == null ? '' : String(value)
 }
 
-function makeRuns(context, runs, images: any = {}) {
+/**
+ * A link from a picture to a bookmark. docx gives every linked picture an
+ * a:hlinkClick, but writes the relationship for it only if the link is
+ * external. The target here is the one that Word writes.
+ */
+class PictureBookmarkLink extends InternalHyperlink {
+  constructor(options) {
+    super(options)
+    this.target = `#${options.anchor}`
+  }
+
+  prepForXml(context) {
+    if (this.target) {
+      context.viewWrapper.Relationships.addRelationship(this.linkId, HYPERLINK_TYPE, this.target)
+      this.target = null // docx can prepare a part twice
+    }
+    return super.prepForXml(context)
+  }
+}
+
+/** `child` with the link of the run or image node that it stands for. */
+function withLink({ anchor, href }, child) {
+  if (anchor) {
+    const Link = child instanceof ImageRun ? PictureBookmarkLink : InternalHyperlink
+    return new Link({ children: [child], anchor: bookmarkName(anchor) })
+  }
+  if (href) return new ExternalHyperlink({ children: [child], link: href })
+  return child
+}
+
+function makeRuns(context, runs, images: any = {}, availDxa = context.contentDxa) {
   const out = []
   for (const r of runs) {
     if (r.pageNumberField) {
@@ -56,12 +98,23 @@ function makeRuns(context, runs, images: any = {}) {
     if (r.inlineImage) {
       const image = images[r.shotId]
       if (image) {
+        const width = finitePx(r.width)
+        const height = finitePx(r.height)
+        // Icons keep their size. A picture follows the page scale, as block
+        // images do, and never gets wider than its line or taller than the page.
+        const maxPx = Math.floor(availDxa / 15)
+        const scale = r.large
+          ? Math.min(context.measurementScale, maxPx / width, maxLineHeightPx(context) / height)
+          : 1
         out.push(
-          new ImageRun({
-            type: 'png',
-            data: image,
-            transformation: { width: finitePx(r.width), height: finitePx(r.height) },
-          }),
+          withLink(
+            r,
+            new ImageRun({
+              type: 'png',
+              data: image,
+              transformation: { width: finitePx(width * scale), height: finitePx(height * scale) },
+            }),
+          ),
         )
       }
       continue
@@ -122,13 +175,7 @@ function makeRuns(context, runs, images: any = {}) {
         // standalone <br> produces an empty segment that must still emit the break
         if (!children.length && !needsBreak) return
         const run = new TextRun({ ...style, children, break: needsBreak ? 1 : undefined })
-        if (r.anchor) {
-          out.push(new InternalHyperlink({ children: [run], anchor: bookmarkName(r.anchor) }))
-        } else if (r.href) {
-          out.push(new ExternalHyperlink({ children: [run], link: r.href }))
-        } else {
-          out.push(run)
-        }
+        out.push(withLink(r, run))
       })
     })
   }
@@ -138,8 +185,8 @@ function makeRuns(context, runs, images: any = {}) {
 /** hard ceiling on the inset spacer, so a bogus geometry cannot balloon it */
 const MAX_INSET_SPACES = 1024
 
-function makeNodeRuns(context, node, images: any = {}) {
-  const runs = makeRuns(context, node.runs, images)
+function makeNodeRuns(context, node, images: any = {}, availDxa = context.contentDxa) {
+  const runs = makeRuns(context, node.runs, images, availDxa)
   const insetPx = node.style?.borderLeftSpacePx || 0
   if (insetPx > 0) {
     const sample = node.runs.find((run) => run.text) || {}
@@ -186,7 +233,7 @@ function tabStopsFor(context, runs) {
   return stops
 }
 
-function paraOptions(context, style: any = {}) {
+function paraOptions(context, style: any = {}, runs: any[] = []) {
   const opts: any = {}
   // w:bidi: paragraph flows right-to-left (default alignment becomes right)
   if (style.rtl) opts.bidirectional = true
@@ -221,9 +268,13 @@ function paraOptions(context, style: any = {}) {
     // Bordered paragraphs (left accent bars) must not use EXACT: Word drops
     // the text to the line bottom while the border hugs the paragraph box,
     // so the accent bar floats visibly above the heading text.
+    // EXACT would also cut a picture in the text down to the height of the line.
+    const holdsPicture = runs.some((r) => r.inlineImage && r.height > style.exactLineHeightPx)
     opts.spacing.line = context.pxToTwips(style.exactLineHeightPx)
     opts.spacing.lineRule =
-      style.borderLeft || style.borderRight ? LineRuleType.AT_LEAST : LineRuleType.EXACT
+      style.borderLeft || style.borderRight || holdsPicture
+        ? LineRuleType.AT_LEAST
+        : LineRuleType.EXACT
   }
   if (style.shading) opts.shading = { type: ShadingType.CLEAR, fill: style.shading }
   if (style.borderLeft || style.borderRight || style.borderTop || style.borderBottom) {
@@ -372,9 +423,11 @@ export {
   NO_TABLE_BORDERS,
   makeNodeRuns,
   makeRuns,
+  maxLineHeightPx,
   paraOptions,
   runText,
   spacerParagraph,
   tabStopsFor,
+  withLink,
   wordBorder,
 }

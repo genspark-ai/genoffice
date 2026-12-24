@@ -1045,12 +1045,15 @@ test('keeps broken image alt text as an editable fallback', async () => {
   const { xml } = await convertHtml(
     `<!doctype html><html><body>
       <div><img src="file:///definitely-missing-image.png" alt="Rocket"><strong>FAUGET CO.</strong></div>
+      <p>See <a href="https://example.com/"><img src="file:///definitely-missing-image.png"
+        alt="the launch" width="200" height="120">here</a></p>
     </body></html>`,
     'broken-image-alt',
   )
   const documentXml = await xml('word/document.xml')
   assert.match(documentXml, /Rocket/)
   assert.match(documentXml, /FAUGET CO\./)
+  assert.ok(outline(documentXml).includes('See the launch here'))
 })
 
 test('rasterizes painted broken-image placeholders at their authored size', async () => {
@@ -1680,6 +1683,112 @@ test('maps document meta, html lang, and footer page numbers to native Word part
   assert.match(footer, />PAGE</)
   assert.match(footer, />NUMPAGES</)
   assert.match(footer, /社外秘/) // public-hygiene: fixture
+})
+
+const PICTURE_SRC =
+  "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='200' height='120'%3E%3Crect width='200' height='120' fill='%2379d0da'/%3E%3C/svg%3E"
+const PICTURE = `<img src="${PICTURE_SRC}" width="200" height="120">`
+
+// The text of every paragraph, with [pic] for a picture and / for a line break.
+function outline(documentXml: string): string[] {
+  return (documentXml.match(/<w:p>.*?<\/w:p>/gs) || [])
+    .map((paragraph) =>
+      [...paragraph.matchAll(/<w:drawing>|<w:br\/>|<w:t(?: [^>]*)?>([^<]*)/g)]
+        .map(([tag, text]) => (tag === '<w:drawing>' ? '[pic]' : tag === '<w:br/>' ? '/' : text))
+        .join(''),
+    )
+    .filter(Boolean)
+}
+
+test('keeps large pictures in links, spans, headings, lists and table cells', async () => {
+  const { xml } = await convertHtml(
+    `<!doctype html><html><body>
+      <p>Before <a href="https://example.com/">${PICTURE}</a> after</p>
+      <p><span>${PICTURE}</span></p>
+      <h1>${PICTURE} Report</h1>
+      <ol><li>Open the settings ${PICTURE}</li></ol>
+      <table><tr><td>${PICTURE}</td><td><canvas width="120" height="30"></canvas></td></tr></table>
+    </body></html>`,
+    'pictures-in-lines',
+  )
+  assert.deepEqual(outline(await xml('word/document.xml')), [
+    'Before [pic] after',
+    '[pic]',
+    '[pic] Report',
+    'Open the settings [pic]',
+    '[pic]',
+    '[pic]',
+  ])
+})
+
+test('keeps large pictures and blocks on lines of their own', async () => {
+  const block = `<img class="block" src="${PICTURE_SRC}">`
+  const { xml } = await convertHtml(
+    `<!doctype html><html><head><style>.block { display:block; }</style></head><body>
+      <p><a href="https://example.com/"><img src="${PICTURE_SRC}" style="margin-right:12px">
+        <span class="block">Caption</span></a></p>
+      <p><a href="https://example.com/"><span class="block">${PICTURE}</span>Text</a></p>
+      <p><a href="https://example.com/"><img src="${PICTURE_SRC}" style="float:left"></a>Beside</p>
+      <h2>
+        <a href="https://example.com/">
+          ${block}
+        </a>
+      </h2>
+      <ol><li>Open the settings.
+        ${block}
+      </li></ol>
+      <p><a href="https://example.com/" style="display:inline-flex">${PICTURE}<b>Acme</b></a></p>
+    </body></html>`,
+    'pictures-and-blocks',
+  )
+  const lines = outline(await xml('word/document.xml')).map((line) =>
+    line.replace(/\s+/g, ' ').trim(),
+  )
+  assert.deepEqual(lines, [
+    '[pic] /Caption',
+    '[pic]/Text',
+    '[pic]/Beside',
+    '[pic]',
+    'Open the settings. /[pic]',
+    '[pic]Acme',
+  ])
+})
+
+test('treats a picture that is alone in its paragraph like one without a link', async () => {
+  const picture = `<img src="${PICTURE_SRC}" style="display:block; margin:20px auto">`
+  const { xml, ir } = await convertHtml(
+    `<!doctype html><html><body>
+      <div>${picture}</div>
+      <div><a href="https://example.com/target">${picture}</a></div>
+      <p>End</p>
+    </body></html>`,
+    'lone-linked-picture',
+  )
+  const [plain, linked] = ir
+    .filter((node) => node.type === 'image')
+    .map(({ shotId: _shotId, ...node }) => node)
+  assert.deepEqual(linked, { ...plain, href: 'https://example.com/target' })
+  assert.match(
+    await xml('word/document.xml'),
+    /<w:hyperlink [^>]*r:id="[^"]+"[^>]*><w:r><w:drawing>/,
+  )
+})
+
+test('crops a picture like its wrapper and leaves positioned art out of the text', async () => {
+  const { xml } = await convertHtml(
+    `<!doctype html><html><body>
+      <h1 style="position:relative"><span><svg style="position:absolute; top:0; left:0"
+        width="600" height="90"><rect width="600" height="90" fill="red"/></svg></span>Title</h1>
+      <a href="https://example.com/" style="display:inline-block; width:200px; height:60px;
+        overflow:hidden">${PICTURE}</a>
+      <p>The text below the picture</p>
+    </body></html>`,
+    'cropped-picture',
+  )
+  const documentXml = await xml('word/document.xml')
+  assert.deepEqual(outline(documentXml), ['Title', '[pic]', 'The text below the picture'])
+  const [, cx, cy] = documentXml.match(/<wp:extent cx="(\d+)" cy="(\d+)"/)!
+  assert.equal(Math.round((Number(cx) / Number(cy)) * 10) / 10, 3.3)
 })
 
 test('keeps the content of a container in which everything floats', async () => {

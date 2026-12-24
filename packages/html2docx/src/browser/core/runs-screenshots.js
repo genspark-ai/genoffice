@@ -49,6 +49,16 @@
   function runsFromNodes(nodes, baseEl) {
     const runs = [];
     const baseRect = baseEl ? baseEl.getBoundingClientRect() : null;
+    const lastShown = () =>
+      runs.findLast((run) => run.inlineImage || /[^ \u00a0]/.test(run.text));
+    // A large picture and a block do not share a line: a caption in the same
+    // link goes below its picture, a screenshot below the step it belongs to.
+    const breakLine = (node) => {
+      const last = lastShown();
+      if (last && !/\n[ \u00a0]*$/.test(last.text)) {
+        runs.push({ text: '\n', ...runStyleOf(node.parentElement || node) });
+      }
+    };
     function walk(node) {
       if (node.nodeType === Node.TEXT_NODE) {
         // A long run of spaces/nbsp is a column separator (Word-exported HTML
@@ -134,7 +144,14 @@
           return;
         }
       }
-      if (!isVisible(node)) return;
+      if (!isVisible(node)) {
+        // A link or <span> has no box of its own when all of its content floats.
+        if (isBoxlessInline(node)) {
+          for (const child of node.children) if (!isOutOfFlow(child, node)) walk(child);
+        }
+        return;
+      }
+      if (startsLine(node) && (lastShown()?.large || holdsLargePicture(node))) breakLine(node);
       // Preceding content glued to this element in the source (no whitespace
       // text node): a block child renders on its own LINE in the browser
       // (August 16<span class="h3-sub" style="display:block">Arrival…), and
@@ -185,18 +202,44 @@
         }
         return;
       }
-      if (node.tagName === 'SVG' || node.tagName === 'svg' || node.tagName === 'IMG') {
-        const r = node.getBoundingClientRect();
-        if (r.width <= 64 && r.height <= 64) {
+      if (
+        node.tagName === 'SVG' ||
+        node.tagName === 'svg' ||
+        node.tagName === 'IMG' ||
+        node.tagName === 'CANVAS'
+      ) {
+        const missingAlt = missingImageAlt(node);
+        if (missingAlt !== null) {
+          if (!missingAlt) return;
+          const glued = /\S$/.test(runs[runs.length - 1]?.text || '');
+          const next = node.nextSibling;
+          const text = `${glued ? ' ' : ''}${missingAlt}${next && !/^\s/.test(next.textContent) ? ' ' : ''}`;
+          runs.push({ text, ...runStyleOf(node.parentElement || node) });
+          return;
+        }
+        // processChildren lifts a large picture out as a block of its own, but
+        // only a direct child. One inside a link or a <span>, or in a heading,
+        // list item or table cell, gets here and stays in its line.
+        const large = isLargePicture(node);
+        if (!large || (!isOutOfFlow(node, baseEl) && shownBoxOf(node))) {
           const shot = markForScreenshot(node);
+          const link = large ? runStyleOf(node) : {};
           runs.push({
             text: '',
             inlineImage: true,
             shotId: shot.shotId,
             width: shot.width,
             height: shot.height,
+            ...(shot.clip ? { clip: shot.clip } : {}),
+            ...(large ? { large } : {}),
+            ...(link.href ? { href: link.href } : {}),
+            ...(link.anchor ? { anchor: link.anchor } : {}),
           });
           const style = cs(node);
+          if (large && startsLine(node)) {
+            breakLine(node);
+            return;
+          }
           const parentStyle = node.parentElement ? cs(node.parentElement) : null;
           const gapPx = Math.max(
             parseFloat(style.marginRight) || 0,
@@ -366,6 +409,7 @@
       ) {
         runs.push({ text: '\n', ...runStyleOf(node.parentElement || node) });
       }
+      if (startsLine(node) && lastShown()?.large) breakLine(node);
       if (highlightedInline) {
         const rightPad = paddedSpaces(parseFloat(nodeStyle.paddingRight) || 0);
         if (rightPad) runs.push({ text: rightPad, ...runStyleOf(node), preserveWhitespace: true });
@@ -436,6 +480,9 @@
   }
 
   function trimRuns(runs) {
+    // Breaks after a picture at the end would leave an empty line below it.
+    const last = runs.findLastIndex((run) => run.inlineImage || /\S/.test(run.text));
+    if (runs[last]?.large) runs = runs.slice(0, last + 1);
     if (runs.length) {
       if (!runs[0].preserveWhitespace) runs[0].text = runs[0].text.replace(/^\s+/, '');
       if (!runs[runs.length - 1].preserveWhitespace) {
@@ -470,9 +517,9 @@
     return false;
   }
 
-  // Replaced elements (img/svg/canvas) are excluded from inline runs, so a
-  // wrapper holding only an inline <img> must still walk children as blocks
-  // or the image silently disappears.
+  // Replaced elements (img/svg/canvas) are blocks of their own when they are
+  // direct children of a container, so a wrapper holding only an inline <img>
+  // must still walk children as blocks.
   function isReplacedTag(el) {
     const t = el.tagName;
     if (
@@ -497,6 +544,87 @@
       'img, svg, canvas, iframe, video, audio, textarea, select, input:not([type=checkbox]):not([type=radio])',
     )) {
       if (isVisible(d)) return true;
+    }
+    return false;
+  }
+
+  // What stands in for a picture that did not load: its alt text ('' without
+  // one). null when the element itself is the thing to show: it did load, or
+  // the author painted the box it was meant to fill.
+  function missingImageAlt(el) {
+    if (el.tagName !== 'IMG' || (el.complete && el.naturalWidth > 0)) return null;
+    const rect = el.getBoundingClientRect();
+    if (rect.width >= 80 && rect.height >= 60 && (bgHex(el) || paintedBgHex(el))) return null;
+    return (el.getAttribute('alt') || '').trim();
+  }
+
+  const PICTURES = 'img, svg, canvas';
+
+  function isLargePicture(el) {
+    const r = el.getBoundingClientRect();
+    return r.width > 64 || r.height > 64;
+  }
+
+  function holdsLargePicture(el) {
+    const pictures = el.matches(PICTURES) ? [el] : [...el.querySelectorAll(PICTURES)];
+    return pictures.some(
+      (picture) =>
+        isLargePicture(picture) && isVisible(picture) && !isOutOfFlow(picture, el.parentElement),
+    );
+  }
+
+  // The part of a picture that its wrappers show, null when they hide all of
+  // it. overflow: hidden crops thumbnails and round avatars, and a shot of the
+  // whole box would hold the text that is laid out next to them. What a
+  // scrolling wrapper hides is still content.
+  function shownBoxOf(el) {
+    let { left, top, right, bottom } = el.getBoundingClientRect();
+    const crops = (overflow) => overflow === 'hidden' || overflow === 'clip';
+    for (let cur = el.parentElement; cur && cur !== document.body; cur = cur.parentElement) {
+      const s = cs(cur);
+      if (s.display === 'inline' || s.display === 'contents') continue;
+      const box = cur.getBoundingClientRect();
+      if (crops(s.overflowX)) {
+        left = Math.max(left, box.left);
+        right = Math.min(right, box.right);
+      }
+      if (crops(s.overflowY)) {
+        top = Math.max(top, box.top);
+        bottom = Math.min(bottom, box.bottom);
+      }
+    }
+    const shown = {
+      x: Math.max(0, Math.round(left)),
+      y: Math.max(0, Math.round(top)),
+      width: Math.round(right - left),
+      height: Math.round(bottom - top),
+    };
+    return shown.width > 1 && shown.height > 1 ? shown : null;
+  }
+
+  // Shown, but without a size of its own.
+  function isBoxlessInline(el) {
+    const s = cs(el);
+    return (
+      (s.display === 'inline' || s.display === 'contents') &&
+      s.visibility !== 'hidden' &&
+      parseFloat(s.opacity) !== 0
+    );
+  }
+
+  // Laid out on lines of its own. The items of a flex row are blocks as well,
+  // but stand side by side.
+  function startsLine(el) {
+    if (!/^(block|flow-root|flex|grid|table|list-item)$/.test(cs(el).display)) return false;
+    const parent = el.parentElement && cs(el.parentElement);
+    return !(parent && parent.display.endsWith('flex') && parent.flexDirection.startsWith('row'));
+  }
+
+  // Placed by position: absolute/fixed, itself or a wrapper inside `container`.
+  function isOutOfFlow(el, container) {
+    for (let cur = el; cur && cur !== container; cur = cur.parentElement) {
+      const { position } = cs(cur);
+      if (position === 'absolute' || position === 'fixed') return true;
     }
     return false;
   }
@@ -711,6 +839,7 @@
     // photo container stretched by the column) would embed a page-height
     // mostly-empty image and strand a phantom page. Crop the invisible tail;
     // painted elements keep their full box (the paint IS content).
+    let width = Math.round(r.width);
     let height = Math.round(r.height);
     let clip;
     const paintedSelf =
@@ -731,10 +860,17 @@
         };
       }
     }
+    if (el.matches(PICTURES) && !isOutOfFlow(el, document.body)) {
+      const shown = shownBoxOf(el);
+      if (shown && (shown.width < width - 1 || shown.height < height - 1)) {
+        ({ width, height } = shown);
+        clip = shown;
+      }
+    }
     return {
       type: 'image',
       shotId: id,
-      width: Math.round(r.width),
+      width,
       height,
       ...(clip ? { clip } : {}),
       align,

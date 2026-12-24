@@ -116,7 +116,7 @@ While the page loads:
 - it waits for `document.fonts.ready`;
 - then waits for a brief settling period to let layout and fonts finish reflowing.
 
-Inaccessible images are identified as broken during extraction and discarded.
+Inaccessible images are identified as broken during extraction. Their alt text takes their place.
 
 ## 4. Extraction layer: DOM and computed style
 
@@ -146,10 +146,12 @@ Text is not handled crudely by DOM tag alone; instead it is converted into style
 - `text-transform: uppercase`;
 - hyperlinks;
 - line breaks (including author line breaks split by line inside `white-space: pre-wrap/pre-line` text);
-- small inline images;
+- inline images;
 - column positions and tab stops produced by wide spaces.
 
 Consecutive text nodes and inline elements are merged into a single paragraph, so that not every `<span>` produces a separate paragraph.
+
+An image larger than 64 px becomes a block of its own when it is a direct child of its container or alone in its paragraph. Between words, or in a heading, list item, or table cell, it stays in its line, never wider than that line or taller than the page. Images positioned with `absolute` or `fixed` are not part of a line.
 
 ### 4.2 Paragraph styling
 
