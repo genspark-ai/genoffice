@@ -282,6 +282,30 @@
     return out;
   }
 
+  // A float gives its container no height. A container that holds nothing else
+  // (columns without a clearfix, a paragraph with a floated logo) would count
+  // as invisible and be skipped with all of its text. Give it the height that
+  // its floats take up, as a clearfix does.
+  function makeRoomForFloats() {
+    const bottoms = new Map();
+    for (const el of document.body.querySelectorAll('*')) {
+      if (cs(el).cssFloat === 'none' || !isVisible(el)) continue;
+      let box = el.parentElement;
+      while (box !== document.body && ['inline', 'contents'].includes(cs(box).display)) {
+        box = box.parentElement;
+      }
+      const { width, height } = box.getBoundingClientRect();
+      // what overflow: hidden cuts off stays hidden, like a closed accordion
+      if (width <= 1 || height > 1 || cs(box).overflow !== 'visible') continue;
+      const { bottom } = el.getBoundingClientRect();
+      bottoms.set(box, Math.max(bottom, bottoms.get(box) ?? bottom));
+    }
+    for (const [box, bottom] of bottoms) {
+      box.style.minHeight = `${Math.ceil(bottom - box.getBoundingClientRect().top)}px`;
+    }
+  }
+
+  makeRoomForFloats();
   return globalThis.__html2docxPages.build({
     cs,
     docRTL: DOC_RTL,
