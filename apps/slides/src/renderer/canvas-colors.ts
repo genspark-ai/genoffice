@@ -8,6 +8,11 @@ export const CANVAS_COLORS = {
     chip: 'rgba(0,0,0,0.55)',
     label: '#ffffff',
   },
+  /** the outline of the selection handles, and the edge of a white selection frame: dark next
+   * to white reads on any slide */
+  selectionEdge: {
+    stroke: '#232425',
+  },
   /** cells picked inside a table: a grey veil over whatever the cell is filled with */
   cellSelection: {
     fill: 'rgba(60,60,67,0.28)',
