@@ -1790,3 +1790,33 @@ test('crops a picture like its wrapper and leaves positioned art out of the text
   const [, cx, cy] = documentXml.match(/<wp:extent cx="(\d+)" cy="(\d+)"/)!
   assert.equal(Math.round((Number(cx) / Number(cy)) * 10) / 10, 3.3)
 })
+
+test('keeps the content of a container in which everything floats', async () => {
+  const { ir } = await convertHtml(
+    `<!doctype html><html><head><style>
+      .left { float:left; width:48%; }
+      .right { float:right; }
+      .next { clear:both; }
+      .closed { max-height:0; overflow:hidden; }
+    </style></head><body>
+      <div><div><p class="left">Left column</p><p class="right">Right column</p></div></div>
+      <h2 class="next"><span class="left">Engineer</span><span class="right">2024</span></h2>
+      <p class="next"><svg class="right" width="90" height="60"><rect width="90" height="60"/></svg></p>
+      <div class="closed next"><p class="left">Closed accordion</p></div>
+      <p class="next">After</p>
+    </body></html>`,
+    'floats-without-clearfix',
+  )
+  const lines = ir.flatMap((node) => {
+    if (node.type === 'image') return [`[${node.width}x${node.height} ${node.align}]`]
+    const text = (node.runs || []).map((run: { text: string }) => run.text).join('')
+    return text ? [`${node.type}: ${text.replace(/\s+/g, ' ')}`] : []
+  })
+  assert.deepEqual(lines, [
+    'para: Left column',
+    'para: Right column',
+    'heading: Engineer 2024',
+    '[90x60 right]',
+    'para: After',
+  ])
+})

@@ -129,6 +129,8 @@ The `extractIR` function assembled by `extract.ts` is injected into the browser 
 - image loading state;
 - the real coordinates of text nodes.
 
+Elements without height count as invisible. Because floats give their container no height, one in which everything floats (columns without a clearfix) first gets the height of its floats.
+
 The extracted content falls into four categories.
 
 ### 4.1 Text runs
