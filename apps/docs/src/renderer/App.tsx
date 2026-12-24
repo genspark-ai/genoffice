@@ -1052,7 +1052,7 @@ import {
 import { reduceFileSize } from './reduce-file-size'
 import { blocksToPmDoc, pmDocOptions } from './editor/convert'
 import { selectedPictureSources } from './reduce-pictures'
-import { BlockIndex } from './pagination-index'
+import { BlockIndex, flowBottomOf } from './pagination-index'
 import { isPhasedContentPending, waitForFullContent } from './phased-content'
 import { sameSectionInfos } from './pagination-sections'
 import {
@@ -8059,7 +8059,7 @@ export function App() {
         if (!block || !(block.height > 0)) return null
         const last = cuts.length - 1
         const first = Math.min(Math.max(pageOfY(cuts, block.top), 0), last)
-        const end = Math.min(Math.max(pageOfY(cuts, block.top + block.height - 1), first), last)
+        const end = Math.min(Math.max(pageOfY(cuts, flowBottomOf(block) - 1), first), last)
         if (cuts[first].blank || cuts[end].blank) return null
         if (first === end) return factsOf(first)
         return nested || !edge ? null : factsOf(edge === 'top' ? first : end)
