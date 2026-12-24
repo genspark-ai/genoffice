@@ -745,6 +745,7 @@ impl Response {
             SidecarError::InvalidRequest(_) => "invalid_request",
             SidecarError::Io(_) => "io_error",
             SidecarError::Workbook(_) => "workbook_error",
+            SidecarError::Password(_) => "password_required",
             SidecarError::Cancelled => "cancelled",
         };
         Self::failure(request_id, code, error.to_string())

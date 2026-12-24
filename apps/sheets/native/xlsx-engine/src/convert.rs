@@ -40,9 +40,9 @@ struct SheetStyles {
 }
 
 /// What a workbook encrypted with a password of its owner's choosing reports
-/// without it. The app looks for PASSWORD_REQUIRED and asks for the password.
-const OPEN_PASSWORD_MESSAGE: &str =
-    "This workbook is encrypted and needs a password to open. PASSWORD_REQUIRED";
+/// without it. Seen only where nobody asks for the password, as in a merge.
+const OPEN_PASSWORD_MESSAGE: &str = "This workbook is encrypted and needs a password to open. \
+     Save it without the open password and try again.";
 
 pub struct ConvertResult {
     pub sheets: usize,
@@ -196,10 +196,10 @@ pub fn convert_to_xlsx(
     if let Some(mut stream) = encrypted_stream(source) {
         if xls_crypt::unlock(&mut stream) == Unlock::Locked {
             let Some(password) = password else {
-                return Err(SidecarError::Workbook(OPEN_PASSWORD_MESSAGE.into()));
+                return Err(SidecarError::Password(OPEN_PASSWORD_MESSAGE));
             };
             if xls_crypt::unlock_with(&mut stream, password) == Unlock::Locked {
-                return Err(SidecarError::Workbook("The password is incorrect.".into()));
+                return Err(SidecarError::Password("The password is incorrect."));
             }
         }
         let workbook = open_unlocked(&stream).map_err(unreadable)?;
@@ -1380,13 +1380,13 @@ mod tests {
             write_xls(&source, &lock(&plain, scheme, "secret"));
             let target = dir.path().join(format!("{scheme:?}.xlsx"));
             for (password, reason) in [
-                (None, "needs a password to open. PASSWORD_REQUIRED"),
+                (None, "needs a password to open."),
                 (Some("wrong"), "The password is incorrect."),
             ] {
-                let Err(error) = super::convert_to_xlsx(&source, &target, password) else {
-                    panic!("{scheme:?} opened with {password:?}");
+                let result = super::convert_to_xlsx(&source, &target, password);
+                let Err(SidecarError::Password(message)) = result else {
+                    panic!("{scheme:?} with {password:?}: {:?}", result.err());
                 };
-                let message = error.to_string();
                 assert!(message.contains(reason), "{message}");
                 assert!(!target.exists());
             }

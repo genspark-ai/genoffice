@@ -289,7 +289,10 @@ function createConvertDocumentTool(deps: DocToolDeps): McpToolDefinition {
           'absolute output path; default is a new file named after the source in the default save folder',
         ),
       overwrite: z.boolean().optional().describe('allow replacing an existing file; default false'),
-      password: z.string().optional().describe('password when the source is an encrypted PDF'),
+      password: z
+        .string()
+        .optional()
+        .describe('password when the source is an encrypted PDF or .xls'),
       sheet: z
         .string()
         .optional()

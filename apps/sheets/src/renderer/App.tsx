@@ -571,7 +571,12 @@ import {
 } from './csv-export'
 import { effectivePageBreaks, installPageBreakPreview } from './page-break-preview'
 import { mapProtectedRanges } from './protected-ranges'
-import { handleSave as handleSaveImpl, type SaveContext, type SaveOutcome } from './save-actions'
+import {
+  handleSave as handleSaveImpl,
+  stripIpcErrorWrapper,
+  type SaveContext,
+  type SaveOutcome,
+} from './save-actions'
 import {
   applyChartEdit as applyChartEditImpl,
   applyShapeEdit as applyShapeEditImpl,
@@ -6362,7 +6367,10 @@ export function App({
               password,
             )
           } catch (error: unknown) {
-            passwordError = error instanceof Error ? error.message : t('appOpenFailed')
+            const message = stripIpcErrorWrapper(error instanceof Error ? error.message : '')
+            passwordError = message.includes('password is incorrect')
+              ? t('appProtectionWrongPassword')
+              : message || t('appOpenFailed')
           }
         }
         selected = decryptedWorkbook

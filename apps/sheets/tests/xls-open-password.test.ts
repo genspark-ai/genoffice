@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url'
 
 import { expect, it } from 'vitest'
 
-import { XlsxSidecarClient } from '../src/main/xlsx-sidecar-client'
+import { WorkbookPasswordError, XlsxSidecarClient } from '../src/main/xlsx-sidecar-client'
 import { workbookRangeResultSchema } from '../src/shared/desktop-api'
 
 it('converts an .xls with a password to open, given that password', async () => {
@@ -15,9 +15,11 @@ it('converts an .xls with a password to open, given that password', async () => 
   const targetPath = join(directory, 'converted.xlsx')
   const client = new XlsxSidecarClient(sidecarBinaryPath())
   try {
-    await expect(client.convertWorkbook({ path, targetPath })).rejects.toThrow('PASSWORD_REQUIRED')
+    await expect(client.convertWorkbook({ path, targetPath })).rejects.toThrow(
+      WorkbookPasswordError,
+    )
     await expect(client.convertWorkbook({ path, targetPath, password: 'wrong' })).rejects.toThrow(
-      'The password is incorrect',
+      new WorkbookPasswordError('The password is incorrect.'),
     )
     expect(await readdir(directory)).toEqual([])
 

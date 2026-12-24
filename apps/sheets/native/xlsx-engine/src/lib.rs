@@ -89,6 +89,9 @@ pub enum SidecarError {
     InvalidRequest(String),
     Io(String),
     Workbook(String),
+    /// The workbook is encrypted, and the request had no password or a wrong
+    /// one. Kept apart from a failure so the host can ask for it.
+    Password(&'static str),
     /// A cancel that landed after the request was already executing. Kept
     /// apart from a failure so the host can tell an abandoned open from a
     /// workbook it could not read.
@@ -101,6 +104,7 @@ impl std::fmt::Display for SidecarError {
             Self::InvalidRequest(message) | Self::Io(message) | Self::Workbook(message) => {
                 formatter.write_str(message)
             }
+            Self::Password(message) => formatter.write_str(message),
             Self::Cancelled => formatter.write_str("Request was cancelled by the client."),
         }
     }

@@ -6,6 +6,7 @@ export const PASTED_FILE_TTL_MS = 7 * 24 * 60 * 60 * 1000
 const UUID = '[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}'
 const SESSION_SNAPSHOT_NAME = new RegExp(`^${UUID}\\.xlsx$`, 'i')
 const IMPORT_DIRECTORY_NAME = new RegExp(`^${UUID}$`, 'i')
+const PROCESS_DIRECTORY_NAME = new RegExp(`^[0-9]+-${UUID}$`, 'i')
 const OWNED_PASTED_FILE = /^pasted-[0-9]{8}-[0-9]{6}-[0-9]+\.(?:png|jpe?g|gif|webp)$/i
 
 export interface SessionTemporaryResources {
@@ -49,7 +50,12 @@ export async function cleanupImportTempDirectory(
   tempRoot: string,
   importTempDir: string,
 ): Promise<void> {
-  const importRoot = join(tempRoot, 'genoffice-imports')
+  // The copy of a protected workbook lies among the snapshots of its process.
+  const parent = dirname(resolve(importTempDir))
+  const snapshotRoot = join(tempRoot, 'genoffice-sheets-sessions')
+  const importRoot = isDirectOwnedChild(parent, snapshotRoot, PROCESS_DIRECTORY_NAME)
+    ? parent
+    : join(tempRoot, 'genoffice-imports')
   if (!isDirectOwnedChild(importTempDir, importRoot, IMPORT_DIRECTORY_NAME)) return
   await rm(importTempDir, { recursive: true, force: true }).catch(() => undefined)
 }
