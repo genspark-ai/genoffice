@@ -104,6 +104,8 @@ pub enum Command {
     ConvertWorkbook {
         path: PathBuf,
         target_path: PathBuf,
+        /// The password to open an .xls, for one that has it.
+        password: Option<String>,
     },
     #[serde(rename_all = "camelCase")]
     SaveArchive {
@@ -644,14 +646,18 @@ pub fn handle_request(
             cancelled.insert(target_request_id);
             to_json_value(serde_json::json!({ "cancelled": true }))
         }
-        Command::ConvertWorkbook { path, target_path } => {
-            crate::convert::convert_to_xlsx(&path, &target_path).and_then(|result| {
+        Command::ConvertWorkbook {
+            path,
+            target_path,
+            password,
+        } => crate::convert::convert_to_xlsx(&path, &target_path, password.as_deref()).and_then(
+            |result| {
                 to_json_value(serde_json::json!({
                     "sheets": result.sheets,
                     "cells": result.cells,
                 }))
-            })
-        }
+            },
+        ),
         Command::ArchiveManifest { path } => archive_manifest(&path)
             .and_then(|entries| to_json_value(serde_json::json!({ "entries": entries }))),
         Command::ReadEntries {

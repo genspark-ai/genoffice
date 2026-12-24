@@ -3,8 +3,8 @@
 //!
 //! Excel encrypts a workbook that is only protected (structure, sheets, or a
 //! write reservation) with a fixed password of its own, so the file opens
-//! without asking anyone for one. Such a stream is decrypted here; a stream
-//! encrypted with a password someone chose stays locked.
+//! without asking anyone for one. A stream encrypted with a password someone
+//! chose stays locked until that password is given.
 
 /// The password Excel uses when the user gave none.
 pub(crate) const DEFAULT_PASSWORD: &str = "VelvetSweatshop";

@@ -3284,6 +3284,7 @@ export function registerSheetsIpc(): void {
         event.sender,
         dialogParent(event),
         {
+          password,
           import: {
             onProgress: reportProgress,
             signal: importController.signal,
@@ -3294,6 +3295,9 @@ export function registerSheetsIpc(): void {
       // The user stopped the import: nothing opens, and it is not a failure
       // to report. The renderer already knows it asked for this.
       if (pendingImports.wasCancelled(importController)) return null
+      if (password === undefined && isPasswordRequired(error)) {
+        return { passwordRequired: true as const, path }
+      }
       throw error
     } finally {
       // the import is over (done, failed or cancelled): the bar must not
@@ -3329,8 +3333,7 @@ export function registerSheetsIpc(): void {
       })
     } catch (error) {
       await discardPreparedOpen(prepared)
-      const message = error instanceof Error ? error.message : String(error)
-      if (message.includes('PASSWORD_REQUIRED') && password === undefined) {
+      if (password === undefined && isPasswordRequired(error)) {
         return { passwordRequired: true as const, path }
       }
       throw error
@@ -5354,6 +5357,10 @@ async function getSessionSnapshotDirectory(): Promise<string> {
   return sessionSnapshotDirectoryPromise
 }
 
+function isPasswordRequired(error: unknown): boolean {
+  return error instanceof Error && error.message.includes('PASSWORD_REQUIRED')
+}
+
 /** Header sniff only: an encrypted workbook is a CFB container, a plain one a zip. */
 async function isCfbWorkbookFile(path: string): Promise<boolean> {
   const handle = await open(path, 'r')
@@ -5437,7 +5444,6 @@ async function openWorkbookSession(
   // not double their footprint at open.
   const sourceBytes = (await isCfbWorkbookFile(path)) ? await readFile(path) : undefined
   const encryptedBytes = sourceBytes && isEncryptedOoxml(sourceBytes) ? sourceBytes : undefined
-  const encrypted = encryptedBytes !== undefined
   if (encryptedBytes && password === undefined) {
     throw new Error('This workbook is password-protected. PASSWORD_REQUIRED')
   }
@@ -5473,7 +5479,8 @@ async function openWorkbookSession(
       sha256: digest,
       sheetNames: new Map(opened.sheets.map((sheet) => [sheet.id, sheet.name])),
       automaticRecoveryDisabled: !allowsAutomaticWorkbookRecovery(opened.sheets),
-      ...(encrypted ? { password: password! } : {}),
+      // also for an imported .xls: its .xlsx copy is not encrypted, but a save is
+      ...(password === undefined ? {} : { password }),
       ...(suggestSaveAs === undefined ? {} : { suggestSaveAs }),
       ...(csvImport ? { csvImport } : {}),
       ...(csvSourcePath === undefined ? {} : { csvSourcePath }),
@@ -5500,7 +5507,7 @@ async function openWorkbookSession(
       ...(calcSettings?.fullCalcOnLoad ? { fullCalcOnLoad: true } : {}),
       readOnly: false,
       needsSaveAs: suggestSaveAs !== undefined,
-      passwordProtected: encrypted,
+      passwordProtected: password !== undefined,
       ...(unsavedNew ? { unsavedNew: true } : {}),
       ...(csvSourcePath === undefined ? {} : { csvPath: csvSourcePath }),
       ...(emptyCsv ? { emptyCsv: true } : {}),
@@ -5600,6 +5607,8 @@ async function prepareWorkbookForOpen(
   parent?: BrowserWindow | undefined,
   options?: {
     skipRecoveryPrompt?: boolean
+    /** the password to open an .xls, for one that has it */
+    password?: string | undefined
     /** progress and cancellation for a delimited import */
     import?: {
       readonly onProgress?: (progress: CsvImportProgress) => void
@@ -5718,7 +5727,7 @@ async function prepareWorkbookForOpen(
           `${tm('errTooLarge', { mb: MAX_LEGACY_IMPORT_BYTES / 1024 / 1024 })} (${(legacyStat.size / 1024 / 1024).toFixed(1)} MB)`,
         )
       }
-      await client.convertWorkbook({ path, targetPath: openPath })
+      await client.convertWorkbook({ path, targetPath: openPath, password: options?.password })
     }
   } catch (error) {
     await cleanupImportTempDirectory(app.getPath('temp'), directory)

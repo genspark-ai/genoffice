@@ -291,9 +291,13 @@ export async function workbookSummary(path: string): Promise<WorkbookSummary> {
 export async function convertLegacyWorkbook(
   path: string,
   targetPath: string,
+  password?: string,
 ): Promise<{ sheets: number; cells: number }> {
   return withSidecar(async (client) => {
-    return (await client.convertWorkbook({ path, targetPath })) as { sheets: number; cells: number }
+    return (await client.convertWorkbook({ path, targetPath, password })) as {
+      sheets: number
+      cells: number
+    }
   })
 }
 

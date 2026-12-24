@@ -128,7 +128,12 @@ export class XlsxSidecarClient {
     return this.request({ command: 'read_media', ...input })
   }
 
-  async convertWorkbook(input: { path: string; targetPath: string }): Promise<unknown> {
+  async convertWorkbook(input: {
+    path: string
+    targetPath: string
+    /** the password to open an .xls, for one that has it */
+    password?: string | undefined
+  }): Promise<unknown> {
     return this.request({ command: 'convert_workbook', ...input }, ARCHIVE_TIMEOUT_MS)
   }
 
