@@ -1114,6 +1114,8 @@ export function App() {
       )
       const prevOuter = outerBox
       outerBox = { w: el.offsetWidth, h: el.offsetHeight }
+      const outerResized =
+        prevOuter != null && (outerBox.w !== prevOuter.w || outerBox.h !== prevOuter.h)
       const z = fitZoom(slideLiveRef.current)
       const lf = lastFitRef.current
       const inFitMode = lf != null && Math.abs(zoomLiveRef.current - lf) <= 0.001
@@ -1121,9 +1123,13 @@ export function App() {
         // The overflow test uses the uncapped ratio: on large windows a manual
         // zoom above the 1.5 fit cap can still fit and must not be wiped
         if (zoomLiveRef.current <= rawFit(slideLiveRef.current) + 0.001) return
-        const outerResized =
-          prevOuter != null && (outerBox.w !== prevOuter.w || outerBox.h !== prevOuter.h)
         if (!outerResized) return
+      } else if (!outerResized) {
+        // Fit mode: re-fit only on a real container (border-box) resize. Scrollbar
+        // appearance/disappearance changes the client box without touching the border
+        // box; re-fitting on those ping-pongs zoom → canvas size → overflow → scrollbar
+        // (visible as the whole canvas breathing during an element resize).
+        return
       }
       lastFitRef.current = z
       setZoom(z)

@@ -41,6 +41,7 @@ import {
   tableLocalPointFromStage,
 } from './table-hit'
 import { CANVAS_COLORS } from './canvas-colors'
+import { canFoldGesture } from './resize-gesture'
 import { textMirrorsBack } from '../shared/text-flip'
 import { MotionPathDraw } from './MotionPathDraw'
 import { MotionPathHandles } from './MotionPathHandles'
@@ -2334,11 +2335,30 @@ function NodeView({
   // screenshot automation (fidelity-compare) hides the hint to match print output; the
   // event-backed store re-renders even when no slide switch follows (single-slide decks)
   const hidePhPrompts = useSyncExternalStore(subscribeHidePhPrompts, getHidePhPrompts)
-  const { box } = node
+  /** Mid-gesture drawn box for fold gestures (single unflipped selection): the folded
+   * size at gesture rate, so frame/hit/content follow the hand instead of the ≤50ms
+   * preview clock. Multi-selection/flip gestures never set it — they behave as before. */
+  const [gestureBox, setGestureBox] = useState<{
+    x: number
+    y: number
+    w: number
+    h: number
+  } | null>(null)
+  const { box: modelBox } = node
+  /** The box the node renders with. In a fold gesture (single unflipped selection) it is the
+   * folded size at gesture rate; otherwise the model box, as before. */
+  const box = gestureBox ? { ...modelBox, ...gestureBox } : modelBox
   const groupRef = useRef<Konva.Group>(null)
   /** Most recently rendered model width/height (preview responses update it; during a gesture, scale is always relative to it) */
   const boxRef = useRef({ w: box.w, h: box.h })
+  /** Fold-gesture working size: the boxRef size folded forward per event, so
+   * `t.width/height` always receives the absolute folded size (not a delta) */
+  const wRef = useRef(box.w)
+  const hRef = useRef(box.h)
   const transformingRef = useRef(false)
+  /** true only when this gesture folds the Transformer's scale into the box per event
+   * (single unflipped selection, where the live preview re-lays the content out) */
+  const foldingRef = useRef(false)
   const lastPreviewRef = useRef(0)
   const previewSentRef = useRef(false)
   /** Model box at transformstart: live preview rewrites `box` mid-gesture, a cancel needs the original */
@@ -2370,6 +2390,15 @@ function NodeView({
   useLayoutEffect(() => {
     const g = groupRef.current
     if (g && dragPosRef.current && g.isDragging()) g.position(dragPosRef.current)
+  })
+  // fold-gesture working size follows the rendered box whenever no gesture is live,
+  // so transformstart always folds from the current model size (node switch, undo,
+  // preview commits — a plain useRef(box.w) would go stale on all of them)
+  useLayoutEffect(() => {
+    if (!transformingRef.current) {
+      wRef.current = box.w
+      hRef.current = box.h
+    }
   })
   useEffect(() => () => dupKeyCleanupRef.current?.(), [])
 
@@ -2409,9 +2438,17 @@ function NodeView({
     const g = groupRef.current
     const prev = boxRef.current
     if (g && transformingRef.current && (prev.w !== box.w || prev.h !== box.h)) {
-      if (box.w > 0) g.scaleX(g.scaleX() * (prev.w / box.w))
-      if (box.h > 0) g.scaleY(g.scaleY() * (prev.h / box.h))
-      if (gesturePosRef.current) g.position(gesturePosRef.current)
+      if (foldingRef.current) {
+        // fold gesture: the preview's box IS the folded request — adopt it as-is
+        // (the scale is already ±1; a rebased scale would shrink the drawn box)
+        wRef.current = box.w
+        hRef.current = box.h
+        if (gesturePosRef.current) g.position(gesturePosRef.current)
+      } else {
+        if (box.w > 0) g.scaleX(g.scaleX() * (prev.w / box.w))
+        if (box.h > 0) g.scaleY(g.scaleY() * (prev.h / box.h))
+        if (gesturePosRef.current) g.position(gesturePosRef.current)
+      }
     }
     boxRef.current = { w: box.w, h: box.h }
   })
@@ -2672,6 +2709,11 @@ function NodeView({
       dragPosRef.current = null
       setDupDrag(false)
       onDragGuides([])
+      // belt-and-suspenders: a transform flag left set (abnormal exit paths) would freeze the
+      // refs-sync effect above and break the next gesture's fold baseline
+      transformingRef.current = false
+      foldingRef.current = false
+      setGestureBox(null)
       if (gestureCancelRef?.current) {
         e.target.position({ x: box.x + box.w / 2, y: box.y + box.h / 2 })
         return
@@ -2707,10 +2749,12 @@ function NodeView({
     },
     onTransformStart: () => {
       transformingRef.current = true
+      foldingRef.current = canFoldGesture(livePreview, box.flipH, box.flipV)
       lastPreviewRef.current = 0
       previewSentRef.current = false
       startBoxRef.current = box
       gesturePosRef.current = null
+      if (foldingRef.current) setGestureBox({ x: box.x, y: box.y, w: box.w, h: box.h })
     },
     onTransform: (e: Konva.KonvaEventObject<Event>) => {
       // Track the live position first: the preview re-render below re-applies controlled
@@ -2724,6 +2768,31 @@ function NodeView({
       const sx = Math.abs(t.scaleX())
       const sy = Math.abs(t.scaleY())
       if (Math.abs(sx - 1) < 1e-3 && Math.abs(sy - 1) < 1e-3) return // Pure rotation / not scaled
+      if (foldingRef.current) {
+        // Fold the Transformer's scale into the box at once and reset the node
+        // scale (Konva's recommended pattern for text nodes): glyphs keep their
+        // true shape for the whole gesture — a scale left sitting on the group
+        // stretches every text run until the preview's rebased render lands
+        // (observed as the "bounce", stronger the faster the drag). The box
+        // center (Konva position with the center pivot) is invariant under the
+        // fold, and the Transformer has already adjusted the position for the
+        // anchored edge, so x/y stay untouched.
+        wRef.current *= sx
+        hRef.current *= sy
+        t.width(wRef.current)
+        t.height(hRef.current)
+        t.scaleX(t.scaleX() < 0 ? -1 : 1)
+        t.scaleY(t.scaleY() < 0 ? -1 : 1)
+        gesturePosRef.current = { x: t.x(), y: t.y() }
+        // synchronous per-event render: the drawn frame/hit/content follow the
+        // hand at gesture rate; text re-layout still arrives via the throttled preview
+        setGestureBox({
+          x: t.x() - wRef.current / 2,
+          y: t.y() - hRef.current / 2,
+          w: wRef.current,
+          h: hRef.current,
+        })
+      }
       const now = performance.now()
       if (now - lastPreviewRef.current < PREVIEW_THROTTLE_MS) return
       lastPreviewRef.current = now
@@ -2742,6 +2811,8 @@ function NodeView({
     },
     onTransformEnd: (e: Konva.KonvaEventObject<Event>) => {
       transformingRef.current = false
+      foldingRef.current = false
+      setGestureBox(null)
       gesturePosRef.current = null
       const t = e.target
       if (gestureCancelRef?.current) {
@@ -2756,15 +2827,19 @@ function NodeView({
       }
       const sx = Math.abs(t.scaleX())
       const sy = Math.abs(t.scaleY())
+      // commit size: in a fold gesture the box was folded per event (scale is ±1)
+      // and the folded size lives in wRef/hRef; otherwise box × live scale, as before
+      const cw = foldingRef.current ? wRef.current : box.w * sx
+      const ch = foldingRef.current ? hRef.current : box.h * sy
       onTransform(
         node.sourceId,
         {
           // The offset point stays the drawn box's center at any scale, so the model's
           // unrotated top-left is always position − half of the NEW size
-          x: t.x() - (box.w * sx) / 2,
-          y: t.y() - (box.h * sy) / 2,
-          w: box.w * sx,
-          h: box.h * sy,
+          x: t.x() - cw / 2,
+          y: t.y() - ch / 2,
+          w: cw,
+          h: ch,
           rotationDeg: t.rotation(),
         },
         undefined,
