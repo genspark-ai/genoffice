@@ -397,6 +397,7 @@ import {
 } from './data-tools-actions'
 import { installTsvClipboardFix } from './clipboard-tsv'
 import { installFilteredCopyHook } from './filtered-copy'
+import { installRuleMoves } from './rule-moves'
 import { installSortFormulaRefs } from './sort-formula-refs'
 import { installPinyinSortCompare } from './sort-pinyin-compare'
 import { installFilterRangeOutlineSuppression } from './filter-range-outline'
@@ -2727,6 +2728,8 @@ export function App({
     const filteredCopyDisposable = installFilteredCopyHook(runtime)
     // A sort that cuts a shared formula group keeps the rest of the group (sort-formula-refs.ts).
     const sortFormulaRefsDisposable = installSortFormulaRefs(runtime)
+    // Conditional formats and validation keep up with inserted rows (rule-moves.ts).
+    const ruleMovesDisposable = installRuleMoves(runtime)
     // CJK text sorts by pinyin instead of code point in the built-in sort comparator.
     const pinyinSortCompareDisposable = installPinyinSortCompare(runtime)
     const cellImageClearDisposable = installCellImageClear(runtime, {
@@ -3221,6 +3224,7 @@ export function App({
               order?: Record<number, number>
               name?: string
               sheet?: { id?: string; name?: string }
+              movedInFile?: boolean
             }
           | undefined
         if (params?.unitId !== `file-${state.file.sha256}`) return
@@ -3495,6 +3499,8 @@ export function App({
           setPendingEdits(journalSize(state.editJournal))
           return
         }
+        // The save moves these rules in the file by itself (rule-moves.ts).
+        if (params.movedInFile) return
         if (CF_MUTATIONS.has(event.id)) {
           recordCfChange(state.editJournal, params.subUnitId)
           setPendingEdits(journalSize(state.editJournal))
@@ -4493,6 +4499,7 @@ export function App({
       dateTextDisposable.dispose()
       filteredCopyDisposable.dispose()
       sortFormulaRefsDisposable.dispose()
+      ruleMovesDisposable.dispose()
       pinyinSortCompareDisposable.dispose()
       cellImageClearDisposable.dispose()
       tsvClipboardDisposable.dispose()
