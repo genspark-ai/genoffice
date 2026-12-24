@@ -1256,6 +1256,7 @@ export function resolveNoteBands(
       offset: offsets[i],
       height: band.heightPx,
       ...(band.lines ? { lines: band.lines } : {}),
+      ...(band.cut ? { cut: band.cut } : {}),
     }))
   }
 }

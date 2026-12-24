@@ -34,7 +34,7 @@ function parsedWith(opts: {
 describe('docStyleCss --hf-default-fs', () => {
   it('emits the strip default size when the document default is below 10.5pt', () => {
     const css = docStyleCss(parsedWith({ ddSizeHalfPoints: 16 }))
-    expect(css).toContain('.page-wrap, .doc-page, .pv-page { --hf-default-fs:8pt }')
+    expect(css).toContain('.page-wrap, .note-measure, .doc-page, .pv-page { --hf-default-fs:8pt }')
   })
 
   it('prefers Normal over docDefaults', () => {

@@ -160,7 +160,7 @@ async function printedAreas(page: Page, sheets: number) {
   await expect(page.locator('.pv-page')).toHaveCount(sheets, { timeout: 30_000 })
   const out = await page.evaluate(() =>
     Array.from(document.querySelectorAll('.pv-page')).map((sheet) =>
-      Array.from(sheet.querySelectorAll('.pv-footnotes .pv-footnote > sup')).map(
+      Array.from(sheet.querySelectorAll('.pv-footnotes .pv-footnote sup')).map(
         (sup) => sup.textContent ?? '',
       ),
     ),

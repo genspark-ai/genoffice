@@ -103,7 +103,7 @@ describe('hyphenation outside the body editor', () => {
     const note = noteRow('international')
     expect(note.classList.contains(STATIC_HYPH_CLASS)).toBe(true)
     expect(note.querySelectorAll('.doc-shy')).toHaveLength(3)
-    expect(note.textContent).toBe('1international')
+    expect(note.textContent).toBe('1 international')
   })
 
   it('cuts markup built elsewhere in place and takes the cuts out again', () => {

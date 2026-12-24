@@ -142,6 +142,9 @@ const CELL_BLOCK = '.doc-table :is(td, th, .cell-clip, .cell-vert) > '
 const CELL_FIRST = ':nth-child(1 of :not(.doc-cell-boxes))'
 const CELL_LAST = ':nth-last-child(1 of :not(.doc-cell-boxes))'
 
+/** what draws document text: the canvas, the preview sheets, the hidden row that measures notes */
+const DOC_ROOTS = '.page-wrap, .note-measure, .doc-page, .pv-page'
+
 /**
  * CSS for the document theme (Design ▸ Themes / Fonts / Colors). Kept separate from
  * docStyleCss so the page reflects a theme pick immediately instead of only after
@@ -165,10 +168,8 @@ export function docThemeCss(
       `.doc-page, .pv-page, .page-wrap > .page-hf { font-family:${cssFontFamily(fonts.minor)} }`,
     )
     // .page-wrap too: header/footer areas are .doc-page siblings inside it
-    rules.push(
-      `.page-wrap, .doc-page, .pv-page { --doc-latin-chain:${docLatinChainCss(fonts.minor)} }`,
-    )
-    rules.push(`.page-wrap, .doc-page, .pv-page { ${docLatinBoxCss(fonts.minor).join(';')} }`)
+    rules.push(`${DOC_ROOTS} { --doc-latin-chain:${docLatinChainCss(fonts.minor)} }`)
+    rules.push(`${DOC_ROOTS} { ${docLatinBoxCss(fonts.minor).join(';')} }`)
   }
   // No blanket heading rule: Word gives a heading the theme major face only
   // through an asciiTheme/hAnsiTheme reference in its style chain, which
@@ -540,7 +541,7 @@ export function docStyleCss(parsed: ParsedDocFull, live?: { typedGrid?: boolean 
     kernsIn(docKernHalf, docSizeHalf, docFace, docOtf, normal?.bold, normal?.italic) === true
   // styles.css defaults document text to font-kerning:none (Word kerns only under w:kern)
   if (docKerns) {
-    rules.push('.page-wrap, .doc-page, .pv-page { font-kerning:normal }')
+    rules.push(`${DOC_ROOTS} { font-kerning:normal }`)
   }
   // settings.xml w:autoHyphenation: Word breaks words at line ends document-wide,
   // except paragraphs opted out via w:suppressAutoHyphens (pPrDefault/Normal decide
@@ -583,9 +584,7 @@ export function docStyleCss(parsed: ParsedDocFull, live?: { typedGrid?: boolean 
   // the .doc-autospace-pad margins); .page-wrap/.pv-page reach the hf strips
   // and preview clones outside .doc-page
   if (docAutospaceOff(parsed)) {
-    rules.push(
-      '.page-wrap, .doc-page, .pv-page { text-autospace:no-autospace; --doc-autospace-pad:0 }',
-    )
+    rules.push(`${DOC_ROOTS} { text-autospace:no-autospace; --doc-autospace-pad:0 }`)
   }
   {
     const decls: string[] = []
@@ -662,23 +661,21 @@ export function docStyleCss(parsed: ParsedDocFull, live?: { typedGrid?: boolean 
     decls.push(`--doc-grid-strut-tail:${baseFamily}`)
     // inherited ascii chain for eastAsia-only runs (cssEaOnlyFontFamily);
     // .page-wrap too: header/footer areas are .doc-page siblings inside it
-    rules.push(
-      `.page-wrap, .doc-page, .pv-page { --doc-latin-chain:${docLatinChainCss(baseLatin)} }`,
-    )
-    rules.push(`.page-wrap, .doc-page, .pv-page { ${docLatinBoxCss(baseLatin).join(';')} }`)
+    rules.push(`${DOC_ROOTS} { --doc-latin-chain:${docLatinChainCss(baseLatin)} }`)
+    rules.push(`${DOC_ROOTS} { ${docLatinBoxCss(baseLatin).join(';')} }`)
     // no size anywhere (HWP exports): Word's built-in default is 10pt, not the editor's 11pt
     const sizeHalf = normal?.sizeHalfPoints ?? dd?.sizeHalfPoints ?? 20
     if (sizeHalf) {
       decls.push(`font-size:${sizeHalf / 2}pt`)
       // rule runs without w:sz size their line by this; .page-wrap too — the
       // first-page header/footer strips are .doc-page siblings
-      rules.push(`.page-wrap, .doc-page, .pv-page { --doc-base-fs:${sizeHalf / 2}pt }`)
+      rules.push(`${DOC_ROOTS} { --doc-base-fs:${sizeHalf / 2}pt }`)
       // Header/footer strips (.page-hf) resolve their default run size through
       // this var: Word's Header/Footer styles are based on Normal, so runs
       // without their own w:sz take the document default (a 12pt default wraps
       // a long header line one line earlier than the old 10.5pt guess).
       // .page-wrap too — the canvas strips are .doc-page siblings.
-      rules.push(`.page-wrap, .doc-page, .pv-page { --hf-default-fs:${sizeHalf / 2}pt }`)
+      rules.push(`${DOC_ROOTS} { --hf-default-fs:${sizeHalf / 2}pt }`)
     }
     const color = normal?.color ?? dd?.color
     // auto = the paper ink the page already uses
