@@ -503,6 +503,7 @@ export {
   type TrackedChangeRecord,
   liveTextOfDeletedBlock,
 } from './revision-xml'
+export { patchParagraphText } from './paragraph-text-patch'
 export { findReplaceStoryXml, type StoryFindReplaceResult } from './story-find-replace'
 export {
   resolveParagraphProps,

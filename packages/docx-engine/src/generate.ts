@@ -2813,6 +2813,8 @@ function commentRangeEndsXml(held: { commentStarts?: string[]; commentEnds?: str
  * paragraph properties pass through byte-identical instead of being rebuilt.
  */
 export function generateParagraphXml(block: GeneratedBlock, ctx: GenerateContext): string {
+  if (block.rawParagraph)
+    return `${block.rawParagraph.open}${block.rawPPr ?? ''}${block.rawParagraph.content}</w:p>`
   const { starts: crossStarts, ends: crossEnds } = commentRangeEndsXml(block)
   const marks = bookmarksXml(
     ctx,

@@ -413,6 +413,21 @@ export const nextFreeRelId = (relsXml: string): string => {
 
 export type ParsedDocFull = ParsedDoc & { extras: ParseExtras }
 
+/** run properties of the comment reference marks, by comment id: the model does not hold them */
+function commentReferenceRPr(documentXml: string): Map<string, string> {
+  const marks =
+    /(<w:rPr>(?:(?!<\/?w:rPr>)[\s\S])*<\/w:rPr>)\s*<w:commentReference\s[^>]*?w:id="([^"]*)"/g
+  return new Map([...documentXml.matchAll(marks)].map((m) => [m[2]!, m[1]!]))
+}
+
+function restoreCommentReferenceStyles(xml: string, rPrById: ReadonlyMap<string, string>): string {
+  if (rPrById.size === 0) return xml
+  return xml.replace(
+    /<w:r>(<w:commentReference w:id="([^"]*)"\/>)/g,
+    (_, mark: string, id: string) => `<w:r>${rPrById.get(id) ?? ''}${mark}`,
+  )
+}
+
 /** the original body block a save block came from, when it has one */
 function saveBlockDocxIndex(fb: SaveBlock): number | undefined {
   if (fb.kind === 'original') return fb.docxIndex
@@ -1184,6 +1199,8 @@ export async function saveDocx(
       options.revisionIdFloor,
     ),
   }
+
+  const commentRefRPr = commentReferenceRPr(documentXml)
 
   const newMedia: Array<{ path: string; base64: string }> = []
   const usedExtensions = new Set<string>()
@@ -2338,7 +2355,7 @@ export async function saveDocx(
       if (unwrapSlicesByIndex.size > 0) xml = stripUnwrappedShell(xml, fb.docxIndex)
     } else if (fb.kind === 'generated') {
       if (fb.docxIndex !== undefined) fbDocxIndex = fb.docxIndex
-      xml = generateParagraphXml(fb.block, genCtx)
+      xml = restoreCommentReferenceStyles(generateParagraphXml(fb.block, genCtx), commentRefRPr)
       const span = fb.docxIndex !== undefined ? permSpan.get(fb.docxIndex) : undefined
       const sourceEl = span ? elements[fb.docxIndex!] : undefined
       if (span && sourceEl?.name === 'w:p') {

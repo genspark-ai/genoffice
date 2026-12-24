@@ -362,7 +362,7 @@ const emuToPx = (emu: number): number => Math.round((emu / EMU_PER_PX) * 100) / 
 const BREAK_CHAR: Record<string, string> = { page: '\f', column: '\v' }
 
 /** a w:br that clears floats (Word's Text Wrapping break) travels as \u001e */
-function breakCharOf(attrs: Record<string, string | undefined>): string {
+export function breakCharOf(attrs: Record<string, string | undefined>): string {
   if (attrs['w:clear']) return '\u001e'
   return BREAK_CHAR[attrs['w:type'] ?? ''] ?? '\n'
 }
@@ -5717,7 +5717,7 @@ function extractRuns(
 /** Word probe (2026-09-03): a literal newline inside w:t renders as one space
  *  (never a line break); without xml:space="preserve" in scope Word also drops
  *  the element's leading/trailing whitespace and shows a literal tab as a space */
-function wtText(raw: string, preserve: boolean): string {
+export function wtText(raw: string, preserve: boolean): string {
   const text = raw.replace(/\r\n?|\n/g, ' ')
   return preserve ? text : text.replace(/^[ \t]+|[ \t]+$/g, '').replace(/\t/g, ' ')
 }
