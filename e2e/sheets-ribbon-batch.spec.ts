@@ -9,6 +9,12 @@ import { launchShell, closeAndSaveVideo, waitForPageWithUrl, screenshotPath } fr
 /// A narrow window folds ribbon groups into one button (Excel's ribbon
 /// scaling); open the control's group first when it is folded away.
 async function reveal(sheets: Page, control: Locator): Promise<Locator> {
+  // The groups fold in the frame after a tab switch. Asked before that, a
+  // control that is about to be folded away still counts as visible.
+  await control.waitFor({ state: 'attached' })
+  await sheets.evaluate(
+    () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+  )
   if (await control.isVisible()) return control
   await sheets.locator('.ribbon-group', { has: control }).locator('.ribbon-group-fold').click()
   return control
