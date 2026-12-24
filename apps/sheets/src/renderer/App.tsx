@@ -389,6 +389,7 @@ import {
 import { installTsvClipboardFix } from './clipboard-tsv'
 import { installFilteredCopyHook } from './filtered-copy'
 import { installSortFormulaRefs } from './sort-formula-refs'
+import { installPinyinSortCompare } from './sort-pinyin-compare'
 import { installFilterRangeOutlineSuppression } from './filter-range-outline'
 import { createSheetTabActions } from './sheet-tab-actions'
 import { installVeryHiddenSheetGuard } from './very-hidden-sheets'
@@ -2600,6 +2601,8 @@ export function App({
     const filteredCopyDisposable = installFilteredCopyHook(runtime)
     // A sort that cuts a shared formula group keeps the rest of the group (sort-formula-refs.ts).
     const sortFormulaRefsDisposable = installSortFormulaRefs(runtime)
+    // Chinese text sorts by pinyin instead of code point in the built-in sort comparator.
+    const pinyinSortCompareDisposable = installPinyinSortCompare(runtime)
     const cellImageClearDisposable = installCellImageClear(runtime, {
       state: () => lazyWorkbookRef.current,
       changed: (state) => {
@@ -4329,6 +4332,7 @@ export function App({
       dateTextDisposable.dispose()
       filteredCopyDisposable.dispose()
       sortFormulaRefsDisposable.dispose()
+      pinyinSortCompareDisposable.dispose()
       cellImageClearDisposable.dispose()
       tsvClipboardDisposable.dispose()
       formulaViewDisposable.dispose()

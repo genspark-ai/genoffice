@@ -1,4 +1,5 @@
 import { columnIndex, formatAddress, parseRange } from './cell-address'
+import { compareSortTextAsc } from './text-compare'
 import type { CellScalar, CellState } from './workbook.types'
 
 /**
@@ -48,7 +49,7 @@ function compareScalars(a: CellScalar, b: CellScalar): number {
     return 0
   }
   if (typeof a === 'boolean' && typeof b === 'boolean') return Number(a) - Number(b)
-  return String(a).localeCompare(String(b), undefined, { numeric: true, sensitivity: 'base' })
+  return compareSortTextAsc(String(a), String(b))
 }
 
 /// Stable data-row order for a sort: returns source-row indexes in their
