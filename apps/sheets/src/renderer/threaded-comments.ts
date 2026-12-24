@@ -8,7 +8,7 @@
 import { personIdFor } from '@genoffice/xlsx-gateway/gateway/xlsx-threaded-comments'
 
 import type { WorkbookFile } from '../shared/desktop-api'
-import type { StructuralJournalOp } from './edit-journal'
+import { whenUndone, type StructuralJournalOp } from './edit-journal'
 
 export interface ThreadReply {
   readonly id: string
@@ -283,15 +283,24 @@ export class ThreadStore {
     const sheet = this.threads.get(sheetId)
     if (!sheet || sheet.size === 0) return
     const shifted = new Map<string, CellThread>()
+    const removed: CellThread[] = []
     let changed = false
     for (const thread of sheet.values()) {
       const next = shiftThread(thread, op)
       if (next === null) {
         changed = true
+        removed.push(thread)
         continue
       }
       if (next !== thread) changed = true
       shifted.set(cellKey(next.row, next.column), next)
+    }
+    if (removed.length > 0) {
+      whenUndone(op, () => {
+        for (const thread of removed)
+          this.sheet(sheetId).set(cellKey(thread.row, thread.column), thread)
+        this.bump(sheetId)
+      })
     }
     if (!changed) return
     this.threads.set(sheetId, shifted)
