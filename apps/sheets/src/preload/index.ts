@@ -3760,11 +3760,10 @@ function parseSaveResult(input: unknown): WorkbookSaveResult {
   ) {
     throw new Error('Invalid workbook save response.')
   }
-  return {
-    canceled: false,
-    file: parseWorkbookFile(input.file),
-    touchedEntries: input.touchedEntries as string[],
-  }
+  const touchedEntries = input.touchedEntries as string[]
+  // a background save that left the session open answers without a workbook
+  if (input.sessionKept === true) return { canceled: false, sessionKept: true, touchedEntries }
+  return { canceled: false, file: parseWorkbookFile(input.file), touchedEntries }
 }
 
 function parseMediaRequest(input: WorkbookMediaRequest): WorkbookMediaRequest {

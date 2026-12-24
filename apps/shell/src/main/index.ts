@@ -260,6 +260,7 @@ import {
   installSheetsMenu,
   markSheetsShuttingDown,
   resolveSheetsSessionPath,
+  discardSheetsRecovery,
   markSheetsUnsavedNew,
   markSheetsUntitledPath,
   pendingUnsavedNewRecoveries,
@@ -5038,10 +5039,14 @@ function createShellWindow(): void {
       pendingRestoreRelease?.flush()
       // the close guard has already settled every unsaved tab, so the tabs left are the session
       if (restoreLastSessionEnabled(readAppSettings(APP_SETTINGS_PATH()))) {
+        // A new spreadsheet is in the import root until its first save. That file goes
+        // with the tab, and the next launch offers the recovery copy instead.
+        const importRoot = join(app.getPath('temp'), 'genoffice-imports')
+        const leftOut = [...excludedFolderPaths(), importRoot]
         try {
           writeAppSettings(APP_SETTINGS_PATH(), {
             [LAST_SESSION_DOCUMENTS_KEY]: [...new Set(manager.openFilePaths())].filter(
-              (p) => !isUnderExcludedFolder(p, excludedFolderPaths()),
+              (p) => !isUnderExcludedFolder(p, leftOut),
             ),
           })
         } catch (err) {
@@ -8331,6 +8336,7 @@ app.whenReady().then(async () => {
       sheets: mcpSheetsControl,
       slides: mcpSlidesControl,
       slidesDiscard: discardSlidesRecovery,
+      sheetsDiscard: discardSheetsRecovery,
       markdown: {
         read: markdownReadText,
         save: markdownSaveToPath,

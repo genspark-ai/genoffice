@@ -6428,7 +6428,8 @@ export function App({
           newPassword,
         )
         const file: WorkbookFile = { ...current.file, ...result }
-        lazyWorkbookRef.current = { ...current, file }
+        // not in a new state object: that would end a load that is still running
+        current.file = file
         setWorkbookFile(file)
         setMessage(t('appWorkbookPasswordChanged'))
         return null

@@ -6,6 +6,7 @@ import {
   workbookCreateDocumentRequestSchema,
   workbookFileSchema,
   workbookRangeResultSchema,
+  workbookSaveResultSchema,
   type DesktopApi,
 } from '../src/shared/desktop-api'
 
@@ -152,6 +153,51 @@ describe('preload whitelist names every sidecar wire field', () => {
     // The preload fills in defaults of a sheet, so compare all but these.
     const sheets = expect.any(Array)
     expect(await exposed.desktopApi?.selectWorkbook()).toEqual({ ...file, sheets })
+  })
+  it('hands on the answer to an AutoSave that left the workbook open', async () => {
+    await import('../src/preload/index')
+    const kept = {
+      canceled: false,
+      sessionKept: true,
+      touchedEntries: ['xl/worksheets/sheet1.xml'],
+    }
+    expect(workbookSaveResultSchema.parse(kept)).toEqual(kept)
+    invoke.mockResolvedValueOnce(kept)
+    const lists = [
+      'edits',
+      'structuralOps',
+      'chartEdits',
+      'visualEdits',
+      'visualAdditions',
+      'tableAdditions',
+      'pivotAdditions',
+      'sheetOps',
+      'sheetOrder',
+      'filterStates',
+      'hyperlinkEdits',
+      'cfStates',
+      'dvStates',
+      'pageSetupStates',
+      'noteStates',
+      'pivotCacheRefreshPaths',
+      'pivotRefreshUpdates',
+      'sheetProtections',
+      'sparklineAdditions',
+      'formulaValues',
+      'protectedRangeStates',
+    ]
+    const request = {
+      ...Object.fromEntries(lists.map((name) => [name, []])),
+      sessionId: '5d4f6f7a-1c2b-4e3d-9a8f-0b1c2d3e4f5a',
+      mode: 'save-as',
+      definedNamesState: null,
+      themeState: null,
+      workbookProtectionState: null,
+      redactionStates: null,
+      slicerState: null,
+      externalLinkOps: null,
+    }
+    expect(await exposed.desktopApi?.saveWorkbookEdits(request as never)).toEqual(kept)
   })
   it('accepts every create-document type the main process takes', () => {
     const { options } = workbookCreateDocumentRequestSchema.shape.type

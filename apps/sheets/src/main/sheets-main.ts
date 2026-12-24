@@ -1881,6 +1881,10 @@ interface SessionInfo {
   /// import the first Save is a Save As, but AutoSave and the recovery copy
   /// keep running (keyed on suggestSaveAs), and a quiet save writes in place.
   readonly unsavedNew?: boolean
+  /// The backing file of an unsaved new workbook holds work: an AutoSave wrote
+  /// it, or a crash copy was restored. The journal is empty then, but closing
+  /// the tab still discards that work.
+  readonly unsavedWork?: boolean
   /// The converted copy came from a CSV: the Save As dialog explains that
   /// formatting requires .xlsx (CSV keeps values only).
   readonly csvImport?: boolean
@@ -2457,6 +2461,18 @@ function retargetUnsavedNewRecovery(from: string, to: string): boolean {
   }
 }
 
+/** the recovery copy is what a crash restores from, so it tracks the bytes a quiet save wrote */
+async function copyToNewWorkbookRecovery(session: SessionInfo, savedPath: string): Promise<void> {
+  if (session.suggestSaveAs === undefined) return
+  try {
+    await mkdir(recoveryDir(), { recursive: true })
+    await copyFile(savedPath, recoveryPathFor(session.suggestSaveAs))
+    rememberUnsavedNewRecovery(session.suggestSaveAs)
+  } catch (error) {
+    console.warn('[sheets] recovery copy of an unsaved new workbook failed:', error)
+  }
+}
+
 function pendingUnsavedNewRecoveryFor(suggestSaveAs: string): string | null {
   const copy = recoveryPathFor(suggestSaveAs)
   return readUnsavedNewIndex().includes(suggestSaveAs) && existsSync(copy) ? copy : null
@@ -2968,16 +2984,26 @@ const trackedEditSenders = new Set<number>()
  */
 export function sheetsPendingEditCount(webContentsId: number): number {
   const pending = pendingEditCounts.get(webContentsId) ?? 0
-  return pending > 0 ? pending : recoverableNewWorkbooks(webContentsId).length
+  return pending > 0 ? pending : newWorkbooksWithWork(webContentsId).length
 }
 
-/** The tab's unsaved new workbooks that have a recovery copy, by the name it is kept under. */
-function recoverableNewWorkbooks(webContentsId: number): string[] {
+/** The tab's unsaved new workbooks that hold work outside the journal, by their would-be path. */
+function newWorkbooksWithWork(webContentsId: number): string[] {
   return [...(sheetsTabs.get(webContentsId)?.sessions.values() ?? [])].flatMap((s) =>
-    s.unsavedNew && s.suggestSaveAs !== undefined && pendingUnsavedNewRecoveryFor(s.suggestSaveAs)
+    s.unsavedNew &&
+    s.suggestSaveAs !== undefined &&
+    (s.unsavedWork || pendingUnsavedNewRecoveryFor(s.suggestSaveAs))
       ? [s.suggestSaveAs]
       : [],
   )
+}
+
+/**
+ * The work of a new workbook is given up (Don't Save, or an agent's discard):
+ * drop its recovery copy, or the next launch opens the workbook and offers it.
+ */
+export function discardSheetsRecovery(contents: WebContents): void {
+  newWorkbooksWithWork(contents.id).forEach(forgetUnsavedNewRecovery)
 }
 
 /**
@@ -3044,8 +3070,7 @@ export async function requestSheetsClose(
       : await dialog.showMessageBox(options)
   if (response === 2) return false
   if (response === 1) {
-    // otherwise the next launch opens the discarded workbook and offers it again
-    recoverableNewWorkbooks(contents.id).forEach(forgetUnsavedNewRecovery)
+    discardSheetsRecovery(contents)
     return true
   }
   // The window went away (or a quit started) while the prompt was up: don't save
@@ -3291,6 +3316,7 @@ export function registerSheetsIpc(): void {
         restoreTarget: prepared.restoreTarget,
         emptySource: prepared.emptySource,
         unsavedNew: prepared.unsavedNew,
+        unsavedWork: prepared.unsavedWork,
         password,
         progressive: true,
       })
@@ -4209,7 +4235,7 @@ export function registerSheetsIpc(): void {
       request.mode === 'save' &&
       request.quiet === true &&
       targetPath === session.path &&
-      session.suggestSaveAs === undefined &&
+      (session.suggestSaveAs === undefined || session.unsavedNew === true) &&
       session.csvSourcePath === undefined &&
       session.restoreTarget === undefined &&
       session.password === undefined
@@ -4219,9 +4245,14 @@ export function registerSheetsIpc(): void {
     if (keptSha !== undefined) {
       // a tab closed meanwhile has released the session: nothing to refresh
       if (entry.sessions.get(request.sessionId) === session) {
-        entry.sessions.set(request.sessionId, { ...session, sha256: keptSha })
+        entry.sessions.set(request.sessionId, {
+          ...session,
+          sha256: keptSha,
+          ...(session.unsavedNew ? { unsavedWork: true } : {}),
+        })
+        if (session.unsavedNew) await copyToNewWorkbookRecovery(session, targetPath)
       }
-      clearWorkbookRecovery(targetPath)
+      if (!session.unsavedNew) clearWorkbookRecovery(targetPath)
       return {
         canceled: false,
         sessionKept: true as const,
@@ -4254,6 +4285,7 @@ export function registerSheetsIpc(): void {
               suggestSaveAs: session.suggestSaveAs,
               importTempDir: session.importTempDir,
               unsavedNew: true,
+              unsavedWork: true,
             }
           : {}),
       ...(session.password === undefined ? {} : { password: session.password }),
@@ -4261,16 +4293,9 @@ export function registerSheetsIpc(): void {
     // the swap retargets the tab: a Save As renames the file the picker
     // matches links against
     entry.currentPath = (csvInPlace ? session.csvSourcePath : undefined) ?? targetPath
-    if (quietUnsavedNew && session.suggestSaveAs !== undefined) {
-      // the temp path must not reach the title or recents; the recovery copy
-      // is what a crash restores from, so it tracks the saved bytes
-      try {
-        await mkdir(recoveryDir(), { recursive: true })
-        await copyFile(targetPath, recoveryPathFor(session.suggestSaveAs))
-        rememberUnsavedNewRecovery(session.suggestSaveAs)
-      } catch (error) {
-        console.warn('[sheets] recovery copy of an unsaved new workbook failed:', error)
-      }
+    if (quietUnsavedNew) {
+      // the temp path must not reach the title or recents
+      await copyToNewWorkbookRecovery(session, targetPath)
       return { canceled: false, file, touchedEntries: mutation.touchedEntries }
     }
     // Notify shell (if running) so it can update the tab title and record the
@@ -5382,6 +5407,7 @@ async function openWorkbookSession(
     restoreTarget?: string | undefined
     emptySource?: boolean | undefined
     unsavedNew?: boolean | undefined
+    unsavedWork?: boolean | undefined
     password?: string | undefined
     progressive?: boolean | undefined
   },
@@ -5395,6 +5421,7 @@ async function openWorkbookSession(
     restoreTarget,
     emptySource,
     unsavedNew,
+    unsavedWork,
     password,
     progressive,
   } = options ?? {}
@@ -5449,6 +5476,7 @@ async function openWorkbookSession(
       ...(restoreTargetSha === undefined ? {} : { restoreTargetSha }),
       ...(emptySource ? { emptySource } : {}),
       ...(unsavedNew ? { unsavedNew } : {}),
+      ...(unsavedWork ? { unsavedWork } : {}),
     })
     unsavedNewWorkbooks.delete(path)
     return workbookFileSchema.parse({
@@ -5581,6 +5609,7 @@ async function prepareWorkbookForOpen(
   restoreTarget?: string
   emptySource?: boolean
   unsavedNew?: boolean
+  unsavedWork?: boolean
 } | null> {
   // A shell-created "New spreadsheet" opens from a temp directory and has no
   // user-visible file yet: Save As produces it, and closing unsaved discards
@@ -5611,6 +5640,7 @@ async function prepareWorkbookForOpen(
           await discardPreparedOpen({ openPath: path, importTempDir: unsavedNew.tempDir })
           throw error
         }
+        return { openPath: path, ...base, unsavedWork: true }
       } else if (choice === 'discard') forgetUnsavedNewRecovery(unsavedNew.suggestSaveAs)
     }
     return { openPath: path, ...base }
