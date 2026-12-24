@@ -502,51 +502,14 @@ test.describe('html editor', () => {
       await expect(frame.locator('p.note')).toHaveText('Beta')
       await expect(undoBtn).toBeDisabled()
 
-      // Delete inside the frame removes the element; the frame reloads without it
-      // the host acts on a key from the frame once it holds the selection: a key sent
-      // before the click has come back from the host is dropped
-      // what the host heard from the frame, for a failure: on Linux runners the click is
-      // now and then never taken as a selection
-      const loads: string[] = []
-      editorPage.on('framenavigated', (f) => {
-        if (f !== editorPage.mainFrame())
-          loads.push(`${Date.now() % 100000}ms ${f.url().slice(0, 60)}`)
-      })
-      await editorPage.evaluate(() => {
-        const heard: string[] = []
-        ;(window as unknown as { __heard: string[] }).__heard = heard
-        window.addEventListener('message', (e) => {
-          const d = e.data as {
-            type?: string
-            version?: number
-            element?: { sid?: unknown }
-          } | null
-          if (d && typeof d.type === 'string' && d.type.startsWith('gx:') && d.type !== 'gx:rect')
-            heard.push(
-              `${Math.round(performance.now())}ms ${d.type} v${d.version}${d.element ? ` sid ${String(d.element.sid)}` : ''}`,
-            )
-        })
-      })
-      await frame.locator('p.note').click()
-      await expect(editorPage.locator('.hx-float'))
-        .toBeVisible()
-        .catch(async (err: Error) => {
-          const heard = await editorPage.evaluate(() => ({
-            heard: (window as unknown as { __heard: string[] }).__heard,
-            now: Math.round(performance.now()),
-            focused: document.hasFocus(),
-            bars: [...document.querySelectorAll('.status-bar')].map((el) => el.textContent),
-          }))
-          const inFrame = await frame.locator('body').evaluate((b) => ({
-            focused: b.ownerDocument.hasFocus(),
-            marked: [...b.querySelectorAll('*')].filter((el) =>
-              [...el.attributes].some((a) => a.name.startsWith('data-gx')),
-            ).length,
-            html: b.innerHTML.slice(0, 200),
-          }))
-          err.message += `\nframe loads ${JSON.stringify(loads)}; host ${JSON.stringify(heard)}; frame ${JSON.stringify(inFrame)}`
-          throw err
-        })
+      // Delete inside the frame removes the element; the frame reloads without it.
+      // The host drops a key from the frame until it holds the selection. Right after
+      // the frame has loaded, a click on it can still go to the page around it, so
+      // click until the element is selected.
+      await expect(async () => {
+        await frame.locator('p.note').click()
+        await expect(editorPage.locator('.hx-float')).toBeVisible({ timeout: 2_000 })
+      }).toPass({ timeout: 15_000 })
       await frame.locator('body').press('Delete')
       await expect(frame.locator('p.note')).toHaveCount(0)
       await expect(undoBtn).toBeEnabled()
