@@ -783,7 +783,7 @@ export function App({
   const visualInstallTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const sparklineDisposablesRef = useRef<{ dispose(): void }[]>([])
   const sparklineTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const visualViewportKeyRef = useRef('')
+  const sparklineViewportKeyRef = useRef('')
   const demoVisualDisposablesRef = useRef<{ dispose(): void }[]>([])
   const demoVisualInstallTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const [prompt, setPrompt] = useState('')
@@ -1255,6 +1255,20 @@ export function App({
     }
   }
 
+  function requestVisualInstall(): void {
+    const runtime = univerRef.current
+    if (!runtime) return
+    queueVisualInstall(
+      runtime,
+      lazyWorkbookRef,
+      visualDisposablesRef,
+      visualInstallTimerRef,
+      chartEditRef,
+      chartVectorRef,
+      shapeEditRef,
+    )
+  }
+
   function pageLayoutContext(): PageLayoutContext {
     return {
       univerRef,
@@ -1262,19 +1276,7 @@ export function App({
       setMessage,
       setPendingEdits,
       refreshPageBreakPreview,
-      requestVisualInstall: () => {
-        const runtime = univerRef.current
-        if (!runtime) return
-        queueVisualInstall(
-          runtime,
-          lazyWorkbookRef,
-          visualDisposablesRef,
-          visualInstallTimerRef,
-          chartEditRef,
-          chartVectorRef,
-          shapeEditRef,
-        )
-      },
+      requestVisualInstall,
       runOps: runUiOps,
     }
   }
@@ -2851,28 +2853,23 @@ export function App({
             ? { row: eventStart.sheetViewStartRow, column: eventStart.sheetViewStartColumn }
             : undefined,
         )
+        // Sheet drawings are mounted for the whole sheet. Univer already moves
+        // them on scroll. Reinstalling them here resets measured SVG text to
+        // its default size for a frame and makes bar labels and gutters jump.
+        // Sparklines still need fresh values as lazy cells come into view.
         let visible: ReturnType<typeof worksheet.getVisibleRange>
         try {
           visible = worksheet.getVisibleRange()
         } catch {
           // The lazy loader falls back to the top-left viewport while Univer
-          // replaces its scroll controller; visual installation can wait.
+          // replaces its scroll controller; the sparkline refresh can wait.
           return
         }
         const viewportKey = visible
           ? `${worksheet.getSheetId()}:${visible.startRow}:${visible.endRow}:${visible.startColumn}:${visible.endColumn}`
           : worksheet.getSheetId()
-        if (visualViewportKeyRef.current === viewportKey) return
-        visualViewportKeyRef.current = viewportKey
-        queueVisualInstall(
-          runtime,
-          lazyWorkbookRef,
-          visualDisposablesRef,
-          visualInstallTimerRef,
-          chartEditRef,
-          chartVectorRef,
-          shapeEditRef,
-        )
+        if (sparklineViewportKeyRef.current === viewportKey) return
+        sparklineViewportKeyRef.current = viewportKey
         queueSparklineInstall(runtime, lazyWorkbookRef, sparklineDisposablesRef, sparklineTimerRef)
       },
     )
@@ -2929,19 +2926,15 @@ export function App({
         // zoom is per-sheet state; echo the new sheet's level
         setZoomPercent(percentFromRatio(activeSheet.getZoom()))
         refreshSelectionFormatRef.current()
-        visualViewportKeyRef.current = ''
-        if (!lazyWorkbookRef.current) {
+        sparklineViewportKeyRef.current = ''
+        if (!state) {
           queueDemoVisualInstall(runtime)
+        } else if (state.installedVisualSheetId !== sheetId) {
+          // Background loads restore focus via ActiveSheetChanged even when
+          // the same sheet's drawings are still mounted. Edits and explicit
+          // layout changes schedule their own installs.
+          requestVisualInstall()
         }
-        queueVisualInstall(
-          runtime,
-          lazyWorkbookRef,
-          visualDisposablesRef,
-          visualInstallTimerRef,
-          chartEditRef,
-          chartVectorRef,
-          shapeEditRef,
-        )
         queueSparklineInstall(runtime, lazyWorkbookRef, sparklineDisposablesRef, sparklineTimerRef)
       },
     )
@@ -3047,6 +3040,8 @@ export function App({
         const rowColumn = ROW_COLUMN_MUTATIONS[event.id]
         const merge = MERGE_MUTATIONS[event.id]
         const axisAttr = AXIS_ATTR_MUTATIONS[event.id]
+        const autoHeight = event.id === 'sheet.mutation.set-worksheet-row-auto-height'
+        const filter = FILTER_MUTATIONS.has(event.id)
         if (
           event.id !== SET_RANGE_VALUES_MUTATION &&
           event.id !== SET_NUMFMT_MUTATION &&
@@ -3054,9 +3049,10 @@ export function App({
           !rowColumn &&
           !merge &&
           !axisAttr &&
+          !autoHeight &&
           !SHEET_LIFECYCLE_MUTATIONS.has(event.id) &&
           event.id !== REORDER_RANGE_MUTATION &&
-          !FILTER_MUTATIONS.has(event.id) &&
+          !filter &&
           !CF_MUTATIONS.has(event.id) &&
           !DV_MUTATIONS.has(event.id) &&
           !DEFINED_NAME_MUTATIONS.has(event.id) &&
@@ -3239,6 +3235,17 @@ export function App({
           return
         }
         if (!params.subUnitId) return
+        // Univer moves floats on scroll, but their pixel spans are measured
+        // at install time. Inserts and deletes already refresh after shifting
+        // the anchors in the structural edit handler below.
+        if (
+          (axisAttr || autoHeight || filter) &&
+          visualDisposablesRef.current.length > 0 &&
+          runtime.univerAPI.getActiveWorkbook()?.getActiveSheet()?.getSheetId() === params.subUnitId
+        ) {
+          requestVisualInstall()
+        }
+        if (autoHeight) return // Derived layout, never a journal entry.
         if (axisAttr) {
           const attrParams = event.params as {
             ranges?: IRange[]
@@ -3335,7 +3342,7 @@ export function App({
           setPendingEdits(journalSize(state.editJournal))
           return
         }
-        if (FILTER_MUTATIONS.has(event.id)) {
+        if (filter) {
           recordFilterChange(state.editJournal, params.subUnitId)
           if (
             event.id === 'sheet.mutation.set-filter-range' &&
@@ -3891,6 +3898,8 @@ export function App({
                   worksheet &&
                   workbook.getActiveSheet()?.getSheetId() === subUnitId
                 ) {
+                  // Streamed filters update the visibility mask outside the journal.
+                  if (visualDisposablesRef.current.length > 0) requestVisualInstall()
                   const range = filterModelFor(runtime, worksheet)?.getRange()
                   const anchor = getScrollAnchor(workbook, worksheet)
                   const column = anchor?.column ?? 0
@@ -4426,7 +4435,7 @@ export function App({
       if (selectionAskSettleRaf !== null) cancelAnimationFrame(selectionAskSettleRaf)
       if (visualInstallTimerRef.current) clearTimeout(visualInstallTimerRef.current)
       disposeVisuals(visualDisposablesRef.current)
-      visualViewportKeyRef.current = ''
+      sparklineViewportKeyRef.current = ''
       const lazyState = lazyWorkbookRef.current
       lazyWorkbookRef.current = null
       clearLazyState(lazyState)

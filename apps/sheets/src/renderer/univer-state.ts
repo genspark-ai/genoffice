@@ -58,6 +58,8 @@ export interface LazyWorkbookState {
   /// Replaced when progressive counts arrive or a recovered sidecar session
   /// takes over. Range requests read the current sessionId from here.
   file: WorkbookFile
+  /// Sheet owning the currently mounted floating drawings.
+  installedVisualSheetId?: string
   readonly generation: number
   readonly loadedRanges: Map<string, IRange>
   /// Sheets duplicated this session from a streaming source: Univer's copy

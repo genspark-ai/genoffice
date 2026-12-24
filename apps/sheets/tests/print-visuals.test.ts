@@ -96,7 +96,11 @@ describe('snapshotPrintVisuals', () => {
       getRowHeight: () => 20,
       getColumnWidth: () => 100,
       getRange: () => ({}),
-      getSheet: () => ({ getConfig: () => ({}) }),
+      getSheet: () => ({
+        getConfig: () => ({}),
+        getRowVisible: () => true,
+        getColVisible: () => true,
+      }),
       addFloatDomToRange: () => null,
     }
     const runtime = {
