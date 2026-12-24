@@ -3186,6 +3186,8 @@ export function registerSheetsIpc(): void {
     event: IpcMainInvokeEvent,
     explicitPath?: string,
     password?: string,
+    /// The open workbook again, after the engine crashed: its edits stay.
+    reopening = false,
   ) => {
     const entry = sessionFor(event)
     let path = explicitPath ?? queuedWorkbookPaths.get(event.sender.id) ?? forcedWorkbookPath
@@ -3199,6 +3201,11 @@ export function registerSheetsIpc(): void {
       })
       if (selection.canceled || !selection.filePaths[0]) return null
       path = selection.filePaths[0]
+    }
+    // The workbook replaces the open one, so ask about unsaved edits first. A
+    // call with a password is the second one for the same file.
+    if (!reopening && password === undefined) {
+      if (!(await requestSheetsClose(event.sender, dialogParent(event)))) return null
     }
     // Password first, recovery prompt second: the prompt's Restore/Discard
     // choice is consumed by prepareWorkbookForOpen, so asking for the
@@ -3387,7 +3394,7 @@ export function registerSheetsIpc(): void {
     // a crash re-open reopens THIS view's own workbook — the path was issued
     // by main at open time; anything else is an arbitrary open attempt
     if (!priorSession) throw new Error('Workbook is not open in this view.')
-    return openSelectedWorkbook(event, validated, priorSession?.password)
+    return openSelectedWorkbook(event, validated, priorSession?.password, true)
   })
 
   // Merge sources: same open pipeline as selectWorkbook, but multi-select,
