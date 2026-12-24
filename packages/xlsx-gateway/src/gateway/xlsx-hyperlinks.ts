@@ -2,7 +2,7 @@
 /// External targets live as TargetMode="External" relationships referenced by
 /// r:id; internal anchors use the `location` attribute and need no rel.
 
-import { escapeRegExp, nextFreeRelationshipId } from './xlsx-sheets'
+import { escapeRegExp, nextFreeRelationshipId, RELATIONSHIP_ID } from './xlsx-sheets'
 
 export { ensureRelationshipNamespace } from './xlsx-namespace'
 
@@ -30,7 +30,156 @@ const EMPTY_RELS =
   '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
   '</Relationships>'
 
+/// Below this, searching the XML per edit is cheaper than indexing it.
+const MIN_INDEXED_EDITS = 4
+
 export function applyHyperlinkEdits(
+  worksheetXml: string,
+  relsXml: string | null,
+  edits: readonly HyperlinkEdit[],
+): HyperlinkPatch {
+  const indexed =
+    edits.length < MIN_INDEXED_EDITS ? null : applyIndexedEdits(worksheetXml, relsXml, edits)
+  return indexed ?? applyRescanningEdits(worksheetXml, relsXml, edits)
+}
+
+/// Reads both parts once and edits their hyperlink / Relationship tags in
+/// place. Null when a part is too irregular for that to be exact.
+function applyIndexedEdits(
+  worksheetXml: string,
+  relsXml: string | null,
+  edits: readonly HyperlinkEdit[],
+): HyperlinkPatch | null {
+  const oldRels = relsXml ?? EMPTY_RELS
+  const links = splitAtTags(worksheetXml, 'hyperlink', '</hyperlinks>')
+  const rels = splitAtTags(oldRels, 'Relationship', '</Relationships>')
+  if (links === null || rels === null || !oldRels.includes('</Relationships>')) return null
+  // Such a location reads as the start of an r:id attribute.
+  if (edits.some((edit) => edit.target?.startsWith('#') && edit.target.endsWith('r:id='))) {
+    return null
+  }
+
+  // Tag positions by cell / relationship id, in document order. New tags are
+  // pushed past the original pieces and spliced in at the end.
+  const linksByRef = new Map<string, number[]>()
+  const relsById = new Map<string, number[]>()
+  const relUses = new Map<string, number>()
+  const takenIds = new Map<string, number>()
+  let lowestFree = 1
+  let relsChanged = false
+
+  const indexLink = (tag: string, position: number): void => {
+    const relId = linkRelId(tag)
+    if (relId !== undefined) addCount(relUses, relId, 1)
+    if (!tag.endsWith('/>')) return
+    for (const match of tag.matchAll(/\bref="(?=([A-Z]+\d+)")/g)) {
+      addPosition(linksByRef, match[1]!, position)
+    }
+  }
+  const indexRel = (tag: string, position: number): void => {
+    if (!tag.endsWith('/>')) return
+    for (const match of tag.matchAll(/\bId=["'](?=([\w-]+)["'])/g)) {
+      addPosition(relsById, match[1]!, position)
+    }
+  }
+  for (let position = 1; position < links.length; position += 2) {
+    const tag = links[position]!
+    // An r:id that runs past its tag, or one relsById cannot look up.
+    if (/\br:id="[^"]*$/.test(tag) || /[^\w-]/.test(linkRelId(tag) ?? '')) return null
+    indexLink(tag, position)
+  }
+  for (let position = 1; position < rels.length; position += 2) indexRel(rels[position]!, position)
+  for (const match of oldRels.matchAll(RELATIONSHIP_ID)) addCount(takenIds, `rId${match[2]}`, 1)
+
+  const dropRel = (relId: string): void => {
+    const tag = takeFirst(rels, relsById.get(relId))
+    if (tag === undefined) return
+    relsChanged = true
+    for (const match of tag.matchAll(RELATIONSHIP_ID)) {
+      addCount(takenIds, `rId${match[2]}`, -1)
+      lowestFree = Math.max(1, Math.min(lowestFree, Number(match[2])))
+    }
+  }
+  const allocateRel = (target: string): string => {
+    while (takenIds.get(`rId${lowestFree}`)) lowestFree += 1
+    const relId = `rId${lowestFree}`
+    const tag = relationshipElement(relId, target)
+    for (const match of tag.matchAll(RELATIONSHIP_ID)) addCount(takenIds, `rId${match[2]}`, 1)
+    indexRel(tag, rels.push(tag) - 1)
+    relsChanged = true
+    return relId
+  }
+
+  const linkPieces = links.length
+  const relPieces = rels.length
+  for (const edit of edits) {
+    const ref = toA1(edit.row, edit.column)
+    const removed = takeFirst(links, linksByRef.get(ref))
+    const relId = removed === undefined ? undefined : linkRelId(removed)
+    if (relId !== undefined && addCount(relUses, relId, -1) === 0) dropRel(relId)
+    if (edit.target === null) continue
+    const tag = hyperlinkElement(ref, edit.target, allocateRel)
+    indexLink(tag, links.push(tag) - 1)
+  }
+
+  let xml = links.slice(0, linkPieces).join('')
+  if (links.length > linkPieces) {
+    xml = insertHyperlinkElement(xml, links.slice(linkPieces).join(''))
+  }
+  const newRels = rels.slice(relPieces).join('')
+  return {
+    worksheetXml: dropEmptySection(xml),
+    relsXml: relsChanged
+      ? rels
+          .slice(0, relPieces)
+          .join('')
+          .replace('</Relationships>', () => `${newRels}</Relationships>`)
+      : relsXml,
+    relsChanged,
+  }
+}
+
+/// Splits so that odd pieces are the `<name …>` tags. Null when a tag follows
+/// the first `close` (new tags go there, so order would be lost) or when
+/// removing a tag could join the text around it into another one.
+function splitAtTags(xml: string, name: string, close: string): string[] | null {
+  const tail = xml.slice(Math.max(0, xml.indexOf(close)))
+  if (new RegExp(`<${name}\\b`).test(tail)) return null
+  const pieces = xml.split(new RegExp(`(<${name}\\b[^>]*>)`))
+  const separable = pieces.every((piece, position) => {
+    if (position % 2 === 1) return !piece.includes('<', 1)
+    const before = piece.trimEnd()
+    return position === pieces.length - 1 || before === '' || before.endsWith('>')
+  })
+  return separable ? pieces : null
+}
+
+function linkRelId(tag: string): string | undefined {
+  return /\br:id="([^"]+)"/.exec(tag)?.[1]
+}
+
+function addPosition(index: Map<string, number[]>, key: string, position: number): void {
+  const positions = index.get(key)
+  if (positions) positions.push(position)
+  else index.set(key, [position])
+}
+
+function addCount(counts: Map<string, number>, key: string, change: number): number {
+  const count = (counts.get(key) ?? 0) + change
+  counts.set(key, count)
+  return count
+}
+
+function takeFirst(pieces: string[], positions: readonly number[] = []): string | undefined {
+  const position = positions.find((candidate) => pieces[candidate] !== '')
+  if (position === undefined) return undefined
+  const tag = pieces[position]
+  pieces[position] = ''
+  return tag
+}
+
+/// For a few edits or irregular parts: every edit searches the whole XML.
+function applyRescanningEdits(
   worksheetXml: string,
   relsXml: string | null,
   edits: readonly HyperlinkEdit[],
@@ -65,9 +214,7 @@ export function applyHyperlinkEdits(
       relsChanged = true
     }
     const relId = nextFreeRelationshipId(rels)
-    const element =
-      `<Relationship Id="${relId}" Type="${HYPERLINK_REL_TYPE}" ` +
-      `Target="${escapeXmlAttribute(target)}" TargetMode="External"/>`
+    const element = relationshipElement(relId, target)
     const close = rels.replace('</Relationships>', () => `${element}</Relationships>`)
     if (close !== rels) {
       rels = close
@@ -88,23 +235,38 @@ export function applyHyperlinkEdits(
     const ref = toA1(edit.row, edit.column)
     const existingPattern = new RegExp(`<hyperlink\\b[^>]*?\\bref="${ref}"[^>]*/>`)
     const existing = existingPattern.exec(xml)?.[0]
-    const existingRelId =
-      existing === undefined ? undefined : /\br:id="([^"]+)"/.exec(existing)?.[1]
+    const existingRelId = existing === undefined ? undefined : linkRelId(existing)
     if (existing !== undefined) {
       xml = xml.replace(existingPattern, '')
     }
     if (existingRelId !== undefined) dropUnusedRel(existingRelId)
     if (edit.target === null) continue
 
-    const element = edit.target.startsWith('#')
-      ? `<hyperlink ref="${ref}" location="${escapeXmlAttribute(edit.target.slice(1))}"/>`
-      : `<hyperlink ref="${ref}" r:id="${allocateRel(edit.target)}"/>`
-    xml = insertHyperlinkElement(xml, element)
+    xml = insertHyperlinkElement(xml, hyperlinkElement(ref, edit.target, allocateRel))
   }
+  return { worksheetXml: dropEmptySection(xml), relsXml: rels, relsChanged }
+}
 
-  // An emptied section must go — Excel repairs `<hyperlinks/>` with no children.
-  xml = xml.replace(/<hyperlinks>\s*<\/hyperlinks>/, '')
-  return { worksheetXml: xml, relsXml: rels, relsChanged }
+function hyperlinkElement(
+  ref: string,
+  target: string,
+  allocateRel: (target: string) => string,
+): string {
+  return target.startsWith('#')
+    ? `<hyperlink ref="${ref}" location="${escapeXmlAttribute(target.slice(1))}"/>`
+    : `<hyperlink ref="${ref}" r:id="${allocateRel(target)}"/>`
+}
+
+function relationshipElement(relId: string, target: string): string {
+  return (
+    `<Relationship Id="${relId}" Type="${HYPERLINK_REL_TYPE}" ` +
+    `Target="${escapeXmlAttribute(target)}" TargetMode="External"/>`
+  )
+}
+
+/// An emptied section must go — Excel repairs `<hyperlinks/>` with no children.
+function dropEmptySection(xml: string): string {
+  return xml.replace(/<hyperlinks>\s*<\/hyperlinks>/, '')
 }
 
 function insertHyperlinkElement(xml: string, element: string): string {
