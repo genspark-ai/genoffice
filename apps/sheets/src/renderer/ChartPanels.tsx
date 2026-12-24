@@ -22,6 +22,7 @@ import {
   type ChartVectorRead,
 } from './WorkbookVisuals'
 import { useModalDialog } from './modal-dialog'
+import { PanelGlyph } from './panel-glyphs'
 
 const LEGEND_OPTIONS: readonly (readonly [string, StringKey])[] = [
   ['right', 'appLegendRight'],
@@ -170,7 +171,7 @@ export function ChartFormatPane({
       <header>
         <span>{t('appFormatHeader', { target: elementLabel(t, element, chart) })}</span>
         <button data-tip={t('appClose')} aria-label={t('appClose')} onClick={onClose}>
-          ✕
+          <PanelGlyph name="close" />
         </button>
       </header>
       {(element?.kind === 'series' || element?.kind === 'point') && (
@@ -626,7 +627,7 @@ export function SelectDataDialog({
                           setRows((previous) => previous.filter((_, at) => at !== index))
                         }
                       >
-                        ✕
+                        <PanelGlyph name="delete" />
                       </button>
                     </span>
                   </div>

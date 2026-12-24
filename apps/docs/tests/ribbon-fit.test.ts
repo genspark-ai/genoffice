@@ -49,28 +49,4 @@ describe('fitSteps', () => {
     ]
     expect(names(els)).toEqual(['proofing>stack', 'changes>icons', 'proofing>icons'])
   })
-
-  it('every small caption goes before the first big one, whatever the ranks say', () => {
-    const els = [
-      stack('rotate', { icon: '1' }),
-      stack('hyphenation', { collapse: '2' }),
-      stack('tracking'),
-      stack('arrange', { tight: '1' }),
-    ]
-    expect(names(els)).toEqual([
-      'hyphenation>icons',
-      'tracking>icons',
-      'arrange>tight',
-      'rotate>icon',
-    ])
-  })
-
-  it('big buttons and groups give up their captions in rank order', () => {
-    const els = [
-      stack('pane', { icon: '1002' }),
-      stack('paragraph', { tight: '1001' }),
-      stack('rotate', { icon: '1' }),
-    ]
-    expect(names(els)).toEqual(['rotate>icon', 'paragraph>tight', 'pane>icon'])
-  })
 })

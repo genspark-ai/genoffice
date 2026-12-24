@@ -145,6 +145,18 @@ const KIND_ICON: Record<TabSummary['kind'], ReactElement> = {
   help: <HelpIcon />,
 }
 
+// width of .tab-bar-drag-gutter
+const DRAG_GUTTER_PX = 48
+
+// the Markdown app also edits plain text and JSON as source; those are not Markdown files
+const PLAIN_TEXT_EXTS = new Set(['txt', 'json'])
+
+export function tabIcon(tab: Pick<TabSummary, 'kind' | 'filePath'>): ReactElement {
+  const ext = tab.filePath ? fileExtension(tab.filePath).toLowerCase() : ''
+  if (tab.kind === 'markdown' && PLAIN_TEXT_EXTS.has(ext)) return <FileBadge ext={ext} size={16} />
+  return KIND_ICON[tab.kind]
+}
+
 /**
  * Extension of a path's last segment, without the dot ('' when it has none).
  * Read off the basename: a dot in a directory name is not an extension, and
@@ -417,6 +429,26 @@ export function TabBar() {
     })
   }
 
+  // With the strip full the gutter is the only place that drags the window, and a
+  // blank 48px is hard to find (genoffice#2930): it shows a grip while that is so.
+  const [stripFull, setStripFull] = useState(false)
+  useEffect(() => {
+    const strip = stripRef.current
+    if (!strip) return
+    // tabs shrink before the strip scrolls, so full means no blank left to drag by
+    const measure = () => {
+      const last = strip.querySelector('.tab-item:last-of-type')
+      const blank = last
+        ? strip.getBoundingClientRect().right - last.getBoundingClientRect().right
+        : Infinity
+      setStripFull(strip.scrollWidth > strip.clientWidth || blank < DRAG_GUTTER_PX)
+    }
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(strip)
+    return () => observer.disconnect()
+  }, [tabs])
+
   // Trackpads scroll the strip natively; map a mouse's vertical wheel to
   // horizontal scrolling. Native listener because React registers wheel as
   // passive, which forbids preventDefault.
@@ -589,7 +621,7 @@ export function TabBar() {
             >
               {/* highlight plate behind the content — hover capsule / active white body */}
               <span className="tab-plate" aria-hidden="true" />
-              <span className="tab-icon">{KIND_ICON[tab.kind]}</span>
+              <span className="tab-icon">{tabIcon(tab)}</span>
               {renaming?.id === tab.id ? (
                 <input
                   className="tab-rename-input"
@@ -652,7 +684,7 @@ export function TabBar() {
           </svg>
         </button>
       </div>
-      <div className="tab-bar-drag-gutter" />
+      <div className={`tab-bar-drag-gutter${stripFull ? ' tab-bar-drag-gutter-grip' : ''}`} />
       <VoiceTabButton />
       <button
         className="tab-overflow-btn"

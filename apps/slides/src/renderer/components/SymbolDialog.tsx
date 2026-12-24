@@ -42,7 +42,7 @@ export function SymbolDialog({
   )
 
   return (
-    <div className="modal-backdrop" data-keep-edit="" onClick={onClose}>
+    <div className="modal-backdrop" data-keep-edit="">
       <div className="modal symbol-dlg" {...dialogProps} onClick={(e) => e.stopPropagation()}>
         <h2 id={titleId}>{t('ribbonSymbol')}</h2>
         <label>

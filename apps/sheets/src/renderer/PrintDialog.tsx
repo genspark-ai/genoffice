@@ -14,6 +14,7 @@ import {
   type PrintRange,
 } from './page-layout-actions'
 import { assemblePrintHtml, type PaperGeometry } from './print-html'
+import { encodeMargins, type PrintMargins } from './print-settings'
 
 type MarginsPreset = 'normal' | 'wide' | 'narrow' | 'custom'
 type Scaling = 'none' | 'sheet' | 'columns' | 'rows' | 'fit-file' | 'custom'
@@ -83,12 +84,12 @@ function fitFor(scaling: Scaling): { fitToWidth: number; fitToHeight: number } |
 }
 
 /// The sheet's own fit-to-page page counts stay untouched under 'fit-file'.
-function overridesFor(settings: Settings): PageSetupJournalState {
+function overridesFor(settings: Settings, custom: PrintMargins): PageSetupJournalState {
   const fit = fitFor(settings.scaling)
   return {
     orientation: settings.orientation,
     paperSize: settings.paperSize,
-    ...(settings.margins === 'custom' ? {} : { margins: settings.margins }),
+    margins: settings.margins === 'custom' ? custom : settings.margins,
     ...(fit
       ? { ...fit, fitToPage: true }
       : settings.scaling === 'fit-file'
@@ -151,7 +152,7 @@ export function PrintDialog({
     let alive = true
     const timer = window.setTimeout(() => {
       host
-        .buildJob(range, overridesFor(settings))
+        .buildJob(range, overridesFor(settings, host.setup.margins))
         .then((built) => {
           if (!alive) return
           setJob(built)
@@ -398,14 +399,21 @@ export function PrintDialog({
                 value={settings.margins}
                 onChange={(event) => {
                   const margins = event.target.value as MarginsPreset
-                  update({ margins }, margins === 'custom' ? null : `margins:${margins}`)
+                  update(
+                    { margins },
+                    margins === 'custom'
+                      ? `margins:custom:${encodeMargins(host.setup.margins)}`
+                      : `margins:${margins}`,
+                  )
                 }}
               >
                 <option value="normal">{t('dlgPrintMarginsNormal')}</option>
                 <option value="wide">{t('dlgPrintMarginsWide')}</option>
                 <option value="narrow">{t('dlgPrintMarginsNarrow')}</option>
                 {host.marginsPreset === 'custom' && (
-                  <option value="custom">{t('dlgPrintMarginsCustom')}</option>
+                  <option value="custom">
+                    {t(host.customMarginsFromSession ? 'appMarginCustom' : 'dlgPrintMarginsCustom')}
+                  </option>
                 )}
               </select>
             </label>

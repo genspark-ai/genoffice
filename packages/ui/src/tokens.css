@@ -26,7 +26,7 @@
   /* Office's ribbon on Mac: grey chrome around the command band, which sits on
      it as a raised card */
   --ribbon-frame-bg: #eeeff1;
-  --ribbon-card-shadow: 0 1px 3px rgb(0 0 0 / 10%), 0 0 0 1px rgb(0 0 0 / 5%);
+  --ribbon-card-shadow: 0 1px 4px rgb(0 0 0 / 5%);
   --canvas: #e6e6e6;
   --border: #e3e6ea;
   --border-subtle: #efefef;
@@ -104,10 +104,51 @@
   --toolbar-hover: rgb(0 0 0 / 6%);
   --toolbar-pressed: rgb(0 0 0 / 10%);
   --toolbar-hairline: #d8d8d8;
-  --toolbar-divider: rgb(0 0 0 / 5%);
+  --toolbar-divider: rgb(0 0 0 / 12%);
   --toolbar-field-border: #dcdcdc;
   /* side panes (AI panel) sit in a grey well that holds white fields */
   --toolbar-well: #efefef;
+
+  /* Ribbon glyph fills and coloured strokes (word-glyph.tsx / word-glyph.css),
+     sampled off Word for Mac and shared by every app's ribbon.
+     Chrome, so all three theme blocks carry them; never use them for
+     document data (chart palettes, highlight maps, WordArt presets). */
+  --wd-ico-tan: #e8c77d;
+  --wd-ico-metal: #9aa0a6;
+  /* Word's glyph paper: #fafafa, a step brighter than its #f5f5f5 ribbon */
+  --wd-ico-paper: #fafafa;
+  --wd-ico-orange: #f2a33a;
+  --wd-ico-pink: #f4a7c2;
+  /* one mid blue for every glyph, as Word paints them (the soft tint is its
+     pale wash behind pictures and text effects) */
+  --wd-ico-blue: #3c92e6;
+  --wd-ico-blue-light: var(--wd-ico-blue);
+  --wd-ico-blue-soft: #d6e7f8;
+  --wd-ico-shade: #c8c6c4;
+  /* Word paints #eee on its white ribbon; ours is #eeeff1, so a step darker */
+  --wd-ico-bar: #d4d4d4;
+  /* Word's eraser (Clear Formatting) and its phonetic-guide blue */
+  --wd-ico-purple: #922e9b;
+  --wd-ico-purple-soft: #d492d8;
+  --wd-ico-sky: var(--wd-ico-blue);
+  /* Insert tab: cross-reference red, new-comment green */
+  --wd-ico-red: #d13438;
+  --wd-ico-green: #18ab50;
+  --wd-ico-wordart: #1e8bcd;
+
+  /* The flat ribbon band every editor shares (Docs' Word-for-Mac values,
+     RIBBON-SPEC.md "Chrome and tokens"): one near-white band from title bar
+     through ribbon to status bar, its rules, Word's darker caret ink, the
+     status bar's current-view plate and zoom slider. New names: an app opts
+     in by reading them; nothing that exists changes. */
+  --ribbon-band-bg: #f5f5f5;
+  --ribbon-band-rule: #cccccc;
+  --status-band-rule: #c1c1c1;
+  --ribbon-caret-ink: #3a3a38;
+  --status-view-on: rgb(0 0 0 / 25%);
+  --zoom-track: #a8a8a8;
+  --zoom-knob: #ffffff;
+  --zoom-knob-shadow: 0 0 0 0.5px rgb(0 0 0 / 14%), 0 1px 2px rgb(0 0 0 / 22%);
 
   /* non-color */
   --radius-6: 6px;
@@ -144,7 +185,7 @@
   --surface-subtle: #2a2a2a;
   --chrome-bg: #252525;
   --ribbon-frame-bg: #1a1a1a;
-  --ribbon-card-shadow: 0 0 0 1px rgb(255 255 255 / 8%);
+  --ribbon-card-shadow: 0 1px 3px rgb(0 0 0 / 20%);
   --canvas: #2b2b2b;
   --border: #3a3a3a;
   --border-subtle: #3a3a3a;
@@ -205,9 +246,35 @@
   --toolbar-hover: rgb(255 255 255 / 8%);
   --toolbar-pressed: rgb(255 255 255 / 14%);
   --toolbar-hairline: #3a3a3a;
-  --toolbar-divider: rgb(255 255 255 / 8%);
+  --toolbar-divider: rgb(255 255 255 / 14%);
   --toolbar-field-border: #4a4a4a;
   --toolbar-well: #232323;
+
+  --wd-ico-tan: #b8955a;
+  --wd-ico-metal: #8a9096;
+  --wd-ico-paper: #3a3a3a;
+  --wd-ico-orange: #d98c2b;
+  --wd-ico-pink: #c77d98;
+  --wd-ico-blue: #4a9eff;
+  --wd-ico-blue-light: var(--wd-ico-blue);
+  --wd-ico-blue-soft: #1e3a5f;
+  --wd-ico-shade: #5a5a5a;
+  --wd-ico-bar: #4a4a4a;
+  --wd-ico-purple: #c77dd0;
+  --wd-ico-purple-soft: #6a3a72;
+  --wd-ico-sky: var(--wd-ico-blue);
+  --wd-ico-red: #f1707b;
+  --wd-ico-green: #6ccb5f;
+  --wd-ico-wordart: #4ba9e6;
+
+  --ribbon-band-bg: #1a1a1a;
+  --ribbon-band-rule: var(--toolbar-hairline);
+  --status-band-rule: var(--toolbar-hairline);
+  --ribbon-caret-ink: #d6d6d6;
+  --status-view-on: rgb(255 255 255 / 20%);
+  --zoom-track: #5c5c5c;
+  --zoom-knob: #cfcfcf;
+  --zoom-knob-shadow: 0 0 0 0.5px rgb(0 0 0 / 40%), 0 1px 2px rgb(0 0 0 / 45%);
 
   color-scheme: dark;
   --ai-composer-shadow: 0 6px 30px rgb(0 0 0 / 30%);
@@ -230,7 +297,7 @@
     --surface-subtle: #2a2a2a;
     --chrome-bg: #252525;
     --ribbon-frame-bg: #1a1a1a;
-    --ribbon-card-shadow: 0 0 0 1px rgb(255 255 255 / 8%);
+    --ribbon-card-shadow: 0 1px 3px rgb(0 0 0 / 20%);
     --canvas: #2b2b2b;
     --border: #3a3a3a;
     --border-subtle: #3a3a3a;
@@ -291,9 +358,35 @@
     --toolbar-hover: rgb(255 255 255 / 8%);
     --toolbar-pressed: rgb(255 255 255 / 14%);
     --toolbar-hairline: #3a3a3a;
-    --toolbar-divider: rgb(255 255 255 / 8%);
+    --toolbar-divider: rgb(255 255 255 / 14%);
     --toolbar-field-border: #4a4a4a;
     --toolbar-well: #232323;
+
+    --wd-ico-tan: #b8955a;
+    --wd-ico-metal: #8a9096;
+    --wd-ico-paper: #3a3a3a;
+    --wd-ico-orange: #d98c2b;
+    --wd-ico-pink: #c77d98;
+    --wd-ico-blue: #4a9eff;
+    --wd-ico-blue-light: var(--wd-ico-blue);
+    --wd-ico-blue-soft: #1e3a5f;
+    --wd-ico-shade: #5a5a5a;
+    --wd-ico-bar: #4a4a4a;
+    --wd-ico-purple: #c77dd0;
+    --wd-ico-purple-soft: #6a3a72;
+    --wd-ico-sky: var(--wd-ico-blue);
+    --wd-ico-red: #f1707b;
+    --wd-ico-green: #6ccb5f;
+    --wd-ico-wordart: #4ba9e6;
+
+    --ribbon-band-bg: #1a1a1a;
+    --ribbon-band-rule: var(--toolbar-hairline);
+    --status-band-rule: var(--toolbar-hairline);
+    --ribbon-caret-ink: #d6d6d6;
+    --status-view-on: rgb(255 255 255 / 20%);
+    --zoom-track: #5c5c5c;
+    --zoom-knob: #cfcfcf;
+    --zoom-knob-shadow: 0 0 0 0.5px rgb(0 0 0 / 40%), 0 1px 2px rgb(0 0 0 / 45%);
 
     color-scheme: dark;
     --ai-composer-shadow: 0 6px 30px rgb(0 0 0 / 30%);

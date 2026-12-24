@@ -8,54 +8,36 @@ import {
   type ArrangeState,
 } from '../commands/arrange-menu'
 import { useI18n } from '../i18n/locale'
-import {
-  IconArrange,
-  IconBringForward,
-  IconBringToFront,
-  IconObjAlignBottom,
-  IconObjAlignCenterH,
-  IconObjAlignLeft,
-  IconObjAlignMiddle,
-  IconObjAlignRight,
-  IconObjAlignTop,
-  IconObjDistributeH,
-  IconObjDistributeV,
-  IconObjFlipH,
-  IconObjFlipV,
-  IconObjGroup,
-  IconPosition,
-  IconRotateLeft,
-  IconRotateRight,
-  IconSelectionPane,
-  IconSendBackward,
-  IconSendToBack,
-} from './icons'
+import { FL_STACK, Fl, Og, Sg } from './ribbon-glyphs'
 import { RbSubmenu } from './RibbonSubmenu'
+import { MenuCheck } from './menu-check'
 
+/** Arrange menu rows: Office's 16px menu glyph before each name (as in Docs' Arrange menus) */
 export const ARRANGE_ICONS: Record<string, ReactNode> = {
-  'reorder-objects': <IconArrange size={20} />,
-  'reorder-overlapping-objects': <IconArrange size={20} />,
-  'bring-to-front': <IconBringToFront size={20} />,
-  'send-to-back': <IconSendToBack size={20} />,
-  'bring-forward': <IconBringForward size={20} />,
-  'send-backward': <IconSendBackward size={20} />,
-  group: <IconObjGroup size={20} />,
-  ungroup: <IconObjGroup size={20} loose />,
-  regroup: <IconObjGroup size={20} />,
-  left: <IconObjAlignLeft size={20} />,
-  'center-h': <IconObjAlignCenterH size={20} />,
-  right: <IconObjAlignRight size={20} />,
-  top: <IconObjAlignTop size={20} />,
-  'center-v': <IconObjAlignMiddle size={20} />,
-  bottom: <IconObjAlignBottom size={20} />,
-  'distribute-h': <IconObjDistributeH size={20} />,
-  'distribute-v': <IconObjDistributeV size={20} />,
-  'rotate-right': <IconRotateRight size={20} />,
-  'rotate-left': <IconRotateLeft size={20} />,
-  'flip-horizontal': <IconObjFlipH size={20} />,
-  'flip-vertical': <IconObjFlipV size={20} />,
-  size: <IconPosition size={20} />,
-  'selection-pane': <IconSelectionPane size={20} />,
+  // both reorder views show the same stack of objects, one meaning, one glyph
+  'reorder-objects': <Fl name="reorderObjects" size={FL_STACK} />,
+  'reorder-overlapping-objects': <Fl name="reorderObjects" size={FL_STACK} />,
+  'bring-to-front': <Sg name="arrangeToFront" size={FL_STACK} />,
+  'send-to-back': <Sg name="arrangeToBack" size={FL_STACK} />,
+  'bring-forward': <Og name="arrangeForward" size={FL_STACK} />,
+  'send-backward': <Og name="arrangeBackward" size={FL_STACK} />,
+  group: <Og name="arrangeGroup" size={FL_STACK} />,
+  ungroup: <Sg name="arrangeUngroup" size={FL_STACK} />,
+  regroup: <Sg name="arrangeRegroup" size={FL_STACK} />,
+  left: <Fl name="objAlignLeft" size={FL_STACK} />,
+  'center-h': <Fl name="objAlignCenter" size={FL_STACK} />,
+  right: <Fl name="objAlignRight" size={FL_STACK} />,
+  top: <Fl name="objAlignTop" size={FL_STACK} />,
+  'center-v': <Fl name="objAlignMiddle" size={FL_STACK} />,
+  bottom: <Fl name="objAlignBottom" size={FL_STACK} />,
+  'distribute-h': <Fl name="distributeH" size={FL_STACK} />,
+  'distribute-v': <Fl name="distributeV" size={FL_STACK} />,
+  'rotate-right': <Og name="arrangeRotate" size={FL_STACK} />,
+  'rotate-left': <Sg name="arrangeRotateLeft" size={FL_STACK} />,
+  'flip-horizontal': <Fl name="flipHorizontal" size={FL_STACK} />,
+  'flip-vertical': <Fl name="flipVertical" size={FL_STACK} />,
+  size: <Fl name="formatPane" size={FL_STACK} />,
+  'selection-pane': <Og name="arrangeSelectionPane" size={FL_STACK} />,
 }
 
 interface Props {
@@ -95,7 +77,7 @@ export function ArrangeRows({ rows, state, onRun }: Props) {
             onClick={() => onRun(entry.cmd, entry.payload)}
           >
             <span className="rb-menu-glyph">
-              {entry.check ? (checked ? '✓' : '') : ARRANGE_ICONS[arrangeRowKey(entry)]}
+              {entry.check ? checked ? <MenuCheck /> : null : ARRANGE_ICONS[arrangeRowKey(entry)]}
             </span>
             {t(entry.label)}
           </button>

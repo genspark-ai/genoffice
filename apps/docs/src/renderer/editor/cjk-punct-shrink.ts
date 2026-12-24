@@ -9,7 +9,12 @@ import {
 import { Plugin, PluginKey, type EditorState } from '@tiptap/pm/state'
 import { Decoration, DecorationSet, type EditorView } from '@tiptap/pm/view'
 import type { Node as ProseMirrorNode } from '@tiptap/pm/model'
-import { DeferredMeasure, SettledParagraphCache, noteFloatTransaction } from './settled-measure'
+import {
+  DeferredMeasure,
+  SettledParagraphCache,
+  ViewMemories,
+  noteFloatTransaction,
+} from './settled-measure'
 import { applyDecorations, planDecorations } from './shrink-decorations'
 import { sameLine } from './justify-shrink'
 import {
@@ -19,7 +24,13 @@ import {
   kinsokuLang,
 } from './kinsoku-tables'
 import { rangeSlot } from '../dom-range'
-import { PHASED_CONTENT_SETTLED_EVENT, isPhasedContentPending } from '../phased-content'
+import {
+  PHASED_CONTENT_LANDED_EVENT,
+  PHASED_CONTENT_SETTLED_EVENT,
+  isPhasedContentPending,
+  isPhasedMeasureHeld,
+  phasedStream,
+} from '../phased-content'
 
 /**
  * Word's CJK line breaking (settings characterSpacingControl =
@@ -568,21 +579,31 @@ function charAdvancePx(font: string, ch: string): number {
   return w
 }
 
+interface ViewMemory {
+  results: SettledParagraphCache<MeasuredShrink[]>
+  /** per paragraph: the offsets of the line-start brackets trimmed last pass, and of those pinned */
+  trimmed: WeakMap<ProseMirrorNode, Set<number>>
+  pinned: WeakMap<ProseMirrorNode, Set<number>>
+  domWidth: number
+}
+const memories = new ViewMemories<ViewMemory>(() => ({
+  results: new SettledParagraphCache<MeasuredShrink[]>(shiftShrinks, (r) => r.length === 0),
+  trimmed: new WeakMap(),
+  pinned: new WeakMap(),
+  domWidth: -1,
+}))
+
 class CjkPunctShrinkView {
   private lastSig = ''
-  private results = new SettledParagraphCache<MeasuredShrink[]>(shiftShrinks, (r) => r.length === 0)
+  private mem: ViewMemory
   private seenSigs = new Set<string>()
   private afterEdit = new DeferredMeasure(() => this.measure())
   /** the passes since an edit, until a layout input changes: only what the edit touched is measured */
   private afterTyping = false
-  /** per paragraph: the offsets of the line-start brackets trimmed last pass, and of those pinned */
-  private trimmed = new WeakMap<ProseMirrorNode, Set<number>>()
-  private pinned = new WeakMap<ProseMirrorNode, Set<number>>()
   private frozen = false
   private retryRaf = 0
   private retries = 0
   private resizeObserver?: ResizeObserver
-  private lastDomWidth = -1
   private onFontsLoaded = () => {
     // canvas advances measured before a @font-face finished loading are stale
     advanceCache.clear()
@@ -594,16 +615,35 @@ class CjkPunctShrinkView {
     this.invalidate()
     this.measure()
   }
-  private onPhasedSettled = () => {
-    this.invalidate()
+  /** a pass over the streaming tail ran; how many of them a layout input then
+   *  threw away. Twice and the widths are still landing with every pagination
+   *  pass (columns): the rest waits for the settled event */
+  private streamMeasured = false
+  private streamWasted = 0
+  private stream = -1
+  // the paragraphs measured while the tail streamed keep their results
+  private onPhasedContent = (event: Event) => {
+    const landed = event.type === PHASED_CONTENT_LANDED_EVENT
+    if (this.stream !== phasedStream()) this.streamWasted = 0
+    this.stream = phasedStream()
+    if (landed && this.streamWasted >= 2) return
+    this.streamMeasured = landed
+    if (!landed) this.mem.results.restartRounds()
+    if (!landed)
+      for (const node of this.mem.results.forgetLateRewrapped(this.view.state.doc)) {
+        this.mem.trimmed.delete(node)
+        this.mem.pinned.delete(node)
+      }
+    this.afterTyping = false
+    this.restartConvergence()
     this.measure()
   }
   private onWrapWidths = (event: Event) => {
     const blocks = wrapWidthBlocksOf(event)
     if (!blocks) return this.onDocCss()
-    for (const node of this.results.forgetWithin(blocks)) {
-      this.trimmed.delete(node)
-      this.pinned.delete(node)
+    for (const node of this.mem.results.forgetWithin(blocks)) {
+      this.mem.trimmed.delete(node)
+      this.mem.pinned.delete(node)
     }
     this.afterTyping = false
     this.restartConvergence()
@@ -614,16 +654,18 @@ class CjkPunctShrinkView {
     private view: EditorView,
     private storage: CjkPunctShrinkStorage,
   ) {
+    this.mem = memories.claim(view, this)
     this.measure()
     document.fonts?.addEventListener('loadingdone', this.onFontsLoaded)
     document.addEventListener(DOC_CSS_COMMITTED_EVENT, this.onDocCss)
     document.addEventListener(WRAP_WIDTHS_COMMITTED_EVENT, this.onWrapWidths)
-    document.addEventListener(PHASED_CONTENT_SETTLED_EVENT, this.onPhasedSettled)
+    document.addEventListener(PHASED_CONTENT_LANDED_EVENT, this.onPhasedContent)
+    document.addEventListener(PHASED_CONTENT_SETTLED_EVENT, this.onPhasedContent)
     if (typeof ResizeObserver !== 'undefined') {
       this.resizeObserver = new ResizeObserver(() => {
         const w = this.view.dom.offsetWidth
-        if (w === this.lastDomWidth) return
-        this.lastDomWidth = w
+        if (w === this.mem.domWidth) return
+        this.mem.domWidth = w
         this.invalidate()
         this.measure()
       })
@@ -633,10 +675,14 @@ class CjkPunctShrinkView {
 
   /** layout input changed (resize, fonts, stylesheet): every paragraph re-measures */
   private invalidate() {
+    if (this.streamMeasured && isPhasedContentPending()) {
+      this.streamMeasured = false
+      this.streamWasted++
+    }
     this.afterTyping = false
-    this.results.clear()
-    this.trimmed = new WeakMap()
-    this.pinned = new WeakMap()
+    this.mem.results.clear()
+    this.mem.trimmed = new WeakMap()
+    this.mem.pinned = new WeakMap()
     this.restartConvergence()
   }
 
@@ -666,10 +712,12 @@ class CjkPunctShrinkView {
     document.fonts?.removeEventListener('loadingdone', this.onFontsLoaded)
     document.removeEventListener(DOC_CSS_COMMITTED_EVENT, this.onDocCss)
     document.removeEventListener(WRAP_WIDTHS_COMMITTED_EVENT, this.onWrapWidths)
-    document.removeEventListener(PHASED_CONTENT_SETTLED_EVENT, this.onPhasedSettled)
+    document.removeEventListener(PHASED_CONTENT_LANDED_EVENT, this.onPhasedContent)
+    document.removeEventListener(PHASED_CONTENT_SETTLED_EVENT, this.onPhasedContent)
     this.resizeObserver?.disconnect()
     if (this.retryRaf) cancelAnimationFrame(this.retryRaf)
     this.afterEdit.cancel()
+    memories.release(this.view, this)
   }
 
   private scheduleRetry() {
@@ -688,8 +736,8 @@ class CjkPunctShrinkView {
       this.retryRaf = 0
     }
     const { view } = this
-    // a streamed tail is still landing: measured once, when it has (settled event)
-    if (isPhasedContentPending()) return
+    // a streamed tail is still landing: measured when the landed and settled events ask
+    if (isPhasedMeasureHeld()) return
     // PDF export parks the editor subtree (.app.pv-exporting); any layout
     // read here would force the parked document to re-lay out per print chunk
     if (view.dom.closest('.app.pv-exporting')) {
@@ -721,7 +769,7 @@ class CjkPunctShrinkView {
 
     const shrinks: MeasuredShrink[] = []
     let measurable = paras.length === 0
-    const measuredAll = this.results.measureAll(
+    const measuredAll = this.mem.results.measureAll(
       view,
       paras,
       (para, el) => this.measureParagraph(para.node, para.pos, el),
@@ -798,8 +846,8 @@ class CjkPunctShrinkView {
   private lineStartOpeners(node: ProseMirrorNode, pos: number): MeasuredShrink[] {
     const { view } = this
     const out: MeasuredShrink[] = []
-    const was = this.trimmed.get(node)
-    const pins = this.pinned.get(node) ?? new Set<number>()
+    const was = this.mem.trimmed.get(node)
+    const pins = this.mem.pinned.get(node) ?? new Set<number>()
     const now = new Set<number>()
     node.forEach((child, offset) => {
       if (!child.isText) return
@@ -819,8 +867,8 @@ class CjkPunctShrinkView {
         out.push({ from: at, ch: text[i], perChar: 0, baseLs: 0, lineStart: true, pin })
       }
     })
-    this.trimmed.set(node, now)
-    this.pinned.set(node, pins)
+    this.mem.trimmed.set(node, now)
+    this.mem.pinned.set(node, pins)
     return out
   }
 

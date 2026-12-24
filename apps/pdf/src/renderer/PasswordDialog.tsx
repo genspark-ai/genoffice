@@ -7,8 +7,8 @@
  * Value / wrong state live in App's retry loop (status === 'password').
  */
 import { useLayoutEffect, useRef, useState } from 'react'
+import { FluentIcon } from './ribbon/fluent-icon'
 import { useI18n } from './i18n/locale'
-import { IconAlert, IconEye, IconEyeOff } from './icons'
 
 export function PasswordDialog({
   fileName,
@@ -84,12 +84,16 @@ export function PasswordDialog({
               onMouseDown={(e) => e.preventDefault()}
               onClick={toggleShow}
             >
-              {show ? <IconEyeOff size={16} /> : <IconEye size={16} />}
+              {show ? (
+                <FluentIcon name="hidePassword" size={16} />
+              ) : (
+                <FluentIcon name="preview" size={16} />
+              )}
             </button>
           </span>
           {wrong && (
             <span className="pdf-pwd-error" role="alert">
-              <IconAlert size={13} />
+              <FluentIcon name="alert" size={14} />
               {t('pwWrong')}
             </span>
           )}

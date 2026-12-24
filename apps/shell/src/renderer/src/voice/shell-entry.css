@@ -20,6 +20,16 @@
   color: var(--tabstrip-text-active);
 }
 
+.tab-voice-btn-on,
+.tab-voice-btn-on:hover {
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  color: var(--accent);
+}
+
+.tab-voice-btn-on:hover {
+  background: color-mix(in srgb, var(--accent) 24%, transparent);
+}
+
 .set-voice-models-head {
   margin-top: 18px;
 }

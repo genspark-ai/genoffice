@@ -1,5 +1,6 @@
 import react from '@vitejs/plugin-react'
 import { defineConfig, externalizeDepsPlugin } from 'electron-vite'
+import { univerMacroTaskPlugin } from './src/build/univer-macro-task'
 
 export default defineConfig({
   main: {
@@ -30,6 +31,6 @@ export default defineConfig({
     plugins: [externalizeDepsPlugin({ exclude: ['@genoffice/electron-utils', '@genoffice/ui'] })],
   },
   renderer: {
-    plugins: [react()],
+    plugins: [react(), univerMacroTaskPlugin()],
   },
 })

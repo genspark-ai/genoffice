@@ -23,6 +23,7 @@ import type { LocalMarkup } from '../annotations'
 import type { LocalDrawing } from '../DrawLayer'
 import type { LocalImageEdit } from '../ImageEditLayer'
 import { imageRectKey } from '../ImageEditLayer'
+import { liftedStampAnnot } from '../saved-stamp'
 import type { LocalTextEdit, LocalTextInsert } from '../text-edit-preview'
 import type { SavedNoteAnnot } from '../note-threads'
 import type { LocalBlankPage, LocalFormField, SavedAnnot, StampConfig } from '../edit-state'
@@ -230,12 +231,17 @@ register({
 
 register({
   name: 'removeDrawing',
-  touches: ['drawings'],
+  touches: ['drawings', 'annotDeletes'],
   validate(op) {
     id(op)
   },
   apply(op, s) {
-    return { drawings: s.drawings.filter((d) => d.id !== op.id) }
+    const gone = s.drawings.find((d) => d.id === op.id)
+    const drawings = s.drawings.filter((d) => d.id !== op.id)
+    // A stamp from the file that was moved: removing it removes the one in the file
+    const annot = gone && liftedStampAnnot(gone.input)
+    if (!gone || !annot) return { drawings }
+    return { drawings, annotDeletes: [...s.annotDeletes, { id: gone.id, annot }] }
   },
 })
 
@@ -858,9 +864,10 @@ register({
     }
     if (dir === 180) return { rotations, drawings: s.drawings }
     // Image stamps draw upright, so a quarter turn swaps their displayed width and
-    // height: swap the user-space rect about its center to keep the aspect ratio
+    // height: swap the user-space rect about its center to keep the aspect ratio.
+    // A stamp of the file turns with its page instead, so its rect stays.
     const drawings = s.drawings.map((d) => {
-      if (d.input.kind !== 'image' || !pages.has(d.input.pageIndex)) return d
+      if (d.input.kind !== 'image' || d.input.saved || !pages.has(d.input.pageIndex)) return d
       const [x1, y1, x2, y2] = d.input.rect
       const cx = (x1 + x2) / 2
       const cy = (y1 + y2) / 2

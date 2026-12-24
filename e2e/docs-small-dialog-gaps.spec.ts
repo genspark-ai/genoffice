@@ -453,7 +453,6 @@ test('the Styles pane modifies the current style; Hyphenation shows the zone of 
     const pane = page.locator('.styles-pane')
     await expect(pane).toBeVisible()
     await expect(pane.getByRole('button', { name: 'Delete', exact: true })).toBeDisabled()
-    await expect(pane.getByRole('button', { name: 'Organizer…' })).toBeEnabled()
     await page.screenshot({ path: test.info().outputPath('styles-pane.png') })
     await pane.getByRole('button', { name: 'Modify…' }).click()
     const style = page.locator('.style-dialog')

@@ -70,6 +70,7 @@ export const ar = {
   aiNameFile: 'التسمية بالذكاء الاصطناعي…',
   ribbonCollapse: 'طي الشريط',
   ribbonExpand: 'توسيع الشريط',
+  ribbonCompact: 'شريط مضغوط (أيقونات فقط)',
   ribbonGroupInsert: 'إدراج',
   editText: 'تحرير النص',
   fontSize: 'حجم الخط',

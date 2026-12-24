@@ -10,7 +10,9 @@ import {
   PICK_FROM_LIST_COMMAND_ID,
   SHELL_COMMAND_ID,
   cellContextMenuLayout,
+  cellPicturesChanged,
   headerContextMenuLayout,
+  setCellPictureProbe,
 } from '../src/renderer/cell-context-menu'
 import { numberFormatCategories } from '../src/renderer/number-format'
 
@@ -78,6 +80,7 @@ describe('cellContextMenuLayout', () => {
       .map((node) => node.params?.command)
     expect(commands).toEqual([
       'visual:paste',
+      'visual:float-from-cell',
       'comment-new',
       'comment-reply',
       'comment-delete',
@@ -87,6 +90,23 @@ describe('cellContextMenuLayout', () => {
       'link-open',
       'insert-function-open',
     ])
+  })
+})
+
+describe('Convert to Floating Image entry', () => {
+  it('shows only while the active cell holds a picture', () => {
+    const node = cellContextMenuLayout().find(
+      (entry) => entry.id === 'genoffice.ctx.float-cell-picture',
+    )
+    const hidden: boolean[] = []
+    let holdsPicture = false
+    const subscription = node?.hidden$?.subscribe((value) => hidden.push(value))
+    setCellPictureProbe(() => holdsPicture)
+    holdsPicture = true
+    cellPicturesChanged()
+    setCellPictureProbe(null)
+    subscription?.unsubscribe()
+    expect(hidden).toEqual([true, true, false, true])
   })
 })
 

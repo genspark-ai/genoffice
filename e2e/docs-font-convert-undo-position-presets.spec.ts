@@ -260,7 +260,7 @@ test('each Position gallery preset shows the picture where the saved file puts i
     const [line] = await rects(page, '.doc-page[contenteditable="true"] p')
     const [paper] = await rects(page, '.doc-page[contenteditable="true"]')
     const textLeft = Math.round(line.left - paper.left)
-    const position = page.locator('.rb-big', { hasText: /^Position$/ })
+    const position = page.locator('.rb-big:not(.rb-group-fold)', { hasText: /^Position$/ })
     const openGallery = async () => {
       await picture.click()
       // selecting a picture can show its own tab; the gallery is on Layout

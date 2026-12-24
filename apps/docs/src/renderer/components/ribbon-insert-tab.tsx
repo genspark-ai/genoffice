@@ -1,3 +1,4 @@
+import { RibbonGroup } from '@genoffice/ui/ribbon-group'
 import { useEffect, useState } from 'react'
 import type { CSSProperties } from 'react'
 import type { Editor } from '@tiptap/core'
@@ -20,36 +21,12 @@ import { NONE } from '../commands/menu-commands'
 import { RbCommand, useCommandGreyed, useRibbonCommand, useRunCommand } from './ribbon-command'
 import { useModalKeys } from './modal-keys'
 export { LinkInsertModal } from './LinkDialog'
-import {
-  IconBlankPage,
-  IconBook,
-  IconCaret,
-  IconComment,
-  IconCoverPage,
-  IconDropCap,
-  IconDoc,
-  IconEquation,
-  IconFooter,
-  IconHeader,
-  IconLink,
-  IconPageBreakSmall,
-  IconPageNumber,
-  IconChart,
-  IconPicture,
-  IconRefresh,
-  IconShapes,
-  IconSymbol,
-  IconTable,
-  IconTextBox,
-  IconWordArt,
-  IconIconSet,
-  IconDateTime,
-  IconNumberSign,
-} from './icons'
+import { IconCaret } from './icons'
+import { WordIcon, type WordIconName } from './word-icons'
+import { ChartThumb } from './chart-thumbs'
 
 /** icon size for the big icon-over-label ribbon buttons (slides ribbon parity) */
 import {
-  BIG,
   InsertTabProps,
   DOC_SHAPE_GROUPS,
   insertTableAt,
@@ -58,6 +35,25 @@ import {
   MAX_TABLE_ROWS,
   toggleDropdown,
 } from './ribbon-tabs'
+
+/** Word for Mac's Insert ▸ Chart menu: chart families, each flying out its types */
+const CHART_FAMILIES: Array<{ icon: WordIconName; label: StringKey; types: ChartType[] }> = [
+  { icon: 'chartColumn', label: 'ribbonChartBar', types: ['bar', 'barH'] },
+  { icon: 'chartLine', label: 'ribbonChartLine', types: ['line', 'area'] },
+  { icon: 'chartPie', label: 'ribbonChartPie', types: ['pie'] },
+  { icon: 'chartHierarchy', label: 'ribbonChartFamilyHierarchy', types: ['treemap', 'sunburst'] },
+  {
+    icon: 'chartStat',
+    label: 'ribbonChartFamilyStatistic',
+    types: ['histogram', 'pareto', 'boxWhisker'],
+  },
+  { icon: 'chartScatter', label: 'ribbonChartFamilyScatter', types: ['scatter'] },
+  {
+    icon: 'chartWaterfall',
+    label: 'ribbonChartWaterfall',
+    types: ['waterfall', 'funnel', 'stock', 'surface', 'radar'],
+  },
+]
 
 const SYMBOLS = [
   '—',
@@ -453,7 +449,7 @@ export function InsertTab({
   return (
     <>
       {/* Word: Pages (cover page / blank page / page break) sits leftmost */}
-      <div className="ribbon-group">
+      <RibbonGroup ownItems label={t('ribbonGroupPages')}>
         <div className="ribbon-group-items">
           <div className="rb-col" data-wide="2">
             <div className="rb-split-wrap">
@@ -463,7 +459,7 @@ export function InsertTab({
                 data-tip={t('ribbonCoverPageTip')}
                 onClick={() => toggleDropdown(setDropdown, 'cover')}
               >
-                <IconCoverPage size={14} />
+                <WordIcon name="coverPage" />
                 <span className="rb-small-label">{t('ribbonCoverPage')}</span>
                 <IconCaret />
               </button>
@@ -491,19 +487,19 @@ export function InsertTab({
               )}
             </div>
             <RbCommand cmd="insert-blank-page" look="small">
-              <IconBlankPage size={14} />
+              <WordIcon name="blankPage" />
             </RbCommand>
             <RbCommand cmd="insert-page-break" look="small">
-              <IconPageBreakSmall size={14} />
+              <WordIcon name="pageBreak" />
             </RbCommand>
           </div>
         </div>
         <div className="ribbon-group-label">{t('ribbonGroupPages')}</div>
-      </div>
+      </RibbonGroup>
 
       <div className="ribbon-sep" />
 
-      <div className="ribbon-group">
+      <RibbonGroup ownItems label={t('ribbonGroupTables')}>
         <div className="ribbon-group-items">
           <div className="rb-split-wrap">
             <button
@@ -513,7 +509,7 @@ export function InsertTab({
               onClick={() => toggleDropdown(setDropdown, 'table')}
             >
               <span className="rb-big-icon">
-                <IconTable size={BIG} />
+                <WordIcon name="table" />
                 <IconCaret />
               </span>
               <span>{t('ribbonTable')}</span>
@@ -565,14 +561,14 @@ export function InsertTab({
           </div>
         </div>
         <div className="ribbon-group-label">{t('ribbonGroupTables')}</div>
-      </div>
+      </RibbonGroup>
 
       <div className="ribbon-sep" />
 
-      <div className="ribbon-group">
+      <RibbonGroup ownItems label={t('ribbonGroupIllustrations')}>
         <div className="ribbon-group-items">
           <RbCommand cmd="insert-image" look="big">
-            <IconPicture size={BIG} />
+            <WordIcon name="picture" />
           </RbCommand>
           <div className="rb-split-wrap">
             <button
@@ -582,7 +578,7 @@ export function InsertTab({
               onClick={() => toggleDropdown(setDropdown, 'shape')}
             >
               <span className="rb-big-icon">
-                <IconShapes size={BIG} />
+                <WordIcon name="shapes" />
                 <IconCaret />
               </span>
               <span>{t('ribbonShapes')}</span>
@@ -601,7 +597,7 @@ export function InsertTab({
                           aria-label={t(s.labelKey as StringKey)}
                           onClick={() => pick('insert-shape', s.prst)}
                         >
-                          <ShapePreview prst={s.prst} size={18} />
+                          <ShapePreview prst={s.prst} size={30} filled />
                         </button>
                       ))}
                     </div>
@@ -611,38 +607,81 @@ export function InsertTab({
             )}
           </div>
           <RbCommand cmd="insert-icons" look="big">
-            <IconIconSet size={BIG} />
+            <WordIcon name="iconSet" />
           </RbCommand>
-          <RbCommand cmd="insert-chart" look="big">
-            <IconChart size={BIG} />
-          </RbCommand>
+          {/* Word: Chart opens a menu of chart families; each family's own
+              types fly out beside it, and a pick opens the data dialog on it */}
+          <div className="rb-split-wrap">
+            <button
+              className="rb-big"
+              disabled={!hasDoc}
+              data-tip={t('ribbonChartTip')}
+              aria-haspopup="menu"
+              aria-expanded={dropdown === 'chart'}
+              onClick={() => toggleDropdown(setDropdown, 'chart')}
+            >
+              <span className="rb-big-icon">
+                <WordIcon name="chart" />
+                <IconCaret />
+              </span>
+              <span>{t('ribbonChart')}</span>
+            </button>
+            {dropdown === 'chart' && (
+              <div data-rb-panel="" className="layout-menu chart-menu" role="menu">
+                {CHART_FAMILIES.map(({ icon, label, types }) => (
+                  <div key={label} className="chart-menu-family" tabIndex={0} role="menuitem">
+                    <WordIcon name={icon} />
+                    <span className="chart-menu-label">{t(label)}</span>
+                    <span className="chart-menu-arrow" aria-hidden>
+                      ▶
+                    </span>
+                    <div className="chart-submenu" role="menu">
+                      <div className="chart-gallery-head">{t(label)}</div>
+                      <div className="chart-gallery-grid">
+                        {types.map((type) => (
+                          <button
+                            key={type}
+                            className="chart-gallery-tile"
+                            onClick={() => pick('insert-chart', type)}
+                          >
+                            <ChartThumb type={type} />
+                            <span>{t(CHART_TYPE_LABELS[type])}</span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
         </div>
         <div className="ribbon-group-label">{t('ribbonGroupIllustrations')}</div>
-      </div>
+      </RibbonGroup>
 
       <div className="ribbon-sep" />
 
       {/* Word: Link/Bookmark/Cross-reference are small vertical buttons */}
-      <div className="ribbon-group">
+      <RibbonGroup ownItems label={t('ribbonGroupLinks')}>
         <div className="ribbon-group-items">
           <div className="rb-col" data-wide="1">
             <RbCommand cmd="insert-link" look="small">
-              <IconLink size={14} />
+              <WordIcon name="link" />
             </RbCommand>
             <RbCommand cmd="insert-bookmark" look="small">
-              <IconBook size={14} />
+              <WordIcon name="bookmark" />
             </RbCommand>
             <RbCommand cmd="insert-cross-reference" look="small">
-              <IconRefresh size={14} />
+              <WordIcon name="crossRef" />
             </RbCommand>
           </div>
         </div>
         <div className="ribbon-group-label">{t('ribbonGroupLinks')}</div>
-      </div>
+      </RibbonGroup>
 
       <div className="ribbon-sep" />
 
-      <div className="ribbon-group">
+      <RibbonGroup ownItems label={t('ribbonGroupComments')}>
         <div className="ribbon-group-items">
           {/* Word: Insert → Comment starts a new comment; the pane toggle stays on Review.
               Deliberately not gated on this tab's hasDoc (= canEdit): under the comments-only
@@ -655,17 +694,17 @@ export function InsertTab({
             onClick={() => runCommand('insert-comment')}
           >
             <span className="rb-big-icon">
-              <IconComment size={BIG} />
+              <WordIcon name="comment" />
             </span>
             <span>{t('ribbonComment')}</span>
           </button>
         </div>
         <div className="ribbon-group-label">{t('ribbonGroupComments')}</div>
-      </div>
+      </RibbonGroup>
 
       <div className="ribbon-sep" />
 
-      <div className="ribbon-group">
+      <RibbonGroup ownItems label={t('ribbonGroupHeaderFooter')}>
         <div className="ribbon-group-items">
           <div className="rb-split-wrap">
             <button
@@ -675,7 +714,7 @@ export function InsertTab({
               onClick={() => toggleDropdown(setDropdown, 'header')}
             >
               <span className="rb-big-icon">
-                <IconHeader size={BIG} />
+                <WordIcon name="header" />
                 <IconCaret />
               </span>
               <span>{t('ribbonHeader')}</span>
@@ -699,7 +738,7 @@ export function InsertTab({
               onClick={() => toggleDropdown(setDropdown, 'footer')}
             >
               <span className="rb-big-icon">
-                <IconFooter size={BIG} />
+                <WordIcon name="footer" />
                 <IconCaret />
               </span>
               <span>{t('ribbonFooter')}</span>
@@ -723,7 +762,7 @@ export function InsertTab({
               onClick={() => toggleDropdown(setDropdown, 'pagenum')}
             >
               <span className="rb-big-icon">
-                <IconPageNumber size={BIG} />
+                <WordIcon name="pageNumber" />
                 <IconCaret />
               </span>
               <span>{t('ribbonPageNumber')}</span>
@@ -751,12 +790,12 @@ export function InsertTab({
           </div>
         </div>
         <div className="ribbon-group-label">{t('ribbonGroupHeaderFooter')}</div>
-      </div>
+      </RibbonGroup>
 
       <div className="ribbon-sep" />
 
       {/* Text group: text box + WordArt + drop cap */}
-      <div className="ribbon-group">
+      <RibbonGroup ownItems label={t('ribbonGroupText')}>
         <div className="ribbon-group-items">
           <div className="rb-split-wrap">
             <button
@@ -766,7 +805,7 @@ export function InsertTab({
               onClick={() => toggleDropdown(setDropdown, 'textBox')}
             >
               <span className="rb-big-icon">
-                <IconTextBox size={BIG} />
+                <WordIcon name="textBox" />
                 <IconCaret />
               </span>
               <span>{t('ribbonTextBox')}</span>
@@ -793,7 +832,7 @@ export function InsertTab({
               onClick={() => toggleDropdown(setDropdown, 'wordArt')}
             >
               <span className="rb-big-icon">
-                <IconWordArt size={BIG} />
+                <WordIcon name="wordArt" />
                 <IconCaret />
               </span>
               <span>{t('ribbonWordArt')}</span>
@@ -829,7 +868,7 @@ export function InsertTab({
               onClick={() => toggleDropdown(setDropdown, 'dropCap')}
             >
               <span className="rb-big-icon">
-                <IconDropCap size={BIG} />
+                <WordIcon name="dropCap" />
                 <IconCaret />
               </span>
               <span>{t('ribbonDropCap')}</span>
@@ -872,7 +911,7 @@ export function InsertTab({
                 data-tip={t('ribbonFieldTip')}
                 onClick={() => toggleDropdown(setDropdown, 'field')}
               >
-                <span className="rb-small-glyph">{'{ }'}</span>
+                <WordIcon name="field" />
                 <span className="rb-small-label">{t('ribbonField')}</span>
                 <IconCaret />
               </button>
@@ -895,7 +934,7 @@ export function InsertTab({
               )}
             </div>
             <RbCommand cmd="insert-date-time" look="small">
-              <IconDateTime size={14} />
+              <WordIcon name="dateTime" />
             </RbCommand>
             <div className="rb-split-wrap">
               <button
@@ -904,7 +943,7 @@ export function InsertTab({
                 data-tip={t('ribbonObject')}
                 onClick={() => toggleDropdown(setDropdown, 'object')}
               >
-                <IconDoc size={14} />
+                <WordIcon name="object" />
                 <span className="rb-small-label">{t('ribbonObject')}</span>
                 <IconCaret />
               </button>
@@ -924,11 +963,11 @@ export function InsertTab({
           </div>
         </div>
         <div className="ribbon-group-label">{t('ribbonGroupText')}</div>
-      </div>
+      </RibbonGroup>
 
       <div className="ribbon-sep" />
 
-      <div className="ribbon-group">
+      <RibbonGroup ownItems label={t('ribbonGroupSymbols')}>
         <div className="ribbon-group-items">
           <div className="rb-split-wrap">
             <button
@@ -938,7 +977,7 @@ export function InsertTab({
               onClick={() => toggleDropdown(setDropdown, 'equation')}
             >
               <span className="rb-big-icon">
-                <IconEquation size={BIG} />
+                <WordIcon name="equation" />
                 <IconCaret />
               </span>
               <span>{t('ribbonEquation')}</span>
@@ -962,7 +1001,7 @@ export function InsertTab({
               onClick={() => toggleDropdown(setDropdown, 'symbol')}
             >
               <span className="rb-big-icon">
-                <IconSymbol size={BIG} />
+                <WordIcon name="symbol" />
                 <IconCaret />
               </span>
               <span>{t('ribbonSymbol')}</span>
@@ -978,11 +1017,11 @@ export function InsertTab({
             )}
           </div>
           <RbCommand cmd="insert-number" look="big">
-            <IconNumberSign size={BIG} />
+            <WordIcon name="number" />
           </RbCommand>
         </div>
         <div className="ribbon-group-label">{t('ribbonGroupSymbols')}</div>
-      </div>
+      </RibbonGroup>
     </>
   )
 }

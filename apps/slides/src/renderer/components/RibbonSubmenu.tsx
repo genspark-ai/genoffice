@@ -7,6 +7,7 @@
  */
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useEscapeLayer } from '@genoffice/ui'
+import { IconChevronRight } from '@genoffice/ui/chrome-icons'
 
 const OPEN_DELAY = 120
 const CLOSE_DELAY = 220
@@ -166,7 +167,7 @@ export function RbSubmenu({ label, glyph, disabled, panelClass, children }: Prop
         {glyph !== undefined && <span className="rb-menu-glyph">{glyph}</span>}
         <span className="rb-sub-label">{label}</span>
         <span className="rb-sub-caret" aria-hidden>
-          ▸
+          <IconChevronRight size={12} />
         </span>
       </button>
       {open && (

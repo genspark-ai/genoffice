@@ -2364,7 +2364,16 @@ export function setSheetsWorkbookOpenedHook(
 
 /** forward an application-menu File command into the sheets renderer */
 export function sendSheetsMenuAction(
-  action: 'open' | 'save' | 'save-as' | 'print' | 'export-pdf' | 'export-csv' | 'undo' | 'redo',
+  action:
+    | 'open'
+    | 'save'
+    | 'save-as'
+    | 'name-with-ai'
+    | 'print'
+    | 'export-pdf'
+    | 'export-csv'
+    | 'undo'
+    | 'redo',
 ): void {
   activeSheetsWebContents?.send(IPC_CHANNELS.menuAction, action)
 }
@@ -2602,6 +2611,7 @@ function startCaptureServer(): void {
         action === 'open' ||
         action === 'save' ||
         action === 'save-as' ||
+        action === 'name-with-ai' ||
         action === 'print' ||
         action === 'export-pdf' ||
         action === 'export-csv' ||
@@ -5728,6 +5738,10 @@ function installApplicationMenu(): void {
             label: tm('menuSaveAs'),
             accelerator: 'Shift+CmdOrCtrl+S',
             click: () => sendMenuAction('save-as'),
+          },
+          {
+            label: labels.nameWithAi,
+            click: () => sendMenuAction('name-with-ai'),
           },
           { type: 'separator' },
           {

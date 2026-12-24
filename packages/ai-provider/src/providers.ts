@@ -58,10 +58,14 @@ export const AI_PROVIDERS: AiProviderMeta[] = [
     // (live-verified 2026-09-15). gpt-6-astra: chat, tool call and image
     // input all live-verified through the proxy 2026-09-17; claude-opus-5-5,
     // gpt-6-sol and gpt-6-luna the same way 2026-09-24. Opus 4.7/4.8 dropped
-    // 2026-10-09: 5.5 is cheaper and supersedes both.
+    // 2026-10-09: 5.5 is cheaper and supersedes both. claude-opus-5-6,
+    // claude-sonnet-5-6 and gpt-6.3-astra live-verified the same way 2026-12-22.
     models: [
+      'claude-opus-5-6',
+      'claude-sonnet-5-6',
       'claude-opus-5-5',
       'claude-sonnet-4-6',
+      'gpt-6.3-astra',
       'gpt-6-astra',
       'gpt-6-sol',
       'gpt-6-luna',
@@ -85,24 +89,27 @@ export const AI_PROVIDERS: AiProviderMeta[] = [
   {
     id: 'anthropic',
     label: 'Claude',
-    // current lineup per platform.claude.com models overview (2026-10-27):
-    // Sonnet 5.5 (2026-09-28) replaces Sonnet 5 as the speed/intelligence
-    // default; it accepts only tool_choice auto/none, which is all this
+    // current lineup per platform.claude.com models overview (2026-12-22):
+    // Opus 5.6 and Sonnet 5.6 (2026-12-21) succeed the 5.5 pair at the same
+    // prices. Sonnet 5.6 is the speed/intelligence default; like 5.5 it takes
+    // only tool_choice auto/none and no sampling field, which is all this
     // adapter sends. Fable 5.2 (2026-11) supersedes 5.1 at a lower price.
-    // Fable needs data retention enabled on the org, otherwise the API
-    // answers model_not_available; every other id is served to any key.
+    // Opus 5.6 and Fable need data retention enabled on the org, otherwise
+    // the API refuses the request; every other id is served to any key.
     models: [
-      'claude-opus-5-5',
-      'claude-sonnet-5-5',
+      'claude-opus-5-6',
+      'claude-sonnet-5-6',
       'claude-fable-5-2',
       'claude-haiku-5-5',
+      'claude-opus-5-5',
+      'claude-sonnet-5-5',
       'claude-fable-5-1',
       'claude-sonnet-5',
       'claude-opus-5',
       'claude-fable-5',
       'claude-sonnet-4-6',
     ],
-    defaultModel: 'claude-sonnet-5-5',
+    defaultModel: 'claude-sonnet-5-6',
     keyPlaceholder: 'sk-ant-api03-...',
   },
   {
@@ -149,9 +156,11 @@ export const AI_PROVIDERS: AiProviderMeta[] = [
     // modelUsesResponsesApi), which is the only route where they call tools
     // with reasoning on (live-verified 2026-10-27). 6.1 Terra (2026-10-26,
     // $1/$5) is the default: cheaper than 5.6 Terra, and the 5.6 tiers have
-    // left OpenAI's models page.
+    // left OpenAI's models page. 6.3 Astra (2026-12-11) is the flagship at
+    // 6.2 Astra's price.
     models: [
       'gpt-6.1-terra',
+      'gpt-6.3-astra',
       'gpt-6.2-sol',
       'gpt-6.2-astra',
       'gpt-6.1-sol',
@@ -302,9 +311,12 @@ export const AI_PROVIDERS: AiProviderMeta[] = [
     liveModels: true,
     models: [
       'openrouter/auto',
+      'anthropic/claude-opus-5.6',
+      'anthropic/claude-sonnet-5.6',
       'anthropic/claude-opus-5.5',
       'anthropic/claude-fable-5.2',
       'anthropic/claude-sonnet-5',
+      'openai/gpt-6.3-astra',
       'openai/gpt-6-astra',
       'openai/gpt-6-sol',
       'openai/gpt-6-luna',
@@ -327,6 +339,8 @@ export const AI_PROVIDERS: AiProviderMeta[] = [
     // in. Ids ending "@eu" route through EU providers only.
     models: [
       'claude-sonnet-5',
+      'claude-opus-5-6',
+      'claude-sonnet-5-6',
       'claude-opus-5-5',
       'claude-opus-4-8',
       'gpt-6-sol',
@@ -478,6 +492,8 @@ export const AI_PROVIDERS: AiProviderMeta[] = [
     // so they stay out until one exists.
     models: [
       'claude-sonnet-5',
+      'claude-opus-5-6',
+      'claude-sonnet-5-6',
       'claude-opus-5-5',
       'claude-opus-5',
       'claude-fable-5-2',

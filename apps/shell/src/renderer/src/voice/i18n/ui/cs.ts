@@ -42,6 +42,16 @@ export const cs = {
   nothingDone: 'Nic se nezměnilo. Zkuste to říct jinak.',
   unfinished:
     'Úloha se zastavila před dokončením. Zkontrolujte, kam až došla, a řekněte, co zbývá.',
+  confirmPress: 'Stisknout „{label}“ v aplikaci {app}?',
+  confirmKeys: 'Stisknout {label} v aplikaci {app}?',
+  confirmEnter: 'Stisknout Enter v aplikaci {app}? Může to odeslat nebo potvrdit.',
+  confirmPassword: 'Psát do pole pro heslo v aplikaci {app}?',
+  confirmPasswordEnter:
+    'Psát do pole pro heslo v aplikaci {app} a stisknout Enter? Může to přihlásit.',
+  confirmDrop: 'Pustit to na „{label}“ v aplikaci {app}?',
+  confirmDrag: 'Přetáhnout „{label}“ v aplikaci {app}?',
+  confirmYes: 'Provést',
+  confirmNo: 'Zrušit',
   title: 'Modely hlasového ovládání',
   asr: 'Rozpoznávání řeči',
   tts: 'Mluvené odpovědi',

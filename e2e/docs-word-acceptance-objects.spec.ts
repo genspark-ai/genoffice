@@ -322,6 +322,9 @@ test('Insert > Pictures places a picture that takes a wrapping and a drag; Inser
     await caretAtEnd(page, 'sixth')
     await ribbonTab(page, 'Insert')
     await ribbon(page, 'Chart').click()
+    // Chart opens Word's family menu; the first family flies out Column
+    await page.locator('.chart-menu-family').first().hover()
+    await page.locator('.chart-gallery-tile').first().click()
     const chart = page.locator('.modal', { hasText: 'Insert Chart' })
     await expect(chart.locator('button', { hasText: /^Column$/ })).toHaveClass(/btn-primary/)
     await chart.locator('.modal-actions button.btn-primary').click()

@@ -184,12 +184,17 @@ describe('provider model catalog', () => {
     expect(kimi.needsBaseUrl).toBeUndefined()
   })
 
-  it('seeds Claude with Sonnet 5.5 as default and Gemini with 4 Argon ahead of 3.8 Flash', () => {
+  it('seeds Claude with Sonnet 5.6 as default and Gemini with 4 Argon ahead of 3.8 Flash', () => {
     const anthropic = AI_PROVIDERS.find((provider) => provider.id === 'anthropic')!
-    expect(anthropic.models.slice(0, 2)).toEqual(['claude-opus-5-5', 'claude-sonnet-5-5'])
-    expect(anthropic.defaultModel).toBe('claude-sonnet-5-5')
+    expect(anthropic.models.slice(0, 2)).toEqual(['claude-opus-5-6', 'claude-sonnet-5-6'])
+    expect(anthropic.defaultModel).toBe('claude-sonnet-5-6')
     expect(anthropic.models.indexOf('claude-fable-5-2')).toBe(2)
     expect(anthropic.models).toContain('claude-fable-5-1')
+    expect(anthropic.models).toEqual(
+      expect.arrayContaining(['claude-opus-5-5', 'claude-sonnet-5-5']),
+    )
+    const openai = AI_PROVIDERS.find((provider) => provider.id === 'openai')!
+    expect(openai.models.slice(0, 2)).toEqual(['gpt-6.1-terra', 'gpt-6.3-astra'])
     const gemini = AI_PROVIDERS.find((provider) => provider.id === 'gemini')!
     expect(gemini.models.slice(0, 2)).toEqual(['gemini-4-argon', 'gemini-3.8-flash'])
     expect(gemini.defaultModel).toBe('gemini-3.8-flash')

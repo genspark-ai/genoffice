@@ -1,0 +1,32 @@
+import type { QuickWords } from './words'
+
+export default {
+  next: ['następna strona', 'następny slajd', 'przejdź do następnej strony'],
+  previous: ['poprzednia strona', 'poprzedni slajd', 'wróć do poprzedniej strony'],
+  down: ['przewiń w dół', 'przewiń niżej'],
+  up: ['przewiń w górę', 'przewiń wyżej'],
+  start: ['pierwsza strona', 'pierwszy slajd', 'na początek', 'wróć na początek', 'na górę'],
+  end: ['ostatnia strona', 'ostatni slajd', 'na koniec', 'na dół'],
+  zoomIn: ['powiększ stronę'],
+  zoomOut: ['pomniejsz stronę', 'zmniejsz stronę'],
+  zoomFit: ['dopasuj do szerokości', 'szerokość strony'],
+  undo: ['cofnij', 'cofnij to'],
+  redo: ['ponów', 'wykonaj ponownie'],
+  home: ['wróć do strony głównej', 'strona główna', 'przejdź do strony głównej'],
+  again: ['jeszcze raz', 'ponownie'],
+  save: ['zapisz', 'zapisz plik'],
+  copy: ['kopiuj', 'skopiuj'],
+  paste: ['wklej'],
+  selectAll: ['zaznacz wszystko'],
+  newTab: ['nowa karta', 'otwórz nową kartę'],
+  reload: ['odśwież', 'odśwież stronę', 'załaduj ponownie'],
+  page: [
+    'strona {n}',
+    'slajd {n}',
+    'przejdź do strony {n}',
+    'idź do strony {n}',
+    'przejdź do slajdu {n}',
+  ],
+  before: ['proszę', 'czy możesz'],
+  after: ['proszę'],
+} satisfies QuickWords

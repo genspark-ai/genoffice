@@ -18,6 +18,7 @@ import {
   reorderVisualAdd,
   updateVisualAdd,
 } from './edit-journal'
+import { floatCellPicture } from './cell-image-float'
 import { t } from './i18n/locale'
 import {
   captureVisualJournal,
@@ -122,6 +123,10 @@ export function handleVisualCommand(
   const visualId = targetId ?? selectedVisualIds().at(-1)
   if (group === 'paste') {
     pasteVisual(ctx)
+    return true
+  }
+  if (group === 'float-from-cell') {
+    void floatCellPicture(ctx)
     return true
   }
   if (!runtime || !visualId) return true
@@ -654,7 +659,9 @@ export function cropRect(
 }
 
 /// The media type an embedded picture can carry; null for anything else.
-function embeddedImageType(dataUrl: string): 'image/png' | 'image/jpeg' | 'image/gif' | null {
+export function embeddedImageType(
+  dataUrl: string,
+): 'image/png' | 'image/jpeg' | 'image/gif' | null {
   const mime = /^data:([^;,]+)[;,]/.exec(dataUrl)?.[1]
   return (['image/png', 'image/jpeg', 'image/gif'] as const).find((type) => type === mime) ?? null
 }

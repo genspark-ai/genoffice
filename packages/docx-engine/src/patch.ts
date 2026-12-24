@@ -15,6 +15,7 @@ import {
 import { REDACT_EL, REDACT_NS, REDACT_PREFIX } from '@genoffice/agent-core/redact-range'
 import {
   applyImageWrap,
+  setAnchorWrapDistances,
   generateParagraphXml,
   inlineRunsXml,
   mergePPrFormat,
@@ -1311,9 +1312,9 @@ export async function saveDocx(
       image.posOffsetEmu === undefined && image.posH && image.posV
         ? { h: image.posH, v: image.posV }
         : undefined
-    return image.wrap
-      ? applyImageWrap(xml, image.wrap, image.posOffsetEmu, marginAlign, image.zOrder)
-      : xml
+    if (!image.wrap) return xml
+    const anchored = applyImageWrap(xml, image.wrap, image.posOffsetEmu, marginAlign, image.zOrder)
+    return image.wrapDistEmu ? setAnchorWrapDistances(anchored, image.wrapDistEmu) : anchored
   }
   /** Pictures the editor inserted into existing paragraphs (table cells) carry
    *  a placeholder token for r:embed and the docPr id; land their bytes and

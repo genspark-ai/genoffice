@@ -45,7 +45,7 @@ const saved = (file: string) => boardSchema.parse(JSON.parse(readFileSync(file, 
 describe('whiteboard files', () => {
   it('creates a blank board the app parser accepts, titled after the file or --title', async () => {
     const dir = tempDir()
-    const out = join(dir, 'empty.whiteboard')
+    const out = join(dir, 'empty.board')
     expect((await run(['create', '--type', 'whiteboard', '--out', out])).code).toBe(0)
     expect(saved(out)).toMatchObject({ title: 'empty', shapes: [] })
     const named = join(dir, 'named.whiteboard')
@@ -53,6 +53,8 @@ describe('whiteboard files', () => {
     expect(saved(named).title).toBe('Launch')
     const info = (await run(['info', named, '--json'])).json()
     expect(info.detail).toMatchObject({ format: 'whiteboard', title: 'Launch', objects: 0 })
+    const fresh = (await run(['info', out, '--json'])).json()
+    expect(fresh.detail).toMatchObject({ format: 'whiteboard', title: 'empty', objects: 0 })
   })
 
   it('builds a board from ops, with later ops using the ids add names', async () => {

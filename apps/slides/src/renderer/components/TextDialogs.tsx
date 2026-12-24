@@ -133,7 +133,7 @@ export function FontDialog({
 
   return (
     // data-keep-edit: over a text edit the dialog acts on the saved selection, which a commit would lose
-    <div className="modal-backdrop" data-keep-edit="" onClick={onClose}>
+    <div className="modal-backdrop" data-keep-edit="">
       <div className="modal" {...dialogProps} onClick={(e) => e.stopPropagation()}>
         <h2 id={titleId}>{t('ribbonTdFontTitle')}</h2>
         <div className="dlg-tabs" role="tablist">
@@ -405,7 +405,7 @@ export function ParagraphDialog({
   )
 
   return (
-    <div className="modal-backdrop" data-keep-edit="" onClick={onClose}>
+    <div className="modal-backdrop" data-keep-edit="">
       <div className="modal" {...dialogProps} onClick={(e) => e.stopPropagation()}>
         <h2 id={titleId}>{t('ribbonTdParagraphTitle')}</h2>
         <fieldset className="dlg-group">
@@ -542,7 +542,7 @@ export function ColumnsDialog({
   const onEnter = (e: React.KeyboardEvent) => e.key === 'Enter' && apply()
 
   return (
-    <div className="modal-backdrop" data-keep-edit="" onClick={onClose}>
+    <div className="modal-backdrop" data-keep-edit="">
       <div className="modal" {...dialogProps} onClick={(e) => e.stopPropagation()}>
         <h2 id={titleId}>{t('ribbonTdColumns')}</h2>
         <div className="dlg-two-col">
@@ -686,7 +686,7 @@ export function CellMarginsDialog({
   const onEnter = (e: React.KeyboardEvent) => e.key === 'Enter' && apply()
 
   return (
-    <div className="modal-backdrop" data-keep-edit="" onClick={onClose}>
+    <div className="modal-backdrop" data-keep-edit="">
       <div
         className="modal cell-text-layout-dlg"
         {...dialogProps}
@@ -800,7 +800,7 @@ export function SplitCellsDialog({
   )
 
   return (
-    <div className="modal-backdrop" data-keep-edit="" onClick={onClose}>
+    <div className="modal-backdrop" data-keep-edit="">
       <div className="modal" {...dialogProps} onClick={(e) => e.stopPropagation()}>
         <h2 id={titleId}>{t('ribbonTblSplitCells')}</h2>
         <div className="dlg-two-col">

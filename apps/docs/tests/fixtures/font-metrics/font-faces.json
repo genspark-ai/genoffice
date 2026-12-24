@@ -2236,6 +2236,18 @@
       "src": "local('STSongti-TC-Regular'), local('Songti TC Regular')"
     }
   ],
+  "GenOffice Symbol": [
+    {
+      "ascent-override": "89.11%",
+      "descent-override": "21.63%",
+      "font-family": "'GenOffice Symbol'",
+      "font-style": "normal",
+      "font-weight": "normal",
+      "line-gap-override": "4.25%",
+      "src": "local('Symbol')",
+      "unicode-range": "U+A0-BF, U+D7, U+F7, U+192, U+391-3D6, U+2000-23FF, U+25CA, U+2660-2666, U+F8E5-F8FF"
+    }
+  ],
   "GenOffice Tamil": [
     {
       "font-display": "block",

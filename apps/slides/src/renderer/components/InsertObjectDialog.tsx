@@ -26,7 +26,7 @@ export function InsertObjectDialog({
   const [picked, setPicked] = useState(0)
   const [asIcon, setAsIcon] = useState(false)
   return (
-    <div className="modal-backdrop" onClick={onClose}>
+    <div className="modal-backdrop">
       <div
         className="modal action-show-dlg insert-object-dlg"
         {...dialogProps}

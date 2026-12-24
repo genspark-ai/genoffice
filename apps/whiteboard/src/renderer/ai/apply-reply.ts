@@ -7,6 +7,8 @@ export interface ReplyOutcome {
   board: Board
   // what the reply changed or added and is still on the board
   touched: string[]
+  // the touched objects and any other that is no longer as it was, such as what a move carried along
+  changed: Shape[]
   generated: Shape[]
   rejected: RejectedOp[]
 }
@@ -38,8 +40,10 @@ export function applyReply(
     ...(ops?.applied.flatMap((item) => item.ids) ?? []),
     ...generated.map((shape) => shape.id),
   ])
+  const before = new Set(board.shapes)
   return {
     board: shapes === board.shapes ? board : { ...base, shapes },
+    changed: shapes.filter((shape) => !before.has(shape) || touched.has(shape.id)),
     touched: [...touched].filter((item) => live.has(item)),
     generated,
     rejected: ops?.rejected ?? [],

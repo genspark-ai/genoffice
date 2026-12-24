@@ -10,6 +10,7 @@ import type { Node as ProseMirrorNode } from '@tiptap/pm/model'
 import { Plugin, PluginKey } from '@tiptap/pm/state'
 import { Decoration, DecorationSet, type EditorView } from '@tiptap/pm/view'
 import { DOC_CSS_COMMITTED_EVENT, WRAP_WIDTHS_COMMITTED_EVENT } from './cjk-punct-shrink'
+import { noteLateRewrap } from './settled-measure'
 
 interface Squeeze {
   /** horizontal scale, below 1 */
@@ -44,6 +45,16 @@ export function fitTextLines(doc: ProseMirrorNode): number[] {
   }
   return lines
 }
+
+// a line is squeezed a frame after it lands
+const fitLineSets = new WeakMap<ProseMirrorNode, Set<number>>()
+noteLateRewrap((_node, pos, doc) => {
+  const lines = fitTextLines(doc)
+  if (lines.length === 0) return false
+  let set = fitLineSets.get(doc)
+  if (!set) fitLineSets.set(doc, (set = new Set(lines)))
+  return set.has(pos)
+})
 
 /** how far a line of `natural` width is squeezed to fit `avail`; 1 = not at all */
 export function fitTextScale(natural: number, avail: number): number {

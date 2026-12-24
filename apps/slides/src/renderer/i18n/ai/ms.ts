@@ -7,7 +7,7 @@ export const ms = {
   aiEmptyGenBody2: 'AI terus menjana keseluruhan dek slaid.',
   aiStarterGenReport: 'Sediakan dek laporan projek suku tahunan',
   aiStarterGenLaunch: 'Cipta pembentangan pelancaran produk',
-  aiStarterGenTraining: 'Sediakan dek latihan orientasi pekerja baharu',
+  aiStarterGenTraining: 'Sediakan dek orientasi pekerja baharu',
   aiQcStart: 'Penjanaan selesai — menyemak susun atur {count} halaman…',
   aiQcPageOk: 'Halaman {n}: susun atur baik',
   aiQcPageFixed: 'Halaman {n}: {summary}',
@@ -98,7 +98,7 @@ export const ms = {
   aiRollbackUndo: 'Guna semula',
   aiStarterPolishTitle: 'Perbaik tajuk dan teks slaid ini',
   aiStarterTighten: 'Jadikan isi penting slaid ini lebih ringkas',
-  aiStarterProofread: 'Semak kesilapan taip dalam keseluruhan persembahan dan betulkan',
+  aiStarterProofread: 'Betulkan kesilapan taip semua slaid',
   aiTurnLimit:
     '(Had pusingan panggilan alat untuk permintaan ini telah dicapai; jawapan di atas berdasarkan langkah yang telah selesai dan mungkin tidak lengkap.)',
   aiStoppedNote: '(dihentikan)',

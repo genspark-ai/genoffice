@@ -36,10 +36,6 @@ describe('keepsOneLine', () => {
     expect(keepsOneLine('AI \u8981\u7d04')).toBe(true)
   })
 
-  it('keeps the product name whole', () => {
-    expect(keepsOneLine('Genspark AI')).toBe(true)
-  })
-
   it('lets a caption of Latin words fold', () => {
     expect(keepsOneLine('Table of Contents')).toBe(false)
     expect(keepsOneLine('Alle Fenster zusammenführen')).toBe(false)

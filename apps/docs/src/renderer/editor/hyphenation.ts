@@ -5,6 +5,7 @@ import type { Node as ProseMirrorNode } from '@tiptap/pm/model'
 import { Plugin, PluginKey, type EditorState, type Transaction } from '@tiptap/pm/state'
 import { Decoration, DecorationSet, type EditorView } from '@tiptap/pm/view'
 import { rangeSlot } from '../dom-range'
+import { noteLateRewrap } from './settled-measure'
 import { PHASED_CONTENT_SETTLED_EVENT, isPhasedContentPending } from '../phased-content'
 import {
   DOC_CSS_COMMITTED_EVENT,
@@ -193,6 +194,9 @@ const followers = new Set<EditorView>()
 const configListeners = new Set<() => void>()
 
 export const docHyphenation = (): Readonly<HyphenationConfig> => docConfig
+
+// the line rules are enforced once the tail has settled
+noteLateRewrap(() => docConfig.on && (docConfig.limit > 0 || docConfig.zonePx > 0))
 
 /** what was cut under another value is stale; empty when those places do not hyphenate */
 export function docHyphenationSig(): string {

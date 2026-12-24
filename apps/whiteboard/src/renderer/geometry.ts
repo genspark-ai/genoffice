@@ -88,11 +88,49 @@ export function zoomAt(camera: Camera, screen: Point, requested: number): Camera
   return { x: screen.x - world.x * zoom, y: screen.y - world.y * zoom, zoom }
 }
 
+const FIT_PAD = { x: 80, y: 55 }
+const FIT_MIN_ZOOM = 0.1
+
+/** Whether a fit shows all of `box`: one too large for the smallest zoom is cut off at its ends. */
+export function fitShows(box: Box, width: number, height: number): boolean {
+  return (
+    box.width * FIT_MIN_ZOOM <= width - 2 * FIT_PAD.x &&
+    box.height * FIT_MIN_ZOOM <= height - 2 * FIT_PAD.y
+  )
+}
+
 export function fitTo(box: Box, width: number, height: number): Camera {
-  const zoom = Math.max(0.1, Math.min(1.5, (width - 160) / box.width, (height - 110) / box.height))
+  const zoom = Math.max(
+    FIT_MIN_ZOOM,
+    Math.min(1.5, (width - 2 * FIT_PAD.x) / box.width, (height - 2 * FIT_PAD.y) / box.height),
+  )
   return {
     x: (width - box.width * zoom) / 2 - box.x * zoom,
     y: (height - box.height * zoom) / 2 - box.y * zoom,
     zoom,
   }
+}
+
+/** The part of the board a window of this size shows, inside the margin a fit leaves. */
+export function viewBox(camera: Camera, width: number, height: number): Box {
+  const { x, y } = worldPoint(FIT_PAD, camera)
+  return {
+    x,
+    y,
+    width: Math.max(0, width - 2 * FIT_PAD.x) / camera.zoom,
+    height: Math.max(0, height - 2 * FIT_PAD.y) / camera.zoom,
+  }
+}
+
+/** The camera that shows all of `box`: moved the least where it fits at this zoom, else fitted to it. */
+export function reveal(camera: Camera, box: Box, width: number, height: number): Camera {
+  const view = viewBox(camera, width, height)
+  if (box.width > view.width + 0.5 || box.height > view.height + 0.5)
+    return fitTo(box, width, height)
+  const shift = (start: number, size: number, from: number, room: number) =>
+    start < from ? from - start : Math.min(0, from + room - start - size)
+  const dx = shift(box.x, box.width, view.x, view.width)
+  const dy = shift(box.y, box.height, view.y, view.height)
+  if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5) return camera
+  return { ...camera, x: camera.x + dx * camera.zoom, y: camera.y + dy * camera.zoom }
 }

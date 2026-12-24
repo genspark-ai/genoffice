@@ -208,6 +208,10 @@ describe('docStyleCss grid strut face', () => {
       ".doc-page :is(.doc-grid-strut,.doc-ea-strut) { font-family:var(--doc-strut-face,'GenOffice Grid Strut'),var(--doc-grid-strut-tail,serif) !important }",
     )
     expect(css).toContain('--doc-grid-strut-tail:')
+    // a typed grid paces the line: runs keep the paragraph's box
+    expect(css).not.toContain(
+      ":where(.doc-ea-strut:not(.doc-lh-fixed)) span[style*='--doc-run-lh']",
+    )
   })
 
   it('emits no body strut face without an EA face or with a Latin one; the rules stay for paragraph faces', () => {
@@ -239,6 +243,14 @@ describe('docStyleCss grid strut face', () => {
     // not the face the strut measured, and offset boxes union past the grid
     expect(css).toContain(
       ".doc-page :is(.doc-grid-strut,.doc-ea-strut) .doc-east-asian-font { font-family:var(--doc-strut-face,'GenOffice Grid Strut'),",
+    )
+    // declared runs too, each on its own face's line: Calibri 10.5 beside SimSun
+    // 10.5 unioned to 14.3pt for Word's 13.6, a 14pt Symbol brace to 18.2 for 17.2
+    expect(css).toContain(
+      ".doc-page :is(.doc-grid-strut,.doc-ea-strut) span[style*='--doc-run-ff'] { font-family:var(--doc-strut-face,'GenOffice Grid Strut'),var(--doc-run-ff) !important }",
+    )
+    expect(css).toContain(
+      ".doc-page :where(.doc-ea-strut:not(.doc-lh-fixed)) span[style*='--doc-run-lh']:where(:not([style*='vertical-align:su'], [style*='vertical-align: su'])) { line-height:calc(var(--doc-run-lh) * 1em * var(--doc-line-mult,1)) }",
     )
     // balanced spaces too: their 0.8/0.2 one-glyph face unions a Gulim 12pt line
     // under a Malgun strut to 17.1pt for Word's 15.6

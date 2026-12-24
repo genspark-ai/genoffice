@@ -132,6 +132,8 @@ export const nl = {
   dlgHfFooterLeft: 'Voettekst · Links',
   dlgHfFooterCenter: 'Voettekst · Midden',
   dlgHfFooterRight: 'Voettekst · Rechts',
+  dlgMarginsHeader: 'Koptekst',
+  dlgMarginsFooter: 'Voettekst',
   dlgHfPageNumber: 'Paginanummer',
   dlgHfPageCount: "Aantal pagina's",
   dlgHfDate: 'Datum',

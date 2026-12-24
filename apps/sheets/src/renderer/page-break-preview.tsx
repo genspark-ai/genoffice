@@ -9,6 +9,7 @@
  */
 import type { PageSetupJournalState } from './edit-journal'
 import { t } from './i18n/locale'
+import { resolveMargins } from './print-settings'
 import type { LazyWorkbookState, UniverRuntime, UniverWorksheet } from './univer-state'
 import { fileToScreen } from './view-transform'
 
@@ -34,18 +35,12 @@ const PAPER_INCHES: Record<number, { width: number; height: number }> = {
   11: { width: 5.83, height: 8.27 },
 }
 
-const MARGIN_PRESETS = {
-  normal: { left: 0.7, right: 0.7, top: 0.75, bottom: 0.75 },
-  wide: { left: 1, right: 1, top: 1, bottom: 1 },
-  narrow: { left: 0.25, right: 0.25, top: 0.75, bottom: 0.75 },
-} as const
-
 export function printablePagePt(pageSetup: PageSetupJournalState): {
   width: number
   height: number
 } {
   const paper = PAPER_INCHES[pageSetup.paperSize ?? 9] ?? PAPER_INCHES[9]!
-  const margins = MARGIN_PRESETS[pageSetup.margins ?? 'normal']
+  const margins = resolveMargins(pageSetup.margins, undefined)
   const landscape = pageSetup.orientation === 'landscape'
   const width = (landscape ? paper.height : paper.width) - margins.left - margins.right
   const height = (landscape ? paper.width : paper.height) - margins.top - margins.bottom

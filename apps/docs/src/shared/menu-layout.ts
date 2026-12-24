@@ -373,6 +373,9 @@ const WORD_MENU = [
       'tools-envelopes',
       'tools-labels',
       '---',
+      // Word reaches the Organizer through Tools ▸ Templates and Add-ins…
+      'tools-style-organizer',
+      '---',
       'tools-customize-keyboard',
       // Word for Mac keeps Preferences in the application menu
       { slot: 'settings-off-mac' },

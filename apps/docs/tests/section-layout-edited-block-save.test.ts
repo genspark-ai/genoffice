@@ -114,12 +114,23 @@ describe('section layout change on the break paragraph', () => {
         matchCase: true,
       },
     ])
-    expect(plan.saveBlocks[1]?.kind).toBe('generated')
+    expect(plan.saveBlocks[1]?.kind).toBe('xml')
     expect(xml).toContain('Last line of section one, edited')
     const sectPr = firstSectPr(xml)
     expect(sectPr).toContain('w:orient="landscape"')
     expect(sectPr).toContain('w:w="15840" w:h="12240"')
     expect(sectPr).toContain('w:left="720"')
+    expect(xml.match(/<w:sectPr/g)).toHaveLength(2)
+  })
+
+  it('reaches the file when the edit rebuilt the paragraph', async () => {
+    const { plan, xml } = await saveWithLayoutChange([
+      { op: 'findReplace', find: 'Last line', replace: 'Last\tline', matchCase: true },
+    ])
+    expect(plan.saveBlocks[1]?.kind).toBe('generated')
+    const sectPr = firstSectPr(xml)
+    expect(sectPr).toContain('w:orient="landscape"')
+    expect(sectPr).toContain('w:w="15840" w:h="12240"')
     expect(xml.match(/<w:sectPr/g)).toHaveLength(2)
   })
 })

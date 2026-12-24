@@ -131,6 +131,8 @@ export const id = {
   dlgHfFooterLeft: 'Footer · Kiri',
   dlgHfFooterCenter: 'Footer · Tengah',
   dlgHfFooterRight: 'Footer · Kanan',
+  dlgMarginsHeader: 'Header',
+  dlgMarginsFooter: 'Footer',
   dlgHfPageNumber: 'Nomor halaman',
   dlgHfPageCount: 'Jumlah halaman',
   dlgHfDate: 'Tanggal',

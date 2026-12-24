@@ -593,6 +593,7 @@ export const de = {
   appMarginsNormal: 'Seitenränder: Normal',
   appMarginsWide: 'Seitenränder: Breit',
   appMarginsNarrow: 'Seitenränder: Schmal',
+  appMarginsCustom: 'Seitenränder: Benutzerdefiniert',
   appPaperSizeNote: 'Papierformat: {name}',
   appPrintScaleNote: 'Druckskalierung: {scale} %',
   appFitAutomatic: 'automatisch',
@@ -631,6 +632,8 @@ export const de = {
   appCsvExportNeedsFullLoad:
     'Der CSV-Export erfordert die vollständig geladene Arbeitsmappe — warten Sie, bis das Laden abgeschlossen ist.',
   appCsvExportTooLarge: 'Das Blatt ist zu groß für den CSV-Export.',
+  appCsvExportWorkbookTooLarge:
+    'Diese Arbeitsmappe ist zu groß, um vollständig in den Speicher geladen zu werden; sie kann daher nicht als CSV exportiert werden.',
   appCsvExportCanceled: 'CSV-Export abgebrochen.',
   appCsvExported: '{path} exportiert.',
   appCsvExportedActiveOnly:
@@ -1146,6 +1149,8 @@ export const de = {
   appMarginNormal: 'Normal',
   appMarginWide: 'Breit',
   appMarginNarrow: 'Schmal',
+  appMarginCustom: 'Benutzerdefiniert',
+  appMarginCustomOpen: 'Benutzerdefinierte Seitenränder…',
   appOrientationLabel: 'Ausrichtung',
   appOrientationTitle: 'Ausrichtung — {value}',
   appPortrait: 'Hochformat',
@@ -1678,6 +1683,9 @@ export const de = {
   appVisualFlipV: 'Vertikal spiegeln',
   appVisualFlipH: 'Horizontal spiegeln',
   appCtxPasteVisual: 'Bild oder Form einfügen',
+  appCtxFloatCellPicture: 'In schwebendes Bild umwandeln',
+  appCellPictureFloatFailed:
+    'Das Bild in der Zelle konnte nicht in ein schwebendes Bild umgewandelt werden.',
 
   // ── Spelling check (F7 / Review ▸ Proofing) ──
   appSpellTitle: 'Rechtschreibung',
@@ -1705,4 +1713,20 @@ export const de = {
   appSpellUnavailable: 'Die Rechtschreibprüfung ist in diesem Fenster nicht verfügbar.',
   appSpellReplaceAll: 'Alle durch „{suggestion}“ ersetzen',
   appSpellChangedAll: '{count} Zellen mit „{word}“ korrigiert.',
+  appSpellingBtn: 'Rechtschreibung',
+  appPrevComment: 'Vorheriger Kommentar',
+  appNextComment: 'Nächster Kommentar',
+  appWorkbookLinks: 'Arbeitsmappenlinks',
+  appAccountingFormat: 'Buchhaltungszahlenformat',
+  appPercentStyle: 'Prozentformat',
+  appCommaStyle: '1.000er-Trennzeichen',
+  appFillShading: 'Füllfarbe',
+  appNumberFormatLabel: 'Zahlenformat',
+  appChartCatScatter: 'Punkt (X Y)',
+  appChartCatCombo: 'Kombination',
+  appNumTextTitle: 'Als Text gespeicherte Zahl',
+  appNumTextBody:
+    'Die Zahl in dieser Zelle ist als Text formatiert oder ihr geht ein Apostroph voraus.',
+  appNumTextConvert: 'In eine Zahl umwandeln',
+  appNumTextIgnore: 'Fehler ignorieren',
 } satisfies Record<keyof typeof zh, string>

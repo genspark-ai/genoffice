@@ -1,0 +1,32 @@
+import type { QuickWords } from './words'
+
+export default {
+  next: ['další stránka', 'další snímek', 'na další stránku'],
+  previous: ['předchozí stránka', 'předchozí snímek', 'na předchozí stránku'],
+  down: ['posuň dolů', 'posunout dolů', 'roluj dolů'],
+  up: ['posuň nahoru', 'posunout nahoru', 'roluj nahoru'],
+  start: ['první stránka', 'první snímek', 'na začátek', 'zpět na začátek', 'úplně nahoru'],
+  end: ['poslední stránka', 'poslední snímek', 'na konec', 'úplně dolů'],
+  zoomIn: ['zvětši stránku', 'zvětšit stránku'],
+  zoomOut: ['zmenši stránku', 'zmenšit stránku'],
+  zoomFit: ['přizpůsobit šířce', 'šířka stránky'],
+  undo: ['vrátit zpět', 'vrať to zpět'],
+  redo: ['znovu provést'],
+  home: ['zpět na domovskou stránku', 'na domovskou stránku', 'jdi domů'],
+  again: ['ještě jednou', 'znovu'],
+  save: ['uložit', 'ulož', 'uložit soubor'],
+  copy: ['kopírovat', 'zkopíruj'],
+  paste: ['vložit', 'vlož'],
+  selectAll: ['vybrat vše', 'vyber vše'],
+  newTab: ['nová karta', 'otevři novou kartu'],
+  reload: ['obnovit', 'obnov stránku', 'načíst znovu'],
+  page: [
+    'stránka {n}',
+    'snímek {n}',
+    'přejdi na stránku {n}',
+    'jdi na stránku {n}',
+    'na stránku {n}',
+  ],
+  before: ['prosím', 'můžeš'],
+  after: ['prosím'],
+} satisfies QuickWords

@@ -59,6 +59,7 @@ export const cs = {
   aiNameFile: 'Pojmenovat pomocí AI…',
   ribbonCollapse: 'Sbalit pás karet',
   ribbonExpand: 'Rozbalit pás karet',
+  ribbonCompact: 'Kompaktní pás karet (pouze ikony)',
   ribbonGroupInsert: 'Vložit',
   editText: 'Upravit text',
   fontSize: 'Velikost písma',

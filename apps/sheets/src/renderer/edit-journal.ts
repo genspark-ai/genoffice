@@ -22,6 +22,7 @@ import { columnLabel, parseRange } from '@genoffice/xlsx-gateway/domain/cell-add
 import { fillDisplayColor, resolveStyleColor } from '@genoffice/xlsx-gateway/domain/style-color'
 import { splitSheetRef } from '@genoffice/xlsx-gateway/domain/chart-visual'
 import { CHART_CATEGORY_WIRE_MAX, CHART_TEXT_WIRE_MAX } from '../shared/desktop-api'
+import type { PageMarginsSetting } from '@genoffice/xlsx-gateway/shared/edit-schemas'
 import { ADDABLE_SHAPE_TYPES } from '@genoffice/xlsx-gateway/shared/shape-types'
 import { INDENT_STEP_PX } from './selection-format'
 import { mapAreasToScreen, mapTitleRowsToScreen } from './print-settings'
@@ -297,7 +298,8 @@ export interface PageSetupJournalState {
   fitToHeight?: number
   /// Scale and fit are exclusive; whichever the user touched last wins.
   fitToPage?: boolean
-  margins?: 'normal' | 'wide' | 'narrow'
+  /// A preset, or Custom Margins: six distances in inches.
+  margins?: PageMarginsSetting
   printGridlines?: boolean
   printHeadings?: boolean
   showGridlines?: boolean

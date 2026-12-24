@@ -421,12 +421,11 @@ function ensureThirdPartyNotices() {
 }
 
 /** @type {import('electron-builder').Configuration} */
-// NSIS makes every declared ProgId the extension's default opener; for the
-// office types that is the point, for plain text/JSON and the legacy Word
-// 97-2003 .doc/.dot it would hijack the system editor, so Windows leaves those
-// out (mac/Linux still declare them for Open With). GenOffice opens .doc/.dot
-// through its own Open dialog on every platform.
-const WIN_OPEN_WITH_ONLY_EXTS = new Set(['txt', 'json', 'doc', 'dot', 'ppt', 'vsdx', 'vsdm'])
+// electron-builder appends a platform's fileAssociations to this list, so a
+// Windows-only subset cannot be declared here. NSIS makes every declared ProgId
+// the extension's default opener; build/installer.nsh hands plain text, JSON,
+// legacy .doc/.dot/.ppt and Visio back to the system right after
+// (GenOfficeOpenWithOnlyTypes), leaving GenOffice in their Open with list.
 const FILE_ASSOCIATIONS = [
   {
     ext: 'docx',
@@ -618,6 +617,14 @@ const FILE_ASSOCIATIONS = [
     mimeType: 'text/html',
   },
   {
+    ext: 'board',
+    name: 'AI Whiteboard Document',
+    role: 'Editor',
+    icon: 'whiteboard',
+    mimeType: 'application/x-genoffice-whiteboard',
+  },
+  {
+    // what a board was saved as before .board
     ext: 'whiteboard',
     name: 'AI Whiteboard Document',
     role: 'Editor',
@@ -798,8 +805,8 @@ const config = {
     extendInfo: {
       NSMicrophoneUsageDescription:
         'GenOffice records your narration when you record a slide show, and listens for your commands while voice control is on.',
-      // Photo Booth's library sits behind the Photos permission; without this text macOS refuses
-      // the read with no prompt
+      // Photo Booth's library sits behind the Photos permission: macOS asks with this text, and
+      // only when the hardened runtime carries the photos-library entitlement
       NSPhotoLibraryUsageDescription:
         'GenOffice reads a photo another application saved to your library when you ask voice control to use it.',
     },
@@ -818,7 +825,6 @@ const config = {
         arch: [winArch],
       },
     ],
-    fileAssociations: FILE_ASSOCIATIONS.filter((a) => !WIN_OPEN_WITH_ONLY_EXTS.has(a.ext)),
     extraResources: [
       {
         from: WIN_SIDECAR,

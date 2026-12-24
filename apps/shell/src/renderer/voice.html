@@ -137,6 +137,44 @@
       .line.error {
         color: var(--danger);
       }
+      #confirm {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        padding: 10px;
+        border: 1px solid var(--color-btn-primary);
+        border-radius: 8px;
+        background: var(--surface-subtle);
+      }
+      #confirm[hidden] {
+        display: none;
+      }
+      #confirm-text {
+        font-weight: 600;
+        overflow-wrap: anywhere;
+      }
+      #confirm-buttons {
+        display: flex;
+        justify-content: flex-end;
+        gap: 8px;
+      }
+      #confirm-yes {
+        padding: 5px 14px;
+        border: 1px solid var(--color-btn-primary);
+        border-radius: 6px;
+        background: var(--color-btn-primary);
+        color: var(--color-btn-primary-text);
+        font: inherit;
+        cursor: pointer;
+      }
+      #confirm-yes:hover {
+        background: var(--color-btn-primary-hover);
+      }
+      #confirm-yes:focus-visible,
+      #confirm-no:focus-visible {
+        outline: 2px solid var(--color-btn-primary);
+        outline-offset: 2px;
+      }
       form,
       #actions {
         display: flex;
@@ -247,6 +285,13 @@
     <div id="meter"><div id="level"></div></div>
     <div id="hint"></div>
     <div id="log"></div>
+    <div id="confirm" role="alertdialog" aria-labelledby="confirm-text" hidden>
+      <div id="confirm-text"></div>
+      <div id="confirm-buttons">
+        <button class="plain" type="button" id="confirm-no"></button>
+        <button type="button" id="confirm-yes"></button>
+      </div>
+    </div>
     <div id="files" hidden></div>
     <form id="form">
       <button class="plain" type="button" id="attach">

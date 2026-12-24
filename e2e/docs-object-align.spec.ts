@@ -8,7 +8,7 @@ import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from '
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import JSZip from 'jszip'
-import { launchShell, closeAndSaveVideo, waitForPageWithUrl } from './helpers'
+import { launchShell, closeAndSaveVideo, waitForPageWithUrl, reveal } from './helpers'
 import {
   boxRects,
   docxWith,
@@ -44,7 +44,7 @@ const docxWithPictures = (): Promise<Buffer> =>
   )
 
 async function align(page: Page, item: string): Promise<void> {
-  await page.locator('.rb-big', { hasText: /^Align$/ }).click()
+  await (await reveal(page.locator('.rb-big:not(.rb-group-fold)', { hasText: /^Align$/ }))).click()
   await page.locator('.layout-menu button', { hasText: new RegExp(`^${item}$`) }).click()
 }
 
@@ -65,9 +65,9 @@ test('Shift+click selects several shapes and Align lines them up, on screen and 
     await expect(boxes).toHaveCount(3, { timeout: 30_000 })
     const layoutTab = page.locator('.ribbon-tab', { hasText: /^Layout$/ })
     await layoutTab.click()
-    const alignButton = page.locator('.rb-big', { hasText: /^Align$/ })
+    const alignButton = page.locator('.rb-big:not(.rb-group-fold)', { hasText: /^Align$/ })
     // nothing floating is selected yet: the button opens, as in Word, on greyed align items
-    await alignButton.click()
+    await (await reveal(alignButton)).click()
     await expect(page.locator('.layout-menu button', { hasText: /^Align Left$/ })).toBeDisabled()
     await page.keyboard.press('Escape')
 
@@ -82,7 +82,7 @@ test('Shift+click selects several shapes and Align lines them up, on screen and 
     await page.screenshot({ path: test.info().outputPath('selected.png') })
 
     // against each other: the left edge of the leftmost, every top as it was
-    await alignButton.click()
+    await (await reveal(alignButton)).click()
     await page.screenshot({ path: test.info().outputPath('align-menu.png') })
     await page.locator('.layout-menu button', { hasText: /^Align Left$/ }).click()
     await expect
@@ -106,7 +106,7 @@ test('Shift+click selects several shapes and Align lines them up, on screen and 
     await page.screenshot({ path: test.info().outputPath('distributed.png') })
 
     // against the page: each one centred on the paper
-    await alignButton.click()
+    await (await reveal(alignButton)).click()
     await page.locator('.layout-menu button', { hasText: /^Align to Page$/ }).click()
     await page.locator('.layout-menu button', { hasText: /^Align Center$/ }).click()
     const paper = await page.evaluate(() => {
@@ -171,8 +171,8 @@ test('a picture alone in its paragraph and one beside text line up together and 
     await page.locator('.ribbon-tab', { hasText: /^Layout$/ }).click()
 
     // against the margin: both right edges on the text area's right edge
-    const alignButton = page.locator('.rb-big', { hasText: /^Align$/ })
-    await alignButton.click()
+    const alignButton = page.locator('.rb-big:not(.rb-group-fold)', { hasText: /^Align$/ })
+    await (await reveal(alignButton)).click()
     await page.locator('.layout-menu button', { hasText: /^Align to Margin$/ }).click()
     await page.locator('.layout-menu button', { hasText: /^Align Right$/ }).click()
     const margin = await page.evaluate(() => {
@@ -212,7 +212,7 @@ test('a picture alone in its paragraph and one beside text line up together and 
       .toEqual([true, true])
 
     // against each other: the higher picture's top
-    await alignButton.click()
+    await (await reveal(alignButton)).click()
     await page.locator('.layout-menu button', { hasText: /^Align Selected Objects$/ }).click()
     await page.locator('.layout-menu button', { hasText: /^Align Top$/ }).click()
     await expect

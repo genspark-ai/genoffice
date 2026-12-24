@@ -220,7 +220,11 @@ jobs:
       - name: Lint
         run: npm run lint
 
+      # Node sizes its heap from the runner's memory, about 2 GB here, and the
+      # Docs typecheck and the Sheets build peak right at that
       - name: Typecheck
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
         run: npm run typecheck
 
       - name: Regenerate test fixtures
@@ -307,6 +311,8 @@ jobs:
         run: npm ci
 
       - name: Build apps
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
         run: npm run build:all
 
       - name: Generate sheets fixtures

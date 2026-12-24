@@ -10,6 +10,20 @@ import { runPictureTakesPreset, runPictureToPresetTr } from './arrange-target'
 import { autoCropDataUrl, type CropWindow } from './auto-crop'
 import { heldPictureToken } from './convert'
 import { replaceSelectedPictureBytes } from './picture-bytes'
+import {
+  NO_FRAME_ORIGINS,
+  honouredWrapDistSides,
+  isOfferedFrameH,
+  isOfferedFrameV,
+  measureFrameOrigins,
+  pictureLayoutFacts,
+  relAttrOf,
+  restatableAxes,
+  shownWrapDistPx,
+  wrapDistAttr,
+  type FrameOrigins,
+  type WrapDistSide,
+} from './picture-layout'
 import type { PictureVector } from './picture-vectors'
 
 const EMU_PER_PX = 9525
@@ -30,6 +44,11 @@ export interface PictureGeometry {
   preset: PicturePreset | null
   /** it floats: text wraps around it, or it lies over or under the text */
   floating: boolean
+  /** px, for the sides the page keeps clear under this wrap */
+  wrapDistPx: Partial<Record<WrapDistSide, number>>
+  /** a frame the page does not lay out is named as the file spells it */
+  frame: { h: string; v: string }
+  frameOrigins: FrameOrigins
   /** the picture's bytes, for the size it was made at */
   dataUrl: string
   /** the share of those bytes the file's crop shows, each way: Word counts that part as the picture's own size */
@@ -85,21 +104,53 @@ export function selectedPictureGeometry(editor: Editor): PictureGeometry | null 
   const wrap = picked.inline ? a.wrap : a.imageWrap
   const presetH = PRESET_H.find((k) => k === a.imagePosH)
   const presetV = PRESET_V.find((k) => k === a.imagePosV)
+  const facts = pictureLayoutFacts(picked.inline, a)
+  const placed = !!wrap && x != null && y != null
   return {
     widthPx,
     heightPx,
     rotDeg: Number(picked.inline ? a.rotDeg : a.imageRotDeg) || 0,
     canRotate: !picked.inline || turnsInLine(a),
-    offsetPx:
-      wrap && x != null && y != null
-        ? { x: Number(x) / EMU_PER_PX, y: Number(y) / EMU_PER_PX }
-        : null,
+    offsetPx: placed ? { x: Number(x) / EMU_PER_PX, y: Number(y) / EMU_PER_PX } : null,
+    wrapDistPx: shownWrapDistPx(facts, a),
+    frame: facts.frame,
+    // a picture block put in this session is saved with one frame for both axes
+    frameOrigins:
+      placed && (picked.inline || a.docxIndex != null)
+        ? measureFrameOrigins(editor.view, picked.pos)
+        : NO_FRAME_ORIGINS,
     canPreset: !picked.inline || runPictureTakesPreset(editor),
     preset: !picked.inline && presetH && presetV ? { h: presetH, v: presetV } : null,
     floating: !!wrap,
     dataUrl: String((picked.inline ? a.dataUrl : a.imageDataUrl) ?? ''),
     shownShare: picked.inline ? runPictureShownShare(a) : { w: 1, h: 1 },
   }
+}
+
+/** A value left as the dialog showed it keeps its attr: a distance the file does not name stays unnamed. */
+function layoutAttrs(
+  picked: Selected,
+  next: PictureGeometry,
+  placed: boolean,
+): Record<string, unknown> {
+  const facts = pictureLayoutFacts(picked.inline, picked.attrs)
+  const shown = shownWrapDistPx(facts, picked.attrs)
+  const out: Record<string, unknown> = {}
+  for (const side of honouredWrapDistSides(facts)) {
+    const px = next.wrapDistPx[side]
+    if (px === undefined || !Number.isFinite(px)) continue
+    const emu = Math.max(0, Math.round(px * EMU_PER_PX))
+    if (emu !== Math.round((shown[side] ?? 0) * EMU_PER_PX))
+      out[wrapDistAttr(picked.inline, side)] = emu
+  }
+  if (!placed) return out
+  const [relH, relV] = picked.inline ? ['relH', 'relV'] : ['imageRelH', 'imageRelV']
+  const axes = restatableAxes(facts)
+  if (axes.h && next.frame.h !== facts.frame.h && isOfferedFrameH(next.frame.h))
+    out[relH] = relAttrOf(next.frame.h)
+  if (axes.v && next.frame.v !== facts.frame.v && isOfferedFrameV(next.frame.v))
+    out[relV] = relAttrOf(next.frame.v)
+  return out
 }
 
 /** Size and Position's OK: the picture takes the size, turn and place in one undo step. */
@@ -116,9 +167,11 @@ export function applyPictureGeometry(editor: Editor, next: PictureGeometry): boo
       }
     : null
   const preset = picked.inline && !runPictureTakesPreset(editor) ? null : next.preset
+  const layout = preset ? {} : layoutAttrs(picked, next, !!offset)
   const attrs = picked.inline
     ? {
         ...picked.attrs,
+        ...layout,
         widthPx,
         heightPx,
         ...(turnsInLine(picked.attrs) ? { rotDeg: rot } : {}),
@@ -126,6 +179,7 @@ export function applyPictureGeometry(editor: Editor, next: PictureGeometry): boo
       }
     : {
         ...picked.attrs,
+        ...layout,
         imageWidthPx: widthPx,
         imageHeightPx: heightPx,
         imageRotDeg: rot,

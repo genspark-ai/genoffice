@@ -17,9 +17,15 @@ export const PX_PER_UNIT: Record<RulerUnit, number> = {
 export type RulerTick = {
   /** ruler-local CSS px */
   pos: number
-  /** unit distance from the slide center, absolute value; null = minor tick */
+  /** unit distance from the slide center, absolute value; null = unlabeled tick */
   label: string | null
+  /** PowerPoint scale: a number on every label step, a mid tick halfway
+   * between numbers, short ticks at the quarters */
+  kind: 'label' | 'mid' | 'minor'
 }
+
+/** quarter ticks are dropped once they would crowd closer than this (CSS px) */
+const MIN_QUARTER_PX = 4
 
 /** Smallest label step (whole units) whose on-screen distance stays readable */
 const LABEL_STEPS = [1, 2, 5, 10, 20, 50, 100, 200, 500]
@@ -46,20 +52,24 @@ export function computeRulerTicks({
   const unitPx = PX_PER_UNIT[unit] * zoom
   if (!(unitPx > 0) || !(rulerLen > 0)) return []
   const step = LABEL_STEPS.find((s) => s * unitPx >= minLabelPx) ?? LABEL_STEPS.at(-1)!
-  const half = step / 2
+  // Finest subdivision: quarters of the label step when they stay readable,
+  // otherwise halves only
+  const div = (step / 4) * unitPx >= MIN_QUARTER_PX ? 4 : 2
+  const q = step / div
   const center = origin + (slideLen / 2) * zoom
   // Cover the whole visible strip, slide edges included and beyond (PPT's ruler
   // spans the work area, not just the page)
-  const vFrom = Math.ceil((0 - center) / unitPx / half) * half
+  const vFrom = Math.ceil((0 - center) / unitPx / q) * q
   const vTo = (rulerLen - center) / unitPx
   const ticks: RulerTick[] = []
-  // Iterate integer multiples of `half` to dodge float drift on long strips
-  for (let n = Math.round(vFrom / half); n * half <= vTo; n++) {
-    const v = n * half
+  // Iterate integer multiples of `q` to dodge float drift on long strips
+  for (let n = Math.round(vFrom / q); n * q <= vTo + 1e-9; n++) {
+    const v = n * q
     const pos = center + v * unitPx
     if (pos < 0 || pos > rulerLen) continue
-    const isLabel = n % 2 === 0
-    ticks.push({ pos, label: isLabel ? String(Math.abs(v)) : null })
+    if (n % div === 0) ticks.push({ pos, label: String(Math.abs(v)), kind: 'label' })
+    else if (n % (div / 2) === 0) ticks.push({ pos, label: null, kind: 'mid' })
+    else ticks.push({ pos, label: null, kind: 'minor' })
   }
   return ticks
 }

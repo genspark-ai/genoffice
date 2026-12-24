@@ -3,6 +3,7 @@ import type { PointerEvent as ReactPointerEvent, ReactElement } from 'react'
 import { pdfToView, viewToPdf } from './annotations'
 import type { PageGeom } from './annotations'
 import type { DrawingInput } from '../shared/ipc'
+import { pictureTurn } from './saved-stamp'
 
 export type DrawTool =
   | 'ink'
@@ -98,13 +99,19 @@ function drawingShape(
     if (hit) return null // the image body is already a full-area hit target
     const [ax, ay] = toView(geom, scale, d.rect[0], d.rect[1])
     const [bx, by] = toView(geom, scale, d.rect[2], d.rect[3])
+    const [x, y, w, h] = [Math.min(ax, bx), Math.min(ay, by), Math.abs(bx - ax), Math.abs(by - ay)]
+    // a stamp of the file whose page was turned since its picture was drawn: the
+    // picture turns with the page, as the stamp in the file does
+    const turn = pictureTurn(d, geom.rot)
+    const [iw, ih] = turn % 180 === 0 ? [w, h] : [h, w]
     return (
       <image
         href={`data:image/png;base64,${d.image}`}
-        x={Math.min(ax, bx)}
-        y={Math.min(ay, by)}
-        width={Math.abs(bx - ax)}
-        height={Math.abs(by - ay)}
+        x={x + (w - iw) / 2}
+        y={y + (h - ih) / 2}
+        width={iw}
+        height={ih}
+        transform={turn ? `rotate(${turn} ${x + w / 2} ${y + h / 2})` : undefined}
         preserveAspectRatio="none"
       />
     )

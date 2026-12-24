@@ -1,31 +1,6 @@
 {
   "Home": [
     {
-      "group": "Genspark AI",
-      "controls": [
-        {
-          "name": "Genspark AI",
-          "tag": "button"
-        },
-        {
-          "name": "AI Summarize",
-          "tag": "button"
-        },
-        {
-          "name": "AI Polish",
-          "tag": "button"
-        },
-        {
-          "name": "AI Format",
-          "tag": "button"
-        },
-        {
-          "name": "AI Mind Map",
-          "tag": "button"
-        }
-      ]
-    },
-    {
       "group": "Convert",
       "controls": [
         {
@@ -112,6 +87,10 @@
         },
         {
           "name": "Italic",
+          "tag": "button"
+        },
+        {
+          "name": "Underline",
           "tag": "button"
         },
         {
@@ -296,7 +275,8 @@
         },
         {
           "name": "Chart",
-          "tag": "button"
+          "tag": "button",
+          "popup": true
         }
       ]
     },

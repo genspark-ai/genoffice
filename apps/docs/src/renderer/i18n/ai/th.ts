@@ -5,7 +5,7 @@ export const th = {
   aiEmptyDraftBody1: 'อธิบายหัวข้อและประเด็นสำคัญ หรือวางเอกสารอ้างอิง',
   aiEmptyDraftBody2: 'AI จะเขียนร่างแรกลงหน้ากระดาษให้ทันที',
   aiStarterSummarize: 'สรุปประเด็นสำคัญของเอกสารนี้',
-  aiStarterPolishAll: 'ขัดเกลาทั้งเอกสารให้น้ำเสียงเป็นมืออาชีพยิ่งขึ้น',
+  aiStarterPolishAll: 'ปรับน้ำเสียงให้เป็นมืออาชีพยิ่งขึ้น',
   aiStarterContinue: 'เขียนต่อจากเนื้อหาที่มีอยู่',
   aiStarterFillTemplate: 'ค้นหาและกรอกตัวยึดตำแหน่งในเอกสาร',
   aiGskLoginBtn: 'ลงชื่อเข้าใช้ Genspark',
@@ -201,7 +201,6 @@ export const th = {
   aiCmdImages: 'อัปเดตรูปภาพ {count} รูปแล้ว',
   aiCmdToc: 'แทรกสารบัญแล้ว ({count} รายการ)',
   aiCmdSkipped: ' (ข้ามบล็อกที่ได้รับการป้องกัน {count} บล็อก)',
-  aiStarterMindMap: 'สร้างแผนที่ความคิดของเอกสารนี้',
   aiMindMapBtn: 'แผนที่ความคิด AI',
   aiMindMapPrompt:
     'สร้างแผนที่ความคิดของเอกสารนี้ โดยจัดเรียงหัวข้อหลักและแนวคิดสำคัญตามโครงสร้างส่วนต่างๆ',

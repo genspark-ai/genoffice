@@ -195,8 +195,7 @@ function describeDocument(doc: OpenDocumentTab): Record<string, unknown> {
  */
 export function closeSavePath(doc: OpenDocumentTab, defaultSaveDir: () => string): string {
   if (doc.filePath) return doc.filePath
-  const extension =
-    doc.kind === 'whiteboard' ? '.whiteboard' : extensionFor(FAMILY_BY_KIND[doc.kind])
+  const extension = doc.kind === 'whiteboard' ? '.board' : extensionFor(FAMILY_BY_KIND[doc.kind])
   const name = `${sanitizeFileBase(doc.title)}${extension}`
   return uniquePathIn(defaultSaveDir(), name)
 }

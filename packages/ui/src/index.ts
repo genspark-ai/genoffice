@@ -10,7 +10,6 @@ export {
   IconNewChat,
 } from './GensparkPanel'
 export { shortFileError } from './file-error'
-export { AiPanelSideButton } from './AiPanelSideButton'
 export { AiComposer } from './AiComposer'
 export { AiQueueStrip } from './AiQueueStrip'
 export { useChatRunQueue, type ChatRunQueue, type QueuedChatMessage } from './chat-run-queue'
@@ -62,6 +61,7 @@ export {
   type ThemePaletteCell,
 } from './color-picker'
 export { installScreenTips } from './screentip'
+export { installDialogDrag } from './dialog-drag'
 export {
   SentAttachments,
   truncateCardName,
@@ -139,6 +139,7 @@ export {
   type IconProps,
 } from './icons'
 export { InkPenGlyph, type InkPenGlyphKind } from './ink-pen-glyph'
+export { InkPenBarrel } from './ink-pen-barrel'
 export { Markdown, type MarkdownNav } from './Markdown'
 export {
   FILE_NAV_SCHEME,

@@ -73,6 +73,7 @@ export const pt = {
   aiNameFile: 'Nomear com IA…',
   ribbonCollapse: 'Recolher a Faixa de Opções',
   ribbonExpand: 'Expandir a Faixa de Opções',
+  ribbonCompact: 'Faixa compacta (somente ícones)',
   ribbonGroupInsert: 'Inserir',
   editText: 'Editar texto',
   fontSize: 'Tamanho da fonte',

@@ -3,7 +3,13 @@ import { mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync } from 'no
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import JSZip from 'jszip'
-import { launchShell, closeAndSaveVideo, waitForPageWithUrl, type LaunchedApp } from './helpers'
+import {
+  launchShell,
+  closeAndSaveVideo,
+  waitForPageWithUrl,
+  type LaunchedApp,
+  reveal,
+} from './helpers'
 
 /**
  * One document session that chains the Word-aligned interactions (style
@@ -495,15 +501,21 @@ test.describe.serial('docs Word interaction smoke', () => {
     await expect(activeTab()).toHaveText('Table Design')
 
     await showTab('Table Layout')
-    await editor.getByRole('button', { name: 'Select', exact: true }).click()
+    await (
+      await reveal(editor.getByRole('button', { name: 'Select', exact: true, includeHidden: true }))
+    ).click()
     await editor.locator('.layout-menu button', { hasText: 'Select Row' }).click()
     await expect(table.locator('.selectedCell')).toHaveCount(cols)
 
     await cell(1, 0).click()
     await showTab('Table Design')
-    await expect(editor.locator('.rb-big-split-caret', { hasText: 'Borders' })).toBeVisible()
-    const bordersMain = editor.getByRole('button', { name: 'Bottom Border', exact: true })
-    await bordersMain.click()
+    await reveal(editor.locator('.rb-big-split-caret', { hasText: 'Borders' }))
+    const bordersMain = editor.getByRole('button', {
+      name: 'Bottom Border',
+      exact: true,
+      includeHidden: true,
+    })
+    await (await reveal(bordersMain)).click()
     await expect(cell(rowCount - 1, 0)).toHaveCSS('border-bottom-style', 'solid')
     await expect(cell(rowCount - 1, cols - 1)).toHaveCSS('border-bottom-style', 'solid')
 
@@ -514,7 +526,7 @@ test.describe.serial('docs Word interaction smoke', () => {
 
   test('7 ruler: first-line marker, inches in Preferences, ruler and margins dialog follow', async () => {
     await showTab('View')
-    await editor.getByRole('button', { name: 'Ruler', exact: true }).click()
+    await editor.getByRole('checkbox', { name: 'Ruler', exact: true }).click()
     const ruler = editor.locator('.ruler')
     await expect(ruler).toBeVisible()
     // the ruler scrolls with the page: bring the top of the document back

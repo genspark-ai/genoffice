@@ -3,6 +3,7 @@ import { createInterface } from 'node:readline'
 import { existsSync, statSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { enterRenames, isFinder } from './voice-guard'
 
 /**
  * Reads and operates other applications through the desktop sidecar in
@@ -36,6 +37,10 @@ export interface DeskElement {
   selected?: boolean
   /** Windows, from a search of the whole window: scrolled out of view, where a click would land on something else */
   offscreen?: boolean
+  /** Windows: a password field */
+  secure?: boolean
+  /** macOS: a password field of a web page is a text field with the subrole of a secure one */
+  subrole?: string
 }
 
 export interface DeskTree {
@@ -103,7 +108,7 @@ function sidecarPath(): Promise<string | null> {
 }
 
 /** what the user sees happen: typing is left out, it follows a click that was already waited for */
-const PACED_COMMANDS = new Set(['click', 'drag', 'scroll', 'key', 'press', 'set-value'])
+const PACED_COMMANDS = new Set(['click', 'drag', 'scroll', 'key', 'press', 'set-value', 'rename'])
 export const SLOW_MS = 900
 let slowly: (() => Promise<void>) | null = null
 
@@ -199,6 +204,17 @@ export async function requestAccessibility(): Promise<void> {
 export async function screenAllowedNow(): Promise<boolean> {
   const reply = await sidecar(['perms']).catch(() => null)
   return (reply as { screenRecording?: unknown } | null)?.screenRecording === true
+}
+
+let mayControl = false
+
+/** Whether other applications may be read and operated; asked again until they may. True when it cannot be told. */
+export async function accessibilityAllowed(): Promise<boolean> {
+  if (!mac || mayControl) return true
+  const reply = await sidecar(['perms']).catch(() => null)
+  const allowed = (reply as { accessibility?: unknown } | null)?.accessibility
+  mayControl = allowed === true
+  return allowed !== false
 }
 
 interface DeskWindow {
@@ -408,6 +424,7 @@ const ROW_ROLES = new Set(['AXRow', 'AXCell'])
 
 /** the window read last: its numbered elements are what the actions refer to */
 let last: DeskTree | null = null
+let lastSearched = false
 
 export async function readTree(options: {
   app?: string
@@ -416,6 +433,7 @@ export async function readTree(options: {
 }): Promise<DeskTree> {
   const window = await outsideWindow(options.app, options.ownPid)
   last = listedTree((await sidecar(walkArgs(window.pid, options.find))) as unknown as DeskTree)
+  lastSearched = Boolean(options.find)
   return last
 }
 
@@ -496,6 +514,9 @@ export function lastWindowBounds(): Bounds | null {
   return last?.window?.bounds ?? null
 }
 
+/** the window read last, unless only what matched a search was read */
+export const lastTree = (): DeskTree | null => (lastSearched ? null : last)
+
 export function lastApp(): DeskApp | null {
   return last ? { app: last.app, pid: last.pid, plain: last.plain ?? '' } : null
 }
@@ -554,6 +575,26 @@ export async function labelAt(pid: number, x: number, y: number): Promise<string
   return there[0] ? nameOf(there[0]) : ''
 }
 
+export const isSecureField = (element: DeskElement): boolean =>
+  element.secure === true ||
+  element.role === 'AXSecureTextField' ||
+  element.subrole === 'AXSecureTextField'
+
+export async function secureAt(pid: number, x: number, y: number): Promise<boolean> {
+  return (await elementsNow(pid)).some(
+    (element) =>
+      isSecureField(element) &&
+      x >= element.bounds.x &&
+      x <= element.bounds.x + element.bounds.w &&
+      y >= element.bounds.y &&
+      y <= element.bounds.y + element.bounds.h,
+  )
+}
+
+export async function secureFocused(pid: number): Promise<boolean> {
+  return (await elementsNow(pid)).some((element) => element.focused && isSecureField(element))
+}
+
 /** The label of the button, checkbox or link the keyboard is on, which Space presses: '' when it is on none. */
 export async function focusedButton(pid: number): Promise<string> {
   const focused = (await elementsNow(pid)).find(
@@ -602,7 +643,7 @@ const middle = (bounds: Bounds): string[] => [
 ]
 
 /** Windows delivers input to the window in front: the application that was read has to be the one there. */
-async function inFront(tree: DeskTree, always = false): Promise<void> {
+async function inFront(tree: { app: string; pid: number }, always = false): Promise<void> {
   if (mac && !always) return
   const front = async (): Promise<boolean> => (await sidecar(['windows'])).frontPid === tree.pid
   if (await front()) return
@@ -611,6 +652,9 @@ async function inFront(tree: DeskTree, always = false): Promise<void> {
     throw new Error(`${tree.app} could not be brought to the front, so nothing was sent`)
   }
 }
+
+/** Puts an application back in front, whichever system this is. */
+export const bringForward = (app: { app: string; pid: number }): Promise<void> => inFront(app, true)
 
 /** A click lands on the screen: a control scrolled out of view has nothing there to hit. */
 export function inView(element: DeskElement): void {
@@ -738,6 +782,8 @@ export async function moveWindow(frame: {
 export async function setElement(id: number, value: string): Promise<string> {
   const { tree, element } = listed(id)
   if (!mac) throw new Error('not available on this system: drag the control, or type into it')
+  // typing into it asks the user first
+  if (isSecureField(element)) throw new Error('That is a password field: type_in_control it.')
   try {
     const reply = await sidecar(['set-value', ...handle(tree, element), '--text', value])
     return typeof reply.value === 'string' ? reply.value : value
@@ -753,6 +799,21 @@ export async function typeInElement(
   options: { enter: boolean; append: boolean },
 ): Promise<void> {
   const { tree, element } = listed(id)
+  if (mac && isFinder(tree) && element.role === 'AXTextField') {
+    const reply = await sidecar([
+      'rename',
+      ...handle(tree, element),
+      '--text',
+      text,
+      ...(options.append ? ['--append'] : []),
+      ...(options.enter ? ['--enter'] : []),
+      ...toApp(tree),
+    ]).catch((error: unknown) => {
+      throw changed(error) ? new Error(CHANGED, { cause: error }) : error
+    })
+    if (reply.dialog === true) throw new Error(`Not renamed yet. ${await appDialog('', tree.pid)}`)
+    if (reply.name === true) return
+  }
   const set = async (): Promise<boolean> => {
     if (!mac || options.append) return false
     try {
@@ -768,6 +829,9 @@ export async function typeInElement(
     await inFront(tree)
     if (!options.append) {
       await sidecar(['key', '--combo', mac ? 'cmd+a' : 'ctrl+a', ...toApp(tree)])
+    } else if (mac) {
+      // the click leaves the caret where it fell; an element that will not place it is typed into as it is
+      await sidecar(['caret-end', ...handle(tree, element)]).catch(() => {})
     }
     await sidecar(['type', '--text', text, ...toApp(tree)])
   }
@@ -878,6 +942,19 @@ export function keyCombo(keys: string): string {
     .join('+')
 }
 
+/** Keys and menus of Finder act on the folder window in front: it has to be the one that was read. */
+async function sameFolder(tree: DeskTree): Promise<void> {
+  if (!mac || !isFinder(tree) || !tree.window.id) return
+  const now = (await sidecar(['ax-tree', '--pid', String(tree.pid), '--max', '1']).catch(
+    () => null,
+  )) as unknown as DeskTree | null
+  if (now?.window.id !== tree.window.id) {
+    throw new Error(
+      'Not done: another Finder window is in front of the one that was read. Read the window again and check it is the right folder.',
+    )
+  }
+}
+
 export async function pressKeys(combo: string, system = false): Promise<void> {
   // a shortcut the system answers goes to the keyboard itself, not to one application
   if (system) {
@@ -885,7 +962,9 @@ export async function pressKeys(combo: string, system = false): Promise<void> {
     return
   }
   try {
-    await inFront(target())
+    // an application in the background ignores the shortcuts of its menus: Save stays disabled there
+    await inFront(target(), mac && /(^|\+)cmd(\+|$)/.test(keyCombo(combo)))
+    await sameFolder(target())
     await sidecar(['key', '--combo', keyCombo(combo), ...toApp(target())])
   } catch (error) {
     if (error instanceof Error && /not a running application/.test(error.message)) {
@@ -896,6 +975,17 @@ export async function pressKeys(combo: string, system = false): Promise<void> {
     }
     throw error
   }
+}
+
+/** A shortcut for an application that was not read: the one whose window is on top. */
+export async function pressKeysIn(app: { app: string; pid: number }, combo: string): Promise<void> {
+  await inFront(app, true)
+  await sidecar([
+    'key',
+    '--combo',
+    keyCombo(combo),
+    ...(mac ? ['--target-pid', String(app.pid)] : []),
+  ])
 }
 
 const macOnly = (): void => {
@@ -920,6 +1010,9 @@ export async function menuTarget(path: string): Promise<string | null> {
 export async function appMenu(path: string): Promise<string> {
   macOnly()
   const tree = target()
+  // in the background its items are listed as disabled, and choosing one does nothing
+  await inFront(tree, true)
+  if (path) await sameFolder(tree)
   const reply = await sidecar([
     'menu',
     '--pid',
@@ -982,6 +1075,39 @@ export async function dialogOpen(pid: number): Promise<boolean> {
     () => null,
   )) as DialogReply | null
   return reply?.dialog === true
+}
+
+/** A shortcut pressed without the model needs a window that was read: no dialog up, and for a paste the keyboard in a field that is not a password's. */
+export function takesShortcut(
+  dialog: { dialog?: boolean } | null,
+  elements: DeskElement[] | null,
+  paste: boolean,
+): boolean {
+  if (dialog?.dialog !== false) return false
+  if (!paste) return true
+  const focused = elements?.filter((element) => element.focused) ?? []
+  return focused.length > 0 && !focused.some(isSecureField)
+}
+
+export async function shortcutClear(pid: number, paste: boolean): Promise<boolean> {
+  const dialog = (await sidecar(['dialog', '--pid', String(pid)]).catch(
+    () => null,
+  )) as DialogReply | null
+  if (!paste || !takesShortcut(dialog, null, false)) return takesShortcut(dialog, null, false)
+  const tree = (await sidecar(walkArgs(pid)).catch(() => null)) as unknown as DeskTree | null
+  return takesShortcut(dialog, tree?.elements ?? null, true)
+}
+
+/** whether Enter there only renames; a Finder that cannot be read may have a dialog up */
+export async function onlyRenames(
+  app: { plain?: string; pid: number } | null,
+  combo: string,
+): Promise<boolean> {
+  if (!mac || !app || !enterRenames(app, combo)) return false
+  const reply = (await sidecar(['dialog', '--pid', String(app.pid)]).catch(
+    () => null,
+  )) as DialogReply | null
+  return reply?.dialog === false
 }
 
 const RAISED = /^Pressing ".*" brought up this[^\n]*\n[\s\S]*\nButtons: (.*)$/
@@ -1103,6 +1229,7 @@ export function describeTree(tree: DeskTree): string {
       element.offscreen ? 'out of view' : '',
       element.selected ? 'selected' : '',
       element.focused ? 'focused' : '',
+      isSecureField(element) && element.role !== 'AXSecureTextField' ? 'password' : '',
     ].filter(Boolean)
     if (flags.length) parts.push(`(${flags.join(', ')})`)
     lines.push(parts.join(' '))

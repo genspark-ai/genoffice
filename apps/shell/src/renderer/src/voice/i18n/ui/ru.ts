@@ -41,6 +41,16 @@ export const ru = {
   nothingDone: 'Ничего не изменено. Попробуйте сказать по-другому.',
   unfinished:
     'Работа остановилась, не дойдя до конца. Проверьте, что уже сделано, и скажите, что осталось.',
+  confirmPress: 'Нажать «{label}» в {app}?',
+  confirmKeys: 'Нажать {label} в {app}?',
+  confirmEnter: 'Нажать Enter в {app}? Это может отправить или подтвердить.',
+  confirmPassword: 'Ввести текст в поле пароля в {app}?',
+  confirmPasswordEnter:
+    'Ввести текст в поле пароля в {app} и нажать Enter? Это может выполнить вход.',
+  confirmDrop: 'Перетащить это на «{label}» в {app}?',
+  confirmDrag: 'Перетащить «{label}» в {app}?',
+  confirmYes: 'Выполнить',
+  confirmNo: 'Отмена',
   title: 'Модели голосового управления',
   asr: 'Распознавание речи',
   tts: 'Озвучивание ответов',

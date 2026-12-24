@@ -487,9 +487,21 @@ describe('VML horizontal rule sharing a text paragraph', () => {
       ),
     ).toEqual(['original', 'original'])
 
-    // a real edit changes the text alone: both runs keep their rPr, rule runs stay whole
+    // a text edit is written into the paragraph's own XML
+    const text = executeOps(editor, [
+      { op: 'findReplace', find: 'couleur', replace: 'couleurs', matchCase: true },
+    ] as never)
+    expect(text.ok).toBe(true)
+    const inPlace = pmDocToSavePlan(editor.state.doc.toJSON() as never, parsed.blocks).saveBlocks
+    expect(inPlace[0]).toMatchObject({
+      kind: 'xml',
+      xml: parsed.blocks[0].originalXml!.replace('couleur', 'couleurs'),
+    })
+
+    // an edit that is more than text rebuilds the paragraph: text run rPr verbatim, rule runs whole
     const edit = executeOps(editor, [
       { op: 'findReplace', find: 'Séquence', replace: 'Chapitre', matchCase: true },
+      { op: 'findReplace', find: 'couleurs', replace: 'couleur\t', matchCase: true },
     ] as never)
     expect(edit.ok).toBe(true)
     const plan = pmDocToSavePlan(editor.state.doc.toJSON() as never, parsed.blocks)
@@ -499,8 +511,7 @@ describe('VML horizontal rule sharing a text paragraph', () => {
     const para = /<w:p[ >][\s\S]*?<\/w:p>/.exec(xml)![0]
     expect(para).toContain(hr('_x0000_i1025'))
     expect(para).toContain(hr('_x0000_i1026'))
-    expect(para).toContain(`${rPr}<w:t>Chapitre</w:t>`)
-    expect(para).toContain(`${rPr}<w:t xml:space="preserve"> 1 : La couleur</w:t>`)
+    expect(para).toContain(`${rPr}<w:t xml:space="preserve">Chapitre 1 : La couleur</w:t>`)
     expect(para).not.toMatch(/w:color w:val="(?!365F91)/)
     editor.destroy()
   })

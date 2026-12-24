@@ -72,6 +72,7 @@ export const ja = {
   aiNameFile: 'AI で名前を変更…',
   ribbonCollapse: 'リボンを折りたたむ',
   ribbonExpand: 'リボンを展開する',
+  ribbonCompact: 'コンパクトリボン（アイコンのみ）',
   ribbonGroupInsert: '挿入',
   editText: 'テキスト編集',
   fontSize: 'フォントサイズ',

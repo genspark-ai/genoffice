@@ -249,9 +249,7 @@ for (const size of [
       // on a narrow window the group is one button, and Chart sits in its dropdown
       if (!(await chartButton.isVisible()))
         await page
-          .locator(
-            '.ribbon-body [data-rbgroup="insertIllustrations"] > .ribbon-group-items > .rb-drop-wrap > button.rb-big',
-          )
+          .locator('.ribbon-body [data-ribbon-group="insertIllustrations"] > button.rb-group-fold')
           .click()
       await chartButton.click()
       const entry = page.locator('.rb-menu-wide button', { hasText: /^3-D Clustered Column$/ })

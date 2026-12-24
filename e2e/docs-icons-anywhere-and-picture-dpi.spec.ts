@@ -285,7 +285,7 @@ test('Insert > Icons puts icons into a header, a footer and a text box, saved as
     // a text box: the icon joins the box's text
     await page.locator('.doc-page p', { hasText: 'banana' }).first().click()
     await page.keyboard.press('End')
-    await page.locator('.rb-big', { hasText: 'Text Box' }).click()
+    await page.locator('.rb-big:not(.rb-group-fold)', { hasText: 'Text Box' }).click()
     await page.locator('button', { hasText: 'Simple Text Box' }).click()
     const box = page.locator('.doc-page .doc-textbox')
     await expect(box).toHaveCount(1)
@@ -435,9 +435,12 @@ test('Graphics Fill recolours an icon that floats beside text and shows the colo
 
     await icon.click()
     await expect(page.locator('.ribbon-tab.active')).toHaveText('Picture Format')
-    const fill = page.locator('[data-ribbon-body] button:is(.rb-big, .rb-small)', {
-      hasText: /^Graphics Fill$/,
-    })
+    const fill = page.locator(
+      '[data-ribbon-body] button:is(.rb-big, .rb-small):not(.rb-group-fold)',
+      {
+        hasText: /^Graphics Fill$/,
+      },
+    )
     await expect(fill).toBeEnabled()
     const palette = page.locator('.gcp-palette')
     const swatch = (name: string) => palette.locator(`.gcp-swatch[title="${name}"]`).first()
@@ -493,7 +496,9 @@ test('Graphics Fill recolours an icon that floats beside text and shows the colo
     await again.click()
     await expect(reopened.locator('.ribbon-tab.active')).toHaveText('Picture Format')
     await reopened
-      .locator('[data-ribbon-body] button:is(.rb-big, .rb-small)', { hasText: /^Graphics Fill$/ })
+      .locator('[data-ribbon-body] button:is(.rb-big, .rb-small):not(.rb-group-fold)', {
+        hasText: /^Graphics Fill$/,
+      })
       .click()
     await expect(reopened.locator('.gcp-palette .gcp-swatch[title="Red"]').first()).toHaveClass(
       /selected/,

@@ -81,6 +81,49 @@ describe('addSignature', () => {
   })
 })
 
+describe('seals', () => {
+  const seal = (data = 'c2VhbA==', sealWidthMm = 40): SignatureData => ({
+    kind: 'image',
+    image: data,
+    width: 300,
+    height: 300,
+    sealWidthMm,
+  })
+
+  it('validates the width', () => {
+    expect(isSignatureData(seal())).toBe(true)
+    expect(isSignatureData({ ...seal(), sealWidthMm: 0 })).toBe(false)
+    expect(isSignatureData({ ...seal(), sealWidthMm: '40' })).toBe(false)
+  })
+
+  it('replaces a seal saved again at another width', () => {
+    const list = addSignature(addSignature([], seal('a', 40), 1), seal('a', 42), 2)
+    expect(list).toHaveLength(1)
+    expect(list[0]!.data).toMatchObject({ sealWidthMm: 42 })
+  })
+
+  it('keeps the same picture as a signature and as a seal', () => {
+    const same = { kind: 'image', image: 'a', width: 300, height: 300 } as const
+    const list = addSignature(addSignature([], same, 1), { ...same, sealWidthMm: 40 }, 2)
+    expect(list).toHaveLength(2)
+  })
+
+  it('never evicts signatures to make room for seals, or the reverse', () => {
+    let list: SavedSignature[] = []
+    for (let i = 0; i < MAX_SAVED_SIGNATURES; i++) list = addSignature(list, image(`sig-${i}`), i)
+    for (let i = 0; i < MAX_SAVED_SIGNATURES + 2; i++) {
+      list = addSignature(list, seal(`seal-${i}`), 100 + i)
+    }
+    const seals = list.filter((s) => s.data.kind === 'image' && s.data.sealWidthMm !== undefined)
+    expect(seals).toHaveLength(MAX_SAVED_SIGNATURES)
+    expect(list).toHaveLength(MAX_SAVED_SIGNATURES * 2)
+    expect(seals.some((s) => s.data.kind === 'image' && s.data.image === 'seal-0')).toBe(false)
+    list = addSignature(list, image('sig-new'), 500)
+    expect(list).toHaveLength(MAX_SAVED_SIGNATURES * 2)
+    expect(list.some((s) => s.data.kind === 'image' && s.data.image === 'sig-0')).toBe(false)
+  })
+})
+
 describe('removeSignature', () => {
   it('removes by id and leaves others untouched', () => {
     const list = addSignature(addSignature([], image('a'), 1), image('b'), 2)

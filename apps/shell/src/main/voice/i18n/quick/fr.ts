@@ -1,0 +1,26 @@
+import type { QuickWords } from './words'
+
+export default {
+  next: ['page suivante', 'diapositive suivante', 'aller à la page suivante'],
+  previous: ['page précédente', 'diapositive précédente', 'aller à la page précédente'],
+  down: ['défiler vers le bas', 'faire défiler vers le bas', 'descendre'],
+  up: ['défiler vers le haut', 'faire défiler vers le haut', 'remonter'],
+  start: ['première page', 'première diapositive', 'aller au début', 'retour au début'],
+  end: ['dernière page', 'dernière diapositive', 'aller à la fin'],
+  zoomIn: ['agrandir la page', 'zoomer sur la page'],
+  zoomOut: ['réduire la page', 'dézoomer la page'],
+  zoomFit: ['ajuster à la largeur', 'largeur de la page'],
+  undo: ['annuler la dernière action', 'défaire'],
+  redo: ['rétablir', 'refaire'],
+  home: ["retour à l'accueil", "revenir à l'accueil", "aller à l'accueil"],
+  again: ['encore', 'encore une fois'],
+  save: ['enregistrer', 'enregistrer le fichier', 'sauvegarder'],
+  copy: ['copier'],
+  paste: ['coller'],
+  selectAll: ['tout sélectionner', 'sélectionner tout'],
+  newTab: ['nouvel onglet', 'ouvrir un nouvel onglet'],
+  reload: ['actualiser', 'recharger', 'actualiser la page', 'recharger la page'],
+  page: ['page {n}', 'diapositive {n}', 'aller à la page {n}', 'aller à la diapositive {n}'],
+  before: ["s'il te plaît", "s'il vous plaît", 'tu peux', 'peux-tu', 'pouvez-vous'],
+  after: ["s'il te plaît", "s'il vous plaît"],
+} satisfies QuickWords

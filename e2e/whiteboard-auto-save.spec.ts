@@ -17,7 +17,7 @@ test('a board with auto save on writes its changes to its file when the window l
   })
   try {
     const board = await waitForPageWithUrl(launched.app, '://whiteboard/')
-    const ai = board.locator('button[aria-label="Genspark AI"][aria-pressed="true"]')
+    const ai = board.locator('button[aria-label="Genspark"][aria-pressed="true"]')
     if (await ai.count()) await ai.click()
     const state = board.locator('.save-state')
     const toggle = board.getByRole('switch', { name: 'Auto save' })

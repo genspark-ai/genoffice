@@ -325,7 +325,28 @@ function affineFilterCss(slope: number, offset: number): string[] {
   return [`brightness(${(1 / (1 - 2 * offset)).toFixed(4)})`, `contrast(${k.toFixed(4)})`]
 }
 
-/** a:lum / a:grayscl / a:biLevel → `filter:` declaration ('' when none) */
+const hexChannels = (hex: string): number[] =>
+  [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255)
+
+/** luminance spread from the first colour (black) to the second (white), as a filter the page needs no element for */
+function duotoneFilterCss([dark, light]: [string, string]): string {
+  const from = hexChannels(dark)
+  const to = hexChannels(light)
+  const luma = '.2126 .7152 .0722 0 0 '
+  const funcs = ['R', 'G', 'B']
+    .map(
+      (c, i) =>
+        `<feFunc${c} type="table" tableValues="${from[i]!.toFixed(4)} ${to[i]!.toFixed(4)}"/>`,
+    )
+    .join('')
+  const svg =
+    '<svg xmlns="http://www.w3.org/2000/svg"><filter id="d" color-interpolation-filters="sRGB">' +
+    `<feColorMatrix values="${luma.repeat(3)}0 0 0 1 0"/>` +
+    `<feComponentTransfer>${funcs}</feComponentTransfer></filter></svg>`
+  return `url("data:image/svg+xml,${encodeURIComponent(svg)}#d")`
+}
+
+/** a:lum / a:grayscl / a:biLevel / a:duotone → `filter:` declaration ('' when none) */
 export function pictureFilterCss(fx: ImageEffects | null | undefined): string {
   if (!fx) return ''
   const fns: string[] = []
@@ -340,6 +361,7 @@ export function pictureFilterCss(fx: ImageEffects | null | undefined): string {
   if (fx.biLevelThresh !== undefined) {
     fns.push(...affineFilterCss(1000, 0.5 - Math.max(0, Math.min(1, fx.biLevelThresh))))
   }
+  if (fx.duotone?.every((c) => /^#[0-9a-f]{6}$/i.test(c))) fns.push(duotoneFilterCss(fx.duotone))
   return fns.length ? `filter:${fns.join(' ')}` : ''
 }
 

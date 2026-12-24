@@ -900,6 +900,13 @@
         "type": "separator"
       },
       {
+        "label": "Organizer…"
+      },
+      {
+        "label": "",
+        "type": "separator"
+      },
+      {
         "label": "Customize Keyboard…"
       }
     ]

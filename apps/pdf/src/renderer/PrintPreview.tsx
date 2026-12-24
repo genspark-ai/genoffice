@@ -1,5 +1,6 @@
 /** The print dialog's preview: one printed sheet at a time, its paper size, and a way through the sheets. */
 import { useEffect, useRef, useState } from 'react'
+import { FluentIcon } from './ribbon/fluent-icon'
 import type { PDFDocumentProxy, RenderTask } from 'pdfjs-dist'
 import { useI18n } from './i18n/locale'
 import { openPdfFile } from './open-document'
@@ -148,7 +149,7 @@ export function PrintPreview({
               disabled={shown === 0}
               onClick={() => setIndex(shown - 1)}
             >
-              ‹
+              <FluentIcon name="previous" size={16} />
             </button>
             <input
               type="range"
@@ -166,7 +167,7 @@ export function PrintPreview({
               disabled={shown >= count - 1}
               onClick={() => setIndex(shown + 1)}
             >
-              ›
+              <FluentIcon name="next" size={16} />
             </button>
           </div>
           <div className="pdf-print-preview-count">

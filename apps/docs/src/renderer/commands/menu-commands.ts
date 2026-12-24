@@ -333,6 +333,7 @@ export interface CommandHost {
       | 'changePictureIcon'
       | 'paragraphSpacing'
       | 'saveStyleSet'
+      | 'styleOrganizer'
       | 'reduceFileSize'
       | 'sizePosition'
       | 'recipients'
@@ -2264,6 +2265,10 @@ export const MENU_COMMAND_HANDLERS: Record<ActionCommandId, Handler> = {
   },
   'tools-labels': (host) => {
     if (host.hasDoc) host.openMailMerge('labels')
+  },
+  // copies, renames and deletes styles, so it needs a document the user can edit
+  'tools-style-organizer': (host) => {
+    if (bodyEditable(host)) host.openDialog('styleOrganizer')
   },
   'tools-language': (host) => {
     const target = formatTarget(host)

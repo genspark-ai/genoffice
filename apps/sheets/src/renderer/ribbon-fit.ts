@@ -78,6 +78,9 @@ function canGoMedium(group: FitGroup): boolean {
   return (group.querySelectorAll?.(TALL_BUTTONS).length ?? 0) >= 2
 }
 
+/// The ⌄ and the caption of a large split button (LargeSplit): parts of one control.
+const SPLIT_PARTS = '.split-large-caret, .split-large-label'
+
 /// A group holding a single control (New Comment, Link) keeps it: folding it
 /// would swap a one-click button for a dropdown of that same button.
 /// The entries of a menu the control has open are not controls of the group:
@@ -85,8 +88,10 @@ function canGoMedium(group: FitGroup): boolean {
 function canFold(group: FitGroup): boolean {
   const buttons = group.querySelectorAll?.(':scope > .ribbon-group-content button')
   if (!buttons) return true
+  // a split button is one control drawn as three buttons (glyph, ⌄, caption):
+  // only its glyph counts
   const own = Array.from(buttons as ArrayLike<Partial<Element> | undefined>).filter(
-    (button) => !button?.closest?.(OPEN_MENUS),
+    (button) => !button?.closest?.(OPEN_MENUS) && !button?.matches?.(SPLIT_PARTS),
   )
   return own.length > 1
 }

@@ -1,0 +1,37 @@
+import type { QuickWords } from './words'
+
+export default {
+  next: ['próxima página', 'próximo slide', 'página seguinte', 'ir para a próxima página'],
+  previous: ['página anterior', 'slide anterior', 'voltar para a página anterior'],
+  down: ['rolar para baixo', 'role para baixo', 'descer a página'],
+  up: ['rolar para cima', 'role para cima', 'subir a página'],
+  start: ['primeira página', 'primeiro slide', 'ir para o início', 'voltar ao topo'],
+  end: ['última página', 'último slide', 'ir para o fim', 'ir para o final'],
+  zoomIn: ['ampliar a página', 'aumentar a página'],
+  zoomOut: ['reduzir a página', 'diminuir a página'],
+  zoomFit: ['ajustar à largura', 'largura da página'],
+  undo: ['desfazer', 'desfazer isso'],
+  redo: ['refazer'],
+  home: [
+    'ir para a tela inicial',
+    'voltar à tela inicial',
+    'voltar para a tela inicial',
+    'voltar à página inicial',
+  ],
+  again: ['de novo', 'outra vez', 'mais uma vez'],
+  save: ['salvar', 'salvar o arquivo', 'guardar o ficheiro'],
+  copy: ['copiar', 'copiar isso'],
+  paste: ['colar'],
+  selectAll: ['selecionar tudo', 'selecione tudo'],
+  newTab: ['nova aba', 'nova guia', 'abrir uma nova aba'],
+  reload: ['recarregar', 'atualizar a página', 'recarregar a página'],
+  page: [
+    'página {n}',
+    'slide {n}',
+    'ir para a página {n}',
+    'ir para o slide {n}',
+    'vá para a página {n}',
+  ],
+  before: ['por favor', 'você pode', 'pode'],
+  after: ['por favor'],
+} satisfies QuickWords

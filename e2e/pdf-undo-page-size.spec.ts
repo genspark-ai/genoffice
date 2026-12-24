@@ -64,7 +64,7 @@ test('Page size, written to the file at once, is undone and redone in the file',
     await expect.poll(snapshots).toBe(2)
 
     // a save reloads the file and ends the history of written steps: their snapshots go with it
-    await page.locator('.rb-big', { hasText: 'Insert blank page' }).click()
+    await page.locator('.rb-big:not(.rb-group-fold)', { hasText: 'Insert blank page' }).click()
     await expect(page.locator('.pdf-thumb')).toHaveCount(3)
     await page.keyboard.press('ControlOrMeta+s')
     await expect.poll(async () => (await sizes()).length).toBe(3)

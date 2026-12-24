@@ -38,7 +38,7 @@ test('the box editor draws each line in its own weight', async () => {
     const page = await waitForPageWithUrl(launched.app, '://pdf/')
     await expect(page.locator('.textLayer span').first()).toBeVisible({ timeout: 30_000 })
     await page.locator('.ribbon-tab', { hasText: /^Edit$/ }).click()
-    await page.locator('button.rb-big', { hasText: 'Edit text' }).click()
+    await page.locator('button.rb-big:not(.rb-group-fold)', { hasText: 'Edit text' }).click()
 
     const body = page.locator('.textLayer span', { hasText: 'Jane Example' })
     const editor = page.locator('textarea.pdf-textedit-input')

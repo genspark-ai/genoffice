@@ -484,8 +484,8 @@ export function HfContent({
                     </div>
                   )
                 }
-                const lineBox = hfCellTabLineBox(props)
                 return tabLines.map((line, m) => {
+                  const lineBox = hfCellTabLineBox(props, m < tabLines.length - 1)
                   const box = hfCellParaBox(
                     props,
                     { first: m === 0, last: m === tabLines.length - 1 },

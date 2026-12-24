@@ -99,7 +99,7 @@ export function RecordAudioDialog({
   }
 
   return (
-    <div className="modal-backdrop" onClick={close}>
+    <div className="modal-backdrop">
       <div className="modal record-audio-dlg" {...dialogProps} onClick={(e) => e.stopPropagation()}>
         <h2 id={titleId}>{t('ribbonRecordAudioTitle')}</h2>
         <label>

@@ -13,24 +13,7 @@ import {
   rotateImage,
   transformStyles,
 } from '../document/image-style'
-import {
-  IconAlignCenter,
-  IconAlignJustify,
-  IconAlignLeft,
-  IconAlignRight,
-  IconCopy,
-  IconCrop,
-  IconFlipH,
-  IconFlipV,
-  IconMoveDown,
-  IconMoveUp,
-  IconRemoveBg,
-  IconReplacePicture,
-  IconRotateLeft,
-  IconRotateRight,
-  IconSliders,
-  IconTrash,
-} from './icons'
+import { FL_STACK, Fl, Glyph } from './icons'
 
 export type StyleEdit = (styles: Record<string, string | null>) => void
 
@@ -93,7 +76,7 @@ function TextTools(p: Props) {
         onMouseDown={stop}
         onClick={() => p.onStyle({ 'font-weight': bold ? '400' : '700' })}
       >
-        <b>B</b>
+        <Glyph name="bold" />
       </button>
       <button
         type="button"
@@ -104,7 +87,7 @@ function TextTools(p: Props) {
         onMouseDown={stop}
         onClick={() => p.onStyle({ 'font-style': italic ? 'normal' : 'italic' })}
       >
-        <i>I</i>
+        <Glyph name="italic" />
       </button>
       <span className="hx-float-sep" />
       <button
@@ -115,7 +98,7 @@ function TextTools(p: Props) {
         onMouseDown={stop}
         onClick={() => p.onStyle({ 'font-size': `${Math.max(MIN_FONT, size - FONT_STEP)}px` })}
       >
-        −
+        <Glyph name="shrinkFont" />
       </button>
       <span className="hx-float-size" aria-label={t('fontSize')}>
         {size}
@@ -128,7 +111,7 @@ function TextTools(p: Props) {
         onMouseDown={stop}
         onClick={() => p.onStyle({ 'font-size': `${size + FONT_STEP}px` })}
       >
-        +
+        <Glyph name="growFont" />
       </button>
       <span className="hx-float-sep" />
       <span className="hx-float-pop-host" ref={colorRef}>
@@ -177,12 +160,12 @@ function TextTools(p: Props) {
       <span className="hx-float-sep" />
       {(
         [
-          ['left', 'alignLeft', IconAlignLeft],
-          ['center', 'alignCenter', IconAlignCenter],
-          ['right', 'alignRight', IconAlignRight],
-          ['justify', 'alignJustify', IconAlignJustify],
+          ['left', 'alignLeft'],
+          ['center', 'alignCenter'],
+          ['right', 'alignRight'],
+          ['justify', 'alignJustify'],
         ] as const
-      ).map(([value, key, Icon]) => (
+      ).map(([value, key]) => (
         <button
           key={value}
           type="button"
@@ -193,7 +176,7 @@ function TextTools(p: Props) {
           onMouseDown={stop}
           onClick={() => p.onStyle({ 'text-align': value })}
         >
-          <Icon size={16} />
+          <Glyph name={key} />
         </button>
       ))}
       <span className="hx-float-sep" />
@@ -213,14 +196,10 @@ function ImageTools(p: Props) {
     inline('margin-right', p.computed.marginRight),
   )
   const buttons = [
-    ['imageFlipH', IconFlipH, () => p.onStyle(transformStyles(flipImage(current, 'h')))],
-    ['imageFlipV', IconFlipV, () => p.onStyle(transformStyles(flipImage(current, 'v')))],
-    ['imageRotateLeft', IconRotateLeft, () => p.onStyle(transformStyles(rotateImage(current, -1)))],
-    [
-      'imageRotateRight',
-      IconRotateRight,
-      () => p.onStyle(transformStyles(rotateImage(current, 1))),
-    ],
+    ['imageFlipH', 'flipHorizontal', () => p.onStyle(transformStyles(flipImage(current, 'h')))],
+    ['imageFlipV', 'flipVertical', () => p.onStyle(transformStyles(flipImage(current, 'v')))],
+    ['imageRotateLeft', 'rotateLeft', () => p.onStyle(transformStyles(rotateImage(current, -1)))],
+    ['imageRotateRight', 'rotateRight', () => p.onStyle(transformStyles(rotateImage(current, 1)))],
   ] as const
   return (
     <>
@@ -232,7 +211,7 @@ function ImageTools(p: Props) {
         onMouseDown={stop}
         onClick={p.onReplaceImage}
       >
-        <IconReplacePicture size={18} />
+        <Fl name="changePicture" size={FL_STACK} />
       </button>
       <button
         type="button"
@@ -242,7 +221,7 @@ function ImageTools(p: Props) {
         onMouseDown={stop}
         onClick={p.onCropImage}
       >
-        <IconCrop size={16} />
+        <Fl name="crop" size={FL_STACK} />
       </button>
       <button
         type="button"
@@ -252,10 +231,10 @@ function ImageTools(p: Props) {
         onMouseDown={stop}
         onClick={p.onCutoutImage}
       >
-        <IconRemoveBg size={16} />
+        <Glyph name="removeBackground" />
       </button>
       <span className="hx-float-sep" />
-      {buttons.map(([key, Icon, onClick]) => (
+      {buttons.map(([key, icon, onClick]) => (
         <button
           key={key}
           type="button"
@@ -265,17 +244,17 @@ function ImageTools(p: Props) {
           onMouseDown={stop}
           onClick={onClick}
         >
-          <Icon size={16} />
+          <Fl name={icon} size={FL_STACK} />
         </button>
       ))}
       <span className="hx-float-sep" />
       {(
         [
-          ['left', 'alignLeft', IconAlignLeft],
-          ['center', 'alignCenter', IconAlignCenter],
-          ['right', 'alignRight', IconAlignRight],
+          ['left', 'alignLeft'],
+          ['center', 'alignCenter'],
+          ['right', 'alignRight'],
         ] as const
-      ).map(([value, key, Icon]) => (
+      ).map(([value, key]) => (
         <button
           key={value}
           type="button"
@@ -286,7 +265,7 @@ function ImageTools(p: Props) {
           onMouseDown={stop}
           onClick={() => p.onStyle(imageAlignStyles(value))}
         >
-          <Icon size={16} />
+          <Glyph name={key} />
         </button>
       ))}
       <span className="hx-float-sep" />
@@ -326,7 +305,7 @@ export const FloatToolbar = memo(function FloatToolbar(p: Props) {
         onMouseDown={stop}
         onClick={() => p.onMove(-1)}
       >
-        <IconMoveUp size={16} />
+        <Fl name="moveUp" size={FL_STACK} />
       </button>
       <button
         type="button"
@@ -336,7 +315,7 @@ export const FloatToolbar = memo(function FloatToolbar(p: Props) {
         onMouseDown={stop}
         onClick={() => p.onMove(1)}
       >
-        <IconMoveDown size={16} />
+        <Fl name="moveDown" size={FL_STACK} />
       </button>
       <button
         type="button"
@@ -346,7 +325,8 @@ export const FloatToolbar = memo(function FloatToolbar(p: Props) {
         onMouseDown={stop}
         onClick={p.onDuplicate}
       >
-        <IconCopy size={16} />
+        {/* in-place Duplicate, not Copy: the suite's shared Duplicate glyph */}
+        <Glyph name="duplicate" />
       </button>
       <button
         type="button"
@@ -356,7 +336,7 @@ export const FloatToolbar = memo(function FloatToolbar(p: Props) {
         onMouseDown={stop}
         onClick={p.onDelete}
       >
-        <IconTrash size={16} />
+        <Fl name="delete" size={FL_STACK} />
       </button>
       <span className="hx-float-sep" />
       <button
@@ -368,7 +348,7 @@ export const FloatToolbar = memo(function FloatToolbar(p: Props) {
         onMouseDown={stop}
         onClick={p.onTogglePanel}
       >
-        <IconSliders size={16} />
+        <Fl name="stylePanel" size={FL_STACK} />
       </button>
       {p.canAskAi && (
         <>

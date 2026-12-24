@@ -17,7 +17,7 @@ export const it = {
   aiStarterReportPrompt: 'Crea per me una pagina di report dati. Tema e numeri chiave: ',
   aiStarterPoster: 'Creare un poster infografico',
   aiStarterPosterPrompt: 'Crea per me un poster infografico. Il tema è: ',
-  aiStarterWorkspace: 'Progettare un’interfaccia di dashboard personale',
+  aiStarterWorkspace: 'Progettare una dashboard personale',
   aiStarterWorkspacePrompt:
     'Progetta un mockup di interfaccia per una dashboard personale con moduli personalizzabili: scorciatoie, attività, agenda, indicatori. L’utente e il suo lavoro: ',
   aiStarterExtractBrief: 'Estrarre il brief di design di questa pagina',

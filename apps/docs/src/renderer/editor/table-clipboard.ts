@@ -52,6 +52,7 @@ const TABLE_KINDS: AttrKinds = {
   bordersFromStyle: 'boolean',
   tblRowBandSize: 'number',
   bidiVisual: 'boolean',
+  bidiVisualEdited: 'boolean',
   tblCaption: 'string',
   tblDescription: 'string',
   tblAltEdited: 'boolean',

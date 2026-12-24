@@ -28,3 +28,14 @@ export function pictureScope(shapes: readonly Shape[], selection: ReadonlySet<st
   const ids = withPoolLinks(shapes, selection)
   return shapes.filter((shape) => ids.has(shape.id))
 }
+
+// A drawn object as a picture of the board shows it: its authored colours alone, without the
+// twins the dark board paints on screen.
+export function authoredCopy(node: Element): Element {
+  const copy = node.cloneNode(true) as Element
+  for (const part of copy.querySelectorAll('[data-dk]')) {
+    part.removeAttribute('data-dk')
+    part.removeAttribute('style')
+  }
+  return copy
+}

@@ -242,6 +242,7 @@ describe('native editable tables', () => {
           fitText: null,
           eaLayout: null,
           lang: null,
+          metricFace: null,
           noProof: null,
           vertAlign: null,
           em: null,

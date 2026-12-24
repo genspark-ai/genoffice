@@ -129,6 +129,8 @@ export const vi = {
   dlgHfFooterLeft: 'Chân trang · Trái',
   dlgHfFooterCenter: 'Chân trang · Giữa',
   dlgHfFooterRight: 'Chân trang · Phải',
+  dlgMarginsHeader: 'Đầu trang',
+  dlgMarginsFooter: 'Chân trang',
   dlgHfPageNumber: 'Số trang',
   dlgHfPageCount: 'Tổng số trang',
   dlgHfDate: 'Ngày',

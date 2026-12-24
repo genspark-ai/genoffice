@@ -13,6 +13,7 @@
  * case is reported in `warnings`.
  */
 import type { FibInfo } from './fib'
+import type { CharacterFormatting } from './formatting'
 import { iterateSprmsLenient, readSprmI16 } from './sprm'
 
 const LSTF_BYTES = 28
@@ -47,6 +48,8 @@ export interface ListLevel {
   /** raw grpprlPapx / grpprlChpx of the level (kept for the writer) */
   paragraphSprms: Uint8Array
   characterSprms: Uint8Array
+  /** the number's run properties when the source states them directly (RTF), instead of characterSprms */
+  runFormatting?: CharacterFormatting
 }
 
 export interface ListDefinition {

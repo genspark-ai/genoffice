@@ -688,8 +688,9 @@ export async function writeVsdx(
   )
 
   const zip = new JSZip()
-  // a fixed date keeps the same drawing the same bytes
+  // a fixed date keeps the same drawing the same bytes; implied folder entries would carry today's
   const date = new Date(Date.UTC(1980, 0, 1))
-  for (const [name, content] of Object.entries(parts)) zip.file(name, content, { date })
+  for (const [name, content] of Object.entries(parts))
+    zip.file(name, content, { date, createFolders: false })
   return zip.generateAsync({ type: 'uint8array', compression: 'DEFLATE' })
 }

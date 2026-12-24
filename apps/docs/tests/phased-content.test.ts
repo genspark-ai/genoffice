@@ -1,12 +1,14 @@
 import { describe, expect, it } from 'vitest'
 import type { PmNode } from '../src/renderer/editor/convert'
 import {
+  PHASED_CONTENT_LANDED_EVENT,
   PHASED_CONTENT_SETTLED_EVENT,
   PHASE1_BLOCKS,
   PHASE_CHUNK_BLOCKS,
   PHASED_MIN_BLOCKS,
   cancelPhasedContent,
   isPhasedContentPending,
+  isPhasedMeasureHeld,
   setContentPhased,
   waitForFullContent,
   type PhasedContentHost,
@@ -186,6 +188,36 @@ describe('setContentPhased', () => {
       expect(announced).toBe(1)
     } finally {
       document.removeEventListener(PHASED_CONTENT_SETTLED_EVENT, onSettled)
+    }
+  })
+
+  it('asks for a measure of what has landed while the tail streams, paced by what the last one cost', () => {
+    const { host } = makeHost()
+    const { schedule, drain, pending } = makeScheduler()
+    let clock = 0
+    const held: boolean[] = []
+    const asked: number[] = []
+    const onLanded = () => {
+      asked.push(clock)
+      held.push(isPhasedMeasureHeld())
+      // each measure takes a second
+      clock += 1000
+    }
+    document.addEventListener(PHASED_CONTENT_LANDED_EVENT, onLanded)
+    try {
+      setContentPhased(host, docOf(PHASE1_BLOCKS + PHASE_CHUNK_BLOCKS * 12), schedule, () => clock)
+      expect(isPhasedMeasureHeld()).toBe(true)
+      while (pending() > 0) {
+        clock += 300
+        drain()
+      }
+      // the first after the opening gap, the rest no closer than twice the second each took;
+      // the last chunk is left to the settled event
+      expect(asked).toEqual([600, 3700])
+      expect(held).toEqual([false, false])
+      expect(isPhasedMeasureHeld()).toBe(false)
+    } finally {
+      document.removeEventListener(PHASED_CONTENT_LANDED_EVENT, onLanded)
     }
   })
 })

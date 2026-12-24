@@ -54,11 +54,11 @@ export function boundRollbackPoints<S, T extends { snapshot?: S }>(
 /** What a chat entry carries for its run's roll-back. */
 export interface RollbackEntry<S = unknown> {
   /** the document before the run's first edit */
-  snapshot?: S
+  snapshot?: S | undefined
   /** the run's edits were rolled back: the reply says so where it has no action to offer */
-  rolledBack?: boolean
+  rolledBack?: boolean | undefined
   /** the roll-back was started from this reply and can still be undone from it */
-  rollbackUndo?: boolean
+  rollbackUndo?: boolean | undefined
 }
 
 /** A roll-back that can still be undone: its entries are marked and still hold their point. */

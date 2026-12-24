@@ -1,0 +1,26 @@
+import type { QuickWords } from './words'
+
+export default {
+  next: ['következő oldal', 'következő dia', 'ugrás a következő oldalra'],
+  previous: ['előző oldal', 'előző dia', 'vissza az előző oldalra'],
+  down: ['görgess lefelé', 'görgetés lefelé', 'görgess le'],
+  up: ['görgess felfelé', 'görgetés felfelé', 'görgess fel'],
+  start: ['első oldal', 'első dia', 'ugrás az elejére', 'vissza az elejére'],
+  end: ['utolsó oldal', 'utolsó dia', 'ugrás a végére'],
+  zoomIn: ['nagyítsd az oldalt', 'oldal nagyítása'],
+  zoomOut: ['kicsinyítsd az oldalt', 'oldal kicsinyítése'],
+  zoomFit: ['szélességhez igazítás', 'oldalszélesség'],
+  undo: ['visszavonás', 'vond vissza'],
+  redo: ['mégis'],
+  home: ['vissza a kezdőképernyőre', 'kezdőképernyő', 'ugrás a kezdőképernyőre'],
+  again: ['még egyszer', 'újra'],
+  save: ['mentés', 'mentsd el', 'fájl mentése'],
+  copy: ['másolás', 'másold'],
+  paste: ['beillesztés', 'illeszd be'],
+  selectAll: ['az összes kijelölése', 'jelöld ki az összeset', 'mindet kijelöl'],
+  newTab: ['új lap', 'nyiss új lapot'],
+  reload: ['frissítés', 'újratöltés', 'oldal frissítése'],
+  page: ['{n}. oldal', '{n}. dia', 'ugrás a {n}. oldalra', 'menj a {n}. oldalra'],
+  before: ['kérlek', 'légy szíves'],
+  after: ['kérlek', 'légy szíves'],
+} satisfies QuickWords

@@ -1,5 +1,5 @@
 import type { IFunctionInfo } from '@univerjs/engine-formula'
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { platformShortcuts } from '@genoffice/i18n'
 import {
   Dropdown,
@@ -25,12 +25,14 @@ import {
   BorderTopIcon,
   CaretIcon,
   GensparkMark,
-  RIBBON_GLYPH_ICONS,
   RedoIcon,
-  SaveAsIcon,
   SaveIcon,
   UndoIcon,
 } from './ribbon-icons'
+import { SheetIcon, type IconSlot, type SheetIconName } from './sheet-icons'
+import { threadPane } from './threaded-comments'
+import { FluentIcon } from '@genoffice/ui/fluent-icon'
+import { FLUENT_RIBBON_ICONS } from './fluent-ribbon-icons'
 import { sheetContextMenuAction } from './sheet-context-menu'
 
 import { ColorDropdown } from './ColorDropdown'
@@ -74,13 +76,13 @@ import {
 } from './clear-selection-keyboard'
 import { COMMA_STYLE, PERCENT_STYLE, ribbonAccountingStyle } from './excel-format-shortcuts'
 import { isModalOpen, resolveGlobalShortcut } from './global-shortcuts'
-import { regionalCurrency } from './regional-format'
 import { stepFontSize } from './font-size-ladder'
 import { COLLAPSED_CLASS, installRibbonFit } from './ribbon-fit'
 import { scrollRibbonOnWheel } from './ribbon-wheel'
 
 import type { ChartSeriesVisualState } from '@genoffice/xlsx-gateway/domain/chart-visual'
 import type { ChangePlan } from '@genoffice/xlsx-gateway/domain/workbook.types'
+import type { PageMarginsSetting } from '@genoffice/xlsx-gateway/shared/edit-schemas'
 import type {
   AttachmentMeta,
   WorkbookConnection as QueryConnection,
@@ -120,10 +122,12 @@ import { SubtotalDialog, type SubtotalConfig } from './SubtotalDialog'
 import { ConsolidateDialog } from './ConsolidateDialog'
 import type { ConsolidateConfig } from './consolidate'
 import { HeaderFooterDialog, type HeaderFooterResult } from './HeaderFooterDialog'
+import { PageMarginsDialog } from './PageMarginsDialog'
 import { PageLayoutView, type PageLayoutResult } from './PageLayoutView'
 import type { PrintPreviewHost } from './page-layout-actions'
 import { PrintDialog } from './PrintDialog'
 import type { HeaderFooterParts } from './edit-journal'
+import type { PrintMargins } from './print-settings'
 import { useModalDialog } from './modal-dialog'
 import type { SelectedTableRibbon } from './table-design-actions'
 import type { TableOptionKey } from './table-design'
@@ -132,6 +136,7 @@ import { STATUS_BAR_FUNCS, type StatusBarFunc } from './status-bar-stats'
 import type { CellMode } from './cell-mode'
 import { SHEET_ZOOM_MAX, SHEET_ZOOM_MIN, clampZoomPercent } from './zoom-range'
 import { ZoomDialog } from './ZoomDialog'
+import { PanelGlyph } from './panel-glyphs'
 
 // No File tab: file commands live in the macOS
 // application menu (File → Open/Save/Save As) and the toolbar icons.
@@ -233,15 +238,121 @@ const TRANSLATE_LANGUAGES = [
   'العربية',
 ] as const
 
-/// Glyph icons live in ribbon-icons.tsx, drawn to the shared icon standard
-/// (24×24 canvas, 1.5px strokes, round caps/joins); unmapped glyphs render
-/// as text (letterforms such as $, ?, θ, ƒx are typography, not icons).
-function ToolSymbol({ symbol }: { readonly symbol: string }): React.JSX.Element {
+/// A tooltip with its Excel key, as Excel writes it ("Bold (⌘B)"); off macOS
+/// platformShortcuts spells the chord the Windows way.
+function withKey(tip: string, chord: string): string {
+  return `${tip} (${platformShortcuts(chord)})`
+}
+
+/// One ribbon glyph by name (sheet-icons.tsx: Fluent where the meaning
+/// matches, the suite's shared Office glyphs, Excel's own drawn ones). `slot`
+/// sets the size: 32px on large buttons, the 20px Fluent / 18px drawn row
+/// glyph on Home's two-row blocks, 16px in stacks and menus.
+function ToolSymbol({
+  icon,
+  slot = 'stack',
+  accent,
+  small,
+}: {
+  readonly icon: SheetIconName
+  readonly slot?: IconSlot
+  readonly accent?: string
+  readonly small?: boolean
+}): React.JSX.Element {
   return (
-    <span className="tool-symbol" aria-hidden="true">
-      {RIBBON_GLYPH_ICONS[symbol] ?? symbol}
+    <span className="tool-symbol" data-slot={slot} aria-hidden="true">
+      <SheetIcon
+        name={icon}
+        slot={slot}
+        {...(accent ? { accent } : {})}
+        {...(small ? { small } : {})}
+      />
     </span>
   )
+}
+
+/// A ribbon check box: Docs' 14px rounded box, the tick drawn, not typed.
+function CheckBox({ on }: { readonly on: boolean }): React.JSX.Element {
+  return (
+    <i className={`check-box${on ? ' on' : ''}`} aria-hidden="true">
+      {on && (
+        <svg viewBox="0 0 12 12" width="12" height="12">
+          <path d="M2.75 6.25 5 8.5l4.25-5" />
+        </svg>
+      )}
+    </i>
+  )
+}
+
+/// Insert ▸ Charts in Excel's arrangement: category buttons with a menu of
+/// the types under each (our nine types, grouped as Excel groups them), in
+/// Excel's column order. Excel's Hierarchy and Statistic have no types of
+/// ours and are left out; Radar takes the place of Excel's Waterfall button,
+/// which is where Excel files its radar charts.
+const CHART_CATEGORIES: readonly {
+  readonly id: string
+  readonly label: StringKey
+  readonly icon: SheetIconName
+  readonly types: readonly { id: string; label: StringKey; icon: SheetIconName }[]
+}[] = [
+  {
+    id: 'column',
+    label: 'appChartColumn',
+    icon: 'chartColumn',
+    types: [
+      { id: 'column', label: 'appChartColumn', icon: 'chartColumn' },
+      { id: 'bar', label: 'appChartBar', icon: 'chartBar' },
+    ],
+  },
+  {
+    id: 'line',
+    label: 'appChartLine',
+    icon: 'chartLine',
+    types: [
+      { id: 'line', label: 'appChartLine', icon: 'chartLine' },
+      { id: 'area', label: 'appChartTypeArea', icon: 'chartArea' },
+    ],
+  },
+  {
+    id: 'pie',
+    label: 'appChartPie',
+    icon: 'chartPie',
+    types: [
+      { id: 'pie', label: 'appChartPie', icon: 'chartPie' },
+      { id: 'doughnut', label: 'appChartDoughnut', icon: 'chartDoughnut' },
+    ],
+  },
+  {
+    id: 'scatter',
+    label: 'appChartCatScatter',
+    icon: 'chartScatter',
+    types: [{ id: 'scatter', label: 'appChartScatter', icon: 'chartScatter' }],
+  },
+  {
+    id: 'radar',
+    label: 'appChartRadar',
+    icon: 'chartRadar',
+    types: [{ id: 'radar', label: 'appChartRadar', icon: 'chartRadar' }],
+  },
+  {
+    id: 'combo',
+    label: 'appChartCatCombo',
+    icon: 'chartCombo',
+    types: [{ id: 'combo', label: 'appChartCombo', icon: 'chartCombo' }],
+  },
+]
+
+/// Chart Design ▸ Change Chart Type: each type wears its Insert glyph.
+const CHART_TYPE_ICON: Record<
+  'column' | 'bar' | 'line' | 'area' | 'pie' | 'doughnut',
+  SheetIconName
+> = {
+  column: 'chartColumn',
+  bar: 'chartBar',
+  line: 'chartLine',
+  area: 'chartArea',
+  pie: 'chartPie',
+  doughnut: 'chartDoughnut',
 }
 
 interface ExcelShellProps {
@@ -282,7 +393,9 @@ interface ExcelShellProps {
   ) => void
   readonly onStop: () => void
   readonly onNewChat: () => void
-  readonly onUndo: (steps?: number) => void
+  readonly onUndo: () => void
+  readonly onAiRollback: (index: number) => void
+  readonly onAiReapply: () => void
   /// A1 notation of the multi-cell selection the AI composer offers as this
   /// run's scope, or null when the resting single-cell selection carries none.
   readonly aiScopeRange: string | null
@@ -316,14 +429,7 @@ interface ExcelShellProps {
   /// True when the edit journal has unsaved changes (enables the QAT Save).
   readonly canSave: boolean
   readonly onSave: () => void
-  /// Save As remains available for a clean workbook, but requires a real
-  /// file-backed session (the in-memory demo workbook has nowhere to copy).
-  readonly canSaveAs: boolean
-  readonly onSaveAs: () => void
-  /** Ask the model for a name, then open Save As with it prefilled */
-  readonly onNameWithAi: () => void
-  /// QAT redo (workbook history, same path as the app menu's ⇧⌘Z); undo
-  /// shares the AI panel's onUndo above.
+  /// QAT redo (workbook history, same path as the app menu's ⇧⌘Z).
   readonly onRedo: () => void
   /// Undo/redo stack occupancy: the QAT buttons grey out when there is nothing to apply.
   readonly canUndo: boolean
@@ -367,6 +473,10 @@ interface ExcelShellProps {
   readonly crossHighlightVisible: boolean
   /// View ▸ Split on for the active sheet, echoed by its button.
   readonly splitActive: boolean
+  /// Data ▸ Filter on for the active sheet, echoed by its pressed button.
+  readonly filterOn: boolean
+  /// Formulas ▸ Watch Window open, echoed by its pressed button.
+  readonly watchWindowOpen: boolean
   /// View ▸ Page Layout on, and its Ruler toggle.
   readonly pageLayoutView: boolean
   readonly showRuler: boolean
@@ -467,7 +577,9 @@ export interface PageLayoutEcho {
   readonly scale?: number | undefined
   readonly fitToWidth?: number | undefined
   readonly fitToHeight?: number | undefined
-  readonly margins?: 'normal' | 'wide' | 'narrow' | undefined
+  readonly margins?: PageMarginsSetting | undefined
+  /// What the active sheet prints with (session over file), in inches.
+  readonly effectiveMargins: PrintMargins
   readonly printGridlines?: boolean | undefined
   readonly printHeadings?: boolean | undefined
   readonly showGridlines: boolean
@@ -532,6 +644,8 @@ export function ExcelShell({
   formulaBarVisible,
   crossHighlightVisible,
   splitActive,
+  filterOn,
+  watchWindowOpen,
   pageLayoutView,
   showRuler,
   pageLayoutResult,
@@ -573,6 +687,8 @@ export function ExcelShell({
   onStop,
   onNewChat,
   onUndo,
+  onAiRollback,
+  onAiReapply,
   aiScopeRange,
   aiScopeColumns,
   aiScopeLocked,
@@ -593,9 +709,6 @@ export function ExcelShell({
   onToggleStatusBarFunc,
   canSave,
   onSave,
-  canSaveAs,
-  onSaveAs,
-  onNameWithAi,
   onRedo,
   canUndo,
   canRedo,
@@ -632,7 +745,7 @@ export function ExcelShell({
     aiPanelInitiallyOpen('ai-sheets-show-ai'),
   )
   // the sidebar switch is a soft hide; it closes the panel when it turns off
-  const aiSidebarEnabled = useAiSidebarEnabled(setIsCopilotOpen)
+  useAiSidebarEnabled(setIsCopilotOpen)
   // experimental voice control hands a request to the panel from the main process
   const sendRef = useRef(onSend)
   sendRef.current = onSend
@@ -762,6 +875,7 @@ export function ExcelShell({
     return () => document.removeEventListener('contextmenu', onContextMenu)
   }, [])
   const [showHeaderFooter, setShowHeaderFooter] = useState(false)
+  const [showPageMargins, setShowPageMargins] = useState(false)
   const [printRevision, setPrintRevision] = useState(0)
   const [showAllowEditRanges, setShowAllowEditRanges] = useState(false)
   const [protectSheetMode, setProtectSheetMode] = useState<'protect' | 'unprotect' | null>(null)
@@ -798,6 +912,7 @@ export function ExcelShell({
     else if (command === PASTE_SPECIAL_OPEN_SHELL_COMMAND) {
       void onReadPasteSpecialSource().then((source) => setPasteSpecialSource(source))
     } else if (command === 'header-footer-open') setShowHeaderFooter(true)
+    else if (command === 'page-layout:margins:custom') setShowPageMargins(true)
     else if (command === 'allow-edit-ranges-open') setShowAllowEditRanges(true)
     else if (command === 'sheet-protect') {
       const protection = onGetSheetProtection()
@@ -947,13 +1062,17 @@ export function ExcelShell({
     ...(selectedVisualKind === 'shape' ? (['Shape Format'] as const) : []),
     ...(selectedVisualKind === 'image' ? (['Picture Format'] as const) : []),
   ]
-  const saveAsTitle = `${t('appSaveAs')} (${platformShortcuts('⇧⌘S')})`
+
+  const runAi = (nextPrompt: string): void => {
+    setIsCopilotOpen(true)
+    onSend(nextPrompt)
+  }
 
   return (
     <main
-      className={`app-shell ${isCopilotOpen ? '' : 'copilot-collapsed'}${
-        !isCopilotOpen && !aiSidebarEnabled ? ' copilot-off' : ''
-      }`}
+      // closed, the AI panel leaves no rail behind: the ribbon's Genspark AI button reopens it
+      // (copilot-off alone: copilot-collapsed keeps a 34px track for a rail)
+      className={`app-shell ${isCopilotOpen ? '' : 'copilot-off'}`}
       inert={openingWorkbook}
       aria-busy={openingWorkbook}
     >
@@ -963,6 +1082,19 @@ export function ExcelShell({
           aria-label={t('appScopeWorkbook')}
           onDoubleClick={collapse.onTabsDoubleClick}
         >
+          <label
+            className={`autosave-toggle ${autoSave ? 'on' : ''}`}
+            data-tip={t('appAutoSaveTip')}
+          >
+            <span className="autosave-text">{t('appAutoSave')}</span>
+            <span className="autosave-knob" />
+            <input
+              type="checkbox"
+              aria-label={t('appAutoSave')}
+              checked={autoSave}
+              onChange={(e) => onAutoSaveChange(e.target.checked)}
+            />
+          </label>
           <button
             type="button"
             className="qa-btn"
@@ -972,26 +1104,6 @@ export function ExcelShell({
             onClick={onSave}
           >
             <SaveIcon />
-          </button>
-          <button
-            type="button"
-            className="qa-btn"
-            data-tip={saveAsTitle}
-            aria-label={saveAsTitle}
-            disabled={!canSaveAs}
-            onClick={onSaveAs}
-          >
-            <SaveAsIcon />
-          </button>
-          <button
-            type="button"
-            className="qa-btn qa-name-with-ai"
-            data-tip={t('aiNameFile')}
-            aria-label={t('aiNameFile')}
-            disabled={!canSaveAs}
-            onClick={onNameWithAi}
-          >
-            <GensparkMark />
           </button>
           <button
             type="button"
@@ -1013,18 +1125,6 @@ export function ExcelShell({
           >
             <RedoIcon />
           </button>
-          <label
-            className={`autosave-toggle ${autoSave ? 'on' : ''}`}
-            data-tip={t('appAutoSaveTip')}
-          >
-            <span className="autosave-knob" />
-            <span className="autosave-text">{t('appAutoSave')}</span>
-            <input
-              type="checkbox"
-              checked={autoSave}
-              onChange={(e) => onAutoSaveChange(e.target.checked)}
-            />
-          </label>
           <span className="qa-sep" aria-hidden="true" />
           {visibleTabs.map((tab) => (
             <button
@@ -1040,16 +1140,43 @@ export function ExcelShell({
             </button>
           ))}
           <span className="ribbon-tabs-spacer" />
-          <span className="workbook-status" role="status" aria-live="polite">
-            {statusMessage}
-          </span>
         </nav>
 
+        {/* Genspark on a card of its own beside the band, on every tab, as one
+            split button like Docs': the glyph opens the AI panel, the ⌄ lists
+            the one-click actions (AI Check, AI Analyze). */}
+        <div className="ribbon ribbon-ai-card">
+          <RibbonGroup id="appGroupAiAssistant" label={t('appGroupAiAssistant')}>
+            <LargeSplit
+              className="ai-entry ai-split"
+              label="Genspark"
+              icon={<GensparkMark size={26} />}
+              tip={t('aiOpenAssistant')}
+              menuLabel="Genspark"
+              active={isCopilotOpen}
+              options={[
+                {
+                  value: 'check',
+                  label: t('aiCheckBtn'),
+                  icon: <SheetIcon name="aiCheck" />,
+                  disabled: !sheetHasContent,
+                },
+                {
+                  value: 'analyze',
+                  label: t('aiAnalyzeBtn'),
+                  icon: <SheetIcon name="aiAnalyze" />,
+                  disabled: !sheetHasContent,
+                },
+              ]}
+              onMain={() => setIsCopilotOpen((open) => !open)}
+              onPick={(value) => runAi(t(value === 'check' ? 'aiCheckPrompt' : 'aiAnalyzePrompt'))}
+            />
+          </RibbonGroup>
+        </div>
         <Ribbon
           activeTab={activeTab}
           selectionFormat={selectionFormat}
           formatPainterActive={formatPainterActive}
-          sheetHasContent={sheetHasContent}
           sheetProtected={onGetSheetProtection()?.protected ?? null}
           workbookProtected={onGetWorkbookProtection()}
           passwordProtected={passwordProtected}
@@ -1057,6 +1184,8 @@ export function ExcelShell({
           formulaBarVisible={formulaBarVisible}
           crossHighlightVisible={crossHighlightVisible}
           splitActive={splitActive}
+          filterOn={filterOn}
+          watchWindowOpen={watchWindowOpen}
           pageLayoutView={pageLayoutView}
           showRuler={showRuler}
           zoomPercent={zoomPercent}
@@ -1081,12 +1210,7 @@ export function ExcelShell({
           onRefreshPivot={onRefreshPivot}
           onIsSelectionInPivot={onIsSelectionInPivot}
           onCommand={dispatchCommand}
-          onAiRun={(nextPrompt) => {
-            setIsCopilotOpen(true)
-            onSend(nextPrompt)
-          }}
-          aiOpen={isCopilotOpen}
-          onAiToggle={() => setIsCopilotOpen((open) => !open)}
+          onAiRun={runAi}
         />
         <RibbonEdgeScroll />
       </header>
@@ -1095,7 +1219,7 @@ export function ExcelShell({
       <div className="sheet-body">
         <AiChatPanel
           isOpen={isCopilotOpen}
-          hideRail={!aiSidebarEnabled}
+          hideRail
           hasContent={sheetHasContent}
           chat={chat}
           {...(historicChat !== undefined ? { historicChat } : {})}
@@ -1120,7 +1244,8 @@ export function ExcelShell({
           }}
           onStop={onStop}
           onNewChat={onNewChat}
-          onUndo={onUndo}
+          onRollback={onAiRollback}
+          onReapply={onAiReapply}
           scopeRange={aiScopeRange}
           scopeColumns={aiScopeColumns}
           scopeLocked={aiScopeLocked}
@@ -1157,7 +1282,7 @@ export function ExcelShell({
                   aria-label={t('appClose')}
                   onClick={onDismissEmptyCsvNotice}
                 >
-                  ×
+                  <PanelGlyph name="close" />
                 </button>
               </div>
             )}
@@ -1187,7 +1312,9 @@ export function ExcelShell({
                   {t('appShowingFormulasActive')}
                 </span>
               )}
-              <span className="status-msg">{statusMessage}</span>
+              <span className="status-msg" role="status" aria-live="polite">
+                {statusMessage}
+              </span>
             </div>
             <div className="status-right">
               {/* One-of-N view switcher, so it is a radiogroup rather than a
@@ -1205,7 +1332,7 @@ export function ExcelShell({
                   aria-checked={!pageLayoutView && pageLayout.pageBreakPreview !== true}
                   onClick={() => onCommand('view-normal')}
                 >
-                  ▦
+                  <SheetIcon name="viewNormal" />
                 </button>
                 <button
                   className="view-btn"
@@ -1215,7 +1342,7 @@ export function ExcelShell({
                   aria-checked={pageLayoutView}
                   onClick={() => onCommand('view-page-layout')}
                 >
-                  ▤
+                  <SheetIcon name="viewPageLayout" />
                 </button>
                 <button
                   className="view-btn"
@@ -1225,7 +1352,7 @@ export function ExcelShell({
                   aria-checked={!pageLayoutView && pageLayout.pageBreakPreview === true}
                   onClick={() => onCommand('view-page-break-preview')}
                 >
-                  ┆
+                  <SheetIcon name="viewPageBreak" />
                 </button>
               </div>
               <button
@@ -1234,10 +1361,11 @@ export function ExcelShell({
                 aria-label={t('appZoomOut')}
                 onClick={() => onCommand('zoom-out')}
               >
-                −
+                <FluentIcon table={FLUENT_RIBBON_ICONS} name="zoomOut" size={12} />
               </button>
               <input
                 className="zoom-slider"
+                aria-label={t('appZoomLevel')}
                 type="range"
                 min={SHEET_ZOOM_MIN}
                 max={SHEET_ZOOM_MAX}
@@ -1250,7 +1378,7 @@ export function ExcelShell({
                 aria-label={t('appZoomIn')}
                 onClick={() => onCommand('zoom-in')}
               >
-                +
+                <FluentIcon table={FLUENT_RIBBON_ICONS} name="zoomIn" size={12} />
               </button>
               <button
                 className="zoom-value"
@@ -1519,6 +1647,13 @@ export function ExcelShell({
             setShowHeaderFooter(false)
             setPrintRevision((value) => value + 1)
           }}
+        />
+      )}
+      {showPageMargins && (
+        <PageMarginsDialog
+          initial={pageLayout.effectiveMargins}
+          onCommand={onCommand}
+          onClose={() => setShowPageMargins(false)}
         />
       )}
       <SheetTabContextMenu
@@ -1791,7 +1926,7 @@ function TableStyleGallery({
         aria-expanded={open}
         onClick={() => setOpen((value) => !value)}
       >
-        <ToolSymbol symbol="▦" />
+        <ToolSymbol icon="formatAsTable" />
         {currentLabel}
         <CaretIcon />
       </button>
@@ -2064,7 +2199,6 @@ function Ribbon({
   activeTab,
   selectionFormat,
   formatPainterActive,
-  sheetHasContent,
   sheetProtected,
   workbookProtected,
   passwordProtected,
@@ -2072,6 +2206,8 @@ function Ribbon({
   formulaBarVisible,
   crossHighlightVisible,
   splitActive,
+  filterOn,
+  watchWindowOpen,
   pageLayoutView,
   showRuler,
   zoomPercent,
@@ -2082,8 +2218,6 @@ function Ribbon({
   outlineSummary,
   onCommand,
   onAiRun,
-  aiOpen,
-  onAiToggle,
   onListNames,
   calcManual,
   queryConnections,
@@ -2094,7 +2228,6 @@ function Ribbon({
   readonly activeTab: RibbonTab
   readonly selectionFormat: SelectionFormat | null
   readonly formatPainterActive: boolean
-  readonly sheetHasContent: boolean
   readonly sheetProtected: boolean | null
   readonly workbookProtected: boolean | null
   readonly passwordProtected: boolean
@@ -2104,6 +2237,8 @@ function Ribbon({
   readonly formulaBarVisible: boolean
   readonly crossHighlightVisible: boolean
   readonly splitActive: boolean
+  readonly filterOn: boolean
+  readonly watchWindowOpen: boolean
   readonly pageLayoutView: boolean
   readonly showRuler: boolean
   readonly zoomPercent: number
@@ -2123,13 +2258,15 @@ function Ribbon({
   readonly queryConnections: readonly QueryConnection[]
   /** Open the AI panel and immediately send the given prompt */
   readonly onAiRun: (prompt: string) => void
-  /** AI side panel visibility (docs/slides parity: the entry button toggles it) */
-  readonly aiOpen: boolean
-  readonly onAiToggle: () => void
   readonly onRefreshPivot: () => string | null
   readonly onIsSelectionInPivot: () => boolean
 }): React.JSX.Element {
   const { t, lang } = useI18n()
+  // Review ▸ Show Comments is pressed while the comments pane is open
+  const commentsPaneOpen = useSyncExternalStore(
+    threadPane.subscribe,
+    () => threadPane.getState().open,
+  )
   const [fontColor, setFontColor] = useState('#C00000')
   const [fillColor, setFillColor] = useState('#FFF2CC')
   const [borderColor, setBorderColor] = useState('#000000')
@@ -2140,16 +2277,16 @@ function Ribbon({
   // each option carrying its full command string.
   const largeMenu = (
     label: string,
-    symbol: string,
+    icon: SheetIconName,
     title: string,
-    options: readonly { value: string; label: string }[],
+    options: readonly MenuOption[],
     // accessible name when the visible label is ambiguous (Cells › Insert
     // beside the Insert tab)
     ariaLabel = label,
   ): React.JSX.Element => (
     <div className="ribbon-tool large" data-tip={title}>
       <span className="tool-icon-row">
-        <ToolSymbol symbol={symbol} />
+        <ToolSymbol icon={icon} slot="big" />
         <CaretIcon />
       </span>
       <span>
@@ -2166,18 +2303,19 @@ function Ribbon({
     // edits), so the menu reads as checked toggles.
     const activeLabels = selectedChart?.dataLabels ?? 'none'
     const activeLegend = selectedChart?.legend ?? 'none'
-    const check = (on: boolean): string => (on ? ' ✓' : '')
     const elementOptions = [
       { value: 'chart-element-title', label: t('appChartElTitle') },
       ...(selectedChart?.hasAxes
         ? [
             {
               value: 'chart-element-axis-cat',
-              label: t('appChartElAxisCat') + check(Boolean(selectedChart.axisTitles?.category)),
+              label: t('appChartElAxisCat'),
+              checked: Boolean(selectedChart.axisTitles?.category),
             },
             {
               value: 'chart-element-axis-val',
-              label: t('appChartElAxisVal') + check(Boolean(selectedChart.axisTitles?.value)),
+              label: t('appChartElAxisVal'),
+              checked: Boolean(selectedChart.axisTitles?.value),
             },
           ]
         : []),
@@ -2187,42 +2325,47 @@ function Ribbon({
               ? [
                   {
                     value: 'chart-labels:category-percent',
-                    label:
-                      t('appChartElLabelsNamePct') + check(activeLabels === 'category-percent'),
+                    label: t('appChartElLabelsNamePct'),
+                    checked: activeLabels === 'category-percent',
                   },
                 ]
               : []),
             {
               value: `chart-labels:${labelValue}`,
-              label:
-                t(selectedChart.isPie ? 'appChartElLabelsPct' : 'appChartElLabelsValues') +
-                check(activeLabels === labelValue),
+              label: t(selectedChart.isPie ? 'appChartElLabelsPct' : 'appChartElLabelsValues'),
+              checked: activeLabels === labelValue,
             },
             {
               value: 'chart-labels:none',
-              label: t('appChartElLabelsNone') + check(activeLabels === 'none'),
+              label: t('appChartElLabelsNone'),
+              checked: activeLabels === 'none',
             },
           ]
         : []),
       {
         value: 'chart-legend:right',
-        label: t('appChartElLegendRight') + check(activeLegend === 'right'),
+        label: t('appChartElLegendRight'),
+        checked: activeLegend === 'right',
       },
       {
         value: 'chart-legend:top',
-        label: t('appChartElLegendTop') + check(activeLegend === 'top'),
+        label: t('appChartElLegendTop'),
+        checked: activeLegend === 'top',
       },
       {
         value: 'chart-legend:bottom',
-        label: t('appChartElLegendBottom') + check(activeLegend === 'bottom'),
+        label: t('appChartElLegendBottom'),
+        checked: activeLegend === 'bottom',
       },
       {
         value: 'chart-legend:left',
-        label: t('appChartElLegendLeft') + check(activeLegend === 'left'),
+        label: t('appChartElLegendLeft'),
+        checked: activeLegend === 'left',
       },
       {
         value: 'chart-legend:none',
-        label: t('appChartElLegendNone') + check(activeLegend === 'none'),
+        label: t('appChartElLegendNone'),
+        checked: activeLegend === 'none',
       },
     ]
     const layoutLabels = t(selectedChart?.isPie ? 'appLayoutLabelsNamePct' : 'appLayoutLabelsValue')
@@ -2252,42 +2395,50 @@ function Ribbon({
     const groupingOptions = [
       {
         value: 'chart-grouping:clustered',
-        label: t('appGroupingClustered') + check(activeGrouping === 'clustered'),
+        label: t('appGroupingClustered'),
+        checked: activeGrouping === 'clustered',
       },
       {
         value: 'chart-grouping:stacked',
-        label: t('appGroupingStacked') + check(activeGrouping === 'stacked'),
+        label: t('appGroupingStacked'),
+        checked: activeGrouping === 'stacked',
       },
       {
         value: 'chart-grouping:percentStacked',
-        label: t('appGroupingPercent') + check(activeGrouping === 'percentStacked'),
+        label: t('appGroupingPercent'),
+        checked: activeGrouping === 'percentStacked',
       },
     ]
     return (
       <div className="ribbon" data-ribbon-body={activeTab}>
         <RibbonGroup id="appGroupChartLayouts" label={t('appGroupChartLayouts')}>
           {canEditChart ? (
-            largeMenu(t('appAddChartElement'), '📊', t('appAddChartElementTitle'), elementOptions)
+            largeMenu(
+              t('appAddChartElement'),
+              'addChartElement',
+              t('appAddChartElementTitle'),
+              elementOptions,
+            )
           ) : (
             <RibbonButton
               large
               menu
               label={t('appAddChartElement')}
               detail={t('appSelectEditableChart')}
-              symbol="📊"
+              icon="addChartElement"
               disabled
               onClick={() => {}}
             />
           )}
           {canEditChart ? (
-            largeMenu(t('appQuickLayout'), '▦', t('appQuickLayoutTitle'), layoutOptions)
+            largeMenu(t('appQuickLayout'), 'quickLayout', t('appQuickLayoutTitle'), layoutOptions)
           ) : (
             <RibbonButton
               large
               menu
               label={t('appQuickLayout')}
               detail={t('appSelectEditableChart')}
-              symbol="▦"
+              icon="quickLayout"
               disabled
               onClick={() => {}}
             />
@@ -2295,7 +2446,7 @@ function Ribbon({
           {canRecolor ? (
             largeMenu(
               t('appChangeColors'),
-              '🎨',
+              'chartColors',
               t(selectedChart?.isPie ? 'appRecolorSlices' : 'appRecolorSeries'),
               colorOptions,
             )
@@ -2304,7 +2455,7 @@ function Ribbon({
               large
               label={t('appChangeColors')}
               detail={t('appSelectEditableChart')}
-              symbol="🎨"
+              icon="chartColors"
               disabled
               onClick={() => {}}
             />
@@ -2332,14 +2483,14 @@ function Ribbon({
                     ? t('appChangeChartType')
                     : t('appScatterKeepType')
               }
-              symbol={type === 'line' || type === 'area' ? '🗠' : '📊'}
+              icon={CHART_TYPE_ICON[type]}
               active={selectedChart?.currentType === type}
               disabled={!canConvert}
               onClick={() => onCommand(`chart-type-${type}`)}
             />
           ))}
           {stackable
-            ? largeMenu(t('appGroupingBtn'), '▤', t('appGroupingTitle'), groupingOptions)
+            ? largeMenu(t('appGroupingBtn'), 'chartStacked', t('appGroupingTitle'), groupingOptions)
             : null}
         </RibbonGroup>
         <RibbonGroup id="appGroupData" label={t('appGroupData')}>
@@ -2347,7 +2498,7 @@ function Ribbon({
             large
             label={t('appSelectDataBtn')}
             detail={t('appSeriesNamesRanges')}
-            symbol="📊"
+            icon="selectData"
             disabled={!canEditChart}
             onClick={() => onCommand('chart-select-data')}
           />
@@ -2355,7 +2506,7 @@ function Ribbon({
             large
             label={t('appSwitchRowColumn')}
             detail={t('appSwitchRowColumnDetail')}
-            symbol="⇄"
+            icon="switchRowCol"
             disabled={!canEditChart || (selectedChart?.categoryCount ?? 0) === 0}
             onClick={() => onCommand('chart-switch-row-col')}
           />
@@ -2363,7 +2514,7 @@ function Ribbon({
             large
             label={t('appFormatPane')}
             detail={t('appFormatPaneDetail')}
-            symbol="🎨"
+            icon="formatPane"
             disabled={!canEditChart}
             onClick={() => onCommand('chart-format-pane')}
           />
@@ -2373,7 +2524,7 @@ function Ribbon({
             large
             label={t('appDeleteChart')}
             detail={selectedChart?.title ?? t('appRemoveFromSheet')}
-            symbol="🗑"
+            icon="delete"
             onClick={() => onCommand('chart-delete')}
           />
         </RibbonGroup>
@@ -2419,28 +2570,30 @@ function Ribbon({
         {selectedShape && (
           <RibbonGroup id="appGroupShapeStyles" label={t('appGroupShapeStyles')}>
             <ColorDropdown
-              label="Shape fill"
+              label={t('appShapeFill')}
               data-tip={t('appShapeFill')}
               split={hasPaint(selectedShape.fillColor)}
               display={
-                <span className="swatch-letter">
-                  <ToolSymbol symbol="◧" />
-                  <i style={{ background: paintSwatch(selectedShape.fillColor) }} />
-                </span>
+                <ToolSymbol
+                  icon="shading"
+                  slot="row"
+                  accent={paintSwatch(selectedShape.fillColor)}
+                />
               }
               value={hasPaint(selectedShape.fillColor) ? selectedShape.fillColor : '#FFFFFF'}
               auto={t('dlgFcNoFill')}
               onPick={(hex) => onCommand(`shape-fill:${hex ?? 'none'}`)}
             />
             <ColorDropdown
-              label="Shape outline"
+              label={t('appShapeOutline')}
               data-tip={t('appShapeOutline')}
               split={hasPaint(selectedShape.lineColor)}
               display={
-                <span className="swatch-letter">
-                  <ToolSymbol symbol="◻" />
-                  <i style={{ background: paintSwatch(selectedShape.lineColor) }} />
-                </span>
+                <ToolSymbol
+                  icon="lineColor"
+                  slot="row"
+                  accent={paintSwatch(selectedShape.lineColor)}
+                />
               }
               value={hasPaint(selectedShape.lineColor) ? selectedShape.lineColor : '#FFFFFF'}
               auto={t('appShapeNoOutline')}
@@ -2450,30 +2603,45 @@ function Ribbon({
               large
               label={t('appDeleteShape')}
               detail={t('appRemoveFromSheet')}
-              symbol="🗑"
+              icon="delete"
               onClick={() => onCommand('shape-delete')}
             />
           </RibbonGroup>
         )}
         <RibbonGroup id="appGroupArrange" label={t('appGroupArrange')}>
-          {largeMenu(t('appVisualBringToFront'), '⬆', t('appVisualBringToFront'), zOrder('front'))}
-          {largeMenu(t('appVisualSendToBack'), '⬇', t('appVisualSendToBack'), zOrder('back'))}
-          {largeMenu(t('appVisualAlign'), '⫴', t('appVisualAlignTitle'), alignOptions)}
-          {largeMenu(t('appVisualRotate'), '⟳', t('appVisualRotateTitle'), rotateOptions)}
+          {largeMenu(
+            t('appVisualBringToFront'),
+            'arrangeForward',
+            t('appVisualBringToFront'),
+            zOrder('front'),
+          )}
+          {largeMenu(
+            t('appVisualSendToBack'),
+            'arrangeBackward',
+            t('appVisualSendToBack'),
+            zOrder('back'),
+          )}
+          {largeMenu(t('appVisualAlign'), 'arrangeAlign', t('appVisualAlignTitle'), alignOptions)}
+          {largeMenu(
+            t('appVisualRotate'),
+            'arrangeRotate',
+            t('appVisualRotateTitle'),
+            rotateOptions,
+          )}
         </RibbonGroup>
         <RibbonGroup id="appGroupSize" label={t('appGroupSize')}>
           <RibbonButton
             large
             label={t('appVisualSizeProperties')}
             detail=""
-            symbol="⤢"
+            icon="resize"
             onClick={() => onCommand('visual:size')}
           />
           <RibbonButton
             large
             label={t('appVisualEditAltText')}
             detail=""
-            symbol="Alt"
+            icon="altText"
             onClick={() => onCommand('visual:alt-text')}
           />
         </RibbonGroup>
@@ -2485,11 +2653,13 @@ function Ribbon({
     const option = (key: TableOptionKey, label: string): React.JSX.Element => (
       <button
         className="check-item"
+        role="checkbox"
+        aria-checked={Boolean(table?.[key])}
         data-tip={label}
         disabled={!table}
         onClick={() => onCommand(`table-option:${key}:${table?.[key] ? 0 : 1}`)}
       >
-        <i className="check-box">{table?.[key] ? '\u2713' : ''}</i>
+        <CheckBox on={Boolean(table?.[key])} />
         {label}
       </button>
     )
@@ -2508,7 +2678,7 @@ function Ribbon({
             large
             label={t('appResizeTable')}
             detail={table?.rangeA1 ?? ''}
-            symbol="⤢"
+            icon="resizeTable"
             disabled={!table}
             onClick={() => onCommand('table-resize-open')}
           />
@@ -2518,14 +2688,14 @@ function Ribbon({
             large
             label={t('appRemoveDuplicates')}
             detail={t('appInSelection')}
-            symbol="⧉"
+            icon="removeDuplicates"
             onClick={() => onCommand('remove-duplicates-open')}
           />
           <RibbonButton
             large
             label={t('appConvertToRange')}
             detail={table?.name ?? ''}
-            symbol="▦"
+            icon="convertToRange"
             disabled={!table}
             onClick={() => onCommand('table-convert-range')}
           />
@@ -2563,21 +2733,21 @@ function Ribbon({
             large
             label={t('appPivotTable')}
             detail={t('appFromSelection')}
-            symbol="⊞"
+            icon="pivotTable"
             onClick={() => onCommand('pivot-open')}
           />
           <RibbonButton
             large
             label={t('appEditPivotTable')}
             detail={t('appChangeFields')}
-            symbol="⊞"
+            icon="pivotEdit"
             onClick={() => onCommand('pivot-edit')}
           />
           <RibbonButton
             large
             label={t('appTableBtn')}
             detail={t('appRealExcelTable')}
-            symbol="▦"
+            icon="table"
             onClick={() => onCommand('format-as-table')}
           />
         </RibbonGroup>
@@ -2586,43 +2756,46 @@ function Ribbon({
             large
             label={t('appPictures')}
             detail={t('appPictureTypes')}
-            symbol="🖼"
+            icon="picture"
             onClick={() => onCommand('insert-picture')}
           />
-          <div className="row-stack">
-            <span className="styles-row" data-tip={t('appInsertShapeTitle')}>
-              <ToolSymbol symbol="◇" />
-              {t('appShapes')}
+          {/* Shapes, Icons and Screenshot are large buttons beside Pictures.
+              Excel keeps Screenshot a captioned small row; one small row
+              between large buttons read as a different kind of control. */}
+          <div className="ribbon-tool large" data-tip={t('appInsertShapeTitle')}>
+            <span className="tool-icon-row">
+              <ToolSymbol icon="shapes" slot="big" />
               <CaretIcon />
-              <ShapeGallerySelect
-                label="Shapes"
-                onPick={(prst) => onCommand(`insert-shape:${prst}`)}
-              />
             </span>
-            <button
-              className="styles-row as-button"
-              data-tip={t('appIcons')}
-              onClick={() => onCommand('insert-icons')}
-            >
-              <ToolSymbol symbol="✧" />
-              {t('appIcons')}
-            </button>
-            <button
-              className="styles-row as-button"
-              data-tip={t('appScreenshot')}
-              onClick={() => onCommand('insert-screenshot')}
-            >
-              <ToolSymbol symbol="⧉" />
-              {t('appScreenshot')}
-            </button>
+            <span>
+              <strong>{t('appShapes')}</strong>
+            </span>
+            <ShapeGallerySelect
+              label={t('appShapes')}
+              onPick={(prst) => onCommand(`insert-shape:${prst}`)}
+            />
           </div>
+          <RibbonButton
+            large
+            label={t('appIcons')}
+            detail=""
+            icon="iconSet"
+            onClick={() => onCommand('insert-icons')}
+          />
+          <RibbonButton
+            large
+            label={t('appScreenshot')}
+            detail=""
+            icon="screenshot"
+            onClick={() => onCommand('insert-screenshot')}
+          />
         </RibbonGroup>
         <RibbonGroup id="appGroupCheckbox" label={t('appGroupCheckbox')}>
           <RibbonButton
             large
             label={t('appGroupCheckbox')}
             detail={t('appAtSelection')}
-            symbol="☑"
+            icon="checkbox"
             onClick={() => onCommand('insert-checkbox')}
           />
         </RibbonGroup>
@@ -2631,77 +2804,33 @@ function Ribbon({
             large
             label={t('appRecommendedCharts')}
             detail={t('appFromSelection')}
-            symbol="📊"
+            icon="recommendedCharts"
             onClick={() => onCommand('recommended-charts-open')}
           />
+          {/* Excel's chart types as small category buttons, each opening a menu
+              of its types (Column or Bar, Line or Area, Pie or Doughnut, X Y
+              Scatter, Radar, Combo). The nine chart types and their commands
+              are the same as before; only their grouping changed. */}
           <div className="chart-grid">
-            <button
-              data-tip={t('appChartGridTitle', { type: t('appChartColumn') })}
-              aria-label={t('appChartGridTitle', { type: t('appChartColumn') })}
-              onClick={() => onCommand('insert-chart:column')}
-            >
-              <ToolSymbol symbol="▮▬" />
-            </button>
-            <button
-              data-tip={t('appChartGridTitle', { type: t('appChartBar') })}
-              aria-label={t('appChartGridTitle', { type: t('appChartBar') })}
-              onClick={() => onCommand('insert-chart:bar')}
-            >
-              <ToolSymbol symbol="▤" />
-            </button>
-            <button
-              data-tip={t('appChartGridTitle', { type: t('appChartLine') })}
-              aria-label={t('appChartGridTitle', { type: t('appChartLine') })}
-              onClick={() => onCommand('insert-chart:line')}
-            >
-              <ToolSymbol symbol="📈" />
-            </button>
-            <button
-              data-tip={t('appChartGridTitle', { type: t('appChartTypeArea') })}
-              aria-label={t('appChartGridTitle', { type: t('appChartTypeArea') })}
-              onClick={() => onCommand('insert-chart:area')}
-            >
-              <ToolSymbol symbol="◪" />
-            </button>
-            <button
-              data-tip={t('appChartGridTitle', { type: t('appChartPie') })}
-              aria-label={t('appChartGridTitle', { type: t('appChartPie') })}
-              onClick={() => onCommand('insert-chart:pie')}
-            >
-              <ToolSymbol symbol="◔" />
-            </button>
-            <button
-              data-tip={t('appChartGridTitle', { type: t('appChartScatter') })}
-              aria-label={t('appChartGridTitle', { type: t('appChartScatter') })}
-              onClick={() => onCommand('insert-chart:scatter')}
-            >
-              <ToolSymbol symbol="∴" />
-            </button>
-            <button
-              data-tip={t('appChartGridTitle', { type: t('appChartRadar') })}
-              aria-label={t('appChartGridTitle', { type: t('appChartRadar') })}
-              onClick={() => onCommand('insert-chart:radar')}
-            >
-              <ToolSymbol symbol="✳" />
-            </button>
-            <button
-              data-tip={t('appChartGridTitle', { type: t('appChartDoughnut') })}
-              aria-label={t('appChartGridTitle', { type: t('appChartDoughnut') })}
-              onClick={() => onCommand('insert-chart:doughnut')}
-            >
-              <ToolSymbol symbol="◍" />
-            </button>
-            <button
-              data-tip={t('appChartGridTitle', { type: t('appChartCombo') })}
-              aria-label={t('appChartGridTitle', { type: t('appChartCombo') })}
-              onClick={() => onCommand('insert-chart:combo')}
-            >
-              <ToolSymbol symbol="𝄜" />
-            </button>
+            {CHART_CATEGORIES.map((category) => (
+              <MenuSelect
+                key={category.id}
+                className="chart-cat"
+                label={t(category.label)}
+                data-tip={t(category.label)}
+                display={<ToolSymbol icon={category.icon} />}
+                options={category.types.map((type) => ({
+                  value: `insert-chart:${type.id}`,
+                  label: t('appChartGridTitle', { type: t(type.label) }),
+                  icon: <SheetIcon name={type.icon} />,
+                }))}
+                onPick={onCommand}
+              />
+            ))}
           </div>
           {largeMenu(
             t('appPivotChart'),
-            '🗠',
+            'pivotChart',
             onIsSelectionInPivot() ? t('appPivotChartHintIn') : t('appPivotChartHintOut'),
             [
               { value: 'insert-pivot-chart:column', label: t('appChartColumn') },
@@ -2714,38 +2843,35 @@ function Ribbon({
           )}
         </RibbonGroup>
         <RibbonGroup id="appGroupSparklines" label={t('appGroupSparklines')}>
-          {largeMenu(t('appGroupSparklines'), '〜', t('appSparklinesTitle'), [
+          {largeMenu(t('appGroupSparklines'), 'sparklines', t('appSparklinesTitle'), [
             { value: 'sparkline:line', label: t('appSparkLine') },
             { value: 'sparkline:column', label: t('appSparkColumn') },
             { value: 'sparkline:stacked', label: t('appSparkWinLoss') },
           ])}
         </RibbonGroup>
         <RibbonGroup id="appGroupFilters" label={t('appGroupFilters')}>
-          <div className="row-stack">
-            <button
-              className="styles-row as-button"
-              data-tip={onIsSelectionInPivot() ? t('appSlicerHintIn') : t('appSlicerHintOut')}
-              onClick={() => onCommand('slicer-open')}
-            >
-              <ToolSymbol symbol="▥" />
-              {t('appSlicer')}
-            </button>
-            <button
-              className="styles-row as-button"
-              data-tip={onIsSelectionInPivot() ? t('appTimelineHintIn') : t('appTimelineHintOut')}
-              onClick={() => onCommand('timeline-open')}
-            >
-              <ToolSymbol symbol="🕒" />
-              {t('appTimeline')}
-            </button>
-          </div>
+          {/* Excel: Slicer and Timeline are two large buttons */}
+          <RibbonButton
+            large
+            label={t('appSlicer')}
+            detail={onIsSelectionInPivot() ? t('appSlicerHintIn') : t('appSlicerHintOut')}
+            icon="slicer"
+            onClick={() => onCommand('slicer-open')}
+          />
+          <RibbonButton
+            large
+            label={t('appTimeline')}
+            detail={onIsSelectionInPivot() ? t('appTimelineHintIn') : t('appTimelineHintOut')}
+            icon="timeline"
+            onClick={() => onCommand('timeline-open')}
+          />
         </RibbonGroup>
         <RibbonGroup id="appGroupLinks" label={t('appGroupLinks')}>
           <RibbonButton
             large
             label={t('appLink')}
             detail={t('appAtSelection')}
-            symbol="🔗"
+            icon="link"
             onClick={() => onCommand('link-open')}
           />
         </RibbonGroup>
@@ -2754,7 +2880,7 @@ function Ribbon({
             large
             label={t('appNewComment')}
             detail={t('appAtSelection')}
-            symbol="🗨"
+            icon="comment"
             onClick={() => onCommand('note-open')}
           />
         </RibbonGroup>
@@ -2763,36 +2889,33 @@ function Ribbon({
             large
             label={t('appTextBox')}
             detail={t('appAtSelection')}
-            symbol="A"
+            icon="textBox"
             onClick={() => onCommand('insert-textbox')}
           />
           <RibbonButton
             large
             label={t('appHeaderFooter')}
             detail={t('appPrintedPages')}
-            symbol="🗎"
+            icon="headerFooter"
             onClick={() => onCommand('header-footer-open')}
           />
         </RibbonGroup>
         <RibbonGroup id="appGroupSymbols" label={t('appGroupSymbols')}>
-          <div className="row-stack">
-            <button
-              className="styles-row as-button"
-              data-tip={t('appEquation')}
-              onClick={() => onCommand('insert-equation')}
-            >
-              <ToolSymbol symbol="π" />
-              {t('appEquation')}
-            </button>
-            <button
-              className="styles-row as-button"
-              data-tip={t('appSymbol')}
-              onClick={() => onCommand('insert-symbol')}
-            >
-              <ToolSymbol symbol="Ω" />
-              {t('appSymbol')}
-            </button>
-          </div>
+          {/* Excel: Equation and Symbol are two large buttons */}
+          <RibbonButton
+            large
+            label={t('appEquation')}
+            detail=""
+            icon="equation"
+            onClick={() => onCommand('insert-equation')}
+          />
+          <RibbonButton
+            large
+            label={t('appSymbol')}
+            detail=""
+            icon="symbol"
+            onClick={() => onCommand('insert-symbol')}
+          />
         </RibbonGroup>
       </div>
     )
@@ -2813,7 +2936,7 @@ function Ribbon({
       return (
         <MenuSelect
           className="select-like compact"
-          label={`Fit to ${axis}`}
+          label={axis === 'width' ? t('appWidth') : t('appHeight')}
           data-tip={axis === 'width' ? t('appWidth') : t('appHeight')}
           value={current}
           display={options.find((option) => option.value === current)?.label ?? current}
@@ -2832,7 +2955,7 @@ function Ribbon({
         <RibbonGroup id="appGroupThemes" label={t('appGroupThemes')}>
           {largeMenu(
             t('appGroupThemes'),
-            '🎨',
+            'designThemes',
             t('appThemesTitle'),
             THEME_PRESETS.map((preset) => ({
               value: `page-layout:theme:${preset.id}`,
@@ -2841,7 +2964,7 @@ function Ribbon({
           )}
           <div className="row-stack">
             <span className="styles-row" data-tip={t('appThemeColorsTitle')}>
-              <ToolSymbol symbol="▤" />
+              <ToolSymbol icon="designColors" />
               {t('appColors')}
               <CaretIcon />
               <MenuSelect
@@ -2855,7 +2978,7 @@ function Ribbon({
               />
             </span>
             <span className="styles-row" data-tip={t('appThemeFontsTitle')}>
-              <ToolSymbol symbol="A" />
+              <ToolSymbol icon="designFonts" />
               {t('appFonts')}
               <CaretIcon />
               <MenuSelect
@@ -2873,19 +2996,25 @@ function Ribbon({
         <RibbonGroup id="appGroupPageSetup" label={t('appGroupPageSetup')}>
           {largeMenu(
             t('appMargins'),
-            '⿴',
+            'layoutMargins',
             t('appMarginsTitle', {
-              value: pageLayout.margins ? marginLabels[pageLayout.margins] : t('appAsSavedInFile'),
+              value:
+                pageLayout.margins === undefined
+                  ? t('appAsSavedInFile')
+                  : typeof pageLayout.margins === 'string'
+                    ? marginLabels[pageLayout.margins]
+                    : t('appMarginCustom'),
             }),
             [
               { value: 'page-layout:margins:normal', label: t('appMarginNormal') },
               { value: 'page-layout:margins:wide', label: t('appMarginWide') },
               { value: 'page-layout:margins:narrow', label: t('appMarginNarrow') },
+              { value: 'page-layout:margins:custom', label: t('appMarginCustomOpen') },
             ],
           )}
           {largeMenu(
             t('appOrientationLabel'),
-            '⤢',
+            'layoutOrientation',
             t('appOrientationTitle', {
               value: pageLayout.orientation
                 ? t(pageLayout.orientation === 'portrait' ? 'appPortrait' : 'appLandscape')
@@ -2896,7 +3025,7 @@ function Ribbon({
               { value: 'page-layout:orientation:landscape', label: t('appLandscape') },
             ],
           )}
-          {largeMenu(t('appSizeLabel'), '▭', t('appPaperSizeTitle'), [
+          {largeMenu(t('appSizeLabel'), 'layoutSize', t('appPaperSizeTitle'), [
             { value: 'page-layout:paper:1', label: 'Letter' },
             { value: 'page-layout:paper:5', label: 'Legal' },
             { value: 'page-layout:paper:3', label: 'Tabloid' },
@@ -2907,7 +3036,7 @@ function Ribbon({
           ])}
           {largeMenu(
             t('appPrintArea'),
-            '⬚',
+            'printArea',
             pageLayout.printArea
               ? t('appPrintAreaTitle', { area: pageLayout.printArea })
               : t('appPrintAreaFromSelection'),
@@ -2916,14 +3045,14 @@ function Ribbon({
               { value: 'page-layout:print-area:clear', label: t('appClearPrintArea') },
             ],
           )}
-          {largeMenu(t('appBreaks'), '┆', t('appBreaksTitle'), [
+          {largeMenu(t('appBreaks'), 'layoutBreaks', t('appBreaksTitle'), [
             { value: 'page-layout:breaks:insert', label: t('appInsertPageBreak') },
             { value: 'page-layout:breaks:remove', label: t('appRemovePageBreak') },
             { value: 'page-layout:breaks:reset', label: t('appResetAllPageBreaks') },
           ])}
           {largeMenu(
             t('appPrintTitlesLabel'),
-            '▤',
+            'printTitles',
             pageLayout.printTitles
               ? t('appPrintTitlesTitle', { rows: pageLayout.printTitles })
               : t('appPrintTitlesHint'),
@@ -2937,34 +3066,38 @@ function Ribbon({
         <RibbonGroup id="appGroupScaleToFit" label={t('appGroupScaleToFit')}>
           <div className="row-stack">
             <label className="styles-row" data-tip={t('appWidth')}>
-              <ToolSymbol symbol="↔" />
+              <ToolSymbol icon="fitWidth" />
               {t('appWidth')}:{fitOptions('width')}
             </label>
             <label className="styles-row" data-tip={t('appHeight')}>
-              <ToolSymbol symbol="↕" />
+              <ToolSymbol icon="fitHeight" />
               {t('appHeight')}:{fitOptions('height')}
             </label>
           </div>
         </RibbonGroup>
-        <RibbonGroup id="appGroupSheetOptions" label={t('appGroupSheetOptions')} icon="☑">
+        <RibbonGroup id="appGroupSheetOptions" label={t('appGroupSheetOptions')} icon="checkbox">
           <div className="check-column">
             <span className="check-head">{t('appGridlines')}</span>
             <button
               className="check-item"
+              role="checkbox"
+              aria-checked={Boolean(pageLayout.showGridlines)}
               data-tip={t('appGridlines')}
               onClick={() => onCommand('toggle-gridlines')}
             >
-              <i className="check-box">{pageLayout.showGridlines ? '✓' : ''}</i>
+              <CheckBox on={Boolean(pageLayout.showGridlines)} />
               {t('appViewCheck')}
             </button>
             <button
               className="check-item"
+              role="checkbox"
+              aria-checked={Boolean(pageLayout.printGridlines)}
               data-tip={t('appPrintGridlinesTitle')}
               onClick={() =>
                 onCommand(`page-layout:print-gridlines:${pageLayout.printGridlines ? '0' : '1'}`)
               }
             >
-              <i className="check-box">{pageLayout.printGridlines ? '✓' : ''}</i>
+              <CheckBox on={Boolean(pageLayout.printGridlines)} />
               {t('appPrintCheck')}
             </button>
           </div>
@@ -2972,30 +3105,36 @@ function Ribbon({
             <span className="check-head">{t('appHeadings')}</span>
             <button
               className="check-item"
+              role="checkbox"
+              aria-checked={Boolean(pageLayout.showHeadings)}
               data-tip={t('appHeadings')}
               onClick={() => onCommand('toggle-headings')}
             >
-              <i className="check-box">{pageLayout.showHeadings ? '✓' : ''}</i>
+              <CheckBox on={Boolean(pageLayout.showHeadings)} />
               {t('appViewCheck')}
             </button>
             <button
               className="check-item"
+              role="checkbox"
+              aria-checked={Boolean(pageLayout.printHeadings)}
               data-tip={t('appPrintHeadingsTitle')}
               onClick={() =>
                 onCommand(`page-layout:print-headings:${pageLayout.printHeadings ? '0' : '1'}`)
               }
             >
-              <i className="check-box">{pageLayout.printHeadings ? '✓' : ''}</i>
+              <CheckBox on={Boolean(pageLayout.printHeadings)} />
               {t('appPrintCheck')}
             </button>
           </div>
           <div className="check-column">
             <button
               className="check-item"
+              role="checkbox"
+              aria-checked={Boolean(pageLayout.rightToLeft)}
               data-tip={t('appRightToLeft')}
               onClick={() => onCommand('toggle-right-to-left')}
             >
-              <i className="check-box">{pageLayout.rightToLeft ? '✓' : ''}</i>
+              <CheckBox on={Boolean(pageLayout.rightToLeft)} />
               {t('appSheetRightToLeft')}
             </button>
           </div>
@@ -3010,13 +3149,15 @@ function Ribbon({
     // menus funnel into Insert Function.
     // Each button opens the catalog filtered to its own category; 'All'
     // for the ones the catalog has no counterpart for (Recently Used / More Functions).
-    const functionCategory = (label: string, symbol: string, category: string) => (
+    // No ⌄: each opens the Insert Function catalog on its category, a dialog,
+    // not a menu, and a ⌄ promises a menu (Excel's buttons here do list
+    // functions; ours open the catalog filtered instead).
+    const functionCategory = (label: string, icon: SheetIconName, category: string) => (
       <RibbonButton
         large
-        menu
         label={label}
         detail={category === 'All' ? t('appBrowseCatalog') : t('appBrowseCatalogFiltered')}
-        symbol={symbol}
+        icon={icon}
         onClick={() => onCommand(`insert-function-open:${category}`)}
       />
     )
@@ -3027,39 +3168,34 @@ function Ribbon({
             large
             label={t('appInsertFunction')}
             detail={t('appBrowseCatalog')}
-            symbol="ƒx"
+            icon="insertFunction"
             onClick={() => onCommand('insert-function-open')}
           />
-          <div className="ribbon-tool large" data-tip={t('appAutoSumTitle')}>
-            <span className="tool-icon-row">
-              <ToolSymbol symbol="Σ" />
-              <CaretIcon />
-            </span>
-            <span>
-              <strong>{t('appAutoSum')}</strong>
-            </span>
-            <MenuSelect
-              cover
-              label="AutoSum"
-              options={autoSumOptions(t)}
-              onPick={(value) => onCommand(`autofn:${value}`)}
-            />
-          </div>
-          {functionCategory(t('appFnCatRecentlyUsed'), '🕘', 'All')}
-          {functionCategory(t('appFnCatFinancial'), '$', 'Financial')}
-          {functionCategory(t('appFnCatLogical'), '?', 'Logical')}
-          {functionCategory(t('appFnCatText'), 'A', 'Text')}
-          {functionCategory(t('appFnCatDateTime'), '🕐', 'Date & Time')}
-          {functionCategory(t('appFnCatLookup'), '🔍', 'Lookup')}
-          {functionCategory(t('appFnCatMathTrig'), 'θ', 'Math')}
-          {functionCategory(t('appFnCatMore'), '⋯', 'All')}
+          {/* Excel's split AutoSum: the glyph sums, the ⌄ lists the others */}
+          <LargeSplit
+            label={t('appAutoSum')}
+            icon={<ToolSymbol icon="autosum" slot="big" />}
+            tip={t('appAutoSumTitle')}
+            menuLabel={t('appAutoSum')}
+            options={autoSumOptions(t)}
+            onMain={() => onCommand('autofn:SUM')}
+            onPick={(value) => onCommand(`autofn:${value}`)}
+          />
+          {functionCategory(t('appFnCatRecentlyUsed'), 'fnRecent', 'All')}
+          {functionCategory(t('appFnCatFinancial'), 'fnFinancial', 'Financial')}
+          {functionCategory(t('appFnCatLogical'), 'fnLogical', 'Logical')}
+          {functionCategory(t('appFnCatText'), 'fnText', 'Text')}
+          {functionCategory(t('appFnCatDateTime'), 'fnDateTime', 'Date & Time')}
+          {functionCategory(t('appFnCatLookup'), 'fnLookup', 'Lookup')}
+          {functionCategory(t('appFnCatMathTrig'), 'fnMath', 'Math')}
+          {functionCategory(t('appFnCatMore'), 'fnMore', 'All')}
         </RibbonGroup>
         <RibbonGroup id="appGroupDefinedNames" label={t('appGroupDefinedNames')}>
           <RibbonButton
             large
             label={t('appNameManager')}
             detail={t('appNameManagerDetail')}
-            symbol="🏷"
+            icon="nameManager"
             onClick={() => onCommand('name-manager-open')}
           />
           <div className="row-stack">
@@ -3068,12 +3204,11 @@ function Ribbon({
               data-tip={t('appDefineName')}
               onClick={() => onCommand('name-manager-open')}
             >
-              <ToolSymbol symbol="🏷" />
+              <ToolSymbol icon="nameManager" />
               {t('appDefineName')}
-              <CaretIcon />
             </button>
             <span className="styles-row" data-tip={t('appUseInFormulaTitle')}>
-              <ToolSymbol symbol="ƒ" />
+              <ToolSymbol icon="useInFormula" />
               {t('appUseInFormula')}
               <CaretIcon />
               <MenuSelect
@@ -3088,7 +3223,7 @@ function Ribbon({
               />
             </span>
             <span className="styles-row" data-tip={t('appCreateFromSelectionTitle')}>
-              <ToolSymbol symbol="⊞" />
+              <ToolSymbol icon="createFromSelection" />
               {t('appCreateFromSelection')}
               <CaretIcon />
               <MenuSelect
@@ -3110,7 +3245,7 @@ function Ribbon({
               data-tip={t('appTracePrecedentsTitle')}
               onClick={() => onCommand('trace-precedents')}
             >
-              <ToolSymbol symbol="⇢" />
+              <ToolSymbol icon="tracePrecedents" />
               {t('appTracePrecedents')}
             </button>
             <button
@@ -3118,7 +3253,7 @@ function Ribbon({
               data-tip={t('appTraceDependentsTitle')}
               onClick={() => onCommand('trace-dependents')}
             >
-              <ToolSymbol symbol="⇠" />
+              <ToolSymbol icon="traceDependents" />
               {t('appTraceDependents')}
             </button>
             <button
@@ -3126,7 +3261,7 @@ function Ribbon({
               data-tip={t('appRemoveArrowsTitle')}
               onClick={() => onCommand('remove-arrows')}
             >
-              <ToolSymbol symbol="⌫" />
+              <ToolSymbol icon="removeArrows" />
               {t('appRemoveArrows')}
             </button>
           </div>
@@ -3135,35 +3270,30 @@ function Ribbon({
             active={showFormulas}
             label={t('appShowFormulas')}
             detail={t('appShowFormulasDetail')}
-            symbol="ƒ"
+            icon="showFormulas"
             onClick={() => onCommand('toggle-show-formulas')}
           />
           <RibbonButton
             large
             label={t('appErrorChecking')}
             detail={t('appErrorCheckingDetail')}
-            symbol="⚠"
+            icon="errorChecking"
             onClick={() => onCommand('error-checking')}
           />
           <RibbonButton
             large
             label={t('appWatchWindow')}
             detail={t('appWatchWindowDetail')}
-            symbol="👓"
+            icon="watchWindow"
+            active={watchWindowOpen}
+            toggle
             onClick={() => onCommand('watch-window')}
-          />
-          <RibbonButton
-            large
-            label={t('appLinksPanel')}
-            detail={t('appLinksPanelDetail')}
-            symbol="🔗"
-            onClick={() => onCommand('external-links-panel')}
           />
         </RibbonGroup>
         <RibbonGroup id="appGroupCalculation" label={t('appGroupCalculation')}>
-          {largeMenu(t('appCalculationOptions'), '🧮', t('appCalculationOptionsTitle'), [
-            { value: 'calc-mode:auto', label: t('appCalcAuto') + (calcManual ? '' : ' ✓') },
-            { value: 'calc-mode:manual', label: t('appCalcManual') + (calcManual ? ' ✓' : '') },
+          {largeMenu(t('appCalculationOptions'), 'calcOptions', t('appCalculationOptionsTitle'), [
+            { value: 'calc-mode:auto', label: t('appCalcAuto'), checked: !calcManual },
+            { value: 'calc-mode:manual', label: t('appCalcManual'), checked: calcManual },
           ])}
           <div className="row-stack">
             <button
@@ -3171,7 +3301,7 @@ function Ribbon({
               data-tip={t('appCalculateNowTitle')}
               onClick={() => onCommand('calculate-now')}
             >
-              <ToolSymbol symbol="⟳" />
+              <ToolSymbol icon="calcNow" />
               {t('appCalculateNow')}
             </button>
             <button
@@ -3179,7 +3309,7 @@ function Ribbon({
               data-tip={t('appCalculateSheetTitle')}
               onClick={() => onCommand('calculate-sheet')}
             >
-              <ToolSymbol symbol="▦" />
+              <ToolSymbol icon="calcSheet" />
               {t('appCalculateSheet')}
             </button>
           </div>
@@ -3196,83 +3326,118 @@ function Ribbon({
             large
             label={t('appPivotTable')}
             detail={t('appOoxmlPivot')}
-            symbol="⊞"
+            icon="pivotTable"
             onClick={() => onCommand('pivot-open')}
           />
           <RibbonButton
             large
             label={t('appRefresh')}
             detail={onIsSelectionInPivot() ? t('appRefreshHintIn') : t('appRefreshHintOut')}
-            symbol="⟳"
+            icon="pivotRefresh"
             onClick={() => {
               const err = onRefreshPivot()
               if (err) onCommand(`error:${err}`)
             }}
           />
         </RibbonGroup>
+        {/* Excel's two groups here: Get Data (the import buttons, large) and
+            Queries & Connections (a large Refresh All beside three small
+            rows). Refresh query goes into Refresh All's ⌄ when the workbook
+            has web queries; Workbook Links joins the rows from Formulas. */}
         <RibbonGroup id="appGroupGetData" label={t('appGroupGetData')}>
-          <div className="row-stack">
-            <button
-              className="styles-row as-button"
-              data-tip={t('appFromTextCsvTitle')}
-              onClick={() => onCommand('import-csv')}
-            >
-              <ToolSymbol symbol="🗎" />
-              {t('appFromTextCsv')}
-            </button>
-            <button
-              className="styles-row as-button"
-              data-tip={t('appMergeWorkbooksTip')}
-              onClick={() => onCommand('merge-workbooks')}
-            >
-              <ToolSymbol symbol="⧉" />
-              {t('appMergeWorkbooks')}
-            </button>
-            <button
-              className="styles-row as-button"
-              data-tip={t('appRefreshAllTitle')}
+          <RibbonButton
+            large
+            label={t('appFromTextCsv')}
+            detail={t('appFromTextCsvTitle')}
+            icon="fromTextCsv"
+            onClick={() => onCommand('import-csv')}
+          />
+          <RibbonButton
+            large
+            label={t('appMergeWorkbooks')}
+            detail={t('appMergeWorkbooksTip')}
+            icon="mergeWorkbooks"
+            onClick={() => onCommand('merge-workbooks')}
+          />
+        </RibbonGroup>
+        <RibbonGroup id="appQueriesConnections" label={t('appQueriesConnections')}>
+          {queryConnections.length > 0 ? (
+            <LargeSplit
+              label={t('appRefreshAll')}
+              icon={<ToolSymbol icon="refreshAll" slot="big" />}
+              tip={t('appRefreshAllTitle')}
+              caretTip={t('appQueryConnectionsTitle')}
+              menuLabel={t('appRefreshQuery')}
+              options={queryConnections.map((c) => ({
+                value: `query-refresh:${c.id}`,
+                label: `${c.name} — ${queryConnectionHost(c.source)}`,
+              }))}
+              onMain={() => onCommand('refresh-all')}
+              onPick={onCommand}
+            />
+          ) : (
+            <RibbonButton
+              large
+              label={t('appRefreshAll')}
+              detail={t('appRefreshAllTitle')}
+              icon="refreshAll"
               onClick={() => onCommand('refresh-all')}
-            >
-              <ToolSymbol symbol="⟳" />
-              {t('appRefreshAll')}
-            </button>
-            {queryConnections.length > 0 ? (
-              <span className="styles-row" data-tip={t('appQueryConnectionsTitle')}>
-                <ToolSymbol symbol="⟳" />
-                {t('appRefreshQuery')}
-                <CaretIcon />
-                <MenuSelect
-                  cover
-                  label={t('appRefreshQuery')}
-                  options={queryConnections.map((c) => ({
-                    value: `query-refresh:${c.id}`,
-                    label: `${c.name} — ${queryConnectionHost(c.source)}`,
-                  }))}
-                  onPick={onCommand}
-                />
-              </span>
-            ) : null}
+            />
+          )}
+          <div className="row-stack">
             <button
               className="styles-row as-button"
               data-tip={t('appQueriesConnectionsTitle')}
               onClick={() => onCommand('queries-open')}
             >
-              <ToolSymbol symbol="⇄" />
+              <ToolSymbol icon="queriesConnections" />
               {t('appQueriesConnections')}
+            </button>
+            <button
+              className="styles-row as-button"
+              data-tip={t('appLinksPanelDetail')}
+              onClick={() => onCommand('external-links-panel')}
+            >
+              <ToolSymbol icon="workbookLinks" />
+              {t('appWorkbookLinks')}
             </button>
           </div>
         </RibbonGroup>
         <RibbonGroup id="appGroupSortFilter" label={t('appGroupSortFilter')}>
-          {largeMenu(t('appSort'), '⇅', t('appSortSelectionTitle'), [
-            { value: 'sort:asc', label: t('appSortAToZ') },
-            { value: 'sort:desc', label: t('appSortZToA') },
-            { value: 'sort-custom-open', label: t('appCustomSort') },
-          ])}
+          {/* Excel: Sort A to Z and Z to A as two small icon buttons, one over
+              the other, left of the large Sort; Sort opens the custom sort */}
+          <div className="row-stack sort-pair">
+            <button
+              className="styles-row as-button icon-only"
+              data-tip={t('appSortAToZ')}
+              aria-label={t('appSortAToZ')}
+              onClick={() => onCommand('sort:asc')}
+            >
+              <ToolSymbol icon="sortAscending" />
+            </button>
+            <button
+              className="styles-row as-button icon-only"
+              data-tip={t('appSortZToA')}
+              aria-label={t('appSortZToA')}
+              onClick={() => onCommand('sort:desc')}
+            >
+              <ToolSymbol icon="sortDescending" />
+            </button>
+          </div>
+          <RibbonButton
+            large
+            label={t('appSort')}
+            detail={t('appCustomSort')}
+            icon="sort"
+            onClick={() => onCommand('sort-custom-open')}
+          />
           <RibbonButton
             large
             label={t('appFilter')}
             detail={platformShortcuts(t('appFilterToggleDetail'))}
-            symbol="▽"
+            icon="filter"
+            active={filterOn}
+            toggle
             onClick={() => onCommand('filter-toggle')}
           />
           <div className="row-stack">
@@ -3281,7 +3446,7 @@ function Ribbon({
               data-tip={t('appClearFilterTitle')}
               onClick={() => onCommand('filter-clear')}
             >
-              <ToolSymbol symbol="⊘" />
+              <ToolSymbol icon="filterClear" />
               {t('appClear')}
             </button>
             <button
@@ -3289,7 +3454,7 @@ function Ribbon({
               data-tip={t('appReapplyTitle')}
               onClick={() => onCommand('filter-reapply')}
             >
-              <ToolSymbol symbol="↻" />
+              <ToolSymbol icon="filterReapply" />
               {t('appReapply')}
             </button>
             <button
@@ -3297,13 +3462,13 @@ function Ribbon({
               data-tip={t('appAdvancedFilterTitle')}
               onClick={() => onCommand('filter-advanced')}
             >
-              <ToolSymbol symbol="▽" />
+              <ToolSymbol icon="filterAdvanced" />
               {t('appAdvanced')}
             </button>
           </div>
         </RibbonGroup>
         <RibbonGroup id="appGroupDataTools" label={t('appGroupDataTools')}>
-          {largeMenu(t('appTextToColumns'), '⇶', t('appTextToColumnsTitle'), [
+          {largeMenu(t('appTextToColumns'), 'textToColumns', t('appTextToColumnsTitle'), [
             { value: 'text-to-columns:2', label: t('appSplitByComma') },
             { value: 'text-to-columns:4', label: t('appSplitBySemicolon') },
             { value: 'text-to-columns:8', label: t('appSplitBySpace') },
@@ -3313,65 +3478,85 @@ function Ribbon({
             large
             label={t('appFlashFill')}
             detail={t('appFlashFillDetail')}
-            symbol="⚡"
+            icon="flashFill"
             onClick={() => onCommand('flash-fill')}
           />
           <RibbonButton
             large
             label={t('appRemoveDuplicates')}
             detail={t('appInSelection')}
-            symbol="⧉"
+            icon="removeDuplicates"
             onClick={() => onCommand('remove-duplicates-open')}
           />
           <RibbonButton
             large
-            menu
             label={t('appDataValidation')}
             detail={t('appRulesPanel')}
-            symbol="✓"
+            icon="dataValidation"
             onClick={() => onCommand('dv-open')}
           />
           <RibbonButton
             large
             label={t('appConsolidate')}
             detail={t('appCombineRanges')}
-            symbol="⊕"
+            icon="consolidate"
             onClick={() => onCommand('consolidate-open')}
           />
         </RibbonGroup>
         <RibbonGroup id="appGroupForecast" label={t('appGroupForecast')}>
-          {largeMenu(t('appWhatIfAnalysis'), '❔', t('appWhatIfTitle'), [
+          {largeMenu(t('appWhatIfAnalysis'), 'whatIf', t('appWhatIfTitle'), [
             { value: 'goal-seek-open', label: t('appGoalSeek') },
             { value: 'data-table-open', label: t('appDataTable') },
           ])}
         </RibbonGroup>
         <RibbonGroup id="appGroupOutline" label={t('appGroupOutline')}>
-          {largeMenu(t('appOutlineGroup'), '⊟', t('appOutlineGroupTitle'), [
-            { value: 'outline-group:rows', label: t('appGroupRows') },
-            { value: 'outline-group:cols', label: t('appGroupCols') },
-            { value: 'outline-hide-detail:rows', label: t('appHideDetailRows') },
-            { value: 'outline-hide-detail:cols', label: t('appHideDetailCols') },
-            {
-              value: 'outline-summary-below',
-              label: `${outlineSummary.below ? '✓ ' : ''}${t('appOutlineSummaryBelow')}`,
-            },
-            {
-              value: 'outline-summary-right',
-              label: `${outlineSummary.right ? '✓ ' : ''}${t('appOutlineSummaryRight')}`,
-            },
-          ])}
-          {largeMenu(t('appOutlineUngroup'), '⊞', t('appOutlineUngroupTitle'), [
-            { value: 'outline-ungroup:rows', label: t('appUngroupRows') },
-            { value: 'outline-ungroup:cols', label: t('appUngroupCols') },
-            { value: 'outline-show-detail:rows', label: t('appShowDetailRows') },
-            { value: 'outline-show-detail:cols', label: t('appShowDetailCols') },
-            { value: 'outline-clear', label: t('appClearOutline') },
-          ])}
+          {/* Excel's Group / Ungroup are split: the glyph runs the menu's first
+              entry, the ⌄ lists the rest */}
+          <LargeSplit
+            label={t('appOutlineGroup')}
+            icon={<ToolSymbol icon="group" slot="big" />}
+            tip={t('appOutlineGroupTitle')}
+            menuLabel={t('appOutlineGroupTitle')}
+            // rows or columns by what is selected, as ⌥⇧→ does
+            onMain={() => onCommand('outline-group:auto')}
+            onPick={onCommand}
+            options={[
+              { value: 'outline-group:rows', label: t('appGroupRows') },
+              { value: 'outline-group:cols', label: t('appGroupCols') },
+              { value: 'outline-hide-detail:rows', label: t('appHideDetailRows') },
+              { value: 'outline-hide-detail:cols', label: t('appHideDetailCols') },
+              {
+                value: 'outline-summary-below',
+                label: t('appOutlineSummaryBelow'),
+                checked: outlineSummary.below,
+              },
+              {
+                value: 'outline-summary-right',
+                label: t('appOutlineSummaryRight'),
+                checked: outlineSummary.right,
+              },
+            ]}
+          />
+          <LargeSplit
+            label={t('appOutlineUngroup')}
+            icon={<ToolSymbol icon="ungroup" slot="big" />}
+            tip={t('appOutlineUngroupTitle')}
+            menuLabel={t('appOutlineUngroupTitle')}
+            onMain={() => onCommand('outline-ungroup:auto')}
+            onPick={onCommand}
+            options={[
+              { value: 'outline-ungroup:rows', label: t('appUngroupRows') },
+              { value: 'outline-ungroup:cols', label: t('appUngroupCols') },
+              { value: 'outline-show-detail:rows', label: t('appShowDetailRows') },
+              { value: 'outline-show-detail:cols', label: t('appShowDetailCols') },
+              { value: 'outline-clear', label: t('appClearOutline') },
+            ]}
+          />
           <RibbonButton
             large
             label={t('appSubtotal')}
             detail={t('appSubtotalDetail')}
-            symbol="∑"
+            icon="subtotal"
             onClick={() => onCommand('subtotal-open')}
           />
         </RibbonGroup>
@@ -3387,7 +3572,7 @@ function Ribbon({
             large
             label={t('appNormalView')}
             detail={t('appCurrentViewTitle')}
-            symbol="▦"
+            icon="viewNormal"
             active={!pageLayoutView && pageLayout.pageBreakPreview !== true}
             onClick={() => onCommand('view-normal')}
           />
@@ -3395,7 +3580,7 @@ function Ribbon({
             large
             label={t('appPageBreakPreview')}
             detail={t('appPageBreakPreviewTitle')}
-            symbol="┆"
+            icon="viewPageBreak"
             active={!pageLayoutView && pageLayout.pageBreakPreview === true}
             onClick={() => onCommand('view-page-break-preview')}
           />
@@ -3403,54 +3588,65 @@ function Ribbon({
             large
             label={t('appPageLayoutView')}
             detail={t('appPageLayoutViewTitle')}
-            symbol="▤"
+            icon="viewPageLayout"
             active={pageLayoutView}
             onClick={() => onCommand('view-page-layout')}
           />
         </RibbonGroup>
         {/* Excel's Show group: Ruler, Gridlines and Formula Bar in one column,
             Headings and Focus Cell in the next */}
-        <RibbonGroup id="appGroupShow" label={t('appGroupShow')} icon="☑">
+        <RibbonGroup id="appGroupShow" label={t('appGroupShow')} icon="checkbox">
           <div className="check-column check-column-view">
             <button
               className="check-item"
+              role="checkbox"
+              aria-checked={Boolean(showRuler)}
               data-tip={t('appRulerTip')}
               disabled={!pageLayoutView}
               onClick={() => onCommand('toggle-ruler')}
             >
-              <i className="check-box">{showRuler ? '✓' : ''}</i>
+              <CheckBox on={Boolean(showRuler)} />
               {t('appRuler')}
             </button>
             <button
               className="check-item"
+              role="checkbox"
+              aria-checked={Boolean(pageLayout.showGridlines)}
               data-tip={t('appGridlines')}
               onClick={() => onCommand('toggle-gridlines')}
             >
-              <i className="check-box">{pageLayout.showGridlines ? '✓' : ''}</i>
+              <CheckBox on={Boolean(pageLayout.showGridlines)} />
               {t('appGridlines')}
             </button>
             <button
               className="check-item"
+              role="checkbox"
+              aria-checked={Boolean(formulaBarVisible)}
               data-tip={t('appFormulaBar')}
               onClick={() => onCommand('toggle-formula-bar')}
             >
-              <i className="check-box">{formulaBarVisible ? '✓' : ''}</i>
+              <CheckBox on={Boolean(formulaBarVisible)} />
               {t('appFormulaBar')}
             </button>
             <button
               className="check-item"
+              role="checkbox"
+              aria-checked={Boolean(pageLayout.showHeadings)}
               data-tip={t('appHeadings')}
               onClick={() => onCommand('toggle-headings')}
             >
-              <i className="check-box">{pageLayout.showHeadings ? '✓' : ''}</i>
+              <CheckBox on={Boolean(pageLayout.showHeadings)} />
               {t('appHeadings')}
             </button>
+            {/* Excel: Focus Cell is a toggle button with its glyph and name
+                (pressed while on), not a check box */}
             <button
-              className="check-item"
+              className={`check-item focus-cell-toggle${crossHighlightVisible ? ' is-current' : ''}`}
+              aria-pressed={crossHighlightVisible}
               data-tip={t('appFocusCellTip')}
               onClick={() => onCommand('toggle-cross-highlight')}
             >
-              <i className="check-box">{crossHighlightVisible ? '✓' : ''}</i>
+              <ToolSymbol icon="focusCell" />
               {t('appCrossHighlight')}
             </button>
           </div>
@@ -3467,7 +3663,7 @@ function Ribbon({
               data-tip={t('appResetZoom')}
               onClick={() => onCommand('zoom-reset')}
             >
-              <ToolSymbol symbol="⊙" />
+              <ToolSymbol icon="viewZoom100" />
               {t('appZoomTo100')}
             </button>
           </div>
@@ -3475,12 +3671,12 @@ function Ribbon({
             large
             label={t('appZoomToSelection')}
             detail={t('appZoomToSelectionDetail')}
-            symbol="⌖"
+            icon="zoomSelection"
             onClick={() => onCommand('zoom-to-selection')}
           />
         </RibbonGroup>
         <RibbonGroup id="appGroupWindow" label={t('appGroupWindow')}>
-          {largeMenu(t('appFreezePanes'), '❄', t('appFreezeTitle'), [
+          {largeMenu(t('appFreezePanes'), 'freezePanes', t('appFreezeTitle'), [
             { value: 'freeze-here', label: t('appFreezeAtSelection') },
             { value: 'freeze-top-row', label: t('appFreezeTopRow') },
             { value: 'freeze-first-col', label: t('appFreezeFirstCol') },
@@ -3494,7 +3690,7 @@ function Ribbon({
             onClick={() => onCommand('toggle-split')}
           >
             <span className="tool-icon-row">
-              <ToolSymbol symbol="⊞" />
+              <ToolSymbol icon="viewSplit" slot="big" />
             </span>
             <span>
               <strong>{t('appSplit')}</strong>
@@ -3511,16 +3707,16 @@ function Ribbon({
         <RibbonGroup id="appGroupProofing" label={t('appGroupProofing')}>
           <RibbonButton
             large
-            label={t('appSpellTitle')}
+            label={t('appSpellingBtn')}
             detail={t('appSpellBtnDetail')}
-            symbol="✓"
+            icon="reviewSpelling"
             onClick={() => onCommand('spell-check')}
           />
           <RibbonButton
             large
             label={t('appWorkbookStatsLabel')}
             detail={t('appSheetsCellsFormulas')}
-            symbol="🧮"
+            icon="workbookStats"
             onClick={() => onCommand('workbook-statistics')}
           />
           {/* A tall toggle like its neighbours, pressed while on (it was the
@@ -3532,7 +3728,7 @@ function Ribbon({
             onClick={() => onCommand('spellcheck-toggle')}
           >
             <span className="tool-icon-row">
-              <ToolSymbol symbol="﹏" />
+              <ToolSymbol icon="spellAsYouType" slot="big" />
             </span>
             <span>
               <strong>{t('appSpellToggle')}</strong>
@@ -3542,7 +3738,7 @@ function Ribbon({
         <RibbonGroup id="appGroupLanguage" label={t('appGroupLanguage')}>
           <div className="ribbon-tool large" data-tip={t('appTranslateTitle')}>
             <span className="tool-icon-row">
-              <ToolSymbol symbol="文" />
+              <ToolSymbol icon="aiTranslate" slot="big" />
               <CaretIcon />
             </span>
             <span>
@@ -3564,42 +3760,44 @@ function Ribbon({
             large
             label={t('appNewComment')}
             detail={t('appNewCommentDetail')}
-            symbol="🗨"
+            icon="comment"
             onClick={() => onCommand('comment-new')}
           />
           <RibbonButton
             large
             label={t('appDeleteLabel')}
             detail={t('appCommentAtSelection')}
-            symbol="🗑"
+            icon="reviewDeleteComment"
             onClick={() => onCommand('comment-delete')}
           />
           {/* Excel's Comments group: Previous / Next / Show Comments as tall
               buttons beside New Comment and Delete */}
           <RibbonButton
             large
-            label={t('appPrevious')}
+            label={t('appPrevComment')}
             detail={t('appNotePrevTitle')}
-            symbol="←"
+            icon="reviewPrevComment"
             onClick={() => onCommand('comment-prev')}
           />
           <RibbonButton
             large
-            label={t('appNext')}
+            label={t('appNextComment')}
             detail={t('appNoteNextTitle')}
-            symbol="→"
+            icon="reviewNextComment"
             onClick={() => onCommand('comment-next')}
           />
           <RibbonButton
             large
             label={t('appShowComments')}
             detail={t('appShowCommentsPaneTitle')}
-            symbol="🗨"
+            icon="reviewShowComments"
+            active={commentsPaneOpen}
+            toggle
             onClick={() => onCommand('comments-pane-toggle')}
           />
         </RibbonGroup>
         <RibbonGroup id="appGroupNotes" label={t('appGroupNotes')}>
-          {largeMenu(t('appGroupNotes'), '🗒', t('appNotesDetail'), [
+          {largeMenu(t('appGroupNotes'), 'note', t('appNotesDetail'), [
             { value: 'note-open', label: t('appNewNote') },
             { value: 'note-insert-picture', label: t('appNoteInsertPicture') },
             { value: 'note-show-toggle', label: t('appShowHideNote') },
@@ -3613,14 +3811,14 @@ function Ribbon({
             large
             label={t(sheetProtected ? 'appUnprotectSheet' : 'appProtectSheet')}
             detail={t(sheetProtected === null ? 'appOpenFileFirst' : 'appProtectSheetDetail')}
-            symbol={sheetProtected ? '🔓' : '🔒'}
+            icon={sheetProtected ? 'unprotectSheet' : 'protectSheet'}
             onClick={() => onCommand('sheet-protect')}
           />
           <RibbonButton
             large
             label={t(workbookProtected ? 'appUnprotectWorkbook' : 'appProtectWorkbook')}
             detail={t(workbookProtected === null ? 'appOpenFileFirst' : 'appProtectWorkbookTitle')}
-            symbol={workbookProtected ? '🔓' : '🔐'}
+            icon={workbookProtected ? 'unprotectWorkbook' : 'protectWorkbook'}
             onClick={() => onCommand('workbook-protect')}
           />
           {passwordProtected && (
@@ -3628,7 +3826,7 @@ function Ribbon({
               large
               label={t('appChangePassword')}
               detail={t('appChangePassword')}
-              symbol="🔑"
+              icon="changePassword"
               onClick={() => onCommand('workbook-change-password')}
             />
           )}
@@ -3636,7 +3834,7 @@ function Ribbon({
             large
             label={t('appAllowEditRanges')}
             detail={t('appAllowEditRangesTitle')}
-            symbol="⬚"
+            icon="allowEditRanges"
             onClick={() => onCommand('allow-edit-ranges-open')}
           />
         </RibbonGroup>
@@ -3660,126 +3858,45 @@ function Ribbon({
   const sizeOptions = fontSizes.includes(echoSize)
     ? fontSizes
     : [...fontSizes, echoSize].sort((a, b) => a - b)
+  const borderOptions: MenuOption[] = [
+    { value: 'all', label: t('appBorderAll'), icon: <BorderAllIcon /> },
+    { value: 'outer', label: t('appBorderOuter'), icon: <BorderOuterIcon /> },
+    { value: 'thick-outer', label: t('appBorderThickOuter'), icon: <BorderThickOuterIcon /> },
+    { value: 'top', label: t('appBorderTop'), icon: <BorderTopIcon /> },
+    { value: 'bottom', label: t('appBorderBottom'), icon: <BorderBottomIcon /> },
+    { value: 'left', label: t('appBorderLeft'), icon: <BorderLeftIcon /> },
+    { value: 'right', label: t('appBorderRight'), icon: <BorderRightIcon /> },
+    { value: 'none', label: t('appBorderNone'), icon: <BorderNoneIcon /> },
+  ]
   return (
     <div className="ribbon" data-ribbon-body={activeTab}>
-      {/* GenOffice's AI leads the Home band as its signature feature; Check
-          and Analyze sit as two slim rows beside the entry. */}
-      <RibbonGroup id="appGroupAiAssistant" label={t('appGroupAiAssistant')} icon="✦">
-        <button
-          className={`ribbon-tool as-button large ai-entry ${aiOpen ? 'active' : ''}`}
-          data-tip={t('aiOpenAssistant')}
-          onClick={onAiToggle}
-        >
-          <span className="tool-icon-row">
-            <GensparkMark size={26} />
-          </span>
-          <span>
-            <strong>Genspark AI</strong>
-          </span>
-        </button>
-        {/* the one-click AI actions as two slim rows beside the entry,
-            Excel-style, so the band keeps its labels at 1600px */}
-        <div className="ai-stack">
-          <button
-            className="ribbon-tool as-button ai-entry ai-mini"
-            disabled={!sheetHasContent}
-            data-tip={t('aiCheckBtn')}
-            onClick={() => onAiRun(t('aiCheckPrompt'))}
-          >
-            <span className="tool-icon-row">
-              <span className="ai-feature-icon" aria-hidden="true">
-                <svg
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.5"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                >
-                  <path d="M11 3.25C15.2802 3.25 18.75 6.71979 18.75 11C18.75 15.2802 15.2802 18.75 11 18.75C6.71979 18.75 3.25 15.2802 3.25 11C3.25 6.71979 6.71979 3.25 11 3.25Z" />
-                  <path
-                    d="M7.5 10.8235L9.64097 12.9645C9.93755 13.2611 10.4177 13.2634 10.7171 12.9697L14.7647 9"
-                    strokeLinecap="round"
-                  />
-                  <path d="M20 20.5L16.5 17" strokeLinecap="round" />
-                </svg>
-              </span>
-            </span>
-            <span>
-              <strong>{t('aiCheckBtn')}</strong>
-            </span>
-          </button>
-          <button
-            className="ribbon-tool as-button ai-entry ai-mini"
-            disabled={!sheetHasContent}
-            data-tip={t('aiAnalyzeBtn')}
-            onClick={() => onAiRun(t('aiAnalyzePrompt'))}
-          >
-            <span className="tool-icon-row">
-              <span className="ai-feature-icon" aria-hidden="true">
-                <svg
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.5"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                >
-                  <path d="M3.88589 14.2073H8.48682" strokeLinecap="round" />
-                  <path d="M3.88589 19.0112H8.48682" strokeLinecap="round" />
-                  <path d="M3.88589 9.40369H11.692" strokeLinecap="round" />
-                  <path d="M3.88589 4.59998H19.1645" strokeLinecap="round" />
-                  <path d="M15.1995 10.5445C15.3784 10.0908 16.0206 10.0908 16.1996 10.5445L16.706 11.8286C17.0338 12.6598 17.6918 13.3178 18.523 13.6456L19.8071 14.1521C20.2608 14.331 20.2608 14.9732 19.8071 15.1522L18.523 15.6586C17.6918 15.9864 17.0338 16.6444 16.706 17.4756L16.1996 18.7597C16.0206 19.2134 15.3784 19.2134 15.1995 18.7597L14.693 17.4756C14.3652 16.6444 13.7072 15.9864 12.876 15.6586L11.592 15.1522C11.1382 14.9732 11.1382 14.331 11.592 14.1521L12.876 13.6456C13.7072 13.3178 14.3652 12.6598 14.693 11.8286L15.1995 10.5445Z" />
-                </svg>
-              </span>
-            </span>
-            <span>
-              <strong>{t('aiAnalyzeBtn')}</strong>
-            </span>
-          </button>
-        </div>
-      </RibbonGroup>
-      <RibbonGroup id="appGroupClipboard" label={t('appGroupClipboard')} icon="📋">
-        {/* Excel's split Paste: the icon pastes, the caret beside it opens
-            the Paste Special choices. */}
-        <div className="ribbon-tool large split-large" data-tip={t('appPasteTitle')}>
-          <span className="tool-icon-row">
-            <button
-              type="button"
-              className="split-large-main"
-              aria-label={t('appPaste')}
-              onClick={() => onCommand('paste')}
-            >
-              <ToolSymbol symbol="📋" />
-            </button>
-            <span className="split-large-caret" data-tip={t('appPasteSpecialTitle')}>
-              <CaretIcon />
-              <MenuSelect
-                cover
-                label={t('appPasteSpecial')}
-                options={[
-                  { value: 'paste-special:value', label: t('appPasteValuesOnly') },
-                  { value: 'paste-special:formula', label: t('appPasteFormulasOnly') },
-                  { value: 'paste-special:format', label: t('appPasteFormattingOnly') },
-                  { value: 'paste-special:col-width', label: t('appPasteColWidths') },
-                  { value: 'paste-special:besides-border', label: t('appPasteExceptBorders') },
-                  { value: PASTE_SPECIAL_OPEN_SHELL_COMMAND, label: t('appPasteSpecialDialog') },
-                ]}
-                onPick={onCommand}
-              />
-            </span>
-          </span>
-          <button type="button" className="split-large-label" onClick={() => onCommand('paste')}>
-            <strong>{t('appPaste')}</strong>
-          </button>
-        </div>
+      <RibbonGroup id="appGroupClipboard" label={t('appGroupClipboard')}>
+        {/* Excel's split Paste: the glyph pastes, the ⌄ beside it opens the
+            Paste Special choices. */}
+        <LargeSplit
+          label={t('appPaste')}
+          icon={<ToolSymbol icon="paste" slot="big" />}
+          tip={t('appPasteTitle')}
+          caretTip={t('appPasteSpecialTitle')}
+          menuLabel={t('appPasteSpecial')}
+          options={[
+            { value: 'paste-special:value', label: t('appPasteValuesOnly') },
+            { value: 'paste-special:formula', label: t('appPasteFormulasOnly') },
+            { value: 'paste-special:format', label: t('appPasteFormattingOnly') },
+            { value: 'paste-special:col-width', label: t('appPasteColWidths') },
+            { value: 'paste-special:besides-border', label: t('appPasteExceptBorders') },
+            { value: PASTE_SPECIAL_OPEN_SHELL_COMMAND, label: t('appPasteSpecialDialog') },
+          ]}
+          onMain={() => onCommand('paste')}
+          onPick={onCommand}
+        />
         <div className="tool-stack labeled">
           <button
             data-tip={t('appCutTitle')}
             aria-label={t('appCutTitle')}
             onClick={() => onCommand('cut')}
           >
-            <ToolSymbol symbol="✂" />
+            <ToolSymbol icon="cut" />
             {t('appVisualCut')}
           </button>
           <button
@@ -3787,7 +3904,7 @@ function Ribbon({
             aria-label={t('appCopyTitle')}
             onClick={() => onCommand('copy')}
           >
-            <ToolSymbol symbol="⧉" />
+            <ToolSymbol icon="copy" />
             {t('appVisualCopy')}
           </button>
           <button
@@ -3800,18 +3917,18 @@ function Ribbon({
               onCommand(event.detail >= 2 ? 'format-painter:dblclick' : 'format-painter')
             }
           >
-            <ToolSymbol symbol="🖌" />
+            <ToolSymbol icon="formatPainter" />
             {/* Excel for Mac's short label; the tip keeps the full name */}
             {t('appFormatMenu')}
           </button>
         </div>
       </RibbonGroup>
-      <RibbonGroup id="appGroupFont" label={t('appGroupFont')} icon="A">
+      <RibbonGroup id="appGroupFont" label={t('appGroupFont')}>
         <div className="ribbon-rows">
           <div className="inline-tools">
             <EditableMenuSelect
               className="select-like font-name"
-              label="Font family"
+              label={t('appFontFamilyTip')}
               data-tip={t('appFontFamilyTip')}
               value={echoFamily}
               options={familyOptions}
@@ -3821,7 +3938,7 @@ function Ribbon({
             />
             <EditableMenuSelect
               className="select-like font-size"
-              label="Font size"
+              label={t('appFontSizeTip')}
               data-tip={t('appFontSizeTip')}
               value={String(echoSize)}
               options={sizeOptions.map((size) => ({ value: String(size), label: String(size) }))}
@@ -3838,41 +3955,44 @@ function Ribbon({
               aria-label={t('appIncreaseFontSize')}
               onClick={() => onCommand(`font-size:${stepFontSize(echoSize, 1)}`)}
             >
-              <ToolSymbol symbol="A↑" />
+              <ToolSymbol icon="growFont" slot="row" />
             </button>
             <button
               data-tip={t('appDecreaseFontSize')}
               aria-label={t('appDecreaseFontSize')}
               onClick={() => onCommand(`font-size:${stepFontSize(echoSize, -1)}`)}
             >
-              <ToolSymbol symbol="A↓" />
+              <ToolSymbol icon="shrinkFont" slot="row" />
             </button>
           </div>
           {/* Excel's second font row: B I U▾ | Borders▾ | Fill▾ Font color▾.
               Double underline sits in the underline menu, and superscript /
               subscript with strikethrough under one effects menu (the Effects
-              box of Excel's Format Cells), so the row stays Excel's width. */}
+              box of Excel's Format Cells), so the row stays Excel's width.
+              The glyphs are the Docs Font row's, one drawing per meaning. */}
           <div className="inline-tools">
             <button
-              data-tip={t('appBold')}
+              data-tip={withKey(t('appBold'), '⌘B')}
+              aria-label={t('appBold')}
+              aria-pressed={Boolean(selectionFormat?.bold)}
               className={selectionFormat?.bold ? 'is-active' : ''}
               onClick={() => onCommand('bold')}
             >
-              <b>B</b>
+              <ToolSymbol icon="bold" slot="row" small />
             </button>
             <button
-              data-tip={t('appItalic')}
+              data-tip={withKey(t('appItalic'), '⌘I')}
+              aria-label={t('appItalic')}
+              aria-pressed={Boolean(selectionFormat?.italic)}
               className={selectionFormat?.italic ? 'is-active' : ''}
               onClick={() => onCommand('italic')}
             >
-              <em>I</em>
+              <ToolSymbol icon="italic" slot="row" small />
             </button>
             <SplitMenu
               label={t('appUnderline')}
               pressed={underline.pressed}
-              main={
-                <u style={underline.double ? { textDecorationStyle: 'double' } : undefined}>U</u>
-              }
+              main={<ToolSymbol icon="underline" slot="row" small />}
               onMain={() => onCommand(underline.command)}
               value={underline.menuValue}
               options={[
@@ -3884,7 +4004,7 @@ function Ribbon({
             <SplitMenu
               label={t('appStrikethrough')}
               pressed={Boolean(selectionFormat?.strike)}
-              main={<s>S</s>}
+              main={<ToolSymbol icon="strike" slot="row" small />}
               onMain={() => onCommand('strike')}
               value={selectionFormat?.vertAlign ?? ''}
               options={[
@@ -3895,36 +4015,22 @@ function Ribbon({
               onPick={onCommand}
             />
             <span className="inline-sep" aria-hidden="true" />
+            {/* Borders: glyph + ⌄ with no frame, like Underline beside it; the
+                whole button opens the menu (there is no "repeat the last
+                border" command to put on a split face) */}
             <MenuSelect
-              className="select-like compact"
+              className="icon-menu"
               label={t('appBorders')}
               data-tip={t('appBorders')}
-              display={<ToolSymbol symbol="⊡" />}
-              options={[
-                { value: 'all', label: t('appBorderAll'), icon: <BorderAllIcon /> },
-                { value: 'outer', label: t('appBorderOuter'), icon: <BorderOuterIcon /> },
-                {
-                  value: 'thick-outer',
-                  label: t('appBorderThickOuter'),
-                  icon: <BorderThickOuterIcon />,
-                },
-                { value: 'top', label: t('appBorderTop'), icon: <BorderTopIcon /> },
-                { value: 'bottom', label: t('appBorderBottom'), icon: <BorderBottomIcon /> },
-                { value: 'left', label: t('appBorderLeft'), icon: <BorderLeftIcon /> },
-                { value: 'right', label: t('appBorderRight'), icon: <BorderRightIcon /> },
-                { value: 'none', label: t('appBorderNone'), icon: <BorderNoneIcon /> },
-              ]}
+              display={<ToolSymbol icon="borders" slot="row" />}
+              options={borderOptions}
               onPick={(value) => onCommand(`border:${value}:${borderColor}`)}
             />
             <ColorDropdown
-              label="Border color"
+              label={t('appBorderColor')}
               data-tip={t('appBorderColor')}
-              display={
-                <span className="swatch-letter">
-                  <ToolSymbol symbol="⊡" />
-                  <i style={{ background: borderColor }} />
-                </span>
-              }
+              caret
+              display={<ToolSymbol icon="lineColor" slot="row" accent={borderColor} />}
               value={borderColor}
               onPick={(hex) => {
                 if (hex) setBorderColor(hex)
@@ -3932,15 +4038,10 @@ function Ribbon({
             />
             <span className="inline-sep" aria-hidden="true" />
             <ColorDropdown
-              label="Fill color"
-              data-tip={t('appFillColor')}
+              label={t('appFillShading')}
+              data-tip={t('appFillShading')}
               split
-              display={
-                <span className="swatch-letter">
-                  <ToolSymbol symbol="◧" />
-                  <i style={{ background: fillColor }} />
-                </span>
-              }
+              display={<ToolSymbol icon="shading" slot="row" accent={fillColor} />}
               value={fillColor}
               auto={t('dlgFcNoFill')}
               onPick={(hex) => {
@@ -3949,14 +4050,10 @@ function Ribbon({
               }}
             />
             <ColorDropdown
-              label="Font color"
+              label={t('appFontColor')}
               data-tip={t('appFontColor')}
               split
-              display={
-                <span className="swatch-letter">
-                  A<i style={{ background: fontColor }} />
-                </span>
-              }
+              display={<ToolSymbol icon="fontColor" slot="row" accent={fontColor} />}
               value={fontColor}
               auto={t('appAutomaticColor')}
               onPick={(hex) => {
@@ -3967,7 +4064,7 @@ function Ribbon({
           </div>
         </div>
       </RibbonGroup>
-      <RibbonGroup id="appGroupAlignment" label={t('appGroupAlignment')} icon="≡">
+      <RibbonGroup id="appGroupAlignment" label={t('appGroupAlignment')}>
         <div className="ribbon-rows">
           <div className="inline-tools alignment-tools">
             <button
@@ -3977,7 +4074,7 @@ function Ribbon({
               aria-pressed={alignEcho.vertical === 'top'}
               onClick={() => onCommand('valign:top')}
             >
-              <ToolSymbol symbol="⤒" />
+              <ToolSymbol icon="textAlignTop" slot="row" />
             </button>
             <button
               data-tip={t('appMiddleAlign')}
@@ -3986,7 +4083,7 @@ function Ribbon({
               aria-pressed={alignEcho.vertical === 'center'}
               onClick={() => onCommand('valign:middle')}
             >
-              <ToolSymbol symbol="↕" />
+              <ToolSymbol icon="textAlignMiddle" slot="row" />
             </button>
             <button
               data-tip={t('appBottomAlign')}
@@ -3995,14 +4092,14 @@ function Ribbon({
               aria-pressed={alignEcho.vertical === 'bottom'}
               onClick={() => onCommand('valign:bottom')}
             >
-              <ToolSymbol symbol="⤓" />
+              <ToolSymbol icon="textAlignBottom" slot="row" />
             </button>
             <span className="inline-sep" aria-hidden="true" />
             <MenuSelect
-              className="select-like compact"
-              label="Orientation"
+              className="icon-menu"
+              label={t('dlgFcOrientation')}
               data-tip={t('dlgFcOrientation')}
-              display={<ToolSymbol symbol="⤴" />}
+              display={<ToolSymbol icon="textOrientation" slot="row" />}
               options={[
                 { value: '45', label: t('appAngleCcw') },
                 { value: '-45', label: t('appAngleCw') },
@@ -4017,10 +4114,11 @@ function Ribbon({
             <button
               data-tip={t('dlgFcWrapText')}
               aria-label={t('dlgFcWrapText')}
+              aria-pressed={Boolean(selectionFormat?.wrap)}
               className={`labeled${selectionFormat?.wrap ? ' is-active' : ''}`}
               onClick={() => onCommand('wrap')}
             >
-              <ToolSymbol symbol="↩" /> {t('dlgFcWrapText')}
+              <ToolSymbol icon="wrapText" slot="row" /> {t('dlgFcWrapText')}
             </button>
           </div>
           <div className="inline-tools alignment-tools">
@@ -4031,7 +4129,7 @@ function Ribbon({
               aria-pressed={alignEcho.horizontal === 'left'}
               onClick={() => onCommand('align:left')}
             >
-              <ToolSymbol symbol="≡" />
+              <ToolSymbol icon="alignLeft" slot="row" />
             </button>
             <button
               data-tip={t('appAlignCenter')}
@@ -4040,7 +4138,7 @@ function Ribbon({
               aria-pressed={alignEcho.horizontal === 'center'}
               onClick={() => onCommand('align:center')}
             >
-              <ToolSymbol symbol="≣" />
+              <ToolSymbol icon="alignCenter" slot="row" />
             </button>
             <button
               data-tip={t('appAlignRight')}
@@ -4049,7 +4147,7 @@ function Ribbon({
               aria-pressed={alignEcho.horizontal === 'right'}
               onClick={() => onCommand('align:right')}
             >
-              <ToolSymbol symbol="☰" />
+              <ToolSymbol icon="alignRight" slot="row" />
             </button>
             <span className="inline-sep" aria-hidden="true" />
             <button
@@ -4058,7 +4156,7 @@ function Ribbon({
               disabled={!selectionFormat?.indent}
               onClick={() => onCommand('indent-step:-1')}
             >
-              <ToolSymbol symbol="⇤" />
+              <ToolSymbol icon="indentDec" slot="row" />
             </button>
             <button
               data-tip={t('appIncreaseIndent')}
@@ -4066,15 +4164,15 @@ function Ribbon({
               disabled={(selectionFormat?.indent ?? 0) >= 250}
               onClick={() => onCommand('indent-step:1')}
             >
-              <ToolSymbol symbol="⇥" />
+              <ToolSymbol icon="indentInc" slot="row" />
             </button>
             <span className="inline-sep" aria-hidden="true" />
             <SplitMenu
-              label={t('appMergeCells')}
+              label={t('appMergeCenter')}
               mainClass="labeled"
               main={
                 <>
-                  <ToolSymbol symbol="⇔" /> {t('appMergeCenter')}
+                  <ToolSymbol icon="mergeCells" slot="row" /> {t('appMergeCenter')}
                 </>
               }
               onMain={() => onCommand('merge:center')}
@@ -4089,30 +4187,30 @@ function Ribbon({
           </div>
         </div>
       </RibbonGroup>
-      <RibbonGroup id="appGroupNumber" label={t('appGroupNumber')} icon="%">
+      <RibbonGroup id="appGroupNumber" label={t('appGroupNumber')}>
         <div className="ribbon-rows">
           <NumberFormatSelect pattern={selectionFormat?.numberFormat ?? ''} onCommand={onCommand} />
           <div className="inline-tools">
             <button
-              data-tip={t('appCurrency')}
-              aria-label={t('appCurrency')}
+              data-tip={t('appAccountingFormat')}
+              aria-label={t('appAccountingFormat')}
               onClick={() => onCommand(`format:${ribbonAccountingStyle()}`)}
             >
-              {regionalCurrency().symbol}
+              <ToolSymbol icon="accounting" slot="row" />
             </button>
             <button
-              data-tip={t('appPercentTitle')}
-              aria-label={t('appPercentTitle')}
+              data-tip={withKey(t('appPercentStyle'), '⌃⇧%')}
+              aria-label={t('appPercentStyle')}
               onClick={() => onCommand(`format:${PERCENT_STYLE}`)}
             >
-              %
+              <ToolSymbol icon="percent" slot="row" />
             </button>
             <button
-              data-tip={t('appThousands')}
-              aria-label={t('appThousands')}
+              data-tip={t('appCommaStyle')}
+              aria-label={t('appCommaStyle')}
               onClick={() => onCommand(`format:${COMMA_STYLE}`)}
             >
-              ,
+              <ToolSymbol icon="commaStyle" slot="row" />
             </button>
             <span className="inline-sep" aria-hidden="true" />
             <button
@@ -4120,34 +4218,34 @@ function Ribbon({
               aria-label={t('appIncreaseDecimal')}
               onClick={() => onCommand('decimal-inc')}
             >
-              .0+
+              <ToolSymbol icon="decimalInc" slot="row" />
             </button>
             <button
               data-tip={t('appDecreaseDecimal')}
               aria-label={t('appDecreaseDecimal')}
               onClick={() => onCommand('decimal-dec')}
             >
-              .0−
+              <ToolSymbol icon="decimalDec" slot="row" />
             </button>
           </div>
         </div>
       </RibbonGroup>
       {/* Styles, Cells and Editing as Excel draws them: tall buttons whose
           labels take two lines, so the band fits without dropping labels. */}
-      <RibbonGroup id="appGroupStyles" label={t('appGroupStyles')} icon="▤">
+      <RibbonGroup id="appGroupStyles" label={t('appGroupStyles')}>
         <button
           className="ribbon-tool as-button large"
           data-tip={t('appConditionalFormatting')}
           onClick={() => onCommand('cf-open')}
         >
           <span className="tool-icon-row">
-            <ToolSymbol symbol="▤" />
+            <ToolSymbol icon="condFormat" slot="big" />
           </span>
           <span>
             <strong>{t('appConditionalFormatting')}</strong>
           </span>
         </button>
-        {largeMenu(t('appFormatAsTable'), '▦', t('appFormatAsTableTitle'), [
+        {largeMenu(t('appFormatAsTable'), 'table', t('appFormatAsTableTitle'), [
           { value: 'format-as-table:TableStyleLight1', label: t('appTableStyleLight1') },
           { value: 'format-as-table:TableStyleLight9', label: t('appTableStyleLight9') },
           { value: 'format-as-table:TableStyleMedium2', label: t('appTableStyleMedium2') },
@@ -4157,7 +4255,7 @@ function Ribbon({
         ])}
         {largeMenu(
           t('appCellStyles'),
-          '🎨',
+          'cellStyles',
           t('appCellStylesTitle'),
           [
             { value: 'good', label: t('appStyleGood') },
@@ -4177,30 +4275,38 @@ function Ribbon({
           ].map((option) => ({ ...option, value: `cell-style:${option.value}` })),
         )}
       </RibbonGroup>
-      <RibbonGroup id="appGroupCells" label={t('appGroupCells')} icon="⊞">
-        {largeMenu(
-          t('appTabInsert'),
-          '⊞',
-          t('appInsertCells'),
-          [
+      <RibbonGroup id="appGroupCells" label={t('appGroupCells')}>
+        {/* Excel's Insert and Delete are split: the glyph runs the menu's
+            first entry (Insert Cells… / Delete Cells…), the ⌄ lists the rest */}
+        <LargeSplit
+          label={t('appTabInsert')}
+          mainLabel={t('appInsertCells')}
+          icon={<ToolSymbol icon="insertCells" slot="big" />}
+          tip={t('appInsertCells')}
+          menuLabel={t('appInsertCells')}
+          options={[
             { value: 'insert-cells', label: t('appInsertCells') },
             { value: 'insert-row-here', label: t('appInsertRow') },
             { value: 'insert-col-here', label: t('appInsertCol') },
-          ],
-          t('appInsertCells'),
-        )}
-        {largeMenu(
-          t('appDeleteLabel'),
-          '⊟',
-          t('appDeleteCells'),
-          [
+          ]}
+          onMain={() => onCommand('insert-cells')}
+          onPick={onCommand}
+        />
+        <LargeSplit
+          label={t('appDeleteLabel')}
+          mainLabel={t('appDeleteCells')}
+          icon={<ToolSymbol icon="deleteCells" slot="big" />}
+          tip={t('appDeleteCells')}
+          menuLabel={t('appDeleteCells')}
+          options={[
             { value: 'delete-cells', label: t('appDeleteCells') },
             { value: 'delete-row-here', label: t('appDeleteRow') },
             { value: 'delete-col-here', label: t('appDeleteCol') },
-          ],
-          t('appDeleteCells'),
-        )}
-        {largeMenu(t('appFormatMenu'), '▥', t('appFormatMenu'), [
+          ]}
+          onMain={() => onCommand('delete-cells')}
+          onPick={onCommand}
+        />
+        {largeMenu(t('appFormatMenu'), 'formatCells', t('appFormatMenu'), [
           { value: 'row-height-open', label: `${t('appRowHeight')}…` },
           { value: 'autofit-row-height', label: t('appAutoFitRowHeight') },
           { value: 'col-width-open', label: `${t('appColWidth')}…` },
@@ -4208,14 +4314,14 @@ function Ribbon({
           { value: 'format-cells', label: `${t('appFormatCells')}…` },
         ])}
       </RibbonGroup>
-      <RibbonGroup id="appGroupEditing" label={t('appGroupEditing')} icon="🔍">
+      <RibbonGroup id="appGroupEditing" label={t('appGroupEditing')}>
         <div className="inline-tools mini-stack">
           <SplitMenu
             label={t('appAutoSumTitle')}
             mainClass="labeled"
             main={
               <>
-                <ToolSymbol symbol="Σ" /> {t('appAutoSum')}
+                <ToolSymbol icon="autosum" /> {t('appAutoSum')}
               </>
             }
             onMain={() => onCommand('autofn:SUM')}
@@ -4227,11 +4333,11 @@ function Ribbon({
           />
           <MenuSelect
             className="select-like compact"
-            label="Fill"
+            label={t('appFillMenu')}
             data-tip={t('appFillMenu')}
             display={
               <>
-                <ToolSymbol symbol="↓" /> {t('appFillMenu')}
+                <ToolSymbol icon="fill" /> {t('appFillMenu')}
               </>
             }
             options={[
@@ -4246,11 +4352,11 @@ function Ribbon({
           />
           <MenuSelect
             className="select-like compact"
-            label="Clear"
+            label={t('appClear')}
             data-tip={t('appClear')}
             display={
               <>
-                <ToolSymbol symbol="⌫" /> {t('appClear')}
+                <ToolSymbol icon="clear" /> {t('appClear')}
               </>
             }
             options={[
@@ -4263,7 +4369,7 @@ function Ribbon({
             onPick={(value) => onCommand(`clear-${value}`)}
           />
         </div>
-        {largeMenu(t('appGroupSortFilter'), '⇅', t('appGroupSortFilter'), [
+        {largeMenu(t('appGroupSortFilter'), 'sortFilter', t('appGroupSortFilter'), [
           { value: 'sort:asc', label: t('appSortAToZ') },
           { value: 'sort:desc', label: t('appSortZToA') },
           { value: 'sort-custom-open', label: t('appCustomSort') },
@@ -4271,7 +4377,7 @@ function Ribbon({
           { value: 'filter-clear', label: t('appClearFilterTitle') },
           { value: 'filter-reapply', label: t('appReapplyTitle') },
         ])}
-        {largeMenu(t('appFindSelect'), '🔍', t('appFindSelect'), [
+        {largeMenu(t('appFindSelect'), 'search', t('appFindSelect'), [
           { value: 'find', label: `${t('appFind')}…` },
           { value: 'replace', label: `${t('appReplace')}…` },
           { value: 'goto-open', label: `${t('appGoTo')}…` },
@@ -4343,7 +4449,7 @@ function StatusBarStatsMenu({
           aria-checked={enabled.includes(func)}
           onClick={() => onToggle(func)}
         >
-          <i className="check-box">{enabled.includes(func) ? '✓' : ''}</i>
+          <CheckBox on={enabled.includes(func)} />
           {t(STAT_LABEL[func])}
         </button>
       ))}
@@ -4364,6 +4470,162 @@ function useEscapeClose(open: boolean, close: () => void): void {
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [open])
+}
+
+/// One entry of a ribbon menu. `checked` marks a state the entry toggles
+/// (Calculation Options, chart elements, outline settings) with a drawn tick
+/// in the menu's check column, as Office menus do, instead of a typed ✓.
+interface MenuOption {
+  readonly value: string
+  readonly label: string
+  readonly icon?: React.ReactNode
+  readonly checked?: boolean
+  readonly disabled?: boolean
+}
+
+/// The open list of a ribbon menu, shared by MenuSelect, SplitMenu and the
+/// large split buttons.
+function MenuDrop({
+  label,
+  value = '',
+  options,
+  onPick,
+}: {
+  readonly label: string
+  readonly value?: string
+  readonly options: readonly MenuOption[]
+  readonly onPick: (value: string) => void
+}): React.JSX.Element {
+  const checks = options.some((option) => option.checked !== undefined)
+  return (
+    <div className="menu-select-drop" role="listbox" aria-label={label}>
+      {options.map((option) => (
+        <button
+          type="button"
+          key={option.value}
+          role="option"
+          aria-selected={value !== '' && option.value === value}
+          {...(option.checked !== undefined ? { 'aria-checked': option.checked } : {})}
+          disabled={option.disabled}
+          className={value !== '' && option.value === value ? 'on' : ''}
+          onClick={() => onPick(option.value)}
+        >
+          {checks && (
+            <span className="menu-option-check" aria-hidden="true">
+              {option.checked && (
+                <svg viewBox="0 0 12 12" width="12" height="12">
+                  <path d="M2.75 6.25 5 8.5l4.25-5" />
+                </svg>
+              )}
+            </span>
+          )}
+          {option.icon && <span className="menu-option-icon">{option.icon}</span>}
+          {option.label}
+        </button>
+      ))}
+    </div>
+  )
+}
+
+/// Office's large split button (Paste, Insert, Delete, AutoSum, Genspark AI):
+/// the glyph runs the main command, the ⌄ beside it opens the menu; glyph and
+/// ⌄ form one pill that stays lit while the menu is open, the caption sits
+/// under both and runs the main command too.
+function LargeSplit({
+  label,
+  mainLabel,
+  icon,
+  tip,
+  caretTip,
+  menuLabel,
+  options,
+  onMain,
+  onPick,
+  active = false,
+  disabled = false,
+  mainDisabled = false,
+  className = '',
+}: {
+  readonly label: string
+  /// accessible name of the glyph half when the caption alone is ambiguous
+  /// (Cells ▸ Insert beside the Insert tab): defaults to the caption
+  readonly mainLabel?: string
+  readonly icon: React.ReactNode
+  readonly tip: string
+  readonly caretTip?: string
+  readonly menuLabel: string
+  readonly options: readonly MenuOption[]
+  readonly onMain: () => void
+  readonly onPick: (value: string) => void
+  readonly active?: boolean
+  readonly disabled?: boolean
+  readonly mainDisabled?: boolean
+  readonly className?: string
+}): React.JSX.Element {
+  const [open, setOpen] = useState(false)
+  const wrapRef = useRef<HTMLDivElement>(null)
+  useDismissablePopover(open, () => setOpen(false), { inside: () => [wrapRef.current] })
+  useEscapeClose(open, () => setOpen(false))
+  // the glyph and the caption sit inside the menu's own wrapper, where a click
+  // does not dismiss the menu: close it here, or it stays open over the result
+  const runMain = (): void => {
+    setOpen(false)
+    onMain()
+  }
+  return (
+    <div
+      ref={wrapRef}
+      className={`ribbon-tool large split-large menu-select${open ? ' is-open' : ''}${active ? ' active' : ''}${className ? ` ${className}` : ''}`}
+      data-tip={tip}
+    >
+      <span className="tool-icon-row">
+        <button
+          type="button"
+          className="split-large-main"
+          aria-label={mainLabel ?? label}
+          aria-pressed={active || undefined}
+          disabled={disabled || mainDisabled}
+          onClick={runMain}
+        >
+          {icon}
+        </button>
+        <button
+          type="button"
+          className={`split-large-caret${open ? ' is-active' : ''}`}
+          data-tip={caretTip ?? tip}
+          aria-label={menuLabel}
+          aria-haspopup="listbox"
+          aria-expanded={open}
+          disabled={disabled}
+          onClick={() => setOpen((v) => !v)}
+        >
+          <CaretIcon />
+        </button>
+      </span>
+      <button
+        type="button"
+        className="split-large-label"
+        tabIndex={-1}
+        // the caption repeats the glyph half's command for the pointer; it is
+        // not a second control for assistive tech
+        aria-hidden="true"
+        disabled={disabled || mainDisabled}
+        onClick={runMain}
+      >
+        <strong>{label}</strong>
+      </button>
+      {open && (
+        <MenuDrop
+          label={menuLabel}
+          options={options}
+          onPick={(picked) => {
+            setOpen(false)
+            onPick(picked)
+          }}
+        />
+      )}
+    </div>
+  )
 }
 
 /// Custom ribbon dropdown replacing the native <select>: macOS pops the native
@@ -4390,7 +4652,7 @@ function MenuSelect({
   readonly display?: React.ReactNode
   /// currently applied value, highlighted in the open panel ('' = none)
   readonly value?: string
-  readonly options: readonly { value: string; label: string; icon?: React.ReactNode }[]
+  readonly options: readonly MenuOption[]
   readonly onPick: (value: string) => void
 }): React.JSX.Element {
   const [open, setOpen] = useState(false)
@@ -4417,24 +4679,15 @@ function MenuSelect({
         )}
       </button>
       {open && (
-        <div className="menu-select-drop" role="listbox" aria-label={label}>
-          {options.map((option) => (
-            <button
-              type="button"
-              key={option.value}
-              role="option"
-              aria-selected={value !== '' && option.value === value}
-              className={value !== '' && option.value === value ? 'on' : ''}
-              onClick={() => {
-                setOpen(false)
-                onPick(option.value)
-              }}
-            >
-              {option.icon && <span className="menu-option-icon">{option.icon}</span>}
-              {option.label}
-            </button>
-          ))}
-        </div>
+        <MenuDrop
+          label={label}
+          value={value}
+          options={options}
+          onPick={(picked) => {
+            setOpen(false)
+            onPick(picked)
+          }}
+        />
       )}
     </div>
   )
@@ -4460,7 +4713,7 @@ function SplitMenu({
   readonly onMain: () => void
   /// currently applied choice, highlighted in the open panel ('' = none)
   readonly value?: string
-  readonly options: readonly { value: string; label: string }[]
+  readonly options: readonly MenuOption[]
   readonly onPick: (value: string) => void
 }): React.JSX.Element {
   const [open, setOpen] = useState(false)
@@ -4468,7 +4721,7 @@ function SplitMenu({
   useDismissablePopover(open, () => setOpen(false), { inside: () => [wrapRef.current] })
   useEscapeClose(open, () => setOpen(false))
   return (
-    <div ref={wrapRef} className="menu-select color-split split-tool">
+    <div ref={wrapRef} className={`menu-select color-split split-tool${open ? ' is-open' : ''}`}>
       <button
         type="button"
         className={`color-tool${mainClass ? ` ${mainClass}` : ''}${pressed ? ' is-active' : ''}`}
@@ -4491,23 +4744,15 @@ function SplitMenu({
         <CaretIcon />
       </button>
       {open && (
-        <div className="menu-select-drop" role="listbox" aria-label={label}>
-          {options.map((option) => (
-            <button
-              type="button"
-              key={option.value}
-              role="option"
-              aria-selected={value !== '' && option.value === value}
-              className={value !== '' && option.value === value ? 'on' : ''}
-              onClick={() => {
-                setOpen(false)
-                onPick(option.value)
-              }}
-            >
-              {option.label}
-            </button>
-          ))}
-        </div>
+        <MenuDrop
+          label={label}
+          value={value}
+          options={options}
+          onPick={(picked) => {
+            setOpen(false)
+            onPick(picked)
+          }}
+        />
       )}
     </div>
   )
@@ -4692,7 +4937,7 @@ function NumberFormatSelect({
   return (
     <MenuSelect
       className="select-like"
-      label="Number format"
+      label={t('appNumberFormatLabel')}
       data-tip={pattern || t('dlgFcNumGeneral')}
       value={current}
       display={localized(current)}
@@ -4794,7 +5039,7 @@ function RibbonGroup({
   readonly id?: string
   readonly label: string
   /// glyph of the folded group button; by default the group's first glyph
-  readonly icon?: string
+  readonly icon?: SheetIconName
   readonly children: React.ReactNode
 }): React.JSX.Element {
   // No visible group captions — the label stays for assistive tech. When the
@@ -4834,68 +5079,74 @@ function RibbonGroup({
     if (target.innerHTML !== html) target.innerHTML = html
   })
   return (
-    <section
-      ref={groupRef}
-      className="ribbon-group"
-      data-group={id}
-      aria-label={label}
-      data-group-open={open || undefined}
-    >
-      <button
-        type="button"
-        className="ribbon-group-fold"
-        aria-haspopup="true"
-        aria-expanded={open}
-        data-tip={label}
-        onClick={() => setOpen((v) => !v)}
+    <>
+      <section
+        ref={groupRef}
+        className="ribbon-group"
+        data-group={id}
+        aria-label={label}
+        data-group-open={open || undefined}
       >
-        <span className="tool-icon-row">
-          {icon ? (
-            <ToolSymbol symbol={icon} />
-          ) : (
-            <span className="tool-symbol" ref={iconRef} aria-hidden="true" />
-          )}
-          <CaretIcon />
-        </span>
-        <span>
-          <strong>{label}</strong>
-        </span>
-      </button>
-      <div
-        ref={contentRef}
-        className="ribbon-group-content"
-        onClick={(event) => {
-          // a command run from the popup closes it; a trigger that opens a
-          // menu of its own (aria-haspopup) keeps it open, and so does a
-          // button whose second click means something (data-group-stay)
-          if (!open) return
-          const button = (event.target as HTMLElement).closest('button')
-          if (!button) return
-          if (button.hasAttribute('aria-haspopup') || button.hasAttribute('data-group-stay')) return
-          setOpen(false)
-        }}
-      >
-        {children}
-      </div>
-    </section>
+        <button
+          type="button"
+          className="ribbon-group-fold"
+          aria-haspopup="true"
+          aria-expanded={open}
+          data-tip={label}
+          onClick={() => setOpen((v) => !v)}
+        >
+          <span className="tool-icon-row">
+            {icon ? (
+              <ToolSymbol icon={icon} slot="big" />
+            ) : (
+              <span className="tool-symbol" ref={iconRef} aria-hidden="true" />
+            )}
+            <CaretIcon />
+          </span>
+          <span>
+            <strong>{label}</strong>
+          </span>
+        </button>
+        <div
+          ref={contentRef}
+          className="ribbon-group-content"
+          onClick={(event) => {
+            // a command run from the popup closes it; a trigger that opens a
+            // menu of its own (aria-haspopup) keeps it open, and so does a
+            // button whose second click means something (data-group-stay)
+            if (!open) return
+            const button = (event.target as HTMLElement).closest('button')
+            if (!button) return
+            if (button.hasAttribute('aria-haspopup') || button.hasAttribute('data-group-stay'))
+              return
+            setOpen(false)
+          }}
+        >
+          {children}
+        </div>
+      </section>
+      {/* the cell between this group and the next (the Docs band's .ribbon-sep) */}
+      <div className="ribbon-sep" aria-hidden="true" />
+    </>
   )
 }
 
 function RibbonButton({
   label,
   detail,
-  symbol,
+  icon,
   accent = false,
   menu = false,
   compact = false,
   large = false,
   active = false,
+  toggle = false,
   disabled = false,
   onClick,
 }: {
   readonly label: string
   readonly detail: string
-  readonly symbol: string
+  readonly icon: SheetIconName
   readonly accent?: boolean
   readonly menu?: boolean
   /** Icon-only in narrow windows (e.g. Cut/Copy). */
@@ -4904,6 +5155,8 @@ function RibbonButton({
   readonly large?: boolean
   /** Pressed-state echo (e.g. highlighting the current chart type). */
   readonly active?: boolean
+  /** A switch (a pane or mode it turns on and off): `active` is also announced as pressed. */
+  readonly toggle?: boolean
   readonly disabled?: boolean
   readonly onClick: () => void
 }): React.JSX.Element {
@@ -4912,6 +5165,7 @@ function RibbonButton({
       className={`ribbon-tool as-button ${accent ? 'accent' : ''} ${compact ? 'compact-icon' : ''} ${large ? 'large' : ''} ${active ? 'active' : ''}`}
       onClick={onClick}
       disabled={disabled}
+      {...(toggle ? { 'aria-pressed': !!active } : {})}
       data-tip={label}
       data-tip-detail={detail}
     >
@@ -4919,11 +5173,11 @@ function RibbonButton({
         // The dropdown caret sits beside the icon (top row, inside the
         // hover plate), not after the label
         <span className="tool-icon-row">
-          <ToolSymbol symbol={symbol} />
+          <ToolSymbol icon={icon} slot="big" />
           {menu && <CaretIcon />}
         </span>
       ) : (
-        <ToolSymbol symbol={symbol} />
+        <ToolSymbol icon={icon} />
       )}
       <span>
         <strong>

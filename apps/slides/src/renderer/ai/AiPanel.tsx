@@ -1,6 +1,5 @@
 import {
   aiPanelWidthAtPointer,
-  AiPanelSideButton,
   AiModelPicker,
   type AiModelPickerBridge,
   AiSkillChips,
@@ -109,10 +108,11 @@ import {
   unmarkRolledBack,
   IconComposerEnter,
   IconComposerStop,
+  IconNewChat,
+  IconSidebarCollapse,
 } from '@genoffice/ui'
 import { GensparkMark } from '../components/icons'
 import { showToast } from '../components/toast-bus'
-import { IconNewChat, IconSidebarCollapseLeft } from '../components/icons'
 
 interface ToolActivity {
   name: string
@@ -2206,10 +2206,6 @@ export function AiPanel({
           {t('aiPanelTitle')}
         </span>
         <div className="ai-panel-header-actions">
-          <AiPanelSideButton
-            lang={lang}
-            onMove={(side) => window.slidesApi.setAiPanelPrefs({ side })}
-          />
           {(chat.length > 0 || historicChat.length > 0) && (
             <button
               className="ai-header-btn"
@@ -2227,7 +2223,7 @@ export function AiPanel({
               data-tip={t('aiCollapsePanel')}
               aria-label={t('aiCollapsePanel')}
             >
-              <IconSidebarCollapseLeft size={15} />
+              <IconSidebarCollapse size={15} />
             </button>
           )}
         </div>
@@ -2273,8 +2269,7 @@ export function AiPanel({
               {t(deckEmpty ? 'aiEmptyGenTitle' : 'aiEmptyTitle')}
             </div>
             <div className="ai-chat-empty-body">
-              {t(deckEmpty ? 'aiEmptyGenBody1' : 'aiEmptyBody1')}
-              <br />
+              {t(deckEmpty ? 'aiEmptyGenBody1' : 'aiEmptyBody1')}{' '}
               {t(deckEmpty ? 'aiEmptyGenBody2' : 'aiEmptyBody2')}
             </div>
             <div className="ai-starter-list">

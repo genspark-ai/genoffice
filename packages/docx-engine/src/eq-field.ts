@@ -326,21 +326,26 @@ export const ENCLOSURES = ['○', '□', '△', '◇'] as const
 const ENCLOSE_RE = /^\s*EQ\s*\\o\s*\\ac\s*\(\s*(\S)\s*,\s*([^,()\\]{1,2})\s*\)\s*$/iu
 const COMBINE_RE =
   /^\s*EQ\s*\\o\s*\(\s*\\s\s*\\up\s*\d+\s*\(([^()\\]*)\)\s*,\s*\\s\s*\\do\s*\d+\s*\(([^()\\]*)\)\s*\)\s*$/iu
+// one item with nothing laid over it: the answer blank of an exam sheet, `EQ \o(____,)`
+const SINGLE_RE = /^\s*EQ\s*\\o\s*\(\s*([^,()\\]*[^,()\\\s])\s*(?:,\s*)*\)\s*$/iu
 
 /**
  * The instruction Word writes for Enclose Characters (`EQ \o\ac(○,A)`) or
- * Combine Characters (`EQ \o(\s\up 5(ab),\s\do 2(cd))`), as its two parts;
- * null for any other EQ field.
+ * Combine Characters (`EQ \o(\s\up 5(ab),\s\do 2(cd))`), as its two parts,
+ * or an overstrike of a single item (`b`, shown as it is); null for any other
+ * EQ field.
  */
 export function eqLayoutOf(
   instr: string,
-): { kind: 'enclose' | 'combine'; a: string; b: string } | null {
+): { kind: 'enclose' | 'combine' | 'single'; a: string; b: string } | null {
   const enclose = ENCLOSE_RE.exec(instr)
   if (enclose && (ENCLOSURES as readonly string[]).includes(enclose[1]))
     return { kind: 'enclose', a: enclose[1], b: enclose[2] }
   const combine = COMBINE_RE.exec(instr)
   if (combine && (combine[1] || combine[2]))
     return { kind: 'combine', a: combine[1], b: combine[2] }
+  const single = SINGLE_RE.exec(instr)
+  if (single) return { kind: 'single', a: '', b: single[1] }
   return null
 }
 

@@ -31,7 +31,12 @@ interface Props {
 export function ShapeGalleryContent({
   onPick,
   includeLines = false,
-}: Pick<Props, 'onPick'> & { includeLines?: boolean }) {
+  ribbon = false,
+}: Pick<Props, 'onPick'> & {
+  includeLines?: boolean
+  /** on the ribbon: Word's filled 30px silhouettes on 42px plates */
+  ribbon?: boolean
+}) {
   // Both gallery shapes keep a live `group` getter (the title follows the UI
   // language); normalize to a title + shapes pair at render time so every read
   // re-evaluates it.
@@ -39,7 +44,7 @@ export function ShapeGalleryContent({
     ? SHAPE_GALLERY
     : CHANGE_SHAPE_GALLERY.map(({ group, shapes }) => ({ group: group.group, shapes }))
   return (
-    <div className="rb-shape-gallery">
+    <div className={`rb-shape-gallery${ribbon ? ' rb-shape-gallery-filled' : ''}`}>
       {gallery.map(({ group, shapes }, index) => (
         <div key={index}>
           <div className="rb-drop-title">{group}</div>
@@ -53,7 +58,11 @@ export function ShapeGalleryContent({
                 aria-label={s.label}
                 onClick={() => onPick(s.prst)}
               >
-                <ShapePreview prst={s.prst} size={18} />
+                {ribbon ? (
+                  <ShapePreview prst={s.prst} size={30} filled />
+                ) : (
+                  <ShapePreview prst={s.prst} size={18} />
+                )}
               </button>
             ))}
           </div>

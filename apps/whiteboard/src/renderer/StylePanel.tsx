@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import type { Shape } from '../shared/board'
-import { Icon, type IconName } from './icons'
+import { FL_STACK, Icon, type IconName } from './icons'
 import { useI18n } from './i18n/locale'
 import { styleOf, styleScope, type StylePatch, type StyleScope } from './style'
 
@@ -49,7 +49,7 @@ export function StylePanel({
       aria-pressed={pressed}
       onClick={() => apply(patch)}
     >
-      <Icon name={icon} />
+      <Icon name={icon} size={FL_STACK} />
     </button>
   )
   const chips = (
@@ -83,27 +83,31 @@ export function StylePanel({
     values: readonly Value[],
     show: (value: Value) => string,
     pick: (value: Value) => StylePatch,
+    /** the options drawn as small pictures (styles.css `.wb-pic-<name>`); their text stays the accessible name */
+    picture?: 'dash' | 'ends' | 'head' | 'jump',
   ) => (
     <label className="setting-row">
       {label}
-      <select
-        value={now === undefined ? '' : String(now)}
-        onChange={(event) => {
-          const value = values.find((item) => String(item) === event.target.value)
-          if (value !== undefined) apply(pick(value))
-        }}
-      >
-        {now === undefined ? (
-          <option value="" />
-        ) : (
-          !values.includes(now) && <option value={String(now)}>{show(now)}</option>
-        )}
-        {values.map((value) => (
-          <option key={value} value={String(value)}>
-            {show(value)}
-          </option>
-        ))}
-      </select>
+      <SelectFrame picture={picture} value={now}>
+        <select
+          value={now === undefined ? '' : String(now)}
+          onChange={(event) => {
+            const value = values.find((item) => String(item) === event.target.value)
+            if (value !== undefined) apply(pick(value))
+          }}
+        >
+          {now === undefined ? (
+            <option value="" />
+          ) : (
+            !values.includes(now) && <option value={String(now)}>{show(now)}</option>
+          )}
+          {values.map((value) => (
+            <option key={value} value={String(value)}>
+              {show(value)}
+            </option>
+          ))}
+        </select>
+      </SelectFrame>
     </label>
   )
   const keys = <Key extends string>(table: Record<Key, string>) => Object.keys(table) as Key[]
@@ -120,9 +124,11 @@ export function StylePanel({
           </span>
           {side && (
             <span className="style-buttons" role="group" aria-label={t('alignHeading')}>
-              {toggle('textLeft', t('alignLeft'), side.align === 'left', { align: 'left' })}
-              {toggle('textCenter', t('alignCenter'), side.align === 'center', { align: 'center' })}
-              {toggle('textRight', t('alignRight'), side.align === 'right', { align: 'right' })}
+              {toggle('alignLeft', t('alignLeft'), side.align === 'left', { align: 'left' })}
+              {toggle('alignCenter', t('alignCenter'), side.align === 'center', {
+                align: 'center',
+              })}
+              {toggle('alignRight', t('alignRight'), side.align === 'right', { align: 'right' })}
             </span>
           )}
         </div>
@@ -153,6 +159,7 @@ export function StylePanel({
           keys(DASHES),
           (value) => DASHES[value],
           (value) => ({ dash: value }),
+          'dash',
         )}
       {arrow &&
         choice(
@@ -161,6 +168,7 @@ export function StylePanel({
           keys(ENDS),
           (value) => ENDS[value],
           (ends) => ({ ends }),
+          'ends',
         )}
       {arrow &&
         arrow.ends !== 'none' &&
@@ -170,6 +178,7 @@ export function StylePanel({
           keys(HEADS),
           (value) => HEADS[value],
           (head) => ({ head }),
+          'head',
         )}
       {arrow &&
         choice(
@@ -183,11 +192,13 @@ export function StylePanel({
                 ? t('jumpNever')
                 : JUMP_GLYPHS[value],
           (jump) => ({ jump }),
+          'jump',
         )}
       {fill && (
         <label className="setting-row">
           {t('noFill')}
           <input
+            className="wb-check"
             type="checkbox"
             checked={fill.noFill}
             onChange={(event) => apply({ noFill: event.target.checked })}
@@ -204,6 +215,31 @@ export function StylePanel({
           (fillOpacity) => ({ fillOpacity }),
         )}
     </>
+  )
+}
+
+/**
+ * The frame round a native select, styled as Docs' dropdown (styles.css). It stays a
+ * native select, so keyboard, screen readers and form semantics are the platform's;
+ * `picture` names the set of small pictures its options are drawn as, and `data-value`
+ * lets the closed control show the current one.
+ */
+export function SelectFrame({
+  picture,
+  value,
+  children,
+}: {
+  picture?: 'dash' | 'ends' | 'head' | 'jump'
+  value?: string | number
+  children: ReactNode
+}) {
+  return (
+    <span
+      className={`wb-select${picture ? ` wb-pic wb-pic-${picture}` : ''}`}
+      data-value={value === undefined ? '' : String(value)}
+    >
+      {children}
+    </span>
   )
 }
 

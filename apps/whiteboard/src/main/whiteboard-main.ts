@@ -28,6 +28,7 @@ import {
 } from '../shared/api'
 import {
   BOARD_EXTENSION,
+  BOARD_EXTENSIONS,
   MAX_BOARD_BYTES,
   blankBoard,
   boardSchema,
@@ -592,10 +593,11 @@ async function choosePath(session: Session, win: BrowserWindow): Promise<string 
           : (session.folder ?? runtime.defaultDir()),
       session.path ? basename(session.path) : `${name}.${BOARD_EXTENSION}`,
     ),
-    filters: [{ name: tm('filterWhiteboard'), extensions: [BOARD_EXTENSION] }],
+    filters: [{ name: tm('filterWhiteboard'), extensions: [...BOARD_EXTENSIONS] }],
   })
   if (result.canceled || !result.filePath) return
-  return result.filePath.toLowerCase().endsWith(`.${BOARD_EXTENSION}`)
+  const chosen = result.filePath.toLowerCase()
+  return BOARD_EXTENSIONS.some((extension) => chosen.endsWith(`.${extension}`))
     ? result.filePath
     : `${result.filePath}.${BOARD_EXTENSION}`
 }

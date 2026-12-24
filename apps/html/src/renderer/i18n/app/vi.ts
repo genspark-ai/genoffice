@@ -72,6 +72,7 @@ export const vi = {
   aiNameFile: 'Đặt tên bằng AI…',
   ribbonCollapse: 'Thu gọn dải băng',
   ribbonExpand: 'Mở rộng dải băng',
+  ribbonCompact: 'Dải băng thu gọn (chỉ biểu tượng)',
   ribbonGroupInsert: 'Chèn',
   editText: 'Chỉnh sửa văn bản',
   fontSize: 'Cỡ chữ',

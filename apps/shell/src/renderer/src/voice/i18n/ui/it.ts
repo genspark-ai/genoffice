@@ -42,6 +42,16 @@ export const it = {
   nothingDone: 'Non è stato modificato nulla. Prova a dirlo in un altro modo.',
   unfinished:
     'L\u2019operazione si è fermata prima della fine. Controlla fin dove è arrivata, poi di\u2019 che cosa manca.',
+  confirmPress: 'Premere «{label}» in {app}?',
+  confirmKeys: 'Premere {label} in {app}?',
+  confirmEnter: 'Premere Invio in {app}? Potrebbe inviare o confermare.',
+  confirmPassword: 'Scrivere nel campo della password di {app}?',
+  confirmPasswordEnter:
+    'Scrivere nel campo della password di {app} e premere Invio? Potrebbe eseguire l’accesso.',
+  confirmDrop: 'Rilasciarlo su «{label}» in {app}?',
+  confirmDrag: 'Trascinare «{label}» in {app}?',
+  confirmYes: 'Procedi',
+  confirmNo: 'Annulla',
   title: 'Modelli del controllo vocale',
   asr: 'Riconoscimento vocale',
   tts: 'Risposte vocali',

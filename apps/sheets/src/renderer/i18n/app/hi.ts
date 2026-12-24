@@ -547,6 +547,7 @@ export const hi = {
   appMarginsNormal: 'हाशिये: सामान्य',
   appMarginsWide: 'हाशिये: चौड़े',
   appMarginsNarrow: 'हाशिये: संकीर्ण',
+  appMarginsCustom: 'हाशिये: कस्टम',
   appPaperSizeNote: 'कागज़ का आकार: {name}',
   appPrintScaleNote: 'मुद्रण स्केल: {scale}%',
   appFitAutomatic: 'स्वचालित',
@@ -584,6 +585,8 @@ export const hi = {
   appCsvExportNeedsFullLoad:
     'CSV निर्यात के लिए पूरी तरह लोड की गई कार्यपुस्तिका चाहिए — लोडिंग पूरी होने तक प्रतीक्षा करें।',
   appCsvExportTooLarge: 'शीट बहुत बड़ी है, CSV के रूप में निर्यात नहीं की जा सकती।',
+  appCsvExportWorkbookTooLarge:
+    'यह वर्कबुक इतनी बड़ी है कि इसे पूरी तरह मेमोरी में लोड नहीं किया जा सकता, इसलिए इसे CSV के रूप में निर्यात नहीं किया जा सकता।',
   appCsvExportCanceled: 'CSV निर्यात रद्द किया गया।',
   appCsvExported: '{path} निर्यात किया गया।',
   appCsvExportedActiveOnly:
@@ -1091,6 +1094,8 @@ export const hi = {
   appMarginNormal: 'सामान्य',
   appMarginWide: 'चौड़े',
   appMarginNarrow: 'संकीर्ण',
+  appMarginCustom: 'कस्टम',
+  appMarginCustomOpen: 'कस्टम हाशिये…',
   appOrientationLabel: 'अभिविन्यास',
   appOrientationTitle: 'अभिविन्यास — {value}',
   appPortrait: 'पोर्ट्रेट',
@@ -1616,6 +1621,8 @@ export const hi = {
   appVisualFlipV: 'लंबवत पलटें',
   appVisualFlipH: 'क्षैतिज पलटें',
   appCtxPasteVisual: 'चित्र या आकृति पेस्ट करें',
+  appCtxFloatCellPicture: 'फ़्लोटिंग छवि में बदलें',
+  appCellPictureFloatFailed: 'इस कक्ष की छवि को फ़्लोटिंग छवि में बदला नहीं जा सका।',
 
   // ── Spelling check (F7 / Review ▸ Proofing) ──
   appSpellTitle: 'वर्तनी',
@@ -1641,4 +1648,19 @@ export const hi = {
   appSpellUnavailable: 'इस विंडो में वर्तनी जाँच उपलब्ध नहीं है।',
   appSpellReplaceAll: 'सबको "{suggestion}" से बदलें',
   appSpellChangedAll: '"{word}" वाले {count} सेल ठीक किए गए।',
+  appSpellingBtn: 'वर्तनी',
+  appPrevComment: 'पिछली टिप्पणी',
+  appNextComment: 'अगली टिप्पणी',
+  appWorkbookLinks: 'कार्यपुस्तिका लिंक',
+  appAccountingFormat: 'लेखा संख्या स्वरूप',
+  appPercentStyle: 'प्रतिशत शैली',
+  appCommaStyle: 'अल्पविराम शैली',
+  appFillShading: 'भराव रंग',
+  appNumberFormatLabel: 'संख्या स्वरूप',
+  appChartCatScatter: 'X Y (स्कैटर)',
+  appChartCatCombo: 'कॉम्बो',
+  appNumTextTitle: 'पाठ के रूप में संग्रहीत संख्या',
+  appNumTextBody: 'इस सेल की संख्या पाठ स्वरूप में है या उसके पहले एपॉस्ट्रॉफ़ है।',
+  appNumTextConvert: 'संख्या में बदलें',
+  appNumTextIgnore: 'त्रुटि अनदेखी करें',
 } satisfies Record<keyof typeof zh, string>

@@ -133,6 +133,8 @@ export const de = {
   dlgHfFooterLeft: 'Fußzeile · Links',
   dlgHfFooterCenter: 'Fußzeile · Mitte',
   dlgHfFooterRight: 'Fußzeile · Rechts',
+  dlgMarginsHeader: 'Kopfzeile',
+  dlgMarginsFooter: 'Fußzeile',
   dlgHfPageNumber: 'Seitenzahl',
   dlgHfPageCount: 'Seitenanzahl',
   dlgHfDate: 'Datum',

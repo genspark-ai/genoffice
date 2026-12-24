@@ -578,7 +578,7 @@ html[data-doc-theme='light'] .doc-page {
   color: var(--text-primary);
 }
 
-/* slim quick-access row above the toolbar (save / undo / redo / autosave),
+/* slim quick-access row above the toolbar (AutoSave / save / undo / redo / find),
  * same metrics as the docs tab row; it doubles as the window drag strip */
 .ribbon-tabs {
   display: flex;
@@ -661,19 +661,6 @@ html.markdown-graph-open .ribbon-tabs {
   color: var(--text-primary);
 }
 
-.qa-save-as {
-  width: auto;
-  padding: 0 8px;
-  white-space: nowrap;
-}
-
-/* a labelled button in an icon-only row: wide enough for any locale's text */
-.qa-name-with-ai {
-  width: auto;
-  padding: 0 8px;
-  white-space: nowrap;
-}
-
 .qa-btn svg {
   display: block;
   margin: 0 auto;
@@ -688,15 +675,20 @@ html.markdown-graph-open .ribbon-tabs {
   cursor: default;
 }
 
-/* ---- autosave toggle (pill), same as the docs one ---- */
+.ribbon-tabs-spacer {
+  flex: 1;
+}
+
+/* ---- autosave toggle: leads the row as in Office, label then knob ---- */
 
 .autosave-toggle {
   display: flex;
+  flex: none;
   align-items: center;
-  gap: 5px;
+  gap: 6px;
   cursor: pointer;
-  margin-left: 4px;
-  margin-right: 4px;
+  margin-left: 8px;
+  margin-right: 6px;
   user-select: none;
 }
 
@@ -1308,60 +1300,6 @@ html.markdown-graph-open .ribbon-tabs {
   font-family: var(--gs-font-sans);
 }
 
-.ai-chat-empty {
-  margin-top: 36px;
-  padding: 0 10px;
-  text-align: center;
-  font-family: var(--gs-font-sans);
-}
-
-.ai-chat-empty-title {
-  font-size: var(--text-body-lg);
-  font-weight: 600;
-  color: var(--color-text-primary);
-  margin-bottom: 8px;
-}
-
-.ai-chat-empty-body {
-  color: var(--color-text-secondary);
-  font-size: var(--text-small);
-  font-weight: 400;
-  line-height: 1.5;
-}
-
-/* clickable starter prompts in the empty state — suggestion chips:
- * 30px-radius outline pills, 13px/400 (same as docs) */
-.ai-starter-list {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 8px;
-  margin-top: 16px;
-}
-
-.ai-starter {
-  padding: 8px 16px;
-  border-radius: var(--radius-30);
-  border: 1px solid var(--color-border-default);
-  background: var(--color-bg-page);
-  font-size: 13px;
-  font-weight: 400;
-  line-height: 1.4;
-  color: var(--color-text-primary);
-  cursor: pointer;
-  transition: all var(--transition-fast);
-}
-
-.ai-starter:hover {
-  border-color: var(--color-border-strong);
-  background: var(--color-bg-subtle);
-}
-
-.ai-starter:active {
-  filter: brightness(0.88);
-  transform: scale(0.98);
-}
-
 /* Chat messages (scaled to the 14px panel): user = gray pill, AI = plain text without a bubble, no accent colors */
 .ai-msg {
   position: relative;
@@ -1428,11 +1366,11 @@ html.markdown-graph-open .ribbon-tabs {
 .ai-md ul,
 .ai-md ol {
   margin-bottom: 20px;
-  padding-left: 20px;
+  padding-inline-start: 20px;
 }
 
 .ai-md li {
-  margin-left: 20px;
+  margin-inline-start: 20px;
   line-height: 28px;
 }
 
@@ -1745,7 +1683,7 @@ html.markdown-graph-open .ribbon-tabs {
   display: inline-block;
   width: 6px;
   height: 1em;
-  margin-left: 2px;
+  margin-inline-start: 2px;
   border-radius: 1px;
   background: var(--color-text-secondary);
   vertical-align: text-bottom;
@@ -3437,28 +3375,67 @@ div.tiptap-mathematics-render {
   color: var(--text-muted);
 }
 
-/* ================= Pages-flavoured chrome =================
- * The same pass the Docs and Sheets ribbons got: a flat band instead of the
- * raised card, grey glyphs with small grey captions, one 1.15px line on every
- * glyph, and quiet rules. Colours come from the shared --toolbar-* tokens.
- * stroke-width is in viewBox units: 1.15px x canvas / rendered size.
- * The band holds the four forms the Docs, Sheets and Slides ribbons hold, on
- * the suite's row lines (band 39 -> 119). Two lines carry everything that
- * stands in two rows: the glyph line (66.5) and the caption line (92). A big
- * button's glyph and caption are on them, and so are both rows of the format
- * cluster and of a pair of small captioned buttons. A three-row column of
- * small buttons is centred on the band (59, 79, 99), as the rules between
- * groups are.
- * Kept in step with the HTML app's section of the same name. */
+/* ================= Word-shaped chrome (the Docs ribbon's spec) =================
+ * The ribbon, quick-access row and status bar take the rules Docs set when
+ * it took Word for Mac's ribbon, shared by every editor in
+ * @genoffice/ui (ribbon-metrics.ts, RIBBON-SPEC.md, tokens.css): one flat
+ * near-white band from title bar through ribbon to status bar, an 80px band
+ * (45px compact), 32px glyphs on 32px plates over two 13px caption lines,
+ * 24 x 22 plates round 18-20px glyphs on the format rows (22px rows 9px apart),
+ * 16px glyphs in the stacks, Word's dark 6 x 4 ⌄, grey hover / pressed plates,
+ * and a toggled-on control on the pressed plate keeping its own glyph colours.
+ * Office has no Markdown product, so nothing here is measured off a Microsoft
+ * app of its own: every number is Docs'.
+ * Kept in step with the Docs section "Pages-flavoured chrome" and after. */
+
+/* the band, the title bar and the status bar are one near-white band, as in
+   Docs (Word for Mac with its window frontmost); the canvas a step darker */
+:root {
+  --ribbon-frame-bg: #f5f5f5;
+  --canvas: #ececec;
+  --md-ribbon-rule: #cccccc;
+  --md-status-rule: #c1c1c1;
+  /* Word's ribbon ⌄ ink, darker than the glyph grey */
+  --md-caret-ink: #3a3a38;
+  /* status bar zoom: a uniform thin track and a white pill knob */
+  --md-zoom-track: #a8a8a8;
+  --md-zoom-knob: #ffffff;
+  --md-zoom-knob-shadow: 0 0 0 0.5px rgb(0 0 0 / 14%), 0 1px 2px rgb(0 0 0 / 22%);
+}
+
+[data-theme='dark'] {
+  /* the dark theme keeps the shared dark chrome (tokens.css) */
+  --ribbon-frame-bg: #1a1a1a;
+  --canvas: #2b2b2b;
+  --md-ribbon-rule: var(--toolbar-hairline);
+  --md-status-rule: var(--toolbar-hairline);
+  --md-caret-ink: #d6d6d6;
+  --md-zoom-track: #5c5c5c;
+  --md-zoom-knob: #cfcfcf;
+  --md-zoom-knob-shadow: 0 0 0 0.5px rgb(0 0 0 / 40%), 0 1px 2px rgb(0 0 0 / 45%);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']):not([data-theme='dark']) {
+    --ribbon-frame-bg: #1a1a1a;
+    --canvas: #2b2b2b;
+    --md-ribbon-rule: var(--toolbar-hairline);
+    --md-status-rule: var(--toolbar-hairline);
+    --md-caret-ink: #d6d6d6;
+    --md-zoom-track: #5c5c5c;
+    --md-zoom-knob: #cfcfcf;
+    --md-zoom-knob-shadow: 0 0 0 0.5px rgb(0 0 0 / 40%), 0 1px 2px rgb(0 0 0 / 45%);
+  }
+}
 
 .ribbon {
-  border-bottom-color: var(--toolbar-hairline);
+  border-bottom-color: var(--md-ribbon-rule);
   /* toolbar text keeps macOS' native smoothing, as on the Docs ribbon: the
      app-wide grayscale `antialiased` drew captions visibly thinner */
   -webkit-font-smoothing: auto;
 }
 
-/* band 39 -> 119 under the quick-access row, as in Docs */
+/* the flat band: no card, no shadow, the 80px band under the quick-access row */
 .ribbon-body {
   margin: 0 8px 2px;
   border-radius: 0;
@@ -3471,7 +3448,13 @@ div.tiptap-mathematics-render {
   font-family: inherit;
 }
 
-/* ---- quick-access row ---- */
+/* ---- quick-access row (Docs' tab row, left) ----
+ * As tall as Docs' tab row (35.5px), so the band's bottom edge stands at the
+ * same height when the shell switches between a Docs and a Markdown tab. */
+.ribbon-tabs {
+  min-height: 35.5px;
+}
+
 .ribbon-tabs .qa-btn {
   border-radius: 5px;
   font-size: 13px;
@@ -3481,26 +3464,90 @@ div.tiptap-mathematics-render {
   color: var(--toolbar-ink);
 }
 
-/* a command name is a caption: the label grey, not the glyph's darker ink */
-.ribbon-tabs :is(.qa-save-as, .qa-name-with-ai):not(:disabled) {
-  color: var(--toolbar-label);
+.ribbon-tabs .qa-btn:hover:not(:disabled) {
+  background: var(--toolbar-hover);
 }
 
-/* 16px glyphs on the ribbon's 1.15px line (24- and 16-unit canvases) */
+/* the 24-canvas save / undo / redo glyphs on the ribbon's 1.15px line */
 .ribbon-tabs .qa-btn svg[viewBox='0 0 24 24'] {
   stroke-width: 1.725;
 }
 
-.ribbon-tabs .qa-btn svg[viewBox='0 0 16 16'] {
-  stroke-width: 1.15;
+/* Find takes the row's ink like save / undo / redo beside it (the shared
+   glyph rule below would give it the text ink) */
+.ribbon-tabs .qa-btn .fl-icon {
+  display: block;
+  margin: 0 auto;
+  color: inherit;
 }
 
-/* ---- big buttons: the Docs ribbon's two lines ----
- * 3px pad, a 28px glyph plate, 5px, then a two-line caption block of 13px
- * lines: 65px in all. A caption here is always one line, so centred on the
- * band the glyph and its caption stood 6.5px above the band's middle, and
- * above the rules between groups. The button stands 3px lower: its glyph on
- * 66.5, its caption on 92, and the two-row stacks keep to those two lines. */
+/* ---- groups ---- */
+.ribbon-body .ribbon-group-items {
+  gap: 2px;
+}
+
+/* the same flexible cell as on the Docs ribbon: 16px where the band has room,
+   the rule in its middle and as tall as two icon rows (6px in from the band's
+   content edge); the only thing on the row that may shrink */
+.ribbon-body > .rb-sep {
+  flex: 0 1 16px;
+  width: auto;
+  min-width: 13px;
+  margin: 6px 0;
+  background: linear-gradient(var(--toolbar-divider), var(--toolbar-divider)) center / 1px 100%
+    no-repeat;
+}
+
+/* ---- glyphs: Fluent (fl-icon) and our line art (wd-icon) ----
+ * Fluent glyphs are filled, sized inline on the svg; the line art is the
+ * shared WordGlyph (1px line, colours from --wd-ico-*). Both draw in the
+ * near-black text ink, as Word's ribbon does. */
+.ribbon-body :is(.fl-icon, .wd-icon),
+.ribbon-tabs .fl-icon {
+  display: block;
+  flex: none;
+  margin: 0;
+  color: var(--text);
+}
+
+.ribbon-body .fl-icon,
+.ribbon-tabs .fl-icon,
+.status-bar .fl-icon {
+  fill: currentColor;
+  stroke: none;
+}
+
+.ribbon-body .wd-icon {
+  overflow: visible;
+}
+
+/* the format rows' glyphs, letterforms and lists alike, in Docs' one ribbon
+   ink (--toolbar-ink), so the blue markers carry the shape */
+.ribbon-body .rb-icon > .wd-icon {
+  color: var(--toolbar-ink);
+}
+
+/* the line glyphs of the format rows: 16 units drawn at 18px, the optical
+   size of Fluent's 20px artboard beside them, on the same 1px line */
+.ribbon-body .rb-icon > .wd-icon[data-fl-size='16']:not([data-small]) {
+  width: 18px !important;
+  height: 18px !important;
+  stroke-width: 0.89 !important;
+}
+
+/* Docs draws Link only on its big Insert button (32 units); on our format row
+   the same drawing stands at the row's 18px size, its line held at 1px
+   (32 units at 18px = 1.78 units per px) */
+.ribbon-body .rb-icon > .wd-icon[data-fl-size='32'] {
+  width: 18px !important;
+  height: 18px !important;
+  stroke-width: 1.78 !important;
+}
+
+/* ---- big buttons: the 32px glyph plate over two caption lines ----
+ * 3px pad, the 32px plate, 5px, then a two-line caption block of 13px lines.
+ * Every glyph stands on one line and every caption's first line on one
+ * baseline; the button stands 3px under the band's centre, as on Docs. */
 .ribbon-body .rb-big {
   position: relative;
   top: 3px;
@@ -3514,22 +3561,16 @@ div.tiptap-mathematics-render {
   min-height: 26px;
   font-size: 11px;
   line-height: 13px;
+  text-align: center;
   word-break: keep-all;
 }
 
 .ribbon-body .rb-big-icon {
   flex: 0 0 auto;
-  height: 28px;
+  min-height: 32px;
+  padding: 0 4px;
   border-radius: 5px;
   color: var(--toolbar-ink);
-}
-
-/* a big button hovers and presses as on the Docs band: the plate is the
-   glyph row, not the whole button (the AI entries tinted all of it) */
-.ribbon-body .rb-big.ai-entry:hover:not(:disabled),
-.ribbon-body .rb-big.ai-entry.active {
-  background: transparent;
-  color: var(--toolbar-label);
 }
 
 .ribbon-body .rb-big:hover:not(:disabled) .rb-big-icon {
@@ -3541,144 +3582,263 @@ div.tiptap-mathematics-render {
   background: var(--toolbar-pressed);
 }
 
-/* a command glyph on a big button: 22px on the 1.15px line */
-.ribbon-body .rb-big-icon > svg[viewBox='0 0 16 16'] {
-  width: 22px;
-  height: 22px;
-  stroke-width: 0.84;
+.ribbon-body .rb-big:disabled {
+  opacity: 0.4;
 }
 
-/* the chevron of a big button that opens a menu: 8px, beside the glyph on the
-   same plate, in the caption's grey */
-.ribbon-body .rb-big-icon > .rb-caret-svg {
+/* a caption is never narrower than its longest word (Docs' two-line rule) */
+.ribbon:not(.ribbon-compact) .ribbon-body .rb-big > span:not(.rb-big-icon) {
+  min-width: min-content;
+  text-wrap: balance;
+}
+
+/* ---- Word's ⌄: 6 x 4px of ink on a ~1.5px line, darker than the glyph ---- */
+.ribbon-body .rb-caret-svg {
   flex: 0 0 auto;
-  width: 8px;
-  height: 8px;
+  width: 11px;
+  height: 11px;
+  margin: 0;
+  color: var(--md-caret-ink);
+  stroke-width: 3.2;
+}
+
+.ribbon-body .rb-caret-svg path {
+  d: path('M6.94 8.98 12 15.02 17.06 8.98');
+}
+
+.ribbon-body .rb-big-icon > .rb-caret-svg {
   margin-left: 4px;
+}
+
+/* ---- Genspark AI: one split, glyph and ⌄ side by side as one pill ----
+ * Its caption is wider than its glyph, so the caption centres under both;
+ * the glyph button stays one target (display: contents keeps its glyph and
+ * caption inside it for clicks and :hover). */
+.ribbon-body .rb-ai-split {
+  position: relative;
+  top: 3px;
+  display: grid;
+  grid-template-columns: auto auto;
+  grid-template-areas:
+    'glyph caret'
+    'caption caption';
+  justify-content: center;
+  row-gap: 5px;
+  padding: 3px 7px;
+  anchor-name: --md-ai-split;
+  anchor-scope: --md-ai-split;
+}
+
+.ribbon-body .rb-ai-split > .rb-big {
+  display: contents;
+}
+
+/* without a box of its own the button's opacity dims nothing: while the
+   assistant is not ready, dim the glyph and the caption it holds */
+.ribbon-body .rb-ai-split > .rb-big:disabled > * {
+  opacity: 0.4;
+}
+
+.ribbon-body .rb-ai-split > .rb-big > .rb-big-icon {
+  grid-area: glyph;
+  margin: 0;
+  padding: 3px 4px;
+  border-radius: 5px 0 0 5px;
+}
+
+.ribbon-body .rb-ai-split > .rb-big > span:not(.rb-big-icon) {
+  grid-area: caption;
+  justify-self: center;
   color: var(--toolbar-label);
 }
 
-/* The Genspark mark is a solid brand badge, not a line glyph: in the grey
-   glyph ink it read as a disabled control, and at the line glyphs' size it
-   outweighs their ~14px of ink. Full-strength text ink, one size down. */
-.ribbon-body .rb-big.ai-entry .rb-big-icon > svg {
-  width: 18px;
-  height: 18px;
+.ribbon-body .rb-ai-split > .rb-big-split-caret {
+  grid-area: caret;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  padding: 0;
+  border: 0;
+  border-radius: 0 5px 5px 0;
+  background: none;
+  cursor: pointer;
+}
+
+/* The Genspark mark is a solid brand badge, not a line glyph: full-strength
+   text ink, 24px inside the 32px plate */
+.ribbon-body .rb-ai-split .rb-big-icon > svg {
+  width: 24px;
+  height: 24px;
+  margin: 1px 2px;
   color: var(--text);
 }
 
-/* the AI glyph wrapper keeps its 28px width; its height follows the glyph */
-.ribbon-body .rb-big-icon > .ai-feature-icon {
-  height: auto;
-}
-
-/* the AI feature glyphs fill their 24-unit grid edge to edge: 19px sits level
-   with a padded 22px glyph; a 16-unit glyph in the same slot is drawn at 22px */
-.ribbon-body .ai-feature-icon > svg[viewBox='0 0 24 24'] {
-  width: 19px;
-  height: 19px;
-  stroke-width: 1.45;
-}
-
-.ribbon-body .ai-feature-icon > svg[viewBox='0 0 16 16'] {
-  width: 22px;
-  height: 22px;
-  stroke-width: 0.84;
-}
-
-/* ---- icon buttons: 22px plates (a row of the format cluster), 18px glyphs ---- */
-.ribbon-body .ribbon-group-items {
-  gap: 3px;
-}
-
-.ribbon-body .rb-btn {
-  height: 22px;
-  border-radius: 5px;
-  color: var(--toolbar-ink);
-  font-size: 14px;
-  font-weight: 400;
-}
-
-.ribbon-body .rb-btn:hover:not(:disabled) {
+/* one pill: hovering either half washes both, the half under the pointer
+   (or whose menu is open) takes the pressed tint */
+.ribbon-body .rb-ai-split:hover > .rb-big:not(:disabled) .rb-big-icon,
+.ribbon-body .rb-ai-split:hover > .rb-big-split-caret:not(:disabled) {
   background: var(--toolbar-hover);
 }
 
-.ribbon-body .rb-btn:disabled {
-  opacity: 0.35;
+.ribbon-body .rb-ai-split > .rb-big:hover:not(:disabled) .rb-big-icon,
+.ribbon-body .rb-ai-split > .rb-big-split-caret:hover:not(:disabled),
+.ribbon-body .rb-ai-split > .rb-big-split-caret.active {
+  background: var(--toolbar-pressed);
 }
 
-.ribbon-body .rb-btn > svg[viewBox='0 0 16 16'] {
-  width: 18px;
-  height: 18px;
-  stroke-width: 1.02;
+/* the entry opens and closes the AI pane, which shows for itself whether it is
+   open: no pressed plate while it is, only the hover plate */
+.ribbon-body .rb-ai-split > .rb-big.ai-entry.active:not(:hover) .rb-big-icon {
+  background: transparent;
 }
 
-/* a child that pins its own stroke escapes the size-based weight above;
-   deliberately finer interior strokes (fractional values under 1) stay */
+/* while its menu is open the whole pill stays lit, the pane open or not: this
+   comes after the rule above and outweighs it (the extra .ai-entry) */
 .ribbon-body
-  :is(.rb-btn, .rb-small, .rb-big-icon)
-  > svg
-  :is([stroke-width='1'], [stroke-width='1.4'], [stroke-width='1.5']),
-.ribbon-body .ai-feature-icon > svg :is([stroke-width='1'], [stroke-width='1.5']) {
-  stroke-width: inherit;
+  .rb-ai-split:has(> .rb-big-split-caret.active)
+  > .rb-big.ai-entry:not(:disabled)
+  .rb-big-icon {
+  background: var(--toolbar-hover);
 }
 
-/* the bold glyph: 600 beside the 1.15px line glyphs, 700 read as a blot */
-.ribbon-body .rb-btn b {
-  font-weight: 600;
+.ribbon-body .rb-ai-split > .rb-big-split-caret:disabled {
+  opacity: 0.4;
+  cursor: default;
 }
 
-/* The highlight glyph is a swatch of the mark itself (the browser's own
-   Mark / MarkText pair, the same in both themes). Its text drew in pure
-   black beside the grey glyphs: mixed toward the swatch it weighs as much
-   as they do, and it stays legible on the swatch when the button is on. */
-.ribbon-body .rb-btn mark {
-  color: color-mix(in srgb, marktext 62%, mark);
+/* the ⌄ menu: the one-click AI actions in their brand glyphs, below the band
+   and above the page (fixed + anchored, so the band's scroll clip cannot cut it) */
+.md-ai-menu {
+  position: fixed;
+  position-anchor: --md-ai-split;
+  top: calc(anchor(bottom) + 4px);
+  left: anchor(left);
+  position-try-fallbacks: flip-inline;
+  position-visibility: anchors-visible;
+  z-index: 60;
+  min-width: 200px;
+  padding: 4px;
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  box-shadow: var(--md-pop-shadow);
 }
 
-/* a toggled-on control is filled with the app accent, glyph in white */
-.ribbon-body .rb-btn.active,
-.ribbon-body .rb-btn.active:hover:not(:disabled) {
-  background: var(--accent);
-  color: var(--md-on-accent);
-}
-
-/* ---- the format cluster: a Home tab's two icon rows ----
- * Two 22px rows on the glyph line and the caption line (66.5 and 92, 25.5px
- * apart), as the font group of the Docs, Sheets and Slides Home tabs: the
- * second row of glyphs runs level with the big buttons' captions. The 47.5px
- * stack is centred on the band; half a pixel over it sets the rows on whole
- * device pixels. The block-style field takes what the list buttons leave of
- * the top row, so both rows end together. */
-.ribbon-body .rb-rows {
+.md-ai-menu-item {
   display: flex;
-  flex-direction: column;
-  justify-content: center;
-  gap: 3.5px;
-  padding-top: 0.5px;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 12px;
+  border: none;
+  border-radius: 4px;
+  background: none;
+  font: inherit;
+  font-size: 13px;
+  color: var(--text);
+  text-align: start;
+  white-space: nowrap;
+  cursor: pointer;
 }
 
-.ribbon-body .rb-row {
+.md-ai-menu-item > svg {
+  flex-shrink: 0;
+  width: 16px;
+  height: 16px;
+  color: var(--color-brand-secondary);
+}
+
+.md-ai-menu-item:hover:not(:disabled) {
+  background: var(--hover);
+}
+
+.md-ai-menu-item:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+/* ---- the format rows: Word's Font / Paragraph block ----
+ * Two 22px rows 9px apart (~31px centre to centre), 24 x 22 plates, the
+ * block-style field as wide as Word's font-name field. */
+.ribbon:not(.ribbon-compact) .ribbon-body .rb-font-group {
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: center;
+  gap: 9px;
+}
+
+.ribbon-body .rb-font-group > .rb-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 3px;
 }
 
-.ribbon-body .rb-row > .rb-style.gs-dd {
-  flex: 1 1 0;
-  min-width: 84px;
+.ribbon-body .rb-icon {
+  min-width: 24px;
+  height: 22px;
+  padding: 0 3px;
+  border-radius: 5px;
+  color: var(--toolbar-ink);
 }
 
-.ribbon-body .rb-row .rb-style .gs-dd-btn {
+.ribbon-body .rb-icon:hover:not(:disabled) {
+  background: var(--toolbar-hover);
+}
+
+/* a toggled-on control sits on Word's grey pressed plate; the glyph keeps its
+   own ink and colours */
+.ribbon-body .rb-icon.active,
+.ribbon-body .rb-icon.active:hover:not(:disabled) {
+  background: var(--toolbar-pressed);
+  color: var(--toolbar-ink);
+}
+
+.ribbon-body .rb-icon:disabled {
+  opacity: 0.35;
+}
+
+.ribbon-body .rb-icon > :is(.fl-icon, .wd-icon) {
+  margin: 0 auto;
+}
+
+/* the block-style field: Word's font-name field, one flat white rounded box
+   with a hairline border, as tall as its row */
+.ribbon-body .rb-row > .rb-style.gs-dd {
+  flex: 1 1 0;
+  min-width: 112px;
+}
+
+.ribbon-body .rb-style .gs-dd-btn {
   width: 100%;
+  height: 22px;
+  padding: 0 4px 0 6px;
+  border-color: var(--toolbar-field-border);
+  border-radius: 5px;
+  box-shadow: none;
+  color: var(--text);
+  font-size: 12px;
+}
+
+.ribbon-body .rb-style .gs-dd-caret {
+  color: var(--md-caret-ink);
+}
+
+.ribbon-body .rb-style .gs-dd-caret svg {
+  width: 11px;
+  height: 11px;
+}
+
+.ribbon-body .rb-style .gs-dd-caret path {
+  stroke-width: 3.2;
+  d: path('M6.94 8.98 12 15.02 17.06 8.98');
 }
 
 /* ---- small captioned buttons, stacked ----
- * The Docs ribbon's secondary form: a 16px glyph, 5px, an 11px caption.
- * Three to a column are 20px rows with no gap (lines 59, 79, 99). A pair is
- * two 22px rows on the big buttons' own lines (glyph 66.5, caption 92), laid
- * out as the format cluster's rows are. */
+ * Docs' secondary form: a 16px glyph, 5px, an 11px caption. Three to a column
+ * are 20px rows with no gap; a pair is two 22px rows 9px apart on the format
+ * rows' lines. */
 .ribbon-body .rb-col {
   display: flex;
   flex-direction: column;
@@ -3686,9 +3846,8 @@ div.tiptap-mathematics-render {
   gap: 0;
 }
 
-.ribbon-body .rb-col.rb-pair {
-  gap: 3.5px;
-  padding-top: 0.5px;
+.ribbon:not(.ribbon-compact) .ribbon-body .rb-col.rb-pair {
+  gap: 9px;
 }
 
 .ribbon-body .rb-small {
@@ -3712,12 +3871,17 @@ div.tiptap-mathematics-render {
   height: 22px;
 }
 
-.ribbon-body .rb-small > svg[viewBox='0 0 16 16'] {
-  flex: 0 0 auto;
+.ribbon-body .rb-small > :is(.fl-icon, .wd-icon) {
   width: 16px;
   height: 16px;
-  color: var(--toolbar-ink);
-  stroke-width: 1.15;
+}
+
+/* a 32-unit Docs glyph in a stack (Spelling) draws at 16px on the same 1px
+   line (32 units at 16px = 2 units per px), as Docs' collapsed stacks do */
+.ribbon-body .rb-small > .wd-icon[data-fl-size='32'] {
+  width: 16px !important;
+  height: 16px !important;
+  stroke-width: 2 !important;
 }
 
 .ribbon-body .rb-small:hover:not(:disabled) {
@@ -3725,48 +3889,14 @@ div.tiptap-mathematics-render {
 }
 
 /* on: a pane that is showing, a switch that is set */
-.ribbon-body .rb-small.active {
+.ribbon-body .rb-small.active,
+.ribbon-body .rb-small.active:hover:not(:disabled) {
   background: var(--toolbar-pressed);
 }
 
 .ribbon-body .rb-small:disabled {
   opacity: 0.35;
   cursor: default;
-}
-
-/* ---- the block-style field: one flat rounded field, hairline border ---- */
-.ribbon-body .rb-style .gs-dd-btn {
-  height: 22px;
-  border-color: var(--toolbar-field-border);
-  border-radius: 5px;
-  box-shadow: none;
-  color: var(--text);
-  font-size: 12px;
-}
-
-/* dropdown chevron: 8px on a 1px line */
-.ribbon-body .rb-style .gs-dd-caret svg {
-  width: 8px;
-  height: 8px;
-}
-
-.ribbon-body .rb-style .gs-dd-caret path {
-  stroke-width: 3;
-}
-
-/* ---- groups stand apart by space ----
- * The same flexible cell as on the Docs ribbon: 24px ink to ink (a 16px cell
- * plus the 4px each group pads) where the band has room, never under 16px,
- * with the rule in the middle of the cell and as tall as two icon rows
- * (6px in from the band's content edge). The cells are the only thing on the
- * row that may shrink, so a band short of room gives up spacing first. */
-.ribbon-body > .rb-sep {
-  flex: 0 1 16px;
-  width: auto;
-  min-width: 8px;
-  margin: 6px 0;
-  background: linear-gradient(var(--toolbar-divider), var(--toolbar-divider)) center / 1px 100%
-    no-repeat;
 }
 
 /* ---- no scrollbar under the band: edge arrows instead ----
@@ -3789,19 +3919,18 @@ div.tiptap-mathematics-render {
 }
 
 /* ---- a band short of room (components/ribbon-fit.ts) ----
- * The ladder of the Docs and Sheets ribbons, one class on the band per step,
- * each set only while the band would otherwise scroll: spacing gives first,
- * then the small captions, then the big ones, and only then the band scrolls
- * under its edge arrows. Only horizontal values change, so the band keeps its height and
- * every row line stays where it is. */
+ * Spacing gives first, one class on the band per step; then the groups take
+ * the shared Office steps (@genoffice/ui ribbon-group.css). Only horizontal
+ * values change here, so the band keeps its height and every row line. */
 
 /* step 1, tight: the band's inset, the big buttons' side padding, the gaps in
-   a group and the icon plates (28 -> 24px around the same 18px glyph) */
+   a group and the row gaps */
 .ribbon-body.ribbon-tight {
   padding-inline: 6px;
 }
 
-.ribbon-body.ribbon-tight .rb-big {
+.ribbon-body.ribbon-tight .rb-big,
+.ribbon-body.ribbon-tight .rb-ai-split {
   padding-inline: 5px;
 }
 
@@ -3809,45 +3938,72 @@ div.tiptap-mathematics-render {
   gap: 2px;
 }
 
-.ribbon-body.ribbon-tight .rb-btn {
-  min-width: 24px;
-  padding-inline: 3px;
+.ribbon-body.ribbon-tight .rb-font-group > .rb-row {
+  gap: 2px;
 }
 
-/* step 2, small-bare: the small buttons stand as their glyphs alone. Their
-   captions stay in the DOM and the accessibility tree, and data-tip still
-   names each on hover. */
-.ribbon-body.ribbon-small-bare .rb-small {
-  position: relative;
-  padding-inline: 5px;
+.ribbon-body.ribbon-tight > .rb-sep {
+  min-width: 8px;
 }
 
-.ribbon-body.ribbon-small-bare .rb-small > .rb-small-label {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  margin: -1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
-
-/* step 3, snug: the cells between groups squeeze to 10px ink to ink, the last
-   room spacing can give before a big caption goes. (Before the captionless
-   rules: same weight, they win.) */
+/* step 2, snug: the cells between groups squeeze to 10px ink to ink, the last
+   room spacing can give before a group has to shrink. */
 .ribbon-body.ribbon-snug > .rb-sep {
   min-width: 2px;
 }
 
-/* step 4, captionless: every big button stands as its glyph plate alone, on
-   the icon row's line (the button is centred on the band, so the plate is).
-   The caption stays in the DOM and the accessibility tree, and data-tip still
-   names the button on hover. */
-.ribbon-body.ribbon-captionless .rb-big {
-  top: 0;
+/* a group on its icons step: the small buttons stand as their glyphs alone */
+.ribbon-body .ribbon-group[data-fit='icons'] .rb-small {
+  position: relative;
+  padding-inline: 5px;
 }
 
-.ribbon-body.ribbon-captionless .rb-big > span:not(.rb-big-icon) {
+/* ---- compact density (⌥⌘K / Ctrl+Alt+K), as on the Docs ribbon ----
+ * Its own one-row layout on the 45px band, not a scaled-down band: big
+ * buttons stand as 22px glyphs on 24px plates with no caption, the format
+ * rows lie side by side, the stacks go icon-only in a row. Every command
+ * stays; the band scrolls sideways when the window is short of room. */
+.ribbon-compact .ribbon-body {
+  height: 45px;
+  padding-top: 5px;
+  padding-bottom: 1px;
+}
+
+.ribbon-compact .ribbon-group {
+  padding: 0 3px;
+}
+
+.ribbon-compact .ribbon-body .rb-big,
+.ribbon-compact .ribbon-body .rb-ai-split {
+  top: 0;
+  gap: 0;
+  padding: 2px 5px;
+}
+
+.ribbon-compact .ribbon-body .rb-big-icon {
+  min-height: 24px;
+  padding: 1px 3px;
+}
+
+.ribbon-compact .ribbon-body .rb-big-icon > :is(.fl-icon, .wd-icon)[data-fl-size='32'] {
+  width: 22px !important;
+  height: 22px !important;
+  stroke-width: 1.45 !important;
+}
+
+.ribbon-compact .ribbon-body .rb-ai-split {
+  grid-template-areas: 'glyph caret';
+  row-gap: 0;
+}
+
+.ribbon-compact .ribbon-body .rb-ai-split .rb-big-icon > svg {
+  width: 20px;
+  height: 20px;
+  margin: 1px;
+}
+
+.ribbon-compact .ribbon-body .rb-big > span:not(.rb-big-icon),
+.ribbon-compact .ribbon-body .rb-small > .rb-small-label {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -3860,20 +4016,159 @@ div.tiptap-mathematics-render {
   border: 0;
 }
 
-/* the Genspark mark is narrower than the 28px slot of the glyphs beside it;
-   under a caption that never showed, bare it left a narrower plate */
-.ribbon-body.ribbon-captionless .rb-big.ai-entry .rb-big-icon > svg {
-  margin-inline: 5px;
+.ribbon-compact .ribbon-body .rb-font-group {
+  flex-direction: row;
+  align-items: center;
+  gap: 3px;
 }
 
-/* Bare plates stand closer together: the room the captions freed no longer
-   flows into the cells between groups. The cell is the rule alone, drawn half
-   a pixel into each neighbour: 8px ink to ink with the groups' own padding.
-   What room is left stands after the last group. */
-.ribbon-body.ribbon-captionless > .rb-sep {
-  flex: 0 0 1px;
-  min-width: 1px;
-  margin-inline: -0.5px;
+.ribbon-compact .ribbon-body .rb-col {
+  flex-direction: row;
+  align-items: center;
+  gap: 2px;
+}
+
+.ribbon-compact .ribbon-body .rb-small {
+  position: relative;
+  height: 24px;
+  padding: 0 4px;
+}
+
+.ribbon-compact .ribbon-body > .rb-sep {
+  margin: 4px 0;
+}
+
+/* ---- status bar: Word for Mac's metrics, as on Docs ----
+ * A 27px bar under a 1px hairline (28px box) on the same near-white band,
+ * 12px text, 25px side insets and ~22px between readouts; thin - / + either
+ * side of a 100px, 4px-thick uniform track with a white 18 x 14 pill knob. */
+.status-bar {
+  height: 28px;
+  padding: 0 23px 0 25px;
+  font-size: 12px;
+  color: var(--text-secondary);
+  background: var(--ribbon-frame-bg);
+  border-top-color: var(--md-status-rule);
+}
+
+.status-item {
+  margin-right: 22px;
+}
+
+.status-right {
+  gap: 0;
+}
+
+.status-save {
+  margin-right: 16px;
+}
+
+.zoom-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 22px;
+  padding: 0;
+  border-radius: 4px;
+  color: var(--text-secondary);
+}
+
+.zoom-btn:hover:not(:disabled) {
+  background: var(--toolbar-hover);
+}
+
+.zoom-slider {
+  appearance: none;
+  width: 100px;
+  height: 22px;
+  margin: 0 2px;
+  padding: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+.zoom-slider:focus {
+  outline: none;
+}
+
+.zoom-slider::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--md-zoom-track);
+}
+
+.zoom-slider::-webkit-slider-thumb {
+  appearance: none;
+  width: 18px;
+  height: 14px;
+  margin-top: -5px;
+  border-radius: 7px;
+  background: var(--md-zoom-knob);
+  box-shadow: var(--md-zoom-knob-shadow);
+}
+
+.zoom-slider:focus-visible::-webkit-slider-thumb {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.zoom-value {
+  min-width: 38px;
+  margin-left: 6px;
+  text-align: center;
+}
+
+/* ---- ribbon menus (Document theme, Paper size): Docs' menu ----
+ * Docs' drop-down frame (6px corners, the strong hairline, 4px inset) and
+ * rows (13px text on 4px plates, the --hover tint), the current item marked
+ * by Docs' check in a leading 28px slot, as in Docs' font name and size
+ * menus, not by a brand-coloured label. */
+.md-theme-menu {
+  padding: 4px;
+  border-color: var(--border-strong);
+  border-radius: 6px;
+  box-shadow: var(--md-pop-shadow);
+}
+
+.md-theme-item,
+.md-theme-action {
+  position: relative;
+  justify-content: flex-start;
+  padding: 6px 16px 6px 28px;
+  border-radius: 4px;
+}
+
+.md-theme-item:hover,
+.md-theme-action:hover {
+  background: var(--hover);
+}
+
+.md-theme-item.on {
+  color: var(--text);
+  font-weight: 400;
+}
+
+.md-theme-check {
+  position: absolute;
+  left: 8px;
+  top: 50%;
+  display: flex;
+  translate: 0 -50%;
+  color: var(--text);
+}
+
+.md-theme-section {
+  padding: 8px 16px 3px 28px;
+}
+
+/* ---- dialogs: no dimming behind them (Word for Mac, as on Docs) ----
+ * The page stays as it is behind a dialog; the backdrop only catches clicks
+ * and the dialog's shadow and hairline lift it. */
+.image-host-backdrop,
+.redact-dialog {
+  background: transparent;
+  backdrop-filter: none;
 }
 
 /* ---- AI pane edges, as on the Docs and Sheets chrome ----
@@ -3886,4 +4181,46 @@ div.tiptap-mathematics-render {
 
 .copilot .ai-panel-header {
   border-bottom-color: var(--toolbar-hairline);
+}
+
+/* ---- the Genspark entry holds still across editors ----
+ * It leads the band in every editor, so switching tabs must not move it: a
+ * tight band keeps the entry's own inset, and compact density draws the mark
+ * at 20px on the same spot everywhere. Change these numbers in all six. */
+.ribbon:not(.ribbon-compact) .ribbon-body.ribbon-tight {
+  padding-inline-start: 12px;
+}
+
+.ribbon:not(.ribbon-compact) .ribbon-body.ribbon-tight .rb-ai-split {
+  padding-inline: 7px;
+}
+
+/* the other editors' bottom inset, so the compact row centres on one line */
+.ribbon-compact .ribbon-body {
+  padding-bottom: 6px;
+}
+
+.ribbon-compact .ribbon-body .rb-split-wrap.rb-ai-split {
+  top: 0;
+  row-gap: 0;
+  padding: 2px 5px;
+}
+
+.ribbon-compact .ribbon-body .rb-ai-split > .rb-big.ai-entry > .rb-big-icon {
+  min-height: 24px;
+  margin: 0;
+  padding: 1px 3px;
+}
+
+.ribbon-compact .ribbon-body .rb-ai-split > .rb-big.ai-entry > .rb-big-icon > svg {
+  width: 20px;
+  height: 20px;
+  margin: 0 2px;
+}
+
+.ribbon-compact .ribbon-body .rb-ai-split.rb-big-split > .rb-big-split-caret {
+  align-self: stretch;
+  height: auto;
+  margin: 0;
+  padding: 0;
 }

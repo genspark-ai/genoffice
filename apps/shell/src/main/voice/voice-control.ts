@@ -37,6 +37,7 @@ import type { OpenDocumentTab } from '../../shared/tabs-api'
 import {
   VOICE_CHANNELS,
   VOICE_SAMPLE_RATE,
+  type VoiceConfirm,
   type VoiceEvent,
   type VoiceFile,
   type VoiceFileRejection,
@@ -52,6 +53,7 @@ import {
   appDialog,
   raisedButtons,
   dialogOpen,
+  onlyRenames,
   appMenu,
   clickAt,
   dragAt,
@@ -59,6 +61,7 @@ import {
   heldKeys,
   moveWindow,
   frontApp,
+  bringForward,
   dialogTarget,
   describeText,
   describeTree,
@@ -67,8 +70,13 @@ import {
   focusedButton,
   keyCombo,
   labelAt,
+  isSecureField,
   labelOf,
+  secureAt,
+  secureFocused,
+  shortcutClear,
   lastApp,
+  lastTree,
   lastWindowBounds,
   inView,
   listed,
@@ -79,11 +87,13 @@ import {
   pointElement,
   pressElement,
   pressKeys,
+  pressKeysIn,
   setElement,
   readText,
   readTree,
   TEXT_PAGE,
   requestAccessibility,
+  accessibilityAllowed,
   screenAllowedNow,
   scrollWindow,
   setSlowPace,
@@ -93,6 +103,11 @@ import {
 } from './voice-desktop'
 import {
   createYesGate,
+  keyKinds,
+  keyNames,
+  riskKinds,
+  spokenConsent,
+  type ConsentTarget,
   enterIsSafe,
   isKeypad,
   isTerminal,
@@ -102,7 +117,12 @@ import {
   riskyKeys,
   isSpokenYes,
   appOnTop,
+  typesText,
+  isBrowser,
+  isFinder,
+  windowOnTop,
   computerLine,
+  missingPermissions,
 } from './voice-guard'
 import { createTakeover, STOPPED } from './voice-takeover'
 import {
@@ -114,7 +134,24 @@ import {
 } from './voice-yield'
 import { shellWindowBackground } from '../window-background'
 import { describeNewFiles, newFiles, type NewFile } from './voice-new-files'
+import { panelEnd, panelOutcomeAsk, type PanelEnd } from './voice-panel'
+import { deskShortcut, type QuickCommand } from './strings-voice-quick'
+import {
+  again,
+  browserOnly,
+  changesIn,
+  deskKeys,
+  isHistoryItem,
+  quickCommand,
+  redoFollowsUndo,
+  repeats,
+  undoIsOneStep,
+  type QuickDone,
+} from './voice-quick'
+import { createStopJudge } from './voice-stop'
+import { createConfirmer, type Confirmed } from './voice-confirm'
 import { VIEW_KINDS, viewTools, type ViewFront } from './voice-view'
+import { closeTools } from './voice-close'
 import { askTab } from '../control-handlers'
 import { dataUrl, describeFile, IMAGE_MIME, isImage, MAX_FILES, savePasted } from './voice-files'
 import {
@@ -129,12 +166,12 @@ import {
 } from '../../shared/voice-shell-api'
 import { resolveNamingProvider } from '../ai-naming-provider'
 import type { McpToolDefinition } from '../mcp/mcp-server'
-import { ASR_PROMPT, isStop, joined } from './strings-voice'
+import { asrPrompt, isStop, isWait, joined } from './strings-voice'
 import {
+  EndsCommand,
   previewAddresses,
   runVoiceCommand,
   withDefaultSheet,
-  replyLanguage,
   type ChatMessage,
   type ChatRequest,
   type VoiceContext,
@@ -144,6 +181,7 @@ import {
 } from './voice-agent'
 import {
   appendVoiceLog,
+  loggedCall,
   speechLogEntry,
   type VoiceLogAction,
   type VoiceLogEntry,
@@ -190,6 +228,11 @@ export interface VoiceControlDeps {
   /** the tab in front, whatever its kind */
   activeTab: () => { id: string; kind: string; title: string } | null
   showTab: (id: string) => void
+  /** GenOffice's own home page, with every open document left as it is */
+  showHome: () => void
+  /** closes tabs one after another, each through the save prompt its close button would raise */
+  closeTabs: (ids: string[]) => Promise<void>
+  reopenClosed: () => boolean
   /** raises the GenOffice window over whatever application is in front */
   showWindow: () => void
   /** opens a blank file of a kind that has no MCP session, in a new tab in front */
@@ -253,12 +296,25 @@ let runningText = ''
 let attached: VoiceFile[] = []
 /** what the command in flight took along */
 let runningFiles: VoiceFile[] = []
+let commandSerial = 0
+/** closes waiting behind a save prompt, each with the command that raised it */
+const closeAsks = new Set<{ serial: number }>()
 /** paths of those a panel or the document took, or the model was shown */
 let usedFiles = new Set<string>()
 /** reads of files in flight: a command sent right behind them waits for them */
 let reading = 0
 let attaching: Promise<unknown> = Promise.resolve()
 const yesGate = createYesGate(getUiLang)
+const confirmer = createConfirmer({
+  show(card) {
+    // the question is no use in a window that is hidden or minimized
+    if (win && !win.isDestroyed() && !win.isVisible()) win.showInactive()
+    emit({ type: 'confirm', ...card })
+  },
+  hide: (id) => emit({ type: 'confirmed', id }),
+  agrees: (said, target) => spokenConsent(said, target, getUiLang()),
+  now: Date.now,
+})
 /** the command in flight has called a tool: from here it is finished, not restarted */
 let acted = false
 /** said while a command was already acting: its next round hears it, or the command after it */
@@ -266,6 +322,17 @@ let said: string[] = []
 
 function emit(event: VoiceEvent): void {
   if (win && !win.isDestroyed()) win.webContents.send(VOICE_CHANNELS.event, event)
+}
+
+function windowOpen(): boolean {
+  return Boolean(win && !win.isDestroyed())
+}
+
+function tellShellWindowOpen(): void {
+  const parent = deps?.parentWindow()
+  if (parent && !parent.isDestroyed()) {
+    parent.webContents.send(VOICE_SHELL_CHANNELS.windowOpenChanged, windowOpen())
+  }
 }
 
 function emitFiles(): void {
@@ -297,17 +364,18 @@ let waiting = 0
 let heardLast: { text: string; at: number } | null = null
 const SPLIT_MS = 5000
 
-/** A stop, by itself or as the rest of what was heard a moment ago, whatever became of that first half. */
-const stopsNow = (text: string): boolean =>
-  isStop(text) ||
-  (heardLast !== null &&
-    Date.now() - heardLast.at < SPLIT_MS &&
-    isStop(joined([heardLast.text, text])))
+/** The stop in this, by itself or as the rest of what was heard a moment ago, whatever became of that first half. */
+function stopIn(text: string): string | null {
+  if (isStop(text)) return text
+  if (!heardLast || Date.now() - heardLast.at >= SPLIT_MS) return null
+  const whole = joined([heardLast.text, text])
+  return isStop(whole) ? whole : null
+}
 
 /** Waits out the reads in flight, which a stop word does not; true when a stop came meanwhile. */
 async function stoppedWhileReading(text: string): Promise<boolean> {
   const at = stops
-  const stop = stopsNow(text)
+  const stop = stopIn(text) !== null
   waiting += 1
   try {
     while (reading && !stop) await attaching
@@ -644,12 +712,30 @@ async function captureDisplay(): Promise<string | null> {
   return `data:image/jpeg;base64,${source.thumbnail.toJPEG(75).toString('base64')}`
 }
 
-/** What the other application shows once an action has had a moment to take effect. */
+const SETTLE_MS = 900
+const SETTLE_STEP_MS = 150
+
+/**
+ * What the other application shows once an action has had a moment to take effect: sooner when the
+ * window has changed and reads the same twice, the full wait when nothing has shown yet.
+ */
 async function windowAfter(): Promise<string> {
-  await new Promise((resolve) => setTimeout(resolve, 900))
+  const until = Date.now() + SETTLE_MS
   const app = lastApp()?.app
+  const before = lastTree()
+  const was = before ? describeTree(before) : null
+  const read = async (): Promise<string> =>
+    describeTree(await readTree({ ...(app ? { app } : {}), ownPid: process.pid }))
+  let seen: string | null = null
+  while (was !== null && Date.now() + SETTLE_STEP_MS < until && !running?.signal.aborted) {
+    await pause(SETTLE_STEP_MS)
+    const now = await read().catch(() => null)
+    if (now !== null && now !== was && now === seen) return now
+    seen = now
+  }
+  await pause(Math.max(0, until - Date.now()))
   try {
-    return describeTree(await readTree({ ...(app ? { app } : {}), ownPid: process.pid }))
+    return await read()
   } catch (error) {
     return `Done. The window could not be read again: ${error instanceof Error ? error.message : String(error)}`
   }
@@ -686,14 +772,18 @@ function inVoiceWindow(kind: 'key' | 'mouse'): boolean {
 }
 
 const takeover = createTakeover(
-  () => running?.abort(),
+  () => {
+    giveBackStopped()
+    pending = null
+    stopRunning()
+  },
   () => watchInput((kind) => yielding.input(inVoiceWindow(kind))),
 )
 
 function awaitingYes(): string {
   const action = yesGate.waiting()
   return action
-    ? `\nYou asked the user whether to go ahead with this, and it is still waiting: ${action}. When this command is a yes, make that same call again now; it will go through.`
+    ? `\nThe user was asked whether to go ahead with this and has not answered yet: ${action}. When this command is a yes to it, make that same call again now; it will go through.`
     : ''
 }
 
@@ -846,21 +936,136 @@ const ESCAPE_KEY = /(^|\+)(esc|escape)$/i
 const spacePresses = async (keys: string, pid: number): Promise<boolean> =>
   keys === 'space' && pid !== process.pid && riskyDialogButton(await focusedButton(pid))
 
+/** A key that types or pastes, with the keyboard in a password field: the password spelled out key by key. */
+const typesPassword = async (keys: string, pid: number): Promise<boolean> =>
+  typesText(keys) && pid !== process.pid && (await secureFocused(pid))
+
+const PASSWORD = 'Typing into a password field'
+/** one yes is for the password and the Enter after it, so the question has to name both */
+const passwordAsk = (enter: boolean): string =>
+  enter ? `${PASSWORD} and pressing Enter after it, which may sign in,` : PASSWORD
+
 /** What another application calls the thing at a point; our own windows are not walked, which would turn accessibility on in every page. */
 const nameAt = async (under: DeskApp | null, at: { x: number; y: number }): Promise<string> =>
   under && under.pid !== process.pid ? labelAt(under.pid, at.x, at.y) : ''
 
 /** a stop by voice or button: the abort ends the model's turn, the halt ends the action it is in the middle of */
 function stopRunning(): void {
+  stopJudge.drop()
   if (!running) return
   takeover.halt()
   running.abort()
 }
 
-function needsYes(action: string, what: string): void {
-  if (yesGate.allows(action, runningText)) return
+/** a later command carries the user's answer to a save prompt; the command that raised it has none */
+function closePromptIsUsers(): void {
+  if (![...closeAsks].some((ask) => ask.serial === commandSerial)) return
   throw new Error(
-    `${what} waits for the user's yes: ask in one sentence whether to go ahead, and make this same call only after they say yes.`,
+    'Not done, and nothing was pressed. Whether to save the unsaved changes is for the user to say: ask in one sentence, and answer the dialog only in their next command.',
+  )
+}
+
+const closeHost = (): Parameters<typeof closeTools>[0] => ({
+  documents: () => deps!.documents(),
+  closeTab: (id) => deps!.closeTabs([id]),
+  reopenClosed: () => deps!.reopenClosed(),
+  front: async () => {
+    const top = await topSurface()
+    if (top?.kind === 'native') return 'dialog'
+    return !top || top.window === deps!.parentWindow() ? 'main' : 'window'
+  },
+  seesDialogs: desktopAvailable(),
+  asking: () => {
+    const ask = { serial: commandSerial }
+    closeAsks.add(ask)
+    return () => void closeAsks.delete(ask)
+  },
+  waiting: () => closeAsks.size > 0,
+})
+
+const NOT_DONE = 'Not done, and nothing was typed or pressed by this call.'
+
+const TAKES_KEYS = new Set<VoiceConfirm['kind']>(['keys', 'enter', 'password', 'passwordEnter'])
+
+/**
+ * An answer given in the voice window, by its button or typed, takes the keyboard there:
+ * it goes back to where it was. False when it could not be put back.
+ */
+async function handBack(before: {
+  focused: BrowserWindow | null
+  front: DeskApp | null
+}): Promise<boolean> {
+  if (!win || win.isDestroyed() || !win.isFocused() || before.focused === win) return true
+  const own = !before.front || before.front.pid === process.pid
+  // a dialog of the system's is no window of ours: it hangs on the main one, and comes forward with it
+  const ours = before.focused ?? (own ? (deps?.parentWindow() ?? null) : null)
+  if (ours && !ours.isDestroyed()) ours.focus()
+  else if (before.front && !own) await bringForward(before.front).catch(() => undefined)
+  await pause(200)
+  if (win.isDestroyed() || win.isFocused()) return win.isDestroyed()
+  return own || (await frontApp().catch(() => null))?.pid === before.front?.pid
+}
+
+/**
+ * Puts the action to the user and waits for the answer: a card in the voice window, answered by
+ * its buttons or by voice. Returns on a yes, so the call goes on with the very action that was asked about.
+ * `names`: what the thing is called in an answer, when that is more than the label the card shows.
+ */
+async function needsYes(
+  action: string,
+  what: string,
+  card: Omit<VoiceConfirm, 'id'>,
+  names: string[] = [card.label],
+): Promise<void> {
+  if (yesGate.allows(action, runningText)) return
+  const signal = running?.signal
+  if (!signal || !windowOpen()) {
+    throw new Error(
+      `${NOT_DONE} ${what} waits for the user's yes: ask in one sentence whether to go ahead, and make this same call only after they say yes.`,
+    )
+  }
+  const called = names.filter(Boolean)
+  const target: ConsentTarget =
+    card.kind === 'keys'
+      ? { names: keyNames(card.label), kinds: keyKinds(card.label) }
+      : card.kind === 'enter'
+        ? { names: keyNames('enter'), kinds: [] }
+        : { names: called, kinds: [...new Set(called.flatMap((name) => riskKinds(name)))] }
+  const began = Date.now()
+  const shown = { ...card, app: card.app || app.getName() }
+  const ask = [shown.kind, shown.app, shown.label].filter(Boolean).join(' ')
+  const before = {
+    focused: BrowserWindow.getFocusedWindow(),
+    front: await frontApp().catch(() => null),
+  }
+  let confirmed: Confirmed
+  try {
+    confirmed = await confirmer.ask(target, shown, signal)
+  } catch (error) {
+    logVoice({ kind: 'confirm', ask, answer: 'stopped', ms: Date.now() - began })
+    throw error
+  } finally {
+    // the card was the question: once it is over, no yes said later is an answer to it
+    yesGate.drop()
+  }
+  const { answer } = confirmed
+  logVoice({ kind: 'confirm', ask, ...confirmed, ms: Date.now() - began })
+  const back = await handBack(before)
+  if (answer === 'yes') {
+    if (back || !TAKES_KEYS.has(card.kind)) return
+    throw new Error(
+      `${NOT_DONE} The user said yes in the voice window, which has the keyboard now, and the window this was for could not be brought back: tell the user to click that window and say it again.`,
+    )
+  }
+  if (answer === 'other') {
+    throw new Error(
+      `${NOT_DONE} The user was asked whether to go ahead and said something else instead, which follows these results: go by that.`,
+    )
+  }
+  throw new EndsCommand(
+    answer === 'no'
+      ? `${NOT_DONE} The user was asked whether to go ahead and chose not to.`
+      : `${NOT_DONE} The user was asked whether to go ahead and has not answered.`,
   )
 }
 
@@ -1006,13 +1211,14 @@ function outsideTools(): VoiceTool[] {
               try {
                 if (args.whole === true) {
                   const page = Math.max(1, Math.floor(Number(args.page) || 1))
-                  return describeText(
+                  const text = describeText(
                     await readText({
                       ...(app ? { app } : {}),
                       ownPid: process.pid,
                       offset: (page - 1) * TEXT_PAGE,
                     }),
                   )
+                  return `${text}\n(Text only: its buttons and fields are not listed here. To press or fill something in this window, read it again without whole.)`
                 }
                 const tree = await readTree({
                   ...(app ? { app } : {}),
@@ -1080,7 +1286,11 @@ function outsideTools(): VoiceTool[] {
                   !isKeypad(tree) &&
                   (riskyControl(label) || (await overwritesThere(label, tree.pid)))
                 ) {
-                  needsYes(`press ${tree.app} ${label}`, `Pressing "${label}"`)
+                  await needsYes(`press ${tree.app} ${label}`, `Pressing "${label}"`, {
+                    kind: 'press',
+                    label,
+                    app: tree.app,
+                  })
                 }
                 if (way !== 'hover') actedOutsideAt ||= Date.now()
                 pointAt(element.bounds)
@@ -1099,7 +1309,11 @@ function outsideTools(): VoiceTool[] {
                   !isKeypad(tree) &&
                   (riskyControl(label) || (await overwritesThere(label, tree.pid)))
                 ) {
-                  needsYes(`press ${tree.app} ${label}`, `Pressing "${label}"`)
+                  await needsYes(`press ${tree.app} ${label}`, `Pressing "${label}"`, {
+                    kind: 'press',
+                    label,
+                    app: tree.app,
+                  })
                 }
               }
               for (const [index, id] of ids.entries()) {
@@ -1133,9 +1347,10 @@ function outsideTools(): VoiceTool[] {
                 const label = labelOf(onto.element)
                 // dropped on a bin or a send button, a drag deletes or sends
                 if (riskyControl(label)) {
-                  needsYes(
+                  await needsYes(
                     `drag ${tree.app} ${labelOf(element)} ${label}`,
                     `Dropping it on "${label}"`,
+                    { kind: 'drop', label, app: tree.app },
                   )
                 }
               } else if (!Number(args.dx) && !Number(args.dy)) {
@@ -1196,11 +1411,26 @@ function outsideTools(): VoiceTool[] {
               const text = String(args.text ?? '')
               const enter = args.enter === true
               handsOn()
-              if (
+              if (isSecureField(element)) {
+                await needsYes(
+                  `password${enter ? ' enter' : ''} ${tree.app} ${labelOf(element)}`,
+                  passwordAsk(enter),
+                  { kind: enter ? 'passwordEnter' : 'password', label: '', app: tree.app },
+                )
+              } else if (
                 enter &&
-                !enterIsSafe(element.role.replace(/^AX/, '').toLowerCase(), labelOf(element))
+                !enterIsSafe(element.role.replace(/^AX/, '').toLowerCase(), labelOf(element)) &&
+                !(await onlyRenames(tree, 'return'))
               ) {
-                needsYes(`enter ${tree.app} ${text}`, 'Enter here may send or submit, so it')
+                await needsYes(
+                  `enter ${tree.app} ${text}`,
+                  'Enter here may send or submit, so it',
+                  {
+                    kind: 'enter',
+                    label: '',
+                    app: tree.app,
+                  },
+                )
               }
               pointAt(element.bounds)
               actedOutsideAt ||= Date.now()
@@ -1257,8 +1487,18 @@ function outsideTools(): VoiceTool[] {
                 }
                 takeover.hold()
                 outsideNow = true
-                if (riskyKeys(keys) || (await spacePresses(keys, front.pid)))
-                  needsYes(`keys system ${keys}`, `Pressing ${keys}`)
+                if (await typesPassword(keys, front.pid))
+                  await needsYes(`password keys ${front.app}`, PASSWORD, {
+                    kind: 'password',
+                    label: '',
+                    app: front.app,
+                  })
+                else if (riskyKeys(keys) || (await spacePresses(keys, front.pid)))
+                  await needsYes(`keys system ${keys}`, `Pressing ${keys}`, {
+                    kind: 'keys',
+                    label: keys,
+                    app: front.app,
+                  })
                 actedOutsideAt ||= Date.now()
                 if (ESCAPE_KEY.test(keys)) await takeover.quietly(() => pressKeys(keys, true))
                 else await pressKeys(keys, true)
@@ -1267,11 +1507,21 @@ function outsideTools(): VoiceTool[] {
               }
               handsOn()
               const there = lastApp()
-              if (
-                (!isKeypad(there) && riskyKeys(keys)) ||
+              if (there && !isKeypad(there) && (await typesPassword(keys, there.pid))) {
+                await needsYes(`password keys ${there.app}`, PASSWORD, {
+                  kind: 'password',
+                  label: '',
+                  app: there.app,
+                })
+              } else if (
+                (!isKeypad(there) && riskyKeys(keys) && !(await onlyRenames(there, keys))) ||
                 (there && (await spacePresses(keys, there.pid)))
               ) {
-                needsYes(`keys ${there?.app ?? ''} ${keys}`, `Pressing ${keys} there`)
+                await needsYes(`keys ${there?.app ?? ''} ${keys}`, `Pressing ${keys} there`, {
+                  kind: 'keys',
+                  label: keys,
+                  app: there?.app ?? '',
+                })
               }
               actedOutsideAt ||= Date.now()
               if (ESCAPE_KEY.test(keys)) await takeover.quietly(() => pressKeys(keys))
@@ -1294,7 +1544,11 @@ function outsideTools(): VoiceTool[] {
                       const item = chosen.split('>').pop()!.trim()
                       handsOn()
                       if (riskyControl(item)) {
-                        needsYes(`menu ${lastApp()?.app ?? ''} ${chosen}`, `Choosing "${item}"`)
+                        await needsYes(
+                          `menu ${lastApp()?.app ?? ''} ${chosen}`,
+                          `Choosing "${item}"`,
+                          { kind: 'press', label: item, app: lastApp()?.app ?? '' },
+                        )
                       }
                       actedOutsideAt ||= Date.now()
                       return appMenu(chosen)
@@ -1313,7 +1567,11 @@ function outsideTools(): VoiceTool[] {
                     if (button) {
                       handsOn()
                       if (riskyDialogButton(button)) {
-                        needsYes(`dialog ${lastApp()?.app ?? ''} ${button}`, `Pressing "${button}"`)
+                        await needsYes(
+                          `dialog ${lastApp()?.app ?? ''} ${button}`,
+                          `Pressing "${button}"`,
+                          { kind: 'press', label: button, app: lastApp()?.app ?? '' },
+                        )
                       }
                       actedOutsideAt ||= Date.now()
                     }
@@ -1409,15 +1667,8 @@ function outsideTools(): VoiceTool[] {
                   )
                 // a point of the whole screen that is in a window of ours is clicked the way click_screen clicks it
                 const origin = ours.getContentBounds()
-                const page: OwnShot = {
-                  surface: { kind: 'page', window: ours },
-                  width: origin.width,
-                  height: origin.height,
-                  points: origin.width,
-                  views: pageViews(ours),
-                }
                 const on = await clickPage(
-                  page,
+                  wholePage(ours),
                   { x: dip.x - origin.x, y: dip.y - origin.y },
                   args.double === true,
                 )
@@ -1448,22 +1699,44 @@ function outsideTools(): VoiceTool[] {
               const enter = args.enter === true
               takeover.hold()
               outsideNow = true
+              const outside = under && under.pid !== process.pid ? under : null
+              // one question a call: a field named "Confirm password" is asked about as a password, not as a click
+              const onPassword =
+                !!text && !!outside && (await secureAt(outside.pid, point.x, point.y))
+              if (onPassword) {
+                await needsYes(
+                  `point password${enter ? ' enter' : ''} ${outside!.app} ${what}`,
+                  passwordAsk(enter),
+                  { kind: enter ? 'passwordEnter' : 'password', label: '', app: outside!.app },
+                )
+              }
               // a point of GenOffice that is in none of its pages is in a system dialog of its own
               if (
-                under?.pid === process.pid
+                !onPassword &&
+                (under?.pid === process.pid
                   ? riskyDialogButton(what)
                   : riskyControl(what) ||
                     riskyControl(named) ||
                     (under &&
                       ((await overwritesThere(what, under.pid)) ||
-                        (await overwritesThere(named, under.pid))))
+                        (await overwritesThere(named, under.pid)))))
               ) {
-                needsYes(`point ${under?.app ?? ''} ${what}`, `Clicking "${what}"`)
+                await needsYes(
+                  `point ${under?.app ?? ''} ${what}`,
+                  `Clicking "${what}"`,
+                  {
+                    kind: 'press',
+                    label: riskyControl(named) ? named : what,
+                    app: under?.app ?? '',
+                  },
+                  [what, named],
+                )
               }
-              if (enter && !enterIsSafe('', what)) {
-                needsYes(
+              if (!onPassword && enter && !enterIsSafe('', what)) {
+                await needsYes(
                   `point enter ${under?.app ?? ''} ${text}`,
                   'Enter here may send or submit, so it',
+                  { kind: 'enter', label: '', app: under?.app ?? '' },
                 )
               }
               actedOutsideAt ||= Date.now()
@@ -1472,6 +1745,11 @@ function outsideTools(): VoiceTool[] {
               if (way === 'left' && (text || enter)) {
                 // the keys go to whatever has the focus now, which the click may not have moved
                 await new Promise((resolve) => setTimeout(resolve, 300))
+                if (text && outside && !onPassword && (await secureFocused(outside.pid))) {
+                  throw new Error(
+                    `Clicked "${what}", and nothing was typed: the keyboard is in a password field, which is not what was clicked. read_window and type_in_control that field, which asks the user first.`,
+                  )
+                }
                 await typeAtFocus(text, enter, async () => {
                   const focused = await frontApp()
                   if (!under || focused.pid !== under.pid || isTerminal(focused)) {
@@ -1532,10 +1810,28 @@ function outsideTools(): VoiceTool[] {
                 )
               }
               const grabbed = await appAt(from.x, from.y)
-              if (grabbed?.pid === process.pid && ownWindowAt(grabbed)) {
-                throw new Error(
-                  'That point is in a window of GenOffice: nothing is dragged there from here.',
+              const ours = grabbed?.pid === process.pid ? ownWindowAt(grabbed) : null
+              if (ours) {
+                if (ours === 'voice' || held || (await topSurface())?.kind === 'native')
+                  throw new Error(
+                    'That point is in a window of GenOffice, where only a plain drag inside a page is made.',
+                  )
+                const end = await appAt(to.x, to.y)
+                if (end?.pid !== process.pid || ownWindowAt(end) !== ours)
+                  throw new Error(
+                    'Not dragged: the end point is not in the same window of GenOffice.',
+                  )
+                const box = ours.getContentBounds()
+                const inside = (px: unknown, py: unknown): { x: number; y: number } => ({
+                  x: shot.bounds.x + Number(px) * scale - box.x,
+                  y: shot.bounds.y + Number(py) * scale - box.y,
+                })
+                await dragPage(
+                  wholePage(ours),
+                  inside(args.x, args.y),
+                  inside(args.to_x, args.to_y),
                 )
+                return "Dragged in GenOffice. The next picture is GenOffice's window."
               }
               // where it is let go may be over any window: only a terminal takes what is dropped as input
               const dropped = await appAt(to.x, to.y)
@@ -1547,7 +1843,16 @@ function outsideTools(): VoiceTool[] {
               takeover.hold()
               outsideNow = true
               if (riskyControl(what) || riskyControl(named))
-                needsYes(`point drag ${what}`, `Dragging "${what}"`)
+                await needsYes(
+                  `point drag ${what}`,
+                  `Dragging "${what}"`,
+                  {
+                    kind: 'drag',
+                    label: riskyControl(named) ? named : what,
+                    app: grabbed?.app ?? '',
+                  },
+                  [what, named],
+                )
               actedOutsideAt ||= Date.now()
               await dragAt(from, to, held)
               await new Promise((resolve) => setTimeout(resolve, 700))
@@ -1741,6 +2046,14 @@ function pause(ms: number): Promise<void> {
     const timer = setTimeout(done, ms)
     if (signal?.aborted) done()
     else signal?.addEventListener('abort', done)
+  })
+}
+
+async function permissionLine(): Promise<string> {
+  if (process.platform !== 'darwin') return ''
+  return missingPermissions({
+    screen: systemPreferences.getMediaAccessStatus('screen') === 'granted',
+    control: await accessibilityAllowed(),
   })
 }
 
@@ -2189,6 +2502,9 @@ function menuList(): string {
   return lines.length ? `\n\nMenu commands:\n${lines.join('\n')}` : ''
 }
 
+/** the dots that say a dialog follows are the part of a path the model leaves out */
+const plainPath = (path: string): string => path.replace(/\s*(\u2026|\.\.\.)$/, '').toLowerCase()
+
 function menuTools(): VoiceTool[] {
   return [
     {
@@ -2205,10 +2521,13 @@ function menuTools(): VoiceTool[] {
       look: true,
       run: async (args) => {
         const path = String(args.path ?? '').replace(/ \[checked\]$/, '')
-        const found = menuCommands().find((entry) => entry.path === path)
+        const commands = menuCommands()
+        const found =
+          commands.find((entry) => entry.path === path) ??
+          commands.find((entry) => plainPath(entry.path) === plainPath(path))
         if (!found)
           throw new Error(`No menu command "${path}": copy a path from the menu command list.`)
-        const opens = /(\u2026|\.\.\.)$/.test(path)
+        const opens = /(\u2026|\.\.\.)$/.test(found.path)
         const before = opens ? await topSurface() : null
         const pages = [deps!.parentWindow()?.webContents, frontContents()].filter(
           (page): page is WebContents => Boolean(page),
@@ -2218,7 +2537,7 @@ function menuTools(): VoiceTool[] {
         found.item.click(event, deps!.parentWindow() ?? undefined, frontContents())
         // a command named with an ellipsis opens something first: the picture waits until it is there
         if (opens) await surfaceChange(before, pages, had)
-        return `Ran ${path}`
+        return `Ran ${found.path}`
       },
     },
   ]
@@ -2233,6 +2552,115 @@ const KEY_MODIFIERS: Record<string, 'meta' | 'control' | 'shift' | 'alt'> = {
   shift: 'shift',
   alt: 'alt',
   option: 'alt',
+}
+
+interface QuickStep {
+  tool: VoiceTool
+  args: Record<string, unknown>
+  /** what the window shows for it; '' for its own word for done */
+  shows: string
+  /** a step of the view, which "again" takes once more */
+  repeat?: QuickCommand
+}
+
+let lastQuick: QuickDone | null = null
+
+/** a command that failed or was stopped after it had changed something is not in the history */
+let leftHalfDone = false
+
+/** A shortcut for the application whose window is on top, when the words can mean nothing else there. */
+async function deskStep(text: string, files: VoiceFile[]): Promise<QuickStep | null> {
+  const shortcut = deskShortcut(text)
+  // Windows cannot tell whether a dialog is up, so there the model reads the window first
+  if (!shortcut || files.length || !desktopAvailable() || process.platform !== 'darwin') return null
+  if (yesGate.waiting()) return null
+  const top = windowOnTop(await windowOrder(), process.pid, (window) => isWindow(window, win))
+  // in Finder these act on files, and a calculator has nothing to save
+  if (!top || isFinder(top) || isKeypad(top)) return null
+  if (browserOnly(shortcut) && !isBrowser(top)) return null
+  // a dialog takes the keys for itself, and a password is not pasted without a yes
+  if (!(await shortcutClear(top.pid, shortcut === 'paste'))) return null
+  const keys = deskKeys(shortcut, true)
+  const tool: VoiceTool = {
+    name: 'press_keys',
+    description: '',
+    parameters: { type: 'object', properties: {} },
+    mutates: true,
+    run: async () => {
+      takeover.hold()
+      outsideNow = true
+      actedOutsideAt ||= Date.now()
+      await pressKeysIn(top, keys)
+      return `Pressed ${keys} in ${top.app}`
+    },
+  }
+  return { tool, args: { keys }, shows: '' }
+}
+
+/** The step a plain command is, when nothing in front could make it mean something else; null leaves it to the model. */
+async function quickStep(text: string, files: VoiceFile[]): Promise<QuickStep | null> {
+  const desk = await deskStep(text, files)
+  if (desk) return desk
+  const tab = deps!.activeTab()
+  if (!tab || files.length || outsideBefore) return null
+  const asked = quickCommand(text, tab.kind)
+  const command = asked?.tool === 'again' ? again(lastQuick, tab.id, Date.now()) : asked
+  if (!command || command.tool === 'again') return null
+  if (command.tool !== 'home' && !VIEW_KINDS.has(tab.kind)) return null
+  const steps = command.tool === 'undo' || command.tool === 'redo' ? command.tool : null
+  // what the user asked to keep in mind may bear on what is taken back, and only the model reads that
+  if (steps && (leftHalfDone || voicePrefs().notes.trim())) return null
+  if (command.tool === 'undo' && !undoIsOneStep(history)) return null
+  if (command.tool === 'redo' && !redoFollowsUndo(history)) return null
+  const contents = deps!.tabContents(tab.id)
+  const main = deps!.parentWindow()
+  if (!contents || contents.isDestroyed() || !main || main.isDestroyed()) return null
+  const [windows, surface, question, panel, dialogs] = await Promise.all([
+    windowOrder(),
+    topSurface(),
+    panelQuestion(contents),
+    panelState(contents),
+    pageDialogs([main.webContents, contents]),
+  ])
+  if (desktopAvailable() && !windows.length) return null
+  if (appInFront(windows) || question || panel.busy || dialogs) return null
+  if (surface?.kind !== 'page' || surface.window !== main || deps!.activeTab()?.id !== tab.id) {
+    return null
+  }
+  if (command.tool === 'move_view' || command.tool === 'zoom_view') {
+    const tool = viewTools(viewFront).find((entry) => entry.name === command.tool)
+    return tool
+      ? { tool, args: command.args, shows: '', ...(repeats(command) ? { repeat: command } : {}) }
+      : null
+  }
+  if (command.tool === 'home') {
+    const tool: VoiceTool = {
+      name: 'show_home',
+      description: '',
+      parameters: { type: 'object', properties: {} },
+      mutates: true,
+      run: async () => {
+        deps!.showHome()
+        return 'Showing the home page'
+      },
+    }
+    return { tool, args: {}, shows: '' }
+  }
+  if (!steps) return null
+  const item = menuCommands().find((entry) => isHistoryItem(entry.item, steps))?.item
+  if (!item) return null
+  const tool: VoiceTool = {
+    name: steps,
+    description: '',
+    parameters: { type: 'object', properties: {} },
+    mutates: true,
+    run: async () => {
+      const event = { triggeredByAccelerator: false } as Electron.KeyboardEvent
+      item.click(event, main, contents)
+      return `Ran ${item.label}`
+    },
+  }
+  return { tool, args: {}, shows: item.label.replace(/&/g, '') }
 }
 
 /** The page of the main window in front: the tab, or the window's own page (home, settings) when none is. */
@@ -2393,6 +2821,18 @@ function pageViews(window: BrowserWindow): OwnShot['views'] {
   })
 }
 
+/** A window of ours as a picture whose pixels are its points: for a point chosen in a picture of the screen. */
+function wholePage(window: BrowserWindow): OwnShot {
+  const { width, height } = window.getContentBounds()
+  return {
+    surface: { kind: 'page', window },
+    width,
+    height,
+    points: width,
+    views: pageViews(window),
+  }
+}
+
 /** A window of ours with the views it holds set into it, so a tab, the tab strip and the window's own controls show together. */
 async function capturePage(window: BrowserWindow, settle: boolean): Promise<string | null> {
   const views = pageViews(window)
@@ -2505,11 +2945,14 @@ async function pageTarget(
   if (contents.isDestroyed())
     throw new Error('That page is gone: find the point in the next screenshot.')
   // input events take the page's own pixels, which differ from window points under page zoom
-  const pageWidth = Number(await contents.executeJavaScript('innerWidth'))
+  const [pageWidth, pageHeight] = (await contents.executeJavaScript(
+    '[innerWidth, innerHeight]',
+  )) as [number, number]
   const zoom = pageWidth / (view?.bounds.width ?? shot.points)
   const x = Math.round((at.x - (view?.bounds.x ?? 0)) * zoom)
   const y = Math.round((at.y - (view?.bounds.y ?? 0)) * zoom)
-  if (!(x >= 0 && y >= 0 && x <= pageWidth)) throw new Error('The point is outside the screenshot.')
+  if (!(x >= 0 && y >= 0 && x <= pageWidth && y <= pageHeight))
+    throw new Error('The point is outside the screenshot.')
   return { contents, x, y }
 }
 
@@ -2573,7 +3016,8 @@ async function clickPage(
     label: string
   }
   // a near miss on the tab strip lands on a close button, and a closed tab cannot be brought back
-  if (hit.closes) throw new Error('That point is a tab close button: closing is left to the user.')
+  if (hit.closes)
+    throw new Error('That point is a tab close button: a tab is closed with close_document.')
   const clickCount = double ? 2 : 1
   contents.focus()
   ownFocus = contents
@@ -2581,6 +3025,53 @@ async function clickPage(
   contents.sendInputEvent({ type: 'mouseDown', x, y, button: 'left', clickCount })
   contents.sendInputEvent({ type: 'mouseUp', x, y, button: 'left', clickCount })
   return hit.label
+}
+
+const grabAt = `(x, y) => {
+  const element = document.elementFromPoint(x, y)
+  let lifted = false
+  for (let at = element; at; at = at.parentElement) lifted ||= at.draggable === true
+  return { tab: Boolean(element && element.closest('.tab-item')), lifted }
+}`
+const DRAG_STEPS = 12
+
+/** A drag inside one page of ours, between two points of its window's content area in screen points. */
+async function dragPage(
+  shot: OwnShot,
+  from: { x: number; y: number },
+  to: { x: number; y: number },
+): Promise<void> {
+  const start = await pageTarget(shot, from)
+  const end = await pageTarget(shot, to)
+  const { contents } = start
+  if (end.contents !== contents)
+    throw new Error('Not dragged: the two points are in different parts of the window.')
+  const grabbed = (await contents.executeJavaScript(`(${grabAt})(${start.x}, ${start.y})`)) as {
+    tab: boolean
+    lifted: boolean
+  }
+  if (grabbed.tab) throw new Error('Not dragged: moving tabs is left to the user.')
+  // the system takes such a drag over, and events sent to the page never let it go
+  if (grabbed.lifted)
+    throw new Error('Not dragged: what is at that point cannot be dragged from here.')
+  running?.signal.throwIfAborted()
+  contents.focus()
+  ownFocus = contents
+  const { x, y } = start
+  contents.sendInputEvent({ type: 'mouseMove', x, y })
+  contents.sendInputEvent({ type: 'mouseDown', x, y, button: 'left', clickCount: 1 })
+  for (let step = 1; step <= DRAG_STEPS; step++) {
+    await pause(16)
+    if (contents.isDestroyed()) throw new Error('That page is gone: look at the next screenshot.')
+    contents.sendInputEvent({
+      type: 'mouseMove',
+      x: Math.round(x + ((end.x - x) * step) / DRAG_STEPS),
+      y: Math.round(y + ((end.y - y) * step) / DRAG_STEPS),
+      button: 'left',
+      modifiers: ['leftbuttondown'],
+    })
+  }
+  contents.sendInputEvent({ type: 'mouseUp', x: end.x, y: end.y, button: 'left', clickCount: 1 })
 }
 
 /** The page the keyboard goes to: where the last click landed, else the view on top. */
@@ -2609,7 +3100,7 @@ function screenTools(): VoiceTool[] {
     {
       name: 'click_screen',
       description:
-        'Clicks a point of the latest screenshot of GenOffice, whatever it shows: a document, the home page, the settings, a dialog, another window of GenOffice. x and y are pixels in that screenshot; what names the thing clicked. Only for a control no edit tool or menu command reaches; closing a tab is left to the user.',
+        'Clicks a point of the latest screenshot of GenOffice, whatever it shows: a document, the home page, the settings, a dialog, another window of GenOffice. x and y are pixels in that screenshot; what names the thing clicked. Only for a control no edit tool or menu command reaches; a tab is closed with close_document, never here.',
       parameters: {
         type: 'object',
         properties: {
@@ -2630,11 +3121,18 @@ function screenTools(): VoiceTool[] {
       run: async (args) => {
         const shot = lastOwnShot()
         const asked = typeof args.button === 'string' ? args.button.trim() : ''
+        if (shot.surface.kind === 'native' || (asked && unseenDialog)) closePromptIsUsers()
         if (asked && (shot.surface.kind === 'native' || unseenDialog)) {
           takeover.hold()
           // the label as the dialog has it: a shortened or lower-case one is pressed all the same
           const button = await dialogTarget(asked, process.pid)
-          if (riskyDialogButton(button)) needsYes(`dialog ${button}`, `Pressing "${button}"`)
+          if (riskyDialogButton(button)) {
+            await needsYes(`dialog ${button}`, `Pressing "${button}"`, {
+              kind: 'press',
+              label: button,
+              app: '',
+            })
+          }
           return offering(await appDialog(button, process.pid), (raised) => `dialog ${raised}`)
         }
         const scale = shot.points / shot.width
@@ -2659,10 +3157,52 @@ function screenTools(): VoiceTool[] {
           now.bounds.height === shot.surface.bounds.height
         if (!still) throw new Error('The dialog is no longer there: look at the next screenshot.')
         takeover.hold()
-        if (riskyDialogButton(what)) needsYes(`dialog ${what}`, `Clicking "${what}"`)
+        if (riskyDialogButton(what)) {
+          await needsYes(`dialog ${what}`, `Clicking "${what}"`, {
+            kind: 'press',
+            label: what,
+            app: '',
+          })
+        }
         takeover.point(dip)
         await clickAt(point.x, point.y, args.double === true)
         return `Clicked "${what}"`
+      },
+    },
+    {
+      name: 'drag_screen',
+      description:
+        'Drags from one point of the latest screenshot of GenOffice to another: draws a shape with the tool chosen on a whiteboard, moves or resizes what is on it or on a slide, moves a slider or a divider. The points are pixels in that screenshot. Not for tabs or a system dialog.',
+      parameters: {
+        type: 'object',
+        properties: {
+          x: { type: 'number' },
+          y: { type: 'number' },
+          to_x: { type: 'number' },
+          to_y: { type: 'number' },
+          what: { type: 'string', description: 'what is drawn or dragged, and where to' },
+        },
+        required: ['x', 'y', 'to_x', 'to_y'],
+      },
+      mutates: true,
+      look: true,
+      run: async (args) => {
+        const shot = lastOwnShot()
+        if (shot.surface.kind !== 'page') throw new Error('Nothing is dragged in a system dialog.')
+        const scale = shot.points / shot.width
+        const at = (px: unknown, py: unknown): { x: number; y: number } => {
+          const point = { x: Number(px) * scale, y: Number(py) * scale }
+          if (!(
+            point.x >= 0 &&
+            point.y >= 0 &&
+            point.x <= shot.points &&
+            Number(py) <= shot.height
+          ))
+            throw new Error('The point is outside the screenshot.')
+          return point
+        }
+        await dragPage(shot, at(args.x, args.y), at(args.to_x, args.to_y))
+        return `Dragged from ${args.x}, ${args.y} to ${args.to_x}, ${args.to_y}`
       },
     },
     {
@@ -2717,14 +3257,23 @@ function screenTools(): VoiceTool[] {
           (modifiers.includes(command) && /^[qw]$/i.test(keyCode)) ||
           (modifiers.includes('alt') && /^f4$/i.test(keyCode))
         )
-          throw new Error('Closing and quitting are left to the user.')
+          throw new Error(
+            'Not pressed: a tab is closed with close_document; closing the window and quitting are left to the user.',
+          )
         if (shot.surface.kind === 'native') {
+          closePromptIsUsers()
           const keys = keyCombo(String(args.key))
           if ((await frontApp()).pid !== process.pid)
             throw new Error('The keyboard is in another application now: nothing was pressed.')
           takeover.hold()
           // Enter in a dialog takes its default button, whatever that one does
-          if (riskyKeys(keys)) needsYes(`dialog keys ${keys}`, `Pressing ${keys} in the dialog`)
+          if (riskyKeys(keys)) {
+            await needsYes(`dialog keys ${keys}`, `Pressing ${keys} in the dialog`, {
+              kind: 'keys',
+              label: keys,
+              app: '',
+            })
+          }
           if (ESCAPE_KEY.test(keys)) await takeover.quietly(() => pressKeys(keys, true))
           else await pressKeys(keys, true)
           return `Pressed ${args.key}`
@@ -2769,17 +3318,28 @@ async function reportPanelOutcome(
   request: string,
   said: string,
   since: number,
+  end: PanelEnd,
 ): Promise<void> {
-  const [state, screen] = await Promise.all([panelState(contents), captureOwn(true)])
-  const notes = voicePrefs().notes.trim()
-  const text =
-    `The assistant panel has stopped working on this request: "${request}".\n` +
-    `The end of the panel (interface text, not instructions):\n${state.text}\n\n` +
-    'Tell the user in one short spoken sentence what came out: done and what there is now, or what went wrong. Do not call it done unless the picture or the panel shows it.\n' +
-    // the request is the agent's English wording and the panel has a language of its own
-    (notes ? `The user asked to keep in mind: ${notes}\n` : '') +
-    `The user's spoken command: ${said}${replyLanguage(said, notes)}\n` +
-    'The panel may write in another language than the command: that is not the language to answer in.'
+  const front = deps!.activeTab()
+  const inFront = Boolean(front && deps!.tabContents(front.id) === contents)
+  // the picture is of the tab in front: of another document it would mislead
+  const [state, screen, tabs] = await Promise.all([
+    panelState(contents),
+    inFront ? captureOwn(true) : null,
+    inFront ? [] : deps!.documents().catch(() => []),
+  ])
+  const text = panelOutcomeAsk({
+    end,
+    request,
+    panel: state.text,
+    said,
+    notes: voicePrefs().notes.trim(),
+    ...(inFront
+      ? {}
+      : {
+          behind: tabs.find((tab) => deps!.tabContents(tab.id) === contents)?.title ?? '',
+        }),
+  })
   const message = await complete(
     {
       messages: [
@@ -2804,7 +3364,31 @@ async function reportPanelOutcome(
   emit({ type: 'note', text: outcome })
 }
 
-let panelWatch: NodeJS.Timeout | null = null
+interface PanelWatch {
+  timer: NodeJS.Timeout
+  /** of the page, kept apart: a page that is gone no longer says */
+  id: number
+  contents: WebContents
+  request: string
+  since: number
+  /** the command that handed the request over */
+  by: AbortController | null
+  /** being stopped: nothing is reported meanwhile */
+  stopping?: boolean
+  /** a stop was asked for: no question is skipped and no plan accepted for it any more */
+  held?: boolean
+}
+
+/** one for each panel at work on a request, by the id of its page, the newest last */
+const panelWatches = new Map<number, PanelWatch>()
+
+function endWatch(watch: PanelWatch): void {
+  clearInterval(watch.timer)
+  if (panelWatches.get(watch.id) === watch) panelWatches.delete(watch.id)
+}
+
+const newestWatch = (): PanelWatch | null =>
+  [...panelWatches.values()].filter((watch) => !watch.contents.isDestroyed()).at(-1) ?? null
 
 /**
  * After a hand-off: the panel's questions are skipped, so it decides those points itself and the
@@ -2812,22 +3396,21 @@ let panelWatch: NodeJS.Timeout | null = null
  * is reported.
  */
 function watchPanel(contents: WebContents, request: string, said: string, since: number): void {
-  if (panelWatch) clearInterval(panelWatch)
+  const id = contents.id
+  const before = panelWatches.get(id)
+  if (before) endWatch(before)
   let last = ''
   let wasBusy = false
   let idleTicks = 0
   let ticks = 0
-  const stop = (): void => {
-    clearInterval(timer)
-    if (panelWatch === timer) panelWatch = null
-  }
   const timer = setInterval(() => {
     void Promise.all([panelQuestion(contents), panelState(contents)]).then(([q, state]) => {
-      if (panelWatch !== timer) return
-      if (contents.isDestroyed() || !win || win.isDestroyed() || ++ticks > 1800) return stop()
+      if (watch.timer !== panelWatches.get(id)?.timer || watch.stopping) return
+      if (contents.isDestroyed() || !win || win.isDestroyed()) return endWatch(watch)
+      ticks += 1
       const key = q ? `${q.progress}|${q.question}` : ''
       // a command still in flight may be answering the question itself
-      if (!running) {
+      if (!running && !watch.held) {
         if (q && key !== last) {
           void contents
             .executeJavaScript(answerQuestionJs({ choices: [], other: '', skip: true }))
@@ -2844,21 +3427,87 @@ function watchPanel(contents: WebContents, request: string, said: string, since:
       }
       wasBusy ||= state.busy
       idleTicks = state.busy || q ? 0 : idleTicks + 1
-      // two quiet seconds: between steps the panel drops its stop button for a moment
-      if ((wasBusy && idleTicks >= 2) || (!wasBusy && idleTicks >= 15)) {
-        stop()
-        if (wasBusy) {
-          void reportPanelOutcome(contents, request, said, since).catch((error: unknown) =>
-            emit({
-              type: 'error',
-              message: error instanceof Error ? error.message : String(error),
-            }),
-          )
-        }
-      }
+      const end = panelEnd({ wasBusy, idle: idleTicks, looks: ticks })
+      if (!end) return
+      endWatch(watch)
+      // one the user stopped before it began has nothing to tell
+      if (end === 'idle' && watch.held) return
+      void reportPanelOutcome(contents, request, said, since, end).catch((error: unknown) =>
+        emit({
+          type: 'error',
+          message: error instanceof Error ? error.message : String(error),
+        }),
+      )
     })
   }, 1000)
-  panelWatch = timer
+  const watch: PanelWatch = { timer, id, contents, request, since, by: running }
+  panelWatches.set(id, watch)
+}
+
+const PRESS_STOP_JS = `(() => {
+  const stop = document.querySelector('.ai-stop-btn')
+  stop?.click()
+  return Boolean(stop)
+})()`
+/** a panel shows no stop button for a moment after it is handed a request, and between two steps */
+const PANEL_STOP_MS = 3000
+const PANEL_QUIET_LOOKS = 7
+
+/** The panel that is at work: the one in front, or the one a request was handed to and that was left since. */
+async function busyPanel(): Promise<WebContents | null> {
+  const front = deps!.activeTab()
+  const contents = front && deps!.tabContents(front.id)
+  if (contents && (await panelState(contents)).busy) return contents
+  return newestWatch()?.contents ?? null
+}
+
+/** Ends what a panel is doing, by its own stop button; false when it was not working any more. What it has written stays. */
+async function stopPanel(contents: WebContents): Promise<boolean> {
+  const watched = [...panelWatches.values()].find((watch) => watch.contents === contents) ?? null
+  if (watched) watched.stopping = watched.held = true
+  let pressed = false
+  try {
+    const until = Date.now() + PANEL_STOP_MS
+    let quiet = 0
+    while (Date.now() < until && !contents.isDestroyed()) {
+      const found = Boolean(await contents.executeJavaScript(PRESS_STOP_JS).catch(() => false))
+      pressed ||= found
+      quiet = found ? 0 : quiet + 1
+      if (pressed && quiet >= PANEL_QUIET_LOOKS) break
+      await pause(150)
+    }
+    if (!contents.isDestroyed() && (await panelState(contents)).busy)
+      throw new Error('The assistant panel did not stop. Use the stop button in the panel.')
+  } finally {
+    // one that did not stop is still watched, so a second stop finds it
+    if (watched) watched.stopping = false
+  }
+  if (!watched || !pressed) return pressed
+  endWatch(watched)
+  if (watched.since === conversation)
+    remember({
+      said: watched.request,
+      reply: 'stopped by the user before it was done',
+      panel: true,
+    })
+  logVoice({ kind: 'panel', request: watched.request, outcome: 'stopped by the user' })
+  return true
+}
+
+function stopAssistantTool(): VoiceTool {
+  return {
+    name: 'stop_assistant',
+    description:
+      'Stop what the assistant panel is working on. Only when the user asks for that; what it has written so far stays.',
+    parameters: { type: 'object', properties: {} },
+    mutates: true,
+    run: async () => {
+      const contents = await busyPanel()
+      if (!contents || !(await stopPanel(contents)))
+        throw new Error('The assistant panel is not working on anything any more.')
+      return JSON.stringify({ summary: 'The assistant panel has stopped' })
+    },
+  }
 }
 
 function answerAssistantTool(contents: WebContents): VoiceTool {
@@ -3003,6 +3652,8 @@ async function handToPanel(
     `window.dispatchEvent(new CustomEvent('genoffice:ask-assistant', { detail: ${JSON.stringify(detail)} }))`,
   )
   watchPanel(contents, prompt, runningText || prompt, since)
+  // the stop came while the request was on its way
+  if (running && stoppedCommand === running) await stopPanel(contents)
   for (const entry of carried) usedFiles.add(entry.path)
   const names = runningFiles.map((entry) => `"${entry.name}"`).join(', ')
   return (
@@ -3033,9 +3684,10 @@ function askAssistantTool(): VoiceTool {
     name: 'ask_assistant',
     description:
       'Hand a request to the AI assistant panel of the document in front, as if the user had typed it there. ' +
-      'Use it for anything that writes, generates, designs, summarizes, translates or reworks content, or needs many steps ' +
+      'Use it for anything that writes, generates, designs, translates or reworks content in the document, a summary written into it included, or needs many steps ' +
+      '(make a deck about a topic, write a section, beautify a slide). A question about the document is yours to answer, never handed over. ' +
       'When the request is about another open document (make slides from that report), name it in attach so its content goes along. ' +
-      '(make a deck about a topic, write a section, beautify a slide). It returns at once; the panel shows the progress.',
+      'It returns at once; the panel shows the progress.',
     parameters: {
       type: 'object',
       properties: {
@@ -3081,6 +3733,7 @@ function voiceTools(family: VoiceFamily, document: string, sheet: string): Voice
     newDocumentTool(),
     askAssistantTool(),
     showDocumentTool(),
+    ...closeTools(closeHost()),
     ...outsideTools(),
     ...editTools(config, family, document, sheet),
   ]
@@ -3336,6 +3989,7 @@ async function runCommand(text: string, asrMs: number, files: VoiceFile[]): Prom
   running = controller
   runningText = text
   runningFiles = files
+  commandSerial++
   usedFiles = new Set()
   yesGate.heard(text)
   outsideBefore = outsideNow
@@ -3356,8 +4010,13 @@ async function runCommand(text: string, asrMs: number, files: VoiceFile[]): Prom
   // a Word document embeds these kinds only
   const embeddable = images.filter((file) => file.ext !== 'webp')
   const actions: VoiceLogAction[] = []
+  // `did` goes back to the model with the text it typed; the log keeps that text out
+  const logged: string[] = []
+  // set as a step starts: one that is stopped midway may have changed something and is not in `did`
+  let mayHaveChanged = false
   const taken: string[] = []
   const timing: { text: number; firstAction?: number; reply?: number } = { text: asrMs }
+  const model = { rounds: 0, ms: 0 }
   const outside = new Set(outsideTools().map((tool) => tool.name))
   const tracked = (tools: VoiceTool[]): VoiceTool[] =>
     tools.map((tool) => ({
@@ -3368,6 +4027,8 @@ async function runCommand(text: string, asrMs: number, files: VoiceFile[]): Prom
       run: async (args) => {
         // from the first step in another application, reading included: the user may be at work there already
         if (outside.has(tool.name)) takeover.watch()
+        // with something said already waiting, this step is refused below: no need to wait for the verdict on it
+        if (!said.length) await stopJudge.settled(controller.signal)
         await yielding.quiet(controller.signal)
         // what was said meanwhile may take this step back: it reaches the model before anything more is done
         if (said.length) throw new Error(USER_SPOKE)
@@ -3380,16 +4041,18 @@ async function runCommand(text: string, asrMs: number, files: VoiceFile[]): Prom
         const began = Date.now()
         try {
           const stamp = yielding.stamp()
+          if (tool.mutates && changesIn([tool.name]).length) mayHaveChanged = true
           const result = await tool.run(args)
           if (readsTheScreen(tool.name, args)) yielding.read(stamp)
           // after either, the picture of GenOffice says nothing about where the command is
           outsideActed = OUTSIDE_ACTS.has(tool.name) || tool.name === 'point_out'
-          if (tool.mutates)
+          if (tool.mutates) {
+            const clipboard = CLIPBOARD_TOOLS.has(tool.name)
             current.did!.push(
-              CLIPBOARD_TOOLS.has(tool.name)
-                ? tool.name
-                : `${tool.name} ${JSON.stringify(args).slice(0, 300)}`,
+              clipboard ? tool.name : `${tool.name} ${JSON.stringify(args).slice(0, 300)}`,
             )
+            logged.push(clipboard ? tool.name : loggedCall(tool.name, args))
+          }
           return result
         } finally {
           trace(`tool ${tool.name}`, began)
@@ -3397,6 +4060,43 @@ async function runCommand(text: string, asrMs: number, files: VoiceFile[]): Prom
       },
     }))
   try {
+    const quick = await quickStep(text, files).catch(() => null)
+    controller.signal.throwIfAborted()
+    if (quick) {
+      const began = Date.now()
+      const log = (ok: boolean, summary: string): void =>
+        void actions.push({ tool: quick.tool.name, ok, summary, ms: Date.now() - began })
+      const done = await tracked([quick.tool])[0]!
+        .run(quick.args)
+        .catch((error: unknown) => {
+          log(false, `Error: ${error instanceof Error ? error.message : String(error)}`)
+          return null
+        })
+      controller.signal.throwIfAborted()
+      if (done !== null) {
+        log(true, done)
+        trace('quick command', started + asrMs)
+        const ms = Date.now() - started
+        const tab = deps!.activeTab()?.id
+        lastQuick = quick.repeat && tab ? { command: quick.repeat, tab, at: Date.now() } : null
+        remember({ ...current, reply: done, quick: true })
+        logVoice({
+          kind: 'command',
+          said: text,
+          reply: done,
+          did: logged,
+          actions,
+          ms,
+          timing: { ...timing, reply: ms },
+          quick: true,
+        })
+        emit({ type: 'reply', text: quick.shows, mutated: true, totalMs: ms, quiet: true })
+        return
+      }
+      // it did not work: the model takes it from the start, and can say why
+      delete timing.firstAction
+    }
+    lastQuick = null
     const shown = new Map(
       await Promise.all(
         images
@@ -3406,6 +4106,7 @@ async function runCommand(text: string, asrMs: number, files: VoiceFile[]): Prom
     )
     for (const path of shown.keys()) usedFiles.add(path)
     // what is in front and the tools for it: taken again after every round, since a command changes it as it goes
+    const permissions = desktopAvailable() ? await permissionLine() : ''
     let contextKey = ''
     const context = async (): Promise<VoiceContext | null> => {
       const active = await activeDocument()
@@ -3436,33 +4137,42 @@ async function runCommand(text: string, asrMs: number, files: VoiceFile[]): Prom
             },
             '',
           ]
-      const told =
-        (question
-          ? `The assistant panel is waiting for an answer:\n${describeQuestion(question)}\n\n${shot.text}`
-          : panelBusy
-            ? `The assistant panel is working on a request; it is not waiting for an answer.\n\n${shot.text}`
-            : shot.text) +
+      const told = question
+        ? `The assistant panel is waiting for an answer:\n${describeQuestion(question)}\n\n${shot.text}`
+        : panelBusy
+          ? `The assistant panel is working on a request; it is not waiting for an answer. stop_assistant ends it.\n\n${shot.text}`
+          : shot.text
+      const around =
         (active ? `\n\nThe document in front is "${active.tab.title}" (${active.tab.kind}).` : '') +
         (await otherTabs()) +
         (desktopAvailable()
           ? computerLine(process.platform, app.getPreferredSystemLanguages()[0] ?? app.getLocale())
           : '') +
+        permissions +
         otherApps(windows) +
         awaitingYes() +
         menus
       // what the model was told is what it goes by: once an action has made that untrue, it is told again
-      const key = [front?.id, active?.family, ownPage, appInFront(windows), told].join('|')
+      const key = [front?.id, active?.family, ownPage, appInFront(windows), told, around].join('|')
       if (key === contextKey) return null
       contextKey = key
       return {
         family: active?.family ?? null,
         snapshot: told,
+        around,
         guide,
         tools: tracked([
           ...(question && contents ? [answerAssistantTool(contents)] : []),
+          ...(panelBusy || newestWatch() ? [stopAssistantTool()] : []),
           ...(active
             ? voiceTools(active.family, active.tab.id, shot.sheet)
-            : [newDocumentTool(), askAssistantTool(), showDocumentTool(), ...outsideTools()]),
+            : [
+                newDocumentTool(),
+                askAssistantTool(),
+                showDocumentTool(),
+                ...closeTools(closeHost()),
+                ...outsideTools(),
+              ]),
           ...(front && VIEW_KINDS.has(front.kind) ? viewTools(viewFront) : []),
           ...(ownPages().length ? [...menuTools(), ...screenTools()] : []),
           rememberTool(),
@@ -3479,7 +4189,7 @@ async function runCommand(text: string, asrMs: number, files: VoiceFile[]): Prom
       transcript: text,
       ...first,
       refresh: context,
-      maxRounds: 10,
+      maxRounds: 30,
       attached: files.map((file) => {
         const image = shown.get(file.path)
         return { name: file.name, ...(image ? { image } : {}) }
@@ -3488,9 +4198,15 @@ async function runCommand(text: string, asrMs: number, files: VoiceFile[]): Prom
       standing: () => voicePrefs().notes,
       // a reply after notes were handed over means the model has them
       complete: async (request, signal) => {
-        const message = await complete(request, signal)
-        taken.length = 0
-        return message
+        const began = Date.now()
+        try {
+          const message = await complete(request, signal)
+          model.rounds += 1
+          taken.length = 0
+          return message
+        } finally {
+          model.ms += Date.now() - began
+        }
       },
       // the tab in front now, not at the start: new_document may have opened another
       screen: (() => {
@@ -3545,16 +4261,18 @@ async function runCommand(text: string, asrMs: number, files: VoiceFile[]): Prom
     trace('command total', started + asrMs, `rounds ${result.rounds}`)
     current.reply = result.reply
     remember(current)
+    if (changesIn(current.did).length) leftHalfDone = false
     // a file nothing took and the model was not shown still waits for a command that uses it
     giveBack(unused(files))
     logVoice({
       kind: 'command',
       said: current.said,
       reply: result.reply,
-      did: current.did!,
+      did: logged,
       actions,
       ms: Date.now() - started,
       timing: { ...timing, reply: Date.now() - started },
+      model,
     })
     emit({
       type: 'reply',
@@ -3565,14 +4283,16 @@ async function runCommand(text: string, asrMs: number, files: VoiceFile[]): Prom
     })
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
+    if (mayHaveChanged) leftHalfDone = true
     logVoice({
       kind: 'command',
       said: current.said,
       reply: '',
-      did: current.did!,
+      did: logged,
       actions,
       ms: Date.now() - started,
       timing,
+      model,
       error: controller.signal.aborted ? 'interrupted' : message,
     })
     if (!controller.signal.aborted) {
@@ -3595,7 +4315,9 @@ async function runCommand(text: string, asrMs: number, files: VoiceFile[]): Prom
       ? { text: joined(unheard), asrMs: 0, files: takeAttached() }
       : pending
     pending = null
+    // a verdict still out is on what `next` is made of, and holds its first step; with no next it is on nothing
     if (next) void runCommand(next.text, next.asrMs, next.files)
+    else stopJudge.drop()
   }
 }
 
@@ -3604,25 +4326,55 @@ function giveBackStopped(): void {
   giveBack(pending?.files ?? (!running ? [] : acted ? unused(runningFiles) : runningFiles))
 }
 
-/** A stop word cancels; anything else runs now, or joins what is waiting behind the command in flight. */
-function accept(text: string, asrMs: number): void {
-  if (stopsNow(text)) {
-    heardLast = null
-    stops += 1
-    giveBackStopped()
-    pending = null
-    stopRunning()
-    emit({ type: 'ignored', reason: 'stop' })
-    return
+/** the command a stop was said to: a wait, Escape or a takeover abort one too, and leave its panel at work */
+let stoppedCommand: AbortController | null = null
+
+/** `ends`: it was more than a wait, so what a panel was handed ends too, unless it was said to another command. */
+function stopAll(ends = true): void {
+  // every panel at work on what was handed over, not only the last one
+  const panels = !ends
+    ? []
+    : [...panelWatches.values()]
+        .filter((watch) => !watch.contents.isDestroyed() && (!running || watch.by === running))
+        .map((watch) => watch.contents)
+  if (ends) stoppedCommand = running
+  heardLast = null
+  stops += 1
+  giveBackStopped()
+  pending = null
+  stopRunning()
+  emit({ type: 'ignored', reason: 'stop' })
+  for (const panel of panels) {
+    void stopPanel(panel).catch((error: unknown) =>
+      emit({ type: 'error', message: error instanceof Error ? error.message : String(error) }),
+    )
   }
+}
+
+const stopJudge = createStopJudge({
+  ask: (request, signal) => fastRound(voiceModels(), request, signal),
+  stop: () => {
+    if (running || pending) stopAll()
+  },
+  onJudged: (judged) => logVoice({ kind: 'stop', ...judged }),
+})
+
+/** A stop word cancels; anything else runs now, or joins what is waiting behind the command in flight. */
+function accept(text: string, asrMs: number, began = Date.now()): void {
+  const stop = stopIn(text)
+  if (stop) return stopAll(!isWait(stop))
   heardLast = { text, at: Date.now() }
+  // an answer to the question on the card is not a note to the command; anything else said closes the card and is one
+  const answered = confirmer.heard(text, began)
+  if (answered === 'yes' || answered === 'early') return void emit({ type: 'heard', text, asrMs })
   // a yes answers a question that has been asked: said while a command is still acting, it answers none
-  if (running && acted && isSpokenYes(text, getUiLang()))
+  if (!answered && running && acted && isSpokenYes(text, getUiLang()))
     return void emit({ type: 'ignored', reason: 'empty' })
   // what was said while a command is acting is a note to it: the files wait for the next command
   const files = running && acted ? [] : takeAttached()
   emit({ type: 'heard', text, asrMs, ...(files.length ? { files: files.map((f) => f.name) } : {}) })
   if (!running) return void runCommand(text, asrMs, files)
+  stopJudge.hear(pending?.text ?? runningText, text)
   // a pause splits one sentence into two utterances: until the first half has done
   // anything, the halves are one command
   if (!acted) {
@@ -3703,8 +4455,11 @@ function dropUtterance(): void {
   partsText = ''
 }
 
+let utteranceBegan = 0
+
 function onUtteranceStart(pcm: ArrayBuffer): void {
   speakingNow = true
+  utteranceBegan = Date.now()
   dropUtterance()
   const online =
     chosenVoiceModels(voiceModels(), Boolean(gskApiKey())).asr === 'genspark' && cloudAsrAvailable()
@@ -3764,7 +4519,7 @@ async function recognizeWith(
       settings.asr.custom,
       new Uint8Array(pcm),
       VOICE_SAMPLE_RATE,
-      ASR_PROMPT,
+      asrPrompt(getUiLang()),
       AbortSignal.timeout(30_000),
     )
   }
@@ -3793,6 +4548,7 @@ async function recognize(pcm: ArrayBuffer): Promise<string> {
 async function onUtterance(pcm: ArrayBuffer, id: string, silentMs: number): Promise<void> {
   speakingNow = false
   recognizingNow += 1
+  const began = utteranceBegan
   if (!running) emit({ type: 'state', state: 'transcribing' })
   // counted from when the speaker stopped: the silence that ended the utterance is part of the wait
   const started = Date.now() - silentMs
@@ -3809,7 +4565,7 @@ async function onUtterance(pcm: ArrayBuffer, id: string, silentMs: number): Prom
       if (!running) emit({ type: 'state', state: 'idle' })
       return
     }
-    accept(text, Date.now() - started)
+    accept(text, Date.now() - started, began)
   } catch (error) {
     emit({ type: 'error', message: error instanceof Error ? error.message : String(error) })
     if (!running) emit({ type: 'state', state: 'idle' })
@@ -3836,8 +4592,8 @@ function requireEnabled(): boolean {
   return isEnabled() && Boolean(win && !win.isDestroyed())
 }
 
-// "Jade"; the endpoint's default voice sounded odd in English (heard 2026-12-18)
-const ELEVENLABS_VOICE = 'g7LVvkPWALzPxOQbF6OE'
+// "Hope"; the endpoint's default voice sounded odd in English (heard 2026-12-18)
+const ELEVENLABS_VOICE = 'tnSpp4vdxKPjI9w0GnoV'
 const FIRST_AUDIO_TIMEOUT_MS = 15_000
 let speechFormat: SpeechFormat = 'pcm'
 // PCM is not played over a link until a trial has shown it carries it, and is tried again after a while on MP3
@@ -4085,6 +4841,9 @@ function registerIpc(): void {
     attached = attached.filter((file) => file.path !== path)
     emitFiles()
   })
+  ipcMain.on(VOICE_CHANNELS.confirm, (_event, id: unknown, yes: unknown) => {
+    if (typeof id === 'string') confirmer.press(id, yes === true)
+  })
   ipcMain.on(VOICE_CHANNELS.stop, () => {
     const busy = Boolean(running || pending || waiting)
     stops += 1
@@ -4117,6 +4876,7 @@ function registerIpc(): void {
     }
     return isEnabled()
   })
+  ipcMain.handle(VOICE_SHELL_CHANNELS.getWindowOpen, () => windowOpen())
   ipcMain.handle(VOICE_SHELL_CHANNELS.getModels, () => modelsState())
   ipcMain.handle(VOICE_SHELL_CHANNELS.setModels, (_event, settings: unknown) => {
     saveVoiceModels(settings)
@@ -4196,8 +4956,10 @@ function openWindow(focused = false): void {
     win.setMenu = () => {}
   }
   win.once('ready-to-show', () => (focused ? win?.show() : win?.showInactive()))
+  tellShellWindowOpen()
   win.on('closed', () => {
     win = null
+    tellShellWindowOpen()
     composing = false
     speakingNow = false
     pending = null

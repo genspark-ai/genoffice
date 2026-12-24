@@ -82,10 +82,12 @@ import { fillInk } from './shading-ink'
 import { shadingHatchCss } from './shading-hatch'
 import { isPlainValue } from './pasted-values'
 import { quarterTurnInsetPx } from './image-rotation'
+import { runFaceDecls, SYMBOL_RUN_LINE_FACTOR } from '../text-layout/run-faces'
 
 export type LayoutRunAttrs = {
   font?: string | null
   fontAscii?: string | null
+  metricFace?: string | null
   eastAsiaFont?: string | null
   csFont?: string | null
   cs?: boolean | null
@@ -97,6 +99,7 @@ export type LayoutRunAttrs = {
   charScalePct?: number | null
   /** w14:shadow as JSON (marks.ts) */
   textShadow?: string | null
+  positionHalfPoints?: number | null
 }
 
 /** one inline leaf of a paragraph, in document order */
@@ -353,6 +356,8 @@ const runIsScaled = (r: LayoutRun) => {
   return typeof pct === 'number' && pct > 0 && pct !== 100
 }
 
+const isSymbolFaceRun = (r: LayoutRun) => !!r.attrs?.metricFace && !r.attrs.fontAscii
+
 export function latinParaFactor(para: LayoutPara, scriptVar: string, latinInkOnly = false): string {
   let declaredMax = 0
   let undeclared = false
@@ -361,6 +366,10 @@ export function latinParaFactor(para: LayoutPara, scriptVar: string, latinInkOnl
   let allScaled = true
   for (const r of para.runs) {
     if (r.kind !== 'text' || isWhitespaceRun(r.text)) continue
+    if (isSymbolFaceRun(r)) {
+      declaredMax = Math.max(declaredMax, SYMBOL_RUN_LINE_FACTOR)
+      continue
+    }
     if (latinInkOnly && !textHasLatinInk(r.text)) continue
     // per-line mode lifts an ascii-only CJK face through its own stretches
     if (latinInkOnly && r.attrs && asciiOnlyCjkFace(r.attrs)) continue
@@ -436,9 +445,10 @@ export function paraRunFontFamily(para: LayoutPara): string | null {
     if (r.kind !== 'text' || isWhitespaceRun(r.text)) continue
     const ea = r.attrs?.font ? String(r.attrs.font) : null
     const ascii = r.attrs?.fontAscii ? String(r.attrs.fontAscii) : null
-    if (!ea && !ascii) return null
+    const metric = isSymbolFaceRun(r) ? String(r.attrs?.metricFace) : null
+    if (!ea && !ascii && !metric) return null
     // same chain the run's span renders, so the strut face equals the run face
-    first ??= cssRunFontFamily(ascii, ea)
+    first ??= cssRunFontFamily(ascii ?? metric, ea)
   }
   return first
 }
@@ -516,6 +526,24 @@ export function pictureMarkLineFactor(
   if (eastAsia && isEaLayoutFace(eastAsia))
     return String(cjkDeclaredLineFactor(eastAsia) ?? lineHeightFactor(eastAsia))
   return null
+}
+
+/**
+ * The w:position shift (pt) a paragraph's lines are measured from: the one most
+ * of its ink carries when every inked run is shifted, 0 beside unshifted ink,
+ * null without a shifted run. Whitespace runs do not count (Word probe 2026-12-24).
+ */
+export function paraPositionBasePt(para: LayoutPara): number | null {
+  const ink = new Map<number, number>()
+  for (const r of inkRuns(para)) {
+    const pt = (Number(r.attrs?.positionHalfPoints) || 0) / 2
+    ink.set(pt, (ink.get(pt) ?? 0) + r.text.length)
+  }
+  if (ink.has(0)) return ink.size > 1 ? 0 : null
+  let base: number | null = null
+  let most = 0
+  for (const [pt, n] of ink) if (n > most) [base, most] = [pt, n]
+  return base
 }
 
 export type RunFactorRange = { from: number; to: number; style: string }
@@ -679,14 +707,25 @@ function latinPerLineFactors(
       const ascii = run.attrs?.fontAscii ? String(run.attrs.fontAscii) : null
       const ea = run.attrs?.font ? String(run.attrs.font) : null
       // an eastAsia-only run draws its Latin in the inherited face: it votes with the inheriting runs
-      const face = ascii ? cssRunFontFamily(ascii, ea) : ''
+      const symbol = isSymbolFaceRun(run)
+      const face = ascii
+        ? cssRunFontFamily(ascii, ea)
+        : symbol
+          ? (runFaceDecls(run.attrs ?? {}, null).family ?? '')
+          : ''
       inkByFace.set(face, (inkByFace.get(face) ?? 0) + child.text.length)
       const style =
         `--doc-line-factor:${factor}${lh ? `;line-height:${lh}` : ''}` +
-        (ascii || ea ? '' : `;${INHERITED_LATIN_FACE}`)
+        (ascii || ea || symbol ? '' : `;${INHERITED_LATIN_FACE}`)
       runs.push({ from: offset, to: offset + child.nodeSize, style })
       if (lift > 0) lifted.push(runs[runs.length - 1])
-      boxes.push({ face, ascii, own, half: markSizeHalfPoints(run.attrs), plain: lift === 0 })
+      boxes.push({
+        face,
+        ascii,
+        own,
+        half: markSizeHalfPoints(run.attrs),
+        plain: lift === 0 && !symbol,
+      })
     }
     offset += child.nodeSize
   })
@@ -749,6 +788,7 @@ const CLIPBOARD_PARA_ATTR_TYPES: Record<string, 'string' | 'number' | 'boolean'>
   pageBreakBefore: 'boolean',
   bidi: 'boolean',
   bidiInherited: 'boolean',
+  bidiOff: 'boolean',
   bidiInferred: 'boolean',
   autoSpace: 'boolean',
   wordWrap: 'boolean',
@@ -794,6 +834,7 @@ function clipboardParaPayload(attrs: Record<string, unknown>): string | null {
       (key === 'pageBreakBefore' ||
         key === 'bidi' ||
         key === 'bidiInherited' ||
+        key === 'bidiOff' ||
         key === 'bidiInferred')
     ) {
       continue
@@ -1266,6 +1307,8 @@ export function layoutParaOfRuns(
           eaSlotEmpty: run.eaSlotEmpty ?? null,
           rawRPr: run.rawRPr ?? null,
           charScalePct: run.charScalePct ?? null,
+          positionHalfPoints: run.positionHalfPoints ?? null,
+          metricFace: run.metricFace ?? null,
         }),
         bare: false,
         bold: !!run.bold,
@@ -1538,10 +1581,15 @@ export function fromPmNode(
   if (anchorHost) classes.push('doc-anchor-host')
   // a band-offset float needs its host to contain it (styles.css flow-root)
   if (hostsBandOffsetPicture(node)) classes.push('doc-band-host')
-  // a column break leading a paragraph with text has no line of its own: Word
-  // opens the next column with the first text line (CSS hides the break)
+  // a column break leading a paragraph has no line of its own in the next
+  // column: Word opens it with the first text line, or with the paragraph
+  // mark when the break is all there is (CSS hides the break)
   const lead = node.firstChild
-  if (lead?.type.name === 'hardBreak' && lead.attrs.colBreak && node.textContent)
+  if (
+    lead?.type.name === 'hardBreak' &&
+    lead.attrs.colBreak &&
+    (node.textContent || node.childCount === 1)
+  )
     classes.push('doc-lead-col-br')
   if (node.attrs.pageBreakBefore) {
     classes.push('page-break-before')

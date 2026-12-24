@@ -42,15 +42,14 @@ describe('slides ribbon compact density', () => {
   })
 
   it('the narrowing ladder leaves the compact band alone', () => {
-    // the fit is told the density and takes no rung on the compact band (ribbon-fit.test.ts)
-    expect(ribbonSrc).toMatch(/const compactBand = collapse\.density === 'compact'\n/)
-    expect(ribbonSrc).toContain('fitRibbon(el, steps, compactBand)')
-    // and the rungs that change a control's own metrics are written for the full band only
+    // the shared fit takes no step on the compact band (packages/ui ribbon-group-fit.test.ts);
+    // the rungs that change a control's own metrics are written for the full band only
+    expect(ribbonSrc).toContain('installRibbonFit(root)')
     const ladder = css.slice(css.indexOf('a band short of room gives up spacing before labels'))
-    const metrics = [...ladder.matchAll(/\n(\.[^{]*rb-band-(?:tight|captionless)[^{]*) \{/g)]
+    const metrics = [...ladder.matchAll(/\n(\.[^{]*rb-band-tight[^{]*) \{/g)]
       .map((m) => m[1]!)
       .filter((selector) => !selector.includes('> .ribbon-sep'))
-    expect(metrics.length).toBeGreaterThan(4)
+    expect(metrics.length).toBeGreaterThan(3)
     for (const selector of metrics) expect(selector).toMatch(/^\.ribbon:not\(\.ribbon-compact\)/)
   })
 

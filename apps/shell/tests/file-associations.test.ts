@@ -58,13 +58,25 @@ describe('packaged file associations', () => {
     }
   })
 
-  it('keeps plain text, JSON and legacy .doc/.dot/.ppt off the Windows default list', () => {
-    const winExts = config.win.fileAssociations.map((entry: { ext: string }) => entry.ext)
-    for (const ext of ['txt', 'json', 'doc', 'dot', 'ppt']) {
-      expect(winExts, `.${ext} must not become a Windows default opener`).not.toContain(ext)
+  // electron-builder appends win.fileAssociations to the shared list, so a filtered copy there
+  // excludes nothing; the installer script gives these defaults back instead
+  it('hands plain text, JSON, legacy .doc/.dot/.ppt and Visio back to the system on Windows', () => {
+    expect(config.win.fileAssociations).toBeUndefined()
+    const nsh = readFileSync(resolve(import.meta.dirname, '../build/installer.nsh'), 'utf8')
+    const released = [...nsh.matchAll(/!insertmacro GenOfficeOpenWithOnly "(\w+)" "([^"]+)" "/g)]
+    expect(released.map((m) => m[1]).sort()).toEqual(
+      ['doc', 'dot', 'json', 'ppt', 'txt', 'vsdm', 'vsdx'].sort(),
+    )
+    for (const [, ext, progId] of released) {
+      const association = config.fileAssociations.find(
+        (entry: { ext: string }) => entry.ext === ext,
+      )
+      expect(association?.name, `.${ext} class name in the installer script`).toBe(progId)
     }
-    for (const ext of ['docx', 'xlsx', 'pptx', 'pdf', 'md', 'html']) {
-      expect(winExts, `.${ext} missing from the Windows associations`).toContain(ext)
-    }
+    const register = nsh.match(/!macro GenOfficeRegisterDefaultApp[\s\S]*?!macroend/)?.[0] ?? ''
+    expect(register.indexOf('GenOfficeOpenWithOnlyTypes')).toBeGreaterThan(-1)
+    expect(register.indexOf('GenOfficeOpenWithOnlyTypes')).toBeLessThan(
+      register.indexOf('genofficeClassLoop:'),
+    )
   })
 })

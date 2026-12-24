@@ -48,14 +48,14 @@ describe('run-level w:rtl survives block regeneration', () => {
     })
     expect(at).toBeGreaterThan(-1)
     editor.view.dispatch(
-      editor.state.tr.setSelection(TextSelection.create(editor.state.doc, at)).insertText('X', at),
+      editor.state.tr.setSelection(TextSelection.create(editor.state.doc, at)).insertText('\t', at),
     )
     const plan = pmDocToSavePlan(editor.state.doc.toJSON() as PmNode, parsed.blocks)
     expect(plan.changedCount).toBe(1)
     const generated = plan.saveBlocks.find((b) => b.kind === 'generated')
     expect(generated).toBeTruthy()
     const runs = (generated as { block: { runs: Run[] } }).block.runs
-    expect(runs.map((r) => r.text).join('')).toBe('مرحبا بالعالم plain tailX')
+    expect(runs.map((r) => r.text).join('')).toBe('مرحبا بالعالم plain tail\t')
     const rtlRun = runs.find((r) => r.text.startsWith('مرحبا'))
     expect(rtlRun?.rtl).toBe(true)
     expect(rtlRun?.cs).toBe(true)

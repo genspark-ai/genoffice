@@ -2132,21 +2132,20 @@ export function registerSlidesIpc(): void {
     }
   }
 
-  // Shim over the canonical setTransform op. Preview-gesture undo bookkeeping is a
-  // surface concern and stays here.
-  ipcMain.handle('slides:edit-transform', (e, op: EditTransformOp) => {
-    const session = sessions.get(e.sender.id)
-    if (!session) return null
-    const payload = transformPayload(session, op.slideIndex, op.fitWidthPx, op)
-    if (!payload) return null
+  // Preview-gesture undo bookkeeping for setTransform ops (a surface concern, so it stays
+  // here): one whole drag = one undo step, whether it sizes one object or a selection.
+  const transformGesture = (
+    session: Session,
+    ops: NonNullable<ReturnType<typeof transformPayload>>[],
+    preview: boolean | undefined,
+  ): boolean => {
     // Validate BEFORE the preview bookkeeping: a failed first preview must not set
     // transformPreview (later frames would skip pushHistory and the eventual commit
     // would lose its undo step) and must not clear the redo stack.
-    if (runTxn(session.opened, { dryRun: true, ops: [payload] }).failures?.length) return null
-    // Undo semantics for preview gestures: one whole drag = one undo step.
+    if (runTxn(session.opened, { dryRun: true, ops }).failures?.length) return false
     // The first preview pushes a pre-gesture snapshot; later previews and the final commit do not.
     let pushed = false
-    if (op.preview) {
+    if (preview) {
       if (!session.transformPreview) {
         session.previewRedo = session.redoStack
         pushHistory(session)
@@ -2163,24 +2162,32 @@ export function registerSlidesIpc(): void {
     // Journal only the settled commit: preview frames would flood the ring with
     // intermediate boxes (undo coalesces the gesture the same way via transformPreview).
     const r =
-      op.preview && !session.readOnly
-        ? runTxn(session.opened, { ops: [payload] })
-        : journaledTxn(session, 'edit', { ops: [payload] })
-    if (!r.applied) {
-      // Apply-time failure (e.g. a group-child slice that validation cannot see):
-      // unwind everything this call did, including the preview flag it set — a stuck
-      // flag would make later frames skip pushHistory and cost the commit its undo step.
-      if (pushed) {
-        session.undoStack.pop()
-        if (op.preview) {
-          session.transformPreview = false
-          if (session.previewRedo) session.redoStack = session.previewRedo
-          session.previewRedo = undefined
-        }
+      preview && !session.readOnly
+        ? runTxn(session.opened, { ops })
+        : journaledTxn(session, 'edit', { ops })
+    if (r.applied) return true
+    // Apply-time failure (e.g. a group-child slice that validation cannot see):
+    // unwind everything this call did, including the preview flag it set — a stuck
+    // flag would make later frames skip pushHistory and cost the commit its undo step.
+    if (pushed) {
+      session.undoStack.pop()
+      if (preview) {
+        session.transformPreview = false
+        if (session.previewRedo) session.redoStack = session.previewRedo
+        session.previewRedo = undefined
       }
-      return null
     }
-    return rebuildSlide(session, op.slideIndex)
+    return false
+  }
+
+  ipcMain.handle('slides:edit-transform', (e, op: EditTransformOp) => {
+    const session = sessions.get(e.sender.id)
+    if (!session) return null
+    const payload = transformPayload(session, op.slideIndex, op.fitWidthPx, op)
+    if (!payload) return null
+    return transformGesture(session, [payload], op.preview)
+      ? rebuildSlide(session, op.slideIndex)
+      : null
   })
 
   // Escape mid-resize: the preview frames live in the model and their undo snapshot is the
@@ -2198,7 +2205,7 @@ export function registerSlidesIpc(): void {
     return rebuildSlide(session, op.slideIndex)
   })
 
-  // A multi-selection nudge/rotate: every item commits exactly like edit-transform,
+  // A multi-selection nudge/rotate/resize: every item commits exactly like edit-transform,
   // the whole batch is one undo step (PowerPoint undoes the action, not each shape).
   ipcMain.handle('slides:edit-transform-multi', (e, op: EditTransformMultiOp) => {
     const session = sessions.get(e.sender.id)
@@ -2210,8 +2217,7 @@ export function registerSlidesIpc(): void {
       ops.push(payload)
     }
     if (!ops.length) return null
-    const r = sessionTxn(session, { ops })
-    return r ? rebuildSlide(session, op.slideIndex) : null
+    return transformGesture(session, ops, op.preview) ? rebuildSlide(session, op.slideIndex) : null
   })
 
   // Connector endpoint drag: box+flip re-derived from the two endpoints;

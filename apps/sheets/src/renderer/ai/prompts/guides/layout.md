@@ -42,7 +42,7 @@
 - `orientation`: "portrait" | "landscape"
 - `paperSize`: OOXML paper code (1=Letter, 8=A3, 9=A4, 11=A5)
 - `scale`: print scaling 10–400(%); **mutually exclusive** with fitToWidth/fitToHeight (fit means "fit to N pages wide/tall", 0=automatic)
-- `margins`: "normal" | "wide" | "narrow"
+- `margins`: "normal" | "wide" | "narrow", or custom `{left, right, top, bottom, header, footer}` — all six in inches (0–3); header/footer are the distances of the header/footer text from the paper edge
 - `printGridlines` / `printHeadings`: print gridlines / row-column headings
 - `printArea`: "A1:H40" sets the print area, null clears it
 - `printTitles`: "1:1" repeats those rows at the top of every printed page, null clears

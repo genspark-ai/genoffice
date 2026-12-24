@@ -32,17 +32,24 @@ function visualNode(doc: Document, id: string): HTMLElement | null {
 }
 
 function laidOut(doc: Document, id: string): boolean {
-  const child = visualNode(doc, id)?.firstElementChild
-  return child !== undefined && child !== null && child.getBoundingClientRect().width > 0
+  const node = visualNode(doc, id)
+  const child = node?.firstElementChild
+  return (
+    child !== undefined &&
+    child !== null &&
+    child.getBoundingClientRect().width > 0 &&
+    node?.querySelector('[data-chart-hydrating]') === null
+  )
 }
 
 /// Float DOM attaches a beat after install; wait for every frame's node to
 /// exist and lay out (charts that never paint, e.g. an empty figure, still
-/// have their frame). Gives up quietly: a missing node prints nothing.
+/// have their frame) and for charts still reading their points from the
+/// cells. Gives up quietly: a missing node prints nothing.
 export async function settleVisualNodes(
   doc: Document,
   frames: readonly InstalledVisualFrame[],
-  timeoutMs = 2000,
+  timeoutMs = 5000,
 ): Promise<void> {
   const deadline = Date.now() + timeoutMs
   while (Date.now() < deadline) {

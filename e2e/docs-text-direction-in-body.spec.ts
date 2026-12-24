@@ -79,7 +79,9 @@ const drawn = (paragraph: Locator) =>
   })
 
 const button = (page: Page) =>
-  page.locator('[data-ribbon-body] button:is(.rb-big, .rb-small)[data-tip="Text Direction"]')
+  page.locator(
+    '[data-ribbon-body] button:is(.rb-big, .rb-small):not(.rb-group-fold)[data-tip="Text Direction"]',
+  )
 const items = (page: Page) => page.locator('[data-ribbon-body] .layout-menu button')
 
 async function openMenu(page: Page) {

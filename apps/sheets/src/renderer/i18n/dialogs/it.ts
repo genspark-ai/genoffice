@@ -133,6 +133,8 @@ export const it = {
   dlgHfFooterLeft: 'Piè di pagina · Sinistra',
   dlgHfFooterCenter: 'Piè di pagina · Centro',
   dlgHfFooterRight: 'Piè di pagina · Destra',
+  dlgMarginsHeader: 'Intestazione',
+  dlgMarginsFooter: 'Piè di pagina',
   dlgHfPageNumber: 'Numero di pagina',
   dlgHfPageCount: 'Numero di pagine',
   dlgHfDate: 'Data',

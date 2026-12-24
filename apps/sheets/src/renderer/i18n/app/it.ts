@@ -581,6 +581,7 @@ export const it = {
   appMarginsNormal: 'Margini: normali',
   appMarginsWide: 'Margini: larghi',
   appMarginsNarrow: 'Margini: stretti',
+  appMarginsCustom: 'Margini: personalizzati',
   appPaperSizeNote: 'Dimensioni foglio: {name}',
   appPrintScaleNote: 'Scala di stampa: {scale}%',
   appFitAutomatic: 'automatico',
@@ -619,6 +620,8 @@ export const it = {
   appCsvExportNeedsFullLoad:
     "L'esportazione in CSV richiede la cartella di lavoro completamente caricata — attendi la fine del caricamento.",
   appCsvExportTooLarge: 'Il foglio è troppo grande per essere esportato come CSV.',
+  appCsvExportWorkbookTooLarge:
+    'Questa cartella di lavoro è troppo grande per essere caricata interamente in memoria, quindi non può essere esportata come CSV.',
   appCsvExportCanceled: 'Esportazione CSV annullata.',
   appCsvExported: '{path} esportato.',
   appCsvExportedActiveOnly:
@@ -1132,6 +1135,8 @@ export const it = {
   appMarginNormal: 'Normali',
   appMarginWide: 'Larghi',
   appMarginNarrow: 'Stretti',
+  appMarginCustom: 'Personalizzati',
+  appMarginCustomOpen: 'Margini personalizzati…',
   appOrientationLabel: 'Orientamento',
   appOrientationTitle: 'Orientamento — {value}',
   appPortrait: 'Verticale',
@@ -1661,6 +1666,9 @@ export const it = {
   appVisualFlipV: 'Capovolgi verticalmente',
   appVisualFlipH: 'Capovolgi orizzontalmente',
   appCtxPasteVisual: 'Incolla immagine o forma',
+  appCtxFloatCellPicture: 'Converti in immagine mobile',
+  appCellPictureFloatFailed:
+    "Impossibile convertire questa immagine nella cella in un'immagine mobile.",
 
   // ── Spelling check (F7 / Review ▸ Proofing) ──
   appSpellTitle: 'Ortografia',
@@ -1686,4 +1694,19 @@ export const it = {
   appSpellUnavailable: 'Il controllo ortografico non è disponibile in questa finestra.',
   appSpellReplaceAll: 'Sostituisci tutto con «{suggestion}»',
   appSpellChangedAll: 'Corrette {count} celle di «{word}».',
+  appSpellingBtn: 'Controllo ortografia',
+  appPrevComment: 'Commento precedente',
+  appNextComment: 'Commento successivo',
+  appWorkbookLinks: 'Collegamenti cartella di lavoro',
+  appAccountingFormat: 'Formato numeri contabilità',
+  appPercentStyle: 'Stile percentuale',
+  appCommaStyle: 'Stile separatore',
+  appFillShading: 'Colore riempimento',
+  appNumberFormatLabel: 'Formato numero',
+  appChartCatScatter: 'Dispersione (X, Y)',
+  appChartCatCombo: 'Combinato',
+  appNumTextTitle: 'Numero memorizzato come testo',
+  appNumTextBody: 'Il numero in questa cella è in formato testo o è preceduto da un apostrofo.',
+  appNumTextConvert: 'Converti in numero',
+  appNumTextIgnore: 'Ignora errore',
 } satisfies Record<keyof typeof zh, string>

@@ -20,7 +20,7 @@ test.describe('html editor: insert, resize, drag', () => {
     const { app } = launched
     try {
       const editorPage = await waitForPageWithUrl(app, '://html/')
-      await expect(editorPage.locator('.ribbon-body')).toBeVisible()
+      await expect(editorPage.locator('[data-ribbon-body]')).toBeVisible()
       const frame = editorPage.frameLocator('.preview-frame')
       const content = editorPage.locator('.source-editor .cm-content')
       await editorPage.locator('.ribbon').getByRole('tab', { name: /Split/ }).click()

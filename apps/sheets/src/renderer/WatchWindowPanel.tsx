@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 
 import { formatAddress } from '@genoffice/xlsx-gateway/domain/cell-address'
 import { useI18n } from './i18n/locale'
+import { PanelGlyph } from './panel-glyphs'
 
 /// One watched cell, addressed by stable ids so sheet renames survive.
 export interface WatchCell {
@@ -51,8 +52,13 @@ export function WatchWindowPanel({
         <button className="watch-add" onClick={onAddSelection}>
           {t('appWatchAdd')}
         </button>
-        <button className="watch-close" data-tip={t('appClose')} onClick={onClose}>
-          ✕
+        <button
+          className="watch-close"
+          data-tip={t('appClose')}
+          aria-label={t('appClose')}
+          onClick={onClose}
+        >
+          <PanelGlyph name="close" />
         </button>
       </header>
       {watches.length === 0 ? (
@@ -81,9 +87,10 @@ export function WatchWindowPanel({
                     <button
                       className="watch-remove"
                       data-tip={t('appDeleteLabel')}
+                      aria-label={t('appDeleteLabel')}
                       onClick={() => onRemove(watchKey(cell))}
                     >
-                      ✕
+                      <PanelGlyph name="delete" />
                     </button>
                   </td>
                 </tr>

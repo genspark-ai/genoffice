@@ -1,6 +1,7 @@
 import '@genoffice/ui/tokens.css'
 import {
   VOICE_SAMPLE_RATE,
+  type VoiceConfirm,
   type VoiceEvent,
   type VoiceFile,
   type VoiceFileRejection,
@@ -33,6 +34,8 @@ const textInput = el<HTMLInputElement>('text')
 const deviceSelect = el<HTMLSelectElement>('device')
 const filesRow = el('files')
 const attachButton = el<HTMLButtonElement>('attach')
+const confirmCard = el('confirm')
+const confirmText = el('confirm-text')
 const DEVICE_KEY = 'voice.micDeviceId'
 
 type Phase = 'idle' | 'transcribing' | 'thinking'
@@ -56,6 +59,45 @@ function applyLanguage(lang: Lang): void {
   }
   el('stop').textContent = strings.stop
   el('clear').textContent = strings.clear
+  el('confirm-yes').textContent = strings.confirmYes
+  el('confirm-no').textContent = strings.confirmNo
+  if (asking) confirmText.textContent = confirmQuestion(asking)
+}
+
+// the action waiting for the user's go-ahead, if any
+let asking: VoiceConfirm | null = null
+
+const CONFIRM_KEYS = {
+  press: 'confirmPress',
+  keys: 'confirmKeys',
+  enter: 'confirmEnter',
+  password: 'confirmPassword',
+  passwordEnter: 'confirmPasswordEnter',
+  drop: 'confirmDrop',
+  drag: 'confirmDrag',
+} as const
+
+function confirmQuestion(ask: VoiceConfirm): string {
+  // a label is one line of a button: a long or many-lined one would bury the question
+  const label = ask.label.replace(/\s+/g, ' ').trim().slice(0, 80)
+  // one pass, and by function: a label is another application's text and may hold "{app}" or "$&"
+  return strings[CONFIRM_KEYS[ask.kind]].replace(/\{(label|app)\}/g, (_all, key: string) =>
+    key === 'label' ? label : ask.app,
+  )
+}
+
+function showConfirm(ask: VoiceConfirm | null): void {
+  asking = ask
+  confirmCard.hidden = !ask
+  if (ask) confirmText.textContent = confirmQuestion(ask)
+}
+
+function answerConfirm(yes: boolean): void {
+  if (!asking) return
+  api.confirm(asking.id, yes)
+  showConfirm(null)
+  // the question is answered: reading the rest of it aloud would talk over what happens next
+  hush()
 }
 
 function renderState(): void {
@@ -436,12 +478,21 @@ function onEvent(event: VoiceEvent): void {
         event.text ||
         (event.unfinished ? strings.unfinished : event.mutated ? strings.done : strings.nothingDone)
       addLine('reply', `${text} (${seconds(event.totalMs)})`)
-      say(text)
+      if (!event.quiet) say(text)
       break
     }
     case 'note':
       addLine('reply', event.text)
       say(event.text)
+      break
+    case 'confirm': {
+      const { type: _type, ...ask } = event
+      showConfirm(ask)
+      say(confirmQuestion(ask))
+      break
+    }
+    case 'confirmed':
+      if (asking?.id === event.id) showConfirm(null)
       break
     case 'error':
       showPartial('')
@@ -730,6 +781,8 @@ document.addEventListener('drop', (event) => {
   document.body.dataset.dropping = 'false'
   attachFiles([...(event.dataTransfer?.files ?? [])])
 })
+el('confirm-yes').addEventListener('click', () => answerConfirm(true))
+el('confirm-no').addEventListener('click', () => answerConfirm(false))
 el('stop').addEventListener('click', () => api.stop())
 el('clear').addEventListener('click', () => {
   api.clear()

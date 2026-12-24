@@ -88,7 +88,7 @@ describe('Markdown math', () => {
 
   it('leaves $ in inline code and fenced code literal', () => {
     const inline = html('use `$x$` here')
-    expect(inline).toContain('<code>$x$</code>')
+    expect(inline).toContain('<code dir="ltr">$x$</code>')
     expect(inline).not.toContain('katex')
     const fenced = html('```\n$$\nx\n$$\n$y$\n```')
     expect(fenced).toContain('$$\nx\n$$\n$y$')

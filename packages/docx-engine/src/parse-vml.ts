@@ -172,7 +172,7 @@ export function vmlFloatingRule(xml: string): {
   const shapes =
     xml.match(/<v:(?:shape|rect|roundrect|oval|line|polyline|arc|curve|group)\b[^>]*>/g) ?? []
   if (shapes.length !== 1 || !shapes[0]!.startsWith('<v:line')) return null
-  if (xml.includes('<v:imagedata') || xml.includes('<w:txbxContent')) return null
+  if (VML_PICT_RID_RE.test(xml) || xml.includes('<w:txbxContent')) return null
   const tag = shapes[0]!
   const attr = (name: string) => new RegExp(`\\s${name}="([^"]*)"`).exec(tag)?.[1]
   const style = attr('style') ?? ''
@@ -225,6 +225,11 @@ export interface VmlGroupScale {
 export interface VmlOrigin {
   x: number
   y: number
+  /** the group hangs from the page or margin top, not from its paragraph */
+  pageRelV?: boolean
+  pageRelVFrom?: TextboxDisplay['pageRelVFrom']
+  /** the group is placed across the page, not from its column */
+  pageRelX?: boolean
 }
 
 export function vmlGroupScale(
@@ -276,7 +281,13 @@ export function vmlCoordPx(
  * (m/l absolute, t/r relative, x close, e end) — curve or arc commands bail so
  * the caller draws nothing instead of a wrong solid box.
  */
-export function vmlPathToNormD(path: string, cw: number, ch: number): string | undefined {
+export function vmlPathToNormD(
+  path: string,
+  cw: number,
+  ch: number,
+  ox = 0,
+  oy = 0,
+): string | undefined {
   if (!(cw > 0) || !(ch > 0)) return undefined
   const norm = (v: number, c: number): number => Math.round((v / c) * 10000) / 10000
   const parts: string[] = []
@@ -325,13 +336,163 @@ export function vmlPathToNormD(path: string, cw: number, ch: number): string | u
       for (let k = 0; k < nums.length; k += 2) {
         cx = rel ? cx + nums[k]! : nums[k]!
         cy = rel ? cy + nums[k + 1]! : nums[k + 1]!
-        parts.push(`${k === 0 && move ? 'M' : 'L'} ${norm(cx, cw)} ${norm(cy, ch)}`)
+        parts.push(`${k === 0 && move ? 'M' : 'L'} ${norm(cx - ox, cw)} ${norm(cy - oy, ch)}`)
       }
       continue
     }
     return undefined
   }
   return parts.length > 1 ? parts.join(' ') : undefined
+}
+
+/** "x,y" pair of a coordorigin / coordsize attribute */
+export function vmlCoordPair(value: string | undefined): [number, number] | undefined {
+  const m = /^\s*(-?\d+)[,\s]+(-?\d+)/.exec(value ?? '')
+  return m ? [parseInt(m[1]!, 10), parseInt(m[2]!, 10)] : undefined
+}
+
+/** an SVG drawn at an offset from its shape's box (a path may leave the box) */
+export interface VmlPlacedSvg {
+  dataUrl: string
+  xPx: number
+  yPx: number
+  widthPx: number
+  heightPx: number
+}
+
+function vmlStrokePaint(
+  a: Record<string, string>,
+  stroke: Record<string, string>,
+): { color: string; widthPx: number } | null {
+  const off = (v: string | undefined) => v === 'f' || v === 'false' || v === '0'
+  if (off(a['stroked']) || off(stroke['on'])) return null
+  return {
+    color: vmlColorHex(a['strokecolor']) ?? vmlColorHex(stroke['color']) ?? '000000',
+    widthPx: vmlLengthPx(a['strokeweight']) ?? vmlLengthPx(stroke['weight']) ?? 1,
+  }
+}
+
+/** clockwise turn (VML rotation, degrees) of a px point about a centre */
+function vmlTurn(
+  deg: number | undefined,
+  cx: number,
+  cy: number,
+): (x: number, y: number) => [number, number] {
+  const r = (v: number) => Math.round(v * 100) / 100
+  if (!deg) return (x, y) => [r(x), r(y)]
+  const rad = (deg * Math.PI) / 180
+  const cos = Math.cos(rad)
+  const sin = Math.sin(rad)
+  return (x, y) => [
+    r(cx + (x - cx) * cos - (y - cy) * sin),
+    r(cy + (x - cx) * sin + (y - cy) * cos),
+  ]
+}
+
+function placedSvg(
+  body: string,
+  minX: number,
+  minY: number,
+  maxX: number,
+  maxY: number,
+  pad: number,
+): VmlPlacedSvg {
+  const r = (v: number) => Math.round(v * 100) / 100
+  const x = r(minX - pad)
+  const y = r(minY - pad)
+  const w = r(maxX - minX + 2 * pad)
+  const h = r(maxY - minY + 2 * pad)
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${x} ${y} ${w} ${h}">${body}</svg>`
+  return {
+    dataUrl: `data:image/svg+xml,${encodeURIComponent(svg)}`,
+    xPx: x,
+    yPx: y,
+    widthPx: w,
+    heightPx: h,
+  }
+}
+
+/**
+ * Straight-segment path of a v:shape → SVG over the path's own extent. The
+ * path maps from coordorigin / coordsize onto the w×h box and may run past it,
+ * as Word draws it.
+ */
+export function vmlPathSvg(
+  a: Record<string, string>,
+  stroke: Record<string, string>,
+  fill: Record<string, string>,
+  wPx: number,
+  hPx: number,
+): VmlPlacedSvg | null {
+  const style = a['style'] ?? ''
+  const flip = vmlStyleProp(style, 'flip') ?? ''
+  const turn = vmlTurn(vmlRotationDeg(style), wPx / 2, hPx / 2)
+  const cs = vmlCoordPair(a['coordsize'])
+  const co = vmlCoordPair(a['coordorigin']) ?? [0, 0]
+  const norm = a['path'] && cs ? vmlPathToNormD(a['path'], cs[0], cs[1], co[0], co[1]) : undefined
+  if (!norm) return null
+  const off = (v: string | undefined) => v === 'f' || v === 'false' || v === '0'
+  const line = vmlStrokePaint(a, stroke)
+  const fillHex =
+    off(a['filled']) || off(fill['on'])
+      ? undefined
+      : (vmlColorHex(a['fillcolor']) ?? vmlColorHex(fill['color']) ?? 'FFFFFF')
+  if (!line && (!fillHex || fillHex.toUpperCase() === 'FFFFFF')) return null
+  let minX = Infinity
+  let minY = Infinity
+  let maxX = -Infinity
+  let maxY = -Infinity
+  const toks = norm.split(' ')
+  const out: string[] = []
+  for (let i = 0; i < toks.length; i++) {
+    const nx = Number(toks[i])
+    const ny = Number(toks[i + 1])
+    if (!Number.isFinite(nx) || !Number.isFinite(ny)) {
+      out.push(toks[i]!)
+      continue
+    }
+    i++
+    const [x, y] = turn(
+      (flip.includes('x') ? 1 - nx : nx) * wPx,
+      (flip.includes('y') ? 1 - ny : ny) * hPx,
+    )
+    minX = Math.min(minX, x)
+    maxX = Math.max(maxX, x)
+    minY = Math.min(minY, y)
+    maxY = Math.max(maxY, y)
+    out.push(String(x), String(y))
+  }
+  const d = out.join(' ')
+  if (!Number.isFinite(minX) || !Number.isFinite(minY)) return null
+  const paint =
+    ` fill="${fillHex ? `#${fillHex}` : 'none'}"` +
+    (line ? ` stroke="#${line.color}" stroke-width="${line.widthPx}"` : '')
+  return placedSvg(`<path d="${d}"${paint}/>`, minX, minY, maxX, maxY, (line?.widthPx ?? 0) / 2 + 1)
+}
+
+/** a v:line between two points (px), turned about its middle by the style rotation → SVG over the segment */
+export function vmlLineSvg(
+  a: Record<string, string>,
+  stroke: Record<string, string>,
+  fromX: number,
+  fromY: number,
+  toX: number,
+  toY: number,
+): VmlPlacedSvg | null {
+  const line = vmlStrokePaint(a, stroke)
+  if (!line || ![fromX, fromY, toX, toY].every(Number.isFinite)) return null
+  const turn = vmlTurn(vmlRotationDeg(a['style'] ?? ''), (fromX + toX) / 2, (fromY + toY) / 2)
+  const [x1, y1] = turn(fromX, fromY)
+  const [x2, y2] = turn(toX, toY)
+  const r = (v: number) => Math.round(v * 100) / 100
+  return placedSvg(
+    `<line x1="${r(x1)}" y1="${r(y1)}" x2="${r(x2)}" y2="${r(y2)}" stroke="#${line.color}" stroke-width="${line.widthPx}"/>`,
+    Math.min(x1, x2),
+    Math.min(y1, y2),
+    Math.max(x1, x2),
+    Math.max(y1, y2),
+    line.widthPx / 2 + 1,
+  )
 }
 
 /** shape dimension → px: explicit units directly, unitless via the group scale */
@@ -471,7 +632,8 @@ export function vmlShapeSvg(
   pict: string,
   shapeTypes?: Pick<ReadonlyMap<string, Record<string, string>>, 'get'>,
 ): { dataUrl: string; widthPx: number; heightPx: number; style: string } | null {
-  if (/<v:(group|imagedata|textpath|textbox)\b|<w:txbxContent/.test(pict)) return null
+  if (/<v:(group|textpath|textbox)\b|<w:txbxContent/.test(pict) || VML_PICT_RID_RE.test(pict))
+    return null
   const m = vmlPictShape(pict)
   if (!m) return null
   const [, rawKind, attrText] = m
@@ -534,9 +696,9 @@ export function vmlShapeSvg(
     body = `<rect x="${ix}" y="${ix}" width="${iw}" height="${ih}"${r > 0 ? ` rx="${r}"` : ''}${paint}/>`
   } else {
     const path = a['path'] ?? VML_SPT_PATHS[a['o:spt'] ?? '']
-    const cs = /^\s*(-?\d+)[,\s]+(-?\d+)/.exec(a['coordsize'] ?? '21600,21600')
-    const d =
-      path && cs ? vmlPathToNormD(path, parseInt(cs[1]!, 10), parseInt(cs[2]!, 10)) : undefined
+    const cs = vmlCoordPair(a['coordsize'] ?? '21600,21600')
+    const co = vmlCoordPair(a['coordorigin']) ?? [0, 0]
+    const d = path && cs ? vmlPathToNormD(path, cs[0], cs[1], co[0], co[1]) : undefined
     if (!d) return null
     let axis = 0
     const placed = d

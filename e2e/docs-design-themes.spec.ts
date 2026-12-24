@@ -102,7 +102,7 @@ async function designTab(page: Page) {
   if (!(await tab.evaluate((el) => el.classList.contains('active')))) await tab.click()
 }
 const bigButton = (page: Page, label: string) =>
-  page.locator('.rb-big', { has: page.getByText(label, { exact: true }) })
+  page.locator('.rb-big:not(.rb-group-fold)', { has: page.getByText(label, { exact: true }) })
 
 const OFFICE = {
   headFill: 'rgb(68, 114, 196)',
@@ -362,7 +362,9 @@ test('Design > style sets: Save as a New Style Set survives a restart, applies, 
     await expect.poll(caps).toBe('none')
 
     // Set as Default keeps the theme and the style set for new documents
-    await page.locator('.rb-big', { has: page.getByText('Themes', { exact: true }) }).click()
+    await page
+      .locator('.rb-big:not(.rb-group-fold)', { has: page.getByText('Themes', { exact: true }) })
+      .click()
     await page.locator('.theme-gallery').getByTestId('theme-facet').click()
     await openSets()
     await menu().getByTestId('style-set-custom-House style').click()

@@ -1,0 +1,37 @@
+import type { QuickWords } from './words'
+
+export default {
+  next: [
+    'pagina successiva',
+    'prossima pagina',
+    'diapositiva successiva',
+    'vai alla pagina successiva',
+  ],
+  previous: ['pagina precedente', 'diapositiva precedente', 'vai alla pagina precedente'],
+  down: ['scorri verso il basso', 'scorri in basso', 'scorri giù'],
+  up: ['scorri verso l’alto', 'scorri in alto', 'scorri su'],
+  start: ['prima pagina', 'prima diapositiva', "vai all'inizio", "torna all'inizio"],
+  end: ['ultima pagina', 'ultima diapositiva', 'vai alla fine'],
+  zoomIn: ['ingrandisci la pagina', 'ingrandire la pagina'],
+  zoomOut: ['riduci la pagina', 'rimpicciolisci la pagina'],
+  zoomFit: ['adatta alla larghezza', 'larghezza pagina'],
+  undo: ["annulla l'ultima azione", "annulla l'ultima modifica"],
+  redo: ['ripristina'],
+  home: ['torna alla home', 'vai alla home', 'torna alla schermata iniziale'],
+  again: ['ancora', 'ancora una volta', 'di nuovo'],
+  save: ['salva', 'salva il file', 'salvare'],
+  copy: ['copia'],
+  paste: ['incolla'],
+  selectAll: ['seleziona tutto'],
+  newTab: ['nuova scheda', 'apri una nuova scheda'],
+  reload: ['ricarica', 'aggiorna la pagina', 'ricarica la pagina'],
+  page: [
+    'pagina {n}',
+    'diapositiva {n}',
+    'vai a pagina {n}',
+    'vai alla pagina {n}',
+    'vai alla diapositiva {n}',
+  ],
+  before: ['per favore', 'per piacere', 'puoi'],
+  after: ['per favore', 'per piacere'],
+} satisfies QuickWords

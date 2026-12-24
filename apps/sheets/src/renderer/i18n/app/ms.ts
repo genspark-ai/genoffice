@@ -548,6 +548,7 @@ export const ms = {
   appMarginsNormal: 'Jidar: biasa',
   appMarginsWide: 'Jidar: lebar',
   appMarginsNarrow: 'Jidar: sempit',
+  appMarginsCustom: 'Jidar: tersuai',
   appPaperSizeNote: 'Saiz kertas: {name}',
   appPrintScaleNote: 'Skala cetakan: {scale}%',
   appFitAutomatic: 'automatik',
@@ -585,6 +586,8 @@ export const ms = {
   appCsvExportNeedsFullLoad:
     'Eksport CSV memerlukan buku kerja dimuatkan sepenuhnya — tunggu pemuatan selesai.',
   appCsvExportTooLarge: 'Helaian terlalu besar untuk dieksport sebagai CSV.',
+  appCsvExportWorkbookTooLarge:
+    'Buku kerja ini terlalu besar untuk dimuatkan sepenuhnya ke dalam memori, jadi ia tidak boleh dieksport sebagai CSV.',
   appCsvExportCanceled: 'Eksport CSV dibatalkan.',
   appCsvExported: '{path} dieksport.',
   appCsvExportedActiveOnly:
@@ -1092,6 +1095,8 @@ export const ms = {
   appMarginNormal: 'Biasa',
   appMarginWide: 'Lebar',
   appMarginNarrow: 'Sempit',
+  appMarginCustom: 'Tersuai',
+  appMarginCustomOpen: 'Jidar Tersuai…',
   appOrientationLabel: 'Orientasi',
   appOrientationTitle: 'Orientasi — {value}',
   appPortrait: 'Potret',
@@ -1619,6 +1624,8 @@ export const ms = {
   appVisualFlipV: 'Balikkan Menegak',
   appVisualFlipH: 'Balikkan Mendatar',
   appCtxPasteVisual: 'Tampal Gambar atau Bentuk',
+  appCtxFloatCellPicture: 'Tukar kepada imej terapung',
+  appCellPictureFloatFailed: 'Tidak dapat menukar imej sel ini kepada imej terapung.',
 
   // ── Spelling check (F7 / Review ▸ Proofing) ──
   appSpellTitle: 'Ejaan',
@@ -1644,4 +1651,19 @@ export const ms = {
   appSpellUnavailable: 'Semakan ejaan tidak tersedia dalam tetingkap ini.',
   appSpellReplaceAll: 'Ganti semua dengan "{suggestion}"',
   appSpellChangedAll: '{count} sel dengan "{word}" telah dibetulkan.',
+  appSpellingBtn: 'Ejaan',
+  appPrevComment: 'Ulasan Sebelumnya',
+  appNextComment: 'Ulasan Seterusnya',
+  appWorkbookLinks: 'Pautan Buku Kerja',
+  appAccountingFormat: 'Format Nombor Perakaunan',
+  appPercentStyle: 'Gaya Peratus',
+  appCommaStyle: 'Gaya Koma',
+  appFillShading: 'Warna Isian',
+  appNumberFormatLabel: 'Format Nombor',
+  appChartCatScatter: 'X Y (Serakan)',
+  appChartCatCombo: 'Kombo',
+  appNumTextTitle: 'Nombor Disimpan sebagai Teks',
+  appNumTextBody: 'Nombor dalam sel ini berformat teks atau didahului apostrofi.',
+  appNumTextConvert: 'Tukar kepada Nombor',
+  appNumTextIgnore: 'Abaikan Ralat',
 } satisfies Record<keyof typeof zh, string>

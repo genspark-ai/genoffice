@@ -5,7 +5,7 @@
  */
 import { test, expect, type ElectronApplication, type Page } from '@playwright/test'
 import { rmSync } from 'node:fs'
-import { launchShell, closeAndSaveVideo, waitForPageWithUrl } from './helpers'
+import { launchShell, closeAndSaveVideo, waitForPageWithUrl, reveal } from './helpers'
 import { para, saveFromMenu } from './docs-objects-fixture'
 import { open, part, ribbonTab, savedBody } from './docs-word-acceptance-kit'
 
@@ -23,7 +23,9 @@ const menuEnabled = (app: ElectronApplication, path: string[]) =>
   }, path)
 
 const big = (page: Page, name: string | RegExp) =>
-  page.locator('[data-ribbon-body] button:is(.rb-big, .rb-small)', { hasText: name })
+  page.locator('[data-ribbon-body] button:is(.rb-big, .rb-small):not(.rb-group-fold)', {
+    hasText: name,
+  })
 const status = (page: Page) => page.locator('.status-bar .status-msg')
 const dirty = (page: Page) =>
   page.locator('.qa-btn[data-tip^="Save"]').evaluate((b) => !(b as HTMLButtonElement).disabled)
@@ -90,6 +92,7 @@ test('a blank document greys and enables the ribbon as Word does, and the Review
       await ribbonTab(page, tab)
       for (const [name, live, nth] of controls) {
         const control = big(page, name).nth(nth ?? 0)
+        await reveal(control)
         await expect(control, `${tab} > ${name} ${nth ?? ''}`).toBeVisible()
         if (live) await expect(control, `${tab} > ${name} ${nth ?? ''}`).toBeEnabled()
         else await expect(control, `${tab} > ${name} ${nth ?? ''}`).toBeDisabled()
@@ -100,7 +103,7 @@ test('a blank document greys and enables the ribbon as Word does, and the Review
 
     // Layout > Align opens with nothing to line up: its align items are greyed, the frame ones not
     await ribbonTab(page, 'Layout')
-    await big(page, /^Align$/).click()
+    await (await reveal(big(page, /^Align$/))).click()
     const items = page.locator('[data-rb-panel].layout-menu button')
     for (const name of ['Align Left', 'Align Middle', 'Distribute Horizontally'])
       await expect(items.filter({ hasText: name })).toBeDisabled()
@@ -112,9 +115,9 @@ test('a blank document greys and enables the ribbon as Word does, and the Review
     // Review: the four are live with nothing tracked, and say so without touching the document
     await ribbonTab(page, 'Review')
     expect(await dirty(page)).toBe(false)
-    await big(page, 'Next Change').click()
+    await (await reveal(big(page, 'Next Change'))).click()
     await expect(status(page)).toContainText('No tracked changes')
-    await big(page, /^Accept$/).click()
+    await (await reveal(big(page, /^Accept$/))).click()
     const accept = page.locator('[data-rb-panel].layout-menu button')
     await expect(accept.filter({ hasText: 'Accept and Move to Next' })).toBeEnabled()
     await expect(accept.filter({ hasText: 'Accept All Changes Shown' })).toBeDisabled()
@@ -122,12 +125,12 @@ test('a blank document greys and enables the ribbon as Word does, and the Review
     await page.screenshot({ path: test.info().outputPath('review-accept.png') })
     await accept.filter({ hasText: /^Accept All Changes$/ }).click()
     await expect(status(page)).toContainText('No tracked changes to process')
-    await big(page, /^Reject$/).click()
+    await (await reveal(big(page, /^Reject$/))).click()
     await page
       .locator('[data-rb-panel].layout-menu button', { hasText: 'Reject and Move to Next' })
       .click()
     await expect(status(page)).toContainText('No tracked changes to process')
-    await big(page, 'Previous Change').click()
+    await (await reveal(big(page, 'Previous Change'))).click()
     await expect(status(page)).toContainText('No tracked changes')
     expect(await dirty(page)).toBe(false)
 
@@ -200,7 +203,7 @@ test('a comment on an empty paragraph is shown beside it, saved as a range aroun
 
     await ribbonTab(page, 'Review')
     await expect(big(page, 'Show Comments')).toBeDisabled()
-    await big(page, 'New Comment').click()
+    await (await reveal(big(page, 'New Comment'))).click()
     const pane = page.locator('.comments-pane')
     await pane.locator('.comment-compose textarea').fill('why is this line empty')
     await pane.locator('.comment-compose-actions button.primary').click()
@@ -296,7 +299,7 @@ test('a comment on an empty paragraph is shown beside it, saved as a range aroun
       .toBe(true)
 
     await ribbonTab(page, 'Review')
-    await big(page, /^Delete$/).click()
+    await (await reveal(big(page, /^Delete$/))).click()
     await page
       .locator('[data-rb-panel].layout-menu button', { hasText: 'Delete All Comments' })
       .click()
@@ -360,7 +363,7 @@ test('New Comment is live in an empty paragraph of a table cell, and the cell ke
     expect(await menuEnabled(app, ['Insert', 'Comment'])).toBe(true)
 
     await ribbonTab(page, 'Review')
-    await big(page, 'New Comment').click()
+    await (await reveal(big(page, 'New Comment'))).click()
     const pane = page.locator('.comments-pane')
     await pane.locator('.comment-compose textarea').fill('this cell line is empty')
     await pane.locator('.comment-compose-actions button.primary').click()

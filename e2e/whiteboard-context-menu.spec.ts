@@ -35,7 +35,7 @@ test('a right-click opens a menu for the object under it, and for the empty canv
     const item = (name: string) => menu.getByRole('menuitem', { name })
     await expect(shapes).toHaveCount(2)
     // the AI panel would cover the left of the board in a narrow window
-    const ai = board.locator('button[aria-label="Genspark AI"][aria-pressed="true"]')
+    const ai = board.locator('button[aria-label="Genspark"][aria-pressed="true"]')
     if (await ai.count()) await ai.click()
 
     // the object under the pointer becomes the selection the menu acts on

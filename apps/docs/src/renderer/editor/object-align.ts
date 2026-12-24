@@ -129,7 +129,7 @@ export function objectBox(view: EditorView, pos: number): Box | null {
 }
 
 /** The paper (or its text area) around `box`, client px: the page the object's middle is on. */
-function pageFrame(view: EditorView, box: Box, margin: boolean, zoom: number): Box | null {
+export function pageFrame(view: EditorView, box: Box, margin: boolean, zoom: number): Box | null {
   const paper = view.dom.closest<HTMLElement>('.doc-page')
   if (!paper) return null
   const paperRect = paper.getBoundingClientRect()

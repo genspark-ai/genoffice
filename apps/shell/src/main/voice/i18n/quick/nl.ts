@@ -1,0 +1,26 @@
+import type { QuickWords } from './words'
+
+export default {
+  next: ['volgende pagina', 'volgende dia', 'ga naar de volgende pagina'],
+  previous: ['vorige pagina', 'vorige dia', 'ga naar de vorige pagina'],
+  down: ['scrol naar beneden', 'scroll naar beneden', 'naar beneden scrollen'],
+  up: ['scrol naar boven', 'scroll naar boven', 'naar boven scrollen'],
+  start: ['eerste pagina', 'eerste dia', 'naar het begin', 'terug naar boven'],
+  end: ['laatste pagina', 'laatste dia', 'naar het einde', 'helemaal naar beneden'],
+  zoomIn: ['pagina vergroten', 'vergroot de pagina'],
+  zoomOut: ['pagina verkleinen', 'verklein de pagina'],
+  zoomFit: ['paginabreedte', 'aanpassen aan breedte'],
+  undo: ['ongedaan maken', 'maak dat ongedaan'],
+  redo: ['opnieuw uitvoeren'],
+  home: ['terug naar het startscherm', 'ga naar het startscherm'],
+  again: ['nog een keer', 'nog eens', 'opnieuw'],
+  save: ['opslaan', 'bestand opslaan', 'sla op'],
+  copy: ['kopiëren', 'kopieer'],
+  paste: ['plakken', 'plak'],
+  selectAll: ['alles selecteren', 'selecteer alles'],
+  newTab: ['nieuw tabblad', 'open een nieuw tabblad'],
+  reload: ['vernieuwen', 'herladen', 'pagina vernieuwen'],
+  page: ['pagina {n}', 'dia {n}', 'ga naar pagina {n}', 'naar pagina {n}', 'ga naar dia {n}'],
+  before: ['alsjeblieft', 'alstublieft', 'kun je'],
+  after: ['alsjeblieft', 'alstublieft'],
+} satisfies QuickWords

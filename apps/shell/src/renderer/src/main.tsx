@@ -12,9 +12,10 @@ import '@genoffice/ui/ai-skills.css'
 import 'katex/dist/katex.min.css'
 import './home.css'
 import './tabbar.css'
-import { installScreenTips } from '@genoffice/ui'
+import { installDialogDrag, installScreenTips } from '@genoffice/ui'
 
 installScreenTips()
+installDialogDrag()
 
 // macOS shell window is created with vibrancy; a transparent body lets the
 // editor views' translucent regions (e.g. slides thumbnail pane) show it

@@ -117,6 +117,39 @@ function cancelShow(): void {
   }
 }
 
+/** The box a tip hangs from. A control laid out as `display: contents` (the
+ *  glyph half of a split button, whose glyph and caption are placed by the
+ *  pill around it) has no box of its own and measures 0 x 0 at the origin, so
+ *  its tip landed in the window's corner: take the box its children make. */
+function anchorBox(el: Element): DOMRect {
+  const own = el.getBoundingClientRect()
+  if (own.width > 0 || own.height > 0) return own
+  let left = Infinity
+  let top = Infinity
+  let right = -Infinity
+  let bottom = -Infinity
+  for (const child of Array.from(el.children)) {
+    const r = child.getBoundingClientRect()
+    if (r.width === 0 && r.height === 0) continue
+    left = Math.min(left, r.left)
+    top = Math.min(top, r.top)
+    right = Math.max(right, r.right)
+    bottom = Math.max(bottom, r.bottom)
+  }
+  if (!Number.isFinite(left)) return own
+  const box = {
+    left,
+    top,
+    right,
+    bottom,
+    x: left,
+    y: top,
+    width: right - left,
+    height: bottom - top,
+  }
+  return { ...box, toJSON: () => box }
+}
+
 function hide(): void {
   cancelShow()
   if (autoHideTimer !== null) {
@@ -152,7 +185,7 @@ function show(el: Element, doc: Document): void {
   t.el.style.top = '0px'
   const anchorSel = el.getAttribute('data-tip-anchor')
   const anchorEl = (anchorSel && el.querySelector(anchorSel)) || el
-  const rect = anchorEl.getBoundingClientRect()
+  const rect = anchorBox(anchorEl)
   const tipRect = t.el.getBoundingClientRect()
   const maxLeft = window.innerWidth - tipRect.width - EDGE_PAD_PX
   let left: number

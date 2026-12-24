@@ -1,7 +1,6 @@
 import { showToast } from '../components/toast-bus'
 import {
   aiPanelWidthAtPointer,
-  AiPanelSideButton,
   AiModelPicker,
   type AiModelPickerBridge,
   AiSkillChips,
@@ -254,7 +253,6 @@ const EDIT_STARTER_PROMPTS: StringKey[] = [
   'aiStarterPolishAll',
   'aiStarterContinue',
   'aiStarterFillTemplate',
-  'aiStarterMindMap',
 ]
 
 /** resizable panel width: persisted, clamped so neither pane collapses */
@@ -1544,10 +1542,6 @@ export function AiPanel({
       }
       actions={
         <>
-          <AiPanelSideButton
-            lang={lang}
-            onMove={(side) => window.desktop.setAiPanelPrefs({ side })}
-          />
           {(chat.length > 0 || historicChat.length > 0) && (
             <button
               className="ai-header-btn"
@@ -1555,7 +1549,7 @@ export function AiPanel({
               data-tip={t('aiNewChatTitle')}
               aria-label={t('aiNewChatTitle')}
             >
-              <IconNewChat size={16} />
+              <IconNewChat size={15} />
             </button>
           )}
           {onCollapse && (
@@ -1608,8 +1602,7 @@ export function AiPanel({
             title={t(docEmpty ? 'aiEmptyDraftTitle' : 'aiEmptyTitle')}
             body={
               <>
-                {t(docEmpty ? 'aiEmptyDraftBody1' : 'aiEmptyBody1')}
-                <br />
+                {t(docEmpty ? 'aiEmptyDraftBody1' : 'aiEmptyBody1')}{' '}
                 {t(docEmpty ? 'aiEmptyDraftBody2' : 'aiEmptyBody2')}
               </>
             }

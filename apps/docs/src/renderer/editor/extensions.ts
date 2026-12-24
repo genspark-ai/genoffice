@@ -8,17 +8,20 @@ import {
   inheritedEaFamily,
   type FaceOf,
 } from '../text-layout/run-faces'
-import { textParaLineBox } from '../text-layout/para-line-box'
-import { planStrayTab } from '../text-layout/stray-tab-stop'
+import { strayLineBox, textParaLineBox } from '../text-layout/para-line-box'
+import { planStrayTab, widthBeforeTabAtLeast } from '../text-layout/stray-tab-stop'
 import { runOwnLatinFace } from '../text-layout/script-rules'
 import {
+  balancedSpaceSegments,
   inlineSegments,
   rtlNumberSeparators,
   runIsRtl,
+  scriptSizeSegments,
   RTL_SEPARATOR_CLASS,
   RTL_SEPARATOR_STYLE,
   type InlineRun,
   type InlineSegments,
+  type Segment,
 } from '../text-layout/inline-segments'
 import { isMultiSelectModifier, MultiSelect } from './multi-select'
 import { retypedCellParas } from './retyped-cell-paras'
@@ -230,6 +233,7 @@ import { WrapObstaclesExtension } from './wrap-obstacles'
 import { textboxBandBottom, textboxBandTop } from './obstacle-plan'
 export { textboxBandBottom, textboxBandTop } from './obstacle-plan'
 import { TableHandle } from './table-handle'
+import { noteTableStyleDrawn } from '../table-style-use'
 import { activeTracking, TRACK_IGNORE, TrackChangesExtension } from './revisions'
 import {
   cellSpacingBorderPx,
@@ -265,10 +269,12 @@ import {
   runSpanSpecs,
   loneRunSegments,
   textboxBoxStyle,
+  staticInheritedFaces,
   textboxFloatPlacement,
   textboxIsFilled,
   wireChartEditing,
 } from './protected-render'
+import { staticRunReflections } from './text-reflection'
 import { isStraightLineKind, shapeBackgroundCss } from './shape-svg'
 import {
   BoldMark,
@@ -305,6 +311,7 @@ import {
   TabStopExtension,
   WsRunLineHeightExtension,
   TrailingSpaceFillExtension,
+  ReflectionExtension,
 } from './decoration-extensions'
 import { rubyReadingCss } from './phonetic-guide'
 import { JustifyShrinkExtension } from './justify-shrink'
@@ -343,6 +350,7 @@ import { StoryViewExtension } from './story-view'
 import { PageGapNavExtension } from './page-gap-nav'
 import { PromptFocusExtension } from './prompt-focus'
 import { TrailingTableExitExtension } from './trailing-table-exit'
+import { TableJoinExtension } from './table-join'
 import { carriedBlock, carriedNoteRef } from './carried-nodes'
 import {
   imgAsPngDataUrl,
@@ -484,6 +492,8 @@ const anchorAttrs = {
   bidi: { default: false },
   /** w:bidi from the style chain / pPrDefault: mirrors jc like bidi, never saved */
   bidiInherited: { default: false },
+  /** the paragraph says left-to-right itself: saved as w:bidi off, never guessed back from its style or text */
+  bidiOff: { default: false },
   /** render-only RTL inferred from run w:rtl / RTL script when w:bidi is absent
       (HTML-converted docs); align is the visual value as-is, never saved */
   bidiInferred: { default: false },
@@ -903,6 +913,7 @@ export const DocEqLayout = Node.create({
   },
   renderHTML({ node, HTMLAttributes }) {
     const { kind, a, b } = node.attrs
+    if (kind === 'single') return ['span', { ...HTMLAttributes, class: 'doc-eq-single' }, String(b)]
     if (kind === 'combine') {
       return [
         'span',
@@ -1791,13 +1802,12 @@ export const DocParagraph = Node.create({
         const styleFirst = styleFirstLineIndent((node.attrs.styleId as string | null) ?? null, true)
         const effectiveFirst = chars || (firstLine ?? styleFirst)
         // AutoFormat "Set left- and first-indent with tabs and backspaces" (Word):
-        // this is the Backspace half of that option — off, the first Backspace
-        // joins the previous paragraph directly, as before the feature
-        if (effectiveFirst > 0 && !autocorrectEnabled('tabIndents')) return false
+        // off, the first-line indent stays and only a left indent is taken away
+        const clearsFirst = effectiveFirst > 0 && autocorrectEnabled('tabIndents')
         const hasLeft = Number(node.attrs.indentLeft) > 0
-        if (!(effectiveFirst > 0) && !hasLeft) return false
+        if (!clearsFirst && !hasLeft) return false
         return this.editor.commands.command(({ tr }) => {
-          if (effectiveFirst > 0) {
+          if (clearsFirst) {
             tr.setNodeMarkup($from.before(), undefined, {
               ...node.attrs,
               indentFirstLineChars: null,
@@ -2129,6 +2139,7 @@ export function paragraphInlineSegments(
               csFont: a.csFont as string | null,
               eaLang: a.eaLang as string | null,
               rtl: runIsRtl(a),
+              vertAlign: a.vertAlign as string | null,
             }
           : null,
       })
@@ -2780,13 +2791,47 @@ function strayTabSpecs(
 ): { css: string; specs: DomSpec[] } {
   const left = ind?.leftTwips ?? (typeof line.indentLeft === 'number' ? line.indentLeft : 0)
   const tabCount = runs.reduce((n, r) => n + (r.text.match(/\t/g)?.length ?? 0), 0)
-  const plan = planStrayTab(strayTabStops(line), left, tabCount)
-  const at = runs.findIndex((r) => r.text.includes('\t'))
-  if (plan.kind === 'grid' || runs[at].image || runs.some((r) => r.text.includes('\n')))
-    return {
-      css: `white-space:pre-wrap;tab-size:${(plan.kind === 'grid' ? plan.tabSizeTwips : plan.stopTwips - left) / 20}pt`,
-      specs: strayLineSpecs(runs),
+  const firstLine = listed ? 0 : (ind?.firstLineTwips ?? 0)
+  const plan = planStrayTab(
+    strayTabStops(line),
+    left,
+    tabCount,
+    firstLine,
+    widthBeforeTabAtLeast(runs),
+  )
+  if (plan.kind === 'left' && !runs.some((r) => r.image || r.text.includes('\n'))) {
+    const segments: Run[][] = [[]]
+    for (const run of runs) {
+      run.text.split('\t').forEach((text, k) => {
+        if (k > 0) segments.push([])
+        if (text) segments[segments.length - 1].push({ ...run, text })
+      })
     }
+    return {
+      css: 'white-space:pre-wrap',
+      specs: segments.flatMap((seg, k): DomSpec[] =>
+        k < plan.widthsTwips.length
+          ? [
+              [
+                'span',
+                { class: 'doc-stray-ltab', style: `min-width:${plan.widthsTwips[k] / 20}pt` },
+                ...strayLineSpecs(seg),
+              ],
+            ]
+          : strayLineSpecs(seg),
+      ),
+    }
+  }
+  const at = runs.findIndex((r) => r.text.includes('\t'))
+  if (plan.kind !== 'right' || runs[at].image || runs.some((r) => r.text.includes('\n'))) {
+    const pitch =
+      plan.kind === 'grid'
+        ? plan.tabSizeTwips
+        : plan.kind === 'left'
+          ? plan.widthsTwips[0]
+          : plan.stopTwips - left
+    return { css: `white-space:pre-wrap;tab-size:${pitch / 20}pt`, specs: strayLineSpecs(runs) }
+  }
   const i = runs[at].text.indexOf('\t')
   const before = [...runs.slice(0, at), { ...runs[at], text: runs[at].text.slice(0, i) }]
   const after = [{ ...runs[at], text: runs[at].text.slice(i + 1) }, ...runs.slice(at + 1)]
@@ -2806,12 +2851,22 @@ function strayTabSpecs(
 }
 
 /** the anchor paragraph's line is a sibling widget beside a side-wrapped
- *  drawing; a text-box block with no text of its own draws it as its strut */
+ *  picture; a text-box block draws it itself (its own text, or its strut) */
 function anchorLineBeside(attrs: Record<string, unknown>): boolean {
   if (attrs.invisibleMarker || !/-(?:left|right)$/.test(String(attrs.imageWrap ?? ''))) return false
-  const boxes = attrs.textboxes as unknown[] | null
-  const stray = attrs.strayRuns as unknown[] | null
-  return !boxes?.length || !!stray?.length
+  return !(attrs.textboxes as unknown[] | null)?.length
+}
+
+/** the extent a centered or right-aligned inline group takes on its line; 0 when it shares the line with text */
+export function inlineGroupWidthPx(
+  attrs: Record<string, unknown>,
+  boxes: readonly TextboxDisplay[],
+): number {
+  if (attrs.imageAlign !== 'center' && attrs.imageAlign !== 'right') return 0
+  if ((attrs.strayRuns as unknown[] | null)?.length) return 0
+  // only a group that is the paragraph's one drawing: several share the line as main lays them
+  if (!boxes.every((b) => b.floating && b.inlineExtentWidthPx)) return 0
+  return boxes[0]?.inlineExtentWidthPx ?? 0
 }
 
 export function anchorLineSpec(line: Record<string, unknown>): DomSpec {
@@ -3854,6 +3909,7 @@ export const DocTable = Node.create({
       sdtShell: { default: null as string | null },
       /** RTL table (tblPr w:bidiVisual): columns right to left */
       bidiVisual: { default: false },
+      bidiVisualEdited: { default: false },
       /** alt text (tblPr w:tblCaption / w:tblDescription) */
       tblCaption: { default: null as string | null },
       tblDescription: { default: null as string | null },
@@ -3883,7 +3939,10 @@ export const DocTable = Node.create({
     if (node.attrs.docxIndex !== null) attrs['data-idx'] = String(node.attrs.docxIndex)
     if (propChangePending(node.attrs.tblPrChange) || propChangePending(node.attrs.tblGridChange))
       attrs['data-rev-fmt'] = '1'
-    if (node.attrs.tblStyleId) attrs['data-tbl-style'] = String(node.attrs.tblStyleId)
+    if (node.attrs.tblStyleId) {
+      attrs['data-tbl-style'] = String(node.attrs.tblStyleId)
+      noteTableStyleDrawn(String(node.attrs.tblStyleId))
+    }
     const look = node.attrs.tblLook as Record<string, boolean> | null
     if (look?.bandedRows === false) attrs['data-tbl-nohband'] = '1'
     if (look?.firstRow === false) attrs['data-tbl-nofirstrow'] = '1'
@@ -4717,6 +4776,8 @@ export const DocProtected = Node.create({
       carriedDy: { default: null as number | null, rendered: false },
       /** wp:anchor locked="1": keep the anchor paragraph fixed while dragging */
       imageAnchorLocked: { default: false },
+      /** relativeFrom of each axis as the file spells it, which may be a frame only read here */
+      imageFileFrame: { default: null as { h?: string; v?: string } | null, rendered: false },
       /** margin-relative wp:align preset (Word position gallery) */
       imagePosH: { default: null as string | null },
       imagePosV: { default: null as string | null },
@@ -5323,7 +5384,14 @@ function protectedDomSpec(node: PmNode): DomSpec {
     const floatingBoxes = boxes.filter((b) => b.floating)
     const anyFloating = floatingBoxes.length > 0 && (!diagram || diagram.floating)
     const allFloating = anyFloating && floatingBoxes.length === boxes.length
-    const strayRuns = node.attrs.strayRuns as Run[] | null
+    // a run with no size of its own takes its resolved size: the stray line's
+    // own font-size is the paragraph mark's
+    const strayRuns =
+      (node.attrs.strayRuns as Run[] | null)?.map((r) =>
+        !r.sizeHalfPoints && r.effective?.sizeHalfPoints
+          ? { ...r, sizeHalfPoints: r.effective.sizeHalfPoints }
+          : r,
+      ) ?? null
     let strayStyle = ''
     const sideBox = boxes.length === 1 && !diagram && boxes[0].wrapSide ? boxes[0] : null
     // an inline text box starts at its paragraph's left indent like Word
@@ -5379,7 +5447,17 @@ function protectedDomSpec(node: PmNode): DomSpec {
           .join(' ')
       } else {
         const inlineH = Math.max(0, ...boxes.map((b) => b.inlineExtentPx ?? 0))
-        if (inlineH > 0) attrs.style = `min-height:${inlineH}px`
+        if (inlineH > 0) {
+          attrs.style = `min-height:${inlineH}px`
+          attrs['data-inline-h'] = String(inlineH)
+          // an inline group is one object on its line: at the drawing's width
+          // the wrapper takes the paragraph's justification
+          const inlineW = inlineGroupWidthPx(node.attrs, boxes)
+          if (inlineW)
+            attrs.style +=
+              `;width:${inlineW}px;margin-left:auto` +
+              (boxAlign === 'center' ? ';margin-right:auto' : '')
+        }
       }
       // the wrapper inherits the page's grid-snapped line-height; snapToGrid=0
       // keeps the anchor line natural (textbox paragraphs keep their own struts)
@@ -5427,6 +5505,8 @@ function protectedDomSpec(node: PmNode): DomSpec {
     // with a sidebar box) renders as a display-only line before the boxes
     if (strayRuns?.length) {
       const strayAttrs: Record<string, string> = { class: 'doc-textbox-stray' }
+      const mirrored = staticRunReflections(strayRuns)
+      if (mirrored) strayAttrs['data-refl-runs'] = mirrored
       // a numbered anchor paragraph lays its line out like a .doc-li: the w:ind
       // feeds the marker-box geometry instead of plain margins
       const listed = node.attrs.strayList != null
@@ -5465,13 +5545,21 @@ function protectedDomSpec(node: PmNode): DomSpec {
       let lineCss = line ? strayLineCss(anchorLineSpec(line), strayAttrs) : ''
       // space-after lives on the wrapper: inside the flow-root it cannot
       // collapse with the next block's space-before (Word takes the max)
-      const lineDecls = lineCss.split(';').filter(Boolean)
+      let lineDecls = lineCss.split(';').filter(Boolean)
       const mbAt = lineDecls.findIndex((d) => d.trim().startsWith('margin-bottom:'))
       if (mbAt >= 0) {
         const [mb] = lineDecls.splice(mbAt, 1)
-        lineCss = lineDecls.join(';')
         attrs.style = attrs.style ? `${attrs.style};${mb}` : mb
       }
+      // the spec above is the empty paragraph's: the text's own box replaces the mark's
+      const box = strayLineBox(strayRuns, (line?.lineRule as 'auto' | 'atLeast' | 'exact') ?? null)
+      if (box) {
+        const prop = (d: string): string => d.slice(0, d.indexOf(':')).trim()
+        const own = new Set(box.styles.map(prop))
+        lineDecls = [...lineDecls.filter((d) => !own.has(prop(d))), ...box.styles]
+        for (const cls of box.classes) strayAttrs.class += ` ${cls}`
+      }
+      lineCss = lineDecls.join(';')
       const tab =
         line && strayRuns.some((r) => r.text.includes('\t'))
           ? strayTabSpecs(strayRuns, line, ind, listed)
@@ -8841,12 +8929,14 @@ function floatingObjectDragPlugin(): Plugin {
 export type DomSpec = [string, Record<string, string>, ...unknown[]]
 
 /** right-to-left textbox paragraph: own or inherited w:bidi, else its first strong
- *  character, as the static box render decides it (para-layout-spec paraRtl) */
+ *  character unless its own w:bidi is off, as the static box render decides it
+ *  (para-layout-spec paraRtl) */
 export function textboxParaRtl(node: {
   attrs: Record<string, unknown>
   textContent: string
 }): boolean {
   if (node.attrs.bidi || node.attrs.bidiInherited) return true
+  if (node.attrs.bidi === false) return false
   return firstStrongDir(node.textContent) === 'rtl'
 }
 
@@ -9105,6 +9195,86 @@ const RtlSeparatorExtension = Extension.create({
   },
 })
 
+const balancedSpaceCache = new WeakMap<PmNode, { on: boolean; segs: Segment[] }>()
+
+/** a text block's spaces that advance half an em (inline-segments balancedSpaceSegments) */
+export function balancedSpaceSegmentsOf(block: PmNode): Segment[] {
+  const on = balancedSpaceWideningOn()
+  const cached = balancedSpaceCache.get(block)
+  if (cached?.on === on) return cached.segs
+  const runs: Array<{ text: string; offset: number }> = []
+  let offset = 0
+  block.forEach((child) => {
+    runs.push({ text: child.isText ? (child.text ?? '') : '', offset })
+    offset += child.nodeSize
+  })
+  const segs = balancedSpaceSegments(runs, on)
+  balancedSpaceCache.set(block, { on, segs })
+  return segs
+}
+
+const scriptSizeCache = new WeakMap<PmNode, { key: string; segs: Segment[] }>()
+
+/** a text block's raised and lowered glyphs sized by their own face (inline-segments scriptSizeSegments) */
+export function scriptSizeSegmentsOf(block: PmNode): Segment[] {
+  const inherited = staticInheritedFaces(block.attrs.styleId)
+  const key = `${inherited.ascii}|${inherited.eastAsia}`
+  const cached = scriptSizeCache.get(block)
+  if (cached?.key === key) return cached.segs
+  const runs: Array<Pick<InlineRun, 'text' | 'offset' | 'attrs'>> = []
+  let offset = 0
+  block.forEach((child) => {
+    const a = child.marks.find((m) => m.type.name === 'docTextStyle')?.attrs
+    if (child.isText && a?.vertAlign)
+      runs.push({
+        text: child.text ?? '',
+        offset,
+        attrs: {
+          font: a.font as string | null,
+          fontAscii: a.fontAscii as string | null,
+          eastAsiaFont: a.eastAsiaFont as string | null,
+          rawRPr: a.rawRPr as string | null,
+          vertAlign: a.vertAlign as string,
+        },
+      })
+    offset += child.nodeSize
+  })
+  const segs = scriptSizeSegments(runs, inherited)
+  scriptSizeCache.set(block, { key, segs })
+  return segs
+}
+
+/** text box, header and footer editors lay their spaces and their raised and lowered
+ *  glyphs like the static text and the body do */
+const TextboxSegmentsExtension = Extension.create({
+  name: 'textboxSegments',
+  addProseMirrorPlugins() {
+    return [
+      new Plugin({
+        key: new PluginKey('textboxSegments'),
+        props: {
+          decorations(state) {
+            const decos: Decoration[] = []
+            state.doc.descendants((node, pos) => {
+              if (!node.isTextblock) return true
+              for (const seg of [...balancedSpaceSegmentsOf(node), ...scriptSizeSegmentsOf(node)])
+                decos.push(
+                  Decoration.inline(pos + 1 + seg.from, pos + 1 + seg.to, {
+                    // inline-rules: allow
+                    ...(seg.cls ? { class: seg.cls } : {}),
+                    ...(seg.style ? { style: seg.style } : {}),
+                  }),
+                )
+              return false
+            })
+            return decos.length ? DecorationSet.create(state.doc, decos) : null
+          },
+        },
+      }),
+    ]
+  },
+})
+
 type DeclaredAttributes = Record<string, Partial<Attribute>>
 const readFromNoElement = () => null
 
@@ -9168,6 +9338,7 @@ const textboxSubDeclared: AnyExtension[] = [
   UndoRedo,
   HyphenationExtension.configure({ followDocument: true }),
   RtlSeparatorExtension,
+  TextboxSegmentsExtension,
   SpellIgnoreOnceExtension,
   GrammarMarksExtension.configure({ textModeOnly: true }),
 ]
@@ -9325,6 +9496,7 @@ const declaredExtensions = [
   HeadingCollapseExtension,
   PageGapNavExtension,
   TrailingTableExitExtension,
+  TableJoinExtension,
   StableGapcursor,
   ImageCopyExtension,
   EnterReplacesSelection,
@@ -9347,6 +9519,7 @@ const declaredExtensions = [
   FrameMoveExtension,
   WsRunLineHeightExtension,
   TrailingSpaceFillExtension,
+  ReflectionExtension,
   DropCapExtension,
   ParaBorderMergeExtension,
   SdtExtension,

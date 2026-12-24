@@ -90,7 +90,7 @@ describe('TOC sdt under a style chain declaring w:lang eastAsia', () => {
     )
     const plan = pmDocToSavePlan(editor.state.doc.toJSON() as PmNode, parsed.blocks)
     expect(plan.changedCount).toBe(1)
-    expect(plan.saveBlocks[0].kind).toBe('generated')
+    expect(plan.saveBlocks[0].kind).toBe('xml')
     expect(plan.saveBlocks.slice(1).every((b) => b.kind === 'original')).toBe(true)
     const zip = await JSZip.loadAsync(await saveDocx(parsed, plan.saveBlocks))
     const xml = await zip.file('word/document.xml')!.async('string')
@@ -105,7 +105,7 @@ describe('TOC sdt under a style chain declaring w:lang eastAsia', () => {
       if (node.isText && node.text === 'Table of Contents') at = pos + node.text.length
     })
     editor.view.dispatch(
-      editor.state.tr.setSelection(TextSelection.create(editor.state.doc, at)).insertText('!', at),
+      editor.state.tr.setSelection(TextSelection.create(editor.state.doc, at)).insertText('\t', at),
     )
     const plan = pmDocToSavePlan(editor.state.doc.toJSON() as PmNode, parsed.blocks)
     const generated = plan.saveBlocks.find((b) => b.kind === 'generated') as

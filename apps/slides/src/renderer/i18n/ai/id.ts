@@ -7,7 +7,7 @@ export const id = {
   aiEmptyGenBody2: 'AI langsung membuat seluruh salindia.',
   aiStarterGenReport: 'Buatkan dek laporan proyek triwulanan',
   aiStarterGenLaunch: 'Buat presentasi peluncuran produk',
-  aiStarterGenTraining: 'Buat materi pelatihan orientasi karyawan baru',
+  aiStarterGenTraining: 'Buat materi orientasi karyawan baru',
   aiQcStart: 'Pembuatan selesai — memeriksa tata letak {count} halaman…',
   aiQcPageOk: 'Halaman {n}: tata letak baik',
   aiQcPageFixed: 'Halaman {n}: {summary}',
@@ -99,7 +99,7 @@ export const id = {
   aiRollbackUndo: 'Terapkan lagi',
   aiStarterPolishTitle: 'Perbaiki judul dan teks slide ini',
   aiStarterTighten: 'Buat poin-poin slide ini lebih ringkas',
-  aiStarterProofread: 'Periksa salah ketik di seluruh presentasi dan perbaiki',
+  aiStarterProofread: 'Perbaiki salah ketik di semua slide',
   aiTurnLimit:
     '(Batas putaran pemanggilan alat untuk permintaan ini tercapai; jawaban di atas berdasarkan langkah yang telah selesai dan mungkin belum lengkap.)',
   aiStoppedNote: '(dihentikan)',

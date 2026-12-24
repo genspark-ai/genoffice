@@ -548,6 +548,7 @@ export const id = {
   appMarginsNormal: 'Margin: normal',
   appMarginsWide: 'Margin: lebar',
   appMarginsNarrow: 'Margin: sempit',
+  appMarginsCustom: 'Margin: kustom',
   appPaperSizeNote: 'Ukuran kertas: {name}',
   appPrintScaleNote: 'Skala cetak: {scale}%',
   appFitAutomatic: 'otomatis',
@@ -584,6 +585,8 @@ export const id = {
   appCsvExportNeedsFullLoad:
     'Ekspor CSV memerlukan buku kerja termuat penuh — tunggu pemuatan selesai.',
   appCsvExportTooLarge: 'Lembar terlalu besar untuk diekspor sebagai CSV.',
+  appCsvExportWorkbookTooLarge:
+    'Buku kerja ini terlalu besar untuk dimuat sepenuhnya ke memori, sehingga tidak dapat diekspor sebagai CSV.',
   appCsvExportCanceled: 'Ekspor CSV dibatalkan.',
   appCsvExported: '{path} diekspor.',
   appCsvExportedActiveOnly:
@@ -1093,6 +1096,8 @@ export const id = {
   appMarginNormal: 'Normal',
   appMarginWide: 'Lebar',
   appMarginNarrow: 'Sempit',
+  appMarginCustom: 'Kustom',
+  appMarginCustomOpen: 'Margin Kustom…',
   appOrientationLabel: 'Orientasi',
   appOrientationTitle: 'Orientasi — {value}',
   appPortrait: 'Tegak',
@@ -1621,6 +1626,8 @@ export const id = {
   appVisualFlipV: 'Balik Vertikal',
   appVisualFlipH: 'Balik Horizontal',
   appCtxPasteVisual: 'Tempel Gambar atau Bentuk',
+  appCtxFloatCellPicture: 'Ubah menjadi gambar mengambang',
+  appCellPictureFloatFailed: 'Tidak dapat mengubah gambar sel ini menjadi gambar mengambang.',
 
   // ── Spelling check (F7 / Review ▸ Proofing) ──
   appSpellTitle: 'Ejaan',
@@ -1646,4 +1653,19 @@ export const id = {
   appSpellUnavailable: 'Pemeriksaan ejaan tidak tersedia di jendela ini.',
   appSpellReplaceAll: 'Ganti semua dengan "{suggestion}"',
   appSpellChangedAll: '{count} sel dengan "{word}" telah diperbaiki.',
+  appSpellingBtn: 'Ejaan',
+  appPrevComment: 'Komentar Sebelumnya',
+  appNextComment: 'Komentar Berikutnya',
+  appWorkbookLinks: 'Tautan Buku Kerja',
+  appAccountingFormat: 'Format Angka Akuntansi',
+  appPercentStyle: 'Gaya Persen',
+  appCommaStyle: 'Gaya Koma',
+  appFillShading: 'Warna Isian',
+  appNumberFormatLabel: 'Format Angka',
+  appChartCatScatter: 'X Y (Sebar)',
+  appChartCatCombo: 'Kombo',
+  appNumTextTitle: 'Angka Disimpan sebagai Teks',
+  appNumTextBody: 'Angka di sel ini berformat teks atau diawali apostrof.',
+  appNumTextConvert: 'Konversi ke Angka',
+  appNumTextIgnore: 'Abaikan Kesalahan',
 } satisfies Record<keyof typeof zh, string>

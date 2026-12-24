@@ -38,6 +38,40 @@ describe('computeRulerTicks', () => {
     expect(minor!.label).toBeNull()
   })
 
+  it('marks halves as mid ticks and quarters as short ticks (PowerPoint scale)', () => {
+    const ticks = computeRulerTicks({
+      rulerLen: SLIDE_W,
+      origin: 0,
+      slideLen: SLIDE_W,
+      zoom: 1,
+      unit: 'cm',
+    })
+    const center = SLIDE_W / 2
+    const at = (v: number) =>
+      ticks.find((t) => Math.abs(t.pos - (center + v * PX_PER_UNIT.cm)) < 0.01)
+    expect(at(1)?.kind).toBe('label')
+    expect(at(0.5)?.kind).toBe('mid')
+    expect(at(0.25)?.kind).toBe('minor')
+    expect(at(0.75)?.kind).toBe('minor')
+    expect(at(-0.5)?.label).toBeNull()
+    // no minus signs on the left half
+    expect(ticks.every((t) => t.label == null || !t.label.startsWith('-'))).toBe(true)
+  })
+
+  it('drops quarter ticks when they would crowd together', () => {
+    const ticks = computeRulerTicks({
+      rulerLen: 400,
+      origin: 0,
+      slideLen: SLIDE_W,
+      zoom: 0.1,
+      unit: 'in',
+      // 9.6px per labeled inch → quarters would sit 2.4px apart
+      minLabelPx: 8,
+    })
+    expect(ticks.some((t) => t.kind === 'mid')).toBe(true)
+    expect(ticks.some((t) => t.kind === 'minor')).toBe(false)
+  })
+
   it('widens the label step when zoomed out (no overlapping labels)', () => {
     const ticks = computeRulerTicks({
       rulerLen: SLIDE_W * 0.25,

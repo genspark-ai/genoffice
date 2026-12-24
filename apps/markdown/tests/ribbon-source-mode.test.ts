@@ -38,8 +38,6 @@ function renderRibbon(sourceMode: boolean, sourceViewOpen = false) {
         disabled: false,
         dirty: false,
         onSave: vi.fn(),
-        onSaveAs: vi.fn(),
-        onNameWithAi: vi.fn(),
         onFind: vi.fn(),
         autoSave: false,
         onToggleAutoSave: vi.fn(),
@@ -82,7 +80,7 @@ function counts(container: HTMLElement) {
     styleDropdown: container.querySelectorAll('.rb-style').length,
     // every command button in the toolbar body, whichever form it takes
     commands: container.querySelectorAll(
-      '.ribbon-body :is(button.rb-btn, button.rb-small, button.rb-big:not(.ai-entry))',
+      '.ribbon-body :is(button.rb-btn, button.rb-small, button.rb-big:not(.ai-entry, .rb-group-fold))',
     ).length,
     themePickerDisabled: container.querySelector<HTMLButtonElement>('.md-theme-wrap > .rb-big')
       ?.disabled,
@@ -117,9 +115,8 @@ describe('Ribbon source mode', () => {
 
   it('keeps the actions that still apply to source text', () => {
     const container = renderRibbon(true)
-    // the quick-access row is untouched: save, save-as, name-with-ai, undo,
-    // redo, find
-    expect(container.querySelectorAll('.ribbon-tabs .qa-btn').length).toBe(6)
+    // the quick-access row is untouched: save, undo, redo, find
+    expect(container.querySelectorAll('.ribbon-tabs .qa-btn').length).toBe(4)
     expect(container.querySelector('.autosave-toggle')).not.toBeNull()
   })
 
@@ -144,17 +141,12 @@ describe('Ribbon source mode', () => {
     expect(counts(open).commands).toBe(counts(plain).commands)
   })
 
-  it('keeps Save As live in both modes and Find live only outside the source view', () => {
-    // By class, not by position: the quick-access row grew a "Name with AI"
-    // button, and a positional lookup would silently start pointing at the
-    // wrong control the next time one is added.
+  it('keeps Find live only outside the source view', () => {
+    // By class, not by position: a positional lookup would silently start
+    // pointing at the wrong control when the row's buttons change.
     const button = (container: HTMLElement, cls: string) =>
       container.querySelector<HTMLButtonElement>(`.ribbon-tabs .${cls}`)
-    const saveAs = (container: HTMLElement) => button(container, 'qa-save-as')!
     const find = (container: HTMLElement) => button(container, 'qa-find')!
-    expect(saveAs(renderRibbon(false)).disabled).toBe(false)
-    expect(saveAs(renderRibbon(true)).disabled).toBe(false)
-    expect(saveAs(renderRibbon(false, true)).disabled).toBe(false)
     expect(find(renderRibbon(false)).disabled).toBe(false)
     expect(find(renderRibbon(true)).disabled).toBe(false)
     expect(find(renderRibbon(false, true)).disabled).toBe(true)

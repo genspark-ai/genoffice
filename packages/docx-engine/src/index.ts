@@ -168,10 +168,14 @@ export {
   setCaptionNumberingXml,
   type CaptionNumbering,
 } from './caption-numbering'
+export { anchorWrapOf } from './anchor-wrap'
 export {
   TABLE_HEADER_FILL,
   applyImageWrap,
   applyImageZOrder,
+  anchorFramesOf,
+  setAnchorWrapDistances,
+  swapAnchorWrap,
   applyShapeWrapAt,
   applyShapeZOrderAt,
   moveShapeAnchorAt,
@@ -179,6 +183,7 @@ export {
   type ShapeDrawingLocation,
   buildAnchoredTextboxParagraphXml,
   buildShapeParagraphXml,
+  NEW_SHAPE_OUTLINE_EMU,
   buildTextboxParagraphXml,
   buildWordArtParagraphXml,
   type AnchoredTextboxOptions,
@@ -503,8 +508,13 @@ export {
   type TrackedChangeRecord,
   liveTextOfDeletedBlock,
 } from './revision-xml'
-export { patchParagraphText } from './paragraph-text-patch'
 export { findReplaceStoryXml, type StoryFindReplaceResult } from './story-find-replace'
+export {
+  mapParagraphText,
+  type ParagraphTextEdit,
+  type ParagraphTextMap,
+  type ParagraphTextPiece,
+} from './paragraph-text-map'
 export {
   resolveParagraphProps,
   resolveCtxOf,

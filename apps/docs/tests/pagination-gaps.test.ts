@@ -9,6 +9,8 @@ import {
   canvasZoomOf,
   alignTableGapFills,
   makeGapEl,
+  PAGE_TURN_SEL,
+  setPageGaps,
   pageFramesFromGaps,
   syncCutOverlays,
   syncPageSheets,
@@ -27,7 +29,13 @@ import {
 } from '../src/renderer/editor/pagination-gaps'
 import { leadDropsSpaceBefore } from '../src/renderer/pagination-cuts'
 import { measureBlocks } from '../src/renderer/pagination-measure'
-import { createLineRectsCache, singleCutCell } from '../src/renderer/pagination'
+import {
+  createLineRectsCache,
+  rowCellCutsAt,
+  singleCutCell,
+  splitRowAnchors,
+  splitRowEdges,
+} from '../src/renderer/pagination'
 import { Editor } from '@tiptap/core'
 import { NodeSelection } from '@tiptap/pm/state'
 import { buildShapeParagraphXml, parseDocx } from '@genoffice/docx-engine'
@@ -244,6 +252,181 @@ describe('in-row table cut decorations', () => {
     const tr = rowOf(1)
     ;(tr.firstElementChild as HTMLElement).style.verticalAlign = 'middle'
     expect(singleCutCell(tr)).toBe(tr.firstElementChild)
+  })
+})
+
+describe('a multi-cell row split over a page turn', () => {
+  const cut = (from: number, cell: number, lineY = 0) => ({
+    from,
+    cell,
+    lineY,
+    liftPx: 0,
+    beforePx: 0,
+  })
+  const lineRow = () => {
+    const tr = rowOf(2)
+    const texts = Array.from(tr.children).map((td) => {
+      const p = document.createElement('p')
+      const text = document.createTextNode('line')
+      p.appendChild(text)
+      p.getBoundingClientRect = () => ({ top: 100, bottom: 120, height: 20, width: 100 }) as DOMRect
+      td.appendChild(p)
+      return text
+    })
+    const rectsOf = (el: HTMLElement) => [
+      { node: el.querySelector('p')!.firstChild as Text, offset: 100, bottom: 120, top: 100 },
+    ]
+    return { tr, texts, rectsOf: rectsOf as never }
+  }
+
+  it("the turn is the gap of a cell that reaches the row's last page", () => {
+    // cell 2 ends on the second page, cells 0 and 1 run on to the third
+    const splits = [
+      {
+        blockTop: 40,
+        row: 3,
+        rules: [],
+        cuts: [cut(500, 0), cut(500, 1), cut(500, 2), cut(1400, 0), cut(1400, 1)],
+      },
+    ]
+    expect(rowCellCutsAt(splits, 40, 3, 500)).toMatchObject({
+      cuts: [{ cell: 0 }, { cell: 1 }, { cell: 2 }],
+      turnCell: 0,
+    })
+    expect(rowCellCutsAt(splits, 40, 3, 1400).cuts.map((c) => c.cell)).toEqual([0, 1])
+    expect(rowCellCutsAt(splits, 40, 2, 500).cuts).toEqual([])
+    expect(rowCellCutsAt(splits, 0, 3, 500).cuts).toEqual([])
+  })
+
+  it('every cell that carries on is anchored at its own line', () => {
+    const { tr, texts, rectsOf } = lineRow()
+    const got = splitRowAnchors(tr, [cut(500, 0, 100), cut(500, 1, 100)], 1, rectsOf)
+    expect(got?.map((g) => g.anchor.node)).toEqual(texts)
+    expect(got?.map((g) => g.block)).toEqual(texts.map((t) => t.parentElement))
+  })
+
+  it('keeps the marker when the planned line is not where the DOM has it', () => {
+    const { tr, rectsOf } = lineRow()
+    expect(splitRowAnchors(tr, [cut(500, 0, 60)], 1, rectsOf)).toBeNull()
+    expect(splitRowAnchors(tr, [cut(500, 5, 100)], 1, rectsOf)).toBeNull()
+    expect(splitRowAnchors(tr, [], 1, rectsOf)).toBeNull()
+  })
+
+  it('keeps the marker in a vertical merge and beside a middle-aligned text cell', () => {
+    const merged = lineRow()
+    const table = document.createElement('table')
+    table.appendChild(merged.tr)
+    ;(merged.tr.children[0] as HTMLTableCellElement).rowSpan = 2
+    expect(splitRowAnchors(merged.tr, [cut(500, 1, 100)], 1, merged.rectsOf)).toBeNull()
+    const middle = lineRow()
+    ;(middle.tr.children[1] as HTMLElement).style.verticalAlign = 'middle'
+    expect(splitRowAnchors(middle.tr, [cut(500, 0, 100)], 1, middle.rectsOf)).toBeNull()
+  })
+
+  it('keeps the marker when a cell resumes inside a nested table', () => {
+    const { tr, rectsOf } = lineRow()
+    const view = document.createElement('div')
+    view.className = 'doc-nested-table'
+    const cell = tr.children[1]
+    view.appendChild(cell.firstElementChild!)
+    cell.appendChild(view)
+    expect(splitRowAnchors(tr, [cut(500, 0, 100)], 1, rectsOf)).toHaveLength(1)
+    expect(splitRowAnchors(tr, [cut(500, 0, 100), cut(500, 1, 100)], 1, rectsOf)).toBeNull()
+  })
+
+  it("one page in the ledger, and only the turn's gap is a page turn", () => {
+    const turn = { pos: 1, kind: 'cell' as const, page: 1, liftPx: 4, beforePx: 0, metrics: m }
+    const peer = { ...turn, pos: 2, liftPx: 12.5, beforePx: 3, peer: true as const }
+    expect(gapLedgerOf([turn, peer], [])).toHaveLength(1)
+    expect(gapLedgerOf([turn, peer], [])[0].heightPx).toBe(96 + GAP_BAND + 96)
+
+    const editor = new Editor({
+      element: document.createElement('div'),
+      extensions: editorExtensions,
+      content: blocksToPmDoc([
+        { type: 'paragraph', runs: [{ text: 'one' }] },
+        { type: 'paragraph', runs: [{ text: 'two' }] },
+      ] as never) as never,
+    })
+    setPageGaps(editor.view, [turn, { ...peer, pos: 6 }])
+    const els = Array.from(editor.view.dom.querySelectorAll<HTMLElement>('.page-gap-split'))
+    expect(els).toHaveLength(2)
+    expect(editor.view.dom.querySelectorAll(PAGE_TURN_SEL)).toHaveLength(1)
+    const peerEl = els.find((el) => el.classList.contains('page-gap-peer'))!
+    // still an in-block gap: it leaves the flow with the others while measuring
+    expect(peerEl.classList.contains('page-gap-inline')).toBe(true)
+    expect(peerEl.classList.contains('page-gap')).toBe(false)
+    expect(peerEl.style.height).toBe(`${96 + GAP_BAND + 96}px`)
+    expect(peerEl.style.getPropertyValue('--gap-lift')).toBe('12.5px')
+    expect(peerEl.style.getPropertyValue('--gap-before')).toBe('3.0px')
+    editor.destroy()
+  })
+
+  it('draws the repeated header rows once, below the turn, and keeps their room in every cell', () => {
+    const header = rowOf(2)
+    header.className = 'page-repeat-header'
+    const cols = document.createElement('colgroup')
+    const edge = { left: -4, width: 400, foot: '1px solid red', head: '1px solid red' }
+    const turn = {
+      pos: 1,
+      kind: 'cell' as const,
+      page: 1,
+      liftPx: 4,
+      beforePx: 6,
+      metrics: m,
+      rowEdge: edge,
+      repeatPx: 22,
+      repeatHeaderPx: 22,
+      repeatHeaderEls: [header],
+      repeatHeaderKey: 'h',
+      repeatCols: cols,
+    }
+    const peer = { ...turn, pos: 6, peer: true as const, repeatHeaderEls: undefined }
+    expect(gapLedgerOf([turn, peer], [])).toMatchObject([{ page: 1, repeatHeaderPx: 22 }])
+
+    const editor = new Editor({
+      element: document.createElement('div'),
+      extensions: editorExtensions,
+      content: blocksToPmDoc([
+        { type: 'paragraph', runs: [{ text: 'one' }] },
+        { type: 'paragraph', runs: [{ text: 'two' }] },
+      ] as never) as never,
+    })
+    setPageGaps(editor.view, [turn, peer])
+    const dom = editor.view.dom
+    const grids = dom.querySelectorAll('.page-repeat-grid')
+    expect(grids).toHaveLength(1)
+    const turnEl = dom.querySelector<HTMLElement>(PAGE_TURN_SEL)!
+    expect(grids[0].parentElement).toBe(turnEl)
+    expect(grids[0].querySelector('colgroup')).not.toBeNull()
+    // every row of the grid is a clone: none reads as a row of the document
+    expect(grids[0].querySelectorAll('tr:not(.page-repeat-header)')).toHaveLength(0)
+    // the header opens the page with its own border, and the text's space
+    // before sits below it
+    expect(turnEl.querySelector('.page-gap-row-foot')).not.toBeNull()
+    expect(turnEl.querySelector('.page-gap-row-head')).toBeNull()
+    expect(turnEl.style.getPropertyValue('--gap-before')).toBe('0.0px')
+    const spacers = Array.from(dom.querySelectorAll<HTMLElement>('.page-repeat-spacer'))
+    expect(spacers.map((el) => [el.style.height, el.style.marginBottom])).toEqual([
+      ['22px', '6px'],
+      ['22px', '6px'],
+    ])
+    expect(spacers.map((el) => el.classList.contains('page-gap-peer'))).toEqual([false, true])
+    expect(spacers.every((el) => el.classList.contains('page-gap-inline'))).toBe(true)
+    expect(spacers[0].previousElementSibling).toBe(turnEl)
+    editor.destroy()
+  })
+
+  it("closes the row with its own borders, or the neighbouring row's", () => {
+    const table = document.createElement('table')
+    const [above, row] = [rowOf(1), rowOf(2)]
+    table.append(above, row)
+    ;(row.children[1] as HTMLElement).style.borderBottom = '2px solid rgb(1, 2, 3)'
+    ;(above.children[0] as HTMLElement).style.borderBottom = '1px dashed rgb(9, 9, 9)'
+    expect(splitRowEdges(row)).toEqual({
+      foot: '2px solid rgb(1, 2, 3)',
+      head: '1px dashed rgb(9, 9, 9)',
+    })
   })
 })
 
@@ -1179,6 +1362,16 @@ describe('rowFillAttrs', () => {
       'data-split-extra': '10.0',
     })
     expect(rowFillAttrs(310.4)).toEqual({ style: 'height:310px', ...fill })
+  })
+
+  it('stamps the pad below the content with the extra it belongs to', () => {
+    expect(rowFillAttrs(310.4, 10.4, 0, 7.26)).toMatchObject({
+      'data-split-extra': '10.0',
+      'data-split-pad': '7.3',
+    })
+    expect(rowFillAttrs(310.4, 10.4, 0, 0)['data-split-pad']).toBe('0.0')
+    expect(rowFillAttrs(310.4, 0, 0, 7)['data-split-pad']).toBeUndefined()
+    expect(rowFillAttrs(310.4, 10.4)['data-split-pad']).toBeUndefined()
   })
 
   // border-spacing 2px: the measured pitch is tr height + 2, so the tr gets the

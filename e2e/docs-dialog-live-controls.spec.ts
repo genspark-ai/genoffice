@@ -88,9 +88,12 @@ test('the Document dialog, Line Numbers and Page Numbers controls that were grey
 
     // Line Numbers: every line counted, then the second paragraph taken out of the count
     await page.locator('.ribbon-tab', { hasText: /^Layout$/ }).click()
-    const lineNumbers = page.locator('[data-ribbon-body] button:is(.rb-big, .rb-small)', {
-      hasText: 'Line Numbers',
-    })
+    const lineNumbers = page.locator(
+      '[data-ribbon-body] button:is(.rb-big, .rb-small):not(.rb-group-fold)',
+      {
+        hasText: 'Line Numbers',
+      },
+    )
     const numbers = page.locator('.page-line-numbers')
     const counted = async () => (await numbers.allInnerTexts()).join(' ').match(/\d+/g) ?? []
     await lineNumbers.click()
@@ -171,7 +174,9 @@ test('Line Numbering Options, the default tab stop and Custom Paragraph Spacing 
     // Line Numbering Options: from 5, every second line shown, never starting over
     await page.locator('.ribbon-tab', { hasText: /^Layout$/ }).click()
     await page
-      .locator('[data-ribbon-body] button:is(.rb-big, .rb-small)', { hasText: 'Line Numbers' })
+      .locator('[data-ribbon-body] button:is(.rb-big, .rb-small):not(.rb-group-fold)', {
+        hasText: 'Line Numbers',
+      })
       .click()
     await page.locator('.layout-menu button', { hasText: /^Line Numbering Options/ }).click()
     const lines = page.locator('.line-numbers-dialog')

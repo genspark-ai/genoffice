@@ -76,10 +76,10 @@ function setup(rows: Array<string | ICellData>) {
 
 describe('Univer sort Chinese ordering', () => {
   it('sorts Han by pinyin once the pinyin compare fn is installed', async () => {
-    const wb = setup(['安', '橙', '白'])
+    const wb = setup(['\u5b89', '\u6a59', '\u767d'])
     installPinyinSortCompare(wb.runtime)
     await wb.sort()
-    expect(wb.values()).toEqual(['安', '白', '橙'])
+    expect(wb.values()).toEqual(['\u5b89', '\u767d', '\u6a59'])
   })
 })
 
@@ -87,10 +87,10 @@ describe('pinyinCellCompare', () => {
   const cell = (v: string) => ({ v })
   it('compares two CJK strings by pinyin and orients desc', () => {
     // bai (U+767D) vs cheng (U+6A59): pinyin orders the first before the second; code point order is the reverse.
-    expect(pinyinCellCompare(SortType.ASC, cell('白'), cell('橙'))).toBeLessThan(0)
-    expect(pinyinCellCompare(SortType.ASC, cell('橙'), cell('白'))).toBeGreaterThan(0)
-    expect(pinyinCellCompare(SortType.DESC, cell('白'), cell('橙'))).toBeGreaterThan(0)
-    expect(pinyinCellCompare(SortType.ASC, cell('安'), cell('白'))).toBeLessThan(0)
+    expect(pinyinCellCompare(SortType.ASC, cell('\u767d'), cell('\u6a59'))).toBeLessThan(0)
+    expect(pinyinCellCompare(SortType.ASC, cell('\u6a59'), cell('\u767d'))).toBeGreaterThan(0)
+    expect(pinyinCellCompare(SortType.DESC, cell('\u767d'), cell('\u6a59'))).toBeGreaterThan(0)
+    expect(pinyinCellCompare(SortType.ASC, cell('\u5b89'), cell('\u767d'))).toBeLessThan(0)
   })
 
   it('orders every non-blank string pair with one transitive order', () => {
@@ -98,9 +98,13 @@ describe('pinyinCellCompare', () => {
     // run sorts before the Han run, so DOP precedes EU and both precede the
     // Han-led row instead of falling back to code-unit order.
     expect(pinyinCellCompare(SortType.ASC, cell('apple'), cell('banana'))).toBeLessThan(0)
-    expect(pinyinCellCompare(SortType.ASC, cell('苹果'), cell('apple'))).toBeGreaterThan(0)
-    expect(pinyinCellCompare(SortType.ASC, cell('DOP 平台 69'), cell('EU-BU 143'))).toBeLessThan(0)
-    expect(pinyinCellCompare(SortType.ASC, cell('EU-BU 143'), cell('财务中心 116'))).toBeLessThan(0)
+    expect(pinyinCellCompare(SortType.ASC, cell('\u82f9\u679c'), cell('apple'))).toBeGreaterThan(0)
+    expect(
+      pinyinCellCompare(SortType.ASC, cell('DOP \u5e73\u53f0 69'), cell('EU-BU 143')),
+    ).toBeLessThan(0)
+    expect(
+      pinyinCellCompare(SortType.ASC, cell('EU-BU 143'), cell('\u8d22\u52a1\u4e2d\u5fc3 116')),
+    ).toBeLessThan(0)
   })
 
   it('keeps the built-in hyphen/apostrophe and lexical-digit behavior', () => {
@@ -116,30 +120,30 @@ describe('pinyinCellCompare', () => {
       pinyinCellCompare(
         SortType.ASC,
         { t: CellValueType.NUMBER, v: '3' } as ICellData,
-        cell('苹果'),
+        cell('\u82f9\u679c'),
       ),
     ).toBeNull()
     expect(
-      pinyinCellCompare(SortType.ASC, cell('苹果'), {
+      pinyinCellCompare(SortType.ASC, cell('\u82f9\u679c'), {
         t: CellValueType.NUMBER,
         v: '3',
       } as ICellData),
     ).toBeNull()
-    expect(pinyinCellCompare(SortType.ASC, { v: 3 } as ICellData, cell('苹果'))).toBeNull()
-    expect(pinyinCellCompare(SortType.ASC, null, cell('苹果'))).toBeNull()
-    expect(pinyinCellCompare(SortType.ASC, cell(''), cell('苹果'))).toBeNull()
+    expect(pinyinCellCompare(SortType.ASC, { v: 3 } as ICellData, cell('\u82f9\u679c'))).toBeNull()
+    expect(pinyinCellCompare(SortType.ASC, null, cell('\u82f9\u679c'))).toBeNull()
+    expect(pinyinCellCompare(SortType.ASC, cell(''), cell('\u82f9\u679c'))).toBeNull()
   })
 
   it('reads rich-text dataStream as the cell text', () => {
-    const rich = { p: { body: { dataStream: '橙子' } } } as unknown as ICellData
-    expect(cellSortText(rich)).toBe('橙子')
+    const rich = { p: { body: { dataStream: '\u6a59\u5b50' } } } as unknown as ICellData
+    expect(cellSortText(rich)).toBe('\u6a59\u5b50')
   })
 })
 
 describe('mixed-column sort is order-independent (H1 transitivity)', () => {
-  // The issue's column mixes pure-Latin rows, Latin-prefixed Chinese bridge
-  // rows and pure-Chinese rows. Every permutation must sort to one order.
-  const bridgeRows = ['DOP 平台 69', 'EU-BU 143', '财务中心 116']
+  // The issue's column mixes pure-Latin rows, Latin-prefixed CJK bridge
+  // rows and pure-CJK rows. Every permutation must sort to one order.
+  const bridgeRows = ['DOP \u5e73\u53f0 69', 'EU-BU 143', '\u8d22\u52a1\u4e2d\u5fc3 116']
 
   function permutations<T>(items: readonly T[]): T[][] {
     if (items.length <= 1) return [[...items]]
@@ -161,7 +165,9 @@ describe('mixed-column sort is order-independent (H1 transitivity)', () => {
       wb.runtime.univer.dispose()
     }
     expect(outcomes.size).toBe(1)
-    expect([...outcomes][0]).toBe(JSON.stringify(['DOP 平台 69', 'EU-BU 143', '财务中心 116']))
+    expect([...outcomes][0]).toBe(
+      JSON.stringify(['DOP \u5e73\u53f0 69', 'EU-BU 143', '\u8d22\u52a1\u4e2d\u5fc3 116']),
+    )
   })
 })
 
@@ -190,24 +196,24 @@ describe('Univer sort command type handling', () => {
 
   it('pins the reviewer prefix of the reporter 24-row column through the command', async () => {
     const wb = setup([
-      '财务中心 116',
+      '\u8d22\u52a1\u4e2d\u5fc3 116',
       'X-BU 191',
       'NA-BU 241',
       'JP-BU 152',
       'IoT-BU 267',
       'EU-BU 143',
-      'DOP 平台 69',
+      'DOP \u5e73\u53f0 69',
     ])
     installPinyinSortCompare(wb.runtime)
     await wb.sort()
     expect(wb.values()).toEqual([
-      'DOP 平台 69',
+      'DOP \u5e73\u53f0 69',
       'EU-BU 143',
       'IoT-BU 267',
       'JP-BU 152',
       'NA-BU 241',
       'X-BU 191',
-      '财务中心 116',
+      '\u8d22\u52a1\u4e2d\u5fc3 116',
     ])
   })
 })

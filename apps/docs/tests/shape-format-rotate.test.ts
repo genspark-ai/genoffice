@@ -186,9 +186,9 @@ describe('the Shape Format outline-weight picker', () => {
     const pos = selectShape(editor)
     const { container, root } = mountRibbon(editor)
 
-    // a fresh shape carries no explicit width: Word's own default applies
-    expect(boxOf(editor, pos).borderWidthPx).toBeUndefined()
-    expect(computeFormatState(editor).shapeBorderWidthPx).toBeNull()
+    // a fresh shape states the 1 pt outline it is saved with
+    expect(boxOf(editor, pos).borderWidthPx).toBe(1.33)
+    expect(computeFormatState(editor).shapeBorderWidthPx).toBe(1.33)
 
     const weights: Array<[string, number]> = [
       ['0.25', 0.33],
@@ -217,9 +217,8 @@ describe('the Shape Format outline-weight picker', () => {
     const pos = selectShape(editor)
     const { container, root, render } = mountRibbon(editor)
 
-    // no explicit width: the trigger names the control instead of reading blank
     expect(container.querySelector('.rb-wrap-dd .gs-dd-value')?.textContent).toBe(
-      t('ribbonShapeOutlineWeight'),
+      t('ribbonPtValue', { n: '1' }),
     )
 
     pickDropdown(container, tipped(container, 'ribbonShapeOutlineWeight'), '1.5')

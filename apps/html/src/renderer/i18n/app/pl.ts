@@ -70,6 +70,7 @@ export const pl = {
   aiNameFile: 'Nazwij za pomocą AI…',
   ribbonCollapse: 'Zwiń Wstążkę',
   ribbonExpand: 'Rozwiń Wstążkę',
+  ribbonCompact: 'Zwinięta Wstążka (tylko ikony)',
   ribbonGroupInsert: 'Wstaw',
   editText: 'Edytuj tekst',
   fontSize: 'Rozmiar czcionki',

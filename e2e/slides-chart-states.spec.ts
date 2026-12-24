@@ -240,7 +240,7 @@ for (const size of [
       // on a narrow window the group is one button, and Chart sits in its dropdown
       const chart = page.locator('.ribbon-body button:visible', { hasText: /^Chart$/ }).first()
       const folded = page.locator(
-        '.ribbon-body [data-rbgroup="insertIllustrations"] > .ribbon-group-items > .rb-drop-wrap > button.rb-big',
+        '.ribbon-body [data-ribbon-group="insertIllustrations"] > button.rb-group-fold',
       )
       if (!(await chart.isVisible())) await folded.click()
       await chart.click()
@@ -298,11 +298,14 @@ for (const size of [
       }
       const marked = async () => {
         await openLayouts()
-        const names = await layouts.allTextContents()
+        // the current layout carries the menu tick (Docs' check glyph) before its name
+        const names = await layouts
+          .filter({ has: page.locator('.rb-menu-check') })
+          .allTextContents()
         // the button closes its own list
         await page.locator('.ribbon-body button:visible', { hasText: /^Quick Layout$/ }).click()
         await expect(layouts).toHaveCount(0)
-        return names.filter((name) => name.startsWith('✓'))
+        return names.map((name) => `✓${name}`)
       }
       const saved = async () => {
         await page.evaluate(() => window.slidesApi.save())

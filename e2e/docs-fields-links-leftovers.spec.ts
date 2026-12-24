@@ -505,7 +505,9 @@ test('Update Field writes the counting formats of the standard, where a heading 
 const tab = (page: Page, name: string) =>
   page.locator('.ribbon-tab', { hasText: new RegExp(`^${name}$`) }).click()
 const big = (page: Page, name: string | RegExp) =>
-  page.locator('[data-ribbon-body] button:is(.rb-big, .rb-small)', { hasText: name })
+  page.locator('[data-ribbon-body] button:is(.rb-big, .rb-small):not(.rb-group-fold)', {
+    hasText: name,
+  })
 
 test('Preview Results asks the Fill-in question of each record once and shows the answer', async () => {
   test.setTimeout(240_000)

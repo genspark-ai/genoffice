@@ -13,9 +13,10 @@ const edited = (board: Board): Board => ({
 
 describe('whiteboard recovery copies', () => {
   it('keeps one copy per file path', () => {
-    const one = recoveryPathFor('/data', '/docs/plan.whiteboard')
-    expect(one).toBe(recoveryPathFor('/data', '/docs/plan.whiteboard'))
-    expect(one).not.toBe(recoveryPathFor('/data', '/docs/other.whiteboard'))
+    const one = recoveryPathFor('/data', '/docs/plan.board')
+    expect(one).toBe(recoveryPathFor('/data', '/docs/plan.board'))
+    expect(one).not.toBe(recoveryPathFor('/data', '/docs/other.board'))
+    // the copy's own name is the one earlier versions wrote, so theirs are still found
     expect(basename(one)).toMatch(/^[0-9a-f]{16}\.whiteboard$/)
   })
 
@@ -23,11 +24,9 @@ describe('whiteboard recovery copies', () => {
     const dir = await scratch()
     const at = new Date(2026, 11, 12, 9, 5, 7)
     const first = draftPathIn(dir, fileNameOf('Road: map?', 'Untitled'), at)
-    expect(basename(first)).toBe('Road_ map_-20261212-090507.whiteboard')
+    expect(basename(first)).toBe('Road_ map_-20261212-090507.board')
     await writeFile(first, '{}')
-    expect(basename(draftPathIn(dir, 'Road_ map_', at))).toBe(
-      'Road_ map_-20261212-090507-2.whiteboard',
-    )
+    expect(basename(draftPathIn(dir, 'Road_ map_', at))).toBe('Road_ map_-20261212-090507-2.board')
     expect(fileNameOf('  ', 'Untitled')).toBe('Untitled')
   })
 

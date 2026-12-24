@@ -15,32 +15,7 @@ import type { StringKey } from '../i18n/locale'
 import { ChartKindThumb } from './ChartTypeDialog'
 import { TableInsertDialog } from './InsertDialogs'
 import { ShapePreview, SmartArtPreview } from './gallery-previews'
-import {
-  Icon3d,
-  IconAction,
-  IconAudio,
-  IconChart,
-  IconComment,
-  IconDateTime,
-  IconEquation,
-  IconSymbol,
-  IconFooter,
-  IconIconLib,
-  IconLink,
-  IconNewSlide,
-  IconObject,
-  IconPageNumber,
-  IconPicture,
-  IconScreenRec,
-  IconScreenshot,
-  IconShapes,
-  IconSmartArt,
-  IconTable,
-  IconTextBox,
-  IconVideo,
-  IconWordArt,
-  IconZoomJump,
-} from './icons'
+import { Og, Sg } from './ribbon-glyphs'
 import { saveEditSelection } from '../TextEditOverlay'
 import {
   BIG,
@@ -63,7 +38,7 @@ const ZOOM_LABEL = {
 
 export function InsertShapeGallery({ onPick }: { onPick: (kind: InsertKind) => void }) {
   return (
-    <div className="rb-shape-gallery">
+    <div className="rb-shape-gallery rb-shape-gallery-filled">
       {SHAPE_GALLERY.map((group) => (
         <div key={group.group}>
           <div className="rb-drop-title">{group.group}</div>
@@ -76,7 +51,7 @@ export function InsertShapeGallery({ onPick }: { onPick: (kind: InsertKind) => v
                 aria-label={s.label}
                 onClick={() => onPick(s.prst as InsertKind)}
               >
-                <ShapePreview prst={s.prst} size={18} />
+                <ShapePreview prst={s.prst} size={30} filled />
               </button>
             ))}
           </div>
@@ -144,7 +119,7 @@ export function RibbonInsertTab({ rb }: { rb: RibbonTabCtx }) {
           >
             <span className="rb-big-icon">
               <span className="rb-split-main">
-                <IconNewSlide size={BIG} />
+                <Sg name="newSlide" size={BIG} />
               </span>
               <span
                 className={`rb-caret-hit${layoutOpen ? ' active' : ''}`}
@@ -198,7 +173,7 @@ export function RibbonInsertTab({ rb }: { rb: RibbonTabCtx }) {
             onClick={() => setTableOpen((v) => !v)}
           >
             <span className="rb-big-icon">
-              <IconTable size={BIG} />
+              <Og name="table" size={BIG} />
               <RbCaret />
             </span>
             <span>{t('ribbonGroupTable')}</span>
@@ -256,7 +231,7 @@ export function RibbonInsertTab({ rb }: { rb: RibbonTabCtx }) {
           data-tip={t('ribbonPictureTip')}
         >
           <span className="rb-big-icon">
-            <IconPicture size={BIG} />
+            <Og name="picture" size={BIG} />
           </span>
           <span>{t('ribbonPicture')}</span>
         </button>
@@ -267,7 +242,7 @@ export function RibbonInsertTab({ rb }: { rb: RibbonTabCtx }) {
           data-tip={t('ribbonScreenshotTip')}
         >
           <span className="rb-big-icon">
-            <IconScreenshot size={BIG} />
+            <Sg name="screenshot" size={BIG} />
           </span>
           <span>{t('ribbonScreenshot')}</span>
         </button>
@@ -276,7 +251,7 @@ export function RibbonInsertTab({ rb }: { rb: RibbonTabCtx }) {
       <Group label={t('ribbonGroupIllustrations')} groupId="insertIllustrations">
         {dropBig(
           'shapes',
-          <IconShapes size={BIG} />,
+          <Og name="shapes" size={BIG} />,
           t('ribbonShapes'),
           t('ribbonShapesTip'),
           <InsertShapeGallery
@@ -288,7 +263,7 @@ export function RibbonInsertTab({ rb }: { rb: RibbonTabCtx }) {
         )}
         {dropBig(
           'icons',
-          <IconIconLib size={BIG} />,
+          <Og name="iconSet" size={BIG} />,
           t('ribbonIcons'),
           t('ribbonIconsTip'),
           <div className="rb-icon-gallery">
@@ -340,13 +315,13 @@ export function RibbonInsertTab({ rb }: { rb: RibbonTabCtx }) {
           data-fit-row
         >
           <span className="rb-big-icon">
-            <Icon3d size={BIG} />
+            <Sg name="model3d" size={BIG} />
           </span>
           <span>{t('ribbon3dModel')}</span>
         </button>
         {dropBig(
           'smartart',
-          <IconSmartArt size={BIG} />,
+          <Sg name="smartArt" size={BIG} />,
           'SmartArt',
           t('ribbonSmartArtTip'),
           <div className="rb-menu rb-menu-wide">
@@ -370,7 +345,7 @@ export function RibbonInsertTab({ rb }: { rb: RibbonTabCtx }) {
         )}
         {dropBig(
           'chart',
-          <IconChart size={BIG} />,
+          <Og name="chart" size={BIG} />,
           t('ribbonChart'),
           t('ribbonChartTip'),
           <div className="rb-menu rb-menu-wide">
@@ -407,7 +382,7 @@ export function RibbonInsertTab({ rb }: { rb: RibbonTabCtx }) {
       <Group label={t('ribbonGroupLinks')} groupId="insertLinks">
         {dropBig(
           'zoom',
-          <IconZoomJump size={BIG} />,
+          <Sg name="zoomJump" size={BIG} />,
           t('ribbonZoomJump'),
           t('ribbonZoomJumpTip'),
           <div className="rb-menu">
@@ -440,7 +415,7 @@ export function RibbonInsertTab({ rb }: { rb: RibbonTabCtx }) {
           title={hasSelection || editing ? t('ribbonLinkTip') : t('ribbonLinkTipDisabled')}
         >
           <span className="rb-big-icon">
-            <IconLink size={BIG} />
+            <Og name="link" size={BIG} />
           </span>
           <span>{t('ribbonLink')}</span>
         </button>
@@ -451,7 +426,7 @@ export function RibbonInsertTab({ rb }: { rb: RibbonTabCtx }) {
           data-tip={t('ribbonActionTip')}
         >
           <span className="rb-big-icon">
-            <IconAction size={BIG} />
+            <Sg name="action" size={BIG} />
           </span>
           <span>{t('ribbonAction')}</span>
         </button>
@@ -465,7 +440,7 @@ export function RibbonInsertTab({ rb }: { rb: RibbonTabCtx }) {
           data-tip={t('ribbonNewCommentTip')}
         >
           <span className="rb-big-icon">
-            <IconComment size={BIG} />
+            <Og name="comment" size={BIG} />
           </span>
           <span>{t('ribbonComment')}</span>
         </button>
@@ -479,7 +454,7 @@ export function RibbonInsertTab({ rb }: { rb: RibbonTabCtx }) {
           data-tip={t('ribbonInsertTextBoxTip')}
         >
           <span className="rb-big-icon">
-            <IconTextBox size={BIG} />
+            <Og name="textBox" size={BIG} />
           </span>
           <span>{t('ribbonTextBox')}</span>
         </button>
@@ -490,13 +465,13 @@ export function RibbonInsertTab({ rb }: { rb: RibbonTabCtx }) {
           data-tip={t('ribbonHeaderFooterTip')}
         >
           <span className="rb-big-icon">
-            <IconFooter size={BIG} />
+            <Og name="headerFooter" size={BIG} />
           </span>
           <span>{t('ribbonHeaderFooter')}</span>
         </button>
         {dropBig(
           'wordart',
-          <IconWordArt size={BIG} />,
+          <Og name="wordArt" size={BIG} />,
           t('ribbonWordArt'),
           t('ribbonWordArtTip'),
           <div className="rb-wordart-grid">
@@ -531,7 +506,7 @@ export function RibbonInsertTab({ rb }: { rb: RibbonTabCtx }) {
           data-fit-row
         >
           <span className="rb-big-icon">
-            <IconDateTime size={BIG} />
+            <Og name="dateTime32" size={BIG} />
           </span>
           <span>{t('ribbonDateTime')}</span>
         </button>
@@ -543,7 +518,7 @@ export function RibbonInsertTab({ rb }: { rb: RibbonTabCtx }) {
           data-fit-row
         >
           <span className="rb-big-icon">
-            <IconPageNumber size={BIG} />
+            <Og name="pageNumber" size={BIG} />
           </span>
           <span>{t('ribbonSlideNumber')}</span>
         </button>
@@ -555,7 +530,7 @@ export function RibbonInsertTab({ rb }: { rb: RibbonTabCtx }) {
           data-fit-row
         >
           <span className="rb-big-icon">
-            <IconObject size={BIG} />
+            <Og name="object32" size={BIG} />
           </span>
           <span>{t('ribbonObject')}</span>
         </button>
@@ -566,7 +541,7 @@ export function RibbonInsertTab({ rb }: { rb: RibbonTabCtx }) {
         <span className="rb-drop-wrap" onMouseDownCapture={onEquationPress}>
           {dropBig(
             'equation',
-            <IconEquation size={BIG} />,
+            <Og name="equation" size={BIG} />,
             t('ribbonEquation'),
             t('ribbonEquationTip'),
             <div className="rb-menu rb-menu-wide" role="menu">
@@ -603,7 +578,7 @@ export function RibbonInsertTab({ rb }: { rb: RibbonTabCtx }) {
           onClick={() => onCommand('insert-symbol')}
         >
           <span className="rb-big-icon">
-            <IconSymbol size={BIG} />
+            <Og name="symbol" size={BIG} />
           </span>
           <span>{t('ribbonSymbol')}</span>
         </button>
@@ -617,13 +592,13 @@ export function RibbonInsertTab({ rb }: { rb: RibbonTabCtx }) {
           data-tip={t('ribbonVideoTip')}
         >
           <span className="rb-big-icon">
-            <IconVideo size={BIG} />
+            <Sg name="video" size={BIG} />
           </span>
           <span>{t('ribbonVideo')}</span>
         </button>
         {dropBig(
           'audio',
-          <IconAudio size={BIG} />,
+          <Sg name="audio" size={BIG} />,
           t('ribbonAudio'),
           t('ribbonAudioTip'),
           <div className="rb-menu" role="menu">
@@ -654,7 +629,7 @@ export function RibbonInsertTab({ rb }: { rb: RibbonTabCtx }) {
           data-tip={recording ? t('ribbonStopRecTip') : t('ribbonScreenRecTip')}
         >
           <span className="rb-big-icon">
-            <IconScreenRec size={BIG} />
+            <Sg name="screenRecording" size={BIG} />
           </span>
           <span>{recording ? t('ribbonStopRec') : t('ribbonScreenRec')}</span>
         </button>

@@ -335,6 +335,9 @@ import {
   pageOfY,
   endnoteFlowTop,
   singleCutCell,
+  splitRowAnchors,
+  splitRowEdges,
+  rowCellCutsAt,
   columnLayoutSpecs,
   widthPassGate,
   wrapKeys,
@@ -647,6 +650,7 @@ import {
 } from './editor/shape-size'
 import { applyTextFx, textFillOf, textFillShownOf, textFxOf } from './editor/text-fx'
 import { eaLayoutOf, fitTextOf, setEaLayout, setFitText, textStretch } from './editor/asian-layout'
+import { syncReflections } from './editor/text-reflection'
 import { syncVerticalCellBoxes } from './editor/vertical-cell-boxes'
 import { HorizontalInVerticalDialog, TwoLinesInOneDialog } from './components/AsianLayoutDialogs'
 import { applyRuby, rubyTargetOf, type RubyTarget } from './editor/phonetic-guide'
@@ -695,6 +699,7 @@ import {
   saveDesignDefault,
   saveDrawingGridDefault,
   saveFontDefault,
+  saveParagraphDefault,
   savePageDefault,
 } from './design-default'
 import type { StyleSetSource } from './style-set-previews'
@@ -782,17 +787,8 @@ import {
   rememberListPreset,
 } from './list-presets'
 import { bordersShadingTarget, computeFormatState } from './components/ribbon-format-state'
-import {
-  IconDraftView,
-  IconOutlineView,
-  IconStoryView,
-  IconPrintLayout,
-  IconReadMode,
-  IconRedo,
-  IconSave,
-  IconUndo,
-  IconWebLayout,
-} from './components/icons'
+import { IconRedo, IconSave, IconUndo } from './components/icons'
+import { FL_STACK, FluentIcon } from './components/fluent-icon'
 import { ToastHost } from './components/toast'
 import {
   imageSizeOf,
@@ -1005,10 +1001,12 @@ import {
   type CommentsMode,
 } from './components/comments-mode'
 import { StylesPane } from './components/StylesPane'
+import { StyleOrganizerDialog } from './components/StyleOrganizerDialog'
+import { unstyleDocument } from './editor/style-delete'
 import { useStoredFlag } from './stored-flag'
 import { Ruler, rulerDims } from './components/Ruler'
-import { RulerBar, rulerBarHeight } from './components/RulerBar'
-import { VerticalRuler, VRULER_BAR_UNIT, vrulerBarWidth } from './components/VerticalRuler'
+import { RulerBar, RULER_BAR_UNIT } from './components/RulerBar'
+import { VerticalRuler, VRULER_BAR_WIDTH } from './components/VerticalRuler'
 import {
   docBodyFont,
   docHasCjk,
@@ -1018,6 +1016,7 @@ import {
   GRID_RIGHT_INDENT_RULE,
 } from './doc-style-css'
 import { fontAliasAnswers, onFontAliasesChanged } from './system-fonts'
+import { onTableStyleFirstDrawn, tableStylesInUse } from './table-style-use'
 import { isDocDirty, runGuardedCandidate, runGuardedDocumentAction } from './doc-dirty'
 import {
   EMPTY_HF_VARIANTS,
@@ -1212,6 +1211,69 @@ function posFromAnchor(view: Editor['view'], anchor: LineAnchor): number | undef
   }
 }
 
+/**
+ * w:tblHeader repetition: clones of the table's leading rows that fill the
+ * height the page plan reserved at the top of the page a table gap opens.
+ */
+function repeatHeaderClones(
+  tr: Element,
+  reservedPx: number | undefined,
+  factor: number,
+): { els: HTMLElement[]; px: number; key: string } | null {
+  const tableEl = tr.closest('table')
+  if (!tableEl || reservedPx === undefined) return null
+  const srcRows = Array.from(tableEl.querySelectorAll<HTMLElement>(':scope > tbody > tr')).filter(
+    (r) => !r.classList.contains('page-gap') && !r.classList.contains('page-repeat-header'),
+  )
+  const els: HTMLElement[] = []
+  let px = 0
+  for (const row of srcRows) {
+    if (px >= reservedPx - 1.5) break
+    const clone = row.cloneNode(true) as HTMLElement
+    stripResizeChrome(clone)
+    clone.classList.add('page-repeat-header')
+    clone.setAttribute('contenteditable', 'false')
+    els.push(clone)
+    px += row.getBoundingClientRect().height / factor
+  }
+  if (els.length === 0) return null
+  // content signature: header edits with unchanged height must still rebuild
+  // the widgets (same rule as hfKey)
+  const key = `${els.length}-${Math.round(reservedPx)}-${hashStr(els.map((e) => e.innerHTML).join('§'))}`
+  return { els, px, key }
+}
+
+/**
+ * Where the in-cell gap of a split row goes for a cell resuming at `pos`. A
+ * gap at a paragraph's start would take its first line (indent, list marker),
+ * so there it closes the paragraph before instead: `gapPx` is the paragraph
+ * spacing that then follows the gap rather than leading it. Null when the
+ * paragraph opens the cell and has an indent or marker to lose.
+ */
+function splitGapSite(
+  view: Editor['view'],
+  pos: number,
+  block: Element,
+  factor: number,
+): { pos: number; host: Element; after?: true; gapPx: number } | null {
+  const $p = view.state.doc.resolve(pos)
+  if (!$p.parent.isTextblock || $p.parentOffset > 0) return { pos, host: block, gapPx: 0 }
+  const para = view.nodeDOM($p.before())
+  if (!(para instanceof HTMLElement)) return null
+  const index = $p.index($p.depth - 1)
+  const prev = index > 0 ? $p.node($p.depth - 1).child(index - 1) : null
+  const prevEl = prev?.isTextblock ? view.nodeDOM($p.before() - prev.nodeSize) : null
+  if (prevEl instanceof HTMLElement)
+    return {
+      pos: $p.before() - 1,
+      host: prevEl,
+      after: true,
+      gapPx: (para.getBoundingClientRect().top - prevEl.getBoundingClientRect().bottom) / factor,
+    }
+  const indented = Math.abs(parseFloat(getComputedStyle(para).textIndent) || 0) > 0.5
+  return indented || para.classList.contains('doc-li') ? null : { pos, host: block, gapPx: 0 }
+}
+
 /** Clean pasted Word/web HTML: mso conditional comments, <o:p>, and unwrapping <li><p>x</p></li>;
  *  foreign fragments also get block-level font/size/color pushed down onto
  *  spans so whole-paragraph web copies keep their formatting (r181) */
@@ -1350,16 +1412,12 @@ const RUBY_LANGS: Record<string, string> = {
 /**
  * The widest zoom ratio at which `contentPx` (unzoomed) fits the view. The
  * side padding is read, not assumed: the vertical ruler's strip adds to the
- * left one and grows with the zoom, so that part goes on the content's side.
+ * left one.
  */
 function fitRatio(scroller: Element, contentPx: number): number {
   const cs = getComputedStyle(scroller)
   const pad = parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight)
-  const strip = parseFloat(cs.getPropertyValue('--vruler-w'))
-  if (!Number.isFinite(pad)) return (scroller.clientWidth - 48) / contentPx
-  if (!Number.isFinite(strip)) return (scroller.clientWidth - pad) / contentPx
-  // one px for the strip's rounding up
-  return (scroller.clientWidth - (pad - strip) - 1) / (contentPx + VRULER_BAR_UNIT)
+  return (scroller.clientWidth - (Number.isFinite(pad) ? pad : 48)) / contentPx
 }
 
 /** what Design changes outside the page background, as App carries it out */
@@ -1414,7 +1472,8 @@ export function App() {
   // shortcut, preset) still opens the panel for this document, and closing it
   // returns to hidden. The dock stays mounted either way, so panel state and
   // in-flight runs survive; the hook closes it when the switch itself goes off.
-  const aiSidebarEnabled = useAiSidebarEnabled(setShowAi)
+  // the setting still closes the panel when turned off; collapsed, it leaves no rail either way
+  useAiSidebarEnabled(setShowAi)
   const [spellcheck, setSpellcheck] = useState(spellcheckEnabled)
   const [largeDocSpellOff, setLargeDocSpellOff] = useState(false)
   const spellcheckActive = spellcheck && !largeDocSpellOff
@@ -1581,9 +1640,13 @@ export function App() {
           ...parsed,
           autoHyphenation: autoHyphenationRef.current || manualHyphenationRef.current,
         },
-        liveTypedGridRef.current?.parsed === fileCtxRef.current.doc?.parsed
-          ? { typedGrid: liveTypedGridRef.current?.typed }
-          : undefined,
+        {
+          typedGrid:
+            liveTypedGridRef.current?.parsed === fileCtxRef.current.doc?.parsed
+              ? liveTypedGridRef.current?.typed
+              : undefined,
+          tableStyles: tableStylesInUse(parsed),
+        },
       ),
     [],
   )
@@ -1934,6 +1997,7 @@ export function App() {
   const [themeFormat, setThemeFormat] = useState<ThemeFormat | null>(null)
   const [customSets, setCustomSets] = useState<CustomStyleSet[]>(customStyleSets)
   const [showSaveStyleSet, setShowSaveStyleSet] = useState(false)
+  const [showStyleOrganizer, setShowStyleOrganizer] = useState(false)
   const [savedThemes, setSavedThemes] = useState<SavedTheme[]>([])
   useEffect(() => {
     void loadSavedThemes().then(setSavedThemes)
@@ -2914,6 +2978,7 @@ export function App() {
     () => void requestAnimationFrame(() => setRespellNonce((n) => n + 1)),
     [],
   )
+  useEffect(() => window.desktop.onSpellDictionaryReady?.(respell), [respell])
   /** the headers and footers standing on the pages without an editor, in page order */
   const closedHfCopies = (): ClosedStoryCopy[] => {
     const pm = editor?.view.dom
@@ -6384,6 +6449,12 @@ export function App() {
             else if (edited.size === 0) fastReject = 'none'
             remeasurePass(dirty)
           }
+          if (editor)
+            syncReflections(
+              editor.view.dom as HTMLElement,
+              (editor.storage.listNumbering as { styles?: Map<string, StyleInfo> } | undefined)
+                ?.styles,
+            )
         } finally {
           if (swapZoom) {
             zoomEl.style.zoom = String(liveZoom)
@@ -7107,33 +7178,10 @@ export function App() {
                   // at the top of this page's column, so cloning the source header rows
                   // below the gap fills exactly that space. Clones are decorations —
                   // page-gap-inline keeps them out of the virtual coordinates.
-                  let repeatHeaderEls: HTMLElement[] | undefined
-                  let repeatHeaderPx = 0
-                  if (slice.repeatHeader) {
-                    const tableEl = tr.closest('table')
-                    const srcRows = tableEl
-                      ? (Array.from(tableEl.querySelectorAll(':scope > tbody > tr')).filter(
-                          (r) =>
-                            !r.classList.contains('page-gap') &&
-                            !r.classList.contains('page-repeat-header'),
-                        ) as HTMLElement[])
-                      : []
-                    const els: HTMLElement[] = []
-                    let acc = 0
-                    for (const row of srcRows) {
-                      if (acc >= slice.repeatHeader.height - 1.5) break
-                      const clone = row.cloneNode(true) as HTMLElement
-                      stripResizeChrome(clone)
-                      clone.classList.add('page-gap-inline', 'page-repeat-header')
-                      clone.setAttribute('contenteditable', 'false')
-                      els.push(clone)
-                      acc += row.getBoundingClientRect().height / factor
-                    }
-                    if (els.length > 0) {
-                      repeatHeaderEls = els
-                      repeatHeaderPx = acc
-                    }
-                  }
+                  const repeat = repeatHeaderClones(tr, slice.repeatHeader?.height, factor)
+                  const repeatHeaderEls = repeat?.els
+                  const repeatHeaderPx = repeat?.px ?? 0
+                  repeatHeaderEls?.forEach((el) => el.classList.add('page-gap-inline'))
                   // the spanning gap cell must cover exactly the table's column
                   // grid: a wider colSpan adds phantom columns, which collapses
                   // colgroup-less fixed-layout tables to ~1px columns (makeGapEl)
@@ -7162,9 +7210,7 @@ export function App() {
                         ...(repeatHeaderEls
                           ? {
                               repeatHeaderEls,
-                              // content signature: header edits with unchanged height
-                              // must still rebuild the widgets (same rule as hfKey)
-                              repeatHeaderKey: `${repeatHeaderEls.length}-${Math.round(slice.repeatHeader!.height)}-${hashStr(repeatHeaderEls.map((e) => e.innerHTML).join('§'))}`,
+                              repeatHeaderKey: repeat!.key,
                             }
                           : {}),
                       })
@@ -7273,8 +7319,88 @@ export function App() {
                 return
               }
               const cutCell = singleCutCell(cutRow, anchor, factor)
-              if (cutCell) {
-                // single-column row: insert a real inline gap band; bleed to the paper
+              const rowEdgeOf = (gapLeft: number) => {
+                const rr = cutRow?.getBoundingClientRect()
+                return cutRow && rr
+                  ? {
+                      rowEdge: {
+                        left: (rr.left - gapLeft) / factor,
+                        width: rr.width / factor,
+                        ...splitRowEdges(cutRow),
+                      },
+                    }
+                  : {}
+              }
+              // a row the page plan split over its cells: one in-cell gap per cell that carries on
+              const split = rowCellCutsAt(measured.rowSplits, b.top, lead.row ?? -1, slice.start)
+              // the header rows the table repeats lead the row's part on the next page
+              const repeat = cutRow
+                ? repeatHeaderClones(cutRow, slice.repeatHeader?.height, factor)
+                : null
+              const cellGaps: PageGapSpec[] = []
+              // (not under a mixed-column page: the pull-up over its vacated space
+              // rides the single band or the marker below)
+              for (const { cut, anchor: at, block } of splitRowAnchors(
+                cutRow,
+                pullUp > 0.5 ? [] : split.cuts,
+                factor,
+                lineRectsOf,
+              ) ?? []) {
+                const cellPos = posFromAnchor(editor.view, at)
+                const site =
+                  cellPos == null ? null : splitGapSite(editor.view, cellPos, block, factor)
+                if (!site) {
+                  cellGaps.length = 0
+                  break
+                }
+                // the widget's containing block is the host's content box
+                const hostCs = getComputedStyle(site.host)
+                const hostRect = site.host.getBoundingClientRect()
+                const inset = (side: 'Left' | 'Right') =>
+                  ((parseFloat(hostCs[`padding${side}`]) || 0) +
+                    (parseFloat(hostCs[`border${side}Width`]) || 0)) *
+                  factor
+                const r = {
+                  left: hostRect.left + inset('Left'),
+                  right: hostRect.right - inset('Right'),
+                }
+                cellGaps.push({
+                  pos: site.pos,
+                  kind: 'cell',
+                  page: k + 1,
+                  boundaryY: slice.start,
+                  liftPx: cut.liftPx + site.gapPx,
+                  beforePx: cut.beforePx - site.gapPx,
+                  ...(repeat ? { repeatPx: repeat.px } : {}),
+                  ...(site.after ? { after: true as const } : {}),
+                  metrics: {
+                    ...metrics,
+                    marginLeft: (r.left - pmRect.left) / factor - pageLeftOf(nextSec),
+                    marginRight: (pmRect.right - r.right) / factor - pageLeftOf(nextSec),
+                  },
+                  // the turn's own gap carries the strips; the rest only draw
+                  ...(cut.cell === split.turnCell
+                    ? {
+                        ...hfProps,
+                        ...rowEdgeOf(pmRect.left + pageLeftOf(nextSec) * factor),
+                        ...(repeat
+                          ? {
+                              repeatHeaderEls: repeat.els,
+                              repeatHeaderKey: repeat.key,
+                              repeatHeaderPx: repeat.px,
+                              repeatCols: cutRow
+                                ?.closest('table')
+                                ?.querySelector(':scope > colgroup'),
+                            }
+                          : {}),
+                      }
+                    : { peer: true as const }),
+                })
+              }
+              if (cellGaps.some((g) => !g.peer)) {
+                gaps.push(...cellGaps)
+              } else if (cutCell) {
+                // a row cut without a plan, one cell crossing: a real inline gap band; bleed to the paper
                 // edges from the anchor's block (the widget's containing block)
                 const r = (
                   anchorElement(anchor)?.closest('td > *, th > *') ?? cutCell
@@ -7291,10 +7417,11 @@ export function App() {
                     marginRight: (pmRect.right - r.right) / factor - pageLeftOf(nextSec),
                   },
                   ...(pullUp > 0.5 ? { pullUp } : {}),
+                  ...rowEdgeOf(pmRect.left + pageLeftOf(nextSec) * factor),
                   ...hfProps,
                 })
               } else {
-                // multi-cell row: keep the zero-height dashed marker (no hfProps — it can't host header/footer strips)
+                // neither: the zero-height dashed marker (it can't host header/footer strips)
                 gaps.push({ pos, kind: 'cut', page: k + 1, metrics })
               }
               return
@@ -7347,11 +7474,11 @@ export function App() {
           }
           // silently dropped boundaries merge two pages into one giant page — surface them
           const boundaries = slices.slice(1).filter((s, k) => s.start !== slices[k].start).length
-          if (gaps.length + nestedGaps.length + overlayCutAnchors.length !== boundaries) {
+          const turns =
+            gaps.filter((g) => !g.peer).length + nestedGaps.length + overlayCutAnchors.length
+          if (turns !== boundaries) {
             gapBoundaryMismatch++
-            console.warn(
-              `[pagination] ${gaps.length + nestedGaps.length + overlayCutAnchors.length} page gaps built for ${boundaries} boundaries`,
-            )
+            console.warn(`[pagination] ${turns} page gaps built for ${boundaries} boundaries`)
           }
           // DOM-only (contenteditable=false subtrees the save path never reads);
           // a pristine open keeps the file's cached results like the refresh above
@@ -7414,6 +7541,7 @@ export function App() {
               el: tr,
               targetPx: f.targetPx,
               ...(f.extraPx ? { extraPx: f.extraPx } : {}),
+              ...(f.padPx !== undefined ? { padPx: f.padPx } : {}),
             })
         }
         setRowFills(editor.view, rowFillEls, layoutBatch, factor)
@@ -8156,6 +8284,13 @@ export function App() {
       onUpdate()
     }
     const offFontAliases = onFontAliasesChanged(onAliases)
+    const offTableStyle = onTableStyleFirstDrawn(() => {
+      const parsed = fileCtxRef.current.doc?.parsed
+      if (!parsed) return
+      // before the next paint: the table is already drawn under the style's name
+      flushSync(() => setDocCss(liveDocCss(liveParsed(parsed))))
+      onUpdate()
+    })
     // an answer that landed between the open's setDocCss and this subscription
     const landed = fontAliasAnswers()
     if (landed.seq !== seenAliasSeqRef.current) onAliases(landed.names)
@@ -8233,6 +8368,7 @@ export function App() {
       if (hfTimer) window.clearTimeout(hfTimer)
       document.fonts.removeEventListener('loadingdone', onLoadingDone)
       offFontAliases()
+      offTableStyle()
       scroller.removeEventListener('scroll', locate)
       editor?.off('update', onDocUpdate)
       editor?.off('transaction', onShrinkTr)
@@ -9232,6 +9368,7 @@ export function App() {
         changePictureIcon: setShowChangePictureIcon,
         paragraphSpacing: setShowParagraphSpacing,
         saveStyleSet: setShowSaveStyleSet,
+        styleOrganizer: setShowStyleOrganizer,
         reduceFileSize: (open: boolean) => {
           setReduceSelection(open && editor ? selectedPictureSources(editor.state) : [])
           setShowReduceFileSize(open)
@@ -11913,6 +12050,16 @@ export function App() {
   const quickActions = useMemo(
     () => (
       <>
+        <label className={`autosave-toggle ${autoSave ? 'on' : ''}`} data-tip={t('appAutoSaveTip')}>
+          <span className="autosave-text">{t('appAutoSave')}</span>
+          <span className="autosave-knob" />
+          <input
+            type="checkbox"
+            aria-label={t('appAutoSave')}
+            checked={autoSave}
+            onChange={(e) => setAutoSave(e.target.checked)}
+          />
+        </label>
         <button
           className="qa-btn"
           data-tip={t('appSaveShortcutTip')}
@@ -11940,15 +12087,6 @@ export function App() {
         >
           <IconRedo size={16} />
         </button>
-        <label className={`autosave-toggle ${autoSave ? 'on' : ''}`} data-tip={t('appAutoSaveTip')}>
-          <span className="autosave-knob" />
-          <span className="autosave-text">{t('appAutoSave')}</span>
-          <input
-            type="checkbox"
-            checked={autoSave}
-            onChange={(e) => setAutoSave(e.target.checked)}
-          />
-        </label>
         <span className="qa-sep" aria-hidden="true" />
       </>
     ),
@@ -12474,11 +12612,8 @@ export function App() {
 
       <div className="app-main">
         {doc && (
-          <div
-            className={`ai-dock${showAi ? '' : ' collapsed'}${
-              !aiSidebarEnabled && !showAi ? ' ai-dock-off' : ''
-            }`}
-          >
+          // collapsed, the panel leaves no rail behind: the ribbon's Genspark AI button reopens it
+          <div className={`ai-dock${showAi ? '' : ' collapsed ai-dock-off'}`}>
             {/* always mounted: collapse must not drop state or in-flight runs */}
             <AiPanel
               key={aiPanelKey}
@@ -12491,7 +12626,7 @@ export function App() {
               }
               preset={aiPreset}
               open={showAi}
-              hideRail={!aiSidebarEnabled}
+              hideRail
               onExpand={() => setShowAi(true)}
               onCollapse={() => setShowAi(false)}
               filePath={doc?.filePath ?? null}
@@ -12571,7 +12706,7 @@ export function App() {
               className={vRulerShown ? 'editor-area with-rulers' : 'editor-area'}
               style={
                 vRulerShown
-                  ? ({ '--vruler-w': `${vrulerBarWidth(zoom / 100)}px` } as CSSProperties)
+                  ? ({ '--vruler-w': `${VRULER_BAR_WIDTH}px` } as CSSProperties)
                   : undefined
               }
             >
@@ -12584,6 +12719,7 @@ export function App() {
                   <Ruler
                     section={rulerSection}
                     editor={editor}
+                    zoom={zoom / 100}
                     onTabStopsChange={(stops) => {
                       if (!editor) return
                       setParaAttrs(editor, { tabStops: stops ? JSON.stringify(stops) : null })
@@ -12607,7 +12743,7 @@ export function App() {
                   section={rulerSection}
                   editor={editor}
                   zoom={zoom / 100}
-                  top={rulerBarHeight(zoom / 100)}
+                  top={RULER_BAR_UNIT}
                   onMarginsChange={({ top, bottom }) => {
                     const sec = sections[activeSection]?.settings ?? section
                     ribbonActions.onSection({ ...sec, marginTop: top, marginBottom: bottom })
@@ -12981,8 +13117,6 @@ export function App() {
                 editor={editor}
                 styles={ribbonStyles}
                 docDefaults={liveDocDefaults}
-                docName={doc.fileName}
-                docBytes={doc.parsed.internal.originalBytes}
                 fs={formatState}
                 canEdit={formatState.editable}
                 pending={styleUpserts}
@@ -13079,7 +13213,7 @@ export function App() {
                     aria-label={t('ribbonPrintLayout')}
                     onClick={() => switchView('print')}
                   >
-                    <IconPrintLayout size={14} paint={1.17} />
+                    <FluentIcon name="viewPrint" size={FL_STACK} />
                   </button>
                   <button
                     className={`status-view-btn${viewMode === 'web' ? ' on' : ''}`}
@@ -13087,7 +13221,7 @@ export function App() {
                     aria-label={t('ribbonWebLayout')}
                     onClick={() => switchView('web')}
                   >
-                    <IconWebLayout size={14} paint={1.17} />
+                    <FluentIcon name="viewWeb" size={FL_STACK} />
                   </button>
                   <button
                     className={`status-view-btn${viewMode === 'outline' ? ' on' : ''}`}
@@ -13095,7 +13229,7 @@ export function App() {
                     aria-label={t('ribbonOutlineView')}
                     onClick={() => switchView('outline')}
                   >
-                    <IconOutlineView size={14} paint={1.17} />
+                    <FluentIcon name="viewOutline" size={FL_STACK} />
                   </button>
                   <button
                     className={`status-view-btn${viewMode === 'draft' ? ' on' : ''}`}
@@ -13103,7 +13237,7 @@ export function App() {
                     aria-label={t('ribbonDraft')}
                     onClick={() => switchView('draft')}
                   >
-                    <IconDraftView size={14} paint={1.17} />
+                    <FluentIcon name="viewDraft" size={FL_STACK} />
                   </button>
                   <button
                     className={`status-view-btn${viewMode === 'story' ? ' on' : ''}`}
@@ -13111,7 +13245,7 @@ export function App() {
                     aria-label={t('ribbonStoryView')}
                     onClick={() => switchView('story')}
                   >
-                    <IconStoryView size={14} paint={1.17} />
+                    <FluentIcon name="viewStory" size={FL_STACK} />
                   </button>
                   <button
                     className={`status-view-btn${readMode ? ' on' : ''}`}
@@ -13119,12 +13253,16 @@ export function App() {
                     aria-label={t('ribbonReadMode')}
                     onClick={() => setReadModeExclusive(!readMode)}
                   >
-                    <IconReadMode size={14} paint={1.17} />
+                    <FluentIcon name="viewRead" size={FL_STACK} />
                   </button>
                 </div>
               )}
-              <button className="zoom-btn" onClick={() => setZoom((z) => stepDocsZoom(z, -1))}>
-                −
+              <button
+                className="zoom-btn"
+                aria-label="−"
+                onClick={() => setZoom((z) => stepDocsZoom(z, -1))}
+              >
+                <FluentIcon name="zoomOut" size={12} />
               </button>
               <input
                 className="zoom-slider"
@@ -13135,8 +13273,12 @@ export function App() {
                 value={Math.round(zoom)}
                 onChange={(e) => setZoom(Number(e.target.value))}
               />
-              <button className="zoom-btn" onClick={() => setZoom((z) => stepDocsZoom(z, 1))}>
-                +
+              <button
+                className="zoom-btn"
+                aria-label="+"
+                onClick={() => setZoom((z) => stepDocsZoom(z, 1))}
+              >
+                <FluentIcon name="zoomIn" size={12} />
               </button>
               <button
                 className="zoom-value"
@@ -13533,6 +13675,20 @@ export function App() {
         <SaveStyleSetDialog
           onSave={(name) => runCommand('design-style-set-save', name)}
           onClose={() => setShowSaveStyleSet(false)}
+        />
+      )}
+      {doc && editor && showStyleOrganizer && (
+        <StyleOrganizerDialog
+          docName={doc.fileName}
+          docBytes={doc.parsed.internal.originalBytes}
+          pending={styleUpserts}
+          onUpsert={upsertStyleDef}
+          onDelete={(styleId, type) => {
+            unstyleDocument(editor, styleId, type)
+            upsertStyleDef({ styleId, remove: true })
+          }}
+          onNotice={setStatus}
+          onClose={() => setShowStyleOrganizer(false)}
         />
       )}
       {showParagraphSpacing && (
@@ -14111,15 +14267,18 @@ export function App() {
           }}
           onClose={() => setShowParaDialog(false)}
           onTabs={() => runCommand('format-tabs')}
-          onSetDefault={(pPr) => {
-            if (Object.keys(pPr).length === 0) return
-            const styleId = defaultParagraphStyleId(ribbonStyles) ?? 'Normal'
-            upsertStyleDef({
-              styleId,
-              ...(ribbonStyles?.has(styleId) ? {} : { builtIn: true }),
-              pPr,
-            })
-            setStatus(t('appParaDefaultDone'))
+          onSetDefault={(pPr, newDocs) => {
+            const kept = !!newDocs && Object.keys(newDocs).length > 0
+            if (kept) saveParagraphDefault(newDocs)
+            if (Object.keys(pPr).length > 0) {
+              const styleId = defaultParagraphStyleId(ribbonStyles) ?? 'Normal'
+              upsertStyleDef({
+                styleId,
+                ...(ribbonStyles?.has(styleId) ? {} : { builtIn: true }),
+                pPr,
+              })
+            } else if (!kept) return
+            setStatus(t(newDocs ? 'appParaDefaultNewDocs' : 'appParaDefaultDone'))
           }}
         />
       )}

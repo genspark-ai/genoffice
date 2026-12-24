@@ -80,6 +80,8 @@ import type {
   MergePdfRequest,
   MergePdfResult,
   PagePreviewRequest,
+  SavedStampPicture,
+  SavedStampPictureRequest,
   ReplacePagesRequest,
   ReplacePagesResult,
   RestoreFileRequest,
@@ -1578,11 +1580,8 @@ function registerPdfIpc(): void {
       request = { ...request, redactions: regions }
     }
     try {
-      const { skippedTextEdits, skippedTextInserts, skippedImageEdits } = await savePdfToPath(
-        path,
-        target,
-        request,
-      )
+      const { skippedTextEdits, skippedTextInserts, skippedImageEdits, skippedStampMoves } =
+        await savePdfToPath(path, target, request)
       if (request.redactions !== undefined) {
         // Commit document identity only after the atomic write succeeds. Revoke the
         // source grant so stale renderer requests cannot write back to the original.
@@ -1600,6 +1599,7 @@ function registerPdfIpc(): void {
         ...(skippedTextEdits.length > 0 ? { skippedTextEdits } : {}),
         ...(skippedTextInserts.length > 0 ? { skippedTextInserts } : {}),
         ...(skippedImageEdits.length > 0 ? { skippedImageEdits } : {}),
+        ...(skippedStampMoves.length > 0 ? { skippedStampMoves } : {}),
       }
     } catch (err) {
       return { ok: false, error: err instanceof Error ? err.message : String(err) }
@@ -1852,6 +1852,34 @@ function registerPdfIpc(): void {
       rotate,
     })
   })
+
+  ipcMain.handle(
+    PDF_CHANNELS.savedStampPicture,
+    async (e, request: SavedStampPictureRequest): Promise<SavedStampPicture | null> => {
+      const { path, annot, pxSize, rotate } = request ?? {}
+      if (
+        typeof path !== 'string' ||
+        !allowedByWc.get(e.sender.id)?.has(path) ||
+        typeof annot !== 'object' ||
+        annot === null ||
+        !Number.isInteger(annot.pageIndex) ||
+        typeof annot.objNum !== 'number' ||
+        !Array.isArray(annot.rect) ||
+        typeof pxSize !== 'number' ||
+        typeof rotate !== 'number'
+      ) {
+        throw new Error('pdf: path not granted to this view')
+      }
+      const { renderSavedStamp } = await import('./stamp-picture')
+      const { pageScopedSource } = await import('./page-extract')
+      const source = await pageScopedSource(path, annot.pageIndex)
+      return renderSavedStamp(source.bytes, {
+        annot: { ...annot, pageIndex: source.pageIndex },
+        pxSize,
+        rotate,
+      })
+    },
+  )
 
   ipcMain.handle(
     PDF_CHANNELS.validateTextEdits,

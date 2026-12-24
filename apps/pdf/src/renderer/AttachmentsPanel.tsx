@@ -1,4 +1,6 @@
 import type { TFunc } from './i18n/locale'
+import { IconClose } from '@genoffice/ui/chrome-icons'
+import { FluentIcon } from './ribbon/fluent-icon'
 
 /**
  * View → Attachments: the embedded files the document carries, plus what this
@@ -65,7 +67,7 @@ export function AttachmentsPanel({
                 disabled={!row.saved}
                 onClick={() => onExport(row)}
               >
-                ↓
+                <FluentIcon name="download" size={16} />
               </button>
             )}
             <button
@@ -75,7 +77,7 @@ export function AttachmentsPanel({
               data-tip={row.removing ? t('attachmentsKeep') : t('attachmentsRemove')}
               onClick={() => onToggleRemove(row)}
             >
-              {row.removing ? '↺' : '×'}
+              {row.removing ? <FluentIcon name="restore" size={16} /> : <IconClose size={16} />}
             </button>
           </li>
         ))}

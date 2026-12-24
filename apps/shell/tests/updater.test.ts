@@ -435,6 +435,75 @@ describe('initAutoUpdater', () => {
   })
 })
 
+describe('declined update stays quiet across restarts (genoffice#3324)', () => {
+  const DAY_MS = 24 * 60 * 60 * 1000
+
+  function memoryStore(initial: { version: string; at: number } | null = null) {
+    let value = initial
+    return {
+      read: () => value,
+      write: vi.fn((next: { version: string; at: number } | null) => {
+        value = next
+      }),
+    }
+  }
+
+  async function start(store: ReturnType<typeof memoryStore>) {
+    const { initAutoUpdater } = await loadUpdater()
+    initAutoUpdater(
+      () => null,
+      'stable',
+      () => true,
+      () => false,
+      store,
+    )
+    return updaterState.listeners.get('update-available')!
+  }
+
+  it('records the version when the card is put away', async () => {
+    const store = memoryStore()
+    const available = await start(store)
+    available({ version: '0.2.0' })
+    lastShownActions().onLater()
+    expect(store.write).toHaveBeenCalledWith({ version: '0.2.0', at: Date.now() })
+  })
+
+  it('does not offer that version again on the next launch', async () => {
+    const available = await start(memoryStore({ version: '0.2.0', at: Date.now() - DAY_MS }))
+    available({ version: '0.2.0' })
+    expect(showUpdateWindow).not.toHaveBeenCalled()
+  })
+
+  it('offers it again once seven days have passed', async () => {
+    const available = await start(memoryStore({ version: '0.2.0', at: Date.now() - 8 * DAY_MS }))
+    available({ version: '0.2.0' })
+    expect(showUpdateWindow).toHaveBeenCalledTimes(1)
+  })
+
+  it('offers a newer version straight away', async () => {
+    const available = await start(memoryStore({ version: '0.2.0', at: Date.now() - DAY_MS }))
+    available({ version: '0.3.0' })
+    expect(showUpdateWindow).toHaveBeenCalledTimes(1)
+  })
+
+  it('ignores a record dated in the future', async () => {
+    const available = await start(memoryStore({ version: '0.2.0', at: Date.now() + DAY_MS }))
+    available({ version: '0.2.0' })
+    expect(showUpdateWindow).toHaveBeenCalledTimes(1)
+  })
+
+  it('still shows the declined version when the user asks for a check', async () => {
+    const available = await start(memoryStore({ version: '0.2.0', at: Date.now() - DAY_MS }))
+    checkForUpdates.mockImplementationOnce(() => {
+      available({ version: '0.2.0' })
+      return Promise.resolve({ isUpdateAvailable: true })
+    })
+    const { checkForUpdatesNow } = await import('../src/main/updater')
+    await checkForUpdatesNow()
+    expect(showUpdateWindow).toHaveBeenCalledTimes(1)
+  })
+})
+
 describe('quiet background updates (genoffice#2389)', () => {
   const silent = () => true
 

@@ -1657,18 +1657,20 @@ function numberingRunPropertiesXml(
   level: ListLevel,
   fonts: FontEntry[] | undefined,
 ): { xml: string; symbolFont: boolean } {
-  const formatting = characterFormattingOf(level.characterSprms)
-  const names = fonts
-    ? fontNamesFor(
-        { names: fonts.map((entry) => entry.name), defaults: {} },
-        {
-          ascii: formatting.ftcAscii,
-          hAnsi: formatting.ftcHAnsi,
-          eastAsia: formatting.ftcEastAsia,
-          cs: formatting.ftcBi,
-        },
-      )
-    : undefined
+  const formatting = level.runFormatting ?? characterFormattingOf(level.characterSprms)
+  const names = formatting.fontNames
+    ? formatting.fontNames
+    : fonts
+      ? fontNamesFor(
+          { names: fonts.map((entry) => entry.name), defaults: {} },
+          {
+            ascii: formatting.ftcAscii,
+            hAnsi: formatting.ftcHAnsi,
+            eastAsia: formatting.ftcEastAsia,
+            cs: formatting.ftcBi,
+          },
+        )
+      : undefined
   const font = names?.ascii ?? names?.eastAsia
   const symbolFont =
     font !== undefined && fonts?.find((entry) => entry.name === font)?.charset === 2
@@ -1796,7 +1798,7 @@ function reconstructNumberingXml(
  * without a section table keep the template sectPr unchanged.
  */
 export async function writeLegacyDocx(
-  model: LegacyDocModel,
+  model: Pick<LegacyDocModel, 'paragraphs'> & { fib: Pick<LegacyDocModel['fib'], 'farEast'> },
   layout?: LegacyDocLayout,
   body?: LegacyDocBody,
   styleDefs: LegacyStyleDef[] = [],

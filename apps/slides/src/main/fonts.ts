@@ -1584,18 +1584,21 @@ export function createSystemFontMetrics(): FontMetricsProvider {
     delete next.substScript
     return next
   }
-  // Complex-script runs whose REQUESTED family resolved to a real (non-substituted)
-  // face shape and draw with that face — decks ship real Arabic fonts via Office
-  // CloudFonts/DFonts/embeds, and forcing the generic script substitute (Geeza Pro)
-  // makes every run ~20% wider than PowerPoint (prod_016). Substituted resolutions
-  // keep the script default so measuring and drawing stay on one font.
+  // Complex-script runs shape and draw with the face their family resolved to: decks ship
+  // real Arabic fonts via Office CloudFonts/DFonts/embeds, and the generic script substitute
+  // runs ~20% wider than PowerPoint. For Arabic on macOS the face that stands in for a missing
+  // one counts too (PowerPoint there draws Arabic of an unknown family in its Calibri); other
+  // scripts and platforms keep the script default for a substituted face.
   const prefFaceFor = (style: RunStyle, text: string): ShapedPrefFace | undefined => {
-    if (!complexScriptOf(text)) return undefined
+    const script = complexScriptOf(text)
+    if (!script) return undefined
     const e = resolveEntry(style)
-    if (!e || e.substituted) return undefined
+    if (!e) return undefined
+    if (e.substituted && !(script === 'arabic' && process.platform === 'darwin')) return undefined
     const { family, path, offset } = e
     return {
       family,
+      ...(classifyFamily(family) === 'serif' ? { serif: true } : {}),
       bytes: () => {
         try {
           return extractFace(readFileSync(path), offset)

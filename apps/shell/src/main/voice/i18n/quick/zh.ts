@@ -1,0 +1,36 @@
+import type { QuickWords } from './words'
+
+// the grammar in strings-voice-quick.ts takes the many ways of saying the first eleven
+export default {
+  next: ['下一页'],
+  previous: ['上一页'],
+  down: ['向下滚动'],
+  up: ['向上滚动'],
+  start: ['回到开头'],
+  end: ['翻到末尾'],
+  zoomIn: ['放大页面'],
+  zoomOut: ['缩小页面'],
+  zoomFit: ['适合宽度'],
+  undo: ['撤销'],
+  redo: ['重做'],
+  home: [
+    '回到首页',
+    '返回首页',
+    '返回到首页',
+    '回首页',
+    '回到主页',
+    '返回主页',
+    '回到主界面',
+    '返回主界面',
+  ],
+  again: ['再来一次', '再来一遍', '再来'],
+  save: ['保存', '保存文件', '存盘'],
+  copy: ['复制', '拷贝'],
+  paste: ['粘贴'],
+  selectAll: ['全选', '全部选中', '选中全部'],
+  newTab: ['新标签页', '新建标签页', '打开新标签页', '开一个新标签页'],
+  reload: ['刷新', '刷新页面', '重新加载'],
+  page: [],
+  before: ['请', '麻烦', '帮我', '给我', '再', '继续'],
+  after: ['一下', '吧', '看一下', '看看'],
+} satisfies QuickWords

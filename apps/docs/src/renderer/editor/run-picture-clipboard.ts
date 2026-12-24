@@ -179,6 +179,12 @@ function effectsOf(v: unknown): ImageEffects | null {
   if (isNumber(v.contrast)) out.contrast = v.contrast
   if (v.grayscale === true) out.grayscale = true
   if (isNumber(v.biLevelThresh)) out.biLevelThresh = v.biLevelThresh
+  const duotone = Array.isArray(v.duotone) ? v.duotone : []
+  if (
+    duotone.length === 2 &&
+    duotone.every((c) => typeof c === 'string' && /^#[0-9a-f]{6}$/i.test(c))
+  )
+    out.duotone = [duotone[0], duotone[1]]
   return Object.keys(out).length ? out : null
 }
 

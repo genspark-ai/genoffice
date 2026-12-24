@@ -18,6 +18,7 @@ export const VOICE_CHANNELS = {
   attach: 'voice:attach',
   pickFiles: 'voice:pick-files',
   detach: 'voice:detach',
+  confirm: 'voice:confirm',
   event: 'voice:event',
 } as const
 
@@ -47,6 +48,17 @@ export interface VoiceFileRejection {
   reason: 'type' | 'size' | 'count'
 }
 
+/**
+ * An action about to be taken that the user is asked about first: what it presses or types, and in which application.
+ * `label` is the words on the button, the menu item or the place something is dropped on, or the keys.
+ */
+export interface VoiceConfirm {
+  id: string
+  kind: 'press' | 'keys' | 'enter' | 'password' | 'passwordEnter' | 'drop' | 'drag'
+  label: string
+  app: string
+}
+
 /** A stretch of a spoken reply: PCM16 to play as it is, or an audio file to decode. */
 /** a piece of a PCM16 or an MP3 stream, or a whole audio file */
 export type VoiceSpeechPart =
@@ -60,7 +72,19 @@ export type VoiceEvent =
   /** what is waiting to go with the next command */
   | { type: 'files'; files: VoiceFile[] }
   | { type: 'ignored'; reason: 'empty' | 'stop' }
-  | { type: 'reply'; text: string; mutated: boolean; totalMs: number; unfinished?: boolean }
+  /** `quiet`: shown, not read aloud, since what it did is plain to see */
+  | {
+      type: 'reply'
+      text: string
+      mutated: boolean
+      totalMs: number
+      unfinished?: boolean
+      quiet?: boolean
+    }
+  /** an action waits for the user's go-ahead: shown with two buttons and read aloud */
+  | ({ type: 'confirm' } & VoiceConfirm)
+  /** the question with this id is over, however it was answered */
+  | { type: 'confirmed'; id: string }
   /** something the assistant panel wants the user to know or answer */
   | { type: 'note'; text: string }
   | { type: 'error'; message: string }
@@ -118,6 +142,8 @@ export interface VoiceWindowApi {
   /** the same through the system's file dialog */
   pickFiles(): Promise<VoiceFileRejection[]>
   detach(path: string): void
+  /** the answer to the question shown with this id */
+  confirm(id: string, yes: boolean): void
   /** cancels the command in flight and the one waiting behind it */
   stop(): void
   /** stop, and forget the earlier turns the model is shown and the files waiting */

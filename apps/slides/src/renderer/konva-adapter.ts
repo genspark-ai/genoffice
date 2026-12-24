@@ -17,7 +17,13 @@ import type {
   PictureRenderNode,
   GlyphRun,
 } from '@genoffice/pptx-render'
-import { decorationLines, patternGrid, wavePoints } from '@genoffice/pptx-render'
+import {
+  decorationLines,
+  glowSpread,
+  patternGrid,
+  shadowSigma,
+  wavePoints,
+} from '@genoffice/pptx-render'
 import { classifyCjkScript } from '../shared/cjk-script'
 
 /**
@@ -587,7 +593,8 @@ export function shadowToKonva(
   if (!shadow) return {}
   return {
     shadowColor: normalizeColor(shadow.color),
-    shadowBlur: shadow.blurPx,
+    // a canvas shadow's gaussian is half its blur
+    shadowBlur: shadowSigma(shadow.blurPx) * 2,
     shadowOffsetX: shadow.offsetX,
     shadowOffsetY: shadow.offsetY,
     shadowEnabled: true,
@@ -682,7 +689,7 @@ export function shapeShadowOverlay(
       ctx.clip(path)
       // canvas shadow params live in device space (transforms don't apply to them)
       ctx.shadowColor = normalizeColor(shadow.color)
-      ctx.shadowBlur = shadow.blurPx * dpr
+      ctx.shadowBlur = shadowSigma(shadow.blurPx) * 2 * dpr
       ctx.shadowOffsetX = shadow.offsetX * dpr
       ctx.shadowOffsetY = shadow.offsetY * dpr
       const pad = shadow.blurPx + Math.abs(shadow.offsetX) + Math.abs(shadow.offsetY) + 4
@@ -702,7 +709,8 @@ export function shapeShadowOverlay(
     const ctx = canvas.getContext('2d')
     if (!ctx) return null
     ctx.scale(dpr, dpr)
-    if (shadow.blurPx) ctx.filter = `blur(${shadow.blurPx / 2}px)`
+    // (a filter's lengths are in canvas pixels whatever the transform)
+    if (shadow.blurPx) ctx.filter = `blur(${shadowSigma(shadow.blurPx) * dpr}px)`
     const [ax, ay] = algnPoint(shadow.algn, boxW, boxH)
     ctx.translate(pad + shadow.offsetX + ax, pad + shadow.offsetY + ay)
     ctx.transform(
@@ -726,6 +734,77 @@ export function shapeShadowOverlay(
   }
   const built = build()
   shadowOverlayCache.set(key, built)
+  return built
+}
+
+// Oldest first. A glow's canvas can run to megabytes and a resize asks for one per size on
+// the way, so what is kept is counted in bytes.
+const glowOverlayCache = new Map<string, ShadowOverlay>()
+const GLOW_CACHE_BYTES = 48 * 1024 * 1024
+let glowCacheBytes = 0
+const overlayBytes = (ov: ShadowOverlay) => ov.canvas.width * ov.canvas.height * 4
+
+/**
+ * A shape's glow as a canvas laid under it: the geometry filled and stroked wider by the
+ * glow's growth, blurred, in the glow's colour. Null where no 2D context exists (jsdom).
+ */
+export function shapeGlowOverlay(
+  glow: RenderGlow,
+  geom: ShadowGeom,
+  boxW: number,
+  boxH: number,
+  opts: { strokePx: number; filled: boolean },
+): ShadowOverlay | null {
+  if (!(glow.blurPx > 0)) return null
+  const ratio = globalThis.devicePixelRatio || 1
+  const key = JSON.stringify([glow, geom, Math.round(boxW * 4), Math.round(boxH * 4), opts, ratio])
+  const hit = glowOverlayCache.get(key)
+  if (hit !== undefined) {
+    glowOverlayCache.delete(key)
+    glowOverlayCache.set(key, hit)
+    return hit
+  }
+  const build = (): ShadowOverlay | null => {
+    if (typeof document === 'undefined') return null
+    const { growPx, sigmaPx } = glowSpread(glow.blurPx)
+    const pad = Math.ceil(glow.blurPx * 1.2 + opts.strokePx / 2 + 4)
+    const w = Math.max(boxW, 0) + 2 * pad
+    const h = Math.max(boxH, 0) + 2 * pad
+    // soft all over: device resolution adds nothing, and a long thin line stays a small canvas
+    const dpr = Math.min(ratio, 2, 4096 / Math.max(w, h))
+    const canvas = document.createElement('canvas')
+    canvas.width = Math.max(1, Math.ceil(w * dpr))
+    canvas.height = Math.max(1, Math.ceil(h * dpr))
+    const ctx = canvas.getContext('2d')
+    if (!ctx) return null
+    const path = geomPath2D(geom)
+    ctx.save()
+    ctx.scale(dpr, dpr)
+    ctx.translate(pad, pad)
+    ctx.filter = `blur(${sigmaPx * dpr}px)`
+    ctx.lineJoin = 'round'
+    ctx.lineCap = 'round'
+    ctx.lineWidth = opts.strokePx + 2 * growPx
+    ctx.fillStyle = '#000'
+    ctx.strokeStyle = '#000'
+    // one opaque silhouette: the fill and the stroke overlap, and the colour comes after
+    if (opts.filled) ctx.fill(path)
+    ctx.stroke(path)
+    ctx.restore()
+    ctx.globalCompositeOperation = 'source-in'
+    ctx.fillStyle = normalizeColor(glow.color)
+    ctx.fillRect(0, 0, canvas.width, canvas.height)
+    return { canvas, x: -pad, y: -pad, w, h, under: true }
+  }
+  const built = build()
+  if (!built) return null
+  glowOverlayCache.set(key, built)
+  glowCacheBytes += overlayBytes(built)
+  for (const [old, ov] of glowOverlayCache) {
+    if (glowCacheBytes <= GLOW_CACHE_BYTES || old === key) break
+    glowOverlayCache.delete(old)
+    glowCacheBytes -= overlayBytes(ov)
+  }
   return built
 }
 

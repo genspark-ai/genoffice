@@ -130,6 +130,8 @@ export const tr = {
   dlgHfFooterLeft: 'Alt bilgi · Sol',
   dlgHfFooterCenter: 'Alt bilgi · Orta',
   dlgHfFooterRight: 'Alt bilgi · Sağ',
+  dlgMarginsHeader: 'Üst bilgi',
+  dlgMarginsFooter: 'Alt bilgi',
   dlgHfPageNumber: 'Sayfa Numarası',
   dlgHfPageCount: 'Sayfa Sayısı',
   dlgHfDate: 'Tarih',

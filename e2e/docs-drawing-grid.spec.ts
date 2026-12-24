@@ -252,7 +252,7 @@ test('a dragged shape snaps to the drawing grid once Snap objects is on, and the
     // a drawn text box starts and ends on grid points
     const insertTab = page.locator('.ribbon-tab', { hasText: /^Insert$/ })
     if (!(await insertTab.getAttribute('class'))?.includes('active')) await insertTab.click()
-    await page.locator('.rb-big', { hasText: 'Text Box' }).click()
+    await page.locator('.rb-big:not(.rb-group-fold)', { hasText: 'Text Box' }).click()
     await page.locator('.rb-textbox-menu button', { hasText: 'Draw Text Box' }).click()
     const paper = page.locator('.doc-page[contenteditable="true"]')
     await expect(paper).toHaveClass(/doc-shape-drawing/)

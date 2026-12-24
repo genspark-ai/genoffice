@@ -8,8 +8,8 @@ import {
 
 describe('hasCjkIdeograph', () => {
   it('detects common, extension A/B and compatibility Han characters', () => {
-    expect(hasCjkIdeograph('安')).toBe(true)
-    expect(hasCjkIdeograph('㐀')).toBe(true) // Extension A U+3400
+    expect(hasCjkIdeograph('\u5b89')).toBe(true)
+    expect(hasCjkIdeograph('\u3400')).toBe(true) // Extension A U+3400
     expect(hasCjkIdeograph('𠀀')).toBe(true) // Extension B U+20000
     expect(hasCjkIdeograph(String.fromCodePoint(0xf900))).toBe(true) // Compatibility Ideograph
   })
@@ -25,51 +25,53 @@ describe('hasCjkIdeograph', () => {
 
 describe('compareSortTextAsc (engine profile)', () => {
   it('orders pure Han by pinyin rather than code point', () => {
-    expect(compareSortTextAsc('安', '白')).toBeLessThan(0)
-    expect(compareSortTextAsc('白', '橙')).toBeLessThan(0)
-    expect(compareSortTextAsc('橙', '白')).toBeGreaterThan(0)
+    expect(compareSortTextAsc('\u5b89', '\u767d')).toBeLessThan(0)
+    expect(compareSortTextAsc('\u767d', '\u6a59')).toBeLessThan(0)
+    expect(compareSortTextAsc('\u6a59', '\u767d')).toBeGreaterThan(0)
   })
 
   it('keeps pinyin ordering when a Latin suffix follows the leading Han', () => {
     // The first differing run is Han, so pinyin decides (bai < cheng) even
     // though the strings also carry Latin suffixes.
-    expect(compareSortTextAsc('白x', '橙y')).toBeLessThan(0)
+    expect(compareSortTextAsc('\u767dx', '\u6a59y')).toBeLessThan(0)
   })
 
   it('uses natural numeric order for embedded digits', () => {
-    expect(compareSortTextAsc('第2章', '第10章')).toBeLessThan(0)
+    expect(compareSortTextAsc('\u7b2c2\u7ae0', '\u7b2c10\u7ae0')).toBeLessThan(0)
     expect(compareSortTextAsc('item2', 'item10')).toBeLessThan(0)
   })
 
   it('orders Latin-led bridge rows before Han-led rows run by run', () => {
-    // First run is non-Han for DOP/EU and Han for the Chinese row, so the
+    // First run is non-Han for DOP/EU and Han for the CJK row, so the
     // segment rule places every Latin-led row ahead of every Han-led row.
-    expect(compareSortTextAsc('DOP 平台 69', 'EU-BU 143')).toBeLessThan(0)
-    expect(compareSortTextAsc('EU-BU 143', '财务中心 116')).toBeLessThan(0)
-    expect(compareSortTextAsc('财务中心 116', 'DOP 平台 69')).toBeGreaterThan(0)
+    expect(compareSortTextAsc('DOP \u5e73\u53f0 69', 'EU-BU 143')).toBeLessThan(0)
+    expect(compareSortTextAsc('EU-BU 143', '\u8d22\u52a1\u4e2d\u5fc3 116')).toBeLessThan(0)
+    expect(
+      compareSortTextAsc('\u8d22\u52a1\u4e2d\u5fc3 116', 'DOP \u5e73\u53f0 69'),
+    ).toBeGreaterThan(0)
   })
 
   it('pins the complete Excel order of the 24 rows in issue #3310', () => {
     const rows = [
-      '业务规划与营销管理平台 13',
-      '中国品牌事业部 104',
-      '中国基地 603',
-      '产品与技术平台 59',
-      '人力资源中心 75',
-      '外联部 12',
-      '工程与自动化平台 170',
-      '总管理处 16',
-      '法务合规与知识产权部 14',
-      '泰国基地 493',
-      '海外品牌事业部 253',
-      '稽核部 8',
-      '行政服务中心 78',
-      '计划与供应链平台 229',
-      '证券事务部 3',
-      '财务中心 116',
-      '质量与合规平台 374',
-      '通用照明 BU 185',
-      'DOP 平台 69',
+      '\u4e1a\u52a1\u89c4\u5212\u4e0e\u8425\u9500\u7ba1\u7406\u5e73\u53f0 13',
+      '\u4e2d\u56fd\u54c1\u724c\u4e8b\u4e1a\u90e8 104',
+      '\u4e2d\u56fd\u57fa\u5730 603',
+      '\u4ea7\u54c1\u4e0e\u6280\u672f\u5e73\u53f0 59',
+      '\u4eba\u529b\u8d44\u6e90\u4e2d\u5fc3 75',
+      '\u5916\u8054\u90e8 12',
+      '\u5de5\u7a0b\u4e0e\u81ea\u52a8\u5316\u5e73\u53f0 170',
+      '\u603b\u7ba1\u7406\u5904 16',
+      '\u6cd5\u52a1\u5408\u89c4\u4e0e\u77e5\u8bc6\u4ea7\u6743\u90e8 14',
+      '\u6cf0\u56fd\u57fa\u5730 493',
+      '\u6d77\u5916\u54c1\u724c\u4e8b\u4e1a\u90e8 253',
+      '\u7a3d\u6838\u90e8 8',
+      '\u884c\u653f\u670d\u52a1\u4e2d\u5fc3 78',
+      '\u8ba1\u5212\u4e0e\u4f9b\u5e94\u94fe\u5e73\u53f0 229',
+      '\u8bc1\u5238\u4e8b\u52a1\u90e8 3',
+      '\u8d22\u52a1\u4e2d\u5fc3 116',
+      '\u8d28\u91cf\u4e0e\u5408\u89c4\u5e73\u53f0 374',
+      '\u901a\u7528\u7167\u660e BU 185',
+      'DOP \u5e73\u53f0 69',
       'EU-BU 143',
       'IoT-BU 267',
       'JP-BU 152',
@@ -77,39 +79,39 @@ describe('compareSortTextAsc (engine profile)', () => {
       'X-BU 191',
     ]
     expect([...rows].sort(compareSortTextAsc)).toEqual([
-      'DOP 平台 69',
+      'DOP \u5e73\u53f0 69',
       'EU-BU 143',
       'IoT-BU 267',
       'JP-BU 152',
       'NA-BU 241',
       'X-BU 191',
-      '财务中心 116',
-      '产品与技术平台 59',
-      '法务合规与知识产权部 14',
-      '工程与自动化平台 170',
-      '海外品牌事业部 253',
-      '稽核部 8',
-      '计划与供应链平台 229',
-      '人力资源中心 75',
-      '泰国基地 493',
-      '通用照明 BU 185',
-      '外联部 12',
-      '行政服务中心 78',
-      '业务规划与营销管理平台 13',
-      '证券事务部 3',
-      '质量与合规平台 374',
-      '中国基地 603',
-      '中国品牌事业部 104',
-      '总管理处 16',
+      '\u8d22\u52a1\u4e2d\u5fc3 116',
+      '\u4ea7\u54c1\u4e0e\u6280\u672f\u5e73\u53f0 59',
+      '\u6cd5\u52a1\u5408\u89c4\u4e0e\u77e5\u8bc6\u4ea7\u6743\u90e8 14',
+      '\u5de5\u7a0b\u4e0e\u81ea\u52a8\u5316\u5e73\u53f0 170',
+      '\u6d77\u5916\u54c1\u724c\u4e8b\u4e1a\u90e8 253',
+      '\u7a3d\u6838\u90e8 8',
+      '\u8ba1\u5212\u4e0e\u4f9b\u5e94\u94fe\u5e73\u53f0 229',
+      '\u4eba\u529b\u8d44\u6e90\u4e2d\u5fc3 75',
+      '\u6cf0\u56fd\u57fa\u5730 493',
+      '\u901a\u7528\u7167\u660e BU 185',
+      '\u5916\u8054\u90e8 12',
+      '\u884c\u653f\u670d\u52a1\u4e2d\u5fc3 78',
+      '\u4e1a\u52a1\u89c4\u5212\u4e0e\u8425\u9500\u7ba1\u7406\u5e73\u53f0 13',
+      '\u8bc1\u5238\u4e8b\u52a1\u90e8 3',
+      '\u8d28\u91cf\u4e0e\u5408\u89c4\u5e73\u53f0 374',
+      '\u4e2d\u56fd\u57fa\u5730 603',
+      '\u4e2d\u56fd\u54c1\u724c\u4e8b\u4e1a\u90e8 104',
+      '\u603b\u7ba1\u7406\u5904 16',
     ])
   })
 })
 
 describe('compareToolbarTextAsc (Univer profile)', () => {
   it('orders Han runs by pinyin and non-Han runs with the default collator', () => {
-    expect(compareToolbarTextAsc('安', '白')).toBeLessThan(0)
+    expect(compareToolbarTextAsc('\u5b89', '\u767d')).toBeLessThan(0)
     expect(compareToolbarTextAsc('apple', 'banana')).toBeLessThan(0)
-    expect(compareToolbarTextAsc('苹果', 'apple')).toBeGreaterThan(0)
+    expect(compareToolbarTextAsc('\u82f9\u679c', 'apple')).toBeGreaterThan(0)
   })
 
   it('ignores hyphens and apostrophes like the built-in comparator', () => {
@@ -118,8 +120,8 @@ describe('compareToolbarTextAsc (Univer profile)', () => {
     expect(compareToolbarTextAsc('EU-BU', 'EUBU')).toBe(0)
     // A punctuation run between Han runs must vanish before segmentation so it
     // cannot create an extra run slot that changes the order.
-    expect(compareToolbarTextAsc('中-文', '中文')).toBe(0)
-    expect(compareToolbarTextAsc("中'文", '中文')).toBe(0)
+    expect(compareToolbarTextAsc('\u4e2d-\u6587', '\u4e2d\u6587')).toBe(0)
+    expect(compareToolbarTextAsc("\u4e2d'\u6587", '\u4e2d\u6587')).toBe(0)
   })
 
   it('compares digits lexically instead of numerically', () => {
@@ -131,13 +133,13 @@ describe('compareToolbarTextAsc (Univer profile)', () => {
 
   it('produces the same #3310 column order as the engine profile', () => {
     const rows = [
-      'DOP 平台 69',
+      'DOP \u5e73\u53f0 69',
       'EU-BU 143',
       'IoT-BU 267',
       'JP-BU 152',
       'NA-BU 241',
       'X-BU 191',
-      '财务中心 116',
+      '\u8d22\u52a1\u4e2d\u5fc3 116',
     ]
     expect([...rows].sort(compareToolbarTextAsc)).toEqual(rows)
   })
@@ -148,9 +150,9 @@ describe('prefix boundary before a Han continuation', () => {
   // keeps a non-Han continuation where the shorter run hits Han. The longer
   // run sorts first under both profiles and both input orders.
   const boundaryPairs: Array<[string, string]> = [
-    ['DOP BU 12', 'DOP 平台 69'],
-    ['AB组', 'A部门'],
-    ['A-1', 'A区'],
+    ['DOP BU 12', 'DOP \u5e73\u53f0 69'],
+    ['AB\u7ec4', 'A\u90e8\u95e8'],
+    ['A-1', 'A\u533a'],
   ]
 
   it.each(boundaryPairs)(
@@ -168,10 +170,10 @@ describe('prefix boundary before a Han continuation', () => {
     // continues in non-Han characters and '12' precedes the '1' plus Han row.
     // The engine collator uses numeric ordering like main's localeCompare: the
     // number 1 precedes 12, so the '1' plus Han row precedes '12' there.
-    expect(compareToolbarTextAsc('12', '1中')).toBeLessThan(0)
-    expect(compareToolbarTextAsc('1中', '12')).toBeGreaterThan(0)
-    expect(compareSortTextAsc('1中', '12')).toBeLessThan(0)
-    expect(compareSortTextAsc('12', '1中')).toBeGreaterThan(0)
+    expect(compareToolbarTextAsc('12', '1\u4e2d')).toBeLessThan(0)
+    expect(compareToolbarTextAsc('1\u4e2d', '12')).toBeGreaterThan(0)
+    expect(compareSortTextAsc('1\u4e2d', '12')).toBeLessThan(0)
+    expect(compareSortTextAsc('12', '1\u4e2d')).toBeGreaterThan(0)
   })
 
   it('keeps the shorter prefix first when it ends its own string', () => {
@@ -188,8 +190,8 @@ describe('prefix boundary before a Han continuation', () => {
   // reverse must reach the same sequence. The engine numeric profile is the one
   // where a prefix flip can cut a number in two and form a cycle.
   const orderDependentLists = [
-    ['12', '1中', '5'],
-    ['2', '02区 A', '1部aA1', '111', '部B'],
+    ['12', '1\u4e2d', '5'],
+    ['2', '02\u533a A', '1\u90e8aA1', '111', '\u90e8B'],
   ]
 
   function mulberry32(seed: number): () => number {
@@ -204,49 +206,49 @@ describe('prefix boundary before a Han continuation', () => {
   }
 
   it('is order-independent for pinned and realistic random lists under both profiles', () => {
-    // Real spreadsheet cells from the #3310 column and the prefix edge cases:
-    // BU/code prefixes, Chinese org names and trailing counts.
+    // Real spreadsheet cells from the genoffice#3310 column and the prefix edge cases:
+    // BU/code prefixes, CJK org names and trailing counts.
     const realisticCells = [
-      'DOP 平台 69',
+      'DOP \u5e73\u53f0 69',
       'EU-BU 143',
       'IoT-BU 267',
       'JP-BU 152',
       'NA-BU 241',
       'X-BU 191',
-      '财务中心 116',
-      '产品与技术平台 59',
-      '法务合规与知识产权部 14',
-      '工程与自动化平台 170',
-      '海外品牌事业部 253',
-      '稽核部 8',
-      '计划与供应链平台 229',
-      '人力资源中心 75',
-      '泰国基地 493',
-      '通用照明 BU 185',
-      '外联部 12',
-      '行政服务中心 78',
-      '业务规划与营销管理平台 13',
-      '证券事务部 3',
-      '质量与合规平台 374',
-      '中国基地 603',
-      '中国品牌事业部 104',
-      '总管理处 16',
+      '\u8d22\u52a1\u4e2d\u5fc3 116',
+      '\u4ea7\u54c1\u4e0e\u6280\u672f\u5e73\u53f0 59',
+      '\u6cd5\u52a1\u5408\u89c4\u4e0e\u77e5\u8bc6\u4ea7\u6743\u90e8 14',
+      '\u5de5\u7a0b\u4e0e\u81ea\u52a8\u5316\u5e73\u53f0 170',
+      '\u6d77\u5916\u54c1\u724c\u4e8b\u4e1a\u90e8 253',
+      '\u7a3d\u6838\u90e8 8',
+      '\u8ba1\u5212\u4e0e\u4f9b\u5e94\u94fe\u5e73\u53f0 229',
+      '\u4eba\u529b\u8d44\u6e90\u4e2d\u5fc3 75',
+      '\u6cf0\u56fd\u57fa\u5730 493',
+      '\u901a\u7528\u7167\u660e BU 185',
+      '\u5916\u8054\u90e8 12',
+      '\u884c\u653f\u670d\u52a1\u4e2d\u5fc3 78',
+      '\u4e1a\u52a1\u89c4\u5212\u4e0e\u8425\u9500\u7ba1\u7406\u5e73\u53f0 13',
+      '\u8bc1\u5238\u4e8b\u52a1\u90e8 3',
+      '\u8d28\u91cf\u4e0e\u5408\u89c4\u5e73\u53f0 374',
+      '\u4e2d\u56fd\u57fa\u5730 603',
+      '\u4e2d\u56fd\u54c1\u724c\u4e8b\u4e1a\u90e8 104',
+      '\u603b\u7ba1\u7406\u5904 16',
       'DOP BU 12',
       'DOP',
       'DOP ',
-      'AB组',
-      'A部门',
+      'AB\u7ec4',
+      'A\u90e8\u95e8',
       'A-1',
-      'A区',
+      'A\u533a',
       '12',
-      '1中',
+      '1\u4e2d',
       '1',
       '5',
       '111',
       '2',
-      '02区 A',
-      '1部aA1',
-      '部B',
+      '02\u533a A',
+      '1\u90e8aA1',
+      '\u90e8B',
     ]
     const rand = mulberry32(20261223)
     const pick = <T>(items: readonly T[]): T => items[Math.floor(rand() * items.length)] as T
@@ -275,7 +277,7 @@ describe('prefix boundary before a Han continuation', () => {
 })
 
 describe('segment comparator is transitive', () => {
-  const triple = ['DOP 平台 69', 'EU-BU 143', '财务中心 116']
+  const triple = ['DOP \u5e73\u53f0 69', 'EU-BU 143', '\u8d22\u52a1\u4e2d\u5fc3 116']
 
   function permutations<T>(items: readonly T[]): T[][] {
     if (items.length <= 1) return [[...items]]

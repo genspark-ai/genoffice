@@ -61,6 +61,7 @@ import {
   chartTextUnit,
   valueAxisLayout,
 } from './chart-text-scale'
+import { PENDING_FORMULA_WAIT_MS } from './chart-sync-pending'
 import type { ChartAxisText, ChartTextBox } from './chart-text-scale'
 import { useWorkbookMediaUrl } from './workbook-media'
 
@@ -85,6 +86,8 @@ export type ChartEditData = Omit<WorkbookChartEdit, 'chartPath'>
 export interface ChartVectorRead {
   readonly vector: readonly (string | number | boolean | null | undefined)[]
   readonly ref: string
+  /// A formula cell in the range has no result yet.
+  readonly pendingFormula?: boolean
 }
 
 /// Chart edits key on the chart part path for file charts and on the visual
@@ -390,13 +393,22 @@ export function installWorkbookVisuals(
     const framed = width > 0 || height > 0
     const frameWidth = Math.max(width, 1)
     const frameHeight = Math.max(height, 1)
+    // An end marker on a cell's leading edge does not reach into that cell;
+    // counting it prints a blank column or row past the drawing.
+    const lastCovered = (to: number, from: number, anchorTo: number, offset: number): number =>
+      explicitTo && to === anchorTo && offset <= 0 && to > from ? to - 1 : to
     if (framed) {
       frames.push({
         visual,
         fromRow,
         fromColumn,
-        toRow,
-        toColumn,
+        toRow: lastCovered(toRow, fromRow, visual.anchor.toRow, visual.anchor.toRowOffset),
+        toColumn: lastCovered(
+          toColumn,
+          fromColumn,
+          visual.anchor.toColumn,
+          visual.anchor.toColumnOffset,
+        ),
         marginX,
         marginY,
         width: frameWidth,
@@ -879,6 +891,21 @@ export function getChartElementSelection(): { visualId: string; element: ChartEl
 export function subscribeChartElementSelection(notify: () => void): () => void {
   elementSubscribers.add(notify)
   return () => elementSubscribers.delete(notify)
+}
+
+let chartCellsEpoch = 0
+const chartCellsSubscribers = new Set<() => void>()
+
+/// Charts drawn from the cells read them again: the formulas there have
+/// results they did not have at the last read.
+export function rereadChartCells(): void {
+  chartCellsEpoch += 1
+  for (const notify of chartCellsSubscribers) notify()
+}
+
+function subscribeChartCells(notify: () => void): () => void {
+  chartCellsSubscribers.add(notify)
+  return () => chartCellsSubscribers.delete(notify)
 }
 
 /// Context-menu / dialog requests bubble to the app through one listener
@@ -2071,10 +2098,16 @@ function ChartVisual({
       name: string | null
     }
   > | null>(null)
+  const cellsEpoch = useSyncExternalStore(subscribeChartCells, () => chartCellsEpoch)
+  const [readEpoch, setReadEpoch] = useState(-1)
+  const hydrating = Boolean(needsHydration && readVector && readEpoch !== cellsEpoch)
   useEffect(() => {
     if (!needsHydration || !readVector) return
     let cancelled = false
     void (async () => {
+      // Cells the engine has not evaluated yet read as empty and would plot
+      // as 0 (genoffice#3288): read again until they hold their results.
+      const pendingDeadline = Date.now() + PENDING_FORMULA_WAIT_MS
       // The lazy sheet may still be indexing right after open; retry briefly.
       for (let attempt = 0; attempt < 8 && !cancelled; attempt += 1) {
         const entries = new Map<
@@ -2086,6 +2119,7 @@ function ChartVisual({
           }
         >()
         let retry = false
+        let pending = false
         for (const [index, series] of sourceChart.series.entries()) {
           const valuesRef = series.values.length === 0 ? series.valuesRef : undefined
           const categoriesRef = series.categories.length === 0 ? series.categoriesRef : undefined
@@ -2114,6 +2148,9 @@ function ChartVisual({
                   ? await readVector(editKey, nameRef)
                   : await readVector(editKey, nameRef).catch(() => null)
             if (values === null && categories === null && name === null) continue
+            if (values?.pendingFormula || categories?.pendingFormula || name?.pendingFormula) {
+              pending = true
+            }
             const nameText = String(name?.vector[0] ?? '').slice(0, 255)
             entries.set(index, {
               values:
@@ -2130,17 +2167,23 @@ function ChartVisual({
             retry = true
           }
         }
+        if (pending && Date.now() < pendingDeadline) {
+          attempt -= 1
+          await new Promise((resolve) => setTimeout(resolve, 50))
+          continue
+        }
         if (!retry) {
           if (!cancelled && entries.size > 0) setHydration(entries)
-          return
+          break
         }
         await new Promise((resolve) => setTimeout(resolve, 900))
       }
+      if (!cancelled) setReadEpoch(cellsEpoch)
     })()
     return () => {
       cancelled = true
     }
-  }, [needsHydration, readVector, editKey, sourceChart])
+  }, [needsHydration, readVector, editKey, sourceChart, cellsEpoch])
   const hydratedSource = hydration
     ? {
         ...sourceChart,
@@ -2186,7 +2229,13 @@ function ChartVisual({
   if (!primarySeries) {
     // No cached points and nothing hydrated: Excel shows a silent empty
     // frame, never a diagnostic.
-    return <figure className="xlsx-chart" style={areaStyle} />
+    return (
+      <figure
+        className="xlsx-chart"
+        style={areaStyle}
+        data-chart-hydrating={hydrating || undefined}
+      />
+    )
   }
   const types = chart.chartTypes
   const isDoughnut = types.includes('doughnutChart')
@@ -2256,6 +2305,7 @@ function ChartVisual({
     <figure
       className="xlsx-chart"
       style={areaStyle}
+      data-chart-hydrating={hydrating || undefined}
       onClick={() => {
         if (selectedEl) setChartElementSelection(visualId, null)
       }}

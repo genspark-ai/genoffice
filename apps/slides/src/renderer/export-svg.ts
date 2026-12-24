@@ -27,7 +27,7 @@ import type {
   TableCellRender,
   TableRenderNode,
 } from '@genoffice/pptx-render'
-import { SHADE_FILL, extrusionShadowCaster } from '@genoffice/pptx-render'
+import { SHADE_FILL, extrusionShadowCaster, glowSpread, shadowSigma } from '@genoffice/pptx-render'
 import { projectionOverhang } from './picture-projection'
 import { textTilt } from './text-warp'
 import { textMirrorsBack } from '../shared/text-flip'
@@ -510,19 +510,76 @@ class PageBuilder {
     rawShadow: RenderShadow | undefined,
     glow: RenderGlow | undefined,
     region: Bounds,
-    opts: { alone?: boolean; placed?: boolean } = {},
+    opts: {
+      alone?: boolean
+      placed?: boolean
+      blurScale?: number
+      /** `blurPx` is already a canvas blur (a glyph's shadow or glow) */
+      canvasBlur?: boolean
+      /** The glow is a plain blur of the source, as the canvas draws a picture's */
+      plainGlow?: boolean
+    } = {},
   ): string | undefined {
     const shadow = isOverlayShadow(rawShadow) ? undefined : rawShadow
+    // grown, then blurred: see glowSpread (a cast drawn on its own is the shadow's only)
+    const grown =
+      glow && !opts.plainGlow && !(shadow && opts.alone) ? glowSpread(glow.blurPx) : undefined
     const s = shadow
       ? {
           color: shadow.color,
-          blur: shadow.blurPx,
+          blur: opts.canvasBlur
+            ? shadow.blurPx
+            : shadowSigma(shadow.blurPx) * 2 * (opts.blurScale ?? 1),
           dx: opts.placed ? 0 : shadow.offsetX,
           dy: opts.placed ? 0 : shadow.offsetY,
         }
-      : glow
+      : glow && !grown
         ? { color: glow.color, blur: glow.blurPx, dx: 0, dy: 0 }
         : null
+    if (!s && !grown) return undefined
+    if (glow && grown) {
+      const c = splitAlpha(glow.color)
+      const { growPx, sigmaPx } = grown
+      const sc = s && splitAlpha(s.color)
+      const pad = Math.max(
+        glow.blurPx * 1.2 + 4,
+        s ? s.blur * 3 + Math.max(Math.abs(s.dx), Math.abs(s.dy)) + 4 : 0,
+      )
+      const id = this.id('gl')
+      this.def(
+        el(
+          'filter',
+          {
+            id,
+            filterUnits: 'userSpaceOnUse',
+            x: region.x - pad,
+            y: region.y - pad,
+            width: region.w + 2 * pad,
+            height: region.h + 2 * pad,
+          },
+          el('feMorphology', { in: 'SourceAlpha', operator: 'dilate', radius: growPx }) +
+            el('feGaussianBlur', { stdDeviation: sigmaPx, result: 'cast' }) +
+            el('feFlood', { 'flood-color': c.color, 'flood-opacity': c.opacity }) +
+            el('feComposite', { in2: 'cast', operator: 'in', result: 'glow' }) +
+            (s && sc
+              ? el('feGaussianBlur', { in: 'SourceAlpha', stdDeviation: s.blur / 2 }) +
+                el('feOffset', { dx: s.dx, dy: s.dy, result: 'shade' }) +
+                el('feFlood', { 'flood-color': sc.color, 'flood-opacity': sc.opacity }) +
+                el('feComposite', { in2: 'shade', operator: 'in', result: 'shadow' })
+              : '') +
+            (opts.alone
+              ? ''
+              : el(
+                  'feMerge',
+                  {},
+                  el('feMergeNode', { in: 'glow' }) +
+                    (s ? el('feMergeNode', { in: 'shadow' }) : '') +
+                    el('feMergeNode', { in: 'SourceGraphic' }),
+                )),
+        ),
+      )
+      return `url(#${id})`
+    }
     if (!s) return undefined
     const c = splitAlpha(s.color)
     const pad = s.blur * 3 + Math.max(Math.abs(s.dx), Math.abs(s.dy)) + 4
@@ -834,6 +891,7 @@ function glyphText(
       },
       undefined,
       { x: x0, y: y0, w: run.widthPx, h: g.fontSize * 1.5 },
+      { canvasBlur: true },
     )
   }
   const cast = extra.fill ? undefined : g.castShadow
@@ -995,7 +1053,7 @@ function emitProjectedPicture(b: PageBuilder, pic: PictureRenderNode): string {
     box.w,
     box.h,
   )
-  const filter = b.shadowFilter(pic.shadow, pic.glow, p.bounds)
+  const filter = b.shadowFilter(pic.shadow, pic.glow, p.bounds, { plainGlow: true })
   const out: string[] = []
   if (shadowOv?.under) out.push(overlayImage(b, shadowOv))
   if (filter && p.silhouette)
@@ -1074,7 +1132,7 @@ function emitPicture(b: PageBuilder, pic: PictureRenderNode): string {
       ? {}
       : {
           ...(inset ? {} : b.strokeAttrs(pic.stroke)),
-          filter: b.shadowFilter(pic.shadow, pic.glow, region),
+          filter: b.shadowFilter(pic.shadow, pic.glow, region, { plainGlow: true }),
         }
     const crop = 'crop' in cropProps ? cropProps.crop : undefined
     if (crop && !tiny) {
@@ -1148,7 +1206,7 @@ function emitPicture(b: PageBuilder, pic: PictureRenderNode): string {
             ...a,
           })
         : outline(a)
-    const filter = b.shadowFilter(pic.shadow, pic.glow, region)
+    const filter = b.shadowFilter(pic.shadow, pic.glow, region, { plainGlow: true })
     if (filter) out.push(backing({ fill: '#ffffff', filter, opacity }))
     const clipUrl = b.clipPath(outline({}))
     let inner = ''
@@ -1540,6 +1598,11 @@ function emitShape(b: PageBuilder, shape: ShapeRenderNode, flip: FlipParity): st
     const caster = extrusionShadowCaster(shape.extrusion)
     if (caster && filter) {
       const cast = caster.alone ? splitAlpha(caster.color!) : undefined
+      if (cast && shape.glow && !caster.placed)
+        geometry += el('path', {
+          d: caster.path,
+          filter: b.shadowFilter(undefined, shape.glow, region, { alone: true }),
+        })
       geometry += el('path', {
         d: caster.path,
         ...(cast
@@ -1552,7 +1615,7 @@ function emitShape(b: PageBuilder, shape: ShapeRenderNode, flip: FlipParity): st
               shape.shadow,
               shape.glow,
               caster.placed ? pointsBounds(pathPoints(caster.path)) : region,
-              { alone: true, placed: caster.placed },
+              { alone: true, placed: caster.placed, blurScale: caster.blurScale },
             )
           : filter,
       })

@@ -1,0 +1,118 @@
+/* The look of the AI pane in every editor: its header, the edge its text sits
+ * on, and the empty state with its starter prompts. Chrome tokens only.
+ *
+ * The header rules are scoped to a pane that holds a conversation, because
+ * Slides builds its format, comments and animation panes from the same header
+ * classes. The scope also outranks each app's own header rules, so the import
+ * order does not matter. The composer has its own sheet (ai-composer.css).
+ *
+ * Type follows the Genspark design system (v4.1): the Arial-first
+ * --gs-font-sans throughout, 18px/600 empty-state title, 14px secondary body. */
+
+:is(.ai-panel, .copilot):has(> .ai-chat) {
+  font-family: var(--gs-font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+:is(.ai-panel, .copilot) > .ai-chat {
+  font-family: inherit;
+}
+
+:is(.ai-panel, .copilot):has(> .ai-chat) .ai-panel-header {
+  padding-inline-start: 20px;
+  font-size: 14px;
+  /* Arial has no medium: 500 would draw as regular */
+  font-weight: 600;
+}
+
+:is(.ai-panel, .copilot):has(> .ai-chat) .ai-panel-title > svg {
+  width: 18px;
+  height: 18px;
+}
+
+/* the mark and the replies share one 20px text edge; the
+   composer card sits 8px further out, as a card around its own text. On the
+   other side they run to the card's own edge, so long prompts get the room */
+:is(.ai-panel, .copilot) > .ai-chat {
+  padding-inline: 20px 12px;
+}
+
+/* no rule under the header, with or without a conversation: a line that shows
+   up on the first message reads as a glitch */
+:is(.ai-panel, .copilot):has(> .ai-chat) .ai-panel-header {
+  border-bottom-color: transparent;
+}
+
+/* Empty pane: the group sits in the upper part of the pane, centred on it
+   (even sides, unlike the conversation's) */
+:is(.ai-panel, .copilot) > .ai-chat:has(> .ai-chat-empty) {
+  padding: 24px 16px 16px;
+  gap: 0;
+}
+
+/* The space above is measured from the top, so the title stays put however many
+   prompts follow it. It is a flex item, not a margin: when the group does not
+   fit, this space gives way first and only then does the pane scroll. */
+:is(.ai-panel, .copilot) > .ai-chat:has(> .ai-chat-empty)::before {
+  content: '';
+  flex: 0 1 clamp(0px, 32vh - 150px, 168px);
+}
+
+.ai-chat-empty {
+  flex-shrink: 0;
+  margin-top: 0;
+  padding: 0;
+  text-align: center;
+}
+
+.ai-chat-empty-title {
+  margin-bottom: 8px;
+  font-size: var(--text-body-lg);
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--color-text-primary);
+  text-wrap: balance;
+}
+
+.ai-chat-empty-body {
+  font-size: var(--text-small);
+  font-weight: 400;
+  line-height: 1.5;
+  color: var(--color-text-secondary);
+  text-wrap: balance;
+}
+
+.ai-starter-list {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  margin-top: 36px;
+}
+
+.ai-starter {
+  max-width: 100%;
+  padding: 7px 12px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: var(--color-bg-subtle);
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.4;
+  color: var(--color-text-primary);
+  text-align: center;
+  /* fill the line before wrapping; only a lone last word pulls one down with it */
+  text-wrap: pretty;
+  cursor: pointer;
+  transition: all var(--transition-fast);
+}
+
+.ai-starter:hover {
+  background: var(--active-bg);
+}
+
+.ai-starter:active {
+  filter: brightness(0.88);
+  transform: scale(0.98);
+}

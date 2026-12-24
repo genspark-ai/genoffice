@@ -23,6 +23,7 @@ import {
   pushHistory,
   REPLACE_HISTORY_KEY,
 } from './find-replace-session'
+import { PanelGlyph } from './panel-glyphs'
 
 /// Excel caps its own list around the tens of thousands; 500 keeps the DOM
 /// light while the footer still reports the real total.
@@ -310,7 +311,7 @@ export function FindReplacePanel({
       <header onPointerDown={onHeaderPointerDown}>
         {t('dlgFrTitle')}
         <button type="button" className="fr-close" aria-label={t('dlgClose')} onClick={onClose}>
-          ×
+          <PanelGlyph name="close" />
         </button>
       </header>
       <div className="dialog-tabs" role="tablist">

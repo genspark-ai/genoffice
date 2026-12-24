@@ -728,7 +728,9 @@ test('the Thesaurus pane from each entry, AutoFormat As You Type, Exceptions, th
       .filter({ hasText: /^Review$/ })
       .click()
     await expect(editor).toHaveCount(1)
-    await page.locator('.ribbon-body button', { hasText: /^Thesaurus$/ }).click()
+    await page
+      .locator('.ribbon-body button:not(.rb-group-fold)', { hasText: /^Thesaurus$/ })
+      .click()
     await expect(word).toHaveValue('quick')
     await expect(editor).toHaveCount(1)
     await selectTyped(page, 'fox')

@@ -36,6 +36,8 @@ describe('AI bulk-apply undo budget', () => {
     aiBulkUndoGate.dropped = false
     aiBulkUndoGate.cells = 0
     aiBulkUndoGate.pushed = 0
+    aiBulkUndoGate.unitId = 'wb'
+    aiBulkUndoGate.entry = null
   })
 
   it('counts payload cells with a bounded walk', () => {
@@ -54,10 +56,13 @@ describe('AI bulk-apply undo budget', () => {
         item,
       )
     aiBulkUndoGate.active = true
+    push({ unitID: 'cell-editor', undoMutations: [], redoMutations: [] })
     push(setRangeItem(500))
     push(setRangeItem(500))
-    expect(stack.length).toBe(2)
+    expect(stack.length).toBe(3)
     expect(aiBulkUndoGate.dropped).toBe(false)
+    // the reply's roll-back pins the entry the batch began with
+    expect(aiBulkUndoGate.entry).toBe(stack[1])
   })
 
   it('discards the whole batch once the cumulative payload crosses the budget', () => {
@@ -75,6 +80,7 @@ describe('AI bulk-apply undo budget', () => {
     push(setRangeItem(10))
     expect(stack.length).toBe(0)
     expect(aiBulkUndoGate.dropped).toBe(true)
+    expect(aiBulkUndoGate.entry).toBeNull()
     // Later chunks of the same batch stay dropped.
     push(setRangeItem(10))
     expect(stack.length).toBe(0)

@@ -13,6 +13,7 @@ import {
   type SpellSnapshot,
 } from './spell-check'
 import { loadLearnedWords, saveLearnedWords } from './spellcheck-pref'
+import { PanelGlyph } from './panel-glyphs'
 
 /**
  * Structural slice of Univer's FWorkbook/FWorksheet the dialog needs; keeps
@@ -228,7 +229,7 @@ export function SpellingDialog({
       <header>
         {t('appSpellTitle')}
         <button type="button" className="fr-close" aria-label={t('dlgClose')} onClick={onClose}>
-          ×
+          <PanelGlyph name="close" />
         </button>
       </header>
       <div className="fr-status" role="status">

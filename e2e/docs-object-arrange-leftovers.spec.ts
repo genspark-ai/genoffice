@@ -13,7 +13,7 @@ import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from '
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { crc32, deflateSync } from 'node:zlib'
-import { launchShell, closeAndSaveVideo, waitForPageWithUrl } from './helpers'
+import { launchShell, closeAndSaveVideo, waitForPageWithUrl, reveal } from './helpers'
 import {
   boxRects,
   docxWith,
@@ -55,7 +55,7 @@ async function pickOn(page: Page, select: () => Promise<void>, tabName: string, 
     if (!(await item.isVisible())) {
       await select()
       await expect(page.locator('.ribbon-tab.active')).toHaveText(tabName, { timeout: 3_000 })
-      await control(page, tip).click({ timeout: 3_000 })
+      await (await reveal(control(page, tip))).click({ timeout: 3_000 })
     }
     await item.click({ timeout: 3_000 })
   }).toPass({ timeout: 60_000 })
@@ -148,9 +148,9 @@ test('Align moves one drawing of a paragraph that anchors two, on the page and i
 
     await boxes.nth(1).click()
     await page.locator('.ribbon-tab', { hasText: /^Layout$/ }).click()
-    const alignButton = page.locator('.rb-big', { hasText: /^Align$/ })
+    const alignButton = page.locator('.rb-big:not(.rb-group-fold)', { hasText: /^Align$/ })
     await expect(alignButton).toBeEnabled()
-    await alignButton.click()
+    await (await reveal(alignButton)).click()
     // one object lines up against the page; with one there is nothing to line up against each other
     await expect(
       page.locator('.layout-menu button', { hasText: /^Align Selected Objects$/ }),
@@ -431,9 +431,9 @@ test('a press on the border of a plain rectangle picks it among the drawings of 
     // the left edge of the second rectangle
     await boxes.nth(1).click({ position: { x: 1, y: 40 } })
     await page.locator('.ribbon-tab', { hasText: /^Layout$/ }).click()
-    const alignButton = page.locator('.rb-big', { hasText: /^Align$/ })
+    const alignButton = page.locator('.rb-big:not(.rb-group-fold)', { hasText: /^Align$/ })
     await expect(alignButton).toBeEnabled()
-    await alignButton.click()
+    await (await reveal(alignButton)).click()
     await page.locator('.layout-menu button', { hasText: /^Align Left$/ }).click()
     await expect.poll(async () => Math.round((await boxRects(page))[1].left - paper.left)).toBe(0)
     const placed = await boxRects(page)

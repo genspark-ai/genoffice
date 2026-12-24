@@ -58,6 +58,7 @@ export function ColorDropdown({
   disabled,
   portal,
   split,
+  caret,
   onPick,
 }: {
   /// aria-label of the trigger
@@ -75,6 +76,9 @@ export function ColorDropdown({
   /// Excel split button: the glyph applies the current color, a separate
   /// caret opens the palette (ribbon color tools)
   readonly split?: boolean
+  /// draw a ⌄ after the glyph of a non-split trigger that opens the palette
+  /// (Border Color), so the button says it opens something
+  readonly caret?: boolean
   readonly onPick: (hex: string | null) => void
 }): React.JSX.Element {
   const [open, setOpen] = useState(false)
@@ -113,6 +117,24 @@ export function ColorDropdown({
         onClick={() => (split ? onPick(value) : setOpen((v) => !v))}
       >
         {display}
+        {caret && !split && (
+          <svg
+            className="chev"
+            width="10"
+            height="10"
+            viewBox="0 0 24 24"
+            fill="none"
+            aria-hidden="true"
+          >
+            <path
+              d="M5.5 9.25 12 15.75l6.5-6.5"
+              stroke="currentColor"
+              strokeWidth="1.5"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </svg>
+        )}
       </button>
       {split && (
         <button

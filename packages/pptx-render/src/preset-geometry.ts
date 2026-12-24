@@ -871,12 +871,18 @@ export function presetPath(
 
   switch (preset) {
     case 'arc': {
+      // The adjusts are the angles of two rays from the centre; the arc runs clockwise
+      // between the points where they meet the ellipse, and all the way round when the
+      // two are equal (Word probe 2026-12-23).
       const a1 = ang('adj1', 16200000)
       const a2 = ang('adj2', 0)
-      const sw = sweepCW(a1, a2) || 90
+      const onEllipse = (deg: number) =>
+        Math.atan2(cx * Math.sin(deg * D2R), cy * Math.cos(deg * D2R)) / D2R
+      const t1 = onEllipse(a1)
+      const sw = sweepCW(a1, a2) === 0 ? 360 : sweepCW(t1, onEllipse(a2)) || 360
       const fill = new PathB().M(cx, cy)
-      fill.arc(cx, cy, cx, cy, a1, sw, 'L').Z()
-      const stroke = new PathB().arc(cx, cy, cx, cy, a1, sw, 'M')
+      fill.arc(cx, cy, cx, cy, t1, sw, 'L').Z()
+      const stroke = new PathB().arc(cx, cy, cx, cy, t1, sw, 'M')
       return { fillPath: fill.d(), strokePath: stroke.d() }
     }
     case 'chord': {

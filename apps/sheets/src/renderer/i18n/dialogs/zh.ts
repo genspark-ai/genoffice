@@ -125,6 +125,8 @@ export const zh = {
   dlgHfFooterLeft: '页脚 · 左',
   dlgHfFooterCenter: '页脚 · 中',
   dlgHfFooterRight: '页脚 · 右',
+  dlgMarginsHeader: '页眉',
+  dlgMarginsFooter: '页脚',
   dlgHfPageNumber: '页码',
   dlgHfPageCount: '总页数',
   dlgHfDate: '日期',

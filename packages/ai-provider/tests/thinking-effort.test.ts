@@ -68,7 +68,13 @@ describe('thinkingShapeFor', () => {
       levels: ['low', 'medium', 'high', 'xhigh', 'max'],
     })
     expect(thinkingShapeFor('claude-sonnet-4-6').levels).toEqual(['low', 'medium', 'high'])
-    for (const id of ['claude-fable-5-2', 'anthropic/claude-fable-5.2']) {
+    for (const id of [
+      'claude-fable-5-2',
+      'anthropic/claude-fable-5.2',
+      'claude-opus-5-6',
+      'claude-sonnet-5-6',
+      'anthropic/claude-sonnet-5.6',
+    ]) {
       expect(thinkingShapeFor(id).levels).toEqual(['low', 'medium', 'high', 'xhigh', 'max'])
     }
     // 4.5 and older reject `{ type: 'adaptive' }`: no knob at all

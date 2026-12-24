@@ -127,6 +127,8 @@ export const he = {
   dlgHfFooterLeft: 'כותרת תחתונה · שמאל',
   dlgHfFooterCenter: 'כותרת תחתונה · מרכז',
   dlgHfFooterRight: 'כותרת תחתונה · ימין',
+  dlgMarginsHeader: 'כותרת עליונה',
+  dlgMarginsFooter: 'כותרת תחתונה',
   dlgHfPageNumber: 'מספר עמוד',
   dlgHfPageCount: 'מספר עמודים',
   dlgHfDate: 'תאריך',

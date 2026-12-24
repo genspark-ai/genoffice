@@ -154,7 +154,8 @@ test('Styles: Delete takes a style out of the document, Organizer copies styles 
     await expect.poll(() => css(quoted, 'fontStyle')).toBe('normal')
     await expect(pane.locator('.style-card[data-style-id="MyQuote"]')).toHaveCount(0)
 
-    await pane.locator('button[name="organizer"]').click()
+    // Word reaches the Organizer from the Tools menu, not the Styles pane
+    await clickMenu(app, ['Tools', 'Organizer…'])
     const organizer = page.locator('.organizer-dialog')
     const docList = organizer.locator('select[name="docStyles"]')
     const otherList = organizer.locator('select[name="otherStyles"]')
@@ -365,7 +366,9 @@ test('Update Labels copies the first label of a label sheet into the others; the
     )
     await page.locator('.ribbon-tab', { hasText: /^Mailings$/ }).click()
     const big = (name: string) =>
-      page.locator('[data-ribbon-body] button:is(.rb-big, .rb-small)', { hasText: name })
+      page.locator('[data-ribbon-body] button:is(.rb-big, .rb-small):not(.rb-group-fold)', {
+        hasText: name,
+      })
     await expect(big('Update Labels')).toBeDisabled()
 
     await greeting.click()

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { drawingOutline, outlineHit, toSavedShape } from '../src/renderer/shape-hit'
+import { clickTargets, drawingOutline, outlineHit, toSavedShape } from '../src/renderer/shape-hit'
 import type { DrawingInput } from '../src/shared/ipc'
 
 const base = { pageIndex: 0, color: [0, 0, 0] as [number, number, number], width: 2 }
@@ -101,5 +101,41 @@ describe('toSavedShape', () => {
   it('skips markups, widgets and annotations without an object reference', () => {
     expect(toSavedShape({ id: '7R', annotationType: 9, rect: [0, 0, 1, 1] }, 0)).toBeNull()
     expect(toSavedShape({ id: 'annot_1', annotationType: 15, rect: [0, 0, 1, 1] }, 0)).toBeNull()
+  })
+})
+
+describe('stamps of the file', () => {
+  const stamp = { id: '9R', annotationType: 13, rect: [100, 500, 300, 700], hasAppearance: true }
+
+  it('are hit anywhere on their picture', () => {
+    const saved = toSavedShape(stamp, 2)!
+    expect(saved).toMatchObject({ pageIndex: 2, objNum: 9, type: 'stamp' })
+    expect(outlineHit(saved.outline, 200, 600, 0)).toBe(true)
+    expect(outlineHit(saved.outline, 320, 600, 4)).toBe(false)
+  })
+
+  it('are left alone without a picture, or when they fill a signature field', () => {
+    expect(toSavedShape({ ...stamp, hasAppearance: false }, 0)).toBeNull()
+    expect(
+      toSavedShape({ ...stamp, contentsObj: { str: 'GenOffice visual signature field: s1' } }, 0),
+    ).toBeNull()
+  })
+
+  it('are left alone when hidden, locked, read-only or not drawn at their rect', () => {
+    for (const flag of [2, 8, 16, 32, 64, 128]) {
+      expect(toSavedShape({ ...stamp, annotationFlags: 4 | flag }, 0)).toBeNull()
+    }
+    expect(toSavedShape({ ...stamp, annotationFlags: 4 }, 0)).not.toBeNull()
+  })
+
+  it('take a click after the markups under them, drawn shapes before', () => {
+    const saved = toSavedShape(stamp, 2)!
+    const line = toSavedShape(
+      { id: '4R', annotationType: 4, rect: [0, 0, 9, 9], lineCoordinates: [0, 0, 9, 9] },
+      2,
+    )!
+    expect(clickTargets([saved, line])).toEqual({ first: line, last: saved })
+    expect(clickTargets([saved])).toEqual({ first: undefined, last: saved })
+    expect(clickTargets([])).toEqual({ first: undefined, last: undefined })
   })
 })

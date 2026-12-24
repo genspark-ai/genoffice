@@ -93,7 +93,7 @@ const NOTES: Record<string, string> = {
   set_freeze: '0/0 unfreezes',
   set_filter_criteria: 'needs a filter without criteria; null clears the column',
   set_page_setup:
-    'paperSize 9 = A4, 1 = Letter; scale and fitToWidth/fitToHeight are exclusive; margins normal|wide|narrow; printArea/printTitles/header/footer null clears; rowBreaks/colBreaks replace the manual breaks',
+    'paperSize 9 = A4, 1 = Letter; scale and fitToWidth/fitToHeight are exclusive; margins normal|wide|narrow or {left,right,top,bottom,header,footer} in inches (0-3); printArea/printTitles/header/footer null clears; rowBreaks/colBreaks replace the manual breaks',
   add_pivot:
     'sourceRange first row = field names; the output is written as cells at targetCell (must be empty) plus a native pivot Excel can refresh; targetSheet must already exist in the file; not in a batch with sheet or row/column ops',
   add_sparkline:

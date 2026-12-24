@@ -15,6 +15,7 @@
   },
   "devDependencies": {
     "@embedpdf/pdfium": "^2.15.1",
+    "@fluentui/svg-icons": "1.1.346",
     "@genoffice/agent-core": "*",
     "@genoffice/ai-provider": "*",
     "@genoffice/ai-search": "*",

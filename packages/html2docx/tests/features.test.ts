@@ -1820,3 +1820,19 @@ test('keeps the content of a container in which everything floats', async () => 
     'para: After',
   ])
 })
+
+test('keeps a second all-float container that sat beside the first', async () => {
+  const { ir } = await convertHtml(
+    `<!doctype html><html><body>
+      <div><p style="float:left;width:40%">Tall<br>one<br>two<br>three</p></div>
+      <div><p style="float:left;width:40%">Beside</p></div>
+      <p style="clear:both">After</p>
+    </body></html>`,
+    'two-float-containers',
+  )
+  const texts = ir
+    .map((node) => (node.runs || []).map((run: { text: string }) => run.text).join(''))
+    .filter(Boolean)
+    .map((text) => text.replace(/\s+/g, ' '))
+  assert.deepEqual(texts, ['Tall one two three', 'Beside', 'After'])
+})

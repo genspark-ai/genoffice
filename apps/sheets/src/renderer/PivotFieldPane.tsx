@@ -31,6 +31,7 @@ import {
   type PivotValueFilterOption,
   type PivotValueSpec,
 } from './pivot-field-model'
+import { PanelGlyph } from './panel-glyphs'
 
 /// Excel's PivotTable Fields task pane: the field list on top, the four drop
 /// areas below. Chips drag between and within areas (pointer events) and
@@ -379,7 +380,7 @@ export function PivotFieldPane({
       <header>
         <span>{t('dlgPivotPaneTitle')}</span>
         <button type="button" data-tip={t('appClose')} aria-label={t('appClose')} onClick={onClose}>
-          ✕
+          <PanelGlyph name="close" />
         </button>
       </header>
       <div className="pivot-field-list">

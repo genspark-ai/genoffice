@@ -44,7 +44,9 @@ describe('break-only runs keep their rPr', () => {
       if (node.isText && node.text === 'Chapter') at = pos + node.text.length
     })
     editor.view.dispatch(
-      editor.state.tr.setSelection(TextSelection.create(editor.state.doc, at)).insertText(' 1', at),
+      editor.state.tr
+        .setSelection(TextSelection.create(editor.state.doc, at))
+        .insertText('\t1', at),
     )
     const plan = pmDocToSavePlan(editor.getJSON() as PmNode, parsed.blocks)
     expect(plan.changedCount).toBe(1)
@@ -52,7 +54,7 @@ describe('break-only runs keep their rPr', () => {
     if (block.kind !== 'generated') throw new Error(`expected generated, got ${block.kind}`)
     expect(block.block.runs.map((r) => [r.text, !!r.italic, r.sizeHalfPoints ?? null])).toEqual([
       ['\f', true, null],
-      ['Chapter 1', false, 24],
+      ['Chapter\t1', false, 24],
     ])
     const zip = await JSZip.loadAsync(await saveDocx(parsed, plan.saveBlocks))
     const xml = await zip.file('word/document.xml')!.async('string')

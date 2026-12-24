@@ -1,0 +1,20 @@
+{
+  "family": "GenOffice Symbol",
+  "source": {
+    "kind": "hmtx",
+    "date": "2026-12-23",
+    "fonts": ["Symbol", "Times New Roman"],
+    "probe": "Times New Roman hhea 0.8911 / 0.2163 / 0.0425; Word PDF sets Symbol runs on the surrounding text's line"
+  },
+  "note": "Text read out of the Symbol font keeps that font's glyphs where the system\nhas it with Unicode codes: a text face lacks the set operators and the\npieces tall brackets, braces and integrals are built from, and the system\nstand-in is a full em wide where Symbol draws 0.38em to 0.71em, which is\nwhat the formula around them is spaced for. The ASCII range stays with the\ntext face: Symbol is cut to its widths there, and a Symbol font that is\nonly symbol-encoded draws Greek on the Latin codes.",
+  "faces": [
+    {
+      "src": "local('Symbol')",
+      "unicodeRange": "U+A0-BF, U+D7, U+F7, U+192, U+391-3D6, U+2000-23FF, U+25CA, U+2660-2666, U+F8E5-F8FF",
+      "ascentOverride": 89.11,
+      "descentOverride": 21.63,
+      "lineGapOverride": 4.25,
+      "display": null
+    }
+  ]
+}

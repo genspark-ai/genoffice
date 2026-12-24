@@ -1,0 +1,66 @@
+/* Fill and stroke classes of the hand-drawn ribbon glyphs (word-glyph.tsx).
+ * Every colour reads a --wd-ico-* chrome token from tokens.css, so the glyphs
+ * follow light / dark / system themes with no per-app copy. Import after
+ * tokens.css and before the app's own stylesheet. */
+
+.wd-icon .wd-f-tan {
+  fill: var(--wd-ico-tan);
+}
+.wd-icon .wd-f-metal {
+  fill: var(--wd-ico-metal);
+}
+/* glyph "paper" (pages, bubbles, windows, frames) takes Word's near-white
+   paper fill - sampled off the running Word for Mac (Paste, Character Border,
+   Styles Pane all fill their insides a step brighter than the ribbon) */
+.wd-icon .wd-f-paper {
+  fill: var(--wd-ico-paper);
+}
+.wd-icon .wd-f-orange {
+  fill: var(--wd-ico-orange);
+}
+.wd-icon .wd-f-pink {
+  fill: var(--wd-ico-pink);
+}
+.wd-icon .wd-f-blue {
+  fill: var(--wd-ico-blue);
+}
+.wd-icon .wd-f-blue-light {
+  fill: var(--wd-ico-blue-light);
+}
+
+.wd-icon .wd-f-blue-soft {
+  fill: var(--wd-ico-blue-soft);
+}
+.wd-icon .wd-f-shade {
+  fill: var(--wd-ico-shade);
+}
+.wd-icon .wd-f-purple-soft {
+  fill: var(--wd-ico-purple-soft);
+}
+.wd-icon .wd-f-red {
+  fill: var(--wd-ico-red);
+}
+.wd-icon .wd-s-purple {
+  stroke: var(--wd-ico-purple);
+}
+.wd-icon .wd-s-sky {
+  stroke: var(--wd-ico-sky);
+}
+.wd-icon .wd-s-blue {
+  stroke: var(--wd-ico-blue);
+}
+.wd-icon .wd-s-red {
+  stroke: var(--wd-ico-red);
+}
+/* the AI sparkle badge keeps the AI features' brand colour */
+.wd-icon .wd-s-ai {
+  stroke: var(--color-brand-secondary);
+}
+
+.wd-icon .wd-s-wordart {
+  stroke: var(--wd-ico-wordart);
+}
+
+.wd-icon .wd-s-green {
+  stroke: var(--wd-ico-green);
+}

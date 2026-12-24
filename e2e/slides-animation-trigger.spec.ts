@@ -11,7 +11,7 @@ import { join, resolve } from 'node:path'
 import { createRequire } from 'node:module'
 import JSZip from 'jszip'
 import type { SlidesApi } from '../apps/slides/src/shared/ipc'
-import { holdEvaluations } from './helpers'
+import { holdEvaluations, revealInGroup } from './helpers'
 
 declare global {
   interface Window {
@@ -156,19 +156,24 @@ async function selectObject(page: Page, index: number): Promise<void> {
 
 /** a ribbon control that a narrow window may have folded into its group's one button */
 async function ribbonControl(page: Page, group: string, label: RegExp) {
-  const control = page.locator('.ribbon-body button').filter({ hasText: label }).first()
-  const folded = page.locator(`.ribbon-body [data-rbgroup="${group}"] button.rb-big`).first()
-  await expect(control.or(folded).first()).toBeVisible({ timeout: 15_000 })
-  if (!(await control.isVisible())) await folded.click({ timeout: 15_000 })
+  const control = page
+    .locator('.ribbon-body button:not(.rb-group-fold)')
+    .filter({ hasText: label })
+    .first()
+  const folded = page
+    .locator(`.ribbon-body [data-ribbon-group="${group}"] button.rb-group-fold`)
+    .first()
+  await revealInGroup(control.first(), folded.first())
   return control
 }
 
 /** an Entrance effect from the gallery's drop-down: the ribbon itself shows only the first few */
 async function pickEntrance(page: Page, name: string): Promise<void> {
   const more = page.locator('.ribbon-body button[data-anim-more="entr"]')
-  const folded = page.locator('.ribbon-body [data-rbgroup="animEntr"] button.rb-big').first()
-  await expect(more.or(folded).first()).toBeVisible({ timeout: 15_000 })
-  if (!(await more.isVisible())) await folded.click({ timeout: 15_000 })
+  const folded = page
+    .locator('.ribbon-body [data-ribbon-group="animEntr"] button.rb-group-fold')
+    .first()
+  await revealInGroup(more.first(), folded.first())
   await more.click({ timeout: 15_000 })
   await page
     .locator('[data-anim-gallery="entr"] button')

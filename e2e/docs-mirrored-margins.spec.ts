@@ -139,7 +139,7 @@ test.describe('docs mirrored margins', () => {
       await expect(page.locator('.doc-page .page-gap')).toHaveCount(1)
 
       await showTab(page, /^View$/)
-      await page.getByRole('button', { name: 'Ruler', exact: true }).click()
+      await page.getByRole('checkbox', { name: 'Ruler', exact: true }).click()
       await expect(page.locator('.ruler')).toBeVisible()
 
       // Mirrored preset: inside 1.25in (1800), outside 1in (1440)

@@ -18,7 +18,10 @@ import {
 } from '../src/renderer/editor/convert'
 import { fromPmNode } from '../src/renderer/editor/para-layout-spec'
 import { clearParagraphFormatting, setParaAttrs } from '../src/renderer/components/ribbon-tabs'
-import { paragraphDefaultProps } from '../src/renderer/components/paragraph-default-props'
+import {
+  paragraphDefaultProps,
+  paragraphNewDocProps,
+} from '../src/renderer/components/paragraph-default-props'
 import { mirrorIndentSpecs, type BlockBox, type PageSlice } from '../src/renderer/pagination'
 
 ;(globalThis as { CSS?: unknown }).CSS ??= { escape: (s: string) => s }
@@ -194,6 +197,37 @@ describe('page effect', () => {
   })
 })
 
+describe('a paragraph the file already turns left-to-right under a right-to-left style', () => {
+  const RTL_STYLES =
+    '<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">' +
+    '<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/>' +
+    '<w:pPr><w:bidi/></w:pPr></w:style></w:styles>'
+
+  it('opens unedited and keeps its own off when another property is changed', async () => {
+    const parsed = await parseDocx(
+      await buildDocx({ bodyXml: p('<w:bidi w:val="0"/>', 'plain'), stylesXml: RTL_STYLES }),
+    )
+    const editor = new Editor({
+      element: document.createElement('div'),
+      extensions: editorExtensions,
+      content: blocksToPmDoc(parsed.blocks) as never,
+    })
+    editors.add(editor)
+    const node = editor.state.doc.child(0)
+    expect(node.attrs).toMatchObject({ bidi: false, bidiOff: true, bidiInherited: false })
+    expect(pmNodeToGeneratedBlock(node.toJSON()).format?.bidi).toBe(false)
+    expect(signatureOfGenerated(pmNodeToGeneratedBlock(node.toJSON()))).toBe(
+      signatureOfBlock(parsed.blocks[0]),
+    )
+    expect(
+      mergePPrFormat('<w:pPr><w:bidi w:val="0"/></w:pPr>', {
+        ...parsed.blocks[0].format,
+        align: 'center',
+      }),
+    ).toBe('<w:pPr><w:bidi w:val="0"/><w:jc w:val="center"/></w:pPr>')
+  })
+})
+
 describe('Set As Default', () => {
   const base = {
     attrs: {},
@@ -267,5 +301,78 @@ describe('Set As Default', () => {
       '<w:pPr><w:widowControl w:val="0"/><w:suppressAutoHyphens/>' +
         '<w:spacing w:after="160" w:line="360" w:lineRule="exact"/><w:contextualSpacing/></w:pPr>',
     )
+  })
+
+  it('a right-to-left paragraph at its start side declares no alignment', () => {
+    expect(paragraphDefaultProps({ ...base, attrs: { bidi: true }, align: 'right' })).toEqual({})
+    expect(
+      paragraphDefaultProps({ ...base, attrs: { bidiInferred: true }, align: 'left' }),
+    ).toEqual({ align: 'left' })
+  })
+
+  describe('what new blank documents keep', () => {
+    const fresh = { ...base, rtl: false, initialAlign: 'left' as const }
+
+    it('a left-to-right paragraph says left-to-right, which clears a direction kept earlier', () => {
+      expect(paragraphNewDocProps(fresh)).toEqual({ bidi: false })
+      expect(paragraphNewDocProps({ ...fresh, attrs: { bidiOff: true }, align: 'center' })).toEqual(
+        { bidi: false, align: 'center' },
+      )
+    })
+
+    it('keeps the direction the dialog turned on, with the start side as no w:jc', () => {
+      expect(paragraphNewDocProps({ ...fresh, rtl: true, align: 'right' })).toEqual({
+        bidi: true,
+        align: null,
+      })
+    })
+
+    it('says the end side of a right-to-left paragraph as w:jc right', () => {
+      expect(
+        paragraphNewDocProps({
+          ...fresh,
+          attrs: { bidi: true },
+          rtl: true,
+          initialAlign: 'right',
+          align: 'left',
+        }),
+      ).toEqual({ bidi: true, align: 'right' })
+    })
+
+    it('keeps center as it is and the direction of a paragraph that has one', () => {
+      expect(
+        paragraphNewDocProps({
+          ...fresh,
+          attrs: { bidiInherited: true, bidiInferred: true },
+          rtl: true,
+          initialAlign: 'right',
+          align: 'center',
+        }),
+      ).toEqual({ bidi: true, align: 'center' })
+    })
+
+    it('turning the direction back clears it and the alignment kept with it', () => {
+      expect(
+        paragraphNewDocProps({
+          ...fresh,
+          attrs: { bidiInherited: true, bidiInferred: true },
+          rtl: false,
+          initialAlign: 'right',
+          align: 'left',
+        }),
+      ).toEqual({ bidi: false, align: null })
+    })
+
+    it('a direction guessed from the text alone is not kept', () => {
+      expect(
+        paragraphNewDocProps({
+          ...fresh,
+          attrs: { bidiInferred: true },
+          rtl: true,
+          initialAlign: 'right',
+          align: 'right',
+        }),
+      ).toEqual({})
+    })
   })
 })

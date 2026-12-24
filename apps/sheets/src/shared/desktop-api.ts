@@ -25,6 +25,7 @@ import {
   drawingAnchorSchema,
   hexColorSchema,
   shapePaintSchema,
+  pageMarginsSettingSchema,
   richRunSchema,
   workbookChartEditSchema,
   workbookStyleEditSchema,
@@ -1638,8 +1639,8 @@ const headerFooterPartsSchema = z
   .strict()
 
 /// Page Layout settings the user changed this session for one sheet; absent
-/// fields stay verbatim in the file. Margin presets use the standard
-/// normal/wide/narrow values.
+/// fields stay verbatim in the file. Margins are a standard normal/wide/narrow
+/// preset or six explicit distances in inches.
 export const workbookPageSetupStateSchema = z
   .object({
     sheetId: z.string().min(1),
@@ -1650,7 +1651,7 @@ export const workbookPageSetupStateSchema = z
     fitToWidth: z.number().int().min(0).max(1_000).optional(),
     fitToHeight: z.number().int().min(0).max(1_000).optional(),
     fitToPage: z.boolean().optional(),
-    margins: z.enum(['normal', 'wide', 'narrow']).optional(),
+    margins: pageMarginsSettingSchema.optional(),
     printGridlines: z.boolean().optional(),
     printHeadings: z.boolean().optional(),
     showGridlines: z.boolean().optional(),
@@ -3852,7 +3853,15 @@ export interface DesktopApi {
 }
 
 export type MenuAction =
-  'open' | 'save' | 'save-as' | 'print' | 'export-pdf' | 'export-csv' | 'undo' | 'redo'
+  | 'open'
+  | 'save'
+  | 'save-as'
+  | 'name-with-ai'
+  | 'print'
+  | 'export-pdf'
+  | 'export-csv'
+  | 'undo'
+  | 'redo'
 
 export interface WebSearchResult {
   results: Array<{ title: string; url: string; snippet: string }>

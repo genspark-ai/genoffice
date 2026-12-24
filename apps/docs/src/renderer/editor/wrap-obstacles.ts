@@ -544,22 +544,28 @@ function collectWrapper(
     return
   }
   const wrTop = wr.top
-  dropStrut(el, wr, rects, writes, factor)
   let bottom = 0
   let maxH = 0
   // the boxes' undisplaced rectangles: from the model when the block has a
   // plan (the rendered boxes are then the I9 shadow), else read off the DOM
   const boxRects = facts ? planBoxRects(facts, wr.left, domTop) : domBoxRects(sides, rel)
-  for (const { r, dist } of boxRects) {
-    const [l, rr, t, b] = dist
-    rects.push({ left: r.left - l, right: r.right + rr, top: r.top - t, bottom: r.bottom + b })
+  const own = boxRects.map(({ r, dist: [l, rr, t, b] }) => ({
+    left: r.left - l,
+    right: r.right + rr,
+    top: r.top - t,
+    bottom: r.bottom + b,
+  }))
+  const allSides = facts ? facts.allSides : sides.length === all.length
+  const bandKeep = facts ? facts.bandKeep : el.dataset.bandKeep === '1'
+  const placed = bandKeep ? columnSpanRect(own, wr.left, wr.right) : own
+  dropStrut(el, wr, rects, writes, factor, placed)
+  rects.push(...placed)
+  for (const { r } of boxRects) {
     bottom = Math.max(bottom, r.bottom - wrTop)
     maxH = Math.max(maxH, r.bottom - r.top)
   }
   // the page-turn rule applies when every drawing of the anchor is a side
   // wrap; a band-keep wrapper keeps its own overflow rule
-  const allSides = facts ? facts.allSides : sides.length === all.length
-  const bandKeep = facts ? facts.bandKeep : el.dataset.bandKeep === '1'
   if (allSides && !bandKeep && bottom > 0) {
     data.obsBottom = px(bottom)
     data.obsMaxh = px(maxH)
@@ -569,6 +575,40 @@ function collectWrapper(
   }
   writes.push({ el, style: {}, data })
   syncBand(el, allSides, rects, wrTop, rel, writes, factor)
+}
+
+/**
+ * Shapes side by side that together span the column leave no room beside any
+ * one of them: such a row blocks the column down to its tallest shape. Shapes
+ * of the same anchor that leave a usable gap keep their own rectangles.
+ */
+export function columnSpanRect(
+  own: readonly ObstacleRect[],
+  left: number,
+  right: number,
+): ObstacleRect[] {
+  const rows: ObstacleRect[][] = []
+  for (const r of [...own].sort((a, b) => a.top - b.top)) {
+    const row = rows[rows.length - 1]
+    if (row && r.top < Math.max(...row.map((o) => o.bottom))) row.push(r)
+    else rows.push([r])
+  }
+  return rows.flatMap((row) => {
+    let edge = left
+    for (const r of [...row].sort((a, b) => a.left - b.left)) {
+      if (r.left - edge >= MIN_SIDE_GAP_PX) return row
+      edge = Math.max(edge, r.right)
+    }
+    if (right - edge >= MIN_SIDE_GAP_PX) return row
+    return [
+      {
+        left: Math.min(left, ...row.map((r) => r.left)),
+        right: Math.max(right, ...row.map((r) => r.right)),
+        top: row[0].top,
+        bottom: Math.max(...row.map((r) => r.bottom)),
+      },
+    ]
+  })
 }
 
 interface BoxRect {
@@ -895,6 +935,7 @@ function dropStrut(
   rects: ObstacleRect[],
   writes: Write[],
   factor: number,
+  own: readonly ObstacleRect[] = [],
 ): void {
   const strut = strutOf(el)
   if (!strut) return
@@ -904,6 +945,10 @@ function dropStrut(
   if (line <= 0) return
   const lineTop =
     wr.top + (strut.getBoundingClientRect().top - el.getBoundingClientRect().top) / factor
+  if (strut.classList.contains('doc-textbox-stray')) {
+    placeStray(strut, wr, lineTop, line, own.length ? [...rects, ...own] : rects, writes, factor)
+    return
+  }
   const drop = rects.length
     ? placeLine(rects, lineTop, line, wr.left, wr.right, 0).top - lineTop
     : 0
@@ -912,6 +957,137 @@ function dropStrut(
   } else if (ownPad) {
     writes.push({ el: strut, style: { 'padding-top': '' }, data: { obsDrop: undefined } })
   }
+}
+
+/**
+ * The anchor paragraph's own text wraps like any other paragraph: its first
+ * line takes the gap beside the drawings that cross it, the paragraph's own
+ * included, or starts below them (placeLine); later lines keep that gap.
+ */
+function placeStray(
+  strut: HTMLElement,
+  wr: ObstacleRect,
+  top: number,
+  height: number,
+  rects: readonly ObstacleRect[],
+  writes: Write[],
+  factor: number,
+): void {
+  const cs = getComputedStyle(strut)
+  const sided = strut.dataset.obsSide !== undefined
+  const stored = (strut.dataset.obsSide ?? '').split(' ').map(Number)
+  const base =
+    sided && stored.length >= 2 && stored.slice(0, 2).every(Number.isFinite)
+      ? stored.slice(0, 2)
+      : [parseFloat(cs.paddingLeft) || 0, parseFloat(cs.paddingRight) || 0]
+  const box = strut.getBoundingClientRect()
+  const elLeft = wr.left + (box.left - strut.parentElement!.getBoundingClientRect().left) / factor
+  const colLeft = elLeft + base[0]
+  const colRight = elLeft + box.width / factor - base[1]
+  const colW = colRight - colLeft
+  // narrowed text is taller: the wrap is decided on the height it had at full
+  // width, measured again in this pass once that width changed, since a later
+  // pass may never come (FollowUpChain)
+  const fullH = strayFullHeight(sided, stored, colW, height, () =>
+    measureAtFullWidth(strut, base, factor),
+  )
+  // a top pad without this pass's mark keeps the text below the paragraph's
+  // own band (syncAnchorBands): the text starts under it and the pad stays
+  const hadDrop = strut.dataset.obsDrop !== undefined
+  const bandPad = hadDrop ? 0 : parseFloat(strut.style.paddingTop) || 0
+  const lh = parseFloat(cs.lineHeight)
+  const lineH = Number.isFinite(lh) && lh > 0 ? Math.min(lh, height) : height
+  const needW =
+    firstWord(strut)
+      .flatMap((word) => Array.from(word.getClientRects()))
+      .reduce((w, r) => w + r.width, 0) / factor
+  const start = top + bandPad
+  const p = strayPlacement(rects, start, lineH, fullH, colLeft, colRight, needW)
+  // under a band pad the text is not moved again: a placement further down
+  // would pair a gap of lower rows with text that stays where it is
+  const at = bandPad > 0 && p.top - start > 0.5 ? { top, left: colLeft, right: colRight } : p
+  const drop = bandPad > 0 ? 0 : at.top - top
+  const pad = [at.left - colLeft, colRight - at.right]
+  const write = strayWrite(drop, pad, base, hadDrop, sided, [fullH, colW])
+  if (write) writes.push({ el: strut, ...write })
+}
+
+/** The anchor text's height at full width: stored while that width holds, measured otherwise */
+export function strayFullHeight(
+  sided: boolean,
+  stored: readonly number[],
+  colW: number,
+  height: number,
+  measure: () => number,
+): number {
+  if (!sided) return height
+  return stored[2] > 0 && Math.abs(stored[3] - colW) < 1 ? stored[2] : measure()
+}
+
+/** The text's height with its side pads put back to `base`, leaving its inline style as it was */
+export function measureAtFullWidth(
+  strut: HTMLElement,
+  base: readonly number[],
+  factor: number,
+): number {
+  const { paddingLeft, paddingRight } = strut.style
+  strut.style.paddingLeft = `${base[0]}px`
+  strut.style.paddingRight = `${base[1]}px`
+  const h =
+    strut.getBoundingClientRect().height / factor - (parseFloat(strut.style.paddingTop) || 0)
+  strut.style.paddingLeft = paddingLeft
+  strut.style.paddingRight = paddingRight
+  return h
+}
+
+/**
+ * What a placement writes on the anchor paragraph's text. The top pad is
+ * touched only for a drop decided here, or to take one back: a pad that
+ * keeps the line below the paragraph's own band (syncAnchorBands) stays.
+ */
+export function strayWrite(
+  drop: number,
+  pad: readonly number[],
+  base: readonly number[],
+  hadDrop: boolean,
+  sided: boolean,
+  measured: readonly number[] = [0, 0],
+): Pick<Write, 'style' | 'data'> | null {
+  const dropped = drop > 0.5
+  const narrowed = pad[0] > 0.5 || pad[1] > 0.5
+  if (!dropped && !narrowed && !sided && !hadDrop) return null
+  const side = (k: number): string => (narrowed ? px(base[k] + pad[k]) : base[k] ? px(base[k]) : '')
+  return {
+    style: {
+      ...(dropped ? { 'padding-top': px(drop) } : hadDrop ? { 'padding-top': '' } : {}),
+      ...(narrowed || sided ? { 'padding-left': side(0), 'padding-right': side(1) } : {}),
+    },
+    data: {
+      obsDrop: dropped ? px(drop) : undefined,
+      obsSide: narrowed
+        ? [...base, ...measured].map((v) => Math.round(v * 10) / 10).join(' ')
+        : undefined,
+    },
+  }
+}
+
+/**
+ * Where a block of text of `height` goes: its first line decides the drop,
+ * and the block takes the gap that stays clear down its whole height when
+ * there is one, so no later line runs under a drawing that starts lower.
+ */
+export function strayPlacement(
+  rects: readonly ObstacleRect[],
+  top: number,
+  lineH: number,
+  height: number,
+  colLeft: number,
+  colRight: number,
+  needW: number,
+): { top: number; left: number; right: number } {
+  const first = placeLine(rects, top, lineH, colLeft, colRight, needW)
+  const whole = placeLine(rects, first.top, height, colLeft, colRight, needW)
+  return whole.top === first.top ? whole : first
 }
 
 function restoreBand(el: HTMLElement, writes: Write[]): void {

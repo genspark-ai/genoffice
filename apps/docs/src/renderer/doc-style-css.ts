@@ -403,10 +403,16 @@ function rowClosing(closingSel: string): string {
 /** text runs an exact line rule takes out of the line box (styles.css .doc-lh-exact):
  *  a run laid out as a box of its own and the rows of combined characters keep theirs */
 const EXACT_RUN = "span[data-doc-style]:not([data-ea-vert], [style*='inline-block'])"
+/** a w:position run on an exact or minimum line moves without its box (styles.css .doc-lh-fixed) */
+const FLAT_SHIFT =
+  "[style*='--doc-pos:'] { vertical-align:baseline !important;position:relative;top:calc(var(--doc-pos-base) - var(--doc-pos)) }"
 /** an upright inline picture on the baseline (the node view sets --doc-pic-h only there) */
 const EXACT_PIC = ".doc-inline-pic[style*='--doc-pic-h']"
 
-export function docStyleCss(parsed: ParsedDocFull, live?: { typedGrid?: boolean }): string {
+export function docStyleCss(
+  parsed: ParsedDocFull,
+  live?: { typedGrid?: boolean; tableStyles?: ReadonlySet<string> },
+): string {
   const rules: string[] = []
   const additive = parsed.doNotUseHTMLParagraphAutoSpacing === true
   const SB = spaceBeforeProp(additive)
@@ -851,9 +857,19 @@ export function docStyleCss(parsed: ParsedDocFull, live?: { typedGrid?: boolean 
   // paragraphs that take a line rule other than the document's own from a style
   // or a table style: a document-level exact rule must not reach their runs
   const ownLineScopes: string[] = []
+  /** ':not(...)' naming the paragraph styles other than the default that declare a value */
+  const stylesDeclaring = (own: (d: StyleDisplay) => boolean): string => {
+    const ids: string[] = []
+    for (const info of parsed.styles.values())
+      if (info.type === 'paragraph' && !info.isDefault && info.display && own(info.display))
+        ids.push(`[data-style="${CSS.escape(info.styleId)}"]`)
+    // :where keeps the rule's weight what it is in a document with no such style
+    return ids.length > 0 ? `:where(:not(${ids.join(', ')}))` : ''
+  }
   for (const info of parsed.styles.values()) {
     const t = info.tableDisplay
     if (info.type !== 'table' || !t) continue
+    if (live?.tableStyles && !live.tableStyles.has(info.styleId)) continue
     const sel = `.doc-page table[data-tbl-style="${CSS.escape(info.styleId)}"]`
     const tableDark = fillInk(t.fill) === 'light'
     if (t.fill) {
@@ -943,14 +959,26 @@ export function docStyleCss(parsed: ParsedDocFull, live?: { typedGrid?: boolean 
       if (t.firstRow.fill && !t.firstRow.color) autoInk(firstRowSel, t.firstRow.fill, tableDark)
     }
     {
-      // Word precedence: paragraph style (Normal) > table style pPr > docDefaults —
-      // emit only the table-style values Normal doesn't declare itself
+      // Word precedence: paragraph style > table style pPr > docDefaults — emit only the
+      // table-style values Normal doesn't declare itself, and keep each off the cell
+      // paragraphs whose own style declares that value
       const ps = t.paraSpacing
+      const byScope = new Map<string, string[]>()
+      const put = (own: (d: StyleDisplay) => boolean, ...values: string[]) => {
+        const scope = stylesDeclaring(own)
+        byScope.set(scope, [...(byScope.get(scope) ?? []), ...values])
+      }
       const decls: string[] = []
       if (ps?.beforeTwips !== undefined && normal?.spaceBeforeTwips === undefined)
-        decls.push(`${SB}:${cssGridSpacingPt(ps.beforeTwips / 20)}`)
+        put(
+          (d) => d.spaceBeforeTwips !== undefined || !!d.spaceBeforeAuto,
+          `${SB}:${cssGridSpacingPt(ps.beforeTwips / 20)}`,
+        )
       if (ps?.afterTwips !== undefined && normal?.spaceAfterTwips === undefined)
-        decls.push(`margin-bottom:${cssGridSpacingPt(ps.afterTwips / 20)}`)
+        put(
+          (d) => d.spaceAfterTwips !== undefined || !!d.spaceAfterAuto,
+          `margin-bottom:${cssGridSpacingPt(ps.afterTwips / 20)}`,
+        )
       const psLh = cssLineHeight(ps?.lineRule, ps?.lineRawTwips, ps?.lineSpacing)
       const normalLh = cssLineHeight(normal?.lineRule, normal?.lineRawTwips, normal?.lineSpacing)
       if (psLh && !normalLh) {
@@ -964,12 +992,17 @@ export function docStyleCss(parsed: ParsedDocFull, live?: { typedGrid?: boolean 
         const psCap = cssExactLineCap(ps?.lineRule, ps?.lineRawTwips)
         if (psCap) decls.push(`--doc-lh-cap:${psCap}`)
         if (ps?.lineRule === 'exact' || ps?.lineRule === 'atLeast') {
+          const ownLine = stylesDeclaring(
+            (d) => !!cssLineHeight(d.lineRule, d.lineRawTwips, d.lineSpacing),
+          )
           const stretches = ['td p', 'th p', 'td .doc-li', 'th .doc-li']
-            .map((c) => `${sel} ${c} .doc-run-lf`)
+            .map((c) => `${sel} ${c}${ownLine} .doc-run-lf`)
             .join(', ')
           rules.push(`${stretches} { line-height:${ps.lineRule === 'exact' ? 'inherit' : psLh} }`)
         }
       }
+      if (decls.length > 0)
+        put((d) => !!cssLineHeight(d.lineRule, d.lineRawTwips, d.lineSpacing), ...decls)
       if (t.paraJc && t.paraJc !== 'left' && t.paraJc !== 'start' && normal?.align === undefined) {
         const align =
           t.paraJc === 'center'
@@ -977,12 +1010,11 @@ export function docStyleCss(parsed: ParsedDocFull, live?: { typedGrid?: boolean 
             : t.paraJc === 'right' || t.paraJc === 'end'
               ? 'right'
               : 'justify'
-        decls.push(`text-align:${align}`)
+        put((d) => d.align !== undefined, `text-align:${align}`)
       }
-      if (decls.length > 0) {
-        rules.push(
-          `${sel} td p, ${sel} th p, ${sel} td .doc-li, ${sel} th .doc-li { ${decls.join(';')} }`,
-        )
+      for (const [scope, values] of byScope) {
+        const cells = ['td p', 'th p', 'td .doc-li', 'th .doc-li']
+        rules.push(`${cells.map((c) => `${sel} ${c}${scope}`).join(', ')} { ${values.join(';')} }`)
       }
     }
   }
@@ -1186,6 +1218,7 @@ export function docStyleCss(parsed: ParsedDocFull, live?: { typedGrid?: boolean 
       rules.push(
         `.doc-page [data-style="${CSS.escape(info.styleId)}"]:not(.doc-lh-fixed) span { line-height:inherit }`,
         `${exactPara} ${EXACT_RUN} { line-height:0 }`,
+        `${exactPara} ${FLAT_SHIFT}`,
         `${exactPara}:not(.doc-p-pic) ${EXACT_PIC} { margin-top:calc(-1 * var(--doc-pic-h)) }`,
         `${exactPara}:not(.doc-p-pic) ${EXACT_PIC} > img { clip-path:inset(max(0px, calc(100% - 0.8 * var(--doc-lh-cap, 9999px))) 0 0 0) }`,
       )
@@ -1205,6 +1238,7 @@ export function docStyleCss(parsed: ParsedDocFull, live?: { typedGrid?: boolean 
       } else {
         rules.push(
           `.doc-page [data-style="${CSS.escape(info.styleId)}"]:not(.doc-lh-fixed) span { line-height:min(calc(var(--doc-line-factor, 1.2) * 1em), var(--doc-lh-cap, 9999px)) }`,
+          `.doc-page [data-style="${CSS.escape(info.styleId)}"]:not(.doc-lh-fixed):not([style*="--doc-line-mult"]) ${FLAT_SHIFT}`,
         )
       }
     }
@@ -1442,10 +1476,15 @@ export function docStyleCss(parsed: ParsedDocFull, live?: { typedGrid?: boolean 
   // spans, whose own line-height rules would otherwise re-grow the line; last
   // so it wins every specificity tie with the grid span rules
   {
-    const blocks = '.doc-page :is(p, h1, h2, h3, h4, h5, h6, .doc-li, .doc-textbox-para)'
+    const blocks =
+      '.doc-page :is(p, h1, h2, h3, h4, h5, h6, .doc-li, .doc-textbox-para, .doc-textbox-stray, .doc-cell-para, .page-hf-cell-para, .doc-field-text)'
     const raised =
       ':is(sup.doc-note-ref, span[style*="vertical-align:super"], span[style*="vertical-align: super"], span[style*="vertical-align:sub"], span[style*="vertical-align: sub"])'
-    rules.push(`${blocks} ${raised}, ${blocks} ${raised} :is(span, .doc-run-lf) { line-height:0 }`)
+    // !important: the line-factor ranges inside the run carry the paragraph's
+    // own line rule inline
+    rules.push(
+      `${blocks} ${raised}, ${blocks} ${raised} :is(span, .doc-run-lf) { line-height:0 !important }`,
+    )
   }
   // after every [data-style] family rule so the strut face wins the cascade;
   // the tail keeps each context's own inherited chain rendering the glyphs.
@@ -1468,7 +1507,7 @@ export function docStyleCss(parsed: ParsedDocFull, live?: { typedGrid?: boolean 
   // instead of 25 lines per page, +8 pages)
   const eaSpanBlocks = eaStrut ? ':is(.doc-grid-strut,.doc-ea-strut)' : '.doc-grid-strut'
   rules.push(
-    `.doc-page .doc-grid-strut span[style*='--doc-run-ff'] { font-family:${head},var(--doc-run-ff) !important }`,
+    `.doc-page ${eaSpanBlocks} span[style*='--doc-run-ff'] { font-family:${head},var(--doc-run-ff) !important }`,
     `.doc-page ${eaSpanBlocks} .doc-east-asian-font { font-family:${head},var(--doc-east-asian-font,var(--doc-grid-strut-tail,serif)) !important }`,
     // balanced-space spans too: their one-glyph face (0.8/0.2) is the primary
     // font of the span, and an inline box whose ascent-descent skew differs
@@ -1477,6 +1516,14 @@ export function docStyleCss(parsed: ParsedDocFull, live?: { typedGrid?: boolean 
     // U+0020, so the space glyph still comes from the balanced face.
     `.doc-page ${eaSpanBlocks} .doc-balanced-space { font-family:${head},${BALANCED_SPACE_CSS} !important }`,
   )
+  // Word sizes a line by the faces on it: beside CJK text a declared run lays its
+  // own face's box, not the paragraph's tallest (a 14pt Symbol bracket in a SimSun
+  // line is 17.2pt, not 14 x 1.3). :where keeps it under the whitespace-run,
+  // exact-line and mixed-script rules, which take the run's box away
+  if (eaStrut && !typedGrid)
+    rules.push(
+      `.doc-page :where(.doc-ea-strut:not(.doc-lh-fixed)) span[style*='--doc-run-lh']:where(:not([style*='vertical-align:su'], [style*='vertical-align: su'])) { line-height:calc(var(--doc-run-lh) * 1em * var(--doc-line-mult,1)) }`,
+    )
   if (darkRules.length > 0) rules.push(`@media screen {\n${darkRules.join('\n')}\n}`)
   return rules.join('\n')
 }

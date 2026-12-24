@@ -1,0 +1,26 @@
+import type { QuickWords } from './words'
+
+export default {
+  next: ['halaman seterusnya', 'slaid seterusnya', 'ke halaman seterusnya'],
+  previous: ['halaman sebelumnya', 'slaid sebelumnya', 'ke halaman sebelumnya'],
+  down: ['tatal ke bawah', 'skrol ke bawah'],
+  up: ['tatal ke atas', 'skrol ke atas'],
+  start: ['halaman pertama', 'slaid pertama', 'ke permulaan', 'kembali ke atas'],
+  end: ['halaman terakhir', 'slaid terakhir', 'ke penghujung'],
+  zoomIn: ['besarkan halaman'],
+  zoomOut: ['kecilkan halaman'],
+  zoomFit: ['muat lebar', 'muatkan lebar halaman'],
+  undo: ['buat asal'],
+  redo: ['buat semula'],
+  home: ['kembali ke laman utama', 'ke laman utama', 'buka laman utama'],
+  again: ['sekali lagi', 'lagi'],
+  save: ['simpan', 'simpan fail'],
+  copy: ['salin'],
+  paste: ['tampal'],
+  selectAll: ['pilih semua'],
+  newTab: ['tab baharu', 'buka tab baharu'],
+  reload: ['muat semula', 'muat semula halaman'],
+  page: ['halaman {n}', 'slaid {n}', 'ke halaman {n}', 'pergi ke halaman {n}', 'ke slaid {n}'],
+  before: ['tolong', 'sila'],
+  after: [],
+} satisfies QuickWords

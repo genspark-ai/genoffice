@@ -23,7 +23,7 @@ import {
 } from '../style-gallery'
 import { addMultiSelectRanges, clearMultiSelect } from '../editor/multi-select'
 import { unstyleDocument } from '../editor/style-delete'
-import { IconClearFormat, IconClose } from './icons'
+import { IconClose } from './icons'
 import type { RibbonFormatState } from './ribbon-format-state'
 import {
   activeParaAttrs,
@@ -32,9 +32,14 @@ import {
   clearAllFormatting,
 } from './ribbon-tabs'
 import { StyleDialog, formValuesOf, upsertFromForm, type StyleFormValues } from './StyleDialog'
-import { StyleOrganizerDialog } from './StyleOrganizerDialog'
 
 type Show = 'recommended' | 'all' | 'inUse'
+
+/**
+ * Word for Mac's Styles pane: body text at the pane's 13px, a heading only a
+ * step or two larger (Heading 1 at 16pt reads ~16px), never past 17px.
+ */
+const panePx = (pt: number) => Math.min(17, Math.max(12, Math.round(13 + (pt - 11) * 0.6)))
 
 const FORMAT_FIELDS = new Set<keyof StyleFormValues>([
   'font',
@@ -94,9 +99,6 @@ interface Props {
   editor: Editor
   styles: StyleMap | undefined
   docDefaults?: DocDefaults
-  /** the open file: its name and the bytes its styles part is read from */
-  docName: string
-  docBytes: Uint8Array
   fs: RibbonFormatState
   canEdit: boolean
   /** definitions already queued for the save (the live map catches up asynchronously) */
@@ -116,8 +118,6 @@ export function StylesPane({
   editor,
   styles,
   docDefaults,
-  docName,
-  docBytes,
   fs,
   canEdit,
   pending,
@@ -133,7 +133,6 @@ export function StylesPane({
     target: StyleInfo | null
     initial: StyleFormValues
   } | null>(null)
-  const [organizer, setOrganizer] = useState(false)
   // a style deleted here is gone at once; the resolved map catches up after
   const map = useMemo<StyleMap>(() => {
     const live = new Map(styles ?? [])
@@ -162,7 +161,6 @@ export function StylesPane({
     () => [...map.values()].find((s) => styleKeyOf(s) === active) ?? null,
     [map, active],
   )
-  const kindGlyph = (info: StyleInfo) => (info.type === 'character' ? 'a' : '¶')
 
   /** Word's Select All: the live selection takes the first instance, the rest join as added ranges */
   const selectInstances = (info: StyleInfo) => {
@@ -262,9 +260,6 @@ export function StylesPane({
             <span className="style-card-preview" style={stylePreviewCss(current, docDefaults)}>
               {styleLabel(current, t)}
             </span>
-            <span className="style-pane-kind" aria-hidden="true">
-              {kindGlyph(current)}
-            </span>
           </>
         ) : (
           <span className="style-card-preview">{active.slice(active.indexOf(':') + 1)}</span>
@@ -302,14 +297,6 @@ export function StylesPane({
         >
           {t('ribbonGroupDelete')}
         </button>
-        <button
-          className="styles-pane-new"
-          name="organizer"
-          disabled={!canEdit}
-          onClick={() => setOrganizer(true)}
-        >
-          {t('ribbonStyleOrganizer')}
-        </button>
       </div>
       <div className="styles-pane-section">{t('ribbonStylesApply')}</div>
       <input
@@ -331,33 +318,51 @@ export function StylesPane({
             onClick={clearFormatting}
           >
             <span className="style-card-preview">{t('ribbonClearFormatting')}</span>
-            <span className="style-pane-kind" aria-hidden="true">
-              <IconClearFormat size={14} />
-            </span>
           </button>
         )}
         {shown.map((info) => {
           const key = styleKeyOf(info)
           const label = styleLabel(info, t)
+          const menuable = canEdit && !(fs.sub && info.type !== 'character')
           return (
-            <button
-              key={key}
-              role="option"
-              aria-selected={active === key}
-              className={`style-card style-pane-card${active === key ? ' active' : ''}`}
-              disabled={!canEdit || (info.type !== 'character' && !!fs.sub)}
-              data-style-id={info.styleId}
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={() => applyGalleryStyle(editor, fs.sub, info, styles, fs.charStyleId)}
-              onContextMenu={(e) => openMenu(e, info)}
-            >
-              <span className="style-card-preview" style={stylePreviewCss(info, docDefaults)}>
-                {label}
-              </span>
-              <span className="style-pane-kind" aria-hidden="true">
-                {kindGlyph(info)}
-              </span>
-            </button>
+            <div key={key} className="style-pane-item">
+              <button
+                role="option"
+                aria-selected={active === key}
+                className={`style-card style-pane-card${active === key ? ' active' : ''}`}
+                disabled={!canEdit || (info.type !== 'character' && !!fs.sub)}
+                data-style-id={info.styleId}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => applyGalleryStyle(editor, fs.sub, info, styles, fs.charStyleId)}
+                onContextMenu={(e) => openMenu(e, info)}
+              >
+                <span
+                  className="style-card-preview"
+                  style={stylePreviewCss(info, docDefaults, panePx)}
+                >
+                  {label}
+                </span>
+              </button>
+              {/* Word for Mac: the hovered / current style shows a ▼ at its right
+                  edge that drops the style's menu below the row */}
+              {menuable && (
+                <button
+                  className={`style-pane-drop${menu?.info === info ? ' open' : ''}`}
+                  aria-label={label}
+                  aria-haspopup="menu"
+                  aria-expanded={menu?.info === info}
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={(e) => {
+                    const row = e.currentTarget.parentElement!.getBoundingClientRect()
+                    setMenu(menu?.info === info ? null : { x: row.left, y: row.bottom + 2, info })
+                  }}
+                >
+                  <svg width="8" height="6" viewBox="0 0 8 6" aria-hidden="true">
+                    <path d="M0 0h8L4 6z" fill="currentColor" />
+                  </svg>
+                </button>
+              )}
+            </div>
           )
         })}
         {shown.length === 0 && <div className="nav-empty">{t('ribbonStylesNoMatch')}</div>}
@@ -388,6 +393,19 @@ export function StylesPane({
           >
             <button
               className="ctx-item"
+              disabled={!!fs.sub}
+              onClick={() => {
+                setMenu(null)
+                selectInstances(menu.info)
+              }}
+            >
+              <span className="ctx-label">
+                {t('ribbonStyleSelectAllInstances', { count: String(instanceCount(menu.info)) })}
+              </span>
+            </button>
+            <div className="ctx-sep" />
+            <button
+              className="ctx-item"
               onClick={() => {
                 setMenu(null)
                 setDialog({ target: menu.info, initial: formValuesOf(menu.info) })
@@ -403,18 +421,6 @@ export function StylesPane({
               }}
             >
               <span className="ctx-label">{t('ribbonStyleUpdateFromSelection')}</span>
-            </button>
-            <button
-              className="ctx-item"
-              disabled={!!fs.sub}
-              onClick={() => {
-                setMenu(null)
-                selectInstances(menu.info)
-              }}
-            >
-              <span className="ctx-label">
-                {t('ribbonStyleSelectAllInstances', { count: String(instanceCount(menu.info)) })}
-              </span>
             </button>
             <div className="ctx-sep" />
             <button
@@ -436,17 +442,6 @@ export function StylesPane({
             </button>
           </div>
         </div>
-      )}
-      {organizer && (
-        <StyleOrganizerDialog
-          docName={docName}
-          docBytes={docBytes}
-          pending={pending}
-          onUpsert={onUpsert}
-          onDelete={removeStyle}
-          onNotice={onNotice}
-          onClose={() => setOrganizer(false)}
-        />
       )}
       {dialog && (
         <StyleDialog

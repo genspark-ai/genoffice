@@ -19,6 +19,8 @@ import {
 export const CJK_SERIF = 'Noto Serif CJK SC'
 export const CJK_SANS = 'Noto Sans CJK SC'
 export const BOX = 'GenOffice Box Drawing'
+/** fonts.css: the system Symbol font, for the characters it has Unicode codes for */
+export const SYMBOL_LOCAL = 'GenOffice Symbol'
 // KR tail: hangul a Japanese face cannot draw is Word's per-glyph fallback, Malgun
 // Gothic or Batang at 1em (probes 2026-09-30, 2026-11-03); without it Chromium's
 // system fallback packs the syllables at 0.865em

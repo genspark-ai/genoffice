@@ -1,7 +1,13 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
 import { DEFAULT_MATH_BREAKS, type LineNumbering, type MathPr } from '@genoffice/docx-engine'
 import type { DocMoveResult, TemplateEntry } from '../../shared/ipc'
 import { originalPictureSizeOf } from '../editor/picture-bytes'
+import {
+  restatedOffset,
+  type FrameH,
+  type FrameV,
+  type WrapDistSide,
+} from '../editor/picture-layout'
 import type { PictureGeometry, PicturePreset } from '../editor/picture-props'
 import {
   MAX_SORT_KEYS,
@@ -507,6 +513,21 @@ const PRESET_V: Array<{ value: PicturePreset['v']; label: StringKey }> = [
   { value: 'bottom', label: 'ribbonMarginBottom' },
 ]
 
+const WRAP_DIST_TWIPS_MAX = 31680
+const WRAP_DIST_SIDES: Array<{ side: WrapDistSide; label: StringKey }> = [
+  { side: 'top', label: 'ribbonMarginTop' },
+  { side: 'bottom', label: 'ribbonMarginBottom' },
+  { side: 'left', label: 'ribbonMarginLeft' },
+  { side: 'right', label: 'ribbonMarginRight' },
+]
+type OfferedFrame = FrameH | Exclude<FrameV, 'line'>
+const FRAME_LABELS: Record<OfferedFrame, StringKey> = {
+  column: 'ribbonSizePosColumn',
+  margin: 'ribbonSizePosMargin',
+  page: 'ribbonDocPage',
+  paragraph: 'ribbonSpParagraph',
+}
+
 /** a size as a percentage of what it is scaled from, the way the field shows it */
 const percentOf = (px: number, base: number) => String(Math.round((px / base) * 1000) / 10)
 
@@ -531,7 +552,41 @@ export function SizePositionDialog({
   const [typed, setTyped] = useState<{ side: 'w' | 'h'; text: string } | null>(null)
   const opened = current.preset
   const [preset, setPreset] = useState<PicturePreset | null>(opened)
+  const [dist, setDist] = useState(current.wrapDistPx)
+  const [frame, setFrame] = useState(current.frame)
   const { w: shownW, h: shownH } = current.shownShare
+  const distSides = WRAP_DIST_SIDES.filter((o) => current.wrapDistPx[o.side] !== undefined)
+  // the offset is restated with its frame, so the picture stays where it is on the page
+  const reframe = (axis: 'h' | 'v', to: string) => {
+    if (!offset) return
+    const origins = axis === 'h' ? current.frameOrigins.h : current.frameOrigins.v
+    const at = restatedOffset(axis === 'h' ? offset.x : offset.y, frame[axis], to, origins)
+    if (at === null) return
+    setOffset(axis === 'h' ? { ...offset, x: at } : { ...offset, y: at })
+    setFrame(axis === 'h' ? { ...frame, h: to } : { ...frame, v: to })
+  }
+  const frameField = (axis: 'h' | 'v', label: string) => {
+    const origins = axis === 'h' ? current.frameOrigins.h : current.frameOrigins.v
+    if (!origins) return null
+    return (
+      <>
+        <span>{t('ribbonSizeRelativeTo')}</span>
+        <select
+          name={axis === 'h' ? 'frameH' : 'frameV'}
+          disabled={!!preset}
+          aria-label={`${label}: ${t('ribbonSizeRelativeTo')}`}
+          value={frame[axis]}
+          onChange={(e) => reframe(axis, e.target.value)}
+        >
+          {(Object.keys(origins) as OfferedFrame[]).map((f) => (
+            <option key={f} value={f}>
+              {t(FRAME_LABELS[f])}
+            </option>
+          ))}
+        </select>
+      </>
+    )
+  }
   useEffect(() => {
     let live = true
     if (current.dataUrl)
@@ -601,6 +656,8 @@ export function SizePositionDialog({
           rotDeg: turn,
           offsetPx: preset ? null : offset,
           preset: moved ? preset : null,
+          wrapDistPx: dist,
+          frame: preset ? current.frame : frame,
         })
       }}
     >
@@ -742,6 +799,7 @@ export function SizePositionDialog({
                   twips !== null && setOffset((was) => was && { ...was, x: twipsToPx(twips) })
                 }
               />
+              {frameField('h', t('ribbonWatermarkHorizontal'))}
               <span>{t('ribbonDocVertical')}</span>
               <LengthInput
                 value={pxToTwips(offset.y)}
@@ -754,8 +812,31 @@ export function SizePositionDialog({
                   twips !== null && setOffset((was) => was && { ...was, y: twipsToPx(twips) })
                 }
               />
+              {frameField('v', t('ribbonDocVertical'))}
             </div>
           )}
+        </fieldset>
+      )}
+      {distSides.length > 0 && (
+        <fieldset>
+          <legend>{t('ribbonDropCapDistance')}</legend>
+          <div className="tco-grid">
+            {distSides.map(({ side, label }) => (
+              <Fragment key={side}>
+                <span>{t(label)}</span>
+                <LengthInput
+                  value={pxToTwips(dist[side] ?? 0)}
+                  min={0}
+                  max={WRAP_DIST_TWIPS_MAX}
+                  ariaLabel={`${t('ribbonDropCapDistance')}: ${t(label)}`}
+                  live
+                  onCommit={(twips) =>
+                    twips !== null && setDist((was) => ({ ...was, [side]: twipsToPx(twips) }))
+                  }
+                />
+              </Fragment>
+            ))}
+          </div>
         </fieldset>
       )}
     </FormDialog>

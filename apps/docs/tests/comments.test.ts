@@ -53,9 +53,22 @@ describe('comment marks in the editor', () => {
     editor.destroy()
   })
 
-  it('keeps commentIds on the regenerated block when the paragraph is edited', async () => {
+  it('keeps the comment anchors where they are when only text is edited', async () => {
     const { parsed, editor } = await loadEditor()
     editor.commands.insertContentAt(editor.state.doc.content.size - 1, '!')
+
+    const plan = pmDocToSavePlan(editor.getJSON() as PmNode, parsed.blocks)
+    expect(plan.changedCount).toBe(1)
+    const block = plan.saveBlocks[0]
+    if (block.kind !== 'xml') throw new Error(`expected xml, got ${block.kind}`)
+    expect(block.xml).toBe(parsed.blocks[0].originalXml!.replace(' after', ' after!'))
+    editor.destroy()
+  })
+
+  it('keeps commentIds on the regenerated block when the paragraph is edited', async () => {
+    const { parsed, editor } = await loadEditor()
+    const end = editor.state.doc.content.size - 1
+    editor.view.dispatch(editor.state.tr.insertText('\t', end))
 
     const plan = pmDocToSavePlan(editor.getJSON() as PmNode, parsed.blocks)
     expect(plan.changedCount).toBe(1)
@@ -64,7 +77,7 @@ describe('comment marks in the editor', () => {
     expect(block.block.runs).toEqual([
       { text: 'before ' },
       { text: 'marked', commentIds: ['7'] },
-      { text: ' after!' },
+      { text: ' after\t' },
     ])
     editor.destroy()
   })
