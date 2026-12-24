@@ -840,6 +840,66 @@ describe('streamForProvider: gemini', () => {
     ])
   })
 
+  it('ignores OpenAI Responses signatures on history function calls instead of forwarding them as thoughtSignature', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValue(
+        okResponse(
+          sseStream([
+            'data: {"candidates":[{"content":{"parts":[{"text":"ok"}]},"finishReason":"STOP"}]}',
+          ]),
+        ),
+      )
+    vi.stubGlobal('fetch', fetchMock)
+    const history: AgentMessage[] = [
+      { role: 'user', text: 'weather' },
+      {
+        role: 'assistant',
+        text: '',
+        toolCalls: [
+          {
+            id: 'call_1',
+            name: 'get_weather',
+            input: { city: 'Paris' },
+            signature: 'oai-rs:{"id":"rs_1","encrypted":"ENC"}',
+          },
+          {
+            id: 'call_2',
+            name: 'get_weather',
+            input: { city: 'Lyon' },
+            signature: 'oai-rs:{"id":"rs_2","encrypted":"ENC2"}',
+          },
+        ],
+      },
+      {
+        role: 'tool',
+        results: [
+          { id: 'call_1', name: 'get_weather', output: 'Sunny' },
+          { id: 'call_2', name: 'get_weather', output: 'Rainy' },
+        ],
+      },
+      {
+        role: 'assistant',
+        text: '',
+        toolCalls: [{ id: 'call_3', name: 'write_document', input: {}, signature: 'c2ln' }],
+      },
+      { role: 'tool', results: [{ id: 'call_3', name: 'write_document', output: 'ok' }] },
+    ]
+    const { cb } = collector()
+    await streamForProvider('gemini', { apiKey: 'k', model: 'm' }, 'sys', history, [], 100, cb)
+    const body = JSON.parse(fetchMock.mock.calls[0][1].body as string)
+    expect(body.contents[1].parts).toEqual([
+      {
+        functionCall: { name: 'get_weather', args: { city: 'Paris' } },
+        thoughtSignature: 'skip_thought_signature_validator',
+      },
+      { functionCall: { name: 'get_weather', args: { city: 'Lyon' } } },
+    ])
+    expect(body.contents[3].parts).toEqual([
+      { functionCall: { name: 'write_document', args: {} }, thoughtSignature: 'c2ln' },
+    ])
+  })
+
   it('aborts when a turn starts more tool calls than the count cap', async () => {
     const calls = Array.from(
       { length: 101 },

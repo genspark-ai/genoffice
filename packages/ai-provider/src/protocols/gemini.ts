@@ -9,6 +9,7 @@ import {
   endpointUrl,
   isPlainObject,
   jsonBodyInsteadOfSse,
+  OPENAI_REASONING_SIGNATURE_PREFIX,
   readCappedResponseText,
   sseErrorText,
   sseDataEvents,
@@ -82,7 +83,13 @@ function geminiContents(messages: AgentMessage[]): unknown[] {
       const parts: unknown[] = []
       if (m.text) parts.push({ text: m.text })
       for (const [i, call] of (m.toolCalls ?? []).entries()) {
-        const signature = call.signature ?? (i === 0 ? SKIP_SIGNATURE : undefined)
+        // Ignore signatures tagged by another protocol (e.g. OpenAI Responses
+        // encrypted reasoning): Gemini validates thoughtSignature as base64 bytes.
+        const geminiSignature =
+          call.signature && !call.signature.startsWith(OPENAI_REASONING_SIGNATURE_PREFIX)
+            ? call.signature
+            : undefined
+        const signature = geminiSignature ?? (i === 0 ? SKIP_SIGNATURE : undefined)
         parts.push({
           functionCall: { name: call.name, args: call.input },
           ...(signature ? { thoughtSignature: signature } : {}),
