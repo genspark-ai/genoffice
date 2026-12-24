@@ -36,8 +36,12 @@ import {
 import {
   cssCsFontFamily,
   cssRunFontFamily,
+  inheritedSlotFace,
   latinAutospaceGapEm,
+  latinViaEastAsiaSlotOn,
   lineHeightFactor,
+  runSlotFaces,
+  scriptSizeRanges,
   SIMSUN_GAP_CHAR_RE,
   simsunGapLineFactor,
 } from './font-rules'
@@ -55,6 +59,8 @@ export interface InlineRunAttrs {
   eaLang?: string | null
   /** right-to-left run: w:rtl of its own or from its style chain (runIsRtl) */
   rtl?: boolean | null
+  /** w:vertAlign of a raised or lowered run */
+  vertAlign?: string | null
 }
 
 export interface InlineRun {
@@ -110,7 +116,7 @@ export interface InlineSegments {
   joiners: number[]
 }
 
-const textOf = (run: InlineRun | undefined) => run?.text ?? ''
+const textOf = (run: Pick<InlineRun, 'text'> | undefined) => run?.text ?? ''
 
 /** Word's autoSpaceDE/DN gap: ~1/4em between a CJK letter and a Latin letter/digit, never
  *  beside spaces or punctuation; the Latin → CJK side scales by the Latin face's xAvgCharWidth
@@ -176,7 +182,7 @@ function autospacePads(p: InlineParagraph, mode: AutospaceMode): Segment[] {
 
 /** balanceSingleByteDoubleByteWidth: a space beside an East Asian character or another
  *  space advances 0.5em (probe 2026-11-04) */
-function balancedSpaces(p: InlineParagraph): Segment[] {
+function balancedSpaces(p: { runs: readonly BalancedRun[] }): Segment[] {
   const out: Segment[] = []
   p.runs.forEach((run, k) => {
     if (!run.text) return
@@ -184,6 +190,41 @@ function balancedSpaces(p: InlineParagraph): Segment[] {
       out.push({ from: run.offset + i, to: run.offset + i + 1, cls: 'doc-balanced-space' })
     }
   })
+  return out
+}
+
+type BalancedRun = Pick<InlineRun, 'text' | 'offset'>
+
+/** the balanced-space rule alone, for the editors that run no other paragraph rule (text boxes) */
+export function balancedSpaceSegments(runs: readonly BalancedRun[], on: boolean): Segment[] {
+  if (!on || !hasBalancedSpaceContext(runs.map((r) => r.text).join(''))) return []
+  return balancedSpaces({ runs })
+}
+
+type ScriptRun = Pick<InlineRun, 'text' | 'offset' | 'attrs'>
+
+/** raised and lowered glyphs whose face states a size of its own (scriptSizeRanges, probe
+ *  2026-12-23); `inherited` are the faces a run without its own takes from its paragraph */
+export function scriptSizeSegments(
+  runs: readonly ScriptRun[],
+  inherited: { ascii: string | null; eastAsia: string | null },
+): Segment[] {
+  const out: Segment[] = []
+  for (const run of runs) {
+    const a = run.attrs
+    if (!run.text || (a?.vertAlign !== 'subscript' && a?.vertAlign !== 'superscript')) continue
+    const slot = runSlotFaces(a)
+    const ranges = scriptSizeRanges(run.text, {
+      ascii: slot.ascii || inheritedSlotFace() || inherited.ascii,
+      eastAsia: (latinViaEastAsiaSlotOn() ? slot.eastAsia : slot.declaredEa) || inherited.eastAsia,
+    })
+    for (const r of ranges)
+      out.push({
+        from: run.offset + r.from,
+        to: run.offset + r.to,
+        style: `font-size:${r.scale}em`,
+      })
+  }
   return out
 }
 
@@ -523,6 +564,29 @@ function subtractOverlaps(added: Segment[], taken: Segment[]): Segment[] {
   return out
 }
 
+/** segments cannot nest: a span another rule holds takes the size of the sized stretch
+ *  it lies in, cut at the stretch edges when it reaches past them; a cut inside a glued
+ *  range takes a word joiner, two no-wrap spans side by side break between them */
+export function withScriptSizes(segments: Segment[], scripts: Segment[]): InlineSegments {
+  const out: Segment[] = []
+  const joiners: number[] = []
+  for (const s of segments) {
+    const cuts = new Set([s.from, s.to])
+    for (const c of scripts) {
+      if (c.from > s.from && c.from < s.to) cuts.add(c.from)
+      if (c.to > s.from && c.to < s.to) cuts.add(c.to)
+    }
+    const at = [...cuts].sort((x, y) => x - y)
+    for (let i = 0; i + 1 < at.length; i++) {
+      const size = scripts.find((c) => c.from <= at[i] && at[i + 1] <= c.to)?.style
+      const style = size ? (s.style ? `${s.style};${size}` : size) : s.style
+      out.push({ ...s, from: at[i], to: at[i + 1], ...(style ? { style } : {}) })
+      if (i > 0 && s.cls?.split(' ').includes('doc-nobreak')) joiners.push(at[i])
+    }
+  }
+  return { segments: out, joiners }
+}
+
 export function inlineSegments(p: InlineParagraph): InlineSegments {
   const text = p.runs.map((r) => r.text).join('')
   const segments: Segment[] = []
@@ -563,6 +627,14 @@ export function inlineSegments(p: InlineParagraph): InlineSegments {
   segments.push(
     ...whitespaceRuns(p).filter((w) => !segments.some((s) => s.from < w.to && w.from < s.to)),
   )
+  const scripts = scriptSizeSegments(p.runs, { ascii: p.inheritedAscii, eastAsia: p.inheritedEa })
+  if (scripts.length > 0) {
+    const sized = withScriptSizes(segments, scripts)
+    segments.length = 0
+    segments.push(...sized.segments, ...subtractOverlaps(scripts, sized.segments))
+    for (const at of sized.joiners) if (!joiners.includes(at)) joiners.push(at)
+    joiners.sort((x, y) => x - y)
+  }
   return { segments, joiners }
 }
 
@@ -591,6 +663,7 @@ export interface RunLike {
   rtl?: boolean | null
   effRtl?: boolean | null
   eastAsiaLang?: string | null
+  vertAlign?: string | null
 }
 
 /** InlineRun list of parsed runs: a run's text precedes its picture, and the picture
@@ -604,7 +677,14 @@ export function inlineRunsOf(runs: readonly RunLike[]): { runs: InlineRun[]; byR
     const csFont = r.csFont && (r.cs || textHasComplexScript(r.text)) ? r.csFont : null
     const rtl = runIsRtl(r)
     const attrs =
-      r.font || r.fontAscii || r.eastAsiaFont || r.rawRPr || csFont || r.eastAsiaLang || rtl
+      r.font ||
+      r.fontAscii ||
+      r.eastAsiaFont ||
+      r.rawRPr ||
+      csFont ||
+      r.eastAsiaLang ||
+      rtl ||
+      r.vertAlign
         ? {
             font: r.font,
             fontAscii: r.fontAscii,
@@ -614,6 +694,7 @@ export function inlineRunsOf(runs: readonly RunLike[]): { runs: InlineRun[]; byR
             csFont,
             eaLang: r.eastAsiaLang,
             rtl,
+            vertAlign: r.vertAlign,
           }
         : null
     const run: InlineRun = { text: r.text, offset, size: r.text.length, attrs }

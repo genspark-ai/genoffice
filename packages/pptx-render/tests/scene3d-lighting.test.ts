@@ -370,7 +370,11 @@ describe('where the shadow of a 3-D shape lies', () => {
         color: '#4472C480',
         alone: true,
         placed: true,
+        blurScale: r.shadowBlurScale,
       })
+      // blurred in the shape's plane, which the camera sees at a slant
+      expect(r.shadowBlurScale).toBeGreaterThan(0.5)
+      expect(r.shadowBlurScale).toBeLessThan(1)
     }
     const own = laid(48, { frontUsesFill: true })
     expect(extrusionShadowCaster(own)!.placed).toBe(true)

@@ -55,7 +55,7 @@ export interface Band {
   slack: number
 }
 
-interface DotMetrics {
+export interface DotMetrics {
   /** all as fractions of the text box height: baseline from the top, dot centre above the baseline, dot radius */
   baseline: number
   rise: number
@@ -63,6 +63,47 @@ interface DotMetrics {
 }
 
 const FALLBACK: DotMetrics = { baseline: 0.8, rise: 0.22, radius: 0.045 }
+
+/** where the dot of a face sits in its text box, measured once per face */
+export class FaceMetrics {
+  private readonly known = new Map<string, DotMetrics>()
+  private ctx: CanvasRenderingContext2D | null | undefined
+
+  constructor(private readonly doc: Document) {}
+
+  clear(): void {
+    this.known.clear()
+  }
+
+  of(cs: CSSStyleDeclaration): DotMetrics {
+    const face = `${cs.fontStyle} ${cs.fontWeight} 100px ${cs.fontFamily}`
+    const known = this.known.get(face)
+    if (known) return known
+    if (this.ctx === undefined) {
+      try {
+        this.ctx = this.doc.createElement('canvas').getContext('2d') ?? null
+      } catch {
+        this.ctx = null
+      }
+    }
+    let m = FALLBACK
+    if (this.ctx) {
+      this.ctx.font = face
+      const tm = this.ctx.measureText('\u00b7')
+      const boxH = tm.fontBoundingBoxAscent + tm.fontBoundingBoxDescent
+      const ink = tm.actualBoundingBoxAscent + tm.actualBoundingBoxDescent
+      if (boxH > 0 && ink > 0) {
+        m = {
+          baseline: tm.fontBoundingBoxAscent / boxH,
+          rise: (tm.actualBoundingBoxAscent - tm.actualBoundingBoxDescent) / 2 / boxH,
+          radius: ink / 2 / boxH,
+        }
+      }
+    }
+    this.known.set(face, m)
+    return m
+  }
+}
 
 interface Box {
   left: number
@@ -253,7 +294,7 @@ export function textNodesInBand(
   return out
 }
 
-const circle = (x: number, y: number, r: number): string => {
+export const circle = (x: number, y: number, r: number): string => {
   const f = (v: number) => String(Math.round(v * 100) / 100)
   return `M${f(x - r)} ${f(y)}a${f(r)} ${f(r)} 0 1 0 ${f(2 * r)} 0a${f(r)} ${f(r)} 0 1 0 ${f(-2 * r)} 0`
 }
@@ -273,8 +314,7 @@ interface LayerDom {
 
 export class SpaceMarkLayer {
   private dom: LayerDom | null = null
-  private readonly metrics = new Map<string, DotMetrics>()
-  private ctx: CanvasRenderingContext2D | null | undefined
+  private readonly faces: FaceMetrics
   private active = false
   private frame = 0
   private stale = false
@@ -284,7 +324,9 @@ export class SpaceMarkLayer {
   private mo: MutationObserver | null = null
   private ro: ResizeObserver | null = null
 
-  constructor(private readonly view: EditorView) {}
+  constructor(private readonly view: EditorView) {
+    this.faces = new FaceMetrics(view.dom.ownerDocument)
+  }
 
   private create(): LayerDom {
     const doc = this.view.dom.ownerDocument
@@ -345,7 +387,7 @@ export class SpaceMarkLayer {
   private readonly onScroll = (): void => this.schedule()
 
   private readonly onFonts = (): void => {
-    this.metrics.clear()
+    this.faces.clear()
     this.invalidate()
   }
 
@@ -393,7 +435,7 @@ export class SpaceMarkLayer {
       let info = byParent.get(parent)
       if (!info) {
         info = {
-          m: this.metricsOf(win.getComputedStyle(parent)),
+          m: this.faces.of(win.getComputedStyle(parent)),
           place: this.placeOf(parent, places),
         }
         byParent.set(parent, info)
@@ -437,34 +479,5 @@ export class SpaceMarkLayer {
     else if (light !== up.light) place = { light, clip: up.clip }
     memo.set(el, place)
     return place
-  }
-
-  private metricsOf(cs: CSSStyleDeclaration): DotMetrics {
-    const face = `${cs.fontStyle} ${cs.fontWeight} 100px ${cs.fontFamily}`
-    const known = this.metrics.get(face)
-    if (known) return known
-    if (this.ctx === undefined) {
-      try {
-        this.ctx = this.view.dom.ownerDocument.createElement('canvas').getContext('2d') ?? null
-      } catch {
-        this.ctx = null
-      }
-    }
-    let m = FALLBACK
-    if (this.ctx) {
-      this.ctx.font = face
-      const tm = this.ctx.measureText('\u00b7')
-      const boxH = tm.fontBoundingBoxAscent + tm.fontBoundingBoxDescent
-      const ink = tm.actualBoundingBoxAscent + tm.actualBoundingBoxDescent
-      if (boxH > 0 && ink > 0) {
-        m = {
-          baseline: tm.fontBoundingBoxAscent / boxH,
-          rise: (tm.actualBoundingBoxAscent - tm.actualBoundingBoxDescent) / 2 / boxH,
-          radius: ink / 2 / boxH,
-        }
-      }
-    }
-    this.metrics.set(face, m)
-    return m
   }
 }

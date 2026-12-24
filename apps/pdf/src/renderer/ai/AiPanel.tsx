@@ -1,10 +1,11 @@
 import {
   aiPanelWidthAtPointer,
-  AiPanelSideButton,
   AiModelPicker,
   type AiModelPickerBridge,
   AiWorkSession,
   planWorkSessions,
+  IconNewChat,
+  IconSidebarCollapse,
 } from '@genoffice/ui'
 import {
   AI_PANEL_WIDTH_DEFAULT,
@@ -786,10 +787,6 @@ export function AiPanel({
           Genspark
         </span>
         <div className="ai-panel-header-actions">
-          <AiPanelSideButton
-            lang={lang}
-            onMove={(side) => window.pdfApi.setAiPanelPrefs({ side })}
-          />
           {chat.length > 0 && (
             <button
               className="ai-header-btn"
@@ -804,7 +801,7 @@ export function AiPanel({
               data-tip={t('aiNewChat')}
               aria-label={t('aiNewChat')}
             >
-              <IconNewChat />
+              <IconNewChat size={15} />
             </button>
           )}
           <button
@@ -813,7 +810,7 @@ export function AiPanel({
             data-tip={t('aiCollapsePanel')}
             aria-label={t('aiCollapsePanel')}
           >
-            <IconCollapse />
+            <IconSidebarCollapse size={15} />
           </button>
         </div>
       </header>
@@ -823,9 +820,9 @@ export function AiPanel({
           <div className="ai-chat-empty">
             <div className="ai-chat-empty-title">{t('aiEmptyTitle')}</div>
             <div className="ai-chat-empty-body">{t('aiEmptyBody')}</div>
-            <div className="ai-quick-actions">
+            <div className="ai-starter-list">
               <button
-                className="ai-quick-btn"
+                className="ai-starter"
                 onClick={() =>
                   send(t(hasScopeSelection ? 'aiQuickSummarySelPrompt' : 'aiQuickSummaryPrompt'))
                 }
@@ -833,7 +830,7 @@ export function AiPanel({
                 {t('aiQuickSummary')}
               </button>
               <button
-                className="ai-quick-btn"
+                className="ai-starter"
                 onClick={() =>
                   send(
                     t(hasScopeSelection ? 'aiQuickKeyPointsSelPrompt' : 'aiQuickKeyPointsPrompt'),
@@ -841,6 +838,17 @@ export function AiPanel({
                 }
               >
                 {t('aiQuickKeyPoints')}
+              </button>
+              <button
+                className="ai-starter"
+                onClick={() =>
+                  send(t(hasScopeSelection ? 'aiQuickExplainSelPrompt' : 'aiQuickExplainPrompt'))
+                }
+              >
+                {t('aiQuickExplain')}
+              </button>
+              <button className="ai-starter" onClick={() => send(t('aiQuickSensitivePrompt'))}>
+                {t('aiQuickSensitive')}
               </button>
             </div>
           </div>
@@ -1037,56 +1045,6 @@ export function AiPanel({
         />
       </div>
     </aside>
-  )
-}
-
-function Svg({ children }: { children: React.ReactNode }): ReactElement {
-  return (
-    <svg
-      width="15"
-      height="15"
-      viewBox="0 0 16 16"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.2"
-      strokeLinecap="round"
-      aria-hidden
-    >
-      {children}
-    </svg>
-  )
-}
-
-function IconNewChat(): ReactElement {
-  return (
-    <Svg>
-      <path
-        d="M13.5 7.2v-3A1.7 1.7 0 0 0 11.8 2.5H4.2a1.7 1.7 0 0 0-1.7 1.7v6.1a1.7 1.7 0 0 0 1.7 1.7h1.1v2l2.6-2h1.3"
-        strokeLinejoin="round"
-      />
-      <path d="M12.2 9.4v4M10.2 11.4h4" />
-    </Svg>
-  )
-}
-
-/* Same glyph as the sheets IconCollapse (16×16 viewBox, 1.2/1.3 stroke), rendered at 15px */
-function IconCollapse(): ReactElement {
-  return (
-    <svg
-      width={15}
-      height={15}
-      viewBox="0 0 16 16"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.248"
-      strokeLinecap="round"
-      aria-hidden
-    >
-      {/* Mirrored: the AI panel docks on the LEFT, so the divider and arrow point left */}
-      <rect x="1.5" y="2.5" width="13" height="11" rx="1" />
-      <path d="M5.5 2.5v11" />
-      <path d="M12.5 8H8.1M9.8 5.9 7.7 8l2.1 2.1" strokeWidth="1.248" strokeLinejoin="round" />
-    </svg>
   )
 }
 

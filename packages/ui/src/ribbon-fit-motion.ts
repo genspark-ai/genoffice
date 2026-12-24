@@ -82,12 +82,18 @@ export function withRibbonMotion(band: HTMLElement, spec: RibbonMotionSpec, fit:
     return
   }
   const state = (): string =>
-    `${band.className}|${[...band.querySelectorAll(spec.steps)].map((el) => el.className).join(',')}`
+    `${band.className}|${[...band.querySelectorAll(spec.steps)].map((el) => `${el.className}:${el.getAttribute('data-fit') ?? ''}`).join(',')}`
   const parts = [...band.querySelectorAll<HTMLElement>(spec.parts)].filter(
     (el) => !el.closest(spec.skip) && !el.parentElement?.closest(spec.parts),
   )
   // where each control is drawn now, a slide in progress included
-  const from = new Map(parts.map((el) => [el, el.getBoundingClientRect().left]))
+  // (one hidden in a folded group is nowhere, and has no place to slide from)
+  const from = new Map(
+    parts
+      .map((el) => [el, el.getBoundingClientRect()] as const)
+      .filter(([, box]) => box.width > 0)
+      .map(([el, box]) => [el, box.left]),
+  )
   const shown = new Set(
     [...band.querySelectorAll<HTMLElement>(spec.captions)].filter(
       (el) => el.getBoundingClientRect().width > 2,
@@ -112,7 +118,9 @@ export function withRibbonMotion(band: HTMLElement, spec: RibbonMotionSpec, fit:
   for (const animation of midway) animation.cancel()
   for (const [el, left] of from) {
     if (!el.isConnected) continue
-    const shift = left - el.getBoundingClientRect().left
+    const box = el.getBoundingClientRect()
+    if (box.width === 0) continue
+    const shift = left - box.left
     if (Math.abs(shift) < MIN_SHIFT) continue
     el.animate([{ transform: `translateX(${shift}px)` }, { transform: 'none' }], {
       id: MOTION_ID,

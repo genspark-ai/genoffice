@@ -1,0 +1,244 @@
+/* The steps a group takes in a narrow window (ribbon-group-fit.ts) and the
+ * button it folds into (ribbon-group.tsx). Imported by ribbon-collapse.css.
+ * Selectors start at the .ribbon-collapsible root and name the group's own
+ * attributes, so they outrank each app's big-button rules in any order. */
+
+.ribbon-group[data-ribbon-group] {
+  anchor-scope: --ribbon-group;
+}
+
+.ribbon-group[data-ribbon-group] > .rb-group-fold {
+  display: none;
+  anchor-name: --ribbon-group;
+}
+
+[data-fit-hidden] {
+  display: none !important;
+}
+
+/* ---- rows: small buttons, the name beside the glyph ----
+ * Big buttons take the full height of the grid; the small ones fill it column
+ * by column. */
+.ribbon-collapsible:not(.ribbon-compact)
+  .ribbon-group[data-fit-rows]:is([data-fit='rows'], [data-fit='icons'])
+  > .ribbon-group-items {
+  display: grid;
+  grid-auto-flow: column;
+  grid-template-rows: repeat(3, 20px);
+  align-content: center;
+  align-items: center;
+  gap: 0 2px;
+}
+
+.ribbon-collapsible:not(.ribbon-compact)
+  .ribbon-group[data-ribbon-group][data-fit-rows='2']:is([data-fit='rows'], [data-fit='icons'])
+  > .ribbon-group-items {
+  grid-template-rows: repeat(2, 24px);
+  row-gap: 4px;
+}
+
+.ribbon-collapsible:not(.ribbon-compact)
+  .ribbon-group[data-ribbon-group][data-fit-rows='1']:is([data-fit='rows'], [data-fit='icons'])
+  > .ribbon-group-items {
+  grid-template-rows: 24px;
+  row-gap: 4px;
+}
+
+.ribbon-collapsible:not(.ribbon-compact)
+  .ribbon-group[data-fit-rows]:is([data-fit='rows'], [data-fit='icons'])
+  > .ribbon-group-items
+  > :not([data-fit-row]) {
+  grid-row: 1 / -1;
+}
+
+.ribbon-collapsible:not(.ribbon-compact)
+  .ribbon-group[data-fit-rows]:is([data-fit='rows'], [data-fit='icons'])
+  > .ribbon-group-items
+  :is(.rb-big[data-fit-row], [data-fit-row] > .rb-big) {
+  position: relative;
+  top: 0;
+  flex-direction: row;
+  justify-content: flex-start;
+  gap: 5px;
+  width: 100%;
+  height: 20px;
+  min-width: 0;
+  padding: 0 5px;
+  border-radius: 5px;
+}
+
+.ribbon-collapsible:not(.ribbon-compact)
+  .ribbon-group[data-fit-rows]:is([data-fit='rows'], [data-fit='icons'])
+  > .ribbon-group-items
+  :is(.rb-big[data-fit-row], [data-fit-row] > .rb-big):hover:not(:disabled) {
+  background: var(--toolbar-hover);
+}
+
+.ribbon-collapsible:not(.ribbon-compact)
+  .ribbon-group[data-fit-rows]:is([data-fit='rows'], [data-fit='icons'])
+  > .ribbon-group-items
+  :is(.rb-big[data-fit-row], [data-fit-row] > .rb-big).active:not(:hover) {
+  background: var(--toolbar-pressed);
+}
+
+/* glyph, name, ⌄: the plate steps aside so the three share one line */
+.ribbon-collapsible:not(.ribbon-compact)
+  .ribbon-group[data-fit-rows]:is([data-fit='rows'], [data-fit='icons'])
+  > .ribbon-group-items
+  :is(.rb-big[data-fit-row], [data-fit-row] > .rb-big)
+  > .rb-big-icon {
+  display: contents;
+}
+
+.ribbon-collapsible:not(.ribbon-compact)
+  .ribbon-group[data-fit-rows]:is([data-fit='rows'], [data-fit='icons'])
+  > .ribbon-group-items
+  :is(.rb-big[data-fit-row], [data-fit-row] > .rb-big)
+  > span:not(.rb-big-icon) {
+  order: 1;
+  min-width: 0;
+  max-width: none;
+  min-height: 0;
+  font-size: 12px;
+  line-height: 16px;
+  text-align: start;
+  white-space: nowrap;
+}
+
+.ribbon-collapsible:not(.ribbon-compact)
+  .ribbon-group[data-fit-rows]:is([data-fit='rows'], [data-fit='icons'])
+  > .ribbon-group-items
+  :is(.rb-big[data-fit-row], [data-fit-row] > .rb-big)
+  :is(.rb-caret, .rb-caret-svg) {
+  order: 2;
+  margin: 0;
+}
+
+/* 16px glyphs on the same 1px line (the size is inline, hence !important) */
+.ribbon-collapsible:not(.ribbon-compact)
+  .ribbon-group[data-fit-rows]:is([data-fit='rows'], [data-fit='icons'])
+  > .ribbon-group-items
+  [data-fit-row]
+  .rb-big-icon
+  :is(.fl-icon, .wd-icon) {
+  width: 16px !important;
+  height: 16px !important;
+}
+
+.ribbon-collapsible:not(.ribbon-compact)
+  .ribbon-group[data-fit-rows]:is([data-fit='rows'], [data-fit='icons'])
+  > .ribbon-group-items
+  [data-fit-row]
+  .rb-big-icon
+  .wd-icon[data-fl-size='32'] {
+  stroke-width: 2 !important;
+}
+
+.ribbon-collapsible:not(.ribbon-compact)
+  .ribbon-group[data-fit-rows]:is([data-fit='rows'], [data-fit='icons'])
+  > .ribbon-group-items
+  [data-fit-row]
+  .rb-big-icon
+  .wd-icon[data-fl-size='16'] {
+  stroke-width: 1 !important;
+}
+
+/* ---- icons: the name stays in the accessibility tree and the tooltip ---- */
+.ribbon-collapsible:not(.ribbon-compact)
+  .ribbon-group[data-ribbon-group][data-fit='icons']
+  > .ribbon-group-items
+  :is(.rb-big[data-fit-row], [data-fit-row] > .rb-big)
+  > span:not(.rb-big-icon),
+.ribbon-collapsible:not(.ribbon-compact)
+  .ribbon-group[data-ribbon-group][data-fit='icons']
+  > .ribbon-group-items
+  .rb-small:not(.rb-drop *)
+  > span {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+/* a group too wide for either side of its button stands at the window's edge */
+@position-try --ribbon-group-edge {
+  right: 8px;
+  left: auto;
+}
+
+/* ---- fold: one button that drops the group down at full size ---- */
+.ribbon-group[data-ribbon-group][data-fit='fold'] > .rb-group-fold {
+  display: flex;
+}
+
+.ribbon-group[data-ribbon-group][data-fit='fold'] > .ribbon-group-items {
+  display: none;
+}
+
+.ribbon-group[data-ribbon-group][data-fit='fold'][data-group-open] > .rb-group-fold > .rb-big-icon {
+  background: var(--toolbar-pressed);
+}
+
+.ribbon-group[data-ribbon-group][data-fit='fold'][data-group-open] > .ribbon-group-items {
+  position: fixed;
+  position-anchor: --ribbon-group;
+  top: calc(anchor(bottom) + 4px);
+  left: anchor(left);
+  position-try-fallbacks: flip-inline, --ribbon-group-edge;
+  max-width: calc(100vw - 16px);
+  overflow-x: auto;
+  scrollbar-width: none;
+  /* under the drop-downs its own controls open */
+  z-index: 59;
+  display: flex;
+  height: 80px;
+  padding: 5px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-12);
+  background: var(--surface);
+  box-shadow: var(--shadow-menu);
+}
+
+.rb-group-glyph {
+  display: flex;
+}
+
+.rb-group-caret {
+  flex: none;
+  margin-inline-start: 4px;
+  fill: none;
+  stroke: var(--text-secondary);
+  stroke-width: 3.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* the copied glyph stands at the big-button size, whatever grid it is drawn on */
+.rb-group-glyph :is(.fl-icon, .wd-icon) {
+  width: 32px !important;
+  height: 32px !important;
+}
+
+.rb-group-glyph .wd-icon[data-fl-size='16'] {
+  stroke-width: 0.5 !important;
+}
+
+/* on the same plate, and so the same caption line, as the big buttons beside it */
+.ribbon-collapsible .ribbon-group[data-ribbon-group] > .rb-group-fold > .rb-big-icon {
+  flex: none;
+  min-height: 32px;
+  padding-top: 0;
+  padding-bottom: 0;
+}
+
+.ribbon-collapsible .rb-group-glyph[data-ai] > svg {
+  color: var(--color-brand-secondary);
+}
+
+/* a glyph that took its size from the button it was copied from (the AI ones) */
+.ribbon-collapsible .rb-group-glyph > svg:not(.fl-icon, .wd-icon) {
+  width: 28px;
+  height: 28px;
+}

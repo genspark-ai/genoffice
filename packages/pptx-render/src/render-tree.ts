@@ -124,10 +124,27 @@ export interface RenderStroke {
 }
 
 /** Outer shadow converted to px. */
-/** Glow (approximated in Konva as a shadow without offset) */
+/**
+ * The gaussian PowerPoint blurs an outer shadow with, for the file's blur radius: a 25 pt
+ * blur is half strength at the edge and a fifth 13 px out at 128 dpi, a 10 pt one a
+ * quarter 4 px out.
+ */
+export function shadowSigma(blurPx: number): number {
+  return blurPx * 0.36
+}
+
+/** Glow: `blurPx` is the file's radius */
 export interface RenderGlow {
   color: string
   blurPx: number
+}
+
+/**
+ * How PowerPoint spreads a glow of radius r: the shape grown by half of it, the edge
+ * blurred over the rest (full strength to 0.2 r, half at 0.5 r, gone by 0.9 r).
+ */
+export function glowSpread(radiusPx: number): { growPx: number; sigmaPx: number } {
+  return { growPx: radiusPx * 0.5, sigmaPx: radiusPx * 0.18 }
 }
 
 /** Reflection: flipped fading copy drawn below the node. */

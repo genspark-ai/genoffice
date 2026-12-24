@@ -145,15 +145,32 @@ function undoRedoService(runtime: UniverRuntime): UndoRedoServiceInternals {
   return runtime.univer.__getInjector().get<UndoRedoServiceInternals>(IUndoRedoService)
 }
 
-export function undoStackDepth(runtime: UniverRuntime | null): number {
-  if (!runtime) return 0
+export interface UndoRedoStacks {
+  readonly undo: readonly object[]
+  readonly redo: readonly object[]
+}
+
+/// The active workbook's two stacks as they stand, oldest entry first.
+export function undoRedoStacks(runtime: UniverRuntime | null): UndoRedoStacks {
+  if (!runtime) return { undo: [], redo: [] }
   try {
     const unitId = runtime.univerAPI.getActiveWorkbook()?.getId()
-    if (!unitId) return 0
-    return undoRedoService(runtime)._undoStacks?.get(unitId)?.length ?? 0
+    if (!unitId) return { undo: [], redo: [] }
+    const service = undoRedoService(runtime)
+    return {
+      undo: [...(service._undoStacks?.get(unitId) ?? [])],
+      redo: [...(service._redoStacks?.get(unitId) ?? [])],
+    }
   } catch {
-    return 0
+    return { undo: [], redo: [] }
   }
+}
+
+/// A carried entry is a rewritten copy: holders of the old object follow it here.
+const carriedTo = new WeakMap<object, object>()
+
+export function carriedUndoItem(item: object): object | undefined {
+  return carriedTo.get(item)
 }
 
 /// Snapshot the active unit's undo stack, rewritten against the saved file's
@@ -170,8 +187,11 @@ export function captureUndoCarry(runtime: UniverRuntime | null, newSha: string):
     const redoable = carriableSuffix(service._redoStacks?.get(oldUnitId) ?? [])
     if (undoable.length === 0 && redoable.length === 0) return null
     const styles = (workbook.getSnapshot().styles ?? {}) as Record<string, unknown>
-    const rewrite = (item: CarriedUndoItem): unknown =>
-      rewriteCarriedValue(item, oldUnitId, newUnitId, styles)
+    const rewrite = (item: CarriedUndoItem): unknown => {
+      const carried = rewriteCarriedValue(item, oldUnitId, newUnitId, styles)
+      carriedTo.set(item, carried as object)
+      return carried
+    }
     return {
       unitId: newUnitId,
       items: undoable.map(rewrite),

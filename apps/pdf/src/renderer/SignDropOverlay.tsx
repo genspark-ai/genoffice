@@ -2,11 +2,15 @@ import { useState } from 'react'
 import type { ReactElement } from 'react'
 import { cssRgb } from './DrawLayer'
 import type { SignatureData } from './SignatureDialog'
+import { sealWidthPt } from './seal'
 
 /** Scale factor applied when placing a signature: 1/3 of the displayed page width,
-    capped at 1/6 of its height so tall images stay signature-sized */
+    capped at 1/6 of its height so tall images stay signature-sized. A seal lands at
+    the width it was given, shrunk only when the page is smaller than that. */
 export const signPlaceK = (sig: SignatureData, dispW: number, dispH: number): number =>
-  Math.min(dispW / 3 / sig.width, dispH / 6 / sig.height)
+  sig.kind === 'image' && sig.sealWidthMm !== undefined
+    ? Math.min(sealWidthPt(sig.sealWidthMm) / sig.width, dispW / sig.width, dispH / sig.height)
+    : Math.min(dispW / 3 / sig.width, dispH / 6 / sig.height)
 
 /** Inserted images land at up to half the page, never above natural size
     (0.75 ≈ px→pt, so a screen-resolution image keeps its printed size) */
@@ -25,6 +29,7 @@ export function SignDropOverlay({
   title,
   onPlace,
   placeK = signPlaceK,
+  strip,
 }: {
   sig: SignatureData
   /** Displayed page size at scale=1 (view coords) */
@@ -36,10 +41,13 @@ export function SignDropOverlay({
   onPlace: (vx: number, vy: number) => void
   /** Landing-size rule; defaults to signature sizing (image insert passes its own) */
   placeK?: (sig: SignatureData, dispW: number, dispH: number) => number
+  /** Cross-page seal: the pixel columns [x, width] of the picture this page carries at
+      its right edge, or null for a page outside the range (it only sets the height) */
+  strip?: [number, number] | null
 }): ReactElement {
   const [pt, setPt] = useState<[number, number] | null>(null)
   const k = placeK(sig, dispW, dispH) * scale
-  const w = sig.width * k
+  const w = (strip ? strip[1] : sig.width) * k
   const h = sig.height * k
   return (
     <div
@@ -55,18 +63,30 @@ export function SignDropOverlay({
         onPlace((e.clientX - box.left) / scale, (e.clientY - box.top) / scale)
       }}
     >
-      {pt && (
+      {pt && strip !== null && (
         <div
           className="pdf-sign-ghost"
           style={{
-            left: Math.min(Math.max(pt[0] - w / 2, 0), Math.max(dispW * scale - w, 0)),
+            overflow: 'hidden',
+            left: strip
+              ? dispW * scale - w
+              : Math.min(Math.max(pt[0] - w / 2, 0), Math.max(dispW * scale - w, 0)),
             top: Math.min(Math.max(pt[1] - h / 2, 0), Math.max(dispH * scale - h, 0)),
             width: w,
             height: h,
           }}
         >
           {sig.kind === 'image' ? (
-            <img src={`data:image/png;base64,${sig.image}`} alt="" draggable={false} />
+            <img
+              src={`data:image/png;base64,${sig.image}`}
+              alt=""
+              draggable={false}
+              style={
+                strip
+                  ? { width: sig.width * k, maxWidth: 'none', marginLeft: -strip[0] * k }
+                  : undefined
+              }
+            />
           ) : (
             <svg viewBox={`0 0 ${sig.width} ${sig.height}`} preserveAspectRatio="none">
               {sig.paths.map((p, i) => {

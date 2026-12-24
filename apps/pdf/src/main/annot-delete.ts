@@ -15,12 +15,13 @@ const SUBTYPE_CODE: Record<AnnotDeleteInput['subtype'], number> = {
   polygon: 7,
   caret: 14,
   ink: 15,
+  stamp: 13,
 }
 
 /** Match tolerance for the rect fallback (float32 round-trips only; rects travel unchanged) */
 const RECT_TOL = 2
 
-function annotRect(m: Pdfium, annot: number): [number, number, number, number] | null {
+export function annotRect(m: Pdfium, annot: number): [number, number, number, number] | null {
   // FS_RECTF: four float32 {left, top, right, bottom}
   const ptr = m._malloc(16)
   try {
@@ -168,6 +169,23 @@ export function applyAnnotDeletes(
       return removed > 0 ? saveDoc(m, doc) : bytes
     })
   })
+}
+
+/** The annotation `d` names, open: the caller closes it. 0 when the page has none. */
+export function openMatchingAnnot(m: Pdfium, page: number, d: AnnotDeleteInput): number {
+  const byNumber = m._EPDFPage_GetAnnotByObjectNumber(page, d.objNum)
+  if (byNumber) {
+    if (annotMatches(m, byNumber, d)) return byNumber
+    m._FPDFPage_CloseAnnot(byNumber)
+  }
+  const count = m._FPDFPage_GetAnnotCount(page)
+  for (let i = 0; i < count; i++) {
+    const annot = m._FPDFPage_GetAnnot(page, i)
+    if (!annot) continue
+    if (annotMatches(m, annot, d)) return annot
+    m._FPDFPage_CloseAnnot(annot)
+  }
+  return 0
 }
 
 /** Remove annotations on an already-loaded page for the live preview. The preview may

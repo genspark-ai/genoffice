@@ -6,7 +6,7 @@ import { Decoration, DecorationSet, type EditorView } from '@tiptap/pm/view'
 import type { Node as ProseMirrorNode } from '@tiptap/pm/model'
 import { isInTable } from '@tiptap/pm/tables'
 import { t } from '../i18n/locale'
-import { type TabStop } from '@genoffice/docx-engine'
+import { type StyleInfo, type TabStop } from '@genoffice/docx-engine'
 
 /**
  * Custom schema mirroring the docx-engine Block model 1:1.
@@ -16,6 +16,13 @@ import { type TabStop } from '@genoffice/docx-engine'
 
 import { SearchHighlight, type ListNumberingStorage } from './extensions'
 import { revisionDisplayState, runFillDecls } from './marks'
+import { parseReflectionAttr } from './text-effects'
+import {
+  noteReflection,
+  paragraphReflection,
+  reflectionAttr,
+  type RunReflection,
+} from './text-reflection'
 import type { RevisionDisplayMode } from './revision-view'
 import {
   affectsBorderGroup,
@@ -28,7 +35,12 @@ import { rangeSlot } from '../dom-range'
 import { PHASED_CONTENT_SETTLED_EVENT, isPhasedContentPending } from '../phased-content'
 import { DOC_CSS_COMMITTED_EVENT, WRAP_WIDTHS_COMMITTED_EVENT } from './cjk-punct-shrink'
 import { appendsAtEnd, touchedTopLevelBlocks } from './touched-blocks'
-import { SettledParagraphCache, noteFloatTransaction, structureGeneration } from './settled-measure'
+import {
+  SettledParagraphCache,
+  noteFloatTransaction,
+  noteLateRewrap,
+  structureGeneration,
+} from './settled-measure'
 import { blockDecorationPlugin } from './local-edit'
 import { pageGapPositions } from './pagination-gaps'
 
@@ -453,6 +465,16 @@ export function resolveTabTarget(input: TabTargetInput): TabTarget {
  */
 /** nodes are immutable, so the has-tab verdict per textblock never goes stale */
 const paraHasTabCache = new WeakMap<ProseMirrorNode, boolean>()
+function paraHasTab(node: ProseMirrorNode): boolean {
+  let hasTab = paraHasTabCache.get(node)
+  if (hasTab === undefined) {
+    hasTab = node.textContent.includes('\t')
+    paraHasTabCache.set(node, hasTab)
+  }
+  return hasTab
+}
+// tabs are laid out once the tail has settled
+noteLateRewrap(paraHasTab)
 
 let spaceMeasureCtx: CanvasRenderingContext2D | null | undefined
 /** width of a space glyph in the paragraph's computed font (px, layout space) */
@@ -787,12 +809,7 @@ class TabLayoutView {
     const paras: Array<{ node: ProseMirrorNode; pos: number }> = []
     view.state.doc.descendants((node, pos) => {
       if (!node.isTextblock) return true
-      let hasTab = paraHasTabCache.get(node)
-      if (hasTab === undefined) {
-        hasTab = node.textContent.includes('\t')
-        paraHasTabCache.set(node, hasTab)
-      }
-      if (hasTab) paras.push({ node, pos })
+      if (paraHasTab(node)) paras.push({ node, pos })
       return false
     })
 
@@ -1369,9 +1386,11 @@ export const WsRunLineHeightExtension = Extension.create({
       new Plugin(
         textDecorationState(wsRunPluginKey, (node, pos, decos) => {
           if (!node.text || !/^[ \t]+$/.test(node.text)) return
-          // only runs with a font-size source can inflate the line
+          // only runs with a font-size source or a baseline shift can inflate the line
           const styled = node.marks.some(
-            (m) => m.type.name === 'docTextStyle' && (m.attrs.sizeHalfPoints || m.attrs.styleId),
+            (m) =>
+              m.type.name === 'docTextStyle' &&
+              (m.attrs.sizeHalfPoints || m.attrs.styleId || m.attrs.positionHalfPoints),
           )
           if (!styled) return
           // inline-rules: allow — formatting-mark display of a whitespace run
@@ -1438,6 +1457,92 @@ export const TrailingSpaceFillExtension = Extension.create({
           }
         }),
       ),
+    ]
+  },
+})
+
+// ---- text reflection ----
+
+export const reflectionKey = new PluginKey('textReflection')
+
+function runReflectionOf(node: ProseMirrorNode): RunReflection | null {
+  if (!node.isText) return node.type.name === 'hardBreak' ? null : 'off'
+  for (const mark of node.marks) {
+    const { textReflection, rawRPr, fxOwn, styleId } = mark.attrs
+    if (textReflection) {
+      const own = parseReflectionAttr(String(textReflection))
+      return own ? { own } : 'off'
+    }
+    // the run switches an inherited one off
+    if (typeof rawRPr === 'string' && rawRPr.includes('<w14:reflection')) return 'off'
+    if (typeof fxOwn === 'string' && fxOwn.includes('"reflection"')) return 'off'
+    if (styleId) return { style: String(styleId) }
+  }
+  return 'inherit'
+}
+
+const blockReflections = new WeakMap<
+  ProseMirrorNode,
+  { styles: object | undefined; found: { from: number; to: number; attr: string }[] }
+>()
+
+/** the paragraphs of one top-level block that are mirrored whole, at offsets from its start */
+function reflectedParagraphsOf(block: ProseMirrorNode, styles: Map<string, StyleInfo> | undefined) {
+  const cached = blockReflections.get(block)
+  if (cached && cached.styles === styles) return cached.found
+  const found: { from: number; to: number; attr: string }[] = []
+  const paragraph = (para: ProseMirrorNode, at: number) => {
+    const runs: RunReflection[] = []
+    para.forEach((child) => {
+      const run = runReflectionOf(child)
+      if (run) runs.push(run)
+    })
+    const reflection = paragraphReflection(runs, para.attrs.styleId as string | null, styles)
+    if (reflection)
+      found.push({ from: at, to: at + para.nodeSize, attr: reflectionAttr(reflection) })
+  }
+  if (block.isTextblock) paragraph(block, 0)
+  else
+    block.descendants((node, pos) => {
+      if (!node.isTextblock) return true
+      paragraph(node, pos + 1)
+      return false
+    })
+  blockReflections.set(block, { styles, found })
+  return found
+}
+
+/**
+ * Marks the paragraphs whose every run carries the same w14:reflection (its own, its
+ * character style's or the paragraph style's); syncReflections lays the mirror image on
+ * them after layout. Nothing is added to the text, so it breaks and orders as it would
+ * without the effect.
+ */
+export const ReflectionExtension = Extension.create({
+  name: 'textReflection',
+  addProseMirrorPlugins() {
+    const editor = this.editor
+    let last: { doc: ProseMirrorNode; styles: object | undefined; set: DecorationSet } | null = null
+    return [
+      new Plugin({
+        key: reflectionKey,
+        props: {
+          decorations(state) {
+            const styles = (editor.storage.listNumbering as ListNumberingStorage | undefined)
+              ?.styles
+            if (last && last.doc === state.doc && last.styles === styles) return last.set
+            const decos: Decoration[] = []
+            state.doc.forEach((block, pos) => {
+              for (const p of reflectedParagraphsOf(block, styles))
+                decos.push(Decoration.node(pos + p.from, pos + p.to, { 'data-refl': p.attr }))
+            })
+            if (decos.length) noteReflection()
+            const set = decos.length ? DecorationSet.create(state.doc, decos) : DecorationSet.empty
+            last = { doc: state.doc, styles, set }
+            return set
+          },
+        },
+      }),
     ]
   },
 })

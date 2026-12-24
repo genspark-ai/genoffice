@@ -85,6 +85,14 @@ import {
 import { outlineSummarySettings, setOutlineSummary } from './outline-actions'
 import { handleVisualCommand, type VisualArrangeContext } from './visual-arrange-actions'
 import { dedupeRows } from './dedupe'
+import { workbookCellCounts } from './load-budget'
+import {
+  fullLoadGate,
+  largestRangeCells,
+  rangeHasStreamedFormulas,
+  reorderGate,
+  type ReorderGateVerdict,
+} from './reorder-gate'
 import { runStreamedErrorCheck } from './error-checking'
 import {
   hyperlinkEditAt,
@@ -183,6 +191,10 @@ export interface RibbonCommandContext {
     readonly series: readonly ChartSeriesVisualState[]
   } | null
   setMessage: (message: string) => void
+  /// Shows why an action that needs the complete data was refused: the
+  /// Load-all offer, the in-progress notice, or `tooLarge` when the workbook
+  /// is over the load budget.
+  reportFullLoadGate: (verdict: Exclude<ReorderGateVerdict, 'allow'>, tooLarge: string) => void
   setChartDialog: (dialog: { kind: ChartDialogKind; editKey: string }) => void
   setSymbolDialogOpen: (open: boolean) => void
   openCellsDialog: (mode: CellsMode) => void
@@ -1052,7 +1064,15 @@ export function handleRibbonCommand(ctx: RibbonCommandContext, command: string):
       // Replacing over a partially streamed workbook would silently skip
       // unloaded regions; fully-loaded ones are safe.
       if (ctx.lazyWorkbookRef.current && !ctx.lazyWorkbookRef.current.flags.preloadComplete) {
-        ctx.setMessage(t('appReplaceNeedsFullLoad'))
+        const lazy = ctx.lazyWorkbookRef.current
+        ctx.reportFullLoadGate(
+          fullLoadGate({
+            formulaMode: lazy.formulaMode,
+            preloadRunning: lazy.flags.preloadRunning,
+            cellCounts: workbookCellCounts(lazy.file.sheets),
+          }),
+          t('appReplaceNeedsFullLoad'),
+        )
         return
       }
       void runtime.univerAPI.executeCommand('ui.operation.open-replace-dialog')
@@ -2079,15 +2099,33 @@ export function handleRibbonCommand(ctx: RibbonCommandContext, command: string):
         if (!worksheet) return
         const state = ctx.lazyWorkbookRef.current
         const sheetId = worksheet.getSheetId()
-        // Same data-dependency gate as sorting: partially streamed rows
-        // would dedupe against data the user never saw.
-        if (
-          state &&
-          !state.editJournal.sheets.added.has(sheetId) &&
-          (!state.formulaMode || !state.flags.preloadComplete)
-        ) {
-          ctx.setMessage(t('appDedupeNeedsFullLoad'))
-          return
+        const startRow = range.getRow()
+        const startColumn = range.getColumn()
+        const width = range.getWidth()
+        if (state) {
+          const bounds = [
+            {
+              startRow,
+              endRow: startRow + range.getHeight() - 1,
+              startColumn,
+              endColumn: startColumn + width - 1,
+            },
+          ]
+          // Same gate as sorting: rows are compared and moved, so every cell
+          // must be resident and none may be a formula the engine does not hold.
+          const verdict = reorderGate({
+            formulaMode: state.formulaMode,
+            preloadComplete: state.flags.preloadComplete,
+            preloadRunning: state.flags.preloadRunning,
+            isAddedSheet: state.editJournal.sheets.added.has(sheetId),
+            cellCounts: workbookCellCounts(state.file.sheets),
+            rangeCells: largestRangeCells(bounds),
+            rangeHasStreamedFormulas: () => rangeHasStreamedFormulas(state, sheetId, bounds),
+          })
+          if (verdict !== 'allow') {
+            ctx.reportFullLoadGate(verdict, t('appDedupeNeedsFullLoad'))
+            return
+          }
         }
         if (range.getHeight() < 2) {
           ctx.setMessage(t('appDedupeSelectRows'))
@@ -2100,20 +2138,19 @@ export function handleRibbonCommand(ctx: RibbonCommandContext, command: string):
           return
         }
         while (rows.length < values.length) {
-          rows.push(Array.from({ length: range.getWidth() }, () => null))
+          rows.push(Array.from({ length: width }, () => null))
         }
-        const startRow = range.getRow()
-        const startColumn = range.getColumn()
-        // Only rewrite rows that actually change, so formulas in rows that
-        // stay put survive; moved rows land as their computed values.
-        for (const [offset, row] of rows.entries()) {
-          const current = values[offset]
-          if (current && row.every((value, index) => value === current[index])) continue
+        // Rows above the first removed one stay put, so their formulas
+        // survive; everything below moves and lands as computed values.
+        const firstChanged = rows.findIndex((row, offset) =>
+          row.some((value, index) => value !== values[offset]?.[index]),
+        )
+        if (firstChanged >= 0) {
           worksheet
-            .getRange(startRow + offset, startColumn, 1, range.getWidth())
+            .getRange(startRow + firstChanged, startColumn, rows.length - firstChanged, width)
             // null clears the cell (the facade type omits it, the runtime
             // treats it as a full delete — same as Clear All).
-            .setValues([[...row]] as unknown as ICellData[][])
+            .setValues(rows.slice(firstChanged) as unknown as ICellData[][])
         }
         ctx.setMessage(t('appDuplicatesRemoved', { count: removed }))
         return

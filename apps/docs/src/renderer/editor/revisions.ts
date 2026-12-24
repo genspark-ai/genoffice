@@ -154,6 +154,7 @@ export const PARAGRAPH_FORMAT_FIELDS = [
   'tabStops',
   'dropCap',
   'bidi',
+  'bidiOff',
 ] as const
 const PARAGRAPH_STRUCTURE_FIELDS = ['styleId', 'level', 'kind', 'numId', 'ilvl'] as const
 /** recorded and restored with a paragraph-format change, but not what starts one while typing */
@@ -176,6 +177,15 @@ export interface ParagraphSnapshot {
   ilvl: unknown
 }
 
+/**
+ * Whether recorded paragraph properties say left-to-right themselves. The
+ * editor's records say it as bidiOff; one read from a file has no such key and
+ * holds bidi false only for a w:bidi that is switched off.
+ */
+export function recordedBidiOff(format: Record<string, unknown>): boolean {
+  return 'bidiOff' in format ? format.bidiOff === true : format.bidi === false
+}
+
 /** what a paragraph-format change records of a paragraph, from its node type and attrs */
 export function paragraphSnapshotOf(
   type: string,
@@ -184,6 +194,7 @@ export function paragraphSnapshotOf(
   const format: Record<string, unknown> = {}
   for (const field of [...PARAGRAPH_FORMAT_FIELDS, ...PARAGRAPH_FLOW_FIELDS])
     format[field] = attrs[field] ?? null
+  format.bidiOff = recordedBidiOff(attrs)
   return {
     type,
     format,
@@ -822,6 +833,7 @@ export function applyRevisions(
           ) as Record<string, unknown>
           const restore: Record<string, unknown> = {}
           for (const field of PARAGRAPH_FORMAT_FIELDS) restore[field] = oldFormat[field] ?? null
+          restore.bidiOff = recordedBidiOff(oldFormat)
           // a record read from a file lists every property the paragraph had; an older snapshot may not
           const fromFile = oldFormat === old
           for (const field of PARAGRAPH_FLOW_FIELDS)

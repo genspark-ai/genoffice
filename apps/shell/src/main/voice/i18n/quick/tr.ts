@@ -1,0 +1,26 @@
+import type { QuickWords } from './words'
+
+export default {
+  next: ['sonraki sayfa', 'sonraki slayt', 'sonraki sayfaya geç'],
+  previous: ['önceki sayfa', 'önceki slayt', 'önceki sayfaya dön'],
+  down: ['aşağı kaydır', 'aşağı in'],
+  up: ['yukarı kaydır', 'yukarı çık'],
+  start: ['ilk sayfa', 'ilk slayt', 'başa dön', 'en üste git'],
+  end: ['son sayfa', 'son slayt', 'sona git', 'en alta git'],
+  zoomIn: ['sayfayı büyüt', 'sayfayı yakınlaştır'],
+  zoomOut: ['sayfayı küçült', 'sayfayı uzaklaştır'],
+  zoomFit: ['genişliğe sığdır', 'sayfa genişliğine sığdır'],
+  undo: ['geri al', 'bunu geri al'],
+  redo: ['yinele', 'yeniden yap'],
+  home: ['ana sayfaya dön', 'ana sayfaya git', 'ana ekrana dön'],
+  again: ['bir daha', 'bir kez daha', 'tekrar'],
+  save: ['kaydet', 'dosyayı kaydet'],
+  copy: ['kopyala'],
+  paste: ['yapıştır'],
+  selectAll: ['tümünü seç', 'hepsini seç'],
+  newTab: ['yeni sekme', 'yeni sekme aç'],
+  reload: ['yenile', 'sayfayı yenile'],
+  page: ['sayfa {n}', 'slayt {n}', '{n}. sayfa', '{n}. sayfaya git', '{n}. slayta git'],
+  before: ['lütfen'],
+  after: ['lütfen'],
+} satisfies QuickWords

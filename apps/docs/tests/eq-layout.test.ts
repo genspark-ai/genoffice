@@ -241,4 +241,31 @@ describe('enclosed and combined characters', () => {
     expect(node?.attrs).toMatchObject({ kind: 'enclose', a: '○', b: 'B' })
     expect(String(node?.attrs?.xml)).toContain('w:instrText')
   })
+
+  it('shows an answer blank written as an overstrike of one item as its text, and saves it back', async () => {
+    const field =
+      '<w:r><w:fldChar w:fldCharType="begin"/></w:r>' +
+      '<w:r><w:instrText xml:space="preserve">EQ \\O(________,)</w:instrText></w:r>' +
+      '<w:r><w:fldChar w:fldCharType="end"/></w:r>'
+    const parsed = await parseDocx(
+      await buildDocx({ bodyXml: `<w:p><w:r><w:t>is </w:t></w:r>${field}</w:p>` }),
+    )
+    const doc = blocksToPmDoc(parsed.blocks) as PmNode
+    expect(doc.content?.[0]?.type).toBe('docParagraph')
+    const node = doc.content?.[0]?.content?.[1]
+    expect(node?.attrs).toMatchObject({ kind: 'single', b: '________' })
+    expect(eqLayoutText(node!.attrs!)).toBe('________')
+
+    editor.commands.setContent(doc)
+    const el = editor.view.dom.querySelector('.doc-eq-single')
+    expect(el?.textContent).toBe('________')
+    expect(eqLayoutTargetOf(editor.state, 'combine')?.existing ?? null).toBeNull()
+
+    const plan = pmDocToSavePlan(editor.getJSON() as PmNode, [])
+    const first = plan.saveBlocks[0]
+    const runs = first.kind === 'generated' ? (first.block.runs ?? []) : []
+    const blank = runs.find((r) => r.eqLayout)
+    expect(blank).toMatchObject({ text: '________', eqLayout: { kind: 'single', b: '________' } })
+    expect(blank!.eqLayout!.xml).toContain('EQ \\O(________,)')
+  })
 })

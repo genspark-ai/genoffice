@@ -324,6 +324,7 @@ import {
   markdownSaveToPath,
   requestMarkdownSave,
   sendMarkdownExportRequest,
+  sendMarkdownNameWithAiRequest,
   sendMarkdownPrintRequest,
   setMarkdownDocxExportedHook,
   setMarkdownFileSavedHook,
@@ -338,6 +339,7 @@ import {
   registerPrivilegedSchemes,
   requestHtmlSave,
   sendHtmlExportRequest,
+  sendHtmlNameWithAiRequest,
   sendHtmlPrintRequest,
   setHtmlDocxExportPrepareHook,
   setHtmlDocxExportedHook,
@@ -5838,7 +5840,7 @@ function registerHomeIpc(): void {
         { name: tm('filterPdf'), extensions: [...OPENABLE_FAMILIES.pdf] },
         { name: tm('filterMarkdown'), extensions: [...OPENABLE_FAMILIES.md] },
         { name: tm('filterHtml'), extensions: [...OPENABLE_FAMILIES.html] },
-        { name: tm('filterWhiteboard'), extensions: ['whiteboard'] },
+        { name: tm('filterWhiteboard'), extensions: ['board', 'whiteboard'] },
         { name: tm('filterVisio'), extensions: [...VISIO_EXTENSIONS] },
       ],
       properties: ['openFile', 'multiSelections'],
@@ -7202,6 +7204,13 @@ function buildMarkdownMenu(): void {
             if (tab) void requestMarkdownSave(tab.webContents, 'saveAs')
           },
         },
+        {
+          label: labels.nameWithAi,
+          click: () => {
+            const tab = activeMarkdownTarget()
+            if (tab) sendMarkdownNameWithAiRequest(tab.webContents)
+          },
+        },
         { type: 'separator' },
         {
           label: tm('menuExportDocx'),
@@ -7307,6 +7316,13 @@ function buildHtmlMenu(): void {
           click: () => {
             const tab = activeHtmlTarget()
             if (tab) void requestHtmlSave(tab.webContents, 'saveAs')
+          },
+        },
+        {
+          label: labels.nameWithAi,
+          click: () => {
+            const tab = activeHtmlTarget()
+            if (tab) sendHtmlNameWithAiRequest(tab.webContents)
           },
         },
         { type: 'separator' },
@@ -8365,6 +8381,11 @@ app.whenReady().then(async () => {
       return tab && tab.kind !== 'home' && tab.kind !== 'help' ? tab : null
     },
     showTab: (id) => tabManager?.activateTab(id),
+    showHome: () => tabManager?.openHomeTab(),
+    closeTabs: async (ids) => {
+      if (tabManager) await closeTabsInOrder(tabManager, ids)
+    },
+    reopenClosed: () => recentlyClosed.reopenNext(openDocumentPath, existsSync),
     showWindow: () => {
       if (!shellWindow || shellWindow.isDestroyed()) return
       if (shellWindow.isMinimized()) shellWindow.restore()
@@ -8397,6 +8418,16 @@ app.whenReady().then(async () => {
     currentUpdateChannel(),
     autoUpdateCheckEnabled,
     silentInstallUpdateEnabled,
+    {
+      read: () => {
+        const saved = readAppSettings(APP_SETTINGS_PATH()).dismissedUpdate as
+          { version?: unknown; at?: unknown } | undefined
+        return typeof saved?.version === 'string' && typeof saved.at === 'number'
+          ? { version: saved.version, at: saved.at }
+          : null
+      },
+      write: (dismissedUpdate) => writeAppSettings(APP_SETTINGS_PATH(), { dismissedUpdate }),
+    },
   )
   // resource watchdog: a renderer that stays hot for minutes gets diagnostics
   // recorded and the user an offer to close the document (headless exports

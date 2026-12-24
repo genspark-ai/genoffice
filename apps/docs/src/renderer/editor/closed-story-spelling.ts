@@ -1,5 +1,5 @@
 import type { Node as PmNode } from '@tiptap/pm/model'
-import { SPELL_HIGHLIGHT, spellVerdict } from './spell-marks'
+import { learnVerdicts, SPELL_HIGHLIGHT, spellVerdict } from './spell-marks'
 import { keptIgnoredOnce, wordSetAside } from './spell-menu'
 import { spellWords, type SpellWord } from './spell-walk'
 import {
@@ -75,7 +75,9 @@ export function closedStorySpelling(host: {
     const had = byKey.get(key ?? '')
     if (had?.epoch === epoch) return had.targets
     work.checks++
-    const words = spellWords(doc).filter(
+    const all = spellWords(doc)
+    learnVerdicts(all.map((w) => w.word))
+    const words = all.filter(
       (w) =>
         spellVerdict(w.word) &&
         !wordSetAside(w.word) &&

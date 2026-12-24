@@ -1,6 +1,7 @@
 import { useState, type ReactElement } from 'react'
 import { useI18n } from './i18n/locale'
 import type { ExternalLinkRow } from '../shared/desktop-api'
+import { PanelGlyph } from './panel-glyphs'
 
 /// Excel's Edit Links as a panel: the workbook's `[n]` links with their
 /// stored source path, the resolved local path, and the source's sheet names.
@@ -43,8 +44,13 @@ export function ExternalLinksPanel({
         <button className="watch-add" disabled={busy} onClick={onUpdate}>
           {t('appLinksUpdate')}
         </button>
-        <button className="watch-close" data-tip={t('appClose')} onClick={onClose}>
-          ✕
+        <button
+          className="watch-close"
+          data-tip={t('appClose')}
+          aria-label={t('appClose')}
+          onClick={onClose}
+        >
+          <PanelGlyph name="close" />
         </button>
       </header>
       {links.length === 0 ? (
@@ -83,19 +89,21 @@ export function ExternalLinksPanel({
                     <button
                       className="watch-remove"
                       data-tip={t('appLinksLocate')}
+                      aria-label={t('appLinksLocate')}
                       onClick={() => onReveal(link.index)}
                     >
-                      📂
+                      <PanelGlyph name="folder" />
                     </button>
                   ) : null}
                   {link.source !== null ? (
                     <button
                       className="watch-remove"
                       data-tip={t('appLinksChangeSource')}
+                      aria-label={t('appLinksChangeSource')}
                       disabled={busy}
                       onClick={() => onChangeSource(link.index)}
                     >
-                      🔗
+                      <PanelGlyph name="link" />
                     </button>
                   ) : null}
                   {confirming === link.index ? (
@@ -113,10 +121,11 @@ export function ExternalLinksPanel({
                     <button
                       className="watch-remove"
                       data-tip={t('appLinksBreak')}
+                      aria-label={t('appLinksBreak')}
                       disabled={busy}
                       onClick={() => setConfirming(link.index)}
                     >
-                      ✂
+                      <PanelGlyph name="unlink" />
                     </button>
                   )}
                 </td>

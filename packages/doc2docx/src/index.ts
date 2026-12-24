@@ -50,6 +50,10 @@ import { parseFontEntries, type FontEntry } from './fonts'
 
 export { LEGACY_DOC_ERROR_CODES, LegacyDocError, isLegacyDocError } from './errors'
 export type { LegacyDocErrorCode } from './errors'
+export { decodeHtmlBytes, sniffDocContent } from './sniff'
+export type { DocContentKind } from './sniff'
+export { unpackMhtml } from './mhtml'
+export { convertRtfToDocx } from './rtf/convert'
 export {
   LEGACY_DOC_LIMITS,
   OLE2_HEADER_BYTES,

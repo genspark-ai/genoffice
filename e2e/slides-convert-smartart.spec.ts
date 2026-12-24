@@ -12,7 +12,7 @@ import { join, resolve } from 'node:path'
 import { createRequire } from 'node:module'
 import JSZip from 'jszip'
 import type { SlidesApi } from '../apps/slides/src/shared/ipc'
-import { holdEvaluations } from './helpers'
+import { holdEvaluations, revealInGroup } from './helpers'
 
 declare global {
   interface Window {
@@ -224,10 +224,8 @@ const LAYOUTS = [
 
 async function openGallery(page: Page): Promise<void> {
   await showTab(page, 'Home')
+  // Home ▸ Paragraph lays its controls out on the band: Convert to SmartArt is right there
   const convert = page.locator('.ribbon-body button[aria-label="Convert to SmartArt"]')
-  if (!(await convert.isVisible())) {
-    await page.locator('.ribbon-body button.rb-big', { hasText: /^Paragraph$/ }).click(pick)
-  }
   await expect(convert).toBeVisible(pick)
 }
 
@@ -243,9 +241,6 @@ test('Convert to SmartArt replaces the selected text box with the picked layout 
     const convert = page.locator('.ribbon-body button[aria-label="Convert to SmartArt"]')
     await expect(convert).toBeDisabled()
 
-    // the open panel covers the slide: its button closes it again
-    await page.locator('.ribbon-body button.rb-big', { hasText: /^Paragraph$/ }).click(pick)
-    await expect(convert).toBeHidden()
     await stage.click(beside)
     await page.keyboard.press('ControlOrMeta+a')
     await openGallery(page)
@@ -660,10 +655,9 @@ async function openDrawingControl(page: Page, label: string): Promise<void> {
   await showTab(page, 'Home')
   const control = page.locator(`.ribbon-body button[aria-label="${label}"]`).first()
   const folded = page
-    .locator('.ribbon-body [data-rbgroup="drawing"] button.rb-big')
+    .locator('.ribbon-body [data-ribbon-group="drawing"] button.rb-group-fold')
     .filter({ hasText: 'Drawing' })
-  await expect(control.or(folded).first()).toBeVisible(pick)
-  if (!(await control.isVisible())) await folded.click(pick)
+  await revealInGroup(control.first(), folded.first())
   await control.click(pick)
 }
 
@@ -934,7 +928,9 @@ test('Insert > SmartArt > Basic Process inserts a real diagram', async () => {
   const { app, page, dir, pptx } = await openDeck(LIST)
   try {
     await showTab(page, 'Insert')
-    const smartArt = page.locator('.ribbon-body button.rb-big', { hasText: /^SmartArt$/ })
+    const smartArt = page.locator('.ribbon-body button.rb-big:not(.rb-group-fold)', {
+      hasText: /^SmartArt$/,
+    })
     await smartArt.first().click(pick)
     await page.locator('.rb-menu-wide button', { hasText: /^Basic Process$/ }).click(pick)
     await expect.poll(async () => (await saved(page, pptx)).diagrams).toEqual(partNames(1))
@@ -954,7 +950,9 @@ test('Insert > SmartArt > Basic Pyramid inserts a real diagram of three levels',
   const { app, page, dir, pptx } = await openDeck(LIST)
   try {
     await showTab(page, 'Insert')
-    const smartArt = page.locator('.ribbon-body button.rb-big', { hasText: /^SmartArt$/ })
+    const smartArt = page.locator('.ribbon-body button.rb-big:not(.rb-group-fold)', {
+      hasText: /^SmartArt$/,
+    })
     await smartArt.first().click(pick)
     await page.locator('.rb-menu-wide button', { hasText: /^Basic Pyramid$/ }).click(pick)
     await expect.poll(async () => (await saved(page, pptx)).diagrams).toEqual(partNames(1))
@@ -978,7 +976,9 @@ test('Insert > SmartArt > Organization Chart inserts a real chart, its first box
   const { app, page, dir, pptx } = await openDeck(LIST)
   try {
     await showTab(page, 'Insert')
-    const smartArt = page.locator('.ribbon-body button.rb-big', { hasText: /^SmartArt$/ })
+    const smartArt = page.locator('.ribbon-body button.rb-big:not(.rb-group-fold)', {
+      hasText: /^SmartArt$/,
+    })
     await smartArt.first().click(pick)
     await page.locator('.rb-menu-wide button', { hasText: /^Organization Chart$/ }).click(pick)
     await expect.poll(async () => (await saved(page, pptx)).diagrams).toEqual(partNames(1))
@@ -1595,7 +1595,7 @@ test('Insert > SmartArt > Radial List has one place for a picture, filled from t
     }, picture)
     await showTab(page, 'Insert')
     await page
-      .locator('.ribbon-body button.rb-big', { hasText: /^SmartArt$/ })
+      .locator('.ribbon-body button.rb-big:not(.rb-group-fold)', { hasText: /^SmartArt$/ })
       .first()
       .click(pick)
     await page.locator('.rb-menu-wide button', { hasText: /^Radial List$/ }).click(pick)

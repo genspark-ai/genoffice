@@ -118,7 +118,7 @@ test('pictures keep their colors in night mode', async () => {
     // Two pending text edits, one above and one below the picture: the re-rendered
     // patch between them covers the picture and must not invert it again
     await page.locator('.ribbon-tab', { hasText: /^Edit$/ }).click()
-    await page.locator('button.rb-big', { hasText: 'Edit text' }).click()
+    await page.locator('button.rb-big:not(.rb-group-fold)', { hasText: 'Edit text' }).click()
     const paper = (await page.locator('.pdf-page').first().boundingBox())!
     for (const line of ['Quarterly report', 'Footer note']) {
       await page.locator('.textLayer span', { hasText: line }).click()

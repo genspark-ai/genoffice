@@ -1,10 +1,13 @@
 import { WHITEBOARD_NAME } from '../shared/name'
+import { darkPageColor } from '@genoffice/ui/dark-page-color'
 import {
   useCallback,
   useEffect,
+  useId,
   useMemo,
   useRef,
   useState,
+  type CSSProperties,
   type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
 } from 'react'
@@ -37,20 +40,24 @@ import {
   bounds,
   boxBetween,
   extent,
+  fitShows,
   fitTo,
   overlaps,
+  reveal,
+  viewBox,
   worldPoint,
   zoomAt,
   type Box,
   type Camera,
 } from './geometry'
-import { Icon, type IconName } from './icons'
+import { FL_STACK, Icon, type IconName } from './icons'
 import { ShapeView, arrowLabelLines, editorBox, fontFamily } from './ShapeView'
 import { lineJumps, type Hops } from './line-jumps'
 import { AiPanel } from './ai/AiPanel'
-import { JUMP_GLYPHS, StylePanel, styleable } from './StylePanel'
+import { JUMP_GLYPHS, SelectFrame, StylePanel, styleable } from './StylePanel'
 import { ContextMenu, type MenuItem } from './ContextMenu'
-import { pictureFrame, pictureScope } from './picture'
+import { authoredCopy, pictureFrame, pictureScope } from './picture'
+import { resolveDarkBoard, useBoardThemeIsDark, writeDarkBoardPref } from './dark-board-pref'
 import { arrivalOffset, copiedText, pastesObjects } from './clipboard'
 import { menuSelection, pasteOffset, pressHeld } from './context-menu'
 import {
@@ -141,6 +148,20 @@ const tools = [
   ['comment', 'C', 'toolComment'],
 ] as const
 type Tool = (typeof tools)[number][0] | ShapeName
+/** a drawing tool's glyph: the pen and eraser wear Docs' Draw-tab drawings, the comment Docs' New Comment */
+const TOOL_ICON: Record<(typeof tools)[number][0], IconName> = {
+  select: 'select',
+  hand: 'handTool',
+  note: 'note',
+  text: 'textBox',
+  rectangle: 'rectangle',
+  ellipse: 'ellipse',
+  arrow: 'arrow',
+  pen: 'drawPen',
+  eraser: 'drawEraser',
+  frame: 'frame',
+  comment: 'comment',
+}
 type Panel =
   | 'comments'
   | 'find'
@@ -169,8 +190,7 @@ type Grid = 'dots' | 'lines' | 'none'
 
 /**
  * Where the selection bar goes, in workspace pixels: under the selection, on its left edge,
- * kept inside the window and clear of the palettes around it (the tool rail, the AI pane on
- * the side it is docked, the header row, the bottom bar). A selection too low for the bar to
+ * kept inside the board and clear of the tool rail. A selection too low for the bar to
  * fit under it gets the bar above, past its rotate handle; one that fills the height keeps
  * the bar at the bottom.
  */
@@ -178,14 +198,11 @@ function barPlace(
   selection: { left: number; top: number; bottom: number },
   bar: { width: number; height: number },
   board: { width: number; height: number },
-  aiPane: 'left' | 'right' | undefined,
 ) {
-  // the pane is docked beside the board only in the floating layout; 363 = its 355 + the 8px gap
-  const docked = board.width > 760 ? aiPane : undefined
-  const minLeft = docked === 'left' ? 423 : 60
-  const maxLeft = board.width - 8 - (docked === 'right' ? 363 : 0) - bar.width
-  const minTop = 64
-  const maxTop = board.height - 56 - bar.height
+  const minLeft = 60
+  const maxLeft = board.width - 8 - bar.width
+  const minTop = 8
+  const maxTop = board.height - 8 - bar.height
   const under = selection.bottom + 14
   const over = selection.top - 36 - bar.height
   return {
@@ -207,6 +224,27 @@ const palette = [
   '#ef4444',
 ]
 const resetCamera: Camera = { x: 0, y: 0, zoom: 1 }
+
+/** What the pen and the sticky note put down next, picked beside the tool rail. */
+type Ink = { penColor: string; penWidth: number; noteColor: string }
+const DEFAULT_INK: Ink = { penColor: '#253247', penWidth: 3, noteColor: palette[0] }
+const PEN_COLORS = [
+  '#253247',
+  '#0869d6',
+  '#ef4444',
+  '#16a34a',
+  '#f59e0b',
+  '#7c3aed',
+  '#db2777',
+  '#0891b2',
+  '#64748b',
+]
+const PEN_WIDTHS = [1.5, 3, 5, 8]
+const NOTE_COLORS = palette.slice(0, 5)
+
+// the zoom slider runs evenly over the zoom's 0.1 to 4 range: each step the same factor
+const zoomStep = (zoom: number) => Math.round((100 * Math.log(zoom / 0.1)) / Math.log(40))
+const stepZoom = (step: number) => 0.1 * 40 ** (step / 100)
 const chord = (keys: string) =>
   IS_MAC_PLATFORM
     ? keys
@@ -248,7 +286,7 @@ const VISIO_NOTE: Record<VisioNoteKind, StringKey> = {
   truncated: 'visioNoteTruncated',
   pages: 'visioNotePages',
 }
-const OFF_BOARD = '.whiteboard-ai,.popup,.board-header,.error-banner,.context-menu'
+const OFF_BOARD = '.whiteboard-ai,.popup,.error-banner,.context-menu'
 const TEXT_FIELD = 'input,textarea,select,[contenteditable]'
 
 interface Edit {
@@ -258,7 +296,14 @@ interface Edit {
   created?: { board: Board; undo: Board[]; redo: Board[] }
 }
 
-function newShape(tool: Tool, id: string, start: Point, end: Point, points: Point[]): Shape {
+function newShape(
+  tool: Tool,
+  id: string,
+  start: Point,
+  end: Point,
+  points: Point[],
+  ink: Ink = DEFAULT_INK,
+): Shape {
   if (tool === 'arrow' || tool === 'pen') {
     const path = tool === 'arrow' ? [start, end] : points
     const rectangle = bounds(path.map((p) => ({ ...p, width: 1, height: 1 })))
@@ -266,7 +311,10 @@ function newShape(tool: Tool, id: string, start: Point, end: Point, points: Poin
       ...rectangle,
       id,
       type: tool,
-      color: '#253247',
+      color: tool === 'pen' ? ink.penColor : '#253247',
+      ...(tool === 'pen' && ink.penWidth !== DEFAULT_INK.penWidth
+        ? { strokeWidth: ink.penWidth }
+        : {}),
       points: path.map((p) => ({ x: p.x - rectangle.x, y: p.y - rectangle.y })),
     }
   }
@@ -288,37 +336,75 @@ function newShape(tool: Tool, id: string, start: Point, end: Point, points: Poin
     ...(isClick ? { ...start, width, height } : boxBetween(start, end)),
     id,
     type,
-    color: type === 'note' ? palette[0] : type === 'comment' ? palette[2] : '#ffffff',
+    color: type === 'note' ? ink.noteColor : type === 'comment' ? palette[2] : '#ffffff',
     text: '',
   }
 }
 
+/**
+ * A shape gallery cell, as Docs' Shapes gallery: the shape's solid silhouette in the
+ * glyph ink, its inner lines (a document's fold, a database's lid) cut out of the fill
+ * with a mask so they read on any band, never painted over in white.
+ */
 function ShapeIcon({ name }: { name: ShapeName }) {
+  const cut = `wbs${useId().replace(/:/g, '')}`
   const def: ShapeDef = LIBRARY[name]
-  const stroke = {
-    'aria-hidden': true,
+  const lines = {
     fill: 'none',
-    stroke: 'currentColor',
+    stroke: 'black',
     strokeLinecap: 'round',
     strokeLinejoin: 'round',
   } as const
   if ('glyph' in def)
     return (
-      <svg viewBox="0 0 48 48" strokeWidth={2.8} {...stroke}>
-        <path d={def.glyph.fill} />
-        {def.glyph.lines && <path d={def.glyph.lines} />}
+      <svg className="wb-shape" viewBox="0 0 48 48" aria-hidden="true">
+        {def.glyph.lines && (
+          <mask id={cut} maskUnits="userSpaceOnUse" x="0" y="0" width="48" height="48">
+            <rect width="48" height="48" fill="white" />
+            <path d={def.glyph.lines} strokeWidth={2.8} {...lines} />
+          </mask>
+        )}
+        <path
+          d={def.glyph.fill}
+          fill="currentColor"
+          mask={def.glyph.lines ? `url(#${cut})` : undefined}
+        />
       </svg>
     )
   const height = Math.min(22, (22 * def.height) / def.width)
   return (
-    <svg viewBox="0 0 24 24" strokeWidth={1.4} {...stroke}>
+    <svg className="wb-shape" viewBox="0 0 24 24" aria-hidden="true">
       <g transform={`translate(1 ${(24 - height) / 2})`}>
-        <path d={def.path(22, height)} />
-        {def.detail && <path d={def.detail(22, height)} />}
+        {def.detail && (
+          <mask id={cut} maskUnits="userSpaceOnUse" x="-1" y="-12" width="24" height="48">
+            <rect x="-1" y="-12" width="24" height="48" fill="white" />
+            <path d={def.detail(22, height)} strokeWidth={1.4} {...lines} />
+          </mask>
+        )}
+        <path
+          d={def.path(22, height)}
+          fill="currentColor"
+          mask={def.detail ? `url(#${cut})` : undefined}
+        />
       </g>
     </svg>
   )
 }
+
+/** the connector routes' glyphs */
+const ROUTE_ICONS = {
+  straight: 'routeStraight',
+  elbow: 'routeElbow',
+  curved: 'routeCurved',
+} as const
+
+/** the four layer moves: each its own glyph (to front and forward are not one move) */
+const LAYER_ICONS = {
+  front: 'arrangeToFront',
+  forward: 'arrangeForward',
+  backward: 'arrangeBackward',
+  back: 'arrangeToBack',
+} as const satisfies Record<Layer, IconName>
 
 const ROUTE_LABELS = {
   straight: 'routeStraight',
@@ -385,6 +471,8 @@ function Button({
   kbd,
   place,
   opens,
+  size,
+  text,
 }: {
   icon: IconName
   label: string
@@ -400,10 +488,14 @@ function Button({
   place?: 'right'
   /** the panel this button opens and closes */
   opens?: Panel
+  /** the glyph slot: FL_SMALL on the palettes, FL_STACK on the small rows */
+  size?: number
+  /** the label is written beside the glyph */
+  text?: boolean
 }) {
   return (
     <button
-      className="icon-button"
+      className={text ? 'icon-button labeled' : 'icon-button'}
       type="button"
       data-tip={tip ?? label}
       data-tip-kbd={kbd ?? (keys ? chord(keys) : undefined)}
@@ -414,7 +506,8 @@ function Button({
       aria-pressed={pressed}
       disabled={disabled}
     >
-      <Icon name={icon} />
+      <Icon name={icon} size={size} />
+      {text && <span className="button-text">{label}</span>}
     </button>
   )
 }
@@ -438,6 +531,7 @@ export function App({ initial, api }: { initial: Snapshot; api: WhiteboardApi })
   const undo = useRef<Board[]>([])
   const redo = useRef<Board[]>([])
   const [tool, setTool] = useState<Tool>('select')
+  const [ink, setInk] = useState(DEFAULT_INK)
   const [camera, setCamera] = useState(resetCamera)
   const [selection, setSelection] = useState(new Set<string>())
   const [preview, setPreview] = useState<Shape[] | null>(null)
@@ -494,6 +588,13 @@ export function App({ initial, api }: { initial: Snapshot; api: WhiteboardApi })
   const [scope, setScope] = useState<FindScope>('all')
   const [grid, setGrid] = useState<Grid>('dots')
   const [snap, setSnap] = useState(false)
+  const themeDark = useBoardThemeIsDark()
+  const [darkBoard, setDarkBoard] = useState(() => resolveDarkBoard(themeDark))
+  useEffect(() => setDarkBoard(resolveDarkBoard(themeDark)), [themeDark])
+  const toggleDarkBoard = () => {
+    if (themeDark) writeDarkBoardPref(!darkBoard)
+    setDarkBoard(!darkBoard)
+  }
   const [space, setSpace] = useState(false)
   const [present, setPresent] = useState(false)
   const [timerEnd, setTimerEnd] = useState<number>()
@@ -611,17 +712,48 @@ export function App({ initial, api }: { initial: Snapshot; api: WhiteboardApi })
     if (outcome.board === current.current) return { applied: false, rejected: outcome.rejected }
     commit(outcome.board)
     setSelection(new Set(outcome.touched))
-    if (outcome.generated.length) fitBeside(outcome.generated, true)
+    // a move can take an object off screen, and the board then looks as if nothing happened
+    const area = boardArea(true)
+    if (area && outcome.changed.length) {
+      const box = bounds(outcome.changed)
+      // new objects come first where they and the changed ones are too far apart to show together
+      if (outcome.generated.length)
+        fitBeside(
+          fitShows(box, area.width, area.height) ? outcome.changed : outcome.generated,
+          true,
+        )
+      else {
+        const next = reveal({ ...camera, x: camera.x - area.left }, box, area.width, area.height)
+        setCamera({ ...next, x: next.x + area.left })
+      }
+    }
     return { applied: true, rejected: outcome.rejected }
   }
 
-  // the objects in view, clear of the AI panel when it lies over the board
-  function fitBeside(items: Shape[], panel = aiSidebarEnabled && aiOpen && !present) {
+  // the board's part of the window, clear of the AI panel where it lies over the board (a narrow
+  // window; in a wide one it is docked beside the board)
+  function boardArea(panel = aiSidebarEnabled && aiOpen && !present) {
     const svg = surface.current
     if (!svg) return
-    const reserved = panel ? Math.min(aiSide === 'left' ? 421 : 370, svg.clientWidth / 2) : 0
-    const next = fitTo(bounds(items), svg.clientWidth - reserved, svg.clientHeight)
-    setCamera({ ...next, x: next.x + (aiSide === 'left' ? reserved : 0) })
+    const over = panel && window.innerWidth <= 760
+    const reserved = over ? Math.min(aiSide === 'left' ? 413 : 362, svg.clientWidth / 2) : 0
+    return {
+      left: aiSide === 'left' ? reserved : 0,
+      width: svg.clientWidth - reserved,
+      height: svg.clientHeight,
+    }
+  }
+
+  function fitBeside(items: Shape[], panel?: boolean) {
+    const area = boardArea(panel)
+    if (!area) return
+    const next = fitTo(bounds(items), area.width, area.height)
+    setCamera({ ...next, x: next.x + area.left })
+  }
+
+  function aiView() {
+    const area = boardArea(true)
+    return area && viewBox({ ...camera, x: camera.x - area.left }, area.width, area.height)
   }
 
   function commitShapes(next: Shape[]) {
@@ -1146,7 +1278,10 @@ export function App({ initial, api }: { initial: Snapshot; api: WhiteboardApi })
       if (
         offBoard(event.target) ||
         present ||
-        (event.target instanceof HTMLElement && event.target.closest('button') && key === ' ')
+        // Space and Enter press the button in focus: they are that button's, not the board's
+        (event.target instanceof HTMLElement &&
+          event.target.closest('button') &&
+          (key === ' ' || key === 'enter'))
       )
         return
       if (key === ' ') {
@@ -1411,7 +1546,7 @@ export function App({ initial, api }: { initial: Snapshot; api: WhiteboardApi })
       } else
         state.next = [
           ...state.before.shapes,
-          newShape(state.tool, state.id, start, end, state.points),
+          newShape(state.tool, state.id, start, end, state.points, ink),
         ]
     } else if (state.kind === 'resize' && state.lane) {
       if (moved || state.next)
@@ -1537,10 +1672,14 @@ export function App({ initial, api }: { initial: Snapshot; api: WhiteboardApi })
           : state.start
       const created =
         state.next?.at(-1) ??
-        newShape(state.tool, state.id, offset, offset, [
+        newShape(
+          state.tool,
+          state.id,
           offset,
-          { x: offset.x + 1, y: offset.y + 1 },
-        ])
+          offset,
+          [offset, { x: offset.x + 1, y: offset.y + 1 }],
+          ink,
+        )
       if (!state.next && state.tool === 'arrow') return
       if (current.current.shapes.length >= 5000) return
       const restore =
@@ -1584,7 +1723,7 @@ export function App({ initial, api }: { initial: Snapshot; api: WhiteboardApi })
     const drawn = Array.from(scene.current.children).filter(
       (node) => !ids || ids.has(node.getAttribute('data-shape') ?? ''),
     )
-    svg.append(background, ...drawn.map((node) => node.cloneNode(true)))
+    svg.append(background, ...drawn.map(authoredCopy))
     return {
       markup: new XMLSerializer().serializeToString(svg),
       pixelWidth: frame.pixelWidth,
@@ -1822,6 +1961,61 @@ export function App({ initial, api }: { initial: Snapshot; api: WhiteboardApi })
   // Find and Comments read the same list, but they are two panels: Comments is the list of
   // comments and nothing else; Find is the search, with its box and its filters
   const listing = panel === 'find' || panel === 'comments'
+  const fileName = useMemo(() => {
+    const name = filePath?.split(/[\\/]/).pop()
+    if (!name) return undefined
+    const dot = name.lastIndexOf('.')
+    return dot > 0
+      ? { stem: name.slice(0, dot), suffix: name.slice(dot) }
+      : { stem: name, suffix: '' }
+  }, [filePath])
+  // what the tool in hand puts down, picked beside its button before the first stroke
+  const toolOptions = !panel && (tool === 'pen' || tool === 'note') && (
+    <div className="panel tool-options" role="group" aria-label={t('color')}>
+      <div className="option-row">
+        {(tool === 'pen' ? PEN_COLORS : NOTE_COLORS).map((color) => (
+          <button
+            className="color-chip"
+            key={color}
+            type="button"
+            style={{ backgroundColor: color }}
+            title={color}
+            aria-label={color}
+            aria-pressed={(tool === 'pen' ? ink.penColor : ink.noteColor) === color}
+            onClick={() =>
+              setInk((last) =>
+                tool === 'pen' ? { ...last, penColor: color } : { ...last, noteColor: color },
+              )
+            }
+          />
+        ))}
+      </div>
+      {tool === 'pen' && (
+        <div className="option-row" role="group" aria-label={t('lineWidth')}>
+          {PEN_WIDTHS.map((width) => (
+            <button
+              className="icon-button pen-width"
+              key={width}
+              type="button"
+              aria-label={`${t('lineWidth')} ${width}`}
+              aria-pressed={ink.penWidth === width}
+              onClick={() => setInk((last) => ({ ...last, penWidth: width }))}
+            >
+              <svg viewBox="0 0 34 16" aria-hidden="true">
+                <path
+                  d="M3 11Q10 2 17 8T31 6"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth={width}
+                  strokeLinecap="round"
+                />
+              </svg>
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  )
   const heading = !panel
     ? ''
     : listing
@@ -1844,7 +2038,7 @@ export function App({ initial, api }: { initial: Snapshot; api: WhiteboardApi })
     ] as const
   ).map(([layer, key, shortcut]) => ({
     key,
-    icon: layer === 'front' || layer === 'forward' ? 'bringFront' : 'sendBack',
+    icon: LAYER_ICONS[layer],
     label: t(key),
     shortcut: chord(shortcut),
     action: () => arrange((items, ids) => reorder(items, ids, layer)),
@@ -1877,7 +2071,7 @@ export function App({ initial, api }: { initial: Snapshot; api: WhiteboardApi })
           },
           {
             key: 'copyImage',
-            icon: 'image',
+            icon: 'copyPicture',
             label: t('menuCopyImage'),
             shortcut: chord('Shift+Cmd+C'),
             action: () => void copyPicture(),
@@ -1885,7 +2079,7 @@ export function App({ initial, api }: { initial: Snapshot; api: WhiteboardApi })
           pasteRow,
           {
             key: 'copyStyle',
-            icon: 'style',
+            icon: 'formatPainter',
             label: t('menuCopyStyle'),
             shortcut: chord('Alt+Cmd+C'),
             // the object under the pointer, which a selection of several need not begin with
@@ -1894,7 +2088,7 @@ export function App({ initial, api }: { initial: Snapshot; api: WhiteboardApi })
           },
           {
             key: 'pasteStyle',
-            icon: 'style',
+            icon: 'pasteStyle',
             label: t('menuPasteStyle'),
             shortcut: chord('Alt+Cmd+V'),
             disabled: !look || allLocked,
@@ -1902,7 +2096,7 @@ export function App({ initial, api }: { initial: Snapshot; api: WhiteboardApi })
           },
           {
             key: 'duplicate',
-            icon: 'copy',
+            icon: 'duplicate',
             label: t('menuDuplicate'),
             shortcut: chord('Cmd+D'),
             action: () => duplicate(copyScope()),
@@ -1912,7 +2106,7 @@ export function App({ initial, api }: { initial: Snapshot; api: WhiteboardApi })
           ? [
               {
                 key: 'edit',
-                icon: 'text',
+                icon: 'editText',
                 label: t('menuEditText'),
                 shortcut: 'Enter',
                 action: () => startEdit(selected[0]),
@@ -1923,7 +2117,7 @@ export function App({ initial, api }: { initial: Snapshot; api: WhiteboardApi })
         [
           {
             key: 'group',
-            icon: 'group',
+            icon: 'arrangeGroup',
             label: t('group'),
             shortcut: chord('Cmd+G'),
             disabled: selection.size < 2,
@@ -1931,7 +2125,7 @@ export function App({ initial, api }: { initial: Snapshot; api: WhiteboardApi })
           },
           {
             key: 'ungroup',
-            icon: 'group',
+            icon: 'arrangeUngroup',
             label: t('ungroup'),
             shortcut: chord('Shift+Cmd+G'),
             disabled: !selected.some((item) => item.group),
@@ -1952,7 +2146,7 @@ export function App({ initial, api }: { initial: Snapshot; api: WhiteboardApi })
             ? [
                 {
                   key: 'openLink',
-                  icon: 'link' as const,
+                  icon: 'openLink' as const,
                   label: t('linkOpen'),
                   action: () => api.openLink(opens),
                 },
@@ -1969,7 +2163,7 @@ export function App({ initial, api }: { initial: Snapshot; api: WhiteboardApi })
         [
           {
             key: 'delete',
-            icon: 'trash',
+            icon: 'delete',
             label: t('menuDelete'),
             shortcut: IS_MAC_PLATFORM ? '\u232b' : 'Del',
             disabled: allLocked,
@@ -1990,7 +2184,7 @@ export function App({ initial, api }: { initial: Snapshot; api: WhiteboardApi })
           },
           {
             key: 'fit',
-            icon: 'frame',
+            icon: 'fit',
             label: t('fitScreen'),
             shortcut: '0',
             disabled: !board.shapes.length,
@@ -2001,7 +2195,7 @@ export function App({ initial, api }: { initial: Snapshot; api: WhiteboardApi })
   return (
     <main className={`whiteboard${present ? ' presenting' : ''}`}>
       <header className="board-header">
-        <div className="header-actions">
+        <div className="title-tools" role="toolbar" aria-label={t('historyTools')}>
           <label className={`autosave-toggle${autoSave ? ' on' : ''}`} data-tip={t('autoSaveTip')}>
             <input
               type="checkbox"
@@ -2009,13 +2203,91 @@ export function App({ initial, api }: { initial: Snapshot; api: WhiteboardApi })
               checked={autoSave}
               onChange={(event) => setAutoSave(event.target.checked)}
             />
-            <span className="autosave-knob" />
             <span className="autosave-text">{t('autoSave')}</span>
+            <span className="autosave-knob" />
           </label>
-
+          <Button icon="save" label={t('save')} keys="Cmd+S" action={() => void save()} />
           <Button
-            icon="download"
+            icon="undo"
+            label={t('undo')}
+            keys="Cmd+Z"
+            action={() => undoRedo(false)}
+            disabled={!undo.current.length}
+          />
+          <Button
+            icon="redo"
+            label={t('redo')}
+            keys="Shift+Cmd+Z"
+            action={() => undoRedo(true)}
+            disabled={!redo.current.length}
+          />
+        </div>
+        {fileName && (
+          <span className="board-name">
+            {fileName.stem}
+            <span>{fileName.suffix}</span>
+          </span>
+        )}
+        {/* the bar spells the save state out only when it needs acting on (a failed autosave);
+            the everyday wordings are announced, not drawn, as in Docs, Sheets and Slides */}
+        <span className={`save-state${dirty && autoSaveFailed ? ' failed' : ''}`} role="status">
+          {dirty
+            ? t(autoSaveFailed ? 'statusAutoSaveFailed' : 'statusUnsaved')
+            : hasSaved
+              ? t('statusSaved')
+              : t('statusNotSaved')}
+        </span>
+        <div className="navigation" role="toolbar" aria-label={t('boardNav')}>
+          {aiSidebarEnabled && (
+            <>
+              <button
+                className="icon-button labeled genspark-toggle"
+                type="button"
+                data-tip="Genspark"
+                aria-label="Genspark"
+                aria-pressed={aiOpen}
+                onClick={() => {
+                  setPanel(undefined)
+                  setAiOpen((value) => !value)
+                }}
+              >
+                <GensparkMark size={18} />
+                <span className="button-text">Genspark</span>
+              </button>
+              <span className="divider" />
+            </>
+          )}
+          <Button
+            icon="reviewShowComments"
+            label={panelTitle.comments}
+            text
+            opens="comments"
+            action={() => togglePanel('comments')}
+            pressed={panel === 'comments'}
+          />
+          <Button
+            icon="timer"
+            label={panelTitle.timer}
+            opens="timer"
+            action={() => togglePanel('timer')}
+            pressed={panel === 'timer'}
+          />
+          {timerEnd !== undefined && (
+            <button className="timer-badge" data-opens="timer" onClick={() => togglePanel('timer')}>
+              {Math.floor(remaining / 60)}:{String(remaining % 60).padStart(2, '0')}
+            </button>
+          )}
+          <Button
+            icon="viewDarkPage"
+            label={t('darkMode')}
+            pressed={darkBoard}
+            action={toggleDarkBoard}
+          />
+          <Button icon="present" label={t('presentation')} text action={fullFit} />
+          <Button
+            icon="exportBoard"
             label={panelTitle.export}
+            text
             opens="export"
             action={() => togglePanel('export')}
             pressed={panel === 'export'}
@@ -2027,24 +2299,10 @@ export function App({ initial, api }: { initial: Snapshot; api: WhiteboardApi })
             action={() => togglePanel('more')}
             pressed={panel === 'more'}
           />
-          {/* the bar spells the save state out only when it needs acting on (a failed autosave),
-              beside the button that fixes it; the everyday wordings are announced, not drawn,
-              as in Docs, Sheets and Slides */}
-          <span className={`save-state${dirty && autoSaveFailed ? ' failed' : ''}`} role="status">
-            {dirty
-              ? t(autoSaveFailed ? 'statusAutoSaveFailed' : 'statusUnsaved')
-              : hasSaved
-                ? t('statusSaved')
-                : t('statusNotSaved')}
-          </span>
-          <button className="primary" onClick={() => void save()}>
-            <Icon name="save" />
-            {t('save')}
-          </button>
         </div>
       </header>
       <div
-        className={`workspace grid-${grid}${dragging ? ' dragging' : ''}`}
+        className={`workspace grid-${grid}${dragging ? ' dragging' : ''}${darkBoard ? ' board-dark' : ''}`}
         style={{
           backgroundSize: `${24 * camera.zoom}px ${24 * camera.zoom}px`,
           backgroundPosition: `${camera.x}px ${camera.y}px`,
@@ -2242,55 +2500,12 @@ export function App({ initial, api }: { initial: Snapshot; api: WhiteboardApi })
             ))}
           </g>
         </svg>
-        <div className="canvas-top chrome">
-          <div className="panel navigation" role="toolbar" aria-label={t('boardNav')}>
-            {aiSidebarEnabled && (
-              <button
-                className="icon-button"
-                type="button"
-                data-tip="Genspark AI"
-                aria-label="Genspark AI"
-                aria-pressed={aiOpen}
-                onClick={() => {
-                  setPanel(undefined)
-                  setAiOpen((value) => !value)
-                }}
-              >
-                <GensparkMark size={20} />
-              </button>
-            )}
-            <Button
-              icon="comments"
-              label={panelTitle.comments}
-              opens="comments"
-              action={() => togglePanel('comments')}
-              pressed={panel === 'comments'}
-            />
-            <Button
-              icon="timer"
-              label={panelTitle.timer}
-              opens="timer"
-              action={() => togglePanel('timer')}
-              pressed={panel === 'timer'}
-            />
-            {timerEnd !== undefined && (
-              <button
-                className="timer-badge"
-                data-opens="timer"
-                onClick={() => togglePanel('timer')}
-              >
-                {Math.floor(remaining / 60)}:{String(remaining % 60).padStart(2, '0')}
-              </button>
-            )}
-            <Button icon="present" label={t('presentation')} action={fullFit} />
-          </div>
-        </div>
         <div className="left-rail chrome">
           <div className="panel tools" role="toolbar" aria-label={t('drawingTools')}>
             {tools.map(([key, shortcut, name]) => (
               <Button
                 key={key}
-                icon={key}
+                icon={TOOL_ICON[key]}
                 label={`${t(name)} (${shortcut})`}
                 tip={t(name)}
                 kbd={shortcut}
@@ -2317,90 +2532,13 @@ export function App({ initial, api }: { initial: Snapshot; api: WhiteboardApi })
               pressed={panel === 'shapes'}
             />
             <Button
-              icon="image"
+              icon="picture"
               label={t('addImage')}
               place="right"
               action={() => importInput.current?.click()}
             />
           </div>
-          <div className="panel history-tools" role="toolbar" aria-label={t('historyTools')}>
-            <Button
-              icon="undo"
-              label={t('undo')}
-              place="right"
-              action={() => undoRedo(false)}
-              disabled={!undo.current.length}
-            />
-            <Button
-              icon="redo"
-              label={t('redo')}
-              place="right"
-              action={() => undoRedo(true)}
-              disabled={!redo.current.length}
-            />
-          </div>
-        </div>
-        <div className="canvas-bottom chrome">
-          <span className="tool-hint">
-            {tool === 'select' ? t('hintSelect') : tool === 'hand' ? t('hintHand') : t('hintDraw')}
-          </span>
-          <div className="panel bottom-tools">
-            <div className="view-tools" role="toolbar" aria-label={t('boardNav')}>
-              {/* the grid is part of how the board is viewed (where Miro and Freeform keep it):
-                  one button at the bar's outer end, and everything about the grid, its look and
-                  snapping to it, in the panel it opens */}
-              <Button
-                icon="grid"
-                label={panelTitle.preferences}
-                opens="preferences"
-                action={() => togglePanel('preferences')}
-                pressed={panel === 'preferences'}
-              />
-              <Button
-                icon="jumps"
-                label={t('showLineJumps')}
-                pressed={jumpsShown}
-                action={toggleJumps}
-              />
-              <span className="divider" />
-              <Button
-                icon="search"
-                label={panelTitle.find}
-                opens="find"
-                action={() => togglePanel('find')}
-                pressed={panel === 'find'}
-              />
-              <Button
-                icon="map"
-                label={panelTitle.map}
-                opens="map"
-                action={() => togglePanel('map')}
-                pressed={panel === 'map'}
-              />
-            </div>
-            <span className="divider" />
-            <div className="zoom-tools" role="toolbar" aria-label={t('zoom')}>
-              <Button icon="fit" label={t('fitScreen')} action={() => fit()} />
-              <span className="divider" />
-              <Button icon="minus" label={t('zoomOut')} action={() => zoom(1 / 1.2)} />
-              <button
-                className="zoom-label"
-                data-tip={t('resetZoom')}
-                onClick={() => setCamera((last) => zoomAt(last, center(), 1))}
-              >
-                {Math.round(camera.zoom * 100)}%
-              </button>
-              <Button icon="plus" label={t('zoomIn')} action={() => zoom(1.2)} />
-              <span className="divider" />
-              <Button
-                icon="help"
-                label={panelTitle.help}
-                opens="help"
-                action={() => togglePanel('help')}
-                pressed={panel === 'help'}
-              />
-            </div>
-          </div>
+          {toolOptions}
         </div>
         {present && (
           <button className="primary exit-presentation" onClick={() => setPresent(false)}>
@@ -2453,7 +2591,7 @@ export function App({ initial, api }: { initial: Snapshot; api: WhiteboardApi })
                         fontWeight: at.bold ? 600 : undefined,
                         fontStyle: at.italic ? 'italic' : undefined,
                         textAlign: at.align,
-                        color: at.color,
+                        color: darkBoard ? darkPageColor(at.color) : at.color,
                         ...(turnOf(editor)
                           ? {
                               transform: `rotate(${turnOf(editor)}deg)`,
@@ -2499,7 +2637,6 @@ export function App({ initial, api }: { initial: Snapshot; api: WhiteboardApi })
                 width: surface.current?.clientWidth ?? 900,
                 height: surface.current?.clientHeight ?? 700,
               },
-              aiSidebarEnabled && aiOpen ? aiSide : undefined,
             )}
           >
             {palette.map((color) => (
@@ -2521,8 +2658,9 @@ export function App({ initial, api }: { initial: Snapshot; api: WhiteboardApi })
             {selected.some((item) => item.type === 'arrow') &&
               (['straight', 'elbow', 'curved'] as const).map((route) => (
                 <Button
+                  size={FL_STACK}
                   key={route}
-                  icon={route}
+                  icon={ROUTE_ICONS[route]}
                   label={t(ROUTE_LABELS[route])}
                   pressed={selected.every(
                     (item) => item.type !== 'arrow' || (item.route ?? 'straight') === route,
@@ -2532,8 +2670,14 @@ export function App({ initial, api }: { initial: Snapshot; api: WhiteboardApi })
               ))}
             {pool && (
               <>
-                <Button icon="laneAdd" label={t('laneAdd')} action={() => changeLanes(true)} />
                 <Button
+                  size={FL_STACK}
+                  icon="laneAdd"
+                  label={t('laneAdd')}
+                  action={() => changeLanes(true)}
+                />
+                <Button
+                  size={FL_STACK}
                   icon="laneRemove"
                   label={t('laneRemove')}
                   action={() => changeLanes(false)}
@@ -2542,7 +2686,8 @@ export function App({ initial, api }: { initial: Snapshot; api: WhiteboardApi })
               </>
             )}
             <Button
-              icon="style"
+              size={FL_STACK}
+              icon="stylePanel"
               label={panelTitle.style}
               opens="style"
               action={() => togglePanel('style')}
@@ -2550,6 +2695,7 @@ export function App({ initial, api }: { initial: Snapshot; api: WhiteboardApi })
               disabled={!styleable(selected)}
             />
             <Button
+              size={FL_STACK}
               icon="link"
               label={panelTitle.link}
               opens="link"
@@ -2561,6 +2707,7 @@ export function App({ initial, api }: { initial: Snapshot; api: WhiteboardApi })
               disabled={allLocked}
             />
             <Button
+              size={FL_STACK}
               icon="arrange"
               label={panelTitle.arrange}
               opens="arrange"
@@ -2568,16 +2715,23 @@ export function App({ initial, api }: { initial: Snapshot; api: WhiteboardApi })
               pressed={panel === 'arrange'}
             />
             <Button
+              size={FL_STACK}
               icon={selected.every((item) => item.locked) ? 'unlock' : 'lock'}
               label={selected.every((item) => item.locked) ? t('unlock') : t('lock')}
               action={toggleLock}
             />
             <Button
-              icon="copy"
+              size={FL_STACK}
+              icon="duplicate"
               label={t('duplicateSelection')}
               action={() => duplicate(copyScope())}
             />
-            <Button icon="trash" label={t('deleteSelection')} action={removeSelection} />
+            <Button
+              size={FL_STACK}
+              icon="delete"
+              label={t('deleteSelection')}
+              action={removeSelection}
+            />
           </div>
         )}
         {menu && !present && (
@@ -2594,7 +2748,12 @@ export function App({ initial, api }: { initial: Snapshot; api: WhiteboardApi })
             <div className="panel-heading">
               <strong>{heading}</strong>
               {STAYS.has(panel) && (
-                <Button icon="close" label={t('closePanel')} action={() => setPanel(undefined)} />
+                <Button
+                  icon="close"
+                  label={t('closePanel')}
+                  size={FL_STACK}
+                  action={() => setPanel(undefined)}
+                />
               )}
             </div>
             {/* Find opens on its search box, with the filters under it. Comments is a list first:
@@ -2630,7 +2789,7 @@ export function App({ initial, api }: { initial: Snapshot; api: WhiteboardApi })
             {panel === 'help' &&
               tools.map(([key, shortcut, name]) => (
                 <button className="panel-row" key={key} onClick={() => chooseTool(key)}>
-                  <Icon name={key} />
+                  <Icon name={TOOL_ICON[key]} size={FL_STACK} />
                   {t(name)}
                   <kbd>{shortcut}</kbd>
                 </button>
@@ -2753,7 +2912,7 @@ export function App({ initial, api }: { initial: Snapshot; api: WhiteboardApi })
                     y={item.y}
                     width={item.width}
                     height={item.height}
-                    fill={item.color}
+                    fill={darkBoard ? darkPageColor(item.color) : item.color}
                     stroke="var(--board-select)"
                     vectorEffect="non-scaling-stroke"
                   />
@@ -2771,15 +2930,18 @@ export function App({ initial, api }: { initial: Snapshot; api: WhiteboardApi })
               <>
                 <label className="setting-row">
                   {t('grid')}
-                  <select value={grid} onChange={(event) => setGrid(event.target.value as Grid)}>
-                    <option value="dots">{t('gridDots')}</option>
-                    <option value="lines">{t('gridLines')}</option>
-                    <option value="none">{t('gridNone')}</option>
-                  </select>
+                  <SelectFrame value={grid}>
+                    <select value={grid} onChange={(event) => setGrid(event.target.value as Grid)}>
+                      <option value="dots">{t('gridDots')}</option>
+                      <option value="lines">{t('gridLines')}</option>
+                      <option value="none">{t('gridNone')}</option>
+                    </select>
+                  </SelectFrame>
                 </label>
                 <label className="setting-row">
                   {t('snapToGrid')}
                   <input
+                    className="wb-check"
                     type="checkbox"
                     checked={snap}
                     onChange={(event) => setSnap(event.target.checked)}
@@ -2788,42 +2950,50 @@ export function App({ initial, api }: { initial: Snapshot; api: WhiteboardApi })
                 {/* the board's own line jumps, kept with the board: every line follows them */}
                 <label className="setting-row">
                   {t('lineJumps')}
-                  <select
-                    value={board.lineJumps?.style ?? 'none'}
-                    onChange={(event) => {
-                      const style = event.target.value
-                      setLineJumps(
-                        style === 'none'
-                          ? undefined
-                          : { ...board.lineJumps, style: style as JumpStyle, hidden: undefined },
-                      )
-                    }}
-                  >
-                    <option value="none">{t('jumpNone')}</option>
-                    {(Object.keys(JUMP_GLYPHS) as JumpStyle[]).map((style) => (
-                      <option key={style} value={style}>
-                        {JUMP_GLYPHS[style]}
-                      </option>
-                    ))}
-                  </select>
+                  <SelectFrame picture="jump" value={board.lineJumps?.style ?? 'none'}>
+                    <select
+                      value={board.lineJumps?.style ?? 'none'}
+                      onChange={(event) => {
+                        const style = event.target.value
+                        setLineJumps(
+                          style === 'none'
+                            ? undefined
+                            : {
+                                ...board.lineJumps,
+                                style: style as JumpStyle,
+                                hidden: undefined,
+                              },
+                        )
+                      }}
+                    >
+                      <option value="none">{t('jumpNone')}</option>
+                      {(Object.keys(JUMP_GLYPHS) as JumpStyle[]).map((style) => (
+                        <option key={style} value={style}>
+                          {JUMP_GLYPHS[style]}
+                        </option>
+                      ))}
+                    </select>
+                  </SelectFrame>
                 </label>
                 {board.lineJumps && (
                   <label className="setting-row">
                     {t('lineJumpsOn')}
-                    <select
-                      value={board.lineJumps.on ?? 'top'}
-                      onChange={(event) => {
-                        const on = event.target.value
-                        const { on: _on, ...rest } = board.lineJumps!
-                        setLineJumps(
-                          on === 'top' ? rest : { ...rest, on: on as 'horizontal' | 'vertical' },
-                        )
-                      }}
-                    >
-                      <option value="top">{t('jumpOnTop')}</option>
-                      <option value="horizontal">{t('jumpOnHorizontal')}</option>
-                      <option value="vertical">{t('jumpOnVertical')}</option>
-                    </select>
+                    <SelectFrame value={board.lineJumps.on ?? 'top'}>
+                      <select
+                        value={board.lineJumps.on ?? 'top'}
+                        onChange={(event) => {
+                          const on = event.target.value
+                          const { on: _on, ...rest } = board.lineJumps!
+                          setLineJumps(
+                            on === 'top' ? rest : { ...rest, on: on as 'horizontal' | 'vertical' },
+                          )
+                        }}
+                      >
+                        <option value="top">{t('jumpOnTop')}</option>
+                        <option value="horizontal">{t('jumpOnHorizontal')}</option>
+                        <option value="vertical">{t('jumpOnVertical')}</option>
+                      </select>
+                    </SelectFrame>
                   </label>
                 )}
               </>
@@ -2850,35 +3020,39 @@ export function App({ initial, api }: { initial: Snapshot; api: WhiteboardApi })
                 <div className="arrange-grid" role="group" aria-label={t('alignHeading')}>
                   {(
                     [
-                      ['left', 'alignLeft'],
-                      ['center', 'alignCenter'],
-                      ['right', 'alignRight'],
-                      ['top', 'alignTop'],
-                      ['middle', 'alignMiddle'],
-                      ['bottom', 'alignBottom'],
+                      ['left', 'alignLeft', 'objAlignLeft'],
+                      ['center', 'alignCenter', 'objAlignCenter'],
+                      ['right', 'alignRight', 'objAlignRight'],
+                      ['top', 'alignTop', 'objAlignTop'],
+                      ['middle', 'alignMiddle', 'objAlignMiddle'],
+                      ['bottom', 'alignBottom', 'objAlignBottom'],
                     ] as const
-                  ).map(([edge, icon]) => (
+                  ).map(([edge, label, icon]) => (
                     <Button
+                      size={FL_STACK}
                       key={edge}
                       icon={icon}
-                      label={t(icon)}
+                      label={t(label)}
                       disabled={selection.size < 2}
                       action={() => arrange((items, ids) => align(items, ids, edge as Align))}
                     />
                   ))}
                   <Button
+                    size={FL_STACK}
                     icon="distributeH"
                     label={t('distributeH')}
                     disabled={selection.size < 3}
                     action={() => arrange((items, ids) => distribute(items, ids, 'horizontal'))}
                   />
                   <Button
+                    size={FL_STACK}
                     icon="distributeV"
                     label={t('distributeV')}
                     disabled={selection.size < 3}
                     action={() => arrange((items, ids) => distribute(items, ids, 'vertical'))}
                   />
                   <Button
+                    size={FL_STACK}
                     icon="rotateLeft"
                     label={t('rotateLeft')}
                     disabled={!turnable(selected)}
@@ -2886,6 +3060,7 @@ export function App({ initial, api }: { initial: Snapshot; api: WhiteboardApi })
                     keys="Shift+Alt+Left"
                   />
                   <Button
+                    size={FL_STACK}
                     icon="rotateRight"
                     label={t('rotateRight')}
                     disabled={!turnable(selected)}
@@ -2928,9 +3103,7 @@ export function App({ initial, api }: { initial: Snapshot; api: WhiteboardApi })
                     disabled={!selection.size}
                     onClick={() => arrange((items, ids) => reorder(items, ids, layer))}
                   >
-                    <Icon
-                      name={layer === 'front' || layer === 'forward' ? 'bringFront' : 'sendBack'}
-                    />
+                    <Icon name={LAYER_ICONS[layer]} size={FL_STACK} />
                     {t(key)}
                     <kbd>{chord(shortcut)}</kbd>
                   </button>
@@ -2940,7 +3113,7 @@ export function App({ initial, api }: { initial: Snapshot; api: WhiteboardApi })
                   disabled={selection.size < 2}
                   onClick={() => arrange((items, ids) => group(items, ids, crypto.randomUUID()))}
                 >
-                  <Icon name="group" />
+                  <Icon name="arrangeGroup" size={FL_STACK} />
                   {t('group')}
                   <kbd>{chord('Cmd+G')}</kbd>
                 </button>
@@ -2949,19 +3122,22 @@ export function App({ initial, api }: { initial: Snapshot; api: WhiteboardApi })
                   disabled={!selected.some((item) => item.group)}
                   onClick={() => arrange(ungroup)}
                 >
-                  <Icon name="group" />
+                  <Icon name="arrangeUngroup" size={FL_STACK} />
                   {t('ungroup')}
                   <kbd>{chord('Shift+Cmd+G')}</kbd>
                 </button>
                 <button className="panel-row" disabled={!selection.size} onClick={toggleLock}>
-                  <Icon name={selected.every((item) => item.locked) ? 'unlock' : 'lock'} />
+                  <Icon
+                    name={selected.every((item) => item.locked) ? 'unlock' : 'lock'}
+                    size={FL_STACK}
+                  />
                   {selected.every((item) => item.locked) ? t('unlock') : t('lock')}
                   <kbd>{chord('Shift+Cmd+L')}</kbd>
                 </button>
                 {(
                   [
                     [undefined, 'relayout', 'relayout'],
-                    ['down', 'relayoutDown', 'relayout'],
+                    ['down', 'relayoutDown', 'relayoutDown'],
                     ['right', 'relayoutRight', 'relayoutRight'],
                   ] as const
                 ).map(([direction, key, icon]) => (
@@ -2971,7 +3147,7 @@ export function App({ initial, api }: { initial: Snapshot; api: WhiteboardApi })
                     disabled={!board.shapes.some((s) => s.type === 'arrow' && s.from && s.to)}
                     onClick={() => tidy(direction)}
                   >
-                    <Icon name={icon} />
+                    <Icon name={icon} size={FL_STACK} />
                     {t(key)}
                   </button>
                 ))}
@@ -2982,6 +3158,7 @@ export function App({ initial, api }: { initial: Snapshot; api: WhiteboardApi })
                 <label className="setting-row">
                   {t('exportSelected')}
                   <input
+                    className="wb-check"
                     type="checkbox"
                     checked={onlySelected && selection.size > 0}
                     disabled={!selection.size}
@@ -3036,25 +3213,11 @@ export function App({ initial, api }: { initial: Snapshot; api: WhiteboardApi })
             )}
           </section>
         )}
-        {api.ai && (
-          <AiPanel
-            api={api.ai}
-            lang={lang}
-            open={aiSidebarEnabled && aiOpen && !present}
-            hasModelSettings={Boolean(initial.aiModelSettings)}
-            board={board}
-            selection={selection}
-            asked={aiAsked}
-            generatePicture={initial.aiPictures ? api.generatePicture : undefined}
-            onClose={() => setAiOpen(false)}
-            onInsert={insertAiReply}
-          />
-        )}
         {dragging && <div className="drop-hint">{t('dropImages')}</div>}
         {error && (
           <div className="panel error-banner" role="alert">
             {error}
-            <Button icon="close" label={t('dismiss')} action={() => setError('')} />
+            <Button icon="close" size={FL_STACK} label={t('dismiss')} action={() => setError('')} />
           </div>
         )}
         {!error && importNotes.length > 0 && (
@@ -3064,10 +3227,112 @@ export function App({ initial, api }: { initial: Snapshot; api: WhiteboardApi })
                 .map((note) => t(VISIO_NOTE[note.kind], { n: note.count }))
                 .join(t('visioNoteSeparator')),
             })}
-            <Button icon="close" label={t('dismiss')} action={() => setImportNotes([])} />
+            <Button
+              icon="close"
+              size={FL_STACK}
+              label={t('dismiss')}
+              action={() => setImportNotes([])}
+            />
           </div>
         )}
       </div>
+      {api.ai && (
+        <AiPanel
+          api={api.ai}
+          lang={lang}
+          open={aiSidebarEnabled && aiOpen && !present}
+          hasModelSettings={Boolean(initial.aiModelSettings)}
+          board={board}
+          selection={selection}
+          asked={aiAsked}
+          generatePicture={initial.aiPictures ? api.generatePicture : undefined}
+          view={aiView}
+          onClose={() => setAiOpen(false)}
+          onInsert={insertAiReply}
+        />
+      )}
+
+      <footer className="board-status chrome">
+        <div className="status-left">
+          <span className="status-item">{t('statusObjects', { n: board.shapes.length })}</span>
+          {selection.size > 0 && (
+            <span className="status-item">{t('statusSelected', { n: selection.size })}</span>
+          )}
+          <span className="tool-hint">
+            {tool === 'select' ? t('hintSelect') : tool === 'hand' ? t('hintHand') : t('hintDraw')}
+          </span>
+        </div>
+        <div className="bottom-tools">
+          <div className="view-tools" role="toolbar" aria-label={t('boardNav')}>
+            {/* the grid is part of how the board is viewed (where Miro and Freeform keep it):
+                one button at the bar's outer end, and everything about the grid, its look and
+                snapping to it, in the panel it opens */}
+            <Button
+              icon="viewGridlines"
+              label={panelTitle.preferences}
+              opens="preferences"
+              action={() => togglePanel('preferences')}
+              pressed={panel === 'preferences'}
+            />
+            <Button
+              icon="jumps"
+              label={t('showLineJumps')}
+              pressed={jumpsShown}
+              action={toggleJumps}
+            />
+            <span className="divider" />
+            <Button
+              icon="search"
+              label={panelTitle.find}
+              opens="find"
+              action={() => togglePanel('find')}
+              pressed={panel === 'find'}
+            />
+            <Button
+              icon="map"
+              label={panelTitle.map}
+              opens="map"
+              action={() => togglePanel('map')}
+              pressed={panel === 'map'}
+            />
+          </div>
+          <span className="divider" />
+          <div className="zoom-tools" role="toolbar" aria-label={t('zoom')}>
+            <Button icon="fit" label={t('fitScreen')} action={() => fit()} />
+            <span className="divider" />
+            <Button size={12} icon="zoomOut" label={t('zoomOut')} action={() => zoom(1 / 1.2)} />
+            <input
+              className="zoom-slider"
+              type="range"
+              min={0}
+              max={100}
+              aria-label={t('zoom')}
+              value={zoomStep(camera.zoom)}
+              style={{ '--zoom-pct': `${zoomStep(camera.zoom)}%` } as CSSProperties}
+              onChange={(event) => {
+                const next = stepZoom(Number(event.target.value))
+                setCamera((last) => zoomAt(last, center(), next))
+              }}
+            />
+            <Button size={12} icon="zoomIn" label={t('zoomIn')} action={() => zoom(1.2)} />
+            <button
+              className="zoom-label"
+              data-tip={t('resetZoom')}
+              onClick={() => setCamera((last) => zoomAt(last, center(), 1))}
+            >
+              {Math.round(camera.zoom * 100)}%
+            </button>
+            <span className="divider" />
+            <Button
+              icon="help"
+              label={panelTitle.help}
+              opens="help"
+              action={() => togglePanel('help')}
+              pressed={panel === 'help'}
+            />
+          </div>
+        </div>
+      </footer>
       <input
         type="file"
         hidden

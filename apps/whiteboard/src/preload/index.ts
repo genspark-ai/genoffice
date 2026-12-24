@@ -46,6 +46,8 @@ const api: WhiteboardApi = {
   onApplyOps: (listener) => subscribe(ipc.applyOps, listener),
   opsApplied: (id, result) => ipcRenderer.send(ipc.opsApplied, id, result),
   onTheme: (listener) => subscribe(ipc.theme, listener),
+  getDocumentTheme: () => ipcRenderer.invoke(ipc.getDocumentTheme),
+  onDocumentTheme: (listener) => subscribe(ipc.documentTheme, listener),
   onLanguage: (listener) => subscribe(ipc.language, listener),
 }
 

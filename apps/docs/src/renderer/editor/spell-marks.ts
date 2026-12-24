@@ -41,6 +41,15 @@ const lookedUp = (word: string): boolean => {
 /** what the dictionary says of a word, remembered until it changes */
 export const spellVerdict = lookedUp
 
+/** where one lookup is a round trip out of the page, the words not met yet are asked about together */
+export function learnVerdicts(words: Iterable<string>): void {
+  const many = window.desktop?.spellAreMisspelled
+  if (!many) return
+  const unknown = [...new Set(words)].filter((word) => !verdicts.has(word))
+  if (!unknown.length) return
+  many(unknown).forEach((wrong, i) => verdicts.set(unknown[i], wrong))
+}
+
 /** how far outside the window a text box still gets its lines, in pixels */
 const NEAR_PX = 1200
 const nearWindow = (el: HTMLElement): boolean => {
@@ -280,6 +289,12 @@ function markPainter(view: EditorView, box = false) {
     let old: BlockDrawn | undefined
     let into: BlockDrawn = new Map()
     count = 0
+    if (window.desktop?.spellAreMisspelled) {
+      const met: string[] = []
+      const meet = (word: string) => (met.push(word), false)
+      eachMarkWord(live.state, span?.from ?? 0, span?.to ?? size, meet, () => undefined)
+      learnVerdicts(met)
+    }
     eachMarkWord(live.state, span?.from ?? 0, span?.to ?? size, lookedUp, (node, pos, w) => {
       if (node !== block || pos !== blockPos) {
         block = node

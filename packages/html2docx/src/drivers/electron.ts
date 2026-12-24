@@ -3,16 +3,73 @@
  * the page through webContents.executeJavaScript and the Chrome DevTools
  * Protocol (device metrics, network idle, screenshots), so the export sees
  * the document exactly as the preview does: scripts on, assets through
- * html-asset://, no preload and no Node.
+ * html-asset://, no preload and no Node. An `inert` window runs none of the
+ * page instead.
  */
-import { BrowserWindow } from 'electron'
-import type { Debugger, WebContents } from 'electron'
+import { readFile } from 'node:fs/promises'
+import { normalize } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { BrowserWindow, session } from 'electron'
+import type { Debugger, Session, WebContents } from 'electron'
 import type { BrowserDriver, ScreenshotOptions, Viewport } from '../driver'
 
 const NETWORK_QUIET_MS = 500
 const POLL_MS = 100
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+
+export interface ElectronDriverOptions {
+  /**
+   * For a page out of a file somebody was sent: it is laid out, not run. No
+   * script, frame, local file or navigation; styles, pictures and fonts still
+   * load over http(s).
+   */
+  inert?: boolean
+}
+
+const INERT_POLICY =
+  "default-src 'none'; style-src 'unsafe-inline' data: http: https:; " +
+  'img-src data: http: https:; font-src data: http: https:'
+const INERT_SUBRESOURCES = new Set(['stylesheet', 'image', 'font'])
+/** the one file each inert window may load, by webContents id */
+const inertDocuments = new Map<number, string>()
+let inertSession: Session | null = null
+
+/** two spellings of one file URL (escapes, drive letter case) are the same file */
+function localPath(url: string): string | null {
+  try {
+    const path = normalize(fileURLToPath(url))
+    return process.platform === 'win32' ? path.toLowerCase() : path
+  } catch {
+    return null
+  }
+}
+
+function sessionForInertPages(): Session {
+  if (inertSession) return inertSession
+  inertSession = session.fromPartition('html2docx-inert')
+  // file:// carries no headers and a policy in the markup counts only from
+  // where it stands, so the document is served here with the policy as a
+  // header; no other local file is served
+  inertSession.protocol.handle('file', async (request) => {
+    const path = localPath(request.url)
+    if (!path || ![...inertDocuments.values()].includes(path)) {
+      return new Response(null, { status: 404 })
+    }
+    return new Response(await readFile(path), {
+      headers: { 'content-type': 'text/html', 'content-security-policy': INERT_POLICY },
+    })
+  })
+  inertSession.webRequest.onBeforeRequest((details, respond) => {
+    const allowed =
+      details.resourceType === 'mainFrame'
+        ? details.webContentsId !== undefined &&
+          inertDocuments.get(details.webContentsId) === localPath(details.url)
+        : INERT_SUBRESOURCES.has(details.resourceType) && /^(?:https?|data):/i.test(details.url)
+    respond({ cancel: !allowed })
+  })
+  return inertSession
+}
 
 export class ElectronBrowserDriver implements BrowserDriver {
   private readonly inflight = new Set<string>()
@@ -21,9 +78,14 @@ export class ElectronBrowserDriver implements BrowserDriver {
     private readonly win: BrowserWindow,
     private readonly wc: WebContents,
     private readonly cdp: Debugger,
+    private readonly inert: boolean,
   ) {}
 
-  static async create(viewport: Viewport): Promise<ElectronBrowserDriver> {
+  static async create(
+    viewport: Viewport,
+    options: ElectronDriverOptions = {},
+  ): Promise<ElectronBrowserDriver> {
+    const inert = options.inert === true
     const win = new BrowserWindow({
       show: false,
       width: viewport.width,
@@ -33,10 +95,17 @@ export class ElectronBrowserDriver implements BrowserDriver {
         contextIsolation: true,
         nodeIntegration: false,
         backgroundThrottling: false,
+        ...(inert ? { session: sessionForInertPages() } : {}),
       },
     })
     try {
       const wc = win.webContents
+      if (inert) {
+        const id = wc.id
+        wc.once('destroyed', () => inertDocuments.delete(id))
+        // a meta refresh needs no script
+        wc.on('will-navigate', (event) => event.preventDefault())
+      }
       wc.setWindowOpenHandler(() => ({ action: 'deny' }))
       // nobody can answer a beforeunload prompt in a hidden window
       wc.on('will-prevent-unload', (event) => event.preventDefault())
@@ -44,7 +113,7 @@ export class ElectronBrowserDriver implements BrowserDriver {
       await wc.loadURL('about:blank')
       const cdp = wc.debugger
       cdp.attach('1.3')
-      const driver = new ElectronBrowserDriver(win, wc, cdp)
+      const driver = new ElectronBrowserDriver(win, wc, cdp, inert)
       cdp.on('message', (_event, method, params) => driver.onCdpMessage(method, params))
       await cdp.sendCommand('Page.enable')
       await cdp.sendCommand('Network.enable')
@@ -79,6 +148,11 @@ export class ElectronBrowserDriver implements BrowserDriver {
   async goto(url: string, { timeoutMs }: { timeoutMs: number }): Promise<void> {
     const deadline = Date.now() + timeoutMs
     this.inflight.clear()
+    if (this.inert) {
+      const path = localPath(url)
+      if (!path) throw new Error('an inert page is loaded from a local file')
+      inertDocuments.set(this.wc.id, path)
+    }
     // loadURL settles on load or failure; a stalled subresource can hold it past
     // the deadline, so stop the load and convert what has rendered (CLI behavior)
     let timer: NodeJS.Timeout | undefined
@@ -89,11 +163,15 @@ export class ElectronBrowserDriver implements BrowserDriver {
     // timeout) means: convert whatever rendered, like the CLI does
     const load = this.wc.loadURL(url).then(
       () => 'loaded' as const,
-      () => 'failed' as const,
+      (error: { code?: string }) =>
+        error?.code === 'ERR_ABORTED' ? ('failed' as const) : ('refused' as const),
     )
     try {
       const result = await Promise.race([load, timedOut])
       if (result === 'timeout' && !this.wc.isDestroyed()) this.wc.stop()
+      // a document that never arrived would otherwise convert as an empty page;
+      // a load cut short (a refresh that was stopped) has its page
+      if (result === 'refused' && this.inert) throw new Error('the page could not be loaded')
     } finally {
       clearTimeout(timer)
     }

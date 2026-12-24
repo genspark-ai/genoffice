@@ -29,9 +29,15 @@ import { t } from './i18n/locale'
 import { effectivePageBreaks } from './page-break-preview'
 import { COLOR_SCHEMES, FONT_SCHEMES, rethemeStyles, THEME_PRESETS } from './themes'
 import { settleFormulas } from './formula-settle'
-import { startFullLoad } from './full-load'
+import { startFullLoad, startSheetLoad } from './full-load'
 import { fitsFullLoad, workbookCellCounts } from './load-budget'
-import { ensureSheetFileState, loadVisibleRange, runPayloadWrapMeasuresNow } from './univer-sync'
+import {
+  ensureSheetFileState,
+  loadVisibleRange,
+  runPayloadWrapMeasuresNow,
+  fullyLoadedSheetIds,
+  sheetFullyLoaded,
+} from './univer-sync'
 import {
   layoutSheetPrint,
   PrintError,
@@ -43,12 +49,18 @@ import {
 } from './print-html'
 import {
   clampTitleRows,
+  decodeMargins,
   resolveEffectivePageSetup,
   type EffectivePageSetup,
   type HeaderFooterPictureSlot,
 } from './print-settings'
-import { settleVisualNodes, snapshotPrintVisuals } from './print-visuals'
-import { installedVisualFrames, type InstalledVisualFrame } from './WorkbookVisuals'
+import { settleVisualNodes, snapshotPrintVisuals, type PrintVisualSnapshot } from './print-visuals'
+import { cellFontFaceCss, withCanvasScopedFamilies } from './cell-font-fallback'
+import {
+  installedVisualFrames,
+  rereadChartCells,
+  type InstalledVisualFrame,
+} from './WorkbookVisuals'
 import type { LazyWorkbookState, UniverRuntime } from './univer-state'
 
 const PAPER_NAMES: Record<string, string> = {
@@ -148,6 +160,11 @@ export function handlePageLayoutCommand(ctx: PageLayoutContext, rest: string): v
       )
       return
     case 'margins':
+      if (value.startsWith('custom:')) {
+        const margins = decodeMargins(value.slice('custom:'.length))
+        if (margins) record({ margins }, t('appMarginsCustom'))
+        return
+      }
       if (value !== 'normal' && value !== 'wide' && value !== 'narrow') return
       record(
         { margins: value },
@@ -419,9 +436,31 @@ async function sheetPrintDocument(
     baseName,
     worksheet.getSheetName(),
     pictures,
-    snapshotPrintVisuals(document, frames),
-    { breaks: state ? effectivePageBreaks(state, sheetId) : null, selection, now },
+    withCellFonts(snapshotPrintVisuals(document, frames)),
+    {
+      breaks: state ? effectivePageBreaks(state, sheetId) : null,
+      selection,
+      now,
+      measureTextPt: printTextMeasure(),
+    },
   )
+}
+
+function withCellFonts(snapshot: PrintVisualSnapshot): PrintVisualSnapshot {
+  const fonts = cellFontFaceCss(document)
+  return fonts ? { ...snapshot, css: `${fonts}\n${snapshot.css}` } : snapshot
+}
+
+let measureContext: CanvasRenderingContext2D | null | undefined
+
+function printTextMeasure(): ((text: string, font: string) => number) | undefined {
+  measureContext ??= document.createElement('canvas').getContext('2d')
+  const context = measureContext
+  if (!context) return undefined
+  return (text, font) => {
+    context.font = withCanvasScopedFamilies(font)
+    return context.measureText(text).width * 0.75
+  }
 }
 
 export type PrintRange = 'active' | 'workbook' | 'selection'
@@ -446,6 +485,8 @@ export interface PrintOutputSettings {
 export interface PrintPreviewHost {
   readonly setup: EffectivePageSetup
   readonly marginsPreset: 'normal' | 'wide' | 'narrow' | 'custom'
+  /// Whether the custom margins were set this session rather than read from the file.
+  readonly customMarginsFromSession: boolean
   readonly hasSelection: boolean
   readonly sheetCount: number
   buildJob(range: PrintRange, overrides: PageSetupJournalState): Promise<PrintJob>
@@ -468,11 +509,11 @@ export function createPrintPreviewHost(ctx: PageLayoutContext): PrintPreviewHost
     return null
   }
   const state = ctx.lazyWorkbookRef.current
-  if (state && !state.flags.preloadComplete) {
+  const sheetId = worksheet.getSheetId()
+  if (state && !sheetFullyLoaded(state, sheetId)) {
     ctx.setMessage(t('appPrintNeedsFullLoad'))
     return null
   }
-  const sheetId = worksheet.getSheetId()
   const journal = state?.editJournal.pageSetup.get(sheetId) ?? {}
   const fileSetup = state?.sheetFilePageSetups.get(sheetId) ?? null
   const fileSheet = state?.file.sheets.find((sheet) => sheet.id === sheetId)
@@ -511,10 +552,29 @@ export function createPrintPreviewHost(ctx: PageLayoutContext): PrintPreviewHost
     pages === null ? undefined : (page: number) => page >= pages.from && page <= pages.to
   return {
     setup,
-    marginsPreset: journal.margins ?? (fileSetup?.margins === undefined ? 'normal' : 'custom'),
+    marginsPreset:
+      typeof journal.margins === 'string'
+        ? journal.margins
+        : journal.margins !== undefined || fileSetup?.margins !== undefined
+          ? 'custom'
+          : 'normal',
+    customMarginsFromSession: typeof journal.margins === 'object',
     hasSelection,
     sheetCount: printableSheets().length,
     async buildJob(range, overrides) {
+      // The dialog opened on the active sheet alone; the others load when
+      // the whole workbook is asked for.
+      if (range === 'workbook' && state && !state.flags.preloadComplete) {
+        let reason = t('appPrintFailed')
+        const loaded = await loadWorkbookForPrint(
+          { ...ctx, setMessage: (message) => (reason = message) },
+          state,
+          { notLoaded: t('appPrintNeedsFullLoad'), failed: t('appPrintFailed') },
+        )
+        if (!loaded) throw new PrintError(reason)
+        await settleFormulas(ctx.univerRef.current)
+        runPayloadWrapMeasuresNow()
+      }
       const now = new Date()
       const sheets = range === 'workbook' ? printableSheets() : [worksheet]
       const documents: SheetPrintDocument[] = []
@@ -562,19 +622,35 @@ export function createPrintPreviewHost(ctx: PageLayoutContext): PrintPreviewHost
 
 const FULL_LOAD_TIMEOUT_MS = 180_000
 
-/// Print and PDF export lay out every cell, so a streamed workbook is fully
-/// loaded first (the same load as the Load-all prompt, joined if one already
-/// runs) instead of refusing and leaving the user to wait and retry. `notLoaded`
-/// is the status shown while it runs. False (after a status message) when the
-/// workbook is too large to load, the load failed or timed out, or the user
-/// switched workbooks meanwhile.
+/// Print and PDF export lay out every cell of what they print, so a streamed
+/// workbook loads it first instead of refusing and leaving the user to wait
+/// and retry: the one sheet named by `sheetId` (genoffice#3317: a workbook of
+/// 220 sheets took its whole load before the dialog showed the active one),
+/// or the whole workbook, the same load as the Load-all prompt, joined if one
+/// already runs. `notLoaded` is the status shown while it runs. False (after
+/// a status message) when that is too large to load, the load failed or
+/// timed out, or the user switched workbooks meanwhile.
 async function loadWorkbookForPrint(
   ctx: PageLayoutContext,
   state: LazyWorkbookState,
   messages: { readonly notLoaded: string; readonly failed: string },
+  sheetId?: string,
 ): Promise<boolean> {
   if (state.flags.preloadComplete) return true
-  if (!fitsFullLoad(workbookCellCounts(state.file.sheets))) {
+  // live formulas calculate across sheets, and a copied sheet streams its
+  // source's cells: both load the workbook whole
+  const only =
+    state.formulaMode || (sheetId !== undefined && state.streamAliases.has(sheetId))
+      ? undefined
+      : sheetId
+  const ready = (): boolean =>
+    only === undefined ? state.flags.preloadComplete : sheetFullyLoaded(state, only)
+  if (ready()) return true
+  // sheets loaded one by one stay in the model: together they keep to the
+  // budget the whole workbook would have
+  const held = only === undefined ? null : new Set([only, ...fullyLoadedSheetIds(state)])
+  const counted = held ? state.file.sheets.filter((sheet) => held.has(sheet.id)) : state.file.sheets
+  if (!fitsFullLoad(workbookCellCounts(counted))) {
     ctx.setMessage(t('appPrintWorkbookTooLarge'))
     return false
   }
@@ -588,14 +664,18 @@ async function loadWorkbookForPrint(
   const timeout = new Promise<'timeout'>((resolve) => {
     timer = setTimeout(() => resolve('timeout'), FULL_LOAD_TIMEOUT_MS)
   })
-  const settled = startFullLoad(runtime, ctx.lazyWorkbookRef, ctx.setMessage).then(
+  const load =
+    only === undefined
+      ? startFullLoad(runtime, ctx.lazyWorkbookRef, ctx.setMessage)
+      : startSheetLoad(runtime, ctx.lazyWorkbookRef, only, ctx.setMessage)
+  const settled = load.then(
     () => 'settled' as const,
     () => 'failed' as const,
   )
   const outcome = await Promise.race([settled, timeout]).finally(() => clearTimeout(timer))
   // The workbook was replaced: whatever replaced it owns the status line.
   if (ctx.lazyWorkbookRef.current !== state) return false
-  if (outcome !== 'settled' || !state.flags.preloadComplete) {
+  if (outcome !== 'settled' || !ready()) {
     ctx.setMessage(messages.failed)
     return false
   }
@@ -609,20 +689,26 @@ export async function openPrintPreviewHost(
   ctx: PageLayoutContext,
 ): Promise<PrintPreviewHost | null> {
   const state = ctx.lazyWorkbookRef.current
-  if (state && !state.flags.preloadComplete) {
-    if (!ctx.univerRef.current?.univerAPI.getActiveWorkbook()?.getActiveSheet()) {
-      ctx.setMessage(t('appActiveSheetUnavailable'))
-      return null
+  const activeSheet = () => ctx.univerRef.current?.univerAPI.getActiveWorkbook()?.getActiveSheet()
+  const messages = { notLoaded: t('appPrintNeedsFullLoad'), failed: t('appPrintFailed') }
+  // The dialog opens on the sheet that is active once everything awaited has
+  // landed, so a sheet switched to meanwhile is loaded in its turn.
+  for (;;) {
+    if (state && !state.flags.preloadComplete) {
+      const sheetId = activeSheet()?.getSheetId()
+      if (sheetId === undefined) {
+        ctx.setMessage(t('appActiveSheetUnavailable'))
+        return null
+      }
+      if (!(await loadWorkbookForPrint(ctx, state, messages, sheetId))) return null
+      if (ctx.lazyWorkbookRef.current !== state) return null
     }
-    const loaded = await loadWorkbookForPrint(ctx, state, {
-      notLoaded: t('appPrintNeedsFullLoad'),
-      failed: t('appPrintFailed'),
-    })
-    if (!loaded) return null
+    await settleFormulas(ctx.univerRef.current)
+    runPayloadWrapMeasuresNow()
+    if (ctx.lazyWorkbookRef.current !== state) return null
+    const current = activeSheet()?.getSheetId()
+    if (!state || current === undefined || sheetFullyLoaded(state, current)) break
   }
-  await settleFormulas(ctx.univerRef.current)
-  runPayloadWrapMeasuresNow()
-  if (ctx.lazyWorkbookRef.current !== state) return null
   return createPrintPreviewHost(ctx)
 }
 
@@ -644,18 +730,23 @@ async function activeSheetPrintPayload(
     return null
   }
   const state = ctx.lazyWorkbookRef.current
-  if (state && !(await loadWorkbookForPrint(ctx, state, messages))) return null
-  await settleFormulas(ctx.univerRef.current)
-  runPayloadWrapMeasuresNow()
-
-  // The load and the formula pass awaited: take the sheet again, it may have
-  // changed meanwhile.
-  const worksheet = activeSheet()
-  if (!worksheet) {
-    ctx.setMessage(t('appActiveSheetUnavailable'))
-    return null
+  // The sheet exported is the one active once the load and the formula pass
+  // have landed, so a sheet switched to meanwhile is loaded in its turn.
+  let worksheet = activeSheet()
+  for (;;) {
+    if (state && !(await loadWorkbookForPrint(ctx, state, messages, worksheet?.getSheetId()))) {
+      return null
+    }
+    await settleFormulas(ctx.univerRef.current)
+    runPayloadWrapMeasuresNow()
+    worksheet = activeSheet()
+    if (!worksheet) {
+      ctx.setMessage(t('appActiveSheetUnavailable'))
+      return null
+    }
+    if (ctx.lazyWorkbookRef.current !== state) return null
+    if (!state || sheetFullyLoaded(state, worksheet.getSheetId())) break
   }
-  if (ctx.lazyWorkbookRef.current !== state) return null
 
   ctx.setMessage(messages.preparing)
   const sheetId = worksheet.getSheetId()
@@ -786,6 +877,10 @@ async function settledVisualFrames(
     }
   }
   const frames = installedVisualFrames(sheetId)
+  // The caller settled the formulas, however long that took: a chart that
+  // read its cells before then reads them again, and a tick lets it say so.
+  rereadChartCells()
+  await new Promise((resolve) => setTimeout(resolve, 0))
   await settleVisualNodes(document, frames)
   return frames
 }

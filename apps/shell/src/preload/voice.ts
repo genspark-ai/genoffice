@@ -33,6 +33,7 @@ const api: VoiceWindowApi = {
   composing: (on) => ipcRenderer.send(VOICE_CHANNELS.composing, on),
   pickFiles: () => ipcRenderer.invoke(VOICE_CHANNELS.pickFiles),
   detach: (path) => ipcRenderer.send(VOICE_CHANNELS.detach, path),
+  confirm: (id, yes) => ipcRenderer.send(VOICE_CHANNELS.confirm, id, yes),
   stop: () => ipcRenderer.send(VOICE_CHANNELS.stop),
   clear: () => ipcRenderer.send(VOICE_CHANNELS.clear),
   speech: (id, text) => ipcRenderer.send(VOICE_CHANNELS.speech, id, text),

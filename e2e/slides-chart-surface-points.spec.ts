@@ -11,7 +11,7 @@ import { join, resolve } from 'node:path'
 import { createRequire } from 'node:module'
 import JSZip from 'jszip'
 import type { SlidesApi } from '../apps/slides/src/shared/ipc'
-import { holdEvaluations } from './helpers'
+import { holdEvaluations, revealInGroup } from './helpers'
 
 declare global {
   interface Window {
@@ -214,10 +214,9 @@ async function shapeFillControl(page: Page) {
   if (!(await home.getAttribute('class'))?.split(' ').includes('active')) await home.click()
   const control = page.locator('.ribbon-body button[aria-label="Shape Fill"]').first()
   const folded = page
-    .locator('.ribbon-body [data-rbgroup="drawing"] button.rb-big')
+    .locator('.ribbon-body [data-ribbon-group="drawing"] button.rb-group-fold')
     .filter({ hasText: 'Drawing' })
-  await expect(control.or(folded).first()).toBeVisible({ timeout: 15_000 })
-  if (!(await control.isVisible())) await folded.click({ timeout: 15_000 })
+  await revealInGroup(control.first(), folded.first())
   await expect(control).toBeVisible()
   return control
 }

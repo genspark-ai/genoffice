@@ -68,7 +68,7 @@ export function ExportVideoDialog({
   }
 
   return (
-    <div className="modal-backdrop" onClick={cancel}>
+    <div className="modal-backdrop">
       <div className="modal export-video-dialog" onClick={(e) => e.stopPropagation()}>
         <h2>{t('appExportVideoTitle')}</h2>
         {progress == null ? (

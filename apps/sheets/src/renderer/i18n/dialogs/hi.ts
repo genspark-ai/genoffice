@@ -128,6 +128,8 @@ export const hi = {
   dlgHfFooterLeft: 'पादलेख · बायां',
   dlgHfFooterCenter: 'पादलेख · मध्य',
   dlgHfFooterRight: 'पादलेख · दायां',
+  dlgMarginsHeader: 'शीर्षलेख',
+  dlgMarginsFooter: 'पादलेख',
   dlgHfPageNumber: 'पृष्ठ संख्या',
   dlgHfPageCount: 'कुल पृष्ठ',
   dlgHfDate: 'दिनांक',

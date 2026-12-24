@@ -11,7 +11,7 @@ import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from '
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { crc32, deflateSync } from 'node:zlib'
-import { launchShell, closeAndSaveVideo, waitForPageWithUrl } from './helpers'
+import { launchShell, closeAndSaveVideo, waitForPageWithUrl, reveal } from './helpers'
 import {
   docxWith,
   para,
@@ -311,7 +311,7 @@ test('Align is on the Shape Format and Picture Format tabs; a dragged group foll
     await expect(page.locator('.doc-multi-selected')).toHaveCount(1)
     const before = await rects(page, OBJECTS)
     await showTab(page, /^Shape Format$/)
-    await page.locator('.ribbon-body .rb-align-objects').click()
+    await (await reveal(page.locator('.ribbon-body .rb-align-objects'))).click()
     await page.screenshot({ path: test.info().outputPath('shape-format-align.png') })
     await page.locator('.layout-menu button', { hasText: /^Align Left$/ }).click()
     await expect
@@ -335,7 +335,7 @@ test('Align is on the Shape Format and Picture Format tabs; a dragged group foll
     // Picture Format, a picture beside text: against the margin once that is what Align lines up with
     await objects.nth(3).click()
     await showTab(page, /^Picture Format$/)
-    await page.locator('.ribbon-body .rb-align-objects').click()
+    await (await reveal(page.locator('.ribbon-body .rb-align-objects'))).click()
     await page.locator('.layout-menu button', { hasText: /^Align to Margin$/ }).click()
     await expect(
       page.locator('.layout-menu button', { hasText: /^Align to Margin$/ }),
@@ -355,7 +355,9 @@ test('Align is on the Shape Format and Picture Format tabs; a dragged group foll
     for (const i of [1, 2, 3]) await objects.nth(i).click({ modifiers: ['Shift'] })
     await expect(page.locator('.doc-multi-selected')).toHaveCount(3)
     await showTab(page, /^Layout$/)
-    await page.locator('.rb-big', { hasText: /^Group$/ }).click()
+    await (
+      await reveal(page.locator('.rb-big:not(.rb-group-fold)', { hasText: /^Group$/ }))
+    ).click()
     await page.locator('.layout-menu button', { hasText: /^Group$/ }).click()
     await page.locator('.doc-page p', { hasText: 'Last' }).click()
     await objects.nth(1).click()

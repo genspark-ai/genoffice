@@ -26,6 +26,15 @@ describe('printablePagePt', () => {
     expect(page.width).toBeCloseTo((11 - 0.5) * 72, 5)
     expect(page.height).toBeCloseTo((8.5 - 1.5) * 72, 5)
   })
+
+  it('subtracts custom margins', () => {
+    const page = printablePagePt({
+      paperSize: 1,
+      margins: { left: 0.5, right: 1.5, top: 2, bottom: 0.25, header: 0.3, footer: 0.3 },
+    })
+    expect(page.width).toBeCloseTo((8.5 - 2) * 72, 5)
+    expect(page.height).toBeCloseTo((11 - 2.25) * 72, 5)
+  })
 })
 
 describe('computePageBoundaries', () => {

@@ -1,9 +1,12 @@
 import {
   aiPanelWidthAtPointer,
-  AiPanelSideButton,
   AiModelPicker,
   type AiModelPickerBridge,
+  AiRollbackButton,
+  AiRolledBackNote,
   AiWorkSession,
+  IconNewChat,
+  IconSidebarCollapse,
 } from '@genoffice/ui'
 import React, { useEffect, useRef, useState } from 'react'
 import {
@@ -35,6 +38,7 @@ import { useI18n, type TFunc } from '../i18n/locale'
 import { AiSkillChips, AiSkillsMenu, createFileNav, Markdown } from '@genoffice/ui'
 import { SHEET_NAV_SCHEME } from './sheet-nav'
 import { workRowRunning } from './work-row'
+import type { SheetsRollbackPoint } from '../ai-rollback'
 
 export function scopeLabel(range: string, columns: readonly string[] | null, t: TFunc): string {
   if (columns?.length === 1) return t('aiScopeColumn', { name: columns[0] ?? '' })
@@ -82,8 +86,12 @@ export interface AiChatMessage {
   readonly persisted?: boolean | undefined
   /** the run failed because Genspark is signed out — render an inline sign-in button */
   readonly loginRequired?: boolean | undefined
-  /** Set when this message reflects an auto-applied plan; renders an inline [Undo] button. */
-  readonly autoApplied?: { readonly opCount: number; readonly undoSteps: number } | undefined
+  /** where this run's edits begin in the workbook's history — rendered as an inline roll-back action */
+  readonly snapshot?: SheetsRollbackPoint | undefined
+  /** this run's edits were rolled back: the footer says so where it has no action to offer */
+  readonly rolledBack?: boolean | undefined
+  /** the roll-back was started from this reply and can still be undone from it */
+  readonly rollbackUndo?: boolean | undefined
   /** attachments consumed from the composer by this user message (read-only echo chips) */
   readonly attachments?: readonly AttachmentMeta[] | undefined
   /** skills the user attached to this message from the composer menu */
@@ -93,6 +101,19 @@ export interface AiChatMessage {
   /** tokens the provider billed for this reply, summed across its turns (absent when unreported) */
   readonly usage?: AiTokenUsageView | undefined
 }
+
+/** [label, composer prefill] for the empty state (fill the input, do not send):
+ *  a blank workbook gets something to build, one with data gets work on that data */
+const BUILD_STARTERS = [
+  ['aiStarterBudget', 'aiStarterBudget'],
+  ['aiStarterTracker', 'aiStarterTracker'],
+  ['aiStarterSalesReport', 'aiStarterSalesReport'],
+] as const
+const EDIT_STARTERS = [
+  ['aiStarterSummarizeLabel', 'aiStarterSummarizePrompt'],
+  ['aiStarterTotalsLabel', 'aiStarterTotalsPrompt'],
+  ['aiStarterFormulasLabel', 'aiStarterFormulasPrompt'],
+] as const
 
 const MODEL_BRIDGE: AiModelPickerBridge = {
   getSettings: () => window.desktopApi.getAiSettings(),
@@ -125,7 +146,8 @@ export function AiChatPanel({
   onSend,
   onStop,
   onNewChat,
-  onUndo,
+  onRollback,
+  onReapply,
   scopeRange,
   scopeColumns,
   scopeLocked,
@@ -135,7 +157,7 @@ export function AiChatPanel({
   onCollapse,
 }: {
   readonly isOpen: boolean
-  /** true suppresses even the collapsed rail (the "show the AI sidebar" setting is off) */
+  /** true leaves no collapsed rail: the ribbon's Genspark AI button reopens the panel */
   readonly hideRail?: boolean
   /** the workbook has cells with content — empty workbooks get "build me a sheet" copy instead */
   readonly hasContent: boolean
@@ -172,7 +194,8 @@ export function AiChatPanel({
   readonly onSendQueued?: (instruction: string, attachments: readonly AttachmentMeta[]) => boolean
   readonly onStop: () => void
   readonly onNewChat: () => void
-  readonly onUndo: (steps: number) => void
+  readonly onRollback: (index: number) => void
+  readonly onReapply: () => void
   /** A1 notation of the range this run is scoped to, or null when there is no
    *  scope — a resting single-cell selection carries no intent worth showing,
    *  and dismissing the chip clears it until the next selection change */
@@ -343,7 +366,7 @@ export function AiChatPanel({
   }
 
   if (!isOpen) {
-    // the sidebar setting is off: nothing to show until an explicit AI action opens the panel
+    // no rail: nothing to show until the ribbon button or an AI action opens the panel
     if (hideRail) return <></>
     return (
       <aside className="copilot collapsed">
@@ -444,10 +467,6 @@ export function AiChatPanel({
           Genspark
         </span>
         <div className="ai-panel-header-actions">
-          <AiPanelSideButton
-            lang={lang}
-            onMove={(side) => window.desktopApi.setAiPanelPrefs({ side })}
-          />
           {(chat.length > 0 || historicChat.length > 0) && (
             <button
               className="ai-header-btn"
@@ -467,7 +486,7 @@ export function AiChatPanel({
             data-tip={t('aiCollapsePanel')}
             aria-label={t('aiCollapsePanel')}
           >
-            <IconCollapse size={15} />
+            <IconSidebarCollapse size={15} />
           </button>
         </div>
       </header>
@@ -511,6 +530,21 @@ export function AiChatPanel({
             </div>
             <div className="ai-chat-empty-body">
               {t(hasContent ? 'aiEmptyBodyLine1' : 'aiEmptyBuildBody')}
+            </div>
+            <div className="ai-starter-list">
+              {(hasContent ? EDIT_STARTERS : BUILD_STARTERS).map(([label, promptKey]) => (
+                <button
+                  key={label}
+                  type="button"
+                  className="ai-starter"
+                  onClick={() => {
+                    onPromptChange(t(promptKey))
+                    inputRef.current?.focus()
+                  }}
+                >
+                  {t(label)}
+                </button>
+              ))}
             </div>
           </div>
         )}
@@ -570,25 +604,6 @@ export function AiChatPanel({
                     </span>
                   )
                 )}
-                {entry.autoApplied && (
-                  <div className="ai-auto-applied">
-                    <span className="ai-auto-applied-text">
-                      {t('aiAutoApplied', { count: entry.autoApplied.opCount })}
-                    </span>
-                    {/* undoSteps 0 = the batch exceeded the undo budget and
-                        kept no stack entry; a forced 1-step undo would revert
-                        the user's own previous action instead. */}
-                    {(entry.autoApplied.undoSteps ?? 1) > 0 && (
-                      <button
-                        className="ai-undo-btn"
-                        onClick={() => onUndo(Math.max(1, entry.autoApplied?.undoSteps ?? 1))}
-                        data-tip={t('aiUndoTitle')}
-                      >
-                        {t('aiUndo')}
-                      </button>
-                    )}
-                  </div>
-                )}
                 {entry.loginRequired && (
                   <button
                     className="ai-login-btn"
@@ -597,12 +612,33 @@ export function AiChatPanel({
                     {t('aiGskLoginBtn')}
                   </button>
                 )}
-                {/* the request's token total: once, after the run ends, at the far end of the reply footer */}
-                {entry.usage && (chat[index + 1] ? chat[index + 1]?.role === 'user' : !aiBusy) && (
-                  <div className="ai-msg-toolbar">
-                    <AiUsageChip usage={entry.usage} conversation={sessionUsage} lang={lang} />
-                  </div>
-                )}
+                {/* reply footer, once the run ends: the roll-back action, and the request's token total at the far end */}
+                {(entry.usage || entry.snapshot || entry.rolledBack) &&
+                  (chat[index + 1] ? chat[index + 1]?.role === 'user' : !aiBusy) && (
+                    <div className="ai-msg-toolbar">
+                      {entry.rolledBack && !entry.rollbackUndo && (
+                        <AiRolledBackNote label={t('aiRolledBack')} />
+                      )}
+                      {entry.rollbackUndo && (
+                        <AiRollbackButton
+                          reapply
+                          label={t('aiRollbackUndo')}
+                          disabled={aiBusy}
+                          onClick={onReapply}
+                        />
+                      )}
+                      {entry.snapshot && !entry.rolledBack && (
+                        <AiRollbackButton
+                          label={t('aiRollback')}
+                          disabled={aiBusy}
+                          onClick={() => onRollback(index)}
+                        />
+                      )}
+                      {entry.usage && (
+                        <AiUsageChip usage={entry.usage} conversation={sessionUsage} lang={lang} />
+                      )}
+                    </div>
+                  )}
               </>
             )}
           </div>
@@ -824,45 +860,4 @@ function formatCell(
   if (cell.formula) return cell.formula
   if (cell.value === null) return t('aiCellEmpty')
   return String(cell.value)
-}
-
-function Svg({ size, children }: { size: number; children: React.ReactNode }): React.JSX.Element {
-  return (
-    <svg
-      width={size}
-      height={size}
-      viewBox="0 0 16 16"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.2"
-      strokeLinecap="round"
-      aria-hidden
-    >
-      {children}
-    </svg>
-  )
-}
-
-function IconNewChat({ size }: { size: number }): React.JSX.Element {
-  return (
-    <Svg size={size}>
-      <path
-        d="M13.5 7.2V3.5A1 1 0 0 0 12.5 2.5H3.5A1 1 0 0 0 2.5 3.5V11A1 1 0 0 0 3.5 12H5.3V14L7.9 12H9.2"
-        strokeLinejoin="round"
-      />
-      <path d="M12.2 9.4v4M10.2 11.4h4" />
-    </Svg>
-  )
-}
-
-function IconCollapse({ size }: { size: number }): React.JSX.Element {
-  // Mirrored glyph: the AI panel docks on the LEFT, so the divider and arrow point left
-  return (
-    <Svg size={size}>
-      {/* 1.248 units at 15px = the 1.17px line every app's panel header uses */}
-      <rect x="1.5" y="2.5" width="13" height="11" rx="1" strokeWidth="1.248" />
-      <path d="M5.5 2.5v11" strokeWidth="1.248" />
-      <path d="M12.5 8H8.1M9.8 5.9 7.7 8l2.1 2.1" strokeWidth="1.248" strokeLinejoin="round" />
-    </Svg>
-  )
 }

@@ -27,11 +27,12 @@ test('AI panel side persists across restart and updates an open Docs tab without
     const draft = editor.locator('.ai-composer textarea')
     await draft.fill('Keep this unsent draft when switching sides')
 
-    await editor.getByRole('button', { name: 'Move AI panel to the left', exact: true }).click()
+    // the side is a setting: an open tab follows it
+    await page.evaluate(() => window.aiOffice.setAiPanelPrefs({ side: 'left' }))
     await expect(editor.locator('html')).toHaveAttribute('data-ai-panel-side', 'left')
     expect((await dock.boundingBox())!.x).toBeLessThan((await content.boundingBox())!.x)
     await expect(draft).toHaveValue('Keep this unsent draft when switching sides')
-    await editor.getByRole('button', { name: 'Move AI panel to the right', exact: true }).click()
+    await page.evaluate(() => window.aiOffice.setAiPanelPrefs({ side: 'right' }))
     await expect(editor.locator('html')).toHaveAttribute('data-ai-panel-side', 'right')
     const before = (await dock.boundingBox())!.width
     const resizer = editor.locator('.ai-panel-resizer')
@@ -44,12 +45,13 @@ test('AI panel side persists across restart and updates an open Docs tab without
     await editor.mouse.up()
     await expect.poll(async () => (await dock.boundingBox())!.width).toBeGreaterThan(before + 30)
     await editor.getByRole('button', { name: 'Collapse panel', exact: true }).click()
-    await expect.poll(async () => Math.round((await dock.boundingBox())!.width)).toBe(34)
-    await editor.locator('.ai-rail').click()
+    // collapsed, the panel leaves no rail: the ribbon's Genspark AI button brings it back
+    await expect.poll(async () => Math.round((await dock.boundingBox())!.width)).toBe(0)
+    await editor.locator('.ribbon-body .ai-entry').click()
     await expect(draft).toBeVisible()
     await expect(draft).toHaveValue('Keep this unsent draft when switching sides')
     await editor.getByRole('button', { name: 'View', exact: true }).click()
-    await editor.getByRole('button', { name: 'Navigation Pane', exact: true }).click()
+    await editor.getByRole('checkbox', { name: 'Navigation Pane', exact: true }).click()
     await expect(editor.locator('.nav-pane')).toBeVisible()
     expect((await editor.locator('.nav-pane').boundingBox())!.x).toBeLessThan(
       (await editor.locator('.editor-area').boundingBox())!.x,

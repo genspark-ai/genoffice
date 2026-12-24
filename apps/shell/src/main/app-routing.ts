@@ -38,6 +38,6 @@ export function fileTitle(path: string): string {
 export function renameStaysInApp(from: string, newName: string): boolean {
   const current = appForPath(from)
   if (!current) return true
-  // a Visio drawing under a .whiteboard name (or the reverse) is routed but cannot be read
+  // a Visio drawing under a board's name (or the reverse) is routed but cannot be read
   return appForPath(newName) === current && VISIO_RE.test(from) === VISIO_RE.test(newName)
 }

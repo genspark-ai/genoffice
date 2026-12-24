@@ -85,7 +85,9 @@ test('Design > Themes: a pick repaints the page and the style set cards at once,
       .toBe('rgb(68, 114, 196)')
     await page.screenshot({ path: test.info().outputPath('theme-before.png') })
 
-    const themes = page.locator('.rb-big', { has: page.getByText('Themes', { exact: true }) })
+    const themes = page.locator('.rb-big:not(.rb-group-fold)', {
+      has: page.getByText('Themes', { exact: true }),
+    })
     await themes.click()
     const menu = page.locator('[data-rb-panel]')
     await expect(menu.locator('button.active')).toHaveText(/Office/)
@@ -152,7 +154,9 @@ test('a theme part that came without a format scheme is saved with one once a th
     await expect(heading).toBeVisible({ timeout: 30_000 })
     await page.locator('.doc-page p', { hasText: 'plain' }).first().click()
     await page.locator('.ribbon-tab', { hasText: /^Design$/ }).click()
-    await page.locator('.rb-big', { has: page.getByText('Themes', { exact: true }) }).click()
+    await page
+      .locator('.rb-big:not(.rb-group-fold)', { has: page.getByText('Themes', { exact: true }) })
+      .click()
     await page.locator('[data-rb-panel] button', { hasText: 'Facet' }).click()
     await expect
       .poll(() => heading.evaluate((el) => getComputedStyle(el).color))

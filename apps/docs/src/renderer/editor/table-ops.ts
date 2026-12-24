@@ -18,6 +18,7 @@ import { t } from '../i18n/locale'
 import {
   columnWidthsPx,
   copyCellFormatting,
+  derivedWidthsPx,
   insertColumnAt,
   insertRowAt,
   pctOf,
@@ -25,6 +26,7 @@ import {
 } from '../ai/table-ops'
 import { rowPageExtraPx } from './table-row-drag'
 import { TRACK_IGNORE, activeTracking, revisionDateNow, withTrackMarker } from './revisions'
+import { cellAttrsUnder, rowLookUnder, tblPrExWith } from './table-row-look'
 
 /** cells (by position in the table) covering grid columns [left, right) */
 function columnCells(table: PmNode, map: TableMap, left: number, right: number): number[] {
@@ -456,6 +458,196 @@ export function splitTableAtSelection(): Command {
   }
 }
 
+// px-rounded grids of two tables drift apart by a fraction per column
+const EDGE_SNAP_PX = 1.5
+
+/**
+ * Whether Word would make one table of the two once nothing stands between
+ * them. Floating tables, tables of opposite direction, content controls and
+ * tables that are a tracked insertion or deletion stay apart.
+ */
+export function joinableTables(upper: PmNode, lower: PmNode): boolean {
+  if (upper.type.name !== 'docTable' || lower.type !== upper.type) return false
+  const plain = (table: PmNode) =>
+    !table.attrs.tblFloatSource && !table.attrs.sdtShell && !table.attrs.blockRevision
+  return (
+    plain(upper) &&
+    plain(lower) &&
+    !!upper.attrs.bidiVisual === !!lower.attrs.bidiVisual &&
+    rowLookUnder(upper, lower) !== false
+  )
+}
+
+/**
+ * The lower table's rows and cells as they go under the upper table: each row
+ * states the table formatting the upper table does not share (w:tblPrEx), its
+ * cells draw it, and a header-row cell becomes a plain one. Null when a row's
+ * own exception bytes cannot take the addition.
+ */
+function lowerHalf(upper: PmNode, lower: PmNode, g: Grid): Grid | null {
+  const look = rowLookUnder(upper, lower)
+  if (look === false) return null
+  const plainCell = lower.type.schema.nodes.docTableCell
+  const real = (c: GridCell) => !c.node.attrs.gridGap || c.node.attrs.mergeGap
+  const edges = g.rows.map(() => ({ first: Infinity, last: -1 }))
+  for (const c of g.cells.filter(real))
+    for (let row = c.top; row < c.top + c.rowspan; row++) {
+      edges[row].first = Math.min(edges[row].first, c.left)
+      edges[row].last = Math.max(edges[row].last, c.left)
+    }
+  const cells = g.cells.map((c) => {
+    const attrs =
+      look && !c.node.attrs.gridGap
+        ? cellAttrsUnder(c.node.attrs, look, {
+            firstInRow: c.left === edges[c.top].first,
+            lastInRow: c.left === edges[c.top].last,
+            firstRow: false,
+            lastRow: c.top + c.rowspan === g.rows.length,
+          })
+        : c.node.attrs
+    if (attrs === c.node.attrs && c.node.type === plainCell) return c
+    return { ...c, node: plainCell.create(attrs, c.node.content) }
+  })
+  if (!look) return { ...g, cells }
+  const rows: PmNode[] = []
+  for (const row of g.rows) {
+    const rawTblPrEx = tblPrExWith(row.attrs.rawTblPrEx as string | null, look)
+    if (rawTblPrEx === null) return null
+    rows.push(row.type.create({ ...row.attrs, rawTblPrEx }))
+  }
+  return { ...g, rows, cells }
+}
+
+function columnEdges(widths: number[]): number[] {
+  const edges = [0]
+  for (const w of widths) edges.push(edges[edges.length - 1] + w)
+  return edges
+}
+
+/** `edges` with each one moved onto a `fixed` edge it nearly meets, order kept */
+function snapEdges(edges: number[], fixed: number[]): number[] {
+  const out: number[] = []
+  edges.forEach((edge, i) => {
+    const near = fixed.find((f) => Math.abs(f - edge) <= EDGE_SNAP_PX)
+    const free =
+      near !== undefined &&
+      (i === 0 || near > out[i - 1]) &&
+      (i === edges.length - 1 || near < edges[i + 1])
+    out.push(free ? near : edge)
+  })
+  return out
+}
+
+/**
+ * The inverse of Split Table: the lower table's rows go on as rows of the
+ * upper one, which keeps its table properties. Each row keeps its own cell
+ * widths: the grid becomes the union of both tables' column edges, cells span
+ * what they covered, and rows of the narrower table end in a w:gridAfter gap.
+ */
+export function joinTables(upper: PmNode, lower: PmNode): PmNode | null {
+  if (!joinableTables(upper, lower)) return null
+  const a = gridOf(upper)
+  const b = lowerHalf(upper, lower, gridOf(lower))
+  if (!b) return null
+  const below = (cells: GridCell[]) => cells.map((c) => ({ ...c, top: c.top + a.rows.length }))
+  const rows = [...a.rows, ...b.rows]
+  const pxA = columnWidthsPx(upper, a.map)
+  const pxB = columnWidthsPx(lower, b.map)
+  const edgesA = columnEdges(pxA ?? derivedWidthsPx(upper, a.map))
+  const edgesB = snapEdges(columnEdges(pxB ?? derivedWidthsPx(lower, b.map)), edgesA)
+  if (
+    !pxA &&
+    !pxB &&
+    edgesB.every((edge, i) => edge === edgesA[i]) &&
+    edgesB.length === edgesA.length
+  )
+    return buildTable(upper, rows, [...a.cells, ...below(b.cells)])
+  const edges = [...new Set([...edgesA, ...edgesB])].sort((x, y) => x - y)
+  const widths = edges.slice(1).map((edge, i) => edge - edges[i])
+  const schema = upper.type.schema
+  const onUnion = (g: Grid, own: number[]): GridCell[] => {
+    const at = (col: number) => edges.indexOf(own[col])
+    const cells = g.cells.map((c) => {
+      const left = at(c.left)
+      return { ...c, left, colspan: at(c.left + c.colspan) - left }
+    })
+    const end = at(g.map.width)
+    if (end === widths.length) return cells
+    for (let row = 0; row < g.rows.length; row++) {
+      const last = cells.find(
+        (c) => c.top <= row && row < c.top + c.rowspan && c.left + c.colspan === end,
+      )
+      if (!last) continue
+      if (last.node.attrs.gridGap) last.colspan = widths.length - last.left
+      else
+        cells.push({
+          node: last.node.type.create(
+            {
+              ...last.node.attrs,
+              gridGap: true,
+              mergeGap: false,
+              fill: null,
+              borders: null,
+              cellRevision: null,
+            },
+            blankCellContent(schema, last.node),
+          ),
+          top: row,
+          left: end,
+          rowspan: 1,
+          colspan: widths.length - end,
+        })
+    }
+    return cells
+  }
+  const sized = (c: GridCell): GridCell => ({
+    ...c,
+    node: c.node.type.create(
+      { ...c.node.attrs, colwidth: widths.slice(c.left, c.left + c.colspan) },
+      c.node.content,
+    ),
+  })
+  const total = edges[edges.length - 1]
+  const upperGridHolds = edges.length === edgesA.length
+  // a percentage grid that holds stays one: the lower cells drop their px widths for its shares
+  if (!pxA && upperGridHolds) {
+    const shared = (c: GridCell): GridCell => ({
+      ...c,
+      node: c.node.type.create({ ...c.node.attrs, colwidth: null }, c.node.content),
+    })
+    return buildTable(upper, rows, [...a.cells, ...below(onUnion(b, edgesB)).map(shared)])
+  }
+  return buildTable(
+    upper,
+    rows,
+    [...onUnion(a, edgesA), ...below(onUnion(b, edgesB))].map(sized),
+    // the upper table's own grid, unchanged, keeps its declared shares
+    upperGridHolds
+      ? upper.attrs
+      : {
+          ...upper.attrs,
+          colWidthsPct: widths.map((w) => (w / total) * 100),
+          widthPx: upper.attrs.widthPx == null ? null : Math.ceil(total - 1e-6),
+        },
+  )
+}
+
+/**
+ * Join the table at `pos` with the table right after it. A caret left on the
+ * seam goes where Word leaves it: the first cell of what was the lower table.
+ */
+export function joinTablesAt(tr: Transaction, pos: number): boolean {
+  const upper = tr.doc.nodeAt(pos)
+  const lower = upper && tr.doc.nodeAt(pos + upper.nodeSize)
+  const joined = upper && lower && joinTables(upper, lower)
+  if (!joined) return false
+  const end = pos + upper.nodeSize + lower.nodeSize
+  const caretOnSeam = tr.selection.from >= pos && tr.selection.to <= end
+  tr.replaceWith(pos, end, joined)
+  if (caretOnSeam) caretIntoCell(tr, pos, joined, upper.childCount, 0)
+  return true
+}
+
 /** rows of a multi-row selection, else the whole table */
 function rowRange(rect: ReturnType<typeof selectedRect>): [number, number] {
   return rect.bottom - rect.top > 1 ? [rect.top, rect.bottom] : [0, rect.map.height]
@@ -545,8 +737,10 @@ export function insertRowsOrColumns(
       dispatch?.(tr)
       return true
     }
-    const at = where === 'left' ? rect.left : rect.right
-    const ref = where === 'left' ? rect.left : rect.right - 1
+    // left / right are the sides on screen: a right-to-left table lays its columns out from the right
+    const before = (where === 'left') !== (rect.table.attrs.bidiVisual === true)
+    const at = before ? rect.left : rect.right
+    const ref = before ? rect.left : rect.right - 1
     const widths = columnWidthsPx(rect.table, rect.map)
     const pct = pctOf(rect.table, rect.map, widths)
     const newWidths = widths ? [...widths] : null
@@ -560,7 +754,7 @@ export function insertRowsOrColumns(
       tr,
       tablePos,
       (r) => r.left >= at && r.left < at + n && r.right === r.left + 1,
-      (r) => [r.top, where === 'left' ? at + n : at - 1],
+      (r) => [r.top, before ? at + n : at - 1],
     )
     const total = newWidths?.reduce((sum, w) => sum + w, 0) ?? 0
     // over-wide grids shrink proportionally into the content box (Word keeps the page width)

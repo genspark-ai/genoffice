@@ -29,7 +29,7 @@ import { PreviewFrame, type PreviewFrameHandle } from './preview/PreviewFrame'
 import { instrumentForPreview } from './preview/instrument'
 import type { ComputedSnapshot, ElementRect, FromInspector } from './preview/inspector-protocol'
 import inspectorSource from './preview/inspector.js?raw'
-import { AiPanel, GensparkMark, type AiPreset, type HtmlAiDeps } from './ai/AiPanel'
+import { AiPanel, type AiPreset, type HtmlAiDeps } from './ai/AiPanel'
 import { AiAskPopover, type AnchorRect, type AskMode } from './components/AiAskPopover'
 import {
   EDIT_QUEUE_MAX,
@@ -57,6 +57,7 @@ import {
   type ViewRequest,
 } from '@genoffice/ui/view-control'
 import { FloatToolbar } from './components/FloatToolbar'
+import { Fl } from './components/icons'
 import { RedactDialog } from './components/RedactDialog'
 import { redactClearPlan, redactMarkPlan, type RedactPlan } from './document/redact-edit'
 import {
@@ -161,8 +162,8 @@ export default function App() {
   const [draftHtml, setDraftHtml] = useState<string | null>(null)
   const [historyState, setHistoryState] = useState({ undo: false, redo: false })
   const [aiOpen, setAiOpen] = useState(() => aiPanelInitiallyOpen('htmlapp.showAi'))
-  // the sidebar switch is a soft hide; it closes the panel when it turns off
-  const aiSidebarEnabled = useAiSidebarEnabled(setAiOpen)
+  // the sidebar switch still closes the panel when it turns off; collapsed, it leaves no rail either way
+  useAiSidebarEnabled(setAiOpen)
   const [aiPreset, setAiPreset] = useState<AiPreset | null>(null)
   const [editQueue, setEditQueue] = useState<EditQueueItem[]>([])
   const [askMode, setAskMode] = useState<AskMode | null>(null)
@@ -1460,6 +1461,9 @@ export default function App() {
     await doSave('saveAs', undefined, stem)
   }, [doSave, getMap])
 
+  // File menu ▸ Name with AI
+  useEffect(() => window.htmlApi.onNameWithAiRequest(() => void nameWithAi()), [nameWithAi])
+
   const zoomIn = useCallback(() => setZoom((z) => clampZoom(Math.round(z) + ZOOM_STEP)), [])
   const zoomOut = useCallback(() => setZoom((z) => clampZoom(Math.round(z) - ZOOM_STEP)), [])
   const cycleView = useCallback(
@@ -1849,8 +1853,6 @@ export default function App() {
         disabled={status !== 'ready'}
         dirty={dirty}
         onSave={() => void doSave('save')}
-        onSaveAs={() => void doSave('saveAs')}
-        onNameWithAi={() => void nameWithAi()}
         onFind={() => openFind(false)}
         canUndo={historyState.undo}
         canRedo={historyState.redo}
@@ -1882,21 +1884,9 @@ export default function App() {
       />
 
       <div className="app-main">
-        <div
-          className={`ai-dock${aiOpen ? '' : ' collapsed'}${
-            !aiSidebarEnabled && !aiOpen ? ' ai-dock-off' : ''
-          }`}
-        >
-          {!aiOpen && aiSidebarEnabled && (
-            <button
-              className="ai-rail"
-              data-tip={t('aiOpenAssistant')}
-              aria-label={t('aiOpenAssistant')}
-              onClick={() => setAiOpen(true)}
-            >
-              <GensparkMark size={18} />
-            </button>
-          )}
+        {/* collapsed, the panel leaves no rail (as in Docs): the ribbon's
+            Genspark AI button brings it back */}
+        <div className={`ai-dock${aiOpen ? '' : ' collapsed ai-dock-off'}`}>
           {/* stays mounted while collapsed: an in-flight run, its snapshots and the loop context survive */}
           <AiPanel
             deps={aiDeps}
@@ -2078,35 +2068,37 @@ export default function App() {
                 }))}
                 onPick={setDevice}
               />
-              <button
-                type="button"
-                className="zoom-btn"
-                aria-label={t('zoomOut')}
-                onClick={zoomOut}
-                disabled={zoom <= MIN_ZOOM}
-              >
-                −
-              </button>
-              <input
-                className="zoom-slider"
-                type="range"
-                min={MIN_ZOOM}
-                max={MAX_ZOOM}
-                step={ZOOM_STEP}
-                value={Math.round(zoom)}
-                aria-label={t('zoom')}
-                onChange={(event) => setZoom(Number(event.target.value))}
-              />
-              <button
-                type="button"
-                className="zoom-btn"
-                aria-label={t('zoomIn')}
-                onClick={zoomIn}
-                disabled={zoom >= MAX_ZOOM}
-              >
-                +
-              </button>
-              <span className="zoom-value">{Math.round(zoom)}%</span>
+              <span className="status-zoom">
+                <button
+                  type="button"
+                  className="zoom-btn"
+                  aria-label={t('zoomOut')}
+                  onClick={zoomOut}
+                  disabled={zoom <= MIN_ZOOM}
+                >
+                  <Fl name="zoomOut" size={12} />
+                </button>
+                <input
+                  className="zoom-slider"
+                  type="range"
+                  min={MIN_ZOOM}
+                  max={MAX_ZOOM}
+                  step={ZOOM_STEP}
+                  value={Math.round(zoom)}
+                  aria-label={t('zoom')}
+                  onChange={(event) => setZoom(Number(event.target.value))}
+                />
+                <button
+                  type="button"
+                  className="zoom-btn"
+                  aria-label={t('zoomIn')}
+                  onClick={zoomIn}
+                  disabled={zoom >= MAX_ZOOM}
+                >
+                  <Fl name="zoomIn" size={12} />
+                </button>
+                <span className="zoom-value">{Math.round(zoom)}%</span>
+              </span>
             </div>
           </footer>
         </div>

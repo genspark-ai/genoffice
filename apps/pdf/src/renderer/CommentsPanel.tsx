@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
 import type { ReactElement } from 'react'
+import { IconReply } from '@genoffice/ui/chrome-icons'
 import type { NoteThreadItem } from './note-threads'
 import type { TFunc } from './i18n/locale'
 
@@ -76,7 +77,12 @@ function Row({
         <span className="pdf-comment-author">{root.author || '\u2014'}</span>
         <span className="pdf-comment-text">{root.contents}</span>
       </span>
-      {replies > 0 && <span className="pdf-comment-replies">↩ {replies}</span>}
+      {replies > 0 && (
+        <span className="pdf-comment-replies">
+          <IconReply size={12} />
+          {replies}
+        </span>
+      )}
     </button>
   )
 }

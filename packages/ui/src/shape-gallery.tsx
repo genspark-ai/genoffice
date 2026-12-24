@@ -245,22 +245,182 @@ export function shapePreviewPath(prst: string, w: number, h: number): string | n
   return null
 }
 
-/** Preview box for a prst: flowchart nodes are flat (also disambiguates them from diamond/ellipse). */
-export function shapePreviewBox(prst: string, size: number): { w: number; h: number } {
-  return prst.startsWith('flowChart') ? { w: size, h: size * 0.62 } : { w: size, h: size }
+/**
+ * Preview box for a prst, in the proportions Word's gallery draws it at:
+ * flowchart nodes are flat (also disambiguates them from diamond/ellipse);
+ * a double arrow squeezed into a square loses its shaft and reads as a
+ * diamond, so it is drawn long; ribbons and waves are wide banners.
+ */
+const PREVIEW_ASPECT: Record<string, [number, number]> = {
+  leftRightArrow: [1, 0.5],
+  upDownArrow: [0.5, 1],
+  ribbon: [1, 0.6],
+  ribbon2: [1, 0.6],
+  wave: [1, 0.66],
+  doubleWave: [1, 0.66],
+  curvedRightArrow: [0.72, 1],
 }
 
-/** Gallery cell: outline rendering of the preset geometry (matches the inserted shape). */
-export function ShapePreview({ prst, size = 18 }: { prst: string; size?: number }) {
-  const { w, h } = shapePreviewBox(prst, size)
-  const d = shapePreviewPath(prst, w, h)
+/** callouts whose tail reaches past the body: the body shrinks so the tail fits the cell */
+const CALLOUT_TAIL = new Set([
+  'wedgeRectCallout',
+  'wedgeRoundRectCallout',
+  'wedgeEllipseCallout',
+  'cloudCallout',
+])
+/** the default tail tip sits 1.125 body-heights down (adj2 = 62500) */
+const CALLOUT_REACH = 1.125
+const CALLOUT_BODY = 0.78
+
+export function shapePreviewBox(prst: string, size: number): { w: number; h: number } {
+  if (prst.startsWith('flowChart')) return { w: size, h: size * 0.62 }
+  if (CALLOUT_TAIL.has(prst)) return { w: size, h: size * CALLOUT_BODY }
+  const [aw, ah] = PREVIEW_ASPECT[prst] ?? [1, 1]
+  return { w: size * aw, h: size * ah }
+}
+
+/** where the w×h box sits in the size×size cell: centred, a callout with its tail */
+function previewOffset(prst: string, size: number, w: number, h: number): [number, number] {
+  const extent = CALLOUT_TAIL.has(prst) ? h * CALLOUT_REACH : h
+  return [(size - w) / 2, (size - extent) / 2]
+}
+
+/**
+ * Word's Curved Right Arrow: a band sweeping down the left side of an ellipse,
+ * the head at its lower end pointing right. The shared preset path is a rough
+ * stand-in that reads as a hook at gallery size, so the gallery draws this.
+ */
+function curvedRightArrowPreview(w: number, h: number): string {
+  const yc = 0.4 * h
+  const t = 0.32 * w
+  const head = 0.42 * w
+  const wing = 0.17 * h
+  const xA = w - head
+  const onEllipse = (rx: number, ry: number) => {
+    const c = (xA - w) / rx
+    return yc + ry * Math.sqrt(Math.max(0, 1 - c * c))
+  }
+  const yO = onEllipse(w, yc)
+  const yI = onEllipse(w - t, yc - t)
   return (
-    <svg
-      width={size}
-      height={size}
-      viewBox={`-1 ${-1 - (size - h) / 2} ${size + 2} ${size + 2}`}
-      aria-hidden
-    >
+    `M ${R(w)} 0 A ${R(w)} ${R(yc)} 0 0 0 ${R(xA)} ${R(yO)} ` +
+    `L ${R(xA)} ${R(yO + wing)} L ${R(w)} ${R((yO + yI) / 2)} L ${R(xA)} ${R(yI - wing)} ` +
+    `L ${R(xA)} ${R(yI)} A ${R(w - t)} ${R(yc - t)} 0 0 1 ${R(w)} ${R(t)} Z`
+  )
+}
+
+/**
+ * Word's ribbon banners at gallery size: the two ends (notched outer edges)
+ * tucked behind a wide front panel, all in one ink; a thin outline round the
+ * panel separates it from the ends so it does not read as one blob.
+ * `ribbon` lifts the panel above the ends, `ribbon2` drops it below.
+ */
+function ribbonPreview(prst: string, w: number, h: number): { back: string; front: string } {
+  const up = prst === 'ribbon'
+  const Y = (v: number) => R((up ? v : 1 - v) * h)
+  const end = (x0: number, x1: number, notch: number) =>
+    `M ${R(x0 * w)} ${Y(0.25)} L ${R(x1 * w)} ${Y(0.25)} L ${R(x1 * w)} ${Y(1)} ` +
+    `L ${R(x0 * w)} ${Y(1)} L ${R(notch * w)} ${Y(0.625)} Z`
+  return {
+    back: `${end(0, 0.25, 0.1)} ${end(1, 0.75, 0.9)}`,
+    front:
+      `M ${R(0.14 * w)} ${Y(0)} L ${R(0.86 * w)} ${Y(0)} L ${R(0.86 * w)} ${Y(0.75)} ` +
+      `L ${R(0.14 * w)} ${Y(0.75)} Z`,
+  }
+}
+
+/** parts that overlap on purpose (a tail over its bubble, a banner over its ends): filled as one */
+const NONZERO_FILL = new Set(['ribbon', 'ribbon2', ...CALLOUT_TAIL])
+/** line-only parts outside the silhouette (the pages behind a multidocument): drawn in ink */
+const OUTER_STROKE = new Set(['flowChartMultidocument'])
+
+/**
+ * The preset split the way Word's gallery paints it: `fill` is the solid
+ * silhouette, `stroke` the line-only parts (connectors, brackets, arcs, the
+ * inner lines of a cube or a frame), `shade` an action button's glyph.
+ */
+export function shapePreviewParts(
+  prst: string,
+  w: number,
+  h: number,
+): { fill?: string; stroke?: string; shade?: string } {
+  if (prst.startsWith('line')) {
+    const d = shapePreviewPath(prst, w, h)
+    return d ? { stroke: d } : {}
+  }
+  if (prst === 'curvedRightArrow') return { fill: curvedRightArrowPreview(w, h) }
+  const path = presetPolygon(prst, w, h)
+    ? null
+    : (presetPath(prst, w, h) ?? actionButtonPath(prst, w, h))
+  if (path) {
+    const fill = [path.path, path.fillPath].filter(Boolean).join(' ')
+    // an absent part is left out, not set to undefined (exactOptionalPropertyTypes)
+    return {
+      ...(fill ? { fill } : {}),
+      ...(path.strokePath ? { stroke: path.strokePath } : {}),
+      ...(path.shadePath ? { shade: path.shadePath } : {}),
+    }
+  }
+  const d = shapePreviewPath(prst, w, h)
+  return d ? { fill: d } : {}
+}
+
+/**
+ * Gallery cell: the preset geometry (matches the inserted shape). Outline by
+ * default; `filled` paints it as Word's gallery does, a solid silhouette in
+ * the current colour with only the line-only parts stroked.
+ */
+export function ShapePreview({
+  prst,
+  size = 18,
+  filled = false,
+}: {
+  prst: string
+  size?: number
+  filled?: boolean
+}) {
+  const { w, h } = shapePreviewBox(prst, size)
+  const [ox, oy] = previewOffset(prst, size, w, h)
+  const viewBox = `${-1 - ox} ${-1 - oy} ${size + 2} ${size + 2}`
+  if (filled && (prst === 'ribbon' || prst === 'ribbon2')) {
+    const r = ribbonPreview(prst, w, h)
+    return (
+      <svg width={size} height={size} viewBox={viewBox} aria-hidden>
+        <path d={r.back} fill="currentColor" />
+        <path d={r.front} fill="currentColor" stroke="var(--surface)" strokeWidth={0.8} />
+      </svg>
+    )
+  }
+  if (filled) {
+    const p = shapePreviewParts(prst, w, h)
+    const inked = !p.fill || OUTER_STROKE.has(prst)
+    return (
+      <svg width={size} height={size} viewBox={viewBox} aria-hidden>
+        {p.fill ? (
+          <path
+            d={p.fill}
+            fill="currentColor"
+            fillRule={NONZERO_FILL.has(prst) ? 'nonzero' : 'evenodd'}
+          />
+        ) : null}
+        {p.shade ? <path d={p.shade} fill="var(--surface)" fillOpacity={0.85} /> : null}
+        {p.stroke ? (
+          <path
+            d={p.stroke}
+            fill="none"
+            stroke={inked ? 'currentColor' : 'var(--surface)'}
+            strokeWidth={inked ? 1.4 : 1.1}
+            strokeLinejoin="round"
+            strokeLinecap="round"
+          />
+        ) : null}
+      </svg>
+    )
+  }
+  const d =
+    prst === 'curvedRightArrow' ? curvedRightArrowPreview(w, h) : shapePreviewPath(prst, w, h)
+  return (
+    <svg width={size} height={size} viewBox={viewBox} aria-hidden>
       {d ? (
         <path d={d} fill="none" stroke="currentColor" strokeWidth={1.2} strokeLinejoin="round" />
       ) : null}

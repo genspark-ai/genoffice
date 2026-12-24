@@ -58,6 +58,8 @@ export interface VoiceTurn {
   reply: string
   /** the changing calls that worked, each as its name and arguments */
   did?: string[]
+  /** run without the model: a view moved, or one step undone or redone */
+  quick?: true
   /** an assistant panel's outcome: said is the request handed over, reply what it ended with */
   panel?: true
 }
@@ -69,8 +71,10 @@ export interface VoiceCommandInput {
   transcript: string
   /** null: no document is open, only new_document can run */
   family: VoiceFamily | null
-  /** the document as the model should see it before acting */
+  /** the document as the model should see it before acting; a long one is cut */
   snapshot: string
+  /** what stands around the document (the other tabs, the menu commands): never cut */
+  around?: string
   /** op reference for the family; '' when it could not be loaded */
   guide: string
   tools: VoiceTool[]
@@ -98,6 +102,7 @@ export interface VoiceCommandInput {
 export interface VoiceContext {
   family: VoiceFamily | null
   snapshot: string
+  around?: string
   guide: string
   tools: VoiceTool[]
 }
@@ -167,6 +172,15 @@ function withSay(
   }
 }
 
+/** Thrown by a tool the user was asked about and did not let go ahead: the command ends there, with nothing tried in its place. */
+export class EndsCommand extends Error {}
+
+const OUT_OF_STEPS =
+  '(No more steps are left for this command. Say in one short sentence what was done and what was not. Not a message from the user.)'
+const ENDED =
+  '(The command ends here: the user was asked about that step and did not let it go ahead. Say in one short sentence what was not done and why, without asking again and without trying another way. Not a message from the user.)'
+const NOT_RUN = 'Not run: the command ended on the call before this one.'
+
 const SAME_AGAIN =
   '\n(The same call as before with the same outcome: it is not getting anywhere. Do not make it again: try another way, or say what is in the way.)'
 const SAME_REFUSED =
@@ -217,6 +231,9 @@ function clip(text: string, limit: number): string {
   return text.length > limit ? `${text.slice(0, limit)}\n…(truncated)` : text
 }
 
+const inFront = ({ snapshot, around = '' }: Pick<VoiceContext, 'snapshot' | 'around'>): string =>
+  clip(snapshot, SNAPSHOT_LIMIT) + around
+
 /** The last four commands, with the panel outcomes that came in among and after them. */
 function recentTurns(history: VoiceTurn[]): VoiceTurn[] {
   let commands = 0
@@ -239,7 +256,7 @@ function userMessage(input: VoiceCommandInput): string {
     .join('\n')
   return [
     recent ? `Earlier commands in this session:\n${recent}\n` : '',
-    `Current document:\n${clip(input.snapshot, SNAPSHOT_LIMIT)}\n`,
+    `Current document:\n${inFront(input)}\n`,
     attachedNote(input.attached ?? []),
     input.screenNote?.() ? `The screenshot:${input.screenNote()}\n` : '',
     `Spoken command: ${input.transcript}${replyLanguage(input.transcript, input.standing?.())}`,
@@ -348,6 +365,8 @@ export async function runVoiceCommand(input: VoiceCommandInput): Promise<VoiceCo
   let maxRounds = input.maxRounds ?? 6
   const roundsCap = maxRounds * 2
   let mutated = false
+  let closing = OUT_OF_STEPS
+  let rounds = 0
   const steered = (round: number): boolean => {
     // with no round left to act on it, what was said is left for the next command
     if (round >= roundsCap) return false
@@ -390,6 +409,7 @@ export async function runVoiceCommand(input: VoiceCommandInput): Promise<VoiceCo
     let acted = false
     let ran = false
     let settled = true
+    let ended = false
     for (const call of calls) {
       input.signal.throwIfAborted()
       const tool = byName.get(call.function.name)
@@ -407,6 +427,7 @@ export async function runVoiceCommand(input: VoiceCommandInput): Promise<VoiceCo
       if (!tool) result = `Unknown tool: ${call.function.name}`
       else if (!args) result = 'The arguments were not a JSON object.'
       else if (again && again.times >= 2) result = SAME_REFUSED
+      else if (ended) result = NOT_RUN
       else {
         try {
           result = await tool.run(args)
@@ -415,6 +436,7 @@ export async function runVoiceCommand(input: VoiceCommandInput): Promise<VoiceCo
           if (!finishes(tool) || tool.news?.(result)) settled = false
         } catch (error) {
           result = `Error: ${error instanceof Error ? error.message : String(error)}\n${ERROR_NOTE}`
+          if (error instanceof EndsCommand) ended = true
         }
         // a call that was refused or failed says nothing about the window
         if (ok && tool.unchanged && !before) made.set(key, { result, round, times: 1 })
@@ -442,6 +464,12 @@ export async function runVoiceCommand(input: VoiceCommandInput): Promise<VoiceCo
       if (!ok) settled = false
     }
     const more = steered(round)
+    // what the user said meanwhile is what they want now: the command goes on from that
+    if (ended && !more) {
+      closing = ENDED
+      rounds = round
+      break
+    }
     if (settled && said && !more) return { reply: said, mutated, rounds: round }
     // what is in front may be another document, page or window now: the tools and the state follow it
     const now = ran ? await input.refresh?.().catch(() => null) : null
@@ -460,7 +488,7 @@ export async function runVoiceCommand(input: VoiceCommandInput): Promise<VoiceCo
         role: 'user',
         content: withScreen(
           (now
-            ? `(What is in front as it is now, and your tools for it. Not a message from the user.)\nCurrent document:\n${clip(now.snapshot, SNAPSHOT_LIMIT)}\n`
+            ? `(What is in front as it is now, and your tools for it. Not a message from the user.)\nCurrent document:\n${inFront(now)}\n`
             : '') +
             (after
               ? `(The screen after these actions.${input.screenNote?.() ?? ''} Not a message from the user.)`
@@ -470,11 +498,11 @@ export async function runVoiceCommand(input: VoiceCommandInput): Promise<VoiceCo
       })
     }
   }
-  // out of rounds mid-task: one last answer without tools, so the user hears where it stands
+  // out of rounds mid-task, or ended on a step the user did not allow: one last answer without tools, so the user hears where it stands
   request.messages.push({
     role: 'user',
     content:
-      '(No more steps are left for this command. Say in one short sentence what was done and what was not. Not a message from the user.)',
+      closing === ENDED ? closing + replyLanguage(input.transcript, input.standing?.()) : closing,
   })
   let reply = ''
   for (let attempt = 0; attempt < 2; attempt++) {
@@ -484,7 +512,9 @@ export async function runVoiceCommand(input: VoiceCommandInput): Promise<VoiceCo
     if (!/DSML|<\/?invoke\b/.test(reply)) break
     reply = ''
   }
-  return { reply, mutated, rounds: maxRounds, unfinished: true }
+  return closing === ENDED
+    ? { reply, mutated, rounds }
+    : { reply, mutated, rounds: maxRounds, unfinished: true }
 }
 
 /** Cell addresses to preview from a loaded range such as "A1:F40", capped at `limit`. */

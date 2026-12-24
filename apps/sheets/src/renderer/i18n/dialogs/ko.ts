@@ -129,6 +129,8 @@ export const ko = {
   dlgHfFooterLeft: '바닥글 · 왼쪽',
   dlgHfFooterCenter: '바닥글 · 가운데',
   dlgHfFooterRight: '바닥글 · 오른쪽',
+  dlgMarginsHeader: '머리글',
+  dlgMarginsFooter: '바닥글',
   dlgHfPageNumber: '페이지 번호',
   dlgHfPageCount: '전체 페이지 수',
   dlgHfDate: '날짜',

@@ -132,6 +132,8 @@ export const hu = {
   dlgHfFooterLeft: 'Élőláb · bal',
   dlgHfFooterCenter: 'Élőláb · közép',
   dlgHfFooterRight: 'Élőláb · jobb',
+  dlgMarginsHeader: 'Élőfej',
+  dlgMarginsFooter: 'Élőláb',
   dlgHfPageNumber: 'Oldalszám',
   dlgHfPageCount: 'Oldalak száma',
   dlgHfDate: 'Dátum',

@@ -2,8 +2,8 @@
  * Rendering layer for animation playback — shared by the show view and the edit-area "Preview".
  *
  * - useAnimPlayer: holds the playback cursor (steps played + current step's rAF progress) and
- *   outputs each node's NodeAnimState; advance() moves one step (if playing, completes the
- *   current step immediately).
+ *   outputs each node's NodeAnimState; advance() moves one step (the one playing jumps to
+ *   its end).
  * - AnimatedSlideStage: static whole-page rendering same as SlideThumb, but each node is wrapped
  *   in a Konva Group driven by NodeAnimState (opacity/scale/rotation/offset/wipe clip,
  *   transformed around the node center).
@@ -20,13 +20,17 @@ import type {
 } from '@genoffice/pptx-render'
 import type { AnimationItem } from '../../shared/ipc'
 import {
+  advanceSteps,
   buildSteps,
   buildTriggerSteps,
   computeMediaCommands,
   hasLiveRepeat,
   computeNodeStates,
   fireTrigger,
+  stepDone,
+  stepEnded,
   triggerCursorsOf,
+  triggerStepsEnded,
   triggerSoundsAt,
   triggerSyncOf,
   parseParaStateKey,
@@ -79,8 +83,11 @@ export interface AnimPlayer {
   played: number
   /** Generation number of load/seek: incremented after a page loads; broadcasters use it to tell "the new page is in place" */
   epoch: number
-  /** Advance: playing → complete the current step immediately; otherwise play the next step. Returns false when nothing to play */
-  advance: () => boolean
+  /**
+   * Advance: the step playing jumps to its end and the next one starts. Returns false when no
+   * step is left to start; `stay` returns true for a last step cut short, which keeps the page.
+   */
+  advance: (stay?: boolean) => boolean
   /** Ids of the objects whose click plays effects on this page */
   triggerIds: ReadonlySet<string>
   /** A click on a trigger object plays its sequence's next step. Returns false when the object triggers nothing */
@@ -106,16 +113,6 @@ export interface AnimPlayer {
     playing: boolean,
     media?: 'keep' | 'fresh' | 'all',
   ) => void
-}
-
-/** The running step over: the next is up, and this one is on record as begun when it did. */
-function stepDone<
-  S extends { played: number; startedAt: number | null; starts: Array<number | undefined> },
->(s: S): S {
-  if (s.startedAt == null) return s
-  const starts = s.starts.slice()
-  starts[s.played] = s.startedAt
-  return { ...s, played: s.played + 1, startedAt: null, starts }
 }
 
 export function useAnimPlayer(canvasHpx: number, canvasWpx?: number): AnimPlayer {
@@ -149,15 +146,7 @@ export function useAnimPlayer(canvasHpx: number, canvasWpx?: number): AnimPlayer
         ([id, c]) => now - c.startedAt! >= (triggers.steps.get(id)?.[c.played]?.totalMs ?? 0),
       )
       if (done.length) {
-        setTriggers((s) => ({
-          ...s,
-          cursors: {
-            ...s.cursors,
-            ...Object.fromEntries(
-              done.map(([id, c]) => [id, { played: c.played + 1, startedAt: null }]),
-            ),
-          },
-        }))
+        setTriggers((s) => ({ ...s, cursors: triggerStepsEnded(s.cursors, done) }))
       } else {
         setTriggerNow(now)
         raf = requestAnimationFrame(tick)
@@ -202,7 +191,7 @@ export function useAnimPlayer(canvasHpx: number, canvasWpx?: number): AnimPlayer
       const t = performance.now() - state.startedAt!
       const total = state.steps[state.played]?.totalMs ?? 0
       if (t >= total) {
-        setState(stepDone)
+        setState((s) => stepEnded(s, state))
       } else {
         setElapsed(t)
         raf = requestAnimationFrame(tick)
@@ -286,19 +275,17 @@ export function useAnimPlayer(canvasHpx: number, canvasWpx?: number): AnimPlayer
     [],
   )
 
-  const advance = useCallback((): boolean => {
+  const advance = useCallback((stay = false): boolean => {
     const s = stateRef.current
-    if (s.startedAt != null) {
-      // Playing: complete the current step immediately
-      setState(stepDone(s))
-      return true
+    const next = advanceSteps(s, s.steps.length, performance.now(), stay)
+    const to = next ?? stepDone(s)
+    if (to !== s) {
+      if (next) setElapsed(0)
+      // a second press in the same frame goes on from here
+      stateRef.current = to
+      setState(to)
     }
-    if (s.played < s.steps.length) {
-      setElapsed(0)
-      setState({ ...s, startedAt: performance.now() })
-      return true
-    }
-    return false
+    return next != null
   }, [])
 
   // an effect that repeats past its step keeps the page moving with no step running

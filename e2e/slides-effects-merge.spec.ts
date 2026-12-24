@@ -11,7 +11,7 @@ import { join, resolve } from 'node:path'
 import { createRequire } from 'node:module'
 import JSZip from 'jszip'
 import type { SlidesApi } from '../apps/slides/src/shared/ipc'
-import { holdEvaluations } from './helpers'
+import { holdEvaluations, revealInGroup } from './helpers'
 
 declare global {
   interface Window {
@@ -197,11 +197,8 @@ const count = (xml: string, re: RegExp) => xml.match(re)?.length ?? 0
  */
 async function openControl(page: Page, group: string, label: string): Promise<void> {
   const control = page.locator(`.ribbon-body button[aria-label="${label}"]`).first()
-  const folded = page.locator(
-    `.ribbon-body [data-rbgroup="${group}"] > .ribbon-group-items > .rb-drop-wrap > button.rb-big`,
-  )
-  await expect(control.or(folded).first()).toBeVisible({ timeout: 15_000 })
-  if (!(await control.isVisible())) await folded.first().click({ timeout: 15_000 })
+  const folded = page.locator(`.ribbon-body [data-ribbon-group="${group}"] > button.rb-group-fold`)
+  await revealInGroup(control.first(), folded.first())
   await control.click({ timeout: 15_000 })
 }
 
@@ -593,9 +590,7 @@ test('Reroute Connectors joins a triangle at the corner nearest the other shape,
     // nothing under Edit Shape applies to a box and a loose connector, so the button itself is off
     const control = page.locator('.ribbon-body button[aria-label="Edit Shape"]').first()
     const folded = page
-      .locator(
-        '.ribbon-body [data-rbgroup="shpNone"] > .ribbon-group-items > .rb-drop-wrap > button.rb-big',
-      )
+      .locator('.ribbon-body [data-ribbon-group="shpNone"] > button.rb-group-fold')
       .first()
     await expect(control.or(folded).first()).toBeVisible(pick)
     const wasFolded = !(await control.isVisible())

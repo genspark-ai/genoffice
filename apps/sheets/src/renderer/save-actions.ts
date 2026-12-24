@@ -912,6 +912,7 @@ export async function handleSave(
             univerRef: ctx.univerRef,
             lazyWorkbookRef: ctx.lazyWorkbookRef,
             setMessage: ctx.setMessage,
+            reportFullLoadGate: (_verdict, tooLarge) => ctx.setMessage(tooLarge),
             requestSaveAs: () => void handleSave(ctx, 'save-as', quiet),
           },
           result.csvSaveAsPath,

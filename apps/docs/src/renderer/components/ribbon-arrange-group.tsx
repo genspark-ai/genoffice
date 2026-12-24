@@ -1,3 +1,4 @@
+import { RibbonGroup } from '@genoffice/ui/ribbon-group'
 import type { ReactNode } from 'react'
 import type { Editor } from '@tiptap/core'
 import { WRAP_OPTIONS } from './ContextMenu'
@@ -9,17 +10,9 @@ import type { ActionCommandId } from '../../shared/commands'
 import { NONE } from '../commands/menu-commands'
 import { RbCommand, useRunCommand } from './ribbon-command'
 import { AlignObjectsMenu } from './ribbon-align-menu'
-import {
-  IconCaret,
-  IconPosition,
-  IconWrapText,
-  IconBringForward,
-  IconSendBackward,
-  IconSelectionPane,
-  IconGroupObjects,
-  IconRotateRight,
-} from './icons'
-import { BIG, toggleDropdown, type SetDropdown } from './ribbon-tabs'
+import { IconCaret } from './icons'
+import { WordIcon } from './word-icons'
+import { toggleDropdown, type SetDropdown } from './ribbon-tabs'
 
 /** Word's Arrange group, the same on Layout and on the tab of the selected object */
 export function ArrangeGroup({
@@ -46,6 +39,7 @@ export function ArrangeGroup({
   const canGroup = hasDoc && canGroupObjects(editor.state)
   const canUngroup = hasDoc && canUngroupObjects(editor.state)
   const currentWrap = state.wrap
+  const onShape = state.kind === 'shape' || state.kind === 'pictureFrame'
   // Word's two stacking buttons each open the step and the jump to the end
   const order = (
     name: 'arrange-forward' | 'arrange-backward',
@@ -79,7 +73,7 @@ export function ArrangeGroup({
   )
 
   return (
-    <div className="ribbon-group">
+    <RibbonGroup ownItems label={t('ribbonGroupArrange')}>
       <div className="ribbon-group-items">
         <div className="rb-split-wrap">
           <button
@@ -89,7 +83,7 @@ export function ArrangeGroup({
             onClick={() => toggleDropdown(setDropdown, 'arrange-pos')}
           >
             <span className="rb-big-icon">
-              <IconPosition size={BIG} />
+              <WordIcon name="arrangePosition" />
               <IconCaret />
             </span>
             <span>{t('ribbonPosition')}</span>
@@ -130,7 +124,7 @@ export function ArrangeGroup({
             onClick={() => toggleDropdown(setDropdown, 'arrange-wrap')}
           >
             <span className="rb-big-icon">
-              <IconWrapText size={BIG} />
+              <WordIcon name="arrangeWrap" />
               <IconCaret />
             </span>
             <span>{t('ribbonWrapText')}</span>
@@ -141,6 +135,7 @@ export function ArrangeGroup({
                 <button
                   key={String(opt.value)}
                   className={currentWrap === opt.value ? 'active' : ''}
+                  disabled={!!opt.picturesOnly && onShape}
                   onClick={() => pick('picture-wrap', opt.value ?? NONE)}
                 >
                   <b>{t(opt.labelKey)}</b>
@@ -153,16 +148,16 @@ export function ArrangeGroup({
           'arrange-forward',
           ['appBringForward', 'forward'],
           ['appBringToFront', 'front'],
-          <IconBringForward size={BIG} />,
+          <WordIcon name="arrangeForward" />,
         )}
         {order(
           'arrange-backward',
           ['appSendBackward', 'backward'],
           ['appSendToBack', 'back'],
-          <IconSendBackward size={BIG} />,
+          <WordIcon name="arrangeBackward" />,
         )}
         <RbCommand cmd="format-selection-pane" look="big">
-          <IconSelectionPane size={BIG} />
+          <WordIcon name="arrangeSelectionPane" />
         </RbCommand>
         <AlignObjectsMenu
           editor={editor}
@@ -175,13 +170,12 @@ export function ArrangeGroup({
         <div className="rb-split-wrap">
           <button
             className="rb-big"
-            data-icon={1}
             disabled={!canGroup && !canUngroup}
             data-tip={t('ribbonArrangeGroup')}
             onClick={() => toggleDropdown(setDropdown, 'arrange-group')}
           >
             <span className="rb-big-icon">
-              <IconGroupObjects size={BIG} />
+              <WordIcon name="arrangeGroup" />
               <IconCaret />
             </span>
             <span>{t('ribbonArrangeGroup')}</span>
@@ -200,13 +194,12 @@ export function ArrangeGroup({
         <div className="rb-split-wrap">
           <button
             className="rb-big"
-            data-icon={1}
             disabled={!hasDoc || !(state.canRotate || state.canFlip)}
             data-tip={t('ribbonArrangeRotate')}
             onClick={() => toggleDropdown(setDropdown, 'arrange-rotate')}
           >
             <span className="rb-big-icon">
-              <IconRotateRight size={BIG} />
+              <WordIcon name="arrangeRotate" />
               <IconCaret />
             </span>
             <span>{t('ribbonArrangeRotate')}</span>
@@ -230,6 +223,6 @@ export function ArrangeGroup({
         </div>
       </div>
       <div className="ribbon-group-label">{t('ribbonGroupArrange')}</div>
-    </div>
+    </RibbonGroup>
   )
 }

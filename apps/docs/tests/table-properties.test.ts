@@ -5,12 +5,25 @@ import {
   builtInTableStyleInfos,
   generateTableModelXml,
   parseDocx,
+  saveDocx,
   upsertStyleXml,
 } from '@genoffice/docx-engine'
+import JSZip from 'jszip'
 import { describe, expect, it, vi } from 'vitest'
 import { buildDocx } from '../../../packages/docx-engine/tests/helpers/build-docx'
-import { blocksToPmDoc, pmTableToModel, type PmNode } from '../src/renderer/editor/convert'
-import { measureWidthIn } from '../src/renderer/components/TablePropertiesDialog'
+import {
+  blocksToPmDoc,
+  pmDocToSavePlan,
+  pmTableToModel,
+  type PmNode,
+} from '../src/renderer/editor/convert'
+import {
+  applyTableValue,
+  measureWidthIn,
+  tableValueOf,
+} from '../src/renderer/components/TablePropertiesDialog'
+import { insertRowsOrColumns } from '../src/renderer/editor/table-ops'
+import { tblPrRestoreAttrs } from '../src/renderer/editor/prop-change-restore'
 import { applyTableStyle } from '../src/renderer/editor/table-style-apply'
 import { editorExtensions } from '../src/renderer/editor/extensions'
 import {
@@ -467,5 +480,111 @@ describe('editable table properties', () => {
       cm: 12,
     })
     expect(measureWidthIn(width, false)).toEqual(width)
+  })
+})
+
+describe('Table direction', () => {
+  const tableOf = (editor: Editor) => editor.getJSON().content![0] as unknown as PmNode
+  const setDirection = (editor: Editor, rtl: boolean) =>
+    applyTableValue(
+      editor,
+      { ...tableValueOf(editor.getAttributes('docTable')), rtl },
+      new Set(['direction'] as const),
+      600,
+    )
+  const firstRow = (editor: Editor) => {
+    const texts: string[] = []
+    editor.state.doc.firstChild!.firstChild!.forEach((cell) => texts.push(cell.textContent))
+    return texts
+  }
+
+  it('an untouched table says nothing about its direction on save', async () => {
+    const editor = await openTable()
+    expect(tableValueOf(editor.getAttributes('docTable')).rtl).toBe(false)
+    expect(pmTableToModel(tableOf(editor))).not.toHaveProperty('bidiVisual')
+    // picking the direction it already has is not an edit
+    setDirection(editor, false)
+    expect(tableOf(editor).attrs).toMatchObject({ bidiVisual: false, bidiVisualEdited: false })
+    editor.destroy()
+  })
+
+  it('right-to-left mirrors the columns, is written as w:bidiVisual, and undoes in one step', async () => {
+    const editor = await openTable()
+    setDirection(editor, true)
+    expect(tableOf(editor).attrs).toMatchObject({ bidiVisual: true, bidiVisualEdited: true })
+    expect(editor.view.dom.querySelector('table')?.getAttribute('dir')).toBe('rtl')
+    expect(tableValueOf(editor.getAttributes('docTable')).rtl).toBe(true)
+    const xml = generateTableModelXml(pmTableToModel(tableOf(editor)), TABLE)
+    // CT_TblPr order: after the style, before the width
+    expect(xml).toContain('<w:tblStyle w:val="TableGrid"/><w:bidiVisual/><w:tblW ')
+
+    editor.commands.undo()
+    expect(tableOf(editor).attrs).toMatchObject({ bidiVisual: false, bidiVisualEdited: false })
+    expect(editor.view.dom.querySelector('table')?.hasAttribute('dir')).toBe(false)
+    editor.destroy()
+  })
+
+  it('left-to-right takes w:bidiVisual out of a table that had it', async () => {
+    const rtl = TABLE.replace('<w:tblW ', '<w:bidiVisual/><w:tblW ')
+    const parsed = await parseDocx(await buildDocx({ bodyXml: rtl }))
+    const editor = new Editor({
+      element: document.createElement('div'),
+      extensions: editorExtensions,
+      content: blocksToPmDoc(parsed.blocks) as never,
+    })
+    editor.view.dispatch(
+      editor.state.tr.setSelection(
+        TextSelection.near(editor.state.doc.resolve(cellPos(editor, 'A') + 1)),
+      ),
+    )
+    expect(tableValueOf(editor.getAttributes('docTable')).rtl).toBe(true)
+    setDirection(editor, false)
+    const xml = generateTableModelXml(pmTableToModel(tableOf(editor)), rtl)
+    expect(xml).not.toContain('w:bidiVisual')
+    editor.destroy()
+  })
+
+  it('a save writes the direction when it is the only change to the table', async () => {
+    const savedXml = async (bodyXml: string, rtl: boolean) => {
+      const parsed = await parseDocx(await buildDocx({ bodyXml }))
+      const editor = new Editor({
+        element: document.createElement('div'),
+        extensions: editorExtensions,
+        content: blocksToPmDoc(parsed.blocks) as never,
+      })
+      editor.view.dispatch(
+        editor.state.tr.setSelection(
+          TextSelection.near(editor.state.doc.resolve(cellPos(editor, 'A') + 1)),
+        ),
+      )
+      setDirection(editor, rtl)
+      const plan = pmDocToSavePlan(editor.getJSON() as PmNode, parsed.blocks)
+      const zip = await JSZip.loadAsync(await saveDocx(parsed, plan.saveBlocks))
+      editor.destroy()
+      return zip.file('word/document.xml')!.async('string')
+    }
+    expect(await savedXml(TABLE, true)).toContain('<w:bidiVisual/>')
+    expect(
+      await savedXml(TABLE.replace('<w:tblW ', '<w:bidiVisual/><w:tblW '), false),
+    ).not.toContain('w:bidiVisual')
+  })
+
+  it('rejecting a tracked table change puts the recorded direction back', () => {
+    expect(tblPrRestoreAttrs('<w:tblPr><w:bidiVisual/></w:tblPr>')).toMatchObject({
+      bidiVisual: true,
+      bidiVisualEdited: true,
+    })
+    expect(tblPrRestoreAttrs('<w:tblPr><w:jc w:val="center"/></w:tblPr>').bidiVisual).toBe(false)
+  })
+
+  it('Insert Left and Right put the column on that side of the screen', async () => {
+    const editor = await openTable()
+    setDirection(editor, true)
+    // right-to-left: the column left of A is the one after it
+    expect(insertRowsOrColumns(1, 'left', 600)(editor.state, editor.view.dispatch)).toBe(true)
+    expect(firstRow(editor)).toEqual(['A', '', 'B'])
+    expect(insertRowsOrColumns(1, 'right', 600)(editor.state, editor.view.dispatch)).toBe(true)
+    expect(firstRow(editor)).toEqual(['', 'A', '', 'B'])
+    editor.destroy()
   })
 })

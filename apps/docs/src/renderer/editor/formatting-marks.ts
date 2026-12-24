@@ -5,6 +5,7 @@ import { Plugin, PluginKey } from '@tiptap/pm/state'
 import { Decoration, DecorationSet } from '@tiptap/pm/view'
 import { t } from '../i18n/locale'
 import { containsNode, localEditBlocks, touchedNeedsRecompute } from './local-edit'
+import { HfMarkLayer } from './hf-marks'
 import { SpaceMarkLayer } from './space-marks'
 
 /**
@@ -13,7 +14,8 @@ import { SpaceMarkLayer } from './space-marks'
  * line / text-wrapping break, and a section-break chip on the last line of
  * every section-ending paragraph (labelled with how the NEXT section starts,
  * as Word does). A non-breaking space gets Word's ° drawn over it, an ordinary
- * space its dot (space-marks.ts). Screen only: the html export lifts
+ * space its dot (space-marks.ts); headers and footers get theirs drawn over
+ * them (hf-marks.ts). Screen only: the html export lifts
  * .show-marks and print hides the widgets.
  */
 export interface FormattingMarksMeta {
@@ -199,16 +201,20 @@ export const FormattingMarksExtension = Extension.create({
           ro?.observe(view.dom)
           schedule()
           const spaces = new SpaceMarkLayer(view)
+          const hf = new HfMarkLayer(view)
           return {
             update(v, prev) {
               const state = formattingMarksPluginKey.getState(v.state)
               // Draft turns the plugin on for its break rules alone
-              spaces.setActive(!!state?.meta.on && !!v.dom.closest('.show-marks'))
+              const marks = !!state?.meta.on && !!v.dom.closest('.show-marks')
+              spaces.setActive(marks)
+              hf.setActive(marks)
               if (v.state.doc !== prev.doc || state !== formattingMarksPluginKey.getState(prev))
                 schedule()
             },
             destroy() {
               spaces.destroy()
+              hf.destroy()
               ro?.disconnect()
               if (frame) cancelAnimationFrame(frame)
             },

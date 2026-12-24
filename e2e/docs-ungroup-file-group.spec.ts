@@ -9,7 +9,7 @@ import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from '
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import JSZip from 'jszip'
-import { launchShell, closeAndSaveVideo, waitForPageWithUrl } from './helpers'
+import { launchShell, closeAndSaveVideo, waitForPageWithUrl, reveal } from './helpers'
 import {
   docxWith,
   groupParagraph,
@@ -63,7 +63,7 @@ const offsets = (xml: string, axis: 'H' | 'V'): number[] =>
 
 async function ungroup(page: Page): Promise<void> {
   await page.locator('.ribbon-tab', { hasText: /^Layout$/ }).click()
-  await page.locator('.rb-big', { hasText: /^Group$/ }).click()
+  await (await reveal(page.locator('.rb-big:not(.rb-group-fold)', { hasText: /^Group$/ }))).click()
   await page.locator('.layout-menu button', { hasText: /^Ungroup$/ }).click()
 }
 
@@ -148,10 +148,10 @@ test('a group from the file ungroups into objects that select, move, format and 
 
     await boxes.nth(0).click()
     // the text box turns yellow from the Shape Format tab
-    const fill = page.locator('.rb-big', { hasText: /^Shape Fill$/ })
-    if (!(await fill.isVisible()))
+    const fill = page.locator('.rb-big:not(.rb-group-fold)', { hasText: /^Shape Fill$/ })
+    if ((await fill.count()) === 0)
       await page.locator('.ribbon-tab', { hasText: /^Shape Format$/ }).click()
-    await fill.click()
+    await (await reveal(fill)).click()
     await page.locator('.docs-color-pop .gcp-standard-row .gcp-swatch[title="Yellow"]').click()
 
     // and grows from its corner grip
@@ -183,7 +183,9 @@ test('a group from the file ungroups into objects that select, move, format and 
     await boxes.nth(3).click({ modifiers: ['Shift'] })
     expect(await selected(page)).toEqual([1, 1])
     await page.locator('.ribbon-tab', { hasText: /^Layout$/ }).click()
-    await page.locator('.rb-big', { hasText: /^Group$/ }).click()
+    await (
+      await reveal(page.locator('.rb-big:not(.rb-group-fold)', { hasText: /^Group$/ }))
+    ).click()
     await expect(page.locator('.layout-menu button', { hasText: /^Ungroup$/ })).toBeDisabled()
     await page.locator('.layout-menu button', { hasText: /^Group$/ }).click()
     await page.locator('.doc-page > p', { hasText: 'Ten' }).click()
@@ -377,7 +379,7 @@ test('a group the text flows above and below stays a group: its band cannot be k
     await boxes.nth(1).click()
     // nothing here can be grouped or taken apart: the button is greyed out
     await page.locator('.ribbon-tab', { hasText: /^Layout$/ }).click()
-    await expect(page.locator('.rb-big', { hasText: /^Group$/ })).toBeDisabled()
+    await expect(page.locator('.rb-big:not(.rb-group-fold)', { hasText: /^Group$/ })).toBeDisabled()
     await expect(page.locator(BOXES)).toHaveCount(3)
     await expect(page.locator(NODES)).toHaveCount(1)
     expect(near(await onPaper(page), grouped, 1)).toBe(true)

@@ -151,6 +151,10 @@ import {
   blockPictureOverlayHtml,
   pageRelXPictureHtml,
   pinnedCloneCss,
+  regionWindowOwn,
+  regionsSpillInk,
+  windowInkSpill,
+  windowTakesInk,
   prunedCloneHtml,
   shouldPruneClones,
   verticalPageCss,
@@ -431,6 +435,8 @@ const PvClone = memo(function PvClone({
   from,
   to,
   body,
+  ownBefore,
+  ownAfter,
 }: {
   kids: CloneChild[] | null
   html: string
@@ -438,10 +444,14 @@ const PvClone = memo(function PvClone({
   from: number
   to: number
   body?: boolean
+  ownBefore?: boolean
+  ownAfter?: boolean
 }) {
   const inner = useMemo(
-    () => ({ __html: kids ? prunedCloneHtml(kids, from, to) : html }),
-    [kids, html, from, to],
+    () => ({
+      __html: kids ? prunedCloneHtml(kids, from, to, { before: ownBefore, after: ownAfter }) : html,
+    }),
+    [kids, html, from, to, ownBefore, ownAfter],
   )
   return (
     <div
@@ -567,6 +577,7 @@ export function PaginationPreview({
   const [html, setHtml] = useState('')
   /** non-null = pruned-clone mode (large documents): per-page windows instead of full clones */
   const [cloneKids, setCloneKids] = useState<CloneChild[] | null>(null)
+  const [spillKids, setSpillKids] = useState<CloneChild[] | null>(null)
   const [cellPageBoxes, setCellPageBoxes] = useState<CellPageBox[]>([])
   const [relXPictures, setRelXPictures] = useState<PageRelXPicture[]>([])
   /** Live section list: a section whose break block was deleted (unsaved) merges into the next, matching the canvas */
@@ -1042,14 +1053,17 @@ export function PaginationPreview({
       setCloneLang(pm.getAttribute('lang') ?? undefined)
       setSnappedWrapW(canvasWrapWidth(canvasChildWidths(kidEls, factor), canvasContentW))
       setCellPageBoxes(collectCellPageBoxes(pm))
-      if (
-        shouldPruneClones(
-          cloneWindowCount(computed),
-          kidEls.length,
-          pm.getElementsByTagName('*').length,
-        )
-      ) {
-        const metas = cloneChildrenOf(kidEls, blocks, origin, factor)
+      const overBudget = shouldPruneClones(
+        cloneWindowCount(computed),
+        kidEls.length,
+        pm.getElementsByTagName('*').length,
+      )
+      const stacked = computed.some((s) => s.regions)
+      const metas = overBudget || stacked ? cloneChildrenOf(kidEls, blocks, origin, factor) : null
+      // a region window's ink in its neighbour's window: only a per-block
+      // clone can leave the neighbour's blocks out, and only that window takes one
+      setSpillKids(metas && !overBudget && regionsSpillInk(computed, metas) ? metas : null)
+      if (metas && overBudget) {
         setCloneKids(metas)
         setHtml('')
       } else {
@@ -1482,6 +1496,29 @@ export function PaginationPreview({
                       multi ? (geo.widths?.[ci] ?? rg.colWidthPx) : undefined
                     const gapAfter = (ci: number) =>
                       multi && ci < region.columns.length - 1 ? (geo.gaps?.[ci] ?? rg.gapPx) : 0
+                    // ink past a window's own blocks shows in that window, over
+                    // what the page stacks above and below the region
+                    const spills = region.columns.map((col, ci) => {
+                      const metas = cloneKids ?? spillKids
+                      if (!metas) return { above: 0, below: 0, pruned: false }
+                      const own = regionWindowOwn(
+                        ri,
+                        slice.regions!.length,
+                        ci,
+                        region.columns.length,
+                      )
+                      const spill = windowInkSpill(metas, col.start, col.end, own)
+                      const above = col.repeatHeader ? 0 : Math.max(0, spill.above)
+                      const below = Math.max(0, spill.below)
+                      return {
+                        above,
+                        below,
+                        pruned:
+                          above > 0 || below > 0 || windowTakesInk(metas, col.start, col.end, own),
+                      }
+                    })
+                    const spillAbove = Math.max(...spills.map((p) => p.above))
+                    const spillBelow = Math.max(...spills.map((p) => p.below))
                     return (
                       <div
                         key={ri}
@@ -1489,6 +1526,13 @@ export function PaginationPreview({
                         data-pv-region-section={Math.min(region.section, secs.length - 1)}
                         style={{
                           ...(extent !== undefined ? { height: extent } : {}),
+                          // the box keeps its place in the page; only what shows grows
+                          ...(spillAbove > 0 || spillBelow > 0
+                            ? {
+                                overflow: 'visible',
+                                clipPath: `inset(${-spillAbove}px 0 ${-spillBelow}px 0)`,
+                              }
+                            : {}),
                           // RTL section (w:bidi): columns fill right-to-left
                           ...(rtl ? { flexDirection: 'row-reverse' as const } : {}),
                         }}
@@ -1503,6 +1547,13 @@ export function PaginationPreview({
                             ri === slice.regions!.length - 1 &&
                             ci === region.columns.length - 1 &&
                             vOffset <= 0.5
+                          const own = regionWindowOwn(
+                            ri,
+                            slice.regions!.length,
+                            ci,
+                            region.columns.length,
+                          )
+                          const spill = spills[ci]
                           return (
                             <div
                               key={ci}
@@ -1539,24 +1590,34 @@ export function PaginationPreview({
                               <div
                                 className="pv-clip"
                                 style={{
-                                  height: bodyWindowHeight(col, region.height, {
-                                    full: tailWindow,
-                                    hasNotes: notes.length > 0,
-                                    seamExtend: 0,
-                                  }),
+                                  height:
+                                    bodyWindowHeight(col, region.height, {
+                                      full: tailWindow,
+                                      hasNotes: notes.length > 0,
+                                      seamExtend: 0,
+                                    }) +
+                                    spill.above +
+                                    spill.below,
+                                  ...(spill.above > 0 ? { marginTop: -spill.above } : {}),
+                                  ...(spill.below > 0 ? { marginBottom: -spill.below } : {}),
                                 }}
                               >
                                 <div
                                   className="pv-offset"
-                                  style={{ marginTop: -col.start, width: wrapWOf(region.section) }}
+                                  style={{
+                                    marginTop: spill.above - col.start,
+                                    width: wrapWOf(region.section),
+                                  }}
                                 >
                                   <PvClone
-                                    kids={cloneKids}
+                                    kids={cloneKids ?? (spill.pruned ? spillKids : null)}
                                     html={html}
                                     lang={cloneLang}
                                     from={col.start}
                                     to={tailWindow ? col.start + region.height : col.end}
                                     body
+                                    ownBefore={own.before}
+                                    ownAfter={own.after}
                                   />
                                 </div>
                               </div>

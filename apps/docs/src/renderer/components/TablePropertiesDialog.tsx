@@ -45,6 +45,8 @@ type TableAlign = 'left' | 'center' | 'right'
 export interface TableValue {
   autoFit: TableAutoFitMode
   align: TableAlign
+  /** w:bidiVisual: the columns run right to left */
+  rtl: boolean
   wrap: TableWrapMode
   floatSuppressed: boolean
   positionXCm: number
@@ -72,6 +74,7 @@ export function tableValueOf(attrs: Record<string, unknown>): TableValue {
     autoFit:
       attrs.tblAutoFit === 'contents' || attrs.tblAutoFit === 'window' ? attrs.tblAutoFit : 'fixed',
     align: attrs.tblAlign === 'center' || attrs.tblAlign === 'right' ? attrs.tblAlign : 'left',
+    rtl: attrs.bidiVisual === true,
     wrap,
     floatSuppressed: attrs.tblFloatSuppressed === true,
     positionXCm: cmOf(attrs.tblFloatXTwips),
@@ -84,7 +87,7 @@ export function tableValueOf(attrs: Record<string, unknown>): TableValue {
   }
 }
 
-type TableGroup = 'autoFit' | 'align' | 'wrap' | 'margins'
+type TableGroup = 'autoFit' | 'align' | 'direction' | 'wrap' | 'margins'
 
 /** writes only the touched groups; the width measurement mirrors the ribbon's AutoFit path */
 export function applyTableValue(
@@ -102,6 +105,10 @@ export function applyTableValue(
   if (touched.has('autoFit')) run(setTableAutoFit(value.autoFit, sectionContentWidthPx))
   const patch: Record<string, unknown> = {}
   if (touched.has('align')) patch.tblAlign = value.align
+  if (touched.has('direction') && value.rtl !== (tableAttrs.bidiVisual === true)) {
+    patch.bidiVisual = value.rtl
+    patch.bidiVisualEdited = true
+  }
   if (touched.has('margins')) {
     const twips = (cm: number) => Math.max(0, Math.round(cm * TWIPS_PER_CM))
     patch.cellMar = {
@@ -577,6 +584,27 @@ export function TablePropertiesDialog({
                       name="table-align"
                       checked={tableValue.align === mode}
                       onChange={() => updateTable('align', { align: mode })}
+                    />
+                    <span className="table-properties-segment-label">{t(label)}</span>
+                  </label>
+                ))}
+              </div>
+            </section>
+            <section className="table-properties-card">
+              <h3>{t('ribbonTableDirection')}</h3>
+              <div className="table-properties-segments">
+                {(
+                  [
+                    [true, 'appDirRtl'],
+                    [false, 'appDirLtr'],
+                  ] as Array<[boolean, StringKey]>
+                ).map(([rtl, label]) => (
+                  <label key={label} className="table-properties-segment">
+                    <input
+                      type="radio"
+                      name="table-direction"
+                      checked={tableValue.rtl === rtl}
+                      onChange={() => updateTable('direction', { rtl })}
                     />
                     <span className="table-properties-segment-label">{t(label)}</span>
                   </label>

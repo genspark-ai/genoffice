@@ -155,11 +155,12 @@ describe('docStyleCss grid object rules', () => {
     const css = docStyleCss(parsedWith(null))
     const raised =
       ':is(sup.doc-note-ref, span[style*="vertical-align:super"], span[style*="vertical-align: super"], span[style*="vertical-align:sub"], span[style*="vertical-align: sub"])'
-    const blocks = '.doc-page :is(p, h1, h2, h3, h4, h5, h6, .doc-li, .doc-textbox-para)'
+    const blocks =
+      '.doc-page :is(p, h1, h2, h3, h4, h5, h6, .doc-li, .doc-textbox-para, .doc-textbox-stray, .doc-cell-para, .page-hf-cell-para, .doc-field-text)'
     // the DOM serialises the mark as `vertical-align: super`; the run's inner
     // spans carry their own line-height rules and must collapse too
     expect(css).toContain(
-      `${blocks} ${raised}, ${blocks} ${raised} :is(span, .doc-run-lf) { line-height:0 }`,
+      `${blocks} ${raised}, ${blocks} ${raised} :is(span, .doc-run-lf) { line-height:0 !important }`,
     )
     // after the typed-grid span rules and the .doc-run-lf rules so it wins every tie
     const grid = docStyleCss(parsedWith(GRID_SECT))

@@ -1,3 +1,4 @@
+import type { ChartModel } from '@genoffice/pptx-engine/chart-part'
 import type { BlockLinkField, LinkFieldEdits } from './link-fields'
 import type { RevisionResolution, RevisionXmlMode, TrackedChangeRecord } from './revision-xml'
 import type { DocumentProperties } from './doc-properties'
@@ -156,7 +157,8 @@ export const TEXTBOX_VERTS: readonly TextboxVert[] = [
 export type EncloseStyle = 'none' | 'shrink' | 'enlarge'
 
 export interface EqLayout {
-  kind: 'enclose' | 'combine'
+  /** single: one item overlaid with nothing, shown as plain text (`b`) */
+  kind: 'enclose' | 'combine' | 'single'
   a: string
   b: string
   /** enclose only; a field read from the file keeps whatever sizes it has */
@@ -216,6 +218,9 @@ export interface Run {
   /** Latin-slot font (w:rFonts ascii/hAnsi) when the run declares one; may equal `font`.
    * Kept separate so editing one script's font never flattens the other slot. */
   fontAscii?: string
+  /** Display only, never saved: the face whose metrics lay out text decoded from the
+   *  Symbol font, which declares no face of its own once decoded. */
+  metricFace?: string
   /** Explicit East Asian slot; unlike `font`, never derived from a Latin fallback. */
   eastAsiaFont?: string
   /** w:lang w:eastAsia of the run or its character style (display-only: Word applies
@@ -767,6 +772,8 @@ export interface ImageEffects {
   grayscale?: boolean
   /** a:biLevel thresh: luminance at or above it paints white, below it black */
   biLevelThresh?: number
+  /** a:duotone: the '#RRGGBB' colours black and white are drawn in, the tones between spread over them */
+  duotone?: [string, string]
 }
 
 /**
@@ -929,7 +936,8 @@ export interface ParaFormat {
   /**
    * RTL paragraph (w:bidi). align stores the visual value: per Word's quirk,
    * w:jc left/right swap meaning in bidi paragraphs; parsing converts to the
-   * visual direction and writing back converts again.
+   * visual direction and writing back converts again. false is written as an
+   * explicit off: the paragraph is left-to-right under a right-to-left style.
    */
   bidi?: boolean
   /** w:bidi inherited from the style chain / pPrDefault: align is mirrored like
@@ -1841,6 +1849,10 @@ export interface ChartDisplay {
   /** display size (from wp:extent), editable via the corner resize handle */
   widthPx?: number
   heightPx?: number
+  /** a 3-D chart (c:bar3DChart, c:line3DChart, c:area3DChart, c:pie3DChart) as the stage it is drawn on */
+  stage?: ChartModel
+  /** the categories as read with the stage: one that differs later was edited in the document */
+  stageCategories?: string[]
 }
 
 /** One SmartArt shape from the precomputed diagram drawing part (dsp:sp), in px */
@@ -2207,7 +2219,8 @@ export interface InkInfo {
  * Wrap modes. tight/through still render approximated as square, but the model keeps
  * them distinct for fidelity: the wrap element is not rebuilt unless the wrap is
  * explicitly changed, and repositioning reuses the original wrapTight/wrapThrough
- * bytes (including wp:wrapPolygon) as a whole.
+ * bytes (including wp:wrapPolygon) as a whole. A picture switched to tight/through
+ * is written with the outline of its rectangle.
  */
 export type ImageWrap =
   | 'square-left'
@@ -2219,6 +2232,14 @@ export type ImageWrap =
   | 'topBottom'
   | 'behind'
   | 'front'
+
+/** wp:anchor distT / distB / distL / distR, in EMU */
+export interface AnchorWrapDistances {
+  topEmu?: number | null
+  bottomEmu?: number | null
+  leftEmu?: number | null
+  rightEmu?: number | null
+}
 
 /** A new image to embed at save time (becomes word/media/... + relationship). */
 export interface NewImage {
@@ -2250,6 +2271,8 @@ export interface NewImage {
    * axes to the page box instead (full-page backgrounds).
    */
   posOffsetEmu?: { x: number; y: number; relativeTo?: 'page' | 'margin' }
+  /** distance from text of a floating picture (only with `wrap`); a side left out keeps the default */
+  wrapDistEmu?: AnchorWrapDistances
   /**
    * margin-relative align pair (Word position-gallery presets; only with
    * `wrap`): written as <wp:align> relative to the margin box — the same
@@ -2613,6 +2636,12 @@ export interface TextboxParaDisplay extends ParaFormat {
   pPrResolved?: 'accept' | 'reject'
 }
 
+/** a:headEnd / a:tailEnd w and len; absent = med */
+export interface LineEndSize {
+  w?: 'sm' | 'lg'
+  len?: 'sm' | 'lg'
+}
+
 /**
  * Display model of an anchored textbox. Text edits are patched back into the
  * original XML via patchTextboxParas; everything else saves byte-identical.
@@ -2643,6 +2672,12 @@ export interface TextboxDisplay {
    * Absent for plain rectangular textboxes (rect = default).
    */
   prst?: string
+  /** a:prstGeom a:avLst guide values (`val` formulas only), by guide name */
+  prstAdjust?: Record<string, number>
+  /** arrow ends of an open preset outline (a:headEnd / a:tailEnd of a shape that is not a line) */
+  lineEnds?: 'head' | 'tail' | 'both'
+  /** a:headEnd / a:tailEnd w and len of the arrowed ends, where either is not `med` */
+  lineEndSizes?: { head?: LineEndSize; tail?: LineEndSize }
   /**
    * a:custGeom outline as normalized SVG path channels (coords 0..1, scaled to
    * the box by the renderer), display-only. Wins over prst when present.
@@ -2749,6 +2784,9 @@ export interface TextboxDisplay {
   /** wp:inline group child: the drawing's extent height (px). Grouped shapes
    *  place absolutely, so the anchor line reserves this height in flow (Word) */
   inlineExtentPx?: number
+  /** the extent width (px) of a wp:inline group that is its paragraph's only drawing:
+   *  the one object the paragraph's justification places */
+  inlineExtentWidthPx?: number
   /** wrapTopAndBottom box at a page position its anchor paragraph cannot
    *  reserve (the anchor's own place on the page is unknown at parse time):
    *  the obstacle pass keeps the lines of its page out of its rows */
@@ -2779,9 +2817,13 @@ export interface TextboxDisplay {
   borderWidthPx?: number
   /** dashed/dotted border (a:prstDash) */
   borderDash?: 'dashed' | 'dotted'
+  /** pattern-filled line (a:ln a:pattFill): preset name and background hex; borderColor is the foreground */
+  borderPattern?: { prst: string; bg?: string }
   /** picture fill (a:blipFill in the shape properties, or a pic:pic photo
    *  sharing a multi-drawing paragraph), as a data URL */
   fillImageDataUrl?: string
+  /** a:duotone of a picture box's blip: see ImageEffects.duotone */
+  fillImageDuotone?: [string, string]
   /** tile the picture fill (a:tile) instead of stretching it */
   fillTile?: boolean
   /** straight connector with a real vertical extent: drawn corner-to-corner
@@ -2790,6 +2832,9 @@ export interface TextboxDisplay {
   /** straight connector with a zero-width extent: a vertical stroke down the
    *  middle of a grab band, which is centred on the authored x */
   lineVert?: boolean
+  /** straight connector with a zero-height extent (Word's level line): a level
+   *  stroke across the middle of a grab band, which is centred on the authored y */
+  lineFlat?: boolean
   /** a:xfrm flipH/flipV (connector direction) */
   flipH?: boolean
   flipV?: boolean
@@ -2810,8 +2855,6 @@ export interface GeneratedBlock {
   format?: ParaFormat
   /** emit this exact <w:pPr> instead of rebuilding it (see Block.rawPPr) */
   rawPPr?: string
-  /** a text-only edit: emit this start tag and content instead of rebuilding the runs (see patchParagraphText) */
-  rawParagraph?: { open: string; content: string }
   /** bookmark names to re-emit at the paragraph start (w:bookmarkStart/End pair) */
   bookmarks?: string[]
   /** internal (_-prefixed) bookmark names, re-emitted before `bookmarks` */
@@ -2890,6 +2933,8 @@ export interface StyleDisplay {
   textOutline?: TextOutline
   /** style rPr w14:textFill where it says more than the style's colour does */
   textFill?: TextFill
+  /** style rPr w14:reflection; null where the style switches an inherited one off */
+  textReflection?: TextReflection | null
   /** multiple of single line spacing (w:spacing w:line, lineRule auto) */
   lineSpacing?: number
   /** F1: lineRule for accurate height calculation */

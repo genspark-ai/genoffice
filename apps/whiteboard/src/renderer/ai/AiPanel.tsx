@@ -3,7 +3,6 @@ import { createIpcTransport, streamText } from '@genoffice/agent-core'
 import type { Lang } from '@genoffice/i18n'
 import {
   AiModelPicker,
-  AiPanelSideButton,
   AiTypingIndicator,
   GensparkChat,
   GensparkComposer,
@@ -18,7 +17,7 @@ import {
 import type { WhiteboardAiApi, WhiteboardApi } from '../../shared/api'
 import { fitPicture } from './fit-picture'
 import type { Board } from '../../shared/board'
-import { Icon } from '../icons'
+import { FL_STACK, Icon } from '../icons'
 import { summarizeOps, type OpName, type RejectedOp, type RejectReason } from '../../ops'
 import {
   BOARD_SYSTEM_PROMPT,
@@ -86,6 +85,7 @@ export function AiPanel({
   selection,
   asked,
   generatePicture,
+  view,
   onClose,
   onInsert,
 }: {
@@ -99,6 +99,8 @@ export function AiPanel({
   asked?: { text: string; nonce: number }
   /** absent where no image can be generated: the assistant is then not told about pictures */
   generatePicture?: WhiteboardApi['generatePicture']
+  /** the part of the board on screen, which "the top right corner" is a corner of */
+  view(): { x: number; y: number; width: number; height: number } | undefined
   onClose(): void
   onInsert(
     reply: BoardReply,
@@ -195,7 +197,7 @@ export function AiPanel({
     if (!prompt || run.current) return
     const request = retry ?? {
       prompt,
-      ...buildBoardRequest(board, selection, sendScope, prompt, history),
+      ...buildBoardRequest(board, selection, sendScope, prompt, history, view()),
     }
     const controller = new AbortController()
     run.current = controller
@@ -320,10 +322,9 @@ export function AiPanel({
       data-side={side}
       hidden={!open}
       title="Genspark"
-      aria-label="Genspark AI"
+      aria-label="Genspark"
       actions={
         <>
-          <AiPanelSideButton lang={lang} onMove={api.setPanelSide} />
           {(history.length > 0 || failed) && (
             <button
               className="ai-header-btn"
@@ -332,7 +333,7 @@ export function AiPanel({
               aria-label={t('aiNewChat')}
               onClick={resetChat}
             >
-              <IconNewChat size={16} />
+              <IconNewChat size={15} />
             </button>
           )}
           <button
@@ -353,9 +354,7 @@ export function AiPanel({
             title={t('aiEmptyTitle')}
             body={
               <>
-                {t('aiEmptyHintTopic')}
-                <br />
-                {t('aiEmptyHintHelp')}
+                {t('aiEmptyHintTopic')} {t('aiEmptyHintHelp')}
               </>
             }
             prompts={[
@@ -366,14 +365,6 @@ export function AiPanel({
               {
                 label: t('aiPromptFlowchart'),
                 onSelect: () => startDraft(t('aiPromptFlowchartDraft')),
-              },
-              {
-                label: t('aiPromptSwimlane'),
-                onSelect: () => startDraft(t('aiPromptSwimlaneDraft')),
-              },
-              {
-                label: t('aiPromptOrgChart'),
-                onSelect: () => startDraft(t('aiPromptOrgChartDraft')),
               },
               {
                 label: t('aiPromptSummarize'),
@@ -439,7 +430,7 @@ export function AiPanel({
                     )
                 }}
               >
-                <Icon name={item.inserted ? 'board' : 'add'} />
+                <Icon name={item.inserted ? 'inserted' : 'insert'} size={FL_STACK} />
                 {item.reply.ops?.length
                   ? t(item.inserted ? 'aiApplied' : 'aiApply')
                   : t(item.inserted ? 'aiInserted' : 'aiInsert')}

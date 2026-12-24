@@ -154,7 +154,7 @@ test("a dialog's own Apply and typing in a text box name their step", async () =
     // typed into a text box, the text reaches the document when the box is left
     await paragraph(page, 'beta two').click()
     await page.locator('.ribbon-tab', { hasText: 'Insert' }).click()
-    await page.locator('.rb-big', { hasText: 'Text Box' }).click()
+    await page.locator('.rb-big:not(.rb-group-fold)', { hasText: 'Text Box' }).click()
     await page.locator('.rb-textbox-menu button', { hasText: 'Simple Text Box' }).click()
     const box = page.locator('.doc-page .doc-textbox')
     await expect(box).toHaveCount(1)

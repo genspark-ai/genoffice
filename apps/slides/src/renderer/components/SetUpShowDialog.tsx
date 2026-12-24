@@ -79,7 +79,7 @@ export function SetUpShowDialog({
   )
 
   return (
-    <div className="modal-backdrop" onClick={onClose}>
+    <div className="modal-backdrop">
       <div className="modal setup-show-dlg" {...dialogProps} onClick={(e) => e.stopPropagation()}>
         <h2 id={titleId}>{t('ribbonSetupShowTitle')}</h2>
         <fieldset>

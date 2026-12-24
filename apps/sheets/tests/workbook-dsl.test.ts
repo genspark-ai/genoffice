@@ -335,6 +335,11 @@ describe('extended operations', () => {
       { op: 'set_note', sheetId: 's', address: 'B2', text: null },
       { op: 'refresh_pivot', sheetId: 's' },
       { op: 'set_page_setup', sheetId: 's', fitToWidth: 1, printArea: null },
+      {
+        op: 'set_page_setup',
+        sheetId: 's',
+        margins: { left: 0.5, right: 0.5, top: 1, bottom: 1, header: 0.3, footer: 0.3 },
+      },
       { op: 'duplicate_sheet', sheetId: 's', name: 'Copy' },
       { op: 'set_sheet_hidden', sheetId: 's', hidden: true },
       { op: 'move_sheet', sheetId: 's', position: 1 },
@@ -424,6 +429,17 @@ describe('extended operations', () => {
     expect(() =>
       expandToPrimitiveOps([{ op: 'edit_shape', visualId: 'added-shape-x-1', text: 'ok' }]),
     ).not.toThrow()
+  })
+
+  it('rejects custom margins that are incomplete or beyond 3in', () => {
+    const margins = { left: 0.5, right: 0.5, top: 1, bottom: 1, header: 0.3, footer: 0.3 }
+    const { header: _header, ...incomplete } = margins
+    for (const bad of [incomplete, { ...margins, left: 3.5 }, { ...margins, top: -1 }, 'huge']) {
+      expect(
+        workbookOperationSchema.safeParse({ op: 'set_page_setup', sheetId: 's', margins: bad })
+          .success,
+      ).toBe(false)
+    }
   })
 
   it('validates set_page_setup at expansion', () => {

@@ -128,17 +128,20 @@ for (const width of [1100, 1600])
 
       // the Design tab offers the same schemes as cards; the one in use is marked
       await page.locator('.ribbon-tab-scroller .ribbon-tab', { hasText: /^Design$/ }).click()
-      const cards = page.locator('.variant-card')
-      if (
-        !(await cards
-          .first()
-          .isVisible()
-          .catch(() => false))
+      // Variants is one big menu button; the cards live in its menu
+      const variantsBtn = page.locator(
+        '[data-ribbon-group="designVariants"] button.rb-big:not(.rb-group-fold)',
+        {
+          hasText: 'Variants',
+        },
       )
-        await page.locator('[data-rbgroup="designVariants"] button').first().click()
+      const cards = page.locator('.rb-drop .variant-card')
+      await variantsBtn.click()
       await expect(cards).toHaveCount(3)
       await expect(page.locator('.variant-card.active')).toHaveAttribute('aria-label', 'Variant 3')
       await cards.first().click()
+      // a pick closes the menu
+      await expect(cards).toHaveCount(0)
       await expect.poll(scheme).toBe('4472C4')
 
       expect(await clickMenu(app, 'Edit', 'Undo')).toBe(true)

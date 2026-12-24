@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { appendVoiceLog, speechLogEntry } from '../src/main/voice/voice-log'
+import { appendVoiceLog, loggedCall, speechLogEntry } from '../src/main/voice/voice-log'
 
 const entry = { kind: 'panel', request: 'make a table', outcome: 'Done.' } as const
 
@@ -78,5 +78,30 @@ describe('speechLogEntry', () => {
       ended: 'no-audio',
       pauses: expect.objectContaining({ length: 19 }),
     })
+  })
+})
+
+describe('loggedCall', () => {
+  it('keeps the length of typed text, not the text', () => {
+    expect(loggedCall('type_in_control', { id: 4, text: 'hunter2', enter: true })).toBe(
+      'type_in_control {"id":4,"text":"[7 chars]","enter":true}',
+    )
+    expect(loggedCall('click_point', { x: 1, y: 2, what: 'Password', text: '4111 1111' })).toBe(
+      'click_point {"x":1,"y":2,"what":"Password","text":"[9 chars]"}',
+    )
+    expect(loggedCall('type_text', { text: '\u{1F600}a' })).toBe('type_text {"text":"[2 chars]"}')
+  })
+
+  it('keeps a key that types a character out, since a password can be spelled key by key', () => {
+    expect(loggedCall('press_keys', { keys: 'h' })).toBe('press_keys {"keys":"[key]"}')
+    expect(loggedCall('press_keys', { keys: 'shift+7' })).toBe('press_keys {"keys":"[key]"}')
+  })
+
+  it('leaves a step that types nothing as it is', () => {
+    expect(loggedCall('press_keys', { keys: 'cmd+s' })).toBe('press_keys {"keys":"cmd+s"}')
+    expect(loggedCall('press_keys', { keys: 'return' })).toBe('press_keys {"keys":"return"}')
+    expect(loggedCall('click_point', { x: 1, y: 2, what: 'Next' })).toBe(
+      'click_point {"x":1,"y":2,"what":"Next"}',
+    )
   })
 })

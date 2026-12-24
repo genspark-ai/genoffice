@@ -133,6 +133,8 @@ export const ms = {
   dlgHfFooterLeft: 'Pengaki · Kiri',
   dlgHfFooterCenter: 'Pengaki · Tengah',
   dlgHfFooterRight: 'Pengaki · Kanan',
+  dlgMarginsHeader: 'Pengepala',
+  dlgMarginsFooter: 'Pengaki',
   dlgHfPageNumber: 'Nombor halaman',
   dlgHfPageCount: 'Bilangan halaman',
   dlgHfDate: 'Tarikh',

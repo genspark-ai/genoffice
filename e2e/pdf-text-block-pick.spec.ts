@@ -49,7 +49,7 @@ test('a click in a paragraph box places the caret; its border picks it, then arr
     const page = await waitForPageWithUrl(launched.app, '://pdf/')
     await expect(page.locator('.textLayer span').first()).toBeVisible({ timeout: 30_000 })
     await page.locator('.ribbon-tab', { hasText: /^Edit$/ }).click()
-    await page.locator('button.rb-big', { hasText: 'Edit text' }).click()
+    await page.locator('button.rb-big:not(.rb-group-fold)', { hasText: 'Edit text' }).click()
 
     const first = page.locator('.textLayer span', { hasText: 'First line of the box' })
     const editor = page.locator('textarea.pdf-textedit-input')

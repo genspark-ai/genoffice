@@ -205,7 +205,9 @@ test('the menu bar and the ribbon list no entry that is not built', async () => 
       .first()
       .click()
     await page
-      .locator('[data-ribbon-body] button:is(.rb-big, .rb-small)', { hasText: 'Object' })
+      .locator('[data-ribbon-body] button:is(.rb-big, .rb-small):not(.rb-group-fold)', {
+        hasText: 'Object',
+      })
       .click()
     const objectMenu = page.locator('[data-rb-panel]')
     await expect(objectMenu.getByRole('button')).toHaveText(['Text from File…'])

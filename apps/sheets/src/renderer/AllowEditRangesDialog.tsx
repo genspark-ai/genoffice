@@ -7,6 +7,7 @@ import { useState } from 'react'
 
 import { useI18n } from './i18n/locale'
 import { useModalDialog } from './modal-dialog'
+import { PanelGlyph } from './panel-glyphs'
 
 export interface AllowEditRange {
   readonly name: string
@@ -111,7 +112,7 @@ export function AllowEditRangesDialog({
                     {range.name}
                     {range.locked === true && (
                       <span className="allow-edit-lock" aria-hidden="true">
-                        {' 🔒'}
+                        <PanelGlyph name="lock" />
                       </span>
                     )}
                   </span>

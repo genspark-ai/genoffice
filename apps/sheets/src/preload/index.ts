@@ -671,6 +671,7 @@ const desktopApi: DesktopApi = {
         action === 'open' ||
         action === 'save' ||
         action === 'save-as' ||
+        action === 'name-with-ai' ||
         action === 'print' ||
         action === 'export-pdf' ||
         action === 'export-csv' ||
@@ -3474,6 +3475,19 @@ function isPdfPageVariant(input: unknown): boolean {
   )
 }
 
+function isPageMarginsSetting(input: unknown): boolean {
+  if (typeof input === 'string') return ['normal', 'wide', 'narrow'].includes(input)
+  const edges = ['left', 'right', 'top', 'bottom', 'header', 'footer']
+  return (
+    isRecord(input) &&
+    Object.keys(input).length === edges.length &&
+    edges.every((edge) => {
+      const value = input[edge]
+      return typeof value === 'number' && value >= 0 && value <= 3
+    })
+  )
+}
+
 function isPageSetupState(input: unknown): boolean {
   if (!isRecord(input) || typeof input.sheetId !== 'string' || input.sheetId.length === 0) {
     return false
@@ -3490,8 +3504,7 @@ function isPageSetupState(input: unknown): boolean {
   if (input.scale !== undefined && !isBoundedInt(input.scale, 10, 400)) return false
   if (input.fitToWidth !== undefined && !isBoundedInt(input.fitToWidth, 0, 1_000)) return false
   if (input.fitToHeight !== undefined && !isBoundedInt(input.fitToHeight, 0, 1_000)) return false
-  if (input.margins !== undefined && !['normal', 'wide', 'narrow'].includes(String(input.margins)))
-    return false
+  if (input.margins !== undefined && !isPageMarginsSetting(input.margins)) return false
   for (const key of [
     'printGridlines',
     'printHeadings',

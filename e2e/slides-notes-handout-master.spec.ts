@@ -664,8 +664,8 @@ for (const layout of LAYOUTS) {
         await expect(page.locator('.ribbon-tab-file')).toBeVisible({ timeout: 30_000 })
         await expect(page.locator('.stage-wrap canvas').first()).toBeVisible({ timeout: 30_000 })
       }
-      const band = page.locator('.ribbon-body')
-      const group = band.locator('[data-rbgroup="viewMaster"]')
+      const band = page.locator('[data-ribbon-body]')
+      const group = band.locator('[data-ribbon-group="viewMaster"]')
       await page.locator('.ribbon-tab', { hasText: /^View$/ }).click()
       for (const width of [720, 1100, 1600]) {
         await resize(app, { width, height: 800 })
@@ -691,7 +691,7 @@ for (const layout of LAYOUTS) {
         })
       }
       // at full width the buttons are PowerPoint's three, in its order, and each opens its master
-      await expect(group.locator('button.rb-big')).toHaveText([
+      await expect(group.locator('button.rb-big:not(.rb-group-fold)')).toHaveText([
         'Slide Master',
         'Handout Master',
         'Notes Master',
@@ -702,7 +702,7 @@ for (const layout of LAYOUTS) {
         ['Notes Master', 'notes'],
         ['Slide Master', 'slide'],
       ] as const) {
-        await group.locator('button.rb-big', { hasText: label }).click()
+        await group.locator('button.rb-big:not(.rb-group-fold)', { hasText: label }).click()
         const view = page.locator(`.master-view[data-master="${kind}"]`)
         await expect(view).toBeVisible()
         await view.locator('.master-close-btn').click()

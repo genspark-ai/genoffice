@@ -59,12 +59,24 @@ export function installThreadedCommentAffordances(
     })
 
   const refresh = (): void => {
-    const workbookId = runtime.univerAPI.getActiveWorkbook()?.getId()
-    if (!workbookId) return
+    const workbook = runtime.univerAPI.getActiveWorkbook()
+    const workbookId = workbook?.getId()
+    const sheetId = workbook?.getActiveSheet()?.getSheetId()
+    if (!workbookId || !sheetId) return
     try {
       const render = injector.get(IRenderManagerService).getRenderById(workbookId)
-      render?.with(SheetSkeletonManagerService).reCalculate()
-      render?.mainComponent?.makeDirty(true)
+      const skeletons = render?.with(SheetSkeletonManagerService)
+      // Marker state is not a document mutation, so nothing invalidates the
+      // cached buffers for it: the skeleton param must be marked dirty before
+      // reCalculate, and every component's cache canvas force-flushed (the
+      // same full invalidation the dark-mode switch performs) — a plain
+      // makeDirty repaints by blitting the stale buffer back.
+      skeletons?.makeDirty({ sheetId, commandId: '' }, true)
+      skeletons?.reCalculate()
+      render?.components?.forEach((component) => {
+        component.makeForceDirty?.(true)
+        component.makeDirty(true)
+      })
       render?.scene?.makeDirty(true)
     } catch {
       // Render modules may not exist yet during workbook replacement.

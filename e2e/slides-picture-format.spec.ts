@@ -11,7 +11,7 @@ import { join, resolve } from 'node:path'
 import { createRequire } from 'node:module'
 import JSZip from 'jszip'
 import type { SlidesApi } from '../apps/slides/src/shared/ipc'
-import { holdEvaluations } from './helpers'
+import { holdEvaluations, revealInGroup } from './helpers'
 
 declare global {
   interface Window {
@@ -124,11 +124,8 @@ const pictureXml = async (page: Page, pptx: string): Promise<string> => {
  */
 async function openPictureControl(page: Page, group: string, label: string): Promise<void> {
   const control = page.locator(`.ribbon-body button[aria-label="${label}"]`).first()
-  const folded = page.locator(
-    `.ribbon-body [data-rbgroup="${group}"] > .ribbon-group-items > .rb-drop-wrap > button.rb-big`,
-  )
-  await expect(control.or(folded).first()).toBeVisible({ timeout: 15_000 })
-  if (!(await control.isVisible())) await folded.first().click({ timeout: 15_000 })
+  const folded = page.locator(`.ribbon-body [data-ribbon-group="${group}"] > button.rb-group-fold`)
+  await revealInGroup(control.first(), folded.first())
   await control.click({ timeout: 15_000 })
 }
 

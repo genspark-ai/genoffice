@@ -95,7 +95,7 @@ function harness(pendingFormula = true) {
     setMessage: () => undefined,
   }
   return {
-    csvContext: { ...refs, requestSaveAs: () => undefined },
+    csvContext: { ...refs, requestSaveAs: () => undefined, reportFullLoadGate: () => undefined },
     pageLayoutContext: {
       ...refs,
       setPendingEdits: vi.fn(),

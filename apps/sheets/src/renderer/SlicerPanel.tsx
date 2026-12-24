@@ -1,5 +1,6 @@
 import { useI18n } from './i18n/locale'
 import { useModalDialog } from './modal-dialog'
+import { PanelGlyph } from './panel-glyphs'
 
 /// Slicer: a visual filter control bound to one pivot dimension field. When
 /// members are clicked, App writes the unselected members as the pivot's hidden
@@ -137,7 +138,7 @@ export function SlicerPanels({
                 aria-label={t('dlgSlicerRemove')}
                 onClick={() => onRemove(slicer.id)}
               >
-                ×
+                <PanelGlyph name="delete" />
               </button>
             </header>
             <div className="slicer-members">

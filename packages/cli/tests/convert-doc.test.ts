@@ -91,6 +91,63 @@ describe('genoffice convert legacy .doc import', () => {
     expect(payload.detail.reason).toBe('not_cfb')
   })
 
+  it('converts RTF saved under a .doc or .dot name', async () => {
+    const dir = tempDir()
+    for (const name of ['letter.doc', 'letter.dot']) {
+      const rtf = join(dir, name)
+      writeFileSync(
+        rtf,
+        '{\\rtf1\\ansi{\\fonttbl{\\f0 Arial;}}\\f0 Dear {\\b Ada},\\par' +
+          '\\trowd\\cellx2000\\cellx4000\\intbl Due\\cell 12 May\\cell\\row\\pard Regards\\par}',
+      )
+      const out = join(dir, name + '.docx')
+      const r = await run(['convert', rtf, '--to', 'docx', '--out', out, '--json'])
+      expect(r.code).toBe(0)
+      expect(r.json().detail.warnings).toEqual([])
+      const document = await zipText(out, 'word/document.xml')
+      expect(document).toContain('Dear ')
+      expect(document).toContain('<w:b/>')
+      expect(document).toContain('<w:tbl>')
+      expect(document).toContain('12 May')
+      const parsed = await parseDocx(new Uint8Array(readFileSync(out)))
+      const kinds = parsed.blocks
+        .map((block) => block.type)
+        .filter((type) => type !== 'passthrough')
+      expect(kinds).toEqual(['paragraph', 'table', 'paragraph'])
+    }
+  })
+
+  it('reports RTF that cannot be read as a conversion error', async () => {
+    const dir = tempDir()
+    const rtf = join(dir, 'deep.doc')
+    writeFileSync(rtf, '{\\rtf1 ' + '{'.repeat(2000) + 'x' + '}'.repeat(2000) + '}')
+    const r = await run(['convert', rtf, '--to', 'docx', '--out', join(dir, 'deep.docx'), '--json'])
+    expect(r.code).toBe(3)
+    expect(r.json().detail.reason).toBe('limits_exceeded')
+  })
+
+  it('names the real format of a Word 2003 XML file under a .doc name', async () => {
+    const dir = tempDir()
+    const xml = join(dir, 'export.doc')
+    writeFileSync(
+      xml,
+      '<?xml version="1.0"?><?mso-application progid="Word.Document"?>' +
+        '<w:wordDocument xmlns:w="http://schemas.microsoft.com/office/word/2003/wordml"></w:wordDocument>',
+    )
+    const r = await run([
+      'convert',
+      xml,
+      '--to',
+      'docx',
+      '--out',
+      join(dir, 'export.docx'),
+      '--json',
+    ])
+    expect(r.code).toBe(3)
+    expect(r.json().detail.reason).toBe('content_wordml')
+    expect(r.json().message).toContain('Word 2003 XML')
+  })
+
   it('leaves the other route tables untouched', async () => {
     const help = await run(['help', 'convert'])
     expect(help.code).toBe(0)

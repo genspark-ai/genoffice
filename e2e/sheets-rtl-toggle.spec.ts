@@ -27,14 +27,14 @@ test('Page Layout toggles the sheet grid direction', async () => {
     await page.locator('.ribbon-tabs button', { hasText: /^Page Layout$/ }).click()
     const rtlItem = page.locator('.check-item', { hasText: 'Right-to-Left' })
     await expect(rtlItem).toBeVisible()
-    await expect(rtlItem.locator('.check-box')).toHaveText('')
+    await expect(rtlItem.locator('.check-box')).not.toHaveClass(/\bon\b/)
     await rtlItem.click()
-    await expect(rtlItem.locator('.check-box')).toHaveText('✓')
+    await expect(rtlItem.locator('.check-box')).toHaveClass(/\bon\b/)
     await page.waitForTimeout(1_500)
     await page.screenshot({ path: screenshotPath('sheets-rtl-on') })
     // flipping back exercises the LTR restore (mirrored scene teardown)
     await rtlItem.click()
-    await expect(rtlItem.locator('.check-box')).toHaveText('')
+    await expect(rtlItem.locator('.check-box')).not.toHaveClass(/\bon\b/)
   } finally {
     await closeAndSaveVideo(launched, 'sheets-rtl-toggle')
   }
@@ -66,10 +66,10 @@ test('a save after toggling carries rightToLeft in the file', async () => {
     })
     await page.locator('.ribbon-tabs button', { hasText: /^Page Layout$/ }).click()
     const rtlItem = page.locator('.check-item', { hasText: 'Right-to-Left' })
-    await expect(rtlItem.locator('.check-box')).toHaveText('')
+    await expect(rtlItem.locator('.check-box')).not.toHaveClass(/\bon\b/)
 
     await rtlItem.click()
-    await expect(rtlItem.locator('.check-box')).toHaveText('✓')
+    await expect(rtlItem.locator('.check-box')).toHaveClass(/\bon\b/)
     // File > Save, routed to the sheets view the same way the app menu does it
     await launched.app.evaluate(({ webContents }) => {
       const wc = webContents.getAllWebContents().find((w) => w.getURL().includes('://sheets/'))
@@ -81,7 +81,7 @@ test('a save after toggling carries rightToLeft in the file', async () => {
 
     // flipping back and saving drops the attribute again (default restored)
     await rtlItem.click()
-    await expect(rtlItem.locator('.check-box')).toHaveText('')
+    await expect(rtlItem.locator('.check-box')).not.toHaveClass(/\bon\b/)
     await launched.app.evaluate(({ webContents }) => {
       const wc = webContents.getAllWebContents().find((w) => w.getURL().includes('://sheets/'))
       wc?.send('menu:action', 'save')

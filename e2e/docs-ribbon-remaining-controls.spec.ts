@@ -40,7 +40,9 @@ test('Mark Entry, Insert Index, Display for Review and the spacing boxes change 
     const tab = (name: string) =>
       page.locator('.ribbon-tab', { hasText: new RegExp(`^${name}$`) }).click()
     const big = (name: string) =>
-      page.locator('[data-ribbon-body] button:is(.rb-big, .rb-small)', { hasText: name })
+      page.locator('[data-ribbon-body] button:is(.rb-big, .rb-small):not(.rb-group-fold)', {
+        hasText: name,
+      })
 
     // Review: the view is named on the control and picked from its list
     await tab('Review')
@@ -169,7 +171,9 @@ test('Record moves the preview; Merge Range with From and To decides what Finish
     )
     await page.locator('.ribbon-tab', { hasText: /^Mailings$/ }).click()
     const big = (name: string) =>
-      page.locator('[data-ribbon-body] button:is(.rb-big, .rb-small)', { hasText: name })
+      page.locator('[data-ribbon-body] button:is(.rb-big, .rb-small):not(.rb-group-fold)', {
+        hasText: name,
+      })
     const box = (name: string) => page.getByRole('spinbutton', { name, exact: true })
     const recordStatus = page.locator('[data-ribbon-body] [data-testid="mailings-record-status"]')
     await expect(recordStatus).toHaveText('No data source selected')

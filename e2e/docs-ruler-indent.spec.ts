@@ -85,7 +85,7 @@ test.describe('docs ruler indent and margin handles', () => {
         { timeout: 30_000 },
       )
       await page.locator('.ribbon-tab', { hasText: /^View$/ }).click()
-      await page.getByRole('button', { name: 'Ruler', exact: true }).click()
+      await page.getByRole('checkbox', { name: 'Ruler', exact: true }).click()
       const ruler = page.locator('.ruler')
       await expect(ruler).toBeVisible()
 

@@ -1,6 +1,7 @@
 import { TEXT_FX_PRESETS, textFxDecls } from '../editor/text-fx'
 import { useI18n } from '../i18n/locale'
-import { IconCaret, IconTextEffects } from './icons'
+import { WordIcon } from './word-icons'
+import { IconCaret } from './icons'
 import { useRibbonCommand, useRunCommand } from './ribbon-command'
 import { styleOf } from './TextEffectsDialog'
 
@@ -32,7 +33,7 @@ export function RbTextEffects({
         // command-exempt: opens this control's own gallery
         onClick={onToggle}
       >
-        <IconTextEffects />
+        <WordIcon name="textEffects" />
         <span className="rb-caret-inline">
           <IconCaret />
         </span>

@@ -1,11 +1,12 @@
 import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, dirname, extname, join } from 'node:path'
+import { decodeHtmlBytes, sniffDocContent, unpackMhtml } from '@genoffice/doc2docx'
 import { PdfLoadError } from '@genoffice/pdf2docx'
 import { flagBool, flagString, type ParsedArgs } from '../args'
 import { csvToXlsx, sheetNameFromStem } from '../formats/csv'
 import { convertHwp } from '../formats/hwp'
-import { convertLegacyDoc } from '../formats/legacy-doc'
+import { convertLegacyDoc, convertRtfNamedDoc } from '../formats/legacy-doc'
 import { convertLegacyPpt } from '../formats/legacy-ppt'
 import { convertOdp, convertOdt } from '../formats/odf'
 import { convertPdf, type PdfTarget } from '../formats/pdf'
@@ -221,7 +222,20 @@ async function run(
     return { bytes: r.bytes, detail: r.detail }
   }
   if (from === 'doc' || from === 'dot') {
-    const r = await convertLegacyDoc(readInput(input))
+    const bytes = readInput(input)
+    const kind = sniffDocContent(bytes)
+    const page =
+      kind === 'html' ? decodeHtmlBytes(bytes) : kind === 'mhtml' ? unpackMhtml(bytes) : null
+    if (page !== null) return convertHtmlNamedDoc(input, page, kind, output, ctx)
+    if (kind === 'mhtml' || kind === 'wordml') {
+      throw new CliError(
+        EXIT.conversion,
+        `the file is ${OTHER_DOC_CONTENT[kind]} under a .${from} name, which cannot be converted yet`,
+        { reason: `content_${kind}` },
+        { suggestion: 'open it in Word and save it as .docx' },
+      )
+    }
+    const r = await (kind === 'rtf' ? convertRtfNamedDoc(bytes) : convertLegacyDoc(bytes))
     return { bytes: r.bytes, detail: r.detail }
   }
   if (from === 'ppt') {
@@ -269,6 +283,32 @@ async function docxToMarkdown(docx: Uint8Array, ctx: CommandContext): Promise<Pr
  * serialize them. Markdown stays in-process; HTML needs the Word editor's
  * exporter, so the intermediate .docx is handed to the app from a temp dir.
  */
+const OTHER_DOC_CONTENT = { mhtml: 'MHTML', wordml: 'Word 2003 XML' } as const
+
+/** Export systems write HTML or a web archive under a .doc name; it converts as the page it is. */
+async function convertHtmlNamedDoc(
+  input: string,
+  page: string,
+  content: string,
+  output: string,
+  ctx: CommandContext,
+): Promise<Produced> {
+  const dir = mkdtempSync(join(tmpdir(), 'genoffice-convert-'))
+  const htmlPath = join(dir, `${basename(input, extname(input))}.html`)
+  try {
+    // the app's HTML reader takes UTF-8 only, and marks what it renders as UTF-8
+    writeFileSync(htmlPath, page, 'utf8')
+    const r = await exportViaApp(htmlPath, 'docx', output, { env: ctx.env, log: ctx.log })
+    return { detail: { content, via: 'genoffice --headless-export', summary: r.summary } }
+  } finally {
+    try {
+      rmSync(dir, { recursive: true, force: true })
+    } catch (err) {
+      ctx.log(`could not remove temp dir ${dir}: ${String(err)}`)
+    }
+  }
+}
+
 async function convertPdfViaDocx(
   input: string,
   to: 'md' | 'html',

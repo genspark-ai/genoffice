@@ -1,10 +1,12 @@
 import {
   createYesGate,
   enterIsSafe,
+  enterRenames,
   isSpokenYes,
   isKeypad,
   overwritesFile,
   riskyControl,
+  typesText,
   riskyDialogButton,
   blockedApp,
   riskyKeys,
@@ -28,7 +30,7 @@ import {
   type VoiceTool,
 } from '../src/main/voice/voice-agent'
 import { cleanTranscript } from '../src/main/voice/voice-asr'
-import { isEnglish, isStop, joined } from '../src/main/voice/strings-voice'
+import { isEnglish, isStop, isWait, joined } from '../src/main/voice/strings-voice'
 import { createVad } from '../src/renderer/src/voice/vad'
 
 function tool(name: string, mutates: boolean, run: VoiceTool['run']): VoiceTool {
@@ -53,6 +55,26 @@ const call = (id: string, name: string, args: unknown): ChatMessage => ({
   role: 'assistant',
   content: null,
   tool_calls: [{ id, function: { name, arguments: JSON.stringify(args) } }],
+})
+
+describe('a long document', () => {
+  it('is cut without losing what stands around it', async () => {
+    const model = scripted([{ role: 'assistant', content: 'ok' }])
+    await runVoiceCommand({
+      transcript: 'open a file',
+      family: 'docs',
+      snapshot: 'x'.repeat(50_000),
+      around: '\n\nMenu commands:\nFile > Open\u2026',
+      guide: '',
+      tools: [],
+      history: [],
+      complete: model.complete,
+      signal: new AbortController().signal,
+    })
+    const said = String(model.requests[0]!.messages[1]!.content)
+    expect(said).toContain('(truncated)')
+    expect(said).toContain('File > Open\u2026')
+  })
 })
 
 describe('a call made again to the same end', () => {
@@ -766,6 +788,15 @@ describe('transcripts', () => {
     expect(isStop(joined(['\u0e23\u0e2d', '\u0e01\u0e48\u0e2d\u0e19']))).toBe(true)
     expect(isStop('\u505c\u6b62\u52a0\u7c97')).toBe(false)
   })
+
+  it('tells a wait from a stop, and takes both for a stop', () => {
+    for (const wait of ['Wait.', 'hold on', '\u7b49\u7b49', '\uc7a0\uae50\ub9cc']) {
+      expect(isWait(wait)).toBe(true)
+      expect(isStop(wait)).toBe(true)
+    }
+    for (const stop of ['stop', 'cancel', '\u505c', '\u7b97\u4e86'])
+      expect(isWait(stop)).toBe(false)
+  })
 })
 
 describe('createVad', () => {
@@ -1093,6 +1124,24 @@ describe('describeTree on what a search found out of view', () => {
     })
     expect(text).toContain('[1] button "Buy now" (out of view)')
   })
+
+  it('marks a password field that has the role of any other field: Windows, and a web page on macOS', () => {
+    const bounds = { x: 0, y: 0, w: 10, h: 10 }
+    const text = describeTree({
+      app: 'chrome',
+      pid: 1,
+      window: { title: 'Sign in', bounds },
+      elements: [
+        { id: 1, role: 'AXEdit', bounds, title: 'Password', secure: true },
+        { id: 2, role: 'AXTextField', subrole: 'AXSecureTextField', bounds, title: 'PIN' },
+        { id: 3, role: 'AXSecureTextField', bounds, title: 'Code' },
+      ],
+    })
+    expect(text).toContain('[1] edit "Password" (password)')
+    expect(text).toContain('[2] textfield "PIN" (password)')
+    expect(text).toContain('[3] securetextfield "Code"')
+    expect(text).not.toContain('"Code" (password)')
+  })
 })
 
 describe('patchChanged', () => {
@@ -1272,12 +1321,34 @@ describe('the guard on actions in other applications', () => {
     expect(riskyKeys(keyCombo('Command+Enter'))).toBe(true)
   })
 
+  it('knows the keys that put text where the keyboard is', () => {
+    for (const keys of ['a', 'shift+a', 'space', '7', 'alt+e', 'option+shift+2', 'ctrl+alt+q'])
+      expect(typesText(keys)).toBe(true)
+    for (const keys of ['cmd+v', 'ctrl+v', 'Command + V', 'shift+insert', '+', 'shift++', '-'])
+      expect(typesText(keys)).toBe(true)
+    for (const keys of ['cmd+shift+v', 'ctrl+shift+v', 'cmd+option+shift+v', '_h', 'Shift + _7'])
+      expect(typesText(keys)).toBe(true)
+    for (const keys of ['cmd+s', 'ctrl+a', 'return', 'tab', 'escape', 'down', 'page_down', 'f5'])
+      expect(typesText(keys)).toBe(false)
+  })
+
   it('holds sending, deleting and paying controls, in either language', () => {
     expect(riskyControl('Send')).toBe(true)
     expect(riskyControl('Delete forever')).toBe(true)
     expect(riskyControl('\u53d1\u9001')).toBe(true)
     expect(riskyControl('\u7acb\u5373\u652f\u4ed8')).toBe(true)
     expect(riskyControl('Sender name')).toBe(false)
+    expect(riskyControl('Sign in')).toBe(true)
+    expect(riskyControl('Log in with Google')).toBe(true)
+    expect(riskyControl('\u767b\u5f55')).toBe(true)
+    expect(riskyControl('Anmelden')).toBe(true)
+    expect(riskyControl('Sign-in')).toBe(true)
+    expect(riskyControl('Log-in')).toBe(true)
+    expect(riskyControl('log_out')).toBe(true)
+    expect(riskyControl('Signing certificate')).toBe(false)
+    expect(riskyControl('Blog index')).toBe(false)
+    expect(riskyControl('\u0412\u0445\u043e\u0434\u044f\u0449\u0438\u0435')).toBe(false)
+    expect(riskyControl('Kotak Masuk')).toBe(false)
     expect(riskyControl('Next')).toBe(false)
     expect(riskyControl('Proceed to example.com (unsafe)')).toBe(true)
     expect(riskyControl('Continue to site')).toBe(true)
@@ -1323,6 +1394,15 @@ describe('the guard on actions in other applications', () => {
     expect(enterIsSafe('textfield', 'C\u00edm')).toBe(false)
     expect(enterIsSafe('textfield', 'C\u00edms\u00e1v')).toBe(true)
     expect(enterIsSafe('textfield', '\uac80\uc0c9\uc5b4')).toBe(true)
+  })
+
+  it('lets Enter rename in Finder, and nothing else there or elsewhere', () => {
+    const finder = { plain: 'Finder' }
+    expect(enterRenames(finder, 'return')).toBe(true)
+    expect(enterRenames(finder, 'cmd+return')).toBe(false)
+    expect(enterRenames(finder, 'cmd+delete')).toBe(false)
+    expect(enterRenames({ plain: 'Mail' }, 'return')).toBe(false)
+    expect(enterRenames(null, 'return')).toBe(false)
   })
 
   it('runs a held action only after a spoken yes to that same action', () => {

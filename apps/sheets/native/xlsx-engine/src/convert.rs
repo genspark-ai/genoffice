@@ -13,7 +13,7 @@
 
 use std::collections::HashMap;
 use std::fs::File;
-use std::io::Read;
+use std::io::{Cursor, Read, Seek, Write};
 use std::path::Path;
 
 use calamine::{Data, Dimensions, Reader, Sheets, open_workbook_auto};
@@ -21,7 +21,8 @@ use calamine::{Data, Dimensions, Reader, Sheets, open_workbook_auto};
 use crate::SidecarError;
 use crate::escher::{self, Blip, BlipKind};
 use crate::spreadsheetml;
-use crate::xls_biff::{self, XlsSheetBinary};
+use crate::xls_biff::{self, XlsBinary, XlsSheetBinary, XlsSheetProtection};
+use crate::xls_crypt::{self, Unlock};
 use crate::xls_styles::XlsStyles;
 use crate::xlsx_package::{
     STYLES_XML, SheetArt, SheetSpec, cell_reference, escape_xml, iso_serial, worksheet_document,
@@ -37,6 +38,11 @@ struct SheetStyles {
     /// styled cell keeps the style and gains the date format (ODS)
     date_variants: HashMap<u16, (u16, u16)>,
 }
+
+/// What a workbook encrypted with a password of its owner's choosing reports.
+const OPEN_PASSWORD_MESSAGE: &str = "This workbook is encrypted and needs a password to open. \
+     Opening a password-encrypted .xls is not supported; save it without the open password \
+     and try again.";
 
 pub struct ConvertResult {
     pub sheets: usize,
@@ -140,8 +146,57 @@ fn open_import(source: &Path) -> Result<Sheets<std::io::BufReader<File>>, calami
     open_workbook_auto(source)
 }
 
+/// The workbook stream of an .xls that carries a FILEPASS record, read whole.
+fn encrypted_stream(source: &Path) -> Option<Vec<u8>> {
+    let mut container = cfb::CompoundFile::open(File::open(source).ok()?).ok()?;
+    let mut stream = ["/Workbook", "/Book"]
+        .into_iter()
+        .find_map(|name| container.open_stream(name).ok())?;
+    let mut data = Vec::new();
+    Read::by_ref(&mut stream)
+        .take(512)
+        .read_to_end(&mut data)
+        .ok()?;
+    if !xls_crypt::has_filepass(&data) {
+        return None;
+    }
+    stream.read_to_end(&mut data).ok()?;
+    Some(data)
+}
+
+/// calamine refuses every encrypted stream and reads only from a container,
+/// so a decrypted stream goes to it in a container of its own.
+fn open_unlocked(stream: &[u8]) -> Result<Sheets<Cursor<Vec<u8>>>, calamine::Error> {
+    // calamine wants a mini stream in a version 4 container, and a workbook
+    // past the mini stream cutoff leaves none
+    let mut container =
+        cfb::CompoundFile::create_with_version(cfb::Version::V3, Cursor::new(Vec::new()))?;
+    container.create_stream("/Workbook")?.write_all(stream)?;
+    container.flush()?;
+    let mut options = calamine::XlsOptions::default();
+    if biff8_1252(&stream[..stream.len().min(512)]) {
+        options.force_codepage = Some(1200);
+    }
+    Ok(Sheets::Xls(calamine::Xls::new_with_options(
+        container.into_inner(),
+        options,
+    )?))
+}
+
 pub fn convert_to_xlsx(source: &Path, target: &Path) -> Result<ConvertResult, SidecarError> {
-    let mut workbook = match open_import(source) {
+    let unreadable = |error: calamine::Error| {
+        SidecarError::Workbook(format!("Unable to read the workbook: {error}"))
+    };
+    if let Some(mut stream) = encrypted_stream(source) {
+        if xls_crypt::unlock(&mut stream) == Unlock::Locked {
+            return Err(SidecarError::Workbook(OPEN_PASSWORD_MESSAGE.into()));
+        }
+        let workbook = open_unlocked(&stream).map_err(unreadable)?;
+        let binary = xls_biff::walk(&stream);
+        drop(stream);
+        return convert_workbook(workbook, Some(binary), source, target);
+    }
+    let workbook = match open_import(source) {
         Ok(workbook) => workbook,
         Err(error) => {
             // Excel opens an XML spreadsheet saved under a legacy name by
@@ -152,21 +207,28 @@ pub fn convert_to_xlsx(source: &Path, target: &Path) -> Result<ConvertResult, Si
             if spreadsheetml::probe(source) {
                 return spreadsheetml::convert_to_xlsx(source, target);
             }
-            return Err(SidecarError::Workbook(
-                match unreadable_container_hint(source) {
-                    Some(hint) => hint,
-                    None => format!("Unable to read the workbook: {error}"),
-                },
-            ));
+            return Err(match unreadable_container_hint(source) {
+                Some(hint) => SidecarError::Workbook(hint),
+                None => unreadable(error),
+            });
         }
     };
+    convert_workbook(workbook, None, source, target)
+}
+
+fn convert_workbook<RS: Read + Seek>(
+    mut workbook: Sheets<RS>,
+    unlocked: Option<XlsBinary>,
+    source: &Path,
+    target: &Path,
+) -> Result<ConvertResult, SidecarError> {
     let names: Vec<String> = workbook.sheet_names().to_vec();
     if names.is_empty() {
         return Err(SidecarError::Workbook("The workbook has no sheets.".into()));
     }
     // The binary layer only exists for real .xls containers; ODF and XML
     // spreadsheets convert without it.
-    let binary = xls_biff::read_xls_binary(source);
+    let binary = unlocked.or_else(|| xls_biff::read_xls_binary(source));
     // ODF keeps its layout beside the cells calamine reads
     let mut ods = match &workbook {
         Sheets::Ods(_) => crate::ods_layout::read_ods_layout(source),
@@ -242,6 +304,13 @@ pub fn convert_to_xlsx(source: &Path, target: &Path) -> Result<ConvertResult, Si
                 .map(|layout| format!("{}{}", layout.merges_xml, layout.header_footer_xml))
                 .unwrap_or_default(),
         };
+        // protecting a sheet whose unlocked cells are not all carried over
+        // would lock the cells its author left open
+        if let Some(sheet) = sheet_binary
+            && styles.is_some_and(|styles| locks_carried(sheet, styles))
+        {
+            tail.insert_str(0, &sheet_protection_xml(&sheet.protection));
+        }
         if sheet_binary.is_some_and(|sheet| sheet.drawing.is_some()) {
             // the drawing part is written beside this sheet, always rId1 there
             tail.push_str(r#"<drawing r:id="rId1"/>"#);
@@ -287,6 +356,68 @@ pub fn convert_to_xlsx(source: &Path, target: &Path) -> Result<ConvertResult, Si
         sheets: names.len(),
         cells,
     })
+}
+
+/// Whether every cell the source leaves unlocked is unlocked in the converted
+/// sheet. A cell without a style of its own is locked there, so the default
+/// XF must be locked, and an unlocked column must be one `cols_xml` writes.
+fn locks_carried(sheet: &XlsSheetBinary, styles: &XlsStyles) -> bool {
+    let locked = |ixfe: u16| styles.xfs.get(usize::from(ixfe)).map(|xf| xf.locked);
+    locked(default_xf(styles)) == Some(true)
+        && sheet.col_styles.iter().all(|(first, last, ixfe)| {
+            locked(*ixfe) != Some(false)
+                || (*last < 100
+                    && sheet
+                        .col_infos
+                        .iter()
+                        .any(|(f, l, _)| f == first && l == last))
+        })
+}
+
+/// `<sheetProtection>` for a protected sheet. Its attributes name what is
+/// locked, so an action the source allows is spelled `0`; only the ones that
+/// differ from the schema defaults are written.
+fn sheet_protection_xml(protection: &XlsSheetProtection) -> String {
+    if !protection.protected {
+        return String::new();
+    }
+    let mut xml = String::from("<sheetProtection");
+    if protection.password != 0 {
+        xml.push_str(&format!(r#" password="{:04X}""#, protection.password));
+    }
+    xml.push_str(r#" sheet="1""#);
+    if protection.objects {
+        xml.push_str(r#" objects="1""#);
+    }
+    if protection.scenarios {
+        xml.push_str(r#" scenarios="1""#);
+    }
+    // (EnhancedProtection bit, attribute, locked unless stated otherwise)
+    const ACTIONS: [(u16, &str, bool); 13] = [
+        (2, "formatCells", true),
+        (3, "formatColumns", true),
+        (4, "formatRows", true),
+        (5, "insertColumns", true),
+        (6, "insertRows", true),
+        (7, "insertHyperlinks", true),
+        (8, "deleteColumns", true),
+        (9, "deleteRows", true),
+        (10, "selectLockedCells", false),
+        (11, "sort", true),
+        (12, "autoFilter", true),
+        (13, "pivotTables", true),
+        (14, "selectUnlockedCells", false),
+    ];
+    // a sheet protected before these options existed lets cells be selected
+    let allowed = protection.allowed.unwrap_or(1 << 10 | 1 << 14);
+    for (bit, name, locked_by_default) in ACTIONS {
+        let locked = allowed & (1 << bit) == 0;
+        if locked != locked_by_default {
+            xml.push_str(&format!(r#" {name}="{}""#, u8::from(locked)));
+        }
+    }
+    xml.push_str("/>");
+    xml
 }
 
 /// `<mergeCells>` for the ranges calamine reports, or nothing at zero.
@@ -1106,5 +1237,228 @@ mod tests {
         };
         let message = error.to_string();
         assert!(message.contains("Unable to read the workbook"), "{message}");
+    }
+
+    fn workbook_stream(fixture: &str) -> Vec<u8> {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(fixture);
+        let mut container = cfb::CompoundFile::open(File::open(path).unwrap()).unwrap();
+        let mut data = Vec::new();
+        container
+            .open_stream("/Workbook")
+            .unwrap()
+            .read_to_end(&mut data)
+            .unwrap();
+        data
+    }
+
+    fn write_xls(path: &Path, stream: &[u8]) {
+        let mut container = cfb::CompoundFile::create(File::create(path).unwrap()).unwrap();
+        container
+            .create_stream("/Workbook")
+            .unwrap()
+            .write_all(stream)
+            .unwrap();
+        container.flush().unwrap();
+    }
+
+    fn package_parts(path: &Path) -> Vec<(String, Vec<u8>)> {
+        let mut archive = zip::ZipArchive::new(File::open(path).unwrap()).unwrap();
+        let mut parts: Vec<(String, Vec<u8>)> = (0..archive.len())
+            .map(|index| {
+                let mut entry = archive.by_index(index).unwrap();
+                let mut content = Vec::new();
+                entry.read_to_end(&mut content).unwrap();
+                (entry.name().unwrap().into_owned(), content)
+            })
+            .collect();
+        parts.sort();
+        parts
+    }
+
+    // The fixture is saved by LibreOffice from the `.fods` beside it
+    // (`soffice --headless --convert-to "xls:MS Excel 97"`): only its
+    // structure is protected, and for that alone the stream is RC4-encrypted
+    // under the default password (genoffice#3327).
+    #[test]
+    fn opens_a_protected_workbook_encrypted_with_the_default_password() {
+        let dir = tempfile::tempdir().unwrap();
+        let source =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/default-password.xls");
+        assert!(encrypted_stream(&source).is_some());
+        let target = dir.path().join("converted.xlsx");
+
+        let result = convert_to_xlsx(&source, &target).unwrap();
+        assert_eq!((result.sheets, result.cells), (2, 9));
+
+        let workbook = read_entry(&target, "xl/workbook.xml");
+        assert!(workbook.contains(r#"<sheet name="Order" sheetId="1" r:id="rId1"/>"#));
+        assert!(workbook.contains(r#"<sheet name="Notes" sheetId="2" r:id="rId2"/>"#));
+        let order = read_entry(&target, "xl/worksheets/sheet1.xml");
+        assert!(order.contains(r#"<is><t xml:space="preserve">Quantity</t></is>"#));
+        assert!(order.contains(r#"<c r="C2"><v>2.5</v></c><c r="D2"><f>B2*C2</f><v>30</v></c>"#));
+        let notes = read_entry(&target, "xl/worksheets/sheet2.xml");
+        assert!(notes.contains("Only the quantity may be edited."));
+
+        // the sheet stays protected, and the one cell its author unlocked
+        // stays unlocked
+        assert!(order.contains(r#"</sheetData><sheetProtection sheet="1"/>"#));
+        assert!(!notes.contains("<sheetProtection"));
+        let styles = read_entry(&target, "xl/styles.xml");
+        let unlocked = styles
+            .split("<cellXfs")
+            .nth(1)
+            .unwrap()
+            .split("<xf ")
+            .skip(1)
+            .position(|xf| xf.contains(r#"<protection locked="0""#))
+            .unwrap();
+        assert!(order.contains(&format!(r#"<c r="B2" s="{unlocked}"><v>12</v></c>"#)));
+    }
+
+    #[test]
+    fn every_legacy_cipher_converts_like_the_plain_workbook() {
+        use crate::xls_crypt::testing::{Scheme, lock};
+        let dir = tempfile::tempdir().unwrap();
+        for fixture in [
+            "tests/fixtures/cell-styles.xls",
+            "tests/fixtures/merges-widths-picture.xls",
+            "tests/fixtures/biff8-1252.xls",
+        ] {
+            let plain = workbook_stream(fixture);
+            let plain_target = dir.path().join("plain.xlsx");
+            convert_to_xlsx(
+                &Path::new(env!("CARGO_MANIFEST_DIR")).join(fixture),
+                &plain_target,
+            )
+            .unwrap();
+            let expected = package_parts(&plain_target);
+            for scheme in [
+                Scheme::Xor,
+                Scheme::Rc4,
+                Scheme::CryptoApi(40),
+                Scheme::CryptoApi(128),
+            ] {
+                let source = dir.path().join("locked.xls");
+                write_xls(&source, &lock(&plain, scheme, xls_crypt::DEFAULT_PASSWORD));
+                let target = dir.path().join("locked.xlsx");
+                convert_to_xlsx(&source, &target).unwrap();
+                assert_eq!(package_parts(&target), expected, "{fixture} {scheme:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_workbook_with_an_open_password_says_it_needs_one() {
+        use crate::xls_crypt::testing::{Scheme, lock};
+        let dir = tempfile::tempdir().unwrap();
+        let plain = workbook_stream("tests/fixtures/cell-styles.xls");
+        for scheme in [Scheme::Xor, Scheme::Rc4, Scheme::CryptoApi(128)] {
+            let source = dir.path().join("locked.xls");
+            write_xls(&source, &lock(&plain, scheme, "secret"));
+            let target = dir.path().join("locked.xlsx");
+            let Err(error) = convert_to_xlsx(&source, &target) else {
+                panic!("{scheme:?} opened without its password");
+            };
+            let message = error.to_string();
+            assert!(message.contains("needs a password to open"), "{message}");
+            assert!(!target.exists());
+        }
+    }
+
+    #[test]
+    fn sheet_protection_spells_what_the_source_locks() {
+        let mut protection = XlsSheetProtection::default();
+        assert_eq!(sheet_protection_xml(&protection), "");
+        protection.protected = true;
+        assert_eq!(
+            sheet_protection_xml(&protection),
+            r#"<sheetProtection sheet="1"/>"#
+        );
+        protection.password = 0xCCF9;
+        protection.objects = true;
+        protection.scenarios = true;
+        // sorting and formatting cells allowed, selecting locked cells not
+        protection.allowed = Some(1 << 2 | 1 << 11 | 1 << 14);
+        assert_eq!(
+            sheet_protection_xml(&protection),
+            r#"<sheetProtection password="CCF9" sheet="1" objects="1" scenarios="1" formatCells="0" selectLockedCells="1" sort="0"/>"#
+        );
+    }
+
+    #[test]
+    fn a_sheet_stays_unprotected_when_an_unlocked_column_is_not_carried() {
+        let record = |id: u16, payload: &[u8]| {
+            let mut out = id.to_le_bytes().to_vec();
+            out.extend_from_slice(&(payload.len() as u16).to_le_bytes());
+            out.extend_from_slice(payload);
+            out
+        };
+        let xf = |flags: u16| {
+            let mut payload = [0u8; 20];
+            payload[4..6].copy_from_slice(&flags.to_le_bytes());
+            record(0x00E0, &payload)
+        };
+        let colinfo = |first: u16, last: u16, ixfe: u16| {
+            let mut payload = Vec::new();
+            for value in [first, last, 2304, ixfe, 0, 0] {
+                payload.extend_from_slice(&value.to_le_bytes());
+            }
+            record(0x007D, &payload)
+        };
+        let sheet_with = |default_flags: u16, columns: &[u8]| {
+            let bof = record(0x0809, &[0, 6, 5, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+            let mut globals = bof.clone();
+            // a style XF, the default cell XF, an unlocked cell XF
+            globals.extend(xf(0x0005));
+            globals.extend(xf(default_flags));
+            globals.extend(xf(0x0000));
+            let mut boundsheet = vec![0, 0, 0, 0, 0, 0, 1, 0, b'S'];
+            let sheet_at = (globals.len() + 4 + boundsheet.len() + 4) as u32;
+            boundsheet[..4].copy_from_slice(&sheet_at.to_le_bytes());
+            globals.extend(record(0x0085, &boundsheet));
+            globals.extend(record(0x000A, &[]));
+            globals.extend(bof);
+            globals.extend_from_slice(columns);
+            globals.extend(record(0x000A, &[]));
+            xls_biff::walk(&globals)
+        };
+        let carried = |binary: &XlsBinary| locks_carried(&binary.sheets[0], &binary.styles);
+
+        assert!(carried(&sheet_with(0x0001, &[])));
+        assert!(carried(&sheet_with(0x0001, &colinfo(1, 1, 2))));
+        // every column unlocked: the span is the sheet default and is not written
+        assert!(!carried(&sheet_with(0x0001, &colinfo(0, 255, 2))));
+        assert!(!carried(&sheet_with(0x0000, &[])));
+    }
+
+    #[test]
+    fn reads_sheet_protection_records() {
+        let record = |id: u16, payload: &[u8]| {
+            let mut out = id.to_le_bytes().to_vec();
+            out.extend_from_slice(&(payload.len() as u16).to_le_bytes());
+            out.extend_from_slice(payload);
+            out
+        };
+        let bof = record(0x0809, &[0, 6, 5, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+        let mut stream = bof.clone();
+        let mut boundsheet = vec![0, 0, 0, 0, 0, 0, 1, 0, b'S'];
+        let sheet_at = (stream.len() + 4 + boundsheet.len() + 4) as u32;
+        boundsheet[..4].copy_from_slice(&sheet_at.to_le_bytes());
+        stream.extend(record(0x0085, &boundsheet));
+        stream.extend(record(0x000A, &[]));
+        stream.extend(bof);
+        stream.extend(record(0x0012, &[1, 0]));
+        stream.extend(record(0x0063, &[1, 0]));
+        stream.extend(record(0x0013, &[0xF9, 0xCC]));
+        let mut feature = vec![0x67, 0x08, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 1];
+        feature.extend_from_slice(&[0xFF, 0xFF, 0xFF, 0xFF, 0x00, 0x44, 0, 0]);
+        stream.extend(record(0x0867, &feature));
+        stream.extend(record(0x000A, &[]));
+
+        let binary = xls_biff::walk(&stream);
+        let protection = &binary.sheets[0].protection;
+        assert!(protection.protected && protection.objects && !protection.scenarios);
+        assert_eq!(protection.password, 0xCCF9);
+        assert_eq!(protection.allowed, Some(0x4400));
     }
 }

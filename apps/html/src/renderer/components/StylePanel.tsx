@@ -6,7 +6,7 @@ import type { ComputedSnapshot } from '../preview/inspector-protocol'
 import type { StyleEdit } from './FloatToolbar'
 import { ColorField } from './ColorField'
 import { backgroundPickStyles, backgroundSwatch } from '../document/background-style'
-import { IconLock } from './icons'
+import { FL_STACK, Fl } from './icons'
 
 interface Props {
   tag: string
@@ -291,7 +291,7 @@ export const StylePanel = memo(function StylePanel(p: Props) {
             aria-pressed={lockRatio}
             onClick={() => setLockRatio((v) => !v)}
           >
-            <IconLock size={14} />
+            <Fl name="lockAspect" size={FL_STACK} />
           </button>
         )}
         <PxInput field="height" value={p.computed.height} onStyle={sizeStyle} />

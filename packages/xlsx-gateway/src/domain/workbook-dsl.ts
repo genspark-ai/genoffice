@@ -3,6 +3,7 @@ import {
   SHEET_PROTECTION_PERMISSIONS,
   type SheetProtectionPermission,
 } from '../gateway/xlsx-protection'
+import { pageMarginsSettingSchema } from '../shared/edit-schemas'
 import { MAX_GRID_COLUMNS, MAX_GRID_ROWS } from '../shared/grid-bounds'
 import {
   normalizePivotPageFields,
@@ -864,7 +865,8 @@ const setPageSetupSchema = z.object({
   fitToWidth: z.number().int().min(0).max(1000).optional(),
   /** pages tall (0 = automatic) */
   fitToHeight: z.number().int().min(0).max(1000).optional(),
-  margins: z.enum(['normal', 'wide', 'narrow']).optional(),
+  /** a preset, or all six distances in inches (header/footer: from the paper edge) */
+  margins: pageMarginsSettingSchema.optional(),
   printGridlines: z.boolean().optional(),
   printHeadings: z.boolean().optional(),
   /** A1 range to print; null clears the print area */
@@ -2258,7 +2260,8 @@ export function layoutOpLabel(op: LayoutOperation): string {
       if (op.scale !== undefined) parts.push(`scale ${op.scale}%`)
       if (op.fitToWidth !== undefined) parts.push(`fit width ${op.fitToWidth || 'auto'}`)
       if (op.fitToHeight !== undefined) parts.push(`fit height ${op.fitToHeight || 'auto'}`)
-      if (op.margins !== undefined) parts.push(`${op.margins} margins`)
+      if (op.margins !== undefined)
+        parts.push(`${typeof op.margins === 'string' ? op.margins : 'custom'} margins`)
       if (op.printGridlines !== undefined)
         parts.push(`${op.printGridlines ? 'print' : 'no'} gridlines`)
       if (op.printHeadings !== undefined)

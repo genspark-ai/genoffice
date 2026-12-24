@@ -20,6 +20,8 @@ const { FakeBrowserWindow, DISPLAY_1, DISPLAY_2, screenState, screenEmitter, han
     class FakeBrowserWindow extends EE {
       static fromWebContents = vi.fn(() => null as FakeBrowserWindow | null)
       static instances: FakeBrowserWindow[] = []
+      static focused: FakeBrowserWindow | null = null
+      static getFocusedWindow = () => FakeBrowserWindow.focused
 
       webContents: { id: number; isDestroyed: () => boolean; send: ReturnType<typeof vi.fn> }
       bounds: Rect
@@ -53,6 +55,10 @@ const { FakeBrowserWindow, DISPLAY_1, DISPLAY_2, screenState, screenEmitter, han
       }
       showInactive(): void {
         this.calls.push('showInactive')
+      }
+      focuses = 0
+      focus(): void {
+        this.focuses += 1
       }
       isFullScreen(): boolean {
         return this.fullscreen
@@ -163,6 +169,7 @@ describe('presenter-show multi-monitor handling', () => {
 
   beforeEach(() => {
     FakeBrowserWindow.instances = []
+    FakeBrowserWindow.focused = null
     FakeBrowserWindow.fromWebContents.mockReset()
     FakeBrowserWindow.fromWebContents.mockReturnValue(null)
     screenState.displays = [DISPLAY_1, DISPLAY_2]
@@ -327,6 +334,13 @@ describe('presenter-show multi-monitor handling', () => {
       'setFullScreen:true',
     ])
 
+    // the refit window took the keys as it entered full screen: they go back to Presenter View
+    presenter.focus.mockClear()
+    FakeBrowserWindow.focused = audience
+    audience.emit('enter-full-screen')
+    expect(host.focuses).toBe(1)
+    expect(presenter.focus).toHaveBeenCalledTimes(1)
+
     await invoke(presenter, 'slides:presenter-end')
   })
 
@@ -364,6 +378,35 @@ describe('presenter-show multi-monitor handling', () => {
       'setBounds:1920,0,1920,1080',
       'setFullScreen:true',
     ])
+
+    // the window takes the keys again once it is in full screen on the other display
+    FakeBrowserWindow.focused = audience
+    host.emit('enter-full-screen')
+    expect(host.focuses).toBe(1)
+
+    await invoke(presenter, 'slides:presenter-end')
+  })
+
+  it('places an audience window that finishes loading on the display it was moved to meanwhile', async () => {
+    const host = new FakeBrowserWindow(DISPLAY_1.bounds)
+    setSlidesShellWindow(host as unknown as Electron.BrowserWindow)
+
+    const presenter = makePresenterWc(8)
+    sessions.set(8, {} as Session)
+
+    await invoke(presenter, 'slides:presenter-start')
+    const audience = FakeBrowserWindow.instances[1]!
+    const resized: FakeDisplay = {
+      id: 2,
+      bounds: { x: 1920, y: 0, width: 1280, height: 720 },
+      workArea: { x: 1920, y: 0, width: 1280, height: 720 },
+    }
+    screenState.displays = [DISPLAY_1, resized]
+    screenEmitter.emit('display-metrics-changed', {}, resized, ['bounds'])
+    audience.calls = []
+
+    audience.emit('ready-to-show')
+    expect(audience.calls[0]).toBe('setBounds:1920,0,1280,720')
 
     await invoke(presenter, 'slides:presenter-end')
   })

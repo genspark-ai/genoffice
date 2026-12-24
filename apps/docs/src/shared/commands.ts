@@ -170,6 +170,7 @@ export const COMMANDS = {
   'tools-combine-documents': { menuKey: 'menuCombineDocuments' },
   'tools-envelopes': { menuKey: 'menuEnvelopes' },
   'tools-labels': { menuKey: 'menuLabels' },
+  'tools-style-organizer': { menuKey: 'menuOrganizer' },
   'tools-customize-keyboard': { menuKey: 'menuCustomizeKeyboard' },
   'font-dialog': { menuKey: 'menuFont', accelerator: 'CmdOrCtrl+D' },
   'format-text-effects': { menuKey: 'menuTextEffects' },

@@ -1,3 +1,4 @@
+import { RibbonGroup } from '@genoffice/ui/ribbon-group'
 import { useI18n } from '../i18n/locale'
 import type { HfView } from '../doc-state'
 import {
@@ -13,6 +14,7 @@ import {
 } from './icons'
 import { BIG, toggleDropdown, type TabProps } from './ribbon-tabs'
 import { LengthInput } from './LengthInput'
+import { WordIcon } from './word-icons'
 
 /** what the contextual Header & Footer tab is looking at */
 export interface HfEditingInfo {
@@ -101,7 +103,7 @@ export function HeaderFooterTab({
   ] as Array<[string, 'header' | 'footer', 'left' | 'center' | 'right']>
   return (
     <div className="hf-ribbon-body">
-      <div className="ribbon-group">
+      <RibbonGroup ownItems label={t('ribbonGroupHeaderFooter')}>
         <div className="ribbon-group-items">
           <div className="rb-split-wrap">
             <button
@@ -165,11 +167,11 @@ export function HeaderFooterTab({
           </div>
         </div>
         <div className="ribbon-group-label">{t('ribbonGroupHeaderFooter')}</div>
-      </div>
+      </RibbonGroup>
 
       <div className="ribbon-sep" />
 
-      <div className="ribbon-group">
+      <RibbonGroup ownItems label={t('ribbonGroupHfInsert')}>
         <div className="ribbon-group-items">
           <div className="rb-split-wrap">
             <button
@@ -206,11 +208,11 @@ export function HeaderFooterTab({
           </button>
         </div>
         <div className="ribbon-group-label">{t('ribbonGroupHfInsert')}</div>
-      </div>
+      </RibbonGroup>
 
       <div className="ribbon-sep" />
 
-      <div className="ribbon-group">
+      <RibbonGroup ownItems label={t('ribbonGroupHfNavigation')}>
         <div className="ribbon-group-items">
           <button
             className="rb-big"
@@ -234,11 +236,11 @@ export function HeaderFooterTab({
           </div>
         </div>
         <div className="ribbon-group-label">{t('ribbonGroupHfNavigation')}</div>
-      </div>
+      </RibbonGroup>
 
       <div className="ribbon-sep" />
 
-      <div className="ribbon-group">
+      <RibbonGroup ownItems label={t('ribbonGroupHfOptions')}>
         <div className="ribbon-group-items">
           <div className="rb-col">
             <button
@@ -258,11 +260,15 @@ export function HeaderFooterTab({
           </div>
         </div>
         <div className="ribbon-group-label">{t('ribbonGroupHfOptions')}</div>
-      </div>
+      </RibbonGroup>
 
       <div className="ribbon-sep" />
 
-      <div className="ribbon-group">
+      <RibbonGroup
+        ownItems
+        label={t('ribbonGroupHfPosition')}
+        icon={<WordIcon name="layoutSpaceBefore" />}
+      >
         <div className="ribbon-group-items">
           <div className="rb-col hf-distances">
             {distanceInput('header', info.headerDistTwips, t('ribbonHfHeaderFromTop'))}
@@ -270,11 +276,11 @@ export function HeaderFooterTab({
           </div>
         </div>
         <div className="ribbon-group-label">{t('ribbonGroupHfPosition')}</div>
-      </div>
+      </RibbonGroup>
 
       <div className="ribbon-sep" />
 
-      <div className="ribbon-group">
+      <RibbonGroup ownItems label={t('ribbonGroupHfClose')}>
         <div className="ribbon-group-items">
           <button
             className="rb-big hf-close"
@@ -288,7 +294,7 @@ export function HeaderFooterTab({
           </button>
         </div>
         <div className="ribbon-group-label">{t('ribbonGroupHfClose')}</div>
-      </div>
+      </RibbonGroup>
     </div>
   )
 }

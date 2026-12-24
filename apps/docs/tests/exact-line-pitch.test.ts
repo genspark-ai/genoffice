@@ -105,7 +105,7 @@ describe('an exact line keeps its pitch with larger runs and inline pictures', (
 
   it('gives runs on an exact line no line box of their own', () => {
     expect(css).toMatch(
-      /\.doc-lh-exact span\[data-doc-style\]:not\(\[data-ea-vert\], \[style\*='inline-block'\]\) \{\s*line-height: 0;\s*\}/,
+      /\.doc-lh-exact span\[data-doc-style\]:not\(\[data-ea-vert\], \[style\*='inline-block'\]\),\s*\.doc-textbox-stray\.doc-lh-exact\s+span:not\([^)]*\) \{\s*line-height: 0;\s*\}/,
     )
     // no rule zeroes every span of an exact paragraph: the rows of combined and
     // enclosed characters are plain spans inside a box of their own

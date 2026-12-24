@@ -9,11 +9,16 @@ function textIn(html: string): Node {
 }
 
 describe('unshiftRunRect', () => {
-  it('moves a raised run rect back onto its line box, scaled by the zoom', () => {
-    const t = textIn('<span style="position:relative;top:-13px">up</span>')
+  it('moves a raised run rect back onto its baseline, scaled by the zoom', () => {
+    const t = textIn('<span style="--doc-pos:9.75pt;vertical-align:13px">up</span>')
     const r = new DOMRect(0, 100, 50, 20)
     expect(unshiftRunRect(r, t, 1).y).toBe(113)
     expect(unshiftRunRect(r, t, 2).y).toBe(126)
+  })
+
+  it('reads the offset of a run on an exact line', () => {
+    const t = textIn('<span style="--doc-pos:9.75pt;position:relative;top:-13px">up</span>')
+    expect(unshiftRunRect(new DOMRect(0, 100, 50, 20), t, 1).y).toBe(113)
   })
 
   it('leaves unshifted runs alone and ignores the paragraph lead shift', () => {

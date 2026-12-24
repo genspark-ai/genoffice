@@ -30,11 +30,13 @@ test('a zoom change keeps the pagination pass and the page counter', async () =>
       editor.evaluate(
         () => (window as unknown as { __pageDebug?: { passGen?: number } }).__pageDebug?.passGen,
       )
-    // the passes the typing asked for have all run
+    // the passes the typing asked for have all run: on a busy machine the last one starts late,
+    // so the count has to hold for a second
     let settled = await passes()
     await expect
       .poll(async () => {
-        const before = settled
+        const before = await passes()
+        await editor.waitForTimeout(1_000)
         settled = await passes()
         return settled === before
       }, POLL)

@@ -38,6 +38,7 @@ export const PAINTER_PARA_KEYS = [
   'spaceAfter',
   'pageBreakBefore',
   'bidi',
+  'bidiOff',
   'autoSpace',
   'shadingFill',
   'emptyRunSize',

@@ -560,6 +560,7 @@ export const ru = {
   appMarginsNormal: 'Поля: обычные',
   appMarginsWide: 'Поля: широкие',
   appMarginsNarrow: 'Поля: узкие',
+  appMarginsCustom: 'Поля: настраиваемые',
   appPaperSizeNote: 'Размер бумаги: {name}',
   appPrintScaleNote: 'Масштаб печати: {scale}%',
   appFitAutomatic: 'автоматически',
@@ -597,6 +598,8 @@ export const ru = {
   appCsvExportNeedsFullLoad:
     'Экспорт в CSV требует полностью загруженной книги — дождитесь завершения загрузки.',
   appCsvExportTooLarge: 'Лист слишком большой для экспорта в CSV.',
+  appCsvExportWorkbookTooLarge:
+    'Эта книга слишком велика, чтобы полностью загрузить её в память, поэтому её нельзя экспортировать в CSV.',
   appCsvExportCanceled: 'Экспорт в CSV отменён.',
   appCsvExported: 'Экспортировано: {path}.',
   appCsvExportedActiveOnly:
@@ -1110,6 +1113,8 @@ export const ru = {
   appMarginNormal: 'Обычные',
   appMarginWide: 'Широкие',
   appMarginNarrow: 'Узкие',
+  appMarginCustom: 'Настраиваемые',
+  appMarginCustomOpen: 'Настраиваемые поля…',
   appOrientationLabel: 'Ориентация',
   appOrientationTitle: 'Ориентация — {value}',
   appPortrait: 'Книжная',
@@ -1634,6 +1639,8 @@ export const ru = {
   appVisualFlipV: 'Отразить сверху вниз',
   appVisualFlipH: 'Отразить слева направо',
   appCtxPasteVisual: 'Вставить рисунок или фигуру',
+  appCtxFloatCellPicture: 'Преобразовать в плавающее изображение',
+  appCellPictureFloatFailed: 'Не удалось преобразовать это изображение в ячейке в плавающее.',
 
   // ── Spelling check (F7 / Review ▸ Proofing) ──
   appSpellTitle: 'Орфография',
@@ -1659,4 +1666,19 @@ export const ru = {
   appSpellUnavailable: 'Проверка орфографии недоступна в этом окне.',
   appSpellReplaceAll: 'Заменить все на «{suggestion}»',
   appSpellChangedAll: 'Исправлено {count} ячеек со словом «{word}».',
+  appSpellingBtn: 'Орфография',
+  appPrevComment: 'Предыдущее примечание',
+  appNextComment: 'Следующее примечание',
+  appWorkbookLinks: 'Связи книги',
+  appAccountingFormat: 'Финансовый числовой формат',
+  appPercentStyle: 'Процентный формат',
+  appCommaStyle: 'Формат с разделителями',
+  appFillShading: 'Цвет заливки',
+  appNumberFormatLabel: 'Числовой формат',
+  appChartCatScatter: 'Точечная',
+  appChartCatCombo: 'Комбинированная',
+  appNumTextTitle: 'Число сохранено как текст',
+  appNumTextBody: 'Число в этой ячейке имеет текстовый формат или перед ним стоит апостроф.',
+  appNumTextConvert: 'Преобразовать в число',
+  appNumTextIgnore: 'Пропустить ошибку',
 } satisfies Record<keyof typeof zh, string>

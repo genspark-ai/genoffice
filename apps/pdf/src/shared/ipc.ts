@@ -38,6 +38,7 @@ export const PDF_CHANNELS = {
   pageImagePng: 'pdf:page-image-png',
   ocrPage: 'pdf:ocr-page',
   pagePreviewPng: 'pdf:page-preview-png',
+  savedStampPicture: 'pdf:saved-stamp-picture',
   extractPages: 'pdf:extract-pages',
   insertPdf: 'pdf:insert-pdf',
   compareReadPdf: 'pdf:compare-read-pdf',
@@ -114,6 +115,8 @@ export type SignatureData =
       image: string
       width: number
       height: number
+      /** A seal rather than a signature: the width it lands at on the page, in mm */
+      sealWidthMm?: number
     }
 
 /** One X.509 certificate, flattened for display */
@@ -298,7 +301,8 @@ export interface AnnotDeleteInput {
   pageIndex: number
   /** PDF object number (pdf.js annotation id "123R" → 123) */
   objNum: number
-  subtype: MarkupType | 'note' | 'ink' | 'square' | 'circle' | 'line' | 'polygon' | 'caret'
+  subtype:
+    MarkupType | 'note' | 'ink' | 'square' | 'circle' | 'line' | 'polygon' | 'caret' | 'stamp'
   /** Text-markup geometry when rect reflects a synthesized viewer appearance. */
   quadPoints?: number[]
   /** Annotation /Rect in PDF user space, for fallback matching */
@@ -404,6 +408,10 @@ export type DrawingInput =
       rect: [number, number, number, number]
       /** AcroForm field explicitly associated with a visual image signature. */
       formFieldName?: string
+      /** The stamp annotation in the file this picture stands for: saving sets that
+          annotation's /Rect instead of writing a second one. `rect` is its rect on disk;
+          `pictureRot` the page display rotation (degrees) `image` was drawn for. */
+      saved?: { objNum: number; rect: [number, number, number, number]; pictureRot?: number }
     }
   | {
       kind: 'note'
@@ -697,6 +705,23 @@ export interface PdfOcrLine {
   chars?: { text: string; box: [number, number, number, number] }[]
 }
 
+/** A stamp annotation saved in the file, drawn alone on a transparent ground */
+export interface SavedStampPictureRequest {
+  path: string
+  annot: AnnotDeleteInput
+  /** Longest side of the picture in px */
+  pxSize: number
+  /** Quarter turns the page is shown at beyond its saved /Rotate */
+  rotate: number
+}
+
+export interface SavedStampPicture {
+  width: number
+  height: number
+  /** Straight (not premultiplied) RGBA */
+  rgba: Uint8Array
+}
+
 /** Live-preview render request: a page region with some images removed */
 export interface PagePreviewRequest {
   path: string
@@ -730,6 +755,14 @@ export interface ImageEditFailure {
   /** Position in the request's imageEdits array */
   editIndex: number
   pageIndex: number
+  reason: string
+}
+
+/** A stamp of the file that was to be moved but is no longer found on its page */
+export interface StampMoveFailure {
+  pageIndex: number
+  /** The rect the stamp was looked for at */
+  rect: [number, number, number, number]
   reason: string
 }
 
@@ -919,6 +952,7 @@ export type SavePdfResult =
       skippedTextEdits?: TextEditFailure[]
       skippedTextInserts?: TextInsertFailure[]
       skippedImageEdits?: ImageEditFailure[]
+      skippedStampMoves?: StampMoveFailure[]
     }
   | { ok: false; error: string }
 
@@ -1251,6 +1285,7 @@ export interface PdfApi {
   /** Live-preview render of a page region with the given images removed (base64 PNG);
       the renderer patches it over the raster so touched images vanish before save */
   pagePreviewPng(request: PagePreviewRequest): Promise<PagePreviewResult | null>
+  savedStampPicture(request: SavedStampPictureRequest): Promise<SavedStampPicture | null>
   extractPages(request: ExtractPagesRequest): Promise<ExtractPagesResult>
   insertPdf(request: InsertPdfRequest): Promise<InsertPdfResult>
   insertBlankPage(request: InsertBlankPageRequest): Promise<InsertBlankPageResult>

@@ -1,11 +1,16 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { withStepName } from '../commands/undo-names'
 import type { Editor } from '@tiptap/core'
 import type { StyleInfo, StyleParaProps } from '@genoffice/docx-engine'
 import { Dropdown } from '@genoffice/ui'
 import { useI18n, type StringKey } from '../i18n/locale'
 import { setParaAttrs, activeParaAttrs } from './ribbon-tabs'
-import { setSelectionAlign } from '../editor/direction'
+import {
+  effectiveBidi,
+  isRtlUiLang,
+  setParagraphDirection,
+  setSelectionAlign,
+} from '../editor/direction'
 import { effectiveSizeHalfPoints } from '../editor/text-style-resolve'
 import { textHasCjk } from '../line-metrics'
 import { runUiOps } from '../ai/ops'
@@ -30,7 +35,8 @@ import {
   type LineSpacingChoice,
   type LineSpacingState,
 } from './paragraph-line-spacing'
-import { paragraphDefaultProps } from './paragraph-default-props'
+import { paragraphDefaultProps, paragraphNewDocProps } from './paragraph-default-props'
+import { ParagraphDefaultScope, type ParagraphDefaultScopeChoice } from './ParagraphDefaultScope'
 
 const PT_PER_TWIP = 1 / 20
 
@@ -141,12 +147,21 @@ export function ParagraphDialog({
   pageWidth?: number
   /** Tabs…: the dialog has already applied and closed */
   onTabs?: () => void
-  /** Set As Default: what the default paragraph style takes from the dialog */
-  onSetDefault?: (pPr: StyleParaProps) => void
+  /** Set As Default: what this document's default paragraph style takes from the
+   *  dialog, and what new blank documents keep (the same, with the direction);
+   *  null when the default is for this document only */
+  onSetDefault?: (pPr: StyleParaProps, newDocs: StyleParaProps | null) => void
 }) {
-  const { t } = useI18n()
+  const { t, lang } = useI18n()
   const measure = useMeasurement()
-  const modalKeys = useModalKeys(onClose)
+  const [askingScope, setAskingScope] = useState(false)
+  const defaultButton = useRef<HTMLButtonElement>(null)
+  const leaveScope = () => {
+    setAskingScope(false)
+    defaultButton.current?.focus()
+  }
+  // Escape with the focus on neither dialog still only leaves the question
+  const modalKeys = useModalKeys(askingScope ? leaveScope : onClose)
   const attrs = activeParaAttrs(editor)
   const [tab, setTab] = useState<Tab>('indents')
   const paraStyle =
@@ -168,10 +183,21 @@ export function ParagraphDialog({
   const [collapsed, setCollapsed] = useState(initCollapsed.checked)
   // Word offers it to paragraphs with an outline level only
   const canCollapse = initOutline.editable ? outline > 0 : initCollapsed.enabled
+  const initRtl = effectiveBidi(attrs)
+  const [rtl, setRtl] = useState(initRtl)
+  // Word offers the direction where right-to-left text is in use, as the ribbon does
+  const showDirection = isRtlUiLang(lang) || initRtl
   // unset align means "start": visually left in LTR, right in RTL (same as the ribbon)
-  const [align, setAlign] = useState<AlignValue>(
-    (attrs.align as AlignValue | null) ?? (attrs.bidi === true ? 'right' : 'left'),
+  const [initAlign] = useState<AlignValue>(
+    (attrs.align as AlignValue | null) ?? (initRtl ? 'right' : 'left'),
   )
+  const [align, setAlign] = useState(initAlign)
+  // left / right trade places with the direction, so the start or end side holds
+  const pickDirection = (next: boolean) => {
+    if (next === rtl) return
+    setRtl(next)
+    setAlign((a) => (a === 'left' ? 'right' : a === 'right' ? 'left' : a))
+  }
   const [line, setLine] = useState<LineSpacingState>(() => lineSpacingFromAttrs(attrs))
   const twipsToPt = (v: unknown) => Math.round((Number(v) || 0) * PT_PER_TWIP)
   const [indentLeft, setIndentLeft] = useState(Number(attrs.indentLeft) || 0)
@@ -199,6 +225,7 @@ export function ParagraphDialog({
     if (!editor.isEditable) return
     const ptToTwips = (pt: number) => (pt > 0 ? spaceTwips(pt) : null)
     const spacing = lineSpacingAttrs(line)
+    if (rtl !== initRtl) setParagraphDirection(editor, rtl ? 'rtl' : 'ltr')
     // align goes through setSelectionAlign so each paragraph resolves the
     // visual value against its own direction (null = start side)
     setSelectionAlign(editor, align)
@@ -225,19 +252,29 @@ export function ParagraphDialog({
   }
 
   /** the paragraph's own formatting and what the dialog changed; the rest of the style stays */
-  const defaultProps = (): StyleParaProps =>
-    paragraphDefaultProps({
-      attrs,
-      align,
-      line: lineSpacingAttrs(line),
-      indentLeft,
-      indentRight,
-      firstLine: specialAttrs().indentFirstLine,
-      spaceBefore: spaceTwips(spaceBefore),
-      spaceAfter: spaceTwips(spaceAfter),
-      flags,
-      initialFlags,
-    })
+  const defaultInput = () => ({
+    attrs,
+    align,
+    line: lineSpacingAttrs(line),
+    indentLeft,
+    indentRight,
+    firstLine: specialAttrs().indentFirstLine,
+    spaceBefore: spaceTwips(spaceBefore),
+    spaceAfter: spaceTwips(spaceAfter),
+    flags,
+    initialFlags,
+    rtl,
+  })
+
+  const setDefault = (scope: ParagraphDefaultScopeChoice) => {
+    const input = defaultInput()
+    const pPr = paragraphDefaultProps(input)
+    const newDocs =
+      scope === 'newDocuments' ? paragraphNewDocProps({ ...input, initialAlign: initAlign }) : null
+    apply()
+    onClose()
+    onSetDefault?.(pPr, newDocs)
+  }
 
   const check = (key: StyleFlagKey | OwnFlagKey, label: string) => (
     <label className="font-check">
@@ -357,6 +394,22 @@ export function ParagraphDialog({
                 />
               </label>
             </div>
+            {showDirection && (
+              <div className="font-dialog-row">
+                <label>
+                  {t('ribbonDocDirection')}
+                  <Dropdown
+                    value={rtl ? 'rtl' : 'ltr'}
+                    ariaLabel={t('ribbonDocDirection')}
+                    options={[
+                      { value: 'rtl', label: t('appDirRtl') },
+                      { value: 'ltr', label: t('appDirLtr') },
+                    ]}
+                    onPick={(v) => pickDirection(v === 'rtl')}
+                  />
+                </label>
+              </div>
+            )}
             <div className="para-checks">
               <label className="font-check">
                 <input
@@ -507,13 +560,9 @@ export function ParagraphDialog({
           {onSetDefault && (
             <button
               className="btn-ghost"
+              ref={defaultButton}
               disabled={!editor.isEditable}
-              onClick={() => {
-                const pPr = defaultProps()
-                apply()
-                onClose()
-                onSetDefault(pPr)
-              }}
+              onClick={() => setAskingScope(true)}
             >
               {t('ribbonSetAsDefault')}
             </button>
@@ -532,6 +581,7 @@ export function ParagraphDialog({
           </button>
         </div>
       </div>
+      {askingScope && <ParagraphDefaultScope onPick={setDefault} onCancel={leaveScope} />}
     </div>
   )
 }

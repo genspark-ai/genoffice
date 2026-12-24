@@ -169,7 +169,7 @@ it.each(MATCHED)('findReplace changes only the matched text beside %s', async (_
 
 it.each([
   ['a😀', '😁b', '😀', 'a', '😁b'],
-  ['一𠮷', '𠮟二', '𠮷', '一', '𠮟二'],
+  ['\u4e00\u{20bb7}', '\u{20b9f}\u4e8c', '\u{20bb7}', '\u4e00', '\u{20b9f}\u4e8c'],
 ])('deleting a character keeps its neighbour in the next run whole: %s%s', async (...texts) => {
   const [one, two, find, oneNow, twoNow] = texts
   const runs = (x: string, y: string) =>
@@ -183,7 +183,7 @@ it.each([
   expect(after).toBe((await documentXml(input)).replace(runs(one, two), runs(oneNow, twoNow)))
 })
 
-it('keeps the comment reference style and an id-less w:pPrChange in a regenerated paragraph', async () => {
+it('keeps the comment reference style and a w:pPrChange in a regenerated paragraph', async () => {
   const dir = tempDir()
   const input = join(dir, 'in.docx')
   const change = '<w:pPrChange w:author="Author"><w:pPr/></w:pPrChange>'
@@ -195,5 +195,5 @@ it('keeps the comment reference style and an id-less w:pPrChange in a regenerate
   const after = await documentXml(await applyOps(dir, input, [bold], 'bold'))
   expect(after).toContain('<w:b/>')
   expect(after).toContain(REF)
-  expect(after).toContain(change)
+  expect(after).toMatch(/<w:pPrChange [^>]*w:author="Author">/)
 })

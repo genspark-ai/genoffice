@@ -82,7 +82,7 @@ export function GridOptionsDialog({
   }
 
   return (
-    <div className="modal-backdrop" onClick={onClose}>
+    <div className="modal-backdrop">
       <div className="modal grid-options-dlg" {...dialogProps} onClick={(e) => e.stopPropagation()}>
         <h2 id={titleId}>{t('appGridDlgTitle')}</h2>
         <label className="dlg-check">

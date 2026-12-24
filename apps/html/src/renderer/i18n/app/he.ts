@@ -69,6 +69,7 @@ export const he = {
   aiNameFile: 'מתן שם באמצעות AI…',
   ribbonCollapse: 'כווץ את רצועת הכלים',
   ribbonExpand: 'הרחב את רצועת הכלים',
+  ribbonCompact: 'רצועת כלים מצומצמת (סמלים בלבד)',
   ribbonGroupInsert: 'הוספה',
   editText: 'עריכת טקסט',
   fontSize: 'גודל גופן',

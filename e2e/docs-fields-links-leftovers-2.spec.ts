@@ -484,7 +484,9 @@ test('an index page range whose bookmark opens and closes between paragraphs lis
     await spot.click()
     await page.keyboard.press('End')
     await page
-      .locator('[data-ribbon-body] button:is(.rb-big, .rb-small)', { hasText: 'Insert Index' })
+      .locator('[data-ribbon-body] button:is(.rb-big, .rb-small):not(.rb-group-fold)', {
+        hasText: 'Insert Index',
+      })
       .click()
     // from the page the bookmark opens on to the page it closes on
     await expect.poll(pageText, { timeout: 30_000 }).toMatch(/Orchards, 1–2/)

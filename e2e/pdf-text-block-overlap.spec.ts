@@ -59,7 +59,7 @@ test('a box that outgrows the space above the next block is kept, with a notice'
     const page = await waitForPageWithUrl(launched.app, '://pdf/')
     await expect(page.locator('.textLayer span').first()).toBeVisible({ timeout: 30_000 })
     await page.locator('.ribbon-tab', { hasText: /^Edit$/ }).click()
-    await page.locator('button.rb-big', { hasText: 'Edit text' }).click()
+    await page.locator('button.rb-big:not(.rb-group-fold)', { hasText: 'Edit text' }).click()
 
     await page.locator('.textLayer span', { hasText: 'Paper boxes hold' }).click()
     const editor = page.locator('textarea.pdf-textedit-input')

@@ -300,7 +300,7 @@ describe('open_documents on a whiteboard tab', () => {
       objects: [],
     })
     const saved = await call({ action: 'save', target: 'w1' })
-    expect(String(saved.savedTo)).toMatch(/Plan\.whiteboard$/)
+    expect(String(saved.savedTo)).toMatch(/Plan\.board$/)
     expect(save).toHaveBeenCalledWith(expect.anything(), saved.savedTo)
   })
 

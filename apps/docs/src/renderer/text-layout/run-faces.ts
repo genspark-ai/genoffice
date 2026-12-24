@@ -6,6 +6,7 @@
  */
 import type { StyleDisplay } from '@genoffice/docx-engine'
 import type { ListNumberingStorage } from '../editor/extensions'
+import { SYMBOL_LOCAL } from './face-chains'
 import {
   cssCsFontFamily,
   cssFontFamily,
@@ -100,7 +101,11 @@ export interface RunFaceAttrs {
   eastAsiaFont?: string | null
   eaSlotEmpty?: boolean | null
   rawRPr?: string | null
+  metricFace?: string | null
 }
+
+/** Word lays text read out of the Symbol font on that font's own box (win ascent 1.0054, descent 0.2163) */
+export const SYMBOL_RUN_LINE_FACTOR = 1.2217
 
 /**
  * The face declarations of a run with declared slots: the explicit East Asian
@@ -113,7 +118,20 @@ export function runFaceDecls(
   attrs: RunFaceAttrs,
   cs: string | null,
 ): { decls: string[]; family: string | null; cutAdjusted: boolean } {
-  if (!attrs.font && !attrs.fontAscii && !cs) return { decls: [], family: null, cutAdjusted: false }
+  if (!attrs.font && !attrs.fontAscii && !cs) {
+    if (!attrs.metricFace) return { decls: [], family: null, cutAdjusted: false }
+    const metric = cssRunFontFamily(attrs.metricFace, null)
+    const family = `'${SYMBOL_LOCAL}',${metric}`
+    return {
+      decls: [
+        `font-family:${family}`,
+        `--doc-run-ff:${family}`,
+        `--doc-run-lh:${SYMBOL_RUN_LINE_FACTOR}`,
+      ],
+      family,
+      cutAdjusted: cutAdjustedAlias(metric),
+    }
+  }
   const { ascii, eastAsia: ea, declaredEa } = runSlotFaces(attrs)
   const decls: string[] = []
   const explicitEa = declaredEa ? wordSlotFaces(null, declaredEa).eastAsia : null

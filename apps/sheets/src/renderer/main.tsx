@@ -1,8 +1,10 @@
 import ReactDOM from 'react-dom/client'
 import { htmlDir, htmlLang, type Lang } from '@genoffice/i18n'
-import { applyAiPanelPrefs, installScreenTips } from '@genoffice/ui'
+import { applyAiPanelPrefs, installDialogDrag, installScreenTips } from '@genoffice/ui'
 
 import '@genoffice/ui/tokens.css'
+// the drawn ribbon glyphs' colour classes (read the --wd-ico-* tokens above)
+import '@genoffice/ui/word-glyph.css'
 import '@genoffice/ui/screentip.css'
 import '@genoffice/ui/ai-model-picker.css'
 import '@genoffice/ui/ai-queue-strip.css'
@@ -16,6 +18,7 @@ import '@genoffice/ui/markdown.css'
 import 'katex/dist/katex.min.css'
 import '@genoffice/ui/ai-panel-prefs.css'
 import '@genoffice/ui/ai-scope-quote.css'
+import '@genoffice/ui/ai-panel-look.css'
 import '@genoffice/ui/ai-composer.css'
 import '@genoffice/ui/image-viewer.css'
 import '@univerjs/preset-sheets-core/lib/index.css'
@@ -46,6 +49,7 @@ const root = document.getElementById('root')
 if (!root) throw new Error('Missing application root.')
 
 installScreenTips()
+installDialogDrag()
 installCanvasFontFallback()
 
 function applyTheme(theme: UiTheme): void {

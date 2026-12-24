@@ -29,7 +29,7 @@ export function firstStrongDir(text: string): 'ltr' | 'rtl' | null {
 
 /** render-only RTL for a paragraph without w:bidi: first strong character, else any w:rtl run */
 export function inferredBidi(format: ParaFormat | undefined, runs: Run[] | undefined): boolean {
-  if (format?.bidi || !runs?.length) return false
+  if (format?.bidi !== undefined || !runs?.length) return false
   const strong = firstStrongDir(runs.map((r) => r.text).join(''))
   if (strong) return strong === 'rtl'
   return runs.some((r) => r.rtl)
@@ -88,8 +88,9 @@ function dirFlipAttrs(attrs: Record<string, unknown>, bidi: boolean): Record<str
   let align = attrs.align as string | null
   if (align === 'left') align = 'right'
   else if (align === 'right') align = 'left'
-  // an explicit direction choice supersedes the render-only inference
-  return { ...attrs, bidi, align, bidiInherited: false, bidiInferred: false }
+  // an explicit direction choice supersedes the render-only inference; left-to-right is
+  // said in the file, or a right-to-left style or the text's first letter brings it back
+  return { ...attrs, bidi, align, bidiInherited: false, bidiInferred: false, bidiOff: !bidi }
 }
 
 /**

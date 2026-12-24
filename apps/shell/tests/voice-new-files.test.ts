@@ -1,4 +1,4 @@
-import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, mkdtemp, rm, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -81,6 +81,36 @@ describe('newFiles', () => {
         expect(describeNewFiles(found)).toContain('not allowed to read')
       } finally {
         await chmod(root, 0o700)
+      }
+    },
+  )
+
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
+    'names a closed folder inside an open one only when something just changed in it',
+    async () => {
+      const since = Date.now() - 60_000
+      const library = join(root, 'Some Library')
+      const old = join(root, 'Old Library')
+      await mkdir(library)
+      await mkdir(old)
+      await writeFile(join(library, 'photo.jpg'), 'x')
+      await utimes(old, new Date(since - 60_000), new Date(since - 60_000))
+      await chmod(library, 0o000)
+      await chmod(old, 0o000)
+      try {
+        const found = await newFiles([root], since)
+        expect(found.files).toEqual([])
+        expect(found.denied).toHaveLength(1)
+        expect(found.denied[0]!.endsWith('/Some Library')).toBe(true)
+        expect(describeNewFiles(found)).toContain('Photos')
+        expect(found.unread).toHaveLength(1)
+        expect(found.unread![0]!.endsWith('/Old Library')).toBe(true)
+        expect(describeNewFiles(found)).toContain('Old Library')
+        await writeFile(join(root, 'export.pdf'), 'x')
+        expect(describeNewFiles(await newFiles([root], since))).not.toContain('Old Library')
+      } finally {
+        await chmod(library, 0o700)
+        await chmod(old, 0o700)
       }
     },
   )

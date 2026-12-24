@@ -31,7 +31,7 @@ import {
 } from './formatting'
 import { fontNamesFor, parseFontTable } from './fonts'
 import { iterateSprms, readSprmU16 } from './sprm'
-import { legacyStyleId, parseStsh, type Style, type StyleSheet } from './styles'
+import { legacyStyleId, parseStsh, type Style, type StyleKind, type StyleSheet } from './styles'
 import { createWordControlMapper } from './text'
 import { BLANK_STYLES_BY_NAME, BLANK_STYLE_ON_TOGGLES_BY_ID } from '@genoffice/docx-engine'
 
@@ -55,14 +55,18 @@ const NO_SPRMS = new Uint8Array(0)
  * template's id instead of a w97- one. Same kind only — Word's built-in names
  * are kind-scoped, and a paragraph style never rides a character id.
  */
-function templateStyleIdOf(style: Style): string | undefined {
-  const direct = BLANK_STYLES_BY_NAME.get(style.name)
-  if (direct && direct.kind === style.kind) return direct.id
-  const lower = style.name.toLowerCase()
-  for (const [name, def] of BLANK_STYLES_BY_NAME) {
-    if (name.toLowerCase() === lower && def.kind === style.kind) return def.id
+export function templateStyleIdForName(name: string, kind: StyleKind): string | undefined {
+  const direct = BLANK_STYLES_BY_NAME.get(name)
+  if (direct && direct.kind === kind) return direct.id
+  const lower = name.toLowerCase()
+  for (const [templateName, def] of BLANK_STYLES_BY_NAME) {
+    if (templateName.toLowerCase() === lower && def.kind === kind) return def.id
   }
   return undefined
+}
+
+function templateStyleIdOf(style: Style): string | undefined {
+  return templateStyleIdForName(style.name, style.kind)
 }
 
 /** the null character style Word calls "Default Paragraph Font": producers
@@ -91,7 +95,7 @@ function paragraphTemplateStyleIdOf(styles: StyleSheet, istd: number): string | 
  * A value the source chain or the direct formatting states (either polarity)
  * already wins in the written file, so only the silent ones are stamped.
  */
-function reconcileTemplateToggles(
+export function reconcileTemplateToggles(
   paragraph: ParagraphFormatting | undefined,
   run: CharacterFormatting | undefined,
   templateStyleId: string | undefined,

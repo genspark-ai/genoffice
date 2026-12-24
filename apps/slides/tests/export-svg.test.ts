@@ -221,16 +221,67 @@ describe('vector export: shapes', () => {
 
   it('casts outer shadows through a drop-shadow filter with an explicit region', async () => {
     const { svg } = await renderSlideToSvg(
-      slide([shape({ shadow: { color: '#00000080', blurPx: 6, offsetX: 3, offsetY: 4 } })]),
+      slide([shape({ shadow: { color: '#00000080', blurPx: 25, offsetX: 3, offsetY: 4 } })]),
       new Map(),
     )
     expect(svg).toContain(
-      '<filter id="sh1" filterUnits="userSpaceOnUse" x="-26" y="-26" width="252" height="152">',
+      '<filter id="sh1" filterUnits="userSpaceOnUse" x="-62" y="-62" width="324" height="224">',
     )
+    // PowerPoint's gaussian for a blur radius is 0.36 of it
     expect(svg).toContain(
-      '<feDropShadow dx="3" dy="4" stdDeviation="3" flood-color="rgb(0,0,0)" flood-opacity="0.502"/>',
+      '<feDropShadow dx="3" dy="4" stdDeviation="9" flood-color="rgb(0,0,0)" flood-opacity="0.502"/>',
     )
     expect(svg).toContain('filter="url(#sh1)"')
+  })
+
+  it('a glow is the shape grown by half its radius and blurred, under the shape', async () => {
+    const { svg } = await renderSlideToSvg(
+      slide([shape({ glow: { color: '#FF000066', blurPx: 10 } })]),
+      new Map(),
+    )
+    expect(svg).toContain(
+      '<filter id="gl1" filterUnits="userSpaceOnUse" x="-16" y="-16" width="232" height="132">' +
+        '<feMorphology in="SourceAlpha" operator="dilate" radius="5"/>' +
+        '<feGaussianBlur stdDeviation="1.8" result="cast"/>' +
+        '<feFlood flood-color="rgb(255,0,0)" flood-opacity="0.4"/>' +
+        '<feComposite in2="cast" operator="in" result="glow"/>' +
+        '<feMerge><feMergeNode in="glow"/><feMergeNode in="SourceGraphic"/></feMerge></filter>',
+    )
+    expect(svg).toContain('filter="url(#gl1)"')
+  })
+
+  it('a shape with a shadow and a glow has both, the glow lowest, as on the canvas', async () => {
+    const { svg } = await renderSlideToSvg(
+      slide([
+        shape({
+          shadow: { color: '#00000080', blurPx: 25, offsetX: 3, offsetY: 4 },
+          glow: { color: '#FF000066', blurPx: 10 },
+        }),
+      ]),
+      new Map(),
+    )
+    expect(svg).toContain(
+      '<feComposite in2="cast" operator="in" result="glow"/>' +
+        '<feGaussianBlur in="SourceAlpha" stdDeviation="9"/>' +
+        '<feOffset dx="3" dy="4" result="shade"/>' +
+        '<feFlood flood-color="rgb(0,0,0)" flood-opacity="0.502"/>' +
+        '<feComposite in2="shade" operator="in" result="shadow"/>' +
+        '<feMerge><feMergeNode in="glow"/><feMergeNode in="shadow"/>' +
+        '<feMergeNode in="SourceGraphic"/></feMerge></filter>',
+    )
+    expect(svg).toContain('x="-62" y="-62" width="324" height="224"')
+  })
+
+  it("a run's shadow and glow keep the blur the canvas gives them", async () => {
+    const run = { text: 'Shade', shadow: { color: '#00000080', blurPx: 4, offsetX: 2, offsetY: 2 } }
+    const lit = { text: 'Glow', glow: { color: '#FF000066', blurPx: 10 } }
+    const { svg } = await renderSlideToSvg(
+      slide([shape({ text: text([run]) }), shape({ text: text([lit]) })]),
+      new Map(),
+    )
+    expect(svg).toContain('<feDropShadow dx="2" dy="2" stdDeviation="2" ')
+    expect(svg).toContain('<feDropShadow dx="0" dy="0" stdDeviation="5" ')
+    expect(svg).not.toContain('feMorphology')
   })
 
   it('a smooth bevel strip is a gradient along its axis; under a see-through 3-D shape only its shadow is drawn, whole', async () => {
@@ -238,7 +289,7 @@ describe('vector export: shapes', () => {
     const { svg } = await renderSlideToSvg(
       slide([
         shape({
-          shadow: { color: '#00000080', blurPx: 6, offsetX: 3, offsetY: 4 },
+          shadow: { color: '#00000080', blurPx: 25, offsetX: 3, offsetY: 4 },
           extrusion: {
             shadowPath: outline,
             casterColor: '#4472C480',
@@ -261,7 +312,7 @@ describe('vector export: shapes', () => {
     expect(svg).toMatch(/fill="url\(#\w+\)"/)
     // the caster leaves only its shadow, as strong as the fill is opaque
     expect(svg).toMatch(
-      /<filter id="(\w+)"[^>]*><feGaussianBlur in="SourceAlpha" stdDeviation="3"\/><feOffset dx="3" dy="4" result="cast"\/><feFlood flood-color="rgb\(0,0,0\)" flood-opacity="0.502"\/><feComposite in2="cast" operator="in"\/><\/filter>/,
+      /<filter id="(\w+)"[^>]*><feGaussianBlur in="SourceAlpha" stdDeviation="9"\/><feOffset dx="3" dy="4" result="cast"\/><feFlood flood-color="rgb\(0,0,0\)" flood-opacity="0.502"\/><feComposite in2="cast" operator="in"\/><\/filter>/,
     )
     expect(svg).toMatch(
       /<path d="M 0 0 L 200 0 L 200 100 L 0 100 Z" fill="rgb\(68,114,196\)" fill-opacity="0.502" filter="url\(#\w+\)"\/>/,

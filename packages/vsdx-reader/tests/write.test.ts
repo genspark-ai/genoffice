@@ -1,5 +1,5 @@
 import JSZip from 'jszip'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { readVsdx, writeVsdx, type VisioPath, type VsdxDrawPage } from '../src/index'
 import { PNG } from './fixture'
 
@@ -192,7 +192,13 @@ describe('writeVsdx', () => {
   it('writes an empty page for a drawing with none, and the same bytes each time', async () => {
     const empty = await writeVsdx([])
     expect((await readVsdx(empty)).pages).toHaveLength(1)
-    expect(Array.from(await writeVsdx([]))).toEqual(Array.from(empty))
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      vi.setSystemTime(Date.now() + 90_000)
+      expect(Array.from(await writeVsdx([]))).toEqual(Array.from(empty))
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('writes a fill that shows through or runs through stops, and the heads of a line', async () => {

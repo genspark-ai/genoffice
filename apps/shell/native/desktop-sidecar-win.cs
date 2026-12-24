@@ -24,6 +24,10 @@
  *   scroll --dx DX --dy DY [--x X --y Y]
  *   watch-input [--seconds N]              one JSON line per burst of the user's own mouse or keyboard input
  *                                          (injected events are left out); runs until stdin closes, or N seconds
+ *   spell                                  the Windows spell checker, one tab-separated request per stdin line
+ *                                          (ID langs TAG,TAG | ID check TAG,TAG WORD | ID suggest TAG,TAG WORD),
+ *                                          one reply line each (ID then the tags Windows checks | 1 when every
+ *                                          language calls the word wrong, else 0 | the suggestions); until stdin closes
  *
  * Build: see build-win.mjs (in-box .NET Framework csc, no SDK needed).
  * NOTE: authored on macOS and not compiled here; the Windows build in CI is
@@ -38,6 +42,7 @@ using System.Globalization;
 using System.IO;
 using System.Reflection;
 using System.Runtime.InteropServices;
+using System.Runtime.InteropServices.ComTypes;
 using System.Text;
 using System.Threading;
 using System.Windows.Automation;
@@ -93,6 +98,32 @@ static class Native
 }
 
 class Fail : Exception { public Fail(string m) : base(m) { } }
+
+[ComImport, Guid("B7C82D61-FBE8-4B47-9B27-6C0D2E0DE0A3"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface ISpellingError { }
+
+[ComImport, Guid("803E3BD4-2828-4410-8290-418D1D73C762"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface IEnumSpellingError
+{
+    [PreserveSig] int Next([MarshalAs(UnmanagedType.Interface)] out ISpellingError value);
+}
+
+// only the leading vtable slots are declared: the rest are not called
+[ComImport, Guid("B6FD0B71-E2BC-4653-8D05-F197E412770B"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface ISpellChecker
+{
+    string LanguageTag { [return: MarshalAs(UnmanagedType.LPWStr)] get; }
+    IEnumSpellingError Check([MarshalAs(UnmanagedType.LPWStr)] string text);
+    IEnumString Suggest([MarshalAs(UnmanagedType.LPWStr)] string word);
+}
+
+[ComImport, Guid("8E018A9D-2415-4677-BF08-794EA61F94BB"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface ISpellCheckerFactory
+{
+    IEnumString SupportedLanguages { get; }
+    [return: MarshalAs(UnmanagedType.Bool)] bool IsSupported([MarshalAs(UnmanagedType.LPWStr)] string languageTag);
+    ISpellChecker CreateSpellChecker([MarshalAs(UnmanagedType.LPWStr)] string languageTag);
+}
 
 static class Json
 {
@@ -514,7 +545,7 @@ static class Program
             visited++;
             string role, name, value = "", help, automationId;
             System.Windows.Rect rect;
-            bool enabled, offscreen, focused;
+            bool enabled, offscreen, focused, password;
             try
             {
                 // the programmatic name ("ControlType.Button") is the same in every display language
@@ -526,8 +557,9 @@ static class Program
                 enabled = el.Current.IsEnabled;
                 offscreen = el.Current.IsOffscreen;
                 focused = el.Current.HasKeyboardFocus;
+                password = el.Current.IsPassword;
                 object vp;
-                if (!el.Current.IsPassword && el.TryGetCurrentPattern(ValuePattern.Pattern, out vp)) value = ((ValuePattern)vp).Current.Value ?? "";
+                if (!password && el.TryGetCurrentPattern(ValuePattern.Pattern, out vp)) value = ((ValuePattern)vp).Current.Value ?? "";
             }
             catch { continue; }
             var roleKey = role.ToLowerInvariant();
@@ -552,6 +584,7 @@ static class Program
                 if (!enabled) row["disabled"] = true;
                 if (offscreen) row["offscreen"] = true;
                 if (focused) row["focused"] = true;
+                if (password) row["secure"] = true;
                 elements.Add(row);
             }
             // what is scrolled out of view holds nothing in view: a long page is not walked to its end for a plain read
@@ -950,6 +983,72 @@ static class Program
         return 0;
     }
 
+    const int MostSuggestions = 5;
+
+    static int SpellCommand(StreamWriter stdout)
+    {
+        var factory = (ISpellCheckerFactory)Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid("7AB36653-1796-484B-BDFA-E74F1DB7C1DC")));
+        var checkers = new Dictionary<string, ISpellChecker>();
+        Func<string, ISpellChecker> checker = tag =>
+        {
+            ISpellChecker made;
+            if (!checkers.TryGetValue(tag, out made))
+            {
+                try { made = factory.IsSupported(tag) ? factory.CreateSpellChecker(tag) : null; } catch { made = null; }
+                checkers[tag] = made;
+            }
+            return made;
+        };
+        var stdin = new StreamReader(Console.OpenStandardInput(), new UTF8Encoding(false));
+        string line;
+        while ((line = stdin.ReadLine()) != null)
+        {
+            var part = line.Split('\t');
+            if (part.Length < 3) continue;
+            var reply = new List<string> { part[0] };
+            try
+            {
+                var tags = part[2].Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries);
+                string word = part.Length > 3 ? part[3] : "";
+                if (part[1] == "langs")
+                {
+                    var checkedByWindows = new List<string>();
+                    foreach (var tag in tags) if (checker(tag) != null) checkedByWindows.Add(tag);
+                    reply.Add(string.Join(",", checkedByWindows));
+                }
+                else if (part[1] == "check")
+                {
+                    bool wrong = false;
+                    foreach (var tag in tags)
+                    {
+                        var c = checker(tag);
+                        if (c == null) continue;
+                        ISpellingError error;
+                        wrong = c.Check(word).Next(out error) == 0;
+                        if (!wrong) break;
+                    }
+                    reply.Add(wrong ? "1" : "0");
+                }
+                else if (part[1] == "suggest")
+                {
+                    foreach (var tag in tags)
+                    {
+                        var c = checker(tag);
+                        if (c == null) continue;
+                        var each = c.Suggest(word);
+                        var one = new string[1];
+                        while (reply.Count <= MostSuggestions && each.Next(1, one, IntPtr.Zero) == 0)
+                            if (!string.IsNullOrEmpty(one[0]) && !reply.Contains(one[0])) reply.Add(one[0].Replace('\t', ' '));
+                    }
+                }
+            }
+            catch { }
+            stdout.WriteLine(string.Join("\t", reply));
+            stdout.Flush();
+        }
+        return 0;
+    }
+
     static int Main(string[] argv)
     {
         try { Native.SetThreadDpiAwarenessContext(new IntPtr(-4)); } catch { try { Native.SetProcessDPIAware(); } catch { } }
@@ -975,6 +1074,7 @@ static class Program
                 case "key": result = KeyCommand(a); break;
                 case "scroll": result = ScrollCommand(a); break;
                 case "watch-input": return WatchInputCommand(a, stdout);
+                case "spell": return SpellCommand(stdout);
                 default:
                     stdout.WriteLine(Json.Obj(new Dictionary<string, object> { { "error", "unknown command \"" + a.Command + "\"" } }));
                     stdout.Flush();

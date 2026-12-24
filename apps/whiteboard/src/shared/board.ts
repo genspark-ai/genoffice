@@ -1,6 +1,9 @@
 import { z } from 'zod'
 
-export const BOARD_EXTENSION = 'whiteboard'
+export const BOARD_EXTENSION = 'board'
+// what a board was saved as before .board; such a file opens and saves under its own name
+export const LEGACY_BOARD_EXTENSION = 'whiteboard'
+export const BOARD_EXTENSIONS = [BOARD_EXTENSION, LEGACY_BOARD_EXTENSION] as const
 export const MAX_BOARD_BYTES = 32 * 1024 * 1024
 const MAX_LINK = 2000
 const LINK = /^(?:https?:\/\/|mailto:)\S+$/i

@@ -263,9 +263,12 @@ test('Insert > Icons lists icons by category and search and inserts the picked o
 
     // from the Insert tab
     await page.locator('.ribbon-tab', { hasText: /^Insert$/ }).click()
-    const ribbonIcons = page.locator('[data-ribbon-body] button:is(.rb-big, .rb-small)', {
-      hasText: /^Icons$/,
-    })
+    const ribbonIcons = page.locator(
+      '[data-ribbon-body] button:is(.rb-big, .rb-small):not(.rb-group-fold)',
+      {
+        hasText: /^Icons$/,
+      },
+    )
     await expect(ribbonIcons).toBeEnabled()
     await ribbonIcons.click()
     await expect(dialog).toBeVisible()
@@ -415,9 +418,12 @@ test('Insert > Icons lists icons by category and search and inserts the picked o
     const heart = reopened.locator(PICTURES).nth(1)
     await heart.click()
     await expect(reopened.locator('.ribbon-tab.active')).toHaveText('Picture Format')
-    const fill = reopened.locator('[data-ribbon-body] button:is(.rb-big, .rb-small)', {
-      hasText: /^Graphics Fill$/,
-    })
+    const fill = reopened.locator(
+      '[data-ribbon-body] button:is(.rb-big, .rb-small):not(.rb-group-fold)',
+      {
+        hasText: /^Graphics Fill$/,
+      },
+    )
     await expect(fill).toBeEnabled()
     await fill.click()
     await reopened.locator('.gcp-palette .gcp-swatch[title="Red"]').click()

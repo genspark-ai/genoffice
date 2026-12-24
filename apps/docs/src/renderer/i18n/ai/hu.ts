@@ -5,11 +5,10 @@ export const hu = {
   aiEmptyDraftBody1:
     'Írd le a témát és a legfontosabb pontokat, vagy illessz be referenciaanyagot;',
   aiEmptyDraftBody2: 'Az AI rögtön az oldalra írja az első piszkozatot.',
-  aiStarterSummarize: 'Foglald össze a dokumentum legfontosabb pontjait',
-  aiStarterPolishAll:
-    'Csiszold át a teljes dokumentumot, hogy professzionálisabb hangvételű legyen',
-  aiStarterContinue: 'Folytasd az írást ott, ahol a dokumentum abbahagyta',
-  aiStarterFillTemplate: 'Keresd meg és töltsd ki a dokumentum helyőrzőit',
+  aiStarterSummarize: 'Foglald össze a fő pontokat',
+  aiStarterPolishAll: 'Tedd professzionálisabbá a hangnemet',
+  aiStarterContinue: 'Folytasd az írást a végétől',
+  aiStarterFillTemplate: 'Töltsd ki a helyőrzőket',
   aiGskLoginBtn: 'Bejelentkezés a Gensparkba',
   aiGskLoginOk: 'Bejelentkezve a Gensparkba',
   aiPanelTitle: 'Genspark',
@@ -82,7 +81,7 @@ export const hu = {
   aiEmptyBody1: 'Adj egy utasítást, vagy egyszerűen tegyél fel egy kérdést;',
   aiEmptyBody2: 'kijelölt szöveg esetén az átfogalmazási parancsok a kijelölésre vonatkoznak.',
   aiStarterWeeklyReport: 'Írj nekem heti projektjelentést',
-  aiStarterLaunchPost: 'Készíts piszkozatot egy termékbevezetési közleményhez',
+  aiStarterLaunchPost: 'Írj termékbejelentést',
   aiStarterEventOutline: 'Készíts vázlatot egy rendezvény tervéről',
   aiThinking: 'Gondolkodás',
   aiWorkedSteps: 'Elkészült · {n} lépés',
@@ -208,7 +207,6 @@ export const hu = {
   aiCmdImages: '{count} kép frissítve',
   aiCmdToc: 'Tartalomjegyzék beszúrva ({count} bejegyzés)',
   aiCmdSkipped: ' ({count} védett blokk kihagyva)',
-  aiStarterMindMap: 'Készíts gondolattérképet a dokumentumról',
   aiMindMapBtn: 'AI gondolattérkép',
   aiMindMapPrompt:
     'Készíts gondolattérképet a dokumentumról, amely a fő témákat és a kulcsfontosságú fogalmakat a szakaszok struktúrája szerint rendszerezi',

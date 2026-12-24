@@ -1,3 +1,4 @@
+import { RibbonGroup } from '@genoffice/ui/ribbon-group'
 import { useRef, useState, type CSSProperties } from 'react'
 import { imageSizeOf } from '../editor/picture-bytes'
 import type { Editor, JSONContent } from '@tiptap/core'
@@ -14,6 +15,7 @@ import {
 import {
   buildLineParagraphXml,
   buildShapeParagraphXml,
+  NEW_SHAPE_OUTLINE_EMU,
   buildTextboxParagraphXml,
   buildWordArtParagraphXml,
   LINE_KINDS,
@@ -39,54 +41,9 @@ import type { RevisionFilter, RevisionScope } from '../editor/revision-filters'
 import type { ActionCommandId } from '../../shared/commands'
 import { RbCommand, useCommandGreyed, useRunCommand } from './ribbon-command'
 import { TRANSLATE_LANGS, ribbonLangKey } from './translate-langs'
-import {
-  IconAccept,
-  IconCaret,
-  IconComment,
-  IconCommentNext,
-  IconCommentPrev,
-  IconComments,
-  IconCompare,
-  IconEraser,
-  IconPalette,
-  IconPlus,
-  IconLock,
-  IconMoon,
-  IconNavPane,
-  IconOutlineView,
-  IconStoryView,
-  IconPageWidth,
-  IconGridlines,
-  IconNewWindow,
-  IconPrintLayout,
-  IconEye,
-  IconReadMode,
-  IconRuler,
-  IconSpellcheck,
-  IconSplit,
-  IconSwitchWindows,
-  IconRedo,
-  IconReject,
-  IconTrackChanges,
-  IconTrash,
-  IconUndo,
-  IconWebLayout,
-  IconWholePage,
-  IconMultiPage,
-  IconZoom,
-  IconZoom100,
-  IconZoomIn,
-  IconZoomOut,
-  IconBook,
-  IconWordCount,
-  IconGlobe,
-  IconResolveComment,
-  IconReadOnlyDoc,
-  IconDraftView,
-  IconFocusView,
-  IconArrangeAll,
-  IconMergeWindows,
-} from './icons'
+import { IconCaret, IconPalette, IconTrash } from './icons'
+import { WordIcon } from './word-icons'
+import { InkPenBarrel } from './ink-pen-barrel'
 
 export { ChartInsertModal, InsertTab, LinkInsertModal, TableInsertModal } from './ribbon-insert-tab'
 export { DesignTab } from './ribbon-design-tab'
@@ -607,6 +564,7 @@ export function insertShapeAt(
   const textbox: TextboxDisplay = {
     fill: '4472C4',
     borderColor: '2F5496',
+    borderWidthPx: Math.round((NEW_SHAPE_OUTLINE_EMU / 9525) * 100) / 100,
     widthPx: Math.round(widthEmu / 9525),
     heightPx: Math.round(heightEmu / 9525),
     prst,
@@ -830,6 +788,26 @@ interface ReviewTabProps extends TabProps {
   protectActive: boolean
 }
 
+/**
+ * The AI feature glyphs (24-unit artboards) on big buttons: cropped to their
+ * art area and drawn at the size of the Word glyphs beside them (~26px of
+ * ink), with the line kept near 1px. Inline, as ribbon CSS caps them at 19px.
+ */
+const AI_BIG_GLYPH: CSSProperties = { width: 28, height: 28, strokeWidth: 0.75 }
+
+/** a macOS-style check box: a rounded square, a check when on */
+function CheckBoxMark({ on }: { on: boolean }) {
+  return (
+    <span className={`rb-check-box ${on ? 'on' : ''}`} aria-hidden="true">
+      {on && (
+        <svg viewBox="0 0 12 12" width="12" height="12">
+          <path d="M3 6.2 5.1 8.3 9 3.9" />
+        </svg>
+      )}
+    </span>
+  )
+}
+
 export function ReviewTab({
   editor,
   hasDoc,
@@ -913,7 +891,7 @@ export function ReviewTab({
   return (
     <>
       {/* Word: Proofing (Editor) sits leftmost */}
-      <div className="ribbon-group">
+      <RibbonGroup ownItems label={t('ribbonGroupProofing')}>
         <div className="ribbon-group-items">
           <button
             className="rb-big"
@@ -927,7 +905,8 @@ export function ReviewTab({
             <span className="rb-big-icon">
               <span className="ai-feature-icon" aria-hidden="true">
                 <svg
-                  viewBox="0 0 24 24"
+                  viewBox="2 2 20 20"
+                  style={AI_BIG_GLYPH}
                   fill="none"
                   stroke="currentColor"
                   strokeWidth="1.5"
@@ -952,23 +931,23 @@ export function ReviewTab({
               data-tip={t('ribbonSpellcheckTip')}
               onClick={() => runCommand('toggle-spellcheck')}
             >
-              <IconSpellcheck size={14} />
+              <WordIcon name="reviewSpelling" />
               <span className="rb-small-label">{t('ribbonSpellcheckBtn')}</span>
             </button>
             <RbCommand cmd="tools-thesaurus" look="small">
-              <IconBook size={14} />
+              <WordIcon name="reviewThesaurus" />
             </RbCommand>
             <RbCommand cmd="word-count" look="small">
-              <IconWordCount size={14} />
+              <WordIcon name="reviewWordCount" />
             </RbCommand>
           </div>
         </div>
         <div className="ribbon-group-label">{t('ribbonGroupProofing')}</div>
-      </div>
+      </RibbonGroup>
 
       <div className="ribbon-sep" />
 
-      <div className="ribbon-group">
+      <RibbonGroup ownItems label={t('ribbonGroupLanguage')}>
         <div className="ribbon-group-items">
           <div className="rb-split-wrap">
             <button
@@ -980,7 +959,8 @@ export function ReviewTab({
               <span className="rb-big-icon">
                 <span className="ai-feature-icon" aria-hidden="true">
                   <svg
-                    viewBox="0 0 24 24"
+                    viewBox="2 2 20 20"
+                    style={AI_BIG_GLYPH}
                     fill="none"
                     stroke="currentColor"
                     strokeWidth="1.5"
@@ -1022,15 +1002,15 @@ export function ReviewTab({
             )}
           </div>
           <RbCommand cmd="tools-language" look="big">
-            <IconGlobe size={BIG} />
+            <WordIcon name="reviewLanguage" />
           </RbCommand>
         </div>
         <div className="ribbon-group-label">{t('ribbonGroupLanguage')}</div>
-      </div>
+      </RibbonGroup>
 
       <div className="ribbon-sep" />
 
-      <div className="ribbon-group">
+      <RibbonGroup ownItems label={t('ribbonGroupComments')}>
         <div className="ribbon-group-items">
           <button
             className="rb-big"
@@ -1039,7 +1019,7 @@ export function ReviewTab({
             onClick={() => runCommand('insert-comment')}
           >
             <span className="rb-big-icon">
-              <IconComment size={BIG} />
+              <WordIcon name="comment" />
             </span>
             <span>{t('ribbonNewComment')}</span>
           </button>
@@ -1051,7 +1031,7 @@ export function ReviewTab({
                 data-tip={t('ribbonDeleteCommentTip')}
                 onClick={() => toggleDropdown(setDropdown, 'deleteComment')}
               >
-                <IconTrash size={14} />
+                <WordIcon name="reviewDeleteComment" />
                 <span className="rb-small-label">{t('ribbonDeleteComment')}</span>
                 <IconCaret />
               </button>
@@ -1078,7 +1058,7 @@ export function ReviewTab({
               data-tip={t('ribbonResolve')}
               onClick={() => runCommand('comment-resolve')}
             >
-              <IconResolveComment size={14} />
+              <WordIcon name="reviewResolve" />
               <span className="rb-small-label">{t('ribbonResolve')}</span>
             </button>
             <button
@@ -1087,7 +1067,7 @@ export function ReviewTab({
               data-tip={t('ribbonPrevCommentTip')}
               onClick={() => runCommand('comment-previous')}
             >
-              <IconCommentPrev size={14} />
+              <WordIcon name="reviewPrevComment" />
               <span className="rb-small-label">{t('ribbonPrevComment')}</span>
             </button>
           </div>
@@ -1098,7 +1078,7 @@ export function ReviewTab({
               data-tip={t('ribbonNextCommentTip')}
               onClick={() => runCommand('comment-next')}
             >
-              <IconCommentNext size={14} />
+              <WordIcon name="reviewNextComment" />
               <span className="rb-small-label">{t('ribbonNextComment')}</span>
             </button>
             <button
@@ -1107,7 +1087,7 @@ export function ReviewTab({
               data-tip={t('ribbonShowCommentsTip', { count: commentCount })}
               onClick={() => runCommand('show-comments')}
             >
-              <IconComments size={14} />
+              <WordIcon name="reviewShowComments" />
               <span className="rb-small-label">{t('ribbonShowComments')}</span>
             </button>
           </div>
@@ -1118,32 +1098,17 @@ export function ReviewTab({
             onClick={() => onAiPreset(t('ribbonAiCommentsPrompt'))}
           >
             <span className="rb-big-icon">
-              <span className="ai-feature-icon" aria-hidden="true">
-                <svg
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.5"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                >
-                  <path d="M20 11.5a7.5 7.5 0 0 1-7.5 7.5H6l-3 3V11.5a7.5 7.5 0 0 1 7.5-7.5h2A7.5 7.5 0 0 1 20 11.5z" />
-                  <path
-                    d="M17 14l.26.7c.34.91.5 1.37.84 1.7.33.33.79.5 1.7.84l.7.26-.7.26c-.91.34-1.37.5-1.7.84-.34.33-.5.79-.84 1.7L17 21l-.26-.7c-.34-.91-.5-1.37-.84-1.7-.33-.34-.79-.5-1.7-.84l-.7-.26.7-.26c.91-.34 1.37-.5 1.7-.84.34-.33.5-.79.84-1.7L17 14z"
-                    strokeLinejoin="round"
-                  />
-                </svg>
-              </span>
+              <WordIcon name="reviewAiComments" />
             </span>
             <span>{t('ribbonAiComments')}</span>
           </button>
         </div>
         <div className="ribbon-group-label">{t('ribbonGroupComments')}</div>
-      </div>
+      </RibbonGroup>
 
       <div className="ribbon-sep" />
 
-      <div className="ribbon-group">
+      <RibbonGroup ownItems label={t('ribbonGroupTracking')}>
         <div className="ribbon-group-items">
           <button
             className={`rb-big ${trackChanges ? 'active' : ''}`}
@@ -1152,7 +1117,7 @@ export function ReviewTab({
             onClick={() => runCommand('track-changes')}
           >
             <span className="rb-big-icon">
-              <IconTrackChanges size={BIG} />
+              <WordIcon name="reviewTrackChanges" />
             </span>
             <span>{t('ribbonTrackChanges')}</span>
           </button>
@@ -1165,7 +1130,7 @@ export function ReviewTab({
                 data-tip={t('ribbonRevDisplayTip')}
                 onClick={() => toggleDropdown(setDropdown, 'displayForReview')}
               >
-                <IconEye size={14} />
+                <WordIcon name="reviewDisplayForReview" />
                 <span className="rb-small-label">
                   {revisionDisplayChoices.find(([mode]) => mode === revisionDisplay)?.[1]}
                 </span>
@@ -1194,7 +1159,7 @@ export function ReviewTab({
                 data-tip={t('ribbonRevDisplay')}
                 onClick={() => toggleDropdown(setDropdown, 'revDisplay')}
               >
-                <IconReadMode size={14} />
+                <WordIcon name="reviewShowMarkup" />
                 <span className="rb-small-label">{t('ribbonRevDisplay')}</span>
                 <IconCaret />
               </button>
@@ -1252,11 +1217,11 @@ export function ReviewTab({
           </div>
         </div>
         <div className="ribbon-group-label">{t('ribbonGroupTracking')}</div>
-      </div>
+      </RibbonGroup>
 
       <div className="ribbon-sep" />
 
-      <div className="ribbon-group">
+      <RibbonGroup ownItems label={t('ribbonReviewingPane')}>
         <div className="ribbon-group-items">
           <button
             className={`rb-big ${showReviewPane ? 'active' : ''}`}
@@ -1265,17 +1230,17 @@ export function ReviewTab({
             onClick={() => runCommand('review-pane')}
           >
             <span className="rb-big-icon">
-              <IconNavPane size={BIG} />
+              <WordIcon name="reviewReviewingPane" />
             </span>
             <span>{t('ribbonReviewingPane')}</span>
           </button>
         </div>
         <div className="ribbon-group-label">{t('ribbonReviewingPane')}</div>
-      </div>
+      </RibbonGroup>
 
       <div className="ribbon-sep" />
 
-      <div className="ribbon-group">
+      <RibbonGroup ownItems label={t('ribbonGroupChanges')}>
         <div className="ribbon-group-items">
           <div className="rb-split-wrap">
             <button
@@ -1285,7 +1250,7 @@ export function ReviewTab({
               onClick={() => toggleDropdown(setDropdown, 'acceptRev')}
             >
               <span className="rb-big-icon">
-                <IconAccept size={BIG} />
+                <WordIcon name="reviewAccept" />
                 <IconCaret />
               </span>
               <span>{t('ribbonAccept')}</span>
@@ -1300,7 +1265,7 @@ export function ReviewTab({
               onClick={() => toggleDropdown(setDropdown, 'rejectRev')}
             >
               <span className="rb-big-icon">
-                <IconReject size={BIG} />
+                <WordIcon name="reviewReject" />
                 <IconCaret />
               </span>
               <span>{t('ribbonReject')}</span>
@@ -1314,7 +1279,7 @@ export function ReviewTab({
               data-tip={t('ribbonPrevChangeTip')}
               onClick={() => runCommand('revision-previous')}
             >
-              <IconUndo size={14} />
+              <WordIcon name="reviewPrevChange" />
               <span className="rb-small-label">{t('ribbonPrevChange')}</span>
             </button>
             <button
@@ -1323,7 +1288,7 @@ export function ReviewTab({
               data-tip={t('ribbonNextChangeTip')}
               onClick={() => runCommand('revision-next')}
             >
-              <IconRedo size={14} />
+              <WordIcon name="reviewNextChange" />
               <span className="rb-small-label">{t('ribbonNextChange')}</span>
             </button>
           </div>
@@ -1336,7 +1301,8 @@ export function ReviewTab({
             <span className="rb-big-icon">
               <span className="ai-feature-icon" aria-hidden="true">
                 <svg
-                  viewBox="0 0 24 24"
+                  viewBox="2 2 20 20"
+                  style={AI_BIG_GLYPH}
                   fill="none"
                   stroke="currentColor"
                   strokeWidth="1.5"
@@ -1356,11 +1322,11 @@ export function ReviewTab({
           </button>
         </div>
         <div className="ribbon-group-label">{t('ribbonGroupChanges')}</div>
-      </div>
+      </RibbonGroup>
 
       <div className="ribbon-sep" />
 
-      <div className="ribbon-group">
+      <RibbonGroup ownItems label={t('ribbonCompare')}>
         <div className="ribbon-group-items">
           <div className="rb-split-wrap">
             <button
@@ -1370,7 +1336,7 @@ export function ReviewTab({
               onClick={() => toggleDropdown(setDropdown, 'compare')}
             >
               <span className="rb-big-icon">
-                <IconCompare size={BIG} />
+                <WordIcon name="reviewCompare" />
                 <IconCaret />
               </span>
               <span>{t('ribbonCompare')}</span>
@@ -1388,11 +1354,11 @@ export function ReviewTab({
           </div>
         </div>
         <div className="ribbon-group-label">{t('ribbonCompare')}</div>
-      </div>
+      </RibbonGroup>
 
       <div className="ribbon-sep" />
 
-      <div className="ribbon-group">
+      <RibbonGroup ownItems label={t('ribbonGroupProtect')}>
         <div className="ribbon-group-items">
           <button
             className={`rb-big ${protectActive ? 'active' : ''}`}
@@ -1401,16 +1367,16 @@ export function ReviewTab({
             onClick={() => runCommand('protect-document')}
           >
             <span className="rb-big-icon">
-              <IconLock size={BIG} />
+              <WordIcon name="reviewProtect" />
             </span>
             <span>{t('ribbonProtectDoc')}</span>
           </button>
           <RbCommand cmd="file-always-read-only" look="big">
-            <IconReadOnlyDoc size={BIG} />
+            <WordIcon name="reviewReadOnly" />
           </RbCommand>
         </div>
         <div className="ribbon-group-label">{t('ribbonGroupProtect')}</div>
-      </div>
+      </RibbonGroup>
     </>
   )
 }
@@ -1463,7 +1429,7 @@ export function ViewTab({
 
   return (
     <>
-      <div className="ribbon-group">
+      <RibbonGroup ownItems label={t('ribbonGroupViews')}>
         <div className="ribbon-group-items">
           <button
             className={`rb-big ${viewMode === 'print' && !readMode ? 'active' : ''}`}
@@ -1472,7 +1438,7 @@ export function ViewTab({
             onClick={() => runCommand('view-mode', 'print')}
           >
             <span className="rb-big-icon">
-              <IconPrintLayout size={BIG} />
+              <WordIcon name="viewPrint" />
             </span>
             <span>{t('ribbonPrintLayout')}</span>
           </button>
@@ -1483,7 +1449,7 @@ export function ViewTab({
             onClick={() => runCommand('view-mode', 'web')}
           >
             <span className="rb-big-icon">
-              <IconWebLayout size={BIG} />
+              <WordIcon name="viewWeb" />
             </span>
             <span>{t('ribbonWebLayout')}</span>
           </button>
@@ -1494,7 +1460,7 @@ export function ViewTab({
               data-tip={t('ribbonOutlineViewTip')}
               onClick={() => runCommand('view-mode', 'outline')}
             >
-              <IconOutlineView size={14} />
+              <WordIcon name="viewOutline" />
               <span className="rb-small-label">{t('ribbonOutlineView')}</span>
             </button>
             <button
@@ -1503,20 +1469,20 @@ export function ViewTab({
               data-tip={t('ribbonDraft')}
               onClick={() => runCommand('view-mode', 'draft')}
             >
-              <IconDraftView size={14} />
+              <WordIcon name="viewDraft" />
               <span className="rb-small-label">{t('ribbonDraft')}</span>
             </button>
           </div>
         </div>
         <div className="ribbon-group-label">{t('ribbonGroupViews')}</div>
-      </div>
+      </RibbonGroup>
 
       <div className="ribbon-sep" />
 
-      <div className="ribbon-group">
+      <RibbonGroup ownItems label={t('ribbonGroupImmersive')}>
         <div className="ribbon-group-items">
           <RbCommand cmd="view-focus" look="big">
-            <IconFocusView size={BIG} />
+            <WordIcon name="viewFocus" />
           </RbCommand>
           <button
             className={`rb-big ${viewMode === 'story' ? 'active' : ''}`}
@@ -1525,7 +1491,7 @@ export function ViewTab({
             onClick={() => runCommand('view-mode', 'story')}
           >
             <span className="rb-big-icon">
-              <IconStoryView size={BIG} />
+              <WordIcon name="viewStory" />
             </span>
             <span>{t('ribbonStoryView')}</span>
           </button>
@@ -1536,7 +1502,7 @@ export function ViewTab({
             onClick={() => runCommand('read-mode')}
           >
             <span className="rb-big-icon">
-              <IconReadMode size={BIG} />
+              <WordIcon name="viewRead" />
             </span>
             <span>{t('ribbonReadMode')}</span>
           </button>
@@ -1547,53 +1513,60 @@ export function ViewTab({
             onClick={() => runCommand('page-preview')}
           >
             <span className="rb-big-icon">
-              <IconWholePage size={BIG} />
+              <WordIcon name="viewPagePreview" />
             </span>
             <span>{t('ribbonPagePreview')}</span>
           </button>
         </div>
         <div className="ribbon-group-label">{t('ribbonGroupImmersive')}</div>
-      </div>
+      </RibbonGroup>
 
       <div className="ribbon-sep" />
 
-      <div className="ribbon-group">
+      <RibbonGroup ownItems label={t('ribbonGroupShow')} icon={<WordIcon name="viewNavPane" />}>
         <div className="ribbon-group-items">
-          <div className="rb-col">
+          {/* Word for Mac's Show group: three check boxes, not glyph buttons */}
+          <div className="rb-col rb-check-col">
             <button
-              className={`rb-small ${showRuler ? 'active' : ''}`}
+              className="rb-small rb-check"
+              role="checkbox"
+              aria-checked={showRuler}
               disabled={!hasDoc}
               data-tip={t('ribbonRulerTip')}
               onClick={() => runCommand('toggle-ruler')}
             >
-              <IconRuler size={14} />
+              <CheckBoxMark on={showRuler} />
               <span className="rb-small-label">{t('ribbonRuler')}</span>
             </button>
             <button
-              className={`rb-small ${showGrid ? 'active' : ''}`}
+              className="rb-small rb-check"
+              role="checkbox"
+              aria-checked={showGrid}
               disabled={!hasDoc}
               data-tip={t('ribbonGridlinesTip')}
               onClick={() => runCommand('toggle-grid')}
             >
-              <IconGridlines size={14} />
+              <CheckBoxMark on={showGrid} />
               <span className="rb-small-label">{t('ribbonGridlines')}</span>
             </button>
             <button
-              className={`rb-small ${showNav ? 'active' : ''}`}
+              className="rb-small rb-check"
+              role="checkbox"
+              aria-checked={showNav}
               disabled={!hasDoc}
               data-tip={t('ribbonNavPaneTip')}
               onClick={() => runCommand('toggle-navigation')}
             >
-              <IconNavPane size={14} />
+              <CheckBoxMark on={showNav} />
               <span className="rb-small-label">{t('ribbonNavPane')}</span>
             </button>
           </div>
         </div>
         <div className="ribbon-group-label">{t('ribbonGroupShow')}</div>
-      </div>
+      </RibbonGroup>
 
       <div className="ribbon-sep" />
-      <div className="ribbon-group">
+      <RibbonGroup ownItems label={t('ribbonGroupZoom')}>
         <div className="ribbon-group-items">
           <button
             className="rb-big"
@@ -1602,7 +1575,7 @@ export function ViewTab({
             onClick={() => runCommand('zoom-dialog')}
           >
             <span className="rb-big-icon">
-              <IconZoom size={BIG} />
+              <WordIcon name="viewZoom" />
             </span>
             <span>{t('ribbonZoomDialog')}</span>
           </button>
@@ -1613,7 +1586,7 @@ export function ViewTab({
             onClick={() => runCommand('zoom-out')}
           >
             <span className="rb-big-icon">
-              <IconZoomOut size={BIG} />
+              <WordIcon name="viewZoomOut" />
             </span>
             <span>{t('ribbonZoomOut')}</span>
           </button>
@@ -1624,7 +1597,7 @@ export function ViewTab({
             onClick={() => runCommand('zoom-in')}
           >
             <span className="rb-big-icon">
-              <IconZoomIn size={BIG} />
+              <WordIcon name="viewZoomIn" />
             </span>
             <span>{t('ribbonZoomIn')}</span>
           </button>
@@ -1636,7 +1609,7 @@ export function ViewTab({
             onClick={() => runCommand('zoom-100')}
           >
             <span className="rb-big-icon">
-              <IconZoom100 size={BIG} />
+              <WordIcon name="viewZoom100" />
             </span>
             <span>100%</span>
           </button>
@@ -1647,7 +1620,7 @@ export function ViewTab({
               data-tip={t('ribbonWholePageTip')}
               onClick={() => runCommand('zoom-whole-page')}
             >
-              <IconWholePage size={14} />
+              <WordIcon name="viewOnePage" />
               <span className="rb-small-label">{t('ribbonWholePage')}</span>
             </button>
             <button
@@ -1656,7 +1629,7 @@ export function ViewTab({
               data-tip={t('ribbonMultiPageTip')}
               onClick={() => runCommand('zoom-multi-page')}
             >
-              <IconMultiPage size={14} />
+              <WordIcon name="viewMultiPage" />
               <span className="rb-small-label">{t('ribbonMultiPage')}</span>
             </button>
             <button
@@ -1665,17 +1638,17 @@ export function ViewTab({
               data-tip={t('ribbonPageWidthTip')}
               onClick={() => runCommand('zoom-page-width')}
             >
-              <IconPageWidth size={14} />
+              <WordIcon name="viewPageWidth" />
               <span className="rb-small-label">{t('ribbonPageWidth')}</span>
             </button>
           </div>
         </div>
         <div className="ribbon-group-label">{t('ribbonGroupZoom')}</div>
-      </div>
+      </RibbonGroup>
 
       <div className="ribbon-sep" />
 
-      <div className="ribbon-group">
+      <RibbonGroup ownItems label={t('ribbonGroupWindow')}>
         <div className="ribbon-group-items">
           <button
             className="rb-big"
@@ -1683,15 +1656,15 @@ export function ViewTab({
             onClick={() => runCommand('new-window')}
           >
             <span className="rb-big-icon">
-              <IconNewWindow size={BIG} />
+              <WordIcon name="viewNewWindow" />
             </span>
             <span>{t('ribbonNewTab')}</span>
           </button>
           <RbCommand cmd="view-arrange-all" look="big">
-            <IconArrangeAll size={BIG} />
+            <WordIcon name="viewArrangeAll" />
           </RbCommand>
           <RbCommand cmd="view-merge-windows" look="big">
-            <IconMergeWindows size={BIG} />
+            <WordIcon name="viewMergeWindows" />
           </RbCommand>
           <button
             className={`rb-big ${splitView ? 'active' : ''}`}
@@ -1700,7 +1673,7 @@ export function ViewTab({
             onClick={() => runCommand('split-view')}
           >
             <span className="rb-big-icon">
-              <IconSplit size={BIG} />
+              <WordIcon name="viewSplit" />
             </span>
             <span>{t('ribbonSplit')}</span>
           </button>
@@ -1711,7 +1684,7 @@ export function ViewTab({
               onClick={() => void toggleWinMenu()}
             >
               <span className="rb-big-icon">
-                <IconSwitchWindows size={BIG} />
+                <WordIcon name="viewSwitchWindows" />
                 <IconCaret />
               </span>
               <span>{t('ribbonSwitchTabs')}</span>
@@ -1735,11 +1708,11 @@ export function ViewTab({
           </div>
         </div>
         <div className="ribbon-group-label">{t('ribbonGroupWindow')}</div>
-      </div>
+      </RibbonGroup>
 
       <div className="ribbon-sep" />
 
-      <div className="ribbon-group">
+      <RibbonGroup ownItems label={t('ribbonGroupAppearance')}>
         <div className="ribbon-group-items">
           <button
             className={`rb-big ${darkPage ? 'active' : ''}`}
@@ -1747,13 +1720,13 @@ export function ViewTab({
             onClick={() => runCommand('toggle-dark')}
           >
             <span className="rb-big-icon">
-              <IconMoon size={BIG} />
+              <WordIcon name="viewDarkPage" />
             </span>
             <span>{t('ribbonDarkMode')}</span>
           </button>
         </div>
         <div className="ribbon-group-label">{t('ribbonGroupAppearance')}</div>
-      </div>
+      </RibbonGroup>
     </>
   )
 }
@@ -1825,7 +1798,7 @@ export function DrawTab({
 
   return (
     <>
-      <div className="ribbon-group">
+      <RibbonGroup ownItems label={t('ribbonGroupDrawingTools')}>
         <div className="ribbon-group-items">
           <button
             className={`rb-big ${drawing ? 'active' : ''}`}
@@ -1839,7 +1812,7 @@ export function DrawTab({
                 drawing ? ({ '--ink-pen-color': `#${active.color}` } as CSSProperties) : undefined
               }
             >
-              <InkPenGlyph kind={active.kind} size={BIG} />
+              <WordIcon name="drawPen" accent={drawing ? `#${active.color}` : undefined} />
             </span>
             <span>{t('ribbonInkDraw')}</span>
           </button>
@@ -1850,15 +1823,15 @@ export function DrawTab({
             onClick={() => onTool(tool === 'eraser' ? 'select' : 'eraser')}
           >
             <span className="rb-big-icon">
-              <IconEraser size={BIG} />
+              <WordIcon name="drawEraser" />
             </span>
             <span>{t('ribbonEraser')}</span>
           </button>
         </div>
         <div className="ribbon-group-label">{t('ribbonGroupDrawingTools')}</div>
-      </div>
+      </RibbonGroup>
       <div className="ribbon-sep" />
-      <div className="ribbon-group">
+      <RibbonGroup ownItems label={t('ribbonGroupPens')}>
         <div className="ribbon-group-items ink-pens">
           {presets.map((preset) => {
             const armed = drawing && preset.id === activeId
@@ -1874,26 +1847,21 @@ export function DrawTab({
                   aria-label={kindLabel(preset.kind)}
                   onClick={() => pickSlot(preset)}
                 >
-                  {/* one glyph family for every pen (@genoffice/ui): the outline
-                      stays the toolbar ink and the pen's colour fills the tip
-                      alone, so a pale ink such as the yellow highlighter still
-                      reads on the band */}
+                  {/* Word's tray pen: an upright barrel painted in the pen's ink,
+                    outlined in the toolbar ink so a pale ink still reads */}
                   <span
                     className="ink-pen-glyph"
                     style={{ '--ink-pen-color': `#${preset.color}` } as CSSProperties}
                   >
-                    <InkPenGlyph kind={preset.kind} size={28} />
+                    <InkPenBarrel kind={preset.kind} />
                   </span>
-                  {/* the armed pen's second half: its own hover step, like a
-                      split button's caret; the click is the slot's own */}
+                  {/* the armed pen's ⌄, beside its barrel as in Word; the click
+                    is the slot's own */}
                   {armed && (
                     <span className="ink-pen-caret" aria-hidden="true">
                       <IconCaret />
                     </span>
                   )}
-                  {/* a colour swatch, one height for every pen (styles.css): sized
-                      by stroke width the row read as misaligned bars */}
-                  <span className="ink-pen-bar" style={{ background: `#${preset.color}` }} />
                 </button>
                 {open && (
                   <div data-rb-panel="" className="layout-menu ink-pen-pop">
@@ -1975,7 +1943,7 @@ export function DrawTab({
               onClick={() => toggleDropdown(setDropdown, 'inkAdd')}
             >
               <span className="rb-big-icon">
-                <IconPlus size={BIG} />
+                <WordIcon name="drawAddPen" />
                 <IconCaret />
               </span>
               <span>{t('ribbonInkAdd')}</span>
@@ -1993,9 +1961,9 @@ export function DrawTab({
           </div>
         </div>
         <div className="ribbon-group-label">{t('ribbonGroupPens')}</div>
-      </div>
+      </RibbonGroup>
       <div className="ribbon-sep" />
-      <div className="ribbon-group">
+      <RibbonGroup ownItems label={t('ribbonGroupClear')}>
         <div className="ribbon-group-items">
           <button
             className="rb-big"
@@ -2004,13 +1972,13 @@ export function DrawTab({
             onClick={onClearAll}
           >
             <span className="rb-big-icon">
-              <IconEraser size={BIG} />
+              <WordIcon name="drawClear" />
             </span>
             <span>{t('ribbonClearAll')}</span>
           </button>
         </div>
         <div className="ribbon-group-label">{t('ribbonGroupClear')}</div>
-      </div>
+      </RibbonGroup>
     </>
   )
 }

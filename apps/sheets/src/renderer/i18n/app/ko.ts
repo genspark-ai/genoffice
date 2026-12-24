@@ -553,6 +553,7 @@ export const ko = {
   appMarginsNormal: '여백: 보통',
   appMarginsWide: '여백: 넓게',
   appMarginsNarrow: '여백: 좁게',
+  appMarginsCustom: '여백: 사용자 지정',
   appPaperSizeNote: '용지 크기: {name}',
   appPrintScaleNote: '인쇄 배율: {scale}%',
   appFitAutomatic: '자동',
@@ -590,6 +591,8 @@ export const ko = {
   appCsvExportNeedsFullLoad:
     'CSV 내보내기에는 통합 문서 전체 로드가 필요합니다 — 로드가 완료될 때까지 기다리십시오.',
   appCsvExportTooLarge: '시트가 너무 커서 CSV로 내보낼 수 없습니다.',
+  appCsvExportWorkbookTooLarge:
+    '이 통합 문서는 너무 커서 메모리에 완전히 불러올 수 없으므로 CSV로 내보낼 수 없습니다.',
   appCsvExportCanceled: 'CSV 내보내기를 취소했습니다.',
   appCsvExported: '{path}을(를) 내보냈습니다.',
   appCsvExportedActiveOnly:
@@ -1109,6 +1112,8 @@ export const ko = {
   appMarginNormal: '보통',
   appMarginWide: '넓게',
   appMarginNarrow: '좁게',
+  appMarginCustom: '사용자 지정',
+  appMarginCustomOpen: '사용자 지정 여백…',
   appOrientationLabel: '용지 방향',
   appOrientationTitle: '용지 방향 — {value}',
   appPortrait: '세로',
@@ -1634,6 +1639,8 @@ export const ko = {
   appVisualFlipV: '상하 대칭',
   appVisualFlipH: '좌우 대칭',
   appCtxPasteVisual: '그림/도형 붙여넣기',
+  appCtxFloatCellPicture: '부동 그림으로 변환',
+  appCellPictureFloatFailed: '이 셀 그림을 부동 그림으로 변환할 수 없습니다.',
 
   // ── Spelling check (F7 / Review ▸ Proofing) ──
   appSpellTitle: '맞춤법 검사',
@@ -1659,4 +1666,19 @@ export const ko = {
   appSpellUnavailable: '이 창에서는 맞춤법 검사를 사용할 수 없습니다.',
   appSpellReplaceAll: '모두 "{suggestion}"(으)로 바꾸기',
   appSpellChangedAll: '"{word}"을(를) {count}곳 수정했습니다.',
+  appSpellingBtn: '맞춤법 검사',
+  appPrevComment: '이전 메모',
+  appNextComment: '다음 메모',
+  appWorkbookLinks: '통합 문서 링크',
+  appAccountingFormat: '회계 표시 형식',
+  appPercentStyle: '백분율 스타일',
+  appCommaStyle: '쉼표 스타일',
+  appFillShading: '채우기 색',
+  appNumberFormatLabel: '표시 형식',
+  appChartCatScatter: '분산형',
+  appChartCatCombo: '콤보',
+  appNumTextTitle: '텍스트로 저장된 숫자',
+  appNumTextBody: '이 셀의 숫자가 텍스트 형식이거나 앞에 아포스트로피가 있습니다.',
+  appNumTextConvert: '숫자로 변환',
+  appNumTextIgnore: '오류 무시',
 } satisfies Record<keyof typeof zh, string>

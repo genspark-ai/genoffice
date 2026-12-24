@@ -317,14 +317,14 @@ describe('nothing is named automatically', () => {
     expect(savePath).not.toMatch(/modelSaveAsName|suggestFileName|aiNamingApi/)
   })
 
-  it('leaves the ribbon button as the only way in', () => {
+  it('leaves the File menu command as the only way in', () => {
     const appSrc = readFileSync(new URL('../src/renderer/App.tsx', import.meta.url), 'utf8')
-    const shellSrc = readFileSync(
-      new URL('../src/renderer/ExcelShell.tsx', import.meta.url),
-      'utf8',
-    )
-    expect(shellSrc).toMatch(/onClick=\{onNameWithAi\}/)
-    expect(appSrc).toContain('onNameWithAi={() => void nameWithAi()}')
+    const mainSrc = readFileSync(new URL('../src/main/sheets-main.ts', import.meta.url), 'utf8')
+    const preloadSrc = readFileSync(new URL('../src/preload/index.ts', import.meta.url), 'utf8')
+    expect(mainSrc).toContain("click: () => sendMenuAction('name-with-ai')")
+    expect(preloadSrc).toContain("action === 'name-with-ai'")
+    expect(appSrc.match(/void nameWithAi\(\)/g)).toHaveLength(1)
+    expect(appSrc).toMatch(/action === 'name-with-ai'\) \{[\s\S]*?void nameWithAi\(\)/)
     const handler = between(appSrc, 'async function nameWithAi(', 'closeSaveRef.current = async')
     expect(handler).toContain('modelSaveAsName(')
   })

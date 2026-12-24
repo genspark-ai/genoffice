@@ -39,7 +39,8 @@ describe('header layout-table cell geometry', () => {
     const geom = hfCellGeometry(pageCell)
     expect(geom.style.width).toBe('132.0px')
     expect(geom.style.flex).toBe('0 0 auto')
-    expect(geom.style.padding).toBe('0.0px 4.7px 0.0px 4.7px')
+    // the right border is drawn inside the right margin: the text area stays width - margins
+    expect(geom.style.padding).toBe('0.0px 2.7px 0.0px 4.7px')
     expect(geom.style.justifyContent).toBe('center')
     expect(geom.style.borderTop).toBe('2px solid #000')
     expect(geom.style.borderLeft).toBeUndefined()

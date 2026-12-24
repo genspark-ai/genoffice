@@ -1,3 +1,6 @@
+@import './ribbon-cards.css';
+@import './ribbon-group.css';
+
 /* Word for Mac "Collapse ribbon" (see ribbon-collapse.tsx for the markup contract) */
 .ribbon-collapsible {
   position: relative;

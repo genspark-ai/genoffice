@@ -42,6 +42,16 @@ export const fr = {
   nothingDone: 'Rien n\u2019a été modifié. Essayez de le formuler autrement.',
   unfinished:
     'L\u2019opération s\u2019est arrêtée avant la fin. Vérifiez où elle en est, puis dites ce qu\u2019il reste à faire.',
+  confirmPress: 'Appuyer sur « {label} » dans {app} ?',
+  confirmKeys: 'Appuyer sur {label} dans {app} ?',
+  confirmEnter: 'Appuyer sur Entrée dans {app} ? Cela peut envoyer ou valider.',
+  confirmPassword: 'Saisir dans le champ de mot de passe de {app} ?',
+  confirmPasswordEnter:
+    'Saisir dans le champ de mot de passe de {app} et appuyer sur Entrée ? Cela peut ouvrir une session.',
+  confirmDrop: 'Le déposer sur « {label} » dans {app} ?',
+  confirmDrag: 'Faire glisser « {label} » dans {app} ?',
+  confirmYes: 'Continuer',
+  confirmNo: 'Annuler',
   title: 'Modèles de commande vocale',
   asr: 'Reconnaissance vocale',
   tts: 'Réponses vocales',

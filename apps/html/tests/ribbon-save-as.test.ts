@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, createElement } from 'react'
 import { createRoot } from 'react-dom/client'
@@ -15,7 +17,6 @@ afterEach(() => {
 
 function renderRibbon(disabled = false) {
   const onSave = vi.fn()
-  const onSaveAs = vi.fn()
   const container = document.createElement('div')
   document.body.appendChild(container)
   const root = createRoot(container)
@@ -23,7 +24,6 @@ function renderRibbon(disabled = false) {
     disabled,
     dirty: false,
     onSave,
-    onSaveAs,
     onFind: vi.fn(),
     autoSave: false,
     onToggleAutoSave: vi.fn(),
@@ -46,33 +46,43 @@ function renderRibbon(disabled = false) {
     act(() => root.unmount())
     container.remove()
   })
-  return { container, onSave, onSaveAs }
+  return { container, onSave }
 }
 
-function saveAsButton(container: HTMLElement): HTMLButtonElement {
-  const button = container.querySelector<HTMLButtonElement>(
-    '.ribbon-tabs button[aria-label="\u53e6\u5b58\u4e3a\u2026"]',
-  )
-  expect(button, 'Save As must be available in the top-left quick-access row').not.toBeNull()
-  return button!
-}
+const source = (path: string) => readFileSync(join(process.cwd(), path), 'utf8')
 
-describe('Save As quick-access button', () => {
-  it('can save a copy of an unchanged document without triggering normal save', () => {
-    const { container, onSave, onSaveAs } = renderRibbon()
-    const button = saveAsButton(container)
-    expect(button.textContent).toBe('\u53e6\u5b58\u4e3a\u2026')
-    expect(button.disabled).toBe(false)
-    act(() => button.click())
-    expect(onSaveAs).toHaveBeenCalledOnce()
-    expect(onSave).not.toHaveBeenCalled()
+describe('quick-access row', () => {
+  it('leads with AutoSave, then save, undo, redo and find', () => {
+    const { container } = renderRibbon()
+    const row = container.querySelector('.ribbon-tabs')!
+    const kinds = [...row.children].map((el) => el.classList[0])
+    expect(kinds).toEqual([
+      'autosave-toggle',
+      'qa-btn',
+      'qa-btn',
+      'qa-btn',
+      'qa-btn',
+      'ribbon-tabs-spacer',
+    ])
+    const toggle = row.querySelector('.autosave-toggle')!
+    expect([...toggle.children].map((el) => el.className)).toEqual([
+      'autosave-text',
+      'autosave-knob',
+      '',
+    ])
   })
+})
 
-  it('does not allow Save As while the document is unavailable', () => {
-    const { container, onSaveAs } = renderRibbon(true)
-    const button = saveAsButton(container)
-    expect(button.disabled).toBe(true)
-    act(() => button.click())
-    expect(onSaveAs).not.toHaveBeenCalled()
+describe('File menu commands that left the row', () => {
+  it('keeps Save As and Name with AI in the File menu, wired to this editor', () => {
+    const shell = source('../shell/src/main/index.ts')
+    const menu = shell.slice(shell.indexOf('function buildHtmlMenu('))
+    expect(menu).toMatch(
+      /menuSaveAs[\s\S]*?'saveAs'\)[\s\S]*?labels\.nameWithAi[\s\S]*?sendHtmlNameWithAiRequest\(/,
+    )
+    expect(source('src/preload/index.ts')).toContain('onNameWithAiRequest:')
+    expect(source('src/renderer/App.tsx')).toMatch(
+      /onNameWithAiRequest\([\s\S]*?void nameWithAi\(\)/,
+    )
   })
 })

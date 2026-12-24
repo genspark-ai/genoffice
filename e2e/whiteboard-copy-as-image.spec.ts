@@ -35,7 +35,7 @@ test('the selected objects are copied as a picture of just those objects', async
     const { app } = launched
     const board = await waitForPageWithUrl(app, '://whiteboard/')
     await expect(board.locator('[data-shape]')).toHaveCount(2)
-    const ai = board.locator('button[aria-label="Genspark AI"][aria-pressed="true"]')
+    const ai = board.locator('button[aria-label="Genspark"][aria-pressed="true"]')
     if (await ai.count()) await ai.click()
     await app.evaluate(({ clipboard }) => clipboard.clear())
     // the size of the picture on the clipboard and its fill, read left of the label; the

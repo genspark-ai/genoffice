@@ -429,6 +429,9 @@ test('Format > Paragraph: Mirror indents, hyphenation, the grid, Tabs… and Set
     await page.locator('.gs-dd-pop [role="option"][aria-label="Justified"]').click()
     await dialog.getByLabel('Space after').fill('12')
     await dialog.locator('button', { hasText: /^Set as Default$/ }).click()
+    const scope = page.locator('.para-default-scope')
+    await expect(scope.getByLabel('This document only')).toBeChecked()
+    await scope.getByRole('button', { name: 'OK' }).click()
     await expect(dialog).toBeHidden()
     await expect.poll(() => css('banana', 'textAlign')).toBe('justify')
 

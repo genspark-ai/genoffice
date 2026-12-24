@@ -32,9 +32,21 @@ export interface PhasedContentHost {
   setDirty(dirty: boolean): void
 }
 
-/** dispatched on document once a streamed tail has fully landed (layout
- *  measurers skip the tail's chunks and measure the whole document once) */
+/** dispatched on document once a streamed tail has fully landed */
 export const PHASED_CONTENT_SETTLED_EVENT = 'genoffice:phased-content-settled'
+
+/**
+ * Dispatched on document while the tail streams, when what has landed so far
+ * is due a measure. Left to the settled event alone, the shrink loops measured
+ * the whole document in one task once the last chunk landed: ten seconds with
+ * nothing answering on a 530-page document of tables.
+ */
+export const PHASED_CONTENT_LANDED_EVENT = 'genoffice:phased-content-landed'
+
+/** a pass over what has landed costs a walk of the whole document on top of
+ *  the new paragraphs: kept to a fraction of the streaming time */
+const LANDED_MEASURE_GAP_MS = 400
+const LANDED_MEASURE_DUTY = 2
 
 /** blocks in the first synchronous mount: overfills the first screens at any zoom */
 export const PHASE1_BLOCKS = 64
@@ -57,6 +69,18 @@ export function waitForFullContent(): Promise<void> {
 /** true while a phased open still has tail chunks to append */
 export function isPhasedContentPending(): boolean {
   return cancelPending !== null
+}
+
+/** which phased open is streaming: a cancelled one never announces that it settled */
+export function phasedStream(): number {
+  return token
+}
+
+let measuringLanded = false
+
+/** true while the tail streams, outside the passes the landed event asks for */
+export function isPhasedMeasureHeld(): boolean {
+  return cancelPending !== null && !measuringLanded
 }
 
 /** Any full content replacement outside the phased path must drop a pending tail. */
@@ -94,6 +118,7 @@ export function setContentPhased(
   host: PhasedContentHost,
   pmDoc: PmNode,
   schedule: (cb: () => void) => void = nextPaintedFrame,
+  now: () => number = () => performance.now(),
 ): void {
   cancelPhasedContent()
   const content = pmDoc.content ?? []
@@ -115,6 +140,21 @@ export function setContentPhased(
   // before is gone with it, and an undo must not bring the truncated
   // pre-remount document back
   let remounted = false
+  let measuredAt = now()
+  let measureMs = 0
+  const measureLanded = () => {
+    const start = now()
+    if (start - measuredAt < Math.max(LANDED_MEASURE_GAP_MS, measureMs * LANDED_MEASURE_DUTY))
+      return
+    measuringLanded = true
+    try {
+      document.dispatchEvent(new Event(PHASED_CONTENT_LANDED_EVENT))
+    } finally {
+      measuringLanded = false
+    }
+    measuredAt = now()
+    measureMs = measuredAt - start
+  }
   const finish = () => {
     if (my !== token) return
     // still "pending" through the history reset: it re-creates the plugin
@@ -147,8 +187,9 @@ export function setContentPhased(
       return finish()
     }
     host.setDirty(wasDirty)
-    if (index < content.length) schedule(appendChunk)
-    else finish()
+    if (index >= content.length) return finish()
+    if (typeof document !== 'undefined') measureLanded()
+    if (my === token) schedule(appendChunk)
   }
   schedule(appendChunk)
 }

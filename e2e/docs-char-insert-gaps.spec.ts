@@ -56,32 +56,34 @@ test('Text Effects: a preset and a reflection are set from the dialog, drawn, sa
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'genoffice-e2e-gaps-fx-')))
   const docPath = join(dir, 'effects.docx')
   writeFileSync(docPath, await docxWith(para('Plain fancy words') + para('Last')))
-  /** the mirrored piece of the first paragraph, as the page draws it */
-  const mirrored = (page: Page) =>
+  /** the word the preset was put on, as the page draws it */
+  const styled = (page: Page) =>
     page.evaluate(() => {
-      const span = Array.from(document.querySelectorAll<HTMLElement>('.doc-page p span')).find(
-        (el) => getComputedStyle(el).getPropertyValue('-webkit-box-reflect') !== 'none',
-      )
+      const span = document.querySelector<HTMLElement>('.doc-page p span[style*="stroke"]')
       if (!span) return null
       const style = getComputedStyle(span)
       return {
         text: span.textContent,
-        reflect: style.getPropertyValue('-webkit-box-reflect'),
         color: style.color,
         stroke: style.getPropertyValue('-webkit-text-stroke-color'),
         glow: style.textShadow !== 'none',
       }
     })
+  /** the mirror image drawn under the first paragraph */
+  const mirror = (page: Page) =>
+    page.evaluate(() => {
+      const p = document.querySelector<HTMLElement>('.doc-page p')
+      return p ? getComputedStyle(p).getPropertyValue('-webkit-box-reflect') : null
+    })
   const expected = {
     text: 'fancy',
-    // below the text, touching it; the mask is clear down to 45% and half opaque at the foot
-    reflect: expect.stringMatching(
-      /^below 0px linear-gradient\(rgba\(0, 0, 0, 0\) 45%, rgba\(0, 0, 0, 0\.5\)\)/,
-    ),
     color: 'rgb(255, 255, 255)',
     stroke: 'rgb(68, 114, 196)',
     glow: true,
   }
+  // folded up to the baseline; the mask is half opaque there and clear further down
+  const drawn =
+    /^below -?[\d.]+px linear-gradient\(rgba\(0, 0, 0, 0\) calc\(100% - [\d.]+px\), rgba\(0, 0, 0, 0\.5\) calc\(100% - [\d.]+px\)\)/
   let launched = await launchShell({ onboardingSeen: true, videoDir: VIDEO_DIR, openFile: docPath })
   try {
     const { app } = launched
@@ -129,8 +131,10 @@ test('Text Effects: a preset and a reflection are set from the dialog, drawn, sa
       .click()
     await page.screenshot({ path: test.info().outputPath('text-effects-reflection-dialog.png') })
     await dialog.locator('button.primary').click()
-    await expect.poll(() => mirrored(page)).toEqual(expected)
-    await page.screenshot({ path: test.info().outputPath('text-effects-reflection.png') })
+    await expect(dialog).toBeHidden()
+    await expect.poll(() => styled(page)).toEqual(expected)
+    // one word among others keeps its line as it was: nothing is drawn under it
+    expect(await mirror(page)).toBe('none')
 
     await saveFromMenu(app)
     await expect
@@ -159,17 +163,50 @@ test('Text Effects: a preset and a reflection are set from the dialog, drawn, sa
     await expect(page.locator('.doc-page p', { hasText: 'Plain fancy words' })).toBeVisible({
       timeout: 30_000,
     })
-    await expect.poll(() => mirrored(page)).toEqual(expected)
-    // the dialog reads the reflection back, and None takes it out of the file
+    await expect.poll(() => styled(page)).toEqual(expected)
+    // the dialog reads the reflection back
     await select(page, 7, 12)
     await clickMenu(app, ['Format', 'Text Effects…'])
     const dialog = page.locator('.text-fx-dialog')
     await expect(dialog.locator('[data-fx="reflection"] .text-fx-choice.active')).toHaveText(
       'Half Reflection',
     )
-    await dialog.locator('[data-fx="reflection"] .text-fx-choice', { hasText: /^None$/ }).click()
-    await dialog.locator('button.primary').click()
-    await expect.poll(() => mirrored(page)).toBeNull()
+    await dialog.getByRole('button', { name: 'Cancel' }).click()
+    await expect(dialog).toBeHidden()
+    // on the whole paragraph it is drawn, under the line, and the words stay where they were
+    const wordBoxes = () =>
+      page.evaluate(() => {
+        const p = document.querySelector<HTMLElement>('.doc-page p')!
+        const walker = document.createTreeWalker(p, NodeFilter.SHOW_TEXT)
+        const boxes: [string, number, number, number][] = []
+        for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+          const text = node.textContent ?? ''
+          for (const word of text.matchAll(/\S+/g)) {
+            const range = document.createRange()
+            range.setStart(node, word.index)
+            range.setEnd(node, word.index + word[0].length)
+            const r = range.getBoundingClientRect()
+            boxes.push([word[0], Math.round(r.left), Math.round(r.top), Math.round(r.width)])
+          }
+        }
+        return boxes
+      })
+    const before = await wordBoxes()
+    const setReflection = async (choice: RegExp) => {
+      await select(page, 1, 18)
+      await clickMenu(app, ['Format', 'Text Effects…'])
+      await dialog.locator('[data-fx="reflection"] .text-fx-choice', { hasText: choice }).click()
+      await dialog.locator('button.primary').click()
+      await expect(dialog).toBeHidden()
+    }
+    await setReflection(/^None$/)
+    await setReflection(/^Half Reflection$/)
+    await expect.poll(() => mirror(page)).toMatch(drawn)
+    expect(await wordBoxes()).toEqual(before)
+    await page.screenshot({ path: test.info().outputPath('text-effects-reflection.png') })
+    // None takes it out of the page and of the file
+    await setReflection(/^None$/)
+    await expect.poll(() => mirror(page)).toBe('none')
     await saveFromMenu(app)
     await expect
       .poll(

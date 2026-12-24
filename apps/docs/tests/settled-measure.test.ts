@@ -757,3 +757,67 @@ describe('structureGeneration', () => {
     expect(structureGeneration()).toBe(before + 1)
   })
 })
+
+describe('rounds counted while a tail streamed', () => {
+  it('do not cut short a paragraph whose box moved once the tail has settled', () => {
+    const el = document.createElement('p')
+    let height = 20
+    sized(el, () => ({ width: 400, height }))
+    const view = fakeView(el)
+    const cache = new SettledParagraphCache<number[]>(shiftAll)
+    const fn = vi.fn<() => number[]>()
+    const node = {} as ProseMirrorNode
+    const passOn = () => {
+      cache.beginPass(view)
+      return cache.measure(view, node, 1, fn)
+    }
+    for (let i = 1; i <= MAX_PARA_ROUNDS; i++) fn.mockReturnValueOnce([i])
+    for (let i = 1; i <= MAX_PARA_ROUNDS; i++) passOn()
+    height = 40
+    cache.restartRounds()
+    fn.mockReturnValueOnce([7]).mockReturnValueOnce([8]).mockReturnValueOnce([8])
+    expect(passOn()).toEqual([7])
+    expect(passOn()).toEqual([8])
+    expect(passOn()).toEqual([8])
+    expect(passOn()).toEqual([8])
+    expect(fn).toHaveBeenCalledTimes(MAX_PARA_ROUNDS + 3)
+  })
+})
+
+describe('paragraphs a late pass re-wraps in place', () => {
+  it('are measured again once the tail has settled; the others keep their results', () => {
+    const editor = new Editor({
+      element: document.createElement('div'),
+      extensions: editorExtensions,
+      content: {
+        type: 'doc',
+        content: ['plain words', 'tab\there'].map((text) => ({
+          type: 'docParagraph',
+          content: [{ type: 'text', text }],
+        })),
+      },
+    })
+    liveEditors.push(editor)
+    const { view } = editor
+    const cache = new SettledParagraphCache<number[]>(shiftAll, () => true)
+    const paras: Array<{ node: ProseMirrorNode; pos: number }> = []
+    view.state.doc.descendants((node, pos) => {
+      if (node.isTextblock) paras.push({ node, pos })
+      return !node.isTextblock
+    })
+    for (const el of Array.from(view.dom.children))
+      sized(el as HTMLElement, () => ({ width: 400, height: 20 }))
+    const measured: string[] = []
+    const pass = () =>
+      cache.measureAll(view, paras, (para) => {
+        measured.push(para.node.textContent)
+        return []
+      })
+    pass()
+    pass()
+    expect(measured).toEqual(['plain words', 'tab\there'])
+    expect(cache.forgetLateRewrapped(view.state.doc)).toEqual([paras[1].node])
+    pass()
+    expect(measured).toEqual(['plain words', 'tab\there', 'tab\there'])
+  })
+})

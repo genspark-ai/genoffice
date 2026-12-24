@@ -1,3 +1,4 @@
+import { RibbonGroup } from '@genoffice/ui/ribbon-group'
 import { useEffect, useState, type KeyboardEvent, type MouseEvent } from 'react'
 import {
   OFFICE_THEMES,
@@ -16,20 +17,10 @@ import { CUSTOM_STYLE_SET, CUSTOM_THEME, NONE } from '../commands/menu-commands'
 import type { SavedTheme } from '../saved-themes'
 import { cssFontFamily } from '../text-layout/font-rules'
 import { RbCommand, useRunCommand } from './ribbon-command'
-import {
-  IconCaret,
-  IconPageBorders,
-  IconPageColor,
-  IconTheme,
-  IconThemeColors,
-  IconThemeFonts,
-  IconWatermark,
-  IconLineSpacing,
-  IconSetDefault,
-} from './icons'
+import { IconCaret } from './icons'
+import { WordIcon } from './word-icons'
 
-/** icon size for the big icon-over-label ribbon buttons (slides ribbon parity) */
-import { BIG, TabProps, toggleDropdown } from './ribbon-tabs'
+import { TabProps, toggleDropdown } from './ribbon-tabs'
 import { PARAGRAPH_SPACINGS, type ParagraphSpacing } from '../commands/paragraph-spacing'
 import { RibbonColorPalette } from './ribbon-color-palette'
 import { PageBorderDialog, type PageBorderScope } from './PageBorderDialog'
@@ -281,7 +272,7 @@ export function DesignTab({
   const currentCard = styleSets.filter((p) => !p.id && !p.custom).map(styleSetCard)
   return (
     <>
-      <div className="ribbon-group style-set-group">
+      <RibbonGroup ownItems label={t('ribbonGroupDocFormatting')} className="style-set-group">
         <div className="ribbon-group-items">
           <div className="rb-split-wrap">
             <button
@@ -291,7 +282,7 @@ export function DesignTab({
               onClick={() => toggleDropdown(setDropdown, 'theme')}
             >
               <span className="rb-big-icon">
-                <IconTheme size={BIG} />
+                <WordIcon name="designThemes" />
                 <IconCaret />
               </span>
               <span>{t('ribbonThemes')}</span>
@@ -426,7 +417,7 @@ export function DesignTab({
               onClick={() => toggleDropdown(setDropdown, 'themecolors')}
             >
               <span className="rb-big-icon">
-                <IconThemeColors size={BIG} />
+                <WordIcon name="designColors" />
                 <IconCaret />
               </span>
               <span>{t('ribbonColors')}</span>
@@ -455,7 +446,7 @@ export function DesignTab({
               onClick={() => toggleDropdown(setDropdown, 'themefonts')}
             >
               <span className="rb-big-icon">
-                <IconThemeFonts size={BIG} />
+                <WordIcon name="designFonts" />
                 <IconCaret />
               </span>
               <span>{t('ribbonFonts')}</span>
@@ -474,9 +465,18 @@ export function DesignTab({
                       <span style={{ fontFamily: cssFontFamily(scheme.fonts.minor) }}>a</span>
                     </span>
                     <span className="theme-font-names">
-                      {scheme.name}
-                      <span>
-                        {scheme.fonts.major} / {scheme.fonts.minor}
+                      <span className="theme-font-name">{scheme.name}</span>
+                      <span
+                        className="theme-font-face"
+                        style={{ fontFamily: cssFontFamily(scheme.fonts.major) }}
+                      >
+                        {scheme.fonts.major}
+                      </span>
+                      <span
+                        className="theme-font-face"
+                        style={{ fontFamily: cssFontFamily(scheme.fonts.minor) }}
+                      >
+                        {scheme.fonts.minor}
                       </span>
                     </span>
                   </button>
@@ -492,7 +492,7 @@ export function DesignTab({
                 data-tip={t('ribbonParagraphSpacing')}
                 onClick={() => toggleDropdown(setDropdown, 'paraspacing')}
               >
-                <IconLineSpacing size={14} />
+                <WordIcon name="designParagraphSpacing" />
                 <span className="rb-small-label">{t('ribbonParagraphSpacing')}</span>
                 <IconCaret />
               </button>
@@ -510,16 +510,16 @@ export function DesignTab({
               )}
             </div>
             <RbCommand cmd="design-set-default" look="small">
-              <IconSetDefault size={14} />
+              <WordIcon name="designSetDefault" />
             </RbCommand>
           </div>
         </div>
         <div className="ribbon-group-label">{t('ribbonGroupDocFormatting')}</div>
-      </div>
+      </RibbonGroup>
 
       <div className="ribbon-sep" />
 
-      <div className="ribbon-group">
+      <RibbonGroup ownItems label={t('ribbonGroupPageBackground')}>
         <div className="ribbon-group-items">
           <div className="rb-split-wrap">
             <button
@@ -529,7 +529,7 @@ export function DesignTab({
               onClick={() => toggleDropdown(setDropdown, 'watermark')}
             >
               <span className="rb-big-icon">
-                <IconWatermark size={BIG} />
+                <WordIcon name="designWatermark" />
                 <IconCaret />
               </span>
               <span>{t('ribbonWatermark')}</span>
@@ -565,7 +565,7 @@ export function DesignTab({
               onClick={() => toggleDropdown(setDropdown, 'pagecolor')}
             >
               <span className="rb-big-icon rb-big-icon-colored">
-                <IconPageColor size={BIG} />
+                <WordIcon name="designPageColor" />
                 <span
                   className="rb-color-bar"
                   style={{ background: pageColor ? `#${pageColor}` : '#fff' }}
@@ -590,7 +590,7 @@ export function DesignTab({
               onClick={() => toggleDropdown(setDropdown, 'pgborders')}
             >
               <span className="rb-big-icon">
-                <IconPageBorders size={BIG} />
+                <WordIcon name="designPageBorders" />
                 <IconCaret />
               </span>
               <span>{t('ribbonPageBorders')}</span>
@@ -623,7 +623,7 @@ export function DesignTab({
           </div>
         </div>
         <div className="ribbon-group-label">{t('ribbonGroupPageBackground')}</div>
-      </div>
+      </RibbonGroup>
 
       {pageBorderDialog && section && (
         <PageBorderDialog

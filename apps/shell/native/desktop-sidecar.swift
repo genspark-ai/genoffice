@@ -23,6 +23,9 @@
  *                                          perform an accessibility action on the element ax-tree listed
  *   set-value --pid N --role ROLE --x X --y Y --w W --h H [--title T] --text STRING
  *                                          set a field's value through accessibility (no keystrokes)
+ *   caret-end --pid N (element as for set-value)   put the caret after the element's last character
+ *   rename --pid N (element as for set-value) --text STRING [--append] [--enter]
+ *                                          Finder: open the name of a listed file for editing, write it, Enter keeps it
  *   type --text STRING
  *   key --combo "cmd+shift+s"
  *   scroll --dx DX --dy DY [--x X --y Y]
@@ -840,6 +843,24 @@ func axIdentifier(_ el: AXUIElement) -> String? {
     return nil
 }
 
+/// The field Finder edits a file's name in: a window of its own without a title, its parent the application.
+func renameEditor(_ appEl: AXUIElement) -> AXUIElement? {
+    guard let focused = axValue(appEl, kAXFocusedUIElementAttribute as String) else { return nil }
+    let el = focused as! AXUIElement
+    guard axString(el, kAXRoleAttribute as String) == "AXTextField", let parent = axValue(el, kAXParentAttribute as String),
+          axString(parent as! AXUIElement, kAXRoleAttribute as String) == "AXApplication" else { return nil }
+    return el
+}
+
+/// The folder window the edited name lies in; none for a name on the desktop.
+func renameFolder(_ appEl: AXUIElement, _ editor: AXUIElement) -> AXUIElement? {
+    guard let at = axFrame(editor) else { return nil }
+    return ((axValue(appEl, kAXWindowsAttribute as String) as? [AXUIElement]) ?? []).first {
+        axString($0, kAXSubroleAttribute as String) == "AXStandardWindow"
+            && axFrame($0)?.contains(CGPoint(x: at.midX, y: at.midY)) == true
+    }
+}
+
 func axTreeCommand(_ args: Args) throws -> [String: Any] {
     try requireAccessibility()
     let first = try axTreeOnce(args)
@@ -927,6 +948,9 @@ func axTreeOnce(_ args: Args) throws -> [String: Any] {
     let appEl = appElement(pid)
     let appName = NSRunningApplication(processIdentifier: pid)?.localizedName ?? ""
     var root: AXUIElement? = axValue(appEl, kAXFocusedWindowAttribute as String).map { $0 as! AXUIElement }
+    let editor = plainName(pid) == "Finder" ? renameEditor(appEl) : nil
+    // the name being edited is the focused window then, and the folder it is in is behind it
+    if let editor { root = renameFolder(appEl, editor) ?? editor }
     if root == nil { root = (axValue(appEl, kAXWindowsAttribute as String) as? [AXUIElement])?.first }
     guard let windowEl = root else {
         throw Fail("application \(appName) exposes no accessible window (self-drawn UI?); fall back to screenshot coordinates")
@@ -962,6 +986,7 @@ func axTreeOnce(_ args: Args) throws -> [String: Any] {
         if let sub = axString(el, kAXSubroleAttribute as String), !sub.isEmpty { row["subrole"] = sub }
         elements.append(row)
     }
+    if find == nil, let el = editor, let f = axFrame(el) { list(el, "AXTextField", f, 0) }
     let deadline = Date().addingTimeInterval(4)
     var visited = 0
     // a text search walks the whole window (web views nest deep) and reports matches only
@@ -1043,6 +1068,12 @@ func axTreeOnce(_ args: Args) throws -> [String: Any] {
 /// (a list re-rendered, a dialog opened): refuse rather than act on a guess.
 func findElement(pid: pid_t, role: String, frame: CGRect, title: String?, identifier: String?, windowId: Int? = nil) throws -> AXUIElement {
     let appEl = appElement(pid)
+    // a name being edited is in no window of the list below: it was listed with the folder it lies in
+    if role == "AXTextField", plainName(pid) == "Finder", let editor = renameEditor(appEl), let f = axFrame(editor),
+       abs(f.minX - frame.minX) <= 2, abs(f.minY - frame.minY) <= 2,
+       abs(f.width - frame.width) <= 2, abs(f.height - frame.height) <= 2,
+       identifier == nil || axIdentifier(editor) == identifier,
+       (windowId ?? 0) == 0 || axWindowId(renameFolder(appEl, editor) ?? editor) == windowId { return editor }
     var roots: [AXUIElement] = []
     if let focused = axValue(appEl, kAXFocusedWindowAttribute as String) { roots.append(focused as! AXUIElement) }
     for w in (axValue(appEl, kAXWindowsAttribute as String) as? [AXUIElement]) ?? [] where !roots.contains(w) { roots.append(w) }
@@ -1063,12 +1094,39 @@ func findElement(pid: pid_t, role: String, frame: CGRect, title: String?, identi
     let sameFrame = { (f: CGRect) -> Bool in
         abs(f.minX - frame.minX) <= 2 && abs(f.minY - frame.minY) <= 2 && abs(f.width - frame.width) <= 2 && abs(f.height - frame.height) <= 2
     }
+    // what is in view first: walking every entry of a large folder takes longer than the caller waits
+    // one allowance for both passes, well under what the caller waits: a rename still has its own steps to take
+    let deadline = Date().addingTimeInterval(12)
+    let shownDeadline = Date().addingTimeInterval(4)
+    var shown = roots.map { ($0, 0, CGRect.infinite) }
+    var at = 0
+    var here: [AXUIElement] = []
+    while at < shown.count, at < 6000, Date() < shownDeadline {
+        let (el, depth, clip) = shown[at]
+        at += 1
+        let itsRole = axString(el, kAXRoleAttribute as String) ?? ""
+        let itsFrame = axFrame(el)
+        var childClip = unclippedRoles.contains(itsRole) ? CGRect.infinite : clip
+        if let f = itsFrame, f.width >= 1, f.height >= 1 {
+            if !childClip.isInfinite, !f.intersects(childClip) { continue }
+            if depth == 0 || clippingRoles.contains(itsRole) { childClip = childClip.isInfinite ? f : childClip.intersection(f) }
+        }
+        if itsRole == role, let f = itsFrame, sameFrame(f),
+           wantTitle == nil || axString(el, kAXTitleAttribute as String) == wantTitle,
+           identifier == nil || axIdentifier(el) == identifier { here.append(el) }
+        if depth < 40 { for child in axShownChildren(el, itsRole) { shown.append((child, depth + 1, childClip)) } }
+    }
+    if here.count == 1 { return here[0] }
     var byIdentity: [AXUIElement] = []
     var byTitleFrame: [AXUIElement] = []
     var byFrame: [AXUIElement] = []
     var queue: [(AXUIElement, Int)] = roots.map { ($0, 0) }
     var visited = 0
     while !queue.isEmpty, visited < 25000 {
+        // half a walk cannot tell one match from several
+        guard Date() < deadline else {
+            throw Fail("gone: \(role) at \(Int(frame.minX)),\(Int(frame.minY)) was not found in time; run ax-tree again")
+        }
         let (el, depth) = queue.removeFirst()
         visited += 1
         if axString(el, kAXRoleAttribute as String) == role {
@@ -1198,6 +1256,106 @@ func setValueCommand(_ args: Args) throws -> [String: Any] {
     return ["ok": true, "value": String(now.prefix(200)), "verified": now == text]
 }
 
+/// Puts the caret after the last character of a text element, so what is typed next is added to it.
+func caretEndCommand(_ args: Args) throws -> [String: Any] {
+    try requireAccessibility()
+    let (_, el) = try elementArgs(args)
+    let length = (axValue(el, kAXNumberOfCharactersAttribute as String) as? NSNumber)?.intValue
+        ?? (axString(el, kAXValueAttribute as String) ?? "").utf16.count
+    var range = CFRange(location: length, length: 0)
+    guard let value = AXValueCreate(.cfRange, &range),
+          AXUIElementSetAttributeValue(el, kAXSelectedTextRangeAttribute as CFString, value) == .success else {
+        throw Fail("the caret of this element cannot be placed through accessibility")
+    }
+    sleepMs(40)
+    return ["ok": true, "at": length]
+}
+
+/// A search, a dialog or a sheet: the fields of Finder that hold text rather than a file's name.
+func finderTakesText(_ appEl: AXUIElement, _ el: AXUIElement) -> Bool {
+    if axString(el, kAXSubroleAttribute as String) == "AXSearchField" { return true }
+    let dialog = frontDialog(appEl)
+    var at = el
+    for _ in 0..<40 {
+        if ["AXToolbar", "AXSheet"].contains(axString(at, kAXRoleAttribute as String) ?? "") { return true }
+        if let dialog, CFEqual(at, dialog) { return true }
+        guard let up = axValue(at, kAXParentAttribute as String) else { return false }
+        at = up as! AXUIElement
+    }
+    return false
+}
+
+/// Writing the listed name changes what Finder shows, not the file: the name has to be opened first, as Return does.
+func renameCommand(_ args: Args) throws -> [String: Any] {
+    try requireAccessibility()
+    let (pid, el) = try elementArgs(args)
+    guard let text = args.string("text"), !text.isEmpty else { throw Fail("--text required") }
+    let appEl = appElement(pid)
+    try applyTargetPid(args)
+    let wasOpen = renameEditor(appEl)
+    if let open = wasOpen {
+        guard CFEqual(open, el) else {
+            throw Fail("a name is already open for editing in Finder: press return to keep it or escape to drop it, then read the window again")
+        }
+    } else {
+        var row = el
+        for _ in 0..<4 where axString(row, kAXRoleAttribute as String) != "AXRow" {
+            guard let up = axValue(row, kAXParentAttribute as String) else { break }
+            row = up as! AXUIElement
+        }
+        guard axString(row, kAXRoleAttribute as String) == "AXRow",
+              let above = axValue(row, kAXParentAttribute as String) else {
+            // any other field may be a file's name (columns, Get Info): written to, it would only look renamed
+            guard finderTakesText(appEl, el) else {
+                throw Fail("not renamed: here select the file, press return, read the window again and type into the name that is open")
+            }
+            return ["ok": true, "name": false]
+        }
+        let list = above as! AXUIElement
+        // Return goes to the folder window in front, which need not be the one this file is in
+        if let window = axValue(row, kAXWindowAttribute as String) {
+            AXUIElementPerformAction(window as! AXUIElement, kAXRaiseAction as CFString)
+            sleepMs(150)
+        }
+        AXUIElementSetAttributeValue(list, kAXFocusedAttribute as CFString, kCFBooleanTrue)
+        AXUIElementSetAttributeValue(list, kAXSelectedRowsAttribute as CFString, [row] as CFArray)
+        sleepMs(150)
+        guard let chosen = axValue(list, kAXSelectedRowsAttribute as String) as? [AXUIElement], chosen == [row],
+              let focused = axValue(appEl, kAXFocusedUIElementAttribute as String), CFEqual(focused, list) else {
+            throw Fail("the file could not be selected, so its name was left as it is")
+        }
+        _ = try keyCommand(Args(["", "key", "--combo", "return"]))
+        for _ in 0..<20 where renameEditor(appEl) == nil { sleepMs(75) }
+        if let open = renameEditor(appEl), let at = axFrame(open), let line = axFrame(row), !line.intersects(at) {
+            _ = try keyCommand(Args(["", "key", "--combo", "escape"]))
+            throw Fail("Finder opened the name of another file, so nothing was renamed")
+        }
+    }
+    guard let editor = renameEditor(appEl) else { throw Fail("Finder did not open the name for editing, so it was left as it is") }
+    let before = axString(editor, kAXValueAttribute as String) ?? ""
+    let name = args.bool("append") ? before + text : text
+    guard AXUIElementSetAttributeValue(editor, kAXValueAttribute as CFString, name as CFString) == .success,
+          axString(editor, kAXValueAttribute as String) == name else {
+        // what was typed into a name open before this call is not ours to drop: it is put back
+        if wasOpen != nil, AXUIElementSetAttributeValue(editor, kAXValueAttribute as CFString, before as CFString) == .success,
+           axString(editor, kAXValueAttribute as String) == before {
+            throw Fail("the new name could not be written: the name is open for editing as it was")
+        }
+        // a name that reads otherwise than it was must not be kept by a later return
+        _ = try keyCommand(Args(["", "key", "--combo", "escape"]))
+        throw Fail("the new name could not be written, so the file keeps the name it had")
+    }
+    guard args.bool("enter") else { return ["ok": true, "name": true] }
+    _ = try keyCommand(Args(["", "key", "--combo", "return"]))
+    for _ in 0..<20 where renameEditor(appEl) != nil { sleepMs(75) }
+    sleepMs(200)
+    let dialog = frontDialog(appEl) != nil
+    if !dialog, renameEditor(appEl) != nil {
+        throw Fail("not renamed yet: the name is still open for editing after return")
+    }
+    return ["ok": true, "name": true, "dialog": dialog]
+}
+
 // MARK: - menus and dialogs
 
 func axTitle(_ el: AXUIElement) -> String { axString(el, kAXTitleAttribute as String) ?? "" }
@@ -1247,6 +1405,10 @@ func menuCommand(_ args: Args) throws -> [String: Any] {
         if last {
             if children.isEmpty {
                 if args.bool("resolve") { return ["would": walked.joined(separator: " > ")] }
+                // pressing a disabled item succeeds and does nothing
+                if let enabled = axValue(hit, kAXEnabledAttribute as String) as? Bool, !enabled {
+                    throw Fail("\(walked.joined(separator: " > ")) is disabled now")
+                }
                 let err = AXUIElementPerformAction(hit, kAXPressAction as CFString)
                 guard err == .success else { throw Fail("could not press \(walked.joined(separator: " > ")) (AXError \(err.rawValue))") }
                 sleepMs(150)
@@ -1622,6 +1784,8 @@ do {
     case "drag": emit(try dragCommand(args))
     case "press": emit(try pressCommand(args))
     case "set-value": emit(try setValueCommand(args))
+    case "caret-end": emit(try caretEndCommand(args))
+    case "rename": emit(try renameCommand(args))
     case "menu": emit(try menuCommand(args))
     case "dialog": emit(try dialogCommand(args))
     case "type": emit(try typeCommand(args))

@@ -74,23 +74,37 @@ export function VoiceTabButton() {
       off?.()
     }
   }, [enabled])
+  const [open, setOpen] = useState(false)
+  useEffect(() => {
+    let alive = true
+    void api()
+      ?.getWindowOpen()
+      .then((now) => {
+        if (alive) setOpen(now)
+      })
+    const off = api()?.onWindowOpenChanged(setOpen)
+    return () => {
+      alive = false
+      off?.()
+    }
+  }, [])
   const title = voiceUiStrings(useI18n().lang).windowTitle
   const mac = navigator.platform.startsWith('Mac')
   const label = shortcut ? `${title} (${shortcutLabel(shortcut, mac)})` : title
   if (!enabled) return null
   return (
     <button
-      className="tab-voice-btn"
+      className={`tab-voice-btn${open ? ' tab-voice-btn-on' : ''}`}
       title={label}
       aria-label={label}
       onClick={() => api()?.showWindow()}
     >
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-        <rect x="9" y="3" width="6" height="11" rx="3" stroke="currentColor" strokeWidth="1.5" />
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+        <rect x="8.5" y="2.5" width="7" height="12" rx="3.5" fill="currentColor" />
         <path
           d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3M9 21h6"
           stroke="currentColor"
-          strokeWidth="1.5"
+          strokeWidth="1.8"
           strokeLinecap="round"
         />
       </svg>

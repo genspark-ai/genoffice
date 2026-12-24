@@ -13,6 +13,7 @@ import {
   seamDecision,
   tableRowTops,
   ROW_SEAM_TOL_PX,
+  INLINE_GAP_SEL,
   type BlockBox,
   type FloatBox,
   type PageSlice,
@@ -519,13 +520,142 @@ export function cloneChildGeom(
   }
 }
 
+/**
+ * The sides of a region window on which the page's flow goes on in another
+ * window of the same page: the next column, or the region stacked above or
+ * below. The windows cut one continuous flow, so the blocks past such a side
+ * are the neighbour's and paint in its window alone.
+ */
+export interface WindowOwn {
+  before?: boolean
+  after?: boolean
+}
+
+export function regionWindowOwn(
+  ri: number,
+  regions: number,
+  ci: number,
+  columns: number,
+): Required<WindowOwn> {
+  return { before: ri > 0 || ci > 0, after: ri < regions - 1 || ci < columns - 1 }
+}
+
+/**
+ * Ink further than this from its block (px) is page furniture: a band or a
+ * picture placed on the page from a paragraph elsewhere. A window cannot open
+ * that far for it, so every window it crosses paints its part, as one clone
+ * of the whole document does.
+ */
+const LOCAL_INK_MAX = 96
+
+const farInk = (c: CloneChild): boolean =>
+  (c.inkTop !== undefined && c.vTop - c.inkTop > LOCAL_INK_MAX) ||
+  (c.inkBottom !== undefined && c.inkBottom - c.vBottom > LOCAL_INK_MAX)
+
+/** a block outside the window whose furniture crosses it: the window paints that too */
+const staysForInk = (c: CloneChild, from: number, to: number): boolean =>
+  farInk(c) && (c.inkBottom ?? c.vBottom) > from + 0.5 && (c.inkTop ?? c.vTop) < to - 0.5
+
+/**
+ * How far the ink of a window's blocks runs past it (px) on the sides it owns:
+ * a lowered run under the last line, glyphs taller than an exact line, a
+ * drawing hanging below its paragraph. Word paints it in the column it belongs
+ * to, so the window opens that much further. Furniture is left to the windows
+ * it crosses, and a side that keeps such a neighbour stays shut: opening it
+ * would show the neighbour's own lines.
+ */
+export function windowInkSpill(
+  kids: CloneChild[],
+  from: number,
+  to: number,
+  own: WindowOwn,
+): { above: number; below: number } {
+  let above = 0
+  let below = 0
+  for (const c of kids) {
+    if (c.zero || c.outOfFlow || farInk(c)) continue
+    // a block cut by one edge of the window still starts or ends inside it
+    const starts = c.vTop >= from - 0.5 && c.vTop < to - 0.5
+    const ends = c.vBottom <= to + 0.5 && c.vBottom > from + 0.5
+    if (own.before && starts && c.inkTop !== undefined) above = Math.max(above, from - c.inkTop)
+    if (own.after && ends && c.inkBottom !== undefined) below = Math.max(below, c.inkBottom - to)
+  }
+  for (const c of kids) {
+    if (c.zero || c.outOfFlow || !staysForInk(c, from, to)) continue
+    if (c.vBottom <= from + 0.5 && c.vBottom > from - above) above = 0
+    if (c.vTop >= to - 0.5 && c.vTop < to + below) below = 0
+  }
+  return { above, below }
+}
+
+/** whether a neighbour's ink runs into the window: its clone has to leave that block out */
+export function windowTakesInk(
+  kids: CloneChild[],
+  from: number,
+  to: number,
+  own: WindowOwn,
+): boolean {
+  return kids.some(
+    (c) =>
+      !c.zero &&
+      !c.outOfFlow &&
+      !farInk(c) &&
+      ((!!own.before && c.vBottom <= from + 0.5 && (c.inkBottom ?? c.vBottom) > from + 0.5) ||
+        (!!own.after && c.vTop >= to - 0.5 && (c.inkTop ?? c.vTop) < to - 0.5)),
+  )
+}
+
+type RegionWindows = ReadonlyArray<{
+  regions?: ReadonlyArray<{
+    columns: ReadonlyArray<{ start: number; end: number; repeatHeader?: unknown }>
+  }>
+}>
+
+/** whether any region window's ink runs into a neighbouring window of its page */
+export function regionsSpillInk(slices: RegionWindows, kids: CloneChild[]): boolean {
+  return slices.some((s) =>
+    s.regions?.some((r, ri) =>
+      r.columns.some((col, ci) => {
+        const own = regionWindowOwn(ri, s.regions!.length, ci, r.columns.length)
+        const spill = windowInkSpill(kids, col.start, col.end, own)
+        return spill.above > 0.5 || spill.below > 0.5
+      }),
+    ),
+  )
+}
+
+/** `html` of one block, laid out as it was and painting nothing */
+function unpaintedHtml(html: string): string {
+  const holder = document.createElement('template')
+  holder.innerHTML = html
+  const root = holder.content.firstElementChild as HTMLElement | null
+  if (!root) return html
+  root.style.visibility = 'hidden'
+  return holder.innerHTML
+}
+
 /** pruned clone for one page window: blocks whose box or ink meets [from-pad, to+pad] verbatim, pruned runs as spacers */
-export function prunedCloneHtml(kids: CloneChild[], from: number, to: number): string {
+export function prunedCloneHtml(
+  kids: CloneChild[],
+  from: number,
+  to: number,
+  own: WindowOwn = {},
+): string {
   const lo = from - CLONE_PRUNE_PAD
   const hi = to + CLONE_PRUNE_PAD
-  const keep = kids.map(
+  // the neighbour's blocks: its window paints them
+  const others = kids.map(
     (c) =>
-      c.zero || !!c.outOfFlow || ((c.inkBottom ?? c.vBottom) > lo && (c.inkTop ?? c.vTop) < hi),
+      !c.zero &&
+      !c.outOfFlow &&
+      !staysForInk(c, from, to) &&
+      ((!!own.before && c.vBottom <= from + 0.5) || (!!own.after && c.vTop >= to - 0.5)),
+  )
+  const keep = kids.map(
+    (c, i) =>
+      c.zero ||
+      !!c.outOfFlow ||
+      ((c.inkBottom ?? c.vBottom) > lo && (c.inkTop ?? c.vTop) < hi && !others[i]),
   )
   // a kept block wraps around the floats beside it: without them it lays out
   // shorter than the pass measured and everything below it rides up
@@ -571,7 +701,9 @@ export function prunedCloneHtml(kids: CloneChild[], from: number, to: number): s
       )
       pruned = false
     }
-    parts.push(c.table ? prunedTableHtml(c.table, lo, hi) : c.html)
+    // a neighbour's float is back for the room it takes, not to be painted twice
+    const html = c.table ? prunedTableHtml(c.table, lo, hi) : c.html
+    parts.push(others[i] ? unpaintedHtml(html) : html)
     // zero-height markers anchor positions too: skipping them here made every
     // following marker's spacer re-span the full distance from the last real
     // block, inflating the clone flow (blank pages past the drift)
@@ -1015,7 +1147,7 @@ export function cloneChildrenOf(
     }
     if (el.classList.contains('page-float-carry')) continue
     let innerGap = 0
-    for (const g of el.querySelectorAll('.page-gap-inline'))
+    for (const g of el.querySelectorAll(INLINE_GAP_SEL))
       innerGap += g.getBoundingClientRect().height
     const cs = window.getComputedStyle(el)
     const { vTop, h } = cloneChildGeom(blockOf.get(el), {

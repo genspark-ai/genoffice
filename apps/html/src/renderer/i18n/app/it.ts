@@ -75,6 +75,7 @@ export const it = {
   aiNameFile: 'Assegna un nome con IA…',
   ribbonCollapse: 'Riduci a icona la barra multifunzione',
   ribbonExpand: 'Espandi la barra multifunzione',
+  ribbonCompact: 'Barra multifunzione compatta (solo icone)',
   ribbonGroupInsert: 'Inserisci',
   editText: 'Modifica testo',
   fontSize: 'Dimensione carattere',

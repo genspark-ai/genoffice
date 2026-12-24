@@ -24,7 +24,7 @@ export function PasteSpecialDialog({
   useEffect(() => list.current?.focus(), [])
 
   return (
-    <div className="modal-backdrop" data-keep-edit="" onClick={onClose}>
+    <div className="modal-backdrop" data-keep-edit="">
       <div className="modal" {...dialogProps} onClick={(e) => e.stopPropagation()}>
         <h2 id={titleId}>{t('ribbonPasteSpecialTitle')}</h2>
         <div className="paste-special-as" id={`${titleId}-as`}>

@@ -40,7 +40,7 @@ import { NUMBER_FORMAT_LABEL, numberFormatCategories } from './number-format'
 import { collectPickListValues, filterCriteriaForText } from './pick-from-list'
 import type { UniverRuntime } from './univer-state'
 import { visualPasteDisabled$ } from './visual-arrange-actions'
-import type { Observable } from 'rxjs'
+import { combineLatest, map, Observable, Subject } from 'rxjs'
 
 export const SHELL_COMMAND_ID = 'genoffice.ctx.shell-command'
 export const PASTE_SPECIAL_OPEN_COMMAND_ID = 'sheets.paste-special.open'
@@ -70,6 +70,25 @@ export interface ContextMenuNode {
   readonly params?: Record<string, unknown>
   readonly children?: readonly ContextMenuLeaf[]
   readonly disabled$?: Observable<boolean>
+  readonly hidden$?: Observable<boolean>
+}
+
+let cellPictureProbe: (() => boolean) | null = null
+const cellPictureChange$ = new Subject<void>()
+const cellPictureAbsent$ = new Observable<boolean>((subscriber) => {
+  const emit = (): void => subscriber.next(!cellPictureProbe?.())
+  emit()
+  return cellPictureChange$.subscribe(emit)
+})
+
+/** The app knows which cells hold a picture; null when no workbook can say. */
+export function setCellPictureProbe(probe: (() => boolean) | null): void {
+  cellPictureProbe = probe
+  cellPictureChange$.next()
+}
+
+export function cellPicturesChanged(): void {
+  cellPictureChange$.next()
 }
 
 const shell = (
@@ -115,6 +134,16 @@ export function cellContextMenuLayout(): readonly ContextMenuNode[] {
         1.6,
       ),
       disabled$: visualPasteDisabled$,
+    },
+    {
+      ...shell(
+        'genoffice.ctx.float-cell-picture',
+        'appCtxFloatCellPicture',
+        'visual:float-from-cell',
+        ContextMenuGroup.FORMAT,
+        1.7,
+      ),
+      hidden$: cellPictureAbsent$,
     },
     {
       id: FILTER_MENU_ID,
@@ -371,7 +400,11 @@ function toMenuItem(
   accessor: IAccessor,
   node: ContextMenuNode | ContextMenuLeaf,
 ): IMenuButtonItem | IMenuSelectorItem {
-  const hidden$ = getMenuHiddenObservable(accessor, UniverInstanceType.UNIVER_SHEET)
+  const offSheet$ = getMenuHiddenObservable(accessor, UniverInstanceType.UNIVER_SHEET)
+  const hidden$ =
+    'hidden$' in node && node.hidden$
+      ? combineLatest([offSheet$, node.hidden$]).pipe(map((hidden) => hidden.some(Boolean)))
+      : offSheet$
   if ('children' in node && node.children) {
     return { id: node.id, type: MenuItemType.SUBITEMS, title: localeKey(node.titleKey), hidden$ }
   }
@@ -446,7 +479,11 @@ export function installCellContextMenu(runtime: UniverRuntime): IDisposable {
   const localeSubscription = localeService.currentLocale$.subscribe(() =>
     loadMenuLocale(localeService, getLang()),
   )
+  const selectionSubscription = injector
+    .get(SheetsSelectionsService)
+    .selectionMoveEnd$.subscribe(() => cellPictureChange$.next())
   disposables.push(
+    { dispose: () => selectionSubscription.unsubscribe() },
     { dispose: () => localeSubscription.unsubscribe() },
     { dispose: window.desktopApi.onLanguageChanged((lang) => loadMenuLocale(localeService, lang)) },
   )

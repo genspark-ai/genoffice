@@ -557,6 +557,7 @@ export function combineIntoTransaction(
         ...format,
         pageBreakBefore: format.pageBreakBefore || null,
         bidi: format.bidi || null,
+        bidiOff: format.bidiOff || null,
       },
     })
   const parsedRecord = (raw: unknown): Record<string, unknown> | null => {

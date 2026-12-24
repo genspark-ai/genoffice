@@ -42,6 +42,16 @@ export const tr = {
   nothingDone: 'Hiçbir şey değiştirilmedi. Başka bir şekilde söylemeyi deneyin.',
   unfinished:
     'İşlem tamamlanmadan durdu. Nereye kadar geldiğine bakın, sonra kalan kısmı söyleyin.',
+  confirmPress: '{app} içinde “{label}” düğmesine basılsın mı?',
+  confirmKeys: '{app} içinde {label} tuşuna basılsın mı?',
+  confirmEnter: '{app} içinde Enter tuşuna basılsın mı? Bu, gönderebilir veya onaylayabilir.',
+  confirmPassword: '{app} parola alanına yazılsın mı?',
+  confirmPasswordEnter:
+    '{app} parola alanına yazılıp Enter tuşuna basılsın mı? Bu, oturum açabilir.',
+  confirmDrop: '{app} içinde “{label}” üzerine bırakılsın mı?',
+  confirmDrag: '{app} içinde “{label}” sürüklensin mi?',
+  confirmYes: 'Devam et',
+  confirmNo: 'İptal',
   title: 'Sesle kontrol modelleri',
   asr: 'Konuşma tanıma',
   tts: 'Sesli yanıtlar',

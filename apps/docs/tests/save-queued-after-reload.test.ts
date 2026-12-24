@@ -143,6 +143,14 @@ async function fixture() {
     })
     dirtyRef.current = true
   }
+  /** takes the section break back out: a block the save cannot write again, so its reload rewrites the editor */
+  const removeBreak = () => {
+    editor.state.doc.forEach((node, offset) => {
+      if (node.type.name === 'docProtected')
+        editor.view.dispatch(editor.state.tr.delete(offset, offset + node.nodeSize))
+    })
+    dirtyRef.current = true
+  }
   const type = (text: string) => {
     editor.view.dispatch(editor.state.tr.insertText(text, 1))
     dirtyRef.current = true
@@ -156,7 +164,7 @@ async function fixture() {
     }
   }
   const saved = async () => read(await readFile(path))
-  return { editor, render, insertBreakAfter, type, saved, read, failReloadAt }
+  return { editor, render, insertBreakAfter, removeBreak, type, saved, read, failReloadAt }
 }
 
 const nextTask = () => new Promise((resolve) => setTimeout(resolve, 0))
@@ -227,9 +235,18 @@ describe('a save queued behind a save that reloads the document', () => {
 })
 
 describe('a reload that fails part-way', () => {
+  /** a saved section break, taken out again: the save that follows rewrites the editor */
+  async function breakRemoved() {
+    const made = await fixture()
+    made.insertBreakAfter(1)
+    expect(await save(made.render(), false, true)).toBe(true)
+    await nextTask()
+    made.removeBreak()
+    return made
+  }
+
   it('before the editor was rewritten: the next save works from the document as it was', async () => {
-    const { editor, render, insertBreakAfter, type, saved, failReloadAt } = await fixture()
-    insertBreakAfter(1)
+    const { editor, render, type, saved, failReloadAt } = await breakRemoved()
     const before = editor.state.doc
     failReloadAt(1)
     expect(await save(render(), false, true)).toBe(false)
@@ -237,12 +254,11 @@ describe('a reload that fails part-way', () => {
     type('Typed ')
     await nextTask()
     expect(await save(render(), false, false)).toBe(true)
-    expect(await saved()).toEqual({ sections: 2, texts: ['Typed line 01', ...LINES.slice(1)] })
+    expect(await saved()).toEqual({ sections: 1, texts: ['Typed line 01', ...LINES.slice(1)] })
   })
 
   it('after the editor was rewritten: the next save works from the re-parsed document', async () => {
-    const { editor, render, insertBreakAfter, type, saved, failReloadAt } = await fixture()
-    insertBreakAfter(1)
+    const { editor, render, type, saved, failReloadAt } = await breakRemoved()
     const before = editor.state.doc
     failReloadAt(2)
     expect(await save(render(), false, true)).toBe(false)
@@ -250,7 +266,7 @@ describe('a reload that fails part-way', () => {
     type('Typed ')
     await nextTask()
     expect(await save(render(), false, false)).toBe(true)
-    expect(await saved()).toEqual({ sections: 2, texts: ['Typed line 01', ...LINES.slice(1)] })
+    expect(await saved()).toEqual({ sections: 1, texts: ['Typed line 01', ...LINES.slice(1)] })
   })
 })
 

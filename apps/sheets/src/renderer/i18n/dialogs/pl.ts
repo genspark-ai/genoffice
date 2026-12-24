@@ -131,6 +131,8 @@ export const pl = {
   dlgHfFooterLeft: 'Stopka · Lewa',
   dlgHfFooterCenter: 'Stopka · Środek',
   dlgHfFooterRight: 'Stopka · Prawa',
+  dlgMarginsHeader: 'Nagłówek',
+  dlgMarginsFooter: 'Stopka',
   dlgHfPageNumber: 'Numer strony',
   dlgHfPageCount: 'Liczba stron',
   dlgHfDate: 'Data',

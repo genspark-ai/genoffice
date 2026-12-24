@@ -46,7 +46,7 @@ test('line jumps are set once for the board, a line can keep out of them, and th
     // the AI panel floats over the left of the board in a small window (CI's screen is
     // 640 by 480), where it would take the click meant for a line
     // the button is waited for: asked before it is drawn, the panel would stay open
-    const ai = board.locator('button[aria-label="Genspark AI"]')
+    const ai = board.locator('button[aria-label="Genspark"]')
     await expect(ai).toBeVisible()
     if ((await ai.getAttribute('aria-pressed')) === 'true') {
       await ai.click()

@@ -181,6 +181,7 @@ const EDITS: ReadonlySet<CommandId> = new Set([
   'tools-translate-document',
   'tools-envelopes',
   'tools-labels',
+  'tools-style-organizer',
   'insert-bookmark',
   'insert-caption',
   'insert-cross-reference',

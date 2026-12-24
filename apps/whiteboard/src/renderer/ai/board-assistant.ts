@@ -145,6 +145,7 @@ export const BOARD_SYSTEM_PROMPT = [
   'For an org chart, set "layout" to "tree" with direction "down": one node per person or role, the name and the role on separate lines of "text", and an edge to each node from the one it reports to.',
   'When the user asks for an explanation or a summary only, return an empty groups array and no diagram. Use no HTML or code fences.',
   'To change objects already on the board or place single objects, return "ops", an array applied in order, and say in "answer" what it does. Use the "id" values of the board objects and never invent one; x, y are the top-left corner and y grows downward. New sets of notes and new diagrams still go in "groups" or "diagram". When the objects needed were not provided, return no ops and say so.',
+  '"view", when given, is the part of the board on screen: a place named by the screen (top right corner, middle) lies inside it, and what is moved or placed stays whole inside it unless the request says otherwise.',
   opCatalogText('text, frame, comment or a shape name above'),
 ].join(' ')
 
@@ -169,6 +170,7 @@ export function buildBoardRequest(
   scope: 'selection' | 'board' | 'none',
   prompt: string,
   conversation: readonly { prompt: string; reply: BoardReply }[],
+  view?: { x: number; y: number; width: number; height: number },
 ): { user: string; ids: Map<string, string> } {
   const described =
     scope === 'none' ? [] : describeBoard(board, scope === 'selection' ? { ids: selection } : {})
@@ -192,7 +194,24 @@ export function buildBoardRequest(
   }))
   const payload = {
     request: prompt.slice(0, 2000),
-    ...(scope !== 'none' ? { board: { title: board.title, objects } } : {}),
+    ...(scope !== 'none'
+      ? {
+          board: {
+            title: board.title,
+            ...(view
+              ? {
+                  view: {
+                    x: Math.round(view.x),
+                    y: Math.round(view.y),
+                    width: Math.round(view.width),
+                    height: Math.round(view.height),
+                  },
+                }
+              : {}),
+            objects,
+          },
+        }
+      : {}),
     history,
   }
   let encoded = JSON.stringify(payload)

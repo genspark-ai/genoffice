@@ -11,7 +11,7 @@ import { join, resolve } from 'node:path'
 import { createRequire } from 'node:module'
 import JSZip from 'jszip'
 import type { SlidesApi } from '../apps/slides/src/shared/ipc'
-import { holdEvaluations } from './helpers'
+import { holdEvaluations, revealInGroup } from './helpers'
 
 declare global {
   interface Window {
@@ -127,10 +127,9 @@ async function cellPoint(page: Page, row: number, col: number): Promise<[number,
 async function tableControl(page: Page, group: string, groupLabel: string, control: string) {
   const target = page.locator(`.ribbon-body ${control}`).first()
   const folded = page
-    .locator(`.ribbon-body [data-rbgroup="${group}"] button.rb-big`)
+    .locator(`.ribbon-body [data-ribbon-group="${group}"] button.rb-group-fold`)
     .filter({ hasText: new RegExp(`^${groupLabel}$`) })
-  await expect(target.or(folded).first()).toBeVisible({ timeout: 15_000 })
-  if (!(await target.isVisible())) await folded.click({ timeout: 15_000 })
+  await revealInGroup(target.first(), folded.first())
   return target
 }
 
@@ -170,7 +169,9 @@ test('cells picked in a table are merged, sized and distributed from Table Layou
     await height.fill('1 in')
     await height.press('Enter')
 
-    await page.locator('.ribbon-body button.rb-big', { hasText: /^Select$/ }).click(pick)
+    await page
+      .locator('.ribbon-body button.rb-big:not(.rb-group-fold)', { hasText: /^Select$/ })
+      .click(pick)
     await page.locator('.rb-menu button', { hasText: 'Select Table' }).click(pick)
     const distribute = await tableControl(
       page,
@@ -411,7 +412,6 @@ test('Split Cells divides a plain cell; Text Direction, Align Text and View Grid
       .toBe('vert270')
 
     await page.locator('.ribbon-tab', { hasText: /^Home$/ }).click(pick)
-    await page.locator('.ribbon-body button.rb-big', { hasText: /^Paragraph$/ }).click(pick)
     await page.locator('.ribbon-body button[aria-label="Align Text"]').click(pick)
     await page.locator('.rb-menu button', { hasText: /^Middle$/ }).click(pick)
 

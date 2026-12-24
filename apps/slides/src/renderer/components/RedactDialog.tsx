@@ -28,7 +28,7 @@ export function RedactDialog({ seed, onSubmit, onCancel }: Props) {
   return (
     // data-keep-edit: opening over a live text edit must not commit it — the mark applies to
     // the saved editor selection once the dialog closes
-    <div className="modal-backdrop" data-keep-edit="" onClick={onCancel}>
+    <div className="modal-backdrop" data-keep-edit="">
       <div className="modal" {...dialogProps} onClick={(e) => e.stopPropagation()}>
         <h2 id={titleId}>{t('redactMenuLabel')}</h2>
         <p className="modal-note">{t('redactDialogDesc')}</p>

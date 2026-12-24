@@ -93,7 +93,7 @@ async function open(userDataDir: string, docPath: string): Promise<LaunchedApp> 
 }
 
 const bigButton = (page: Page, label: string) =>
-  page.locator('.rb-big', { has: page.getByText(label, { exact: true }) })
+  page.locator('.rb-big:not(.rb-group-fold)', { has: page.getByText(label, { exact: true }) })
 
 const OFFICE = {
   headOne: 'rgb(237, 125, 49)',

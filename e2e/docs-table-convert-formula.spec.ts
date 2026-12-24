@@ -121,9 +121,12 @@ test('text becomes a table, a formula totals a column and follows its cells, and
       .locator('.ribbon-tab', { hasText: /^Insert$/ })
       .first()
       .click()
-    const objectButton = page.locator('[data-ribbon-body] button:is(.rb-big, .rb-small)', {
-      hasText: 'Object',
-    })
+    const objectButton = page.locator(
+      '[data-ribbon-body] button:is(.rb-big, .rb-small):not(.rb-group-fold)',
+      {
+        hasText: 'Object',
+      },
+    )
     await objectButton.click()
     const objectMenu = page.locator('[data-rb-panel]')
     await expect(objectMenu.getByRole('button', { name: 'Object…' })).toHaveCount(0)
@@ -292,7 +295,9 @@ test('a formula a document arrives with keeps its result until Update Field, and
     // the Insert tab's Table button converts text too, through the same command
     await page.locator('.doc-page p', { hasText: 'one' }).first().click()
     const tableButton = page
-      .locator('[data-ribbon-body] button:is(.rb-big, .rb-small)', { hasText: 'Table' })
+      .locator('[data-ribbon-body] button:is(.rb-big, .rb-small):not(.rb-group-fold)', {
+        hasText: 'Table',
+      })
       .first()
     const convertItem = page.locator('[data-rb-panel] button', {
       hasText: 'Convert Text to Table…',

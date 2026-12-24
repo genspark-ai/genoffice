@@ -1,3 +1,5 @@
+import { RIBBON_GROUP_LABELS } from '@genoffice/ui/ribbon-group-labels'
+import { RibbonGroup } from '@genoffice/ui/ribbon-group'
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { wrapBigCaptions } from './ribbon-caption-wrap'
 import { fitRibbon, styleCardRoom } from './ribbon-fit'
@@ -5,6 +7,7 @@ import { fitTabRow } from './ribbon-tab-fit'
 import type { StyleSetSource } from '../style-set-previews'
 import type { SavedTheme } from '../saved-themes'
 import { ArrangeGroup } from './ribbon-arrange-group'
+import { AiRibbonGroup } from './ribbon-ai-group'
 import type { Lang } from '@genoffice/i18n'
 
 import type {
@@ -165,7 +168,6 @@ import {
 import { ZoteroTab } from './ribbon-zotero-tab'
 import type { CommentsMode } from './comments-mode'
 import {
-  GensparkMark,
   IconAlignCenter,
   IconAlignJustify,
   IconAlignLeft,
@@ -183,40 +185,19 @@ import {
   IconBorderOuter,
   IconBorderRight,
   IconBorderTop,
-  IconBullets,
   IconCaret,
   IconConvert,
   IconColDelete,
   IconColInsertLeft,
   IconColInsertRight,
-  IconMultilevel,
   IconClearFormat,
-  IconPhoneticGuide,
-  IconCharBorder,
-  IconCharShading,
-  IconEncloseChars,
-  IconAsianLayout,
   IconSort,
-  IconAlignDistributed,
-  IconCopy,
-  IconCut,
-  IconFormatPainter,
-  IconGrowFont,
-  IconHighlight,
-  IconIndentDec,
-  IconIndentInc,
   IconCrop,
-  IconDirLtr,
-  IconDirRtl,
-  IconLineSpacing,
   IconMergeCells,
-  IconNumbered,
-  IconPaste,
   IconPasteMerge,
   IconPasteSource,
   IconPasteText,
   IconPicture,
-  IconPilcrow,
   IconRemoveBg,
   IconReplacePicture,
   IconRowDelete,
@@ -226,22 +207,23 @@ import {
   IconBorderPainter,
   IconBorderStyles,
   IconPen,
-  IconChangeCase,
   IconFontColorA,
-  IconShrinkFont,
   IconSplitCells,
-  IconSubscript,
-  IconSuperscript,
   IconTableDelete,
   IconRepeatHeader,
   IconTableProperties,
-  IconReplace,
-  IconSearch,
-  IconStyles,
-  IconStylesPane,
-  IconSelectAll,
   IconComments,
 } from './icons'
+import { FL_STACK, FluentIcon } from './fluent-icon'
+import { WordIcon } from './word-icons'
+/**
+ * Word's ribbon style gallery: body-size text drawn small enough that the whole
+ * "AaBbCcDdEe" fits its card (11pt -> 10px), headings drawn large and cut off
+ * by the card (16pt -> 22px)
+ */
+const WORD_GALLERY_SCALE = (pt: number) =>
+  Math.round(pt <= 12 ? Math.max(9, pt * 0.92) : Math.min(26, pt * 1.4))
+
 interface RibbonProps {
   /** App keyboard shortcuts reuse ribbon closures through here (font-size stepping keeps its coalescing) */
   actionsRef?: React.MutableRefObject<{
@@ -257,7 +239,7 @@ interface RibbonProps {
   mergePreview?: boolean
   /** a Docs window stands outside the tab strip: Merge All Windows has one to bring back */
   windowsDetached?: boolean
-  /** Quick-access area on the tab row's left (save/undo-redo/autosave), matching the WPS/Office QAT */
+  /** Quick-access area on the tab row's left (autosave/save/undo-redo), matching the WPS/Office QAT */
   quickActions?: React.ReactNode
   /** Right side of the tab row (file name, etc.) */
   trailingActions?: React.ReactNode
@@ -389,7 +371,7 @@ const IS_MAC = navigator.platform.toLowerCase().includes('mac')
 /** what slides and fades when the band re-fits to a new window width */
 const RIBBON_MOTION: RibbonMotionSpec = {
   parts: 'button, input, label, .rb-select, .ribbon-sep, .rb-mini-sep',
-  steps: '.rb-col-tight, .rb-col-wide, .rb-big-tight, .rb-group-tight',
+  steps: '.rb-col-tight, .rb-col-wide, [data-fit]',
   captions: '.rb-big > span:not(.rb-big-icon), .rb-small-label',
   skip: '[data-rb-panel]',
 }
@@ -703,8 +685,6 @@ function RibbonInner({
     compact: t('ribbonCompact'),
     expandFull: t('ribbonExpand'),
   })
-  // The one-click AI actions need text to work on; grey them out on an empty document
-  const docEmpty = !hasDoc || fs.docEmpty
   const [tab, setTab] = useState<RibbonTab>('home')
   const [dropdown, setDropdown] = useState<string | null>(null)
   const [graphicFill, setGraphicFill] = useState<string | null>(null)
@@ -797,7 +777,6 @@ function RibbonInner({
   // read-only (Restrict Editing / Read Mode): every edit command is fenced here,
   // button disabled states are only the visual layer on top
   const canEdit = hasDoc && fs.editable
-  const aiEntry = useRibbonCommand('toggle-ai')
   const stylesPane = useRibbonCommand('styles-pane')
   const runCommand = useRunCommand()
   const docMode = docModeOf(readMode, trackChanges)
@@ -1335,6 +1314,8 @@ function RibbonInner({
   const bodyRef = useRef<HTMLDivElement>(null)
   /** how many style cards Home shows in the ribbon itself, as Word does in a wide window */
   const [inlineStyles, setInlineStyles] = useState(0)
+  /** the first card the inline gallery shows; it moves only to keep the current style in the row */
+  const styleRowStart = useRef(0)
   const inlineStylesShown = useRef({ now: 0, before: -1, width: 0 })
   // the room is measured without the cards already shown, so one more render settles it
   const fitBody = (body: HTMLElement) => {
@@ -1415,14 +1396,26 @@ function RibbonInner({
   /** Style cards, shared by the inline gallery and its overflow menu */
   // a document with no styles to show keeps the Styles button
   const styleCards = Math.min(inlineStyles, galleryEntries.length)
-  const renderStyleCards = (inMenu: boolean, limit = Infinity) => {
+  // like Word, the row slides just far enough to show the current style
+  const activeCard = galleryEntries.findIndex((info) => styleKeyOf(info) === activeStyleKey)
+  if (styleCards > 0 && activeCard >= 0) {
+    styleRowStart.current = Math.min(
+      activeCard,
+      Math.max(styleRowStart.current, activeCard - styleCards + 1),
+    )
+  }
+  const styleStart = Math.min(
+    styleRowStart.current,
+    Math.max(0, galleryEntries.length - styleCards),
+  )
+  const renderStyleCards = (inMenu: boolean, limit = Infinity, start = 0) => {
     const apply = (info: StyleInfo) => {
       applyStyle(info)
       if (inMenu) setDropdown(null)
     }
     return (
       <>
-        {galleryEntries.slice(0, limit).map((info) => {
+        {galleryEntries.slice(start, start + limit).map((info) => {
           const isChar = info.type === 'character'
           const key = styleKeyOf(info)
           const label = styleLabel(info, t)
@@ -1435,8 +1428,12 @@ function RibbonInner({
               data-style-id={info.styleId}
               onClick={() => apply(info)}
             >
-              <span className="style-card-preview" style={stylePreviewCss(info, docDefaults)}>
-                {isChar ? 'Aa' : t('ribbonStylePreview')}
+              <span
+                className="style-card-preview"
+                style={stylePreviewCss(info, docDefaults, WORD_GALLERY_SCALE)}
+              >
+                {/* Word's gallery sample, the same in every language */}
+                {isChar ? 'Aa' : 'AaBbCcDdEe'}
               </span>
               <span className="style-card-label">{label}</span>
             </button>
@@ -2206,6 +2203,11 @@ function RibbonInner({
         {trailingActions}
       </div>
 
+      {/* Genspark: a card of its own beside the band on every tab, so it neither scrolls nor
+          gives up its caption when the band runs short of room */}
+      <div className="ribbon-body ribbon-ai-card">
+        <AiRibbonGroup hasDoc={hasDoc} fs={fs} dropdown={dropdown} setDropdown={setDropdown} />
+      </div>
       <div className="ribbon-body" data-ribbon-body="" ref={bodyRef}>
         {tab === 'headerFooter' && hfEditing ? (
           <HeaderFooterTab
@@ -2216,7 +2218,7 @@ function RibbonInner({
           />
         ) : tab === 'shapeFormat' && inShape ? (
           <div className="table-ribbon-body">
-            <div className="ribbon-group">
+            <RibbonGroup ownItems label={t('ribbonGroupShapeStyles')}>
               <div className="ribbon-group-items">
                 {!shapeIsLine && (
                   <div className="rb-split-wrap">
@@ -2230,7 +2232,9 @@ function RibbonInner({
                         <IconShading />
                         <span
                           className="rb-color-bar"
-                          style={{ background: fs.shapeFill ? `#${fs.shapeFill}` : 'transparent' }}
+                          style={{
+                            background: fs.shapeFill ? `#${fs.shapeFill}` : 'transparent',
+                          }}
                         />
                       </span>
                       <span>{t('ribbonShapeFill')}</span>
@@ -2296,10 +2300,10 @@ function RibbonInner({
                 />
               </div>
               <div className="ribbon-group-label">{t('ribbonGroupShapeStyles')}</div>
-            </div>
+            </RibbonGroup>
             {fs.shapeHasText && <div className="ribbon-sep" />}
             {fs.shapeHasText && (
-              <div className="ribbon-group">
+              <RibbonGroup ownItems label={t('ribbonGroupText')}>
                 <div className="ribbon-group-items">
                   <div className="rb-col">
                     <div className="rb-row">
@@ -2374,7 +2378,7 @@ function RibbonInner({
                   />
                 </div>
                 <div className="ribbon-group-label">{t('ribbonGroupText')}</div>
-              </div>
+              </RibbonGroup>
             )}
             <div className="ribbon-sep" />
             <ArrangeGroup
@@ -2397,7 +2401,7 @@ function RibbonInner({
           <div className="table-ribbon-body">
             {fs.graphicSelected && (
               <>
-                <div className="ribbon-group">
+                <RibbonGroup ownItems label={t('ribbonGroupGraphicsStyles')}>
                   <div className="ribbon-group-items">
                     <div className="rb-split-wrap">
                       <button
@@ -2432,12 +2436,12 @@ function RibbonInner({
                     </div>
                   </div>
                   <div className="ribbon-group-label">{t('ribbonGroupGraphicsStyles')}</div>
-                </div>
+                </RibbonGroup>
                 <div className="ribbon-sep" />
               </>
             )}
             {/* ---- Adjust: remove background / crop / replace picture ---- */}
-            <div className="ribbon-group">
+            <RibbonGroup ownItems label={t('ribbonGroupAdjust')}>
               <div className="ribbon-group-items">
                 <button
                   className="rb-big"
@@ -2463,10 +2467,10 @@ function RibbonInner({
                 </button>
               </div>
               <div className="ribbon-group-label">{t('ribbonGroupAdjust')}</div>
-            </div>
+            </RibbonGroup>
             <div className="ribbon-sep" />
             {/* ---- left / centre / right: a picture block's own, its paragraph's for a picture in a line ---- */}
-            <div className="ribbon-group">
+            <RibbonGroup ownItems label={t('ribbonGroupAlignment')}>
               <div className="ribbon-group-items">
                 <div className="table-tool-inset">
                   <div className="table-tool-row">
@@ -2494,7 +2498,7 @@ function RibbonInner({
                 </div>
               </div>
               <div className="ribbon-group-label">{t('ribbonGroupAlignment')}</div>
-            </div>
+            </RibbonGroup>
             <div className="ribbon-sep" />
             <ArrangeGroup
               editor={editor}
@@ -2504,7 +2508,7 @@ function RibbonInner({
             />
             <div className="ribbon-sep" />
             {/* ---- Size: height/width in the measurement unit, aspect lock, reset ---- */}
-            <div className="ribbon-group">
+            <RibbonGroup ownItems label={t('ribbonGroupSize')}>
               <div className="ribbon-group-items">
                 <button
                   className="rb-big"
@@ -2560,7 +2564,7 @@ function RibbonInner({
                 </div>
               </div>
               <div className="ribbon-group-label">{t('ribbonGroupSize')}</div>
-            </div>
+            </RibbonGroup>
           </div>
         ) : tab === 'tableDesign' ? (
           <div className="table-ribbon-body">
@@ -2594,7 +2598,7 @@ function RibbonInner({
               <div className="ribbon-group-label">{t('ribbonTableStyleOptions')}</div>
             </div>
             <div className="ribbon-sep" />
-            <div className="ribbon-group">
+            <RibbonGroup ownItems label={t('ribbonGroupTableStyles')}>
               <div className="ribbon-group-items">
                 <TableStyleGallery
                   styles={styles}
@@ -2638,9 +2642,9 @@ function RibbonInner({
                 </div>
               </div>
               <div className="ribbon-group-label">{t('ribbonGroupTableStyles')}</div>
-            </div>
+            </RibbonGroup>
             <div className="ribbon-sep" />
-            <div className="ribbon-group">
+            <RibbonGroup ownItems label={t('ribbonGroupBorders')}>
               <div className="ribbon-group-items">
                 <div className="rb-split-wrap">
                   <button
@@ -2785,7 +2789,11 @@ function RibbonInner({
                       current={borderColor}
                       noneLabel={t('ribbonAutomatic')}
                       onPick={(hex) => {
-                        pickPen({ style: borderStyle, szEighths: borderSz, color: hex ?? '000000' })
+                        pickPen({
+                          style: borderStyle,
+                          szEighths: borderSz,
+                          color: hex ?? '000000',
+                        })
                         setDropdown(null)
                       }}
                     />
@@ -2853,11 +2861,11 @@ function RibbonInner({
                 </button>
               </div>
               <div className="ribbon-group-label">{t('ribbonGroupBorders')}</div>
-            </div>
+            </RibbonGroup>
           </div>
         ) : tab === 'tableLayout' ? (
           <div className="table-ribbon-body">
-            <div className="ribbon-group">
+            <RibbonGroup ownItems label={t('ribbonTableData')}>
               <div className="ribbon-group-items">
                 <div className="rb-split-wrap">
                   <button
@@ -2903,9 +2911,9 @@ function RibbonInner({
                 </button>
               </div>
               <div className="ribbon-group-label">{t('ribbonTableData')}</div>
-            </div>
+            </RibbonGroup>
             <div className="ribbon-sep" />
-            <div className="ribbon-group">
+            <RibbonGroup ownItems label={t('ribbonGroupRowsCols')}>
               <div className="ribbon-group-items">
                 <div className="rb-split-wrap">
                   <button
@@ -2976,9 +2984,9 @@ function RibbonInner({
                 </button>
               </div>
               <div className="ribbon-group-label">{t('ribbonGroupRowsCols')}</div>
-            </div>
+            </RibbonGroup>
             <div className="ribbon-sep" />
-            <div className="ribbon-group">
+            <RibbonGroup ownItems label={t('ribbonGroupMerge')}>
               <div className="ribbon-group-items">
                 <button
                   className="rb-big"
@@ -3009,9 +3017,9 @@ function RibbonInner({
                 </button>
               </div>
               <div className="ribbon-group-label">{t('ribbonGroupMerge')}</div>
-            </div>
+            </RibbonGroup>
             <div className="ribbon-sep" />
-            <div className="ribbon-group">
+            <RibbonGroup ownItems label={t('ribbonGroupCellSize')}>
               <div className="ribbon-group-items">
                 <div className="rb-split-wrap">
                   <button
@@ -3091,9 +3099,9 @@ function RibbonInner({
                 </div>
               </div>
               <div className="ribbon-group-label">{t('ribbonGroupCellSize')}</div>
-            </div>
+            </RibbonGroup>
             <div className="ribbon-sep" />
-            <div className="ribbon-group">
+            <RibbonGroup ownItems label={t('ribbonGroupAlignment')}>
               <div className="ribbon-group-items">
                 <div className="table-tool-inset">
                   <div
@@ -3165,9 +3173,9 @@ function RibbonInner({
                 </button>
               </div>
               <div className="ribbon-group-label">{t('ribbonGroupAlignment')}</div>
-            </div>
+            </RibbonGroup>
             <div className="ribbon-sep" />
-            <div className="ribbon-group">
+            <RibbonGroup ownItems label={t('ribbonGroupData')}>
               <div className="ribbon-group-items">
                 <RbCommand cmd="sort" look="big">
                   <IconSort size={28} />
@@ -3191,153 +3199,11 @@ function RibbonInner({
                 </RbCommand>
               </div>
               <div className="ribbon-group-label">{t('ribbonGroupData')}</div>
-            </div>
+            </RibbonGroup>
           </div>
         ) : tab === 'home' ? (
           <>
-            {/* ---- Genspark AI (first slot: entry + one-click AI actions) ---- */}
-            <div className="ribbon-group" data-tight="1000">
-              <div className="ribbon-group-items">
-                <button
-                  className={`rb-big ai-entry ${aiEntry.pressed ? 'active' : ''}`}
-                  data-tip={t(aiEntry.control.tip)}
-                  onClick={aiEntry.run}
-                >
-                  <span className="rb-big-icon">
-                    <GensparkMark size={26} />
-                  </span>
-                  <span>Genspark AI</span>
-                </button>
-                <button
-                  className="rb-big ai-entry"
-                  disabled={docEmpty}
-                  data-tip={t('aiSummarizeBtn')}
-                  onClick={() => runCommand('ai-preset', t('aiSummarizePrompt'))}
-                >
-                  <span className="rb-big-icon">
-                    <span className="ai-feature-icon" aria-hidden="true">
-                      <svg
-                        viewBox="0 0 24 24"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="1.5"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                      >
-                        <path
-                          d="M13.88 21H12H6A1.5 1.5 0 0 1 4.5 19.5V4.5A1.5 1.5 0 0 1 6 3H18A1.5 1.5 0 0 1 19.5 4.5V9V12V13"
-                          strokeLinecap="round"
-                        />
-                        <path d="M8.00001 7H16" strokeLinecap="round" />
-                        <path d="M8.00007 10.2032H14.0001" strokeLinecap="round" />
-                        <path d="M8.00007 13.4062H12.0001" strokeLinecap="round" />
-                        <path
-                          d="M17 14L17.2579 14.697C17.5961 15.611 17.7652 16.068 18.0986 16.4014C18.432 16.7348 18.889 16.9039 19.803 17.2421L20.5 17.5L19.803 17.7579C18.889 18.0961 18.432 18.2652 18.0986 18.5986C17.7652 18.932 17.5961 19.389 17.2579 20.303L17 21L16.7421 20.303C16.4039 19.389 16.2348 18.932 15.9014 18.5986C15.568 18.2652 15.111 18.0961 14.197 17.7579L13.5 17.5L14.197 17.2421C15.111 16.9039 15.568 16.7348 15.9014 16.4014C16.2348 16.068 16.4039 15.611 16.7421 14.697L17 14Z"
-                          strokeLinejoin="round"
-                        />
-                      </svg>
-                    </span>
-                  </span>
-                  <span>{t('aiSummarizeBtn')}</span>
-                </button>
-                <button
-                  className="rb-big ai-entry"
-                  disabled={docEmpty}
-                  data-tip={t('aiPolishBtn')}
-                  onClick={() =>
-                    runCommand(
-                      'ai-preset',
-                      t(
-                        editor.state.selection.empty ? 'aiPolishPrompt' : 'aiPolishSelectionPrompt',
-                      ),
-                    )
-                  }
-                >
-                  <span className="rb-big-icon">
-                    <span className="ai-feature-icon" aria-hidden="true">
-                      <svg
-                        viewBox="0 0 24 24"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="1.5"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                      >
-                        <path
-                          d="M5.00012 20.7481L8.80319 20.7482L21.7482 7.80317L17.945 4L5 16.945L5.00012 20.7481Z"
-                          strokeLinejoin="round"
-                        />
-                        <path d="M15.1406 6.80469L18.9438 10.6079" />
-                        <path
-                          d="M8 3L8.22106 3.59745C8.51094 4.38087 8.65589 4.77259 8.94166 5.05833C9.22743 5.34409 9.61914 5.48903 10.4026 5.77893L11 6L10.4026 6.22107C9.61914 6.51097 9.22743 6.65592 8.94166 6.94167C8.65589 7.22741 8.51094 7.61913 8.22106 8.40255L8 9L7.77894 8.40255C7.48906 7.61913 7.34411 7.22741 7.05834 6.94167C6.77257 6.65592 6.38086 6.51097 5.59743 6.22107L5 6L5.59743 5.77893C6.38086 5.48903 6.77257 5.34409 7.05834 5.05833C7.34411 4.77259 7.48906 4.38087 7.77894 3.59745L8 3Z"
-                          strokeLinejoin="round"
-                        />
-                      </svg>
-                    </span>
-                  </span>
-                  <span>{t('aiPolishBtn')}</span>
-                </button>
-                <button
-                  className="rb-big ai-entry"
-                  disabled={docEmpty}
-                  data-tip={t('aiTidyBtn')}
-                  onClick={() => runCommand('ai-preset', t('aiTidyPrompt'))}
-                >
-                  <span className="rb-big-icon">
-                    <span className="ai-feature-icon" aria-hidden="true">
-                      <svg
-                        viewBox="0 0 24 24"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="1.5"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                      >
-                        <path d="M4 5H20" strokeLinecap="round" />
-                        <path d="M4 9H16" strokeLinecap="round" />
-                        <path d="M4 13H11" strokeLinecap="round" />
-                        <path d="M4 17H10" strokeLinecap="round" />
-                        <path
-                          d="M17 14L17.2579 14.697C17.5961 15.611 17.7652 16.068 18.0986 16.4014C18.432 16.7348 18.889 16.9039 19.803 17.2421L20.5 17.5L19.803 17.7579C18.889 18.0961 18.432 18.2652 18.0986 18.5986C17.7652 18.932 17.5961 19.389 17.2579 20.303L17 21L16.7421 20.303C16.4039 19.389 16.2348 18.932 15.9014 18.5986C15.568 18.2652 15.111 18.0961 14.197 17.7579L13.5 17.5L14.197 17.2421C15.111 16.9039 15.568 16.7348 15.9014 16.4014C16.2348 16.068 16.4039 15.611 16.7421 14.697L17 14Z"
-                          strokeLinejoin="round"
-                        />
-                      </svg>
-                    </span>
-                  </span>
-                  <span>{t('aiTidyBtn')}</span>
-                </button>
-                <button
-                  className="rb-big ai-entry"
-                  disabled={docEmpty}
-                  data-tip={t('aiMindMapBtn')}
-                  onClick={() => runCommand('ai-preset', t('aiMindMapPrompt'))}
-                >
-                  <span className="rb-big-icon">
-                    <span className="ai-feature-icon" aria-hidden="true">
-                      <svg
-                        viewBox="0 0 24 24"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="1.5"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                      >
-                        <rect x="2.5" y="9.5" width="6" height="5" rx="1.5" />
-                        <rect x="15.5" y="4" width="6" height="5" rx="1.5" />
-                        <rect x="15.5" y="15" width="6" height="5" rx="1.5" />
-                        <path d="M8.5 12h3.5M12 12V6.5h3.5M12 12v5.5h3.5" />
-                      </svg>
-                    </span>
-                  </span>
-                  <span>{t('aiMindMapBtn')}</span>
-                </button>
-              </div>
-              <div className="ribbon-group-label">Genspark AI</div>
-            </div>
-
-            <div className="ribbon-sep" />
-
-            <div className="ribbon-group" data-tight="1000">
+            <RibbonGroup ownItems label={t('ribbonConvert')}>
               <div className="ribbon-group-items">
                 <div className="rb-split-wrap">
                   <button
@@ -3348,7 +3214,7 @@ function RibbonInner({
                     onClick={() => setDropdown((v) => (v === 'convert' ? null : 'convert'))}
                   >
                     <span className="rb-big-icon">
-                      <IconConvert size={22} />
+                      <WordIcon name="convert" />
                       <IconCaret />
                     </span>
                     <span>{t('ribbonConvert')}</span>
@@ -3361,12 +3227,12 @@ function RibbonInner({
                 </div>
               </div>
               <div className="ribbon-group-label">{t('ribbonConvert')}</div>
-            </div>
+            </RibbonGroup>
 
             <div className="ribbon-sep" />
 
             {/* ---- Clipboard ---- */}
-            <div className="ribbon-group" data-tight="1001">
+            <RibbonGroup ownItems label={t('ribbonGroupClipboard')}>
               <div className="ribbon-group-items">
                 <div className="rb-split-wrap rb-big-split">
                   <button
@@ -3376,7 +3242,7 @@ function RibbonInner({
                     onClick={() => pasteAs()}
                   >
                     <span className="rb-big-icon">
-                      <IconPaste size={28} />
+                      <WordIcon name="paste" />
                     </span>
                     <span>{t('ribbonPaste')}</span>
                   </button>
@@ -3436,7 +3302,7 @@ function RibbonInner({
                     aria-label={t('ribbonCutTip')}
                     onClick={() => clipboard('cut')}
                   >
-                    <IconCut />
+                    <FluentIcon name="cut" size={FL_STACK} />
                   </button>
                   <button
                     className="rb-small"
@@ -3445,7 +3311,7 @@ function RibbonInner({
                     aria-label={t('ribbonCopyTip')}
                     onClick={() => clipboard('copy')}
                   >
-                    <IconCopy />
+                    <FluentIcon name="copy" size={FL_STACK} />
                   </button>
                   <button
                     className={`rb-small ${painter ? 'active' : ''}`}
@@ -3456,17 +3322,17 @@ function RibbonInner({
                     onClick={onPainterClick}
                     onDoubleClick={onPainterDoubleClick}
                   >
-                    <IconFormatPainter />
+                    <WordIcon name="formatPainter" />
                   </button>
                 </div>
               </div>
               <div className="ribbon-group-label">{t('ribbonGroupClipboard')}</div>
-            </div>
+            </RibbonGroup>
 
             <div className="ribbon-sep" />
 
             {/* ---- Font ---- */}
-            <div className="ribbon-group">
+            <RibbonGroup ownItems label={RIBBON_GROUP_LABELS[lang].font}>
               <div className="ribbon-group-items rb-font-group">
                 <div className="rb-row">
                   {/* Editable combobox (free-typed input + full preset dropdown): real
@@ -3606,10 +3472,10 @@ function RibbonInner({
                     )}
                   </div>
                   <RbCommand cmd="font-grow">
-                    <IconGrowFont />
+                    <WordIcon name="growFont" />
                   </RbCommand>
                   <RbCommand cmd="font-shrink">
-                    <IconShrinkFont />
+                    <WordIcon name="shrinkFont" />
                   </RbCommand>
                   <span className="rb-mini-sep" />
                   <div className="rb-split-wrap">
@@ -3619,7 +3485,7 @@ function RibbonInner({
                       data-tip={t('ribbonChangeCase')}
                       onClick={() => setDropdown((v) => (v === 'case' ? null : 'case'))}
                     >
-                      <IconChangeCase />
+                      <WordIcon name="changeCase" />
                       <span className="rb-caret-inline">
                         <IconCaret />
                       </span>
@@ -3648,41 +3514,65 @@ function RibbonInner({
                       </div>
                     )}
                   </div>
+                  <span className="rb-mini-sep" />
                   <RbCommand cmd="clear-formatting">
-                    <IconClearFormat />
+                    <WordIcon name="clearFormat" />
                   </RbCommand>
                   <RbCommand cmd="format-phonetic-guide">
-                    <IconPhoneticGuide />
+                    <WordIcon name="phoneticGuide" />
                   </RbCommand>
                   <RbCommand cmd="character-border">
-                    <IconCharBorder />
+                    <WordIcon name="charBorder" />
                   </RbCommand>
                 </div>
                 <div className="rb-row">
                   <RbCommand cmd="bold">
-                    <b>B</b>
+                    <WordIcon name="bold" small />
                   </RbCommand>
                   <RbCommand cmd="italic">
-                    <i>I</i>
+                    <WordIcon name="italic" small />
                   </RbCommand>
-                  <RbCommand cmd="underline">
-                    <u>U</u>
-                  </RbCommand>
+                  <div className="rb-split-wrap">
+                    <RbCommand cmd="underline">
+                      <WordIcon name="underline" small />
+                    </RbCommand>
+                    <button
+                      className={`rb-caret${dropdown === 'underline' ? ' active' : ''}`}
+                      disabled={!canEdit}
+                      aria-label={t('appUnderline')}
+                      onClick={() => setDropdown((v) => (v === 'underline' ? null : 'underline'))}
+                    >
+                      <IconCaret />
+                    </button>
+                    {dropdown === 'underline' && (
+                      <div data-rb-panel="" className="spacing-menu">
+                        <RbMenuCommand cmd="underline" onRun={() => setDropdown(null)}>
+                          {t('appUnderline')}
+                        </RbMenuCommand>
+                        <RbMenuCommand cmd="double-underline" onRun={() => setDropdown(null)}>
+                          {t('ribbonTcMarkDoubleUnderline')}
+                        </RbMenuCommand>
+                        <RbMenuCommand cmd="word-underline" onRun={() => setDropdown(null)}>
+                          {t('appScWordUnderline')}
+                        </RbMenuCommand>
+                      </div>
+                    )}
+                  </div>
                   <RbCommand cmd="strikethrough">
-                    <s>ab</s>
+                    <WordIcon name="strike" small />
                   </RbCommand>
                   <RbCommand cmd="subscript">
-                    <IconSubscript />
+                    <WordIcon name="subscript" small />
                   </RbCommand>
                   <RbCommand cmd="superscript">
-                    <IconSuperscript />
+                    <WordIcon name="superscript" small />
                   </RbCommand>
+                  <span className="rb-mini-sep" />
                   <RbTextEffects
                     open={dropdown === 'textFx'}
                     onToggle={() => setDropdown((v) => (v === 'textFx' ? null : 'textFx'))}
                     onClose={() => setDropdown(null)}
                   />
-                  <span className="rb-mini-sep" />
                   {/* highlight: main button applies pen color, caret opens palette */}
                   <div className="rb-split-wrap">
                     <button
@@ -3694,13 +3584,7 @@ function RibbonInner({
                         pick('highlight', fs.highlight === penHighlight ? NONE : penHighlight)
                       }
                     >
-                      <span className="rb-color-glyph rb-color-glyph-svg">
-                        <IconHighlight />
-                        <span
-                          className="rb-color-bar"
-                          style={{ background: HIGHLIGHT_CSS[penHighlight] }}
-                        />
-                      </span>
+                      <WordIcon name="highlight" accent={HIGHLIGHT_CSS[penHighlight]} />
                     </button>
                     <button
                       className={`rb-caret rb-color-caret${dropdown === 'highlight' ? ' active' : ''}`}
@@ -3749,13 +3633,7 @@ function RibbonInner({
                       data-tip={t('ribbonFontColor')}
                       onClick={() => pick('font-color', penColor ?? NONE)}
                     >
-                      <span className="rb-color-glyph rb-color-glyph-svg">
-                        <IconFontColorA />
-                        <span
-                          className="rb-color-bar"
-                          style={{ background: `#${penColor ?? '000000'}` }}
-                        />
-                      </span>
+                      <WordIcon name="fontColor" accent={`#${penColor ?? '000000'}`} />
                     </button>
                     <button
                       className={`rb-caret rb-color-caret${dropdown === 'color' ? ' active' : ''}`}
@@ -3776,24 +3654,24 @@ function RibbonInner({
                     )}
                   </div>
                   <RbCommand cmd="character-shading">
-                    <IconCharShading />
+                    <WordIcon name="charShading" />
                   </RbCommand>
                   <RbCommand cmd="format-enclose-characters">
-                    <IconEncloseChars />
+                    <WordIcon name="encloseChars" />
                   </RbCommand>
                 </div>
               </div>
-            </div>
+            </RibbonGroup>
 
             <div className="ribbon-sep" />
 
             {/* ---- Paragraph ---- */}
-            <div className="ribbon-group">
+            <RibbonGroup ownItems label={t('ribbonGroupParagraph')}>
               <div className="ribbon-group-items rb-font-group">
                 <div className="rb-row">
                   <div className="rb-split-wrap">
                     <RbCommand cmd="bullets">
-                      <IconBullets />
+                      <WordIcon name="bullets" />
                     </RbCommand>
                     <button
                       className={`rb-caret${dropdown === 'bulletLib' ? ' active' : ''}`}
@@ -3846,7 +3724,7 @@ function RibbonInner({
                   </div>
                   <div className="rb-split-wrap">
                     <RbCommand cmd="numbering">
-                      <IconNumbered />
+                      <WordIcon name="numbering" />
                     </RbCommand>
                     <button
                       className={`rb-caret${dropdown === 'numberLib' ? ' active' : ''}`}
@@ -3912,7 +3790,10 @@ function RibbonInner({
                       aria-label={t('ribbonMultilevelTip')}
                       onClick={() => setDropdown((v) => (v === 'multiLib' ? null : 'multiLib'))}
                     >
-                      <IconMultilevel />
+                      <WordIcon name="multilevel" />
+                      <span className="rb-caret-inline">
+                        <IconCaret />
+                      </span>
                     </button>
                     {dropdown === 'multiLib' && (
                       <div data-rb-panel="" className="layout-menu list-gallery list-gallery-multi">
@@ -3950,11 +3831,12 @@ function RibbonInner({
                   </div>
                   <span className="rb-mini-sep" />
                   <RbCommand cmd="indent-decrease">
-                    <IconIndentDec />
+                    <WordIcon name="indentDec" />
                   </RbCommand>
                   <RbCommand cmd="indent-increase">
-                    <IconIndentInc />
+                    <WordIcon name="indentInc" />
                   </RbCommand>
+                  <span className="rb-mini-sep" />
                   <div className="rb-split-wrap">
                     <button
                       className="rb-icon"
@@ -3963,7 +3845,10 @@ function RibbonInner({
                       aria-label={t('ribbonAsianLayout')}
                       onClick={() => setDropdown(dropdown === 'asianlayout' ? null : 'asianlayout')}
                     >
-                      <IconAsianLayout />
+                      <WordIcon name="asianLayout" />
+                      <span className="rb-caret-inline">
+                        <IconCaret />
+                      </span>
                     </button>
                     {dropdown === 'asianlayout' && (
                       <div data-rb-panel="" className="layout-menu">
@@ -3976,37 +3861,37 @@ function RibbonInner({
                     )}
                   </div>
                   <RbCommand cmd="sort">
-                    <IconSort />
+                    <WordIcon name="sort" />
                   </RbCommand>
                   <span className="rb-mini-sep" />
                   <RbCommand cmd="show-marks">
-                    <IconPilcrow />
+                    <WordIcon name="showMarks" />
                   </RbCommand>
                 </div>
                 <div className="rb-row">
                   <RbCommand cmd="align-left">
-                    <IconAlignLeft />
+                    <WordIcon name="alignLeft" />
                   </RbCommand>
                   <RbCommand cmd="align-center">
-                    <IconAlignCenter />
+                    <WordIcon name="alignCenter" />
                   </RbCommand>
                   <RbCommand cmd="align-right">
-                    <IconAlignRight />
+                    <WordIcon name="alignRight" />
                   </RbCommand>
                   <RbCommand cmd="align-justify">
-                    <IconAlignJustify />
+                    <WordIcon name="alignJustify" />
                   </RbCommand>
                   <RbCommand cmd="align-distributed">
-                    <IconAlignDistributed />
+                    <WordIcon name="alignDistributed" />
                   </RbCommand>
                   {showDirection && (
                     <>
                       <span className="rb-mini-sep" />
                       <RbCommand cmd="direction-ltr">
-                        <IconDirLtr />
+                        <FluentIcon name="dirLtr" />
                       </RbCommand>
                       <RbCommand cmd="direction-rtl">
-                        <IconDirRtl />
+                        <FluentIcon name="dirRtl" />
                       </RbCommand>
                     </>
                   )}
@@ -4019,7 +3904,7 @@ function RibbonInner({
                       aria-label={t('ribbonLineSpacing')}
                       onClick={() => setDropdown((v) => (v === 'spacing' ? null : 'spacing'))}
                     >
-                      <IconLineSpacing />
+                      <WordIcon name="lineSpacing" />
                       <span className="rb-caret-inline">
                         <IconCaret />
                       </span>
@@ -4050,6 +3935,7 @@ function RibbonInner({
                       </div>
                     )}
                   </div>
+                  <span className="rb-mini-sep" />
                   <div className="rb-split-wrap">
                     <button
                       className={`rb-icon ${fs.shadingFill ? 'active' : ''}`}
@@ -4058,7 +3944,10 @@ function RibbonInner({
                       aria-label={t('ribbonParagraphShading')}
                       onClick={() => setDropdown((v) => (v === 'shading' ? null : 'shading'))}
                     >
-                      <IconShading />
+                      <WordIcon
+                        name="shading"
+                        accent={fs.shadingFill ? `#${fs.shadingFill}` : undefined}
+                      />
                       <span className="rb-caret-inline">
                         <IconCaret />
                       </span>
@@ -4079,7 +3968,7 @@ function RibbonInner({
                       aria-label={t('ribbonParagraphBorders')}
                       onClick={() => setDropdown((v) => (v === 'borders' ? null : 'borders'))}
                     >
-                      <IconBorderAll />
+                      <WordIcon name="borders" />
                       <span className="rb-caret-inline">
                         <IconCaret />
                       </span>
@@ -4113,39 +4002,56 @@ function RibbonInner({
                 </div>
               </div>
               <div className="ribbon-group-label">{t('ribbonGroupParagraph')}</div>
-            </div>
+            </RibbonGroup>
 
             <div className="ribbon-sep" />
 
             {/* ---- Styles ---- */}
-            <div className="ribbon-group ribbon-group-styles" data-tight="1001">
+            <RibbonGroup ownItems label={t('ribbonGroupStyles')} className="ribbon-group-styles">
               <div className="ribbon-group-items rb-split-wrap style-gallery-wrap">
-                {styleCards > 0 && (
-                  <div className="style-gallery-inline">{renderStyleCards(false, styleCards)}</div>
-                )}
-                <button
-                  className={`${styleCards > 0 ? 'rb-styles-more' : 'rb-big'} rb-styles-gallery${dropdown === 'styleGallery' ? ' active' : ''}`}
-                  disabled={!canEdit}
-                  aria-haspopup="menu"
-                  aria-expanded={dropdown === 'styleGallery'}
-                  aria-label={t('ribbonGroupStyles')}
-                  data-tip={t('ribbonStylesTip')}
-                  onClick={() => setDropdown((v) => (v === 'styleGallery' ? null : 'styleGallery'))}
-                >
-                  {styleCards > 0 ? (
-                    <IconCaret />
-                  ) : (
-                    <>
-                      <span className="rb-big-icon rb-styles-gallery-icon">
-                        <IconStyles size={22} />
-                        <span className="rb-caret-inline">
-                          <IconCaret />
-                        </span>
+                {styleCards > 0 ? (
+                  /* Word: one framed row of cards, the full gallery's ⌄ at its end */
+                  <div className="style-gallery-inline">
+                    <div className="style-gallery-frame">
+                      <div className="style-gallery-cards">
+                        {renderStyleCards(false, styleCards, styleStart)}
+                      </div>
+                      <button
+                        className={`rb-styles-more rb-styles-gallery${dropdown === 'styleGallery' ? ' active' : ''}`}
+                        disabled={!canEdit}
+                        aria-haspopup="menu"
+                        aria-expanded={dropdown === 'styleGallery'}
+                        aria-label={t('ribbonGroupStyles')}
+                        data-tip={t('ribbonStylesTip')}
+                        onClick={() =>
+                          setDropdown((v) => (v === 'styleGallery' ? null : 'styleGallery'))
+                        }
+                      >
+                        <IconCaret />
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <button
+                    className={`rb-big rb-styles-gallery${dropdown === 'styleGallery' ? ' active' : ''}`}
+                    disabled={!canEdit}
+                    aria-haspopup="menu"
+                    aria-expanded={dropdown === 'styleGallery'}
+                    aria-label={t('ribbonGroupStyles')}
+                    data-tip={t('ribbonStylesTip')}
+                    onClick={() =>
+                      setDropdown((v) => (v === 'styleGallery' ? null : 'styleGallery'))
+                    }
+                  >
+                    <span className="rb-big-icon rb-styles-gallery-icon">
+                      <WordIcon name="styles" />
+                      <span className="rb-caret-inline">
+                        <IconCaret />
                       </span>
-                      <span>{t('ribbonGroupStyles')}</span>
-                    </>
-                  )}
-                </button>
+                    </span>
+                    <span>{t('ribbonGroupStyles')}</span>
+                  </button>
+                )}
                 {dropdown === 'styleGallery' && (
                   <div data-rb-panel="" className="style-gallery-menu">
                     <div className="style-gallery-grid">{renderStyleCards(true)}</div>
@@ -4166,25 +4072,25 @@ function RibbonInner({
                   onClick={stylesPane.run}
                 >
                   <span className="rb-big-icon">
-                    <IconStylesPane />
+                    <WordIcon name="stylesPane" />
                   </span>
                   <span>{t('ribbonStylesPane')}</span>
                 </button>
               </div>
               <div className="ribbon-group-label">{t('ribbonGroupStyles')}</div>
-            </div>
+            </RibbonGroup>
 
             {/* Editing group is Word for Windows only; Word for Mac keeps Find in the search field */}
             {!IS_MAC && (
               <>
                 <div className="ribbon-sep" />
-                <div className="ribbon-group">
+                <RibbonGroup ownItems label={t('ribbonGroupEditing')}>
                   <div className="ribbon-group-items rb-col rb-editing">
                     <RbCommand cmd="find" look="small">
-                      <IconSearch />
+                      <FluentIcon name="search" size={FL_STACK} />
                     </RbCommand>
                     <RbCommand cmd="replace" look="small">
-                      <IconReplace />
+                      <FluentIcon name="replace" size={FL_STACK} />
                     </RbCommand>
                     <button
                       className="rb-small"
@@ -4192,12 +4098,12 @@ function RibbonInner({
                       data-tip={t('ribbonSelectAllTip')}
                       onClick={() => ed.chain().focus().selectAll().run()}
                     >
-                      <IconSelectAll />
+                      <FluentIcon name="selectAll" size={FL_STACK} />
                       <span className="rb-small-label">{t('ribbonSelectAll')}</span>
                     </button>
                   </div>
                   <div className="ribbon-group-label">{t('ribbonGroupEditing')}</div>
-                </div>
+                </RibbonGroup>
               </>
             )}
           </>

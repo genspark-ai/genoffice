@@ -26,7 +26,7 @@ import { didYouMean } from '../suggest'
 
 export { blankBoard, type Board }
 
-/** Same parse and size cap the app applies when it opens a .whiteboard file. */
+/** Same parse and size cap the app applies when it opens a .board file. */
 export function openBoard(bytes: Uint8Array, path: string): Board {
   if (bytes.length > MAX_BOARD_BYTES) {
     throw new CliError(

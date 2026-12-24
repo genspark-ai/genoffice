@@ -194,7 +194,6 @@ export const zhTW = {
   aiCmdImages: '已更新 {count} 張圖片',
   aiCmdToc: '已插入目錄({count} 個項目)',
   aiCmdSkipped: '(略過 {count} 個受保護區塊)',
-  aiStarterMindMap: '為這份文件產生心智圖',
   aiMindMapBtn: 'AI 心智圖',
   aiMindMapPrompt: '為這份文件產生心智圖,依文件的章節結構組織主要主題與關鍵概念',
   aiSumMindMap: '產生心智圖',

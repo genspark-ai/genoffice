@@ -1338,6 +1338,7 @@ function sameStyle(a: Run, b: Run): boolean {
     a.sizeHalfPoints === b.sizeHalfPoints &&
     a.font === b.font &&
     a.fontAscii === b.fontAscii &&
+    a.metricFace === b.metricFace &&
     a.csFont === b.csFont &&
     a.highlight === b.highlight &&
     a.vertAlign === b.vertAlign &&

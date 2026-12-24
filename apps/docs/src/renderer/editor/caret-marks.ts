@@ -75,6 +75,7 @@ export const PARA_FORMAT_ATTRS = [
   'mirrorIndents',
   'adjustRightInd',
   'bidi',
+  'bidiOff',
   'autoSpace',
   'wordWrap',
   'overflowPunct',

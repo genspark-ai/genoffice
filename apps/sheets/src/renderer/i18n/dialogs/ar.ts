@@ -129,6 +129,8 @@ export const ar = {
   dlgHfFooterLeft: 'التذييل · يسار',
   dlgHfFooterCenter: 'التذييل · وسط',
   dlgHfFooterRight: 'التذييل · يمين',
+  dlgMarginsHeader: 'الرأس',
+  dlgMarginsFooter: 'التذييل',
   dlgHfPageNumber: 'رقم الصفحة',
   dlgHfPageCount: 'عدد الصفحات',
   dlgHfDate: 'التاريخ',

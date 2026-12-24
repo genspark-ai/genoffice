@@ -11,7 +11,7 @@ import { join, resolve } from 'node:path'
 import { createRequire } from 'node:module'
 import JSZip from 'jszip'
 import type { SlidesApi } from '../apps/slides/src/shared/ipc'
-import { holdEvaluations } from './helpers'
+import { holdEvaluations, revealInGroup } from './helpers'
 
 declare global {
   interface Window {
@@ -202,10 +202,9 @@ async function pickShapeFill(page: Page, swatch: number): Promise<void> {
   if (!(await home.getAttribute('class'))?.split(' ').includes('active')) await home.click(pick)
   const control = page.locator('.ribbon-body button[aria-label="Shape Fill"]').first()
   const folded = page
-    .locator('.ribbon-body [data-rbgroup="drawing"] button.rb-big')
+    .locator('.ribbon-body [data-ribbon-group="drawing"] button.rb-group-fold')
     .filter({ hasText: 'Drawing' })
-  await expect(control.or(folded).first()).toBeVisible(pick)
-  if (!(await control.isVisible())) await folded.click(pick)
+  await revealInGroup(control.first(), folded.first())
   await expect(control).toBeEnabled(pick)
   await control.click(pick)
   await page.locator('.gcp-standard-row .gcp-swatch').nth(swatch).click(pick)

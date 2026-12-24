@@ -64,7 +64,9 @@ async function withSources(docx: Buffer): Promise<Buffer> {
 const tab = (page: Page, name: string) =>
   page.locator('.ribbon-tab', { hasText: new RegExp(`^${name}$`) }).click()
 const big = (page: Page, name: string | RegExp) =>
-  page.locator('[data-ribbon-body] button:is(.rb-big, .rb-small)', { hasText: name })
+  page.locator('[data-ribbon-body] button:is(.rb-big, .rb-small):not(.rb-group-fold)', {
+    hasText: name,
+  })
 const menuItem = (page: Page, name: string | RegExp) =>
   page.locator('[data-rb-panel] button', { hasText: name })
 /** the page numbers the page draws in bold */

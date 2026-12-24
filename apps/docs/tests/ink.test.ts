@@ -154,12 +154,12 @@ describe('pmDocToSavePlan saveBlockIndexByDocx', () => {
       content: [
         pmPara(null, 'inserted'), // new paragraph at the top shifts everything
         pmPara(0, 'a'), // unchanged -> original
-        pmPara(1, 'b CHANGED'), // edited -> generated, anchor consumed
+        pmPara(1, 'b CHANGED'), // edited -> its own xml with the new text, anchor consumed
       ],
     }
     const plan = pmDocToSavePlan(doc, originals)
     expect(plan.saveBlocks[1]).toEqual({ kind: 'original', docxIndex: 0 })
-    expect(plan.saveBlocks[2].kind).toBe('generated')
+    expect(plan.saveBlocks[2].kind).toBe('xml')
     expect(plan.saveBlockIndexByDocx.get(0)).toBe(1)
     expect(plan.saveBlockIndexByDocx.get(1)).toBe(2)
   })

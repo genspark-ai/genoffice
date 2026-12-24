@@ -1,4 +1,6 @@
 import { useState } from 'react'
+import { IconClose } from '@genoffice/ui/chrome-icons'
+import { FluentIcon } from './ribbon/fluent-icon'
 import type { ReactElement } from 'react'
 
 export interface OutlineNode {
@@ -126,7 +128,7 @@ function PendingItem({
                   data-tip={labels.rename}
                   onClick={() => setEditing(true)}
                 >
-                  ✎
+                  <FluentIcon name="edit" size={16} />
                 </button>
                 <button
                   type="button"
@@ -135,7 +137,7 @@ function PendingItem({
                   data-tip={labels.delete}
                   onClick={() => onDelete(path)}
                 >
-                  ✕
+                  <IconClose size={16} />
                 </button>
               </span>
             )}

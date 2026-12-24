@@ -591,8 +591,12 @@ export interface DesktopApi {
   spellReplace(word: string): Promise<void>
   /** the built-in checker's verdict on one word, in the languages being checked */
   spellIsMisspelled(word: string): boolean
+  /** only where a lookup leaves the page (Windows): the verdicts on many words in one go */
+  spellAreMisspelled?(words: string[]): boolean[]
   spellSuggestions(word: string): string[]
   spellLanguages(): Promise<SpellLanguages>
+  /** a dictionary finished loading: words looked up before it are to be looked up again */
+  onSpellDictionaryReady?(handler: () => void): () => void
   spellSetLanguages(langs: string[]): Promise<SpellLanguages>
   /** writes template bytes to a .dotx the user picks; the open document is not affected */
   saveTemplate(

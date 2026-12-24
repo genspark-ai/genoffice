@@ -51,7 +51,7 @@ export function ReplaceFontsDialog({
   }
 
   return (
-    <div className="modal-backdrop" onClick={onClose}>
+    <div className="modal-backdrop">
       <div className="modal" {...dialogProps} onClick={(e) => e.stopPropagation()}>
         <h2 id={titleId}>{t('ribbonReplaceFontTitle')}</h2>
         <label>

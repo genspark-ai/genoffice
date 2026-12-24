@@ -208,6 +208,47 @@ export function measureNatural<T>(el: HTMLElement, fn: () => T): T {
   }
 }
 
+type LateRewrap = (node: ProseMirrorNode, pos: number, doc: ProseMirrorNode) => boolean
+const lateRewraps: LateRewrap[] = []
+
+/**
+ * A pass that waits for a streamed tail to settle, or runs a frame behind the
+ * document, and moves a paragraph's line breaks inside the box it already has
+ * (tab stops, hyphenation rules, fit text) names the paragraphs it does that
+ * to: what the shrink loops measured for them while the tail streamed is stale.
+ */
+export function noteLateRewrap(test: LateRewrap): void {
+  lateRewraps.push(test)
+}
+
+/**
+ * What a measuring plugin view keeps when it is re-created in place:
+ * registering a plugin re-creates every plugin view, and no layout input can
+ * change in between, so the paragraphs measured stay measured. A view that is
+ * destroyed and not re-created in the same task takes its memory with it.
+ */
+export class ViewMemories<M extends object> {
+  private kept = new WeakMap<EditorView, { memory: M; owner: object | null }>()
+
+  constructor(private create: () => M) {}
+
+  claim(view: EditorView, owner: object): M {
+    let slot = this.kept.get(view)
+    if (!slot) this.kept.set(view, (slot = { memory: this.create(), owner }))
+    slot.owner = owner
+    return slot.memory
+  }
+
+  release(view: EditorView, owner: object): void {
+    const slot = this.kept.get(view)
+    if (slot?.owner !== owner) return
+    slot.owner = null
+    queueMicrotask(() => {
+      if (slot.owner === null && this.kept.get(view) === slot) this.kept.delete(view)
+    })
+  }
+}
+
 interface ViewDescLike {
   node?: ProseMirrorNode | null
   dom?: Node
@@ -311,6 +352,26 @@ export class SettledParagraphCache<T> {
 
   forget(node: ProseMirrorNode): void {
     this.results.delete(node)
+  }
+
+  /** a paragraph whose box moved since counts its rounds from the start, as one never measured does */
+  restartRounds(): void {
+    for (const entry of this.results.values()) entry.rounds = 0
+  }
+
+  /** the tail has settled: the paragraphs a late pass re-wraps in place are measured again */
+  forgetLateRewrapped(doc: ProseMirrorNode): ProseMirrorNode[] {
+    const nodes: ProseMirrorNode[] = []
+    if (lateRewraps.length === 0 || this.results.size === 0) return nodes
+    doc.descendants((node, pos) => {
+      if (!node.isTextblock) return true
+      if (this.results.has(node) && lateRewraps.some((test) => test(node, pos, doc))) {
+        this.results.delete(node)
+        nodes.push(node)
+      }
+      return false
+    })
+    return nodes
   }
 
   /** the paragraphs in these top-level blocks wrap at another width: measured again, the rest keep their results */

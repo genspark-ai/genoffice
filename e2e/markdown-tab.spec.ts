@@ -181,9 +181,9 @@ test.describe('markdown editor', () => {
       const editorPage = await waitForPageWithUrl(app, '://markdown/')
       await expect(editorPage.locator('.doc-editor h1')).toHaveText('Topic')
 
-      const summarizeBtn = editorPage.locator('.rb-big.ai-entry', {
-        hasText: /AI Summarize/,
-      })
+      // the presets sit in the Genspark AI split's ⌄ menu, as on the Docs ribbon
+      await editorPage.locator('.rb-ai-split .rb-big-split-caret').click()
+      const summarizeBtn = editorPage.getByRole('menuitem', { name: /AI Summarize/ })
       await expect(summarizeBtn).toBeEnabled()
       await summarizeBtn.click()
 

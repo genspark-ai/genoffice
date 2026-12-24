@@ -262,14 +262,19 @@ export function paragraphStyleLabel(
 }
 
 /** card preview: the style's resolved face, weight, slant, color and caps at gallery scale */
-export function stylePreviewCss(info: StyleInfo, docDefaults?: DocDefaults): CSSProperties {
+export function stylePreviewCss(
+  info: StyleInfo,
+  docDefaults?: DocDefaults,
+  /** point size -> preview px; the default suits the menu and the Styles pane */
+  sizePx: (pt: number) => number = (pt) => Math.min(20, Math.max(11, Math.round((pt * 15) / 11))),
+): CSSProperties {
   const d = info.display ?? {}
   const css: CSSProperties = {}
   const face = d.fontAscii ?? d.font
   if (face) css.fontFamily = cssFontFamily(face)
   if (info.type === 'paragraph') {
     const pt = (d.sizeHalfPoints ?? docDefaults?.sizeHalfPoints ?? 22) / 2
-    css.fontSize = `${Math.min(20, Math.max(11, Math.round((pt * 15) / 11)))}px`
+    css.fontSize = `${sizePx(pt)}px`
   }
   if (d.bold ?? docDefaults?.bold) css.fontWeight = 700
   if (d.italic ?? docDefaults?.italic) css.fontStyle = 'italic'

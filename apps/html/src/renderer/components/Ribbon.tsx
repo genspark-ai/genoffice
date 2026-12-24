@@ -1,4 +1,4 @@
-import { memo, useRef, useState } from 'react'
+import { memo, useEffect, useRef, useState } from 'react'
 import {
   RibbonCollapseButton,
   RibbonEdgeScroll,
@@ -6,35 +6,28 @@ import {
   useDismissablePopover,
   useRibbonCollapse,
 } from '@genoffice/ui'
+import { RibbonGroup } from '@genoffice/ui/ribbon-group'
+import { RIBBON_GROUP_LABELS } from '@genoffice/ui/ribbon-group-labels'
 import { useI18n } from '../i18n/locale'
 import type { StringKey } from '../i18n/locale'
 import { GensparkMark } from '../ai/AiPanel'
 import type { InsertKind, InsertOptions } from '../document/insert-presets'
+import { installRibbonFit } from './ribbon-fit'
 import {
-  IconBullets,
-  IconButton,
-  IconChevronDown,
-  IconCode,
-  IconDivider,
-  IconExpand,
-  IconGlobe,
-  IconHeading,
-  IconPlay,
-  IconPalette,
-  IconPicture,
-  IconPilcrow,
-  IconPlus,
-  IconPreview,
+  FL_STACK,
+  Fl,
+  Glyph,
+  IconAiRestyle,
+  IconAiSummarize,
+  IconAiTheme,
   IconRedo,
   IconSave,
-  IconSearch,
-  IconSection,
-  IconSplitView,
-  IconSummarize,
-  IconTable,
   IconUndo,
-  IconWand,
+  RibbonCaret,
+  type HtmlGlyphName,
 } from './icons'
+import type { SharedGlyphName } from '@genoffice/ui/shared-glyphs'
+import type { FluentRibbonIconName } from './fluent-ribbon-icons'
 
 export type ViewMode = 'preview' | 'split' | 'source'
 
@@ -54,19 +47,17 @@ const VIEW_LABEL: Record<ViewMode, StringKey> = {
   source: 'viewSource',
 }
 
-const VIEW_ICON: Record<ViewMode, (p: { size?: number }) => React.JSX.Element> = {
-  preview: IconPreview,
-  split: IconSplitView,
-  source: IconCode,
+/** View ▸ Views: Preview reads as Word's Web Layout (the page as a browser shows it) */
+const VIEW_GLYPH: Record<ViewMode, HtmlGlyphName | SharedGlyphName> = {
+  preview: 'viewWeb',
+  split: 'viewSplit',
+  source: 'viewSource',
 }
 
 interface Props {
   disabled: boolean
   dirty: boolean
   onSave: () => void
-  onSaveAs: () => void
-  /** Ask the model for a name, then open Save As with it prefilled */
-  onNameWithAi: () => void
   onFind: () => void
   canUndo: boolean
   canRedo: boolean
@@ -95,14 +86,16 @@ export type CanvasMode = 'edit' | 'present'
 
 /** tab = chrome-free in this view; fullscreen = tab + the whole screen; newTab = a separate present tab/window */
 export type PresentKind = 'tab' | 'fullscreen' | 'newTab'
+/** Full Screen is the Present button's own function, so it wears the button's
+    glyph; the other two ways have their own Fluent glyphs */
 const PRESENT_ITEMS: Array<{
   kind: PresentKind
   label: StringKey
-  Icon: (p: { size?: number }) => React.JSX.Element
+  icon: { fluent: FluentRibbonIconName } | { glyph: HtmlGlyphName }
 }> = [
-  { kind: 'tab', label: 'presentInTab', Icon: IconExpand },
-  { kind: 'fullscreen', label: 'presentFullscreen', Icon: IconPlay },
-  { kind: 'newTab', label: 'presentNewTab', Icon: IconGlobe },
+  { kind: 'tab', label: 'presentInTab', icon: { fluent: 'presentInTab' } },
+  { kind: 'fullscreen', label: 'presentFullscreen', icon: { glyph: 'presentSmall' } },
+  { kind: 'newTab', label: 'presentNewTab', icon: { fluent: 'presentNewWindow' } },
 ]
 
 const INSERT_LABEL: Record<InsertKind, StringKey> = {
@@ -116,70 +109,76 @@ const INSERT_LABEL: Record<InsertKind, StringKey> = {
   divider: 'insertDivider',
 }
 
-type InsertIcon = (p: { size?: number }) => React.JSX.Element
-
 /** the everyday kinds sit on the ribbon; the rest live under "More" */
-const MORE_KINDS: Array<{ kind: InsertKind; Icon: InsertIcon }> = [
-  { kind: 'list', Icon: IconBullets },
-  { kind: 'button', Icon: IconButton },
-  { kind: 'section', Icon: IconSection },
-  { kind: 'divider', Icon: IconDivider },
+const MORE_KINDS: Array<{ kind: InsertKind; glyph: HtmlGlyphName | SharedGlyphName }> = [
+  { kind: 'list', glyph: 'bullets' },
+  { kind: 'button', glyph: 'insertButton' },
+  { kind: 'section', glyph: 'insertSection' },
+  { kind: 'divider', glyph: 'insertDivider' },
 ]
 
-/** which insert popover is open: the image-URL form, the table size grid or the "More" menu */
-type InsertPopover = 'imageUrl' | 'table' | 'more'
+/** which ribbon popover is open: one at a time, as on the Docs ribbon */
+type RibbonPopover = 'ai' | 'theme' | 'imageUrl' | 'table' | 'more' | 'present'
 
 const TABLE_PICKER_ROWS = 8
 const TABLE_PICKER_COLS = 10
 
-const ICON = 20
+const keep = (e: React.MouseEvent) => e.preventDefault()
 
 export const Ribbon = memo(function Ribbon(p: Props) {
-  const { t } = useI18n()
+  const { t, lang } = useI18n()
+  const groupLabel = RIBBON_GROUP_LABELS[lang]
   const collapse = useRibbonCollapse('htmlapp.ribbonCollapsed', {
     collapse: t('ribbonCollapse'),
     expand: t('ribbonExpand'),
+    // ⌥⌘K / Ctrl+Alt+K: the icon-only middle density, as on the Docs ribbon
+    compact: t('ribbonCompact'),
+    expandFull: t('ribbonExpand'),
   })
-  const [themeOpen, setThemeOpen] = useState(false)
-  const themeRef = useRef<HTMLDivElement>(null)
-  useDismissablePopover(themeOpen, () => setThemeOpen(false), {
-    inside: () => [themeRef.current],
-    escape: true,
-  })
-  const [presentOpen, setPresentOpen] = useState(false)
-  const presentRef = useRef<HTMLDivElement>(null)
-  useDismissablePopover(presentOpen, () => setPresentOpen(false), {
-    inside: () => [presentRef.current],
-    escape: true,
-  })
+  const ribbonRoot = collapse.rootRef
+  useEffect(() => {
+    const root = ribbonRoot.current
+    return root ? installRibbonFit(root) : undefined
+  }, [ribbonRoot])
 
-  const [insertPop, setInsertPop] = useState<InsertPopover | null>(null)
+  const [pop, setPop] = useState<RibbonPopover | null>(null)
   const [imageUrl, setImageUrl] = useState('')
   /** hovered table size in the picker grid; 0 × 0 = nothing hovered */
   const [grid, setGrid] = useState({ r: 0, c: 0 })
+  const aiRef = useRef<HTMLDivElement>(null)
   const imageRef = useRef<HTMLDivElement>(null)
   const tableRef = useRef<HTMLDivElement>(null)
   const moreRef = useRef<HTMLDivElement>(null)
-  const closeInsert = () => {
-    setInsertPop(null)
+  const presentRef = useRef<HTMLDivElement>(null)
+  const closePop = () => {
+    setPop(null)
     setImageUrl('')
     setGrid({ r: 0, c: 0 })
   }
-  const toggleInsert = (pop: InsertPopover) =>
-    insertPop === pop ? closeInsert() : setInsertPop(pop)
-  useDismissablePopover(insertPop !== null, closeInsert, {
-    inside: () => [imageRef.current, tableRef.current, moreRef.current],
+  const togglePop = (next: RibbonPopover) => (pop === next ? closePop() : setPop(next))
+  useDismissablePopover(pop !== null, closePop, {
+    inside: () => [
+      aiRef.current,
+      imageRef.current,
+      tableRef.current,
+      moreRef.current,
+      presentRef.current,
+    ],
     escape: true,
   })
   const submitImageUrl = () => {
     const url = imageUrl.trim()
     if (!url) return
-    closeInsert()
+    closePop()
     p.onInsert('image', { url })
   }
   const insert = (kind: InsertKind, opts?: InsertOptions) => {
-    closeInsert()
+    closePop()
     p.onInsert(kind, opts)
+  }
+  const aiPreset = (text: string) => {
+    closePop()
+    p.onAiPreset(text)
   }
 
   const off = p.disabled
@@ -188,38 +187,26 @@ export const Ribbon = memo(function Ribbon(p: Props) {
   return (
     <div className={`ribbon ${collapse.rootClass}`} ref={collapse.rootRef}>
       <div className="ribbon-tabs">
+        <label className={`autosave-toggle${p.autoSave ? ' on' : ''}`} data-tip={t('autoSaveTip')}>
+          <span className="autosave-text">{t('autoSave')}</span>
+          <span className="autosave-knob" />
+          <input
+            type="checkbox"
+            aria-label={t('autoSave')}
+            checked={p.autoSave}
+            onChange={(e) => p.onToggleAutoSave(e.target.checked)}
+          />
+        </label>
         <button
           type="button"
           className="qa-btn"
           data-tip={t('save')}
           aria-label={t('save')}
           disabled={off || !p.dirty}
-          onMouseDown={(e) => e.preventDefault()}
+          onMouseDown={keep}
           onClick={p.onSave}
         >
-          <IconSave size={16} />
-        </button>
-        <button
-          type="button"
-          className="qa-btn qa-save-as"
-          data-tip={t('saveAs')}
-          aria-label={t('saveAs')}
-          disabled={off}
-          onMouseDown={(e) => e.preventDefault()}
-          onClick={p.onSaveAs}
-        >
-          {t('saveAs')}
-        </button>
-        <button
-          type="button"
-          className="qa-btn qa-name-with-ai"
-          data-tip={t('aiNameFile')}
-          aria-label={t('aiNameFile')}
-          disabled={off}
-          onMouseDown={(e) => e.preventDefault()}
-          onClick={p.onNameWithAi}
-        >
-          {t('aiNameFile')}
+          <IconSave className="qa-icon" size={16} />
         </button>
         <button
           type="button"
@@ -227,10 +214,10 @@ export const Ribbon = memo(function Ribbon(p: Props) {
           data-tip={t('undo')}
           aria-label={t('undo')}
           disabled={off || !p.canUndo}
-          onMouseDown={(e) => e.preventDefault()}
+          onMouseDown={keep}
           onClick={p.onUndo}
         >
-          <IconUndo size={16} />
+          <IconUndo className="qa-icon" size={16} />
         </button>
         <button
           type="button"
@@ -238,10 +225,10 @@ export const Ribbon = memo(function Ribbon(p: Props) {
           data-tip={t('redo')}
           aria-label={t('redo')}
           disabled={off || !p.canRedo}
-          onMouseDown={(e) => e.preventDefault()}
+          onMouseDown={keep}
           onClick={p.onRedo}
         >
-          <IconRedo size={16} />
+          <IconRedo className="qa-icon" size={16} />
         </button>
         <button
           type="button"
@@ -249,337 +236,363 @@ export const Ribbon = memo(function Ribbon(p: Props) {
           data-tip={t('findTip')}
           aria-label={t('findTip')}
           disabled={off}
-          onMouseDown={(e) => e.preventDefault()}
+          onMouseDown={keep}
           onClick={p.onFind}
         >
-          <IconSearch size={16} />
+          <Fl name="search" size={FL_STACK} />
         </button>
-        <label className={`autosave-toggle${p.autoSave ? ' on' : ''}`} data-tip={t('autoSaveTip')}>
-          <span className="autosave-knob" />
-          <span className="autosave-text">{t('autoSave')}</span>
-          <input
-            type="checkbox"
-            checked={p.autoSave}
-            onChange={(e) => p.onToggleAutoSave(e.target.checked)}
-          />
-        </label>
+        <span className="ribbon-tabs-spacer" />
         <RibbonExpandButton state={collapse} label={t('ribbonExpand')} />
       </div>
 
-      <div className="ribbon-body" data-ribbon-body="">
-        <div className="ribbon-group">
+      {/* Genspark AI: one split button, as on the Docs ribbon. The glyph half
+            opens and closes the panel; the ⌄ lists the page-wide AI actions. */}
+      <div className="ribbon-body ribbon-ai-card">
+        <div className="ribbon-group rb-ai-group">
           <div className="ribbon-group-items">
-            <button
-              type="button"
-              className={`rb-big ai-entry${p.aiOpen ? ' active' : ''}`}
-              data-tip={t('aiOpenAssistant')}
-              aria-pressed={p.aiOpen}
-              disabled={off}
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={p.onToggleAi}
-            >
-              <span className="rb-big-icon">
-                <GensparkMark size={26} />
-              </span>
-              <span>Genspark AI</span>
-            </button>
-            <button
-              type="button"
-              className="rb-big ai-entry"
-              data-tip={t('aiRestyleBtn')}
-              disabled={off}
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={() => p.onAiPreset(t('aiRestylePrompt'))}
-            >
-              <span className="rb-big-icon">
-                <span className="ai-feature-icon" aria-hidden="true">
-                  <IconWand size={24} />
-                </span>
-              </span>
-              <span>{t('aiRestyleBtn')}</span>
-            </button>
-            <div className="rb-menu-wrap" ref={themeRef}>
+            <div className="rb-menu-wrap rb-big-split rb-ai-split" ref={aiRef}>
               <button
                 type="button"
-                className={`rb-big ai-entry${themeOpen ? ' active' : ''}`}
-                data-tip={t('aiThemeBtn')}
-                aria-haspopup="menu"
-                aria-expanded={themeOpen}
+                className={`rb-big ai-entry${p.aiOpen ? ' active' : ''}`}
+                data-tip={t('aiOpenAssistant')}
+                aria-pressed={p.aiOpen}
                 disabled={off}
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={() => setThemeOpen((v) => !v)}
+                onMouseDown={keep}
+                // inside the menu's own wrapper, where a click does not dismiss
+                // the menu: close it here, or it stays open over the panel
+                onClick={() => {
+                  closePop()
+                  p.onToggleAi()
+                }}
               >
                 <span className="rb-big-icon">
-                  <span className="ai-feature-icon" aria-hidden="true">
-                    <IconPalette size={24} />
-                  </span>
+                  <GensparkMark size={26} />
                 </span>
-                <span>{t('aiThemeBtn')}</span>
-              </button>
-              {themeOpen && (
-                <div className="rb-menu" role="menu">
-                  {THEME_DIRECTIONS.map((key) => (
-                    <button
-                      key={key}
-                      type="button"
-                      role="menuitem"
-                      onMouseDown={(e) => e.preventDefault()}
-                      onClick={() => {
-                        setThemeOpen(false)
-                        p.onAiPreset(t('aiThemePrompt', { direction: t(key) }))
-                      }}
-                    >
-                      {t(key)}
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-            <button
-              type="button"
-              className="rb-big ai-entry"
-              data-tip={t('aiSummarizeBtn')}
-              disabled={off}
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={() => p.onAiPreset(t('aiSummarizePrompt'))}
-            >
-              <span className="rb-big-icon">
-                <span className="ai-feature-icon" aria-hidden="true">
-                  <IconSummarize size={24} />
-                </span>
-              </span>
-              <span>{t('aiSummarizeBtn')}</span>
-            </button>
-          </div>
-        </div>
-
-        <div className="rb-sep" />
-
-        <div className="ribbon-group">
-          <div className="ribbon-group-items">
-            {/* the ribbon has no Insert tab: the row itself says what these buttons do */}
-            <span className="rb-group-lead" aria-hidden="true">
-              {t('ribbonGroupInsert')}
-            </span>
-            <button
-              type="button"
-              className="rb-btn rb-view"
-              data-tip={t('insertHeading')}
-              disabled={insertOff}
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={() => insert('heading')}
-            >
-              <IconHeading size={ICON} />
-              <span>{t('insertHeading')}</span>
-            </button>
-            <button
-              type="button"
-              className="rb-btn rb-view"
-              data-tip={t('insertParagraph')}
-              disabled={insertOff}
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={() => insert('paragraph')}
-            >
-              <IconPilcrow size={ICON} />
-              <span>{t('insertParagraph')}</span>
-            </button>
-            <div className="rb-menu-wrap rb-split" ref={imageRef}>
-              <button
-                type="button"
-                className="rb-btn rb-view rb-split-main"
-                data-tip={t('insertImage')}
-                disabled={insertOff}
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={() => insert('image')}
-              >
-                <IconPicture size={ICON} />
-                <span>{t('insertImage')}</span>
+                <span>Genspark</span>
               </button>
               <button
                 type="button"
-                className={`rb-btn rb-split-caret${insertPop === 'imageUrl' ? ' active' : ''}`}
-                data-tip={t('insertImageUrl')}
-                aria-label={t('insertImageUrl')}
-                aria-haspopup="dialog"
-                aria-expanded={insertPop === 'imageUrl'}
-                disabled={insertOff}
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={() => toggleInsert('imageUrl')}
-              >
-                <IconChevronDown size={14} />
-              </button>
-              {insertPop === 'imageUrl' && (
-                <form
-                  className="rb-menu rb-url-form"
-                  onSubmit={(e) => {
-                    e.preventDefault()
-                    submitImageUrl()
-                  }}
-                >
-                  <input
-                    type="url"
-                    autoFocus
-                    placeholder="https://"
-                    value={imageUrl}
-                    onChange={(e) => setImageUrl(e.target.value)}
-                  />
-                  <button type="submit" className="rb-url-submit" disabled={!imageUrl.trim()}>
-                    {t('insertConfirm')}
-                  </button>
-                </form>
-              )}
-            </div>
-            <div className="rb-menu-wrap" ref={tableRef}>
-              <button
-                type="button"
-                className={`rb-btn rb-view${insertPop === 'table' ? ' active' : ''}`}
-                data-tip={t('insertTable')}
-                aria-haspopup="dialog"
-                aria-expanded={insertPop === 'table'}
-                disabled={insertOff}
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={() => toggleInsert('table')}
-              >
-                <IconTable size={ICON} />
-                <span>{t('insertTable')}</span>
-                <IconChevronDown size={14} />
-              </button>
-              {insertPop === 'table' && (
-                <div
-                  className="table-picker"
-                  role="dialog"
-                  aria-label={t('insertTablePickSize')}
-                  onMouseLeave={() => setGrid({ r: 0, c: 0 })}
-                >
-                  <div className="table-picker-title">
-                    {grid.r > 0
-                      ? t('insertTableSize', { r: grid.r, c: grid.c })
-                      : t('insertTablePickSize')}
-                  </div>
-                  <div className="table-picker-grid">
-                    {Array.from({ length: TABLE_PICKER_ROWS }, (_, ri) =>
-                      Array.from({ length: TABLE_PICKER_COLS }, (_, ci) => (
-                        <button
-                          key={`${ri}-${ci}`}
-                          type="button"
-                          className={`table-cell${ri < grid.r && ci < grid.c ? ' hot' : ''}`}
-                          aria-label={t('insertTableSize', { r: ri + 1, c: ci + 1 })}
-                          onMouseEnter={() => setGrid({ r: ri + 1, c: ci + 1 })}
-                          onMouseDown={(e) => e.preventDefault()}
-                          onClick={() => insert('table', { rows: ri + 1, cols: ci + 1 })}
-                        />
-                      )),
-                    )}
-                  </div>
-                </div>
-              )}
-            </div>
-            <div className="rb-menu-wrap" ref={moreRef}>
-              <button
-                type="button"
-                className={`rb-btn rb-view${insertPop === 'more' ? ' active' : ''}`}
-                data-tip={t('insertMore')}
+                className={`rb-big-split-caret${pop === 'ai' || pop === 'theme' ? ' active' : ''}`}
+                aria-label="Genspark"
                 aria-haspopup="menu"
-                aria-expanded={insertPop === 'more'}
-                disabled={insertOff}
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={() => toggleInsert('more')}
+                aria-expanded={pop === 'ai' || pop === 'theme'}
+                disabled={off}
+                onMouseDown={keep}
+                onClick={() => (pop === 'ai' || pop === 'theme' ? closePop() : setPop('ai'))}
               >
-                <IconPlus size={ICON} />
-                <span>{t('insertMore')}</span>
-                <IconChevronDown size={14} />
+                <RibbonCaret />
               </button>
-              {insertPop === 'more' && (
-                <div className="rb-menu" role="menu">
-                  {MORE_KINDS.map(({ kind, Icon }) => (
-                    <button
-                      key={kind}
-                      type="button"
-                      role="menuitem"
-                      onMouseDown={(e) => e.preventDefault()}
-                      onClick={() => insert(kind)}
-                    >
-                      <Icon size={16} />
-                      {t(INSERT_LABEL[kind])}
-                    </button>
-                  ))}
+              {(pop === 'ai' || pop === 'theme') && (
+                <div className="rb-menu rb-ai-menu" role="menu">
                   <button
                     type="button"
                     role="menuitem"
-                    disabled={!p.canInsertSkeleton}
-                    onMouseDown={(e) => e.preventDefault()}
-                    onClick={() => {
-                      closeInsert()
-                      p.onInsertSkeleton()
+                    onMouseEnter={() => pop === 'theme' && setPop('ai')}
+                    onMouseDown={keep}
+                    onClick={() => aiPreset(t('aiRestylePrompt'))}
+                  >
+                    <IconAiRestyle />
+                    {t('aiRestyleBtn')}
+                  </button>
+                  {/* Theme flies out its directions, like Docs' Chart family menu */}
+                  <div
+                    className={`rb-menu-family${pop === 'theme' ? ' open' : ''}`}
+                    role="menuitem"
+                    aria-haspopup="menu"
+                    aria-expanded={pop === 'theme'}
+                    aria-label={t('aiThemeBtn')}
+                    tabIndex={0}
+                    onMouseEnter={() => setPop('theme')}
+                    onFocus={() => setPop('theme')}
+                    onKeyDown={(e) => {
+                      // a key pressed on a direction inside the fly-out is that
+                      // button's own: Enter must run it, not reopen the row
+                      if (e.target !== e.currentTarget) return
+                      if (e.key === 'ArrowRight' || e.key === 'Enter') {
+                        e.preventDefault()
+                        setPop('theme')
+                        e.currentTarget.querySelector<HTMLButtonElement>('button')?.focus()
+                      } else if (e.key === 'ArrowLeft') setPop('ai')
                     }}
                   >
-                    <IconCode size={16} />
-                    {t('insertSkeleton')}
+                    <IconAiTheme />
+                    <span className="rb-menu-label">{t('aiThemeBtn')}</span>
+                    <span className="rb-menu-arrow" aria-hidden>
+                      ▶
+                    </span>
+                    {pop === 'theme' && (
+                      <div className="rb-submenu" role="menu">
+                        {THEME_DIRECTIONS.map((key) => (
+                          <button
+                            key={key}
+                            type="button"
+                            role="menuitem"
+                            onMouseDown={keep}
+                            onClick={() => aiPreset(t('aiThemePrompt', { direction: t(key) }))}
+                          >
+                            {t(key)}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onMouseEnter={() => pop === 'theme' && setPop('ai')}
+                    onMouseDown={keep}
+                    onClick={() => aiPreset(t('aiSummarizePrompt'))}
+                  >
+                    <IconAiSummarize />
+                    {t('aiSummarizeBtn')}
                   </button>
                 </div>
               )}
             </div>
           </div>
         </div>
-
-        <div className="rb-sep" />
-
-        <div className="ribbon-group" role="tablist">
-          <div className="ribbon-group-items">
-            {VIEW_MODES.map((mode) => {
-              const Icon = VIEW_ICON[mode]
-              return (
-                <button
-                  key={mode}
-                  type="button"
-                  role="tab"
-                  className={`rb-btn rb-view${p.view === mode ? ' active' : ''}`}
-                  aria-selected={p.view === mode}
-                  data-tip={t(VIEW_LABEL[mode])}
-                  onMouseDown={(e) => e.preventDefault()}
-                  onClick={() => p.onView(mode)}
-                >
-                  <Icon size={ICON} />
-                  <span>{t(VIEW_LABEL[mode])}</span>
-                </button>
-              )
-            })}
+      </div>
+      <div className="ribbon-body" data-ribbon-body="">
+        {/* Word's Insert: Tables, then Pictures (a split: the glyph places a
+            file, the ⌄ a picture from a web address), then the page's own
+            blocks. Each button's tip still says what it inserts. */}
+        <RibbonGroup id="insert" label={groupLabel.insert}>
+          <div className="rb-menu-wrap" ref={tableRef}>
+            <button
+              type="button"
+              className={`rb-big${pop === 'table' ? ' active' : ''}`}
+              data-tip={t('insertTable')}
+              aria-haspopup="dialog"
+              aria-expanded={pop === 'table'}
+              disabled={insertOff}
+              onMouseDown={keep}
+              onClick={() => togglePop('table')}
+            >
+              <span className="rb-big-icon">
+                <Glyph name="table" />
+                <RibbonCaret />
+              </span>
+              <span>{t('insertTable')}</span>
+            </button>
+            {pop === 'table' && (
+              <div
+                className="table-picker"
+                role="dialog"
+                aria-label={t('insertTablePickSize')}
+                onMouseLeave={() => setGrid({ r: 0, c: 0 })}
+              >
+                <div className="table-picker-title">
+                  {grid.r > 0
+                    ? t('insertTableSize', { r: grid.r, c: grid.c })
+                    : t('insertTablePickSize')}
+                </div>
+                <div className="table-picker-grid">
+                  {Array.from({ length: TABLE_PICKER_ROWS }, (_, ri) =>
+                    Array.from({ length: TABLE_PICKER_COLS }, (_, ci) => (
+                      <button
+                        key={`${ri}-${ci}`}
+                        type="button"
+                        className={`table-cell${ri < grid.r && ci < grid.c ? ' hot' : ''}`}
+                        aria-label={t('insertTableSize', { r: ri + 1, c: ci + 1 })}
+                        onMouseEnter={() => setGrid({ r: ri + 1, c: ci + 1 })}
+                        onMouseDown={keep}
+                        onClick={() => insert('table', { rows: ri + 1, cols: ci + 1 })}
+                      />
+                    )),
+                  )}
+                </div>
+              </div>
+            )}
           </div>
-        </div>
+          <div className="rb-menu-wrap rb-big-split" ref={imageRef}>
+            <button
+              type="button"
+              className="rb-big"
+              data-tip={t('insertImage')}
+              disabled={insertOff}
+              onMouseDown={keep}
+              onClick={() => insert('image')}
+            >
+              <span className="rb-big-icon">
+                <Glyph name="picture" />
+              </span>
+              <span>{t('insertImage')}</span>
+            </button>
+            <button
+              type="button"
+              className={`rb-big-split-caret${pop === 'imageUrl' ? ' active' : ''}`}
+              data-tip={t('insertImageUrl')}
+              aria-label={t('insertImageUrl')}
+              aria-haspopup="dialog"
+              aria-expanded={pop === 'imageUrl'}
+              disabled={insertOff}
+              onMouseDown={keep}
+              onClick={() => togglePop('imageUrl')}
+            >
+              <RibbonCaret />
+            </button>
+            {pop === 'imageUrl' && (
+              <form
+                className="rb-menu rb-url-form"
+                onSubmit={(e) => {
+                  e.preventDefault()
+                  submitImageUrl()
+                }}
+              >
+                <input
+                  type="url"
+                  autoFocus
+                  placeholder="https://"
+                  value={imageUrl}
+                  onChange={(e) => setImageUrl(e.target.value)}
+                />
+                <button type="submit" className="rb-url-submit" disabled={!imageUrl.trim()}>
+                  {t('insertConfirm')}
+                </button>
+              </form>
+            )}
+          </div>
+          <button
+            data-fit-row
+            type="button"
+            className="rb-big"
+            data-tip={t('insertHeading')}
+            disabled={insertOff}
+            onMouseDown={keep}
+            onClick={() => insert('heading')}
+          >
+            <span className="rb-big-icon">
+              <Glyph name="heading" />
+            </span>
+            <span>{t('insertHeading')}</span>
+          </button>
+          <button
+            data-fit-row
+            type="button"
+            className="rb-big"
+            data-tip={t('insertParagraph')}
+            disabled={insertOff}
+            onMouseDown={keep}
+            onClick={() => insert('paragraph')}
+          >
+            <span className="rb-big-icon">
+              <Glyph name="paragraph" />
+            </span>
+            <span>{t('insertParagraph')}</span>
+          </button>
+          <div className="rb-menu-wrap" data-fit-row ref={moreRef}>
+            <button
+              type="button"
+              className={`rb-big${pop === 'more' ? ' active' : ''}`}
+              data-tip={t('insertMore')}
+              aria-haspopup="menu"
+              aria-expanded={pop === 'more'}
+              disabled={insertOff}
+              onMouseDown={keep}
+              onClick={() => togglePop('more')}
+            >
+              <span className="rb-big-icon">
+                <Glyph name="insertMore" />
+                <RibbonCaret />
+              </span>
+              <span>{t('insertMore')}</span>
+            </button>
+            {pop === 'more' && (
+              <div className="rb-menu" role="menu">
+                {MORE_KINDS.map(({ kind, glyph }) => (
+                  <button
+                    key={kind}
+                    type="button"
+                    role="menuitem"
+                    onMouseDown={keep}
+                    onClick={() => insert(kind)}
+                  >
+                    <Glyph name={glyph} />
+                    {t(INSERT_LABEL[kind])}
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  role="menuitem"
+                  disabled={!p.canInsertSkeleton}
+                  onMouseDown={keep}
+                  onClick={() => {
+                    closePop()
+                    p.onInsertSkeleton()
+                  }}
+                >
+                  <Glyph name="insertSkeleton" />
+                  {t('insertSkeleton')}
+                </button>
+              </div>
+            )}
+          </div>
+        </RibbonGroup>
 
-        <div className="rb-sep" />
+        <div className="ribbon-sep" />
+
+        {/* Word's View ▸ Views: one big button per view, the current one on
+            the grey pressed plate */}
+        <RibbonGroup id="view" label={groupLabel.view} itemsRole="tablist">
+          {VIEW_MODES.map((mode) => (
+            <button
+              key={mode}
+              data-fit-row={mode === 'preview' ? undefined : ''}
+              type="button"
+              role="tab"
+              className={`rb-big rb-view${p.view === mode ? ' active' : ''}`}
+              aria-selected={p.view === mode}
+              data-tip={t(VIEW_LABEL[mode])}
+              onMouseDown={keep}
+              onClick={() => p.onView(mode)}
+            >
+              <span className="rb-big-icon">
+                <Glyph name={VIEW_GLYPH[mode]} />
+              </span>
+              <span>{t(VIEW_LABEL[mode])}</span>
+            </button>
+          ))}
+        </RibbonGroup>
+
+        <div className="ribbon-sep" />
 
         <div className="ribbon-group">
           <div className="ribbon-group-items">
             <div className="rb-menu-wrap" ref={presentRef}>
               <button
                 type="button"
-                className={`rb-btn rb-view${p.canvasMode === 'present' ? ' active' : ''}`}
+                className={`rb-big${p.canvasMode === 'present' || pop === 'present' ? ' active' : ''}`}
                 data-tip={t('modePresent')}
                 aria-haspopup="menu"
-                aria-expanded={presentOpen}
+                aria-expanded={pop === 'present'}
                 disabled={off}
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={() => setPresentOpen((v) => !v)}
+                onMouseDown={keep}
+                onClick={() => togglePop('present')}
               >
-                <IconPlay size={ICON} />
+                <span className="rb-big-icon">
+                  <Glyph name="present" />
+                  <RibbonCaret />
+                </span>
                 <span>{t('modePresent')}</span>
-                <IconChevronDown size={14} />
               </button>
-              {presentOpen && (
+              {pop === 'present' && (
                 <div className="rb-menu" role="menu">
-                  {PRESENT_ITEMS.map(({ kind, label, Icon }) => (
+                  {PRESENT_ITEMS.map(({ kind, label, icon }) => (
                     <button
                       key={kind}
                       type="button"
                       role="menuitem"
-                      onMouseDown={(e) => e.preventDefault()}
+                      onMouseDown={keep}
                       onClick={() => {
-                        setPresentOpen(false)
+                        closePop()
                         p.onPresent(kind)
                       }}
                     >
-                      <Icon size={16} />
+                      {'glyph' in icon ? (
+                        <Glyph name={icon.glyph} />
+                      ) : (
+                        <Fl name={icon.fluent} size={FL_STACK} />
+                      )}
                       {t(label)}
                     </button>
                   ))}

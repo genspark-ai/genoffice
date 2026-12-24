@@ -499,7 +499,7 @@ export const WORKBOOK_TOOLS: AgentToolDef[] = [
   {
     name: 'propose_operations',
     description:
-      'Submit a batch of change operations, applied to the workbook immediately (the user can roll back with the [Undo] button or ⌘Z). Basic operations: ' +
+      'Submit a batch of change operations, applied to the workbook immediately (the user can roll back with Revert changes under the reply or ⌘Z). Basic operations: ' +
       '{op:"set_cell",sheetId,address,value} | {op:"set_formula",sheetId,address,formula(starts with =)} | ' +
       '{op:"clear_cell",sheetId,address} | {op:"rename_sheet",sheetId,name}. ' +
       'Field definitions for the remaining operations live in the guides — load_guide before using them: ' +
@@ -1378,7 +1378,7 @@ export function executeWorkbookTool(
           outcome.plan.formatChanges.length +
           outcome.plan.sheetRenames.length +
           outcome.plan.structuralChanges.length
-        const base = `Auto-applied ${opCount} change(s) (undo via the side panel [Undo] button or ⌘Z): ${formatPlanSummary(outcome.plan)}${warnings}`
+        const base = `Auto-applied ${opCount} change(s) (undo via Revert changes under the reply or ⌘Z): ${formatPlanSummary(outcome.plan)}${warnings}`
         // Read-back after write (write → verify): formula cells fetch their
         // computed values after the async recalc, so the AI sees real results and
         // errors like #REF!/#DIV/0! instead of just what it wrote.
@@ -1456,7 +1456,7 @@ export function executeWorkbookTool(
                 'Read the affected ranges to see the current state before continuing; ' +
                 (applied.undoDropped
                   ? 'the committed part is too large for the undo history — ⌘Z will NOT revert it.'
-                  : 'the whole partial batch is one undo step (⌘Z / [Undo]).')
+                  : 'the whole partial batch is one undo step (⌘Z / Revert changes).')
             : `Apply failed — the workbook is UNCHANGED: ${reason}. ` +
                 'Do not tell the user the changes were made; adjust the operations and retry, or explain the failure.',
         )

@@ -11,7 +11,7 @@ import { join, resolve } from 'node:path'
 import { createRequire } from 'node:module'
 import JSZip from 'jszip'
 import type { SlidesApi } from '../apps/slides/src/shared/ipc'
-import { holdEvaluations } from './helpers'
+import { holdEvaluations, revealInGroup } from './helpers'
 
 declare global {
   interface Window {
@@ -178,9 +178,10 @@ const openTab = (page: Page, name: string): Promise<void> =>
 
 /** a ribbon control that a narrow window may have folded into its group's one button */
 async function ribbonControl(page: Page, group: string, control: ReturnType<Page['locator']>) {
-  const folded = page.locator(`.ribbon-body [data-rbgroup="${group}"] button.rb-big`).first()
-  await expect(control.or(folded).first()).toBeVisible({ timeout: 15_000 })
-  if (!(await control.isVisible())) await folded.click({ timeout: 15_000 })
+  const folded = page
+    .locator(`.ribbon-body [data-ribbon-group="${group}"] button.rb-group-fold`)
+    .first()
+  await revealInGroup(control.first(), folded.first())
   return control
 }
 
@@ -204,9 +205,10 @@ async function pickFromGallery(page: Page, name: string): Promise<void> {
 /** an Entrance effect from the gallery's drop-down: the ribbon itself shows only the first few */
 async function pickEntrance(page: Page, name: string): Promise<void> {
   const more = page.locator('.ribbon-body button[data-anim-more="entr"]')
-  const folded = page.locator('.ribbon-body [data-rbgroup="animEntr"] button.rb-big').first()
-  await expect(more.or(folded).first()).toBeVisible({ timeout: 15_000 })
-  if (!(await more.isVisible())) await folded.click({ timeout: 15_000 })
+  const folded = page
+    .locator('.ribbon-body [data-ribbon-group="animEntr"] button.rb-group-fold')
+    .first()
+  await revealInGroup(more.first(), folded.first())
   await more.click({ timeout: 15_000 })
   await page
     .locator('[data-anim-gallery="entr"] button')
@@ -217,7 +219,9 @@ async function pickEntrance(page: Page, name: string): Promise<void> {
 const menuRows = (page: Page) => page.locator('.rb-drop .rb-menu button')
 
 async function openEffectOptions(page: Page, group: string | null): Promise<void> {
-  const button = page.locator('.ribbon-body button').filter({ hasText: /^Effect Options$/ })
+  const button = page
+    .locator('.ribbon-body button:not(.rb-group-fold)')
+    .filter({ hasText: /^Effect Options$/ })
   const trigger = group ? await ribbonControl(page, group, button.first()) : button
   await trigger.click({ timeout: 15_000 })
 }
@@ -380,9 +384,11 @@ test('Animations: Fly In from a corner, Sequence for a text box, AutoPreview und
   try {
     await selectObject(page)
     await openTab(page, 'Animations')
-    await expect(page.locator('.ribbon-body [data-rbgroup="animMedia"]')).toHaveCount(0)
+    await expect(page.locator('.ribbon-body [data-ribbon-group="animMedia"]')).toHaveCount(0)
     await expect(
-      page.locator('.ribbon-body button.rb-big').filter({ hasText: /^By Paragraph$/ }),
+      page
+        .locator('.ribbon-body button.rb-big:not(.rb-group-fold)')
+        .filter({ hasText: /^By Paragraph$/ }),
     ).toHaveCount(0)
 
     // Preview is a button with a menu: Preview, AutoPreview (on, as in PowerPoint)
@@ -403,15 +409,7 @@ test('Animations: Fly In from a corner, Sequence for a text box, AutoPreview und
           a.trigger,
         ]),
       )
-    const flyIn = await ribbonControl(
-      page,
-      'animEntr',
-      page
-        .locator('.ribbon-body button')
-        .filter({ hasText: /^Fly In$/ })
-        .first(),
-    )
-    await flyIn.click({ timeout: 15_000 })
+    await pickEntrance(page, 'Fly In')
     await expect.poll(anims).toEqual([['flyIn', null, null, 'onClick']])
     // AutoPreview plays the effect just applied, and does not take the slide's clicks
     await expect(page.locator('.anim-preview-overlay.anim-preview-passive')).toHaveCount(1)
@@ -529,7 +527,9 @@ test('Animations: Fly In from a corner, Sequence for a text box, AutoPreview und
     const pane = await ribbonControl(
       page,
       'animAdvanced',
-      page.locator('.ribbon-body button').filter({ hasText: /^Animation Pane$/ }),
+      page
+        .locator('.ribbon-body button:not(.rb-group-fold)')
+        .filter({ hasText: /^Animation Pane$/ }),
     )
     await pane.click({ timeout: 15_000 })
     const rows = page.locator('.anim-row')

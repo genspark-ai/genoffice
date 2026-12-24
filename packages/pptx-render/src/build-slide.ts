@@ -34,7 +34,7 @@ import {
   lineSubKind,
   scatterSubKind,
 } from '@genoffice/pptx-engine/chart-subkind'
-import { buildChartNode } from './build-chart'
+import { buildChartNode, dressChartNode } from './build-chart'
 import type {
   RenderSlide,
   RenderNode,
@@ -313,32 +313,13 @@ function buildNodeInner(
       }
       if (node.type === 'chart') {
         ;(node as import('./render-tree').ChartRenderNode).styleInfo = chartStyleInfo(chartEl.chart)
-        if (chartEl.chart.bgFill) {
-          const bg = resolveFill(chartEl.chart.bgFill, vp, media)
-          if (bg.kind !== 'none') (node as import('./render-tree').ChartRenderNode).bgFill = bg
-        }
-        if (chartEl.chart.border) {
-          ;(node as import('./render-tree').ChartRenderNode).border = {
-            color: chartEl.chart.border.color,
-            widthPx: emuToPx(chartEl.chart.border.widthEmu, vp.scale),
-          }
-        }
-        const plotRect = (node as import('./render-tree').ChartRenderNode).plotRect
-        if (plotRect && chartEl.chart.plotFill) {
-          const f = resolveFill(chartEl.chart.plotFill, vp, media)
-          if (f.kind !== 'none') plotRect.fill = f
-        }
-        // chartUserShapes line overlays: fractions of the chart frame, drawn over the plot
-        for (const ul of chartEl.chart.userLines ?? []) {
-          ;(node as import('./render-tree').ChartRenderNode).axisLines.push({
-            x1: ul.x1 * box.w,
-            y1: ul.y1 * box.h,
-            x2: ul.x2 * box.w,
-            y2: ul.y2 * box.h,
-            color: ul.color,
-            widthPx: Math.max(emuToPx(ul.widthEmu, vp.scale), 0.75),
-          })
-        }
+        dressChartNode(
+          node as import('./render-tree').ChartRenderNode,
+          chartEl.chart,
+          box,
+          vp,
+          media,
+        )
       }
       return node
     }

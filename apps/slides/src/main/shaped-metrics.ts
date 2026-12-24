@@ -31,14 +31,42 @@ export function complexScriptOf(text: string): Script | null {
   return null
 }
 
-/** Per-platform script -> (font file, CSS family name, coverage-check sample char). The family name must be resolvable by Chromium by name. */
+/**
+ * Per-platform script -> (font file, CSS family name, coverage-check sample char). The family
+ * name must be resolvable by Chromium by name. The first file found for a script is the one
+ * used; a `serif` row stands in only for faces with serifs, a `wider` row for text the
+ * others lack a letter of.
+ */
 const FONT_TABLE: Record<
   string,
-  Array<{ script: Script; file: string; family: string; sample: string }>
+  Array<{
+    script: Script
+    serif?: true
+    wider?: true
+    file: string
+    family: string
+    sample: string
+  }>
 > = {
   darwin: [
+    // PowerPoint draws Arabic a face lacks in Arial, or in Times New Roman for a serif face
+    // (cs Verdana, Century Gothic and a missing DejaVu Sans export as Arial, Georgia as Times)
     {
       script: 'arabic',
+      file: '/System/Library/Fonts/Supplemental/Arial.ttf',
+      family: 'Arial',
+      sample: 'ا',
+    },
+    {
+      script: 'arabic',
+      serif: true,
+      file: '/System/Library/Fonts/Supplemental/Times New Roman.ttf',
+      family: 'Times New Roman',
+      sample: 'ا',
+    },
+    {
+      script: 'arabic',
+      wider: true,
       file: '/System/Library/Fonts/GeezaPro.ttc',
       family: 'Geeza Pro',
       sample: 'ا',
@@ -95,7 +123,8 @@ interface LoadedFont {
 }
 
 let hb: HbModule | null = null
-const fonts = new Map<Script, LoadedFont>()
+/** Keyed by script, and `${script}|serif` / `${script}|wider` for those stand-ins */
+const fonts = new Map<string, LoadedFont>()
 
 const SCRIPT_SAMPLES: Record<Script, string> = {
   arabic: 'ا',
@@ -110,6 +139,8 @@ const SCRIPT_SAMPLES: Record<Script, string> = {
 export interface ShapedPrefFace {
   family: string
   bytes: () => ArrayBuffer | null
+  /** The face has serifs: where it lacks the script, the serif stand-in draws it */
+  serif?: boolean
 }
 
 /** On-demand faces for resolved request fonts; null = tried and unusable */
@@ -165,7 +196,10 @@ function prefFontFor(
   text: string,
 ): LoadedFont | null {
   const font = loadPrefFont(script, pref, styleKey)
-  if (!font) return null
+  return font && covers(font, script, styleKey, text) ? font : null
+}
+
+function covers(font: LoadedFont, script: Script, styleKey: string, text: string): boolean {
   const re = SCRIPT_RES.find(([s]) => s === script)![1]
   const probe = [...text].filter((c) => re.test(c)).join('')
   const key = `${font.family}|${styleKey}|${probe}`
@@ -174,7 +208,17 @@ function prefFontFor(
     covered = shapeUnits(font, probe, true) != null
     coverCache.set(key, covered)
   }
-  return covered ? font : null
+  return covered
+}
+
+/**
+ * The face that draws the script where the requested one cannot: the first that has every
+ * letter of the text, so the browser does not change face in the middle of a word.
+ */
+function standIn(script: Script, serif: boolean | undefined, text: string): LoadedFont | undefined {
+  const order = [serif ? fonts.get(`${script}|serif`) : undefined, fonts.get(script)]
+  const all = [...order, fonts.get(`${script}|wider`)].filter((f) => f !== undefined)
+  return all.find((f) => covers(f, script, '', text)) ?? all[0]
 }
 
 /** `${family}|${style}|${text}` -> advance width (font units), process-level cache */
@@ -218,7 +262,13 @@ export function initShapedMetrics(): void {
       const mod = (await factory({ wasmBinary })) as HbModule
       const ex = mod.wasmExports
       for (const entry of FONT_TABLE[process.platform] ?? []) {
-        if (fonts.has(entry.script) || !existsSync(entry.file)) continue
+        if (!existsSync(entry.file)) continue
+        const slot = entry.serif
+          ? `${entry.script}|serif`
+          : entry.wider && fonts.has(entry.script)
+            ? `${entry.script}|wider`
+            : entry.script
+        if (fonts.has(slot)) continue
         try {
           const bytes = readFileSync(entry.file)
           const ptr = ex.malloc!(bytes.length)
@@ -231,7 +281,7 @@ export function initShapedMetrics(): void {
           const loaded: LoadedFont = { fontPtr, upem, family: entry.family }
           // Coverage check: if the sample char shapes to glyph 0 (.notdef), the font lacks this script — discard it
           hb = mod
-          if (shapeUnits(loaded, entry.sample, true) != null) fonts.set(entry.script, loaded)
+          if (shapeUnits(loaded, entry.sample, true) != null) fonts.set(slot, loaded)
         } catch {
           /* One font failing does not affect other scripts */
         }
@@ -282,7 +332,8 @@ export function shapedMeasure(
   const script = complexScriptOf(text)
   if (!script) return null
   const styleKey = `${bold ? 'b' : ''}${italic ? 'i' : ''}`
-  const font = (pref ? prefFontFor(script, pref, styleKey, text) : null) ?? fonts.get(script)
+  const font =
+    (pref ? prefFontFor(script, pref, styleKey, text) : null) ?? standIn(script, pref?.serif, text)
   if (!font) return null
   const key = gtKey(text, font.family, bold, italic)
   const gt = gtCache.get(key)
@@ -428,5 +479,5 @@ export function shapedFamily(
     const f = prefFontFor(script, pref, `${bold ? 'b' : ''}${italic ? 'i' : ''}`, text)
     if (f) return f.family
   }
-  return fonts.get(script)?.family ?? null
+  return standIn(script, pref?.serif, text)?.family ?? null
 }

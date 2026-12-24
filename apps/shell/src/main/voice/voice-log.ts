@@ -1,5 +1,6 @@
 import { appendFileSync, renameSync, statSync } from 'node:fs'
 import type { VoiceSpeechPause, VoiceSpeechReport } from '../../shared/voice-api'
+import { typesText } from './voice-guard'
 
 export interface VoiceLogAction {
   tool: string
@@ -18,11 +19,39 @@ export type VoiceLogEntry =
       ms: number
       /** ms after the speaker stopped (after it was sent, when typed): the text, the first action, the reply */
       timing?: { text: number; firstAction?: number; reply?: number }
+      /** requests the model answered, and the ms spent waiting for them */
+      model?: { rounds: number; ms: number }
+      /** run without the model */
+      quick?: true
       error?: string
     }
   | { kind: 'panel'; request: string; outcome: string }
+  /** said while a command ran and not a stop word: whether it was taken for a stop */
+  | { kind: 'stop'; command: string; said: string; stop: boolean; ms: number }
+  /** an action put to the user before it was taken: by a button, by voice, or left unanswered */
+  | {
+      kind: 'confirm'
+      ask: string
+      answer: 'yes' | 'no' | 'timeout' | 'other' | 'stopped'
+      by?: 'button' | 'said'
+      ms: number
+    }
   /** how a spoken reply played: stopped for somebody talking, or left waiting for its audio */
   | ({ kind: 'speech' } & VoiceSpeechReport)
+
+const TYPES_TEXT = new Set(['type_in_control', 'click_point', 'type_text'])
+
+/** A step as the log keeps it: of text typed into a field only how long it was, which may be a password or a card number. */
+export function loggedCall(tool: string, args: Record<string, unknown>): string {
+  const kept =
+    TYPES_TEXT.has(tool) && typeof args.text === 'string' && args.text
+      ? { ...args, text: `[${[...args.text].length} chars]` }
+      : // a password can be spelled out one key at a time
+        tool === 'press_keys' && typeof args.keys === 'string' && typesText(args.keys)
+        ? { ...args, keys: '[key]' }
+        : args
+  return `${tool} ${JSON.stringify(kept).slice(0, 300)}`
+}
 
 const LIMIT_BYTES = 1 << 20
 

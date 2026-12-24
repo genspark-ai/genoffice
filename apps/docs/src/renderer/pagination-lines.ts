@@ -23,6 +23,7 @@ import type {
   NoteBand,
   PageSlice,
   RowCellBox,
+  RowCellCut,
   RowSplitPatch,
   SectionGeom,
   SliceOutputs,
@@ -894,6 +895,20 @@ function domTableRows(el: HTMLElement, blockHeight: number, zoomFactor: number):
       zoomFactor,
     )
     const splitExtra = parseFloat(trs[i].dataset.splitExtra ?? '')
+    const splitPad = parseFloat(trs[i].dataset.splitPad ?? '')
+    // the pitch at the fill's own height: what lies outside the tr box (cell
+    // spacing, an edge row's outer border) is whatever this row measures
+    let splitFill = NaN
+    if (splitExtra > 0) {
+      const r = trs[i].getBoundingClientRect()
+      // (the gaps in its cells only: one at its bottom edge belongs to what follows)
+      const inside = gaps.reduce(
+        (sum, g) => (g.top >= r.top && g.top < r.bottom - 0.5 ? sum + g.height : sum),
+        0,
+      )
+      const trH = (r.height - inside) / zoomFactor
+      splitFill = b.height - trH + parseFloat(trs[i].style.height)
+    }
     return {
       height: b.height,
       contentBottom,
@@ -907,6 +922,8 @@ function domTableRows(el: HTMLElement, blockHeight: number, zoomFactor: number):
       ...(forcedCuts && forcedCuts.length > 0 ? { forcedCuts } : {}),
       ...(cells ? { cells } : {}),
       ...(splitExtra > 0 ? { splitExtra } : {}),
+      ...(Number.isFinite(splitPad) ? { splitPad } : {}),
+      ...(Number.isFinite(splitFill) ? { splitFill } : {}),
     }
   })
 }
@@ -1796,4 +1813,103 @@ export function singleCutCell(
     if (c !== host && cellContentBottom(c) > cutTop + 1) return null
   }
   return host
+}
+
+/** how far a resolved line may sit from the planned one (px) before the row keeps its marker */
+const SPLIT_LINE_TOL_PX = 3
+
+/**
+ * The cells of a split row that resume on the page opening at boundaryY, and
+ * the cell whose gap stands for the page turn: one that carries on to the
+ * row's last page, so the turns of a row over several pages stay in document
+ * order (a cell still going at a later turn has a gap at every earlier one).
+ */
+export function rowCellCutsAt(
+  splits: readonly RowSplitPatch[],
+  blockTop: number,
+  row: number,
+  boundaryY: number,
+): { cuts: RowCellCut[]; turnCell: number } {
+  const all = splits.find((p) => p.row === row && Math.abs(p.blockTop - blockTop) < 0.5)?.cuts ?? []
+  const last = Math.max(...all.map((c) => c.from))
+  return {
+    cuts: all.filter((c) => Math.abs(c.from - boundaryY) < 0.5),
+    turnCell: Math.min(...all.filter((c) => c.from === last).map((c) => c.cell)),
+  }
+}
+
+export interface SplitRowAnchor {
+  cut: RowCellCut
+  anchor: LineAnchor
+  /** the cell's block holding the line (the gap bleeds from its edges to the paper's) */
+  block: Element
+}
+
+/**
+ * A multi-cell row split over a page turn, as Word shows it: every cell that
+ * carries on gets its own in-cell gap at its first line on the next page. Null
+ * keeps the zero-height marker: a row inside a vertical merge or with a
+ * middle/bottom-aligned text cell (as singleCutCell), a cell resuming inside
+ * a nested table, or a planned line the DOM does not have where the plan put it.
+ */
+export function splitRowAnchors(
+  row: Element | null,
+  cuts: readonly RowCellCut[],
+  zoomFactor: number,
+  rectsOf: DomLineRectsFn = domLineRects,
+): SplitRowAnchor[] | null {
+  if (!row || cuts.length === 0) return null
+  const cells = Array.from(row.children).filter((c) => c.tagName === 'TD' || c.tagName === 'TH')
+  if (insideVerticalMerge(row) || hasHeightCoupledCell(cells, null)) return null
+  const rowTop = row.getBoundingClientRect().top
+  const out: SplitRowAnchor[] = []
+  for (const cut of cuts) {
+    const cell = cells[cut.cell] as HTMLElement | undefined
+    if (!cell) return null
+    const cellTop = cell.getBoundingClientRect().top
+    const anchor = nextLineAnchor(
+      cell,
+      (rowTop - cellTop) / zoomFactor + cut.lineY,
+      zoomFactor,
+      rectsOf,
+    )
+    const top = anchor ? anchorLineTop(anchor, zoomFactor) : null
+    if (!anchor || top === null) return null
+    if (Math.abs((top - rowTop) / zoomFactor - cut.lineY) > SPLIT_LINE_TOL_PX) return null
+    // a line inside the read-only nested-table view has no position of its own
+    if (anchorElement(anchor)?.closest('.doc-nested-table')) return null
+    out.push({ cut, anchor, block: anchorElement(anchor)?.closest('td > *, th > *') ?? cell })
+  }
+  return out
+}
+
+/** The widest border the cells draw on one side, as a CSS border value ('' = none) */
+function widestBorder(cells: readonly Element[], side: 'Top' | 'Bottom'): string {
+  let best = ''
+  let bestW = 0
+  for (const c of cells) {
+    const cs = getComputedStyle(c)
+    const w = parseFloat(cs[`border${side}Width`]) || 0
+    if (cs[`border${side}Style`] === 'none' || w <= bestW) continue
+    bestW = w
+    best = `${w}px ${cs[`border${side}Style`]} ${cs[`border${side}Color`]}`
+  }
+  return best
+}
+
+/**
+ * The lines Word closes a split row with: the row's bottom border at the foot
+ * of the page it leaves and its top border at the head of the next. A
+ * collapsed table may declare the line on the neighbouring row.
+ */
+export function splitRowEdges(row: Element): { foot: string; head: string } {
+  const cellsOf = (r: Element | null) =>
+    r && r.tagName === 'TR' && !r.classList.contains('page-gap-inline')
+      ? Array.from(r.children)
+      : []
+  const own = cellsOf(row)
+  return {
+    foot: widestBorder(own, 'Bottom') || widestBorder(cellsOf(row.nextElementSibling), 'Top'),
+    head: widestBorder(own, 'Top') || widestBorder(cellsOf(row.previousElementSibling), 'Bottom'),
+  }
 }

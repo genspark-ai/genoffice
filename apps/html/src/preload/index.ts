@@ -71,6 +71,11 @@ const api: HtmlApi = {
     ipcRenderer.on(HTML_CHANNELS.printRequest, listener)
     return () => ipcRenderer.removeListener(HTML_CHANNELS.printRequest, listener)
   },
+  onNameWithAiRequest: (handler) => {
+    const listener = () => handler()
+    ipcRenderer.on(HTML_CHANNELS.nameWithAiRequest, listener)
+    return () => ipcRenderer.removeListener(HTML_CHANNELS.nameWithAiRequest, listener)
+  },
   exportDocx: (request) => ipcRenderer.invoke(HTML_CHANNELS.exportDocx, request),
   exportPdf: (request) => ipcRenderer.invoke(HTML_CHANNELS.exportPdf, request),
   exportHtml: (request) => ipcRenderer.invoke(HTML_CHANNELS.exportHtml, request),

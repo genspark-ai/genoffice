@@ -9,10 +9,14 @@ import {
   sectionPictures,
 } from '../src/renderer/print-html'
 import {
+  clampMargins,
   decodeHeaderFooter,
+  decodeMargins,
+  encodeMargins,
   printAreasFromFormula,
   printTitleRowsFromFormula,
   resolveEffectivePageSetup,
+  resolveMargins,
   type EffectivePageSetup,
 } from '../src/renderer/print-settings'
 import type { PrintWorksheet } from '../src/renderer/print-html'
@@ -122,6 +126,48 @@ describe('printTitleRowsFromFormula', () => {
   it('returns null when absent or column-only', () => {
     expect(printTitleRowsFromFormula(undefined)).toBeNull()
     expect(printTitleRowsFromFormula("'S'!$A:$B")).toBeNull()
+  })
+})
+
+describe('custom page margins', () => {
+  const custom = { left: 0.5, right: 0.6, top: 1.25, bottom: 1.5, header: 0.2, footer: 0.4 }
+  const file = { left: 1, right: 1, top: 1, bottom: 1, header: 0.5, footer: 0.5 }
+
+  it('prints with the session values over the file margins', () => {
+    expect(resolveMargins(custom, file)).toEqual(custom)
+    expect(resolveEffectivePageSetup({ margins: custom }, { margins: file }, null).margins).toEqual(
+      custom,
+    )
+  })
+
+  it('lets a preset picked afterwards replace the custom values', () => {
+    expect(resolveMargins('wide', file)).toEqual(file)
+    expect(resolveMargins('narrow', custom).left).toBe(0.25)
+  })
+
+  it('falls back to the file margins, then to normal', () => {
+    expect(resolveMargins(undefined, file)).toEqual(file)
+    expect(resolveMargins(undefined, undefined).left).toBe(0.7)
+  })
+
+  it('clamps each edge to the 0-3in the export wire carries', () => {
+    expect(
+      clampMargins({ left: -1, right: 3.5, top: Number.NaN, bottom: 3, header: 0, footer: 9 }),
+    ).toEqual({ left: 0, right: 3, top: 0, bottom: 3, header: 0, footer: 3 })
+    expect(resolveMargins({ ...custom, top: 5 }, undefined).top).toBe(3)
+  })
+
+  it('round-trips the six edges through the command payload', () => {
+    expect(encodeMargins(custom)).toBe('0.5,0.6,1.25,1.5,0.2,0.4')
+    expect(decodeMargins(encodeMargins(custom))).toEqual(custom)
+  })
+
+  it('rejects a payload that is short, not numeric or out of range', () => {
+    expect(decodeMargins('1,1,1,1,1')).toBeNull()
+    expect(decodeMargins('1,1,1,1,1,x')).toBeNull()
+    expect(decodeMargins('1,1,,1,1,1')).toBeNull()
+    expect(decodeMargins('1,1,1,1,1,-0.1')).toBeNull()
+    expect(decodeMargins('1,1,3.01,1,1,1')).toBeNull()
   })
 })
 

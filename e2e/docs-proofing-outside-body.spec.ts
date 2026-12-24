@@ -442,7 +442,7 @@ test('New Comment is live at a caret that touches no word, and holds on to the w
       editor.chain().focus().setTextSelection(at).run()
     })
     await page.getByRole('button', { name: 'Review', exact: true }).click()
-    const newComment = page.locator('.rb-big', { hasText: 'New Comment' })
+    const newComment = page.locator('.rb-big:not(.rb-group-fold)', { hasText: 'New Comment' })
     await expect(newComment).toBeEnabled()
     await newComment.click()
     const pane = page.locator('.comments-pane')

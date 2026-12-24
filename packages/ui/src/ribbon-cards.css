@@ -1,0 +1,87 @@
+/* The band on raised cards, in every editor (imported by ribbon-collapse.css).
+ * Current Office sets the ribbon on a white rounded card with its assistant on
+ * a second one, in the same place on every tab.
+ *
+ * Markup contract, inside the .ribbon-collapsible root: the Genspark entry in
+ * a `.ribbon-ai-card` that also wears the app's band class (so its button keeps
+ * every band rule), then the [data-ribbon-body] band. Only the band scrolls and
+ * is measured by ribbon-fit. */
+.ribbon-collapsible {
+  --ribbon-edge-bg: var(--chrome-bg);
+
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+}
+
+.ribbon-collapsible > * {
+  grid-column: 1 / -1;
+}
+
+.ribbon-collapsible.ribbon-collapsible > :is([data-ribbon-body], .ribbon-ai-card) {
+  grid-column: 2;
+  min-width: 0;
+  /* air between the active tab's underline and the card */
+  margin: 6px 8px;
+  border-radius: var(--radius-12);
+  background: var(--chrome-bg);
+  box-shadow: var(--ribbon-card-shadow);
+}
+
+.ribbon-collapsible.ribbon-collapsible > .ribbon-ai-card {
+  grid-column: 1;
+  overflow: visible;
+  margin-inline-end: 0;
+  padding-inline: 12px;
+}
+
+.ribbon-collapsible.ribbon-collapsed > .ribbon-ai-card {
+  display: none;
+}
+
+/* the fade under a scroll arrow ends in the card's own corner */
+.ribbon-collapsible > .ribbon-edge-start {
+  border-start-start-radius: var(--radius-12);
+  border-end-start-radius: var(--radius-12);
+}
+
+.ribbon-collapsible > .ribbon-edge-end {
+  border-start-end-radius: var(--radius-12);
+  border-end-end-radius: var(--radius-12);
+}
+
+/* ---- the Genspark mark: 28px, centred on its caption ----
+ * As tall as the page glyphs beside it, on the same 32px plate. The caption is
+ * 14px wider than the plate, so pulling the ⌄ (14px) in by half of that on both
+ * sides keeps it against the plate and adds nothing to the card's width.
+ * Slides and Sheets build the entry differently and centre it in their own css. */
+.ribbon-collapsible:not(.ribbon-compact) > .ribbon-ai-card .rb-big-split.rb-ai-split {
+  grid-template-areas:
+    'glyph caret'
+    'caption .';
+}
+
+.ribbon-collapsible:not(.ribbon-compact)
+  > .ribbon-ai-card
+  .rb-big-split.rb-ai-split
+  > .rb-big.ai-entry
+  > .rb-big-icon {
+  justify-self: center;
+}
+
+.ribbon-collapsible:not(.ribbon-compact)
+  > .ribbon-ai-card
+  .rb-big-split.rb-ai-split
+  > .rb-big.ai-entry
+  > .rb-big-icon
+  > svg {
+  width: 28px;
+  height: 28px;
+  margin: -1px 0;
+}
+
+.ribbon-collapsible:not(.ribbon-compact)
+  > .ribbon-ai-card
+  .rb-big-split.rb-ai-split
+  > .rb-big-split-caret {
+  margin-inline: -7px;
+}

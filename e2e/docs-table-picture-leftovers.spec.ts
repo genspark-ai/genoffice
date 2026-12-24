@@ -71,7 +71,7 @@ const trackChangesOn = async (page: Page) => {
 const resolveAll = async (page: Page, verb: 'Accept' | 'Reject') => {
   await ribbonTab(page, 'Review')
   await page
-    .locator('[data-ribbon-body] button:is(.rb-big, .rb-small)', {
+    .locator('[data-ribbon-body] button:is(.rb-big, .rb-small):not(.rb-group-fold)', {
       hasText: new RegExp(`^${verb}$`),
     })
     .click()

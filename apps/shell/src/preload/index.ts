@@ -952,6 +952,13 @@ const voiceShellApi: VoiceShellApi = {
     ipcRenderer.on(VOICE_SHELL_CHANNELS.enabledChanged, listener)
     return () => ipcRenderer.removeListener(VOICE_SHELL_CHANNELS.enabledChanged, listener)
   },
+  getWindowOpen: async () =>
+    (await ipcRenderer.invoke(VOICE_SHELL_CHANNELS.getWindowOpen)) === true,
+  onWindowOpenChanged(handler) {
+    const listener = (_event: IpcRendererEvent, open: unknown) => handler(open === true)
+    ipcRenderer.on(VOICE_SHELL_CHANNELS.windowOpenChanged, listener)
+    return () => ipcRenderer.removeListener(VOICE_SHELL_CHANNELS.windowOpenChanged, listener)
+  },
   getModels: () => ipcRenderer.invoke(VOICE_SHELL_CHANNELS.getModels),
   setModels: (settings) => ipcRenderer.invoke(VOICE_SHELL_CHANNELS.setModels, settings),
   testModels: (settings) => ipcRenderer.invoke(VOICE_SHELL_CHANNELS.testModels, settings),

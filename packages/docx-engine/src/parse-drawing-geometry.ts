@@ -3,7 +3,7 @@
 import { attrsOf, childrenOf, findChild, nameOf, type XNode } from './xml-utils'
 import { EMU_PER_PX } from './parse-xml-text'
 import { placedOutsideGroup, type GroupXfrm } from './group-drawings'
-import { DEFAULT_THEME_COLORS } from './theme'
+import { DEFAULT_THEME_COLORS, DEFAULT_THEME_LINE_WIDTHS } from './theme'
 import type {
   SectionSettings,
   TextGlow,
@@ -13,6 +13,7 @@ import type {
   TextFillStop,
   TextReflection,
   TextShadow,
+  LineEndSize,
   TextboxDisplay,
   ThemeColors,
 } from './types'
@@ -51,11 +52,64 @@ export function applyXfrmFlips(
 /** the box a level or vertical line takes across its stroke */
 export const LINE_BAND_PX = 12
 
+/** a:prstGeom a:avLst guides written as plain values (`fmla="val N"`), by name */
+export function prstAdjustOf(spPr: XNode): Record<string, number> | undefined {
+  const avLst = findChild(findChild(spPr, 'a:prstGeom') ?? {}, 'a:avLst')
+  const out: Record<string, number> = {}
+  for (const gd of avLst ? childrenOf(avLst) : []) {
+    if (nameOf(gd) !== 'a:gd') continue
+    const { name, fmla } = attrsOf(gd)
+    const val = /^val\s+(-?\d+)$/.exec(fmla ?? '')?.[1]
+    if (name && val !== undefined) out[name] = parseInt(val, 10)
+  }
+  return Object.keys(out).length > 0 ? out : undefined
+}
+
+/** which ends of an a:ln carry an arrow (a:headEnd is the start of the outline) */
+export function lineEndsOf(ln: XNode): 'head' | 'tail' | 'both' | undefined {
+  const arrow = (name: string): boolean => {
+    const type = attrsOf(findChild(ln, name) ?? {})['type']
+    return !!type && type !== 'none'
+  }
+  const head = arrow('a:headEnd')
+  const tail = arrow('a:tailEnd')
+  return head && tail ? 'both' : head ? 'head' : tail ? 'tail' : undefined
+}
+
+/** width (px) of the theme line style a shape's wps:style a:lnRef names */
+export function lnRefWidthPx(
+  shape: XNode,
+  widths: readonly number[] = DEFAULT_THEME_LINE_WIDTHS,
+): number | undefined {
+  const ref = findChild(findChild(shape, 'wps:style') ?? {}, 'a:lnRef')
+  const idx = parseInt(attrsOf(ref ?? {})['idx'] ?? '', 10)
+  const emu = idx > 0 ? widths[idx - 1] : undefined
+  return emu ? Math.round((emu / EMU_PER_PX) * 100) / 100 : undefined
+}
+
+/** w / len of the arrowed ends of an a:ln that are not the default `med` */
+export function lineEndSizesOf(ln: XNode): TextboxDisplay['lineEndSizes'] {
+  const out: NonNullable<TextboxDisplay['lineEndSizes']> = {}
+  for (const [name, key] of [
+    ['a:headEnd', 'head'],
+    ['a:tailEnd', 'tail'],
+  ] as const) {
+    const a = attrsOf(findChild(ln, name) ?? {})
+    if (!a['type'] || a['type'] === 'none') continue
+    const size: LineEndSize = {}
+    if (a['w'] === 'sm' || a['w'] === 'lg') size.w = a['w']
+    if (a['len'] === 'sm' || a['len'] === 'lg') size.len = a['len']
+    if (size.w || size.len) out[key] = size
+  }
+  return out.head || out.tail ? out : undefined
+}
+
 /** wps line shape → display-only line box (synthetic prst carries the arrow ends) */
 export function lineBoxOf(
   shape: XNode,
   theme?: ThemeColors | null,
   ctm?: GroupCtm | null,
+  themeLineWidths?: readonly number[],
 ): TextboxDisplay | null {
   const spPr = findChild(shape, 'wps:spPr')
   if (!spPr) return null
@@ -63,19 +117,28 @@ export function lineBoxOf(
   if (!prst || !LINE_PRSTS.has(prst)) return null
   const box: TextboxDisplay = { paras: [], readOnly: true }
   const ln = findChild(spPr, 'a:ln')
+  const pattFill = findChild(ln ?? {}, 'a:pattFill')
   const border =
-    (ln
-      ? attrsOf(findChild(findChild(ln, 'a:solidFill') ?? {}, 'a:srgbClr') ?? {})['val']
-      : undefined) ??
+    (ln ? colorNodeHex(findChild(ln, 'a:solidFill'), theme) : undefined) ??
+    (pattFill ? colorNodeHex(findChild(pattFill, 'a:fgClr'), theme) : undefined) ??
     // theme-styled connectors (Word gallery): stroke from wps:style a:lnRef
     colorNodeHex(findChild(findChild(shape, 'wps:style') ?? {}, 'a:lnRef'), theme)
   box.borderColor = border ?? '000000'
+  const pattern = attrsOf(pattFill ?? {})['prst']
+  if (pattern) {
+    const bg = colorNodeHex(findChild(pattFill!, 'a:bgClr'), theme)
+    box.borderPattern = { prst: pattern, ...(bg ? { bg } : {}) }
+  }
+  const dash = attrsOf(findChild(ln ?? {}, 'a:prstDash') ?? {})['val']
+  if (dash && dash !== 'solid') box.borderDash = /dot/i.test(dash) ? 'dotted' : 'dashed'
   const arrowEnd = (name: string): boolean => {
     const type = attrsOf(findChild(ln ?? {}, name) ?? {})['type']
     return !!type && type !== 'none'
   }
   const head = arrowEnd('a:headEnd')
   const tail = arrowEnd('a:tailEnd')
+  const endSizes = ln ? lineEndSizesOf(ln) : undefined
+  if (endSizes) box.lineEndSizes = endSizes
   box.prst = prst.startsWith('bentConnector')
     ? 'lineBent'
     : prst.startsWith('curvedConnector')
@@ -104,6 +167,11 @@ export function lineBoxOf(
   const lnW = parseInt(ln ? (attrsOf(ln)['w'] ?? '') : '', 10)
   if (Number.isFinite(lnW) && lnW > 0)
     box.borderWidthPx = Math.round((lnW / EMU_PER_PX) * 100) / 100
+  else {
+    // an a:ln without a width keeps the width of the theme line style
+    const themed = lnRefWidthPx(shape, themeLineWidths)
+    if (themed) box.borderWidthPx = themed
+  }
   if (Number.isFinite(cy) && cy > 0) {
     box.heightPx = Math.round((cy * (ctm?.sy ?? 1)) / EMU_PER_PX)
     box.minHeightPx = box.heightPx
@@ -115,7 +183,8 @@ export function lineBoxOf(
     } else if (straight && (box.heightPx > 12 || box.flipH || box.flipV)) box.lineDiag = true
   } else {
     // zero-height extent = Word's horizontal line; keep a 12 px grab band
-    box.heightPx = 12
+    box.heightPx = LINE_BAND_PX
+    if (straight && cy === 0) box.lineFlat = true
   }
   // a:headEnd decorates the start point: a head-only arrow renders as the
   // reversed segment so the renderer's single arrowhead lands on the right tip
@@ -224,6 +293,18 @@ export function colorNodeHex(
         .toUpperCase(),
     )
     .join('')
+}
+
+/** a:duotone → its two colours as '#RRGGBB', darkest tone first */
+export function duotoneHexes(
+  duotone: XNode | undefined,
+  theme?: ThemeColors | null,
+): [string, string] | undefined {
+  if (!duotone) return undefined
+  const [dark, light] = childrenOf(duotone)
+    .filter((c) => COLOR_NODE_NAMES.includes(nameOf(c) ?? ''))
+    .map((c) => colorNodeHex({ 'a:solidFill': [c] }, theme))
+  return dark && light ? [`#${dark}`, `#${light}`] : undefined
 }
 
 const COLOR_NODE_NAMES = ['a:srgbClr', 'a:schemeClr', 'a:sysClr', 'a:prstClr']
@@ -439,6 +520,17 @@ export function resolveAnchorPagePos(
   return pos
 }
 
+/** the side-margin strip a drawing is placed in (by posOffset or wp:align), if any */
+export function sideStripOf(meta: DrawingAnchorMeta): 'left' | 'right' | undefined {
+  if (meta.relH !== 'leftMargin' && meta.relH !== 'rightMargin') return undefined
+  const placed =
+    meta.offsetXEmu !== undefined ||
+    meta.alignH === 'left' ||
+    meta.alignH === 'center' ||
+    meta.alignH === 'right'
+  return placed ? (meta.relH === 'leftMargin' ? 'left' : 'right') : undefined
+}
+
 /**
  * X of a drawing anchored to a side-margin strip (relativeFrom leftMargin /
  * rightMargin, by posOffset or wp:align inside the strip), as an EMU offset
@@ -448,8 +540,9 @@ export function sideMarginXEmu(
   meta: DrawingAnchorMeta,
   sect: SectionSettings | undefined,
 ): number | undefined {
-  if (!sect || (meta.relH !== 'leftMargin' && meta.relH !== 'rightMargin')) return undefined
-  const left = meta.relH === 'leftMargin'
+  const strip = sideStripOf(meta)
+  if (!sect || !strip) return undefined
+  const left = strip === 'left'
   const stripW = (left ? sect.marginLeft : sect.marginRight) * EMU_PER_TWIP
   const origin = left
     ? -stripW
@@ -457,8 +550,7 @@ export function sideMarginXEmu(
   if (meta.offsetXEmu !== undefined) return origin + meta.offsetXEmu
   const w = meta.extentXEmu ?? 0
   if (meta.alignH === 'center') return origin + Math.round((stripW - w) / 2)
-  if (meta.alignH === 'right') return origin + stripW - w
-  return meta.alignH === 'left' ? origin : undefined
+  return meta.alignH === 'right' ? origin + stripW - w : origin
 }
 
 /**

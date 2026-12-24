@@ -1,3 +1,4 @@
+import { RibbonGroup } from '@genoffice/ui/ribbon-group'
 import { useContext, useRef, useState } from 'react'
 import { type SectionSettings } from '@genoffice/docx-engine'
 import { MarginDialog, marginsFitPage, type PageMargins } from './MarginDialog'
@@ -10,20 +11,10 @@ import { RbCommand, RibbonCommandContext, useRibbonCommand, useRunCommand } from
 import { textDirectionContext } from '../commands/text-direction'
 import { ArrangeGroup } from './ribbon-arrange-group'
 import { useMeasurement } from '../use-measurement'
-import {
-  IconCaret,
-  IconColumns,
-  IconMargins,
-  IconOrientation,
-  IconPageBreak,
-  IconPageSize,
-  IconTextDirection,
-  IconLineNumbers,
-  IconHyphenation,
-} from './icons'
+import { IconCaret } from './icons'
+import { WordIcon } from './word-icons'
 
-/** icon size for the big icon-over-label ribbon buttons (slides ribbon parity) */
-import { BIG, TabProps, activeParaAttrs, setParaAttrs, toggleDropdown } from './ribbon-tabs'
+import { TabProps, activeParaAttrs, setParaAttrs, toggleDropdown } from './ribbon-tabs'
 
 /** Word's Margins gallery order; Mirrored's left/right are inside/outside and switch on w:mirrorMargins */
 export const MARGIN_PRESETS: Array<{
@@ -228,11 +219,19 @@ export function LayoutTab({
     `${attr}:${shown ?? ''}:${hasDoc}:${editor.state.selection.from}`
   /** Word shows indents in the measurement unit and permits negative ones
    *  (text into the margin); the ribbon bounds them by the page width. */
-  const indentInput = (attr: string, title: string, caption: string) => {
+  const indentInput = (
+    attr: string,
+    title: string,
+    caption: string,
+    icon: 'layoutIndentLeft' | 'layoutIndentRight',
+  ) => {
     const twips = Number(paraAttrs[attr]) || 0
     const bound = section?.pageWidth ?? 12240
     return (
       <label className="layout-num" data-tip={title}>
+        <span className="layout-num-icon">
+          <WordIcon name={icon} />
+        </span>
         <span>{caption}</span>
         <LengthInput
           key={fieldKey(attr)}
@@ -251,11 +250,19 @@ export function LayoutTab({
   }
   /** Spacing stays in points, as in Word. Commit on Enter/blur (not per
    *  keystroke) so a half-typed value is not clamped mid-entry. */
-  const ptInput = (attr: string, title: string, caption: string) => {
+  const ptInput = (
+    attr: string,
+    title: string,
+    caption: string,
+    icon: 'layoutSpaceBefore' | 'layoutSpaceAfter',
+  ) => {
     const twips = Number(paraAttrs[attr]) || 0
     const shown = Math.round(twips / 20)
     return (
       <label className="layout-num" data-tip={title}>
+        <span className="layout-num-icon">
+          <WordIcon name={icon} />
+        </span>
         <span>{caption}</span>
         <input
           type="number"
@@ -288,7 +295,7 @@ export function LayoutTab({
 
   return (
     <>
-      <div className="ribbon-group">
+      <RibbonGroup ownItems label={t('ribbonGroupPageSetup')}>
         <div className="ribbon-group-items">
           <div className="rb-split-wrap">
             <button
@@ -298,7 +305,7 @@ export function LayoutTab({
               onClick={() => toggleDropdown(setDropdown, 'textdirection')}
             >
               <span className="rb-big-icon">
-                <IconTextDirection size={BIG} />
+                <WordIcon name="layoutTextDirection" />
                 <IconCaret />
               </span>
               <span>{t('ribbonTextDirection')}</span>
@@ -333,7 +340,7 @@ export function LayoutTab({
               onClick={() => toggleDropdown(setDropdown, 'margins')}
             >
               <span className="rb-big-icon">
-                <IconMargins size={BIG} />
+                <WordIcon name="layoutMargins" />
                 <IconCaret />
               </span>
               <span>{t('ribbonMargins')}</span>
@@ -391,7 +398,7 @@ export function LayoutTab({
               onClick={() => toggleDropdown(setDropdown, 'orient')}
             >
               <span className="rb-big-icon">
-                <IconOrientation size={BIG} />
+                <WordIcon name="layoutOrientation" />
                 <IconCaret />
               </span>
               <span>{t('ribbonOrientation')}</span>
@@ -425,7 +432,7 @@ export function LayoutTab({
               onClick={() => toggleDropdown(setDropdown, 'paper')}
             >
               <span className="rb-big-icon">
-                <IconPageSize size={BIG} />
+                <WordIcon name="layoutSize" />
                 <IconCaret />
               </span>
               <span>{t('ribbonPaperSize')}</span>
@@ -464,7 +471,7 @@ export function LayoutTab({
               onClick={() => toggleDropdown(setDropdown, 'columns')}
             >
               <span className="rb-big-icon">
-                <IconColumns size={BIG} />
+                <WordIcon name="layoutColumns" />
                 <IconCaret />
               </span>
               <span>{t('ribbonColumns')}</span>
@@ -495,7 +502,7 @@ export function LayoutTab({
               onClick={() => toggleDropdown(setDropdown, 'sectbreak')}
             >
               <span className="rb-big-icon">
-                <IconPageBreak size={BIG} />
+                <WordIcon name="layoutBreaks" />
                 <IconCaret />
               </span>
               <span>{t('ribbonBreaks')}</span>
@@ -543,7 +550,7 @@ export function LayoutTab({
                 data-tip={t('ribbonLineNumbers')}
                 onClick={() => toggleDropdown(setDropdown, 'linenumbers')}
               >
-                <IconLineNumbers size={14} />
+                <WordIcon name="layoutLineNumbers" />
                 <span className="rb-small-label">{t('ribbonLineNumbers')}</span>
                 <IconCaret />
               </button>
@@ -571,30 +578,45 @@ export function LayoutTab({
               )}
             </div>
             <RbCommand cmd="tools-hyphenation" look="small">
-              <IconHyphenation size={14} />
+              <WordIcon name="layoutHyphenation" />
             </RbCommand>
           </div>
         </div>
         <div className="ribbon-group-label">{t('ribbonGroupPageSetup')}</div>
-      </div>
+      </RibbonGroup>
 
       <div className="ribbon-sep" />
 
-      <div className="ribbon-group">
+      <RibbonGroup ownItems label={t('ribbonGroupParagraph')}>
         <div className="ribbon-group-items layout-para">
           <div className="layout-col">
             <span className="layout-col-head">{t('ribbonParaIndent')}</span>
-            {indentInput('indentLeft', t('ribbonIndentLeft'), t('ribbonParaLeft'))}
-            {indentInput('indentRight', t('ribbonIndentRight'), t('ribbonParaRight'))}
+            {indentInput(
+              'indentLeft',
+              t('ribbonIndentLeft'),
+              t('ribbonParaLeft'),
+              'layoutIndentLeft',
+            )}
+            {indentInput(
+              'indentRight',
+              t('ribbonIndentRight'),
+              t('ribbonParaRight'),
+              'layoutIndentRight',
+            )}
           </div>
           <div className="layout-col">
             <span className="layout-col-head">{t('ribbonParaSpacing')}</span>
-            {ptInput('spaceBefore', t('ribbonSpaceBefore'), t('ribbonParaBefore'))}
-            {ptInput('spaceAfter', t('ribbonSpaceAfter'), t('ribbonParaAfter'))}
+            {ptInput(
+              'spaceBefore',
+              t('ribbonSpaceBefore'),
+              t('ribbonParaBefore'),
+              'layoutSpaceBefore',
+            )}
+            {ptInput('spaceAfter', t('ribbonSpaceAfter'), t('ribbonParaAfter'), 'layoutSpaceAfter')}
           </div>
         </div>
         <div className="ribbon-group-label">{t('ribbonGroupParagraph')}</div>
-      </div>
+      </RibbonGroup>
 
       <div className="ribbon-sep" />
 

@@ -78,7 +78,7 @@ export function CustomShowDialog({
   }
 
   return (
-    <div className="modal-backdrop" onClick={onClose}>
+    <div className="modal-backdrop">
       <div
         className="modal csd"
         role="dialog"

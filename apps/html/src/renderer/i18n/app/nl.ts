@@ -74,6 +74,7 @@ export const nl = {
   aiNameFile: 'Naam geven met AI…',
   ribbonCollapse: 'Het lint samenvouwen',
   ribbonExpand: 'Het lint uitvouwen',
+  ribbonCompact: 'Compact lint (alleen pictogrammen)',
   ribbonGroupInsert: 'Invoegen',
   editText: 'Tekst bewerken',
   fontSize: 'Lettergrootte',

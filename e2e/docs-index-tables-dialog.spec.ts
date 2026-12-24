@@ -128,7 +128,9 @@ const clickLine = (page: Page, text: string | RegExp) =>
 
 const updateTable = (page: Page, nth: number) =>
   page
-    .locator('[data-ribbon-body] button:is(.rb-big, .rb-small)', { hasText: /^Update Table$/ })
+    .locator('[data-ribbon-body] button:is(.rb-big, .rb-small):not(.rb-group-fold)', {
+      hasText: /^Update Table$/,
+    })
     .nth(nth)
     .click()
 
@@ -438,7 +440,9 @@ test('Index and Table of Authorities options: run-in, right aligned pages, every
     await page.screenshot({ path: test.info().outputPath('index-run-in.png') })
     await page.locator('.ribbon-tab', { hasText: /^References$/ }).click()
     await page
-      .locator('[data-ribbon-body] button:is(.rb-big, .rb-small)', { hasText: /^Update Index$/ })
+      .locator('[data-ribbon-body] button:is(.rb-big, .rb-small):not(.rb-group-fold)', {
+        hasText: /^Update Index$/,
+      })
       .first()
       .click()
     await expect
@@ -461,7 +465,9 @@ test('Index and Table of Authorities options: run-in, right aligned pages, every
     await prompt.locator('input[name="main"]').press('Enter')
     await expect(prompt).toBeHidden()
     await page
-      .locator('[data-ribbon-body] button:is(.rb-big, .rb-small)', { hasText: /^Update Index$/ })
+      .locator('[data-ribbon-body] button:is(.rb-big, .rb-small):not(.rb-group-fold)', {
+        hasText: /^Update Index$/,
+      })
       .first()
       .click()
     await expect

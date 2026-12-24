@@ -10,7 +10,7 @@ import JSZip from 'jszip'
 import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { launchShell, closeAndSaveVideo, waitForPageWithUrl } from './helpers'
+import { launchShell, closeAndSaveVideo, waitForPageWithUrl, reveal } from './helpers'
 import {
   docxWith,
   groupParagraph,
@@ -192,9 +192,10 @@ test('a picture beside a shape in one paragraph turns with Rotate; Ungroup is of
   )
   const FRAME = '.doc-page .doc-textbox-picture'
   const layout = async (page: Page, button: RegExp) => {
-    const big = page.locator('.rb-big', { hasText: button })
-    if (!(await big.isVisible())) await page.locator('.ribbon-tab', { hasText: /^Layout$/ }).click()
-    return big
+    const big = page.locator('.rb-big:not(.rb-group-fold)', { hasText: button })
+    if ((await big.count()) === 0)
+      await page.locator('.ribbon-tab', { hasText: /^Layout$/ }).click()
+    return reveal(big)
   }
   let launched = await launchShell({
     onboardingSeen: true,

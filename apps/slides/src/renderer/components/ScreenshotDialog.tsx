@@ -169,7 +169,7 @@ export function ScreenshotDialog({
   }
 
   return (
-    <div className="modal-backdrop" onClick={onClose}>
+    <div className="modal-backdrop">
       <div
         className={`modal screenshot-dlg${clip ? ' screenshot-clipping' : ''}`}
         {...dialogProps}

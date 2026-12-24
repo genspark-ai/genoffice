@@ -230,9 +230,9 @@ test('align to slide or to the selection, the Align submenu, Lock, and the Selec
     // Home > Arrange > Align is a submenu: pointer opens it, it stays inside the window
     const home = page.locator('.ribbon-tab', { hasText: /^Home$/ }).first()
     if (!(await home.evaluate((el) => el.classList.contains('active')))) await home.click()
-    const arrange = page.locator('.rb-big', { hasText: 'Arrange' }).first()
+    const arrange = page.locator('.rb-big:not(.rb-group-fold)', { hasText: 'Arrange' }).first()
     if (!(await arrange.isVisible())) {
-      await page.locator('[data-rbgroup="drawing"] .rb-big').first().click()
+      await page.locator('[data-ribbon-group="drawing"] > .rb-group-fold').click()
     }
     await arrange.click()
     const alignRow = page.locator('.rb-arrange-menu .rb-sub-trigger', { hasText: 'Align' })

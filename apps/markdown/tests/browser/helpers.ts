@@ -77,6 +77,7 @@ export async function openSource(
         writeExportImage: async () => ({ ok: false, error: 'not used in renderer coverage' }),
         finishImageExport: async () => ({ ok: false, error: 'not used in renderer coverage' }),
         onPrintRequest: () => off,
+        onNameWithAiRequest: () => off,
         exportDocx: async () => ({ ok: false, error: 'not used in renderer coverage' }),
         exportPdf: async () => ({ ok: false, error: 'not used in renderer coverage' }),
         onChromePressed: () => off,

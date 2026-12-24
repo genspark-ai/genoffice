@@ -102,7 +102,9 @@ async function openDoc(docPath: string) {
 /** picks an item of one of the Layout tab's page setup menus */
 async function layoutPick(page: Page, control: string, item: string | RegExp) {
   const button = page
-    .locator('[data-ribbon-body] button:is(.rb-big, .rb-small)', { hasText: control })
+    .locator('[data-ribbon-body] button:is(.rb-big, .rb-small):not(.rb-group-fold)', {
+      hasText: control,
+    })
     .first()
   // clicking the tab that is already open folds the ribbon away
   if (!(await button.isVisible()))
@@ -336,7 +338,9 @@ test('a page setup change made before an earlier render has settled is still its
   try {
     await page.locator('.ribbon-tab', { hasText: /^Layout$/ }).click()
     await page
-      .locator('[data-ribbon-body] button:is(.rb-big, .rb-small)', { hasText: 'Orientation' })
+      .locator('[data-ribbon-body] button:is(.rb-big, .rb-small):not(.rb-group-fold)', {
+        hasText: 'Orientation',
+      })
       .first()
       .click()
     const landscape = page.locator('[data-rb-panel] button', { hasText: 'Landscape' }).first()

@@ -3,11 +3,16 @@ import {
   bandGapRows,
   bandSpans,
   blockedRows,
+  columnSpanRect,
   firstWord,
   floatStacks,
+  measureAtFullWidth,
   pageBoxObstacles,
   pageBoxObstaclesSig,
   placeLine,
+  strayFullHeight,
+  strayPlacement,
+  strayWrite,
   type FloatBox,
   type ObstacleRect,
 } from '../src/renderer/editor/wrap-obstacles'
@@ -363,5 +368,170 @@ describe('blockedRows (frames that leave a line no place beside them)', () => {
       { left: 0, right: COL, top: 100, bottom: 250 },
       { left: 0, right: COL, top: 300, bottom: 400 },
     ])
+  })
+})
+
+describe('columnSpanRect (genoffice#3320, two tables side by side in one wrapped group)', () => {
+  // the left table is 1 px taller than the right one
+  const own: ObstacleRect[] = [
+    { left: -14, right: 300, top: 150, bottom: 291.6 },
+    { left: 306, right: 620, top: 150, bottom: 290.6 },
+  ]
+
+  it('covers the column down to the tallest shape', () => {
+    expect(columnSpanRect(own, 0, COL)).toEqual([
+      { left: -14, right: COL, top: 150, bottom: 291.6 },
+    ])
+  })
+
+  it('leaves the next line no gap beside the shorter shape', () => {
+    const separate = placeLine(own, 291, LINE, 0, COL, 120)
+    expect(separate.left).toBeCloseTo(300)
+    const joined = placeLine(columnSpanRect(own, 0, COL), 291, LINE, 0, COL, 120)
+    expect(joined).toEqual({ top: 291.6, left: 0, right: COL })
+  })
+
+  it('keeps a narrow drawing of the same anchor that sits in rows of its own', () => {
+    const narrow: ObstacleRect = { left: 400, right: 520, top: 320, bottom: 400 }
+    expect(columnSpanRect([...own, narrow], 0, COL)).toEqual([
+      { left: -14, right: COL, top: 150, bottom: 291.6 },
+      narrow,
+    ])
+  })
+
+  it('keeps shapes side by side that leave a usable gap', () => {
+    const pair: ObstacleRect[] = [
+      { left: 0, right: 200, top: 0, bottom: 80 },
+      { left: 260, right: COL, top: 0, bottom: 60 },
+    ]
+    expect(columnSpanRect(pair, 0, COL)).toEqual(pair)
+  })
+
+  it('adds nothing for a wrapper with no placed shape', () => {
+    expect(columnSpanRect([], 0, COL)).toEqual([])
+  })
+})
+
+describe('strayPlacement (genoffice#3320, the anchor paragraph wraps around its own drawing)', () => {
+  // a picture at the column right, starting one line below the paragraph top
+  const pic = box(424, 200, LINE, 80)
+
+  it('narrows the whole paragraph when a later line would run under the drawing', () => {
+    expect(strayPlacement([pic], 0, LINE, 3 * LINE, 0, COL, 60)).toEqual({
+      top: 0,
+      left: 0,
+      right: 412,
+    })
+  })
+
+  it('keeps a paragraph that ends above the drawing at full width', () => {
+    expect(strayPlacement([pic], 0, LINE, LINE, 0, COL, 60)).toEqual({
+      top: 0,
+      left: 0,
+      right: COL,
+    })
+  })
+
+  it('lets the first line decide when no gap holds the whole paragraph', () => {
+    const band: ObstacleRect = { left: 0, right: COL, top: 2 * LINE, bottom: 200 }
+    expect(strayPlacement([band], 0, LINE, 5 * LINE, 0, COL, 60)).toEqual({
+      top: 0,
+      left: 0,
+      right: COL,
+    })
+  })
+
+  it('starts below a drawing that leaves the first word no room', () => {
+    const wide: ObstacleRect = { left: 0, right: COL - 20, top: 0, bottom: 90 }
+    expect(strayPlacement([wide], 0, LINE, 2 * LINE, 0, COL, 60).top).toBe(90)
+  })
+})
+
+describe('strayWrite (the anchor text shares its top pad with the band layout)', () => {
+  it('leaves a top pad it did not write alone when it only narrows the text', () => {
+    const w = strayWrite(0, [0, 212], [0, 0], false, false)!
+    expect(w.style).toEqual({ 'padding-left': '0.0px', 'padding-right': '212.0px' })
+    expect(w.data).toEqual({ obsDrop: undefined, obsSide: '0 0 0 0' })
+  })
+
+  it('writes its own drop and takes it back', () => {
+    expect(strayWrite(90, [0, 0], [0, 0], false, false)!.style).toEqual({ 'padding-top': '90.0px' })
+    expect(strayWrite(0, [0, 0], [0, 0], true, false)!.style).toEqual({ 'padding-top': '' })
+  })
+
+  it('puts the side pads back to what the text had', () => {
+    expect(strayWrite(0, [0, 0], [28, 0], false, true)!.style).toEqual({
+      'padding-left': '28.0px',
+      'padding-right': '',
+    })
+  })
+
+  it('remembers the height the text had at full width, so the narrowed text decides the same', () => {
+    const pic = box(424, 200, LINE, 80)
+    const low: ObstacleRect = { left: 0, right: 400, top: 4 * LINE, bottom: 200 }
+    // three lines at full width; narrowed, the text runs to six and meets the lower drawing
+    const first = strayPlacement([pic, low], 0, LINE, 3 * LINE, 0, COL, 60)
+    expect(first.right).toBe(412)
+    const stored = strayWrite(0, [0, COL - first.right], [0, 0], false, false, [3 * LINE, COL])!
+    const [, , fullH, width] = stored.data.obsSide!.split(' ').map(Number)
+    expect(width).toBe(COL)
+    expect(strayPlacement([pic, low], 0, LINE, fullH, 0, COL, 60)).toEqual(first)
+    expect(strayPlacement([pic, low], 0, LINE, 6 * LINE, 0, COL, 60).right).toBe(COL)
+  })
+
+  it('only puts the side pads back when asked to reset, never the top pad', () => {
+    expect(strayWrite(0, [0, 0], [0, 0], false, true)!.style).toEqual({
+      'padding-left': '',
+      'padding-right': '',
+    })
+  })
+
+  it('writes nothing for text nothing touches', () => {
+    expect(strayWrite(0, [0, 0], [28, 0], false, false)).toBeNull()
+  })
+})
+
+describe('strayFullHeight (the wrap is decided in the pass that finds the width changed)', () => {
+  const pic = box(424, 200, LINE, 80)
+  const never = () => {
+    throw new Error('measured')
+  }
+
+  it('takes the measured height of text that is not narrowed', () => {
+    expect(strayFullHeight(false, [], COL, 2 * LINE, never)).toBe(2 * LINE)
+  })
+
+  it('keeps the stored full-width height while the width it was measured at holds', () => {
+    expect(strayFullHeight(true, [0, 0, 3 * LINE, COL], COL + 0.4, 6 * LINE, never)).toBe(3 * LINE)
+  })
+
+  it('measures at full width again when the width changed, and the same pass wraps the text', () => {
+    // narrowed in a wider column; the column is now COL and the text is six narrowed lines
+    const stored = [0, 0, 2 * LINE, 800]
+    const fullH = strayFullHeight(true, stored, COL, 6 * LINE, () => 3 * LINE)
+    expect(fullH).toBe(3 * LINE)
+    expect(strayPlacement([pic], 0, LINE, fullH, 0, COL, 60)).toEqual({
+      top: 0,
+      left: 0,
+      right: 412,
+    })
+  })
+})
+
+describe('measureAtFullWidth', () => {
+  it('measures with the base side pads and puts the inline pads back', () => {
+    const el = document.createElement('div')
+    el.style.paddingLeft = '0px'
+    el.style.paddingRight = '212px'
+    el.style.paddingTop = '10px'
+    const seen: string[] = []
+    el.getBoundingClientRect = () => {
+      seen.push(`${el.style.paddingLeft} ${el.style.paddingRight}`)
+      return { height: 70 } as DOMRect
+    }
+    expect(measureAtFullWidth(el, [28, 0], 2)).toBe(25)
+    expect(seen).toEqual(['28px 0px'])
+    expect(el.style.paddingLeft).toBe('0px')
+    expect(el.style.paddingRight).toBe('212px')
   })
 })

@@ -1808,6 +1808,51 @@
       "truths": 6,
       "proseOnly": "line breaking and glyph offsets that jsdom cannot lay out; measured in Electron by e2e/docs-autocorrect-asian-typography.spec.ts (no small kana starts a line under Strict; ascent tops and box middles meet under Top and Center), the offset formula by apps/docs/tests/paragraph-asian-typography.test.ts.",
       "fixtures": []
+    },
+    {
+      "line": 1388,
+      "date": "2026-12-23",
+      "title": "2026-12-23 Sub/superscript glyphs are sized by the OS/2 subscript size of the face that draws each glyph; the arc preset's adjusts are ray angles",
+      "abridged": false,
+      "truths": 7,
+      "proseOnly": "pinned by apps/docs/tests/script-size.test.ts and packages/pptx-render/tests/preset-geometry.test.ts (arc cases carry these numbers); the probe docx are kept locally",
+      "fixtures": []
+    },
+    {
+      "line": 1399,
+      "date": "2026-12-23",
+      "title": "2026-12-23 A paragraph taken off the line grid by snapToGrid=0 needs only its single-spacing extent at the page bottom; text sharing its paragraph with drawings and lines holding lowered CJK glyphs keep the grid pitch",
+      "abridged": false,
+      "truths": 4,
+      "proseOnly": "page-bottom fit and line pitch that jsdom cannot lay out; pinned by apps/docs/tests/pagination.test.ts (lineLeadPx off the grid), apps/docs/tests/stray-line-box.test.ts and apps/docs/tests/grid-object-snap.test.ts, measured in Electron against the Word PDF of the sample",
+      "fixtures": []
+    },
+    {
+      "line": 1407,
+      "date": "2026-12-23",
+      "title": "2026-12-23 Line arrowheads: length and width are 2 3 5 times a line width of at least 2pt; a filled triangle with its tip on the end point",
+      "abridged": false,
+      "truths": 4,
+      "proseOnly": "pinned by apps/docs/tests/shape-svg.test.ts (arrowheads cases carry these numbers) and packages/docx-engine/tests/line-shape.test.ts; measured on the Word PDF of the sample, which is not kept in the repository",
+      "fixtures": []
+    },
+    {
+      "line": 1415,
+      "date": "2026-12-23",
+      "title": "2026-12-23 A line is the tallest ascent plus the tallest descent of the faces on it: Symbol text counts with Symbol's own box, a Latin face beside CJK text with its own; w:position does move the box",
+      "abridged": false,
+      "truths": 7,
+      "proseOnly": "line boxes that jsdom cannot lay out; the emitted rules and factors are pinned by apps/docs/tests/symbol-metric-face.test.ts and apps/docs/tests/grid-strut.test.ts, measured in Electron against the Word PDFs of the probes, which are kept locally",
+      "fixtures": []
+    },
+    {
+      "line": 1426,
+      "date": "2026-12-24",
+      "title": "2026-12-24 w:position sizes each line by the runs on it: whitespace does not count, a line raised as a whole grows only past its descent, and the growth is not scaled by the line multiple",
+      "abridged": false,
+      "truths": 7,
+      "proseOnly": "line boxes that jsdom cannot lay out; the emitted declarations and the shared shift are pinned by apps/docs/tests/run-position-line-box.test.ts, measured in Electron against the Word PDFs of the probes, which are kept locally",
+      "fixtures": []
     }
   ]
 }

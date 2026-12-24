@@ -235,7 +235,7 @@ for (const size of [
       // on a narrow window the group is one button, and Chart sits in its dropdown
       const chart = page.locator('.ribbon-body button:visible', { hasText: /^Chart$/ }).first()
       const folded = page.locator(
-        '.ribbon-body [data-rbgroup="insertIllustrations"] > .ribbon-group-items > .rb-drop-wrap > button.rb-big',
+        '.ribbon-body [data-ribbon-group="insertIllustrations"] > button.rb-group-fold',
       )
       if (!(await chart.isVisible())) await folded.click()
       await chart.click()
@@ -468,7 +468,7 @@ test("a new 3-D Area takes PowerPoint's sample and stands on the stage; a file's
     await page.locator('.ribbon-tab', { hasText: /^Insert$/ }).click()
     const chart = page.locator('.ribbon-body button:visible', { hasText: /^Chart$/ }).first()
     const folded = page.locator(
-      '.ribbon-body [data-rbgroup="insertIllustrations"] > .ribbon-group-items > .rb-drop-wrap > button.rb-big',
+      '.ribbon-body [data-ribbon-group="insertIllustrations"] > button.rb-group-fold',
     )
     if (!(await chart.isVisible())) await folded.click()
     await chart.click()

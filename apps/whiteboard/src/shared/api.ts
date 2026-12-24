@@ -6,6 +6,8 @@ import type { ExternalOpsRequest, ExternalOpsResult } from './external-ops'
 import type { VisioNote } from './visio'
 
 export type Theme = 'light' | 'dark' | 'system'
+// the shell's document page theme: what a board's surface does, 'follow' being the UI theme
+export type DocTheme = 'follow' | 'light' | 'dark'
 export type InsertTarget = 'docs' | 'slides'
 /** The app-wide auto save setting; `updatedAt` is 0 until it has ever been set. */
 export interface AutoSaveDefault {
@@ -67,6 +69,8 @@ export interface WhiteboardApi {
   onApplyOps(listener: (request: ExternalOpsRequest) => void): () => void
   opsApplied(id: string, result: ExternalOpsResult): void
   onTheme(listener: (theme: Theme) => void): () => void
+  getDocumentTheme(): Promise<DocTheme>
+  onDocumentTheme(listener: (theme: DocTheme) => void): () => void
   onLanguage(listener: (lang: Lang) => void): () => void
 }
 
@@ -91,6 +95,8 @@ export const WHITEBOARD_CHANNELS = {
   applyOps: 'whiteboard:apply-ops',
   opsApplied: 'whiteboard:ops-applied',
   theme: 'app:theme-changed',
+  getDocumentTheme: 'app:get-document-theme',
+  documentTheme: 'app:document-theme-changed',
   language: 'app:language-changed',
   autoSaveDefault: 'app:get-auto-save-default',
   autoSaveDefaultChanged: 'app:auto-save-default-changed',

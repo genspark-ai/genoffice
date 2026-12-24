@@ -5,6 +5,10 @@ import {
   cloneTableOf,
   cloneWindowCount,
   prunedCloneHtml,
+  regionsSpillInk,
+  regionWindowOwn,
+  windowInkSpill,
+  windowTakesInk,
   prunedTableHtml,
   shouldPruneClones,
   type CloneChild,
@@ -304,5 +308,124 @@ describe('row pruning of a long table', () => {
     expect(t.rows.map((r) => r.group)).toEqual([0, 0, 1])
     expect(t.rows[0].html).toContain('rowspan="2"')
     expect(t.rows.some((r) => r.html.includes('gap'))).toBe(false)
+  })
+})
+
+// genoffice#3319: a fraction whose denominator is a lowered run on the last
+// line of a column. Its ink hangs below the paragraph, into what the flow
+// holds next: the first paragraph of the following column.
+describe('region windows of one page', () => {
+  const kids = [
+    kid({ html: '<p id="a"></p>', vTop: 100, vBottom: 120 }),
+    kid({ html: '<p id="b"></p>', vTop: 120, vBottom: 135, inkBottom: 145 }),
+    kid({ html: '<p id="c"></p>', vTop: 135, vBottom: 160, inkTop: 128 }),
+    kid({ html: '<p id="d"></p>', vTop: 160, vBottom: 180 }),
+  ]
+
+  it('own the sides where the flow goes on in the same page', () => {
+    expect(regionWindowOwn(0, 2, 0, 2)).toEqual({ before: false, after: true })
+    expect(regionWindowOwn(0, 2, 1, 2)).toEqual({ before: true, after: true })
+    expect(regionWindowOwn(1, 2, 0, 1)).toEqual({ before: true, after: false })
+    expect(regionWindowOwn(0, 1, 0, 1)).toEqual({ before: false, after: false })
+  })
+
+  it('leave the blocks of a neighbouring window out', () => {
+    const first = prunedCloneHtml(kids, 100, 135, { after: true })
+    expect(first).toContain('id="b"')
+    expect(first).not.toContain('id="c"')
+    const second = prunedCloneHtml(kids, 135, 160, { before: true, after: true })
+    expect(second).toContain('id="c"')
+    expect(second).not.toContain('id="b"')
+    expect(second).not.toContain('id="d"')
+    // the paragraph keeps its place in the flow
+    expect(spacerHeights(second)).toEqual([135])
+  })
+
+  it('keep them on a side the page does not continue on', () => {
+    const out = prunedCloneHtml(kids, 135, 160, {})
+    expect(out).toContain('id="b"')
+    expect(out).toContain('id="d"')
+  })
+
+  it('open as far as the ink of their own blocks runs', () => {
+    expect(windowInkSpill(kids, 100, 135, { after: true })).toEqual({ above: 0, below: 10 })
+    expect(windowInkSpill(kids, 135, 160, { before: true, after: true })).toEqual({
+      above: 7,
+      below: 0,
+    })
+    expect(windowInkSpill(kids, 135, 160, {})).toEqual({ above: 0, below: 0 })
+    // a block that crosses the window edge is cut there, as before
+    expect(windowInkSpill(kids, 100, 130, { after: true })).toEqual({ above: 0, below: 0 })
+    // one that ends in the window after starting in the one before still hangs below it
+    expect(windowInkSpill(kids, 125, 135, { before: true, after: true })).toEqual({
+      above: 0,
+      below: 10,
+    })
+  })
+
+  // a cover whose background is anchored in a later paragraph of the page
+  describe('with a drawing far larger than its paragraph', () => {
+    const cover = [
+      kid({ html: '<p id="a"></p>', vTop: 0, vBottom: 800, inkBottom: 803 }),
+      kid({ html: '<p id="bg"></p>', vTop: 800, vBottom: 820, inkTop: 0, inkBottom: 1000 }),
+      kid({ html: '<p id="c"></p>', vTop: 820, vBottom: 840 }),
+    ]
+
+    it('do not open for it', () => {
+      expect(windowInkSpill(cover, 800, 820, { before: true, after: true })).toEqual({
+        above: 0,
+        below: 0,
+      })
+    })
+
+    it('keep the paragraph it is anchored in, and stay shut beside it', () => {
+      expect(windowInkSpill(cover, 0, 800, { after: true })).toEqual({ above: 0, below: 0 })
+      expect(prunedCloneHtml(cover, 0, 800, { after: true })).toContain('id="bg"')
+      expect(prunedCloneHtml(cover, 820, 840, { before: true })).toContain('id="bg"')
+      expect(windowTakesInk(cover, 0, 800, { after: true })).toBe(false)
+    })
+  })
+
+  it('leave a neighbour out once its ink runs into them', () => {
+    expect(windowTakesInk(kids, 135, 160, { before: true })).toBe(true)
+    expect(windowTakesInk(kids, 100, 135, { after: true })).toBe(true)
+    expect(windowTakesInk(kids, 160, 180, { before: true })).toBe(false)
+    expect(windowTakesInk(kids, 135, 160, {})).toBe(false)
+  })
+
+  it('lay a neighbour float out for the paragraph that wraps around it, unpainted', () => {
+    const wrapped = [
+      kid({
+        html: '<table id="f" style="float:left"></table>',
+        vTop: 80,
+        vBottom: 100,
+        float: true,
+        reach: 150,
+        inkBottom: 150,
+      }),
+      kid({ html: '<p id="p"></p>', vTop: 80, vBottom: 140 }),
+      kid({ html: '<p id="q"></p>', vTop: 140, vBottom: 160 }),
+    ]
+    const next = prunedCloneHtml(wrapped, 100, 160, { before: true })
+    expect(next).toContain('id="p"')
+    expect(next).toMatch(/<table id="f" style="float: ?left; ?visibility: ?hidden;?">/)
+    // in the window it belongs to, it paints
+    expect(prunedCloneHtml(wrapped, 0, 100, { after: true })).toContain(
+      '<table id="f" style="float:left">',
+    )
+  })
+
+  it('are cloned block by block once ink crosses between them', () => {
+    const columns = [
+      { start: 100, end: 135 },
+      { start: 135, end: 180 },
+    ]
+    expect(regionsSpillInk([{ regions: [{ columns }] }], kids)).toBe(true)
+    expect(regionsSpillInk([{ regions: [{ columns }] }], [kids[0], kids[3]])).toBe(false)
+    expect(regionsSpillInk([{}], kids)).toBe(false)
+    // one window: nothing of the page lies past its sides
+    expect(regionsSpillInk([{ regions: [{ columns: [{ start: 100, end: 135 }] }] }], kids)).toBe(
+      false,
+    )
   })
 })

@@ -1801,7 +1801,7 @@ function tokenize(text: string, granularity: CompareGranularity): Token[] {
 }
 
 /** the longest common subsequence of two sequences, as index pairs */
-export function lcsPairs<T>(
+function lcsPairs<T>(
   a: readonly T[],
   b: readonly T[],
   eq: (x: T, y: T) => boolean,

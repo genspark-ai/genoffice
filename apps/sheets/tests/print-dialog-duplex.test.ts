@@ -33,6 +33,7 @@ describe('PrintDialog double-sided', () => {
         printHeadings: false,
       },
       marginsPreset: 'normal',
+      customMarginsFromSession: false,
       hasSelection: false,
       sheetCount: 1,
       buildJob: async () => ({ documents: [], fileName: 'book.pdf', pageCount: 1 }),

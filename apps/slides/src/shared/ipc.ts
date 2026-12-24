@@ -1527,12 +1527,14 @@ export interface EditTransformOp {
 }
 
 /**
- * Several editTransform commits as one undo step (arrow-key nudge, multi-rotate).
+ * Several editTransform commits as one undo step (arrow-key nudge, multi-rotate, multi-resize).
  * Each item follows EditTransformOp exactly (group-local boxes, table grid resize).
  */
 export interface EditTransformMultiOp {
   slideIndex: number
   fitWidthPx: number
+  /** A frame of a selection being sized by its handles; same undo contract as EditTransformOp.preview */
+  preview?: boolean
   items: Array<{
     sourceId: string
     groupId?: string
