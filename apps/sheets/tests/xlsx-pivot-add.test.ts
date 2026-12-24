@@ -436,8 +436,8 @@ describe('multi-level column pivots', () => {
     ])
     expect(result.data).toEqual([
       // Column order: Q1/A, Q1/B, Q1 subtotal, Q2/B, Q2 subtotal, grand total
-      [10, 20, 30, 0, 0, 30], // East
-      [0, 0, 0, 40, 40, 40], // South
+      [10, 20, 30, null, null, 30], // East (no Q2 rows)
+      [null, null, null, 40, 40, 40], // South (no Q1 rows)
       [10, 20, 30, 40, 40, 70], // grand total
     ])
   })

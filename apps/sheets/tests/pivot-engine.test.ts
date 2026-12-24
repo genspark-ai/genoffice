@@ -133,8 +133,9 @@ describe('recomputePivotData', () => {
     const definition = parsePivotDefinition(hidden, CACHE_XML)
     const result = recomputePivotData(definition, SOURCE)
     // Product "B" is filtered out everywhere, including grand totals.
-    expect(result.data[0]).toEqual([15, 0, 15])
-    expect(result.data[2]).toEqual([45, 0, 45])
+    // Its own column has no visible rows left, so it is blank.
+    expect(result.data[0]).toEqual([15, null, 15])
+    expect(result.data[2]).toEqual([45, null, 45])
   })
 
   it('applies a page-field selection', () => {
@@ -287,7 +288,7 @@ describe('growPivotDefinition (automatic layout growth)', () => {
     expect(result.data).toEqual([
       [15, 20, 35],
       [30, 41, 71],
-      [9, 0, 9],
+      [9, null, 9], // North has no Product B rows
       [54, 61, 115],
     ])
   })
@@ -307,7 +308,7 @@ describe('growPivotDefinition (automatic layout growth)', () => {
     const result = recomputePivotData(growth.definition, source)
     expect(result.data).toEqual([
       [15, 20, 3, 38],
-      [30, 41, 0, 71],
+      [30, 41, null, 71], // West has no Product C rows
       [45, 61, 3, 109],
     ])
   })
