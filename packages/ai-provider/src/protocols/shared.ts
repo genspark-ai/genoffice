@@ -496,6 +496,9 @@ export function parseToolInput(json: string): { input: Record<string, unknown>; 
   return { input: parsed }
 }
 
+/** Prefix tagging OpenAI Responses encrypted reasoning stored in `AgentToolCall.signature`. */
+export const OPENAI_REASONING_SIGNATURE_PREFIX = 'oai-rs:'
+
 export function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
