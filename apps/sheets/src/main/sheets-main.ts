@@ -2962,8 +2962,22 @@ const pendingEditCounts = new Map<number, number>()
 const closeSaveWaiters = new Map<number, (ok: boolean) => void>()
 const trackedEditSenders = new Set<number>()
 
+/**
+ * A quiet AutoSave leaves an unsaved new workbook's journal empty, but its work
+ * still sits on no user-visible path: closing it is discarding it, so it counts.
+ */
 export function sheetsPendingEditCount(webContentsId: number): number {
-  return pendingEditCounts.get(webContentsId) ?? 0
+  const pending = pendingEditCounts.get(webContentsId) ?? 0
+  return pending > 0 ? pending : recoverableNewWorkbooks(webContentsId).length
+}
+
+/** The tab's unsaved new workbooks that have a recovery copy, by the name it is kept under. */
+function recoverableNewWorkbooks(webContentsId: number): string[] {
+  return [...(sheetsTabs.get(webContentsId)?.sessions.values() ?? [])].flatMap((s) =>
+    s.unsavedNew && s.suggestSaveAs !== undefined && pendingUnsavedNewRecoveryFor(s.suggestSaveAs)
+      ? [s.suggestSaveAs]
+      : [],
+  )
 }
 
 /**
@@ -3007,15 +3021,7 @@ export async function requestSheetsClose(
   contents: WebContents,
   parent?: BrowserWindow | null,
 ): Promise<boolean> {
-  // A quiet AutoSave leaves an unsaved new workbook's journal empty, but its
-  // work still sits on no user-visible path: closing it is discarding it.
-  const autosavedNew = [...(sheetsTabs.get(contents.id)?.sessions.values() ?? [])].filter(
-    (s) =>
-      s.unsavedNew &&
-      s.suggestSaveAs !== undefined &&
-      pendingUnsavedNewRecoveryFor(s.suggestSaveAs),
-  ).length
-  const count = (pendingEditCounts.get(contents.id) ?? 0) + autosavedNew
+  const count = sheetsPendingEditCount(contents.id)
   const decision = closeGuardDecision({
     pendingEdits: count,
     destroyed: contents.isDestroyed(),
@@ -3037,7 +3043,11 @@ export async function requestSheetsClose(
       ? await dialog.showMessageBox(parent, options)
       : await dialog.showMessageBox(options)
   if (response === 2) return false
-  if (response === 1) return true
+  if (response === 1) {
+    // otherwise the next launch opens the discarded workbook and offers it again
+    recoverableNewWorkbooks(contents.id).forEach(forgetUnsavedNewRecovery)
+    return true
+  }
   // The window went away (or a quit started) while the prompt was up: don't save
   if (shutdownLatch.active || contents.isDestroyed()) return true
   return await new Promise<boolean>((resolve) => {

@@ -856,7 +856,8 @@ export async function handleSave(
     ctx.setMessage(t('appSavingEdits', { count: total }))
     const result = await window.desktopApi.saveWorkbookEdits({
       sessionId: state.file.sessionId,
-      mode,
+      // a plain save with nothing left in the journal would be refused
+      mode: firstSaveAs ? 'save-as' : mode,
       ...(restoreWriteBack ? { restoreWriteBack: true } : {}),
       ...(quiet ? { quiet: true } : {}),
       ...(keepsSession ? { keepSession: true } : {}),
