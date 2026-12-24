@@ -21,6 +21,9 @@ import {
 import { bookmarkName } from './bookmarks'
 import { runFont } from './fonts'
 
+const HYPERLINK_TYPE =
+  'http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink'
+
 // An unloaded image measures 0, which would emit an invalid wp:extent.
 function finitePx(value) {
   if (!Number.isFinite(value)) return 1
@@ -42,9 +45,32 @@ function runText(value) {
   return value == null ? '' : String(value)
 }
 
+/**
+ * A link from a picture to a bookmark. docx gives every linked picture an
+ * a:hlinkClick, but writes the relationship for it only if the link is
+ * external. The target here is the one that Word writes.
+ */
+class PictureBookmarkLink extends InternalHyperlink {
+  constructor(options) {
+    super(options)
+    this.target = `#${options.anchor}`
+  }
+
+  prepForXml(context) {
+    if (this.target) {
+      context.viewWrapper.Relationships.addRelationship(this.linkId, HYPERLINK_TYPE, this.target)
+      this.target = null // docx can prepare a part twice
+    }
+    return super.prepForXml(context)
+  }
+}
+
 /** `child` with the link of the run or image node that it stands for. */
 function withLink({ anchor, href }, child) {
-  if (anchor) return new InternalHyperlink({ children: [child], anchor: bookmarkName(anchor) })
+  if (anchor) {
+    const Link = child instanceof ImageRun ? PictureBookmarkLink : InternalHyperlink
+    return new Link({ children: [child], anchor: bookmarkName(anchor) })
+  }
   if (href) return new ExternalHyperlink({ children: [child], link: href })
   return child
 }

@@ -19,8 +19,18 @@ const picture = (width: number, height: number) => ({
 })
 
 async function documentXml(ir: unknown[]): Promise<string> {
+  const [xml] = await documentParts(ir)
+  return xml
+}
+
+/** The document and its relationships. */
+async function documentParts(ir: unknown[]): Promise<string[]> {
   const zip = await JSZip.loadAsync(await generateDocx(ir, { s1: PNG_1PX }, {}))
-  return zip.file('word/document.xml')!.async('string')
+  return Promise.all(
+    ['word/document.xml', 'word/_rels/document.xml.rels'].map((name) =>
+      zip.file(name)!.async('string'),
+    ),
+  )
 }
 
 /** Width and height of every picture, in px. */
@@ -61,6 +71,33 @@ describe('pictures in a line of text', () => {
     expect(xml).toMatch(/<w:hyperlink [^>]*w:anchor="h2d_part_[^"]+"[^>]*><w:r><w:drawing>/)
   })
 
+  it('gives the click on a linked picture a target', async () => {
+    const block = { type: 'image', shotId: 's1', width: 200, height: 120 }
+    const [xml, rels] = await documentParts([
+      { type: 'para', runs: [{ text: 'See ' }, { ...picture(200, 120), href: 'https://e.org/' }] },
+      { type: 'para', runs: [{ text: 'See ' }, { ...picture(200, 120), anchor: 'part' }] },
+      { ...block, anchor: 'other' },
+      // A link of text needs no relationship.
+      { type: 'para', runs: [{ text: 'See the part', anchor: 'part' }] },
+    ])
+    // The picture has its link in two places, each with the id of a relationship.
+    const ids = [...xml.matchAll(/<a:hlinkClick [^>]*r:id="([^"]+)"/g)].map(([, id]) => id)
+    expect(ids).toHaveLength(6)
+    const targets = [...rels.matchAll(/<Relationship ([^>]*hyperlink"[^>]*)\/>/g)].map(
+      ([, relationship]) => ({
+        id: /Id="([^"]+)"/.exec(relationship)![1],
+        target: /Target="(\w+:|#h2d_[a-z]+_)/.exec(relationship)![1],
+        external: relationship.includes('TargetMode="External"'),
+      }),
+    )
+    expect(new Set(targets.map(({ id }) => id))).toEqual(new Set(ids))
+    expect(targets.map(({ target, external }) => [target, external])).toEqual([
+      ['https:', true],
+      ['#h2d_part_', false],
+      ['#h2d_other_', false],
+    ])
+  })
+
   it('leaves room for the indent of a list and for the other cells of a row', async () => {
     const [paragraph] = sizes(await documentXml([{ type: 'para', runs: [picture(1600, 800)] }]))
     const [item] = sizes(
@@ -90,7 +127,7 @@ describe('pictures in a line of text', () => {
 
   it('does not cut a picture down to an exact line height', async () => {
     const style = { cjk: true, exactLineHeightPx: 24 }
-    const text = { text: '产品图片' }
+    const text = { text: '\u4ea7\u54c1\u56fe\u7247' }
     const table = (runs: unknown[]) => ({
       type: 'table',
       colWidths: [300],
