@@ -54,6 +54,18 @@ describe('workbookSaveRequestSchema', () => {
     ).not.toThrow()
   })
 
+  it('accepts a save that deletes the rows of a filter, however many blocks they are', () => {
+    const structuralOps = Array.from({ length: 3_000 }, (_, block) => ({
+      sheetId: 'sheet-1',
+      kind: 'remove-rows',
+      index: 5_999 - 2 * block,
+      count: 1,
+    }))
+    expect(() =>
+      workbookSaveRequestSchema.parse({ ...emptyRequest('save'), structuralOps }),
+    ).not.toThrow()
+  })
+
   it('accepts a save whose edits arrive via a chunked transfer', () => {
     const request = {
       ...emptyRequest('save'),

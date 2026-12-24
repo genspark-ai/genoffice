@@ -2042,8 +2042,8 @@ function withFittedRowHeights(
   })
 }
 
-/// The save request refuses more structural operations than this.
-export const MAX_SAVE_STRUCTURAL_OPS = 1_000
+/// Each row size is a pass over the whole sheet for the gateway.
+const MAX_SAVE_FITTED_SIZES = 1_000
 
 export function toSaveStructuralOps(
   journal: EditJournal,
@@ -2067,7 +2067,8 @@ export function toSaveStructuralOps(
   const fitted = build(true)
   // Many differently fitted rows must not cost the save: they fall back to
   // plain auto rows, which reopen at the default height.
-  return fitted.length > MAX_SAVE_STRUCTURAL_OPS ? build(false) : fitted
+  const sizes = fitted.filter((op) => 'size' in op).length
+  return sizes > MAX_SAVE_FITTED_SIZES ? build(false) : fitted
 }
 
 export interface BulkConstantFillRecord {
