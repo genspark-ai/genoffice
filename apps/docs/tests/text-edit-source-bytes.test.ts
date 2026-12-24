@@ -10,7 +10,11 @@ const COMMENTED =
   '<w:commentRangeStart w:id="0"/><w:r w:rsidR="00AB"><w:t>noted</w:t></w:r><w:commentRangeEnd w:id="0"/>' +
   '<w:r><w:rPr><w:rStyle w:val="CommentReference"/></w:rPr><w:commentReference w:id="0"/></w:r>'
 
-async function edited(bodyXml: string, edit: (editor: Editor) => void): Promise<string> {
+async function edited(
+  bodyXml: string,
+  edit: (editor: Editor) => void,
+  onSaved?: (screen: PmNode, reread: PmNode) => void,
+): Promise<string> {
   const parsed = await parseDocx(await buildDocx({ bodyXml }))
   const editor = new Editor({
     element: document.createElement('div'),
@@ -18,9 +22,15 @@ async function edited(bodyXml: string, edit: (editor: Editor) => void): Promise<
     content: blocksToPmDoc(parsed.blocks) as never,
   })
   edit(editor)
-  const plan = pmDocToSavePlan(editor.getJSON() as PmNode, parsed.blocks)
+  const screen = editor.getJSON() as PmNode
+  const plan = pmDocToSavePlan(screen, parsed.blocks)
+  const saved = await saveDocx(parsed, plan.saveBlocks)
+  if (onSaved) {
+    editor.commands.setContent(blocksToPmDoc((await parseDocx(saved)).blocks) as never)
+    onSaved(screen, editor.getJSON() as PmNode)
+  }
   editor.destroy()
-  const zip = await JSZip.loadAsync(await saveDocx(parsed, plan.saveBlocks))
+  const zip = await JSZip.loadAsync(saved)
   return zip.file('word/document.xml')!.async('string')
 }
 
@@ -61,4 +71,33 @@ it('a split paragraph writes its permission markers once', async () => {
   const xml = await edited(open, (e) => e.view.dispatch(e.state.tr.split(4)))
   expect(xml.match(/<w:permStart/g)).toHaveLength(1)
   expect(xml.match(/<w:permEnd/g)).toHaveLength(1)
+})
+
+it.each([
+  ['heading', '<w:pPr><w:pStyle w:val="Heading1"/><w:spacing w:before="120"/></w:pPr>'],
+  ['auto spacing', '<w:pPr><w:spacing w:beforeAutospacing="1" w:afterAutospacing="1"/></w:pPr>'],
+  ['mark formatting', '<w:pPr><w:rPr><w:color w:val="FF0000"/><w:sz w:val="40"/></w:rPr></w:pPr>'],
+])('typing keeps the source bytes of a paragraph with %s', async (_name, pPr) => {
+  const para = `<w:p w:rsidR="00CD">${pPr}<w:r w:rsidR="00AB"><w:t>one two</w:t></w:r></w:p>`
+  const xml = await edited(para, (e) => e.view.dispatch(e.state.tr.insertText('X', 4)))
+  expect(xml).toContain(para.replace('one two', 'oneX two'))
+})
+
+it.each([
+  ['spaceBeforeAuto', false, 'w:beforeAutospacing="0"'],
+  ['spaceAfterAuto', false, 'w:afterAutospacing="0"'],
+  ['textDirection', 'tbRl', '<w:textDirection w:val="tbRl"/>'],
+])('%s changed together with the text is saved and reads back', async (attr, value, written) => {
+  const xml = await edited(
+    '<w:p><w:r><w:t>apple</w:t></w:r></w:p>',
+    (e) => {
+      e.view.dispatch(e.state.tr.insertText(' one', 6))
+      e.view.dispatch(e.state.tr.setNodeAttribute(0, attr, value))
+    },
+    (screen, reread) => {
+      expect(reread.content![0].attrs![attr]).toEqual(screen.content![0].attrs![attr])
+    },
+  )
+  expect(xml).toContain('apple one')
+  expect(xml).toContain(written)
 })

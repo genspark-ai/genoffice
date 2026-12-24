@@ -3156,7 +3156,7 @@ export function pmDocToSavePlan(
         usedIndexes.add(idx!)
         mapAnchor(idx!)
         applyRawPPr(generated, original!)
-        if (docxIndexUses.get(idx!) === 1) keepRawParagraph(generated, original!)
+        if (docxIndexUses.get(idx!) === 1) keepRawParagraph(node, generated, original!)
       } else if (original) {
         // A split twin inherits the source node's attrs, but pPrChange and
         // bookmark anchors belong only to the anchored original.
@@ -4305,8 +4305,12 @@ function applyRawPPr(generated: GeneratedBlock, original: Block): void {
  * When nothing but text changed since the paragraph was read, carry its source bytes with the
  * text replaced in place, so the save does not rebuild the runs around it.
  */
-function keepRawParagraph(generated: GeneratedBlock, original: Block): void {
+function keepRawParagraph(node: PmNode, generated: GeneratedBlock, original: Block): void {
   if (!original.originalXml || !original.runs) return
+  // the signature leaves out some properties the rebuild writes (auto spacing, text
+  // direction, mark formatting, ...), so compare everything nodeFormat reads
+  const asLoaded = nodeFormat({ ...node, attrs: formatAttrs(original.format, original.runs) })
+  if (JSON.stringify(nodeFormat(node)) !== JSON.stringify(asLoaded)) return
   const before = mergeRuns(original.runs)
   const after = mergeRuns(generated.runs)
   if (before.length !== after.length) return
