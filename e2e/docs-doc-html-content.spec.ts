@@ -165,6 +165,11 @@ test('a page under a .doc name is laid out, not run: no script, no frame, no fil
   const { app, page } = launched
   try {
     await app.evaluate(({ dialog }) => {
+      // "Convert this .doc document?"
+      dialog.showMessageBox = (async () => ({
+        response: 0,
+        checkboxChecked: false,
+      })) as typeof dialog.showMessageBox
       dialog.showSaveDialog = (async (...args: unknown[]) => {
         const options = args[args.length - 1] as { defaultPath?: string }
         return { canceled: false, filePath: options.defaultPath }

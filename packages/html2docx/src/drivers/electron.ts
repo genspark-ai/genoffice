@@ -9,7 +9,7 @@
 import { readFile } from 'node:fs/promises'
 import { normalize } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { BrowserWindow, session } from 'electron'
+import { BrowserWindow, screen, session } from 'electron'
 import type { Debugger, Session, WebContents } from 'electron'
 import type { BrowserDriver, ScreenshotOptions, Viewport } from '../driver'
 
@@ -95,6 +95,9 @@ export class ElectronBrowserDriver implements BrowserDriver {
         contextIsolation: true,
         nodeIntegration: false,
         backgroundThrottling: false,
+        // Page.captureScreenshot waits for a frame. On Windows and Linux, a window that
+        // was never shown draws none, unless it is offscreen (electron/electron#32001).
+        offscreen: process.platform !== 'darwin',
         ...(inert ? { session: sessionForInertPages() } : {}),
       },
     })
@@ -137,9 +140,13 @@ export class ElectronBrowserDriver implements BrowserDriver {
 
   async setViewport(viewport: Viewport): Promise<void> {
     this.win.setContentSize(viewport.width, viewport.height)
+    // an offscreen window takes its own size for the size of the screen
+    const { size } = screen.getPrimaryDisplay()
     await this.cdp.sendCommand('Emulation.setDeviceMetricsOverride', {
       width: viewport.width,
       height: viewport.height,
+      screenWidth: size.width,
+      screenHeight: size.height,
       deviceScaleFactor: viewport.deviceScaleFactor,
       mobile: false,
     })
