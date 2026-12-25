@@ -308,7 +308,7 @@ export function maxSheetIdInWorkbook(workbookXml: string): number {
 /// Relationship ids are read quote-agnostically, for the same reason as
 /// pptx-engine's maxRelationshipIdNumber: a .rels part that spells its ids
 /// with single quotes still holds them, so no id may be handed out twice.
-const RELATIONSHIP_ID = /\bId\s*=\s*(["'])rId(\d+)\1/g
+export const RELATIONSHIP_ID = /\bId\s*=\s*(["'])rId(\d+)\1/g
 
 export function maxRelationshipId(relationshipsXml: string): number {
   let max = 0
