@@ -29,8 +29,8 @@ export function modelHasFixedSampling(model: string): boolean {
  * Model ids that reject image input even under a vision-capable provider.
  * DeepSeek V4 Pro and V4 Flash are text-only; V4.1 Flash and the -vision*
  * branches take images, so they fall through and receive screenshots.
- * Ling and LongCat are the same shape: Ling-3.2-flash and Ling-3.3-flash
- * are natively multimodal (text, image, video), while Ling-3.1-flash and
+ * Ling and LongCat are the same shape: Ling-3.3-flash, Ling-3.2-flash and
+ * Ling-3.2-air are natively multimodal, while Ling-3.1-flash and
  * Ling-3.0-tiny are text-only and only `Ling-3.0-flash-VL` and
  * `LongCat-2.5-Preview` take images; a text-only id added to either provider
  * must be added here too.
@@ -50,10 +50,10 @@ export function modelLacksVision(model: string): boolean {
   if (/^(?:qwen\/qwen3\.8-flash|openai\/gpt-oss-120b)$/i.test(model)) return true
   return (
     /(^|\/)deep-?seek-v4-(?:pro(?:$|-)|flash(?!-vision))/i.test(model) ||
-    // Ling-3.2-flash, Ling-3.2-air and Ling-3.3-flash are natively
+    // Ling-3.3-flash, Ling-3.2-flash and Ling-3.2-air are natively
     // multimodal, so they fall through; the text-only ids of the same family
     // are listed here
-    /(^|\/)(?:ling-(?:3\.1-flash(?:-1019)?|3\.0-tiny|3\.0-flash(?!-vl)|2\.6-1t|2\.6-flash)|ring-2\.6-1t|longcat-2\.0(?:$|-))/i.test(
+    /(^|\/)(?:ling-(?:3\.1-flash|3\.0-tiny|3\.0-flash(?!-vl)|2\.6-1t|2\.6-flash)|ring-2\.6-1t|longcat-2\.0(?:$|-))/i.test(
       model,
     )
   )

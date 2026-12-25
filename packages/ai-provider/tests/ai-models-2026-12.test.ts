@@ -23,15 +23,14 @@ describe('December 2026 model lineup', () => {
     const ling = meta('ling')
     expect(ling.models).toContain('Ling-3.3-flash')
     expect(ling.models).toContain('Ling-3.2-flash')
-    expect(ling.models).toContain('Ling-3.1-flash-1019')
-    // the first-party API serves the dated snapshot, not the bare id
-    expect(ling.models).not.toContain('Ling-3.1-flash')
+    expect(ling.models).toContain('Ling-3.1-flash')
+    expect(ling.models).toContain('Ling-3.2-air')
     expect(ling.models).not.toContain('Ling-2.6-1T')
     expect(ling.models).not.toContain('Ring-2.6-1T')
     expect(ling.models).not.toContain('Ling-2.6-flash')
     // stops serving on 2026-12-31
     expect(ling.models).not.toContain('Ling-3.0-flash')
-    expect(ling.defaultModel).toBe('Ling-3.3-flash')
+    expect(ling.defaultModel).toBe('Ling-3.2-flash')
   })
 
   it('keeps Kimi K3.2 Flash off the direct API until Moonshot opens it', () => {
@@ -51,13 +50,13 @@ describe('December 2026 model lineup', () => {
         AI_PROVIDERS.map((provider) => [provider.id, { apiKey: '', model: provider.defaultModel }]),
       ) as never,
     )
-    expect(settings.providers.ling?.model).toBe('Ling-3.1-flash-1019')
+    expect(settings.providers.ling?.model).toBe('Ling-3.2-flash')
   })
 
   it('treats Ling 3.2/3.3 flash as multimodal but Ling 3.1 flash as text-only', () => {
     expect(modelLacksVision('Ling-3.3-flash')).toBe(false)
     expect(modelLacksVision('Ling-3.2-flash')).toBe(false)
-    expect(modelLacksVision('Ling-3.1-flash-1019')).toBe(true)
+    expect(modelLacksVision('Ling-3.1-flash')).toBe(true)
     expect(modelLacksVision('Ling-3.2-air')).toBe(false)
     expect(modelLacksVision('Ling-3.0-tiny')).toBe(true)
     expect(modelLacksVision('Ling-3.0-flash-VL')).toBe(false)

@@ -217,12 +217,18 @@ describe('provider registry', () => {
     expect(longcat.models).not.toContain('longcat-2.5-preview')
   })
 
-  it('keeps Ling-3.1-flash off the first-party endpoint and lists the VL member', () => {
+  it('lists the Ling generation the first-party API serves', () => {
     const ling = AI_PROVIDERS.find((p) => p.id === 'ling')!
-    // the first-party API serves the dated snapshot, not the bare id
-    expect(ling.models).not.toContain('Ling-3.1-flash')
-    expect(ling.models).toContain('Ling-3.1-flash-1019')
+    // the OpenAI-compatible reference enumerates Ling-3.2-flash, Ling-3.2-air,
+    // Ling-3.1-flash and Ling-3.0-tiny as the ids the endpoint accepts
+    expect(ling.models).toContain('Ling-3.1-flash')
+    expect(ling.models).toContain('Ling-3.2-flash')
     expect(ling.models).toContain('Ling-3.0-flash-VL')
+    // retired on 2026-11-15, and Ling-3.0-flash stops serving on 2026-12-31
+    expect(ling.models).not.toContain('Ling-2.6-1T')
+    expect(ling.models).not.toContain('Ring-2.6-1T')
+    expect(ling.models).not.toContain('Ling-2.6-flash')
+    expect(ling.models).not.toContain('Ling-3.0-flash')
   })
 
   it('marks Kimi as fixed-sampling (K3 rejects any temperature but 1)', () => {

@@ -256,21 +256,21 @@ export const AI_PROVIDERS: AiProviderMeta[] = [
     // Ids as listed by developer.ant-ling.com (Ring = reasoning line); only
     // Ling-3.0-flash-VL takes images, see modelLacksVision().
     // The 2.6 generation (Ling-2.6-1T, Ring-2.6-1T, Ling-2.6-flash) retired
-    // on 2026-11-15 and Ling-3.0-flash stops serving on 2026-12-31, all with
-    // a Ling-3.x successor named, so they come off the list and get remapped
-    // in RETIRED_MODELS. The first-party API serves the dated snapshot id
-    // Ling-3.1-flash-1019 (the bare Ling-3.1-flash is not served there),
-    // Ling-3.2-flash and Ling-3.2-air are native multimodal, and
-    // Ling-3.3-flash (2026-12-25, MIT) is the current flagship.
+    // on 2026-11-15 and Ling-3.0-flash stops serving on 2026-12-31, so they
+    // come off the list and get remapped in RETIRED_MODELS. Ling-3.3-flash
+    // (2026-12-25, MIT) is the newest release and native multimodal, and the
+    // pricing page lists it on the API (the OpenAI-compatible reference's
+    // allowed-value list has not caught up with it yet). Ling-3.2-flash is the
+    // vendor's own flagship pick and stays the default.
     models: [
       'Ling-3.3-flash',
       'Ling-3.2-flash',
       'Ling-3.2-air',
-      'Ling-3.1-flash-1019',
+      'Ling-3.1-flash',
       'Ling-3.0-flash-VL',
       'Ling-3.0-tiny',
     ],
-    defaultModel: 'Ling-3.3-flash',
+    defaultModel: 'Ling-3.2-flash',
     keyPlaceholder: 'API Key',
   },
   {
@@ -730,15 +730,15 @@ const RETIRED_MODELS: Partial<Record<AiProviderId, Record<string, string>>> = {
     'claude-opus-4-7': 'claude-opus-5-5',
     'claude-opus-4-8': 'claude-opus-5-5',
   },
-  // Ant retired the 2.6 generation on 2026-11-15 and Ling-3.0-flash stops
-  // serving on 2026-12-31; every one of them names a Ling-3.x successor, so
-  // a stored selection moves there instead of erroring.
+  // Ant retired the 2.6 generation on 2026-11-15 (the deprecation page names
+  // Ling-3.1-flash as the successor for it and for Ring-2.6-1T) and
+  // Ling-3.0-flash stops serving on 2026-12-31 (Ling-3.2-flash is its
+  // successor), so a stored selection moves there instead of erroring.
   ling: {
-    'Ling-2.6-1T': 'Ling-3.1-flash-1019',
-    'Ring-2.6-1T': 'Ling-3.1-flash-1019',
-    'Ling-2.6-flash': 'Ling-3.1-flash-1019',
-    'Ling-3.0-flash': 'Ling-3.1-flash-1019',
-    'Ling-3.1-flash': 'Ling-3.1-flash-1019',
+    'Ling-2.6-1T': 'Ling-3.1-flash',
+    'Ring-2.6-1T': 'Ling-3.1-flash',
+    'Ling-2.6-flash': 'Ling-3.1-flash',
+    'Ling-3.0-flash': 'Ling-3.2-flash',
   },
 }
 
