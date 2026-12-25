@@ -219,7 +219,7 @@ export function applyStructuralOps(
     }
   }
   if (outlineTouched) xml = syncOutlineSummaryLevels(xml)
-  return shiftOleObjectAnchors(xml, ops)
+  return shiftThresholds(shiftOleObjectAnchors(xml, ops), sheetName, ops)
 }
 
 function transformRows(worksheetXml: string, sheetName: string, shift: Shift): string {
@@ -705,7 +705,7 @@ export function shiftCrossSheetFormulas(
         )}${suffix}`,
     )
   }
-  return xml
+  return shiftThresholds(xml, editedSheetName, ops, true)
 }
 
 /// Rewrites qualified references in workbook definedNames the same way.
@@ -1963,6 +1963,42 @@ function transformRangedFeatures(xml: string, sheetName: string, shift: Shift, a
     },
   )
   return result
+}
+
+/// The thresholds of color scales, data bars and icon sets can be formulas, too:
+/// `<cfvo type="formula" val="$H$1"/>`.
+export function rewriteThresholds(xml: string, rewrite: (formula: string) => string): string {
+  return xml.replace(/(<cfvo\b[^>]*?\sval=")([^"]*)/g, (full, open: string, value: string) => {
+    const formula = decodeXmlText(value)
+    const rewritten = rewrite(formula)
+    return rewritten === formula ? full : `${open}${escapeXmlAttribute(rewritten)}`
+  })
+}
+
+/// A threshold is the same for all cells of its rule, so it only follows the cells
+/// that it refers to. It is #REF! once they are deleted. If a row move would tear
+/// them apart, it stays: that must not keep the workbook from being saved.
+function shiftThresholds(
+  worksheetXml: string,
+  sheetName: string,
+  ops: readonly StructuralOp[],
+  qualifiedOnly = false,
+): string {
+  const shifts = rowColumnShifts(ops)
+  // The rules come after the cells, and those can be hundreds of megabytes.
+  const start = Math.max(worksheetXml.lastIndexOf('</sheetData>'), 0)
+  const rules = worksheetXml.slice(start)
+  const shifted = rewriteThresholds(rules, (threshold) =>
+    shifts.reduce((formula, { shift, axis }) => {
+      try {
+        return shiftFormulaText(formula, sheetName, shift, axis, qualifiedOnly, STAYS)
+      } catch (error) {
+        if (!(error instanceof StructuralShiftError)) throw error
+        return shift.swap ? formula : '#REF!'
+      }
+    }, threshold),
+  )
+  return shifted === rules ? worksheetXml : worksheetXml.slice(0, start) + shifted
 }
 
 function shiftAutoFilterCriteria(element: string, shift: Shift, axis: Axis): string {
