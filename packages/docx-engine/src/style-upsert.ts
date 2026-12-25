@@ -23,7 +23,10 @@ export interface StyleRunProps {
 
 /** Paragraph properties of a style definition; same patch semantics as StyleRunProps. */
 export interface StyleParaProps {
+  /** written to w:jc as is: beside w:bidi, Word reads left / right as start / end */
   align?: 'left' | 'center' | 'right' | 'justify' | null
+  /** w:bidi: paragraphs of the style run right to left */
+  bidi?: boolean
   spaceBeforeTwips?: number | null
   spaceAfterTwips?: number | null
   /** line spacing as a multiple (auto) */
@@ -401,6 +404,7 @@ function patchPara(children: Children, pp: StyleParaProps): void {
     ind['w:hanging'] = v !== null && v < 0 ? num(-v) : null
   }
   if (Object.keys(ind).length > 0) children.attrs('w:ind', ind)
+  children.flag('w:bidi', pp.bidi)
   children.flag('w:keepNext', pp.keepNext)
   children.flag('w:keepLines', pp.keepLines)
   children.flag('w:pageBreakBefore', pp.pageBreakBefore)

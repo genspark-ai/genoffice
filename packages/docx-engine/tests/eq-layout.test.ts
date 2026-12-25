@@ -139,4 +139,40 @@ describe('enclosed and combined characters (EQ \\o fields)', () => {
     expect(runs.map((r) => r.text)).toEqual(['x', 'abcdef'])
     expect(runs[1].eqLayout).toMatchObject({ kind: 'combine', a: 'abc', b: 'def' })
   })
+
+  // WPS writes the answer blanks of an exam sheet as an overstrike of one item
+  const BLANK = begin + code('EQ \\O(________,)') + end
+
+  it('reads an overstrike of one item as that item', () => {
+    expect(eqLayoutOf('EQ \\O(________,)')).toEqual({ kind: 'single', a: '', b: '________' })
+    expect(eqLayoutOf(' eq \\o( ab )')).toEqual({ kind: 'single', a: '', b: 'ab' })
+    expect(eqLayoutOf(' eq \\o(a,b)')).toBeNull()
+    expect(eqLayoutOf(' eq \\o(,)')).toBeNull()
+    expect(eqLayoutOf(' eq \\o(\\f(1,2),)')).toBeNull()
+  })
+
+  it('keeps a paragraph with such a blank an ordinary paragraph', async () => {
+    const p =
+      `<w:p><w:r><w:t xml:space="preserve">(1) so </w:t></w:r>${BLANK}` +
+      `<w:r><w:rPr><w:vertAlign w:val="subscript"/></w:rPr><w:t>2</w:t></w:r><w:r><w:tab/><w:t>end</w:t></w:r></w:p>`
+    const [block] = (await parseDocx(await buildDocx({ bodyXml: p }))).blocks
+    expect(block.type).toBe('paragraph')
+    const runs = block.runs!
+    expect(runs.map((r) => r.text).join('')).toBe('(1) so ________2\tend')
+    const blank = runs.find((r) => r.eqLayout)!
+    expect(blank.eqLayout).toMatchObject({ kind: 'single', a: '', b: '________' })
+    expect(runs.find((r) => r.text === '2')!.vertAlign).toBe('subscript')
+  })
+
+  it('writes the blank back as it was, and a new one as the same field', async () => {
+    const parsed = await parseDocx(await buildDocx({ bodyXml: `<w:p>${BLANK}</w:p>` }))
+    const kept = parsed.blocks[0].runs![0]
+    const again = await savedRuns([{ text: 'edited ' }, kept])
+    expect(again.xml).toContain(kept.eqLayout!.xml!)
+    const fresh = await savedRuns([
+      { text: '____', eqLayout: { kind: 'single', a: '', b: '____' } },
+    ])
+    expect(fresh.xml).toContain(' eq \\o(____,)')
+    expect(fresh.runs[0].eqLayout).toMatchObject({ kind: 'single', b: '____' })
+  })
 })

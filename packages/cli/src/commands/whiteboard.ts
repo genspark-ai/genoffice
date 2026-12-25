@@ -20,8 +20,8 @@ type Args = Parameters<CommandDef['run']>[0]
 export const whiteboardCommand: CommandDef = {
   name: 'whiteboard',
   summary:
-    'Read a .whiteboard board (objects with ids, position, size, color, text, connectors) or edit it with the ops the in-app AI uses.',
-  usage: 'whiteboard <read|apply> <file.whiteboard> [options]',
+    'Read a whiteboard file (.board, or an older .whiteboard): its objects with ids, position, size, color, text and connectors; or edit it with the ops the in-app AI uses.',
+  usage: 'whiteboard <read|apply> <file.board> [options]',
   options: [
     { name: 'full', description: 'read: whole text of every object instead of previews' },
     {
@@ -48,15 +48,10 @@ export const whiteboardCommand: CommandDef = {
     const [verb, file] = args.positionals
     if (verb === 'read') return read(file, args, ctx)
     if (verb === 'apply') return apply(file, args, ctx)
-    throw new CliError(
-      EXIT.usage,
-      'expected "whiteboard read|apply <file.whiteboard>"',
-      undefined,
-      {
-        reason: verb === undefined ? 'missing_argument' : 'invalid_argument',
-        suggestion: 'run `genoffice help whiteboard`',
-      },
-    )
+    throw new CliError(EXIT.usage, 'expected "whiteboard read|apply <file.board>"', undefined, {
+      reason: verb === undefined ? 'missing_argument' : 'invalid_argument',
+      suggestion: 'run `genoffice help whiteboard`',
+    })
   },
 }
 

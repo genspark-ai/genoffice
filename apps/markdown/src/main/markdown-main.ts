@@ -496,6 +496,11 @@ export function sendMarkdownExportRequest(contents: WebContents, format: ExportF
   if (!contents.isDestroyed()) contents.send(MARKDOWN_CHANNELS.exportRequest, format)
 }
 
+/** Shell menu Name with AI: the renderer asks for a name, then opens Save As with it */
+export function sendMarkdownNameWithAiRequest(contents: WebContents): void {
+  if (!contents.isDestroyed()) contents.send(MARKDOWN_CHANNELS.nameWithAiRequest)
+}
+
 /** Shell menu Print: ask the renderer to build the print HTML and open the system dialog */
 export function sendMarkdownPrintRequest(contents: WebContents): void {
   if (!contents.isDestroyed()) contents.send(MARKDOWN_CHANNELS.printRequest)

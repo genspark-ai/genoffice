@@ -232,7 +232,9 @@ test('Insert Merge Field opens the list of merge fields once a recipient list is
     }, listPath)
     await tab('Mailings')
     await page
-      .locator('[data-ribbon-body] button:is(.rb-big, .rb-small)', { hasText: 'Select Recipients' })
+      .locator('[data-ribbon-body] button:is(.rb-big, .rb-small):not(.rb-group-fold)', {
+        hasText: 'Select Recipients',
+      })
       .click()
     await expect(
       page.locator('[data-ribbon-body] [data-testid="mailings-record-status"]', {

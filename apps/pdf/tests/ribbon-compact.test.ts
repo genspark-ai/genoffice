@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
@@ -6,7 +6,13 @@ import { describe, expect, it } from 'vitest'
 const here = dirname(fileURLToPath(import.meta.url))
 const read = (rel: string) => readFileSync(join(here, '..', rel), 'utf8')
 
-const appSrc = read('src/renderer/App.tsx')
+// the ribbon's markup lives in src/renderer/ribbon/, the collapse hook in App
+const appSrc = [
+  read('src/renderer/App.tsx'),
+  ...readdirSync(join(here, '../src/renderer/ribbon'))
+    .filter((f) => f.endsWith('.tsx'))
+    .map((f) => read(`src/renderer/ribbon/${f}`)),
+].join('\n')
 const css = read('src/renderer/styles.css')
 
 /**

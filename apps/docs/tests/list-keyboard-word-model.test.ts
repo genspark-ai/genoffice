@@ -257,6 +257,19 @@ describe('Backspace at the start of a list item', () => {
     editor.destroy()
   })
 
+  it('with the AutoFormat option off, a left indent still leaves before the join', () => {
+    setAutocorrectPref('tabIndents', false)
+    const editor = createEditor([
+      para('above'),
+      para('below', { indentLeft: 720, indentFirstLine: 420 }),
+    ])
+    caretAtStart(editor, 1)
+    expect(press(editor, 'Backspace')).toBe(true)
+    expect(blocks(editor).map((b) => b.text)).toEqual(['above', 'below'])
+    expect(blocks(editor)[1]).toMatchObject({ indentLeft: null, indentFirstLine: 420 })
+    editor.destroy()
+  })
+
   it('a hanging indent leaves together with the left indent', () => {
     const editor = createEditor([
       para('above'),

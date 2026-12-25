@@ -198,7 +198,7 @@ function applyRowVisibility(
 ): string {
   const firstDataRow = range.startRow + 1
   const seen = new Set<number>()
-  let xml = worksheetXml.replace(
+  const xml = worksheetXml.replace(
     /<row\b([^>]*?)(\/>|>)/g,
     (full, attributes: string, close: string) => {
       const rowNumber = /(?:^|\s)r="([0-9]+)"/.exec(attributes)?.[1]
@@ -216,27 +216,37 @@ function applyRowVisibility(
       (rowIndex) => !seen.has(rowIndex) && rowIndex >= firstDataRow && rowIndex <= range.endRow,
     )
     .sort((left, right) => left - right)
-  for (const rowIndex of missing) {
-    xml = insertEmptyHiddenRow(xml, rowIndex + 1)
-  }
-  return xml
+  return insertEmptyHiddenRows(
+    xml,
+    missing.map((rowIndex) => rowIndex + 1),
+  )
 }
 
-function insertEmptyHiddenRow(worksheetXml: string, rowNumber: number): string {
-  const newRow = `<row r="${rowNumber}" hidden="1"/>`
-  const rowStartPattern = /<row\b[^>]*?\br="([1-9][0-9]*)"/g
-  let match: RegExpExecArray | null
-  while ((match = rowStartPattern.exec(worksheetXml)) !== null) {
-    if (Number(match[1]) > rowNumber) {
-      return worksheetXml.slice(0, match.index) + newRow + worksheetXml.slice(match.index)
+/// Adds the rows that the file doesn't have, by ascending number. It does so in
+/// one pass, because a filter on a table that runs to the last row of the sheet
+/// hides a million of them.
+function insertEmptyHiddenRows(worksheetXml: string, rowNumbers: readonly number[]): string {
+  if (rowNumbers.length === 0) return worksheetXml
+  let next = 0
+  const rowsBefore = (rowNumber: number): string => {
+    let rows = ''
+    for (; next < rowNumbers.length && rowNumbers[next]! < rowNumber; next += 1) {
+      rows += `<row r="${rowNumbers[next]}" hidden="1"/>`
     }
+    return rows
   }
-  if (worksheetXml.includes('</sheetData>')) {
-    return worksheetXml.replace('</sheetData>', () => `${newRow}</sheetData>`)
+  const xml = worksheetXml.replace(
+    /<row\b[^>]*?\br="([1-9][0-9]*)"/g,
+    (full, rowNumber: string) => rowsBefore(Number(rowNumber)) + full,
+  )
+  const rest = rowsBefore(Infinity)
+  if (rest === '') return xml
+  if (xml.includes('</sheetData>')) {
+    return xml.replace('</sheetData>', () => `${rest}</sheetData>`)
   }
   const emptySheetData = /<sheetData\s*\/>/
-  if (emptySheetData.test(worksheetXml)) {
-    return worksheetXml.replace(emptySheetData, () => `<sheetData>${newRow}</sheetData>`)
+  if (emptySheetData.test(xml)) {
+    return xml.replace(emptySheetData, () => `<sheetData>${rest}</sheetData>`)
   }
   throw new FilterEditError('Worksheet has no sheetData element.')
 }

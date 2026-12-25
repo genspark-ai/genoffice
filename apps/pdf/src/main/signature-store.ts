@@ -14,7 +14,13 @@ export function isSignatureData(value: unknown): value is SignatureData {
   if (typeof value !== 'object' || value === null) return false
   const v = value as Record<string, unknown>
   if (!isFiniteDim(v.width) || !isFiniteDim(v.height)) return false
-  if (v.kind === 'image') return typeof v.image === 'string' && v.image.length > 0
+  if (v.kind === 'image') {
+    return (
+      typeof v.image === 'string' &&
+      v.image.length > 0 &&
+      (v.sealWidthMm === undefined || isFiniteDim(v.sealWidthMm))
+    )
+  }
   if (v.kind === 'strokes') {
     return (
       Array.isArray(v.paths) &&
@@ -49,9 +55,13 @@ export function sanitizeSignatures(raw: unknown): SavedSignature[] {
   return out
 }
 
-/** Same payload = same signature: re-saving refreshes its position instead of duplicating */
+const isSeal = (d: SignatureData): boolean => d.kind === 'image' && d.sealWidthMm !== undefined
+
+/** Same payload = same signature: re-saving refreshes its position instead of duplicating.
+    A seal saved again at another width replaces the old one. */
 const sameData = (a: SignatureData, b: SignatureData): boolean => {
   if (a.kind !== b.kind || a.width !== b.width || a.height !== b.height) return false
+  if (isSeal(a) !== isSeal(b)) return false
   if (a.kind === 'image' && b.kind === 'image') return a.image === b.image
   if (a.kind === 'strokes' && b.kind === 'strokes') {
     return (
@@ -65,14 +75,18 @@ const sameData = (a: SignatureData, b: SignatureData): boolean => {
   return false
 }
 
-/** Prepend a signature (newest first), dedupe identical payloads, cap the list size */
+/** Prepend a signature (newest first), dedupe identical payloads, cap signatures and seals separately */
 export function addSignature(
   list: SavedSignature[],
   data: SignatureData,
   now: number = Date.now(),
 ): SavedSignature[] {
-  const rest = list.filter((s) => !sameData(s.data, data))
-  return [{ id: randomUUID(), createdAt: now, data }, ...rest].slice(0, MAX_SAVED_SIGNATURES)
+  const seal = isSeal(data)
+  let room = MAX_SAVED_SIGNATURES - 1
+  const rest = list.filter(
+    (s) => !sameData(s.data, data) && (isSeal(s.data) !== seal || room-- > 0),
+  )
+  return [{ id: randomUUID(), createdAt: now, data }, ...rest]
 }
 
 export function removeSignature(list: SavedSignature[], id: string): SavedSignature[] {

@@ -211,7 +211,9 @@ export function AiWorkSession<T extends AiWorkStep>({
                       aria-expanded={isOpen}
                       onClick={() => toggle(index)}
                     >
-                      <span className="ai-timeline-label">{step.summary}</span>
+                      <span className="ai-timeline-label" dir="auto">
+                        {step.summary}
+                      </span>
                       <span className="ai-work-caret" aria-hidden>
                         ›
                       </span>
@@ -222,7 +224,9 @@ export function AiWorkSession<T extends AiWorkStep>({
                       data-tip={step.summary}
                       data-tip-detail={step.name}
                     >
-                      <span className="ai-timeline-label">{step.summary}</span>
+                      <span className="ai-timeline-label" dir="auto">
+                        {step.summary}
+                      </span>
                     </span>
                   )}
                   {isOpen && (
@@ -231,7 +235,9 @@ export function AiWorkSession<T extends AiWorkStep>({
                         renderDetail(step)
                       ) : (
                         <div className="ai-tool-output">
-                          <div className="ai-tool-output-pre">{step.output}</div>
+                          <div className="ai-tool-output-pre" dir="ltr">
+                            {step.output}
+                          </div>
                         </div>
                       )}
                     </div>
@@ -251,7 +257,9 @@ export function AiWorkSession<T extends AiWorkStep>({
           data-tip-detail={step.name}
         >
           <span className="ai-live-dot" aria-hidden />
-          <span className="ai-live-label">{step.summary}</span>
+          <span className="ai-live-label" dir="auto">
+            {step.summary}
+          </span>
         </div>
       ))}
     </div>

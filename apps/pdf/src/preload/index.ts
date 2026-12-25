@@ -36,6 +36,7 @@ const api: PdfApi = {
   ocrPage: (png) => ipcRenderer.invoke(PDF_CHANNELS.ocrPage, png),
   pageImagePng: (request) => ipcRenderer.invoke(PDF_CHANNELS.pageImagePng, request),
   pagePreviewPng: (request) => ipcRenderer.invoke(PDF_CHANNELS.pagePreviewPng, request),
+  savedStampPicture: (request) => ipcRenderer.invoke(PDF_CHANNELS.savedStampPicture, request),
   extractPages: (request) => ipcRenderer.invoke(PDF_CHANNELS.extractPages, request),
   insertPdf: (request) => ipcRenderer.invoke(PDF_CHANNELS.insertPdf, request),
   compareReadPdf: () => ipcRenderer.invoke(PDF_CHANNELS.compareReadPdf),

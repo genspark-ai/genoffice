@@ -103,6 +103,8 @@ export function scaleRowHeights(start: readonly number[], delta: number): number
   return start.map((height) => height * factor)
 }
 
+const HOLDER_CLASS = 'doc-table-handles'
+
 function tableHandlePlugin(): Plugin {
   return new Plugin({
     key: new PluginKey('tableHandle'),
@@ -128,12 +130,23 @@ function tableHandlePlugin(): Plugin {
 
       // tiptap mounts the view into a temporary element and React later moves its
       // children (these buttons included) under the real one, so the host is
-      // re-resolved on every placement instead of captured once
+      // re-resolved on every placement instead of captured once.
+      // The buttons sit in a holder that outlives this view: the editor
+      // becoming the last child and then not again re-styles the whole
+      // document each time, a second apiece on 500 pages of tables
       const host = (): HTMLElement | null => {
         const parent = view.dom.parentElement
         if (!parent) return null
         parent.style.position ||= 'relative'
-        if (handle.parentElement !== parent) parent.append(handle, resizer)
+        if (handle.parentElement?.parentElement !== parent) {
+          let holder = parent.querySelector<HTMLElement>(`:scope > .${HOLDER_CLASS}`)
+          if (!holder) {
+            holder = document.createElement('div')
+            holder.className = HOLDER_CLASS
+            parent.append(holder)
+          }
+          holder.append(handle, resizer)
+        }
         return parent
       }
       host()

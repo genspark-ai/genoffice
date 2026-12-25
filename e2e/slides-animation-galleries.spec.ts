@@ -11,7 +11,7 @@ import { join, resolve } from 'node:path'
 import { createRequire } from 'node:module'
 import JSZip from 'jszip'
 import type { SlidesApi } from '../apps/slides/src/shared/ipc'
-import { holdEvaluations } from './helpers'
+import { holdEvaluations, revealInGroup } from './helpers'
 
 declare global {
   interface Window {
@@ -181,10 +181,14 @@ const openTab = (page: Page, name: string): Promise<void> =>
 
 /** a ribbon control that a narrow window may have folded into its group's one button */
 async function ribbonControl(page: Page, group: string, label: RegExp) {
-  const control = page.locator('.ribbon-body button').filter({ hasText: label }).first()
-  const folded = page.locator(`.ribbon-body [data-rbgroup="${group}"] button.rb-big`).first()
-  await expect(control.or(folded).first()).toBeVisible({ timeout: 15_000 })
-  if (!(await control.isVisible())) await folded.click({ timeout: 15_000 })
+  const control = page
+    .locator('.ribbon-body button:not(.rb-group-fold)')
+    .filter({ hasText: label })
+    .first()
+  const folded = page
+    .locator(`.ribbon-body [data-ribbon-group="${group}"] button.rb-group-fold`)
+    .first()
+  await revealInGroup(control.first(), folded.first())
   return control
 }
 
@@ -195,10 +199,9 @@ const GROUP: Record<Gallery, string> = { entr: 'animEntr', emph: 'animEmph', exi
 async function openGallery(page: Page, gallery: Gallery) {
   const more = page.locator(`.ribbon-body button[data-anim-more="${gallery}"]`)
   const folded = page
-    .locator(`.ribbon-body [data-rbgroup="${GROUP[gallery]}"] button.rb-big`)
+    .locator(`.ribbon-body [data-ribbon-group="${GROUP[gallery]}"] button.rb-group-fold`)
     .first()
-  await expect(more.or(folded).first()).toBeVisible({ timeout: 15_000 })
-  if (!(await more.isVisible())) await folded.click({ timeout: 15_000 })
+  await revealInGroup(more.first(), folded.first())
   await more.click({ timeout: 15_000 })
   const drop = page.locator(`[data-anim-gallery="${gallery}"]`)
   await expect(drop).toBeVisible()
@@ -242,7 +245,8 @@ test("the galleries offer PowerPoint's effects; a chosen one is saved as PowerPo
     await expect(exit.locator('button').first()).toHaveText('Blinds')
     await expect(exit.locator('button').last()).toHaveText('Basic Swivel')
     await page.screenshot({ path: 'e2e/artifacts/screenshots/slides-animation-exit-gallery.png' })
-    await page.locator('.ribbon-body button[data-anim-more="exit"]').click({ timeout: 15_000 })
+    // the open gallery covers its own frame (as PowerPoint's does): Escape closes it
+    await page.keyboard.press('Escape')
     await expect(exit).toHaveCount(0)
 
     for (const [gallery, count] of [
@@ -257,9 +261,7 @@ test("the galleries offer PowerPoint's effects; a chosen one is saved as PowerPo
         'Exciting',
       ])
       await expect(drop.locator('button')).toHaveCount(count)
-      await page
-        .locator(`.ribbon-body button[data-anim-more="${gallery}"]`)
-        .click({ timeout: 15_000 })
+      await page.keyboard.press('Escape')
       await expect(drop).toHaveCount(0)
     }
 
@@ -310,7 +312,8 @@ test("the galleries offer PowerPoint's effects; a chosen one is saved as PowerPo
     const entrance = await openGallery(page, 'entr')
     await expect(entrance.locator('button')).toHaveCount(35)
     await expect(entrance.locator('button').last()).toHaveText('Whip')
-    await page.locator('.ribbon-body button[data-anim-more="entr"]').click({ timeout: 15_000 })
+    await page.keyboard.press('Escape')
+    await expect(entrance).toHaveCount(0)
     const emphasis = await openGallery(page, 'emph')
     await expect(emphasis.locator('button')).toHaveCount(24)
     await expect(emphasis.locator('button').nth(1)).toHaveText('Font Color')
@@ -435,7 +438,9 @@ test('a pick for several shapes leaves every new row selected; Delete in the Ani
 
     // effects are removed in the pane only
     await expect(
-      page.locator('.ribbon-body [data-rbgroup="animEntr"] button').filter({ hasText: /^None$/ }),
+      page
+        .locator('.ribbon-body [data-ribbon-group="animEntr"] button')
+        .filter({ hasText: /^None$/ }),
     ).toHaveCount(0)
     await rows.nth(2).click({ timeout: 15_000 })
     await expect(page.locator('.anim-row.selected')).toHaveCount(1)
@@ -518,9 +523,10 @@ test('a pick lets go of the shapes and leaves its rows selected; Delete then tak
     await expect(page.locator('.anim-row.selected')).toHaveCount(3)
 
     const start = page.locator('.ribbon-body .rb-anim-timing .gs-dd-btn').first()
-    const folded = page.locator('.ribbon-body [data-rbgroup="animTiming"] button.rb-big').first()
-    await expect(start.or(folded).first()).toBeVisible({ timeout: 15_000 })
-    if (!(await start.isVisible())) await folded.click({ timeout: 15_000 })
+    const folded = page
+      .locator('.ribbon-body [data-ribbon-group="animTiming"] button.rb-group-fold')
+      .first()
+    await revealInGroup(start.first(), folded.first())
     await start.click({ timeout: 15_000 })
     await page.locator('.gs-dd-pop [role="option"][data-value="afterPrev"]').click({
       timeout: 15_000,

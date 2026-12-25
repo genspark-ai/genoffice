@@ -142,6 +142,22 @@ export function readThemeColors(themeXml: string): ThemeColors | null {
   return Object.keys(out).length > 0 ? out : null
 }
 
+/** Office theme line styles (EMU), what Word uses when a document ships no theme part */
+export const DEFAULT_THEME_LINE_WIDTHS: readonly number[] = [6350, 12700, 19050]
+
+/** CT_LineProperties w: an a:ln that states no width is 9525 EMU wide */
+const DEFAULT_LINE_WIDTH_EMU = 9525
+
+/** a:lnStyleLst widths (EMU), in a:lnRef idx order (idx 1 is the first) */
+export function readThemeLineWidths(themeXml: string): number[] {
+  const list = sectionOf(themeXml, 'a:lnStyleLst')
+  if (!list) return [...DEFAULT_THEME_LINE_WIDTHS]
+  return [...list.matchAll(/<a:ln\b([^>]*)>/g)].map((m) => {
+    const w = parseInt(/\bw="(\d+)"/.exec(m[1])?.[1] ?? '', 10)
+    return Number.isFinite(w) ? w : DEFAULT_LINE_WIDTH_EMU
+  })
+}
+
 /** w:themeColor attribute value -> clrScheme slot (default clrSchemeMapping) */
 const THEME_COLOR_SLOTS: Record<string, keyof ThemeColors> = {
   dark1: 'dk1',

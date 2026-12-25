@@ -14,6 +14,7 @@ const SUBTYPE_NAME: Record<AnnotDeleteInput['subtype'], string> = {
   polygon: 'Polygon',
   caret: 'Caret',
   ink: 'Ink',
+  stamp: 'Stamp',
 }
 
 /** same tolerance as the engine-side matcher in annot-delete.ts */
@@ -31,7 +32,7 @@ function numbers(array: PDFArray | undefined): number[] | null {
 }
 
 /** the identity rules of annot-delete.ts, read from the annotation's dictionary */
-function matches(annot: PDFDict, d: AnnotDeleteInput): boolean {
+export function annotDictMatches(annot: PDFDict, d: AnnotDeleteInput): boolean {
   if (annot.lookupMaybe(PDFName.of('Subtype'), PDFName) !== PDFName.of(SUBTYPE_NAME[d.subtype])) {
     return false
   }
@@ -79,7 +80,7 @@ export function removeAnnotations(pdfDoc: PDFDocument, deletes: readonly AnnotDe
     for (let i = 0; i < annots.size(); i++) {
       const entry = annots.get(i)
       const annot = pdfDoc.context.lookupMaybe(entry, PDFDict)
-      if (!annot || !matches(annot, d)) continue
+      if (!annot || !annotDictMatches(annot, d)) continue
       if (entry instanceof PDFRef && entry.objectNumber === d.objNum) matching.unshift(i)
       else matching.push(i)
     }

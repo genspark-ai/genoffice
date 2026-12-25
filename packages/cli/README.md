@@ -27,9 +27,9 @@ genoffice slides render deck.pptx --out shots/ [--scale 2]     # one PNG per sli
 genoffice render report.docx|book.xlsx|page.html|file.pdf --out shots/ [--page 3] [--scale 2]   # one PNG per page of any document, to look at what was made
 genoffice render deck.pptx --out shots/ --el e_12 [--pad 16]   # plus the page cropped to that element (<stem>-NN-e_12.png)
 genoffice render deck.pptx --out shots/ --grid [--cols 4] [--tile 320]   # plus <stem>-grid.png: every page on one contact sheet
-genoffice create --type whiteboard --out plan.whiteboard [--title "Launch plan"] [--ops ops.json]   # a blank board, or one built from ops (`genoffice guide whiteboard`)
-genoffice whiteboard read plan.whiteboard [--full] --json   # every object: durable id, kind, x/y/width/height in board pixels, color, text, lock state, connector ends
-genoffice whiteboard apply plan.whiteboard --ops edit.json [--dry-run] [--out copy.whiteboard]   # add, update, move, resize, delete, connect, disconnect, lock, unlock, order
+genoffice create --type whiteboard --out plan.board [--title "Launch plan"] [--ops ops.json]   # a blank board, or one built from ops (`genoffice guide whiteboard`)
+genoffice whiteboard read plan.board [--full] --json   # every object: durable id, kind, x/y/width/height in board pixels, color, text, lock state, connector ends
+genoffice whiteboard apply plan.board --ops edit.json [--dry-run] [--out copy.board]   # add, update, move, resize, delete, connect, disconnect, lock, unlock, order
 genoffice create --type xlsx --from table.json --out book.xlsx   # 2-D array or {sheets:[{name,rows}]}; "=..." cells are formulas
 genoffice create --type xlsx --from data.csv --out data.xlsx [--header] [--decimal ,]   # ISO dates become real dates; sep= lines are honoured
 genoffice sheet read book.xlsx [--sheet Data] [--range A1:D20] [--formats] [--notes] --json   # values, formulas, sheet features; --formats adds styles, widths, heights; --notes lists the sheet's notes and threaded comments (sheet, A1 address, author, text; threads add id, parentId, date, done)

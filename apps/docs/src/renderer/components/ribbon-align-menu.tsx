@@ -9,7 +9,8 @@ import {
 } from '../editor/object-align'
 import { IconAlignObjects, IconCaret } from './icons'
 import { useRunCommand } from './ribbon-command'
-import { BIG, toggleDropdown, type SetDropdown } from './ribbon-tabs'
+import { toggleDropdown, type SetDropdown } from './ribbon-tabs'
+import { WordIcon } from './word-icons'
 
 /** Word's Align menu, in its order; `rule` starts a new block */
 const ALIGN_ITEMS: Array<{
@@ -72,7 +73,7 @@ export function AlignObjectsMenu({
           onClick={() => toggleDropdown(setDropdown, 'arrange-align')}
         >
           <span className="rb-big-icon">
-            <IconAlignObjects size={BIG} />
+            <WordIcon name="arrangeAlign" />
             <IconCaret />
           </span>
           <span>{t('ribbonAlignObjects')}</span>

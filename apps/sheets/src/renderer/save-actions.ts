@@ -856,7 +856,8 @@ export async function handleSave(
     ctx.setMessage(t('appSavingEdits', { count: total }))
     const result = await window.desktopApi.saveWorkbookEdits({
       sessionId: state.file.sessionId,
-      mode,
+      // a plain save with nothing left in the journal would be refused
+      mode: firstSaveAs ? 'save-as' : mode,
       ...(restoreWriteBack ? { restoreWriteBack: true } : {}),
       ...(quiet ? { quiet: true } : {}),
       ...(keepsSession ? { keepSession: true } : {}),
@@ -912,6 +913,7 @@ export async function handleSave(
             univerRef: ctx.univerRef,
             lazyWorkbookRef: ctx.lazyWorkbookRef,
             setMessage: ctx.setMessage,
+            reportFullLoadGate: (_verdict, tooLarge) => ctx.setMessage(tooLarge),
             requestSaveAs: () => void handleSave(ctx, 'save-as', quiet),
           },
           result.csvSaveAsPath,

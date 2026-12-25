@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
 import type { Point } from '../shared/board'
-import { Icon, type IconName } from './icons'
+import { FL_STACK, Icon, type IconName } from './icons'
 import { menuPlace, rowChosen } from './context-menu'
 
 export interface MenuItem {
@@ -92,7 +92,7 @@ export function ContextMenu({
                   row.action()
                 }}
               >
-                <Icon name={row.icon} />
+                <Icon name={row.icon} size={FL_STACK} />
                 {row.label}
                 {row.shortcut && <kbd>{row.shortcut}</kbd>}
               </button>

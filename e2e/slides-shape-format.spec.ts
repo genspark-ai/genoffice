@@ -11,7 +11,7 @@ import { join, resolve } from 'node:path'
 import { createRequire } from 'node:module'
 import JSZip from 'jszip'
 import type { SlidesApi } from '../apps/slides/src/shared/ipc'
-import { holdEvaluations } from './helpers'
+import { holdEvaluations, revealInGroup } from './helpers'
 
 declare global {
   interface Window {
@@ -114,11 +114,8 @@ const shapeXml = async (page: Page, pptx: string): Promise<string> => {
  */
 async function openShapeControl(page: Page, group: string, label: string): Promise<void> {
   const control = page.locator(`.ribbon-body button[aria-label="${label}"]`).first()
-  const folded = page.locator(
-    `.ribbon-body [data-rbgroup="${group}"] > .ribbon-group-items > .rb-drop-wrap > button.rb-big`,
-  )
-  await expect(control.or(folded).first()).toBeVisible({ timeout: 15_000 })
-  if (!(await control.isVisible())) await folded.first().click({ timeout: 15_000 })
+  const folded = page.locator(`.ribbon-body [data-ribbon-group="${group}"] > button.rb-group-fold`)
+  await revealInGroup(control.first(), folded.first())
   await control.click({ timeout: 15_000 })
 }
 
@@ -144,7 +141,9 @@ test('Shape Format gives a shape a shadow, alt text and a text outline, and the 
     await expect.poll(() => shapeXml(page, pptx)).toContain('<a:outerShdw')
 
     // the shape keeps the selection, so the next control acts on it too
-    await page.locator('.ribbon-body button', { hasText: /^Alt Text$/ }).click(pick)
+    await page
+      .locator('.ribbon-body button:not(.rb-group-fold)', { hasText: /^Alt Text$/ })
+      .click(pick)
     await page.locator('.rb-pic-alt textarea').fill('A blue box & its label')
     await page.locator('.rb-pic-alt button.primary').click(pick)
     await expect

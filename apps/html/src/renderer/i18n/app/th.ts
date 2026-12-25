@@ -69,6 +69,7 @@ export const th = {
   aiNameFile: 'ตั้งชื่อด้วย AI…',
   ribbonCollapse: 'ยุบ Ribbon',
   ribbonExpand: 'ขยาย Ribbon',
+  ribbonCompact: 'Ribbon แบบกระชับ (ไอคอนเท่านั้น)',
   ribbonGroupInsert: 'แทรก',
   editText: 'แก้ไขข้อความ',
   fontSize: 'ขนาดตัวอักษร',

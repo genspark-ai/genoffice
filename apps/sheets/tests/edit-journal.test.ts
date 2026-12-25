@@ -45,6 +45,7 @@ import {
   toSaveStructuralOps,
   recordCellImageAdd,
 } from '../src/renderer/edit-journal'
+import { workbookPageSetupStateSchema } from '../src/shared/desktop-api'
 
 describe('bulk constant-fill journal', () => {
   it('stores a whole-column fill as one save entry', () => {
@@ -801,7 +802,42 @@ describe('recordStructuralOp', () => {
     ])
   })
 
-  it('leaves fitted rows as plain auto rows when they would overflow the save cap', () => {
+  it('saves the fitted height of a row next to many deleted blocks of rows', () => {
+    const journal = createEditJournal()
+    for (let index = 5_999; index > 1; index -= 2) {
+      recordStructuralOp(journal, 'sheet-1', { kind: 'remove-rows', index, count: 1 })
+    }
+    recordStructuralOp(journal, 'sheet-1', { kind: 'set-row-size', start: 4, end: 4, size: null })
+    const ops = toSaveStructuralOps(journal, () => 20.25)
+    expect(ops).toHaveLength(3_000)
+    expect(ops.at(-1)).toEqual({
+      sheetId: 'sheet-1',
+      kind: 'set-row-size',
+      start: 4,
+      end: 4,
+      size: 20.25,
+      fitted: true,
+    })
+  })
+
+  it('saves the fitted height of a row next to many heights that the user set', () => {
+    const journal = createEditJournal()
+    for (let row = 0; row < 1_100; row += 1) {
+      const size = 20 + (row % 2)
+      recordStructuralOp(journal, 'sheet-1', { kind: 'set-row-size', start: row, end: row, size })
+    }
+    recordStructuralOp(journal, 'sheet-1', {
+      kind: 'set-row-size',
+      start: 2_000,
+      end: 2_000,
+      size: null,
+    })
+    const ops = toSaveStructuralOps(journal, () => 20.25)
+    expect(ops).toHaveLength(1_101)
+    expect(ops.at(-1)).toMatchObject({ start: 2_000, size: 20.25, fitted: true })
+  })
+
+  it('leaves fitted rows as plain auto rows when there are too many heights', () => {
     const journal = createEditJournal()
     recordStructuralOp(journal, 'sheet-1', {
       kind: 'set-row-size',
@@ -1365,6 +1401,42 @@ describe('workbook protection / theme / protected-range journaling', () => {
     expect(journalSize(journal)).toBe(2)
     recordSheetRemove(journal, 'sheet-2')
     expect(journalSize(journal)).toBe(2) // sheet-2's dirt swaps for the removal op
+  })
+})
+
+describe('custom page margins in the journal', () => {
+  const custom = { left: 0.5, right: 0.6, top: 1.25, bottom: 1.5, header: 0.2, footer: 0.4 }
+
+  it('hands the six values to the save untouched', () => {
+    const journal = createEditJournal()
+    recordPageSetup(journal, 'sheet-1', { orientation: 'landscape' })
+    recordPageSetup(journal, 'sheet-1', { margins: custom })
+    expect(toSavePageSetupStates(journal)).toEqual([
+      { sheetId: 'sheet-1', orientation: 'landscape', margins: custom },
+    ])
+    expect(workbookPageSetupStateSchema.safeParse(toSavePageSetupStates(journal)[0]).success).toBe(
+      true,
+    )
+  })
+
+  it('keeps whichever of preset and custom was set last', () => {
+    const journal = createEditJournal()
+    recordPageSetup(journal, 'sheet-1', { margins: custom })
+    recordPageSetup(journal, 'sheet-1', { margins: 'wide' })
+    expect(journal.pageSetup.get('sheet-1')?.margins).toBe('wide')
+    recordPageSetup(journal, 'sheet-1', { margins: custom })
+    expect(journal.pageSetup.get('sheet-1')?.margins).toEqual(custom)
+  })
+
+  it('is refused by the save wire when an edge is missing or out of range', () => {
+    const { footer: _footer, ...short } = custom
+    expect(workbookPageSetupStateSchema.safeParse({ sheetId: 's', margins: short }).success).toBe(
+      false,
+    )
+    expect(
+      workbookPageSetupStateSchema.safeParse({ sheetId: 's', margins: { ...custom, top: 3.2 } })
+        .success,
+    ).toBe(false)
   })
 })
 

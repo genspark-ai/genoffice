@@ -80,6 +80,8 @@ export function tblPrRestoreAttrs(oldXml: string): Record<string, unknown> {
             : 'fixed'
     out.tblAutoFitEdited = true
   }
+  out.bidiVisual = flagOn(oldXml, 'w:bidiVisual')
+  out.bidiVisualEdited = true
   out.tblCaption = attr(oldXml, 'w:tblCaption', 'w:val') ?? null
   out.tblDescription = attr(oldXml, 'w:tblDescription', 'w:val') ?? null
   out.tblAltEdited = true

@@ -1,27 +1,12 @@
-import { useEffect, useRef, type KeyboardEvent } from 'react'
+import { RibbonGroup } from '@genoffice/ui/ribbon-group'
+import { useEffect, useId, useRef, type KeyboardEvent } from 'react'
 import { mergeFieldInstruction } from '@genoffice/docx-engine'
 import type { MergeDataSource } from '../../shared/ipc'
 import { useI18n } from '../i18n/locale'
-import {
-  IconCaret,
-  IconChevronLeft,
-  IconChevronRight,
-  IconMail,
-  IconMergeField,
-  IconEnvelope,
-  IconLabels,
-  IconRecipients,
-  IconEditList,
-  IconFilter,
-  IconRules,
-  IconEye,
-  IconChevronFirst,
-  IconChevronLast,
-  IconSearch,
-  IconFinishMerge,
-} from './icons'
+import { IconCaret } from './icons'
+import { WordIcon } from './word-icons'
 import { RbCommand, useCommandGreyed, useRunCommand } from './ribbon-command'
-import { BIG, type SetDropdown, toggleDropdown } from './ribbon-tabs'
+import { type SetDropdown, toggleDropdown } from './ribbon-tabs'
 import type { MergeRange } from '../mail-merge/range'
 
 /**
@@ -127,12 +112,17 @@ export function MailingsTab({
     ['current', t('ribbonMergeRangeCurrent')],
     ['custom', t('ribbonMergeRangeCustom')],
   ] as const
-  /** a From or To box; an emptied To runs to the last record */
+  /** what the preview shows: Word draws no text for it, so it is the record box's tip and description */
+  const recordStatus = hasRecords
+    ? t('ribbonMailingsRecord', { n: recordIndex + 1, total: records.length })
+    : t('ribbonMailingsNoSource')
+  const statusId = useId()
+  /** a From or To box; an emptied To runs to the last record. Word shows only "To" between them */
   const rangeInput = (side: 'from' | 'to', title: string) => {
     const shown = range[side] ?? records.length
     return (
       <label className="layout-num mailings-field">
-        <span>{title}</span>
+        {side === 'to' && <span>{title}</span>}
         <input
           type="number"
           min={1}
@@ -161,21 +151,21 @@ export function MailingsTab({
 
   return (
     <>
-      <div className="ribbon-group">
+      <RibbonGroup ownItems label={t('ribbonGroupMailingsCreate')}>
         <div className="ribbon-group-items">
           <RbCommand cmd="tools-envelopes" look="big">
-            <IconEnvelope size={BIG} />
+            <WordIcon name="mailEnvelopes" />
           </RbCommand>
           <RbCommand cmd="tools-labels" look="big">
-            <IconLabels size={BIG} />
+            <WordIcon name="mailLabels" />
           </RbCommand>
         </div>
         <div className="ribbon-group-label">{t('ribbonGroupMailingsCreate')}</div>
-      </div>
+      </RibbonGroup>
 
       <div className="ribbon-sep" />
 
-      <div className="ribbon-group">
+      <RibbonGroup ownItems label={t('ribbonMailingsStart')}>
         <div className="ribbon-group-items">
           <button
             className="rb-big"
@@ -184,26 +174,26 @@ export function MailingsTab({
             onClick={() => runCommand('mailings-start')}
           >
             <span className="rb-big-icon">
-              <IconMail size={BIG} />
+              <WordIcon name="mailStartMerge" />
             </span>
             <span>{t('ribbonMailingsStart')}</span>
           </button>
           <RbCommand cmd="mailings-select-recipients" look="big">
-            <IconRecipients size={BIG} />
+            <WordIcon name="mailSelectRecipients" />
           </RbCommand>
           <RbCommand cmd="mailings-edit-recipients" look="big">
-            <IconEditList size={BIG} />
+            <WordIcon name="mailEditRecipients" />
           </RbCommand>
           <RbCommand cmd="mailings-filter-recipients" look="big">
-            <IconFilter size={BIG} />
+            <WordIcon name="mailFilterRecipients" />
           </RbCommand>
         </div>
         <div className="ribbon-group-label">{t('ribbonMailingsStart')}</div>
-      </div>
+      </RibbonGroup>
 
       <div className="ribbon-sep" />
 
-      <div className="ribbon-group">
+      <RibbonGroup ownItems label={t('ribbonGroupMailingsWriteInsert')}>
         <div className="ribbon-group-items">
           <div className="rb-split-wrap">
             <button
@@ -213,7 +203,7 @@ export function MailingsTab({
               onClick={() => toggleDropdown(setDropdown, 'mergefield')}
             >
               <span className="rb-big-icon">
-                <IconMergeField size={BIG} />
+                <WordIcon name="mailInsertField" />
                 <IconCaret />
               </span>
               <span>{t('ribbonMailingsInsertField')}</span>
@@ -230,13 +220,12 @@ export function MailingsTab({
           <div className="rb-split-wrap">
             <button
               className="rb-big"
-              data-icon="1"
               disabled={rulesOff}
               data-tip={t('ribbonRules')}
               onClick={() => toggleDropdown(setDropdown, 'rules')}
             >
               <span className="rb-big-icon">
-                <IconRules size={BIG} />
+                <WordIcon name="mailRules" />
                 <IconCaret />
               </span>
               <span>{t('ribbonRules')}</span>
@@ -269,19 +258,19 @@ export function MailingsTab({
               </div>
             )}
           </div>
-          <RbCommand cmd="mailings-update-labels" look="big" iconAt={1}>
-            <IconLabels size={BIG} />
+          <RbCommand cmd="mailings-update-labels" look="big">
+            <WordIcon name="mailUpdateLabels" />
           </RbCommand>
         </div>
         <div className="ribbon-group-label">{t('ribbonGroupMailingsWriteInsert')}</div>
-      </div>
+      </RibbonGroup>
 
       <div className="ribbon-sep" />
 
-      <div className="ribbon-group">
+      <RibbonGroup ownItems label={t('ribbonPreviewResults')}>
         <div className="ribbon-group-items">
           <RbCommand cmd="mailings-preview-results" look="big">
-            <IconEye size={BIG} />
+            <WordIcon name="mailPreview" />
           </RbCommand>
           <div className="rb-col rb-pair">
             <div className="rb-row">
@@ -293,7 +282,7 @@ export function MailingsTab({
                 // command-exempt: steps the tab's own preview record
                 onClick={() => setRecordIndex(0)}
               >
-                <IconChevronFirst size={16} />
+                <WordIcon name="mailFirst" />
               </button>
               <button
                 className="rb-icon"
@@ -303,10 +292,9 @@ export function MailingsTab({
                 // command-exempt: steps the tab's own preview record
                 onClick={() => setRecordIndex((index) => Math.max(index - 1, 0))}
               >
-                <IconChevronLeft size={16} />
+                <WordIcon name="mailPrev" />
               </button>
-              <label className="layout-num mailings-field" data-tip={t('ribbonMailingsRecordBox')}>
-                <span>{t('ribbonMailingsRecordBox')}</span>
+              <label className="layout-num mailings-field mailings-record" data-tip={recordStatus}>
                 <input
                   type="number"
                   min={1}
@@ -314,6 +302,7 @@ export function MailingsTab({
                   step={1}
                   disabled={!hasRecords}
                   aria-label={t('ribbonMailingsRecordBox')}
+                  aria-describedby={statusId}
                   key={`${recordIndex}:${records.length}`}
                   defaultValue={hasRecords ? recordIndex + 1 : ''}
                   onKeyDown={blurOnEnter}
@@ -336,7 +325,7 @@ export function MailingsTab({
                 // command-exempt: steps the tab's own preview record
                 onClick={() => setRecordIndex((index) => Math.min(index + 1, records.length - 1))}
               >
-                <IconChevronRight size={16} />
+                <WordIcon name="mailNext" />
               </button>
               <button
                 className="rb-icon"
@@ -346,39 +335,45 @@ export function MailingsTab({
                 // command-exempt: steps the tab's own preview record
                 onClick={() => setRecordIndex(records.length - 1)}
               >
-                <IconChevronLast size={16} />
+                <WordIcon name="mailLast" />
               </button>
             </div>
             <div className="rb-row">
               <RbCommand cmd="mailings-find-recipient" look="small">
-                <IconSearch size={14} />
+                <WordIcon name="mailFindRecipient" />
               </RbCommand>
-              <span className="mailings-status" role="status" data-testid="mailings-record-status">
-                {hasRecords
-                  ? t('ribbonMailingsRecord', { n: recordIndex + 1, total: records.length })
-                  : t('ribbonMailingsNoSource')}
+              {/* read out, and the record box's tip; Word draws no text for it */}
+              <span
+                id={statusId}
+                className="mailings-status"
+                role="status"
+                data-testid="mailings-record-status"
+              >
+                {recordStatus}
               </span>
             </div>
           </div>
         </div>
         <div className="ribbon-group-label">{t('ribbonPreviewResults')}</div>
-      </div>
+      </RibbonGroup>
 
       <div className="ribbon-sep" />
 
-      <div className="ribbon-group">
+      <RibbonGroup ownItems label={t('ribbonMergeRange')} icon={<WordIcon name="mailRange" />}>
         <div className="ribbon-group-items">
-          <div className="rb-col rb-pair">
+          <div className="rb-col rb-pair mailings-range">
+            <span className="mailings-range-head" aria-hidden="true">
+              {t('ribbonMergeRange')}
+            </span>
             <div className="rb-split-wrap">
               <button
-                className="rb-small"
+                className="rb-select mailings-range-select"
                 disabled={!hasRecords}
                 aria-label={t('ribbonMergeRange')}
                 data-tip={t('ribbonMergeRange')}
                 onClick={() => toggleDropdown(setDropdown, 'merge-range')}
               >
-                <IconFilter size={14} />
-                <span className="rb-small-label">
+                <span className="mailings-range-value">
                   {rangeChoices.find(([kind]) => kind === range.kind)?.[1]}
                 </span>
                 <IconCaret />
@@ -410,18 +405,18 @@ export function MailingsTab({
           </div>
         </div>
         <div className="ribbon-group-label">{t('ribbonMergeRange')}</div>
-      </div>
+      </RibbonGroup>
 
       <div className="ribbon-sep" />
 
-      <div className="ribbon-group">
+      <RibbonGroup ownItems label={t('ribbonGroupMailingsFinish')}>
         <div className="ribbon-group-items">
           <RbCommand cmd="mailings-finish-merge" look="big">
-            <IconFinishMerge size={BIG} />
+            <WordIcon name="mailFinishMerge" />
           </RbCommand>
         </div>
         <div className="ribbon-group-label">{t('ribbonGroupMailingsFinish')}</div>
-      </div>
+      </RibbonGroup>
     </>
   )
 }

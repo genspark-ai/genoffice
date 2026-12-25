@@ -128,6 +128,8 @@ export const th = {
   dlgHfFooterLeft: 'ท้ายกระดาษ · ซ้าย',
   dlgHfFooterCenter: 'ท้ายกระดาษ · กลาง',
   dlgHfFooterRight: 'ท้ายกระดาษ · ขวา',
+  dlgMarginsHeader: 'หัวกระดาษ',
+  dlgMarginsFooter: 'ท้ายกระดาษ',
   dlgHfPageNumber: 'หมายเลขหน้า',
   dlgHfPageCount: 'จำนวนหน้า',
   dlgHfDate: 'วันที่',

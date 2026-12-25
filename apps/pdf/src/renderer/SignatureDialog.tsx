@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { IconClose, IconPlus } from '@genoffice/ui/chrome-icons'
 import type { ChangeEvent, PointerEvent as ReactPointerEvent, ReactElement } from 'react'
 import { cssRgb } from './DrawLayer'
 import type { TFunc } from './i18n/locale'
 import type { SavedSignature, SignatureData, SignatureStrokes } from '../shared/ipc'
 import { useModalDialog } from './modal-dialog'
+import { isSeal } from './seal'
 
 export type { SignatureData, SignatureStrokes }
 
@@ -168,7 +170,7 @@ export function SignatureDialog({
     window.pdfApi
       .listSavedSignatures()
       .then((list) => {
-        if (alive) setSaved(list)
+        if (alive) setSaved(list.filter((s) => !isSeal(s.data)))
       })
       .catch(() => {})
     return () => {
@@ -307,7 +309,7 @@ export function SignatureDialog({
                     title={t('signSavedDelete')}
                     onClick={() => removeSaved(s.id)}
                   >
-                    ×
+                    <IconClose size={10} />
                   </button>
                 </div>
               ))}
@@ -396,7 +398,9 @@ export function SignatureDialog({
                 className="pdf-sign-imgbox pdf-sign-imgbox-empty"
                 onClick={() => fileRef.current?.click()}
               >
-                <span className="pdf-sign-imgplus">+</span>
+                <span className="pdf-sign-imgplus">
+                  <IconPlus size={24} />
+                </span>
                 {t('signAddImage')}
               </button>
             )}

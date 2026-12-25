@@ -606,6 +606,7 @@ export const fr = {
   appMarginsNormal: 'Marges : normales',
   appMarginsWide: 'Marges : larges',
   appMarginsNarrow: 'Marges : étroites',
+  appMarginsCustom: 'Marges : personnalisées',
   appPaperSizeNote: 'Taille du papier : {name}',
   appPrintScaleNote: "Échelle d'impression : {scale} %",
   appFitAutomatic: 'automatique',
@@ -644,6 +645,8 @@ export const fr = {
   appCsvExportNeedsFullLoad:
     "L'export CSV nécessite un classeur entièrement chargé — attendez la fin du chargement.",
   appCsvExportTooLarge: 'La feuille est trop grande pour être exportée en CSV.',
+  appCsvExportWorkbookTooLarge:
+    'Ce classeur est trop volumineux pour être chargé entièrement en mémoire ; il ne peut donc pas être exporté en CSV.',
   appCsvExportCanceled: 'Export CSV annulé.',
   appCsvExported: '{path} exporté.',
   appCsvExportedActiveOnly:
@@ -1161,6 +1164,8 @@ export const fr = {
   appMarginNormal: 'Normales',
   appMarginWide: 'Larges',
   appMarginNarrow: 'Étroites',
+  appMarginCustom: 'Personnalisées',
+  appMarginCustomOpen: 'Marges personnalisées…',
   appOrientationLabel: 'Orientation',
   appOrientationTitle: 'Orientation — {value}',
   appPortrait: 'Portrait',
@@ -1691,6 +1696,8 @@ export const fr = {
   appVisualFlipV: 'Retourner verticalement',
   appVisualFlipH: 'Retourner horizontalement',
   appCtxPasteVisual: "Coller l'image ou la forme",
+  appCtxFloatCellPicture: 'Convertir en image flottante',
+  appCellPictureFloatFailed: 'Impossible de convertir cette image de cellule en image flottante.',
 
   // ── Spelling check (F7 / Review ▸ Proofing) ──
   appSpellTitle: 'Orthographe',
@@ -1717,4 +1724,19 @@ export const fr = {
   appSpellUnavailable: "La correction orthographique n'est pas disponible dans cette fenêtre.",
   appSpellReplaceAll: 'Tout remplacer par « {suggestion} »',
   appSpellChangedAll: '{count} cellules de « {word} » corrigées.',
+  appSpellingBtn: 'Orthographe',
+  appPrevComment: 'Commentaire précédent',
+  appNextComment: 'Commentaire suivant',
+  appWorkbookLinks: 'Liens du classeur',
+  appAccountingFormat: 'Format Nombre Comptabilité',
+  appPercentStyle: 'Style de pourcentage',
+  appCommaStyle: 'Séparateur de milliers',
+  appFillShading: 'Couleur de remplissage',
+  appNumberFormatLabel: 'Format de nombre',
+  appChartCatScatter: 'Nuage de points',
+  appChartCatCombo: 'Graphique combiné',
+  appNumTextTitle: 'Nombre stocké en tant que texte',
+  appNumTextBody: "Le nombre de cette cellule est au format texte ou précédé d'une apostrophe.",
+  appNumTextConvert: 'Convertir en nombre',
+  appNumTextIgnore: "Ignorer l'erreur",
 } satisfies Record<keyof typeof zh, string>

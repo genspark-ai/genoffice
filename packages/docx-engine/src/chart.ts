@@ -1,4 +1,5 @@
 import JSZip from 'jszip'
+import { parseChartPart, type ChartModel } from '@genoffice/pptx-engine/chart-part'
 import { chartWorkbookParts, colLetter } from '@genoffice/pptx-engine/chart-workbook'
 import type {
   ChartAxis,
@@ -49,6 +50,40 @@ const MAX_CHART_CACHE_POINTS = 1_048_576
  * thousands of c:ser multiplied the point budget out to billions of slots.
  */
 const MAX_CHART_SERIES = 256
+
+const sameValue = (a: number | null | undefined, b: number | null | undefined) =>
+  a == null || b == null
+    ? a == null && b == null
+    : Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(b))
+
+/**
+ * A 3-D chart as the stage it is drawn on, when the stage reader holds the same data in
+ * the same order as the display model (it sorts a date axis, the display keeps the sheet
+ * order: such a chart keeps the flat drawing). A part the stage reader cannot take is no
+ * reason to fail the document.
+ */
+export function chartStageOf(
+  xml: string,
+  themeXml: string | undefined,
+  hasStylePart: boolean,
+  display: Pick<ChartDisplay, 'categories' | 'series'>,
+): ChartModel | undefined {
+  if (!/<c:(?:bar|line|area|pie)3DChart\b/.test(xml)) return undefined
+  try {
+    const model = parseChartPart(xml, themeXml, hasStylePart)
+    if (!model?.pseudo3D || model.series.length !== display.series.length) return undefined
+    if (model.categories.length !== display.categories.length) return undefined
+    const aligned = model.series.every((ser, i) => {
+      const values = display.series[i]!.values
+      return (
+        ser.values.length === values.length && ser.values.every((v, j) => sameValue(v, values[j]))
+      )
+    })
+    return aligned ? model : undefined
+  } catch {
+    return undefined
+  }
+}
 
 /**
  * Read the display model of a chart part (word/charts/chartN.xml). Only the

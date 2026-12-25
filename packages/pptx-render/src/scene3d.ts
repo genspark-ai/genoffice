@@ -85,6 +85,8 @@ export interface ExtrusionRender {
   casterColor?: string
   /** `shadowPath` lies where the shadow falls, the offset already in it */
   shadowPlaced?: boolean
+  /** A placed shadow is blurred in the shape's plane: how much narrower that is seen from here */
+  shadowBlurScale?: number
   /** Bitmap front: where its plane is drawn, a row-major 3x3 map of local px (see `projectPlanePoint`) */
   plane?: number[]
   /** Bitmap front under a bevel: the same surface as a mesh that carries the bitmap */
@@ -110,6 +112,8 @@ export interface ShadowCaster {
   alone?: boolean
   /** The path is where the shadow falls: it is drawn with no offset */
   placed?: boolean
+  /** Its blur, of the flat shadow's */
+  blurScale?: number
 }
 
 /**
@@ -125,6 +129,7 @@ export function extrusionShadowCaster(ext: ExtrusionRender): ShadowCaster | unde
       color: ext.casterColor ?? front.color,
       alone: true,
       placed: true,
+      ...(ext.shadowBlurScale != null ? { blurScale: ext.shadowBlurScale } : {}),
     }
   if (front.front) return { path: ext.shadowPath }
   return isSheerColor(front.color)
@@ -864,6 +869,8 @@ interface Face3 {
   kind: 'front' | 'back' | 'side' | 'bevel' | 'backBevel'
   /** A bevel strip that stands higher than the face: the face does not hide it */
   over?: boolean
+  /** A bevel strip under the shape's line: it takes the line's colour */
+  line?: true
   edges?: [Vec3, Vec3]
   /** A piece of a curve run a little under the next one: drawn so where its colour hides what is behind it */
   lap?: Vec3[]
@@ -1176,6 +1183,349 @@ export function insetRing(ring: number[], rings: number[][], d: number): number[
     out.push(px - (b[0] * d) / cosHalf, py - (b[1] * d) / cosHalf)
   }
   return out
+}
+
+/** Per edge the unit normal into the shape, told right beside the edge so fine teeth do not confuse it */
+function inwardNormals(ring: number[], rings: number[][]): Array<[number, number] | null> {
+  const n = ring.length / 2
+  const out: Array<[number, number] | null> = []
+  for (let i = 0; i < n; i++) {
+    const j = (i + 1) % n
+    const ex = ring[j * 2]! - ring[i * 2]!
+    const ey = ring[j * 2 + 1]! - ring[i * 2 + 1]!
+    const el = Math.hypot(ex, ey)
+    if (!(el > 1e-6)) {
+      out.push(null)
+      continue
+    }
+    const nx = ey / el
+    const ny = -ex / el
+    const mx = (ring[i * 2]! + ring[j * 2]!) / 2
+    const my = (ring[i * 2 + 1]! + ring[j * 2 + 1]!) / 2
+    const off = Math.min(0.01, el / 8)
+    out.push(insideRings(rings, mx + nx * off, my + ny * off) ? [nx, ny] : [-nx, -ny])
+  }
+  return out
+}
+
+/** The edges of the rings in a grid of cells, with the side of each that is inside */
+interface EdgeIndex {
+  cell: number
+  /** Where cell 0, 0 starts */
+  ox: number
+  oy: number
+  /** ax, ay, bx, by, inward nx, ny per edge */
+  edges: Float64Array
+  cells: Map<number, number[]>
+}
+
+const cellKey = (ix: number, iy: number) => (ix + 0x8000) * 0x10000 + (iy + 0x8000)
+
+const edgeIndexes = new WeakMap<number[][], Map<number, EdgeIndex>>()
+
+function edgeIndex(rings: number[][], depth: number): EdgeIndex {
+  let lo = Infinity
+  let hi = -Infinity
+  let ox = Infinity
+  let oy = Infinity
+  for (const r of rings)
+    for (let i = 0; i + 1 < r.length; i += 2) {
+      const x = r[i]!
+      const y = r[i + 1]!
+      if (!Number.isFinite(x) || !Number.isFinite(y)) continue
+      lo = Math.min(lo, x, y)
+      hi = Math.max(hi, x, y)
+      ox = Math.min(ox, x)
+      oy = Math.min(oy, y)
+    }
+  // cells a quarter of the depth, but no more of them than a shape this size is worth
+  const cell = Math.max(depth / 4, hi > lo ? (hi - lo) / 512 : 0)
+  let byCell = edgeIndexes.get(rings)
+  if (!byCell) edgeIndexes.set(rings, (byCell = new Map()))
+  const hit = byCell.get(cell)
+  if (hit) return hit
+  const flat: number[] = []
+  for (const r of rings) {
+    const inward = inwardNormals(r, rings)
+    const n = r.length / 2
+    for (let i = 0; i < n; i++) {
+      const o = inward[i]
+      if (!o) continue
+      const j = (i + 1) % n
+      flat.push(r[i * 2]!, r[i * 2 + 1]!, r[j * 2]!, r[j * 2 + 1]!, o[0], o[1])
+    }
+  }
+  const edges = new Float64Array(flat)
+  const cells = new Map<number, number[]>()
+  for (let e = 0; e < edges.length; e += 6) {
+    const ax = (edges[e]! - ox) / cell
+    const ay = (edges[e + 1]! - oy) / cell
+    const bx = (edges[e + 2]! - ox) / cell
+    const by = (edges[e + 3]! - oy) / cell
+    const x1 = Math.floor(Math.max(ax, bx))
+    // column by column, the cells the edge passes through
+    for (let ix = Math.floor(Math.min(ax, bx)); ix <= x1; ix++) {
+      const t = (x: number) => (bx === ax ? 0 : Math.min(1, Math.max(0, (x - ax) / (bx - ax))))
+      const ya = bx === ax ? ay : ay + (by - ay) * t(ix)
+      const yb = bx === ax ? by : ay + (by - ay) * t(ix + 1)
+      const y1 = Math.floor(Math.max(ya, yb))
+      for (let iy = Math.floor(Math.min(ya, yb)); iy <= y1; iy++) {
+        const key = cellKey(ix, iy)
+        const list = cells.get(key)
+        if (list) list.push(e)
+        else cells.set(key, [e])
+      }
+    }
+  }
+  const index = { cell, ox, oy, edges, cells }
+  byCell.set(cell, index)
+  return index
+}
+
+interface Depth {
+  /** Distance to the nearest edge, negative outside; Infinity with none within reach */
+  d: number
+  /** Unit direction that takes the point deeper */
+  g: [number, number]
+}
+
+/** How deep a point lies inside the rings, looking no further than `reach` for an edge */
+function depthAt(index: EdgeIndex, x: number, y: number, reach: number): Depth {
+  const { cell, edges, cells } = index
+  const cx = Math.floor((x - index.ox) / cell)
+  const cy = Math.floor((y - index.oy) / cell)
+  const most = Math.ceil(reach / cell) + 1
+  let best = Infinity
+  let lean = -1
+  let qx = x
+  let qy = y
+  let sign = 1
+  const scan = (ix: number, iy: number) => {
+    const list = cells.get(cellKey(ix, iy))
+    if (!list) return
+    for (const e of list) {
+      const ax = edges[e]!
+      const ay = edges[e + 1]!
+      const ex = edges[e + 2]! - ax
+      const ey = edges[e + 3]! - ay
+      const len2 = ex * ex + ey * ey
+      const t = len2 > 0 ? Math.min(1, Math.max(0, ((x - ax) * ex + (y - ay) * ey) / len2)) : 0
+      const px = ax + ex * t
+      const py = ay + ey * t
+      const d2 = (x - px) * (x - px) + (y - py) * (y - py)
+      if (d2 > best + 1e-9) continue
+      // at a corner two edges are as near: the one the point faces most squarely says which side
+      const side = (x - px) * edges[e + 4]! + (y - py) * edges[e + 5]!
+      if (d2 < best - 1e-9 || Math.abs(side) > lean) {
+        best = Math.min(best, d2)
+        lean = Math.abs(side)
+        qx = px
+        qy = py
+        sign = side < 0 ? -1 : 1
+      }
+    }
+  }
+  for (let r = 0; r <= most; r++) {
+    if (r === 0) scan(cx, cy)
+    else {
+      for (let k = -r; k <= r; k++) {
+        scan(cx + k, cy - r)
+        scan(cx + k, cy + r)
+      }
+      for (let k = -r + 1; k < r; k++) {
+        scan(cx - r, cy + k)
+        scan(cx + r, cy + k)
+      }
+    }
+    // every edge nearer than r cells has been seen by now
+    if (best <= (r * cell) ** 2) break
+  }
+  if (best === Infinity) return { d: Infinity, g: [0, 0] }
+  const d = Math.sqrt(best)
+  return { d: sign * d, g: d > 1e-9 ? [(sign * (x - qx)) / d, (sign * (y - qy)) / d] : [0, 0] }
+}
+
+const INSET_STEPS = 24
+// Edge searches one vertex may spend on its way in
+const INSET_BUDGET = 400
+
+/** The way one vertex goes into the shape: x, y, depth per stop, deeper each time */
+interface InsetWalk {
+  stops: number[]
+  /** The depth at which it first met a ridge between two sides */
+  ridgeAt: number
+}
+
+function walkIn(
+  index: EdgeIndex,
+  from: [number, number],
+  start: [number, number] | null,
+  depth: number,
+): InsetWalk {
+  const walk: InsetWalk = { stops: [from[0], from[1], 0], ridgeAt: Infinity }
+  if (!start) return walk
+  let [x, y] = start
+  let spent = 0
+  const look = (px: number, py: number) => {
+    spent++
+    return depthAt(index, px, py, depth)
+  }
+  let at = look(x, y)
+  if (!(at.d > 0)) return walk
+  const stop = () => walk.stops.push(x, y, Math.min(at.d, depth))
+  stop()
+  let step = depth / INSET_STEPS
+  // the last stride kept to a ridge: the next starts on it
+  let along = false
+  while (at.d < depth - 1e-3 && step > depth / 200 && spent < INSET_BUDGET) {
+    const go = Math.min(step, depth - at.d)
+    let nx = x + at.g[0] * go
+    let ny = y + at.g[1] * go
+    let to = look(nx, ny)
+    if (to.d < at.d + go * 0.5) {
+      // over a ridge: up to it, then along it between the two sides
+      walk.ridgeAt = Math.min(walk.ridgeAt, at.d)
+      let lo = 0
+      let hi = go
+      const rises = (by: number) => look(x + at.g[0] * by, y + at.g[1] * by).d >= at.d + by * 0.9
+      if (!along && rises(go / 32)) {
+        lo = go / 32
+        for (let b = 0; b < 5; b++) {
+          const mid = (lo + hi) / 2
+          if (rises(mid)) lo = mid
+          else hi = mid
+        }
+      }
+      if (lo > go / 32) {
+        x += at.g[0] * lo
+        y += at.g[1] * lo
+        at = look(x, y)
+        stop()
+        continue
+      }
+      along = false
+      const sx = at.g[0] + to.g[0]
+      const sy = at.g[1] + to.g[1]
+      const sl = Math.hypot(sx, sy)
+      if (sl < 1e-6) break
+      nx = x + (sx / sl) * go
+      ny = y + (sy / sl) * go
+      to = look(nx, ny)
+      if (to.d <= at.d + go * 1e-3) {
+        step /= 2
+        continue
+      }
+      along = true
+      // a ridge that rises slowly is long: longer strides along it
+      if (to.d < at.d + go * 0.25) step = Math.min(step * 2, depth / 4)
+    } else {
+      along = false
+      step = Math.min(step, depth / INSET_STEPS)
+    }
+    x = nx
+    y = ny
+    at = to
+    stop()
+  }
+  return walk
+}
+
+export interface RingInsets {
+  /** The ring moved in by `d` (up to the depth asked for); `reach` where a vertex stops short */
+  at(d: number): { pts: number[]; reach?: number[] }
+}
+
+/**
+ * The ring inset to any depth up to `depth`. Where the shape takes the whole depth this is
+ * `insetRing`. Where it is narrower (a corner rounder than the inset, an arrow's shaft) a
+ * mitred vertex would cross to the far side: each vertex then walks in once, to the nearest
+ * point that deep or onto the ridge between two sides, and every inset is read off that walk.
+ */
+export function ringInsets(ring: number[], rings: number[][], depth: number): RingInsets {
+  const mitre = (d: number) => ({ pts: insetRing(ring, rings, d) })
+  const n = ring.length / 2
+  if (!(depth > 0) || !Number.isFinite(depth) || n < 3) return { at: mitre }
+  const index = edgeIndex(rings, depth)
+  const full = insetRing(ring, rings, depth)
+  const slack = depth * 0.03 + 0.05
+  let holds = true
+  // (a mitre moves a vertex by 1 / 0.35 of the depth at most: an edge is within three)
+  for (let i = 0; i < full.length && holds; i += 2)
+    holds = depthAt(index, full[i]!, full[i + 1]!, depth * 3).d >= depth - slack
+  if (holds) return { at: mitre }
+  const inward = inwardNormals(ring, rings)
+  const walks: InsetWalk[] = []
+  for (let i = 0; i < n; i++) {
+    const x = ring[i * 2]!
+    const y = ring[i * 2 + 1]!
+    const a = inward[(i - 1 + n) % n] ?? inward[i]
+    const b = inward[i] ?? a
+    const bis = a && b ? norm2(a[0] + b[0], a[1] + b[1]) : null
+    // a start just inside the vertex: nearer still where the outline is finely toothed
+    const off =
+      bis &&
+      [0.25, 0.06, 0.015, 0.004].find(
+        (e) => depthAt(index, x + bis[0] * e, y + bis[1] * e, depth).d > 0,
+      )
+    walks.push(
+      walkIn(index, [x, y], bis && off ? [x + bis[0] * off, y + bis[1] * off] : null, depth),
+    )
+  }
+  const at = (d: number): { pts: number[]; reach: number[] } => {
+    const pts: number[] = []
+    const reach: number[] = []
+    const ridged: boolean[] = []
+    for (const { stops, ridgeAt } of walks) {
+      let j = 0
+      while (j + 3 < stops.length && stops[j + 2]! < d - 1e-3) j += 3
+      const deep = stops[j + 2]!
+      if (deep < d - 1e-3 || j === 0) {
+        pts.push(stops[j]!, stops[j + 1]!)
+        reach.push(Math.min(deep, d))
+      } else {
+        const t = Math.min(1, Math.max(0, (d - stops[j - 1]!) / (deep - stops[j - 1]! || 1)))
+        pts.push(
+          stops[j - 3]! + (stops[j]! - stops[j - 3]!) * t,
+          stops[j - 2]! + (stops[j + 1]! - stops[j - 2]!) * t,
+        )
+        reach.push(d)
+      }
+      ridged.push(d > ridgeAt + 1e-6)
+    }
+    // vertices that came up one ridge to the same corner meet in one point
+    const near = (d / INSET_STEPS) * 2
+    const close = (a: number, b: number) =>
+      ridged[a]! &&
+      ridged[b]! &&
+      Math.hypot(pts[a * 2]! - pts[b * 2]!, pts[a * 2 + 1]! - pts[b * 2 + 1]!) < near
+    const first =
+      Array.from({ length: n }, (_, i) => i).find((i) => !close((i - 1 + n) % n, i)) ?? 0
+    for (let k = 0; k < n;) {
+      let len = 1
+      while (k + len < n && close((first + k) % n, (first + k + len) % n)) len++
+      if (len > 1) {
+        const run = Array.from({ length: len }, (_, j) => (first + k + j) % n)
+        const mean = (o: 0 | 1) => run.reduce((sum, i) => sum + pts[i * 2 + o]!, 0) / len
+        const [mx, my] = [mean(0), mean(1)]
+        for (const i of run) {
+          pts[i * 2] = mx
+          pts[i * 2 + 1] = my
+        }
+      }
+      k += len
+    }
+    return { pts, reach }
+  }
+  return { at }
+}
+
+/** One inset of `ringInsets` */
+export function insetRingWithin(
+  ring: number[],
+  rings: number[][],
+  d: number,
+): { pts: number[]; reach?: number[] } {
+  return ringInsets(ring, rings, d).at(d)
 }
 
 // Edges that meet at less than this are one curve: lit as it turns, in steps of SMOOTH_STEP
@@ -1638,6 +1988,28 @@ function bevelSection(preset: string, roundSteps = 6): SectionPoint[] {
 
 const isRoundSection = (preset: string) => !BEVEL_SECTIONS[preset]
 
+/** Height (0..1) of a section at an inset (0..1), between its points */
+function sectionHeightAt(section: SectionPoint[], inset: number): number {
+  for (let k = 1; k < section.length; k++) {
+    const [x0, z0] = section[k - 1]!
+    const [x1, z1] = section[k]!
+    if (inset <= x1 || k === section.length - 1) {
+      if (x1 - x0 < 1e-9) return inset < x1 ? z0 : z1
+      return z0 + (z1 - z0) * Math.min(1, Math.max(0, (inset - x0) / (x1 - x0)))
+    }
+  }
+  return section.at(-1)?.[1] ?? 0
+}
+
+/** The section with a point at `inset`, and how many of its strips lie within it */
+function sectionSplitAt(section: SectionPoint[], inset: number): [SectionPoint[], number] {
+  const k = section.findIndex((p) => p[0] >= inset - 1e-6)
+  if (k < 0) return [section, section.length - 1]
+  if (Math.abs(section[k]![0] - inset) < 1e-6) return [section, k]
+  const point: SectionPoint = [inset, sectionHeightAt(section, inset)]
+  return [[...section.slice(0, k), point, ...section.slice(k)], k]
+}
+
 // Two strips that meet at less than this are one curved surface, lit smoothly across the
 // join; at more they keep the crease PowerPoint draws (the angle bevel against its face)
 const CREASE_COS = Math.cos(rad(40))
@@ -1782,15 +2154,19 @@ export function buildExtrusion(input: BuildExtrusionInput): ExtrusionRender | nu
       return { edges: [at(leans.joint[k - 1]), at(leans.joint[k])] }
     }
     if (bevelB) {
+      const backInsets = ringInsets(ring, rings, bevelBW)
       // the same strips at the back: from the walls' far edge in, and further back
       let prev = br
       const section = bevelSection(bevelB.preset)
       const leans = sectionLeans(section, bevelBW, bevelB.hPx)
       for (let k = 1; k < section.length; k++) {
         const [inset, height] = section[k]!
-        const moved = insetRing(ring, rings, inset * bevelBW)
-        const z = rimZ - depthPx - height * bevelB.hPx
-        const next: Vec3[] = br.map((_, i) => [moved[i * 2]! - cx, moved[i * 2 + 1]! - cy, z])
+        const { pts: moved, reach } = backInsets.at(inset * bevelBW)
+        const zAt = (i: number) =>
+          rimZ -
+          depthPx -
+          (reach ? sectionHeightAt(section, reach[i]! / bevelBW) : height) * bevelB.hPx
+        const next: Vec3[] = br.map((_, i) => [moved[i * 2]! - cx, moved[i * 2 + 1]! - cy, zAt(i)])
         for (let i = 0; i < br.length; i++) {
           const j = (i + 1) % br.length
           const verts = [prev[i]!, prev[j]!, next[j]!, next[i]!]
@@ -1815,18 +2191,26 @@ export function buildExtrusion(input: BuildExtrusionInput): ExtrusionRender | nu
       backRings.push(prev)
     } else backRings.push(br)
     if (bevel) {
+      const frontInsets = ringInsets(ring, rings, bevelW)
       // strips between consecutive rings of the cross-section, each ring the outline
       // moved into the shape and raised
       let prev = fr
-      const section = bevelSection(bevel.preset, texture ? RELIEF_ROUND_STEPS : undefined)
+      const whole = bevelSection(bevel.preset, texture ? RELIEF_ROUND_STEPS : undefined)
+      // the shape's line lies on the surface from the outline in, half its width
+      const [section, lineStrips] =
+        input.strokeColor && !texture && bevelW > 0
+          ? sectionSplitAt(whole, Math.min(1, (input.strokeWidthPx ?? 1) / 2 / bevelW))
+          : [whole, 0]
       const steps = section.length - 1
       const round = texture && isRoundSection(bevel.preset)
       const leans = sectionLeans(section, bevelW, bevel.hPx)
       for (let k = 1; k <= steps; k++) {
         const [inset, height] = section[k]!
-        const moved = insetRing(ring, rings, inset * bevelW)
+        const { pts: moved, reach } = frontInsets.at(inset * bevelW)
         const z = rimZ + height * bevel.hPx
-        const next: Vec3[] = fr.map((_, i) => [moved[i * 2]! - cx, moved[i * 2 + 1]! - cy, z])
+        const zAt = (i: number) =>
+          reach ? rimZ + sectionHeightAt(section, reach[i]! / bevelW) * bevel.hPx : z
+        const next: Vec3[] = fr.map((_, i) => [moved[i * 2]! - cx, moved[i * 2 + 1]! - cy, zAt(i)])
         for (let i = 0; i < fr.length; i++) {
           const j = (i + 1) % fr.length
           const verts = [prev[i]!, prev[j]!, next[j]!, next[i]!]
@@ -1839,6 +2223,7 @@ export function buildExtrusion(input: BuildExtrusionInput): ExtrusionRender | nu
             ...lapped(verts, i),
             normal,
             kind: 'bevel',
+            ...(k <= lineStrips ? { line: true } : {}),
             ...((prev[0]![2] + z) / 2 > faceZ + 1e-6 ? { over: true } : {}),
             ...(texture ? { raised: verts, uv: verts.flatMap((v) => [v[0] + cx, v[1] + cy]) } : {}),
             ...(round
@@ -1966,6 +2351,7 @@ export function buildExtrusion(input: BuildExtrusionInput): ExtrusionRender | nu
 
   const frontBase = parseRgb(texture ? VEIL_BASE : input.frontColor)
   const sideBase = parseRgb(scene.extrusionColor ?? input.sideColor)
+  const lineBase = input.strokeColor ? parseRgb(input.strokeColor) : frontBase
   const wireframe = scene.material === 'legacyWireframe'
   const solid = MATERIALS[scene.material ?? ''] ?? LAMBERT
   // a plane with no bevel and no depth is the lit colour with hardly any glow: PowerPoint's
@@ -2096,7 +2482,13 @@ export function buildExtrusion(input: BuildExtrusionInput): ExtrusionRender | nu
     const list = f.over && capShown ? over : out
     // a bevel is the front face turning down to the walls: it takes the face's colour;
     // one at the back of a bitmap, which has no colour of its own, takes the walls'
-    const base = f.kind === 'bevel' || (f.kind === 'backBevel' && !texture) ? frontBase : sideBase
+    // (a bevel at the back is the line's colour, not the depth's: red under green walls)
+    const base =
+      f.line || (f.kind === 'backBevel' && !texture)
+        ? lineBase
+        : f.kind === 'bevel'
+          ? frontBase
+          : sideBase
     const color = shade(base, lit, eye, rig, lightXf, mat)
     const edges = legacy ? f.edges : shapeEdges[i]
     const [from, to] = edges
@@ -2174,10 +2566,7 @@ export function buildExtrusion(input: BuildExtrusionInput): ExtrusionRender | nu
         ? { stroke: input.strokeColor, strokeWidthPx: input.strokeWidthPx ?? 1 }
         : {}),
     })
-    // the line belongs to the front cap: seen and ordered with it, on a bevelled shape too
     out.push(...over)
-    if (bevel && input.strokeColor && rimR[0])
-      out.push(bevelOutline(capPath(rimR), input.strokeColor, input.strokeWidthPx))
   }
   // The contour is a line around all the shape shows: every face stroked at twice its width
   // and laid under them all, so only the half outside the silhouette is seen
@@ -2198,7 +2587,13 @@ export function buildExtrusion(input: BuildExtrusionInput): ExtrusionRender | nu
   return {
     faces: [...ringed, ...out],
     ...(castR?.[0]
-      ? { shadowPath: capPath(castR), shadowPlaced: true, casterColor: input.frontColor }
+      ? {
+          shadowPath: capPath(castR),
+          shadowPlaced: true,
+          casterColor: input.frontColor,
+          // one blur for the two it has on screen: across the tilt and along it
+          shadowBlurScale: rnd(Math.sqrt(Math.max(0.05, Math.abs(frontNormal[2])))),
+        }
       : {
           ...(rimR[0] ? { shadowPath: capPath(rimR) } : {}),
           ...(texture ? {} : casterOf(out, input.frontColor)),

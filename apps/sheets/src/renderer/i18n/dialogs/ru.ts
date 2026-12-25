@@ -131,6 +131,8 @@ export const ru = {
   dlgHfFooterLeft: 'Нижний колонтитул · Слева',
   dlgHfFooterCenter: 'Нижний колонтитул · По центру',
   dlgHfFooterRight: 'Нижний колонтитул · Справа',
+  dlgMarginsHeader: 'Верхний колонтитул',
+  dlgMarginsFooter: 'Нижний колонтитул',
   dlgHfPageNumber: 'Номер страницы',
   dlgHfPageCount: 'Число страниц',
   dlgHfDate: 'Дата',

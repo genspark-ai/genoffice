@@ -2115,6 +2115,28 @@
   font-display: block;
 }
 
+/* Text read out of the Symbol font keeps that font's glyphs where the system
+ * has it with Unicode codes: a text face lacks the set operators and the
+ * pieces tall brackets, braces and integrals are built from, and the system
+ * stand-in is a full em wide where Symbol draws 0.38em to 0.71em, which is
+ * what the formula around them is spaced for. The ASCII range stays with the
+ * text face: Symbol is cut to its widths there, and a Symbol font that is
+ * only symbol-encoded draws Greek on the Latin codes.
+ * 
+ * GenOffice Symbol: hmtx 2026-12-23
+ * Times New Roman hhea 0.8911 / 0.2163 / 0.0425; Word PDF sets Symbol runs on the surrounding text's line
+ * fonts: Symbol; Times New Roman */
+@font-face {
+  font-family: 'GenOffice Symbol';
+  src: local('Symbol');
+  unicode-range: U+A0-BF, U+D7, U+F7, U+192, U+391-3D6, U+2000-23FF, U+25CA, U+2660-2666, U+F8E5-F8FF;
+  ascent-override: 89.11%;
+  descent-override: 21.63%;
+  line-gap-override: 4.25%;
+  font-weight: normal;
+  font-style: normal;
+}
+
 /* Latin stand-in for Microsoft YaHei on machines without it: YaHei's tabular
  * digits advance 0.586em (bold 0.617), Helvetica's 0.556, so the size-adjusted
  * alias keeps digit-heavy cells wrapping like Word. A locally installed YaHei

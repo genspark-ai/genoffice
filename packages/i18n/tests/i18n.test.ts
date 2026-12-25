@@ -151,6 +151,8 @@ describe('macShortcutsToWin', () => {
     expect(macShortcutsToWin('⇧⌘G')).toBe('Ctrl+Shift+G')
     expect(macShortcutsToWin('⌘⇧V')).toBe('Ctrl+Shift+V')
     expect(macShortcutsToWin('⌥⌘I')).toBe('Ctrl+Alt+I')
+    // a symbol key that is not a digit or a letter (Excel's Percent Style)
+    expect(macShortcutsToWin('Percent Style (⌃⇧%)')).toBe('Percent Style (Ctrl+Shift+%)')
     expect(macShortcutsToWin('⌥⇧⌘Z')).toBe('Ctrl+Alt+Shift+Z')
   })
 

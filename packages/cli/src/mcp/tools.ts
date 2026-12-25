@@ -390,7 +390,7 @@ export const TOOLS: ToolSpec[] = [
     name: 'create_whiteboard',
     command: 'create',
     description:
-      'Create a new .whiteboard board, blank or built from ops (add, connect ...; guide whiteboard). Later ops can use the "id" an add op names. All ops must apply. Edits to an existing board go through whiteboard_apply.',
+      'Create a new whiteboard (a .board file), blank or built from ops (add, connect ...; guide whiteboard). Later ops can use the "id" an add op names. All ops must apply. Edits to an existing board go through whiteboard_apply.',
     fixed: ['--type', 'whiteboard'],
     options: [
       {
@@ -400,7 +400,7 @@ export const TOOLS: ToolSpec[] = [
         description: 'JSON array of whiteboard ops, the same objects whiteboard_apply takes',
       },
       'title',
-      { key: 'out', description: 'output .whiteboard path (required)', required: true },
+      { key: 'out', description: 'output .board path (required)', required: true },
       'force',
     ],
   },
@@ -410,8 +410,8 @@ export const TOOLS: ToolSpec[] = [
     verb: 'read',
     readOnly: true,
     description:
-      'Objects of a .whiteboard board: id, kind, x, y, width, height (board pixels, top-left corner), color, text preview (cut text is marked textTruncated; full returns all), lock state, and for a connector the ids it joins. The ids are stable whiteboard_apply targets.',
-    positionals: [{ key: 'file', description: 'path of the .whiteboard' }],
+      'Objects of a whiteboard (.board, or an older .whiteboard): id, kind, x, y, width, height (board pixels, top-left corner), color, text preview (cut text is marked textTruncated; full returns all), lock state, and for a connector the ids it joins. The ids are stable whiteboard_apply targets.',
+    positionals: [{ key: 'file', description: 'path of the board' }],
     options: ['full', 'max-chars'],
   },
   {
@@ -419,11 +419,11 @@ export const TOOLS: ToolSpec[] = [
     command: 'whiteboard',
     verb: 'apply',
     description:
-      'Edit a .whiteboard board with a batch of ops (objects, connectors, look, arrangement; guide whiteboard lists them). ' +
+      'Edit a whiteboard (.board, or an older .whiteboard) with a batch of ops (objects, connectors, look, arrangement; guide whiteboard lists them). ' +
       READ_THEN_APPLY +
       'Ops run in order; an add op may name its object with "id" for later ops. Connectors stay attached and follow moved objects. Atomic by default; the result lists the ids each op touched or created. ' +
       GUI_OPEN,
-    positionals: [{ key: 'file', description: 'path of the .whiteboard' }],
+    positionals: [{ key: 'file', description: 'path of the board' }],
     options: [
       {
         key: 'ops',

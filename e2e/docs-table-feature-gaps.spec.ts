@@ -63,7 +63,9 @@ const trackChangesOn = async (page: Page) => {
 const rejectAll = async (page: Page) => {
   await ribbonTab(page, 'Review')
   await page
-    .locator('[data-ribbon-body] button:is(.rb-big, .rb-small)', { hasText: /^Reject$/ })
+    .locator('[data-ribbon-body] button:is(.rb-big, .rb-small):not(.rb-group-fold)', {
+      hasText: /^Reject$/,
+    })
     .click()
   await page
     .locator('[data-rb-panel] button', { hasText: /^Reject All Changes$/ })

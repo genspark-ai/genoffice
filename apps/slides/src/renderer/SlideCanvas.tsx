@@ -42,6 +42,7 @@ import {
 } from './table-hit'
 import { CANVAS_COLORS } from './canvas-colors'
 import { textMirrorsBack } from '../shared/text-flip'
+import { rotationUnderFlips } from './flip-transform'
 import { MotionPathDraw } from './MotionPathDraw'
 import { MotionPathHandles } from './MotionPathHandles'
 import { motionPathFromPx, type PathDrawKind, type PathPointMenuRow } from './motion-path-edit'
@@ -412,6 +413,30 @@ function styleRotaterAnchor(anchor: Konva.Rect, size: number): void {
   })
 }
 
+/** The near-black edge outside a white selection frame. It vanishes on dark, and shows where the
+ * frame runs over something light. `stem`: how far the rotate handle is from the frame. */
+function strokeFrameEdge(ctx: Konva.Context, frame: Konva.Shape, stem = 0): void {
+  if (frame.stroke() !== '#ffffff') return
+  const [w, h, line] = [frame.width(), frame.height(), frame.strokeWidth()]
+  ctx.setAttr('strokeStyle', CANVAS_COLORS.selectionEdge.stroke)
+  ctx.setAttr('lineWidth', line)
+  ctx.beginPath()
+  ctx.rect(-line, -line, w + 2 * line, h + 2 * line)
+  if (stem) {
+    ctx.moveTo(w / 2 + line, -line)
+    ctx.lineTo(w / 2 + line, -stem)
+  }
+  ctx.stroke()
+}
+
+/** The frame of one of several selected objects, with its edge */
+function drawOwnFrame(ctx: Konva.Context, frame: Konva.Shape): void {
+  strokeFrameEdge(ctx, frame)
+  ctx.beginPath()
+  ctx.rect(0, 0, frame.width(), frame.height())
+  ctx.strokeShape(frame)
+}
+
 /** Find a node by sourceId (top level + recursively inside groups; while editing inside a group the selection may contain children). */
 function findNodeDeep(nodes: RenderNode[], id: string): RenderNode | undefined {
   for (const n of nodes) {
@@ -494,13 +519,15 @@ interface Props {
     startBox: { x: number; y: number; w: number; h: number; rotationDeg: number },
     groupId?: string,
   ) => void
-  /** Multi-selection mouse gesture (drag/resize/rotate) commits every element in one undo step */
+  /** Multi-selection mouse gesture (drag/resize/rotate) commits every element in one undo step;
+   * preview=true is a frame of the selection being sized (as onTransform's) */
   onTransformMulti?: (
     items: Array<{
       sourceId: string
       groupId?: string
       box: { x: number; y: number; w: number; h: number; rotationDeg: number }
     }>,
+    preview?: boolean,
   ) => void
   /** Group being edited from inside after double-click-into-group (its children are selectable/editable) */
   enteredGroupId?: string | null
@@ -1215,6 +1242,19 @@ export function SlideCanvas({
     }
   }, [drawMode, onDrawCancel])
 
+  // The Transformer draws its frame and the line to the rotate handle as one shape
+  useEffect(() => {
+    const tr = trRef.current
+    const frame = tr?.findOne<Konva.Shape>('.back')
+    const draw = frame?.sceneFunc()
+    if (!tr || !frame || !draw) return
+    frame.sceneFunc((ctx, shape) => {
+      strokeFrameEdge(ctx, shape, tr.rotateEnabled() ? tr.rotateAnchorOffset() : 0)
+      draw(ctx, shape)
+    })
+    return () => void frame.sceneFunc(draw)
+  }, [])
+
   // Resize modifiers (PowerPoint): Shift keeps the aspect ratio and snaps rotation to 15° steps;
   // Ctrl on Windows scales about the center (Konva itself honours Alt/Option for that);
   // Cmd on mac (Alt elsewhere) sizes without snapping.
@@ -1307,11 +1347,47 @@ export function SlideCanvas({
       else for (const it of items) onTransform(it.sourceId, it.box, undefined, it.groupId)
     })
   }
+  // Resize frames of one pointer move go out as one request, at most one per
+  // PREVIEW_THROTTLE_MS; the last one is never dropped, so a still pointer shows the real layout.
+  const previewBatchRef = useRef({
+    items: new Map<string, GestureItem>(),
+    scheduled: false,
+    sentAt: 0,
+    timer: undefined as ReturnType<typeof setTimeout> | undefined,
+  })
+  const sendPreviewRef = useRef(() => {})
+  sendPreviewRef.current = () => {
+    const b = previewBatchRef.current
+    const items = [...b.items.values()]
+    b.items.clear()
+    if (!items.length) return
+    b.sentAt = performance.now()
+    if (items.length > 1 && onTransformMulti) onTransformMulti(items, true)
+    else for (const it of items) onTransform(it.sourceId, it.box, true, it.groupId)
+  }
+  const dropPreviews = () => {
+    const b = previewBatchRef.current
+    clearTimeout(b.timer)
+    b.items.clear()
+  }
+  useEffect(() => dropPreviews, [])
   const commitGesture: Props['onTransform'] = (sourceId, box, preview, groupId) => {
     if (preview) {
-      onTransform(sourceId, box, preview, groupId)
+      const b = previewBatchRef.current
+      b.items.set(sourceId, { sourceId, box, ...(groupId ? { groupId } : {}) })
+      if (b.scheduled) return
+      b.scheduled = true
+      queueMicrotask(() => {
+        b.scheduled = false
+        clearTimeout(b.timer)
+        const wait = PREVIEW_THROTTLE_MS - (performance.now() - b.sentAt)
+        if (wait <= 0) sendPreviewRef.current()
+        else b.timer = setTimeout(() => sendPreviewRef.current(), wait)
+      })
       return
     }
+    // a frame sent after the commit would open a new preview gesture
+    dropPreviews()
     gestureBatchRef.current.items.push({ sourceId, box, ...(groupId ? { groupId } : {}) })
     scheduleGestureFlush()
   }
@@ -1613,7 +1689,7 @@ export function SlideCanvas({
             snapTargets={snapTargets}
             images={images}
             editingText={editingText}
-            livePreview={selectedIds.length === 1}
+            livePreview
             zoom={zoom}
             multiDrag={selectedIds.length > 1 && selectedIds.includes(n.sourceId)}
             onDuplicateTo={onDuplicateTo ? requestDuplicate : undefined}
@@ -1896,7 +1972,7 @@ export function SlideCanvas({
           keepRatio={ratioLocked}
           centeredScaling={ctrlHeld && !isMac}
           borderStroke={selStroke}
-          anchorStroke={selStroke}
+          anchorStroke={CANVAS_COLORS.selectionEdge.stroke}
           anchorFill="#ffffff"
           // The canvas is CSS-scaled: divide every chrome size by zoom so the frame keeps a constant on-screen weight
           borderStrokeWidth={hairline}
@@ -1959,6 +2035,8 @@ export function SlideCanvas({
             return snapResizeEdges(old, out, { w: w != null, h: h != null })
           }}
           onTransformEnd={() => {
+            // Escape ends the gesture without a commit: no frame may follow the roll-back
+            dropPreviews()
             sizeMatchKeyRef.current = ''
             setSizeMatch(null)
             resizeGuideKeyRef.current = ''
@@ -2339,7 +2417,6 @@ function NodeView({
   /** Most recently rendered model width/height (preview responses update it; during a gesture, scale is always relative to it) */
   const boxRef = useRef({ w: box.w, h: box.h })
   const transformingRef = useRef(false)
-  const lastPreviewRef = useRef(0)
   const previewSentRef = useRef(false)
   /** Model box at transformstart: live preview rewrites `box` mid-gesture, a cancel needs the original */
   const startBoxRef = useRef(box)
@@ -2707,7 +2784,6 @@ function NodeView({
     },
     onTransformStart: () => {
       transformingRef.current = true
-      lastPreviewRef.current = 0
       previewSentRef.current = false
       startBoxRef.current = box
       gesturePosRef.current = null
@@ -2718,15 +2794,11 @@ function NodeView({
       gesturePosRef.current = { x: e.target.x(), y: e.target.y() }
       // Live preview during drag: re-lay out text at the new box size (font size unchanged).
       // Commit width/height only (x/y are managed by the Konva gesture and land in the model with the final commit on release).
-      // Offset conversion for flipped elements relies on a one-shot back-calculation at gesture end; preview stays disabled for them.
-      if (!livePreview || box.flipH || box.flipV) return
+      if (!livePreview) return
       const t = e.target
       const sx = Math.abs(t.scaleX())
       const sy = Math.abs(t.scaleY())
       if (Math.abs(sx - 1) < 1e-3 && Math.abs(sy - 1) < 1e-3) return // Pure rotation / not scaled
-      const now = performance.now()
-      if (now - lastPreviewRef.current < PREVIEW_THROTTLE_MS) return
-      lastPreviewRef.current = now
       previewSentRef.current = true
       onTransform(
         node.sourceId,
@@ -2750,12 +2822,19 @@ function NodeView({
         const start = startBoxRef.current
         if (previewSentRef.current) onTransformCancel?.(node.sourceId, start, insideGroupId)
         previewSentRef.current = false
-        t.setAttrs({ ...boxPivotProps(start), scaleX: 1, scaleY: 1 })
+        t.setAttrs(boxPivotProps(start))
         t.getLayer()?.batchDraw()
         return
       }
       const sx = Math.abs(t.scaleX())
       const sy = Math.abs(t.scaleY())
+      const rotationDeg = rotationUnderFlips(
+        t.rotation(),
+        t.scaleX(),
+        t.scaleY(),
+        !!box.flipH,
+        !!box.flipV,
+      )
       onTransform(
         node.sourceId,
         {
@@ -2765,13 +2844,13 @@ function NodeView({
           y: t.y() - (box.h * sy) / 2,
           w: box.w * sx,
           h: box.h * sy,
-          rotationDeg: t.rotation(),
+          rotationDeg,
         },
         undefined,
         insideGroupId,
       )
-      t.scaleX(t.scaleX() < 0 ? -1 : 1)
-      t.scaleY(t.scaleY() < 0 ? -1 : 1)
+      // the flips stay the model's: unchanged props are not applied again on the next render
+      t.setAttrs({ rotation: rotationDeg, scaleX: box.flipH ? -1 : 1, scaleY: box.flipV ? -1 : 1 })
     },
   }
 
@@ -3072,6 +3151,7 @@ function NodeView({
           <Rect
             width={box.w}
             height={box.h}
+            sceneFunc={drawOwnFrame}
             stroke={selStroke}
             strokeWidth={selHairline ?? chromeHairline(zoom)}
             strokeScaleEnabled={false}

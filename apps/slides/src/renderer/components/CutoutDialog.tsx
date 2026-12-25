@@ -159,7 +159,7 @@ export function CutoutDialog({ dataUrl, onApply, onCancel }: Props) {
   }
 
   return (
-    <div className="modal-backdrop" onClick={onCancel}>
+    <div className="modal-backdrop">
       <div
         className="modal"
         style={{ maxWidth: PREVIEW_MAX + 48 }}

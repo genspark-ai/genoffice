@@ -586,6 +586,7 @@ export const es = {
   appMarginsNormal: 'Márgenes: normales',
   appMarginsWide: 'Márgenes: anchos',
   appMarginsNarrow: 'Márgenes: estrechos',
+  appMarginsCustom: 'Márgenes: personalizados',
   appPaperSizeNote: 'Tamaño de papel: {name}',
   appPrintScaleNote: 'Escala de impresión: {scale} %',
   appFitAutomatic: 'automático',
@@ -624,6 +625,8 @@ export const es = {
   appCsvExportNeedsFullLoad:
     'La exportación a CSV requiere el libro completamente cargado — espere a que termine la carga.',
   appCsvExportTooLarge: 'La hoja es demasiado grande para exportarla como CSV.',
+  appCsvExportWorkbookTooLarge:
+    'Este libro es demasiado grande para cargarse por completo en la memoria, por lo que no se puede exportar como CSV.',
   appCsvExportCanceled: 'Exportación a CSV cancelada.',
   appCsvExported: 'Se exportó {path}.',
   appCsvExportedActiveOnly:
@@ -1137,6 +1140,8 @@ export const es = {
   appMarginNormal: 'Normal',
   appMarginWide: 'Ancho',
   appMarginNarrow: 'Estrecho',
+  appMarginCustom: 'Personalizado',
+  appMarginCustomOpen: 'Márgenes personalizados…',
   appOrientationLabel: 'Orientación',
   appOrientationTitle: 'Orientación — {value}',
   appPortrait: 'Vertical',
@@ -1666,6 +1671,8 @@ export const es = {
   appVisualFlipV: 'Voltear verticalmente',
   appVisualFlipH: 'Voltear horizontalmente',
   appCtxPasteVisual: 'Pegar imagen o forma',
+  appCtxFloatCellPicture: 'Convertir en imagen flotante',
+  appCellPictureFloatFailed: 'No se pudo convertir esta imagen de celda en una imagen flotante.',
 
   // ── Spelling check (F7 / Review ▸ Proofing) ──
   appSpellTitle: 'Ortografía',
@@ -1691,4 +1698,20 @@ export const es = {
   appSpellUnavailable: 'La corrección ortográfica no está disponible en esta ventana.',
   appSpellReplaceAll: 'Reemplazar todo por «{suggestion}»',
   appSpellChangedAll: 'Se corrigieron {count} celdas de «{word}».',
+  appSpellingBtn: 'Ortografía',
+  appPrevComment: 'Comentario anterior',
+  appNextComment: 'Comentario siguiente',
+  appWorkbookLinks: 'Vínculos del libro',
+  appAccountingFormat: 'Formato de número de contabilidad',
+  appPercentStyle: 'Estilo porcentual',
+  appCommaStyle: 'Estilo millares',
+  appFillShading: 'Color de relleno',
+  appNumberFormatLabel: 'Formato de número',
+  appChartCatScatter: 'Dispersión (X Y)',
+  appChartCatCombo: 'Cuadro combinado',
+  appNumTextTitle: 'Número almacenado como texto',
+  appNumTextBody:
+    'El número de esta celda tiene formato de texto o está precedido por un apóstrofo.',
+  appNumTextConvert: 'Convertir en número',
+  appNumTextIgnore: 'Omitir error',
 } satisfies Record<keyof typeof zh, string>

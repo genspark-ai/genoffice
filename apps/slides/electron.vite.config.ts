@@ -44,6 +44,10 @@ const workspaceAlias = {
     here,
     '../../packages/pptx-engine/src/chart-workbook.ts',
   ),
+  '@genoffice/pptx-engine/chart-part': resolve(
+    here,
+    '../../packages/pptx-engine/src/chart-part.ts',
+  ),
   '@genoffice/pptx-engine/chartex-build': resolve(
     here,
     '../../packages/pptx-engine/src/chartex-build.ts',

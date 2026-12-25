@@ -1,0 +1,41 @@
+import type { QuickWords } from './words'
+
+export default {
+  next: [
+    'página siguiente',
+    'siguiente página',
+    'siguiente diapositiva',
+    'ir a la página siguiente',
+  ],
+  previous: ['página anterior', 'diapositiva anterior', 'ir a la página anterior'],
+  down: ['desplazar hacia abajo', 'bajar la página', 'desplázate hacia abajo'],
+  up: ['desplazar hacia arriba', 'subir la página', 'desplázate hacia arriba'],
+  start: ['primera página', 'primera diapositiva', 'ir al principio', 'volver al principio'],
+  end: ['última página', 'última diapositiva', 'ir al final'],
+  zoomIn: ['ampliar la página', 'acercar la página'],
+  zoomOut: ['reducir la página', 'alejar la página'],
+  zoomFit: ['ajustar al ancho', 'ancho de página'],
+  undo: ['deshacer', 'deshaz', 'deshacer eso'],
+  redo: ['rehacer'],
+  home: [
+    'volver a la pantalla de inicio',
+    'ir a la pantalla de inicio',
+    'volver a la página de inicio',
+  ],
+  again: ['otra vez', 'una vez más', 'de nuevo'],
+  save: ['guardar', 'guardar el archivo', 'guárdalo'],
+  copy: ['copiar'],
+  paste: ['pegar'],
+  selectAll: ['seleccionar todo', 'selecciona todo'],
+  newTab: ['nueva pestaña', 'abrir una nueva pestaña'],
+  reload: ['recargar', 'actualizar', 'recargar la página', 'actualizar la página'],
+  page: [
+    'página {n}',
+    'diapositiva {n}',
+    'ir a la página {n}',
+    'ir a la diapositiva {n}',
+    've a la página {n}',
+  ],
+  before: ['por favor', 'puedes', 'podrías'],
+  after: ['por favor'],
+} satisfies QuickWords

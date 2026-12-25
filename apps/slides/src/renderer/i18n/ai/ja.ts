@@ -7,7 +7,7 @@ export const ja = {
   aiEmptyGenBody2: 'AI がスライド一式をそのまま生成します。',
   aiStarterGenReport: 'プロジェクトの四半期報告資料を作って',
   aiStarterGenLaunch: '製品発表会のプレゼンを作って',
-  aiStarterGenTraining: '新人向けオンボーディング研修資料を作って',
+  aiStarterGenTraining: '新人研修の資料を作って',
   aiQcStart: '生成完了 — {count} ページのレイアウトをチェック中…',
   aiQcPageOk: 'ページ {n}:レイアウト正常',
   aiQcPageFixed: 'ページ {n}:{summary}',

@@ -60,6 +60,46 @@ describe('syncAnchorBands', () => {
     expect(w2.style.minHeight).toBe('100px')
   })
 
+  it('gives an anchor line holding an inline drawing the height of the drawing', () => {
+    const pm = document.createElement('div')
+    const w1 = wrapperOf('')
+    w1.dataset.inlineH = '120'
+    const w2 = wrapperOf('0:50')
+    pm.append(w1, w2)
+    syncAnchorBands(pm, 1)
+    expect(w1.style.minHeight).toBe('120px')
+    expect(w2.style.minHeight).toBe('50px')
+  })
+
+  it('gives a wrapper its inline drawing height back once the run dissolves', () => {
+    const pm = document.createElement('div')
+    const w1 = wrapperOf('')
+    w1.dataset.inlineH = '120'
+    w1.style.minHeight = '120px'
+    const w2 = wrapperOf('100:130')
+    pm.append(w1, w2)
+    syncAnchorBands(pm, 1)
+    expect(w1.style.minHeight).toBe('120px')
+    expect(w1.dataset.bandAdj).toBe('120')
+    w2.remove()
+    syncAnchorBands(pm, 1)
+    expect(w1.dataset.bandAdj).toBeUndefined()
+    expect(w1.style.minHeight).toBe('120px')
+  })
+
+  it('takes over a top pad the wrap pass had marked as its own', () => {
+    const pm = document.createElement('div')
+    const w1 = wrapperOf('0:100')
+    const strut = w1.querySelector<HTMLElement>('.doc-anchor-strut')!
+    strut.style.paddingTop = '100px'
+    strut.getBoundingClientRect = () => rectOf(0, 120)
+    strut.dataset.obsDrop = '100.0px'
+    pm.append(w1)
+    syncAnchorBands(pm, 1)
+    expect(strut.style.paddingTop).toBe('100px')
+    expect(strut.dataset.obsDrop).toBeUndefined()
+  })
+
   it("clears a lone wrapper's own drop once it joins a run", () => {
     const pm = document.createElement('div')
     const w1 = wrapperOf('0:100')

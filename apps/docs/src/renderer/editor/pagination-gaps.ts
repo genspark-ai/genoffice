@@ -210,7 +210,13 @@ export function rowFillAttrs(
   targetPx: number,
   extraPx = 0,
   gapPx = 0,
-): { style: string; 'data-row-fill': '1'; 'data-split-extra'?: string } {
+  padPx?: number,
+): {
+  style: string
+  'data-row-fill': '1'
+  'data-split-extra'?: string
+  'data-split-pad'?: string
+} {
   // the target is a row pitch (tr top to tr top, table edge for an edge row): the
   // part outside the tr box would otherwise be added once per pass
   const h = Math.round(targetPx - gapPx)
@@ -221,6 +227,7 @@ export function rowFillAttrs(
     style: `height:${h}px`,
     'data-row-fill': '1',
     ...(extra > 0 ? { 'data-split-extra': extra.toFixed(1) } : {}),
+    ...(extra > 0 && padPx !== undefined ? { 'data-split-pad': padPx.toFixed(1) } : {}),
   }
 }
 
@@ -273,20 +280,25 @@ export function rowFillsSig(fills: readonly RowFillPatch[]): string {
 /** Apply/replace the split-row height patches (an empty list clears them). */
 export function setRowFills(
   view: EditorView,
-  fills: Array<{ el: Element; targetPx: number; extraPx?: number }>,
+  fills: Array<{ el: Element; targetPx: number; extraPx?: number; padPx?: number }>,
   batch?: LayoutBatch,
   zoomFactor = 1,
 ): void {
   const decos: Decoration[] = []
   for (const [i, fill] of fills.entries()) {
-    const attrs = rowFillAttrs(fill.targetPx, fill.extraPx, rowGapPx(fill.el, zoomFactor))
+    const attrs = rowFillAttrs(
+      fill.targetPx,
+      fill.extraPx,
+      rowGapPx(fill.el, zoomFactor),
+      fill.padPx,
+    )
     try {
       const $inside = view.state.doc.resolve(view.posAtDOM(fill.el, 0))
       for (let d = $inside.depth; d > 0; d--) {
         if ($inside.node(d).type.name !== 'docTableRow') continue
         decos.push(
           Decoration.node($inside.before(d), $inside.after(d), attrs, {
-            key: `row-fill-${i}-${attrs.style}-${attrs['data-split-extra'] ?? ''}`,
+            key: `row-fill-${i}-${attrs.style}-${attrs['data-split-extra'] ?? ''}-${attrs['data-split-pad'] ?? ''}`,
           }),
         )
         break
@@ -618,7 +630,7 @@ export function gapLedgerOf(
 ): GapLedgerEntry[] {
   const out: GapLedgerEntry[] = []
   for (const gap of gaps) {
-    if (gap.page === undefined || ('el' in gap && gap.carryPx !== undefined)) continue
+    if (gap.page === undefined || gap.peer || ('el' in gap && gap.carryPx !== undefined)) continue
     const m = gap.metrics
     const kind: GapKind = 'el' in gap ? 'block' : (gap.kind ?? 'inline')
     const cut = kind === 'cut'
@@ -755,6 +767,24 @@ export type PageGapSpec = {
   /** table gaps: the host table's real column count (the spanning cell's colSpan
    *  must not widen the column grid — see makeGapEl) */
   cols?: number
+  /** in-cell gap of a row split over cells: how far the cell's next line sits
+   *  above the page turn, and the space-before it keeps below the page top (px).
+   *  Both are margins, so every cell's band covers the same strip */
+  liftPx?: number
+  beforePx?: number
+  /** another cell's gap of the same page turn: drawn, but no page of its own */
+  peer?: true
+  /** the widget sits after its position (a gap closing the paragraph before
+   *  the one the page opens with, whose first line keeps its indent and marker) */
+  after?: true
+  /** in-cell gap of a split row in a table that repeats header rows: the height
+   *  their clones take below the gap in every cell (px); the turn's own gap
+   *  draws them (repeatHeaderEls) on the table's column grid (repeatCols) */
+  repeatPx?: number
+  repeatCols?: Element | null
+  /** in-cell gap: the split row's extent from the gap's left edge (px) and the
+   *  borders closing it at the page foot and reopening it at the next head */
+  rowEdge?: { left: number; width: number; foot: string; head: string }
 } & (
   | {
       el: HTMLElement
@@ -771,7 +801,15 @@ function gapContentKey(gap: PageGapSpec): string {
   // boundaryY in the key: a reused widget must not keep a stale boundary
   // (cols too: a table-structure edit must rebuild the spanning cell)
   const mKey = `${m.marginTop},${m.marginBottom},${m.bodyMarginBottom ?? -1},${m.marginLeft},${m.marginRight},${Math.round(gap.pullUp ?? 0)},${gap.turnPull === undefined ? '' : Math.round(gap.turnPull)},${Math.round(gap.boundaryY ?? -1)},${gap.cols ?? 0},${Math.round(m.pageLeft ?? -1)}`
-  return `${mKey}${gap.notesKey ? `-${gap.notesKey}` : ''}${gap.hfKey ? `-${gap.hfKey}` : ''}`
+  const split =
+    gap.liftPx === undefined
+      ? ''
+      : `,${gap.liftPx.toFixed(1)},${(gap.beforePx ?? 0).toFixed(1)}${gap.peer ? 'p' : ''}${gap.after ? 'a' : ''}`
+  const e = gap.rowEdge
+  const edge = e ? `,${Math.round(e.left)},${Math.round(e.width)},${e.foot},${e.head}` : ''
+  const repeat =
+    gap.repeatPx === undefined ? '' : `,r${gap.repeatPx.toFixed(1)}-${gap.repeatHeaderKey ?? ''}`
+  return `${mKey}${split}${edge}${repeat}${gap.notesKey ? `-${gap.notesKey}` : ''}${gap.hfKey ? `-${gap.hfKey}` : ''}`
 }
 
 /** A gap's element: the band plus its footnote area and header/footer strips */
@@ -780,6 +818,47 @@ function buildGapEl(gap: PageGapSpec, as: GapKind): HTMLElement {
   // margins don't apply to table-rows and cuts are zero-height markers;
   // tables inside mixed-column regions are out of scope anyway (v1)
   if (gap.pullUp && as !== 'cut' && as !== 'table') el.style.marginTop = `-${gap.pullUp}px`
+  if (gap.liftPx !== undefined && as === 'cell') {
+    el.classList.add('page-gap-split')
+    el.style.setProperty('--gap-lift', `${gap.liftPx.toFixed(1)}px`)
+    // below the repeated header when there is one (the spacer carries it)
+    const before = gap.repeatPx === undefined ? (gap.beforePx ?? 0) : 0
+    el.style.setProperty('--gap-before', `${before.toFixed(1)}px`)
+    // a peer draws the band in its own cell but is no page turn: every reader
+    // of `.page-gap` counts one gap per page
+    if (gap.peer) el.classList.replace('page-gap', 'page-gap-peer')
+  }
+  if (gap.rowEdge && as === 'cell') {
+    const { left, width, foot, head } = gap.rowEdge
+    const headerRows = gap.repeatPx !== undefined ? gap.repeatHeaderEls : undefined
+    if (headerRows?.length) {
+      // not a <table>: its rows must not read as rows of a table of their own
+      const grid = document.createElement('div')
+      grid.className = 'page-repeat-grid'
+      grid.style.left = `${left.toFixed(1)}px`
+      grid.style.width = `${width.toFixed(1)}px`
+      if (gap.repeatCols) grid.appendChild(gap.repeatCols.cloneNode(true))
+      // a hidden last row, so the header's own last row keeps its inside border
+      const tail = document.createElement('tr')
+      tail.className = 'page-repeat-header'
+      tail.hidden = true
+      grid.append(...headerRows, tail)
+      el.appendChild(grid)
+    }
+    for (const [side, border] of [
+      ['foot', foot],
+      // the repeated header opens the next page with its own top border
+      ['head', headerRows?.length ? '' : head],
+    ] as const) {
+      if (!border) continue
+      const line = document.createElement('div')
+      line.className = `page-gap-row-edge page-gap-row-${side}`
+      line.style.left = `${left.toFixed(1)}px`
+      line.style.width = `${width.toFixed(1)}px`
+      line.style.setProperty('--row-edge', border)
+      el.appendChild(line)
+    }
+  }
   if (gap.turnPull !== undefined && as === 'inline') {
     el.classList.add('page-gap-turn')
     el.style.setProperty('--gap-turn-mt', `${Math.round(-gap.turnPull * 100) / 100 || 0}px`)
@@ -886,6 +965,7 @@ export function setPageGaps(
     } else {
       pos = gap.pos
       kind = gap.kind ?? 'inline'
+      if (gap.after) side = 1
     }
     const toDOM = () => buildGapEl(gap, kind)
     const spec: GapWidgetSpec = {
@@ -901,6 +981,28 @@ export function setPageGaps(
       inlineDOM: kind === 'block' ? () => buildGapEl(gap, 'inline') : undefined,
     }
     decos.push(Decoration.widget(pos, toDOM, spec))
+    if (kind === 'cell' && gap.repeatPx !== undefined) {
+      const { repeatPx, beforePx = 0, peer } = gap
+      decos.push(
+        Decoration.widget(
+          pos,
+          () => {
+            // the room the repeated header rows take in this cell; a peer's is
+            // drawn only, like its gap
+            const spacer = document.createElement('div')
+            spacer.className = `page-gap-inline page-repeat-spacer${peer ? ' page-gap-peer' : ''}`
+            spacer.contentEditable = 'false'
+            spacer.style.height = `${repeatPx.toFixed(1)}px`
+            spacer.style.marginBottom = `${beforePx.toFixed(1)}px`
+            return spacer
+          },
+          {
+            side,
+            key: `page-gap-rs-${ordinal}-${repeatPx.toFixed(1)}-${beforePx.toFixed(1)}-${peer ? 'p' : ''}`,
+          },
+        ),
+      )
+    }
     // repeated header rows (w:tblHeader) directly after the table gap: one widget per
     // cloned tr, side 0 so they land between the gap (side -1) and the split row
     if (kind === 'table' && gap.repeatHeaderEls?.length) {
@@ -2208,6 +2310,12 @@ export function syncFloatShifts(
     return f.top + (f.height ?? 0) <= cut.end + cut.padPx + 1
   }
   const curTops = floats.map((f) => f.el.getBoundingClientRect().top)
+  // tops are measured in the single flow: a box that follows its paragraph
+  // moves with the column block that carries it
+  const columnShiftOf = (el: HTMLElement): number => {
+    const block = el.closest<HTMLElement>('.doc-col-block')
+    return block ? parseFloat(getComputedStyle(block).getPropertyValue('--col-dy')) || 0 : 0
+  }
   floats.forEach((f, i) => {
     // page-absolute V boxes render on their ANCHOR's page at the page-relative
     // Y (Word): pinned tops already are page coords, pageRelV tops carry the
@@ -2230,7 +2338,7 @@ export function syncFloatShifts(
     const { above, pageStart, pagePush } = place
     // page-edge V offsets count from the pgMar top, not the header-pushed flow start
     const rel = f.pageRelV ? f.top - (f.anchorTop ?? 0) - (f.pageRelFromPage ? pagePush : 0) : f.top
-    const desired = origin + (pageStart + rel) * factor + above
+    const desired = origin + (pageStart + rel + (abs ? 0 : columnShiftOf(f.el))) * factor + above
     writeFloatShift(f.el, appliedFloatShift(f.el) + (desired - curTops[i]) / factor)
   })
 }
@@ -2294,7 +2402,9 @@ export function syncAnchorBands(pm: HTMLElement, factor: number, modernLayout = 
     if (minHeight === own) {
       if (el.dataset.bandAdj === undefined) return
       delete el.dataset.bandAdj
-      el.style.minHeight = own > 0 ? `${own}px` : ''
+      // what the wrapper's own markup reserves: its band, else its inline drawing
+      const rest = own || parseFloat(el.dataset.inlineH ?? '') || 0
+      el.style.minHeight = rest > 0 ? `${rest}px` : ''
       return
     }
     if (el.dataset.bandAdj === String(minHeight)) return
@@ -2402,7 +2512,8 @@ export function syncAnchorBands(pm: HTMLElement, factor: number, modernLayout = 
       // next to the boxes.
       let floor = 0
       for (const el of run) {
-        const line = lineHeightOf(el)
+        // an inline drawing is on the line: the line is as tall as the drawing
+        const line = Math.max(lineHeightOf(el), parseFloat(el.dataset.inlineH ?? '') || 0)
         // the anchor's own line stays put when earlier bands barely graze it
         // (Word excludes text lines from wrap bands; the half-line tolerance
         // absorbs our taller-than-Word line boxes) and otherwise drops below
@@ -2476,6 +2587,8 @@ export function syncAnchorBands(pm: HTMLElement, factor: number, modernLayout = 
   for (const [strut, drop] of drops) {
     const next = drop > 0 ? `${drop}px` : ''
     if (strut.style.paddingTop !== next) strut.style.paddingTop = next
+    // the pad is now this layout's: the wrap pass must not take it for its own
+    if (drop > 0) delete strut.dataset.obsDrop
   }
 }
 

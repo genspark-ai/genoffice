@@ -487,9 +487,21 @@ describe('VML horizontal rule sharing a text paragraph', () => {
       ),
     ).toEqual(['original', 'original'])
 
-    // a real edit rebuilds the paragraph: text run rPr verbatim, rule runs whole
+    // a text edit is written into the paragraph's own XML
+    const text = executeOps(editor, [
+      { op: 'findReplace', find: 'couleur', replace: 'couleurs', matchCase: true },
+    ] as never)
+    expect(text.ok).toBe(true)
+    const inPlace = pmDocToSavePlan(editor.state.doc.toJSON() as never, parsed.blocks).saveBlocks
+    expect(inPlace[0]).toMatchObject({
+      kind: 'xml',
+      xml: parsed.blocks[0].originalXml!.replace('couleur', 'couleurs'),
+    })
+
+    // an edit that is more than text rebuilds the paragraph: text run rPr verbatim, rule runs whole
     const edit = executeOps(editor, [
       { op: 'findReplace', find: 'Séquence', replace: 'Chapitre', matchCase: true },
+      { op: 'findReplace', find: 'couleurs', replace: 'couleur\t', matchCase: true },
     ] as never)
     expect(edit.ok).toBe(true)
     const plan = pmDocToSavePlan(editor.state.doc.toJSON() as never, parsed.blocks)

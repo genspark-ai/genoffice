@@ -13,8 +13,10 @@ import { MAX_CSV_EXPORT_CHARS } from '../shared/ipc-channels'
 import { settleFormulas } from './formula-settle'
 import { formulaViewSheets } from './formula-view'
 import { t } from './i18n/locale'
+import { workbookCellCounts } from './load-budget'
 import { type Synchronous, withCanonicalNumbers } from './number-separators'
 import { DATE_1904_OFFSET, isCalendarDatePattern, patternType } from './numfmt-fix'
+import { fullLoadGate, type FullLoadGateVerdict } from './reorder-gate'
 import { showToast } from './toast-bus'
 import type { LazyWorkbookState, UniverRuntime } from './univer-state'
 import { neutralizeCsvFormulaField } from '@genoffice/xlsx-gateway/domain/csv-formula-guard'
@@ -27,6 +29,7 @@ export interface CsvExportContext {
   univerRef: { readonly current: UniverRuntime | null }
   lazyWorkbookRef: { readonly current: LazyWorkbookState | null }
   setMessage: (message: string) => void
+  reportFullLoadGate: (verdict: FullLoadGateVerdict, tooLarge: string) => void
   /// Routes into the regular Save As flow when the user picks "Save as .xlsx"
   /// in the formula-loss warning.
   requestSaveAs: () => void
@@ -276,7 +279,18 @@ export async function handleExportCsv(
   if (!runtime || !activeCsvSheet(runtime)) return
   const state = ctx.lazyWorkbookRef.current
   if (state && !state.flags.preloadComplete) {
-    ctx.setMessage(t('appCsvExportNeedsFullLoad'))
+    // A scripted export names its target and has nobody to answer an offer.
+    if (targetPath !== undefined) ctx.setMessage(t('appCsvExportNeedsFullLoad'))
+    else {
+      ctx.reportFullLoadGate(
+        fullLoadGate({
+          formulaMode: state.formulaMode,
+          preloadRunning: state.flags.preloadRunning,
+          cellCounts: workbookCellCounts(state.file.sheets),
+        }),
+        t('appCsvExportWorkbookTooLarge'),
+      )
+    }
     return
   }
   try {

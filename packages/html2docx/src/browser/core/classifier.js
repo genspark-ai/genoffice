@@ -563,25 +563,15 @@
     if (tag === 'PRE') return out.concat(extractCode(el));
     if (tag === 'HR') return out.concat([hrNode(el)]);
     if (tag === 'IMG') {
-      if (!el.complete || el.naturalWidth === 0) {
-        const rect = el.getBoundingClientRect();
-        if (
-          rect.width >= 80 &&
-          rect.height >= 60 &&
-          (bgHex(el) || paintedBgHex(el))
-        ) {
-          return out.concat([markForScreenshot(el)]);
-        }
-        const alt = (el.getAttribute('alt') || '').trim();
-        if (!alt) return out;
-        const parent = el.parentElement || el;
-        return out.concat([{
-          type: 'para',
-          runs: [{ text: alt, ...runStyleOf(parent) }],
-          style: paraStyleOf(parent),
-        }]);
-      }
-      return out.concat([markForScreenshot(el)]);
+      const missingAlt = missingImageAlt(el);
+      if (missingAlt === null) return out.concat([markForScreenshot(el)]);
+      if (!missingAlt) return out;
+      const parent = el.parentElement || el;
+      return out.concat([{
+        type: 'para',
+        runs: [{ text: missingAlt, ...runStyleOf(parent) }],
+        style: paraStyleOf(parent),
+      }]);
     }
     if (tag === 'TEXTAREA' || tag === 'SELECT') {
       return out.concat([formFieldNode(el)]);

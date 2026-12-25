@@ -143,7 +143,7 @@ function LinkToCustomShowDialog({
   )
   const [showReturn, setShowReturn] = useState(initialReturn)
   return (
-    <div className="modal-backdrop" onClick={onClose}>
+    <div className="modal-backdrop">
       <div className="modal action-show-dlg" {...dialogProps} onClick={(e) => e.stopPropagation()}>
         <h2 id={titleId}>{t('ribbonActionLinkToCustomShow')}</h2>
         <div className="csd-list action-show-list" role="listbox" aria-label={t('paneCsdTitle')}>
@@ -200,7 +200,7 @@ function LinkToSlideDialog({
   const { t } = useI18n()
   const [slide, setSlide] = useState(Math.min(Math.max(initial, 1), titles.length))
   return (
-    <div className="modal-backdrop" onClick={onClose}>
+    <div className="modal-backdrop">
       <div className="modal action-show-dlg" {...dialogProps} onClick={(e) => e.stopPropagation()}>
         <h2 id={titleId}>{t('ribbonActionLinkToSlide')}</h2>
         <div className="action-slide-label">{t('ribbonActionSlideTitle')}</div>
@@ -293,7 +293,7 @@ export function ActionSettingsDialog({
 
   const linkedShow = shows.find((s) => s.id === side.showId)
   return (
-    <div className="modal-backdrop" onClick={onClose}>
+    <div className="modal-backdrop">
       <div
         className="modal action-settings-dlg"
         {...dialogProps}

@@ -3,6 +3,7 @@
  * small layout components, and the RibbonTabCtx bundle handed to the
  * extracted tab components.
  */
+import { RibbonGroup } from '@genoffice/ui/ribbon-group'
 import type { Dispatch, MouseEvent as ReactMouseEvent, ReactNode, SetStateAction } from 'react'
 import type {
   AnimEffectKind,
@@ -45,7 +46,9 @@ import type { AnimOptionPatch } from '../anim-effect-options'
 import type { PathDrawKind } from '../motion-path-edit'
 import type { CropCommand } from '../picture-format-actions'
 import type { PictureEffectHost } from './RibbonPictureMenus'
+import { FL_BIG, FL_STACK } from '@genoffice/ui/ribbon-metrics'
 import { useI18n } from '../i18n/locale'
+import type { TextFmtState } from '../text-fmt-state'
 import { layoutLabel } from '../layout-names'
 import { TEXT_DIRECTIONS } from '../text-direction'
 
@@ -107,10 +110,16 @@ export type InsertDropKey =
   | 'textDirection'
   | 'alignText'
   | 'convertSmartArt'
+  | 'aiActions'
+  | 'variants'
+  | 'bulletLib'
+  | 'numberLib'
+  | 'themesMore'
 
-export const BIG = 28
-/** glyph size of a stacked small row: what `.rb-small svg` paints */
-export const STACK_ICON = 14
+/** big buttons: Office's 32px glyph (@genoffice/ui ribbon-metrics FL_BIG) */
+export const BIG = FL_BIG
+/** glyph size of a stacked small row and of a menu row: 16px (FL_STACK) */
+export const STACK_ICON = FL_STACK
 
 export type FormatCmd =
   | 'bold'
@@ -187,21 +196,26 @@ export const RIBBON_SHAPE_STYLES: ShapeStylePreset[] = [
   ...STYLE_ACCENTS.map((c) => ({ fill: '#FFFFFF', stroke: c, dash: 'dash' })),
 ]
 
-/** Thin dropdown chevron (replaces the ▾ text glyph) */
+/**
+ * The ribbon's ⌄, as on the Docs band: Word for Mac's 6 x 4px
+ * chevron on a ~1.5px line (CARET_WIDTH / CARET_HEIGHT in
+ * @genoffice/ui/ribbon-metrics) — a 10.1 x 6 unit chevron on a 3.2 unit line
+ * in an 11px box. Its darker caret ink is the stylesheet's.
+ */
 export function RbCaret() {
   return (
     <svg
       className="rb-caret"
-      width="10"
-      height="10"
+      width="11"
+      height="11"
       viewBox="0 0 24 24"
       fill="none"
       aria-hidden="true"
     >
       <path
-        d="M5.5 9.25 12 15.75l6.5-6.5"
+        d="M6.94 8.98 12 15.02 17.06 8.98"
         stroke="currentColor"
-        strokeWidth="2.6"
+        strokeWidth="3.2"
         strokeLinecap="round"
         strokeLinejoin="round"
       />
@@ -330,17 +344,20 @@ export function Group({
   label,
   children,
   groupId,
+  icon,
 }: {
+  /** what the group is called once it folds into one button */
   label: string
   children: ReactNode
-  /** identity for the narrowing ladder's steps (ribbon-fit.ts) */
+  /** identity for the tab's fit order (ribbon-fit.ts) */
   groupId?: string
+  /** the folded button's glyph; by default the group's first one */
+  icon?: ReactNode
 }) {
   return (
-    <div className="ribbon-group" data-rbgroup={groupId}>
-      <div className="ribbon-group-items">{children}</div>
-      <div className="ribbon-group-label">{label}</div>
-    </div>
+    <RibbonGroup id={groupId ?? label} label={label} icon={icon}>
+      {children}
+    </RibbonGroup>
   )
 }
 
@@ -438,6 +455,10 @@ export interface Props {
   curAlign: 'left' | 'center' | 'right' | 'justify' | null
   /** Effective base direction of the selection's paragraphs (null = mixed/no text, nothing highlighted) */
   curRtl: boolean | null
+  /** Bold / Italic / Underline / Strikethrough / Super- / Subscript in force (pressed plates); null = nothing pressed */
+  curTextFmt?: TextFmtState | null
+  /** a Font-row toggle ran while editing: re-read the pressed states */
+  onTextFmtChanged?: () => void
   /** Editing: change the selection's font / set size (pt) */
   onFontFamily: (family: string) => void
   onFontSize: (pt: number) => void
@@ -828,6 +849,8 @@ export interface RibbonTabCtx extends Pick<
   | 'curBulletChar'
   | 'curAlign'
   | 'curRtl'
+  | 'curTextFmt'
+  | 'onTextFmtChanged'
   | 'textBody'
   | 'canConvertSmartArt'
   | 'curFontFamily'
@@ -915,7 +938,13 @@ export interface RibbonTabCtx extends Pick<
     /** lays out as a small row at the ribbon's `rows` step (ribbon-fit.ts) */
     fitRow?: boolean,
   ) => ReactNode
-  fmtBtn: (cmd: FormatCmd, label: ReactNode, title: string, className?: string) => ReactNode
+  fmtBtn: (
+    cmd: FormatCmd,
+    label: ReactNode,
+    title: string,
+    className?: string,
+    pressed?: boolean,
+  ) => ReactNode
   fontOpen: boolean
   iconColor: string
   insertDrop: InsertDropKey | null

@@ -3,6 +3,7 @@ import type { IpcRendererEvent } from 'electron'
 import { VIEW_IMAGE_CHANNEL, type MarkdownImage, type PdfInternalLink } from '../shared/ipc'
 import { toCommandMenuState, type CommandMenuState } from '../shared/commands'
 import type { KeyOverrides } from '../shared/keybindings'
+import { mergedSuggestions, mergedVerdict, type SystemVerdict } from '../shared/spell-verdict'
 import type { AiPanelPrefs } from '@genoffice/ui'
 import { MEASUREMENT_UNIT_CHANNELS } from '@genoffice/ui/measurement'
 import type {
@@ -24,6 +25,15 @@ import type {
 } from '../shared/ipc'
 import type { ProjectApi } from '@genoffice/project-store'
 import { installDropOpenBridge } from '@genoffice/electron-utils/drop-open'
+
+/** one round trip for all the words: Windows answers for its languages, the downloaded dictionaries for theirs */
+function misspelledOnWindows(words: string[]): boolean[] {
+  const system = ipcRenderer.sendSync('docs:spell-system-verdicts', words) as
+    (SystemVerdict | null)[] | null
+  return words.map((word, i) =>
+    mergedVerdict(system?.[i] ?? null, () => webFrame.isWordMisspelled(word)),
+  )
+}
 
 const api: DesktopApi = {
   getLanguage: () => ipcRenderer.invoke('app:get-language'),
@@ -154,9 +164,22 @@ const api: DesktopApi = {
   spellIgnoreWord: (word: string) => ipcRenderer.invoke('docs:spell-ignore-word', word),
   spellResetIgnored: () => ipcRenderer.invoke('docs:spell-reset-ignored'),
   spellReplace: (word: string) => ipcRenderer.invoke('docs:spell-replace', word),
-  spellIsMisspelled: (word: string) => webFrame.isWordMisspelled(word),
-  spellSuggestions: (word: string) => webFrame.getWordSuggestions(word),
+  spellIsMisspelled: (word: string) =>
+    process.platform === 'win32' ? misspelledOnWindows([word])[0] : webFrame.isWordMisspelled(word),
+  ...(process.platform === 'win32' ? { spellAreMisspelled: misspelledOnWindows } : {}),
+  spellSuggestions: (word: string) =>
+    process.platform === 'win32'
+      ? mergedSuggestions(
+          ipcRenderer.sendSync('docs:spell-system-suggestions', word) as string[],
+          webFrame.getWordSuggestions(word),
+        )
+      : webFrame.getWordSuggestions(word),
   spellLanguages: () => ipcRenderer.invoke('docs:spell-languages'),
+  onSpellDictionaryReady: (handler) => {
+    const listener = () => handler()
+    ipcRenderer.on('docs:spell-dictionary-ready', listener)
+    return () => ipcRenderer.removeListener('docs:spell-dictionary-ready', listener)
+  },
   spellSetLanguages: (langs: string[]) => ipcRenderer.invoke('docs:spell-set-languages', langs),
   saveTemplate: (
     defaultName: string,

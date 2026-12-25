@@ -24,6 +24,8 @@ describe('appForPath', () => {
   })
 
   it('opens Visio drawings in the whiteboard, but not the legacy binary or stencils', () => {
+    expect(appForPath('/x/plan.board')).toBe('whiteboard')
+    expect(appForPath('/x/PLAN.BOARD')).toBe('whiteboard')
     expect(appForPath('/x/board.whiteboard')).toBe('whiteboard')
     expect(appForPath('/x/flow.vsdx')).toBe('whiteboard')
     expect(appForPath('/x/FLOW.VSDM')).toBe('whiteboard')
@@ -95,6 +97,8 @@ describe('renameStaysInApp', () => {
     expect(renameStaysInApp('/x/board.whiteboard', 'board.vsdx')).toBe(false)
     expect(renameStaysInApp('/x/flow.vsdx', 'flow.vsdm')).toBe(true)
     expect(renameStaysInApp('/x/board.whiteboard', 'plan.whiteboard')).toBe(true)
+    expect(renameStaysInApp('/x/board.whiteboard', 'board.board')).toBe(true)
+    expect(renameStaysInApp('/x/flow.vsdx', 'flow.board')).toBe(false)
   })
 
   it('stays put when the file was never openable to begin with', () => {

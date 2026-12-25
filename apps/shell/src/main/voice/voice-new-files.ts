@@ -12,18 +12,26 @@ export interface NewFile {
 
 export interface NewFiles {
   files: NewFile[]
-  /** roots the system would not let be read */
+  /** folders the system would not let be read: a root, or one inside it that just changed */
   denied: string[]
+  /** folders inside a root that could not be looked into and show no change of their own */
+  unread?: string[]
 }
 
 const MAX_DEPTH = 3
 const MAX_FOLDERS = 4000
 const MAX_LISTED = 12
+const MAX_UNREAD = 5
 const SKIPPED = new Set(['node_modules', 'Library'])
 
 const denied = (error: unknown): boolean => {
   const code = (error as NodeJS.ErrnoException).code
   return code === 'EPERM' || code === 'EACCES'
+}
+
+function folderOf(root: string, dir: string): string {
+  const inside = relative(root, dir)
+  return [basename(root), ...(inside ? inside.split(sep) : [])].join('/')
 }
 
 /**
@@ -35,19 +43,25 @@ const denied = (error: unknown): boolean => {
 async function scan(roots: string[], since: number): Promise<NewFiles> {
   const found: NewFile[] = []
   const closed: string[] = []
+  const unread: string[] = []
   let seen = 0
   for (const root of roots) {
     const queue: Array<{ dir: string; depth: number }> = [{ dir: root, depth: 0 }]
     while (queue.length && seen < MAX_FOLDERS) {
       const { dir, depth } = queue.shift()!
       seen++
-      let changed: number
+      let changed: number | undefined
       let entries
       try {
         changed = (await stat(dir)).mtimeMs
         entries = await readdir(dir, { withFileTypes: true })
       } catch (error) {
-        if (dir === root && denied(error)) closed.push(basename(root))
+        // a library behind its own permission is closed inside an open root; one that keeps new
+        // files further down shows no change itself
+        if (denied(error)) {
+          const fresh = dir === root || (changed !== undefined && changed >= since)
+          ;(fresh ? closed : unread).push(folderOf(root, dir))
+        }
         continue
       }
       for (const entry of entries) {
@@ -60,11 +74,10 @@ async function scan(roots: string[], since: number): Promise<NewFiles> {
           const info = await stat(path).catch(() => null)
           const at = info ? Math.max(info.mtimeMs, info.birthtimeMs) : 0
           if (info && at >= since) {
-            const inside = relative(root, dir)
             found.push({
               path,
               name: entry.name,
-              folder: [basename(root), ...(inside ? inside.split(sep) : [])].join('/'),
+              folder: folderOf(root, dir),
               sizeBytes: info.size,
               at,
             })
@@ -74,7 +87,7 @@ async function scan(roots: string[], since: number): Promise<NewFiles> {
     }
   }
   found.sort((a, b) => b.at - a.at)
-  return { files: found.slice(0, MAX_LISTED), denied: closed }
+  return { files: found.slice(0, MAX_LISTED), denied: closed, unread: unread.slice(0, MAX_UNREAD) }
 }
 
 /**
@@ -117,10 +130,16 @@ const age = (ms: number): string =>
 
 export function describeNewFiles(found: NewFiles, now = Date.now(), expectedAfter = 0): string {
   const closed = found.denied.length
-    ? `\n(GenOffice is not allowed to read ${found.denied.join(', ')}: the user allows it under Privacy & Security > Files and Folders)`
+    ? `\n(GenOffice is not allowed to read ${found.denied.join(', ')}: the user allows it under Privacy & Security > Files and Folders, or > Photos for a photo library)`
     : ''
-  if (!found.files.length) return `No new file was found.${closed}`
   const fresh = (file: NewFile): boolean => expectedAfter > 0 && file.at >= expectedAfter
+  const missed = !found.files.length || (expectedAfter > 0 && !found.files.some(fresh))
+  // said only when the search came up short: a file in there would not have been seen
+  const unseen =
+    missed && found.unread?.length
+      ? `\n(Not looked into, GenOffice is not allowed to read them: ${found.unread.join(', ')})`
+      : ''
+  if (!found.files.length) return `No new file was found.${closed}${unseen}`
   // what was just done in the other application may have made nothing: older files must not pass for its result
   const head =
     expectedAfter && !found.files.some(fresh)
@@ -134,6 +153,7 @@ export function describeNewFiles(found: NewFiles, now = Date.now(), expectedAfte
           `[${index + 1}] ${JSON.stringify(file.name)} in ${file.folder}, ${size(file.sizeBytes)}, ${age(now - file.at)}${fresh(file) ? ' (after what you just did)' : ''}`,
       )
       .join('\n') +
-    closed
+    closed +
+    unseen
   )
 }

@@ -528,6 +528,7 @@ export const en = {
   appMarginsNormal: 'Margins: normal',
   appMarginsWide: 'Margins: wide',
   appMarginsNarrow: 'Margins: narrow',
+  appMarginsCustom: 'Margins: custom',
   appPaperSizeNote: 'Paper size: {name}',
   appPrintScaleNote: 'Print scale: {scale}%',
   appFitAutomatic: 'automatic',
@@ -564,6 +565,8 @@ export const en = {
   appCsvExportNeedsFullLoad:
     'CSV export needs the fully loaded workbook — wait for loading to finish.',
   appCsvExportTooLarge: 'The sheet is too large to export as CSV.',
+  appCsvExportWorkbookTooLarge:
+    'This workbook is too large to load fully into memory, so it cannot be exported as CSV.',
   appCsvExportCanceled: 'CSV export canceled.',
   appCsvExported: 'Exported {path}.',
   appCsvExportedActiveOnly:
@@ -1067,6 +1070,8 @@ export const en = {
   appMarginNormal: 'Normal',
   appMarginWide: 'Wide',
   appMarginNarrow: 'Narrow',
+  appMarginCustom: 'Custom',
+  appMarginCustomOpen: 'Custom Margins…',
   appOrientationLabel: 'Orientation',
   appOrientationTitle: 'Orientation — {value}',
   appPortrait: 'Portrait',
@@ -1591,6 +1596,8 @@ export const en = {
   appVisualFlipV: 'Flip Vertical',
   appVisualFlipH: 'Flip Horizontal',
   appCtxPasteVisual: 'Paste Picture or Shape',
+  appCtxFloatCellPicture: 'Convert to Floating Image',
+  appCellPictureFloatFailed: "Couldn't convert this cell picture to a floating picture.",
 
   // ── Spelling check (F7 / Review ▸ Proofing) ──
   appSpellTitle: 'Spelling',
@@ -1616,4 +1623,19 @@ export const en = {
   appSpellUnavailable: 'Spell checking is unavailable in this window.',
   appSpellReplaceAll: 'Replace All with "{suggestion}"',
   appSpellChangedAll: 'Corrected {count} cells of "{word}".',
+  appSpellingBtn: 'Spelling',
+  appPrevComment: 'Previous Comment',
+  appNextComment: 'Next Comment',
+  appWorkbookLinks: 'Workbook Links',
+  appAccountingFormat: 'Accounting Number Format',
+  appPercentStyle: 'Percent Style',
+  appCommaStyle: 'Comma Style',
+  appFillShading: 'Fill Color',
+  appNumberFormatLabel: 'Number Format',
+  appChartCatScatter: 'X Y (Scatter)',
+  appChartCatCombo: 'Combo',
+  appNumTextTitle: 'Number Stored as Text',
+  appNumTextBody: 'The number in this cell is formatted as text or preceded by an apostrophe.',
+  appNumTextConvert: 'Convert to Number',
+  appNumTextIgnore: 'Ignore Error',
 } satisfies Record<keyof typeof zh, string>

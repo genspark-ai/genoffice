@@ -289,12 +289,17 @@ export function parseGlowAttr(raw: string): TextGlow | undefined {
 }
 
 /**
- * w:position moves the glyphs but leaves the line box alone: Word keeps the
- * line pitch for raised or lowered runs that share the line with an unshifted
- * run (probe 2026-11-03), so a relative offset rather than vertical-align.
+ * w:position moves the run's box with its glyphs, so the line is the tallest
+ * raised top plus the lowest lowered bottom (Word probe 2026-12-24). A
+ * paragraph shifted as a whole keeps its pitch: its runs are measured from
+ * --doc-pos-base, the shift most of its ink carries. `flat` moves the glyphs
+ * alone, for a run whose vertical-align is taken (super / subscript).
  */
-export function positionDecl(halfPoints: number): string {
-  return `position:relative;top:${-halfPoints / 2}pt`
+export function positionDecl(halfPoints: number, flat = false): string {
+  const pt = halfPoints / 2
+  return flat
+    ? `--doc-pos:${pt}pt;position:relative;top:calc(var(--doc-pos-base,0pt) - ${pt}pt)`
+    : `--doc-pos:${pt}pt;vertical-align:calc(${pt}pt - var(--doc-pos-base,0pt))`
 }
 
 /** w:w on a whitespace-free run: {s: scale factor, gapEm: estimated width change in em} */

@@ -8,7 +8,7 @@ import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from '
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import JSZip from 'jszip'
-import { launchShell, closeAndSaveVideo, waitForPageWithUrl } from './helpers'
+import { launchShell, closeAndSaveVideo, waitForPageWithUrl, reveal } from './helpers'
 import {
   docxWith,
   para,
@@ -78,8 +78,8 @@ test('grouped objects select and move as one, save as one Word group, and ungrou
     for (const i of [1, 2, 3]) await objects.nth(i).click({ modifiers: ['Shift'] })
     await expect(page.locator('.doc-multi-selected')).toHaveCount(3)
     await page.locator('.ribbon-tab', { hasText: /^Layout$/ }).click()
-    const groupButton = page.locator('.rb-big', { hasText: /^Group$/ })
-    await groupButton.click()
+    const groupButton = page.locator('.rb-big:not(.rb-group-fold)', { hasText: /^Group$/ })
+    await (await reveal(groupButton)).click()
     // four separate objects: something to group, nothing to ungroup
     const groupItem = page.locator('.layout-menu button', { hasText: /^Group$/ })
     const ungroupItem = page.locator('.layout-menu button', { hasText: /^Ungroup$/ })
@@ -198,7 +198,9 @@ test('grouped objects select and move as one, save as one Word group, and ungrou
 
     await boxes.nth(0).click()
     await page.locator('.ribbon-tab', { hasText: /^Layout$/ }).click()
-    await page.locator('.rb-big', { hasText: /^Group$/ }).click()
+    await (
+      await reveal(page.locator('.rb-big:not(.rb-group-fold)', { hasText: /^Group$/ }))
+    ).click()
     await expect(page.locator('.layout-menu button', { hasText: /^Group$/ })).toBeDisabled()
     await page.locator('.layout-menu button', { hasText: /^Ungroup$/ }).click()
     // nothing moves on the page
@@ -283,7 +285,9 @@ for (const [where, body] of Object.entries(ALIGNED)) {
       await boxes.nth(1).click({ modifiers: ['Shift'] })
       await expect(page.locator('.doc-multi-selected')).toHaveCount(1)
       await page.locator('.ribbon-tab', { hasText: /^Layout$/ }).click()
-      await page.locator('.rb-big', { hasText: /^Group$/ }).click()
+      await (
+        await reveal(page.locator('.rb-big:not(.rb-group-fold)', { hasText: /^Group$/ }))
+      ).click()
       await page.locator('.layout-menu button', { hasText: /^Group$/ }).click()
       // grouping does not move anything on the paper (the view may scroll to the selection)
       await expect

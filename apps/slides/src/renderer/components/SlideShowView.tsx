@@ -76,6 +76,7 @@ import {
   hiddenSlideAfter,
   rehearseAfterTransition,
   showAdvanceDelay,
+  showClickAction,
   showAnimations,
   showStepAfter,
   startRehearse,
@@ -910,8 +911,11 @@ export function SlideShowView({
       return
     }
     // "On Mouse Click" off: a click still plays this page's click animations, but does not turn the page
-    const stays = curIdx != null && timings?.[curIdx]?.advanceOnClick === false
-    if (stays && !ended && !player.pending) return
+    const on = curIdx == null ? undefined : timings?.[curIdx]?.advanceOnClick
+    if (showClickAction(on, ended) === 'steps') {
+      if (showMayMove(heldRef.current)) player.advance(true)
+      return
+    }
     next()
   }
 

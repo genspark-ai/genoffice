@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Dropdown } from '@genoffice/ui'
 import { useI18n } from './i18n/locale'
 import { useModalDialog } from './modal-dialog'
+import { PanelGlyph } from './panel-glyphs'
 
 /// The Name Manager dialog, minimal: list, add, edit (name / refers-to), and
 /// delete. Scope is chosen at creation and cannot be changed afterwards.
@@ -111,7 +112,7 @@ export function NameManagerDialog({
                         run({ kind: 'remove', name: row.name, scopeSheetId: row.scopeSheetId })
                       }}
                     >
-                      🗑
+                      <PanelGlyph name="delete" />
                     </button>
                   </td>
                 </tr>

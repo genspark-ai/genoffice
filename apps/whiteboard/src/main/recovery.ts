@@ -2,11 +2,23 @@ import { createHash } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { readFile, rm, stat } from 'node:fs/promises'
 import { join } from 'node:path'
-import { BOARD_EXTENSION, MAX_BOARD_BYTES, boardSchema, type Board } from '../shared/board'
+import {
+  BOARD_EXTENSION,
+  LEGACY_BOARD_EXTENSION,
+  MAX_BOARD_BYTES,
+  boardSchema,
+  type Board,
+} from '../shared/board'
 
-/** Where the unsaved state of the board at `filePath` is kept between saves. */
+/**
+ * Where the unsaved state of the board at `filePath` is kept between saves. The copy keeps
+ * the name it had before .board, so one left by an earlier version is still found.
+ */
 export const recoveryPathFor = (dir: string, filePath: string): string =>
-  join(dir, `${createHash('sha1').update(filePath).digest('hex').slice(0, 16)}.${BOARD_EXTENSION}`)
+  join(
+    dir,
+    `${createHash('sha1').update(filePath).digest('hex').slice(0, 16)}.${LEGACY_BOARD_EXTENSION}`,
+  )
 
 export function fileNameOf(title: string, fallback: string): string {
   const plain = Array.from(title.trim())

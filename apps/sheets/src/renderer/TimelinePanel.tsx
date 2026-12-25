@@ -5,6 +5,7 @@ import {
 } from '@genoffice/xlsx-gateway/domain/pivot-timeline'
 import { useI18n } from './i18n/locale'
 import { useModalDialog } from './modal-dialog'
+import { PanelGlyph } from './panel-glyphs'
 
 /// Timeline: a month-granularity date-range filter bound to one pivot date
 /// field. Like slicers it drives the pivot's hidden entries (applyPivotSlicer),
@@ -131,7 +132,7 @@ export function TimelinePanels({
                 aria-label={t('dlgTimelineRemove')}
                 onClick={() => onRemove(timeline.id)}
               >
-                ×
+                <PanelGlyph name="delete" />
               </button>
             </header>
             <div className="timeline-range">{label}</div>

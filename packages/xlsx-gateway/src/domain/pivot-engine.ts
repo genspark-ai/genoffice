@@ -96,7 +96,8 @@ function aggregate(subtotal: string, values: readonly SourceCell[]): number | nu
     case 'countNums':
       return numbers.length
     case 'sum':
-      return numbers.reduce((total, value) => total + value, 0)
+      // No numbers is a blank cell, not the number zero, as in pivot-layout's bake.
+      return numbers.length === 0 ? null : numbers.reduce((total, value) => total + value, 0)
     case 'average':
       return numbers.length === 0 ? null : numbers.reduce((t, v) => t + v, 0) / numbers.length
     case 'max':

@@ -479,7 +479,7 @@ describe('whiteboard crash recovery', () => {
     update(wc, edited({ ...board, title: 'Ideas' }), 1)
     await backUpWhiteboards()
     const [draft] = await readdir(docs)
-    expect(draft).toMatch(/^Ideas-\d{8}-\d{6}\.whiteboard$/)
+    expect(draft).toMatch(/^Ideas-\d{8}-\d{6}\.board$/)
     // later copies go to the same draft
     update(wc, edited({ ...board, title: 'Ideas' }, 2), 2)
     await backUpWhiteboards()

@@ -106,14 +106,94 @@ it('keeps w16du:dateUtc on an untouched tracked paragraph and on a regenerated o
   const out2 = await applyOps(
     dir,
     input,
-    [{ op: 'findReplace', find: 'Inserted sentence', replace: 'INSERTED sentence' }],
+    [
+      { op: 'findReplace', find: 'Inserted sentence', replace: 'INSERTED sentence' },
+      // a text edit alone keeps the source bytes; the formatting forces the rebuild
+      { op: 'setFont', target: { blockIndexes: [2] }, bold: true },
+    ],
     'fr-inside',
   )
   const after2 = await documentXml(out2)
   expect(after2).toContain('INSERTED sentence')
+  expect(paragraphWith(after2, 'INSERTED sentence')).toContain('<w:b/>')
   const ins = /<w:ins\b[^>]*>/.exec(after2)?.[0] ?? ''
   expect(ins).toContain('w:id="501"')
   expect(ins).toContain('w:author="Author A"')
   expect(ins).toContain('w:date="2026-01-01T10:00:00Z"')
   expect(ins).toContain('w16du:dateUtc="2026-01-01T10:00:00Z"')
+})
+
+// genoffice#3311: a text edit rebuilt the whole paragraph around the match
+const REF =
+  '<w:r><w:rPr><w:rStyle w:val="CommentReference"/></w:rPr><w:commentReference w:id="0"/></w:r>'
+const NBSP_OP = { op: 'findReplace', find: '\u00a0', replace: ' ', matchCase: true }
+const REV = 'w:author="Author" w:date="2026-01-01T00:00:00Z"'
+
+const MATCHED: Array<[string, string]> = [
+  [
+    'a styled comment reference',
+    '<w:p><w:commentRangeStart w:id="0"/><w:r><w:t xml:space="preserve">Alpha\u00a0beta</w:t></w:r>' +
+      `<w:commentRangeEnd w:id="0"/>${REF}</w:p>`,
+  ],
+  [
+    'comment anchors beside tracked changes',
+    '<w:p><w:r><w:t xml:space="preserve">Alpha\u00a0beta </w:t></w:r><w:commentRangeStart w:id="0"/>' +
+      `<w:del w:id="5" ${REV}><w:r><w:delText>old</w:delText></w:r></w:del>` +
+      `<w:ins w:id="6" ${REV}><w:r><w:t>new</w:t></w:r></w:ins><w:commentRangeEnd w:id="0"/>${REF}</w:p>`,
+  ],
+  [
+    'an id-less w:pPrChange',
+    '<w:p><w:pPr><w:jc w:val="both"/><w:pPrChange w:author="Author"><w:pPr/></w:pPrChange></w:pPr>' +
+      '<w:r><w:t xml:space="preserve">Alpha\u00a0beta</w:t></w:r></w:p>',
+  ],
+  [
+    'runs with an empty w:rPr',
+    '<w:p><w:r><w:rPr/><w:t xml:space="preserve">Alpha\u00a0beta</w:t></w:r>' +
+      '<w:r><w:rPr/><w:t>, gamma</w:t></w:r></w:p>',
+  ],
+  [
+    'paragraph and run attributes, proofing marks and several matches',
+    '<w:p w:rsidR="00AB12CD"><w:proofErr w:type="spellStart"/><w:r w:rsidRPr="00AB12CE">' +
+      '<w:t>Alpha\u00a0beta</w:t></w:r><w:proofErr w:type="spellEnd"/><w:r><w:tab/>' +
+      '<w:t xml:space="preserve"> &amp; gamma\u00a0delta</w:t></w:r></w:p>',
+  ],
+]
+
+it.each(MATCHED)('findReplace changes only the matched text beside %s', async (_, paragraph) => {
+  const dir = tempDir()
+  const input = join(dir, 'in.docx')
+  writeFileSync(input, await buildDocx({ bodyXml: paragraph }))
+  const after = await documentXml(await applyOps(dir, input, [NBSP_OP], 'nbsp'))
+  expect(after).toBe((await documentXml(input)).replaceAll('\u00a0', ' '))
+})
+
+it.each([
+  ['a😀', '😁b', '😀', 'a', '😁b'],
+  ['\u4e00\u{20bb7}', '\u{20b9f}\u4e8c', '\u{20bb7}', '\u4e00', '\u{20b9f}\u4e8c'],
+])('deleting a character keeps its neighbour in the next run whole: %s%s', async (...texts) => {
+  const [one, two, find, oneNow, twoNow] = texts
+  const runs = (x: string, y: string) =>
+    `<w:p><w:r><w:t xml:space="preserve">${x}</w:t></w:r>` +
+    `<w:r><w:t xml:space="preserve">${y}</w:t></w:r></w:p>`
+  const dir = tempDir()
+  const input = join(dir, 'in.docx')
+  writeFileSync(input, await buildDocx({ bodyXml: runs(one, two) }))
+  const op = { op: 'findReplace', find, replace: '', matchCase: true }
+  const after = await documentXml(await applyOps(dir, input, [op], 'delete'))
+  expect(after).toBe((await documentXml(input)).replace(runs(one, two), runs(oneNow, twoNow)))
+})
+
+it('keeps the comment reference style and a w:pPrChange in a regenerated paragraph', async () => {
+  const dir = tempDir()
+  const input = join(dir, 'in.docx')
+  const change = '<w:pPrChange w:author="Author"><w:pPr/></w:pPrChange>'
+  const body =
+    `<w:p><w:pPr><w:jc w:val="both"/>${change}</w:pPr><w:commentRangeStart w:id="0"/>` +
+    `<w:r><w:t>Alpha beta</w:t></w:r><w:commentRangeEnd w:id="0"/>${REF}</w:p>`
+  writeFileSync(input, await buildDocx({ bodyXml: body }))
+  const bold = { op: 'setFont', target: { blockIndexes: [0] }, bold: true }
+  const after = await documentXml(await applyOps(dir, input, [bold], 'bold'))
+  expect(after).toContain('<w:b/>')
+  expect(after).toContain(REF)
+  expect(after).toMatch(/<w:pPrChange [^>]*w:author="Author">/)
 })

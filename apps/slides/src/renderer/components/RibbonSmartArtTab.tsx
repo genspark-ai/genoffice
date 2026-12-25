@@ -19,7 +19,7 @@ import {
   type SmartArtPick,
 } from '../smartart-design'
 import { SmartArtChoicePreview, SmartArtPreview } from './gallery-previews'
-import { IconConvertSmartArt, IconIndentDec, IconIndentInc, IconPalette } from './icons'
+import { Og, Sg, GLYPH_ROW } from './ribbon-glyphs'
 import {
   BIG,
   Group,
@@ -33,61 +33,6 @@ const COLOR_GROUPS = ['primary', 'colorful', 1, 2, 3, 4, 5, 6] as const
 
 /** how many layouts the strip shows before the rest of the gallery */
 const STRIP = 3
-
-function Glyph({ size, children }: { size: number; children: ReactNode }) {
-  return (
-    <svg
-      width={size}
-      height={size}
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={1.5}
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-    >
-      {children}
-    </svg>
-  )
-}
-const ICON = {
-  addShape: (
-    <>
-      <rect x="3.5" y="6.5" width="11" height="8" rx="1.5" />
-      <path d="M 18 13 v 7 M 14.5 16.5 h 7" />
-    </>
-  ),
-  addBullet: (
-    <>
-      <circle cx="5" cy="8" r="1.2" />
-      <path d="M 9 8 h 11 M 9 15 h 7 M 3.5 15 h 3 M 5 13.5 v 3" />
-    </>
-  ),
-  textPane: (
-    <>
-      <rect x="3.5" y="4.5" width="17" height="15" rx="1.5" />
-      <path d="M 9.5 4.5 v 15 M 5.5 8.5 h 2 M 5.5 12 h 2 M 5.5 15.5 h 2" />
-    </>
-  ),
-  rightToLeft: <path d="M 20 8 H 5 M 9 4 L 5 8 l 4 4 M 20 16 h -9" />,
-  moveBefore: <path d="M 12 19 V 5 M 6.5 10.5 L 12 5 l 5.5 5.5" />,
-  moveAfter: <path d="M 12 5 v 14 M 6.5 13.5 L 12 19 l 5.5 -5.5" />,
-  branch: (
-    <>
-      <rect x="8.5" y="3.5" width="7" height="5" rx="1" />
-      <rect x="3.5" y="15.5" width="7" height="5" rx="1" />
-      <rect x="13.5" y="15.5" width="7" height="5" rx="1" />
-      <path d="M 12 8.5 v 3.5 M 7 15.5 v -3.5 h 10 v 3.5" />
-    </>
-  ),
-  reset: (
-    <>
-      <path d="M 5 12 a 7 7 0 1 0 2.2 -5.1" />
-      <path d="M 4.5 4.5 v 3.5 h 3.5" />
-    </>
-  ),
-}
 
 interface Props {
   node: DiagramNode
@@ -274,7 +219,7 @@ export function RibbonSmartArtTab({
       <Group label={t('ribbonGroupSmartArtCreate')} groupId="smartCreate">
         {drop(
           'saAddShape',
-          <Glyph size={BIG}>{ICON.addShape}</Glyph>,
+          <Og name="smartArtAddShape" size={BIG} />,
           t('ribbonSmartArtAddShape'),
           <div className="rb-menu">
             {ADD_SHAPE.map(([payload, action, key]) => (
@@ -293,13 +238,13 @@ export function RibbonSmartArtTab({
         <div className="rb-col">
           {small(
             'smartart-add-bullet',
-            <Glyph size={18}>{ICON.addBullet}</Glyph>,
+            <Og name="smartArtAddBullet" size={GLYPH_ROW} />,
             t('ribbonSmartArtAddBullet'),
             can('addBullet'),
           )}
           {small(
             'smartart-text-pane',
-            <Glyph size={18}>{ICON.textPane}</Glyph>,
+            <Og name="smartArtTextPane" size={GLYPH_ROW} />,
             t('ribbonSmartArtTextPane'),
             true,
             paneOpen,
@@ -308,19 +253,19 @@ export function RibbonSmartArtTab({
         <div className="rb-col">
           {small(
             'smartart-promote',
-            <IconIndentDec size={18} />,
+            <Og name="indentDec" size={GLYPH_ROW} />,
             t('ribbonIndentDec'),
             can('promote'),
           )}
           {small(
             'smartart-demote',
-            <IconIndentInc size={18} />,
+            <Og name="indentInc" size={GLYPH_ROW} />,
             t('ribbonIndentInc'),
             can('demote'),
           )}
           {small(
             'smartart-right-to-left',
-            <Glyph size={18}>{ICON.rightToLeft}</Glyph>,
+            <Og name="smartArtRightToLeft" size={GLYPH_ROW} />,
             t('ribbonSmartArtRightToLeft'),
             true,
             !!node.smartArt.rtl,
@@ -329,13 +274,13 @@ export function RibbonSmartArtTab({
         <div className="rb-col">
           {small(
             'smartart-move-before',
-            <Glyph size={18}>{ICON.moveBefore}</Glyph>,
+            <Og name="smartArtMoveBefore" size={GLYPH_ROW} />,
             t('ribbonSmartArtMoveBefore'),
             can('moveBefore'),
           )}
           {small(
             'smartart-move-after',
-            <Glyph size={18}>{ICON.moveAfter}</Glyph>,
+            <Og name="smartArtMoveAfter" size={GLYPH_ROW} />,
             t('ribbonSmartArtMoveAfter'),
             can('moveAfter'),
           )}
@@ -353,7 +298,7 @@ export function RibbonSmartArtTab({
               // command-exempt: opens this control's own menu
               onClick={() => setInsertDrop((v) => (v === 'saBranch' ? null : 'saBranch'))}
             >
-              <Glyph size={18}>{ICON.branch}</Glyph>
+              <Og name="smartArtLayout" size={GLYPH_ROW} />
               <span>{t('ribbonSmartArtBranchLayout')}</span>
               <RbCaret />
             </button>
@@ -408,7 +353,7 @@ export function RibbonSmartArtTab({
       <Group label={t('ribbonGroupSmartArtStyles')}>
         {drop(
           'saColors',
-          <IconPalette size={BIG} />,
+          <Sg name="changeColors" size={BIG} />,
           t('ribbonChangeColors'),
           <div className="rb-menu rb-sa-colors">
             {COLOR_GROUPS.map((group) => (
@@ -510,13 +455,13 @@ export function RibbonSmartArtTab({
           onClick={() => run('smartart-reset')}
         >
           <span className="rb-big-icon">
-            <Glyph size={BIG}>{ICON.reset}</Glyph>
+            <Og name="smartArtReset" size={BIG} />
           </span>
           <span>{t('ribbonSmartArtResetGraphic')}</span>
         </button>
         {drop(
           'saConvert',
-          <IconConvertSmartArt size={BIG} />,
+          <Sg name="smartArtToText" size={BIG} />,
           t('ribbonSmartArtConvert'),
           <div className="rb-menu">
             <button data-smartart-convert="text" onClick={() => run('smartart-convert', 'text')}>

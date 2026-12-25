@@ -128,7 +128,7 @@ const MAC_KEY_NAMES: Record<string, string> = {
 }
 
 const HAS_MAC_SYMBOL = /[⌘⌃⌥⇧⌫⌦⏎↩␣]/
-const CHORD = /([⌘⌃⌥⇧]+)(F\d{1,2}|[A-Za-z0-9±=`'\\,./;[\]\-←↑→↓⌫⌦⏎↩␣]|\+)?/g
+const CHORD = /([⌘⌃⌥⇧]+)(F\d{1,2}|[A-Za-z0-9±=%`'\\,./;[\]\-←↑→↓⌫⌦⏎↩␣]|\+)?/g
 
 function chordToWin(mods: string, key: string | undefined): string {
   const parts: string[] = []

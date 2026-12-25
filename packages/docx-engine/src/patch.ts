@@ -15,6 +15,7 @@ import {
 import { REDACT_EL, REDACT_NS, REDACT_PREFIX } from '@genoffice/agent-core/redact-range'
 import {
   applyImageWrap,
+  setAnchorWrapDistances,
   generateParagraphXml,
   inlineRunsXml,
   mergePPrFormat,
@@ -412,6 +413,21 @@ export const nextFreeRelId = (relsXml: string): string => {
 }
 
 export type ParsedDocFull = ParsedDoc & { extras: ParseExtras }
+
+/** run properties of the comment reference marks, by comment id: the model does not hold them */
+function commentReferenceRPr(documentXml: string): Map<string, string> {
+  const marks =
+    /(<w:rPr>(?:(?!<\/?w:rPr>)[\s\S])*<\/w:rPr>)\s*<w:commentReference\s[^>]*?w:id="([^"]*)"/g
+  return new Map([...documentXml.matchAll(marks)].map((m) => [m[2]!, m[1]!]))
+}
+
+function restoreCommentReferenceStyles(xml: string, rPrById: ReadonlyMap<string, string>): string {
+  if (rPrById.size === 0) return xml
+  return xml.replace(
+    /<w:r>(<w:commentReference w:id="([^"]*)"\/>)/g,
+    (_, mark: string, id: string) => `<w:r>${rPrById.get(id) ?? ''}${mark}`,
+  )
+}
 
 /** the original body block a save block came from, when it has one */
 function saveBlockDocxIndex(fb: SaveBlock): number | undefined {
@@ -1185,6 +1201,8 @@ export async function saveDocx(
     ),
   }
 
+  const commentRefRPr = commentReferenceRPr(documentXml)
+
   const newMedia: Array<{ path: string; base64: string }> = []
   const usedExtensions = new Set<string>()
   // identical bytes embed ONE media part (repeated logos / per-page backgrounds)
@@ -1294,9 +1312,9 @@ export async function saveDocx(
       image.posOffsetEmu === undefined && image.posH && image.posV
         ? { h: image.posH, v: image.posV }
         : undefined
-    return image.wrap
-      ? applyImageWrap(xml, image.wrap, image.posOffsetEmu, marginAlign, image.zOrder)
-      : xml
+    if (!image.wrap) return xml
+    const anchored = applyImageWrap(xml, image.wrap, image.posOffsetEmu, marginAlign, image.zOrder)
+    return image.wrapDistEmu ? setAnchorWrapDistances(anchored, image.wrapDistEmu) : anchored
   }
   /** Pictures the editor inserted into existing paragraphs (table cells) carry
    *  a placeholder token for r:embed and the docPr id; land their bytes and
@@ -2338,7 +2356,7 @@ export async function saveDocx(
       if (unwrapSlicesByIndex.size > 0) xml = stripUnwrappedShell(xml, fb.docxIndex)
     } else if (fb.kind === 'generated') {
       if (fb.docxIndex !== undefined) fbDocxIndex = fb.docxIndex
-      xml = generateParagraphXml(fb.block, genCtx)
+      xml = restoreCommentReferenceStyles(generateParagraphXml(fb.block, genCtx), commentRefRPr)
       const span = fb.docxIndex !== undefined ? permSpan.get(fb.docxIndex) : undefined
       const sourceEl = span ? elements[fb.docxIndex!] : undefined
       if (span && sourceEl?.name === 'w:p') {

@@ -22,9 +22,11 @@ import type {
   TabStop,
   TableCell,
   TableModel,
+  AnchorWrapDistances,
 } from './types'
 import { CHAPTER_SEPARATORS, COMBINE_BRACKETS } from './types'
 import { escapeXmlAttr, escapeXmlText } from './xml-utils'
+import { anchorWrapOf } from './anchor-wrap'
 import {
   injectIntoParagraph,
   paragraphPermMarkers,
@@ -79,6 +81,9 @@ export interface ImagePatch {
   posOffsetY?: number
   /** posOffsetX counts from the text area's left edge though the anchor names a side-margin strip */
   posXFromMargin?: boolean
+  /** relativeFrom of an axis placed by an offset; undefined keeps */
+  relH?: 'page' | 'margin' | 'column'
+  relV?: 'page' | 'margin' | 'paragraph'
   /** rotation in degrees clockwise; 0 removes the rot attribute; undefined keeps */
   rotDeg?: number
   /** mirror flips; false removes the attribute; undefined keeps */
@@ -224,11 +229,109 @@ export function patchImageParagraphXml(xml: string, patch: ImagePatch): string {
       /(<wp:positionH\b[^>]*\brelativeFrom=")(?:leftMargin|rightMargin)(")/,
       '$1margin$2',
     )
+  const setFrame = (axis: 'H' | 'V', frame: string | undefined): void => {
+    if (!frame) return
+    out = out.replace(
+      new RegExp(
+        `(<wp:position${axis}\\b[^>]*\\brelativeFrom\\s*=\\s*)(?:"[^"]*"|'[^']*')([^>]*>\\s*<wp:posOffset>)`,
+      ),
+      `$1"${frame}"$2`,
+    )
+  }
+  setFrame('H', patch.relH)
+  setFrame('V', patch.relV)
   return out
 }
 
 const WRAP_ELEMENT_RE =
   /<wp:wrapNone\s*\/>|<wp:wrapSquare[^>]*\/>|<wp:wrapTight[^>]*\/>|<wp:wrapThrough[^>]*\/>|<wp:wrapTopAndBottom\s*\/>|<wp:wrapSquare[\s\S]*?<\/wp:wrapSquare>|<wp:wrapTight[\s\S]*?<\/wp:wrapTight>|<wp:wrapThrough[\s\S]*?<\/wp:wrapThrough>|<wp:wrapTopAndBottom[\s\S]*?<\/wp:wrapTopAndBottom>/g
+
+/** the outline Word gives a rectangular picture, in 21600ths of its extent */
+const RECT_WRAP_POLYGON =
+  '<wp:wrapPolygon edited="0"><wp:start x="0" y="0"/><wp:lineTo x="0" y="21600"/>' +
+  '<wp:lineTo x="21600" y="21600"/><wp:lineTo x="21600" y="0"/><wp:lineTo x="0" y="0"/></wp:wrapPolygon>'
+
+/** Word rejects tight / through without a wp:wrapPolygon: the drawing's own of that kind is kept, else its rectangle. */
+function wrapElementOf(wrap: ImageWrap, existing: string | undefined): string {
+  if (wrap === 'front' || wrap === 'behind') return '<wp:wrapNone/>'
+  if (wrap === 'topBottom') return '<wp:wrapTopAndBottom/>'
+  const outlined = wrap.startsWith('tight-')
+    ? 'wp:wrapTight'
+    : wrap.startsWith('through-')
+      ? 'wp:wrapThrough'
+      : null
+  if (!outlined) return '<wp:wrapSquare wrapText="bothSides"/>'
+  // tight and through share one outline
+  if (
+    existing &&
+    /^<wp:wrap(?:Tight|Through)\b/.test(existing) &&
+    existing.includes('<wp:wrapPolygon')
+  )
+    return existing
+      .replace(/^<wp:wrap(?:Tight|Through)\b/, `<${outlined}`)
+      .replace(/<\/wp:wrap(?:Tight|Through)>$/, `</${outlined}>`)
+  return `<${outlined} wrapText="bothSides">${RECT_WRAP_POLYGON}</${outlined}>`
+}
+
+export function anchorFramesOf(xml: string): { h?: string; v?: string } {
+  const frame = (axis: 'H' | 'V') =>
+    new RegExp(`<wp:position${axis}\\b[^>]*\\brelativeFrom\\s*=\\s*["']([^"']+)["']`).exec(xml)?.[1]
+  return /<wp:anchor[\s>]/.test(xml) ? { h: frame('H'), v: frame('V') } : {}
+}
+
+const SIDE_WRAP_TAG = /<wp:wrap(?:Square|Tight|Through)\b[^>]*>/
+
+const wrapSideOf = (wrap: ImageWrap | undefined): 'left' | 'right' | undefined =>
+  /-(left|right)$/.exec(wrap ?? '')?.[1] as 'left' | 'right' | undefined
+
+const alignedTo = (xml: string, side: 'left' | 'right'): string =>
+  xml.replace(/<wp:positionH\b[^>]*>[\s\S]*?<\/wp:positionH>/, (el) =>
+    el.replace(/<wp:align>(?:left|right)</, `<wp:align>${side}<`),
+  )
+
+/**
+ * A square / tight / through anchor made to read on the side of `wrap`: on a
+ * `flip` one aligned left or right moves across; otherwise it stays where it
+ * is and the wrap names the side its text is on (wrapText).
+ */
+function withWrapSide(xml: string, wrap: ImageWrap, flip: boolean, block = false): string {
+  const side = wrapSideOf(wrap)
+  if (!side || anchorWrapOf(xml, block) === wrap) return xml
+  let out = flip ? alignedTo(xml, side) : xml
+  if (anchorWrapOf(out, block) === wrap) return out
+  const wrapText = side === 'right' ? 'left' : 'right'
+  out = out.replace(SIDE_WRAP_TAG, (tag) =>
+    /\bwrapText\s*=/.test(tag)
+      ? tag.replace(/\bwrapText\s*=\s*(?:"[^"]*"|'[^']*')/, `wrapText="${wrapText}"`)
+      : tag.replace(/^<wp:wrap(Square|Tight|Through)/, `<wp:wrap$1 wrapText="${wrapText}"`),
+  )
+  // a right alignment reads as the right side whatever the wrap says
+  return anchorWrapOf(out, block) === wrap ? out : alignedTo(out, side)
+}
+
+/** Distance from text of the first wp:anchor; a side left out or already at its value keeps its bytes. */
+export function setAnchorWrapDistances(xml: string, dist: AnchorWrapDistances): string {
+  const sides: Array<[string, number | null | undefined]> = [
+    ['distT', dist.topEmu],
+    ['distB', dist.bottomEmu],
+    ['distL', dist.leftEmu],
+    ['distR', dist.rightEmu],
+  ]
+  return xml.replace(/<wp:anchor\b[^>]*>/, (tag) => {
+    let out = tag
+    for (const [name, value] of sides) {
+      if (value == null || !Number.isFinite(value)) continue
+      const emu = Math.max(0, Math.round(value))
+      const attr = new RegExp(`\\b${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)')`)
+      const now = attr.exec(out)
+      if (now && Number(now[1] ?? now[2]) === emu) continue
+      out = now
+        ? out.replace(attr, `${name}="${emu}"`)
+        : out.replace(/^<wp:anchor/, `<wp:anchor ${name}="${emu}"`)
+    }
+    return out
+  })
+}
 
 /**
  * Re-encode ONLY the stacking rank of an existing wp:anchor as Word's
@@ -280,13 +383,6 @@ export function applyImageWrap(
   }
 
   const behind = wrap === 'behind' ? '1' : '0'
-  const isSide =
-    wrap === 'square-left' ||
-    wrap === 'square-right' ||
-    wrap === 'tight-left' ||
-    wrap === 'tight-right' ||
-    wrap === 'through-left' ||
-    wrap === 'through-right'
   let position: string
   if (posOffset !== undefined) {
     const relH = posOffset.relH ?? posOffset.relativeTo ?? 'column'
@@ -307,31 +403,31 @@ export function applyImageWrap(
       `<wp:positionH relativeFrom="column"><wp:align>${hAlign}</wp:align></wp:positionH>` +
       '<wp:positionV relativeFrom="paragraph"><wp:posOffset>0</wp:posOffset></wp:positionV>'
   }
-  const keepKind = wrap.startsWith('tight-')
-    ? 'wp:wrapTight'
-    : wrap.startsWith('through-')
-      ? 'wp:wrapThrough'
-      : null
-  const wrapElement =
-    keepKind && existingWrap?.startsWith(`<${keepKind}`)
-      ? existingWrap
-      : isSide
-        ? '<wp:wrapSquare wrapText="bothSides"/>'
-        : wrap === 'topBottom'
-          ? '<wp:wrapTopAndBottom/>'
-          : '<wp:wrapNone/>'
+  // the picture is placed afresh, so a kept outline must not go on naming a side
+  const wrapElement = wrapElementOf(wrap, existingWrap).replace(
+    /^(<wp:wrap\w+\b[^>]*?\bwrapText\s*=\s*)(?:"[^"]*"|'[^']*')/,
+    '$1"bothSides"',
+  )
   const anchorOpen =
     `<wp:anchor distT="0" distB="0" distL="114300" distR="114300" simplePos="0"` +
     ` relativeHeight="${251658240 + (zOrder ?? 0)}" behindDoc="${behind}" locked="0" layoutInCell="1" allowOverlap="1">`
   if (hasAnchor) {
-    out = out.replace(/<wp:anchor[^>]*>/, anchorOpen)
+    // what the anchor says beyond its wrap and place is the file's to keep
+    out = out.replace(/<wp:anchor[^>]*>/, (was) =>
+      anchorOpen.replace(
+        /\b(distT|distB|distL|distR|locked|layoutInCell|allowOverlap)="[^"]*"/g,
+        (attr, name: string) => new RegExp(`\\b${name}\\s*=\\s*"[^"]*"`).exec(was)?.[0] ?? attr,
+      ),
+    )
   } else {
     out = out.replace(/<wp:inline[^>]*>/, anchorOpen).replace(/<\/wp:inline>/, '</wp:anchor>')
   }
   out = out.replace(/(<wp:anchor[^>]*>)/, `$1${position}`)
   // wrap element sits between extent/effectExtent and docPr in CT_Anchor order
-  if (/<wp:docPr/.test(out)) return out.replace(/<wp:docPr/, `${wrapElement}<wp:docPr`)
-  return out.replace(/<a:graphic[\s>]/, (m) => `${wrapElement}${m}`)
+  out = /<wp:docPr/.test(out)
+    ? out.replace(/<wp:docPr/, `${wrapElement}<wp:docPr`)
+    : out.replace(/<a:graphic[\s>]/, (m) => `${wrapElement}${m}`)
+  return withWrapSide(out, wrap, false)
 }
 
 /** The box drawings (wps shapes/textboxes) in a paragraph, in document order — same walk patchShapeStyles uses. */
@@ -477,24 +573,19 @@ export function applyShapeWrapAt(
   } else if (!hasAnchor) {
     next = applyImageWrap(drawing, wrap, undefined, undefined, zOrder)
   } else {
-    next = swapAnchorWrap(drawing, wrap, zOrder)
+    next = swapWrapElement(drawing, wrap, zOrder)
   }
   return paragraphXml.slice(0, seg.start) + next + paragraphXml.slice(seg.end)
 }
 
-/**
- * Switch the wrap mode of an existing wp:anchor drawing in place: only the
- * wrap element, behindDoc and (when given) relativeHeight change, so the
- * positionH/V bytes keep the object where it was.
- */
-export function swapAnchorWrap(drawingXml: string, wrap: ImageWrap, zOrder?: number): string {
+/** only the wrap element, behindDoc and (when given) relativeHeight of an existing wp:anchor change */
+function swapWrapElement(drawingXml: string, wrap: ImageWrap, zOrder?: number): string {
   const behind = wrap === 'behind' ? '1' : '0'
-  const wrapElement =
-    wrap === 'front' || wrap === 'behind'
-      ? '<wp:wrapNone/>'
-      : wrap === 'topBottom'
-        ? '<wp:wrapTopAndBottom/>'
-        : '<wp:wrapSquare wrapText="bothSides"/>'
+  const existing = drawingXml.match(WRAP_ELEMENT_RE)?.[0]
+  const fresh = wrapElementOf(wrap, existing)
+  const nameOf = (element: string) => /^<wp:(\w+)/.exec(element)?.[1]
+  // an element already of the kind keeps what else it says (wrapText, its own distances)
+  const wrapElement = existing && nameOf(existing) === nameOf(fresh) ? existing : fresh
   let next = drawingXml
     .replace(WRAP_ELEMENT_RE, '')
     .replace(/<wp:anchor[^>]*>/, (tag) =>
@@ -506,6 +597,51 @@ export function swapAnchorWrap(drawingXml: string, wrap: ImageWrap, zOrder?: num
   return /<wp:docPr/.test(next)
     ? next.replace(/<wp:docPr/, `${wrapElement}<wp:docPr`)
     : next.replace(/<a:graphic[\s>]/, (m) => `${wrapElement}${m}`)
+}
+
+const POSITION_H = /<wp:positionH\b[^>]*>[\s\S]*?<\/wp:positionH>/
+const POSITION_V = /<wp:positionV\b[^>]*>[\s\S]*?<\/wp:positionV>/
+const RELATIVE_HEIGHT = /\brelativeHeight\s*=\s*"[^"]*"/
+
+/**
+ * Give a picture's wp:anchor another wrap so that it reads back (anchorWrapOf)
+ * as exactly that wrap, keeping its place, frames and distances. Two places
+ * read the same whatever wraps them: a picture block in a side-margin strip is
+ * restated from the margin where the reader put it (`block.xEmu`); a picture
+ * centred in its column takes the wrap's side, as every wrap change used to do.
+ */
+export function swapAnchorWrap(
+  xml: string,
+  wrap: ImageWrap,
+  zOrder?: number,
+  block?: { xEmu?: number | null },
+): string {
+  const reads = (out: string) => anchorWrapOf(out, !!block) === wrap
+  const was = anchorWrapOf(xml, !!block)
+  if (!was) return applyImageWrap(xml, wrap, undefined, undefined, zOrder)
+  const side = wrapSideOf(wrap)
+  const flip = !!side && !!wrapSideOf(was) && side !== wrapSideOf(was)
+  const swapped = swapWrapElement(xml, wrap, zOrder)
+  const kept = withWrapSide(swapped, wrap, flip, !!block)
+  if (reads(kept)) return kept
+  if (block?.xEmu != null && Number.isFinite(block.xEmu)) {
+    const restated = withWrapSide(
+      swapped.replace(
+        POSITION_H,
+        `<wp:positionH relativeFrom="margin"><wp:posOffset>${Math.round(block.xEmu)}</wp:posOffset></wp:positionH>`,
+      ),
+      wrap,
+      false,
+      true,
+    )
+    if (reads(restated)) return restated
+  }
+  const placeV = POSITION_V.exec(xml)?.[0]
+  const rank = zOrder === undefined ? RELATIVE_HEIGHT.exec(xml)?.[0] : undefined
+  let out = applyImageWrap(xml, wrap, undefined, undefined, zOrder)
+  if (placeV) out = out.replace(POSITION_V, () => placeV)
+  if (rank) out = out.replace(RELATIVE_HEIGHT, () => rank)
+  return out
 }
 
 // ---- protected field / formula token patching ----
@@ -859,6 +995,10 @@ function patchCellXml(
           ? `<w:p>${firstPPr}${keep}</w:p>`
           : `<w:p>${firstPPr}<w:r>${rPr}${cellRunContentXml(entry)}</w:r>${keep}</w:p>`
       }
+      if (aligned && entry.inPlace && !entry.format && entry.xml === undefined) {
+        const edited = entry.inPlace(originals[i]!)
+        if (edited !== null) return edited
+      }
       const template = originals[Math.min(i, originals.length - 1)] ?? ''
       const pPr = entry.format
         ? mergeCellParaFormat(pPrOf(template), entry.format, entry.original)
@@ -955,6 +1095,9 @@ export type CellParaPatch =
       /** paragraph format: only the pPr groups that differ from `original` are rebuilt (mergeCellParaFormat) */
       format?: ParaFormat
       original?: ParaFormat
+      /** the original paragraph with the edit's text written into its w:t elements, null when
+       *  the edit is more than text; tried before the paragraph is rebuilt from `runs` */
+      inPlace?: (paragraphXml: string) => string | null
     }
   | null
 
@@ -1940,6 +2083,8 @@ function formatPPrChildren(format: ParaFormat | undefined): PPrChild[] {
     out.push({ name: 'w:shd', xml: `<w:shd w:val="${val}" w:color="${color}" w:fill="${fill}"/>` })
   }
   if (format.bidi) out.push({ name: 'w:bidi', xml: '<w:bidi/>' })
+  // an explicit off only exists to override a right-to-left style
+  else if (format.bidi === false) out.push({ name: 'w:bidi', xml: '<w:bidi w:val="0"/>' })
   const spacing = paraSpacingXml(format)
   if (spacing) out.push({ name: 'w:spacing', xml: spacing })
   const indAttrs: string[] = []
@@ -2312,6 +2457,7 @@ function pprGroupUnchanged(
       return raw !== undefined && rawBool(raw) === v
     }
     case 'w:bidi':
+      if (raw === undefined && f.bidi === false) return false
       return rawBool(raw) === !!f.bidi
     case 'w:jc': {
       const val = rawAttr(raw, 'w:val')
@@ -2746,9 +2892,16 @@ function revisionPPrChangeXml(changeJson: string): string | null {
     unknown
   >
   // a property the snapshot holds as null was not set: writing it would record an explicit off
-  const oldFormat = Object.fromEntries(
+  const { bidi, bidiOff, ...kept } = Object.fromEntries(
     Object.entries(snapshot).filter(([, value]) => value !== null),
-  ) as ParaFormat
+  )
+  // the editor's record holds the node's bidi, whose false is its default, and says an own
+  // off as bidiOff; a record read from a file has no bidiOff and holds false only for an own off
+  const ownOff = 'bidiOff' in snapshot ? bidiOff === true : bidi === false
+  const oldFormat = {
+    ...kept,
+    ...(bidi === true ? { bidi: true } : ownOff ? { bidi: false } : {}),
+  } as ParaFormat
   const children: PPrChild[] = []
   if (old.styleId) {
     children.push({
@@ -3540,6 +3693,9 @@ function tableModelXml(
       'w:jc',
       model.align === 'left' ? null : `<w:jc w:val="${model.align}"/>`,
     )
+  }
+  if (model.bidiVisual !== undefined) {
+    tblPr = setTblPrChild(tblPr, 'w:bidiVisual', model.bidiVisual ? '<w:bidiVisual/>' : null)
   }
   if (model.caption !== undefined) {
     tblPr = setTblPrChild(
@@ -5690,6 +5846,10 @@ export function buildAnchoredTextboxParagraphXml(opts: AnchoredTextboxOptions): 
   return `<w:p>${holderPPr}<w:r>${alternateContent}</w:r></w:p>`
 }
 
+/** Outline width a new gallery shape states (1pt, the line style its a:lnRef names in
+ *  Office themes): unstated, the width would follow the document theme on reopen. */
+export const NEW_SHAPE_OUTLINE_EMU = 12700
+
 /**
  * Build a <w:p> fragment for a floating WPS shape (prstGeom) with optional
  * text content. Same anchor structure as buildTextboxParagraphXml.
@@ -5714,7 +5874,7 @@ export function buildShapeParagraphXml(opts: {
     `<a:xfrm><a:off x="0" y="0"/><a:ext cx="${widthEmu}" cy="${heightEmu}"/></a:xfrm>` +
     `<a:prstGeom prst="${opts.prst}"><a:avLst/></a:prstGeom>` +
     `<a:solidFill><a:srgbClr val="${fillHex}"/></a:solidFill>` +
-    `<a:ln><a:solidFill><a:srgbClr val="${borderHex}"/></a:solidFill></a:ln>` +
+    `<a:ln w="${NEW_SHAPE_OUTLINE_EMU}"><a:solidFill><a:srgbClr val="${borderHex}"/></a:solidFill></a:ln>` +
     `</wps:spPr>`
 
   // Word centers autoshape text both ways (a survey of 279 Word-authored documents
@@ -5902,7 +6062,9 @@ function eqLayoutFieldXml(run: Run, insideLink: boolean): string {
     `<w:r>${props}<w:instrText xml:space="preserve">${escapeXmlText(text)}</w:instrText></w:r>`
   const size = run.sizeHalfPoints ?? DEFAULT_SIZE_HALF_POINTS
   let body: string
-  if (layout.kind === 'enclose') {
+  if (layout.kind === 'single') {
+    body = code(` eq \\o(${layout.b},)`)
+  } else if (layout.kind === 'enclose') {
     const enclosure =
       layout.style === 'enlarge'
         ? rPr({

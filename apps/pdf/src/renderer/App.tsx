@@ -6,7 +6,7 @@ import type { CSSProperties, MouseEvent as ReactMouseEvent } from 'react'
 import { GlobalWorkerOptions } from 'pdfjs-dist/legacy/build/pdf.mjs'
 import type { PDFDocumentProxy } from 'pdfjs-dist'
 import workerUrl from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?url'
-import { AiPanel, GensparkMark } from './ai/AiPanel'
+import { AiPanel } from './ai/AiPanel'
 import { AiAskPopover, type AskAnchorRect } from './AiAskPopover'
 import {
   createSavedAnnotCountsLoader,
@@ -37,7 +37,6 @@ import type { LocalMarkup, PageGeom } from './annotations'
 import { groupLineSpans } from './text-line'
 import { DRAW_COLORS, DrawLayer, cssRgb } from './DrawLayer'
 import {
-  STROKE_WIDTHS,
   loadDrawColor,
   loadDrawWidth,
   saveDrawColor,
@@ -61,7 +60,7 @@ import type { NoteInput, NoteThreadItem, SavedNoteAnnot } from './note-threads'
 import { LivePreviewPatch } from './LivePreviewPatch'
 import type { PageRect } from './night-picture-regions'
 import { resolveNightMode, useUiThemeIsDark, writeNightModePref } from './night-mode-pref'
-import { drawingOutline, outlineHit, type SavedShapeAnnot } from './shape-hit'
+import { clickTargets, drawingOutline, outlineHit, type SavedShapeAnnot } from './shape-hit'
 import { FormLayer } from './FormLayer'
 import {
   FormDesignLayer,
@@ -74,32 +73,13 @@ import {
 import type { DesignField, FormDesignTool } from './FormDesignLayer'
 import { collectDetectInput, detectFormFields } from './form-detect'
 import { checkboxWidgetAt, markRectForBox, printedBoxAt } from './form-mark-target'
-
-type Arrange =
-  | 'left'
-  | 'right'
-  | 'top'
-  | 'bottom'
-  | 'centerH'
-  | 'centerV'
-  | 'distributeH'
-  | 'distributeV'
-  | 'sameWidth'
-  | 'sameHeight'
-  | 'sameSize'
+import type { Arrange, PdfRibbonHost, RibbonTab } from './ribbon/host'
+import { PdfRibbon } from './ribbon/PdfRibbon'
+import { PdfStatusBar } from './ribbon/StatusBar'
 
 const PASTE_OFFSET_PTS = 12
 /** Auto-detect stops here so a long scanned form cannot flood the document with fields */
 const DETECT_FIELD_CAP = 300
-
-const REDACT_PATTERN_LABELS: Record<RedactPattern, StringKey> = {
-  phone: 'redactPatternPhone',
-  email: 'redactPatternEmail',
-  'credit-card': 'redactPatternCreditCard',
-  ssn: 'redactPatternSsn',
-  date: 'redactPatternDate',
-  iban: 'redactPatternIban',
-}
 
 /** Field names still taken once pending widget removals are applied (a fully removed field frees its name) */
 function liveFieldNames(
@@ -197,7 +177,6 @@ import { StampDialog } from './StampDialog'
 import { buildStamps } from './stamps'
 import type { HeaderFooterConfig, WatermarkConfig } from './stamps'
 import { createSearchIndexCache, findPatternsInIndex, patternMarks, searchInIndex } from './search'
-import { REDACT_PATTERNS } from './redact-patterns'
 import type { RedactPattern } from './redact-patterns'
 import { drawPageOnce } from './render-turns'
 import type { PageEntry, SearchIndex, SearchMatch } from './search'
@@ -226,11 +205,9 @@ import {
   spliceCharColors,
 } from './color-runs'
 import type { CharStyle } from './color-runs'
-import { platformShortcuts } from '@genoffice/i18n'
 import {
   Dropdown,
   IconAiSpark,
-  RibbonEdgeScroll,
   aiPanelInitiallyOpen,
   rememberAiPanelOpen,
   useDismissablePopover,
@@ -239,7 +216,6 @@ import {
   isCommandKey,
 } from '@genoffice/ui'
 import { useI18n } from './i18n/locale'
-import type { StringKey } from './i18n/locale'
 import { useAutosave } from './useAutosave'
 import { useFontFamilies } from './useFontFamilies'
 import type {
@@ -261,6 +237,7 @@ import type {
   PdfSignatureInfo,
   StaticFormFillRecord,
   StampInput,
+  StampMoveFailure,
   TextEditFailure,
   TextEditInput,
   TextEditValidation,
@@ -288,13 +265,28 @@ import { loadPdfForView, StaleSourceError } from './open-document'
 import { useIdlePdfCleanup } from './use-idle-cleanup'
 import { PdfThumb, ThumbPendingOverlay } from './PdfThumb'
 import type { ThumbMenu } from './PdfThumb'
+import { SealDialog } from './SealDialog'
+import {
+  SAVED_STAMP_DRAWING_ID,
+  afterStampMoves,
+  isSavedStamp,
+  liftedStampAnnot,
+  liftedStamps,
+  movedRect,
+  movesWritten,
+  rgbaToPng,
+  savedStampDrawing,
+  savedStampKey,
+  stampMovesOf,
+} from './saved-stamp'
+import type { StampPicture } from './saved-stamp'
+import { cutColumns, isPagingSeal, isSeal, pagingStripBox, pagingStripByPage } from './seal'
+import type { PagingSeal } from './seal'
 import { SignDropOverlay, signPlaceK, imagePlaceK, staticFormFillPlaceK } from './SignDropOverlay'
 import {
   editFontCss,
   editFontLabel,
   measureTextWidth,
-  rgbToHex,
-  hexToRgb,
   hexTo255,
   rgb255ToHex,
   styleRunsToKeyRuns,
@@ -351,124 +343,14 @@ import type {
   SavedSnapshot,
   AnnotSelection,
 } from './edit-state'
-import {
-  IconThumbs,
-  IconHighlight,
-  IconUnderline,
-  IconSquiggly,
-  IconStrike,
-  IconEditText,
-  IconInk,
-  IconEraser,
-  IconRect,
-  IconEllipse,
-  IconArrow,
-  IconNote,
-  IconCaret,
-  IconPolygon,
-  IconSign,
-  IconCertSign,
-  IconSignatures,
-  IconProtect,
-  IconBates,
-  IconMeasure,
-  IconPreviousField,
-  IconNextField,
-  IconCompleteForm,
-  IconFormAiFill,
-  IconFormText,
-  IconFieldText,
-  IconFieldCheckbox,
-  IconFieldSignature,
-  IconFieldKeep,
-  IconFieldArrange,
-  IconFieldDetect,
-  IconFieldDate,
-  IconFieldRadio,
-  IconFieldChoice,
-  IconFieldPreview,
-  IconFormCheck,
-  IconFormCross,
-  IconConvertPdf,
-  IconInsertImage,
-  IconEditImage,
-  IconLink,
-  IconNight,
-  IconSpread,
-  IconSinglePage,
-  IconWatermark,
-  IconProps,
-  IconRotateL,
-  IconRotateR,
-  IconDeletePage,
-  IconExtract,
-  IconInsertPdf,
-  IconInsertBlank,
-  IconRotateAll,
-  IconReverse,
-  IconSplitPdf,
-  IconMergePdf,
-  IconMergePages,
-  IconReplacePages,
-  IconSplitPages,
-  IconCropPages,
-  IconPageSize,
-  IconFitWidth,
-  IconFitPage,
-  IconOutline,
-  IconComments,
-  IconEye,
-  IconDrawColor,
-  IconHand,
-  IconAiRegion,
-  IconLineWidth,
-  RbCaret,
-  IconSearch,
-  IconPrint,
-  IconUndo,
-  IconRedo,
-  IconSave,
-  IconLayerUp,
-  IconLayerDown,
-  IconTrash,
-  IconRotateCw,
-  IconRotateCcw,
-  IconSwapImage,
-  IconFlipH,
-  IconFlipV,
-  IconCrop,
-  IconCutout,
-  IconOpacity,
-  IconAiSummarize,
-  IconAiKeyPoints,
-} from './icons'
+import { IconCheck, IconClose } from '@genoffice/ui/chrome-icons'
+import { FluentIcon } from './ribbon/fluent-icon'
+import { DocsGlyph, PdfGlyph } from './ribbon/pdf-glyphs'
 
 GlobalWorkerOptions.workerSrc = workerUrl
 
 /** How close (display px) a click or the eraser must come to a drawn shape's stroke */
 const ERASE_REACH_PX = 8
-
-const DRAW_TOOLS = [
-  { tool: 'ink' as const, icon: IconInk, key: 'drawInk' as const },
-  { tool: 'eraser' as const, icon: IconEraser, key: 'drawEraser' as const },
-  { tool: 'measure' as const, icon: IconMeasure, key: 'drawMeasure' as const },
-  { tool: 'rect' as const, icon: IconRect, key: 'drawRect' as const },
-  { tool: 'ellipse' as const, icon: IconEllipse, key: 'drawEllipse' as const },
-  { tool: 'arrow' as const, icon: IconArrow, key: 'drawArrow' as const },
-  { tool: 'polygon' as const, icon: IconPolygon, key: 'drawPolygon' as const },
-  { tool: 'caret' as const, icon: IconCaret, key: 'drawCaret' as const },
-  { tool: 'note' as const, icon: IconNote, key: 'drawNote' as const },
-]
-
-// ── ribbon tabs (docs-style tab strip over a fixed 80px band) ──
-const RIBBON_TABS = [
-  { id: 'home', labelKey: 'ribbonTabHome' },
-  { id: 'annotate', labelKey: 'ribbonTabAnnotate' },
-  { id: 'edit', labelKey: 'ribbonTabEdit' },
-  { id: 'page', labelKey: 'ribbonTabPage' },
-  { id: 'view', labelKey: 'ribbonTabView' },
-] as const
-type RibbonTab = (typeof RIBBON_TABS)[number]['id'] | 'fillForm' | 'formDesign'
 
 /** The file before and after a change written to it at once: snapshots the main process keeps on disk */
 interface WrittenStep {
@@ -655,6 +537,9 @@ export default function App() {
   /** Saved note (Text) comments per original page index, loaded in the same pass */
   const [savedNotes, setSavedNotes] = useState<Map<number, SavedNoteAnnot[]>>(new Map())
   const [savedShapes, setSavedShapes] = useState<Map<number, SavedShapeAnnot[]>>(new Map())
+  /** Pictures of the file's stamps by savedStampKey; null = nothing to draw, so not movable */
+  const [stampPictures, setStampPictures] = useState<Map<string, StampPicture | null>>(new Map())
+  const stampPictureFetches = useRef(new Set<string>())
   /** Active comment thread: its margin card is expanded and linked to its pin */
   const [activeNote, setActiveNote] = useState<{ origIdx: number; rootKey: string } | null>(null)
   /** Settings → General user name; the default author of new note comments */
@@ -1072,6 +957,7 @@ export default function App() {
   const [dragFrom, setDragFrom] = useState<number | null>(null)
   const [dragOver, setDragOver] = useState<number | null>(null)
   const [signDlg, setSignDlg] = useState(false)
+  const [sealDlg, setSealDlg] = useState(false)
   /** Certificate (digital) signatures found in the file on disk, verified by the main process */
   const [digitalSignatures, setDigitalSignatures] = useState<PdfSignatureInfo[]>([])
   const [certSignDlg, setCertSignDlg] = useState(false)
@@ -1797,8 +1683,14 @@ export default function App() {
             const ni = remap.get(d.annot.pageIndex)
             if (ni === undefined) return []
             // The object number may be stale after the rewrite; the save path's
-            // subtype+rect fallback still finds the annotation
-            return [ni === d.annot.pageIndex ? d : { ...d, annot: { ...d.annot, pageIndex: ni } }]
+            // subtype+rect fallback still finds the annotation. A stamp this save moved
+            // is at its new rect now, and the fallback has to look for it there.
+            const annot = afterStampMoves(d.annot, saved.stampMoves)
+            return [
+              ni === annot.pageIndex && annot === d.annot
+                ? d
+                : { ...d, annot: { ...annot, pageIndex: ni } },
+            ]
           }),
         )
         setNoteEdits((prev) =>
@@ -3008,6 +2900,8 @@ export default function App() {
     setSavedMarkups(new Map())
     setSavedNotes(new Map())
     setSavedShapes(new Map())
+    setStampPictures(new Map())
+    stampPictureFetches.current = new Set()
     setActiveNote(null)
     setNoteDraft(null)
   }, [doc])
@@ -3400,11 +3294,15 @@ export default function App() {
   /** Saved shapes under a PDF-space point, topmost first, skipping ones pending deletion */
   const savedShapesAt = (origIdx: number, px: number, py: number): SavedShapeAnnot[] => {
     const pendingDeleted = new Set(annotDeletesRef.current.map((d) => d.annot.objNum))
-    return [...(savedShapes.get(origIdx) ?? [])]
+    const onPage = savedShapes.get(origIdx) ?? []
+    const lifted = liftedStamps(drawingsRef.current, origIdx, onPage)
+    return [...onPage]
       .reverse()
       .filter(
         (a) =>
-          !pendingDeleted.has(a.objNum) && outlineHit(a.outline, px, py, ERASE_REACH_PX / scale),
+          !pendingDeleted.has(a.objNum) &&
+          !lifted.has(a) &&
+          outlineHit(a.outline, px, py, ERASE_REACH_PX / scale),
       )
   }
 
@@ -3420,7 +3318,9 @@ export default function App() {
         ? [{ op: 'removeDrawing', id: d.id }]
         : []
     })
-    for (const annot of savedShapesAt(origIdx, px, py)) ops.push({ op: 'deleteSavedAnnot', annot })
+    for (const annot of savedShapesAt(origIdx, px, py)) {
+      if (!isSavedStamp(annot)) ops.push({ op: 'deleteSavedAnnot', annot })
+    }
     if (ops.length > 0) applyEditOps(ops, { coalesceKey: `erase:${eraseGestureRef.current}` })
   }
 
@@ -3448,9 +3348,8 @@ export default function App() {
       setSelected(selection)
     }
     const at = popupPos(e.clientX, e.clientY)
-    // Drawn shapes sit above the markups they cross, so they take the click first
-    const shape = readOnly ? undefined : savedShapesAt(origIdx, px, py)[0]
-    if (shape) return select({ kind: 'savedShape', annot: shape, ...at })
+    const shapes = clickTargets(readOnly ? [] : savedShapesAt(origIdx, px, py))
+    if (shapes.first) return select({ kind: 'savedShape', annot: shapes.first, ...at })
     const onPage = markups.filter((m) => m.pageIndex === origIdx)
     for (let i = onPage.length - 1; i >= 0; i--) {
       const m = onPage[i]!
@@ -3472,17 +3371,87 @@ export default function App() {
       }
       if (!readOnly) return select({ kind: 'savedMarkup', annot: a, ...at })
     }
+    if (shapes.last) select({ kind: 'savedShape', annot: shapes.last, ...at })
   }
 
   /** Shift a drawing by a PDF-space delta (drag-to-move on the page) */
   const moveDrawing = (id: string, dx: number, dy: number) => {
     setSelected(null)
+    if (id === SAVED_STAMP_DRAWING_ID) {
+      if (selectedStamp) liftSavedStamp(movedRect(selectedStamp.input.rect, dx, dy), false)
+      return
+    }
     applyEditOps([{ op: 'moveDrawing', id, dx, dy }])
   }
 
   /** Replace an image drawing's rect (corner-handle resize) */
   const resizeDrawing = (id: string, rect: [number, number, number, number]) => {
-    applyEditOps([{ op: 'setDrawingRect', id, rect }])
+    if (id === SAVED_STAMP_DRAWING_ID) liftSavedStamp(rect, true)
+    else applyEditOps([{ op: 'setDrawingRect', id, rect }])
+  }
+
+  /** The selected stamp of the file as a drawing, once its picture is known */
+  const selectedStamp = useMemo((): {
+    id: string
+    input: ReturnType<typeof savedStampDrawing>
+  } | null => {
+    if (selected?.kind !== 'savedShape' || !isSavedStamp(selected.annot)) return null
+    const picture = stampPictures.get(savedStampKey(selected.annot))
+    return picture
+      ? { id: SAVED_STAMP_DRAWING_ID, input: savedStampDrawing(selected.annot, picture) }
+      : null
+  }, [selected, stampPictures])
+
+  useEffect(() => {
+    if (selected?.kind !== 'savedShape' || !isSavedStamp(selected.annot) || !filePath) return
+    const annot = selected.annot
+    const key = savedStampKey(annot)
+    if (stampPictureFetches.current.has(key)) return
+    stampPictureFetches.current.add(key)
+    const fetches = stampPictureFetches.current
+    // the picture is drawn for the page as it is turned now; DrawLayer turns it from there
+    const rot = pageGeom(annot.pageIndex).rot
+    const dpr = Math.min(window.devicePixelRatio || 1, 2)
+    const side = Math.max(
+      Math.abs(annot.rect[2] - annot.rect[0]),
+      Math.abs(annot.rect[3] - annot.rect[1]),
+    )
+    void window.pdfApi
+      .savedStampPicture({
+        path: filePath,
+        annot: {
+          pageIndex: annot.pageIndex,
+          objNum: annot.objNum,
+          subtype: 'stamp',
+          rect: annot.rect,
+        },
+        pxSize: Math.max(256, Math.ceil(side * scale * dpr)),
+        rotate: ((Math.round(rotDelta(annot.pageIndex) / 90) % 4) + 4) % 4,
+      })
+      .then((picture) => (picture ? rgbaToPng(picture) : null))
+      .catch(() => null)
+      .then((image) => {
+        // a reload in between started a new set: this picture is of the old file
+        if (stampPictureFetches.current !== fetches) return
+        setStampPictures((prev) => new Map(prev).set(key, image ? { image, rot } : null))
+      })
+    // keyed on the selection: a zoom change keeps the picture already had
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selected, filePath])
+
+  /** The selected stamp of the file becomes a pending edit at its new place */
+  const liftSavedStamp = (rect: [number, number, number, number], keepSelected: boolean) => {
+    if (selected?.kind !== 'savedShape' || !selectedStamp) return
+    const id = newId()
+    const { x, y } = selected
+    applyEditOps([
+      {
+        op: 'addDrawing',
+        id,
+        drawing: { ...selectedStamp.input, rect },
+      },
+    ])
+    setSelected(keepSelected ? { kind: 'drawing', id, x, y } : null)
   }
 
   // ── Text editing (content-stream replacement, applied by the main process at save) ──
@@ -5115,6 +5084,11 @@ export default function App() {
     showNotice(`${t('imageEditSkipped', { pages })}${skipDetail(skipped)}`)
   }
 
+  const noticeSkippedStampMoves = (skipped: StampMoveFailure[]) => {
+    const pages = [...new Set(skipped.map((s) => s.pageIndex + 1))].sort((a, b) => a - b).join(', ')
+    showNotice(`${t('stampMoveSkipped', { pages })}${skipDetail(skipped)}`)
+  }
+
   const noticeSkippedTextInserts = (skipped: TextInsertFailure[]) => {
     // The bake layer's inserts ride the tail of the same textInserts array; a
     // glyph no face covers there is OCR noise on a page the reader never
@@ -5257,6 +5231,7 @@ export default function App() {
       noteEditIds: new Set(noteFlush.noteEdits.map((e) => e.id)),
       noteEditWritten: new Map(noteFlush.noteEdits.map((e) => [e.annot.objNum, e.contents])),
       drawingIds: new Set(noteFlush.drawings.map((dr) => dr.id)),
+      stampMoves: stampMovesOf(noteFlush.drawings),
       textEditIds: new Set(edits.map((te) => te.id)),
       textInsertIds: new Set(textInserts.map((insert) => insert.id)),
       imageEditIds: new Set(imageEdits.map((ie) => ie.id)),
@@ -5290,6 +5265,11 @@ export default function App() {
       }
       if (result.skippedImageEdits && result.skippedImageEdits.length > 0) {
         noticeSkippedImages(result.skippedImageEdits)
+      }
+      if (result.skippedStampMoves && result.skippedStampMoves.length > 0) {
+        noticeSkippedStampMoves(result.skippedStampMoves)
+        // those stamps are where they were: a delete queued meanwhile finds them there
+        snapshot.stampMoves = movesWritten(snapshot.stampMoves, result.skippedStampMoves)
       }
       // The write landed: a pending protection change is what the disk carries now
       if (pendingDiskPasswordRef.current !== undefined) {
@@ -5461,6 +5441,9 @@ export default function App() {
     }
     if (result.skippedImageEdits && result.skippedImageEdits.length > 0) {
       noticeSkippedImages(result.skippedImageEdits)
+    }
+    if (result.skippedStampMoves && result.skippedStampMoves.length > 0) {
+      noticeSkippedStampMoves(result.skippedStampMoves)
     }
     if (applyingRedactions) {
       // The main process has committed this path and its read grant. Reload the
@@ -5732,6 +5715,11 @@ export default function App() {
   const placeSignature = (origIdx: number, vx: number, vy: number) => {
     const sig = pendingSign
     if (!sig) return
+    if (isPagingSeal(sig)) {
+      setPendingSign(null)
+      void placePagingSeal(sig, vy)
+      return
+    }
     const geom = pageGeom(origIdx)
     const disp = geomDispSize(geom)
     const k = signPlaceK(sig, disp.width, disp.height)
@@ -5766,6 +5754,37 @@ export default function App() {
     }
     applyEditOps([{ op: 'addDrawing', drawing }])
     setPendingSign(null)
+  }
+
+  /** Columns of the pending cross-page seal by page, for the ghost at each right edge */
+  const pagingStrips = useMemo(
+    () => (pendingSign && isPagingSeal(pendingSign) ? pagingStripByPage(pendingSign) : null),
+    [pendingSign],
+  )
+
+  /** One strip of the seal at the right edge of each page, all at the height clicked
+      (view coords, scale=1). The strips are stamps of their own; together one undo step. */
+  const placePagingSeal = async (seal: PagingSeal, vy: number) => {
+    const live = {
+      ...seal,
+      pagingPages: seal.pagingPages.filter((p) => !deletedRef.current.has(p)),
+    }
+    const strips = pagingStripByPage(live)
+    const cut = await cutColumns(seal.image, seal.height, strips.values()).catch(() => null)
+    if (!cut) return
+    const ops: Op[] = []
+    for (const [pageIndex, [x, w]] of strips) {
+      const image = cut.get(`${x}:${w}`)
+      if (!image) continue
+      const geom = pageGeom(pageIndex)
+      const disp = geomDispSize(geom)
+      // the ghost's scale: a page smaller than the seal shrinks it to fit
+      const k = signPlaceK(seal, disp.width, disp.height)
+      const box = pagingStripBox(seal, [x, w], disp, vy, k)
+      const rect = pdfRectFromView(geom, box.left, box.top, box.width, box.height)
+      ops.push({ op: 'addDrawing', drawing: { kind: 'image', pageIndex, image, rect } })
+    }
+    if (ops.length > 0) applyEditOpsRef.current(ops)
   }
 
   /** Fit a visual signature into an AcroForm /Sig widget. */
@@ -6673,6 +6692,11 @@ export default function App() {
       if (e.input.kind !== 'insertImage') jobFor(e.input.pageIndex).rects.push(e.input.oldRect)
     }
     for (const d of annotDeletes) jobFor(d.annot.pageIndex).annots.push(d.annot)
+    // A stamp of the file shown as a drawing (selected, or moved) leaves the raster
+    for (const d of selectedStamp ? [...drawings, selectedStamp] : drawings) {
+      const annot = liftedStampAnnot(d.input)
+      if (annot) jobFor(annot.pageIndex).annots.push(annot)
+    }
     // The draft goes first: a reopened edit's run must be claimed by the draft's probe
     if (draftProbe) jobFor(draftProbe.probe.pageIndex).text.push(draftProbe)
     for (const te of textEdits) {
@@ -6684,7 +6708,7 @@ export default function App() {
       })
     }
     return map
-  }, [imageEdits, annotDeletes, textEdits, draftProbe, draftOwnedIds])
+  }, [imageEdits, annotDeletes, drawings, selectedStamp, textEdits, draftProbe, draftOwnedIds])
 
   /** Page fractions a live-preview patch needs to find its pictures at night */
   const livePreviewPictureRects = (
@@ -8232,7 +8256,7 @@ export default function App() {
       }
       if (e.key === 'Escape') {
         // Modal dialogs own Escape; the states behind them must not react too
-        if (signDlg || stampDlg || propsDlg) return
+        if (signDlg || sealDlg || stampDlg || propsDlg) return
         if (askPop) setAskPop(null)
         else if (textDraft) setTextDraft(null)
         else if (pendingTextInsert) setPendingTextInsert(null)
@@ -8494,212 +8518,6 @@ export default function App() {
     }
   }
 
-  // ── shared ribbon groups (rendered on more than one tab) ──
-  // mousedown preventDefault: the browser clears the text selection the instant the button is pressed, so applyMarkup would lose it
-  const markupGroup = (
-    <div className="ribbon-group" onMouseDown={(e) => e.preventDefault()}>
-      <div className="ribbon-group-items">
-        <div
-          ref={highlightWrapRef}
-          className="rb-drop-wrap rb-highlight-drop-wrap rb-highlight-split"
-        >
-          <button
-            className="rb-big rb-highlight-main"
-            disabled={readOnly}
-            data-tip={t('highlight')}
-            onClick={() => applyMarkup('highlight')}
-          >
-            <span className="rb-big-icon">
-              <span className="rb-big-icon-colored">
-                <IconHighlight />
-                <span className="rb-color-bar" style={{ background: cssRgb(highlightColor) }} />
-              </span>
-            </span>
-            <span>{t('highlight')}</span>
-          </button>
-          <button
-            className={`rb-highlight-caret${highlightColorOpen ? ' active' : ''}`}
-            disabled={readOnly}
-            aria-label={t('drawColor')}
-            data-tip={t('drawColor')}
-            onClick={() => setHighlightColorOpen((open) => !open)}
-          >
-            <RbCaret />
-          </button>
-          {highlightColorOpen && (
-            <ColorPickerPopover
-              className="rb-drop"
-              value={rgbToHex(highlightColor)}
-              onPick={(hex) => setHighlightColor(hexToRgb(hex))}
-              onClose={() => setHighlightColorOpen(false)}
-            />
-          )}
-        </div>
-        <button
-          className="rb-big"
-          disabled={readOnly}
-          data-tip={t('underline')}
-          onClick={() => applyMarkup('underline')}
-        >
-          <span className="rb-big-icon">
-            <IconUnderline />
-          </span>
-          <span>{t('underline')}</span>
-        </button>
-        <button
-          className="rb-big"
-          disabled={readOnly}
-          data-tip={t('squiggly')}
-          onClick={() => applyMarkup('squiggly')}
-        >
-          <span className="rb-big-icon">
-            <IconSquiggly />
-          </span>
-          <span>{t('squiggly')}</span>
-        </button>
-        <button
-          className="rb-big"
-          disabled={readOnly}
-          data-tip={t('strikeout')}
-          onClick={() => applyMarkup('strikeout')}
-        >
-          <span className="rb-big-icon">
-            <IconStrike />
-          </span>
-          <span>{t('strikeout')}</span>
-        </button>
-      </div>
-    </div>
-  )
-
-  const pageZoomGroup = (
-    <div className="ribbon-group">
-      <div className="ribbon-group-items">
-        <div className="rb-col">
-          <div className="rb-row">
-            <input
-              className="tb-page-input"
-              value={pageInput}
-              onChange={(e) => setPageInput(e.target.value)}
-              onKeyDown={(e) => e.key === 'Enter' && commitPageInput()}
-              onBlur={commitPageInput}
-            />
-            <span className="tb-page-total">{t('pageOf', { total: pageCount })}</span>
-          </div>
-          <div className="rb-row">
-            <button
-              className="rb-icon"
-              data-tip={t('zoomOut')}
-              aria-label={t('zoomOut')}
-              onClick={zoomOut}
-            >
-              −
-            </button>
-            <span className="tb-zoom">{Math.round(scale * 100)}%</span>
-            <button
-              className="rb-icon"
-              data-tip={t('zoomIn')}
-              aria-label={t('zoomIn')}
-              onClick={zoomIn}
-            >
-              +
-            </button>
-          </div>
-        </div>
-        <button
-          className="rb-big"
-          onClick={() => {
-            fitModeRef.current = 'width'
-            recomputeFit()
-          }}
-        >
-          <span className="rb-big-icon">
-            <IconFitWidth />
-          </span>
-          <span>{t('fitWidth')}</span>
-        </button>
-        <button
-          className="rb-big"
-          onClick={() => {
-            fitModeRef.current = 'page'
-            recomputeFit()
-          }}
-        >
-          <span className="rb-big-icon">
-            <IconFitPage />
-          </span>
-          <span>{t('fitPage')}</span>
-        </button>
-      </div>
-    </div>
-  )
-
-  const searchBtn = (
-    <button
-      className={`rb-big${searchOpen ? ' active' : ''}`}
-      data-tip={`${t('search')} (${platformShortcuts('⌘F')})`}
-      onClick={() => (searchOpen ? closeSearch() : openSearch())}
-    >
-      <span className="rb-big-icon">
-        <IconSearch />
-      </span>
-      <span>{t('search')}</span>
-    </button>
-  )
-
-  const editTextBtn = (
-    <button
-      className={`rb-big${editTextMode ? ' active armed' : ''}`}
-      disabled={readOnly}
-      data-tip={t('editTextHint')}
-      onClick={() => {
-        setTextDraft(null)
-        setPendingTextInsert(null)
-        setDrawTool(null)
-        setPendingSign(null)
-        setImagePick(null)
-        setEditImageMode(false)
-        setEditTextMode((v) => !v)
-      }}
-    >
-      <span className="rb-big-icon">
-        <IconEditText />
-      </span>
-      <span>{t('editText')}</span>
-    </button>
-  )
-
-  const insertTextBtn = (
-    <button
-      className={`rb-big${pendingTextInsert ? ' active armed' : ''}`}
-      disabled={readOnly}
-      data-tip={t('insertTextHint')}
-      onClick={() => {
-        if (pendingTextInsert) {
-          setPendingTextInsert(null)
-          return
-        }
-        setEditTextMode(false)
-        setTextDraft(null)
-        setDrawTool(null)
-        setPendingSign(null)
-        setSignatureTarget(null)
-        setImagePick(null)
-        setPendingStaticFill(null)
-        setEditImageMode(false)
-        setTextInsertEditId(null)
-        setStaticTextPurpose('insert')
-        setStaticText('')
-        setStaticTextDialog(true)
-      }}
-    >
-      <span className="rb-big-icon">
-        <IconFormText />
-      </span>
-      <span>{t('insertText')}</span>
-    </button>
-  )
-
   const activeFormWidget = activeFormIndex >= 0 ? formWidgets[activeFormIndex]! : null
   const formWidgetSigned = (widget: FormWidget): boolean =>
     widget.signed || signedFormWidgetIds.has(widget.id)
@@ -8805,7 +8623,7 @@ export default function App() {
     }
   }
 
-  const openSignatureDialog = (target: FormWidget | null) => {
+  const openSignatureDialog = (target: FormWidget | null, seal = false) => {
     setEditTextMode(false)
     setTextDraft(null)
     setPendingTextInsert(null)
@@ -8815,7 +8633,8 @@ export default function App() {
     setPendingSign(null)
     setSignatureTarget(target)
     if (target) focusFormWidget(target)
-    setSignDlg(true)
+    if (seal) setSealDlg(true)
+    else setSignDlg(true)
   }
 
   const completeForm = () => {
@@ -8831,1191 +8650,174 @@ export default function App() {
     setRibbonTab('home')
   }
 
-  const viewNavGroup = (
-    <div className="ribbon-group">
-      <div className="ribbon-group-items">
-        <button
-          className={`rb-big${sidebar === 'thumbs' ? ' active' : ''}`}
-          onClick={() => setSidebar((v) => (v === 'thumbs' ? null : 'thumbs'))}
-        >
-          <span className="rb-big-icon">
-            <IconThumbs />
-          </span>
-          <span>{t('thumbs')}</span>
-        </button>
-        <button
-          className={`rb-big${sidebar === 'outline' ? ' active' : ''}`}
-          disabled={!outline}
-          onClick={() => setSidebar((v) => (v === 'outline' ? null : 'outline'))}
-        >
-          <span className="rb-big-icon">
-            <IconOutline />
-          </span>
-          <span>{t('outline')}</span>
-        </button>
-        <button
-          className={`rb-big${sidebar === 'comments' ? ' active' : ''}`}
-          onClick={() => setSidebar((v) => (v === 'comments' ? null : 'comments'))}
-        >
-          <span className="rb-big-icon">
-            <IconComments />
-          </span>
-          <span>{t('commentsPanel')}</span>
-        </button>
-        <button
-          className={`rb-big${sidebar === 'compare' ? ' active' : ''}`}
-          disabled={status !== 'ready'}
-          onClick={() => setSidebar((v) => (v === 'compare' ? null : 'compare'))}
-        >
-          <span className="rb-big-icon">
-            <svg
-              width="20"
-              height="20"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.5"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              aria-hidden="true"
-            >
-              <rect x="4.8" y="4.8" width="8.1" height="14.4" rx="0.9" />
-              <path d="M 15.6 7.05 L 19.2 7.05 M 15.6 12 L 19.2 12 M 15.6 16.95 L 19.2 16.95" />
-            </svg>
-          </span>
-          <span>{t('compare')}</span>
-        </button>
-        <button
-          className={`rb-big${sidebar === 'attachments' ? ' active' : ''}`}
-          disabled={status !== 'ready'}
-          onClick={() => setSidebar((v) => (v === 'attachments' ? null : 'attachments'))}
-        >
-          <span className="rb-big-icon">
-            <svg
-              width="20"
-              height="20"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.5"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              aria-hidden="true"
-            >
-              <path d="M20 11.5 12.3 19.2 a4.6 4.6 0 0 1-6.5-6.5 L13.6 5 a3.1 3.1 0 0 1 4.4 4.4 L10.6 16.8 a1.6 1.6 0 0 1-2.2-2.2 L15 8" />
-            </svg>
-          </span>
-          <span>{t('attachments')}</span>
-        </button>
-        {searchBtn}
-        <button
-          className={`rb-big${spread === 2 ? ' active' : ''}`}
-          data-tip={spread === 2 ? t('singlePage') : t('twoPage')}
-          onClick={() => setSpread((v) => (v === 1 ? 2 : 1))}
-        >
-          <span className="rb-big-icon">{spread === 2 ? <IconSinglePage /> : <IconSpread />}</span>
-          <span>{spread === 2 ? t('singlePage') : t('twoPage')}</span>
-        </button>
-        <button
-          className={`rb-big${handTool ? ' active armed' : ''}`}
-          data-tip={t('handTool')}
-          aria-pressed={handTool}
-          onClick={() => setHandTool((v) => !v)}
-        >
-          <span className="rb-big-icon">
-            <IconHand />
-          </span>
-          <span>{t('handTool')}</span>
-        </button>
-        {aiSidebarEnabled && (
-          <button
-            className={`rb-big${aiRegionMode ? ' active armed' : ''}`}
-            data-tip={t('aiRegionToolTip')}
-            aria-pressed={aiRegionMode}
-            onClick={() => {
-              setDrawTool(null)
-              setAiRegionMode((v) => !v)
-            }}
-          >
-            <span className="rb-big-icon">
-              <IconAiRegion />
-            </span>
-            <span>{t('aiRegionTool')}</span>
-          </button>
-        )}
-        <button
-          className={`rb-big${nightMode ? ' active' : ''}`}
-          data-tip={t('nightMode')}
-          aria-pressed={nightMode}
-          onClick={toggleNightMode}
-        >
-          <span className="rb-big-icon">
-            <IconNight />
-          </span>
-          <span>{t('nightMode')}</span>
-        </button>
-      </div>
-    </div>
-  )
-
   const resizeView = blockResize ? blockResizeView() : null
+
+  /** Everything the ribbon and the status bar read from App (ribbon/host.ts). */
+  const ribbonHost: PdfRibbonHost = {
+    activeFormIndex,
+    activeFormWidget,
+    aiCollapsed,
+    aiRegionMode,
+    aiSelection,
+    aiSidebarEnabled,
+    applyMarkup,
+    applyScale,
+    arrangeItems,
+    arrangeOpen,
+    arrangeSelected,
+    arrangeWrapRef,
+    closeSearch,
+    collapse,
+    colorOpen,
+    commitPageInput,
+    completeForm,
+    convertBusy,
+    convertOpen,
+    convertTo,
+    convertWrapRef,
+    curOrigIdx,
+    currentPage,
+    deletePage,
+    deleteSelectedFormFields,
+    detectFields,
+    detectingFields,
+    digitalSignatures,
+    dirty,
+    doc,
+    drawColor,
+    drawColorWrapRef,
+    drawTool,
+    drawWidth,
+    drawWidthWrapRef,
+    editImageMode,
+    editTextMode,
+    exportImages,
+    exporting,
+    firstSignatureWidget,
+    fitModeRef,
+    formDesignKeepTool,
+    formDesignPreview,
+    formDesignTool,
+    formFields,
+    formHasXfa,
+    formWidgetEdits,
+    formWidgetSigned,
+    formWidgets,
+    handTool,
+    hasFillableForm,
+    highlightColor,
+    highlightColorOpen,
+    highlightWrapRef,
+    imagePick,
+    insertBlankPage,
+    insertPdf,
+    keepMeasureRecalibrateRef,
+    measureRecalibrateRef,
+    mergePdf,
+    nightMode,
+    ocrRunning,
+    openCertSignDialog,
+    openExtractDlg,
+    openMergePagesDlg,
+    openPageCrop,
+    openReplaceDlg,
+    openSearch,
+    openSignatureDialog,
+    openSplitDlg,
+    outline,
+    pageCount,
+    pageInput,
+    pendingSign,
+    pendingStaticFill,
+    pendingTextInsert,
+    pickInsertImage,
+    print,
+    protectionEditable,
+    readOnly,
+    recomputeFit,
+    redactFindOpen,
+    redactFindWrapRef,
+    redactionCopyInFlight,
+    redactions,
+    redo,
+    redoStack,
+    reduceFileSize,
+    requestRedactionSaveAs,
+    reversePages,
+    ribbonTab,
+    rotateAllPages,
+    rotatePage,
+    runAiPreset,
+    runRedactFind,
+    save,
+    saveError,
+    saveState,
+    scale,
+    searchOpen,
+    selectedFormFieldIds,
+    setAiCollapsed,
+    setAiRegionMode,
+    setArrangeOpen,
+    setBatesDlg,
+    setColorOpen,
+    setConvertOpen,
+    setDrawColor,
+    setDrawTool,
+    setDrawWidth,
+    setEditImageMode,
+    setEditTextMode,
+    setFormDesignKeepTool,
+    setFormDesignPreview,
+    setFormDesignTool,
+    setFreshFormFieldId,
+    setHandTool,
+    setHighlightColor,
+    setHighlightColorOpen,
+    setImagePick,
+    setPageInput,
+    setPageSizeDlg,
+    setPendingSign,
+    setPendingStaticFill,
+    setPendingTextInsert,
+    setPropsDlg,
+    setProtectionDlg,
+    setRedactFindOpen,
+    setRedactions,
+    setRibbonTab,
+    setSelectedFormFieldId,
+    setSidebar,
+    setSignatureTarget,
+    setSignaturesDlg,
+    setSplitPagesDlg,
+    setSpread,
+    setStampDlg,
+    setStaticText,
+    setStaticTextDialog,
+    setStaticTextEditTarget,
+    setStaticTextPurpose,
+    setTextDraft,
+    setTextInsertEditId,
+    setWidthOpen,
+    sidebar,
+    spread,
+    startFormDesignTool,
+    startOcrPass,
+    startStaticFormMark,
+    status,
+    stepFormWidget,
+    t,
+    toggleNightMode,
+    undo,
+    undoStack,
+    widthOpen,
+    written,
+    zoomIn,
+    zoomOut,
+  }
 
   return (
     <div className="app" inert={redactionCopyInFlight} aria-busy={redactionCopyInFlight}>
-      <div className={`ribbon ${collapse.rootClass}`} ref={collapse.rootRef}>
-        <div className="ribbon-tabs" onDoubleClick={collapse.onTabsDoubleClick}>
-          <button
-            className="qa-btn"
-            data-tip={`${t('save')} (${platformShortcuts('⌘S')})`}
-            aria-label={t('save')}
-            disabled={!dirty || saveState === 'saving'}
-            onClick={() => void save()}
-          >
-            <IconSave />
-          </button>
-          <button
-            className="qa-btn"
-            data-tip={`${t('undo')} (${platformShortcuts('⌘Z')})`}
-            aria-label={`${t('undo')} (${platformShortcuts('⌘Z')})`}
-            disabled={undoStack.length === 0 && written.undo === 0}
-            onClick={undo}
-          >
-            <IconUndo />
-          </button>
-          <button
-            className="qa-btn"
-            data-tip={`${t('redo')} (${platformShortcuts('⇧⌘Z')})`}
-            aria-label={`${t('redo')} (${platformShortcuts('⇧⌘Z')})`}
-            disabled={redoStack.length === 0 && written.redo === 0}
-            onClick={redo}
-          >
-            <IconRedo />
-          </button>
-          <span className="qa-sep" />
-          {RIBBON_TABS.map(({ id, labelKey }) => (
-            <button
-              key={id}
-              className={`ribbon-tab ${collapse.tabClass(ribbonTab === id)}`}
-              data-tip={collapse.tabTip(ribbonTab === id)}
-              onClick={() => {
-                collapse.onTabPress(ribbonTab === id)
-                setRibbonTab(id)
-              }}
-            >
-              {t(labelKey)}
-            </button>
-          ))}
-          {!readOnly && (
-            <button
-              className={`ribbon-tab ribbon-tab-context ${collapse.tabClass(ribbonTab === 'fillForm')}`}
-              data-tip={collapse.tabTip(ribbonTab === 'fillForm')}
-              onClick={() => {
-                collapse.onTabPress(ribbonTab === 'fillForm')
-                setRibbonTab('fillForm')
-              }}
-            >
-              {t('ribbonTabFillForm')}
-            </button>
-          )}
-          {!readOnly && (
-            <button
-              className={`ribbon-tab ribbon-tab-context ${collapse.tabClass(ribbonTab === 'formDesign')}`}
-              data-tip={collapse.tabTip(ribbonTab === 'formDesign')}
-              onClick={() => {
-                collapse.onTabPress(ribbonTab === 'formDesign')
-                setRibbonTab('formDesign')
-              }}
-            >
-              {t('ribbonTabFormDesign')}
-            </button>
-          )}
-          <span className="ribbon-tabs-spacer" />
-          {readOnly && <span className="tb-readonly">{t('roEncrypted')}</span>}
-          {/* The file on disk is only touched by an explicit save until then. */}
-          {saveState === 'saving' ? (
-            <span className="tb-save-pending">{t('saving')}</span>
-          ) : (
-            dirty &&
-            saveState !== 'error' && <span className="tb-save-pending">{t('unsaved')}</span>
-          )}
-          {saveState === 'error' && (
-            <span className="tb-save-error" data-tip={saveError}>
-              {t('saveFailed')}
-            </span>
-          )}
-          {saveState === 'saved' && <span className="tb-save-ok">{t('savedOk')}</span>}
-          {formHasXfa && (
-            <span className="tb-form-warning" data-tip={t('formXfaWarning')}>
-              XFA
-            </span>
-          )}
-        </div>
-        <div className="ribbon-body" data-ribbon-body="">
-          {ribbonTab === 'home' && (
-            <>
-              {/* ---- Genspark AI (first slot: entry + one-click AI actions, docs parity) ---- */}
-              <div className="ribbon-group">
-                <div className="ribbon-group-items">
-                  <button
-                    className={`rb-big ai-entry${aiCollapsed ? '' : ' active'}`}
-                    data-tip={t('aiOpenAssistant')}
-                    onClick={() => setAiCollapsed((v) => !v)}
-                  >
-                    <span className="rb-big-icon">
-                      <GensparkMark size={26} />
-                    </span>
-                    <span>Genspark AI</span>
-                  </button>
-                  <button
-                    className="rb-big ai-entry"
-                    data-tip={t('aiSummarizeBtn')}
-                    onClick={() =>
-                      runAiPreset(
-                        t(aiSelection ? 'aiQuickSummarySelPrompt' : 'aiQuickSummaryPrompt'),
-                      )
-                    }
-                  >
-                    <span className="rb-big-icon">
-                      <span className="ai-feature-icon" aria-hidden="true">
-                        <IconAiSummarize />
-                      </span>
-                    </span>
-                    <span>{t('aiSummarizeBtn')}</span>
-                  </button>
-                  <button
-                    className="rb-big ai-entry"
-                    data-tip={t('aiKeyPointsBtn')}
-                    onClick={() =>
-                      runAiPreset(
-                        t(aiSelection ? 'aiQuickKeyPointsSelPrompt' : 'aiQuickKeyPointsPrompt'),
-                      )
-                    }
-                  >
-                    <span className="rb-big-icon">
-                      <span className="ai-feature-icon" aria-hidden="true">
-                        <IconAiKeyPoints />
-                      </span>
-                    </span>
-                    <span>{t('aiKeyPointsBtn')}</span>
-                  </button>
-                </div>
-              </div>
-              <div className="ribbon-sep" />
-              {markupGroup}
-              <div className="ribbon-sep" />
-              {/* Edit entries lead; Search moved after page/zoom (⌘F is the common path) */}
-              <div className="ribbon-group">
-                <div className="ribbon-group-items">
-                  {editTextBtn}
-                  {insertTextBtn}
-                </div>
-              </div>
-              <div className="ribbon-sep" />
-              <div className="ribbon-group">
-                <div className="ribbon-group-items">
-                  <div className="rb-drop-wrap" ref={convertWrapRef}>
-                    <button
-                      className={`rb-big${convertOpen ? ' active' : ''}`}
-                      data-tip={t('convertPdfTip')}
-                      disabled={convertBusy || exporting !== null}
-                      onClick={() => setConvertOpen((v) => !v)}
-                    >
-                      <span className="rb-big-icon">
-                        <IconConvertPdf />
-                        <RbCaret />
-                      </span>
-                      <span>{exporting ? t('exporting') : t('convertPdf')}</span>
-                    </button>
-                    {convertOpen && (
-                      <div className="rb-drop rb-menu">
-                        <button onClick={() => void convertTo('docx')}>{t('convertToWord')}</button>
-                        <button onClick={() => void convertTo('xlsx')}>
-                          {t('convertToExcel')}
-                        </button>
-                        <button onClick={() => void convertTo('pptx')}>{t('convertToPpt')}</button>
-                        <button onClick={() => void convertTo('md')}>
-                          {t('convertToMarkdown')}
-                        </button>
-                        <button onClick={() => void convertTo('html')}>{t('convertToHtml')}</button>
-                        <div className="rb-menu-sep" />
-                        <button
-                          title={t('exportImagesAll')}
-                          onClick={() => {
-                            setConvertOpen(false)
-                            void exportImages(true)
-                          }}
-                        >
-                          {t('exportImages')}
-                        </button>
-                        <button
-                          title={t('exportImagesAllJpg')}
-                          onClick={() => {
-                            setConvertOpen(false)
-                            void exportImages(true, 'jpg')
-                          }}
-                        >
-                          {t('exportImagesJpg')}
-                        </button>
-                      </div>
-                    )}
-                  </div>
-                </div>
-              </div>
-              <div className="ribbon-sep" />
-              {pageZoomGroup}
-              <div className="ribbon-sep" />
-              <div className="ribbon-group">
-                <div className="ribbon-group-items">
-                  {searchBtn}
-                  <button
-                    className="rb-big"
-                    data-tip={`${t('print')} (${platformShortcuts('⌘P')})`}
-                    disabled={print.printing}
-                    onClick={print.openPrintDlg}
-                  >
-                    <span className="rb-big-icon">
-                      <IconPrint />
-                    </span>
-                    <span>{print.printing ? t('printPreparing') : t('print')}</span>
-                  </button>
-                  <button
-                    className="rb-big"
-                    data-tip={t('propsTitle')}
-                    onClick={() => setPropsDlg(true)}
-                  >
-                    <span className="rb-big-icon">
-                      <IconProps />
-                    </span>
-                    <span>{t('props')}</span>
-                  </button>
-                </div>
-              </div>
-            </>
-          )}
-          {ribbonTab === 'annotate' && (
-            <>
-              <div className="ribbon-group">
-                <div className="ribbon-group-items">
-                  <button
-                    className="rb-big ai-entry"
-                    data-tip={t('aiReviewSummaryBtn')}
-                    onClick={() => runAiPreset(t('aiReviewSummaryPrompt'))}
-                  >
-                    <span className="rb-big-icon">
-                      <span className="ai-feature-icon" aria-hidden="true">
-                        <IconAiSummarize />
-                      </span>
-                    </span>
-                    <span>{t('aiReviewSummaryBtn')}</span>
-                  </button>
-                  <button
-                    className="rb-big ai-entry"
-                    disabled={readOnly}
-                    data-tip={t('aiProcessNotesBtn')}
-                    onClick={() => runAiPreset(t('aiProcessNotesPrompt'))}
-                  >
-                    <span className="rb-big-icon">
-                      <span className="ai-feature-icon" aria-hidden="true">
-                        <GensparkMark size={20} />
-                      </span>
-                    </span>
-                    <span>{t('aiProcessNotesBtn')}</span>
-                  </button>
-                </div>
-              </div>
-              <div className="ribbon-sep" />
-              {markupGroup}
-              <div className="ribbon-sep" />
-              <div className="ribbon-group">
-                <div className="ribbon-group-items">
-                  {DRAW_TOOLS.map(({ tool, icon: DrawIcon, key }) => (
-                    <button
-                      key={tool}
-                      className={`rb-big${drawTool === tool ? ' active armed' : ''}`}
-                      disabled={readOnly}
-                      data-tip={t(key)}
-                      onClick={() => {
-                        setEditTextMode(false)
-                        setTextDraft(null)
-                        setPendingTextInsert(null)
-                        setImagePick(null)
-                        setEditImageMode(false)
-                        if (tool === 'measure' && drawTool === 'measure') {
-                          // a second click disarms the tool like every other
-                          // one and asks the next measure line to re-open the
-                          // scale dialog, so a wrong first entry is never
-                          // stuck for the session
-                          measureRecalibrateRef.current = true
-                          keepMeasureRecalibrateRef.current = true
-                        }
-                        setDrawTool((v) => (v === tool ? null : tool))
-                      }}
-                    >
-                      <span className="rb-big-icon">
-                        <DrawIcon />
-                      </span>
-                      <span>{t(key)}</span>
-                    </button>
-                  ))}
-                  <button
-                    className={`rb-big${drawTool === 'redact' ? ' active armed' : ''}`}
-                    disabled={readOnly}
-                    data-tip={t('redactHint')}
-                    onClick={() => {
-                      setEditTextMode(false)
-                      setTextDraft(null)
-                      setEditImageMode(false)
-                      setDrawTool((tool) => (tool === 'redact' ? null : 'redact'))
-                    }}
-                  >
-                    <span className="rb-big-icon">
-                      <IconRect />
-                    </span>
-                    <span>{t('redact')}</span>
-                  </button>
-                  <div className="rb-drop-wrap" ref={redactFindWrapRef}>
-                    <button
-                      className={`rb-big${redactFindOpen ? ' active' : ''}`}
-                      disabled={readOnly || redactionCopyInFlight}
-                      data-tip={t('redactFindHint')}
-                      onClick={() => setRedactFindOpen((v) => !v)}
-                    >
-                      <span className="rb-big-icon">
-                        <IconSearch />
-                        <RbCaret />
-                      </span>
-                      <span>{t('redactFind')}</span>
-                    </button>
-                    {redactFindOpen && (
-                      <div className="rb-drop rb-menu">
-                        {REDACT_PATTERNS.map((p) => (
-                          <button key={p} onClick={() => runRedactFind([p])}>
-                            {t(REDACT_PATTERN_LABELS[p])}
-                          </button>
-                        ))}
-                        <div className="rb-menu-sep" />
-                        <button onClick={() => runRedactFind(REDACT_PATTERNS)}>
-                          {t('redactFindAll')}
-                        </button>
-                      </div>
-                    )}
-                  </div>
-                  {redactions.length > 0 && (
-                    <>
-                      <button
-                        className="rb-big"
-                        data-tip={t('redactClear')}
-                        onClick={() => setRedactions([])}
-                      >
-                        {t('redactClear')}
-                      </button>
-                      <button
-                        className="rb-big"
-                        data-tip={t('redactApply')}
-                        onClick={requestRedactionSaveAs}
-                      >
-                        {t('redactApply')}
-                      </button>
-                    </>
-                  )}
-                  <button
-                    className={`rb-big${pendingSign ? ' active armed' : ''}`}
-                    disabled={readOnly}
-                    data-tip={t('signTitle')}
-                    onClick={() => {
-                      if (pendingSign) setPendingSign(null)
-                      else openSignatureDialog(null)
-                    }}
-                  >
-                    <span className="rb-big-icon">
-                      <IconSign />
-                    </span>
-                    <span>{t('sign')}</span>
-                  </button>
-                  <button
-                    className="rb-big"
-                    disabled={readOnly || status !== 'ready'}
-                    data-tip={t('certSignHint')}
-                    onClick={openCertSignDialog}
-                  >
-                    <span className="rb-big-icon">
-                      <IconCertSign />
-                    </span>
-                    <span>{t('certSign')}</span>
-                  </button>
-                  <button
-                    className="rb-big"
-                    disabled={!protectionEditable || status !== 'ready'}
-                    data-tip={t('protectHint')}
-                    onClick={() => setProtectionDlg(true)}
-                  >
-                    <span className="rb-big-icon">
-                      <IconProtect />
-                    </span>
-                    <span>{t('protect')}</span>
-                  </button>
-                  {digitalSignatures.length > 0 && (
-                    <button
-                      className="rb-big"
-                      data-tip={t('sigPanelHint')}
-                      onClick={() => setSignaturesDlg(true)}
-                    >
-                      <span className="rb-big-icon">
-                        <IconSignatures />
-                      </span>
-                      <span>{t('sigPanel')}</span>
-                    </button>
-                  )}
-                  <div ref={drawColorWrapRef} className="rb-drop-wrap">
-                    <button
-                      className={`rb-big${colorOpen ? ' active' : ''}`}
-                      disabled={readOnly}
-                      data-tip={t('drawColor')}
-                      onClick={() => setColorOpen((v) => !v)}
-                    >
-                      <span className="rb-big-icon">
-                        <span className="rb-big-icon-colored">
-                          <IconDrawColor />
-                          <span
-                            className="rb-color-bar"
-                            style={{ background: cssRgb(drawColor) }}
-                          />
-                        </span>
-                        <RbCaret />
-                      </span>
-                      <span>{t('drawColor')}</span>
-                    </button>
-                    {colorOpen && (
-                      <ColorPickerPopover
-                        className="rb-drop"
-                        value={rgbToHex(drawColor)}
-                        onPick={(hex) => setDrawColor(hexToRgb(hex))}
-                        onClose={() => setColorOpen(false)}
-                      />
-                    )}
-                  </div>
-                  <div ref={drawWidthWrapRef} className="rb-drop-wrap">
-                    <button
-                      className={`rb-big${widthOpen ? ' active' : ''}`}
-                      disabled={readOnly}
-                      data-tip={t('drawWidth')}
-                      onClick={() => setWidthOpen((v) => !v)}
-                    >
-                      <span className="rb-big-icon">
-                        <IconLineWidth />
-                        <RbCaret />
-                      </span>
-                      <span>{t('drawWidth')}</span>
-                    </button>
-                    {widthOpen && (
-                      <div className="rb-drop rb-menu" role="menu">
-                        {STROKE_WIDTHS.map((w) => (
-                          <button
-                            key={w}
-                            role="menuitemradio"
-                            aria-checked={drawWidth === w}
-                            className={`rb-width-item${drawWidth === w ? ' active' : ''}`}
-                            onClick={() => {
-                              setDrawWidth(w)
-                              setWidthOpen(false)
-                            }}
-                          >
-                            <span className="rb-width-line" style={{ height: w }} />
-                            <span>{w} pt</span>
-                          </button>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                </div>
-              </div>
-            </>
-          )}
-          {ribbonTab === 'edit' && (
-            <>
-              <div className="ribbon-group">
-                <div className="ribbon-group-items">
-                  {editTextBtn}
-                  {insertTextBtn}
-                  <button
-                    className={`rb-big${imagePick && !pendingStaticFill ? ' active armed' : ''}`}
-                    disabled={readOnly}
-                    data-tip={t('insertImageHint')}
-                    onClick={() => (imagePick ? setImagePick(null) : pickInsertImage())}
-                  >
-                    <span className="rb-big-icon">
-                      <IconInsertImage />
-                    </span>
-                    <span>{t('insertImage')}</span>
-                  </button>
-                  <button
-                    className={`rb-big${editImageMode ? ' active armed' : ''}`}
-                    disabled={readOnly}
-                    data-tip={t('editImageHint')}
-                    onClick={() => {
-                      setEditTextMode(false)
-                      setTextDraft(null)
-                      setDrawTool(null)
-                      setPendingSign(null)
-                      setImagePick(null)
-                      setPendingTextInsert(null)
-                      setEditImageMode((v) => !v)
-                    }}
-                  >
-                    <span className="rb-big-icon">
-                      <IconEditImage />
-                    </span>
-                    <span>{t('editImage')}</span>
-                  </button>
-                  <button
-                    className={`rb-big${drawTool === 'link' ? ' active armed' : ''}`}
-                    disabled={readOnly}
-                    data-tip={t('editLinkHint')}
-                    onClick={() => {
-                      setEditTextMode(false)
-                      setTextDraft(null)
-                      setPendingTextInsert(null)
-                      setPendingSign(null)
-                      setImagePick(null)
-                      setEditImageMode(false)
-                      setDrawTool((tool) => (tool === 'link' ? null : 'link'))
-                    }}
-                  >
-                    <span className="rb-big-icon">
-                      <IconLink />
-                    </span>
-                    <span>{t('editLink')}</span>
-                  </button>
-                </div>
-              </div>
-              <div className="ribbon-sep" />
-              <div className="ribbon-group">
-                <div className="ribbon-group-items">
-                  <button
-                    className="rb-big"
-                    disabled={readOnly}
-                    data-tip={t('stampTitle')}
-                    onClick={() => setStampDlg(true)}
-                  >
-                    <span className="rb-big-icon">
-                      <IconWatermark />
-                    </span>
-                    <span>{t('watermark')}</span>
-                  </button>
-                </div>
-              </div>
-            </>
-          )}
-          {ribbonTab === 'fillForm' && (
-            <>
-              <div className="ribbon-group">
-                <div className="ribbon-group-items">
-                  <button
-                    className="rb-big ai-entry"
-                    disabled={readOnly}
-                    data-tip={t('aiFillFormBtn')}
-                    onClick={() => runAiPreset(t('aiFillFormPrompt'))}
-                  >
-                    <span className="rb-big-icon">
-                      <IconFormAiFill />
-                    </span>
-                    <span>{t('aiFillFormBtn')}</span>
-                  </button>
-                  <button
-                    className={`rb-big${pendingStaticFill === 'text' ? ' active armed' : ''}`}
-                    disabled={readOnly}
-                    data-tip={t('formAddTextHint')}
-                    onClick={() => {
-                      setImagePick(null)
-                      setPendingTextInsert(null)
-                      setStaticTextEditTarget(null)
-                      setStaticTextPurpose('form')
-                      setStaticText('')
-                      setStaticTextDialog(true)
-                    }}
-                  >
-                    <span className="rb-big-icon">
-                      <IconFormText />
-                    </span>
-                    <span>{t('formAddText')}</span>
-                  </button>
-                  <button
-                    className={`rb-big${pendingStaticFill === 'check' ? ' active armed' : ''}`}
-                    disabled={readOnly}
-                    data-tip={t('formAddCheckHint')}
-                    onClick={() => startStaticFormMark('check')}
-                  >
-                    <span className="rb-big-icon">
-                      <IconFormCheck />
-                    </span>
-                    <span>{t('formAddCheck')}</span>
-                  </button>
-                  <button
-                    className={`rb-big${pendingStaticFill === 'cross' ? ' active armed' : ''}`}
-                    disabled={readOnly}
-                    data-tip={t('formAddCrossHint')}
-                    onClick={() => startStaticFormMark('cross')}
-                  >
-                    <span className="rb-big-icon">
-                      <IconFormCross />
-                    </span>
-                    <span>{t('formAddCross')}</span>
-                  </button>
-                </div>
-              </div>
-              <div className="ribbon-sep" />
-              {hasFillableForm && (
-                <>
-                  <div className="ribbon-group">
-                    <div className="ribbon-group-items">
-                      <button
-                        className="rb-big"
-                        data-tip={t('formPreviousField')}
-                        onClick={() => stepFormWidget(-1)}
-                      >
-                        <span className="rb-big-icon">
-                          <IconPreviousField />
-                        </span>
-                        <span>{t('formPreviousField')}</span>
-                      </button>
-                      <button
-                        className="rb-big"
-                        data-tip={t('formNextField')}
-                        onClick={() => stepFormWidget(1)}
-                      >
-                        <span className="rb-big-icon">
-                          <IconNextField />
-                        </span>
-                        <span>{t('formNextField')}</span>
-                      </button>
-                      <span className="form-ribbon-progress">
-                        {t('formFieldProgress', {
-                          current: activeFormIndex >= 0 ? activeFormIndex + 1 : 0,
-                          total: formWidgets.length,
-                        })}
-                      </span>
-                    </div>
-                  </div>
-                  <div className="ribbon-sep" />
-                </>
-              )}
-              <div className="ribbon-group">
-                <div className="ribbon-group-items">
-                  <button
-                    className="rb-big"
-                    disabled={readOnly}
-                    data-tip={t('signTitle')}
-                    onClick={() =>
-                      openSignatureDialog(
-                        activeFormWidget?.kind === 'signature' &&
-                          !formWidgetSigned(activeFormWidget)
-                          ? activeFormWidget
-                          : firstSignatureWidget,
-                      )
-                    }
-                  >
-                    <span className="rb-big-icon">
-                      <IconSign />
-                    </span>
-                    <span>{t('sign')}</span>
-                  </button>
-                  <button
-                    className={`rb-big${imagePick && !pendingStaticFill ? ' active armed' : ''}`}
-                    disabled={readOnly}
-                    data-tip={t('insertImageHint')}
-                    onClick={() => (imagePick ? setImagePick(null) : pickInsertImage())}
-                  >
-                    <span className="rb-big-icon">
-                      <IconInsertImage />
-                    </span>
-                    <span>{t('insertImage')}</span>
-                  </button>
-                </div>
-              </div>
-              <div className="ribbon-sep" />
-              <div className="ribbon-group">
-                <div className="ribbon-group-items">
-                  <button className="rb-big" onClick={completeForm}>
-                    <span className="rb-big-icon">
-                      <IconCompleteForm />
-                    </span>
-                    <span>{t('formComplete')}</span>
-                  </button>
-                </div>
-              </div>
-            </>
-          )}
-          {ribbonTab === 'formDesign' && (
-            <>
-              <div className="ribbon-group">
-                <div className="ribbon-group-items">
-                  {(
-                    [
-                      ['text', IconFieldText, 'formDesignText', 'formDesignTextHint'],
-                      ['date', IconFieldDate, 'formDesignDate', 'formDesignDateHint'],
-                      [
-                        'checkbox',
-                        IconFieldCheckbox,
-                        'formDesignCheckbox',
-                        'formDesignCheckboxHint',
-                      ],
-                      ['radio', IconFieldRadio, 'formDesignRadio', 'formDesignRadioHint'],
-                      ['choice', IconFieldChoice, 'formDesignChoice', 'formDesignChoiceHint'],
-                      [
-                        'signature',
-                        IconFieldSignature,
-                        'formDesignSignature',
-                        'formDesignSignatureHint',
-                      ],
-                    ] as const
-                  ).map(([kind, FieldIcon, labelKey, hintKey]) => (
-                    <button
-                      key={kind}
-                      className={`rb-big${formDesignTool === kind ? ' active armed' : ''}`}
-                      disabled={readOnly}
-                      data-tip={t(hintKey)}
-                      aria-pressed={formDesignTool === kind}
-                      onClick={() => startFormDesignTool(kind)}
-                    >
-                      <span className="rb-big-icon">
-                        <FieldIcon />
-                      </span>
-                      <span>{t(labelKey)}</span>
-                    </button>
-                  ))}
-                </div>
-              </div>
-              <div className="ribbon-sep" />
-              <div className="ribbon-group">
-                <div className="ribbon-group-items">
-                  <button
-                    className={`rb-big${formDesignKeepTool ? ' active' : ''}`}
-                    disabled={readOnly}
-                    data-tip={t('formDesignKeepToolHint')}
-                    aria-pressed={formDesignKeepTool}
-                    onClick={() => setFormDesignKeepTool((v) => !v)}
-                  >
-                    <span className="rb-big-icon">
-                      <IconFieldKeep />
-                    </span>
-                    <span>{t('formDesignKeepTool')}</span>
-                  </button>
-                  <button
-                    className={`rb-big${formDesignPreview ? ' active' : ''}`}
-                    disabled={readOnly}
-                    data-tip={t('formDesignPreviewHint')}
-                    aria-pressed={formDesignPreview}
-                    onClick={() => {
-                      setFormDesignTool(null)
-                      setSelectedFormFieldId(null)
-                      setFreshFormFieldId(null)
-                      setFormDesignPreview((v) => !v)
-                    }}
-                  >
-                    <span className="rb-big-icon">
-                      <IconFieldPreview />
-                    </span>
-                    <span>{t('formDesignPreview')}</span>
-                  </button>
-                  <button
-                    className="rb-big"
-                    disabled={readOnly || detectingFields || !doc}
-                    data-tip={t('formDesignDetectHint')}
-                    onClick={() => void detectFields()}
-                  >
-                    <span className="rb-big-icon">
-                      <IconFieldDetect />
-                    </span>
-                    <span>
-                      {detectingFields ? t('formDesignDetecting') : t('formDesignDetect')}
-                    </span>
-                  </button>
-                  <div className="rb-drop-wrap" ref={arrangeWrapRef}>
-                    <button
-                      className={`rb-big${arrangeOpen ? ' active' : ''}`}
-                      disabled={selectedFormFieldIds.length < 2}
-                      data-tip={t('formDesignArrangeHint')}
-                      onClick={() => setArrangeOpen((v) => !v)}
-                    >
-                      <span className="rb-big-icon">
-                        <IconFieldArrange />
-                        <RbCaret />
-                      </span>
-                      <span>{t('formDesignArrange')}</span>
-                    </button>
-                    {arrangeOpen && (
-                      <div className="rb-drop rb-menu">
-                        {arrangeItems.map(([how, label, min]) => (
-                          <button
-                            key={how}
-                            disabled={selectedFormFieldIds.length < min}
-                            onClick={() => {
-                              setArrangeOpen(false)
-                              arrangeSelected(how)
-                            }}
-                          >
-                            {label}
-                          </button>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                  <button
-                    className="rb-big"
-                    disabled={selectedFormFieldIds.length === 0}
-                    data-tip={t('formDesignDelete')}
-                    onClick={deleteSelectedFormFields}
-                  >
-                    <span className="rb-big-icon">
-                      <IconTrash />
-                    </span>
-                    <span>{t('formDesignDelete')}</span>
-                  </button>
-                  <span className="form-ribbon-progress">
-                    {formDesignPreview
-                      ? t('formDesignPreviewOn')
-                      : formDesignTool
-                        ? t('formDesignPlaceHint')
-                        : formFields.length + formWidgetEdits.size > 0
-                          ? t('formDesignPending', {
-                              count: formFields.length + formWidgetEdits.size,
-                            })
-                          : t('formDesignEmptyHint')}
-                  </span>
-                </div>
-              </div>
-            </>
-          )}
-          {ribbonTab === 'page' && (
-            <>
-              <div className="ribbon-group">
-                <div className="ribbon-group-items">
-                  <button
-                    className="rb-big"
-                    disabled={curOrigIdx < 0 || readOnly}
-                    onClick={() => rotatePage(curOrigIdx, -90)}
-                  >
-                    <span className="rb-big-icon">
-                      <IconRotateL />
-                    </span>
-                    <span>{t('rotateLeft')}</span>
-                  </button>
-                  <button
-                    className="rb-big"
-                    disabled={curOrigIdx < 0 || readOnly}
-                    onClick={() => rotatePage(curOrigIdx, 90)}
-                  >
-                    <span className="rb-big-icon">
-                      <IconRotateR />
-                    </span>
-                    <span>{t('rotateRight')}</span>
-                  </button>
-                  <button
-                    className="rb-big"
-                    disabled={pageCount === 0 || readOnly}
-                    onClick={() => rotateAllPages(90)}
-                  >
-                    <span className="rb-big-icon">
-                      <IconRotateAll />
-                    </span>
-                    <span>{t('rotateAllPages')}</span>
-                  </button>
-                </div>
-              </div>
-              <div className="ribbon-sep" />
-              <div className="ribbon-group">
-                <div className="ribbon-group-items">
-                  <button
-                    className="rb-big"
-                    disabled={curOrigIdx < 0 || pageCount <= 1 || readOnly}
-                    onClick={() => deletePage(curOrigIdx)}
-                  >
-                    <span className="rb-big-icon">
-                      <IconDeletePage />
-                    </span>
-                    <span>{t('deletePage')}</span>
-                  </button>
-                  <button
-                    className="rb-big"
-                    disabled={curOrigIdx < 0 || readOnly}
-                    onClick={openExtractDlg}
-                  >
-                    <span className="rb-big-icon">
-                      <IconExtract />
-                    </span>
-                    <span>{t('extractPage')}</span>
-                  </button>
-                  <button
-                    className="rb-big"
-                    disabled={readOnly}
-                    onClick={() => void insertPdf(curOrigIdx)}
-                  >
-                    <span className="rb-big-icon">
-                      <IconInsertPdf />
-                    </span>
-                    <span>{t('insertPdf')}</span>
-                  </button>
-                  <button
-                    className="rb-big"
-                    disabled={status !== 'ready' || readOnly}
-                    data-tip={t('reduceHint')}
-                    onClick={() => void reduceFileSize()}
-                  >
-                    <span className="rb-big-icon">
-                      <svg
-                        width="20"
-                        height="20"
-                        viewBox="0 0 24 24"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="1.5"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        aria-hidden="true"
-                      >
-                        <path d="M 15.15 5.25 A 7.65 7.65 0 1 0 18.75 11.1" />
-                        <path d="M 15.15 3.45 L 15.15 7.95 L 10.65 7.95" />
-                      </svg>
-                    </span>
-                    <span>{t('reduce')}</span>
-                  </button>
-                  <button
-                    className="rb-big"
-                    disabled={readOnly}
-                    onClick={() => insertBlankPage(curOrigIdx)}
-                  >
-                    <span className="rb-big-icon">
-                      <IconInsertBlank />
-                    </span>
-                    <span>{t('insertBlankPage')}</span>
-                  </button>
-                  <button
-                    className="rb-big"
-                    disabled={readOnly || pageCount === 0}
-                    data-tip={t('batesHint')}
-                    onClick={() => setBatesDlg(true)}
-                  >
-                    <span className="rb-big-icon">
-                      <IconBates />
-                    </span>
-                    <span>{t('bates')}</span>
-                  </button>
-                  <button
-                    className="rb-big"
-                    disabled={curOrigIdx < 0 || readOnly}
-                    onClick={openReplaceDlg}
-                  >
-                    <span className="rb-big-icon">
-                      <IconReplacePages />
-                    </span>
-                    <span>{t('replacePages')}</span>
-                  </button>
-                </div>
-              </div>
-              <div className="ribbon-sep" />
-              <div className="ribbon-group">
-                <div className="ribbon-group-items">
-                  <button
-                    className="rb-big"
-                    disabled={curOrigIdx < 0 || readOnly}
-                    onClick={() => void openPageCrop(curOrigIdx)}
-                  >
-                    <span className="rb-big-icon">
-                      <IconCropPages />
-                    </span>
-                    <span>{t('cropPages')}</span>
-                  </button>
-                  <button
-                    className="rb-big"
-                    disabled={pageCount === 0 || readOnly}
-                    onClick={() => setPageSizeDlg(true)}
-                  >
-                    <span className="rb-big-icon">
-                      <IconPageSize />
-                    </span>
-                    <span>{t('pageSize')}</span>
-                  </button>
-                </div>
-              </div>
-              <div className="ribbon-sep" />
-              <div className="ribbon-group">
-                <div className="ribbon-group-items">
-                  <button
-                    className="rb-big"
-                    disabled={pageCount <= 1 || readOnly}
-                    onClick={reversePages}
-                  >
-                    <span className="rb-big-icon">
-                      <IconReverse />
-                    </span>
-                    <span>{t('reversePages')}</span>
-                  </button>
-                  <button
-                    className="rb-big"
-                    disabled={pageCount <= 1 || readOnly}
-                    onClick={openSplitDlg}
-                  >
-                    <span className="rb-big-icon">
-                      <IconSplitPdf />
-                    </span>
-                    <span>{t('splitPdf')}</span>
-                  </button>
-                  <button className="rb-big" disabled={readOnly} onClick={() => void mergePdf()}>
-                    <span className="rb-big-icon">
-                      <IconMergePdf />
-                    </span>
-                    <span>{t('mergePdf')}</span>
-                  </button>
-                  <button
-                    className="rb-big"
-                    disabled={pageCount <= 1 || readOnly}
-                    onClick={openMergePagesDlg}
-                  >
-                    <span className="rb-big-icon">
-                      <IconMergePages />
-                    </span>
-                    <span>{t('mergePages')}</span>
-                  </button>
-                  <button
-                    className="rb-big"
-                    disabled={pageCount === 0 || readOnly}
-                    onClick={() => setSplitPagesDlg(true)}
-                  >
-                    <span className="rb-big-icon">
-                      <IconSplitPages />
-                    </span>
-                    <span>{t('splitPages')}</span>
-                  </button>
-                </div>
-              </div>
-            </>
-          )}
-          {ribbonTab === 'view' && (
-            <>
-              {viewNavGroup}
-              <div className="ribbon-sep" />
-              <div className="ribbon-group">
-                <div className="ribbon-group-items">
-                  <button
-                    className="rb-big"
-                    disabled={status !== 'ready' || ocrRunning}
-                    data-tip={t('ocrRecognizeTip')}
-                    onClick={() => startOcrPass(null, 0, Number.POSITIVE_INFINITY)}
-                  >
-                    <span className="rb-big-icon">
-                      <IconEye />
-                    </span>
-                    <span>{t('ocrRecognize')}</span>
-                  </button>
-                </div>
-              </div>
-              <div className="ribbon-sep" />
-              {pageZoomGroup}
-            </>
-          )}
-        </div>
-        <RibbonEdgeScroll />
-      </div>
+      <PdfRibbon h={ribbonHost} />
       <input
         ref={imageFileRef}
         type="file"
@@ -10030,21 +8832,9 @@ export default function App() {
       <div className="app-main">
         {/* dock wrapper animates the width between panel and rail (docs-style 180ms ease);
               the panel stays mounted while collapsed so the chat history survives */}
-        <div
-          className={`ai-dock${aiCollapsed ? ' collapsed' : ''}${
-            !aiSidebarEnabled && aiCollapsed ? ' ai-dock-off' : ''
-          }`}
-        >
-          {aiCollapsed && aiSidebarEnabled && (
-            <button
-              className="ai-rail"
-              data-tip={t('aiOpenAssistant')}
-              aria-label={t('aiOpenAssistant')}
-              onClick={() => setAiCollapsed(false)}
-            >
-              <GensparkMark size={22} />
-            </button>
-          )}
+        {/* collapsed, the panel leaves no rail behind (as in Docs): the ribbon's
+            Genspark AI button reopens it */}
+        <div className={`ai-dock${aiCollapsed ? ' collapsed ai-dock-off' : ''}`}>
           <AiPanel
             api={aiApi}
             filePath={filePath}
@@ -10057,7 +8847,7 @@ export default function App() {
         <div className="app-content">
           {digitalSignatures.length > 0 && (
             <div className={`pdf-sig-banner ${overallSignatureStatus(digitalSignatures)}`}>
-              <IconSignatures />
+              <FluentIcon name="signaturePanel" size={16} />
               <span>
                 {t(
                   {
@@ -10089,9 +8879,11 @@ export default function App() {
                         pendingOutline?.editing ? finishBookmarkEdit() : startBookmarkEdit()
                       }
                     >
-                      <span style={{ fontSize: 12, fontWeight: 600 }} aria-hidden="true">
-                        {pendingOutline?.editing ? '✓' : '✎'}
-                      </span>
+                      {pendingOutline?.editing ? (
+                        <IconCheck size={16} />
+                      ) : (
+                        <FluentIcon name="edit" size={16} />
+                      )}
                     </button>
                   )}
                   <button
@@ -10101,19 +8893,7 @@ export default function App() {
                     data-tip={t('aiCollapsePanel')}
                     onClick={() => setSidebar(null)}
                   >
-                    <svg
-                      width="16"
-                      height="16"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="1.5"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      aria-hidden="true"
-                    >
-                      <path d="m14 6-6 6 6 6" />
-                    </svg>
+                    <IconClose size={16} />
                   </button>
                 </div>
                 <OutlinePanel
@@ -10147,19 +8927,7 @@ export default function App() {
                     data-tip={t('aiCollapsePanel')}
                     onClick={() => setSidebar(null)}
                   >
-                    <svg
-                      width="16"
-                      height="16"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="1.5"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      aria-hidden="true"
-                    >
-                      <path d="m14 6-6 6 6 6" />
-                    </svg>
+                    <IconClose size={16} />
                   </button>
                 </div>
                 <CommentsPanel
@@ -10184,7 +8952,7 @@ export default function App() {
                     aria-label={t('aiCollapsePanel')}
                     onClick={() => setSidebar(null)}
                   >
-                    ×
+                    <IconClose size={16} />
                   </button>
                 </div>
                 <ComparePanel
@@ -10213,7 +8981,7 @@ export default function App() {
                     aria-label={t('aiCollapsePanel')}
                     onClick={() => setSidebar(null)}
                   >
-                    ×
+                    <IconClose size={16} />
                   </button>
                 </div>
                 <AttachmentsPanel
@@ -10406,7 +9174,7 @@ export default function App() {
                 // in handlePageClick before this runs)
                 if (
                   !(e.target as Element).closest?.(
-                    '.pdf-draw-shape, .pdf-note-pin, .pdf-stamp-preview, .pdf-textedit-preview, .pdf-textinsert-preview, .pdf-textedit-input, .pdf-imgedit-layer, .pdf-imgedit-under, .pdf-del-popup',
+                    '.pdf-draw-shape, .pdf-draw-handle, .pdf-note-pin, .pdf-stamp-preview, .pdf-textedit-preview, .pdf-textinsert-preview, .pdf-textedit-input, .pdf-imgedit-layer, .pdf-imgedit-under, .pdf-del-popup',
                   )
                 )
                   setSelected(null)
@@ -10568,7 +9336,14 @@ export default function App() {
                               dispH={geomDispSize(geom).height}
                               scale={scale}
                               color={drawColor}
-                              title={t('signHint')}
+                              title={t(
+                                pagingStrips
+                                  ? 'sealPagingHint'
+                                  : isSeal(pendingSign)
+                                    ? 'sealHint'
+                                    : 'signHint',
+                              )}
+                              strip={pagingStrips ? (pagingStrips.get(origIdx) ?? null) : undefined}
                               onPlace={(vx, vy) => placeSignature(origIdx, vx, vy)}
                             />
                           )}
@@ -11271,18 +10046,20 @@ export default function App() {
                                           <button
                                             className={`pdf-textedit-toggle${textDraft.bold ? ' active' : ''}`}
                                             data-tip={t('texteditBold')}
+                                            aria-label={t('texteditBold')}
                                             onClick={() => toggleDraftFlag('bold')}
                                           >
-                                            B
+                                            <DocsGlyph name="bold" />
                                           </button>
                                           <button
                                             className={`pdf-textedit-toggle pdf-textedit-toggle-i${
                                               textDraft.italic ? ' active' : ''
                                             }`}
                                             data-tip={t('texteditItalic')}
+                                            aria-label={t('texteditItalic')}
                                             onClick={() => toggleDraftFlag('italic')}
                                           >
-                                            I
+                                            <DocsGlyph name="italic" />
                                           </button>
                                           <span
                                             ref={draftColorWrapRef}
@@ -11326,7 +10103,7 @@ export default function App() {
                                                 )
                                               }
                                             >
-                                              <IconEye />
+                                              <PdfGlyph name="revealText" />
                                             </button>
                                           )}
                                           <button
@@ -11335,7 +10112,7 @@ export default function App() {
                                             aria-label={t('texteditDeleteRun')}
                                             onClick={deleteDraftRun}
                                           >
-                                            <IconTrash />
+                                            <FluentIcon name="delete" size={16} />
                                           </button>
                                         </div>
                                         <textarea
@@ -11643,7 +10420,10 @@ export default function App() {
                                 scale={scale}
                                 pageWidth={size.width}
                                 pageHeight={size.height}
-                                drawings={drawings.filter((d) => d.input.pageIndex === origIdx)}
+                                drawings={(selectedStamp
+                                  ? [...drawings, selectedStamp]
+                                  : drawings
+                                ).filter((d) => d.input.pageIndex === origIdx)}
                                 savedNotes={savedNotePins(origIdx)}
                                 activeNoteKey={
                                   activeNote?.origIdx === origIdx ? activeNote.rootKey : null
@@ -11651,7 +10431,13 @@ export default function App() {
                                 tool={readOnly ? null : drawTool}
                                 color={drawColor}
                                 strokeWidth={drawWidth}
-                                selectedId={selected?.kind === 'drawing' ? selected.id : null}
+                                selectedId={
+                                  selected?.kind === 'drawing'
+                                    ? selected.id
+                                    : selectedStamp
+                                      ? SAVED_STAMP_DRAWING_ID
+                                      : null
+                                }
                                 selectTitle={t('removeMarkup')}
                                 noteOpenTitle={t('noteOpen')}
                                 onCommit={(input) => commitDrawing(origIdx, input)}
@@ -11668,9 +10454,10 @@ export default function App() {
                                       : { origIdx, rootKey: key },
                                   )
                                 }}
-                                onSelect={(id, x, y) =>
+                                onSelect={(id, x, y) => {
+                                  if (id === SAVED_STAMP_DRAWING_ID) return
                                   setSelected({ kind: 'drawing', id, ...popupPos(x, y) })
-                                }
+                                }}
                                 onMove={readOnly ? undefined : moveDrawing}
                                 onResize={readOnly ? undefined : resizeDrawing}
                               />
@@ -11960,7 +10747,7 @@ export default function App() {
                   disabled={activeMatches.length === 0}
                   onClick={() => searchStep(-1)}
                 >
-                  ‹
+                  <FluentIcon name="previous" size={16} />
                 </button>
                 <button
                   className="rb-icon"
@@ -11969,10 +10756,15 @@ export default function App() {
                   disabled={activeMatches.length === 0}
                   onClick={() => searchStep(1)}
                 >
-                  ›
+                  <FluentIcon name="next" size={16} />
                 </button>
-                <button className="rb-icon" onClick={closeSearch}>
-                  ×
+                <button
+                  className="rb-icon"
+                  data-tip={t('noteClose')}
+                  aria-label={t('noteClose')}
+                  onClick={closeSearch}
+                >
+                  <IconClose size={16} />
                 </button>
               </div>
             )}
@@ -12011,7 +10803,9 @@ export default function App() {
                       }
                       onClick={() => applyMarkup('underline')}
                     >
-                      <span className="sel-swatch sel-swatch-ul">U</span>
+                      <span className="sel-swatch sel-swatch-ul">
+                        <DocsGlyph name="underline" />
+                      </span>
                     </button>
                     <button
                       type="button"
@@ -12048,7 +10842,9 @@ export default function App() {
                       }
                       onClick={() => applyMarkup('strikeout')}
                     >
-                      <span className="sel-swatch sel-swatch-st">S</span>
+                      <span className="sel-swatch sel-swatch-st">
+                        <DocsGlyph name="strike" />
+                      </span>
                     </button>
                     <span className="pdf-sel-popup-sep" aria-hidden />
                   </>
@@ -12092,7 +10888,7 @@ export default function App() {
                       aria-label={t('formEditText')}
                       onClick={startEditStaticText}
                     >
-                      <IconFormText />
+                      <PdfGlyph name="editFormText" />
                     </button>
                     <span className="pdf-del-popup-sep" />
                   </>
@@ -12105,7 +10901,7 @@ export default function App() {
                       aria-label={t('imageRotateCw')}
                       onClick={() => rotateSelected(1)}
                     >
-                      <IconRotateCw />
+                      <FluentIcon name="rotateRight" size={16} />
                     </button>
                     <button
                       type="button"
@@ -12113,7 +10909,7 @@ export default function App() {
                       aria-label={t('imageRotateCcw')}
                       onClick={() => rotateSelected(-1)}
                     >
-                      <IconRotateCcw />
+                      <FluentIcon name="rotateLeft" size={16} />
                     </button>
                     <button
                       type="button"
@@ -12121,7 +10917,7 @@ export default function App() {
                       aria-label={t('imageFlipH')}
                       onClick={() => flipSelected('h')}
                     >
-                      <IconFlipH />
+                      <FluentIcon name="flipHorizontal" size={16} />
                     </button>
                     <button
                       type="button"
@@ -12129,7 +10925,7 @@ export default function App() {
                       aria-label={t('imageFlipV')}
                       onClick={() => flipSelected('v')}
                     >
-                      <IconFlipV />
+                      <FluentIcon name="flipVertical" size={16} />
                     </button>
                     <span className="pdf-del-popup-sep" />
                     <button
@@ -12138,7 +10934,7 @@ export default function App() {
                       aria-label={t('imageCrop')}
                       onClick={() => openImageDialog('crop')}
                     >
-                      <IconCrop />
+                      <FluentIcon name="crop" size={16} />
                     </button>
                     <button
                       type="button"
@@ -12146,7 +10942,7 @@ export default function App() {
                       aria-label={t('imageCutout')}
                       onClick={() => openImageDialog('cutout')}
                     >
-                      <IconCutout />
+                      <FluentIcon name="removeBackground" size={16} />
                     </button>
                     <button
                       ref={opacityBtnRef}
@@ -12155,7 +10951,7 @@ export default function App() {
                       aria-label={t('imageOpacity')}
                       onClick={() => setOpacityMenu((v) => !v)}
                     >
-                      <IconOpacity />
+                      <FluentIcon name="transparency" size={16} />
                     </button>
                     <button
                       type="button"
@@ -12163,7 +10959,7 @@ export default function App() {
                       aria-label={t('imageReplace')}
                       onClick={startReplaceImage}
                     >
-                      <IconSwapImage />
+                      <FluentIcon name="changePicture" size={16} />
                     </button>
                     {opacityMenu && (
                       <div ref={opacityMenuRef} className="pdf-opacity-menu">
@@ -12183,7 +10979,11 @@ export default function App() {
                     )}
                     <span className="pdf-del-popup-sep" />
                     <button type="button" onClick={toggleImageLayer}>
-                      {selectedImageLayer() === 'aboveText' ? <IconLayerDown /> : <IconLayerUp />}
+                      {selectedImageLayer() === 'aboveText' ? (
+                        <FluentIcon name="sendToBack" size={16} />
+                      ) : (
+                        <FluentIcon name="bringToFront" size={16} />
+                      )}
                       {t(
                         selectedImageLayer() === 'aboveText'
                           ? 'imageLayerBelow'
@@ -12194,7 +10994,7 @@ export default function App() {
                   </>
                 )}
                 <button type="button" className="pdf-del-popup-danger" onClick={deleteSelected}>
-                  <IconTrash />
+                  <FluentIcon name="delete" size={16} />
                   {t(
                     selected.kind === 'pageImage' || selected.kind === 'imageEdit'
                       ? 'deleteImage'
@@ -12278,7 +11078,9 @@ export default function App() {
                       setPageMenu(null)
                     }}
                   >
-                    <span className="pdf-page-menu-check">{handTool === hand ? '✓' : ''}</span>
+                    <span className="pdf-page-menu-check">
+                      {handTool === hand && <IconCheck size={16} />}
+                    </span>
                     {t(hand ? 'handTool' : 'selectTextTool')}
                   </button>
                 ))}
@@ -12292,7 +11094,9 @@ export default function App() {
                       setPageMenu(null)
                     }}
                   >
-                    <span className="pdf-page-menu-check">{aiRegionMode ? '✓' : ''}</span>
+                    <span className="pdf-page-menu-check">
+                      {aiRegionMode && <IconCheck size={16} />}
+                    </span>
                     {t('aiRegionTool')}
                   </button>
                 )}
@@ -12584,6 +11388,20 @@ export default function App() {
                   setSignDlg(false)
                   if (signatureTarget) placeSignatureInField(sig, signatureTarget)
                   else setPendingSign(sig)
+                }}
+              />
+            )}
+            {sealDlg && (
+              <SealDialog
+                t={t}
+                pageCount={visList.length}
+                onCancel={() => setSealDlg(false)}
+                onConfirm={(seal, pagingPages) => {
+                  setSealDlg(false)
+                  const paging: PagingSeal | null = pagingPages
+                    ? { ...seal, pagingPages: pagingPages.flatMap((n) => visList[n - 1] ?? []) }
+                    : null
+                  setPendingSign(paging ?? seal)
                 }}
               />
             )}
@@ -12913,41 +11731,7 @@ export default function App() {
             )}
           </div>
 
-          <footer className="status-bar">
-            <div className="status-left">
-              <span className="status-item">
-                {t('appPageOf', { current: currentPage, total: pageCount })}
-              </span>
-            </div>
-            <div className="status-right">
-              <button
-                className="zoom-btn"
-                data-tip={t('zoomOut')}
-                aria-label={t('zoomOut')}
-                onClick={zoomOut}
-              >
-                −
-              </button>
-              <input
-                className="zoom-slider"
-                type="range"
-                min={MIN_SCALE * 100}
-                max={MAX_SCALE * 100}
-                step={5}
-                value={Math.round(scale * 100)}
-                onChange={(e) => applyScale(Number(e.target.value) / 100, null)}
-              />
-              <button
-                className="zoom-btn"
-                data-tip={t('zoomIn')}
-                aria-label={t('zoomIn')}
-                onClick={zoomIn}
-              >
-                +
-              </button>
-              <span className="zoom-value">{Math.round(scale * 100)}%</span>
-            </div>
-          </footer>
+          <PdfStatusBar h={ribbonHost} />
         </div>
       </div>
     </div>

@@ -82,7 +82,7 @@ test('a Visio drawing opens as an unsaved whiteboard of editable objects', async
       /rotate\(330 /,
     )
 
-    const saved = join(dir, 'out', 'approval.whiteboard')
+    const saved = join(dir, 'out', 'approval.board')
     await mkdir(join(dir, 'out'))
     await launched.app.evaluate(({ dialog }, filePath) => {
       const seen: { path?: string } = {}
@@ -98,7 +98,7 @@ test('a Visio drawing opens as an unsaved whiteboard of editable objects', async
     const defaultPath = await launched.app.evaluate(
       () => (globalThis as unknown as { visioSaveDialog: { path?: string } }).visioSaveDialog.path,
     )
-    expect(defaultPath).toBe(join(dir, 'approval.whiteboard'))
+    expect(defaultPath).toBe(join(dir, 'approval.board'))
     const written = JSON.parse(await readFile(saved, 'utf8')) as Board
     const byText = (text: string) =>
       written.shapes.find((item) => 'text' in item && item.text === text)
@@ -112,7 +112,7 @@ test('a Visio drawing opens as an unsaved whiteboard of editable objects', async
     expect(byText('Start')).toMatchObject({ type: 'rectangle', shape: 'terminator' })
     expect(byText('Approved?')).toMatchObject({ type: 'diamond' })
     expect(Buffer.from(await readFile(source)).equals(Buffer.from(bytes))).toBe(true)
-    await expect(tab.locator('.tab-title')).toHaveText('approval.whiteboard')
+    await expect(tab.locator('.tab-title')).toHaveText('approval.board')
     await expect(board.locator('.board-header')).toContainText('Saved locally')
   } finally {
     await closeAndSaveVideo(launched, 'whiteboard-open-vsdx')

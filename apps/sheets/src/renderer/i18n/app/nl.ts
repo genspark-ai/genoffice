@@ -580,6 +580,7 @@ export const nl = {
   appMarginsNormal: 'Marges: normaal',
   appMarginsWide: 'Marges: breed',
   appMarginsNarrow: 'Marges: smal',
+  appMarginsCustom: 'Marges: aangepast',
   appPaperSizeNote: 'Papierformaat: {name}',
   appPrintScaleNote: 'Afdrukschaal: {scale}%',
   appFitAutomatic: 'automatisch',
@@ -618,6 +619,8 @@ export const nl = {
   appCsvExportNeedsFullLoad:
     'CSV-export vereist een volledig geladen werkmap — wacht tot het laden is voltooid.',
   appCsvExportTooLarge: 'Het blad is te groot om als CSV te exporteren.',
+  appCsvExportWorkbookTooLarge:
+    'Deze werkmap is te groot om volledig in het geheugen te laden, dus hij kan niet als CSV worden geëxporteerd.',
   appCsvExportCanceled: 'CSV-export geannuleerd.',
   appCsvExported: '{path} geëxporteerd.',
   appCsvExportedActiveOnly:
@@ -1130,6 +1133,8 @@ export const nl = {
   appMarginNormal: 'Normaal',
   appMarginWide: 'Breed',
   appMarginNarrow: 'Smal',
+  appMarginCustom: 'Aangepast',
+  appMarginCustomOpen: 'Aangepaste marges…',
   appOrientationLabel: 'Afdrukstand',
   appOrientationTitle: 'Afdrukstand — {value}',
   appPortrait: 'Staand',
@@ -1659,6 +1664,9 @@ export const nl = {
   appVisualFlipV: 'Verticaal spiegelen',
   appVisualFlipH: 'Horizontaal spiegelen',
   appCtxPasteVisual: 'Afbeelding of vorm plakken',
+  appCtxFloatCellPicture: 'Converteren naar zwevende afbeelding',
+  appCellPictureFloatFailed:
+    'Deze celafbeelding kon niet naar een zwevende afbeelding worden geconverteerd.',
 
   // ── Spelling check (F7 / Review ▸ Proofing) ──
   appSpellTitle: 'Spelling',
@@ -1684,4 +1692,20 @@ export const nl = {
   appSpellUnavailable: 'Spellingcontrole is niet beschikbaar in dit venster.',
   appSpellReplaceAll: 'Alle vervangen door "{suggestion}"',
   appSpellChangedAll: '{count} cellen met "{word}" gecorrigeerd.',
+  appSpellingBtn: 'Spelling',
+  appPrevComment: 'Vorige opmerking',
+  appNextComment: 'Volgende opmerking',
+  appWorkbookLinks: 'Werkmapkoppelingen',
+  appAccountingFormat: 'Financiële getalnotatie',
+  appPercentStyle: 'Procentnotatie',
+  appCommaStyle: 'Duizendtalnotatie',
+  appFillShading: 'Opvulkleur',
+  appNumberFormatLabel: 'Getalnotatie',
+  appChartCatScatter: 'Spreiding (X, Y)',
+  appChartCatCombo: 'Combinatie',
+  appNumTextTitle: 'Als tekst opgeslagen getal',
+  appNumTextBody:
+    'Het getal in deze cel heeft een tekstopmaak of wordt voorafgegaan door een apostrof.',
+  appNumTextConvert: 'Converteren naar getal',
+  appNumTextIgnore: 'Fout negeren',
 } satisfies Record<keyof typeof zh, string>

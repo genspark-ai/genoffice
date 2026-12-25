@@ -69,6 +69,7 @@ export const zhTW = {
   aiNameFile: '用 AI 命名…',
   ribbonCollapse: '摺疊功能區',
   ribbonExpand: '展開功能區',
+  ribbonCompact: '緊湊功能區（僅圖示）',
   ribbonGroupInsert: '插入',
   editText: '編輯文字',
   fontSize: '字號',

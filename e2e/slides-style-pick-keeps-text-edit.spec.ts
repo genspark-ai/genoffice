@@ -11,7 +11,7 @@ import { join, resolve } from 'node:path'
 import { createRequire } from 'node:module'
 import JSZip from 'jszip'
 import type { SlidesApi } from '../apps/slides/src/shared/ipc'
-import { holdEvaluations } from './helpers'
+import { holdEvaluations, revealInGroup } from './helpers'
 
 declare global {
   interface Window {
@@ -142,10 +142,9 @@ const boxOf = (page: Page) =>
 async function openShapeControl(page: Page, label: string): Promise<void> {
   const control = page.locator(`.ribbon-body button[aria-label="${label}"]`).first()
   const folded = page
-    .locator('.ribbon-body [data-rbgroup="drawing"] button.rb-big')
+    .locator('.ribbon-body [data-ribbon-group="drawing"] button.rb-group-fold')
     .filter({ hasText: 'Drawing' })
-  await expect(control.or(folded).first()).toBeVisible({ timeout: 15_000 })
-  if (!(await control.isVisible())) await folded.click({ timeout: 15_000 })
+  await revealInGroup(control.first(), folded.first())
   await control.click({ timeout: 15_000 })
 }
 
@@ -232,7 +231,7 @@ for (const layout of LAYOUTS) {
     test.setTimeout(180_000)
     const { app, page, dir } = await openDeck({ width: 1100, height: 800 }, layout.platform)
     try {
-      const band = page.locator('.ribbon-body')
+      const band = page.locator('[data-ribbon-body]')
       const bold = page.locator('.ribbon-body button[aria-label="Bold"]')
       await expect(bold).toBeVisible({ timeout: 15_000 })
       // no group folds into a button: the band fits, or it scrolls with the arrow showing at the edge that hides commands
@@ -289,8 +288,8 @@ for (const layout of LAYOUTS) {
     test.setTimeout(180_000)
     const { app, page, dir } = await openDeck({ width: 720, height: 700 }, layout.platform)
     try {
-      const band = page.locator('.ribbon-body')
-      const aiGroup = page.locator('.ribbon-body [data-rbgroup="ai"]')
+      const band = page.locator('[data-ribbon-body]')
+      const aiGroup = page.locator('.ribbon-body [data-ribbon-group="ai"]')
       await expect(aiGroup.locator('button').first()).toBeVisible({ timeout: 15_000 })
       const width = await page.evaluate(() => window.innerWidth)
       expect(width).toBeLessThanOrEqual(760)
@@ -322,15 +321,22 @@ for (const layout of LAYOUTS) {
       const editor = page.locator('.slide-text-editor')
       await expect(editor).toBeFocused()
 
-      // the four AI controls are on the band itself, not behind a group button
-      await expect(aiGroup.locator('button')).toHaveText([
-        'Genspark AI',
+      // Genspark AI is one split button on the band; its ⌄ lists the one-click AI actions
+      const entry = aiGroup.locator('button.rb-big.rb-split.ai-entry')
+      await expect(entry).toHaveCount(1)
+      await expect(entry).toContainText('Genspark')
+      await entry.scrollIntoViewIfNeeded()
+      await expect(entry).toBeInViewport()
+      const caret = aiGroup.locator('.rb-caret-hit[aria-label="Genspark"]')
+      await caret.click()
+      const menu = aiGroup.locator('.rb-drop.rb-menu.rb-ai-menu')
+      await expect(menu).toBeVisible()
+      await expect(menu.getByRole('menuitem')).toHaveText([
         'AI Beautify',
         'AI Fact Check',
         'AI Image',
       ])
-      const beautify = aiGroup.locator('button', { hasText: 'AI Beautify' })
-      await beautify.scrollIntoViewIfNeeded()
+      const beautify = menu.getByRole('menuitem', { name: 'AI Beautify' })
       await expect(beautify).toBeInViewport()
       await expect(beautify).toBeEnabled()
       await expect(editor).toBeFocused()

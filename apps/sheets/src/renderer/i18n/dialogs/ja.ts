@@ -129,6 +129,8 @@ export const ja = {
   dlgHfFooterLeft: 'フッター · 左',
   dlgHfFooterCenter: 'フッター · 中央',
   dlgHfFooterRight: 'フッター · 右',
+  dlgMarginsHeader: 'ヘッダー',
+  dlgMarginsFooter: 'フッター',
   dlgHfPageNumber: 'ページ番号',
   dlgHfPageCount: '総ページ数',
   dlgHfDate: '日付',

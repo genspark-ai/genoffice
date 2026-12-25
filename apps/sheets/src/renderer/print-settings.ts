@@ -5,6 +5,10 @@
  * _xlnm.Print_Area / _xlnm.Print_Titles defined names).
  */
 import { columnIndex, columnLabel, parseRange } from '@genoffice/xlsx-gateway/domain/cell-address'
+import {
+  MAX_PAGE_MARGIN_INCHES,
+  type PageMarginsSetting,
+} from '@genoffice/xlsx-gateway/shared/edit-schemas'
 import type { WorkbookPagePrintSettings } from '../shared/desktop-api'
 import type { HeaderFooterParts, PageSetupJournalState, StructuralJournalOp } from './edit-journal'
 import { fileRangeToScreenRange, fileToScreen } from './view-transform'
@@ -74,8 +78,49 @@ const MARGIN_PRESETS: Record<'normal' | 'wide' | 'narrow', PrintMargins> = {
   narrow: { left: 0.25, right: 0.25, top: 0.75, bottom: 0.75, header: 0.3, footer: 0.3 },
 }
 
-/// The export wire caps margins at 3in per side.
-const MAX_MARGIN_INCHES = 3
+const MARGIN_EDGES = ['left', 'right', 'top', 'bottom', 'header', 'footer'] as const
+
+/// Each edge clamped to what the export wire carries (3in a side).
+export function clampMargins(margins: PrintMargins): PrintMargins {
+  const clamp = (value: number): number =>
+    Number.isFinite(value) ? Math.min(Math.max(value, 0), MAX_PAGE_MARGIN_INCHES) : 0
+  return {
+    left: clamp(margins.left),
+    right: clamp(margins.right),
+    top: clamp(margins.top),
+    bottom: clamp(margins.bottom),
+    header: clamp(margins.header),
+    footer: clamp(margins.footer),
+  }
+}
+
+/// The session's margins (a preset or custom values) over the file's.
+export function resolveMargins(
+  session: PageMarginsSetting | undefined,
+  file: PrintMargins | undefined,
+): PrintMargins {
+  if (typeof session === 'string') return MARGIN_PRESETS[session]
+  const explicit = session ?? file
+  return explicit === undefined ? MARGIN_PRESETS.normal : clampMargins(explicit)
+}
+
+/// `margins:custom:` command payload: the six edges in inches, comma separated.
+export function encodeMargins(margins: PrintMargins): string {
+  return MARGIN_EDGES.map((edge) => margins[edge]).join(',')
+}
+
+/// null unless all six are in range; Custom Margins rejects rather than clamps.
+export function decodeMargins(payload: string): PrintMargins | null {
+  const values = payload.split(',').map((part) => (part.trim() === '' ? Number.NaN : Number(part)))
+  if (
+    values.length !== MARGIN_EDGES.length ||
+    values.some((value) => !Number.isFinite(value) || value < 0 || value > MAX_PAGE_MARGIN_INCHES)
+  ) {
+    return null
+  }
+  const [left = 0, right = 0, top = 0, bottom = 0, header = 0, footer = 0] = values
+  return { left, right, top, bottom, header, footer }
+}
 
 /// File-space title columns → screen space (column axis only).
 function mapTitleColumnsToScreen(
@@ -163,21 +208,7 @@ export function resolveEffectivePageSetup(
   /// (journal-sourced values are already screen space).
   ops: readonly StructuralJournalOp[] = [],
 ): EffectivePageSetup {
-  const clampMargin = (value: number): number => Math.min(Math.max(value, 0), MAX_MARGIN_INCHES)
-  const fileMargins = file?.margins
-  const margins =
-    journal.margins !== undefined
-      ? MARGIN_PRESETS[journal.margins]
-      : fileMargins !== undefined
-        ? {
-            left: clampMargin(fileMargins.left),
-            right: clampMargin(fileMargins.right),
-            top: clampMargin(fileMargins.top),
-            bottom: clampMargin(fileMargins.bottom),
-            header: clampMargin(fileMargins.header),
-            footer: clampMargin(fileMargins.footer),
-          }
-        : MARGIN_PRESETS.normal
+  const margins = resolveMargins(journal.margins, file?.margins)
   const fitToPage = journal.fitToPage ?? file?.fitToPage ?? false
   // OOXML default when fitToPage is on and fitToWidth/fitToHeight are
   // absent is 1 page on that axis.

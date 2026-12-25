@@ -314,7 +314,9 @@ test('a shape takes a share of the page from Size and Position, keeps it in the 
 
     // narrower margins: both shares are worked out again against the wider text area (7.5 in)
     const margins = page
-      .locator('[data-ribbon-body] button:is(.rb-big, .rb-small)', { hasText: 'Margins' })
+      .locator('[data-ribbon-body] button:is(.rb-big, .rb-small):not(.rb-group-fold)', {
+        hasText: 'Margins',
+      })
       .first()
     if (!(await margins.isVisible()))
       await page.locator('.ribbon-tab', { hasText: /^Layout$/ }).click()

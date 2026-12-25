@@ -1,0 +1,782 @@
+/* ================= the Slides ribbon in the suite's Office language =================
+ * PowerPoint for Mac's ribbon, drawn with the Docs ribbon's grammar
+ * (packages/ui/RIBBON-SPEC.md): Fluent glyphs where the meaning matches and the
+ * shared hand-drawn Office glyphs elsewhere, 32px on big buttons, 20px Fluent
+ * (18px hand-drawn) on the Font / Paragraph rows, 16px on stacks and in menus,
+ * Word's ⌄, grey pressed plates, the gallery frame, the filled shape
+ * silhouettes, the pen tray and the 14px check box. The shell is the Docs
+ * flat band (#f5f5f5 from title bar through the ribbon to the status bar).
+ *
+ * Numbers mirror @genoffice/ui/ribbon-metrics by value (CSS cannot import
+ * them): FL_BIG 32, FL_SMALL 20, GLYPH_ROW 18, FL_STACK 16, BIG_PLATE 32,
+ * SMALL_PLATE 24 x 22, SMALL_ROW_GAP 9, PLATE_RADIUS 5, CARET 6 x 4,
+ * FONT_NAME_FIELD 84, FONT_SIZE_FIELD 36. Loaded after styles.css, so a rule
+ * here wins at equal specificity; it replaces the older Pages-flavoured layer
+ * where the two disagree. No raw colour in a rule: every colour is a token. */
+
+:root {
+  /* Word for Mac's light chrome, shared with Docs: one near-white band from
+     the title bar through the ribbon, a mid-grey rule under it, a darker canvas */
+  --ribbon-frame-bg: #f5f5f5;
+  --slides-ribbon-rule: #cccccc;
+  /* Word's ⌄ ink, darker than the glyph grey */
+  --slides-caret-ink: #3a3a38;
+}
+
+[data-theme='dark'] {
+  --ribbon-frame-bg: #1a1a1a;
+  --slides-ribbon-rule: var(--toolbar-hairline);
+  --slides-caret-ink: #d6d6d6;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']):not([data-theme='dark']) {
+    --ribbon-frame-bg: #1a1a1a;
+    --slides-ribbon-rule: var(--toolbar-hairline);
+    --slides-caret-ink: #d6d6d6;
+  }
+}
+
+/* ---- the band ---- */
+.ribbon {
+  border-bottom-color: var(--slides-ribbon-rule);
+}
+
+/* ---- glyphs: Fluent and the Office line art ---- */
+.ribbon-body .fl-icon,
+.ribbon .rb-drop .fl-icon,
+.rb-menu .fl-icon {
+  display: block;
+  flex: none;
+  margin: 0;
+  fill: currentColor;
+  stroke: none;
+}
+
+.ribbon-body .wd-icon,
+.ribbon .rb-drop .wd-icon {
+  display: block;
+  flex: none;
+  margin: 0;
+  overflow: visible;
+}
+
+/* Word's ribbon draws its glyphs in near-black ink, not toolbar grey; the
+   paragraph line glyphs a step lighter so their blue marks carry the shape */
+.ribbon-body :is(.fl-icon, .wd-icon) {
+  color: var(--text);
+}
+
+/* a hand-drawn glyph on a small icon button takes the row's ink whatever its
+   grid: a 32-unit glyph drawn at row size (Columns, Text Direction) matches
+   the 16-unit ones beside it, as every .rb-icon does in Docs */
+.ribbon-body .rb-icon > .wd-icon {
+  color: var(--toolbar-ink);
+}
+
+/* big buttons: the 32px glyph on a 32px plate; the plate gives back its
+   vertical padding so plate + two caption lines still fit the 80px band */
+.ribbon:not(.ribbon-compact)
+  .ribbon-body
+  .rb-big:not(
+    .rb-drop *,
+    :is([data-fit='rows'], [data-fit='icons']) :is([data-fit-row], [data-fit-row] *)
+  )
+  .rb-big-icon {
+  height: 32px;
+  min-height: 32px;
+}
+
+/* the Genspark mark leads the band at 24px on the same 32px plate, in full
+   text ink (Docs) */
+.ribbon-body .rb-big.ai-entry .rb-big-icon svg.genspark-mark {
+  width: 24px;
+  height: 24px;
+  margin: 4px 2px;
+  color: var(--text);
+}
+
+/* its plate does not overhang the caption, so the mark stands at the same x
+   as in the other editors and holds still when switching tabs */
+.ribbon:not(.ribbon-compact) .ribbon-body .rb-big.ai-entry .rb-big-icon {
+  margin: 0;
+}
+
+/* the animation gallery glyphs draw in their category colour (entrance
+   green, emphasis yellow, exit red...), set on the .rb-anim-* cell; the
+   motion paths keep the ink line of the Path Animation glyph */
+.ribbon-body .rb-anim-glyph:not(.rb-anim-path) > .wd-icon {
+  color: inherit;
+}
+
+/* compact density: one row of small glyphs, no captions */
+.ribbon-compact .ribbon-body .rb-big-icon > :is(.fl-icon, .wd-icon),
+.ribbon-compact .ribbon-body .rb-split-main > :is(.fl-icon, .wd-icon),
+.ribbon-compact .ribbon-body .rb-big-icon > svg[width='32'] {
+  width: 22px !important;
+  height: 22px !important;
+}
+
+/* compact: a hand-drawn glyph at 22px keeps its 1px line */
+.ribbon-compact .ribbon-body .rb-big-icon > .wd-icon[data-fl-size='32'] {
+  stroke-width: 1.45 !important;
+}
+
+.ribbon-compact .ribbon-body .rb-big-icon > .wd-icon[data-fl-size='16'] {
+  stroke-width: 0.73 !important;
+}
+
+/* stacked small rows (Layout / Reset / Section, Pictures / Shapes / Text
+   Box, the picture tools...): 16px glyphs, whatever their box */
+.ribbon-body .rb-small > :is(.fl-icon, .wd-icon) {
+  width: 16px;
+  height: 16px;
+}
+
+/* the old 24-unit line glyphs that remain (Save / Undo / Redo stay on the tab
+   row; the transition and effect cells) keep their own stroke pinning */
+
+/* ---- Word's ⌄: 6 x 4px on a ~1.5px line, in the darker caret ink ---- */
+.ribbon-body .rb-caret:not(.rb-drop:not(.rb-para-drop) *) {
+  width: 11px;
+  height: 11px;
+}
+
+.ribbon-body .rb-caret:not(.rb-drop:not(.rb-para-drop) *) path {
+  stroke-width: 3.2;
+}
+
+.ribbon-body :is(.rb-big-icon, .rb-small, .rb-icon, .rb-caret-hit, .rb-isplit-caret) .rb-caret,
+.ribbon-body .rb-gallery-tab .rb-caret,
+.ribbon-body .rb-size-caret .rb-caret {
+  color: var(--slides-caret-ink);
+}
+
+.ribbon-body .rb-big-icon > .rb-caret {
+  margin: 0 0 0 4px;
+}
+
+.rb-caret-inline {
+  display: inline-flex;
+  margin-left: 1px;
+}
+
+.ribbon-body .rb-font-caret {
+  opacity: 1;
+}
+
+/* ---- split big buttons (Paste, New Slide, Genspark AI, Eraser, Preview) ----
+ * glyph and ⌄ one pill on the 32px plate, the ⌄ half as tall as the glyph's */
+.ribbon-body .rb-split .rb-split-main {
+  padding: 0 4px;
+}
+
+.ribbon-body .rb-split .rb-caret-hit {
+  width: 14px;
+}
+
+/* while a split's menu is open the whole pill stays lit (Docs) */
+.ribbon-body .rb-split:has(.rb-caret-hit.active) .rb-split-main {
+  background: var(--toolbar-hover);
+}
+
+/* the Genspark entry opens and closes the assistant, which shows for itself
+   whether it is open: no pressed plate on the glyph half */
+.ribbon-body .rb-big.ai-entry.active:not(:hover) .rb-big-icon,
+.ribbon-body .rb-big.ai-entry.active .rb-split-main:not(:hover) {
+  background: transparent;
+}
+
+.ribbon-body .rb-big.ai-entry.rb-split:hover .rb-big-icon {
+  background: none;
+}
+
+/* its ⌄ menu: the one-click AI actions in their brand glyphs */
+.rb-ai-menu button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.rb-ai-menu .rb-menu-glyph.ai-feature-icon {
+  width: 16px;
+  height: 16px;
+  top: 0;
+}
+
+.rb-ai-menu .rb-menu-glyph.ai-feature-icon svg {
+  width: 16px;
+  height: 16px;
+  color: var(--color-brand-secondary);
+}
+
+/* ---- the Font and Paragraph rows: Word's small-button rhythm ----
+ * 22px rows 9px apart (31px centre to centre), ~24 x 22 plates, an 84px font
+ * name and a 36px size field, as the Docs Font group */
+.ribbon:not(.ribbon-compact)
+  .ribbon-body
+  .ribbon-group
+  .rb-col:not(.rb-clip-col, .rb-drop *):has(> div.rb-row + div.rb-row):not(
+    :has(> div.rb-row + div.rb-row + div.rb-row)
+  ) {
+  gap: 9px;
+  margin-top: 0;
+  position: relative;
+  top: -1px;
+}
+
+.ribbon:not(.ribbon-compact)
+  .ribbon-body
+  .rb-col:not(.rb-clip-col, .rb-drop *):has(> div.rb-row + div.rb-row)
+  > .rb-row
+  :is(.rb-icon, .rb-font-btn, .rb-isplit-caret):not(.rb-drop *) {
+  height: 22px;
+}
+
+.ribbon-body .rb-col > .rb-row:not(.rb-drop *) .rb-icon {
+  min-width: 24px;
+  padding: 0 3px;
+}
+
+.ribbon-body .rb-font-name {
+  width: 101px;
+}
+
+.ribbon-body .rb-font-size {
+  width: 52px;
+}
+
+/* the two rows of a group end on one edge: the shorter row shares out the
+   difference between its buttons */
+.ribbon-body .rb-col:not(.rb-drop *) > .rb-row {
+  justify-content: space-between;
+}
+
+/* a toggled-on control sits on the grey pressed plate and keeps its own
+   glyph colours (Docs; PowerPoint's B / I / U, alignments, direction) */
+.ribbon-body .rb-icon.active,
+.ribbon-body .rb-icon.active:hover:not(:disabled) {
+  background: var(--toolbar-pressed);
+  color: inherit;
+}
+
+.ribbon-body .rb-icon.active .rb-caret {
+  color: var(--slides-caret-ink);
+}
+
+/* inline splits (Bullets, Numbering): glyph and ⌄ one pill, the half under
+   the pointer a step darker, the whole pill lit while its menu is open */
+.rb-isplit {
+  display: inline-flex;
+  align-items: stretch;
+}
+
+.rb-isplit > .rb-icon {
+  border-radius: 5px 0 0 5px;
+}
+
+.rb-isplit-caret {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 13px;
+  padding: 0;
+  border: none;
+  border-radius: 0 5px 5px 0;
+  background: none;
+  cursor: pointer;
+}
+
+.rb-isplit-caret:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.rb-isplit:hover > .rb-icon:not(:disabled),
+.rb-isplit:hover > .rb-isplit-caret:not(:disabled),
+.rb-isplit:has(> .rb-isplit-caret.active) > .rb-icon:not(:disabled) {
+  background: var(--toolbar-hover);
+}
+
+.rb-isplit > .rb-icon:hover:not(:disabled),
+.rb-isplit > .rb-isplit-caret:hover:not(:disabled),
+.rb-isplit > .rb-isplit-caret.active {
+  background: var(--toolbar-pressed);
+}
+
+/* the bullet / numbering library opened from the ⌄ keeps the panel's layout */
+.rb-list-drop {
+  max-height: calc(100vh - 140px);
+  overflow-y: auto;
+}
+
+/* compact: the two Paragraph rows go side by side like the Font rows */
+.ribbon-compact .rb-para-rows > .rb-row {
+  flex-wrap: nowrap;
+}
+
+/* ---- the gallery frame (Design ▸ Themes, Transitions, Animations) ----
+ * Docs' style gallery: one white hairline frame, the cards in a row, the full
+ * gallery's ⌄ always in view at the frame's end */
+.ribbon-body .rb-gallery {
+  position: relative;
+  align-self: center;
+  margin: 0 2px;
+}
+
+.ribbon-body .rb-gallery-frame {
+  display: flex;
+  align-items: stretch;
+  padding: 2px;
+  border: 1px solid var(--toolbar-field-border);
+  border-radius: 10px;
+  background: var(--surface);
+}
+
+.ribbon-body .rb-gallery-cards {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+/* the theme tiles stand 8px apart; the inset is the current tile's 4px ring,
+   so it keeps 2px off the frame on every side */
+.ribbon-body .rb-theme-frame .rb-gallery-cards {
+  gap: 8px;
+  padding: 4px;
+}
+
+.ribbon-body .rb-gallery-frame > .rb-gallery-tab {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  margin-inline-start: 2px;
+  padding: 0;
+  border: none;
+  border-radius: 4px 7px 7px 4px;
+  background: none;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.ribbon-body .rb-gallery-frame > .rb-gallery-tab:hover:not(:disabled) {
+  background: var(--toolbar-hover);
+}
+
+.ribbon-body .rb-gallery-frame > .rb-gallery-tab.active {
+  background: var(--toolbar-pressed);
+}
+
+.ribbon-body .rb-gallery-frame > .rb-gallery-tab:disabled {
+  cursor: default;
+}
+
+/* the dropdown under the frame anchors to the gallery, not the tab */
+.ribbon-body .rb-gallery {
+  anchor-name: --rb-drop-wrap;
+  anchor-scope: --rb-drop-wrap;
+}
+
+/* the cards inside the frame: the transition / effect cells keep their big
+   button form, smaller plates; the selected one wears the app's brand
+   colour, not Word's blue */
+.ribbon-body .rb-gallery-cards > .rb-big {
+  top: 0 !important;
+  padding: 1px 3px 2px !important;
+  gap: 2px !important;
+}
+
+/* the 32px glyph inside the plate's 1px selection border */
+.ribbon-body .rb-gallery-cards > .rb-big > .rb-big-icon {
+  height: 34px !important;
+  min-height: 34px !important;
+  border: 1px solid transparent;
+}
+
+.ribbon-body .rb-gallery-cards > .rb-big > span:not(.rb-big-icon) {
+  min-height: 13px !important;
+  font-size: 10.5px;
+  line-height: 13px !important;
+}
+
+.ribbon-body .rb-gallery-cards > .rb-big.active > .rb-big-icon,
+.ribbon .rb-drop .rb-big.active > .rb-big-icon,
+.ribbon-body .theme-card.active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+/* theme cards in the frame: Docs' style tiles, the current one in a ring */
+.ribbon-body .rb-gallery-cards > .theme-card {
+  width: 72px;
+  height: 48px;
+}
+
+.ribbon .theme-card.theme-card.active {
+  border-color: var(--border);
+  background: var(--surface);
+  box-shadow:
+    0 0 0 3px var(--accent-soft),
+    0 0 0 4px var(--accent);
+}
+
+.ribbon-body .theme-card:hover:not(:disabled) {
+  border-color: var(--accent);
+  box-shadow: none;
+}
+
+/* the full gallery under a frame: four cards a row, round corners */
+.ribbon .rb-gallery-menu {
+  padding: 6px;
+  border-radius: 12px;
+}
+
+.ribbon .rb-gallery-menu-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 74px);
+  gap: 6px;
+}
+
+.ribbon .rb-gallery-menu .theme-card {
+  height: 62px;
+}
+
+/* ---- Design ▸ Variants: the menu of the big Variants button ----
+ * PowerPoint 16.118 opens one row of the variant previews; ours are the
+ * deck's variant swatches, two to a row, as large previews */
+.ribbon .ribbon-body .rb-drop .rb-menu.variant-gallery {
+  display: grid;
+  grid-template-columns: repeat(2, 108px);
+  gap: 8px;
+  padding: 4px;
+}
+
+.ribbon .ribbon-body .rb-drop .rb-menu.variant-gallery > button.variant-card {
+  width: 108px;
+  height: 60px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+}
+
+.ribbon .ribbon-body .rb-drop .rb-menu.variant-gallery > button.variant-card:hover {
+  border-color: var(--accent);
+  background: none;
+}
+
+.ribbon .ribbon-body .rb-drop .rb-menu.variant-gallery > button.variant-card.active {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+
+.ribbon .ribbon-body .rb-drop .rb-menu.variant-gallery .variant-swatch {
+  padding: 8px 10px;
+  gap: 4px;
+}
+
+/* ---- the shape galleries: Word's filled silhouettes ----
+ * a grey strip per group, twelve 42px plates a row, 30px silhouettes */
+.rb-shape-gallery.rb-shape-gallery-filled {
+  width: 560px;
+  /* never past the bottom of a short window: the last rows must scroll into view */
+  max-height: min(620px, calc(100vh - 150px));
+  padding: 0 0 6px;
+  scrollbar-gutter: stable;
+  box-sizing: border-box;
+}
+
+.rb-shape-gallery-filled .rb-drop-title {
+  margin: 0 0 4px;
+  padding: 5px 10px;
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--text);
+  background: var(--surface-subtle);
+  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+}
+
+.rb-shape-gallery-filled > div:first-child > .rb-drop-title {
+  border-top: none;
+}
+
+.rb-shape-gallery-filled .rb-shape-grid {
+  grid-template-columns: repeat(12, 42px);
+  gap: 2px;
+  margin-bottom: 6px;
+  padding: 0 8px;
+}
+
+.rb-shape-gallery-filled .rb-shape-cell {
+  width: 42px;
+  height: 42px;
+  padding: 0;
+  border-radius: 3px;
+  color: var(--text-secondary);
+}
+
+.rb-shape-gallery-filled .rb-shape-cell:hover {
+  border-color: var(--wd-ico-blue);
+  background: var(--accent-soft);
+}
+
+/* the dropdown holding the filled gallery: no extra padding round the strips */
+.rb-drop:has(> .rb-shape-gallery-filled) {
+  padding: 0;
+  overflow: hidden;
+}
+
+/* ---- Draw ▸ Pens: Word's tray ----
+ * the pens share one white hairline field; each slot is a 40 x 52 plate
+ * holding one upright 20 x 50 barrel painted in its ink; Add stands outside */
+.ribbon-body .ink-pens {
+  gap: 0;
+}
+
+.ribbon-body .ink-pens > .rb-drop-wrap:has(> .ink-pen-slot) {
+  align-self: center;
+  padding: 2px 1px;
+  border: 1px solid var(--toolbar-field-border);
+  border-inline-width: 0;
+  background: var(--surface);
+}
+
+.ribbon-body .ink-pens > .rb-drop-wrap:has(> .ink-pen-slot):first-child {
+  padding-inline-start: 6px;
+  border-inline-start-width: 1px;
+  border-start-start-radius: 5px;
+  border-end-start-radius: 5px;
+}
+
+.ribbon-body .ink-pens > .rb-drop-wrap:has(> .ink-pen-slot):has(+ .rb-drop-wrap > .ink-pen-add) {
+  padding-inline-end: 6px;
+  border-inline-end-width: 1px;
+  border-start-end-radius: 5px;
+  border-end-end-radius: 5px;
+  margin-inline-end: 6px;
+}
+
+.ribbon-body .ink-pen-slot,
+.ribbon-body .ink-pen-slot:not(:disabled):hover,
+.ribbon-body .ink-pen-slot.active {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 52px;
+  padding: 0;
+  gap: 0;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  color: var(--toolbar-ink);
+}
+
+.ribbon-body .ink-pen-slot:not(.active):not(:disabled):hover {
+  background: var(--toolbar-hover);
+}
+
+.ribbon-body .ink-pen-slot.active,
+.ribbon-body .ink-pen-slot.active:not(:disabled):hover {
+  background: var(--toolbar-pressed);
+}
+
+.ribbon-body .ink-pen-glyph {
+  display: inline-flex;
+  padding: 0;
+  width: auto;
+  height: auto;
+}
+
+.ribbon-body .ink-pen-barrel {
+  display: block;
+  flex: none;
+}
+
+.ribbon-body .ink-pen-caret {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 11px;
+  height: 18px;
+  padding: 0;
+  border-radius: 0 0 5px 0;
+  background: none;
+}
+
+.ribbon-body .ink-pen-slot.active:not(:disabled) .ink-pen-caret:hover {
+  background: var(--toolbar-hover);
+}
+
+/* compact: the same tray, barrels at 12 x 30 */
+.ribbon-compact .ribbon-body .ink-pens > .rb-drop-wrap:has(> .ink-pen-slot) {
+  padding-block: 0;
+}
+
+.ribbon-compact .ribbon-body .ink-pen-slot,
+.ribbon-compact .ribbon-body .ink-pen-slot:not(:disabled):hover,
+.ribbon-compact .ribbon-body .ink-pen-slot.active {
+  width: 26px;
+  height: 32px;
+}
+
+.ribbon-compact .ribbon-body .ink-pen-barrel {
+  width: 12px;
+  height: 30px;
+}
+
+.ribbon-compact .ribbon-body .ink-pen-caret {
+  width: 7px;
+  height: 12px;
+}
+
+/* the eraser and the lasso stay on while armed: the grey pressed plate, as
+   every other on/off control */
+.ribbon .ribbon-body .rb-big.active.armed:not(.rb-drop *) .rb-big-icon {
+  background: var(--toolbar-pressed);
+}
+
+/* ---- View ▸ Show: Word's 14px check boxes ----
+ * a rounded box before each caption, ticked in the app's accent; the row
+ * takes no pressed plate (the tick carries the state) */
+.ribbon-body .rb-check-box {
+  width: 14px;
+  height: 14px;
+  border: 1px solid var(--toolbar-field-border);
+  border-radius: 3px;
+  background: var(--surface);
+  box-sizing: border-box;
+}
+
+.ribbon-body .rb-check.on .rb-check-box {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--surface);
+}
+
+.ribbon-body .rb-check-box svg path {
+  stroke-width: 2.6;
+}
+
+.ribbon-body .rb-check {
+  gap: 7px;
+}
+
+/* ---- Review ▸ Spelling / Translate: the AI glyphs on the same 32px plate
+   as every other big glyph ---- */
+.ribbon:not(.ribbon-compact) .ribbon-body .rb-big-icon:has(> .ai-feature-icon) {
+  height: 32px;
+  min-height: 32px;
+}
+
+.ribbon-body .rb-big-icon > .ai-feature-icon {
+  width: 32px;
+  height: 32px;
+}
+
+.ribbon-body .rb-big-icon > .ai-feature-icon svg {
+  width: 28px;
+  height: 28px;
+  stroke-width: 1.1;
+}
+
+/* ---- menus: the 16px glyph before each name ---- */
+.rb-menu .rb-menu-glyph > :is(.fl-icon, .wd-icon) {
+  width: 16px;
+  height: 16px;
+}
+
+.rb-menu .rb-menu-glyph:has(> :is(.fl-icon, .wd-icon, .rb-menu-check)) {
+  width: 22px;
+  top: 0;
+}
+
+/* ---- the band never shows a transform-lifted stack ----
+ * stacks that hold a dropdown are nudged with a relative offset, so the
+ * dropdown's fixed position resolves against the viewport, above the page */
+.ribbon-body .rb-col,
+.ribbon-body .rb-row,
+.ribbon-body .rb-gallery-cards {
+  transform: none;
+}
+
+/* ---- compact density: the gallery frames fit the 45px band ----
+ * the theme cards take their compact 46 x 30 size and the transition / effect
+ * cells show their glyph alone (the name stays in the accessibility tree) */
+.ribbon-compact .ribbon-body .rb-gallery-frame {
+  padding: 0 2px;
+}
+
+.ribbon-compact .ribbon-body .rb-gallery-cards {
+  padding: 1px 0;
+}
+
+.ribbon-compact .ribbon-body .rb-gallery-cards > .theme-card {
+  width: 46px;
+  height: 30px;
+}
+
+.ribbon-compact .ribbon-body .rb-gallery-cards > .rb-big > .rb-big-icon {
+  height: 26px !important;
+  min-height: 26px !important;
+}
+
+/* ---- captions: the Docs split, 12px on the button, 11px on its caption ----
+ * (CAPTION_FONT on the button box, the caption text a step smaller, exactly
+ * as the Docs band measures; the ribbon-fit ladder only sees the caption) */
+.ribbon-body .rb-big:not(.rb-drop *) {
+  font-size: 12px;
+}
+
+.ribbon-body .rb-big:not(.rb-drop *) > span:not(.rb-big-icon) {
+  font-size: 11px;
+}
+
+/* ---- the Genspark entry holds still across editors ----
+ * It leads the band in every editor, so switching tabs must not move it: a
+ * tight band keeps the entry's own inset, and compact density draws the mark
+ * at 20px on the same spot everywhere. Change these numbers in all six. */
+.ribbon:not(.ribbon-compact) .ribbon-body.rb-band-tight {
+  padding-inline-start: 12px;
+}
+
+.ribbon:not(.ribbon-compact)
+  .ribbon-body.rb-band-tight
+  .rb-big.rb-split.ai-entry:not(
+    .rb-drop *,
+    :is([data-fit='rows'], [data-fit='icons']) :is([data-fit-row], [data-fit-row] *)
+  ) {
+  padding-inline: 7px;
+}
+
+.ribbon-compact .ribbon-body .rb-big.ai-entry .rb-big-icon {
+  min-height: 24px;
+  margin: 0;
+}
+
+.ribbon-compact .ribbon-body .rb-big.ai-entry .rb-split-main {
+  padding: 1px 3px;
+}
+
+.ribbon-compact .ribbon-body .rb-big.ai-entry .rb-big-icon svg.genspark-mark {
+  width: 20px;
+  height: 20px;
+  margin: 0 2px;
+}
+
+/* the 28px mark centred on its caption (packages/ui ribbon-cards.css): glyph
+   and ⌄ are one row here, so the row gives up the ⌄'s 14px at its end */
+.ribbon:not(.ribbon-compact) .ribbon-ai-card .rb-big.ai-entry .rb-big-icon {
+  margin-inline-end: -14px;
+}
+
+.ribbon:not(.ribbon-compact) .ribbon-ai-card .rb-big.ai-entry .rb-big-icon svg.genspark-mark {
+  width: 28px;
+  height: 28px;
+  margin: 2px 0;
+}

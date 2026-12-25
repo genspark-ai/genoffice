@@ -289,9 +289,8 @@ export async function convertHtmlToDocx(
       window.scrollTo(0, maxY)
       await wait(100)
       const imageWaits = [...document.images].map((image) => {
-        if (image.complete && image.naturalWidth > 0) {
-          return image.decode?.().catch(() => {})
-        }
+        // also true for a picture that failed to load, whose error event is over
+        if (image.complete) return image.decode?.().catch(() => {})
         return new Promise<void>((resolve) => {
           const finish = () => resolve()
           image.addEventListener('load', finish, { once: true })

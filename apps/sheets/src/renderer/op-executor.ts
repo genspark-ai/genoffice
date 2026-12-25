@@ -286,8 +286,8 @@ export async function precheckStructuralDeletes(
 }
 
 /**
- * All commands of one batch merge into a single undo item (⌘Z / [Undo] rolls
- * back the whole batch in one step). Disposing pushes the batched item
+ * All commands of one batch merge into a single undo item (⌘Z rolls back the
+ * whole batch in one step). Disposing pushes the batched item
  * through the undo gate, so the success path must settle before reading
  * `aiBulkUndoGate.dropped`.
  */
@@ -300,6 +300,8 @@ export function beginUndoBatch(runtime: UniverRuntime): { settle(): void } {
   aiBulkUndoGate.dropped = false
   aiBulkUndoGate.cells = 0
   aiBulkUndoGate.pushed = 0
+  aiBulkUndoGate.unitId = batchUnitId ?? null
+  aiBulkUndoGate.entry = null
   let settled = false
   return {
     settle() {
@@ -538,10 +540,14 @@ async function applyChangePlanNow(
     undoBatch.settle()
     if (aiBulkUndoGate.dropped) {
       notices.push(
-        'this change is too large for the undo history — the [Undo] button and ⌘Z will not revert it',
+        'this change is too large for the undo history — Revert changes and ⌘Z will not revert it',
       )
     }
-    return notices.length > 0 ? { ok: true, notices } : { ok: true }
+    const kept = {
+      ...(aiBulkUndoGate.entry ? { undoEntry: aiBulkUndoGate.entry } : {}),
+      ...(aiBulkUndoGate.dropped ? { undoDropped: true } : {}),
+    }
+    return notices.length > 0 ? { ok: true, notices, ...kept } : { ok: true, ...kept }
   } catch (error: unknown) {
     const reason = error instanceof Error ? error.message : t('appApplyTxFailed')
     setMessage(reason)
@@ -549,7 +555,13 @@ async function applyChangePlanNow(
     // and a budget-dropped batch must not advertise the ⌘Z rollback.
     undoBatch.settle()
     return anyApplied
-      ? { ok: false, reason, partiallyApplied: true, undoDropped: aiBulkUndoGate.dropped }
+      ? {
+          ok: false,
+          reason,
+          partiallyApplied: true,
+          undoDropped: aiBulkUndoGate.dropped,
+          ...(aiBulkUndoGate.entry ? { undoEntry: aiBulkUndoGate.entry } : {}),
+        }
       : { ok: false, reason }
   } finally {
     undoBatch.settle()

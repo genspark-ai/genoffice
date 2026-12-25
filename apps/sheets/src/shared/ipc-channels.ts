@@ -5,6 +5,12 @@
 /// schema and the preload's hand-rolled validator (which stays zod-free).
 export const MAX_SAVE_EDITS = 1_000_000
 
+/// Hard cap on the row, column and merge operations of one save. Deleting the
+/// rows that a filter shows journals one for each block of them, at most every
+/// second row of a sheet. The gateway replays such a run in one pass, and any
+/// other operation in one of its own.
+export const MAX_SAVE_STRUCTURAL_OPS = 524_288
+
 /// Above this, the renderer stages edits through the chunked transfer
 /// instead of the inline request: live object graphs cross the context
 /// bridge property by property (~38s for a million edits measured on an M-

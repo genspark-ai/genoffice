@@ -570,6 +570,7 @@ export const pl = {
   appMarginsNormal: 'Marginesy: normalne',
   appMarginsWide: 'Marginesy: szerokie',
   appMarginsNarrow: 'Marginesy: wąskie',
+  appMarginsCustom: 'Marginesy: niestandardowe',
   appPaperSizeNote: 'Rozmiar papieru: {name}',
   appPrintScaleNote: 'Skala wydruku: {scale}%',
   appFitAutomatic: 'automatycznie',
@@ -607,6 +608,8 @@ export const pl = {
   appCsvExportNeedsFullLoad:
     'Eksport do CSV wymaga w pełni załadowanego skoroszytu — poczekaj na zakończenie ładowania.',
   appCsvExportTooLarge: 'Arkusz jest za duży, aby wyeksportować go do CSV.',
+  appCsvExportWorkbookTooLarge:
+    'Ten skoroszyt jest zbyt duży, aby w pełni załadować go do pamięci, dlatego nie można go wyeksportować do CSV.',
   appCsvExportCanceled: 'Anulowano eksport do CSV.',
   appCsvExported: 'Wyeksportowano {path}.',
   appCsvExportedActiveOnly:
@@ -1119,6 +1122,8 @@ export const pl = {
   appMarginNormal: 'Normalne',
   appMarginWide: 'Szerokie',
   appMarginNarrow: 'Wąskie',
+  appMarginCustom: 'Niestandardowe',
+  appMarginCustomOpen: 'Marginesy niestandardowe…',
   appOrientationLabel: 'Orientacja',
   appOrientationTitle: 'Orientacja — {value}',
   appPortrait: 'Pionowa',
@@ -1645,6 +1650,9 @@ export const pl = {
   appVisualFlipV: 'Odbij w pionie',
   appVisualFlipH: 'Odbij w poziomie',
   appCtxPasteVisual: 'Wklej obraz lub kształt',
+  appCtxFloatCellPicture: 'Konwertuj na obraz swobodny',
+  appCellPictureFloatFailed:
+    'Nie udało się przekonwertować tego obrazu w komórce na obraz swobodny.',
 
   // ── Spelling check (F7 / Review ▸ Proofing) ──
   appSpellTitle: 'Pisownia',
@@ -1670,4 +1678,19 @@ export const pl = {
   appSpellUnavailable: 'Sprawdzanie pisowni jest niedostępne w tym oknie.',
   appSpellReplaceAll: 'Zamień wszystkie na „{suggestion}”',
   appSpellChangedAll: 'Poprawiono {count} komórek ze słowem „{word}”.',
+  appSpellingBtn: 'Pisownia',
+  appPrevComment: 'Poprzedni komentarz',
+  appNextComment: 'Następny komentarz',
+  appWorkbookLinks: 'Linki skoroszytu',
+  appAccountingFormat: 'Format liczb księgowych',
+  appPercentStyle: 'Zapis procentowy',
+  appCommaStyle: 'Zapis dziesiętny',
+  appFillShading: 'Kolor wypełnienia',
+  appNumberFormatLabel: 'Format liczb',
+  appChartCatScatter: 'Punktowy (XY)',
+  appChartCatCombo: 'Kombi',
+  appNumTextTitle: 'Liczba zapisana jako tekst',
+  appNumTextBody: 'Liczba w tej komórce ma format tekstowy lub jest poprzedzona apostrofem.',
+  appNumTextConvert: 'Konwertuj na liczbę',
+  appNumTextIgnore: 'Ignoruj błąd',
 } satisfies Record<keyof typeof zh, string>

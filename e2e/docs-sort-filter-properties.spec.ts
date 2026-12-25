@@ -187,7 +187,9 @@ test('Filter Recipients joins conditions with And and Or and Sort Records orders
     )
     await page.locator('.ribbon-tab', { hasText: /^Mailings$/ }).click()
     const big = (name: string) =>
-      page.locator('[data-ribbon-body] button:is(.rb-big, .rb-small)', { hasText: name })
+      page.locator('[data-ribbon-body] button:is(.rb-big, .rb-small):not(.rb-group-fold)', {
+        hasText: name,
+      })
     const record = page.locator('[data-ribbon-body] [data-testid="mailings-record-status"]')
     await big('Select Recipients').click()
     await expect(record).toHaveText('Record 1 of 5')
@@ -349,7 +351,9 @@ test('Properties shows the file, its statistics and its headings, and keeps cust
     await title.click()
     await page.locator('.ribbon-tab', { hasText: /^References$/ }).click()
     await page
-      .locator('[data-ribbon-body] button:is(.rb-big, .rb-small)', { hasText: 'Add Text' })
+      .locator('[data-ribbon-body] button:is(.rb-big, .rb-small):not(.rb-group-fold)', {
+        hasText: 'Add Text',
+      })
       .click()
     await page.locator('.layout-menu button', { hasText: /^Level 1$/ }).click()
     await expect(page.locator('.doc-page h1')).toHaveText('Quarterly plan')

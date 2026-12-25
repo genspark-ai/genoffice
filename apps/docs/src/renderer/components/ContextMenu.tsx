@@ -500,6 +500,7 @@ export function EditorContextMenu({
             <button
               key={String(opt.value)}
               className="ctx-item"
+              disabled={!!opt.picturesOnly && hasBoxes}
               onClick={run(() => onCommand('picture-wrap', opt.value ?? NONE))}
             >
               <span className="ctx-label">
@@ -1064,11 +1065,22 @@ export function EditorContextMenu({
   )
 }
 
-/** Wrap options from Word's image context menu (inline/square/top-bottom/behind text/in front of text); shared with the Picture Format tab */
-export const WRAP_OPTIONS: Array<{ labelKey: StringKey; value: string | null }> = [
+export interface WrapOption {
+  labelKey: StringKey
+  value: string | null
+  /** a shape's box has no outline to wrap along: Word's Tight and Through stay with pictures */
+  picturesOnly?: boolean
+}
+
+/** Wrap options in the order of Word's Wrap Text menu; shared with the Picture Format tab */
+export const WRAP_OPTIONS: WrapOption[] = [
   { labelKey: 'appWrapInline', value: null },
   { labelKey: 'appWrapSquareLeft', value: 'square-left' },
   { labelKey: 'appWrapSquareRight', value: 'square-right' },
+  { labelKey: 'appWrapTightLeft', value: 'tight-left', picturesOnly: true },
+  { labelKey: 'appWrapTightRight', value: 'tight-right', picturesOnly: true },
+  { labelKey: 'appWrapThroughLeft', value: 'through-left', picturesOnly: true },
+  { labelKey: 'appWrapThroughRight', value: 'through-right', picturesOnly: true },
   { labelKey: 'appWrapTopBottom', value: 'topBottom' },
   { labelKey: 'appWrapBehind', value: 'behind' },
   { labelKey: 'appWrapFront', value: 'front' },

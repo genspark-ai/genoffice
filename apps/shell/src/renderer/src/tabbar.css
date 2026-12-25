@@ -16,7 +16,9 @@
 }
 
 .tab-bar {
-  --tabstrip-bg: #ebebeb;
+  /* Word for Mac's title-bar band (sampled in sRGB, window frontmost), so the
+     strip runs on into the editors' ribbon as one band */
+  --tabstrip-bg: #f5f5f5;
   --tabstrip-line: rgba(0, 0, 0, 0.1);
   --tabstrip-text: #55524b;
   --tabstrip-text-active: #000000;
@@ -99,6 +101,21 @@ body.overlay-title-bar .tab-bar-drag-spacer {
    one place that always drags the window */
 .tab-bar-drag-gutter {
   flex: 0 0 48px;
+}
+
+.tab-bar-drag-gutter-grip {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* two columns of three dots, the usual drag handle */
+.tab-bar-drag-gutter-grip::before {
+  content: '';
+  width: 10px;
+  height: 15px;
+  background-image: radial-gradient(circle, var(--text-tertiary) 1.2px, transparent 1.6px);
+  background-size: 5px 5px;
 }
 
 /* scrollable middle section; empty space stays part of the window drag region.

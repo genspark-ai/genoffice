@@ -79,7 +79,7 @@ export function ZoomDialog({
   }
 
   return (
-    <div className="modal-backdrop" onClick={onClose}>
+    <div className="modal-backdrop">
       <div className="modal zoom-dlg" {...dialogProps} onClick={(e) => e.stopPropagation()}>
         <h2 id={titleId}>{t(TITLE_KEY[mode])}</h2>
         <div className="zoom-dlg-grid">

@@ -162,6 +162,18 @@ export interface Pdfium {
   // Annotation access (annot-delete.ts); EPDF_* are embedpdf extensions
   _FPDFPage_GetAnnotCount(page: number): number
   _FPDFPage_GetAnnot(page: number, index: number): number
+  _FPDF_PageToDevice(
+    page: number,
+    startX: number,
+    startY: number,
+    sizeX: number,
+    sizeY: number,
+    rotate: number,
+    pageX: number,
+    pageY: number,
+    deviceX: number,
+    deviceY: number,
+  ): number
   _FPDFPage_CloseAnnot(annot: number): void
   _FPDFPage_RemoveAnnot(page: number, index: number): number
   _FPDFPage_CreateAnnot(page: number, subtype: number): number
@@ -179,6 +191,14 @@ export interface Pdfium {
   _FPDFAnnot_GetRect(annot: number, rect: number): number
   _FPDFAnnot_GetStringValue(annot: number, key: number, buffer: number, buflen: number): number
   _EPDFPage_GetAnnotByObjectNumber(page: number, objNum: number): number
+  _EPDF_RenderAnnotBitmap(
+    bitmap: number,
+    page: number,
+    annot: number,
+    mode: number,
+    matrix: number,
+    flags: number,
+  ): number
   _EPDFPage_RemoveAnnotByObjectNumber(page: number, objNum: number): number
   /** EmbedPDF 2.15.1 native redaction extension. */
   _EPDFAnnot_ApplyRedaction(page: number, annot: number): number

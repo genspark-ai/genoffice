@@ -27,7 +27,6 @@ export const RIBBON_SCALING: Readonly<
     ['appGroupFont', 'fold'],
     ['appGroupClipboard', 'fold'],
     // GenOffice's own lead group stays whole the longest
-    ['appGroupAiAssistant', 'fold'],
   ],
   Insert: [
     ['appGroupIllustrations', 'rows'],
@@ -58,6 +57,7 @@ export const RIBBON_SCALING: Readonly<
   Data: [
     ['appGroupOutline', 'icons'],
     ['appGroupGetData', 'icons'],
+    ['appQueriesConnections', 'icons'],
     ['appGroupDataTools', 'icons'],
     ['appGroupOutline', 'fold'],
     ['appGroupSortFilter', 'icons'],

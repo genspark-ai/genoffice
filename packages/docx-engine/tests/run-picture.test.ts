@@ -187,6 +187,103 @@ describe('run-level picture geometry on save', () => {
     expect((await reparse(flipped)).wrap).toBe('tight-right')
   })
 
+  it('switches a square float to tight and through in place, with a polygon', async () => {
+    const image = await runPicture(
+      anchoredPicture({ posH: posOffset(457200), posV: posOffset(91440), relH: 'page' }),
+    )
+    for (const [wrap, element] of [
+      ['tight-left', 'wp:wrapTight'],
+      ['through-left', 'wp:wrapThrough'],
+    ] as const) {
+      const out = patchRunPictureXml(image.xml, { ...geometryOf(image), wrap })
+      expect(out).toContain(`<${element} wrapText="bothSides"><wp:wrapPolygon edited="0">`)
+      expect(out).not.toContain('<wp:wrapSquare')
+      expect(out).toContain(
+        '<wp:positionH relativeFrom="page"><wp:posOffset>457200</wp:posOffset></wp:positionH>',
+      )
+      expect(out).toContain('distL="114300" distR="114300"')
+      expect((await reparse(out)).wrap).toBe(wrap)
+    }
+  })
+
+  it('writes an edited distance from text and keeps an untouched one', async () => {
+    const image = await runPicture(anchoredPicture({ posH: posOffset(0), posV: posOffset(0) }))
+    const same = patchRunPictureXml(image.xml, geometryOf(image))
+    expect(same).toBe(image.xml)
+    const out = patchRunPictureXml(image.xml, {
+      ...geometryOf(image),
+      wrapDistTopEmu: 63500,
+      wrapDistRightEmu: 228600,
+    })
+    expect(out).toContain('distT="63500" distB="0" distL="114300" distR="228600"')
+    expect(await reparse(out)).toMatchObject({
+      wrapDistTopEmu: 63500,
+      wrapDistBottomEmu: 0,
+      wrapDistLeftEmu: 114300,
+      wrapDistRightEmu: 228600,
+    })
+  })
+
+  it('restates an offset in another frame', async () => {
+    const image = await runPicture(
+      anchoredPicture({ posH: posOffset(457200), posV: posOffset(91440), wrap: '<wp:wrapNone/>' }),
+    )
+    const out = patchRunPictureXml(image.xml, {
+      ...geometryOf(image),
+      offsetXEmu: 1371600,
+      offsetYEmu: 2000000,
+      relH: 'page',
+      relV: 'margin',
+    })
+    expect(out).toContain(
+      '<wp:positionH relativeFrom="page"><wp:posOffset>1371600</wp:posOffset></wp:positionH>',
+    )
+    expect(out).toContain(
+      '<wp:positionV relativeFrom="margin"><wp:posOffset>2000000</wp:posOffset></wp:positionV>',
+    )
+    expect(await reparse(out)).toMatchObject({ relH: 'page', relV: 'margin' })
+    const back = patchRunPictureXml(out, {
+      ...geometryOf(await reparse(out)),
+      offsetXEmu: 457200,
+      offsetYEmu: 91440,
+      relH: null,
+      relV: null,
+    })
+    expect(back).toContain('<wp:positionH relativeFrom="column"><wp:posOffset>457200<')
+    expect(back).toContain('<wp:positionV relativeFrom="paragraph"><wp:posOffset>91440<')
+  })
+
+  it('restating one axis leaves a frame the editor only reads on the other', async () => {
+    const image = await runPicture(
+      anchoredPicture({
+        posH: posOffset(457200),
+        posV: posOffset(91440),
+        relH: 'character',
+        relV: 'line',
+        wrap: '<wp:wrapNone/>',
+      }),
+    )
+    const out = patchRunPictureXml(image.xml, { ...geometryOf(image), relH: 'page', offsetXEmu: 1 })
+    expect(out).toContain('<wp:positionH relativeFrom="page"><wp:posOffset>1</wp:posOffset>')
+    expect(out).toContain('<wp:positionV relativeFrom="line"><wp:posOffset>91440</wp:posOffset>')
+    const other = patchRunPictureXml(image.xml, {
+      ...geometryOf(image),
+      wrap: 'behind',
+      wrapDistTopEmu: 5,
+    })
+    expect(other).toContain('<wp:positionH relativeFrom="character"><wp:posOffset>457200<')
+    expect(other).toContain('<wp:positionV relativeFrom="line"><wp:posOffset>91440<')
+  })
+
+  it('flips the side of a float placed by an offset without moving it', async () => {
+    const image = await runPicture(anchoredPicture({ posH: posOffset(457200), posV: posOffset(0) }))
+    expect(image.wrap).toBe('square-left')
+    const flipped = patchRunPictureXml(image.xml, { ...geometryOf(image), wrap: 'through-right' })
+    expect(flipped).toContain('<wp:posOffset>457200</wp:posOffset>')
+    expect(flipped).toContain('<wp:wrapThrough wrapText="left">')
+    expect((await reparse(flipped)).wrap).toBe('through-right')
+  })
+
   it('converts between in-line and floating', async () => {
     const floating = await runPicture(anchoredPicture({ posH: posOffset(0), posV: posOffset(0) }))
     const inline = patchRunPictureXml(floating.xml, { ...geometryOf(floating), wrap: null })

@@ -260,6 +260,7 @@ import {
   installSheetsMenu,
   markSheetsShuttingDown,
   resolveSheetsSessionPath,
+  discardSheetsRecovery,
   markSheetsUnsavedNew,
   markSheetsUntitledPath,
   pendingUnsavedNewRecoveries,
@@ -324,6 +325,7 @@ import {
   markdownSaveToPath,
   requestMarkdownSave,
   sendMarkdownExportRequest,
+  sendMarkdownNameWithAiRequest,
   sendMarkdownPrintRequest,
   setMarkdownDocxExportedHook,
   setMarkdownFileSavedHook,
@@ -338,6 +340,7 @@ import {
   registerPrivilegedSchemes,
   requestHtmlSave,
   sendHtmlExportRequest,
+  sendHtmlNameWithAiRequest,
   sendHtmlPrintRequest,
   setHtmlDocxExportPrepareHook,
   setHtmlDocxExportedHook,
@@ -5036,10 +5039,14 @@ function createShellWindow(): void {
       pendingRestoreRelease?.flush()
       // the close guard has already settled every unsaved tab, so the tabs left are the session
       if (restoreLastSessionEnabled(readAppSettings(APP_SETTINGS_PATH()))) {
+        // A new spreadsheet is in the import root until its first save. That file goes
+        // with the tab, and the next launch offers the recovery copy instead.
+        const importRoot = join(app.getPath('temp'), 'genoffice-imports')
+        const leftOut = [...excludedFolderPaths(), importRoot]
         try {
           writeAppSettings(APP_SETTINGS_PATH(), {
             [LAST_SESSION_DOCUMENTS_KEY]: [...new Set(manager.openFilePaths())].filter(
-              (p) => !isUnderExcludedFolder(p, excludedFolderPaths()),
+              (p) => !isUnderExcludedFolder(p, leftOut),
             ),
           })
         } catch (err) {
@@ -5838,7 +5845,7 @@ function registerHomeIpc(): void {
         { name: tm('filterPdf'), extensions: [...OPENABLE_FAMILIES.pdf] },
         { name: tm('filterMarkdown'), extensions: [...OPENABLE_FAMILIES.md] },
         { name: tm('filterHtml'), extensions: [...OPENABLE_FAMILIES.html] },
-        { name: tm('filterWhiteboard'), extensions: ['whiteboard'] },
+        { name: tm('filterWhiteboard'), extensions: ['board', 'whiteboard'] },
         { name: tm('filterVisio'), extensions: [...VISIO_EXTENSIONS] },
       ],
       properties: ['openFile', 'multiSelections'],
@@ -7202,6 +7209,13 @@ function buildMarkdownMenu(): void {
             if (tab) void requestMarkdownSave(tab.webContents, 'saveAs')
           },
         },
+        {
+          label: labels.nameWithAi,
+          click: () => {
+            const tab = activeMarkdownTarget()
+            if (tab) sendMarkdownNameWithAiRequest(tab.webContents)
+          },
+        },
         { type: 'separator' },
         {
           label: tm('menuExportDocx'),
@@ -7307,6 +7321,13 @@ function buildHtmlMenu(): void {
           click: () => {
             const tab = activeHtmlTarget()
             if (tab) void requestHtmlSave(tab.webContents, 'saveAs')
+          },
+        },
+        {
+          label: labels.nameWithAi,
+          click: () => {
+            const tab = activeHtmlTarget()
+            if (tab) sendHtmlNameWithAiRequest(tab.webContents)
           },
         },
         { type: 'separator' },
@@ -8315,6 +8336,7 @@ app.whenReady().then(async () => {
       sheets: mcpSheetsControl,
       slides: mcpSlidesControl,
       slidesDiscard: discardSlidesRecovery,
+      sheetsDiscard: discardSheetsRecovery,
       markdown: {
         read: markdownReadText,
         save: markdownSaveToPath,
@@ -8365,6 +8387,11 @@ app.whenReady().then(async () => {
       return tab && tab.kind !== 'home' && tab.kind !== 'help' ? tab : null
     },
     showTab: (id) => tabManager?.activateTab(id),
+    showHome: () => tabManager?.openHomeTab(),
+    closeTabs: async (ids) => {
+      if (tabManager) await closeTabsInOrder(tabManager, ids)
+    },
+    reopenClosed: () => recentlyClosed.reopenNext(openDocumentPath, existsSync),
     showWindow: () => {
       if (!shellWindow || shellWindow.isDestroyed()) return
       if (shellWindow.isMinimized()) shellWindow.restore()
@@ -8397,6 +8424,16 @@ app.whenReady().then(async () => {
     currentUpdateChannel(),
     autoUpdateCheckEnabled,
     silentInstallUpdateEnabled,
+    {
+      read: () => {
+        const saved = readAppSettings(APP_SETTINGS_PATH()).dismissedUpdate as
+          { version?: unknown; at?: unknown } | undefined
+        return typeof saved?.version === 'string' && typeof saved.at === 'number'
+          ? { version: saved.version, at: saved.at }
+          : null
+      },
+      write: (dismissedUpdate) => writeAppSettings(APP_SETTINGS_PATH(), { dismissedUpdate }),
+    },
   )
   // resource watchdog: a renderer that stays hot for minutes gets diagnostics
   // recorded and the user an offer to close the document (headless exports

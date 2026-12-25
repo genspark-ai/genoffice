@@ -542,7 +542,9 @@ test('Change Case, Field, Date and Time, Drop Cap, Watermark and Paste Special o
     // the Design tab's Watermark button lights up once the document has one
     await page.locator('.ribbon-tab', { hasText: /^Design$/ }).click()
     await expect(
-      page.locator('[data-ribbon-body] button:is(.rb-big, .rb-small)', { hasText: 'Watermark' }),
+      page.locator('[data-ribbon-body] button:is(.rb-big, .rb-small):not(.rb-group-fold)', {
+        hasText: 'Watermark',
+      }),
     ).toHaveClass(/\bactive\b/)
 
     await body.click()
@@ -682,7 +684,9 @@ test('Thumbnail, Advanced Symbol and Next Footnote work from the places Word has
     for (let i = 0; i < 20; i++) await page.keyboard.press('ArrowLeft')
     await page.locator('.ribbon-tab', { hasText: /^References$/ }).click()
     await page
-      .locator('[data-ribbon-body] button:is(.rb-big, .rb-small)', { hasText: 'Next Footnote' })
+      .locator('[data-ribbon-body] button:is(.rb-big, .rb-small):not(.rb-group-fold)', {
+        hasText: 'Next Footnote',
+      })
       .click()
     await expect(ref).toHaveClass(/ProseMirror-selectednode/)
   } finally {
@@ -721,11 +725,15 @@ test('Envelopes and Labels open the mail merge panel from the Tools menu and the
     // the Mailings tab runs the same commands, and the panel outlives a change of tab
     await page.locator('.ribbon-tab', { hasText: /^Mailings$/ }).click()
     await page
-      .locator('[data-ribbon-body] button:is(.rb-big, .rb-small)', { hasText: /^Labels$/ })
+      .locator('[data-ribbon-body] button:is(.rb-big, .rb-small):not(.rb-group-fold)', {
+        hasText: /^Labels$/,
+      })
       .click()
     await closePanel()
     await page
-      .locator('[data-ribbon-body] button:is(.rb-big, .rb-small)', { hasText: 'Start Mail Merge' })
+      .locator('[data-ribbon-body] button:is(.rb-big, .rb-small):not(.rb-group-fold)', {
+        hasText: 'Start Mail Merge',
+      })
       .click()
     await expect(panel).toBeVisible()
   } finally {
@@ -919,9 +927,12 @@ test('Distributed, Line Numbers, Clear Contents and Advanced Find work from the 
 
     // Line Numbers: on from the Layout tab, and off again
     await page.locator('.ribbon-tab', { hasText: /^Layout$/ }).click()
-    const lineNumbers = page.locator('[data-ribbon-body] button:is(.rb-big, .rb-small)', {
-      hasText: 'Line Numbers',
-    })
+    const lineNumbers = page.locator(
+      '[data-ribbon-body] button:is(.rb-big, .rb-small):not(.rb-group-fold)',
+      {
+        hasText: 'Line Numbers',
+      },
+    )
     const numbers = page.locator('.page-line-numbers')
     await expect(numbers).toHaveCount(0)
     await lineNumbers.click()
@@ -1002,9 +1013,12 @@ test('the Tools items, Add Text and Finish & Merge that held a place now run', a
     // Add Text: a level makes the paragraph a heading, Do Not Show makes it body text again
     await body.click()
     await page.locator('.ribbon-tab', { hasText: /^References$/ }).click()
-    const addText = page.locator('[data-ribbon-body] button:is(.rb-big, .rb-small)', {
-      hasText: 'Add Text',
-    })
+    const addText = page.locator(
+      '[data-ribbon-body] button:is(.rb-big, .rb-small):not(.rb-group-fold)',
+      {
+        hasText: 'Add Text',
+      },
+    )
     await addText.click()
     await page.locator('.layout-menu button', { hasText: /^Level 2$/ }).click()
     await expect(body.locator('h2')).toHaveText('a heading to be')
@@ -1017,7 +1031,9 @@ test('the Tools items, Add Text and Finish & Merge that held a place now run', a
     // Finish & Merge: greyed until a recipient list is attached (as Word has it), then the merge panel
     await page.locator('.ribbon-tab', { hasText: /^Mailings$/ }).click()
     const mailings = (name: string) =>
-      page.locator('[data-ribbon-body] button:is(.rb-big, .rb-small)', { hasText: name })
+      page.locator('[data-ribbon-body] button:is(.rb-big, .rb-small):not(.rb-group-fold)', {
+        hasText: name,
+      })
     await expect(mailings('Finish & Merge')).toBeDisabled()
     const listPath = join(mkdtempSync(join(tmpdir(), 'docs-finish-merge-')), 'people.csv')
     writeFileSync(listPath, 'Name\nAda\n')
@@ -1105,9 +1121,12 @@ test('Ribbon, Footnotes, Reset Ignored Words, Properties, Always Open Read-Only 
       .poll(() => find(['File', 'Always Open Read-Only']))
       .toMatchObject({ checked: true })
     await page.locator('.ribbon-tab', { hasText: /^Review$/ }).click()
-    const readOnly = page.locator('[data-ribbon-body] button:is(.rb-big, .rb-small)', {
-      hasText: 'Always Open Read-Only',
-    })
+    const readOnly = page.locator(
+      '[data-ribbon-body] button:is(.rb-big, .rb-small):not(.rb-group-fold)',
+      {
+        hasText: 'Always Open Read-Only',
+      },
+    )
     await expect(readOnly).toHaveClass(/active/)
     await readOnly.scrollIntoViewIfNeeded()
     await page.screenshot({ path: test.info().outputPath('always-read-only.png') })
@@ -1134,7 +1153,9 @@ test('Ribbon, Footnotes, Reset Ignored Words, Properties, Always Open Read-Only 
     }, listPath)
     await page.locator('.ribbon-tab', { hasText: /^Mailings$/ }).click()
     const big = (name: string) =>
-      page.locator('[data-ribbon-body] button:is(.rb-big, .rb-small)', { hasText: name })
+      page.locator('[data-ribbon-body] button:is(.rb-big, .rb-small):not(.rb-group-fold)', {
+        hasText: name,
+      })
     const record = page.locator('[data-ribbon-body] [data-testid="mailings-record-status"]')
     for (const name of [
       'Edit Recipient List',
@@ -1400,7 +1421,9 @@ test('Focus, Number, Text Direction, Sort, Rename and Move run from the places W
     // Insert > Number writes the number in the chosen type at the caret
     await page.locator('.ribbon-tab', { hasText: /^Insert$/ }).click()
     await page
-      .locator('[data-ribbon-body] button:is(.rb-big, .rb-small)', { hasText: /^Number$/ })
+      .locator('[data-ribbon-body] button:is(.rb-big, .rb-small):not(.rb-group-fold)', {
+        hasText: /^Number$/,
+      })
       .click()
     const number = page.locator('.number-dialog')
     await number.locator('input[name="number"]').fill('14')
@@ -1559,13 +1582,18 @@ test('Bar, Area and Radar charts, Borders and Shading, Font Substitution and Rul
       dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [file] })
     }, listPath)
     await page.locator('.ribbon-tab', { hasText: /^Mailings$/ }).click()
-    const rules = page.locator('[data-ribbon-body] button:is(.rb-big, .rb-small)', {
-      hasText: 'Rules',
-    })
+    const rules = page.locator(
+      '[data-ribbon-body] button:is(.rb-big, .rb-small):not(.rb-group-fold)',
+      {
+        hasText: 'Rules',
+      },
+    )
     const rule = (name: string) => page.locator('.layout-menu button', { hasText: name })
     await expect(rules).toBeDisabled()
     await page
-      .locator('[data-ribbon-body] button:is(.rb-big, .rb-small)', { hasText: 'Select Recipients' })
+      .locator('[data-ribbon-body] button:is(.rb-big, .rb-small):not(.rb-group-fold)', {
+        hasText: 'Select Recipients',
+      })
       .click()
     await rules.click()
     await page.locator('.layout-menu button', { hasText: /^Next Record$/ }).click()
@@ -1703,9 +1731,12 @@ test('Design > Paragraph Spacing re-spaces the body text and is saved with the f
     const pitch = async () => (await second.boundingBox())!.y - (await first.boundingBox())!.y
 
     await page.locator('.ribbon-tab', { hasText: /^Design$/ }).click()
-    const spacing = page.locator('[data-ribbon-body] button:is(.rb-big, .rb-small)', {
-      hasText: 'Paragraph Spacing',
-    })
+    const spacing = page.locator(
+      '[data-ribbon-body] button:is(.rb-big, .rb-small):not(.rb-group-fold)',
+      {
+        hasText: 'Paragraph Spacing',
+      },
+    )
     await spacing.click()
     await page.screenshot({ path: test.info().outputPath('paragraph-spacing.png') })
     await page.locator('.layout-menu button', { hasText: /^No Paragraph Space$/ }).click()
@@ -1825,7 +1856,9 @@ test('a table of figures lists the captions, from Index and Tables and the Refer
     await expect(body.getByText('Figure 3 Appendix')).toHaveCount(1)
     await page.locator('.ribbon-tab', { hasText: /^References$/ }).click()
     await page
-      .locator('[data-ribbon-body] button:is(.rb-big, .rb-small)', { hasText: /^Update Table$/ })
+      .locator('[data-ribbon-body] button:is(.rb-big, .rb-small):not(.rb-group-fold)', {
+        hasText: /^Update Table$/,
+      })
       .nth(1)
       .click()
     await expect(body.getByText('Figure 3 Appendix')).toHaveCount(2)
@@ -1909,7 +1942,9 @@ test('AutoText keeps and re-inserts a selection, Reveal Formatting describes it,
     await before.dblclick()
     await page.locator('.ribbon-tab', { hasText: /^References$/ }).click()
     await page
-      .locator('[data-ribbon-body] button:is(.rb-big, .rb-small)', { hasText: /^Mark Citation$/ })
+      .locator('[data-ribbon-body] button:is(.rb-big, .rb-small):not(.rb-group-fold)', {
+        hasText: /^Mark Citation$/,
+      })
       .click()
     const citation = page.locator('.mark-citation-dialog')
     await expect(citation.locator('input[name="long"]')).toHaveValue('Before')
@@ -1933,7 +1968,9 @@ test('AutoText keeps and re-inserts a selection, Reveal Formatting describes it,
 
     // Update Table, the third button of that name, rebuilds it in place
     await page
-      .locator('[data-ribbon-body] button:is(.rb-big, .rb-small)', { hasText: /^Update Table$/ })
+      .locator('[data-ribbon-body] button:is(.rb-big, .rb-small):not(.rb-group-fold)', {
+        hasText: /^Update Table$/,
+      })
       .nth(2)
       .click()
     await expect(pageText.getByText('Baldwin v. Alberti')).toHaveCount(1)
@@ -2037,7 +2074,9 @@ test('Language marks the selected text and saves it; the Selection Pane selects 
     // Citations: the pane lists the document's sources, and a click cites one at the caret
     await page.locator('.ribbon-tab', { hasText: /^References$/ }).click()
     const references = (name: RegExp) =>
-      page.locator('[data-ribbon-body] button:is(.rb-big, .rb-small)', { hasText: name })
+      page.locator('[data-ribbon-body] button:is(.rb-big, .rb-small):not(.rb-group-fold)', {
+        hasText: name,
+      })
     await references(/^Citations$/).click()
     const citations = page.locator('.citations-pane')
     await expect(citations).toContainText('No sources yet')

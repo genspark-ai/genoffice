@@ -52,6 +52,10 @@ const RULER_SCALES: Record<
   pi: { major: 1440, mid: 720, minor: 240, perMajor: 6 },
 }
 
+/** Closest two numbers, and two ticks, may stand on screen. */
+const MIN_NUMBER_GAP_PX = 20
+const MIN_TICK_GAP_PX = 4
+
 export interface RulerTick {
   /** twips from the page's left edge */
   pos: number
@@ -61,15 +65,34 @@ export interface RulerTick {
 
 /** Word numbers the ruler from the text origin (left margin, or the cell's
  *  left edge) outward on both sides; the origin itself carries no number. */
-export function rulerTicks(pageWidth: number, origin: number, unit: MeasurementUnit): RulerTick[] {
+export function rulerTicks(
+  pageWidth: number,
+  origin: number,
+  unit: MeasurementUnit,
+  zoom = 1,
+): RulerTick[] {
   const sc = RULER_SCALES[unit]
+  // the figures keep their size at every zoom, so a small page thins the scale
+  // out instead: fewer numbers first, then no ticks standing on one another
+  const onScreen = (twips: number) => twipsToPx(twips) * zoom
+  const numberEvery =
+    [1, 2, 5, 10, 20].find((n) => onScreen(sc.major) * n >= MIN_NUMBER_GAP_PX) ?? 50
+  const shown = {
+    mid: onScreen(sc.mid) >= MIN_TICK_GAP_PX,
+    minor: onScreen(sc.minor) >= MIN_TICK_GAP_PX,
+  }
   const perMajor = Math.round(sc.major / sc.minor)
   const perMid = Math.round(sc.mid / sc.minor)
   const out: RulerTick[] = []
   const push = (k: number, pos: number) => {
-    if (k % perMajor === 0)
-      out.push({ pos, kind: 'num', label: String((k / perMajor) * sc.perMajor) })
-    else out.push({ pos, kind: k % perMid === 0 ? 'mid' : 'minor' })
+    if (k % perMajor === 0) {
+      const n = k / perMajor
+      if (n % numberEvery === 0) out.push({ pos, kind: 'num', label: String(n * sc.perMajor) })
+      else if (onScreen(sc.major) >= MIN_TICK_GAP_PX) out.push({ pos, kind: 'mid' })
+      return
+    }
+    const kind = k % perMid === 0 ? 'mid' : 'minor'
+    if (shown[kind]) out.push({ pos, kind })
   }
   for (let k = 1; origin + k * sc.minor <= pageWidth + 0.5; k++) push(k, origin + k * sc.minor)
   for (let k = 1; origin - k * sc.minor >= -0.5; k++) push(k, origin - k * sc.minor)
@@ -397,21 +420,25 @@ const INDENT_MARKER_KEYS: Record<IndentMarker, StringKey> = {
 export function Ruler({
   section,
   editor,
+  zoom = 1,
   onTabStopsChange,
   onIndentsChange,
   onMarginsChange,
 }: {
   section: SectionSettings
   editor: Editor | null
+  /** document zoom factor (1 = 100%): spreads the scale, never the size of its marks */
+  zoom?: number
   onTabStopsChange: (stops: TabStop[] | null) => void
   onIndentsChange?: (attrs: IndentAttrs) => void
   onMarginsChange?: (margins: { left: number; right: number }) => void
 }) {
   const dims = rulerDims(section)
   const measure = useMeasurement()
-  const width = twipsToPx(dims.pageWidth)
-  const marginLeft = twipsToPx(dims.marginLeft)
-  const marginRight = twipsToPx(dims.marginRight)
+  const px = (twips: number) => twipsToPx(twips) * zoom
+  const width = px(dims.pageWidth)
+  const marginLeft = px(dims.marginLeft)
+  const marginRight = px(dims.marginRight)
 
   // Default Word tab interval: 0.5in = 720 twips
   const DEFAULT_TAB_TWIPS = 720
@@ -467,7 +494,7 @@ export function Ruler({
     ? bodyBounds(editor, dims)
     : { left: dims.marginLeft, right: dims.pageWidth - dims.marginRight, inCell: false }
   const markerPos = indentMarkerPositions(indents, body)
-  const ticks = rulerTicks(dims.pageWidth, body.left, measure.unit)
+  const ticks = rulerTicks(dims.pageWidth, body.left, measure.unit, zoom)
 
   // Drag state
   const dragRef = useRef<{ stopIndex: number; startX: number; origPos: number } | null>(null)
@@ -503,7 +530,7 @@ export function Ruler({
       const marker = document.querySelector(
         `[data-ruler-stop="${stopIndex}"]`,
       ) as HTMLElement | null
-      if (marker) marker.style.left = `${twipsToPx(snapped)}px`
+      if (marker) marker.style.left = `${px(snapped)}px`
     }
 
     const onMouseUp = (ev: MouseEvent) => {
@@ -574,7 +601,7 @@ export function Ruler({
   const placeMarkers = (pos: Record<IndentMarker, number>) => {
     for (const k of Object.keys(pos) as IndentMarker[]) {
       const el = markerRefs.current[k]
-      if (el) el.style.left = `${twipsToPx(pos[k])}px`
+      if (el) el.style.left = `${px(pos[k])}px`
     }
   }
 
@@ -615,10 +642,10 @@ export function Ruler({
         const m = marginAt(abs)
         const zone = zoneRefs.current[side]
         if (!zone) return
-        if (side === 'left') zone.style.width = `${twipsToPx(m)}px`
+        if (side === 'left') zone.style.width = `${px(m)}px`
         else {
-          zone.style.left = `${width - twipsToPx(m)}px`
-          zone.style.width = `${twipsToPx(m)}px`
+          zone.style.left = `${width - px(m)}px`
+          zone.style.width = `${px(m)}px`
         }
       },
       (abs) => {
@@ -683,7 +710,7 @@ export function Ruler({
       pos: measure.format(stop.pos),
     }) + (stop.leader ? t('appTabLeader', { leader: stop.leader }) : '')
 
-  const clampPx = (twips: number) => Math.min(Math.max(twipsToPx(twips), 0), width)
+  const clampPx = (twips: number) => Math.min(Math.max(px(twips), 0), width)
   const indentMarker = (marker: IndentMarker) => (
     <span
       key={marker}
@@ -759,14 +786,14 @@ export function Ruler({
 
       {ticks.map((tk) =>
         tk.kind === 'num' ? (
-          <span key={tk.pos} className="ruler-num" style={{ left: twipsToPx(tk.pos) }}>
+          <span key={tk.pos} className="ruler-num" style={{ left: px(tk.pos) }}>
             {tk.label}
           </span>
         ) : (
           <span
             key={tk.pos}
             className={tk.kind === 'mid' ? 'ruler-tick ruler-tick-mid' : 'ruler-tick'}
-            style={{ left: twipsToPx(tk.pos) }}
+            style={{ left: px(tk.pos) }}
           />
         ),
       )}
@@ -776,7 +803,7 @@ export function Ruler({
         <span
           key={`def-${posTwips}`}
           className="ruler-tab-default"
-          style={{ left: twipsToPx(posTwips) }}
+          style={{ left: px(posTwips) }}
         />
       ))}
 
@@ -790,7 +817,7 @@ export function Ruler({
             key={stopIds[i]}
             data-ruler-stop={i}
             className={`ruler-tab ruler-tab-${stop.val}`}
-            style={{ left: Math.min(Math.max(twipsToPx(stop.pos), 0), width) }}
+            style={{ left: Math.min(Math.max(px(stop.pos), 0), width) }}
             data-tip={stopLabel(stop)}
             role="slider"
             tabIndex={0}

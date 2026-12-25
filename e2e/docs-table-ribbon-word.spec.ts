@@ -3,7 +3,7 @@ import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import JSZip from 'jszip'
-import { launchShell, closeAndSaveVideo, waitForPageWithUrl } from './helpers'
+import { launchShell, closeAndSaveVideo, waitForPageWithUrl, reveal } from './helpers'
 
 /**
  * Table contextual tabs follow Word for Mac: Table Layout groups run
@@ -97,30 +97,40 @@ test.describe('docs table ribbon (Word layout)', () => {
       ])
 
       // ---- Select ▾ › Select Row highlights the caret's row
-      await page.getByRole('button', { name: 'Select', exact: true }).click()
+      await (
+        await reveal(page.getByRole('button', { name: 'Select', exact: true, includeHidden: true }))
+      ).click()
       await page.locator('.layout-menu button', { hasText: 'Select Row' }).click()
       await expect(table.locator('.selectedCell')).toHaveCount(3)
 
       // ---- Select Table keeps the contextual tabs (Word) and later commands still run
-      await page.getByRole('button', { name: 'Select', exact: true }).click()
+      await (
+        await reveal(page.getByRole('button', { name: 'Select', exact: true, includeHidden: true }))
+      ).click()
       await page.locator('.layout-menu button', { hasText: 'Select Table' }).click()
       await expect(page.locator('.ribbon-tab.active')).toHaveText('Table Layout')
-      await page.getByRole('button', { name: 'Insert Below' }).click()
+      await (
+        await reveal(page.getByRole('button', { name: 'Insert Below', includeHidden: true }))
+      ).click()
       await expect(table.locator('tr')).toHaveCount(4)
 
       // ---- Borders ▾ main half = Bottom Border; a bare caret formats the whole table
       await cell(1, 1).click()
       await tab('Table Design').click()
       const bordersCaret = page.locator('.rb-big-split-caret', { hasText: 'Borders' })
-      await expect(bordersCaret).toBeVisible()
-      const bordersMain = page.getByRole('button', { name: 'Bottom Border', exact: true })
-      await bordersMain.click()
+      await reveal(bordersCaret)
+      const bordersMain = page.getByRole('button', {
+        name: 'Bottom Border',
+        exact: true,
+        includeHidden: true,
+      })
+      await (await reveal(bordersMain)).click()
       await expect(cell(3, 0)).toHaveCSS('border-bottom-style', 'solid')
       await expect(cell(3, 2)).toHaveCSS('border-bottom-style', 'solid')
       await expect(cell(0, 0)).not.toHaveCSS('border-bottom-style', 'solid')
 
       // ---- the gallery lists Word's entries in Word's order
-      await bordersCaret.click()
+      await (await reveal(bordersCaret)).click()
       await expect(page.locator('.layout-menu button')).toHaveText([
         'Bottom Border',
         'Top Border',
@@ -139,7 +149,9 @@ test.describe('docs table ribbon (Word layout)', () => {
       await page.keyboard.press('Escape')
 
       // ---- Shading ▾ is the shared theme palette
-      await page.getByRole('button', { name: 'Shading' }).click()
+      await (
+        await reveal(page.getByRole('button', { name: 'Shading', includeHidden: true }))
+      ).click()
       const palette = page.locator('.gcp-palette')
       await expect(palette.locator('.gcp-auto')).toHaveText('No Color')
       await palette.locator('.gcp-swatch[title="Yellow"]').click()
@@ -147,7 +159,9 @@ test.describe('docs table ribbon (Word layout)', () => {
 
       // ---- Cell Margins opens Table Options and writes the table's default margins
       await tab('Table Layout').click()
-      await page.getByRole('button', { name: 'Cell Margins' }).click()
+      await (
+        await reveal(page.getByRole('button', { name: 'Cell Margins', includeHidden: true }))
+      ).click()
       const options = page.locator('.modal.cell-margins-dialog')
       await expect(options).toBeVisible()
       await options.getByLabel('Top').fill('0.5 cm')

@@ -1,4 +1,5 @@
-import { memo, useId } from 'react'
+import { darkPageColor } from '@genoffice/ui/dark-page-color'
+import { memo, useId, type CSSProperties } from 'react'
 import { turnOf, type Gradient, type Shape } from '../shared/board'
 import { midpoint } from './connectors'
 import { jumpedPath, jumpSize, type Hops } from './line-jumps'
@@ -11,6 +12,18 @@ const INK = '#253247'
 let measure: CanvasRenderingContext2D | null | undefined
 
 const BOLD = 600
+
+// A paint's twin for the dark board: the authored colour stays the attribute, which is what an
+// export copies, and the screen-only .board-dark rules paint the twin over it.
+function dk(fill?: string, stroke?: string) {
+  const f = fill?.startsWith('#') ? darkPageColor(fill) : undefined
+  const s = stroke?.startsWith('#') ? darkPageColor(stroke) : undefined
+  if (!f && !s) return {}
+  return {
+    'data-dk': `${f ? 'f' : ''}${s ? 's' : ''}`,
+    style: { '--dk-f': f, '--dk-s': s } as CSSProperties,
+  }
+}
 
 function linesFor(text: string, width: number, size: number, bold = false): string[] {
   if (measure === undefined) measure = document.createElement('canvas').getContext('2d')
@@ -67,7 +80,7 @@ function dashes(dash: Shape['dash'], width: number): string | undefined {
 // `aspect` is the width over the height of what is filled, so an angle is the one seen.
 function GradientDef({ id, gradient, aspect }: { id: string; gradient: Gradient; aspect: number }) {
   const stops = gradient.stops.map((stop, index) => (
-    <stop key={index} offset={stop.offset} stopColor={stop.color} />
+    <stop key={index} offset={stop.offset} stopColor={stop.color} {...dk(stop.color)} />
   ))
   if (gradient.kind === 'radial') {
     const { cx, cy } = gradient
@@ -147,6 +160,7 @@ function TextLines({
       fontWeight={bold ? BOLD : undefined}
       fontStyle={italic ? 'italic' : undefined}
       fill={color ?? INK}
+      {...dk(color ?? INK, halo)}
       {...(halo
         ? { stroke: halo, strokeWidth: size * 0.3, strokeLinejoin: 'round', paintOrder: 'stroke' }
         : {})}
@@ -178,14 +192,23 @@ function ArrowLabel({ shape }: { shape: Extract<Shape, { type: 'arrow' }> }) {
   const height = lines.length * size * 1.35 + 6
   return (
     <g transform={`translate(${at.x} ${at.y})`}>
-      <rect x={-width / 2} y={-height / 2} width={width} height={height} rx={4} fill="#ffffff" />
+      <rect
+        x={-width / 2}
+        y={-height / 2}
+        width={width}
+        height={height}
+        rx={4}
+        fill="#ffffff"
+        {...dk('#ffffff')}
+      />
       <text
         textAnchor="middle"
         fontFamily={fontFamily}
         fontSize={size}
         fontWeight={shape.bold ? BOLD : undefined}
         fontStyle={shape.italic ? 'italic' : undefined}
-        fill={shape.textColor ?? '#253247'}
+        fill={shape.textColor ?? INK}
+        {...dk(shape.textColor ?? INK)}
       >
         {lines.map((line, index) => (
           <tspan key={index} x={0} y={-height / 2 + 3 + size + index * size * 1.35}>
@@ -210,7 +233,8 @@ function LaneLabel({ text, height }: { text: string; height: number }) {
       fontFamily={fontFamily}
       fontSize={size}
       fontWeight={600}
-      fill="#253247"
+      fill={INK}
+      {...dk(INK)}
       pointerEvents="none"
     >
       {lines.map((line, index) => (
@@ -341,6 +365,7 @@ export const ShapeView = memo(function ShapeView({
               d={jumpedPath(shape.points, jumps.at, jumps.style, jumpSize(lineWidth))}
               fill="none"
               stroke={shape.color}
+              {...dk(undefined, shape.color)}
               strokeWidth={lineWidth}
               strokeLinecap={shape.dash ? 'butt' : 'round'}
               strokeLinejoin="round"
@@ -351,6 +376,7 @@ export const ShapeView = memo(function ShapeView({
               points={shape.points.map((point) => `${point.x},${point.y}`).join(' ')}
               fill="none"
               stroke={shape.color}
+              {...dk(undefined, shape.color)}
               strokeWidth={lineWidth}
               strokeLinecap={shape.dash ? 'butt' : 'round'}
               strokeLinejoin="round"
@@ -370,6 +396,7 @@ export const ShapeView = memo(function ShapeView({
                 fill: shape.color,
                 stroke: shape.color,
                 strokeLinejoin: 'round' as const,
+                ...dk(shape.color, shape.color),
               }
               if (shape.head === 'oval') {
                 const radius = head * 0.4
@@ -396,6 +423,7 @@ export const ShapeView = memo(function ShapeView({
                   points={`${arm(-0.52)} ${end.x},${end.y} ${arm(0.52)}`}
                   fill="none"
                   stroke={shape.color}
+                  {...dk(undefined, shape.color)}
                   strokeWidth={lineWidth}
                   strokeLinecap="round"
                   strokeLinejoin="round"
@@ -414,6 +442,7 @@ export const ShapeView = memo(function ShapeView({
           fill={color}
           fillOpacity={fillOpacity}
           stroke={stroke}
+          {...dk(color, stroke)}
           strokeWidth={strokeWidth}
           strokeDasharray={dash}
         />
@@ -424,6 +453,7 @@ export const ShapeView = memo(function ShapeView({
           fill={color}
           fillOpacity={fillOpacity}
           stroke={stroke}
+          {...dk(color, stroke)}
           strokeWidth={strokeWidth}
           strokeDasharray={dash}
         />
@@ -435,6 +465,7 @@ export const ShapeView = memo(function ShapeView({
             fill={color}
             fillOpacity={fillOpacity}
             stroke={stroke}
+            {...dk(color, stroke)}
             strokeWidth={strokeWidth}
             strokeDasharray={dash}
           />
@@ -443,6 +474,7 @@ export const ShapeView = memo(function ShapeView({
               d={outline.detail(width, height)}
               fill="none"
               stroke={stroke}
+              {...dk(undefined, stroke)}
               strokeWidth={strokeWidth}
             />
           )}
@@ -466,25 +498,28 @@ export const ShapeView = memo(function ShapeView({
               )
             )
           })}
-          {drawn.map((part, index) => (
-            <path
-              key={index}
-              d={sizedPath(part.d, width, height)}
-              fill={
-                part.fill === 'none'
-                  ? 'none'
-                  : partGradient(part)
-                    ? `url(#wbg${paintId}-${index})`
-                    : (part.fill ?? color)
-              }
-              // a hollow object still shows the parts with a colour of their own
-              fillOpacity={part.fill === 'none' ? undefined : (part.opacity ?? shape.fillOpacity)}
-              stroke={part.stroke ?? stroke}
-              strokeWidth={strokeWidth ?? 1}
-              strokeLinejoin="round"
-              strokeDasharray={dash}
-            />
-          ))}
+          {drawn.map((part, index) => {
+            const fill =
+              part.fill === 'none'
+                ? 'none'
+                : partGradient(part)
+                  ? `url(#wbg${paintId}-${index})`
+                  : (part.fill ?? color)
+            return (
+              <path
+                key={index}
+                d={sizedPath(part.d, width, height)}
+                fill={fill}
+                // a hollow object still shows the parts with a colour of their own
+                fillOpacity={part.fill === 'none' ? undefined : (part.opacity ?? shape.fillOpacity)}
+                stroke={part.stroke ?? stroke}
+                {...dk(fill, part.stroke ?? stroke)}
+                strokeWidth={strokeWidth ?? 1}
+                strokeLinejoin="round"
+                strokeDasharray={dash}
+              />
+            )
+          })}
         </>
       )}
       {glyph && mark && (
@@ -493,6 +528,7 @@ export const ShapeView = memo(function ShapeView({
           <g
             transform={`translate(${mark.x} ${mark.y}) scale(${mark.scale})`}
             stroke={stroke}
+            {...dk(undefined, stroke)}
             strokeWidth={1.6 / mark.scale}
             strokeLinecap="round"
             strokeLinejoin="round"
@@ -500,6 +536,7 @@ export const ShapeView = memo(function ShapeView({
             <path
               d={glyph.fill}
               fill={color}
+              {...dk(color)}
               fillOpacity={fillOpacity}
               fillRule="evenodd"
               strokeDasharray={dashes(shape.dash, 1.6 / mark.scale)}
@@ -510,13 +547,20 @@ export const ShapeView = memo(function ShapeView({
       )}
       {lane && (
         <>
-          <rect {...box} fill="none" stroke={stroke} strokeDasharray={dash} />
+          <rect
+            {...box}
+            fill="none"
+            stroke={stroke}
+            {...dk(undefined, stroke)}
+            strokeDasharray={dash}
+          />
           <rect
             width={shape.vertical ? width : Math.min(LANE_HEADER, width)}
             height={shape.vertical ? Math.min(LANE_HEADER, height) : height}
             fill={color}
             fillOpacity={fillOpacity}
             stroke={stroke}
+            {...dk(color, stroke)}
             strokeDasharray={dash}
           />
         </>
@@ -532,6 +576,10 @@ export const ShapeView = memo(function ShapeView({
           fill={textOnly || frame ? 'transparent' : color}
           fillOpacity={textOnly || frame ? undefined : fillOpacity}
           stroke={frame || type === 'rectangle' || type === 'pool' ? stroke : 'none'}
+          {...dk(
+            textOnly || frame ? undefined : color,
+            frame || type === 'rectangle' || type === 'pool' ? stroke : undefined,
+          )}
           strokeWidth={frame ? undefined : strokeWidth}
           strokeDasharray={frame ? '6 4' : dash}
           pointerEvents={frame ? 'stroke' : undefined}

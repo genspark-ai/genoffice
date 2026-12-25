@@ -42,7 +42,8 @@ function visit(node: ts.Node) {
 }
 visit(tree)
 const compiled = ts.transpileModule(
-  `function SplitMenu({ pressed, onMain, value, options, onPick }) {
+  `const ToolSymbol = () => null
+   function SplitMenu({ pressed, onMain, value, options, onPick }) {
      return <>
        <button data-face className={pressed ? 'is-active' : ''} onClick={onMain} />
        {options.map((o) => (

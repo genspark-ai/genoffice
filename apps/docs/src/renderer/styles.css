@@ -11,6 +11,17 @@
   --accent-dark: var(--word-blue-dark);
   --accent-soft: #e8f1fb;
 
+  /* Word for Mac's light chrome, sampled off the running app in sRGB with its
+     window frontmost (an inactive Word window greys the band to e8): one
+     near-white band from title bar through ribbon and again for the status
+     bar, mid-grey rules against the canvas, and a canvas a step darker */
+  --ribbon-frame-bg: #f5f5f5;
+  --canvas: #ececec;
+  --docs-ribbon-rule: #cccccc;
+  --docs-status-rule: #c1c1c1;
+  /* Word's ribbon ⌄ ink, darker than the glyph grey */
+  --docs-caret-ink: #3a3a38;
+
   /* Pages-flavoured chrome (measured off Pages' toolbar and inspector) */
   /* toolbar ink: a step lighter than the gray ramp's 700/500 pair, toward
      Pages' toolbar grey (its glyphs measure ~39% and captions ~44% grey on
@@ -22,8 +33,7 @@
   --docs-pg-pressed: var(--toolbar-pressed);
   --docs-pg-sidebar: var(--toolbar-well);
   --docs-pg-hairline: var(--toolbar-hairline);
-  /* group dividers: a band-tall line reads heavier than an edge hairline of
-     the same grey, so it gets about two thirds of the hairline's contrast */
+  /* every divider on the band, between groups and inside them: one colour */
   --docs-pg-divider: var(--toolbar-divider);
   --docs-pg-field-border: var(--toolbar-field-border);
 
@@ -58,7 +68,11 @@
   --docs-statusbar-bg: #f3f4f6;
   --docs-statusbar-border: #e1e4e8;
   --docs-statusbar-hover: rgb(0 0 0 / 8%);
-  --docs-zoom-slider: #8a8886;
+  /* status bar zoom track / knob and current-view plate (Word for Mac) */
+  --docs-zoom-slider: #a8a8a8;
+  --docs-zoom-knob: #ffffff;
+  --docs-zoom-knob-shadow: 0 0 0 0.5px rgb(0 0 0 / 14%), 0 1px 2px rgb(0 0 0 / 22%);
+  --docs-status-view-on: rgb(0 0 0 / 25%);
   --docs-ruler-bg: #f3f2f1;
   --docs-ruler-tick: #b9b9b9;
   --docs-ruler-border: #d6d6d6;
@@ -69,6 +83,17 @@
   --docs-ruler-btn-ink: #333;
   --docs-ruler-tab-guide: #aaa;
   --docs-ruler-zone: rgb(0 0 0 / 8%);
+  /* Word for Mac ruler (measured from Word 16): band, hairline, under-strip,
+     margin zone, numbers, ticks, default-tab marks, indent marker outline/fill */
+  --docs-ruler-band: #fdfdfd;
+  --docs-ruler-edge: #e3e3e3;
+  --docs-ruler-strip: #f5f5f5;
+  --docs-ruler-margin: #dfdfdf;
+  --docs-ruler-num: #808080;
+  --docs-ruler-mark: #c0c0c0;
+  --docs-ruler-tabmark: #939393;
+  --docs-ruler-marker-line: #838383;
+  --docs-ruler-marker-fill: #fff;
   --docs-gap-cut: #b6c2d2;
   --docs-pv-canvas: #525659;
   --docs-overlay: rgb(0 0 0 / 50%);
@@ -76,7 +101,8 @@
   --docs-gap-inset: inset 0 8px 8px -8px rgb(0 0 0 / 35%), inset 0 -3px 3px -3px rgb(0 0 0 / 18%);
   --docs-shadow-menu: 0 8px 24px rgb(0 0 0 / 18%);
   --docs-shadow-ctx: 0 8px 28px rgb(0 0 0 / 22%);
-  --docs-shadow-modal: 0 3px 30px rgb(0 0 0 / 8%);
+  /* no dimming behind dialogs (Word for Mac): the shadow and a hairline carry the edge */
+  --docs-shadow-modal: 0 12px 40px rgb(0 0 0 / 22%), 0 0 0 1px rgb(0 0 0 / 8%);
   --docs-shadow-modal-gs: 0 12px 40px rgb(0 0 0 / 16%);
   --docs-shadow-chip: 0 2px 8px rgb(0 0 0 / 12%);
   --docs-shadow-tooltip: 0 4px 6px rgb(0 0 0 / 10%);
@@ -229,6 +255,12 @@
 
 [data-theme='dark'] {
   --word-blue: #4a9eff;
+  /* the dark theme keeps the shared dark chrome (tokens.css) */
+  --ribbon-frame-bg: #1a1a1a;
+  --canvas: #2b2b2b;
+  --docs-ribbon-rule: var(--toolbar-hairline);
+  --docs-status-rule: var(--toolbar-hairline);
+  --docs-caret-ink: #d6d6d6;
 
   --word-blue-dark: #3a8eef;
   --word-heading: #6cabf0;
@@ -265,7 +297,10 @@
   --docs-statusbar-bg: #252525;
   --docs-statusbar-border: #3a3a3a;
   --docs-statusbar-hover: rgb(255 255 255 / 10%);
-  --docs-zoom-slider: #8a8a8a;
+  --docs-zoom-slider: #5c5c5c;
+  --docs-zoom-knob: #cfcfcf;
+  --docs-zoom-knob-shadow: 0 0 0 0.5px rgb(0 0 0 / 40%), 0 1px 2px rgb(0 0 0 / 45%);
+  --docs-status-view-on: rgb(255 255 255 / 20%);
   --docs-ruler-bg: #2d2d2d;
   --docs-ruler-tick: #6a6a6a;
   --docs-ruler-border: #444;
@@ -276,6 +311,15 @@
   --docs-ruler-btn-ink: #d0d0d0;
   --docs-ruler-tab-guide: #777;
   --docs-ruler-zone: rgb(255 255 255 / 10%);
+  --docs-ruler-band: #2a2a2a;
+  --docs-ruler-edge: #444;
+  --docs-ruler-strip: #262626;
+  --docs-ruler-margin: #3d3d3d;
+  --docs-ruler-num: #a0a0a0;
+  --docs-ruler-mark: #5f5f5f;
+  --docs-ruler-tabmark: #8a8a8a;
+  --docs-ruler-marker-line: #a6a6a6;
+  --docs-ruler-marker-fill: #2a2a2a;
   --docs-gap-cut: #56606c;
   --docs-pv-canvas: #1f1f1f;
   --docs-overlay: rgb(0 0 0 / 55%);
@@ -283,7 +327,7 @@
   --docs-gap-inset: inset 0 8px 8px -8px rgb(0 0 0 / 65%), inset 0 -3px 3px -3px rgb(0 0 0 / 40%);
   --docs-shadow-menu: 0 8px 24px rgb(0 0 0 / 55%);
   --docs-shadow-ctx: 0 8px 28px rgb(0 0 0 / 60%);
-  --docs-shadow-modal: 0 20px 50px rgb(0 0 0 / 65%);
+  --docs-shadow-modal: 0 20px 50px rgb(0 0 0 / 65%), 0 0 0 1px rgb(255 255 255 / 10%);
   --docs-shadow-modal-gs: 0 20px 50px rgb(0 0 0 / 65%);
   --docs-shadow-chip: 0 2px 8px rgb(0 0 0 / 40%);
   --docs-shadow-tooltip: 0 4px 6px rgb(0 0 0 / 30%);
@@ -293,6 +337,11 @@
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme='light']):not([data-theme='dark']) {
     --word-blue: #4a9eff;
+    --ribbon-frame-bg: #1a1a1a;
+    --canvas: #2b2b2b;
+    --docs-ribbon-rule: var(--toolbar-hairline);
+    --docs-status-rule: var(--toolbar-hairline);
+    --docs-caret-ink: #d6d6d6;
 
     --word-blue-dark: #3a8eef;
     --word-heading: #6cabf0;
@@ -329,7 +378,10 @@
     --docs-statusbar-bg: #252525;
     --docs-statusbar-border: #3a3a3a;
     --docs-statusbar-hover: rgb(255 255 255 / 10%);
-    --docs-zoom-slider: #8a8a8a;
+    --docs-zoom-slider: #5c5c5c;
+    --docs-zoom-knob: #cfcfcf;
+    --docs-zoom-knob-shadow: 0 0 0 0.5px rgb(0 0 0 / 40%), 0 1px 2px rgb(0 0 0 / 45%);
+    --docs-status-view-on: rgb(255 255 255 / 20%);
     --docs-ruler-bg: #2d2d2d;
     --docs-ruler-tick: #6a6a6a;
     --docs-ruler-border: #444;
@@ -340,6 +392,15 @@
     --docs-ruler-btn-ink: #d0d0d0;
     --docs-ruler-tab-guide: #777;
     --docs-ruler-zone: rgb(255 255 255 / 10%);
+    --docs-ruler-band: #2a2a2a;
+    --docs-ruler-edge: #444;
+    --docs-ruler-strip: #262626;
+    --docs-ruler-margin: #3d3d3d;
+    --docs-ruler-num: #a0a0a0;
+    --docs-ruler-mark: #5f5f5f;
+    --docs-ruler-tabmark: #8a8a8a;
+    --docs-ruler-marker-line: #a6a6a6;
+    --docs-ruler-marker-fill: #2a2a2a;
     --docs-gap-cut: #56606c;
     --docs-pv-canvas: #1f1f1f;
     --docs-overlay: rgb(0 0 0 / 55%);
@@ -347,7 +408,7 @@
     --docs-gap-inset: inset 0 8px 8px -8px rgb(0 0 0 / 65%), inset 0 -3px 3px -3px rgb(0 0 0 / 40%);
     --docs-shadow-menu: 0 8px 24px rgb(0 0 0 / 55%);
     --docs-shadow-ctx: 0 8px 28px rgb(0 0 0 / 60%);
-    --docs-shadow-modal: 0 20px 50px rgb(0 0 0 / 65%);
+    --docs-shadow-modal: 0 20px 50px rgb(0 0 0 / 65%), 0 0 0 1px rgb(255 255 255 / 10%);
     --docs-shadow-modal-gs: 0 20px 50px rgb(0 0 0 / 65%);
     --docs-shadow-chip: 0 2px 8px rgb(0 0 0 / 40%);
     --docs-shadow-tooltip: 0 4px 6px rgb(0 0 0 / 30%);
@@ -909,9 +970,7 @@ html.genoffice-popover-open .ribbon-tabs {
  * hasText and getByRole(name) both read it) but take it out of the visual
  * flow. display: none here would strip the accessible name and break the
  * getByRole('button', { name }) selectors across the e2e suite. */
-.ribbon-compact .rb-big > span:not(.rb-big-icon),
-.rb-group-tight .rb-big > span:not(.rb-big-icon),
-.rb-big.rb-big-tight > span:not(.rb-big-icon) {
+.ribbon-compact .rb-big > span:not(.rb-big-icon) {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -987,25 +1046,6 @@ html.genoffice-popover-open .ribbon-tabs {
 .ribbon-compact .ink-settings {
   flex-direction: row;
   gap: 8px;
-}
-
-/* Pen slots stack a 28px glyph over the stroke bar: 58px in a 40px band. */
-.ribbon-compact .ink-pen-slot {
-  flex-direction: row;
-  width: auto;
-  height: 32px;
-  padding: 1px 4px;
-  gap: 4px;
-}
-
-.ribbon-compact .ink-pen-bar {
-  width: 14px;
-}
-
-/* the armed slot's caret follows the glyph */
-.ribbon-compact .ink-pen-caret {
-  display: inline-flex;
-  align-items: center;
 }
 
 /* Page Layout: two columns each stacking two controls, 28 + 5 + 28 = 61px. */
@@ -1193,11 +1233,6 @@ html.genoffice-popover-open .ribbon-tabs {
 .rb-col.rb-pair {
   justify-content: center;
   gap: 6px;
-}
-
-.rb-group-tight .rb-big,
-.rb-big.rb-big-tight {
-  position: relative;
 }
 
 .rb-big-glyph {
@@ -1726,6 +1761,22 @@ html.genoffice-popover-open .ribbon-tabs {
   height: 24px;
 }
 
+/* Home ▸ Genspark AI ⌄ menu: the one-click AI actions, in their brand glyphs */
+.spacing-menu.ai-menu button > svg {
+  width: 16px;
+  height: 16px;
+  color: var(--color-brand-secondary);
+}
+
+.spacing-menu.ai-menu button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.spacing-menu.ai-menu button:disabled:hover {
+  background: none;
+}
+
 .spacing-menu {
   position: fixed;
   position-anchor: --rb-drop-wrap;
@@ -1980,6 +2031,10 @@ html.genoffice-popover-open .ribbon-tabs {
 
 .table-picker-custom:hover {
   background: var(--hover);
+}
+
+.doc-table-handles {
+  display: contents;
 }
 
 /* Word-style table move handle at the hovered table's top-left corner */
@@ -2388,6 +2443,140 @@ html.genoffice-popover-open .ribbon-tabs {
   background: var(--active-bg);
 }
 
+/* Insert > Chart: Word for Mac's family menu, a 16px glyph, the name and a ▶;
+   the family's types fly out to the right on hover or keyboard focus */
+.chart-menu {
+  min-width: 180px;
+}
+
+.chart-menu-family {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 8px 5px 10px;
+  border-radius: 4px;
+  font-size: 13px;
+  color: var(--text);
+  cursor: default;
+  outline: none;
+}
+
+.chart-menu-family:hover,
+.chart-menu-family:focus-within {
+  background: var(--hover);
+}
+
+.chart-menu-label {
+  flex: 1;
+  white-space: nowrap;
+}
+
+.chart-menu-arrow {
+  font-size: 9px;
+  color: var(--text-dim);
+}
+
+.chart-submenu {
+  position: absolute;
+  top: -6px;
+  left: calc(100% + 4px);
+  display: none;
+  min-width: 140px;
+  padding: 5px;
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  box-shadow: var(--docs-shadow-menu);
+}
+
+/* a bridge over the 4px gap so the pointer can cross into the fly-out */
+.chart-submenu::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -6px;
+  width: 6px;
+}
+
+.chart-menu-family:hover > .chart-submenu,
+.chart-menu-family:focus-within > .chart-submenu {
+  display: block;
+}
+
+/* the fly-out is Word's gallery: a grey section bar, then picture tiles */
+.chart-submenu {
+  min-width: 0;
+  padding: 0 0 6px;
+  overflow: hidden;
+}
+
+.chart-gallery-head {
+  padding: 5px 8px;
+  margin-bottom: 6px;
+  font-size: 12px;
+  color: var(--text);
+  background: var(--surface-subtle);
+  border-bottom: 1px solid var(--border);
+  white-space: nowrap;
+}
+
+.chart-gallery-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 112px);
+  gap: 6px;
+  padding: 0 6px;
+}
+
+.layout-menu .chart-gallery-tile {
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 112px;
+  padding: 6px 4px;
+  border: 1px solid var(--border);
+  border-radius: 2px;
+  background: var(--surface);
+}
+
+.layout-menu .chart-gallery-tile:not(:disabled):hover {
+  background: var(--hover);
+  border-color: var(--wd-ico-blue);
+}
+
+.layout-menu .chart-gallery-tile > span {
+  font-size: 11px;
+  color: var(--text-dim);
+  white-space: nowrap;
+}
+
+.chart-thumb {
+  flex: none;
+  /* 48-unit artboard drawn at 76px: 0.7 units keeps a ~1.1px line */
+  width: 76px;
+  height: 76px;
+  stroke-width: 0.7;
+}
+
+.chart-thumb .chart-thumb-axis {
+  stroke: var(--text-dim);
+}
+
+.chart-thumb .chart-thumb-line {
+  stroke-width: 1.2;
+}
+
+.chart-thumb .chart-thumb-soft {
+  stroke: var(--wd-ico-blue);
+  stroke-width: 1.2;
+  opacity: 0.45;
+}
+
+.chart-thumb .chart-thumb-accent {
+  stroke: var(--wd-ico-orange);
+}
+
 .layout-menu-head {
   padding: 6px 12px 3px;
   font-size: 11px;
@@ -2731,7 +2920,8 @@ th[data-rev-fmt] {
 /* Design: the style sets take what room the window leaves, a whole card at a time */
 .style-set-group {
   flex-shrink: 1;
-  min-width: 0;
+  /* down to two cards; with less room than that the group folds */
+  min-width: min-content;
 }
 
 .style-set-group .ribbon-group-items > :not(.style-set-wrap) {
@@ -2758,6 +2948,7 @@ th[data-rev-fmt] {
   flex-wrap: wrap;
   gap: 3px;
   height: 62px;
+  min-width: 196px;
   max-width: 888px;
   overflow: hidden;
 }
@@ -2940,16 +3131,57 @@ th[data-rev-fmt] {
   border: 1px solid var(--border);
 }
 
+/* Word for Mac's theme Fonts menu: a large "Aa" in the scheme's own faces,
+   then three left-aligned lines - the scheme name, the heading font set in
+   the heading face, the body font set in the body face */
+.theme-list:has(.theme-font-sample) {
+  min-width: 260px;
+  padding: 6px;
+}
+
+.theme-list:has(.theme-font-sample) button {
+  gap: 12px;
+  padding: 6px 12px 6px 10px;
+  text-align: start;
+}
+
 .theme-list .theme-font-sample {
-  width: 34px;
-  font-size: 20px;
+  flex: none;
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  background: var(--surface);
+  line-height: 42px;
+}
+
+.theme-list .theme-font-sample > span {
+  font-size: 24px;
   color: var(--text);
 }
 
 .theme-list .theme-font-names {
   display: flex;
   flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+  min-width: 0;
+  text-align: start;
+}
+
+.theme-list .theme-font-names > .theme-font-name {
   font-size: 13px;
+  font-weight: 600;
+  line-height: 17px;
+  color: var(--text);
+}
+
+.theme-list .theme-font-names > .theme-font-face {
+  font-size: 13px;
+  line-height: 17px;
   color: var(--text);
 }
 
@@ -3112,8 +3344,11 @@ th[data-rev-fmt] {
   color: var(--text-dim);
 }
 
-.styles-pane-current {
+/* the pane's own width less its 10px gutters, so the box lines up with the
+   buttons and the list below it (.style-pane-row's 100% would overflow) */
+.styles-pane-current.style-pane-row {
   width: auto;
+  align-self: stretch;
   margin: 0 10px;
   cursor: default;
 }
@@ -3169,6 +3404,56 @@ th[data-rev-fmt] {
   text-align: left;
 }
 
+/* Word for Mac: the hovered or current style shows a ▼ strip at its right
+   edge, split off by a hairline; it drops the style's menu below the row */
+.style-pane-item {
+  position: relative;
+  display: flex;
+}
+
+.style-pane-item > .style-pane-card {
+  flex: 1;
+  min-width: 0;
+}
+
+.style-pane-drop {
+  position: absolute;
+  top: 1px;
+  right: 1px;
+  bottom: 1px;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  padding: 0;
+  border: 0;
+  border-left: 1px solid var(--border);
+  border-radius: 0 3px 3px 0;
+  background: var(--surface);
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.style-pane-item:hover > .style-pane-drop,
+.style-pane-item:has(> .style-pane-card.active) > .style-pane-drop,
+.style-pane-drop.open,
+.style-pane-drop:focus-visible {
+  display: flex;
+}
+
+.style-pane-drop:hover,
+.style-pane-drop.open {
+  background: var(--hover);
+  color: var(--text);
+}
+
+/* keep the name clear of the ▼ when it shows */
+.style-pane-item:hover > .style-pane-card,
+.style-pane-item:has(> .style-pane-card.active) > .style-pane-card,
+.style-pane-item:has(> .style-pane-drop.open) > .style-pane-card {
+  padding-right: 30px;
+}
+
 .style-pane-card .style-card-preview,
 .style-pane-row .style-card-preview {
   flex: 1;
@@ -3176,10 +3461,41 @@ th[data-rev-fmt] {
   text-overflow: ellipsis;
 }
 
-.style-pane-kind {
-  flex: none;
-  font-size: 11px;
-  color: var(--text-dim);
+/* Word for Mac's metrics: 13px chrome text, 26px rows; the previews keep the
+   style's face, weight, slant and colour but only a hint of its size */
+.style-pane-card,
+.style-pane-row {
+  min-height: 26px;
+  padding: 3px 8px;
+}
+
+.styles-pane .style-card-preview {
+  font-size: 13px;
+  line-height: 1.3;
+}
+
+.styles-pane-current .style-card-preview {
+  font-size: 13px !important;
+  font-weight: 400 !important;
+  font-style: normal !important;
+  color: var(--text) !important;
+}
+
+.styles-pane-clear .style-card-preview {
+  font-size: 13px;
+}
+
+.styles-pane-section {
+  font-size: 13px;
+  color: var(--text);
+}
+
+.styles-pane-new {
+  font-size: 13px;
+}
+
+.styles-pane-search {
+  font-size: 13px;
 }
 
 .styles-pane-foot {
@@ -3414,6 +3730,27 @@ th[data-rev-fmt] {
   user-select: none;
 }
 
+/* genoffice#2809: a paragraph ending in a line break (an empty one too) has
+   its last line closed by the break. In flow the mark would open one more
+   line, so it is lifted out of flow onto that line */
+.show-marks .doc-page :is(p, h1, h2, h3, h4):has(> br.ProseMirror-trailingBreak:last-child)::after {
+  position: absolute;
+  font-size: inherit;
+  margin-left: 0;
+  transform: translateY(-100%) scale(0.85);
+  transform-origin: 0 80%;
+}
+
+/* a page or column break closing the paragraph: its chip runs to the margin and stands for the mark */
+.show-marks
+  .doc-page
+  :is(p, h1, h2, h3, h4):has(> br.ProseMirror-trailingBreak:last-child):has(
+    > br:is(.doc-page-br, .doc-col-br) + br.ProseMirror-trailingBreak,
+    > * > br:is(.doc-page-br, .doc-col-br):last-child
+  )::after {
+  content: none;
+}
+
 /* break marks (formatting-marks.ts widgets, show-marks only): Word's dashed
    "Page Break" / "Section Break (Next Page)" chip at the break, arrows for
    line / text-wrapping breaks; a section-break paragraph's chip replaces its ¶ */
@@ -3481,6 +3818,33 @@ th[data-rev-fmt] {
 
 .doc-fmt-spaces path {
   fill: var(--docs-paper-mark);
+}
+
+/* a strip between pages is inside the page: its open editor's tabs get their arrow from the layer below */
+.show-marks .doc-page .page-hf .doc-tab::after {
+  content: none;
+}
+
+/* header and footer marks (genoffice#2809): drawn over the strips from the
+   rendered text (hf-marks.ts), above a strip that is open for editing */
+.doc-fmt-hf {
+  display: none;
+}
+
+.show-marks .doc-fmt-hf {
+  display: block;
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 2;
+  width: 100px;
+  height: 1px;
+  overflow: visible;
+  opacity: 0.55;
+  fill: var(--docs-paper-mark);
+  direction: ltr;
+  pointer-events: none;
+  user-select: none;
 }
 
 /* tab mark (genspark-ai/genoffice#2809): Word's arrow at the start of each tab's
@@ -3843,7 +4207,8 @@ th[data-rev-fmt] {
 
 /* single-flow measuring state: transforms and the column-space pull-up must not
    distort the 1-D virtual coordinates */
-.editor-scroll .doc-page.measuring-columns .page-gap {
+.editor-scroll .doc-page.measuring-columns .page-gap,
+.editor-scroll .doc-page.measuring-columns .page-gap-peer {
   margin-top: 0 !important;
 }
 
@@ -5911,7 +6276,7 @@ th[data-rev-fmt] {
   position: relative;
 }
 
-/* the strip widens with the zoom (--vruler-w, App.tsx): the view keeps 16px clear of it */
+/* the view keeps 16px clear of the strip (--vruler-w, App.tsx) */
 .editor-area.with-rulers .editor-scroll {
   padding-left: calc(var(--vruler-w, 24px) + 16px);
 }
@@ -6099,6 +6464,25 @@ th[data-rev-fmt] {
   text-autospace: normal;
   /* the other half of Word's ~1/4em gap, delivered by .doc-autospace-pad spans */
   --doc-autospace-pad: 0.125em;
+}
+
+/* the shift a paragraph's runs share (para-line-box): a length, so the cap in
+   em resolves against the paragraph's strut, not each run's own size */
+@property --doc-pos-base {
+  syntax: '<length>';
+  inherits: true;
+  initial-value: 0pt;
+}
+
+/* whitespace sizes no line in Word, an exact line never grows, a minimum line
+   has room to spare and a raised picture keeps its line: those runs move
+   without their boxes */
+.doc-page .doc-lh-fixed [style*='--doc-pos:'],
+.doc-page [style*='--doc-pos:']:has(.doc-ws-run):not(:has([data-sym-font])),
+.doc-page [style*='--doc-pos:']:has(img) {
+  vertical-align: baseline !important;
+  position: relative;
+  top: calc(var(--doc-pos-base) - var(--doc-pos));
 }
 
 /* CJK/Latin autospace pad: the character after the boundary carries Word's gap
@@ -6333,6 +6717,13 @@ th[data-rev-fmt] {
   }
 
   /* a solid w14:textFill is the glyph colour Word shows: its twin follows the text colour's */
+  /* a 3-D chart's own ink and paper (labels, axis and grid lines, chart and plot area) */
+  :where(.page-dark) .doc-chart-stage [style*='--dk-fill:'] {
+    fill: var(--dk-fill) !important;
+  }
+  :where(.page-dark) .doc-chart-stage [style*='--dk-stroke:'] {
+    stroke: var(--dk-stroke) !important;
+  }
   :where(.page-dark) [style*='--dk-tf:']:where(:not(.doc-textbox-filled, .doc-textbox-filled *)) {
     -webkit-text-fill-color: var(--dk-tf) !important;
   }
@@ -6443,13 +6834,15 @@ th[data-rev-fmt] {
 }
 
 /* M4 always-on pagination in the canvas: page gap = previous page's bottom margin (white) + inter-page band (gray) + next page's top margin (white) */
-.page-gap {
+.page-gap,
+.page-gap-peer {
   position: relative;
   cursor: default;
   user-select: none;
 }
 
-.page-gap::before {
+.page-gap::before,
+.page-gap-peer::before {
   content: '';
   position: absolute;
   top: var(--gap-mb, 96px);
@@ -6475,6 +6868,60 @@ th[data-rev-fmt] {
 .page-gap-cell {
   background: var(--page-bg, var(--docs-paper));
   z-index: 1;
+}
+
+/* in-cell gap of a row split over its cells: the cell's next line sits above
+   (or its paragraph spacing straddles) the page turn, so margins put every
+   cell's band on the same strip and leave the row as tall as the page plan */
+.page-gap-split {
+  margin-top: var(--gap-lift, 0px);
+  margin-bottom: var(--gap-before, 0px);
+}
+
+/* the turn's own gap carries the header/footer strips and the row's closing
+   borders: above the other cells' gaps, which cover the same strip */
+.page-gap-split:not(.page-gap-peer) {
+  z-index: 2;
+}
+
+/* the header rows a table repeats, above a split row's part on the next page:
+   every cell leaves their height free below its gap, and the turn's own gap
+   draws the clones there across the row on the table's column grid */
+.page-repeat-spacer {
+  width: 100%;
+  background: none;
+}
+
+.page-repeat-spacer::before {
+  content: none;
+}
+
+.page-repeat-grid {
+  display: table;
+  position: absolute;
+  top: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+  background: var(--page-bg, var(--docs-paper));
+  pointer-events: none;
+}
+
+/* the split row's own border, closing it at the page foot and reopening it at
+   the next page's head (document data, read off the row's cells) */
+.page-gap-row-edge {
+  position: absolute;
+  height: 0;
+  pointer-events: none;
+}
+
+.page-gap-row-foot {
+  bottom: 100%;
+  border-top: var(--row-edge);
+}
+
+.page-gap-row-head {
+  top: 100%;
+  border-bottom: var(--row-edge);
 }
 
 /* in-cell gap of a split nested-table row that starts above the page turn
@@ -6540,7 +6987,8 @@ th[data-rev-fmt] {
   box-shadow: none;
 }
 
-.page-wrap.paper-mixed .page-gap::before {
+.page-wrap.paper-mixed .page-gap::before,
+.page-wrap.paper-mixed .page-gap-peer::before {
   box-shadow: none;
 }
 
@@ -6871,8 +7319,7 @@ th[data-rev-fmt] {
 }
 
 .pv-export-pictured .pv-export-shade {
-  background: var(--docs-overlay);
-  backdrop-filter: blur(4px);
+  background: none;
 }
 
 .pv-export-dialog {
@@ -7082,6 +7529,8 @@ th[data-rev-fmt] {
 
 /* the clone is a gapless continuous flow (slices use virtual coordinates); canvas page gaps don't enter the clone */
 .pv-clip .page-gap,
+.pv-clip .page-gap-peer,
+.pv-clip .page-repeat-spacer,
 .pv-clip .page-gap-cut,
 .pv-clip .page-float-host {
   display: none;
@@ -7972,6 +8421,12 @@ body.docs-crop-active .doc-protected[data-doc-protected='image'] .doc-img-wrap {
   background: var(--word-blue);
 }
 
+/* a right-to-left table lays the next column out to the left */
+.doc-table[dir='rtl'] .column-resize-handle {
+  right: auto;
+  left: -2px;
+}
+
 .table-ribbon-body {
   display: flex;
   align-items: stretch;
@@ -8522,7 +8977,6 @@ body.docs-crop-active .doc-protected[data-doc-protected='image'] .doc-img-wrap {
 .doc-textbox {
   /* no reserved edge: Word's text rectangle is the shape rect minus insets */
   border: 0 solid transparent;
-  border-radius: 3px;
   padding: 5px 10px;
   margin: 2px 0;
   max-width: 100%;
@@ -8540,6 +8994,17 @@ body.docs-crop-active .doc-protected[data-doc-protected='image'] .doc-img-wrap {
 
 .doc-content-editing > .doc-move-handle {
   opacity: 0;
+  pointer-events: none;
+}
+
+/* arrowheads of a line or arc (shape-svg headsOverlayCss): a layer larger than
+   the box, so a head on the box edge is drawn whole; it takes no clicks and
+   leaves the box's own size alone */
+.doc-textbox[style*='--shape-heads:']::after {
+  content: '';
+  position: absolute;
+  inset: var(--shape-heads-y) var(--shape-heads-x);
+  background: var(--shape-heads) 0 0 / 100% 100% no-repeat;
   pointer-events: none;
 }
 
@@ -9109,8 +9574,17 @@ body.docs-run-pic-dragging .doc-run-pic-frame {
    keeps the run's glyphs where they were and leaves the line to the strut.
    Text runs only (doc-style-css EXACT_RUN): a run laid out as a box of its own
    (horizontal in vertical, two lines in one, fitted text) and the stacked rows
-   of combined or enclosed characters keep their line boxes */
-.doc-lh-exact span[data-doc-style]:not([data-ea-vert], [style*='inline-block']) {
+   of combined or enclosed characters keep their line boxes. An anchor
+   paragraph's own line is static runs without data-doc-style: its text runs */
+.doc-lh-exact span[data-doc-style]:not([data-ea-vert], [style*='inline-block']),
+.doc-textbox-stray.doc-lh-exact
+  span:not(
+    .doc-stray-ltab,
+    .doc-stray-rtab,
+    .doc-inline-math,
+    .doc-inline-math *,
+    .doc-inline-pic
+  ) {
   line-height: 0;
 }
 
@@ -9186,11 +9660,12 @@ body.docs-run-pic-dragging .doc-run-pic-frame {
   line-height: 0;
 }
 
-/* a column break leading a paragraph with text (.doc-lead-col-br) has no
-   line of its own: Word opens the next column with the first text line
-   (CNKI/PDF-converter output breaks every second column this way); a
-   break-only paragraph keeps its line */
+/* a column break leading a paragraph (.doc-lead-col-br) has no line of its
+   own: Word opens the next column with the first text line
+   (CNKI/PDF-converter output breaks every second column this way), or with
+   the paragraph mark of a break-only paragraph, which is its one line */
 .doc-page .doc-lead-col-br > br.doc-col-br:first-child,
+.doc-page .doc-lead-col-br > .ProseMirror-separator:first-child + br.doc-col-br,
 .doc-page .doc-lead-col-br > :first-child br.doc-col-br:first-of-type {
   display: none;
 }
@@ -10627,8 +11102,6 @@ body.docs-crop-active
 }
 
 /* Boundary between the restored transcript and the live turn */
-/* clickable starter prompts in the empty state — suggestion chips:
- * 30px-radius outline pills, 13px/400 */
 /* Chat messages (scaled to the 14px panel): user = gray pill, AI = plain text without a bubble, no accent colors */
 /* markdown body inside assistant bubbles */
 .ai-md {
@@ -10653,11 +11126,11 @@ body.docs-crop-active
 .ai-md ul,
 .ai-md ol {
   margin-bottom: 20px;
-  padding-left: 20px;
+  padding-inline-start: 20px;
 }
 
 .ai-md li {
-  margin-left: 20px;
+  margin-inline-start: 20px;
   line-height: 28px;
 }
 
@@ -10882,7 +11355,7 @@ body.docs-crop-active
   display: inline-block;
   width: 6px;
   height: 1em;
-  margin-left: 2px;
+  margin-inline-start: 2px;
   border-radius: 1px;
   background: var(--color-text-secondary);
   vertical-align: text-bottom;
@@ -12200,12 +12673,24 @@ body.docs-crop-active
 .modal-backdrop {
   position: fixed;
   inset: 0;
-  background: var(--docs-overlay);
-  backdrop-filter: blur(4px);
+  /* Word for Mac: the page stays as it is behind a dialog, no dimming and no
+     blur; the backdrop only catches clicks, the dialog's shadow lifts it */
+  background: none;
   display: flex;
   align-items: center;
   justify-content: center;
   z-index: 100;
+}
+
+/* the shared picture dialogs (crop / remove background) follow the same rule
+   in Docs: the page stays visible, unblurred, behind them */
+.gs-imgdlg-mask {
+  background: none;
+  backdrop-filter: none;
+}
+
+.gs-imgdlg-mask > .gs-imgdlg {
+  box-shadow: var(--docs-shadow-modal);
 }
 
 .modal {
@@ -13469,15 +13954,16 @@ body.docs-crop-active
   color: var(--docs-paper-hit-active-ink);
 }
 
-/* ---- autosave toggle (pill in the title bar) ---- */
+/* ---- autosave toggle: leads the tab row as in Office, label then knob ---- */
 
 .autosave-toggle {
   display: flex;
+  flex: none;
   align-items: center;
-  gap: 5px;
+  gap: 6px;
   cursor: pointer;
-  margin-left: 4px;
-  margin-right: 4px;
+  margin-left: 8px;
+  margin-right: 6px;
   -webkit-app-region: no-drag;
   user-select: none;
 }
@@ -13598,7 +14084,8 @@ body.docs-crop-active
   /* the tab and non-breaking space marks are out of flow, so they can go entirely */
   .doc-fmt-nbsp::after,
   .doc-tab::after,
-  .doc-fmt-spaces {
+  .doc-fmt-spaces,
+  .doc-fmt-hf {
     display: none !important;
   }
 
@@ -13690,6 +14177,8 @@ body.docs-crop-active
 
   /* continuous-flow printing still delegates to Chromium auto-pagination; canvas page gaps don't take part */
   .page-gap,
+  .page-gap-peer,
+  .page-repeat-spacer,
   .page-float-host {
     display: none !important;
   }
@@ -15560,9 +16049,35 @@ ruby.doc-ruby[data-ruby-align='right'] > rt {
   display: inline-block;
 }
 
-/* Draw ▸ Pens gallery: one slot per remembered pen, Word style */
+/* Draw ▸ Pens gallery: one slot per remembered pen, Word style — the pens
+   share one white field with a hairline border; Add stands outside it */
 .ink-pens {
-  gap: 2px;
+  gap: 0;
+}
+
+/* the field is drawn by the pens' own wraps, one strip each: top and bottom
+   hairlines on all of them, the side hairlines and corners on the first pen
+   and on the one before Add */
+.ink-pens > .rb-split-wrap:has(> .ink-pen-slot) {
+  padding: 2px 1px;
+  border: 1px solid var(--docs-pg-field-border);
+  border-inline-width: 0;
+  background: var(--surface);
+}
+
+.ink-pens > .rb-split-wrap:has(> .ink-pen-slot):first-child {
+  padding-inline-start: 6px;
+  border-inline-start-width: 1px;
+  border-start-start-radius: 5px;
+  border-end-start-radius: 5px;
+}
+
+.ink-pens > .rb-split-wrap:has(> .ink-pen-slot):has(+ .rb-split-wrap > .ink-pen-add) {
+  padding-inline-end: 6px;
+  border-inline-end-width: 1px;
+  border-start-end-radius: 5px;
+  border-end-end-radius: 5px;
+  margin-inline-end: 6px;
 }
 
 .ink-pen-slot {
@@ -15600,22 +16115,18 @@ ruby.doc-ruby[data-ruby-align='right'] > rt {
   display: inline-flex;
 }
 
-/* The pen glyphs are one shared family (@genoffice/ui InkPenGlyph): the
- * outline is the toolbar ink and the pen's colour — `--ink-pen-color`, set by
- * the slot — fills the tip alone. Stroked in the pen's own colour, a pale ink
- * (the default yellow highlighter, white) vanished into the band. */
+/* The tray pens (InkPenBarrel): the barrel is painted in the pen's colour —
+ * `--ink-pen-color`, set by the slot — and outlined in the toolbar ink, so a
+ * pale ink (the default yellow highlighter, white) keeps its shape. */
+.ink-pen-barrel {
+  display: block;
+  flex: none;
+}
 
 /* colour samples wear a hairline, so a pale one keeps its edge */
-.ink-pen-bar,
 .ink-pen-preview > span,
 .ink-width-dot {
   box-shadow: inset 0 0 0 0.5px color-mix(in srgb, var(--toolbar-ink) 55%, transparent);
-}
-
-.ink-pen-bar {
-  width: 28px;
-  height: 3px;
-  border-radius: 2px;
 }
 
 .ink-pen-pop {
@@ -16987,7 +17498,9 @@ tr > .page-gap-cut {
   cursor: crosshair !important;
 }
 
-/* Shape gallery dropdown (slides parity: grouped, outline-icon grid) */
+/* Shape gallery dropdown, Word for Mac's layout: each group under a grey
+   full-width section bar, then rows of 12 solid dark-grey 30px shapes on
+   42px plates (Word's gallery paints silhouettes, not outlines) */
 .rb-drop-title {
   font-size: 11px;
   font-weight: 600;
@@ -16995,24 +17508,50 @@ tr > .page-gap-cut {
   padding: 4px 2px 3px;
 }
 
+.rb-shape-gallery .rb-drop-title {
+  margin: 0 0 4px;
+  padding: 5px 10px;
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--text);
+  background: var(--surface-subtle);
+  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+}
+
+.rb-shape-gallery > div:first-child > .rb-drop-title {
+  border-top: none;
+}
+
+/* the card takes the grid's own width (12 plates + gaps + padding) and keeps
+   a gutter for the scrollbar, so the last column is never cut off */
 .rb-shape-gallery {
-  width: 264px;
-  max-height: 320px;
+  /* 12 x 42px plates + 11 x 2px gaps + 2 x 8px padding = 542px, plus 16px
+     for a classic scrollbar and the 1px borders */
+  width: 560px;
+  max-height: 620px;
   overflow-y: auto;
+  scrollbar-gutter: stable;
+  box-sizing: border-box;
+}
+
+.shape-palette.rb-shape-gallery {
+  padding: 0 0 6px;
 }
 
 .rb-shape-grid {
   display: grid;
-  grid-template-columns: repeat(8, 28px);
-  gap: 3px;
-  margin-bottom: 4px;
+  grid-template-columns: repeat(12, 42px);
+  gap: 2px;
+  margin-bottom: 6px;
+  padding: 0 8px;
 }
 
 .rb-shape-cell {
-  width: 28px;
-  height: 28px;
+  width: 42px;
+  height: 42px;
   border: 1px solid transparent;
-  border-radius: 4px;
+  border-radius: 3px;
   background: none;
   font-size: 15px;
   line-height: 1;
@@ -17025,8 +17564,13 @@ tr > .page-gap-cut {
 }
 
 .rb-shape-cell:hover {
-  border-color: var(--accent);
-  background: var(--hover);
+  border-color: var(--wd-ico-blue);
+  background: var(--accent-soft);
+}
+
+/* Word's silhouettes: a dark grey, a step lighter than the text ink */
+.rb-shape-gallery .rb-shape-cell {
+  color: var(--text-secondary);
 }
 
 /* Gallery variant keeps .shape-palette's anchored-card chrome but stacks grouped grids */
@@ -17273,8 +17817,15 @@ tr > .page-gap-cut {
   background: var(--hover);
 }
 
+/* the picked format sits on a grey plate; no focus ring (the browser's ring
+   takes the system accent, orange on some Macs) */
 .date-dialog .date-dialog-list button.active {
-  background: var(--accent-soft);
+  background: var(--active-bg);
+}
+
+.date-dialog .date-dialog-list button:focus,
+.date-dialog .date-dialog-list button:focus-visible {
+  outline: none;
 }
 
 .tabs-dialog .tabs-dialog-list {
@@ -17302,7 +17853,12 @@ tr > .page-gap-cut {
 }
 
 .tabs-dialog .tabs-dialog-list button.active {
-  background: var(--accent-soft);
+  background: var(--active-bg);
+}
+
+.tabs-dialog .tabs-dialog-list button:focus,
+.tabs-dialog .tabs-dialog-list button:focus-visible {
+  outline: none;
 }
 
 .tabs-dialog .tabs-dialog-options {
@@ -19217,6 +19773,14 @@ tr > .page-gap-cut {
   white-space: pre;
 }
 
+/* text ahead of a left tab stop of a stray line: boxed out to the stop */
+.doc-stray-ltab {
+  display: inline-block;
+  text-align: start;
+  text-indent: 0;
+  white-space: pre;
+}
+
 /* Editing permission regions (editor/perm-regions.ts): the open cells and
    paragraphs of a read-only protected document. Editor display only, never
    printed or exported, as in Word. */
@@ -19721,6 +20285,7 @@ img.doc-inline-img.doc-multi-selected,
 }
 
 .ProseMirror-focused .doc-enclose-chars.ProseMirror-selectednode,
+.ProseMirror-focused .doc-eq-single.ProseMirror-selectednode,
 .ProseMirror-focused .doc-combine-chars.ProseMirror-selectednode {
   outline: 2px solid var(--word-blue);
   border-radius: 2px;
@@ -20905,7 +21470,7 @@ span[data-ea-brackets='curly']::after {
  * Values measured off Pages; every colour is a token or a --docs-pg-* var. */
 
 .ribbon {
-  border-bottom-color: var(--docs-pg-hairline);
+  border-bottom-color: var(--docs-ribbon-rule);
 }
 
 .ribbon-body {
@@ -20998,7 +21563,7 @@ span[data-ea-brackets='curly']::after {
   font-size: 11px;
   color: var(--docs-pg-label);
   background: var(--ribbon-frame-bg);
-  border-top-color: var(--docs-pg-hairline);
+  border-top-color: var(--docs-status-rule);
 }
 
 /* Pages-style rounding: 5px plates for hover/press */
@@ -21010,17 +21575,11 @@ span[data-ea-brackets='curly']::after {
   border-radius: 5px;
 }
 
-/* a toggled-on control is filled with the app accent, glyph in white —
-   Pages' selected alignment segment */
+/* a toggled-on control sits on Word's grey pressed plate; the glyph keeps its
+   own ink and colours */
 .rb-icon.active,
 .rb-icon.active:hover:not(:disabled) {
-  background: var(--accent);
-  color: var(--docs-on-accent);
-}
-
-.rb-icon.active svg,
-.rb-icon.active .rb-caret-svg {
-  color: var(--docs-on-accent);
+  background: var(--docs-pg-pressed);
 }
 
 /* font / size combos: one flat white rounded field, hairline border only
@@ -21124,12 +21683,27 @@ span[data-ea-brackets='curly']::after {
 }
 
 /* dropdown chevrons: 10px -> 8px, same 1px line */
+/* Word for Mac's ⌄, fitted pixel by pixel to its Paste caret (running app,
+   sRGB): 6 x 4px of ink, a ~1.5px line, in Word's dark caret ink. In the
+   11px box (24 units) that is a 10.1 x 6 unit chevron on a 3.2 unit line;
+   the path is swapped here so carets outside the ribbon keep theirs. */
 .ribbon-body .rb-caret-svg {
-  width: 8px;
-  height: 8px;
-  margin-left: 1px;
-  margin-right: 1px;
-  stroke-width: 3;
+  width: 11px;
+  height: 11px;
+  margin-left: 0;
+  margin-right: 0;
+  stroke-width: 3.2;
+}
+
+.ribbon-body .rb-caret-svg path {
+  d: path('M6.94 8.98 12 15.02 17.06 8.98');
+}
+
+.ribbon-body :is(.rb-big-icon, .rb-small, .rb-icon, .rb-big-split-caret, .rb-caret) .rb-caret-svg,
+.ribbon-body .rb-big-split-caret > .rb-caret-svg,
+.ribbon-body .rb-caret:not(:disabled) .rb-caret-svg,
+.ribbon-body .rb-styles-more .rb-caret-svg {
+  color: var(--docs-caret-ink);
 }
 
 .rb-big-icon .rb-caret-svg {
@@ -21226,50 +21800,6 @@ span[data-ea-brackets='curly']::after {
   padding-right: 12px;
 }
 
-/* ---- one caption rule per band ----
- * Same-weight glyphs either all read "glyph + caption" or all read
- * "glyph (+ ⌄)". The switch is ribbon-fit's own first icon-only step: once any
- * group or button on the band has given up its caption, every big button
- * does. fit
- * re-runs from a clean slate and stops as soon as the band fits, so hiding
- * the rest only makes it stop sooner — the outcome is still a pure function
- * of the window width. Captions are only visually hidden: accessible names
- * stay, and the hover tip carries the name. */
-
-.ribbon-body:has(.rb-group-tight, .rb-big-tight) .rb-big > span:not(.rb-big-icon),
-.ribbon-body:has(.rb-group-tight, .rb-big-tight) .rb-big-split-caret > span:not(.rb-caret-inline) {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  min-height: 0;
-  padding: 0;
-  margin: -1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-  border: 0;
-}
-
-/* Paste / Borders keep the split pill when captions hide: the ⌄ plate stays
-   level with the glyph plate (3px down, 28px tall) and the glyph button keeps
-   the 4px right padding that ends its overhanging plate flush against it */
-.ribbon-body:has(.rb-group-tight, .rb-big-tight) .rb-big-split {
-  flex-direction: row;
-  align-items: flex-start;
-  padding-bottom: 0;
-}
-
-.ribbon-body:has(.rb-group-tight, .rb-big-tight) .rb-big-split > .rb-big {
-  padding-bottom: 3px;
-  padding-right: 4px;
-}
-
-.ribbon-body:has(.rb-group-tight, .rb-big-tight) .rb-big-split-caret {
-  height: 28px;
-  margin: 3px 0 0;
-  padding: 0;
-}
-
 /* compact density pads the button 2px on top and overhangs the glyph plate
    2px a side, so the ⌄ plate moves up a pixel and the gap closes at 2px
    (after the tight rules, which can apply at the same time) */
@@ -21281,115 +21811,81 @@ span[data-ea-brackets='curly']::after {
   margin-top: 2px;
 }
 
-/* Draw ▸ pens: the slot hung a 28px glyph off its bottom edge, 15px below
- * its neighbours' glyphs and a size larger. Same 22px glyph on the same top
- * line as the big buttons; the ink bar takes the caption's line. */
-.ribbon-body .ink-pen-slot {
-  justify-content: flex-start;
-  padding-top: 1.5px;
-  gap: 11.5px;
-  /* the pen glyph's outline is a toolbar glyph like its neighbours' */
+/* Draw ▸ pens: Word's tray. Each slot is a 40 x 52 plate on the tray's white
+ * field holding one upright 20 x 50 barrel; the field (58px with its border)
+ * stands on the band like the big buttons beside it. Hover takes the plate
+ * a step; the armed pen keeps it pressed and shows its ⌄ in the plate's
+ * bottom-right corner, beside the barrel's tip, with its own darker step on
+ * hover as on a split button's caret. */
+.ribbon-body .ink-pen-slot,
+.ribbon-body .ink-pen-slot:not(:disabled):hover,
+.ribbon-body .ink-pen-slot.active {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 52px;
+  padding: 0;
+  gap: 0;
+  border: 0;
+  background: none;
+  /* the barrel's outline is a toolbar glyph like its neighbours' */
   color: var(--docs-pg-icon);
 }
 
-.ribbon-body .ink-pen-glyph > svg[width='28'] {
-  width: 22px;
-  height: 22px;
-  margin: 0 3px;
-  stroke-width: 0.8;
-}
-
-/* Pen slots: a glyph plate, and a split pill once the pen is armed.
- * The whole 44x58 slot used to take the plate, an accent border and a caret
- * tucked into its bottom corner, and the ink bar shrank to make room. Now the
- * glyph wears a 28x28 plate on the big buttons' glyph line, as wide as the
- * ink bar under it on the caption line. Armed (a second click opens the pen's
- * properties) the plate becomes a split pill 36px wide — a big button's plate
- * — in two halves: the glyph, then the caret 6px after it. The half under
- * the pointer takes a darker step, as on Paste or the Eraser. Arming never
- * moves the glyph: 10px of plate before it either way. */
-.ribbon:not(.ribbon-compact) .ribbon-body .ink-pen-slot,
-.ribbon:not(.ribbon-compact) .ribbon-body .ink-pen-slot:not(:disabled):hover,
-.ribbon:not(.ribbon-compact) .ribbon-body .ink-pen-slot.active,
-.ribbon:not(.ribbon-compact) .ribbon-body .ink-pen-slot.active.armed,
-.ribbon:not(.ribbon-compact) .ribbon-body .ink-pen-slot.active.armed:hover:not(:disabled) {
-  display: inline-grid;
-  grid-template-columns: 21px 15px;
-  grid-template-rows: 28px 3px;
-  gap: 8.5px 0;
-  place-content: start;
-  justify-items: start;
-  width: 44px;
-  height: 59px;
-  padding: 0;
-  border: 0;
-  background: none;
-}
-
-.ribbon:not(.ribbon-compact) .ribbon-body .ink-pen-glyph {
-  grid-area: 1 / 1 / 2 / 3;
-  box-sizing: border-box;
-  align-items: center;
-  justify-content: flex-start;
-  width: 28px;
-  height: 28px;
-  /* the 8px glyph sits 7px inside its 22px box: 10px of plate before it */
-  padding-left: 3px;
-  border-radius: 5px;
-}
-
-.ribbon:not(.ribbon-compact) .ribbon-body .ink-pen-glyph > svg[width='28'] {
-  /* keeps its 22px in the armed half, which is narrower than the box */
-  flex: none;
-  margin: 0;
-}
-
-.ribbon:not(.ribbon-compact) .ribbon-body .ink-pen-caret {
-  grid-area: 1 / 2;
-  box-sizing: border-box;
-  display: inline-flex;
-  align-items: center;
-  justify-content: flex-start;
-  width: 15px;
-  height: 28px;
-  padding-left: 3px;
-  border-radius: 0 5px 5px 0;
-}
-
-.ribbon:not(.ribbon-compact) .ribbon-body .ink-pen-caret > .rb-caret-svg {
-  margin: 0;
-}
-
-.ribbon:not(.ribbon-compact) .ribbon-body .ink-pen-bar {
-  grid-area: 2 / 1 / 3 / 3;
-}
-
-.ribbon:not(.ribbon-compact)
-  .ribbon-body
-  .ink-pen-slot:not(.active):not(:disabled):hover
-  .ink-pen-glyph {
+.ribbon-body .ink-pen-slot:not(.active):not(:disabled):hover {
   background: var(--docs-pg-hover);
 }
 
-.ribbon:not(.ribbon-compact) .ribbon-body .ink-pen-slot.active .ink-pen-glyph {
-  grid-area: 1 / 1;
-  width: 21px;
-  border-radius: 5px 0 0 5px;
-}
-
-.ribbon:not(.ribbon-compact) .ribbon-body .ink-pen-slot.active .ink-pen-glyph,
-.ribbon:not(.ribbon-compact) .ribbon-body .ink-pen-slot.active .ink-pen-caret {
+.ribbon-body .ink-pen-slot.active,
+.ribbon-body .ink-pen-slot.active:not(:disabled):hover {
   background: var(--docs-pg-pressed);
 }
 
-.ribbon:not(.ribbon-compact) .ribbon-body .ink-pen-slot.active:not(:disabled) .ink-pen-glyph:hover,
-.ribbon:not(.ribbon-compact) .ribbon-body .ink-pen-slot.active:not(:disabled) .ink-pen-caret:hover {
-  background: linear-gradient(var(--docs-pg-hover), var(--docs-pg-hover)), var(--docs-pg-pressed);
+.ribbon-body .ink-pen-glyph {
+  display: inline-flex;
 }
 
-.ribbon-compact .ink-pen-slot {
-  padding-top: 1px;
-  gap: 4px;
+.ribbon-body .ink-pen-caret {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 11px;
+  height: 18px;
+  border-radius: 0 0 5px 0;
+}
+
+.ribbon-body .ink-pen-caret > .rb-caret-svg {
+  margin: 0;
+}
+
+.ribbon-body .ink-pen-slot.active:not(:disabled) .ink-pen-caret:hover {
+  background: var(--docs-pg-hover);
+}
+
+/* compact band (34px of room): the same tray, barrels at 12 x 30 */
+.ribbon-compact .ribbon-body .ink-pens > .rb-split-wrap:has(> .ink-pen-slot) {
+  padding-block: 0;
+}
+
+.ribbon-compact .ribbon-body .ink-pen-slot,
+.ribbon-compact .ribbon-body .ink-pen-slot:not(:disabled):hover,
+.ribbon-compact .ribbon-body .ink-pen-slot.active {
+  width: 26px;
+  height: 32px;
+}
+
+.ribbon-compact .ribbon-body .ink-pen-barrel {
+  width: 12px;
+  height: 30px;
+}
+
+.ribbon-compact .ribbon-body .ink-pen-caret {
+  width: 7px;
+  height: 12px;
 }
 
 /* Two-row stacks sit on the big buttons' two lines: row centres on the glyph
@@ -21403,31 +21899,73 @@ span[data-ea-brackets='curly']::after {
   margin-top: 0.5px;
 }
 
-/* Layout ▸ Indent / Spacing: the "Indent" / "Spacing" head stacked above its
- * two boxes pushed them ~10px below those lines. Pages' inspector puts the
- * head beside the first row instead, so the two boxes take the two lines. */
+/* Layout ▸ Indent / Spacing, as Word for Mac lays it out: the "Indent" /
+ * "Spacing" head on its own line at the top of the band, then two rows of
+ * [16px glyph] [label] [field], the second row ending on the caption line. */
 .ribbon-body .layout-col:has(> .layout-col-head) {
-  display: grid;
-  grid-template-columns: auto auto;
-  grid-template-rows: 22px 22px;
-  align-items: center;
-  align-content: center;
-  column-gap: 6px;
-  row-gap: 3.5px;
-  margin-top: 0.5px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 4px;
+  margin-top: 0;
 }
 
 .ribbon-body .layout-col:has(> .layout-col-head) > .layout-col-head {
-  grid-column: 1;
-  grid-row: 1;
+  line-height: 14px;
 }
 
-.ribbon-body .layout-col:has(> .layout-col-head) > .layout-num {
-  grid-column: 2;
+.ribbon-body .layout-col:has(> .layout-col-head) .layout-num {
+  gap: 6px;
 }
 
-.ribbon-body .layout-col:has(> .layout-col-head) .layout-num > span:first-child {
-  width: auto;
+.ribbon-body .layout-col:has(> .layout-col-head) .layout-num > .layout-num-icon {
+  display: inline-flex;
+  width: 16px;
+  color: var(--docs-pg-icon);
+}
+
+.ribbon-body .layout-col:has(> .layout-col-head) .layout-num > span:nth-child(2) {
+  min-width: 28px;
+  color: var(--text-dim);
+}
+
+/* the two rows span the big buttons' full height: the first row's ink starts
+   level with the glyph tops, the second row's ends level with the caption
+   bottoms (measured on the Layout band: rows had sat ~9px under the glyph
+   tops). 22px rows 36px apart, the stack lifted 3.5px off centre. A relative
+   offset, so the band's height and the neighbours' layout are untouched; not
+   a transform, which would make the stack the containing block of its
+   position: fixed dropdowns and trap them under the ribbon. */
+.ribbon:not(.ribbon-compact) .ribbon-body .rb-col.rb-pair:not(.rb-col-wide) {
+  /* 9px: the rows stand 31px centre to centre, Word for Mac's two-row pitch
+     (14px read too loose); the stack stays centred on the big buttons */
+  gap: 9px;
+  margin-top: 0;
+  position: relative;
+  top: -3.5px;
+}
+
+/* Indent / Spacing: head + two 22px rows fill the same glyph-top to
+   caption-bottom span. The rows share one grid, so both boxes start at the
+   same x whatever the labels' lengths (Left / Right, Before / After), as in Word */
+.ribbon:not(.ribbon-compact) .ribbon-body .layout-col:has(> .layout-col-head) {
+  display: grid;
+  grid-template-columns: repeat(4, auto);
+  justify-content: start;
+  column-gap: 6px;
+  position: relative;
+  top: -3.5px;
+}
+
+.ribbon:not(.ribbon-compact) .ribbon-body .layout-col:has(> .layout-col-head) > .layout-col-head {
+  grid-column: 1 / -1;
+}
+
+.ribbon:not(.ribbon-compact) .ribbon-body .layout-col:has(> .layout-col-head) > .layout-num {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
 }
 
 .ribbon-compact .rb-col.rb-pair,
@@ -21437,6 +21975,19 @@ span[data-ea-brackets='curly']::after {
 
 .ribbon-compact .layout-col:has(> .layout-col-head) {
   display: flex;
+}
+
+/* compact keeps the head and both fields on one row, as before the Word
+   layout: the stacked head + two rows above are 66px, the band is 45 */
+.ribbon-compact .ribbon-body .layout-col:has(> .layout-col-head) {
+  flex-direction: row;
+  align-items: center;
+}
+
+/* on one row the Indent and Spacing runs need a clear break between them,
+   or "Spacing" reads as the tail of the Right box */
+.ribbon-compact .ribbon-body .layout-para:has(.layout-col-head) {
+  gap: 16px;
 }
 
 /* Glyphs drawn as SVG text (π Ω Aa F AB¹ abc 123 …) set 12-13 units of type
@@ -21463,6 +22014,14 @@ span[data-ea-brackets='curly']::after {
   width: 18px;
   height: 18px;
   margin: 0 4px;
+}
+
+/* …except on the Genspark AI entry itself: the brand badge leads the band
+   at 24px, on a 32px plate like its Fluent neighbours (Convert, Paste) */
+.ribbon-body .rb-big.ai-entry .rb-big-icon > svg[width='26'] {
+  width: 24px;
+  height: 24px;
+  margin: 1px 2px;
 }
 
 /* the Styles glyph fills its box more than the others: one size down */
@@ -21581,6 +22140,13 @@ span[data-ea-brackets='curly']::after {
 .rb-split-wrap:has(> .rb-icon + .rb-caret) > .rb-caret:hover:not(:disabled),
 .rb-split-wrap:has(> .rb-icon + .rb-caret) > .rb-caret.active {
   background: var(--docs-pg-pressed);
+}
+
+/* Word: while an inline split's menu is open the whole pill stays lit, as on
+   the big splits — the glyph half keeps the hover tint beside the pressed ⌄,
+   instead of the ⌄ standing alone as a grey sliver */
+.rb-split-wrap:has(> .rb-icon + .rb-caret.active) > .rb-icon:not(:disabled):not(.active) {
+  background: var(--docs-pg-hover);
 }
 
 /* ---- text boxes on the band use the interface font ----
@@ -21809,8 +22375,10 @@ span[data-ea-brackets='curly']::after {
   background: var(--docs-pg-hover);
 }
 
-.ribbon-body .rb-big.ai-entry.active .rb-big-icon {
-  background: var(--docs-pg-pressed);
+/* the entry opens and closes the AI pane, which shows for itself whether it
+   is open: no pressed plate while it is, only the hover plate above */
+.ribbon-body .rb-big.ai-entry.active:not(:hover) .rb-big-icon {
+  background: transparent;
 }
 
 /* ---- three-row stacks share their neighbours' envelope ----
@@ -21837,8 +22405,7 @@ span[data-ea-brackets='curly']::after {
 .ribbon-body .rb-big-icon > svg[width='28']:not(.rb-caret-svg),
 .ribbon-body .rb-big-icon > svg[width='22']:not(.rb-caret-svg),
 .ribbon-body .rb-big-icon > svg[width='20']:not(.rb-caret-svg),
-.ribbon-body .rb-col-wide .rb-small > svg:first-child,
-.ribbon-body .ink-pen-glyph > svg[width='28'] {
+.ribbon-body .rb-col-wide .rb-small > svg:first-child {
   stroke-width: 0.84; /* 22px, 16-canvas */
 }
 
@@ -22011,21 +22578,6 @@ span[data-ea-brackets='curly']::after {
   min-width: 2px;
 }
 
-/* ---- bare big buttons stand closer together ----
- * Once the band has given up its big captions the groups are rows of small
- * plates, and the room the captions freed used to flow into the cells between
- * them: wide gaps around buttons with nothing under them read as an empty
- * band. Without captions the cell is fixed at 8px ink to ink (the rule alone,
- * drawn half a pixel into each neighbour), close enough to keep the row
- * together and still wider than the gaps inside a group. Whatever room is left
- * stays at the end of the band. */
-.ribbon-body:has(.rb-group-tight, .rb-big-tight) > .ribbon-sep {
-  flex: 0 0 1px;
-  min-width: 1px;
-  margin-right: -0.5px;
-  margin-left: -0.5px;
-}
-
 /* ---- the rule between groups is as tall as the icon rows ----
  * It ran 2px past the upper and lower icon rows at each end. Ending level
  * with them (6px in from the band's content edge) reads lighter, and it is
@@ -22115,14 +22667,16 @@ span[data-ea-brackets='curly']::after {
  * it did. With the captions gone the bare plates are centred on the band. */
 .ribbon:not(.ribbon-compact)
   .ribbon-body
-  :is(.rb-big, .rb-big-split-caret, .ink-pen-slot, .rb-col-wide .rb-small):not([data-rb-panel] *) {
+  :is(
+    .rb-big,
+    .rb-big-split-caret,
+    .ink-pens > .rb-split-wrap:has(> .ink-pen-slot),
+    .rb-col-wide .rb-small
+  ):not([data-rb-panel] *) {
   position: relative;
   top: 3px;
 }
 
-.ribbon:not(.ribbon-compact)
-  .ribbon-body:has(.rb-group-tight, .rb-big-tight)
-  :is(.rb-big, .rb-big-split-caret, .rb-col-wide .rb-small):not([data-rb-panel] *),
 .ribbon:not(.ribbon-compact)
   .ribbon-body
   .rb-col-wide.rb-col-tight
@@ -22298,16 +22852,6 @@ span[data-ea-brackets='curly']::after {
   min-width: 2px;
 }
 
-.ribbon:not(.ribbon-compact)
-  .ribbon-body:has(.rb-group-tight, .rb-big-tight)
-  > :is(.table-ribbon-body, .hf-ribbon-body)
-  > .ribbon-sep {
-  flex: 0 0 1px;
-  min-width: 1px;
-  margin-right: -0.5px;
-  margin-left: -0.5px;
-}
-
 /* Table Design's first group pads 6px a side where a group pads 4px, which
    put its content 2px further from the cell than its neighbour's */
 .ribbon:not(.ribbon-compact) .ribbon-body .table-tool-group {
@@ -22321,4 +22865,945 @@ span[data-ea-brackets='curly']::after {
 .ribbon-compact .ribbon-body .table-style-options {
   grid-template-rows: none;
   column-gap: 10px;
+}
+
+/* ---- Home tab: Word's own ribbon glyphs (fluent-icon.tsx) ----
+ * Fluent UI System Icons, the family the Office ribbons draw in, at Office's
+ * metrics: 32px on large buttons, 16px everywhere else. They are filled
+ * glyphs, so none of the stroke re-pinning above applies; the size is set
+ * inline on the svg and wins over the older svg size rules. */
+.ribbon-body .fl-icon {
+  display: block;
+  flex: none;
+  margin: 0;
+  fill: currentColor;
+  stroke: none;
+}
+
+/* a 32px glyph on the large-button plate: the plate gives back its vertical
+   padding so the plate + two caption lines still fit the fixed 80px band */
+.ribbon-body .rb-big-icon:has(> .fl-icon[data-fl-size='32']) {
+  min-height: 32px;
+  padding-top: 0;
+  padding-bottom: 0;
+}
+
+.ribbon-compact .ribbon-body .rb-big-icon > .fl-icon[data-fl-size='32'] {
+  width: 22px !important;
+  height: 22px !important;
+}
+
+/* small buttons: Word's 16px glyph centred in its button */
+.ribbon-body .rb-icon > .fl-icon {
+  margin: 0 auto;
+}
+
+.ribbon-body .rb-icon > .fl-icon + .rb-caret-inline {
+  margin-left: 1px;
+}
+
+/* Word's own glyphs (word-icons.tsx): 1px line art with Word's colour fills */
+.ribbon-body .wd-icon {
+  display: block;
+  flex: none;
+  margin: 0;
+  overflow: visible;
+}
+
+.ribbon-body .rb-icon > .wd-icon {
+  margin: 0 auto;
+}
+
+.ribbon-body .rb-big-icon:has(> .wd-icon[data-fl-size='32']) {
+  min-height: 32px;
+  padding-top: 0;
+  padding-bottom: 0;
+}
+
+.ribbon-compact .ribbon-body .rb-big-icon > .wd-icon[data-fl-size='32'] {
+  width: 22px !important;
+  height: 22px !important;
+}
+
+/* the glyphs' fill and stroke classes (.wd-f-* / .wd-s-*) live in
+   @genoffice/ui/word-glyph.css with the --wd-ico-* tokens */
+
+/* Insert > Pages / Links: the wide stacks carry Word's 32px glyph like the big
+   buttons beside them; collapsed to a plain stack they draw it at 16px on the
+   same 1px line (32 units at 16px = 2 units per px) */
+.ribbon-body .rb-col-wide .rb-small > .wd-icon[data-fl-size='32']:first-child {
+  width: 32px !important;
+  height: 32px !important;
+  margin: 0;
+  stroke-width: 1 !important;
+}
+.ribbon-body .rb-col:not(.rb-col-wide) .rb-small > .wd-icon[data-fl-size='32'] {
+  width: 16px !important;
+  height: 16px !important;
+  stroke-width: 2 !important;
+}
+
+/* their hover plate is sized for the 22px glyph of the stack's own metrics
+   (28px tall); carrying the 32px glyph it is as tall as the big buttons'
+   plate beside them, so it holds the whole glyph */
+.ribbon-body .rb-col-wide .rb-small:has(> .wd-icon[data-fl-size='32']:first-child)::before {
+  height: 32px;
+  margin-top: 0;
+}
+
+/* Word's ribbon draws its glyphs in near-black ink, not toolbar grey */
+.ribbon-body :is(.fl-icon, .wd-icon) {
+  color: var(--text);
+}
+
+/* ---- Word's style gallery (Home ▸ Styles) ----
+ * Current Word: one white frame holding a row of style tiles, with the full
+ * gallery's ⌄ always in view at the frame's end. */
+.ribbon-body .style-gallery-inline {
+  align-self: center;
+  margin: 0 4px 0 0;
+  /* the full gallery hangs centred under the row, not under the whole group */
+  anchor-name: --style-gallery;
+}
+
+.ribbon-body .style-gallery-frame {
+  display: flex;
+  align-items: stretch;
+  padding: 2px;
+  border: 1px solid var(--docs-pg-field-border);
+  border-radius: 10px;
+  background: var(--surface);
+}
+
+/* 72px tiles 8px apart keep ribbon-fit's 80px a card (STYLE_CARD); the inset
+   is the current tile's 4px ring, which so stands 2px (the frame's padding) off
+   the frame on every side, their corners concentric */
+.ribbon-body .style-gallery-cards {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px;
+}
+
+.ribbon-body .style-gallery-frame > .rb-styles-more {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: auto;
+  margin: 0 0 0 2px;
+  padding: 0;
+  border: none;
+  border-radius: 4px 7px 7px 4px;
+  background: none;
+  color: var(--text);
+}
+
+.ribbon-body .style-gallery-frame > .rb-styles-more:hover:not(:disabled) {
+  background: var(--docs-pg-hover);
+}
+
+.ribbon-body .style-gallery-frame > .rb-styles-more.active {
+  background: var(--docs-pg-pressed);
+}
+
+/* the full gallery: four cards a row, centred under the inline row, round corners */
+.ribbon-body .style-gallery-inline ~ .style-gallery-menu {
+  position-anchor: --style-gallery;
+  top: calc(anchor(bottom) + 6px);
+  left: calc(anchor(center) - 179px);
+  position-try-fallbacks: none;
+}
+
+/* one panel, whether it opens from the row's ⌄ or from the Styles button a
+   narrower window shows instead */
+.ribbon-body .style-gallery-wrap > .style-gallery-menu {
+  box-sizing: border-box;
+  width: 358px;
+  max-width: calc(100vw - 16px);
+  padding: 11px 11px 0;
+  border-radius: 12px;
+}
+
+.ribbon-body .style-gallery-wrap > .style-gallery-menu .style-gallery-grid {
+  grid-template-columns: repeat(4, 76px);
+  gap: 10px;
+}
+
+.ribbon-body .style-gallery-wrap > .style-gallery-menu .style-gallery-clear {
+  margin: 11px -11px 0;
+  width: calc(100% + 22px);
+  padding: 8px 18px;
+  border-radius: 0 0 12px 12px;
+  font-size: 14px;
+}
+
+/* each style is a tile of its own, in the row and in the open gallery alike: a
+   hairline box with its name on a grey strip, and the current one inside a pale
+   blue ring that stands clear of the tile */
+.ribbon-body .style-gallery-inline .style-card,
+.ribbon-body .style-gallery-menu .style-card {
+  justify-content: stretch;
+  gap: 0;
+  width: 72px;
+  height: 48px;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--surface);
+}
+
+.ribbon-body .style-gallery-inline .style-card {
+  border-radius: 3px;
+}
+
+.ribbon-body .style-gallery-menu .style-card {
+  width: 76px;
+  height: 58px;
+}
+
+.ribbon-body .style-gallery-inline .style-card:hover:not(:disabled),
+.ribbon-body .style-gallery-menu .style-card:hover:not(:disabled) {
+  border-color: var(--border-strong);
+  background: var(--surface);
+  box-shadow: 0 0 0 3px var(--hover);
+}
+
+.ribbon-body .style-gallery-inline .style-card.active,
+.ribbon-body .style-gallery-inline .style-card.active:hover:not(:disabled),
+.ribbon-body .style-gallery-menu .style-card.active,
+.ribbon-body .style-gallery-menu .style-card.active:hover:not(:disabled) {
+  border-color: var(--border);
+  background: var(--surface);
+  box-shadow:
+    0 0 0 3px var(--accent-soft),
+    0 0 0 4px var(--accent);
+}
+
+/* centred over its caption; `safe` keeps a sample too wide for the card at the
+   left inset, so a large heading reads "AaBb…" instead of losing both ends */
+.ribbon-body .style-gallery-inline .style-card-preview,
+.ribbon-body .style-gallery-menu .style-card-preview {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: safe center;
+  width: 100%;
+  min-height: 0;
+  padding: 0 4px;
+  overflow: hidden;
+  white-space: nowrap;
+  line-height: 1;
+  text-align: left;
+  text-overflow: clip;
+}
+
+.ribbon-body .style-gallery-inline .style-card-label,
+.ribbon-body .style-gallery-menu .style-card-label {
+  flex: none;
+  width: 100%;
+  padding: 0 3px;
+  background: var(--hover);
+  font-size: 10px;
+  line-height: 16px;
+  text-align: center;
+  color: var(--text);
+}
+
+/* ---- Word's small-button rhythm on the Font and Paragraph rows ----
+ * Word: a 16px glyph on a ~26 x 22 plate, the two rows ~8px apart, a narrow
+ * font-name field. Ours stood the rows 3.5px apart on 28px plates with a
+ * 128px font field, so the rows ran ~20% wider and squatter than Word's. */
+/* Word for Mac's two rows stand ~31px centre to centre (22px rows + 9px).
+   The selector outranks the shared two-row rule above (gap: 3.5px), whose
+   :is() takes its heaviest branch's specificity. */
+.ribbon:not(.ribbon-compact)
+  .ribbon-body
+  .ribbon-group
+  > .ribbon-group-items.rb-font-group:not(.rb-pair):has(> .rb-row + .rb-row) {
+  gap: 9px;
+}
+
+.ribbon-body .rb-font-group .rb-icon {
+  min-width: 26px;
+}
+
+.ribbon-body .rb-font-group .rb-font-family {
+  width: 112px;
+}
+
+/* Word's own small glyphs on the Font/Paragraph rows: 18px, the optical size
+   of Fluent's 20px artboard beside them (~15px of ink), on the same 1px line
+   (16 units drawn at 18px: 16 / 18 units). Stacks keep 16px. */
+.ribbon-body .rb-icon > .wd-icon[data-fl-size='16']:not([data-small]) {
+  width: 18px !important;
+  height: 18px !important;
+  stroke-width: 0.89 !important;
+}
+
+/* Word's pitch on the Font/Paragraph rows: ~26px plates, a ~100px font-name
+   combo and a ~52px size combo (measured against Word for Mac at the same
+   scale; ours ran ~20% wider, which also spread B / I / U apart) */
+.ribbon-body .rb-font-group .rb-icon {
+  min-width: 24px;
+  padding: 0 3px;
+}
+
+.ribbon-body .rb-font-group .rb-font-family {
+  width: 84px;
+}
+
+.ribbon-body .rb-font-group .rb-font-size {
+  width: 36px;
+}
+
+/* Word's paragraph glyphs: a lighter grey line than the letterforms, so the
+   blue markers carry the shape (Word for Mac draws them ~60% grey) */
+.ribbon-body .rb-icon > .wd-icon {
+  color: var(--docs-pg-icon);
+}
+
+/* ---- status bar: Word for Mac's metrics ----
+ * Measured off a 2x capture of Word for Mac 16: a 27px bar under a 1px
+ * hairline (28px box), 12px text in a mid-dark grey (~#616161, not the dim
+ * caption grey), 25px side insets and ~22px between readouts; 16px view
+ * glyphs in the same grey on 31 x 22 plates 5px apart, the current view on a
+ * clearly visible grey plate (~25% black); thin - / + 7.5px either side of a
+ * 100px, 4px-thick uniform track with a white 18 x 14 pill knob; "100%" 18px
+ * past the +. */
+.status-bar {
+  height: 28px;
+  padding: 0 23px 0 25px;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.status-item {
+  margin-right: 22px;
+}
+
+.status-btn:disabled {
+  color: inherit;
+  opacity: 0.6;
+}
+
+.status-right {
+  gap: 0;
+}
+
+.status-views {
+  gap: 5px;
+  /* plate edge to the − glyph: 10px (the − button carries 6px of it) */
+  margin-right: 4px;
+}
+
+.status-view-btn {
+  width: 31px;
+  height: 22px;
+  border-radius: 5px;
+  color: var(--text-secondary);
+}
+
+.status-view-btn:hover {
+  background: var(--docs-pg-hover);
+}
+
+.status-view-btn.on,
+.status-view-btn.on:hover {
+  background: var(--docs-status-view-on);
+  color: var(--text);
+}
+
+.status-bar .fl-icon {
+  display: block;
+  fill: currentColor;
+}
+
+.zoom-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 22px;
+  padding: 0;
+  border-radius: 4px;
+  color: var(--text-secondary);
+}
+
+.zoom-btn:hover {
+  background: var(--docs-pg-hover);
+}
+
+/* macOS-style slider: uniform thin track (no filled portion), white pill knob */
+.zoom-slider {
+  appearance: none;
+  width: 100px;
+  height: 22px;
+  margin: 0 2px;
+  padding: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+.zoom-slider:focus {
+  outline: none;
+}
+
+.zoom-slider::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--docs-zoom-slider);
+}
+
+.zoom-slider::-webkit-slider-thumb {
+  appearance: none;
+  width: 18px;
+  height: 14px;
+  margin-top: -5px;
+  border-radius: 7px;
+  background: var(--docs-zoom-knob);
+  box-shadow: var(--docs-zoom-knob-shadow);
+}
+
+.zoom-slider:focus-visible::-webkit-slider-thumb {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.zoom-value {
+  min-width: 38px;
+  height: 22px;
+  margin-left: 6px;
+  padding: 0 2px;
+  border-radius: 4px;
+}
+
+.zoom-value:hover:not(:disabled) {
+  background: var(--docs-pg-hover);
+}
+
+/* ---- Home ▸ Genspark AI split ----
+ * Its caption is wider than its glyph, so as a Paste-style split the glyph
+ * button took the caption's width and the ⌄ landed a caption-width away from
+ * the badge. Here glyph and ⌄ sit side by side as one pill and the caption
+ * centres under both; the glyph button stays one target (display: contents
+ * keeps its glyph and caption inside it for clicks and :hover). */
+.ribbon-body .rb-ai-split {
+  display: grid;
+  grid-template-columns: auto auto;
+  grid-template-areas:
+    'glyph caret'
+    'caption caption';
+  justify-content: center;
+  row-gap: 5px;
+  padding: 3px 7px;
+}
+
+.ribbon-body .rb-ai-split > .rb-big {
+  display: contents;
+}
+
+.ribbon-body .rb-ai-split > .rb-big > .rb-big-icon {
+  grid-area: glyph;
+  margin: 0;
+}
+
+.ribbon-body .rb-ai-split > .rb-big > span:not(.rb-big-icon) {
+  grid-area: caption;
+  justify-self: center;
+}
+
+/* the band drops every big button and ⌄ 3px (see "the two lines stand 3px
+   under the band's centre"); a contents box has no box to drop, so the grid
+   takes the drop for glyph, ⌄ and caption together, and the ⌄ none of its own */
+.ribbon:not(.ribbon-compact) .ribbon-body .rb-ai-split {
+  position: relative;
+  top: 3px;
+}
+
+/* must outrank the band's drop rule, whose :is() takes its heaviest branch
+   (.ink-pens > .rb-split-wrap:has(> .ink-pen-slot), three classes): at equal
+   weight the ⌄ dropped a second 3px and its hover plate stood 3px under the
+   glyph's */
+.ribbon:not(.ribbon-compact)
+  .ribbon-body
+  .rb-split-wrap.rb-big-split.rb-ai-split
+  > .rb-big-split-caret:not([data-rb-panel] *) {
+  top: 0;
+}
+
+.ribbon-body .rb-ai-split > .rb-big-split-caret {
+  grid-area: caret;
+  align-self: stretch;
+  height: auto;
+  margin: 0;
+}
+
+/* Word: a split's ⌄ plate is exactly as tall as its glyph plate. It was
+   pinned at 28px, so beside a 32px glyph plate (Paste's Fluent glyph) it
+   stopped 4px short; take the glyph plate's height from the row instead.
+   Only on the full band with captions: compact density and the caption-less
+   row keep their own ⌄ rules above, which this one would otherwise outweigh */
+.ribbon:not(.ribbon-compact) .ribbon-body .rb-big-split:not(.rb-ai-split) > .rb-big-split-caret {
+  height: auto;
+  align-self: stretch;
+  /* level with the plate: the glyph button's 3px top padding above, and below
+     what the button has under its plate (5px gap + 26px caption + 3px padding) */
+  margin: 3px 0 34px;
+}
+
+/* Word: while a split's menu is open the whole pill stays lit — the glyph
+   half keeps the hover tint beside the pressed ⌄ — not the ⌄ alone */
+.ribbon-body .rb-big-split:has(> .rb-big-split-caret.active) > .rb-big:not(:disabled) .rb-big-icon {
+  background: var(--docs-pg-hover);
+}
+
+/* ---- Design ▸ style sets: Word's white gallery frame ----
+ * Word sets the style-set cards (and the ⌄ opener) on one white field with a
+ * hairline border, like the Home tab's style gallery; ours sat on the grey band. */
+.ribbon-body .style-set-wrap {
+  border-color: var(--docs-pg-field-border);
+  background: var(--surface);
+}
+
+/* ---- Mailings ▸ Preview Results / Merge Range: Word for Mac's layout ----
+ * Preview: |◁ ◁ [record] ▷ ▷| over Find Recipient, no "Record" text; the
+ * record status lives in the box's tip and is only read out. Merge Range:
+ * the "Merge Range" head beside a select-like field, over [from] To [to].
+ * Proportions off Word: an 80px record box, a 100px range field, 88px
+ * From / To boxes. */
+.ribbon-body .mailings-record input {
+  width: 80px;
+}
+
+.ribbon-body .mailings-status {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.ribbon-body .rb-col.rb-pair.mailings-range {
+  display: grid;
+  grid-template-columns: auto auto;
+  grid-template-rows: 22px 22px;
+  align-items: center;
+  justify-content: space-between;
+  column-gap: 12px;
+  row-gap: 3.5px;
+}
+
+.ribbon-body .mailings-range > .mailings-range-head {
+  grid-column: 1;
+  grid-row: 1;
+  font-size: 12px;
+  color: var(--docs-pg-label);
+  white-space: nowrap;
+}
+
+.ribbon-body .mailings-range > .rb-split-wrap {
+  grid-column: 2;
+  grid-row: 1;
+  justify-self: end;
+}
+
+.ribbon-body .mailings-range > .rb-row {
+  grid-column: 1 / -1;
+  grid-row: 2;
+  gap: 8px;
+}
+
+.ribbon-body .mailings-range .mailings-field {
+  gap: 8px;
+}
+
+.ribbon-body .mailings-range .mailings-field input {
+  width: 88px;
+}
+
+.ribbon-body .mailings-range-select {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  width: 100px;
+  height: 22px;
+  padding: 0 4px 0 6px;
+  border-radius: 5px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ribbon-body .mailings-range-select:hover:not(:disabled) {
+  background: var(--hover);
+}
+
+.ribbon-body .mailings-range-value {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ribbon-body .mailings-range-select .rb-caret-svg {
+  flex-shrink: 0;
+  width: 10px;
+  height: 10px;
+  color: var(--text-dim);
+}
+
+/* compact: one row — the head gives way, the field still names itself */
+.ribbon-compact .ribbon-body .rb-col.rb-pair.mailings-range {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+}
+
+.ribbon-compact .ribbon-body .mailings-range > .mailings-range-head {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+/* ---- View ▸ Show: Word for Mac's three check boxes ----
+ * a 14px rounded box before each caption, ticked when the pane shows; the
+ * row itself takes no pressed plate (the tick carries the state). */
+.ribbon-body .rb-check-col {
+  justify-content: center;
+  gap: 4px;
+}
+
+.ribbon-body .rb-small.rb-check {
+  gap: 7px;
+  padding-inline: 6px;
+}
+
+.ribbon-body .rb-small.rb-check.active,
+.ribbon-body .rb-small.rb-check[aria-checked='true'] {
+  background: none;
+}
+
+.ribbon-body .rb-small.rb-check:hover:not(:disabled) {
+  background: var(--docs-pg-hover);
+}
+
+.rb-check-box {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  border: 1px solid var(--docs-pg-field-border);
+  border-radius: 3px;
+  background: var(--surface);
+  box-sizing: border-box;
+}
+
+.rb-check-box.on {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+
+.rb-check-box svg {
+  fill: none;
+  stroke: var(--surface);
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* ---- Rulers: Word for Mac look (measured from Word 16 for Mac) ----
+   Layout and paint only; every handle keeps its element, horizontal position
+   and drag mapping (components/Ruler.tsx, VerticalRuler.tsx, RulerBar.tsx).
+   - Horizontal: a full-width band under the ribbon (15px scale, 1px hairline,
+     6px light strip). The scale itself spans just the page: gray margin zones,
+     the text area the band's own white, small gray numbers toward the top,
+     ticks at the band's bottom edge, outlined hourglass indent markers
+     straddling the hairline, default-tab marks in the strip.
+   - Corner: the tab-type selector sits in the square cell where the rulers
+     meet, at the bar's left edge.
+   - Vertical: the same band turned on its side, flush with the window's left
+     edge and running the document area's height; numbers read bottom-to-top,
+     ticks on the right edge.
+   - Zoom spreads the scale only: bars, figures, ticks and markers keep their
+     size, as in Word. */
+.ruler-bar {
+  background:
+    linear-gradient(var(--docs-ruler-edge), var(--docs-ruler-edge)) 0 15px / 100% 1px no-repeat,
+    linear-gradient(to right, transparent 15px, var(--docs-ruler-edge) 0 16px, transparent 0) 0 0 /
+      100% 100% no-repeat,
+    linear-gradient(to bottom, var(--docs-ruler-band) 15px, var(--docs-ruler-strip) 0);
+}
+
+.ruler-bar-host {
+  top: 0;
+}
+
+.ruler-bar .ruler {
+  height: 15px;
+  margin: 0;
+  background: var(--docs-ruler-band);
+  border: none;
+  border-radius: 0;
+  font-size: 10px;
+  color: var(--docs-ruler-num);
+  /* the left-indent box and the default-tab marks hang below the band, the
+     tab-type selector sits in the corner cell; the bar clips the rest */
+  overflow: visible;
+}
+
+/* the corner cell: at the bar's left edge, above the vertical ruler */
+.ruler-bar .ruler-tab-type {
+  left: calc(-1 * var(--ruler-left, 0px));
+  width: 15px;
+  height: 15px;
+  box-sizing: border-box;
+  padding: 0;
+  background: var(--docs-ruler-band);
+  border-right: none;
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 15px;
+  color: var(--docs-ruler-num);
+  z-index: 5;
+}
+
+.ruler-bar .ruler-tab-type:hover {
+  background: var(--hover);
+  color: var(--docs-ruler-btn-ink);
+}
+
+.ruler-bar .ruler-zone {
+  background: var(--docs-ruler-margin);
+}
+
+.ruler-bar .ruler-num {
+  top: 0;
+  line-height: 15px;
+  height: 15px;
+  margin-top: -3px;
+  font-variant-numeric: tabular-nums;
+}
+
+.ruler-bar .ruler-tick {
+  height: 4px;
+  background: var(--docs-ruler-mark);
+}
+
+.ruler-bar .ruler-tick-mid {
+  height: 8px;
+}
+
+.ruler-bar .ruler-tab-default {
+  top: 16px;
+  bottom: auto;
+  height: 3px;
+  background: var(--docs-ruler-tabmark);
+}
+
+.ruler-bar .ruler-tab {
+  bottom: 0;
+  font-size: 9px;
+  color: var(--docs-ruler-btn-ink);
+}
+
+.ruler-bar .ruler-tab:hover {
+  color: var(--text);
+}
+
+/* indent markers: outlined shapes with a light fill. The shape is the
+   element's ::before (clip-path); the outline is a drop-shadow on the element
+   itself, applied after the child's clip. Each marker keeps its 10px-wide box
+   centred on its position, so the hit areas line up as before. */
+.ruler-bar .ruler-ind {
+  width: 10px;
+  border: none;
+  background: none;
+  filter: drop-shadow(1px 0 0 var(--docs-ruler-marker-line))
+    drop-shadow(-1px 0 0 var(--docs-ruler-marker-line))
+    drop-shadow(0 1px 0 var(--docs-ruler-marker-line))
+    drop-shadow(0 -1px 0 var(--docs-ruler-marker-line));
+}
+
+.ruler-bar .ruler-ind::before {
+  content: '';
+  position: absolute;
+  inset: 0 1px;
+  background: var(--docs-ruler-marker-fill);
+}
+
+/* first line: a down-pointing triangle from the band's top */
+.ruler-bar .ruler-ind-firstLine {
+  top: 1px;
+  height: 6px;
+}
+
+.ruler-bar .ruler-ind-firstLine::before {
+  clip-path: polygon(0 0, 100% 0, 50% 100%);
+}
+
+/* hanging and right: an up-pointing house down to the hairline */
+.ruler-bar .ruler-ind-hanging,
+.ruler-bar .ruler-ind-right {
+  top: 8px;
+  height: 7px;
+}
+
+.ruler-bar .ruler-ind-hanging::before,
+.ruler-bar .ruler-ind-right::before {
+  clip-path: polygon(50% 0, 100% 60%, 100% 100%, 0 100%, 0 60%);
+}
+
+/* left: the rounded box hanging under the hairline */
+.ruler-bar .ruler-ind-left {
+  top: 16px;
+  height: 5px;
+}
+
+.ruler-bar .ruler-ind-left::before {
+  border-radius: 1px;
+}
+
+/* vertical ruler: band, hairline and strip running down the window's left
+   edge; the scale inside follows the page */
+.vruler-bar {
+  background: linear-gradient(
+    to right,
+    var(--docs-ruler-band) 15px,
+    var(--docs-ruler-edge) 0 16px,
+    var(--docs-ruler-strip) 0
+  );
+}
+
+.vruler-zoom {
+  left: 0;
+  width: 15px;
+}
+
+.vruler {
+  width: 15px;
+  background: var(--docs-ruler-band);
+  border: none;
+  border-radius: 0;
+  font-size: 10px;
+  color: var(--docs-ruler-num);
+}
+
+.vruler-zone {
+  background: var(--docs-ruler-margin);
+}
+
+/* numbers read bottom-to-top, toward the strip's left edge */
+.vruler-num {
+  left: 0;
+  right: auto;
+  width: 12px;
+  height: 10px;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  white-space: nowrap;
+  transform: translateY(-50%) rotate(-90deg);
+  font-variant-numeric: tabular-nums;
+}
+
+.vruler-tick {
+  width: 4px;
+  background: var(--docs-ruler-mark);
+}
+
+.vruler-tick-mid {
+  width: 8px;
+}
+
+/* ---- big captions: Word's two-line rule ----
+ * Word (View ▸ Print Layout, Zoom 100%, a new window, measured on the running app)
+ * stands every big button's glyph on one line and every caption's first line
+ * on one baseline; a second line just hangs below it inside the fixed band,
+ * and the button is as wide as its longest line, so a caption is never cut.
+ *
+ * The wrap width ribbon-caption-wrap.ts measures on a canvas can come out a
+ * pixel narrower than the line the page draws (zoom, hinting), and with
+ * keep-all no word may break: "Always Open" then ran out of its button and
+ * off the band's edge. The caption is never narrower than its longest word,
+ * so the button widens instead. The break itself stays balanced. Only a
+ * caption that is shown: compact density and the caption-less steps hide it
+ * as a 1px box, which this floor would otherwise widen back to a word. */
+.ribbon:not(.ribbon-compact) .ribbon-body .rb-big > span:not(.rb-big-icon) {
+  min-width: min-content;
+  text-wrap: balance;
+}
+
+/* The AI feature glyphs stood on a 34px plate (28px box plus 3px padding a
+   side) beside the 32px plate of every other big glyph, so Editor, Translate
+   and AI Revision Summary had their glyph a pixel high and their caption a
+   pixel low. Same 32px plate, same lines. */
+.ribbon:not(.ribbon-compact) .ribbon-body .rb-big-icon:has(> .ai-feature-icon) {
+  padding-top: 2px;
+  padding-bottom: 2px;
+}
+
+/* ---- the Genspark entry holds still across editors ----
+ * It leads the band in every editor, so switching tabs must not move it: a
+ * tight band keeps the entry's own inset, and compact density draws the mark
+ * at 20px on the same spot everywhere. Change these numbers in all six. */
+.ribbon:not(.ribbon-compact) .ribbon-body.rb-band-tight {
+  padding-inline-start: 12px;
+}
+
+.ribbon:not(.ribbon-compact) .ribbon-body.rb-band-tight .rb-ai-split {
+  padding-inline: 7px;
+}
+
+.ribbon-compact .ribbon-body .rb-split-wrap.rb-ai-split {
+  top: 0;
+  row-gap: 0;
+  padding: 2px 5px;
+}
+
+.ribbon-compact .ribbon-body .rb-ai-split > .rb-big.ai-entry > .rb-big-icon {
+  min-height: 24px;
+  margin: 0;
+  padding: 1px 3px;
+}
+
+.ribbon-compact .ribbon-body .rb-ai-split > .rb-big.ai-entry > .rb-big-icon > svg {
+  width: 20px;
+  height: 20px;
+  margin: 0 2px;
+}
+
+.ribbon-compact .ribbon-body .rb-ai-split.rb-big-split > .rb-big-split-caret {
+  align-self: stretch;
+  height: auto;
+  margin: 0;
+  padding: 0;
+}
+
+/* ---- Show Comments and the editing mode, with room around them ----
+ * Over the raised card the two read as one cramped block: wider insets, a ⌄
+ * half that is not a sliver, and a clear gap between the two buttons. */
+.ribbon-mode-cluster {
+  gap: 10px;
+  margin-right: 0;
+}
+
+.ribbon-mode-split > .ribbon-mode-btn:first-child {
+  padding: 0 6px 0 10px;
+}
+
+.ribbon-mode-split > .mode-menu-wrap > .ribbon-mode-btn {
+  width: 22px;
+}
+
+.ribbon-mode-cluster > .mode-menu-wrap > .ribbon-mode-btn {
+  padding: 0 10px;
 }

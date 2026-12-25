@@ -820,9 +820,9 @@ export class AgentLoop<TSnapshot = unknown> {
     if (!opt?.disableLlmSummary) {
       ;({ text: summary, usage: summaryUsage } = await this.summarizeViaLlm(dropped))
     }
-    // A reset may have cleared history or started a new conversation while
-    // the summary was pending. Discard its result before touching that history.
-    if (generation !== this.generation) return
+    // A reset or cancel may have ended the run while the summary was pending.
+    // Discard its result before touching that history.
+    if (generation !== this.generation || this.cancelled) return
     // The summary turn bills like any other model call: fold it into the run
     // total and surface it, so compaction spend is visible instead of silent.
     if (summaryUsage) {

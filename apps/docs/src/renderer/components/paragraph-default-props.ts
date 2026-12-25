@@ -27,7 +27,12 @@ export interface ParagraphDefaultInput {
   spaceAfter: number
   flags: Record<string, boolean>
   initialFlags: Record<string, boolean>
+  /** the dialog's direction; absent = the paragraph's own */
+  rtl?: boolean
 }
+
+const paragraphRtl = (attrs: Record<string, unknown>) =>
+  attrs.bidi === true || attrs.bidiInferred === true
 
 /**
  * Set As Default: the default paragraph style takes what the paragraph declares
@@ -39,7 +44,7 @@ export function paragraphDefaultProps(d: ParagraphDefaultInput): StyleParaProps 
   const own = (key: string) => attrs[key] != null
   const twips = (key: string) => Number(attrs[key]) || 0
   const out: StyleParaProps = {}
-  const startAlign = attrs.bidi === true ? 'right' : 'left'
+  const startAlign = (d.rtl ?? paragraphRtl(attrs)) ? 'right' : 'left'
   if (own('align') || d.align !== startAlign) out.align = d.align
   if (own('indentLeft') || d.indentLeft !== 0) out.indentLeftTwips = d.indentLeft
   if (own('indentRight') || d.indentRight !== 0) out.indentRightTwips = d.indentRight
@@ -55,6 +60,32 @@ export function paragraphDefaultProps(d: ParagraphDefaultInput): StyleParaProps 
     const declared =
       key === 'pageBreakBefore' ? attrs[key] === true : typeof attrs[key] === 'boolean'
     if (declared || d.flags[key] !== d.initialFlags[key]) out[key] = d.flags[key]
+  }
+  return out
+}
+
+export interface ParagraphNewDocInput extends ParagraphDefaultInput {
+  rtl: boolean
+  /** the alignment the dialog opened with */
+  initialAlign: ParagraphDefaultInput['align']
+}
+
+/**
+ * What new blank documents keep from Set As Default: the same settings plus
+ * the direction. Right-to-left that is only guessed from the text is not the
+ * paragraph's own and is left out; left-to-right always goes, so it clears a
+ * right-to-left kept earlier. w:jc is said the way Word reads it beside
+ * w:bidi, left / right meaning start / end, so the start side is no value.
+ */
+export function paragraphNewDocProps(d: ParagraphNewDocInput): StyleParaProps {
+  const out = paragraphDefaultProps(d)
+  const { attrs } = d
+  const dirChanged = d.rtl !== paragraphRtl(attrs)
+  if (!d.rtl || dirChanged || attrs.bidi === true || attrs.bidiInherited === true) out.bidi = d.rtl
+  if (out.align !== undefined || dirChanged || d.align !== d.initialAlign) {
+    const start = d.rtl ? 'right' : 'left'
+    out.align =
+      d.align === 'center' || d.align === 'justify' ? d.align : d.align === start ? null : 'right'
   }
   return out
 }

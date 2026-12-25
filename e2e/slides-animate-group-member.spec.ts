@@ -11,7 +11,7 @@ import { join, resolve } from 'node:path'
 import { createRequire } from 'node:module'
 import JSZip from 'jszip'
 import type { SlidesApi } from '../apps/slides/src/shared/ipc'
-import { holdEvaluations } from './helpers'
+import { holdEvaluations, revealInGroup } from './helpers'
 
 declare global {
   interface Window {
@@ -204,9 +204,10 @@ async function openTab(page: Page, name: string): Promise<void> {
 /** the Entrance gallery's drop-down: a narrow window folds the gallery into its group's one button */
 async function pickEntrance(page: Page, name: string): Promise<void> {
   const more = page.locator('.ribbon-body button[data-anim-more="entr"]')
-  const folded = page.locator('.ribbon-body [data-rbgroup="animEntr"] button.rb-big').first()
-  await expect(more.or(folded).first()).toBeVisible(pick)
-  if (!(await more.isVisible())) await folded.click(pick)
+  const folded = page
+    .locator('.ribbon-body [data-ribbon-group="animEntr"] button.rb-group-fold')
+    .first()
+  await revealInGroup(more.first(), folded.first())
   await more.click(pick)
   const drop = page.locator('[data-anim-gallery="entr"]')
   await expect(drop).toBeVisible()
@@ -320,10 +321,13 @@ test('an effect on a shape two groups deep is listed and plays on that shape alo
     await expect(page.locator('.anim-preview-overlay')).toHaveCount(0, { timeout: 30_000 })
     await page.screenshot({ path: 'e2e/artifacts/screenshots/slides-animate-group-member.png' })
 
-    const trigger = page.locator('.ribbon-body button').filter({ hasText: /^Trigger$/ })
-    const folded = page.locator('.ribbon-body [data-rbgroup="animAdvanced"] button.rb-big')
-    await expect(trigger.or(folded).first()).toBeVisible(pick)
-    if (!(await trigger.first().isVisible())) await folded.first().click(pick)
+    const trigger = page
+      .locator('.ribbon-body button:not(.rb-group-fold)')
+      .filter({ hasText: /^Trigger$/ })
+    const folded = page.locator(
+      '.ribbon-body [data-ribbon-group="animAdvanced"] button.rb-group-fold',
+    )
+    await revealInGroup(trigger.first(), folded.first())
     await trigger.first().click(pick)
     await expect(page.locator('.rb-drop [data-testid="anim-trigger-menu"] button')).toHaveText([
       'Outer',

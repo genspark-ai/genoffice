@@ -46,7 +46,7 @@ test('a text edit stays readable in night mode', async () => {
     await expect(page.locator('.pdf-scroll.pdf-night')).toBeVisible()
 
     await page.locator('.ribbon-tab', { hasText: /^Edit$/ }).click()
-    await page.locator('button.rb-big', { hasText: 'Edit text' }).click()
+    await page.locator('button.rb-big:not(.rb-group-fold)', { hasText: 'Edit text' }).click()
     const title = (await page
       .locator('.textLayer span', { hasText: 'Invoice 2041' })
       .boundingBox())!

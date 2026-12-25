@@ -49,7 +49,7 @@ test('objects copied on one whiteboard paste onto another', async () => {
     const first = await waitForPageWithUrl(launched.app, '://whiteboard/')
     const shell = await waitForPageWithUrl(launched.app, 'shell/out')
     const closeAi = async (board: typeof first) => {
-      const ai = board.locator('button[aria-label="Genspark AI"][aria-pressed="true"]')
+      const ai = board.locator('button[aria-label="Genspark"][aria-pressed="true"]')
       if (await ai.count()) await ai.click()
     }
     await expect(first.locator('[data-shape]')).toHaveCount(3)

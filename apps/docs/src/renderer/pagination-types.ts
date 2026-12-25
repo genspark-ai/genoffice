@@ -289,6 +289,11 @@ export interface TableRowBox {
   cells?: RowCellBox[]
   /** px a previous split patch already added to the DOM tr (data-split-extra) */
   splitExtra?: number
+  /** the row's own space below its tallest cell's content when that patch was
+   *  made (data-split-pad): with it the natural height follows edits */
+  splitPad?: number
+  /** the pitch that patch holds the row at (px) */
+  splitFill?: number
 }
 
 /** One cell of a splittable row, in top-aligned coordinates relative to the row top (px) */
@@ -456,6 +461,8 @@ export interface RowFillPatch {
   targetPx: number
   /** part of targetPx added for per-cell continuation shifts (stamped as data-split-extra) */
   extraPx?: number
+  /** the row's natural height below its tallest cell's content (stamped as data-split-pad) */
+  padPx?: number
 }
 
 /** Page-anchored floated table: downward shift placing it at its w:tblpY target */
@@ -515,10 +522,24 @@ export interface RowSplitRule {
   hide?: true
 }
 
+/** Where one cell of a split row resumes on the page a fragment opens */
+export interface RowCellCut {
+  /** flow y of the fragment start, as RowSplitRule.from */
+  from: number
+  cell: number
+  /** ink top of the cell's first line on that page (px from the row top) */
+  lineY: number
+  /** px that line sits above the page turn in the canvas */
+  liftPx: number
+  /** space-before the line keeps below the page top (px) */
+  beforePx: number
+}
+
 export interface RowSplitPatch {
   blockTop: number
   row: number
   rules: RowSplitRule[]
+  cuts?: RowCellCut[]
 }
 
 export interface SliceOutputs {

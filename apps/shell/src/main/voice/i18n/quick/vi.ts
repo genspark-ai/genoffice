@@ -1,0 +1,26 @@
+import type { QuickWords } from './words'
+
+export default {
+  next: ['trang tiếp theo', 'trang sau', 'slide tiếp theo', 'sang trang tiếp theo'],
+  previous: ['trang trước', 'slide trước', 'về trang trước'],
+  down: ['cuộn xuống', 'kéo xuống'],
+  up: ['cuộn lên', 'kéo lên'],
+  start: ['trang đầu tiên', 'slide đầu tiên', 'về đầu trang', 'lên đầu trang'],
+  end: ['trang cuối cùng', 'trang cuối', 'slide cuối cùng', 'xuống cuối trang'],
+  zoomIn: ['phóng to trang'],
+  zoomOut: ['thu nhỏ trang'],
+  zoomFit: ['vừa chiều rộng', 'vừa với chiều rộng trang'],
+  undo: ['hoàn tác'],
+  redo: ['làm lại'],
+  home: ['quay lại trang chủ', 'về trang chủ', 'trở về trang chủ'],
+  again: ['lần nữa', 'thêm lần nữa', 'một lần nữa'],
+  save: ['lưu', 'lưu lại', 'lưu tệp'],
+  copy: ['sao chép'],
+  paste: ['dán'],
+  selectAll: ['chọn tất cả'],
+  newTab: ['tab mới', 'thẻ mới', 'mở tab mới'],
+  reload: ['tải lại', 'làm mới', 'tải lại trang'],
+  page: ['trang {n}', 'slide {n}', 'đến trang {n}', 'tới trang {n}', 'chuyển đến trang {n}'],
+  before: ['làm ơn', 'vui lòng', 'giúp tôi'],
+  after: ['đi', 'nhé', 'giúp tôi'],
+} satisfies QuickWords

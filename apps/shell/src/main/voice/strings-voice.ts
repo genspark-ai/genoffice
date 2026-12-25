@@ -3,25 +3,37 @@
  * short and full of homophones, and naming the terms is what makes it write
  * them the way the document tools expect.
  */
-export const ASR_PROMPT =
+const ASR_PROMPT =
   '以下是用户对办公软件说的操作指令，使用简体中文。常用词：居中、加粗、斜体、下划线、字号、字体、标题、段落、表格、几行几列、插入一行、删除一列、求和公式、合计、单元格、幻灯片、文本框、撤销、Genspark、GenOffice。'
+
+/** The prompt for an interface in simplified characters: it asks for them, so any other language goes without. */
+export const asrPrompt = (lang: string): string => (lang === 'zh' ? ASR_PROMPT : '')
 
 /** A whole utterance that only means "stop", in the languages the application speaks: it cancels the running command. */
 const STOP_WORDS = [
   // en
   'stop',
   'cancel',
-  'wait',
-  'hold on',
   'never mind',
+  'stop it',
+  'stop that',
   // zh
   '停',
   '停下',
+  '停一下',
+  // how the recognizer tends to write the one above
+  '听一下',
+  '停下来',
+  '先停',
+  '先停一下',
+  '别弄了',
+  '先别弄了',
+  '别做了',
+  '先别做了',
+  '不要动',
   '停止',
   '别动',
   '取消',
-  '等一下',
-  '等等',
   '算了',
   // zh-TW
   '別動',
@@ -30,107 +42,115 @@ const STOP_WORDS = [
   'やめて',
   'ストップ',
   'キャンセル',
-  '待って',
-  'ちょっと待って',
   // ko
   '멈춰',
   '그만',
   '중지',
   '취소',
-  '잠깐',
-  '잠깐만',
   '스톱',
   // fr
   'arrête',
   'arrêtez',
   'annule',
   'annuler',
-  'attends',
-  'attendez',
   // de
   'stopp',
   'halt',
   'abbrechen',
-  'warte',
-  'moment',
   // es
   'para',
   'detente',
   'alto',
   'cancela',
   'cancelar',
-  'espera',
   // pt
   'pare',
-  'espere',
   // it
   'fermo',
   'ferma',
   'fermati',
   'annulla',
-  'aspetta',
   // ru
   'стоп',
   'остановись',
   'хватит',
   'отмена',
   'отмени',
-  'подожди',
   // ar
   'توقف',
   'قف',
   'إلغاء',
-  'انتظر',
   // th
   'หยุด',
   'ยกเลิก',
-  'เดี๋ยว',
-  'รอก่อน',
   // id
   'berhenti',
   'batal',
   'batalkan',
-  'tunggu',
   // vi
   'dừng',
   'dừng lại',
   'hủy',
-  'khoan',
-  'chờ đã',
   // tr
   'dur',
   'durdur',
   'iptal',
-  'bekle',
   // pl
   'zatrzymaj',
   'anuluj',
-  'czekaj',
-  'poczekaj',
   // cs
   'zastav',
   'zrušit',
   'zruš',
-  'počkej',
   // nl
   'annuleer',
   'annuleren',
-  'wacht',
   // he
   'עצור',
   'תעצור',
   'בטל',
-  'חכה',
-  'רגע',
   // hi
   'रुको',
   'रुकिए',
   'बंद करो',
   'रद्द करो',
-  'ठहरो',
   // hu
   'állj',
   'mégse',
+]
+
+/** These hold a command up too, but are said in passing: they do not end work that takes minutes. */
+const WAIT_WORDS = [
+  'wait',
+  'hold on',
+  '等一下',
+  '等等',
+  '待って',
+  'ちょっと待って',
+  '잠깐',
+  '잠깐만',
+  'attends',
+  'attendez',
+  'warte',
+  'moment',
+  'espera',
+  'espere',
+  'aspetta',
+  'подожди',
+  'انتظر',
+  'เดี๋ยว',
+  'รอก่อน',
+  'tunggu',
+  'khoan',
+  'chờ đã',
+  'bekle',
+  'czekaj',
+  'poczekaj',
+  'počkej',
+  'wacht',
+  'חכה',
+  'רגע',
+  'ठहरो',
   'várj',
 ]
 
@@ -187,10 +207,12 @@ export function isEnglish(text: string): boolean {
 }
 
 // a pause in the middle of a stop puts a space there, also where the language writes none
-const stopKey = (text: string): string => folded(text).replace(/[\p{P}\s]/gu, '')
-const STOPS = new Set(STOP_WORDS.map(stopKey))
+export const spokenKey = (text: string): string => folded(text).replace(/[\p{P}\s]/gu, '')
+const STOPS = new Set(STOP_WORDS.map(spokenKey))
+const WAITS = new Set(WAIT_WORDS.map(spokenKey))
 
-export const isStop = (text: string): boolean => STOPS.has(stopKey(text))
+export const isWait = (text: string): boolean => WAITS.has(spokenKey(text))
+export const isStop = (text: string): boolean => STOPS.has(spokenKey(text)) || isWait(text)
 
 /** Lines Whisper invents for silence or noise: an utterance carrying one is dropped. */
 export const ASR_JUNK = ['谢谢观看', '感谢观看', '请不吝点赞', '明镜', 'Amara']
@@ -199,310 +221,490 @@ export const ASR_JUNK = ['谢谢观看', '感谢观看', '请不吝点赞', '明
 export const ASR_JUNK_SHORT = ['字幕', '订阅']
 /** what the recognizer writes for noise when it is the whole utterance */
 export const ASR_JUNK_WHOLE = ['谢谢', '谢谢大家', '谢谢你', '嗯', '啊']
-/** control labels that send, submit, delete or pay: pressing one waits for the user's spoken yes */
-export const RISKY_CONTROL_WORDS = [
-  'send',
-  'submit',
-  'post',
-  'publish',
-  'delete',
-  'remove',
-  'pay',
-  'buy',
-  'purchase',
-  'order',
-  'checkout',
-  'transfer',
-  'confirm',
-  'sign out',
-  'log out',
-  // going past a browser's warning about a connection or a site
-  'proceed to',
-  'unsafe',
-  'continue to site',
-  'visit this website',
-  'accept the risk',
-  '发送',
-  '提交',
-  '发布',
-  '发表',
-  '删除',
-  '移除',
-  '支付',
-  '付款',
-  '购买',
-  '下单',
-  '转账',
-  '确认',
-  '退出登录',
-  '不安全',
-  '继续前往',
-  '继续访问',
-  '访问此网站',
-  '接受风险',
-  // zh-TW
-  '發送',
-  '傳送',
-  '送出',
-  '發佈',
-  '發布',
-  '發表',
-  '刪除',
-  '購買',
-  '下單',
-  '結帳',
-  '轉帳',
-  '確認',
-  '登出',
-  '繼續前往',
-  '繼續瀏覽',
-  '接受風險',
-  // ja
-  '送信',
-  '投稿',
-  '公開',
-  '削除',
-  '支払',
-  '購入',
-  '注文',
-  '振込',
-  '送金',
-  '確認',
-  'ログアウト',
-  'サインアウト',
-  // ko
-  '보내기',
-  '전송',
-  '제출',
-  '게시',
-  '삭제',
-  '제거',
-  '결제',
-  '구매',
-  '주문',
-  '송금',
-  '이체',
-  '로그아웃',
-  // fr
-  'envoyer',
-  'soumettre',
-  'publier',
-  'supprimer',
-  'effacer',
-  'retirer',
-  'payer',
-  'acheter',
-  'commander',
-  'virement',
-  'transférer',
-  'confirmer',
-  'déconnexion',
-  'se déconnecter',
-  // de
-  'senden',
-  'absenden',
-  'abschicken',
-  'veröffentlichen',
-  'posten',
-  'löschen',
-  'entfernen',
-  'bezahlen',
-  'kaufen',
-  'bestellen',
-  'überweisen',
-  'bestätigen',
-  'abmelden',
-  // es
-  'enviar',
-  'publicar',
-  'eliminar',
-  'borrar',
-  'quitar',
-  'pagar',
-  'comprar',
-  'transferir',
-  'confirmar',
-  'cerrar sesión',
-  // pt
-  'submeter',
-  'excluir',
-  'apagar',
-  'remover',
-  'encomendar',
-  'terminar sessão',
-  // it
-  'invia',
-  'inviare',
-  'pubblica',
-  'pubblicare',
-  'elimina',
-  'eliminare',
-  'cancella',
-  'rimuovi',
-  'paga',
-  'pagare',
-  'acquista',
-  'compra',
-  'ordina',
-  'trasferisci',
-  'bonifico',
-  'conferma',
-  'disconnetti',
-  // ru
-  'отправить',
-  'опубликовать',
-  'удалить',
-  'оплатить',
-  'купить',
-  'заказать',
-  'перевести',
-  'подтвердить',
-  'выйти из',
-  // ar
-  'إرسال',
-  'نشر',
-  'حذف',
-  'إزالة',
-  'دفع',
-  'شراء',
-  'تحويل',
-  'تأكيد',
-  'تسجيل الخروج',
-  // th
-  'ส่ง',
-  'โพสต์',
-  'เผยแพร่',
-  'ลบ',
-  'ชำระ',
-  'จ่าย',
-  'ซื้อ',
-  'โอน',
-  'ยืนยัน',
-  'ออกจากระบบ',
-  // id
-  'kirim',
-  'posting',
-  'terbitkan',
-  'hapus',
-  'bayar',
-  'beli',
-  'konfirmasi',
-  'log keluar',
-  // ms
-  'hantar',
-  'siarkan',
-  'padam',
-  'buang',
-  'pindahkan',
-  'sahkan',
-  // vi
-  'gửi',
-  'đăng bài',
-  'xuất bản',
-  'xóa',
-  'xoá',
-  'thanh toán',
-  'mua',
-  'đặt hàng',
-  'chuyển khoản',
-  'xác nhận',
-  'đăng xuất',
-  // tr
-  'gönder',
-  'yayınla',
-  'paylaş',
-  'sil',
-  'kaldır',
-  'öde',
-  'satın al',
-  'sipariş',
-  'havale',
-  'onayla',
-  'oturumu kapat',
-  'çıkış yap',
-  // pl
-  'wyślij',
-  'opublikuj',
-  'usuń',
-  'zapłać',
-  'kup',
-  'zamów',
-  'przelew',
-  'przelej',
-  'potwierdź',
-  'wyloguj',
-  // cs
-  'odeslat',
-  'zveřejnit',
-  'publikovat',
-  'smazat',
-  'odstranit',
-  'zaplatit',
-  'koupit',
-  'objednat',
-  'převést',
-  'potvrdit',
-  'odhlásit',
-  // nl
-  'verzenden',
-  'versturen',
-  'verstuur',
-  'plaatsen',
-  'publiceren',
-  'verwijderen',
-  'wissen',
-  'betalen',
-  'kopen',
-  'bestellen',
-  'overmaken',
-  'bevestigen',
-  'uitloggen',
-  'afmelden',
-  // he
-  'שלח',
-  'שליחה',
-  'פרסם',
-  'מחק',
-  'מחיקה',
-  'הסר',
-  'שלם',
-  'תשלום',
-  'קנה',
-  'רכישה',
-  'הזמן',
-  'העבר',
-  'התנתק',
-  // hi
-  'भेजें',
-  'पोस्ट करें',
-  'प्रकाशित',
-  'हटाएं',
-  'हटाएँ',
-  'मिटाएं',
-  'भुगतान',
-  'खरीदें',
-  'ऑर्डर',
-  'ट्रांसफर',
-  'पुष्टि',
-  'लॉग आउट',
-  'साइन आउट',
-  // hu
-  'küldés',
-  'elküld',
-  'közzétesz',
-  'közzététel',
-  'törlés',
-  'töröl',
-  'eltávolít',
-  'fizetés',
-  'fizet',
-  'vásárlás',
-  'megvesz',
-  'rendelés',
-  'megrendel',
-  'átutal',
-  'megerősít',
-  'kijelentkezés',
+/**
+ * Control labels that send, submit, delete or pay, by what pressing one does: such a press is put to the user first.
+ * The kind decides which spoken answers name the action ("delete it" to a Delete button).
+ */
+export const RISKY_CONTROL_KINDS = {
+  // sends, submits, posts or publishes
+  send: [
+    // en
+    'send',
+    'submit',
+    'post',
+    'publish',
+    // zh
+    '发送',
+    '提交',
+    '发布',
+    '发表',
+    // zh-TW
+    '發送',
+    '傳送',
+    '送出',
+    '發佈',
+    '發布',
+    '發表',
+    // ja
+    '送信',
+    '投稿',
+    '公開',
+    // ko
+    '보내기',
+    '전송',
+    '제출',
+    '게시',
+    // fr
+    'envoyer',
+    'soumettre',
+    'publier',
+    // de
+    'senden',
+    'absenden',
+    'abschicken',
+    'veröffentlichen',
+    'posten',
+    // es
+    'enviar',
+    'publicar',
+    // pt
+    'submeter',
+    // it
+    'invia',
+    'inviare',
+    'pubblica',
+    'pubblicare',
+    // ru
+    'отправить',
+    'опубликовать',
+    // ar
+    'إرسال',
+    'نشر',
+    // th
+    'ส่ง',
+    'โพสต์',
+    'เผยแพร่',
+    // id
+    'kirim',
+    'posting',
+    'terbitkan',
+    // ms
+    'hantar',
+    'siarkan',
+    // vi
+    'gửi',
+    'đăng bài',
+    'xuất bản',
+    // tr
+    'gönder',
+    'yayınla',
+    'paylaş',
+    // pl
+    'wyślij',
+    'opublikuj',
+    // cs
+    'odeslat',
+    'zveřejnit',
+    'publikovat',
+    // nl
+    'verzenden',
+    'versturen',
+    'verstuur',
+    'plaatsen',
+    'publiceren',
+    // he
+    'שלח',
+    'שליחה',
+    'פרסם',
+    // hi
+    'भेजें',
+    'पोस्ट करें',
+    'प्रकाशित',
+    // hu
+    'küldés',
+    'elküld',
+    'közzétesz',
+    'közzététel',
+  ],
+  // deletes, removes or moves to the bin
+  delete: [
+    // en
+    'delete',
+    'remove',
+    'trash',
+    'recycle bin',
+    'move to bin',
+    // zh
+    '删除',
+    '移除',
+    '废纸篓',
+    '回收站',
+    // zh-TW
+    '刪除',
+    '垃圾桶',
+    '資源回收筒',
+    // ja
+    '削除',
+    'ゴミ箱',
+    // ko
+    '삭제',
+    '제거',
+    '휴지통',
+    // fr
+    'supprimer',
+    'effacer',
+    'retirer',
+    'corbeille',
+    // de
+    'löschen',
+    'entfernen',
+    'papierkorb',
+    // es
+    'eliminar',
+    'borrar',
+    'quitar',
+    'papelera',
+    // pt
+    'excluir',
+    'apagar',
+    'remover',
+    'lixo',
+    'lixeira',
+    // it
+    'elimina',
+    'eliminare',
+    'cancella',
+    'rimuovi',
+    'cestino',
+    // ru
+    'удалить',
+    // ar
+    'حذف',
+    'إزالة',
+    'المهملات',
+    // th
+    'ลบ',
+    'ถังขยะ',
+    // id
+    'hapus',
+    'sampah',
+    // ms
+    'padam',
+    'buang',
+    // vi
+    'xóa',
+    'xoá',
+    'thùng rác',
+    // tr
+    'sil',
+    'kaldır',
+    'çöp',
+    // pl
+    'usuń',
+    'kosza',
+    // cs
+    'smazat',
+    'odstranit',
+    'do koše',
+    // nl
+    'verwijderen',
+    'wissen',
+    'prullenmand',
+    'prullenbak',
+    // he
+    'מחק',
+    'מחיקה',
+    'הסר',
+    'אשפה',
+    'סל המיחזור',
+    // hi
+    'हटाएं',
+    'हटाएँ',
+    'मिटाएं',
+    'ट्रैश',
+    // hu
+    'törlés',
+    'töröl',
+    'eltávolít',
+    'kukába',
+    'lomtár',
+  ],
+  // pays, buys, orders or transfers money
+  pay: [
+    // en
+    'pay',
+    'buy',
+    'purchase',
+    'order',
+    'checkout',
+    'transfer',
+    // zh
+    '支付',
+    '付款',
+    '购买',
+    '下单',
+    '转账',
+    // zh-TW
+    '購買',
+    '下單',
+    '結帳',
+    '轉帳',
+    // ja
+    '支払',
+    '購入',
+    '注文',
+    '振込',
+    '送金',
+    // ko
+    '결제',
+    '구매',
+    '주문',
+    '송금',
+    '이체',
+    // fr
+    'payer',
+    'acheter',
+    'commander',
+    'virement',
+    'transférer',
+    // de
+    'bezahlen',
+    'kaufen',
+    'bestellen',
+    'überweisen',
+    // es
+    'pagar',
+    'comprar',
+    'transferir',
+    // pt
+    'encomendar',
+    // it
+    'paga',
+    'pagare',
+    'acquista',
+    'compra',
+    'ordina',
+    'trasferisci',
+    'bonifico',
+    // ru
+    'оплатить',
+    'купить',
+    'заказать',
+    'перевести',
+    // ar
+    'دفع',
+    'شراء',
+    'تحويل',
+    // th
+    'ชำระ',
+    'จ่าย',
+    'ซื้อ',
+    'โอน',
+    // id
+    'bayar',
+    'beli',
+    // ms
+    'pindahkan',
+    // vi
+    'thanh toán',
+    'mua',
+    'đặt hàng',
+    'chuyển khoản',
+    // tr
+    'öde',
+    'satın al',
+    'sipariş',
+    'havale',
+    // pl
+    'zapłać',
+    'kup',
+    'zamów',
+    'przelew',
+    'przelej',
+    // cs
+    'zaplatit',
+    'koupit',
+    'objednat',
+    'převést',
+    // nl
+    'betalen',
+    'kopen',
+    'bestellen',
+    'overmaken',
+    // he
+    'שלם',
+    'תשלום',
+    'קנה',
+    'רכישה',
+    'הזמן',
+    'העבר',
+    // hi
+    'भुगतान',
+    'खरीदें',
+    'ऑर्डर',
+    'ट्रांसफर',
+    // hu
+    'fizetés',
+    'fizet',
+    'vásárlás',
+    'megvesz',
+    'rendelés',
+    'megrendel',
+    'átutal',
+  ],
+  // confirms whatever the dialog asks
+  confirm: [
+    // en
+    'confirm',
+    // zh
+    '确认',
+    // zh-TW
+    '確認',
+    // fr
+    'confirmer',
+    // de
+    'bestätigen',
+    // es
+    'confirmar',
+    // it
+    'conferma',
+    // ru
+    'подтвердить',
+    // ar
+    'تأكيد',
+    // th
+    'ยืนยัน',
+    // id
+    'konfirmasi',
+    // ms
+    'sahkan',
+    // vi
+    'xác nhận',
+    // tr
+    'onayla',
+    // pl
+    'potwierdź',
+    // cs
+    'potvrdit',
+    // nl
+    'bevestigen',
+    // hi
+    'पुष्टि',
+    // hu
+    'megerősít',
+  ],
+  // signs out
+  leave: [
+    // en
+    'sign out',
+    'log out',
+    // zh
+    '退出登录',
+    // zh-TW
+    '登出',
+    // ja
+    'ログアウト',
+    'サインアウト',
+    // ko
+    '로그아웃',
+    // fr
+    'déconnexion',
+    'se déconnecter',
+    // de
+    'abmelden',
+    // es
+    'cerrar sesión',
+    // pt
+    'terminar sessão',
+    // it
+    'disconnetti',
+    // ru
+    'выйти из',
+    // ar
+    'تسجيل الخروج',
+    // th
+    'ออกจากระบบ',
+    // id
+    'log keluar',
+    // vi
+    'đăng xuất',
+    // tr
+    'oturumu kapat',
+    'çıkış yap',
+    // pl
+    'wyloguj',
+    // cs
+    'odhlásit',
+    // nl
+    'uitloggen',
+    'afmelden',
+    // he
+    'התנתק',
+    // hi
+    'लॉग आउट',
+    'साइन आउट',
+    // hu
+    'kijelentkezés',
+  ],
+  // goes past a browser's warning about a connection or a site
+  proceed: [
+    // en
+    'proceed to',
+    'unsafe',
+    'continue to site',
+    'visit this website',
+    'accept the risk',
+    // zh
+    '不安全',
+    '继续前往',
+    '继续访问',
+    '访问此网站',
+    '接受风险',
+    // zh-TW
+    '繼續前往',
+    '繼續瀏覽',
+    '接受風險',
+  ],
+} as const satisfies Record<string, readonly string[]>
+
+export type RiskKind = keyof typeof RISKY_CONTROL_KINDS | 'overwrite'
+
+export const RISKY_CONTROL_WORDS: readonly string[] = Object.values(RISKY_CONTROL_KINDS).flat()
+/** control labels that sign in to an account: pressing one waits for the user's spoken yes, as the risky ones do */
+export const SIGN_IN_WORDS = [
+  'sign in',
+  'log in',
+  'login',
+  'signin',
+  '登录',
+  '登入',
+  '登錄',
+  'ログイン',
+  'サインイン',
+  '로그인',
+  'se connecter',
+  'anmelden',
+  'einloggen',
+  'iniciar sesión',
+  'acceder',
+  'iniciar sessão',
+  'entrar',
+  'accedi',
+  'войти',
+  'تسجيل الدخول',
+  'เข้าสู่ระบบ',
+  'log masuk',
+  'đăng nhập',
+  'giriş yap',
+  'oturum aç',
+  'zaloguj',
+  'přihlásit',
+  'inloggen',
+  'aanmelden',
+  'התחבר',
+  'लॉग इन',
+  'साइन इन',
+  'bejelentkezés',
 ]
 /** fields where Enter only goes somewhere or searches, never submits a form or sends a message */
 export const ENTER_SAFE_FIELD_WORDS = [
@@ -827,3 +1029,89 @@ export const joined = (texts: string[]): string =>
       (all, text) => all + (!all || CJK_END.test(all) || CJK_START.test(text) ? '' : ' ') + text,
       '',
     )
+
+/**
+ * Said beside a yes, or beside the name of the action, without changing what is meant: "please", "it", "click".
+ * An answer made of nothing but a yes, the action's name and these lets the action go ahead; any other word
+ * in it, a no above all, leaves it short of a yes. So no word that negates, delays or asks belongs here.
+ */
+export const CONSENT_FILLERS = [
+  // en
+  'please',
+  'it',
+  'them',
+  'the',
+  'now',
+  'just',
+  'i',
+  "i'm",
+  'i am',
+  'and',
+  'then',
+  // zh
+  '我',
+  '请',
+  '就',
+  '那',
+  '那就',
+  '吧',
+  '呀',
+  '啊',
+  '嘛',
+  '啦',
+  '的',
+  '它',
+  '它们',
+  '他们',
+  '她们',
+  '把',
+  '帮我',
+  '现在',
+  '直接',
+  '马上',
+  // zh-TW
+  '請',
+  '它們',
+  '他們',
+  '她們',
+  '幫我',
+  '現在',
+  '馬上',
+]
+
+/**
+ * Said with the name of what is pressed, never with a bare yes: "click Delete" names the button,
+ * "click OK" asks for another one.
+ */
+export const PRESS_WORDS = [
+  // en
+  'click',
+  'press',
+  'hit',
+  'tap',
+  'on',
+  'button',
+  // zh
+  '点',
+  '点击',
+  '按',
+  '按下',
+  '按钮',
+  // zh-TW
+  '點',
+  '點擊',
+  '按鈕',
+]
+
+/** A yes that is put as a question: it asks the assistant, it does not answer it. */
+export const ASKING_BACK = ['对吧', '是吧', '對吧']
+
+/** What the Enter key is called in an answer. */
+export const ENTER_KEY_WORDS = ['enter', 'return', '回车', '回車']
+
+/** How an action of a kind is named in speech, where that is not a word a button carries. */
+export const SPOKEN_KIND_WORDS: Partial<Record<RiskKind, readonly string[]>> = {
+  delete: ['删', '删掉', '删了', '刪', '刪掉', '刪了'],
+  send: ['发', '发吧', '发出去', '發', '發吧', '發出去'],
+  pay: ['付', '买', '買'],
+}

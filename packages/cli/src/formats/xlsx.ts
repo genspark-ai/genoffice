@@ -44,7 +44,10 @@ import {
 import { access, readFile } from 'node:fs/promises'
 import { z } from 'zod'
 import { atomicWriteFile } from '../../../../apps/sheets/src/main/atomic-write'
-import { XlsxSidecarClient } from '../../../../apps/sheets/src/main/xlsx-sidecar-client'
+import {
+  WorkbookPasswordError,
+  XlsxSidecarClient,
+} from '../../../../apps/sheets/src/main/xlsx-sidecar-client'
 import { planExternalLinkBreak } from '@genoffice/xlsx-gateway/gateway/xlsx-external-links'
 import { CliError, EXIT } from '../result'
 import { sheetNotFoundHints } from '../suggest'
@@ -291,9 +294,26 @@ export async function workbookSummary(path: string): Promise<WorkbookSummary> {
 export async function convertLegacyWorkbook(
   path: string,
   targetPath: string,
+  password?: string,
 ): Promise<{ sheets: number; cells: number }> {
   return withSidecar(async (client) => {
-    return (await client.convertWorkbook({ path, targetPath })) as { sheets: number; cells: number }
+    try {
+      return (await client.convertWorkbook({ path, targetPath, password })) as {
+        sheets: number
+        cells: number
+      }
+    } catch (error) {
+      if (!(error instanceof WorkbookPasswordError)) throw error
+      throw password === undefined
+        ? new CliError(EXIT.usage, 'the workbook is encrypted', undefined, {
+            reason: 'missing_argument',
+            suggestion: 'pass --password <pw>',
+          })
+        : new CliError(EXIT.usage, 'wrong password for this workbook', undefined, {
+            reason: 'invalid_argument',
+            suggestion: 'check the --password value',
+          })
+    }
   })
 }
 

@@ -4,7 +4,6 @@
 import {
   AlignmentType,
   BorderStyle,
-  ExternalHyperlink,
   HeightRule,
   ImageRun,
   LineRuleType,
@@ -29,9 +28,11 @@ import {
   NO_BORDERS,
   NO_TABLE_BORDERS,
   makeNodeRuns,
+  maxLineHeightPx,
   paraOptions,
   spacerParagraph,
   tabStopsFor,
+  withLink,
   wordBorder,
 } from './word-utils'
 
@@ -83,6 +84,8 @@ class Generator {
     this.contentControl = createContentControlFactory()
     // width (dxa) available to the node being rendered; shrinks inside table cells
     this.avail = context.contentDxa
+    // the part of it that the margins of the current table cell take
+    this.lineMargin = 0
     // page-anchored floating images, attached to the first paragraph
     this.floats = []
     // Repeated from the header so printed pages retain the authored backdrop.
@@ -206,6 +209,16 @@ class Generator {
     return out
   }
 
+  // Width (dxa) of a line of text with that indent.
+  lineWidth(indentDxa = 0) {
+    return Math.max(300, this.avail - this.lineMargin - indentDxa)
+  }
+
+  // The runs of a paragraph with the options `opts`.
+  nodeRuns(node, opts) {
+    return makeNodeRuns(this.context, node, this.images, this.lineWidth(opts.indent?.left))
+  }
+
   renderNode(node, depth) {
     const context = this.context
     switch (node.type) {
@@ -237,7 +250,7 @@ class Generator {
         const { paragraphStyle, spacingAfterPx, spacingBeforePx } = splitVerticalBorderSpacing(
           node.style,
         )
-        const opts = paraOptions(context, paragraphStyle)
+        const opts = paraOptions(context, paragraphStyle, node.runs)
         // Built-in Word heading styles add their own top/bottom spacing.
         // Override both sides explicitly so CSS margin: 0 remains zero.
         opts.spacing = {
@@ -251,7 +264,7 @@ class Generator {
           context,
           new Paragraph({
             heading: HEADING_LEVELS[Math.min(node.level, 6) - 1],
-            children: withBookmarks(makeNodeRuns(context, node, this.images), node.bookmarks),
+            children: withBookmarks(this.nodeRuns(node, opts), node.bookmarks),
             keepNext: this.forceKeepNext
               ? true
               : node.style?.keepNext === false || this.suppressKeepNext
@@ -276,7 +289,7 @@ class Generator {
         const { paragraphStyle, spacingAfterPx, spacingBeforePx } = splitVerticalBorderSpacing(
           node.style,
         )
-        const opts = paraOptions(context, paragraphStyle)
+        const opts = paraOptions(context, paragraphStyle, node.runs)
         const stops = tabStopsFor(context, node.runs)
         if (stops.length) opts.tabStops = stops
         if (node.style?.bullet) {
@@ -289,7 +302,7 @@ class Generator {
         return withExternalBorderSpacing(
           context,
           new Paragraph({
-            children: withBookmarks(makeNodeRuns(context, node, this.images), node.bookmarks),
+            children: withBookmarks(this.nodeRuns(node, opts), node.bookmarks),
             ...opts,
           }),
           spacingBeforePx,
@@ -309,7 +322,7 @@ class Generator {
           // Older IR snapshots stored runs directly; accept both shapes so
           // callers that persist/debug IR remain compatible.
           const item = Array.isArray(entry) ? { runs: entry, style: {} } : entry
-          const opts = paraOptions(context, item.style)
+          const opts = paraOptions(context, item.style, item.runs)
           const markerWidthPx = Math.max(10, Math.min(16, (item.runs[0]?.sizePx || 14) * 0.8))
           opts.indent = {
             left: context.pxToTwips(item.indentLeftPx || node.indentLeftPx || 22),
@@ -341,7 +354,7 @@ class Generator {
           }
           return new Paragraph({
             children: withBookmarks(
-              makeNodeRuns(context, { runs: item.runs, style: item.style }, this.images),
+              this.nodeRuns({ runs: item.runs, style: item.style }, opts),
               item.bookmarks,
             ),
             ...opts,
@@ -576,29 +589,12 @@ class Generator {
         underline: node.href ? {} : undefined,
         noProof: true,
       })
-      return [
-        new Paragraph({
-          children: node.href
-            ? [new ExternalHyperlink({ children: [fallbackRun], link: node.href })]
-            : [fallbackRun],
-        }),
-      ]
+      return [new Paragraph({ children: [withLink(node, fallbackRun)] })]
     }
     const bleedLeftPx = node.bleedLeftPx || 0
     const bleedRightPx = node.bleedRightPx || 0
     const maxPx = Math.floor((this.avail + this.context.pxToTwips(bleedLeftPx + bleedRightPx)) / 15)
-    const pageContentHeightPx =
-      (this.context.pageHeightDxa -
-        this.context.pageMargins.top -
-        this.context.pageMargins.bottom) /
-      15
-    // Word (Mac) starts the first line ~26px below the page top even at zero
-    // margins, and the image line adds baseline descent below. A slice scaled
-    // to (content height - 4) therefore clipped its bottom ~25px at the page
-    // edge (lost resume contact rows). 45px absorbs the inset plus variance.
-    const pageScale = node.pageComposition
-      ? Math.max(0.01, pageContentHeightPx - 45) / node.height
-      : Infinity
+    const pageScale = node.pageComposition ? maxLineHeightPx(this.context) / node.height : Infinity
     const scale = Math.min(this.context.measurementScale, maxPx / node.width, pageScale)
     const output = []
     // Full-page composition slides: the page margins already carry the
@@ -619,9 +615,7 @@ class Generator {
     })
     output.push(
       new Paragraph({
-        children: node.href
-          ? [new ExternalHyperlink({ children: [imageRun], link: node.href })]
-          : [imageRun],
+        children: [withLink(node, imageRun)],
         // wide short strips are section banners — never strand one at a
         // page bottom with its section content on the next page
         keepNext:

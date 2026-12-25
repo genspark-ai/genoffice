@@ -138,9 +138,10 @@ describe('editor run rendering', () => {
       '<w:p><w:r><w:rPr><w:position w:val="-8"/></w:rPr><w:t>low</w:t></w:r></w:p>',
     )
     const low = spans.find((s) => s.textContent === 'low')!
-    expect(low.style.position).toBe('relative')
-    expect(low.style.top).toBe('4pt')
-    expect(low.style.verticalAlign).toBe('')
+    // the box moves with the glyphs: a lowered run deepens its line (Word probe 2026-12-24)
+    expect(low.style.getPropertyValue('--doc-pos')).toBe('-4pt')
+    expect(low.getAttribute('style')).toContain('calc(-4pt - var(--doc-pos-base,0pt))')
+    expect(low.style.position).toBe('')
   })
 })
 

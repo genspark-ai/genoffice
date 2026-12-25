@@ -9,7 +9,7 @@ import JSZip from 'jszip'
 import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { launchShell, closeAndSaveVideo, waitForPageWithUrl } from './helpers'
+import { launchShell, closeAndSaveVideo, waitForPageWithUrl, reveal } from './helpers'
 import {
   boxRects,
   docxWith,
@@ -82,9 +82,9 @@ async function alignEachOther(page: Page, item: string) {
   const layout = page.locator('.ribbon-tab', { hasText: /^Layout$/ })
   if ((await page.locator('.ribbon-tab.active', { hasText: /^Layout$/ }).count()) === 0)
     await layout.click()
-  const alignButton = page.locator('.rb-big', { hasText: /^Align$/ })
+  const alignButton = page.locator('.rb-big:not(.rb-group-fold)', { hasText: /^Align$/ })
   await expect(alignButton).toBeEnabled()
-  await alignButton.click()
+  await (await reveal(alignButton)).click()
   const each = page.locator('.layout-menu button', { hasText: /^Align Selected Objects$/ })
   await expect(each).toBeEnabled()
   if ((await each.getAttribute('aria-checked')) !== 'true') await each.click()
@@ -126,7 +126,7 @@ test('Shift+click picks two of three drawings of a paragraph and Align Top moves
     ).toEqual([true, true, false])
     // drawings of one paragraph are not nodes of their own: Group is not offered
     await page.locator('.ribbon-tab', { hasText: /^Layout$/ }).click()
-    await expect(page.locator('.rb-big', { hasText: /^Group$/ })).toBeDisabled()
+    await expect(page.locator('.rb-big:not(.rb-group-fold)', { hasText: /^Group$/ })).toBeDisabled()
     await page.screenshot({ path: test.info().outputPath('two-selected.png') })
 
     await alignEachOther(page, 'Align Top')

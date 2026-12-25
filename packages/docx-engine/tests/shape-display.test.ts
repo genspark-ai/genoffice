@@ -121,7 +121,7 @@ describe('anchored connectors', () => {
             cx: 2362200,
             cy: 390525,
             xfrmAttrs: ' flipV="1"',
-            ln: '<a:ln><a:tailEnd type="triangle"/></a:ln>',
+            ln: '<a:ln><a:tailEnd type="triangle" w="med" len="lg"/></a:ln>',
           }),
         ),
       }),
@@ -129,6 +129,7 @@ describe('anchored connectors', () => {
     const box = doc.blocks[0].textboxes?.[0]
     expect(box).toBeTruthy()
     expect(box!.prst).toBe('lineArrow')
+    expect(box!.lineEndSizes).toEqual({ tail: { len: 'lg' } })
     expect(box!.lineDiag).toBe(true)
     expect(box!.flipV).toBe(true)
     // stroke falls back to the wps:style lnRef color
@@ -406,5 +407,19 @@ describe('wpg group children', () => {
     expect(star.inlineExtentPx).toBe(Math.round(723900 / 9525))
     expect(arrow.inlineExtentPx).toBe(Math.round(723900 / 9525))
     expect(star.offsetXEmu).toBe(0)
+  })
+
+  it('an inline group carries its extent width only as the one drawing of its paragraph', async () => {
+    const inline = GROUP_PARA.replace(
+      /<wp:anchor[^>]*>[\s\S]*?<wp:wrapNone\/>/,
+      '<wp:inline><wp:extent cx="1476375" cy="723900"/>',
+    ).replace('</wp:anchor>', '</wp:inline>')
+    const lone = await parseDocx(await buildDocx({ bodyXml: inline }))
+    expect(lone.blocks[0].textboxes!.map((b) => b.inlineExtentWidthPx)).toEqual([155, 155])
+    const run = /<w:r>[\s\S]*<\/w:r>/.exec(inline)![0]
+    const twice = await parseDocx(await buildDocx({ bodyXml: inline.replace(run, run + run) }))
+    const boxes = twice.blocks[0].textboxes!
+    expect(boxes).toHaveLength(4)
+    expect(boxes.every((b) => b.inlineExtentPx && !b.inlineExtentWidthPx)).toBe(true)
   })
 })

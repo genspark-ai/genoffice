@@ -41,6 +41,21 @@ describe('picture recolor (a:lum / a:grayscl / a:biLevel)', () => {
     expect(await effectsOf(IMAGE_PARAGRAPH_XML)).toBeUndefined()
     expect(await effectsOf(withBlip('<a:lum/>'))).toBeUndefined()
   })
+
+  it('reads a duotone as the colours black and white are drawn in', async () => {
+    const duotone = (inner: string) => withBlip(`<a:duotone>${inner}</a:duotone>`)
+    expect(await effectsOf(duotone('<a:srgbClr val="5c3a1e"/><a:prstClr val="white"/>'))).toEqual({
+      duotone: ['#5C3A1E', '#FFFFFF'],
+    })
+    expect(
+      await effectsOf(
+        duotone(
+          '<a:schemeClr val="dk1"><a:tint val="50000"/></a:schemeClr><a:prstClr val="white"/>',
+        ),
+      ),
+    ).toEqual({ duotone: ['#808080', '#FFFFFF'] })
+    expect(await effectsOf(duotone('<a:prstClr val="white"/>'))).toBeUndefined()
+  })
 })
 
 describe('recolor and fill placement of a picture in a line of text', () => {

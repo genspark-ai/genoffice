@@ -585,6 +585,7 @@ export const pt = {
   appMarginsNormal: 'Margens: normais',
   appMarginsWide: 'Margens: largas',
   appMarginsNarrow: 'Margens: estreitas',
+  appMarginsCustom: 'Margens: personalizadas',
   appPaperSizeNote: 'Tamanho do papel: {name}',
   appPrintScaleNote: 'Escala de impressão: {scale}%',
   appFitAutomatic: 'automático',
@@ -622,6 +623,8 @@ export const pt = {
   appCsvExportNeedsFullLoad:
     'A exportação de CSV requer a pasta de trabalho totalmente carregada — aguarde o carregamento terminar.',
   appCsvExportTooLarge: 'A planilha é grande demais para exportar como CSV.',
+  appCsvExportWorkbookTooLarge:
+    'Esta pasta de trabalho é grande demais para ser carregada por completo na memória, por isso não pode ser exportada como CSV.',
   appCsvExportCanceled: 'Exportação de CSV cancelada.',
   appCsvExported: '{path} exportado.',
   appCsvExportedActiveOnly:
@@ -1132,6 +1135,8 @@ export const pt = {
   appMarginNormal: 'Normal',
   appMarginWide: 'Larga',
   appMarginNarrow: 'Estreita',
+  appMarginCustom: 'Personalizada',
+  appMarginCustomOpen: 'Margens Personalizadas…',
   appOrientationLabel: 'Orientação',
   appOrientationTitle: 'Orientação — {value}',
   appPortrait: 'Retrato',
@@ -1662,6 +1667,9 @@ export const pt = {
   appVisualFlipV: 'Inverter verticalmente',
   appVisualFlipH: 'Inverter horizontalmente',
   appCtxPasteVisual: 'Colar imagem ou forma',
+  appCtxFloatCellPicture: 'Converter em imagem flutuante',
+  appCellPictureFloatFailed:
+    'Não foi possível converter esta imagem da célula em imagem flutuante.',
 
   // ── Spelling check (F7 / Review ▸ Proofing) ──
   appSpellTitle: 'Ortografia',
@@ -1687,4 +1695,20 @@ export const pt = {
   appSpellUnavailable: 'A verificação ortográfica não está disponível nesta janela.',
   appSpellReplaceAll: 'Substituir tudo por "{suggestion}"',
   appSpellChangedAll: 'Corrigidas {count} células de "{word}".',
+  appSpellingBtn: 'Ortografia',
+  appPrevComment: 'Comentário anterior',
+  appNextComment: 'Próximo comentário',
+  appWorkbookLinks: 'Links da pasta de trabalho',
+  appAccountingFormat: 'Formato de Número de Contabilidade',
+  appPercentStyle: 'Estilo de Porcentagem',
+  appCommaStyle: 'Separador de Milhares',
+  appFillShading: 'Cor de Preenchimento',
+  appNumberFormatLabel: 'Formato de Número',
+  appChartCatScatter: 'Dispersão (X, Y)',
+  appChartCatCombo: 'Combinação',
+  appNumTextTitle: 'Número armazenado como texto',
+  appNumTextBody:
+    'O número desta célula está formatado como texto ou é precedido por um apóstrofo.',
+  appNumTextConvert: 'Converter em número',
+  appNumTextIgnore: 'Ignorar erro',
 } satisfies Record<keyof typeof zh, string>

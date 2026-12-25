@@ -1,16 +1,20 @@
 @import '@genoffice/ui/tokens.css';
+@import '@genoffice/ui/word-glyph.css';
 @import '@genoffice/ui/genspark-panel.css';
+@import '@genoffice/ui/ai-panel-look.css';
 @import '@genoffice/ui/ai-composer.css';
 @import '@genoffice/ui/ai-model-picker.css';
 @import '@genoffice/ui/ai-panel-prefs.css';
 
 :root {
   color-scheme: light;
+  /* UI chrome uses the Docs font stack; board text keeps Noto Sans (ShapeView.tsx) */
+  --ui-cjk: 'PingFang SC', 'Microsoft YaHei';
   font:
-    13px 'Noto Sans',
-    system-ui,
+    13px 'Segoe UI',
     -apple-system,
-    'Segoe UI',
+    BlinkMacSystemFont,
+    var(--ui-cjk),
     sans-serif;
 
   --accent: #0869d6;
@@ -21,7 +25,8 @@
   --whiteboard-hover: #edf3fc;
   --shadow: rgb(15 23 42 / 8%);
 
-  /* the board is document content: one surface in every theme, so authored ink stays readable */
+  /* the board is document content: its surface follows no theme, so authored ink stays
+     readable; .board-dark is the one dark view of it */
   --board-surface: #f3f4f6;
   --board-grid: #cdd2da;
   --board-paper: #fff;
@@ -29,6 +34,19 @@
   --board-select: #0869d6;
   --board-select-soft: #e5efff;
   --board-guide: #e0218a;
+}
+
+/* UI CJK fonts per language, same as Docs (documentElement.lang is set at bootstrap) */
+:root:lang(ja) {
+  --ui-cjk: 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', 'Yu Gothic UI', 'Yu Gothic', 'Meiryo';
+}
+
+:root:lang(ko) {
+  --ui-cjk: 'Apple SD Gothic Neo', 'Malgun Gothic';
+}
+
+:root:lang(zh-TW) {
+  --ui-cjk: 'PingFang TC', 'Microsoft JhengHei';
 }
 
 :root[data-theme='dark'] {
@@ -86,35 +104,72 @@ button:disabled {
   outline-offset: 2px;
 }
 /* not inside the shared AI pane: its glyphs carry their own sizes (the model
-   chip's 10px caret came out at 20px) */
-button:where(:not(.ai-panel *)) svg,
-.panel-row svg {
+   chip's 10px caret came out at 20px). The chrome glyphs (.fl-icon / .wd-icon)
+   carry theirs inline; this only sizes a stray svg. */
+button:where(:not(.ai-panel *)) svg:where(:not(.fl-icon, .wd-icon, .wb-docs-icon)) {
   width: 20px;
   height: 20px;
   flex: none;
 }
 .whiteboard {
   display: grid;
-  grid-template-rows: auto minmax(0, 1fr);
+  grid-template: auto minmax(0, 1fr) auto / auto minmax(0, 1fr) auto;
+  position: relative;
   height: 100dvh;
   overflow: hidden;
 }
+/* The title row, as Docs and Slides lay theirs out: auto save, Save, Undo and
+   Redo on the left, the board's name, then what the session opens (the AI
+   pane, comments, the timer, the dark board, presenting, export) on the right */
 .board-header {
   display: flex;
   align-items: center;
-  justify-content: flex-end;
-  gap: 12px;
-  min-height: 66px;
-  padding: 9px 18px;
+  gap: 4px;
+  height: 38px;
+  padding: 0 10px;
   border-bottom: 1px solid var(--border);
-  background: var(--surface);
+  background: var(--ribbon-frame-bg);
   z-index: 2;
 }
-.header-actions {
+.title-tools,
+.navigation {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 2px;
+  flex: none;
+}
+.title-tools::after {
+  content: '';
+  width: 1px;
+  height: 16px;
+  margin: 0 6px;
+  background: var(--border-strong);
+}
+.navigation {
+  margin-inline-start: auto;
+}
+.board-name {
   min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  margin-inline: 6px;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+}
+.board-name span {
+  color: var(--text-dim);
+  font-weight: 400;
+}
+.icon-button.labeled {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  width: auto;
+  padding: 0 8px;
+  font-size: 13px;
+  white-space: nowrap;
 }
 /* the save state is announced on every change but drawn only when it needs
    acting on: a failed autosave shows in the bar, next to Save. Saved and
@@ -177,7 +232,7 @@ button:where(:not(.ai-panel *)) svg,
 .autosave-toggle.on .autosave-knob::after {
   inset-inline-start: 14px;
 }
-.autosave-toggle input:focus-visible + .autosave-knob {
+.autosave-toggle input:focus-visible ~ .autosave-knob {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
@@ -188,8 +243,8 @@ button:where(:not(.ai-panel *)) svg,
 }
 .icon-button {
   display: grid;
-  width: 36px;
-  height: 36px;
+  width: 32px;
+  height: 32px;
   place-items: center;
   flex: none;
   border-radius: 7px;
@@ -200,10 +255,6 @@ button:where(:not(.ai-panel *)) svg,
 .zoom-label:hover {
   background: var(--whiteboard-hover);
 }
-.icon-button[aria-pressed='true'] {
-  color: var(--accent);
-  background: var(--accent-soft);
-}
 .primary {
   display: inline-flex;
   align-items: center;
@@ -212,18 +263,13 @@ button:where(:not(.ai-panel *)) svg,
   border-radius: 8px;
   background: var(--accent);
   color: var(--on-accent);
-  padding: 8px 13px;
-  min-height: 37px;
+  padding: 0 12px;
+  min-height: 32px;
   font-weight: 650;
   white-space: nowrap;
 }
 .primary:hover {
   background: var(--accent-dark);
-}
-/* Save stands a step off the file bar's buttons: the one beside it fills with
-   the accent while its menu is open, and the two would read as one block */
-.header-actions .primary {
-  margin-inline-start: 4px;
 }
 .workspace {
   position: relative;
@@ -239,6 +285,29 @@ button:where(:not(.ai-panel *)) svg,
   background-image:
     linear-gradient(to right, var(--board-grid) 1px, transparent 1px),
     linear-gradient(to bottom, var(--board-grid) 1px, transparent 1px);
+}
+
+/* The dark board, on screen only: the surface and its editing marks turn dark, and each object
+   is painted in the twin of its authored colour (dk in ShapeView.tsx). */
+@media screen {
+  .board-dark {
+    --board-surface: #262729;
+    --board-grid: #3f444b;
+    --board-paper: #1e1e1e;
+    --board-ink: #c3cee1;
+    --board-select: #469bfb;
+    --board-select-soft: #202836;
+    --board-guide: #dc3490;
+  }
+  .board-dark [data-dk^='f'] {
+    fill: var(--dk-f);
+  }
+  .board-dark [data-dk$='s'] {
+    stroke: var(--dk-s);
+  }
+  .board-dark stop[data-dk] {
+    stop-color: var(--dk-f);
+  }
 }
 .canvas {
   display: block;
@@ -272,20 +341,7 @@ button:where(:not(.ai-panel *)) svg,
   border-radius: 9px;
   box-shadow: 0 3px 10px var(--shadow);
 }
-.canvas-top {
-  position: absolute;
-  top: 14px;
-  left: 15px;
-  right: 15px;
-  display: flex;
-  justify-content: flex-end;
-  align-items: flex-start;
-  pointer-events: none;
-  gap: 8px;
-}
-/* what the tool in hand does: words, not a control, so no plate and no
-   border. A line of text on the board's margin, level with the middle of the
-   bars across from it */
+/* what the tool in hand does: words in the status bar, not a control */
 .tool-hint {
   /* one line: where the bar across from it leaves less room than the wording
      needs, it is cut short rather than wrapped under itself */
@@ -293,18 +349,15 @@ button:where(:not(.ai-panel *)) svg,
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  align-self: center;
-  padding-inline: 4px;
-  color: var(--text-muted);
-  font-size: 12px;
+  opacity: 0.85;
 }
-.navigation,
 .bottom-tools,
-.history-tools,
 .selection-tools {
   display: flex;
   align-items: center;
   gap: 3px;
+}
+.selection-tools {
   padding: 4px;
   pointer-events: auto;
 }
@@ -315,15 +368,11 @@ button:where(:not(.ai-panel *)) svg,
   align-items: center;
   gap: inherit;
 }
-.navigation .icon-button {
-  width: 34px;
-  height: 34px;
-}
 .left-rail {
   position: absolute;
-  left: 15px;
-  top: 58px;
-  bottom: 59px;
+  left: 8px;
+  top: 8px;
+  bottom: 8px;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -344,9 +393,6 @@ button:where(:not(.ai-panel *)) svg,
   height: 1px;
   width: auto;
 }
-.history-tools {
-  flex-direction: column;
-}
 .divider {
   display: block;
   background: var(--border);
@@ -354,17 +400,6 @@ button:where(:not(.ai-panel *)) svg,
   height: 21px;
   margin: 0 3px;
   flex: none;
-}
-.canvas-bottom {
-  position: absolute;
-  left: 15px;
-  right: 15px;
-  bottom: 14px;
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-end;
-  gap: 12px;
-  pointer-events: none;
 }
 .view-tools .icon-button,
 .zoom-tools .icon-button {
@@ -415,12 +450,10 @@ button:where(:not(.ai-panel *)) svg,
   gap: 4px;
 }
 .selection-tools .icon-button {
-  width: 29px;
-  height: 29px;
-}
-.selection-tools .icon-button svg {
-  width: 16px;
-  height: 16px;
+  min-width: 24px;
+  width: auto;
+  height: 22px;
+  padding: 0 2px;
 }
 .color-chip {
   width: 15px;
@@ -443,10 +476,10 @@ button:where(:not(.ai-panel *)) svg,
 .popup {
   position: absolute;
   z-index: 6;
-  top: 64px;
-  right: 16px;
+  top: 8px;
+  right: 8px;
   width: min(292px, calc(100% - 90px));
-  max-height: calc(100% - 125px);
+  max-height: calc(100% - 16px);
   overflow: auto;
   padding: 10px;
 }
@@ -462,10 +495,6 @@ button:where(:not(.ai-panel *)) svg,
   gap: 8px;
   white-space: nowrap;
 }
-.context-menu .panel-row svg {
-  width: 16px;
-  height: 16px;
-}
 .context-menu kbd {
   padding-left: 18px;
 }
@@ -474,28 +503,21 @@ button:where(:not(.ai-panel *)) svg,
   padding-top: 4px;
   border-top: 1px solid var(--border);
 }
+/* beside the rail, from its top edge */
 .popup-templates,
 .popup-shapes,
 .popup-style,
 .popup-arrange {
   right: auto;
-  left: 69px;
+  left: 56px;
 }
+/* what the status bar opens hangs over its end of the bar */
 .popup-map,
 .popup-find,
 .popup-preferences,
 .popup-help {
   top: auto;
-  bottom: 64px;
-}
-/* the grid panel opens over its button, the first of the view bar: left edges
-   in line, where the bar's other panels hang from the corner */
-.bottom-tools {
-  anchor-name: --wb-view-bar;
-}
-.popup-preferences {
-  right: auto;
-  left: anchor(--wb-view-bar left, calc(100% - 340px));
+  bottom: 8px;
 }
 /* as tall with a close button (the panels that stay open) as without one */
 .panel-heading {
@@ -508,12 +530,8 @@ button:where(:not(.ai-panel *)) svg,
   padding-left: 8px;
 }
 .panel-heading .icon-button {
-  width: 30px;
-  height: 30px;
-}
-.panel-heading svg {
-  width: 16px;
-  height: 16px;
+  width: 24px;
+  height: 22px;
 }
 .popup input[type='search'] {
   width: 100%;
@@ -537,10 +555,6 @@ button:where(:not(.ai-panel *)) svg,
   border-radius: 6px;
   padding: 7px 9px;
   overflow-wrap: anywhere;
-}
-.panel-row svg {
-  width: 17px;
-  height: 17px;
 }
 kbd {
   margin-left: auto;
@@ -590,6 +604,12 @@ kbd {
 .presenting {
   grid-template-rows: minmax(0, 1fr);
 }
+.presenting .board-status {
+  display: none;
+}
+.presenting .workspace {
+  grid-row: 1;
+}
 .presenting .board-header,
 .presenting .chrome {
   display: none;
@@ -601,7 +621,7 @@ kbd {
 }
 .drop-hint {
   position: absolute;
-  inset: 60px 68px;
+  inset: 16px 68px;
   display: grid;
   place-items: center;
   border: 2px dashed var(--accent);
@@ -615,7 +635,7 @@ kbd {
 .error-banner {
   position: absolute;
   left: 50%;
-  bottom: 68px;
+  bottom: 12px;
   transform: translateX(-50%);
   display: flex;
   align-items: center;
@@ -634,40 +654,38 @@ kbd {
   overflow-wrap: anywhere;
 }
 @media (max-height: 740px) {
-  .tools .icon-button,
-  .history-tools .icon-button {
-    height: 30px;
+  .tools .icon-button {
+    height: 28px;
+  }
+}
+/* a narrow window keeps the glyphs and drops the words */
+@media (max-width: 900px) {
+  .button-text,
+  .board-name,
+  .tool-hint {
+    display: none;
+  }
+  .icon-button.labeled {
     width: 32px;
+    padding: 0;
+    justify-content: center;
   }
 }
 @media (max-width: 640px) {
   .board-header {
-    padding: 8px;
+    padding-inline: 4px;
   }
-  .header-actions {
-    gap: 2px;
-  }
-  .header-actions .icon-button {
-    width: 29px;
-  }
-  .header-actions .primary {
-    padding-inline: 8px;
-  }
-  .tool-hint,
-  .autosave-text {
+  .autosave-text,
+  .status-item,
+  .zoom-slider {
     display: none;
-  }
-  .canvas-top,
-  .canvas-bottom {
-    justify-content: flex-end;
-  }
-  .left-rail {
-    left: 8px;
   }
 }
 @media print {
   .board-header,
+  .board-status,
   .chrome,
+  .whiteboard-ai,
   .popup,
   .context-menu,
   .exit-presentation {
@@ -682,153 +700,23 @@ kbd {
   }
 }
 
-@media (min-width: 761px) {
-  .whiteboard {
-    position: relative;
-    grid-template-rows: minmax(0, 1fr);
-  }
-  .board-header {
-    position: absolute;
-    inset: 8px 8px auto;
-    height: 48px;
-    min-height: 0;
-    border: 0;
-    padding: 0;
-    background: none;
-    pointer-events: none;
-  }
-  .header-actions,
-  .navigation,
-  .left-rail > .panel,
-  .bottom-tools {
-    border: 0;
-    border-radius: 14px;
-    background: var(--surface);
-    box-shadow:
-      0 0 0 1px var(--shadow),
-      0 2px 6px var(--shadow);
-    pointer-events: auto;
-  }
-  .header-actions {
-    height: 48px;
-    padding: 4px;
-    gap: 2px;
-  }
-  /* nothing sits above the rail, so it starts on the header row's top edge;
-     it stops above the bottom row, so the hint can sit under it on the same
-     left edge */
-  .left-rail {
-    top: 8px;
-    left: 8px;
-    bottom: 48px;
-  }
-  .left-rail > .panel {
-    padding: 4px;
-    gap: 2px;
-  }
-  .left-rail .icon-button,
-  .view-tools .icon-button,
-  .zoom-tools .icon-button {
-    border-radius: 10px;
-  }
-  .canvas-top {
-    top: 64px;
-    left: auto;
-    right: 8px;
-    align-items: center;
-  }
-  .navigation {
-    height: 48px;
-    gap: 2px;
-  }
-  /* the bottom bar hugs its 32px buttons: secondary to the row above */
-  .bottom-tools {
-    height: 40px;
-    gap: 2px;
-  }
-  .popup-map,
-  .popup-find,
-  .popup-preferences,
-  .popup-help {
-    bottom: 56px;
-  }
-  .navigation .icon-button {
-    width: 38px;
-    height: 40px;
-    border-radius: 10px;
-  }
-  .canvas-bottom {
-    left: 8px;
-    right: 8px;
-    bottom: 8px;
-  }
-  /* panels opened from the top right hang under it, 8px in like the cards */
-  .popup {
-    right: 8px;
-  }
-  /* beside the rail, from its top edge */
-  .popup-templates,
-  .popup-shapes,
-  .popup-style,
-  .popup-arrange {
-    top: 8px;
-    right: auto;
-    left: 60px;
-  }
-  .popup-preferences {
-    right: auto;
-  }
+/* The AI pane is docked beside the board on the side the suite setting
+ * names, the full height between the title row and the status bar, as Docs
+ * and Slides dock theirs: the board takes the room that is left. */
+.board-header,
+.board-status {
+  grid-column: 1 / -1;
 }
-/* Below 1100px the session pill (AI, comments, timer, present) takes a second
- * row under the header actions, and what opens from the top right starts
- * under that row. */
-@media (min-width: 761px) and (max-width: 1099px) {
-  .popup:not(
-    .popup-map,
-    .popup-find,
-    .popup-preferences,
-    .popup-help,
-    .popup-templates,
-    .popup-shapes,
-    .popup-style,
-    .popup-arrange
-  ) {
-    top: 120px;
-  }
+.workspace {
+  grid-area: 2 / 2;
 }
-/* From here the session pill shares the header row. It stops 8px short of
- * the header actions, whose width follows the locale (autosave caption, Save):
- * a fixed offset left its last buttons under them. It is fixed, not absolute,
- * so it can anchor to the header, which the workspace is not an ancestor of.
- * 1100px leaves the row room for the longer locales. */
-@media (min-width: 1100px) {
-  .header-actions {
-    anchor-name: --wb-header-actions;
-  }
-  .canvas-top {
-    position: fixed;
-    top: 8px;
-    right: calc(anchor(--wb-header-actions left, 262px) + 8px);
-    z-index: 3;
-  }
-}
-
-/* The AI pane is a card like the rest of the chrome, docked to the window
- * edge on the side the suite setting names, from under the header row to the
- * bottom margin. */
 .ai-panel.whiteboard-ai {
-  position: absolute;
-  z-index: 5;
-  top: 64px;
-  right: 8px;
-  bottom: 8px;
-  width: min(355px, calc(100% - 72px));
+  grid-area: 2 / 3;
+  width: 355px;
   border: 0;
-  border-radius: 9px;
+  border-inline-start: 1px solid var(--border);
+  border-radius: 0;
   overflow: hidden;
-  box-shadow:
-    0 0 0 1px var(--shadow),
-    0 2px 6px var(--shadow);
 }
 
 .ai-panel.whiteboard-ai[hidden] {
@@ -836,40 +724,9 @@ kbd {
 }
 
 .ai-panel.whiteboard-ai[data-side='left'] {
-  left: 8px;
-  right: auto;
-}
-/* on the left nothing sits above it: it starts on the header row's top edge */
-@media (min-width: 761px) {
-  .ai-panel.whiteboard-ai[data-side='left'] {
-    top: 8px;
-  }
-}
-
-/* The chrome on the pane's side steps in beside it instead of lying under
- * it: on the left the tool rail stays next to the board; on the right the
- * bottom bar and the panels opened from the right do. 363px = the pane's
- * 355px + the 8px gap every card keeps. */
-@media (min-width: 761px) {
-  .workspace:has(.whiteboard-ai[data-side='left']:not([hidden])) .left-rail {
-    left: 371px;
-  }
-  .workspace:has(.whiteboard-ai[data-side='left']:not([hidden])) .canvas-bottom {
-    left: 371px;
-  }
-  /* past the pane these would reach under the header row: they start below it */
-  .workspace:has(.whiteboard-ai[data-side='left']:not([hidden]))
-    :is(.popup-templates, .popup-shapes, .popup-style, .popup-arrange) {
-    top: 64px;
-    left: 423px;
-  }
-  .workspace:has(.whiteboard-ai[data-side='right']:not([hidden])) .canvas-bottom {
-    right: 371px;
-  }
-  .workspace:has(.whiteboard-ai[data-side='right']:not([hidden]))
-    .popup:not(.popup-templates, .popup-shapes, .popup-style, .popup-arrange, .popup-preferences) {
-    right: 371px;
-  }
+  grid-column: 1;
+  border-inline-start: 0;
+  border-inline-end: 1px solid var(--border);
 }
 
 .whiteboard-ai .ai-header-btn > svg {
@@ -934,10 +791,6 @@ kbd {
 .whiteboard-ai-insert:hover:not(:disabled) {
   background: var(--accent-soft);
 }
-.whiteboard-ai-insert svg {
-  width: 16px;
-  height: 16px;
-}
 
 /* The scope menu: one of the composer footer's 36px pills, a twin of the model pill
    beside it. The native control keeps doing the work; its own arrow is switched off
@@ -998,36 +851,22 @@ kbd {
   pointer-events: none;
 }
 
-/* on the right it starts under the session pill's second row */
-@media (min-width: 761px) and (max-width: 1099px) {
-  .ai-panel.whiteboard-ai[data-side='right'] {
-    top: 120px;
-  }
-}
-/* A short window has no room for the hint under the rail: the rail runs to
- * the bottom margin again and the hint sits beside it. */
-@media (min-width: 761px) and (max-height: 640px) {
-  .left-rail {
-    bottom: 8px;
-  }
-  .canvas-bottom {
-    left: 60px;
-  }
-  .workspace:has(.whiteboard-ai[data-side='left']:not([hidden])) .canvas-bottom {
-    left: 423px;
-  }
-}
-
-/* stacked header: the pane lies over the board between the two rows, beside
-   the rail when it is on the left */
+/* a narrow window has no room beside the pane: it lies over the board, clear of the rail */
 @media (max-width: 760px) {
   .ai-panel.whiteboard-ai {
-    top: 63px;
-    right: 8px;
-    bottom: 62px;
+    position: absolute;
+    /* measured from the whole window, not from the column it is docked in */
+    grid-area: 1 / 1 / -1 / -1;
+    z-index: 5;
+    inset-block: 38px 28px;
+    right: 0;
+    width: min(355px, calc(100% - 52px));
+    box-shadow: var(--shadow-menu);
   }
   .ai-panel.whiteboard-ai[data-side='left'] {
-    left: 61px;
+    grid-area: 1 / 1 / -1 / -1;
+    right: auto;
+    left: 52px;
   }
 }
 .endpoint-handle {
@@ -1090,6 +929,10 @@ kbd {
 .link-field[aria-invalid='true'] {
   border-color: var(--danger);
 }
+/* Apply / Open link / Remove stay on one row: the menu rows' 12px inline
+   padding is too wide for three buttons in the 250px card, so these take 8px
+   and share the row (a translation too long for one row wraps rather than
+   clipping a label) */
 .link-actions {
   display: flex;
   flex-wrap: wrap;
@@ -1099,6 +942,7 @@ kbd {
 .link-actions .panel-row {
   flex: 1 1 auto;
   width: auto;
+  padding-inline: 8px;
   justify-content: center;
   white-space: nowrap;
 }
@@ -1125,6 +969,7 @@ kbd {
 }
 .arrange-grid .icon-button {
   width: 100%;
+  height: 22px;
 }
 .panel-row:disabled {
   opacity: 0.45;
@@ -1159,12 +1004,8 @@ kbd {
   gap: 3px;
 }
 .style-buttons .icon-button {
-  width: 30px;
-  height: 30px;
-}
-.style-buttons .icon-button svg {
-  width: 16px;
-  height: 16px;
+  width: 24px;
+  height: 22px;
 }
 .color-chip[aria-pressed='true'] {
   outline: 2px solid var(--accent);
@@ -1194,34 +1035,37 @@ kbd {
   font-size: 11px;
   font-weight: 600;
 }
+/* the shape gallery as Docs' (and Slides'): 30px solid silhouettes on 42px
+   plates 2px apart, in the silhouette grey a step lighter than the text ink */
 .shape-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(40px, 1fr));
+  grid-template-columns: repeat(auto-fill, 42px);
   gap: 2px;
 }
 .shape-grid .icon-button {
-  width: 100%;
-  height: 40px;
+  width: 42px;
+  height: 42px;
+  color: var(--text-secondary);
 }
-.shape-grid .icon-button svg {
-  width: 26px;
-  height: 26px;
+.shape-grid .icon-button .wb-shape {
+  width: 30px;
+  height: 30px;
 }
 
-/* ================= Pages-flavoured chrome =================
- * The toolbar look Docs and Sheets share, on the whiteboard's floating
- * palettes: grey glyphs drawn with one line weight, translucent hover and
- * pressed plates with 5px corners, an accent fill for whatever is toggled on,
- * quiet rules and field borders. The palettes keep their layout (this is not
- * a ribbon band), and nothing here reaches the board: --board-* and whatever
- * is drawn on the canvas stay as they are. Every colour is a shared
- * --toolbar-* token or the app accent. */
+/* ================= The suite's chrome (packages/ui/RIBBON-SPEC.md) =================
+ * The whiteboard has no ribbon: its floating palettes keep their layout, but
+ * every glyph, plate and toggle on them follows the rules Docs set for its
+ * ribbon, so a control here looks and behaves as the same control there:
+ * Fluent glyphs and Word-style line drawings in near-black ink, 5px hover and
+ * pressed plates, a toggled-on control on the grey pressed plate with its
+ * glyph keeping its own colours. Nothing here reaches the board: --board-*
+ * and whatever is drawn on the canvas stay as they are. */
 
-/* glyphs in toolbar grey, captions and hints a step lighter; row and field
-   text stays --text */
+/* glyphs in the ribbon's near-black ink (not the old toolbar grey); captions
+   and hints a step lighter; row and field text stays --text */
 .icon-button,
-.panel-row svg {
-  color: var(--toolbar-ink);
+.panel-row {
+  color: var(--text);
 }
 .autosave-text,
 .zoom-label,
@@ -1231,14 +1075,9 @@ kbd {
   color: var(--toolbar-label);
 }
 
-/* the Genspark mark is a solid brand badge, not a line glyph: in glyph grey
-   it reads as disabled, so it keeps full text ink (as in Docs) */
-.icon-button[aria-label='Genspark AI'] {
-  color: var(--text);
-}
-
-/* plates: 5px corners; the palettes that hold them step down to 9px (plate
-   radius + their 4px padding) so a plate in a corner stays concentric */
+/* plates: 5px corners (PLATE_RADIUS); the palettes that hold them step up to
+   9px (plate radius + their 4px padding) so a plate in a corner stays
+   concentric */
 .whiteboard .icon-button,
 .panel-row,
 .zoom-label,
@@ -1246,10 +1085,7 @@ kbd {
 .primary {
   border-radius: 5px;
 }
-.header-actions,
-.navigation,
-.left-rail > .panel,
-.bottom-tools {
+.left-rail > .panel {
   border-radius: 9px;
 }
 .icon-button:hover:not(:disabled),
@@ -1270,57 +1106,74 @@ kbd {
   box-shadow: inset 0 0 0 99px var(--toolbar-hover);
 }
 
-/* toggled on (the tool in hand, snap, bold, an alignment, a connector
-   route, a button whose panel is open): accent fill, glyph in --on-accent */
+/* toggled on (the tool in hand, an alignment, a connector route, a button
+   whose panel is open): Docs' toggle - the grey pressed plate, the glyph
+   keeping its own ink and colours, never an accent fill */
 .icon-button[aria-pressed='true'],
 .icon-button[aria-pressed='true']:hover:not(:disabled) {
-  background: var(--accent);
-  color: var(--on-accent);
-}
-/* the AI entry shows its open pane with the pressed plate, as in Docs */
-.icon-button[aria-label='Genspark AI'][aria-pressed='true'],
-.icon-button[aria-label='Genspark AI'][aria-pressed='true']:hover:not(:disabled) {
   background: var(--toolbar-pressed);
   color: var(--text);
 }
 
-/* glyph sizes by control kind, as in Docs: 18px for the icon buttons of the
-   palettes, 16px for the small rows (selection bar, style buttons, menu and
-   list rows, a panel's close) */
-.icon-button svg,
-.primary svg {
-  width: 18px;
-  height: 18px;
+/* ---- glyphs ----
+ * Fluent glyphs (.fl-icon) are filled outlines sized inline by FluentIcon:
+ * FL_SMALL (20px artboard, ~15px ink) on the palettes, FL_STACK (16px) on the
+ * small rows. Hand-drawn glyphs (.wd-icon, @genoffice/ui/word-glyph) sit in a
+ * .wb-glyph slot and are sized here exactly as Docs sizes them: in a 20px slot
+ * a 16-unit drawing at 18px (GLYPH_ROW, the optical size of the Fluent glyph
+ * beside it) and a 32-unit one at 20px; in a 16px slot both at 16px. The line
+ * stays one screen pixel whatever the scale. */
+.fl-icon,
+.wd-icon,
+.wb-docs-icon {
+  display: block;
+  flex: none;
 }
-.panel-heading .icon-button svg,
-.panel-row svg {
+.fl-icon {
+  fill: currentColor;
+  stroke: none;
+}
+.wd-icon {
+  overflow: visible;
+}
+.wb-glyph {
+  display: grid;
+  flex: none;
+  place-items: center;
+}
+.wb-glyph[data-slot='20'] {
+  width: 20px;
+  height: 20px;
+}
+.wb-glyph[data-slot='16'] {
   width: 16px;
   height: 16px;
 }
+.wb-glyph[data-slot='20'] > .wd-icon[data-fl-size='16'] {
+  width: 18px !important;
+  height: 18px !important;
+  stroke-width: 0.89 !important;
+}
+.wb-glyph[data-slot='20'] > .wd-icon[data-fl-size='32'] {
+  width: 20px !important;
+  height: 20px !important;
+  stroke-width: 1.6 !important;
+}
+.wb-glyph[data-slot='16'] > .wd-icon[data-fl-size='32'] {
+  width: 16px !important;
+  height: 16px !important;
+  stroke-width: 2 !important;
+}
 
-/* one line weight whatever the glyph's canvas or rendered size: the stroke
-   is pinned in screen pixels. 1.15px on toolbar glyphs, 1.17px on the small
-   icons outside the toolbars (menu and list rows, a panel's close). */
-.icon-button svg,
-.primary svg {
-  stroke-width: 1.15px;
+/* the Save button's glyph takes the button's own ink */
+.primary .fl-icon {
+  color: inherit;
 }
-.panel-heading .icon-button svg,
-.panel-row svg,
-.whiteboard-ai-insert svg {
-  stroke-width: 1.17px;
-}
-/* the AI pane's header icons at the 15px every other app draws them, which
-   is where their 16-unit canvas lands on that same 1.17px */
+
+/* the AI pane's header icons at the 15px every other app draws them */
 .whiteboard-ai .ai-header-btn > svg {
   width: 15px;
   height: 15px;
-}
-.icon-button svg path,
-.primary svg path,
-.panel-row svg path,
-.whiteboard-ai-insert svg path {
-  vector-effect: non-scaling-stroke;
 }
 
 /* rules: group separators in the divider grey, edges in the hairline grey */
@@ -1378,9 +1231,444 @@ kbd {
   font-weight: 600;
 }
 
-/* The hint is written straight onto the board, which stays light in every
-   theme: it takes the board's ink, softened, not a chrome grey (in the dark
-   theme that grey is light, and all but vanished on the light board). */
-.tool-hint {
-  color: color-mix(in srgb, var(--board-ink) 62%, transparent);
+/* ================= controls as Docs draws them =================
+ * Checkboxes, selects, menus, panels, cards and the zoom readout take the
+ * numbers Docs uses for the same controls. Selects stay
+ * native (keyboard, screen readers, form semantics and the e2e `selectOption`
+ * keep working) and are drawn as Docs' dropdown; their list is Chromium's
+ * customizable select (`appearance: base-select`). */
+
+/* Panels, the right-click menu and the floating cards share Docs'
+   dropdown panel frame: 6px corners, a 1px --border-strong hairline and the
+   menu shadow. Plates inside stay concentric (5px + their 4px padding is
+   near enough at 6px, Docs' menus do the same). */
+.panel,
+.left-rail > .panel {
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  box-shadow: var(--shadow-menu);
+}
+
+/* Menu and panel rows as Docs' menus: 13px text in --text on a 4px
+   plate, --hover under the pointer, shortcuts 12px in --text-dim */
+.panel-row {
+  min-height: 28px;
+  padding: 6px 12px;
+  gap: 8px;
+  border-radius: 4px;
+  font-size: 13px;
+  color: var(--text);
+}
+.context-menu .panel-row {
+  min-height: 28px;
+}
+.panel-row:hover:not(:disabled) {
+  background: var(--hover);
+}
+/* after the hover rule, which would otherwise outweigh the pressed plate */
+.panel-row:active:not(:disabled) {
+  background: var(--toolbar-pressed);
+}
+.panel-row:disabled {
+  opacity: 0.4;
+}
+kbd,
+.context-menu kbd {
+  color: var(--text-dim);
+  font-size: 12px;
+  font-family: inherit;
+}
+.setting-row,
+.style-row,
+.popup p {
+  font-size: 13px;
+}
+.setting-row {
+  padding-inline: 12px;
+}
+.panel-heading {
+  font-size: 13px;
+}
+
+/* The zoom readout as Docs' status bar: 12px in --text-secondary on
+   a 22px plate with 4px corners; the - / + glyphs are Docs' 12px ones */
+.zoom-label {
+  min-width: 38px;
+  height: 22px;
+  padding: 0 2px;
+  border-radius: 4px;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+.zoom-tools .icon-button:has(.fl-icon[data-fl-size='12']) {
+  color: var(--text-secondary);
+}
+
+/* Docs' 14px checkbox - a 3px-rounded box with the field hairline,
+   filled with the accent and ticked when on; the row takes no pressed plate */
+.wb-check {
+  appearance: none;
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 14px;
+  height: 14px;
+  margin: 0;
+  border: 1px solid var(--toolbar-field-border);
+  border-radius: 3px;
+  background: var(--surface);
+  cursor: pointer;
+}
+.wb-check:checked {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+.wb-check:checked::after {
+  content: '';
+  width: 14px;
+  height: 14px;
+  background: var(--surface);
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 14' fill='none' stroke='black' stroke-width='1.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath stroke-width='1.6' d='M3.2 7.2 5.8 9.6 10.8 4.4'/%3E%3C/svg%3E")
+    center / 14px 14px no-repeat;
+}
+.wb-check:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+/* Selects as Docs' dropdown - a 26px field, 3px corners, the
+   --border-strong hairline, 12px text and Docs' 11px caret; the list is
+   Docs' popover: 4px corners, 4px padding, menu shadow, 12px rows with
+   --hover under the pointer and --accent-soft on the current one */
+.wb-select {
+  position: relative;
+  display: inline-flex;
+  min-width: 0;
+}
+.wb-select::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  right: 6px;
+  width: 11px;
+  height: 11px;
+  margin-top: -5.5px;
+  background: var(--text-dim);
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='black' stroke-width='1.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath stroke-width='1.5' d='M3 4.5 6 7.5l3-3'/%3E%3C/svg%3E")
+    center / 11px 11px no-repeat;
+  pointer-events: none;
+}
+.wb-select select,
+.wb-select select::picker(select) {
+  appearance: base-select;
+}
+.wb-select select {
+  box-sizing: border-box;
+  height: 26px;
+  min-width: 64px;
+  padding: 0 22px 0 6px;
+  border: 1px solid var(--border-strong);
+  border-radius: 3px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 12px;
+  line-height: 24px;
+  align-items: center;
+  cursor: pointer;
+}
+.wb-select select:focus-visible {
+  border-color: var(--accent);
+  outline: none;
+}
+.wb-select select::picker-icon {
+  display: none;
+}
+.wb-select select::picker(select) {
+  padding: 4px;
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
+  background: var(--surface);
+  box-shadow: var(--shadow-menu);
+}
+.wb-select option {
+  padding: 5px 6px;
+  border-radius: 3px;
+  color: var(--text);
+  font-size: 12px;
+}
+.wb-select option::checkmark {
+  display: none;
+}
+.wb-select option:hover,
+.wb-select option:focus-visible {
+  background: var(--hover);
+  outline: none;
+}
+.wb-select option:checked {
+  background: var(--accent-soft);
+}
+
+/* the four option sets that were character art (line style, arrowheads,
+   arrowhead style, line jumps) are drawn as 48 x 12 pictures in the glyph ink;
+   the option text stays as the accessible name, hidden from view */
+.wb-pic::before {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 7px;
+  width: 48px;
+  height: 12px;
+  margin-top: -6px;
+  background: var(--text);
+  mask: var(--wb-pic) center / 48px 12px no-repeat;
+  pointer-events: none;
+}
+.wb-pic select {
+  min-width: 82px;
+}
+.wb-pic option::before {
+  content: '';
+  flex: none;
+  width: 48px;
+  height: 12px;
+  background: var(--text);
+  mask: var(--wb-pic) center / 48px 12px no-repeat;
+}
+.wb-pic-dash[data-value='solid'],
+.wb-pic-dash option[value='solid'] {
+  --wb-pic: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 12' fill='none' stroke='black' stroke-width='1.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 6h40'/%3E%3C/svg%3E");
+}
+.wb-pic-dash[data-value='dash'],
+.wb-pic-dash option[value='dash'] {
+  --wb-pic: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 12' fill='none' stroke='black' stroke-width='1.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath stroke-dasharray='6 4' stroke-linecap='butt' d='M4 6h40'/%3E%3C/svg%3E");
+}
+.wb-pic-dash[data-value='dot'],
+.wb-pic-dash option[value='dot'] {
+  --wb-pic: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 12' fill='none' stroke='black' stroke-width='1.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath stroke-dasharray='0 3.5' d='M4 6h40'/%3E%3C/svg%3E");
+}
+.wb-pic-dash[data-value='dashDot'],
+.wb-pic-dash option[value='dashDot'] {
+  --wb-pic: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 12' fill='none' stroke='black' stroke-width='1.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath stroke-dasharray='6 3 0 3' stroke-linecap='butt' d='M4 6h40'/%3E%3C/svg%3E");
+}
+.wb-pic-dash:is(
+    [data-value='solid'],
+    [data-value='dash'],
+    [data-value='dot'],
+    [data-value='dashDot']
+  )
+  select {
+  color: transparent;
+}
+.wb-pic-dash option:is([value='solid'], [value='dash'], [value='dot'], [value='dashDot']) {
+  font-size: 0;
+  min-height: 22px;
+}
+.wb-pic-dash:not(
+    :is([data-value='solid'], [data-value='dash'], [data-value='dot'], [data-value='dashDot'])
+  )::before,
+.wb-pic-dash
+  option:not(:is([value='solid'], [value='dash'], [value='dot'], [value='dashDot']))::before {
+  display: none;
+}
+.wb-pic-ends[data-value='none'],
+.wb-pic-ends option[value='none'] {
+  --wb-pic: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 12' fill='none' stroke='black' stroke-width='1.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 6h40'/%3E%3C/svg%3E");
+}
+.wb-pic-ends[data-value='end'],
+.wb-pic-ends option[value='end'] {
+  --wb-pic: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 12' fill='none' stroke='black' stroke-width='1.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 6h39M39 2.5 43 6l-4 3.5'/%3E%3C/svg%3E");
+}
+.wb-pic-ends[data-value='both'],
+.wb-pic-ends option[value='both'] {
+  --wb-pic: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 12' fill='none' stroke='black' stroke-width='1.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 6h38M9 2.5 5 6l4 3.5M39 2.5 43 6l-4 3.5'/%3E%3C/svg%3E");
+}
+.wb-pic-ends:is([data-value='none'], [data-value='end'], [data-value='both']) select {
+  color: transparent;
+}
+.wb-pic-ends option:is([value='none'], [value='end'], [value='both']) {
+  font-size: 0;
+  min-height: 22px;
+}
+.wb-pic-ends:not(:is([data-value='none'], [data-value='end'], [data-value='both']))::before,
+.wb-pic-ends option:not(:is([value='none'], [value='end'], [value='both']))::before {
+  display: none;
+}
+.wb-pic-head[data-value='open'],
+.wb-pic-head option[value='open'] {
+  --wb-pic: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 12' fill='none' stroke='black' stroke-width='1.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 6h39M39 2.5 43 6l-4 3.5'/%3E%3C/svg%3E");
+}
+.wb-pic-head[data-value='triangle'],
+.wb-pic-head option[value='triangle'] {
+  --wb-pic: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 12' fill='none' stroke='black' stroke-width='1.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 6h34'/%3E%3Cpath fill='black' d='M37.5 2.5 44 6l-6.5 3.5z'/%3E%3C/svg%3E");
+}
+.wb-pic-head[data-value='oval'],
+.wb-pic-head option[value='oval'] {
+  --wb-pic: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 12' fill='none' stroke='black' stroke-width='1.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 6h35'/%3E%3Ccircle fill='black' cx='41' cy='6' r='3'/%3E%3C/svg%3E");
+}
+.wb-pic-head[data-value='diamond'],
+.wb-pic-head option[value='diamond'] {
+  --wb-pic: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 12' fill='none' stroke='black' stroke-width='1.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 6h33'/%3E%3Cpath fill='black' d='M40.5 2.5 44 6l-3.5 3.5L37 6z'/%3E%3C/svg%3E");
+}
+.wb-pic-head:is(
+    [data-value='open'],
+    [data-value='triangle'],
+    [data-value='oval'],
+    [data-value='diamond']
+  )
+  select {
+  color: transparent;
+}
+.wb-pic-head option:is([value='open'], [value='triangle'], [value='oval'], [value='diamond']) {
+  font-size: 0;
+  min-height: 22px;
+}
+.wb-pic-head:not(
+    :is([data-value='open'], [data-value='triangle'], [data-value='oval'], [data-value='diamond'])
+  )::before,
+.wb-pic-head
+  option:not(:is([value='open'], [value='triangle'], [value='oval'], [value='diamond']))::before {
+  display: none;
+}
+.wb-pic-jump[data-value='arc'],
+.wb-pic-jump option[value='arc'] {
+  --wb-pic: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 12' fill='none' stroke='black' stroke-width='1.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath stroke-width='1' d='M24 1v4M24 10.5v1'/%3E%3Cpath d='M4 9h15a5 5 0 0 1 10 0h15'/%3E%3C/svg%3E");
+}
+.wb-pic-jump[data-value='gap'],
+.wb-pic-jump option[value='gap'] {
+  --wb-pic: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 12' fill='none' stroke='black' stroke-width='1.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath stroke-width='1' d='M24 1v10.5'/%3E%3Cpath d='M4 6h16M28 6h16'/%3E%3C/svg%3E");
+}
+.wb-pic-jump[data-value='square'],
+.wb-pic-jump option[value='square'] {
+  --wb-pic: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 12' fill='none' stroke='black' stroke-width='1.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath stroke-width='1' d='M24 1v1.5M24 9v2.5'/%3E%3Cpath d='M4 9h15V4.5h10V9h15'/%3E%3C/svg%3E");
+}
+.wb-pic-jump[data-value='sharp'],
+.wb-pic-jump option[value='sharp'] {
+  --wb-pic: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 12' fill='none' stroke='black' stroke-width='1.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath stroke-width='1' d='M24 1v2M24 9v2.5'/%3E%3Cpath d='M4 9h15l5-5.5 5 5.5h15'/%3E%3C/svg%3E");
+}
+.wb-pic-jump:is([data-value='arc'], [data-value='gap'], [data-value='square'], [data-value='sharp'])
+  select {
+  color: transparent;
+}
+.wb-pic-jump option:is([value='arc'], [value='gap'], [value='square'], [value='sharp']) {
+  font-size: 0;
+  min-height: 22px;
+}
+.wb-pic-jump:not(
+    :is([data-value='arc'], [data-value='gap'], [data-value='square'], [data-value='sharp'])
+  )::before,
+.wb-pic-jump
+  option:not(:is([value='arc'], [value='gap'], [value='square'], [value='sharp']))::before {
+  display: none;
+}
+
+/* ================= status bar and tool options =================
+ * The status bar, as Docs and Slides draw theirs: what is on the board and
+ * what the tool in hand does on the left; the grid, finding, the minimap and
+ * the zoom on the right. */
+.board-status {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  height: 28px;
+  padding: 0 10px;
+  border-top: 1px solid var(--border);
+  background: var(--ribbon-frame-bg);
+  color: var(--text-dim);
+  font-size: 12px;
+}
+.status-left {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  white-space: nowrap;
+}
+.status-item {
+  flex: none;
+  margin-inline-end: 14px;
+}
+.bottom-tools {
+  flex: none;
+  gap: 2px;
+}
+.board-status .icon-button {
+  width: 26px;
+  height: 22px;
+  border-radius: 4px;
+}
+.board-status .divider {
+  height: 14px;
+}
+.zoom-slider {
+  appearance: none;
+  width: 110px;
+  height: 3px;
+  margin: 0 2px;
+  padding: 0;
+  border: 0;
+  border-radius: 2px;
+  background: linear-gradient(
+    to right,
+    var(--text-secondary) var(--zoom-pct, 0%),
+    var(--border-strong) var(--zoom-pct, 0%)
+  );
+}
+.zoom-slider:dir(rtl) {
+  background: linear-gradient(
+    to left,
+    var(--text-secondary) var(--zoom-pct, 0%),
+    var(--border-strong) var(--zoom-pct, 0%)
+  );
+}
+.zoom-slider::-webkit-slider-thumb {
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--surface);
+  box-shadow:
+    0 0 0 1px var(--border-strong),
+    0 1px 3px var(--shadow);
+}
+
+/* the AI pane's button is the one filled control of the title row: on, it
+   takes the accent tint, as the Genspark card of the Docs and Slides ribbon */
+.genspark-toggle[aria-pressed='true'],
+.genspark-toggle[aria-pressed='true']:hover:not(:disabled) {
+  background: var(--accent-soft);
+  color: var(--accent-dark);
+}
+
+/* What the pen and the sticky note put down next: beside the tool in hand,
+   which a panel opened from the rail would cover (it is not drawn then). */
+.tools .icon-button[aria-pressed='true']:not([data-opens]) {
+  anchor-name: --wb-tool-in-hand;
+}
+.tool-options {
+  position: absolute;
+  left: calc(100% + 8px);
+  top: anchor(--wb-tool-in-hand top, 8px);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 9px 10px;
+  pointer-events: auto;
+}
+.option-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.tool-options .color-chip {
+  width: 17px;
+  height: 17px;
+}
+.pen-width {
+  width: 34px;
+  height: 24px;
+}
+.whiteboard .pen-width svg {
+  width: 30px;
+  height: 14px;
 }

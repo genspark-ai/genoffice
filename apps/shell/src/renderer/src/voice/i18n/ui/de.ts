@@ -44,6 +44,16 @@ export const de = {
   nothingDone: 'Es wurde nichts geändert. Versuchen Sie es mit einer anderen Formulierung.',
   unfinished:
     'Der Vorgang wurde vorzeitig beendet. Prüfen Sie, wie weit er gekommen ist, und sagen Sie dann, was noch fehlt.',
+  confirmPress: '„{label}“ in {app} drücken?',
+  confirmKeys: '{label} in {app} drücken?',
+  confirmEnter: 'Eingabetaste in {app} drücken? Das kann senden oder absenden.',
+  confirmPassword: 'In das Passwortfeld von {app} schreiben?',
+  confirmPasswordEnter:
+    'In das Passwortfeld von {app} schreiben und die Eingabetaste drücken? Das kann anmelden.',
+  confirmDrop: 'In {app} auf „{label}“ ablegen?',
+  confirmDrag: '„{label}“ in {app} ziehen?',
+  confirmYes: 'Ausführen',
+  confirmNo: 'Abbrechen',
   title: 'Modelle für die Sprachsteuerung',
   asr: 'Spracherkennung',
   tts: 'Gesprochene Antworten',

@@ -201,7 +201,6 @@ export const ar = {
   aiCmdImages: 'تم تحديث {count} صورة',
   aiCmdToc: 'تم إدراج جدول محتويات ({count} إدخالًا)',
   aiCmdSkipped: ' (تم تخطي {count} كتلة محمية)',
-  aiStarterMindMap: 'إنشاء خريطة ذهنية لهذا المستند',
   aiMindMapBtn: 'خريطة ذهنية بالذكاء الاصطناعي',
   aiMindMapPrompt:
     'أنشئ خريطة ذهنية لهذا المستند، ونظّم المواضيع الرئيسية والمفاهيم الأساسية وفق بنية أقسامه',

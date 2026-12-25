@@ -366,3 +366,14 @@ export function formatClock(ms: number): string {
   const sec = Math.max(0, Math.floor(ms / 1000))
   return `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`
 }
+
+/**
+ * What a click on the slide does. With "On Mouse Click" off it still plays the slide's click
+ * animations, a last one playing included, but never turns the page.
+ */
+export function showClickAction(
+  advanceOnClick: boolean | undefined,
+  ended: boolean,
+): 'next' | 'steps' {
+  return advanceOnClick === false && !ended ? 'steps' : 'next'
+}

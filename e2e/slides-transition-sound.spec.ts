@@ -11,7 +11,7 @@ import { join, resolve } from 'node:path'
 import { createRequire } from 'node:module'
 import JSZip from 'jszip'
 import type { SlidesApi } from '../apps/slides/src/shared/ipc'
-import { holdEvaluations } from './helpers'
+import { holdEvaluations, revealInGroup } from './helpers'
 
 declare global {
   interface Window {
@@ -127,10 +127,14 @@ const clickMenu = (app: ElectronApplication, top: string, label: string): Promis
 
 /** a ribbon control that a narrow window may have folded into its group's one button */
 async function ribbonControl(page: Page, group: string, label: RegExp) {
-  const control = page.locator('.ribbon-body button').filter({ hasText: label }).first()
-  const folded = page.locator(`.ribbon-body [data-rbgroup="${group}"] button.rb-big`).first()
-  await expect(control.or(folded).first()).toBeVisible({ timeout: 15_000 })
-  if (!(await control.isVisible())) await folded.click({ timeout: 15_000 })
+  const control = page
+    .locator('.ribbon-body button:not(.rb-group-fold)')
+    .filter({ hasText: label })
+    .first()
+  const folded = page
+    .locator(`.ribbon-body [data-ribbon-group="${group}"] button.rb-group-fold`)
+    .first()
+  await revealInGroup(control.first(), folded.first())
   return control
 }
 
@@ -207,9 +211,10 @@ test('a transition sound is kept in the deck through a change of transition, and
       .poll(() => page.evaluate(async () => (await window.slidesApi.getTransitionInfo(0)).sound))
       .toEqual({ kind: 'file', name: 'applause.wav', loop: true })
     await sound.click(pick)
-    await expect(page.locator('.gs-dd-pop .gs-dd-item').last()).toHaveText(
-      '✓ Loop Until Next Sound',
-    )
+    // the tick is a drawn check beside the name, not a character in it
+    const loop = page.locator('.gs-dd-pop .gs-dd-item').last()
+    await expect(loop).toHaveText('Loop Until Next Sound')
+    await expect(loop.locator('.rb-menu-check')).toHaveCount(1)
     await page.screenshot({ path: 'e2e/artifacts/screenshots/slides-transition-sound-loop.png' })
     await page.keyboard.press('Escape')
 

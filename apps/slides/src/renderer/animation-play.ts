@@ -179,6 +179,61 @@ export function buildSteps(items: AnimationItem[]): AnimStep[] {
   return groupSteps(items.filter((it) => it.triggerId == null))
 }
 
+/** Where the slide's own sequence stands: steps done, when the running one began, and when each done one did. */
+export interface StepCursor {
+  played: number
+  startedAt: number | null
+  starts: Array<number | undefined>
+}
+
+/** The running step over: the next is up, and this one is on record as begun when it did. */
+export function stepDone<S extends StepCursor>(s: S): S {
+  if (s.startedAt == null) return s
+  const starts = s.starts.slice()
+  starts[s.played] = s.startedAt
+  return { ...s, played: s.played + 1, startedAt: null, starts }
+}
+
+/** A step that played to its end: only the run it was timed for ends, not one a press has started since. */
+export function stepEnded<S extends StepCursor>(
+  s: S,
+  run: Pick<StepCursor, 'played' | 'startedAt'>,
+): S {
+  return s.played === run.played && s.startedAt === run.startedAt ? stepDone(s) : s
+}
+
+/** Trigger steps that played to their end, each only if its sequence still stands on that run. */
+export function triggerStepsEnded(
+  cursors: Record<string, TriggerCursor>,
+  ended: Array<[string, TriggerCursor]>,
+): Record<string, TriggerCursor> {
+  const out = { ...cursors }
+  for (const [id, run] of ended) {
+    const cur = cursors[id]
+    if (cur?.played === run.played && cur.startedAt === run.startedAt) {
+      out[id] = { played: run.played + 1, startedAt: null }
+    }
+  }
+  return out
+}
+
+/**
+ * One advance of the show, as PowerPoint takes it: the step playing jumps to its end and the
+ * next one starts on the same press. Null when no step is left to start: the show moves on,
+ * unless `stay` keeps it on a slide whose last step was cut short.
+ */
+export function advanceSteps<S extends StepCursor>(
+  s: S,
+  stepCount: number,
+  now: number,
+  stay = false,
+): S | null {
+  const cut = s.startedAt != null
+  const done = stepDone(s)
+  if (done.played < stepCount) return { ...done, startedAt: now }
+  return cut && stay ? done : null
+}
+
 /** Steps of each trigger object's own sequence, by that object's id. */
 export function buildTriggerSteps(items: AnimationItem[]): Map<string, AnimStep[]> {
   const byTrigger = new Map<string, AnimationItem[]>()
@@ -196,8 +251,8 @@ export interface TriggerCursor {
 }
 
 /**
- * A click on a trigger object: finishes the step it is playing, else plays its
- * next one; past the last step the sequence starts over, as PowerPoint replays it.
+ * A click on a trigger object plays its sequence's next step, the one playing
+ * jumping to its end; past the last step the sequence starts over, as PowerPoint replays it.
  */
 export function fireTrigger(
   steps: AnimStep[],
@@ -205,7 +260,10 @@ export function fireTrigger(
   now: number,
 ): TriggerCursor {
   if (!cur) return { played: 0, startedAt: now }
-  if (cur.startedAt != null) return { played: cur.played + 1, startedAt: null }
+  if (cur.startedAt != null) {
+    const played = cur.played + 1
+    return { played, startedAt: played < steps.length ? now : null }
+  }
   return { played: cur.played < steps.length ? cur.played : 0, startedAt: now }
 }
 
@@ -243,7 +301,7 @@ export function triggerSoundsAt(
   }
   for (const [id, was] of Object.entries(before)) {
     const cur = cursors[id]
-    if (was.startedAt != null && cur?.startedAt == null && cur?.played === was.played + 1) {
+    if (was.startedAt != null && cur?.played === was.played + 1) {
       reached(id, was, Infinity)
     }
   }

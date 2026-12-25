@@ -62,6 +62,23 @@ describe('session temporary resources', () => {
 
     expect(existsSync(join(arbitrary, 'keep.txt'))).toBe(true)
   })
+
+  it('removes the copy of a protected workbook, which lies among the snapshots', async () => {
+    const root = await tempRoot()
+    const processDir = join(root, 'genoffice-sheets-sessions', `4711-${randomUUID()}`)
+    const copy = join(processDir, randomUUID())
+    const snapshot = join(processDir, `${randomUUID()}.xlsx`)
+    await mkdir(copy, { recursive: true })
+    await writeFile(join(copy, 'salaries.xlsx'), 'converted')
+    await writeFile(snapshot, 'snapshot of another workbook')
+
+    await cleanupImportTempDirectory(root, processDir)
+    expect(existsSync(join(copy, 'salaries.xlsx'))).toBe(true)
+
+    await cleanupImportTempDirectory(root, copy)
+    expect(existsSync(copy)).toBe(false)
+    expect(existsSync(snapshot)).toBe(true)
+  })
 })
 
 describe('pasted-image TTL cleanup', () => {

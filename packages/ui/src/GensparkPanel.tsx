@@ -111,43 +111,47 @@ export function GensparkMark({ size = 30 }: { size?: number }) {
   )
 }
 
+/** The design-supplied collapse glyph (24 grid, 1.5 line). The view box trims 2 units of
+ *  its empty margin, so at 15px it draws 13px wide on a 1.13px line, level with the
+ *  New chat glyph beside it. */
 export function IconSidebarCollapse({ size = 20 }: { size?: number }) {
   return (
     <svg
       width={size}
       height={size}
-      viewBox="0 0 16 16"
+      viewBox="2 2 20 20"
       fill="none"
       stroke="currentColor"
-      strokeWidth="1.248"
+      strokeWidth="1.5"
       strokeLinecap="round"
+      strokeLinejoin="round"
       aria-hidden
     >
-      <rect x="1.5" y="2.5" width="13" height="11" rx="1" />
-      <path d="M5.5 2.5v11" />
-      <path d="M12.5 8H8.1M9.8 5.9 7.7 8l2.1 2.1" strokeWidth="1.248" strokeLinejoin="round" />
+      <path d="M5.33333 4H18.6667C19.403 4 20 4.59695 20 5.33333V18.6667C20 19.403 19.403 20 18.6667 20H5.33333C4.59695 20 4 19.403 4 18.6667V5.33333C4 4.59695 4.59695 4 5.33333 4Z" />
+      <path d="M9.33337 4V20" />
+      <path d="M15.5556 10.2222L13.7778 11.9999L15.5556 13.7777" />
     </svg>
   )
 }
 
+/** The design-supplied New conversation glyph, trimmed to the same view box as the
+ *  collapse glyph beside it: 16 units = 12px at 15px, on the same 1.13px line */
 export function IconNewChat({ size = 20 }: { size?: number }) {
   return (
     <svg
       width={size}
       height={size}
-      viewBox="0 0 16 16"
+      viewBox="2 2 20 20"
       fill="none"
       stroke="currentColor"
-      strokeWidth={((size >= 20 ? 1.5 : size >= 13 ? 1.25 : 1.1) * 16) / size}
-      strokeLinecap="round"
-      strokeLinejoin="round"
+      strokeWidth="1.49992"
       aria-hidden
     >
       <path
-        d="M12.68 7.32V4.33A1 1 0 0 0 11.68 3.33H4.33A1 1 0 0 0 3.33 4.33V10.4A1 1 0 0 0 4.33 11.4H5.71V13.1L7.92 11.4H9.03"
-        strokeLinejoin="round"
+        d="M10.0005 4.00085H8.00064C5.79162 4.00085 4.00085 5.79162 4.00085 8.00064V15.0003C4.00085 17.7616 6.23931 20 9.00059 20H16.0002C18.2092 20 20 18.2092 20 16.0003V14.0004"
+        strokeLinecap="round"
       />
-      <path d="M 11.57 9.19 v 3.4 M 9.87 10.89 h 3.4" />
+      <path d="M14.5933 12.558C13.4516 13.6997 11.9946 14.4741 10.4095 14.7816L10.154 14.8312C9.55116 14.9482 9.02129 14.4183 9.13827 13.8154L9.18784 13.5599C9.4954 11.9748 10.2698 10.5179 11.4115 9.37614L15.5469 5.24076C16.4255 4.36213 17.8501 4.36213 18.7287 5.24076C19.6073 6.11939 19.6073 7.54394 18.7287 8.42257L14.5933 12.558Z" />
     </svg>
   )
 }

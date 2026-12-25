@@ -111,6 +111,11 @@ const api: MarkdownApi = {
     ipcRenderer.on(MARKDOWN_CHANNELS.printRequest, listener)
     return () => ipcRenderer.removeListener(MARKDOWN_CHANNELS.printRequest, listener)
   },
+  onNameWithAiRequest: (handler) => {
+    const listener = () => handler()
+    ipcRenderer.on(MARKDOWN_CHANNELS.nameWithAiRequest, listener)
+    return () => ipcRenderer.removeListener(MARKDOWN_CHANNELS.nameWithAiRequest, listener)
+  },
   exportDocx: (request) => ipcRenderer.invoke(MARKDOWN_CHANNELS.exportDocx, request),
   exportPdf: (request) => ipcRenderer.invoke(MARKDOWN_CHANNELS.exportPdf, request),
   prepareImageExport: (request) =>

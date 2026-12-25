@@ -31,7 +31,7 @@ export function ViewZoomDialog({
   }
 
   return (
-    <div className="modal-backdrop" onClick={onClose}>
+    <div className="modal-backdrop">
       <div className="modal view-zoom-dlg" {...dialogProps} onClick={(e) => e.stopPropagation()}>
         <h2 id={titleId}>{t('ribbonGroupZoom')}</h2>
         <div className="view-zoom-list" role="radiogroup" aria-labelledby={titleId}>

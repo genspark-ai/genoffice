@@ -70,7 +70,7 @@ export function SlideSizeDialog({
   )
 
   return (
-    <div className="modal-backdrop" onClick={onClose}>
+    <div className="modal-backdrop">
       <div className="modal" {...dialogProps} onClick={(e) => e.stopPropagation()}>
         <h2 id={titleId}>{t('ribbonSlideSizeCustomTitle')}</h2>
         <div className="dlg-two-col">

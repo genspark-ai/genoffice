@@ -53,6 +53,10 @@ describe('genoffice sheet apply --ops: gateway-written features', () => {
       { op: 'set_cols_hidden', column: 'C', hidden: true },
       { op: 'set_page_setup', orientation: 'landscape', scale: 80 },
       { op: 'set_page_setup', fitToWidth: 1, printGridlines: true },
+      {
+        op: 'set_page_setup',
+        margins: { left: 0.5, right: 0.5, top: 1.25, bottom: 1, header: 0.4, footer: 0.6 },
+      },
       { op: 'set_hyperlink', address: 'A2', target: 'https://example.com/north' },
       { op: 'set_hyperlink', address: 'A3', target: 'sales!A1' },
       { op: 'set_note', address: 'B2', text: 'Provisional figure' },
@@ -70,6 +74,9 @@ describe('genoffice sheet apply --ops: gateway-written features', () => {
     expect(sheet).toMatch(/<row r="3"[^>]*hidden="1"/)
     expect(sheet).toMatch(/<col [^>]*min="3"[^>]*max="3"[^>]*hidden="1"/)
     expect(sheet).toMatch(/<pageSetup [^>]*orientation="landscape"/)
+    expect(sheet).toContain(
+      '<pageMargins left="0.5" right="0.5" top="1.25" bottom="1" header="0.4" footer="0.6"/>',
+    )
     expect(sheet).toContain('<pageSetUpPr fitToPage="1"/>')
     expect(sheet).toMatch(/<pageSetup [^>]*fitToHeight="0"/)
     expect(sheet).not.toMatch(/<pageSetup [^>]*scale=/)

@@ -35,11 +35,33 @@ export function cellsAtColumnBorder(doc: ProseMirrorNode, cellPos: number): numb
   return cells
 }
 
+/**
+ * The pointer as the library should see it in a right-to-left table. It takes
+ * a cell's left edge for the border shared with the previous column; there
+ * that border is the cell's right edge, so the pointer is mirrored across the
+ * cell and the border under it is the one that arms.
+ */
+export function pointerForColumnBorder(event: MouseEvent): MouseEvent {
+  const cell = event.target instanceof Element ? event.target.closest('td,th') : null
+  const table = cell?.closest('table')
+  if (!cell || !table || getComputedStyle(table).direction !== 'rtl') return event
+  const { left, right } = cell.getBoundingClientRect()
+  return {
+    target: event.target,
+    clientX: left + right - event.clientX,
+    clientY: event.clientY,
+  } as MouseEvent
+}
+
 /** column resizing without the class it puts on the page while a handle is
  *  live: nothing reads it, and the change is checked against every block */
 export function columnResizingQuiet(options: Parameters<typeof columnResizing>[0]): Plugin {
   const plugin = columnResizing(options)
   delete (plugin.props as { attributes?: unknown }).attributes
+  const events = plugin.props.handleDOMEvents as
+    { mousemove?: (view: EditorView, event: MouseEvent) => boolean | void } | undefined
+  const move = events?.mousemove
+  if (events && move) events.mousemove = (view, event) => move(view, pointerForColumnBorder(event))
   return plugin
 }
 

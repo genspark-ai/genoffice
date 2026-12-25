@@ -8,6 +8,7 @@ import { blocksToPmDoc } from '../src/renderer/editor/convert'
 import { editorExtensions } from '../src/renderer/editor/extensions'
 import {
   cellsAtColumnBorder,
+  pointerForColumnBorder,
   stripResizeChrome,
   tableResizeCursorKey,
 } from '../src/renderer/editor/table-resize-cursor'
@@ -113,5 +114,35 @@ describe('table resize cursors', () => {
     stripResizeChrome(copy)
     expect(copy.querySelector('.column-resize-handle, .col-resize-zone')).toBeNull()
     expect(copy.textContent).toBe(row.textContent)
+  })
+})
+
+describe('the column border under the pointer in a right-to-left table', () => {
+  const tableWith = (direction: string) => {
+    const table = document.createElement('table')
+    table.style.direction = direction
+    table.innerHTML = '<tbody><tr><td><p>x</p></td></tr></tbody>'
+    document.body.appendChild(table)
+    const td = table.querySelector('td')!
+    td.getBoundingClientRect = () => ({ left: 100, right: 300 }) as DOMRect
+    return { table, target: td.querySelector('p')! }
+  }
+  const pointer = (target: Element, clientX: number) =>
+    ({ target, clientX, clientY: 40 }) as unknown as MouseEvent
+
+  it('mirrors the pointer across its cell, so the left edge reads as the far border', () => {
+    const { table, target } = tableWith('rtl')
+    const seen = pointerForColumnBorder(pointer(target, 103))
+    expect(seen).toMatchObject({ target, clientX: 297, clientY: 40 })
+    table.remove()
+  })
+
+  it('leaves a left-to-right table and a pointer outside any cell alone', () => {
+    const { table, target } = tableWith('ltr')
+    const inCell = pointer(target, 103)
+    expect(pointerForColumnBorder(inCell)).toBe(inCell)
+    const outside = pointer(document.body, 103)
+    expect(pointerForColumnBorder(outside)).toBe(outside)
+    table.remove()
   })
 })

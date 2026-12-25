@@ -15,6 +15,7 @@ import type {
   OutlineEntryInput,
   PageImageRef,
 } from '../shared/ipc'
+import type { StampMove } from './saved-stamp'
 
 /** Shared pdf.js subtype mapping for saved markups and their comments. */
 export { PDFJS_MARKUP_TYPE_BY_ANNOT as MARKUP_TYPE_BY_ANNOT } from './note-threads'
@@ -101,6 +102,8 @@ export interface SavedSnapshot {
       key; the post-save subtraction retargets it to what the file now says. */
   noteEditWritten: Map<number, string>
   drawingIds: Set<string>
+  /** Stamps of the file this save moved: a delete queued meanwhile still names the old rect */
+  stampMoves: StampMove[]
   textEditIds: Set<string>
   textInsertIds: Set<string>
   imageEditIds: Set<string>

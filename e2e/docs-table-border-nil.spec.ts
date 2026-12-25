@@ -10,7 +10,7 @@ import http from 'node:http'
 import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { launchShell, closeAndSaveVideo, waitForPageWithUrl, freeMcpPort } from './helpers'
+import { launchShell, closeAndSaveVideo, waitForPageWithUrl, freeMcpPort, reveal } from './helpers'
 import { docxWith, para, saveFromMenu } from './docs-objects-fixture'
 
 const VIDEO_DIR = 'docs-table-border-nil'
@@ -95,7 +95,7 @@ test('No Border on a bordered table writes nil on every cell, and the file reads
     // a bare caret formats the whole table
     await page.locator('.doc-page td', { hasText: 'r1c1' }).click()
     await page.locator('.ribbon-tab', { hasText: 'Table Design' }).click()
-    await page.locator('.rb-big-split-caret', { hasText: 'Borders' }).click()
+    await (await reveal(page.locator('.rb-big-split-caret', { hasText: 'Borders' }))).click()
     await page.locator('.layout-menu button', { hasText: 'No Border' }).click()
     await expect.poll(() => drawnSides(page)).toEqual(BARE)
 

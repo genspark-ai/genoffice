@@ -121,6 +121,8 @@ export interface ApplyOutcome {
   readonly partiallyApplied?: boolean
   /** the batch exceeded the undo budget: no undo entry reverts it */
   readonly undoDropped?: boolean
+  /** the undo entry holding what the batch committed (absent when it kept none) */
+  readonly undoEntry?: object
   /** apply-time advisories (e.g. formulas frozen to values) surfaced in the tool result */
   readonly notices?: readonly string[]
 }

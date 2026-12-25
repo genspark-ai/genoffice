@@ -45,6 +45,7 @@ import {
 } from './dark-page'
 import { INLINE_RULE_CLASS, inlineRuleDecls } from './inline-rule'
 import { runPicturePaintDecls } from './image-rotation'
+import { HF_OPEN_LINE_CLASS } from './hf-marks'
 import { hfParasOf } from './hf-text'
 import { docHyphenationSig } from './hyphenation'
 import {
@@ -249,7 +250,15 @@ export function hfCellGeometry(cell: HfTableCell): HfCellGeometry {
     textWidthPx = Math.max(0, cell.widthTwips - mar.left - mar.right) / TWIPS_PER_PX
   } else if (cell.widthPct) style.width = `${cell.widthPct}%`
   if (cell.marTwips || cell.widthTwips || cell.borders) {
-    style.padding = `${px(mar.top)} ${px(mar.right)} ${px(mar.bottom)} ${px(mar.left)}`
+    // Word's text area is the cell width less its margins: a side border is
+    // drawn inside the margin, so it comes out of the padding
+    const side = (twips: number, b: Parameters<typeof borderDrawnPx>[0]): string => {
+      const line = borderDrawnPx(b)
+      return `${Math.max(0, twips / TWIPS_PER_PX - line).toFixed(1)}px`
+    }
+    style.padding =
+      `${px(mar.top)} ${side(mar.right, cell.borders?.right)} ` +
+      `${px(mar.bottom)} ${side(mar.left, cell.borders?.left)}`
   }
   if (cell.vAlign === 'center') style.justifyContent = 'center'
   else if (cell.vAlign === 'bottom') style.justifyContent = 'flex-end'
@@ -966,13 +975,21 @@ export function hfCellSegStyle(seg: HfTabSegment, bidi?: boolean): Record<string
 }
 
 /** class and text-align of one tab-laid cell line */
-export function hfCellTabLineBox(props: HfCellParaProps | undefined): {
+export function hfCellTabLineBox(
+  props: HfCellParaProps | undefined,
+  /** a line break ends this line: the paragraph goes on below it */
+  open = false,
+): {
   className: string
   textAlign: 'left' | 'right'
 } {
+  const more = open ? ` ${HF_OPEN_LINE_CLASS}` : ''
   return props?.bidi
-    ? { className: 'page-hf-cell-para page-hf-tabbed page-hf-tabbed-rtl', textAlign: 'right' }
-    : { className: 'page-hf-cell-para page-hf-tabbed', textAlign: 'left' }
+    ? {
+        className: `page-hf-cell-para page-hf-tabbed page-hf-tabbed-rtl${more}`,
+        textAlign: 'right',
+      }
+    : { className: `page-hf-cell-para page-hf-tabbed${more}`, textAlign: 'left' }
 }
 
 /** where a tab segment sits on its line: from the left edge, or from the right
@@ -2197,9 +2214,9 @@ export function makeGapHfEl(opts: {
           }
           tabLines.forEach((line, m) => {
             const paraEl = document.createElement('div')
-            const lineBox = hfCellTabLineBox(props)
-            paraEl.className = lineBox.className
             const pos = { first: m === 0, last: m === tabLines.length - 1 }
+            const lineBox = hfCellTabLineBox(props, !pos.last)
+            paraEl.className = lineBox.className
             const box = hfCellParaBox(props, pos, runs, para.row)
             assignStyle(paraEl, box.style)
             paraEl.classList.add(...box.classes)

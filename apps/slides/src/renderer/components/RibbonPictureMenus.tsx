@@ -509,7 +509,7 @@ export function CompressPicturesDialog({
   const [selectedOnly, setSelectedOnly] = useState(hasSelection && lastCompressChoice.selectedOnly)
   const { titleId, dialogProps } = useModalDialog(onClose)
   return (
-    <div className="modal-backdrop" onClick={onClose}>
+    <div className="modal-backdrop">
       <div className="modal rb-pic-compress" {...dialogProps} onClick={(e) => e.stopPropagation()}>
         <h2 id={titleId}>{t('ribbonPicCompressTitle')}</h2>
         <p className="rb-pic-compress-intro">{t('ribbonPicCompressIntro')}</p>
@@ -781,7 +781,7 @@ export function AltTextDialog({
   const [text, setText] = useState(initial)
   const { titleId, dialogProps } = useModalDialog(onClose)
   return (
-    <div className="modal-backdrop" onClick={onClose}>
+    <div className="modal-backdrop">
       <div className="modal rb-pic-alt" {...dialogProps} onClick={(e) => e.stopPropagation()}>
         <h2 id={titleId}>{t('ribbonPicAltText')}</h2>
         <p className="rb-pic-alt-hint">{t('ribbonPicAltTextHint')}</p>

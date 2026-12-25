@@ -1,0 +1,33 @@
+import type { QuickWords } from './words'
+
+export default {
+  next: ['nächste Seite', 'nächste Folie', 'zur nächsten Seite', 'zur nächsten Folie'],
+  previous: ['vorherige Seite', 'vorherige Folie', 'zur vorherigen Seite', 'zur vorherigen Folie'],
+  down: ['nach unten scrollen', 'runterscrollen'],
+  up: ['nach oben scrollen', 'hochscrollen'],
+  start: ['erste Seite', 'erste Folie', 'zur ersten Seite', 'zum Anfang', 'ganz nach oben'],
+  end: ['letzte Seite', 'letzte Folie', 'zur letzten Seite', 'zum Ende', 'ganz nach unten'],
+  zoomIn: ['Seite vergrößern', 'die Seite vergrößern'],
+  zoomOut: ['Seite verkleinern', 'die Seite verkleinern'],
+  zoomFit: ['Seitenbreite', 'an Seitenbreite anpassen', 'auf Seitenbreite'],
+  undo: ['rückgängig', 'rückgängig machen', 'mach das rückgängig'],
+  redo: ['wiederherstellen'],
+  home: ['zurück zur Startseite', 'zur Startseite', 'geh zur Startseite'],
+  again: ['nochmal', 'noch einmal', 'noch mal'],
+  save: ['speichern', 'Datei speichern'],
+  copy: ['kopieren'],
+  paste: ['einfügen'],
+  selectAll: ['alles auswählen', 'alles markieren'],
+  newTab: ['neuer Tab', 'neuen Tab öffnen'],
+  reload: ['neu laden', 'aktualisieren', 'Seite neu laden'],
+  page: [
+    'Seite {n}',
+    'Folie {n}',
+    'gehe zu Seite {n}',
+    'gehe zu Folie {n}',
+    'zu Seite {n}',
+    'zu Folie {n}',
+  ],
+  before: ['bitte', 'kannst du', 'könntest du'],
+  after: ['bitte'],
+} satisfies QuickWords

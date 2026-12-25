@@ -13,11 +13,17 @@ import { fullLoadGate } from '../src/renderer/reorder-gate'
 import type { LazyWorkbookState, UniverRuntime } from '../src/renderer/univer-state'
 import { preloadEntireWorkbook } from '../src/renderer/univer-sync'
 
+/// Sheets the fake preload loaded on their own.
+const loadedSheets = vi.hoisted(() => new Set<string>())
+
 vi.mock('../src/renderer/univer-sync', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../src/renderer/univer-sync')>()
   return {
     ...actual,
     preloadEntireWorkbook: vi.fn(),
+    sheetFullyLoaded: (state: LazyWorkbookState, sheetId: string) =>
+      state.flags.preloadComplete || loadedSheets.has(sheetId),
+    fullyLoadedSheetIds: () => [...loadedSheets],
   }
 })
 
@@ -40,25 +46,30 @@ function fileStateResult(pageSetup: unknown = null, indexingComplete = true) {
 }
 
 /// Behaves like the real preloadEntireWorkbook as far as the callers can see:
-/// flags the workbook running, finishes after `ms`, then flags it complete.
+/// flags the workbook running, finishes after `ms`, then flags it complete,
+/// or only the one sheet it was asked for.
 function fakePreload(ms: number) {
-  vi.mocked(preloadEntireWorkbook).mockImplementation(async (_runtime, ref) => {
+  vi.mocked(preloadEntireWorkbook).mockImplementation(async (_runtime, ref, _message, only) => {
     const state = ref.current
     if (!state) return
     state.flags.preloadRunning = true
     await new Promise((resolve) => setTimeout(resolve, ms))
     state.flags.preloadRunning = false
-    state.flags.preloadComplete = true
+    if (only === undefined) state.flags.preloadComplete = true
+    else loadedSheets.add(only)
   })
 }
 
 describe('print and PDF workbook readiness coordination', () => {
   let messages: string[] = []
+  let activeSheetId = 'sheet-1'
   let printWorkbookMock: ReturnType<typeof vi.fn>
   let exportPdfMock: ReturnType<typeof vi.fn>
 
   beforeEach(() => {
     vi.mocked(preloadEntireWorkbook).mockReset()
+    loadedSheets.clear()
+    activeSheetId = 'sheet-1'
     setModuleLang('en')
     messages = []
     printWorkbookMock = vi.fn().mockResolvedValue({ ok: true })
@@ -99,12 +110,13 @@ describe('print and PDF workbook readiness coordination', () => {
       sheetPageBreaks: new Map(),
       sheetProtections: new Map(),
       sheetProtectedRanges: new Map(),
+      streamAliases: new Map(),
     } as unknown as LazyWorkbookState
   }
 
   function createMockContext(state: LazyWorkbookState | null): PageLayoutContext {
     const worksheet = {
-      getSheetId: () => 'sheet-1',
+      getSheetId: () => activeSheetId,
       getSheetName: () => 'Sheet1',
       getLastRow: () => 1,
       getLastColumn: () => 1,
@@ -165,7 +177,7 @@ describe('print and PDF workbook readiness coordination', () => {
     const host = await openPrintPreviewHost(ctx)
     expect(host).not.toBeNull()
     expect(preloadEntireWorkbook).toHaveBeenCalledTimes(1)
-    expect(state.flags.preloadComplete).toBe(true)
+    expect(loadedSheets.has('sheet-1')).toBe(true)
   })
 
   it('opens the Print dialog at once for a fully loaded workbook', async () => {
@@ -188,7 +200,7 @@ describe('print and PDF workbook readiness coordination', () => {
     expect(exportPdfMock).toHaveBeenCalledTimes(1)
   })
 
-  it('a Load-all click during a print-triggered preload joins it', async () => {
+  it('a Load-all click during a print-triggered load runs after it, not beside it', async () => {
     const state = createMockState()
     const ctx = createMockContext(state)
     fakePreload(20)
@@ -196,10 +208,101 @@ describe('print and PDF workbook readiness coordination', () => {
     const pdf = handleExportPdf(ctx)
     expect(state.flags.preloadRunning).toBe(true)
     const userLoad = startFullLoad(ctx.univerRef.current!, ctx.lazyWorkbookRef, () => undefined)
+    expect(preloadEntireWorkbook).toHaveBeenCalledTimes(1)
 
     expect(await pdf).toBe(true)
     await userLoad
+    expect(vi.mocked(preloadEntireWorkbook).mock.calls.map((call) => call[3])).toEqual([
+      'sheet-1',
+      undefined,
+    ])
+    expect(state.flags.preloadComplete).toBe(true)
+  })
+
+  it('Print and PDF export of the active sheet load that sheet alone', async () => {
+    const state = createMockState([sheet(), sheet({ id: 'sheet-2', name: 'Sheet2' })])
+    const ctx = createMockContext(state)
+    fakePreload(5)
+
+    expect(await openPrintPreviewHost(ctx)).not.toBeNull()
+    expect(await handleExportPdf(ctx)).toBe(true)
+    expect(vi.mocked(preloadEntireWorkbook).mock.calls.map((call) => call[3])).toEqual(['sheet-1'])
+    expect(state.flags.preloadComplete).toBe(false)
+  })
+
+  it('a workbook too large to load whole still prints a sheet that fits', async () => {
+    const huge = sheet({ id: 'sheet-2', name: 'Big', rowCount: 1_000_000, columnCount: 50 })
+    const state = createMockState([sheet(), huge])
+    const ctx = createMockContext(state)
+    fakePreload(5)
+
+    expect(await openPrintPreviewHost(ctx)).not.toBeNull()
+    expect(messages.join('\n')).not.toContain('too large')
+  })
+
+  it('sheets loaded one by one keep to the budget of the whole workbook together', async () => {
+    const big = (id: string) => sheet({ id, name: id, rowCount: 18_000, columnCount: 50 })
+    const state = createMockState([big('sheet-1'), big('sheet-2')])
+    const ctx = createMockContext(state)
+    fakePreload(5)
+
+    expect(await openPrintPreviewHost(ctx)).not.toBeNull()
+    loadedSheets.add('sheet-2')
+    loadedSheets.delete('sheet-1')
+    messages.length = 0
+    expect(await openPrintPreviewHost(ctx)).toBeNull()
+    expect(messages.join('\n')).toContain('too large')
+  })
+
+  it('Entire Workbook in the Print dialog loads the other sheets then', async () => {
+    const state = createMockState([sheet(), sheet({ id: 'sheet-2', name: 'Sheet2' })])
+    const ctx = createMockContext(state)
+    fakePreload(5)
+
+    const host = await openPrintPreviewHost(ctx)
+    expect(state.flags.preloadComplete).toBe(false)
+    await host?.buildJob('active', {})
     expect(preloadEntireWorkbook).toHaveBeenCalledTimes(1)
+    await host?.buildJob('workbook', {})
+    expect(state.flags.preloadComplete).toBe(true)
+    expect(vi.mocked(preloadEntireWorkbook).mock.calls.map((call) => call[3])).toEqual([
+      'sheet-1',
+      undefined,
+    ])
+  })
+
+  it('a copied sheet that streams its source loads the workbook whole', async () => {
+    const state = createMockState([sheet({ id: 'source' })])
+    state.streamAliases.set('sheet-1', 'source')
+    const ctx = createMockContext(state)
+    fakePreload(5)
+
+    expect(await openPrintPreviewHost(ctx)).not.toBeNull()
+    expect(vi.mocked(preloadEntireWorkbook).mock.calls.map((call) => call[3])).toEqual([undefined])
+  })
+
+  it('a sheet switched to while Print loads is loaded too, and the dialog opens on it', async () => {
+    const state = createMockState([sheet(), sheet({ id: 'sheet-2', name: 'Sheet2' })])
+    const ctx = createMockContext(state)
+    fakePreload(10)
+
+    const opening = openPrintPreviewHost(ctx)
+    activeSheetId = 'sheet-2'
+    expect(await opening).not.toBeNull()
+    expect(vi.mocked(preloadEntireWorkbook).mock.calls.map((call) => call[3])).toEqual([
+      'sheet-1',
+      'sheet-2',
+    ])
+  })
+
+  it('a workbook with live formulas loads whole for Print', async () => {
+    const state = createMockState([sheet(), sheet({ id: 'sheet-2', name: 'Sheet2' })])
+    state.formulaMode = true
+    const ctx = createMockContext(state)
+    fakePreload(5)
+
+    expect(await openPrintPreviewHost(ctx)).not.toBeNull()
+    expect(vi.mocked(preloadEntireWorkbook).mock.calls.map((call) => call[3])).toEqual([undefined])
   })
 
   it('a filter click during a print-triggered preload gets the in-progress notice', async () => {
@@ -214,7 +317,7 @@ describe('print and PDF workbook readiness coordination', () => {
     const pdf = handleExportPdf(ctx)
     expect(gate()).toBe('loading')
     await pdf
-    expect(state.flags.preloadComplete).toBe(true)
+    expect(gate()).toBe('offerFullLoad')
   })
 
   it('a failed preload cancels the export and the Print dialog with the failure message', async () => {
@@ -324,6 +427,7 @@ describe('headless export (outPath): every sheet, formulas settled', () => {
 
   beforeEach(() => {
     vi.mocked(preloadEntireWorkbook).mockReset()
+    loadedSheets.clear()
     setModuleLang('en')
     messages = []
     exportPdfMock = vi.fn().mockResolvedValue({ canceled: false, path: 'D:/book.pdf' })
@@ -411,6 +515,7 @@ describe('headless export (outPath): every sheet, formulas settled', () => {
       sheetPageBreaks: new Map(),
       sheetProtections: new Map(),
       sheetProtectedRanges: new Map(),
+      streamAliases: new Map(),
     } as unknown as LazyWorkbookState
     return {
       ctx: {

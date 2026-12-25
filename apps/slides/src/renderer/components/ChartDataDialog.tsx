@@ -73,7 +73,7 @@ export function ChartDataDialog({ init, fixedSeries, onConfirm, onClose }: Props
   }
 
   return (
-    <div className="modal-backdrop" onClick={onClose}>
+    <div className="modal-backdrop">
       <div className="modal chart-data-modal" {...dialogProps} onClick={(e) => e.stopPropagation()}>
         <h2 id={titleId}>{t('paneChartEditTitle')}</h2>
         <div className="chart-data-scroll">

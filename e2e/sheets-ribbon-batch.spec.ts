@@ -9,6 +9,12 @@ import { launchShell, closeAndSaveVideo, waitForPageWithUrl, screenshotPath } fr
 /// A narrow window folds ribbon groups into one button (Excel's ribbon
 /// scaling); open the control's group first when it is folded away.
 async function reveal(sheets: Page, control: Locator): Promise<Locator> {
+  // The groups fold in the frame after a tab switch. Asked before that, a
+  // control that is about to be folded away still counts as visible.
+  await control.waitFor({ state: 'attached' })
+  await sheets.evaluate(
+    () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+  )
   if (await control.isVisible()) return control
   await sheets.locator('.ribbon-group', { has: control }).locator('.ribbon-group-fold').click()
   return control
@@ -95,7 +101,7 @@ test.describe('sheets: ribbon batch-1 features', () => {
     try {
       const sheets = await waitForPageWithUrl(launched.app, '://sheets/')
       await waitForWorkbook(sheets)
-      const status = sheets.locator('.workbook-status')
+      const status = sheets.locator('.status-msg')
 
       // ── Formulas > Create from Selection: drag A1:B3, create names from top row ──
       const origin = await gridOrigin(sheets)
@@ -103,7 +109,7 @@ test.describe('sheets: ribbon batch-1 features', () => {
       await sheets.mouse.down()
       await sheets.mouse.move(origin.x + 87 + 43, origin.y + 20 * 2 + 10, { steps: 8 })
       await sheets.mouse.up()
-      await sheets.getByRole('button', { name: 'Formulas' }).click()
+      await sheets.getByRole('button', { name: 'Formulas', exact: true }).click()
       await (
         await reveal(
           sheets,
@@ -170,7 +176,7 @@ test.describe('sheets: ribbon batch-1 features', () => {
       const headingsBox = sheets
         .locator('button.check-item', { hasText: 'Headings' })
         .locator('.check-box')
-      await expect(headingsBox).toHaveText('')
+      await expect(headingsBox).not.toHaveClass(/\bon\b/)
       await sheets.screenshot({ path: screenshotPath('sheets-headings-reopen') })
     } finally {
       await closeAndSaveVideo(second, 'sheets-ribbon-reopen')
@@ -192,7 +198,7 @@ test.describe('sheets: ribbon batch-2 features', () => {
     try {
       const sheets = await waitForPageWithUrl(launched.app, '://sheets/')
       await waitForWorkbook(sheets)
-      const status = sheets.locator('.workbook-status')
+      const status = sheets.locator('.status-msg')
       const origin = await gridOrigin(sheets)
       const cell = (column: number, row: number): { x: number; y: number } => ({
         x: origin.x + 74 * column + 37,
@@ -208,7 +214,7 @@ test.describe('sheets: ribbon batch-2 features', () => {
       await sheets.waitForTimeout(500)
 
       // ── Formulas > Error Checking finds and selects D1 ──
-      await sheets.getByRole('button', { name: 'Formulas' }).click()
+      await sheets.getByRole('button', { name: 'Formulas', exact: true }).click()
       await sheets.getByRole('button', { name: 'Error Checking' }).click()
       await expect(status).toContainText('1 errors — at D1: #DIV/0!')
       await expect(sheets.locator('[data-u-comp="defined-name"] input')).toHaveValue('D1')
@@ -227,7 +233,7 @@ test.describe('sheets: ribbon batch-2 features', () => {
       await dialog.getByRole('button', { name: 'Close' }).click()
 
       // ── Data > Refresh All on a pivot-less workbook reports cleanly ──
-      await sheets.locator('button.styles-row', { hasText: 'Refresh All' }).click()
+      await sheets.locator('.ribbon-tool.large', { hasText: 'Refresh All' }).click()
       await expect(status).toContainText('No pivot tables')
     } finally {
       await closeAndSaveVideo(launched, 'sheets-ribbon-batch2')
@@ -272,7 +278,7 @@ test.describe('sheets: ribbon batch-3 features', () => {
     try {
       const sheets = await waitForPageWithUrl(launched.app, '://sheets/')
       await waitForWorkbook(sheets)
-      const status = sheets.locator('.workbook-status')
+      const status = sheets.locator('.status-msg')
       const origin = await gridOrigin(sheets)
 
       // ── Page Layout > Breaks: insert a break at B3 ──

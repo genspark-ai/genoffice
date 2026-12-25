@@ -6,7 +6,13 @@
  * and never collide with a running install's single-instance lock.
  * Build first: `npm run build:all`.
  */
-import { _electron as electron, type ElectronApplication, type Page } from '@playwright/test'
+import {
+  _electron as electron,
+  expect,
+  type ElectronApplication,
+  type Locator,
+  type Page,
+} from '@playwright/test'
 import { execFileSync } from 'node:child_process'
 import { mkdtemp, writeFile } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
@@ -291,4 +297,29 @@ export async function freeMcpPort(): Promise<number> {
     if (free) return port
   }
   throw new Error('no free port found below the ephemeral range')
+}
+
+/**
+ * Bring a ribbon control on screen. A narrow window folds its group into one button, a
+ * frame or two after the tab opens, so where the control sits is asked until it holds.
+ */
+export async function revealInGroup(control: Locator, folded: Locator): Promise<void> {
+  await expect(async () => {
+    if (!(await control.isVisible()) && (await folded.getAttribute('aria-expanded')) !== 'true')
+      await folded.click({ timeout: 1_000 })
+    await control.page().waitForTimeout(100)
+    expect(await control.isVisible()).toBe(true)
+  }).toPass({ timeout: 15_000 })
+}
+
+/** The same for any control of the band: its own group is the one to open. Returns the control. */
+export async function reveal(control: Locator): Promise<Locator> {
+  const target = control.first()
+  await revealInGroup(
+    target,
+    target.locator(
+      'xpath=ancestor::*[@data-ribbon-group][1]/button[contains(@class,"rb-group-fold")]',
+    ),
+  )
+  return target
 }

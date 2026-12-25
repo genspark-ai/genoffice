@@ -316,6 +316,17 @@ describe('what a pasted picture may bring along', () => {
     expect(attrs.effects).toEqual(full.effects)
   })
 
+  it('takes a duotone only as two hex colours', () => {
+    const duotone = ['#5C3A1E', '#FFFFFF']
+    const kept = withMeta({ ...full, effects: { duotone } }) as Record<string, unknown>
+    expect(kept.effects).toEqual({ duotone })
+    const bad = withMeta({
+      ...full,
+      effects: { duotone: ['#5C3A1E', 'url(x)'] },
+    }) as Record<string, unknown>
+    expect(bad.effects ?? null).toBeNull()
+  })
+
   it.each([
     ['a second relationship', picture('<a:hlinkClick r:id="rId4"/>')],
     ['markup of the text around it', picture().replace('</w:drawing>', '<w:r/></w:drawing>')],

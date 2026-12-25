@@ -40,11 +40,15 @@ describe('effects on a trigger', () => {
     expect(triggers.get('button')).toHaveLength(2)
   })
 
-  it('a click on the trigger plays the next step, finishes a running one, and starts over at the end', () => {
+  it('a click on the trigger plays the next step, cutting a running one short, and starts over at the end', () => {
     const steps = buildTriggerSteps(ITEMS).get('button')!
     const first = fireTrigger(steps, undefined, 1000)
     expect(first).toEqual({ played: 0, startedAt: 1000 })
-    expect(fireTrigger(steps, first, 1100)).toEqual({ played: 1, startedAt: null })
+    expect(fireTrigger(steps, first, 1100)).toEqual({ played: 1, startedAt: 1100 })
+    expect(fireTrigger(steps, { played: 1, startedAt: 1100 }, 1200)).toEqual({
+      played: 2,
+      startedAt: null,
+    })
     expect(fireTrigger(steps, { played: 1, startedAt: null }, 2000)).toEqual({
       played: 1,
       startedAt: 2000,

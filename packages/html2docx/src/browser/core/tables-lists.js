@@ -458,6 +458,10 @@
             fragments.length = 0;
             let currentLine = [];
             for (const run of runs) {
+              if (run.inlineImage) {
+                currentLine.push(run);
+                continue;
+              }
               const parts = (run.text || '').split('\n');
               parts.forEach((part, partIndex) => {
                 if (part) currentLine.push({ ...run, text: part });

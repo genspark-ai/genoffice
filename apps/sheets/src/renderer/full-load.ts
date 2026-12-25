@@ -1,4 +1,4 @@
-import { preloadEntireWorkbook } from './univer-sync'
+import { preloadEntireWorkbook, preloadSheetNext, sheetFullyLoaded } from './univer-sync'
 import type { LazyWorkbookState, UniverRuntime } from './univer-state'
 import { progressiveFullLoadMode } from './load-budget'
 import { t } from './i18n/locale'
@@ -23,10 +23,59 @@ export function startFullLoad(
   if (!state || state.flags.preloadComplete) return Promise.resolve()
   const running = inFlight.get(state)
   if (running) return running
-  const load = preloadEntireWorkbook(runtime, lazyWorkbookRef, setMessage).finally(() => {
+  // a one-sheet load fills the same model: wait for it
+  const sheetLoad = sheetLoads.get(state)
+  const whole = sheetLoad
+    ? sheetLoad.then(() =>
+        lazyWorkbookRef.current === state
+          ? preloadEntireWorkbook(runtime, lazyWorkbookRef, setMessage)
+          : undefined,
+      )
+    : preloadEntireWorkbook(runtime, lazyWorkbookRef, setMessage)
+  const load = whole.finally(() => {
     if (inFlight.get(state) === load) inFlight.delete(state)
   })
   inFlight.set(state, load)
+  return load
+}
+
+/// Whether a load of the whole workbook is running or queued.
+export function fullLoadInFlight(state: LazyWorkbookState): boolean {
+  return inFlight.has(state)
+}
+
+/// One-sheet loads in flight or queued, per workbook, as one chain.
+const sheetLoads = new WeakMap<LazyWorkbookState, Promise<void>>()
+
+/// Loads one sheet in full and leaves the rest of the workbook streamed:
+/// what Print and PDF export of the active sheet need. A streamed sheet
+/// shows cached values, so it prints the same with or without the others.
+/// While the whole workbook is loading, the sheet is moved to the front of
+/// that load instead. A workbook with live formulas loads whole: its sheets
+/// calculate from each other.
+export function startSheetLoad(
+  runtime: UniverRuntime,
+  lazyWorkbookRef: { current: LazyWorkbookState | null },
+  sheetId: string,
+  setMessage: (message: string) => void,
+): Promise<void> {
+  const state = lazyWorkbookRef.current
+  if (!state || sheetFullyLoaded(state, sheetId)) return Promise.resolve()
+  if (state.formulaMode) return startFullLoad(runtime, lazyWorkbookRef, setMessage)
+  const whole = inFlight.get(state)
+  if (whole) return Promise.race([preloadSheetNext(state, sheetId), whole])
+  const run = (): Promise<void> =>
+    lazyWorkbookRef.current !== state || sheetFullyLoaded(state, sheetId)
+      ? Promise.resolve()
+      : preloadEntireWorkbook(runtime, lazyWorkbookRef, setMessage, sheetId)
+  // started at once when nothing runs, so the caller's next check sees it running
+  const queued = sheetLoads.get(state)
+  const load: Promise<void> = (queued ? queued.then(run) : run())
+    .catch(() => undefined)
+    .finally(() => {
+      if (sheetLoads.get(state) === load) sheetLoads.delete(state)
+    })
+  sheetLoads.set(state, load)
   return load
 }
 
@@ -36,6 +85,11 @@ export async function startProgressiveFullLoad(
   state: LazyWorkbookState,
   setMessage: (message: string) => void,
 ): Promise<void> {
+  // a one-sheet load reads the mode block by block: let it end before the mode can change
+  // (and any queued behind it meanwhile: nothing is awaited from here to the start)
+  for (let sheetLoad = sheetLoads.get(state); sheetLoad; sheetLoad = sheetLoads.get(state)) {
+    await sheetLoad
+  }
   if (lazyWorkbookRef.current !== state || state.flags.preloadComplete || inFlight.has(state))
     return
   const mode = progressiveFullLoadMode(state.file.sheets, state.file.fullCalcOnLoad === true)

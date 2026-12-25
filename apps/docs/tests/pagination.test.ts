@@ -73,7 +73,7 @@ import {
   type SectionGeom,
   type TableRowBox,
 } from '../src/renderer/pagination'
-import { bottomLineWhole } from '../src/renderer/pagination-slices'
+import { bottomLineWhole, rowNaturalHeight } from '../src/renderer/pagination-slices'
 import { hyphenEndLines } from '../src/renderer/pagination-lines'
 import { rowFillAttrs } from '../src/renderer/editor/pagination-gaps'
 import { renderFieldSpec } from '../src/renderer/editor/protected-render'
@@ -6420,6 +6420,12 @@ describe('computeSectionedSlicesF2 — multi-cell rows split per cell (Word row 
           { from: 200, cell: 1, child: 0, tail: true, dy: 10 },
           { from: 200, cell: 1, child: 0, clipTop: 120 },
         ],
+        // where each cell resumes: cell 0 at the turn itself, cell 1 one line
+        // box (40px) above it, so its gap is lifted to the same strip
+        cuts: [
+          { from: 200, cell: 0, lineY: 160, liftPx: 0, beforePx: 0 },
+          { from: 200, cell: 1, lineY: 120, liftPx: 40, beforePx: 0 },
+        ],
       },
     ])
   })
@@ -6465,7 +6471,7 @@ describe('computeSectionedSlicesF2 — multi-cell rows split per cell (Word row 
       [0, 200],
       [200, 340],
     ])
-    expect(out.rowFills).toEqual([{ blockTop: 0, row: 1, targetPx: 310, extraPx: 10 }])
+    expect(out.rowFills).toEqual([{ blockTop: 0, row: 1, targetPx: 310, extraPx: 10, padPx: 0 }])
     expect(out.rowSplits![0].rules.filter((r) => r.cell === 1)).toEqual([
       { from: 40, cell: 1, child: 2, clipBottom: 150 },
       { from: 40, cell: 1, child: 3, tail: true, hide: true },
@@ -6478,14 +6484,14 @@ describe('computeSectionedSlicesF2 — multi-cell rows split per cell (Word row 
       [
         makeTableBlock(0, [
           { height: 40 },
-          { height: 310, contentBottom: 300, cells, splitExtra: 10 },
+          { height: 310, contentBottom: 300, cells, splitExtra: 10, splitPad: 0 },
         ]),
       ],
       page,
       350,
       again,
     )
-    expect(again.rowFills).toEqual([{ blockTop: 0, row: 1, targetPx: 310, extraPx: 10 }])
+    expect(again.rowFills).toEqual([{ blockTop: 0, row: 1, targetPx: 310, extraPx: 10, padPx: 0 }])
     expect(again.rowSplits).toEqual(out.rowSplits)
   })
 
@@ -6515,6 +6521,48 @@ describe('computeSectionedSlicesF2 — multi-cell rows split per cell (Word row 
     expect(again.rowFills![0].targetPx).toBeCloseTo(310.2)
     expect(again.rowFills![0].extraPx).toBeCloseTo(9.8)
     expect(again.rowSplits).toEqual(first.rowSplits)
+  })
+
+  it('a patched row edited since plans from its content, not from the stale fill', () => {
+    // the first pass saw 15 + 4 lines over a 6px bottom pad and stamped the fill
+    const cells = (n: number) => [
+      { ...linesOf(n, 20, 5), alignDy: 0, alignFrac: 0 },
+      { ...linesOf(4, 75, 4, 2), alignDy: 0, alignFrac: 0 },
+    ]
+    const plan = (row: TableRowBox) => {
+      const out: SliceOutputs = { rowFills: [], rowSplits: [] }
+      computeSectionedSlicesF2([makeTableBlock(0, [{ height: 40 }, row])], page, 400, out)
+      return out
+    }
+    const first = plan({ height: 306, contentBottom: 300, cells: cells(15) })
+    expect(first.rowFills).toEqual([{ blockTop: 0, row: 1, targetPx: 326, extraPx: 20, padPx: 6 }])
+    const stamped = { height: 326, contentBottom: 300, splitExtra: 20, splitPad: 6 }
+    expect(rowNaturalHeight({ ...stamped, cells: cells(15) })).toBe(306)
+    // two lines typed: the tr grew to 346 with the old extra still stamped
+    expect(rowNaturalHeight({ ...stamped, height: 346, cells: cells(17) })).toBe(346)
+    // and deleted again: the tr is held at the fill of the taller pass
+    const undone = { ...stamped, height: 366, cells: cells(15) }
+    expect(rowNaturalHeight(undone)).toBe(306)
+    const again = plan(undone)
+    expect(again.rowFills).toEqual(first.rowFills)
+    expect(again.rowSplits).toEqual(first.rowSplits)
+    // a row without the stamp keeps the old reading; an authored minimum holds
+    expect(rowNaturalHeight({ height: 366, splitExtra: 20, cells: cells(15) })).toBe(346)
+    expect(rowNaturalHeight({ ...undone, minHPx: 340 })).toBe(340)
+    // padding added since (the stamped pad is stale): a row past its fill reads as measured
+    expect(rowNaturalHeight({ ...stamped, splitFill: 326, height: 350, cells: cells(17) })).toBe(
+      350,
+    )
+    // a row its authored minimum holds: no pad to go by, the minimum while the content is under it
+    const held = { height: 420, minHPx: 400, splitExtra: 20, splitFill: 420 }
+    expect(rowNaturalHeight({ ...held, cells: cells(15) })).toBe(400)
+    expect(
+      rowNaturalHeight({ ...held, height: 440, splitFill: 440, splitExtra: 5, cells: cells(15) }),
+    ).toBe(400)
+    // content typed past the minimum while the fill still holds the row: the content, not the minimum
+    const passed = { height: 360, minHPx: 330, splitExtra: 30, splitFill: 360 }
+    expect(rowNaturalHeight({ ...passed, cells: cells(15) })).toBe(330)
+    expect(rowNaturalHeight({ ...passed, cells: cells(17) })).toBe(340)
   })
 
   it('a forced cut below the page capacity never stretches the fragment past the page', () => {
@@ -6572,6 +6620,12 @@ describe('computeSectionedSlicesF2 — multi-cell rows split per cell (Word row 
         { from: 60, cell: 0, child: 1, tail: true, hide: true },
         { from: 80, cell: 0, child: 0, tail: true, dy: 20 },
         { from: 80, cell: 0, child: 0, clipTop: 60 },
+      ],
+      // the second page holds no line of the pair: the cell resumes at the same
+      // line again, lifted over the page it left empty
+      cuts: [
+        { from: 60, cell: 0, lineY: 60, liftPx: 0, beforePx: 0 },
+        { from: 80, cell: 0, lineY: 60, liftPx: 20, beforePx: 0 },
       ],
     })
     // pages that never hold two lines: the rule yields after one held page (no stall)
@@ -6785,7 +6839,7 @@ describe('computeSectionedSlicesF2 — multi-cell rows split per cell (Word row 
       { from: 400, cell: 1, child: 0, tail: true, dy: 100 },
       { from: 400, cell: 1, child: 0, clipTop: 300 },
     ])
-    expect(out.rowFills).toEqual([{ blockTop: 0, row: 0, targetPx: 550, extraPx: 50 }])
+    expect(out.rowFills).toEqual([{ blockTop: 0, row: 0, targetPx: 550, extraPx: 50, padPx: 0 }])
   })
 
   it('a row whose lines fit but whose bottom cell margin hangs over is not kept: it moves whole when no cell can split', () => {
@@ -6848,6 +6902,7 @@ describe('computeSectionedSlicesF2 — multi-cell rows split per cell (Word row 
       lastFragment: 90,
       target: 90,
       rules: [],
+      cuts: [],
     })
   })
 
@@ -7385,7 +7440,7 @@ describe('row splits cut between line boxes (box-relative clips)', () => {
       { from: 210, cell: 0, child: 0, tail: true, dy: 20 },
       { from: 210, cell: 0, child: 0, clipTop: 160 },
     ])
-    expect(out.rowFills).toEqual([{ blockTop: 0, row: 1, targetPx: 220, extraPx: 20 }])
+    expect(out.rowFills).toEqual([{ blockTop: 0, row: 1, targetPx: 220, extraPx: 20, padPx: 0 }])
   })
 
   it('without a header the boundary at the page bottom leaves the continuation a plain clip', () => {
@@ -7589,6 +7644,21 @@ describe('page-bottom fit: the last line needs only its single-spacing extent (l
       expect(lineLeadPx(el)).toBeCloseTo(10, 5)
       el.classList.add('doc-lh-fixed')
       expect(lineLeadPx(el)).toBe(0)
+    } finally {
+      el.remove()
+    }
+  })
+
+  it('lineLeadPx charges the full box on a typed grid, but not off it (snapToGrid off)', () => {
+    const el = document.createElement('p')
+    el.style.lineHeight = '30px'
+    el.style.setProperty('--doc-line-mult', '1.5')
+    el.style.setProperty('--doc-grid-pitch', '15.6pt')
+    document.body.appendChild(el)
+    try {
+      expect(lineLeadPx(el)).toBe(0)
+      el.style.setProperty('--doc-grid-pitch', '0.0001px')
+      expect(lineLeadPx(el)).toBeCloseTo(10, 5)
     } finally {
       el.remove()
     }

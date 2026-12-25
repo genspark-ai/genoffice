@@ -205,7 +205,7 @@ export function columnWidthsPx(table: PmNode, map: TableMap): number[] | null {
 }
 
 /** widths to fall back to when a table has no px grid: its pct share of the page body */
-function derivedWidthsPx(table: PmNode, map: TableMap): number[] {
+export function derivedWidthsPx(table: PmNode, map: TableMap): number[] {
   const pct = table.attrs.colWidthsPct as number[] | null
   const bodyPx = DEFAULT_BODY_TWIPS / 15
   if (pct?.length === map.width) {

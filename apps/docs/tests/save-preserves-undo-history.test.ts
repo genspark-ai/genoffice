@@ -327,7 +327,7 @@ describe('Docs save preserves undo history and selections via epoch-tagged ancho
     expect(deleted.editor.can().undo()).toBe(false)
   })
 
-  it('planAnchorRebase falls back (returns null) on content, mark, non-anchor attr, or childCount mismatch', () => {
+  it('planAnchorRebase patches block attributes and falls back (returns null) on a content, mark or childCount mismatch', () => {
     const editorA = new Editor({
       element: document.createElement('div'),
       extensions: editorExtensions,
@@ -343,46 +343,148 @@ describe('Docs save preserves undo history and selections via epoch-tagged ancho
       },
     })
     editors.push(editorA)
+    const docOf = (attrs: Record<string, unknown>, content: unknown[]) =>
+      editorA.schema.nodeFromJSON({
+        type: 'doc',
+        content: [
+          { type: 'docParagraph', attrs: { docxIndex: 0, docxEpoch: 1, ...attrs }, content },
+        ],
+      })
 
-    const rebasedDoc = editorA.schema.nodeFromJSON({
-      type: 'doc',
-      content: [
-        {
-          type: 'docParagraph',
-          attrs: { docxIndex: 0, docxEpoch: 1, align: 'left' },
-          content: [{ type: 'text', text: 'Hello' }],
-        },
-      ],
-    })
-    expect(planAnchorRebase(editorA.state.doc, rebasedDoc)).toEqual([
+    expect(
+      planAnchorRebase(
+        editorA.state.doc,
+        docOf({ align: 'left' }, [{ type: 'text', text: 'Hello' }]),
+      ),
+    ).toEqual([{ pos: 0, attrs: { docxIndex: 0, docxEpoch: 1 } }])
+
+    expect(
+      planAnchorRebase(
+        editorA.state.doc,
+        docOf({ align: 'center' }, [{ type: 'text', text: 'Hello' }]),
+      ),
+    ).toEqual([{ pos: 0, attrs: { docxIndex: 0, docxEpoch: 1, align: 'center' } }])
+
+    // other marks on the same text: the history could not take them back off
+    expect(
+      planAnchorRebase(
+        editorA.state.doc,
+        docOf({ align: 'left' }, [
+          { type: 'text', text: 'Hel', marks: [{ type: 'bold' }] },
+          { type: 'text', text: 'lo' },
+        ]),
+      ),
+    ).toBeNull()
+
+    // the run properties the file holds are the only difference: the live marks stay
+    const fileProps = docOf({ align: 'left' }, [
+      {
+        type: 'text',
+        text: 'Hello',
+        marks: [
+          { type: 'docTextStyle', attrs: { rawRPr: '<w:rPr><w:lang w:val="en-US"/></w:rPr>' } },
+        ],
+      },
+    ])
+    expect(planAnchorRebase(editorA.state.doc, fileProps)).toEqual([
       { pos: 0, attrs: { docxIndex: 0, docxEpoch: 1 } },
     ])
 
-    // Differ in non-anchor attr (`align`) -> null (fallback to full rewrite)
-    const alignMismatch = editorA.schema.nodeFromJSON({
-      type: 'doc',
-      content: [
-        {
-          type: 'docParagraph',
-          attrs: { docxIndex: 0, docxEpoch: 1, align: 'center' },
-          content: [{ type: 'text', text: 'Hello' }],
-        },
-      ],
-    })
-    expect(planAnchorRebase(editorA.state.doc, alignMismatch)).toBeNull()
+    expect(
+      planAnchorRebase(
+        editorA.state.doc,
+        docOf({ align: 'left' }, [{ type: 'text', text: 'Hello!' }]),
+      ),
+    ).toBeNull()
+    expect(
+      planAnchorRebase(
+        editorA.state.doc,
+        docOf({ align: 'left' }, [{ type: 'text', text: 'Jello' }]),
+      ),
+    ).toBeNull()
+  })
 
-    // Differ in text content -> null
-    const textMismatch = editorA.schema.nodeFromJSON({
-      type: 'doc',
-      content: [
-        {
-          type: 'docParagraph',
-          attrs: { docxIndex: 0, docxEpoch: 1, align: 'left' },
-          content: [{ type: 'text', text: 'Hello!' }],
-        },
-      ],
-    })
-    expect(planAnchorRebase(editorA.state.doc, textMismatch)).toBeNull()
+  const RICH_RPR =
+    '<w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial"/><w:sz w:val="24"/><w:lang w:val="en-US"/></w:rPr>'
+  const firstRunRPr = async (path: string, text: string) => {
+    const zip = await JSZip.loadAsync(await readFile(path))
+    const xml = await zip.file('word/document.xml')!.async('string')
+    const run = new RegExp(
+      `<w:r>(<w:rPr>(?:(?!</w:rPr>).)*</w:rPr>)?<w:t(?: [^>]*)?>${text}</w:t>`,
+    ).exec(xml)
+    return run ? (run[1] ?? '') : null
+  }
+
+  it.each([
+    ['a run with no properties of its own', '', false],
+    ['a run with no properties of its own, autosaved', '', true],
+    ['a run that has font, size and language', RICH_RPR, false],
+  ])('Undo takes back Bold applied before a save: %s', async (_name, rPr, auto) => {
+    const { editor, ctx, path, state } = await createDocFixture(
+      `<w:p><w:r>${rPr}<w:t>alpha bravo</w:t></w:r></w:p><w:p><w:r><w:t>second</w:t></w:r></w:p>`,
+    )
+    const isBold = () => {
+      let bold = false
+      editor.state.doc.nodesBetween(7, 12, (node) => {
+        if (node.isText && node.marks.some((mark) => mark.type.name === 'bold')) bold = true
+      })
+      return bold
+    }
+    editor.chain().setTextSelection({ from: 7, to: 12 }).toggleMark('bold').run()
+    expect(isBold()).toBe(true)
+    state.dirtyRef.current = true
+
+    expect(await save(ctx, false, auto)).toBe(true)
+    expect(await firstRunRPr(path, 'bravo')).toContain('<w:b/>')
+    expect(isBold()).toBe(true)
+    expect(editor.state.selection.from).toBe(7)
+    expect(editor.state.selection.to).toBe(12)
+    expect(editor.can().undo()).toBe(true)
+
+    editor.commands.undo()
+    expect(isBold()).toBe(false)
+    expect(paragraphTexts(editor)).toEqual(['alpha bravo', 'second'])
+    state.dirtyRef.current = true
+    expect(await save(ctx, false, auto)).toBe(true)
+    // one run again, with the properties it had before Bold
+    expect(await firstRunRPr(path, 'alpha bravo')).toBe(rPr)
+
+    editor.commands.redo()
+    expect(isBold()).toBe(true)
+    state.dirtyRef.current = true
+    expect(await save(ctx, false, auto)).toBe(true)
+    expect(await firstRunRPr(path, 'bravo')).toContain('<w:b/>')
+  })
+
+  it.each([
+    ['a run with no properties of its own', ''],
+    ['a run that has font, size and language', RICH_RPR],
+  ])('Undo takes back a font size applied before a save: %s', async (_name, rPr) => {
+    const { editor, ctx, path, state } = await createDocFixture(
+      `<w:p><w:r>${rPr}<w:t>alpha bravo</w:t></w:r></w:p>`,
+    )
+    const sizeAt = (pos: number) =>
+      editor.state.doc
+        .resolve(pos)
+        .marks()
+        .find((mark) => mark.type.name === 'docTextStyle')?.attrs.sizeHalfPoints ?? null
+    const before = sizeAt(9)
+    editor
+      .chain()
+      .setTextSelection({ from: 7, to: 12 })
+      .setMark('docTextStyle', { sizeHalfPoints: 40 })
+      .run()
+    expect(sizeAt(9)).toBe(40)
+    state.dirtyRef.current = true
+    expect(await save(ctx, false, false)).toBe(true)
+    expect(await firstRunRPr(path, 'bravo')).toContain('<w:sz w:val="40"/>')
+
+    expect(editor.can().undo()).toBe(true)
+    editor.commands.undo()
+    expect(sizeAt(9)).toBe(before)
+    state.dirtyRef.current = true
+    expect(await save(ctx, false, false)).toBe(true)
+    expect(await firstRunRPr(path, 'alpha bravo')).toBe(rPr)
   })
 
   it('Save -> Undo -> Save remaps restored docProtected anchor instead of dropping it', async () => {

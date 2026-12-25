@@ -11,7 +11,7 @@ import { join, resolve } from 'node:path'
 import { createRequire } from 'node:module'
 import JSZip from 'jszip'
 import type { SlidesApi } from '../apps/slides/src/shared/ipc'
-import { holdEvaluations } from './helpers'
+import { holdEvaluations, reveal } from './helpers'
 
 declare global {
   interface Window {
@@ -24,7 +24,7 @@ declare global {
  * - a superscript run keeps its size however often the text is edited;
  * - a press on a panel button's icon does not end the text edit;
  * - Escape with a menu open closes that menu and nothing under it;
- * - the Paragraph panel stays inside a short window and scrolls.
+ * - the bullet library (Paragraph ▸ Bullets ⌄) stays inside a short window and scrolls.
  *
  * The rectangle is centred on the slide so a click at the stage centre selects it.
  */
@@ -136,16 +136,11 @@ const boxText = (page: Page) =>
     return (node?.text?.lines ?? []).map((l) => l.runs.map((r) => r.text).join('')).join('\n')
   })
 
-const paragraphPanel = async (page: Page) => {
-  const trigger = page
-    .locator('.ribbon-body .ribbon-group')
-    .filter({ has: page.locator('.ribbon-group-label', { hasText: /^Paragraph$/ }) })
-    .locator('button.rb-big')
-    .first()
-  await trigger.click({ timeout: 15_000 })
-  const panel = page.locator('.rb-para-drop')
-  await expect(panel).toBeVisible()
-  return panel
+/** Home ▸ Paragraph: its controls sit in two rows, on the band or, in a narrow window, under the group's one button */
+const paragraphGroup = async (page: Page) => {
+  const group = page.locator('.ribbon-body [data-ribbon-group="paragraph"]')
+  await reveal(group.locator('button[aria-label="Line Spacing"]'))
+  return group
 }
 
 test('a superscript run keeps its size through two text edits', async () => {
@@ -177,7 +172,7 @@ test('a superscript run keeps its size through two text edits', async () => {
   }
 })
 
-test('a press on the icon of a Paragraph panel button leaves the text edit open', async () => {
+test('a press on the icon of a Paragraph band button leaves the text edit open', async () => {
   test.setTimeout(180_000)
   const deck = await openDeck(EMPTY)
   const { page } = deck
@@ -188,8 +183,8 @@ test('a press on the icon of a Paragraph panel button leaves the text edit open'
     const editor = page.locator('.slide-text-editor')
     await expect(editor).toBeFocused()
 
-    const panel = await paragraphPanel(page)
-    const icon = panel.locator('button[aria-label="Line Spacing"] svg').first()
+    const group = await paragraphGroup(page)
+    const icon = group.locator('button[aria-label="Line Spacing"] svg').first()
     await icon.scrollIntoViewIfNeeded()
     const box = (await icon.boundingBox())!
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
@@ -209,7 +204,7 @@ test('a press on the icon of a Paragraph panel button leaves the text edit open'
   }
 })
 
-test('Escape with ribbon menus open closes the innermost one each time and leaves the text edit alone', async () => {
+test('Escape with a ribbon menu open closes that menu and leaves the text edit alone', async () => {
   test.setTimeout(180_000)
   const deck = await openDeck(EMPTY)
   const { page } = deck
@@ -220,22 +215,20 @@ test('Escape with ribbon menus open closes the innermost one each time and leave
     const editor = page.locator('.slide-text-editor')
     await expect(editor).toBeFocused()
 
-    const panel = await paragraphPanel(page)
-    const spacing = panel.locator('button[aria-label="Line Spacing"]')
+    const group = await paragraphGroup(page)
+    const spacing = group.locator('button[aria-label="Line Spacing"]')
     await spacing.scrollIntoViewIfNeeded()
     const box = (await spacing.boundingBox())!
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
     await page.mouse.down()
     await page.mouse.up()
-    const menu = panel.locator('.rb-drop.rb-menu')
+    const menu = group.locator('.rb-drop.rb-menu')
     await expect(menu).toBeVisible()
 
-    // the menu opened from the panel goes first, the panel on the next press
+    // the menu opened from the band closes; there is no panel under it any more
     await page.keyboard.press('Escape')
     await expect(menu).toHaveCount(0)
-    await expect(panel).toBeVisible()
-    await page.keyboard.press('Escape')
-    await expect(panel).toHaveCount(0)
+    await expect(spacing).toBeVisible()
     // an Escape that reached the editor would have ended the edit a moment later
     await page.waitForTimeout(500)
     await expect(editor).toHaveCount(1)
@@ -250,13 +243,18 @@ test('Escape with ribbon menus open closes the innermost one each time and leave
   }
 })
 
-test('the Paragraph panel stays inside a short window and scrolls to its last control', async () => {
+test('the bullet library stays inside a short window and scrolls to its last control', async () => {
   test.setTimeout(180_000)
   const deck = await openDeck(EMPTY, { width: 1100, height: 700 })
   const { page } = deck
   try {
     await page.locator('.stage-wrap').first().click()
-    const panel = await paragraphPanel(page)
+    const group = await paragraphGroup(page)
+    const caret = group.locator('.rb-isplit-caret[aria-label="Bullets"]')
+    await caret.scrollIntoViewIfNeeded()
+    await caret.click()
+    const panel = page.locator('.rb-drop.rb-para-drop.rb-list-drop')
+    await expect(panel).toBeVisible()
     const viewport = await page.evaluate(() => ({ w: window.innerWidth, h: window.innerHeight }))
     const frame = (await panel.boundingBox())!
     expect(frame.y + frame.height).toBeLessThanOrEqual(viewport.h)

@@ -928,10 +928,8 @@ export function directParaFormat(
 > {
   const direct = (k: string) => eff.source[k] === 'direct'
   const f: ReturnType<typeof directParaFormat> = {}
-  if (eff.bidi) {
-    if (direct('bidi')) f.bidi = true
-    else f.bidiInherited = true
-  }
+  if (direct('bidi')) f.bidi = eff.bidi
+  else if (eff.bidi) f.bidiInherited = true
   if (direct('align') && eff.align) f.align = eff.align
   if (direct('line')) Object.assign(f, effectiveLineFormat(eff.spacing.line))
   if (direct('spaceBeforeAuto')) f.spaceBeforeAuto = eff.spacing.beforeAuto

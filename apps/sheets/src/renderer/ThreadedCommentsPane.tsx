@@ -19,6 +19,7 @@ import {
 } from './threaded-comments'
 import { revealCellBelowFreeze } from './univer-sync'
 import type { UniverRuntime } from './univer-state'
+import { PanelGlyph } from './panel-glyphs'
 
 function formatStamp(dT: string): string {
   const date = parseThreadTimestamp(dT)
@@ -264,7 +265,7 @@ export function ThreadedCommentsPane({
           aria-label={t('appThreadCancel')}
           onClick={() => threadPane.close()}
         >
-          ×
+          <PanelGlyph name="close" />
         </button>
       </header>
       <div className="tc-list">

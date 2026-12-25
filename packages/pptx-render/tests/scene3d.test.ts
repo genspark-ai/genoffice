@@ -4,6 +4,8 @@ import {
   inPlaneRotationDeg,
   flattenSvgPath,
   ellipseRing,
+  insetRing,
+  insetRingWithin,
   roundRectRing,
   type Scene3DProps,
 } from '../src/scene3d'
@@ -474,9 +476,9 @@ describe('top bevel on a tilted or extruded shape', () => {
     expect(wire.faces).toEqual(bevelled(undefined, { material: 'legacyWireframe' }, 30).faces)
   })
 
-  it("the shape's line follows the outline where the shadow is cast, not the inset face", () => {
-    const line = { strokeColor: '#FF0000', strokeWidthPx: 2 }
-    const make = (bevel: typeof ANGLE | undefined, depthPx = 0) =>
+  it("the shape's line lies on the bevel, half its width in from the outline, and frames nothing", () => {
+    const line = { strokeColor: '#FF0000', strokeWidthPx: 6 }
+    const make = (bevel: typeof ANGLE | undefined, depthPx = 0, lined = true) =>
       buildExtrusion({
         rings: [[0, 0, W, 0, W, H, 0, H]],
         w: W,
@@ -486,25 +488,23 @@ describe('top bevel on a tilted or extruded shape', () => {
         scene: { cameraPreset: 'isometricTopUp', lightRig: 'threePt', lightDir: 't' },
         frontColor: '#4472C4',
         sideColor: '#4472C4',
-        ...line,
+        ...(lined ? line : {}),
         ...(bevel ? { bevel } : {}),
       })!
+    const red = (c: string) =>
+      parseInt(c.slice(1, 3), 16) >
+      2 * Math.max(parseInt(c.slice(3, 5), 16), parseInt(c.slice(5, 7), 16))
     for (const depthPx of [0, 30]) {
       const r = make(ANGLE, depthPx)
-      const stroked = r.faces.filter((f) => f.stroke)
-      // one line, the last thing drawn, on the contour the shadow uses
-      expect(stroked).toHaveLength(1)
-      expect(r.faces.at(-1)).toEqual({
-        path: r.shadowPath,
-        color: 'transparent',
-        stroke: '#FF0000',
-        strokeWidthPx: 2,
-      })
-      // the front face keeps its fill and is found as the face that backs the shadow
-      const front = r.faces.at(-2)!
-      expect(front.stroke).toBeUndefined()
-      expect(front.color).not.toBe('transparent')
-      expect(box([front.path]).b).toBeLessThan(box([r.shadowPath!]).b)
+      const bare = make(ANGLE, depthPx, false)
+      expect(r.faces.filter((f) => f.stroke)).toHaveLength(0)
+      // each strip seen is cut in two where the line ends: the outer piece red, the inner blue
+      const lined = r.faces.filter((f) => red(f.color))
+      const strips = bare.faces.length - 2 - (depthPx ? 2 : 0)
+      expect(lined).toHaveLength(strips)
+      expect(r.faces).toHaveLength(bare.faces.length + strips)
+      // the front face is the last thing drawn, with its own fill
+      expect(r.faces.at(-1)).toEqual(bare.faces.at(-1))
     }
     // without a bevel the line stays on the front cap, as it was
     const plain = make(undefined, 30)
@@ -513,8 +513,41 @@ describe('top bevel on a tilted or extruded shape', () => {
     expect(plain.faces.filter((f) => f.stroke)).toHaveLength(1)
   })
 
-  it('seen from behind, the line goes with the front cap it belongs to, bevelled or not', () => {
-    const behind = (bevel: typeof ANGLE | undefined, lon: number) =>
+  it('a bevel at the back is the colour of the line, the walls the colour of the depth', () => {
+    const behind = (strokeColor?: string) =>
+      buildExtrusion({
+        rings: [[0, 0, W, 0, W, H, 0, H]],
+        w: W,
+        h: H,
+        depthPx: 30,
+        zPx: 0,
+        scene: {
+          cameraPreset: 'orthographicFront',
+          cameraRot: { lat: 0, lon: 150 * 60000, rev: 0 },
+          extrusionColor: '#00B050',
+        },
+        frontColor: '#4472C4',
+        sideColor: '#00B050',
+        bevelBottom: ANGLE,
+        ...(strokeColor ? { strokeColor, strokeWidthPx: 2 } : {}),
+      })!
+    const hue = (c: string) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16))
+    const top = (c: string) => hue(c).indexOf(Math.max(...hue(c)))
+    const tones = (r: ReturnType<typeof behind>) => r.faces.map((f) => top(f.color))
+    const bare = tones(behind())
+    const lined = tones(behind('#FF0000'))
+    // no line: the bevel is the fill's blue, the wall green
+    expect(bare).not.toContain(0)
+    expect(bare.filter((t) => t === 1)).toHaveLength(1)
+    // with one the same strips are red, the wall still green, the back cap still blue
+    expect(lined).toHaveLength(bare.length)
+    expect(lined.filter((t) => t === 1)).toHaveLength(1)
+    expect(lined.filter((t) => t === 0).length).toBeGreaterThan(0)
+    expect(lined[0]).toBe(2)
+  })
+
+  it('seen from behind, the line goes with the front cap it belongs to', () => {
+    const behind = (lon: number) =>
       buildExtrusion({
         rings: [[0, 0, W, 0, W, H, 0, H]],
         w: W,
@@ -529,18 +562,15 @@ describe('top bevel on a tilted or extruded shape', () => {
         sideColor: '#4472C4',
         strokeColor: '#FF0000',
         strokeWidthPx: 2,
-        ...(bevel ? { bevel } : {}),
       })!
-    for (const bevel of [undefined, ANGLE]) {
-      // turned past edge-on: the back cap and a wall face the eye, the front cap does not
-      const back = behind(bevel, 150)
-      expect(back.faces.length).toBeGreaterThan(0)
-      expect(back.faces.filter((f) => f.stroke)).toHaveLength(0)
-      // turned a little: the cap is seen, and its line is the last thing drawn
-      const front = behind(bevel, 30)
-      expect(front.faces.filter((f) => f.stroke)).toHaveLength(1)
-      expect(front.faces.at(-1)!.stroke).toBe('#FF0000')
-    }
+    // turned past edge-on: the back cap and a wall face the eye, the front cap does not
+    const back = behind(150)
+    expect(back.faces.length).toBeGreaterThan(0)
+    expect(back.faces.filter((f) => f.stroke)).toHaveLength(0)
+    // turned a little: the cap is seen, and its line is the last thing drawn
+    const front = behind(30)
+    expect(front.faces.filter((f) => f.stroke)).toHaveLength(1)
+    expect(front.faces.at(-1)!.stroke).toBe('#FF0000')
   })
 
   it('a hole is bevelled into the material around it', () => {
@@ -579,5 +609,96 @@ describe('top bevel on a tilted or extruded shape', () => {
     const holes = [ring, plain].map((r) => box([r.faces.at(-1)!.path.split('Z')[1]! + 'Z']))
     // the hole of the face is wider than the hole of the outline
     expect(holes[0]!.r - holes[0]!.l).toBeGreaterThan(holes[1]!.r - holes[1]!.l)
+  })
+})
+
+describe('a bevel wider than the shape allows', () => {
+  it('a corner rounder than the inset comes to one sharp corner, not through itself', () => {
+    const ring = roundRectRing(136, 104, 21, 6)
+    const { pts, reach } = insetRingWithin(ring, [ring], 27)
+    const seen = new Set<string>()
+    for (let i = 0; i < pts.length; i += 2)
+      seen.add(`${pts[i]!.toFixed(1)},${pts[i + 1]!.toFixed(1)}`)
+    expect([...seen].sort()).toEqual(['109.0,27.0', '109.0,77.0', '27.0,27.0', '27.0,77.0'])
+    expect(Math.min(...reach!)).toBeCloseTo(27, 1)
+    // an inset the corners can take is the plain mitre
+    expect(insetRingWithin(ring, [ring], 10)).toEqual({ pts: insetRing(ring, [ring], 10) })
+  })
+
+  it('an arrow narrower than twice the inset stops on its ridge, inside the outline', () => {
+    // a left-right arrow 134 x 48: heads 24 long, shaft 24 thick
+    const ring = [0, 24, 24, 0, 24, 12, 110, 12, 110, 0, 134, 24, 110, 48, 110, 36, 24, 36, 24, 48]
+    const { pts, reach } = insetRingWithin(ring, [ring], 27)
+    for (let i = 0; i < pts.length; i += 2) {
+      expect(pts[i + 1]!).toBeCloseTo(24, 0)
+      expect(pts[i]!).toBeGreaterThan(0)
+      expect(pts[i]!).toBeLessThan(134)
+    }
+    expect(Math.max(...reach!)).toBeLessThan(14)
+    const ext = buildExtrusion({
+      rings: [ring],
+      w: 134,
+      h: 48,
+      depthPx: 0,
+      zPx: 0,
+      scene: { cameraPreset: 'orthographicFront', cameraRot: { lat: 0, lon: 0, rev: 60000 } },
+      frontColor: '#A6A6A6',
+      sideColor: '#A6A6A6',
+      bevel: { wPx: 27, hPx: 5, preset: 'softRound' },
+    })!
+    // (the camera only turns it in its plane: every face stays within the arrow's reach)
+    const far = ext.faces
+      .flatMap((f) => (f.path.match(/-?\d+(\.\d+)?/g) ?? []).map(Number))
+      .reduce((m, v, i, a) => (i % 2 ? Math.max(m, Math.hypot(a[i - 1]! - 67, v - 24)) : m), 0)
+    expect(far).toBeLessThanOrEqual(67.5)
+  })
+
+  const toothed = (n: number, amp: number) =>
+    Array.from({ length: n }, (_, i) => {
+      const a = (i / n) * Math.PI * 2
+      const rad = 100 + (i % 2 ? amp : -amp)
+      return [200 + rad * Math.cos(a), 200 + rad * Math.sin(a)]
+    }).flat()
+  const bevelled = (rings: number[][], wPx: number) =>
+    buildExtrusion({
+      rings,
+      w: 400,
+      h: 400,
+      depthPx: 10,
+      zPx: 0,
+      scene: { cameraPreset: 'isometricTopUp' },
+      frontColor: '#4472C4',
+      sideColor: '#4472C4',
+      bevel: { wPx, hPx: 8, preset: 'circle' },
+    })!
+
+  it('a finely toothed outline still gets its whole bevel, inside the shape', () => {
+    const ring = toothed(1600, 2)
+    const { pts, reach } = insetRingWithin(ring, [ring], 20)
+    expect(Math.min(...reach!)).toBeGreaterThan(19)
+    for (let i = 0; i < pts.length; i += 2) {
+      const r = Math.hypot(pts[i]! - 200, pts[i + 1]! - 200)
+      expect(r).toBeLessThan(98 - 19)
+      expect(r).toBeGreaterThan(98 - 23)
+    }
+  })
+
+  it('many vertices that stop short cost little more than the plain mitre', () => {
+    const stems = Array.from({ length: 40 }, (_, g) =>
+      Array.from({ length: 30 }, (_, i) => [
+        (g % 10) * 30 + 10 + 3 * Math.cos((i / 30) * 6.283),
+        Math.floor(g / 10) * 40 + 15 + 14 * Math.sin((i / 30) * 6.283),
+      ]).flat(),
+    )
+    const comb: number[] = []
+    for (let i = 0; i < 500; i++) comb.push(i * 8, 40, i * 8, 0, i * 8 + 4, 0, i * 8 + 4, 40)
+    comb.push(4000, 40, 4000, 50, 0, 50)
+    const t = performance.now()
+    expect(bevelled(stems, 6).faces.length).toBeGreaterThan(1000)
+    expect(bevelled([toothed(800, 3)], 8).faces.length).toBeGreaterThan(1000)
+    expect(bevelled([toothed(1600, 2)], 20).faces.length).toBeGreaterThan(1000)
+    expect(insetRingWithin(comb, [comb], 8).reach).toBeDefined()
+    // (walked again for every strip against every edge these took over ten seconds)
+    expect(performance.now() - t).toBeLessThan(2500)
   })
 })

@@ -87,7 +87,7 @@ test('a picked box resizes by its handles: live re-wrap, undo, saved over more l
     const page = await waitForPageWithUrl(launched.app, '://pdf/')
     await expect(page.locator('.textLayer span').first()).toBeVisible({ timeout: 30_000 })
     await page.locator('.ribbon-tab', { hasText: /^Edit$/ }).click()
-    await page.locator('button.rb-big', { hasText: 'Edit text' }).click()
+    await page.locator('button.rb-big:not(.rb-group-fold)', { hasText: 'Edit text' }).click()
 
     const first = page.locator('.textLayer span', { hasText: 'Paper boxes hold' })
     const picked = page.locator('.pdf-textblock-box.is-picked')

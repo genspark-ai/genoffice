@@ -10,7 +10,7 @@ export const OPENABLE_FAMILIES = {
   pdf: ['pdf'],
   md: ['md', 'markdown', 'txt', 'json'],
   html: ['html', 'htm'],
-  whiteboard: ['whiteboard', 'vsdx', 'vsdm'],
+  whiteboard: ['board', 'whiteboard', 'vsdx', 'vsdm'],
 } as const satisfies Record<string, readonly string[]>
 
 export type OpenableFamily = keyof typeof OPENABLE_FAMILIES

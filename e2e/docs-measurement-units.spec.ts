@@ -104,7 +104,7 @@ test.describe('docs measurement unit preference', () => {
       }
 
       await page.locator('.ribbon-tab', { hasText: /^View$/ }).click()
-      await page.getByRole('button', { name: 'Ruler', exact: true }).click()
+      await page.getByRole('checkbox', { name: 'Ruler', exact: true }).click()
       await expect(page.locator('.ruler')).toBeVisible()
 
       // inches: numbered from the left margin, one label per inch on both sides

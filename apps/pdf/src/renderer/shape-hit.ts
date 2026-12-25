@@ -1,6 +1,7 @@
+import { VISUAL_SIGNATURE_CONTENT_PREFIX } from '../shared/ipc'
 import type { DrawingInput } from '../shared/ipc'
 
-export type ShapeAnnotType = 'ink' | 'square' | 'circle' | 'line' | 'polygon' | 'caret'
+export type ShapeAnnotType = 'ink' | 'square' | 'circle' | 'line' | 'polygon' | 'caret' | 'stamp'
 
 /** pdf.js annotationType → the shape subtypes the Draw tools write */
 export const SHAPE_TYPE_BY_ANNOT: Record<number, ShapeAnnotType> = {
@@ -8,6 +9,7 @@ export const SHAPE_TYPE_BY_ANNOT: Record<number, ShapeAnnotType> = {
   5: 'square',
   6: 'circle',
   7: 'polygon',
+  13: 'stamp',
   14: 'caret',
   15: 'ink',
 }
@@ -81,7 +83,14 @@ export interface PdfJsShapeData {
   vertices?: ArrayLike<number> | null
   lineCoordinates?: number[] | null
   borderStyle?: { width?: number } | null
+  hasAppearance?: boolean
+  contentsObj?: { str?: string } | null
+  annotationFlags?: number
 }
+
+// /F bits: Hidden, NoZoom, NoRotate, NoView, ReadOnly, Locked. The first and the last
+// three say hands off; with NoZoom or NoRotate the picture is not drawn at the /Rect.
+const STAMP_FIXED_FLAGS = 2 | 8 | 16 | 32 | 64 | 128
 
 // save-pdf.ts pads /Rect by width + 2 around the stroke; other writers put the stroke
 // on the rect, half a width in. The band from the rect to our stroke's inner edge covers both.
@@ -101,6 +110,15 @@ export function toSavedShape(a: PdfJsShapeData, pageIndex: number): SavedShapeAn
   // Only ref-backed annots can be addressed for deletion (id "123R" → object 123)
   const objNum = /^(\d+)R$/.exec(a.id)
   if (!type || !objNum || a.rect.length < 4) return null
+  // A stamp is offered when it has a picture to move and its flags let it be moved;
+  // one that fills a signature field belongs to that field
+  if (
+    type === 'stamp' &&
+    (!a.hasAppearance ||
+      ((a.annotationFlags ?? 0) & STAMP_FIXED_FLAGS) !== 0 ||
+      a.contentsObj?.str?.startsWith(VISUAL_SIGNATURE_CONTENT_PREFIX))
+  )
+    return null
   const rect: Rect = [a.rect[0]!, a.rect[1]!, a.rect[2]!, a.rect[3]!]
   const width = Math.max(0, a.borderStyle?.width ?? 1)
   const slack = width / 2
@@ -128,6 +146,22 @@ export function toSavedShape(a: PdfJsShapeData, pageIndex: number): SavedShapeAn
     }
   }
   return { pageIndex, objNum: Number(objNum[1]), type, rect, outline }
+}
+
+/**
+ * Who takes a click among the saved shapes under it (topmost first). A drawn shape
+ * is hit on its stroke and sits above the markups it crosses, so it goes first. A
+ * stamp is hit anywhere on its picture: it goes after the text markups under it,
+ * or a large stamp would leave them out of reach.
+ */
+export function clickTargets(under: readonly SavedShapeAnnot[]): {
+  first?: SavedShapeAnnot
+  last?: SavedShapeAnnot
+} {
+  return {
+    first: under.find((a) => a.type !== 'stamp'),
+    last: under.find((a) => a.type === 'stamp'),
+  }
 }
 
 function segmentDistance(

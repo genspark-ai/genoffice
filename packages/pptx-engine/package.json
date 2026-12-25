@@ -11,6 +11,7 @@
     "./table-grid": "./src/table-grid.ts",
     "./identity": "./src/identity.ts",
     "./chart-workbook": "./src/chart-workbook.ts",
+    "./chart-part": "./src/chart-part.ts",
     "./chartex-build": "./src/chartex-build.ts",
     "./dgm-hier": "./src/dgm-hier.ts",
     "./dgm-parts": "./src/dgm-parts.ts",

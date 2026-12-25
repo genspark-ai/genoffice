@@ -1,0 +1,262 @@
+/* Status bar (Word/PowerPoint for Mac metrics, same spec as Docs) and the
+ * stage rulers (PowerPoint scale band). Loaded right after styles.css so
+ * these rules win at equal specificity. */
+
+:root {
+  --slides-status-rule: #c1c1c1;
+  --slides-zoom-slider: #a8a8a8;
+  --slides-zoom-knob: #ffffff;
+  --slides-zoom-knob-shadow: 0 0 0 0.5px rgb(0 0 0 / 14%), 0 1px 2px rgb(0 0 0 / 22%);
+  --slides-status-view-on: rgb(0 0 0 / 25%);
+  --slides-ruler-band: #fdfdfd;
+  --slides-ruler-edge: #e3e3e3;
+  --slides-ruler-num: #808080;
+  --slides-ruler-mark: #c0c0c0;
+  --slides-ruler-margin: #dfdfdf;
+}
+
+[data-theme='dark'] {
+  --slides-status-rule: var(--toolbar-hairline);
+  --slides-zoom-slider: #5c5c5c;
+  --slides-zoom-knob: #cfcfcf;
+  --slides-zoom-knob-shadow: 0 0 0 0.5px rgb(0 0 0 / 40%), 0 1px 2px rgb(0 0 0 / 45%);
+  --slides-status-view-on: rgb(255 255 255 / 20%);
+  --slides-ruler-band: #2a2a2a;
+  --slides-ruler-edge: #444;
+  --slides-ruler-num: #a0a0a0;
+  --slides-ruler-mark: #5f5f5f;
+  --slides-ruler-margin: #3d3d3d;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']):not([data-theme='dark']) {
+    --slides-status-rule: var(--toolbar-hairline);
+    --slides-zoom-slider: #5c5c5c;
+    --slides-zoom-knob: #cfcfcf;
+    --slides-zoom-knob-shadow: 0 0 0 0.5px rgb(0 0 0 / 40%), 0 1px 2px rgb(0 0 0 / 45%);
+    --slides-status-view-on: rgb(255 255 255 / 20%);
+    --slides-ruler-band: #2a2a2a;
+    --slides-ruler-edge: #444;
+    --slides-ruler-num: #a0a0a0;
+    --slides-ruler-mark: #5f5f5f;
+    --slides-ruler-margin: #3d3d3d;
+  }
+}
+
+/* ================= status bar =================
+ * 28px box = 27px bar + 1px hairline, on the ribbon frame's grey so title
+ * bar → ribbon → status bar read as one band. 12px text in the mid-dark
+ * secondary grey, 25px left / 23px right insets, 22px between readouts;
+ * 16px glyphs on 22px-tall plates (5px radius); macOS-style zoom slider:
+ * 100px uniform 4px track, white 18 x 14 pill knob, thin − / + buttons. */
+.status-bar {
+  height: 28px;
+  padding: 0 23px 0 25px;
+  font-size: 12px;
+  color: var(--text-secondary);
+  background: var(--ribbon-frame-bg);
+  border-top: 1px solid var(--slides-status-rule);
+}
+
+.status-item {
+  margin-right: 22px;
+}
+
+.status-msg {
+  opacity: 1;
+}
+
+.status-right {
+  gap: 0;
+}
+
+.status-notes-btn {
+  gap: 4px;
+  height: 22px;
+  padding: 0 6px;
+  border-radius: 5px;
+  font-size: 12px;
+  color: var(--text-secondary);
+  /* plate to plate: 5px, like Word's view buttons */
+  margin-right: 5px;
+}
+
+.status-notes-btn:hover {
+  background: var(--toolbar-hover);
+}
+
+.status-notes-btn.on,
+.status-notes-btn.on:hover {
+  background: var(--toolbar-pressed);
+  color: var(--text);
+}
+
+.status-play-btn {
+  justify-content: center;
+  width: 31px;
+  height: 22px;
+  padding: 0;
+  border-radius: 5px;
+  color: var(--text-secondary);
+  /* plate edge to the − glyph: 10px (the − button carries 6px of it) */
+  margin-right: 4px;
+}
+
+.status-play-btn:hover {
+  background: var(--toolbar-hover);
+}
+
+.status-notes-btn svg,
+.status-play-btn svg {
+  display: block;
+  flex-shrink: 0;
+}
+
+.zoom-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 22px;
+  padding: 0;
+  border-radius: 4px;
+  color: var(--text-secondary);
+}
+
+.zoom-btn:hover {
+  background: var(--toolbar-hover);
+}
+
+.zoom-slider {
+  appearance: none;
+  width: 100px;
+  height: 22px;
+  margin: 0 2px;
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+.zoom-slider:focus {
+  outline: none;
+}
+
+.zoom-slider::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--slides-zoom-slider);
+}
+
+.zoom-slider::-webkit-slider-thumb {
+  appearance: none;
+  width: 18px;
+  height: 14px;
+  margin-top: -5px;
+  border-radius: 7px;
+  background: var(--slides-zoom-knob);
+  box-shadow: var(--slides-zoom-knob-shadow);
+}
+
+.zoom-slider:focus-visible::-webkit-slider-thumb {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.zoom-value {
+  min-width: 38px;
+  margin-left: 6px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ================= stage rulers =================
+ * PowerPoint scale band: 15px near-white band + 1px hairline on the edge
+ * that faces the canvas. The slide's extent is the band's white, the strip
+ * past the slide edges the darker margin grey. Small grey numbers toward the
+ * outer edge, ticks along the inner edge (3px quarters, 5px halves). The
+ * vertical ruler is the same band turned on its side, flush with the stage's
+ * left edge, numbers reading bottom-to-top. */
+.ruler-corner {
+  width: 16px;
+  height: 16px;
+  background: var(--slides-ruler-band);
+  border-right: 1px solid var(--slides-ruler-edge);
+  border-bottom: 1px solid var(--slides-ruler-edge);
+}
+
+.ruler {
+  background: var(--slides-ruler-margin);
+  font-size: 10px;
+  color: var(--slides-ruler-num);
+}
+
+.ruler-h {
+  height: 16px;
+  border-bottom: 1px solid var(--slides-ruler-edge);
+}
+
+.ruler-v {
+  width: 16px;
+  border-right: 1px solid var(--slides-ruler-edge);
+}
+
+.ruler-slide {
+  position: absolute;
+  pointer-events: none;
+  background: var(--slides-ruler-band);
+}
+
+.ruler-h .ruler-slide {
+  top: 0;
+  bottom: 0;
+}
+
+.ruler-v .ruler-slide {
+  left: 0;
+  right: 0;
+}
+
+.ruler-num {
+  font-size: 10px;
+  color: var(--slides-ruler-num);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.ruler-h .ruler-num {
+  top: 0;
+  height: 15px;
+  line-height: 15px;
+  margin-top: -3px;
+  transform: translateX(-50%);
+}
+
+.ruler-v .ruler-num {
+  left: 0;
+  width: 12px;
+  height: 10px;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  transform: translateY(-50%) rotate(-90deg);
+}
+
+.ruler-tick {
+  background: var(--slides-ruler-mark);
+}
+
+.ruler-h .ruler-tick {
+  height: 3px;
+}
+
+.ruler-v .ruler-tick {
+  width: 3px;
+}
+
+.ruler-h .ruler-tick-mid {
+  height: 5px;
+}
+
+.ruler-v .ruler-tick-mid {
+  width: 5px;
+}

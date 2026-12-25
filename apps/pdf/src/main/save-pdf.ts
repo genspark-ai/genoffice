@@ -42,13 +42,14 @@ import type {
   NoteReplyTarget,
   PdfEncryptionInput,
   SavePdfRequest,
+  StampMoveFailure,
   StaticFormFillRecord,
   TextEditFailure,
   TextInsertFailure,
 } from '../shared/ipc'
 import { writePdfAtomically } from './atomic-write'
 import { redactPdf } from './redaction'
-import { removeAnnotations } from './annot-remove'
+import { annotDictMatches, removeAnnotations } from './annot-remove'
 import { openFileBackedDocument, type FileBackedDocument } from './file-backed-document'
 import { appendDocumentUpdate, appendPageContentUpdate } from './incremental-save'
 import { extractEditablePages, extractPages } from './page-extract'
@@ -373,6 +374,33 @@ async function addImageStamp(
   annot.set(PDFName.of('T'), PDFHexString.fromText(author))
   setVisualSignatureMetadata(annot, d.formFieldName)
   appendAnnot(pdfDoc, page, pdfDoc.context.register(annot))
+}
+
+/**
+ * A stamp already in the file, moved or resized: only its /Rect changes. Viewers fit
+ * the appearance's /BBox to the /Rect, so the picture follows and nothing is embedded
+ * again. False when the stamp is no longer on the page: nothing is written for it.
+ */
+function moveSavedStamp(
+  pdfDoc: PDFDocument,
+  page: PDFPage,
+  d: Extract<DrawingInput, { kind: 'image' }>,
+): boolean {
+  const saved = d.saved
+  const annots = page.node.lookupMaybe(PDFName.of('Annots'), PDFArray)
+  if (!saved || !annots) return false
+  const target = { pageIndex: d.pageIndex, subtype: 'stamp' as const, ...saved }
+  let found: PDFDict | undefined
+  for (let i = 0; i < annots.size(); i++) {
+    const entry = annots.get(i)
+    const annot = pdfDoc.context.lookupMaybe(entry, PDFDict)
+    if (!annot || !annotDictMatches(annot, target)) continue
+    const numbered = entry instanceof PDFRef && entry.objectNumber === saved.objNum
+    if (numbered || !found) found = annot
+    if (numbered) break
+  }
+  found?.set(PDFName.of('Rect'), pdfDoc.context.obj(d.rect.map(num)))
+  return found !== undefined
 }
 
 /**
@@ -1558,6 +1586,7 @@ export interface SavePdfSkips {
   skippedTextEdits: TextEditFailure[]
   skippedTextInserts: TextInsertFailure[]
   skippedImageEdits: ImageEditFailure[]
+  skippedStampMoves: StampMoveFailure[]
 }
 
 /** Original page index → index in the saved file (after this request's deletions/reorder);
@@ -1722,6 +1751,7 @@ const NO_SKIPS: SavePdfSkips = {
   skippedTextEdits: [],
   skippedTextInserts: [],
   skippedImageEdits: [],
+  skippedStampMoves: [],
 }
 
 async function saveObjectEdits(
@@ -1766,7 +1796,7 @@ async function saveObjectEditsByUpdate(
   }
   try {
     if (request.annotDeletes?.length) removeAnnotations(document.doc, request.annotDeletes)
-    await applyDocumentEdits(document.doc, request)
+    const skippedStampMoves = await applyDocumentEdits(document.doc, request)
     // fonts and images are only turned into objects here
     await document.doc.flush()
     await appendDocumentUpdate({
@@ -1775,7 +1805,7 @@ async function saveObjectEditsByUpdate(
       document,
       expectedPages: document.doc.getPageCount(),
     })
-    return NO_SKIPS
+    return { ...NO_SKIPS, skippedStampMoves }
   } catch (err) {
     // raised while reading, before anything is written
     if (err instanceof UnsupportedPdfStructure) return null
@@ -1879,6 +1909,7 @@ async function saveContentEditsByPage(
     skippedTextEdits: onSourcePage(scopedSkips.skippedTextEdits),
     skippedTextInserts: onSourcePage(scopedSkips.skippedTextInserts),
     skippedImageEdits: onSourcePage(scopedSkips.skippedImageEdits),
+    skippedStampMoves: [],
   }
   const append = (writeTo: string): Promise<void> =>
     appendPageContentUpdate({
@@ -1905,8 +1936,8 @@ async function saveContentEditsByPage(
     try {
       const staged = join(staging, 'content-edits.pdf')
       await append(staged)
-      await saveObjectEdits(staged, targetPath, rest)
-      return skips
+      const { skippedStampMoves } = await saveObjectEdits(staged, targetPath, rest)
+      return { ...skips, skippedStampMoves }
     } finally {
       await rm(staging, { recursive: true, force: true })
     }
@@ -1938,6 +1969,8 @@ export interface AppliedSaveRequest {
   skippedTextInserts: TextInsertFailure[]
   /** Same, for content-stream image operations */
   skippedImageEdits: ImageEditFailure[]
+  /** Stamps of the file that were to be moved and are no longer on their page */
+  skippedStampMoves: StampMoveFailure[]
 }
 
 async function appendBlankPages(bytes: Uint8Array, blanks: BlankPageInput[]): Promise<Uint8Array> {
@@ -1959,9 +1992,14 @@ async function appendBlankPages(bytes: Uint8Array, blanks: BlankPageInput[]): Pr
  * Everything of a save request that is an edit of the document's objects:
  * form values, annotations, page rotation / removal / order, bookmarks,
  * properties and attachments. Text, image and redaction edits are not made
- * here; they rewrite page content before or after this.
+ * here; they rewrite page content before or after this. Returns the stamp moves
+ * whose stamp is no longer in the file.
  */
-async function applyDocumentEdits(pdfDoc: PDFDocument, request: SavePdfRequest): Promise<void> {
+async function applyDocumentEdits(
+  pdfDoc: PDFDocument,
+  request: SavePdfRequest,
+): Promise<StampMoveFailure[]> {
+  const skippedStampMoves: StampMoveFailure[] = []
   if (request.formValues.length > 0) applyFormValues(pdfDoc, request.formValues)
   const pages = pdfDoc.getPages()
   // Apply rotations first so markup appearances draw lines for the page's final orientation
@@ -1991,7 +2029,13 @@ async function applyDocumentEdits(pdfDoc: PDFDocument, request: SavePdfRequest):
   for (const d of drawings) {
     const page = pages[d.pageIndex]
     if (!page) continue
-    if (d.kind === 'image') await addImageStamp(pdfDoc, page, d, author)
+    if (d.kind === 'image' && d.saved) {
+      if (!moveSavedStamp(pdfDoc, page, d)) {
+        const reason = 'the stamp is no longer on the page'
+        console.warn(`[pdf] stamp move skipped on page ${d.pageIndex + 1}: ${reason}`)
+        skippedStampMoves.push({ pageIndex: d.pageIndex, rect: d.saved.rect, reason })
+      }
+    } else if (d.kind === 'image') await addImageStamp(pdfDoc, page, d, author)
     else if (d.kind === 'link') addLinkAnnot(pdfDoc, pages, page, d)
     else addDrawing(pdfDoc, page, d, noteRefs, measureFontRef, author)
   }
@@ -2082,6 +2126,7 @@ async function applyDocumentEdits(pdfDoc: PDFDocument, request: SavePdfRequest):
   }
   if (request.attachments) applyAttachments(pdfDoc, request.attachments)
   refreshFieldAppearances(pdfDoc)
+  return skippedStampMoves
 }
 
 /** Apply markups + form values + page ops, returning new bytes. Original objects are not reordered (pdf-lib keeps untouched objects). */
@@ -2153,7 +2198,7 @@ export async function applySaveRequest(
     skippedImageEdits = applied.skipped
   }
   const pdfDoc = await PDFDocument.load(bytes, { updateMetadata: false })
-  await applyDocumentEdits(pdfDoc, request)
+  const skippedStampMoves = await applyDocumentEdits(pdfDoc, request)
   // Protection serializes with the document: strings and streams are encrypted in
   // place, so no object/xref stream may be created after this point (all saves here
   // already run with useObjectStreams off). Redaction below re-serializes a cleaned
@@ -2184,6 +2229,7 @@ export async function applySaveRequest(
     skippedTextEdits,
     skippedTextInserts,
     skippedImageEdits,
+    skippedStampMoves,
   }
 }
 

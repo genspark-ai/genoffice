@@ -50,7 +50,7 @@ export function LinkDialog({
   return (
     // data-keep-edit: opening over a text-edit session must not commit it — the run-level
     // link applies to the saved editor selection after the dialog closes
-    <div className="modal-backdrop" data-keep-edit="" onClick={onClose}>
+    <div className="modal-backdrop" data-keep-edit="">
       <div className="modal" {...dialogProps} onClick={(e) => e.stopPropagation()}>
         <h2 id={titleId}>{t('ribbonDlgHyperlink')}</h2>
         <div className="dlg-radio-row">
@@ -181,7 +181,7 @@ export function HeaderFooterDialog({
   )
 
   return (
-    <div className="modal-backdrop" onClick={onClose}>
+    <div className="modal-backdrop">
       <div className="modal" {...dialogProps} onClick={(e) => e.stopPropagation()}>
         <h2 id={titleId}>{t('ribbonDlgHeaderFooter')}</h2>
         {pages && (
@@ -311,7 +311,7 @@ export function EquationDialog({ initial, onInsert, onClose }: EquationDialogPro
   const submit = () => ok && onInsert(latex.trim())
 
   return (
-    <div className="modal-backdrop" onClick={onClose}>
+    <div className="modal-backdrop">
       <div
         className="modal modal-wide equation-dlg"
         {...dialogProps}
@@ -405,7 +405,7 @@ export function TableInsertDialog({
   )
 
   return (
-    <div className="modal-backdrop" onClick={onClose}>
+    <div className="modal-backdrop">
       <div className="modal" {...dialogProps} onClick={(e) => e.stopPropagation()}>
         <h2 id={titleId}>{t('ribbonTableInsertDialog')}</h2>
         <div className="dlg-two-col">

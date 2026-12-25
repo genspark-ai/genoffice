@@ -120,7 +120,9 @@ const gallery = (page: Page) => page.locator('.theme-gallery')
 async function openThemes(page: Page) {
   const tab = page.locator('.ribbon-tab', { hasText: /^Design$/ })
   if (!(await tab.evaluate((el) => el.classList.contains('active')))) await tab.click()
-  await page.locator('.rb-big', { has: page.getByText('Themes', { exact: true }) }).click()
+  await page
+    .locator('.rb-big:not(.rb-group-fold)', { has: page.getByText('Themes', { exact: true }) })
+    .click()
   await expect(gallery(page)).toBeVisible()
 }
 
@@ -181,7 +183,9 @@ test('Design > Themes > Save Current Theme writes a theme file, lists it under C
     await expect(gallery(page).getByTestId('theme-save')).toBeFocused()
     await gallery(page).getByTestId('theme-facet').click()
     await expect.poll(() => look(page)).toMatchObject(FACET)
-    await page.locator('.rb-big', { has: page.getByText('Colors', { exact: true }) }).click()
+    await page
+      .locator('.rb-big:not(.rb-group-fold)', { has: page.getByText('Colors', { exact: true }) })
+      .click()
     await page.getByTestId('theme-colors-blueWarm').click()
     await expect.poll(() => look(page)).toMatchObject(MINE)
 

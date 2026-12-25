@@ -16,12 +16,10 @@ const HAN_OR_KANA = /[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff]/
  * Captions that stay on one line whatever their width. CJK scripts do not
  * put spaces between words, so a space in such a caption only sets off
  * a Latin token (the "AI" in front of a feature name) and breaking there
- * strands the token on a line of its own. The product name is never broken
- * either, so it reads the same as on the Sheets and Slides ribbons, whose
- * captions never wrap.
+ * strands the token on a line of its own.
  */
 export function keepsOneLine(caption: string): boolean {
-  return caption === 'Genspark AI' || HAN_OR_KANA.test(caption)
+  return HAN_OR_KANA.test(caption)
 }
 
 /** the narrowest width that still fits the words on two lines */

@@ -20,6 +20,7 @@ export default defineConfig({
         here,
         '../pptx-engine/src/chart-workbook.ts',
       ),
+      '@genoffice/pptx-engine/chart-part': resolve(here, '../pptx-engine/src/chart-part.ts'),
       '@genoffice/pptx-engine/chartex-build': resolve(here, '../pptx-engine/src/chartex-build.ts'),
       '@genoffice/pptx-engine': resolve(here, '../pptx-engine/src/index.ts'),
       '@genoffice/pptx-render': resolve(here, '../pptx-render/src/index.ts'),

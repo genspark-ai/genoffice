@@ -42,6 +42,16 @@ export const nl = {
   nothingDone: 'Er is niets gewijzigd. Probeer het anders te zeggen.',
   unfinished:
     'Dit is gestopt voordat het af was. Kijk hoe ver het is gekomen en zeg wat er nog moet gebeuren.',
+  confirmPress: 'Op “{label}” drukken in {app}?',
+  confirmKeys: 'Op {label} drukken in {app}?',
+  confirmEnter: 'Op Enter drukken in {app}? Dit kan verzenden of bevestigen.',
+  confirmPassword: 'Typen in het wachtwoordveld van {app}?',
+  confirmPasswordEnter:
+    'Typen in het wachtwoordveld van {app} en op Enter drukken? Dit kan inloggen.',
+  confirmDrop: 'Het neerzetten op “{label}” in {app}?',
+  confirmDrag: '“{label}” slepen in {app}?',
+  confirmYes: 'Doorgaan',
+  confirmNo: 'Annuleren',
   title: 'Modellen voor spraakbesturing',
   asr: 'Spraakherkenning',
   tts: 'Gesproken antwoorden',

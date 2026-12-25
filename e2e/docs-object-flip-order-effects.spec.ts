@@ -471,7 +471,7 @@ test('a group placed by alignment comes apart where the page drew it, and the fi
   )
   const NODES = '.doc-page .doc-protected:has(.doc-textbox)'
   const ungroup = async (page: Page) => {
-    const group = page.locator('.rb-big', { hasText: /^Group$/ })
+    const group = page.locator('.rb-big:not(.rb-group-fold)', { hasText: /^Group$/ })
     if (!(await group.isVisible()))
       await page.locator('.ribbon-tab', { hasText: /^Layout$/ }).click()
     await group.click()

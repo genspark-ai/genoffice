@@ -6,6 +6,7 @@ import type {
   BlockBox,
   PageSlice,
   RowCellBox,
+  RowCellCut,
   RowSplitRule,
   SectionGeom,
   SliceOutputs,
@@ -1529,16 +1530,17 @@ export function computeSectionedSlicesF2(
         advance,
         curSection,
         out?.rowFills
-          ? (row, targetPx, extraPx) =>
+          ? (row, targetPx, extraPx, padPx) =>
               out.rowFills!.push({
                 blockTop: block.top,
                 row,
                 targetPx,
                 ...(extraPx ? { extraPx } : {}),
+                ...(padPx !== undefined ? { padPx } : {}),
               })
           : undefined,
         out?.rowSplits
-          ? (row, rules) => out.rowSplits!.push({ blockTop: block.top, row, rules })
+          ? (row, rules, cuts) => out.rowSplits!.push({ blockTop: block.top, row, rules, cuts })
           : undefined,
       )
       if (block.spaceAfterPx) place(block.spaceAfterPx) // space after the table (may overflow into the bottom margin)
@@ -2000,8 +2002,57 @@ const childAfter = (c: RowCellBox, ch: number) => c.childAfter?.[ch] ?? 0
 const childBefore = (c: RowCellBox, i: number) =>
   i === 0 || c.childOf[i - 1] !== c.childOf[i] ? (c.childBefore?.[c.childOf[i]] ?? 0) : 0
 
+/** bottom of the tallest cell's content (px from the row top), empty paragraphs included */
+function rowContentBottom(row: TableRowBox): number {
+  return Math.max(
+    0,
+    ...(row.cells ?? []).map((c) =>
+      Math.max(
+        c.childBox?.[c.childBox.length - 1]?.[1] ?? 0,
+        c.lines[c.lines.length - 1]?.[1] ?? 0,
+      ),
+    ),
+  )
+}
+
+/** the row stands taller than the fill a previous pass held it at: content of its own */
+const outgrewFill = (row: TableRowBox) =>
+  row.splitFill !== undefined && row.height > row.splitFill + 1.5
+
+/**
+ * A row's height without the split fill a previous pass stamped on it. The
+ * stamped extra is what that pass added, so taking it off the measured height
+ * is only right while the content is what that pass saw: a row edited since
+ * measures the fill (shorter content) or its own taller content, and the extra
+ * taken off either one planned the next split a line or more early. The
+ * height comes from the row as it is now: its measured height once it outgrew
+ * the fill, else its content plus the pad below it stamped with the fill (an
+ * authored minimum holds a row until its content passes it).
+ */
+export function rowNaturalHeight(row: TableRowBox): number {
+  const stamped = row.height - (row.splitExtra ?? 0)
+  if (!row.splitExtra || !row.cells) return stamped
+  if (outgrewFill(row)) return row.height
+  const content = rowContentBottom(row)
+  const minH = row.minHPx
+  let natural = stamped
+  if (row.splitPad !== undefined) natural = Math.max(content + row.splitPad, minH ?? 0)
+  // no pad stamped (the minimum held the row): it is at least as tall as its content
+  else if (minH !== undefined) natural = Math.max(minH, content)
+  natural = Math.min(row.height, natural)
+  // unchanged content: keep the stamped value (free of measuring noise)
+  return Math.abs(natural - stamped) < 0.75 ? stamped : natural
+}
+
+/** the pad to stamp with a fill, when the natural height it comes from is the row's own */
+function rowSplitPad(row: TableRowBox, naturalH: number): number | undefined {
+  if (row.minHPx !== undefined && naturalH <= row.minHPx + 0.5) return undefined
+  if (row.splitExtra && row.splitPad === undefined && !outgrewFill(row)) return undefined
+  return naturalH - rowContentBottom(row)
+}
+
 function rowBottomPad(row: TableRowBox): number {
-  const naturalH = row.height - (row.splitExtra ?? 0)
+  const naturalH = rowNaturalHeight(row)
   const lastBottom = (c: RowCellBox) => (c.lines.length ? c.lines[c.lines.length - 1][1] : 0)
   return Math.max(0, naturalH - Math.max(0, ...(row.cells ?? []).map(lastBottom)))
 }
@@ -2013,11 +2064,15 @@ export function planRowSplit(
   turn: (placed: number, y: number) => number,
   widow = true,
   forcedCuts: readonly number[] = row.forcedCuts ?? [],
-): { lastFragment: number; target: number; rules: RowSplitRule[] } | 'nofit' | null {
+):
+  | { lastFragment: number; target: number; rules: RowSplitRule[]; cuts: RowCellCut[] }
+  | 'nofit'
+  | null {
   const cells = row.cells ?? []
   const next = cells.map(() => 0)
   const dy = cells.map(() => 0)
   const rules: RowSplitRule[] = []
+  const cuts: RowCellCut[] = []
   const lastBottom = (c: RowCellBox) => (c.lines.length ? c.lines[c.lines.length - 1][1] : 0)
   // clip-path insets are border-box relative: without measured boxes the ink
   // extents stand in (synthetic rows tile lines edge to edge)
@@ -2034,7 +2089,7 @@ export function planRowSplit(
     i > 0 && c.childOf[i - 1] === c.childOf[i]
       ? (c.lines[i - 1][1] + c.lines[i][0]) / 2
       : Math.min(c.lines[i][0], childTop(c, c.childOf[i]))
-  const naturalH = row.height - (row.splitExtra ?? 0)
+  const naturalH = rowNaturalHeight(row)
   const padB = rowBottomPad(row)
   // empty paragraphs after a cell's last line are lines of their own (Word
   // carries them over), not row margin: a fragment cut before a cell's last
@@ -2138,7 +2193,8 @@ export function planRowSplit(
     stalled = !progressed && held
     const allDone = cutIdx.every((f, k) => f >= cells[k].lines.length)
     // the whole row box fits (lines and bottom margin): no split at all
-    if (allDone && frag === 0) return { lastFragment: naturalH, target: naturalH, rules: [] }
+    if (allDone && frag === 0)
+      return { lastFragment: naturalH, target: naturalH, rules: [], cuts: [] }
     let target = 0
     if (allDone) {
       target = Math.max(0, ...cells.map((c, k) => lastBottom(c) + dy[k])) + padB
@@ -2202,13 +2258,17 @@ export function planRowSplit(
         rules.push({ from, cell: k, child: last, tail: true, hide: true })
       }
     })
-    if (allDone) return { lastFragment: target - y, target, rules }
+    if (allDone) return { lastFragment: target - y, target, rules, cuts }
     // a continuation opening at a paragraph keeps that paragraph's
     // space-before below the fragment top (Word probe 2026-10-20)
     cells.forEach((c, k) => {
       const fit = cutIdx[k]
       next[k] = fit
-      if (fit < c.lines.length) dy[k] = y + step - lineTop(c, fit) + childBefore(c, fit)
+      if (fit >= c.lines.length) return
+      const beforePx = childBefore(c, fit)
+      const liftPx = y + step - lineTop(c, fit) - dy[k]
+      dy[k] = y + step - lineTop(c, fit) + beforePx
+      cuts.push({ from: y + step, cell: k, lineY: c.lines[fit][0], liftPx, beforePx })
     })
     y += step
     avail = turn(step, y)
@@ -2312,8 +2372,8 @@ function _placeTable(
   pageEmpty: () => boolean,
   newPage: (y: number, section: number, headerH?: number, headerTop?: number) => void,
   curSection: number,
-  onRowFill?: (row: number, targetPx: number, extraPx?: number) => void,
-  onRowSplit?: (row: number, rules: RowSplitRule[]) => void,
+  onRowFill?: (row: number, targetPx: number, extraPx?: number, padPx?: number) => void,
+  onRowSplit?: (row: number, rules: RowSplitRule[], cuts: RowCellCut[]) => void,
 ): number {
   // find header rows (the first N consecutive isHeader rows); a header block
   // taller than a full page doesn't repeat (Word probe 2026-08-16: a block at
@@ -2494,12 +2554,14 @@ function _placeTable(
         if (plan === null) rowSplitOverflows++
         if (plan && plan !== 'nofit') {
           place(plan.lastFragment + (firstFragment ? notes : 0))
-          const naturalH = row.height - (row.splitExtra ?? 0)
-          if (plan.target > naturalH + 0.5) onRowFill?.(ri, plan.target, plan.target - naturalH)
+          const naturalH = rowNaturalHeight(row)
+          if (plan.target > naturalH + 0.5)
+            onRowFill?.(ri, plan.target, plan.target - naturalH, rowSplitPad(row, naturalH))
           if (plan.rules.length > 0)
             onRowSplit(
               ri,
               plan.rules.map((r) => ({ ...r, from: r.from + rowCursor })),
+              plan.cuts.map((c) => ({ ...c, from: c.from + rowCursor })),
             )
           rowCursor += row.height
           if (row.isHeader && ri < headerRows) placedHeader = true

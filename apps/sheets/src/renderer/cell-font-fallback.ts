@@ -111,6 +111,17 @@ export function rewriteScopedFamilies(
   return segments.join(',')
 }
 
+/// A font stack with each canvas-scoped family under the name its face is
+/// registered by, for measuring text as the print page sets it: the page
+/// knows these faces by their own names.
+export function withCanvasScopedFamilies(font: string): string {
+  let out = font
+  for (const [family, scoped] of canvasScopedFamilies) {
+    out = out.replace(new RegExp(`(["'])${family}\\1`, 'i'), `"${scoped}"`)
+  }
+  return out
+}
+
 export interface CellFontAlias {
   readonly family: string
   /// local() face names, tried in order; genuine (Windows) names first so the
@@ -706,16 +717,73 @@ function genuineLocalExists(names: readonly string[]): Promise<boolean> {
 /// lib.dom is missing size-adjust (supported since Chromium 92).
 type FontFaceWidthDescriptors = FontFaceDescriptors & { sizeAdjust?: string | undefined }
 
+const URL_TOKEN = /url\(\s*(["']?)([^"')]+)\1\s*\)/g
+
+function absoluteUrls(css: string, base: string): string {
+  return css.replace(URL_TOKEN, (token, _quote, url: string) => {
+    try {
+      return `url("${new URL(url, base).href}")`
+    } catch {
+      return token
+    }
+  })
+}
+
+const FONT_FACE_RULE = 5
+
+/// The faces added by script, as rules: a FontFace does not give its src back.
+const scriptedFaceRules: string[] = []
+
+function faceRule(
+  family: string,
+  src: readonly string[],
+  descriptors: FontFaceWidthDescriptors,
+): string {
+  const parts = [
+    `font-family:"${family}"`,
+    `src:${absoluteUrls(faceSrc(src), document.baseURI)}`,
+    `font-weight:${String(descriptors.weight ?? '400')}`,
+  ]
+  if (descriptors.sizeAdjust) parts.push(`size-adjust:${descriptors.sizeAdjust}`)
+  if (descriptors.unicodeRange) parts.push(`unicode-range:${descriptors.unicodeRange}`)
+  return `@font-face{${parts.join(';')}}`
+}
+
+/// Every cell font face of the document as @font-face rules with absolute
+/// urls. The print page is another document: without them it sets Calibri
+/// and the other aliased families in wider substitutes than the grid, and
+/// text the grid fits is cut there.
+export function cellFontFaceCss(doc: Document): string {
+  const rules: string[] = []
+  for (const sheet of Array.from(doc.styleSheets)) {
+    let cssRules: CSSRuleList
+    try {
+      cssRules = sheet.cssRules
+    } catch {
+      continue
+    }
+    const base = sheet.href ?? doc.baseURI
+    for (const rule of Array.from(cssRules)) {
+      // by type, so the thousands of other rules are not serialized to be told apart
+      if (rule.type === FONT_FACE_RULE) rules.push(absoluteUrls(rule.cssText, base))
+    }
+  }
+  return [...rules, ...scriptedFaceRules].join('\n')
+}
+
 function addFace(
   family: string,
   src: readonly string[],
   descriptors: FontFaceWidthDescriptors,
   loads: Promise<unknown>[],
+  /// the name the print page knows the family by
+  printFamily = family,
 ): void {
   try {
     const face = new FontFace(family, faceSrc(src), { display: 'block', ...descriptors })
     document.fonts.add(face)
     loads.push(face.load().catch(() => {}))
+    scriptedFaceRules.push(faceRule(printFamily, src, descriptors))
   } catch {
     /* invalid descriptor on this platform — keep the rest */
   }
@@ -727,9 +795,21 @@ function registerAlias(alias: CellFontAlias, loads: Promise<unknown>[]): void {
     family = `__cell-scope ${alias.family}`
     canvasScopedFamilies.set(alias.family.toLowerCase(), family)
   }
-  addFace(family, alias.regular, { weight: '400', sizeAdjust: alias.sizeAdjust }, loads)
+  addFace(
+    family,
+    alias.regular,
+    { weight: '400', sizeAdjust: alias.sizeAdjust },
+    loads,
+    alias.family,
+  )
   if (alias.bold)
-    addFace(family, alias.bold, { weight: '700', sizeAdjust: alias.boldSizeAdjust }, loads)
+    addFace(
+      family,
+      alias.bold,
+      { weight: '700', sizeAdjust: alias.boldSizeAdjust },
+      loads,
+      alias.family,
+    )
   const latin = alias.latin
   if (!latin) return
   const unicodeRange = latin.unicodeRange ?? LATIN_RANGE
@@ -738,6 +818,7 @@ function registerAlias(alias: CellFontAlias, loads: Promise<unknown>[]): void {
     latin.regular,
     { weight: '400', sizeAdjust: latin.sizeAdjust, unicodeRange },
     loads,
+    alias.family,
   )
   if (latin.bold)
     addFace(
@@ -745,6 +826,7 @@ function registerAlias(alias: CellFontAlias, loads: Promise<unknown>[]): void {
       latin.bold,
       { weight: '700', sizeAdjust: latin.boldSizeAdjust, unicodeRange },
       loads,
+      alias.family,
     )
 }
 

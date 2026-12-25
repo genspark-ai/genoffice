@@ -42,6 +42,16 @@ export const ms = {
   nothingDone: 'Tiada apa-apa yang diubah. Cuba sebut dengan cara lain.',
   unfinished:
     'Tugas ini terhenti sebelum selesai. Semak sejauh mana ia telah dibuat, kemudian sebut apa yang masih tinggal.',
+  confirmPress: 'Tekan “{label}” dalam {app}?',
+  confirmKeys: 'Tekan {label} dalam {app}?',
+  confirmEnter: 'Tekan Enter dalam {app}? Ini mungkin menghantar atau mengesahkan.',
+  confirmPassword: 'Taip dalam medan kata laluan {app}?',
+  confirmPasswordEnter:
+    'Taip dalam medan kata laluan {app} dan tekan Enter? Ini mungkin melog masuk.',
+  confirmDrop: 'Lepaskan pada “{label}” dalam {app}?',
+  confirmDrag: 'Seret “{label}” dalam {app}?',
+  confirmYes: 'Teruskan',
+  confirmNo: 'Batal',
   title: 'Model kawalan suara',
   asr: 'Pengecaman pertuturan',
   tts: 'Balasan bersuara',

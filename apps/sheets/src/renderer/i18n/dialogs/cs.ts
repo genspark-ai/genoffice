@@ -131,6 +131,8 @@ export const cs = {
   dlgHfFooterLeft: 'Zápatí · vlevo',
   dlgHfFooterCenter: 'Zápatí · uprostřed',
   dlgHfFooterRight: 'Zápatí · vpravo',
+  dlgMarginsHeader: 'Záhlaví',
+  dlgMarginsFooter: 'Zápatí',
   dlgHfPageNumber: 'Číslo stránky',
   dlgHfPageCount: 'Počet stránek',
   dlgHfDate: 'Datum',

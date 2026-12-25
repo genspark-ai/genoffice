@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest'
-import { applyImageWrap, applyImageZOrder, parseDocx, saveDocx } from '../src/index'
+import {
+  applyImageWrap,
+  applyImageZOrder,
+  anchorFramesOf,
+  parseDocx,
+  patchImageParagraphXml,
+  saveDocx,
+  setAnchorWrapDistances,
+  swapAnchorWrap,
+} from '../src/index'
 import { buildDocx, IMAGE_PARAGRAPH_XML } from './helpers/build-docx'
 
 const ANCHOR_SQUARE_RIGHT_XML =
@@ -265,7 +274,8 @@ describe('image text wrap (wp:anchor)', () => {
     expect(out).toContain(
       '<wp:positionV relativeFrom="margin"><wp:align>bottom</wp:align></wp:positionV>',
     )
-    expect(out).toContain('<wp:wrapSquare wrapText="bothSides"/>')
+    // centred, the picture is on the side its wrap names
+    expect(out).toContain('<wp:wrapSquare wrapText="left"/>')
   })
 
   it('round-trips a position preset through saveDocx + reparse', async () => {
@@ -423,13 +433,73 @@ describe('tight / through wrap (wrapPolygon fidelity)', () => {
   it('free-position drag (posOffset) on a tight image keeps the polygon', () => {
     const out = applyImageWrap(tightXml, 'tight-right', { x: 12345, y: 67890 })
     expect(out).toContain('<wp:posOffset>12345</wp:posOffset>')
-    expect(out).toContain(WRAP_TIGHT_POLYGON)
+    // left of the midline, the wrap says the text is on the left of a picture on the right
+    expect(out).toContain(WRAP_TIGHT_POLYGON.replace('bothSides', 'left'))
   })
 
   it('explicitly switching a tight image to square rebuilds as wrapSquare', () => {
     const out = applyImageWrap(tightXml, 'square-left')
     expect(out).toContain('<wp:wrapSquare wrapText="bothSides"/>')
     expect(out).not.toContain('wp:wrapTight')
+  })
+
+  it('a square picture switched to tight or through gets the outline of its rectangle', async () => {
+    for (const [wrap, element] of [
+      ['tight-right', 'wp:wrapTight'],
+      ['through-right', 'wp:wrapThrough'],
+    ] as const) {
+      const rebuilt = applyImageWrap(ANCHOR_SQUARE_RIGHT_XML, wrap)
+      const swapped = swapAnchorWrap(ANCHOR_SQUARE_RIGHT_XML, wrap)
+      for (const out of [rebuilt, swapped]) {
+        expect(out).not.toContain('wp:wrapSquare')
+        expect(out).toContain(
+          `<${element} wrapText="bothSides"><wp:wrapPolygon edited="0"><wp:start x="0" y="0"/>` +
+            '<wp:lineTo x="0" y="21600"/><wp:lineTo x="21600" y="21600"/>' +
+            `<wp:lineTo x="21600" y="0"/><wp:lineTo x="0" y="0"/></wp:wrapPolygon></${element}>` +
+            '<wp:docPr',
+        )
+      }
+      // the swap leaves the anchor and its position alone
+      expect(swapped).toContain('<wp:positionH relativeFrom="column"><wp:align>right</wp:align>')
+      expect(swapped).toContain('relativeHeight="1"')
+      const doc = await parseDocx(await buildDocx({ bodyXml: swapped, withImage: true }))
+      expect(doc.blocks[0].imageWrap).toBe(wrap)
+    }
+  })
+
+  it('tight and through hand the same outline to each other', () => {
+    const outline =
+      '<wp:wrapPolygon edited="1"><wp:start x="300" y="0"/><wp:lineTo x="0" y="9000"/>' +
+      '<wp:lineTo x="21000" y="21600"/><wp:lineTo x="300" y="0"/></wp:wrapPolygon>'
+    const tight = ANCHOR_SQUARE_RIGHT_XML.replace(
+      '<wp:wrapSquare wrapText="bothSides"/>',
+      `<wp:wrapTight wrapText="left">${outline}</wp:wrapTight>`,
+    )
+    // a rebuild places the picture afresh, so the side comes from the place again
+    for (const [through, text] of [
+      [swapAnchorWrap(tight, 'through-right'), 'left'],
+      [applyImageWrap(tight, 'through-right'), 'bothSides'],
+    ]) {
+      expect(through).toContain(`<wp:wrapThrough wrapText="${text}">${outline}</wp:wrapThrough>`)
+      expect(through).not.toContain('wp:wrapTight')
+      expect(swapAnchorWrap(through, 'tight-right')).toContain(
+        `<wp:wrapTight wrapText="${text}">${outline}</wp:wrapTight>`,
+      )
+    }
+  })
+
+  it('an in-line picture made tight is anchored with a polygon', () => {
+    const out = applyImageWrap(IMAGE_PARAGRAPH_XML, 'tight-left')
+    expect(out).toContain('<wp:anchor ')
+    expect(out).toMatch(/<wp:wrapTight wrapText="bothSides"><wp:wrapPolygon edited="0">/)
+  })
+
+  it('a tight wrap without a polygon is not kept as it is', () => {
+    const bare = ANCHOR_SQUARE_RIGHT_XML.replace(
+      '<wp:wrapSquare wrapText="bothSides"/>',
+      '<wp:wrapTight wrapText="bothSides"/>',
+    )
+    expect(applyImageWrap(bare, 'tight-right')).toContain('<wp:wrapPolygon edited="0">')
   })
 
   it('keeps an inline photo gallery flowing next to banded anchors', async () => {
@@ -505,7 +575,7 @@ describe('tight / through wrap (wrapPolygon fidelity)', () => {
       },
     ])
     const p2 = await parseDocx(saved)
-    expect(p2.blocks[0].imageWrap).toBe('tight-left')
+    expect(p2.blocks[0].imageWrap).toBe('tight-right')
     expect(p2.blocks[0].imageOffsetXEmu).toBe(100)
     expect(p2.blocks[0].originalXml).toContain('<wp:wrapPolygon')
   })
@@ -603,5 +673,159 @@ describe('picture paragraph layout metadata', () => {
       ['column', '100'],
       ['margin', '200'],
     ])
+  })
+})
+
+describe('distance from text and position frames of an anchor', () => {
+  it('writes the sides that are given and differ, leaving the rest of the tag', async () => {
+    const out = setAnchorWrapDistances(ANCHOR_SQUARE_RIGHT_XML, {
+      topEmu: 91440,
+      bottomEmu: 0,
+      leftEmu: 228600,
+    })
+    expect(out).toContain(
+      '<wp:anchor distT="91440" distB="0" distL="228600" distR="114300" simplePos="0" relativeHeight="1"',
+    )
+    const doc = await parseDocx(await buildDocx({ bodyXml: out, withImage: true }))
+    expect(doc.blocks[0]).toMatchObject({
+      imageWrapDistTopEmu: 91440,
+      imageWrapDistBottomEmu: 0,
+      imageWrapDistLeftEmu: 228600,
+      imageWrapDistRightEmu: 114300,
+    })
+  })
+
+  it('keeps the bytes when every side is already at its value', () => {
+    const spaced = ANCHOR_SQUARE_RIGHT_XML.replace('distT="0"', "distT = '0'")
+    expect(setAnchorWrapDistances(spaced, { topEmu: 0, leftEmu: 114300, rightEmu: null })).toBe(
+      spaced,
+    )
+    expect(setAnchorWrapDistances(IMAGE_PARAGRAPH_XML, { topEmu: 5 })).toBe(IMAGE_PARAGRAPH_XML)
+  })
+
+  it('adds a side the anchor does not name and rounds a negative one up to none', () => {
+    const bare = ANCHOR_SQUARE_RIGHT_XML.replace(' distT="0"', '')
+    expect(setAnchorWrapDistances(bare, { topEmu: 12700.4, bottomEmu: -5 })).toContain(
+      '<wp:anchor distT="12700" distB="0" distL="114300"',
+    )
+  })
+
+  it('restates an offset in another frame', async () => {
+    const placed = ANCHOR_SQUARE_RIGHT_XML.replace(
+      '<wp:align>right</wp:align>',
+      '<wp:posOffset>100</wp:posOffset>',
+    )
+    const out = patchImageParagraphXml(placed, {
+      posOffsetX: 914500,
+      posOffsetY: 457200,
+      relH: 'page',
+      relV: 'margin',
+    })
+    expect(out).toContain(
+      '<wp:positionH relativeFrom="page"><wp:posOffset>914500</wp:posOffset></wp:positionH>',
+    )
+    expect(out).toContain(
+      '<wp:positionV relativeFrom="margin"><wp:posOffset>457200</wp:posOffset></wp:positionV>',
+    )
+    const doc = await parseDocx(await buildDocx({ bodyXml: out, withImage: true }))
+    expect(doc.blocks[0]).toMatchObject({
+      imageRelH: 'page',
+      imageRelV: 'margin',
+      imageOffsetXEmu: 914500,
+      imageOffsetYEmu: 457200,
+    })
+  })
+
+  it('restates a frame the file spells with single quotes or spaces', () => {
+    const placed = ANCHOR_SQUARE_RIGHT_XML.replace(
+      '<wp:align>right</wp:align>',
+      '<wp:posOffset>100</wp:posOffset>',
+    )
+      .replace(/<wp:positionH relativeFrom="[^"]*"/, "<wp:positionH relativeFrom = 'column'")
+      .replace(/<wp:positionV relativeFrom="[^"]*"/, "<wp:positionV relativeFrom='paragraph'")
+    const out = patchImageParagraphXml(placed, {
+      posOffsetX: 914500,
+      posOffsetY: 457200,
+      relH: 'page',
+      relV: 'margin',
+    })
+    expect(out).toContain(
+      '<wp:positionH relativeFrom = "page"><wp:posOffset>914500</wp:posOffset></wp:positionH>',
+    )
+    expect(out).toContain(
+      '<wp:positionV relativeFrom="margin"><wp:posOffset>457200</wp:posOffset></wp:positionV>',
+    )
+  })
+
+  it('leaves the frame of an axis placed by alignment', () => {
+    const out = patchImageParagraphXml(ANCHOR_SQUARE_RIGHT_XML, { relH: 'page' })
+    expect(out).toBe(ANCHOR_SQUARE_RIGHT_XML)
+  })
+})
+
+describe('what a wrap change leaves of the anchor', () => {
+  const placed = (x: number, wrap = '<wp:wrapSquare wrapText="bothSides"/>') =>
+    ANCHOR_SQUARE_RIGHT_XML.replace(
+      '<wp:align>right</wp:align>',
+      `<wp:posOffset>${x}</wp:posOffset>`,
+    ).replace('<wp:wrapSquare wrapText="bothSides"/>', wrap)
+  const sideOf = async (xml: string) =>
+    (await parseDocx(await buildDocx({ bodyXml: xml, withImage: true }))).blocks[0].imageWrap
+
+  it('names the frames as the file spells them', () => {
+    expect(anchorFramesOf(ANCHOR_SQUARE_RIGHT_XML)).toEqual({ h: 'column', v: 'paragraph' })
+    expect(
+      anchorFramesOf(
+        ANCHOR_SQUARE_RIGHT_XML.replace('"column"', '"character"').replace('"paragraph"', "'line'"),
+      ),
+    ).toEqual({ h: 'character', v: 'line' })
+    expect(anchorFramesOf(IMAGE_PARAGRAPH_XML)).toEqual({})
+  })
+
+  it('a picture placed by an offset reads back on the side it was given, where it stands', async () => {
+    // at the left of the body: its place reads as left, so the right side has to be said
+    const left = placed(100)
+    expect(swapAnchorWrap(left, 'square-left')).toBe(left)
+    const flipped = swapAnchorWrap(left, 'square-right')
+    expect(flipped).toContain('<wp:wrapSquare wrapText="left"/>')
+    expect(flipped).toContain('<wp:posOffset>100</wp:posOffset>')
+    expect(await sideOf(flipped)).toBe('square-right')
+    expect(await sideOf(swapAnchorWrap(flipped, 'square-left'))).toBe('square-left')
+    // past the midline its place reads as right
+    const right = placed(4000000)
+    expect(swapAnchorWrap(right, 'square-right')).toBe(right)
+    const back = swapAnchorWrap(right, 'square-left')
+    expect(back).toContain('<wp:wrapSquare wrapText="right"/>')
+    expect(await sideOf(back)).toBe('square-left')
+  })
+
+  it('a picture placed by an alignment takes the alignment of its side', async () => {
+    const out = swapAnchorWrap(ANCHOR_SQUARE_RIGHT_XML, 'square-left')
+    expect(out).toContain('<wp:positionH relativeFrom="column"><wp:align>left</wp:align>')
+    expect(out).toContain('<wp:wrapSquare wrapText="bothSides"/>')
+    expect(await sideOf(out)).toBe('square-left')
+  })
+
+  it('a swap within one kind keeps the element as the file wrote it', () => {
+    const own = placed(
+      100,
+      '<wp:wrapSquare wrapText="largest" distT="12700"><wp:effectExtent l="1" t="2" r="3" b="4"/></wp:wrapSquare>',
+    )
+    expect(swapAnchorWrap(own, 'square-left')).toBe(own)
+  })
+
+  it('an anchor rebuilt for a new place keeps its distances, lock and overlap', () => {
+    const own = ANCHOR_SQUARE_RIGHT_XML.replace(
+      'distT="0" distB="0" distL="114300" distR="114300"',
+      'distT="1" distB="2" distL="3" distR="4"',
+    )
+      .replace('locked="0"', 'locked="1"')
+      .replace('layoutInCell="1"', 'layoutInCell="0"')
+      .replace('allowOverlap="1"', 'allowOverlap="0"')
+    const out = applyImageWrap(own, 'square-left', undefined, { h: 'center', v: 'top' }, 5)
+    expect(out).toContain(
+      '<wp:anchor distT="1" distB="2" distL="3" distR="4" simplePos="0" relativeHeight="251658245" behindDoc="0" locked="1" layoutInCell="0" allowOverlap="0">',
+    )
+    expect(out).toContain('<wp:positionH relativeFrom="margin"><wp:align>center</wp:align>')
   })
 })

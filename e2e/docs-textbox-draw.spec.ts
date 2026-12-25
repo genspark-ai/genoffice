@@ -47,7 +47,7 @@ test('draw text box inserts a box of the dragged size ready to type', async () =
     const openTextBoxMenu = async () => {
       if ((await activeTab.textContent()) !== 'Insert')
         await editor.locator('.ribbon-tab', { hasText: 'Insert' }).click()
-      await editor.locator('.rb-big', { hasText: 'Text Box' }).click()
+      await editor.locator('.rb-big:not(.rb-group-fold)', { hasText: 'Text Box' }).click()
     }
     await openTextBoxMenu()
     const menu = editor.locator('.rb-textbox-menu')

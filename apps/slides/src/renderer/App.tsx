@@ -117,6 +117,7 @@ import type { EraserKind } from './ink-erase'
 import { loadInkPresets, saveInkPresets, type InkPreset } from './ink-presets'
 import type { SlideThemePreset } from './themes'
 import { Ribbon, TRANSLATE_TARGETS, type FormatCmd, type SlidesViewMode } from './components/Ribbon'
+import { liveTextFmt, sameTextFmt, type TextFmtState } from './text-fmt-state'
 import {
   contextElementTypeForNode,
   isDiagramNode,
@@ -129,7 +130,9 @@ import {
 import { MorphStage, morphOption } from './components/MorphStage'
 import { SlideShowView } from './components/SlideShowView'
 import type { NarrationTake } from './narration/use-recording'
-import { IconNotes, IconPlayBoxed } from './components/icons'
+import { WordGlyph } from '@genoffice/ui/word-glyph'
+import { GALLERY_SMALL_GLYPHS } from './components/slides-gallery-glyphs'
+import { Fl, Sg } from './components/ribbon-glyphs'
 import { PresenterView } from './components/PresenterView'
 import { CustomShowDialog } from './components/CustomShowDialog'
 import { PrintDialog } from './components/PrintDialog'
@@ -354,14 +357,34 @@ function loadThumbsW(): number {
 
 /** Collect fonts/sizes (pt) of all text runs in a node (including group children, table cells) for ribbon display.
  * fontSizePx includes viewport scale and autofit fontScale; divide them out to get pt. */
+/** a run's on/off character formats, for the ribbon's pressed B / I / U / ab / x² / x₂ */
+type RunFmt = {
+  bold: boolean
+  italic: boolean
+  underline: boolean
+  strike: boolean
+  baseline: number
+}
+
 function collectFontRuns(
   node: RenderNode,
   scale: number,
-  out: Array<{ family: string; sizePt: number }>,
+  out: Array<{ family: string; sizePt: number; fmt?: RunFmt }>,
 ) {
   const pushLayout = (text?: {
     lines: Array<{
-      runs: Array<{ fontFamily: string; srcFontFamily?: string; fontSizePx: number }>
+      runs: Array<{
+        fontFamily: string
+        srcFontFamily?: string
+        fontSizePx: number
+        bold?: boolean
+        italic?: boolean
+        underline?: boolean
+        strike?: boolean
+        baselinePct?: number
+        text?: string
+        isBullet?: boolean
+      }>
     }>
     fontScale?: number
   }) => {
@@ -373,6 +396,19 @@ function collectFontRuns(
           // (DengXian on mac shows Arial otherwise, even though the file says DengXian)
           family: run.srcFontFamily ?? run.fontFamily,
           sizePt: Math.round((((run.fontSizePx / norm) * 72) / 96) * 2) / 2,
+          // a bullet glyph is laid out upright and unmarked whatever its text
+          // carries: it has no say in whether I / U / ab show pressed
+          ...(run.isBullet
+            ? {}
+            : {
+                fmt: {
+                  bold: !!run.bold,
+                  italic: !!run.italic,
+                  underline: !!run.underline,
+                  strike: !!run.strike,
+                  baseline: run.baselinePct ?? 0,
+                },
+              }),
         })
   }
   if (node.type === 'shape' || node.type === 'text') pushLayout(node.text)
@@ -617,7 +653,8 @@ export function App() {
   // Copilot-pane model): an explicit Ask-AI action still opens the panel for
   // this deck, and closing it returns to hidden. The dock stays mounted; the
   // hook closes it when the switch itself goes off.
-  const aiSidebarEnabled = useAiSidebarEnabled(setShowAi)
+  // the setting still closes the panel when turned off; collapsed, it leaves no rail either way
+  useAiSidebarEnabled(setShowAi)
   const [showFormat, setShowFormat] = useState(false)
   const [showBgFormat, setShowBgFormat] = useState(false)
   const [aiSettings, setAiSettings] = useState<AiSettings | null>(null)
@@ -3452,10 +3489,12 @@ export function App() {
         groupId?: string
         box: { x: number; y: number; w: number; h: number; rotationDeg: number }
       }>,
+      preview?: boolean,
     ) => {
       const updated = await window.slidesApi.editTransformMulti({
         slideIndex: current,
         fitWidthPx: FIT_WIDTH,
+        ...(preview ? { preview: true } : {}),
         items: items.map((it) => ({
           sourceId: it.sourceId,
           ...(it.groupId ? { groupId: it.groupId } : {}),
@@ -3602,12 +3641,15 @@ export function App() {
   const [selAlign, setSelAlign] = useState<ParaAlign | null>(null)
   // Effective base direction at the editing caret/selection; null outside editing / mixed
   const [selRtl, setSelRtl] = useState<boolean | null>(null)
+  // Character formats at the editing caret/selection (the ribbon's pressed B / I / U...)
+  const [selFmt, setSelFmt] = useState<TextFmtState | null>(null)
   const inTextEdit = !!editing || !!editingCell
   useEffect(() => {
     if (!inTextEdit) {
       setSelFont(null)
       setSelAlign(null)
       setSelRtl(null)
+      setSelFmt(null)
       return
     }
     const update = () => {
@@ -3616,6 +3658,8 @@ export function App() {
       if (!el?.isContentEditable) return
       setSelAlign(liveAlign() ?? null)
       setSelRtl(liveRtl() ?? null)
+      const fmt = liveTextFmt()
+      setSelFmt((v) => (v && sameTextFmt(v, fmt) ? v : fmt))
       const cs = window.getComputedStyle(el)
       // Prefer the model font name baked into the run container (data-font) when the display font
       // is unchanged; the computed style may be a fallback/substitution product (e.g. Arial for DengXian)
@@ -3641,6 +3685,31 @@ export function App() {
     document.execCommand('styleWithCSS', false, 'true')
     document.execCommand('foreColor', false, hex)
     if (theme) markSelectionColorScheme(hex, theme)
+  }, [])
+
+  // the pressed B / I / U / ab / x² / x₂: at the caret while editing, else on when every
+  // run of the selected objects has it (PowerPoint shows a mixed selection unpressed)
+  const curTextFmt = useMemo((): TextFmtState | null => {
+    if (inTextEdit) return selFmt
+    if (!selectedIds.length) return null
+    const runs: Array<{ family: string; sizePt: number; fmt?: RunFmt }> = []
+    for (const n of slide?.nodes ?? [])
+      if (selectedIds.includes(n.sourceId)) collectFontRuns(n, slide?.scale ?? 1, runs)
+    const fmts = runs.map((r) => r.fmt).filter((f): f is RunFmt => !!f)
+    if (!fmts.length) return null
+    const all = (on: (f: RunFmt) => boolean) => fmts.every(on)
+    return {
+      bold: all((f) => f.bold),
+      italic: all((f) => f.italic),
+      underline: all((f) => f.underline),
+      strike: all((f) => f.strike),
+      superscript: all((f) => f.baseline > 0),
+      subscript: all((f) => f.baseline < 0),
+    }
+  }, [inTextEdit, selFmt, selectedIds, slide])
+  // re-read after a toggle: execCommand changes only the overlay DOM
+  const refreshSelFmt = useCallback(() => {
+    if (ctxRef.current.editing || ctxRef.current.editingCell) setSelFmt(liveTextFmt())
   }, [])
 
   const onAlign = useCallback((align: ParaAlign) => {
@@ -4805,6 +4874,8 @@ export function App() {
         curBulletChar={curBulletChar}
         curAlign={curAlign}
         curRtl={curRtl}
+        curTextFmt={curTextFmt}
+        onTextFmtChanged={refreshSelFmt}
         curFontFamily={fontStatus?.family ?? null}
         curFontSizePt={fontStatus?.sizePt ?? null}
         curFontSizeMixed={fontStatus?.sizeMixed ?? false}
@@ -5192,11 +5263,8 @@ export function App() {
 
       <div className="app-main">
         {slide && viewMode !== 'reading' && viewMode !== 'sorter' && (
-          <div
-            className={`ai-dock${showAi && aiSettings ? '' : ' collapsed'}${
-              !aiSidebarEnabled && !showAi ? ' ai-dock-off' : ''
-            }`}
-          >
+          // collapsed, the panel leaves no rail behind: the ribbon's Genspark AI button reopens it
+          <div className={`ai-dock${showAi && aiSettings ? '' : ' collapsed ai-dock-off'}`}>
             {/* always mounted once settings load: collapse must not drop state or in-flight runs */}
             {aiSettings ? (
               <AiPanel
@@ -5212,7 +5280,7 @@ export function App() {
                 settings={aiSettings}
                 preset={aiPreset}
                 open={showAi}
-                hideRail={!aiSidebarEnabled}
+                hideRail
                 onExpand={toggleAi}
                 onCollapse={toggleAi}
                 onUndo={() => void undo()}
@@ -5236,15 +5304,6 @@ export function App() {
                   setEditQueue((prev) => prev.filter((it) => !keys.includes(it.key)))
                 }
               />
-            ) : aiSidebarEnabled ? (
-              <button
-                className="ai-rail"
-                onClick={toggleAi}
-                data-tip={t('appAiRailExpand')}
-                aria-label={t('appAiRailExpand')}
-              >
-                <GensparkMark size={22} />
-              </button>
             ) : null}
           </div>
         )}
@@ -5613,7 +5672,7 @@ export function App() {
                               onClick={toggleAi}
                             >
                               <GensparkMark size={14} />
-                              <span>Genspark AI</span>
+                              <span>Genspark</span>
                             </button>
                             {/* Same one-click presets as the Home tab; hidden instead of
                         disabled while the deck has no real content */}
@@ -6327,7 +6386,7 @@ export function App() {
                   data-tip={showNotes ? t('appNotesHide') : t('appNotesShow')}
                   onClick={() => setShowNotes((v) => !v)}
                 >
-                  <IconNotes size={18} />
+                  <WordGlyph glyph={GALLERY_SMALL_GLYPHS.notes} />
                   <span>{t('appNotesLabel')}</span>
                 </button>
               )}
@@ -6338,7 +6397,7 @@ export function App() {
                   aria-label={t('ribbonFromCurrentTip')}
                   onClick={() => startSlideShow(false)}
                 >
-                  <IconPlayBoxed size={18} />
+                  <Sg name="playFromCurrent16" size={16} />
                 </button>
               )}
               <ZoomControls zoom={zoom} onPreview={previewZoom} />
@@ -7014,6 +7073,7 @@ function ZoomControls({
   readonly zoom: number
   readonly onPreview: (z: number | ((current: number) => number)) => void
 }) {
+  const { t } = useI18n()
   const [live, setLive] = useState(() => Math.round(zoom * 100))
   // adopt outside commits (fit, pinch, menu) once they land
   useEffect(() => setLive(Math.round(zoom * 100)), [zoom])
@@ -7025,8 +7085,14 @@ function ZoomControls({
   }
   return (
     <>
-      <button className="zoom-btn" onClick={() => step(-1)}>
-        −
+      {/* the Docs status bar's − / +: the same Fluent glyphs, named for the tip and reader */}
+      <button
+        className="zoom-btn"
+        data-tip={t('ribbonZoomOut')}
+        aria-label={t('ribbonZoomOut')}
+        onClick={() => step(-1)}
+      >
+        <Fl name="zoomOut" size={12} />
       </button>
       <input
         className="zoom-slider"
@@ -7046,8 +7112,13 @@ function ZoomControls({
           onPreview(v / 100)
         }}
       />
-      <button className="zoom-btn" onClick={() => step(1)}>
-        +
+      <button
+        className="zoom-btn"
+        data-tip={t('ribbonZoomIn')}
+        aria-label={t('ribbonZoomIn')}
+        onClick={() => step(1)}
+      >
+        <Fl name="zoomIn" size={12} />
       </button>
       <span className="zoom-value">{live}%</span>
     </>

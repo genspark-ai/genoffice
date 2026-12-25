@@ -99,6 +99,7 @@ import {
 } from './large-document'
 import { documentToMarkdown } from './export-markdown'
 import { docStyleCss } from './doc-style-css'
+import { tableStylesInUse } from './table-style-use'
 import { setMathLimits } from './editor/math-defaults'
 import {
   hyphenationConfigOf,
@@ -810,7 +811,7 @@ export async function loadFile(
     // opens files without replacing the current document.
     discardStalePasswordIntents()
     ctx.setAiPanelKey((k) => k + 1)
-    ctx.setDocCss(docStyleCss(parsed))
+    ctx.setDocCss(docStyleCss(parsed, { tableStyles: tableStylesInUse(parsed) }))
     ctx.setSection(readSectionSettings(parsed))
     ctx.setSections(readSections(parsed))
     ctx.setSectionDirty(false)
@@ -968,6 +969,7 @@ export async function withDesignDefault(
     !look?.spacing &&
     !look?.page &&
     !look?.font &&
+    !look?.paragraph &&
     !look?.styles &&
     !look?.drawingGrid
   )
@@ -994,6 +996,20 @@ export async function withDesignDefault(
       ? []
       : [{ kind: 'original' as const, docxIndex: block.docxIndex }],
   )
+  // the Paragraph dialog's default is the later, more specific choice: it lies over the look's spacing
+  const pPr =
+    look.spacing || look.paragraph
+      ? {
+          ...(look.spacing
+            ? {
+                spaceBeforeTwips: look.spacing.beforeTwips ?? 0,
+                spaceAfterTwips: look.spacing.afterTwips,
+                lineSpacing: look.spacing.line,
+              }
+            : {}),
+          ...look.paragraph,
+        }
+      : undefined
   // the kept style set goes in first: the kept spacing and font are said on top of it
   const setUpserts = look.styles
     ? customStyleSetUpserts(look.styles, await readDocxStylesXml(blank))
@@ -1013,23 +1029,15 @@ export async function withDesignDefault(
         }
       : {}),
     styleUpserts:
-      look.spacing || look.font || setUpserts.length > 0
+      pPr || look.font || setUpserts.length > 0
         ? [
             ...setUpserts,
-            ...(look.spacing || look.font
+            ...(pPr || look.font
               ? [
                   {
                     styleId,
                     ...(parsed.styles.has(styleId) ? {} : { builtIn: true }),
-                    ...(look.spacing
-                      ? {
-                          pPr: {
-                            spaceBeforeTwips: look.spacing.beforeTwips ?? 0,
-                            spaceAfterTwips: look.spacing.afterTwips,
-                            lineSpacing: look.spacing.line,
-                          },
-                        }
-                      : {}),
+                    ...(pPr ? { pPr } : {}),
                     ...(look.font
                       ? {
                           rPr: {
@@ -1102,7 +1110,7 @@ export async function newFile(ctx: FileActionContext): Promise<boolean | undefin
     // the previous draft (its DocState, including the encrypted flag, is gone)
     discardStalePasswordIntents()
     ctx.setAiPanelKey((k) => k + 1)
-    ctx.setDocCss(docStyleCss(parsed))
+    ctx.setDocCss(docStyleCss(parsed, { tableStyles: tableStylesInUse(parsed) }))
     ctx.setSection(readSectionSettings(parsed))
     ctx.setSections(readSections(parsed))
     ctx.setSectionDirty(false)
@@ -2064,7 +2072,7 @@ async function saveOnce(
         : prev,
     )
     reload = null
-    ctx.setDocCss(docStyleCss(reparsed))
+    ctx.setDocCss(docStyleCss(reparsed, { tableStyles: tableStylesInUse(reparsed) }))
     ctx.setSection(readSectionSettings(reparsed))
     ctx.setSections(readSections(reparsed))
     ctx.setSectionDirty(false)

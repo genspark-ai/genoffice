@@ -74,7 +74,8 @@ import { showToast } from './components/toast-bus'
 import { TableMenu } from './components/TableMenu'
 import { FrontmatterPanel } from './components/FrontmatterPanel'
 import { AiAskPopover } from './components/AiAskPopover'
-import { AiPanel, GensparkMark, type AiPreset, type MarkdownAiDeps } from './ai/AiPanel'
+import { MdFluentIcon } from './components/md-ribbon-icons'
+import { AiPanel, type AiPreset, type MarkdownAiDeps } from './ai/AiPanel'
 import { EDIT_QUEUE_MAX, selectionForAnchor, type EditQueueItem } from './ai/edit-queue'
 import { addQueueAnchor, clearQueueAnchors, removeQueueAnchors } from './editor/aiQueueAnchors'
 import { DOCX_MAX_IMAGE_PX, exportDocxBytes } from './export/docxExport'
@@ -179,7 +180,8 @@ export default function App() {
   // Persisted so a closed AI panel stays closed on next launch (docs/slides parity)
   const [aiOpen, setAiOpen] = useState(() => aiPanelInitiallyOpen('mdapp.showAi'))
   // the sidebar switch is a soft hide; it closes the panel when it turns off
-  const aiSidebarEnabled = useAiSidebarEnabled(setAiOpen)
+  // the setting still closes the panel when turned off; collapsed, it leaves no rail either way
+  useAiSidebarEnabled(setAiOpen)
   const [aiPreset, setAiPreset] = useState<AiPreset | null>(null)
   const [editQueue, setEditQueue] = useState<EditQueueItem[]>([])
   const editQueueRef = useRef(editQueue)
@@ -906,6 +908,15 @@ export default function App() {
     await doSave('saveAs', undefined, stem)
   }, [doSave])
 
+  // File menu ▸ Name with AI: off over source text, where there is no live document to read
+  useEffect(
+    () =>
+      window.markdownApi.onNameWithAiRequest(() => {
+        if (!sourceMode && !sourceViewOpenRef.current) void nameWithAi()
+      }),
+    [nameWithAi, sourceMode],
+  )
+
   /** `outPath` (headless export only) skips the save dialog; resolves true when a file was written. */
   const runExport = useCallback(
     async (format: ExportFormat, outPath?: string) => {
@@ -1455,8 +1466,6 @@ export default function App() {
         disabled={status !== 'ready'}
         dirty={dirty}
         onSave={() => void doSave('save')}
-        onSaveAs={() => void doSave('saveAs')}
-        onNameWithAi={() => void nameWithAi()}
         onFind={() => openFind(false)}
         autoSave={autoSave}
         onToggleAutoSave={setAutoSave}
@@ -1500,21 +1509,9 @@ export default function App() {
       />
       {status === 'loading' && <div className="center-note">{t('loading')}</div>}
       <div className="app-main" style={status === 'ready' ? undefined : { display: 'none' }}>
-        <div
-          className={`ai-dock${aiOpen ? '' : ' collapsed'}${
-            !aiSidebarEnabled && !aiOpen ? ' ai-dock-off' : ''
-          }`}
-        >
-          {!aiOpen && aiSidebarEnabled && (
-            <button
-              className="ai-rail"
-              data-tip={t('aiOpenAssistant')}
-              aria-label={t('aiOpenAssistant')}
-              onClick={() => setAiOpen(true)}
-            >
-              <GensparkMark size={22} />
-            </button>
-          )}
+        {/* collapsed, the panel leaves no rail behind (as in Docs): the ribbon's
+            Genspark AI button reopens it */}
+        <div className={`ai-dock${aiOpen ? '' : ' collapsed ai-dock-off'}`}>
           {/* mounted only after the file is loaded so chat history resolves against the real path */}
           {status === 'ready' && (
             <AiPanel
@@ -1642,7 +1639,7 @@ export default function App() {
                 onClick={zoomOut}
                 disabled={zoom <= MIN_ZOOM}
               >
-                −
+                <MdFluentIcon name="zoomOut" size={12} />
               </button>
               <input
                 className="zoom-slider"
@@ -1661,7 +1658,7 @@ export default function App() {
                 onClick={zoomIn}
                 disabled={zoom >= MAX_ZOOM}
               >
-                +
+                <MdFluentIcon name="zoomIn" size={12} />
               </button>
               <span className="zoom-value">{Math.round(zoom)}%</span>
             </div>

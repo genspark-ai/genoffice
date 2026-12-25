@@ -908,7 +908,7 @@ export function ChartTypeDialog({ info, onConfirm: confirm, onClose }: Props) {
   const [selected, setSelected] = useState(current)
 
   return (
-    <div className="modal-backdrop" onClick={onClose}>
+    <div className="modal-backdrop">
       <div className="modal chart-type-modal" {...dialogProps} onClick={(e) => e.stopPropagation()}>
         <h2 id={titleId}>{t('ribbonChangeChartType')}</h2>
         <div className="chart-type-body">

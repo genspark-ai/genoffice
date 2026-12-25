@@ -30,7 +30,9 @@ const field = (code: string, result = '') =>
 const tab = (page: Page, name: string) =>
   page.locator('.ribbon-tab', { hasText: new RegExp(`^${name}$`) }).click()
 const big = (page: Page, name: string | RegExp) =>
-  page.locator('[data-ribbon-body] button:is(.rb-big, .rb-small)', { hasText: name })
+  page.locator('[data-ribbon-body] button:is(.rb-big, .rb-small):not(.rb-group-fold)', {
+    hasText: name,
+  })
 
 /** clicks a menu bar item once the renderer has told the menu it is available */
 async function clickMenu(app: ElectronApplication, path: string[]) {

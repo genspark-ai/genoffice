@@ -49,4 +49,26 @@ describe('static textbox render', () => {
     )
     expect(spans.map((s) => s.style.letterSpacing)).toEqual(['', '-2.45pt', '0.026em'])
   })
+
+  it('lowers and raises sub- and superscript runs at two thirds of their own size', () => {
+    const box: TextboxDisplay = {
+      paras: [
+        {
+          runs: [
+            { text: 'R', sizeHalfPoints: 21 },
+            { text: '1', sizeHalfPoints: 21, vertAlign: 'subscript' },
+            { text: '2', vertAlign: 'superscript' },
+          ],
+        },
+      ],
+    }
+    const spans = [...render(renderTextboxSpec(box)).querySelectorAll('span')].filter(
+      (s) => !s.children.length,
+    )
+    expect(spans.map((s) => [s.style.verticalAlign, s.style.fontSize])).toEqual([
+      ['', '10.5pt'],
+      ['sub', '7pt'],
+      ['super', '0.667em'],
+    ])
+  })
 })

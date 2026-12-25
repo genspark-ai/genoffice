@@ -2875,10 +2875,11 @@ export async function readChartRangeVector(
   const ref = absRangeRef(target.getSheetName(), range)
   if (state.formulaMode) {
     // Raw values: the view model may hold interceptor display strings.
+    const fRange = target.getRange(range)
     const vector = (
-      target.getRange(range).getRawValues() as (string | number | boolean | null | undefined)[][]
+      fRange.getRawValues() as (string | number | boolean | null | undefined)[][]
     ).flat()
-    return { vector, ref }
+    return { vector, ref, pendingFormula: hasPendingFormulaCells(fRange.getCellDatas().flat()) }
   }
   const cells = new Map<string, string | number | boolean | null | undefined>()
   const sheetMeta = state.file.sheets.find((candidate) => candidate.id === sheetId)
@@ -3760,7 +3761,7 @@ async function loadRange(
         undefined,
         hiddenRowsInfo(state, sheetId),
       )
-      if (!state.flags.preloadRunning) state.loadedRanges.set(sheetId, range)
+      if (!state.flags.preloadRunning) setViewportLoadedRange(state, sheetId, range)
       return
     }
     const availableEndRow =
@@ -3812,7 +3813,7 @@ async function loadRange(
           true,
           !waitForRequestedRange && !hasStructuralOps && mapped.screen.merges.length === 0,
         )
-        if (!state.flags.preloadRunning) state.loadedRanges.set(sheetId, availableRange)
+        if (!state.flags.preloadRunning) setViewportLoadedRange(state, sheetId, availableRange)
         patchedRange = availableRange
         // Partial recalc windows follow the user: far outside the anchored
         // window the grid would show raw (possibly poisoned) file cache —
@@ -6523,15 +6524,101 @@ export async function preloadEntireWorkbook(
   runtime: UniverRuntime,
   lazyWorkbookRef: { current: LazyWorkbookState | null },
   setMessage: (message: string) => void,
+  /// Load this sheet alone and leave the workbook streamed.
+  only?: string,
 ): Promise<void> {
   const state = lazyWorkbookRef.current
   const workbook = runtime.univerAPI.getActiveWorkbook()
   if (!state || !workbook) return
   state.flags.preloadRunning = true
   try {
-    await preloadEntireWorkbookInner(runtime, state, workbook, lazyWorkbookRef, setMessage)
+    await preloadEntireWorkbookInner(runtime, state, workbook, lazyWorkbookRef, setMessage, only)
   } finally {
     state.flags.preloadRunning = false
+  }
+}
+
+/// Sheets a preload installed in full, per workbook.
+const preloadedSheets = new WeakMap<LazyWorkbookState, Set<string>>()
+/// The sheet a running preload should take next, and who waits for which.
+const preloadNext = new WeakMap<LazyWorkbookState, string>()
+const preloadWaiters = new WeakMap<LazyWorkbookState, Map<string, Array<() => void>>>()
+
+/// Whether every cell of the sheet is in the model: the whole workbook was
+/// loaded, or a preload installed this sheet and nothing has dropped its
+/// loaded range since (a structural edit or a theme change does).
+export function sheetFullyLoaded(state: LazyWorkbookState, sheetId: string): boolean {
+  if (state.flags.preloadComplete) return true
+  const sheet = state.file.sheets.find((candidate) => candidate.id === sheetId)
+  // a sheet added this session lives in the model alone, unless it is a
+  // copy that still streams its source's cells
+  if (!sheet) return !state.streamAliases.has(sheetId)
+  if (!preloadedSheets.get(state)?.has(sheetId)) return false
+  const loaded = state.loadedRanges.get(sheetId)
+  if (!loaded) return false
+  const ops = state.editJournal.structuralOps.get(sheetId) ?? []
+  return (
+    loaded.startRow === 0 &&
+    loaded.startColumn === 0 &&
+    loaded.endRow >= sheet.rowCount - 1 + netAxisDelta(ops, 'row') &&
+    loaded.endColumn >= sheet.columnCount - 1 + netAxisDelta(ops, 'column')
+  )
+}
+
+/// Asks the running preload to take this sheet next; resolves once it is
+/// installed. The caller races it against the preload itself, which may stop.
+export function preloadSheetNext(state: LazyWorkbookState, sheetId: string): Promise<void> {
+  if (sheetFullyLoaded(state, sheetId)) return Promise.resolve()
+  preloadNext.set(state, sheetId)
+  return new Promise((resolve) => {
+    let waiters = preloadWaiters.get(state)
+    if (!waiters) preloadWaiters.set(state, (waiters = new Map()))
+    waiters.set(sheetId, [...(waiters.get(sheetId) ?? []), resolve])
+  })
+}
+
+/// A viewport load records its window. Coming from the sheet's full range,
+/// its patch evicted everything outside the window, so the sheet is no
+/// longer held in full. Coming from a dropped range (theme change,
+/// structural edit) it evicted nothing: the preloaded cells stay in the
+/// model and the sheet keeps counting.
+function setViewportLoadedRange(state: LazyWorkbookState, sheetId: string, range: IRange): void {
+  const wasFull = sheetFullyLoaded(state, sheetId)
+  state.loadedRanges.set(sheetId, range)
+  if (wasFull && !sheetFullyLoaded(state, sheetId)) preloadedSheets.get(state)?.delete(sheetId)
+}
+
+/// The sheets a preload installed whose cells no viewport load has been
+/// seen to evict, for the budget of one more.
+export function fullyLoadedSheetIds(state: LazyWorkbookState): string[] {
+  return [...(preloadedSheets.get(state) ?? [])]
+}
+
+export function markSheetPreloaded(state: LazyWorkbookState, sheetId: string): void {
+  let done = preloadedSheets.get(state)
+  if (!done) preloadedSheets.set(state, (done = new Set()))
+  done.add(sheetId)
+  const waiters = preloadWaiters.get(state)
+  for (const resolve of waiters?.get(sheetId) ?? []) resolve()
+  waiters?.delete(sheetId)
+}
+
+/// File order, except that a sheet asked for meanwhile comes next.
+export function* sheetsToPreload(
+  state: LazyWorkbookState,
+  only: string | undefined,
+): Iterable<WorkbookFile['sheets'][number]> {
+  if (only !== undefined) {
+    const sheet = state.file.sheets.find((candidate) => candidate.id === only)
+    if (sheet) yield sheet
+    return
+  }
+  const pending = [...state.file.sheets]
+  while (pending.length > 0) {
+    const wanted = preloadNext.get(state)
+    preloadNext.delete(state)
+    const at = wanted === undefined ? -1 : pending.findIndex((sheet) => sheet.id === wanted)
+    yield pending.splice(Math.max(at, 0), 1)[0] as WorkbookFile['sheets'][number]
   }
 }
 
@@ -6578,9 +6665,10 @@ async function preloadEntireWorkbookInner(
   workbook: NonNullable<ReturnType<UniverRuntime['univerAPI']['getActiveWorkbook']>>,
   lazyWorkbookRef: { current: LazyWorkbookState | null },
   setMessage: (message: string) => void,
+  only: string | undefined,
 ): Promise<void> {
   const usePlan = state.file.sheets.some((sheet) => sheet.progressive)
-  for (const sheet of state.file.sheets) {
+  for (const sheet of sheetsToPreload(state, only)) {
     const worksheet = workbook.getSheetBySheetId(sheet.id)
     if (!worksheet) continue
     const sheetId = sheet.id
@@ -6769,7 +6857,9 @@ async function preloadEntireWorkbookInner(
       startColumn: 0,
       endColumn: sheet.columnCount - 1 + netAxisDelta(finalOps, 'column'),
     })
+    markSheetPreloaded(state, sheetId)
   }
+  if (only !== undefined) return
   if (lazyWorkbookRef.current === state) {
     state.flags.preloadComplete = true
     if (state.formulaMode) {

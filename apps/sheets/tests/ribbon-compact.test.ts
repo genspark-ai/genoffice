@@ -27,7 +27,8 @@ describe('sheets ribbon compact density', () => {
   })
 
   it('The compact band is a shorter, still fixed-height band', () => {
-    expect(css).toMatch(/\.ribbon-compact \.ribbon \{[^}]*height: 48px;/s)
+    // the suite's compact band (RIBBON_BAND_COMPACT in @genoffice/ui/ribbon-metrics)
+    expect(css).toMatch(/\.ribbon-compact \.ribbon \{[^}]*height: 45px;/s)
   })
 
   it('tall tools drop to icon-only with the label kept for accessibility', () => {

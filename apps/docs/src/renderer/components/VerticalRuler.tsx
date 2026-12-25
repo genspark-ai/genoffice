@@ -17,12 +17,13 @@ import {
 
 const twipsToPx = (twips: number) => (twips / 1440) * 96
 
-/** strip width, CSS px before zoom */
-export const VRULER_WIDTH = 20
+/** strip width, px at every zoom (Word for Mac: 15px scale) */
+export const VRULER_WIDTH = 15
 
-/** the strip with its 2px gutters: it scales with the document zoom, as the scale inside does */
-export const VRULER_BAR_UNIT = VRULER_WIDTH + 4
-export const vrulerBarWidth = (zoom: number): number => Math.ceil(VRULER_BAR_UNIT * zoom)
+/** the strip, flush with the window edge as in Word, with its 1px hairline and
+    6px light strip on the right (the horizontal bar's band/hairline/strip
+    turned on its side): one width at every zoom, as in Word */
+export const VRULER_BAR_WIDTH = VRULER_WIDTH + 7
 
 export interface VerticalRulerDims {
   pageHeight: number
@@ -105,8 +106,8 @@ export function rulerPageIndex(
 }
 
 /**
- * Top of the caret's page relative to the ruler's bar, in the bar's zoomed
- * coordinates (screen px / zoom), or null before the editor is laid out.
+ * Top of the caret's page relative to the ruler's bar, in screen px, or null
+ * before the editor is laid out.
  */
 function measurePageTop(bar: HTMLElement, editor: Editor | null, zoom: number): number | null {
   if (!editor || editor.isDestroyed) return null
@@ -125,7 +126,7 @@ function measurePageTop(bar: HTMLElement, editor: Editor | null, zoom: number): 
   } catch {
     /* position not laid out yet: stay on the first page */
   }
-  return (tops[rulerPageIndex(tops, caretY, barRect.top, barRect.bottom)]! - barRect.top) / zoom
+  return tops[rulerPageIndex(tops, caretY, barRect.top, barRect.bottom)]! - barRect.top
 }
 
 /** a dotted line across the window at the dragged margin */
@@ -169,9 +170,10 @@ export function VerticalRuler({
 }) {
   const dims = verticalRulerDims(section)
   const measure = useMeasurement()
-  const height = twipsToPx(dims.pageHeight)
-  const marginTop = twipsToPx(dims.marginTop)
-  const marginBottom = twipsToPx(dims.marginBottom)
+  const px = (twips: number) => twipsToPx(twips) * zoom
+  const height = px(dims.pageHeight)
+  const marginTop = px(dims.marginTop)
+  const marginBottom = px(dims.marginBottom)
   const barRef = useRef<HTMLDivElement>(null)
   const [pageTop, setPageTop] = useState<number | null>(null)
   useRulerFollow(editor, () => {
@@ -183,7 +185,7 @@ export function VerticalRuler({
     )
   })
 
-  const ticks = rulerTicks(dims.pageHeight, dims.marginTop, measure.unit)
+  const ticks = rulerTicks(dims.pageHeight, dims.marginTop, measure.unit, zoom)
 
   const zoneRefs = useRef<{ top: HTMLElement | null; bottom: HTMLElement | null }>({
     top: null,
@@ -217,10 +219,10 @@ export function VerticalRuler({
     const preview = (m: number) => {
       const zone = zoneRefs.current[side]
       if (!zone) return
-      if (side === 'top') zone.style.height = `${twipsToPx(m)}px`
+      if (side === 'top') zone.style.height = `${px(m)}px`
       else {
-        zone.style.top = `${height - twipsToPx(m)}px`
-        zone.style.height = `${twipsToPx(m)}px`
+        zone.style.top = `${height - px(m)}px`
+        zone.style.height = `${px(m)}px`
       }
     }
     const onMouseMove = (ev: MouseEvent) => {
@@ -272,8 +274,8 @@ export function VerticalRuler({
   )
 
   return (
-    <div className="vruler-bar" ref={barRef} style={{ top, width: vrulerBarWidth(zoom) }}>
-      <div className="vruler-zoom" style={{ zoom }}>
+    <div className="vruler-bar" ref={barRef} style={{ top, width: VRULER_BAR_WIDTH }}>
+      <div className="vruler-zoom">
         {pageTop !== null && (
           <div
             className="vruler"
@@ -297,14 +299,14 @@ export function VerticalRuler({
             />
             {ticks.map((tk) =>
               tk.kind === 'num' ? (
-                <span key={tk.pos} className="vruler-num" style={{ top: twipsToPx(tk.pos) }}>
+                <span key={tk.pos} className="vruler-num" style={{ top: px(tk.pos) }}>
                   {tk.label}
                 </span>
               ) : (
                 <span
                   key={tk.pos}
                   className={tk.kind === 'mid' ? 'vruler-tick vruler-tick-mid' : 'vruler-tick'}
-                  style={{ top: twipsToPx(tk.pos) }}
+                  style={{ top: px(tk.pos) }}
                 />
               ),
             )}

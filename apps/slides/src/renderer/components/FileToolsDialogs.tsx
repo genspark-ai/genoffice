@@ -61,7 +61,7 @@ export function RenameDialog({
     else setError(MOVE_ERRORS[result.error])
   }
   return (
-    <div className="modal-backdrop" onClick={onClose}>
+    <div className="modal-backdrop">
       <div className="modal rename-dlg" {...dialogProps} onClick={(e) => e.stopPropagation()}>
         <h2 id={titleId}>{t('appFileRenameTitle')}</h2>
         <label>
@@ -265,7 +265,7 @@ export function PropertiesDialog({
   const minutes = Number(props.app.totalTime)
 
   return (
-    <div className="modal-backdrop" onClick={onClose}>
+    <div className="modal-backdrop">
       <div className="modal props-dlg" {...dialogProps} onClick={(e) => e.stopPropagation()}>
         <h2 id={titleId}>{t('appPropsTitle')}</h2>
         <div className="dlg-tabs" role="tablist">
@@ -459,7 +459,7 @@ export function TemplateGalleryDialog({
     }
   }, [])
   return (
-    <div className="modal-backdrop" onClick={onClose}>
+    <div className="modal-backdrop">
       <div
         className="modal template-gallery-dlg"
         {...dialogProps}
@@ -573,7 +573,7 @@ export function LanguageDialog({
       shownSkip === now.noProof ? undefined : shownSkip,
     )
   return (
-    <div className="modal-backdrop" data-keep-edit="" onClick={onClose}>
+    <div className="modal-backdrop" data-keep-edit="">
       <div className="modal language-dlg" {...dialogProps} onClick={(e) => e.stopPropagation()}>
         <h2 id={titleId}>{t('appLangTitle')}</h2>
         <div className="language-scope" role="radiogroup">
@@ -671,7 +671,7 @@ function ExceptionsDialog({
     setWord('')
   }
   return (
-    <div className="modal-backdrop" onClick={onClose}>
+    <div className="modal-backdrop">
       <div
         className="modal autocorrect-dlg ac-exceptions"
         {...dialogProps}
@@ -796,7 +796,7 @@ export function AutoCorrectDialog({
     </label>
   )
   return (
-    <div className="modal-backdrop" onClick={onClose}>
+    <div className="modal-backdrop">
       <div className="modal autocorrect-dlg" {...dialogProps} onClick={(e) => e.stopPropagation()}>
         <h2 id={titleId}>{t('appAcTitle')}</h2>
         <div className="dlg-tabs" role="tablist">
@@ -901,7 +901,7 @@ export function TranslateDialog({
   const { t } = useI18n()
   const [target, setTarget] = useState(targets[0]!)
   return (
-    <div className="modal-backdrop" onClick={onClose}>
+    <div className="modal-backdrop">
       <div className="modal translate-dlg" {...dialogProps} onClick={(e) => e.stopPropagation()}>
         <h2 id={titleId}>{t('ribbonTranslate')}</h2>
         <p className="modal-note">

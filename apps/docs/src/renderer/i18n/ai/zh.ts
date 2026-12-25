@@ -192,7 +192,6 @@ export const zh = {
   aiCmdImages: '已更新 {count} 张图片',
   aiCmdToc: '已插入目录({count} 个条目)',
   aiCmdSkipped: '(跳过 {count} 个受保护块)',
-  aiStarterMindMap: '为这篇文档生成思维导图',
   aiMindMapBtn: 'AI 思维导图',
   aiMindMapPrompt: '为这篇文档生成思维导图,按文档的章节结构组织主要主题和关键概念',
   aiSumMindMap: '生成思维导图',

@@ -17,7 +17,7 @@ export const fr = {
   aiStarterReportPrompt: 'Crée pour moi une page de rapport de données. Sujet et chiffres clés : ',
   aiStarterPoster: 'Créer une affiche infographique',
   aiStarterPosterPrompt: 'Crée pour moi une affiche infographique. Le sujet est : ',
-  aiStarterWorkspace: 'Concevoir une interface de tableau de bord personnel',
+  aiStarterWorkspace: 'Concevoir un tableau de bord personnel',
   aiStarterWorkspacePrompt:
     'Conçois une maquette d’interface de tableau de bord personnel à modules personnalisables : raccourcis, tâches, agenda, indicateurs. L’utilisateur et son travail : ',
   aiStarterExtractBrief: 'Extraire le brief de design de cette page',

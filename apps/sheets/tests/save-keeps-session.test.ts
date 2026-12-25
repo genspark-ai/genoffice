@@ -111,7 +111,7 @@ describe('a flushed journal', () => {
 })
 
 describe('handleSave with keepSession', () => {
-  function setup(journal: EditJournal) {
+  function setup(journal: EditJournal, file: { unsavedNew?: boolean } = {}) {
     const state = {
       editJournal: journal,
       recalc: {
@@ -126,6 +126,7 @@ describe('handleSave with keepSession', () => {
         sessionId: '11111111-1111-4111-8111-111111111111',
         needsSaveAs: false,
         restoredFromRecovery: false,
+        ...file,
       },
     }
     const lazyWorkbookRef = { current: state }
@@ -191,6 +192,15 @@ describe('handleSave with keepSession', () => {
     await expect(handleSave(ctx, 'recovery')).resolves.toMatchObject({ ok: false })
     expect(saveWorkbookEdits).toHaveBeenCalledTimes(1)
     expect(writeWorkbookRecovery).not.toHaveBeenCalled()
+  })
+
+  it('a new workbook can still be saved when an AutoSave has left nothing to write', async () => {
+    const { ctx } = setup(createEditJournal(), { unsavedNew: true })
+    saveWorkbookEdits.mockResolvedValue({ canceled: true })
+    await handleSave(ctx, 'save')
+    expect(saveWorkbookEdits.mock.calls[0]?.[0]).toMatchObject({ mode: 'save-as', edits: [] })
+    await expect(autoSave(ctx)).resolves.toMatchObject({ ok: false, reason: 'no-edits' })
+    expect(saveWorkbookEdits).toHaveBeenCalledTimes(1)
   })
 
   it('a caller that reads the session next gets the written edits saved again and reopened', async () => {

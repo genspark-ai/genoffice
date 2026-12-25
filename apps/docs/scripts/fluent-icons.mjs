@@ -1,0 +1,61 @@
+// Docs' ribbon / status-bar glyphs taken from Fluent UI System Icons: the keys
+// it uses from the suite's shared dictionary. Regenerate the table with
+//   node packages/ui/scripts/build-fluent-icons.mjs apps/docs/scripts/fluent-icons.mjs
+import { pick } from '../../../packages/ui/scripts/fluent-dictionary.mjs'
+
+export const OUT = '../src/renderer/components/fluent-ribbon-icons.ts'
+export const EXPORT = 'FLUENT_RIBBON_ICONS'
+export const TYPE = 'FluentRibbonIconName'
+
+export const ICONS = pick([
+  'paste',
+  'cut',
+  'copy',
+  'formatPainter',
+  'growFont',
+  'shrinkFont',
+  'changeCase',
+  'clearFormat',
+  'bold',
+  'italic',
+  'underline',
+  'strike',
+  'subscript',
+  'superscript',
+  'textEffects',
+  'highlight',
+  'highlightAccent',
+  'fontColor',
+  'fontColorAccent',
+  'bullets',
+  'numbering',
+  'multilevel',
+  'indentDec',
+  'indentInc',
+  'sort',
+  'pilcrow',
+  'alignLeft',
+  'alignCenter',
+  'alignRight',
+  'alignJustify',
+  'alignDistributed',
+  'dirLtr',
+  'dirRtl',
+  'lineSpacing',
+  'shading',
+  'borders',
+  'styles',
+  'stylesPane',
+  'search',
+  'replace',
+  'selectAll',
+  'picture',
+  'viewPrint',
+  'viewWeb',
+  'viewOutline',
+  'viewDraft',
+  'viewStory',
+  'viewRead',
+  'zoomOut',
+  'zoomIn',
+])

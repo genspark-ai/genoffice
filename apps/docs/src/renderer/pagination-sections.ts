@@ -1456,6 +1456,48 @@ export function assignSections(blocks: BlockBox[], sections: SectionInfo[]): voi
     prev = s
   }
   foldSectionStartSpaceBefore(blocks, sectionGeoms(sections))
+  foldColumnBreakSpaceBefore(blocks)
+}
+
+const marginBeforeOf = (block: BlockBox): number =>
+  block.marginBeforePx ?? (block.el ? parseFloat(getComputedStyle(block.el).marginTop) || 0 : 0)
+
+/**
+ * Word lays every column of a section from the section's top, and the
+ * paragraph a column break moved there keeps its space before like the one
+ * that opens the section. A block's margin sits in the space after the block
+ * before it, so the opener would start the columns below its own: both kinds
+ * take their margin into their box, and the columns start above it. What the
+ * opener cannot take in (nothing stands before it) stays above the columns,
+ * and a moved paragraph keeps only its margin beyond that.
+ */
+export function foldColumnBreakSpaceBefore(blocks: BlockBox[]): void {
+  const fold = (k: number, most: number): void => {
+    const block = blocks[k]
+    const prev = blocks[k - 1]
+    if (!prev || !block.el || block.leadFoldPx) return
+    const keep = Math.min(most, prev.spaceAfterPx ?? 0)
+    if (keep <= 0.5) return
+    prev.spaceAfterPx = (prev.spaceAfterPx ?? 0) - keep
+    prev.height -= keep
+    block.top -= keep
+    block.height += keep
+    block.spaceBeforePx = (block.spaceBeforePx ?? 0) + keep
+    block.leadFoldPx = keep
+  }
+  let from = 0
+  for (let i = 1; i <= blocks.length; i++) {
+    if (i < blocks.length && (blocks[i].section ?? 0) === (blocks[from].section ?? 0)) continue
+    const moved: number[] = []
+    for (let k = from + 1; k < i; k++) if (blocks[k].colBreakBefore && blocks[k].el) moved.push(k)
+    if (moved.length > 0) {
+      const opener = blocks[from]
+      fold(from, marginBeforeOf(opener))
+      const outside = Math.max(0, marginBeforeOf(opener) - (opener.leadFoldPx ?? 0))
+      for (const k of moved) fold(k, marginBeforeOf(blocks[k]) - outside)
+    }
+    from = i
+  }
 }
 
 /**

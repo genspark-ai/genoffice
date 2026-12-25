@@ -549,6 +549,7 @@ export const cs = {
   appMarginsNormal: 'Okraje: normální',
   appMarginsWide: 'Okraje: široké',
   appMarginsNarrow: 'Okraje: úzké',
+  appMarginsCustom: 'Okraje: vlastní',
   appPaperSizeNote: 'Velikost papíru: {name}',
   appPrintScaleNote: 'Měřítko tisku: {scale} %',
   appFitAutomatic: 'automaticky',
@@ -585,6 +586,8 @@ export const cs = {
   appCsvExportNeedsFullLoad:
     'Export do CSV vyžaduje plně načtený sešit — počkejte na dokončení načítání.',
   appCsvExportTooLarge: 'List je příliš velký na export do CSV.',
+  appCsvExportWorkbookTooLarge:
+    'Tento sešit je příliš velký na to, aby se dal celý načíst do paměti, proto jej nelze exportovat do CSV.',
   appCsvExportCanceled: 'Export do CSV zrušen.',
   appCsvExported: 'Exportováno {path}.',
   appCsvExportedActiveOnly:
@@ -1091,6 +1094,8 @@ export const cs = {
   appMarginNormal: 'Normální',
   appMarginWide: 'Široké',
   appMarginNarrow: 'Úzké',
+  appMarginCustom: 'Vlastní',
+  appMarginCustomOpen: 'Vlastní okraje…',
   appOrientationLabel: 'Orientace',
   appOrientationTitle: 'Orientace — {value}',
   appPortrait: 'Na výšku',
@@ -1615,6 +1620,8 @@ export const cs = {
   appVisualFlipV: 'Převrátit svisle',
   appVisualFlipH: 'Převrátit vodorovně',
   appCtxPasteVisual: 'Vložit obrázek nebo obrazec',
+  appCtxFloatCellPicture: 'Převést na plovoucí obrázek',
+  appCellPictureFloatFailed: 'Tento obrázek v buňce se nepodařilo převést na plovoucí obrázek.',
 
   // ── Spelling check (F7 / Review ▸ Proofing) ──
   appSpellTitle: 'Pravopis',
@@ -1640,4 +1647,19 @@ export const cs = {
   appSpellUnavailable: 'Kontrola pravopisu není v tomto okně k dispozici.',
   appSpellReplaceAll: 'Nahradit vše za „{suggestion}“',
   appSpellChangedAll: 'Opraveno {count} buněk se slovem „{word}“.',
+  appSpellingBtn: 'Pravopis',
+  appPrevComment: 'Předchozí komentář',
+  appNextComment: 'Další komentář',
+  appWorkbookLinks: 'Odkazy sešitu',
+  appAccountingFormat: 'Účetní formát čísla',
+  appPercentStyle: 'Styl procent',
+  appCommaStyle: 'Styl s oddělovačem tisíců',
+  appFillShading: 'Barva výplně',
+  appNumberFormatLabel: 'Formát čísla',
+  appChartCatScatter: 'Bodový (XY)',
+  appChartCatCombo: 'Kombinovaný',
+  appNumTextTitle: 'Číslo uložené jako text',
+  appNumTextBody: 'Číslo v této buňce je ve formátu textu nebo před ním stojí apostrof.',
+  appNumTextConvert: 'Převést na číslo',
+  appNumTextIgnore: 'Ignorovat chybu',
 } satisfies Record<keyof typeof zh, string>

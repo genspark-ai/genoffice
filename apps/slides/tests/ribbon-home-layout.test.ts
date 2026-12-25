@@ -15,6 +15,7 @@ import {
 import { runRibbonCommand, type CommandHost } from '../src/renderer/commands/menu-commands'
 import * as arrangeActions from '../src/renderer/arrange-actions'
 import type { ActionCtx } from '../src/renderer/action-context'
+import { FIT_ORDERS, SPACING } from '../src/renderer/components/ribbon-fit'
 
 vi.mock('@genoffice/ui', () => ({ WORDART_PRESETS: [] }))
 vi.mock('../src/renderer/insert-presets', () => ({
@@ -50,23 +51,6 @@ const homeSrc = read('src/renderer/components/RibbonHomeTab.tsx')
 const ribbonSrc = read('src/renderer/components/Ribbon.tsx')
 const css = read('src/renderer/styles.css')
 
-/** Ribbon.tsx's FIT_ORDER table, comments left out */
-function fitTable(): string {
-  const start = ribbonSrc.indexOf('const FIT_ORDER')
-  return ribbonSrc.slice(start, ribbonSrc.indexOf('\n}\n', start)).replace(/^\s*\/\/.*$/gm, '')
-}
-
-/** a tab's small-label steps, each as `group:kind`; a bare group id would show as the id alone */
-function fitOrder(tab: string): string[] {
-  const table = fitTable()
-  const start = table.indexOf(`\n  ${tab}: [`)
-  if (start < 0) return []
-  const next = table.slice(start + 1).search(/\n {2}\w+: \[/)
-  const list = table.slice(start + tab.length + 5, next < 0 ? undefined : start + 1 + next)
-  return [...list.matchAll(/\[\s*'(\w+)',\s*'(\w+)',?\s*\]|'(\w+)'/g)].map(
-    (m) => m[3] ?? `${m[1]}:${m[2]}`,
-  )
-}
 const appSrc = read('src/renderer/App.tsx')
 const sharedSrc = read('src/renderer/components/ribbon-shared.tsx')
 
@@ -97,11 +81,11 @@ describe('slides Home tab layout', () => {
 
   it('orders the groups as PowerPoint does, after the AI group', () => {
     const marks = [
-      'label="Genspark AI"',
+      'label="Genspark"',
       "label={t('ribbonGroupClipboard')}",
       "label={t('ribbonGroupSlides')}",
       "label={t('ribbonGroupFont')}",
-      "<Group label={t('ribbonGroupParagraph')}>",
+      '<Group label={t(\'ribbonGroupParagraph\')} groupId="paragraph">',
       "label={t('ribbonInsert')}",
       "label={t('ribbonGroupDrawing')}",
     ]
@@ -120,22 +104,21 @@ describe('slides Home tab layout', () => {
     expect(homeSrc).toMatch(/const MENU_BAR_VISIBLE = IS_MAC\n/)
   })
 
-  it("takes the labels of Home's small rows in PowerPoint's order, and folds no group", () => {
-    expect(fitOrder('home')).toEqual(['homeInsert:icons', 'drawing:icons', 'slides:icons'])
-    // every Home group stays on the band at any width: none has a drop-down form any more
-    const insertSrc = read('src/renderer/components/RibbonInsertTab.tsx')
-    for (const src of [homeSrc, insertSrc, ribbonSrc, sharedSrc]) {
-      expect(src).not.toMatch(/collapsedGroups|collapseOpen|picFold\(|\bfold\(/)
-      expect(src).not.toMatch(/\n\s+collapse=\{/)
-      expect(src).not.toContain('rb-collapse-panel')
-    }
-    expect(css).not.toContain('rb-collapse-panel')
-    expect(sharedSrc).not.toMatch(/\| 'collapse'\n/)
+  it("takes the labels of Home's small rows, then folds its groups, in PowerPoint's order", () => {
+    const home = FIT_ORDERS.home!.map(([group, step]) => `${group}:${step}`)
+    expect(home.slice(0, 3)).toEqual(['homeInsert:icons', 'drawing:icons', 'slides:icons'])
+    const folds = home.filter((step) => step.endsWith(':fold'))
+    expect(home.slice(-folds.length)).toEqual(folds)
+    // the text controls stay in the open longest
+    expect(folds.slice(-2)).toEqual(['paragraph:fold', 'font:fold'])
   })
 
-  it('keeps the four AI controls, in their order, in the AI group', () => {
+  it('keeps the four AI controls in the AI group: one split button, its three actions in the ⌄ menu', () => {
     const start = homeSrc.indexOf('groupId="ai"')
     const group = homeSrc.slice(start, homeSrc.indexOf('</Group>', start))
+    // Docs' Genspark AI split: the glyph half toggles the assistant
+    expect(group).toContain('rb-big rb-split ai-entry')
+    expect(group).toContain("setInsertDrop((v) => (v === 'aiActions' ? null : 'aiActions'))")
     const at = [
       'onToggleAi()',
       "t('aiBeautifyPrompt')",
@@ -146,86 +129,74 @@ describe('slides Home tab layout', () => {
     expect([...at].sort((a, b) => a - b)).toEqual(at)
   })
 
-  it('names only small-label steps in the fit orders, each on a group that has the rows to lay out', () => {
-    const insertSrc = read('src/renderer/components/RibbonInsertTab.tsx')
-    const smartArtSrc = read('src/renderer/components/RibbonSmartArtTab.tsx')
-    expect(fitOrder('insert')).toEqual([
-      'insertText:stack',
-      'insertIllustrations:rows',
-      'insertIllustrations:stack',
-    ])
-    expect(fitOrder('animations')).toEqual(['animAdvanced:stack'])
-    expect(fitOrder('slideShow')).toEqual([
-      'showSetUp:rows',
-      'showStart:rows',
-      'showStart:stack',
-      'showSetUp:stack',
-    ])
-    expect(fitOrder('pictureFormat')).toEqual([
-      'picArrange:icons',
-      'picStyles:icons',
-      'picAdjust:icons',
-    ])
-    expect(fitOrder('shapeFormat')).toEqual([
-      'shpArrange:icons',
-      'shpWordArt:icons',
-      'shpStyles:icons',
-      'shpInsert:icons',
-    ])
-    expect(fitOrder('tableLayout')).toEqual(['tblAlign:icons', 'tblCellSize:icons'])
-    expect(fitOrder('smartArtDesign')).toEqual(['smartCreate:icons'])
-    // tabs whose groups hold no small labelled rows go straight from tight spacing to the big captions
-    for (const tab of ['design', 'transitions', 'review', 'view', 'tableDesign', 'chartDesign'])
-      expect(fitOrder(tab), tab).toEqual([])
-    const sources = ribbonSrc + homeSrc + insertSrc + smartArtSrc
-    const tabs = [...fitTable().matchAll(/\n {2}(\w+): \[/g)].map((m) => m[1]!)
-    const steps = tabs.flatMap(fitOrder)
+  it("lays Paragraph out as PowerPoint's two rows on the band, not a button with a panel", () => {
+    const start = homeSrc.indexOf('groupId="paragraph"')
+    const group = homeSrc.slice(start, homeSrc.indexOf('</Group>', start))
+    // the band's two rows (a ⌄ menu's own rows sit deeper)
+    const [row1, row2] = group.split('\n          <div className="rb-row">').slice(1, 3) as [
+      string,
+      string,
+    ]
+    // row one: Bullets, Numbering, list levels, Line Spacing, Columns
+    const order1 = [
+      "t('ribbonBullets')",
+      "t('ribbonNumbering')",
+      "t('ribbonIndentDec')",
+      "t('ribbonIndentInc')",
+      "t('ribbonLineSpacing')",
+      "t('ribbonTdColumns')",
+    ].map((m) => row1.indexOf(m))
+    expect(order1.every((i) => i >= 0)).toBe(true)
+    expect([...order1].sort((a, b) => a - b)).toEqual(order1)
+    // row two: the alignments, direction, Text Direction, Align Text, Convert to SmartArt
+    const order2 = [
+      "t('ribbonAlignLeft')",
+      "t('ribbonAlignJustify')",
+      "t('ribbonDirLtr')",
+      "'ribbonTextDirection'",
+      "'ribbonAlignText'",
+      "t('ribbonConvertToSmartArt')",
+    ].map((m) => row2.indexOf(m))
+    expect(order2.every((i) => i >= 0)).toBe(true)
+    expect([...order2].sort((a, b) => a - b)).toEqual(order2)
+    // the bullet / numbering libraries are the ⌄ menus of their split buttons
+    expect(group).toContain("'bulletLib'")
+    expect(group).toContain("'numberLib'")
+    expect(group).not.toContain('setParaOpen')
+  })
+
+  it('ends the first Font row with Clear All Formatting, as PowerPoint does', () => {
+    const start = homeSrc.indexOf('groupId="font"')
+    const group = homeSrc.slice(start, homeSrc.indexOf('</Group>', start))
+    const [row1, row2] = group.split('<div className="rb-row">').slice(1, 3) as [string, string]
+    expect(row1).toMatch(/fmtBtn\(\s*'removeFormat'/)
+    expect(row2).not.toMatch(/fmtBtn\(\s*'removeFormat'/)
+    // B / I / U / ab / x² / x₂ are glyphs with a pressed state
+    for (const kind of ['bold', 'italic', 'underline'])
+      expect(row2).toContain(`['${kind}', '${kind}',`)
+    expect(row2).toContain('aria-pressed={!!curTextFmt?.[kind]}')
+    expect(row2).toContain('aria-pressed={!!curTextFmt?.strike}')
+  })
+
+  it('names only groups the tabs have, and gives rows only to groups with buttons marked for it', () => {
+    const sources = ribbonSrc + homeSrc + read('src/renderer/components/RibbonInsertTab.tsx')
+    const steps = Object.values(FIT_ORDERS).flat()
     expect(steps.length).toBeGreaterThan(15)
-    for (const step of steps) {
-      const [id, kind] = step.split(':') as [string, string | undefined]
-      // a bare group id used to fold the group into one button: there is no such step
-      expect(kind, step).toMatch(/^(icons|rows|stack)$/)
+    for (const [id, step] of steps) {
       const start = sources.indexOf(`groupId="${id}"`)
       expect(start, id).toBeGreaterThan(-1)
       const group = sources.slice(start, sources.indexOf('</Group>', start))
-      if (kind === 'icons') {
-        // the group holds small labelled rows, written out or built by a helper in their small form
-        expect(/rb-small|small: true|STACK_ICON|homeShapeControls|\(true, /.test(group), id).toBe(
-          true,
-        )
-      } else {
-        // the group holds tall buttons marked to become rows
-        expect(/data-fit-row|\n\s+true,\n\s+\)\}/.test(group), id).toBe(true)
-      }
+      if (step === 'rows') expect(/data-fit-row|\n\s+true,\n\s+\)\}/.test(group), id).toBe(true)
     }
   })
 
-  it('goes down the same ladder as Docs and Sheets: spacing, small labels, tightest spacing, big captions', () => {
-    const fitSrc = read('src/renderer/components/ribbon-fit.ts')
-    expect(fitSrc).toMatch(/export type FitKind = 'icons' \| 'rows' \| 'stack'\n/)
-    // the effect fits through the shared motion, on the compact band too (which takes no rung)
-    expect(ribbonSrc).toContain(
-      'withRibbonMotion(el, RIBBON_MOTION, () => fitRibbon(el, steps, compactBand))',
-    )
-    expect(ribbonSrc).toContain("from '@genoffice/ui/ribbon-fit-motion'")
-    const ladder = css.slice(css.indexOf('a band short of room gives up spacing before labels'))
-    const tight = ladder.indexOf('.ribbon-body.rb-band-tight {')
-    const snug = ladder.indexOf('.ribbon-body.rb-band-snug > .ribbon-sep {')
-    const captionless = ladder.indexOf('.ribbon-body.rb-band-captionless > .ribbon-sep {')
+  it('gives up spacing on the band before a group shrinks, and never a big caption', () => {
+    expect(SPACING).toEqual(['rb-band-tight', 'rb-band-snug'])
+    const tight = css.indexOf('.ribbon-body.rb-band-tight {')
+    const snug = css.indexOf('.ribbon-body.rb-band-snug > .ribbon-sep {')
     expect(tight).toBeGreaterThan(-1)
-    // same specificity: the captionless cell has to come after the snug one to win
     expect(snug).toBeGreaterThan(tight)
-    expect(captionless).toBeGreaterThan(snug)
-    // 10px ink to ink when snug, a fixed 8px once the captions are gone (4px of group padding a side)
-    expect(ladder).toMatch(/\.ribbon-body\.rb-band-snug > \.ribbon-sep \{\s*min-width: 2px;/)
-    expect(ladder).toMatch(
-      /\.ribbon-body\.rb-band-captionless > \.ribbon-sep \{\s*flex: 0 0 1px;\s*min-width: 1px;\s*margin-right: -0\.5px;\s*margin-left: -0\.5px;/,
-    )
-    // the captions are hidden from view only: the accessible name and hasText selectors still read them
-    expect(ladder).toMatch(
-      /\.ribbon-body\.rb-band-captionless\s+\.rb-big:not\([^)]*\)\s+> span:not\(\.rb-big-icon\) \{[^}]*clip-path: inset\(50%\);/s,
-    )
-    expect(ladder).not.toMatch(/display: none/)
+    expect(css).not.toContain('captionless')
   })
 
   it('lets the tab row scroll, and the gaps give way, in a window near the minimum width', () => {
@@ -239,17 +210,20 @@ describe('slides Home tab layout', () => {
     expect(css).toMatch(/\.ribbon-compact \.rb-stack3 \.rb-small \{[^}]*height: auto;/s)
   })
 
-  it('gives stacked rows the glyph size the stylesheet paints', () => {
-    expect(css).toMatch(/\.rb-small svg \{[^}]*width: 14px;[^}]*height: 14px;/s)
-    expect(sharedSrc).toMatch(/export const STACK_ICON = 14\n/)
+  it('gives stacked rows the glyph size the stylesheet paints: the shared 16px stack size', () => {
+    expect(sharedSrc).toMatch(/export const STACK_ICON = FL_STACK\n/)
+    expect(sharedSrc).toMatch(/export const BIG = FL_BIG\n/)
+    const officeCss = read('src/renderer/ribbon-office.css')
+    expect(officeCss).toMatch(
+      /\.ribbon-body \.rb-small > :is\(\.fl-icon, \.wd-icon\) \{[^}]*width: 16px;[^}]*height: 16px;/s,
+    )
     const stacks = homeSrc.split('<div className="rb-col rb-stack3">').slice(1)
     expect(stacks).toHaveLength(3)
     for (const stack of stacks.slice(0, 2)) {
       const rows = stack.slice(0, stack.indexOf('</Group>'))
       expect(rows.match(/className=\{?[`"]rb-small/g)).toHaveLength(3)
-      expect(rows.match(/<Icon\w+ size=\{STACK_ICON\} \/>/g)).toHaveLength(3)
+      expect(rows.match(/<(?:Fl|Og|Sg) name="\w+" size=\{STACK_ICON\} \/>/g)).toHaveLength(3)
     }
-    expect(ribbonSrc.match(/size=\{small \? STACK_ICON : BIG\}/g)).toHaveLength(3)
   })
 
   it('opens the shape style, fill and outline menus without taking focus from the text editor', () => {

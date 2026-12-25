@@ -134,6 +134,8 @@ export const fr = {
   dlgHfFooterLeft: 'Pied de page · Gauche',
   dlgHfFooterCenter: 'Pied de page · Centre',
   dlgHfFooterRight: 'Pied de page · Droite',
+  dlgMarginsHeader: 'En-tête',
+  dlgMarginsFooter: 'Pied de page',
   dlgHfPageNumber: 'Numéro de page',
   dlgHfPageCount: 'Nombre de pages',
   dlgHfDate: 'Date',

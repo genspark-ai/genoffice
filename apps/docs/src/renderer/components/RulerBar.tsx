@@ -1,13 +1,14 @@
-import { useRef, useState, type ReactNode } from 'react'
+import { useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import type { Editor } from '@tiptap/core'
+import { RULER_BAR_UNIT } from '@genoffice/ui/ribbon-metrics'
 import { useRulerFollow } from './ruler-follow'
 
-/** height of the horizontal ruler bar for a zoom factor, px */
-export const rulerBarHeight = (zoom: number): number => Math.ceil(22 * zoom) + 6
+// Word for Mac's ruler bar height at every zoom (15px band + 1px rule + 6px strip)
+export { RULER_BAR_UNIT }
 
 /**
  * Word's horizontal ruler bar: fixed above the document view, outside the
- * scrolling pages. The ruler inside is drawn at the document zoom and lined up
+ * scrolling pages. The scale inside is spread by the document zoom and lined up
  * with the page (centered over the page column, following horizontal scroll).
  */
 export function RulerBar({
@@ -32,13 +33,16 @@ export function RulerBar({
     if (!live) return
     const lr = live.getBoundingClientRect()
     const br = bar.getBoundingClientRect()
-    const next = (lr.left + (lr.width - pageWidthPx * zoom) / 2 - br.left) / zoom
+    const next = lr.left + (lr.width - pageWidthPx * zoom) / 2 - br.left
     setLeft((prev) => (prev !== null && Math.abs(prev - next) < 0.25 ? prev : next))
   })
   return (
-    <div className="ruler-bar" ref={barRef} style={{ height: rulerBarHeight(zoom) }}>
+    <div className="ruler-bar" ref={barRef} style={{ height: RULER_BAR_UNIT }}>
       {left !== null && (
-        <div className="ruler-bar-host" style={{ zoom, left }}>
+        <div
+          className="ruler-bar-host"
+          style={{ left, '--ruler-left': `${left}px` } as CSSProperties}
+        >
           {children}
         </div>
       )}

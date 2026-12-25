@@ -30,7 +30,7 @@ export function ThemeColorsDialog({
     else onClose()
   }
   return (
-    <div className="modal-backdrop" onClick={onClose}>
+    <div className="modal-backdrop">
       <div className="modal theme-colors-dlg" {...dialogProps} onClick={(e) => e.stopPropagation()}>
         <h2 id={titleId}>{t('ribbonThemeColorsTitle')}</h2>
         <div className="theme-colors-list" role="radiogroup" aria-labelledby={titleId}>

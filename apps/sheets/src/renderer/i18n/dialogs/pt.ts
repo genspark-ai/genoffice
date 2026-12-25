@@ -132,6 +132,8 @@ export const pt = {
   dlgHfFooterLeft: 'Rodapé · Esquerda',
   dlgHfFooterCenter: 'Rodapé · Centro',
   dlgHfFooterRight: 'Rodapé · Direita',
+  dlgMarginsHeader: 'Cabeçalho',
+  dlgMarginsFooter: 'Rodapé',
   dlgHfPageNumber: 'Número da página',
   dlgHfPageCount: 'Número de páginas',
   dlgHfDate: 'Data',

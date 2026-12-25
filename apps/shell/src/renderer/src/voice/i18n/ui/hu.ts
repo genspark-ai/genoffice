@@ -42,6 +42,16 @@ export const hu = {
   nothingDone: 'Semmi sem változott. Próbáld másképp megfogalmazni.',
   unfinished:
     'A művelet leállt, mielőtt befejeződött volna. Nézd meg, meddig jutott, majd mondd el, mi van még hátra.',
+  confirmPress: 'Megnyomja a(z) „{label}” gombot itt: {app}?',
+  confirmKeys: 'Megnyomja a(z) {label} billentyűt itt: {app}?',
+  confirmEnter: 'Megnyomja az Entert itt: {app}? Ez elküldhet vagy megerősíthet valamit.',
+  confirmPassword: 'Beír a jelszómezőbe itt: {app}?',
+  confirmPasswordEnter:
+    'Beír a jelszómezőbe és megnyomja az Entert itt: {app}? Ez bejelentkeztethet.',
+  confirmDrop: 'Ráhúzza erre: „{label}” itt: {app}?',
+  confirmDrag: 'Húzza a(z) „{label}” elemet itt: {app}?',
+  confirmYes: 'Végrehajtás',
+  confirmNo: 'Mégse',
   title: 'Hangvezérlési modellek',
   asr: 'Beszédfelismerés',
   tts: 'Hangos válaszok',

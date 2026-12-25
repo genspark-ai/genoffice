@@ -108,7 +108,7 @@ test('hyperlink context menu items and Review comment navigation', async () => {
 
     // ---- two comments on "alpha" and "beta" ----
     await editor.locator('.ribbon-tab', { hasText: 'Review' }).click()
-    const newComment = editor.locator('.rb-big', { hasText: 'New Comment' })
+    const newComment = editor.locator('.rb-big:not(.rb-group-fold)', { hasText: 'New Comment' })
     const compose = editor.locator('.comment-compose')
     for (const [word, text] of [
       ['alpha', 'first note'],

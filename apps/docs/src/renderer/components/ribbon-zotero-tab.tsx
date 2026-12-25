@@ -1,3 +1,4 @@
+import { RibbonGroup } from '@genoffice/ui/ribbon-group'
 import { useState, type ReactNode } from 'react'
 import type { ZoteroCommand } from '../../shared/ipc'
 import { useI18n, type StringKey } from '../i18n/locale'
@@ -104,7 +105,7 @@ export function ZoteroTab({
 
   return (
     <>
-      <div className="ribbon-group">
+      <RibbonGroup ownItems label={t('zoteroLibraryGroup')}>
         <div className="ribbon-group-items">
           <button
             className="rb-big"
@@ -133,8 +134,8 @@ export function ZoteroTab({
           </button>
         </div>
         <div className="ribbon-group-label">{t('zoteroLibraryGroup')}</div>
-      </div>
-      <div className="ribbon-group">
+      </RibbonGroup>
+      <RibbonGroup ownItems label={t('zoteroGroup')}>
         <div className="ribbon-group-items">
           {BUTTONS.map(({ command, label, tip, icon }) => (
             <button
@@ -164,7 +165,7 @@ export function ZoteroTab({
           </div>
         </div>
         <div className="ribbon-group-label">{t('zoteroGroup')}</div>
-      </div>
+      </RibbonGroup>
     </>
   )
 }

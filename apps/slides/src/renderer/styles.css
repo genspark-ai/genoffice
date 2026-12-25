@@ -73,7 +73,10 @@
 
   /* slides-local chrome shades */
   --slides-statusbar-bg: #f3f4f6;
-  --slides-rail-bg: #ececec;
+  /* PowerPoint for Mac paints the rail, canvas and notes one grey, the same as
+     its ribbon band */
+  --slides-rail-bg: #f5f5f5;
+  --slides-canvas-bg: #f5f5f5;
   --slides-statusbar-border: #e1e4e8;
   --slides-statusbar-hover: rgb(0 0 0 / 8%);
   /* same relative darkening as the ribbon's --active-bg selected gray on white */
@@ -186,7 +189,6 @@
   --slides-toast-error-bg: rgb(196 49 75 / 95%);
   --slides-toast-ink: #fff;
   --slides-toast-ok: #34c759;
-  --slides-mask-bg: rgb(0 0 0 / 50%);
   --slides-copilot-grad: linear-gradient(135deg, #6a5cff 0%, #2b88f8 55%, #29c3a6 120%);
   --slides-shadow-badge: 0 2px 6px rgb(74 92 255 / 35%);
   --slides-shadow-badge-soft: 0 2px 6px rgb(74 92 255 / 25%);
@@ -194,7 +196,7 @@
   --slides-shadow-drop: 0 6px 20px rgb(0 0 0 / 14%), 0 1px 3px rgb(0 0 0 / 8%);
   --slides-shadow-popup: 0 6px 20px rgb(0 0 0 / 15%);
   --slides-shadow-float: 0 1px 4px rgb(0 0 0 / 18%);
-  --slides-shadow-modal: 0 3px 30px rgb(0 0 0 / 8%);
+  --slides-shadow-modal: 0 18px 50px rgb(0 0 0 / 30%);
   --slides-shadow-toolbar: 0 2px 8px rgb(0 0 0 / 6%);
   --slides-shadow-card: 0 1px 2px rgb(0 0 0 / 4%), 0 2px 6px rgb(0 0 0 / 3%);
   --slides-shadow-tip: 0 4px 6px rgb(0 0 0 / 10%);
@@ -210,6 +212,7 @@
   --accent-soft: #43261d;
   --slides-statusbar-bg: #252525;
   --slides-rail-bg: #252525;
+  --slides-canvas-bg: #2b2b2b;
   --slides-statusbar-border: #3a3a3a;
   --slides-statusbar-hover: rgb(255 255 255 / 10%);
   --slides-statusbar-active: rgb(255 255 255 / 12%);
@@ -259,6 +262,7 @@
     --accent-soft: #43261d;
     --slides-statusbar-bg: #252525;
     --slides-rail-bg: #252525;
+    --slides-canvas-bg: #2b2b2b;
     --slides-statusbar-border: #3a3a3a;
     --slides-statusbar-hover: rgb(255 255 255 / 10%);
     --slides-statusbar-active: rgb(255 255 255 / 12%);
@@ -363,13 +367,15 @@ button {
 
 /* ================= title bar ================= */
 
+/* AutoSave leads the tab row, as in Office: label, then knob */
 .autosave-toggle {
   display: flex;
+  flex: none;
   align-items: center;
-  gap: 5px;
+  gap: 6px;
   cursor: pointer;
-  margin-left: 4px;
-  margin-right: 4px;
+  margin-left: 8px;
+  margin-right: 6px;
   -webkit-app-region: no-drag;
   user-select: none;
 }
@@ -760,7 +766,7 @@ button {
   }
 }
 
-@media (max-width: 899px) {
+@media (max-width: 960px) {
   .autosave-text {
     display: none;
   }
@@ -1231,92 +1237,6 @@ button {
   cursor: default;
 }
 
-/* ---- PowerPoint's shrinking ribbon (components/ribbon-fit.ts) ----
- * rows: the tall buttons marked data-fit-row become small labelled rows,
- * three to a column, beside the ones that stay tall. icons: the group's
- * small rows (and those rows) keep only their icons; the name stays in the
- * tooltip. A drop-down panel inside the group keeps its labels. */
-.ribbon-group[data-rbfit~='rows'] > .ribbon-group-items {
-  display: grid;
-  grid-auto-flow: column;
-  grid-template-rows: repeat(3, auto);
-  align-content: center;
-  align-items: center;
-  column-gap: 2px;
-}
-
-.ribbon-group[data-rbfit~='rows'] > .ribbon-group-items > * {
-  grid-row: 1 / -1;
-}
-
-.ribbon-group[data-rbfit~='rows']
-  > .ribbon-group-items
-  > :is([data-fit-row], :has(> [data-fit-row])) {
-  grid-row: auto;
-}
-
-.ribbon-group[data-rbfit~='rows']
-  > .ribbon-group-items
-  > :is([data-fit-row='alone'], :has(> [data-fit-row='alone'])) {
-  grid-row: 1 / -1;
-}
-
-.ribbon-group[data-rbfit~='rows'] .rb-big[data-fit-row] {
-  flex-direction: row;
-  justify-self: start;
-  gap: 5px;
-  padding: 3px 8px;
-  border-radius: 3px;
-}
-
-.ribbon-group[data-rbfit~='rows'] .rb-big[data-fit-row] .rb-big-icon {
-  display: contents;
-}
-
-.ribbon-group[data-rbfit~='rows'] .rb-big[data-fit-row] :is(svg, img):not(.rb-caret) {
-  flex-shrink: 0;
-  width: 14px;
-  height: 14px;
-  /* the small rows' stroke: 2.15 units x 14/24, about 1.25px */
-  stroke-width: 2.15;
-}
-
-.ribbon-group[data-rbfit~='rows'] .rb-big[data-fit-row] .ai-feature-icon {
-  width: 14px;
-  height: 14px;
-}
-
-/* the caret follows the label, as on a small row */
-.ribbon-group[data-rbfit~='rows'] .rb-big[data-fit-row] .rb-caret {
-  order: 1;
-  margin-left: 0;
-}
-
-.ribbon-group[data-rbfit~='rows'] .rb-big[data-fit-row]:hover:not(:disabled) {
-  background: var(--hover);
-}
-
-.ribbon-group[data-rbfit~='rows'] .rb-big[data-fit-row].active {
-  background: var(--active-bg);
-}
-
-.ribbon-group[data-rbfit~='icons'] .rb-small:not(.rb-drop *) > span,
-.ribbon-group[data-rbfit~='icons'] .rb-big[data-fit-row] > span:not(.rb-big-icon) {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  padding: 0;
-  margin: -1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-  border: 0;
-}
-
-.ribbon-group[data-rbfit~='icons'] .rb-small:not(.rb-drop *) {
-  position: relative;
-}
-
 /* Checkbox rows (View tab's Show group): one column-flow grid so the second
    column's rows sit level with the first's (notes ↔ ruler, thumbnail pane ↔
    gridlines) instead of each column centering independently */
@@ -1435,14 +1355,14 @@ button {
   flex: 1;
   display: flex;
   overflow: hidden;
-  background: var(--canvas);
+  background: var(--slides-canvas-bg);
 }
 
 .slide-list {
   outline: none;
   width: 120px; /* fallback; App drives the actual width via inline style (drag-resizable) */
   flex-shrink: 0;
-  background: var(--surface);
+  background: var(--slides-rail-bg);
   border-right: 1px solid var(--border);
   overflow-y: auto;
   padding: 10px;
@@ -1468,12 +1388,12 @@ body.vib {
 }
 
 body.vib .workspace {
-  background: var(--canvas);
+  background: var(--slides-canvas-bg);
 }
 
 body.vib .stage-col,
 body.vib .sorter-view {
-  background: var(--canvas);
+  background: var(--slides-canvas-bg);
 }
 
 body.vib .slide-list {
@@ -1575,7 +1495,7 @@ body.vib .slide-list {
 }
 
 .section-header:hover {
-  background: var(--hover);
+  background: var(--toolbar-hover);
 }
 
 .section-header-none {
@@ -2037,61 +1957,6 @@ body.vib .slide-list {
   font-family: var(--gs-font-sans);
 }
 
-/* Empty-state title/body: same specs as the docs AI panel (family/size/color); copy unchanged */
-.ai-chat-empty {
-  margin-top: 36px;
-  padding: 0 10px;
-  text-align: center;
-  font-family: var(--gs-font-sans);
-}
-
-.ai-chat-empty-title {
-  font-size: var(--text-body-lg);
-  font-weight: 600;
-  color: var(--color-text-primary);
-  margin-bottom: 8px;
-}
-
-.ai-chat-empty-body {
-  color: var(--color-text-secondary);
-  font-size: var(--text-small);
-  font-weight: 400;
-  line-height: 1.5;
-}
-
-/* clickable starter prompts in the empty state — suggestion chips,
- * same spec as the docs AI panel: 30px-radius outline pills, 13px/400 */
-.ai-starter-list {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 8px;
-  margin-top: 16px;
-}
-
-.ai-starter {
-  padding: 8px 16px;
-  border-radius: var(--radius-30);
-  border: 1px solid var(--color-border-default);
-  background: var(--color-bg-page);
-  font-size: 13px;
-  font-weight: 400;
-  line-height: 1.4;
-  color: var(--color-text-primary);
-  cursor: pointer;
-  transition: all var(--transition-fast);
-}
-
-.ai-starter:hover {
-  border-color: var(--color-border-strong);
-  background: var(--color-bg-subtle);
-}
-
-.ai-starter:active {
-  filter: brightness(0.88);
-  transform: scale(0.98);
-}
-
 /* Chat messages (agent-shell spec): user = gray bubble, AI = plain text without a bubble, no accent colors */
 .ai-msg {
   position: relative;
@@ -2124,11 +1989,11 @@ body.vib .slide-list {
 .ai-md ul,
 .ai-md ol {
   margin-bottom: 20px;
-  padding-left: 20px;
+  padding-inline-start: 20px;
 }
 
 .ai-md li {
-  margin-left: 20px;
+  margin-inline-start: 20px;
   line-height: 28px;
 }
 
@@ -2392,7 +2257,7 @@ body.vib .slide-list {
   display: inline-block;
   width: 6px;
   height: 1em;
-  margin-left: 2px;
+  margin-inline-start: 2px;
   border-radius: 1px;
   background: var(--color-text-secondary);
   vertical-align: text-bottom;
@@ -3127,8 +2992,6 @@ body.vib .slide-list {
 .modal-backdrop {
   position: fixed;
   inset: 0;
-  background: var(--slides-mask-bg);
-  backdrop-filter: blur(4px);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -3138,6 +3001,7 @@ body.vib .slide-list {
 .modal {
   width: 440px;
   background: var(--surface);
+  border: 1px solid var(--border-strong);
   border-radius: 16px;
   padding: 22px 24px;
   box-shadow: var(--slides-shadow-modal);
@@ -5641,9 +5505,21 @@ button.selection-pane-twisty.open {
   flex: 1;
 }
 .rb-sub-caret {
+  display: inline-flex;
+  align-items: center;
   margin-left: 12px;
-  font-size: 10px;
   color: var(--text-dim);
+}
+/* Transitions ▸ Sound ▸ Loop until next sound: Docs' check in a fixed slot */
+.rb-sound-loop {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.rb-sound-loop-check {
+  display: inline-flex;
+  width: 14px;
+  height: 14px;
 }
 .rb-menu button.rb-sub-open:not(:disabled) {
   background: var(--hover);
@@ -5668,14 +5544,14 @@ button.selection-pane-twisty.open {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: var(--slides-mask-bg);
-  backdrop-filter: blur(4px);
 }
 .reorder-view-card {
   width: min(1100px, calc(100vw - 48px));
   max-height: calc(100vh - 48px);
   overflow: hidden auto;
   padding: 20px 24px;
+  /* the card stands on the undimmed window, as .modal does */
+  border: 1px solid var(--border-strong);
   border-radius: 16px;
   background: var(--surface);
   box-shadow: var(--slides-shadow-modal);
@@ -6573,7 +6449,7 @@ button.anim-row-twisty.open {
   height: 118px;
   /* stage gray, not card white: the bar reads as part of the work area;
    * the divider needs --border-strong to stay visible on that gray */
-  background: var(--canvas);
+  background: var(--slides-canvas-bg);
   border-top: 1px solid var(--border-strong);
   display: flex;
   flex-direction: column;
@@ -6943,7 +6819,7 @@ button.anim-row-twisty.open {
   flex-wrap: wrap;
   gap: 18px;
   align-content: flex-start;
-  background: var(--canvas);
+  background: var(--slides-canvas-bg);
 }
 
 .sorter-item {
@@ -7004,7 +6880,7 @@ button.anim-row-twisty.open {
   align-items: center;
   justify-content: center;
   overflow: hidden;
-  background: var(--canvas);
+  background: var(--slides-canvas-bg);
 }
 
 .notes-page {
@@ -7238,15 +7114,6 @@ button.anim-row-twisty.open {
 }
 
 /* ---- Design tab: theme gallery ---- */
-
-.theme-gallery {
-  display: flex;
-  gap: 6px;
-  align-items: center;
-  max-width: 560px;
-  overflow-x: auto;
-  padding: 2px;
-}
 
 .theme-card {
   flex: 0 0 auto;
@@ -9989,7 +9856,7 @@ body.show-curtain::after {
   z-index: 60;
   display: flex;
   flex-direction: column;
-  background: var(--canvas);
+  background: var(--slides-canvas-bg);
 }
 .master-bar {
   display: flex;
@@ -11305,7 +11172,10 @@ body.show-curtain::after {
 
 /* big buttons: 28px -> 22px, inside the same 28px box */
 .ribbon-body
-  .rb-big:not(.rb-drop *, [data-rbfit~='rows'] [data-fit-row])
+  .rb-big:not(
+    .rb-drop *,
+    :is([data-fit='rows'], [data-fit='icons']) :is([data-fit-row], [data-fit-row] *)
+  )
   .rb-big-icon
   svg[width='28'],
 .ribbon-body .ink-pen-glyph > svg[width='28'] {
@@ -11432,7 +11302,10 @@ body.show-curtain::after {
  * lines. With its caption gone it is centred on the band again. */
 .ribbon:not(.ribbon-compact)
   .ribbon-body
-  .rb-big:not(.rb-drop *, [data-rbfit~='rows'] [data-fit-row]) {
+  .rb-big:not(
+    .rb-drop *,
+    :is([data-fit='rows'], [data-fit='icons']) :is([data-fit-row], [data-fit-row] *)
+  ) {
   position: relative;
   top: 3px;
   gap: 5px;
@@ -11440,14 +11313,11 @@ body.show-curtain::after {
 }
 
 .ribbon:not(.ribbon-compact)
-  .ribbon-body.rb-band-captionless
-  .rb-big:not(.rb-drop *, [data-rbfit~='rows'] [data-fit-row]) {
-  top: 0;
-}
-
-.ribbon:not(.ribbon-compact)
   .ribbon-body
-  .rb-big:not(.rb-drop *, [data-rbfit~='rows'] [data-fit-row])
+  .rb-big:not(
+    .rb-drop *,
+    :is([data-fit='rows'], [data-fit='icons']) :is([data-fit-row], [data-fit-row] *)
+  )
   .rb-big-icon {
   flex: none;
   height: 28px;
@@ -11458,7 +11328,10 @@ body.show-curtain::after {
 
 .ribbon:not(.ribbon-compact)
   .ribbon-body
-  .rb-big:not(.rb-drop *, [data-rbfit~='rows'] [data-fit-row])
+  .rb-big:not(
+    .rb-drop *,
+    :is([data-fit='rows'], [data-fit='icons']) :is([data-fit-row], [data-fit-row] *)
+  )
   > span:not(.rb-big-icon) {
   min-height: 26px;
   margin-top: 0;
@@ -11528,38 +11401,6 @@ body.show-curtain::after {
   padding-bottom: 0;
 }
 
-/* ribbon-fit's `rows` step: the tall buttons it turns into rows take the same
-   three 20px rows, the 16px glyph and the 11px caption of a small row */
-.ribbon:not(.ribbon-compact) .ribbon-group[data-rbfit~='rows'] > .ribbon-group-items {
-  grid-template-rows: repeat(3, 20px);
-}
-
-.ribbon:not(.ribbon-compact) .ribbon-group[data-rbfit~='rows'] .rb-big[data-fit-row] {
-  height: 20px;
-  padding: 0 8px;
-  border-radius: 5px;
-}
-
-.ribbon-body .ribbon-group[data-rbfit~='rows'] .rb-big[data-fit-row] :is(svg, img):not(.rb-caret) {
-  width: 16px;
-  height: 16px;
-  margin: 0;
-  stroke-width: 1.725;
-}
-
-.ribbon-body .ribbon-group[data-rbfit~='rows'] .rb-big[data-fit-row] .ai-feature-icon {
-  width: 16px;
-  height: 16px;
-}
-
-.ribbon-body .ribbon-group[data-rbfit~='rows'] .rb-big[data-fit-row]:hover:not(:disabled) {
-  background: var(--toolbar-hover);
-}
-
-.ribbon-body .ribbon-group[data-rbfit~='rows'] .rb-big[data-fit-row].active {
-  background: var(--toolbar-pressed);
-}
-
 /* ---- groups stand apart by space ----
  * The same flexible cell as on the Docs ribbon: with no group captions and no
  * card, a 13px cell around a faint rule was all that told one group from the
@@ -11581,6 +11422,13 @@ body.show-curtain::after {
 .ribbon:not(.ribbon-compact) .ribbon-body > .ribbon-sep {
   margin-top: 6px;
   margin-bottom: 6px;
+}
+
+/* The compact band has no tight step to hand the cells their smaller floor, so
+   they keep the Docs compact band's: never under 13px, 19px ink to ink with
+   the groups' 3px insets (8px left them 14px apart). */
+.ribbon-compact .ribbon-body > .ribbon-sep {
+  min-width: 13px;
 }
 
 /* ---- no scrollbar under the band ----
@@ -11646,18 +11494,6 @@ body.show-curtain::after {
 
 .ribbon:not(.ribbon-compact) .ribbon-body .variant-card {
   height: 22px;
-}
-
-/* Draw ▸ pens: the slot hung a 28px glyph off its bottom edge, below its
-   neighbours' glyphs and a size larger. Same 22px glyph on the same top line
-   as the big buttons; the ink bar takes the caption's line. */
-.ribbon:not(.ribbon-compact) .ribbon-body .ink-pen-slot {
-  /* with the big buttons, 3px under the band's centre */
-  position: relative;
-  top: 3px;
-  justify-content: flex-start;
-  padding-top: 1.5px;
-  gap: 11.5px;
 }
 
 /* ---- columns of small rows ----
@@ -11927,113 +11763,6 @@ body.show-curtain::after {
   margin-left: 8px;
 }
 
-/* ---- an armed tool wears an accent plate ----
- * A drawing tool that stays on and decides what the next click or drag on the
- * slide does (a pen, the eraser, the lasso) takes the app accent on its plate.
- * The grey pressed plate is left to open menus, view toggles and the resting
- * Select tool, so a tool that is still on cannot be mistaken for them. The
- * plate is the whole signal: glyph and caption keep the toolbar ink, as on
- * every other button — recoloured, the eraser and the lasso stood apart from
- * the armed pen beside them, whose glyph cannot take the accent. */
-.ribbon .ribbon-body .rb-big.active.armed:not(.rb-drop *) .rb-big-icon,
-.ribbon .ribbon-body .ink-pen-slot.active.armed {
-  background: color-mix(in srgb, var(--accent) 13%, transparent);
-}
-
-.ribbon .ribbon-body .rb-big.active.armed:not(.rb-drop *):hover:not(:disabled) .rb-big-icon,
-.ribbon .ribbon-body .ink-pen-slot.active.armed:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--accent) 20%, transparent);
-}
-
-/* ---- pen slots: a glyph plate, and a split pill once the pen is armed ----
- * The whole 44x58 slot used to take the plate, an accent border and a caret
- * tucked into its bottom corner, and the ink bar shrank to make room. Now the
- * glyph wears a 28x28 plate on the big buttons' glyph line, as wide as the
- * ink bar under it on the caption line. Armed (a second click opens the pen's
- * properties) the plate becomes a split pill 36px wide — a big button's plate
- * — in two halves: the glyph, then the caret 6px after it. The half under
- * the pointer takes a darker step, as on Paste or the Eraser. Arming never
- * moves the glyph: 10px of plate before it either way. */
-.ribbon:not(.ribbon-compact) .ribbon-body .ink-pen-slot,
-.ribbon:not(.ribbon-compact) .ribbon-body .ink-pen-slot:not(:disabled):hover,
-.ribbon:not(.ribbon-compact) .ribbon-body .ink-pen-slot.active,
-.ribbon:not(.ribbon-compact) .ribbon-body .ink-pen-slot.active.armed,
-.ribbon:not(.ribbon-compact) .ribbon-body .ink-pen-slot.active.armed:hover:not(:disabled) {
-  display: inline-grid;
-  grid-template-columns: 21px 15px;
-  grid-template-rows: 28px 3px;
-  gap: 8.5px 0;
-  place-content: start;
-  justify-items: start;
-  width: 44px;
-  height: 59px;
-  padding: 0;
-  border: 0;
-  background: none;
-}
-
-.ribbon:not(.ribbon-compact) .ribbon-body .ink-pen-glyph {
-  grid-area: 1 / 1 / 2 / 3;
-  box-sizing: border-box;
-  align-items: center;
-  justify-content: flex-start;
-  width: 28px;
-  height: 28px;
-  /* the 8px glyph sits 7px inside its 22px box: 10px of plate before it */
-  padding-left: 3px;
-  border-radius: 5px;
-}
-
-.ribbon:not(.ribbon-compact) .ribbon-body .ink-pen-glyph > svg[width='28'] {
-  /* keeps its 22px in the armed half, which is narrower than the box */
-  flex: none;
-  margin: 0;
-}
-
-.ribbon:not(.ribbon-compact) .ribbon-body .ink-pen-caret {
-  grid-area: 1 / 2;
-  box-sizing: border-box;
-  display: inline-flex;
-  align-items: center;
-  justify-content: flex-start;
-  width: 15px;
-  height: 28px;
-  padding-left: 3px;
-  border-radius: 0 5px 5px 0;
-  color: var(--toolbar-label);
-}
-
-.ribbon:not(.ribbon-compact) .ribbon-body .ink-pen-caret > .rb-caret {
-  margin: 0;
-}
-
-.ribbon:not(.ribbon-compact) .ribbon-body .ink-pen-bar {
-  grid-area: 2 / 1 / 3 / 3;
-}
-
-.ribbon:not(.ribbon-compact)
-  .ribbon-body
-  .ink-pen-slot:not(.active):not(:disabled):hover
-  .ink-pen-glyph {
-  background: var(--toolbar-hover);
-}
-
-.ribbon:not(.ribbon-compact) .ribbon-body .ink-pen-slot.active .ink-pen-glyph {
-  grid-area: 1 / 1;
-  width: 21px;
-  border-radius: 5px 0 0 5px;
-}
-
-.ribbon:not(.ribbon-compact) .ribbon-body .ink-pen-slot.active .ink-pen-glyph,
-.ribbon:not(.ribbon-compact) .ribbon-body .ink-pen-slot.active .ink-pen-caret {
-  background: color-mix(in srgb, var(--accent) 13%, transparent);
-}
-
-.ribbon:not(.ribbon-compact) .ribbon-body .ink-pen-slot.active:not(:disabled) .ink-pen-glyph:hover,
-.ribbon:not(.ribbon-compact) .ribbon-body .ink-pen-slot.active:not(:disabled) .ink-pen-caret:hover {
-  background: color-mix(in srgb, var(--accent) 22%, transparent);
-}
-
 /* ---- the Font group's two rows end on one edge ----
  * The name and size fields take the Docs ribbon's widths (146 / 63px), Clear
  * Formatting closes the second row, and the few pixels the rows still differ
@@ -12068,7 +11797,10 @@ body.show-curtain::after {
 
 .ribbon:not(.ribbon-compact)
   .ribbon-body.rb-band-tight
-  .rb-big:not(.rb-drop *, [data-rbfit~='rows'] [data-fit-row]) {
+  .rb-big:not(
+    .rb-drop *,
+    :is([data-fit='rows'], [data-fit='icons']) :is([data-fit-row], [data-fit-row] *)
+  ) {
   padding-right: 5px;
   padding-left: 5px;
 }
@@ -12086,43 +11818,10 @@ body.show-curtain::after {
   margin-left: 3px;
 }
 
-/* snug: before the first big caption goes, the cells between groups squeeze
-   from 16px to 10px ink to ink (this rule stays ahead of the captionless one,
-   which has to win) */
+/* snug: before a group has to shrink, the cells between groups squeeze from
+   16px to 10px ink to ink */
 .ribbon-body.rb-band-snug > .ribbon-sep {
   min-width: 2px;
-}
-
-/* captionless: every big button drops its caption together and stands as its
-   glyph plate alone, centred on the band. The caption stays in the DOM and
-   the accessibility tree; data-tip still names the button on hover. Tall
-   buttons already laid out as small rows are the small-label steps' business. */
-.ribbon:not(.ribbon-compact)
-  .ribbon-body.rb-band-captionless
-  .rb-big:not(.rb-drop *, [data-rbfit~='rows'] [data-fit-row])
-  > span:not(.rb-big-icon) {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  min-height: 0;
-  padding: 0;
-  margin: -1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-  border: 0;
-}
-
-/* bare big buttons stand closer together: the room the captions freed no
-   longer flows into the cells between groups, which left wide gaps around
-   buttons with nothing under them. The cell is fixed at 8px ink to ink (the
-   rule alone, drawn half a pixel into each neighbour) and whatever room is
-   left stays at the end of the band. */
-.ribbon-body.rb-band-captionless > .ribbon-sep {
-  flex: 0 0 1px;
-  min-width: 1px;
-  margin-right: -0.5px;
-  margin-left: -0.5px;
 }
 
 /* ---- a column of check boxes ends on its tab's bottom line ----
@@ -12137,31 +11836,22 @@ body.show-curtain::after {
  * shows two pitches. Compact density lays the column out as one row and is
  * left alone. */
 .ribbon:not(.ribbon-compact)
-  .ribbon-body:not(:has(.rb-col > * + * + *, [data-rbfit~='rows']))
+  .ribbon-body:not(:has(.rb-col > * + * + *, [data-fit='rows'], [data-fit='icons']))
   .rb-check-grid {
   grid-template-rows: repeat(3, 17px);
 }
 
 .ribbon:not(.ribbon-compact)
-  .ribbon-body:not(:has(.rb-col > * + * + *, [data-rbfit~='rows']))
+  .ribbon-body:not(:has(.rb-col > * + * + *, [data-fit='rows'], [data-fit='icons']))
   .rb-check-grid
   .rb-check {
   height: 17px;
 }
 
 .ribbon:not(.ribbon-compact)
-  .ribbon-body:not(.rb-band-captionless, :has(.rb-col > * + * + *, [data-rbfit~='rows']))
+  .ribbon-body:not(:has(.rb-col > * + * + *, [data-fit='rows'], [data-fit='icons']))
   .rb-check-grid {
   margin-bottom: 3px;
-}
-
-/* ---- the ladder's rows stand on the three-row lines ----
- * The tall buttons ribbon-fit turns into rows took 20px rows but kept the
- * group's 2px gap between them, so they stood at 57 / 79 / 101 (47 -> 111),
- * 2px above and below every other three-row stack beside them. No gap: 59 /
- * 79 / 99, 49 -> 109. */
-.ribbon:not(.ribbon-compact) .ribbon-body .ribbon-group[data-rbfit~='rows'] > .ribbon-group-items {
-  row-gap: 0;
 }
 
 /* ---- AI pane edges, as on the Docs and Sheets chrome ----

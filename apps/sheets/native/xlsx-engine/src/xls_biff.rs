@@ -1,7 +1,7 @@
 //! The binary layer of an .xls workbook (BIFF8 inside an OLE2 container),
 //! walked record by record for the parts calamine does not expose: the
 //! workbook drawing group (embedded pictures), per-sheet drawing shapes,
-//! column widths (COLINFO), hand-set row heights (ROW), and the cell
+//! column widths (COLINFO), hand-set row heights (ROW), sheet protection, and the cell
 //! formatting layer (`xls_styles`) with the XF index of every cell, row and
 //! column that carries one. Everything here is
 //! best-effort — a stream that refuses to parse yields empty collections, and
@@ -33,6 +33,19 @@ pub(crate) struct XlsSheetBinary {
     /// The sheet's MSODRAWING record with its continues merged into one
     /// Escher stream, when the sheet carries drawings.
     pub(crate) drawing: Option<Vec<u8>>,
+    pub(crate) protection: XlsSheetProtection,
+}
+
+/// Sheet protection as the sheet substream states it.
+#[derive(Default)]
+pub(crate) struct XlsSheetProtection {
+    pub(crate) protected: bool,
+    /// The 16-bit hash of the password, zero for none.
+    pub(crate) password: u16,
+    pub(crate) objects: bool,
+    pub(crate) scenarios: bool,
+    /// EnhancedProtection: a set bit allows the action on the protected sheet.
+    pub(crate) allowed: Option<u16>,
 }
 
 pub(crate) struct XlsBinary {
@@ -115,7 +128,7 @@ fn frt_payload_with_continues(data: &[u8], records: &[Record], index: usize) -> 
     out
 }
 
-fn walk(data: &[u8]) -> XlsBinary {
+pub(crate) fn walk(data: &[u8]) -> XlsBinary {
     let records = scan(data);
     // BOUNDSHEET entries carry each sheet's BOF position, in sheet order —
     // that is how records between one BOF and the next are attributed.
@@ -135,6 +148,7 @@ fn walk(data: &[u8]) -> XlsBinary {
             cell_styles: Vec::new(),
             row_heights: Vec::new(),
             drawing: None,
+            protection: XlsSheetProtection::default(),
         })
         .collect();
 
@@ -166,6 +180,26 @@ fn walk(data: &[u8]) -> XlsBinary {
                 _ => {}
             },
             Some(sheet) => match record.id {
+                0x0012 | 0x0013 | 0x0063 | 0x00DD if record.len >= 2 => {
+                    let bytes = payload(data, record);
+                    let value = u16::from_le_bytes([bytes[0], bytes[1]]);
+                    let protection = &mut sheets[sheet].protection;
+                    match record.id {
+                        0x0012 => protection.protected = value != 0,
+                        0x0013 => protection.password = value,
+                        0x0063 => protection.objects = value != 0,
+                        _ => protection.scenarios = value != 0,
+                    }
+                }
+                // FEATHDR for the protection feature: FrtHeader, isf, a
+                // reserved byte, cbHdrData, then the EnhancedProtection bits
+                0x0867 if record.len >= 21 => {
+                    let bytes = payload(data, record);
+                    if bytes[12..14] == [2, 0] {
+                        sheets[sheet].protection.allowed =
+                            Some(u16::from_le_bytes([bytes[19], bytes[20]]));
+                    }
+                }
                 0x00EC => {
                     let bytes = payload_with_continues(data, &records, index);
                     let drawing = sheets[sheet].drawing.get_or_insert_with(Vec::new);

@@ -59,7 +59,9 @@ describe('patchShapeStyles rotation', () => {
   it('leaves fill and outline untouched when only the rotation is patched', () => {
     const out = patchShapeStyles(SHAPE, [{ rotDeg: 90 }])
     expect(out).toContain('<a:solidFill><a:srgbClr val="4472C4"/></a:solidFill>')
-    expect(out).toContain('<a:ln><a:solidFill><a:srgbClr val="2F5496"/></a:solidFill></a:ln>')
+    expect(out).toContain(
+      '<a:ln w="12700"><a:solidFill><a:srgbClr val="2F5496"/></a:solidFill></a:ln>',
+    )
   })
 })
 
