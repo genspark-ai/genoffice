@@ -543,6 +543,7 @@ import { repaintCellText } from './display-repaint'
 import { installNumberFormatFix } from './numfmt-fix'
 import { installDateFunctions } from './date-functions'
 import { installDefinedNameCacheFix } from './defined-name-cache'
+import { installEmptyArgumentFix } from './empty-arguments'
 import { installIfsEmptySetFix } from './ifs-empty-set'
 import { installExcel365Aggregators } from './excel-365-aggregators'
 import { installExcel365Functions } from './excel-365-functions'
@@ -2791,6 +2792,8 @@ export function App({
     // LOOKUP over a 2-D lookup_vector still answers from result_vector, the
     // way Excel reduces the range, instead of the engine's array form.
     const lookupVectorDisposable = installLookupArrayVectorFix(runtime)
+    // =VLOOKUP(A1,T,2,) is an exact search, because the empty argument is FALSE.
+    const emptyArgumentDisposable = installEmptyArgumentFix(runtime)
     // MINIFS/MAXIFS over zero matching cells return 0, not blank.
     const ifsEmptySetDisposable = installIfsEmptySetFix(runtime)
     // TODAY is the local date, and EDATE stays within the month.
@@ -4522,6 +4525,7 @@ export function App({
       rateFallbackDisposable.dispose()
       lookupVectorDisposable.dispose()
       ifsEmptySetDisposable.dispose()
+      emptyArgumentDisposable.dispose()
       dateFunctionsDisposable.dispose()
       definedNameCacheDisposable.dispose()
       excel365AggregatorsDisposable.dispose()
