@@ -646,6 +646,8 @@ export const hu = {
     'Ez a diagramtípus nem támogatja ezt a módosítást; a mentés megszakadt — a diagrammódosítást vissza kell vonni.',
   appSaveErrMoveOverlap:
     'Egy képlet, formázott tartomány, rajz vagy táblázat átnyúlik az áthelyezett sorokra; a mentés megszakadt — az áthelyezést vissza kell vonni.',
+  appSaveErrPushedOff:
+    'A beszúrt sorok vagy oszlopok használatban lévő cellákat tolnak a munkalap végén túlra; a mentés megszakadt — a beszúrást vissza kell vonni.',
   appFromTextCsvTitle: 'CSV-/szövegfájl importálása az aktuális kijelölésbe',
   appCsvImported: 'Importálva a fájlból: {rows} sor × {columns} oszlop (ide: {cell}).',
   appCsvEmpty: 'A CSV-fájl nem tartalmaz adatot.',

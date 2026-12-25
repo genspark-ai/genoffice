@@ -663,6 +663,8 @@ export const nl = {
     'Dit grafiektype ondersteunt die bewerking niet; opslaan afgebroken — maak de grafiekwijziging ongedaan.',
   appSaveErrMoveOverlap:
     'Een formule, opgemaakt bereik, vorm of tabel loopt over de verplaatste rijen; opslaan afgebroken — maak de verplaatsing ongedaan.',
+  appSaveErrPushedOff:
+    'De ingevoegde rijen of kolommen duwen gebruikte cellen voorbij het einde van het blad; opslaan afgebroken — maak het invoegen ongedaan.',
   appFromTextCsvTitle: 'Een CSV-/tekstbestand in de huidige selectie importeren',
   appCsvImported: '{rows} rijen × {columns} kolommen uit het bestand geïmporteerd naar {cell}.',
   appCsvEmpty: 'Het CSV-bestand bevat geen gegevens.',

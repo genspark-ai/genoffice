@@ -4,6 +4,7 @@
 /// — stay byte-verbatim.
 
 import { withFutureFunctionMarkers } from './future-functions'
+import { formulaOnGrid } from './xlsx-structure'
 
 export class DefinedNameError extends Error {}
 
@@ -74,7 +75,7 @@ export function applyDefinedNamesState(workbookXml: string, state: DefinedNamesS
       (entry) =>
         `<definedName name="${escapeXmlAttribute(entry.name)}"` +
         (entry.sheetIndex === undefined ? '' : ` localSheetId="${entry.sheetIndex}"`) +
-        `>${escapeXmlText(withFutureFunctionMarkers(entry.formula.replace(/^=/, '')))}</definedName>`,
+        `>${escapeXmlText(withFutureFunctionMarkers(formulaOnGrid(entry.formula.replace(/^=/, ''))))}</definedName>`,
     )
     .join('')
 

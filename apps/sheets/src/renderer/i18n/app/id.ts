@@ -628,6 +628,8 @@ export const id = {
     'Jenis bagan ini tidak mendukung pengeditan tersebut; penyimpanan dibatalkan — urungkan perubahan bagan itu.',
   appSaveErrMoveOverlap:
     'Ada rumus, rentang berformat, bentuk, atau tabel yang melintasi baris yang dipindahkan; penyimpanan dibatalkan — urungkan pemindahan itu.',
+  appSaveErrPushedOff:
+    'Baris atau kolom yang disisipkan mendorong sel yang dipakai melewati akhir lembar; penyimpanan dibatalkan — urungkan penyisipan itu.',
   appFromTextCsvTitle: 'Impor file CSV/teks ke pilihan saat ini',
   appCsvImported: 'Mengimpor {rows} baris × {columns} kolom dari file ke {cell}.',
   appCsvEmpty: 'File CSV tidak berisi data.',

@@ -634,6 +634,8 @@ export const ko = {
     '이 차트 종류는 해당 편집을 지원하지 않아 저장을 중단했습니다 — 차트 변경을 실행 취소하십시오.',
   appSaveErrMoveOverlap:
     '수식, 서식 범위, 도형 또는 표가 이동한 행에 걸쳐 있어 저장을 중단했습니다 — 해당 이동을 실행 취소하십시오.',
+  appSaveErrPushedOff:
+    '삽입한 행 또는 열 때문에 사용 중인 셀이 시트 끝을 벗어나 저장을 중단했습니다 — 해당 삽입을 실행 취소하십시오.',
   appFromTextCsvTitle: 'CSV/텍스트 파일을 현재 선택 영역으로 가져오기',
   appCsvImported: '파일에서 {rows}행 × {columns}열을 {cell} 위치로 가져왔습니다.',
   appCsvEmpty: 'CSV 파일에 데이터가 없습니다.',

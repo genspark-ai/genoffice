@@ -549,6 +549,8 @@ export const zhTW = {
   appSaveErrChartUnsupported: '這個圖表類型不支援該編輯，儲存已中止——請復原該圖表變更。',
   appSaveErrMoveOverlap:
     '有公式、格式範圍、圖形或表格橫跨被移動的列——這次儲存已中止，請復原該移動。',
+  appSaveErrPushedOff:
+    '插入的列或欄會把使用中的儲存格推出工作表範圍——這次儲存已中止，請復原該插入。',
   appFromTextCsvTitle: '把 CSV/文字檔匯入到目前的選取範圍',
   appCsvImported: '已從檔案匯入 {rows} 列 × {columns} 欄到 {cell}。',
   appCsvEmpty: 'CSV 檔案裡沒有資料。',
