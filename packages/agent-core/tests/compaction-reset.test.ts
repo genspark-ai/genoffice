@@ -35,10 +35,11 @@ async function startCompaction(advance: () => Promise<unknown> = flush) {
     executeTool: () => ({ output: 'ok', summary: 'Read completed' }),
   }
   const onDone = vi.fn()
+  const onUsage = vi.fn()
   const loop = new AgentLoop({
     transport,
     skill,
-    events: { onDone },
+    events: { onDone, onUsage },
     compaction: { maxBytes: 500, keepRecentBytes: 100 },
   })
 
@@ -54,6 +55,7 @@ async function startCompaction(advance: () => Promise<unknown> = flush) {
   calls[1]!.callbacks.onDone()
 
   onDone.mockClear()
+  onUsage.mockClear()
   loop.run('Continue the old conversation')
   await advance()
   expect(calls).toHaveLength(3)
@@ -63,7 +65,7 @@ async function startCompaction(advance: () => Promise<unknown> = flush) {
     text: 'Old conversation instruction',
   })
   expect(loop.busy).toBe(true)
-  return { loop, calls, onDone, summary: calls[2]! }
+  return { loop, calls, onDone, onUsage, summary: calls[2]! }
 }
 
 describe('AgentLoop reset during compaction', () => {
@@ -150,5 +152,44 @@ describe('AgentLoop reset during compaction', () => {
     continuation.callbacks.onDone()
     expect(loop.messages.at(-1)).toEqual({ role: 'assistant', text: 'Continued answer' })
     expect(loop.busy).toBe(false)
+  })
+
+  it('keeps history intact when cancel aborts a summary that already streamed partial text', async () => {
+    const { loop, calls, onDone, onUsage, summary } = await startCompaction()
+    const historyBefore = loop.messages.map((m) => ({ ...m }))
+
+    summary.callbacks.onUsage?.({ inputTokens: 900, outputTokens: 12 })
+    summary.callbacks.onDelta('Half-finished summ')
+    loop.cancel()
+    expect(summary.cancel).toHaveBeenCalledOnce()
+    await flush()
+
+    expect(loop.messages).toEqual(historyBefore)
+    expect(loop.busy).toBe(false)
+    expect(calls).toHaveLength(3)
+    expect(onUsage).not.toHaveBeenCalled()
+    expect(onDone).toHaveBeenCalledExactlyOnceWith({
+      text: '',
+      cancelled: true,
+      turnLimit: false,
+    })
+  })
+
+  it('keeps history intact instead of falling back to a mechanical digest when cancel aborts before any summary text', async () => {
+    const { loop, calls, onDone, summary } = await startCompaction()
+    const historyBefore = loop.messages.map((m) => ({ ...m }))
+
+    loop.cancel()
+    expect(summary.cancel).toHaveBeenCalledOnce()
+    await flush()
+
+    expect(loop.messages).toEqual(historyBefore)
+    expect(loop.busy).toBe(false)
+    expect(calls).toHaveLength(3)
+    expect(onDone).toHaveBeenCalledExactlyOnceWith({
+      text: '',
+      cancelled: true,
+      turnLimit: false,
+    })
   })
 })
