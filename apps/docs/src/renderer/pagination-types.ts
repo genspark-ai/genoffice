@@ -859,6 +859,9 @@ export interface PageNoteItem {
   height: number
   /** per paragraph, what its justified lines narrow (editor/note-squeeze) */
   squeezes?: NoteSqueeze[][]
+  /** on the last page, a note with tracked changes as it reads with them accepted: what the
+   *  canvas shows there, while the sheets that print keep the markup */
+  accepted?: Omit<PageNoteItem, 'no' | 'id' | 'fmt' | 'cols' | 'part' | 'accepted'>
   /** the part of a note divided between two pages: `height` px of it from `fromPx` down */
   part?: { fromPx: number }
   /** the columns the note's section lays a footnote area out in; a page takes its first note's */

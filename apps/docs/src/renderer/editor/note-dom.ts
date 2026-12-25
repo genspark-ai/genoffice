@@ -21,7 +21,7 @@ import {
 import { fromNoteRuns, toStyleRecord } from './para-layout-spec'
 import { firstStrongDir } from './direction'
 import { effectivePPrStyle } from './effective-css'
-import { noteRunsInView, type RevisionDisplayMode } from './revision-view'
+import { acceptedNoteRuns, noteRunsInView, type RevisionDisplayMode } from './revision-view'
 import { settleNoteSqueezes, squeezedPieces } from './note-squeeze'
 import {
   STATIC_HYPH_CLASS,
@@ -59,12 +59,16 @@ export function noteRunRaise(run: {
   }
 }
 
+/** a Markup view, or a note as it reads with its changes accepted */
+export type NoteView = RevisionDisplayMode | 'accepted'
+
 /** what a note entry shows of its note: text, runs as the view shows them, paragraph formats */
 export function noteContentOf(
   note: NoteInfo | undefined,
-  mode: RevisionDisplayMode,
+  view: NoteView,
 ): Pick<PageNoteItem, 'text' | 'richParas' | 'paraFormats' | 'noRefMark' | 'markGap' | 'bidi'> {
-  const richParas = noteRunsInView(mode, note?.richParas)
+  const richParas =
+    view === 'accepted' ? acceptedNoteRuns(note?.richParas) : noteRunsInView(view, note?.richParas)
   return {
     text: note?.text ?? '',
     ...(richParas ? { richParas } : {}),

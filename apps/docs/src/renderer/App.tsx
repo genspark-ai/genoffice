@@ -253,7 +253,14 @@ import { HF_MARGIN_SKIP, hfBandAt, pageMarginBands } from './editor/hf-margin-hi
 import { loadBuiltInTableStyleInfos } from './editor/built-in-table-style-infos'
 import { hfFooterLine, hfLayoutResolved, hfPhantomSpec, hfWithPhantom } from './hf-phantom'
 import { hfVariantHeightsPx, sectionHfHeights } from './hf-heights'
-import { makeGapNotesEl, measureNoteDom, noteContentOf, noteRowMetrics } from './editor/note-dom'
+import { NoteMeasures } from './editor/note-measures'
+import {
+  makeGapNotesEl,
+  measureNoteDom,
+  noteContentOf,
+  noteRowMetrics,
+  type NoteView,
+} from './editor/note-dom'
 import { noteAreaPx, noteColumnLayout, noteColumnWidth, noteCutOf, noteLines } from './note-columns'
 import type { NoteColumnsStats } from './pagination-note-columns'
 import { AiAskPopover } from './components/AiAskPopover'
@@ -281,6 +288,7 @@ import {
 } from './editor/section-endnotes'
 import {
   footnotesRestartPerPage,
+  noteMarkText,
   sectionNotePropsOf,
   setFootnotePages,
   setNoteProps,
@@ -987,6 +995,7 @@ import {
   balloonRevKinds,
   loadBalloonMode,
   markupPrintsIn,
+  noteHasRevisions,
   revisionHiddenIn,
   type BalloonMode,
 } from './editor/revision-view'
@@ -5507,25 +5516,25 @@ export function App() {
   const noteRenderInfoOf = useMemo(() => {
     type NoteRenderInfo = Pick<PageNoteItem, 'height' | 'fontFamily' | 'squeezes'> &
       Required<Pick<PageNoteItem, 'lineHeightPx' | 'fontSizePt'>>
-    const cache = new Map<string, NoteRenderInfo>()
+    const measures = new NoteMeasures<NoteRenderInfo>()
     return (
       fn: NoteInfo | undefined,
       no: number,
       sec: SectionSettings,
       kind: NoteKind,
       fmt?: string,
+      view: NoteView = revisionDisplay,
     ): NoteRenderInfo => {
       const contentW = noteColumnWidth(
         twipsToPx(sec.pageWidth - sec.marginLeft - sec.marginRight),
         kind === 'footnote' ? noteColumnsOf(sec) : null,
       )
       // the grid snaps the line height: sections of one width can differ in it
-      const key = `${kind}|${fn?.id ?? ''}|${no}|${fmt ?? ''}|${Math.round(contentW)}|${sec.docGrid?.type ?? ''}:${sec.docGrid?.linePitch ?? ''}|${fn?.styleId ?? ''}|${fn?.text ?? ''}|${revisionDisplay}`
-      let v = cache.get(key)
-      if (!v) {
+      const key = `${kind}|${noteMarkText(kind, no, fmt)}|${Math.round(contentW)}|${sec.docGrid?.type ?? ''}:${sec.docGrid?.linePitch ?? ''}|${view}|${docHyphenationSig()}`
+      return measures.get(fn, key, () => {
         const style = noteStyleOf(fn)
         const { lineHeightPx, fontSizePt, fontFamily } = noteRowMetrics(style, sec.docGrid)
-        const content = noteContentOf(fn, revisionDisplay)
+        const content = noteContentOf(fn, view)
         const measured = measureNoteDom(
           { no, ...(fmt ? { fmt } : {}), ...content },
           kind,
@@ -5544,15 +5553,12 @@ export function App() {
             content.richParas,
           ),
         }
-        v = { ...measured, lineHeightPx, fontSizePt, ...(fontFamily ? { fontFamily } : {}) }
-        cache.set(key, v)
-      }
-      return v
+        return { ...measured, lineHeightPx, fontSizePt, ...(fontFamily ? { fontFamily } : {}) }
+      })
     }
-    // note-list deps only reset the cache (keys carry the note text, but
-    // formatting-only edits keep it — a fresh map re-measures them)
+    // hfMeasureEpoch: the notes wrap anew once a late font has loaded
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [footnotes, endnotes, noteStyleOf, revisionDisplay, noteColumnsOf, compatibilityMode])
+  }, [noteStyleOf, revisionDisplay, noteColumnsOf, compatibilityMode, hfMeasureEpoch])
 
   // the numbers the body shows right now: inserting or deleting a note renumbers
   // its in-text marks in document order, and the note areas must say the same
@@ -5855,8 +5861,14 @@ export function App() {
             ...info,
           }
           const carry = refY === undefined ? null : noteCarryAt(slices, refY)
-          if (!carry) out[page]?.push(item)
-          else {
+          if (!carry) {
+            if (revisionDisplay === 'all' && page === out.length - 1 && noteHasRevisions(fn))
+              item.accepted = {
+                ...noteContentOf(fn, 'accepted'),
+                ...noteRenderInfoOf(fn, item.no, sec, 'footnote', fmt, 'accepted'),
+              }
+            out[page]?.push(item)
+          } else {
             const { headPx, restPx } = carry
             out[page]?.push({ ...item, height: headPx, part: { fromPx: 0 } })
             out[carry.page].push({ ...item, height: restPx, part: { fromPx: headPx } })
@@ -7993,7 +8005,10 @@ export function App() {
         // the last page's footnotes: at its bottom margin, laid out like the areas in the gaps
         let tailNotes: LastPageNotes | null = null
         const lastIdx = slices.length - 1
-        const tailItems = pageNotes[lastIdx] ?? []
+        // (a note there reads with its changes accepted; the Reviewing pane lists them)
+        const tailItems = (pageNotes[lastIdx] ?? []).map(({ accepted, ...item }) =>
+          accepted ? { ...item, squeezes: undefined, ...accepted } : item,
+        )
         if (
           viewMode === 'print' &&
           !readMode &&
