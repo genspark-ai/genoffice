@@ -3110,7 +3110,7 @@ function parseSaveRequest(input: WorkbookSaveRequest): WorkbookSaveRequest {
       typeof state.sheetId !== 'string' ||
       state.sheetId.length === 0 ||
       !Array.isArray(state.hiddenRows) ||
-      state.hiddenRows.length > 100_000 ||
+      state.hiddenRows.length > 1_048_576 ||
       state.hiddenRows.some((row) => !isNonnegativeInteger(row))
     ) {
       throw new Error('Invalid workbook filter state.')
@@ -3294,7 +3294,7 @@ function parseSaveRequest(input: WorkbookSaveRequest): WorkbookSaveRequest {
         !isNonnegativeInteger(index) ||
         !isNonnegativeInteger(count) ||
         count === 0 ||
-        count > 10_000 ||
+        count > 1_048_576 ||
         !isNonnegativeInteger(op.before) ||
         (op.before >= index && op.before <= index + count)
       ) {
@@ -3307,7 +3307,7 @@ function parseSaveRequest(input: WorkbookSaveRequest): WorkbookSaveRequest {
       !isNonnegativeInteger(index) ||
       !isNonnegativeInteger(count) ||
       count === 0 ||
-      count > 10_000
+      count > 1_048_576
     ) {
       throw new Error('Invalid workbook structural operation.')
     }

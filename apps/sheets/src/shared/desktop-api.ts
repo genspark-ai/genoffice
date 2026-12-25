@@ -1490,14 +1490,15 @@ export const workbookBulkConstantFillSchema = z
   })
 
 /// One structural operation, in the coordinate space produced by all
-/// preceding operations (they replay in order at save time).
+/// preceding operations (they replay in order at save time). One operation can
+/// insert, delete or move every row of a sheet.
 export const workbookStructuralOpSchema = z.union([
   z
     .object({
       sheetId: z.string().min(1),
       kind: z.enum(['insert-rows', 'remove-rows', 'insert-cols', 'remove-cols']),
       index: z.number().int().nonnegative().max(1_048_575),
-      count: z.number().int().positive().max(10_000),
+      count: z.number().int().positive().max(1_048_576),
     })
     .strict(),
   z
@@ -1505,7 +1506,7 @@ export const workbookStructuralOpSchema = z.union([
       sheetId: z.string().min(1),
       kind: z.literal('move-rows'),
       index: z.number().int().nonnegative().max(1_048_575),
-      count: z.number().int().positive().max(10_000),
+      count: z.number().int().positive().max(1_048_576),
       /// Pre-move insertion row; must lie outside the moved block.
       before: z.number().int().nonnegative().max(1_048_576),
     })
@@ -1705,7 +1706,7 @@ export const workbookFilterStateSchema = z
       })
       .strict()
       .nullable(),
-    hiddenRows: z.array(z.number().int().nonnegative().max(1_048_575)).max(100_000),
+    hiddenRows: z.array(z.number().int().nonnegative().max(1_048_575)).max(1_048_576),
     visibilityRange: cellAreaSchema,
   })
   .strict()

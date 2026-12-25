@@ -44,6 +44,23 @@ describe('applyFilterState', () => {
     expect(xml).toContain('<row r="1">')
   })
 
+  // Adding them one by one took a minute for 20,000 rows.
+  it('hides the blank rows of a table that is much longer than its data', () => {
+    const area = { ...AREA, endRow: 199_999 }
+    const xml = applyFilterState(worksheet, {
+      sheetName: 'Data',
+      filter: { range: area, columns: [{ colId: 0, values: ['1'] }] },
+      hiddenRows: Array.from({ length: 199_998 }, (_, index) => index + 2),
+      visibilityRange: area,
+    })
+    const rows = [...xml.matchAll(/<row r="(\d+)"([^>]*)>/g)]
+    expect(rows).toHaveLength(200_000)
+    expect(rows.every(([, row], index) => Number(row) === index + 1)).toBe(true)
+    expect(rows.filter(([, , attributes]) => attributes!.includes('hidden="1"'))).toHaveLength(
+      199_998,
+    )
+  })
+
   it('unhides previously hidden rows that the filter no longer excludes', () => {
     const xml = applyFilterState(worksheet, {
       sheetName: 'Data',
