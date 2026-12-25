@@ -12,6 +12,7 @@ import {
   previewPageEls,
   sectionContentWidthPx,
 } from './preview-canvas-snapshot'
+import { flushSync } from 'react-dom'
 import type { Editor } from '@tiptap/core'
 import { GapCursor } from '@tiptap/pm/gapcursor'
 import { history } from '@tiptap/pm/history'
@@ -1573,16 +1574,25 @@ async function printedFirstPageJpeg(ctx: FileActionContext): Promise<ArrayBuffer
   }
 }
 
+/**
+ * Hands over what is being typed in place. Table cells and text boxes write it into the PM
+ * doc, but an open header or footer writes it into React state: the context has that only
+ * after a render, and the save reads the context at once.
+ */
+function commitOpenEdits(): void {
+  flushSync(() => window.dispatchEvent(new Event('ai-docs-commit-tables')))
+}
+
 /** File > Save as Template: a .dotx copy of the document as it stands; the document itself stays as it is */
 export async function saveAsTemplate(ctx: FileActionContext): Promise<void> {
   const { doc } = ctx
   if (!doc) return
   try {
-    // as a save does: the whole document, with what is being typed into a cell or text box
+    // as a save does: the whole document, with what is being typed in place
     const generation = docGeneration
     await waitForFullContent()
     if (docGeneration !== generation) return
-    window.dispatchEvent(new Event('ai-docs-commit-tables'))
+    commitOpenEdits()
     const bytes = await buildDocBytes(ctx)
     if (!bytes) return
     const template = await docxAsTemplate(bytes)
@@ -1669,6 +1679,21 @@ async function contextAfterReload(ctx: FileActionContext): Promise<FileActionCon
     current = await current.settleFontSettings()
   }
   return docGeneration === generation ? current : null
+}
+
+/**
+ * Whether anything outside the text changed between two contexts: a header, the margins, the
+ * answer to a comment... Such edits live in the app's state, which every context hands on.
+ */
+function editedBetween(before: FileActionContext, after: FileActionContext): boolean {
+  return Object.entries(before).some(
+    ([key, value]) =>
+      // the file name and the number of pages change by themselves
+      key !== 'doc' &&
+      key !== 'pageCount' &&
+      typeof value !== 'function' &&
+      value !== after[key as keyof FileActionContext],
+  )
 }
 
 export function noteDocumentSwapped(): void {
@@ -1842,8 +1867,9 @@ async function saveOnce(
     await waitForFullContent()
     // the wait ended because another document replaced this one: nothing to write
     if (docGeneration !== generation) return false
-    // flush pending in-place table cell / textbox edits into the PM doc first
-    window.dispatchEvent(new Event('ai-docs-commit-tables'))
+    commitOpenEdits()
+    const saved = await contextAfterReload(ctx)
+    if (!saved) return false
     // identity snapshot: detects edits that arrive while the save is in flight
     const fontSettingsVersion = ctx.fontSettingsVersionRef?.current
     const docSnapshot = editor.state.doc
@@ -1945,10 +1971,13 @@ async function saveOnce(
     }
     // parse before the identity check: a document opened during this await must not be rewritten
     const reparsed = await parseDocxOffThread(fullBytes ?? bytes)
+    const live = await contextAfterReload(ctx)
     if (
       editor.state.doc !== docSnapshot ||
       passwordIntentPending ||
-      ctx.fontSettingsVersionRef?.current !== fontSettingsVersion
+      ctx.fontSettingsVersionRef?.current !== fontSettingsVersion ||
+      !live ||
+      editedBetween(saved, live)
     ) {
       // The user kept editing, opened another document or chose another
       // password after the main process captured this save. Keep the live state

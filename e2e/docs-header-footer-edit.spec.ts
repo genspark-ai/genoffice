@@ -232,6 +232,38 @@ test.describe('docs header/footer rich editing', () => {
     }
   })
 
+  test('a save right after the last key has the text of the open header', async () => {
+    test.setTimeout(150_000)
+    const launched = await launchShell({
+      onboardingSeen: true,
+      videoDir: 'docs-header-footer-edit-save',
+      openFile: docPath,
+    })
+    try {
+      const page = await waitForPageWithUrl(launched.app, '://docs/')
+      await page.waitForFunction(
+        () => Boolean((window as unknown as AidocsWindow).__aidocs?.editor),
+        undefined,
+        { timeout: 30_000 },
+      )
+      const header = page.locator('.page-wrap > .page-hf-header')
+      await expect(header).toContainText('Plain header')
+      await page.waitForTimeout(1500)
+      await header.dblclick()
+      await expect(header.locator('.page-hf-editor')).toBeVisible()
+      await page.keyboard.press('End')
+      // no pause: one would hand the text over before the save asks for it
+      await page.keyboard.type(' for 2026')
+      await page.keyboard.press('ControlOrMeta+s')
+      await expect
+        .poll(() => part(docPath, 'word/header1.xml'), { timeout: 15_000 })
+        .toContain('Plain header for 2026')
+      await expect(header).toContainText('Plain header for 2026')
+    } finally {
+      await closeAndSaveVideo(launched, 'docs-header-footer-edit-save')
+    }
+  })
+
   test('a layout-table header edits in place: cell text, a picture from file, saved into the table', async () => {
     test.setTimeout(150_000)
     const tablePath = join(dir, 'letterhead.docx')
