@@ -695,8 +695,21 @@ class TabLayoutView {
     this.invalidate()
     this.measure()
   }
-  private onPhasedSettled = () => {
-    this.invalidate()
+  private onPhasedSettled = (event?: Event) => {
+    this.afterTyping = false
+    // A default-tab-stop change moves tab positions without resizing the
+    // paragraph, so rectKey cannot see it — the only case that needs the full
+    // cache clear. Wrap widths / settle / doc-css are already invalidated
+    // pointwise inside measure(): a changed wrap width shows up in rectKey
+    // (offsetWidth), a changed gap set is forgotten by gapsInsideParagraphs.
+    // Clearing everything on every convergence pass re-measured every tab
+    // paragraph each time (the WRAP_WIDTHS listener fired ~7x during open).
+    if (
+      (event as unknown as { type?: string } | undefined)?.type ===
+      DEFAULT_TAB_STOP_CHANGED_EVENT
+    )
+      this.results.clear()
+    this.restartConvergence()
     this.measure()
   }
 

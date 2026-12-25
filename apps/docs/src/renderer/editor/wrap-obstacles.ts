@@ -384,9 +384,12 @@ export function syncWrapObstacles(
   let cutTurns = 0
   // turns inside the previous block reset in front of this one (once, like pageLeadsOf)
   let innerTurnBefore = false
+  // the turn counts only feed the pageReaderShadow diagnostic (reported below):
+  // with the shadow off, the per-block .page-gap-inline scan is dead work
+  const countTurns = pageReaderShadow.enabled
   for (const el of Array.from(pm.children) as HTMLElement[]) {
     if (el.classList.contains('page-gap')) {
-      if (isPageTurn(el) && !insideFloatTable(el)) {
+      if (countTurns && isPageTurn(el) && !insideFloatTable(el)) {
         domTurns++
         // the gap's lead is the same block the inner turn would reset: one entry
         innerTurnBefore = false
@@ -400,13 +403,15 @@ export function syncWrapObstacles(
     ) {
       continue
     }
-    if (innerTurnBefore) domTurns++
-    innerTurnBefore = Array.from(el.querySelectorAll('.page-gap-inline')).some(
-      (g) => isPageTurn(g) && !insideFloatTable(g),
-    )
+    if (countTurns) {
+      if (innerTurnBefore) domTurns++
+      innerTurnBefore = Array.from(el.querySelectorAll('.page-gap-inline')).some(
+        (g) => isPageTurn(g) && !insideFloatTable(g),
+      )
+    }
     const leadPage = pageLeads.get(el)
     if (leadPage !== undefined) {
-      cutTurns++
+      if (countTurns) cutTurns++
       rects = []
       seedHeader(
         leadPage,

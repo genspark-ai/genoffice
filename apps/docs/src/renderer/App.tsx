@@ -2098,6 +2098,16 @@ export function App() {
   const [modifyUnlocked, setModifyUnlocked] = useState(true)
   const [compareDialog, setCompareDialog] = useState<'compare' | 'combine' | null>(null)
   const [autoSave, setAutoSave] = useAutoSavePref('aidocs.autoSave', window.desktop)
+  // Large documents (the same lite-tier cut-off that turns check-as-you-type
+  // spelling off) do not autosave: one save serializes the whole docx on the
+  // renderer main thread and commits a version, seconds of work every 30 s and
+  // on every window blur. The switch shows off; a deliberate toggle still
+  // turns it on for this open.
+  const [largeDocAutoSaveForced, setLargeDocAutoSaveForced] = useState(false)
+  const autoSaveActive = autoSave && (!largeDocSpellOff || largeDocAutoSaveForced)
+  useEffect(() => {
+    setLargeDocAutoSaveForced(false)
+  }, [largeDocSpellOff])
   // tab closed but this renderer kept alive (shell freeze workaround): go inert
   const [tornDown, setTornDown] = useState(false)
   const [aiPreset, setAiPreset] = useState<{
@@ -6169,6 +6179,11 @@ export function App() {
     // it from the changed block, through the same chain
     const followUpAt = (why: string, dirtyIndex: number | null) => {
       retrigger.push(why)
+      // While the phased tail streams every chunk already schedules the next
+      // pass (and measures everything it finds): a follow-up here only adds a
+      // second full pass per chunk (math-wrap chains ran 7 passes on the way).
+      // The pass that runs once the tail settles sees the applied state.
+      if (isPhasedContentPending()) return
       if (chain.request(why, dirtyIndex) !== 'run') return
       selfScheduled = true
       onUpdate(null, dirtyIndex, true)
@@ -6361,12 +6376,23 @@ export function App() {
       if (d <= 0) return reject('top')
       if (d >= blocks.length) d = blocks.length - 1
       const dirtyPage = pageOfY(lastPre, blocks[d].top)
+      let resumePages = 0
+      let nearMiss = Infinity
+      let nearPage = -1
+      let nearTop = -1
       for (let p = dirtyPage - 1; p > 0; p--) {
         if (!isResumePage(lastPre, p)) continue
+        resumePages++
         const page = lastPre[p]
         let k = -1
         for (let i = 0; i < d; i++) {
-          if (Math.abs(blocks[i].top - page.start) < 0.5) {
+          const dist = Math.abs(blocks[i].top - page.start)
+          if (dist < nearMiss) {
+            nearMiss = dist
+            nearPage = p
+            nearTop = i
+          }
+          if (dist < 0.5) {
             k = i
             break
           }
@@ -6384,6 +6410,17 @@ export function App() {
         }
         resumePage = p
         return { prevSlices: lastPre, page: p, block: k, prevOut: lastOut }
+      }
+      resumeDiag = {
+        ...resumeDiag,
+        d,
+        dirtyPage,
+        pages: lastPre.length,
+        resumePages,
+        nearMiss: nearMiss === Infinity ? -1 : Math.round(nearMiss * 100) / 100,
+        nearPage,
+        nearTop,
+        nearTopFloated: nearTop >= 0 ? !!blocks[nearTop]?.floated : false,
       }
       return reject('page')
     }
@@ -7882,30 +7919,12 @@ export function App() {
         const fSig = rowFillsSig(rowFills)
         if (fSig !== rowFillSig) {
           rowFillSig = fSig
-          followUp('rowFills')
-        }
-        // freshly applied wrap widths (section widths, unequal column widths,
-        // vertical-text line lengths) change line breaks: one follow-up remeasure with them in the DOM
-        const wSig = wrapWidthSig([...secWSpecs, ...colSpecs, ...vertSpecs, ...sectStartSpecs])
-        let wrapWidthsChanged = false
-        if (wSig !== secWidthSig) {
-          secWidthSig = wSig
-          wrapWidthsChanged = true
-          followUp('width')
-        }
-        if (colGranted) {
-          wrapWidthsChanged = true
-          followUp('columns')
-        }
-        // freshly applied per-block letter-spacing changes line breaks the same way
-        const cSig =
-          charSpecs.length === 0
-            ? ''
-            : `${charSpecs.length}:${[...new Set(charSpecs.map((s) => s.charSpacePt ?? (s.charCellPt !== undefined ? `c${s.charCellPt}` : `r${s.rightIndentPt}`)))].join(',')}`
-        if (cSig !== charSpaceSig) {
-          charSpaceSig = cSig
-          wrapWidthsChanged = true
-          followUp('charSpace')
+          // a filled split row lives inside its table block: resume the
+          // follow-up from that block's page instead of a whole-document pass
+          const fillTop = rowFills.length > 0 ? rowFills[0]!.blockTop : null
+          const fillIdx =
+            fillTop === null ? -1 : blocks.findIndex((b) => Math.abs(b.top - fillTop) < 0.5)
+          followUpAt('rowFills', fillIdx >= 0 ? fillIdx : null)
         }
         // the shrink loops measured line breaks the new widths just moved;
         // their re-decision rides the follow-up pass already scheduled
@@ -7917,6 +7936,40 @@ export function App() {
           charSpecs,
         )
         const rewrapped = wrapApplied && changedWrapBlocks(wrapApplied, wrapNow)
+        // the first block whose wrap key moved is the follow-up's dirty index:
+        // the resume path then re-slices from its page, not the whole document
+        const firstRewrapped =
+          rewrapped && rewrapped.length > 0
+            ? blocks.findIndex((b) => b.el !== undefined && rewrapped.includes(b.el))
+            : -1
+        const wrapDirty = firstRewrapped >= 0 ? firstRewrapped : null
+        // freshly applied wrap widths (section widths, unequal column widths,
+        // vertical-text line lengths) change line breaks: one follow-up remeasure with them in the DOM
+        const wSig = wrapWidthSig([...secWSpecs, ...colSpecs, ...vertSpecs, ...sectStartSpecs])
+        let wrapWidthsChanged = false
+        if (wSig !== secWidthSig) {
+          secWidthSig = wSig
+          wrapWidthsChanged = true
+          // While the tail streams in, every chunk already asks for the next
+          // pass (and the signature grows with the newly mounted section
+          // starts): a width follow-up here only runs a second full pass per
+          // chunk. The next streaming pass measures with these widths in the DOM.
+          if (!isPhasedContentPending()) followUpAt('width', wrapDirty)
+        }
+        if (colGranted) {
+          wrapWidthsChanged = true
+          followUpAt('columns', wrapDirty)
+        }
+        // freshly applied per-block letter-spacing changes line breaks the same way
+        const cSig =
+          charSpecs.length === 0
+            ? ''
+            : `${charSpecs.length}:${[...new Set(charSpecs.map((s) => s.charSpacePt ?? (s.charCellPt !== undefined ? `c${s.charCellPt}` : `r${s.rightIndentPt}`)))].join(',')}`
+        if (cSig !== charSpaceSig) {
+          charSpaceSig = cSig
+          wrapWidthsChanged = true
+          followUpAt('charSpace', wrapDirty)
+        }
         if (wrapApplied || !wrapWidthsChanged) wrapApplied = wrapNow
         if (wrapWidthsChanged)
           document.dispatchEvent(
@@ -8088,8 +8141,25 @@ export function App() {
     // a pass of its own, and then that one runs instead of this one.
     const duePass = () => {
       const due = timer
+      // ---- perf instrumentation (GOAL 22): streaming pass cost, dumped by
+      // e2e/perf-startup.spec.ts (streamPasses) ----
+      const t0 = performance.now()
+      const streaming = isPhasedContentPending()
+      const childCount = editor ? editor.state.doc.childCount : -1
       flushDeferredMeasures()
+      const tFlush = performance.now()
       if (timer === due) remeasure()
+      if (streaming && typeof window !== 'undefined') {
+        const rec = (window as unknown as { __streamPasses?: Array<Record<string, unknown>> })
+          .__streamPasses
+        rec?.push({
+          t: Math.round(t0),
+          childCount,
+          flushMs: Math.round(tFlush - t0),
+          remeasureMs: Math.round(performance.now() - tFlush),
+          lastPassMs: Math.round(lastPassMs),
+        })
+      }
     }
     const onUpdate = (
       fastIndex: number | null = null,
@@ -8719,7 +8789,7 @@ export function App() {
     const offCheck = window.desktop.onCloseCheck?.(() => {
       window.desktop.reportCloseCheck({
         dirty: !!doc && (anyDirtyRef.current || dirtyRef.current),
-        autoSave: autoSave && !!doc?.filePath,
+        autoSave: autoSaveActive && !!doc?.filePath,
         filePath: doc?.filePath ?? null,
       })
     })
@@ -8772,11 +8842,12 @@ export function App() {
       offSave?.()
       offHistory?.()
     }
-  }, [doc, save, autoSave])
+  }, [doc, save, autoSave, autoSaveActive])
 
   // autosave: every 30s and on window blur, silently persist pending changes
+  // (large documents stay off unless the user turns the switch on)
   useEffect(() => {
-    if (tornDown || !autoSave || !doc || !doc.filePath) return
+    if (tornDown || !autoSaveActive || !doc || !doc.filePath) return
     const tick = () => {
       if (!isDocDirty(fileCtxRef.current)) return
       if (editor?.view.composing) return // don't interrupt IME input
@@ -8796,7 +8867,7 @@ export function App() {
       cancelWait()
       window.removeEventListener('blur', tick)
     }
-  }, [tornDown, autoSave, doc, editor, save])
+  }, [tornDown, autoSaveActive, doc, editor, save])
 
   // After an AI run finishes on a never-saved document, silently save it once: the
   // first save derives the file name from the first heading (see deriveAutoFileName
@@ -11852,6 +11923,9 @@ export function App() {
     stats: { added?: number; removed?: number; equal?: boolean }
   } | null>(null)
   const docBufferStatsInFlightRef = useRef(false)
+  // read through a ref: the bridge subscription below is created once
+  const largeDocRef = useRef(false)
+  largeDocRef.current = largeDocSpellOff
   useEffect(() => {
     return window.desktop.onVersionsBufferRequest((reqId, purpose) => {
       const dirty = isDocDirty(fileCtxRef.current)
@@ -11862,6 +11936,14 @@ export function App() {
         if (!dirty || !fp || !docKey) {
           // clean editor: the disk-vs-HEAD status drives CHANGES (no zipping
           // on the poll — a fresh clean document stays instant)
+          window.desktop.versionsBufferReply(reqId, null, null, dirty)
+          return
+        }
+        // Large documents (lite tier and above): the live +N/−N stats need a
+        // full docx serialization (buildDocBytes, seconds of main-thread work)
+        // on every recalculation. The dirty flag alone drives CHANGES; Diff
+        // computes its text on demand.
+        if (largeDocRef.current) {
           window.desktop.versionsBufferReply(reqId, null, null, dirty)
           return
         }
@@ -12279,14 +12361,20 @@ export function App() {
   const quickActions = useMemo(
     () => (
       <>
-        <label className={`autosave-toggle ${autoSave ? 'on' : ''}`} data-tip={t('appAutoSaveTip')}>
+        <label
+          className={`autosave-toggle ${autoSaveActive ? 'on' : ''}`}
+          data-tip={t('appAutoSaveTip')}
+        >
           <span className="autosave-text">{t('appAutoSave')}</span>
           <span className="autosave-knob" />
           <input
             type="checkbox"
             aria-label={t('appAutoSave')}
-            checked={autoSave}
-            onChange={(e) => setAutoSave(e.target.checked)}
+            checked={autoSaveActive}
+            onChange={(e) => {
+              setAutoSave(e.target.checked)
+              if (e.target.checked && largeDocSpellOff) setLargeDocAutoSaveForced(true)
+            }}
           />
         </label>
         <button

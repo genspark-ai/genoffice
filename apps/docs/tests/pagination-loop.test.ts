@@ -22,14 +22,15 @@ describe('FollowUpChain', () => {
     expect(c.log.at(-1)).toBe('rowFills!repeat')
   })
 
-  it('keys a shrink request on its paragraph', () => {
+  it('budgets a repeated reason across paragraphs', () => {
     const c = new FollowUpChain()
     for (let i = 0; i < 3; i++) {
       expect(c.request('justify-shrink', 10)).toBe('run')
       c.beginPass()
     }
-    expect(c.request('justify-shrink', 11)).toBe('run')
-    expect(c.request('justify-shrink', 10)).toBe('repeat')
+    // another paragraph asking again in the next pass is the same loop, not a
+    // fresh cause budget
+    expect(c.request('justify-shrink', 11)).toBe('repeat')
   })
 
   it('re-asking before the pass runs is one request', () => {

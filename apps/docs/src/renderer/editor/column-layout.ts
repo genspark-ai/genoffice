@@ -13,6 +13,7 @@ import type {
 import { TopLevelPositions } from './top-level-pos'
 import type { LayoutBatch, PageGapSpec } from './pagination-gaps'
 import { columnDecoration, mapColumnDecorations } from './column-layout-recovery'
+import { isPhasedContentPending } from '../phased-content'
 
 const key = new PluginKey<DecorationSet>('columnLayout')
 
@@ -290,8 +291,15 @@ function cutLineMove(view: EditorView, dir: -1 | 1, extend: boolean): boolean {
  * float): Chromium resolves that element boundary to the widget and paints
  * no caret there. Move the DOM caret into the first text of the tail (the
  * same document position).
+ *
+ * Skipped while the phased stream is still landing: on a dirty DOM every
+ * selection read forces a document-wide layout (measured up to ~260 ms per
+ * read during streaming, vs ~0 once settled), and the cut the caret sits at
+ * is still being painted, so a fix would be undone by the next pass anyway.
+ * The first post-stream transaction applies it against a clean DOM.
  */
 function caretIntoTail(view: EditorView): void {
+  if (isPhasedContentPending()) return
   const { selection } = view.state
   if (!selection.empty || !view.hasFocus()) return
   const domSel = (view.root as Document).getSelection?.()
