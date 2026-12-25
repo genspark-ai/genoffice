@@ -107,6 +107,16 @@ describe('open_documents close: discard cleanup', () => {
     expect(discards).toHaveLength(1)
   })
 
+  it('clears the recovery copy of a new spreadsheet on discard', async () => {
+    const discards: number[] = []
+    const doc = tab({ id: 't6', kind: 'sheets', title: 'Untitled Spreadsheet.xlsx' })
+    const { call } = await controlWith([doc], { sheetsDiscard: () => discards.push(1) })
+
+    const result = await call({ action: 'close', target: 't6', unsaved: 'discard' })
+    expect(result.closed).toBe(true)
+    expect(discards).toHaveLength(1)
+  })
+
   it('does not touch the recovery copy when the close saves instead', async () => {
     const discards: number[] = []
     const saved: string[] = []

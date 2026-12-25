@@ -1132,9 +1132,12 @@ function parseWorkbookFile(input: unknown): WorkbookFile {
     definedNames,
     readOnly,
     needsSaveAs,
+    unsavedNew,
     csvPath,
     emptyCsv,
     restoredFromRecovery,
+    automaticRecoveryDisabled,
+    passwordProtected,
   } = input
   if (
     !isUuid(sessionId) ||
@@ -1152,9 +1155,12 @@ function parseWorkbookFile(input: unknown): WorkbookFile {
     !Array.isArray(definedNames) ||
     typeof readOnly !== 'boolean' ||
     (needsSaveAs !== undefined && typeof needsSaveAs !== 'boolean') ||
+    (unsavedNew !== undefined && typeof unsavedNew !== 'boolean') ||
     (csvPath !== undefined && (typeof csvPath !== 'string' || csvPath.length === 0)) ||
     (emptyCsv !== undefined && typeof emptyCsv !== 'boolean') ||
-    (restoredFromRecovery !== undefined && typeof restoredFromRecovery !== 'boolean')
+    (restoredFromRecovery !== undefined && typeof restoredFromRecovery !== 'boolean') ||
+    (automaticRecoveryDisabled !== undefined && typeof automaticRecoveryDisabled !== 'boolean') ||
+    (passwordProtected !== undefined && typeof passwordProtected !== 'boolean')
   ) {
     throw new Error('Invalid workbook response.')
   }
@@ -1489,9 +1495,12 @@ function parseWorkbookFile(input: unknown): WorkbookFile {
     definedNames: parsedDefinedNames,
     readOnly,
     ...(needsSaveAs === undefined ? {} : { needsSaveAs }),
+    ...(unsavedNew === undefined ? {} : { unsavedNew }),
     ...(csvPath === undefined ? {} : { csvPath }),
     ...(emptyCsv === undefined ? {} : { emptyCsv }),
     ...(restoredFromRecovery === undefined ? {} : { restoredFromRecovery }),
+    ...(automaticRecoveryDisabled === undefined ? {} : { automaticRecoveryDisabled }),
+    ...(passwordProtected === undefined ? {} : { passwordProtected }),
     ...(themeColors === undefined ? {} : { themeColors: themeColors as string[] }),
     ...(parsedThemeFonts === undefined ? {} : { themeFonts: parsedThemeFonts }),
     ...(typeof input.normalFontName === 'string' && input.normalFontName !== ''
@@ -3751,11 +3760,10 @@ function parseSaveResult(input: unknown): WorkbookSaveResult {
   ) {
     throw new Error('Invalid workbook save response.')
   }
-  return {
-    canceled: false,
-    file: parseWorkbookFile(input.file),
-    touchedEntries: input.touchedEntries as string[],
-  }
+  const touchedEntries = input.touchedEntries as string[]
+  // a background save that left the session open answers without a workbook
+  if (input.sessionKept === true) return { canceled: false, sessionKept: true, touchedEntries }
+  return { canceled: false, file: parseWorkbookFile(input.file), touchedEntries }
 }
 
 function parseMediaRequest(input: WorkbookMediaRequest): WorkbookMediaRequest {

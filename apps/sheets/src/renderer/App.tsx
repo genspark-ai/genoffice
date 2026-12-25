@@ -6428,7 +6428,8 @@ export function App({
           newPassword,
         )
         const file: WorkbookFile = { ...current.file, ...result }
-        lazyWorkbookRef.current = { ...current, file }
+        // not in a new state object: that would end a load that is still running
+        current.file = file
         setWorkbookFile(file)
         setMessage(t('appWorkbookPasswordChanged'))
         return null
@@ -6458,18 +6459,18 @@ export function App({
       window.desktopApi?.reportCloseSaveResult?.(false)
       return
     }
-    const state = lazyWorkbookRef.current
-    if (!state || journalSize(state.editJournal) === 0) {
-      window.desktopApi?.reportCloseSaveResult?.(true)
-      return
+    // An AutoSave leaves the journal of a new workbook empty, but the work is
+    // only saved once Save As has given it a file.
+    const hasUnsavedWork = () => {
+      const state = lazyWorkbookRef.current
+      return (
+        state !== null && (journalSize(state.editJournal) > 0 || state.file.unsavedNew === true)
+      )
     }
-    await handleSave('save')
-    // handleSave swallows errors into the status bar; a drained journal
+    if (hasUnsavedWork()) await handleSave('save')
+    // handleSave swallows errors into the status bar; nothing left to save
     // (fresh state after openLazyWorkbook) is the success signal.
-    const after = lazyWorkbookRef.current
-    window.desktopApi?.reportCloseSaveResult?.(
-      after === null || journalSize(after.editJournal) === 0,
-    )
+    window.desktopApi?.reportCloseSaveResult?.(!hasUnsavedWork())
   }
   function sortColumnOptions(): { label: string; colIndex: number }[] {
     const range = univerRef.current?.univerAPI.getActiveWorkbook()?.getActiveRange()

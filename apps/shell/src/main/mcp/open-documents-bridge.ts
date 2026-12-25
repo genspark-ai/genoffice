@@ -32,6 +32,8 @@ export interface OpenDocumentsBridgeDeps {
    * caller explicitly dropped. Mirrors the interactive "Don't Save" branch.
    */
   slidesDiscard?: (contents: WebContents) => void
+  /** sheets: the same for the recovery copy of a new workbook that has no file yet */
+  sheetsDiscard?: (contents: WebContents) => void
   /** markdown: live text + dialog-free save (the app owns the renderer protocol) */
   markdown?: {
     read: (contents: WebContents) => Promise<string>
@@ -200,6 +202,8 @@ export function createOpenDocumentsControl(deps: OpenDocumentsBridgeDeps): OpenD
       // slides keeps its own crash-recovery copies; dropping the edits must drop
       // them too, or the next open offers them back
       deps.slidesDiscard(requireContents(tab, deps))
+    } else if (tab.kind === 'sheets') {
+      deps.sheetsDiscard?.(requireContents(tab, deps))
     } else if (tab.kind === 'whiteboard') {
       await deps.whiteboard?.discard?.(requireContents(tab, deps))
     }
