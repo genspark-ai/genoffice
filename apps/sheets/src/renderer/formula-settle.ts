@@ -35,6 +35,7 @@ export async function settleFormulas(runtime: UniverRuntime | null): Promise<voi
     }
     return pending
   }
+  await lastEditsCalculated(runtime)
   if (pendingFormulas() === 0) return
   const formula = runtime.univerAPI.getFormula()
   const ended = new Promise<void>((resolve) => {
