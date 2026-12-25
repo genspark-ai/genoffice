@@ -10,6 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   definitionAsOperand,
   installDefinedNameOperandFix,
+  withoutSpaceAfterSign,
 } from '../src/renderer/defined-name-operand'
 import type { UniverRuntime } from '../src/renderer/univer-state'
 
@@ -78,6 +79,18 @@ describe('names in formulas', () => {
     })
   }, 20_000)
 
+  it('can have spaces around them', async () => {
+    await expectValues({
+      '=Loan * 2': 200,
+      '= Loan + Discount': 100.2,
+      '=SUM( Amounts )': 150,
+      '=IF(Loan > 50, "yes", "no")': 'yes',
+      '=Discount %': 0.002,
+      '=- Loan * 2': -200,
+      '=3 - - Loan': 103,
+    })
+  }, 20_000)
+
   it('are calculated before the formula around them', async () => {
     await expectValues({
       '=2*Total': 300,
@@ -89,17 +102,17 @@ describe('names in formulas', () => {
     })
   }, 20_000)
 
-  it('keep their minus when they are renamed', async () => {
-    await expectValues({ '=-Loan': -100, '=2*-Loan': -200 })
+  it('keep the minus and the spaces around them when they are renamed', async () => {
+    await expectValues({ '=-Loan': -100, '=2*-Loan': -200, '=Loan * 3 - Loan ': 200 })
     const names = api.getActiveWorkbook()!.getDefinedNames()
     names.find((name) => name.getName() === 'Loan')!.setName('Credit')
     const sheet = api.getActiveWorkbook()!.getActiveSheet()
-    const formulas = [0, 1].map((row) => sheet.getRange(row, 2).getFormula())
-    expect(formulas).toEqual(['=-Credit', '=2*-Credit'])
+    const formulas = [0, 1, 2].map((row) => sheet.getRange(row, 2).getFormula())
+    expect(formulas).toEqual(['=-Credit', '=2*-Credit', '=Credit * 3 - Credit '])
     sheet.getRange('A1').setValue(200)
     await vi.waitFor(() => {
-      const results = [0, 1].map((row) => sheet.getSheet().getCellRaw(row, 2)?.v)
-      expect(results).toEqual([-200, -400])
+      const results = [0, 1, 2].map((row) => sheet.getSheet().getCellRaw(row, 2)?.v)
+      expect(results).toEqual([-200, -400, 400])
     }, 10_000)
   }, 20_000)
 
@@ -111,6 +124,20 @@ describe('names in formulas', () => {
       '=SUM(Amounts)-MAX(Amounts)': 50,
     })
   }, 20_000)
+})
+
+describe('a minus with a space after it', () => {
+  it.each([
+    ['=- 5', '=-5'],
+    ['=- SUM(A1:A2)', '=-SUM(A1:A2)'],
+    ["=2 * - 'Q1 - Q2'!A1", "=2 * -'Q1 - Q2'!A1"],
+    ['=SUM({1,- 2})', '=SUM({1,-2})'],
+    ['=3 - - 2', '=3 - -2'],
+    ['=A1 - B1', '=A1 - B1'],
+    ['="(- " & A1', '="(- " & A1'],
+  ])('is a sign in %s', (formula, expected) => {
+    expect(withoutSpaceAfterSign(formula)).toBe(expected)
+  })
 })
 
 describe('definitionAsOperand', () => {
