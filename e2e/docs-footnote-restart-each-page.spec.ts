@@ -277,9 +277,10 @@ test('Restart each page numbers a dozen footnotes page by page: screen, print, f
     expect(await edited(page)).toBe(false)
     expect(await printedAreas(page, 3)).toEqual([seq(4), seq(4), seq(4)])
 
-    // four more lines at the top of the first page push its fourth paragraph, and its mark, to the second
+    // six more lines at the top of the first page push its fourth paragraph, and its mark, to the
+    // second (a note takes one line there: its raised number does not make the line taller)
     await caretAtEnd(page, 'Intro line')
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < 6; i++) {
       await page.keyboard.press('Enter')
       await page.keyboard.type('pushed')
     }
