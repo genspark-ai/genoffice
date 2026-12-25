@@ -219,7 +219,9 @@ describe('provider registry', () => {
 
   it('keeps Ling-3.1-flash off the first-party endpoint and lists the VL member', () => {
     const ling = AI_PROVIDERS.find((p) => p.id === 'ling')!
+    // the first-party API serves the dated snapshot, not the bare id
     expect(ling.models).not.toContain('Ling-3.1-flash')
+    expect(ling.models).toContain('Ling-3.1-flash-1019')
     expect(ling.models).toContain('Ling-3.0-flash-VL')
   })
 

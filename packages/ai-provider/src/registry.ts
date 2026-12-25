@@ -354,6 +354,19 @@ export const AI_PROVIDER_ADAPTERS: Record<AiProviderId, ProviderAdapter> = {
       anthropic: /^claude-/,
     }),
   },
+  opendesign: {
+    meta: metaOf('opendesign'),
+    capabilities: { auth: 'api-key', vision: true },
+    // The router is natively OpenAI, Anthropic and Gemini: chat-completions
+    // live under /v1, the Anthropic Messages route under the bare root, and
+    // a Gemini route under /v1 as well. The shipped catalog is the Chinese
+    // site's model grid (24 text ids, no Claude/GPT), but the route exists
+    // for every protocol, so a hand-typed Claude id still lands correctly.
+    resolveEndpoint: opencodeEndpoint('https://amr-link.open-design.ai', {
+      anthropic: /^claude-/,
+      gemini: /^gemini-/,
+    }),
+  },
   custom: {
     meta: metaOf('custom'),
     capabilities: { auth: 'api-key', vision: true },

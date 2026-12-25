@@ -9,7 +9,7 @@ import type { AiProviderId } from '@genoffice/ai-provider/browser'
 // Brand-colored logos keep their official colors in both themes (brand
 // assets, not chrome — see CLAUDE.md theming rules); monochrome marks
 // (OpenAI, Kimi, Grok, OpenRouter, Requesty, Opper, Cheaper Inference, Atlas
-// Cloud, Runcrate, OpenCode,
+// Cloud, Runcrate, OpenCode, OpenDesign,
 // Genspark, Custom) use currentColor so they stay legible in dark mode.
 //
 // Gradient-filled marks (Gemini, Qwen, MiniMax) are components so useId can
@@ -281,6 +281,14 @@ const LOGOS: Record<AiProviderId, ReactNode> = {
   cloudgpu: (
     <svg viewBox="0 0 24 24" fill="currentColor" fillRule="evenodd" aria-hidden="true">
       <path d="M7 1h10a6 6 0 0 1 6 6v10a6 6 0 0 1-6 6H7a6 6 0 0 1-6-6V7a6 6 0 0 1 6-6ZM8 9.2a1.2 1.2 0 0 1 1.2-1.2h5.6a1.2 1.2 0 0 1 1.2 1.2v5.6a1.2 1.2 0 0 1-1.2 1.2H9.2A1.2 1.2 0 0 1 8 14.8ZM5.5 9.25h2.5v1.5H5.5Zm0 4h2.5v1.5H5.5ZM16 9.25h2.5v1.5H16Zm0 4h2.5v1.5H16ZM9.25 5.5h1.5V8h-1.5Zm4 0h1.5V8h-1.5ZM9.25 16h1.5v2.5h-1.5Zm4 0h1.5v2.5h-1.5ZM10.75 10.75h2.5v2.5h-2.5Z" />
+    </svg>
+  ),
+  // OpenDesign's own mark (a ring around a seated figure), redrawn from the
+  // 82-unit original onto the 24-unit frame the other logos use
+  opendesign: (
+    <svg viewBox="0 0 24 24" fill="currentColor" fillRule="evenodd" aria-hidden="true">
+      <path d="M12 0C22.412 0 24 1.588 24 12C24 22.412 22.412 24 12 24C1.588 24 0 22.412 0 12C0 1.588 1.588 0 12 0ZM11.968 4.595C7.878 4.595 4.562 7.911 4.562 12.001C4.562 13.478 4.562 16.769 4.562 18.421C4.562 18.966 5.002 19.406 5.548 19.406H11.968C16.058 19.406 19.374 16.091 19.374 12.001C19.374 7.911 16.058 4.595 11.968 4.595Z" />
+      <path d="M9.554 9.228C9.364 9.154 9.176 9.343 9.249 9.535L11.507 15.476C11.6 15.723 11.964 15.656 11.964 15.392V11.987H15.414C15.676 11.987 15.744 11.622 15.499 11.528L9.554 9.228Z" />
     </svg>
   ),
   'opencode-zen': opencodeLogo,

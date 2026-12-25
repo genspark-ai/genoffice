@@ -31,6 +31,7 @@ export type AiProviderId =
   | 'opencode-zen'
   | 'opencode-go'
   | 'commandcode'
+  | 'opendesign'
   | 'custom'
 
 /** Genspark account status (gsk login state; the sole auth source for AI features) */

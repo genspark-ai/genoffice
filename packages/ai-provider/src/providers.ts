@@ -182,6 +182,11 @@ export const AI_PROVIDERS: AiProviderMeta[] = [
     label: 'Kimi',
     // K3.1 Pro opens the K3.1 series: 3T-class parameters, native vision, 1M
     // context (2026-10). K3 stays listed while the vendor still sells it.
+    // K3.2 Flash (2026-12-21, 1M context, native image and video) is the
+    // speed/cost tier: the Kimi Code endpoint serves it as `k3.2-flash` and
+    // the open platform spells it `kimi-k3.2-flash`, but the platform itself
+    // is not open to self-serve yet (it answers "contact sales for access"),
+    // so it stays off the direct-API list until it is.
     models: ['kimi-k3.1-pro', 'kimi-k3'],
     defaultModel: 'kimi-k3.1-pro',
     keyPlaceholder: 'sk-...',
@@ -234,28 +239,38 @@ export const AI_PROVIDERS: AiProviderMeta[] = [
   {
     id: 'hunyuan',
     label: 'Hunyuan',
-    // Tencent's TokenHub chat models (docs 1823/132252, read 2026-09-30).
-    // hy4-preview is the 1M-context flagship and has deep thinking on by
-    // default; hy3 is the 256k balanced tier. Every other provider here
-    // defaults to its flagship, so this does too.
-    models: ['hy4-preview', 'hy3'],
-    defaultModel: 'hy4-preview',
+    // Tencent's TokenHub chat models (docs 1823/132252, read 2026-12-25).
+    // Hy4 is the 1M-context flagship with deep thinking on by default and
+    // image input; hy4-flash is the cheap tier (Hy4.1 flash since
+    // 2026-12-24 — TokenHub upgraded it silently, the id did not change).
+    // hy4-preview was the August preview of the same weights and hy3 is the
+    // 256k balanced tier. Every other provider here defaults to its
+    // flagship, so this does too.
+    models: ['hy4', 'hy4-flash', 'hy4-preview', 'hy3'],
+    defaultModel: 'hy4',
     keyPlaceholder: 'sk-...',
   },
   {
     id: 'ling',
     label: 'Ling',
     // Ids as listed by developer.ant-ling.com (Ring = reasoning line); only
-    // Ling-3.0-flash-VL takes images, see modelLacksVision()
+    // Ling-3.0-flash-VL takes images, see modelLacksVision().
+    // The 2.6 generation (Ling-2.6-1T, Ring-2.6-1T, Ling-2.6-flash) retired
+    // on 2026-11-15 and Ling-3.0-flash stops serving on 2026-12-31, all with
+    // a Ling-3.x successor named, so they come off the list and get remapped
+    // in RETIRED_MODELS. The first-party API serves the dated snapshot id
+    // Ling-3.1-flash-1019 (the bare Ling-3.1-flash is not served there),
+    // Ling-3.2-flash and Ling-3.2-air are native multimodal, and
+    // Ling-3.3-flash (2026-12-25, MIT) is the current flagship.
     models: [
-      'Ling-3.0-flash',
+      'Ling-3.3-flash',
+      'Ling-3.2-flash',
+      'Ling-3.2-air',
+      'Ling-3.1-flash-1019',
       'Ling-3.0-flash-VL',
       'Ling-3.0-tiny',
-      'Ling-2.6-1T',
-      'Ring-2.6-1T',
-      'Ling-2.6-flash',
     ],
-    defaultModel: 'Ling-3.0-flash',
+    defaultModel: 'Ling-3.3-flash',
     keyPlaceholder: 'API Key',
   },
   {
@@ -576,6 +591,46 @@ export const AI_PROVIDERS: AiProviderMeta[] = [
     keyPlaceholder: 'CMD API key',
   },
   {
+    id: 'opendesign',
+    label: 'OpenDesign',
+    // OpenDesign Router (router.open-design.ai): one key serves every lab it
+    // carries, over the OpenAI Chat Completions route at
+    // https://amr-link.open-design.ai/v1 and the Anthropic Messages route at
+    // the bare root. Bare model ids exactly as the router's own catalogue
+    // lists them (read 2026-12-25); the 24 text models below are the
+    // `data-model-id` values of the router's model grid. The rest of the
+    // catalog is image/video/audio/3D and lives on the async media route
+    // (/api/v1/media), which this chat-only adapter does not speak.
+    models: [
+      'kimi-k3.1-pro',
+      'kimi-k3',
+      'kimi-k2.7-code',
+      'deepseek-v4-pro',
+      'deepseek-v4-flash',
+      'deepseek-v4.1-flash',
+      'deepseek-v4.1-flash-eco',
+      'glm-5.4',
+      'glm-5.3',
+      'glm-5.3-flash',
+      'glm-5.3-flashx',
+      'glm-5.2',
+      'hy4',
+      'hy4-flash',
+      'hy4-preview',
+      'qwen4-max',
+      'qwen3.8-max',
+      'qwen3.8-27b',
+      'qwen3.7-max',
+      'mimo-v2.6-pro',
+      'mimo-v2.6-flash',
+      'minimax-m4',
+      'minimax-m3.1-flash',
+      'minimax-m3',
+    ],
+    defaultModel: 'kimi-k3.1-pro',
+    keyPlaceholder: 'API Key',
+  },
+  {
     id: 'custom',
     label: 'Custom',
     models: [],
@@ -674,6 +729,16 @@ const RETIRED_MODELS: Partial<Record<AiProviderId, Record<string, string>>> = {
     'gemini-3.7-flash': 'claude-opus-5-5',
     'claude-opus-4-7': 'claude-opus-5-5',
     'claude-opus-4-8': 'claude-opus-5-5',
+  },
+  // Ant retired the 2.6 generation on 2026-11-15 and Ling-3.0-flash stops
+  // serving on 2026-12-31; every one of them names a Ling-3.x successor, so
+  // a stored selection moves there instead of erroring.
+  ling: {
+    'Ling-2.6-1T': 'Ling-3.1-flash-1019',
+    'Ring-2.6-1T': 'Ling-3.1-flash-1019',
+    'Ling-2.6-flash': 'Ling-3.1-flash-1019',
+    'Ling-3.0-flash': 'Ling-3.1-flash-1019',
+    'Ling-3.1-flash': 'Ling-3.1-flash-1019',
   },
 }
 
