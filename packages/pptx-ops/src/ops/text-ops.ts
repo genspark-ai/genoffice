@@ -39,6 +39,7 @@ import {
 } from '@genoffice/pptx-engine'
 import type { EditParagraph } from '../types'
 import {
+  alignChanges,
   applyEditParagraphs,
   collectParagraphFormatPatches,
   fontSizeDriftNote,
@@ -246,6 +247,7 @@ register({
     const before = plainText(body.paragraphs)
     const levelDirty = levelsChanged(body.paragraphs, paragraphs)
     const oldParas = body.paragraphs
+    const alignChanged = freshBody ? [] : alignChanges(oldParas, paragraphs)
     body.paragraphs = applyEditParagraphs(oldParas, paragraphs)
     if (textMovedInPlace(paragraphs)) te.textMoved = true
     const note = freshBody ? undefined : fontSizeDriftNote(oldParas, paragraphs, body.paragraphs)
@@ -258,6 +260,9 @@ register({
     for (const { index: pi, patch } of collectParagraphFormatPatches(paragraphs)) {
       const fmt = landBulletImage(ctx.opened, slide, patch, landed, 'setText')
       setElementParagraphFormat(slide, te.id, fmt, [pi])
+    }
+    for (const pi of alignChanged) {
+      setElementParagraphFormat(slide, te.id, { align: paragraphs[pi]!.align }, [pi])
     }
     cleanupSupersededSlideResources(ctx.opened, slide, previousXml, patchSlideXml(slide))
     if (levelDirty && index >= 0) {

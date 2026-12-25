@@ -404,6 +404,13 @@ export function collectParagraphFormatPatches(
   return out
 }
 
+/** Paragraphs whose alignment the edit changed; the in-place run patch does not write pPr. */
+export function alignChanges(oldParas: Paragraph[], edited: EditParagraph[]): number[] {
+  return edited.flatMap((p, pi) =>
+    p.align && p.align !== templateParagraph(oldParas, p, pi)?.align ? [pi] : [],
+  )
+}
+
 /** Whether the edited result differs from the original paragraphs in level (caller uses this to mark dirtyPPr.level + materialize). */
 export function levelsChanged(oldParas: Paragraph[], edited: EditParagraph[]): boolean {
   return edited.some((p, pi) => {

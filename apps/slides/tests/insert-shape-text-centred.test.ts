@@ -77,8 +77,7 @@ beforeEach(async () => {
   sessions.set(WC, session)
   applied = null
 
-  // Only the four calls insertShapeAt makes; each lands on the real handler, so
-  // the history stack under test is the one the user would actually undo.
+  // The calls the insert actions make, each landing on the real handler
   vi.stubGlobal('window', {
     slidesApi: {
       addElement: (op: unknown) => ipc('slides:add-element', op),
@@ -105,6 +104,15 @@ function element(i = 0): TextElement {
   return session.opened.deck.slides[0]!.elements[i] as TextElement
 }
 
+/** A commit from the text editor: one paragraph traced to the first one */
+function type(text: string, align: 'left' | 'center' | 'right'): void {
+  ipc('slides:edit-text', {
+    slideIndex: 0,
+    sourceId: element().id,
+    paragraphs: [{ runs: [{ text, srcRun: 0 }], srcPara: 0, align }],
+  })
+}
+
 /** The element's own bytes after a save, and the element as a reopened file reads it */
 async function saved(i = 0) {
   const reopened = await openPptx(await savePptx(session.opened))
@@ -123,12 +131,8 @@ describe('text in a newly drawn shape starts centred', () => {
 
   it('stays centred after the first typing and a save and reopen', async () => {
     await insertShapeAt(ctx(), 'rect', { x: 100, y: 100, w: 300, h: 150 })
-    // an editor paragraph without its own alignment keeps the source one
-    ipc('slides:edit-text', {
-      slideIndex: 0,
-      sourceId: element().id,
-      paragraphs: [{ runs: [{ text: 'hello', srcRun: 0 }], srcPara: 0 }],
-    })
+    // the editor sends the centring it shows
+    type('hello', 'center')
 
     const { xml, el } = await saved()
     expect(xml).toContain('anchor="ctr"')
@@ -136,6 +140,16 @@ describe('text in a newly drawn shape starts centred', () => {
     expect(el.text?.anchor).toBe('middle')
     expect(el.text?.paragraphs[0]?.align).toBe('center')
     expect(el.text?.paragraphs[0]?.runs[0]?.text).toBe('hello')
+  })
+
+  it.each(['left', 'right'] as const)('saves %s alignment set while typing', async (align) => {
+    await insertShapeAt(ctx(), 'rect', { x: 100, y: 100, w: 300, h: 150 })
+    type('hello', 'center')
+    type('hello', align)
+
+    const { xml, el } = await saved()
+    expect(xml).toContain(`algn="${align === 'left' ? 'l' : 'r'}"`)
+    expect(el.text?.paragraphs[0]?.align).toBe(align)
   })
 
   it('leaves text boxes at the top left', async () => {

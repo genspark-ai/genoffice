@@ -122,3 +122,34 @@ describe('setText paragraph/run reshaping', () => {
     ])
   })
 })
+
+describe('setText alignment', () => {
+  /** A saved and reopened box, so the text is read from the file */
+  async function reopenedWith(lines: string[]): Promise<void> {
+    await openWith(lines.map((text) => [{ text }]))
+    opened = await openPptx(await savePptx(opened))
+    textId = opened.deck.slides[0]!.elements[0]!.id
+  }
+
+  it('writes an alignment changed in the editor, on that paragraph only', async () => {
+    await reopenedWith(['alpha', 'beta'])
+    setText([
+      { runs: [{ text: 'alpha', srcRun: 0 }], srcPara: 0 },
+      { runs: [{ text: 'beta', srcRun: 0 }], srcPara: 1, align: 'right' },
+    ])
+    const paragraphs = paragraphSlices(patchSlideXml(opened.deck.slides[0]!))
+    expect(paragraphs[0]).not.toContain('algn=')
+    expect(paragraphs[1]).toContain('algn="r"')
+    const reopened = await openPptx(await savePptx(opened))
+    const el = reopened.deck.slides[0]!.elements[0] as TextElement
+    expect(el.text?.paragraphs.map((p) => p.align)).toEqual([undefined, 'right'])
+  })
+
+  it('leaves the paragraph bytes alone when the alignment did not change', async () => {
+    await reopenedWith(['alpha'])
+    const before = paragraphSlices(patchSlideXml(opened.deck.slides[0]!))[0]!
+    setText([{ runs: [{ text: 'omega', srcRun: 0 }], srcPara: 0 }])
+    const after = paragraphSlices(patchSlideXml(opened.deck.slides[0]!))[0]!
+    expect(after).toBe(before.replace('alpha', 'omega'))
+  })
+})
