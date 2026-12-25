@@ -2,9 +2,11 @@ import { describe, expect, it } from 'vitest'
 import {
   addElement,
   createBlankPptx,
+  groupElements,
   openPptx,
   patchSlideXml,
   savePptx,
+  type GroupElement,
   type OpenedPptx,
   type TextElement,
 } from '@genoffice/pptx-engine'
@@ -125,31 +127,88 @@ describe('setText paragraph/run reshaping', () => {
 
 describe('setText alignment', () => {
   /** A saved and reopened box, so the text is read from the file */
-  async function reopenedWith(lines: string[]): Promise<void> {
-    await openWith(lines.map((text) => [{ text }]))
+  async function reopenedWith(paragraphs: Array<Array<{ text: string; bold?: boolean }>>) {
+    await openWith(paragraphs)
     opened = await openPptx(await savePptx(opened))
     textId = opened.deck.slides[0]!.elements[0]!.id
   }
+  const savedParagraphs = async () => {
+    const el = (await openPptx(await savePptx(opened))).deck.slides[0]!.elements[0] as TextElement
+    return el.text!.paragraphs.map((p) => ({ align: p.align, level: p.level ?? 0 }))
+  }
+  const para = (text: string, srcPara: number, more: object = {}) => ({
+    runs: [{ text, srcRun: 0 }],
+    srcPara,
+    ...more,
+  })
 
   it('writes an alignment changed in the editor, on that paragraph only', async () => {
-    await reopenedWith(['alpha', 'beta'])
-    setText([
-      { runs: [{ text: 'alpha', srcRun: 0 }], srcPara: 0 },
-      { runs: [{ text: 'beta', srcRun: 0 }], srcPara: 1, align: 'right' },
-    ])
+    await reopenedWith([[{ text: 'alpha' }], [{ text: 'beta' }]])
+    setText([para('alpha', 0), para('beta', 1, { align: 'right' })])
     const paragraphs = paragraphSlices(patchSlideXml(opened.deck.slides[0]!))
     expect(paragraphs[0]).not.toContain('algn=')
     expect(paragraphs[1]).toContain('algn="r"')
-    const reopened = await openPptx(await savePptx(opened))
-    const el = reopened.deck.slides[0]!.elements[0] as TextElement
-    expect(el.text?.paragraphs.map((p) => p.align)).toEqual([undefined, 'right'])
+    expect(await savedParagraphs()).toEqual([
+      { align: undefined, level: 0 },
+      { align: 'right', level: 0 },
+    ])
+  })
+
+  it('keeps a Tab indent made in the same edit as an alignment', async () => {
+    await reopenedWith([[{ text: 'a' }], [{ text: 'b' }]])
+    setText([para('a', 0, { align: 'right' }), para('b', 1, { level: 1 })])
+    expect(await savedParagraphs()).toEqual([
+      { align: 'right', level: 0 },
+      { align: undefined, level: 1 },
+    ])
+  })
+
+  it('keeps a Tab indent made in a later edit, before saving', async () => {
+    await reopenedWith([[{ text: 'a' }], [{ text: 'b' }]])
+    setText([para('a', 0, { align: 'right' }), para('b', 1)])
+    setText([para('a', 0, { align: 'right' }), para('b', 1, { level: 1 })])
+    expect(await savedParagraphs()).toEqual([
+      { align: 'right', level: 0 },
+      { align: undefined, level: 1 },
+    ])
   })
 
   it('leaves the paragraph bytes alone when the alignment did not change', async () => {
-    await reopenedWith(['alpha'])
+    await reopenedWith([[{ text: 'alpha' }]])
     const before = paragraphSlices(patchSlideXml(opened.deck.slides[0]!))[0]!
-    setText([{ runs: [{ text: 'omega', srcRun: 0 }], srcPara: 0 }])
+    setText([para('omega', 0)])
     const after = paragraphSlices(patchSlideXml(opened.deck.slides[0]!))[0]!
     expect(after).toBe(before.replace('alpha', 'omega'))
+  })
+
+  it('saves Align Left on a centred shape inside a group', async () => {
+    opened = await openPptx(await createBlankPptx())
+    const shape = (x: number) =>
+      addElement(opened.deck.slides[0]!, {
+        kind: 'rect',
+        offset: { x, y: 0, cx: 1000000, cy: 1000000 },
+        bodyPr: { anchor: 'ctr' },
+        paragraphs: [{ runs: [{ text: 'x' }], align: 'center' }],
+      }).id
+    groupElements(opened, 0, [shape(0), shape(2000000)])
+    opened = await openPptx(await savePptx(opened))
+    const grp = opened.deck.slides[0]!.elements[0] as GroupElement
+    const r = runTxn(opened, {
+      ops: [
+        {
+          op: 'setText',
+          target: { slide: 0, el: grp.children[0]!.id },
+          group: grp.id,
+          paragraphs: [{ runs: [{ text: 'x', srcRun: 0 }], srcPara: 0, align: 'left' }],
+        },
+      ],
+    })
+    expect(r.applied).toBe(true)
+    const reopened = await openPptx(await savePptx(opened))
+    const children = (reopened.deck.slides[0]!.elements[0] as GroupElement).children
+    expect(children.map((c) => (c as TextElement).text?.paragraphs[0]?.align)).toEqual([
+      'left',
+      'center',
+    ])
   })
 })

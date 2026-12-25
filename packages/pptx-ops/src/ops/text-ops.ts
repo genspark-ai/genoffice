@@ -39,7 +39,7 @@ import {
 } from '@genoffice/pptx-engine'
 import type { EditParagraph } from '../types'
 import {
-  alignChanges,
+  alignsChanged,
   applyEditParagraphs,
   collectParagraphFormatPatches,
   fontSizeDriftNote,
@@ -213,7 +213,10 @@ register({
       const before = plainText(childBody.paragraphs)
       const oldParas = childBody.paragraphs
       childBody.paragraphs = applyEditParagraphs(oldParas, paragraphs)
-      if (textMovedInPlace(paragraphs)) textChild.textMoved = true
+      // a changed alignment rebuilds the body too: the run patch leaves pPr as it was
+      if (textMovedInPlace(paragraphs) || (!freshBody && alignsChanged(oldParas, paragraphs))) {
+        textChild.textMoved = true
+      }
       const note = freshBody
         ? undefined
         : fontSizeDriftNote(oldParas, paragraphs, childBody.paragraphs)
@@ -247,9 +250,11 @@ register({
     const before = plainText(body.paragraphs)
     const levelDirty = levelsChanged(body.paragraphs, paragraphs)
     const oldParas = body.paragraphs
-    const alignChanged = freshBody ? [] : alignChanges(oldParas, paragraphs)
     body.paragraphs = applyEditParagraphs(oldParas, paragraphs)
-    if (textMovedInPlace(paragraphs)) te.textMoved = true
+    // a changed alignment rebuilds the body too: the run patch leaves pPr as it was
+    if (textMovedInPlace(paragraphs) || (!freshBody && alignsChanged(oldParas, paragraphs))) {
+      te.textMoved = true
+    }
     const note = freshBody ? undefined : fontSizeDriftNote(oldParas, paragraphs, body.paragraphs)
     if (autoShape) centerParagraphs(body.paragraphs)
     // Link rels and level rematerialization are deck-slide concerns (rels live on
@@ -260,9 +265,6 @@ register({
     for (const { index: pi, patch } of collectParagraphFormatPatches(paragraphs)) {
       const fmt = landBulletImage(ctx.opened, slide, patch, landed, 'setText')
       setElementParagraphFormat(slide, te.id, fmt, [pi])
-    }
-    for (const pi of alignChanged) {
-      setElementParagraphFormat(slide, te.id, { align: paragraphs[pi]!.align }, [pi])
     }
     cleanupSupersededSlideResources(ctx.opened, slide, previousXml, patchSlideXml(slide))
     if (levelDirty && index >= 0) {
