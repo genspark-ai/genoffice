@@ -92,16 +92,18 @@ describe('OpenDesign provider', () => {
     })
   })
 
-  it('routes a Claude id onto the Anthropic Messages root and a Gemini id onto /v1', () => {
+  it('routes a Claude id onto the Anthropic Messages root', () => {
     const resolve = (model: string) =>
       AI_PROVIDER_ADAPTERS.opendesign.resolveEndpoint(config(model))
     expect(resolve('claude-opus-5-6')).toEqual({
       protocol: 'anthropic',
       baseUrl: 'https://amr-link.open-design.ai',
     })
-    // the Gemini 3 family fixes its sampling, so the temperature field is dropped
+    // the router has no Gemini-native route, so a Gemini id falls through to
+    // chat-completions; the Gemini 3 family fixes its sampling, so the
+    // temperature field is dropped
     expect(resolve('gemini-3.8-flash')).toEqual({
-      protocol: 'gemini',
+      protocol: 'openai-compatible',
       baseUrl: 'https://amr-link.open-design.ai/v1',
       omitTemperature: true,
     })
