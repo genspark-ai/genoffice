@@ -304,8 +304,8 @@ describe('tab leader / glue CSS', () => {
     )
   })
 
-  it('measures tab paragraphs start-aligned, whatever their direction', () => {
-    expect(css).toMatch(/\.doc-tabs-measuring \.has-tab-stops\s*\{\s*text-align: start !important;/)
+  it('measures tab paragraphs in their own alignment (the suspension is gone)', () => {
+    expect(css).not.toMatch(/doc-tabs-measuring/)
   })
 
   it('renders hanging-area tabs as an inline-block box that resets the paragraph indent', () => {

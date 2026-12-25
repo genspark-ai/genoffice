@@ -1,5 +1,6 @@
 import { Extension } from '@tiptap/core'
 import { Plugin, PluginKey, type EditorState, type Transaction } from '@tiptap/pm/state'
+import type { Node as ProseMirrorNode } from '@tiptap/pm/model'
 import { Decoration, DecorationSet } from '@tiptap/pm/view'
 import type { EditorView } from '@tiptap/pm/view'
 import type { LineAnchor } from '../pagination'
@@ -55,12 +56,44 @@ export class LayoutBatch {
   }
 
   commit(): void {
+    // ---- diagnostic (GOAL 22): commit stage attribution ----
+    const t0 = performance.now()
+    let buildMs = 0
+    let dispatchMs = 0
+    const afterList: number[] = []
     if (this.metas.length > 0) {
       let tr = this.view.state.tr.setMeta('addToHistory', false)
       for (const [k, v] of this.metas) tr = tr.setMeta(k, v)
+      const tBuild = performance.now()
+      buildMs = Math.round(tBuild - t0)
       this.view.dispatch(tr)
+      const tDispatch = performance.now()
+      dispatchMs = Math.round(tDispatch - tBuild)
+      for (const fn of this.after) {
+        const ta = performance.now()
+        fn()
+        afterList.push(Math.round(performance.now() - ta))
+      }
+    } else {
+      for (const fn of this.after) {
+        const ta = performance.now()
+        fn()
+        afterList.push(Math.round(performance.now() - ta))
+      }
     }
-    for (const fn of this.after) fn()
+    if (typeof window !== 'undefined') {
+      const d = ((window as unknown as { __lbDiag?: Array<Record<string, unknown>> }).__lbDiag ??=
+        [])
+      d.push({
+        buildMs,
+        dispatchMs,
+        afterList,
+        metas: this.metas.map(([k]) =>
+          typeof k === 'string' ? k : String((k as { name?: unknown }).name ?? (k as { key?: unknown }).key ?? k),
+        ),
+      })
+    }
+    // ---------------------------------------------------------------------------
   }
 }
 
@@ -1018,13 +1051,21 @@ export function setPageGaps(
   }
   const next = DecorationSet.create(view.state.doc, decos)
   const prev = key.getState(view.state)
-  if (!prev || !sameGaps(prev, next)) {
+  const gapsChanged = !prev || !sameGaps(prev, next)
+  if (gapsChanged) {
     if (batch) batch.set(key, next)
     else view.dispatch(view.state.tr.setMeta(key, next).setMeta('addToHistory', false))
   }
   // DOM-only rowspan bridging; observer paused so PM never re-parses the mutated
   // cells (a reparse would wipe cell attrs that don't round-trip through DOM)
   const bridge = () => {
+    // ---- GOAL 22: the bridge syncs what the gap widgets and the document
+    // shape decide. With neither changed since the last bridge its output
+    // cannot differ (rowFills/columnLayout metas touch heights and columns,
+    // not the phantom rows' occupancy), so an idle pass skips the whole scan
+    const doc = view.state.doc
+    if (!gapsChanged && doc === lastBridgedDoc) return
+    lastBridgedDoc = doc
     const obs = (view as unknown as { domObserver?: { stop(): void; start(): void } }).domObserver
     obs?.stop()
     try {
@@ -1036,6 +1077,9 @@ export function setPageGaps(
   if (batch) batch.then(bridge)
   else bridge()
 }
+
+/** the document the last bridge ran against (module state: one editor) */
+let lastBridgedDoc: ProseMirrorNode | null = null
 
 /** Line top of a cut anchor (screen px); falls back to the parent element's top. */
 function anchorTop(a: LineAnchor): number | null {
@@ -2018,6 +2062,12 @@ function fitPhantomRows(
  * restore from it). Idempotent; with no phantom rows left it restores all cells.
  */
 export function syncPhantomRowspans(root: HTMLElement): void {
+  // ---- diagnostic (GOAL 22): phase attribution of the bridge ----
+  const bT0 = performance.now()
+  let bScanMs = 0
+  let bFitMs = 0
+  let bCutMs = 0
+  // ---------------------------------------------------------------------------
   const isPhantom = (tr: HTMLTableRowElement) =>
     tr.classList.contains('page-gap') || tr.classList.contains('page-repeat-header')
   const grown = new Set<HTMLTableCellElement>()
@@ -2068,14 +2118,38 @@ export function syncPhantomRowspans(root: HTMLElement): void {
     td.rowSpan = Number(td.getAttribute('data-base-rowspan')) || 1
     td.removeAttribute('data-base-rowspan')
   }
+  bScanMs = Math.round(performance.now() - bT0)
   // after the restore: the occupancy below reads the final rowspans
+  const tFit0 = performance.now()
   for (const table of withPhantoms) fitPhantomRows(table, isPhantom)
+  bFitMs = Math.round(performance.now() - tFit0)
   // collapsed gap rows have no height to read
-  if (root.classList.contains('measuring-natural')) return
+  if (root.classList.contains('measuring-natural')) {
+    bFlushDiag(bT0, bScanMs, bFitMs, 0, withPhantoms.length, cutSpans.length)
+    return
+  }
   const placed = new Set<HTMLTableCellElement>()
+  const tCut0 = performance.now()
   for (const [td, tr, resume] of cutSpans) if (placeCutSpan(td, tr, resume)) placed.add(td)
   for (const td of Array.from(root.querySelectorAll<HTMLTableCellElement>('[data-vm-cut]')))
     if (!placed.has(td)) clearCutSpan(td)
+  bCutMs = Math.round(performance.now() - tCut0)
+  bFlushDiag(bT0, bScanMs, bFitMs, bCutMs, withPhantoms.length, cutSpans.length)
+}
+
+function bFlushDiag(
+  t0: number,
+  scanMs: number,
+  fitMs: number,
+  cutMs: number,
+  tables: number,
+  cuts: number,
+): void {
+  if (typeof window === 'undefined') return
+  const d = (
+    (window as unknown as { __bridgeDiag?: Array<Record<string, unknown>> }).__bridgeDiag ??= []
+  )
+  d.push({ scanMs, fitMs, cutMs, totalMs: Math.round(performance.now() - t0), tables, cuts })
 }
 
 function hasGapBefore(tr: HTMLTableRowElement): boolean {

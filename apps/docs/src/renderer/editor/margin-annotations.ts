@@ -775,6 +775,12 @@ export interface AnchorBlock {
 type AnnRec = {
   el: HTMLElement
   sig: string
+  /** offsetHeight measured when the bubble was built (keyed on its width by
+   *  hw): the placement loop stacks and overflow-drops from the cache instead
+   *  of reading a box per item — the read after every position write was one
+   *  layout flush per bubble */
+  h?: number
+  hw?: number
   jump?: () => void
   flash?: () => void
   select?: () => void
@@ -797,6 +803,22 @@ export function syncMarginAnnotations(
   cuts?: readonly PageCut[],
 ): void {
   const f = zoomFactor
+  // ---- throwaway instrumentation (GOAL 22): phase attribution of the stage ----
+  const anPhases: Array<[string, number]> = []
+  let anT0 = performance.now()
+  const anPhase = (name: string) => {
+    const now = performance.now()
+    anPhases.push([name, Math.round(now - anT0)])
+    anT0 = now
+  }
+  const anFlush = (counts: Record<string, number>) => {
+    if (typeof window === 'undefined') return
+    const d = (
+      (window as unknown as { __annDiag?: Array<Record<string, unknown>> }).__annDiag ??= []
+    )
+    d.push({ phases: anPhases, ...counts })
+  }
+  // ---------------------------------------------------------------------------
   const wrapRect = wrap.getBoundingClientRect()
   const pmRect = pm.getBoundingClientRect()
   const simple = !!wrap.closest('.rev-display-simple')
@@ -810,11 +832,15 @@ export function syncMarginAnnotations(
   const cardsOn = flags.cards && !simple
   const revKinds = view && balloons ? balloonRevKinds(balloons) : new Set<string>()
   const delInBalloons = revKinds.has('del')
+  anPhase('p1-reads')
 
   // change bars in All / Simple Markup (Word hides them in No Markup / Original)
   const segs: ChangeLine[] = []
+  let revEls = 0
   if (!wrap.closest('.rev-display-none, .rev-display-original')) {
-    for (const el of pm.querySelectorAll<HTMLElement>(REV_SELECTOR)) {
+    const revList = Array.from(pm.querySelectorAll<HTMLElement>(REV_SELECTOR))
+    revEls = revList.length
+    for (const el of revList) {
       let pos: number | undefined
       if (simple && view) {
         try {
@@ -829,13 +855,16 @@ export function syncMarginAnnotations(
       }
     }
   }
+  anPhase('p2-bars')
   // one bubble per open top-level thread that has an anchor range in the body
   const anchorOf = new Map<string, HTMLElement>()
-  for (const span of pm.querySelectorAll<HTMLElement>('.doc-comment')) {
+  const commentSpans = pm.querySelectorAll<HTMLElement>('.doc-comment')
+  for (const span of commentSpans) {
     for (const id of (span.dataset.commentIds ?? '').split(' ')) {
       if (id && !anchorOf.has(id)) anchorOf.set(id, span)
     }
   }
+  anPhase('p3-anchors')
   type Placed = {
     top: number
     y: number
@@ -980,6 +1009,7 @@ export function syncMarginAnnotations(
     const blockRect = blockEl && [...blockEl.getClientRects()].find((r) => r.height > 0)
     if (blockEl && blockRect) localThread(c, blockRect, blockEl)
   }
+  anPhase('p4-comments')
 
   // hidden deletions (Simple Markup, revisions-in-balloons) have no rects for
   // the bar pass above: mark their anchor line (the sibling-fallback anchor is
@@ -1009,12 +1039,23 @@ export function syncMarginAnnotations(
       })
     }
   }
+  anPhase('p5-revs')
   placed.sort((a, b) => a.top - b.top)
   icons.sort((a, b) => a.top - b.top)
   const bars = opts.changedLines === 'none' ? [] : mergeChangeLines(segs)
+  anPhase('p6-merge')
 
   if (bars.length === 0 && placed.length === 0 && icons.length === 0) {
     clearMarginAnnotations(wrap)
+    anFlush({
+      revEls,
+      spans: commentSpans.length,
+      comments: comments.length,
+      segs: segs.length,
+      placed: placed.length,
+      icons: icons.length,
+      bars: bars.length,
+    })
     return
   }
 
@@ -1126,12 +1167,22 @@ export function syncMarginAnnotations(
     rec.el.style.top = `${top}px`
     prevIconBottom = top + BALLOON_ICON_W
   }
+  anPhase('p7a-icons')
   if (placed.length === 0) {
     for (const [key, rec] of st.nodes)
       if (!used.has(key)) {
         rec.el.remove()
         st.nodes.delete(key)
       }
+    anFlush({
+      revEls,
+      spans: commentSpans.length,
+      comments: comments.length,
+      segs: segs.length,
+      placed: placed.length,
+      icons: icons.length,
+      bars: bars.length,
+    })
     return
   }
   let svg = st.svg
@@ -1190,13 +1241,16 @@ export function syncMarginAnnotations(
     const width = isCard ? cardW : revBubbleW
     bubble.style.left = `${left}px`
     bubble.style.width = `${width}px`
+    // measured once per (content sig, width): a rebuild or a width change
+    // re-measures, a reuse trusts the cache — no layout read in the loop
+    if (rec.h === undefined || rec.hw !== width) {
+      rec.h = bubble.offsetHeight
+      rec.hw = width
+    }
+    const h = rec.h
     const top = Math.max(p.top, stack.prevBottom + BUBBLE_STACK_GAP, bands[stack.bandIdx].top)
     bubble.style.top = `${top}px`
-    if (
-      !isCard &&
-      top + bubble.offsetHeight > bands[stack.bandIdx].bottom &&
-      top > bands[stack.bandIdx].top
-    ) {
+    if (!isCard && top + h > bands[stack.bandIdx].bottom && top > bands[stack.bandIdx].top) {
       bubble.remove()
       if (p.key) {
         st.nodes.delete(p.key)
@@ -1204,7 +1258,7 @@ export function syncMarginAnnotations(
       }
       continue
     }
-    stack.prevBottom = top + bubble.offsetHeight
+    stack.prevBottom = top + h
     const edge = leftSide ? left + width : left
     const path = document.createElementNS(SVG_NS, 'path')
     // a card's leader runs from its anchor glyph, not across the markup strip
@@ -1244,4 +1298,14 @@ export function syncMarginAnnotations(
       rec.el.remove()
       st.nodes.delete(key)
     }
+  anPhase('p7c-placed')
+  anFlush({
+    revEls,
+    spans: commentSpans.length,
+    comments: comments.length,
+    segs: segs.length,
+    placed: placed.length,
+    icons: icons.length,
+    bars: bars.length,
+  })
 }

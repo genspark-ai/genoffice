@@ -484,15 +484,27 @@ class HyphenationView {
   private lastBox = ''
   // every text box editor hears a document-wide layout input: it re-checks only when its own box changed
   private onDocLayout = () => {
-    const { view, storage } = this
-    if (storage === docConfig) {
-      // a pass that cannot run yet must not count as this box's check
-      if (!storage.on || !view.dom.isConnected || isPhasedContentPending()) return
-      const box = `${view.dom.offsetWidth}:${view.dom.offsetHeight}`
-      if (box === this.lastBox) return
-      this.lastBox = box
+    // ---- throwaway instrumentation (GOAL 22): per-listener dispatch cost ----
+    const t0 = performance.now()
+    try {
+      const { view, storage } = this
+      if (storage === docConfig) {
+        // a pass that cannot run yet must not count as this box's check
+        if (!storage.on || !view.dom.isConnected || isPhasedContentPending()) return
+        const box = `${view.dom.offsetWidth}:${view.dom.offsetHeight}`
+        if (box === this.lastBox) return
+        this.lastBox = box
+      }
+      this.pass('all')
+    } finally {
+      const d = (
+        (window as unknown as { __wrapDiag2?: Record<string, { calls: number; ms: number }> })
+          .__wrapDiag2 ??= {}
+      )
+      const e = (d.hyph ??= { calls: 0, ms: 0 })
+      e.calls++
+      e.ms += performance.now() - t0
     }
-    this.pass('all')
   }
   private onLoaded = () => {
     const { view } = this

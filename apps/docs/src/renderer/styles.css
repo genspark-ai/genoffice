@@ -4351,13 +4351,6 @@ th[data-rev-fmt] {
   tab-size: 0;
 }
 
-/* TabStopExtension measures tab paragraphs with justification suspended: tab
-   advances are laid out in left-aligned space (Chromium and Word alike), so
-   the stretched spaces of a justified line must not enter the measurements */
-.ProseMirror.doc-tabs-measuring .has-tab-stops {
-  text-align: start !important;
-}
-
 /* Word never stretches a tab on a justified line (the segment after it stays at
    its stop); Chromium counts the tab as a justification opportunity unless told
    otherwise */

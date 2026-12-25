@@ -6475,35 +6475,30 @@ export function App() {
         // DOM through a late async callback must never read a zoomed canvas at
         // factor 1 (split-row fills then land in zoomed px and rows overlap)
         const liveZoom = canvasZoomOf(zoomEl, zoomLiveRef.current / 100)
-        const swapZoom = zoomEl !== null && Math.abs(liveZoom - 1) > 0.0001
-        const scrollTop = scroller.scrollTop
-        const scrollLeft = scroller.scrollLeft
-        if (swapZoom) zoomEl.style.zoom = '1'
-        factor = swapZoom ? 1 : liveZoom
+        // The pass measures at the live zoom. Swapping the canvas to 1 used to
+        // re-resolve every used value twice per pass (liveZoom -> 1 ->
+        // liveZoom): two whole-document relayouts that at zoom != 100
+        // dominated the pass (~1.2 s each on a 156-page report at 88%,
+        // measured with forced-read probes). factor = liveZoom keeps every px
+        // conversion matching the DOM as it stands; a late callback re-reads
+        // the applied zoom, so the mismatch the swap guarded against stays
+        // guarded.
+        factor = liveZoom
         let fast = false
-        try {
-          const turned =
-            !!editor && syncVerticalCellBoxes(editor.view.dom as HTMLElement, editor.view)
-          fast = Boolean(!turned && edited && edited.size > 0 && tryFastPass(edited))
-          if (!fast) {
-            if (!edited) fastReject = 'trigger'
-            else if (edited.size === 0) fastReject = 'none'
-            remeasurePass(dirty)
-          }
-          if (editor)
-            syncReflections(
-              editor.view.dom as HTMLElement,
-              (editor.storage.listNumbering as { styles?: Map<string, StyleInfo> } | undefined)
-                ?.styles,
-            )
-        } finally {
-          if (swapZoom) {
-            zoomEl.style.zoom = String(liveZoom)
-            factor = liveZoom
-            scroller.scrollTop = scrollTop
-            scroller.scrollLeft = scrollLeft
-          }
+        const turned =
+          !!editor && syncVerticalCellBoxes(editor.view.dom as HTMLElement, editor.view)
+        fast = Boolean(!turned && edited && edited.size > 0 && tryFastPass(edited))
+        if (!fast) {
+          if (!edited) fastReject = 'trigger'
+          else if (edited.size === 0) fastReject = 'none'
+          remeasurePass(dirty)
         }
+        if (editor)
+          syncReflections(
+            editor.view.dom as HTMLElement,
+            (editor.storage.listNumbering as { styles?: Map<string, StyleInfo> } | undefined)
+              ?.styles,
+          )
         if (fast) {
           fastPasses++
           const dbg = (window as unknown as Record<string, Record<string, unknown>>).__pageDebug
@@ -6532,13 +6527,38 @@ export function App() {
       let tSlice = 0
       let sliceIters = 0
       let sliceSplit = ''
+      // ---- perf instrumentation (GOAL 22): coupling-stage attribution ----
+      const couplingMs: Record<string, number> = {}
+      const timed = <T,>(name: string, fn: () => T): T => {
+        const t0 = performance.now()
+        try {
+          return fn()
+        } finally {
+          couplingMs[name] = (couplingMs[name] ?? 0) + (performance.now() - t0)
+        }
+      }
+      // --------------------------------------------------------------------------
+      // ---- throwaway instrumentation (GOAL 22): where layout flushes land ----
+      // a forced read pays whatever the preceding writes left dirty; an
+      // expensive flushAt means pending layout work, a ~0 one means the next
+      // stage's own read would have paid it anyway
+      const flushMs: Record<string, number> = {}
+      const flushAt = (name: string) => {
+        const t0 = performance.now()
+        void pm.offsetHeight
+        flushMs[name] = Math.round(performance.now() - t0)
+      }
+      flushAt('entry')
+      // --------------------------------------------------------------------------
       // consecutive anchor-paragraph runs collapse onto their band union before
       // measurement (layout-affecting, idempotent)
-      syncAnchorBands(pm, factor, (doc?.parsed.compatibilityMode ?? 0) >= 15)
+      timed('anchorBands', () =>
+        syncAnchorBands(pm, factor, (doc?.parsed.compatibilityMode ?? 0) >= 15),
+      )
       // later blocks were read before this pass's writes landed: one more
       // pass settles the chain (FollowUpChain refuses a repeating cause)
-      const planOf = blockPlans()
-      const obstacleShadow = newObstacleShadow()
+      const planOf = timed('blockPlans', () => blockPlans())
+      const obstacleShadow = timed('obstacleShadow', () => newObstacleShadow())
       pageReaderShadow.enabled =
         import.meta.env.DEV ||
         (window as unknown as { __pageReaderShadow?: boolean }).__pageReaderShadow === true
@@ -6573,16 +6593,19 @@ export function App() {
       }
       const firstPagePush = mTopPx - twipsToPx((sections[0]?.settings ?? section)?.marginTop ?? 0)
       if (!prevLayout) pageBoxes = new Map()
-      const obstaclesChanged = syncWrapObstacles(
-        pm,
-        factor,
-        editor.view,
-        planOf,
-        obstacleShadow,
-        pageLeads,
-        headerObstaclesOf,
-        pageBoxes,
+      const obstaclesChanged = timed('wrapObstacles', () =>
+        syncWrapObstacles(
+          pm,
+          factor,
+          editor.view,
+          planOf,
+          obstacleShadow,
+          pageLeads,
+          headerObstaclesOf,
+          pageBoxes,
+        ),
       )
+      flushAt('afterWrapObstacles')
       // natural-flow measuring state: in-paragraph gap widgets force a line break
       // at the PREVIOUS pass's cut, so measuring with them in layout re-confirms
       // that cut even after decoration-only reflows (justify space-shrink) moved
@@ -6593,7 +6616,8 @@ export function App() {
       // alignment, cut overlays, locate) run against the real layout.
       pm.classList.add('measuring-natural')
       // joined paragraphs align against the natural flow (gap widgets hidden)
-      alignJoinedParagraphs(pm, factor, editor.view)
+      timed('alignJoined', () => alignJoinedParagraphs(pm, factor, editor.view))
+      flushAt('afterNaturalAlign')
       // a columned canvas measures + slices in the single-flow measuring state (fillLineBoxes
       // also reads the DOM for line sampling, so it must share the state); display-state DOM
       // reads like gap positioning happen outside the measuring state
@@ -6658,7 +6682,9 @@ export function App() {
             : {}),
           out: sliceOut,
         }
-        const flow = prepareFlow({ blocks, totalHeight, floats, sectBreaks }, passCtx)
+        const flow = timed('prepareFlow', () =>
+          prepareFlow({ blocks, totalHeight, floats, sectBreaks }, passCtx),
+        )
         const secList = flow.secList
         lastSecListRef.current = secList
         const hfHs = secList ? flow.hfHeights : null
@@ -6705,13 +6731,14 @@ export function App() {
         oversizeClips,
         cuts,
       } = measured
+      flushAt('afterMeasure')
       slices = measured.s
       pageCuts = cuts
       lastBlocks = blocks
       lastPassChildCount = editor?.state.doc.childCount ?? lastPassChildCount
-      const pageNotes = pageFootnotesOf(blocks, slices)
+      const pageNotes = timed('pageNotes', () => pageFootnotesOf(blocks, slices))
       passGen++
-      const floatWatchRec = floatWatch.record(pm)
+      const floatWatchRec = timed('floatWatch', () => floatWatch.record(pm))
       pageLayoutRef.current = {
         passGen,
         blocks,
@@ -6728,7 +6755,7 @@ export function App() {
         pageNotes,
       }
       if (mirrorMargins) locateCaretPageRef.current()
-      const blockIndex = new BlockIndex(blocks)
+      const blockIndex = timed('blockIndex', () => new BlockIndex(blocks))
       // document-end footer shows the last page's displayed number, not the physical count
       if (slices.length > 0) {
         const lastIdx = slices.length - 1
@@ -6748,7 +6775,9 @@ export function App() {
       // change is not an edit to undo.
       if (editor && dirtyRef.current && slices.length > 0) {
         const byEl = new Map(blocks.filter((b) => b.el).map((b) => [b.el as HTMLElement, b.top]))
-        const headings = collectHeadings(editor.state.doc, editor.storage.listNumbering?.styles)
+        const headings = timed('tocHeadings', () =>
+          collectHeadings(editor.state.doc, editor.storage.listNumbering?.styles),
+        )
         // as the header/footer numbers show it: the section's format, and its chapter number
         const displays = headings.map((h) => {
           const dom = editor.view.nodeDOM(h.pos) as HTMLElement | null
@@ -6770,7 +6799,8 @@ export function App() {
           carryDocSeen(editor, before)
         }
       }
-      if (editor && footnotePerPageRef.current) settleFootnotePages(blocks, slices, pageNotes)
+      if (editor && footnotePerPageRef.current)
+        timed('footnotePages', () => settleFootnotePages(blocks, slices, pageNotes))
       // M4 always-on pagination in the canvas: render page gaps before page-leading blocks
       // (print view only; gaps don't count as content — measureBlocks subtracts them, so
       // slice results are gap-independent and refresh is idempotent)
@@ -7790,8 +7820,16 @@ export function App() {
         const tCommit0 = performance.now()
         layoutBatch.commit()
         tCommit = performance.now() - tCommit0
+        const tStory0 = performance.now()
         storyCopiesRebuilt()
+        // ---- diagnostic (GOAL 22): storyCopiesRebuilt rides inside stage('commit') ----
+        {
+          const d = (window as unknown as { __lbDiag?: Array<Record<string, unknown>> }).__lbDiag
+          const last = d?.[d.length - 1]
+          if (last) last.storyMs = Math.round(performance.now() - tStory0)
+        }
         stage('commit')
+        flushAt('afterCommit')
         // page turns between nested-table rows: gap rows inside the read-only views
         syncNestedTableGaps(editor.view, nestedGaps)
         // in-table gap bands live in the spanning cell's coordinate space:
@@ -7892,6 +7930,7 @@ export function App() {
             mixedPaper && viewMode === 'print' && !readMode ? (firstFrame ?? null) : null,
             cuts,
           )
+          stage('sheets')
         }
         syncMarginAnnotations(
           (pm.closest('.page-wrap') as HTMLElement) ?? pm,
@@ -7903,13 +7942,16 @@ export function App() {
           marginHandlersRef.current,
           cuts,
         )
-        stage('sheets+annotations')
+        stage('annotations')
+        flushAt('afterAlign')
         tSetGaps = performance.now() - tSet0
         if (obstaclesChanged) followUp('obstacles')
         // the boxes this pass put on each page are the next pass's obstacles;
         // a pass still moving paragraphs has the anchors at transient places
         if (!obstaclesChanged) {
-          const placed = pageBoxObstacles(pm, factor, cuts, floats, firstPagePush)
+          const placed = timed('pageBoxes', () =>
+            pageBoxObstacles(pm, factor, cuts, floats, firstPagePush),
+          )
           if (pageBoxObstaclesSig(placed) !== pageBoxObstaclesSig(pageBoxes)) {
             pageBoxes = placed
             followUp('pageBoxes')
@@ -7970,12 +8012,22 @@ export function App() {
           wrapWidthsChanged = true
           followUpAt('charSpace', wrapDirty)
         }
-        if (wrapApplied || !wrapWidthsChanged) wrapApplied = wrapNow
-        if (wrapWidthsChanged)
-          document.dispatchEvent(
-            new CustomEvent(WRAP_WIDTHS_COMMITTED_EVENT, {
-              detail: rewrapped ? { blocks: rewrapped } : null,
-            }),
+        // the baseline is every pass's keys, not just stable ones: the next
+        // dispatch then diffs against it and names only the blocks whose own
+        // widths moved since. A null baseline (the old rule kept it null
+        // through a whole convergence) cannot name any block — "every block" —
+        // and every listener ran a full measure per dispatch.
+        wrapApplied = wrapNow
+        // a width change that moved no block's wrap key needs no dispatch:
+        // every listener's settled results still hold (GOAL 22 — an unnamed
+        // dispatch costs the listeners a full cache clear + measure)
+        if (wrapWidthsChanged && !(rewrapped && rewrapped.length === 0))
+          timed('wrapWidthsEvent', () =>
+            document.dispatchEvent(
+              new CustomEvent(WRAP_WIDTHS_COMMITTED_EVENT, {
+                detail: rewrapped ? { blocks: rewrapped } : null,
+              }),
+            ),
           )
         // the last page paints as a full sheet like the ones above it:
         // extend the canvas to that page's paper bottom, measured from the last gap
@@ -8023,16 +8075,19 @@ export function App() {
         }
         // endnote area: Word puts it right after the last body line, not at the page
         // bottom — anchor it to the flow end measured in the final display state
-        setEndnotesAreaTop(
-          endnoteItems.length > 0
-            ? endnotesAnchorY(
-                pm,
-                (pm.closest('.page-wrap') ?? pm).getBoundingClientRect().top,
-                factor,
-              )
-            : null,
+        timed('endnotesArea', () =>
+          setEndnotesAreaTop(
+            endnoteItems.length > 0
+              ? endnotesAnchorY(
+                  pm,
+                  (pm.closest('.page-wrap') ?? pm).getBoundingClientRect().top,
+                  factor,
+                )
+              : null,
+          ),
         )
         // for real-device verification/troubleshooting: current slices and block geometry (read-only snapshot, no functional dependency)
+        flushAt('end')
         ;(window as unknown as Record<string, unknown>).__pageDebug = {
           ...(hasNoteColumns ? { noteColumns: { ...noteColumnsStatsRef.current } } : {}),
           slices,
@@ -8112,6 +8167,8 @@ export function App() {
               })),
             })),
           remeasureMs: performance.now() - tStart,
+          coupling: couplingMs,
+          flush: flushMs,
           measureMs: tMeasure,
           sliceMs: tSlice,
           sliceIters,
@@ -8148,7 +8205,11 @@ export function App() {
       const childCount = editor ? editor.state.doc.childCount : -1
       flushDeferredMeasures()
       const tFlush = performance.now()
-      if (timer === due) remeasure()
+      let ran = false
+      if (timer === due) {
+        ran = true
+        remeasure()
+      }
       if (streaming && typeof window !== 'undefined') {
         const rec = (window as unknown as { __streamPasses?: Array<Record<string, unknown>> })
           .__streamPasses
@@ -8160,6 +8221,18 @@ export function App() {
           lastPassMs: Math.round(lastPassMs),
         })
       }
+      // ---- perf instrumentation (GOAL 22): the edit phase's duePass cost too
+      // (the pass recreates __pageDebug, so this write outlives it until the
+      // next pass) ----
+      const dbg = (window as unknown as { __pageDebug?: Record<string, unknown> }).__pageDebug
+      if (dbg)
+        dbg.duePass = {
+          t: Math.round(t0),
+          streaming,
+          ran,
+          flushMs: Math.round(tFlush - t0),
+          remeasureMs: Math.round(performance.now() - tFlush),
+        }
     }
     const onUpdate = (
       fastIndex: number | null = null,

@@ -1,4 +1,5 @@
 import { DEFAULT_MATH_BREAKS, type MathPr } from '@genoffice/docx-engine'
+import { PHASED_CONTENT_SETTLED_EVENT, isPhasedContentPending } from '../phased-content'
 
 /**
  * Chromium never breaks a formula, so a display equation wider than its column
@@ -198,6 +199,12 @@ const blocks = new Set<HTMLElement>()
 /** the unwrapped markup of a host whose lines this pass replaced */
 const pristine = new WeakMap<Element, string>()
 const lastSig = new WeakMap<Element, string>()
+/** the inline box size a resize observer last saw, per block */
+const lastBoxW = new WeakMap<HTMLElement, number>()
+/** ---- diagnostic (GOAL 22): phase breakdown of the last wrap call ---- */
+let lastPhases = { collect: 0, measure: 0, write: 0 }
+/** blocks waiting for a resize measurement while the tail streams */
+const queuedResize = new Set<HTMLElement>()
 let observer: ResizeObserver | null = null
 
 /** a line built from measured operand positions can still come out a hair wide */
@@ -250,7 +257,43 @@ function createMeasureBox(anchor: HTMLElement): HTMLElement {
  * document layout per batch instead of one per formula per refit round.
  * Returns the blocks whose lines changed.
  */
-function wrapDisplayEquations(entries: Iterable<HTMLElement>, force: boolean): HTMLElement[] {
+function wrapDisplayEquations(
+  entries: Iterable<HTMLElement>,
+  force: boolean,
+  source = '?',
+): HTMLElement[] {
+  // ---- diagnostic (GOAL 22): per-call cost of the wrap pass ----
+  const t0 = performance.now()
+  const list = Array.from(entries)
+  let changed: HTMLElement[] = []
+  try {
+    changed = wrapEquations(list, force)
+    return changed
+  } finally {
+    if (typeof window !== 'undefined') {
+      const d = (
+        (window as unknown as { __mathDiag?: Array<Record<string, unknown>> }).__mathDiag ??= []
+      )
+      d.push({
+        source,
+        ts: Math.round(t0),
+        ms: Math.round(performance.now() - t0),
+        entries: list.length,
+        blocks: blocks.size,
+        changed: changed.length,
+        force,
+        collect: lastPhases.collect,
+        measure: lastPhases.measure,
+        write: lastPhases.write,
+      })
+      lastPhases = { collect: 0, measure: 0, write: 0 }
+    }
+  }
+}
+
+function wrapEquations(entries: readonly HTMLElement[], force: boolean): HTMLElement[] {
+  // ---- diagnostic (GOAL 22): phase breakdown ----
+  const pT0 = performance.now()
   const candidates: Array<{ block: HTMLElement; host: HTMLElement; page: HTMLElement }> = []
   for (const block of entries) {
     if (!block.isConnected) continue
@@ -258,7 +301,10 @@ function wrapDisplayEquations(entries: Iterable<HTMLElement>, force: boolean): H
     if (!host || !inBodyFlow(block)) continue
     candidates.push({ block, host, page: block.parentElement as HTMLElement })
   }
-  if (candidates.length === 0) return []
+  if (candidates.length === 0) {
+    lastPhases = { collect: Math.round(performance.now() - pT0), measure: 0, write: 0 }
+    return []
+  }
   // one hidden box per document root, appended before the first geometry
   // read: the append dirties the document layout and the reads below flush
   // it once for the whole batch
@@ -307,6 +353,8 @@ function wrapDisplayEquations(entries: Iterable<HTMLElement>, force: boolean): H
     })
   }
 
+  lastPhases = { collect: Math.round(performance.now() - pT0), measure: 0, write: 0 }
+  const pT1 = performance.now()
   const byPage = new Map<HTMLElement, WrapTask[]>()
   for (const task of tasks) {
     const group = byPage.get(task.page)
@@ -401,6 +449,12 @@ function wrapDisplayEquations(entries: Iterable<HTMLElement>, force: boolean): H
   } finally {
     for (const box of boxes.values()) box.remove()
   }
+  lastPhases = {
+    collect: lastPhases.collect,
+    measure: Math.round(performance.now() - pT1),
+    write: 0,
+  }
+  const pT2 = performance.now()
   // Phase C: the write-backs — live-document writes only, no reads, so the
   // batch costs the document one layout (flushed by the next reader outside).
   const changed: HTMLElement[] = []
@@ -422,6 +476,11 @@ function wrapDisplayEquations(entries: Iterable<HTMLElement>, force: boolean): H
   for (const block of changed) {
     document.dispatchEvent(new CustomEvent(MATH_WRAP_CHANGED_EVENT, { detail: block }))
   }
+  lastPhases = {
+    collect: lastPhases.collect,
+    measure: lastPhases.measure,
+    write: Math.round(performance.now() - pT2),
+  }
   return changed
 }
 
@@ -430,17 +489,17 @@ function wrapDisplayEquations(entries: Iterable<HTMLElement>, force: boolean): H
  * whether its lines changed.
  */
 export function wrapDisplayEquation(block: HTMLElement, force = false): boolean {
-  return wrapDisplayEquations([block], force).includes(block)
+  return wrapDisplayEquations([block], force, 'single').includes(block)
 }
 
-function rewrapAll(): void {
-  wrapDisplayEquations(blocks, true)
+function rewrapAll(source: string): void {
+  wrapDisplayEquations(blocks, true, source)
 }
 
 /** the open document's break rules; every wrapped equation is laid out again */
 export function setMathWrapRules(mathPr: MathPr | undefined): void {
   rules = mathWrapRulesOf(mathPr)
-  rewrapAll()
+  rewrapAll('rules')
 }
 
 /** keep one display equation wrapped to its column as the column changes */
@@ -448,12 +507,43 @@ export function observeMathWrap(block: HTMLElement): (() => void) | undefined {
   if (!block.hasAttribute('data-math-para') || typeof ResizeObserver === 'undefined') return
   if (!observer) {
     observer = new ResizeObserver((entries) => {
-      wrapDisplayEquations(
-        Array.from(entries, (entry) => entry.target as HTMLElement),
-        false,
-      )
+      // Height-only resizes — the page-gap re-cutting of a streaming document —
+      // move nothing the wrap depends on (the column width). The observer's own
+      // box sizes filter them out without a layout read, so a re-cutting pass
+      // costs no measurement; only inline-axis changes reach the wrap (GOAL 22:
+      // 31 firings totalling ~6s on the probe document were height changes).
+      // A vertical writing mode's inline axis is the block one — a width-only
+      // change there is missed, the rare case the old code covered by luck.
+      const targets: HTMLElement[] = []
+      for (const entry of entries) {
+        const el = entry.target as HTMLElement
+        const w = entry.contentBoxSize?.[0]?.inlineSize
+        if (w === undefined) {
+          targets.push(el)
+          continue
+        }
+        const prev = lastBoxW.get(el)
+        lastBoxW.set(el, w)
+        if (prev === w) continue
+        targets.push(el)
+      }
+      if (targets.length === 0) return
+      // Measuring mid-stream pays a flush of the pass's dirt on every firing;
+      // the shrink loops are held the same way until the settled event — the
+      // queue runs one batch there, on a clean layout (GOAL 22)
+      if (isPhasedContentPending()) {
+        for (const el of targets) queuedResize.add(el)
+        return
+      }
+      wrapDisplayEquations(targets, false, 'resize')
     })
-    document.fonts?.addEventListener('loadingdone', rewrapAll)
+    document.fonts?.addEventListener('loadingdone', () => rewrapAll('fonts'))
+    document.addEventListener(PHASED_CONTENT_SETTLED_EVENT, () => {
+      if (queuedResize.size === 0) return
+      const list = Array.from(queuedResize)
+      queuedResize.clear()
+      wrapDisplayEquations(list, false, 'resize')
+    })
   }
   blocks.add(block)
   observer.observe(block)

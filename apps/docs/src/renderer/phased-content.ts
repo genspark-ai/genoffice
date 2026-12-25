@@ -156,6 +156,7 @@ export function setContentPhased(
     w.__streamDebug = []
     w.__streamPasses = []
     w.__streamSched = []
+    w.__woDiag = []
   }
   let lastEnd = now()
   const recordChunk = (tStart: number, tAppended: number, tMeasured: number) => {
