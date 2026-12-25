@@ -60,6 +60,7 @@ export const id = {
   ribbonFileExportVideo: 'Ekspor sebagai video (MP4)…',
   ribbonUnsavedSuffix: ' — Belum disimpan',
   ribbonSaveTip: 'Simpan (⌘S)',
+  versionsHistory: 'Riwayat Versi',
   ribbonAutoSave: 'Simpan Otomatis',
   ribbonAutoSaveTip: 'Menyimpan ke file setiap 30 detik saat aktif',
   ribbonUndo: 'Urungkan',

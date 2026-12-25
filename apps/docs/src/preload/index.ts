@@ -142,8 +142,8 @@ const api: DesktopApi = {
     ipcRenderer.on('docs:renamed', listener)
     return () => ipcRenderer.removeListener('docs:renamed', listener)
   },
-  saveDocx: (path: string, data: ArrayBuffer, auto?: boolean) =>
-    ipcRenderer.invoke('docs:save', path, data, auto === true),
+  saveDocx: (path: string, data: ArrayBuffer, auto?: boolean, message?: string) =>
+    ipcRenderer.invoke('docs:save', path, data, auto === true, message),
   writeRecoveryCopy: (path: string, data: ArrayBuffer) =>
     ipcRenderer.invoke('docs:write-recovery', path, data),
   onTeardown: (handler) => {
@@ -196,12 +196,96 @@ const api: DesktopApi = {
     ipcRenderer.invoke('docs:save-theme', defaultName, themeXml),
   deleteTheme: (name: string) => ipcRenderer.invoke('docs:delete-theme', name),
   pickTheme: () => ipcRenderer.invoke('docs:pick-theme'),
-  saveDocxAs: (defaultName: string, data: ArrayBuffer, sourcePath?: string | null) =>
-    ipcRenderer.invoke('docs:save-as', defaultName, data, sourcePath ?? null),
-  saveDocxNew: (defaultName: string, data: ArrayBuffer) =>
-    ipcRenderer.invoke('docs:save-new', defaultName, data),
+  saveDocxAs: (defaultName: string, data: ArrayBuffer, sourcePath?: string | null, message?: string) =>
+    ipcRenderer.invoke('docs:save-as', defaultName, data, sourcePath ?? null, message),
+  saveDocxNew: (defaultName: string, data: ArrayBuffer, message?: string) =>
+    ipcRenderer.invoke('docs:save-new', defaultName, data, message),
   saveDocxTo: (path: string, data: ArrayBuffer, overwrite: boolean) =>
     ipcRenderer.invoke('docs:save-to', path, data, overwrite === true),
+  /** Git-backed version history of the open document (see docs/document-versioning.md). */
+  listDocVersions: (path: string) => ipcRenderer.invoke('docs:versions:list', path),
+  readDocVersion: (path: string, oid: string) =>
+    ipcRenderer.invoke('docs:versions:read', path, oid),
+  /** Open one version as the current document (disk file untouched until the next save) */
+  openDocVersion: (path: string, oid: string) =>
+    ipcRenderer.invoke('docs:versions:open', path, oid),
+  /** Unified diff between two versions (extracted text) */
+  diffDocVersions: (path: string, oidA: string, oidB: string) =>
+    ipcRenderer.invoke('docs:versions:diff', path, oidA, oidB),
+  /** Manual commit: snapshot the editor buffer (or disk bytes) as a new version */
+  commitDocVersion: (
+    path: string,
+    message?: string,
+    data?: ArrayBuffer,
+    source?: 'commit' | 'manual',
+  ) => ipcRenderer.invoke('docs:versions:commit', path, message, data, source),
+  /** Unified diff of the live editor buffer against the branch HEAD */
+  diffDocVersionsBuffer: (path: string, data: ArrayBuffer) =>
+    ipcRenderer.invoke('docs:versions:diff-buffer', path, data),
+  /** Open the shell versions drawer for this document (ONE panel, 2026-12-24) */
+  versionsToggleFor: (path: string) => ipcRenderer.invoke('shell:versions:toggle-for', path),
+  /** Buffer bridge: shell main → this view; the renderer answers with bytes */
+  onVersionsBufferRequest: (handler: (reqId: string, purpose: 'stats' | 'diff' | 'commit') => void) => {
+    const listener = (_event: unknown, reqId: unknown, purpose: unknown) => {
+      if (typeof reqId === 'string') {
+        handler(reqId, purpose === 'stats' || purpose === 'diff' ? purpose : 'commit')
+      }
+    }
+    ipcRenderer.on('shell:versions:buffer-request', listener)
+    return () => ipcRenderer.removeListener('shell:versions:buffer-request', listener)
+  },
+  versionsBufferReply: (
+    reqId: string,
+    bytes: Uint8Array | null,
+    text: string | null,
+    dirty: boolean,
+    error?: string,
+    stats?: { added?: number; removed?: number; equal?: boolean },
+  ) => {
+    ipcRenderer.send('shell:versions:buffer-reply', reqId, bytes, text, dirty, error, stats)
+  },
+  /** shell drawer restore for docx: load the version into the editor */
+  onVersionsRestoreDocx: (
+    handler: (req: { reqId: string; path: string; oid: string }) => void,
+  ) => {
+    const listener = (_event: unknown, reqId: unknown, path: unknown, oid: unknown) => {
+      if (typeof reqId === 'string' && typeof path === 'string' && typeof oid === 'string') {
+        handler({ reqId, path, oid })
+      }
+    }
+    ipcRenderer.on('shell:versions:restore-docx', listener)
+    return () => ipcRenderer.removeListener('shell:versions:restore-docx', listener)
+  },
+  versionsRestoreDocxReply: (reqId: string, ok: boolean, error?: string) => {
+    ipcRenderer.send('shell:versions:restore-docx-reply', reqId, { ok, error })
+  },
+  /** shell drawer commit for docx: run the proven commit on the live buffer */
+  onVersionsCommitDocx: (
+    handler: (req: { reqId: string; path: string; message: string }) => void,
+  ) => {
+    const listener = (_event: unknown, reqId: unknown, path: unknown, message: unknown) => {
+      if (
+        typeof reqId === 'string' &&
+        typeof path === 'string' &&
+        typeof message === 'string'
+      ) {
+        handler({ reqId, path, message })
+      }
+    }
+    ipcRenderer.on('shell:versions:commit-docx', listener)
+    return () => ipcRenderer.removeListener('shell:versions:commit-docx', listener)
+  },
+  versionsCommitDocxReply: (reqId: string, ok: boolean, error?: string) => {
+    ipcRenderer.send('shell:versions:commit-docx-reply', reqId, { ok, error })
+  },
+  /** Status: compare disk bytes against HEAD (dirty detection + change stats) */
+  getVersionsStatus: (path: string) =>
+    ipcRenderer.invoke('docs:versions:status', path),
+  /** Whether external-git mirroring is enabled (default: off) */
+  getVersionsMirrorEnabled: () => ipcRenderer.invoke('docs:versions:mirror-enabled'),
+  /** Enable or disable external-git mirroring */
+  setVersionsMirrorEnabled: (enabled: boolean) =>
+    ipcRenderer.invoke('docs:versions:mirror-set', enabled),
   onMcpCommand: (handler) => {
     const listener = (_event: IpcRendererEvent, message: Parameters<typeof handler>[0]) =>
       handler(message)
@@ -390,6 +474,13 @@ const api: DesktopApi = {
     return () => ipcRenderer.removeListener('docs:close-save-request', listener)
   },
   reportCloseSaveResult: (ok: boolean) => ipcRenderer.send('docs:close-save-result', ok === true),
+  onCloseHistoryRequest: (handler: () => void) => {
+    const listener = () => handler()
+    ipcRenderer.on('docs:close-history-request', listener)
+    return () => ipcRenderer.removeListener('docs:close-history-request', listener)
+  },
+  reportCloseHistoryResult: (ok: boolean) =>
+    ipcRenderer.send('docs:close-history-result', ok === true),
 }
 
 const projectApi: ProjectApi = {

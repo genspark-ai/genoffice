@@ -66,6 +66,7 @@ export const zhTW = {
   addImage: '新增圖片',
   historyTools: '復原與貼齊',
   undo: '復原',
+  versionsHistory: '版本記錄',
   redo: '重做',
   snapToGrid: '貼齊格線',
   hintSelect: '選取並移動 · 按兩下編輯 · 空白鍵平移',

@@ -58,6 +58,7 @@ export const zh = {
   ribbonFileExportVideo: '导出为视频 (MP4)…',
   ribbonUnsavedSuffix: ' — 未保存',
   ribbonSaveTip: '保存 (⌘S)',
+  versionsHistory: '历史版本',
   ribbonAutoSave: '自动保存',
   ribbonAutoSaveTip: '开启后每 30 秒自动保存到原文件',
   ribbonUndo: '撤销',

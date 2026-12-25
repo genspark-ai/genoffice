@@ -67,6 +67,7 @@ export const ja = {
   addImage: '画像を追加',
   historyTools: '履歴とスナップ',
   undo: '元に戻す',
+  versionsHistory: 'バージョン履歴',
   redo: 'やり直す',
   snapToGrid: 'グリッドにスナップ',
   hintSelect: '選択して移動 · ダブルクリックで編集 · スペースでパン',

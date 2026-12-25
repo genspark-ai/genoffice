@@ -354,6 +354,12 @@ export interface ImageData {
 import type { MarkdownTheme, UserMarkdownTheme, UserMarkdownThemeInfo } from './markdown-theme'
 import type { MarkdownPageSize } from './markdown-page'
 export interface MarkdownApi {
+  /** buffer bridge: the shell versions panel asks for the live editor text;
+   *  answer with versionsBufferReply (2026-12-24 unified panel) */
+  onVersionsBufferRequest(
+    handler: (reqId: string, purpose: 'stats' | 'diff' | 'commit') => void,
+  ): () => void
+  versionsBufferReply(reqId: string, bytes: Uint8Array | null, text: string | null, dirty: boolean): void
   /** Take the md path pending for this view (queued at tab creation); null = new untitled document */
   consumePending(): Promise<string | null>
   /**
@@ -361,6 +367,9 @@ export interface MarkdownApi {
    * answers why when nothing opened: no such file, or one this view may not open
    */
   openSourcePath(path: string, opts?: { page?: number }): Promise<'missing' | 'refused' | undefined>
+  /** open/refresh the shell versions drawer for this document (ribbon entry,
+   *  2026-12-24); the shell allow-lists the path against open tabs */
+  versionsToggle(path: string): Promise<unknown>
   /**
    * Resolve every `[[target]]` in this document to a file. One walk for the
    * whole batch: a fifty-link document would otherwise pay fifty root

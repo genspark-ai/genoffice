@@ -1841,6 +1841,9 @@ export function App() {
   const [showStylesPane, setShowStylesPane] = useState(false)
   const [showSelectionPane, setShowSelectionPane] = useState(false)
   const [showCitationsPane, setShowCitationsPane] = useState(false)
+  // git-backed version history pane (docs/document-versioning.md)
+  // versions: the ONE panel of the suite is the shell drawer (2026-12-24
+  // unification); the docs-internal pane and its list state are gone
   const [commentFocus, setCommentFocus] = useState<{
     id: string
     nonce: number
@@ -3827,7 +3830,8 @@ export function App() {
   }
 
   const save = useCallback(
-    (saveAs: boolean, auto = false) => saveImpl(fileCtxRef.current, saveAs, auto),
+    (saveAs: boolean, auto = false, commitMessage?: string) =>
+      saveImpl(fileCtxRef.current, saveAs, auto, undefined, undefined, undefined, commitMessage),
     [],
   )
 
@@ -8734,9 +8738,39 @@ export function App() {
         () => window.desktop.reportCloseSaveResult(false),
       )
     })
+    // "Save to history": serialize the live buffer and commit it as a version
+    // without writing the file. A buffer that cannot be serialized (no path,
+    // busy renderer) reports false and the main process falls back to discard.
+    const offHistory = window.desktop.onCloseHistoryRequest?.(() => {
+      void (async () => {
+        const fp = fileCtxRef.current.doc?.filePath
+        if (!fp) {
+          window.desktop.reportCloseHistoryResult(false)
+          return
+        }
+        try {
+          const bytes = await buildDocBytesImpl(fileCtxRef.current)
+          if (!bytes) {
+            window.desktop.reportCloseHistoryResult(false)
+            return
+          }
+          const buffer = bytes.buffer.slice(
+            bytes.byteOffset,
+            bytes.byteOffset + bytes.byteLength,
+          ) as ArrayBuffer
+          // close-dialog "Save to history": a persisted snapshot, not the
+          // panel's named Commit — keep the green Save label
+          const res = await window.desktop.commitDocVersion(fp, undefined, buffer, 'manual')
+          window.desktop.reportCloseHistoryResult(res.ok === true)
+        } catch {
+          window.desktop.reportCloseHistoryResult(false)
+        }
+      })()
+    })
     return () => {
       offCheck?.()
       offSave?.()
+      offHistory?.()
     }
   }, [doc, save, autoSave])
 
@@ -9694,6 +9728,7 @@ export function App() {
       deleteAllComments: (resolvedOnly) => ribbonActions.onDeleteAllComments(resolvedOnly),
       gotoComment: (dir) => ribbonActions.onGotoComment(dir),
       toggleComments: () => ribbonActions.onShowComments(),
+      toggleVersions: () => openVersionsDrawer(),
       toggleTrackChanges: () => ribbonActions.onTrackChanges(!trackChanges),
       revisionDisplay,
       setRevisionDisplay: (mode) => ribbonActions.onRevisionDisplay(mode),
@@ -11787,6 +11822,200 @@ export function App() {
     }
     setShowComments(!showComments)
   }, [showComments, cancelNewComment])
+
+  // ---- git-backed version history (docs/document-versioning.md) ----
+  // The ONE versions panel of the suite is the shell drawer (2026-12-24
+  // unification): every entry point opens it, and the buffer bridge below
+  // feeds it the live editor state so docx keeps the full pane's fidelity.
+
+  /** Open the shell versions drawer for the open document. */
+  const openVersionsDrawer = useCallback(() => {
+    const filePath = fileCtxRef.current.doc?.filePath
+    if (filePath) void window.desktop.versionsToggleFor(filePath)
+  }, [])
+
+  /**
+   * Stable getter for the live editor buffer bytes: the shell versions panel
+   * asks for it through the buffer bridge (dirty flag, +N/−N stats, commit of
+   * unsaved edits). A fresh arrow per render would re-serialize the whole
+   * document on every render; useCallback keeps the identity stable.
+   */
+  const getBufferBytes = useCallback(() => buildDocBytesImpl(fileCtxRef.current), [])
+
+  // buffer bridge: the shell main asks this view for the live editor buffer;
+  // answer with the current bytes and the dirty flag (or nothing when the
+  // document cannot be serialized — the panel then falls back to disk)
+  const docBufferStatsRef = useRef<{
+    doc: unknown
+    path: string | null
+    at: number
+    stats: { added?: number; removed?: number; equal?: boolean }
+  } | null>(null)
+  const docBufferStatsInFlightRef = useRef(false)
+  useEffect(() => {
+    return window.desktop.onVersionsBufferRequest((reqId, purpose) => {
+      const dirty = isDocDirty(fileCtxRef.current)
+      if (purpose === 'stats') {
+        const fp = fileCtxRef.current.doc?.filePath ?? null
+        const ed = fileCtxRef.current.editor
+        const docKey = ed?.state.doc
+        if (!dirty || !fp || !docKey) {
+          // clean editor: the disk-vs-HEAD status drives CHANGES (no zipping
+          // on the poll — a fresh clean document stays instant)
+          window.desktop.versionsBufferReply(reqId, null, null, dirty)
+          return
+        }
+        const cached = docBufferStatsRef.current
+        // HEAD can move without the editor document changing (commit/save):
+        // recompute after 5s at the latest so +N/−N never stays stale
+        if (
+          cached &&
+          cached.doc === docKey &&
+          cached.path === fp &&
+          Date.now() - cached.at < 5000
+        ) {
+          window.desktop.versionsBufferReply(reqId, null, null, true, undefined, cached.stats)
+          return
+        }
+        // one serialization at a time: the old panel zipped the whole docx
+        // every tick; stacked polls on a slow/large document froze the editor
+        if (docBufferStatsInFlightRef.current) {
+          window.desktop.versionsBufferReply(
+            reqId,
+            null,
+            null,
+            true,
+            undefined,
+            cached && cached.doc === docKey && cached.path === fp ? cached.stats : undefined,
+          )
+          return
+        }
+        docBufferStatsInFlightRef.current = true
+        void (async () => {
+          try {
+            const bytes = await getBufferBytes()
+            if (!bytes) {
+              window.desktop.versionsBufferReply(reqId, null, null, true)
+              return
+            }
+            const buffer = bytes.buffer.slice(
+              bytes.byteOffset,
+              bytes.byteOffset + bytes.byteLength,
+            ) as ArrayBuffer
+            const diff = await window.desktop.diffDocVersionsBuffer(fp, buffer)
+            if (diff) {
+              const stats = {
+                added: diff.addedCount,
+                removed: diff.removedCount,
+                // formatting/media-only edits keep the text identical but are
+                // still real changes: do not report them as clean
+                equal: diff.equal && diff.contentChanged !== true,
+              }
+              docBufferStatsRef.current = { doc: docKey, path: fp, at: Date.now(), stats }
+              window.desktop.versionsBufferReply(reqId, null, null, true, undefined, stats)
+            } else {
+              window.desktop.versionsBufferReply(reqId, null, null, true)
+            }
+          } catch {
+            window.desktop.versionsBufferReply(reqId, null, null, true)
+          } finally {
+            docBufferStatsInFlightRef.current = false
+          }
+        })()
+        return
+      }
+      void (async () => {
+        try {
+          const bytes = await getBufferBytes()
+          // text stays null: the shell extracts the serialized bytes with the
+          // same docxToText as HEAD for the diff modal
+          window.desktop.versionsBufferReply(reqId, bytes, null, dirty)
+        } catch {
+          window.desktop.versionsBufferReply(reqId, null, null, dirty)
+        }
+      })()
+    })
+  }, [getBufferBytes])
+
+  // shell drawer restore for docx: load the version's bytes into the editor
+  // (disk untouched until the next save — the semantics the old pane had,
+  // and lazy-media adoption depends on the on-disk parts staying put)
+  useEffect(() => {
+    return window.desktop.onVersionsRestoreDocx(({ reqId, path: fp, oid }) => {
+      void (async () => {
+        try {
+          const { result } = await window.desktop.openDocVersion(fp, oid)
+          if (!result) {
+            window.desktop.versionsRestoreDocxReply(reqId, false, 'version unreadable')
+            return
+          }
+          await loadFile(result)
+          // The restored version is now the live document but the disk file
+          // has not been rewritten yet: mark it unsaved so the panel shows the
+          // restored content as pending changes and save/close/commit treat
+          // it as unsaved work (the old pane loaded it without a dirty mark,
+          // which made a restored doc look clean and hid its diff).
+          dirtyRef.current = true
+          window.desktop.versionsRestoreDocxReply(reqId, true)
+        } catch (err) {
+          window.desktop.versionsRestoreDocxReply(reqId, false, String(err))
+        }
+      })()
+    })
+  }, [loadFile])
+
+  // shell drawer commit for docx: run the proven commit path on the live
+  // buffer (materialize included) and answer the shell with its outcome
+  useEffect(() => {
+    return window.desktop.onVersionsCommitDocx(({ reqId, path: fp, message }) => {
+      void (async () => {
+        try {
+          // clean editor + disk differs from HEAD (external edit): commit the
+          // disk bytes (the shell falls through on this sentinel). A clean
+          // editor whose disk is still at HEAD (e.g. a restored version loaded
+          // into the editor) still commits the buffer if it differs from HEAD.
+          if (!isDocDirty(fileCtxRef.current)) {
+            const st = await window.desktop.getVersionsStatus(fp).catch(() => null)
+            if (st?.ok && st.changed === true) {
+              window.desktop.versionsCommitDocxReply(
+                reqId,
+                false,
+                'nothing to commit in the buffer',
+              )
+              return
+            }
+          }
+          const bytes = await buildDocBytesImpl(fileCtxRef.current)
+          if (!bytes) {
+            window.desktop.versionsCommitDocxReply(reqId, false, 'no buffer')
+            return
+          }
+          const buffer = bytes.buffer.slice(
+            bytes.byteOffset,
+            bytes.byteOffset + bytes.byteLength,
+          ) as ArrayBuffer
+          const res = await window.desktop.commitDocVersion(
+            fp,
+            message || undefined,
+            buffer,
+            'commit',
+          )
+          // HEAD moved: cached buffer-vs-HEAD stats are stale now
+          if (res.ok) docBufferStatsRef.current = null
+          // a skipped commit (buffer equals HEAD) created no version: answer
+          // false so the shell falls through to the disk bytes, which may
+          // differ from HEAD (an external edit)
+          window.desktop.versionsCommitDocxReply(
+            reqId,
+            res.ok && !!res.oid,
+            res.ok && !res.oid ? 'nothing to commit in the buffer' : res.error,
+          )
+        } catch (err) {
+          window.desktop.versionsCommitDocxReply(reqId, false, String(err))
+        }
+      })()
+    })
+  }, [])
 
   // the popped-up thread closes on Escape or a click outside it and its icon
   useEffect(() => {

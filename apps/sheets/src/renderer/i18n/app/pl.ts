@@ -766,6 +766,7 @@ export const pl = {
   aiNameFile: 'Nazwij za pomocą AI…',
   appUndo: 'Cofnij',
   appRedo: 'Wykonaj ponownie',
+  versionsHistory: 'Historia wersji',
   appUnsavedEditOne: '● {count} niezapisana zmiana',
   appUnsavedEditMany: '● {count} niezapisanych zmian',
   appSavedState: 'Zapisano',

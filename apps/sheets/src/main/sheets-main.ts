@@ -214,6 +214,7 @@ import {
 } from '../shared/desktop-api'
 import { IPC_CHANNELS } from '../shared/ipc-channels'
 import { atomicWriteFile } from './atomic-write'
+import { versionCommit } from '@genoffice/doc-versioning'
 import { closeGuardDecision, ShutdownLatch } from './close-guard'
 import { SaveEditsTransferStore } from './save-edits-transfer'
 import { exportPdf, printWorkbook } from './pdf-export'
@@ -5309,6 +5310,18 @@ async function writeWorkbookTo(
     if (session.password) {
       const encryptedBytes = encryptOoxml(await readFile(plainTargetPath), session.password)
       await atomicWriteFile(targetPath, encryptedBytes)
+    } else {
+      // git-backed version history: snapshot the bytes that just landed and
+      // commit them. The read is awaited BEFORE returning: the previous
+      // fire-and-forget `void readFile(targetPath)` could race an external
+      // modification (or the next save) and commit whatever the file held
+      // later, making the stored version differ from what the user saved.
+      try {
+        const savedBytes = await readFile(targetPath)
+        versionCommit(app.getPath('userData'), targetPath, savedBytes, 'manual')
+      } catch {
+        /* versioning is best-effort: the save itself already succeeded */
+      }
     }
   } finally {
     if (encryptedSaveTempDir) {

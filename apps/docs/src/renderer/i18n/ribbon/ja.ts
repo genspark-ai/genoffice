@@ -1123,6 +1123,8 @@ export const ja = {
   ribbonGridlinesTip: 'ページのグリッド線の表示/非表示(配置の目安用で、印刷されません)',
   ribbonNavPane: 'ナビゲーション ウィンドウ',
   ribbonNavPaneTip: 'ナビゲーション ウィンドウ(見出しのアウトライン)の表示/非表示',
+  ribbonVersions: 'バージョン履歴',
+  ribbonVersionsTip: 'ドキュメントのバージョン履歴を表示/非表示（git対応）',
   ribbonNewTab: '新しいタブ',
   ribbonNewTabTip: '新しいタブ:現在のドキュメントを新しいタブで開く',
   ribbonSplit: '分割',

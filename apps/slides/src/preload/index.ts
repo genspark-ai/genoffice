@@ -141,6 +141,7 @@ import type {
 } from '../shared/ipc'
 
 const api: SlidesApi = {
+  versionsToggle: () => ipcRenderer.invoke('shell:versions:toggle-active'),
   getLanguage: () => ipcRenderer.invoke('app:get-language'),
   onLanguageChanged: (handler) => {
     const listener = (
@@ -769,6 +770,26 @@ const aiNamingApi = {
   suggestFileName: (input: { content: string }) =>
     ipcRenderer.invoke('ai:suggest-file-name', input),
 }
+
+// shell versions panel buffer bridge (2026-12-24): main owns the live deck
+// model; forward the request there (stats = dirty only, full = live bytes)
+ipcRenderer.on('shell:versions:buffer-request', (_event, reqId: unknown, purpose: unknown) => {
+  if (typeof reqId !== 'string') return
+  void ipcRenderer.invoke('slides:versions-buffer', purpose === 'stats' ? 'stats' : 'full').then(
+    (res) => {
+      const r = res as { bytes?: unknown; text?: unknown; dirty?: unknown; error?: unknown } | null
+      ipcRenderer.send(
+        'shell:versions:buffer-reply',
+        reqId,
+        r?.bytes instanceof Uint8Array ? r.bytes : null,
+        typeof r?.text === 'string' ? r.text : null,
+        r?.dirty === true,
+        typeof r?.error === 'string' ? r.error : undefined,
+      )
+    },
+    () => ipcRenderer.send('shell:versions:buffer-reply', reqId, null, null, false),
+  )
+})
 
 contextBridge.exposeInMainWorld('slidesApi', api)
 contextBridge.exposeInMainWorld('aiNamingApi', aiNamingApi)

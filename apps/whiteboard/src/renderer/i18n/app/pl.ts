@@ -67,6 +67,7 @@ export const pl = {
   addImage: 'Dodaj obraz',
   historyTools: 'Historia i przyciąganie',
   undo: 'Cofnij',
+  versionsHistory: 'Historia wersji',
   redo: 'Ponów',
   snapToGrid: 'Przyciągaj do siatki',
   hintSelect: 'Zaznacz i przesuń · Kliknij dwukrotnie, aby edytować · Spacja przesuwa widok',

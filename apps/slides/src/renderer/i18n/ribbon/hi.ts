@@ -57,6 +57,7 @@ export const hi = {
   ribbonFileExportVideo: 'वीडियो के रूप में निर्यात (MP4)…',
   ribbonUnsavedSuffix: ' — सहेजा नहीं गया',
   ribbonSaveTip: 'सहेजें (⌘S)',
+  versionsHistory: 'संस्करण इतिहास',
   ribbonAutoSave: 'स्वतः सहेजें',
   ribbonAutoSaveTip: 'चालू होने पर हर 30 सेकंड में फ़ाइल में सहेजता है',
   ribbonUndo: 'पूर्ववत करें',

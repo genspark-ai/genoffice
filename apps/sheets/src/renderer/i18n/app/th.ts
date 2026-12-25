@@ -704,6 +704,7 @@ export const th = {
   aiNameFile: 'ตั้งชื่อด้วย AI…',
   appUndo: 'เลิกทำ',
   appRedo: 'ทำซ้ำ',
+  versionsHistory: 'ประวัติเวอร์ชัน',
   appUnsavedEditOne: '● การแก้ไข {count} รายการยังไม่บันทึก',
   appUnsavedEditMany: '● การแก้ไข {count} รายการยังไม่บันทึก',
   appSavedState: 'บันทึกแล้ว',

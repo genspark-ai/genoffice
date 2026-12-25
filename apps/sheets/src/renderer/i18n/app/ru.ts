@@ -758,6 +758,7 @@ export const ru = {
   aiNameFile: 'Назвать с помощью ИИ…',
   appUndo: 'Отменить',
   appRedo: 'Вернуть',
+  versionsHistory: 'История версий',
   appUnsavedEditOne: '● Несохранённых изменений: {count}',
   appUnsavedEditMany: '● Несохранённых изменений: {count}',
   appSavedState: 'Сохранено',

@@ -1125,6 +1125,38 @@ export function ExcelShell({
           >
             <RedoIcon />
           </button>
+          <button
+            type="button"
+            className="qa-btn qa-versions"
+            data-tip={t('versionsHistory')}
+            aria-label={t('versionsHistory')}
+            onClick={() => void window.desktopApi.versionsToggle()}
+          >
+            {/* clock with a rewind arrow: version history (same glyph as the
+                shell tab-strip entry and the markdown ribbon, 2026-12-24) */}
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <path
+                d="M12 7.5v4.5l3.2 1.9"
+                stroke="currentColor"
+                strokeWidth="1.5"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+              <path
+                d="M20.5 12a8.5 8.5 0 1 1-2.6-6.1"
+                stroke="currentColor"
+                strokeWidth="1.5"
+                strokeLinecap="round"
+              />
+              <path
+                d="M18.4 2.6v3.6h-3.6"
+                stroke="currentColor"
+                strokeWidth="1.5"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </svg>
+          </button>
           <span className="qa-sep" aria-hidden="true" />
           {visibleTabs.map((tab) => (
             <button

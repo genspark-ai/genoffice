@@ -749,6 +749,7 @@ export const ko = {
   aiNameFile: 'AI로 이름 지정…',
   appUndo: '실행 취소',
   appRedo: '다시 실행',
+  versionsHistory: '버전 기록',
   appUnsavedEditOne: '● 저장되지 않은 편집 {count}개',
   appUnsavedEditMany: '● 저장되지 않은 편집 {count}개',
   appSavedState: '저장됨',

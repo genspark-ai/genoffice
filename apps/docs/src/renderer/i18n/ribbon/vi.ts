@@ -1108,6 +1108,8 @@ export const vi = {
   ribbonGridlinesTip: 'Hiện/ẩn đường lưới trang (chỉ dùng để căn chỉnh, không in)',
   ribbonNavPane: 'Ngăn điều hướng',
   ribbonNavPaneTip: 'Hiện/ẩn ngăn điều hướng (dàn ý tiêu đề)',
+  ribbonVersions: 'Lịch sử phiên bản',
+  ribbonVersionsTip: 'Hiển thị/ẩn lịch sử phiên bản tài liệu (git)',
   ribbonNewTab: 'Tab mới',
   ribbonNewTabTip: 'Tab mới: mở tài liệu hiện tại trong một tab mới',
   ribbonSplit: 'Tách',

@@ -67,6 +67,7 @@ export const cs = {
   addImage: 'Přidat obrázek',
   historyTools: 'Historie a přichytávání',
   undo: 'Zpět',
+  versionsHistory: 'Historie verzí',
   redo: 'Znovu',
   snapToGrid: 'Přichytit k mřížce',
   hintSelect: 'Vyberte a přesuňte · Dvojklikem upravte · Mezerníkem posouvejte',

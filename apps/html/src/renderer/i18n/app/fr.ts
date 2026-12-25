@@ -47,6 +47,7 @@ export const fr = {
   zoomOut: 'Réduire',
   undo: 'Annuler',
   redo: 'Rétablir',
+  versionsHistory: 'Historique des versions',
   cursorPos: 'Lig. {line}, col. {col}',
   charCount: '{n} car.',
   previewNeedsSave:

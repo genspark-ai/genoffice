@@ -199,6 +199,26 @@ export default function App() {
   const [graphOpen, setGraphOpen] = useState(false)
   const [sourceViewOpen, setSourceViewOpen] = useState(false)
   const [sourceText, setSourceText] = useState('')
+
+  // buffer bridge: the shell versions panel asks for the live editor text so
+  // its dirty flag and commit reflect unsaved edits (2026-12-24 unified panel).
+  // The live text comes from liveTextRef (assigned once the editor helpers
+  // below exist): sourceTextRef only carries source-mode files, so the old
+  // bridge reported an EMPTY buffer for every normal markdown document.
+  const liveTextRef = useRef<() => string>(() => '')
+  useEffect(() => {
+    return window.markdownApi.onVersionsBufferRequest((reqId, purpose) => {
+      const text = liveTextRef.current()
+      window.markdownApi.versionsBufferReply(
+        reqId,
+        // the 1s stats poll only needs the text; bytes are encoded for
+        // commit/diff (keeps huge markdown files cheap to poll)
+        purpose === 'stats' ? null : new TextEncoder().encode(text),
+        text,
+        dirtyRef.current,
+      )
+    })
+  }, [])
   const sourceViewOpenRef = useRef(false)
   const pendingSourceRef = useRef<string | null>(null)
   const sourceApplyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -292,6 +312,11 @@ export default function App() {
     const map = sourceMapRef.current
     return map ? spliceMarkdown(current, current.state.doc, map) : current.getMarkdown()
   }, [])
+  liveTextRef.current = () => {
+    if (isSourceMode(textModeRef.current)) return sourceTextRef.current ?? ''
+    const current = editorRef.current
+    return current ? bodyMarkdown(current) : (sourceTextRef.current ?? '')
+  }
   const filePathRef = useRef<string | null>(null)
   /** text last read from or written to disk; a watcher tick that reads the same text is a touch, not an edit */
   const diskTextRef = useRef<string | null>(null)
@@ -1491,6 +1516,9 @@ export default function App() {
         onToggleTags={() => setTagsOpen((v) => !v)}
         onOpenGraph={() => setGraphOpen(true)}
         onCopyBlockLink={() => editor?.commands.copyBlockLink()}
+        onVersionsToggle={() => {
+          if (filePath) void window.markdownApi.versionsToggle(filePath)
+        }}
         spellcheck={spellcheck}
         onToggleSpellcheck={() => setSpellcheck((v) => !v)}
         sourceMode={sourceMode}

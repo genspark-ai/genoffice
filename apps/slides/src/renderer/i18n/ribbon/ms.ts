@@ -58,6 +58,7 @@ export const ms = {
   ribbonFileExportVideo: 'Eksport sebagai video (MP4)…',
   ribbonUnsavedSuffix: ' — Belum disimpan',
   ribbonSaveTip: 'Simpan (⌘S)',
+  versionsHistory: 'Sejarah Versi',
   ribbonAutoSave: 'AutoSimpan',
   ribbonAutoSaveTip: 'Apabila diaktifkan, menyimpan ke fail setiap 30 saat',
   ribbonUndo: 'Buat asal',

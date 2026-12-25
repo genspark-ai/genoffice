@@ -46,6 +46,12 @@ export const BOARD_GLYPHS = {
       </>
     ),
   },
+  // clock with a rewind arrow: version history (same glyph family as the
+  // shell tab-strip entry and the other ribbons, 2026-12-24)
+  versions: {
+    box: 16,
+    body: () => <path d="M8 5v3l2.1 1.3M14 8a6 6 0 1 1-1.1-3.4M12.3 1.7v2.4h-2.4" />,
+  },
   // add a lane: the pool with a green plus over its lower-right corner
   laneAdd: {
     box: 16,

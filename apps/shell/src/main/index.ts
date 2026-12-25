@@ -13,7 +13,7 @@ import {
 } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { basename, dirname, extname, join, resolve } from 'node:path'
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm, readFile, rename, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import {
   BrowserWindow,
@@ -224,8 +224,32 @@ import {
   defaultSaveDir,
   uniquePathIn,
   authorizeMcpDocWrite,
+  docsQueryDirty,
 } from '../../../docs/src/main/docs-main'
 import { blankXlsxBuffer } from '@genoffice/xlsx-gateway/gateway/csv-import-xlsx'
+import {
+  renameVersionBranch,
+  listVersions,
+  readVersion,
+  status as versionStatus,
+  commitVersion,
+  onVersionsCommitted,
+  isExternalMirrorEnabled,
+  setExternalMirrorEnabled,
+  ensureRepo,
+  versionExistsInHistory,
+  deleteVersion,
+  exportHistory,
+  findExternalGitRepo,
+  listExternalRemotes,
+  listMirrorBranches,
+  syncMirrorBranches,
+  getRemoteUrlFor,
+  queueVersionCommitMessage,
+  clearQueuedVersionCommitMessage,
+  documentsHaveSameContent,
+} from '@genoffice/doc-versioning'
+import { diffTexts, extractText, formatFromPath } from '@genoffice/doc-diff'
 import { blankPdfBuffer } from '../../../pdf/src/main/blank-pdf'
 import {
   applyMcpSettings,
@@ -383,6 +407,12 @@ import {
 } from '@genoffice/ui/measurement'
 import type { TabKind } from '../shared/tabs-api'
 import { TABS_CHANNELS } from '../shared/tabs-api'
+import {
+  VERSIONS_CHANNELS,
+  type VersionsDrawerState,
+  type VersionsBufferInfo,
+  type VersionsCommitResult,
+} from '../shared/versions-api'
 import { showErrorDialog } from './error-dialog'
 import { startRendererWatchdog } from './renderer-watchdog'
 import { handleRendererGone, isUnexpectedGone } from './renderer-gone'
@@ -974,6 +1004,7 @@ async function fetchGithubStars(): Promise<number | null> {
 const tMain = createI18n({
   zh: {
     menuTabSave: '保存',
+    menuTabVersions: '历史版本',
     menuTabSaveAs: '另存为…',
     menuTabPrint: '打印…',
     menuTabRename: '重命名',
@@ -1108,6 +1139,7 @@ const tMain = createI18n({
   },
   en: {
     menuTabSave: 'Save',
+    menuTabVersions: 'Version History',
     menuTabSaveAs: 'Save As…',
     menuTabPrint: 'Print…',
     menuTabRename: 'Rename',
@@ -1252,6 +1284,7 @@ const tMain = createI18n({
   },
   vi: {
     menuTabSave: 'Lưu',
+    menuTabVersions: 'Lịch sử phiên bản',
     menuTabSaveAs: 'Lưu thành…',
     menuTabPrint: 'In…',
     menuTabRename: 'Đổi tên',
@@ -1396,6 +1429,7 @@ const tMain = createI18n({
   },
   tr: {
     menuTabSave: 'Kaydet',
+    menuTabVersions: 'Sürüm Geçmişi',
     menuTabSaveAs: 'Farklı Kaydet…',
     menuTabPrint: 'Yazdır…',
     menuTabRename: 'Yeniden Adlandır',
@@ -1539,6 +1573,7 @@ const tMain = createI18n({
   },
   hu: {
     menuTabSave: 'Mentés',
+    menuTabVersions: 'Verzióelőzmények',
     menuTabSaveAs: 'Mentés másként…',
     menuTabPrint: 'Nyomtatás…',
     menuTabRename: 'Átnevezés',
@@ -1683,6 +1718,7 @@ const tMain = createI18n({
   },
   ja: {
     menuTabSave: '保存',
+    menuTabVersions: 'バージョン履歴',
     menuTabSaveAs: '名前を付けて保存…',
     menuTabPrint: '印刷…',
     menuTabRename: '名前を変更',
@@ -1827,6 +1863,7 @@ const tMain = createI18n({
   },
   ko: {
     menuTabSave: '저장',
+    menuTabVersions: '버전 기록',
     menuTabSaveAs: '다른 이름으로 저장…',
     menuTabPrint: '인쇄…',
     menuTabRename: '이름 바꾸기',
@@ -1970,6 +2007,7 @@ const tMain = createI18n({
   },
   fr: {
     menuTabSave: 'Enregistrer',
+    menuTabVersions: 'Historique des versions',
     menuTabSaveAs: 'Enregistrer sous…',
     menuTabPrint: 'Imprimer…',
     menuTabRename: 'Renommer',
@@ -2115,6 +2153,7 @@ const tMain = createI18n({
   },
   de: {
     menuTabSave: 'Speichern',
+    menuTabVersions: 'Versionenverlauf',
     menuTabSaveAs: 'Speichern unter…',
     menuTabPrint: 'Drucken…',
     menuTabRename: 'Umbenennen',
@@ -2261,6 +2300,7 @@ const tMain = createI18n({
   },
   es: {
     menuTabSave: 'Guardar',
+    menuTabVersions: 'Historial de versiones',
     menuTabSaveAs: 'Guardar como…',
     menuTabPrint: 'Imprimir…',
     menuTabRename: 'Cambiar nombre',
@@ -2406,6 +2446,7 @@ const tMain = createI18n({
   },
   th: {
     menuTabSave: 'บันทึก',
+    menuTabVersions: 'ประวัติเวอร์ชัน',
     menuTabSaveAs: 'บันทึกเป็น…',
     menuTabPrint: 'พิมพ์…',
     menuTabRename: 'เปลี่ยนชื่อ',
@@ -2547,6 +2588,7 @@ const tMain = createI18n({
   },
   id: {
     menuTabSave: 'Simpan',
+    menuTabVersions: 'Riwayat Versi',
     menuTabSaveAs: 'Simpan sebagai…',
     menuTabPrint: 'Cetak…',
     menuTabRename: 'Ganti nama',
@@ -2692,6 +2734,7 @@ const tMain = createI18n({
   },
   ru: {
     menuTabSave: 'Сохранить',
+    menuTabVersions: 'История версий',
     menuTabSaveAs: 'Сохранить как…',
     menuTabPrint: 'Печать…',
     menuTabRename: 'Переименовать',
@@ -2837,6 +2880,7 @@ const tMain = createI18n({
   },
   ar: {
     menuTabSave: 'حفظ',
+    menuTabVersions: 'سجل الإصدارات',
     menuTabSaveAs: 'حفظ باسم…',
     menuTabPrint: 'طباعة…',
     menuTabRename: 'تغيير الاسم',
@@ -2978,6 +3022,7 @@ const tMain = createI18n({
   },
   pt: {
     menuTabSave: 'Salvar',
+    menuTabVersions: 'Histórico de versões',
     menuTabSaveAs: 'Salvar como…',
     menuTabPrint: 'Imprimir…',
     menuTabRename: 'Renomear',
@@ -3123,6 +3168,7 @@ const tMain = createI18n({
   },
   it: {
     menuTabSave: 'Salva',
+    menuTabVersions: 'Cronologia versioni',
     menuTabSaveAs: 'Salva con nome…',
     menuTabPrint: 'Stampa…',
     menuTabRename: 'Rinomina',
@@ -3268,6 +3314,7 @@ const tMain = createI18n({
   },
   pl: {
     menuTabSave: 'Zapisz',
+    menuTabVersions: 'Historia wersji',
     menuTabSaveAs: 'Zapisz jako…',
     menuTabPrint: 'Drukuj…',
     menuTabRename: 'Zmień nazwę',
@@ -3413,6 +3460,7 @@ const tMain = createI18n({
   },
   cs: {
     menuTabSave: 'Uložit',
+    menuTabVersions: 'Historie verzí',
     menuTabSaveAs: 'Uložit jako…',
     menuTabPrint: 'Tisk…',
     menuTabRename: 'Přejmenovat',
@@ -3556,6 +3604,7 @@ const tMain = createI18n({
   },
   nl: {
     menuTabSave: 'Opslaan',
+    menuTabVersions: 'Versiegeschiedenis',
     menuTabSaveAs: 'Opslaan als…',
     menuTabPrint: 'Afdrukken…',
     menuTabRename: 'Naam wijzigen',
@@ -3701,6 +3750,7 @@ const tMain = createI18n({
   },
   ms: {
     menuTabSave: 'Simpan',
+    menuTabVersions: 'Sejarah Versi',
     menuTabSaveAs: 'Simpan sebagai…',
     menuTabPrint: 'Cetak…',
     menuTabRename: 'Namakan semula',
@@ -3845,6 +3895,7 @@ const tMain = createI18n({
   },
   he: {
     menuTabSave: 'שמירה',
+    menuTabVersions: 'היסטוריית גרסאות',
     menuTabSaveAs: 'שמירה בשם…',
     menuTabPrint: 'הדפסה…',
     menuTabRename: 'שינוי שם',
@@ -3986,6 +4037,7 @@ const tMain = createI18n({
   },
   hi: {
     menuTabSave: 'सहेजें',
+    menuTabVersions: 'संस्करण इतिहास',
     menuTabSaveAs: 'इस रूप में सहेजें…',
     menuTabPrint: 'प्रिंट करें…',
     menuTabRename: 'नाम बदलें',
@@ -4131,6 +4183,7 @@ const tMain = createI18n({
   },
   'zh-TW': {
     menuTabSave: '儲存',
+    menuTabVersions: '版本記錄',
     menuTabSaveAs: '另存新檔…',
     menuTabPrint: '列印…',
     menuTabRename: '重新命名',
@@ -4407,6 +4460,21 @@ function afterFileMoved(oldPath: string, newPath: string): void {
   replaceRecentFile(oldPath, newPath)
   projectFileRenamed(oldPath, newPath)
   if (/\.pptx$/i.test(newPath)) void replaceSlidesRecentFile(oldPath, newPath)
+  // git-backed version history follows the file across a rename/move; the
+  // branch rename is async, so repaint the drawer again once it lands (the
+  // synchronous path-change broadcast may race the ref move)
+  void renameVersionBranch({
+    userDataDir: app.getPath('userData'),
+    oldPath,
+    newPath,
+  })
+    .then(() => {
+      if (tabManager?.isVersionsDrawerOpen()) {
+        versionsDrawerRev += 1
+        broadcastVersionsState()
+      }
+    })
+    .catch(() => undefined)
   const affected = tabManager?.renameTabFile(oldPath, newPath) ?? []
   const detachedAffected = detachedRenameFile(oldPath, newPath)
   if (detachedAffected) affected.push(detachedAffected)
@@ -4807,6 +4875,10 @@ function createShellWindow(): void {
     () => {
       win.webContents.send(TABS_CHANNELS.changed, manager.list())
       publishOpenDocumentsIfOwner([...manager.openFilePaths(), ...detachedFilePaths()])
+      // The drawer versions the ACTIVE tab: a tab switch drops any menu-time
+      // path pin and repaints the drawer for the new active document
+      versionsDrawerOverridePath = null
+      if (manager.isVersionsDrawerOpen()) broadcastVersionsState()
     },
     applyMenuFor,
     // no extension: these tabs have no file on disk yet; the title becomes the
@@ -4829,6 +4901,20 @@ function createShellWindow(): void {
     () => currentUiScale,
   )
   tabManager = manager
+  // the versions drawer repaints the chrome whenever its open state flips
+  // (setVersionsDrawer re-fits the editor view's bounds on the same call)
+  manager.onVersionsDrawerChanged = () => broadcastVersionsState()
+  // Save As / first save / rename: the drawer follows the tab to its new path
+  // (a pinned override that pointed at the old path follows too)
+  manager.onFilePathChanged = (oldPath, newPath) => {
+    if (oldPath && versionsDrawerOverridePath === oldPath) {
+      versionsDrawerOverridePath = newPath
+    }
+    if (manager.isVersionsDrawerOpen()) {
+      versionsDrawerRev += 1
+      broadcastVersionsState()
+    }
+  }
   manager.setClosedListener((closed) => recentlyClosed.push(closed))
   const stopSleepSweeper = manager.startSleepSweeper(tabSleepEnabled)
   win.once('closed', stopSleepSweeper)
@@ -6755,6 +6841,35 @@ function duplicateFile(path: string): Promise<string | undefined> {
 }
 
 /** The shell's side of every entry of the tab menu (see tab-menu.ts for what is offered). */
+/**
+ * The versions drawer (right gutter beside the document, 2026-12-24
+ * redesign): read-only list + diff for the ACTIVE tab's document in the shell
+ * chrome. The open/closed flag lives in TabManager (it re-fits the editor
+ * view's bounds); the path follows the active tab unless the tab menu pinned
+ * an explicit one for this open session.
+ */
+let versionsDrawerOverridePath: string | null = null
+let versionsDrawerRev = 0
+function versionsDrawerState(): VersionsDrawerState {
+  const tabs = tabManager?.list() ?? []
+  // an override whose tab was closed must not keep the drawer pinned to a
+  // path outside the tab allow-list (the panel would spin/forbid forever)
+  const override =
+    versionsDrawerOverridePath !== null &&
+    tabs.some((t) => t.filePath === versionsDrawerOverridePath)
+      ? versionsDrawerOverridePath
+      : null
+  return {
+    open: !!tabManager?.isVersionsDrawerOpen(),
+    path: override ?? tabs.find((t) => t.active)?.filePath ?? null,
+    rev: versionsDrawerRev,
+  }
+}
+function broadcastVersionsState(): void {
+  if (!shellWindow || shellWindow.isDestroyed()) return
+  shellWindow.webContents.send(VERSIONS_CHANNELS.stateChanged, versionsDrawerState())
+}
+
 function tabMenuActions(): TabMenuActions {
   const documentAction = (id: string, action: TabDocumentAction) => {
     if (!tabManager) return
@@ -6786,6 +6901,15 @@ function tabMenuActions(): TabMenuActions {
     save: (id) => documentAction(id, 'save'),
     saveAs: (id) => documentAction(id, 'saveAs'),
     print: (id) => documentAction(id, 'print'),
+    // shell versions drawer (2026-12-24 redesign): pin the clicked tab's file
+    // and open the right drawer; a tab switch drops the pin afterwards
+    versions: (id) => {
+      const tab = tabManager?.list().find((t) => t.id === id)
+      if (!tab?.filePath) return
+      versionsDrawerOverridePath = tab.filePath
+      tabManager?.setVersionsDrawer(true)
+      broadcastVersionsState()
+    },
     openInNewWindow: (id) => detachTabToWindow(id),
     pin: (id, pinned) => tabManager?.setPinned(id, pinned),
     // two windows side by side, each on its own half of the screen the tab is on
@@ -6919,6 +7043,928 @@ function registerTabsIpc(): void {
         ? { x: Math.round(x), y: Math.round(y) }
         : {}),
     })
+  })
+  // ── version history for ANY tab (shell panel phase 1, 2026-12-24) ──────
+  // Read-only list + diff of the git-backed store for the active tab's
+  // document, whatever editor app owns it — the entry point the six
+  // non-docs apps were missing. The tab model is the path allow-list: a
+  // compromised renderer cannot enumerate stores outside open tabs.
+  const isTabPath = (path: string): boolean =>
+    !!tabManager && tabManager.list().some((t) => t.filePath === path)
+  const isChromeSender = (wcId: number): boolean =>
+    !!shellWindow && wcId === shellWindow.webContents.id
+  ipcMain.handle(VERSIONS_CHANNELS.state, () => versionsDrawerState())
+  ipcMain.handle(VERSIONS_CHANNELS.toggle, (event) => {
+    if (!isChromeSender(event.sender.id)) return versionsDrawerState()
+    const next = !tabManager?.isVersionsDrawerOpen()
+    // nothing to version without a document path: stay closed
+    if (next && !versionsDrawerState().path) return versionsDrawerState()
+    versionsDrawerOverridePath = null
+    tabManager?.setVersionsDrawer(next)
+    return versionsDrawerState()
+  })
+  // app ribbon entry (sheets/slides/pdf/markdown/html/whiteboard): the app's
+  // preload invokes this with its document path; the tab allow-list is the
+  // authorization. Opens the drawer for that document, or refreshes it when
+  // already open (rev bump makes the chrome repaint the list).
+  ipcMain.handle(VERSIONS_CHANNELS.toggleFor, (event, path: unknown) => {
+    if (typeof path !== 'string' || !isTabPath(path)) return versionsDrawerState()
+    versionsDrawerOverridePath = path
+    versionsDrawerRev += 1
+    tabManager?.setVersionsDrawer(true)
+    broadcastVersionsState()
+    return versionsDrawerState()
+  })
+  // app ribbon entry without path plumbing (sheets/slides/pdf/html/whiteboard):
+  // the sender must be the ACTIVE tab's own editor view (or the shell chrome),
+  // so an app can only ask for the document it is showing itself
+  ipcMain.handle(VERSIONS_CHANNELS.toggleActive, (event) => {
+    const active = tabManager?.list().find((t) => t.active)
+    if (!active?.filePath) return versionsDrawerState()
+    const viewWcId = tabManager?.activeViewWcId() ?? null
+    if (!isChromeSender(event.sender.id) && event.sender.id !== viewWcId) {
+      return versionsDrawerState()
+    }
+    versionsDrawerOverridePath = active.filePath
+    versionsDrawerRev += 1
+    tabManager?.setVersionsDrawer(true)
+    broadcastVersionsState()
+    return versionsDrawerState()
+  })
+  ipcMain.handle(VERSIONS_CHANNELS.close, (event) => {
+    if (!isChromeSender(event.sender.id)) return versionsDrawerState()
+    versionsDrawerOverridePath = null
+    tabManager?.setVersionsDrawer(false)
+    return versionsDrawerState()
+  })
+  // the diff modal lives in shell DOM, which native editor views paint over:
+  // hide the active view while a modal is open, restore it on close
+  ipcMain.on(VERSIONS_CHANNELS.modal, (event, open: unknown) => {
+    if (!isChromeSender(event.sender.id)) return
+    tabManager?.setVersionsModalOpen(open === true)
+  })
+  ipcMain.handle(VERSIONS_CHANNELS.list, (event, path: unknown) => {
+    if (!isChromeSender(event.sender.id)) return []
+    if (typeof path !== 'string' || !isTabPath(path)) return []
+    return listVersions({ userDataDir: app.getPath('userData'), docPath: path })
+  })
+  ipcMain.handle(
+    VERSIONS_CHANNELS.diff,
+    async (event, path: unknown, oidA: unknown, oidB: unknown) => {
+      if (!isChromeSender(event.sender.id)) return null
+      if (typeof path !== 'string' || !isTabPath(path)) return null
+      if (typeof oidA !== 'string' || typeof oidB !== 'string') return null
+      const userDataDir = app.getPath('userData')
+      // only versions of THIS document can be diffed (the blob reader walks
+      // any commit's tree otherwise)
+      const [okA, okB] = await Promise.all([
+        versionExistsInHistory({ userDataDir, docPath: path, oid: oidA }),
+        versionExistsInHistory({ userDataDir, docPath: path, oid: oidB }),
+      ])
+      if (!okA || !okB) return null
+      const [bytesA, bytesB] = await Promise.all([
+        readVersion({ userDataDir, docPath: path, oid: oidA }),
+        readVersion({ userDataDir, docPath: path, oid: oidB }),
+      ])
+      if (!bytesA || !bytesB) return null
+      const format = formatFromPath(path)
+      const [textA, textB] = await Promise.all([
+        extractText(bytesA, format),
+        extractText(bytesB, format),
+      ])
+      if (textA === null || textB === null) return null
+      return {
+        ...diffTexts(textA, textB),
+        contentChanged: !documentsHaveSameContent(bytesA, bytesB),
+      }
+    },
+  )
+  // ── unified versions panel (2026-12-24): the drawer is the ONE panel for
+  // every file type — status, commit, restore, mirror — not just list+diff.
+  // Reactivity: commitVersion reports every real commit through
+  // onVersionsCommitted (all app mains run inside this process), and the
+  // chrome repaints on a path match; the drawer's 3s status poll is the
+  // fallback for a missed broadcast.
+
+  /** disk-text cache for the status poll, (mtimeMs, size) keyed like the docs
+   *  pane's BH-J cache: an unchanged file between ticks skips read+extract */
+  const diskTextCache = new Map<
+    string,
+    { mtimeNs: bigint; size: bigint; text: string | null }
+  >()
+  const DISK_TEXT_CACHE_MAX = 32
+  /** HEAD text per (path, headOid): the poll compared against it every tick
+   *  and re-inflated + re-extracted the blob each time (docx/xlsx/pptx are
+   *  expensive). LRU-bounded like the docs pane's head cache. */
+  const headTextCache = new Map<string, string | null>()
+  const HEAD_TEXT_CACHE_MAX = 24
+  const headTextFor = async (
+    userDataDir: string,
+    path: string,
+    oid: string,
+    format: ReturnType<typeof formatFromPath>,
+  ): Promise<string | null> => {
+    const key = `${path}\u0000${oid}`
+    if (headTextCache.has(key)) {
+      const hit = headTextCache.get(key)!
+      // refresh LRU position
+      headTextCache.delete(key)
+      headTextCache.set(key, hit)
+      return hit
+    }
+    const bytes = await readVersion({ userDataDir, docPath: path, oid })
+    const text = bytes ? await extractText(bytes, format) : null
+    headTextCache.set(key, text)
+    while (headTextCache.size > HEAD_TEXT_CACHE_MAX) {
+      const oldest = headTextCache.keys().next().value
+      if (oldest === undefined) break
+      headTextCache.delete(oldest)
+    }
+    return text
+  }
+  /** last disk-vs-HEAD stat result per path: the status poll is once a
+   *  second, extraction + LCS must not rerun while (head, mtime, size) is
+   *  unchanged */
+  const statusStatsCache = new Map<
+    string,
+    { headOid: string; mtimeNs: bigint; size: bigint; added?: number; removed?: number }
+  >()
+  /** last live-buffer stat computation per path: cheap string identity skips
+   *  the LCS when the text did not change between ticks */
+  const bufferStatsCache = new Map<
+    string,
+    { headOid: string; liveText: string; added: number; removed: number }
+  >()
+
+  /** the editor view owning a path, for the live-buffer bridge */
+  const viewWcIdForPath = (path: string): number | null => {
+    const tab = tabManager?.findTabByPath(path)
+    return tab && !tab.webContents.isDestroyed() ? tab.webContents.id : null
+  }
+
+  const bufferReplyWaiters = new Map<
+    string,
+    { wcId: number; resolve: (info: VersionsBufferInfo) => void }
+  >()
+  ipcMain.on(VERSIONS_CHANNELS.bufferReply, (event, reqId: unknown, ...args: unknown[]) => {
+    // only the view the request went to (its main frame) may answer it
+    if (typeof reqId !== 'string') return
+    if (event.senderFrame !== event.sender.mainFrame) return
+    const entry = bufferReplyWaiters.get(reqId)
+    if (!entry || entry.wcId !== event.sender.id) return
+    bufferReplyWaiters.delete(reqId)
+    // Every app preload sends the payload as positional arguments
+    // `(reqId, bytes, text, dirty, error?)`; accept a single payload object
+    // too so a future preload cannot silently reintroduce the 2026-12-24 bug
+    // where the bridge reply was misread and always reported clean/empty.
+    const first = args[0]
+    const positional =
+      first === null ||
+      first === undefined ||
+      first instanceof Uint8Array ||
+      first instanceof ArrayBuffer ||
+      typeof first === 'string' ||
+      typeof first === 'boolean'
+    let bytesRaw: unknown
+    let textRaw: unknown
+    let dirtyRaw: unknown
+    let errorRaw: unknown
+    let statsRaw: unknown
+    if (positional) {
+      ;[bytesRaw, textRaw, dirtyRaw, errorRaw, statsRaw] = args
+    } else {
+      const p = first as {
+        bytes?: unknown
+        text?: unknown
+        dirty?: unknown
+        error?: unknown
+        stats?: unknown
+      }
+      bytesRaw = p.bytes
+      textRaw = p.text
+      dirtyRaw = p.dirty
+      errorRaw = p.error
+      statsRaw = p.stats
+    }
+    const bytes =
+      bytesRaw instanceof Uint8Array
+        ? bytesRaw
+        : bytesRaw instanceof ArrayBuffer
+          ? new Uint8Array(bytesRaw)
+          : null
+    let stats: VersionsBufferInfo['stats']
+    if (statsRaw && typeof statsRaw === 'object') {
+      const s = statsRaw as { added?: unknown; removed?: unknown; equal?: unknown }
+      stats = {
+        ...(typeof s.added === 'number' && Number.isFinite(s.added) ? { added: s.added } : {}),
+        ...(typeof s.removed === 'number' && Number.isFinite(s.removed)
+          ? { removed: s.removed }
+          : {}),
+        ...(typeof s.equal === 'boolean' ? { equal: s.equal } : {}),
+      }
+    }
+    entry.resolve({
+      bytes,
+      text: typeof textRaw === 'string' ? textRaw : null,
+      dirty: dirtyRaw === true,
+      ...(typeof errorRaw === 'string' ? { error: errorRaw } : {}),
+      ...(stats !== undefined ? { stats } : {}),
+    })
+  })
+
+  /** ask the owning editor for its live buffer. `purpose` lets the app keep
+   *  the 1s poll cheap (stats: dirty + text only) and serialize real bytes
+   *  only for a commit/diff (full). null when nobody answers in time. */
+  const requestLiveBuffer = (
+    path: string,
+    purpose: 'stats' | 'diff' | 'commit' = 'commit',
+  ): Promise<VersionsBufferInfo | null> => {
+    const wcId = viewWcIdForPath(path)
+    const wc = wcId !== null ? webContents.fromId(wcId) : null
+    if (!wc || wc.isDestroyed()) return Promise.resolve(null)
+    const reqId = randomUUID()
+    return new Promise((resolve) => {
+      // stats are a cheap poll (short timeout so a missing bridge cannot stall
+      // the 1s tick); commit/diff may run a real save/serialization and need
+      // enough time to finish (a 2s timeout truncated slow sheet saves and
+      // made commit read stale disk bytes)
+      const waitMs = purpose === 'stats' ? 2000 : 15_000
+      const timer = setTimeout(() => {
+        bufferReplyWaiters.delete(reqId)
+        resolve(null)
+      }, waitMs)
+      bufferReplyWaiters.set(reqId, {
+        wcId: wc.id,
+        resolve: (info) => {
+          clearTimeout(timer)
+          resolve(info)
+        },
+      })
+      wc.send(VERSIONS_CHANNELS.bufferRequest, reqId, purpose)
+    })
+  }
+
+  // docx commit runs in the docs view (the proven path: live buffer,
+  // materialize, dedup) — the shell asks and waits for its outcome
+  const docxCommitWaiters = new Map<
+    string,
+    { wcId: number; resolve: (res: { ok: boolean; error?: string }) => void }
+  >()
+  ipcMain.on(VERSIONS_CHANNELS.commitDocxReply, (event, reqId: unknown, res: unknown) => {
+    if (typeof reqId !== 'string') return
+    if (event.senderFrame !== event.sender.mainFrame) return
+    const waiter = docxCommitWaiters.get(reqId)
+    if (!waiter || waiter.wcId !== event.sender.id) return
+    docxCommitWaiters.delete(reqId)
+    const r = res as { ok?: unknown; error?: unknown } | null
+    waiter.resolve({
+      ok: r?.ok === true,
+      ...(r && typeof r.error === 'string' ? { error: r.error } : {}),
+    })
+  })
+  const requestDocxCommit = (
+    path: string,
+    message: string,
+  ): Promise<{ ok: boolean; error?: string } | null> => {
+    const wcId = viewWcIdForPath(path)
+    const wc = wcId !== null ? webContents.fromId(wcId) : null
+    if (!wc || wc.isDestroyed()) return Promise.resolve(null)
+    const reqId = randomUUID()
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => {
+        docxCommitWaiters.delete(reqId)
+        resolve(null)
+      }, 15_000)
+      docxCommitWaiters.set(reqId, {
+        wcId: wc.id,
+        resolve: (res) => {
+          clearTimeout(timer)
+          resolve(res)
+        },
+      })
+      wc.send(VERSIONS_CHANNELS.commitDocx, reqId, path, message)
+    })
+  }
+
+  // docx restore loads into the editor and acknowledges: the panel must not
+  // report success while the docs view failed to load the version
+  const restoreDocxWaiters = new Map<
+    string,
+    { wcId: number; resolve: (res: { ok: boolean; error?: string }) => void }
+  >()
+  ipcMain.on(VERSIONS_CHANNELS.restoreDocxReply, (event, reqId: unknown, res: unknown) => {
+    if (typeof reqId !== 'string') return
+    if (event.senderFrame !== event.sender.mainFrame) return
+    const waiter = restoreDocxWaiters.get(reqId)
+    if (!waiter || waiter.wcId !== event.sender.id) return
+    restoreDocxWaiters.delete(reqId)
+    const r = res as { ok?: unknown; error?: unknown } | null
+    waiter.resolve({
+      ok: r?.ok === true,
+      ...(r && typeof r.error === 'string' ? { error: r.error } : {}),
+    })
+  })
+  const requestDocxRestore = (
+    path: string,
+    oid: string,
+  ): Promise<{ ok: boolean; error?: string }> => {
+    const wcId = viewWcIdForPath(path)
+    const wc = wcId !== null ? webContents.fromId(wcId) : null
+    if (!wc || wc.isDestroyed()) return Promise.resolve({ ok: false, error: 'document view unavailable' })
+    const reqId = randomUUID()
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => {
+        restoreDocxWaiters.delete(reqId)
+        resolve({ ok: false, error: 'restore timed out' })
+      }, 30_000)
+      restoreDocxWaiters.set(reqId, {
+        wcId: wc.id,
+        resolve: (res) => {
+          clearTimeout(timer)
+          resolve(res)
+        },
+      })
+      wc.send(VERSIONS_CHANNELS.restoreDocx, reqId, path, oid)
+    })
+  }
+
+  ipcMain.handle(VERSIONS_CHANNELS.status, async (event, path: unknown) => {
+    if (!isChromeSender(event.sender.id)) return { ok: false, error: 'forbidden' }
+    if (typeof path !== 'string' || !isTabPath(path)) return { ok: false, error: 'forbidden' }
+    const userDataDir = app.getPath('userData')
+    try {
+      if (!existsSync(path)) return { ok: false, error: 'file not found' }
+      const result = await versionStatus({ userDataDir, docPath: path })
+      // no head yet: there is nothing to differ against — a fresh document
+      // must read clean, not "disk differs from last commit"
+      if (!result.headOid) return { ok: true, ...result, changed: false }
+      let added: number | undefined
+      let removed: number | undefined
+      if (result.changed && result.headOid) {
+        try {
+          const st = await stat(path, { bigint: true })
+          const cachedStats = statusStatsCache.get(path)
+          if (
+            cachedStats &&
+            cachedStats.headOid === result.headOid &&
+            cachedStats.mtimeNs === st.mtimeNs &&
+            cachedStats.size === st.size
+          ) {
+            added = cachedStats.added
+            removed = cachedStats.removed
+          } else {
+            const format = formatFromPath(path)
+            const cached = diskTextCache.get(path)
+            const fresh =
+              cached !== undefined && cached.mtimeNs === st.mtimeNs && cached.size === st.size
+            let diskText: string | null
+            if (fresh) {
+              diskText = cached.text
+            } else {
+              const diskBytes = await readFile(path)
+              diskText = await extractText(diskBytes, format)
+              diskTextCache.set(path, { mtimeNs: st.mtimeNs, size: st.size, text: diskText })
+              while (diskTextCache.size > DISK_TEXT_CACHE_MAX) {
+                const oldest = diskTextCache.keys().next().value
+                if (oldest === undefined) break
+                diskTextCache.delete(oldest)
+              }
+            }
+            const textA = await headTextFor(userDataDir, path, result.headOid, format)
+            if (diskText !== null && textA !== null) {
+              const diff = diffTexts(textA, diskText)
+              added = diff.addedCount
+              removed = diff.removedCount
+            }
+            statusStatsCache.set(path, {
+              headOid: result.headOid,
+              mtimeNs: st.mtimeNs,
+              size: st.size,
+              ...(added !== undefined ? { added } : {}),
+              ...(removed !== undefined ? { removed } : {}),
+            })
+          }
+        } catch {
+          /* stats are best-effort: the dirty flag alone still drives the UI */
+        }
+      }
+      return {
+        ok: true,
+        ...result,
+        ...(added !== undefined ? { added } : {}),
+        ...(removed !== undefined ? { removed } : {}),
+      }
+    } catch (err) {
+      return { ok: false, error: String(err) }
+    }
+  })
+
+  ipcMain.handle(VERSIONS_CHANNELS.commit, async (event, path: unknown, message: unknown) => {
+    if (!isChromeSender(event.sender.id)) return { ok: false, error: 'forbidden' }
+    if (typeof path !== 'string' || !isTabPath(path)) return { ok: false, error: 'forbidden' }
+    if (typeof message !== 'string' || message.length > 512) {
+      return { ok: false, error: 'invalid message' }
+    }
+    const userDataDir = app.getPath('userData')
+    const trimmedMessage = message.trim()
+    // safety net: a stuck repository operation (lock queue, slow git) must
+    // never leave the panel's Commit spinner spinning forever — after 20s
+    // the invoke answers with a timeout and the user can retry (user report:
+    // commits hanging for minutes)
+    const work = (async (): Promise<VersionsCommitResult> => {
+      // a fresh profile may not have the repository yet (this is the first
+      // commit of a never-saved-through-an-app document): ensure it so the
+      // manual commit path works identically for every file type
+      await ensureRepo({ userDataDir, docPath: path })
+      const format = formatFromPath(path)
+      if (format === 'docx') {
+        // docx commits through the docs view (live buffer, materialize, dedup
+        // — the proven path). A skipped buffer commit (buffer == HEAD) falls
+        // through to the disk bytes, which may carry an external edit; other
+        // errors are real and must not be masked by committing a stale file.
+        const docxRes = await requestDocxCommit(path, trimmedMessage)
+        if (docxRes?.ok) return docxRes
+        const skippedBuffer = docxRes?.error === 'nothing to commit in the buffer'
+        if (docxRes && !skippedBuffer && docxRes.error !== undefined) {
+          return { ok: false, error: docxRes.error }
+        }
+        // a live docs view that did not answer (timeout) must not be masked by
+        // committing stale disk bytes
+        if (docxRes === null && viewWcIdForPath(path) !== null) {
+          return { ok: false, error: 'document view did not respond' }
+        }
+        if (!existsSync(path)) return { ok: false, error: 'file not found' }
+        const bytes = new Uint8Array(await readFile(path))
+        const res = await commitVersion({
+          userDataDir,
+          docPath: path,
+          bytes,
+          // the panel's Commit button, not a save hook: blue "Commit" in the
+          // timeline instead of the green "Save" of a persisted version
+          source: 'commit',
+          ...(trimmedMessage ? { message: trimmedMessage } : {}),
+        })
+        return res.ok ? { ok: true } : { ok: false, error: res.error }
+      }
+      // A shell-initiated commit of an app whose live buffer can only be
+      // persisted by its own save pipeline (sheets/pdf): queue the message
+      // before asking the bridge to flush, so the save's fire-and-forget
+      // commitVersion picks up the user's message instead of a generic one.
+      if (trimmedMessage) queueVersionCommitMessage(path, trimmedMessage)
+      try {
+        const viewWc = viewWcIdForPath(path)
+        const live = await requestLiveBuffer(path, 'commit')
+        if (live?.error) return { ok: false, error: live.error }
+        // a live editor that timed out must not silently fall back to stale
+        // disk bytes (only a sleeping/closed tab legitimately has no view)
+        if (live === null && viewWc !== null) {
+          return { ok: false, error: 'editor did not respond' }
+        }
+        let bytes: Uint8Array
+        if (live?.bytes && live.dirty && live.bytes.byteLength > 0) {
+          // unsaved live buffer: commit exactly what the user sees
+          bytes = live.bytes
+        } else {
+          // clean buffer: the disk is the live state (and carries any external
+          // edit or the flush-save sheets/pdf just performed). A still-dirty app
+          // with no bytes means the flush failed — committing the stale disk
+          // would silently drop the user's edits.
+          if (live?.dirty) return { ok: false, error: 'live buffer could not be serialized' }
+          if (!existsSync(path)) return { ok: false, error: 'file not found' }
+          bytes = new Uint8Array(await readFile(path))
+        }
+        const res = await commitVersion({
+          userDataDir,
+          docPath: path,
+          bytes,
+          source: 'commit',
+          ...(trimmedMessage ? { message: trimmedMessage } : {}),
+        })
+        return res.ok ? { ok: true } : { ok: false, error: res.error }
+      } finally {
+        clearQueuedVersionCommitMessage(path)
+      }
+    })()
+    return await Promise.race([
+      work,
+      new Promise<VersionsCommitResult>((resolve) => {
+        const timer = setTimeout(
+          () => resolve({ ok: false, error: 'commit timed out' }),
+          20_000,
+        )
+        work.then(
+          () => clearTimeout(timer),
+          () => clearTimeout(timer),
+        )
+      }),
+    ])
+  })
+
+  ipcMain.handle(VERSIONS_CHANNELS.restore, async (event, path: unknown, oid: unknown) => {
+    if (!isChromeSender(event.sender.id)) return { ok: false, error: 'forbidden' }
+    if (typeof path !== 'string' || !isTabPath(path)) return { ok: false, error: 'forbidden' }
+    if (typeof oid !== 'string') return { ok: false, error: 'invalid oid' }
+    const userDataDir = app.getPath('userData')
+    // only a commit from THIS document's history may be restored (the blob
+    // reader walks any commit in the shared repository)
+    if (!(await versionExistsInHistory({ userDataDir, docPath: path, oid }))) {
+      return { ok: false, error: 'version not in this document history' }
+    }
+    const bytes = await readVersion({ userDataDir, docPath: path, oid })
+    if (!bytes) return { ok: false, error: 'version unreadable' }
+    // docx keeps its proven restore semantics: the version's bytes load into
+    // the editor, the disk file is untouched until the next save (lazy-media
+    // adoption resolves placeholders from the on-disk parts, so a disk
+    // replace here would destroy them). The docs view does the load and acks.
+    if (formatFromPath(path) === 'docx') {
+      return await requestDocxRestore(path, oid)
+    }
+    // Close the owning tab BEFORE writing the version back. A sheets workbook
+    // on its quick-create temp-backing path lives inside
+    // <temp>/genoffice-imports/<uuid>; closing the tab tears the session down
+    // and that cleanup deletes the whole import directory. Writing first and
+    // closing after made the cleanup delete the just-restored file (user
+    // screenshot: restore ENOENT / file gone). The close is prompt-free: the
+    // panel's inline confirm already warned about unsaved changes.
+    const owningTab = tabManager?.findTabByPath(path)
+    if (owningTab) tabManager?.closeTabWithoutPrompt(owningTab.id)
+    if (
+      owningTab?.kind === 'sheets' &&
+      path.toLowerCase().startsWith(join(app.getPath('temp'), 'genoffice-imports').toLowerCase())
+    ) {
+      // let the session teardown remove the import directory before the new
+      // bytes land (bounded: a non-temp path simply keeps existing)
+      const deadline = Date.now() + 2000
+      while (Date.now() < deadline && existsSync(path)) {
+        await new Promise((resolve) => setTimeout(resolve, 50))
+      }
+    }
+    // atomic disk replace, then reload the owning tab on the new bytes: an
+    // editor holding the old buffer must not autosave it over the restore.
+    // A temp sibling can fail even when the target itself is writable: the
+    // parent directory may be gone (a cleaned import/temp folder, an external
+    // move) or the suffixed name too long for the path. Recreate the parent
+    // and fall back to an in-place overwrite instead of failing with ENOENT
+    // (user screenshot: restore on a new-blank workbook).
+    const parent = dirname(path)
+    const tmp = `${path}.genoffice-restore-${randomUUID()}`
+    let wroteTmp = false
+    let tmpError: unknown = null
+    try {
+      await mkdir(parent, { recursive: true })
+      await writeFile(tmp, bytes)
+      wroteTmp = true
+    } catch (err) {
+      tmpError = err
+    }
+    let renamed = false
+    if (wroteTmp) {
+      for (let attempt = 0; attempt < 5 && !renamed; attempt++) {
+        try {
+          await rename(tmp, path)
+          renamed = true
+        } catch {
+          // Windows can refuse the rename while a handle still holds the
+          // target (AV scan, a lingering view): back off and retry
+          await new Promise((resolve) => setTimeout(resolve, 400 * (attempt + 1)))
+        }
+      }
+    }
+    if (!renamed) {
+      // last resort: overwrite in place — atomicity is a nicety, restoring
+      // the version is not (user reports: EPERM on rename, ENOENT on temp)
+      try {
+        await mkdir(parent, { recursive: true })
+        await writeFile(path, bytes)
+        renamed = true
+      } catch (err) {
+        rmSync(tmp, { force: true })
+        // the tab was closed before the write: bring it back when the old
+        // file is still there so a failed restore never eats the document
+        if (owningTab && existsSync(path)) openDocumentPath(path)
+        const detail = tmpError ? ` (temp copy: ${String(tmpError)})` : ''
+        return { ok: false, error: `${String(err)}${detail}` }
+      }
+    }
+    rmSync(tmp, { force: true })
+    if (owningTab) openDocumentPath(path)
+    return { ok: true }
+  })
+
+  // Delete one version from a document's history (2026-12-25 design): a real
+  // deletion — deleteVersion rebuilds the surviving chain atomically (BH-D
+  // pattern) and the gc reclaims the bytes. Base is protected inside the
+  // package. The disk document is untouched, so no tab reload is needed; the
+  // panel refreshes its list and the HEAD-move poll repaints other surfaces.
+  ipcMain.handle(VERSIONS_CHANNELS.delete, async (event, path: unknown, oid: unknown) => {
+    if (!isChromeSender(event.sender.id)) return { ok: false, error: 'forbidden' }
+    if (typeof path !== 'string' || !isTabPath(path)) return { ok: false, error: 'forbidden' }
+    if (typeof oid !== 'string') return { ok: false, error: 'invalid oid' }
+    const res = await deleteVersion({ userDataDir: app.getPath('userData'), docPath: path, oid })
+    if (!res.ok) {
+      return { ok: false, reason: res.reason, error: res.reason ?? 'delete failed' }
+    }
+    return { ok: true, newHeadOid: res.newHeadOid }
+  })
+
+  // Export the document's full version history to a zip (design 2026-12-25):
+  // the user flow gets the native save dialog with the remembered folder;
+  // tests pass an explicit path to skip the dialog. One export at a time.
+  let exportingVersions = false
+  ipcMain.handle(VERSIONS_CHANNELS.export, async (event, path: unknown, zipPath: unknown) => {
+    if (!isChromeSender(event.sender.id)) return { ok: false, error: 'forbidden' }
+    if (typeof path !== 'string' || !isTabPath(path)) return { ok: false, error: 'forbidden' }
+    if (exportingVersions) return { ok: false, error: 'export already running' }
+    exportingVersions = true
+    try {
+      let target = typeof zipPath === 'string' ? zipPath : ''
+      if (!target) {
+        const win = BrowserWindow.fromWebContents(event.sender) ?? shellWindow
+        const day = new Date().toISOString().slice(0, 10)
+        const base = basename(path).replace(/\.[^.]+$/, '')
+        const picked = await showSaveDialogWithMemory(dialog, win, {
+          defaultPath: join(dirname(path), `${base}-history-${day}.zip`),
+          filters: [{ name: 'ZIP', extensions: ['zip'] }],
+        })
+        if (!picked || picked.canceled || !picked.filePath) return { ok: false, canceled: true }
+        target = picked.filePath
+      }
+      const res = await exportHistory({
+        userDataDir: app.getPath('userData'),
+        docPath: path,
+        zipPath: target,
+      })
+      return res.ok ? { ok: true, versions: res.versions } : { ok: false, error: res.error ?? 'export failed' }
+    } finally {
+      exportingVersions = false
+    }
+  })
+
+  // ── external-git sync of the mirror repository (design 2026-12-25, round 5) ──
+  // Session credential cache — memory only, never persisted. Auth prompts go
+  // to the chrome renderer (inline row in the versions panel) and wait up to
+  // 60s for the answer; a cancel surfaces as a transport error.
+  const gitCredentialCache = new Map<string, { username: string; password: string }>()
+  const gitAuthWaiters = new Map<
+    string,
+    (creds: { username: string; password: string } | null) => void
+  >()
+  let gitAuthSeq = 0
+
+  ipcMain.handle(VERSIONS_CHANNELS.gitInfo, async (event, path: unknown) => {
+    const empty = { repoRoot: null, remotes: [] as string[], mirrorBranches: [] as string[] }
+    if (!isChromeSender(event.sender.id)) return empty
+    if (typeof path !== 'string' || !isTabPath(path)) return empty
+    const repoRoot = findExternalGitRepo(path)
+    if (!repoRoot) return empty
+    const [remotes, mirrorBranches] = await Promise.all([
+      listExternalRemotes(repoRoot),
+      listMirrorBranches(repoRoot),
+    ])
+    return { repoRoot, remotes, mirrorBranches }
+  })
+
+  ipcMain.handle(VERSIONS_CHANNELS.gitSync, async (event, path: unknown) => {
+    if (!isChromeSender(event.sender.id)) return { ok: false, error: 'forbidden' }
+    if (typeof path !== 'string' || !isTabPath(path)) return { ok: false, error: 'forbidden' }
+    const repoRoot = findExternalGitRepo(path)
+    if (!repoRoot) return { ok: false, error: 'no-remote' }
+    const remotes = await listExternalRemotes(repoRoot)
+    if (remotes.length === 0) return { ok: false, error: 'no-remote' }
+    // HTTPS-only transport (isomorphic-git http client): origin first, then
+    // any https remote; SSH remotes are skipped, never half-supported
+    const ordered = remotes.includes('origin')
+      ? ['origin', ...remotes.filter((r) => r !== 'origin')]
+      : remotes
+    let remote = ''
+    let remoteUrl = ''
+    for (const name of ordered) {
+      const url = (await getRemoteUrlFor(repoRoot, name)) ?? ''
+      if (/^https?:\/\//i.test(url)) {
+        remote = name
+        remoteUrl = url
+        break
+      }
+    }
+    if (!remote) return { ok: false, error: 'no-https-remote' }
+    const onAuth = async (): Promise<{ username: string; password: string } | null> => {
+      const cached = gitCredentialCache.get(remoteUrl)
+      if (cached) return cached
+      const reqId = `gitauth-${++gitAuthSeq}`
+      const creds = await new Promise<{ username: string; password: string } | null>(
+        (resolve) => {
+          const timer = setTimeout(() => {
+            gitAuthWaiters.delete(reqId)
+            resolve(null)
+          }, 60_000)
+          gitAuthWaiters.set(reqId, (answer) => {
+            clearTimeout(timer)
+            resolve(answer)
+          })
+          shellWindow?.webContents.send(VERSIONS_CHANNELS.gitAuthRequest, {
+            reqId,
+            url: remoteUrl,
+          })
+        },
+      )
+      if (!creds) return null
+      gitCredentialCache.set(remoteUrl, creds)
+      return creds
+    }
+    const res = await syncMirrorBranches({ repoRoot, remote, onAuth })
+    return {
+      ok: res.ok,
+      pushed: res.pushed,
+      pulled: res.pulled,
+      diverged: res.diverged,
+      error: res.error,
+    }
+  })
+
+  ipcMain.handle(VERSIONS_CHANNELS.gitOpen, async (event, path: unknown) => {
+    if (!isChromeSender(event.sender.id)) return false
+    if (typeof path !== 'string' || !isTabPath(path)) return false
+    const repoRoot = findExternalGitRepo(path)
+    if (!repoRoot) return false
+    return (await shell.openPath(repoRoot)) === ''
+  })
+
+  ipcMain.handle(VERSIONS_CHANNELS.gitCopyPath, async (event, path: unknown) => {
+    if (!isChromeSender(event.sender.id)) return false
+    if (typeof path !== 'string' || !isTabPath(path)) return false
+    const repoRoot = findExternalGitRepo(path)
+    if (!repoRoot) return false
+    clipboard.writeText(repoRoot)
+    return true
+  })
+
+  ipcMain.on(VERSIONS_CHANNELS.gitAuthReply, (_event, reqId: unknown, creds: unknown) => {
+    if (typeof reqId !== 'string') return
+    const resolve = gitAuthWaiters.get(reqId)
+    if (!resolve) return
+    gitAuthWaiters.delete(reqId)
+    let parsed: { username: string; password: string } | null = null
+    if (creds && typeof creds === 'object') {
+      const c = creds as { username?: unknown; password?: unknown }
+      if (typeof c.username === 'string' && typeof c.password === 'string') {
+        parsed = { username: c.username, password: c.password }
+      }
+    }
+    resolve(parsed)
+  })
+
+  ipcMain.handle(VERSIONS_CHANNELS.mirrorGet, (event) =>
+    isChromeSender(event.sender.id) ? isExternalMirrorEnabled(app.getPath('userData')) : false,
+  )
+  ipcMain.handle(VERSIONS_CHANNELS.mirrorSet, (event, enabled: unknown) => {
+    if (!isChromeSender(event.sender.id)) return
+    setExternalMirrorEnabled(app.getPath('userData'), enabled === true)
+  })
+
+  // CHANGES section feed: the live editor buffer's dirty flag and its line
+  // stats against HEAD (docs/md/html answer the bridge; other apps fall back
+  // to the disk-vs-HEAD status poll in the panel)
+  ipcMain.handle(VERSIONS_CHANNELS.bufferStats, async (event, path: unknown) => {
+    if (!isChromeSender(event.sender.id)) return null
+    if (typeof path !== 'string' || !isTabPath(path)) return null
+    const live = await requestLiveBuffer(path, 'stats')
+    // docx: the bridge's serialization context is unreliable in some flows,
+    // so the close guard's dirty query (the proven source) backs it up
+    const isDocx = formatFromPath(path) === 'docx'
+    const docxDirty = async (): Promise<boolean | null> => {
+      if (!isDocx) return null
+      const wcId = viewWcIdForPath(path)
+      const wc = wcId !== null ? webContents.fromId(wcId) : null
+      if (!wc || wc.isDestroyed()) return null
+      try {
+        return await docsQueryDirty(wc)
+      } catch {
+        return null
+      }
+    }
+    if (!live) {
+      const guard = await docxDirty()
+      return guard === null ? null : { dirty: guard }
+    }
+    // editor-unsaved only: disk-vs-HEAD dirtiness is `status.changed`, which
+    // the panel reads separately. Mixing them mislabeled a saved-but-uncommitted
+    // disk change as "editor dirty" and made the panel open the wrong diff mode.
+    const dirty = live.dirty || ((await docxDirty()) === true)
+    try {
+      // the owning app computed buffer-vs-HEAD with its own extractor (docs:
+      // same docxToText as HEAD, cached head text) — use it directly
+      if (live.stats) {
+        return {
+          dirty,
+          ...(live.stats.added !== undefined ? { added: live.stats.added } : {}),
+          ...(live.stats.removed !== undefined ? { removed: live.stats.removed } : {}),
+          ...(live.stats.equal !== undefined ? { equal: live.stats.equal } : {}),
+        }
+      }
+      // the live text: the bridge's cheap text when it has it, else the
+      // extraction of its bytes — never a serialization the app cannot do
+      const format = formatFromPath(path)
+      let liveText: string | null = live.text ?? null
+      if (liveText === null && live.bytes) {
+        liveText = await extractText(live.bytes, format)
+      }
+      if (liveText === null) return { dirty }
+      const userDataDir = app.getPath('userData')
+      const st = await versionStatus({ userDataDir, docPath: path })
+      // Before the first commit there is no HEAD to compare against — the
+      // baseline is the empty document, so stats and diffs work immediately
+      // on a brand-new document instead of only after commit #1.
+      const headOid = st.headOid ?? ''
+      const cached = bufferStatsCache.get(path)
+      if (cached && cached.headOid === headOid && cached.liveText === liveText) {
+        return { dirty, added: cached.added, removed: cached.removed }
+      }
+      const textHead = st.headOid
+        ? await headTextFor(userDataDir, path, st.headOid, format)
+        : ''
+      if (textHead === null) return { dirty }
+      const diff = diffTexts(textHead, liveText)
+      bufferStatsCache.set(path, {
+        headOid,
+        liveText,
+        added: diff.addedCount,
+        removed: diff.removedCount,
+      })
+      return {
+        dirty,
+        added: diff.addedCount,
+        removed: diff.removedCount,
+        equal: diff.equal,
+      }
+    } catch {
+      return { dirty }
+    }
+  })
+
+  // CHANGES section diff: HEAD against the live buffer (bridge) or the disk
+  // file — the +N/−N line opens it, exactly like the docs pane's buffer diff
+  ipcMain.handle(
+    VERSIONS_CHANNELS.diffHead,
+    async (event, path: unknown, mode: unknown) => {
+      if (!isChromeSender(event.sender.id)) return null
+      if (typeof path !== 'string' || !isTabPath(path)) return null
+      if (mode !== 'buffer' && mode !== 'disk') return null
+      try {
+        const userDataDir = app.getPath('userData')
+        const st = await versionStatus({ userDataDir, docPath: path })
+        const format = formatFromPath(path)
+        // no HEAD yet (brand-new document): diff against the empty baseline
+        let textHead: string | null = ''
+        let headBytes: Uint8Array = new Uint8Array(0)
+        if (st.headOid) {
+          textHead = await headTextFor(userDataDir, path, st.headOid, format)
+          if (textHead === null) return null
+          const hb = await readVersion({ userDataDir, docPath: path, oid: st.headOid })
+          if (!hb) return null
+          headBytes = hb
+        }
+        let textOther: string | null = null
+        let otherBytes: Uint8Array | null = null
+        if (mode === 'buffer') {
+          const live = await requestLiveBuffer(path, 'diff')
+          // serialized bytes first (docs serializes the buffer and extracts
+          // with the SAME docxToText as HEAD); the app's cheap live text is
+          // the fallback for text-only bridges; an app that answers neither
+          // (pdf pending edits) falls back to disk so the user still sees the
+          // saved working-tree difference
+          if (live?.bytes) {
+            otherBytes = live.bytes
+            textOther = await extractText(live.bytes, format)
+          }
+          if (textOther === null && live?.text != null) textOther = live.text
+          if (textOther === null && existsSync(path)) {
+            otherBytes = new Uint8Array(await readFile(path))
+            textOther = await extractText(otherBytes, format)
+          }
+          if (textOther === null) return null
+        } else {
+          if (!existsSync(path)) return null
+          otherBytes = new Uint8Array(await readFile(path))
+          textOther = await extractText(otherBytes, format)
+        }
+        if (textHead === null || textOther === null) return null
+        return {
+          ...diffTexts(textHead, textOther),
+          ...(otherBytes
+            ? { contentChanged: !documentsHaveSameContent(headBytes, otherBytes) }
+            : {}),
+        }
+      } catch {
+        return null
+      }
+    },
+  )
+
+  // commit broadcast: an open drawer repaints the moment any app commits
+  onVersionsCommitted(({ docPath, headOid }) => {
+    if (shellWindow && !shellWindow.isDestroyed()) {
+      shellWindow.webContents.send(VERSIONS_CHANNELS.changed, { path: docPath, headOid })
+    }
   })
   // "+" new-file menu — native for the same reason as the tab list above
   ipcMain.handle(TABS_CHANNELS.showNewMenu, (_event, x: unknown, y: unknown) => {

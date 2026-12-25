@@ -64,6 +64,7 @@ export const zh = {
   addImage: '添加图片',
   historyTools: '撤销与吸附',
   undo: '撤销',
+  versionsHistory: '历史版本',
   redo: '重做',
   snapToGrid: '吸附网格',
   hintSelect: '选择并移动 · 双击编辑 · 空格平移',

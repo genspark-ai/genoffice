@@ -3621,6 +3621,20 @@ export interface McpCommandResult {
 export interface DesktopApi {
   /** open any shell-routed document path (an AI answer's filenav citation) */
   openSourcePath(path: string, opts?: { page?: number }): Promise<void>
+  /** open/refresh the shell versions drawer for the active tab's document
+   *  (ribbon entry, 2026-12-24); the shell authorizes by active tab */
+  versionsToggle(): Promise<unknown>
+  /** Buffer bridge for the shell versions panel (2026-12-24 unification) */
+  onVersionsBufferRequest?(
+    handler: (reqId: string, purpose: 'stats' | 'diff' | 'commit') => void,
+  ): () => void
+  versionsBufferReply?(
+    reqId: string,
+    bytes: Uint8Array | null,
+    text: string | null,
+    dirty: boolean,
+    error?: string,
+  ): void
   /** current UI language (persisted by the shell in app-settings.json) */
   getLanguage(): Promise<'zh' | 'en' | 'ja' | 'ko' | 'fr' | 'de' | 'es' | 'th' | 'id' | 'ru' | 'ar'>
   /** BCP 47 tag of the OS region, whose decimal and group separators the grid follows */

@@ -973,6 +973,8 @@ export const hu = {
     'Oldal rácsvonalainak megjelenítése vagy elrejtése (csak igazításhoz, soha nem nyomtatódik)',
   ribbonNavPane: 'Navigációs panel',
   ribbonNavPaneTip: 'Navigációs panel megjelenítése vagy elrejtése (címsorvázlat)',
+  ribbonVersions: 'Verzióelőzmények',
+  ribbonVersionsTip: 'A dokumentum verzióelőzményeinek megjelenítése/elrejtése (git)',
   ribbonNewTab: 'Új lap',
   ribbonNewTabTip: 'Új lap: az aktuális dokumentum megnyitása új lapon',
   ribbonSplit: 'Felosztás',

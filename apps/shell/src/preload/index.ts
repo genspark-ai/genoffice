@@ -50,6 +50,8 @@ import type {
 import type { FoundSkill, RecommendedSkill } from '../shared/found-skill'
 import type { TabsApi, TabSummary } from '../shared/tabs-api'
 import { TABS_CHANNELS } from '../shared/tabs-api'
+import type { ShellVersionsApi } from '../shared/versions-api'
+import { VERSIONS_CHANNELS } from '../shared/versions-api'
 
 const UI_LANGUAGES: readonly UiLanguage[] = [
   'zh',
@@ -940,6 +942,72 @@ const tabsApi: TabsApi = {
 }
 
 contextBridge.exposeInMainWorld('aiOfficeTabs', tabsApi)
+
+// version history for the active tab (2026-12-24 redesign): right drawer in
+// the shell chrome — toggle/close/state + change broadcast
+const versionsApi: ShellVersionsApi = {
+  list: (path) => ipcRenderer.invoke(VERSIONS_CHANNELS.list, path),
+  diff: (path, oidA, oidB) => ipcRenderer.invoke(VERSIONS_CHANNELS.diff, path, oidA, oidB),
+  toggle: () => {
+    void ipcRenderer.invoke(VERSIONS_CHANNELS.toggle)
+  },
+  close: () => {
+    void ipcRenderer.invoke(VERSIONS_CHANNELS.close)
+  },
+  state: () => ipcRenderer.invoke(VERSIONS_CHANNELS.state),
+  onStateChanged(handler) {
+    const listener = (_event: IpcRendererEvent, state: unknown) => {
+      const s = state as { open?: unknown; path?: unknown; rev?: unknown } | null
+      if (s && typeof s.open === 'boolean') {
+        handler({
+          open: s.open,
+          path: typeof s.path === 'string' ? s.path : null,
+          rev: typeof s.rev === 'number' ? s.rev : 0,
+        })
+      }
+    }
+    ipcRenderer.on(VERSIONS_CHANNELS.stateChanged, listener)
+    return () => ipcRenderer.removeListener(VERSIONS_CHANNELS.stateChanged, listener)
+  },
+  status: (path) => ipcRenderer.invoke(VERSIONS_CHANNELS.status, path),
+  commit: (path, message) => ipcRenderer.invoke(VERSIONS_CHANNELS.commit, path, message),
+  restore: (path, oid) => ipcRenderer.invoke(VERSIONS_CHANNELS.restore, path, oid),
+  remove: (path, oid) => ipcRenderer.invoke(VERSIONS_CHANNELS.delete, path, oid),
+  exportTo: (path, zipPath) => ipcRenderer.invoke(VERSIONS_CHANNELS.export, path, zipPath),
+  gitInfo: (path) => ipcRenderer.invoke(VERSIONS_CHANNELS.gitInfo, path),
+  gitSync: (path) => ipcRenderer.invoke(VERSIONS_CHANNELS.gitSync, path),
+  gitOpen: (path) => ipcRenderer.invoke(VERSIONS_CHANNELS.gitOpen, path),
+  gitCopyPath: (path) => ipcRenderer.invoke(VERSIONS_CHANNELS.gitCopyPath, path),
+  gitAuthReply: (reqId, creds) => ipcRenderer.send(VERSIONS_CHANNELS.gitAuthReply, reqId, creds),
+  onGitAuthRequest(handler) {
+    const listener = (_event: IpcRendererEvent, req: unknown) => {
+      const r = req as { reqId?: unknown; url?: unknown } | null
+      if (r && typeof r.reqId === 'string') {
+        handler({ reqId: r.reqId, url: typeof r.url === 'string' ? r.url : '' })
+      }
+    }
+    ipcRenderer.on(VERSIONS_CHANNELS.gitAuthRequest, listener)
+    return () => ipcRenderer.removeListener(VERSIONS_CHANNELS.gitAuthRequest, listener)
+  },
+  mirrorGet: () => ipcRenderer.invoke(VERSIONS_CHANNELS.mirrorGet),
+  mirrorSet: (enabled) => ipcRenderer.invoke(VERSIONS_CHANNELS.mirrorSet, enabled),
+  onChanged(handler) {
+    const listener = (_event: IpcRendererEvent, info: unknown) => {
+      const i = info as { path?: unknown; headOid?: unknown } | null
+      if (i && typeof i.path === 'string' && typeof i.headOid === 'string') {
+        handler({ path: i.path, headOid: i.headOid })
+      }
+    }
+    ipcRenderer.on(VERSIONS_CHANNELS.changed, listener)
+    return () => ipcRenderer.removeListener(VERSIONS_CHANNELS.changed, listener)
+  },
+  bufferStats: (path) => ipcRenderer.invoke(VERSIONS_CHANNELS.bufferStats, path),
+  diffHead: (path, mode) => ipcRenderer.invoke(VERSIONS_CHANNELS.diffHead, path, mode),
+  setModal: (open) => {
+    ipcRenderer.send(VERSIONS_CHANNELS.modal, open === true)
+  },
+}
+contextBridge.exposeInMainWorld('genofficeVersions', versionsApi)
 
 // experimental voice control: the Settings switch and the tab bar button
 const voiceShellApi: VoiceShellApi = {

@@ -809,6 +809,7 @@ export const fr = {
   aiNameFile: "Nommer avec l'IA…",
   appUndo: 'Annuler',
   appRedo: 'Rétablir',
+  versionsHistory: 'Historique des versions',
   appUnsavedEditOne: '● {count} modification non enregistrée',
   appUnsavedEditMany: '● {count} modifications non enregistrées',
   appSavedState: 'Enregistré',

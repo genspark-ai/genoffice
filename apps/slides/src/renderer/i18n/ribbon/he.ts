@@ -57,6 +57,7 @@ export const he = {
   ribbonFileExportVideo: 'ייצוא כווידאו (MP4)…',
   ribbonUnsavedSuffix: ' — לא נשמר',
   ribbonSaveTip: 'שמירה (⌘S)',
+  versionsHistory: 'היסטוריית גרסאות',
   ribbonAutoSave: 'שמירה אוטומטית',
   ribbonAutoSaveTip: 'כאשר מופעל, שומר לקובץ כל 30 שניות',
   ribbonUndo: 'ביטול פעולה',

@@ -67,6 +67,7 @@ export const ko = {
   addImage: '이미지 추가',
   historyTools: '실행 기록 및 맞춤',
   undo: '실행 취소',
+  versionsHistory: '버전 기록',
   redo: '다시 실행',
   snapToGrid: '격자에 맞추기',
   hintSelect: '선택 후 이동 · 두 번 클릭해 편집 · 스페이스로 화면 이동',

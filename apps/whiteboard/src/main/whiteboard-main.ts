@@ -1,4 +1,5 @@
 import {
+  app,
   BrowserWindow,
   WebContentsView,
   clipboard,
@@ -17,6 +18,7 @@ import {
   rendererUrl,
   safeExternalUrl,
 } from '@genoffice/electron-utils'
+import { versionCommit } from '@genoffice/doc-versioning'
 import { normalizeLang, type Lang } from '@genoffice/i18n'
 import { z } from 'zod'
 import { VsdxError, readVsdx, writeVsdx } from '@genoffice/vsdx-reader'
@@ -413,6 +415,21 @@ export function registerWhiteboardIpc(): void {
     const parsed = externalOpsResult.safeParse(result)
     if (parsed.success) pendingOps.get(`${sender.id}:${id}`)?.(parsed.data)
   })
+  // live-buffer bridge for the shell versions panel: the board model lives in
+  // this main process (updated by the renderer on every edit), so dirty state
+  // and serialized bytes are available without any renderer round-trip
+  ipcMain.handle(ipc.versionsBuffer, ({ sender, senderFrame }, purpose: unknown) => {
+    if (senderFrame !== sender.mainFrame) return { bytes: null, text: null, dirty: false }
+    const session = sessions.get(sender.id)
+    if (!session) return { bytes: null, text: null, dirty: false }
+    const text = encodeBoard(session.board)
+    void purpose
+    return {
+      bytes: new TextEncoder().encode(text),
+      text,
+      dirty: isDirty(session),
+    }
+  })
   ipcMain.handle(ipc.save, async (event, asCopy: unknown) => {
     if (event.senderFrame !== event.sender.mainFrame) return false
     // a save the user asks for is its own, with its dialogs: never the silent one under way
@@ -649,6 +666,13 @@ function saveWhiteboard(
       // is written
       if (silent?.auto && (session.drops !== drops || givenUp(session, snapshot))) return true
       await atomicWriteFile(writePath, Buffer.from(encodeBoard(snapshot)))
+      // git-backed version history: commit the board JSON that just landed
+      versionCommit(
+        app.getPath('userData'),
+        writePath,
+        new TextEncoder().encode(encodeBoard(snapshot)),
+        silent?.auto ? 'autosave' : 'manual',
+      )
       session.modified = (await stat(writePath)).mtimeMs
       // gone before the save is reported, with whatever an earlier board left for this file;
       // what was edited meanwhile is copied again for it

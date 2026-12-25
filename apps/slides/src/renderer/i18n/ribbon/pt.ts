@@ -58,6 +58,7 @@ export const pt = {
   ribbonFileExportVideo: 'Exportar como vídeo (MP4)…',
   ribbonUnsavedSuffix: ' — Não salvo',
   ribbonSaveTip: 'Salvar (⌘S)',
+  versionsHistory: 'Histórico de versões',
   ribbonAutoSave: 'Salvamento Automático',
   ribbonAutoSaveTip: 'Quando ativado, salva no arquivo a cada 30 segundos',
   ribbonUndo: 'Desfazer',

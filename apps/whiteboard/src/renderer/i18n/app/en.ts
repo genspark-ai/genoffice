@@ -67,6 +67,7 @@ export const en = {
   addImage: 'Add image',
   historyTools: 'History and snapping',
   undo: 'Undo',
+  versionsHistory: 'Version History',
   redo: 'Redo',
   snapToGrid: 'Snap to grid',
   hintSelect: 'Select and move · Double-click to edit · Space to pan',

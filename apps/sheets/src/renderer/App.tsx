@@ -6531,6 +6531,142 @@ export function App({
   }
   handleSaveRef.current = handleSave
 
+  // shell versions panel buffer bridge (2026-12-24 unification): the live
+  // workbook lives in Univer + this renderer's edit journal. The 1s poll gets
+  // a cheap dirty flag + cell-value text; a commit flushes the pending journal
+  // through the same quiet save the AutoSave tick uses, then the shell commits
+  // the fresh disk bytes (the queued commit message rides versionCommit).
+  useEffect(() => {
+    const api = window.desktopApi
+    if (!api?.onVersionsBufferRequest) return
+    const liveDirty = (): boolean => {
+      const state = lazyWorkbookRef.current
+      return (
+        !!state &&
+        (journalSize(state.editJournal) > 0 ||
+          editingCellRef.current ||
+          redactionsPendingSave())
+      )
+    }
+    const liveText = (): string | null => {
+      const runtime = univerRef.current
+      const state = lazyWorkbookRef.current
+      if (!runtime || !state) return null
+      // A streamed/lazy workbook only holds a window of cells: a snapshot text
+      // would look like every unloaded cell was deleted. A sheet counts as
+      // fully present when the full preload completed OR its loaded range
+      // already covers the metadata's stored cell box (small/blank books).
+      const sheetComplete = (id: string, name: string | undefined): boolean => {
+        if (state.flags.preloadComplete) return true
+        const meta = state.file.sheets.find((s) => s.id === id || s.name === name)
+        const range = state.loadedRanges.get(id)
+        if (!meta || !range) return false
+        const rows = meta.valueRowCount || meta.rowCount
+        const cols = meta.valueColumnCount || meta.columnCount
+        return (
+          range.startRow === 0 &&
+          range.startColumn === 0 &&
+          range.endRow >= rows - 1 &&
+          range.endColumn >= cols - 1
+        )
+      }
+      const wb = runtime.univerAPI.getActiveWorkbook()
+      if (!wb) return null
+      try {
+        const snap = wb.getSnapshot() as unknown as {
+          sheets?: Record<string, { name?: string; cellData?: Record<string, Record<string, unknown>> }>
+        }
+        const sheets = snap.sheets ?? {}
+        const order = wb.getSheets().map((s) => s.getSheetId())
+        const ids = [...new Set([...order, ...Object.keys(sheets)])].filter((id) => sheets[id])
+        const cellText = (cell: unknown): string => {
+          if (!cell || typeof cell !== 'object') return ''
+          const c = cell as { v?: unknown; p?: unknown }
+          const v = c.v
+          if (typeof v === 'string') return v
+          if (typeof v === 'number') return Number.isFinite(v) ? String(v) : ''
+          if (typeof v === 'boolean') return v ? 'TRUE' : 'FALSE'
+          if (v && typeof v === 'object') {
+            const rich = v as { text?: unknown; richText?: { text?: unknown }[] }
+            if (typeof rich.text === 'string') return rich.text
+            if (Array.isArray(rich.richText)) {
+              return rich.richText
+                .map((run) => (typeof run?.text === 'string' ? run.text : ''))
+                .join('')
+            }
+          }
+          return ''
+        }
+        const sections: string[] = []
+        for (const id of ids) {
+          const sheet = sheets[id]!
+          if (!sheetComplete(id, sheet.name)) return null
+          const lines = [`# ${sheet.name ?? ''}`]
+          const cellData = sheet.cellData ?? {}
+          const rows = Object.keys(cellData)
+            .map(Number)
+            .filter((n) => Number.isFinite(n))
+            .sort((a, b) => a - b)
+          for (const r of rows) {
+            const row = cellData[String(r)] ?? {}
+            const cols = Object.keys(row)
+              .map(Number)
+              .filter((n) => Number.isFinite(n))
+              .sort((a, b) => a - b)
+            if (cols.length === 0) continue
+            const maxCol = cols[cols.length - 1]!
+            const cells: string[] = []
+            for (let c = 0; c <= maxCol; c++) cells.push(cellText(row[String(c)]))
+            const out: string[] = []
+            let run = 0
+            for (const cell of cells) {
+              if (cell === '') {
+                run += 1
+                continue
+              }
+              if (run > 8) out.push(`(${run} empty)`)
+              else for (; run > 0; run -= 1) out.push('')
+              run = 0
+              out.push(cell)
+            }
+            lines.push(out.join(' | '))
+          }
+          sections.push(lines.join('\n'))
+        }
+        return sections.join('\n\n')
+      } catch {
+        return null
+      }
+    }
+    return api.onVersionsBufferRequest((reqId, purpose) => {
+      const dirty = liveDirty()
+      const text = liveText()
+      if (purpose !== 'commit' || !dirty) {
+        api.versionsBufferReply?.(reqId, null, text, dirty)
+        return
+      }
+      void (async () => {
+        try {
+          const res = await handleSaveRef.current('save', true, undefined, undefined, 'keep')
+          const stillDirty = liveDirty()
+          if (!res.ok && stillDirty) {
+            api.versionsBufferReply?.(
+              reqId,
+              null,
+              liveText(),
+              true,
+              res.error ?? 'save failed',
+            )
+            return
+          }
+          api.versionsBufferReply?.(reqId, null, liveText(), stillDirty)
+        } catch (err) {
+          api.versionsBufferReply?.(reqId, null, liveText(), true, String(err))
+        }
+      })()
+    })
+  }, [])
+
   // MCP visible-grid session (planning/mcp-server.md phase 2): the shell pushes
   // read/apply/save commands; they run through the same executors the built-in
   // AI uses. Handlers go through a ref so the bridge never sees stale closures.

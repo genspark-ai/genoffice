@@ -47,6 +47,7 @@ export const ms = {
   zoomOut: 'Kecilkan',
   undo: 'Buat asal',
   redo: 'Buat semula',
+  versionsHistory: 'Sejarah Versi',
   cursorPos: 'Baris {line}, Lajur {col}',
   charCount: '{n} aksara',
   previewNeedsSave: 'Imej dan gaya relatif akan dipaparkan dalam pratonton selepas fail disimpan',

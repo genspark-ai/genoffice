@@ -998,6 +998,31 @@ export interface PdfProtection {
  * Save the document with `useObjectStreams: false` — object and xref streams
  * are created during serialization, after this pass could reach them.
  */
+/**
+ * Cheap encryption check for bytes that are about to enter the version
+ * history: encrypted PDFs must be skipped (a version of ciphertext could
+ * never be restored through the editor, and the password is not in the
+ * store). pdf-lib writes the trailer last and an encrypted document's
+ * trailer carries `/Encrypt <ref>`; the literal scan is the fast pre-check
+ * and the regex confirms a trailer reference rather than document text
+ * that happens to mention the string. A false skip would only cost one
+ * version entry — never data — so the heuristic errs on the side of
+ * flagging.
+ */
+export function isEncryptedPdfBytes(bytes: Uint8Array): boolean {
+  const buf = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+  // every occurrence must be checked: `/EncryptMetadata` (inside a crypt
+  // filter dict) can appear before the trailer's `/Encrypt <ref>`, and a
+  // certificate-encrypted file carries both.
+  let idx = buf.indexOf('/Encrypt')
+  while (idx !== -1) {
+    const window = buf.subarray(idx, idx + 40).toString('latin1')
+    if (/\/Encrypt\s+\d+\s+\d+\s+R/.test(window)) return true
+    idx = buf.indexOf('/Encrypt', idx + 1)
+  }
+  return false
+}
+
 export function encryptDocument(doc: PDFDocument, protection: PdfProtection): void {
   const context = doc.context
   const pw = passwordBytes(protection.userPassword)

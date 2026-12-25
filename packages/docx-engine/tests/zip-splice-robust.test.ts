@@ -34,7 +34,7 @@ function eocdPos(bytes: Buffer): number {
   return bytes.length - 22
 }
 
-async function trackableZip(bytes: Buffer, onClose: () => void): Promise<ZipFile> {
+async function trackableZip(bytes: Buffer, onClose?: () => void): Promise<ZipFile> {
   const src = bufferSource(bytes)
   const entries = new Map()
   for (const e of await readZipEntries(src)) entries.set(e.name, e)
@@ -43,7 +43,7 @@ async function trackableZip(bytes: Buffer, onClose: () => void): Promise<ZipFile
     read: (offset, length) => src.read(offset, length),
     entries,
     close: async () => {
-      onClose()
+      onClose?.()
     },
   }
 }
@@ -236,6 +236,127 @@ describe('zip splice robustness', () => {
       /source unavailable/,
     )
     expect(errorCloses).toBe(1)
+  })
+
+  it('falls back to the fallback source when the primary lacks the part name', async () => {
+    const hash = 'c'.repeat(64)
+    const placeholder = Buffer.from(lazyMediaPlaceholder(hash))
+    const original = Buffer.from('real-media-from-head')
+    const placeholderMeta = (name: string) => ({
+      name,
+      nameBytes: Buffer.from(name),
+      flags: 0,
+      method: 0,
+      time: 0,
+      date: 0,
+      crc: crc32(placeholder),
+      csize: placeholder.length,
+      usize: placeholder.length,
+      verMade: 20,
+      verNeed: 20,
+      intAttr: 0,
+      extAttr: 0,
+    })
+    // the saved archive names one placeholder; the on-disk source has a
+    // DIFFERENT part name (media renamed between versions), the HEAD blob
+    // (fallback) has the matching one
+    const slim = writeZip([{ meta: placeholderMeta('word/media/image1.png'), data: placeholder }])
+    const primaryBytes = writeZip([storeEntry('word/media/renamed.png', Buffer.from('x'))])
+    const fallbackBytes = writeZip([storeEntry('word/media/image1.png', original)])
+
+    let fallbackCalls = 0
+    const result = await materializeDocx(Buffer.from(slim), async () => trackableZip(primaryBytes), {
+      fallbackSourceFor: async () => {
+        fallbackCalls += 1
+        return trackableZip(fallbackBytes)
+      },
+    })
+    expect(fallbackCalls).toBe(1)
+    const entries = await readZipEntries(bufferSource(result))
+    const restored = entries.find((e) => e.name === 'word/media/image1.png')
+    expect(restored).toBeDefined()
+    expect(Buffer.from(await bufferSource(result).read(restored!.dataOffset, restored!.csize))).toEqual(
+      original,
+    )
+  })
+
+  it('falls back when the primary source is entirely unavailable', async () => {
+    const hash = 'e'.repeat(64)
+    const placeholder = Buffer.from(lazyMediaPlaceholder(hash))
+    const original = Buffer.from('head-blob-media')
+    const slim = writeZip([
+      {
+        meta: {
+          name: 'word/media/image1.jpg',
+          nameBytes: Buffer.from('word/media/image1.jpg'),
+          flags: 0,
+          method: 0,
+          time: 0,
+          date: 0,
+          crc: crc32(placeholder),
+          csize: placeholder.length,
+          usize: placeholder.length,
+          verMade: 20,
+          verNeed: 20,
+          intAttr: 0,
+          extAttr: 0,
+        },
+        data: placeholder,
+      },
+    ])
+    const fallbackBytes = writeZip([storeEntry('word/media/image1.jpg', original)])
+    const result = await materializeDocx(Buffer.from(slim), async () => null, {
+      fallbackSourceFor: async () => trackableZip(fallbackBytes),
+    })
+    const entries = await readZipEntries(bufferSource(result))
+    const restored = entries.find((e) => e.name === 'word/media/image1.jpg')
+    expect(Buffer.from(await bufferSource(result).read(restored!.dataOffset, restored!.csize))).toEqual(
+      original,
+    )
+  })
+
+  it('throws when neither source has the part, and does not consult the fallback on a primary hit', async () => {
+    const hash = 'f'.repeat(64)
+    const placeholder = Buffer.from(lazyMediaPlaceholder(hash))
+    const meta = {
+      name: 'word/media/image1.png',
+      nameBytes: Buffer.from('word/media/image1.png'),
+      flags: 0,
+      method: 0,
+      time: 0,
+      date: 0,
+      crc: crc32(placeholder),
+      csize: placeholder.length,
+      usize: placeholder.length,
+      verMade: 20,
+      verNeed: 20,
+      intAttr: 0,
+      extAttr: 0,
+    }
+    const slim = writeZip([{ meta, data: placeholder }])
+    // both sources lack the name → throw
+    await expect(
+      materializeDocx(Buffer.from(slim), async () => null, {
+        fallbackSourceFor: async () =>
+          trackableZip(writeZip([storeEntry('word/media/other.png', Buffer.from('x'))])),
+      }),
+    ).rejects.toThrow(/source unavailable/)
+
+    // primary hit → fallback never consulted
+    let fallbackCalls = 0
+    const hitBytes = writeZip([storeEntry('word/media/image1.png', Buffer.from('primary-bytes'))])
+    const result = await materializeDocx(Buffer.from(slim), async () => trackableZip(hitBytes), {
+      fallbackSourceFor: async () => {
+        fallbackCalls += 1
+        return null
+      },
+    })
+    expect(fallbackCalls).toBe(0)
+    const entries = await readZipEntries(bufferSource(result))
+    const restored = entries.find((e) => e.name === 'word/media/image1.png')
+    expect(
+      Buffer.from(await bufferSource(result).read(restored!.dataOffset, restored!.csize)),
+    ).toEqual(Buffer.from('primary-bytes'))
   })
 })
 

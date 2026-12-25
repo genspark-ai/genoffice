@@ -284,6 +284,26 @@ export default function App() {
   selectedSidRef.current = selectedSid
   const dirty = text !== savedText
 
+  // buffer bridge: the shell versions panel asks for the live editor text so
+  // its dirty flag and commit reflect unsaved edits (2026-12-24 unified panel).
+  // Refs + a mount-once subscription: resubscribing on every keystroke could
+  // drop a request arriving mid-render and re-bound the IPC listener per edit.
+  const dirtyRef = useRef(dirty)
+  dirtyRef.current = dirty
+  useEffect(() => {
+    return window.htmlApi.onVersionsBufferRequest((reqId, purpose) => {
+      const current = textRef.current
+      window.htmlApi.versionsBufferReply(
+        reqId,
+        // the 1s stats poll only needs the text; bytes are encoded for
+        // commit/diff
+        purpose === 'stats' ? null : new TextEncoder().encode(current),
+        current,
+        dirtyRef.current,
+      )
+    })
+  }, [])
+
   const getMap = useCallback((): ParseMap => {
     const cached = mapRef.current
     // the initial load swaps the text without bumping the version, so the source itself is part of the key

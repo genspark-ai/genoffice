@@ -55,6 +55,7 @@ import {
 } from '../../../slides/src/main/slides-main'
 import { rendererUrl, safeExternalUrl } from '@genoffice/electron-utils'
 import type { DocumentTabKind, OpenDocumentTab, TabKind, TabSummary } from '../shared/tabs-api'
+import { VERSIONS_DRAWER_WIDTH } from '../shared/versions-api'
 import { isSettledRect, tabStripHeight } from '../shared/tab-drag-geometry'
 import { mostRecentlyActive } from './whiteboard-insert'
 import { fileTitle } from './app-routing'
@@ -116,6 +117,11 @@ export class TabManager {
   /** tabs mid unsaved-changes prompt, so a second close click doesn't stack dialogs */
   private readonly closingIds = new Set<string>()
   private closedListener: ((tab: { kind: TabKind; filePath: string }) => void) | null = null
+  /** a tab's document path changed (Save As / first save / rename) */
+  onFilePathChanged: ((oldPath: string | undefined, newPath: string) => void) | null = null
+  /** the shell versions diff modal covers the window: editor views (native
+   *  layers above shell DOM) stay hidden until the modal closes */
+  private versionsModalOpen = false
   /** views whose HTML-fullscreen listeners are installed: a view that leaves
    *  for a detached window and docks back must not get a second pair */
   private readonly fullScreenTracked = new WeakSet<WebContentsView>()
@@ -240,7 +246,55 @@ export class TabManager {
     // grows with it — positioning the view at the unscaled constant would paint
     // the document underneath a taller tab strip.
     const strip = tabStripHeight(this.uiScale())
-    return { x: 0, y: strip, width, height: Math.max(0, height - strip) }
+    // The versions drawer lives in the shell chrome's right gutter: the editor
+    // view shrinks by the drawer width while it is open, so the drawer paints
+    // beside the document instead of under it (editor views cover all shell
+    // DOM — 2026-12-24 redesign). The shell renderer is zoomed by --ui-scale
+    // and its CSS 340px drawer is 340×scale physical px, so the gutter must
+    // scale the same way or drawer and gutter disagree.
+    const drawer = this.versionsDrawerOpen
+      ? Math.min(Math.round(VERSIONS_DRAWER_WIDTH * this.uiScale()), width)
+      : 0
+    return {
+      x: 0,
+      y: strip,
+      width: Math.max(0, width - drawer),
+      height: Math.max(0, height - strip),
+    }
+  }
+
+  /**
+   * The versions drawer (right gutter beside the document). Opening or closing
+   * re-fits the active editor view so the drawer paints beside it, never under
+   * it; the shell chrome repaints via the onVersionsDrawerChanged hook.
+   */
+  private versionsDrawerOpen = false
+  onVersionsDrawerChanged: ((open: boolean) => void) | null = null
+  isVersionsDrawerOpen(): boolean {
+    return this.versionsDrawerOpen
+  }
+  /** webContents id of the active tab's editor view, for per-tab IPC auth */
+  activeViewWcId(): number | null {
+    const active = this.tabs.find((t) => t.id === this.activeId)
+    return active?.view ? active.view.webContents.id : null
+  }
+  /** Hide the active editor view while the shell diff modal is open; it is a
+   *  native WebContentsView painted above all shell DOM, so otherwise the
+   *  modal is literally behind the document (user screenshot). */
+  setVersionsModalOpen(open: boolean): void {
+    if (this.versionsModalOpen === open) return
+    this.versionsModalOpen = open
+    for (const t of this.tabs) {
+      if (!t.view) continue
+      t.view.setVisible(!open && t.id === this.activeId)
+    }
+  }
+
+  setVersionsDrawer(open: boolean): void {
+    if (this.versionsDrawerOpen === open) return
+    this.versionsDrawerOpen = open
+    this.layout()
+    this.onVersionsDrawerChanged?.(open)
   }
 
   /** Grow/restore a tab view over the tab strip on request (slides show fullscreen) */
@@ -629,7 +683,7 @@ export class TabManager {
     const previous = this.tabs.find((t) => t.id === this.activeId)
     if (previous) previous.lastActiveAt = now
     target.lastActiveAt = now
-    for (const t of this.tabs) t.view?.setVisible(t.id === id)
+    for (const t of this.tabs) t.view?.setVisible(!this.versionsModalOpen && t.id === id)
     const bounds = this.contentBounds()
     // a bring-forward while the window is minimized or mid-restore must not
     // zero-size the view being activated (same guard as layout())
@@ -712,9 +766,11 @@ export class TabManager {
   setTabFileFor(webContentsId: number, filePath: string): void {
     const tab = this.tabs.find((t) => t.view?.webContents.id === webContentsId)
     if (!tab) return
+    const oldPath = tab.filePath
     tab.filePath = filePath
     tab.title = basename(filePath)
     this.onChanged()
+    if (oldPath !== filePath) this.onFilePathChanged?.(oldPath, filePath)
   }
 
   /** an untitled document named itself before its first save (html: from the first AI request) */
@@ -740,7 +796,10 @@ export class TabManager {
       renamed++
       if (tab.view) affected.push({ kind: tab.kind, webContents: tab.view.webContents })
     }
-    if (renamed > 0) this.onChanged()
+    if (renamed > 0) {
+      this.onChanged()
+      this.onFilePathChanged?.(oldPath, newPath)
+    }
     return affected
   }
 

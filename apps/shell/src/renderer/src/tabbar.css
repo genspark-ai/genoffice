@@ -374,7 +374,8 @@ body.overlay-title-bar .tab-bar-drag-spacer {
 
 .tab-new-btn,
 .tab-overflow-btn,
-.tab-app-menu-btn {
+.tab-app-menu-btn,
+.tab-versions-btn {
   -webkit-app-region: no-drag;
   position: relative;
   flex-shrink: 0;
@@ -393,9 +394,16 @@ body.overlay-title-bar .tab-bar-drag-spacer {
 
 .tab-new-btn:hover,
 .tab-overflow-btn:hover,
-.tab-app-menu-btn:hover {
+.tab-app-menu-btn:hover,
+.tab-versions-btn:hover {
   background: var(--tab-btn-hover);
   color: var(--tabstrip-text-active);
+}
+
+/* version-history button: sits after the strip gutter, before the voice
+   button; only rendered when the active tab has a file (2026-12-24) */
+.tab-versions-btn {
+  margin: 0 2px 0 6px;
 }
 
 .app-frame-content {

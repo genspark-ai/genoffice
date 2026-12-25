@@ -770,6 +770,7 @@ export const tr = {
   aiNameFile: 'AI ile adlandır',
   appUndo: 'Geri Al',
   appRedo: 'Yinele',
+  versionsHistory: 'Sürüm Geçmişi',
   appUnsavedEditOne: '● {count} kaydedilmemiş düzenleme',
   appUnsavedEditMany: '● {count} kaydedilmemiş düzenleme',
   appSavedState: 'Kaydedildi',

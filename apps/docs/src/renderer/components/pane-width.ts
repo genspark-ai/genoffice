@@ -1,7 +1,18 @@
 import { useState, type PointerEvent as ReactPointerEvent } from 'react'
 
 /** Resizable side-pane width persisted in localStorage; drag the returned handler's element to resize */
-export function usePaneWidth(key: string, fallback: number, min: number, max: number) {
+export function usePaneWidth(
+  key: string,
+  fallback: number,
+  min: number,
+  max: number,
+  /**
+   * Pane is anchored to the right edge (resizer on its left): dragging left
+   * grows the pane, dragging right shrinks it. Defaults to false (pane anchored
+   * to the left edge, resizer on its right: drag right to grow).
+   */
+  rightAnchored = false,
+) {
   const [width, setWidth] = useState(() => {
     const n = Number(localStorage.getItem(key))
     return n >= min && n <= max ? n : fallback
@@ -13,7 +24,8 @@ export function usePaneWidth(key: string, fallback: number, min: number, max: nu
     el.setPointerCapture(e.pointerId)
     let next = startW
     const move = (ev: PointerEvent) => {
-      next = Math.min(max, Math.max(min, startW + ev.clientX - startX))
+      const delta = ev.clientX - startX
+      next = Math.min(max, Math.max(min, rightAnchored ? startW - delta : startW + delta))
       setWidth(next)
     }
     const up = () => {

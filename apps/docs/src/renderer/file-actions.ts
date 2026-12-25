@@ -208,6 +208,8 @@ export interface FileActionContext {
   /** clears the comment-undo graveyard on a document swap (optional: tests
    *  build partial contexts) */
   resetCommentUndoStore?: () => void
+  /** fires after a save lands on disk, so the version history pane can refresh */
+  onDocSaved?: () => void
   dirtyRef: { current: boolean }
   saveInFlightRef: { current: boolean }
   saveIncompleteRef: { current: boolean }
@@ -1705,6 +1707,8 @@ export function save(
   newDocName?: string,
   explicitTarget?: ExplicitSaveTarget,
   transform?: SaveTransform,
+  /** names this save in the version history; undefined falls back to the source label */
+  commitMessage?: string,
 ): Promise<boolean> {
   // A save arriving mid-flight waits for the current one instead of failing.
   // Reuse the finished pass only when it left nothing behind — judged by the
@@ -1725,7 +1729,16 @@ export function save(
       // what is left to write is judged on the context that reload produced,
       // which the queue's own check (on the captured one) could not see yet.
       if (ctx.doc && supersededParsed.has(ctx.doc.parsed) && nothingLeft(settled)) return true
-      return saveOnce(settled, saveAs, auto, newDocName, explicitTarget, exportRequest, transform)
+      return saveOnce(
+        settled,
+        saveAs,
+        auto,
+        newDocName,
+        explicitTarget,
+        exportRequest,
+        transform,
+        commitMessage,
+      )
     },
     () => nothingLeft(ctx),
   ).then(async (saved) => {
@@ -1828,6 +1841,7 @@ async function saveOnce(
   explicitTarget?: ExplicitSaveTarget,
   exportRequest?: SaveAsExportRequest,
   transform?: SaveTransform,
+  commitMessage?: string,
 ): Promise<boolean> {
   const { doc, editor } = ctx
   if (!doc || !editor) return false
@@ -1906,10 +1920,12 @@ async function saveOnce(
             dialogNameFor(newDocName, autoName, doc.fileName),
             buffer,
             doc.filePath,
+            commitMessage,
           )
         : await window.desktop.saveDocxNew(
             dialogNameFor(newDocName, autoName, doc.fileName),
             buffer,
+            commitMessage,
           )
       if (!result.ok) {
         const exportAs = (result as Awaited<ReturnType<typeof window.desktop.saveDocxAs>>).exportAs
@@ -1928,7 +1944,7 @@ async function saveOnce(
       if (result.dataUrl) fullBytes = await fetchDocBytes(result.dataUrl)
       if (!doc.filePath) pathlessDocSavedPath = savedPath
     } else {
-      const result = await window.desktop.saveDocx(savedPath, buffer, auto)
+      const result = await window.desktop.saveDocx(savedPath, buffer, auto, commitMessage)
       if (!result.ok) {
         // external-modified: the main process already prompted (or the autosave
         // deferred to a manual save) — stay dirty, no second dialog/error banner
@@ -2163,6 +2179,8 @@ async function saveOnce(
       auto ? t('appAutoSavedAt', { time: new Date().toLocaleTimeString() }) : t('appSaved'),
     )
     if (!auto) showToast(t('appSaved'))
+    // the version history pane listens for this to refresh its list
+    ctx.onDocSaved?.()
     return true
   } catch (err) {
     if (reload) {

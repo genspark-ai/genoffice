@@ -58,6 +58,7 @@ export const tr = {
   ribbonFileExportVideo: 'Video Olarak Dışa Aktar (MP4)…',
   ribbonUnsavedSuffix: ' — Kaydedilmedi',
   ribbonSaveTip: 'Kaydet (⌘S)',
+  versionsHistory: 'Sürüm Geçmişi',
   ribbonAutoSave: 'Otomatik Kaydet',
   ribbonAutoSaveTip: 'Açıkken her 30 saniyede bir dosyaya kaydeder',
   ribbonUndo: 'Geri Al',

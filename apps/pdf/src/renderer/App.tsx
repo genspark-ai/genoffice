@@ -5327,6 +5327,87 @@ export default function App() {
     return tracked
   }
 
+  // shell versions panel buffer bridge (2026-12-24 unification): PDF edits are
+  // pending lists in this renderer until save() writes them. The poll only
+  // needs the dirty flag; a commit flushes pending edits to disk through the
+  // normal save (the shell queues the commit message for the save's version
+  // commit) and then commits the fresh disk bytes.
+  const pdfBridgeDirtyRef = useRef(dirty)
+  pdfBridgeDirtyRef.current = dirty
+  const pdfBridgeSaveRef = useRef<(autosave?: boolean, flushAll?: boolean) => Promise<boolean>>(
+    () => Promise.resolve(false),
+  )
+  pdfBridgeSaveRef.current = save
+  // Build the pending-edits-applied bytes WITHOUT writing anything — the
+  // versions panel's inline PDF diff (design 2026-12-25, round 4). Mirrors
+  // save()'s collection (open drafts folded in, flushAll fields) but never
+  // touches save state, snapshots or the document on disk; main builds the
+  // bytes through a temp file it removes before returning them.
+  const buildBufferBytes = async (): Promise<Uint8Array | null> => {
+    if (!filePath) return null
+    const edits = commitTextDraft()
+    const noteFlush = commitNoteEdit()
+    const result = await window.pdfApi.buildForDiff({
+      path: filePath,
+      ...editsPayload(edits, noteFlush, formFieldsRef.current),
+    })
+    return result.ok ? (result.bytes ?? null) : null
+  }
+  const pdfBridgeBuildRef = useRef<() => Promise<Uint8Array | null>>(() => Promise.resolve(null))
+  pdfBridgeBuildRef.current = buildBufferBytes
+  useEffect(() => {
+    return window.pdfApi.onVersionsBufferRequest((reqId, purpose) => {
+      const isDirty = pdfBridgeDirtyRef.current
+      if (purpose === 'diff' && isDirty) {
+        // exact buffer diff: materialise the pending edits as bytes; the
+        // shell extracts their text and diffs against HEAD (round-4 design)
+        void (async () => {
+          try {
+            const bytes = await pdfBridgeBuildRef.current()
+            if (bytes) {
+              window.pdfApi.versionsBufferReply(reqId, bytes, null, isDirty)
+              return
+            }
+            window.pdfApi.versionsBufferReply(reqId, null, null, isDirty, 'build failed')
+          } catch (err) {
+            window.pdfApi.versionsBufferReply(reqId, null, null, isDirty, String(err))
+          }
+        })()
+        return
+      }
+      if (purpose !== 'commit' || !isDirty) {
+        window.pdfApi.versionsBufferReply(reqId, null, null, isDirty)
+        return
+      }
+      void (async () => {
+        try {
+          const ok = await pdfBridgeSaveRef.current(false, true)
+          if (!ok) {
+            window.pdfApi.versionsBufferReply(
+              reqId,
+              null,
+              null,
+              pdfBridgeDirtyRef.current,
+              'save failed',
+            )
+            return
+          }
+          // save() flushed everything to disk; React may not have re-rendered
+          // the cleared pending lists yet, so report clean explicitly
+          window.pdfApi.versionsBufferReply(reqId, null, null, false)
+        } catch (err) {
+          window.pdfApi.versionsBufferReply(
+            reqId,
+            null,
+            null,
+            pdfBridgeDirtyRef.current,
+            String(err),
+          )
+        }
+      })()
+    })
+  }, [])
+
   // Drain queued saves. This effect runs after every commit, so by the time it fires
   // the in-flight save's reload has rendered and `save` reads post-reload state: the
   // follow-up writes only what is still pending (usually nothing) instead of

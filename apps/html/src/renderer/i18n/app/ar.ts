@@ -47,6 +47,7 @@ export const ar = {
   zoomOut: 'تصغير',
   undo: 'تراجع',
   redo: 'إعادة',
+  versionsHistory: 'سجل الإصدارات',
   cursorPos: 'سطر {line}، عمود {col}',
   charCount: '{n} حرف',
   previewNeedsSave: 'ستظهر الصور والأنماط النسبية في المعاينة بعد حفظ الملف',

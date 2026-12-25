@@ -779,6 +779,7 @@ export const it = {
   aiNameFile: 'Assegna un nome con IA…',
   appUndo: 'Annulla',
   appRedo: 'Ripeti',
+  versionsHistory: 'Cronologia versioni',
   appUnsavedEditOne: '● {count} modifica non salvata',
   appUnsavedEditMany: '● {count} modifiche non salvate',
   appSavedState: 'Salvato',

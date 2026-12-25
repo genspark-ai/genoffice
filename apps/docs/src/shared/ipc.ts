@@ -433,6 +433,68 @@ export interface McpSaveResult {
   dataUrl?: string
 }
 
+/** One saved version of a document in the git-backed history (see docs/document-versioning.md) */
+export interface DocVersionInfo {
+  /** Full commit oid (SHA-1 hex) */
+  oid: string
+  /** Short oid for display */
+  shortOid: string
+  /** What produced the save: manual, autosave, ai, convert, restore or base */
+  source: 'manual' | 'autosave' | 'ai' | 'convert' | 'restore' | 'base'
+  /** Commit message (user-provided or source name) */
+  message?: string
+  /** UTC ISO timestamp */
+  ts: string
+  /** Document size at this version, in bytes */
+  sizeBytes: number
+  /** When set, this version was also mirrored into an external git repository */
+  externalGit?: {
+    /** repository root path */
+    repoRoot: string
+    /** branch the mirror commits to */
+    branch: string
+  }
+}
+
+/** A single line in a version diff hunk. */
+export interface VersionDiffLine {
+  /** 'same' = unchanged, 'add' = only in the new version, 'del' = only in the old */
+  kind: 'same' | 'add' | 'del'
+  /** the line's text (without the leading marker) */
+  text: string
+  /** 1-based line number in the old version, or null for added lines */
+  oldLine: number | null
+  /** 1-based line number in the new version, or null for deleted lines */
+  newLine: number | null
+  /** word-level segments for changed lines (null for unchanged) */
+  words?: Array<{ kind: 'same' | 'add' | 'del'; text: string }>
+}
+
+/** A hunk: a run of context lines around a cluster of changes. */
+export interface VersionDiffHunk {
+  oldStart: number
+  oldLines: number
+  newStart: number
+  newLines: number
+  lines: VersionDiffLine[]
+}
+
+/** The full diff of two document versions. */
+export interface VersionDiff {
+  /** raw content differs although extracted text is identical */
+  contentChanged?: boolean
+  /** true when the two versions are identical */
+  equal: boolean
+  /** hunks with surrounding context; empty when equal */
+  hunks: VersionDiffHunk[]
+  /** total added lines */
+  addedCount: number
+  /** total removed lines */
+  removedCount: number
+  /** true when the inputs were too large to diff line-by-line */
+  truncated?: boolean
+}
+
 /** Chromium's misspelling data for a claimed body right-click (`seq` = the claim it answers) */
 export interface ContextMenuRequest {
   seq: number
@@ -561,6 +623,8 @@ export interface DesktopApi {
     path: string,
     data: ArrayBuffer,
     auto?: boolean,
+    /** commit message for the version history line of this save */
+    message?: string,
   ): Promise<{
     ok: boolean
     error?: string
@@ -626,6 +690,8 @@ export interface DesktopApi {
     defaultName: string,
     data: ArrayBuffer,
     sourcePath?: string | null,
+    /** commit message for the version history line of this save */
+    message?: string,
   ): Promise<{
     ok: boolean
     path?: string
@@ -639,6 +705,8 @@ export interface DesktopApi {
   saveDocxNew(
     defaultName: string,
     data: ArrayBuffer,
+    /** commit message for the version history line of this save */
+    message?: string,
   ): Promise<{
     ok: boolean
     path?: string
@@ -649,6 +717,55 @@ export interface DesktopApi {
   /** MCP-driven output: write the current document to an explicit absolute path
    *  with no dialog; refuses to replace an existing file unless overwrite is true */
   saveDocxTo(path: string, data: ArrayBuffer, overwrite: boolean): Promise<McpSaveResult>
+  /** Git-backed version history of the open document (docs/document-versioning.md) */
+  listDocVersions(path: string): Promise<DocVersionInfo[]>
+  /** Exact bytes of one version, base64; null when the version is gone */
+  readDocVersion(path: string, oid: string): Promise<string | null>
+  /** Open one version as the current document; the disk file is untouched until the next save */
+  openDocVersion(path: string, oid: string): Promise<{ ok: boolean; result?: OpenDocxResult }>
+  /** Unified diff between two versions (extracted text) */
+  diffDocVersions(path: string, oidA: string, oidB: string): Promise<VersionDiff | null>
+  /** Unified diff of the live editor buffer against the branch HEAD */
+  diffDocVersionsBuffer(path: string, data: ArrayBuffer): Promise<VersionDiff | null>
+  /** Manual commit: snapshot the editor buffer (data) or disk bytes as a new version */
+  commitDocVersion(
+    path: string,
+    message?: string,
+    data?: ArrayBuffer,
+    source?: 'commit' | 'manual',
+  ): Promise<{ ok: boolean; oid?: string; error?: string }>
+  /** Status: compare disk bytes against HEAD; added/removed are line stats of the difference */
+  getVersionsStatus(path: string): Promise<{ ok: boolean; hasHead?: boolean; changed?: boolean; headOid?: string; headShortOid?: string; headMessage?: string; headTs?: string; added?: number; removed?: number; error?: string }>
+  /** Whether external-git mirroring is enabled (default: off) */
+  getVersionsMirrorEnabled(): Promise<boolean>
+  /** Enable or disable external-git mirroring */
+  setVersionsMirrorEnabled(enabled: boolean): Promise<boolean>
+  /** Open the shell versions drawer for this document — the ONE versions
+   *  panel of the suite (2026-12-24 unification; the docs pane is gone) */
+  versionsToggleFor(path: string): Promise<unknown>
+  /** Buffer bridge: the shell main asks this view for the live editor buffer;
+   *  answer with versionsBufferReply (bytes + dirty flag) */
+  onVersionsBufferRequest(
+    handler: (reqId: string, purpose: 'stats' | 'diff' | 'commit') => void,
+  ): () => void
+  versionsBufferReply(
+    reqId: string,
+    bytes: Uint8Array | null,
+    text: string | null,
+    dirty: boolean,
+    error?: string,
+    stats?: { added?: number; removed?: number; equal?: boolean },
+  ): void
+  /** The shell versions drawer asks this view to load a version's bytes into
+   *  the editor (docx restore semantics: disk untouched until the next save) */
+  onVersionsRestoreDocx(
+    handler: (req: { reqId: string; path: string; oid: string }) => void,
+  ): () => void
+  versionsRestoreDocxReply(reqId: string, ok: boolean, error?: string): void
+  /** The shell versions drawer asks this view to run the docx commit on the
+   *  live buffer; answer with versionsCommitDocxReply */
+  onVersionsCommitDocx(handler: (req: { reqId: string; path: string; message: string }) => void): () => void
+  versionsCommitDocxReply(reqId: string, ok: boolean, error?: string): void
   /** MCP bridge: receive an editor command pushed by the shell main process */
   onMcpCommand(handler: (message: McpCommandMessage) => void): () => void
   /** MCP bridge: report a command's outcome back to the shell main process */
@@ -881,6 +998,9 @@ export interface DesktopApi {
   /** Close guard chose "Save": main process asks the renderer to run the full save flow */
   onCloseSaveRequest(handler: () => void): () => void
   reportCloseSaveResult(ok: boolean): void
+  /** Close guard chose "Save to history": main process asks the renderer for the live buffer bytes to commit as a version */
+  onCloseHistoryRequest(handler: () => void): () => void
+  reportCloseHistoryResult(ok: boolean): void
   /** keep the native menu's check marks and enabled state in sync with renderer state */
   reportCommandState(state: CommandMenuState): void
   /** the menu bar's commands with their labels, for the Customize Keyboard dialog */

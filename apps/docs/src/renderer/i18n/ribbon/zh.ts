@@ -1105,6 +1105,8 @@ export const zh = {
   ribbonGridlinesTip: '显示/隐藏页面网格线(仅用于对齐,不会打印)',
   ribbonNavPane: '导航窗格',
   ribbonNavPaneTip: '显示/隐藏导航窗格(标题大纲)',
+  ribbonVersions: '历史版本',
+  ribbonVersionsTip: '显示或隐藏文档的历史版本（git 支持）',
   ribbonNewTab: '新建标签',
   ribbonNewTabTip: '新建标签:在新标签中打开当前文档',
   ribbonSplit: '拆分',

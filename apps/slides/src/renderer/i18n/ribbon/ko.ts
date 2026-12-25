@@ -59,6 +59,7 @@ export const ko = {
   ribbonFileExportVideo: '비디오로 내보내기 (MP4)…',
   ribbonUnsavedSuffix: ' — 저장되지 않음',
   ribbonSaveTip: '저장 (⌘S)',
+  versionsHistory: '버전 기록',
   ribbonAutoSave: '자동 저장',
   ribbonAutoSaveTip: '켜면 30초마다 파일에 자동 저장됩니다',
   ribbonUndo: '실행 취소',

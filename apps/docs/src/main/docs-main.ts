@@ -94,6 +94,23 @@ import {
 } from '@genoffice/font-metrics'
 import { createI18n, getUiLang, normalizeLang, setUiLang } from '@genoffice/i18n'
 import { ProjectStore } from '@genoffice/project-store'
+import {
+  commitVersion,
+  ensureRepo,
+  flushVersionCommits,
+  gcRepo,
+  getExternalMirrorInfo,
+  isExternalMirrorEnabled,
+  listVersions,
+  readVersion,
+  setExternalMirrorEnabled,
+  status as versionStatus,
+  versionCommit as universalVersionCommit,
+  documentsHaveSameContent,
+  versionExistsInHistory,
+  type VersionSource,
+} from '@genoffice/doc-versioning'
+import { diffTexts, extractText, formatFromPath } from '@genoffice/doc-diff'
 import type {
   IpcMainInvokeEvent,
   MenuItem,
@@ -321,6 +338,10 @@ const tMain = createI18n({
     autosaveFoundBody: '上次会话有未保存的更改。要恢复自动保存的版本吗?',
     autosaveRestore: '恢复',
     autosaveDiscard: '放弃',
+    closeUnsavedMsg2: '关闭前保存更改？',
+    btnHistorySave: '保存到版本历史',
+    historySaveFailedMsg: '无法保存到版本历史。是否改为保存文件、再次尝试，还是放弃更改？',
+    historySaveFailedDetail: '版本历史提交失败。文件在磁盘上保持不变。',
     btnDontSave: '不保存',
     btnCancel: '取消',
     extModifiedMsg: '文件已被其他程序修改。',
@@ -588,6 +609,7 @@ const tMain = createI18n({
     menuWindow: '窗口',
     menuHelp: '帮助',
     menuShortcuts: '键盘快捷键',
+    menuVersions: '历史版本…',
   },
   en: {
     dlgOpenDoc: 'Open Document',
@@ -617,6 +639,11 @@ const tMain = createI18n({
       'There are unsaved changes from your last session. Restore the autosaved version?',
     autosaveRestore: 'Restore',
     autosaveDiscard: 'Discard',
+    closeUnsavedMsg2: 'Save changes before closing?',
+    btnHistorySave: 'Save to history',
+    historySaveFailedMsg:
+      'Could not save to version history. Save the file instead, retry, or discard the changes?',
+    historySaveFailedDetail: 'The history commit failed. The file on disk stays as it was.',
     btnDontSave: "Don't Save",
     btnCancel: 'Cancel',
     extModifiedMsg: 'The file has been modified by another program.',
@@ -887,6 +914,7 @@ const tMain = createI18n({
     menuWindow: 'Window',
     menuHelp: 'Help',
     menuShortcuts: 'Keyboard Shortcuts',
+    menuVersions: 'Version History…',
   },
   vi: {
     dlgOpenDoc: 'Mở tài liệu',
@@ -916,6 +944,10 @@ const tMain = createI18n({
       'Có những thay đổi chưa được lưu từ phiên làm việc trước của bạn. Khôi phục phiên bản đã lưu tự động?',
     autosaveRestore: 'Khôi phục',
     autosaveDiscard: 'Bỏ qua',
+    closeUnsavedMsg2: 'Lưu thay đổi trước khi đóng?',
+    btnHistorySave: 'Lưu vào lịch sử',
+    historySaveFailedMsg: 'Không thể lưu vào lịch sử. Lưu tệp, thử lại hoặc bỏ qua thay đổi?',
+    historySaveFailedDetail: 'Commit lịch sử thất bại. Tệp trên đĩa giữ nguyên.',
     btnDontSave: 'Không lưu',
     btnCancel: 'Hủy',
     extModifiedMsg: 'Tệp đã được sửa đổi bởi một chương trình khác.',
@@ -1187,6 +1219,7 @@ const tMain = createI18n({
     menuWindow: 'Cửa sổ',
     menuHelp: 'Trợ giúp',
     menuShortcuts: 'Phím tắt bàn phím',
+    menuVersions: 'Lịch sử phiên bản…',
   },
   tr: {
     dlgOpenDoc: 'Belge Aç',
@@ -1216,6 +1249,11 @@ const tMain = createI18n({
       'Son oturumunuzdan kaydedilmemiş değişiklikler var. Otomatik kaydedilen sürüm geri yüklensin mi?',
     autosaveRestore: 'Geri Yükle',
     autosaveDiscard: 'At',
+    closeUnsavedMsg2: 'Kapatmadan önce değişiklikleri kaydetmek ister misiniz?',
+    btnHistorySave: 'Geçmişe kaydet',
+    historySaveFailedMsg:
+      'Geçmişe kaydedilemedi. Dosyayı kaydet, tekrar dene veya değişiklikleri at?',
+    historySaveFailedDetail: 'Geçmiş commit başarısız. Diskteki dosya olduğu gibi kalır.',
     btnDontSave: 'Kaydetme',
     btnCancel: 'İptal',
     extModifiedMsg: 'Dosya başka bir program tarafından değiştirildi.',
@@ -1486,6 +1524,7 @@ const tMain = createI18n({
     menuWindow: 'Pencere',
     menuHelp: 'Yardım',
     menuShortcuts: 'Klavye Kısayolları',
+    menuVersions: 'Sürüm Geçmişi…',
   },
   hu: {
     dlgOpenDoc: 'Dokumentum megnyitása',
@@ -1516,6 +1555,11 @@ const tMain = createI18n({
       'Nem mentett módosítások maradtak az előző munkamenetből. Visszaállítod az automatikusan mentett verziót?',
     autosaveRestore: 'Visszaállítás',
     autosaveDiscard: 'Elvetés',
+    closeUnsavedMsg2: 'Mentedi a módosításokat bezárás előtt?',
+    btnHistorySave: 'Mentés előzményekbe',
+    historySaveFailedMsg:
+      'Nem sikerült az előzményekbe menteni. Menti a fájlt, újrapróbálja, vagy elveti?',
+    historySaveFailedDetail: 'Az előzmény commit sikertelen. A lemezen a fájl változatlan.',
     btnDontSave: 'Ne mentsd',
     btnCancel: 'Mégse',
     extModifiedMsg: 'A fájlt egy másik program módosította.',
@@ -1657,6 +1701,7 @@ const tMain = createI18n({
     menuWindow: 'Ablak',
     menuHelp: 'Súgó',
     menuShortcuts: 'Billentyűparancsok',
+    menuVersions: 'Verzióelőzmények…',
     menuPasteSpecial: 'Irányított beillesztés…',
     menuClear: 'Törlés',
     menuClearFormatting: 'Formázás törlése',
@@ -1815,6 +1860,10 @@ const tMain = createI18n({
     autosaveFoundBody: '前回のセッションに未保存の変更があります。自動保存版を復元しますか?',
     autosaveRestore: '復元',
     autosaveDiscard: '破棄',
+    closeUnsavedMsg2: '閉じる前に変更を保存しますか？',
+    btnHistorySave: '履歴に保存',
+    historySaveFailedMsg: '履歴に保存できませんでした。ファイルを保存、再試行、または変更を破棄？',
+    historySaveFailedDetail: '履歴コミットが失敗しました。ディスク上のファイルは変わりません。',
     btnDontSave: '保存しない',
     btnCancel: 'キャンセル',
     extModifiedMsg: 'このファイルは別のプログラムによって変更されています。',
@@ -2086,6 +2135,7 @@ const tMain = createI18n({
     menuWindow: 'ウィンドウ',
     menuHelp: 'ヘルプ',
     menuShortcuts: 'キーボードショートカット',
+    menuVersions: 'バージョン履歴…',
   },
   ko: {
     dlgOpenDoc: '문서 열기',
@@ -2115,6 +2165,10 @@ const tMain = createI18n({
       '마지막 세션에 저장되지 않은 변경 내용이 있습니다. 자동 저장 버전을 복원할까요?',
     autosaveRestore: '복원',
     autosaveDiscard: '취소',
+    closeUnsavedMsg2: '닫기 전에 변경 사항을 저장하시겠습니까?',
+    btnHistorySave: '기록에 저장',
+    historySaveFailedMsg: '버전에 저장할 수 없습니다. 파일을 저장, 재시도 또는 변경 사항 삭제?',
+    historySaveFailedDetail: '버전 커밋 실패. 디스크의 파일은 그대로입니다.',
     btnDontSave: '저장 안 함',
     btnCancel: '취소',
     extModifiedMsg: '이 파일이 다른 프로그램에서 수정되었습니다.',
@@ -2386,6 +2440,7 @@ const tMain = createI18n({
     menuWindow: '창',
     menuHelp: '도움말',
     menuShortcuts: '키보드 바로 가기',
+    menuVersions: '버전 기록…',
   },
   fr: {
     dlgOpenDoc: 'Ouvrir un document',
@@ -2416,6 +2471,12 @@ const tMain = createI18n({
       'Des modifications non enregistrées existent. Restaurer la version auto-enregistrée ?',
     autosaveRestore: 'Restaurer',
     autosaveDiscard: 'Ignorer',
+    closeUnsavedMsg2: 'Enregistrer les modifications avant de fermer ?',
+    btnHistorySave: "Enregistrer dans l'historique",
+    historySaveFailedMsg:
+      "Impossible d'enregistrer dans l'historique. Enregistrer le fichier, réessayer ou ignorer les modifications ?",
+    historySaveFailedDetail:
+      'Le commit historique a échoué. Le fichier sur le disque reste inchangé.',
     btnDontSave: 'Ne pas enregistrer',
     btnCancel: 'Annuler',
     extModifiedMsg: 'Le fichier a été modifié par un autre programme.',
@@ -2687,6 +2748,7 @@ const tMain = createI18n({
     menuWindow: 'Fenêtre',
     menuHelp: 'Aide',
     menuShortcuts: 'Raccourcis clavier',
+    menuVersions: 'Historique des versions…',
   },
   de: {
     dlgOpenDoc: 'Dokument öffnen',
@@ -2717,6 +2779,12 @@ const tMain = createI18n({
       'Es gibt ungespeicherte Änderungen. Automatisch gespeicherte Version wiederherstellen?',
     autosaveRestore: 'Wiederherstellen',
     autosaveDiscard: 'Verwerfen',
+    closeUnsavedMsg2: 'Änderungen vor dem Schließen speichern?',
+    btnHistorySave: 'In Verlauf speichern',
+    historySaveFailedMsg:
+      'Speichern im Verlauf nicht möglich. Datei speichern, erneut versuchen oder Änderungen verwerfen?',
+    historySaveFailedDetail:
+      'Der Versions-Commit ist fehlgeschlagen. Die Datei auf dem Datenträger bleibt unverändert.',
     btnDontSave: 'Nicht speichern',
     btnCancel: 'Abbrechen',
     extModifiedMsg: 'Die Datei wurde von einem anderen Programm geändert.',
@@ -2988,6 +3056,7 @@ const tMain = createI18n({
     menuWindow: 'Fenster',
     menuHelp: 'Hilfe',
     menuShortcuts: 'Tastenkombinationen',
+    menuVersions: 'Versionenverlauf…',
   },
   es: {
     dlgOpenDoc: 'Abrir documento',
@@ -3017,6 +3086,11 @@ const tMain = createI18n({
       'Hay cambios sin guardar de la última sesión. ¿Restaurar la versión autoguardada?',
     autosaveRestore: 'Restaurar',
     autosaveDiscard: 'Descartar',
+    closeUnsavedMsg2: '¿Guardar los cambios antes de cerrar?',
+    btnHistorySave: 'Guardar en historial',
+    historySaveFailedMsg:
+      'No se pudo guardar en el historial. ¿Guardar el archivo, reintentar o descartar los cambios?',
+    historySaveFailedDetail: 'El commit al historial falló. El archivo en disco queda como estaba.',
     btnDontSave: 'No guardar',
     btnCancel: 'Cancelar',
     extModifiedMsg: 'El archivo ha sido modificado por otro programa.',
@@ -3289,6 +3363,7 @@ const tMain = createI18n({
     menuWindow: 'Ventana',
     menuHelp: 'Ayuda',
     menuShortcuts: 'Atajos de teclado',
+    menuVersions: 'Historial de versiones…',
   },
   th: {
     dlgOpenDoc: 'เปิดเอกสาร',
@@ -3317,6 +3392,10 @@ const tMain = createI18n({
     autosaveFoundBody: 'มีการเปลี่ยนแปลงที่ยังไม่ได้บันทึกจากครั้งก่อน ต้องการกู้คืนหรือไม่?',
     autosaveRestore: 'กู้คืน',
     autosaveDiscard: 'ละทิ้ง',
+    closeUnsavedMsg2: 'บันทึกการเปลี่ยนแปลงก่อนปิดหรือไม่?',
+    btnHistorySave: 'บันทึกลงประวัติ',
+    historySaveFailedMsg: 'บันทึกลงประวัติไม่ได้ บันทึกไฟล์ ลองใหม่ หรือละทิ้งการเปลี่ยนแปลง?',
+    historySaveFailedDetail: 'การบันทึกประวัติล้มเหลว ไฟล์บนดิสก์คงเดิม',
     btnDontSave: 'ไม่บันทึก',
     btnCancel: 'ยกเลิก',
     extModifiedMsg: 'ไฟล์ถูกแก้ไขโดยโปรแกรมอื่น',
@@ -3588,6 +3667,7 @@ const tMain = createI18n({
     menuWindow: 'หน้าต่าง',
     menuHelp: 'วิธีใช้',
     menuShortcuts: 'แป้นพิมพ์ลัด',
+    menuVersions: 'ประวัติเวอร์ชัน…',
   },
   id: {
     dlgOpenDoc: 'Buka Dokumen',
@@ -3617,6 +3697,11 @@ const tMain = createI18n({
       'Ada perubahan yang belum disimpan dari sesi terakhir. Pulihkan versi tersimpan otomatis?',
     autosaveRestore: 'Pulihkan',
     autosaveDiscard: 'Buang',
+    closeUnsavedMsg2: 'Simpan perubahan sebelum menutup?',
+    btnHistorySave: 'Simpan ke riwayat',
+    historySaveFailedMsg:
+      'Tidak dapat menyimpan ke riwayat. Simpan berkas, coba lagi, atau buang perubahan?',
+    historySaveFailedDetail: 'Commit riwayat gagal. Berkas di disk tetap seperti semula.',
     btnDontSave: 'Jangan Simpan',
     btnCancel: 'Batal',
     extModifiedMsg: 'File telah diubah oleh program lain.',
@@ -3887,6 +3972,7 @@ const tMain = createI18n({
     menuWindow: 'Jendela',
     menuHelp: 'Bantuan',
     menuShortcuts: 'Pintasan Papan Ketik',
+    menuVersions: 'Riwayat Versi…',
   },
   ru: {
     dlgOpenDoc: 'Открыть документ',
@@ -3916,6 +4002,11 @@ const tMain = createI18n({
       'Есть несохранённые изменения из прошлого сеанса. Восстановить автосохранённую версию?',
     autosaveRestore: 'Восстановить',
     autosaveDiscard: 'Отклонить',
+    closeUnsavedMsg2: 'Сохранить изменения перед закрытием?',
+    btnHistorySave: 'Сохранить в историю',
+    historySaveFailedMsg:
+      'Не удалось сохранить в историю. Сохранить файл, повторить или отменить изменения?',
+    historySaveFailedDetail: 'Коммит в историю не прошёл. Файл на диске остаётся без изменений.',
     btnDontSave: 'Не сохранять',
     btnCancel: 'Отмена',
     extModifiedMsg: 'Файл был изменён другой программой.',
@@ -4187,6 +4278,7 @@ const tMain = createI18n({
     menuWindow: 'Окно',
     menuHelp: 'Справка',
     menuShortcuts: 'Сочетания клавиш',
+    menuVersions: 'История версий…',
   },
   ar: {
     dlgOpenDoc: 'فتح مستند',
@@ -4216,6 +4308,10 @@ const tMain = createI18n({
       'توجد تغييرات غير محفوظة من الجلسة الأخيرة. هل تريد استعادة النسخة المحفوظة تلقائيًا؟',
     autosaveRestore: 'استعادة',
     autosaveDiscard: 'تجاهل',
+    closeUnsavedMsg2: 'حفظ التغييرات قبل الإغلاق؟',
+    btnHistorySave: 'حفظ في السجل',
+    historySaveFailedMsg: 'تعذّر الحفظ في السجل. احفظ الملف أو أعد المحاولة أو تجاهل التغييرات؟',
+    historySaveFailedDetail: 'فشل حفظ النسخة في السجل. يبقى الملف على القرص كما هو.',
     btnDontSave: 'عدم الحفظ',
     btnCancel: 'إلغاء',
     extModifiedMsg: 'تم تعديل الملف بواسطة برنامج آخر.',
@@ -4487,6 +4583,7 @@ const tMain = createI18n({
     menuWindow: 'نافذة',
     menuHelp: 'تعليمات',
     menuShortcuts: 'اختصارات لوحة المفاتيح',
+    menuVersions: 'سجل الإصدارات…',
   },
   pt: {
     dlgOpenDoc: 'Abrir Documento',
@@ -4516,6 +4613,12 @@ const tMain = createI18n({
       'Há alterações não salvas da sua última sessão. Restaurar a versão salva automaticamente?',
     autosaveRestore: 'Restaurar',
     autosaveDiscard: 'Descartar',
+    closeUnsavedMsg2: 'Salvar alterações antes de fechar?',
+    btnHistorySave: 'Salvar no histórico',
+    historySaveFailedMsg:
+      'Não foi possível salvar no histórico. Salvar o arquivo, tentar de novo ou descartar?',
+    historySaveFailedDetail:
+      'O commit no histórico falhou. O arquivo em disco permanece como estava.',
     btnDontSave: 'Não Salvar',
     btnCancel: 'Cancelar',
     extModifiedMsg: 'O arquivo foi modificado por outro programa.',
@@ -4787,6 +4890,7 @@ const tMain = createI18n({
     menuWindow: 'Janela',
     menuHelp: 'Ajuda',
     menuShortcuts: 'Atalhos de Teclado',
+    menuVersions: 'Histórico de versões…',
   },
   it: {
     dlgOpenDoc: 'Apri documento',
@@ -4816,6 +4920,12 @@ const tMain = createI18n({
       "Ci sono modifiche non salvate dall'ultima sessione. Ripristinare la versione salvata automaticamente?",
     autosaveRestore: 'Ripristina',
     autosaveDiscard: 'Ignora',
+    closeUnsavedMsg2: 'Salvare le modifiche prima di chiudere?',
+    btnHistorySave: 'Salva nella cronologia',
+    historySaveFailedMsg:
+      'Impossibile salvare nella cronologia. Salvare il file, riprovare o annullare le modifiche?',
+    historySaveFailedDetail:
+      'Il commit nella cronologia è fallito. Il file su disco resta invariato.',
     btnDontSave: 'Non salvare',
     btnCancel: 'Annulla',
     extModifiedMsg: 'Il file è stato modificato da un altro programma.',
@@ -5087,6 +5197,7 @@ const tMain = createI18n({
     menuWindow: 'Finestra',
     menuHelp: 'Aiuto',
     menuShortcuts: 'Scelte rapide da tastiera',
+    menuVersions: 'Cronologia versioni…',
   },
   pl: {
     dlgOpenDoc: 'Otwórz dokument',
@@ -5116,6 +5227,11 @@ const tMain = createI18n({
       'Istnieją niezapisane zmiany z ostatniej sesji. Przywrócić wersję zapisaną automatycznie?',
     autosaveRestore: 'Przywróć',
     autosaveDiscard: 'Odrzuć',
+    closeUnsavedMsg2: 'Zapisać zmiany przed zamknięciem?',
+    btnHistorySave: 'Zapisz w historii',
+    historySaveFailedMsg:
+      'Nie udało się zapisać w historii. Zapisać plik, ponowić lub odrzucić zmiany?',
+    historySaveFailedDetail: 'Commit do historii nie powiódł się. Plik na dysku zostaje bez zmian.',
     btnDontSave: 'Nie zapisuj',
     btnCancel: 'Anuluj',
     extModifiedMsg: 'Plik został zmodyfikowany przez inny program.',
@@ -5387,6 +5503,7 @@ const tMain = createI18n({
     menuWindow: 'Okno',
     menuHelp: 'Pomoc',
     menuShortcuts: 'Skróty klawiaturowe',
+    menuVersions: 'Historia wersji…',
   },
   cs: {
     dlgOpenDoc: 'Otevřít dokument',
@@ -5416,6 +5533,11 @@ const tMain = createI18n({
       'Z poslední relace existují neuložené změny. Obnovit automaticky uloženou verzi?',
     autosaveRestore: 'Obnovit',
     autosaveDiscard: 'Zahodit',
+    closeUnsavedMsg2: 'Uložit změny před zavřením?',
+    btnHistorySave: 'Uložit do historie',
+    historySaveFailedMsg:
+      'Nepodařilo se uložit do historie. Uložit soubor, zopakovat nebo zahodit změny?',
+    historySaveFailedDetail: 'Commit do historie selhal. Soubor na disku zůstává bez zmian.',
     btnDontSave: 'Neukládat',
     btnCancel: 'Zrušit',
     extModifiedMsg: 'Soubor byl změněn jiným programem.',
@@ -5687,6 +5809,7 @@ const tMain = createI18n({
     menuWindow: 'Okno',
     menuHelp: 'Nápověda',
     menuShortcuts: 'Klávesové zkratky',
+    menuVersions: 'Historie verzí…',
   },
   nl: {
     dlgOpenDoc: 'Document openen',
@@ -5716,6 +5839,12 @@ const tMain = createI18n({
       'Er zijn niet-opgeslagen wijzigingen van uw laatste sessie. De automatisch opgeslagen versie herstellen?',
     autosaveRestore: 'Herstellen',
     autosaveDiscard: 'Negeren',
+    closeUnsavedMsg2: 'Wijzigingen opslaan voordat u sluit?',
+    btnHistorySave: 'Opslaan in geschiedenis',
+    historySaveFailedMsg:
+      'Opslaan in geschiedenis mislukt. Bestand opslaan, opnieuw proberen of wijzigingen verwerpen?',
+    historySaveFailedDetail:
+      'De geschiedenis-commit is mislukt. Het bestand op schijf blijft ongewijzigd.',
     btnDontSave: 'Niet opslaan',
     btnCancel: 'Annuleren',
     extModifiedMsg: 'Het bestand is door een ander programma gewijzigd.',
@@ -5987,6 +6116,7 @@ const tMain = createI18n({
     menuWindow: 'Venster',
     menuHelp: 'Help',
     menuShortcuts: 'Sneltoetsen',
+    menuVersions: 'Versiegeschiedenis…',
   },
   ms: {
     dlgOpenDoc: 'Buka Dokumen',
@@ -6016,6 +6146,11 @@ const tMain = createI18n({
       'Terdapat perubahan yang belum disimpan daripada sesi terakhir anda. Pulihkan versi yang disimpan secara automatik?',
     autosaveRestore: 'Pulihkan',
     autosaveDiscard: 'Buang',
+    closeUnsavedMsg2: 'Simpan perubahan sebelum menutup?',
+    btnHistorySave: 'Simpan ke sejarah',
+    historySaveFailedMsg:
+      'Tidak dapat menyimpan ke sejarah. Simpan fail, cuba lagi, atau buang perubahan?',
+    historySaveFailedDetail: 'Commit sejarah gagal. Fail pada cakera kekal seperti asal.',
     btnDontSave: 'Jangan Simpan',
     btnCancel: 'Batal',
     extModifiedMsg: 'Fail telah diubah oleh program lain.',
@@ -6287,6 +6422,7 @@ const tMain = createI18n({
     menuWindow: 'Tetingkap',
     menuHelp: 'Bantuan',
     menuShortcuts: 'Pintasan Papan Kekunci',
+    menuVersions: 'Sejarah Versi…',
   },
   he: {
     dlgOpenDoc: 'פתיחת מסמך',
@@ -6315,6 +6451,11 @@ const tMain = createI18n({
     autosaveFoundBody: 'קיימים שינויים שלא נשמרו מהפעלה הקודמת. לשחזר את הגרסה שנשמרה אוטומטית?',
     autosaveRestore: 'שחזר',
     autosaveDiscard: 'התעלם',
+    closeUnsavedMsg2: 'לשמור שינויים לפני סגירה?',
+    btnHistorySave: 'שמור בהיסטוריה',
+    historySaveFailedMsg:
+      'לא ניתן לשמור בהיסטוריה. לשמור את הקובץ, לנסות שוב או לוותר על השינויים?',
+    historySaveFailedDetail: 'הקומיט בהיסטוריה נכשל. הקובץ על הדיסק נשאר כפי שהיה.',
     btnDontSave: 'אל תשמור',
     btnCancel: 'ביטול',
     extModifiedMsg: 'הקובץ שונה על ידי תוכנית אחרת.',
@@ -6584,6 +6725,7 @@ const tMain = createI18n({
     menuWindow: 'חלון',
     menuHelp: 'עזרה',
     menuShortcuts: 'קיצורי מקלדת',
+    menuVersions: 'היסטוריית גרסאות…',
   },
   hi: {
     dlgOpenDoc: 'दस्तावेज़ खोलें',
@@ -6613,6 +6755,11 @@ const tMain = createI18n({
       'आपके पिछले सत्र से सहेजे नहीं गए परिवर्तन हैं। स्वतः सहेजा गया संस्करण पुनर्स्थापित करें?',
     autosaveRestore: 'पुनर्स्थापित करें',
     autosaveDiscard: 'छोड़ें',
+    closeUnsavedMsg2: 'बंद करने से पहले परिवर्तन सहेजें?',
+    btnHistorySave: 'इतिहास में सहेजें',
+    historySaveFailedMsg:
+      'इतिहास में सहेजा नहीं जा सका। फ़ाइल सहेजें, पुनः प्रयास करें, या परिवर्तन छोड़ दें?',
+    historySaveFailedDetail: 'इतिहास कमिट विफल। डिस्क पर फ़ाइल जैसी थी वैसी ही है।',
     btnDontSave: 'न सहेजें',
     btnCancel: 'रद्द करें',
     extModifiedMsg: 'फ़ाइल को किसी अन्य प्रोग्राम ने बदल दिया है।',
@@ -6884,6 +7031,7 @@ const tMain = createI18n({
     menuWindow: 'विंडो',
     menuHelp: 'सहायता',
     menuShortcuts: 'कीबोर्ड शॉर्टकट',
+    menuVersions: 'संस्करण इतिहास…',
   },
   'zh-TW': {
     dlgOpenDoc: '開啟文件',
@@ -6911,6 +7059,10 @@ const tMain = createI18n({
     autosaveFoundBody: '上次工作階段有未儲存的變更。要復原自動儲存的版本嗎?',
     autosaveRestore: '復原',
     autosaveDiscard: '放棄',
+    closeUnsavedMsg2: '關閉前儲存變更？',
+    btnHistorySave: '儲存到版本歷史',
+    historySaveFailedMsg: '無法儲存到版本歷史。儲存檔案、重試或放棄變更？',
+    historySaveFailedDetail: '版本歷史提交失敗。磁碟上的檔案保持不變。',
     btnDontSave: '不儲存',
     btnCancel: '取消',
     extModifiedMsg: '檔案已被其他程式修改。',
@@ -7178,6 +7330,7 @@ const tMain = createI18n({
     menuWindow: '視窗',
     menuHelp: '說明',
     menuShortcuts: '鍵盤快速鍵',
+    menuVersions: '版本記錄…',
   },
 })
 type MainKey = Parameters<typeof tMain>[1]
@@ -8032,6 +8185,24 @@ async function loadDocx(
   // reopen with the user's password), so a bad save never loses the source file
   const hash = lazy?.hash ?? sha256Hex(original)
   if (!isHiddenExportPath(filePath)) await archiveOriginal(filePath, hash, size)
+  // Version history: make sure the document has a repo and a base version of
+  // its current on-disk state, so the history is never empty after an open.
+  // Best-effort and skipped for encrypted files (ciphertext is not versionable).
+  if (!isHiddenExportPath(filePath) && !encrypted) {
+    const userDataDir = app.getPath('userData')
+    void ensureRepo({ userDataDir, docPath: filePath })
+      .then(() =>
+        commitVersion({
+          userDataDir,
+          docPath: filePath,
+          bytes: original,
+          source: 'base',
+          // Content-level dedup is built in: byte-identical or ZIP-equal
+          // content skips; a re-open after a no-op save adds no duplicate.
+        }),
+      )
+      .catch((err) => console.warn('[doc-versioning] base commit failed:', err))
+  }
   const recovery = await maybeRecoverDocBytes(filePath, plainBytes)
   let bytes = recovery.bytes
   let recovered = recovery.recovered
@@ -8612,6 +8783,71 @@ function getProjectStore(): ProjectStore {
   return projectStore
 }
 
+// ── document version history (git-backed, see docs/document-versioning.md) ──
+//
+// Best-effort: every call is wrapped so a damaged or unwritable version store
+// can never fail a save or an open. Encrypted documents are skipped: their
+// on-disk bytes are ciphertext, and a version of ciphertext could never be
+// restored through the editor.
+
+/**
+ * Materialize a save buffer's lazy-media placeholders.
+ *
+ * Last-resort adoption: placeholders may name hashes with no source
+ * registered in this session (a version-store artifact loaded through a path
+ * that does not adopt — an old slim commit from an earlier build). Register
+ * those hashes against the file being saved and retry once: the media then
+ * resolves from the current file's parts (substituted, but structurally
+ * valid). A second failure propagates — the save handler reports it as
+ * before. (Manual scenario: restore of a dangling-placeholder version then
+ * blocked every later save with "lazy media source unavailable".)
+ */
+async function materializeForSave(
+  data: Buffer | ArrayBuffer,
+  filePath: string,
+  wcId: number,
+): Promise<{ bytes: Buffer; hashes: Set<string> }> {
+  const buf = Buffer.isBuffer(data) ? Buffer.from(data) : Buffer.from(new Uint8Array(data))
+  // D: when the on-disk source cannot serve a placeholder (deleted/locked
+  // file, part renamed between versions, dangling artifact), the version
+  // store's HEAD blob is the independent copy of the document's media.
+  const headFallback = { userDataDir: app.getPath('userData'), docPath: filePath }
+  try {
+    return await materializeLazyDocx(buf, { headFallback })
+  } catch {
+    await adoptLazyMediaHashes(buf, filePath, wcId)
+    try {
+      return await materializeLazyDocx(buf, { headFallback })
+    } catch (err) {
+      // E: telemetry — the residual-hole frequency is otherwise invisible;
+      // the error text carries the missing part name.
+      console.warn('[lazy-media] save materialize failed for', filePath, String(err))
+      throw err
+    }
+  }
+}
+
+/**
+ * Fire-and-forget: commit the bytes that just landed on disk as a new version.
+ * `message` names the save in the history ("Saved 14:03", a manual commit's
+ * text); without it the commit falls back to the source label.
+ */
+function versionCommit(
+  filePath: string,
+  bytes: Buffer,
+  source: VersionSource,
+  message?: string,
+): void {
+  universalVersionCommit(
+    app.getPath('userData'),
+    filePath,
+    bytes,
+    source,
+    () => isEncryptedDocx(bytes),
+    message,
+  )
+}
+
 /**
  * Fired when a save lands on a new path (save-as / first silent save). The shell
  * uses it to sync the tab title/path, record recents and apply a pending project —
@@ -8865,6 +9101,15 @@ const reissuedDoc = (
 export function registerDocsIpc(): void {
   registerZoteroIpc()
   void app.whenReady().then(registerLazyMediaProtocol)
+  // Pack the version store's loose objects once an hour so a long session with
+  // many saves does not leave thousands of tiny objects on disk. Best-effort.
+  void app.whenReady().then(() => {
+    const gcTimer = setInterval(
+      () => void gcRepo(app.getPath('userData')).catch(() => undefined),
+      60 * 60 * 1000,
+    )
+    gcTimer.unref?.()
+  })
   // Node fetch (undici) direct connections get reset under VPN/tun setups; retry over Chromium's stack
   setRescueFetch((url, init) => net.fetch(url, init))
   setAiUserAgent(`GenOffice/${app.getVersion()}`)
@@ -9066,7 +9311,7 @@ export function registerDocsIpc(): void {
 
   ipcMain.handle(
     'docs:save',
-    async (event, filePath: string, data: ArrayBuffer, auto?: boolean) => {
+    async (event, filePath: string, data: ArrayBuffer, auto?: boolean, message?: string) => {
       try {
         // only paths this renderer opened or chose via save-as may be overwritten
         if (typeof filePath !== 'string' || !canDocWrite(event.sender.id, filePath)) {
@@ -9101,9 +9346,18 @@ export function registerDocsIpc(): void {
         // Snapshot desired state: the disk password remains unchanged until the
         // atomic write succeeds, and a newer ribbon intent survives this save.
         const passwordState = snapshotDocPassword(event.sender.id, filePath)
-        const { bytes: plain, hashes } = await materializeLazyDocx(Buffer.from(data))
+        const { bytes: plain, hashes } = await materializeForSave(data, filePath, event.sender.id)
         const bytes = passwordState.password ? encryptDocx(plain, passwordState.password) : plain
         await atomicWriteFile(filePath, bytes)
+        // The history line names the save: a manual commit carries its message.
+        // Autosaves fall back to the source label; the relative time already
+        // shows when the version was made, so no timestamped message is needed.
+        versionCommit(
+          filePath,
+          bytes,
+          auto === true ? 'autosave' : 'manual',
+          typeof message === 'string' && message.trim() ? message.trim() : undefined,
+        )
         // Teardown may have cleared all in-memory secrets while the atomic
         // write was pending. Never resurrect state for an orphaned renderer.
         if (tornDownWcIds.has(event.sender.id)) {
@@ -9300,7 +9554,13 @@ export function registerDocsIpc(): void {
 
   ipcMain.handle(
     'docs:save-as',
-    async (event, defaultName: string, data: ArrayBuffer, sourcePath?: string | null) => {
+    async (
+      event,
+      defaultName: string,
+      data: ArrayBuffer,
+      sourcePath?: string | null,
+      message?: string,
+    ) => {
       // an orphaned (closed-tab) renderer must not open dialogs or land new files
       if (tornDownWcIds.has(event.sender.id)) return { ok: false }
       const result = await saveDialog(event, {
@@ -9326,9 +9586,19 @@ export function registerDocsIpc(): void {
           event.sender.id,
           typeof sourcePath === 'string' && sourcePath ? sourcePath : null,
         )
-        const { bytes: plain, hashes } = await materializeLazyDocx(Buffer.from(data))
+        const { bytes: plain, hashes } = await materializeForSave(
+          data,
+          result.filePath,
+          event.sender.id,
+        )
         const bytes = passwordState.password ? encryptDocx(plain, passwordState.password) : plain
         await atomicWriteFile(result.filePath, bytes)
+        versionCommit(
+          result.filePath,
+          bytes,
+          'manual',
+          typeof message === 'string' && message.trim() ? message.trim() : undefined,
+        )
         if (tornDownWcIds.has(event.sender.id)) return { ok: false }
         allowDocWrite(event.sender.id, result.filePath)
         rememberOpenDoc(event.sender.id, result.filePath)
@@ -9361,48 +9631,61 @@ export function registerDocsIpc(): void {
     },
   )
 
-  ipcMain.handle('docs:save-new', async (event, defaultName: string, data: ArrayBuffer) => {
-    try {
-      // a discarded draft in an orphaned renderer must not silently persist
-      // itself to the default folder after the user chose Don't Save
-      if (tornDownWcIds.has(event.sender.id)) return { ok: false }
-      const filePath = uniquePathIn(defaultSaveDir(), defaultName)
-      const passwordState = snapshotDocPassword(event.sender.id, null)
-      const { bytes: plain, hashes } = await materializeLazyDocx(Buffer.from(data))
-      const bytes = passwordState.password ? encryptDocx(plain, passwordState.password) : plain
-      await atomicWriteFile(filePath, bytes)
-      // teardown may have happened while the write was in flight — the path is
-      // freshly created, so rolling it back is safe (mirrors docs:write-recovery)
-      if (tornDownWcIds.has(event.sender.id)) {
-        await unlink(filePath).catch(() => {})
-        return { ok: false }
+  ipcMain.handle(
+    'docs:save-new',
+    async (event, defaultName: string, data: ArrayBuffer, message?: string) => {
+      try {
+        // a discarded draft in an orphaned renderer must not silently persist
+        // itself to the default folder after the user chose Don't Save
+        if (tornDownWcIds.has(event.sender.id)) return { ok: false }
+        const filePath = uniquePathIn(defaultSaveDir(), defaultName)
+        const passwordState = snapshotDocPassword(event.sender.id, null)
+        const { bytes: plain, hashes } = await materializeForSave(data, filePath, event.sender.id)
+        const bytes = passwordState.password ? encryptDocx(plain, passwordState.password) : plain
+        await atomicWriteFile(filePath, bytes)
+        versionCommit(
+          filePath,
+          bytes,
+          'manual',
+          typeof message === 'string' && message.trim() ? message.trim() : undefined,
+        )
+        // teardown may have happened while the write was in flight — the path is
+        // freshly created, so rolling it back is safe (mirrors docs:write-recovery)
+        if (tornDownWcIds.has(event.sender.id)) {
+          await unlink(filePath).catch(() => {})
+          return { ok: false }
+        }
+        allowDocWrite(event.sender.id, filePath)
+        rememberOpenDoc(event.sender.id, filePath)
+        await rememberDiskState(event.sender.id, filePath, sha256Hex(bytes))
+        pointLazyMediaAt(
+          hashes,
+          filePath,
+          event.sender.id,
+          passwordState.password ? plain : undefined,
+        )
+        if (tornDownWcIds.has(event.sender.id)) {
+          await unlink(filePath).catch(() => {})
+          return { ok: false }
+        }
+        const passwordIntentPending = commitDocPasswordSave(
+          event.sender.id,
+          passwordState,
+          filePath,
+        )
+        pushRecent(filePath)
+        const savedPath = notifyFileSaved(event.sender, filePath)
+        return {
+          ok: true,
+          path: savedPath,
+          passwordIntentPending,
+          ...reissuedDoc(!!passwordState.password, hashes, plain),
+        }
+      } catch (err) {
+        return { ok: false, error: String(err) }
       }
-      allowDocWrite(event.sender.id, filePath)
-      rememberOpenDoc(event.sender.id, filePath)
-      await rememberDiskState(event.sender.id, filePath, sha256Hex(bytes))
-      pointLazyMediaAt(
-        hashes,
-        filePath,
-        event.sender.id,
-        passwordState.password ? plain : undefined,
-      )
-      if (tornDownWcIds.has(event.sender.id)) {
-        await unlink(filePath).catch(() => {})
-        return { ok: false }
-      }
-      const passwordIntentPending = commitDocPasswordSave(event.sender.id, passwordState, filePath)
-      pushRecent(filePath)
-      const savedPath = notifyFileSaved(event.sender, filePath)
-      return {
-        ok: true,
-        path: savedPath,
-        passwordIntentPending,
-        ...reissuedDoc(!!passwordState.password, hashes, plain),
-      }
-    } catch (err) {
-      return { ok: false, error: String(err) }
-    }
-  })
+    },
+  )
 
   ipcMain.handle(
     'docs:create-document',
@@ -9438,9 +9721,10 @@ export function registerDocsIpc(): void {
         }
         await mkdir(dirname(filePath), { recursive: true })
         const passwordState = snapshotDocPassword(event.sender.id, null)
-        const { bytes: plain, hashes } = await materializeLazyDocx(Buffer.from(data))
+        const { bytes: plain, hashes } = await materializeForSave(data, filePath, event.sender.id)
         const bytes = passwordState.password ? encryptDocx(plain, passwordState.password) : plain
         await atomicWriteFile(filePath, bytes)
+        versionCommit(filePath, bytes, 'ai')
         // teardown may have happened while the write was in flight — only a file
         // this handler created is safe to roll back; an overwritten one stays
         const rollback = async (): Promise<{ ok: false }> => {
@@ -9477,6 +9761,365 @@ export function registerDocsIpc(): void {
   )
 
   ipcMain.handle('docs:recent', () => readRecentFiles())
+
+  // ---- document version history (git-backed) ----
+
+  /** Whether external-git mirroring is enabled (default: off). */
+  ipcMain.handle('docs:versions:mirror-enabled', () =>
+    isExternalMirrorEnabled(app.getPath('userData')),
+  )
+
+  /** Enable or disable external-git mirroring. */
+  ipcMain.handle('docs:versions:mirror-set', (_event, enabled: unknown) => {
+    if (typeof enabled !== 'boolean') return false
+    setExternalMirrorEnabled(app.getPath('userData'), enabled)
+    return true
+  })
+
+  /** List the saved versions of a document, newest first. */
+  ipcMain.handle('docs:versions:list', async (event, filePath: string) => {
+    if (typeof filePath !== 'string') return []
+    // only documents this renderer has open (same grant as saving) may list history
+    if (!canDocWrite(event.sender.id, filePath)) return []
+    const userDataDir = app.getPath('userData')
+    const versions = await listVersions({ userDataDir, docPath: filePath })
+    // attach external-git mirror info so the UI can show which versions are
+    // also committed to the document's own git repository (when it lives in one)
+    const mirror = getExternalMirrorInfo(filePath, userDataDir)
+    if (mirror) {
+      for (const version of versions) {
+        version.externalGit = { repoRoot: mirror.repoRoot, branch: mirror.branch }
+      }
+    }
+    return versions
+  })
+
+  /** Read the exact bytes of one version (for preview or restore), base64. */
+  ipcMain.handle('docs:versions:read', async (event, filePath: string, oid: string) => {
+    if (typeof filePath !== 'string' || typeof oid !== 'string') return null
+    if (!canDocWrite(event.sender.id, filePath)) return null
+    const userDataDir = app.getPath('userData')
+    if (!(await versionExistsInHistory({ userDataDir, docPath: filePath, oid }))) return null
+    const bytes = await readVersion({ userDataDir, docPath: filePath, oid })
+    return bytes ? Buffer.from(bytes).toString('base64') : null
+  })
+
+  /**
+   * Diff two versions of a document: extract comparable text from each and
+   * return a unified diff the renderer can display. Returns null when either
+   * version's text cannot be extracted (e.g. encrypted or corrupt bytes).
+   */
+  ipcMain.handle(
+    'docs:versions:diff',
+    async (event, filePath: string, oidA: string, oidB: string) => {
+      if (typeof filePath !== 'string' || typeof oidA !== 'string' || typeof oidB !== 'string')
+        return null
+      if (!canDocWrite(event.sender.id, filePath)) return null
+      const userDataDir = app.getPath('userData')
+      const [okA, okB] = await Promise.all([
+        versionExistsInHistory({ userDataDir, docPath: filePath, oid: oidA }),
+        versionExistsInHistory({ userDataDir, docPath: filePath, oid: oidB }),
+      ])
+      if (!okA || !okB) return null
+      const [bytesA, bytesB] = await Promise.all([
+        readVersion({ userDataDir, docPath: filePath, oid: oidA }),
+        readVersion({ userDataDir, docPath: filePath, oid: oidB }),
+      ])
+      if (!bytesA || !bytesB) return null
+      const format = formatFromPath(filePath)
+      const [textA, textB] = await Promise.all([
+        extractText(bytesA, format),
+        extractText(bytesB, format),
+      ])
+      if (textA === null || textB === null) return null
+      return {
+        ...diffTexts(textA, textB),
+        contentChanged: !documentsHaveSameContent(bytesA, bytesB),
+      }
+    },
+  )
+
+  /**
+   * Extracted-text cache for the branch HEAD, keyed by `<docPath>\u0000<headOid>`.
+   * The versions pane polls status and buffer-diff every 3s; without this
+   * cache each tick re-inflates and re-parses the HEAD document (JSZip +
+   * XML) for a document that has not changed. Entries are dropped when the
+   * HEAD oid changes, so the cache can never serve stale HEAD text.
+   */
+  const headTextCache = new Map<string, string | null>()
+  /**
+   * BH-J: extracted text of the live disk file, keyed by path and validated
+   * by (mtimeMs, size) — the status poll runs every 3s while the document is
+   * dirty and re-extracting the whole document each tick was the expensive
+   * half of the double-read (versionStatus already reads the bytes).
+   */
+  const diskTextCache = new Map<
+    string,
+    { mtimeMs: number; size: number; text: string | null; encrypted: boolean }
+  >()
+  const DISK_TEXT_CACHE_MAX = 16
+  // BH-N: global cap — the per-docPath eviction below leaves entries of
+  // CLOSED documents in the map forever (a long session opens/closes many).
+  // Map iteration order is insertion order: evict the oldest over the cap.
+  const HEAD_TEXT_CACHE_MAX = 16
+  const cachedHeadText = async (
+    docPath: string,
+    headOid: string,
+    headBytes: Uint8Array,
+  ): Promise<string | null> => {
+    const key = `${docPath}\u0000${headOid}`
+    if (headTextCache.has(key)) {
+      // LRU refresh: re-insert so the cap evicts truly stale entries first.
+      const hit = headTextCache.get(key)!
+      headTextCache.delete(key)
+      headTextCache.set(key, hit)
+      return hit
+    }
+    let text: string | null
+    try {
+      text = await extractText(headBytes, formatFromPath(docPath))
+    } catch {
+      text = null
+    }
+    // Bound the cache: one entry per document; old-oid entries for the same
+    // docPath are dropped so a long session cannot grow it unboundedly.
+    for (const k of headTextCache.keys()) {
+      if (k.startsWith(`${docPath}\u0000`)) headTextCache.delete(k)
+    }
+    headTextCache.set(key, text)
+    while (headTextCache.size > HEAD_TEXT_CACHE_MAX) {
+      const oldest = headTextCache.keys().next().value
+      if (oldest === undefined) break
+      headTextCache.delete(oldest)
+    }
+    return text
+  }
+
+  /**
+   * Diff the live editor buffer against the branch HEAD: the renderer sends
+   * the bytes it would save now, the main process diffs them against the last
+   * committed version. This is what powers the +N/−N "what changed" line in
+   * the versions pane before anything is saved.
+   */
+  ipcMain.handle(
+    'docs:versions:diff-buffer',
+    async (event, filePath: string, data: ArrayBuffer) => {
+      if (typeof filePath !== 'string' || !(data instanceof ArrayBuffer)) return null
+      // BH-M: cap the live-buffer diff like every other renderer-supplied byte
+      // path — the versions pane polls this every 3s with the whole document,
+      // so an unbounded ArrayBuffer is a main-process memory amplifier.
+      if (data.byteLength > MAX_OPEN_BYTES) return null
+      if (!canDocWrite(event.sender.id, filePath)) return null
+      const userDataDir = app.getPath('userData')
+      try {
+        if (!existsSync(filePath)) return null
+        const head = await versionStatus({ userDataDir, docPath: filePath })
+        if (!head.hasHead || !head.headOid) return null
+        const headBytes = await readVersion({
+          userDataDir,
+          docPath: filePath,
+          oid: head.headOid,
+        })
+        if (!headBytes) return null
+        const bufferBytes = Buffer.from(data)
+        // Encrypted documents never enter the history; a ciphertext buffer has
+        // nothing comparable to show.
+        if (isEncryptedDocx(bufferBytes)) return null
+        const format = formatFromPath(filePath)
+        const [textA, textB] = await Promise.all([
+          cachedHeadText(filePath, head.headOid!, headBytes),
+          extractText(bufferBytes, format),
+        ])
+        if (textA === null || textB === null) return null
+        return {
+          ...diffTexts(textA, textB),
+          contentChanged: !documentsHaveSameContent(headBytes, bufferBytes),
+        }
+      } catch {
+        return null
+      }
+    },
+  )
+
+  /**
+   * Open one version as the current document: the version's bytes go through
+   * the same open path as a file open (parse, layout, history reset), so the
+   * restored version becomes the live document. The disk file is NOT touched;
+   * the next save writes it and commits a new version.
+   */
+  ipcMain.handle('docs:versions:open', async (event, filePath: string, oid: string) => {
+    if (typeof filePath !== 'string' || typeof oid !== 'string') return { ok: false }
+    if (!canDocWrite(event.sender.id, filePath)) return { ok: false }
+    const userDataDir = app.getPath('userData')
+    if (!(await versionExistsInHistory({ userDataDir, docPath: filePath, oid }))) {
+      return { ok: false }
+    }
+    const bytes = await readVersion({ userDataDir, docPath: filePath, oid })
+    if (!bytes) return { ok: false }
+    const buffer = Buffer.from(bytes)
+    // The restored bytes may carry lazy-media placeholders cut under an older
+    // session's file hash. Register those hashes against the current file so
+    // the editor can serve media and a later save can materialize it —
+    // otherwise every save after such a restore fails with "lazy media source
+    // unavailable" (manual scenario S11).
+    await adoptLazyMediaHashes(buffer, filePath, event.sender.id)
+    // Record the restored content as the expected disk state so the close
+    // guard and the external-modification check stay consistent: the live
+    // document now holds these bytes, and the next save writes them. A real
+    // external edit (mtime/size change) still trips isExternallyModified and
+    // prompts; an unchanged disk file does not — previously the recorded hash
+    // was '' (stale marker), which made ANY disk mtime drift read as a
+    // spurious "modified externally" conflict on the first save.
+    await rememberDiskState(event.sender.id, filePath, sha256Hex(buffer))
+    const result: OpenDocxResult = {
+      path: filePath,
+      name: basename(filePath),
+      dataUrl: handOffBytes(buffer),
+      hash: sha256Hex(buffer),
+    }
+    return { ok: true, result }
+  })
+
+  /**
+   * Manual commit: snapshot bytes as a new version with a custom message.
+   * `data` carries the live editor buffer so an unsaved edit is committed
+   * without touching the file on disk; without it the disk bytes are used.
+   */
+  ipcMain.handle(
+    'docs:versions:commit',
+    async (event, filePath: string, message?: string, data?: ArrayBuffer, source?: unknown) => {
+      if (typeof filePath !== 'string') return { ok: false, error: 'invalid path' }
+      if (!canDocWrite(event.sender.id, filePath)) return { ok: false, error: 'forbidden' }
+      const userDataDir = app.getPath('userData')
+      try {
+        if (!existsSync(filePath)) return { ok: false, error: 'file not found' }
+        // Async read with the same size cap as the open path: this handler is
+        // IPC-exposed, and a synchronous read of a huge file would block the
+        // main thread (the renderer normally sends `data`, but the disk
+        // fallback must be safe too).
+        let bytes: Buffer
+        if (data instanceof ArrayBuffer) {
+          // BH-M: cap the renderer-supplied buffer like the disk fallback
+          // below — an IPC handler accepting an unbounded ArrayBuffer is a
+          // memory/DoS vector for the main process (and garbage in the
+          // version store). The renderer normally sends buffers well under
+          // the open limit; anything larger is refused, not buffered.
+          if (data.byteLength > MAX_OPEN_BYTES) {
+            return { ok: false, error: 'buffer too large' }
+          }
+          bytes = Buffer.from(data)
+        } else {
+          if ((await stat(filePath)).size > MAX_OPEN_BYTES) {
+            return { ok: false, error: 'file too large' }
+          }
+          bytes = await readFile(filePath)
+        }
+        // Skip encrypted documents — their ciphertext can never be restored.
+        if (isEncryptedDocx(bytes)) return { ok: false, error: 'encrypted document (skipped)' }
+        // Materialize lazy media before committing: the renderer's buffer
+        // carries lazy-media placeholders on photo-heavy documents. Committing
+        // them raw would put dangling placeholders into the store — a version
+        // whose media names hashes no session ever registered (found by a
+        // manual scenario: restoring such a version then blocked every later
+        // save with "lazy media source unavailable"). Materializing keeps
+        // every stored version self-contained and restorable; the
+        // adopt-and-retry covers dangling hashes from older artifacts.
+        bytes = (await materializeForSave(bytes, filePath, event.sender.id)).bytes
+        const explicitMessage =
+          typeof message === 'string' && message.trim() ? message.trim() : undefined
+        const result = await commitVersion({
+          userDataDir,
+          docPath: filePath,
+          bytes,
+          // the panel's Commit button (blue "Commit"); the close-dialog
+          // "Save to history" passes 'manual' (green "Save")
+          source: source === 'manual' ? ('manual' as const) : ('commit' as const),
+          message: explicitMessage,
+          // Content-level dedup is built in (byte equality + ZIP entry
+          // signatures). Text equality is never used so formatting, media and
+          // annotation-only edits still create a version.
+        })
+        return result.ok
+          ? { ok: true, oid: result.skipped ? undefined : result.oid }
+          : { ok: false, error: result.error ?? 'commit failed' }
+      } catch (err) {
+        return { ok: false, error: String(err) }
+      }
+    },
+  )
+
+  /**
+   * Status: compare the current on-disk bytes against the branch HEAD, and
+   * when they differ, the line-level stats of that difference (+added/−removed)
+   * so the UI can say how much changed without opening the diff viewer.
+   */
+  ipcMain.handle('docs:versions:status', async (event, filePath: string) => {
+    if (typeof filePath !== 'string') return { ok: false, error: 'invalid path' }
+    if (!canDocWrite(event.sender.id, filePath)) return { ok: false, error: 'forbidden' }
+    const userDataDir = app.getPath('userData')
+    try {
+      if (!existsSync(filePath)) return { ok: false, error: 'file not found' }
+      const result = await versionStatus({ userDataDir, docPath: filePath })
+      let added: number | undefined
+      let removed: number | undefined
+      if (result.changed && result.headOid) {
+        try {
+          // BH-J: this handler used to re-read AND re-extract the whole disk
+          // file on every 3s poll tick (versionStatus already read it once
+          // for the byte comparison). Cache the extracted disk text keyed by
+          // (mtimeMs, size): an unchanged file between ticks reuses it and
+          // skips the read + extraction entirely. (Two saves within the same
+          // millisecond with identical byte length would serve one stale tick
+          // — negligible for document saves, which take far longer than 1ms.)
+          const st = await stat(filePath)
+          const cached = diskTextCache.get(filePath)
+          const fresh =
+            cached !== undefined && cached.mtimeMs === st.mtimeMs && cached.size === st.size
+          let diskText: string | null
+          let diskEncrypted: boolean
+          if (fresh) {
+            diskText = cached.text
+            diskEncrypted = cached.encrypted
+          } else {
+            const diskBytes = await readFile(filePath)
+            diskEncrypted = isEncryptedDocx(diskBytes)
+            diskText = diskEncrypted ? null : await extractText(diskBytes, formatFromPath(filePath))
+            diskTextCache.set(filePath, {
+              mtimeMs: st.mtimeMs,
+              size: st.size,
+              text: diskText,
+              encrypted: diskEncrypted,
+            })
+            while (diskTextCache.size > DISK_TEXT_CACHE_MAX) {
+              const oldest = diskTextCache.keys().next().value
+              if (oldest === undefined) break
+              diskTextCache.delete(oldest)
+            }
+          }
+          if (!diskEncrypted) {
+            const headBytes = await readVersion({
+              userDataDir,
+              docPath: filePath,
+              oid: result.headOid,
+            })
+            if (headBytes) {
+              const textA = await cachedHeadText(filePath, result.headOid!, headBytes)
+              if (textA !== null && diskText !== null) {
+                const diff = diffTexts(textA, diskText)
+                added = diff.addedCount
+                removed = diff.removedCount
+              }
+            }
+          }
+        } catch {
+          /* stats are best-effort: the dirty flag alone still drives the UI */
+        }
+      }
+      return { ok: true, ...result, added, removed }
+    } catch (err) {
+      return { ok: false, error: String(err) }
+    }
+  })
 
   ipcMain.handle('docs:pick-image', async (event) => {
     const result = await openDialog(event, {
@@ -11135,6 +11778,11 @@ export function createDocsWindow(openPath?: string): BrowserWindow {
 // docs' dirty state is a composite flag in the renderer; the main process doesn't mirror it and queries once at close time.
 const closeState = createCloseStateQuery()
 const closeSaveWaiters = new Map<number, (ok: boolean) => void>()
+// BH-K: separate waiter maps — sharing one map between the save flow and the
+// history flow let one overwrite the other's waiter for the same webContents
+// (the first promise would never resolve until its 120s timeout, and the
+// timeout cleanup could delete the OTHER flow's waiter).
+const closeHistoryWaiters = new Map<number, (ok: boolean) => void>()
 
 ipcMain.on('docs:command-state', (event, value: unknown) => {
   const next = toCommandMenuState(value)
@@ -11243,6 +11891,13 @@ ipcMain.on('docs:close-save-result', (event, ok: unknown) => {
   waiter(ok === true)
 })
 
+ipcMain.on('docs:close-history-result', (event, ok: unknown) => {
+  const waiter = closeHistoryWaiters.get(event.sender.id)
+  if (!waiter) return
+  closeHistoryWaiters.delete(event.sender.id)
+  waiter(ok === true)
+})
+
 export async function docsQueryDirty(contents: WebContents): Promise<boolean> {
   return (await closeState.query(contents)).dirty
 }
@@ -11263,6 +11918,28 @@ function requestRendererSave(contents: WebContents): Promise<boolean> {
 }
 
 /**
+ * Ask the renderer for the live buffer's docx bytes and commit them as a
+ * history version without touching the file on disk. Used by the close guard's
+ * "Save to history" button: the edits survive in the version history even when
+ * the user declines to write the document. `null` when the buffer cannot be
+ * serialized (renderer busy, document unreadable) — the caller then falls back
+ * to the plain discard path instead of losing the choice silently.
+ */
+function requestRendererHistorySave(contents: WebContents): Promise<boolean> {
+  return new Promise<boolean>((resolve) => {
+    const timer = setTimeout(() => {
+      closeHistoryWaiters.delete(contents.id)
+      resolve(false)
+    }, 120_000)
+    closeHistoryWaiters.set(contents.id, (ok) => {
+      clearTimeout(timer)
+      resolve(ok)
+    })
+    contents.send('docs:close-history-request')
+  })
+}
+
+/**
  * Close guard for the docs renderer: true means proceed with closing.
  * Clean → true; with changes → Save/Don't Save/Cancel. On Save, ask the renderer
  * to run the full save flow (new documents open Save As) and await the result;
@@ -11276,9 +11953,16 @@ export function requestDocsClose(
   // instead of stacking dialogs / stranding the first waiter
   const pending = docsCloseRequests.get(contents.id)
   if (pending) return pending
-  const request = performDocsClose(contents, parent).finally(() =>
-    docsCloseRequests.delete(contents.id),
-  )
+  const request = performDocsClose(contents, parent)
+    .then(async (proceed) => {
+      // BH-P: drain the version commits the save just kicked off before the
+      // window actually closes — quitting here would cut the tail of the
+      // fire-and-forget ensureRepo→commit→prune→mirror chain and lose the
+      // version the user just saved.
+      if (proceed) await flushVersionCommits(3000)
+      return proceed
+    })
+    .finally(() => docsCloseRequests.delete(contents.id))
   docsCloseRequests.set(contents.id, request)
   return request
 }
@@ -11310,24 +11994,66 @@ async function performDocsClose(
   }
   // autosave on (and has a path, already checked when the renderer reported): save silently and proceed; only prompt on failure
   if (state.autoSave && (await requestRendererSave(contents))) return true
+  // Four ways out: write the file, keep the edits in the version history only
+  // (the file on disk stays as it was), discard everything, or cancel. The
+  // history option is what decouples git from saving: an unsaved buffer can
+  // still land in the timeline as a version, so "Don't Save" no longer means
+  // "the edits are gone forever".
   const options = {
     type: 'warning' as const,
-    message: tm('closeUnsavedMsg'),
+    message: tm('closeUnsavedMsg2'),
     detail: tm('closeUnsavedDetail'),
-    buttons: [tm('menuSave'), tm('btnDontSave'), tm('btnCancel')],
+    buttons: [tm('menuSave'), tm('btnHistorySave'), tm('btnDontSave'), tm('btnCancel')],
     defaultId: 0,
-    cancelId: 2,
+    cancelId: 3,
     noLink: true,
   }
   const { response } =
     parent && !parent.isDestroyed()
       ? await dialog.showMessageBox(parent, options)
       : await dialog.showMessageBox(options)
-  if (response === 2) return false
-  if (response === 1) {
+  if (response === 3) return false
+  if (response === 2) {
     // Explicitly discarded: also drop the recovery copy so the next open doesn't offer it
     if (state.filePath) clearRecoveryCopy(state.filePath)
     return true
+  }
+  if (response === 1) {
+    // Keep the edits in the version history, leave the file on disk untouched.
+    // When the history commit fails (renderer busy, buffer not serializable,
+    // encrypted document) the user's choice is NOT honoured: re-prompt instead
+    // of silently discarding the edits — silently losing them is exactly what
+    // the history button was added to prevent.
+    if (await requestRendererHistorySave(contents)) {
+      // The edits now live in the history; drop the recovery copy so the next
+      // open does not offer a stale duplicate of what is already committed.
+      if (state.filePath) clearRecoveryCopy(state.filePath)
+      return true
+    }
+    const retry = {
+      type: 'warning' as const,
+      message: tm('historySaveFailedMsg'),
+      detail: tm('historySaveFailedDetail'),
+      buttons: [tm('menuSave'), tm('btnHistorySave'), tm('btnDontSave'), tm('btnCancel')],
+      defaultId: 0,
+      cancelId: 3,
+      noLink: true,
+    }
+    const r2 =
+      parent && !parent.isDestroyed()
+        ? await dialog.showMessageBox(parent, retry)
+        : await dialog.showMessageBox(retry)
+    if (r2.response === 3) return false
+    if (r2.response === 2) {
+      if (state.filePath) clearRecoveryCopy(state.filePath)
+      return true
+    }
+    if (r2.response === 1) {
+      if (await requestRendererHistorySave(contents)) return true
+      if (state.filePath) clearRecoveryCopy(state.filePath)
+      return true
+    }
+    return requestRendererSave(contents)
   }
   return requestRendererSave(contents)
 }
@@ -11362,6 +12088,8 @@ export function createDocsView(openPath?: string): WebContentsView {
     closeState.answer(wcId, { dirty: false, autoSave: false })
     closeSaveWaiters.get(wcId)?.(false)
     closeSaveWaiters.delete(wcId)
+    closeHistoryWaiters.get(wcId)?.(false)
+    closeHistoryWaiters.delete(wcId)
   })
   return view
 }

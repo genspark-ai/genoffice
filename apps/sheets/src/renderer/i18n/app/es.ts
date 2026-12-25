@@ -784,6 +784,7 @@ export const es = {
   aiNameFile: 'Nombrar con IA…',
   appUndo: 'Deshacer',
   appRedo: 'Rehacer',
+  versionsHistory: 'Historial de versiones',
   appUnsavedEditOne: '● {count} edición sin guardar',
   appUnsavedEditMany: '● {count} ediciones sin guardar',
   appSavedState: 'Guardado',

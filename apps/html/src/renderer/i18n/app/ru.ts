@@ -48,6 +48,7 @@ export const ru = {
   zoomOut: 'Уменьшить',
   undo: 'Отменить',
   redo: 'Повторить',
+  versionsHistory: 'История версий',
   cursorPos: 'Стр. {line}, стлб. {col}',
   charCount: '{n} симв.',
   previewNeedsSave: 'Относительные изображения и стили появятся в просмотре после сохранения файла',
