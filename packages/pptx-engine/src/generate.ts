@@ -153,13 +153,17 @@ function patchParagraphAligns(xml: string, paragraphs: Paragraph[]): string {
     if (!want) continue
     const { start, end } = spans[i]!
     const para = xml.slice(start, end)
-    const pPr = /^<a:p><a:pPr\b[^>]*?(?=\/?>)/.exec(para)?.[0]
-    const has = pPr && /\salgn="([^"]*)"/.exec(pPr)
-    if (has?.[1] === want) continue
-    const patched = !pPr
-      ? `<a:p><a:pPr algn="${want}"/>` + para.slice('<a:p>'.length)
-      : (has ? pPr.replace(has[0], ` algn="${want}"`) : `${pPr} algn="${want}"`) +
-        para.slice(pPr.length)
+    // pPr is the first child; whitespace and comments may come before it
+    const lead = /^<a:p>(?:\s|<!--[\s\S]*?-->)*/.exec(para)![0]
+    const tag = /^<a:pPr(?=[\s/>])[^>]*?(?=\/?>)/.exec(para.slice(lead.length))?.[0]
+    // a pPr found anywhere else is not one this patch understands
+    if (!tag && /<a:pPr[\s/>]/.test(para)) continue
+    const has = tag && /\salgn\s*=\s*("[^"]*"|'[^']*')/.exec(tag)
+    if (has?.[1]!.slice(1, -1) === want) continue
+    const set = ` algn="${want}"`
+    const patched = !tag
+      ? `<a:p><a:pPr${set}/>` + para.slice('<a:p>'.length)
+      : lead + (has ? tag.replace(has[0], set) : tag + set) + para.slice(lead.length + tag.length)
     xml = xml.slice(0, start) + patched + xml.slice(end)
   }
   return xml

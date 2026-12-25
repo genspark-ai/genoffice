@@ -160,21 +160,10 @@ describe('setText alignment', () => {
     'dist="38100" dir="2700000"><a:srgbClr val="000000"/></a:outerShdw></a:effectLst></a:rPr>' +
     '<a:t>a</a:t></a:r><a:br><a:rPr lang="en-US" sz="6000"/></a:br><a:r><a:rPr lang="en-US"/>' +
     '<a:t>b</a:t></a:r><a:endParaRPr lang="en-US" sz="4000"/></a:p>'
-  const richEdit = (more: object = {}) => [
-    {
-      srcPara: 0,
-      runs: [
-        { text: 'a', srcRun: 0 },
-        { text: '\n', srcRun: 1 },
-        { text: 'b', srcRun: 2 },
-      ],
-      ...more,
-    },
-  ]
-
   it('changes only algn when a formatted paragraph is aligned', async () => {
     const xml = await fromXml(RICH)
-    setText(richEdit({ align: 'right' }))
+    const runs = ['a', '\n', 'b'].map((text, srcRun) => ({ text, srcRun }))
+    setText([{ srcPara: 0, align: 'right', runs }])
     expect(xml()).toBe(RICH.replace('indent="-285750"', 'indent="-285750" algn="r"'))
   })
 
@@ -187,7 +176,24 @@ describe('setText alignment', () => {
     expect(reopened.deck.slides[0]!.elements[0]!.anchor.originalXml).toContain('<a:outerShdw')
   })
 
-  it('never rewrites an alignment the model cannot hold', async () => {
+  const R = '<a:r><a:rPr lang="en-US"/><a:t>a</a:t></a:r></a:p>'
+  // each case: the paragraph, and the one piece of it that must change
+  it.each([
+    [`<a:p><a:pPr algn='ctr'/>${R}`, "algn='ctr'"],
+    [`<a:p>\n  <a:pPr marL="9" algn="ctr"><a:buChar char="•"/></a:pPr>${R}`, 'algn="ctr"'],
+    [`<a:p><a:pPr algn = "ctr"/>${R}`, 'algn = "ctr"'],
+    [`<a:p><!-- c --><a:pPr algn="ctr"/>${R}`, 'algn="ctr"'],
+    [`<a:p><a:pPr><a:tabLst><a:tab pos="0" algn="ctr"/></a:tabLst></a:pPr>${R}`, 'pPr'],
+    // a pPr the patch cannot place is left as it is
+    [`<a:p><?x?><a:pPr algn="ctr"/>${R}`, ''],
+  ])('sets algn alone in %s', async (input, from) => {
+    const xml = await fromXml(input)
+    setText([para('a', 0, { align: 'right' })])
+    const to = from === 'pPr' ? 'pPr algn="r"' : 'algn="r"'
+    expect(xml()).toBe(from ? input.replace(from, to) : input)
+  })
+
+  it('leaves the bytes alone without an alignment change, dist included', async () => {
     const DIST = '<a:p><a:pPr algn="dist"/><a:r><a:rPr lang="en-US"/><a:t>a</a:t></a:r></a:p>'
     const xml = await fromXml(DIST)
     setText([para('b', 0)])
@@ -197,40 +203,20 @@ describe('setText alignment', () => {
   it('writes an alignment changed in the editor, on that paragraph only', async () => {
     await reopenedWith([[{ text: 'alpha' }], [{ text: 'beta' }]])
     setText([para('alpha', 0), para('beta', 1, { align: 'right' })])
-    const paragraphs = paragraphSlices(patchSlideXml(opened.deck.slides[0]!))
-    expect(paragraphs[0]).not.toContain('algn=')
-    expect(paragraphs[1]).toContain('algn="r"')
     expect(await savedParagraphs()).toEqual([
       { align: undefined, level: 0 },
       { align: 'right', level: 0 },
     ])
   })
 
-  it('keeps a Tab indent made in the same edit as an alignment', async () => {
+  it.each([1, 2])('keeps a Tab indent made with an alignment in %i edits', async (edits) => {
     await reopenedWith([[{ text: 'a' }], [{ text: 'b' }]])
+    if (edits === 2) setText([para('a', 0, { align: 'right' }), para('b', 1)])
     setText([para('a', 0, { align: 'right' }), para('b', 1, { level: 1 })])
     expect(await savedParagraphs()).toEqual([
       { align: 'right', level: 0 },
       { align: undefined, level: 1 },
     ])
-  })
-
-  it('keeps a Tab indent made in a later edit, before saving', async () => {
-    await reopenedWith([[{ text: 'a' }], [{ text: 'b' }]])
-    setText([para('a', 0, { align: 'right' }), para('b', 1)])
-    setText([para('a', 0, { align: 'right' }), para('b', 1, { level: 1 })])
-    expect(await savedParagraphs()).toEqual([
-      { align: 'right', level: 0 },
-      { align: undefined, level: 1 },
-    ])
-  })
-
-  it('leaves the paragraph bytes alone when the alignment did not change', async () => {
-    await reopenedWith([[{ text: 'alpha' }]])
-    const before = paragraphSlices(patchSlideXml(opened.deck.slides[0]!))[0]!
-    setText([para('omega', 0)])
-    const after = paragraphSlices(patchSlideXml(opened.deck.slides[0]!))[0]!
-    expect(after).toBe(before.replace('alpha', 'omega'))
   })
 
   it('saves Align Left on a centred shape inside a group', async () => {
