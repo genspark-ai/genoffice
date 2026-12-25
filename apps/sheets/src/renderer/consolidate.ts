@@ -98,6 +98,12 @@ export function buildPositionMatrix(
   return matrix
 }
 
+/// COUNTIFS criteria for the value cells a label matches, mirroring what
+/// COUNTA and AVERAGE look at by position. An upper bound no cell reaches
+/// matches every number while skipping text and blanks.
+const NON_BLANK = '<>'
+const ANY_NUMBER = '<1e+307'
+
 /// By left-column labels: rows are matched by their first-column value, in
 /// order of first appearance across areas. `areaLabels` holds each area's
 /// label column values, aligned with `areas`. Value columns keep their
@@ -145,13 +151,20 @@ export function buildLabelMatrix(
         continue
       }
       const sumIfs = parts.map((part) => `SUMIF(${part.labelRange},${criteria},${part.valueRange})`)
-      const countIfs = parts.map((part) => `COUNTIF(${part.labelRange},${criteria})`)
+      const countCells = (valueCriteria: string): string =>
+        parts
+          .map(
+            (part) =>
+              `COUNTIFS(${part.labelRange},${criteria},${part.valueRange},"${valueCriteria}")`,
+          )
+          .join('+')
+      // MAX keeps a label without any number at 0 instead of #DIV/0!.
       const formula =
         fn === 'sum'
           ? sumIfs.join('+')
           : fn === 'count'
-            ? countIfs.join('+')
-            : `(${sumIfs.join('+')})/(${countIfs.join('+')})`
+            ? countCells(NON_BLANK)
+            : `(${sumIfs.join('+')})/MAX(1,${countCells(ANY_NUMBER)})`
       line.push({ f: `=${formula}` })
     }
     matrix.push(line)
