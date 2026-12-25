@@ -164,7 +164,7 @@ describe('setText alignment', () => {
     const xml = await fromXml(RICH)
     const runs = ['a', '\n', 'b'].map((text, srcRun) => ({ text, srcRun }))
     setText([{ srcPara: 0, align: 'right', runs }])
-    expect(xml()).toBe(RICH.replace('indent="-285750"', 'indent="-285750" algn="r"'))
+    expect(xml()).toBe(RICH.replace('<a:pPr ', '<a:pPr algn="r" '))
   })
 
   it('keeps a text effect applied after an alignment', async () => {
@@ -177,19 +177,22 @@ describe('setText alignment', () => {
   })
 
   const R = '<a:r><a:rPr lang="en-US"/><a:t>a</a:t></a:r></a:p>'
-  // each case: the paragraph, and the one piece of it that must change
+  // each case: the paragraph, and the piece that changes (its algn value, or algn added after a:pPr)
   it.each([
     [`<a:p><a:pPr algn='ctr'/>${R}`, "algn='ctr'"],
     [`<a:p>\n  <a:pPr marL="9" algn="ctr"><a:buChar char="•"/></a:pPr>${R}`, 'algn="ctr"'],
     [`<a:p><a:pPr algn = "ctr"/>${R}`, 'algn = "ctr"'],
     [`<a:p><!-- c --><a:pPr algn="ctr"/>${R}`, 'algn="ctr"'],
     [`<a:p><a:pPr><a:tabLst><a:tab pos="0" algn="ctr"/></a:tabLst></a:pPr>${R}`, 'pPr'],
+    [`<a:p><a:pPr foo="x>y" algn="ctr"/>${R}`, 'algn="ctr"'],
+    [`<a:p><a:pPr foo=" algn='q'"\talgn="ctr"/>${R}`, 'algn="ctr"'],
+    [`<a:p><a:pPr />${R}`, 'pPr'],
     // a pPr the patch cannot place is left as it is
     [`<a:p><?x?><a:pPr algn="ctr"/>${R}`, ''],
   ])('sets algn alone in %s', async (input, from) => {
     const xml = await fromXml(input)
     setText([para('a', 0, { align: 'right' })])
-    const to = from === 'pPr' ? 'pPr algn="r"' : 'algn="r"'
+    const to = from === 'pPr' ? 'pPr algn="r"' : from.replace(/(["'])ctr\1/, '"r"')
     expect(xml()).toBe(from ? input.replace(from, to) : input)
   })
 

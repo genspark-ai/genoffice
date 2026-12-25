@@ -146,27 +146,34 @@ const ALGN_VALUES: Record<string, string> = {
  * Inherited alignments and values the model cannot hold (dist…) are never written.
  */
 function patchParagraphAligns(xml: string, paragraphs: Paragraph[]): string {
-  const spans = findParagraphSpans(xml)
-  for (let i = spans.length - 1; i >= 0; i--) {
+  const parts: string[] = []
+  let cursor = 0
+  findParagraphSpans(xml).forEach(({ start, end }, i) => {
     const p = paragraphs[i]
     const want = p?.align && (!p.pPrExplicit || p.pPrExplicit.align) && ALGN_VALUES[p.align]
-    if (!want) continue
-    const { start, end } = spans[i]!
-    const para = xml.slice(start, end)
-    // pPr is the first child; whitespace and comments may come before it
-    const lead = /^<a:p>(?:\s|<!--[\s\S]*?-->)*/.exec(para)![0]
-    const tag = /^<a:pPr(?=[\s/>])[^>]*?(?=\/?>)/.exec(para.slice(lead.length))?.[0]
-    // a pPr found anywhere else is not one this patch understands
-    if (!tag && /<a:pPr[\s/>]/.test(para)) continue
-    const has = tag && /\salgn\s*=\s*("[^"]*"|'[^']*')/.exec(tag)
-    if (has?.[1]!.slice(1, -1) === want) continue
-    const set = ` algn="${want}"`
-    const patched = !tag
-      ? `<a:p><a:pPr${set}/>` + para.slice('<a:p>'.length)
-      : lead + (has ? tag.replace(has[0], set) : tag + set) + para.slice(lead.length + tag.length)
-    xml = xml.slice(0, start) + patched + xml.slice(end)
+    const patched = want ? alignParagraph(xml.slice(start, end), want) : null
+    if (patched == null) return
+    parts.push(xml.slice(cursor, start), patched)
+    cursor = end
+  })
+  parts.push(xml.slice(cursor))
+  return parts.join('')
+}
+
+/** The paragraph with its pPr algn set to want, or null to leave it as it is */
+function alignParagraph(para: string, want: string): string | null {
+  // pPr is the first child; whitespace and comments may come before it
+  const at = /^<a:p>(?:\s|<!--[\s\S]*?-->)*/.exec(para)![0].length + '<a:pPr'.length
+  // the opening tag as name="value" pairs, so a quoted value can hold any character
+  const tag = /^<a:pPr((?:\s+[\w:]+\s*=\s*(?:"[^"]*"|'[^']*'))*)\s*\/?>/.exec(para.slice(at - 6))
+  if (!tag) return /<a:pPr[\s/>]/.test(para) ? null : `<a:p><a:pPr algn="${want}"/>${para.slice(5)}`
+  for (const m of tag[1]!.matchAll(/(\s+([\w:]+)\s*=\s*)("[^"]*"|'[^']*')/g)) {
+    if (m[2] !== 'algn') continue
+    if (m[3]!.slice(1, -1) === want) return null
+    const v = at + m.index + m[1]!.length
+    return `${para.slice(0, v)}"${want}"${para.slice(v + m[3]!.length)}`
   }
-  return xml
+  return `${para.slice(0, at)} algn="${want}"${para.slice(at)}`
 }
 
 /** pPr children we model (extracted and reordered by group during surgical patches; others like defRPr/tabLst untouched). */
