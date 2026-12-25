@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-import { afterAll, describe, expect, it } from 'vitest'
+import { afterAll, describe, expect, it, vi } from 'vitest'
 import JSZip from 'jszip'
 import { z } from 'zod'
 
@@ -359,6 +359,41 @@ describe('sidecar IronCalc recalculation channel', () => {
       client.stop()
     }
   })
+
+  it.each(['Asia/Shanghai', 'America/New_York'])(
+    'takes the local time for NOW and TODAY in %s',
+    async (zone) => {
+      const directory = await mkdtemp(join(tmpdir(), 'xlsx-recalc-test-'))
+      cleanups.push(directory)
+      const path = join(directory, 'recalc.xlsx')
+      await writeFile(path, await buildRecalcFixture())
+      vi.stubEnv('TZ', zone)
+      const client = new XlsxSidecarClient(sidecarBinaryPath())
+      try {
+        const result = recalcResultSchema.parse(
+          await client.recalcCells({
+            path,
+            edits: [
+              { sheet: 'Data', row: 0, column: 0, input: '=NOW()' },
+              { sheet: 'Data', row: 1, column: 0, input: '=TODAY()' },
+            ],
+            reads: [
+              { sheet: 'Data', range: { startRow: 0, endRow: 1, startColumn: 0, endColumn: 0 } },
+            ],
+          }),
+        )
+        const [now, today] = result.cells.map((cell) => cell.number!)
+        const clock = new Date()
+        const local = clock.getTime() / 60_000 - clock.getTimezoneOffset()
+        const minutesOff = (now! - 25_569) * 1440 - local
+        expect(Math.abs(minutesOff)).toBeLessThan(5)
+        expect(today).toBe(Math.floor(now!))
+      } finally {
+        client.stop()
+        vi.unstubAllEnvs()
+      }
+    },
+  )
 
   it('fails soft on workbooks the engine cannot import', async () => {
     const directory = await mkdtemp(join(tmpdir(), 'xlsx-recalc-test-'))
