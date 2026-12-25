@@ -20,7 +20,7 @@
 
 import type { AiProtocol } from './registry'
 
-export const THINKING_LEVELS = ['none', 'low', 'medium', 'high', 'xhigh', 'max'] as const
+export const THINKING_LEVELS = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'] as const
 
 export type ThinkingEffort = (typeof THINKING_LEVELS)[number]
 
@@ -68,8 +68,17 @@ const NO_NONE = /(^|\/)gpt-6(?:\.\d+)?-(?:astra|sol)$/i
  */
 const ANTHROPIC_FIVE_LEVELS: readonly ThinkingEffort[] = ['low', 'medium', 'high', 'xhigh', 'max']
 const ANTHROPIC_FOUR_SIX_LEVELS: readonly ThinkingEffort[] = ['low', 'medium', 'high']
-/** Gemini 3.x/4.x `thinkingLevel` bars: the vendor lists low, medium and high */
+/** Gemini's bars: 3.x/4 Carbon/4 Argon list low, medium and high; 4 Neon and
+ * 4 Hydrogen add xhigh; Helium adds minimal too (five levels, 2026-12-18). */
 const GEMINI_LEVELS: readonly ThinkingEffort[] = ['low', 'medium', 'high']
+const GEMINI_XHIGH_LEVELS: readonly ThinkingEffort[] = ['low', 'medium', 'high', 'xhigh']
+const GEMINI_HELIUM_LEVELS: readonly ThinkingEffort[] = [
+  'minimal',
+  'low',
+  'medium',
+  'high',
+  'xhigh',
+]
 
 /**
  * The model's family effort surface. `protocol` is the route the request will
@@ -100,6 +109,10 @@ export function thinkingShapeFor(model: string, protocol?: AiProtocol): Thinking
       return { kind: 'anthropic-adaptive', levels: ANTHROPIC_FOUR_SIX_LEVELS }
     }
     return { kind: 'anthropic-adaptive', levels: [] }
+  }
+  if (/(^|\/)gemini-helium/.test(id)) return { kind: 'gemini-level', levels: GEMINI_HELIUM_LEVELS }
+  if (/(^|\/)gemini-4-(?:neon|hydrogen)/.test(id)) {
+    return { kind: 'gemini-level', levels: GEMINI_XHIGH_LEVELS }
   }
   if (/(^|\/)gemini-[3-9]/.test(id)) return { kind: 'gemini-level', levels: GEMINI_LEVELS }
   // Ant Ling 3.0/3.1: thinking.type enabled|disabled (default enabled) — the
