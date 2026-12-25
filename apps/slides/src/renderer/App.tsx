@@ -992,6 +992,14 @@ export function App() {
   const needsFitRef = useRef(false)
   /** Last auto-fit value: if current zoom still equals it → treated as "fit mode", re-fit on size changes */
   const lastFitRef = useRef<number | null>(null)
+  /** Border-box size at the fit-keeper's previous callback, kept across observer
+   * re-subscriptions: the observer is recreated whenever fitZoom/rawFit change
+   * (panel toggles, window resizes), and a fresh local `null` would make the first
+   * callback after a toggle count as "not resized" — skipping the very re-fit the
+   * toggle needs. The first callback of a new observer now compares against the
+   * last measured box (null only before anything was ever measured, which counts
+   * as changed and re-fits, matching the fit path's behavior before the guard). */
+  const fitOuterBoxRef = useRef<{ w: number; h: number } | null>(null)
   const zoomLiveRef = useRef(1)
   // Layout effect, not passive: committing a zoom step past fit makes scrollbars
   // appear, and the fit-keeper ResizeObserver fires BEFORE passive effects run.
@@ -1106,16 +1114,19 @@ export function App() {
     // the border box; treating that as "container got smaller" snapped every
     // zoom-in above fit straight back to fit. Only a border-box change is a real
     // window/pane resize allowed to clamp a manual zoom.
-    let outerBox: { w: number; h: number } | null = null
+    // The baseline lives in fitOuterBoxRef (not a local): the observer re-subscribes
+    // on fitZoom/rawFit changes, and a fresh local null would make its first callback
+    // skip the re-fit that this very toggle needs.
     const ro = new ResizeObserver(() => {
       const nextSize = { w: el.clientWidth, h: el.clientHeight }
       setStageViewportSize((previous) =>
         previous.w === nextSize.w && previous.h === nextSize.h ? previous : nextSize,
       )
-      const prevOuter = outerBox
-      outerBox = { w: el.offsetWidth, h: el.offsetHeight }
+      const prevOuter = fitOuterBoxRef.current
+      const outerBox = { w: el.offsetWidth, h: el.offsetHeight }
+      fitOuterBoxRef.current = outerBox
       const outerResized =
-        prevOuter != null && (outerBox.w !== prevOuter.w || outerBox.h !== prevOuter.h)
+        prevOuter == null || outerBox.w !== prevOuter.w || outerBox.h !== prevOuter.h
       const z = fitZoom(slideLiveRef.current)
       const lf = lastFitRef.current
       const inFitMode = lf != null && Math.abs(zoomLiveRef.current - lf) <= 0.001
