@@ -484,28 +484,49 @@ function applyRowAttributeOp(xml: string, op: AxisAttributeOp): string {
         ? (op.level > 0 ? ` outlineLevel="${op.level}"` : '') +
           (op.collapsed ? ' collapsed="1"' : '')
         : ' hidden="1"'
+  const missing: number[] = []
   for (let rowIndex = start; rowIndex <= end; rowIndex += 1) {
-    if (seen.has(rowIndex)) continue
-    result = insertEmptyRow(result, rowIndex + 1, newAttributes)
+    if (!seen.has(rowIndex)) missing.push(rowIndex + 1)
   }
+  if (missing.length > 0) result = insertEmptyRows(result, missing, newAttributes)
   return result
 }
 
-function insertEmptyRow(worksheetXml: string, rowNumber: number, attributes: string): string {
-  const newRow = `<row r="${rowNumber}"${attributes}/>`
-  const rowStartPattern = /<row\b[^>]*?\br="([1-9][0-9]*)"/g
-  let match: RegExpExecArray | null
-  while ((match = rowStartPattern.exec(worksheetXml)) !== null) {
-    if (Number(match[1]) > rowNumber) {
-      return worksheetXml.slice(0, match.index) + newRow + worksheetXml.slice(match.index)
+/// Inserts one empty row per number, each before the first row in document
+/// order with a greater number, else at the end of sheetData. `rowNumbers`
+/// ascends, so an inserted row never decides where a later one goes and one
+/// pass over the original row tags places them all.
+function insertEmptyRows(
+  worksheetXml: string,
+  rowNumbers: readonly number[],
+  attributes: string,
+): string {
+  let next = 0
+  const takeRowsBelow = (limit: number): string => {
+    let rows = ''
+    for (; next < rowNumbers.length && rowNumbers[next]! < limit; next += 1) {
+      rows += `<row r="${rowNumbers[next]}"${attributes}/>`
     }
+    return rows
   }
-  if (worksheetXml.includes('</sheetData>')) {
-    return worksheetXml.replace('</sheetData>', () => `${newRow}</sheetData>`)
+  let result = ''
+  let copied = 0
+  for (const match of worksheetXml.matchAll(/<row\b[^>]*?\br="([1-9][0-9]*)"/g)) {
+    const rows = takeRowsBelow(Number(match[1]))
+    if (rows === '') continue
+    result += worksheetXml.slice(copied, match.index) + rows
+    copied = match.index
+    if (next === rowNumbers.length) break
+  }
+  result += worksheetXml.slice(copied)
+  if (next === rowNumbers.length) return result
+  const tail = takeRowsBelow(Infinity)
+  if (result.includes('</sheetData>')) {
+    return result.replace('</sheetData>', () => `${tail}</sheetData>`)
   }
   const emptySheetData = /<sheetData\s*\/>/
-  if (emptySheetData.test(worksheetXml)) {
-    return worksheetXml.replace(emptySheetData, () => `<sheetData>${newRow}</sheetData>`)
+  if (emptySheetData.test(result)) {
+    return result.replace(emptySheetData, () => `<sheetData>${tail}</sheetData>`)
   }
   throw new StructuralShiftError('Worksheet has no sheetData element.')
 }
