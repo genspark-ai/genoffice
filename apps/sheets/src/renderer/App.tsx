@@ -543,6 +543,7 @@ import { repaintCellText } from './display-repaint'
 import { installNumberFormatFix } from './numfmt-fix'
 import { installDateFunctions } from './date-functions'
 import { installIfsEmptySetFix } from './ifs-empty-set'
+import { installRunningTotals } from './running-totals'
 import { installExcel365Aggregators } from './excel-365-aggregators'
 import { installExcel365Functions } from './excel-365-functions'
 import { installFormulaLocaleCoercion } from './formula-locale-coercion'
@@ -2792,6 +2793,8 @@ export function App({
     const lookupVectorDisposable = installLookupArrayVectorFix(runtime)
     // MINIFS/MAXIFS over zero matching cells return 0, not blank.
     const ifsEmptySetDisposable = installIfsEmptySetFix(runtime)
+    // Running totals (=SUM(B$2:B2), filled down) read each cell once.
+    const runningTotalsDisposable = installRunningTotals(runtime)
     // TODAY is the local date, and EDATE stays within the month.
     const dateFunctionsDisposable = installDateFunctions(runtime)
     // GROUPBY/PIVOTBY with Excel's bare-function argument shape.
@@ -4519,6 +4522,7 @@ export function App({
       rateFallbackDisposable.dispose()
       lookupVectorDisposable.dispose()
       ifsEmptySetDisposable.dispose()
+      runningTotalsDisposable.dispose()
       dateFunctionsDisposable.dispose()
       excel365AggregatorsDisposable.dispose()
       excel365Disposable.dispose()
