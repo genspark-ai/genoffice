@@ -35,8 +35,8 @@ import {
 import JSZip from 'jszip'
 import { bmpToPng } from './bmp'
 import { addFontTable } from './fonts'
-import { addHeaderFooter, type HeaderFooterParts } from './headerfooter'
-import { HeadingCounter, readHeadings, type Head } from './numbering'
+import { addHeaderFooter, FIELD_FORMAT, type HeaderFooterParts } from './headerfooter'
+import { HeadingCounter, readAutoNumber, readHeadings, type Head } from './numbering'
 import { addHangulLayoutSettings } from './settings'
 import {
   COMPOUND,
@@ -331,6 +331,21 @@ async function paragraphBlocks(p: XNode, ctx: Ctx, lastInCell = false): Promise<
     segments = []
   }
 
+  /** the head goes in front of the first thing the paragraph writes */
+  const placeHead = (char: CharShape): void => {
+    if (!head) return
+    // Hangul leaves half the glyph size between the head and the text (textOffset 50%)
+    appendText(segments, `${head.text}\u2002`, char)
+    const headTw = headWidthTw(head, char)
+    // autoIndent: the following lines start under the text, not the head
+    // (a paragraph with its own first-line indent keeps that one)
+    if (head.autoIndent && !format.indentFirstLine) {
+      format.indentLeft = (format.indentLeft ?? 0) + headTw
+      format.indentFirstLine = -headTw
+    }
+    head = undefined
+  }
+
   for (const run of elements(p)) {
     if (run.name !== 'hp:run') continue
     const char = ctx.header.charShape(attr(run.node, 'charPrIDRef'))
@@ -339,18 +354,7 @@ async function paragraphBlocks(p: XNode, ctx: Ctx, lastInCell = false): Promise<
       switch (name) {
         case 'hp:t': {
           const text = textOfT(node, ctx)
-          // Hangul leaves half the glyph size between the head and the text (textOffset 50%)
-          if (head && text) {
-            appendText(segments, `${head.text}\u2002`, char)
-            const headTw = headWidthTw(head, char)
-            // autoIndent: the following lines start under the text, not the head
-            // (a paragraph with its own first-line indent keeps that one)
-            if (head.autoIndent && !format.indentFirstLine) {
-              format.indentLeft = (format.indentLeft ?? 0) + headTw
-              format.indentFirstLine = -headTw
-            }
-          }
-          if (text) head = undefined
+          if (text) placeHead(char)
           appendText(segments, text, char)
           break
         }
@@ -364,9 +368,16 @@ async function paragraphBlocks(p: XNode, ctx: Ctx, lastInCell = false): Promise<
           }
           ctx.outlineId = attr(node, 'outlineShapeIDRef') ?? ctx.outlineId
           break
-        case 'hp:ctrl':
+        case 'hp:ctrl': {
+          const number = firstChild(node, 'hp:autoNum')
+          if (number) {
+            const runs = autoNumberRuns(number, char, ctx)
+            if (runs.length > 0) placeHead(char)
+            for (const piece of runs) pushRun(segments, piece)
+          }
           await controls(node, ctx)
           break
+        }
         case 'hp:tbl': {
           flush(false)
           // a table caption sits above or below the table as its own paragraphs
@@ -483,6 +494,30 @@ function appendText(segments: Segment[], text: string, char: CharShape): void {
     return
   }
   pushRun(segments, runOf(text, char))
+}
+
+/**
+ * An automatic number in the text: the number of a caption, or the page number
+ * and page count of a header. Caption numbers are written as the text Hangul
+ * last saved, like the paragraph heads (./numbering); page numbers depend on
+ * Word's own pages and become fields.
+ */
+function autoNumberRuns(node: XNode, char: CharShape, ctx: Ctx): Run[] {
+  const number = readAutoNumber(node)
+  if (!number) {
+    ctx.drops.add('auto-numbering')
+    return []
+  }
+  if (!number.field) {
+    ctx.drops.add('auto-numbering-static')
+    return [runOf(`${number.prefix}${number.text}${number.suffix}`, char)]
+  }
+  const instrField = `${number.field}${FIELD_FORMAT[number.formatType] ?? ''}`
+  return [
+    ...(number.prefix ? [runOf(number.prefix, char)] : []),
+    { ...runOf(number.text, char), instrField },
+    ...(number.suffix ? [runOf(number.suffix, char)] : []),
+  ]
 }
 
 /** append a run, merged into the previous one when the formatting matches (fewer w:r) */
