@@ -63,4 +63,24 @@ describe('formulas with names', () => {
     names.find((name) => name.getName() === 'Costs')!.setRef('Data!$B$2:$B$4')
     await vi.waitFor(() => expect(results().withNames).toEqual([9, 3 / 9, 0, 16]), 10_000)
   }, 20_000)
+
+  it('use the names of the workbook that is opened next', async () => {
+    api.disposeUnit('wb')
+    univer.createUnit(UniverInstanceType.UNIVER_SHEET, {
+      id: 'wb2',
+      sheetOrder: ['s1'],
+      sheets: {
+        s1: { id: 's1', name: 'Data', cellData: { 1: { 1: { v: 7 } }, 2: { 1: { v: 8 } } } },
+      },
+    })
+    api.getActiveWorkbook()!.insertDefinedName('Costs', 'Data!$B$2')
+    // Until the engine is done with the new name, it parses formulas with it again.
+    await new Promise((resolve) => setTimeout(resolve, 300))
+    WITH_NAMES.forEach((f, i) =>
+      sheet()
+        .getRange(0, 3 + i)
+        .setValue({ f }),
+    )
+    await vi.waitFor(() => expect(results().withNames).toEqual([7, 8 / 7, 1, '#NAME?']), 10_000)
+  }, 20_000)
 })
