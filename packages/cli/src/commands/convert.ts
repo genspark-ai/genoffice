@@ -83,7 +83,11 @@ export const convertCommand: CommandDef = {
     { name: 'to', value: 'format', description: 'target format: ' + describeRoutes() },
     { name: 'out', value: 'path', description: 'output file (default: same name, new extension)' },
     { name: 'force', description: 'overwrite an existing output file' },
-    { name: 'password', value: 'pw', description: 'password for an encrypted PDF' },
+    {
+      name: 'password',
+      value: 'pw',
+      description: 'password for an encrypted PDF, or .xls to .xlsx',
+    },
     {
       name: 'sheet',
       value: 'name',
@@ -242,7 +246,7 @@ async function run(
     const r = await convertLegacyPpt(readInput(input))
     return { bytes: r.bytes, detail: r.detail }
   }
-  const r = await convertLegacyWorkbook(input, output)
+  const r = await convertLegacyWorkbook(input, output, password)
   return { detail: { sheets: r.sheets, cells: r.cells } }
 }
 

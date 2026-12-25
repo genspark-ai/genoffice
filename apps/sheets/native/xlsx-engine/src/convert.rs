@@ -39,10 +39,10 @@ struct SheetStyles {
     date_variants: HashMap<u16, (u16, u16)>,
 }
 
-/// What a workbook encrypted with a password of its owner's choosing reports.
+/// What a workbook encrypted with a password of its owner's choosing reports
+/// without it. Seen only where nobody asks for the password, as in a merge.
 const OPEN_PASSWORD_MESSAGE: &str = "This workbook is encrypted and needs a password to open. \
-     Opening a password-encrypted .xls is not supported; save it without the open password \
-     and try again.";
+     Save it without the open password and try again.";
 
 pub struct ConvertResult {
     pub sheets: usize,
@@ -183,13 +183,24 @@ fn open_unlocked(stream: &[u8]) -> Result<Sheets<Cursor<Vec<u8>>>, calamine::Err
     )?))
 }
 
-pub fn convert_to_xlsx(source: &Path, target: &Path) -> Result<ConvertResult, SidecarError> {
+/// `password` opens an .xls that is encrypted with a password of its owner's
+/// choosing. The converted file is not encrypted.
+pub fn convert_to_xlsx(
+    source: &Path,
+    target: &Path,
+    password: Option<&str>,
+) -> Result<ConvertResult, SidecarError> {
     let unreadable = |error: calamine::Error| {
         SidecarError::Workbook(format!("Unable to read the workbook: {error}"))
     };
     if let Some(mut stream) = encrypted_stream(source) {
         if xls_crypt::unlock(&mut stream) == Unlock::Locked {
-            return Err(SidecarError::Workbook(OPEN_PASSWORD_MESSAGE.into()));
+            let Some(password) = password else {
+                return Err(SidecarError::Password(OPEN_PASSWORD_MESSAGE));
+            };
+            if xls_crypt::unlock_with(&mut stream, password) == Unlock::Locked {
+                return Err(SidecarError::Password("The password is incorrect."));
+            }
         }
         let workbook = open_unlocked(&stream).map_err(unreadable)?;
         let binary = xls_biff::walk(&stream);
@@ -840,6 +851,10 @@ mod tests {
     use zip::ZipWriter;
     use zip::write::SimpleFileOptions;
 
+    fn convert_to_xlsx(source: &Path, target: &Path) -> Result<ConvertResult, SidecarError> {
+        super::convert_to_xlsx(source, target, None)
+    }
+
     fn read_entry(path: &Path, name: &str) -> String {
         let mut archive = zip::ZipArchive::new(File::open(path).unwrap()).unwrap();
         let mut entry = archive.by_name(name).unwrap();
@@ -1348,20 +1363,35 @@ mod tests {
     }
 
     #[test]
-    fn a_workbook_with_an_open_password_says_it_needs_one() {
+    fn a_workbook_with_an_open_password_opens_with_it_only() {
         use crate::xls_crypt::testing::{Scheme, lock};
         let dir = tempfile::tempdir().unwrap();
-        let plain = workbook_stream("tests/fixtures/cell-styles.xls");
+        let fixture = "tests/fixtures/cell-styles.xls";
+        let plain = workbook_stream(fixture);
+        let plain_target = dir.path().join("plain.xlsx");
+        convert_to_xlsx(
+            &Path::new(env!("CARGO_MANIFEST_DIR")).join(fixture),
+            &plain_target,
+        )
+        .unwrap();
+        let expected = package_parts(&plain_target);
         for scheme in [Scheme::Xor, Scheme::Rc4, Scheme::CryptoApi(128)] {
             let source = dir.path().join("locked.xls");
             write_xls(&source, &lock(&plain, scheme, "secret"));
-            let target = dir.path().join("locked.xlsx");
-            let Err(error) = convert_to_xlsx(&source, &target) else {
-                panic!("{scheme:?} opened without its password");
-            };
-            let message = error.to_string();
-            assert!(message.contains("needs a password to open"), "{message}");
-            assert!(!target.exists());
+            let target = dir.path().join(format!("{scheme:?}.xlsx"));
+            for (password, reason) in [
+                (None, "needs a password to open."),
+                (Some("wrong"), "The password is incorrect."),
+            ] {
+                let result = super::convert_to_xlsx(&source, &target, password);
+                let Err(SidecarError::Password(message)) = result else {
+                    panic!("{scheme:?} with {password:?}: {:?}", result.err());
+                };
+                assert!(message.contains(reason), "{message}");
+                assert!(!target.exists());
+            }
+            super::convert_to_xlsx(&source, &target, Some("secret")).unwrap();
+            assert_eq!(package_parts(&target), expected, "{scheme:?}");
         }
     }
 
