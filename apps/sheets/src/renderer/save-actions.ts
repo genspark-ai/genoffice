@@ -553,7 +553,16 @@ export async function handleSave(
       ...(update.relayout === undefined ? {} : { relayout: update.relayout }),
     }),
   )
-  const definedNamesState = collectDefinedNamesState(ctx.univerRef.current, state)
+  // Sheet ops rebuild workbook.xml's tab list, so the save needs the final
+  // on-screen order.
+  const sheetOrder =
+    sheetOps.length === 0
+      ? []
+      : (ctx.univerRef.current?.univerAPI
+          .getActiveWorkbook()
+          ?.getSheets()
+          .map((sheet) => sheet.getSheetId()) ?? [])
+  const definedNamesState = collectDefinedNamesState(ctx.univerRef.current, state, sheetOrder)
   const workbookProtectionState =
     state.editJournal.workbookProtection.desired === null
       ? null
@@ -757,15 +766,6 @@ export async function handleSave(
     }
     csvContent = serialized
   }
-  // Sheet ops rebuild workbook.xml's tab list, so the save needs the final
-  // on-screen order.
-  const sheetOrder =
-    sheetOps.length === 0
-      ? []
-      : (ctx.univerRef.current?.univerAPI
-          .getActiveWorkbook()
-          ?.getSheets()
-          .map((sheet) => sheet.getSheetId()) ?? [])
   if (sheetOps.length > 0 && sheetOrder.length === 0) {
     if (mode !== 'recovery') {
       ctx.setMessage(t('appSheetOrderReadFailed'))
