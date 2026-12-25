@@ -663,6 +663,8 @@ export const it = {
     'Questo tipo di grafico non supporta tale modifica; salvataggio interrotto — annulla la modifica del grafico.',
   appSaveErrMoveOverlap:
     'Una formula, un intervallo formattato, una forma o una tabella attraversa le righe spostate; salvataggio interrotto — annulla lo spostamento.',
+  appSaveErrPushedOff:
+    "Le righe o le colonne inserite spingono celle in uso oltre la fine del foglio; salvataggio interrotto — annulla l'inserimento.",
   appFromTextCsvTitle: 'Importa un file CSV/di testo nella selezione corrente',
   appCsvImported: 'Importate {rows} righe × {columns} colonne dal file in {cell}.',
   appCsvEmpty: 'Il file CSV non contiene dati.',

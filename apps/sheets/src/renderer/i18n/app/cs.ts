@@ -628,6 +628,8 @@ export const cs = {
     'Tento typ grafu danou úpravu nepodporuje; ukládání přerušeno — vraťte změnu grafu zpět.',
   appSaveErrMoveOverlap:
     'Přes přesouvané řádky zasahuje vzorec, formátovaná oblast, kresba nebo tabulka; ukládání přerušeno — vraťte přesun zpět.',
+  appSaveErrPushedOff:
+    'Vložené řádky nebo sloupce vytlačují používané buňky za konec listu; ukládání přerušeno — vraťte vložení zpět.',
   appFromTextCsvTitle: 'Importovat soubor CSV/text do aktuálního výběru',
   appCsvImported: 'Importováno {rows} řádků × {columns} sloupců ze souboru do {cell}.',
   appCsvEmpty: 'Soubor CSV neobsahuje žádná data.',

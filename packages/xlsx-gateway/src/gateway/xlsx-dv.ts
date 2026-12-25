@@ -479,14 +479,12 @@ function errorStyleName(value: unknown): string | undefined {
 /// date/time strings become Excel serial numbers.
 function formulaText(type: string | undefined, raw: unknown): string | undefined {
   if (raw === undefined || raw === null) return undefined
-  const text = formulaOnGrid(String(raw))
+  const text = String(raw)
   if (text === '') return undefined
-  if (type === 'list') {
-    return text.startsWith('=') ? text.slice(1) : `"${text.replaceAll('"', '""')}"`
-  }
-  if (type === 'custom') {
-    return text.startsWith('=') ? text.slice(1) : text
-  }
+  if (text.startsWith('=')) return formulaOnGrid(text.slice(1))
+  // The items of a list are text, even if they look like rows (1:2500000).
+  if (type === 'list') return `"${text.replaceAll('"', '""')}"`
+  if (type === 'custom') return formulaOnGrid(text)
   if (type === 'date') {
     const serial = dateToSerial(text)
     if (serial !== undefined) return String(serial)
@@ -495,7 +493,7 @@ function formulaText(type: string | undefined, raw: unknown): string | undefined
     const fraction = timeToFraction(text)
     if (fraction !== undefined) return String(fraction)
   }
-  return text.startsWith('=') ? text.slice(1) : text
+  return text
 }
 
 /// 'YYYY-MM-DD[ HH:mm[:ss]]' (or slashes) → Excel serial (days since

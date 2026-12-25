@@ -19,6 +19,7 @@ describe('localizeSaveError', () => {
       'Only pie and doughnut charts support explosion.',
       'Converting a scatter is not supported.',
       'Replacing series on a pie is not supported.',
+      "The insert would push A1048576 off the end of the sheet, and that cell isn't blank. Undo the insert to save.",
     ]
     for (const message of localized) {
       const mapped = localizeSaveError(message)

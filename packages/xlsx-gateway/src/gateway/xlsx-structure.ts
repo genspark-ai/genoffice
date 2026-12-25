@@ -220,9 +220,8 @@ function transformRows(worksheetXml: string, sheetName: string, shift: Shift): s
   let xml = worksheetXml
   if (!shift.swap) xml = materializeSharedGroupsTheShiftBreaks(xml, sheetName, shift, 'row', true)
   xml = transformSheetRows(xml, shift)
-  // Before the formulas: a rule without cells goes, whatever its formula refers to.
-  xml = transformRangedFeatures(xml, shift, 'row')
-  return transformFormulas(xml, sheetName, shift, 'row')
+  xml = transformFormulas(xml, sheetName, shift, 'row')
+  return transformRangedFeatures(xml, sheetName, shift, 'row')
 }
 
 /// Embedded OLE objects anchor through the worksheet's own `<oleObjects>`
@@ -675,9 +674,9 @@ export function shiftCrossSheetFormulas(
     if (!shift.swap) {
       xml = materializeSharedGroupsTheShiftBreaks(xml, editedSheetName, shift, axis, false)
     }
-    const rewrite = (body: string, ruleMoves?: number): string =>
+    const rewrite = (body: string, firstCell?: number): string =>
       escapeXmlText(
-        shiftFormulaText(decodeEntities(body), editedSheetName, shift, axis, true, ruleMoves),
+        shiftFormulaText(decodeEntities(body), editedSheetName, shift, axis, true, firstCell),
       )
     // The attribute part must not end with '/': a self-closing shared
     // formula (`<f t="shared" si="0"/>`) is not an opening tag, and matching
@@ -689,14 +688,14 @@ export function shiftCrossSheetFormulas(
     )
     xml = xml.replace(
       /<(formula[12]?)>([\s\S]*?)<\/\1>/g,
-      (_full, tag: string, body: string) => `<${tag}>${rewrite(body, 0)}</${tag}>`,
+      (_full, tag: string, body: string) => `<${tag}>${rewrite(body, STAYS)}</${tag}>`,
     )
     // Attribute value: `"` must stay `&quot;` (a quoted sheet name may carry one).
     xml = xml.replace(
       /(<hyperlink\b[^>]*?\blocation=")([^"]+)(")/g,
       (_full, prefix: string, location: string, suffix: string) =>
         `${prefix}${escapeXmlAttribute(
-          shiftFormulaText(decodeEntities(location), editedSheetName, shift, axis, true, 0),
+          shiftFormulaText(decodeEntities(location), editedSheetName, shift, axis, true, STAYS),
         )}${suffix}`,
     )
   }
@@ -715,7 +714,7 @@ export function shiftDefinedNames(
       /(<definedName\b[^>]*>)([\s\S]*?)(<\/definedName>)/g,
       (_full, open: string, body: string, close: string) =>
         `${open}${escapeXmlText(
-          shiftFormulaText(decodeEntities(body), editedSheetName, shift, axis, true, 0),
+          shiftFormulaText(decodeEntities(body), editedSheetName, shift, axis, true, STAYS),
         )}${close}`,
     )
   }
@@ -1256,6 +1255,18 @@ function blockAbove(row: number, { blocks }: RowBlocks): RowBlocks['blocks'][num
   return blocks[low - 1]
 }
 
+/// The inserts of a shift, in the order in which they were made.
+function insertsOf(shift: Shift): { index: number; count: number }[] {
+  if (shift.swap) return []
+  if (!shift.blocks) return [{ index: shift.boundary, count: shift.delta }]
+  let before = 0
+  return shift.blocks.map(({ start, delta }) => {
+    const insert = { index: start + before, count: delta - before }
+    before = delta
+    return insert
+  })
+}
+
 function axisOf(op: RowColumnOp): Axis {
   return op.kind === 'insert-cols' || op.kind === 'remove-cols' ? 'column' : 'row'
 }
@@ -1686,7 +1697,7 @@ function transformColumnOperation(xml: string, sheetName: string, shift: OpShift
   if (!sheetDataOpen || closeIndex < sheetDataOpen.index) {
     let fallback = transformSheetColumns(xml, shift)
     fallback = transformFormulas(fallback, sheetName, shift, 'column')
-    fallback = transformRangedFeatures(fallback, shift, 'column')
+    fallback = transformRangedFeatures(fallback, sheetName, shift, 'column')
     return transformColDefinitions(fallback, shift)
   }
   const bodyStart = sheetDataOpen.index + sheetDataOpen[0].length
@@ -1695,10 +1706,10 @@ function transformColumnOperation(xml: string, sheetName: string, shift: OpShift
   const originalSuffix = xml.slice(closeIndex)
 
   let prefix = transformFormulas(originalPrefix, sheetName, shift, 'column')
-  prefix = transformRangedFeatures(prefix, shift, 'column')
+  prefix = transformRangedFeatures(prefix, sheetName, shift, 'column')
   prefix = transformColDefinitions(prefix, shift)
   let suffix = transformFormulas(originalSuffix, sheetName, shift, 'column')
-  suffix = transformRangedFeatures(suffix, shift, 'column')
+  suffix = transformRangedFeatures(suffix, sheetName, shift, 'column')
 
   // Cursor walk with a per-row early exit: a row whose rightmost cell sits
   // left of the shift and that holds no formulas cannot change, so it stays
@@ -1838,12 +1849,10 @@ function transformColDefinitions(xml: string, shift: Shift): string {
   })
 }
 
-/// Rewrites `<f>` bodies plus shared/array formula `ref` attributes, and the
-/// `<formula>`/`<formula1>`/`<formula2>` bodies of conditional formatting and
-/// data validation rules.
+/// Rewrites `<f>` bodies plus shared/array formula `ref` attributes.
 function transformFormulas(xml: string, sheetName: string, shift: Shift, axis: Axis): string {
   // Self-closing `<f .../>` must not match — see shiftCrossSheetFormulas.
-  const result = xml.replace(
+  return xml.replace(
     /<f\b([^>]*[^/>])?>([\s\S]*?)<\/f>/g,
     (_full, rawAttributes: string | undefined, body: string) => {
       const attributes = rawAttributes ?? ''
@@ -1869,30 +1878,32 @@ function transformFormulas(xml: string, sheetName: string, shift: Shift, axis: A
       return `<f${newAttributes}>${rewritten}</f>`
     },
   )
-  return result.replace(
-    /<(conditionalFormatting|dataValidation)\b(?:[^>]*[^/>])?>[\s\S]*?<\/\1>/g,
-    (rule) => {
-      const ruleMoves = firstCellMoves(rule, shift, axis)
-      return rule.replace(
-        /<(formula[12]?)>([\s\S]*?)<\/\1>/g,
-        (_full, tag: string, body: string) =>
-          `<${tag}>${escapeXmlText(
-            shiftFormulaText(decodeEntities(body), sheetName, shift, axis, false, ruleMoves),
-          )}</${tag}>`,
-      )
-    },
+}
+
+/// The `<formula>`/`<formula1>`/`<formula2>` bodies of a conditional formatting
+/// or data validation rule. `refs` are its cells before the shift.
+function shiftRuleFormulas(
+  rule: string,
+  refs: readonly string[],
+  sheetName: string,
+  shift: Shift,
+  axis: Axis,
+): string {
+  const first = Math.min(...refs.map((ref) => parseA1(ref.split(':')[0] ?? '')?.[axis] ?? Infinity))
+  const firstCell = Number.isFinite(first) ? first : STAYS
+  return rule.replace(
+    /<(formula[12]?)>([\s\S]*?)<\/\1>/g,
+    (_full, tag: string, body: string) =>
+      `<${tag}>${escapeXmlText(
+        shiftFormulaText(decodeEntities(body), sheetName, shift, axis, false, firstCell),
+      )}</${tag}>`,
   )
 }
 
-function firstCellMoves(rule: string, shift: Shift, axis: Axis): number {
-  const refs = /\bsqref="([^"]+)"/.exec(rule)?.[1]?.split(' ') ?? []
-  const first = Math.min(...refs.map((ref) => parseA1(ref.split(':')[0] ?? '')?.[axis] ?? Infinity))
-  return Number.isFinite(first) ? (movePosition(first, shift) ?? first) - first : 0
-}
-
-/// Shifts merges and range-scoped feature elements. Elements whose every
-/// range is deleted are removed outright.
-function transformRangedFeatures(xml: string, shift: Shift, axis: Axis): string {
+/// Shifts merges and range-scoped feature elements, with the formulas of rules.
+/// Elements whose every range is deleted are removed outright, whatever their
+/// formulas refer to.
+function transformRangedFeatures(xml: string, sheetName: string, shift: Shift, axis: Axis): string {
   let result = xml.replace(/<mergeCell\b[^>]*\bref="([^"]+)"[^>]*\/>/g, (full, ref: string) => {
     const moved = moveRefRange(ref, shift, axis)
     return moved === null ? '' : full.replace(/ref="[^"]+"/, () => `ref="${moved}"`)
@@ -1925,14 +1936,13 @@ function transformRangedFeatures(xml: string, shift: Shift, axis: Axis): string 
     result = result.replace(
       new RegExp(`<${tag}\\b[^>]*/>|<${tag}\\b[^>]*>[\\s\\S]*?</${tag}>`, 'g'),
       (element) => {
-        const refMatch = new RegExp(`\\b${attribute}="([^"]+)"`).exec(element)
-        if (!refMatch?.[1]) return element
-        const moved = refMatch[1]
-          .split(' ')
+        const refs = new RegExp(`\\b${attribute}="([^"]+)"`).exec(element)?.[1]?.split(' ')
+        if (!refs) return element
+        const moved = refs
           .map((ref) => moveRefRange(ref, shift, axis))
           .filter((ref): ref is string => ref !== null)
         if (moved.length === 0) return ''
-        return element.replace(
+        return shiftRuleFormulas(element, refs, sheetName, shift, axis).replace(
           new RegExp(`\\b${attribute}="[^"]+"`),
           () => `${attribute}="${moved.join(' ')}"`,
         )
@@ -2069,7 +2079,7 @@ export const FORMULA_REFERENCE_PATTERN = new RegExp(
 /// sheets' qualified references. String literals are left untouched. A
 /// reference fully inside a deleted range aborts (Excel would emit #REF!).
 /// With qualifiedOnly, only references explicitly qualified with sheetName
-/// shift — the mode for rewriting OTHER sheets' formulas. ruleMoves is for
+/// shift — the mode for rewriting OTHER sheets' formulas. firstCell is for
 /// rules and names, see wrapReference.
 export function shiftFormulaText(
   formula: string,
@@ -2077,13 +2087,13 @@ export function shiftFormulaText(
   shift: Shift,
   axis: Axis,
   qualifiedOnly = false,
-  ruleMoves?: number,
+  firstCell?: number,
 ): string {
   return splitFormulaForRewrite(formula)
     .map((segment, index) =>
       index % 2 === 1
         ? segment
-        : shiftFormulaSegment(segment, sheetName, shift, axis, qualifiedOnly, ruleMoves),
+        : shiftFormulaSegment(segment, sheetName, shift, axis, qualifiedOnly, firstCell),
     )
     .join('')
 }
@@ -2094,7 +2104,7 @@ function shiftFormulaSegment(
   shift: Shift,
   axis: Axis,
   qualifiedOnly: boolean,
-  ruleMoves: number | undefined,
+  firstCell: number | undefined,
 ): string {
   return segment.replace(
     FORMULA_REFERENCE_PATTERN,
@@ -2103,7 +2113,7 @@ function shiftFormulaSegment(
       if (qualifier !== undefined && !qualifierMatches(qualifier, sheetName)) return full
       const shifted =
         shiftReferenceToken(token, shift, axis) ??
-        (ruleMoves === undefined ? null : wrapReference(token, shift, axis, ruleMoves))
+        (firstCell === undefined ? null : wrapReference(token, shift, axis, firstCell))
       if (shifted === null) {
         throw new StructuralShiftError(
           pushesOff(shift, axis)
@@ -2116,13 +2126,29 @@ function shiftFormulaSegment(
   )
 }
 
+/// The first cell of a name, or of a rule on another sheet: no insert moves it.
+const STAYS = -1
+
 /// In a rule or a name, a relative reference counts from the rule's first cell
 /// and goes around the end of the sheet: for A1, A1048576 is the cell above. An
-/// insert doesn't push that off, it moves along with the first cell.
-function wrapReference(token: string, shift: Shift, axis: Axis, ruleMoves: number): string | null {
+/// insert doesn't push that off, it moves along with the first cell. `firstCell`
+/// is the row or column of that cell before the shift.
+function wrapReference(token: string, shift: Shift, axis: Axis, firstCell: number): string | null {
   if (!pushesOff(shift, axis)) return null
   const [, column = '', row = ''] = /^(\$?[A-Z]+)(\$?[0-9]+)$/.exec(token) ?? []
-  const around = (index: number): number => (index + ruleMoves) % (lastIndex(axis) + 1)
+  const around = (position: number): number => {
+    let at = position
+    let first = firstCell
+    // One by one: a reference that has gone around the end moves like any other
+    // with the next insert.
+    for (const { index, count } of insertsOf(shift)) {
+      const moves = first >= index ? count : 0
+      if (at >= index) at = at + count > lastIndex(axis) ? at + moves : at + count
+      at %= lastIndex(axis) + 1
+      first += moves
+    }
+    return at
+  }
   if (axis === 'row') {
     return /^[0-9]/.test(row) ? `${column}${around(Number(row) - 1) + 1}` : null
   }

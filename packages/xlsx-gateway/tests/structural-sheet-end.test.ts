@@ -7,6 +7,7 @@ import JSZip from 'jszip'
 import { describe, expect, it } from 'vitest'
 
 import { applyCfRules } from '../src/gateway/xlsx-cf'
+import { applyDvRules } from '../src/gateway/xlsx-dv'
 import { applyCellEditsToXlsx } from '../src/gateway/xlsx-gateway'
 import { applyProtectedRanges } from '../src/gateway/xlsx-protection'
 import {
@@ -19,11 +20,23 @@ import {
   type StructuralOp,
 } from '../src/gateway/xlsx-structure'
 
-const INSERT_ROW: StructuralOp[] = [{ kind: 'insert-rows', index: 1, count: 1 }]
+const insertRows = (index: number, count: number): StructuralOp => ({
+  kind: 'insert-rows',
+  index,
+  count,
+})
+const INSERT_ROW: StructuralOp[] = [insertRows(1, 1)]
 const INSERT_COLUMN: StructuralOp[] = [{ kind: 'insert-cols', index: 1, count: 1 }]
 
 const sheet = (rows: string, rest = '', columns = ''): string =>
   `<worksheet>${columns}<sheetData>${rows}</sheetData>${rest}</worksheet>`
+
+/** A sheet with one conditional format. */
+const format = (cells: string, formula: string): string =>
+  sheet(
+    '',
+    `<conditionalFormatting sqref="${cells}"><cfRule type="expression" priority="1"><formula>${formula}</formula></cfRule></conditionalFormatting>`,
+  )
 
 describe('an insert into a sheet with ranges down to its end', () => {
   it('keeps the last row of formulas, rules, filters and merged cells', () => {
@@ -96,18 +109,10 @@ describe('an insert into a sheet with ranges down to its end', () => {
   })
 
   it('leaves a reference to the cell above, which goes around the end of the sheet', () => {
-    const differs = (cells: string, formula: string): string =>
-      sheet(
-        '',
-        `<conditionalFormatting sqref="${cells}"><cfRule type="expression" priority="1"><formula>${formula}</formula></cfRule></conditionalFormatting>`,
-      )
-    const above = differs('A1:A1048576', 'A1&lt;&gt;A1048576')
+    const above = format('A1:A1048576', 'A1&lt;&gt;A1048576')
     expect(applyStructuralOps(above, INSERT_ROW, 'Data')).toBe(above)
-    expect(applyStructuralOps(above, [{ kind: 'insert-rows', index: 0, count: 2 }], 'Data')).toBe(
-      differs('A3:A1048576', 'A3&lt;&gt;A2'),
-    )
-    expect(applyStructuralOps(differs('A1:C9', 'A$1&lt;&gt;XFD$1'), INSERT_COLUMN, 'Data')).toBe(
-      differs('A1:D9', 'A$1&lt;&gt;XFD$1'),
+    expect(applyStructuralOps(format('A1:C9', 'A$1&lt;&gt;XFD$1'), INSERT_COLUMN, 'Data')).toBe(
+      format('A1:D9', 'A$1&lt;&gt;XFD$1'),
     )
     const name = '<definedName name="Above">Data!A1048576</definedName>'
     expect(shiftDefinedNames(name, 'Data', INSERT_ROW)).toBe(name)
@@ -116,6 +121,25 @@ describe('an insert into a sheet with ranges down to its end', () => {
       '<hyperlinks><hyperlink ref="A1" location="Data!A1048576"/></hyperlinks>',
     )
     expect(shiftCrossSheetFormulas(link, 'Data', INSERT_ROW)).toBe(link)
+  })
+
+  // Inserts from the top down are saved in one pass. Each still counts from the rule's
+  // first cell as it was before all of them.
+  it.each([
+    ['rows above', [insertRows(0, 5)]],
+    ['a row below, then rows above', [insertRows(7, 1), insertRows(0, 5)]],
+    ['rows above, then a row below', [insertRows(0, 5), insertRows(7, 1)]],
+  ])('still compares with the cell above after inserting %s', (_what, ops) => {
+    const rule = format('A1:A1048576', 'A1&lt;&gt;A1048576')
+    expect(applyStructuralOps(rule, ops, 'Data')).toBe(format('A6:A1048576', 'A6&lt;&gt;A5'))
+  })
+
+  it('moves a reference that has gone around the end like any other with the next insert', () => {
+    // 9 rows above A9 is the last row. After two rows at the top it is row 2.
+    const rule = format('A9:A1048576', 'A9&lt;&gt;A1048576')
+    expect(applyStructuralOps(rule, [insertRows(0, 2), insertRows(4, 4)], 'Data')).toBe(
+      format('A15:A1048576', 'A15&lt;&gt;A2'),
+    )
   })
 
   it.each([
@@ -214,6 +238,14 @@ describe('a save with ranges from the app that end past the sheet', () => {
     expect(
       applyProtectedRanges(sheet(''), [{ name: 'Input', sqref: 'B1:B1048577 D2:D9' }]),
     ).toContain('sqref="B1:B1048576 D2:D9"')
+  })
+
+  it('leaves the items of a list as they are, also if they look like rows', () => {
+    const cells = [{ startRow: 0, endRow: 9, startColumn: 1, endColumn: 1 }]
+    for (const items of ['1:25000,1:2500000', 'Scale 1:2000000,Scale 1:500']) {
+      const rule = { ranges: cells, rule: { type: 'list', formula1: items } }
+      expect(applyDvRules(sheet(''), [rule])).toContain(`<formula1>"${items}"</formula1>`)
+    }
   })
 
   // The app has B1:B1048576 for this rule after the insert, too. A rule with an

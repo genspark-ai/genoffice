@@ -1088,6 +1088,7 @@ const SAVE_ERROR_PATTERNS = [
   ['overlaps the moved rows', 'appSaveErrMoveOverlap'],
   ['Moving the header row of table', 'appSaveErrMoveOverlap'],
   ['Moving the totals row of table', 'appSaveErrMoveOverlap'],
+  ['off the end of the sheet', 'appSaveErrPushedOff'],
 ] as const
 
 export function localizeSaveError(message: string): string | null {
