@@ -1881,7 +1881,6 @@ async function saveOnce(
       savedPath = result.path!
       passwordIntentPending = result.passwordIntentPending === true
       if (result.dataUrl) fullBytes = await fetchDocBytes(result.dataUrl)
-      if (!doc.filePath) pathlessDocSavedPath = savedPath
     } else if (saveAs || !savedPath) {
       // A never-saved document still called "Untitled" gets a name derived from its
       // first heading. The model is not asked here: a name the reader never saw is
@@ -1926,7 +1925,6 @@ async function saveOnce(
       savedPath = result.path!
       passwordIntentPending = result.passwordIntentPending === true
       if (result.dataUrl) fullBytes = await fetchDocBytes(result.dataUrl)
-      if (!doc.filePath) pathlessDocSavedPath = savedPath
     } else {
       const result = await window.desktop.saveDocx(savedPath, buffer, auto)
       if (!result.ok) {
@@ -1943,6 +1941,8 @@ async function saveOnce(
       passwordIntentPending = result.passwordIntentPending === true
       if (result.dataUrl) fullBytes = await fetchDocBytes(result.dataUrl)
     }
+    // not for a document that was opened in the meantime: it has a file of its own to get
+    if (!doc.filePath && docGeneration === generation) pathlessDocSavedPath = savedPath
     // parse before the identity check: a document opened during this await must not be rewritten
     const reparsed = await parseDocxOffThread(fullBytes ?? bytes)
     if (
@@ -1950,6 +1950,8 @@ async function saveOnce(
       passwordIntentPending ||
       ctx.fontSettingsVersionRef?.current !== fontSettingsVersion
     ) {
+      // the window shows another document by now, which keeps its own path and state
+      if (docGeneration !== generation) return true
       // The user kept editing, opened another document or chose another
       // password after the main process captured this save. Keep the live state
       // dirty; replacing it with the saved snapshot or marking it clean would
