@@ -3,6 +3,7 @@
 /// built-ins, hidden names, and names it failed to install (`preserveNames`)
 /// — stay byte-verbatim.
 
+import { GRID_COLUMN, GRID_ROW } from '../shared/grid-bounds'
 import { withFutureFunctionMarkers } from './future-functions'
 import { formulaOnGrid } from './xlsx-structure'
 
@@ -28,7 +29,7 @@ export interface DefinedNamesState {
 /// localized headers, so this must accept everything definedNameFromLabel
 /// produces.
 const NAME_PATTERN = /^[\p{L}_\\][\p{L}\p{N}_.\\]*$/u
-const CELL_REF_PATTERN = /^(?:[A-Za-z]{1,3}[0-9]+|[Rr][0-9]*[Cc][0-9]*|[RrCc])$/
+const CELL_REF_PATTERN = new RegExp(`^(?:${GRID_COLUMN}${GRID_ROW}|R[0-9]*C[0-9]*|[RC])$`, 'i')
 
 export function applyDefinedNamesState(workbookXml: string, state: DefinedNamesState): string {
   const preserved = new Set(state.preserveNames)
