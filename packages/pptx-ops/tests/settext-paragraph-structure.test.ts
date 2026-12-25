@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import JSZip from 'jszip'
 import {
   addElement,
   createBlankPptx,
@@ -140,6 +141,57 @@ describe('setText alignment', () => {
     runs: [{ text, srcRun: 0 }],
     srcPara,
     ...more,
+  })
+  /** A box whose only paragraph is this XML, read from the file */
+  async function fromXml(paragraph: string) {
+    await openWith([[{ text: 'x' }]])
+    const zip = await JSZip.loadAsync(await savePptx(opened))
+    const xml = await zip.file('ppt/slides/slide1.xml')!.async('string')
+    zip.file('ppt/slides/slide1.xml', xml.replace(/<a:p>[\s\S]*<\/a:p>/, paragraph))
+    opened = await openPptx(await zip.generateAsync({ type: 'uint8array' }))
+    textId = opened.deck.slides[0]!.elements[0]!.id
+    return () => paragraphSlices(patchSlideXml(opened.deck.slides[0]!))[0]!
+  }
+  const RICH =
+    '<a:p><a:pPr marL="285750" indent="-285750"><a:buClr><a:srgbClr val="FF0000"/></a:buClr>' +
+    '<a:buChar char="•"/></a:pPr><a:r><a:rPr lang="en-US" sz="2400"><a:gradFill><a:gsLst>' +
+    '<a:gs pos="0"><a:srgbClr val="FF0000"/></a:gs><a:gs pos="100000"><a:srgbClr val="0000FF"/>' +
+    '</a:gs></a:gsLst><a:lin ang="0"/></a:gradFill><a:effectLst><a:outerShdw blurRad="38100" ' +
+    'dist="38100" dir="2700000"><a:srgbClr val="000000"/></a:outerShdw></a:effectLst></a:rPr>' +
+    '<a:t>a</a:t></a:r><a:br><a:rPr lang="en-US" sz="6000"/></a:br><a:r><a:rPr lang="en-US"/>' +
+    '<a:t>b</a:t></a:r><a:endParaRPr lang="en-US" sz="4000"/></a:p>'
+  const richEdit = (more: object = {}) => [
+    {
+      srcPara: 0,
+      runs: [
+        { text: 'a', srcRun: 0 },
+        { text: '\n', srcRun: 1 },
+        { text: 'b', srcRun: 2 },
+      ],
+      ...more,
+    },
+  ]
+
+  it('changes only algn when a formatted paragraph is aligned', async () => {
+    const xml = await fromXml(RICH)
+    setText(richEdit({ align: 'right' }))
+    expect(xml()).toBe(RICH.replace('indent="-285750"', 'indent="-285750" algn="r"'))
+  })
+
+  it('keeps a text effect applied after an alignment', async () => {
+    await reopenedWith([[{ text: 'a' }]])
+    setText([para('a', 0, { align: 'right' })])
+    const shadow = { color: '#000000', blur: 38100, dist: 38100, dir: 2700000 }
+    runTxn(opened, { ops: [{ op: 'setFont', target: { slide: 0, el: textId }, font: { shadow } }] })
+    const reopened = await openPptx(await savePptx(opened))
+    expect(reopened.deck.slides[0]!.elements[0]!.anchor.originalXml).toContain('<a:outerShdw')
+  })
+
+  it('never rewrites an alignment the model cannot hold', async () => {
+    const DIST = '<a:p><a:pPr algn="dist"/><a:r><a:rPr lang="en-US"/><a:t>a</a:t></a:r></a:p>'
+    const xml = await fromXml(DIST)
+    setText([para('b', 0)])
+    expect(xml()).toBe(DIST.replace('>a<', '>b<'))
   })
 
   it('writes an alignment changed in the editor, on that paragraph only', async () => {

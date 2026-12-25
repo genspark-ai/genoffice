@@ -126,11 +126,43 @@ export function patchTextElementXml(el: TextElement, originalXml: string): strin
       cursor = span.end
     }
     out += originalXml.slice(cursor)
-    return out
+    return patchParagraphAligns(out, modelParagraphs)
   }
 
   // Structural change → rebuild the <p:txBody> content, keeping the txBody wrapper and bodyPr
   return rebuildTxBody(el, originalXml)
+}
+
+const ALGN_VALUES: Record<string, string> = {
+  left: 'l',
+  center: 'ctr',
+  right: 'r',
+  justify: 'just',
+}
+
+/**
+ * The run patch leaves pPr alone: write an explicit model alignment the file does not
+ * have (a change made in the editor) into that paragraph's algn, and touch nothing else.
+ * Inherited alignments and values the model cannot hold (dist…) are never written.
+ */
+function patchParagraphAligns(xml: string, paragraphs: Paragraph[]): string {
+  const spans = findParagraphSpans(xml)
+  for (let i = spans.length - 1; i >= 0; i--) {
+    const p = paragraphs[i]
+    const want = p?.align && (!p.pPrExplicit || p.pPrExplicit.align) && ALGN_VALUES[p.align]
+    if (!want) continue
+    const { start, end } = spans[i]!
+    const para = xml.slice(start, end)
+    const pPr = /^<a:p><a:pPr\b[^>]*?(?=\/?>)/.exec(para)?.[0]
+    const has = pPr && /\salgn="([^"]*)"/.exec(pPr)
+    if (has?.[1] === want) continue
+    const patched = !pPr
+      ? `<a:p><a:pPr algn="${want}"/>` + para.slice('<a:p>'.length)
+      : (has ? pPr.replace(has[0], ` algn="${want}"`) : `${pPr} algn="${want}"`) +
+        para.slice(pPr.length)
+    xml = xml.slice(0, start) + patched + xml.slice(end)
+  }
+  return xml
 }
 
 /** pPr children we model (extracted and reordered by group during surgical patches; others like defRPr/tabLst untouched). */
