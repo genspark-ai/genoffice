@@ -172,13 +172,16 @@ export function PrintDialog({
     const els = pvPages()
     if (!selected || selected.length === 0 || printing) return
     const sel = new Set(selected)
+    const printedEls = els.filter((_, i) => sel.has(i))
+    if (printedEls.length === 0) return
     setPrinting(true)
     // pv-print-skip only takes effect in the print stylesheet: the on-screen
     // (hidden) preview keeps its layout while unselected sheets don't print.
     els.forEach((el, i) => el.classList.toggle('pv-print-skip', !sel.has(i)))
-    // `offsetWidth`/`offsetHeight` ignore the preview's visual zoom
-    const plan = planPrintTurns(els.map((el) => ({ w: el.offsetWidth, h: el.offsetHeight })))
-    els.forEach((el, i) => {
+    // Unselected sheets must not determine the print job's paper/orientation.
+    // `offsetWidth`/`offsetHeight` ignore the preview's visual zoom.
+    const plan = planPrintTurns(printedEls.map((el) => ({ w: el.offsetWidth, h: el.offsetHeight })))
+    printedEls.forEach((el, i) => {
       const turn = plan?.turns[i] ?? null
       el.classList.toggle('pv-print-turn', turn !== null)
       if (turn !== null && turn < 1) el.style.setProperty('--pv-turn-scale', String(turn))
