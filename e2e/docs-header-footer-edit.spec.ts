@@ -173,7 +173,10 @@ test.describe('docs header/footer rich editing', () => {
       await expect(gapHeader.locator('.page-hf-editor')).toBeFocused()
       await page.keyboard.press('ControlOrMeta+a')
       await page.keyboard.type('Second section header')
+      // at a pause the page is drawn with the new text, and closing the strip has to leave it there
+      await page.waitForTimeout(600)
       await page.getByRole('button', { name: 'Close Header and Footer' }).click()
+      await expect(gapHeader).toHaveText('Second section header')
       await expect(page.locator('.page-wrap > .page-hf-header')).toContainText(
         'Plain header Bold 1',
       )
