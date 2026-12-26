@@ -149,7 +149,7 @@ export const AGENT_TOOLS: AgentToolDef[] = [
   {
     name: 'write_document',
     description:
-      '[For long new content: a whole document, a chapter, a full report, article or translation] Hands the writing to the system writer, which streams restricted HTML straight into the document while the user watches; you never write the text yourself. Give a concrete plan (title, section outline with the key points of each, tone, target length) and put every fact, figure, name and quote the text must use into context — the writer sees only the plan and context, not the conversation. Omit afterBlockIndex on a blank document; on a document with content, pass afterBlockIndex to insert after that block, or replaceDocument=true when the user asked to rewrite everything. Short additions (a paragraph or two) use insert_content instead.',
+      '[For long new content: a whole document, a chapter, a full report, article or translation] Hands the writing to the system writer, which streams restricted HTML straight into the document while the user watches; you never write the text yourself. Give a concrete plan (title, section outline with the key points of each, tone, target length) and put every fact, figure, name and quote the text must use into context. Use read_blocks to read any truncated source blocks in full first. The writer receives the current user request, plan and context, but no earlier conversation. Omit afterBlockIndex on a blank document; on a document with content, pass afterBlockIndex to insert after that block, or replaceDocument=true when the user asked to rewrite everything. Short additions (a paragraph or two) use insert_content instead.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -1346,7 +1346,6 @@ async function writeDocument(
         plan,
         title: str(call.input.title),
         context: str(call.input.context),
-        instruction: '',
       },
       (html) => draft.update(html),
       signal,

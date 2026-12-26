@@ -1,3 +1,4 @@
+import { sanitizeAgentPayload } from '@genoffice/agent-core'
 import type { Editor } from '@tiptap/core'
 import type { Node as ProseMirrorNode } from '@tiptap/pm/model'
 import type { Transaction } from '@tiptap/pm/state'
@@ -36,7 +37,7 @@ export interface DocWriteResult {
 /** Panel-owned writer: streams the fragment, reports progress, settles partial output with the user. */
 export interface AiDocWriter {
   write(
-    spec: DocWriteSpec,
+    spec: Omit<DocWriteSpec, 'instruction'>,
     onProgress: (html: string) => void,
     signal?: AbortSignal,
   ): Promise<DocWriteResult>
@@ -63,7 +64,7 @@ export function buildDocWriterRequest(
     ? `\n\n## Reference material (all names, figures and facts come from here)\n${spec.context.slice(0, CONTEXT_CAP)}`
     : ''
   const instruction = spec.instruction.trim()
-    ? `\n\n## The user's request\n${spec.instruction.slice(0, 2000)}`
+    ? `\n\n## The user's request\n${sanitizeAgentPayload(spec.instruction)}`
     : ''
   return {
     system: WRITER_SYSTEM + langDirective,

@@ -1,4 +1,13 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { act, createElement } from 'react'
+import { createRoot } from 'react-dom/client'
+import {
+  DEFAULT_MAX_TURNS,
+  type AgentMessage,
+  type AgentToolCall,
+  type AgentTransport,
+} from '@genoffice/agent-core'
+import { defaultAiSettings } from '@genoffice/ai-provider'
 import { Editor } from '@tiptap/core'
 import { undoDepth } from '@tiptap/pm/history'
 import {
@@ -15,6 +24,9 @@ import {
   extractFragment,
   type AiDocWriter,
 } from '../src/renderer/ai/doc-writer'
+import { DOCS_CONTINUE_INSTRUCTION } from '../src/renderer/ai/continuation'
+import { AiPanel } from '../src/renderer/ai/AiPanel'
+import * as transport from '../src/renderer/ai/transport'
 import { executeTool } from '../src/renderer/ai/tools'
 
 const NUM_IDS = { bullet: BLANK_BULLET_NUM_ID, ordered: BLANK_ORDERED_NUM_ID }
@@ -77,6 +89,19 @@ describe('buildDocWriterRequest', () => {
     expect(user).toContain('intro, body')
     expect(user).toContain('founded 1999')
     expect(user).toContain('write it')
+  })
+
+  it('redacts pasted credentials just like the planner', () => {
+    const instruction = 'Document the setting password=sample123'
+    const { user } = buildDocWriterRequest({ plan: 'Guide', instruction }, '')
+    expect(user).toContain('Document the setting password=[REDACTED_SECURE_TOKEN]')
+    expect(user).not.toContain('sample123')
+  })
+
+  it('keeps constraints at the end of a long request', () => {
+    const instruction = 'Background. '.repeat(200) + 'Use only the supplied figures.'
+    const { user } = buildDocWriterRequest({ plan: 'Report', instruction }, '')
+    expect(user).toContain('Use only the supplied figures.')
   })
 })
 
@@ -146,6 +171,95 @@ describe('DraftLanding under user edits', () => {
     await tick()
     expect(texts(editor)).toEqual(['ok', ''])
     expect(draft.finish()).toBe('<p>ok</p>')
+  })
+})
+
+function reportTransport(reads: number, prompts: string[]): AgentTransport {
+  const replies: Array<(last: AgentMessage) => AgentToolCall | string> = []
+  for (let i = 0; i < reads; i++) {
+    replies.push(() => ({
+      id: `read-${i}`,
+      name: 'read_blocks',
+      input: { startBlockIndex: i, endBlockIndex: i },
+    }))
+  }
+  if (reads === DEFAULT_MAX_TURNS) replies.push(() => 'Ready to write the report.')
+  replies.push(
+    (last) => ({
+      id: 'write',
+      name: 'write_document',
+      input: {
+        plan: 'Progress',
+        context: last.role === 'tool' ? last.results[0]!.output : '12 trees planted',
+        afterBlockIndex: 0,
+      },
+    }),
+    () => '<p>Report</p>',
+    () => 'Done',
+  )
+  return {
+    stream({ messages }, cb) {
+      const last = messages.at(-1)!
+      if (last.role === 'user') prompts.push(last.text)
+      const reply = replies.shift()!(last)
+      queueMicrotask(() => {
+        if (typeof reply === 'string') cb.onDelta(reply)
+        else cb.onToolCall(reply)
+        cb.onDone()
+      })
+      return { cancel: () => {} }
+    },
+  }
+}
+
+describe('AiPanel document writer', () => {
+  it.each([
+    ['directly', 0],
+    ['after read_blocks', 1],
+    ['after Continue', DEFAULT_MAX_TURNS],
+  ] as const)('passes the user request to the writer %s', async (_, reads) => {
+    const editor = await createBlankEditor()
+    const instruction = 'Write a progress report without inventing figures. QA-USER-EXACT-51'
+    const facts =
+      '12 trees planted, 8 planned. Actual expenses and deliveries unknown. Budget: RUB 25,000.'
+    const blocks = [facts]
+    for (let i = 1; i < reads; i++) blocks.push(`Note ${i}`)
+    editor.commands.setContent(blocks.map((text) => `<p>${text}</p>`).join(''))
+
+    const prompts: string[] = []
+    const spy = vi
+      .spyOn(transport, 'createElectronTransport')
+      .mockReturnValue(reportTransport(reads, prompts))
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+    Element.prototype.scrollTo ??= () => {}
+    const container = document.createElement('div')
+    const root = createRoot(container)
+    try {
+      await act(async () => {
+        root.render(
+          createElement(AiPanel, {
+            editor,
+            blocks: [],
+            settings: defaultAiSettings(),
+            preset: { text: instruction, nonce: 1, autoRun: true },
+          }),
+        )
+      })
+      if (reads === DEFAULT_MAX_TURNS) {
+        const button = container.querySelector<HTMLButtonElement>('.ai-continue-btn')
+        await act(async () => button!.click())
+      }
+      expect(prompts[0]).toContain(instruction)
+      expect(prompts[0]).not.toContain('RUB 25,000')
+      const prompt = prompts.at(-1)
+      expect(prompt).toContain(reads === 1 ? facts : '12 trees planted')
+      expect(prompt).toContain(`## The user's request\n${instruction}`)
+      expect(prompt).not.toContain(DOCS_CONTINUE_INSTRUCTION)
+    } finally {
+      act(() => root.unmount())
+      spy.mockRestore()
+      vi.unstubAllGlobals()
+    }
   })
 })
 
