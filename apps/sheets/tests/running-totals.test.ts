@@ -32,13 +32,8 @@ describe('running totals', () => {
       10_000,
     )
 
-  beforeEach(async () => {
-    univer = new Univer({ locale: LocaleType.EN_US, locales: {}, logLevel: LogLevel.ERROR })
-    univer.registerPlugin(UniverFormulaEnginePlugin)
-    univer.registerPlugin(UniverSheetsPlugin)
-    univer.registerPlugin(UniverSheetsFormulaPlugin)
-    installed = installRunningTotals({ univer } as never)
-    // 1 to 50 in column A, 0.1 to 5 in column B
+  /** A workbook with 1 to 50 in column A, and 0.1 to 5 in column B. */
+  const open = (id: string, sheetId: string) => {
     const cellData = Object.fromEntries(
       Array.from({ length: ROWS }, (_, row) => [
         row,
@@ -46,10 +41,19 @@ describe('running totals', () => {
       ]),
     )
     univer.createUnit(UniverInstanceType.UNIVER_SHEET, {
-      id: 'wb',
-      sheetOrder: ['s1'],
-      sheets: { s1: { id: 's1', name: 'Data', cellData } },
+      id,
+      sheetOrder: [sheetId],
+      sheets: { [sheetId]: { id: sheetId, name: 'Data', rowCount: 5000, cellData } },
     })
+  }
+
+  beforeEach(async () => {
+    univer = new Univer({ locale: LocaleType.EN_US, locales: {}, logLevel: LogLevel.ERROR })
+    univer.registerPlugin(UniverFormulaEnginePlugin)
+    univer.registerPlugin(UniverSheetsPlugin)
+    univer.registerPlugin(UniverSheetsFormulaPlugin)
+    installed = installRunningTotals({ univer } as never)
+    open('wb', 's1')
     api = FUniver.newAPI(univer)
     await new Promise((resolve) => setTimeout(resolve, 0))
   })
@@ -85,6 +89,17 @@ describe('running totals', () => {
     sheet().getRange('B10').setValue({ f: '=1/0' })
     await expectTotals((row) => (row < 10 ? next(row) : '#DIV/0!'))
   }, 40_000)
+
+  it('are not mixed up with a range of the engine', async () => {
+    api.disposeUnit('wb')
+    // In this workbook, the engine has the same hash for both ranges.
+    open('file-5d4ab604aad4404fab13c85ce5554b53f79a05d3a019525ced377ca28bed4134', 'rId3')
+    sheet()
+      .getRange('H1:H2')
+      .setValues([[{ f: '=SUM(A13:F20)' }], [{ f: '=COUNTA(F2:F4571)' }]])
+    // 13 to 20, and 1.3 to 2
+    await vi.waitFor(() => expect(column(7).slice(0, 2)).toEqual([145.2, 0]), 10_000)
+  }, 20_000)
 
   it('don’t take the cells of this sheet for a sheet that doesn’t exist', async () => {
     fillDown('=SUM(Nope!A$1:A#)')

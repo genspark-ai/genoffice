@@ -22,19 +22,19 @@ import type { UniverRuntime } from './univer-state'
 
 const { SUM } = FUNCTION_NAMES_MATH
 
-/** Holds the cells of ranges. The engine clears it when a calculation ends. */
-const CACHE = FORMULA_REF_TO_ARRAY_CACHE as unknown as {
-  get(key: string): BaseValueObject[] | undefined
-  set(key: string, totals: BaseValueObject[]): void
-}
+/**
+ * The totals up to each row, by the columns and the first row of a range. The engine's own cache
+ * is no place for them: it only keeps a hash of a long key, and two keys can have the same one.
+ */
+const totalsFrom = new Map<string, BaseValueObject[]>()
 
 /** The sum of a range. The totals up to each of its rows stay for the other ranges that start there. */
 function sumOf(range: BaseReferenceObject): BaseValueObject {
   const { startRow, endRow, startColumn, endColumn } = range.getRangePosition()
   const place = [range.getUnitId(), range.getSheetId(), startRow, startColumn, endColumn]
-  const key = `${SUM}_${place.join('_')}`
-  const totals = CACHE.get(key) ?? []
-  if (totals.length === 0) CACHE.set(key, totals)
+  const key = place.join('_')
+  const totals = totalsFrom.get(key) ?? []
+  totalsFrom.set(key, totals)
 
   for (let row = startRow + totals.length; row <= endRow; row += 1) {
     let total = totals.at(-1) ?? NumberValueObject.create(0)
@@ -86,6 +86,12 @@ export function installRunningTotals(runtime: UniverRuntime): { dispose(): void 
   const runtimeService = injector.get(IFormulaRuntimeService)
   const executor = createSumExecutor(() => runtimeService.isCycleDependency())
   let original: BaseFunction | undefined
+  // The engine drops the cells of all ranges when a calculation ends. Their totals go with them.
+  const { clear } = FORMULA_REF_TO_ARRAY_CACHE
+  FORMULA_REF_TO_ARRAY_CACHE.clear = function () {
+    totalsFrom.clear()
+    clear.call(this)
+  }
   // Not before the builtin functions are there: installSupportedFunctionProbe looks for SUM to
   // find out about that.
   const timer = setTimeout(() => {
@@ -95,6 +101,8 @@ export function installRunningTotals(runtime: UniverRuntime): { dispose(): void 
   return {
     dispose() {
       clearTimeout(timer)
+      FORMULA_REF_TO_ARRAY_CACHE.clear = clear
+      totalsFrom.clear()
       if (original) functionService.registerExecutors(original)
     },
   }
