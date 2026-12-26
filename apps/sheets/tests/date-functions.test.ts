@@ -1,4 +1,4 @@
-import { LocaleType, LogLevel, Univer, UniverInstanceType } from '@univerjs/core'
+import { CellValueType, LocaleType, LogLevel, Univer, UniverInstanceType } from '@univerjs/core'
 import { FUniver } from '@univerjs/core/facade'
 import { UniverFormulaEnginePlugin } from '@univerjs/engine-formula'
 import { UniverSheetsPlugin } from '@univerjs/sheets'
@@ -26,6 +26,10 @@ const formulas: [formula: string, expected: number][] = [
   ['=EDATE(DATE(2026,3,15),-1.9)', serial(2026, 2, 15)],
   ['=EOMONTH(DATE(2026,3,15),-1.9)', serial(2026, 2, 28)],
   ['=EOMONTH(DATE(2026,1,31),1)', serial(2026, 2, 28)],
+  // a time without a date is on 0 January 1900
+  ['=DAY(TIME(8,0,0))*24+HOUR(TIME(8,0,0))', 8],
+  ['=YEAR(0.99)+MONTH(0.99)', 1901],
+  ['=DAY(1.5)', 1],
   // the end of the month for each of two dates, and for each of two months
   ['=SUM(EDATE({46053;46081},1))', serial(2026, 2, 28) + serial(2026, 3, 28)],
   ['=SUM(EDATE(DATE(2026,1,31),{1,3}))', serial(2026, 2, 28) + serial(2026, 4, 30)],
@@ -65,6 +69,42 @@ describe('date functions', () => {
     '%s',
     (_formula, expected, row) => {
       expect(valueAt(row)?.v).toBe(expected)
+    },
+  )
+
+  it.each(['Asia/Shanghai', 'America/New_York'])(
+    'takes a date that is a text in %s',
+    async (zone) => {
+      vi.stubEnv('TZ', zone)
+      try {
+        expect(new Date(2026, 0, 1).getTimezoneOffset()).not.toBe(0)
+        const sheet = api.getActiveWorkbook()!.getActiveSheet()
+        const texts = [
+          '2026/1/1',
+          '2026-01-01',
+          '1/1/2026',
+          'January 1, 2026',
+          '2026/1/1 14:30',
+          '46023',
+        ]
+        texts.forEach((v, row) => {
+          sheet.getRange(row, 2).setValue({ v, t: CellValueType.STRING })
+          const cell = `C${row + 1}`
+          sheet.getRange(row, 3).setValue({
+            f: `=YEAR(${cell})&"-"&MONTH(${cell})&"-"&DAY(${cell})&" "&EDATE(${cell},"1")`,
+          })
+        })
+        sheet.getRange('D8').setValue({ f: '=SUM(YEAR(C1:C6))' })
+        sheet.getRange('D9').setValue({ f: '=YEAR("soon")' })
+        await new Promise((resolve) => setTimeout(resolve, 500))
+        const read = (row: number) => sheet.getSheet().getCellRaw(row, 3)?.v
+        expect(texts.map((_, row) => read(row))).toEqual(
+          texts.map(() => `2026-1-1 ${serial(2026, 2, 1)}`),
+        )
+        expect([read(7), read(8)]).toEqual([6 * 2026, '#VALUE!'])
+      } finally {
+        vi.unstubAllEnvs()
+      }
     },
   )
 
