@@ -62,14 +62,19 @@ export function validPrintPaper(
  */
 export function printPaperOption(
   paper: unknown,
-): { pageSize: { width: number; height: number } } | Record<string, never> {
+): { pageSize: { width: number; height: number }; landscape?: boolean } | Record<string, never> {
   const geometry = validPrintPaper(paper)
   if (!geometry) return {}
+  const landscape = geometry.widthTwips > geometry.heightTwips
+  const shortTwips = Math.min(geometry.widthTwips, geometry.heightTwips)
+  const longTwips = Math.max(geometry.widthTwips, geometry.heightTwips)
+  const toMicrons = (twips: number): number => Math.round((twips * 25_400) / 1440)
   return {
+    ...(landscape ? { landscape: true } : {}),
     pageSize: {
       // 1440 twips to the inch, 25400 microns to the inch
-      width: Math.round((geometry.widthTwips * 25_400) / 1440),
-      height: Math.round((geometry.heightTwips * 25_400) / 1440),
+      width: toMicrons(shortTwips),
+      height: toMicrons(longTwips),
     },
   }
 }
