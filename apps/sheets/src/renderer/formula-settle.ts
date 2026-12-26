@@ -1,3 +1,6 @@
+import { FormulaCalculationSessionService } from '@univerjs/sheets-formula'
+
+import { isCalculationHeld } from './formula-stream-hold'
 import type { UniverRuntime } from './univer-state'
 
 /// A cold load reaches preloadComplete before the formula engine's first pass
@@ -49,4 +52,22 @@ export async function settleFormulas(runtime: UniverRuntime | null): Promise<voi
   while (Date.now() < deadline && pendingFormulas() > 0) {
     await new Promise((resolve) => setTimeout(resolve, 100))
   }
+}
+
+/// The engine starts to calculate 100 ms after an edit.
+const CALCULATION_START_MS = 150
+
+/// Waits until the results of the last edits are in the model (bounded), or returns
+/// when no calculation starts.
+export async function lastEditsCalculated(runtime: UniverRuntime | null): Promise<void> {
+  // test doubles have no injector
+  const session = runtime?.univer?.__getInjector?.().get(FormulaCalculationSessionService)
+  if (!session) return
+  const deadline = Date.now() + FORMULA_SETTLE_TIMEOUT_MS
+  do {
+    await session
+      .waitForLatestApplied(deadline - Date.now(), CALCULATION_START_MS)
+      .catch(() => undefined)
+    // After a row is inserted, cells are loaded again, and that holds it back for a second.
+  } while (isCalculationHeld() && Date.now() < deadline)
 }

@@ -70,6 +70,11 @@ export function requestFullRecalcAfterStream(): void {
   current.schedule?.()
 }
 
+/** Whether a calculation waits for the end of the hold. */
+export function isCalculationHeld(): boolean {
+  return current !== null && current.timer !== null
+}
+
 export function installFormulaStreamHold(runtime: UniverRuntime): void {
   if (states.has(runtime)) {
     current = states.get(runtime) ?? null
