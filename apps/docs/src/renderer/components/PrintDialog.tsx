@@ -175,6 +175,10 @@ export function PrintDialog({
       const turn = plan?.turns[i] ?? null
       el.classList.toggle('pv-print-turn', turn !== null)
       if (turn !== null && turn < 1) el.style.setProperty('--pv-turn-scale', String(turn))
+      if (turn !== null && plan) {
+        const dx = (plan.paper.w - el.offsetHeight * turn) / 2
+        if (dx > 0.01) el.style.setProperty('--pv-turn-dx', `${dx}px`)
+      }
     })
     const scale = setPrintZoom('printer')
     try {
@@ -194,6 +198,7 @@ export function PrintDialog({
       els.forEach((el) => {
         el.classList.remove('pv-print-skip', 'pv-print-turn')
         el.style.removeProperty('--pv-turn-scale')
+        el.style.removeProperty('--pv-turn-dx')
       })
       setPrinting(false)
     }
