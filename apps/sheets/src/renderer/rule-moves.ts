@@ -221,19 +221,15 @@ function ruleMutations(
       : { ...range, [startField]: start, [endField]: Math.min(end, last) }
   /** Also if it looks the same as before: the file has to be told that the range ends there. */
   const isCutOff = (lines: readonly Span[]): boolean => lines.some(({ end }) => end > last)
-  const staysInFile = (
-    ranges: readonly IRange[],
-    lines: readonly Span[],
-    moves: boolean,
-  ): boolean =>
-    !moves ||
-    ranges.every((range, i) => {
-      const [start, end] = span(range, axis)
-      const to = lines[i]!
-      return (
-        to.start === placeAfter(start, change, 'start') && to.end === placeAfter(end, change, 'end')
-      )
-    })
+  /** The lines that the ranges have in the file, once the save has moved them. */
+  const linesInFile = (ranges: readonly IRange[], moves: boolean): Span[] =>
+    ranges
+      .map((range) => {
+        const [start, end] = span(range, axis)
+        if (!moves) return { start, end }
+        return { start: placeAfter(start, change, 'start'), end: placeAfter(end, change, 'end') }
+      })
+      .filter(({ start, end }) => start <= end)
 
   /** A rule after the change, in one or more pieces. */
   const pieces = (
@@ -255,17 +251,21 @@ function ruleMutations(
       })
       return { from: Object.fromEntries(spans) as Record<Axis, Span>, to: lines[i]! }
     })
-    const moved = moveRule(
+    const parts = moveRule(
       areas,
       formulas,
       change,
       (qualifier) => (qualifier === undefined ? moves : namesChanged(qualifier)),
       first,
-    ).map(({ spans, formulas }) => ({
+    )
+    const moved = parts.map(({ spans, formulas }) => ({
       ranges: spans.map((piece) => withLines(ranges[piece.range]!, piece)),
       formulas,
     }))
-    return { moved, inPlace: staysInFile(ranges, lines, moves), cutOff: isCutOff(lines) }
+    // moveRule can leave out the first lines, and the save doesn't.
+    const kept = parts[0]?.spans.map(({ start, end }) => ({ start, end }))
+    const inPlace = Tools.diffValue(kept, linesInFile(ranges, moves))
+    return { moved, inPlace, cutOff: isCutOff(lines) }
   }
 
   const formats = injector.get(ConditionalFormattingRuleModel)
@@ -301,7 +301,9 @@ function ruleMutations(
         undos.push(...DeleteConditionalRuleMutationUndoFactory(injector, at))
         continue
       }
-      if (others.length === 0 && !cutOff && Tools.diffValue(piece, format)) continue
+      const isUnchanged = others.length === 0 && !cutOff && Tools.diffValue(piece, format)
+      // With several ranges, the save can move the formula all the same.
+      if (isUnchanged && (formula === null || inFile(formula, moves) === formula)) continue
       const same =
         !('limitsInCells' in format) &&
         others.length === 0 &&
@@ -311,7 +313,7 @@ function ruleMutations(
           ? Tools.diffValue(piece.rule, format.rule)
           : inFile(formula, moves) === cellFormula(piece))
       redos.push(set(piece, same ? MOVED_IN_FILE : {}))
-      // The save knows nothing of an insert that was undone, but it carries out an undone deletion.
+      // The save knows nothing of an insert that was undone, but a deletion can be in the file already.
       undos.push(set(Tools.deepClone(format), same && inserting ? MOVED_IN_FILE : {}))
       for (const other of others) {
         const cfId = formats.createCfId(unitId, subUnitId)
@@ -365,7 +367,10 @@ function ruleMutations(
         return
       }
       const before = { ranges: rule.ranges, formula1, formula2 }
-      if (others.length === 0 && !cutOff && Tools.diffValue(piece, before)) return
+      const isUnchanged = others.length === 0 && !cutOff && Tools.diffValue(piece, before)
+      if (isUnchanged && texts.every((text) => !isFormula(text) || inFile(text, moves) === text)) {
+        return
+      }
       const stays = others.length === 0 && Tools.diffValue(piece.ranges, rule.ranges)
       const movesInFile = (was: string | undefined, now: string | undefined): boolean =>
         !isFormula(was) || (!was.includes('!') && inFile(was, true) === now)

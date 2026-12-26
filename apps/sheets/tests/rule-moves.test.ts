@@ -29,6 +29,11 @@ import { UniverSheetsFormulaPlugin } from '@univerjs/sheets-formula'
 import { afterEach, describe, expect, it } from 'vitest'
 
 import { columnIndex, columnLabel } from '@genoffice/xlsx-gateway/domain/cell-address'
+import { escapeXmlText } from '@genoffice/xlsx-gateway/gateway/xlsx-defined-names'
+import {
+  applyStructuralOps,
+  type StructuralOp,
+} from '@genoffice/xlsx-gateway/gateway/xlsx-structure'
 
 import { CF_MUTATIONS, DV_MUTATIONS } from '../src/renderer/app-constants'
 import { lineChange, moveWholeFormula } from '../src/renderer/rule-formula-moves'
@@ -237,6 +242,42 @@ describe('conditional formats when rows or columns are inserted or removed', () 
   })
 
   it.each([
+    // The first cells would refer to a row above the sheet: only the window leaves them out.
+    ['A3:A20', 'A1<0', 'A3:A19 =A1<0', 'A2:A19 =A1<0', 'rows', 2, 1],
+    ['B4:B15', 'E1>5', 'B4:B13 =E1>5', 'B3:B13 =E1>5', 'rows', 3, 2],
+    ['A5:A30', '$B1="x"', 'A5:A28 =$B1="x"', 'A3:A28 =$B1="x"', 'rows', 2, 2],
+    ['C2:T9', 'A2<0', 'C2:S9 =A2<0', 'B2:S9 =A2<0', 'columns', 2, 1],
+    ['A9:A20 C3:C20', 'A1<0', 'A8:A19 C3:C19 =A1<0', 'A8:A19 C2:C19 =A1<0', 'rows', 2, 1],
+    // The save counts from M1, and column N is only between the cells of M and theirs.
+    ['H9:K20 M1:M9', 'O1<P1', 'H9:K20 M1:M9 =O1<P1', 'H9:K20 M1:M9 =N1<O1', 'columns', 14, 1],
+    // the same in both
+    ['A5:A30', '$B5="x"', 'A3:A28 =$B3="x"', 'A3:A28 =$B3="x"', 'rows', 2, 2],
+    ['A3:A20', 'A2<$C$9', 'A2:A19 =A1<$C$8', 'A2:A19 =A1<$C$8', 'rows', 1, 1],
+    ['C2:T9 V2:V9', 'B2<$X$1', 'C2:T9 =B2<$W$1', 'C2:T9 =B2<$W$1', 'columns', 22, 1],
+  ])(
+    'leaves %s =%s to the save only if the file gets the same: %s, %s',
+    async (ranges, formula, inWindow, inFile, kind, first, count) => {
+      const book = workbook()
+      book.format(ranges, `=${formula}`)
+      book.written.clear()
+      if (kind === 'rows') await book.deleteRows(first, count)
+      else await book.deleteColumns(columnLabel(first - 1), count)
+      expect(book.formats()).toEqual([inWindow])
+
+      const op = { kind: kind === 'rows' ? 'remove-rows' : 'remove-cols', index: first - 1, count }
+      const rule = `<cfRule type="expression"><formula>${escapeXmlText(formula)}</formula></cfRule>`
+      const saved = applyStructuralOps(
+        `<worksheet><sheetData/><conditionalFormatting sqref="${ranges}">${rule}</conditionalFormatting></worksheet>`,
+        [op as StructuralOp],
+        'Data',
+      )
+      const [, sqref, text] = /sqref="(.+?)".*<formula>(.+)<\/formula>/.exec(saved) ?? []
+      expect(`${sqref} =${text}`).toBe(escapeXmlText(inFile))
+      expect(book.written.has('s1')).toBe(inFile !== inWindow)
+    },
+  )
+
+  it.each([
     ['numbers', false, []],
     ['cells in the file, where the save would leave them behind', true, ['s1']],
   ])('writes a colour scale again if its limits are %s: %s', async (_what, inCells, written) => {
@@ -259,7 +300,7 @@ describe('conditional formats when rows or columns are inserted or removed', () 
     expect(book.written).toEqual(new Set())
   })
 
-  it('writes the rules after a deletion that was undone, which the save carries out', async () => {
+  it('writes the rules after a deletion that was undone, which can be in the file already', async () => {
     const book = workbook()
     book.format('A1:A9', '=A1>MAX(Data!A$2:A$10)', 's2')
     book.written.clear()
