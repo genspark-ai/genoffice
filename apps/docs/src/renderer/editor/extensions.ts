@@ -27,6 +27,7 @@ import { isMultiSelectModifier, MultiSelect } from './multi-select'
 import { retypedCellParas } from './retyped-cell-paras'
 import { pictureDisplaySrc, type PictureVector } from './picture-vectors'
 import { CrossCellDrag } from './cross-cell-drag'
+import { PendingSelection } from './pending-selection'
 import {
   Editor,
   Extension,
@@ -9306,6 +9307,7 @@ export function withoutSameNameAttributeParsing(extension: AnyExtension): AnyExt
 
 const textboxSubDeclared: AnyExtension[] = [
   Node.create({ name: 'doc', topNode: true, content: 'block+' }),
+  PendingSelection,
   PromptFocusExtension,
   DocText,
   DocHardBreak,
@@ -9413,6 +9415,7 @@ export const AutoLinkOnDelimiter = Extension.create({
 })
 
 const declaredExtensions = [
+  PendingSelection,
   StreamingTailGuardExtension,
   PromptFocusExtension,
   SectionEditGuardExtension,
