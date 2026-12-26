@@ -12,9 +12,12 @@
  * spacing, page breaks), tables (spans, column widths, row heights, per-cell
  * borders/fills/margins/vertical alignment, nested tables), pictures (inline
  * or floating → inline, also inside cells; BMP re-encoded as PNG), text boxes
- * flattened into the flow, and the first section's page geometry.
- * Headers/footers, notes, equations, shapes, OLE objects and auto-numbering
- * markers are counted in `dropped` instead of guessed at.
+ * flattened into the flow, captions as paragraphs above or below their object,
+ * enclosed and annotated characters (./objects), and the first section's page
+ * geometry.
+ * Notes, equations, shapes, OLE objects, auto-numbering markers and any other
+ * object the filter has no counterpart for are counted in `dropped` instead of
+ * guessed at.
  */
 
 import {
@@ -38,6 +41,7 @@ import { addFontTable } from './fonts'
 import { addHeaderFooter, FIELD_FORMAT, type HeaderFooterParts } from './headerfooter'
 import { HeadingCounter, readAutoNumber, readHeadings, type Head } from './numbering'
 import { addHangulLayoutSettings } from './settings'
+import { inlineObject, plainText, unsupportedControl, unsupportedObject } from './objects'
 import {
   COMPOUND,
   readHeader,
@@ -50,6 +54,7 @@ import { HwpConvertError, loadHwpxPackage, type HwpxPackage } from './package'
 import { hwpToEmu, hwpToPx, hwpToTwips, intrinsicSize, sniffImage } from './units'
 import {
   attr,
+  attrs,
   children,
   elements,
   escapeXml,
@@ -58,6 +63,7 @@ import {
   intAttr,
   nodeName,
   textOf,
+  unwrapSwitch,
   type XNode,
 } from './xml'
 
@@ -94,7 +100,15 @@ const GEN_CTX = {
 type Segment =
   | { kind: 'run'; run: Run }
   /** overHwp: the picture's height when it is set over a cell too short for it */
-  | { kind: 'picture'; xml: string; overHwp?: number; floating?: boolean; heightHwp?: number }
+  | {
+      kind: 'picture'
+      xml: string
+      overHwp?: number
+      floating?: boolean
+      heightHwp?: number
+      /** its caption follows in the flow, so the picture has to keep its room there */
+      captioned?: boolean
+    }
 
 /** a BinData image as the docx gets it (BMP already re-encoded) and its pixel size */
 interface DecodedPicture {
@@ -130,6 +144,8 @@ interface Ctx {
   hf: HeaderFooterParts
   /** the header / footer kept came from a definition for both odd and even pages */
   hfBoth: { header: boolean; footer: boolean }
+  /** the text of the header / footer kept, to tell a repeated definition from another one */
+  hfText: { header: string; footer: string }
   /** the page a top-level paragraph is on (its first line's vertpos restarts per page) */
   page: number
   lastVertpos: number
@@ -162,6 +178,7 @@ export async function convertHwpxToDocx(hwpx: Uint8Array): Promise<HwpxToDocxRes
       footerDistTw: null,
     },
     hfBoth: { header: false, footer: false },
+    hfText: { header: '', footer: '' },
     page: 0,
     lastVertpos: -1,
     outlineId: '1',
@@ -271,12 +288,48 @@ async function paragraphBlocks(p: XNode, ctx: Ctx, lastInCell = false): Promise<
   /** a text box set like a character was flattened: its text stands in for the box's line */
   let hadBox = false
   const trailing: string[] = []
+  /** captions of the objects in the paragraph being assembled: flush writes them around it */
+  let above: string[] = []
+  let below: string[] = []
+
+  /**
+   * A caption becomes paragraphs of its own above or below the paragraph that
+   * holds its object. One beside the object goes below it, as a table's does,
+   * and one of a placed object stays with the anchor: both are reported.
+   */
+  const placeCaption = async (
+    object: XNode,
+    /** the first block of the object's own text, when that was flattened into `trailing` */
+    flattenedFrom?: number,
+  ): Promise<void> => {
+    const caption = firstChild(object, 'hp:caption')
+    if (!caption) return
+    const side = attr(caption, 'side')
+    const pos = firstChild(object, 'hp:pos')
+    if (side === 'LEFT' || side === 'RIGHT' || (pos && attr(pos, 'treatAsChar') !== '1')) {
+      ctx.drops.add('captions-moved')
+    }
+    if (flattenedFrom !== undefined) {
+      const blocks = await subListBlocks(caption, ctx)
+      trailing.splice(side === 'TOP' ? flattenedFrom : trailing.length, 0, ...blocks)
+    } else if (side !== 'TOP') {
+      below.push(...(await subListBlocks(caption, ctx)))
+    } else {
+      // the page the paragraph starts begins with the caption
+      const startsPage = !emittedAny && above.length === 0 && format.pageBreakBefore === true
+      above.push(...(await subListBlocks(caption, ctx, startsPage)))
+      if (startsPage && above.length > 0) delete format.pageBreakBefore
+    }
+  }
 
   const flush = (force: boolean, final = false): void => {
     const hasContent = segments.some(
       (segment) => segment.kind === 'picture' || segment.run.text.length > 0,
     )
     if (!hasContent && !force) {
+      out.push(...above, ...below)
+      above = []
+      below = []
       segments = []
       return
     }
@@ -318,7 +371,7 @@ async function paragraphBlocks(p: XNode, ctx: Ctx, lastInCell = false): Promise<
       // down in Hangul: it sits in the cell by the cell's vertical alignment
       const cell = ctx.cell
       segments = segments.map((segment) =>
-        segment.kind === 'picture' && segment.floating && segment.heightHwp
+        segment.kind === 'picture' && segment.floating && segment.heightHwp && !segment.captioned
           ? {
               ...segment,
               xml: cellFloatingPictureXml(segment.xml, paraFormat, segment.heightHwp, cell.vAlign),
@@ -326,8 +379,10 @@ async function paragraphBlocks(p: XNode, ctx: Ctx, lastInCell = false): Promise<
           : segment,
       )
     }
-    out.push(paragraphXml(segments, paraFormat, markSize, shape.eastAsian))
+    out.push(...above, paragraphXml(segments, paraFormat, markSize, shape.eastAsian), ...below)
     emittedAny = true
+    above = []
+    below = []
     segments = []
   }
 
@@ -350,12 +405,21 @@ async function paragraphBlocks(p: XNode, ctx: Ctx, lastInCell = false): Promise<
     if (run.name !== 'hp:run') continue
     const char = ctx.header.charShape(attr(run.node, 'charPrIDRef'))
     if (char.sizeHalfPoints) markSize = char.sizeHalfPoints
-    for (const { name, node } of elements(run.node)) {
+    for (const { name, node } of elements(unwrapSwitch(run.node))) {
       switch (name) {
         case 'hp:t': {
           const text = textOfT(node, ctx)
           if (text) placeHead(char)
           appendText(segments, text, char)
+          break
+        }
+        case 'hp:compose':
+        case 'hp:dutmal': {
+          const object = inlineObject(node, char.sizeHalfPoints)
+          if (!object) break
+          if (object.changed) ctx.drops.add(object.changed)
+          placeHead(char)
+          pushRun(segments, { ...runOf(object.run.text, char), ...object.run })
           break
         }
         case 'hp:secPr':
@@ -367,6 +431,9 @@ async function paragraphBlocks(p: XNode, ctx: Ctx, lastInCell = false): Promise<
             ctx.hf.footerDistTw = hwpToTwips(intAttr(margin, 'bottom', 0))
           }
           ctx.outlineId = attr(node, 'outlineShapeIDRef') ?? ctx.outlineId
+          for (const child of elements(node)) {
+            if (child.name === 'hp:masterPage') ctx.drops.add('master-pages')
+          }
           break
         case 'hp:ctrl': {
           const number = firstChild(node, 'hp:autoNum')
@@ -394,13 +461,15 @@ async function paragraphBlocks(p: XNode, ctx: Ctx, lastInCell = false): Promise<
         }
         case 'hp:pic': {
           const xml = await pictureRunXml(node, ctx)
+          await placeCaption(node)
           if (!xml) break
+          const captioned = firstChild(node, 'hp:caption') !== null
           // Hangul keeps a cell at its own height when a picture set like a
           // character is taller than the content area: the picture rides over
           // the margins and rules (a press release slogan, 32pt in a 27pt cell)
           const height = intAttr(firstChild(node, 'hp:sz'), 'height', 0)
           const asChar = attr(firstChild(node, 'hp:pos'), 'treatAsChar') === '1'
-          const over = ctx.cell && asChar && height > ctx.cell.contentHwp ? height : 0
+          const over = ctx.cell && asChar && !captioned && height > ctx.cell.contentHwp ? height : 0
           if (ctx.cell && (over || !asChar)) {
             // the cell still grows to the picture plus its own vertical margins
             // (a press release: 3199 + 282 = the table's recorded 3481)
@@ -412,6 +481,7 @@ async function paragraphBlocks(p: XNode, ctx: Ctx, lastInCell = false): Promise<
             heightHwp: height,
             ...(over ? { overHwp: over } : {}),
             ...(asChar ? {} : { floating: true }),
+            ...(captioned ? { captioned } : {}),
           })
           break
         }
@@ -434,18 +504,12 @@ async function paragraphBlocks(p: XNode, ctx: Ctx, lastInCell = false): Promise<
             if (gaps && gaps.bottomTw > 0) trailing.push(gapParagraph(gaps.bottomTw))
             if (gaps && gaps.topTw > 0) trailing.splice(flattened, 0, gapParagraph(gaps.topTw))
           }
+          await placeCaption(node, trailing.length > flattened ? flattened : undefined)
           break
         }
-        case 'hp:equation':
-          ctx.drops.add('equations')
-          break
-        case 'hp:ole':
-          ctx.drops.add('ole-objects')
-          break
-        case 'hp:textart':
-          ctx.drops.add('shapes')
-          break
         default:
+          ctx.drops.add(unsupportedObject(name))
+          await placeCaption(node)
           break
       }
     }
@@ -471,12 +535,15 @@ function headWidthTw(head: Head, char: CharShape): number {
 }
 
 /** the paragraphs of an element's hp:subList (captions, text boxes, cells) */
-async function subListBlocks(owner: XNode, ctx: Ctx): Promise<string[]> {
+async function subListBlocks(owner: XNode, ctx: Ctx, startsPage = false): Promise<string[]> {
   const subList = firstChild(owner, 'hp:subList')
   const out: string[] = []
   if (!subList) return out
   for (const { name, node } of elements(subList)) {
-    if (name === 'hp:p') out.push(...(await paragraphBlocks(node, ctx)))
+    if (name !== 'hp:p') continue
+    const first = startsPage && out.length === 0
+    const p = first ? { ...node, ':@': { ...attrs(node), pageBreak: '1' } } : node
+    out.push(...(await paragraphBlocks(p, ctx)))
   }
   return settleTableGaps(out, false)
 }
@@ -523,7 +590,9 @@ function autoNumberRuns(node: XNode, char: CharShape, ctx: Ctx): Run[] {
 /** append a run, merged into the previous one when the formatting matches (fewer w:r) */
 function pushRun(segments: Segment[], run: Run): void {
   const last = segments[segments.length - 1]
-  if (last && last.kind === 'run' && sameFormat(last.run, run)) last.run.text += run.text
+  // a run drawn through a field or a phonetic guide is whole by itself
+  const whole = run.eqLayout || run.ruby
+  if (last && last.kind === 'run' && !whole && sameFormat(last.run, run)) last.run.text += run.text
   else segments.push({ kind: 'run', run })
 }
 
@@ -745,7 +814,12 @@ async function controls(ctrl: XNode, ctx: Ctx): Promise<void> {
         // for both odd and even pages stands, an odd- or even-only one only
         // until such a definition arrives
         const both = (attr(node, 'applyPageType') ?? 'BOTH') === 'BOTH'
-        if (ctx.hf[key] && (ctx.hfBoth[key] || !both)) break
+        const text = plainText(node)
+        const stands = ctx.hf[key] !== null && (ctx.hfBoth[key] || !both)
+        const lost = stands ? text : ctx.hfText[key]
+        if (lost.trim() && text !== ctx.hfText[key]) ctx.drops.add(`other-${key}s`)
+        if (stands) break
+        ctx.hfText[key] = text
         const cell = ctx.cell
         ctx.cell = null
         try {
@@ -777,8 +851,12 @@ async function controls(ctrl: XNode, ctx: Ctx): Promise<void> {
       case 'hp:endNote':
         ctx.drops.add('endnotes')
         break
-      default:
-        break // column settings, fields, bookmarks: layout/meta only
+      default: {
+        // column settings, fields, bookmarks are layout/meta only
+        const what = unsupportedControl(name, node)
+        if (what) ctx.drops.add(what)
+        break
+      }
     }
   }
 }
@@ -822,10 +900,12 @@ async function shapeContent(
 ): Promise<void> {
   if (nodeName(shape) === 'hp:container') {
     for (const { name, node } of elements(shape)) {
+      // the group's own caption is placed with the group; a member has no place for one
+      if (firstChild(node, 'hp:caption')) ctx.drops.add('captions')
       if (name === 'hp:pic') {
         const xml = await pictureRunXml(node, ctx)
         if (xml) segments.push({ kind: 'picture', xml })
-      } else if (name !== 'hp:offset' && name !== 'hp:orgSz' && name !== 'hp:curSz') {
+      } else if (!['hp:offset', 'hp:orgSz', 'hp:curSz', 'hp:caption'].includes(name)) {
         await shapeContent(node, ctx, segments, trailing)
       }
     }
