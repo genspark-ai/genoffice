@@ -1087,8 +1087,11 @@ export default function App() {
       const fwin = frame.contentWindow
       if (!fdoc || !fwin) return
       // the export path passes printToPDF margins instead; the dialog needs @page
+      const sheet = pageSizeInches(mdPageSize)
       const pageStyle = fdoc.createElement('style')
-      pageStyle.textContent = '@page { margin: 0.6in; }'
+      pageStyle.textContent = sheet
+        ? `@page { size: ${sheet.width}in ${sheet.height}in; margin: 0.6in; }`
+        : '@page { margin: 0.6in; }'
       fdoc.head.appendChild(pageStyle)
       await Promise.all([...fdoc.images].map((img) => img.decode().catch(() => {})))
       // resolve on afterprint so the frame survives until the dialog closes (cancel included)
@@ -1102,7 +1105,7 @@ export default function App() {
       frame.remove()
       printingRef.current = false
     }
-  }, [sourceMode])
+  }, [sourceMode, mdPageSize])
 
   useEffect(() => {
     const offExport = window.markdownApi.onExportRequest((format) => {

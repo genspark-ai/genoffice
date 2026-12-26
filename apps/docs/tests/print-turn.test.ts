@@ -58,7 +58,7 @@ describe('print stylesheet', () => {
     const rule = css.slice(at, css.indexOf('}', at))
     expect(rule).toMatch(/transform-origin: 0 0;/)
     expect(rule.replace(/\s+/g, ' ')).toContain(
-      'transform: translateY(calc(var(--page-w) * var(--pv-turn-scale, 1))) rotate(-90deg) scale(var(--pv-turn-scale, 1));',
+      'transform: translateX(var(--pv-turn-dx, 0px)) translateY(calc(var(--page-w) * var(--pv-turn-scale, 1))) rotate(-90deg) scale(var(--pv-turn-scale, 1));',
     )
   })
 })
@@ -147,7 +147,9 @@ describe('print dialog', () => {
     const turned = r.during.map((html) => html.includes('pv-print-turn'))
     expect(turned).toEqual([false, true, true, false])
     expect(r.during[1]).not.toContain('--pv-turn-scale')
+    expect(r.during[1]).not.toContain('--pv-turn-dx')
     expect(r.during[2]).toContain(`--pv-turn-scale: ${1056 / 1344}`)
+    expect(r.during[2]).toContain(`--pv-turn-dx: ${(816 - 816 * (1056 / 1344)) / 2}px`)
     expect(r.paper).toEqual({ widthTwips: 816 * 15, heightTwips: 1056 * 15 })
     expect(r.after).toEqual(r.before)
   })

@@ -14234,7 +14234,8 @@ body.docs-crop-active
      a transform, so the sheet's own layout stays as paginated */
   .pv-page.pv-print-turn {
     transform-origin: 0 0;
-    transform: translateY(calc(var(--page-w) * var(--pv-turn-scale, 1))) rotate(-90deg)
+    transform: translateX(var(--pv-turn-dx, 0px))
+      translateY(calc(var(--page-w) * var(--pv-turn-scale, 1))) rotate(-90deg)
       scale(var(--pv-turn-scale, 1));
   }
 
