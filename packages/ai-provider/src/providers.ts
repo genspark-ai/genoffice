@@ -115,21 +115,24 @@ export const AI_PROVIDERS: AiProviderMeta[] = [
   {
     id: 'gemini',
     label: 'Gemini',
-    // Lineup per ai.google.dev/gemini-api/docs/models (2026-10-27). 4 Argon is
-    // the stable flagship (1M context, image/video/audio/PDF input); 3.8 Flash
-    // stays default as the model Google recommends for new projects; 3.1 Pro
-    // is still preview-only.
+    // Lineup per aistudio.google.com/docs/models (2026-12-25). Gemini Helium
+    // (2026-12-18) succeeds 4 Hydrogen on the free tier; 4 Neon is the frontier
+    // daily driver and 4 Carbon the long-horizon specialist; 3.1 Pro is still
+    // preview-only. 4 Argon (routed to Carbon since 2026-12-15) and 3.7 Flash
+    // (routed to 3.8 Flash) are no longer offered as picks.
     models: [
-      'gemini-4-argon',
+      'gemini-helium',
+      'gemini-4-neon',
+      'gemini-4-hydrogen',
+      'gemini-4-carbon',
       'gemini-3.8-flash',
-      'gemini-3.7-flash',
-      'gemini-3.1-pro-preview',
       'gemini-3.6-flash',
       'gemini-3.5-flash-lite',
       'gemini-3.1-flash-lite',
+      'gemini-3.1-pro-preview',
     ],
-    defaultModel: 'gemini-3.8-flash',
-    keyPlaceholder: 'AIza...',
+    defaultModel: 'gemini-helium',
+    keyPlaceholder: 'AQ....',
   },
   {
     id: 'deepseek',
@@ -673,6 +676,16 @@ const RETIRED_MODELS: Partial<Record<AiProviderId, Record<string, string>>> = {
   // Opus, the provider default of that day, since no gemini id is served at all
   // 5-Turbo left the Z.ai price card late 2026-08; 5.3 Flash is the cheap tier now
   glm: { 'glm-5-turbo': 'glm-5.3-flash' },
+  // Gemini 4 Argon routes to Carbon from 2026-12-15; 3.7 Flash (routed to 3.8
+  // Flash since 2026-10-08) and the 2.5 pair (routed since 2026-12-01) are
+  // rewritten here so old saved picks migrate to a listed model.
+  gemini: {
+    'gemini-4-argon': 'gemini-4-carbon',
+    'gemini-3.7-flash': 'gemini-3.8-flash',
+    'gemini-3.5-flash': 'gemini-3.6-flash',
+    'gemini-2.5-pro': 'gemini-3.8-flash',
+    'gemini-2.5-flash': 'gemini-3.5-flash-lite',
+  },
   genspark: {
     'gpt-5.6': 'gpt-5.6-terra',
     'gemini-3.1-pro-preview': 'claude-opus-5-5',

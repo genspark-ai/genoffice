@@ -638,6 +638,8 @@ describe('modelHasFixedSampling case handling', () => {
     expect(modelHasFixedSampling('KIMI-K3')).toBe(true)
     expect(modelHasFixedSampling('Gemini-3.7-flash')).toBe(true)
     expect(modelHasFixedSampling('gemini-4-argon')).toBe(true)
+    expect(modelHasFixedSampling('gemini-helium')).toBe(true)
+    expect(modelHasFixedSampling('Gemini-Helium')).toBe(true)
     expect(modelHasFixedSampling('O1-mini')).toBe(true)
     expect(modelHasFixedSampling('gpt-4o-mini')).toBe(false)
   })
