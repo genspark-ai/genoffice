@@ -19,6 +19,10 @@ const sources: Record<string, readonly SourceRow[]> = {
     ['East', 'n/a'],
     ['West', null],
     ['Dock', 0],
+    ['Peak', 1e308],
+    ['East*', 100],
+    ['>5', 20],
+    ['Q?', 30],
   ],
   Q2: [
     ['North', null],
@@ -26,6 +30,9 @@ const sources: Record<string, readonly SourceRow[]> = {
     ['East', 3],
     ['Dock', -8],
     ['Lake', 7],
+    ['Peak', 5e307],
+    ['Eastern', 50],
+    ['Q1', 40],
   ],
 }
 
@@ -36,7 +43,14 @@ const expected = [
   { label: 'East', sum: 9, count: 3, average: 4.5 }, // repeated in Q1, once as text
   { label: 'West', sum: 0, count: 0, average: 0 }, // only a blank cell
   { label: 'Dock', sum: -8, count: 2, average: -4 }, // zero is a value
+  { label: 'Peak', sum: 1.5e308, count: 2, average: 7.5e307 }, // as large as numbers get
+  // a label is the text it is, not a pattern or a comparison
+  { label: 'East*', sum: 100, count: 1, average: 100 },
+  { label: '>5', sum: 20, count: 1, average: 20 },
+  { label: 'Q?', sum: 30, count: 1, average: 30 },
   { label: 'Lake', sum: 7, count: 1, average: 7 }, // missing from Q1
+  { label: 'Eastern', sum: 50, count: 1, average: 50 },
+  { label: 'Q1', sum: 40, count: 1, average: 40 },
 ]
 
 const targets = { sum: 0, count: 3, average: 6 } as const
@@ -54,7 +68,7 @@ describe('consolidate by labels evaluates in the formula engine', () => {
     const sheet = (id: string, name: string) => ({
       id,
       name,
-      rowCount: 20,
+      rowCount: 40,
       columnCount: 10,
       cellData: {},
     })

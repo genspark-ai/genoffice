@@ -407,7 +407,7 @@ test('without an AI provider the dialog says grammar was not checked and spellin
     await shot(page, 'dialog-no-provider')
     // the spelling walk is the one the dialog always had
     await expect(dialog.locator('.spelling-context b')).toHaveText('recieve')
-    await expect(dialog.locator('.spelling-problem')).toHaveText('Not in Dictionary:')
+    await expect(dialog.locator('.spelling-problem')).toHaveText('Not in Dictionary')
     await dialog.getByRole('option', { name: 'receive', exact: true }).click()
     await dialog.getByRole('button', { name: 'Change', exact: true }).click()
     await expect(dialog.locator('.spelling-done')).toHaveText('The spelling check is complete.')

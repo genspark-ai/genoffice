@@ -1,5 +1,7 @@
 import { useState } from 'react'
 
+import { dialogTitle } from '@genoffice/ui'
+
 import { useI18n, type StringKey } from './i18n/locale'
 import { useModalDialog } from './modal-dialog'
 
@@ -186,27 +188,29 @@ export function SymbolDialog({
 
   const modal = useModalDialog(onClose)
   return (
-    <div className="dialog-backdrop" onClick={onClose}>
+    <div className="modal-backdrop dialog-backdrop">
       <div
-        className="format-cells-dialog"
+        className="modal dlg symbol-dialog"
         role="dialog"
         {...modal}
         aria-label={t('dlgSymbolTitle')}
-        onClick={(event) => event.stopPropagation()}
       >
-        <header>{t('dlgSymbolTitle')}</header>
-        <nav className="dialog-tabs">
+        <h2>{dialogTitle(t('dlgSymbolTitle'))}</h2>
+        <div className="dlg-tabs" role="tablist">
           {SYMBOL_CATEGORIES.map((candidate, index) => (
             <button
               key={candidate.labelKey}
-              className={index === categoryIndex ? 'active' : ''}
+              type="button"
+              role="tab"
+              aria-selected={index === categoryIndex}
+              className={index === categoryIndex ? 'active' : undefined}
               onClick={() => setCategoryIndex(index)}
             >
               {t(candidate.labelKey)}
             </button>
           ))}
-        </nav>
-        <section className="dialog-body">
+        </div>
+        <div className="dlg-body">
           <div className="symbol-grid">
             {(active?.symbols ?? []).map((symbol) => (
               <button
@@ -219,10 +223,10 @@ export function SymbolDialog({
               </button>
             ))}
           </div>
-          <p className="dialog-note">{t('dlgSymbolNote')}</p>
-        </section>
-        <div className="dialog-actions">
-          <button className="secondary" onClick={onClose}>
+          <p className="dlg-note">{t('dlgSymbolNote')}</p>
+        </div>
+        <div className="modal-actions">
+          <button type="button" onClick={onClose}>
             {t('dlgClose')}
           </button>
         </div>

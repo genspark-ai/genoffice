@@ -18,8 +18,15 @@ import type { FontSubstitution } from '../font-check'
 import { fontFamiliesFor, systemFamiliesBesidesCandidates } from '../font-list'
 import { useI18n, type StringKey } from '../i18n/locale'
 import { useSystemFontFamilies } from '../system-fonts'
+import { ColorDropdown } from './ColorDropdown'
 import { useModalKeys } from './modal-keys'
-import { PageBorderDialog, type PageBorderDraft, type PageBorderScope } from './PageBorderDialog'
+import { NumberSpin } from '@genoffice/ui'
+import {
+  BorderOptionsSheet,
+  PageBorderDialog,
+  type PageBorderDraft,
+  type PageBorderScope,
+} from './PageBorderDialog'
 
 type Tab = 'borders' | 'page' | 'shading'
 const TABS: ReadonlyArray<{ id: Tab; label: StringKey }> = [
@@ -45,6 +52,8 @@ const SIDE_LABELS: Record<BorderSide, StringKey> = {
   l: 'ribbonBorderLeft',
   r: 'ribbonBorderRight',
 }
+/** Word's order for the distances: Top and Left in the first row, Bottom and Right in the second */
+const SPACE_SIDES: readonly BorderSide[] = ['t', 'l', 'b', 'r']
 const SIDE_NAMES = { t: 'top', b: 'bottom', l: 'left', r: 'right' } as const
 const SPACE_LABELS: Record<BorderSide, StringKey> = {
   t: 'ribbonMarginTop',
@@ -286,7 +295,6 @@ export function BordersShadingDialog({
   onClose: () => void
 }) {
   const { t } = useI18n()
-  const keys = useModalKeys(onClose)
   const [tab, setTab] = useState<Tab>('borders')
   const [target, setTarget] = useState<Target>('paragraph')
   const [opened] = useState(() => ({
@@ -301,10 +309,16 @@ export function BordersShadingDialog({
   }))
   const [borders, setBorders] = useState(opened.borders)
   const [shadings, setShadings] = useState(opened.shading)
-  const [options, setOptions] = useState(false)
+  // Word's Options sheet: Cancel puts back the distances it opened on
+  const [options, setOptions] = useState<BorderDraft | null>(null)
   const draft = borders[target]
   const shading = shadings[target]
   const setDraft = (next: BorderDraft) => setBorders((prev) => ({ ...prev, [target]: next }))
+  const cancelOptions = () => {
+    if (options) setDraft(options)
+    setOptions(null)
+  }
+  const keys = useModalKeys(options ? cancelOptions : onClose)
   const setShading = (patch: Partial<ShadingSpec>) =>
     setShadings((prev) => ({ ...prev, [target]: { ...prev[target], ...patch } }))
   const onText = target === 'text'
@@ -321,7 +335,7 @@ export function BordersShadingDialog({
   }
 
   const tabRow = (
-    <div className="bs-tabs" role="tablist">
+    <div className="bs-tabs dlg-tabs" role="tablist">
       {TABS.map(({ id, label }) => (
         <button
           key={id}
@@ -423,6 +437,13 @@ export function BordersShadingDialog({
     </button>
   )
 
+  const sample = (
+    <div className="pb-preview-page bs-preview-page">
+      <div className="bs-preview-para" style={previewStyle}>
+        <span />
+      </div>
+    </div>
+  )
   const preview = (
     <>
       <div className="pb-preview">
@@ -431,11 +452,7 @@ export function BordersShadingDialog({
           {tab === 'borders' && sideButton('b')}
         </div>
         <div className="pb-preview-page-wrap">
-          <div className="pb-preview-page bs-preview-page">
-            <div className="bs-preview-para" style={previewStyle}>
-              <span />
-            </div>
-          </div>
+          {sample}
           {tab === 'borders' && (
             <div className="pb-preview-side-row">
               {sideButton('l')}
@@ -444,31 +461,28 @@ export function BordersShadingDialog({
           )}
         </div>
       </div>
-      <label className="fld">
-        {t('ribbonPbApplyTo')}
-        <select
-          name="apply-to"
-          value={target}
-          onChange={(e) => setTarget(e.target.value as Target)}
-        >
-          <option value="paragraph">{t('ribbonSpParagraph')}</option>
-          <option value="text" disabled={!text}>
-            {t('ribbonPbMeasureText')}
-          </option>
-        </select>
-      </label>
+      <div className="dlg-grid pg-fields">
+        <label className="fld dlg-field">
+          <span className="dlg-label">{t('ribbonPbApplyTo')}</span>
+          <select
+            name="apply-to"
+            value={target}
+            onChange={(e) => setTarget(e.target.value as Target)}
+          >
+            <option value="paragraph">{t('ribbonSpParagraph')}</option>
+            <option value="text" disabled={!text}>
+              {t('ribbonPbMeasureText')}
+            </option>
+          </select>
+        </label>
+      </div>
     </>
   )
 
   return (
-    <div
-      className="modal-backdrop"
-      ref={keys.ref}
-      onKeyDown={keys.onKeyDown}
-      onMouseDown={(e) => e.target === e.currentTarget && onClose()}
-    >
+    <div className="modal-backdrop" ref={keys.ref} onKeyDown={keys.onKeyDown}>
       <form
-        className="modal gs-form pb-dialog borders-shading-dialog"
+        className="modal gs-form pb-dialog borders-shading-dialog dlg pg-dlg"
         noValidate
         onSubmit={(e) => {
           e.preventDefault()
@@ -477,240 +491,188 @@ export function BordersShadingDialog({
           if (pageDraft) onPageBorder(pageDraft.props, pageDraft.scope)
         }}
       >
+        <h2>{t('appBordersAndShading').replace(/(\u2026|\.{3})$/, '')}</h2>
         {tabRow}
-        {tab === 'borders' ? (
-          <div className="pb-columns">
-            <fieldset className="pb-col pb-settings">
-              <legend>{t('ribbonPbSetting')}</legend>
-              {SETTINGS.map(({ id, label }) => (
-                <button
-                  key={id}
-                  type="button"
-                  data-setting={id}
-                  className={`pb-setting${draft.setting === id ? ' active' : ''}`}
-                  aria-pressed={draft.setting === id}
-                  // a character border and a text box paragraph carry plain lines only
-                  disabled={
-                    (onText && id === 'custom') ||
-                    ((onText || !styled) && (id === 'shadow' || id === '3d'))
-                  }
-                  onClick={() => setDraft(withSetting(draft, id))}
-                >
-                  <span className={`pb-setting-icon pb-setting-${id}`}>
-                    <i />
-                  </span>
-                  {t(label)}
-                </button>
-              ))}
-            </fieldset>
-            <fieldset className="pb-col pb-line" disabled={!lineLive}>
-              <legend>{t('ribbonPbStyle')}</legend>
-              <div className="pb-style-list" role="listbox" aria-label={t('ribbonPbStyle')}>
-                {styleList.map((val) => (
+        <div className="dlg-body">
+          {tab === 'borders' ? (
+            <div className="pb-columns">
+              <fieldset className="pb-col pb-settings">
+                <legend>{t('ribbonPbSetting')}</legend>
+                {SETTINGS.map(({ id, label }) => (
                   <button
-                    key={val}
+                    key={id}
                     type="button"
-                    role="option"
-                    data-line-style={val}
-                    aria-selected={draft.pen.val === val}
-                    title={nameLabel(val)}
-                    className={`pb-style${draft.pen.val === val ? ' active' : ''}`}
-                    onClick={() => setDraft(withPen(draft, { val }))}
+                    data-setting={id}
+                    className={`pb-setting${draft.setting === id ? ' active' : ''}`}
+                    aria-pressed={draft.setting === id}
+                    // a character border and a text box paragraph carry plain lines only
+                    disabled={
+                      (onText && id === 'custom') ||
+                      ((onText || !styled) && (id === 'shadow' || id === '3d'))
+                    }
+                    onClick={() => setDraft(withSetting(draft, id))}
                   >
-                    {styles.includes(val) ? (
-                      <span
-                        style={{
-                          borderTop: `${val === 'double' ? 3 : 2}px ${borderCssStyle(val)} currentColor`,
-                        }}
-                      />
-                    ) : (
-                      nameLabel(val)
-                    )}
+                    <span className={`pb-setting-icon pb-setting-${id}`}>
+                      <i />
+                    </span>
+                    {t(label)}
                   </button>
                 ))}
-              </div>
-              <label className="fld">
-                {t('ribbonPbColor')}
-                <span className="pb-color-row">
-                  <input
-                    type="color"
-                    name="border-color"
-                    value={`#${draft.pen.color ?? '000000'}`}
-                    aria-label={t('ribbonPbColor')}
-                    onChange={(e) =>
-                      setDraft(withPen(draft, { color: e.target.value.slice(1).toUpperCase() }))
-                    }
-                  />
-                  <button
-                    type="button"
-                    className={`pb-auto${draft.pen.color ? '' : ' active'}`}
-                    onClick={() => setDraft(withPen(draft, { color: null }))}
-                  >
-                    {t('ribbonAutomatic')}
-                  </button>
-                </span>
-              </label>
-              <label className="fld">
-                {t('ribbonPbWidth')}
-                <select
-                  name="border-width"
-                  value={String(width)}
-                  onChange={(e) => setDraft(withPen(draft, { szPt: Number(e.target.value) }))}
-                >
-                  {[...widths]
-                    .sort((a, b) => a - b)
-                    .map((w) => (
-                      <option key={w} value={String(w)}>
-                        {`${w} pt`}
-                      </option>
-                    ))}
-                </select>
-              </label>
-            </fieldset>
-            <fieldset className="pb-col pb-preview-col">
-              <legend>{t('ribbonPbPreview')}</legend>
-              <p className="modal-desc">{t('ribbonPbPreviewHint')}</p>
-              {preview}
-              <button
-                type="button"
-                className="pb-options-toggle"
-                aria-expanded={options}
-                disabled={onText || !styled}
-                onClick={() => setOptions((v) => !v)}
-              >
-                {t('ribbonPbOptions')}
-              </button>
-              {options && !onText && styled && (
-                <div className="pb-options">
-                  <p className="modal-desc">{t('ribbonLnFromText')}</p>
-                  <div className="pb-margin-grid">
-                    {BORDER_SIDES.map((side) => (
-                      <label key={side} className="fld">
-                        {t(SPACE_LABELS[side])}
-                        <input
-                          type="number"
-                          name={`space-${side}`}
-                          min={0}
-                          max={31}
-                          step={1}
-                          value={draft.space[side]}
-                          onChange={(e) =>
-                            setDraft({
-                              ...draft,
-                              space: {
-                                ...draft.space,
-                                [side]: Math.min(
-                                  31,
-                                  Math.max(0, Math.round(Number(e.target.value) || 0)),
-                                ),
-                              },
-                            })
-                          }
+              </fieldset>
+              <fieldset className="pb-col pb-line" disabled={!lineLive}>
+                <legend>{t('ribbonPbStyle')}</legend>
+                <div className="pb-style-list" role="listbox" aria-label={t('ribbonPbStyle')}>
+                  {styleList.map((val) => (
+                    <button
+                      key={val}
+                      type="button"
+                      role="option"
+                      data-line-style={val}
+                      aria-selected={draft.pen.val === val}
+                      title={nameLabel(val)}
+                      className={`pb-style${draft.pen.val === val ? ' active' : ''}`}
+                      onClick={() => setDraft(withPen(draft, { val }))}
+                    >
+                      {styles.includes(val) ? (
+                        <span
+                          style={{
+                            borderTop: `${val === 'double' ? 3 : 2}px ${borderCssStyle(val)} currentColor`,
+                          }}
                         />
-                      </label>
+                      ) : (
+                        nameLabel(val)
+                      )}
+                    </button>
+                  ))}
+                </div>
+                <div className="dlg-grid pg-above">
+                  <div className="fld dlg-field">
+                    <span className="dlg-label">{t('ribbonPbColor')}</span>
+                    <ColorDropdown
+                      name="border-color"
+                      value={draft.pen.color ?? null}
+                      autoLabel={t('ribbonAutomatic')}
+                      ariaLabel={t('ribbonPbColor')}
+                      onPick={(color) => setDraft(withPen(draft, { color }))}
+                    />
+                  </div>
+                  <label className="fld dlg-field">
+                    <span className="dlg-label">{t('ribbonPbWidth')}</span>
+                    <select
+                      name="border-width"
+                      value={String(width)}
+                      onChange={(e) => setDraft(withPen(draft, { szPt: Number(e.target.value) }))}
+                    >
+                      {[...widths]
+                        .sort((a, b) => a - b)
+                        .map((w) => (
+                          <option key={w} value={String(w)}>
+                            {`${w} pt`}
+                          </option>
+                        ))}
+                    </select>
+                  </label>
+                </div>
+              </fieldset>
+              <fieldset className="pb-col pb-preview-col">
+                <legend>{t('ribbonPbPreview')}</legend>
+                <p className="modal-desc">{t('ribbonPbPreviewHint')}</p>
+                {preview}
+                <button
+                  type="button"
+                  className="pb-options-toggle"
+                  aria-haspopup="dialog"
+                  disabled={onText || !styled}
+                  onClick={() => setOptions(draft)}
+                >
+                  {t('ribbonPbOptions')}
+                </button>
+              </fieldset>
+            </div>
+          ) : (
+            <div className="pb-columns bs-shading-columns">
+              <div className="bs-shading-fields">
+                <fieldset className="pb-col">
+                  <legend>{t('ribbonBsFill')}</legend>
+                  <ColorDropdown
+                    name="fill-color"
+                    value={shading.fill ?? null}
+                    autoLabel={t('ribbonNoColor')}
+                    ariaLabel={t('ribbonBsFill')}
+                    onPick={(fill) => setShading({ fill })}
+                  />
+                  <div className="bs-fills">
+                    {FILLS.map((color) => (
+                      <button
+                        key={color}
+                        type="button"
+                        data-fill={color}
+                        aria-label={`#${color}`}
+                        className={shading.fill?.toUpperCase() === color ? 'active' : ''}
+                        style={{ background: `#${color}` }}
+                        onClick={() => setShading({ fill: color })}
+                      />
                     ))}
                   </div>
-                </div>
-              )}
-            </fieldset>
-          </div>
-        ) : (
-          <div className="pb-columns bs-shading-columns">
-            <fieldset className="pb-col">
-              <legend>{t('ribbonBsFill')}</legend>
-              <div className="bs-fills">
-                {FILLS.map((color) => (
-                  <button
-                    key={color}
-                    type="button"
-                    data-fill={color}
-                    aria-label={`#${color}`}
-                    className={shading.fill?.toUpperCase() === color ? 'active' : ''}
-                    style={{ background: `#${color}` }}
-                    onClick={() => setShading({ fill: color })}
-                  />
-                ))}
+                </fieldset>
+                <fieldset className="pb-col" disabled={!patternLive}>
+                  <legend>{t('ribbonBsPatterns')}</legend>
+                  <div className="dlg-grid pg-fields">
+                    <label className="fld dlg-field">
+                      <span className="dlg-label">{t('ribbonPbStyle')}</span>
+                      <select
+                        name="pattern"
+                        value={pattern}
+                        onChange={(e) =>
+                          setShading({
+                            pattern: e.target.value === 'clear' ? null : e.target.value,
+                          })
+                        }
+                      >
+                        {(patterns.includes(pattern) || hatchLabel(pattern)
+                          ? patterns
+                          : [...patterns, pattern]
+                        ).map((val) => (
+                          <option key={val} value={val}>
+                            {val === 'clear'
+                              ? t('ribbonBsPatternClear')
+                              : val === 'solid'
+                                ? t('ribbonBsPatternSolid')
+                                : val.startsWith('pct')
+                                  ? tintLabel(val)
+                                  : nameLabel(val)}
+                          </option>
+                        ))}
+                        <optgroup label={t('ribbonBsHatches')}>
+                          {SHADING_HATCHES.map((val) => (
+                            <option key={val} value={val}>
+                              {t(HATCH_LABELS[val])}
+                            </option>
+                          ))}
+                        </optgroup>
+                      </select>
+                    </label>
+                    <div className="fld dlg-field">
+                      <span className="dlg-label">{t('ribbonPbColor')}</span>
+                      <ColorDropdown
+                        name="pattern-color"
+                        value={shading.color ?? null}
+                        autoLabel={t('ribbonAutomatic')}
+                        ariaLabel={t('ribbonPbColor')}
+                        disabled={!shading.pattern}
+                        onPick={(color) => setShading({ color })}
+                      />
+                    </div>
+                  </div>
+                </fieldset>
               </div>
-              <span className="pb-color-row">
-                <input
-                  type="color"
-                  name="fill-color"
-                  value={`#${shading.fill ?? 'FFFFFF'}`}
-                  aria-label={t('ribbonBsFill')}
-                  onChange={(e) => setShading({ fill: e.target.value.slice(1).toUpperCase() })}
-                />
-                <button
-                  type="button"
-                  data-fill="none"
-                  className={`pb-auto${shading.fill ? '' : ' active'}`}
-                  onClick={() => setShading({ fill: null })}
-                >
-                  {t('ribbonNoColor')}
-                </button>
-              </span>
-            </fieldset>
-            <fieldset className="pb-col" disabled={!patternLive}>
-              <legend>{t('ribbonBsPatterns')}</legend>
-              <label className="fld">
-                {t('ribbonPbStyle')}
-                <select
-                  name="pattern"
-                  value={pattern}
-                  onChange={(e) =>
-                    setShading({ pattern: e.target.value === 'clear' ? null : e.target.value })
-                  }
-                >
-                  {(patterns.includes(pattern) || hatchLabel(pattern)
-                    ? patterns
-                    : [...patterns, pattern]
-                  ).map((val) => (
-                    <option key={val} value={val}>
-                      {val === 'clear'
-                        ? t('ribbonBsPatternClear')
-                        : val === 'solid'
-                          ? t('ribbonBsPatternSolid')
-                          : val.startsWith('pct')
-                            ? tintLabel(val)
-                            : nameLabel(val)}
-                    </option>
-                  ))}
-                  <optgroup label={t('ribbonBsHatches')}>
-                    {SHADING_HATCHES.map((val) => (
-                      <option key={val} value={val}>
-                        {t(HATCH_LABELS[val])}
-                      </option>
-                    ))}
-                  </optgroup>
-                </select>
-              </label>
-              <label className="fld">
-                {t('ribbonPbColor')}
-                <span className="pb-color-row">
-                  <input
-                    type="color"
-                    name="pattern-color"
-                    value={`#${shading.color ?? '000000'}`}
-                    disabled={!shading.pattern}
-                    aria-label={t('ribbonPbColor')}
-                    onChange={(e) => setShading({ color: e.target.value.slice(1).toUpperCase() })}
-                  />
-                  <button
-                    type="button"
-                    className={`pb-auto${shading.color ? '' : ' active'}`}
-                    disabled={!shading.pattern}
-                    onClick={() => setShading({ color: null })}
-                  >
-                    {t('ribbonAutomatic')}
-                  </button>
-                </span>
-              </label>
-            </fieldset>
-            <fieldset className="pb-col pb-preview-col">
-              <legend>{t('ribbonPbPreview')}</legend>
-              {preview}
-            </fieldset>
-          </div>
-        )}
+              <fieldset className="pb-col pb-preview-col">
+                <legend>{t('ribbonPbPreview')}</legend>
+                {preview}
+              </fieldset>
+            </div>
+          )}
+        </div>
         <div className="modal-actions">
           <button
             type="button"
@@ -732,6 +694,43 @@ export function BordersShadingDialog({
           </button>
         </div>
       </form>
+      {options && (
+        <BorderOptionsSheet onOk={() => setOptions(null)} onCancel={cancelOptions} sample={sample}>
+          <section className="dlg-group">
+            <h3>{t('ribbonLnFromText')}</h3>
+            <div className="dlg-grid">
+              {SPACE_SIDES.map((side, i) => (
+                <label key={side} className="dlg-field">
+                  <span className="dlg-label">{t(SPACE_LABELS[side])}</span>
+                  <NumberSpin>
+                    <input
+                      type="number"
+                      name={`space-${side}`}
+                      autoFocus={i === 0}
+                      min={0}
+                      max={31}
+                      step={1}
+                      value={draft.space[side]}
+                      onChange={(e) =>
+                        setDraft({
+                          ...draft,
+                          space: {
+                            ...draft.space,
+                            [side]: Math.min(
+                              31,
+                              Math.max(0, Math.round(Number(e.target.value) || 0)),
+                            ),
+                          },
+                        })
+                      }
+                    />
+                  </NumberSpin>
+                </label>
+              ))}
+            </div>
+          </section>
+        </BorderOptionsSheet>
+      )}
     </div>
   )
 }
@@ -768,63 +767,62 @@ export function FontSubstitutionDialog({
     }),
   )
   return (
-    <div
-      className="modal-backdrop"
-      ref={keys.ref}
-      onKeyDown={keys.onKeyDown}
-      onMouseDown={(e) => e.target === e.currentTarget && onClose()}
-    >
-      <div className="modal gs-form tco-dialog doc-dialog font-substitution-dialog">
+    <div className="modal-backdrop" ref={keys.ref} onKeyDown={keys.onKeyDown}>
+      <div className="modal gs-form tco-dialog doc-dialog font-substitution-dialog dlg pg-dlg">
         <h2>{t('ribbonFontSubTitle')}</h2>
-        {fonts.length === 0 ? (
-          <p className="font-substitution-none">{t('ribbonFontSubNone')}</p>
-        ) : (
-          <div className="recipients-table">
-            <table>
-              <thead>
-                <tr>
-                  <th>{t('ribbonFontSubMissing')}</th>
-                  <th>{t('ribbonFontSubSubstitute')}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {fonts.map((font) => {
-                  const pick = pickOf(font)
-                  const auto = font.chosen ? null : font.substitute
-                  return (
-                    <tr key={font.name} data-font={font.name}>
-                      <td>{font.name}</td>
-                      <td>
-                        <select
-                          value={pick}
-                          aria-label={`${t('ribbonFontSubSubstitute')}: ${font.name}`}
-                          onChange={(e) => {
-                            const value = e.target.value
-                            void onSubstitute(font.name, value || null).then((ok) => {
-                              if (ok) setPicks((now) => ({ ...now, [font.name]: value }))
-                            })
-                          }}
-                        >
-                          <option value="">
-                            {auto
-                              ? `${t('ribbonFontSubDefault')} (${auto})`
-                              : t('ribbonFontSubDefault')}
-                          </option>
-                          {pick && !families.includes(pick) && <option value={pick}>{pick}</option>}
-                          {families.map((family) => (
-                            <option key={family} value={family}>
-                              {family}
+        <div className="dlg-body">
+          {fonts.length === 0 ? (
+            <p className="font-substitution-none">{t('ribbonFontSubNone')}</p>
+          ) : (
+            <div className="recipients-table">
+              <table>
+                <thead>
+                  <tr>
+                    <th>{t('ribbonFontSubMissing')}</th>
+                    <th>{t('ribbonFontSubSubstitute')}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {fonts.map((font) => {
+                    const pick = pickOf(font)
+                    const auto = font.chosen ? null : font.substitute
+                    return (
+                      <tr key={font.name} data-font={font.name}>
+                        <td>{font.name}</td>
+                        <td>
+                          <select
+                            value={pick}
+                            aria-label={`${t('ribbonFontSubSubstitute')}: ${font.name}`}
+                            onChange={(e) => {
+                              const value = e.target.value
+                              void onSubstitute(font.name, value || null).then((ok) => {
+                                if (ok) setPicks((now) => ({ ...now, [font.name]: value }))
+                              })
+                            }}
+                          >
+                            <option value="">
+                              {auto
+                                ? `${t('ribbonFontSubDefault')} (${auto})`
+                                : t('ribbonFontSubDefault')}
                             </option>
-                          ))}
-                        </select>
-                      </td>
-                    </tr>
-                  )
-                })}
-              </tbody>
-            </table>
-          </div>
-        )}
+                            {pick && !families.includes(pick) && (
+                              <option value={pick}>{pick}</option>
+                            )}
+                            {families.map((family) => (
+                              <option key={family} value={family}>
+                                {family}
+                              </option>
+                            ))}
+                          </select>
+                        </td>
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
         <div className="modal-actions">
           <button
             type="button"

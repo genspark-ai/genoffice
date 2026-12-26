@@ -90,8 +90,11 @@ test('underline style and colour, emphasis mark and OpenType features apply, sav
     await expect(dialog).toBeVisible()
     await expect(dialog.getByLabel('Underline color')).toBeDisabled()
     await pick('Underline style', 'Double underline')
-    await dialog.getByLabel('Underline color').fill('#c00000')
-    await expect(dialog.getByLabel('Automatic')).not.toBeChecked()
+    const underlineColor = dialog.getByRole('button', { name: 'Underline color', exact: true })
+    await expect(underlineColor).toHaveText('Automatic')
+    await underlineColor.click()
+    await dialog.getByRole('gridcell', { name: 'Dark Red', exact: true }).click()
+    await expect(underlineColor).toHaveAttribute('data-value', 'C00000')
     await pick('Emphasis mark', 'Dot')
     await dialog.screenshot({ path: test.info().outputPath('font-tab.png') })
 
@@ -136,7 +139,7 @@ test('underline style and colour, emphasis mark and OpenType features apply, sav
     await expect(dialog.getByRole('button', { name: 'Emphasis mark', exact: true })).toContainText(
       'Dot',
     )
-    await expect(dialog.getByLabel('Underline color')).toHaveValue('#c00000')
+    await expect(underlineColor).toHaveAttribute('data-value', 'C00000')
     await dialog.getByRole('tab', { name: 'Advanced' }).click()
     await expect(dialog.getByRole('button', { name: 'Ligatures', exact: true })).toContainText(
       'Standard and Contextual',

@@ -1,18 +1,10 @@
 import { RibbonGroup } from '@genoffice/ui/ribbon-group'
-import { useState, type ReactNode } from 'react'
+import { useState } from 'react'
 import type { ZoteroCommand } from '../../shared/ipc'
 import { useI18n, type StringKey } from '../i18n/locale'
 import { useRunCommand } from './ribbon-command'
-import {
-  IconBook,
-  IconCitation,
-  IconCitationsPane,
-  IconGear,
-  IconRefresh,
-  IconSearch,
-  IconUnlink,
-} from './icons'
-import { BIG, TabProps } from './ribbon-tabs'
+import { TabProps } from './ribbon-tabs'
+import { WordIcon, type WordIconName } from './word-icons'
 
 interface ZoteroTabProps extends Pick<TabProps, 'hasDoc' | 'setDropdown'> {
   /** footnotes/endnotes hold Zotero citation fields the bridge cannot see yet */
@@ -28,37 +20,37 @@ const BUTTONS: Array<{
   command: ZoteroCommand
   label: StringKey
   tip: StringKey
-  icon: (size: number) => ReactNode
+  icon: WordIconName
 }> = [
   {
     command: 'addEditCitation',
     label: 'zoteroCitation',
     tip: 'zoteroCitationTip',
-    icon: (size) => <IconCitation size={size} />,
+    icon: 'zoteroCitation',
   },
   {
     command: 'addEditBibliography',
     label: 'zoteroBibliography',
     tip: 'zoteroBibliographyTip',
-    icon: (size) => <IconBook size={size} />,
+    icon: 'zoteroBibliography',
   },
   {
     command: 'setDocPrefs',
     label: 'zoteroDocumentPreferences',
     tip: 'zoteroDocumentSettingsTip',
-    icon: (size) => <IconGear size={size} />,
+    icon: 'zoteroPreferences',
   },
   {
     command: 'refresh',
     label: 'zoteroRefresh',
     tip: 'zoteroRefreshTip',
-    icon: (size) => <IconRefresh size={size} />,
+    icon: 'zoteroRefresh',
   },
   {
     command: 'removeCodes',
     label: 'zoteroRemoveCodes',
     tip: 'zoteroRemoveCodesTip',
-    icon: (size) => <IconUnlink size={size} />,
+    icon: 'zoteroUnlink',
   },
 ]
 
@@ -115,7 +107,7 @@ export function ZoteroTab({
             onClick={() => runCommand('zotero-quick-cite')}
           >
             <span className="rb-big-icon">
-              <IconSearch size={BIG} />
+              <WordIcon name="zoteroQuickCite" />
             </span>
             <span>{t('zoteroQuickCite')}</span>
           </button>
@@ -128,7 +120,7 @@ export function ZoteroTab({
             onClick={() => runCommand('zotero-library')}
           >
             <span className="rb-big-icon">
-              <IconCitationsPane size={BIG} />
+              <WordIcon name="zoteroLibrary" />
             </span>
             <span>{t('zoteroLibrary')}</span>
           </button>
@@ -147,7 +139,9 @@ export function ZoteroTab({
               // command-exempt: Zotero drives the document over its own integration protocol
               onClick={() => void runZotero(command)}
             >
-              <span className="rb-big-icon">{icon(BIG)}</span>
+              <span className="rb-big-icon">
+                <WordIcon name={icon} />
+              </span>
               <span>{t(label)}</span>
             </button>
           ))}
@@ -159,7 +153,7 @@ export function ZoteroTab({
               data-tip={t('zoteroAutoRefreshTip')}
               onClick={() => runCommand('zotero-auto-refresh')}
             >
-              <IconRefresh size={14} />
+              <WordIcon name="zoteroAutoRefresh" />
               <span className="rb-small-label">{t('zoteroAutoRefresh')}</span>
             </button>
           </div>

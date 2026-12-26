@@ -1,0 +1,519 @@
+/* Page and slide show dialogs: each one's own layout on top of the shared dialog.css */
+
+/* one label column and one field column */
+.export-video-dialog .dlg-panel {
+  grid-template-columns: max-content minmax(150px, 1fr);
+}
+
+.slide-size-dlg .dlg-panel {
+  grid-template-columns: max-content minmax(200px, 1fr);
+}
+
+.grid-options-dlg .dlg-panel {
+  grid-template-columns: max-content minmax(0, 1fr);
+}
+
+.find-panel .dlg-panel {
+  grid-template-columns: max-content minmax(190px, 1fr);
+}
+
+.modal.dlg:is(.slide-size-dlg, .grid-options-dlg, .export-video-dialog, .find-panel, .print-dialog)
+  .dlg-label {
+  padding-inline-start: 0;
+}
+
+/* the options set the width here: there is no wider field above them */
+:is(.setup-show-dlg, .grid-options-dlg, .theme-colors-dlg) .dlg-check-list {
+  width: auto;
+  min-width: 0;
+}
+
+/* ---- Set Up Show ---- */
+
+.setup-show-range {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text);
+  font-size: 13px;
+}
+
+.setup-show-range .number-spin {
+  width: 76px;
+}
+
+.setup-show-range > .dlg-check {
+  flex: 0 1 auto;
+}
+
+.modal.dlg .setup-show-range .gs-dd {
+  flex: 1 1 130px;
+  width: auto;
+  min-width: 100px;
+}
+
+/* ---- Slide Size ---- */
+
+.slide-orientation {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 18px;
+}
+
+/* ---- Grid and Guides ---- */
+
+.grid-options-spacing {
+  display: flex;
+  gap: 8px;
+}
+
+.modal.dlg .grid-spacing-choice {
+  flex: 1 1 auto;
+  width: auto;
+  min-width: 140px;
+}
+
+.grid-options-spacing .spin-field {
+  flex: 0 0 96px;
+}
+
+/* ---- Print: the pages at the left, the options scroll at the right ---- */
+
+.modal.dlg.print-dialog {
+  width: min(880px, calc(100vw - 48px));
+}
+
+.print-dialog-body {
+  display: flex;
+  gap: 22px;
+  height: 560px;
+  overflow: hidden;
+}
+
+.print-preview-pane {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  border-radius: 8px;
+  background: var(--color-bg-subtle);
+  overflow: hidden;
+}
+
+.print-preview-pane iframe {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+}
+
+.print-preview-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  color: var(--text-dim);
+  font-size: 13px;
+}
+
+/* the 4px leave room for a field's focus ring */
+.print-options {
+  flex: none;
+  grid-template-columns: fit-content(120px) minmax(0, 1fr);
+  width: 348px;
+  margin: -4px;
+  padding: 4px;
+  overflow-y: auto;
+}
+
+/* the printer names its own options, at any length */
+.print-options .dlg-label {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.print-options .dlg-label:has(+ .print-range) {
+  align-self: start;
+  line-height: 18px;
+}
+
+.print-options .print-under {
+  grid-column: 2;
+}
+
+.print-options .number-spin {
+  width: 90px;
+}
+
+.print-orientation {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 18px;
+  padding: 5px 0;
+}
+
+.print-range {
+  padding-bottom: 4px;
+}
+
+/* what belongs to a radio starts under its text */
+.print-range-fromto,
+.modal.dlg .print-range .print-show {
+  margin-inline-start: 24px;
+}
+
+.modal.dlg .print-range .print-show {
+  width: auto;
+}
+
+.print-range-fromto {
+  display: flex;
+  gap: 8px;
+}
+
+.modal.dlg .print-range-fromto label {
+  display: flex;
+  align-items: center;
+  white-space: nowrap;
+  gap: 6px;
+  margin: 0;
+  color: var(--text);
+  font-size: 13px;
+}
+
+.print-range-fromto .spin-field {
+  flex: 0 1 72px;
+  min-width: 52px;
+}
+
+.modal.modal.dlg .print-range > .dlg-error-slot.in-gap {
+  margin-inline-start: 24px;
+}
+
+.print-options .dlg-options {
+  max-width: 100%;
+  margin-top: 4px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.print-page-count {
+  align-self: center;
+  color: var(--text-dim);
+  font-size: 13px;
+}
+
+/* ---- Find and Replace: a card over the window, without a backdrop ---- */
+
+.modal.find-panel {
+  position: fixed;
+  top: 8px;
+  right: 16px;
+  z-index: 40;
+  /* the card lies over the ribbon's tab row, a window drag region that takes every press on it */
+  -webkit-app-region: no-drag;
+}
+
+.find-panel > h2 {
+  padding-inline: 24px;
+}
+
+.find-panel-close {
+  position: absolute;
+  top: 14px;
+  inset-inline-end: 14px;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--text-dim);
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.find-panel-close:hover {
+  background: var(--color-bg-subtle);
+  color: var(--text);
+}
+
+.find-panel-close:focus-visible {
+  outline: 2px solid var(--dlg-focus-ring);
+}
+
+.modal.find-panel .find-panel-opts {
+  display: flex;
+  grid-column: 2;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 2px 0 6px;
+}
+
+.find-panel-status {
+  color: var(--text-dim);
+  font-size: 13px;
+  line-height: 18px;
+}
+
+/* ---- Theme Colors ---- */
+
+.theme-colors-body {
+  display: flex;
+  gap: 28px;
+}
+
+.theme-colors-body .dlg-check-list {
+  flex: 1 1 auto;
+  align-content: start;
+}
+
+.modal.dlg .theme-colors-body .dlg-check {
+  align-items: center;
+}
+
+.theme-colors-body .variant-swatch {
+  flex: none;
+  width: 64px;
+  height: 22px;
+  border: 1px solid var(--dlg-swatch-edge);
+  border-radius: 4px;
+}
+
+.theme-colors-preview {
+  flex: none;
+  margin: 0;
+}
+
+/* the sample is drawn from its left edge in every language */
+.theme-colors-preview svg {
+  display: block;
+  direction: ltr;
+  border-radius: 6px;
+  box-shadow: 0 0 0 1px var(--border-subtle);
+}
+
+.theme-colors-preview figcaption {
+  margin-top: 8px;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+  text-align: center;
+}
+
+/* ---- Custom Shows: one width with and without a show picked ---- */
+
+.modal.dlg.csd {
+  width: min(760px, calc(100vw - 48px));
+}
+
+.csd-body {
+  display: flex;
+  gap: 20px;
+}
+
+.csd-shows {
+  display: flex;
+  flex: 0 0 210px;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.csd-shows > .dlg-list {
+  flex: 1 1 0;
+  min-height: 120px;
+}
+
+.modal.csd .csd-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.csd-item-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.csd-item-count {
+  flex: none;
+  color: var(--text-dim);
+  font-size: 12px;
+}
+
+.csd-list-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.csd-list-actions .dlg-options {
+  flex: 1 1 auto;
+  margin: 0;
+}
+
+.csd-detail {
+  display: grid;
+  flex: 1;
+  grid-template-columns: fit-content(50%) minmax(0, 1fr);
+  align-content: start;
+  align-items: center;
+  gap: 14px 8px;
+  min-width: 0;
+  min-height: 288px;
+}
+
+.csd-columns {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+}
+
+.csd-col {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: 6px;
+  min-width: 0;
+}
+
+.csd-col-title {
+  overflow-wrap: anywhere;
+  hyphens: auto;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.csd-pages {
+  height: 220px;
+}
+
+.modal.csd .csd-page,
+.csd-order-item {
+  flex: none;
+  padding: 4px;
+}
+
+.csd-order-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--text);
+  font-size: 13px;
+  line-height: 18px;
+}
+
+/* the name of a show wraps beside its field */
+.modal.csd .csd-detail .dlg-label {
+  white-space: normal;
+}
+
+/* a long title is cut, the order buttons stay in view */
+.csd-slide {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.csd-order-btns {
+  display: flex;
+  flex: none;
+  gap: 2px;
+}
+
+.modal.csd .csd-order-btns button {
+  width: 20px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--text-dim);
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.modal.csd .csd-order-btns button:hover:not(:disabled) {
+  background: var(--active-bg);
+  color: var(--text);
+}
+
+.modal.csd .csd-order-btns button:focus-visible {
+  outline: 2px solid var(--dlg-focus-ring);
+}
+
+.modal.csd .csd-order-btns button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.csd-empty {
+  color: var(--text-dim);
+  font-size: 13px;
+}
+
+.dlg-list > .csd-empty {
+  padding: 4px;
+}
+
+.csd-detail.csd-empty {
+  grid-template-columns: 1fr;
+  align-content: center;
+  text-align: center;
+}
+
+/* ---- Export as Video ---- */
+
+.export-video-dialog .dlg-body {
+  min-width: 320px;
+}
+
+.modal.dlg .export-video-seconds {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+}
+
+.export-video-seconds > .number-spin {
+  flex: 0 0 76px;
+}
+
+.export-video-dialog .export-video-under {
+  grid-column: 2;
+}
+
+.export-video-status {
+  margin: 0 0 8px;
+  color: var(--text);
+  font-size: 13px;
+}
+
+.export-video-track {
+  height: 6px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: var(--active-bg);
+}
+
+.export-video-track > div {
+  height: 100%;
+  background: var(--color-btn-primary);
+  transition: width 0.15s linear;
+}
+
+/* ---- the question about the ink ---- */
+
+.modal.dlg.keep-ink-dlg {
+  min-width: 300px;
+}

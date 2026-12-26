@@ -403,7 +403,7 @@ test("Hyphenation's Manual… goes on into the header once the body has no word 
     await manual.getByRole('button', { name: 'Yes' }).click()
     await expect.poll(() => hfEditor.evaluate((el) => el.textContent ?? '')).toContain('\u00ad')
     // Cancel while more is asked, OK when the header had the last word
-    await manual.locator('.modal-actions button').last().click()
+    await manual.getByRole('button', { name: /^(Cancel|OK)$/ }).click()
     await expect(manual).toBeHidden()
     // the run is over: the header it opened is closed and no candidates stay in the body
     await expect(hfEditor).toHaveCount(0)

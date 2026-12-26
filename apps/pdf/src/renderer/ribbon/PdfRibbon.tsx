@@ -1,7 +1,7 @@
 // Moved out of App.tsx verbatim; App passes its state and handlers in `h`.
 import { IconRedo, IconSave, IconUndo } from '@genoffice/ui/chrome-icons'
 import { RIBBON_TABS } from './host'
-import { RibbonEdgeScroll } from '@genoffice/ui'
+import { RibbonAiButton, RibbonEdgeScroll } from '@genoffice/ui'
 import { platformShortcuts } from '@genoffice/i18n'
 import type { PdfRibbonHost } from './host'
 import { sharedGroups } from './shared-groups'
@@ -16,6 +16,7 @@ import { ViewTab } from './tab-view'
 /** The ribbon: quick-access buttons and tabs over the fixed band, one component per tab. */
 export function PdfRibbon({ h }: { h: PdfRibbonHost }) {
   const {
+    aiCollapsed,
     collapse,
     dirty,
     formHasXfa,
@@ -26,6 +27,7 @@ export function PdfRibbon({ h }: { h: PdfRibbonHost }) {
     save,
     saveError,
     saveState,
+    setAiCollapsed,
     setRibbonTab,
     t,
     undo,
@@ -36,6 +38,12 @@ export function PdfRibbon({ h }: { h: PdfRibbonHost }) {
   return (
     <div className={`ribbon ${collapse.rootClass}`} ref={collapse.rootRef}>
       <div className="ribbon-tabs" onDoubleClick={collapse.onTabsDoubleClick}>
+        <RibbonAiButton
+          state={collapse}
+          open={!aiCollapsed}
+          tip={t('aiOpenAssistant')}
+          onToggle={() => setAiCollapsed((v) => !v)}
+        />
         <button
           className="qa-btn"
           data-tip={`${t('save')} (${platformShortcuts('⌘S')})`}

@@ -108,6 +108,9 @@ const SIDE_IMG_SEL = ['square', 'tight', 'through']
   .flatMap((w) => [`img.doc-inline-img--wrap-${w}-left`, `img.doc-inline-img--wrap-${w}-right`])
   .join(', ')
 
+/** the float that holds a picture's room at the top of its paragraph (pictureRooms) */
+const ROOM_CLASS = 'doc-pic-room'
+
 const sideImagesOf = (el: HTMLElement): HTMLElement[] =>
   el.getElementsByTagName('img').length === 0
     ? []
@@ -189,10 +192,518 @@ interface FloatSpec {
   height: number
   /** flow px between the previous float of the paragraph (or its first line top) and this one */
   lead?: number
+  /** keeps the paragraph's last lines off a picture of a later paragraph (reachAbove) */
+  reach?: boolean
+}
+
+/** px of a line a picture's room may cover before the line gives way (two measured edges) */
+const REACH_SLACK_PX = 1
+
+const REACH_CLASS = 'doc-reach-float'
+
+/** the lines of the paragraph above that give way to a picture, counted on its lines at full width */
+export interface ReachSpan {
+  /** lines that stay at full width */
+  first: number
+  /** lines the picture's room meets */
+  covered: number
+  /** the most lines the float runs over */
+  most: number
+}
+
+/**
+ * A side-wrapped picture is drawn where its offset and its turn put it, also
+ * above its own paragraph (turned about its centre, or placed above its anchor
+ * line), and the lines before it give way: a picture stood on end at offset 0
+ * shortens the two lines above it. A float shortens only the lines after it,
+ * so the paragraph above takes a float of its own over its last lines; `reach`
+ * is how far the picture's room comes up past that paragraph's last line. The lines are counted at full width
+ * (`fullLines`), so the answer does not move with the lines the float adds.
+ * Narrowed lines hold less: the float then runs over the lines that makes
+ * (reachLines), up to what the covered lines can come to at the width left
+ * (`stretch`, full width over that width), so a word too long for the gap
+ * cannot push it down without end.
+ */
+export function reachSpan(
+  reach: number,
+  lineH: number,
+  fullLines: number,
+  stretch: number,
+): ReachSpan | null {
+  if (!(reach > REACH_SLACK_PX) || !(lineH > 0) || fullLines < 1) return null
+  const covered = Math.min(fullLines, Math.ceil((reach - REACH_SLACK_PX) / lineH))
+  const most = Math.max(covered, Math.ceil(covered * Math.max(1, stretch)) + 1)
+  return { first: fullLines - covered, covered, most }
+}
+
+/**
+ * How many lines the float runs over so that the paragraph ends beside it:
+ * `linesWith` lays the paragraph out with the float over that many lines and
+ * answers how many lines the paragraph then has.
+ */
+export function reachLines(span: ReachSpan, linesWith: (lines: number) => number): number {
+  let lines = span.covered
+  for (let guard = 0; guard < 32 && lines < span.most; guard++) {
+    const need = linesWith(lines) - span.first
+    if (need <= lines) break
+    lines = Math.min(span.most, need)
+  }
+  return lines
+}
+
+/**
+ * What a paragraph holds apart from what a pass put into it (widgets): its
+ * text with the formatting of its runs and its own attributes. Text of the
+ * same length and in as many lines can still break at other words.
+ */
+export function contentSig(el: HTMLElement): string {
+  const own = el.cloneNode(true) as HTMLElement
+  for (const widget of Array.from(own.getElementsByClassName('ProseMirror-widget'))) widget.remove()
+  let hash = 5381
+  const add = (text: string) => {
+    for (let i = 0; i < text.length; i++) hash = ((hash << 5) + hash + text.charCodeAt(i)) | 0
+  }
+  for (const attr of Array.from(own.attributes)) add(`${attr.name}=${attr.value};`)
+  add(own.innerHTML)
+  return (hash >>> 0).toString(36)
+}
+
+interface ReachFit {
+  /** what the fit was measured for */
+  sig: string
+  floats: Array<{ side: 'left' | 'right'; width: number; lead: number; height: number }>
+}
+
+// the last fit of a paragraph: laid out again only when what it rests on changed
+const reachFits = new WeakMap<HTMLElement, ReachFit>()
+
+// paragraphs whose float sent their own last lines to the next page, with
+// where they stood (pageSlot): there they keep their lines at full width, or
+// the layout with the float and the one without take turns
+const reachSplit = new WeakMap<HTMLElement, string>()
+
+/** how far down its page a paragraph starts, and how much text it holds */
+function pageSlot(el: HTMLElement, rel: (r: DOMRect) => ObstacleRect): string {
+  let pageTop = 0
+  for (let b = el.previousElementSibling; b; b = b.previousElementSibling) {
+    if (b.classList.contains('page-gap')) {
+      pageTop = rel(b.getBoundingClientRect()).bottom
+      break
+    }
+    const inner = b.getElementsByClassName('page-gap-inline')
+    if (inner.length) {
+      pageTop = rel(inner[inner.length - 1].getBoundingClientRect()).bottom
+      break
+    }
+  }
+  return `${Math.round(rel(el.getBoundingClientRect()).top - pageTop)} ${el.textContent?.length ?? 0}`
+}
+
+/**
+ * A reach float the paragraph's text no longer fills (the layout took lines
+ * back since the pass that sized it) ends below the paragraph, where it pushes
+ * the picture under it aside; measured there, the picture would ask for a
+ * wider float still. It is cut back to the paragraph's last line before any
+ * picture below is measured.
+ */
+function trimReach(el: HTMLElement, factor: number): void {
+  const spans = Array.from(el.getElementsByClassName(REACH_CLASS)) as HTMLElement[]
+  if (spans.length === 0) return
+  const cs = getComputedStyle(el)
+  const bottom =
+    el.getBoundingClientRect().bottom -
+    ((parseFloat(cs.borderBottomWidth) || 0) + (parseFloat(cs.paddingBottom) || 0)) * factor
+  for (const s of spans) {
+    if (parseFloat(s.style.width) === 0) continue
+    const b = s.getBoundingClientRect()
+    if (b.bottom > bottom - 0.5 * factor)
+      s.style.height = px(Math.max(0, (bottom - b.top) / factor - 1))
+  }
+}
+
+/** the room of a run picture as drawn: its box (turned) plus the wrap distances */
+interface PictureRoom {
+  side: 'left' | 'right'
+  top: number
+  /** the edge its text stops at */
+  edge: number
+  /** how far above its own paragraph the room starts */
+  over: number
+}
+
+/**
+ * The pictures of `el` drawn above it: only those meet the lines before it.
+ * `raised` is how much higher this pass draws a picture than it stands now.
+ */
+function roomsAbove(
+  el: HTMLElement,
+  imgs: readonly HTMLElement[],
+  rel: (r: DOMRect) => ObstacleRect,
+  raised?: ReadonlyMap<HTMLElement, number>,
+): PictureRoom[] {
+  const cs = getComputedStyle(el)
+  // where the layout has the paragraph: its glyph shift is display only
+  const ownTop =
+    rel(el.getBoundingClientRect()).top - (cs.position === 'relative' ? parseFloat(cs.top) || 0 : 0)
+  const rooms: PictureRoom[] = []
+  for (const img of imgs) {
+    const b = rel(img.getBoundingClientRect())
+    if (b.bottom <= b.top) continue
+    const [l, r, t] = distOf(img)
+    const side = sideOf(img)
+    const top = b.top - (raised?.get(img) ?? 0) - t
+    const over = ownTop - top
+    if (!(over > REACH_SLACK_PX)) continue
+    rooms.push({ side, top, edge: side === 'right' ? b.left - l : b.right + r, over })
+  }
+  return rooms
+}
+
+const BLOCK_PICTURE_SIDE = /\bimg-wrap-(?:square|tight|through)-(left|right)\b/
+
+/**
+ * The same for a picture in a paragraph of its own, which floats as a block:
+ * its box holds the place and the picture inside is lifted over it by what a
+ * turn or an offset above the anchor line adds.
+ */
+function blockPictureRoom(el: HTMLElement, rel: (r: DOMRect) => ObstacleRect): PictureRoom | null {
+  if (!el.classList.contains('doc-protected-image')) return null
+  const side = BLOCK_PICTURE_SIDE.exec(el.className)?.[1] as 'left' | 'right' | undefined
+  const drawn = side ? el.querySelector('.doc-img-wrap') : null
+  if (!side || !drawn) return null
+  const box = rel(el.getBoundingClientRect())
+  const b = rel(drawn.getBoundingClientRect())
+  if (b.bottom <= b.top) return null
+  const over = box.top - b.top
+  if (!(over > REACH_SLACK_PX)) return null
+  const cs = getComputedStyle(el)
+  if (cs.float !== side) return null
+  // the text-side margin of the float is its wrap distance
+  const edge =
+    side === 'right'
+      ? Math.min(box.left, b.left) - (parseFloat(cs.marginLeft) || 0)
+      : Math.max(box.right, b.right) + (parseFloat(cs.marginRight) || 0)
+  return { side, top: b.top, edge, over }
+}
+
+/** runs writes to a paragraph's own DOM with ProseMirror's observer off */
+type Quiet = <T>(write: () => T) => T
+
+/**
+ * The block before `el`, and whether a page turn stands between the two. A
+ * page turn between two blocks is an element of its own (the gap widget); a
+ * float-carry spacer is one too, but it is flow space on the page: the block
+ * above it is met like any other, the spacer's height further up.
+ */
+export function blockBefore(el: Element): { above: Element | null; turn: boolean } {
+  let above = el.previousElementSibling
+  let turn = false
+  while (above?.classList.contains('page-gap')) {
+    if (isPageTurn(above)) turn = true
+    above = above.previousElementSibling
+  }
+  return { above, turn }
+}
+
+/**
+ * Gives the plain paragraphs above `el` the floats that keep their lines off
+ * the pictures of `el` drawn above it (reachSpan). Paragraphs on an earlier
+ * page, running over a page turn, with pictures or a wrap of their own, or
+ * with lines of mixed heights stay as they are.
+ *
+ * The lines such a float adds can send `el` to the next page, where its
+ * picture has nothing above it; taking the float back would bring `el` back
+ * under the lines it covered. So a paragraph that already gave way keeps its
+ * float across the page turn: `el` stays on the new page.
+ */
+function reachAbove(
+  el: HTMLElement,
+  rooms: readonly PictureRoom[],
+  rel: (r: DOMRect) => ObstacleRect,
+  factor: number,
+  plain: ReadonlySet<Element>,
+  lineFloats: FloatSpec[],
+  quiet: Quiet,
+): void {
+  const before = blockBefore(el)
+  let above = before.above
+  if (before.turn) {
+    if (
+      above instanceof HTMLElement &&
+      plain.has(above) &&
+      above.getElementsByClassName(REACH_CLASS).length > 0
+    ) {
+      // as if `el` still stood under it, less the space between the two
+      const space = Math.max(
+        parseFloat(getComputedStyle(above).marginBottom) || 0,
+        parseFloat(getComputedStyle(el).marginTop) || 0,
+      )
+      reachInto(above, rooms, rel, factor, lineFloats, quiet, space)
+    }
+    return
+  }
+  for (; above instanceof HTMLElement && plain.has(above); above = above.previousElementSibling) {
+    if (!reachInto(above, rooms, rel, factor, lineFloats, quiet)) return
+  }
+}
+
+/**
+ * One paragraph of reachAbove; true when a picture's room comes up past its
+ * first line too. `turnSpace` is set for the paragraph that ends the page
+ * before: the pictures are taken as standing that far under its last line.
+ */
+function reachInto(
+  el: HTMLElement,
+  rooms: readonly PictureRoom[],
+  rel: (r: DOMRect) => ObstacleRect,
+  factor: number,
+  lineFloats: FloatSpec[],
+  quiet: Quiet,
+  turnSpace?: number,
+): boolean {
+  if (reachSplit.has(el)) {
+    if (reachSplit.get(el) === pageSlot(el, rel)) return false
+    // it moved or changed since: the float may fit where it stands now
+    reachSplit.delete(el)
+  }
+  const cs = getComputedStyle(el)
+  const lineH = parseFloat(cs.lineHeight)
+  if (!(lineH > 0)) return false
+  // the glyph shift of the paragraph is display only (styles.css --doc-lead-shift):
+  // lines give way by where the layout has them, like the picture's own place
+  const shift = cs.position === 'relative' ? parseFloat(cs.top) || 0 : 0
+  const r = rel(el.getBoundingClientRect())
+  const edgeTop = (parseFloat(cs.borderTopWidth) || 0) + (parseFloat(cs.paddingTop) || 0)
+  const edgeBottom = (parseFloat(cs.borderBottomWidth) || 0) + (parseFloat(cs.paddingBottom) || 0)
+  const top = r.top - shift + edgeTop
+  const bottom = r.bottom - shift - edgeBottom
+  const left = r.left + (parseFloat(cs.borderLeftWidth) || 0) + (parseFloat(cs.paddingLeft) || 0)
+  const right =
+    r.right - (parseFloat(cs.borderRightWidth) || 0) - (parseFloat(cs.paddingRight) || 0)
+  const reachOf = (o: PictureRoom): number =>
+    turnSpace === undefined ? bottom - o.top : o.over - turnSpace
+  const reaching = rooms.filter((o) => reachOf(o) > REACH_SLACK_PX)
+  if (reaching.length === 0) return false
+  const spans = Array.from(el.getElementsByClassName(REACH_CLASS)) as HTMLElement[]
+  // a paragraph that runs over a page turn has its first lines on the page before
+  if (el.getElementsByClassName('page-gap-inline').length) {
+    if (spans.length) reachSplit.set(el, pageSlot(el, rel))
+    return false
+  }
+  const linesNow = Math.round((bottom - top) / lineH)
+  if (linesNow < 1 || Math.abs(linesNow * lineH - (bottom - top)) > lineH / 4) return false
+  const sides: Array<{ side: 'left' | 'right'; width: number; reach: number; stretch: number }> = []
+  for (const side of ['left', 'right'] as const) {
+    // the picture that comes up furthest on this side
+    const room = reaching.filter((o) => o.side === side).sort((a, b) => reachOf(b) - reachOf(a))[0]
+    if (!room) continue
+    const width = side === 'right' ? right - room.edge : room.edge - left
+    const gap = right - left - width
+    if (width <= 0 || gap < MIN_SIDE_GAP_PX) continue
+    sides.push({ side, width, reach: reachOf(room), stretch: (right - left) / gap })
+  }
+  const sig = [
+    contentSig(el),
+    linesNow,
+    Math.round(right - left),
+    lineH,
+    ...sides.flatMap((o) => [o.side, Math.round(o.width), Math.round(o.reach)]),
+  ].join(' ')
+  let fit = reachFits.get(el)
+  if (!fit || fit.sig !== sig) {
+    const lines = (): number =>
+      Math.round((el.getBoundingClientRect().height / factor - edgeTop - edgeBottom) / lineH)
+    fit = {
+      sig,
+      floats: quiet(() => {
+        // the lines at full width: without the floats an earlier pass put here
+        for (const s of spans) s.style.display = 'none'
+        const fullLines = lines()
+        const out: ReachFit['floats'] = []
+        const probes: HTMLElement[] = []
+        for (const o of sides) {
+          const span = reachSpan(o.reach, lineH, fullLines, o.stretch)
+          if (!span) continue
+          // the float as the decoration will make it, to see what it does to the lines
+          const lead = span.first * lineH
+          const strut = document.createElement('span')
+          strut.style.cssText = `float:${o.side};clear:${o.side};width:0;height:${px(lead)}`
+          const box = document.createElement('span')
+          box.style.cssText = `float:${o.side};clear:${o.side};width:${px(o.width)};height:0`
+          el.insertBefore(box, el.firstChild)
+          el.insertBefore(strut, box)
+          probes.push(strut, box)
+          // a pixel short of the last line's bottom: the float never reaches the next block
+          const height = (n: number): number => n * lineH - 1
+          const over = reachLines(span, (n) => {
+            box.style.height = px(height(n))
+            return lines()
+          })
+          box.style.height = px(height(over))
+          out.push({ side: o.side, width: o.width, lead, height: height(over) })
+        }
+        for (const probe of probes) probe.remove()
+        for (const s of spans) s.style.removeProperty('display')
+        return out
+      }),
+    }
+    reachFits.set(el, fit)
+  }
+  for (const f of fit.floats) {
+    lineFloats.push({
+      el,
+      side: f.side,
+      width: f.width,
+      height: f.height,
+      lead: f.lead > 0 ? f.lead : undefined,
+      reach: true,
+    })
+  }
+  return turnSpace === undefined && reaching.some((o) => o.top < top - REACH_SLACK_PX)
+}
+
+interface RoomSpec {
+  el: HTMLElement
+  /** the wrap class of the picture: the side it floats to and the gap its text keeps by default */
+  wrap: string
+  /** the picture's own inline style: its size, margins, turn and shape */
+  style: string
+  dist: string
+  /** the paragraph's own padding above its first line, which the float starts under */
+  pad: number
+}
+
+const WRAP_CLASS = /\bdoc-inline-img--wrap-(?:square|tight|through)-(?:left|right)\b/
+
+/** breaks that end a line of the paragraph on its page; a page or column break sends the rest elsewhere */
+const LINE_BREAK_NOT = ['ProseMirror-trailingBreak', 'doc-page-br', 'doc-col-br']
+
+/** text, an in-line object or a line break of `el` stands before `img`: its anchor is not the start of the paragraph */
+export function anchoredInside(el: HTMLElement, img: HTMLElement): boolean {
+  const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT, {
+    // widgets (page turns with their header text, floats of an earlier pass) are no content
+    acceptNode: (n) =>
+      n instanceof HTMLElement && n.classList.contains('ProseMirror-widget')
+        ? NodeFilter.FILTER_REJECT
+        : NodeFilter.FILTER_ACCEPT,
+  })
+  for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+    if (n === img) return false
+    if (n.nodeType === Node.TEXT_NODE) {
+      if ((n.nodeValue ?? '').trim()) return true
+    } else if (
+      n instanceof HTMLImageElement &&
+      !n.classList.contains('ProseMirror-separator') &&
+      !n.matches(SIDE_IMG_SEL)
+    ) {
+      return true
+    } else if (
+      n instanceof HTMLBRElement &&
+      !LINE_BREAK_NOT.some((cls) => n.classList.contains(cls))
+    ) {
+      // the anchor stands on a later line of the paragraph
+      return true
+    }
+  }
+  return false
+}
+
+/**
+ * The picture of `el` that is drawn from the top of its paragraph
+ * (pictureRooms): the paragraph's one side-wrapped picture, placed by an
+ * offset from its paragraph (data-para-y) and anchored inside the text.
+ *
+ * A paragraph with a second side-wrapped picture is left as it is: the floats
+ * that would hold the two rooms at its top meet like any two floats (on one
+ * side the second is pushed off its place, across the column it is pushed
+ * down), and text would then run under a picture whose room stands elsewhere.
+ */
+export function pictureFromTop(el: HTMLElement, imgs: readonly HTMLElement[]): HTMLElement | null {
+  if (!(el.tagName === 'P' || /^H[1-6]$/.test(el.tagName))) return null
+  if (imgs.length !== 1) return null
+  const img = imgs[0]
+  if (img.dataset.paraY !== '1' || !WRAP_CLASS.test(img.className)) return null
+  return anchoredInside(el, img) ? img : null
+}
+
+/**
+ * A wrapped picture's vertical offset counts from the top of its paragraph,
+ * and every line of the paragraph is laid around it, wherever in the
+ * paragraph the anchor sits: anchored after two lines of text at offset 0,
+ * the picture starts at the first line and the lines from there give way; the
+ * same turned on end and at an angle. A float starts at the line of its
+ * anchor and narrows only the lines from there on.
+ *
+ * So a picture anchored inside the text of its paragraph (pictureFromTop) is
+ * drawn from the paragraph's top (styles.css [data-pic-top], at the offsets
+ * it carries for the overlay), and the paragraph opens with a float of the
+ * picture's own box: the same class and inline style, so it takes the room
+ * the picture would take as the first thing in the paragraph. It is no img,
+ * so it is no picture to anything that looks for the pictures of a page; the
+ * paginator reads it by its class where it asks how far a paragraph's float
+ * hangs below the paragraph (pagination-measure). Neither
+ * depends on the lines of the paragraph or on where a page turn falls in it,
+ * so there is nothing to settle. The mark sits on the paragraph, which a
+ * picture redrawn after a drag still stands in: it is measured at its new
+ * place at once. Returns how much higher the picture is drawn than it stands
+ * now.
+ *
+ * Left as they are: pictures placed on the page or centred on their line
+ * (no data-para-y), pictures that open their paragraph, and paragraphs with
+ * more than one side-wrapped picture.
+ */
+function pictureRooms(
+  el: HTMLElement,
+  imgs: readonly HTMLElement[],
+  rel: (r: DOMRect) => ObstacleRect,
+  rooms: RoomSpec[],
+): Map<HTMLElement, number> | undefined {
+  const img = pictureFromTop(el, imgs)
+  if (!img) return undefined
+  const cs = getComputedStyle(el)
+  // the float starts under the paragraph's own padding (a space before that is
+  // laid out as padding, the space inside a border); so does the picture
+  const pad = parseFloat(cs.paddingTop) || 0
+  rooms.push({
+    el,
+    wrap: WRAP_CLASS.exec(img.className)![0],
+    style: img.getAttribute('style') ?? '',
+    dist: img.dataset.wrapDist ?? '',
+    pad,
+  })
+  if (el.dataset.picTop === '1') return undefined
+  // still a float at its anchor line: where it goes once it is drawn from the top
+  const top = rel(el.getBoundingClientRect()).top + (parseFloat(cs.borderTopWidth) || 0) + pad
+  // the glyph shift of the paragraph, which the picture does not ride
+  const shift = cs.position === 'relative' ? parseFloat(cs.top) || 0 : 0
+  const raised = new Map<HTMLElement, number>()
+  const b = rel(img.getBoundingClientRect())
+  if (b.bottom > b.top) {
+    // a turned picture is drawn about the centre of its box
+    const over = Math.max(0, (b.bottom - b.top - img.offsetHeight) / 2)
+    const y = parseFloat(img.dataset.obsY ?? '') || 0
+    raised.set(img, b.top + over - (top + y - shift))
+  }
+  return raised
 }
 
 /** header obstacles of a page (hfBodyObstacles): column px, y from the page's body top */
 export type HeaderObstaclesOf = (pageIdx: number) => readonly ObstacleRect[]
+
+/** a header obstacle in the frame the paragraphs are measured in: canvas px, as drawn */
+export function seededHfObstacle(
+  o: ObstacleRect,
+  colLeftPm: number,
+  bodyTop: number,
+): ObstacleRect {
+  return {
+    left: o.left + colLeftPm,
+    right: o.right + colLeftPm,
+    top: o.top + bodyTop,
+    bottom: o.bottom + bodyTop,
+    perLine: true,
+  }
+}
 
 /** wrapped boxes positioned on each page (pageBoxObstacles): pm px, y from the page's body top */
 export type PageBoxObstacles = ReadonlyMap<number, readonly ObstacleRect[]>
@@ -339,6 +850,10 @@ export function syncWrapObstacles(
   /** header drawings reaching into each page's body: seeded at every page start */
   headerObstaclesOf?: HeaderObstaclesOf,
   pageBoxes?: PageBoxObstacles,
+  /** the page turns of an earlier pass stand in the DOM. Before the first
+   *  layout a paragraph that will open a page still stands right under the
+   *  one that ends the page before, whose lines its picture never meets */
+  paged = true,
 ): boolean {
   const pmRect = pm.getBoundingClientRect()
   const rel = (r: DOMRect): ObstacleRect => ({
@@ -360,15 +875,7 @@ export function syncWrapObstacles(
     for (const o of pageBoxes?.get(pageIdx) ?? [])
       rects.push({ ...o, top: o.top + bodyTop, bottom: o.bottom + bodyTop })
     if (!headerObstaclesOf) return
-    for (const o of headerObstaclesOf(pageIdx)) {
-      rects.push({
-        left: o.left + colLeftPm,
-        right: o.right + colLeftPm,
-        top: o.top + bodyTop,
-        bottom: o.bottom + bodyTop,
-        perLine: true,
-      })
-    }
+    for (const o of headerObstaclesOf(pageIdx)) rects.push(seededHfObstacle(o, colLeftPm, bodyTop))
   }
   const gapBottom = (el: Element | null): number | undefined => {
     if (!el) return undefined
@@ -376,6 +883,36 @@ export function syncWrapObstacles(
     // a row / cell / line lead: the turn widget sits inside the straddling block
     const inner = Array.from(el.querySelectorAll('.page-gap-inline')).filter(isPageTurn).pop()
     return inner ? rel(inner.getBoundingClientRect()).bottom : undefined
+  }
+  // paragraphs this pass leaves in plain flow: a picture of a later paragraph
+  // that is drawn above its own may move their last lines aside
+  const plain = new Set<Element>()
+  const observer = (view as unknown as { domObserver?: { stop(): void; start(): void } })
+    .domObserver
+  const quiet: Quiet = (write) => {
+    observer?.stop()
+    try {
+      return write()
+    } finally {
+      observer?.start()
+    }
+  }
+  // such a picture met before the first layout: the next pass has the page turns
+  let unpaged = false
+  const reachFrom = (el: HTMLElement, rooms: readonly PictureRoom[]) => {
+    if (rooms.length === 0) return
+    if (paged) reachAbove(el, rooms, rel, factor, plain, lineFloats, quiet)
+    else unpaged = true
+  }
+  const rooms: RoomSpec[] = []
+  const inFlow = (el: HTMLElement, imgs: readonly HTMLElement[]) => {
+    recordFloats(imgs, rel, floats)
+    if (imgs.length === 0) {
+      plain.add(el)
+      trimReach(el, factor)
+      return
+    }
+    reachFrom(el, roomsAbove(el, imgs, rel, pictureRooms(el, imgs, rel, rooms)))
   }
   seedHeader(0, pmCs ? parseFloat(pmCs.paddingTop) || 0 : 0)
   // a float-carry spacer (page-gap-carry) is flow space on the last portion's
@@ -418,18 +955,21 @@ export function syncWrapObstacles(
       collectWrapper(el, rel, rects, writes, factor, planOf, shadow)
       continue
     }
-    if (!isTextBlock(el)) continue
-    const imgs = sideImagesOf(el)
-    if (rects.length === 0 && el.dataset.obsMode !== '1' && !(imgs.length && floats.length)) {
-      recordFloats(imgs, rel, floats)
+    if (!isTextBlock(el)) {
+      const room = blockPictureRoom(el, rel)
+      if (room) reachFrom(el, [room])
       continue
     }
-    if (!placeParagraph(el, rel, rects, paras, lineFloats, factor, imgs, floats))
-      recordFloats(imgs, rel, floats)
+    const imgs = sideImagesOf(el)
+    if (rects.length === 0 && el.dataset.obsMode !== '1' && !(imgs.length && floats.length)) {
+      inFlow(el, imgs)
+      continue
+    }
+    if (!placeParagraph(el, rel, rects, paras, lineFloats, factor, imgs, floats)) inFlow(el, imgs)
   }
   if (pageReaderShadow.enabled && domTurns !== cutTurns)
     pageReaderShadow.report('obstacleTurns', domTurns, cutTurns)
-  let changed = false
+  let changed = unpaged
   for (const w of writes) {
     const sig = JSON.stringify([w.style, w.data])
     if (lastWritten.get(w.el) !== sig) {
@@ -478,19 +1018,67 @@ export function syncWrapObstacles(
           range.from + 1,
           () => {
             const span = document.createElement('span')
-            span.className = 'doc-hf-wrap-float'
+            span.className = f.reach ? `doc-hf-wrap-float ${REACH_CLASS}` : 'doc-hf-wrap-float'
             span.contentEditable = 'false'
             span.style.cssText = style
             return span
           },
-          { side: -1, key: `hf-float-${f.lead === undefined ? '' : `${i}-`}${style}` },
+          {
+            side: -1,
+            // a reach float is one per side: where it starts and its style name it.
+            // One that a pass cut back (trimReach) is fitted again in that pass and
+            // then starts elsewhere or has another height: never the node kept here
+            key: f.reach
+              ? `reach-float-${px(f.lead ?? 0)}-${style}`
+              : `hf-float-${f.lead === undefined ? '' : `${i}-`}${style}`,
+          },
         ),
       )
     }
   })
+  const roomsIn = new Map<HTMLElement, number>()
+  for (const room of rooms) {
+    const range = positions.of(room.el)
+    if (!range) continue
+    // which of its paragraph's rooms it is: typing before the picture keeps the float
+    const nth = roomsIn.get(room.el) ?? 0
+    roomsIn.set(room.el, nth + 1)
+    if (nth === 0) {
+      decos.push(
+        room.pad > 0
+          ? Decoration.node(
+              range.from,
+              range.to,
+              { 'data-pic-top': '1', style: `--pic-top-pad:${px(room.pad)}` },
+              { key: `pic-top-${px(room.pad)}` },
+            )
+          : Decoration.node(range.from, range.to, { 'data-pic-top': '1' }, { key: 'pic-top' }),
+      )
+    }
+    decos.push(
+      Decoration.widget(
+        range.from + 1,
+        () => {
+          // the picture's class and style on a plain element: its box is laid out
+          // like the picture's, and nothing that counts or picks the pictures of a
+          // page (an img) finds a second one here
+          const float = document.createElement('span')
+          float.className = `${room.wrap} ${ROOM_CLASS}`
+          float.setAttribute('aria-hidden', 'true')
+          float.contentEditable = 'false'
+          float.setAttribute('style', room.style)
+          if (room.dist) float.dataset.wrapDist = room.dist
+          return float
+        },
+        { side: -1, key: `pic-room-${nth}-${room.wrap}-${room.dist}-${room.style}` },
+      ),
+    )
+  }
   const prev = key.getState(view.state)
-  const prevKeys = (prev ? prev.find() : []).map(specKey).join('|')
-  const nextKeys = decos.map(specKey).join('|')
+  // the set hands its decorations back in document order, whatever order they were made in
+  const keysOf = (all: readonly Decoration[]) => all.map(specKey).sort().join('|')
+  const prevKeys = keysOf(prev ? prev.find() : [])
+  const nextKeys = keysOf(decos)
   if (prevKeys !== nextKeys) {
     const next = DecorationSet.create(view.state.doc, decos)
     view.dispatch(view.state.tr.setMeta(key, next).setMeta('addToHistory', false))

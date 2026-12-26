@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test'
 import { mkdtemp, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { blankBoard } from '../apps/whiteboard/src/shared/board'
+import { onePage } from '../apps/whiteboard/tests/one-page'
 import { launchShell, closeAndSaveVideo, waitForPageWithUrl } from './helpers'
 
 test('an object turns from the arrange panel and by its handle, and undo takes it back', async () => {
@@ -11,21 +11,23 @@ test('an object turns from the arrange panel and by its handle, and undo takes i
   const source = join(dir, 'rotate.whiteboard')
   await writeFile(
     source,
-    JSON.stringify({
-      ...blankBoard('rotate'),
-      shapes: [
-        {
-          id: 'a',
-          type: 'rectangle',
-          x: 100,
-          y: 100,
-          width: 240,
-          height: 120,
-          color: '#bfdbfe',
-          text: 'Turn',
-        },
-      ],
-    }),
+    JSON.stringify(
+      onePage(
+        [
+          {
+            id: 'a',
+            type: 'rectangle',
+            x: 100,
+            y: 100,
+            width: 240,
+            height: 120,
+            color: '#bfdbfe',
+            text: 'Turn',
+          },
+        ],
+        'rotate',
+      ),
+    ),
   )
   const launched = await launchShell({
     onboardingSeen: true,
@@ -43,7 +45,7 @@ test('an object turns from the arrange panel and by its handle, and undo takes i
     await board.locator('.selection-tools button[aria-label="Arrange"]').click()
     await board.getByRole('button', { name: 'Rotate right 90°' }).click()
     await expect(shape).toHaveAttribute('transform', /rotate\(90 120 60\)/)
-    const angle = board.locator('.angle-field')
+    const angle = board.locator('.popup-arrange').getByRole('spinbutton', { name: 'Angle' })
     await expect(angle).toHaveValue('90')
     await angle.fill('30')
     await expect(shape).toHaveAttribute('transform', /rotate\(30 120 60\)/)

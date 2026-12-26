@@ -1,5 +1,5 @@
 /** Action Settings links to a file outside the deck: where the link leads and whether it may be opened. */
-import { extname, isAbsolute, resolve, dirname } from 'node:path'
+import { isAbsolute, resolve, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 /**
@@ -32,14 +32,4 @@ export function actionFilePath(target: string, deckPath: string | null): string 
   return deckPath ? resolve(dirname(deckPath), path) : null
 }
 
-// what the system would run rather than show
-const PROGRAMS = new Set(
-  (
-    'app command tool sh bash zsh csh ksh fish terminal workflow action scpt scptd applescript osax ' +
-    'pkg mpkg dmg jar py pyc rb pl php exe com bat cmd msi msp scr pif ps1 psm1 vb vbs vbe js jse ' +
-    'wsf wsh hta cpl reg inf lnk url webloc inetloc fileloc desktop appimage run bin deb rpm'
-  ).split(' '),
-)
-
-export const opensAsProgram = (path: string): boolean =>
-  PROGRAMS.has(extname(path).slice(1).toLowerCase())
+export { opensAsProgram } from '@genoffice/electron-utils/program-files'

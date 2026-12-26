@@ -3,6 +3,7 @@ import {
   expect,
   _electron as electron,
   type ElectronApplication,
+  type Locator,
   type Page,
 } from '@playwright/test'
 import { mkdtemp, readFile, writeFile, rm } from 'node:fs/promises'
@@ -296,6 +297,11 @@ test("a slide guide's menu and colour in Normal view; the colour is written as P
   }
 })
 
+async function pickLayout(dialog: Locator, value: string): Promise<void> {
+  await dialog.getByRole('button', { name: 'Layout', exact: true }).click()
+  await dialog.locator(`[role="option"][data-value="${value}"]`).click()
+}
+
 for (const width of [720, 1100, 1600]) {
   test(`the Print dialog has PowerPoint's layouts and options, and each reaches the preview (${width} px)`, async () => {
     test.setTimeout(240_000)
@@ -308,14 +314,15 @@ for (const width of [720, 1100, 1600]) {
       await expect(dialog).toBeVisible({ timeout: 20_000 })
       const frame = dialog.frameLocator('iframe')
       await expect(frame.locator('.page').first()).toBeVisible({ timeout: 60_000 })
-      const layoutRadio = (value: string) =>
-        dialog.locator(`input[name="print-layout"][value="${value}"]`)
+      const layout = dialog.getByRole('button', { name: 'Layout', exact: true })
+      const layoutItems = dialog.getByRole('listbox').getByRole('option')
       const orientation = (value: string) =>
         dialog.locator(`input[name="print-orientation"][value="${value}"]`)
       const frameBox = dialog.locator('input[name="print-frame"]')
       const numbers = dialog.locator('input[name="print-numbers"]')
 
-      await expect(dialog.locator('.print-options fieldset').nth(1).locator('label')).toHaveText([
+      await layout.click()
+      await expect(layoutItems).toHaveText([
         'Slides',
         'Handouts (2 slides per page)',
         'Handouts (3 slides per page)',
@@ -325,7 +332,11 @@ for (const width of [720, 1100, 1600]) {
         'Notes',
         'Outline',
       ])
-      await expect(dialog.locator('fieldset').first().locator('label.print-radio')).toHaveText([
+      // Escape closes the open list alone
+      await page.keyboard.press('Escape')
+      await expect(layoutItems).toHaveCount(0)
+      await expect(dialog).toBeVisible()
+      await expect(dialog.locator('.print-range label.print-radio')).toHaveText([
         'Print all slides',
         'Print slides range',
         'Print selected slides',
@@ -333,7 +344,7 @@ for (const width of [720, 1100, 1600]) {
       ])
 
       // Slides: across the page, Frame slides offered and off, slide numbers greyed
-      await expect(layoutRadio('full')).toBeChecked()
+      await expect(layout).toHaveAttribute('data-value', 'full')
       await expect(orientation('landscape')).toBeChecked()
       await expect(frameBox).toBeEnabled()
       await expect(frameBox).not.toBeChecked()
@@ -354,7 +365,7 @@ for (const width of [720, 1100, 1600]) {
         .toBe(true)
 
       // Handouts: upright, framed and numbered until unticked
-      await layoutRadio('handout3').check()
+      await pickLayout(dialog, 'handout3')
       await expect(frame.locator('.page.handout.h3').first()).toBeVisible({ timeout: 15_000 })
       await expect(frameBox).toBeChecked()
       await expect(numbers).toBeChecked()
@@ -369,11 +380,11 @@ for (const width of [720, 1100, 1600]) {
       await expect(frame.locator('.cell img').first()).toHaveCSS('border-top-style', 'none')
 
       // Notes and Outline: upright, both boxes greyed
-      await layoutRadio('notes').check()
+      await pickLayout(dialog, 'notes')
       await expect(frame.locator('.page.notes').first()).toBeVisible({ timeout: 15_000 })
       await expect(frameBox).toBeDisabled()
       await expect(numbers).toBeDisabled()
-      await layoutRadio('outline').check()
+      await pickLayout(dialog, 'outline')
       await expect(frame.locator('.page.outline').first()).toBeVisible({ timeout: 15_000 })
       await expect(frameBox).toBeDisabled()
       await expect(numbers).toBeDisabled()
@@ -389,7 +400,17 @@ for (const width of [720, 1100, 1600]) {
       await expect(dialog.locator('input[name="print-range"][value="range"]')).toBeChecked()
       await expect(frame.locator('.ol-num')).toHaveText(['2', '3'])
       await dialog.locator('input[name="print-to"]').fill('1')
-      await expect(dialog.locator('.print-range-fromto')).toHaveClass(/invalid/)
+      for (const end of ['print-from', 'print-to'])
+        await expect(dialog.locator(`input[name="${end}"]`)).toHaveAttribute('aria-invalid', 'true')
+      await dialog.locator('input[name="print-from"]').fill('99')
+      await expect(dialog.locator('input[name="print-from"]')).toHaveAttribute(
+        'aria-invalid',
+        'true',
+      )
+      await expect(dialog.locator('input[name="print-to"]')).toHaveAttribute(
+        'aria-invalid',
+        'false',
+      )
       await dialog.locator('input[name="print-range"][value="selected"]').check()
       await expect(frame.locator('.ol-num')).toHaveText(['1'])
       await expect(dialog.locator('input[name="print-range"][value="show"]')).toBeDisabled()
@@ -402,7 +423,7 @@ for (const width of [720, 1100, 1600]) {
       await page.keyboard.press('Escape')
       await expect(hf).toHaveCount(0)
       await expect(dialog).toBeVisible()
-      await expect(layoutRadio('outline')).toBeChecked()
+      await expect(layout).toHaveAttribute('data-value', 'outline')
       await expect(frame.locator('.ol-num')).toHaveText(['1'], { timeout: 60_000 })
 
       // nothing of the dialog is cut off at this width
@@ -465,7 +486,7 @@ test('Header/Footer… from Print: after OK and after Cancel the preview shows p
     let slides = 0
     for (const layout of Object.keys(pageOf)) {
       await expect.poll(() => menuClick(app, ['File', 'Print…']), { timeout: 20_000 }).toBe(true)
-      await dialog.locator(`input[name="print-layout"][value="${layout}"]`).check()
+      await pickLayout(dialog, layout)
       await shown(layout)
 
       // Cancel: nothing changed, the same pages are back
@@ -487,7 +508,10 @@ test('Header/Footer… from Print: after OK and after Cancel the preview shows p
       await hf.locator('.modal-actions button', { hasText: /^Apply to All$/ }).click()
       await expect(hf).toHaveCount(0)
       await shown(layout)
-      await expect(dialog.locator(`input[name="print-layout"][value="${layout}"]`)).toBeChecked()
+      await expect(dialog.getByRole('button', { name: 'Layout', exact: true })).toHaveAttribute(
+        'data-value',
+        layout,
+      )
 
       slides ||= await page.evaluate(async () => (await window.slidesApi.getRenderSlides())!.length)
       await dialog.locator('.modal-actions button.primary').click()
@@ -530,7 +554,7 @@ test('an edit made from Print reaches the preview and the printout: the handout 
     const hf = page.locator('.modal', { hasText: 'Header and Footer' }).first()
     const openPrint = async (layout: string) => {
       await expect.poll(() => menuClick(app, ['File', 'Print…']), { timeout: 20_000 }).toBe(true)
-      await dialog.locator(`input[name="print-layout"][value="${layout}"]`).check()
+      await pickLayout(dialog, layout)
       await expect(frame.locator('.page').first()).toBeVisible({ timeout: 60_000 })
     }
     const print = async (): Promise<string> => {
@@ -589,9 +613,9 @@ test('an edit made from Print reaches the preview and the printout: the handout 
     await openPrint('full')
     await dialog.locator('button[name="print-header-footer"]').click()
     await expect(hf).toBeVisible()
-    const footerBox = hf.locator('label', { hasText: /^Footer$/ }).locator('input')
+    const footerBox = hf.getByRole('checkbox', { name: 'Footer' })
     if (!(await footerBox.isChecked())) await footerBox.click()
-    await hf.locator('.dlg-indent input[type="text"]').fill('Confidential')
+    await hf.getByRole('textbox', { name: 'Footer' }).fill('Confidential')
     await hf.locator('.modal-actions button', { hasText: /^Apply to All$/ }).click()
     await expect(hf).toHaveCount(0)
     await expect(frame.locator('.page.full img').first()).toBeVisible({ timeout: 60_000 })

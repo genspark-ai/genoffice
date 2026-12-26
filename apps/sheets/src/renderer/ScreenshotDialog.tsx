@@ -1,7 +1,10 @@
 import { useEffect, useState } from 'react'
 
+import { dialogTitle, fieldLabel } from '@genoffice/ui'
+
 import type { ScreenSourcesResult } from '../shared/desktop-api'
 import { useI18n } from './i18n/locale'
+import { useErrorSlot } from './error-slot'
 import { useModalDialog } from './modal-dialog'
 
 /// Excel's Insert → Screenshot: a picker over the OS's capturable surfaces.
@@ -30,7 +33,6 @@ export function ScreenshotDialog({
   useEffect(() => {
     let stale = false
     setState({ phase: 'loading' })
-    setFailed(false)
     window.desktopApi
       .captureScreenSources()
       .then((result) => {
@@ -75,8 +77,8 @@ export function ScreenshotDialog({
     sources: ScreenSourcesResult['sources'],
   ): React.JSX.Element | null =>
     sources.length === 0 ? null : (
-      <>
-        <p className="dialog-note">{label}</p>
+      <section className="dlg-group">
+        <h3>{fieldLabel(label)}</h3>
         <div className="screenshot-grid">
           {sources.map((source) => (
             <button
@@ -92,49 +94,56 @@ export function ScreenshotDialog({
             </button>
           ))}
         </div>
-      </>
+      </section>
     )
 
+  const failedText = t('dlgScreenshotFailed')
+  const { slot } = useErrorSlot(failed ? { field: null, text: failedText } : null)
   const modal = useModalDialog(onClose)
   return (
-    <div className="dialog-backdrop" onClick={onClose}>
+    <div className="modal-backdrop dialog-backdrop">
       <div
-        className="format-cells-dialog screenshot-dialog"
+        className="modal dlg screenshot-dialog"
         role="dialog"
         {...modal}
         aria-label={t('dlgScreenshotTitle')}
-        onClick={(event) => event.stopPropagation()}
       >
-        <header>{t('dlgScreenshotTitle')}</header>
-        <section className="dialog-body">
-          {state.phase === 'loading' && <p className="dialog-note">{t('dlgScreenshotLoading')}</p>}
-          {state.phase === 'denied' && <p className="dialog-note">{t('dlgScreenshotDenied')}</p>}
-          {state.phase === 'ready' && (
-            <>
-              {section(
-                t('dlgScreenshotScreens'),
-                state.sources.filter((source) => source.kind === 'screen'),
-              )}
-              {section(
-                t('dlgScreenshotWindows'),
-                state.sources.filter((source) => source.kind === 'window'),
-              )}
-              {state.sources.length === 0 && !failed && (
-                <p className="dialog-note">{t('dlgScreenshotEmpty')}</p>
-              )}
-            </>
-          )}
-          {failed && <p className="dialog-note">{t('dlgScreenshotFailed')}</p>}
-        </section>
-        <div className="dialog-actions">
+        <h2>{dialogTitle(t('dlgScreenshotTitle'))}</h2>
+        <div className="dlg-body">
+          <div className="dlg-panel">
+            {state.phase === 'loading' && <p className="dlg-note">{t('dlgScreenshotLoading')}</p>}
+            {state.phase === 'denied' && <p className="dlg-note">{t('dlgScreenshotDenied')}</p>}
+            {state.phase === 'ready' && (
+              <>
+                {section(
+                  t('dlgScreenshotScreens'),
+                  state.sources.filter((source) => source.kind === 'screen'),
+                )}
+                {section(
+                  t('dlgScreenshotWindows'),
+                  state.sources.filter((source) => source.kind === 'window'),
+                )}
+                {state.sources.length === 0 && !failed && (
+                  <p className="dlg-note">{t('dlgScreenshotEmpty')}</p>
+                )}
+              </>
+            )}
+            {slot('end')}
+          </div>
+        </div>
+        <div className="modal-actions">
           <button
-            className="secondary"
+            type="button"
             disabled={state.phase === 'loading' || capturingId !== null}
-            onClick={() => setRefreshTick((tick) => tick + 1)}
+            onClick={() => {
+              setFailed(false)
+              setRefreshTick((tick) => tick + 1)
+            }}
           >
             {t('dlgScreenshotRefresh')}
           </button>
-          <button className="secondary" onClick={onClose}>
+          <span className="dlg-actions-gap" />
+          <button type="button" onClick={onClose}>
             {t('dlgClose')}
           </button>
         </div>

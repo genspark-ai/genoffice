@@ -3,6 +3,14 @@ import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { SourceEditor, type SourceEditorHandle } from '../src/renderer/source/SourceEditor'
 import { RedactDialog } from '../src/renderer/components/RedactDialog'
+import { REDACT_LABELS } from '@genoffice/ui'
+import { createHtmlSkillCore, type HtmlDocAccess } from '../src/renderer/ai/tools'
+import { createDocumentSkill } from '../src/renderer/ai/html-skill'
+import { labelsInSource } from '../src/renderer/ai/redact'
+import { compileOps } from '../src/renderer/document/ops'
+import { buildParseMap } from '../src/renderer/document/parse-map'
+import { applyPatches } from '../src/renderer/document/patch'
+import { redactMarkPlan } from '../src/renderer/document/redact-edit'
 import { t } from '../src/renderer/i18n/locale'
 
 /**
@@ -13,7 +21,7 @@ import { t } from '../src/renderer/i18n/locale'
  * cannot be faked by "the component rendered" — the menu must hand over the exact
  * range and the exact text that were selected, and the dialog must hand back the
  * label the reader typed. A menu wired to a stale selection, or a dialog that
- * confirms the seed instead of the edit, passes a render check and fails here.
+ * confirms the default instead of the edit, passes a render check and fails here.
  */
 
 beforeEach(() => vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true))
@@ -134,10 +142,12 @@ function ref0SelectionIsEmpty(container: HTMLElement): boolean {
 }
 
 describe('the redact dialog', () => {
-  function open(seed = SECRET) {
+  function open(usedLabels: string[] = []) {
     const onSubmit = vi.fn()
     const onCancel = vi.fn()
-    const container = mount(createElement(RedactDialog, { seed, onSubmit, onCancel }))
+    const container = mount(
+      createElement(RedactDialog, { selection: SECRET, usedLabels, onSubmit, onCancel }),
+    )
     const input = container.querySelector('input') as HTMLInputElement
     return {
       container,
@@ -145,18 +155,20 @@ describe('the redact dialog', () => {
       onSubmit,
       onCancel,
       preview: () => container.querySelector('.redact-dialog-preview')?.textContent,
-      confirm: () => container.querySelector('.redact-dialog-btn.primary') as HTMLButtonElement,
-      cancel: () => container.querySelector('.redact-dialog-btn') as HTMLButtonElement,
+      confirm: () => container.querySelector('.modal-actions .btn-primary') as HTMLButtonElement,
+      cancel: () => container.querySelector('.modal-actions button') as HTMLButtonElement,
     }
   }
 
-  it('seeds from the selection and shows the marker that label produces', () => {
-    const d = open()
-    expect(d.input.value).toBe(SECRET)
-    expect(d.preview()).toBe(`{{${SECRET}}}`)
+  it('shows the selection, and offers a name that has none of it', () => {
+    const d = open(['client phone'])
+    const name = `${REDACT_LABELS.zh.defaultName} 1`
+    expect(d.input.value).toBe(name)
+    expect(d.container.querySelector('.redact-dialog-selection')?.textContent).toBe(SECRET)
+    expect(d.preview()).toBe(`{{${name}}}`)
   })
 
-  it('previews the edit, not the seed, and confirms the sanitized label on Enter', () => {
+  it('previews the edit, not the default, and confirms the sanitized label on Enter', () => {
     const d = open()
     // a label the sanitizer has to work on, so confirming the raw field value
     // instead of the sanitized one cannot pass unnoticed
@@ -178,6 +190,12 @@ describe('the redact dialog', () => {
     expect(d.onSubmit).not.toHaveBeenCalled()
   })
 
+  it('stays open on a press outside it', () => {
+    const d = open()
+    act(() => (d.container.querySelector('.modal-backdrop') as HTMLElement).click())
+    expect(d.onCancel).not.toHaveBeenCalled()
+  })
+
   it('refuses a label that sanitizes to nothing, and accepts one that does', () => {
     const d = open()
     // the assertion has to tell the two states apart, so both are checked
@@ -190,7 +208,8 @@ describe('the redact dialog', () => {
   })
 
   it('keeps a bare button click equivalent to Enter', () => {
-    const d = open('client phone')
+    const d = open()
+    type(d.input, 'client phone')
     act(() => d.confirm().click())
     expect(d.onSubmit).toHaveBeenCalledWith('client phone')
   })
@@ -200,5 +219,59 @@ describe('the redact dialog', () => {
     act(() => d.cancel().click())
     expect(d.onCancel).toHaveBeenCalledTimes(1)
     expect(d.onSubmit).not.toHaveBeenCalled()
+  })
+})
+
+describe('hiding under the default name', () => {
+  const NAME = REDACT_LABELS.zh.defaultName
+  const mapOf = (html: string) => buildParseMap(html, 1, null)
+
+  /** open the dialog over the words, press Hide as it stands, return the new source */
+  function hideAsOffered(html: string, words: string): string {
+    const from = html.indexOf(words)
+    let out = ''
+    const container = mount(
+      createElement(RedactDialog, {
+        selection: words,
+        usedLabels: labelsInSource(html, mapOf(html)),
+        onSubmit: (label) => {
+          const plan = redactMarkPlan(html, mapOf(html), from, from + words.length, label)!
+          const { patches } = compileOps(html, mapOf(html), plan.ops)
+          out = applyPatches(html, [...patches, ...plan.patches])
+        },
+        onCancel: () => {},
+      }),
+    )
+    act(() => container.querySelector<HTMLButtonElement>('.btn-primary')!.click())
+    return out
+  }
+
+  function sentToModel(html: string): string {
+    const access = {
+      getText: () => html,
+      getVersion: () => 1,
+      getMap: () => mapOf(html),
+      getLastManualVersion: () => 0,
+      getFilePath: () => '/tmp/page.html',
+      getSelectedSid: () => null,
+    } as unknown as HtmlDocAccess
+    return createHtmlSkillCore(access).buildContext() + createDocumentSkill(access).systemPrompt
+  }
+
+  it('sends the model the names only, a new one for each place, in text and in script', () => {
+    // the source is the file, so this is also what a save and a reopen give
+    const once = hideAsOffered(`${HTML}<script>const k = "sk-1234"</script>`, SECRET)
+    const twice = hideAsOffered(once, 'sk-1234')
+    expect(labelsInSource(twice, mapOf(twice))).toEqual([`${NAME} 1`, `${NAME} 2`])
+    const sent = sentToModel(twice)
+    expect(sent).not.toContain(SECRET)
+    expect(sent).not.toContain('sk-1234')
+    expect(sent).toContain(`{{${NAME} 1}}`)
+    expect(sent).toContain(`{{${NAME} 2}}`)
+  })
+
+  it('counts a mark that lies inside another one', () => {
+    const html = `<div data-gx-redact="a"><p data-gx-redact="${NAME} 3">x</p></div><p>Call me</p>`
+    expect(hideAsOffered(html, 'Call')).toContain(`"${NAME} 4"`)
   })
 })

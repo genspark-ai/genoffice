@@ -94,6 +94,7 @@ import {
   firstFontFamily,
   insertAtEditSelection,
   editSelectionText,
+  extractParagraphs,
   lookupWordAtSelection,
   liveAlign,
   markSelectionColorScheme,
@@ -109,6 +110,7 @@ import { syncPrivateFonts } from './doc-fonts'
 import { toPickerHex } from './color-input'
 import { InkOverlay } from './InkOverlay'
 import { ActionSettingsDialog } from './components/ActionSettingsDialog'
+import { KeepTimingsDialog } from './components/KeepTimingsDialog'
 import { InsertObjectDialog } from './components/InsertObjectDialog'
 import { RecordAudioDialog } from './components/RecordAudioDialog'
 import { ScreenshotDialog } from './components/ScreenshotDialog'
@@ -137,6 +139,8 @@ import { PresenterView } from './components/PresenterView'
 import { CustomShowDialog } from './components/CustomShowDialog'
 import { PrintDialog } from './components/PrintDialog'
 import { ExportVideoDialog } from './components/ExportVideoDialog'
+import { isModalOpen, openFindPanel } from './modal-open'
+import { createIdRenewal } from './renewed-ids'
 import { FindReplaceDialog } from './components/FindReplaceDialog'
 import { formatClock, fromStoredShows, type CustomShow, type ShowSeqState } from './slideshow-utils'
 import { ContextMenu } from './components/ContextMenu'
@@ -244,7 +248,6 @@ import {
   type ThemePaletteCell,
 } from '@genoffice/ui'
 import type { ChartPresetDef, IconDef, SmartArtDef } from './insert-presets'
-import { GensparkMark, IconAiBeautify, IconAiFactCheck, IconAiImage } from './components/icons'
 import { ToastHost } from './components/toast'
 import { showToast } from './components/toast-bus'
 import { t, useI18n } from './i18n/locale'
@@ -264,6 +267,7 @@ import type {
   CutoutTargetState,
   EditingCellState,
   EditCaret,
+  EditSelection,
   EditingState,
   HfDialogState,
   ActionDialogState,
@@ -281,7 +285,15 @@ import { FIT_WIDTH } from './app-constants'
 import { StageRuler } from './components/StageRuler'
 import { formatRulerValue, type RulerUnit } from './ruler-ticks'
 import { useMeasurementUnit } from './measurement-unit'
-import { afterActiveEdit, editCommitted, flushActiveEdit, trackInlineCommit } from './active-edit'
+import {
+  afterActiveEdit,
+  editCommitted,
+  flushActiveEdit,
+  forgetWayBack,
+  historyInEdit,
+  holdHistoryStep,
+  trackInlineCommit,
+} from './active-edit'
 import * as fileActions from './file-actions'
 import * as clipboardActions from './clipboard-actions'
 import * as insertActions from './insert-actions'
@@ -1010,7 +1022,7 @@ export function App() {
         window.innerWidth - (showThumbs ? thumbsW : 0) - (showAi ? 360 : 34)
       const viewportH = box?.h || stageViewportSize.h || window.innerHeight - 150
       const availW = viewportW - 56
-      // -72: vertical padding is 48 (AI-bar headroom) + 32, minus the same 8px slack as width
+      // -72: vertical padding is 48 (rotate-handle headroom) + 32, minus the same 8px slack as width
       const availH = viewportH - 72
       return Math.min(availW / s.widthPx, availH / s.heightPx)
     },
@@ -1192,6 +1204,7 @@ export function App() {
       // Queue anchors belong to the deck that was open; another file invalidates them all
       setEditQueue([])
       setAskState(null)
+      askDraftRef.current = ''
       // nothing of the previous deck's show setup survives; a show started before this arrives waits for it
       setShowSetup(null)
       setHandoutPerPage(null)
@@ -1420,26 +1433,49 @@ export function App() {
     [],
   )
 
-  const undo = useCallback(async () => {
-    // Preserve native undo while typing. The cleared AI composer explicitly yields to deck undo.
-    const target = document.activeElement as HTMLElement | null
-    if (editing || (isTextUndoTarget(target) && !shouldRouteHistoryToDeck(target))) {
-      document.execCommand('undo')
-      return
-    }
-    const { current, slide } = ctxRef.current
-    applyHistoryResult(await window.slidesApi.undo(), current, slide?.partPath)
-  }, [editing, applyHistoryResult])
-
-  const redo = useCallback(async () => {
-    const target = document.activeElement as HTMLElement | null
-    if (editing || (isTextUndoTarget(target) && !shouldRouteHistoryToDeck(target))) {
-      document.execCommand('redo')
-      return
-    }
-    const { current, slide } = ctxRef.current
-    applyHistoryResult(await window.slidesApi.redo(), current, slide?.partPath)
-  }, [editing, applyHistoryResult])
+  const stepHistory = useCallback(
+    async (kind: 'undo' | 'redo') => {
+      if (holdHistoryStep(() => ctxRef.current[kind]())) return
+      const deckStep = async () => {
+        const { current, slide } = ctxRef.current
+        const r = await window.slidesApi[kind]()
+        applyHistoryResult(r, current, slide?.partPath)
+        return r && r[currentAfterHistory(r, current, slide?.partPath)]
+      }
+      // Preserve native undo while typing. The cleared AI composer explicitly yields to deck undo.
+      const target = document.activeElement as HTMLElement | null
+      if (editing) {
+        const { sourceId, groupId } = editing
+        historyInEdit(
+          () => ctxRef.current,
+          kind,
+          async (undone) => {
+            // typed after the last step and taken back: kept as redo steps of the deck
+            const slideIndex = ctxRef.current.current
+            const kept = { slideIndex, sourceId, ...(groupId ? { groupId } : {}) }
+            if (undone.length) {
+              await window.slidesApi.keepUndoneText({ ...kept, states: undone }).catch(() => false)
+            }
+            const shown = await deckStep()
+            // no step left: the text and its object are as they were
+            if (shown === null) return true
+            const stays = !!shown && !!findOnSlide(shown.nodes, sourceId)
+            if (stays) setSelectedIds([sourceId])
+            return stays
+          },
+          (root) => extractParagraphs(root, parseFloat(root.dataset.norm ?? '') || 1),
+        )
+      } else if (isTextUndoTarget(target) && !shouldRouteHistoryToDeck(target)) {
+        document.execCommand(kind)
+      } else {
+        forgetWayBack()
+        await deckStep()
+      }
+    },
+    [editing, applyHistoryResult],
+  )
+  const undo = useCallback(() => stepHistory('undo'), [stepHistory])
+  const redo = useCallback(() => stepHistory('redo'), [stepHistory])
 
   // Global shortcuts (keyboard-actions.ts): the handler reads the latest state via ctxRef, so attach once
   useEffect(() => {
@@ -1698,10 +1734,12 @@ export function App() {
   // document content, so nothing here is persisted with the file.
 
   /** Open annotation popover; ids are the canvas selection it was opened on */
-  const [askState, setAskState] = useState<{ ids: string[]; itemKey?: string } | null>(null)
+  const [askState, setAskState] = useState<{ ids: string[] } | null>(null)
   askOpenRef.current = askState !== null
   /** When the popover last dismissed itself — see the guard in openAskPopover */
   const askClosedAtRef = useRef(0)
+  /** A request left unsent in the popover, back in the field the next time; this deck only */
+  const askDraftRef = useRef('')
 
   // A deliberate page change (thumbnail, outline, queue row) leaves the popover
   // anchored to elements that are no longer rendered, which would unmount it
@@ -1803,9 +1841,6 @@ export function App() {
       setAskState(null)
       if (!state) return
       setEditQueue((prev) => {
-        if (state.itemKey) {
-          return prev.map((it) => (it.key === state.itemKey ? { ...it, instruction } : it))
-        }
         if (prev.length >= EDIT_QUEUE_MAX || askTargets.length === 0) return prev
         const item: EditQueueItem = {
           key: globalThis.crypto.randomUUID(),
@@ -1939,8 +1974,8 @@ export function App() {
     [],
   )
   const onStroke = useCallback(
-    (sourceId: string, stroke: EditStrokeOp['stroke']) =>
-      styleActions.onStroke(ctxRef.current, sourceId, stroke),
+    (sourceId: string, stroke: EditStrokeOp['stroke'], sameStep?: boolean) =>
+      styleActions.onStroke(ctxRef.current, sourceId, stroke, sameStep),
     [],
   )
 
@@ -2758,11 +2793,12 @@ export function App() {
     await arrangeActions.setObjectsLocked(ctxRef.current, sourceIds, locked)
   }
   // a group member's lock list is in its group's bytes: the pane keeps its tick for the session
+  const [idRenewal] = useState(createIdRenewal)
   const setAspectLocked = async (sourceId: string, locked: boolean): Promise<void> => {
     if (!slide?.nodes.some((n) => n.sourceId === sourceId)) return
     await flushActiveEdit(ctxRef.current)
     await editCommitted(ctxRef.current)
-    await arrangeActions.setObjectsLocked(ctxRef.current, [sourceId], locked, true)
+    await idRenewal.track(arrangeActions.setObjectsLocked(ctxRef.current, [sourceId], locked, true))
   }
   const editGroupMember = async (
     groupId: string,
@@ -2995,6 +3031,7 @@ export function App() {
   useEffect(() => {
     if (viewMode !== 'reading') return
     const onKey = (e: KeyboardEvent) => {
+      if (isModalOpen()) return
       if (e.key === 'Escape') {
         e.preventDefault()
         setViewMode('normal')
@@ -3258,10 +3295,10 @@ export function App() {
   }, [editing, slide])
 
   const startEdit = useCallback(
-    (sourceId: string, caret?: EditCaret) => {
+    (sourceId: string, caret?: EditCaret, selection?: EditSelection) => {
       if (brushMode || animPainter) return // the click already applied the brush or the painter
       const groupId = groupIdOf(sourceId)
-      setEditing({ sourceId, caret, ...(groupId ? { groupId } : {}) })
+      setEditing({ sourceId, caret, selection, ...(groupId ? { groupId } : {}) })
     },
     [groupIdOf, brushMode, animPainter],
   )
@@ -3745,8 +3782,8 @@ export function App() {
     if (ctxRef.current.editing || ctxRef.current.editingCell) setSelRtl(liveRtl() ?? null)
   }, [])
   const onFill = useCallback(
-    (sourceId: string, fill: string | GradientFillSpec | SchemeFillSpec) =>
-      styleActions.onFill(ctxRef.current, sourceId, fill),
+    (sourceId: string, fill: string | GradientFillSpec | SchemeFillSpec, sameStep?: boolean) =>
+      styleActions.onFill(ctxRef.current, sourceId, fill, sameStep),
     [],
   )
 
@@ -4843,7 +4880,7 @@ export function App() {
         onStrike={onStrike}
         onTextToggle={onTextToggle}
         onElementTextColor={onElementTextColor}
-        onFindReplace={() => setFindOpen(true)}
+        onFindReplace={() => openFindPanel(setFindOpen)}
         animSequence={animationActions.shownAnimSequence({ animations, timingIdx, animSequence })}
         onAnimSequence={(mode) => animationActions.setAnimSequence(ctxRef.current, mode)}
         animHasText={
@@ -5050,6 +5087,8 @@ export function App() {
           // edits rewrite the same slide XML in the main process); a selected group passes
           // it on to its shape members, through the groups inside it (PowerPoint semantics)
           return (async () => {
+            // the whole pick is one step to undo
+            let begun = false
             const applyTo = async (shape: ShapeRenderNode, groupId?: string) => {
               const st = shape.stroke
               const stroke = { color: s.stroke, widthPt: st?.widthPt ?? 1, dash: s.dash ?? 'solid' }
@@ -5059,18 +5098,22 @@ export function App() {
                   sourceId: shape.sourceId,
                   fill: s.fill,
                   groupId,
+                  sameStep: begun,
                 })
                 if (r1) applySlide(current, r1)
+                begun ||= !!r1
                 const r2 = await window.slidesApi.editStroke({
                   slideIndex: current,
                   sourceId: shape.sourceId,
                   stroke,
                   groupId,
+                  sameStep: begun,
                 })
                 if (r2) applySlide(current, r2)
+                begun ||= !!r2
               } else {
-                await onFill(shape.sourceId, s.fill)
-                await onStroke(shape.sourceId, stroke)
+                begun = (await onFill(shape.sourceId, s.fill, begun)) || begun
+                begun = (await onStroke(shape.sourceId, stroke, begun)) || begun
               }
             }
             for (const id of selectedIds) {
@@ -5078,8 +5121,9 @@ export function App() {
               if (isShapeNode(n)) {
                 await applyTo(n as ShapeRenderNode)
               } else if (isDiagramNode(n)) {
-                await onFill(id, s.fill)
-                await onStroke(id, { color: s.stroke, widthPt: 1, dash: s.dash ?? 'solid' })
+                const stroke = { color: s.stroke, widthPt: 1, dash: s.dash ?? 'solid' }
+                begun = (await onFill(id, s.fill, begun)) || begun
+                begun = (await onStroke(id, stroke, begun)) || begun
               } else if (n?.type === 'group') {
                 for (const c of leafMembers(n)) {
                   if (isShapeNode(c)) await applyTo(c as ShapeRenderNode, groupIdOf(id) ?? id)
@@ -5664,57 +5708,6 @@ export function App() {
                             : undefined
                         }
                       >
-                        <div className="stage-ai-bar">
-                          <div className="stage-ai-group">
-                            <button
-                              className={`stage-ai-btn${showAi ? ' active' : ''}`}
-                              data-tip={t('aiOpenAssistant')}
-                              onClick={toggleAi}
-                            >
-                              <GensparkMark size={14} />
-                              <span>Genspark</span>
-                            </button>
-                            {/* Same one-click presets as the Home tab; hidden instead of
-                        disabled while the deck has no real content */}
-                            {!deckEmpty && (
-                              <>
-                                <span className="stage-ai-divider" aria-hidden="true" />
-                                <button
-                                  className="stage-ai-btn"
-                                  data-tip={t('aiBeautifyBtn')}
-                                  onClick={() =>
-                                    pushAiPreset(
-                                      t('aiBeautifyPrompt'),
-                                      true,
-                                      undefined,
-                                      undefined,
-                                      true,
-                                    )
-                                  }
-                                >
-                                  <IconAiBeautify size={14} />
-                                  <span>{t('aiBeautifyBtn')}</span>
-                                </button>
-                                <button
-                                  className="stage-ai-btn"
-                                  data-tip={t('aiFactCheckBtn')}
-                                  onClick={() => pushAiPreset(t('aiFactCheckPrompt'))}
-                                >
-                                  <IconAiFactCheck size={14} />
-                                  <span>{t('aiFactCheckBtn')}</span>
-                                </button>
-                                <button
-                                  className="stage-ai-btn"
-                                  data-tip={t('aiImageBtn')}
-                                  onClick={() => pushAiPreset(t('aiImagePrompt'))}
-                                >
-                                  <IconAiImage size={14} />
-                                  <span>{t('aiImageBtn')}</span>
-                                </button>
-                              </>
-                            )}
-                          </div>
-                        </div>
                         <div
                           ref={stageScaleRef}
                           className="stage-scale"
@@ -5923,6 +5916,7 @@ export function App() {
                                 node={editNode}
                                 scale={slide.scale}
                                 caretPoint={editing.caret}
+                                selection={editing.selection}
                                 replaceWith={editing.replaceWith}
                                 selectAll={editing.selectAll}
                                 onCommit={commitEdit}
@@ -6228,7 +6222,9 @@ export function App() {
                     effectsNode={effectsStandIn}
                     viewScale={slide?.scale}
                     slideSizePx={slide ? { w: slide.widthPx, h: slide.heightPx } : undefined}
-                    onTransform={onTransform}
+                    onTransform={(id, box) =>
+                      void idRenewal.resolve(id).then((now) => onTransform(now, box))
+                    }
                     onAspectLock={(id, locked) => void setAspectLocked(id, locked)}
                     sectionRequest={formatSection}
                     onSectionRequestDone={() => setFormatSection(null)}
@@ -6473,6 +6469,7 @@ export function App() {
         <LinkDialog
           initial={linkDialog.initial}
           slideCount={slides.length}
+          slideTitles={slides.map(zoomActions.slideTitleText)}
           currentSlide={current}
           onApply={(target) => void applyLink(target)}
           onClose={() => setLinkDialog(null)}
@@ -6480,7 +6477,8 @@ export function App() {
       )}
       {redactDialog && (
         <RedactDialog
-          seed={redactDialog.seed}
+          selection={redactDialog.selection}
+          usedLabels={redactDialog.usedLabels}
           onSubmit={(label) => void applyRedaction(label)}
           onCancel={() => setRedactDialog(null)}
         />
@@ -6511,6 +6509,7 @@ export function App() {
         <ActionSettingsDialog
           initial={actionDialog.initial}
           slideCount={slides.length}
+          slideTitles={slides.map(zoomActions.slideTitleText)}
           customShows={customShows}
           currentSlide={current}
           onApply={(op) =>
@@ -6674,6 +6673,7 @@ export function App() {
           props={propsDialog}
           fileName={path ? baseName(path) : t('appStatusNewBlank')}
           slideCount={slides.length}
+          hiddenCount={slides.filter((s) => s.hidden).length}
           onClose={() => setPropsDialog(null)}
           onApply={(changes) => {
             setPropsDialog(null)
@@ -6857,7 +6857,7 @@ export function App() {
           defaultUnit={rulerUnit}
           onApply={(cx, cy) => {
             setSlideSizeDialog(null)
-            applySlideSize(cx, cy)
+            if (cx !== slideSizeDialog.cx || cy !== slideSizeDialog.cy) applySlideSize(cx, cy)
           }}
           onClose={() => setSlideSizeDialog(null)}
         />
@@ -6866,6 +6866,7 @@ export function App() {
       {cutoutTarget && (
         <CutoutDialog
           dataUrl={cutoutTarget.dataUrl}
+          size={cutoutTarget.size}
           onApply={(png) => void applyCutout(png)}
           onCancel={() => setCutoutTarget(null)}
         />
@@ -6891,6 +6892,7 @@ export function App() {
         <CustomShowDialog
           shows={customShows}
           slideCount={slides.length}
+          slideTitles={slides.map(zoomActions.slideTitleText)}
           onChange={setCustomShows}
           onPlay={playCustomShow}
           onClose={() => {
@@ -6942,39 +6944,29 @@ export function App() {
       )}
 
       {pendingRehearse && (
-        <div className="modal-backdrop">
-          <div className="modal">
-            <h2>{t('appRehearseTitle')}</h2>
-            <p className="rehearse-summary">
-              {t('appRehearseSummary', {
-                duration: formatClock(pendingRehearse.reduce((a, b) => a + b, 0) * 1000),
-              })}
-            </p>
-            <div className="modal-actions">
-              <button onClick={() => setPendingRehearse(null)}>{t('appRehearseDiscard')}</button>
-              <button className="primary" onClick={() => void saveRehearseTimings()}>
-                {t('appRehearseSave')}
-              </button>
-            </div>
-          </div>
-        </div>
+        <KeepTimingsDialog
+          title={t('appRehearseTitle')}
+          summary={t('appRehearseSummary', {
+            duration: formatClock(pendingRehearse.reduce((a, b) => a + b, 0) * 1000),
+          })}
+          discardLabel={t('appPropsNo')}
+          saveLabel={t('appPropsYes')}
+          onDiscard={() => setPendingRehearse(null)}
+          onSave={() => void saveRehearseTimings()}
+        />
       )}
 
       {pendingRecording && (
-        <div className="modal-backdrop">
-          <div className="modal">
-            <h2>{t('appRecordTitle')}</h2>
-            <p className="rehearse-summary">
-              {t('appRecordSummary', { duration: formatClock(pendingRecording.endMs) })}
-            </p>
-            <div className="modal-actions">
-              <button onClick={() => setPendingRecording(null)}>{t('appRecordDiscard')}</button>
-              <button className="primary" onClick={() => void saveRecording()}>
-                {t('appRecordSave')}
-              </button>
-            </div>
-          </div>
-        </div>
+        <KeepTimingsDialog
+          title={t('appRecordTitle')}
+          summary={t('appRecordSummary', { duration: formatClock(pendingRecording.endMs) })}
+          discardLabel={t('appRecordDiscard')}
+          saveLabel={t('appRecordSave')}
+          onDiscard={() => setPendingRecording(null)}
+          // the only copy of the narration: a stray Escape must not throw it away
+          onEscape={() => {}}
+          onSave={() => void saveRecording()}
+        />
       )}
 
       {!askState &&
@@ -6991,34 +6983,34 @@ export function App() {
         <AiAskPopover
           targets={askTargets}
           getAnchorRect={getAskAnchorRect}
+          draft={askDraftRef.current}
+          onDraft={(text) => {
+            askDraftRef.current = text
+          }}
           queueFull={editQueue.length >= EDIT_QUEUE_MAX}
-          onSubmit={(instruction) => {
+          onQueueAdd={(instruction) => {
             askClosedAtRef.current = Date.now()
             commitAsk(instruction)
           }}
-          onCancel={() => {
+          onClose={() => {
             askClosedAtRef.current = Date.now()
             setAskState(null)
           }}
-          onSendNow={
-            askState.itemKey
-              ? undefined
-              : (instruction) => {
-                  askClosedAtRef.current = Date.now()
-                  setAskState(null)
-                  // Carry the popover's frozen durable targets into the run.
-                  // The canvas keeps parse-time source ids for rendering, while
-                  // the AI inventory and edit tools speak durable ids.
-                  pushAiPreset(
-                    buildSelectionInstruction(current, askTargets, instruction),
-                    true,
-                    instruction,
-                    undefined,
-                    undefined,
-                    askScopeQuote(),
-                  )
-                }
-          }
+          onSendNow={(instruction) => {
+            askClosedAtRef.current = Date.now()
+            setAskState(null)
+            // Carry the popover's frozen durable targets into the run.
+            // The canvas keeps parse-time source ids for rendering, while
+            // the AI inventory and edit tools speak durable ids.
+            pushAiPreset(
+              buildSelectionInstruction(current, askTargets, instruction),
+              true,
+              instruction,
+              undefined,
+              undefined,
+              askScopeQuote(),
+            )
+          }}
         />
       )}
 

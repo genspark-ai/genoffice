@@ -1,0 +1,6 @@
+/* What HTML's dialogs add to @genoffice/ui/dialog.css, which is loaded right before this file. */
+
+/* with no tabs under it, the title stands clear of the content */
+.modal.dlg > h2:not(:has(+ .dlg-tabs)) {
+  margin-bottom: 10px;
+}

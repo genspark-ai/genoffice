@@ -42,14 +42,9 @@ function Frame({
     onApply(next)
   }
   return (
-    <div
-      className="modal-backdrop"
-      ref={keys.ref}
-      onKeyDown={keys.onKeyDown}
-      onMouseDown={(e) => e.target === e.currentTarget && onClose()}
-    >
+    <div className="modal-backdrop" ref={keys.ref} onKeyDown={keys.onKeyDown}>
       <form
-        className={`modal gs-form tco-dialog hlc-dialog eq-layout-dialog ${className}`}
+        className={`modal dlg fmt-dlg gs-form tco-dialog hlc-dialog eq-layout-dialog ${className}`}
         noValidate
         onSubmit={(e) => {
           e.preventDefault()
@@ -57,7 +52,9 @@ function Frame({
         }}
       >
         <h2>{title}</h2>
-        {children}
+        <div className="dlg-body">
+          <div className="dlg-panel fmt-one">{children}</div>
+        </div>
         <div className="modal-actions">
           <button type="button" name="remove" disabled={!removable} onClick={() => finish(null)}>
             {t('ribbonFitRemove')}
@@ -90,7 +87,7 @@ export function TwoLinesInOneDialog({ text, layout, onApply, onClose }: Props) {
       onApply={onApply}
       onClose={onClose}
     >
-      <label className="ref-check">
+      <label className="ref-check dlg-check">
         <input
           type="checkbox"
           name="two-lines-brackets"
@@ -99,9 +96,9 @@ export function TwoLinesInOneDialog({ text, layout, onApply, onClose }: Props) {
         />
         {t('ribbonTwoLinesBrackets')}
       </label>
-      <div className="modal-row margin-row">
-        <label>
-          {t('ribbonTwoLinesBracketStyle')}
+      <div className="dlg-grid">
+        <label className="dlg-field">
+          <span className="dlg-label">{t('ribbonTwoLinesBracketStyle')}</span>
           <select
             name="two-lines-bracket-style"
             value={style}
@@ -116,7 +113,7 @@ export function TwoLinesInOneDialog({ text, layout, onApply, onClose }: Props) {
           </select>
         </label>
       </div>
-      <div className="eq-layout-preview" aria-label={t('ribbonPbPreview')}>
+      <div className="eq-layout-preview dlg-preview" aria-label={t('ribbonPbPreview')}>
         <span
           className="ea-two-lines-sample"
           data-ea-brackets={enclose ? style : undefined}
@@ -143,17 +140,22 @@ export function HorizontalInVerticalDialog({ text, layout, onApply, onClose }: P
       onApply={onApply}
       onClose={onClose}
     >
-      <label className="ref-check">
-        <input
-          type="checkbox"
-          name="hiv-fit"
-          checked={fit}
-          onChange={(e) => setFit(e.target.checked)}
-        />
-        {t('ribbonHivFit')}
-      </label>
-      <div className="eq-layout-preview ea-hiv-preview" aria-label={t('ribbonPbPreview')}>
-        <span className={fit ? 'ea-hiv-sample ea-hiv-fit' : 'ea-hiv-sample'}>{text}</span>
+      <div className="fmt-side">
+        <label className="ref-check dlg-check">
+          <input
+            type="checkbox"
+            name="hiv-fit"
+            checked={fit}
+            onChange={(e) => setFit(e.target.checked)}
+          />
+          {t('ribbonHivFit')}
+        </label>
+        <div
+          className="eq-layout-preview ea-hiv-preview dlg-preview"
+          aria-label={t('ribbonPbPreview')}
+        >
+          <span className={fit ? 'ea-hiv-sample ea-hiv-fit' : 'ea-hiv-sample'}>{text}</span>
+        </div>
       </div>
     </Frame>
   )

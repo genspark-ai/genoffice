@@ -76,7 +76,23 @@ describe('theme quick styles', () => {
     expect(shapes[1].fill.color).toBe('#a1c1cf')
     expect(shapes[1].line).toMatchObject({ color: '#000000', weight: 2.667 })
     expect(shapes[2].fill.color).toBe('#5b9bd5')
-    expect(shapes[2].line.color).toBe('#2e4e6b')
+    expect(shapes[2].line.color).toBe('#41719c')
+  })
+
+  it('reads a quick-style color of 200 and up as the same variation color as 100 and up', async () => {
+    const quick = (color: number): Record<string, number> => ({
+      QuickStyleFillMatrix: 3,
+      QuickStyleLineMatrix: 1,
+      QuickStyleFillColor: color,
+      QuickStyleLineColor: color,
+    })
+    const { shapes } = await pageOf({
+      theme: STYLED_THEME,
+      pages: [{ shapes: [themed(1, quick(202)), themed(2, quick(102))] }],
+    })
+    expect(shapes[0].fill.color).toBe('#73ae42')
+    expect(shapes[0].line.color).toBe('#73ae42')
+    expect(shapes[1].fill.color).toBe(shapes[0].fill.color)
   })
 
   it('takes a themed arrowhead of a connector from the connector styles', async () => {

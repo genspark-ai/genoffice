@@ -29,7 +29,7 @@ export interface LinkedShow {
 const IMAGE_WAIT_MS = 3000
 
 /** The presentation's pictures, decoded before its first slide is shown (or as many as came in time). */
-function loadImages(
+export function loadImages(
   slides: RenderSlide[],
   have?: ReadonlyMap<string, HTMLImageElement>,
 ): Promise<Map<string, HTMLImageElement>> {

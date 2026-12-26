@@ -34,7 +34,7 @@
   padding-inline: 12px;
 }
 
-.ribbon-collapsible.ribbon-collapsed > .ribbon-ai-card {
+.ribbon-collapsible.ribbon-collapsed:not([data-ribbon-moving='closing']) > .ribbon-ai-card {
   display: none;
 }
 

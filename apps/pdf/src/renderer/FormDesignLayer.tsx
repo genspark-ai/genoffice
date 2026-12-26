@@ -4,6 +4,7 @@ import type {
   PointerEvent as ReactPointerEvent,
   ReactElement,
 } from 'react'
+import { Dropdown } from '@genoffice/ui'
 import { pdfRectToCss, viewToPdf } from './annotations'
 import type { PageGeom } from './annotations'
 import type { FormFieldInput, FormFieldKind } from '../shared/ipc'
@@ -611,7 +612,7 @@ export function FormFieldProps({
   const stop = (e: { stopPropagation(): void }) => e.stopPropagation()
   return (
     <div
-      className="pdf-formdesign-props"
+      className="pdf-formdesign-props gs-controls gs-controls-side"
       style={style}
       onPointerDown={stop}
       onClick={stop}
@@ -626,6 +627,7 @@ export function FormFieldProps({
           <label>
             <span>{labels.exportValue}</span>
             <input
+              className="dlg-input"
               value={exportValue}
               spellCheck={false}
               onChange={(e) => setExportValue(e.target.value)}
@@ -640,6 +642,7 @@ export function FormFieldProps({
         <label>
           <span>{labels.options}</span>
           <textarea
+            className="dlg-input"
             value={optionsText}
             rows={4}
             spellCheck={false}
@@ -651,38 +654,38 @@ export function FormFieldProps({
       {input?.kind === 'choice' && (
         <label>
           <span>{labels.defaultValue}</span>
-          <select value={input.value ?? ''} onChange={(e) => onPatch({ value: e.target.value })}>
-            <option value="">—</option>
-            {(input.options ?? [])
-              .map((o) => o.trim())
-              .filter(Boolean)
-              .map((o) => (
-                <option key={o} value={o}>
-                  {o}
-                </option>
-              ))}
-          </select>
+          <Dropdown
+            typeToPick
+            value={input.value ?? ''}
+            ariaLabel={labels.defaultValue}
+            options={[
+              { value: '', label: '—' },
+              ...(input.options ?? [])
+                .map((o) => o.trim())
+                .filter(Boolean)
+                .map((o) => ({ value: o, label: o })),
+            ]}
+            onPick={(value) => onPatch({ value })}
+          />
         </label>
       )}
       {input?.kind === 'text' && input.dateFormat && (
         <label>
           <span>{labels.dateFormat}</span>
-          <select
+          <Dropdown
+            typeToPick
             value={input.dateFormat}
-            onChange={(e) => onPatch({ dateFormat: e.target.value })}
-          >
-            {DATE_FORMATS.map((f) => (
-              <option key={f} value={f}>
-                {f}
-              </option>
-            ))}
-          </select>
+            ariaLabel={labels.dateFormat}
+            options={DATE_FORMATS.map((f) => ({ value: f as string, label: f }))}
+            onPick={(dateFormat) => onPatch({ dateFormat })}
+          />
         </label>
       )}
       {input?.kind === 'text' && !input.dateFormat && (
         <label>
           <span>{labels.defaultValue}</span>
           <input
+            className="dlg-input"
             value={input.value ?? ''}
             onChange={(e) => onPatch({ value: e.target.value }, `formField:${field.id}:value`)}
           />
@@ -717,15 +720,15 @@ export function FormFieldProps({
         </label>
       )}
       <div className="pdf-formdesign-actions">
-        <button type="button" className="pdf-formdesign-remove" onClick={onDelete}>
+        <button type="button" className="gs-btn pdf-formdesign-remove" onClick={onDelete}>
           {labels.remove}
         </button>
         {isNew && (
-          <button type="button" onClick={onCancel}>
+          <button type="button" className="gs-btn" onClick={onCancel}>
             {labels.cancel}
           </button>
         )}
-        <button type="button" className="pdf-formdesign-done" onClick={onDone}>
+        <button type="button" className="gs-btn primary" onClick={onDone}>
           {labels.done}
         </button>
       </div>

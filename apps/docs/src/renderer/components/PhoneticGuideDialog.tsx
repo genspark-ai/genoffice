@@ -5,6 +5,7 @@ import { fontFamiliesFor } from '../font-list'
 import { cssFontFamily } from '../text-layout/font-rules/css-chains'
 import { useI18n, type StringKey } from '../i18n/locale'
 import { useModalKeys } from './modal-keys'
+import { SpinField, stepOnGrid } from '@genoffice/ui'
 import { defaultReading, offersDefaultReading } from './phonetic-default-reading'
 
 /** Word names the two distributed placements by their spacing pattern, in every language */
@@ -76,14 +77,9 @@ export function PhoneticGuideDialog({
   const changed =
     reading.trim() !== rt || baseText !== base || placement !== (align ?? '') || hasRestyle
   return (
-    <div
-      className="modal-backdrop"
-      ref={keys.ref}
-      onKeyDown={keys.onKeyDown}
-      onMouseDown={(e) => e.target === e.currentTarget && onClose()}
-    >
+    <div className="modal-backdrop" ref={keys.ref} onKeyDown={keys.onKeyDown}>
       <form
-        className="modal gs-form tco-dialog hlc-dialog phonetic-guide-dialog"
+        className="modal dlg fmt-dlg gs-form tco-dialog hlc-dialog phonetic-guide-dialog"
         noValidate
         onSubmit={(e) => {
           e.preventDefault()
@@ -100,103 +96,127 @@ export function PhoneticGuideDialog({
         }}
       >
         <h2>{t('ribbonPhoneticGuide')}</h2>
-        <div className="modal-row margin-row">
-          <label>
-            {t('ribbonPgBase')}
-            <input
-              type="text"
-              name="base"
-              value={baseText}
-              maxLength={RUBY_BASE_MAX}
-              spellCheck={false}
-              onChange={(e) => setBaseText(e.target.value)}
-            />
-          </label>
-        </div>
-        <div className="modal-row margin-row">
-          <label>
-            {t('ribbonPgRuby')}
-            <input
-              type="text"
-              value={reading}
-              autoFocus
-              spellCheck={false}
-              onChange={(e) => setReading(e.target.value)}
-            />
-          </label>
-          {offersDefaultReading(baseText) && (
-            <button
-              type="button"
-              className="pg-auto"
-              disabled={autoLoading}
-              onClick={() => void fillDefaultReading()}
-            >
-              {t('ribbonPgAutoReading')}
-            </button>
-          )}
-        </div>
-        <div className="modal-row margin-row">
-          <label>
-            {t('appAlignment')}
-            <select
-              name="align"
-              value={placement}
-              onChange={(e) => setPlacement(e.target.value as RubyAlign)}
-            >
-              {kept && <option value="" />}
-              {RUBY_ALIGNS.map((value) => {
-                const label = ALIGN_LABELS[value]
-                return (
-                  <option key={value} value={value}>
-                    {typeof label === 'string' ? t(label) : label.literal}
-                  </option>
-                )
-              })}
-            </select>
-          </label>
-        </div>
-        <div className="modal-row margin-row">
-          <label>
-            {t('appFontTabFont')}
-            <select name="font" value={font} onChange={(e) => setFont(e.target.value)}>
-              <option value="" />
-              {fonts.map((f) => (
-                <option key={f} value={f}>
-                  {f}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label>
-            {t('appFontSizeLabel')}
-            <input
-              type="number"
-              name="size"
-              min={1}
-              max={100}
-              step={0.5}
-              value={size}
-              onChange={(e) => setSize(e.target.value)}
-            />
-          </label>
-          <label>
-            {t('ribbonPgDistance')}
-            <input
-              type="number"
-              name="offset"
-              min={0}
-              max={100}
-              step={0.5}
-              value={offset}
-              onChange={(e) => setOffset(e.target.value)}
-            />
-          </label>
-        </div>
-        <div className="phonetic-guide-preview">
-          <ruby className="doc-ruby" data-ruby-align={placement || undefined}>
-            {placement === 'right' ? <span className="doc-ruby-base">{baseText}</span> : baseText}
-            <rt style={font ? { fontFamily: cssFontFamily(font) } : undefined}>{reading}</rt>
-          </ruby>
+        <div className="dlg-body">
+          <div className="dlg-panel fmt-one">
+            <div className="pg-text">
+              <label className="dlg-field fmt-above">
+                <span className="dlg-label">{t('ribbonPgBase')}</span>
+                <input
+                  type="text"
+                  name="base"
+                  value={baseText}
+                  maxLength={RUBY_BASE_MAX}
+                  spellCheck={false}
+                  onChange={(e) => setBaseText(e.target.value)}
+                />
+              </label>
+              <label className="dlg-field fmt-above">
+                <span className="dlg-label">{t('ribbonPgRuby')}</span>
+                <input
+                  type="text"
+                  value={reading}
+                  autoFocus
+                  spellCheck={false}
+                  onChange={(e) => setReading(e.target.value)}
+                />
+              </label>
+              {offersDefaultReading(baseText) && (
+                <button
+                  type="button"
+                  className="pg-auto fmt-btn"
+                  disabled={autoLoading}
+                  onClick={() => void fillDefaultReading()}
+                >
+                  {t('ribbonPgAutoReading')}
+                </button>
+              )}
+            </div>
+            <div className="dlg-group pg-group">
+              <h3>{t('appFontTabFont')}</h3>
+              <div className="dlg-grid">
+                <label className="dlg-field">
+                  <span className="dlg-label">{t('appFontTabFont')}</span>
+                  <select name="font" value={font} onChange={(e) => setFont(e.target.value)}>
+                    <option value="" />
+                    {fonts.map((f) => (
+                      <option key={f} value={f}>
+                        {f}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="dlg-field pg-short">
+                  <span className="dlg-label">{t('appFontSizeLabel')}</span>
+                  <SpinField
+                    onStep={(d) =>
+                      setSize(String(stepOnGrid(sizePt, d, { step: 0.5, min: 1, max: 100 })))
+                    }
+                  >
+                    <input
+                      type="number"
+                      name="size"
+                      min={1}
+                      max={100}
+                      step={0.5}
+                      value={size}
+                      onChange={(e) => setSize(e.target.value)}
+                    />
+                  </SpinField>
+                </label>
+              </div>
+            </div>
+            <div className="dlg-group pg-group">
+              <h3>{t('appAlignment')}</h3>
+              <div className="dlg-grid">
+                <div className="dlg-field pg-align">
+                  <select
+                    name="align"
+                    aria-label={t('appAlignment')}
+                    value={placement}
+                    onChange={(e) => setPlacement(e.target.value as RubyAlign)}
+                  >
+                    {kept && <option value="" />}
+                    {RUBY_ALIGNS.map((value) => {
+                      const label = ALIGN_LABELS[value]
+                      return (
+                        <option key={value} value={value}>
+                          {typeof label === 'string' ? t(label) : label.literal}
+                        </option>
+                      )
+                    })}
+                  </select>
+                </div>
+                <label className="dlg-field pg-short">
+                  <span className="dlg-label">{t('ribbonPgDistance')}</span>
+                  <SpinField
+                    onStep={(d) =>
+                      setOffset(String(stepOnGrid(offsetPt, d, { step: 0.5, min: 0, max: 100 })))
+                    }
+                  >
+                    <input
+                      type="number"
+                      name="offset"
+                      min={0}
+                      max={100}
+                      step={0.5}
+                      value={offset}
+                      onChange={(e) => setOffset(e.target.value)}
+                    />
+                  </SpinField>
+                </label>
+              </div>
+            </div>
+            <div className="phonetic-guide-preview dlg-preview">
+              <ruby className="doc-ruby" data-ruby-align={placement || undefined}>
+                {placement === 'right' ? (
+                  <span className="doc-ruby-base">{baseText}</span>
+                ) : (
+                  baseText
+                )}
+                <rt style={font ? { fontFamily: cssFontFamily(font) } : undefined}>{reading}</rt>
+              </ruby>
+            </div>
+          </div>
         </div>
         <div className="modal-actions">
           <button

@@ -2898,6 +2898,80 @@ fn bare_ole_object_falls_back_to_the_vml_shape() {
     assert_eq!(ole[0].fill_color, None);
     assert_eq!(ole[1].line_color.as_deref(), Some("#1F4E79"));
     assert_eq!(ole[1].fill_color, None);
+    // neither part is in this file
+    let out = tempfile::tempdir().unwrap();
+    let sheet = sessions
+        .ole_object(&metadata.session_id, &ole[0].id, out.path())
+        .unwrap();
+    assert_eq!(sheet.source, "none");
+    assert_eq!(sheet.prog_id, "Worksheet");
+}
+
+/// What an object opens: a linked one names no part, and neither does one
+/// whose relationship leaves the package or is not an object's.
+#[test]
+fn ole_object_without_an_embedded_part_says_so() {
+    let anchor = |row: u32| {
+        format!(
+            r#"<objectPr><anchor><from><xdr:col>1</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>{row}</xdr:row><xdr:rowOff>0</xdr:rowOff></from><to><xdr:col>3</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>{}</xdr:row><xdr:rowOff>0</xdr:rowOff></to></anchor></objectPr>"#,
+            row + 3
+        )
+    };
+    let sheet = format!(
+        r#"<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing"><sheetData/><oleObjects><oleObject progId="Word.Document.12" link="[1]!''''" shapeId="1025">{}</oleObject><oleObject progId="Word.Document.12" shapeId="1026" r:id="rId1">{}</oleObject><oleObject progId="Word.Document.12" shapeId="1027" r:id="rId2">{}</oleObject><oleObject progId="Word.Document.12" shapeId="1028" r:id="rId3">{}</oleObject></oleObjects></worksheet>"#,
+        anchor(1),
+        anchor(5),
+        anchor(9),
+        anchor(13)
+    );
+    let (_dir, path) = open_fixture(&[
+        (
+            "xl/workbook.xml",
+            r#"<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="S" sheetId="1" r:id="rId1"/></sheets></workbook>"#,
+        ),
+        (
+            "xl/_rels/workbook.xml.rels",
+            r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>"#,
+        ),
+        ("xl/worksheets/sheet1.xml", sheet.as_str()),
+        ("xl/embeddings/Microsoft_Word_Document1.docx", "the document"),
+        (
+            "xl/worksheets/_rels/sheet1.xml.rels",
+            r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/oleObject" Target="../../../../outside.docx"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/image1.png"/><Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/package" Target="../embeddings/Microsoft_Word_Document1.docx"/></Relationships>"#,
+        ),
+    ]);
+    let mut sessions = WorkbookSessions::new();
+    let metadata = sessions.open(&path).unwrap();
+    let out = tempfile::tempdir().unwrap();
+    let sources: Vec<_> = metadata
+        .visuals
+        .iter()
+        .map(|visual| {
+            let object = sessions
+                .ole_object(&metadata.session_id, &visual.id, out.path())
+                .unwrap();
+            let held = object.path.map(|path| std::fs::read(path).unwrap());
+            (object.source, object.part, held)
+        })
+        .collect();
+    assert_eq!(
+        sources,
+        vec![
+            ("linked", None, None),
+            ("none", None, None),
+            ("none", None, None),
+            (
+                "embedded",
+                Some("xl/embeddings/Microsoft_Word_Document1.docx".to_owned()),
+                Some(b"the document".to_vec())
+            ),
+        ]
+    );
+    assert!(
+        sessions
+            .ole_object(&metadata.session_id, "ole-9", out.path())
+            .is_err()
+    );
 }
 
 /// Phonetic ruby annotations (<rPh>) must not leak into cell text.
@@ -4494,6 +4568,75 @@ fn reports_row_and_column_default_styles() {
     };
     assert_eq!(style_of(0), Some(1));
     assert_eq!(style_of(1), None);
+}
+
+/// An empty cell under a styled row or column has a format of its own, the
+/// default one included, so it must reach the grid or the row's/column's
+/// format shows where the file says it does not.
+#[test]
+fn keeps_valueless_cells_under_row_and_column_default_styles() {
+    let (_dir, path) = open_fixture(&[
+        (
+            "xl/workbook.xml",
+            r#"<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Data" sheetId="1" r:id="rId1"/></sheets></workbook>"#,
+        ),
+        (
+            "xl/_rels/workbook.xml.rels",
+            r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>"#,
+        ),
+        (
+            "xl/styles.xml",
+            r#"<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+<cellStyleXfs count="1"><xf/></cellStyleXfs>
+<cellXfs count="3"><xf numFmtId="0"/><xf applyAlignment="1"><alignment horizontal="center"/></xf><xf numFmtId="0"/></cellXfs>
+</styleSheet>"#,
+        ),
+        (
+            "xl/worksheets/sheet1.xml",
+            r#"<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+<cols><col min="2" max="3" style="1"/></cols>
+<sheetData>
+<row r="1"><c r="A1"><v>1</v></c><c r="B1"/><c r="C1" s="2"/><c r="D1" s="2"/></row>
+<row r="3" s="1" customFormat="1"><c r="D3" s="0"/></row>
+<row r="4" s="1"><c r="D4"/></row>
+</sheetData>
+</worksheet>"#,
+        ),
+    ]);
+
+    let mut sessions = WorkbookSessions::new();
+    let metadata = sessions.open(&path).unwrap();
+    let sheet_id = metadata.sheets[0].id.clone();
+    let range = CellRange {
+        start_row: 0,
+        end_row: 3,
+        start_column: 0,
+        end_column: 3,
+    };
+    let result = loop {
+        let result = sessions
+            .read_range(&metadata.session_id, &sheet_id, &range)
+            .unwrap();
+        if result.indexing_complete {
+            break result;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    };
+    let mut kept: Vec<(usize, usize, Option<usize>)> = result
+        .cells
+        .iter()
+        .map(|cell| (cell.row, cell.column, cell.style_index))
+        .collect();
+    kept.sort();
+    assert_eq!(
+        kept,
+        vec![
+            (0, 0, Some(0)),
+            (0, 1, Some(0)),
+            (0, 2, Some(2)),
+            (2, 3, Some(0)),
+        ]
+    );
 }
 
 /// zh Excel/WPS date cells reference locale-reserved builtin numFmtIds

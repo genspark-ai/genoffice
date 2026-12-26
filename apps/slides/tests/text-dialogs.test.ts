@@ -1,4 +1,9 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { act, createElement, type ReactElement } from 'react'
+import { createRoot, type Root } from 'react-dom/client'
+import { ColorPickerThemeContext, fieldLabel } from '@genoffice/ui'
+import { t, type StringKey } from '../src/renderer/i18n/locale'
+import { ColumnsDialog, FontDialog, ParagraphDialog } from '../src/renderer/components/TextDialogs'
 import {
   applyColumns,
   applyFontPatch,
@@ -6,7 +11,6 @@ import {
   columnTargets,
   fontDialogPatch,
   kerningValues,
-  indentEntriesValid,
   indentFromFile,
   indentToFile,
   lengthEntry,
@@ -31,6 +35,7 @@ import type { ActionCtx } from '../src/renderer/action-context'
 vi.mock('../src/renderer/TextEditOverlay', () => ({
   applySelectionFontFamily: vi.fn(),
   applySelectionRunMarks: vi.fn(() => true),
+  markSelectionColorScheme: vi.fn(),
   selectionRunMarks: vi.fn(() => null),
   selectionSourceParagraphs: vi.fn(() => null),
   setSelectionFontSizePt: vi.fn(),
@@ -212,6 +217,12 @@ describe('Format > Font', () => {
     })
   })
 
+  it('takes a theme colour with its link, also one that looks like the colour it had', () => {
+    const colorScheme = { scheme: 'accent1', lumMod: 75000 }
+    for (const color of ['#ABCDEF', FONT.color!])
+      expect(fontDialogPatch(FONT, { ...FONT, color, colorScheme })).toEqual({ color, colorScheme })
+  })
+
   it('ignores a size that is not a usable number', () => {
     for (const size of ['', 'big', '0', '-4', '5000'])
       expect(fontDialogPatch(FONT, { ...FONT, size })).toEqual({})
@@ -347,6 +358,8 @@ describe('Format > Font', () => {
     expect(fontDialogPatch(FONT, { ...FONT, spacing: 'condensed', spacingBy: '2' })).toEqual({
       letterSpacingPt: -2,
     })
+    // Expanded and back to Normal leaves the number of points behind
+    expect(fontDialogPatch(FONT, { ...FONT, spacing: 'normal', spacingBy: '1' })).toEqual({})
     const wide: FontDialogValues = { ...FONT, spacing: 'expanded', spacingBy: '3' }
     expect(fontDialogPatch(wide, wide)).toEqual({})
     expect(fontDialogPatch(wide, { ...wide, spacing: 'normal' })).toEqual({ letterSpacingPt: 0 })
@@ -563,6 +576,21 @@ describe('Format > Font', () => {
     })
   })
 
+  it('applies a theme colour as the ribbon does: linked to the theme', () => {
+    const patch = { color: '#ABCDEF', colorScheme: { scheme: 'accent1' } }
+    applyFontPatch(makeCtx([textNode('a', [run('x')])]), patch)
+    expect(api.setElementFont).toHaveBeenLastCalledWith({
+      slideIndex: 2,
+      sourceIds: ['a'],
+      colorScheme: { scheme: 'accent1' },
+    })
+    const exec = vi.fn(() => true)
+    Object.assign(document, { queryCommandState: () => false, execCommand: exec })
+    applyFontPatch(makeCtx([textNode('a', [run('x')])], { editing: { sourceId: 'a' } }), patch)
+    expect(exec).toHaveBeenLastCalledWith('foreColor', false, '#ABCDEF')
+    expect(overlay.markSelectionColorScheme).toHaveBeenCalledWith('#ABCDEF', { scheme: 'accent1' })
+  })
+
   it('applies to the saved text selection while a text edit is open', () => {
     const state: Record<string, boolean> = { bold: true, italic: false, superscript: false }
     const exec = vi.fn()
@@ -707,13 +735,6 @@ describe('Format > Paragraph', () => {
     // a mixed field left blank stays "unknown"; garbage typed into it is still invalid
     expect(lengthEntry('', '', null, parse)).toBeNull()
     expect(lengthEntry('abc', '', null, parse)).toBeNaN()
-
-    expect(indentEntriesValid(100, 'hanging', 50)).toBe(true)
-    expect(indentEntriesValid(NaN, 'none', 0)).toBe(false)
-    expect(indentEntriesValid(100, 'hanging', NaN)).toBe(false)
-    // By is not in use without a special indent
-    expect(indentEntriesValid(100, 'none', NaN)).toBe(true)
-    expect(indentEntriesValid(null, '', null)).toBe(true)
   })
 
   it('turns the three indentation fields into the left indent and first-line indent', () => {
@@ -901,5 +922,154 @@ describe('Format > Columns', () => {
       props: { numCol: 3, spcCol: 91440 },
     })
     expect(ctx.applySlide).toHaveBeenCalledWith(2, { page: 1 })
+  })
+})
+
+describe('the dialogs on screen', () => {
+  let root: Root | null = null
+  let host: HTMLElement
+  const show = (element: ReactElement) => {
+    host = document.createElement('div')
+    document.body.appendChild(host)
+    root = createRoot(host)
+    act(() => root!.render(element))
+  }
+  afterEach(() => {
+    act(() => root?.unmount())
+    root = null
+    host.remove()
+  })
+  const named = <T extends HTMLElement>(tag: string, key: StringKey) =>
+    [...host.querySelectorAll<T>(tag)].find(
+      (el) => el.getAttribute('aria-label') === fieldLabel(t(key)),
+    )!
+  const button = (key: StringKey) => named<HTMLButtonElement>('button', key)
+  const field = (key: StringKey) => named<HTMLInputElement>('input', key)
+  const click = (el: HTMLElement) => act(() => el.click())
+  const ok = () => click(host.querySelector<HTMLElement>('.modal-actions .primary')!)
+  const press = (el: HTMLElement, key: string) =>
+    act(() => {
+      el.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }))
+    })
+  const auto = () => host.querySelector<HTMLButtonElement>('.gcp-auto')!
+
+  const openFont = (over: Partial<FontDialogValues> = {}) => {
+    const onApply = vi.fn()
+    show(createElement(FontDialog, { initial: { ...FONT, ...over }, onApply, onClose: () => {} }))
+    return onApply
+  }
+
+  it('Font: colours left alone stay as they are, mixed ones blank', () => {
+    const onApply = openFont({ color: null, underlineStyle: 'sng', underlineColor: null })
+    expect(button('ribbonTdFontColor').textContent).toBe('')
+    expect(button('ribbonTdUnderlineColor').textContent).toBe('')
+    expect(button('ribbonTdUnderlineColor').dataset.value).toBe('')
+    ok()
+    expect(onApply).toHaveBeenCalledWith({})
+  })
+
+  it('Font: an underline takes its own colour or the automatic one, and none without a line', () => {
+    const onApply = openFont({ underlineStyle: 'wavy', underlineColor: '#00aa00' })
+    expect(button('ribbonTdUnderlineColor').dataset.value).toBe('00AA00')
+    click(button('ribbonTdUnderlineColor'))
+    click(auto())
+    expect(button('ribbonTdUnderlineColor').textContent).toBe(t('ribbonTdAutomatic'))
+    ok()
+    expect(onApply).toHaveBeenCalledWith({
+      underline: true,
+      underlineStyle: 'wavy',
+      underlineColor: '',
+    })
+    act(() => root?.unmount())
+    host.remove()
+
+    openFont()
+    expect(button('ribbonTdUnderlineColor').disabled).toBe(true)
+    click(button('ribbonTdFontColor'))
+    // the text colour has no automatic choice
+    expect(auto()).toBeNull()
+  })
+
+  it('Font: a theme colour keeps its link, a standard one after it has none', () => {
+    const onApply = vi.fn()
+    const theme = { scheme: 'accent1', lumMod: 75000 }
+    show(
+      createElement(
+        ColorPickerThemeContext.Provider,
+        { value: [[{ hex: '#ABCDEF', ...theme }]] },
+        createElement(FontDialog, { initial: FONT, onApply, onClose: () => {} }),
+      ),
+    )
+    const swatch = (pos: string) => {
+      click(button('ribbonTdFontColor'))
+      click(host.querySelector<HTMLElement>(`[data-pos="${pos}"]`)!)
+    }
+    swatch('0-0')
+    ok()
+    expect(onApply).toHaveBeenLastCalledWith({ color: '#ABCDEF', colorScheme: theme })
+    swatch('1-0')
+    ok()
+    expect(Object.keys(onApply.mock.lastCall![0])).toEqual(['color'])
+  })
+
+  it('Font: the arrows step the typed number, Enter is OK', () => {
+    const onApply = openFont({ size: '18.5' })
+    press(field('ribbonTdSize'), 'ArrowUp')
+    expect(field('ribbonTdSize').value).toBe('19')
+    press(field('ribbonTdOffset'), 'ArrowDown')
+    expect(field('ribbonTdOffset').value).toBe('-1%')
+    press(field('ribbonTdSize'), 'Enter')
+    expect(onApply).toHaveBeenCalledWith({ sizePt: 19, baselinePct: -1 })
+  })
+
+  it('Paragraph: a list shows blank where the paragraphs differ, a length steps in the unit shown', () => {
+    const onApply = vi.fn()
+    const initial: ParagraphDialogValues = { ...PARA, align: '', before: '6' }
+    show(createElement(ParagraphDialog, { initial, onApply, onClose: () => {} }))
+    expect(button('ribbonTdAlignment').textContent).toBe('')
+    const opened = field('ribbonTdBeforeText').value
+    press(field('ribbonTdBeforeText'), 'ArrowUp')
+    expect(parseFloat(field('ribbonTdBeforeText').value)).toBeGreaterThan(parseFloat(opened))
+    press(field('ribbonTdBeforeText'), 'ArrowDown')
+    expect(field('ribbonTdBeforeText').value).toBe(opened)
+    press(field('ribbonTdBefore'), 'ArrowUp')
+    ok()
+    expect(onApply).toHaveBeenCalledWith({ spaceBeforePt: 12 })
+  })
+
+  it('Columns: a gap left alone is not applied, nor rounded to what the field shows', () => {
+    const onApply = vi.fn()
+    show(
+      createElement(ColumnsDialog, {
+        initial: { count: 2, gapEmu: 100001 },
+        onApply,
+        onClose: () => {},
+      }),
+    )
+    ok()
+    expect(onApply).toHaveBeenLastCalledWith({ count: 2 })
+    press(field('ribbonTdColSpacing'), 'ArrowUp')
+    ok()
+    expect(onApply.mock.lastCall![0].gapEmu).toBeGreaterThan(100001)
+  })
+
+  it('Columns: the arrows count columns and widen the gap', () => {
+    const onApply = vi.fn()
+    show(
+      createElement(ColumnsDialog, {
+        initial: { count: 1, gapEmu: 0 },
+        onApply,
+        onClose: () => {},
+      }),
+    )
+    const count = host.querySelector<HTMLInputElement>('input[type="number"]')!
+    press(count, 'ArrowUp')
+    expect(count.value).toBe('2')
+    press(field('ribbonTdColSpacing'), 'ArrowUp')
+    press(count, 'Enter')
+    expect(onApply).toHaveBeenCalledTimes(1)
+    const cols = onApply.mock.calls[0]![0] as { count: number; gapEmu: number }
+    expect(cols.count).toBe(2)
+    expect(cols.gapEmu).toBeGreaterThan(0)
   })
 })

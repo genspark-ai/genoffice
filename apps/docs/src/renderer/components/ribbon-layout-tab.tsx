@@ -11,6 +11,7 @@ import { RbCommand, RibbonCommandContext, useRibbonCommand, useRunCommand } from
 import { textDirectionContext } from '../commands/text-direction'
 import { ArrangeGroup } from './ribbon-arrange-group'
 import { useMeasurement } from '../use-measurement'
+import { selectedParagraphRanges, type MultiSelectRange } from '../editor/multi-select'
 import { IconCaret } from './icons'
 import { WordIcon } from './word-icons'
 
@@ -194,7 +195,7 @@ export function LayoutTab({
     !!m.mirror === mirrorMargins
 
   /** selection captured when a field takes focus (commit target on blur) */
-  const inputTargetRef = useRef<{ from: number; to: number } | null>(null)
+  const inputTargetRef = useRef<MultiSelectRange[] | null>(null)
   const commitPara = (attr: string, twips: number | null) => {
     const target = inputTargetRef.current
     setParaAttrs(editor, { [attr]: twips ? twips : null }, target ?? undefined)
@@ -203,7 +204,8 @@ export function LayoutTab({
   // moved the live selection elsewhere
   const captureTarget = () => {
     const { from, to } = editor.state.selection
-    inputTargetRef.current = { from, to }
+    const all = selectedParagraphRanges(editor.state)
+    inputTargetRef.current = all.length > 0 ? all : [{ from, to }]
   }
   // Enter-blur (no relatedTarget) hands focus back to the editor; a blur
   // INTO another control must not steal it back

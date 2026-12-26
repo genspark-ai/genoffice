@@ -164,7 +164,9 @@ export const id = {
   imageResetSize: 'Atur Ulang Ukuran',
   imageCutoutTolerance: 'Toleransi',
   imageCutoutHint:
-    'Warna latar belakang diambil otomatis dari tepi gambar; makin besar toleransinya, makin banyak warna serupa yang dihapus. Sekitar {pct}% piksel telah dihapus pada pratinjau ini.',
+    'Warna latar belakang diambil otomatis dari tepi gambar; makin besar toleransinya, makin banyak warna serupa yang dihapus.',
+  imageCutoutRemoved: ' Sekitar {pct}% piksel telah dihapus pada pratinjau ini.',
+  imageCutoutAlmostAll: 'Hampir seluruh gambar akan dihapus; turunkan toleransi.',
   imageCropHint:
     'Seret gagang atau pindahkan kotak untuk memilih area yang dipertahankan; Enter untuk menerapkan, Esc untuk membatalkan',
   imageApply: 'Terapkan',

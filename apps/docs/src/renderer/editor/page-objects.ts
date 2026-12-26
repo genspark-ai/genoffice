@@ -84,8 +84,7 @@ export function selectPageObject(editor: Editor, object: PageObject): boolean {
 }
 
 /**
- * Word's Select Data: the chart whose data is to be edited. A chart shows its
- * data table while it is selected, so this selects one: the chart already
+ * Word's Select Data: the chart whose data is to be edited. Selects the chart already
  * selected, else the first after the caret, else the first in the document.
  * False when the document has no chart.
  */

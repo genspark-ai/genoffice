@@ -72,7 +72,7 @@ test('Insert > Caption numbers a figure and Insert > Cross-reference points at i
     await clickMenu(app, ['Insert', 'Caption…'])
     const caption = page.locator('.modal', { hasText: 'Insert Caption' })
     await expect(caption.locator('select[name="caption-label"]')).toHaveValue('Figure')
-    await caption.getByRole('button', { name: 'Insert', exact: true }).click()
+    await caption.getByRole('button', { name: 'OK', exact: true }).click()
     await expect(caption).toBeHidden()
     await expect(
       page.locator('.doc-page .doc-protected-field', { hasText: 'Figure 1' }),
@@ -93,7 +93,7 @@ test('Insert > Caption numbers a figure and Insert > Cross-reference points at i
     await caretAtEnd(page, 'The chart follows.')
     await clickMenu(app, ['Insert', 'Caption…'])
     await caption.locator('input[name="caption-text"]').fill('Earlier')
-    await caption.getByRole('button', { name: 'Insert', exact: true }).click()
+    await caption.getByRole('button', { name: 'OK', exact: true }).click()
     await expect(caption).toBeHidden()
     await expect(page.locator('.doc-page .doc-protected-field-text')).toHaveText([
       'Figure 1 Earlier',

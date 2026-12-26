@@ -1,5 +1,5 @@
-// Insert > Icons dialog: Cancel, Escape and a click on the backdrop close it,
-// except while the picked icons are being drawn and inserted, when none does.
+// Insert > Icons dialog: Cancel and Escape close it, except while the
+// picked icons are being drawn and inserted. A press outside never does.
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
@@ -68,7 +68,7 @@ async function mount() {
   }
 }
 
-const PATHS = ['cancel', 'escape', 'backdrop'] as const
+const PATHS = ['cancel', 'escape'] as const
 
 describe('dismissing the Icons dialog', () => {
   it.each(PATHS)('%s closes it while nothing is being inserted', async (path) => {
@@ -76,6 +76,12 @@ describe('dismissing the Icons dialog', () => {
     await dialog.dismiss[path]()
     expect(dialog.onClose).toHaveBeenCalledTimes(1)
     expect(dialog.onInsert).not.toHaveBeenCalled()
+  })
+
+  it('a press outside leaves it open', async () => {
+    const dialog = await mount()
+    await dialog.dismiss.backdrop()
+    expect(dialog.onClose).not.toHaveBeenCalled()
   })
 
   it.each(PATHS)('%s does nothing while the picked icons are being inserted', async (path) => {

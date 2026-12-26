@@ -18,6 +18,7 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { moveBack, resizedFrame, srcRectFromRect, type CropHandle, type Matrix } from './crop-frame'
 import { useEscOverlay } from './esc-overlay'
+import { isModalOpen } from './modal-open'
 
 export interface CropRect {
   l: number
@@ -193,6 +194,8 @@ export function CropOverlay({ box, fullBox, imgSrc, matrix, onConfirm, onCancel 
   // overlay is never in the page without them, where a passive effect waits for the first paint
   useLayoutEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      // a dialog's key, or the Enter that just closed one
+      if (isModalOpen() || e.defaultPrevented) return
       if (e.key === 'Enter') {
         e.preventDefault()
         confirm()

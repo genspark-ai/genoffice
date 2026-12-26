@@ -32,6 +32,7 @@ import {
   recordSheetRename,
   recordChartEdit,
   recordPivotAdd,
+  journalStylePatch,
   recordStructuralOp,
   recordTableAdd,
   recordVisualAdd,
@@ -388,6 +389,7 @@ describe('recordSetRangeValues', () => {
       hasValue: true,
       value: null,
       styleReset: true,
+      followsHorizontal: true,
     })
     expect(journal.cells.get('sheet-1')?.get('1:3')).toEqual({
       row: 1,
@@ -407,6 +409,7 @@ describe('recordSetRangeValues', () => {
       hasValue: false,
       value: null,
       styleReset: true,
+      followsHorizontal: true,
     })
   })
 
@@ -600,6 +603,89 @@ describe('style conversion', () => {
     })
   })
 
+  it('maps Center Across Selection both ways', () => {
+    expect(toNeutralStyle({ ht: 7 })).toEqual({ horizontalAlignment: 'centerContinuous' })
+    expect(fromNeutralStyle({ horizontalAlignment: 'centerContinuous' })).toEqual({ ht: 7 })
+  })
+
+  it('keeps General as a value of the cell, so a row or column alignment stays out', () => {
+    expect(toNeutralStyle({ ht: 0 })).toEqual({ horizontalAlignment: 'general' })
+    expect(fromNeutralStyle({ horizontalAlignment: 'general' })).toEqual({ ht: 0 })
+  })
+
+  it('journals an undone alignment as following the row or column, not as a value', () => {
+    const journal = createEditJournal()
+    recordSetRangeValues(journal, 'sheet-1', { 4: { 6: { s: { ht: 1 } } } })
+    const [entry] = recordSetRangeValues(journal, 'sheet-1', { 4: { 6: { s: { ht: null } } } })
+    expect(entry).toEqual({
+      row: 4,
+      column: 6,
+      hasValue: false,
+      value: null,
+      followsHorizontal: true,
+    })
+    // replay leaves the cell without a key of its own, so the grid keeps inheriting
+    expect(journalStylePatch(entry!)).toEqual({ ht: null })
+    const savedAs = (shown: unknown) =>
+      toSaveEdits(journal, () => shown)[0]?.style?.horizontalAlignment
+    expect(savedAs(2)).toBe('center')
+    // the column changes afterwards: the save follows the grid, not the undo
+    expect(savedAs(3)).toBe('right')
+    expect(savedAs(7)).toBe('centerContinuous')
+    expect(savedAs(undefined)).toBe('general')
+    expect(toSaveEdits(journal)[0]?.style).toEqual({ horizontalAlignment: 'general' })
+  })
+
+  it('asks for what a following cell shows where the cell is now', () => {
+    const journal = createEditJournal()
+    recordSetRangeValues(journal, 'sheet-1', { 4: { 6: { s: { bl: 1, ht: null } } } })
+    recordStructuralOp(journal, 'sheet-1', { kind: 'insert-cols', index: 2, count: 1 })
+    const asked: unknown[] = []
+    const edits = toSaveEdits(journal, (sheetId, row, column) => {
+      asked.push([sheetId, row, column])
+      return 2
+    })
+    expect(asked).toEqual([['sheet-1', 4, 7]])
+    expect(edits[0]).toMatchObject({
+      row: 4,
+      column: 7,
+      style: { bold: true, horizontalAlignment: 'center' },
+    })
+  })
+
+  it('keeps an alignment of the cell own, General included, whatever its row or column shows', () => {
+    const journal = createEditJournal()
+    recordSetRangeValues(journal, 'sheet-1', { 0: { 0: { s: { ht: null } } } })
+    recordSetRangeValues(journal, 'sheet-1', {
+      0: { 0: { s: { ht: 0 } } },
+      1: { 0: { s: { ht: 3 } } },
+    })
+    const edits = toSaveEdits(journal, () => 2)
+    expect(edits.map((edit) => edit.style)).toEqual([
+      { horizontalAlignment: 'general' },
+      { horizontalAlignment: 'right' },
+    ])
+    expect(journal.cells.get('sheet-1')?.get('0:0')?.followsHorizontal).toBeUndefined()
+  })
+
+  it('lets a cell moved in without an alignment follow the row or column it lands in', () => {
+    const journal = createEditJournal()
+    // a move journals the target as a reset, then the whole style the cell brought
+    recordSetRangeValues(journal, 'sheet-1', { 14: { 6: { s: null } }, 6: { 9: { s: null } } })
+    recordSetRangeValues(journal, 'sheet-1', {
+      14: { 6: { v: 'a', s: { bl: 1 } } },
+      6: { 9: { v: 'b', s: {} } },
+    })
+    recordSetRangeValues(journal, 'sheet-1', { 20: { 6: { s: null } } })
+    recordSetRangeValues(journal, 'sheet-1', { 20: { 6: { v: 'c', s: { ht: 1 } } } })
+    const edits = toSaveEdits(journal, (_sheet, _row, column) => (column === 6 ? 2 : undefined))
+    expect(edits.map((edit) => [edit.row, edit.column, edit.styleReset, edit.style])).toEqual([
+      [6, 9, true, undefined],
+      [14, 6, true, { bold: true, horizontalAlignment: 'center' }],
+      [20, 6, true, { horizontalAlignment: 'left' }],
+    ])
+  })
+
   it('maps text rotation and double underline both ways', () => {
     expect(toNeutralStyle({ va: 3 })).toEqual({ vertAlign: 'superscript' })
     expect(toNeutralStyle({ va: 2 })).toEqual({ vertAlign: 'subscript' })
@@ -619,6 +705,18 @@ describe('style conversion', () => {
     expect(fromNeutralStyle({ textRotation: 0 })).toEqual({ tr: null })
     expect(fromNeutralStyle({ underline: true, underlineStyle: 'double' })).toEqual({
       ul: { s: 1, t: 10 },
+    })
+  })
+
+  it('carries an unspecified vertical alignment as a return to the default', () => {
+    expect(toNeutralStyle({ ht: 0, vt: 0 })).toEqual({
+      horizontalAlignment: 'general',
+      verticalAlignment: null,
+    })
+    expect(toNeutralStyle({ vt: 2 })).toEqual({ verticalAlignment: 'center' })
+    expect(fromNeutralStyle({ horizontalAlignment: 'general', verticalAlignment: null })).toEqual({
+      ht: 0,
+      vt: 0,
     })
   })
 
@@ -1521,6 +1619,15 @@ describe('recordStructuralOp visual shifting', () => {
     })
     recordStructuralOp(journal, 'sheet-1', { kind: 'insert-rows', index: 1, count: 2 }, 'Data')
     expect(toSaveChartEdits(journal)[0]?.series?.[0]?.valuesRef).toBe("'Data'!$B$4:$B$1048576")
+  })
+
+  it('drops the reference of a series that is pushed off the sheet whole', () => {
+    const journal = createEditJournal()
+    recordChartEdit(journal, 'xl/charts/chart1.xml', {
+      series: [{ index: 0, values: [1], valuesRef: "'Data'!$B$1048576:$D$1048576" }],
+    })
+    recordStructuralOp(journal, 'sheet-1', { kind: 'insert-rows', index: 1, count: 2 }, 'Data')
+    expect(toSaveChartEdits(journal)[0]?.series?.[0]?.valuesRef).toBeUndefined()
   })
 })
 

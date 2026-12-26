@@ -144,14 +144,17 @@ export function selectedWordCount(
   doc: ProseMirrorNode,
   selection: Selection,
   defs?: Map<string, NumberingDef> | null,
+  /** every selected range, when there is more than the live selection */
+  all: readonly { from: number; to: number }[] = [],
 ): number {
+  const ranges = all.length > 0 ? all : [selection]
   // the same leaf reader as the total: an inline formula's text counts in both
-  const text = doc.textBetween(selection.from, selection.to, ' ', leafTextForWordCount)
-  if (selection.empty) return countWords(text)
+  const text = ranges.map((r) => doc.textBetween(r.from, r.to, ' ', leafTextForWordCount)).join(' ')
+  if (all.length === 0 && selection.empty) return countWords(text)
   // a list item's label counts when the selection holds the start of its text,
   // so Select All shows the document total, as in Word
-  const labels = listLabels(doc, defs).filter(
-    (l) => l.pos + 1 >= selection.from && l.pos + 1 < selection.to,
+  const labels = listLabels(doc, defs).filter((l) =>
+    ranges.some((r) => l.pos + 1 >= r.from && l.pos + 1 < r.to),
   )
   return countWords(text) + countWords(labels.map((l) => l.text).join(' '))
 }

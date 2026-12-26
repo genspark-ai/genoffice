@@ -3,21 +3,24 @@ import { readVsdx, writeVsdx } from '@genoffice/vsdx-reader'
 import { boardToVisio } from '../src/main/board-to-visio'
 import { svgPath } from '../src/main/svg-path'
 import { visioToBoard } from '../src/main/visio-to-board'
-import { boardSchema, type Board, type Shape } from '../src/shared/board'
+import { boardSchema, type Board, type Page, type Shape } from '../src/shared/board'
+import { onePage } from './one-page'
 
 const PNG =
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=='
 
 function board(shapes: unknown[]): Board {
-  return boardSchema.parse({ format: 'genoffice-whiteboard', version: 1, title: 'Flow', shapes })
+  return boardSchema.parse(onePage(shapes as Shape[], 'Flow'))
 }
 
-async function roundTrip(source: Board): Promise<Shape[]> {
+async function reopened(source: Board): Promise<Page[]> {
   const bytes = await writeVsdx(boardToVisio(source).pages, { title: source.title })
   const doc = await readVsdx(bytes)
   expect(doc.warnings).toEqual([])
-  return visioToBoard(doc, { title: source.title }).board.shapes
+  return visioToBoard(doc, { title: source.title }).board.pages
 }
+
+const roundTrip = async (source: Board): Promise<Shape[]> => (await reopened(source))[0].shapes
 
 const node = (id: string, x: number, y: number, extra: object = {}) => ({
   id,
@@ -52,7 +55,59 @@ describe('svgPath', () => {
 })
 
 describe('boardToVisio', () => {
-  it("keeps the board's line jumps as the page's, and a line's own over them", async () => {
+  it('keeps a line attached to a class that went out as its sections', async () => {
+    const shapes = await roundTrip(
+      board([
+        node('k', 0, 0, { shape: 'umlClass', text: 'Order\n---\n+ id: int', height: 120 }),
+        node('b', 400, 0),
+        {
+          id: 'l',
+          type: 'arrow',
+          x: 150,
+          y: 50,
+          width: 250,
+          height: 1,
+          color: '#334155',
+          points: [
+            { x: 0, y: 0 },
+            { x: 250, y: 0 },
+          ],
+          from: 'k',
+          to: 'b',
+        },
+      ]),
+    )
+    const line = shapes.find((shape) => shape.type === 'arrow') as Extract<Shape, { type: 'arrow' }>
+    expect(shapes.map((shape) => shape.id)).toContain(line.from)
+    expect(shapes.map((shape) => shape.id)).toContain(line.to)
+  })
+
+  it('keeps underlined words underlined, in a shape and on a line', async () => {
+    const [box, line] = await roundTrip(
+      board([
+        node('a', 0, 0, { underline: true }),
+        {
+          id: 'l',
+          type: 'arrow',
+          x: 0,
+          y: 300,
+          width: 200,
+          height: 1,
+          color: '#334155',
+          points: [
+            { x: 0, y: 0 },
+            { x: 200, y: 0 },
+          ],
+          label: 'sends',
+          underline: true,
+        },
+      ]),
+    )
+    expect(box).toMatchObject({ text: 'a', underline: true })
+    expect(JSON.stringify(line)).toContain('"underline":true')
+  })
+
+  it("keeps a page's line jumps as the Visio page's, and a line's own over them", async () => {
     const line = (id: string, x: number, y: number, dx: number, dy: number, extra = {}) => ({
       id,
       type: 'arrow',
@@ -67,23 +122,21 @@ describe('boardToVisio', () => {
       ],
       ...extra,
     })
-    const source = {
-      ...board([
-        line('down', 200, 0, 0, 300),
-        line('never', 0, 100, 400, 0, { jump: 'never' }),
-        line('own', 0, 200, 400, 0, { jump: 'sharp' }),
-      ]),
-      lineJumps: { style: 'square' as const, on: 'horizontal' as const },
-    }
-    const bytes = await writeVsdx(boardToVisio(source).pages, { title: source.title })
-    const back = visioToBoard(await readVsdx(bytes), { title: source.title }).board
+    const drawn = board([
+      line('down', 200, 0, 0, 300),
+      line('never', 0, 100, 400, 0, { jump: 'never' }),
+      line('own', 0, 200, 400, 0, { jump: 'sharp' }),
+    ])
+    const jumping = (lineJumps: Page['lineJumps']): Board => ({
+      ...drawn,
+      pages: [{ ...drawn.pages[0], lineJumps }],
+    })
+    const [back] = await reopened(jumping({ style: 'square', on: 'horizontal' }))
     expect(back.lineJumps).toEqual({ style: 'square', on: 'horizontal' })
     const arrows = back.shapes.filter((shape) => shape.type === 'arrow')
     expect(arrows.map((a) => a.jump)).toEqual([undefined, 'never', 'sharp'])
     // hidden line jumps are not drawn on the page either
-    const hidden = { ...source, lineJumps: { ...source.lineJumps, hidden: true } }
-    const page = await writeVsdx(boardToVisio(hidden).pages, { title: source.title })
-    const shown = visioToBoard(await readVsdx(page), { title: source.title }).board
+    const [shown] = await reopened(jumping({ style: 'square', on: 'horizontal', hidden: true }))
     expect(shown.lineJumps).toBeUndefined()
     // and neither are a line's own: the app draws none of them while the board hides jumps
     expect(shown.shapes.filter((shape) => shape.type === 'arrow').map((a) => a.jump)).toEqual([
@@ -391,5 +444,140 @@ describe('boardToVisio', () => {
     const { pages } = boardToVisio(board([]))
     expect(pages[0].items).toEqual([])
     expect((await readVsdx(await writeVsdx(pages))).pages[0].shapes).toEqual([])
+  })
+})
+
+describe('a board with pages', () => {
+  const SIZE = { width: 800, height: 600 }
+  const pages = (...held: Partial<Page>[]): Board =>
+    boardSchema.parse({
+      format: 'genoffice-whiteboard',
+      version: 2,
+      title: 'Flow',
+      pages: held.map((page, index) => ({ id: `p${index + 1}`, shapes: [], ...page })),
+    })
+  const frame = {
+    id: 'f',
+    type: 'frame',
+    x: 100,
+    y: 100,
+    width: 300,
+    height: 200,
+    color: '#ffffff',
+    text: 'Group',
+  } as Shape
+  const paged = pages(
+    {
+      name: 'Overview',
+      size: SIZE,
+      shapes: [
+        node('a', 100, 100),
+        node('b', 400, 300),
+        {
+          id: 'ab',
+          type: 'arrow',
+          x: 0,
+          y: 0,
+          width: 1,
+          height: 1,
+          color: '#334155',
+          points: [
+            { x: 250, y: 150 },
+            { x: 400, y: 350 },
+          ],
+        },
+      ] as Shape[],
+    },
+    {
+      name: 'Detail',
+      size: SIZE,
+      lineJumps: { style: 'gap' },
+      // the second lies off the page
+      shapes: [node('c', 100, 200), node('d', 940, 200)] as Shape[],
+    },
+  )
+
+  it('writes each page as its own Visio page, at the page size and from its corner', () => {
+    const { pages: drawn } = boardToVisio(paged)
+    expect(drawn.map(({ name, width, height }) => ({ name, width, height }))).toEqual([
+      { name: 'Overview', width: 800, height: 600 },
+      { name: 'Detail', width: 800, height: 600 },
+    ])
+    expect(drawn.map((page) => page.items.length)).toEqual([3, 2])
+    expect(drawn[0].items[0]).toMatchObject({ box: { x: 100, y: 100 } })
+    expect(drawn[1].items[0]).toMatchObject({ box: { x: 100, y: 200 } })
+    expect(drawn[1].items[1]).toMatchObject({ box: { x: 940, y: 200 } })
+    expect(drawn.map((page) => page.lineJumps)).toEqual([undefined, { style: 'gap' }])
+  })
+
+  it('opens again as the same pages with the same objects on each', async () => {
+    const again = await reopened(paged)
+    expect(again).toMatchObject([
+      { name: 'Overview', size: SIZE },
+      { name: 'Detail', size: SIZE, lineJumps: { style: 'gap' } },
+    ])
+    expect(again[0]).not.toHaveProperty('lineJumps')
+    const at = (page: Page, text: string) =>
+      page.shapes.find((shape) => 'text' in shape && shape.text === text)
+    expect(at(again[0], 'a')).toMatchObject({ x: 100, y: 100 })
+    expect(at(again[0], 'b')).toMatchObject({ x: 400, y: 300 })
+    expect(at(again[1], 'c')).toMatchObject({ x: 100, y: 200 })
+    expect(at(again[1], 'd')).toMatchObject({ x: 940, y: 200 })
+    expect(
+      again.map((page) => page.shapes.filter((shape) => shape.type === 'arrow').length),
+    ).toEqual([1, 0])
+    expect(again.flatMap((page) => page.shapes).some((shape) => shape.type === 'frame')).toBe(false)
+  })
+
+  it('tells pages of one name apart, and leaves a frame the user drew on its page', () => {
+    const { pages: drawn } = boardToVisio(
+      pages(
+        { name: 'Page', size: SIZE, shapes: [frame] },
+        { name: 'Page', size: SIZE },
+        { name: 'Page (2)', size: SIZE },
+      ),
+    )
+    expect(drawn.map((page) => page.name)).toEqual(['Page', 'Page (2)', 'Page (2) (2)'])
+    expect(drawn.map((page) => page.items.length)).toEqual([1, 0, 0])
+  })
+
+  it('numbers the pages that have no name', () => {
+    const { pages: drawn } = boardToVisio(pages({}, { name: 'Detail' }, { name: ' ' }))
+    expect(drawn.map((page) => page.name)).toEqual(['Page-1', 'Detail', 'Page-3'])
+  })
+
+  it('sizes a page that has no size around its objects, each page by its own', () => {
+    const { pages: drawn } = boardToVisio(
+      pages({ shapes: [node('a', 500, -700)] as Shape[] }, { size: SIZE }, {}),
+    )
+    expect(drawn.map(({ width, height }) => ({ width, height }))).toEqual([
+      { width: 320, height: 200 },
+      SIZE,
+      { width: 320, height: 200 },
+    ])
+    expect(drawn[0].items[0]).toMatchObject({ box: { x: 32, y: 32 } })
+  })
+
+  it('writes a painted frame as its box and its title bar', () => {
+    const painted = {
+      ...frame,
+      container: { fill: '#cadbea', heading: { height: 40, color: '#315575' } },
+    }
+    const [page] = boardToVisio(board([painted])).pages
+    expect(page.items).toMatchObject([
+      { fill: '#cadbea', box: { width: 300, height: 200 }, line: { weight: 1 } },
+      { fill: '#315575', box: { width: 300, height: 40 }, text: { value: 'Group' } },
+    ])
+    expect(page.items[0]).not.toHaveProperty('text')
+    expect(page.items[0]).not.toHaveProperty('line.dash')
+    // no room is kept above for a name that is in the title bar
+    expect(page).toMatchObject({ width: 364, height: 264 })
+  })
+
+  it('keeps a board without pages as one page around its objects', () => {
+    const { pages: drawn } = boardToVisio(board([frame]))
+    expect(drawn).toHaveLength(1)
+    expect(drawn[0].name).toBe('Flow')
+    expect(drawn[0]).toMatchObject({ width: 364, height: 292 })
   })
 })

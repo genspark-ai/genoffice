@@ -1,14 +1,26 @@
 import { useMemo, useState, type CSSProperties } from 'react'
 import type { StyleInfo, StyleParaProps, StyleRunProps, StyleUpsert } from '@genoffice/docx-engine'
-import { useI18n } from '../i18n/locale'
+import { useI18n, type StringKey } from '../i18n/locale'
 import { fontFamiliesFor } from '../font-list'
 import { cssFontFamily } from '../text-layout/font-rules'
 import { styleLabel, type StyleMap } from '../style-gallery'
-import { useModalKeys } from './modal-keys'
+import { ColorDropdown } from './ColorDropdown'
+import { ParagraphPreview } from './DialogPreviews'
+import { IconAlignCenter, IconAlignJustify, IconAlignLeft, IconAlignRight } from './icons'
+import { isSubmitEnter, useModalKeys } from './modal-keys'
+import { SpinField, stepOnGrid } from '@genoffice/ui'
 
 type Align = NonNullable<StyleParaProps['align']>
-const ALIGNS: Align[] = ['left', 'center', 'right', 'justify']
+const ALIGNS: Array<{ value: Align; labelKey: StringKey; Icon: typeof IconAlignLeft }> = [
+  { value: 'left', labelKey: 'appAlignLeft', Icon: IconAlignLeft },
+  { value: 'center', labelKey: 'appAlignCenter', Icon: IconAlignCenter },
+  { value: 'right', labelKey: 'appAlignRight', Icon: IconAlignRight },
+  { value: 'justify', labelKey: 'appAlignJustify', Icon: IconAlignJustify },
+]
 const LINE_SPACINGS = [1, 1.15, 1.5, 2, 2.5, 3]
+
+/** the sample of a character style: none of the paragraph's own settings */
+const NO_PARAGRAPH = { align: null, spaceBefore: null, spaceAfter: null, lineSpacing: null }
 
 /** The formatting the dialog edits; `undefined` = the style does not set it */
 export interface StyleFormValues {
@@ -102,6 +114,8 @@ interface Props {
   target: StyleInfo | null
   initial: StyleFormValues
   styles: StyleMap
+  /** the paragraph at the caret, for the sample */
+  sampleText?: string
   /** definitions queued for the save that the live map may not show yet */
   pending: Readonly<Record<string, StyleUpsert>>
   onSubmit: (up: StyleUpsert) => void
@@ -109,7 +123,15 @@ interface Props {
 }
 
 /** Word's Modify Style / New Style dialog, reduced to the formatting the pane cards show */
-export function StyleDialog({ target, initial, styles, pending, onSubmit, onClose }: Props) {
+export function StyleDialog({
+  target,
+  initial,
+  styles,
+  sampleText,
+  pending,
+  onSubmit,
+  onClose,
+}: Props) {
   const { t, lang } = useI18n()
   const modalKeys = useModalKeys(onClose)
   const [values, setValues] = useState(initial)
@@ -160,192 +182,242 @@ export function StyleDialog({ target, initial, styles, pending, onSubmit, onClos
         .filter(Boolean)
         .map((f) => cssFontFamily(f))
         .join(', ') || undefined,
-    fontSize: values.sizePt ? `${Math.min(28, Math.max(9, values.sizePt))}px` : undefined,
     fontWeight: values.bold ? 700 : 400,
     fontStyle: values.italic ? 'italic' : 'normal',
     color: values.color ? `#${values.color}` : undefined,
-    textAlign: values.align ?? undefined,
   }
   const num = (v: string): number | null => (v.trim() === '' ? null : Math.max(0, Number(v) || 0))
 
   return (
-    <div
-      className="modal-backdrop"
-      ref={modalKeys.ref}
-      onKeyDown={modalKeys.onKeyDown}
-      onMouseDown={(e) => e.target === e.currentTarget && onClose()}
-    >
-      <div className="modal style-dialog">
+    <div className="modal-backdrop" ref={modalKeys.ref} onKeyDown={modalKeys.onKeyDown}>
+      <div className="modal dlg fmt-dlg style-dialog">
         <h2>{t(creating ? 'ribbonStyleDialogNew' : 'ribbonStyleDialogModify')}</h2>
-        <div className="font-dialog-row">
-          <label>
-            {t('ribbonStyleDialogName')}
-            <input
-              value={values.name}
-              autoFocus
-              onChange={(e) => set('name', e.target.value)}
-              onKeyDown={(e) => e.key === 'Enter' && submit()}
-            />
-          </label>
-          <label>
-            {t('ribbonStyleDialogType')}
-            <select
-              value={values.type}
-              disabled={!creating}
-              onChange={(e) => {
-                set('type', e.target.value as StyleFormValues['type'])
-                set('basedOn', null)
-              }}
-            >
-              <option value="paragraph">{t('ribbonStyleTypeParagraph')}</option>
-              <option value="character">{t('ribbonStyleTypeCharacter')}</option>
-            </select>
-          </label>
-        </div>
-        {nameTaken && <div className="style-dialog-error">{t('ribbonStyleDialogNameTaken')}</div>}
-        <div className="font-dialog-row">
-          <label>
-            {t('ribbonStyleDialogBasedOn')}
-            <select
-              value={values.basedOn ?? ''}
-              onChange={(e) => set('basedOn', e.target.value || null)}
-            >
-              <option value="">{t('ribbonStyleDialogNoBase')}</option>
-              {bases.map((s) => (
-                <option key={s.styleId} value={s.styleId}>
-                  {styleLabel(s, t)}
-                </option>
-              ))}
-            </select>
-          </label>
-        </div>
-        <div className="font-dialog-row">
-          <label>
-            {t('ribbonFontLatin')}
-            <select value={values.font} onChange={(e) => set('font', e.target.value)}>
-              <option value="">{'\u2014'}</option>
-              {fonts.map((f) => (
-                <option key={f} value={f}>
-                  {f}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label>
-            {t('ribbonFontEastAsia')}
-            <select
-              value={values.eastAsiaFont}
-              onChange={(e) => set('eastAsiaFont', e.target.value)}
-            >
-              <option value="">{'\u2014'}</option>
-              {eastAsiaFonts.map((f) => (
-                <option key={f} value={f}>
-                  {f}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="style-dialog-num">
-            {t('appFontSizeLabel')}
-            <input
-              type="number"
-              min={1}
-              max={1638}
-              step={0.5}
-              value={values.sizePt ?? ''}
-              onChange={(e) => set('sizePt', num(e.target.value))}
-            />
-          </label>
-          <label className="font-check">
-            <input
-              type="checkbox"
-              checked={values.bold}
-              onChange={(e) => set('bold', e.target.checked)}
-            />
-            {t('appFontBold')}
-          </label>
-          <label className="font-check">
-            <input
-              type="checkbox"
-              checked={values.italic}
-              onChange={(e) => set('italic', e.target.checked)}
-            />
-            {t('appFontItalic')}
-          </label>
-          <label className="style-dialog-color">
-            {t('appFontColor')}
-            <input
-              type="color"
-              className="font-color-input"
-              value={`#${values.color || '000000'}`}
-              onChange={(e) => set('color', e.target.value.slice(1).toUpperCase())}
-            />
-          </label>
-        </div>
-        {values.type === 'paragraph' && (
-          <div className="font-dialog-row">
-            <label>
-              {t('appAlignment')}
-              <select
-                value={values.align ?? ''}
-                onChange={(e) => set('align', (e.target.value || null) as Align | null)}
-              >
-                <option value="">{'\u2014'}</option>
-                {ALIGNS.map((a) => (
-                  <option key={a} value={a}>
-                    {t(
-                      a === 'left'
-                        ? 'appAlignLeft'
-                        : a === 'center'
-                          ? 'appAlignCenter'
-                          : a === 'right'
-                            ? 'appAlignRight'
-                            : 'appAlignJustify',
-                    )}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="style-dialog-num">
-              {t('appSpaceBefore')}
-              <input
-                type="number"
-                min={0}
-                step={1}
-                value={values.spaceBeforePt ?? ''}
-                onChange={(e) => set('spaceBeforePt', num(e.target.value))}
-              />
-            </label>
-            <label className="style-dialog-num">
-              {t('appSpaceAfter')}
-              <input
-                type="number"
-                min={0}
-                step={1}
-                value={values.spaceAfterPt ?? ''}
-                onChange={(e) => set('spaceAfterPt', num(e.target.value))}
-              />
-            </label>
-            <label className="style-dialog-num">
-              {t('appLineSpacingLabel')}
-              <select
-                value={values.lineSpacing ?? ''}
-                onChange={(e) =>
-                  set('lineSpacing', e.target.value === '' ? null : Number(e.target.value))
-                }
-              >
-                <option value="">{'\u2014'}</option>
-                {LINE_SPACINGS.map((v) => (
-                  <option key={v} value={v}>
-                    {v}
-                  </option>
-                ))}
-              </select>
-            </label>
+        <div className="dlg-body">
+          <div className="dlg-panel fmt-one">
+            <div className="dlg-group">
+              <h3>{t('ribbonPropertiesTitle')}</h3>
+              <div className="font-dialog-row dlg-grid">
+                <label className="dlg-field">
+                  <span className="dlg-label">{t('ribbonStyleDialogName')}</span>
+                  <input
+                    value={values.name}
+                    autoFocus
+                    onChange={(e) => set('name', e.target.value)}
+                    onKeyDown={(e) => isSubmitEnter(e) && submit()}
+                  />
+                </label>
+                {nameTaken && (
+                  <div className="style-dialog-error">{t('ribbonStyleDialogNameTaken')}</div>
+                )}
+                <label className="dlg-field">
+                  <span className="dlg-label">{t('ribbonStyleDialogType')}</span>
+                  <select
+                    value={values.type}
+                    disabled={!creating}
+                    onChange={(e) => {
+                      set('type', e.target.value as StyleFormValues['type'])
+                      set('basedOn', null)
+                    }}
+                  >
+                    <option value="paragraph">{t('ribbonStyleTypeParagraph')}</option>
+                    <option value="character">{t('ribbonStyleTypeCharacter')}</option>
+                  </select>
+                </label>
+                <label className="dlg-field">
+                  <span className="dlg-label">{t('ribbonStyleDialogBasedOn')}</span>
+                  <select
+                    value={values.basedOn ?? ''}
+                    onChange={(e) => set('basedOn', e.target.value || null)}
+                  >
+                    <option value="">{t('ribbonStyleDialogNoBase')}</option>
+                    {bases.map((s) => (
+                      <option key={s.styleId} value={s.styleId}>
+                        {styleLabel(s, t)}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+            </div>
+            <div className="dlg-group">
+              <h3>{t('ribbonTcFormatting')}</h3>
+              <div className="style-format-font">
+                <label className="dlg-field fmt-above">
+                  <span className="dlg-label">{t('ribbonFontLatin')}</span>
+                  <select value={values.font} onChange={(e) => set('font', e.target.value)}>
+                    <option value="">{'\u2014'}</option>
+                    {fonts.map((f) => (
+                      <option key={f} value={f}>
+                        {f}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="dlg-field fmt-above">
+                  <span className="dlg-label">{t('appFontSizeLabel')}</span>
+                  <SpinField
+                    onStep={(d) =>
+                      set(
+                        'sizePt',
+                        stepOnGrid(values.sizePt ?? 1, d, { step: 0.5, min: 1, max: 1638 }),
+                      )
+                    }
+                  >
+                    <input
+                      type="number"
+                      min={1}
+                      max={1638}
+                      step={0.5}
+                      value={values.sizePt ?? ''}
+                      onChange={(e) => set('sizePt', num(e.target.value))}
+                    />
+                  </SpinField>
+                </label>
+                <div className="style-toggles">
+                  <label
+                    className="style-toggle style-toggle-bold"
+                    data-glyph="B"
+                    title={t('appFontBold')}
+                  >
+                    <input
+                      type="checkbox"
+                      aria-label={t('appFontBold')}
+                      checked={values.bold}
+                      onChange={(e) => set('bold', e.target.checked)}
+                    />
+                    <span>{t('appFontBold')}</span>
+                  </label>
+                  <label
+                    className="style-toggle style-toggle-italic"
+                    data-glyph="I"
+                    title={t('appFontItalic')}
+                  >
+                    <input
+                      type="checkbox"
+                      aria-label={t('appFontItalic')}
+                      checked={values.italic}
+                      onChange={(e) => set('italic', e.target.checked)}
+                    />
+                    <span>{t('appFontItalic')}</span>
+                  </label>
+                </div>
+                <div className="dlg-field fmt-above">
+                  <span className="dlg-label">{t('appFontColor')}</span>
+                  <ColorDropdown
+                    value={values.color || null}
+                    autoLabel={t('ribbonAutomatic')}
+                    ariaLabel={t('appFontColor')}
+                    onPick={(hex) => set('color', hex ?? '')}
+                  />
+                </div>
+                <label className="dlg-field fmt-above">
+                  <span className="dlg-label">{t('ribbonFontEastAsia')}</span>
+                  <select
+                    value={values.eastAsiaFont}
+                    onChange={(e) => set('eastAsiaFont', e.target.value)}
+                  >
+                    <option value="">{'\u2014'}</option>
+                    {eastAsiaFonts.map((f) => (
+                      <option key={f} value={f}>
+                        {f}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+              {values.type === 'paragraph' && (
+                <div className="style-format-para">
+                  <div className="style-toggles" role="group" aria-label={t('appAlignment')}>
+                    {ALIGNS.map(({ value, labelKey, Icon }) => (
+                      <button
+                        key={value}
+                        type="button"
+                        className="style-toggle"
+                        aria-label={t(labelKey)}
+                        aria-pressed={values.align === value}
+                        title={t(labelKey)}
+                        // pressed again, the style sets no alignment of its own
+                        onClick={() => set('align', values.align === value ? null : value)}
+                      >
+                        <Icon size={16} />
+                      </button>
+                    ))}
+                  </div>
+                  <label className="dlg-field fmt-above">
+                    <span className="dlg-label">{t('appLineSpacingLabel')}</span>
+                    <select
+                      value={values.lineSpacing ?? ''}
+                      onChange={(e) =>
+                        set('lineSpacing', e.target.value === '' ? null : Number(e.target.value))
+                      }
+                    >
+                      <option value="">{'\u2014'}</option>
+                      {LINE_SPACINGS.map((v) => (
+                        <option key={v} value={v}>
+                          {v}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="dlg-field fmt-above">
+                    <span className="dlg-label">{t('appSpaceBefore')}</span>
+                    <SpinField
+                      onStep={(d) =>
+                        set(
+                          'spaceBeforePt',
+                          stepOnGrid(values.spaceBeforePt ?? 0, d, { step: 1, min: 0, max: 1584 }),
+                        )
+                      }
+                    >
+                      <input
+                        type="number"
+                        min={0}
+                        step={1}
+                        value={values.spaceBeforePt ?? ''}
+                        onChange={(e) => set('spaceBeforePt', num(e.target.value))}
+                      />
+                    </SpinField>
+                  </label>
+                  <label className="dlg-field fmt-above">
+                    <span className="dlg-label">{t('appSpaceAfter')}</span>
+                    <SpinField
+                      onStep={(d) =>
+                        set(
+                          'spaceAfterPt',
+                          stepOnGrid(values.spaceAfterPt ?? 0, d, { step: 1, min: 0, max: 1584 }),
+                        )
+                      }
+                    >
+                      <input
+                        type="number"
+                        min={0}
+                        step={1}
+                        value={values.spaceAfterPt ?? ''}
+                        onChange={(e) => set('spaceAfterPt', num(e.target.value))}
+                      />
+                    </SpinField>
+                  </label>
+                </div>
+              )}
+            </div>
           </div>
-        )}
-        <div className="style-dialog-preview" style={preview}>
-          AaBbCcYyZz
+          <ParagraphPreview
+            className="style-dialog-preview"
+            text={sampleText}
+            look={preview}
+            alone={values.type === 'character'}
+            sample={
+              values.type === 'character'
+                ? { ...NO_PARAGRAPH, sizePt: values.sizePt }
+                : {
+                    sizePt: values.sizePt,
+                    align: values.align,
+                    spaceBefore: values.spaceBeforePt,
+                    spaceAfter: values.spaceAfterPt,
+                    lineSpacing: values.lineSpacing,
+                  }
+            }
+          />
         </div>
         <div className="modal-actions">
           <button className="btn-ghost" onClick={onClose}>

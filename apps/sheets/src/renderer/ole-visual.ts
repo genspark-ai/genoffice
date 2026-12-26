@@ -10,6 +10,8 @@
  * caption text, so the decision is unit-testable without React.
  */
 
+import type { WorkbookOpenObjectResult } from '../shared/desktop-api'
+
 export type OleRenderKind = 'preview' | 'placeholder'
 
 /// Which form an `ole` visual renders as. `previewFailed` is the media
@@ -70,4 +72,13 @@ export function oleFrameStyle(visual: {
     style.background = visual.fillColor
   }
   return style
+}
+
+/// What to tell the user after asking the main process to open an object's
+/// file; null when it opened or a dialog already said what happened.
+export function oleOpenNotice(
+  result: WorkbookOpenObjectResult,
+): 'appObjectLinked' | 'appObjectNotOpened' | null {
+  if (result === 'linked') return 'appObjectLinked'
+  return result === 'unreadable' || result === 'failed' ? 'appObjectNotOpened' : null
 }

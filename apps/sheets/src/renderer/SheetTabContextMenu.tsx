@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { ColorPicker } from '@genoffice/ui'
 
 import { useI18n } from './i18n/locale'
-import { useModalDialog } from './modal-dialog'
+import { onEnter, useModalDialog } from './modal-dialog'
 import type { SheetTabActions, SheetTabInfo } from './sheet-tab-actions'
 import {
   insertIndex,
@@ -339,21 +339,18 @@ function DialogFrame({
   const { t } = useI18n()
   const modal = useModalDialog(onClose)
   return (
-    <div className="dialog-backdrop" onClick={onClose}>
-      <div
-        className="format-cells-dialog sheet-tab-dialog"
-        role="dialog"
-        {...modal}
-        aria-label={title}
-        onClick={(event) => event.stopPropagation()}
-      >
-        <header>{title}</header>
-        <section className="dialog-body">{children}</section>
-        <div className="dialog-actions">
-          <button className="secondary" onClick={onClose}>
+    <div className="modal-backdrop dialog-backdrop">
+      <div className="modal dlg sheet-tab-dlg" role="dialog" {...modal} aria-label={title}>
+        <h2>{title}</h2>
+        <div className="dlg-body">
+          <div className="dlg-panel">{children}</div>
+        </div>
+        <div className="modal-actions">
+          <span className="dlg-actions-gap" />
+          <button type="button" onClick={onClose}>
             {t('dlgCancel')}
           </button>
-          <button className="primary-action" disabled={okDisabled} onClick={onOk}>
+          <button type="button" className="primary" disabled={okDisabled} onClick={onOk}>
             {t('dlgOk')}
           </button>
         </div>
@@ -376,22 +373,20 @@ function InsertSheetDialog({
   }
   return (
     <DialogFrame title={t('dlgSheetInsertTitle')} onClose={onClose} onOk={ok}>
-      <div className="sheet-tab-list" role="listbox" aria-label={t('dlgSheetInsertTitle')}>
+      <div className="dlg-list" role="listbox" aria-label={t('dlgSheetInsertTitle')}>
         <button
           type="button"
           role="option"
           aria-selected="true"
-          className="selected"
+          className="active"
           autoFocus
           onDoubleClick={ok}
-          onKeyDown={(event) => {
-            if (event.key === 'Enter') ok()
-          }}
+          onKeyDown={onEnter(ok)}
         >
           {t('dlgSheetInsertWorksheet')}
         </button>
       </div>
-      <p className="dialog-note">{t('dlgSheetInsertNote')}</p>
+      <p className="dlg-note">{t('dlgSheetInsertNote')}</p>
     </DialogFrame>
   )
 }
@@ -419,12 +414,12 @@ function MoveCopySheetDialog({
   }
   return (
     <DialogFrame title={t('dlgSheetMoveTitle')} onClose={onClose} onOk={ok}>
-      <label className="dialog-span sheet-tab-label">
-        {t('dlgSheetMoveBefore')}
+      <label className="dlg-above">
+        <span className="dlg-label">{t('dlgSheetMoveBefore')}</span>
         <select
           autoFocus
           size={Math.min(10, Math.max(4, sheets.length + 1))}
-          className="sheet-tab-select"
+          className="sheet-tab-names"
           value={before}
           onChange={(event) => setBefore(event.target.value)}
           onDoubleClick={ok}
@@ -437,11 +432,17 @@ function MoveCopySheetDialog({
           <option value={END}>{t('dlgSheetMoveToEnd')}</option>
         </select>
       </label>
-      <label className="dialog-check">
-        <input type="checkbox" checked={copy} onChange={(event) => setCopy(event.target.checked)} />
-        {t('dlgSheetMoveCreateCopy')}
-      </label>
-      <p className="dialog-note">{t('dlgSheetMoveNote')}</p>
+      <div className="dlg-check-list">
+        <label className="dlg-check">
+          <input
+            type="checkbox"
+            checked={copy}
+            onChange={(event) => setCopy(event.target.checked)}
+          />
+          {t('dlgSheetMoveCreateCopy')}
+        </label>
+      </div>
+      <p className="dlg-note">{t('dlgSheetMoveNote')}</p>
     </DialogFrame>
   )
 }
@@ -469,13 +470,13 @@ function UnhideSheetDialog({
       onOk={ok}
       okDisabled={picked.length === 0}
     >
-      <label className="dialog-span sheet-tab-label">
-        {t('dlgSheetUnhideList')}
+      <label className="dlg-above">
+        <span className="dlg-label">{t('dlgSheetUnhideList')}</span>
         <select
           autoFocus
           multiple
           size={Math.min(10, Math.max(4, sheets.length))}
-          className="sheet-tab-select"
+          className="sheet-tab-names"
           value={picked as string[]}
           onChange={(event) =>
             setPicked(Array.from(event.target.selectedOptions, (option) => option.value))

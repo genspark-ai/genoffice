@@ -126,6 +126,13 @@ describe('page boxes of a pass', () => {
     expect(boxes[1].margin).toMatchObject({ left: 48, right: 96 })
   })
 
+  it('ends the body of a page where a footer picture standing over it does', () => {
+    const cuts = threePages().slice(0, 2)
+    cuts[1].hf = { ...cuts[1].hf, footerRisePx: 196 }
+    const boxes = pageBoxesOf(cuts, { ...input, settingsOf: () => portrait })
+    expect(boxes.map((b) => b.margin.bottom)).toEqual([96, 196])
+  })
+
   it('keeps one sheet across a turn drawn without a band', () => {
     const cuts = threePages()
     cuts[1].gap = gap({ kind: 'cut', heightPx: 0, marginBottomPx: 0, marginTopPx: 0 })

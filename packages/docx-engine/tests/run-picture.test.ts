@@ -304,8 +304,8 @@ describe('run-level picture geometry on save', () => {
 
     const turned = patchRunPictureXml(floating.xml, { ...same, rotDeg: 90, flipV: true })
     expect(turned).toContain('<a:xfrm rot="5400000" flipV="1">')
-    // 200 x 133.3 px turned a quarter: the bounding box is taller by the difference
-    expect(turned).toContain('<wp:effectExtent l="0" t="317500" r="0" b="317500"/>')
+    // Word swaps the sides of a quarter turn itself
+    expect(turned).toContain('<wp:effectExtent l="0" t="0" r="0" b="0"/>')
     expect(turned).toContain(`<wp:positionH relativeFrom="column">${posOffset(0)}</wp:positionH>`)
     expect(await reparse(turned)).toMatchObject({ rotDeg: 90, flipV: true, wrap: floating.wrap })
     // what the file already says is not written again
@@ -321,13 +321,13 @@ describe('run-level picture geometry on save', () => {
   it('keeps the room of a turn in step with a resize, in the same save or a later one', async () => {
     const floating = await runPicture(anchoredPicture({ posH: posOffset(0), posV: posOffset(0) }))
     const turnedAt = (xml: string, widthPx: number, heightPx: number) =>
-      patchRunPictureXml(xml, { ...geometryOf(floating), widthPx, heightPx, rotDeg: 90 })
-    // 100 x 40 px: 30 px more above and below
+      patchRunPictureXml(xml, { ...geometryOf(floating), widthPx, heightPx, rotDeg: 30 })
+    // 100 x 40 px covers 106.6 x 84.6 px at 30°
     const both = turnedAt(floating.xml, 100, 40)
     expect(both).toContain('<wp:extent cx="952500" cy="381000"/>')
-    expect(both).toContain('<wp:effectExtent l="0" t="285750" r="0" b="285750"/>')
+    expect(both).toContain('<wp:effectExtent l="31445" t="212603" r="31445" b="212603"/>')
     const later = turnedAt(turnedAt(floating.xml, 200, 133), 100, 40)
-    expect(later).toContain('<wp:effectExtent l="0" t="285750" r="0" b="285750"/>')
+    expect(later).toContain('<wp:effectExtent l="31445" t="212603" r="31445" b="212603"/>')
     expect(later.match(/<wp:effectExtent\b/g)).toHaveLength(1)
     expect(turnedAt(later, 100, 40)).toBe(later)
   })

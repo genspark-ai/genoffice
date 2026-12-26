@@ -95,6 +95,13 @@ function withoutRedact(marks: Array<{ type?: string }> | undefined) {
   return kept.length ? kept : undefined
 }
 
+/** Every label in a file's source, spans the editor keeps as raw HTML included. */
+export function redactLabelsInSource(markdown: string): string[] {
+  return [...markdown.matchAll(/<span\b[^>]*\bdata-redaction\b[^>]*>/gi)].flatMap(
+    (span) => /\bdata-label\s*=\s*["']([^"']*)/i.exec(span[0])?.[1] ?? [],
+  )
+}
+
 /** The labels currently withheld in a document, for the model's instruction. */
 export function redactLabels(node: unknown): string[] {
   const out: string[] = []

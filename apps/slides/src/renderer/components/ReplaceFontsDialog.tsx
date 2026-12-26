@@ -4,7 +4,7 @@
  * fonts in use read again.
  */
 import { useEffect, useState } from 'react'
-import { BUILTIN_FONT_FAMILIES, partitionFontFamilies } from '@genoffice/ui'
+import { BUILTIN_FONT_FAMILIES, Dropdown, fieldLabel, partitionFontFamilies } from '@genoffice/ui'
 import { useModalDialog } from './modal-dialog'
 import { useI18n } from '../i18n/locale'
 import { useSystemFontFamilies } from '../system-fonts'
@@ -50,30 +50,33 @@ export function ReplaceFontsDialog({
     }
   }
 
+  const picker = (
+    label: string,
+    value: string,
+    fonts: readonly string[],
+    onPick: (font: string) => void,
+  ) => (
+    <label className="dlg-field txt-above">
+      <span className="dlg-label">{fieldLabel(label)}</span>
+      <Dropdown
+        value={value}
+        ariaLabel={fieldLabel(label)}
+        options={fonts.map((font) => ({ value: font, label: font }))}
+        onPick={onPick}
+      />
+    </label>
+  )
+
   return (
     <div className="modal-backdrop">
-      <div className="modal" {...dialogProps} onClick={(e) => e.stopPropagation()}>
+      <div className="modal dlg txt-dlg replace-fonts-dlg" {...dialogProps}>
         <h2 id={titleId}>{t('ribbonReplaceFontTitle')}</h2>
-        <label>
-          {t('ribbonReplaceFontReplace')}
-          <select value={from} onChange={(e) => setFrom(e.target.value)}>
-            {used.map((font) => (
-              <option key={font} value={font}>
-                {font}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label>
-          {t('ribbonReplaceFontWith')}
-          <select value={target} onChange={(e) => setTo(e.target.value)}>
-            {choices.map((font) => (
-              <option key={font} value={font}>
-                {font}
-              </option>
-            ))}
-          </select>
-        </label>
+        <div className="dlg-body">
+          <div className="replace-fonts-fields">
+            {picker(t('ribbonReplaceFontReplace'), from, used, setFrom)}
+            {picker(t('ribbonReplaceFontWith'), target, choices, setTo)}
+          </div>
+        </div>
         <div className="modal-actions">
           <button onClick={onClose}>{t('paneCsdClose')}</button>
           <button className="primary" disabled={busy || !from || !target} onClick={replace}>

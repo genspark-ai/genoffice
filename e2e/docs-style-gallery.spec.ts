@@ -124,11 +124,12 @@ test.describe('docs quick style gallery', () => {
         .toBe(true)
       await pane.locator('.styles-pane-search').fill('')
       await expect(pane.locator('.styles-pane-search')).toHaveValue('')
-      await pane.locator('.styles-pane-foot select').selectOption('all')
+      await pane.locator('.styles-pane-foot .gs-dd-btn').click()
+      await editorPage.locator('.gs-dd-item', { hasText: 'All styles' }).click()
       // count() reads once, and the list re-renders when the filter clears — the
       // read could still see the two filtered cards above. Poll for the value.
       await expect.poll(() => pane.locator('.style-pane-card').count()).toBeGreaterThan(20)
-      await pane.locator('.nav-pane-close').click()
+      await pane.locator('.pfp-close').click()
       await expect(pane).toHaveCount(0)
     } finally {
       await closeAndSaveVideo(launched, 'docs-style-gallery')

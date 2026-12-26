@@ -110,6 +110,7 @@ import {
 } from '@genoffice/ui'
 
 import {
+  IConfirmService,
   CellValueType,
   getNumfmtParseValueFilter,
   BooleanNumber,
@@ -118,6 +119,7 @@ import {
   isRealNum,
   IUndoRedoService,
   IUniverInstanceService,
+  LocaleService,
   LocaleType,
   mergeLocales,
   RANGE_TYPE,
@@ -249,7 +251,13 @@ import {
   resolveScopeChip,
   type DataExtent,
 } from './ai/selection-scope'
-import { isSelectionDrag, type Point, type SelectionAskAnchor } from './ai/selection-ask'
+import {
+  clipToViewport,
+  isSelectionDrag,
+  type Point,
+  type SelectionAskAnchor,
+} from './ai/selection-ask'
+import { rangeScreenRect } from './shape-draw'
 import { createAiDocument } from './ai/create-document'
 import { createWorkbookSkill } from './ai/workbook-skill'
 import { findWorkbookCells, selectWorkbookRange } from './ai/workbook-search'
@@ -346,6 +354,7 @@ import {
   addMark,
   clearMark,
   hasPendingRedactionChange,
+  labelsIn,
   indexFor,
   redactIntentFor,
   type MarkKey,
@@ -404,6 +413,7 @@ import { installDeletedLineInfo } from './deleted-line-info'
 import { installFilterRangeOutlineSuppression } from './filter-range-outline'
 import { createSheetTabActions } from './sheet-tab-actions'
 import { installVeryHiddenSheetGuard } from './very-hidden-sheets'
+import { axisFileSize, EXCEL_MAX_COL_WIDTH_CHARS, installAxisSizeLimit } from './axis-size-limit'
 import { installFormulaBarAutosize } from './formula-bar-autosize'
 import { installFormulaBarSurface } from './formula-bar-surface'
 import {
@@ -429,12 +439,14 @@ import { installCfDisplayKeyCompare } from './cf-duplicate-key'
 import { installCfFormulaFold } from './cf-formula-fold'
 import { installSheetRenameFix } from './sheet-rename-fix'
 import { installArrowCollapse } from './arrow-collapse-fix'
+import { installBackwardTab } from './backward-tab'
 import {
   effectiveSheetProtection,
   fileSheetProtection,
   installSheetProtectionGuard,
   setProgressivePreviewEditable,
 } from './sheet-protection'
+import { installReadOnlyFormulaBarFocusRelease } from './context-reset'
 import type { SheetProtectionAllow } from '@genoffice/xlsx-gateway/gateway/xlsx-protection'
 import { installCtrlDragFill } from './ctrl-drag-fill'
 import { installContextSubmenuReopenFix } from './context-submenu-reopen-fix'
@@ -454,7 +466,7 @@ import { installCfEmptySheetFastPath } from './cf-empty-fast-path'
 import { installOtherFormulaAnchor } from './other-formula-anchor'
 import { installMergeBorderFix } from './merge-border-fix'
 import { installThickBorderFix } from './thick-border-fix'
-import { installCenterContinuousRender } from './center-continuous'
+import { installCenterAcrossCopy, installCenterContinuousRender } from './center-continuous'
 import { installExcelFilterButton } from './filter-button-excel-style'
 import {
   extendLargeFilterRange,
@@ -477,6 +489,7 @@ import { installSparseSheetRender } from './sparse-sheet-render'
 import { installCopyAnimationIdle } from './copy-animation-idle'
 import { installNumberAsTextAlertSeverity } from './number-as-text-alert'
 import { installFormulaStreamHold } from './formula-stream-hold'
+import { installGridFocusGuard } from './grid-focus-guard'
 import { installRichTextBidiFix } from './rich-text-bidi-fix'
 import { installRtlTextDirectionFix } from './rtl-text-fix'
 import { installRtlGridMirror } from './rtl-grid-mirror'
@@ -493,6 +506,7 @@ import {
   SELECT_SHEET_HOME_ID,
 } from './excel-shortcuts'
 import { InsertDeleteCellsDialog } from './InsertDeleteCellsDialog'
+import { SortWarningDialog } from './SortWarningDialog'
 import { runCellsChoice } from './insert-delete-cells'
 import type { CellsMode } from './insert-delete-cells'
 import { installFormatPainter } from './format-painter'
@@ -518,6 +532,8 @@ import {
   hideFromAiLocale,
   insertRowsBelowLocale,
   numberAsTextAlertLocale,
+  parameterNameLocale,
+  movedConfirmLocale,
 } from './univer-locales'
 import { installRuleDetail } from './univer-rule-detail'
 import { installActiveCellDataValidationChrome } from './data-validation-dropdown'
@@ -558,6 +574,7 @@ import { installYearfracFix } from './yearfrac-function'
 import { installLookupArrayVectorFix } from './lookup-vector'
 import {
   handleRibbonCommand as handleRibbonCommandImpl,
+  prepareCustomSort as prepareCustomSortImpl,
   type RibbonCommandContext,
 } from './ribbon-actions'
 import {
@@ -582,10 +599,11 @@ import { effectivePageBreaks, installPageBreakPreview } from './page-break-previ
 import { mapProtectedRanges } from './protected-ranges'
 import {
   handleSave as handleSaveImpl,
-  stripIpcErrorWrapper,
+  mainProcessReason,
   type SaveContext,
   type SaveOutcome,
 } from './save-actions'
+import { reannounceSelections, type WorkbookView } from './save-view-carry'
 import {
   applyChartEdit as applyChartEditImpl,
   applyShapeEdit as applyShapeEditImpl,
@@ -645,14 +663,22 @@ import { lastSurvivingScreenLine, netAxisDelta, screenToFile } from './view-tran
 import { selectionFormatEquals, toSelectionFormat, type SelectionFormat } from './selection-format'
 import { ExcelShell, type SelectedShapeRibbon } from './ExcelShell'
 import { RecoveryDialog } from './RecoveryDialog'
-import { EncryptedWorkbookPasswordDialog } from './EncryptedWorkbookPasswordDialog'
+import {
+  EncryptedWorkbookPasswordDialog,
+  type EncryptedPasswordFailure,
+} from './EncryptedWorkbookPasswordDialog'
+import { errorText } from './error-text'
+import { FullLoadDialog } from './FullLoadDialog'
 import { ChangeWorkbookPasswordDialog } from './ChangeWorkbookPasswordDialog'
 import { ToastHost } from './toast'
 import { showToast } from './toast-bus'
+import { type SortColumn } from './sort-columns'
 import { AdvancedFilterDialog, type AdvancedFilterColumn } from './AdvancedFilterDialog'
 import { EquationDialog } from './EquationDialog'
 import { IconsDialog } from './IconsDialog'
 import { RecommendedChartsDialog } from './RecommendedChartsDialog'
+import { menuHistoryTarget } from './global-shortcuts'
+import { runMenuSelectAll } from './menu-select-all'
 import { installPictureTransfer } from './picture-paste'
 import { installCellImageClear } from './cell-image-clear'
 import { cellHoldsPicture } from './cell-image-float'
@@ -678,11 +704,19 @@ import {
 import { SlicerFieldPicker, SlicerPanels, type SlicerUiState } from './SlicerPanel'
 import { WatchWindowPanel, watchKey, type WatchCell, type WatchRowValue } from './WatchWindowPanel'
 import { ExternalLinksPanel } from './ExternalLinksPanel'
+import { installEngineConfirms } from './engine-dialogs'
+import { installContextSortWarning } from './context-sort-warning'
 import { breakExternalLinkFlow, updateExternalLinksFlow } from './external-links-flow'
 import { externalFileTarget } from './external-link-target'
-import { applyExternalLinkValues, journalExternalLinkLiterals } from './univer-sync'
+import {
+  applyExternalLinkValues,
+  characterWidthToPixels,
+  journalExternalLinkLiterals,
+  sheetFullyLoaded,
+} from './univer-sync'
+import { commonSize, type FormatSummary, summarizeFormat } from './format-summary'
 import { TimelineFieldPicker, TimelinePanels, type TimelineUiState } from './TimelinePanel'
-import type { DefinedNameAction, DefinedNameRow } from './NameManagerDialog'
+import type { DefinedNameAction, DefinedNameFailure, DefinedNameRow } from './NameManagerDialog'
 import { workbookMediaDataUrl } from './workbook-media'
 import {
   clearVisualSelection,
@@ -976,11 +1010,13 @@ export function App({
   /// to fully load the workbook first.
   const [fullLoadPrompt, setFullLoadPrompt] = useState<'ask' | 'tooLarge' | null>(null)
   const [encryptedPasswordPrompt, setEncryptedPasswordPrompt] = useState<{
-    readonly error: string | null
+    readonly failure: EncryptedPasswordFailure | null
     readonly resolve: (password: string | null) => void
   } | null>(null)
-  const requestEncryptedWorkbookPassword = (error: string | null): Promise<string | null> =>
-    new Promise((resolve) => setEncryptedPasswordPrompt({ error, resolve }))
+  const requestEncryptedWorkbookPassword = (
+    failure: EncryptedPasswordFailure | null,
+  ): Promise<string | null> =>
+    new Promise((resolve) => setEncryptedPasswordPrompt({ failure, resolve }))
   const answerEncryptedWorkbookPassword = (password: string | null): void => {
     const prompt = encryptedPasswordPrompt
     setEncryptedPasswordPrompt(null)
@@ -1032,6 +1068,8 @@ export function App({
   /// only a range the user deliberately dragged or shift-selected does.
   const [aiScope, setAiScope] = useState<FrozenSelection | null>(null)
   const [aiSelectionAskAnchor, setAiSelectionAskAnchor] = useState<SelectionAskAnchor | null>(null)
+  /** a request left unsent in the Ask AI popover, back in the field the next time; this workbook only */
+  const aiAskDraftRef = useRef('')
   const selectionDragRef = useRef<{
     start: Point
     initialRangeKey: string | null
@@ -1058,6 +1096,10 @@ export function App({
   /// True while the Insert → Symbol dialog is open.
   const [symbolDialogOpen, setSymbolDialogOpen] = useState(false)
   const [cellsDialog, setCellsDialog] = useState<CellsMode | null>(null)
+  /// Non-null while the Sort Warning is open: what goes on with its answer.
+  const [sortWarning, setSortWarning] = useState<{
+    readonly answer: (expand: boolean) => void
+  } | null>(null)
   const [screenshotDialogOpen, setScreenshotDialogOpen] = useState(false)
   const [iconsDialogOpen, setIconsDialogOpen] = useState(false)
   const [equationDialogOpen, setEquationDialogOpen] = useState(false)
@@ -1182,13 +1224,7 @@ export function App({
   /// Where the user was when a save started: the post-save session swap
   /// reinstalls the workbook, and the install consumes this instead of
   /// resetting the view to the first sheet's A1.
-  const viewRestoreRef = useRef<{
-    sheetId: string
-    row: number
-    column: number
-    viewRow: number
-    viewColumn: number
-  } | null>(null)
+  const viewRestoreRef = useRef<WorkbookView | null>(null)
   /// Set by a save's reopen: the next session-id change continues the same
   /// AI conversation instead of rehydrating it (which would show the live
   /// turn a second time under "Earlier conversation").
@@ -2349,23 +2385,21 @@ export function App({
       }
       return
     }
-    // A single cell offers its own text as the label, so the common case is
-    // one word of typing; a range has no text and starts empty.
-    let seed = ''
+    // A single cell shows its own text too, for the reader only: the label is
+    // made without it (RedactDialog in @genoffice/ui).
+    let selection = intent.dialog.rangeLabel
     if (request.isSingleCell) {
       try {
-        seed =
-          (
-            workbook
-              ?.getSheetBySheetId(request.sheetId)
-              ?.getRange(`${columnLabel(request.startColumn)}${request.startRow + 1}`)
-              .getValue() as string | undefined
-          )?.slice(0, 24) ?? ''
+        const value = workbook
+          ?.getSheetBySheetId(request.sheetId)
+          ?.getRange(intent.dialog.rangeLabel)
+          .getValue()
+        if (value !== null && value !== undefined && value !== '') selection += `: ${value}`
       } catch {
-        // An unreadable cell just means no seed offered.
+        // An unreadable cell just shows its address.
       }
     }
-    setRedactDialog({ ...intent.dialog, seed })
+    setRedactDialog({ ...intent.dialog, selection })
     if (sheetName === undefined) setRedactDialog(null)
   }
 
@@ -2514,13 +2548,17 @@ export function App({
           UniverPresetSheetsFindReplaceEnUS,
           UniverPresetSheetsSortEnUS,
           UniverPresetSheetsTableEnUS,
+          parameterNameLocale(UniverPresetSheetsCoreEnUS),
           numberAsTextAlertLocale(UniverPresetSheetsCoreEnUS),
           // last wins per namespace: feed the alert-patched pack through so
           // both sheets-ui patches survive the shallow merge
-          hideFromAiLocale(
-            insertRowsBelowLocale(numberAsTextAlertLocale(UniverPresetSheetsCoreEnUS)),
-            'en',
-          ),
+          movedConfirmLocale({
+            ...UniverPresetSheetsCoreEnUS,
+            ...hideFromAiLocale(
+              insertRowsBelowLocale(numberAsTextAlertLocale(UniverPresetSheetsCoreEnUS)),
+              'en',
+            ),
+          }),
         ),
       },
       presets: [
@@ -2561,6 +2599,7 @@ export function App({
     // lifecycle Rendered, and Excel draws no outline around a filtered range
     installFilterRangeOutlineSuppression(runtime)
     installVeryHiddenSheetGuard(runtime, lazyWorkbookRef)
+    installAxisSizeLimit(runtime, () => characterWidthToPixels(EXCEL_MAX_COL_WIDTH_CHARS))
     loadSnapshotIntoUniver(runtime, initialSnapshot, 'new-workbook', 'Untitled')
     univerRef.current = runtime
     // The hidden spare can have a canvas/editor before Univer finishes booting.
@@ -2574,6 +2613,8 @@ export function App({
     installInjectorResolutionGuard(runtime)
     // find-bar reveals share scrollToCell's broken freeze offset (r135)
     const findRevealDispose = installFindRevealFix(runtime)
+    // a workbook mounted late leaves the focus to the field that is typed in
+    const gridFocusDispose = installGridFocusGuard()
     // the grid is sized to the data, so a blank sheet stops scrolling a few
     // columns past its last cell; this extends it ahead of the viewport
     const gridGrowthDispose = installGridGrowth(runtime)
@@ -2737,6 +2778,7 @@ export function App({
     // Copying in a filtered sheet must skip hidden rows;
     // see filtered-copy.ts for why the built-in hook is not enough.
     const filteredCopyDisposable = installFilteredCopyHook(runtime)
+    const centerAcrossCopyDisposable = installCenterAcrossCopy(runtime)
     // A sort that cuts a shared formula group keeps the rest of the group (sort-formula-refs.ts).
     const sortFormulaRefsDisposable = installSortFormulaRefs(runtime)
     // CJK text sorts by pinyin instead of code point in the built-in sort comparator.
@@ -2837,6 +2879,7 @@ export function App({
     // Arrows on a multi-cell selection collapse to the active cell first,
     // then move one step (Excel), instead of stepping past the range edge.
     const arrowCollapseDisposable = installArrowCollapse(runtime)
+    const backwardTabDisposable = installBackwardTab(runtime)
     const sheetProtectionDisposable = installSheetProtectionGuard(runtime, {
       getState: () => lazyWorkbookRef.current,
       notifyPreview: notifyPreviewWait,
@@ -2845,6 +2888,7 @@ export function App({
         showToast(message, 'error')
       },
     })
+    const formulaBarFocusReleaseDisposable = installReadOnlyFormulaBarFocusRelease(runtime)
     const previewPermissionSub = runtime.univer
       .__getInjector()
       .get(SheetPermissionCheckController)
@@ -2959,6 +3003,17 @@ export function App({
     // Univer's own UI (rule-management panels, dialogs) follows the app
     // language instead of hard-coded English.
     void applyUniverLocale(runtime, getLang())
+    installEngineConfirms(
+      runtime.univer.__getInjector().get(IConfirmService),
+      runtime.univer.__getInjector().get(LocaleService),
+    )
+    // The engine's right-click Sort ascending / descending ask the ribbon's Sort
+    // Warning as well, before they sort part of a block of data.
+    const contextSortDisposable = installContextSortWarning(runtime, {
+      state: () => lazyWorkbookRef.current,
+      askSortExpansion: (answer) => setSortWarning({ answer }),
+      setMessage,
+    })
     // Rule-management panels show what each rule actually does: list options /
     // source range, CF formula text, ⚠ on #REF! dead rules.
     const ruleDetailDisposable = installRuleDetail(runtime)
@@ -3415,11 +3470,7 @@ export function App({
             autoHeightInfo?: number | Record<number, number>
           }
           const uniform = axisAttr.axis === 'row' ? attrParams.rowHeight : attrParams.colWidth
-          // a row of no pixels saves as one pixel: the save refuses a size of 0
-          const toFileSize = (pixels: number): number =>
-            axisAttr.axis === 'row'
-              ? Math.max(Math.round(pixels * 0.75 * 100) / 100, 0.75)
-              : pixelsToCharacterWidth(pixels)
+          const toFileSize = (pixels: number): number => axisFileSize(axisAttr.axis, pixels)
           for (const range of attrParams.ranges ?? []) {
             const start = axisAttr.axis === 'row' ? range.startRow : range.startColumn
             const end = axisAttr.axis === 'row' ? range.endRow : range.endColumn
@@ -4451,6 +4502,7 @@ export function App({
           const finalRangeKey = activeRangeKey()
           if (!gesture.selectionChanged && finalRangeKey === gesture.initialRangeKey) return
           const viewport = gridHost.getBoundingClientRect()
+          const selected = rangeScreenRect(runtime, bounds)
           setAiSelectionAskAnchor({
             pointer,
             bounds: {
@@ -4459,6 +4511,8 @@ export function App({
               right: viewport.right,
               bottom: viewport.bottom,
             },
+            selection: selected && clipToViewport(selected, viewport),
+            rtl: selected?.rtl ?? false,
           })
         } catch {
           setAiSelectionAskAnchor(null)
@@ -4553,6 +4607,7 @@ export function App({
       offAuthorChanged?.()
       undoRedoSub.unsubscribe()
       findRevealDispose()
+      gridFocusDispose()
       gridGrowthDispose()
       split.dispose()
       splitRef.current = null
@@ -4565,6 +4620,7 @@ export function App({
       prefersDark.removeEventListener('change', applyUniverDark)
       dateTextDisposable.dispose()
       filteredCopyDisposable.dispose()
+      centerAcrossCopyDisposable.dispose()
       sortFormulaRefsDisposable.dispose()
       pinyinSortCompareDisposable.dispose()
       deletedLineInfoDisposable.dispose()
@@ -4604,7 +4660,10 @@ export function App({
       sheetRenameFixDisposable.dispose()
       selectionWrapGuardDisposable.dispose()
       arrowCollapseDisposable.dispose()
+      contextSortDisposable.dispose()
+      backwardTabDisposable.dispose()
       sheetProtectionDisposable.dispose()
+      formulaBarFocusReleaseDisposable.dispose()
       previewPermissionSub.unsubscribe()
       const currentWorkbook = runtime.univerAPI.getActiveWorkbook()
       if (currentWorkbook && previewLock.current === currentWorkbook.getId()) {
@@ -5382,6 +5441,7 @@ export function App({
       setChartDialog,
       setSymbolDialogOpen,
       openCellsDialog: setCellsDialog,
+      askSortExpansion: (answer) => setSortWarning({ answer }),
       setScreenshotDialogOpen,
       setIconsDialogOpen,
       setEquationDialogOpen,
@@ -5698,6 +5758,52 @@ export function App({
     }
   }
 
+  function readFormatSummary(): FormatSummary | null {
+    try {
+      const workbook = univerRef.current?.univerAPI.getActiveWorkbook()
+      const range = workbook?.getActiveRange()?.getRange()
+      const sheet = workbook?.getActiveSheet()?.getSheet()
+      if (!range || !sheet) return null
+      const state = lazyWorkbookRef.current
+      const normal = state?.file.styles[0]
+      return summarizeFormat(
+        sheet,
+        range,
+        {
+          fontFamily: normal?.fontFamily ?? 'Calibri',
+          fontSize: normal?.fontSize ?? 11,
+          locked: normal?.locked !== false,
+          hidden: normal?.hidden === true,
+        },
+        !state || sheetFullyLoaded(state, sheet.getSheetId()),
+      )
+    } catch {
+      return null
+    }
+  }
+
+  function readAxisSize(axis: 'row' | 'col'): number | null {
+    try {
+      const workbook = univerRef.current?.univerAPI.getActiveWorkbook()
+      const range = workbook?.getActiveRange()?.getRange()
+      const sheet = workbook?.getActiveSheet()?.getSheet()
+      if (!range || !sheet) return null
+      const pixels =
+        axis === 'row'
+          ? commonSize(range.startRow, range.endRow, (row) =>
+              sheet.getRowVisible(row) ? sheet.getRowHeight(row) : 0,
+            )
+          : commonSize(range.startColumn, range.endColumn, (column) =>
+              sheet.getColVisible(column) ? sheet.getColumnWidth(column) : 0,
+            )
+      if (pixels === null) return null
+      if (axis === 'row') return (pixels * 72) / 96
+      return pixels === 0 ? 0 : pixelsToCharacterWidth(pixels)
+    } catch {
+      return null
+    }
+  }
+
   /// Moves the run's scope in the ref and in state together: the ref is read
   /// mid-run by getActiveSheetInfo, the state is what the chip renders, and a
   /// chip fed from anything else would drift from the run it describes.
@@ -5932,6 +6038,7 @@ export function App({
       setTimeout(load, AUTO_FULL_LOAD_DELAY_MS)
     }
     setWorkbookFile(selected)
+    aiAskDraftRef.current = ''
     // Calculation mode is workbook state: the next file starts automatic,
     // in the engine and in the menu alike.
     resetCalculationMode(univerRef.current)
@@ -6205,8 +6312,10 @@ export function App({
     previewLock.current = null
     setProgressivePreview(null)
     installingFileSkeleton.current = progressive
+    const carriedView = viewRestoreRef.current
+    viewRestoreRef.current = null
     try {
-      loadWorkbookSkeleton(univerRef.current, selected)
+      loadWorkbookSkeleton(univerRef.current, selected, carriedView)
     } finally {
       installingFileSkeleton.current = false
     }
@@ -6300,20 +6409,19 @@ export function App({
           chartVectorRef,
           shapeEditRef,
         )
-        // A post-save reinstall lands back where the user was; anything else
-        // (fresh opens) starts at the active sheet's origin. Falls back to the
-        // origin when the stashed sheet no longer exists.
-        const restore = viewRestoreRef.current
-        viewRestoreRef.current = null
-        const restoredSheet = restore ? workbook.getSheetBySheetId(restore.sheetId) : null
+        // A post-save reinstall is already on the sheet and selection the
+        // reader had; anything else (fresh opens) starts at the active sheet's
+        // origin.
+        const restored = carriedView?.sheets.get(worksheet.getSheetId())
         try {
-          if (restore && restoredSheet) {
-            workbook.setActiveSheet(restoredSheet)
-            restoredSheet.getRange(restore.row, restore.column, 1, 1).activate()
+          if (restored) {
+            // announce the carried selection: the name box, formula bar and
+            // status bar only follow selection events
+            reannounceSelections(runtime, workbook.getId(), worksheet.getSheetId())
             // scrollToCell puts its target at the viewport's top-left, so
             // scroll to the captured viewport origin — not the selection —
             // to reproduce the exact pre-save view.
-            restoredSheet.scrollToCell(restore.viewRow, restore.viewColumn)
+            worksheet.scrollToCell(restored.anchor.row, restored.anchor.column)
           } else {
             worksheet.scrollToCell(0, 0)
           }
@@ -6329,11 +6437,9 @@ export function App({
         const initialRange = loadVisibleRange(
           runtime,
           lazyWorkbookRef,
-          restoredSheet ?? worksheet,
+          worksheet,
           setMessage,
-          restore && restoredSheet
-            ? { row: restore.viewRow, column: restore.viewColumn }
-            : undefined,
+          restored ? restored.anchor : undefined,
           progressive,
         )
         const afterViewport = () => {
@@ -6341,7 +6447,7 @@ export function App({
           if (progressive) {
             initialViewportReady = true
             scheduleProgressiveFullLoad()
-            loadProgressiveSheetIndexes(runtime, state, (restoredSheet ?? worksheet).getSheetId())
+            loadProgressiveSheetIndexes(runtime, state, worksheet.getSheetId())
           }
         }
         void initialRange.then(afterViewport, (error: unknown) => {
@@ -6440,21 +6546,18 @@ export function App({
       }
       if ('passwordRequired' in selected) {
         const encryptedPath = selected.path
-        let passwordError: string | null = null
+        let failure: EncryptedPasswordFailure | null = null
         let decryptedWorkbook: WorkbookFile | null = null
         while (decryptedWorkbook === null) {
-          const password = await requestEncryptedWorkbookPassword(passwordError)
+          const password = await requestEncryptedWorkbookPassword(failure)
           if (password === null) break
           try {
-            decryptedWorkbook = await window.desktopApi.openEncryptedWorkbook(
-              encryptedPath,
-              password,
-            )
+            const opened = await window.desktopApi.openEncryptedWorkbook(encryptedPath, password)
+            if (opened && 'failure' in opened) {
+              failure = { code: opened.failure, reason: opened.reason, password }
+            } else decryptedWorkbook = opened
           } catch (error: unknown) {
-            const message = stripIpcErrorWrapper(error instanceof Error ? error.message : '')
-            passwordError = message.includes('password is incorrect')
-              ? t('appProtectionWrongPassword')
-              : message || t('appOpenFailed')
+            failure = { code: 'failed', reason: mainProcessReason(error), password }
           }
         }
         selected = decryptedWorkbook
@@ -6472,7 +6575,7 @@ export function App({
       setEmptyCsvNotice(selected.emptyCsv === true)
       setMessage(selected.emptyCsv ? '' : t('appOpened', { name: selected.name }))
     } catch (error: unknown) {
-      setMessage(error instanceof Error ? error.message : t('appOpenFailed'))
+      setMessage(mainProcessReason(error) ?? t('appOpenFailed'))
       finishOpening()
     }
   }
@@ -6519,6 +6622,7 @@ export function App({
           current.file.sessionId,
           newPassword,
         )
+        if ('failure' in result) return t('dlgPasswordDiskChanged')
         const file: WorkbookFile = { ...current.file, ...result }
         // not in a new state object: that would end a load that is still running
         current.file = file
@@ -6527,7 +6631,7 @@ export function App({
         return null
       })
     } catch (error: unknown) {
-      return error instanceof Error ? error.message : t('appSaveFailed')
+      return errorText(error, t('appPasswordUpdateFailed'))
     }
   }
 
@@ -6564,13 +6668,17 @@ export function App({
     // (fresh state after openLazyWorkbook) is the success signal.
     window.desktopApi?.reportCloseSaveResult?.(!hasUnsavedWork())
   }
-  function sortColumnOptions(): { label: string; colIndex: number }[] {
-    const range = univerRef.current?.univerAPI.getActiveWorkbook()?.getActiveRange()
+  function sortColumnOptions(): SortColumn[] {
+    const workbook = univerRef.current?.univerAPI.getActiveWorkbook()
+    const range = workbook?.getActiveRange()
     if (!range) return []
     const start = range.getColumn()
     const width = Math.min(range.getWidth(), 26)
+    const headers =
+      workbook?.getActiveSheet()?.getRange(range.getRow(), start, 1, width).getValues()[0] ?? []
     return Array.from({ length: width }, (_, offset) => ({
       label: t('appColumnLabel', { col: columnLabel(start + offset) }),
+      header: String(headers[offset] ?? '').trim(),
       colIndex: start + offset,
     }))
   }
@@ -6593,14 +6701,17 @@ export function App({
     } else if (action === 'undo' || action === 'redo') {
       // The shell's own text fields (AI prompt, dialog inputs) keep native
       // text undo; everywhere else ⌘Z means workbook history.
-      const active = document.activeElement
-      if (active instanceof HTMLTextAreaElement || active instanceof HTMLInputElement) {
+      const target = menuHistoryTarget()
+      if (target === null) return
+      if (target === 'text') {
         document.execCommand(action)
       } else if (action === 'undo') {
         void univerRef.current?.univerAPI.undo()
       } else {
         void univerRef.current?.univerAPI.redo()
       }
+    } else if (action === 'select-all') {
+      runMenuSelectAll(univerRef.current, isCellEditing())
     } else {
       void handleSave(action)
     }
@@ -6931,53 +7042,19 @@ export function App({
   return (
     <>
       <ToastHost />
-      {recoveryPrompt && (
-        <RecoveryDialog
-          prompt={recoveryPrompt}
-          onChoose={(restore) => {
-            setRecoveryPrompt(null)
-            window.desktopApi?.replyRecoveryPrompt?.(restore)
+      {fullLoadPrompt && (
+        <FullLoadDialog
+          kind={fullLoadPrompt}
+          onClose={() => setFullLoadPrompt(null)}
+          onLoad={() => {
+            setFullLoadPrompt(null)
+            const runtime = univerRef.current
+            if (!runtime) return
+            setMessage(t('appFullLoadRunning'))
+            // Joins a load that is already running (e.g. from Print).
+            void startFullLoad(runtime, lazyWorkbookRef, setMessage)
           }}
         />
-      )}
-      {fullLoadPrompt && (
-        <div className="dialog-backdrop">
-          <div
-            className="format-cells-dialog recovery-dialog"
-            role="dialog"
-            aria-label={t('appFullLoadFilterTitle')}
-          >
-            <section className="dialog-body">
-              <div className="recovery-heading">
-                <h2>{t('appFullLoadFilterTitle')}</h2>
-              </div>
-              <p className="recovery-body">
-                {t(fullLoadPrompt === 'ask' ? 'appFullLoadFilterBody' : 'appFullLoadTooLarge')}
-              </p>
-            </section>
-            <div className="dialog-actions">
-              <button className="secondary" onClick={() => setFullLoadPrompt(null)}>
-                {t('appDialogCancel')}
-              </button>
-              {fullLoadPrompt === 'ask' && (
-                <button
-                  className="primary-action"
-                  autoFocus
-                  onClick={() => {
-                    setFullLoadPrompt(null)
-                    const runtime = univerRef.current
-                    if (!runtime) return
-                    setMessage(t('appFullLoadRunning'))
-                    // Joins a load that is already running (e.g. from Print).
-                    void startFullLoad(runtime, lazyWorkbookRef, setMessage)
-                  }}
-                >
-                  {t('appFullLoadStart')}
-                </button>
-              )}
-            </div>
-          </div>
-        </div>
       )}
       {visualDialog && visualDialogTarget && (
         <VisualDialog
@@ -7114,6 +7191,7 @@ export function App({
         aiScopeColumns={aiScopeChip.columns ?? null}
         aiScopeLocked={aiScopeChip.locked}
         aiSelectionAskAnchor={aiSelectionAskAnchor}
+        aiAskDraft={aiAskDraftRef}
         onAiSelectionAskDismiss={() => setAiSelectionAskAnchor(null)}
         onAiScopeDismiss={() => {
           setAiScopeDismissed(true)
@@ -7147,6 +7225,7 @@ export function App({
         tableCreatedSeq={tableCreatedSeq}
         onGetCreateTableRange={() => createTableDefaultRange(tableDesignContext())}
         onGetSortColumns={sortColumnOptions}
+        onPrepareCustomSort={(open) => prepareCustomSortImpl(ribbonContext(), open)}
         onGetSheetProtection={sheetProtectionEcho}
         onProtectSheet={protectActiveSheet}
         onUnprotectSheet={unprotectActiveSheet}
@@ -7181,6 +7260,8 @@ export function App({
         onIsSelectionInPivot={() => isSelectionInPivotImpl(pivotContext())}
         onGetActiveCell={() => activeCellLabelImpl(dataToolsContext())}
         onGetAnchorValue={anchorCellValue}
+        onReadFormatSummary={readFormatSummary}
+        onReadAxisSize={readAxisSize}
         activeCellA1={activeCellA1}
         onGoToReference={(ref) => goToReferenceImpl(dataToolsContext(), ref)}
         onListDefinedNames={() => listDefinedNamesImpl(dataToolsContext())}
@@ -7218,7 +7299,7 @@ export function App({
       )}
       {encryptedPasswordPrompt && (
         <EncryptedWorkbookPasswordDialog
-          error={encryptedPasswordPrompt.error}
+          failure={encryptedPasswordPrompt.failure}
           onSubmit={(password) => answerEncryptedWorkbookPassword(password)}
           onClose={() => answerEncryptedWorkbookPassword(null)}
         />
@@ -7250,8 +7331,8 @@ export function App({
       />
       {redactDialog && (
         <RedactDialog
-          seed={redactDialog.seed}
-          rangeLabel={redactDialog.rangeLabel}
+          selection={redactDialog.selection}
+          usedLabels={labelsIn(redactionStatesRef.current)}
           onSubmit={onRedactConfirm}
           onCancel={() => setRedactDialog(null)}
         />
@@ -7313,6 +7394,9 @@ export function App({
           }}
           onClose={() => setCellsDialog(null)}
         />
+      )}
+      {sortWarning !== null && (
+        <SortWarningDialog onAnswer={sortWarning.answer} onClose={() => setSortWarning(null)} />
       )}
       {advancedFilterColumns !== null && (
         <AdvancedFilterDialog
@@ -7505,6 +7589,16 @@ export function App({
           onClose={() => setLinksOpen(false)}
         />
       )}
+      {/* last: the question can come while another dialog is open and lies over it */}
+      {recoveryPrompt && (
+        <RecoveryDialog
+          prompt={recoveryPrompt}
+          onChoose={(restore) => {
+            setRecoveryPrompt(null)
+            window.desktopApi?.replyRecoveryPrompt?.(restore)
+          }}
+        />
+      )}
     </>
   )
 
@@ -7591,12 +7685,16 @@ export function App({
     return { names, sheets, activeSheetId }
   }
 
-  function handleDefinedNameAction(action: DefinedNameAction): string | null {
+  function handleDefinedNameAction(action: DefinedNameAction): DefinedNameFailure | null {
     const runtime = univerRef.current
     const workbook = runtime?.univerAPI.getActiveWorkbook()
     if (!workbook || !lazyWorkbookRef.current) {
-      return t('appNamesNeedFile')
+      return { field: null, text: t('appNamesNeedFile') }
     }
+    // the engine's own checks before it adds a name are all about the name
+    const field: DefinedNameFailure['field'] = action.kind === 'add' ? 'name' : null
+    if (action.kind !== 'remove' && action.ref.replace(/^=/, '').trim() === '')
+      return { field: 'ref', text: t('dlgRangeRefInvalid') }
     try {
       if (action.kind === 'add') {
         const wb = workbook as unknown as {
@@ -7623,7 +7721,7 @@ export function App({
           const originalName = action.kind === 'update' ? action.originalName : action.name
           return defined.getName() === originalName && scopeSheetId === action.scopeSheetId
         })
-        if (!target) return t('appNameGone')
+        if (!target) return { field: null, text: t('appNameGone') }
         if (action.kind === 'remove') {
           target.delete()
         } else {
@@ -7632,7 +7730,7 @@ export function App({
         }
       }
     } catch (error: unknown) {
-      return error instanceof Error ? error.message : t('appNameApplyFailed')
+      return { field, text: error instanceof Error ? error.message : t('appNameApplyFailed') }
     }
     setMessage(t('appNamesUpdated'))
     return null

@@ -64,10 +64,9 @@ afterEach(() => {
 it.each([
   ['modal-backdrop', 'modal font-dialog', '<h2>Font</h2>'],
   ['dialog-backdrop', 'format-cells-dialog', '<header>Format Cells</header>'],
-  ['pdf-modal-mask', 'pdf-modal', '<div class="pdf-modal-title">Print</div>'],
   ['modal-overlay', 'modal', '<h3>Delete</h3>'],
   ['gs-imgdlg-mask', 'gs-imgdlg', '<div class="gs-imgdlg-title">Crop</div>'],
-  ['redact-dialog', 'redact-dialog-card', '<h2 class="redact-dialog-title">Redact</h2>'],
+  ['set-overlay', 'set-dialog', '<div class="set-header">Settings</div>'],
 ])('moves a %s dialog by its title', (backdrop, card, title) => {
   const { box, head } = mount(backdrop, card, title)
   drag(head!, [400, 230], [450, 260])

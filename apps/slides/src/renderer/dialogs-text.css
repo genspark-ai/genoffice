@@ -1,0 +1,456 @@
+/* ---- Font, Paragraph, Columns, Cell Text Layout, Split Cells and the small text dialogs ---- */
+
+/* the text differs in this: a dash instead of the check */
+.txt-dlg .dlg-check input[type='checkbox']:indeterminate::after {
+  content: '';
+  width: 8px;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--color-text-primary);
+}
+
+/* one field to a row */
+.txt-one .dlg-panel {
+  grid-template-columns: max-content minmax(145px, 1fr);
+}
+
+.modal.txt-one .dlg-field > .dlg-label {
+  padding-inline-start: 0;
+}
+
+/* a sentence further up: the rows below it move into the room above the buttons */
+.modal.modal.dlg:is(.txt-one, .para-dlg, .cell-text-layout-dlg)
+  :is(.para-spacing, .cell-margins, .dlg-panel > .dlg-grid):has(> .dlg-error-slot.at-row) {
+  margin-bottom: 3px;
+}
+
+.modal.modal.dlg:is(.txt-one, .para-dlg, .cell-text-layout-dlg):not(.view-zoom-dlg):has(
+    .dlg-error-slot:is(.at-row, .at-last)
+  )
+  > .modal-actions {
+  margin-top: 6px;
+}
+
+/* the label over its field, as PowerPoint's Font and Replace Font have it */
+.modal.dlg .txt-above {
+  display: grid;
+  gap: 6px;
+  align-content: start;
+  min-width: 0;
+  margin: 0;
+}
+
+.modal.dlg .txt-above > .dlg-label {
+  padding: 0;
+  text-align: start;
+}
+
+/* a field that takes the whole row */
+.modal.dlg .txt-wide > .dlg-label {
+  grid-column: 1;
+  padding-inline-start: 0;
+}
+
+.modal.dlg .txt-wide > :not(.dlg-label) {
+  grid-column: 2 / -1;
+}
+
+/* ---- Font ---- */
+
+/* both tabs lie in one cell, so the dialog keeps its size when they switch */
+.font-dlg > .font-panels {
+  display: grid;
+}
+
+.font-panels > .dlg-panel {
+  grid-area: 1 / 1;
+}
+
+.font-panels > .dlg-panel[hidden] {
+  visibility: hidden;
+}
+
+.font-faces {
+  display: grid;
+  grid-template-columns: minmax(200px, 1.7fr) minmax(130px, 1fr) minmax(90px, 0.7fr);
+  gap: 10px 14px;
+}
+
+/* a font name can be typed or picked: the arrow lies over the end of the field, as on the lists
+   beside it. The browser's own stays under it, unseen, since only it can open the list. */
+.modal.dlg .font-faces > .txt-above > input[list] {
+  grid-area: 2 / 1;
+  padding-inline-end: 23px;
+}
+
+.font-faces input[list]::-webkit-calendar-picker-indicator {
+  display: block !important;
+  box-sizing: border-box;
+  flex: none;
+  width: 23px;
+  height: 28px;
+  margin: 0;
+  margin-inline-end: -23px;
+  padding: 0;
+  opacity: 0;
+}
+
+.font-list-caret {
+  grid-area: 2 / 1;
+  place-self: center end;
+  margin-inline-end: 6px;
+  color: var(--text-dim);
+  pointer-events: none;
+}
+
+/* the lists keep 10px at their left edge in every language */
+[dir='rtl'] .font-list-caret {
+  margin-inline-end: 10px;
+}
+
+/* one row, and the dialog as wide as it; only very long names go on to a second one */
+.font-colors {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  max-width: 710px;
+}
+
+.modal.dlg .font-beside {
+  display: flex;
+  flex: 0 1 auto;
+  gap: 8px;
+  align-items: center;
+  margin: 0;
+}
+
+.modal.dlg .font-beside > .dlg-label {
+  padding: 0;
+}
+
+.modal.dlg .font-beside > .gs-dd {
+  width: 116px;
+}
+
+.modal.dlg .font-beside:first-child > .gs-dd {
+  width: 64px;
+}
+
+.modal.dlg .font-beside:last-child > .gs-dd {
+  width: 132px;
+}
+
+/* mixed colours: no colour to show */
+.font-colors .gs-dd-btn[data-value=''] > .color-dd-bar {
+  box-shadow: none;
+}
+
+/* the rows of the faces are 10px apart */
+.modal.modal.dlg .font-faces > .dlg-error-slot.in-gap.one-line {
+  grid-column: 1 / -1;
+  margin: -8px 0 -5px;
+}
+
+.dlg-group:has(> .font-faces > .dlg-error-slot) + .dlg-group {
+  margin-top: 8px;
+}
+
+/* under a row without a grid: at the foot of the plate */
+.modal.modal.dlg :is(.font-effects, .dlg-kerning) + .dlg-error-slot.in-gap {
+  margin: 2px 0 -11px;
+}
+
+.underline-sample {
+  display: block;
+}
+
+.font-effects {
+  display: grid;
+  grid-template-rows: repeat(4, auto);
+  grid-template-columns: repeat(2, max-content);
+  grid-auto-flow: column;
+  gap: 8px 40px;
+  align-items: center;
+}
+
+.font-sub {
+  display: flex;
+  gap: 24px;
+  align-items: center;
+}
+
+.modal .font-offset {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin: 0;
+}
+
+.dlg-kerning {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-top: 12px;
+  font-size: 13px;
+  color: var(--text);
+}
+
+.font-offset > .spin-field,
+.dlg-kerning > .spin-field {
+  flex: 0 0 76px;
+}
+
+/* ---- Cell Text Layout: the margins read downwards, as in PowerPoint ---- */
+
+.cell-margins,
+.para-spacing {
+  --lower-row: 2;
+}
+
+:is(.cell-margins, .para-spacing):has(> .dlg-error-slot.at-row) {
+  --lower-row: 3;
+}
+
+.modal.dlg .cell-margins > .dlg-field:nth-child(odd) > * {
+  grid-row: 1;
+}
+
+.modal.dlg .cell-margins > .dlg-field:nth-child(even) > * {
+  grid-row: var(--lower-row);
+}
+
+.cell-margins > .dlg-error-slot.at-row {
+  grid-row: 2;
+}
+
+.cell-margins > .dlg-error-slot.at-last {
+  grid-row: 3;
+}
+
+.modal.dlg .cell-margins > .dlg-field:nth-child(-n + 2) > .dlg-label {
+  grid-column: 1;
+  padding-inline-start: 0;
+}
+
+.modal.dlg .cell-margins > .dlg-field:nth-child(-n + 2) > :not(.dlg-label) {
+  grid-column: 2;
+}
+
+.modal.dlg .cell-margins > .dlg-field:nth-child(n + 3) > .dlg-label {
+  grid-column: 3;
+  padding-inline-start: 16px;
+}
+
+.modal.dlg .cell-margins > .dlg-field:nth-child(n + 3) > :not(.dlg-label) {
+  grid-column: 4;
+}
+
+/* ---- Paragraph: three pairs of label and field to a row, as in PowerPoint ---- */
+
+.para-dlg .dlg-panel {
+  grid-template-columns:
+    max-content minmax(100px, 1fr) max-content minmax(124px, 1fr)
+    max-content minmax(88px, 1fr);
+}
+
+.modal.para-dlg .dlg-field > .dlg-label {
+  padding-inline-start: 0;
+}
+
+.modal.para-dlg :is(.para-second, .para-third) > .dlg-label {
+  padding-inline-start: 12px;
+}
+
+/* Line Spacing stands over its list; the list and At share the row of After */
+.para-spacing > .dlg-field:nth-child(2) > *,
+.modal.para-dlg .para-line > .gs-dd,
+.para-spacing > .para-third > * {
+  grid-row: var(--lower-row);
+}
+
+.para-spacing > .dlg-error-slot.at-row {
+  grid-row: 2;
+}
+
+.para-spacing > .dlg-error-slot.at-last {
+  grid-row: 3;
+}
+
+.modal.para-dlg .para-line > .dlg-label {
+  grid-area: 1 / 3 / auto / 5;
+  padding-inline-start: 12px;
+  text-align: start;
+}
+
+.modal.para-dlg .para-line > .gs-dd {
+  grid-column: 3 / 5;
+  width: auto;
+  margin-inline-start: 12px;
+}
+
+.para-spacing > .para-third > .dlg-label {
+  grid-column: 5;
+}
+
+@media (width < 720px) {
+  .para-dlg .dlg-panel {
+    grid-template-columns: max-content minmax(100px, 1fr) max-content minmax(124px, 1fr);
+  }
+
+  .modal.para-dlg .para-third > .dlg-label {
+    grid-column: 3;
+  }
+
+  .para-spacing > .para-third > * {
+    grid-row: calc(var(--lower-row) + 1);
+  }
+
+  .para-spacing > .dlg-error-slot.at-last {
+    grid-row: 4;
+  }
+}
+
+/* ---- Paste Special ---- */
+
+.paste-special-as {
+  margin-bottom: 6px;
+  font-size: 13px;
+  color: var(--text);
+}
+
+.modal.dlg .paste-special-list {
+  min-width: 330px;
+  height: 148px;
+  font-size: 13px;
+}
+
+.modal.dlg .paste-special-list:focus {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--dlg-input-focus);
+}
+
+.paste-special-list > [role='option'] {
+  flex: none;
+  padding: 4px 8px;
+  border-radius: 6px;
+  cursor: default;
+}
+
+.paste-special-list > [role='option']:hover {
+  background: var(--color-bg-subtle);
+}
+
+.paste-special-list > [role='option'].picked {
+  background: var(--active-bg);
+}
+
+/* the sentences lie in one cell: the longest gives the height */
+.paste-special-hint {
+  display: grid;
+  width: 0;
+  min-width: 100%;
+  margin-top: 12px;
+}
+
+.paste-special-hint > p {
+  grid-area: 1 / 1;
+  margin: 0;
+  color: var(--text-dim);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.paste-special-hint > [aria-hidden] {
+  visibility: hidden;
+}
+
+/* ---- Replace Font ---- */
+
+.replace-fonts-dlg .replace-fonts-fields {
+  display: grid;
+  gap: 14px;
+  min-width: 320px;
+}
+
+/* ---- View > Zoom ---- */
+
+.modal.dlg.view-zoom-dlg {
+  min-width: 240px;
+}
+
+.view-zoom-dlg .dlg-panel {
+  grid-template-columns: max-content minmax(90px, 1fr);
+}
+
+.view-zoom-dlg .spin-field {
+  max-width: 90px;
+}
+
+.view-zoom-dlg .view-zoom-list {
+  grid-column: 1 / -1;
+}
+
+/* ---- Symbol ---- */
+
+.modal.dlg.symbol-dlg {
+  width: min(480px, calc(100vw - 48px));
+}
+
+.symbol-dlg .symbol-subset {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 240px);
+  gap: 8px;
+  align-items: center;
+  margin-bottom: 10px;
+}
+
+.symbol-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, 30px);
+  gap: 2px;
+  justify-content: center;
+  align-content: start;
+  height: 220px;
+  overflow-y: auto;
+  padding: 4px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  background: var(--surface);
+}
+
+.symbol-grid.symbol-recent {
+  height: auto;
+  justify-content: start;
+}
+
+.symbol-cell {
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--text);
+  font-size: 17px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.symbol-cell:hover {
+  background: var(--color-bg-subtle);
+}
+
+.symbol-cell.selected {
+  background: var(--active-bg);
+}
+
+.symbol-cell:focus-visible {
+  outline: 2px solid var(--dlg-focus-ring);
+  outline-offset: -2px;
+}
+
+.symbol-recent-label {
+  margin: 12px 0 6px;
+  font-size: 13px;
+  color: var(--text);
+}

@@ -280,7 +280,7 @@ test('a selected group and a shape picked inside it take paragraph alignment, Al
     const dialog = page.getByRole('dialog', { name: 'Action Settings' })
     await expect(dialog).toBeVisible()
     await expect(dialog.getByRole('radio', { name: 'None' })).toBeChecked()
-    await dialog.getByRole('radio', { name: 'Hyperlink to:' }).check()
+    await dialog.getByRole('radio', { name: 'Hyperlink to' }).check()
     await page.locator('.action-settings-dlg .gs-dd-btn').first().click()
     await page.locator('.gs-dd-pop .gs-dd-item', { hasText: 'Last Slide' }).first().click()
     await page.screenshot({ path: 'e2e/artifacts/screenshots/slides-group-member-action.png' })
@@ -301,7 +301,7 @@ test('a selected group and a shape picked inside it take paragraph alignment, Al
       .toEqual(['bottom', 'middle'])
     // and the dialog opens again with what the shape now has
     expect(await clickMenu(app, ['Insert', 'Action Settings…'])).toBe('clicked')
-    await expect(dialog.getByRole('radio', { name: 'Hyperlink to:' })).toBeChecked()
+    await expect(dialog.getByRole('radio', { name: 'Hyperlink to' })).toBeChecked()
     await dialog.getByRole('button', { name: 'Cancel' }).click()
 
     expect((await page.evaluate(() => window.slidesApi.save())).ok).toBe(true)

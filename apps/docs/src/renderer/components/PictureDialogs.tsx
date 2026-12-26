@@ -9,7 +9,8 @@
  * region; applying bakes the selection into a new dataUrl at the original resolution
  * (png keeps transparency, jpeg stays jpeg). Reuses the .modal-backdrop/.modal styles.
  */
-import React, { useCallback, useEffect, useRef, useState } from 'react'
+import React, { useCallback, useEffect, useId, useRef, useState } from 'react'
+import { SUBJECT_TOLERANCE, cutoutGuardOf, rangeAt, type CutoutGuard } from '@genoffice/ui'
 import { removeBackground, sampleBackgroundColors, type PixelImage, type RGB } from '../cutout'
 import { cropWindowBox, type CropWindow } from '../editor/auto-crop'
 import { useI18n, type StringKey } from '../i18n/locale'
@@ -38,6 +39,81 @@ const CHECKERBOARD: React.CSSProperties = {
   background: 'repeating-conic-gradient(#d5d5d5 0% 25%, #ffffff 0% 50%) 0 0 / 16px 16px',
 }
 
+interface PictureSize {
+  width: number
+  height: number
+}
+
+/**
+ * The size of a picture the page already shows, so that the preview has its room while the dialog
+ * decodes it again, and keeps it when that fails.
+ */
+function shownPictureSize(dataUrl: string): PictureSize | null {
+  const img = [...document.images].find(
+    (one) => one.naturalWidth > 0 && one.naturalHeight > 0 && one.getAttribute('src') === dataUrl,
+  )
+  return img ? { width: img.naturalWidth, height: img.naturalHeight } : null
+}
+
+const cropView = ({ width, height }: PictureSize): { w: number; h: number } =>
+  fitCropPreview(
+    width,
+    height,
+    Math.max(80, Math.min(PREVIEW_MAX, window.innerWidth - 92)),
+    Math.max(80, Math.min(PREVIEW_MAX, window.innerHeight - 260)),
+  )
+
+/** A sentence about the result under the preview; one that blocks is shown as what went wrong is. */
+interface StageNote {
+  key: StringKey
+  blocks: boolean
+}
+
+/** The preview, and under it the room for what went wrong: the dialog has one height in every state. */
+function PictureStage({
+  titleId,
+  loaded,
+  error,
+  note,
+  children,
+}: {
+  titleId: string
+  loaded: boolean
+  error: StringKey | null
+  note?: StageNote | null
+  children: React.ReactNode
+}) {
+  const { t } = useI18n()
+  const errorId = useId()
+  // what went wrong comes first: there is no result to say anything about
+  const said = error ? { key: error, blocks: true } : (note ?? null)
+  return (
+    <>
+      <div
+        className={`picture-stage${said?.blocks ? ' failed' : ''}`}
+        style={CHECKERBOARD}
+        role="group"
+        aria-labelledby={titleId}
+        aria-describedby={said ? errorId : undefined}
+      >
+        {children}
+        {!loaded && !error && <span className="picture-loading">{t('ribbonLoading')}</span>}
+      </div>
+      <div className="picture-error-slot">
+        {said && (
+          <p
+            id={errorId}
+            className={said.blocks ? 'picture-error' : 'picture-note'}
+            role={said.blocks ? 'alert' : 'status'}
+          >
+            {t(said.key)}
+          </p>
+        )}
+      </div>
+    </>
+  )
+}
+
 /* ================= Remove background ================= */
 
 interface CutoutProps {
@@ -49,6 +125,20 @@ interface CutoutProps {
   onCancel: () => void
 }
 
+/**
+ * While the picture loads the dialog itself has the focus, so an early Enter does not press Cancel;
+ * then the control it starts on takes it.
+ */
+function useStartFocus<T extends HTMLElement>(loaded: boolean) {
+  const dialog = useRef<HTMLDivElement>(null)
+  const start = useRef<T>(null)
+  useEffect(() => dialog.current?.focus(), [])
+  useEffect(() => {
+    if (loaded && document.activeElement === dialog.current) start.current?.focus()
+  }, [loaded])
+  return { dialog, start }
+}
+
 export function CutoutDialog({ dataUrl, shown, onApply, onCancel }: CutoutProps) {
   const { t } = useI18n()
   const [tolerance, setTolerance] = useState(DEFAULT_TOLERANCE)
@@ -56,6 +146,14 @@ export function CutoutDialog({ dataUrl, shown, onApply, onCancel }: CutoutProps)
   const [error, setError] = useState<StringKey | null>(null)
   const [removedPct, setRemovedPct] = useState(0)
   const [applying, setApplying] = useState(false)
+  /** the result takes nearly the whole picture: Apply is refused, or the sentence alone is shown */
+  const [guard, setGuard] = useState<CutoutGuard | null>(null)
+
+  const [room] = useState(() => {
+    const size = shownPictureSize(dataUrl)
+    const part = size && ((shown && cropWindowBox(shown, size.width, size.height)) || null)
+    return size && fitCropPreview(part?.w ?? size.width, part?.h ?? size.height)
+  })
 
   const canvasRef = useRef<HTMLCanvasElement>(null)
   /** Original-resolution pixels (used on apply) */
@@ -64,6 +162,8 @@ export function CutoutDialog({ dataUrl, shown, onApply, onCancel }: CutoutProps)
   const previewRef = useRef<PixelImage | null>(null)
   /** Background representative colors (from original-resolution border sampling, shared by preview/apply for consistency) */
   const bgColorsRef = useRef<RGB[]>([])
+  /** judges a result against what the preview shows and what a plain background's tolerance leaves */
+  const guardOfRef = useRef<ReturnType<typeof cutoutGuardOf> | null>(null)
   const rafRef = useRef<number | null>(null)
 
   const renderPreview = useCallback((tol: number) => {
@@ -73,6 +173,7 @@ export function CutoutDialog({ dataUrl, shown, onApply, onCancel }: CutoutProps)
     const result = removeBackground(pv, tol, bgColorsRef.current)
     canvas.getContext('2d')!.putImageData(new ImageData(result.data, pv.width, pv.height), 0, 0)
     setRemovedPct(Math.round((result.removedCount / (pv.width * pv.height)) * 100))
+    setGuard(guardOfRef.current?.(result.data) ?? null)
   }, [])
 
   useEffect(() => {
@@ -109,6 +210,18 @@ export function CutoutDialog({ dataUrl, shown, onApply, onCancel }: CutoutProps)
       fullRef.current = full
       previewRef.current = preview
       bgColorsRef.current = sampleBackgroundColors(full)
+      const colors = bgColorsRef.current
+      guardOfRef.current = cutoutGuardOf(
+        preview.data,
+        removeBackground(preview, SUBJECT_TOLERANCE, colors).data,
+        // a scaled-down preview: what it cannot be sure of is asked of the picture itself
+        preview === full
+          ? undefined
+          : {
+              data: full.data,
+              subject: () => removeBackground(full, SUBJECT_TOLERANCE, colors).data,
+            },
+      )
       const canvas = canvasRef.current
       if (canvas) {
         canvas.width = preview.width
@@ -128,6 +241,7 @@ export function CutoutDialog({ dataUrl, shown, onApply, onCancel }: CutoutProps)
 
   const onTolerance = (v: number) => {
     setTolerance(v)
+    setError(null)
     if (rafRef.current != null) cancelAnimationFrame(rafRef.current)
     rafRef.current = requestAnimationFrame(() => {
       rafRef.current = null
@@ -141,17 +255,24 @@ export function CutoutDialog({ dataUrl, shown, onApply, onCancel }: CutoutProps)
     [],
   )
 
-  // Esc/Tab/focus handled by useModalKeys on the backdrop (single handler).
+  const focus = useStartFocus<HTMLInputElement>(loaded)
+  // Esc/Tab handled by useModalKeys on the backdrop (single handler).
   const modalKeys = useModalKeys(onCancel)
 
   const apply = () => {
     const full = fullRef.current
-    if (!full || applying) return
+    if (!full || applying || guard === 'block') return
     setApplying(true)
     // let the "processing…" state render before the heavy recompute
     window.setTimeout(() => {
       try {
         const result = removeBackground(full, tolerance, bgColorsRef.current)
+        // what is applied is judged itself: the preview may be a frame behind the slider
+        if (guardOfRef.current?.refuses(result.data)) {
+          setGuard('block')
+          setApplying(false)
+          return
+        }
         const c = document.createElement('canvas')
         c.width = full.width
         c.height = full.height
@@ -165,80 +286,67 @@ export function CutoutDialog({ dataUrl, shown, onApply, onCancel }: CutoutProps)
   }
 
   return (
-    <div
-      className="modal-backdrop"
-      ref={modalKeys.ref}
-      onKeyDown={modalKeys.onKeyDown}
-      onClick={onCancel}
-    >
+    <div className="modal-backdrop" ref={modalKeys.ref} onKeyDown={modalKeys.onKeyDown}>
       <div
-        className="modal"
+        ref={focus.dialog}
+        tabIndex={-1}
+        className="modal pg-dlg cutout-modal"
         role="dialog"
         aria-modal="true"
         aria-labelledby="cutout-title"
-        style={{ maxWidth: PREVIEW_MAX + 48 }}
+        style={{ maxWidth: PREVIEW_MAX + 48, outline: 'none' }}
         onClick={(e) => e.stopPropagation()}
       >
         <h2 id="cutout-title">{t('ribbonRemoveBg')}</h2>
-        <div
-          style={{
-            ...CHECKERBOARD,
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            minHeight: 160,
-            maxHeight: PREVIEW_MAX,
-            borderRadius: 4,
-            overflow: 'hidden',
-          }}
-        >
-          {error ? (
-            <span
-              style={{
-                color: 'var(--danger)',
-                background: 'var(--surface)',
-                padding: '4px 10px',
-                borderRadius: 4,
-              }}
-            >
-              {t(error)}
-            </span>
-          ) : (
+        <div className="dlg-body">
+          <PictureStage
+            titleId="cutout-title"
+            loaded={loaded}
+            error={error}
+            note={guard && { key: 'ribbonCutoutAlmostAll', blocks: guard === 'block' }}
+          >
             <canvas
               ref={canvasRef}
+              width={room?.w}
+              height={room?.h}
               style={{
-                maxWidth: '100%',
-                maxHeight: PREVIEW_MAX,
-                display: loaded ? 'block' : 'none',
+                display: loaded || room ? 'block' : 'none',
+                visibility: loaded ? undefined : 'hidden',
               }}
             />
-          )}
-          {!loaded && !error && (
-            <span style={{ color: 'var(--text-muted)' }}>{t('ribbonLoading')}</span>
-          )}
-        </div>
-        <label style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 12 }}>
-          <span style={{ whiteSpace: 'nowrap' }}>{t('ribbonCutoutTolerance')}</span>
-          <input
-            type="range"
-            min={0}
-            max={100}
-            step={1}
-            value={tolerance}
-            disabled={!loaded || applying}
-            onChange={(e) => onTolerance(Number(e.target.value))}
-            style={{ flex: 1 }}
-          />
-          <span style={{ width: 32, textAlign: 'right' }}>{tolerance}</span>
-        </label>
-        <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 4 }}>
-          {t('ribbonCutoutHint', { pct: removedPct })}
+          </PictureStage>
+          <label className="picture-tolerance">
+            <span style={{ whiteSpace: 'nowrap' }}>{t('ribbonCutoutTolerance')}</span>
+            <input
+              ref={focus.start}
+              type="range"
+              min={0}
+              max={100}
+              step={1}
+              value={tolerance}
+              disabled={!loaded || applying}
+              onChange={(e) => onTolerance(Number(e.target.value))}
+              style={{ flex: 1, ...rangeAt(tolerance, 0, 100) }}
+            />
+            <span style={{ width: 32, textAlign: 'right' }}>{tolerance}</span>
+          </label>
+          <div className="picture-hint">
+            {t('ribbonCutoutHint')}
+            {/* no result, no percentage; its room stays */}
+            <span style={{ visibility: loaded && !error ? undefined : 'hidden' }}>
+              {t('ribbonCutoutRemoved', { pct: removedPct })}
+            </span>
+          </div>
         </div>
         <div className="modal-actions">
           <button onClick={onCancel} disabled={applying}>
             {t('ribbonCancel')}
           </button>
-          <button className="primary" onClick={apply} disabled={!loaded || !!error || applying}>
+          <button
+            className="primary"
+            onClick={apply}
+            disabled={!loaded || !!error || applying || guard === 'block'}
+          >
             {applying ? t('ribbonProcessing') : t('ribbonApply')}
           </button>
         </div>
@@ -284,7 +392,10 @@ export function CropDialog({ dataUrl, shown, onApply, onCancel }: CropProps) {
   const [error, setError] = useState<StringKey | null>(null)
   const [crop, setCrop] = useState<CropRect>(() => initialCropRect(shown))
   /** Preview display size (CSS px) */
-  const [view, setView] = useState<{ w: number; h: number } | null>(null)
+  const [view, setView] = useState<{ w: number; h: number } | null>(() => {
+    const size = shownPictureSize(dataUrl)
+    return size && cropView(size)
+  })
   const imgRef = useRef<HTMLImageElement | null>(null)
   const boxRef = useRef<HTMLDivElement>(null)
   const dragRef = useRef<{
@@ -296,11 +407,11 @@ export function CropDialog({ dataUrl, shown, onApply, onCancel }: CropProps) {
 
   const updateView = useCallback(() => {
     const img = imgRef.current
-    if (!img) return
-    const maxWidth = Math.max(80, Math.min(PREVIEW_MAX, window.innerWidth - 92))
-    const maxHeight = Math.max(80, Math.min(PREVIEW_MAX, window.innerHeight - 220))
-    setView(fitCropPreview(img.naturalWidth, img.naturalHeight, maxWidth, maxHeight))
-  }, [])
+    const size = img
+      ? { width: img.naturalWidth, height: img.naturalHeight }
+      : shownPictureSize(dataUrl)
+    if (size) setView(cropView(size))
+  }, [dataUrl])
 
   useEffect(() => {
     document.body.classList.add('docs-crop-active')
@@ -356,9 +467,10 @@ export function CropDialog({ dataUrl, shown, onApply, onCancel }: CropProps) {
     }
   }, [crop, dataUrl, onApply])
 
-  // Enter applies (Esc/Tab/focus come from useModalKeys on the backdrop).
+  // Enter applies, except on a button, which it presses (Esc/Tab come from useModalKeys).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (e.target instanceof HTMLButtonElement) return
       if (e.key === 'Enter' && loaded && !error) {
         e.preventDefault()
         apply()
@@ -368,11 +480,13 @@ export function CropDialog({ dataUrl, shown, onApply, onCancel }: CropProps) {
     return () => window.removeEventListener('keydown', onKey)
   }, [apply, loaded, error])
 
+  const focus = useStartFocus<HTMLButtonElement>(loaded)
   const modalKeys = useModalKeys(onCancel)
 
   const startDrag = (handle: CropHandle) => (e: React.MouseEvent) => {
     e.preventDefault()
     e.stopPropagation()
+    setError(null)
     dragRef.current = { handle, startX: e.clientX, startY: e.clientY, start: crop }
   }
 
@@ -454,14 +568,11 @@ export function CropDialog({ dataUrl, shown, onApply, onCancel }: CropProps) {
   const HANDLES: CropHandle[] = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w']
 
   return (
-    <div
-      className="modal-backdrop"
-      ref={modalKeys.ref}
-      onKeyDown={modalKeys.onKeyDown}
-      onClick={onCancel}
-    >
+    <div className="modal-backdrop" ref={modalKeys.ref} onKeyDown={modalKeys.onKeyDown}>
       <div
-        className="modal crop-modal"
+        ref={focus.dialog}
+        tabIndex={-1}
+        className="modal crop-modal pg-dlg"
         role="dialog"
         aria-modal="true"
         aria-labelledby="crop-title"
@@ -471,117 +582,105 @@ export function CropDialog({ dataUrl, shown, onApply, onCancel }: CropProps) {
           maxHeight: 'calc(100vh - 32px)',
           boxSizing: 'border-box',
           overflowY: 'auto',
+          outline: 'none',
         }}
         onClick={(e) => e.stopPropagation()}
       >
         <h2 id="crop-title">{t('ribbonCrop')}</h2>
-        <div
-          style={{
-            ...CHECKERBOARD,
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            minHeight: 160,
-            borderRadius: 4,
-            padding: CROP_HANDLE_GUTTER,
-            boxSizing: 'border-box',
-            overflow: 'hidden',
-          }}
-        >
-          {error ? (
-            <span
-              style={{
-                color: 'var(--danger)',
-                background: 'var(--surface)',
-                padding: '4px 10px',
-                borderRadius: 4,
-              }}
-            >
-              {t(error)}
-            </span>
-          ) : loaded && view ? (
-            <div
-              ref={boxRef}
-              style={{ position: 'relative', width: view.w, height: view.h, userSelect: 'none' }}
-            >
-              <img
-                src={dataUrl}
-                width={view.w}
-                height={view.h}
-                draggable={false}
-                style={{ display: 'block' }}
-              />
-              {/* the four masks outside the crop box */}
-              {(() => {
-                const px = (v: number, total: number) => Math.round(v * total)
-                const dim: React.CSSProperties = {
-                  position: 'absolute',
-                  background: 'rgba(0,0,0,0.45)',
-                }
-                return (
-                  <>
-                    <div
-                      style={{ ...dim, left: 0, top: 0, width: '100%', height: px(crop.t, view.h) }}
-                    />
-                    <div
-                      style={{
-                        ...dim,
-                        left: 0,
-                        bottom: 0,
-                        width: '100%',
-                        height: view.h - px(crop.b, view.h),
-                      }}
-                    />
-                    <div
-                      style={{
-                        ...dim,
-                        left: 0,
-                        top: px(crop.t, view.h),
-                        width: px(crop.l, view.w),
-                        height: px(crop.b, view.h) - px(crop.t, view.h),
-                      }}
-                    />
-                    <div
-                      style={{
-                        ...dim,
-                        right: 0,
-                        top: px(crop.t, view.h),
-                        width: view.w - px(crop.r, view.w),
-                        height: px(crop.b, view.h) - px(crop.t, view.h),
-                      }}
-                    />
-                  </>
-                )
-              })()}
-              {/* crop box + handles */}
+        <div className="dlg-body">
+          <PictureStage titleId="crop-title" loaded={loaded} error={error}>
+            {!loaded && view && <div style={{ width: view.w, height: view.h }} />}
+            {loaded && view && (
               <div
-                style={{
-                  position: 'absolute',
-                  left: `${crop.l * 100}%`,
-                  top: `${crop.t * 100}%`,
-                  width: `${(crop.r - crop.l) * 100}%`,
-                  height: `${(crop.b - crop.t) * 100}%`,
-                  border: '1.5px solid #2b5797',
-                  boxSizing: 'border-box',
-                  cursor: 'move',
-                }}
-                onMouseDown={startDrag('move')}
+                ref={boxRef}
+                style={{ position: 'relative', width: view.w, height: view.h, userSelect: 'none' }}
               >
-                {HANDLES.map((pos) => (
-                  <div key={pos} style={handleStyle(pos)} onMouseDown={startDrag(pos)} />
-                ))}
+                <img
+                  src={dataUrl}
+                  width={view.w}
+                  height={view.h}
+                  draggable={false}
+                  style={{ display: 'block' }}
+                />
+                {/* the four masks outside the crop box */}
+                {(() => {
+                  const px = (v: number, total: number) => Math.round(v * total)
+                  const dim: React.CSSProperties = {
+                    position: 'absolute',
+                    background: 'rgba(0,0,0,0.45)',
+                  }
+                  return (
+                    <>
+                      <div
+                        style={{
+                          ...dim,
+                          left: 0,
+                          top: 0,
+                          width: '100%',
+                          height: px(crop.t, view.h),
+                        }}
+                      />
+                      <div
+                        style={{
+                          ...dim,
+                          left: 0,
+                          bottom: 0,
+                          width: '100%',
+                          height: view.h - px(crop.b, view.h),
+                        }}
+                      />
+                      <div
+                        style={{
+                          ...dim,
+                          left: 0,
+                          top: px(crop.t, view.h),
+                          width: px(crop.l, view.w),
+                          height: px(crop.b, view.h) - px(crop.t, view.h),
+                        }}
+                      />
+                      <div
+                        style={{
+                          ...dim,
+                          right: 0,
+                          top: px(crop.t, view.h),
+                          width: view.w - px(crop.r, view.w),
+                          height: px(crop.b, view.h) - px(crop.t, view.h),
+                        }}
+                      />
+                    </>
+                  )
+                })()}
+                {/* crop box + handles */}
+                <div
+                  style={{
+                    position: 'absolute',
+                    left: `${crop.l * 100}%`,
+                    top: `${crop.t * 100}%`,
+                    width: `${(crop.r - crop.l) * 100}%`,
+                    height: `${(crop.b - crop.t) * 100}%`,
+                    border: '1.5px solid #2b5797',
+                    boxSizing: 'border-box',
+                    cursor: 'move',
+                  }}
+                  onMouseDown={startDrag('move')}
+                >
+                  {HANDLES.map((pos) => (
+                    <div key={pos} style={handleStyle(pos)} onMouseDown={startDrag(pos)} />
+                  ))}
+                </div>
               </div>
-            </div>
-          ) : (
-            <span style={{ color: 'var(--text-muted)' }}>{t('ribbonLoading')}</span>
-          )}
-        </div>
-        <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 8 }}>
-          {t('ribbonCropHint')}
+            )}
+          </PictureStage>
+          <div className="picture-hint">{t('ribbonCropHint')}</div>
         </div>
         <div className="modal-actions">
           <button onClick={onCancel}>{t('ribbonCancel')}</button>
-          <button className="primary" onClick={apply} disabled={!loaded || !!error}>
+          <button
+            ref={focus.start}
+            className="primary"
+            onClick={apply}
+            disabled={!loaded || !!error}
+          >
             {t('ribbonApply')}
           </button>
         </div>

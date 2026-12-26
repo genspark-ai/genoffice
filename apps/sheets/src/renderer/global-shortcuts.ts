@@ -10,13 +10,87 @@
  * Nothing fires while a modal is open: the grid keeps focus behind the
  * overlay, so the grid-target guard alone cannot see the dialog.
  */
+import { isGridKeyTarget } from './clear-selection-keyboard'
 import { formatShortcutCommand } from './excel-format-shortcuts'
 
-export const MODAL_MASK_SELECTOR = '.dialog-backdrop'
+/// the app's own dialogs, the ones shared with the other editors (Redact, pictures), and the
+/// engine's boxes; the engine's hidden Find dialog has no mask, a box that fades out is closed
+export const MODAL_MASK_SELECTOR =
+  '.dialog-backdrop, .modal-backdrop, .univer-fixed.univer-inset-0[data-state="open"]'
 
 export function isModalOpen(root: Pick<Document, 'querySelector'> | null = document): boolean {
   if (!root) return false
   return root.querySelector(MODAL_MASK_SELECTOR) !== null
+}
+
+/// The windows that float over the grid without a mask, Find and Replace itself aside
+const FLOATING_WINDOW_SELECTOR = '.function-args-dialog, .spelling-dlg'
+
+/**
+ * Find and Replace keys pressed while a dialog is open. Univer binds them by itself, whatever is
+ * open and wherever the focus is, and on a Mac an unhandled Control+H deletes a character in a
+ * text field: the caller swallows them.
+ */
+export function isFindKeyUnderDialog(
+  event: Pick<GlobalShortcutKeyEvent, 'code' | 'metaKey' | 'ctrlKey' | 'altKey' | 'shiftKey'>,
+  isMac: boolean,
+  root: Pick<Document, 'querySelector'> = document,
+): boolean {
+  if (event.altKey || !(event.ctrlKey || event.metaKey)) return false
+  const find = event.code === 'KeyF' && !event.shiftKey
+  const replace =
+    event.code === 'KeyH' &&
+    (event.shiftKey ? isMac && event.metaKey : event.ctrlKey && !event.metaKey)
+  if (!find && !replace) return false
+  return isModalOpen(root) || root.querySelector(FLOATING_WINDOW_SELECTOR) !== null
+}
+
+/**
+ * Undo and Redo keys that would reach the engine behind a dialog: the caller swallows them.
+ * By keyCode, as the engine reads them. A text field keeps its own undo.
+ */
+export function isHistoryKeyUnderDialog(
+  event: Pick<KeyboardEvent, 'keyCode' | 'metaKey' | 'ctrlKey' | 'altKey' | 'target'>,
+  root: Pick<Document, 'querySelector'> = document,
+): boolean {
+  if (event.altKey || !(event.ctrlKey || event.metaKey)) return false
+  if (event.keyCode !== 89 && event.keyCode !== 90) return false
+  return isGridKeyTarget(event.target) && isModalOpen(root)
+}
+
+/// What Undo and Redo of the application menu act on; null while a dialog is open.
+export function menuHistoryTarget(root: Document = document): 'text' | 'workbook' | null {
+  const active = root.activeElement
+  if (active instanceof HTMLTextAreaElement || active instanceof HTMLInputElement) return 'text'
+  return isModalOpen(root) ? null : 'workbook'
+}
+
+/**
+ * What Select All of the application menu acts on: the text of the field that has the focus,
+ * the text of the cell being edited, or the cells; null while a dialog covers the grid.
+ */
+export function menuSelectAllTarget(
+  cellEditing: boolean,
+  root: Document = document,
+): 'text' | 'editor' | 'grid' | null {
+  const active = root.activeElement as HTMLElement | null
+  if (active instanceof HTMLTextAreaElement || active instanceof HTMLInputElement) return 'text'
+  const inGrid = active?.dataset?.uComp === 'editor'
+  if (!inGrid && active?.closest('[contenteditable="true"]')) return 'text'
+  if (isModalOpen(root)) return null
+  return inGrid && cellEditing ? 'editor' : 'grid'
+}
+
+/**
+ * Backspace and Delete that belong to an open window, not to the cells behind it. A press on a
+ * window's card leaves the focus on the page; one on the grid puts it into the grid again.
+ */
+export function isClearKeyUnderDialog(
+  target: EventTarget | null,
+  root: Document = document,
+): boolean {
+  if (isModalOpen(root)) return true
+  return target === root.body && root.querySelector(FLOATING_WINDOW_SELECTOR) !== null
 }
 
 export type GlobalShortcutAction =

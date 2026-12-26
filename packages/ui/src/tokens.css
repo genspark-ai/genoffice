@@ -70,6 +70,25 @@
   --shadow-btn-hover: 0 2px 8px rgb(35 36 37 / 15%);
   --shadow-menu: 0 8px 24px rgb(0 0 0 / 18%);
 
+  /* dialogs (dialog-base.css, dialog.css) */
+  --dlg-focus-ring: rgb(35 36 37 / 20%);
+  --dlg-input-focus: #0f7fff;
+  --dlg-input-ring: rgb(15 127 255 / 10%);
+  /* error text, icons and field edges: 4.5 : 1 on every dialog ground */
+  --dlg-error: #d13438;
+  --dlg-error-ring: rgb(209 52 56 / 10%);
+  /* ring of a colour chip: a white one in light and a black one in dark keep their shape */
+  --dlg-swatch-edge: rgb(0 0 0 / 14%);
+  /* no dimming behind dialogs (Word for Mac): the shadow and a hairline carry the edge */
+  --dlg-shadow: 0 12px 40px rgb(0 0 0 / 22%), 0 0 0 1px rgb(0 0 0 / 8%);
+  --dlg-shadow-form: 0 12px 40px rgb(0 0 0 / 16%);
+  /* samples of a page inside a dialog: white paper and dark ink in both themes */
+  --dlg-paper: #ffffff;
+  --dlg-paper-ink: #000;
+  --dlg-paper-ink-mid: #555;
+  --dlg-paper-ink-faint: #888;
+  --dlg-paper-rule: #d0d0d0;
+
   /* AI panel (canonical names from the former per-app copies) */
   --gs-font-sans:
     'Arial', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue',
@@ -113,16 +132,21 @@
      sampled off Word for Mac and shared by every app's ribbon.
      Chrome, so all three theme blocks carry them; never use them for
      document data (chart palettes, highlight maps, WordArt presets). */
-  --wd-ico-tan: #e8c77d;
+  /* Office's one yellow, for a manila surface (a clipboard, a card behind) */
+  --wd-ico-tan: #f8db8f;
   --wd-ico-metal: #9aa0a6;
   /* Word's glyph paper: #fafafa, a step brighter than its #f5f5f5 ribbon */
   --wd-ico-paper: #fafafa;
+  /* a small orange mark or a lock's outline, the pale fill of an outlined
+     block, and a bare band (a page's header) that the pale fill would lose */
   --wd-ico-orange: #f2a33a;
+  --wd-ico-orange-fill: #f8db8f;
+  --wd-ico-orange-band: #f5c678;
   --wd-ico-pink: #f4a7c2;
-  /* one mid blue for every glyph, as Word paints them (the soft tint is its
-     pale wash behind pictures and text effects) */
-  --wd-ico-blue: #3c92e6;
-  --wd-ico-blue-light: var(--wd-ico-blue);
+  /* Office's blues, read off the Mac build's own glyphs: a line or a small
+     mark, and the paler fill of a blue block (the soft tint is its wash) */
+  --wd-ico-blue: #3b9adc;
+  --wd-ico-blue-fill: #83beec;
   --wd-ico-blue-soft: #d6e7f8;
   --wd-ico-shade: #c8c6c4;
   /* Word paints #eee on its white ribbon; ours is #eeeff1, so a step darker */
@@ -131,8 +155,10 @@
   --wd-ico-purple: #922e9b;
   --wd-ico-purple-soft: #d492d8;
   --wd-ico-sky: var(--wd-ico-blue);
-  /* Insert tab: cross-reference red, new-comment green */
-  --wd-ico-red: #d13438;
+  /* Office's red line and small mark, the pale fill of a red block, and its
+     new-comment green */
+  --wd-ico-red: #ed3d3b;
+  --wd-ico-red-fill: #ff9198;
   --wd-ico-green: #18ab50;
   --wd-ico-wordart: #1e8bcd;
 
@@ -224,6 +250,19 @@
   --shadow-modal-strong: 0 20px 25px rgb(0 0 0 / 30%);
   --shadow-btn-hover: 0 2px 8px rgb(0 0 0 / 50%);
   --shadow-menu: 0 8px 24px rgb(0 0 0 / 55%);
+  --dlg-focus-ring: rgb(228 228 228 / 25%);
+  --dlg-input-focus: #4a9eff;
+  --dlg-input-ring: rgb(74 158 255 / 20%);
+  --dlg-error: #f26d6d;
+  --dlg-error-ring: rgb(242 109 109 / 20%);
+  --dlg-swatch-edge: rgb(255 255 255 / 36%);
+  --dlg-shadow: 0 20px 50px rgb(0 0 0 / 65%), 0 0 0 1px rgb(255 255 255 / 10%);
+  --dlg-shadow-form: 0 20px 50px rgb(0 0 0 / 65%);
+  --dlg-paper: #ffffff;
+  --dlg-paper-ink: #000;
+  --dlg-paper-ink-mid: #555;
+  --dlg-paper-ink-faint: #888;
+  --dlg-paper-rule: #d0d0d0;
 
   --color-btn-primary: #e4e4e4;
   --color-btn-primary-hover: #d0d0d0;
@@ -254,16 +293,19 @@
   --wd-ico-metal: #8a9096;
   --wd-ico-paper: #3a3a3a;
   --wd-ico-orange: #d98c2b;
+  --wd-ico-orange-fill: #b8955a;
+  --wd-ico-orange-band: #b8955a;
   --wd-ico-pink: #c77d98;
-  --wd-ico-blue: #4a9eff;
-  --wd-ico-blue-light: var(--wd-ico-blue);
+  --wd-ico-blue: #3b9adc;
+  --wd-ico-blue-fill: #5a91bf;
   --wd-ico-blue-soft: #1e3a5f;
   --wd-ico-shade: #5a5a5a;
   --wd-ico-bar: #4a4a4a;
   --wd-ico-purple: #c77dd0;
   --wd-ico-purple-soft: #6a3a72;
   --wd-ico-sky: var(--wd-ico-blue);
-  --wd-ico-red: #f1707b;
+  --wd-ico-red: #de6f6c;
+  --wd-ico-red-fill: #be7575;
   --wd-ico-green: #6ccb5f;
   --wd-ico-wordart: #4ba9e6;
 
@@ -336,6 +378,19 @@
     --shadow-modal-strong: 0 20px 25px rgb(0 0 0 / 30%);
     --shadow-btn-hover: 0 2px 8px rgb(0 0 0 / 50%);
     --shadow-menu: 0 8px 24px rgb(0 0 0 / 55%);
+    --dlg-focus-ring: rgb(228 228 228 / 25%);
+    --dlg-input-focus: #4a9eff;
+    --dlg-input-ring: rgb(74 158 255 / 20%);
+    --dlg-error: #f26d6d;
+    --dlg-error-ring: rgb(242 109 109 / 20%);
+    --dlg-swatch-edge: rgb(255 255 255 / 36%);
+    --dlg-shadow: 0 20px 50px rgb(0 0 0 / 65%), 0 0 0 1px rgb(255 255 255 / 10%);
+    --dlg-shadow-form: 0 20px 50px rgb(0 0 0 / 65%);
+    --dlg-paper: #ffffff;
+    --dlg-paper-ink: #000;
+    --dlg-paper-ink-mid: #555;
+    --dlg-paper-ink-faint: #888;
+    --dlg-paper-rule: #d0d0d0;
 
     --color-btn-primary: #e4e4e4;
     --color-btn-primary-hover: #d0d0d0;
@@ -366,16 +421,19 @@
     --wd-ico-metal: #8a9096;
     --wd-ico-paper: #3a3a3a;
     --wd-ico-orange: #d98c2b;
+    --wd-ico-orange-fill: #b8955a;
+    --wd-ico-orange-band: #b8955a;
     --wd-ico-pink: #c77d98;
-    --wd-ico-blue: #4a9eff;
-    --wd-ico-blue-light: var(--wd-ico-blue);
+    --wd-ico-blue: #3b9adc;
+    --wd-ico-blue-fill: #5a91bf;
     --wd-ico-blue-soft: #1e3a5f;
     --wd-ico-shade: #5a5a5a;
     --wd-ico-bar: #4a4a4a;
     --wd-ico-purple: #c77dd0;
     --wd-ico-purple-soft: #6a3a72;
     --wd-ico-sky: var(--wd-ico-blue);
-    --wd-ico-red: #f1707b;
+    --wd-ico-red: #de6f6c;
+    --wd-ico-red-fill: #be7575;
     --wd-ico-green: #6ccb5f;
     --wd-ico-wordart: #4ba9e6;
 

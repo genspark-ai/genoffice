@@ -248,9 +248,11 @@ export function definedStyleOnEnter(
     if (used.has(l) || madeLevels.has(l)) continue
     level = l
     styleId = headingStyleId(styles, l)
-    const fresh = builtInHeadingStyleUpsert(l, base)
+    const fresh = builtInHeadingStyleUpsert(l, base, false)
+    // Word's heading with the look of the line in place of its own
+    const plain = fresh.sourceXml?.replace(/<w:rPr>.*<\/w:rPr>/, '')
     defineStyle({
-      ...(styleId ? { styleId } : fresh),
+      ...(styleId ? { styleId } : { ...fresh, sourceXml: plain }),
       rPr: {
         bold: format.bold,
         italic: format.italic,
@@ -260,7 +262,6 @@ export function definedStyleOnEnter(
         color: format.color,
       },
       pPr: {
-        ...(styleId ? {} : fresh.pPr),
         align: (para.attrs.align as NonNullable<StyleUpsert['pPr']>['align']) ?? null,
       },
     })

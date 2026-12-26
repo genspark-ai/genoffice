@@ -298,8 +298,8 @@ describe('Rotate and Flip through the one pair of commands', () => {
 
     const { image } = await savedPicture(editor, parsed)
     expect(image?.xml).toContain('<a:xfrm rot="5400000" flipH="1">')
-    // Word lays a line out by the extent plus what the turn adds on each side
-    expect(image?.xml).toContain('<wp:effectExtent l="0" t="238125" r="0" b="238125"/>')
+    // Word swaps the sides of a quarter turn itself: nothing is left to note
+    expect(image?.xml).toContain('<wp:effectExtent l="0" t="0" r="0" b="0"/>')
     expect(image?.xml).toContain('<wp:extent cx="952500" cy="476250"/>')
     expect(image).toMatchObject({ rotDeg: 90, flipH: true, widthPx: 100, heightPx: 50 })
     expect(image?.flipV).toBeUndefined()
@@ -559,6 +559,35 @@ describe('Position on a picture in a line of text', () => {
       posH: 'left',
       posV: 'center',
     })
+    editor.destroy()
+  })
+
+  it('keeps the wrap, its side in the middle, and the distances of a floating picture', async () => {
+    const { editor, pos } = await open(amongText(anchored))
+    const attrs = () => (editor.state.selection as NodeSelection).node.attrs
+    const own = { wrapDistTopEmu: 100, wrapDistBottomEmu: 292608, wrapDistLeftEmu: 200 }
+    const tr = editor.state.tr.setNodeMarkup(pos, undefined, {
+      ...attrs(),
+      ...own,
+      wrap: 'tight-right',
+    })
+    editor.view.dispatch(tr.setSelection(NodeSelection.create(tr.doc, pos)))
+    commandRunner(editor)('picture-position', 'center,center')
+    expect(attrs()).toMatchObject({
+      imageWrap: 'tight-right',
+      imageWrapDistTopEmu: 100,
+      imageWrapDistBottomEmu: 292608,
+      imageWrapDistLeftEmu: 200,
+      imageWrapDistRightEmu: 114300,
+    })
+    // text on its left, the picture still stands in the middle
+    const dom = editor.view.nodeDOM(editor.state.selection.from) as HTMLElement
+    expect(dom.getAttribute('style')).toContain('calc((100% - 100.0px) / 2)')
+    commandRunner(editor)('picture-position', 'left,top')
+    expect(attrs()).toMatchObject({ imageWrap: 'tight-left', imageWrapDistBottomEmu: 292608 })
+    editor.commands.updateAttributes('docProtected', { imageWrap: 'behind' })
+    commandRunner(editor)('picture-position', 'right,top')
+    expect(attrs().imageWrap).toBe('behind')
     editor.destroy()
   })
 

@@ -3,6 +3,7 @@ import type { PointerEvent as ReactPointerEvent, ReactElement } from 'react'
 import { pdfToView, viewToPdf } from './annotations'
 import type { PageGeom } from './annotations'
 import type { DrawingInput } from '../shared/ipc'
+import { isModalOpen } from './modal-open'
 import { pictureTurn } from './saved-stamp'
 
 export type DrawTool =
@@ -333,6 +334,8 @@ export function DrawLayer({
   useEffect(() => {
     if (!poly) return
     const onKey = (e: KeyboardEvent) => {
+      // an Enter that closed its dialog arrives prevented, with the dialog already gone
+      if (e.defaultPrevented || isModalOpen()) return
       if (e.key === 'Enter') {
         e.preventDefault()
         commitPolygon(polyRef.current?.vertices ?? [])

@@ -1,3 +1,4 @@
+import { PENCIL_GRAIN_ALPHA, pencilGrain } from '@genoffice/ui'
 import type { PictureRenderNode, RenderNode, RenderSlide } from '@genoffice/pptx-render'
 import type { InkPartOp, InkStrokeOp } from '../shared/ipc'
 
@@ -236,58 +237,24 @@ export function strokePathD(points: InkPoint[]): string {
   return points.map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.x} ${p.y}`).join(' ')
 }
 
-/** one polyline of a rendered stroke; pencil strokes fan out into several */
+/** how a stroke is painted: along its points, or along `d` when it has one */
 export interface InkLayer {
   points: InkPoint[]
   width: number
   alpha: number
+  /** the pencil's grain, as path data */
+  d?: string
 }
 
-/**
- * Jitter seed from the first point only: a live stroke grows by appending, so
- * the grain already drawn must not move when more points arrive.
- */
-function jitterSeed(points: InkPoint[], salt: number): number {
-  const p = points[0]!
-  return (Math.round(p.x * 10) * 31 + Math.round(p.y * 10) * 7 + salt * 1013) | 0
-}
-
-function mulberry(seed: number): () => number {
-  let a = seed >>> 0
-  return () => {
-    a = (a + 0x6d2b79f5) | 0
-    let t = Math.imul(a ^ (a >>> 15), 1 | a)
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
-  }
-}
-
-/**
- * Pencil = a soft core line plus two thin grainy side lines wobbling across the
- * path; the sum reads as graphite instead of a vector pen (same as apps/docs).
- */
+/** A pencil is drawn in specks of graphite, the other pens as one line. */
 export function strokeLayers(stroke: InkStroke): InkLayer[] {
-  if (stroke.tool === 'highlighter')
-    return [{ points: stroke.points, width: stroke.width, alpha: HIGHLIGHTER_ALPHA }]
-  if (stroke.tool === 'pen') return [{ points: stroke.points, width: stroke.width, alpha: 1 }]
-  const spread = stroke.width * 0.45
-  const side = (bias: number): InkPoint[] => {
-    const rand = mulberry(jitterSeed(stroke.points, bias))
-    return stroke.points.map((p, i) => {
-      const prev = stroke.points[Math.max(0, i - 1)]!
-      const next = stroke.points[Math.min(stroke.points.length - 1, i + 1)]!
-      const len = Math.hypot(next.x - prev.x, next.y - prev.y) || 1
-      const nx = -(next.y - prev.y) / len
-      const ny = (next.x - prev.x) / len
-      const d = (bias + (rand() - 0.5) * 0.8) * spread
-      return { x: p.x + nx * d, y: p.y + ny * d }
-    })
-  }
-  return [
-    { points: stroke.points, width: stroke.width * 0.75, alpha: 0.7 },
-    { points: side(1), width: stroke.width * 0.3, alpha: 0.4 },
-    { points: side(-1), width: stroke.width * 0.3, alpha: 0.4 },
-  ]
+  const { tool, points, width } = stroke
+  if (tool === 'highlighter') return [{ points, width, alpha: HIGHLIGHTER_ALPHA }]
+  if (tool === 'pen') return [{ points, width, alpha: 1 }]
+  const grain = pencilGrain(points, width)
+  return grain
+    ? [{ points, width: grain.speck, alpha: PENCIL_GRAIN_ALPHA, d: grain.d }]
+    : [{ points, width, alpha: 0.6 }]
 }
 
 // ---- Rasterize on pen-up (transparent PNG, 2x) ----
@@ -368,7 +335,6 @@ function strokeCanvas(bounds: InkBounds): HTMLCanvasElement {
   canvas.height = Math.max(1, Math.ceil(bounds.h * RASTER_SCALE))
   const ctx = canvas.getContext('2d')!
   ctx.scale(RASTER_SCALE, RASTER_SCALE)
-  // grain is seeded from page coordinates so the PNG matches the live overlay
   ctx.translate(-bounds.x, -bounds.y)
   ctx.lineCap = 'round'
   ctx.lineJoin = 'round'
@@ -380,6 +346,10 @@ function paintStroke(ctx: CanvasRenderingContext2D, stroke: InkStroke): void {
   for (const layer of strokeLayers(stroke)) {
     ctx.lineWidth = layer.width
     ctx.globalAlpha = layer.alpha
+    if (layer.d !== undefined) {
+      ctx.stroke(new Path2D(layer.d))
+      continue
+    }
     ctx.beginPath()
     const pts = layer.points
     ctx.moveTo(pts[0]!.x, pts[0]!.y)

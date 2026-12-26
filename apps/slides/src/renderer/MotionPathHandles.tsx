@@ -18,6 +18,7 @@ import {
   type PathCmd,
 } from './edit-points'
 import { inTextField } from './keyboard-actions'
+import { isModalOpen } from './modal-open'
 import {
   addMotionPathPoint,
   closeMotionPath,
@@ -85,7 +86,7 @@ export function MotionPathHandles({
     if (!editing || selected == null) return
     // ahead of the slide's own Delete, which would take the object away
     const onKey = (e: KeyboardEvent): void => {
-      if ((e.key !== 'Delete' && e.key !== 'Backspace') || inTextField()) return
+      if ((e.key !== 'Delete' && e.key !== 'Backspace') || inTextField() || isModalOpen()) return
       e.preventDefault()
       e.stopPropagation()
       removeRef.current()

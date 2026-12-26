@@ -15,7 +15,8 @@ import { join } from 'node:path'
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { WHITEBOARD_CHANNELS as ipc, type Snapshot } from '../src/shared/api'
 import { recoveryPathFor } from '../src/main/recovery'
-import { blankBoard, encodeBoard, type Board } from '../src/shared/board'
+import { encodeBoard, type Board } from '../src/shared/board'
+import { onePage } from './one-page'
 
 const electron = vi.hoisted(() => {
   type Listener = (...args: unknown[]) => unknown
@@ -101,15 +102,21 @@ let copies: string
 
 const edited = (board: Board, count = 1): Board => ({
   ...board,
-  shapes: Array.from({ length: count }, (_, index) => ({
-    id: `s${index}`,
-    type: 'rectangle' as const,
-    x: index * 200,
-    y: 0,
-    width: 100,
-    height: 60,
-    color: '#bfdbfe',
-  })),
+  pages: [
+    {
+      ...board.pages[0],
+      shapes: Array.from({ length: count }, (_, index) => ({
+        id: `s${index}`,
+        type: 'rectangle' as const,
+        x: index * 200,
+        y: 0,
+        width: 100,
+        height: 60,
+        color: '#bfdbfe',
+        text: '',
+      })),
+    },
+  ],
 })
 const open = (path?: string) => createWhiteboardView(path).webContents as unknown as Contents
 const event = (wc: Contents) => ({ sender: wc, senderFrame: wc.mainFrame })
@@ -121,7 +128,7 @@ const autoSave = (wc: Contents) =>
 const save = (wc: Contents, path: string) => saveWhiteboardTo(wc as never, path)
 async function savedFile(name: string): Promise<string> {
   const path = join(docs, name)
-  await writeFile(path, encodeBoard(blankBoard('Plan')))
+  await writeFile(path, encodeBoard(onePage([], 'Plan')))
   return path
 }
 
@@ -158,13 +165,13 @@ describe('whiteboard crash recovery', () => {
     const second = open(path)
     const restored = await load(second)
     expect(restored.dirty).toBe(true)
-    expect(restored.board.shapes).toHaveLength(1)
+    expect(restored.board.pages[0].shapes).toHaveLength(1)
     expect(electron.asked).toHaveLength(1)
     // the file itself is as it was until the board is saved
-    expect(JSON.parse(await readFile(path, 'utf8')).shapes).toHaveLength(0)
+    expect(JSON.parse(await readFile(path, 'utf8')).pages[0].shapes).toHaveLength(0)
     expect(await readdir(copies)).toHaveLength(1)
     await save(second, path)
-    expect(JSON.parse(await readFile(path, 'utf8')).shapes).toHaveLength(1)
+    expect(JSON.parse(await readFile(path, 'utf8')).pages[0].shapes).toHaveLength(1)
     await vi.waitFor(async () => expect(await readdir(copies)).toHaveLength(0))
   })
 
@@ -178,7 +185,7 @@ describe('whiteboard crash recovery', () => {
     const second = open(path)
     const snapshot = await load(second)
     expect(snapshot.dirty).toBe(false)
-    expect(snapshot.board.shapes).toHaveLength(0)
+    expect(snapshot.board.pages[0].shapes).toHaveLength(0)
     expect(await readdir(copies)).toHaveLength(0)
     open(path)
     expect(electron.asked).toHaveLength(1)
@@ -191,7 +198,7 @@ describe('whiteboard crash recovery', () => {
     await backUpWhiteboards()
     first.destroy()
     await new Promise((resolve) => setTimeout(resolve, 20))
-    await writeFile(path, encodeBoard(edited(blankBoard('Plan'), 3)))
+    await writeFile(path, encodeBoard(edited(onePage([], 'Plan'), 3)))
     await load(open(path))
     expect(electron.asked[0]?.detail).toContain('modified after')
   })
@@ -252,7 +259,7 @@ describe('whiteboard crash recovery', () => {
     other.destroy()
     const again = await load(open(path))
     expect(electron.asked).toHaveLength(0)
-    expect(again.board.shapes).toHaveLength(1)
+    expect(again.board.pages[0].shapes).toHaveLength(1)
   })
 
   it('moves the copy with a renamed file, and writes it afresh when it cannot', async () => {
@@ -298,7 +305,7 @@ describe('whiteboard crash recovery', () => {
     const wc = open(path)
     whiteboardFileRenamed(wc as never, moved)
     const snapshot = await load(wc)
-    expect(snapshot.board.shapes).toHaveLength(1)
+    expect(snapshot.board.pages[0].shapes).toHaveLength(1)
     await rename(path, moved)
     await save(wc, moved)
     expect(await readdir(copies)).toHaveLength(0)
@@ -331,7 +338,7 @@ describe('whiteboard crash recovery', () => {
 
     await writeFile(moved, good)
     electron.answers.push(0)
-    expect((await load(open(moved))).board.shapes).toHaveLength(1)
+    expect((await load(open(moved))).board.pages[0].shapes).toHaveLength(1)
     expect(electron.asked).toHaveLength(1)
   })
 
@@ -470,7 +477,7 @@ describe('whiteboard crash recovery', () => {
     update(wc, edited(board, 4), 1)
     await backUpWhiteboards()
     const [copy] = await readdir(copies)
-    expect(JSON.parse(await readFile(join(copies, copy!), 'utf8')).shapes).toHaveLength(4)
+    expect(JSON.parse(await readFile(join(copies, copy!), 'utf8')).pages[0].shapes).toHaveLength(4)
   })
 
   it('keeps a board that was never saved as a draft in the default folder', async () => {
@@ -484,7 +491,7 @@ describe('whiteboard crash recovery', () => {
     update(wc, edited({ ...board, title: 'Ideas' }, 2), 2)
     await backUpWhiteboards()
     expect(await readdir(docs)).toEqual([draft])
-    expect(JSON.parse(await readFile(join(docs, draft!), 'utf8')).shapes).toHaveLength(2)
+    expect(JSON.parse(await readFile(join(docs, draft!), 'utf8')).pages[0].shapes).toHaveLength(2)
 
     await save(wc, join(docs, 'ideas.whiteboard'))
     await vi.waitFor(async () => expect(await readdir(docs)).toEqual(['ideas.whiteboard']))
@@ -508,7 +515,8 @@ describe('whiteboard crash recovery', () => {
 })
 
 describe('whiteboard auto save', () => {
-  const shapesIn = async (path: string) => JSON.parse(await readFile(path, 'utf8')).shapes.length
+  const shapesIn = async (path: string) =>
+    JSON.parse(await readFile(path, 'utf8')).pages[0].shapes.length
 
   it('writes a changed board to its own file and drops the recovery copy', async () => {
     const path = await savedFile('plan.whiteboard')
@@ -539,7 +547,7 @@ describe('whiteboard auto save', () => {
     update(wc, edited((await load(wc)).board), 1)
     // changed by something else since it was opened
     await new Promise((resolve) => setTimeout(resolve, 20))
-    await writeFile(path, encodeBoard(edited(blankBoard('Other'), 3)))
+    await writeFile(path, encodeBoard(edited(onePage([], 'Other'), 3)))
     expect(await autoSave(wc)).toBe(false)
     expect(await shapesIn(path)).toBe(3)
     expect(whiteboardIsDirty(wc.id)).toBe(true)
@@ -562,7 +570,7 @@ describe('whiteboard auto save', () => {
     expect(await autoSave(wc)).toBe(true)
     expect(await shapesIn(path)).toBe(0)
     // nor when the editor sends the same board once more
-    update(wc, edited(blankBoard('Plan')), 1)
+    update(wc, edited(onePage([], 'Plan')), 1)
     expect(await autoSave(wc)).toBe(true)
     expect(await shapesIn(path)).toBe(0)
     await backUpWhiteboards()
@@ -572,7 +580,7 @@ describe('whiteboard auto save', () => {
     expect(await autoSave(wc)).toBe(true)
     expect(await shapesIn(path)).toBe(0)
     // edited again after all, the board is saved as before
-    update(wc, edited(blankBoard('Plan'), 3), 1)
+    update(wc, edited(onePage([], 'Plan'), 3), 1)
     expect(await autoSave(wc)).toBe(true)
     expect(await shapesIn(path)).toBe(3)
   })
@@ -593,7 +601,7 @@ describe('whiteboard auto save', () => {
     const wc = open(path)
     update(wc, edited((await load(wc)).board), 1)
     await new Promise((resolve) => setTimeout(resolve, 20))
-    await writeFile(path, encodeBoard(edited(blankBoard('Other'), 3)))
+    await writeFile(path, encodeBoard(edited(onePage([], 'Other'), 3)))
     const windows = electron.module.BrowserWindow as { getFocusedWindow: () => unknown }
     windows.getFocusedWindow = () => ({ isDestroyed: () => false })
     try {
@@ -621,7 +629,7 @@ describe('whiteboard auto save after a close that drops the changes unasked', ()
     const dropping = discardWhiteboardRecovery(wc as never)
     expect(await saving).toBe(true)
     await dropping
-    expect(JSON.parse(await readFile(path, 'utf8')).shapes).toHaveLength(0)
+    expect(JSON.parse(await readFile(path, 'utf8')).pages[0].shapes).toHaveLength(0)
   })
 
   it('drops a save that was waiting its turn', async () => {
@@ -633,7 +641,7 @@ describe('whiteboard auto save after a close that drops the changes unasked', ()
     const dropping = discardWhiteboardRecovery(wc as never)
     expect(await saving).toBe(true)
     await dropping
-    expect(JSON.parse(await readFile(path, 'utf8')).shapes).toHaveLength(0)
+    expect(JSON.parse(await readFile(path, 'utf8')).pages[0].shapes).toHaveLength(0)
     expect(whiteboardIsDirty(wc.id)).toBe(true)
   })
 
@@ -643,6 +651,6 @@ describe('whiteboard auto save after a close that drops the changes unasked', ()
     update(wc, edited((await load(wc)).board), 1)
     await discardWhiteboardRecovery(wc as never)
     expect(await (electron.handlers.get(ipc.autoSave)!(event(wc)) as Promise<boolean>)).toBe(true)
-    expect(JSON.parse(await readFile(path, 'utf8')).shapes).toHaveLength(0)
+    expect(JSON.parse(await readFile(path, 'utf8')).pages[0].shapes).toHaveLength(0)
   })
 })

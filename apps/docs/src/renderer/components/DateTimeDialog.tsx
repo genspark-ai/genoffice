@@ -49,14 +49,9 @@ export function DateTimeDialog({
     onInsert({ picture, asField, lang, fullWidth })
   }
   return (
-    <div
-      className="modal-backdrop"
-      ref={keys.ref}
-      onKeyDown={keys.onKeyDown}
-      onMouseDown={(e) => e.target === e.currentTarget && onClose()}
-    >
+    <div className="modal-backdrop" ref={keys.ref} onKeyDown={keys.onKeyDown}>
       <form
-        className="modal gs-form tco-dialog hlc-dialog date-dialog"
+        className="modal dlg ins ins-one gs-form tco-dialog hlc-dialog date-dialog"
         noValidate
         onSubmit={(e) => {
           e.preventDefault()
@@ -64,54 +59,68 @@ export function DateTimeDialog({
         }}
       >
         <h2>{t('ribbonDateTimeTitle')}</h2>
-        <div className="doc-dialog-caption">{t('ribbonDateTimeFormats')}</div>
-        <div className="date-dialog-list" role="listbox" aria-label={t('ribbonDateTimeFormats')}>
-          {pictures.map((p, i) => (
-            <button
-              key={p}
-              type="button"
-              role="option"
-              aria-selected={picture === p}
-              className={picture === p ? 'active' : ''}
-              onClick={() => setPicked(i)}
-              onDoubleClick={submit}
+        <div className="dlg-body">
+          <div className="dlg-panel">
+            <div className="doc-dialog-caption">{t('ribbonDateTimeFormats')}</div>
+            <div
+              className="date-dialog-list dlg-list"
+              role="listbox"
+              aria-label={t('ribbonDateTimeFormats')}
             >
-              {shown(p)}
-            </button>
-          ))}
-        </div>
-        <div className="modal-row margin-row">
-          <label>
-            {t('ribbonProofingLanguage')}
-            <select
-              name="language"
-              value={lang}
-              onChange={(e) => {
-                setLang(e.target.value)
-                setPicked(0)
-              }}
-            >
-              {tags.map((tag) => (
-                <option key={tag} value={tag}>
-                  {languageName(tag, uiLang)}
-                </option>
+              {pictures.map((p, i) => (
+                <button
+                  key={p}
+                  type="button"
+                  role="option"
+                  aria-selected={picture === p}
+                  className={picture === p ? 'active' : ''}
+                  onClick={() => setPicked(i)}
+                  onDoubleClick={submit}
+                >
+                  {shown(p)}
+                </button>
               ))}
-            </select>
-          </label>
+            </div>
+            <div className="date-dialog-language">
+              <label className="dlg-field">
+                <span className="dlg-label ins-above">{t('ribbonProofingLanguage')}</span>
+                <select
+                  name="language"
+                  value={lang}
+                  onChange={(e) => {
+                    setLang(e.target.value)
+                    setPicked(0)
+                  }}
+                >
+                  {tags.map((tag) => (
+                    <option key={tag} value={tag}>
+                      {languageName(tag, uiLang)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+            <div className="dlg-check-list">
+              <label className="tco-check dlg-check">
+                <input
+                  type="checkbox"
+                  checked={asField}
+                  onChange={(e) => setAsField(e.target.checked)}
+                />
+                {t('ribbonDateTimeUpdate')}
+              </label>
+              <label className="tco-check dlg-check">
+                <input
+                  type="checkbox"
+                  name="fullWidth"
+                  checked={fullWidth}
+                  onChange={(e) => setFullWidth(e.target.checked)}
+                />
+                {t('ribbonDateTimeFullWidth')}
+              </label>
+            </div>
+          </div>
         </div>
-        <label className="tco-check">
-          <input type="checkbox" checked={asField} onChange={(e) => setAsField(e.target.checked)} />
-          {t('ribbonDateTimeUpdate')}
-        </label>
-        <label className="tco-check">
-          <input
-            type="checkbox"
-            name="fullWidth"
-            checked={fullWidth}
-            onChange={(e) => setFullWidth(e.target.checked)}
-          />
-          {t('ribbonDateTimeFullWidth')}
-        </label>
         <div className="modal-actions">
           <span />
           <div className="tco-actions-right">

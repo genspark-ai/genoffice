@@ -238,7 +238,7 @@ export async function convertHwpxToDocx(hwpx: Uint8Array): Promise<HwpxToDocxRes
     blocks.push({ kind: 'xml', xml: TABLE_END_PARAGRAPH })
   }
 
-  const parsed = await parseDocx(await buildBlankDocx())
+  const parsed = await parseDocx(await buildBlankDocx({ plainHeadings: true }))
   const saved = await saveDocx(parsed, blocks, {
     ...((ended ?? ctx.section) ? { section: (ended ?? ctx.section)! } : {}),
     ...(Object.keys(ctx.pictures).length > 0 ? { newPictures: ctx.pictures } : {}),

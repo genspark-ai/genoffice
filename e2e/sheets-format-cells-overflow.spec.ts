@@ -4,6 +4,10 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import type { Page } from '@playwright/test'
 import { launchShell, closeAndSaveVideo, waitForPageWithUrl } from './helpers'
+import { pressCell } from './sheets-grid'
+
+// sheets-grid asks the grid engine where a cell is; exposed only under this env var
+process.env.GENOFFICE_DEBUG_HOOKS = '1'
 
 const FIXTURE = resolve(__dirname, '../apps/sheets/fixtures/generated/compatibility-basic.xlsx')
 
@@ -14,11 +18,9 @@ async function waitForWorkbook(page: Page, sheetName = 'Sheet1'): Promise<void> 
   await page.waitForTimeout(1_500)
 }
 
-// The dialog card is a single-column grid: the tab row cannot compress below
-// its labels, so the column track — and with it every row — used to outgrow
-// the fixed-width card in locales with long tab labels (fr needs ~490px vs
-// the 420px base; even en overflowed by a few px). The card now sizes to its
-// widest incompressible row, so nothing may paint past its padding edge.
+// The tab row cannot compress below its labels and used to outgrow a card of
+// fixed width in locales with long ones (fr). The dialog is as wide as its
+// content, so nothing may paint past its padding edge.
 for (const lang of ['fr', 'en']) {
   test(`sheets: Format Cells dialog content stays inside the card (${lang})`, async () => {
     const scratch = await mkdtemp(join(tmpdir(), 'genoffice-fmtcells-e2e-'))
@@ -36,20 +38,18 @@ for (const lang of ['fr', 'en']) {
       await waitForWorkbook(sheets)
 
       // focus a grid cell, then open the dialog with its shortcut
-      const grid = await sheets.locator('canvas').first().boundingBox()
-      if (!grid) throw new Error('no grid canvas')
-      await sheets.mouse.click(grid.x + 80, grid.y + 8)
+      await pressCell(sheets, 0, 0)
       await sheets.waitForTimeout(400)
       await sheets.keyboard.press('Control+1')
-      await sheets.waitForSelector('.format-cells-dialog', { timeout: 10_000 })
+      await sheets.waitForSelector('.cell-format-dialog', { timeout: 10_000 })
 
       // the currency category renders the widest pane (sample, symbol
       // dropdown, negative-numbers list)
-      await sheets.locator('.numfmt-cats button').nth(2).click()
+      await sheets.locator('.fc-categories button').nth(2).click()
       await sheets.waitForTimeout(300)
 
       const report = await sheets.evaluate(() => {
-        const card = document.querySelector('.format-cells-dialog')
+        const card = document.querySelector('.cell-format-dialog')
         if (!card) return null
         const rect = card.getBoundingClientRect()
         const style = getComputedStyle(card)
@@ -57,10 +57,10 @@ for (const lang of ['fr', 'en']) {
           rect.right - parseFloat(style.paddingRight) - parseFloat(style.borderRightWidth)
         const parts: Record<string, number> = {}
         for (const [name, selector] of [
-          ['tabs', '.dialog-tabs'],
-          ['sample', '.numfmt-sample output'],
-          ['negativesList', '.numfmt-list'],
-          ['actions', '.dialog-actions'],
+          ['tabs', '.dlg-tabs'],
+          ['sample', '.fc-sample output'],
+          ['negativesList', '.fc-negatives'],
+          ['actions', '.modal-actions'],
         ] as const) {
           const el = card.querySelector(selector)
           if (el) parts[name] = el.getBoundingClientRect().right

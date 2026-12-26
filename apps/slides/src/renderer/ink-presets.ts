@@ -96,10 +96,13 @@ export function saveInkPresets(presets: InkPreset[]): void {
   }
 }
 
+/** the ink a pen added from the gallery starts with */
+export const defaultInkColor = (kind: InkPenKind) => (kind === 'highlighter' ? 'FFFF00' : '000000')
+
 let presetSeq = 0
 export const newInkPreset = (kind: InkPenKind): InkPreset => ({
   id: `p${Date.now()}-${presetSeq++}`,
   kind,
-  color: kind === 'highlighter' ? 'FFFF00' : '000000',
+  color: defaultInkColor(kind),
   width: kind === 'highlighter' ? 10 : 2,
 })

@@ -510,26 +510,32 @@ export function FindPanel({
 
   return (
     <div className="find-panel" role="dialog" aria-label={t('appFindPlaceholder')}>
-      <div className="find-tabs" role="tablist">
-        {(['find', ...(canEdit ? (['replace'] as const) : []), 'goto'] as FindTab[]).map((k) => (
-          <button
-            key={k}
-            type="button"
-            role="tab"
-            aria-selected={tab === k}
-            className={`find-tab ${tab === k ? 'on' : ''}`}
-            onClick={() => {
-              setTab(k)
-              // Word/Excel parity: entering Replace keeps the caret in the
-              // find field — the search term comes before its replacement
-              focusTabInput(k === 'replace' ? 'find' : k)
-            }}
-          >
-            {t(
-              k === 'find' ? 'appFindPlaceholder' : k === 'replace' ? 'appReplace' : 'appGoToTitle',
-            )}
-          </button>
-        ))}
+      <div className="find-tabs">
+        <div className="find-tab-list" role="tablist">
+          {(['find', ...(canEdit ? (['replace'] as const) : []), 'goto'] as FindTab[]).map((k) => (
+            <button
+              key={k}
+              type="button"
+              role="tab"
+              aria-selected={tab === k}
+              className={`find-tab ${tab === k ? 'on' : ''}`}
+              onClick={() => {
+                setTab(k)
+                // Word/Excel parity: entering Replace keeps the caret in the
+                // find field — the search term comes before its replacement
+                focusTabInput(k === 'replace' ? 'find' : k)
+              }}
+            >
+              {t(
+                k === 'find'
+                  ? 'appFindPlaceholder'
+                  : k === 'replace'
+                    ? 'appReplace'
+                    : 'appGoToTitle',
+              )}
+            </button>
+          ))}
+        </div>
         <span className="find-spacer" />
         <button
           type="button"

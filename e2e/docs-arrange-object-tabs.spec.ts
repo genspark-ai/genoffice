@@ -349,7 +349,8 @@ test('the Arrange group is on Picture Format and Shape Format for every kind of 
             // the picture that was in the line: floating, square, turned and mirrored
             /<wp:anchor\b/.test(one) && /<wp:wrapSquare\b/.test(one),
             /<pic:spPr>\s*<a:xfrm rot="5400000" flipH="1">/.test(one),
-            /<wp:extent cx="762000" cy="571500"\/><wp:effectExtent l="0" t="95250" r="0" b="95250"\/>/.test(
+            // a quarter turn swaps the sides by itself: no room is noted on top of it, or it counts twice
+            /<wp:extent cx="762000" cy="571500"\/><wp:effectExtent l="0" t="0" r="0" b="0"\/>/.test(
               one,
             ),
             // the floating picture: at the preset place, turned and mirrored

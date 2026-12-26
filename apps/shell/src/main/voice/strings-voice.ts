@@ -858,6 +858,8 @@ export const SPOKEN_YES = [
   'confirm',
   'go ahead',
   'do it',
+  "i'm sure",
+  'i am sure',
   // zh
   '是',
   '是的',
@@ -1044,8 +1046,6 @@ export const CONSENT_FILLERS = [
   'now',
   'just',
   'i',
-  "i'm",
-  'i am',
   'and',
   'then',
   // zh

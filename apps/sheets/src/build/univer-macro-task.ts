@@ -1,5 +1,5 @@
-import { readFile } from 'node:fs/promises'
 import type { Plugin } from 'vite'
+import { univerSourcePatchPlugin } from './univer-source-patch'
 
 const UPSTREAM = `function requestImmediateMacroTask(callback) {
 	const channel = new MessageChannel();
@@ -48,50 +48,11 @@ export function closeMacroTaskChannel(code: string): string | null {
   return code.slice(0, at) + CLOSING + code.slice(at + UPSTREAM.length)
 }
 
-const CORE_ENTRY = /[\\/]@univerjs[\\/]core[\\/]lib[\\/]es[\\/]index\.js$/
-
-function closedOrThrow(code: string): string {
-  const next = closeMacroTaskChannel(code)
-  // a Univer upgrade that reshapes the function must be looked at, not shipped unpatched
-  if (next === null) throw new Error('requestImmediateMacroTask in @univerjs/core changed shape')
-  return next
-}
-
 export function univerMacroTaskPlugin(): Plugin {
-  let building = false
-  let patched = false
-  return {
+  return univerSourcePatchPlugin({
     name: 'genoffice:univer-macro-task',
-    enforce: 'pre',
-    // the dev server pre-bundles dependencies without running transform hooks
-    config(_, env) {
-      building = env.command === 'build'
-      return {
-        optimizeDeps: {
-          esbuildOptions: {
-            plugins: [
-              {
-                name: 'genoffice:univer-macro-task',
-                setup(build) {
-                  build.onLoad({ filter: CORE_ENTRY }, async (args) => ({
-                    contents: closedOrThrow(await readFile(args.path, 'utf8')),
-                    loader: 'js',
-                  }))
-                },
-              },
-            ],
-          },
-        },
-      }
-    },
-    transform(code, id) {
-      if (!CORE_ENTRY.test(id.replace(/\?.*$/, ''))) return null
-      patched = true
-      return { code: closedOrThrow(code), map: null }
-    },
-    buildEnd(error) {
-      if (building && !error && !patched)
-        this.error('@univerjs/core was not seen: the macro-task fix did not apply')
-    },
-  }
+    entry: /[\\/]@univerjs[\\/]core[\\/]lib[\\/]es[\\/]index\.js$/,
+    module: '@univerjs/core',
+    patch: closeMacroTaskChannel,
+  })
 }

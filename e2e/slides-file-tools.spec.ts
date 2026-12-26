@@ -237,10 +237,12 @@ test('File > Properties writes summary and custom properties; Rename… and Move
     await modal.locator('input[name="app.company"]').fill('Acme')
     await modal.getByRole('tab', { name: 'Custom' }).click()
     await modal.locator('input[name="custom-name"]').fill('Reviewed')
-    await modal.locator('select[name="custom-type"]').selectOption('bool')
+    await modal.getByRole('button', { name: 'Type', exact: true }).click()
+    await modal.getByRole('option', { name: 'Yes or no', exact: true }).click()
     await modal.locator('button[name="custom-add"]').click()
     await modal.locator('input[name="custom-name"]').fill('Copies')
-    await modal.locator('select[name="custom-type"]').selectOption('number')
+    await modal.getByRole('button', { name: 'Type', exact: true }).click()
+    await modal.getByRole('option', { name: 'Number', exact: true }).click()
     await modal.locator('input[name="custom-value"]').fill('12')
     await modal.locator('button[name="custom-add"]').click()
     await expect(modal.locator('.props-custom-list [role="option"]')).toHaveCount(2)
@@ -562,7 +564,7 @@ test('Tools: Set Proofing Language, AutoCorrect as you type, and the Thesaurus o
     const items = page.locator('.ctx-item')
     await expect(items.filter({ hasText: /^Thesaurus…$/ })).toBeVisible()
     await items.filter({ hasText: /^Translate…$/ }).click()
-    await expect(modal.locator('select[name="translate-target"]')).toBeVisible()
+    await expect(modal.getByRole('button', { name: 'Translate to', exact: true })).toBeVisible()
     await modal.locator('.modal-actions button').first().click()
     await expect(modal).toHaveCount(0)
 
@@ -608,11 +610,11 @@ test('the Thesaurus pane from each entry, AutoFormat As You Type, Exceptions, th
     await modal.locator('button[name="ac-exceptions"]').click()
     await expect(exceptions).toBeVisible()
     await expect(exceptions.getByRole('tab')).toHaveText(['FirstLetter', 'INitial CAps'])
-    await expect(exceptions.locator('label')).toContainText("Don't capitalize after:")
+    await expect(exceptions.locator('label')).toHaveText("Don't capitalize after")
     await exceptions.locator('input[name="ac-exception"]').fill('corp.')
     await exceptions.locator('button[name="ac-exception-add"]').click()
     await exceptions.getByRole('tab', { name: 'INitial CAps' }).click()
-    await expect(exceptions.locator('label')).toContainText("Don't correct:")
+    await expect(exceptions.locator('label')).toHaveText("Don't correct")
     await exceptions.locator('input[name="ac-exception"]').fill('THz')
     await exceptions.locator('button[name="ac-exception-add"]').click()
     await page.screenshot({ path: 'e2e/artifacts/screenshots/slides-autocorrect-exceptions.png' })
@@ -791,7 +793,7 @@ test('the Thesaurus pane from each entry, AutoFormat As You Type, Exceptions, th
     await clickMenu(app, 'File', 'Properties')
     await modal.getByRole('tab', { name: 'Content' }).click()
     const groups = modal.locator('[role="tabpanel"]:not([hidden]) [role="group"]')
-    await expect(modal.locator('.props-contents-label')).toHaveText('Document contents:')
+    await expect(modal.locator('.props-contents-label')).toHaveText('Document contents')
     await expect(groups.locator('.props-contents-heading')).toHaveText([
       'Fonts Used',
       'Theme',
@@ -803,7 +805,7 @@ test('the Thesaurus pane from each entry, AutoFormat As You Type, Exceptions, th
     ])
     await page.screenshot({ path: 'e2e/artifacts/screenshots/slides-properties-content.png' })
     await modal.getByRole('tab', { name: 'Summary' }).click()
-    await expect(modal.locator('[role="tabpanel"]:not([hidden]) .props-field span')).toHaveText([
+    await expect(modal.locator('[role="tabpanel"]:not([hidden]) .dlg-label')).toHaveText([
       'Title',
       'Subject',
       'Author',

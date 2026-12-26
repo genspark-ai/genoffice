@@ -7,7 +7,7 @@
 import type { SectionSettings } from '@genoffice/docx-engine'
 import { pageMargins } from '../page-margins'
 import { pagePaperEdges, type PageCut } from '../pagination-cuts'
-import { effectiveBottomPx } from '../pagination-sections'
+import { bodyBottomPx } from '../pagination-sections'
 
 const twipsToPx = (twips: number) => (twips / 1440) * 96
 
@@ -64,7 +64,7 @@ export function pageBoxesOf(cuts: readonly PageCut[], input: PageBoxInput): Page
         right: set
           ? twipsToPx(pageMargins(set, cut.pageNo, input.mirrorMargins === true).right)
           : left,
-        bottom: set ? effectiveBottomPx(set, cut.hf.footerPx) : 0,
+        bottom: set ? bodyBottomPx(set, cut.hf) : 0,
       },
     })
   }

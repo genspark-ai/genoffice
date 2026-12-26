@@ -91,7 +91,7 @@ export function holdsDeclaredWidthInput(input: TableWidthInput, ctx: TableGeomet
   return (
     input.fixedLayout ||
     (input.dxaWidth &&
-      (input.autoFit === null || (input.autoFitDeclared ?? input.autoFit) === 'fixed') &&
+      (input.autoFit === null || (input.autoFitDeclared ?? input.autoFit) !== 'window') &&
       !input.floatSource &&
       !input.bidiVisual)
   )

@@ -1563,6 +1563,11 @@ function moveRange(
   end: number,
   shift: Shift,
 ): { start: number; end: number } | null {
+  // B10:B2 is the same rows as B2:B10, and stays written from the bottom up
+  if (start > end) {
+    const moved = moveRange(end, start, shift)
+    return moved && { start: moved.end, end: moved.start }
+  }
   if (shift.swap) {
     const { first, second } = shift.swap
     if (end < first.start || start > second.end) return { start, end }
@@ -1895,7 +1900,10 @@ function shiftRuleFormulas(
   shift: Shift,
   axis: Axis,
 ): string {
-  const first = Math.min(...refs.map((ref) => parseA1(ref.split(':')[0] ?? '')?.[axis] ?? Infinity))
+  // either end: a range may be written from the bottom up (A9:A2)
+  const first = Math.min(
+    ...refs.flatMap((ref) => ref.split(':')).map((cell) => parseA1(cell)?.[axis] ?? Infinity),
+  )
   const firstCell = Number.isFinite(first) ? first : STAYS
   return rule.replace(
     /<(formula[12]?)>([\s\S]*?)<\/\1>/g,
@@ -1962,7 +1970,10 @@ function transformRangedFeatures(xml: string, sheetName: string, shift: Shift, a
       return count === 0 ? '' : `${prefix}${count}${mid}${inner}${close}`
     },
   )
+  // a section that lost its last entry goes with it: Excel repairs a file with an empty one
   return result
+    .replace(/<hyperlinks\b[^>]*>\s*<\/hyperlinks>/g, '')
+    .replace(/<dataValidations\b[^>]*>\s*<\/dataValidations>/g, '')
 }
 
 /// The thresholds of color scales, data bars and icon sets can be formulas, too:

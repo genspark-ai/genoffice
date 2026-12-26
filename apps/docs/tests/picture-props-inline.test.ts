@@ -8,6 +8,7 @@ import { blocksToPmDoc, pmDocToSavePlan, type PmNode } from '../src/renderer/edi
 import { editorExtensions } from '../src/renderer/editor/extensions'
 import {
   applyPictureGeometry,
+  patchPictureGeometry,
   selectedPictureAlt,
   selectedPictureGeometry,
   setSelectedPictureAlt,
@@ -130,6 +131,40 @@ describe('Size and Position on a picture alone in its paragraph', () => {
     editor.destroy()
   })
 
+  it('an offset typed for a picture at a preset place takes it off the preset, in the file too', async () => {
+    const { editor, parsed, pos } = await open(
+      `<w:p><w:r>${picture('<wp:docPr id="1" name="Picture 1"/>')}</w:r></w:p><w:p><w:r><w:t>Text</w:t></w:r></w:p>`,
+    )
+    const run = (place: string) =>
+      MENU_COMMAND_HANDLERS['picture-position'](
+        { editor, hasDoc: true } as unknown as CommandHost,
+        place,
+      )
+    run('center,bottom')
+    expect(patchPictureGeometry(editor, { offsetPx: { x: 40, y: 60 } })).toBe(true)
+    const placed = {
+      imagePosH: null,
+      imagePosV: null,
+      imageRelH: 'margin',
+      imageRelV: 'margin',
+      imageOffsetXEmu: 381000,
+      imageOffsetYEmu: 571500,
+    }
+    expect(editor.state.doc.nodeAt(pos)?.attrs).toMatchObject(placed)
+    expect(selectedPictureGeometry(editor)).toMatchObject({ preset: null })
+    const plan = pmDocToSavePlan(editor.getJSON() as PmNode, parsed.blocks)
+    const reparsed = await parseDocx(await saveDocx(parsed, plan.saveBlocks))
+    expect(reparsed.blocks.find((b) => b.type === 'image')).toMatchObject({
+      imageRelH: 'margin',
+      imageRelV: 'margin',
+      imageOffsetXEmu: 381000,
+      imageOffsetYEmu: 571500,
+    })
+    editor.commands.undo()
+    expect(selectedPictureGeometry(editor)).toMatchObject({ preset: { h: 'center', v: 'bottom' } })
+    editor.destroy()
+  })
+
   it('takes the same place from the Position gallery, against the margin on the page as in the file', async () => {
     const { editor, parsed, pos } = await open(
       `<w:p><w:r>${picture('<wp:docPr id="1" name="Picture 1"/>')}</w:r></w:p><w:p><w:r><w:t>Text</w:t></w:r></w:p>`,
@@ -165,5 +200,41 @@ describe('Size and Position on a picture alone in its paragraph', () => {
     const { editor } = await open(amongText('<wp:docPr id="1" name="Picture 1"/>'))
     expect(selectedPictureGeometry(editor)).toMatchObject({ canPreset: true, preset: null })
     editor.destroy()
+  })
+})
+
+describe('edits from the Format Picture pane', () => {
+  it('writes only what changed, one undo step per edit, however quick', async () => {
+    const { editor } = await open(amongText('<wp:docPr id="1" name="Picture 1"/>'))
+    const was = selectedPictureGeometry(editor)!
+    const now = () => selectedPictureGeometry(editor)!
+    expect(patchPictureGeometry(editor, { widthPx: 200, heightPx: 100 })).toBe(true)
+    expect(patchPictureGeometry(editor, { rotDeg: 30 })).toBe(true)
+    setSelectedPictureAlt(editor, 'A chart', false)
+    expect(now()).toMatchObject({ widthPx: 200, heightPx: 100, rotDeg: 30 })
+
+    editor.commands.undo()
+    expect(selectedPictureAlt(editor)).not.toBe('A chart')
+    expect(now()).toMatchObject({ widthPx: 200, rotDeg: 30 })
+    editor.commands.undo()
+    expect(now()).toMatchObject({ widthPx: 200, rotDeg: was.rotDeg })
+    editor.commands.undo()
+    expect(now()).toMatchObject({ widthPx: was.widthPx, heightPx: was.heightPx })
+  })
+
+  it('leaves no undo step when the value is the one the picture has', async () => {
+    const { editor } = await open(amongText('<wp:docPr id="1" name="Picture 1"/>'))
+    const { widthPx, heightPx } = selectedPictureGeometry(editor)!
+    const before = editor.state.doc
+    expect(patchPictureGeometry(editor, { widthPx, heightPx })).toBe(false)
+    expect(editor.state.doc).toBe(before)
+    expect(editor.can().undo()).toBe(false)
+  })
+
+  it('survives a save', async () => {
+    const { editor, parsed } = await open(amongText('<wp:docPr id="1" name="Picture 1"/>'))
+    patchPictureGeometry(editor, { widthPx: 200, heightPx: 100 })
+    const { image } = await saved(editor, parsed)
+    expect(image).toMatchObject({ widthPx: 200, heightPx: 100 })
   })
 })

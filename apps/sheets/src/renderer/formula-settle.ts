@@ -69,5 +69,6 @@ export async function lastEditsCalculated(runtime: UniverRuntime | null): Promis
       .waitForLatestApplied(deadline - Date.now(), CALCULATION_START_MS)
       .catch(() => undefined)
     // After a row is inserted, cells are loaded again, and that holds it back for a second.
+    // The hold ends and the calculation starts in one task, so the wait sees one or the other.
   } while (isCalculationHeld() && Date.now() < deadline)
 }

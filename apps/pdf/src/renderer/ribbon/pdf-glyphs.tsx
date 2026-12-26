@@ -44,14 +44,14 @@ function Clear({ d, w = 1.8, solid }: { d: string; w?: number; solid?: boolean }
 function Picture() {
   return (
     <>
-      <rect className="wd-f-blue-soft" x="2.5" y="5.5" width="27" height="21" />
+      <rect className="wd-f-paper" x="2.5" y="5.5" width="27" height="21" />
       <path
         className="wd-f-blue-light"
         style={{ stroke: 'none' }}
         d="M2.5 26.5v-5l7-7 7 7 4-4 9 9z"
       />
-      <path className="wd-s-blue" d="M2.5 21.5l7-7 7 7 4-4 9 9" />
-      <circle className="wd-f-orange" cx="22" cy="11" r="2.5" style={{ stroke: 'none' }} />
+      <path className="wd-s-blue-fill" d="M2.5 21.5l7-7 7 7 4-4 9 9" />
+      <circle className="wd-f-orange-mark" cx="22" cy="11" r="2.5" style={{ stroke: 'none' }} />
       <rect x="2.5" y="5.5" width="27" height="21" />
     </>
   )
@@ -653,7 +653,7 @@ export const PDF_GLYPHS = {
           d="M2.5 16c3.5-6 8-9 13.5-9s10 3 13.5 9c-3.5 6-8 9-13.5 9s-10-3-13.5-9z"
         />
         <circle className="wd-s-blue" cx="16" cy="16" r="5" />
-        <circle className="wd-f-blue" style={{ stroke: 'none' }} cx="16" cy="16" r="2" />
+        <circle className="wd-f-blue-mark" style={{ stroke: 'none' }} cx="16" cy="16" r="2" />
       </>
     ),
   },

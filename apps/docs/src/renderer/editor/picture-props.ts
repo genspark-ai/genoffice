@@ -1,4 +1,5 @@
 import type { Editor } from '@tiptap/core'
+import { closeHistory } from '@tiptap/pm/history'
 import { NodeSelection } from '@tiptap/pm/state'
 import {
   NEW_PICTURE_TOKEN_PREFIX,
@@ -6,9 +7,10 @@ import {
   runPictureAltOf,
   setPictureCrop,
 } from '@genoffice/docx-engine'
-import { runPictureTakesPreset, runPictureToPresetTr } from './arrange-target'
+import { presetAttrs, runPictureTakesPreset, runPictureToPresetTr } from './arrange-target'
 import { autoCropDataUrl, type CropWindow } from './auto-crop'
 import { heldPictureToken } from './convert'
+import { settlePagePlace } from './page-place'
 import { replaceSelectedPictureBytes } from './picture-bytes'
 import {
   NO_FRAME_ORIGINS,
@@ -16,6 +18,7 @@ import {
   isOfferedFrameH,
   isOfferedFrameV,
   measureFrameOrigins,
+  placedOffsetPx,
   pictureLayoutFacts,
   relAttrOf,
   restatableAxes,
@@ -38,6 +41,8 @@ export interface PictureGeometry {
   canRotate: boolean
   /** a floating picture placed by offsets: where it is, px from what its anchor measures from */
   offsetPx: { x: number; y: number } | null
+  /** where a floating picture stands, its offsets or not: the pane shows it */
+  shownOffsetPx: { x: number; y: number } | null
   /** it can stand at a preset place of the text area; one in a line of text leaves the line for it */
   canPreset: boolean
   /** the preset place it stands at; in the result, the one to move it to */
@@ -106,17 +111,20 @@ export function selectedPictureGeometry(editor: Editor): PictureGeometry | null 
   const presetV = PRESET_V.find((k) => k === a.imagePosV)
   const facts = pictureLayoutFacts(picked.inline, a)
   const placed = !!wrap && x != null && y != null
+  const offsetPx = placed ? { x: Number(x) / EMU_PER_PX, y: Number(y) / EMU_PER_PX } : null
+  const shownOffsetPx = offsetPx ?? (wrap ? placedOffsetPx(editor.view, picked.pos) : null)
   return {
     widthPx,
     heightPx,
     rotDeg: Number(picked.inline ? a.rotDeg : a.imageRotDeg) || 0,
     canRotate: !picked.inline || turnsInLine(a),
-    offsetPx: placed ? { x: Number(x) / EMU_PER_PX, y: Number(y) / EMU_PER_PX } : null,
+    offsetPx,
+    shownOffsetPx,
     wrapDistPx: shownWrapDistPx(facts, a),
     frame: facts.frame,
     // a picture block put in this session is saved with one frame for both axes
     frameOrigins:
-      placed && (picked.inline || a.docxIndex != null)
+      shownOffsetPx && (picked.inline || a.docxIndex != null)
         ? measureFrameOrigins(editor.view, picked.pos)
         : NO_FRAME_ORIGINS,
     canPreset: !picked.inline || runPictureTakesPreset(editor),
@@ -153,13 +161,51 @@ function layoutAttrs(
   return out
 }
 
-/** Size and Position's OK: the picture takes the size, turn and place in one undo step. */
-export function applyPictureGeometry(editor: Editor, next: PictureGeometry): boolean {
+/** what the Format Picture pane changes at once, the rest staying as the file has it */
+export type PictureGeometryPatch = Partial<
+  Pick<PictureGeometry, 'widthPx' | 'heightPx' | 'rotDeg' | 'offsetPx' | 'wrapDistPx' | 'frame'>
+>
+
+const same = (a: unknown, b: unknown): boolean =>
+  typeof a === 'number' && typeof b === 'number' ? Math.abs(a - b) < 1e-6 : a === b
+
+/** a field that sends the value the picture has already must not leave an empty undo step */
+const changesNothing = (now: PictureGeometry, patch: PictureGeometryPatch): boolean =>
+  (Object.keys(patch) as Array<keyof PictureGeometryPatch>).every((field) => {
+    const was = now[field] as unknown
+    const next = patch[field] as unknown
+    if (!was || !next || typeof was !== 'object' || typeof next !== 'object') return same(was, next)
+    return Object.entries(next).every(([k, v]) => same((was as Record<string, unknown>)[k], v))
+  })
+
+/** One edit of the Format Picture pane, one undo step: only what the patch names is written again. */
+export function patchPictureGeometry(editor: Editor, patch: PictureGeometryPatch): boolean {
+  const now = selectedPictureGeometry(editor)
+  if (!now || changesNothing(now, patch)) return false
+  return applyPictureGeometry(
+    editor,
+    { ...now, ...patch, wrapDistPx: { ...now.wrapDistPx, ...patch.wrapDistPx }, preset: null },
+    patch,
+  )
+}
+
+/**
+ * Size and Position's OK: the picture takes the size, turn and place in one undo step.
+ * With `only`, a size or turn it does not name keeps the fraction the file gave it.
+ */
+export function applyPictureGeometry(
+  editor: Editor,
+  next: PictureGeometry,
+  only?: PictureGeometryPatch,
+): boolean {
   const picked = selectedPicture(editor)
   if (!picked || !editor.isEditable) return false
-  const widthPx = Math.max(1, Math.round(next.widthPx))
-  const heightPx = Math.max(1, Math.round(next.heightPx))
-  const rot = ((Math.round(next.rotDeg) % 360) + 360) % 360 || null
+  const keeps = (field: keyof PictureGeometryPatch) => !!only && only[field] === undefined
+  const widthPx = keeps('widthPx') ? next.widthPx : Math.max(1, Math.round(next.widthPx))
+  const heightPx = keeps('heightPx') ? next.heightPx : Math.max(1, Math.round(next.heightPx))
+  const rot = keeps('rotDeg')
+    ? next.rotDeg || null
+    : ((Math.round(next.rotDeg) % 360) + 360) % 360 || null
   const offset = next.offsetPx
     ? {
         x: Math.round(next.offsetPx.x * EMU_PER_PX),
@@ -186,17 +232,16 @@ export function applyPictureGeometry(editor: Editor, next: PictureGeometry): boo
         ...(preset
           ? {
               // the same place the Position gallery gives
-              imageWrap: preset.h === 'right' ? 'square-right' : 'square-left',
-              imagePosH: preset.h,
-              imagePosV: preset.v,
-              // what the save writes the pair against, so the page shows it there before a reopen
-              imageRelH: 'margin',
-              imageRelV: 'margin',
-              imageOffsetXEmu: null,
-              imageOffsetYEmu: null,
+              ...presetAttrs(picked.attrs.imageWrap, preset.h, preset.v),
             }
           : offset
-            ? { imageOffsetXEmu: offset.x, imageOffsetYEmu: offset.y }
+            ? {
+                imageOffsetXEmu: offset.x,
+                imageOffsetYEmu: offset.y,
+                // offsets take the place of an alignment
+                imagePosH: null,
+                imagePosV: null,
+              }
             : {}),
       }
   const { state, view } = editor
@@ -204,8 +249,11 @@ export function applyPictureGeometry(editor: Editor, next: PictureGeometry): boo
     view.dispatch(runPictureToPresetTr(editor, { pos: picked.pos, attrs }, preset.h, preset.v))
     return true
   }
-  const tr = state.tr.setNodeMarkup(picked.pos, undefined, attrs)
-  view.dispatch(tr.setSelection(NodeSelection.create(tr.doc, picked.pos)))
+  // edits made one right after the other in the pane are undone one by one
+  const start = only ? closeHistory(state.tr) : state.tr
+  const tr = start.setNodeMarkup(picked.pos, undefined, attrs)
+  tr.setSelection(NodeSelection.create(tr.doc, picked.pos))
+  view.dispatch(preset || only?.offsetPx ? settlePagePlace(view, tr, picked.pos) : tr)
   return true
 }
 
@@ -221,20 +269,24 @@ export function selectedPictureAlt(editor: Editor): string | null {
   return xml ? runPictureAltOf(xml) : ''
 }
 
-export function setSelectedPictureAlt(editor: Editor, alt: string): boolean {
+/** `focus` false leaves the focus in the pane the text is typed in */
+export function setSelectedPictureAlt(editor: Editor, alt: string, focus = true): boolean {
   const picked = selectedPicture(editor)
   const current = selectedPictureAlt(editor)
   if (!picked || current === null || !editor.isEditable) return false
   const text = alt.trim()
   if (text === current) return false
-  if (!picked.inline)
+  if (!picked.inline && focus)
     return editor
       .chain()
       .focus()
       .updateAttributes('docProtected', { imageAlt: text || null })
       .run()
   const { state, view } = editor
-  const tr = state.tr.setNodeMarkup(picked.pos, undefined, { ...picked.attrs, altText: text })
+  const tr = (focus ? state.tr : closeHistory(state.tr)).setNodeMarkup(picked.pos, undefined, {
+    ...picked.attrs,
+    ...(picked.inline ? { altText: text } : { imageAlt: text || null }),
+  })
   view.dispatch(tr.setSelection(NodeSelection.create(tr.doc, picked.pos)))
   return true
 }

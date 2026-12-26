@@ -2,6 +2,7 @@ import {
   PAGE_MARK,
   SECTION_PAGES_MARK,
   TOTAL_PAGES_MARK,
+  hfLineSlots,
   type HeaderFooter,
   type HfCellParaProps,
   type HfImage,
@@ -44,7 +45,13 @@ import {
   setDkColor,
 } from './dark-page'
 import { INLINE_RULE_CLASS, inlineRuleDecls } from './inline-rule'
-import { runPicturePaintDecls } from './image-rotation'
+import {
+  pictureTurnDecls,
+  runPicturePaintDecls,
+  turnOverhangPx,
+  turnedHeightPx,
+  turnedWidthPx,
+} from './image-rotation'
 import { HF_OPEN_LINE_CLASS } from './hf-marks'
 import { hfParasOf } from './hf-text'
 import { docHyphenationSig } from './hyphenation'
@@ -671,7 +678,7 @@ function hfRunsWidthPx(runs: Run[], display: (text: string) => string): number {
   let w = 0
   const basePt = hfBaseFontPt()
   for (const run of runs) {
-    if (run.image?.widthPx) w += run.image.widthPx
+    if (run.image?.widthPx) w += turnedWidthPx(run.image)
     if (!run.text) continue
     const shown = display(run.text)
     const text = run.caps === 'all' ? shown.toUpperCase() : shown
@@ -888,7 +895,7 @@ export function hfTabSegImageHeightPx(layout: HfTabLayout): number {
   return Math.max(
     0,
     ...layout.segments.flatMap((s) =>
-      s.runs.map((r) => (r.image?.rule ? 0 : (r.image?.heightPx ?? 0))),
+      s.runs.map((r) => (r.image && !r.image.rule ? turnedHeightPx(r.image) : 0)),
     ),
   )
 }
@@ -1401,10 +1408,19 @@ export function hfSideWrapObstacles(
       sectMarginBottom: geom.marginBottom,
       ...(kind === 'footer' ? { paraOriginY: 0 } : {}),
     })
-    const left = pos.x + (pos.translateX / 100) * w - stripLeft
-    const right = left + w
-    let top = pos.y + (pos.translateY / 100) * h - (kind === 'header' ? geom.headerStripTop : 0)
-    let height = h
+    // text keeps off the upright box a turned picture covers, about the same centre,
+    // and beside a picture by the distance the picture asks for on each side
+    const over = hfTurnOverhangPx(img)
+    const d = (!band && img.wrapDistPx) || { l: 0, r: 0, t: 0, b: 0 }
+    const left = pos.x + (pos.translateX / 100) * w - stripLeft - over.x - d.l
+    const right = left + w + 2 * over.x + d.l + d.r
+    let top =
+      pos.y +
+      (pos.translateY / 100) * h -
+      (kind === 'header' ? geom.headerStripTop : 0) -
+      over.y -
+      d.t
+    let height = h + 2 * over.y + d.t + d.b
     if (top < 0) {
       height += top
       top = 0
@@ -1464,13 +1480,138 @@ export function hfBodyObstacles(
       sectMarginBottom: geom.marginBottom,
     })
     const d = img.wrapDistPx ?? { l: 0, r: 0, t: 0, b: 0 }
-    const left = pos.x + (pos.translateX / 100) * w - stripLeft - d.l
-    const top = pos.y + (pos.translateY / 100) * h - bodyTopPx - d.t
-    const rect = { left, right: left + w + d.l + d.r, top, bottom: top + h + d.t + d.b }
+    const over = hfTurnOverhangPx(img)
+    const left = pos.x + (pos.translateX / 100) * w - stripLeft - d.l - over.x
+    const top = pos.y + (pos.translateY / 100) * h - bodyTopPx - d.t - over.y
+    const rect = {
+      left,
+      right: left + w + d.l + d.r + 2 * over.x,
+      top,
+      bottom: top + h + d.t + d.b + 2 * over.y,
+    }
     if (rect.bottom <= 0 || rect.right <= 0 || rect.left >= column) continue
     out.push(rect)
   }
   return out
+}
+
+interface FooterPictureBox {
+  left: number
+  right: number
+  top: number
+  bottom: number
+  /** side-wrapped with room for a word beside it in the text column */
+  beside: boolean
+}
+
+/** page px box (upright when turned, wrap distance above) of a floating footer
+ *  picture the body text keeps off; `body`: the page's margins as the header and
+ *  footer push them, which the page draws margin-aligned pictures by */
+function hfFooterPictureBox(
+  img: HfImage,
+  geom: HfStripGeom,
+  footerPx: number,
+  body: { top: number; bottom: number },
+): FooterPictureBox | undefined {
+  if (!img.floating || img.behind || !img.wrap || img.wrap === 'none') return undefined
+  if (hfImageHangsOnPara(img)) return undefined
+  const w = img.widthPx ?? 0
+  const h = img.heightPx ?? 0
+  if (w <= 0 || h <= 0) return undefined
+  const pos = hfFloatPagePos(img, {
+    pageW: geom.pageW,
+    pageH: geom.pageH,
+    marginLeft: geom.marginLeft,
+    marginRight: geom.marginRight,
+    marginTop: body.top,
+    marginBottom: body.bottom,
+    headerDist: geom.headerStripTop,
+    sectMarginTop: geom.marginTop,
+    sectMarginBottom: geom.marginBottom,
+    paraOriginY: geom.pageH - geom.footerDist - footerPx,
+  })
+  const over = hfTurnOverhangPx(img)
+  const left = pos.x + (pos.translateX / 100) * w - over.x
+  const right = left + w + 2 * over.x
+  const colRight = geom.pageW - geom.marginRight
+  if (right <= geom.marginLeft || left >= colRight) return undefined
+  const top = pos.y + (pos.translateY / 100) * h - over.y - (img.wrapDistPx?.t ?? 0)
+  const d = img.wrapDistPx
+  const beside =
+    SIDE_WRAPS.has(img.wrap) &&
+    (left - (d?.l ?? 0) - geom.marginLeft >= HF_SIDE_WRAP_SLIVER_PX ||
+      colRight - right - (d?.r ?? 0) >= HF_SIDE_WRAP_SLIVER_PX)
+  return { left, right, top, bottom: top + h + 2 * over.y + (d?.t ?? 0), beside }
+}
+
+/**
+ * How far above the paper's bottom edge a footer's floating pictures keep the
+ * body (px); 0 when none stands over it. The body ends at the top of the
+ * highest one, on every page that shows the footer. A picture behind or in
+ * front of the text shares its place with it and takes nothing, nor does one
+ * beside the text column. A side-wrapped one that leaves room beside it has
+ * the body's lines flow there instead (hfFooterBodyObstacles). One that starts
+ * in the upper half of the page (a letterhead's tall drawing kept in the
+ * footer) is left out too: it would leave the text no page to stand on.
+ */
+export function hfFooterRisePx(
+  images: readonly HfImage[] | undefined,
+  geom: HfStripGeom,
+  footerPx: number,
+  body: { top: number; bottom: number },
+): number {
+  let rise = 0
+  for (const img of images ?? []) {
+    const box = hfFooterPictureBox(img, geom, footerPx, body)
+    if (!box || box.beside || box.top < geom.pageH / 2) continue
+    rise = Math.max(rise, geom.pageH - box.top)
+  }
+  return rise
+}
+
+/**
+ * Side-wrapped footer pictures that reach above the body's end are obstacles
+ * for the body's lines, like header ones (hfBodyObstacles): Word keeps the
+ * page's line count and starts the lines beside the picture.
+ */
+export function hfFooterBodyObstacles(
+  images: readonly HfImage[] | undefined,
+  geom: HfStripGeom,
+  footerPx: number,
+  body: { top: number; bottom: number },
+): HfBodyObstacle[] {
+  const stripLeft = geom.stripLeft ?? geom.marginLeft
+  const out: HfBodyObstacle[] = []
+  for (const img of images ?? []) {
+    const box = hfFooterPictureBox(img, geom, footerPx, body)
+    if (!box?.beside || box.top >= geom.pageH - body.bottom) continue
+    const d = img.wrapDistPx
+    out.push({
+      left: box.left - (d?.l ?? 0) - stripLeft,
+      right: box.right + (d?.r ?? 0) - stripLeft,
+      top: box.top - body.top,
+      bottom: box.bottom + (d?.b ?? 0) - body.top,
+    })
+  }
+  return out
+}
+
+/**
+ * The pictures a strip lays out itself: those in its flow, those hung off its
+ * rows, and the floating ones its lines keep off (hfSideWrapObstacles). The
+ * page's float layer paints the floating ones; a strip that is not handed them
+ * runs its lines under them. Pictures behind or in front of the text shape
+ * nothing and stay out.
+ */
+export function hfStripImages(
+  images: readonly HfImage[] | null | undefined,
+): HfImage[] | undefined {
+  return images?.filter(
+    (img) =>
+      !img.floating ||
+      hfImageHangsOnPara(img) ||
+      (!img.behind && !!img.wrap && (SIDE_WRAPS.has(img.wrap) || img.wrap === 'topBottom')),
+  )
 }
 
 /** inline styles of the obstacle floats, in document order: a zero-width
@@ -1516,6 +1657,8 @@ export interface HfFloatBox {
   paperX?: number
   /** inset of the lead host's content box from the paper edge (the canvas padding: the first section's odd-page left margin); absent = marginLeft */
   hostLeft?: number
+  /** host 'gapFoot': how far the gap's bottom edge lies below the bottom edge of the page above it */
+  belowPaperPx?: number
 }
 
 /**
@@ -1585,7 +1728,9 @@ export function hfFloatPagePos(
  * once per page behind the body text (z-index -1; .view-print .doc-page
  * isolates). host 'gap': anchored in a page gap, whose bottom edge sits
  * marginTop above the next page's content. host 'lead': anchored in the
- * zero-height first-page widget at the content-box origin.
+ * zero-height first-page widget at the content-box origin. Footer pictures
+ * hang from the bottom edge of their page: host 'gapFoot' in the gap under
+ * it, host 'tail' in the widget at the end of the last page.
  */
 
 /**
@@ -1683,7 +1828,8 @@ function hfRunNodes(
       if (!run.text) return
     } else if (run.image) {
       const im = hfImgNode(run.image)
-      const paint = runPicturePaintDecls(run.image)
+      // the turn the editable line draws, with the same room for it
+      const paint = [...runPicturePaintDecls(run.image), ...pictureTurnDecls(run.image)]
       if (paint.length) im.setAttribute('style', `${im.style.cssText};${paint.join(';')}`)
       im.classList.add(imgClass)
       if (run.ins || run.del) {
@@ -1827,6 +1973,21 @@ function hfImgNode(img: {
   return im
 }
 
+/** a strip picture on a line of its own drawn turned, with the room the box it then covers needs */
+export function hfPictureTurnDecls(
+  img: Pick<HfImage, 'widthPx' | 'heightPx' | 'rotationDeg'>,
+): string[] {
+  return pictureTurnDecls({ widthPx: img.widthPx, heightPx: img.heightPx, rotDeg: img.rotationDeg })
+}
+
+/** how far a floating strip picture reaches past its box once turned, on each side */
+export function hfTurnOverhangPx(img: Pick<HfImage, 'widthPx' | 'heightPx' | 'rotationDeg'>): {
+  x: number
+  y: number
+} {
+  return turnOverhangPx(img.widthPx ?? 0, img.heightPx ?? 0, img.rotationDeg)
+}
+
 /** stacking level of a floating strip picture: none behind text, in front of
  *  text (wrapNone) above the strip's paragraphs and their shading, else level with them */
 export function hfFloatZIndex(img: Pick<HfImage, 'behind' | 'wrap'>): number | undefined {
@@ -1834,7 +1995,11 @@ export function hfFloatZIndex(img: Pick<HfImage, 'behind' | 'wrap'>): number | u
   return img.wrap === 'none' ? 2 : 1
 }
 
-export function makeHfFloatImgEl(img: HfImage, box: HfFloatBox, host: 'gap' | 'lead'): HTMLElement {
+export function makeHfFloatImgEl(
+  img: HfImage,
+  box: HfFloatBox,
+  host: 'gap' | 'lead' | 'gapFoot' | 'tail',
+): HTMLElement {
   let el: HTMLElement
   if (img.wordArt) {
     el = document.createElement('span')
@@ -1856,6 +2021,15 @@ export function makeHfFloatImgEl(img: HfImage, box: HfFloatBox, host: 'gap' | 'l
     // alignGapHfStrips re-anchors it to the paper: gap boxes don't start at the paper edge
     el.dataset.paperX = paperX.toFixed(1)
     el.style.top = `calc(100% + ${p.y - box.marginTop}px)`
+  } else if (host === 'gapFoot') {
+    // a footer picture of the page above the gap: measured up from that page's bottom edge
+    el.style.left = `${paperX}px`
+    el.dataset.paperX = paperX.toFixed(1)
+    el.style.top = `calc(100% + ${p.y - box.pageH - (box.belowPaperPx ?? 0)}px)`
+  } else if (host === 'tail') {
+    // a footer picture of the last page: measured up from the bottom edge of the pages
+    el.style.left = `${paperX}px`
+    el.style.top = `calc(100% + ${p.y - box.pageH}px)`
   } else {
     el.style.left = `${paperX - (box.hostLeft ?? box.marginLeft)}px`
     el.style.top = `${p.y - box.marginTop}px`
@@ -2043,6 +2217,9 @@ export function hfAnchoredImgStyle(
     style.left = `${pos.x - (geom.stripLeft ?? geom.marginLeft) - rowLeftPx}px`
     if (pos.translateX) style.transform = `translateX(${pos.translateX}%)`
   } else style.left = `${img.posXPx ?? 0}px`
+  // the turn is about the box's own centre, after the anchor shift
+  if (img.rotationDeg)
+    style.transform = [style.transform, `rotate(${img.rotationDeg}deg)`].filter(Boolean).join(' ')
   if (img.widthPx) style.width = `${img.widthPx}px`
   if (img.heightPx) style.height = `${Math.max(1, img.heightPx)}px`
   if (img.behind) style.zIndex = '-1'
@@ -2106,27 +2283,26 @@ export function makeGapHfEl(opts: {
       wrap.append(ob)
     }
   }
-  const stacked = (images ?? []).filter((img) => !img.floating)
-  if (stacked.length > 0) {
-    const imgWrap = document.createElement('div')
-    imgWrap.className = 'page-hf-images'
-    if (stacked[0].align === 'right') imgWrap.style.justifyContent = 'flex-end'
-    else if (stacked[0].align === 'center') imgWrap.style.justifyContent = 'center'
-    for (const img of stacked) {
-      imgWrap.append(hfImgNode(img))
-    }
-    wrap.append(imgWrap)
-  }
+  // pictures on lines of their own stand between the paragraphs, each line where
+  // its paragraph stands in the part; one that tells no line is drawn above them
+  const { lines, loose } = hfPictureLines(images)
+  if (loose.length > 0) wrap.append(makeHfPictureLineEl(loose))
   // consecutive paragraphs of one floating textbox share a positioned host
   let boxHost: HTMLElement | null = null
   let boxId: number | undefined
   const paraEls: HTMLElement[] = []
   const paras = hfParasOf(value, images)
-  const spacing = hfStackedSpacingPx(paras)
+  const flow = hfFlowSpacingPx(paras, lines)
+  const spacing = flow.paras
+  const lineEls = lines.map((line, k) => makeHfPictureLineEl(line.images, flow.lines[k]))
+  const slots = hfPictureLineSlots(paras, lines)
+  let linesPlaced = 0
   const mergeFlags = hfBorderMergeFlags(paras)
   let tabOver = 0
   let tabOverLeft = 0
   for (const [index, para] of paras.entries()) {
+    while (linesPlaced < lines.length && slots[linesPlaced] <= index)
+      wrap.append(lineEls[linesPlaced++])
     if (para.box?.id !== boxId) {
       boxId = para.box?.id
       boxHost = null
@@ -2309,6 +2485,8 @@ export function makeGapHfEl(opts: {
     hfRunNodes(hfFlowRuns(para), p, display, 'page-hf-run-img')
     host.append(p)
   }
+  // the picture lines that follow the last paragraph
+  while (linesPlaced < lines.length) wrap.append(lineEls[linesPlaced++])
   const rightOver = Math.max(tabOver, hfRowRightOverhangPx(paras, rowGeom))
   if (rightOver > 0) wrap.style.setProperty('--hf-tab-over', `${rightOver.toFixed(1)}px`)
   // only the clip box grows into the start margin: the content box stays on the column
@@ -2326,6 +2504,160 @@ export function makeGapHfEl(opts: {
     anchor.append(el)
   }
   return wrap
+}
+
+/** the place of each of a strip's paragraphs, which HfPictureLine.before counts:
+ *  one typed after another shares its place (HfParagraph.samePlace) */
+export function hfParaPlaces(paras: readonly Pick<HfParagraph, 'samePlace'>[]): number[] {
+  let place = -1
+  return paras.map((para) => (para.samePlace && place >= 0 ? place : ++place))
+}
+
+/**
+ * The paragraph of the strip each picture line stands before (paras.length:
+ * after them all): where the save leaves it among paragraphs that name their
+ * places, by count among those that name none.
+ */
+export function hfPictureLineSlots(
+  paras: readonly Pick<HfParagraph, 'samePlace' | 'source' | 'cells'>[],
+  lines: readonly Pick<HfPictureLine, 'before' | 'at' | 'lead'>[],
+): number[] {
+  const placed = paras.some((para) => para.source) ? hfLineSlots(paras, lines) : null
+  const places = placed ? [] : hfParaPlaces(paras)
+  let floor = 0
+  return lines.map((line, k) => {
+    const found = placed ? placed[k] : places.findIndex((place) => line.before <= place)
+    floor = Math.max(floor, found < 0 ? paras.length : found)
+    return floor
+  })
+}
+
+/** a line of a strip that holds pictures only */
+export interface HfPictureLine {
+  /** how many of the strip's paragraphs (their places, hfParaPlaces) come before it */
+  before: number
+  at?: string
+  lead?: true
+  images: HfImage[]
+  /** its paragraph's own spacing (twips) */
+  spaceBefore?: number
+  spaceAfter?: number
+}
+
+/**
+ * The pictures a strip keeps on lines of their own, as those lines in the
+ * order of the part (HfImage.line), and the ones that tell no line (`loose`:
+ * drawn above the paragraphs, as every such picture once was).
+ */
+export function hfPictureLines(images: readonly HfImage[] | null | undefined): {
+  lines: HfPictureLine[]
+  loose: HfImage[]
+} {
+  const byLine = new Map<number, HfPictureLine>()
+  const loose: HfImage[] = []
+  for (const img of images ?? []) {
+    if (img.floating) continue
+    if (!img.line) {
+      loose.push(img)
+      continue
+    }
+    const { n, before, spaceBefore, spaceAfter, at, lead } = img.line
+    const line = byLine.get(n)
+    if (line) line.images.push(img)
+    else
+      byLine.set(n, {
+        before,
+        ...(at !== undefined ? { at } : {}),
+        ...(lead ? { lead } : {}),
+        images: [img],
+        ...(spaceBefore ? { spaceBefore } : {}),
+        ...(spaceAfter ? { spaceAfter } : {}),
+      })
+  }
+  const lines = [...byLine.entries()].sort((a, b) => a[0] - b[0]).map(([, line]) => line)
+  return { lines, loose }
+}
+
+/** what a line that holds only a picture is taller than the picture (px): the body
+ *  under such a strip starts 0.2 to 0.4 pt lower than the picture's height alone
+ *  accounts for (render-hf-inline-picture), and the lines after it up to 0.75 pt lower */
+export const HF_PICTURE_LINE_EXTRA_PX = 0.5
+
+/** the height a picture line takes in the flow without its paragraph's spacing (px) */
+export function hfPictureLineHeightPx(images: readonly HfImage[]): number {
+  const tallest = Math.max(
+    0,
+    ...images.map((img) => (img.heightPx ?? 0) + 2 * hfTurnOverhangPx(img).y),
+  )
+  return tallest > 0 ? tallest + HF_PICTURE_LINE_EXTRA_PX : 0
+}
+
+/**
+ * A line of pictures of a strip: the pictures side by side on the line's
+ * bottom, the line half a pixel taller than the tallest (HF_PICTURE_LINE_EXTRA_PX),
+ * with the spacing the flow gives it (hfFlowSpacingPx). Without spacing: the
+ * pictures that tell no line.
+ */
+export function makeHfPictureLineEl(
+  images: readonly HfImage[],
+  spacing?: { top?: number; bottom?: number },
+): HTMLElement {
+  const el = document.createElement('div')
+  el.className = spacing ? 'page-hf-images page-hf-picture-line' : 'page-hf-images'
+  el.contentEditable = 'false'
+  if (images[0]?.align === 'right') el.style.justifyContent = 'flex-end'
+  else if (images[0]?.align === 'center') el.style.justifyContent = 'center'
+  if (spacing?.top) el.style.marginTop = `${spacing.top}px`
+  if (spacing?.bottom) el.style.marginBottom = `${spacing.bottom}px`
+  for (const img of images) {
+    const node = hfImgNode(img)
+    const turn = hfPictureTurnDecls(img)
+    if (turn.length) node.setAttribute('style', `${node.style.cssText};${turn.join(';')}`)
+    // the strip's editing selects it by this (hf-float-edit), and Insert Link links it
+    if (img.hlinkDrawing != null) node.dataset.hfOwnDrawing = String(img.hlinkDrawing)
+    el.append(node)
+  }
+  return el
+}
+
+/**
+ * hfStackedSpacingPx for a strip with picture lines among its paragraphs: a
+ * line takes part in the stacking like a paragraph with its paragraph's own
+ * spacing, before the paragraph it stands before (after the last one for a
+ * line that follows them all).
+ */
+export function hfFlowSpacingPx(
+  paras: readonly HfParagraph[],
+  lines: readonly HfPictureLine[],
+): {
+  paras: Array<{ top?: number; bottom?: number }>
+  lines: Array<{ top?: number; bottom?: number }>
+} {
+  if (lines.length === 0) return { paras: hfStackedSpacingPx(paras), lines: [] }
+  const flow: HfParagraph[] = []
+  const paraAt: number[] = []
+  const lineAt: number[] = []
+  let next = 0
+  const slots = hfPictureLineSlots(paras, lines)
+  const place = (upTo: number) => {
+    while (next < lines.length && slots[next] <= upTo) {
+      lineAt[next] = flow.length
+      const { spaceBefore, spaceAfter } = lines[next++]
+      flow.push({
+        runs: [],
+        ...(spaceBefore ? { spaceBefore } : {}),
+        ...(spaceAfter ? { spaceAfter } : {}),
+      })
+    }
+  }
+  paras.forEach((para, i) => {
+    place(i)
+    paraAt[i] = flow.length
+    flow.push(para)
+  })
+  place(Infinity)
+  const stacked = hfStackedSpacingPx(flow)
+  return { paras: paraAt.map((at) => stacked[at]), lines: lineAt.map((at) => stacked[at]) }
 }
 
 /**

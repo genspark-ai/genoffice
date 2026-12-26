@@ -1,5 +1,6 @@
 import type { Editor } from '@tiptap/core'
 import { TextSelection } from '@tiptap/pm/state'
+import { allSelectedRanges, keepMultiSelect } from './multi-select'
 
 export type CaseMode =
   'upper' | 'lower' | 'title' | 'sentence' | 'toggle' | 'halfWidth' | 'fullWidth'
@@ -97,32 +98,46 @@ export function nextCaseMode(text: string): CaseMode {
 /** rewrite every text run in the selection, keeping its marks */
 export function applyCase(editor: Editor, mode: CaseMode): boolean {
   const { from, to } = editor.state.selection
-  if (from === to) return false
+  const added = allSelectedRanges(editor.state)
+  const ranges = added.length > 0 ? added : [{ from, to }]
+  if (ranges.every((r) => r.from === r.to)) return false
   return editor
     .chain()
     .focus()
     .command(({ state, tr }) => {
-      state.doc.nodesBetween(from, to, (node, pos) => {
-        if (!node.isText || !node.text) return
-        const start = Math.max(from, pos)
-        const end = Math.min(to, pos + node.nodeSize)
-        const slice = node.text.slice(start - pos, end - pos)
-        const next = transformCase(slice, mode)
-        if (next !== slice) {
-          tr.replaceWith(
-            tr.mapping.map(start),
-            tr.mapping.map(end),
-            state.schema.text(next, node.marks),
-          )
-        }
-      })
-      // Restore the range: without this, replacing the leading run pushes the
-      // anchor to its end and the next Shift+F3 only sees the tail of the
-      // phrase. Every rewrite happened inside the selection, so the document's
-      // growth is the selection's growth (ß → SS and friends lengthen it).
-      if (tr.docChanged) {
+      // where each range is once rewritten: the growth of the document over a
+      // range is that range's growth (ß → SS and friends lengthen it)
+      const rewritten: Array<{ from: number; to: number }> = []
+      let grown = 0
+      for (const range of ranges) {
+        state.doc.nodesBetween(range.from, range.to, (node, pos) => {
+          if (!node.isText || !node.text) return
+          const start = Math.max(range.from, pos)
+          const end = Math.min(range.to, pos + node.nodeSize)
+          const slice = node.text.slice(start - pos, end - pos)
+          const next = transformCase(slice, mode)
+          if (next !== slice) {
+            tr.replaceWith(
+              tr.mapping.map(start),
+              tr.mapping.map(end),
+              state.schema.text(next, node.marks),
+            )
+          }
+        })
         const grew = tr.doc.content.size - state.doc.content.size
-        tr.setSelection(TextSelection.create(tr.doc, from, to + grew))
+        rewritten.push({ from: range.from + grown, to: range.to + grew })
+        grown = grew
+      }
+      // Restore the ranges: without this, replacing the leading run pushes the
+      // anchor to its end and the next Shift+F3 only sees the tail of the phrase.
+      if (tr.docChanged) {
+        const live = rewritten[ranges.findIndex((r) => r.from <= from && r.to >= to)]
+        if (live) tr.setSelection(TextSelection.create(tr.doc, live.from, live.to))
+        if (added.length > 0)
+          keepMultiSelect(
+            tr,
+            rewritten.filter((r) => r !== live),
+          )
       }
       return true
     })

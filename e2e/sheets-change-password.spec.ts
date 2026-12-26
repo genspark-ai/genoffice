@@ -19,10 +19,8 @@ test('sheets: the Review tab changes the password of a protected workbook', asyn
   try {
     const sheets = await waitForPageWithUrl(launched.app, '://sheets/')
     const passwords = sheets.getByRole('dialog').locator('input[type="password"]')
-    // typed by hand, which takes longer than the grid needs to start
-    await expect(passwords).toBeFocused()
-    await sheets.keyboard.type('old', { delay: 300 })
-    await sheets.keyboard.press('Enter')
+    await passwords.fill('old')
+    await passwords.press('Enter')
     await sheets.getByRole('button', { name: 'Review', exact: true }).click()
     const change = sheets.getByRole('button', { name: 'Change Password', exact: true })
     await change.waitFor({ timeout: 30_000 })

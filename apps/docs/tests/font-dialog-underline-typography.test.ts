@@ -56,7 +56,12 @@ function openDialog(editor: Editor, onDefault = vi.fn()) {
     root.render(
       createElement(LocaleProvider, {
         initial: 'en',
-        children: createElement(FontDialog, { editor, onDefault, onClose: () => {} }),
+        children: createElement(FontDialog, {
+          editor,
+          onDefault,
+          onTextEffects: () => {},
+          onClose: () => {},
+        }),
       }),
     ),
   )

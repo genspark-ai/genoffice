@@ -130,7 +130,7 @@ export const BOARD_GLYPHS = {
     knock: () => <rect x="7" y="7" width="9" height="9" rx="1" />,
     badge: () => (
       <>
-        <rect className="wd-f-blue-soft" x="8.5" y="8.5" width="7" height="6" />
+        <rect className="wd-f-paper" x="8.5" y="8.5" width="7" height="6" />
         <path className="wd-s-blue" d="M8.5 13.5l2-2 2 2 1-1 2 2" />
         <rect x="8.5" y="8.5" width="7" height="6" />
       </>

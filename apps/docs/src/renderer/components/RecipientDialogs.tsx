@@ -27,6 +27,7 @@ import {
   type RuleOp,
 } from '../mail-merge/rules'
 import { validBookmarkName } from '../editor/cross-reference'
+import { dialogTitle } from '@genoffice/ui'
 import { useModalKeys } from './modal-keys'
 
 const RULE_OP_LABELS: Record<RuleOp, StringKey> = {
@@ -50,12 +51,7 @@ const OP_LABELS: Record<RecipientOp, StringKey> = {
 function Backdrop({ onClose, children }: { onClose: () => void; children: React.ReactNode }) {
   const keys = useModalKeys(onClose)
   return (
-    <div
-      className="modal-backdrop"
-      ref={keys.ref}
-      onKeyDown={keys.onKeyDown}
-      onMouseDown={(e) => e.target === e.currentTarget && onClose()}
-    >
+    <div className="modal-backdrop" ref={keys.ref} onKeyDown={keys.onKeyDown}>
       {children}
     </div>
   )
@@ -85,7 +81,7 @@ export function RecipientsDialog({
   return (
     <Backdrop onClose={onClose}>
       <form
-        className="modal gs-form tco-dialog recipients-dialog"
+        className="modal dlg review-dlg gs-form tco-dialog recipients-dialog"
         noValidate
         onSubmit={(e) => {
           e.preventDefault()
@@ -94,7 +90,7 @@ export function RecipientsDialog({
         }}
       >
         <h2>{t('ribbonEditRecipientList')}</h2>
-        <div className="recipients-table">
+        <div className="dlg-body recipients-table">
           <table>
             <thead>
               <tr>
@@ -107,7 +103,7 @@ export function RecipientsDialog({
             <tbody>
               {source.records.map((record, index) => (
                 <tr key={index}>
-                  <td>
+                  <td className="dlg-check">
                     <input
                       type="checkbox"
                       checked={!off.has(index)}
@@ -216,7 +212,7 @@ export function FilterRecipientsDialog({
   return (
     <Backdrop onClose={onClose}>
       <form
-        className="modal gs-form tco-dialog hlc-dialog filter-recipients-dialog"
+        className="modal dlg review-dlg gs-form tco-dialog hlc-dialog filter-recipients-dialog"
         noValidate
         onSubmit={(e) => {
           e.preventDefault()
@@ -228,7 +224,7 @@ export function FilterRecipientsDialog({
         }}
       >
         <h2>{t('ribbonFilterRecipients')}</h2>
-        <div className="bs-tabs" role="tablist">
+        <div className="bs-tabs dlg-tabs" role="tablist">
           {QUERY_TABS.map(({ id, label }) => (
             <button
               key={id}
@@ -243,7 +239,7 @@ export function FilterRecipientsDialog({
           ))}
         </div>
         {tab === 'filter' ? (
-          <div className="filter-grid" role="tabpanel">
+          <div className="dlg-body filter-grid" role="tabpanel">
             <span />
             <span>{t('ribbonField')}</span>
             <span>{t('ribbonFilterComparison')}</span>
@@ -258,6 +254,7 @@ export function FilterRecipientsDialog({
                     <span />
                   ) : (
                     <select
+                      className="dlg-input"
                       name={named('join', index)}
                       aria-label={`${t('ribbonFilterAnd')} / ${t('ribbonFilterOr')}`}
                       value={row.join}
@@ -272,6 +269,7 @@ export function FilterRecipientsDialog({
                     </select>
                   )}
                   <select
+                    className="dlg-input"
                     name={named('field', index)}
                     aria-label={t('ribbonField')}
                     value={row.field}
@@ -281,6 +279,7 @@ export function FilterRecipientsDialog({
                     {fieldOptions}
                   </select>
                   <select
+                    className="dlg-input"
                     name={named('op', index)}
                     aria-label={t('ribbonFilterComparison')}
                     value={row.op}
@@ -294,6 +293,7 @@ export function FilterRecipientsDialog({
                     ))}
                   </select>
                   <input
+                    className="dlg-input"
                     name={named('value', index)}
                     aria-label={t('ribbonFilterCompareTo')}
                     value={needsValue ? row.value : ''}
@@ -305,14 +305,15 @@ export function FilterRecipientsDialog({
             })}
           </div>
         ) : (
-          <div role="tabpanel">
+          <div className="dlg-body" role="tabpanel">
             {sort.map((key, index) => {
               const locked = index > 0 && !sort[index - 1].field
               return (
-                <fieldset key={index} disabled={locked}>
+                <fieldset className="dlg-group" key={index} disabled={locked}>
                   <legend>{t(index === 0 ? 'ribbonSortBy' : 'ribbonSortThenBy')}</legend>
                   <div className="sort-key">
                     <select
+                      className="dlg-input"
                       name={`sort${index + 1}`}
                       value={key.field}
                       onChange={(e) => setSortKey(index, { field: e.target.value })}
@@ -321,7 +322,7 @@ export function FilterRecipientsDialog({
                     </select>
                     <span className="sort-order">
                       {[false, true].map((down) => (
-                        <label key={String(down)} className="tco-check">
+                        <label key={String(down)} className="dlg-check tco-check">
                           <input
                             type="radio"
                             name={`sortOrder${index + 1}`}
@@ -382,7 +383,7 @@ export function FindRecipientDialog({
   return (
     <Backdrop onClose={onClose}>
       <form
-        className="modal gs-form tco-dialog hlc-dialog find-recipient-dialog"
+        className="modal dlg review-dlg gs-form tco-dialog hlc-dialog find-recipient-dialog"
         noValidate
         onSubmit={(e) => {
           e.preventDefault()
@@ -390,24 +391,26 @@ export function FindRecipientDialog({
         }}
       >
         <h2>{t('ribbonFindRecipient')}</h2>
-        <label>
-          {t('ribbonFind')}
-          <input name="text" value={text} onChange={(e) => setText(e.target.value)} />
-        </label>
-        <label>
-          {t('ribbonFindLookIn')}
-          <select name="field" value={field} onChange={(e) => setField(e.target.value)}>
-            <option value="">{t('ribbonFindAllFields')}</option>
-            {fields.map((name) => (
-              <option key={name} value={name}>
-                {name}
-              </option>
-            ))}
-          </select>
-        </label>
-        {missed && (
-          <div className="modal-error">{t('ribbonRecipientNotFound', { text: missed })}</div>
-        )}
+        <div className="dlg-body review-fields">
+          <label className="dlg-field">
+            <span className="dlg-label">{t('ribbonFind')}</span>
+            <input name="text" value={text} onChange={(e) => setText(e.target.value)} />
+          </label>
+          <label className="dlg-field">
+            <span className="dlg-label">{t('ribbonFindLookIn')}</span>
+            <select name="field" value={field} onChange={(e) => setField(e.target.value)}>
+              <option value="">{t('ribbonFindAllFields')}</option>
+              {fields.map((name) => (
+                <option key={name} value={name}>
+                  {name}
+                </option>
+              ))}
+            </select>
+          </label>
+          {missed && (
+            <div className="modal-error">{t('ribbonRecipientNotFound', { text: missed })}</div>
+          )}
+        </div>
         <div className="modal-actions">
           <span />
           <div className="tco-actions-right">
@@ -485,7 +488,7 @@ export function RuleDialog({
   return (
     <Backdrop onClose={onClose}>
       <form
-        className="modal gs-form tco-dialog hlc-dialog rule-dialog"
+        className="modal dlg review-dlg gs-form tco-dialog hlc-dialog rule-dialog"
         noValidate
         onSubmit={(e) => {
           e.preventDefault()
@@ -494,91 +497,95 @@ export function RuleDialog({
           onInsert(instruction())
         }}
       >
-        <h2>{t(RULE_TITLES[rule])}</h2>
-        {named && (
-          <label>
-            {t('ribbonBookmark')}
-            <input
-              name="bookmark"
-              value={bookmark}
-              autoFocus
-              spellCheck={false}
-              onChange={(e) => setBookmark(e.target.value)}
-            />
-          </label>
-        )}
-        {asks && (
-          <label>
-            {t('ribbonRulesPrompt')}
-            <input
-              name="prompt"
-              value={prompt}
-              autoFocus={!named}
-              onChange={(e) => setPrompt(e.target.value)}
-            />
-          </label>
-        )}
-        {conditional && (
-          <>
-            <label>
-              {t('ribbonField')}
-              <select name="field" value={field} onChange={(e) => setField(e.target.value)}>
-                {fields.map((name) => (
-                  <option key={name} value={name}>
-                    {name}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>
-              {t('ribbonFilterComparison')}
-              <select name="op" value={op} onChange={(e) => setOp(e.target.value as RuleOp)}>
-                {RULE_OPS.map((code) => (
-                  <option key={code} value={code}>
-                    {t(RULE_OP_LABELS[code])}
-                  </option>
-                ))}
-              </select>
-            </label>
-          </>
-        )}
-        <label>
-          {t(
-            conditional
-              ? 'ribbonFilterCompareTo'
-              : asks
-                ? 'ribbonRulesDefaultText'
-                : 'ribbonPropValue',
-          )}
-          <input name="value" value={value} onChange={(e) => setValue(e.target.value)} />
-        </label>
-        {asks && (
-          <label className="tco-check">
-            <input
-              type="checkbox"
-              name="once"
-              checked={once}
-              onChange={(e) => setOnce(e.target.checked)}
-            />
-            {t('ribbonRulesAskOnce')}
-          </label>
-        )}
-        {rule === 'if' && (
-          <>
-            <label>
-              {t('ribbonRulesThen')}
-              <input name="then" value={then} onChange={(e) => setThen(e.target.value)} />
-            </label>
-            <label>
-              {t('ribbonRulesElse')}
+        <h2>{dialogTitle(t(RULE_TITLES[rule]))}</h2>
+        <div className="dlg-body rule-fields" data-rule={conditional ? 'condition' : rule}>
+          {named && (
+            <label className="dlg-field">
+              <span className="dlg-label">{t('ribbonBookmark')}</span>
               <input
-                name="otherwise"
-                value={otherwise}
-                onChange={(e) => setOtherwise(e.target.value)}
+                name="bookmark"
+                value={bookmark}
+                autoFocus
+                spellCheck={false}
+                onChange={(e) => setBookmark(e.target.value)}
               />
             </label>
-          </>
-        )}
+          )}
+          {asks && (
+            <label className="dlg-field">
+              <span className="dlg-label">{t('ribbonRulesPrompt')}</span>
+              <input
+                name="prompt"
+                value={prompt}
+                autoFocus={!named}
+                onChange={(e) => setPrompt(e.target.value)}
+              />
+            </label>
+          )}
+          {conditional && (
+            <>
+              <label className="dlg-field">
+                <span className="dlg-label">{t('ribbonField')}</span>
+                <select name="field" value={field} onChange={(e) => setField(e.target.value)}>
+                  {fields.map((name) => (
+                    <option key={name} value={name}>
+                      {name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="dlg-field">
+                <span className="dlg-label">{t('ribbonFilterComparison')}</span>
+                <select name="op" value={op} onChange={(e) => setOp(e.target.value as RuleOp)}>
+                  {RULE_OPS.map((code) => (
+                    <option key={code} value={code}>
+                      {t(RULE_OP_LABELS[code])}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </>
+          )}
+          <label className="dlg-field">
+            <span className="dlg-label">
+              {t(
+                conditional
+                  ? 'ribbonFilterCompareTo'
+                  : asks
+                    ? 'ribbonRulesDefaultText'
+                    : 'ribbonPropValue',
+              )}
+            </span>
+            <input name="value" value={value} onChange={(e) => setValue(e.target.value)} />
+          </label>
+          {asks && (
+            <label className="dlg-check tco-check">
+              <input
+                type="checkbox"
+                name="once"
+                checked={once}
+                onChange={(e) => setOnce(e.target.checked)}
+              />
+              {t('ribbonRulesAskOnce')}
+            </label>
+          )}
+          {rule === 'if' && (
+            <>
+              <label className="dlg-field rule-wide">
+                <span className="dlg-label">{t('ribbonRulesThen')}</span>
+                <input name="then" value={then} onChange={(e) => setThen(e.target.value)} />
+              </label>
+              <label className="dlg-field rule-wide">
+                <span className="dlg-label">{t('ribbonRulesElse')}</span>
+                <input
+                  name="otherwise"
+                  value={otherwise}
+                  onChange={(e) => setOtherwise(e.target.value)}
+                />
+              </label>
+            </>
+          )}
+        </div>
         <div className="modal-actions">
           <span />
           <div className="tco-actions-right">

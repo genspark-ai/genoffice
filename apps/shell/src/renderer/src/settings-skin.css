@@ -327,10 +327,8 @@
 /* ── controls ──
    Buttons (.sd-btn-*): 28px, 0 12px, 8px radius, 13/500; secondary on
    --color-bg-subtle, hover one step darker; primary black; disabled 0.5.
-   Select pill (SettingSelect): 6px 10px, 1px subtle hairline, 8px radius,
-   transparent, 14px; hover fill; secondary-colour chevron. Menu: 5px pad,
-   10px radius, subtle hairline; options 6px 10px 6px 6px, 6px radius.
-   Input: same hairline + 8px radius as the select pill.
+   Lists and number fields: .gs-controls (@genoffice/ui/dialog.css), here
+   32px high with 8px corners and the hairline of the text fields.
    Switch (SettingToggle): 34 × 20, 16px knob; on = btn-primary.
    Focus (all): 2px text-primary outline, 2px offset. */
 .set-dialog .set-btn {
@@ -361,14 +359,26 @@
 .set-dialog .set-btn.danger {
   color: var(--danger);
 }
-.set-dialog :is(.set-btn, .set-switch, .set-dd .gs-dd-btn):focus-visible,
+.set-dialog :is(.set-btn, .set-switch):focus-visible,
 .set-dialog .set-select-wrap:focus-within {
   outline: 2px solid var(--text-primary);
   outline-offset: 2px;
 }
 
+.set-dialog.gs-controls {
+  --ctl-height: 32px;
+  --ctl-radius: 8px;
+  --ctl-inset: 10px;
+  --ctl-caret-inset: 8px;
+  --ctl-font-size: 14px;
+  --dlg-field-edge: var(--st-line);
+}
+/* a provider's mark beside its name */
+.set-dialog.gs-controls .set-dd .gs-dd-value:has(> .set-provider-logo) {
+  display: flex;
+  align-items: center;
+}
 .set-dialog .set-select-wrap,
-.set-dialog .set-dd .gs-dd-btn,
 .set-dialog .set-input,
 .set-dialog .set-input-multiline {
   border: 1px solid var(--st-line);
@@ -377,8 +387,7 @@
   color: var(--text-primary);
   font-size: 14px;
 }
-.set-dialog .set-select-wrap,
-.set-dialog .set-dd .gs-dd-btn {
+.set-dialog .set-select-wrap {
   box-sizing: border-box;
   height: auto;
   min-height: 0;
@@ -393,90 +402,22 @@
 .set-dialog .set-input-multiline {
   padding: 6px 10px;
 }
-.set-dialog .set-select-wrap:hover,
-.set-dialog .set-dd .gs-dd-btn:hover:not(:disabled),
-.set-dialog select.set-input:hover {
+.set-dialog .set-select-wrap:hover {
   background-color: var(--st-hover);
 }
 .set-dialog .set-input:focus,
 .set-dialog .set-input-multiline:focus {
   outline: none;
-  border-color: var(--text-primary);
-}
-.set-dialog select.set-input:focus-visible {
-  outline: 2px solid var(--text-primary);
-  outline-offset: 2px;
-  border-color: var(--st-line);
+  border-color: transparent;
+  box-shadow: 0 0 0 2px var(--dlg-input-focus);
 }
 .set-dialog .set-input-multiline.set-input-invalid {
   border-color: var(--danger);
 }
-.set-dialog .set-dd .gs-dd-btn:disabled,
 .set-dialog .set-input:disabled {
   opacity: 0.55;
   cursor: default;
 }
-.set-dialog .set-dd .gs-dd-caret {
-  color: var(--text-secondary);
-}
-/* native <select>: hug its value like the select pill and draw the same
-   secondary-colour chevron in place of the OS arrow */
-.set-dialog select.set-input {
-  width: auto;
-  min-width: 0;
-  height: auto;
-  padding: 6px 30px 6px 10px;
-  appearance: none;
-  background-image:
-    linear-gradient(
-      45deg,
-      transparent calc(50% - 0.65px),
-      var(--text-secondary) calc(50% - 0.65px),
-      var(--text-secondary) calc(50% + 0.65px),
-      transparent calc(50% + 0.65px)
-    ),
-    linear-gradient(
-      135deg,
-      transparent calc(50% - 0.65px),
-      var(--text-secondary) calc(50% - 0.65px),
-      var(--text-secondary) calc(50% + 0.65px),
-      transparent calc(50% + 0.65px)
-    );
-  background-position:
-    right 15px center,
-    right 10px center;
-  background-size: 5px 5px;
-  background-repeat: no-repeat;
-  cursor: pointer;
-}
-.set-dialog .set-num-input {
-  width: 160px;
-  min-width: 0;
-}
-
-/* dropdown menu */
-.set-dialog .set-dd .gs-dd-pop {
-  padding: 5px;
-  border-color: var(--st-line);
-  border-radius: 10px;
-}
-.set-dialog .set-dd .gs-dd-item {
-  padding: 6px 10px 6px 6px;
-  border-radius: 6px;
-  font-size: 14px;
-  color: var(--text-primary);
-}
-.set-dialog .set-dd .gs-dd-item.active {
-  background: var(--color-bg-subtle);
-}
-.set-dialog .set-dd .gs-dd-item.selected {
-  background: none;
-  font-weight: 500;
-}
-.set-dialog .set-dd .gs-dd-item.selected.active {
-  background: var(--color-bg-subtle);
-}
-
 .set-dialog .set-switch {
   width: 34px;
   height: 20px;
@@ -1020,7 +961,7 @@
   content: '✓';
 }
 
-/* skill page: a .modal portaled over Settings */
+/* skill page: a .home-modal portaled over Settings */
 .skill-detail {
   --st-tint: color-mix(in srgb, var(--accent) 16%, transparent);
   display: flex;

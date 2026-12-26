@@ -52,7 +52,7 @@ test('sheets: an .xls with a password to open asks for it and is saved encrypted
     const password = dialog.locator('input[type="password"]')
     await password.fill('wrong')
     await password.press('Enter')
-    await expect(dialog.getByRole('alert')).toHaveText('The password you supplied is not correct.')
+    await expect(dialog.getByRole('alert')).toHaveText('Incorrect password, try again.')
     await sheets.screenshot({ path: screenshotPath('sheets-xls-password-wrong') })
     await password.fill('sesame')
     await password.press('Enter')

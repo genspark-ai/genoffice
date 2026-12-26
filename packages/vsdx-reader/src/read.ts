@@ -71,6 +71,8 @@ interface DocContext {
   masterParts: Map<string, { nameU: string; part: string }>
   masters: Map<string, Promise<MasterContents | null>>
   imageBytes: number
+  // a picture part shown by many shapes is one array, which what reads it later can tell
+  pictures: Map<string, Promise<Uint8Array | null>>
 }
 
 interface Transform {
@@ -257,6 +259,15 @@ interface TextPiece {
   text: string
 }
 
+const RAISED = '⁰¹²³⁴⁵⁶⁷⁸⁹'
+const LOWERED = '₀₁₂₃₄₅₆₇₈₉'
+
+// Text is kept plain, so raised or lowered digits become the characters drawn that way.
+function positioned(text: string, position: number): string {
+  const digits = position === 1 ? RAISED : position === 2 ? LOWERED : null
+  return digits && /^[0-9\s]+$/.test(text) ? text.replace(/[0-9]/g, (d) => digits[Number(d)]) : text
+}
+
 function readText(ctx: PageContext, sheet: Sheet): { text: string; pieces: TextPiece[] } {
   const node = sheet.element('Text')?.node
   if (!node || flag(sheet.cell('HideText'))) return { text: '', pieces: [] }
@@ -266,7 +277,11 @@ function readText(ctx: PageContext, sheet: Sheet): { text: string; pieces: TextP
     if (part.name === 'cp') row = part.attrs.IX ?? '0'
     const piece = part.name === TEXT_NODE ? part.text : part.name === 'fld' ? textOf(part) : ''
     // U+2028 is Visio's soft line break inside one paragraph.
-    if (piece) pieces.push({ row, text: piece.replace(/\r\n?|[\u2028\u2029\v]/g, '\n') })
+    if (piece) {
+      const position = int(sheet.rowEntryAt('Character', row, 'Pos')?.v, 0)
+      const plain = piece.replace(/\r\n?|[\u2028\u2029\v]/g, '\n')
+      pieces.push({ row, text: positioned(plain, position) })
+    }
   }
   const whole = pieces
     .map((piece) => piece.text)
@@ -294,6 +309,7 @@ function characterOf(ctx: PageContext, sheet: Sheet, row: string) {
     size: round((size > 0 ? size : 8 / 72) * PX_PER_INCH),
     bold: (style & 1) !== 0,
     italic: (style & 2) !== 0,
+    ...(style & 4 ? { underline: true } : {}),
     color: color.color,
     colorThemed: color.themed,
   }
@@ -317,14 +333,14 @@ function letteringOf(ctx: PageContext, sheet: Sheet) {
     pieces
       .filter((piece) => piece.text.trim())
       .map(({ row }) => {
-        const { size, bold, italic, color } = look(row)
-        return [size, bold, italic, color].join()
+        const { size, bold, italic, underline, color } = look(row)
+        return [size, bold, italic, underline, color].join()
       }),
   )
   if (ways.size < 2) return { text, textStyle }
   const textRuns = pieces.map(({ row, text }): VisioTextRun => {
-    const { size, bold, italic, color } = look(row)
-    return { text, size, bold, italic, color }
+    const { size, bold, italic, underline, color } = look(row)
+    return { text, size, bold, italic, ...(underline ? { underline } : {}), color }
   })
   return { text, textStyle, textRuns }
 }
@@ -493,8 +509,15 @@ async function imageOf(ctx: PageContext, sheet: Sheet, item: Item): Promise<Visi
   const { pkg, limits } = ctx.doc
   const owner = foreign.fromMaster ? item.contents?.part : ctx.part
   const relId = child(foreign.node, 'Rel')?.attrs.id
-  const rel = owner === undefined ? undefined : (await pkg.rels(owner)).find((r) => r.id === relId)
-  const bytes = rel ? await pkg.bytes(rel.target) : null
+  const named =
+    owner === undefined ? undefined : (await pkg.rels(owner)).find((r) => r.id === relId)
+  // an embedded object is shown as the picture it keeps of itself
+  const rel = named?.type.endsWith('/oleObject')
+    ? (await pkg.rels(named.target)).find((r) => r.type.endsWith('/image'))
+    : named
+  let read = rel && ctx.doc.pictures.get(rel.target)
+  if (rel && !read) ctx.doc.pictures.set(rel.target, (read = pkg.bytes(rel.target)))
+  const bytes = (await read) ?? null
   if (!rel || !bytes) {
     warn(ctx, 'image-skipped', 'A picture points at a part that is not in the file')
     return null
@@ -507,7 +530,23 @@ async function imageOf(ctx: PageContext, sheet: Sheet, item: Item): Promise<Visi
     return null
   }
   ctx.doc.imageBytes += bytes.length
-  return { bytes, mime: sniffMime(bytes, rel.target) }
+  const crop = cropOf(sheet)
+  return { bytes, mime: sniffMime(bytes, rel.target), ...(crop ? { crop } : {}) }
+}
+
+// The shape is a window on its picture, which is laid out from the shape's lower left corner.
+function cropOf(sheet: Sheet): VisioImage['crop'] {
+  const [across, up] = [num(sheet.cell('ImgWidth'), 0), num(sheet.cell('ImgHeight'), 0)]
+  if (!(across > 0 && up > 0)) return
+  const width = num(sheet.cell('Width'), 0) / across
+  const height = num(sheet.cell('Height'), 0) / up
+  const left = -num(sheet.cell('ImgOffsetX'), 0) / across
+  const top = 1 - height + num(sheet.cell('ImgOffsetY'), 0) / up
+  const slack = 0.002
+  const inside = [left, top, 1 - left - width, 1 - top - height].every((edge) => edge >= -slack)
+  if (!inside || !(width > 0 && height > 0) || (width >= 1 - slack && height >= 1 - slack)) return
+  const share = (value: number) => Math.max(0, Math.min(1, round(value)))
+  return { left: share(left), top: share(top), width: share(width), height: share(height) }
 }
 
 function kindOf(
@@ -537,7 +576,15 @@ function kindOf(
 const ARROW_HEADS = new Map<number, VisioArrowHead>([
   ...[2, 4, 5, 6, 8, 13].map((type): [number, VisioArrowHead] => [type, 'triangle']),
   ...[10, 20].map((type): [number, VisioArrowHead] => [type, 'oval']),
-  ...[11, 22].map((type): [number, VisioArrowHead] => [type, 'diamond']),
+  [11, 'diamond'],
+  ...[14, 16].map((type): [number, VisioArrowHead] => [type, 'hollowTriangle']),
+  [22, 'hollowDiamond'],
+  [24, 'one'],
+  ...[25, 26].map((type): [number, VisioArrowHead] => [type, 'onlyOne']),
+  [27, 'many'],
+  [28, 'oneOrMany'],
+  [29, 'zeroOrMany'],
+  [30, 'zeroOrOne'],
 ])
 
 function arrowOf(
@@ -835,7 +882,16 @@ async function walk(
       ...layersOf(ctx, sheet),
     }
 
-    if (sheet.hasLocal('BeginX') && sheet.hasLocal('EndX')) {
+    // A master dropped on the page by its own pin, with no end of its own, is not where its
+    // master's ends are: it is drawn as the shape it is, through its own placing. A part of a
+    // group keeps the ends it inherits, which are measured in the group.
+    const ends = ['BeginX', 'BeginY', 'EndX', 'EndY']
+    const moved =
+      item.inst?.attrs.Master !== undefined &&
+      (sheet.hasOwn('PinX') || sheet.hasOwn('PinY')) &&
+      !ends.some((name) => sheet.hasOwn(name))
+    const line = sheet.hasLocal('BeginX') && sheet.hasLocal('EndX') && !moved
+    if (line) {
       const begin = toPage(
         ctx,
         apply(parent, num(sheet.cell('BeginX'), 0), num(sheet.cell('BeginY'), 0)),
@@ -1056,6 +1112,7 @@ export async function readVsdx(
     masterParts: new Map(),
     masters: new Map(),
     imageBytes: 0,
+    pictures: new Map(),
   }
   for (const style of childrenNamed(child(documentXml, 'StyleSheets'), 'StyleSheet')) {
     if (style.attrs.ID !== undefined && !doc.styles.has(style.attrs.ID)) {

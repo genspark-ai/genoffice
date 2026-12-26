@@ -23,14 +23,9 @@ export function MarkTocEntryDialog({
   const set = (patch: Partial<TocEntry>) => setEntry((prev) => ({ ...prev, ...patch }))
   const ready = entry.text.trim() !== ''
   return (
-    <div
-      className="modal-backdrop"
-      ref={keys.ref}
-      onKeyDown={keys.onKeyDown}
-      onMouseDown={(e) => e.target === e.currentTarget && onClose()}
-    >
+    <div className="modal-backdrop" ref={keys.ref} onKeyDown={keys.onKeyDown}>
       <form
-        className="modal gs-form tco-dialog hlc-dialog mark-entry-dialog mark-toc-entry-dialog"
+        className="modal dlg ins ins-one gs-form tco-dialog hlc-dialog mark-entry-dialog mark-toc-entry-dialog"
         noValidate
         onSubmit={(e) => {
           e.preventDefault()
@@ -40,44 +35,48 @@ export function MarkTocEntryDialog({
         }}
       >
         <h2>{t('appScMarkTocEntry')}</h2>
-        <div className="modal-row margin-row">
-          <label>
-            {t('appTocEntryText')}
-            <input
-              type="text"
-              name="entry"
-              value={entry.text}
-              autoFocus
-              spellCheck={false}
-              onChange={(e) => set({ text: e.target.value })}
-            />
-          </label>
-        </div>
-        <div className="modal-row margin-row">
-          <label>
-            {t('ribbonItTableIdentifier')}
-            <select name="table" value={entry.id} onChange={(e) => set({ id: e.target.value })}>
-              {TABLE_IDS.map((id) => (
-                <option key={id} value={id}>
-                  {id}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label>
-            {t('ribbonListLevel')}
-            <select
-              name="level"
-              value={entry.level}
-              onChange={(e) => set({ level: Number(e.target.value) })}
-            >
-              {LEVELS.map((level) => (
-                <option key={level} value={level}>
-                  {level}
-                </option>
-              ))}
-            </select>
-          </label>
+        <div className="dlg-body">
+          <div className="dlg-panel">
+            <div className="modal-row margin-row dlg-grid">
+              <label className="dlg-field">
+                <span className="dlg-label">{t('appTocEntryText')}</span>
+                <input
+                  type="text"
+                  name="entry"
+                  value={entry.text}
+                  autoFocus
+                  spellCheck={false}
+                  onChange={(e) => set({ text: e.target.value })}
+                />
+              </label>
+            </div>
+            <div className="modal-row margin-row dlg-grid">
+              <label className="dlg-field">
+                <span className="dlg-label">{t('ribbonItTableIdentifier')}</span>
+                <select name="table" value={entry.id} onChange={(e) => set({ id: e.target.value })}>
+                  {TABLE_IDS.map((id) => (
+                    <option key={id} value={id}>
+                      {id}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="dlg-field">
+                <span className="dlg-label">{t('ribbonListLevel')}</span>
+                <select
+                  name="level"
+                  value={entry.level}
+                  onChange={(e) => set({ level: Number(e.target.value) })}
+                >
+                  {LEVELS.map((level) => (
+                    <option key={level} value={level}>
+                      {level}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+          </div>
         </div>
         <div className="modal-actions">
           <span />

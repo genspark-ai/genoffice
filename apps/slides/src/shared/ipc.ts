@@ -353,6 +353,10 @@ export interface EditTextOp {
   groupId?: string
 }
 
+export interface UndoneTextOp extends Omit<EditTextOp, 'paragraphs'> {
+  states: EditParagraph[][]
+}
+
 /**
  * Change font/size directly on a selected element (not in text-editing mode): applies to all of
  * the element's text runs (text/shape/table; like changing font on a selected shape in PowerPoint).
@@ -661,6 +665,8 @@ export interface EditFillOp {
   groupId?: string
   /** the one item of a real diagram the pick is for; every item when left out */
   smartArtNode?: number[]
+  /** One pick with the edit before it: undo takes back both */
+  sameStep?: boolean
 }
 
 /**
@@ -696,6 +702,8 @@ export interface EditStrokeOp {
   groupId?: string
   /** the one item of a real diagram the pick is for; every item when left out */
   smartArtNode?: number[]
+  /** One pick with the edit before it: undo takes back both */
+  sameStep?: boolean
 }
 
 /**
@@ -1863,6 +1871,8 @@ export interface ActionFilePick {
   slides?: string[]
   /** each slide's id in that presentation, beside `slides` */
   slideIds?: number[]
+  /** the slides to draw, beside `slides`; absent when they could not be laid out */
+  previews?: RenderSlide[]
 }
 
 /** Where a link to another presentation leads: its file and the slide named in it */
@@ -2473,6 +2483,7 @@ export interface SlidesApi {
     style?: string
   }) => Promise<{ slide: RenderSlide; elements: number } | null>
   editText: (op: EditTextOp) => Promise<RenderSlide | null>
+  keepUndoneText: (op: UndoneTextOp) => Promise<boolean>
   /** Change font/size on selected elements wholesale (elements without text ignored; returns null if all ignored) */
   setElementFont: (op: SetElementFontOp) => Promise<RenderSlide | null>
   /** Change paragraph format on selected elements (bullet/line spacing/paragraph spacing/align; elements without text ignored) */

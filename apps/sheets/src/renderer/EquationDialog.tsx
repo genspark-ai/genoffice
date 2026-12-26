@@ -1,8 +1,10 @@
 import { useMemo, useRef, useState } from 'react'
 
 import { latexToOmml, ommlToMathML } from '@genoffice/docx-engine/math'
+import { dialogTitle } from '@genoffice/ui'
 import { useI18n } from './i18n/locale'
-import { useModalDialog } from './modal-dialog'
+import { useErrorSlot } from './error-slot'
+import { onEnter, useModalDialog } from './modal-dialog'
 
 /// Excel's Insert → Equation: LaTeX input with a live MathML preview (docs'
 /// LaTeX→OMML pipeline, rendered natively by Chromium). Inserting rasterizes
@@ -26,14 +28,14 @@ const RASTER_SCALE = 2
 /// operators) can paint slightly outside their layout bounds.
 const PADDING_PX = 4
 
-function mathmlOf(latex: string): { mathml: string } | { error: string } | null {
+function mathmlOf(latex: string): { mathml: string } | { error: true } | null {
   if (!latex.trim()) return null
   try {
     const omml = latexToOmml(latex)
     const mathml = ommlToMathML(`<m:oMath>${omml}</m:oMath>`)
-    return mathml ? { mathml } : { error: latex }
-  } catch (error) {
-    return { error: error instanceof Error ? error.message : String(error) }
+    return mathml ? { mathml } : { error: true }
+  } catch {
+    return { error: true }
   }
 }
 
@@ -106,18 +108,20 @@ export function EquationDialog({
       .catch(() => setBusy(false))
   }
 
+  const invalidText = t('dlgEquationInvalid')
+  const wrong = preview !== null && 'error' in preview
+  const { slot, invalid } = useErrorSlot(wrong ? { field: 'latex', text: invalidText } : null)
   const modal = useModalDialog(onClose)
   return (
-    <div className="dialog-backdrop" onClick={onClose}>
+    <div className="modal-backdrop dialog-backdrop">
       <div
-        className="format-cells-dialog equation-dialog"
+        className="modal dlg equation-dialog"
         role="dialog"
         {...modal}
         aria-label={t('dlgEquationTitle')}
-        onClick={(event) => event.stopPropagation()}
       >
-        <header>{t('dlgEquationTitle')}</header>
-        <section className="dialog-body">
+        <h2>{dialogTitle(t('dlgEquationTitle'))}</h2>
+        <div className="dlg-body">
           <div className="equation-presets">
             {PRESETS.map((preset) => {
               const rendered = mathmlOf(preset)
@@ -137,18 +141,18 @@ export function EquationDialog({
             })}
           </div>
           <input
-            className="equation-latex"
+            className="dlg-input equation-latex"
             value={latex}
+            aria-label="LaTeX"
             placeholder={t('dlgEquationPlaceholder')}
             autoFocus
+            {...invalid('latex')}
             onChange={(event) => setLatex(event.target.value)}
-            onKeyDown={(event) => event.key === 'Enter' && insert()}
+            onKeyDown={onEnter(insert)}
           />
-          <div className="equation-preview">
-            {preview === null && <span className="dialog-note">{t('dlgEquationHint')}</span>}
-            {preview !== null && 'error' in preview && (
-              <span className="equation-error">{preview.error}</span>
-            )}
+          {slot(wrong ? 'latex' : 'end')}
+          <div className="dlg-sheet equation-preview">
+            {preview === null && <span className="equation-hint">{t('dlgEquationHint')}</span>}
             {preview !== null && 'mathml' in preview && (
               <span
                 ref={previewRef}
@@ -161,12 +165,12 @@ export function EquationDialog({
               />
             )}
           </div>
-        </section>
-        <div className="dialog-actions">
-          <button className="secondary" onClick={onClose}>
+        </div>
+        <div className="modal-actions">
+          <button type="button" onClick={onClose}>
             {t('dlgCancel')}
           </button>
-          <button className="primary" disabled={!canInsert || busy} onClick={insert}>
+          <button type="button" className="primary" disabled={!canInsert || busy} onClick={insert}>
             {t('dlgOk')}
           </button>
         </div>

@@ -5,22 +5,16 @@ import {
   placeholderSource,
   sanitizeLabel,
 } from '@genoffice/agent-core/redact-core'
+import { useImeEnterGuard } from './ime-enter'
 
 /**
  * The label field of a "hide from the model" dialog.
  *
- * Five editors each grew this dialog, and the behaviour came out identical
- * five times: the label is sanitised as it is typed, the `{{placeholder}}` the
- * model will see is shown live so the reader knows what they are about to
- * expose before committing, the input is capped and selected on open, Enter
- * submits, Escape cancels, and the primary button is dead while the label is
- * empty.
- *
- * That behaviour is where a bug would live — five copies means five places to
- * forget that an empty label must not submit, or that the preview has to be the
- * sanitised text rather than what was typed. The *markup* is not shared: each
- * editor wears its own modal chrome and its own class names, which is a
- * deliberate choice recorded in each dialog, so that part stays where it is.
+ * The label is sanitised as it is typed, the `{{placeholder}}` the model will
+ * see is shown live so the reader knows what they are about to expose before
+ * committing, the input is capped and selected on open, Enter submits (not the
+ * one that confirms an IME candidate), and the primary button is dead while the
+ * label is empty.
  */
 
 export interface RedactLabelField {
@@ -34,6 +28,8 @@ export interface RedactLabelField {
   empty: boolean
   inputRef: RefObject<HTMLInputElement | null>
   onKeyDown: (event: KeyboardEvent<HTMLInputElement>) => void
+  onCompositionStart: () => void
+  onCompositionEnd: () => void
   /** the input's `maxLength`, so the cap is stated in one place too */
   maxLength: number
 }
@@ -41,10 +37,10 @@ export interface RedactLabelField {
 export function useRedactLabelField(
   seed: string,
   onSubmit: (label: string) => void,
-  onCancel: () => void,
 ): RedactLabelField {
   const [value, setValue] = useState(seed)
   const inputRef = useRef<HTMLInputElement>(null)
+  const ime = useImeEnterGuard()
 
   useEffect(() => {
     inputRef.current?.focus()
@@ -55,17 +51,15 @@ export function useRedactLabelField(
 
   const onKeyDown = useCallback(
     (event: KeyboardEvent<HTMLInputElement>) => {
-      if (event.key === 'Enter' && sanitizeLabel(value) !== '') {
+      if (event.key !== 'Enter' || ime.isImeConfirm(event.nativeEvent)) return
+      if (sanitizeLabel(value) !== '') {
         // the sanitised label, not the typed one: what the reader typed may
         // carry characters the carrier cannot hold
         event.preventDefault()
         onSubmit(sanitizeLabel(value))
-      } else if (event.key === 'Escape') {
-        event.preventDefault()
-        onCancel()
       }
     },
-    [onCancel, onSubmit, value],
+    [ime, onSubmit, value],
   )
 
   return {
@@ -76,6 +70,8 @@ export function useRedactLabelField(
     empty: label === '',
     inputRef,
     onKeyDown,
+    onCompositionStart: ime.handleCompositionStart,
+    onCompositionEnd: ime.handleCompositionEnd,
     maxLength: MAX_LABEL_LENGTH,
   }
 }

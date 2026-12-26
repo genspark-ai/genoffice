@@ -112,7 +112,7 @@ for (const end of ['a crash', 'quitting'] as const)
     const next = await launchShell({ videoDir: 'sheets-recover-new-next', userDataDir, env })
     try {
       const sheets = await waitForPageWithUrl(next.app, '://sheets/')
-      const restore = sheets.locator('.recovery-dialog .primary-action')
+      const restore = sheets.locator('.question-dialog .primary')
       await restore.waitFor({ timeout: 30_000 })
       const shell = await waitForPageWithUrl(next.app, 'shell/out')
       await expect(shell.locator('.tab-close')).toHaveCount(1)

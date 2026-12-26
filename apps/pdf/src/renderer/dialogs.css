@@ -1,0 +1,180 @@
+/* What several PDF dialogs add to @genoffice/ui/dialog.css, which is loaded right before this file.
+   A dialog's own layout is in dialogs-<topic>.css. */
+
+.modal:focus {
+  outline: none;
+}
+
+.modal.dlg > h2:not(:has(+ .dlg-tabs)) {
+  margin-bottom: 12px;
+}
+
+.modal.dlg .spin-field input:focus {
+  box-shadow: none;
+}
+
+/* one label column and one field column */
+.pdf-one .dlg-panel {
+  grid-template-columns: max-content minmax(170px, 1fr);
+}
+
+.pdf-one .dlg-grid > .dlg-field > .dlg-label {
+  padding-inline-start: 0;
+}
+
+/* explanations wrap at the width the fields give the dialog */
+.modal.dlg .pdf-dlg-note {
+  width: 0;
+  min-width: 100%;
+  margin: 0;
+  color: var(--text-dim);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+/* right under the wrong field and at its edge: 2px below it, 5px or more to what follows. While all
+   is well its room stands after the group's last row, inside the gap that is there anyway */
+.modal.dlg .pdf-field-error {
+  display: grid;
+  grid-column: 2;
+  align-self: start;
+  margin: -6px 0 -9px;
+  /* the dialog is as wide as the text needs: a second line would need room of its own */
+  white-space: nowrap;
+}
+
+@media (max-width: 640px) {
+  .modal.dlg .pdf-field-error {
+    white-space: normal;
+  }
+}
+
+/* between two rows: what follows moves down, and the gap after the group gives the room back */
+.modal.dlg .pdf-field-error.is-inside {
+  margin-bottom: -2px;
+}
+
+.modal.dlg .dlg-grid:has(> .pdf-field-error.is-inside) {
+  margin-bottom: -7px;
+}
+
+/* a rule follows: no room is kept at all, an error takes it from the gaps on both sides of the rule */
+.modal.dlg .dlg-group:not(:last-child) > .dlg-grid > .pdf-field-error:not(:has([role='alert'])) {
+  height: 0;
+  margin: 0;
+}
+
+.modal.dlg .dlg-group:not(:last-child) > .dlg-grid:has(> .pdf-field-error) {
+  margin-bottom: 0;
+}
+
+/* the row gap before the empty line */
+.modal.dlg
+  .dlg-group:not(:last-child)
+  > .dlg-grid:has(> .pdf-field-error):not(:has(> .pdf-field-error [role='alert'])) {
+  margin-bottom: -8px;
+}
+
+.modal.dlg
+  .dlg-group:not(:last-child)
+  > .dlg-grid
+  > .pdf-field-error:not(.is-inside):has([role='alert']) {
+  margin-bottom: 0;
+}
+
+.modal.dlg .dlg-group:has(> .dlg-grid > .pdf-field-error [role='alert']) + .dlg-group {
+  margin-top: 6px;
+  padding-top: 13px;
+}
+
+.modal.dlg .dlg-group:has(> .dlg-grid > .pdf-field-error.is-inside) + .dlg-group {
+  margin-top: 9px;
+  padding-top: 12px;
+}
+
+/* in a short window the field that takes the focus brings its error into view */
+.modal.dlg > .dlg-body {
+  scroll-padding-block: 4px 26px;
+}
+
+/* at the end of the dialog a negative margin would make the body scroll: the buttons come closer */
+.modal.dlg:is(.pdf-range-dialog, .pdf-measure-dialog) .pdf-field-error,
+.modal.dlg.pdf-bates-dialog .dlg-group:last-child .pdf-field-error {
+  margin-bottom: -2px;
+}
+
+.modal.dlg.pdf-measure-dialog .dlg-grid:has(> .pdf-field-error.is-inside),
+.modal.dlg.pdf-bates-dialog .dlg-group:last-child > .dlg-grid:has(> .pdf-field-error.is-inside) {
+  margin-bottom: 0;
+}
+
+.modal.dlg:is(.pdf-range-dialog, .pdf-measure-dialog, .pdf-bates-dialog) > .modal-actions {
+  margin-top: 6px;
+}
+
+.modal.dlg.pdf-pwd-dialog > .modal-actions {
+  margin-top: 6px;
+}
+
+/* tabs lie on each other, so the dialog is as high and as wide as the largest */
+.pdf-tabs {
+  display: grid;
+}
+
+.pdf-tabs > * {
+  grid-area: 1 / 1;
+  min-width: 0;
+}
+
+.pdf-tabs > [inert] {
+  visibility: hidden;
+}
+
+.modal.dlg .pdf-field-error > p {
+  grid-area: 1 / 1;
+  margin: 0;
+  color: var(--dlg-error);
+  font-size: 12px;
+  line-height: 15px;
+  /* not text-wrap: that would allow the wrapping again */
+  text-wrap-style: balance;
+}
+
+.pdf-field-error > [aria-hidden='true'] {
+  visibility: hidden;
+}
+
+/* a number with its range beside it */
+.pdf-number-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--text-dim);
+  font-size: 12px;
+}
+
+.pdf-number-row > .number-spin {
+  flex: 1;
+}
+
+.modal.dlg .dlg-input.invalid,
+.modal.dlg .dlg-field > input.invalid,
+.modal.dlg .dlg-field > input[aria-invalid='true'],
+.modal.dlg .spin-field:has(input[aria-invalid='true']),
+/* over the focus ring too */
+.modal.modal.dlg.dlg :is(.dlg-input, .gs-dd-btn, .dlg-options)[aria-invalid='true'] {
+  box-shadow: 0 0 0 1.5px var(--dlg-error);
+}
+
+.modal.dlg input[type='range'] {
+  min-width: 100px;
+}
+
+.modal.dlg .dlg-options:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px var(--dlg-focus-ring);
+}
+
+.modal.dlg .dlg-input {
+  outline: none;
+}

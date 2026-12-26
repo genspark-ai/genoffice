@@ -64,12 +64,18 @@ async function describe(path: string, ext: string, password?: string): Promise<D
 }
 
 async function describeWhiteboard(path: string): Promise<Description> {
-  const { boardDetail, openBoard } = await import('../formats/whiteboard')
-  const { title, count, kinds } = boardDetail(openBoard(readInput(path), path), 0)
+  const { boardSummary, openBoard } = await import('../formats/whiteboard')
+  const { title, pages, objects, kinds } = boardSummary(openBoard(readInput(path), path))
   // one format name for a board under either extension
   return {
-    headline: `${count} objects`,
-    fields: { format: 'whiteboard', title, objects: count, object_types: kinds },
+    headline: `${objects} objects`,
+    fields: {
+      format: 'whiteboard',
+      title,
+      ...(pages > 1 ? { pages } : {}),
+      objects,
+      object_types: kinds,
+    },
   }
 }
 

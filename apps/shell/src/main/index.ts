@@ -59,7 +59,7 @@ import {
   whiteboardFileRenamed,
   discardWhiteboardRecovery,
   saveWhiteboardTo,
-  whiteboardBoard,
+  whiteboardPage,
   legacyVisioMessage,
 } from '../../../whiteboard/src/main/whiteboard-main'
 import type { BoardPicture } from '../../../whiteboard/src/main/board-picture'
@@ -73,7 +73,7 @@ import menuHomeIcon1x from './assets/menu-home.png?asset'
 import menuHomeIcon2x from './assets/menu-home@2x.png?asset'
 import menuWhiteboardIcon1x from './assets/menu-whiteboard.png?asset'
 import menuWhiteboardIcon2x from './assets/menu-whiteboard@2x.png?asset'
-import { createI18n, isLang, normalizeLang, setUiLang, type Lang } from '@genoffice/i18n'
+import { createI18n, htmlLang, isLang, normalizeLang, setUiLang, type Lang } from '@genoffice/i18n'
 import {
   EXCLUDED_FOLDERS_KEY,
   isUnderExcludedFolder,
@@ -383,6 +383,9 @@ import {
 } from '@genoffice/ui/measurement'
 import type { TabKind } from '../shared/tabs-api'
 import { TABS_CHANNELS } from '../shared/tabs-api'
+import { parseHoverCardRequest } from '../shared/tab-hover-card'
+import { tabFolderLabels } from '../shared/tab-names'
+import { tabStripHeight } from '../shared/tab-drag-geometry'
 import { showErrorDialog } from './error-dialog'
 import { startRendererWatchdog } from './renderer-watchdog'
 import { handleRendererGone, isUnexpectedGone } from './renderer-gone'
@@ -442,6 +445,8 @@ import { homeCliContext, runHomeCli, type HomeCliDeps } from './home-cli'
 import { sanitizeFileBase } from './mcp/tools/document-tools'
 import { runHeadlessExport, type HeadlessExporters } from './headless-export'
 import { tabKeyAction } from './tab-keys'
+import { createTabHoverCard, type TabHoverCard } from './tab-hover-card'
+import { parseCollapsedIds, tabListGroups, type TabListEntry } from './tab-list-menu'
 import { TabManager } from './tab-manager'
 import { tabMenuTemplate, type TabMenuActions, isProgramFile } from './tab-menu'
 import { runTabDocumentAction, type TabDocumentAction } from './tab-document-actions'
@@ -518,6 +523,17 @@ for (const stream of [process.stdout, process.stderr]) {
 // GENOFFICE_USER_DATA: test drivers point this at a scratch dir so an
 // automated instance can run alongside the dev instance (separate lock).
 if (!app.isPackaged) {
+  // A development build is a differently signed binary that carries the same
+  // application name as the installed app, so both would share one "Safe
+  // Storage" keychain item: macOS would then ask the user for the keychain
+  // password, and a dev run could leave the installed app prompting for its
+  // own key. Dev and test profiles therefore use Chromium's mock keychain and
+  // never touch the real one. Set here, before anything can use safeStorage.
+  // What such a run encrypts, the installed app cannot decrypt, and the other
+  // way round: a secret kept with safeStorage must have a file of its own for
+  // unpackaged runs (Markdown's image host: DEV_IMAGE_HOST_FILE), because
+  // GENOFFICE_USER_DATA below can be any folder, the installed profile included.
+  if (process.platform === 'darwin') app.commandLine.appendSwitch('use-mock-keychain')
   if (process.env.GENOFFICE_USER_DATA) {
     app.setPath('userData', process.env.GENOFFICE_USER_DATA)
   } else {
@@ -989,6 +1005,7 @@ const tMain = createI18n({
     menuTabCloseRight: '关闭右侧标签页',
     menuTabCloseAll: '关闭所有标签页',
     menuTabReopen: '重新打开关闭的标签页',
+    menuTabsNotShown: '未显示的标签',
     menuTabPin: '固定标签页（不休眠）',
     menuTabUnpin: '取消固定标签页',
     dlgAddFolderRoot: '添加文件夹到首页',
@@ -1094,7 +1111,7 @@ const tMain = createI18n({
     pdfDocxLocalEncryptedDetail: '此 PDF 已加密，未提供正确的密码，无法转换。',
     pdfDocxLocalUnsupportedEncDetail: '该文件使用证书加密或不支持的加密方式，无法转换。',
     pdfPwdTitle: '输入密码',
-    pdfPwdPrompt: '此 PDF 已加密，请输入打开密码：',
+    pdfPwdPrompt: '此 PDF 已加密，请输入打开密码。',
     pdfPwdRetryPrompt: '密码不正确，请重试。',
     pdfPwdOk: '确定',
     pdfPwdVerifying: '正在验证密码…',
@@ -1123,6 +1140,7 @@ const tMain = createI18n({
     menuTabCloseRight: 'Close tabs to the right',
     menuTabCloseAll: 'Close all tabs',
     menuTabReopen: 'Reopen closed tab',
+    menuTabsNotShown: 'Tabs not shown',
     menuTabPin: 'Pin tab (keep loaded)',
     menuTabUnpin: 'Unpin tab',
     dlgAddFolderRoot: 'Add Folder to Home',
@@ -1237,7 +1255,7 @@ const tMain = createI18n({
     pdfDocxLocalUnsupportedEncDetail:
       'This PDF uses certificate-based or otherwise unsupported encryption and cannot be converted.',
     pdfPwdTitle: 'Enter Password',
-    pdfPwdPrompt: 'This PDF is encrypted. Enter the password to open it:',
+    pdfPwdPrompt: 'This PDF is encrypted. Enter the password to open it.',
     pdfPwdRetryPrompt: 'Incorrect password. Please try again.',
     pdfPwdOk: 'OK',
     pdfPwdVerifying: 'Verifying password…',
@@ -1267,6 +1285,7 @@ const tMain = createI18n({
     menuTabCloseRight: 'Đóng các thẻ bên phải',
     menuTabCloseAll: 'Đóng tất cả các thẻ',
     menuTabReopen: 'Mở lại thẻ vừa đóng',
+    menuTabsNotShown: 'Thẻ chưa hiển thị',
     menuTabPin: 'Ghim thẻ (luôn tải)',
     menuTabUnpin: 'Bỏ ghim thẻ',
     dlgAddFolderRoot: 'Thêm thư mục vào Trang chủ',
@@ -1381,7 +1400,7 @@ const tMain = createI18n({
     pdfDocxLocalUnsupportedEncDetail:
       'Tệp PDF này sử dụng mã hóa dựa trên chứng thư số hoặc mã hóa không được hỗ trợ khác và không thể chuyển đổi.',
     pdfPwdTitle: 'Nhập mật khẩu',
-    pdfPwdPrompt: 'Tệp PDF này đã được mã hóa. Nhập mật khẩu để mở:',
+    pdfPwdPrompt: 'Tệp PDF này đã được mã hóa. Nhập mật khẩu để mở.',
     pdfPwdRetryPrompt: 'Mật khẩu không chính xác. Vui lòng thử lại.',
     pdfPwdOk: 'OK',
     pdfPwdVerifying: 'Đang xác minh mật khẩu…',
@@ -1411,6 +1430,7 @@ const tMain = createI18n({
     menuTabCloseRight: 'Sağdaki sekmeleri kapat',
     menuTabCloseAll: 'Tüm sekmeleri kapat',
     menuTabReopen: 'Kapatılan sekmeyi yeniden aç',
+    menuTabsNotShown: 'Gösterilmeyen sekmeler',
     menuTabPin: 'Sekmeyi sabitle (yüklü tut)',
     menuTabUnpin: 'Sekme sabitlemesini kaldır',
     dlgAddFolderRoot: 'Ana Sayfaya Klasör Ekle',
@@ -1524,7 +1544,7 @@ const tMain = createI18n({
     pdfDocxLocalUnsupportedEncDetail:
       'Bu PDF sertifika tabanlı veya desteklenmeyen başka bir şifreleme kullanıyor ve dönüştürülemez.',
     pdfPwdTitle: 'Parola Girin',
-    pdfPwdPrompt: 'Bu PDF şifreli. Açmak için parolayı girin:',
+    pdfPwdPrompt: 'Bu PDF şifreli. Açmak için parolayı girin.',
     pdfPwdRetryPrompt: 'Parola yanlış. Lütfen yeniden deneyin.',
     pdfPwdOk: 'Tamam',
     pdfPwdVerifying: 'Parola doğrulanıyor…',
@@ -1554,6 +1574,7 @@ const tMain = createI18n({
     menuTabCloseRight: 'Jobbra lévő lapok bezárása',
     menuTabCloseAll: 'Az összes lap bezárása',
     menuTabReopen: 'Bezárt lap újranyitása',
+    menuTabsNotShown: 'Nem látható lapok',
     menuTabPin: 'Lap rögzítése (betöltve marad)',
     menuTabUnpin: 'Lap rögzítésének feloldása',
     dlgAddFolderRoot: 'Mappa hozzáadása a kezdőképernyőhöz',
@@ -1668,7 +1689,7 @@ const tMain = createI18n({
     pdfDocxLocalUnsupportedEncDetail:
       'Ez a PDF tanúsítványalapú vagy más módon nem támogatott titkosítást használ, ezért nem alakítható át.',
     pdfPwdTitle: 'Jelszó megadása',
-    pdfPwdPrompt: 'Ez a PDF titkosított. A megnyitáshoz add meg a jelszót:',
+    pdfPwdPrompt: 'Ez a PDF titkosított. A megnyitáshoz add meg a jelszót.',
     pdfPwdRetryPrompt: 'Hibás jelszó. Próbáld újra.',
     pdfPwdOk: 'OK',
     pdfPwdVerifying: 'Jelszó ellenőrzése…',
@@ -1698,6 +1719,7 @@ const tMain = createI18n({
     menuTabCloseRight: '右側のタブを閉じる',
     menuTabCloseAll: 'すべてのタブを閉じる',
     menuTabReopen: '閉じたタブを再度開く',
+    menuTabsNotShown: '表示されていないタブ',
     menuTabPin: 'タブをピン留め（スリープしない）',
     menuTabUnpin: 'タブのピン留めを解除',
     dlgAddFolderRoot: 'フォルダーをホームに追加',
@@ -1812,7 +1834,7 @@ const tMain = createI18n({
     pdfDocxLocalUnsupportedEncDetail:
       'このPDFは証明書ベースまたは未対応の暗号化方式を使用しているため、変換できません。',
     pdfPwdTitle: 'パスワードを入力',
-    pdfPwdPrompt: 'このPDFは暗号化されています。開くためのパスワードを入力してください：',
+    pdfPwdPrompt: 'このPDFは暗号化されています。開くためのパスワードを入力してください。',
     pdfPwdRetryPrompt: 'パスワードが正しくありません。もう一度お試しください。',
     pdfPwdOk: 'OK',
     pdfPwdVerifying: 'パスワードを確認しています…',
@@ -1842,6 +1864,7 @@ const tMain = createI18n({
     menuTabCloseRight: '오른쪽 탭 닫기',
     menuTabCloseAll: '모든 탭 닫기',
     menuTabReopen: '닫힌 탭 다시 열기',
+    menuTabsNotShown: '표시되지 않은 탭',
     menuTabPin: '탭 고정(절전 안 함)',
     menuTabUnpin: '탭 고정 해제',
     dlgAddFolderRoot: '홈에 폴더 추가',
@@ -1956,7 +1979,7 @@ const tMain = createI18n({
     pdfDocxLocalUnsupportedEncDetail:
       '이 PDF는 인증서 기반이거나 지원되지 않는 암호화 방식을 사용하므로 변환할 수 없습니다.',
     pdfPwdTitle: '비밀번호 입력',
-    pdfPwdPrompt: '이 PDF는 암호화되어 있습니다. 열기 위한 비밀번호를 입력하세요:',
+    pdfPwdPrompt: '이 PDF는 암호화되어 있습니다. 열기 위한 비밀번호를 입력하세요.',
     pdfPwdRetryPrompt: '비밀번호가 올바르지 않습니다. 다시 시도하세요.',
     pdfPwdOk: '확인',
     pdfPwdVerifying: '비밀번호 확인 중…',
@@ -1985,6 +2008,7 @@ const tMain = createI18n({
     menuTabCloseRight: 'Fermer les onglets à droite',
     menuTabCloseAll: 'Fermer tous les onglets',
     menuTabReopen: "Rouvrir l'onglet fermé",
+    menuTabsNotShown: 'Onglets non affichés',
     menuTabPin: 'Épingler l’onglet (garder chargé)',
     menuTabUnpin: 'Désépingler l’onglet',
     dlgAddFolderRoot: "Ajouter un dossier à l'accueil",
@@ -2099,7 +2123,7 @@ const tMain = createI18n({
     pdfDocxLocalUnsupportedEncDetail:
       'Ce PDF utilise un chiffrement par certificat ou un chiffrement non pris en charge et ne peut pas être converti.',
     pdfPwdTitle: 'Saisir le mot de passe',
-    pdfPwdPrompt: "Ce PDF est chiffré. Saisissez le mot de passe pour l'ouvrir :",
+    pdfPwdPrompt: "Ce PDF est chiffré. Saisissez le mot de passe pour l'ouvrir.",
     pdfPwdRetryPrompt: 'Mot de passe incorrect. Veuillez réessayer.',
     pdfPwdOk: 'OK',
     pdfPwdVerifying: 'Vérification du mot de passe…',
@@ -2130,6 +2154,7 @@ const tMain = createI18n({
     menuTabCloseRight: 'Rechts liegende Tabs schließen',
     menuTabCloseAll: 'Alle Tabs schließen',
     menuTabReopen: 'Geschlossenen Tab wieder öffnen',
+    menuTabsNotShown: 'Nicht angezeigte Tabs',
     menuTabPin: 'Tab anheften (geladen lassen)',
     menuTabUnpin: 'Tab lösen',
     dlgAddFolderRoot: 'Ordner zur Startseite hinzufügen',
@@ -2245,7 +2270,7 @@ const tMain = createI18n({
     pdfDocxLocalUnsupportedEncDetail:
       'Diese PDF verwendet eine zertifikatsbasierte oder nicht unterstützte Verschlüsselung und kann nicht konvertiert werden.',
     pdfPwdTitle: 'Passwort eingeben',
-    pdfPwdPrompt: 'Diese PDF ist verschlüsselt. Geben Sie das Passwort zum Öffnen ein:',
+    pdfPwdPrompt: 'Diese PDF ist verschlüsselt. Geben Sie das Passwort zum Öffnen ein.',
     pdfPwdRetryPrompt: 'Falsches Passwort. Bitte versuchen Sie es erneut.',
     pdfPwdOk: 'OK',
     pdfPwdVerifying: 'Passwort wird überprüft…',
@@ -2276,6 +2301,7 @@ const tMain = createI18n({
     menuTabCloseRight: 'Cerrar pestañas a la derecha',
     menuTabCloseAll: 'Cerrar todas las pestañas',
     menuTabReopen: 'Reabrir pestaña cerrada',
+    menuTabsNotShown: 'Pestañas sin mostrar',
     menuTabPin: 'Fijar pestaña (mantener cargada)',
     menuTabUnpin: 'Desfijar pestaña',
     dlgAddFolderRoot: 'Añadir carpeta al inicio',
@@ -2390,7 +2416,7 @@ const tMain = createI18n({
     pdfDocxLocalUnsupportedEncDetail:
       'Este PDF usa cifrado basado en certificados u otro cifrado no compatible y no se puede convertir.',
     pdfPwdTitle: 'Introducir contraseña',
-    pdfPwdPrompt: 'Este PDF está cifrado. Introduzca la contraseña para abrirlo:',
+    pdfPwdPrompt: 'Este PDF está cifrado. Introduzca la contraseña para abrirlo.',
     pdfPwdRetryPrompt: 'Contraseña incorrecta. Inténtelo de nuevo.',
     pdfPwdOk: 'Aceptar',
     pdfPwdVerifying: 'Verificando la contraseña…',
@@ -2421,6 +2447,7 @@ const tMain = createI18n({
     menuTabCloseRight: 'ปิดแท็บทางขวา',
     menuTabCloseAll: 'ปิดแท็บทั้งหมด',
     menuTabReopen: 'เปิดแท็บที่ปิดไปอีกครั้ง',
+    menuTabsNotShown: 'แท็บที่ไม่แสดง',
     menuTabPin: 'ปักหมุดแท็บ (ไม่พักการทำงาน)',
     menuTabUnpin: 'เลิกปักหมุดแท็บ',
     dlgAddFolderRoot: 'เพิ่มโฟลเดอร์ไปยังหน้าแรก',
@@ -2533,7 +2560,7 @@ const tMain = createI18n({
     pdfDocxLocalUnsupportedEncDetail:
       'PDF นี้ใช้การเข้ารหัสแบบใบรับรองหรือการเข้ารหัสที่ไม่รองรับ จึงไม่สามารถแปลงได้',
     pdfPwdTitle: 'ป้อนรหัสผ่าน',
-    pdfPwdPrompt: 'PDF นี้ถูกเข้ารหัส โปรดป้อนรหัสผ่านเพื่อเปิด:',
+    pdfPwdPrompt: 'PDF นี้ถูกเข้ารหัส โปรดป้อนรหัสผ่านเพื่อเปิด',
     pdfPwdRetryPrompt: 'รหัสผ่านไม่ถูกต้อง โปรดลองอีกครั้ง',
     pdfPwdOk: 'ตกลง',
     pdfPwdVerifying: 'กำลังตรวจสอบรหัสผ่าน…',
@@ -2562,6 +2589,7 @@ const tMain = createI18n({
     menuTabCloseRight: 'Tutup tab di kanan',
     menuTabCloseAll: 'Tutup semua tab',
     menuTabReopen: 'Buka kembali tab tertutup',
+    menuTabsNotShown: 'Tab yang tidak ditampilkan',
     menuTabPin: 'Sematkan tab (tetap dimuat)',
     menuTabUnpin: 'Lepas sematan tab',
     dlgAddFolderRoot: 'Tambahkan Folder ke Beranda',
@@ -2676,7 +2704,7 @@ const tMain = createI18n({
     pdfDocxLocalUnsupportedEncDetail:
       'PDF ini menggunakan enkripsi berbasis sertifikat atau enkripsi yang tidak didukung dan tidak dapat dikonversi.',
     pdfPwdTitle: 'Masukkan Kata Sandi',
-    pdfPwdPrompt: 'PDF ini terenkripsi. Masukkan kata sandi untuk membukanya:',
+    pdfPwdPrompt: 'PDF ini terenkripsi. Masukkan kata sandi untuk membukanya.',
     pdfPwdRetryPrompt: 'Kata sandi salah. Silakan coba lagi.',
     pdfPwdOk: 'OK',
     pdfPwdVerifying: 'Memverifikasi kata sandi…',
@@ -2707,6 +2735,7 @@ const tMain = createI18n({
     menuTabCloseRight: 'Закрыть вкладки справа',
     menuTabCloseAll: 'Закрыть все вкладки',
     menuTabReopen: 'Открыть закрытую вкладку',
+    menuTabsNotShown: 'Не показанные вкладки',
     menuTabPin: 'Закрепить вкладку (не усыплять)',
     menuTabUnpin: 'Открепить вкладку',
     dlgAddFolderRoot: 'Добавить папку на главную',
@@ -2821,7 +2850,7 @@ const tMain = createI18n({
     pdfDocxLocalUnsupportedEncDetail:
       'Этот PDF использует шифрование на основе сертификата или другое неподдерживаемое шифрование и не может быть преобразован.',
     pdfPwdTitle: 'Введите пароль',
-    pdfPwdPrompt: 'Этот PDF зашифрован. Введите пароль, чтобы открыть его:',
+    pdfPwdPrompt: 'Этот PDF зашифрован. Введите пароль, чтобы открыть его.',
     pdfPwdRetryPrompt: 'Неверный пароль. Попробуйте ещё раз.',
     pdfPwdOk: 'ОК',
     pdfPwdVerifying: 'Проверка пароля…',
@@ -2852,6 +2881,7 @@ const tMain = createI18n({
     menuTabCloseRight: 'إغلاق علامات التبويب على اليمين',
     menuTabCloseAll: 'إغلاق جميع علامات التبويب',
     menuTabReopen: 'إعادة فتح علامة التبويب المغلقة',
+    menuTabsNotShown: 'علامات التبويب غير المعروضة',
     menuTabPin: 'تثبيت علامة التبويب (إبقاؤها محمّلة)',
     menuTabUnpin: 'إلغاء تثبيت علامة التبويب',
     dlgAddFolderRoot: 'إضافة مجلد إلى الصفحة الرئيسية',
@@ -2964,7 +2994,7 @@ const tMain = createI18n({
     pdfDocxLocalUnsupportedEncDetail:
       'يستخدم ملف PDF هذا تشفيرًا قائمًا على الشهادات أو تشفيرًا غير مدعوم ولا يمكن تحويله.',
     pdfPwdTitle: 'إدخال كلمة المرور',
-    pdfPwdPrompt: 'هذا الملف PDF مشفّر. أدخل كلمة المرور لفتحه:',
+    pdfPwdPrompt: 'هذا الملف PDF مشفّر. أدخل كلمة المرور لفتحه.',
     pdfPwdRetryPrompt: 'كلمة المرور غير صحيحة. حاول مرة أخرى.',
     pdfPwdOk: 'موافق',
     pdfPwdVerifying: 'جارٍ التحقق من كلمة المرور…',
@@ -2993,6 +3023,7 @@ const tMain = createI18n({
     menuTabCloseRight: 'Fechar abas à direita',
     menuTabCloseAll: 'Fechar todas as abas',
     menuTabReopen: 'Reabrir aba fechada',
+    menuTabsNotShown: 'Abas não exibidas',
     menuTabPin: 'Fixar guia (manter carregado)',
     menuTabUnpin: 'Desafixar guia',
     dlgAddFolderRoot: 'Adicionar pasta à página inicial',
@@ -3107,7 +3138,7 @@ const tMain = createI18n({
     pdfDocxLocalUnsupportedEncDetail:
       'Este PDF usa criptografia baseada em certificado ou outra criptografia sem suporte e não pode ser convertido.',
     pdfPwdTitle: 'Digitar senha',
-    pdfPwdPrompt: 'Este PDF está criptografado. Digite a senha para abri-lo:',
+    pdfPwdPrompt: 'Este PDF está criptografado. Digite a senha para abri-lo.',
     pdfPwdRetryPrompt: 'Senha incorreta. Tente novamente.',
     pdfPwdOk: 'OK',
     pdfPwdVerifying: 'Verificando a senha…',
@@ -3138,6 +3169,7 @@ const tMain = createI18n({
     menuTabCloseRight: 'Chiudi schede a destra',
     menuTabCloseAll: 'Chiudi tutte le schede',
     menuTabReopen: 'Riapri scheda chiusa',
+    menuTabsNotShown: 'Schede non visibili',
     menuTabPin: 'Fissa scheda (mantieni caricata)',
     menuTabUnpin: 'Sblocca scheda',
     dlgAddFolderRoot: 'Aggiungi cartella alla Home',
@@ -3252,7 +3284,7 @@ const tMain = createI18n({
     pdfDocxLocalUnsupportedEncDetail:
       'Questo PDF usa una crittografia basata su certificati o comunque non supportata e non può essere convertito.',
     pdfPwdTitle: 'Inserisci password',
-    pdfPwdPrompt: 'Questo PDF è crittografato. Inserisci la password per aprirlo:',
+    pdfPwdPrompt: 'Questo PDF è crittografato. Inserisci la password per aprirlo.',
     pdfPwdRetryPrompt: 'Password errata. Riprova.',
     pdfPwdOk: 'OK',
     pdfPwdVerifying: 'Verifica della password…',
@@ -3283,6 +3315,7 @@ const tMain = createI18n({
     menuTabCloseRight: 'Zamknij karty po prawej',
     menuTabCloseAll: 'Zamknij wszystkie karty',
     menuTabReopen: 'Otwórz ponownie zamkniętą kartę',
+    menuTabsNotShown: 'Niewidoczne karty',
     menuTabPin: 'Przypnij kartę (nie usypiaj)',
     menuTabUnpin: 'Odepnij kartę',
     dlgAddFolderRoot: 'Dodaj folder do strony głównej',
@@ -3397,7 +3430,7 @@ const tMain = createI18n({
     pdfDocxLocalUnsupportedEncDetail:
       'Ten PDF używa szyfrowania opartego na certyfikatach lub innego nieobsługiwanego szyfrowania i nie można go przekonwertować.',
     pdfPwdTitle: 'Wprowadź hasło',
-    pdfPwdPrompt: 'Ten PDF jest zaszyfrowany. Wprowadź hasło, aby go otworzyć:',
+    pdfPwdPrompt: 'Ten PDF jest zaszyfrowany. Wprowadź hasło, aby go otworzyć.',
     pdfPwdRetryPrompt: 'Nieprawidłowe hasło. Spróbuj ponownie.',
     pdfPwdOk: 'OK',
     pdfPwdVerifying: 'Weryfikowanie hasła…',
@@ -3428,6 +3461,7 @@ const tMain = createI18n({
     menuTabCloseRight: 'Zavřít karty vpravo',
     menuTabCloseAll: 'Zavřít všechny karty',
     menuTabReopen: 'Znovu otevřít zavřenou kartu',
+    menuTabsNotShown: 'Nezobrazené karty',
     menuTabPin: 'Připnout kartu (neuspávat)',
     menuTabUnpin: 'Odepnout kartu',
     dlgAddFolderRoot: 'Přidat složku na domovskou stránku',
@@ -3541,7 +3575,7 @@ const tMain = createI18n({
     pdfDocxLocalUnsupportedEncDetail:
       'Toto PDF používá šifrování založené na certifikátu nebo jiné nepodporované šifrování a nelze ho převést.',
     pdfPwdTitle: 'Zadejte heslo',
-    pdfPwdPrompt: 'Toto PDF je šifrované. Pro otevření zadejte heslo:',
+    pdfPwdPrompt: 'Toto PDF je šifrované. Pro otevření zadejte heslo.',
     pdfPwdRetryPrompt: 'Nesprávné heslo. Zkuste to znovu.',
     pdfPwdOk: 'OK',
     pdfPwdVerifying: 'Ověřování hesla…',
@@ -3571,6 +3605,7 @@ const tMain = createI18n({
     menuTabCloseRight: 'Tabbladen rechts sluiten',
     menuTabCloseAll: 'Alle tabbladen sluiten',
     menuTabReopen: 'Gesloten tabblad opnieuw openen',
+    menuTabsNotShown: 'Niet-zichtbare tabbladen',
     menuTabPin: 'Tabblad vastmaken (geladen houden)',
     menuTabUnpin: 'Tabblad losmaken',
     dlgAddFolderRoot: 'Map toevoegen aan startpagina',
@@ -3685,7 +3720,7 @@ const tMain = createI18n({
     pdfDocxLocalUnsupportedEncDetail:
       'Deze PDF gebruikt certificaatgebaseerde of anderszins niet-ondersteunde versleuteling en kan niet worden geconverteerd.',
     pdfPwdTitle: 'Wachtwoord invoeren',
-    pdfPwdPrompt: 'Deze PDF is versleuteld. Voer het wachtwoord in om te openen:',
+    pdfPwdPrompt: 'Deze PDF is versleuteld. Voer het wachtwoord in om te openen.',
     pdfPwdRetryPrompt: 'Onjuist wachtwoord. Probeer het opnieuw.',
     pdfPwdOk: 'OK',
     pdfPwdVerifying: 'Wachtwoord controleren…',
@@ -3716,6 +3751,7 @@ const tMain = createI18n({
     menuTabCloseRight: 'Tutup tab di sebelah kanan',
     menuTabCloseAll: 'Tutup semua tab',
     menuTabReopen: 'Buka semula tab yang ditutup',
+    menuTabsNotShown: 'Tab yang tidak dipaparkan',
     menuTabPin: 'Semat tab (kekal dimuat)',
     menuTabUnpin: 'Nyahsemat tab',
     dlgAddFolderRoot: 'Tambah Folder ke Laman Utama',
@@ -3830,7 +3866,7 @@ const tMain = createI18n({
     pdfDocxLocalUnsupportedEncDetail:
       'PDF ini menggunakan penyulitan berasaskan sijil atau penyulitan yang tidak disokong dan tidak boleh ditukar.',
     pdfPwdTitle: 'Masukkan Kata Laluan',
-    pdfPwdPrompt: 'PDF ini disulitkan. Masukkan kata laluan untuk membukanya:',
+    pdfPwdPrompt: 'PDF ini disulitkan. Masukkan kata laluan untuk membukanya.',
     pdfPwdRetryPrompt: 'Kata laluan salah. Sila cuba lagi.',
     pdfPwdOk: 'OK',
     pdfPwdVerifying: 'Mengesahkan kata laluan…',
@@ -3860,6 +3896,7 @@ const tMain = createI18n({
     menuTabCloseRight: 'סגירת הכרטיסיות מימין',
     menuTabCloseAll: 'סגירת כל הכרטיסיות',
     menuTabReopen: 'פתיחה מחדש של הכרטיסייה שנסגרה',
+    menuTabsNotShown: 'כרטיסיות שאינן מוצגות',
     menuTabPin: 'הצמד כרטיסייה (השאר טעונה)',
     menuTabUnpin: 'בטל הצמדת כרטיסייה',
     dlgAddFolderRoot: 'הוספת תיקייה לדף הבית',
@@ -3971,7 +4008,7 @@ const tMain = createI18n({
     pdfDocxLocalUnsupportedEncDetail:
       'קובץ PDF זה משתמש בהצפנה מבוססת אישורים או בהצפנה שאינה נתמכת ולא ניתן להמירו.',
     pdfPwdTitle: 'הזנת סיסמה',
-    pdfPwdPrompt: 'קובץ PDF זה מוצפן. הזינו את הסיסמה כדי לפתוח אותו:',
+    pdfPwdPrompt: 'קובץ PDF זה מוצפן. הזינו את הסיסמה כדי לפתוח אותו.',
     pdfPwdRetryPrompt: 'סיסמה שגויה. נסו שוב.',
     pdfPwdOk: 'אישור',
     pdfPwdVerifying: 'מאמת את הסיסמה…',
@@ -4001,6 +4038,7 @@ const tMain = createI18n({
     menuTabCloseRight: 'दाईं ओर के टैब बंद करें',
     menuTabCloseAll: 'सभी टैब बंद करें',
     menuTabReopen: 'बंद किया गया टैब फिर से खोलें',
+    menuTabsNotShown: 'जो टैब नहीं दिख रहे',
     menuTabPin: 'टैब पिन करें (लोड रखें)',
     menuTabUnpin: 'टैब अनपिन करें',
     dlgAddFolderRoot: 'होम में फ़ोल्डर जोड़ें',
@@ -4115,7 +4153,7 @@ const tMain = createI18n({
     pdfDocxLocalUnsupportedEncDetail:
       'यह PDF प्रमाणपत्र-आधारित या असमर्थित एन्क्रिप्शन का उपयोग करता है और इसे परिवर्तित नहीं किया जा सकता।',
     pdfPwdTitle: 'पासवर्ड दर्ज करें',
-    pdfPwdPrompt: 'यह PDF एन्क्रिप्टेड है। खोलने के लिए पासवर्ड दर्ज करें:',
+    pdfPwdPrompt: 'यह PDF एन्क्रिप्टेड है। खोलने के लिए पासवर्ड दर्ज करें।',
     pdfPwdRetryPrompt: 'पासवर्ड गलत है। कृपया फिर से प्रयास करें।',
     pdfPwdOk: 'ठीक है',
     pdfPwdVerifying: 'पासवर्ड सत्यापित किया जा रहा है…',
@@ -4146,6 +4184,7 @@ const tMain = createI18n({
     menuTabCloseRight: '關閉右側分頁',
     menuTabCloseAll: '關閉所有分頁',
     menuTabReopen: '重新開啟已關閉的分頁',
+    menuTabsNotShown: '未顯示的分頁',
     menuTabPin: '釘選標籤頁（不休眠）',
     menuTabUnpin: '取消釘選標籤頁',
     dlgAddFolderRoot: '將資料夾加入首頁',
@@ -4251,7 +4290,7 @@ const tMain = createI18n({
     pdfDocxLocalEncryptedDetail: '此 PDF 已加密，未提供正確的密碼，無法轉換。',
     pdfDocxLocalUnsupportedEncDetail: '該檔案使用憑證加密或不支援的加密方式，無法轉換。',
     pdfPwdTitle: '輸入密碼',
-    pdfPwdPrompt: '此 PDF 已加密，請輸入開啟密碼：',
+    pdfPwdPrompt: '此 PDF 已加密，請輸入開啟密碼。',
     pdfPwdRetryPrompt: '密碼不正確，請重試。',
     pdfPwdOk: '確定',
     pdfPwdVerifying: '正在驗證密碼…',
@@ -4272,6 +4311,8 @@ const tm = (key: Parameters<typeof tMain>[1], params?: Parameters<typeof tMain>[
 
 let shellWindow: BrowserWindow | null = null
 let tabManager: TabManager | null = null
+/** the shell window's tab hover card (a click-through window of its own) */
+let tabHoverCard: TabHoverCard | null = null
 let boardInsertHost: InsertHost<BoardPicture> | undefined
 
 /**
@@ -4829,6 +4870,11 @@ function createShellWindow(): void {
     () => currentUiScale,
   )
   tabManager = manager
+  const hoverCard = createTabHoverCard(win, () => tabStripHeight(currentUiScale))
+  tabHoverCard = hoverCard
+  win.once('closed', () => {
+    if (tabHoverCard === hoverCard) tabHoverCard = null
+  })
   manager.setClosedListener((closed) => recentlyClosed.push(closed))
   const stopSleepSweeper = manager.startSleepSweeper(tabSleepEnabled)
   win.once('closed', stopSleepSweeper)
@@ -6856,25 +6902,57 @@ function registerTabsIpc(): void {
       ...(typeof x === 'number' && typeof y === 'number'
         ? { x: Math.round(x), y: Math.round(y) }
         : {}),
+      // the button that opened it took focus into the tab strip
+      callback: () => tabManager?.focusActiveView(),
     })
   })
-  ipcMain.handle(TABS_CHANNELS.showMenu, (_event, x: unknown, y: unknown) => {
+  ipcMain.handle(TABS_CHANNELS.showMenu, (_event, x: unknown, y: unknown, ids: unknown) => {
     if (!tabManager || !shellWindow) return
-    const menu = Menu.buildFromTemplate(
-      tabManager.list().map((tab) => ({
-        label: tab.title,
-        type: 'checkbox' as const,
-        checked: tab.active,
-        icon: menuIcons()[TAB_MENU_ICON[tab.kind]],
-        click: () => tabManager?.activateTab(tab.id),
-      })),
-    )
+    // the tabs the strip has collapsed come first, then the ones still on it
+    const groups = tabListGroups(tabManager.list(), parseCollapsedIds(ids))
+    const item = (entry: TabListEntry): MenuItemConstructorOptions => ({
+      label: entry.label,
+      type: 'checkbox',
+      checked: entry.checked,
+      icon: menuIcons()[TAB_MENU_ICON[entry.kind]],
+      click: () => tabManager?.activateTab(entry.id),
+    })
+    const menu = Menu.buildFromTemplate([
+      // a heading says what the first group is; enabled:false so pre-Sonoma
+      // macOS / Windows (no 'header' support) degrade to an inert label
+      ...(groups.collapsed.length > 0
+        ? [{ label: tm('menuTabsNotShown'), type: 'header' as const, enabled: false }]
+        : []),
+      ...groups.collapsed.map(item),
+      ...(groups.collapsed.length > 0 ? [{ type: 'separator' as const }] : []),
+      ...groups.shown.map(item),
+    ])
     menu.popup({
       window: shellWindow,
       ...(typeof x === 'number' && typeof y === 'number'
         ? { x: Math.round(x), y: Math.round(y) }
         : {}),
     })
+  })
+  // a tab's hover card; null (or anything that is not a request) takes it down
+  ipcMain.on(TABS_CHANNELS.hoverCard, (event, payload: unknown) => {
+    if (!shellWindow || shellWindow.isDestroyed() || event.sender !== shellWindow.webContents)
+      return
+    const request = parseHoverCardRequest(payload)
+    const tab = request && tabManager?.list().find((entry) => entry.id === request.id)
+    if (!request || !tab) {
+      tabHoverCard?.hide()
+      return
+    }
+    tabHoverCard?.show(
+      {
+        title: tab.title,
+        // only where another open tab has the same name
+        folder: tabFolderLabels(tabManager?.list() ?? []).get(tab.id),
+        lang: htmlLang(currentLang()),
+      },
+      request,
+    )
   })
   ipcMain.handle(TABS_CHANNELS.detach, (_event, id: unknown) => {
     if (typeof id !== 'string' || !tabManager?.canDetachTab(id)) return
@@ -8348,7 +8426,7 @@ app.whenReady().then(async () => {
         discard: htmlDiscardPendingAssets,
       },
       whiteboard: {
-        read: async (contents) => boardReadout(await whiteboardBoard(contents)),
+        read: async (contents) => boardReadout(await whiteboardPage(contents)),
         save: saveWhiteboardTo,
         discard: discardWhiteboardRecovery,
       },

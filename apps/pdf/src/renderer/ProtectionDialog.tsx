@@ -1,6 +1,9 @@
 import { useState } from 'react'
+import { fieldLabel } from '@genoffice/ui'
 import type { TFunc } from './i18n/locale'
 import type { PdfPermissions } from '../shared/ipc'
+import { FieldError } from './field-error'
+import { useModalDialog } from './modal-dialog'
 
 /**
  * Review → Protection: set, change or lift the password the document is saved
@@ -27,17 +30,17 @@ export function ProtectionDialog({
   onRemove: () => void
   onClose: () => void
 }): React.JSX.Element {
+  const dialogRef = useModalDialog(onClose)
   const [password, setPassword] = useState('')
   const [confirm, setConfirm] = useState('')
   const [owner, setOwner] = useState('')
   const [perms, setPerms] = useState<PdfPermissions>(permissions)
-  const [error, setError] = useState<string | null>(null)
+  const [confirming, setConfirming] = useState(false)
+  // the matching beginning of the password is not wrong while the rest is being typed
+  const differs =
+    confirm !== '' && password !== confirm && !(confirming && password.startsWith(confirm))
 
   const apply = (): void => {
-    if (password.length === 0 || password !== confirm) {
-      setError(t('protectMismatch'))
-      return
-    }
     onApply({
       userPassword: password,
       ownerPassword: owner.length > 0 ? owner : password,
@@ -50,94 +53,83 @@ export function ProtectionDialog({
   }
 
   const checkbox = (key: keyof PdfPermissions, label: string): React.JSX.Element => (
-    <label className="pdf-perm-row">
+    <label className="dlg-check">
       <input type="checkbox" checked={perms[key]} onChange={() => toggle(key)} />
-      <span>{label}</span>
+      {label}
     </label>
   )
 
   return (
-    <div className="pdf-modal-mask" onClick={onClose}>
+    <div className="modal-backdrop">
       <div
-        className="pdf-modal"
+        ref={dialogRef}
+        className="modal dlg pdf-protect-dialog pdf-one"
         role="dialog"
         aria-modal="true"
         aria-label={t('protectTitle')}
-        onClick={(e) => e.stopPropagation()}
       >
-        <div className="pdf-modal-title">{t('protectTitle')}</div>
-        <div className="pdf-modal-hint">
-          {hasPassword ? t('protectChangeHint') : t('protectSetHint')}
-        </div>
-
-        <div className="pdf-field">
-          <label className="pdf-perm-row">
-            <span>{t('protectPasswordLabel')}</span>
-            <input
-              type="password"
-              className="pdf-modal-input"
-              value={password}
-              onChange={(e) => {
-                setPassword(e.target.value)
-                setError(null)
-              }}
-              autoFocus
-            />
-          </label>
-          <label className="pdf-perm-row">
-            <span>{t('protectConfirmLabel')}</span>
-            <input
-              type="password"
-              className="pdf-modal-input"
-              value={confirm}
-              onChange={(e) => {
-                setConfirm(e.target.value)
-                setError(null)
-              }}
-            />
-          </label>
-          <label className="pdf-perm-row">
-            <span>{t('protectOwnerLabel')}</span>
-            <input
-              type="password"
-              className="pdf-modal-input"
-              value={owner}
-              onChange={(e) => setOwner(e.target.value)}
-            />
-          </label>
-        </div>
-
-        <div className="pdf-field">
-          <div className="pdf-modal-hint">{t('protectPermsLabel')}</div>
-          {checkbox('printing', t('permPrint'))}
-          {checkbox('modifying', t('permModify'))}
-          {checkbox('annotating', t('permAnnotate'))}
-          {checkbox('copying', t('permCopy'))}
-        </div>
-
-        {error && (
-          <div className="pdf-field">
-            <div className="pdf-cert-error" role="alert">
-              {error}
+        <h2>{t('protectTitle')}</h2>
+        <div className="dlg-body">
+          <p className="pdf-dlg-note">
+            {hasPassword ? t('protectChangeHint') : t('protectSetHint')}
+          </p>
+          <div className="dlg-panel">
+            <div className="dlg-group">
+              <div className="dlg-grid">
+                <label className="dlg-field">
+                  <span className="dlg-label">{fieldLabel(t('protectPasswordLabel'))}</span>
+                  <input
+                    type="password"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    autoFocus
+                  />
+                </label>
+                <label className="dlg-field">
+                  <span className="dlg-label">{fieldLabel(t('protectConfirmLabel'))}</span>
+                  <input
+                    type="password"
+                    aria-invalid={differs}
+                    aria-describedby={differs ? 'pdf-protect-confirm-error' : undefined}
+                    value={confirm}
+                    onFocus={() => setConfirming(true)}
+                    onBlur={() => setConfirming(false)}
+                    onChange={(e) => setConfirm(e.target.value)}
+                  />
+                </label>
+                <FieldError
+                  id="pdf-protect-confirm-error"
+                  error={differs ? t('protectMismatch') : null}
+                  reserve={[t('protectMismatch')]}
+                />
+              </div>
+            </div>
+            <div className="dlg-group">
+              <h3>{fieldLabel(t('protectPermsLabel'))}</h3>
+              <div className="dlg-check-list">
+                {checkbox('printing', t('permPrint'))}
+                {checkbox('modifying', t('permModify'))}
+                {checkbox('annotating', t('permAnnotate'))}
+                {checkbox('copying', t('permCopy'))}
+              </div>
+              <div className="dlg-grid">
+                <label className="dlg-field">
+                  <span className="dlg-label">{fieldLabel(t('protectOwnerLabel'))}</span>
+                  <input type="password" value={owner} onChange={(e) => setOwner(e.target.value)} />
+                </label>
+              </div>
             </div>
           </div>
-        )}
-
-        <div className="pdf-modal-actions">
-          {hasPassword && (
-            <button
-              className="pdf-modal-btn"
-              onClick={() => {
-                onRemove()
-              }}
-            >
-              {t('protectRemove')}
-            </button>
-          )}
-          <button className="pdf-modal-btn" onClick={onClose}>
-            {t('cancel')}
-          </button>
-          <button className="pdf-modal-btn primary" onClick={apply}>
+        </div>
+        <div className="modal-actions">
+          {hasPassword && <button onClick={() => onRemove()}>{t('protectRemove')}</button>}
+          <span className="dlg-actions-gap" />
+          <button onClick={onClose}>{t('cancel')}</button>
+          <button
+            className="btn-primary"
+            disabled={!password || password !== confirm}
+            onClick={apply}
+          >
             {t('protectApply')}
           </button>
         </div>

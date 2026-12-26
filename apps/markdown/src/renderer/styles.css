@@ -2465,7 +2465,7 @@ div.tiptap-mathematics-render {
   gap: 5px;
   padding: 5px 10px;
   border: 1px solid var(--border);
-  border-radius: 999px;
+  border-radius: var(--radius-8);
   background: var(--surface);
   color: var(--color-ai-action);
   font-size: 14px;
@@ -2476,145 +2476,6 @@ div.tiptap-mathematics-render {
 
 .ai-ask-trigger:hover {
   background: var(--hover);
-}
-
-/* anchored ask popover (shared look with docs/slides, markdown tokens) */
-.ai-ask-pop {
-  position: fixed;
-  z-index: 60;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 12px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-12);
-  background: var(--surface);
-  box-shadow: var(--md-pop-shadow);
-}
-
-.ai-ask-pop-close {
-  position: absolute;
-  top: 10px;
-  right: 10px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 20px;
-  height: 20px;
-  padding: 0;
-  border: none;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--text-dim);
-  cursor: pointer;
-}
-
-.ai-ask-pop-close:hover {
-  background: var(--hover);
-  color: var(--text);
-}
-
-.ai-ask-pop-close:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 1px;
-}
-
-.ai-ask-pop-title {
-  padding-right: 24px;
-  font-size: 12.5px;
-  font-weight: 600;
-  color: var(--text);
-}
-
-.ai-ask-pop-sub {
-  margin-top: -4px;
-  font-size: 11.5px;
-  color: var(--text-dim);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.ai-ask-pop-input {
-  width: 100%;
-  box-sizing: border-box;
-  padding: 7px 10px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-8);
-  background: var(--color-bg-page);
-  color: var(--text);
-  font-family: inherit;
-  font-size: 13px;
-  outline: none;
-}
-
-.ai-ask-pop-input:focus {
-  border-color: var(--accent);
-}
-
-.ai-ask-pop-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.ai-ask-chip {
-  padding: 3px 9px;
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  background: transparent;
-  color: var(--color-text-secondary);
-  font-size: 11.5px;
-  cursor: pointer;
-}
-
-.ai-ask-chip:hover {
-  background: var(--hover);
-  color: var(--text);
-}
-
-.ai-ask-pop-foot {
-  display: flex;
-  justify-content: flex-end;
-  gap: 8px;
-}
-
-.ai-ask-cancel,
-.ai-ask-confirm {
-  padding: 5px 12px;
-  border-radius: var(--radius-6);
-  font-size: 12px;
-  cursor: pointer;
-}
-
-.ai-ask-cancel {
-  border: 1px solid var(--border);
-  background: transparent;
-  color: var(--color-text-secondary);
-}
-
-.ai-ask-cancel:hover {
-  background: var(--hover);
-}
-
-.ai-ask-cancel:disabled {
-  opacity: 0.45;
-  cursor: default;
-}
-
-.ai-ask-confirm {
-  border: 1px solid transparent;
-  background: var(--color-ai-action);
-  color: var(--color-ai-action-text);
-}
-
-.ai-ask-confirm:hover:not(:disabled) {
-  background: var(--color-ai-action-hover);
-}
-
-.ai-ask-confirm:disabled {
-  opacity: 0.45;
-  cursor: default;
 }
 
 /* ---- queue card above the composer ---- */
@@ -2883,118 +2744,6 @@ div.tiptap-mathematics-render {
   min-width: 0;
 }
 
-/* Image host configuration dialog (genoffice#388). Colors come from the shared
- * tokens (theming rules in CLAUDE.md); the two raw values live on
- * custom-property definitions, the only place raw colors are allowed. */
-.image-host-backdrop {
-  --image-host-dim: rgb(0 0 0 / 35%);
-  position: fixed;
-  inset: 0;
-  z-index: 90;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: var(--image-host-dim);
-}
-
-.image-host-dialog {
-  box-sizing: border-box;
-  width: 440px;
-  max-width: calc(100vw - 48px);
-  max-height: calc(100vh - 64px);
-  overflow-y: auto;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 16px;
-  background: var(--surface);
-  border: 1px solid var(--border-strong);
-  border-radius: 8px;
-  box-shadow: 0 12px 40px var(--md-shadow-color);
-}
-
-.image-host-title {
-  margin: 0;
-  font-size: 15px;
-  color: var(--text);
-}
-
-.image-host-sub {
-  margin: 0;
-  font-size: 12px;
-  color: var(--text-secondary);
-}
-
-.image-host-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 12px;
-  color: var(--text);
-}
-
-.image-host-label {
-  flex: 0 0 128px;
-  color: var(--text-secondary);
-}
-
-.image-host-input {
-  flex: 1;
-  box-sizing: border-box;
-  height: 26px;
-  min-width: 0;
-  padding: 0 6px;
-  border: 1px solid var(--border-strong);
-  border-radius: 3px;
-  background: var(--surface);
-  color: var(--text);
-  font: inherit;
-}
-
-.image-host-input:focus-visible {
-  border-color: var(--accent);
-  outline: none;
-}
-
-.image-host-error {
-  font-size: 12px;
-  color: var(--danger);
-}
-
-.image-host-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 8px;
-  margin-top: 4px;
-}
-
-.image-host-btn {
-  height: 26px;
-  padding: 0 12px;
-  border: 1px solid var(--border-strong);
-  border-radius: 3px;
-  background: none;
-  color: var(--text);
-  font: inherit;
-  cursor: pointer;
-}
-
-.image-host-btn:hover {
-  background: var(--hover);
-}
-
-.image-host-btn-primary {
-  --image-host-on-accent: #fff;
-  background: var(--accent);
-  border-color: var(--accent);
-  color: var(--image-host-on-accent);
-}
-
-.image-host-btn:disabled {
-  opacity: 0.6;
-  cursor: default;
-}
-
 /* ---- withheld spans: text kept in the document, hidden from the model ----
    An underline rather than a fill, because every other decoration in this
    editor is either a fill (search hits) or a style (bold, highlight) and the
@@ -3004,7 +2753,6 @@ div.tiptap-mathematics-render {
   --redact-ink: #6b4fc0;
   --redact-rule: rgba(107, 79, 192, 0.55);
   --redact-tint: rgba(107, 79, 192, 0.09);
-  --redact-scrim: rgb(0 0 0 / 28%);
 }
 
 .redact-span {
@@ -3046,88 +2794,6 @@ div.tiptap-mathematics-render {
 
 .redact-menu-item:hover {
   background: var(--hover);
-}
-
-.redact-dialog {
-  position: fixed;
-  inset: 0;
-  z-index: 1000;
-  display: grid;
-  place-items: center;
-  background: var(--redact-scrim);
-}
-
-.redact-dialog-card {
-  width: min(420px, 92vw);
-  padding: 20px;
-  border-radius: 10px;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  box-shadow: var(--shadow-modal-strong);
-}
-
-.redact-dialog-title {
-  font-size: 15px;
-  font-weight: 600;
-  margin: 0 0 6px;
-}
-
-.redact-dialog-desc {
-  font-size: 12px;
-  color: var(--text-muted);
-  margin: 0 0 14px;
-  line-height: 1.5;
-}
-
-.redact-dialog-preview {
-  font-family: 'SF Mono', Menlo, Consolas, monospace;
-  font-size: 12px;
-  color: var(--redact-ink);
-  background: var(--redact-tint);
-  border-bottom: 2px solid var(--redact-rule);
-  border-radius: 2px;
-  padding: 4px 6px;
-  margin-bottom: 14px;
-  word-break: break-all;
-}
-
-.redact-dialog-input {
-  width: 100%;
-  box-sizing: border-box;
-  padding: 7px 9px;
-  font-size: 14px;
-  border-radius: 6px;
-  border: 1px solid var(--border);
-  background: var(--canvas);
-  color: var(--text);
-}
-
-.redact-dialog-row {
-  display: flex;
-  justify-content: flex-end;
-  gap: 8px;
-  margin-top: 14px;
-}
-
-.redact-dialog-btn {
-  padding: 6px 14px;
-  font-size: 13px;
-  border-radius: 6px;
-  border: 1px solid var(--border);
-  background: transparent;
-  color: var(--text);
-  cursor: pointer;
-}
-
-.redact-dialog-btn.primary {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: var(--surface);
-}
-
-.redact-dialog-btn:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
 }
 
 /* ---- document paper theme picker (ribbon) ---- */
@@ -3610,7 +3276,7 @@ div.tiptap-mathematics-render {
   margin-left: 4px;
 }
 
-/* ---- Genspark AI: one split, glyph and ⌄ side by side as one pill ----
+/* ---- Genspark AI: one split, glyph and ⌄ side by side ----
  * Its caption is wider than its glyph, so the caption centres under both;
  * the glyph button stays one target (display: contents keeps its glyph and
  * caption inside it for clicks and :hover). */
@@ -3643,7 +3309,7 @@ div.tiptap-mathematics-render {
   grid-area: glyph;
   margin: 0;
   padding: 3px 4px;
-  border-radius: 5px 0 0 5px;
+  border-radius: 5px;
 }
 
 .ribbon-body .rb-ai-split > .rb-big > span:not(.rb-big-icon) {
@@ -3660,7 +3326,7 @@ div.tiptap-mathematics-render {
   width: 14px;
   padding: 0;
   border: 0;
-  border-radius: 0 5px 5px 0;
+  border-radius: 5px;
   background: none;
   cursor: pointer;
 }
@@ -3674,16 +3340,15 @@ div.tiptap-mathematics-render {
   color: var(--text);
 }
 
-/* one pill: hovering either half washes both, the half under the pointer
-   (or whose menu is open) takes the pressed tint */
-.ribbon-body .rb-ai-split:hover > .rb-big:not(:disabled) .rb-big-icon,
-.ribbon-body .rb-ai-split:hover > .rb-big-split-caret:not(:disabled) {
+/* as in Docs: only the half under the pointer lights up, on its own round
+   plate; the ⌄ stays pressed while its menu is open */
+.ribbon-body .rb-ai-split > .rb-big:hover:not(:disabled) .rb-big-icon,
+.ribbon-body .rb-ai-split > .rb-big-split-caret:hover:not(:disabled) {
   background: var(--toolbar-hover);
 }
 
-.ribbon-body .rb-ai-split > .rb-big:hover:not(:disabled) .rb-big-icon,
-.ribbon-body .rb-ai-split > .rb-big-split-caret:hover:not(:disabled),
-.ribbon-body .rb-ai-split > .rb-big-split-caret.active {
+.ribbon-body .rb-ai-split > .rb-big-split-caret.active,
+.ribbon-body .rb-ai-split > .rb-big-split-caret.active:hover:not(:disabled) {
   background: var(--toolbar-pressed);
 }
 
@@ -3691,15 +3356,6 @@ div.tiptap-mathematics-render {
    open: no pressed plate while it is, only the hover plate */
 .ribbon-body .rb-ai-split > .rb-big.ai-entry.active:not(:hover) .rb-big-icon {
   background: transparent;
-}
-
-/* while its menu is open the whole pill stays lit, the pane open or not: this
-   comes after the rule above and outweighs it (the extra .ai-entry) */
-.ribbon-body
-  .rb-ai-split:has(> .rb-big-split-caret.active)
-  > .rb-big.ai-entry:not(:disabled)
-  .rb-big-icon {
-  background: var(--toolbar-hover);
 }
 
 .ribbon-body .rb-ai-split > .rb-big-split-caret:disabled {
@@ -4160,15 +3816,6 @@ div.tiptap-mathematics-render {
 
 .md-theme-section {
   padding: 8px 16px 3px 28px;
-}
-
-/* ---- dialogs: no dimming behind them (Word for Mac, as on Docs) ----
- * The page stays as it is behind a dialog; the backdrop only catches clicks
- * and the dialog's shadow and hairline lift it. */
-.image-host-backdrop,
-.redact-dialog {
-  background: transparent;
-  backdrop-filter: none;
 }
 
 /* ---- AI pane edges, as on the Docs and Sheets chrome ----

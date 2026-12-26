@@ -6,6 +6,7 @@ import {
   convertTableToText,
   convertTextToTable,
   convertedRows,
+  hasNestedTable,
   suggestedColumns,
   textToTableScope,
   type ConvertSeparator,
@@ -24,6 +25,7 @@ import { collectBookmarks, sortBookmarks } from '../editor/cross-reference'
 import { editableOrToast } from '../editor/table-ops'
 import { useI18n, type StringKey } from '../i18n/locale'
 import { FormDialog } from './MenuDialogs'
+import { NumberSpin } from '@genoffice/ui'
 
 /** Word's Table > Convert dialogs and its Formula dialog */
 
@@ -44,6 +46,7 @@ function separatorOf(id: SeparatorId, other: string): ConvertSeparator {
 function SeparatorChoices({
   caption,
   paragraphLabel,
+  columns,
   value,
   other,
   onPick,
@@ -51,6 +54,8 @@ function SeparatorChoices({
 }: {
   caption: string
   paragraphLabel: StringKey
+  /** Word lists the choices in two columns for text to table, in one for table to text */
+  columns: 1 | 2
   value: SeparatorId
   other: string
   onPick: (id: SeparatorId) => void
@@ -66,28 +71,32 @@ function SeparatorChoices({
   return (
     <fieldset>
       <legend>{caption}</legend>
-      <div className="sort-choices">
+      <div className={`sort-choices ${columns === 2 ? 'pg-two-columns' : 'pg-stack'}`}>
         {SEPARATORS.map((entry) => (
-          <label key={entry.id} className="tco-check">
-            <input
-              type="radio"
-              name="separator"
-              value={entry.id}
-              checked={value === entry.id}
-              onChange={() => onPick(entry.id)}
-            />
-            {t(labels[entry.id])}
-          </label>
+          <div key={entry.id} className="pg-separator">
+            <label className="tco-check dlg-check">
+              <input
+                type="radio"
+                name="separator"
+                value={entry.id}
+                checked={value === entry.id}
+                onChange={() => onPick(entry.id)}
+              />
+              {t(labels[entry.id])}
+            </label>
+            {entry.id === 'other' && (
+              <input
+                name="other"
+                className="sort-other dlg-input"
+                aria-label={t('ribbonSortOther')}
+                maxLength={1}
+                value={other}
+                disabled={value !== 'other'}
+                onChange={(e) => onOther(e.target.value)}
+              />
+            )}
+          </div>
         ))}
-        <input
-          name="other"
-          className="sort-other"
-          aria-label={t('ribbonSortOther')}
-          maxLength={1}
-          value={other}
-          disabled={value !== 'other'}
-          onChange={(e) => onOther(e.target.value)}
-        />
       </div>
     </fieldset>
   )
@@ -134,7 +143,7 @@ export function ConvertTextToTableDialog({
   return (
     <FormDialog
       title={t('ribbonConvertTextToTableTitle')}
-      name="sort-dialog convert-text-dialog"
+      name="dlg pg-dlg sort-dialog convert-text-dialog"
       okDisabled={texts.length === 0}
       onClose={onClose}
       onSubmit={() => {
@@ -144,75 +153,84 @@ export function ConvertTextToTableDialog({
         convertTextToTable(editor, { cols, separator, autoFit }, sectionContentWidthPx)
       }}
     >
-      <fieldset>
-        <legend>{t('ribbonConvertTableSize')}</legend>
-        <div className="table-dialog-grid">
-          <label>
-            {t('ribbonTableColsLabel')}
-            <input
-              type="number"
-              name="cols"
-              min={1}
-              max={MAX_CONVERT_COLS}
-              value={cols}
-              onChange={(e) =>
-                setCols(
-                  Math.min(MAX_CONVERT_COLS, Math.max(1, Math.round(Number(e.target.value) || 1))),
-                )
-              }
-            />
-          </label>
-          <label>
-            {t('ribbonTableRowsLabel')}
-            <input
-              type="number"
-              name="rows"
-              value={convertedRows(texts, separator, cols)}
-              // always-disabled: the row count follows from the text and the columns
-              disabled
-              readOnly
-            />
-          </label>
-        </div>
-      </fieldset>
-      <fieldset>
-        <legend>{t('ribbonConvertAutoFitBehavior')}</legend>
-        <div className="sort-choices">
-          {AUTO_FIT.map((entry) => (
-            <label key={entry.mode} className="tco-check">
-              <input
-                type="radio"
-                name="autoFit"
-                value={entry.mode}
-                checked={autoFit === entry.mode}
-                onChange={() => setAutoFit(entry.mode)}
-              />
-              {t(entry.label)}
+      <div className="dlg-body">
+        <fieldset>
+          <legend>{t('ribbonConvertTableSize')}</legend>
+          <div className="table-dialog-grid dlg-grid pg-fields">
+            <label className="dlg-field">
+              <span className="dlg-label">{t('ribbonTableColsLabel')}</span>
+              <NumberSpin>
+                <input
+                  type="number"
+                  name="cols"
+                  min={1}
+                  max={MAX_CONVERT_COLS}
+                  value={cols}
+                  onChange={(e) =>
+                    setCols(
+                      Math.min(
+                        MAX_CONVERT_COLS,
+                        Math.max(1, Math.round(Number(e.target.value) || 1)),
+                      ),
+                    )
+                  }
+                />
+              </NumberSpin>
             </label>
-          ))}
-        </div>
-      </fieldset>
-      <SeparatorChoices
-        caption={t('ribbonConvertSeparateAt')}
-        paragraphLabel="appStatParagraphs"
-        value={separatorId}
-        other={other}
-        onPick={(id) => reseparate(id, other)}
-        onOther={(text) => reseparate('other', text)}
-      />
+            <label className="dlg-field">
+              <span className="dlg-label">{t('ribbonTableRowsLabel')}</span>
+              <input
+                type="number"
+                name="rows"
+                value={convertedRows(texts, separator, cols)}
+                // always-disabled: the row count follows from the text and the columns
+                disabled
+                readOnly
+              />
+            </label>
+          </div>
+        </fieldset>
+        <fieldset>
+          <legend>{t('ribbonConvertAutoFitBehavior')}</legend>
+          <div className="sort-choices pg-stack">
+            {AUTO_FIT.map((entry) => (
+              <label key={entry.mode} className="tco-check dlg-check">
+                <input
+                  type="radio"
+                  name="autoFit"
+                  value={entry.mode}
+                  checked={autoFit === entry.mode}
+                  onChange={() => setAutoFit(entry.mode)}
+                />
+                {t(entry.label)}
+              </label>
+            ))}
+          </div>
+        </fieldset>
+        <SeparatorChoices
+          caption={t('ribbonConvertSeparateAt')}
+          paragraphLabel="appStatParagraphs"
+          columns={2}
+          value={separatorId}
+          other={other}
+          onPick={(id) => reseparate(id, other)}
+          onOther={(text) => reseparate('other', text)}
+        />
+      </div>
     </FormDialog>
   )
 }
 
 export function ConvertTableToTextDialog({ editor, onClose }: DialogProps) {
   const { t } = useI18n()
-  const [separatorId, setSeparatorId] = useState<SeparatorId>('paragraph')
+  const [separatorId, setSeparatorId] = useState<SeparatorId>('tab')
   const [other, setOther] = useState('-')
   const [nested, setNested] = useState(true)
+  const [holdsNested] = useState(() => hasNestedTable(editor.state))
   return (
     <FormDialog
       title={t('ribbonConvertTableToTextTitle')}
-      name="sort-dialog convert-table-dialog"
+      name="dlg pg-dlg sort-dialog convert-table-dialog"
       onClose={onClose}
       onSubmit={() => {
         onClose()
@@ -221,23 +239,28 @@ export function ConvertTableToTextDialog({ editor, onClose }: DialogProps) {
         convertTableToText(editor, { separator: separatorOf(separatorId, other), nested })
       }}
     >
-      <SeparatorChoices
-        caption={t('ribbonConvertSeparateWith')}
-        paragraphLabel="ribbonConvertParagraphMarks"
-        value={separatorId}
-        other={other}
-        onPick={setSeparatorId}
-        onOther={setOther}
-      />
-      <label className="tco-check">
-        <input
-          type="checkbox"
-          name="nested"
-          checked={nested}
-          onChange={(e) => setNested(e.target.checked)}
+      <div className="dlg-body">
+        <SeparatorChoices
+          caption={t('ribbonConvertSeparateWith')}
+          paragraphLabel="ribbonConvertParagraphMarks"
+          columns={1}
+          value={separatorId}
+          other={other}
+          onPick={setSeparatorId}
+          onOther={setOther}
         />
-        {t('ribbonConvertNestedTables')}
-      </label>
+        <label className="tco-check dlg-check">
+          <input
+            type="checkbox"
+            name="nested"
+            checked={nested}
+            // Word greys it out for a table with none inside
+            disabled={!holdsNested}
+            onChange={(e) => setNested(e.target.checked)}
+          />
+          {t('ribbonConvertNestedTables')}
+        </label>
+      </div>
     </FormDialog>
   )
 }
@@ -267,7 +290,7 @@ export function FormulaDialog({ editor, onClose }: DialogProps) {
   return (
     <FormDialog
       title={t('ribbonFormulaTitle')}
-      name="sort-dialog formula-dialog"
+      name="dlg pg-dlg sort-dialog formula-dialog"
       okDisabled={empty}
       onClose={onClose}
       onSubmit={() => {
@@ -279,77 +302,82 @@ export function FormulaDialog({ editor, onClose }: DialogProps) {
         editor.view.focus()
       }}
     >
-      <label>
-        {t('ribbonFormulaTitle')}
-        <input
-          name="formula"
-          autoFocus
-          spellCheck={false}
-          value={formula}
-          onChange={(e) => {
-            setFormula(e.target.value)
-            setRefusal(null)
-          }}
-        />
-      </label>
-      <label>
-        {t('ribbonFormulaNumberFormat')}
-        <input
-          name="format"
-          list="formula-number-formats"
-          spellCheck={false}
-          value={format}
-          onChange={(e) => setFormat(e.target.value)}
-        />
-        <datalist id="formula-number-formats">
-          {FORMULA_NUMBER_FORMATS.map((picture) => (
-            <option key={picture} value={picture} />
-          ))}
-        </datalist>
-      </label>
-      <label>
-        {t('ribbonFormulaPasteFunction')}
-        <select
-          name="pasteFunction"
-          value=""
-          onChange={(e) => {
-            if (!e.target.value) return
-            setFormula((prev) => `${prev.trim() || '='}${e.target.value}()`)
-            setRefusal(null)
-          }}
-        >
-          <option value="" />
-          {FORMULA_FUNCTIONS.map((name) => (
-            <option key={name} value={name}>
-              {name}
-            </option>
-          ))}
-        </select>
-      </label>
-      <label>
-        {t('ribbonFormulaPasteBookmark')}
-        <select
-          name="pasteBookmark"
-          value=""
-          onChange={(e) => {
-            if (!e.target.value) return
-            setFormula((prev) => `${prev.trim() || '='}${e.target.value}`)
-            setRefusal(null)
-          }}
-        >
-          <option value="" />
-          {bookmarks.map((name) => (
-            <option key={name} value={name}>
-              {name}
-            </option>
-          ))}
-        </select>
-      </label>
-      {refusal && (
-        <div className="modal-error" role="alert">
-          {t(FORMULA_REFUSALS[refusal])}
+      <div className="dlg-body">
+        <div className="dlg-grid pg-above">
+          <label className="dlg-field">
+            <span className="dlg-label">{t('ribbonFormulaTitle')}</span>
+            <input
+              name="formula"
+              autoFocus
+              spellCheck={false}
+              value={formula}
+              onChange={(e) => {
+                setFormula(e.target.value)
+                setRefusal(null)
+              }}
+            />
+          </label>
+          <label className="dlg-field">
+            <span className="dlg-label">{t('ribbonFormulaNumberFormat')}</span>
+            <input
+              name="format"
+              list="formula-number-formats"
+              spellCheck={false}
+              value={format}
+              onChange={(e) => setFormat(e.target.value)}
+            />
+            <datalist id="formula-number-formats">
+              {FORMULA_NUMBER_FORMATS.map((picture) => (
+                <option key={picture} value={picture} />
+              ))}
+            </datalist>
+          </label>
+          <label className="dlg-field">
+            <span className="dlg-label">{t('ribbonFormulaPasteFunction')}</span>
+            <select
+              name="pasteFunction"
+              value=""
+              onChange={(e) => {
+                if (!e.target.value) return
+                setFormula((prev) => `${prev.trim() || '='}${e.target.value}()`)
+                setRefusal(null)
+              }}
+            >
+              <option value="" />
+              {FORMULA_FUNCTIONS.map((name) => (
+                <option key={name} value={name}>
+                  {name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="dlg-field">
+            <span className="dlg-label">{t('ribbonFormulaPasteBookmark')}</span>
+            <select
+              name="pasteBookmark"
+              value=""
+              disabled={bookmarks.length === 0}
+              onChange={(e) => {
+                if (!e.target.value) return
+                setFormula((prev) => `${prev.trim() || '='}${e.target.value}`)
+                setRefusal(null)
+              }}
+            >
+              <option value="" />
+              {bookmarks.map((name) => (
+                <option key={name} value={name}>
+                  {name}
+                </option>
+              ))}
+            </select>
+          </label>
         </div>
-      )}
+        {refusal && (
+          <div className="modal-error" role="alert">
+            {t(FORMULA_REFUSALS[refusal])}
+          </div>
+        )}
+      </div>
     </FormDialog>
   )
 }

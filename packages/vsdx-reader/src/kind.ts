@@ -2,7 +2,7 @@ import type { GeometrySection } from './sheet'
 import type { VisioShapeKind } from './types'
 
 const NAME_KINDS: [RegExp, VisioShapeKind][] = [
-  [/swimlane|functional band/, 'swimlane'],
+  [/swimlane|functional band|^pool ?\/ ?lane$/, 'swimlane'],
   [/container/, 'container'],
   [/decision|diamond/, 'diamond'],
   [/terminator|start\/end|start-end/, 'terminator'],

@@ -47,8 +47,11 @@ import {
   inlinePictureDrawingXml,
   patchRunPictureXml,
   pictureLinkToken,
+  samePictureHyperlink,
+  setPictureHyperlink,
   setRunPictureAlt,
   withPictureLink,
+  type PictureHyperlink,
   type RunPictureGeometry,
   NEW_PICTURE_SVG_SUFFIX,
   NEW_PICTURE_TOKEN_PREFIX,
@@ -107,6 +110,7 @@ import { splitCellBoxGroup } from './protected-render'
 import { inlineMathML } from './equation'
 import { isStraightLineKind } from './shape-svg'
 import { borderDrawnPx, collapsedEdgePx } from './border-metrics'
+import { REDACT_RPR_RE, redactLabelIn } from './redact-rpr'
 import { parseRunBorderAttr } from './run-border'
 import { parseEaLayoutAttr, twoLinesWidthEm } from './asian-layout'
 import { parseOtfAttr } from './run-typography'
@@ -129,6 +133,7 @@ import { holdsDeclaredWidth, resolveTableWidth } from './table-geometry'
 import {
   DEFAULT_CELL_MAR,
   gridFromEditorColumns,
+  savedPreferredWidth,
   budgetAvail,
   sectionWidthBudget,
   type RunDefaults,
@@ -231,20 +236,6 @@ export function pmDocOptions(parsed: {
       ...(eastAsiaLang ? { eastAsiaLang } : {}),
     },
   }
-}
-
-/** the element this editor writes into a run's rPr to carry the label */
-const REDACT_RPR_RE = /<go:redact\b/
-const REDACT_LABEL_RE = /<go:redact\b[^>]*\bw:label="([^"]*)"/
-
-function redactLabelIn(rawRPr: string): string {
-  const found = REDACT_LABEL_RE.exec(rawRPr)
-  const label = found?.[1] ?? 'private'
-  return label
-    .replace(/&quot;/g, '"')
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&amp;/g, '&')
 }
 
 export function blocksToPmDoc(
@@ -637,7 +628,12 @@ function blockToPmNode(
           imageVector: pictureVectorAttr(block.imageDataUrl, block.imageVectorUrl),
           imageDrawingRun:
             block.type === 'image' && !block.imageWrap && block.originalXml
-              ? inlineDrawingRun(block.originalXml, block.imageAlt ?? null, block.imageLink ?? null)
+              ? inlineDrawingRun(
+                  block.originalXml,
+                  block.imageAlt ?? null,
+                  block.imageLink ?? null,
+                  block.imageHlink ?? null,
+                )
               : null,
           imageMetafile: block.imageMetafile ?? false,
           oleProgId: block.oleProgId ?? null,
@@ -686,6 +682,8 @@ function blockToPmNode(
           imageRotDeg: block.imageRotDeg ?? null,
           imageAlt: block.imageAlt ?? null,
           imageLink: block.imageLink ?? null,
+          imageHlink: block.imageHlink ?? null,
+          imageNoHlink: block.imageNoHlink ?? false,
           imageFlipH: block.imageFlipH ?? false,
           imageFlipV: block.imageFlipV ?? false,
           imageBorder: block.imageBorder ?? null,
@@ -940,6 +938,8 @@ export function tableModelToPmNode(
             )
           : null,
       widthPct: model.widthPct ?? null,
+      tblWidth: model.preferredWidth ?? null,
+      tblWidthEdited: false,
       cellMar: model.cellMarTwips ?? null,
       cellSpacingTwips: model.cellSpacingTwips ?? null,
       tblFill: model.fill ?? null,
@@ -1167,6 +1167,8 @@ export function tableStructureSignature(table: PmNode): string {
     widths: table.attrs?.colWidthsPct ?? null,
     widthPx: table.attrs?.widthPx ?? null,
     widthPct: table.attrs?.widthPct ?? null,
+    tblWidth: table.attrs?.tblWidth ?? null,
+    tblWidthEdited: table.attrs?.tblWidthEdited ?? false,
     autoFit: table.attrs?.tblAutoFit ?? null,
     autoFitEdited: table.attrs?.tblAutoFitEdited ?? false,
     cellMar: table.attrs?.cellMar ?? null,
@@ -1634,6 +1636,13 @@ export function pmTableToModel(table: PmNode): TableModel {
       ? (table.attrs.tblFloatSource as 'left' | 'right')
       : null
   const floatSide = visibleFloat ?? suppressedFloat
+  const preferredWidth = tablePropsEdited('tblWidthEdited')
+    ? savedPreferredWidth(
+        table.attrs ?? {},
+        colWidthsTwips?.reduce((sum, width) => sum + width, 0),
+        maximumColumns,
+      )
+    : undefined
   const floatPosition =
     floatSide && (table.attrs?.tblFloatXTwips != null || table.attrs?.tblFloatYTwips != null)
       ? {
@@ -1700,6 +1709,7 @@ export function pmTableToModel(table: PmNode): TableModel {
     ...(tablePropsEdited('tblAutoFitEdited')
       ? { autoFit: table.attrs?.tblAutoFit as NonNullable<TableModel['autoFit']> }
       : {}),
+    ...(preferredWidth ? { preferredWidth } : {}),
     ...(tablePropsEdited('tblIndentEdited') && !isNew
       ? { indentTwips: Number(table.attrs?.indentTwips) || 0 }
       : {}),
@@ -1891,6 +1901,8 @@ export function runsToInline(runs: Run[]): PmNode[] {
           heightPx: run.image.heightPx ?? null,
           xml: run.image.xml,
           link: run.image.linkTarget ?? null,
+          hlink: run.image.hyperlink ?? null,
+          hlinkWas: run.image.hyperlink ?? null,
           wrap: run.image.wrap ?? null,
           offsetXEmu: run.image.offsetXEmu ?? null,
           offsetYEmu: run.image.offsetYEmu ?? null,
@@ -2260,14 +2272,21 @@ const EMU_PER_PX = 9525
 
 // ---- ProseMirror doc -> SaveBlock[] (dirty detection via content signatures) ----
 
+export interface ChartPartEdit {
+  partPath: string
+  patch: ChartPatch
+  rebuild?: ChartDisplay
+}
+
 export interface SavePlan {
   saveBlocks: SaveBlock[]
   /**
    * Chart data edits. These patch the chart's own zip part, not the body
    * paragraph (which stays byte-identical); App applies patchChartPartXml
-   * and hands the result to saveDocx via options.partXml.
+   * and hands the result to saveDocx via options.partXml. With `rebuild` the
+   * part is one of ours and is written anew from that model instead.
    */
-  chartPatches: Array<{ partPath: string; patch: ChartPatch }>
+  chartPatches: ChartPartEdit[]
   /**
    * docxIndex of an original block -> its index in saveBlocks. Ink
    * annotations anchor by docxIndex and the engine wants finalBlocks indexes.
@@ -2536,7 +2555,7 @@ export function pmDocToSavePlan(
   >()
 
   const saveBlocks: SaveBlock[] = []
-  const chartPatches: Array<{ partPath: string; patch: ChartPatch }> = []
+  const chartPatches: ChartPartEdit[] = []
   const saveBlockIndexByDocx = new Map<number, number>()
   let changedCount = 0
   const usedIndexes = new Set<number>()
@@ -2711,8 +2730,16 @@ export function pmDocToSavePlan(
       const idx = validDocxIndex(node.attrs, expectedEpoch)
       const member = memberOriginal(node)
       const fromFile = idx !== null && originalByIndex.has(idx) && !usedIndexes.has(idx)
-      if (member || fromFile) {
-        const fromFileBlock = member ?? originalByIndex.get(idx!)!
+      const copied =
+        !member && !fromFile && idx !== null
+          ? pictureCopySource(
+              node,
+              originalByIndex.get(idx),
+              COPY_DOCPR_ID_BASE + saveBlocks.length,
+            )
+          : null
+      if (member || fromFile || copied) {
+        const fromFileBlock = member ?? copied ?? originalByIndex.get(idx!)!
         // a link field of the block was locked, renamed or broken: its XML as it stands now
         const linkXml = typeof node.attrs?.linkXml === 'string' ? node.attrs.linkXml : null
         const baseXml = linkXml ?? fromFileBlock.originalXml
@@ -3014,7 +3041,7 @@ export function pmDocToSavePlan(
             kind: 'xml',
             xml: applyImageZOrder(stepBase, original.imageZOrder),
           })
-        } else if (member || editedBase || resolvedBase !== null) {
+        } else if (member || copied || editedBase || resolvedBase !== null) {
           changedCount++
           pushBlock({ kind: 'xml', xml: stepBase! })
         } else {
@@ -3155,6 +3182,7 @@ export function pmDocToSavePlan(
         if (node.attrs.imageFlipV) image.flipV = true
         if (node.attrs.imageAlt) image.altText = String(node.attrs.imageAlt)
         if (node.attrs.imageLink) image.linkTarget = String(node.attrs.imageLink)
+        if (node.attrs.imageHlink) image.hyperlink = node.attrs.imageHlink as PictureHyperlink
         pushBlock({ kind: 'image', image })
       } else if (node.attrs?.genChart) {
         // in-place edits live in chartDisplay; the saved part reflects them
@@ -3439,6 +3467,7 @@ function imageFromProtectedAttrs(node: PmNode): NewImage | null {
   if (node.attrs?.imageFlipH) image.flipH = true
   if (node.attrs?.imageFlipV) image.flipV = true
   if (node.attrs?.imageAlt) image.altText = String(node.attrs.imageAlt)
+  if (node.attrs?.imageHlink) image.hyperlink = node.attrs.imageHlink as PictureHyperlink
   return image
 }
 
@@ -3451,13 +3480,16 @@ function stripAnchorMarkers(xml: string): string {
 }
 
 /** chart data changes vs the parsed model; null when untouched or unpatchable */
-function chartPatchOf(
-  node: PmNode,
-  original: Block,
-): { partPath: string; patch: ChartPatch } | null {
+function chartPatchOf(node: PmNode, original: Block): ChartPartEdit | null {
   const current = node.attrs?.chartDisplay as ChartDisplay | null
   const initial = original.chartDisplay
   if (!current || !initial || current.partPath !== initial.partPath) return null
+  if (initial.rebuildable) {
+    const dataOf = (d: ChartDisplay) =>
+      JSON.stringify([d.title, d.categories, d.series.map((s) => [s.name, s.values])])
+    if (dataOf(current) === dataOf(initial)) return null
+    return { partPath: initial.partPath, patch: {}, rebuild: current }
+  }
   if (
     current.series.length !== initial.series.length ||
     current.categories.length !== initial.categories.length
@@ -3519,6 +3551,8 @@ interface ImageBlockPatch {
   flipV?: boolean
   /** alternative text; '' removes; undefined = keep */
   altText?: string
+  /** where the picture leads when followed; null takes the link off; undefined = keep */
+  hyperlink?: PictureHyperlink | null
   crop?: { l: number; t: number; r: number; b: number }
   /** relativeFrom of an offset whose frame changed; undefined = keep */
   relH?: 'page' | 'margin' | 'column'
@@ -3599,6 +3633,28 @@ function memberOriginal(node: PmNode): Block | null {
   }
 }
 
+/** clear of the ids Word and the save hand out */
+const COPY_DOCPR_ID_BASE = 500_000_000
+
+/**
+ * The paragraph a second copy of a file's picture saves from: the first copy has the file's own.
+ * Only for a picture that shows more than its bytes (a crop, a recolour, an outline), which a
+ * picture made from the bytes would lose. Null for the rest.
+ */
+function pictureCopySource(node: PmNode, original: Block | undefined, id: number): Block | null {
+  const xml = original?.originalXml
+  if (!xml || original.type !== 'image' || node.attrs?.blockType !== 'image') return null
+  const a = node.attrs
+  if (!a.imageCrop && !a.imageEffects && !a.imageFillRect && !a.imageBorder) return null
+  if ((xml.match(/<pic:pic[\s>]/g) ?? []).length !== 1 || /<w:sectPr\b/.test(xml)) return null
+  return {
+    ...original,
+    originalXml: stripAnchorMarkers(xml)
+      .replace(/(<wp:docPr\b[^>]*?\sid=")[^"]*(")/, `$1${id}$2`)
+      .replace(/\sw14:(?:paraId|textId)="[^"]*"/g, ''),
+  }
+}
+
 /** size/align/wrap changes on an original image block; null when untouched */
 function imagePatchOf(node: PmNode, original: Block): ImageBlockPatch | null {
   if (original.type !== 'image' || node.attrs?.blockType !== 'image') return null
@@ -3642,6 +3698,8 @@ function imagePatchOf(node: PmNode, original: Block): ImageBlockPatch | null {
   if (flipV !== (original.imageFlipV ?? false)) patch.flipV = flipV
   const altText = String(node.attrs?.imageAlt ?? '')
   if (altText !== (original.imageAlt ?? '')) patch.altText = altText
+  const hyperlink = (node.attrs?.imageHlink as PictureHyperlink | null) ?? null
+  if (!samePictureHyperlink(hyperlink, original.imageHlink)) patch.hyperlink = hyperlink
   // new bytes drop the file's crop with the old ones; a crop on the same bytes is written
   const crop = node.attrs?.imageCrop as ImageBlockPatch['crop'] | null
   const was = original.imageCrop
@@ -5116,6 +5174,10 @@ export function inlineToRuns(inline: PmNode[]): Run[] {
         if (a.altText != null) xml = setRunPictureAlt(xml, String(a.altText))
         // a picture put in with Link to File gets its drawing here: it names the file from now on
         if (!a.xml && a.link) xml = withPictureLink(xml, pictureLinkToken(String(a.link)))
+        // a hyperlink set, changed or taken off in this session; an untouched one keeps the bytes
+        const hlink = (a.hlink as PictureHyperlink | null) ?? null
+        if (!samePictureHyperlink(hlink, a.hlinkWas as PictureHyperlink | null))
+          xml = setPictureHyperlink(xml, hlink)
       }
       if ((dataUrl || rule) && xml) {
         registerHeldPicture(xml, dataUrl)
@@ -5132,6 +5194,9 @@ export function inlineToRuns(inline: PmNode[]): Run[] {
             ...(vector?.url && vector.for === dataUrl ? { vectorUrl: vector.url } : {}),
             xml,
             ...(node.attrs?.link ? { linkTarget: String(node.attrs.link) } : {}),
+            ...(node.attrs?.hlink && !rule
+              ? { hyperlink: node.attrs.hlink as PictureHyperlink }
+              : {}),
             ...(rule ? { rule } : {}),
             ...(node.attrs?.widthPx ? { widthPx: Number(node.attrs.widthPx) } : {}),
             ...(node.attrs?.heightPx ? { heightPx: Number(node.attrs.heightPx) } : {}),

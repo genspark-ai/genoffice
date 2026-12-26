@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { FollowUpChain, MAX_FOLLOW_UP_PASSES } from '../src/renderer/pagination-loop'
+import {
+  FollowUpChain,
+  MAX_FOLLOW_UP_PASSES,
+  MAX_PROGRESS_PASSES,
+} from '../src/renderer/pagination-loop'
 
 describe('FollowUpChain', () => {
   it('runs distinct reasons and a reason that re-fires a few times', () => {
@@ -73,6 +77,50 @@ describe('FollowUpChain', () => {
     const c = new FollowUpChain()
     c.passes = MAX_FOLLOW_UP_PASSES
     expect(c.request('fresh', null)).toBe('cap')
+  })
+
+  it('a request that reports progress costs neither budget', () => {
+    const c = new FollowUpChain()
+    // columns of different widths settle a seam per pass: the same cause, many times
+    for (let i = 0; i < 20; i++) {
+      expect(c.request('width', null, true)).toBe('run')
+      expect(c.request('columns', null, true)).toBe('run')
+      c.beginPass()
+    }
+    expect(c.stops).toBe(0)
+    expect(c.passes).toBe(20)
+    expect(c.progressPasses).toBe(20)
+    // the passes that follow without progress still have their whole budget
+    for (let i = 0; i < 3; i++) {
+      expect(c.request('width', null)).toBe('run')
+      c.beginPass()
+    }
+    expect(c.request('width', null)).toBe('repeat')
+  })
+
+  it('a pass asked for without progress as well counts against the pass cap', () => {
+    const c = new FollowUpChain()
+    for (let i = 0; i < MAX_FOLLOW_UP_PASSES; i++) {
+      expect(c.request('width', null, true)).toBe('run')
+      expect(c.request(`other${i}`, null)).toBe('run')
+      c.beginPass()
+    }
+    expect(c.progressPasses).toBe(0)
+    expect(c.request('fresh', null)).toBe('cap')
+  })
+
+  it('progress has a pass count of its own behind it', () => {
+    const c = new FollowUpChain()
+    for (let i = 0; i < MAX_PROGRESS_PASSES; i++) {
+      expect(c.request('width', null, true)).toBe('run')
+      c.beginPass()
+    }
+    // past the backstop a progress request is an ordinary one again
+    for (let i = 0; i < 3; i++) {
+      expect(c.request('width', null, true)).toBe('run')
+      c.beginPass()
+    }
+    expect(c.request('width', null, true)).toBe('repeat')
   })
 
   it('reset starts a new chain', () => {

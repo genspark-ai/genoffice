@@ -1,30 +1,61 @@
 /**
  * Excel `alignment horizontal="centerContinuous"` (Center Across Selection):
- * the anchor cell's text centers across the run of trailing blank cells that
- * share the format, clipped at the run's edges, without merging cells.
- * Univer has no such alignment, so the loader maps it to CENTER + OVERFLOW
- * and marks the run end on the anchor's `cell.custom`; the prototype patches
- * below widen the overflow rectangle (which is also the clip box) and the
- * centering box from the anchor cell to the whole run.
+ * a cell's text centers across itself plus the run of trailing blank cells
+ * that carry the same alignment, clipped at the run's edges, without merging.
+ * Univer has no such alignment, so cells keep it as an `ht` value of their
+ * own; the patches below hand Univer's painter CENTER + OVERFLOW and widen
+ * the overflow rectangle (also the clip box) and the centering box to the
+ * run, which is read from the sheet on every layout so edits move it.
  */
+import { HorizontalAlign, WrapStrategy, type IStyleData } from '@univerjs/core'
 import { Font, SpreadsheetSkeleton } from '@univerjs/engine-render'
+import { ISheetClipboardService } from '@univerjs/sheets-ui'
 
-export const CENTER_ACROSS_END_KEY = 'centerAcrossEnd'
+import { centerAcrossRunEnd, isBlankCell, isCenterAcross } from './center-across'
+import type { UniverRuntime } from './univer-state'
 
 interface WorksheetLike {
-  getCell?(
-    row: number,
-    column: number,
-  ): { custom?: Record<string, unknown> | null } | null | undefined
+  getCellRaw(row: number, column: number): Parameters<typeof isBlankCell>[0]
+  getComposedCellStyleByCellData(row: number, column: number, cell: unknown): IStyleData
+  getMergedCell(row: number, column: number): unknown
 }
 
-function centerAcrossEnd(
-  worksheet: WorksheetLike | null | undefined,
-  row: number,
-  column: number,
-): number | undefined {
-  const value = worksheet?.getCell?.(row, column)?.custom?.[CENTER_ACROSS_END_KEY]
-  return typeof value === 'number' && Number.isInteger(value) && value > column ? value : undefined
+interface SkeletonLike {
+  worksheet: WorksheetLike
+  getColumnCount(): number
+  intersectMergeRange(row: number, column: number): boolean
+  appendToOverflowCache(row: number, column: number, start: number, end: number): void
+  getCellWithCoordByIndex(row: number, column: number, header: boolean): { endX: number }
+}
+
+/// The CENTER twin handed to the painter for a center-across cell → the last
+/// column of its run as of the last layout (absent before the overflow pass).
+const runEnds = new WeakMap<object, number | undefined>()
+
+function sheetRunEnd(skeleton: SkeletonLike, row: number, column: number): number {
+  const worksheet = skeleton.worksheet
+  return centerAcrossRunEnd(column, skeleton.getColumnCount() - 1, (next) => {
+    const cell = worksheet.getCellRaw(row, next)
+    if (!isBlankCell(cell) || worksheet.getMergedCell(row, next)) return false
+    return isCenterAcross(worksheet.getComposedCellStyleByCellData(row, next, cell))
+  })
+}
+
+/// The HTML another program pastes has no word for the alignment (a paste
+/// inside the workbook reads the cells, not the HTML): say centered there.
+export function installCenterAcrossCopy(runtime: UniverRuntime): { dispose(): void } {
+  return runtime.univer
+    .__getInjector()
+    .get(ISheetClipboardService)
+    .addClipboardHook({
+      id: 'genoffice-center-across-copy',
+      onCopyCellStyle: (row, column) => {
+        const sheet = runtime.univerAPI.getActiveWorkbook()?.getActiveSheet()?.getSheet()
+        return isCenterAcross(sheet?.getComposedCellStyle(row, column))
+          ? { style: 'text-align: center;' }
+          : null
+      },
+    })
 }
 
 let installed = false
@@ -33,21 +64,36 @@ export function installCenterContinuousRender(): void {
   if (installed) return
   installed = true
   const skeletonProto = SpreadsheetSkeleton.prototype as any
-  const origOverflow = skeletonProto.getOverflowPosition
-  skeletonProto.getOverflowPosition = function (
-    contentSize: unknown,
-    horizontalAlign: unknown,
+  const origFontCache = skeletonProto._setFontStylesCache
+  skeletonProto._setFontStylesCache = function (
     row: number,
     column: number,
-    columnCount: number,
+    cell: unknown,
+    style: IStyleData | undefined,
   ) {
-    const end = centerAcrossEnd(this.worksheet, row, column)
-    // The run bounds the overflow on BOTH sides regardless of content width:
-    // Excel clips at the run edge instead of spilling into neighbors.
-    if (end !== undefined) {
-      return { startColumn: column, endColumn: Math.min(end, columnCount - 1) }
+    if (!isCenterAcross(style)) return origFontCache.call(this, row, column, cell, style)
+    // Excel draws a wrapped center-across title on one line across the run.
+    const renderStyle = { ...style, ht: HorizontalAlign.CENTER, tb: WrapStrategy.OVERFLOW }
+    runEnds.set(renderStyle, undefined)
+    return origFontCache.call(this, row, column, cell, renderStyle)
+  }
+  const origOverflow = skeletonProto._calculateOverflowCell
+  skeletonProto._calculateOverflowCell = function (
+    this: SkeletonLike,
+    row: number,
+    column: number,
+    config: { style?: object | null },
+  ) {
+    if (!config.style || !runEnds.has(config.style) || this.intersectMergeRange(row, column)) {
+      return origOverflow.call(this, row, column, config)
     }
-    return origOverflow.call(this, contentSize, horizontalAlign, row, column, columnCount)
+    const end = sheetRunEnd(this, row, column)
+    runEnds.set(config.style, end)
+    // A run of one keeps Univer's centered overflow; a longer one bounds the
+    // text on both sides whatever its width and type (numbers included).
+    if (end === column) return origOverflow.call(this, row, column, config)
+    this.appendToOverflowCache(row, column, column, end)
+    return false
   }
   const fontProto = Font.prototype as any
   // Both text paths center within renderFontCtx's cell box (Text.drawWith
@@ -62,22 +108,19 @@ export function installCenterContinuousRender(): void {
       renderFontCtx: {
         startX: number
         endX: number
-        spreadsheetSkeleton?: {
-          worksheet?: WorksheetLike
-          getColumnCount?(): number
-          getCellWithCoordByIndex?(row: number, column: number, header: boolean): { endX: number }
-        }
+        fontCache?: { style?: object | null }
+        spreadsheetSkeleton?: SkeletonLike
       },
       overflowCache: unknown,
     ) {
       const skeleton = renderFontCtx?.spreadsheetSkeleton
-      const end = skeleton ? centerAcrossEnd(skeleton.worksheet, row, col) : undefined
-      if (end === undefined || !skeleton) {
+      const style = renderFontCtx?.fontCache?.style
+      const end = style ? runEnds.get(style) : undefined
+      if (end === undefined || end <= col || !skeleton) {
         return orig.call(this, ctx, row, col, renderFontCtx, overflowCache)
       }
       const savedEndX = renderFontCtx.endX
-      const lastColumn = Math.min(end, (skeleton.getColumnCount?.() ?? end + 1) - 1)
-      const endCoord = skeleton.getCellWithCoordByIndex?.(row, lastColumn, false)
+      const endCoord = skeleton.getCellWithCoordByIndex(row, end, false)
       // RTL mirroring swaps x coordinates; only widen a sane LTR box.
       if (endCoord && endCoord.endX > renderFontCtx.startX) renderFontCtx.endX = endCoord.endX
       try {

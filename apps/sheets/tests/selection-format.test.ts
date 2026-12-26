@@ -2,6 +2,7 @@ import { BooleanNumber, WrapStrategy } from '@univerjs/core'
 import { describe, expect, it } from 'vitest'
 
 import {
+  alignmentEcho,
   normalizeHexColor,
   numberFormatLabel,
   selectionFormatEquals,
@@ -141,5 +142,13 @@ describe('numberFormatLabel', () => {
     ['0 "kg"', 'Number'],
   ])('%s → %s', (pattern, label) => {
     expect(numberFormatLabel(pattern)).toBe(label)
+  })
+})
+
+describe('horizontal alignment echo', () => {
+  it('names Center Across Selection, which no Home alignment button stands for', () => {
+    const format = toSelectionFormat({ ht: 7 as never }, 'General')
+    expect(format.horizontalAlignment).toBe('centerContinuous')
+    expect(alignmentEcho(format).horizontal).toBe('centerContinuous')
   })
 })

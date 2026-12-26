@@ -92,6 +92,13 @@ describe('ZoomDialog', () => {
     expect(d.onInsert).toHaveBeenCalledWith([1])
   })
 
+  it('section mode without sections says so and cannot insert', async () => {
+    const d = await mount('section', [])
+    expect(d.items()).toHaveLength(0)
+    expect(d.dlg.querySelector('.zoom-dlg-empty')?.textContent).toBe(t('ribbonZoomNoSections'))
+    expect(d.insertBtn().disabled).toBe(true)
+  })
+
   it('summary mode preselects every section head and nothing without sections', async () => {
     const d = await mount('summary')
     expect(d.items().map((b) => b.classList.contains('selected'))).toEqual([true, true, false])

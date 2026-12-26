@@ -1,5 +1,5 @@
+import { PivotFieldDialog } from './PivotFieldDialog'
 import { useI18n } from './i18n/locale'
-import { useModalDialog } from './modal-dialog'
 import { PanelGlyph } from './panel-glyphs'
 
 /// Slicer: a visual filter control bound to one pivot dimension field. When
@@ -58,38 +58,14 @@ export function SlicerFieldPicker({
   readonly onClose: () => void
 }): React.JSX.Element {
   const { t } = useI18n()
-  const modal = useModalDialog(onClose)
   return (
-    <div className="dialog-backdrop" onClick={onClose}>
-      <div
-        className="format-cells-dialog slicer-picker"
-        role="dialog"
-        {...modal}
-        aria-label={t('dlgSlicerInsertTitle')}
-        onClick={(event) => event.stopPropagation()}
-      >
-        <header>{t('dlgSlicerInsertTitle')}</header>
-        <p className="dialog-note">{t('dlgSlicerPickNote')}</p>
-        <div className="slicer-picker-fields">
-          {fields.map((entry) => (
-            <button
-              key={entry.field}
-              className="slicer-picker-field"
-              onClick={() => {
-                if (onPick(entry.field) === null) onClose()
-              }}
-            >
-              {entry.name}
-            </button>
-          ))}
-        </div>
-        <div className="dialog-actions">
-          <button className="secondary" onClick={onClose}>
-            {t('dlgCancel')}
-          </button>
-        </div>
-      </div>
-    </div>
+    <PivotFieldDialog
+      title={t('dlgSlicerInsertTitle')}
+      note={t('dlgSlicerPickNote')}
+      fields={fields}
+      onPick={onPick}
+      onClose={onClose}
+    />
   )
 }
 

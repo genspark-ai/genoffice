@@ -20,6 +20,13 @@ let busy = false
 let showLabel = ''
 let hideLabel = ''
 
+function markInvalid(failed: boolean): void {
+  password.setAttribute('aria-invalid', String(failed))
+  if (failed) password.setAttribute('aria-describedby', 'error')
+  else password.removeAttribute('aria-describedby')
+  error.classList.toggle('visible', failed)
+}
+
 function render(state: PdfPasswordUiState): void {
   busy = state.busy
   const s = state.strings
@@ -41,9 +48,9 @@ function render(state: PdfPasswordUiState): void {
   // a rejected attempt comes back with retry=true — clear it for the next try
   if (failed) password.value = ''
   password.classList.toggle('invalid', failed)
+  markInvalid(failed)
   pwdWrap.classList.toggle('has-error', failed)
-  error.classList.toggle('visible', failed)
-  errorText.textContent = failed ? s.retryPrompt : ''
+  errorText.textContent = s.retryPrompt
 
   password.disabled = state.busy
   eye.disabled = state.busy
@@ -66,8 +73,8 @@ password.addEventListener('input', () => {
   ok.disabled = busy || !password.value
   // typing clears the previous failure styling
   password.classList.remove('invalid')
+  markInvalid(false)
   pwdWrap.classList.remove('has-error')
-  error.classList.remove('visible')
 })
 password.addEventListener('keydown', (e) => {
   if (e.key === 'Enter') submit()

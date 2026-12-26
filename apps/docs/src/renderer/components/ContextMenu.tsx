@@ -6,23 +6,25 @@ import { platformShortcuts } from '@genoffice/i18n'
 import { redactTextBetween, type RedactableNode } from '../ai/redact-view'
 import { fetchSynonyms } from '../ai/synonyms'
 import type { TextboxDisplay } from '@genoffice/docx-engine'
+import { WordGlyph } from '@genoffice/ui/word-glyph'
 
 import { useI18n, type StringKey } from '../i18n/locale'
 import { NONE, type ActionCommandId } from '../../shared/commands'
 import { canCommentAt, wordRangeAtCaret } from '../editor/comments'
 import { SHAPE_INLINE_WRAP, shapeWrapOf } from '../editor/floating-z-order'
 import { canGroupObjects, canUngroupObjects } from '../editor/object-group'
+import { PICTURE_PANE_OPEN } from '../commands/menu-commands'
 import { clipboardHasPicture, pasteFromClipboard } from '../editor/paste-actions'
 import { selectedPictureAlt } from '../editor/picture-props'
 import { selectedShapeSize } from '../editor/shape-size'
 import {
+  draggedCellsSelection,
   inTableOrSelected,
   tableCellsSelection,
   type CellHAlign,
   type CellVAlign,
 } from '../editor/table-ops'
-import { IconSparkle } from './icons'
-import { IconCellAlign } from './table-icons'
+import { cellAlignGlyph } from './word-icons-table'
 import { spellcheckEnabled } from '../spellcheck-pref'
 import { misspellingAt, spellWordAt, spellingDismissed, wordSetAside } from '../editor/spell-menu'
 import {
@@ -40,6 +42,7 @@ import {
 import { headingFoldAt } from '../editor/heading-collapse'
 import { pictureEditSource, subPictureEditor } from '../editor/picture-bytes'
 import { linkRangeAt, linkTarget, removeLink } from '../editor/link-actions'
+import { linkSubject, setPictureLink } from '../editor/picture-link'
 import { fieldRangeAt, toggleFieldCodes, type FieldRange } from '../editor/field-codes'
 import { hasRedactionIn } from '../editor/redaction'
 import { grammarFindingAt } from '../editor/grammar-marks'
@@ -74,6 +77,9 @@ export interface ContextMenuState {
   note?: NoteTarget | null
   /** the header or footer being edited, when the click landed in it, and the position there */
   story?: { editor: Editor; pos: number } | null
+  /** the click landed on a picture of the header or footer being edited that is no
+   *  part of its text (on a line of its own, or floating): the menu is that picture's */
+  stripPicture?: boolean
 }
 
 interface EditorContextMenuProps {
@@ -342,16 +348,17 @@ export function EditorContextMenu({
   const inTable = inTableOrSelected(editor.state)
   // several cells or the whole table selected: Word swaps Delete Cells… / Split Cells… for the items that act on the block
   const tableCells = tableCellsSelection(editor.state)
+  const commandCells = tableCells ?? draggedCellsSelection(editor.state)
   const cells =
-    tableCells ??
+    commandCells ??
     (editor.state.selection instanceof CellSelection && editor.state.selection.ranges.length > 1
       ? editor.state.selection
       : null)
   const wholeRows = !!tableCells || !!cells?.isRowSelection()
   const wholeColumns = !!tableCells || !!cells?.isColSelection()
-  // the table commands act on every cell of a selected table
-  const cellsState = tableCells
-    ? editor.state.apply(editor.state.tr.setSelection(tableCells))
+  // the table commands act on every cell of a selected table, or the cells a text selection runs across
+  const cellsState = commandCells
+    ? editor.state.apply(editor.state.tr.setSelection(commandCells))
     : editor.state
   const [deleteLabel, deleteCommand]: [string, ActionCommandId] =
     wholeRows && wholeColumns
@@ -388,7 +395,11 @@ export function EditorContextMenu({
   const subPicture = menu.imageSrc ? subPictureEditor(editor) : null
   const canChange = isImage || (!!runPicture && !runPicture.attrs.layers) || !!subPicture
   // Word's picture menu: clipboard, the picture, wrap / arrange, link, comment
-  const onPicture = !!menu.imageSrc || !!runPicture || isImage
+  const onPicture = !!menu.imageSrc || !!runPicture || isImage || !!menu.stripPicture
+  // the link of a picture is the picture's own: the menu acts on it, not on text around it
+  const pictureSubject = onPicture ? linkSubject(editor) : null
+  const pictureLink = pictureSubject?.kind === 'picture' ? pictureSubject.target : null
+  const pictureHref = pictureLink?.link?.href ?? null
   const [clipboardPicture, setClipboardPicture] = useState(false)
   useEffect(() => {
     if (!canChange) return
@@ -418,6 +429,7 @@ export function EditorContextMenu({
       disabled?: boolean
       onClick?: () => void
       submenuKey?: string
+      /** calls the model: the row's tooltip says so, with no mark in the menu */
       ai?: boolean
     },
   ) => (
@@ -429,11 +441,6 @@ export function EditorContextMenu({
       onClick={opts.submenuKey ? undefined : opts.onClick}
     >
       <span className="ctx-label">{label}</span>
-      {opts.ai && (
-        <span className="copilot-badge copilot-badge-menu">
-          <IconSparkle size={10} />
-        </span>
-      )}
       {opts.key && <span className="ctx-key">{platformShortcuts(opts.key)}</span>}
       {opts.submenuKey && <span className="ctx-arrow">›</span>}
     </button>
@@ -571,7 +578,35 @@ export function EditorContextMenu({
       </div>
     </>
   )
-  const linkItems = onLinkRun ? (
+  const linkItems = pictureHref ? (
+    <>
+      {item(t('appEditHyperlink'), {
+        disabled: !canEdit,
+        onClick: run(() => onCommand('insert-link')),
+      })}
+      {item(t('appOpenHyperlink'), {
+        disabled: !onOpenLink || !linkTarget(pictureHref),
+        // command-exempt: acts on the picture under the pointer
+        onClick: run(() => onOpenLink?.(pictureHref)),
+      })}
+      {item(t('appCopyHyperlink'), {
+        // command-exempt: acts on the picture under the pointer
+        onClick: run(() => void navigator.clipboard.writeText(pictureHref)),
+      })}
+      {item(t('appRemoveHyperlink'), {
+        disabled: !canEdit,
+        // command-exempt: acts on the picture under the pointer
+        onClick: run(() => pictureLink && setPictureLink(pictureLink, null)),
+      })}
+    </>
+  ) : onPicture ? (
+    item(t('appHyperlinkMenu'), {
+      key: '⌘K',
+      // a picture that can hold no link takes none: the link's text would replace it
+      disabled: !canEdit || !pictureLink,
+      onClick: run(() => onCommand('insert-link')),
+    })
+  ) : onLinkRun ? (
     <>
       {item(t('appEditHyperlink'), {
         disabled: !linkEditable,
@@ -639,6 +674,30 @@ export function EditorContextMenu({
       </div>
     )
 
+  // a picture of the strip itself is no selection of an editor: what the menu
+  // offers is what acts on it, its link and the picture as a file
+  if (menu.stripPicture)
+    return (
+      <div
+        ref={ref}
+        className="ctx-menu"
+        style={{ left: pos.left, top: pos.top, minWidth: MENU_WIDTH }}
+        onContextMenu={(e) => e.preventDefault()}
+      >
+        {linkItems}
+        <div className="ctx-sep" />
+        {item(t('appSaveImageAs'), {
+          disabled: !menu.imageSrc,
+          // command-exempt: acts on the picture under the pointer
+          onClick: run(() => menu.imageSrc && onSaveImageAs(menu.imageSrc)),
+        })}
+        {menu.imageSrc &&
+          item(t('appViewImage'), {
+            // command-exempt: acts on the picture under the pointer
+            onClick: run(() => onViewImage(menu.imageSrc!)),
+          })}
+      </div>
+    )
   return (
     <div
       ref={ref}
@@ -799,7 +858,7 @@ export function EditorContextMenu({
           })}
           {item(t('appFormatPicture'), {
             disabled: !isImage && !runPicture,
-            onClick: run(() => onCommand('format-object')),
+            onClick: run(() => onCommand('picture-format-pane', PICTURE_PANE_OPEN)),
           })}
           {menu.imageSrc && (
             <>
@@ -912,7 +971,7 @@ export function EditorContextMenu({
                     onClick={run(() => onCommand('table-cell-align', `${v},${h}`))}
                   >
                     <span className="ctx-ico">
-                      <IconCellAlign v={v} h={h} size={14} />
+                      <WordGlyph glyph={cellAlignGlyph(v, h)} />
                     </span>
                     <span className="ctx-label">{t(labelKey)}</span>
                   </button>

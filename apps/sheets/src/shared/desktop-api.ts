@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import type { EncryptedOpenProblem } from './encrypted-open'
 import { normalizeCustomProfile } from '@genoffice/ai-provider/browser'
 
 import {
@@ -2687,6 +2688,36 @@ export const workbookMediaRequestSchema = z
   })
   .strict()
 
+/// Opens the file an embedded object holds. `labels` are the words of the
+/// questions the main process asks before a file leaves the workbook.
+export const workbookOpenObjectRequestSchema = z
+  .object({
+    sessionId: z.string().uuid(),
+    visualId: z.string().min(1),
+    labels: z
+      .object({
+        /// `{name}` is the file's name
+        ask: z.string().max(500),
+        warn: z.string().max(500),
+        open: z.string().max(100),
+        cancel: z.string().max(100),
+        blocked: z.string().max(500),
+      })
+      .strict(),
+  })
+  .strict()
+
+/// `asked`: the user was told or asked in a dialog, nothing is left to say.
+/// `linked`: the file is outside the workbook. `unreadable`: the object holds
+/// no file this app can take out.
+export const workbookOpenObjectResultSchema = z.enum([
+  'opened',
+  'asked',
+  'linked',
+  'unreadable',
+  'failed',
+])
+
 /// Reads a user-named local image for AI-proposed insertion; the main
 /// process verifies extension, magic bytes, and size before returning.
 export const localImageRequestSchema = z
@@ -3154,6 +3185,8 @@ export type WorkbookPickSelection = z.infer<typeof workbookPickSelectionSchema>
 export type WorkbookRecalcResult = z.infer<typeof workbookRecalcResultSchema>
 export type WorkbookMediaRequest = z.infer<typeof workbookMediaRequestSchema>
 export type WorkbookMediaResult = z.infer<typeof workbookMediaResultSchema>
+export type WorkbookOpenObjectRequest = z.infer<typeof workbookOpenObjectRequestSchema>
+export type WorkbookOpenObjectResult = z.infer<typeof workbookOpenObjectResultSchema>
 export type WorkbookPivotRequest = z.infer<typeof workbookPivotRequestSchema>
 export type WorkbookPivotDefinition = z.infer<typeof workbookPivotDefinitionSchema>
 export type WorkbookSlicerStateRequest = z.infer<typeof workbookSlicerStateRequestSchema>
@@ -3679,11 +3712,16 @@ export interface DesktopApi {
   ) => (() => void) | undefined
   /** Stop the delimited import that is running for this tab */
   cancelImport?: () => Promise<void>
-  openEncryptedWorkbook(path: string, password: string): Promise<WorkbookFile | null>
+  openEncryptedWorkbook(
+    path: string,
+    password: string,
+  ): Promise<WorkbookFile | EncryptedOpenProblem | null>
   updateWorkbookPassword(
     sessionId: string,
     newPassword: string,
-  ): Promise<{ sha256: string; fileBytes: number; passwordProtected: true }>
+  ): Promise<
+    { sha256: string; fileBytes: number; passwordProtected: true } | { failure: 'changed-on-disk' }
+  >
   /** multi-select xlsx picker; each file opens a secondary sidecar session for merge reads */
   selectWorkbooksForMerge(): Promise<WorkbookFile[] | null>
   /** open explicit spreadsheet paths (chat attachments) as merge-source sessions */
@@ -3726,6 +3764,7 @@ export interface DesktopApi {
   onWorkbookPickCancelled(listener: (payload: { pickId: string }) => void): () => void
   revealLinkSource(request: ExternalLinkRevealRequest): void
   readWorkbookMedia(request: WorkbookMediaRequest): Promise<WorkbookMediaResult>
+  openEmbeddedObject(request: WorkbookOpenObjectRequest): Promise<WorkbookOpenObjectResult>
   readPivotDefinition(request: WorkbookPivotRequest): Promise<WorkbookPivotDefinition>
   /// Slicer controls the file carries; read once per open so the session can
   /// restore the panels (and re-save them update-in-place). Timelines are not
@@ -3873,6 +3912,7 @@ export type MenuAction =
   | 'export-csv'
   | 'undo'
   | 'redo'
+  | 'select-all'
 
 export interface WebSearchResult {
   results: Array<{ title: string; url: string; snippet: string }>

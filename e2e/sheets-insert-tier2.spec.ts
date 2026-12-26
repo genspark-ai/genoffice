@@ -5,6 +5,10 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import type { Page } from '@playwright/test'
 import { launchShell, closeAndSaveVideo, waitForPageWithUrl, screenshotPath } from './helpers'
+import { cellCentre } from './sheets-grid'
+
+// the cell positions are read through Univer's Facade
+process.env.GENOFFICE_DEBUG_HOOKS = '1'
 
 const FIXTURE = resolve(__dirname, '../apps/sheets/fixtures/generated/compatibility-basic.xlsx')
 
@@ -20,24 +24,6 @@ function saveWorkbook(app: Awaited<ReturnType<typeof launchShell>>['app']): Prom
     const wc = webContents.getAllWebContents().find((w) => w.getURL().includes('://sheets/'))
     wc?.send('menu:action', 'save')
   })
-}
-
-/** grid origin: the worksheet canvas top-left */
-async function gridOrigin(page: Page): Promise<{ x: number; y: number }> {
-  const grid = await page.evaluate(() => {
-    for (const canvas of document.querySelectorAll('canvas')) {
-      const rect = canvas.getBoundingClientRect()
-      if (rect.width > 500 && rect.height > 300) return { x: rect.x, y: rect.y }
-    }
-    return null
-  })
-  if (!grid) throw new Error('worksheet canvas not found')
-  return grid
-}
-
-/** center of a cell: ~46px row header, ~24px column header, ~74px × ~23px cells */
-function cellPoint(origin: { x: number; y: number }, row: number, column: number) {
-  return { x: origin.x + 46 + column * 74 + 37, y: origin.y + 20 + row * 20 + 10 }
 }
 
 test.describe('sheets: Insert → Equation and Checkbox', () => {
@@ -130,7 +116,6 @@ test.describe('sheets: Insert → Timeline', () => {
       await waitForWorkbook(sheets)
       // Full-load mode arrives within a few seconds on this tiny fixture;
       // typing the source table below takes longer than that.
-      const origin = await gridOrigin(sheets)
 
       const table = [
         ['Date', 'Amount'],
@@ -141,15 +126,15 @@ test.describe('sheets: Insert → Timeline', () => {
       ]
       for (const [rowIndex, row] of table.entries()) {
         for (const [columnIndex, value] of row.entries()) {
-          const point = cellPoint(origin, rowIndex, columnIndex)
+          const point = await cellCentre(sheets, rowIndex, columnIndex)
           await sheets.mouse.click(point.x, point.y)
           await sheets.keyboard.type(value, { delay: 30 })
           await sheets.keyboard.press('Enter')
         }
       }
 
-      const a1 = cellPoint(origin, 0, 0)
-      const b5 = cellPoint(origin, 4, 1)
+      const a1 = await cellCentre(sheets, 0, 0)
+      const b5 = await cellCentre(sheets, 4, 1)
       await sheets.mouse.click(a1.x, a1.y)
       await sheets.keyboard.down('Shift')
       await sheets.mouse.click(b5.x, b5.y)
@@ -159,7 +144,7 @@ test.describe('sheets: Insert → Timeline', () => {
       await sheets.getByRole('button', { name: 'PivotTable', exact: true }).click()
       const pivotDialog = sheets.getByRole('dialog', { name: 'Create PivotTable' })
       await expect(pivotDialog).toBeVisible()
-      await pivotDialog.locator('input.cell-input').last().fill('E1')
+      await pivotDialog.getByLabel('Destination cell').fill('E1')
       await sheets.screenshot({ path: screenshotPath('timeline-pivot-dialog') })
       await pivotDialog.getByRole('button', { name: 'Create' }).click()
       await expect(pivotDialog).not.toBeVisible({ timeout: 15_000 })
@@ -175,14 +160,15 @@ test.describe('sheets: Insert → Timeline', () => {
       // Put the cursor inside the pivot output (top-left header cell at E1);
       // retry while the reopened session streams the pivot definition in.
       const picker = sheets.getByRole('dialog', { name: 'Insert Timeline' })
-      const e1 = cellPoint(origin, 0, 4)
       // the Insert tab is already selected; pressing the selected tab collapses the ribbon
       await expect(async () => {
+        const e1 = await cellCentre(sheets, 0, 4)
         await sheets.mouse.click(e1.x, e1.y)
         await sheets.getByRole('button', { name: 'Timeline' }).click()
         await expect(picker).toBeVisible({ timeout: 2_000 })
       }).toPass({ timeout: 30_000 })
-      await picker.getByRole('button', { name: 'Date' }).click()
+      await picker.getByRole('radio', { name: 'Date' }).check()
+      await picker.getByRole('button', { name: 'OK' }).click()
       await expect(picker).not.toBeVisible()
 
       const panel = sheets.locator('.timeline-panel')

@@ -22,7 +22,8 @@ export function useEscOverlay(open: boolean, onEscape?: () => void): void {
     stack.push(self)
     notify()
     const onKey = (e: KeyboardEvent): void => {
-      if (e.key === 'Escape' && stack[stack.length - 1] === self) cb.current?.()
+      // the Escape that drops an IME candidate is not the overlay's
+      if (e.key === 'Escape' && !e.isComposing && stack[stack.length - 1] === self) cb.current?.()
     }
     window.addEventListener('keydown', onKey)
     return () => {

@@ -44,24 +44,41 @@ async function open(gridSpacingEmu: number, unit: 'cm' | 'mm' | 'in' = 'cm') {
     ),
   )
   roots.push({ root, container })
-  const set = (el: HTMLInputElement | HTMLSelectElement, value: string) =>
+  const set = (el: HTMLInputElement, value: string) =>
     act(() => {
-      const proto = el instanceof HTMLSelectElement ? HTMLSelectElement : HTMLInputElement
-      Object.getOwnPropertyDescriptor(proto.prototype, 'value')!.set!.call(el, value)
-      el.dispatchEvent(
-        new Event(el instanceof HTMLSelectElement ? 'change' : 'input', { bubbles: true }),
-      )
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(el, value)
+      el.dispatchEvent(new Event('input', { bubbles: true }))
     })
+  const choice = container.querySelector<HTMLButtonElement>('.grid-spacing-choice .gs-dd-btn')
+  const pick = (value: string) => {
+    act(() => choice!.click())
+    act(() =>
+      container.querySelector<HTMLButtonElement>(`[role="option"][data-value="${value}"]`)!.click(),
+    )
+  }
   return {
     onApply,
     set,
-    choice: container.querySelector<HTMLSelectElement>('select[name="grid-spacing-choice"]'),
+    pick,
+    choice,
     field: container.querySelector<HTMLInputElement>('.grid-options-spacing input')!,
     ok: container.querySelector<HTMLButtonElement>('.modal-actions button.primary')!,
   }
 }
 const applied = (onApply: { mock: { calls: Array<[GridOptions]> } }) =>
   onApply.mock.calls.at(-1)![0].gridSpacingEmu
+
+describe('the smallest spacing', () => {
+  it('takes the limit the message names, which is rounded', async () => {
+    const { set, field, ok, onApply } = await open(360000, 'mm')
+    set(field, '0.25')
+    expect(ok.disabled).toBe(false)
+    act(() => ok.click())
+    expect(applied(onApply)).toBe(9144)
+    set(field, '0.24')
+    expect(ok.disabled).toBe(true)
+  })
+})
 
 describe('the Spacing pop-up carries its exact value to OK', () => {
   // 360000 EMU to the centimetre: 8, 6 and 3 to the cm are not whole hundredths of one
@@ -72,34 +89,34 @@ describe('the Spacing pop-up carries its exact value to OK', () => {
     ['per-5', 72000],
     ['cm-2', 720000],
   ])('%s applies %i EMU, not the rounded number the field shows', async (key, emu) => {
-    const { choice, set, ok, onApply } = await open(76200)
-    expect(choice!.value).toBe('custom')
-    set(choice!, key)
-    expect(choice!.value).toBe(key)
+    const { choice, pick, ok, onApply } = await open(76200)
+    expect(choice!.dataset.value).toBe('custom')
+    pick(key)
+    expect(choice!.dataset.value).toBe(key)
     act(() => ok.click())
     expect(applied(onApply)).toBe(emu)
   })
 
   it('opens on the entry the file has, and leaves that spacing untouched', async () => {
     const { choice, ok, onApply, field } = await open(45000)
-    expect(choice!.value).toBe('per-8')
+    expect(choice!.dataset.value).toBe('per-8')
     expect(field.value).toBe('0.13')
     act(() => ok.click())
     expect(applied(onApply)).toBe(45000)
   })
 
   it('a value typed after a pick is what is applied, and the pop-up says Custom', async () => {
-    const { choice, field, set, ok, onApply } = await open(45000)
-    set(choice!, 'per-6')
+    const { choice, field, set, pick, ok, onApply } = await open(45000)
+    pick('per-6')
     set(field, '0.3')
-    expect(choice!.value).toBe('custom')
+    expect(choice!.dataset.value).toBe('custom')
     act(() => ok.click())
     expect(applied(onApply)).toBe(108000)
   })
 
   it('in millimetres the same picks are exact too; in inches there is the field alone', async () => {
     const mm = await open(76200, 'mm')
-    mm.set(mm.choice!, 'per-8')
+    mm.pick('per-8')
     act(() => mm.ok.click())
     expect(applied(mm.onApply)).toBe(45000)
     const inch = await open(76200, 'in')

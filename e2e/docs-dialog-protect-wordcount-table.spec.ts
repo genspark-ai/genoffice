@@ -126,10 +126,7 @@ test('Table Properties measures a column in percent and keeps cell options behin
     // Page Number Format: the chapter number of the file is shown and stays through other changes
     await page.locator('.doc-page p', { hasText: 'after the table' }).first().click()
     await clickMenu(app, ['Insert', 'Page Numbers…'])
-    await page
-      .locator('.page-numbers-dialog')
-      .getByRole('button', { name: 'Format Page Numbers…' })
-      .click()
+    await page.locator('.page-numbers-dialog').getByRole('button', { name: 'Format…' }).click()
     const format = page.locator('.pgnum-dialog')
     const chapter = format.getByLabel('Include chapter number')
     await expect(chapter).toBeChecked()
@@ -188,14 +185,62 @@ test('Table Properties measures a column in percent and keeps cell options behin
     await expect(reopened).toBeVisible()
     await reopened.getByRole('button', { name: 'Cancel' }).click()
     await clickMenu(launched.app, ['Insert', 'Page Numbers…'])
-    await page
-      .locator('.page-numbers-dialog')
-      .getByRole('button', { name: 'Format Page Numbers…' })
-      .click()
+    await page.locator('.page-numbers-dialog').getByRole('button', { name: 'Format…' }).click()
     await expect(
       page.locator('.pgnum-dialog').getByRole('radio', { name: 'Start at' }),
     ).toBeChecked()
     await expect(page.locator('.pgnum-dialog input[type=number]')).toHaveValue('5')
+  } finally {
+    await closeAndSaveVideo(launched, VIDEO_DIR)
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('Table Properties sets, saves and clears the preferred width of the table', async () => {
+  test.setTimeout(240_000)
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'genoffice-e2e-table-width-')))
+  const docPath = join(dir, 'width.docx')
+  writeFileSync(docPath, await docxWith(TABLE + para('after the table') + sectPr()))
+  const { launched, page } = await openDoc(docPath, 'after the table')
+  try {
+    const { app } = launched
+    const dialog = tableDialog(page)
+    const open = async () => {
+      await page.locator('.doc-page td', { hasText: 'one' }).first().click()
+      await clickMenu(app, ['Table', 'Table Properties…'])
+    }
+    const box = dialog.locator('input[name="table-preferred-width"]')
+    const measureIn = dialog.locator('.table-properties-width select')
+    const percent = dialog.locator('.table-properties-pct input')
+    const tableWidth = async () => Math.round((await rects(page, '.doc-page table'))[0]!.width)
+    const tblW = async () =>
+      /<w:tblW [^>]*>/.exec(await part(docPath, 'word/document.xml'))?.[0] ?? ''
+
+    await open()
+    await expect(box).toBeChecked()
+    await expect(measureIn).toHaveValue('len')
+    const before = await tableWidth()
+    await measureIn.selectOption('pct')
+    await percent.fill('0')
+    await expect(dialog.getByRole('alert')).toBeVisible()
+    await expect(dialog.locator('button.primary')).toBeDisabled()
+    await percent.fill('50')
+    await dialog.locator('button.primary').click()
+    await expect(dialog).toBeHidden()
+    // 9000 twips before, half of the 9360 twip text column now
+    await expect
+      .poll(async () => Math.abs((await tableWidth()) / before - 4680 / 9000) < 0.02)
+      .toBe(true)
+    await saveFromMenu(app)
+    await expect.poll(tblW, { timeout: 30_000 }).toBe('<w:tblW w:w="2500" w:type="pct"/>')
+
+    await open()
+    await expect(percent).toHaveValue('50')
+    await box.uncheck()
+    await dialog.locator('button.primary').click()
+    await expect(dialog).toBeHidden()
+    await saveFromMenu(app)
+    await expect.poll(tblW, { timeout: 30_000 }).toBe('<w:tblW w:w="0" w:type="auto"/>')
   } finally {
     await closeAndSaveVideo(launched, VIDEO_DIR)
     rmSync(dir, { recursive: true, force: true })

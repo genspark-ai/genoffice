@@ -230,4 +230,28 @@ describe('AiPanel agent run lifecycle (slides)', () => {
       { base64: 'AAAA', mime: 'image/png' },
     ])
   })
+
+  it('puts a request sent during a run into the composer instead of dropping it', async () => {
+    const container = document.createElement('div')
+    document.body.append(container)
+    const root = createRoot(container)
+    mountedRoots.push({ root, container })
+    const show = (text: string, displayText: string, nonce: number) =>
+      act(() =>
+        root.render(
+          createElement(
+            AiPanel,
+            panelProps({ preset: { text, displayText, nonce, autoRun: true } }),
+          ),
+        ),
+      )
+    // the first run is still being prepared when the others arrive
+    show('protocol one', 'one', 1)
+    show('protocol two', 'two', 2)
+    show('protocol three', 'three', 3)
+    await flushEffects()
+
+    expect(agentHarness.run).toHaveBeenCalledTimes(1)
+    expect(container.querySelector('textarea')!.value).toBe('two\nthree')
+  })
 })

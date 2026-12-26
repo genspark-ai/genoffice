@@ -9,6 +9,7 @@ import {
   newDocumentAppPropertiesXml,
   newDocumentCorePropertiesXml,
 } from './doc-properties'
+import { builtInQuickStyleXml } from './builtin-quick-styles'
 import { PPR_CHILD_ORDER } from './generate'
 import { THEME_CONTENT_TYPE, THEME_PART_PATH, THEME_REL_TYPE, buildThemeXml } from './theme'
 import { escapeXmlAttr } from './xml-utils'
@@ -48,12 +49,15 @@ function tocStyle(level: number): string {
   )
 }
 
-function headingStyle(level: number, sizeHalfPoints: number): string {
-  // Word lists Heading 3+ in the gallery only once the document uses them
-  const hidden = level >= 3 ? '<w:semiHidden/><w:unhideWhenUsed/>' : ''
+/** the styles list shows Heading 3+ only once the document uses them */
+const hiddenUntilUsed = (level: number): string =>
+  level >= 3 ? '<w:semiHidden/><w:unhideWhenUsed/>' : ''
+
+/** black, bold headings: what a file converted from another word processor is laid over */
+function plainHeadingStyle(level: number, sizeHalfPoints: number): string {
   return (
     `<w:style w:type="paragraph" w:styleId="Heading${level}"><w:name w:val="heading ${level}"/>` +
-    `<w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:uiPriority w:val="9"/>${hidden}<w:qFormat/>` +
+    `<w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:uiPriority w:val="9"/>${hiddenUntilUsed(level)}<w:qFormat/>` +
     `<w:pPr><w:keepNext/><w:spacing w:before="${level <= 2 ? 240 : 160}" w:after="120"/><w:outlineLvl w:val="${level - 1}"/></w:pPr>` +
     `<w:rPr><w:b/><w:sz w:val="${sizeHalfPoints}"/><w:szCs w:val="${sizeHalfPoints}"/></w:rPr></w:style>`
   )
@@ -80,10 +84,7 @@ function charStyle(id: string, name: string, priority: number, rPr: string): str
   )
 }
 
-/** Word's Quick Style set (Normal and the headings are defined separately), in gallery order */
-const QUICK_STYLES_XML =
-  '<w:style w:type="paragraph" w:styleId="NoSpacing"><w:name w:val="No Spacing"/><w:uiPriority w:val="1"/><w:qFormat/>' +
-  '<w:pPr><w:spacing w:after="0" w:line="240" w:lineRule="auto"/></w:pPr></w:style>' +
+const PLAIN_TITLE_STYLES_XML =
   paraStyle(
     'Title',
     'Title',
@@ -97,7 +98,33 @@ const QUICK_STYLES_XML =
     11,
     '<w:spacing w:after="160"/>',
     `<w:color ${TEXT_A6}/><w:spacing w:val="15"/><w:sz w:val="28"/><w:szCs w:val="28"/>`,
-  ) +
+  )
+
+/** headings, Title and Subtitle as the Styles pane and a first use define them */
+const builtInTitleStyles = (themed: boolean) => ({
+  headings: [1, 2, 3, 4, 5, 6]
+    .map((level) =>
+      builtInQuickStyleXml(`Heading${level}`, themed)!.replace(
+        '<w:qFormat/>',
+        `${hiddenUntilUsed(level)}<w:qFormat/>`,
+      ),
+    )
+    .join(''),
+  titles: builtInQuickStyleXml('Title', themed)! + builtInQuickStyleXml('Subtitle', themed)!,
+})
+
+const PLAIN_HEADING_SIZES = [32, 28, 26, 24, 22, 22]
+const plainTitleStyles = () => ({
+  headings: PLAIN_HEADING_SIZES.map((size, i) => plainHeadingStyle(i + 1, size)).join(''),
+  titles: PLAIN_TITLE_STYLES_XML,
+})
+
+const NO_SPACING_XML =
+  '<w:style w:type="paragraph" w:styleId="NoSpacing"><w:name w:val="No Spacing"/><w:uiPriority w:val="1"/><w:qFormat/>' +
+  '<w:pPr><w:spacing w:after="0" w:line="240" w:lineRule="auto"/></w:pPr></w:style>'
+
+/** the rest of the quick styles, in gallery order */
+const QUICK_STYLES_XML =
   charStyle('SubtleEmphasis', 'Subtle Emphasis', 19, `<w:i/><w:iCs/><w:color ${TEXT_BF}/>`) +
   charStyle('Emphasis', 'Emphasis', 20, '<w:i/><w:iCs/>') +
   charStyle('IntenseEmphasis', 'Intense Emphasis', 21, `<w:i/><w:iCs/><w:color ${ACCENT_DARK}/>`) +
@@ -177,11 +204,16 @@ const stylesXml = (
   eastAsiaFont?: string,
   lang?: string,
   wordDefaults = false,
-  defaults: Pick<BlankDocxOptions, 'spacingDefault' | 'fontDefault' | 'widowControlDefault'> = {},
+  defaults: Pick<
+    BlankDocxOptions,
+    'spacingDefault' | 'fontDefault' | 'widowControlDefault' | 'plainHeadings'
+  > = {},
 ): string => {
   const font = defaults.fontDefault?.name ? escapeAttr(defaults.fontDefault.name) : 'Calibri'
   const halfPoints = defaults.fontDefault?.halfPoints ?? 22
   const spacing = defaults.spacingDefault ?? { after: 120, line: 276 }
+  // wordDefaults is what brings the theme part
+  const titleStyles = defaults.plainHeadings ? plainTitleStyles() : builtInTitleStyles(wordDefaults)
   return (
     XML_DECL +
     '<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">' +
@@ -192,12 +224,9 @@ const stylesXml = (
     `<w:pPrDefault><w:pPr>${defaults.widowControlDefault === undefined ? '' : `<w:widowControl w:val="${defaults.widowControlDefault ? 1 : 0}"/>`}<w:spacing w:after="${spacing.after}" w:line="${spacing.line}" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults>` +
     '<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:qFormat/></w:style>' +
     (wordDefaults ? TABLE_NORMAL_XML : '') +
-    headingStyle(1, 32) +
-    headingStyle(2, 28) +
-    headingStyle(3, 26) +
-    headingStyle(4, 24) +
-    headingStyle(5, 22) +
-    headingStyle(6, 22) +
+    titleStyles.headings +
+    NO_SPACING_XML +
+    titleStyles.titles +
     QUICK_STYLES_XML +
     '<w:style w:type="character" w:styleId="Hyperlink"><w:name w:val="Hyperlink"/>' +
     '<w:rPr><w:color w:val="0563C1"/><w:u w:val="single"/></w:rPr></w:style>' +
@@ -205,6 +234,9 @@ const stylesXml = (
     '</w:styles>'
   )
 }
+
+// what a legacy document is laid over; its converter asks for the same template
+const PLAIN_STYLES_XML = stylesXml(undefined, undefined, false, { plainHeadings: true })
 
 /** name -> style id and kind for every style the blank template defines: a
     legacy document's built-in style of the same name maps onto it instead of
@@ -214,7 +246,7 @@ export const BLANK_STYLES_BY_NAME: ReadonlyMap<
   { id: string; kind: 'paragraph' | 'character' }
 > = new Map(
   [
-    ...stylesXml().matchAll(
+    ...PLAIN_STYLES_XML.matchAll(
       /<w:style w:type="(\w+)"[^>]*w:styleId="([^"]+)"><w:name w:val="([^"]+)"/g,
     ),
   ].map((m) => {
@@ -262,7 +294,7 @@ export interface BlankStyleToggles {
     mapped onto the bold template headings would otherwise come out bold). */
 export const BLANK_STYLE_ON_TOGGLES_BY_ID: ReadonlyMap<string, BlankStyleToggles> = (() => {
   const own = new Map<string, { basedOn?: string; run: string[]; paragraph: string[] }>()
-  for (const m of stylesXml().matchAll(
+  for (const m of PLAIN_STYLES_XML.matchAll(
     /<w:style [^>]*w:styleId="([^"]+)"[^>]*>([\s\S]*?)<\/w:style>/g,
   )) {
     const id = m[1]!
@@ -745,6 +777,10 @@ export interface BlankDocxOptions {
    *  (settings.xml), the Normal Table style and the current Office theme. Converters that write their own
    *  settings part, or keep an older mode, leave it off; defaults to false. */
   wordDefaults?: boolean
+  /** black, bold headings and a Title without a font of its own. For a converter
+   *  that opens an existing file of another word processor: what that file
+   *  leaves unsaid must not take the look of a new document's headings. */
+  plainHeadings?: boolean
   /** drop the Application / AppVersion generator fields from docProps/app.xml
    *  (the Word-default Template stays); defaults to false. */
   omitGeneratorFields?: boolean

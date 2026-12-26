@@ -1,5 +1,13 @@
+import { DEFAULT_MAX_OUTPUT_TOKENS } from '@genoffice/ai-provider/browser'
 import { describe, expect, it, vi } from 'vitest'
-import { generatePage, pagePromptVariant, type PageGenDeps } from '../src/renderer/ai/page-generate'
+import {
+  generatePage,
+  PAGE_MAX_OUTPUT_TOKENS,
+  pageOutputCap,
+  pagePromptVariant,
+  pageRequestsWithCap,
+  type PageGenDeps,
+} from '../src/renderer/ai/page-generate'
 import type { LocalPageResult } from '../src/shared/ipc'
 
 /** an answer the output cap cut off: nothing written, or the head of a spec */
@@ -274,5 +282,26 @@ describe('generatePage', () => {
     store.set('ai-slides-page-variant', 'something else')
     expect(pagePromptVariant()).toBe('full')
     vi.unstubAllGlobals()
+  })
+
+  it('asks for more output than the default unless the user set a cap', () => {
+    expect(PAGE_MAX_OUTPUT_TOKENS).toBeGreaterThan(DEFAULT_MAX_OUTPUT_TOKENS)
+    expect(pageOutputCap({})).toBe(PAGE_MAX_OUTPUT_TOKENS)
+    expect(pageOutputCap(null)).toBe(PAGE_MAX_OUTPUT_TOKENS)
+    // undefined leaves the request to the settings' own cap
+    expect(pageOutputCap({ maxOutputTokens: 8192 })).toBeUndefined()
+    expect(pageOutputCap({ maxOutputTokens: 131072 })).toBeUndefined()
+  })
+
+  it('asks at the settings cap once a request of the page failed outright', async () => {
+    const answers = [{ ok: false, truncated: true }, { ok: false }, { ok: true }]
+    const caps: Array<number | undefined> = []
+    const ask = pageRequestsWithCap({}, async (_user, cap) => {
+      caps.push(cap)
+      return answers[caps.length - 1]!
+    })
+    for (const _ of answers) await ask('PAGE')
+    // an answer cut off at the page cap is no reason to lower it; a failed request is
+    expect(caps).toEqual([PAGE_MAX_OUTPUT_TOKENS, PAGE_MAX_OUTPUT_TOKENS, undefined])
   })
 })

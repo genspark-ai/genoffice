@@ -66,7 +66,7 @@ async function open(
   const refreshButtons = () => [
     ...container.querySelectorAll<HTMLButtonElement>('button.query-refresh'),
   ]
-  const notes = () => container.querySelectorAll('p.dialog-note:not(.dialog-error)')
+  const notes = () => container.querySelectorAll('p.dlg-note')
   return { refreshButtons, notes, onRefresh, onClose }
 }
 

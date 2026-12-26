@@ -145,6 +145,22 @@ async function settled(page: Page): Promise<SplitState> {
   return state
 }
 
+/** a key pressed before the editor holds the clicked caret runs at the old one */
+async function caretInto(page: Page, text: string): Promise<void> {
+  await page.locator('.doc-page td p', { hasText: text }).first().click()
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        type Hook = {
+          editor: { state: { selection: { $head: { parent: { textContent: string } } } } }
+        }
+        const { editor } = (window as unknown as { __aidocs: Hook }).__aidocs
+        return editor.state.selection.$head.parent.textContent
+      }),
+    )
+    .toContain(text)
+}
+
 test.describe('a multi-cell table row over a page turn', () => {
   test('is split per page, each cell carrying on at the top of the next', async () => {
     test.setTimeout(300_000)
@@ -195,7 +211,7 @@ test.describe('a multi-cell table row over a page turn', () => {
       for (const w of s.edges) expect(w).toBeGreaterThan(500)
 
       // typing on the second page keeps the split in place
-      await page.locator('.doc-page td p', { hasText: 'R12 cell line' }).first().click()
+      await caretInto(page, 'R12 cell line')
       await page.keyboard.press('End')
       await page.keyboard.type(' edited')
       const after = await settled(page)
@@ -208,7 +224,7 @@ test.describe('a multi-cell table row over a page turn', () => {
       // where it was: the fill stamped while the row was taller must not plan
       // the next one
       // (a line well above the first turn: its paragraph holds no gap to click on)
-      await page.locator('.doc-page td p', { hasText: 'L02 cell line' }).first().click()
+      await caretInto(page, 'L02 cell line')
       await page.keyboard.press('End')
       for (const key of ['Enter', 'x', 'Enter', 'y']) await page.keyboard.press(key)
       await expect

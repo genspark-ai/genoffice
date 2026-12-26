@@ -302,7 +302,8 @@ export async function onFill(
   ctx: ActionCtx,
   sourceId: string,
   fill: string | GradientFillSpec | SchemeFillSpec,
-): Promise<void> {
+  sameStep = false,
+): Promise<boolean> {
   const groupId = ctx.groupIdOf(sourceId)
   const updated = await window.slidesApi.editFill({
     slideIndex: ctx.current,
@@ -310,15 +311,18 @@ export async function onFill(
     fill,
     ...(groupId ? { groupId } : {}),
     ...pickedSmartArtNode(ctx, [sourceId]),
+    ...(sameStep ? { sameStep } : {}),
   })
   if (updated) ctx.applySlide(ctx.current, updated)
+  return !!updated
 }
 
 export async function onStroke(
   ctx: ActionCtx,
   sourceId: string,
   stroke: EditStrokeOp['stroke'],
-): Promise<void> {
+  sameStep = false,
+): Promise<boolean> {
   const groupId = ctx.groupIdOf(sourceId)
   const updated = await window.slidesApi.editStroke({
     slideIndex: ctx.current,
@@ -326,8 +330,10 @@ export async function onStroke(
     stroke,
     ...(groupId ? { groupId } : {}),
     ...pickedSmartArtNode(ctx, [sourceId]),
+    ...(sameStep ? { sameStep } : {}),
   })
   if (updated) ctx.applySlide(ctx.current, updated)
+  return !!updated
 }
 
 /** Omit that distributes over union members (plain Omit collapses the EditBackgroundOp union). */

@@ -174,6 +174,12 @@ test('a picture is cropped to its content, described, sized and turned from its 
 
     await pictureItem(page, /^Format Picture/)
     await expect(page.locator('.ribbon-tab.active')).toHaveText('Picture Format')
+    // the pane shows the picture's values, as the dialog left them
+    const pane = page.locator('.picture-format-pane')
+    await expect(pane.getByLabel('Height', { exact: true })).toHaveValue(/^(1"|2\.54 cm)$/)
+    await expect(pane.getByLabel('Rotate', { exact: true })).toHaveValue(/^90/)
+    await pane.getByRole('button', { name: 'Close' }).click()
+    await expect(pane).toHaveCount(0)
 
     await saveFromMenu(app)
     await expect

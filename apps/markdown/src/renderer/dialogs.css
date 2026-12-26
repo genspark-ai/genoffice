@@ -1,0 +1,69 @@
+/* What Markdown's dialogs add to @genoffice/ui/dialog.css, which is loaded right before this file. */
+
+/* with no tabs under it, the title stands clear of the content */
+.modal.dlg > h2:not(:has(+ .dlg-tabs)) {
+  margin-bottom: 10px;
+}
+
+/* one field to a row: addresses and keys are long */
+.image-host-dialog .dlg-panel {
+  /* the longest message fits on one line in every language */
+  grid-template-columns: max-content minmax(336px, 1fr);
+}
+
+/* takes back the gap under the empty row that .image-host-widest makes */
+.image-host-dialog .dlg-grid {
+  margin-top: -8px;
+}
+
+.image-host-widest {
+  display: grid;
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.image-host-dialog .dlg-field > .dlg-label {
+  grid-column: 1;
+  padding-inline-start: 0;
+}
+
+/* under its field and on the field's left edge */
+:is(.image-host-dialog, .link-dialog) .fld-error {
+  grid-column: 2;
+  min-height: 18px;
+  margin: -4px 0 0;
+  line-height: 18px;
+}
+
+.modal.dlg:is(.image-host-dialog, .link-dialog) .dlg-field > input[aria-invalid='true'] {
+  box-shadow: 0 0 0 1px var(--dlg-error);
+}
+
+.modal.dlg:is(.image-host-dialog, .link-dialog) .dlg-field > input[aria-invalid='true']:focus {
+  box-shadow: 0 0 0 2px var(--dlg-error);
+}
+
+.modal.dlg .dlg-note {
+  width: 0;
+  min-width: 100%;
+  margin: 0 0 12px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-dim);
+}
+
+/* what the dialog has to say about the stored key: the note's type, in a message's colour */
+.modal.dlg .image-host-notice {
+  color: var(--dlg-error);
+}
+
+.modal.dlg.link-dialog {
+  width: min(440px, calc(100vw - 48px));
+}
+
+.link-dialog .dlg-panel {
+  grid-template-columns: max-content minmax(0, 1fr);
+}

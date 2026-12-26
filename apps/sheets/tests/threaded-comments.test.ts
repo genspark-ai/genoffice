@@ -175,6 +175,18 @@ describe('ThreadStore structural ops and conversion', () => {
     expect(store.get('s1', 2, 1)?.text).toBe('2:1')
   })
 
+  it('brings the author of a converted comment back with its row', () => {
+    const { store } = storeAt([[2, 1]])
+    const author = store.get('s1', 2, 1)!.author
+    store.convertToNote('s1', 2, 1)
+    const removal = { kind: 'remove-rows', index: 1, count: 2 } as const
+    store.applyStructuralOp('s1', removal)
+    expect(store.convertedAuthor('s1', 2, 1)).toBeNull()
+    store.applyStructuralOp('s1', { kind: 'insert-rows', index: 1, count: 2 })
+    restoreRemoved(removal)
+    expect(store.convertedAuthor('s1', 2, 1)).toBe(author)
+  })
+
   it('follows whole-row moves in both directions', () => {
     const { store, positions } = storeAt([
       [1, 0],

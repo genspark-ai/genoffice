@@ -1,15 +1,39 @@
 /** Format ▸ Font…, Paragraph… and Columns… */
-import { useEffect, useId, useState } from 'react'
-import { formatLength, parseLengthEmu } from '@genoffice/ui/measurement'
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { flushSync } from 'react-dom'
+import {
+  Dropdown,
+  NumberSpin,
+  SpinField,
+  fieldLabel,
+  stepOnGrid,
+  type DropdownOption,
+  type StepDirection,
+} from '@genoffice/ui'
+import {
+  EMU_PER,
+  TWIPS_PER,
+  UNIT_STEP,
+  formatLength,
+  parseLengthEmu,
+} from '@genoffice/ui/measurement'
+import { ColorDropdown } from './ColorDropdown'
+import { FieldError } from './FieldError'
 import { useModalDialog } from './modal-dialog'
+import { fieldReason, fieldReasons, typedNumber, type FieldRange } from '../field-reason'
 import { useI18n } from '../i18n/locale'
 import { unitSuffixes, useMeasurementUnit } from '../measurement-unit'
 import { useSystemFontFamilies } from '../system-fonts'
 import type { TextVert } from '../../shared/ipc'
 import type { TextAnchor } from '../text-direction'
 import {
+  FONT_LIMITS,
   fontDialogPatch,
-  indentEntriesValid,
+  fontFieldsWrong,
+  indentRange,
+  lineAtRange,
+  PARA_SPACE,
+  paragraphFieldsWrong,
   lengthEntry,
   lineAtFor,
   paragraphDialogPatch,
@@ -28,34 +52,210 @@ import {
   type ParaAlign,
   type ParagraphDialogPatch,
   type ParagraphDialogValues,
+  type ParagraphField,
   type SpecialIndent,
 } from '../text-dialogs'
 
 const FONT_STYLES: FontStyle[] = ['regular', 'bold', 'italic', 'boldItalic']
 const FONT_SPACINGS: FontSpacing[] = ['normal', 'expanded', 'condensed']
+interface UnderlineLine {
+  heavy?: boolean
+  double?: boolean
+  wave?: boolean
+  /** stroke-dasharray */
+  dash?: string
+}
 // PowerPoint lists its underline styles as line samples, without names
-const UNDERLINES: Array<[style: string, sample: string]> = [
-  ['sng', '\u2500'.repeat(10)],
-  ['dbl', '\u2550'.repeat(10)],
-  ['heavy', '\u2501'.repeat(10)],
-  ['dotted', '\u2508'.repeat(10)],
-  ['dottedHeavy', '\u2509'.repeat(10)],
-  ['dash', '\u254c'.repeat(10)],
-  ['dashHeavy', '\u254d'.repeat(10)],
-  ['dashLong', '\u2500\u2500 '.repeat(4).trim()],
-  ['dashLongHeavy', '\u2501\u2501 '.repeat(4).trim()],
-  ['dotDash', '\u2500\u00b7'.repeat(5)],
-  ['dotDashHeavy', '\u2501\u2022'.repeat(5)],
-  ['dotDotDash', '\u2500\u00b7\u00b7'.repeat(4)],
-  ['dotDotDashHeavy', '\u2501\u2022\u2022'.repeat(4)],
-  ['wavy', '\u223f'.repeat(10)],
-  ['wavyHeavy', '\u3030'.repeat(5)],
-  ['wavyDbl', '\u2248'.repeat(10)],
+const UNDERLINES: Array<[style: string, sample: string, line: UnderlineLine]> = [
+  ['sng', '\u2500'.repeat(10), {}],
+  ['dbl', '\u2550'.repeat(10), { double: true }],
+  ['heavy', '\u2501'.repeat(10), { heavy: true }],
+  ['dotted', '\u2508'.repeat(10), { dash: '1.5 2.5' }],
+  ['dottedHeavy', '\u2509'.repeat(10), { dash: '2.5 2.5', heavy: true }],
+  ['dash', '\u254c'.repeat(10), { dash: '5 3' }],
+  ['dashHeavy', '\u254d'.repeat(10), { dash: '5 3', heavy: true }],
+  ['dashLong', '\u2500\u2500 '.repeat(4).trim(), { dash: '11 4' }],
+  ['dashLongHeavy', '\u2501\u2501 '.repeat(4).trim(), { dash: '11 4', heavy: true }],
+  ['dotDash', '\u2500\u00b7'.repeat(5), { dash: '7 3 1.5 3' }],
+  ['dotDashHeavy', '\u2501\u2022'.repeat(5), { dash: '7 3 2.5 3', heavy: true }],
+  ['dotDotDash', '\u2500\u00b7\u00b7'.repeat(4), { dash: '7 3 1.5 3 1.5 3' }],
+  ['dotDotDashHeavy', '\u2501\u2022\u2022'.repeat(4), { dash: '7 3 2.5 3 2.5 3', heavy: true }],
+  ['wavy', '\u223f'.repeat(10), { wave: true }],
+  ['wavyHeavy', '\u3030'.repeat(5), { wave: true, heavy: true }],
+  ['wavyDbl', '\u2248'.repeat(10), { wave: true, double: true }],
 ]
 const ALIGNS: ParaAlign[] = ['left', 'center', 'right', 'justify']
 const SPECIALS: SpecialIndent[] = ['none', 'firstLine', 'hanging']
 const LINE_RULES: LineSpacingRule[] = ['single', 'onePointFive', 'double', 'exactly', 'multiple']
 const TWIPS_PER_EMU = 1 / 635
+
+/** what one press of a field's arrows adds */
+const SIZE_STEP = { step: 1, min: 1, max: 4000 }
+const OFFSET_STEP = { step: 1, min: -100, max: 100 }
+const SPACING_BY_STEP = { step: 0.1, min: 0, max: 4000 }
+const KERN_STEP = { step: 1, min: 1, max: 1000 }
+const PARA_SPACE_STEP = { step: 6, min: 0, max: 1584 }
+const LINE_AT_STEP = {
+  multiple: { step: 0.1, min: 0.1, max: 9.99 },
+  exactly: { step: 1, min: 1, max: 1584 },
+}
+
+/** The typed number one step on; `start` when the field is blank or unreadable */
+function stepNumber(
+  text: string,
+  direction: StepDirection,
+  grid: { step: number; min: number; max: number },
+  start: number,
+): string {
+  const n = Number(text.trim().replace(',', '.'))
+  return String(text.trim() && Number.isFinite(n) ? stepOnGrid(n, direction, grid) : start)
+}
+
+/** Lengths typed in the app's measurement unit */
+function useLengthText() {
+  const { t } = useI18n()
+  const unit = useMeasurementUnit()
+  const suffixes = unitSuffixes(t)
+  const parse = (text: string) => parseLengthEmu(text, unit, suffixes)
+  return {
+    show: (emu: number | null) =>
+      emu === null ? '' : formatLength(emu * TWIPS_PER_EMU, unit, suffixes[unit]),
+    parse,
+    step: (text: string, direction: StepDirection) => {
+      const emu = parse(text)
+      const grid = { step: UNIT_STEP[unit], min: 0, max: Infinity }
+      const next = emu === null ? 0 : stepOnGrid(emu / EMU_PER[unit], direction, grid)
+      return formatLength(next * TWIPS_PER[unit], unit, suffixes[unit])
+    },
+  }
+}
+
+/** For the dialog's body: Enter in a field or on a check box is OK. A list opens with it instead. */
+export const confirmOnEnter = (confirm: () => void) => (e: KeyboardEvent) => {
+  const field = e.target as HTMLElement
+  if (e.key !== 'Enter' || e.nativeEvent.isComposing || field.tagName !== 'INPUT') return
+  if (field.closest('.gcp-palette')) return
+  e.preventDefault()
+  confirm()
+}
+
+function Field({
+  label,
+  className = 'dlg-field',
+  children,
+}: {
+  label: string
+  className?: string
+  children: ReactNode
+}) {
+  return (
+    <label className={className}>
+      <span className="dlg-label">{fieldLabel(label)}</span>
+      {children}
+    </label>
+  )
+}
+
+/** A text field with arrows: what is typed stays text, the arrows write the next value into it */
+function StepField({
+  label,
+  className,
+  name,
+  unit,
+  value,
+  disabled,
+  invalid,
+  errorId,
+  onChange,
+  onStep,
+}: {
+  label: string
+  className?: string
+  name?: string
+  unit?: string
+  value: string
+  disabled?: boolean
+  invalid?: boolean
+  /** the sentence on show is about this field */
+  errorId?: string
+  onChange: (text: string) => void
+  onStep: (direction: StepDirection) => void
+}) {
+  return (
+    <Field label={label} className={className}>
+      <SpinField unit={unit} disabled={disabled} onStep={onStep}>
+        <input
+          type="text"
+          inputMode="decimal"
+          name={name}
+          aria-label={fieldLabel(label)}
+          aria-invalid={invalid}
+          aria-describedby={errorId}
+          disabled={disabled}
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+        />
+      </SpinField>
+    </Field>
+  )
+}
+
+/** A list; the value '' (mixed or unknown) shows blank and stays untouched unless one is picked */
+function PickField<K extends string>({
+  label,
+  className,
+  value,
+  options,
+  onPick,
+}: {
+  label: string
+  className?: string
+  value: K | ''
+  options: ReadonlyArray<DropdownOption<K>>
+  onPick: (value: K) => void
+}) {
+  return (
+    <Field label={label} className={className}>
+      <Dropdown<K | ''>
+        value={value}
+        ariaLabel={fieldLabel(label)}
+        options={options}
+        // the entry it already shows changes nothing
+        onPick={(picked) => picked && picked !== value && onPick(picked)}
+      />
+    </Field>
+  )
+}
+
+const ABOVE = 'dlg-field txt-above'
+const SAMPLE_WIDTH = 84
+
+function UnderlineSample({ heavy, double, wave, dash }: UnderlineLine) {
+  return (
+    <svg
+      className="underline-sample"
+      width={SAMPLE_WIDTH}
+      height="11"
+      viewBox={`0 0 ${SAMPLE_WIDTH} 11`}
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={heavy ? 2.5 : 1}
+      strokeDasharray={dash}
+      aria-hidden="true"
+    >
+      {(double ? [3.5, 7.5] : [5.5]).map((y) => (
+        <path
+          key={y}
+          d={
+            wave
+              ? `M0 ${y}q1.5 -3 3 0${'t3 0'.repeat(SAMPLE_WIDTH / 3 - 1)}`
+              : `M0 ${y}H${SAMPLE_WIDTH}`
+          }
+        />
+      ))}
+    </svg>
+  )
+}
 
 export function FontDialog({
   initial,
@@ -81,8 +281,39 @@ export function FontDialog({
     boldItalic: t('ribbonTdBoldItalic'),
   }
   const [tab, setTab] = useState<'font' | 'spacing'>('font')
-  const apply = () => onApply(fontDialogPatch(initial, v))
-  const onEnter = (e: React.KeyboardEvent) => e.key === 'Enter' && apply()
+  const wrong = fontFieldsWrong(initial, v)
+  const wrongTab =
+    wrong.size || wrong.offset ? 'font' : wrong.spacingBy || wrong.kernFrom ? 'spacing' : null
+  const wrongHere = tab === 'font' ? wrong.size || wrong.offset : wrong.spacingBy || wrong.kernFrom
+  const panels = useRef<HTMLDivElement>(null)
+  const apply = () => {
+    if (wrongHere) return
+    if (!wrongTab) return onApply(fontDialogPatch(initial, v))
+    // what stops OK is on the other tab: OK leads to it
+    flushSync(() => setTab(wrongTab))
+    panels.current
+      ?.querySelector<HTMLElement>('.dlg-panel:not([hidden]) [aria-invalid="true"]')
+      ?.focus()
+  }
+  const errorId = useId()
+  type NumberField = keyof typeof FONT_LIMITS
+  const reason = (key: NumberField) =>
+    fieldReason(
+      t,
+      typedNumber(v[key]),
+      FONT_LIMITS[key],
+      key === 'offset'
+        ? (n) => `${n}%`
+        : key === 'spacingBy'
+          ? (n) => `${n} ${t('paneFormatPt')}`
+          : undefined,
+    )
+  // Spacing and Kerning are one group: one sentence at a time
+  const spacingWrong = wrong.spacingBy ? 'spacingBy' : wrong.kernFrom ? 'kernFrom' : null
+  const mark = (key: NumberField, on = wrong[key]) => ({
+    invalid: wrong[key],
+    errorId: on ? `${errorId}-${key}` : undefined,
+  })
   const spacingLabel: Record<FontSpacing, string> = {
     normal: t('ribbonTdSpacingNormal'),
     expanded: t('ribbonTdSpacingExpanded'),
@@ -130,208 +361,237 @@ export function FontDialog({
   )
   const listed = v.underlineStyle === 'none' || UNDERLINES.some(([u]) => u === v.underlineStyle)
   const noUnderline = v.underlineStyle === 'none'
+  const bare = (color: string) => color.replace('#', '').toUpperCase()
+  const familyField = (label: string, key: 'family' | 'asianFamily', list: string) => (
+    <Field label={label} className={ABOVE}>
+      <input
+        type="text"
+        list={list}
+        value={v[key]}
+        autoFocus={key === 'family'}
+        onChange={(e) => set({ [key]: e.target.value })}
+      />
+      {/* the arrow of the shared Dropdown; a press goes through it to the browser's own */}
+      <svg
+        className="font-list-caret"
+        width="11"
+        height="11"
+        viewBox="0 0 24 24"
+        fill="none"
+        aria-hidden="true"
+      >
+        <path
+          d="M5.5 9.25 12 15.75l6.5-6.5"
+          stroke="currentColor"
+          strokeWidth="2.6"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      </svg>
+      <datalist id={list}>
+        {families.map((f) => (
+          <option key={f} value={f} />
+        ))}
+      </datalist>
+    </Field>
+  )
+  const tabButton = (key: typeof tab, label: string) => (
+    <button
+      type="button"
+      role="tab"
+      aria-selected={tab === key}
+      className={tab === key ? 'active' : undefined}
+      onClick={() => setTab(key)}
+    >
+      {label}
+    </button>
+  )
 
   return (
     // data-keep-edit: over a text edit the dialog acts on the saved selection, which a commit would lose
     <div className="modal-backdrop" data-keep-edit="">
-      <div className="modal" {...dialogProps} onClick={(e) => e.stopPropagation()}>
+      <div className="modal dlg txt-dlg font-dlg" {...dialogProps}>
         <h2 id={titleId}>{t('ribbonTdFontTitle')}</h2>
         <div className="dlg-tabs" role="tablist">
-          <button role="tab" aria-selected={tab === 'font'} onClick={() => setTab('font')}>
-            {t('ribbonTdFontTitle')}
-          </button>
-          <button role="tab" aria-selected={tab === 'spacing'} onClick={() => setTab('spacing')}>
-            {t('ribbonTdCharSpacing')}
-          </button>
+          {tabButton('font', t('ribbonTdFontTitle'))}
+          {tabButton('spacing', t('ribbonTdCharSpacing'))}
         </div>
-        <div role="tabpanel" hidden={tab !== 'font'}>
-          <label>
-            {t('ribbonTdLatinFont')}
-            <input
-              type="text"
-              list={listId}
-              value={v.family}
-              autoFocus
-              onChange={(e) => set({ family: e.target.value })}
-              onKeyDown={onEnter}
-            />
-            <datalist id={listId}>
-              {families.map((f) => (
-                <option key={f} value={f} />
-              ))}
-            </datalist>
-          </label>
-          <label>
-            {t('ribbonTdAsianFont')}
-            <input
-              type="text"
-              list={asianListId}
-              value={v.asianFamily}
-              onChange={(e) => set({ asianFamily: e.target.value })}
-              onKeyDown={onEnter}
-            />
-            <datalist id={asianListId}>
-              {families.map((f) => (
-                <option key={f} value={f} />
-              ))}
-            </datalist>
-          </label>
-          <div className="dlg-two-col">
-            <label>
-              {t('ribbonTdFontStyle')}
-              <select value={v.style} onChange={(e) => set({ style: e.target.value as FontStyle })}>
-                {v.style === '' && <option value="" />}
-                {FONT_STYLES.map((s) => (
-                  <option key={s} value={s}>
-                    {styleLabel[s]}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>
-              {t('ribbonTdSize')}
-              <input
-                type="text"
-                inputMode="decimal"
-                value={v.size}
-                onChange={(e) => set({ size: e.target.value })}
-                onKeyDown={onEnter}
+        <div className="dlg-body font-panels" ref={panels} onKeyDown={confirmOnEnter(apply)}>
+          <div className="dlg-panel" role="tabpanel" hidden={tab !== 'font'}>
+            <section className="dlg-group">
+              <div className="font-faces">
+                {familyField(t('ribbonTdLatinFont'), 'family', listId)}
+                <PickField
+                  label={t('ribbonTdFontStyle')}
+                  className={ABOVE}
+                  value={v.style}
+                  options={FONT_STYLES.map((s) => ({ value: s, label: styleLabel[s] }))}
+                  onPick={(style) => set({ style })}
+                />
+                <StepField
+                  label={t('ribbonTdSize')}
+                  className={ABOVE}
+                  value={v.size}
+                  {...mark('size')}
+                  onChange={(size) => set({ size })}
+                  onStep={(d) => set({ size: stepNumber(v.size, d, SIZE_STEP, 18) })}
+                />
+                <FieldError
+                  id={`${errorId}-size`}
+                  error={wrong.size ? reason('size') : null}
+                  place="row"
+                />
+                {familyField(t('ribbonTdAsianFont'), 'asianFamily', asianListId)}
+              </div>
+            </section>
+            <section className="dlg-group">
+              <h3>{t('ribbonTdColorUnderline')}</h3>
+              <div className="font-colors">
+                {/* not a <label>: the open palette holds labels and buttons of its own */}
+                <div className="dlg-field font-beside">
+                  <span className="dlg-label">{fieldLabel(t('ribbonTdFontColor'))}</span>
+                  {/* mixed is null and has no Automatic to name, so the field is blank */}
+                  <ColorDropdown
+                    value={v.color && bare(v.color)}
+                    ariaLabel={fieldLabel(t('ribbonTdFontColor'))}
+                    onPick={(hex, colorScheme) => hex && set({ color: `#${hex}`, colorScheme })}
+                  />
+                </div>
+                <PickField
+                  label={t('ribbonTdUnderlineStyle')}
+                  className="dlg-field font-beside"
+                  value={listed ? v.underlineStyle : ''}
+                  options={[
+                    { value: 'none', label: t('ribbonTdSpecialNone') },
+                    ...UNDERLINES.map(([value, label, line]) => ({
+                      value,
+                      label,
+                      render: <UnderlineSample {...line} />,
+                    })),
+                  ]}
+                  onPick={(underlineStyle) => set({ underlineStyle })}
+                />
+                <div className="dlg-field font-beside">
+                  <span className="dlg-label">{fieldLabel(t('ribbonTdUnderlineColor'))}</span>
+                  {/* here '' is Automatic and null is mixed; the list has them the other way round:
+                      null names Automatic, '' leaves the field blank */}
+                  <ColorDropdown
+                    value={v.underlineColor === null ? '' : bare(v.underlineColor) || null}
+                    autoLabel={t('ribbonTdAutomatic')}
+                    ariaLabel={fieldLabel(t('ribbonTdUnderlineColor'))}
+                    disabled={noUnderline}
+                    onPick={(hex) => set({ underlineColor: hex ? `#${hex}` : '' })}
+                  />
+                </div>
+              </div>
+            </section>
+            <section className="dlg-group">
+              <h3>{fieldLabel(t('ribbonTdEffects'))}</h3>
+              <div className="font-effects">
+                {strike('single', t('ribbonStrikethrough'))}
+                {strike('double', t('ribbonTdDoubleStrike'))}
+                {script('super', t('ribbonSuperscript'))}
+                <div className="font-sub">
+                  {script('sub', t('ribbonSubscript'))}
+                  <StepField
+                    label={t('ribbonTdOffset')}
+                    className="font-offset"
+                    value={v.offset === '' ? '' : `${v.offset.replace('%', '')}%`}
+                    {...mark('offset')}
+                    onChange={(text) => set({ offset: text.replace('%', '') })}
+                    onStep={(d) => set({ offset: stepNumber(v.offset, d, OFFSET_STEP, 0) })}
+                  />
+                </div>
+                {cap('small', t('ribbonTdSmallCaps'))}
+                {cap('all', t('ribbonTdAllCaps'))}
+              </div>
+              <FieldError
+                id={`${errorId}-offset`}
+                error={wrong.offset ? reason('offset') : null}
+                place="end"
+                along
               />
-            </label>
+            </section>
           </div>
-          <div className="dlg-two-col">
-            <label>
-              {t('ribbonTdFontColor')}
-              <input
-                type="color"
-                value={v.color ?? '#000000'}
-                onChange={(e) => set({ color: e.target.value })}
+          <div className="dlg-panel" role="tabpanel" hidden={tab !== 'spacing'}>
+            <section className="dlg-group">
+              <div className="dlg-grid">
+                <PickField
+                  label={t('ribbonTdCharSpacingLabel')}
+                  value={v.spacing}
+                  options={FONT_SPACINGS.map((k) => ({ value: k, label: spacingLabel[k] }))}
+                  // PowerPoint starts from 1 pt where there was no spacing
+                  onPick={(spacing) =>
+                    set({
+                      spacing,
+                      ...(spacing === 'normal' || v.spacingBy.trim() ? {} : { spacingBy: '1' }),
+                    })
+                  }
+                />
+                <StepField
+                  // some languages name the unit in the label; here it stands in the field
+                  label={t('ribbonTdSpacingBy').replace(/\s*[(（][^)）]*[)）]/, '')}
+                  unit={t('paneFormatPt')}
+                  disabled={!v.spacing || v.spacing === 'normal'}
+                  value={v.spacing === 'normal' ? '' : v.spacingBy}
+                  {...mark('spacingBy')}
+                  onChange={(spacingBy) => set({ spacingBy })}
+                  onStep={(d) => set({ spacingBy: stepNumber(v.spacingBy, d, SPACING_BY_STEP, 1) })}
+                />
+                <FieldError
+                  id={`${errorId}-spacingBy`}
+                  error={spacingWrong === 'spacingBy' ? reason('spacingBy') : null}
+                  place="row"
+                />
+              </div>
+              <div className="dlg-kerning">
+                <label className="dlg-check">
+                  <input
+                    type="checkbox"
+                    checked={v.kerning === true}
+                    ref={(el) => {
+                      if (el) el.indeterminate = v.kerning === ''
+                    }}
+                    onChange={(e) =>
+                      set({
+                        kerning: e.target.checked,
+                        kernFrom: v.kernFrom || String(DEFAULT_KERN_PT),
+                      })
+                    }
+                  />
+                  {t('ribbonTdKerning')}
+                </label>
+                <SpinField
+                  disabled={v.kerning !== true}
+                  onStep={(d) =>
+                    set({ kernFrom: stepNumber(v.kernFrom, d, KERN_STEP, DEFAULT_KERN_PT) })
+                  }
+                >
+                  <input
+                    type="text"
+                    inputMode="decimal"
+                    aria-label={t('ribbonTdKerning')}
+                    disabled={v.kerning !== true}
+                    value={v.kernFrom}
+                    aria-invalid={wrong.kernFrom}
+                    aria-describedby={mark('kernFrom', spacingWrong === 'kernFrom').errorId}
+                    onChange={(e) => set({ kernFrom: e.target.value })}
+                  />
+                </SpinField>
+                <span>{t('ribbonTdKerningFrom')}</span>
+              </div>
+              <FieldError
+                id={`${errorId}-kernFrom`}
+                error={spacingWrong === 'kernFrom' ? reason('kernFrom') : null}
+                place="end"
+                along
               />
-            </label>
-            <label>
-              {t('ribbonTdUnderlineStyle')}
-              <select
-                value={listed ? v.underlineStyle : ''}
-                onChange={(e) => set({ underlineStyle: e.target.value })}
-              >
-                {!listed && <option value="" />}
-                <option value="none">{t('ribbonTdSpecialNone')}</option>
-                {UNDERLINES.map(([style, sample]) => (
-                  <option key={style} value={style}>
-                    {sample}
-                  </option>
-                ))}
-              </select>
-            </label>
-          </div>
-          <div className="dlg-two-col">
-            <label>
-              {t('ribbonTdUnderlineColor')}
-              <input
-                type="color"
-                disabled={noUnderline || !v.underlineColor}
-                value={v.underlineColor || v.color || '#000000'}
-                onChange={(e) => set({ underlineColor: e.target.value })}
-              />
-            </label>
-            <label className="dlg-check">
-              <input
-                type="checkbox"
-                disabled={noUnderline}
-                checked={v.underlineColor === ''}
-                ref={(el) => {
-                  if (el) el.indeterminate = v.underlineColor === null
-                }}
-                onChange={(e) =>
-                  set({ underlineColor: e.target.checked ? '' : v.color || '#000000' })
-                }
-              />
-              {t('ribbonTdAutomatic')}
-            </label>
-          </div>
-          <fieldset className="dlg-group">
-            <legend>{t('ribbonTdEffects')}</legend>
-            <div className="dlg-check-grid">
-              {strike('single', t('ribbonStrikethrough'))}
-              {cap('small', t('ribbonTdSmallCaps'))}
-              {strike('double', t('ribbonTdDoubleStrike'))}
-              {cap('all', t('ribbonTdAllCaps'))}
-              {script('super', t('ribbonSuperscript'))}
-              {script('sub', t('ribbonSubscript'))}
-            </div>
-            <label>
-              {t('ribbonTdOffset')}
-              <input
-                type="text"
-                inputMode="decimal"
-                value={v.offset === '' ? '' : `${v.offset.replace('%', '')}%`}
-                onChange={(e) => set({ offset: e.target.value.replace('%', '') })}
-                onKeyDown={onEnter}
-              />
-            </label>
-          </fieldset>
-        </div>
-        <div role="tabpanel" hidden={tab !== 'spacing'}>
-          <div className="dlg-two-col">
-            <label>
-              {t('ribbonTdCharSpacingLabel')}
-              <select
-                value={v.spacing}
-                onChange={(e) => set({ spacing: e.target.value as FontSpacing })}
-              >
-                {!v.spacing && <option value="" />}
-                {FONT_SPACINGS.map((k) => (
-                  <option key={k} value={k}>
-                    {spacingLabel[k]}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>
-              {t('ribbonTdSpacingBy')}
-              <input
-                type="text"
-                inputMode="decimal"
-                placeholder={t('paneFormatPt')}
-                disabled={!v.spacing || v.spacing === 'normal'}
-                value={v.spacing === 'normal' ? '' : v.spacingBy}
-                onChange={(e) => set({ spacingBy: e.target.value })}
-                onKeyDown={onEnter}
-              />
-            </label>
-          </div>
-          <div className="dlg-kerning">
-            <label className="dlg-check">
-              <input
-                type="checkbox"
-                checked={v.kerning === true}
-                ref={(el) => {
-                  if (el) el.indeterminate = v.kerning === ''
-                }}
-                onChange={(e) =>
-                  set({
-                    kerning: e.target.checked,
-                    kernFrom: v.kernFrom || String(DEFAULT_KERN_PT),
-                  })
-                }
-              />
-              {t('ribbonTdKerning')}
-            </label>
-            <input
-              type="text"
-              inputMode="decimal"
-              aria-label={t('ribbonTdKerning')}
-              disabled={v.kerning !== true}
-              value={v.kernFrom}
-              onChange={(e) => set({ kernFrom: e.target.value })}
-              onKeyDown={onEnter}
-            />
-            <span>{t('ribbonTdKerningFrom')}</span>
+            </section>
           </div>
         </div>
         <div className="modal-actions">
           <button onClick={onClose}>{t('ribbonCancel')}</button>
-          <button className="primary" onClick={apply}>
+          <button className="primary" disabled={wrongHere} onClick={apply}>
             {t('ribbonOk')}
           </button>
         </div>
@@ -366,14 +626,10 @@ export function ParagraphDialog({
     exactly: t('ribbonTdLineExactly'),
     multiple: t('ribbonTdLineMultiple'),
   }
-  const unit = useMeasurementUnit()
-  const suffixes = unitSuffixes(t)
-  const length = (emu: number | null) =>
-    emu === null ? '' : formatLength(emu * TWIPS_PER_EMU, unit, suffixes[unit])
+  const { show: length, parse, step } = useLengthText()
   // typed lengths are kept as text until they parse, so a half-typed value is not rewritten
   const [beforeText, setBeforeText] = useState(() => length(initial.beforeTextEmu))
   const [by, setBy] = useState(() => length(initial.byEmu))
-  const parse = (text: string) => parseLengthEmu(text, unit, suffixes)
   const beforeTextEmu = lengthEntry(
     beforeText,
     length(initial.beforeTextEmu),
@@ -381,130 +637,149 @@ export function ParagraphDialog({
     parse,
   )
   const byEmu = lengthEntry(by, length(initial.byEmu), initial.byEmu, parse)
-  const valid = indentEntriesValid(beforeTextEmu, v.special, byEmu)
+  const now: ParagraphDialogValues = { ...v, beforeTextEmu, byEmu }
+  const wrong = paragraphFieldsWrong(initial, now)
+  const valid = !Object.values(wrong).includes(true)
+  const errorId = useId()
+  // one sentence for the indents, one for the spacing: about the first field that is wrong
+  const indentWrong = wrong.beforeText ? 'beforeText' : wrong.by ? 'by' : null
+  const spaceWrong = (['before', 'after', 'at'] as const).find((key) => wrong[key]) ?? null
+  const mark = (key: ParagraphField) => ({
+    invalid: wrong[key],
+    errorId:
+      key === indentWrong
+        ? `${errorId}-indent`
+        : key === spaceWrong
+          ? `${errorId}-space`
+          : undefined,
+  })
+  const indentReason = (key: 'beforeText' | 'by') =>
+    fieldReason(
+      t,
+      parse(key === 'by' ? by : beforeText),
+      indentRange(key, v.special, beforeTextEmu),
+      length,
+    )
+  const spaceReason = (key: 'before' | 'after' | 'at') =>
+    fieldReason(
+      t,
+      typedNumber(v[key]),
+      key === 'at' ? lineAtRange(v.line) : PARA_SPACE,
+      key === 'at' && v.line === 'multiple' ? undefined : (n) => `${n} ${t('paneFormatPt')}`,
+    )
   const specialLabel: Record<SpecialIndent, string> = {
     none: t('ribbonTdSpecialNone'),
     firstLine: t('ribbonTdSpecialFirstLine'),
     hanging: t('ribbonTdSpecialHanging'),
   }
   const apply = () => {
-    if (valid) onApply(paragraphDialogPatch(initial, { ...v, beforeTextEmu, byEmu }))
+    if (valid) onApply(paragraphDialogPatch(initial, now))
   }
   const points = (label: string, key: 'before' | 'after') => (
-    <label>
-      {label}
-      <input
-        type="text"
-        inputMode="decimal"
-        placeholder={t('paneFormatPt')}
-        value={v[key]}
-        onChange={(e) => set({ [key]: e.target.value })}
-        onKeyDown={(e) => e.key === 'Enter' && apply()}
-      />
-    </label>
+    <StepField
+      label={label}
+      unit={t('paneFormatPt')}
+      value={v[key]}
+      {...mark(key)}
+      onChange={(text) => set({ [key]: text })}
+      onStep={(d) => set({ [key]: stepNumber(v[key], d, PARA_SPACE_STEP, 0) })}
+    />
   )
+  const atKind = v.line === 'multiple' || v.line === 'exactly' ? v.line : null
 
   return (
     <div className="modal-backdrop" data-keep-edit="">
-      <div className="modal" {...dialogProps} onClick={(e) => e.stopPropagation()}>
+      <div className="modal dlg txt-dlg para-dlg" {...dialogProps}>
         <h2 id={titleId}>{t('ribbonTdParagraphTitle')}</h2>
-        <fieldset className="dlg-group">
-          <legend>{t('ribbonTdGeneral')}</legend>
-          <label>
-            {t('ribbonTdAlignment')}
-            <select
-              value={v.align}
-              autoFocus
-              onChange={(e) => set({ align: e.target.value as ParaAlign })}
-            >
-              {v.align === '' && <option value="" />}
-              {ALIGNS.map((a) => (
-                <option key={a} value={a}>
-                  {alignLabel[a]}
-                </option>
-              ))}
-            </select>
-          </label>
-        </fieldset>
-        <fieldset className="dlg-group">
-          <legend>{t('ribbonTdIndentation')}</legend>
-          <label>
-            {t('ribbonTdBeforeText')}
-            <input
-              type="text"
-              inputMode="decimal"
-              value={beforeText}
-              aria-invalid={Number.isNaN(beforeTextEmu)}
-              onChange={(e) => setBeforeText(e.target.value)}
-              onKeyDown={(e) => e.key === 'Enter' && apply()}
-            />
-          </label>
-          <div className="dlg-two-col">
-            <label>
-              {t('ribbonTdSpecial')}
-              <select
-                value={v.special}
-                onChange={(e) => set({ special: e.target.value as SpecialIndent })}
-              >
-                {v.special === '' && <option value="" />}
-                {SPECIALS.map((k) => (
-                  <option key={k} value={k}>
-                    {specialLabel[k]}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>
-              {t('ribbonTdBy')}
-              <input
-                type="text"
-                inputMode="decimal"
-                disabled={!v.special || v.special === 'none'}
-                value={v.special === 'none' ? '' : by}
-                aria-invalid={Number.isNaN(byEmu)}
-                onChange={(e) => setBy(e.target.value)}
-                onKeyDown={(e) => e.key === 'Enter' && apply()}
-              />
-            </label>
+        <div className="dlg-body" onKeyDown={confirmOnEnter(apply)}>
+          <div className="dlg-panel">
+            <section className="dlg-group">
+              <h3>{fieldLabel(t('ribbonTdGeneral'))}</h3>
+              <div className="dlg-grid">
+                <PickField
+                  label={t('ribbonTdAlignment')}
+                  value={v.align}
+                  options={ALIGNS.map((a) => ({ value: a, label: alignLabel[a] }))}
+                  onPick={(align) => set({ align })}
+                />
+              </div>
+            </section>
+            <section className="dlg-group">
+              <h3>{fieldLabel(t('ribbonTdIndentation'))}</h3>
+              <div className="dlg-grid">
+                <StepField
+                  label={t('ribbonTdBeforeText')}
+                  value={beforeText}
+                  {...mark('beforeText')}
+                  onChange={setBeforeText}
+                  onStep={(d) => setBeforeText(step(beforeText, d))}
+                />
+                <PickField
+                  label={t('ribbonTdSpecial')}
+                  className="dlg-field para-second"
+                  value={v.special}
+                  options={SPECIALS.map((k) => ({ value: k, label: specialLabel[k] }))}
+                  onPick={(special) => set({ special })}
+                />
+                <StepField
+                  label={t('ribbonTdBy')}
+                  className="dlg-field para-third"
+                  disabled={!v.special || v.special === 'none'}
+                  value={v.special === 'none' ? '' : by}
+                  {...mark('by')}
+                  onChange={setBy}
+                  onStep={(d) => setBy(step(by, d))}
+                />
+                <FieldError
+                  id={`${errorId}-indent`}
+                  error={indentWrong && indentReason(indentWrong)}
+                  place="end"
+                />
+              </div>
+            </section>
+            <section className="dlg-group">
+              <h3>{fieldLabel(t('ribbonTdSpacing'))}</h3>
+              <div className="dlg-grid para-spacing">
+                {points(t('ribbonTdBefore'), 'before')}
+                {points(t('ribbonTdAfter'), 'after')}
+                <PickField
+                  label={t('ribbonTdLineSpacing')}
+                  className="dlg-field para-line"
+                  value={v.line}
+                  options={LINE_RULES.map((r) => ({ value: r, label: lineLabel[r] }))}
+                  onPick={(line) => set({ line, at: lineAtFor(line, initial) })}
+                />
+                <StepField
+                  label={t('ribbonTdLineAt')}
+                  className="dlg-field para-third"
+                  unit={atKind === 'exactly' ? t('paneFormatPt') : undefined}
+                  disabled={!atKind}
+                  value={v.at}
+                  {...mark('at')}
+                  onChange={(at) => set({ at })}
+                  onStep={(d) =>
+                    atKind &&
+                    set({
+                      at: stepNumber(v.at, d, LINE_AT_STEP[atKind], atKind === 'exactly' ? 12 : 3),
+                    })
+                  }
+                />
+                {/* under the row of the field: Before has the first, After and At the second */}
+                <FieldError
+                  id={`${errorId}-space`}
+                  error={spaceWrong === 'before' ? spaceReason(spaceWrong) : null}
+                  place="row"
+                />
+                <FieldError
+                  id={`${errorId}-space`}
+                  error={spaceWrong && spaceWrong !== 'before' ? spaceReason(spaceWrong) : null}
+                  place="last"
+                  moved={spaceWrong === 'before'}
+                />
+              </div>
+            </section>
           </div>
-        </fieldset>
-        <fieldset className="dlg-group">
-          <legend>{t('ribbonTdSpacing')}</legend>
-          <div className="dlg-two-col">
-            {points(t('ribbonTdBefore'), 'before')}
-            {points(t('ribbonTdAfter'), 'after')}
-          </div>
-          <div className="dlg-two-col">
-            <label>
-              {t('ribbonTdLineSpacing')}
-              <select
-                value={v.line}
-                onChange={(e) => {
-                  const line = e.target.value as LineSpacingRule
-                  set({ line, at: lineAtFor(line, initial) })
-                }}
-              >
-                <option value="" />
-                {LINE_RULES.map((r) => (
-                  <option key={r} value={r}>
-                    {lineLabel[r]}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>
-              {t('ribbonTdLineAt')}
-              <input
-                type="text"
-                inputMode="decimal"
-                disabled={v.line !== 'multiple' && v.line !== 'exactly'}
-                value={v.at}
-                onChange={(e) => set({ at: e.target.value })}
-                onKeyDown={(e) => e.key === 'Enter' && apply()}
-              />
-            </label>
-          </div>
-        </fieldset>
+        </div>
         <div className="modal-actions">
           <button onClick={onClose}>{t('ribbonCancel')}</button>
           <button className="primary" disabled={!valid} onClick={apply}>
@@ -516,59 +791,82 @@ export function ParagraphDialog({
   )
 }
 
+const COLUMN_COUNT = { min: 1, max: 16, whole: true }
+const NOT_NEGATIVE: FieldRange = { min: 0 }
+
 export function ColumnsDialog({
   initial,
   onApply,
   onClose,
 }: {
   initial: ColumnsValues
-  onApply: (cols: ColumnsValues) => void
+  /** without the gap when it was left alone */
+  onApply: (cols: Partial<ColumnsValues>) => void
   onClose: () => void
 }) {
   const { titleId, dialogProps } = useModalDialog(onClose)
   const { t } = useI18n()
-  const unit = useMeasurementUnit()
-  const suffixes = unitSuffixes(t)
+  const { show, parse, step } = useLengthText()
   const [count, setCount] = useState(String(initial.count))
-  const [gap, setGap] = useState(() =>
-    formatLength(initial.gapEmu * TWIPS_PER_EMU, unit, suffixes[unit]),
-  )
-  const n = Number(count)
-  const gapEmu = parseLengthEmu(gap, unit, suffixes)
-  const valid = Number.isInteger(n) && n >= 1 && n <= 16 && gapEmu !== null && gapEmu >= 0
+  const [gap, setGap] = useState(() => show(initial.gapEmu))
+  const n = typedNumber(count)
+  const gapEmu = parse(gap)
+  const countWrong = n === null || !Number.isInteger(n) || n < 1 || n > COLUMN_COUNT.max
+  const gapWrong = gapEmu === null || gapEmu < 0
+  const valid = !countWrong && !gapWrong
   const apply = () => {
-    if (valid) onApply({ count: n, gapEmu: gapEmu })
+    if (countWrong || gapWrong) return
+    onApply({ count: n, ...(gap === show(initial.gapEmu) ? {} : { gapEmu }) })
   }
-  const onEnter = (e: React.KeyboardEvent) => e.key === 'Enter' && apply()
+  const errorId = useId()
+  const sentences = [
+    ...new Set([...fieldReasons(t, COLUMN_COUNT), ...fieldReasons(t, NOT_NEGATIVE, show)]),
+  ]
 
   return (
     <div className="modal-backdrop" data-keep-edit="">
-      <div className="modal" {...dialogProps} onClick={(e) => e.stopPropagation()}>
+      <div className="modal dlg txt-dlg txt-one" {...dialogProps}>
         <h2 id={titleId}>{t('ribbonTdColumns')}</h2>
-        <div className="dlg-two-col">
-          <label>
-            {t('ribbonTdColNumber')}
-            <input
-              type="number"
-              min={1}
-              max={16}
-              value={count}
-              autoFocus
-              onChange={(e) => setCount(e.target.value)}
-              onKeyDown={onEnter}
-            />
-          </label>
-          <label>
-            {t('ribbonTdColSpacing')}
-            <input
-              type="text"
-              inputMode="decimal"
-              value={gap}
-              aria-invalid={gapEmu === null}
-              onChange={(e) => setGap(e.target.value)}
-              onKeyDown={onEnter}
-            />
-          </label>
+        <div className="dlg-body" onKeyDown={confirmOnEnter(apply)}>
+          <div className="dlg-panel">
+            <div className="dlg-grid">
+              <Field label={t('ribbonTdColNumber')}>
+                <NumberSpin>
+                  <input
+                    type="number"
+                    min={COLUMN_COUNT.min}
+                    max={COLUMN_COUNT.max}
+                    value={count}
+                    autoFocus
+                    aria-invalid={countWrong}
+                    aria-describedby={countWrong ? errorId : undefined}
+                    onChange={(e) => setCount(e.target.value)}
+                  />
+                </NumberSpin>
+              </Field>
+              <FieldError
+                id={errorId}
+                error={countWrong ? fieldReason(t, n, COLUMN_COUNT) : null}
+                sentences={sentences}
+                place="row"
+              />
+              <StepField
+                label={t('ribbonTdColSpacing')}
+                value={gap}
+                invalid={gapWrong}
+                errorId={gapWrong && !countWrong ? errorId : undefined}
+                onChange={setGap}
+                onStep={(d) => setGap(step(gap, d))}
+              />
+              <FieldError
+                id={errorId}
+                error={gapWrong && !countWrong ? fieldReason(t, gapEmu, NOT_NEGATIVE, show) : null}
+                sentences={sentences}
+                place="last"
+                moved={countWrong}
+              />
+            </div>
+          </div>
         </div>
         <div className="modal-actions">
           <button onClick={onClose}>{t('ribbonCancel')}</button>
@@ -644,10 +942,7 @@ export function CellMarginsDialog({
 }) {
   const { titleId, dialogProps } = useModalDialog(onClose)
   const { t } = useI18n()
-  const unit = useMeasurementUnit()
-  const suffixes = unitSuffixes(t)
-  const show = (emu: number | null) =>
-    emu === null ? '' : formatLength(emu * TWIPS_PER_EMU, unit, suffixes[unit])
+  const { show, parse, step } = useLengthText()
   const opened = {
     l: show(initial.margins.l),
     r: show(initial.margins.r),
@@ -661,12 +956,17 @@ export function CellMarginsDialog({
   const [vert, setVert] = useState<TextVert | ''>(initial.vert ?? '')
   const parsed = CELL_MARGIN_SIDES.map(([k]) => {
     const raw = text[k].trim()
-    const emu = raw ? parseLengthEmu(raw, unit, suffixes) : null
+    const emu = raw ? parse(raw) : null
     // a field left as it opened keeps the file's exact value, not its rounded display
     const same = text[k] === opened[k]
     return { k, blank: !raw, same, emu, bad: !!raw && !same && (emu === null || emu < 0) }
   })
-  const valid = parsed.every((p) => !p.bad)
+  const wrong = parsed.find((p) => p.bad)
+  const valid = !wrong
+  const errorId = useId()
+  // Left and Top share the first row, Right and Bottom the second
+  const upper = wrong?.k === 'l' || wrong?.k === 't'
+  const reason = wrong && fieldReason(t, wrong.emu, NOT_NEGATIVE, show)
   const apply = () => {
     if (!valid) return
     const margins = Object.fromEntries(
@@ -683,73 +983,62 @@ export function CellMarginsDialog({
       ...(vert && vert !== initial.vert ? { vert } : {}),
     })
   }
-  const onEnter = (e: React.KeyboardEvent) => e.key === 'Enter' && apply()
 
   return (
     <div className="modal-backdrop" data-keep-edit="">
-      <div
-        className="modal cell-text-layout-dlg"
-        {...dialogProps}
-        onClick={(e) => e.stopPropagation()}
-      >
+      <div className="modal dlg txt-dlg cell-text-layout-dlg" {...dialogProps}>
         <h2 id={titleId}>{t('ribbonCellTextLayout')}</h2>
-        <fieldset>
-          <legend>{t('ribbonCellTextLayoutGroup')}</legend>
-          <label>
-            {t('ribbonCellVAlign')}
-            <select
-              name="cell-anchor"
-              autoFocus
-              value={anchor}
-              onChange={(e) => setAnchor(e.target.value)}
-            >
-              {anchor === '' && <option value="" />}
-              {CELL_ANCHORS.map(([value, centered, label]) => (
-                <option key={anchorKey(value, centered)} value={anchorKey(value, centered)}>
-                  {t(label)}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label>
-            {t('ribbonCellTextDir')}
-            <select
-              name="cell-direction"
-              value={vert}
-              onChange={(e) => setVert(e.target.value as TextVert)}
-            >
-              {(vert === '' || !CELL_DIRECTIONS.some(([v]) => v === vert)) && (
-                <option value={vert} />
-              )}
-              {CELL_DIRECTIONS.map(([value, label]) => (
-                <option key={value} value={value}>
-                  {t(label)}
-                </option>
-              ))}
-            </select>
-          </label>
-        </fieldset>
-        <fieldset>
-          <legend>{t('ribbonCellInternalMargin')}</legend>
-          {[0, 2].map((from) => (
-            <div key={from} className="dlg-two-col">
-              {CELL_MARGIN_SIDES.slice(from, from + 2).map(([k, label], i) => (
-                <label key={k}>
-                  {t(label)}
-                  <input
-                    type="text"
-                    inputMode="decimal"
+        <div className="dlg-body" onKeyDown={confirmOnEnter(apply)}>
+          <div className="dlg-panel">
+            <section className="dlg-group">
+              <h3>{t('ribbonCellTextLayoutGroup')}</h3>
+              <div className="dlg-grid">
+                <PickField
+                  label={t('ribbonCellVAlign')}
+                  className="dlg-field txt-wide"
+                  value={anchor}
+                  options={CELL_ANCHORS.map(([value, centered, label]) => ({
+                    value: anchorKey(value, centered),
+                    label: t(label),
+                  }))}
+                  onPick={setAnchor}
+                />
+                <PickField<TextVert>
+                  label={t('ribbonCellTextDir')}
+                  className="dlg-field txt-wide"
+                  // a direction the list does not offer shows blank and is kept
+                  value={CELL_DIRECTIONS.some(([value]) => value === vert) ? vert : ''}
+                  options={CELL_DIRECTIONS.map(([value, label]) => ({ value, label: t(label) }))}
+                  onPick={setVert}
+                />
+              </div>
+            </section>
+            <section className="dlg-group">
+              <h3>{t('ribbonCellInternalMargin')}</h3>
+              <div className="dlg-grid cell-margins">
+                {CELL_MARGIN_SIDES.map(([k, label], i) => (
+                  <StepField
+                    key={k}
+                    label={t(label)}
                     name={`cell-margin-${k}`}
                     value={text[k]}
-                    aria-invalid={parsed[from + i]!.bad}
-                    onChange={(e) => setText((v) => ({ ...v, [k]: e.target.value }))}
-                    onKeyDown={onEnter}
+                    invalid={parsed[i]!.bad}
+                    errorId={wrong?.k === k ? errorId : undefined}
+                    onChange={(next) => setText((cur) => ({ ...cur, [k]: next }))}
+                    onStep={(d) => setText((cur) => ({ ...cur, [k]: step(cur[k], d) }))}
                   />
-                </label>
-              ))}
-            </div>
-          ))}
-        </fieldset>
+                ))}
+                <FieldError id={errorId} error={(upper && reason) || null} place="row" />
+                <FieldError
+                  id={errorId}
+                  error={(!upper && reason) || null}
+                  place="last"
+                  moved={upper}
+                />
+              </div>
+            </section>
+          </div>
+        </div>
         <div className="modal-actions">
           <button onClick={onClose}>{t('ribbonCancel')}</button>
           <button className="primary" disabled={!valid} onClick={apply}>
@@ -762,6 +1051,7 @@ export function CellMarginsDialog({
 }
 
 const SPLIT_MAX = 75
+const SPLIT_RANGE = { min: 1, max: SPLIT_MAX, whole: true }
 
 /** Split Cells: how many columns and rows each picked cell becomes */
 export function SplitCellsDialog({
@@ -783,34 +1073,52 @@ export function SplitCellsDialog({
   const apply = () => {
     if (cols !== null && rows !== null) onApply(cols, rows)
   }
+  const errorId = useId()
+  const wrong = cols === null ? 'cols' : rows === null ? 'rows' : null
+  const errorUnder = (k: 'cols' | 'rows') => (
+    <FieldError
+      id={errorId}
+      error={wrong === k ? fieldReason(t, typedNumber(text[k]), SPLIT_RANGE) : null}
+      sentences={fieldReasons(t, SPLIT_RANGE)}
+      place={k === 'cols' ? 'row' : 'last'}
+      moved={k === 'rows' && wrong === 'cols'}
+    />
+  )
   const field = (k: 'cols' | 'rows', label: string, value: number | null) => (
-    <label>
-      {label}
-      <input
-        type="number"
-        min={1}
-        max={SPLIT_MAX}
-        value={text[k]}
-        autoFocus={k === 'cols'}
-        aria-invalid={value === null}
-        onChange={(e) => setText((v) => ({ ...v, [k]: e.target.value }))}
-        onKeyDown={(e) => e.key === 'Enter' && apply()}
-      />
-    </label>
+    <Field label={label}>
+      <NumberSpin>
+        <input
+          type="number"
+          min={1}
+          max={SPLIT_MAX}
+          value={text[k]}
+          autoFocus={k === 'cols'}
+          aria-invalid={value === null}
+          aria-describedby={wrong === k ? errorId : undefined}
+          onChange={(e) => setText((v) => ({ ...v, [k]: e.target.value }))}
+        />
+      </NumberSpin>
+    </Field>
   )
 
   return (
     <div className="modal-backdrop" data-keep-edit="">
-      <div className="modal" {...dialogProps} onClick={(e) => e.stopPropagation()}>
+      <div className="modal dlg txt-dlg txt-one" {...dialogProps}>
         <h2 id={titleId}>{t('ribbonTblSplitCells')}</h2>
-        <div className="dlg-two-col">
-          {field('cols', t('ribbonTblSplitCols'), cols)}
-          {field('rows', t('ribbonTblSplitRows'), rows)}
+        <div className="dlg-body" onKeyDown={confirmOnEnter(apply)}>
+          <div className="dlg-panel">
+            <div className="dlg-grid">
+              {field('cols', t('ribbonTblSplitCols'), cols)}
+              {errorUnder('cols')}
+              {field('rows', t('ribbonTblSplitRows'), rows)}
+              {errorUnder('rows')}
+            </div>
+          </div>
         </div>
         <div className="modal-actions">
           <button onClick={onClose}>{t('ribbonCancel')}</button>
           <button className="primary" disabled={cols === null || rows === null} onClick={apply}>
-            {t('ribbonInsert')}
+            {t('ribbonOk')}
           </button>
         </div>
       </div>

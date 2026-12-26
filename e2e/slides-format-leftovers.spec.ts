@@ -3,6 +3,7 @@ import {
   expect,
   _electron as electron,
   type ElectronApplication,
+  type Locator,
   type Page,
 } from '@playwright/test'
 import { mkdtemp, readFile, writeFile, rm } from 'node:fs/promises'
@@ -366,6 +367,12 @@ test('Text Fill and Text Outline on a selected group reach the text of the group
   }
 })
 
+/** pick an entry of a dialog's list */
+const choose = async (list: Locator, name: string) => {
+  await list.click(pick)
+  await list.locator('..').getByRole('option', { name, exact: true }).click(pick)
+}
+
 test('Cell Margins > Custom Margins sets the sides typed, as one undo step, and reopens with what the cells have', async () => {
   test.setTimeout(180_000)
   const { app, page, dir, pptx } = await openDeck(TABLE)
@@ -429,13 +436,13 @@ test('Cell Margins > Custom Margins sets the sides typed, as one undo step, and 
     fields = await openCustom()
     const modal = page.locator('.modal.cell-text-layout-dlg')
     await expect(modal.locator('h2')).toHaveText('Cell Text Layout')
-    await expect(modal.locator('legend')).toHaveText(['Text Layout', 'Internal Margin'])
-    const anchor = modal.locator('select[name="cell-anchor"]')
-    const direction = modal.locator('select[name="cell-direction"]')
-    await expect(anchor).toHaveValue('top')
-    await expect(direction).toHaveValue('horz')
-    await anchor.selectOption('bottom')
-    await direction.selectOption('vert270')
+    await expect(modal.locator('h3')).toHaveText(['Text Layout', 'Internal Margin'])
+    const anchor = modal.getByRole('button', { name: 'Vertical Alignment' })
+    const direction = modal.getByRole('button', { name: 'Text Direction' })
+    await expect(anchor).toHaveAttribute('data-value', 'top')
+    await expect(direction).toHaveAttribute('data-value', 'horz')
+    await choose(anchor, 'Bottom')
+    await choose(direction, 'Rotate all text 270°')
     await page.screenshot({ path: 'e2e/artifacts/screenshots/slides-cell-text-layout.png' })
     await fields.nth(3).fill('0.2 in')
     await ok()
@@ -448,8 +455,8 @@ test('Cell Margins > Custom Margins sets the sides typed, as one undo step, and 
     expect(count(laid, /marB="182880"/g)).toBe(4)
     // the ribbon's own controls agree, and the dialog reopens on what was set
     fields = await openCustom()
-    await expect(anchor).toHaveValue('bottom')
-    await expect(direction).toHaveValue('vert270')
+    await expect(anchor).toHaveAttribute('data-value', 'bottom')
+    await expect(direction).toHaveAttribute('data-value', 'vert270')
     await page.keyboard.press('Escape')
     await page.evaluate(() => window.slidesApi.undo())
     const undone = await slideXml(page, pptx)
@@ -835,9 +842,10 @@ test('Cell Text Layout lists six alignments and five directions; Middle Centered
     await openControl(page, 'tblAlign', 'Cell Margins')
     await page.locator('.rb-drop .rb-menu button', { hasText: /^Custom Margins…$/ }).click(pick)
     const modal = page.locator('.modal.cell-text-layout-dlg')
-    const anchor = modal.locator('select[name="cell-anchor"]')
-    const direction = modal.locator('select[name="cell-direction"]')
-    await expect(anchor.locator('option')).toHaveText([
+    const anchor = modal.getByRole('button', { name: 'Vertical Alignment' })
+    const direction = modal.getByRole('button', { name: 'Text Direction' })
+    await anchor.click(pick)
+    await expect(modal.getByRole('option')).toHaveText([
       'Top',
       'Middle',
       'Bottom',
@@ -845,15 +853,18 @@ test('Cell Text Layout lists six alignments and five directions; Middle Centered
       'Middle Centered',
       'Bottom Centered',
     ])
-    await expect(direction.locator('option')).toHaveText([
+    await anchor.click(pick)
+    await direction.click(pick)
+    await expect(modal.getByRole('option')).toHaveText([
       'Horizontal',
       'Rotate all text 270°',
       'Vertical',
       'Rotate all text 90°',
       'Stacked',
     ])
-    await anchor.selectOption({ label: 'Middle Centered' })
-    await direction.selectOption({ label: 'Vertical' })
+    await direction.click(pick)
+    await choose(anchor, 'Middle Centered')
+    await choose(direction, 'Vertical')
     await modal.locator('.modal-actions button.primary').click(pick)
     await expect
       .poll(async () => count(await slideXml(page, pptx), /<a:tcPr[^>]*\bvert="eaVert"/g))
@@ -865,9 +876,9 @@ test('Cell Text Layout lists six alignments and five directions; Middle Centered
     // it reopens on what the cells have, and Middle alone takes the centring away
     await openControl(page, 'tblAlign', 'Cell Margins')
     await page.locator('.rb-drop .rb-menu button', { hasText: /^Custom Margins…$/ }).click(pick)
-    await expect(anchor).toHaveValue('middle-ctr')
-    await expect(direction).toHaveValue('eaVert')
-    await anchor.selectOption({ label: 'Middle' })
+    await expect(anchor).toHaveAttribute('data-value', 'middle-ctr')
+    await expect(direction).toHaveAttribute('data-value', 'eaVert')
+    await choose(anchor, 'Middle')
     await modal.locator('.modal-actions button.primary').click(pick)
     await expect.poll(() => slideXml(page, pptx)).not.toContain('anchorCtr')
     expect(count(await slideXml(page, pptx), /<a:tcPr[^>]*\banchor="ctr"/g)).toBe(4)

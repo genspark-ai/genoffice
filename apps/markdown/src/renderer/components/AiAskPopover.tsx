@@ -7,32 +7,25 @@
  *
  * Mounted at the app root with fixed positioning; ProseMirror's coordsAtPos
  * already speaks viewport coordinates. Positions refresh while the document
- * scrolls; outside clicks commit non-empty text into the queue (it stays
- * editable there) instead of discarding it.
+ * scrolls. An outside click only closes a new note and keeps its text for the
+ * next time; an edit to a queued one is saved.
  */
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { ReactElement } from 'react'
-import { IconAiSpark, useImeEnterGuard } from '@genoffice/ui'
+import {
+  AiAskBox,
+  IconAiSpark,
+  useAiPanelPrefs,
+  type AiAskAnchor,
+  type AiAskIconName,
+} from '@genoffice/ui'
 import type { Editor } from '@tiptap/core'
 import { NodeSelection } from '@tiptap/pm/state'
 import { CellSelection } from '@tiptap/pm/tables'
-import { useAiPanelPrefs } from '@genoffice/ui'
 import { useI18n, type StringKey } from '../i18n/locale'
 import { AI_QUEUE_ANCHOR_CLICK, queueAnchorRange } from '../editor/aiQueueAnchors'
 import { setInactiveSelectionShown } from '../editor/inactiveSelection'
-import {
-  EDIT_INSTRUCTION_MAX,
-  EDIT_QUEUE_MAX,
-  truncate,
-  type EditQueueItem,
-} from '../ai/edit-queue'
-
-interface AnchorRect {
-  left: number
-  top: number
-  right: number
-  bottom: number
-}
+import { EDIT_INSTRUCTION_MAX, EDIT_QUEUE_MAX, type EditQueueItem } from '../ai/edit-queue'
 
 interface Props {
   editor: Editor
@@ -48,20 +41,45 @@ interface Props {
 
 type OpenState = { mode: 'new' } | { mode: 'edit'; qid: string }
 
-const WIDTH = 340
-const GAP = 8
-const EDGE = 8
-const EST_HEIGHT = 150
-
 type SelectionKind = 'image' | 'table' | 'code' | 'task' | 'text'
 
+interface QuickAction {
+  icon: AiAskIconName
+  /** the instruction the AI gets */
+  prompt: StringKey
+  /** what the menu says, where the instruction is too long for it */
+  label?: StringKey
+  /** needs the user's own words: goes into the field instead of running */
+  fill?: boolean
+}
+
+const POLISH: QuickAction = { icon: 'polish', prompt: 'aiChipPolish', label: 'aiAskPolish' }
+const GRAMMAR: QuickAction = { icon: 'grammar', prompt: 'aiChipFixGrammar' }
+
 /** Suggestions match what the AI can actually do to the selected element */
-const CHIP_KEYS: Record<SelectionKind, StringKey[]> = {
-  image: ['aiChipReplaceImage', 'aiChipRegenImage', 'aiChipImageCaption'],
-  table: ['aiChipTableEdit', 'aiChipPolish', 'aiChipFixGrammar'],
-  code: ['aiChipExplainCode', 'aiChipFixCode', 'aiChipCommentCode'],
-  task: ['aiChipSplitTasks', 'aiChipPrioritizeTasks', 'aiChipPolish'],
-  text: ['aiChipPolish', 'aiChipShorten', 'aiChipExpand', 'aiChipFixGrammar'],
+const ACTIONS: Record<SelectionKind, QuickAction[]> = {
+  image: [
+    { icon: 'image', prompt: 'aiChipReplaceImage', fill: true },
+    { icon: 'regenerate', prompt: 'aiChipRegenImage' },
+    { icon: 'caption', prompt: 'aiChipImageCaption' },
+  ],
+  table: [{ icon: 'table', prompt: 'aiChipTableEdit', fill: true }, POLISH, GRAMMAR],
+  code: [
+    { icon: 'explain', prompt: 'aiChipExplainCode', label: 'aiAskExplainCode' },
+    { icon: 'fixCode', prompt: 'aiChipFixCode', label: 'aiAskFixCode' },
+    { icon: 'comment', prompt: 'aiChipCommentCode', label: 'aiAskCommentCode' },
+  ],
+  task: [
+    { icon: 'split', prompt: 'aiChipSplitTasks', label: 'aiAskSplitTasks' },
+    { icon: 'prioritize', prompt: 'aiChipPrioritizeTasks', label: 'aiAskPrioritizeTasks' },
+    POLISH,
+  ],
+  text: [
+    POLISH,
+    { icon: 'shorten', prompt: 'aiChipShorten', label: 'aiAskShorten' },
+    { icon: 'expand', prompt: 'aiChipExpand', label: 'aiAskExpand' },
+    GRAMMAR,
+  ],
 }
 
 function selectionKind(editor: Editor): SelectionKind {
@@ -82,7 +100,7 @@ function selectionKind(editor: Editor): SelectionKind {
 }
 
 /** viewport rect of a PM position range */
-function rangeRect(editor: Editor, from: number, to: number): AnchorRect | null {
+function rangeRect(editor: Editor, from: number, to: number): AiAskAnchor | null {
   try {
     const a = editor.view.coordsAtPos(from)
     const b = editor.view.coordsAtPos(to)
@@ -94,6 +112,17 @@ function rangeRect(editor: Editor, from: number, to: number): AnchorRect | null 
     }
   } catch {
     return null // positions can be transiently unmappable mid-transaction
+  }
+}
+
+/** the selected paragraph runs from right to left */
+function isRtlAt(editor: Editor): boolean {
+  try {
+    const { node } = editor.view.domAtPos(editor.state.selection.from)
+    const el = node instanceof Element ? node : node.parentElement
+    return !!el && getComputedStyle(el).direction === 'rtl'
+  } catch {
+    return false
   }
 }
 
@@ -111,20 +140,14 @@ export function AiAskPopover({
   const [trigger, setTrigger] = useState<{ left: number; top: number } | null>(null)
   const [open, setOpen] = useState<OpenState | null>(null)
   const [kind, setKind] = useState<SelectionKind>('text')
-  const [text, setText] = useState('')
-  const [rect, setRect] = useState<AnchorRect | null>(null)
-  const boxRef = useRef<HTMLDivElement>(null)
-  const inputRef = useRef<HTMLInputElement>(null)
-  const ime = useImeEnterGuard()
+  const [rect, setRect] = useState<AiAskAnchor | null>(null)
 
   const openRef = useRef(open)
   openRef.current = open
-  const textRef = useRef(text)
-  textRef.current = text
-  const queueFullRef = useRef(queueFull)
-  queueFullRef.current = queueFull
+  /** a new note left unsent, back in the field the next time */
+  const draftRef = useRef('')
 
-  const anchorRect = useCallback((): AnchorRect | null => {
+  const anchorRect = useCallback((): AiAskAnchor | null => {
     const state = openRef.current
     if (!state) return null
     if (state.mode === 'edit') {
@@ -181,7 +204,6 @@ export function AiAskPopover({
       const qid = (e as CustomEvent<{ qid: string }>).detail?.qid
       const item = qid ? getItem(qid) : undefined
       if (!item) return
-      setText(item.instruction)
       setOpen({ mode: 'edit', qid: item.qid })
       setTrigger(null)
     }
@@ -203,212 +225,25 @@ export function AiAskPopover({
     }
   }, [open, anchorRect])
 
-  useEffect(() => {
-    if (open) {
-      inputRef.current?.focus()
-      inputRef.current?.select()
-    }
-  }, [open])
-
   const close = useCallback(() => {
     setOpen(null)
-    setText('')
     setInactiveSelectionShown(editor, false)
   }, [editor])
 
-  /** outside click keeps whatever was typed: a new note lands in the queue, an edit is saved */
-  const commitOrClose = useCallback(() => {
-    const state = openRef.current
-    const value = textRef.current.trim()
-    if (state && value) {
-      if (state.mode === 'edit') onQueueUpdate(state.qid, value)
-      else if (!queueFullRef.current) onQueueAdd(value)
-    }
-    close()
-  }, [onQueueAdd, onQueueUpdate, close])
-
   // switching the chip off dismisses a popover it opened; an edit of a queued anchor stays
   useEffect(() => {
-    if (!showAskTrigger && openRef.current?.mode === 'new') commitOrClose()
-  }, [showAskTrigger, commitOrClose])
-
-  useEffect(() => {
-    if (!open) return
-    const onPointerDown = (e: PointerEvent) => {
-      if (boxRef.current?.contains(e.target as Node)) return
-      commitOrClose()
-    }
-    document.addEventListener('pointerdown', onPointerDown, true)
-    return () => document.removeEventListener('pointerdown', onPointerDown, true)
-  }, [open, commitOrClose])
+    if (!showAskTrigger && openRef.current?.mode === 'new') close()
+  }, [showAskTrigger, close])
 
   // the input takes the DOM selection with it: keep the targeted range visible while the popover is open
   const openFromSelection = () => {
-    setText('')
     setKind(selectionKind(editor))
     setOpen({ mode: 'new' })
     setTrigger(null)
     setInactiveSelectionShown(editor, true)
   }
 
-  const canSubmit = text.trim().length > 0
   const editItem = open?.mode === 'edit' ? getItem(open.qid) : undefined
-
-  const excerpt = (() => {
-    if (!open) return ''
-    if (open.mode === 'edit') {
-      const range = queueAnchorRange(editor.state, open.qid)
-      return range
-        ? editor.state.doc.textBetween(range.from, range.to, ' ', ' ')
-        : (editItem?.capturedText ?? '')
-    }
-    const { from, to } = editor.state.selection
-    return editor.state.doc.textBetween(from, to, ' ', ' ')
-  })()
-    .replace(/\s+/g, ' ')
-    .trim()
-
-  let box: ReactElement | null = null
-  if (open && rect) {
-    const height = boxRef.current?.offsetHeight ?? EST_HEIGHT
-    const below = rect.bottom + GAP
-    const above = rect.top - GAP - height
-    const top =
-      below + height <= window.innerHeight - EDGE
-        ? below
-        : above >= EDGE
-          ? above
-          : Math.max(EDGE, window.innerHeight - EDGE - height)
-    const left = Math.min(
-      Math.max(EDGE, (rect.left + rect.right) / 2 - WIDTH / 2),
-      Math.max(EDGE, window.innerWidth - WIDTH - EDGE),
-    )
-    box = (
-      <div
-        ref={boxRef}
-        className="ai-ask-pop"
-        style={{ left, top, width: WIDTH }}
-        role="dialog"
-        onKeyDown={(e) => {
-          if (e.key === 'Escape') {
-            e.preventDefault()
-            e.stopPropagation()
-            close()
-          }
-        }}
-      >
-        <button
-          type="button"
-          className="ai-ask-pop-close"
-          data-tip={t('aiCancel')}
-          aria-label={t('aiCancel')}
-          onClick={close}
-        >
-          <svg viewBox="0 0 24 24" width="12" height="12" fill="none" aria-hidden>
-            <path
-              d="M6 6l12 12M18 6L6 18"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-            />
-          </svg>
-        </button>
-        <div className="ai-ask-pop-title">
-          {t(open.mode === 'edit' ? 'aiAskEditTitle' : 'aiAskTitle')}
-        </div>
-        {excerpt && <div className="ai-ask-pop-sub">{truncate(excerpt, 60)}</div>}
-        <input
-          ref={inputRef}
-          className="ai-ask-pop-input"
-          value={text}
-          maxLength={EDIT_INSTRUCTION_MAX}
-          placeholder={t('aiAskPlaceholder')}
-          onChange={(e) => setText(e.target.value)}
-          onCompositionStart={ime.handleCompositionStart}
-          onCompositionEnd={ime.handleCompositionEnd}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' && !ime.isImeConfirm(e.nativeEvent)) {
-              e.preventDefault()
-              if (!canSubmit) return
-              if (open.mode === 'edit') {
-                onQueueUpdate(open.qid, text.trim())
-                close()
-              } else if (!queueFull) {
-                onQueueAdd(text.trim())
-                close()
-              }
-            }
-          }}
-        />
-        {open.mode === 'new' && (
-          <div className="ai-ask-pop-chips">
-            {CHIP_KEYS[kind].map((key) => (
-              <button
-                key={key}
-                className="ai-ask-chip"
-                // filling rather than submitting: the shorthand almost always wants a qualifier
-                onClick={() => {
-                  setText(t(key))
-                  inputRef.current?.focus()
-                }}
-              >
-                {t(key)}
-              </button>
-            ))}
-          </div>
-        )}
-        <div className="ai-ask-pop-foot">
-          {open.mode === 'edit' ? (
-            <>
-              <button
-                className="ai-ask-cancel"
-                onClick={() => {
-                  onQueueRemove(open.qid)
-                  close()
-                }}
-              >
-                {t('blockDelete')}
-              </button>
-              <button
-                className="ai-ask-confirm"
-                disabled={!canSubmit}
-                onClick={() => {
-                  onQueueUpdate(open.qid, text.trim())
-                  close()
-                }}
-              >
-                {t('aiAskUpdate')}
-              </button>
-            </>
-          ) : (
-            <>
-              <button
-                className="ai-ask-cancel"
-                disabled={!canSubmit}
-                onClick={() => {
-                  onSendNow(text.trim())
-                  close()
-                }}
-              >
-                {t('aiAskSendNow')}
-              </button>
-              <button
-                className="ai-ask-confirm"
-                disabled={!canSubmit || queueFull}
-                data-tip={queueFull ? t('aiQueueFullNotice', { max: EDIT_QUEUE_MAX }) : undefined}
-                onClick={() => {
-                  onQueueAdd(text.trim())
-                  close()
-                }}
-              >
-                {t('aiAskQueue')}
-              </button>
-            </>
-          )}
-        </div>
-      </div>
-    )
-  }
 
   return (
     <>
@@ -424,7 +259,56 @@ export function AiAskPopover({
           {t('aiAskBtn')}
         </button>
       )}
-      {box}
+      {open && (
+        <AiAskBox
+          key={open.mode === 'edit' ? open.qid : 'new'}
+          anchor={rect}
+          rtl={isRtlAt(editor)}
+          label={t(open.mode === 'edit' ? 'aiAskEditTitle' : 'aiAskTitle')}
+          placeholder={t('aiAskPlaceholder')}
+          sendLabel={t('aiAskSendNow')}
+          maxLength={EDIT_INSTRUCTION_MAX}
+          initialText={open.mode === 'edit' ? editItem?.instruction : draftRef.current}
+          actions={ACTIONS[kind].map(({ icon, prompt, label, fill }) => ({
+            icon,
+            prompt: t(prompt),
+            label: t(label ?? prompt),
+            fill,
+          }))}
+          onDraft={(text) => {
+            draftRef.current = text
+          }}
+          onSend={(text) => {
+            onSendNow(text)
+            close()
+          }}
+          queue={{
+            label: t('aiAskQueue'),
+            fullTip: queueFull ? t('aiQueueFullNotice', { max: EDIT_QUEUE_MAX }) : undefined,
+            onAdd: (text) => {
+              onQueueAdd(text)
+              close()
+            },
+          }}
+          edit={
+            open.mode === 'edit'
+              ? {
+                  deleteLabel: t('blockDelete'),
+                  updateLabel: t('aiAskUpdate'),
+                  onDelete: () => {
+                    onQueueRemove(open.qid)
+                    close()
+                  },
+                  onUpdate: (text) => {
+                    onQueueUpdate(open.qid, text)
+                    close()
+                  },
+                }
+              : undefined
+          }
+          onClose={close}
+        />
+      )}
     </>
   )
 }

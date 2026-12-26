@@ -1,10 +1,61 @@
-import { useEffect, useRef, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import type { ReactElement } from 'react'
-import { DEFAULT_HEADER_FOOTER, DEFAULT_WATERMARK } from './stamps'
+import { flushSync } from 'react-dom'
+import { ColorDropdown, NumberSpin, dialogTitle, fieldLabel, rangeAt } from '@genoffice/ui'
+import { DEFAULT_HEADER_FOOTER, DEFAULT_WATERMARK, renderWatermark } from './stamps'
 import type { HeaderFooterConfig, WatermarkConfig } from './stamps'
 import type { TFunc } from './i18n/locale'
-import { ColorPickerPopover } from './ColorPicker'
+import { FieldError } from './field-error'
 import { useModalDialog } from './modal-dialog'
+import { isWrongInteger } from './view-config'
+
+type HeaderFooterText =
+  'headerLeft' | 'headerCenter' | 'headerRight' | 'footerLeft' | 'footerCenter' | 'footerRight'
+
+/** An A4 sheet, small enough to stand beside the fields in a 480px-high window */
+const SHEET_W = 170
+const SHEET_H = 240
+const LINES = 17
+
+/** The watermark on a page, drawn by the code that draws the stamps */
+function WatermarkPreview({ wm }: { wm: WatermarkConfig }): ReactElement {
+  const { text, angle, color, sizeRatio } = wm
+  const image = useMemo(
+    // half the size in points: the bitmap has four pixels to a point
+    () => renderWatermark({ text, angle, color, sizeRatio, opacity: 1 }, SHEET_W / 2, SHEET_H / 2),
+    [text, angle, color, sizeRatio],
+  )
+  return (
+    <div className="dlg-page">
+      <svg
+        width={SHEET_W}
+        height={SHEET_H}
+        viewBox={`0 0 ${SHEET_W} ${SHEET_H}`}
+        aria-hidden="true"
+      >
+        <rect className="dlg-page-paper" x={0.5} y={0.5} width={SHEET_W - 1} height={SHEET_H - 1} />
+        {Array.from({ length: LINES }, (_, i) => (
+          <rect
+            key={i}
+            className="dlg-page-gutter"
+            x={20}
+            y={23 + i * 12}
+            width={i % 6 === 5 ? 72 : SHEET_W - 40}
+            height={2}
+          />
+        ))}
+        {image && (
+          <image
+            href={`data:image/png;base64,${image}`}
+            width={SHEET_W}
+            height={SHEET_H}
+            opacity={wm.opacity}
+          />
+        )}
+      </svg>
+    </div>
+  )
+}
 
 /** Watermark / header-footer config dialog; on confirm App generates stamps and marks unsaved changes */
 export function StampDialog({
@@ -19,203 +70,205 @@ export function StampDialog({
   const [tab, setTab] = useState<'watermark' | 'hf'>('watermark')
   const [wm, setWm] = useState<WatermarkConfig>(DEFAULT_WATERMARK)
   const [hf, setHf] = useState<HeaderFooterConfig>(DEFAULT_HEADER_FOOTER)
-  const [colorOpen, setColorOpen] = useState(false)
-  const colorWrapRef = useRef<HTMLSpanElement>(null)
-  // The color popover handles Escape itself while open
-  const dialogRef = useModalDialog(onCancel, { escape: !colorOpen })
+  const [startText, setStartText] = useState(String(DEFAULT_HEADER_FOOTER.startAt))
+  const startRef = useRef<HTMLInputElement>(null)
+  const dialogRef = useModalDialog(onCancel)
 
-  // outside-click / Escape close for the color popover (no blur close: the
-  // native "More Colors" dialog blurs the window while it is open)
-  useEffect(() => {
-    if (!colorOpen) return
-    const onDown = (event: MouseEvent): void => {
-      if (!colorWrapRef.current?.contains(event.target as Node)) setColorOpen(false)
+  const texts = [
+    hf.headerLeft,
+    hf.headerCenter,
+    hf.headerRight,
+    hf.footerLeft,
+    hf.footerCenter,
+    hf.footerRight,
+  ]
+  const hfUsed = hf.pageNumber || texts.some((s) => s.trim())
+  // {page} counts from the start number too
+  const startUsed = hf.pageNumber || texts.some((s) => s.includes('{page}'))
+  const startWrong = startUsed && isWrongInteger(startText, 1)
+  const startMissing = startUsed && startText.trim() === ''
+  const startBad = startWrong || startMissing
+  // a start number that stops OK can be on the other tab: there OK leads to it
+  const canApply = (wm.text.trim().length > 0 || hfUsed) && !(startBad && tab === 'hf')
+  const apply = () => {
+    if (startBad) {
+      flushSync(() => setTab('hf'))
+      startRef.current?.focus()
+      return
     }
-    const onKey = (event: KeyboardEvent): void => {
-      if (event.key === 'Escape') setColorOpen(false)
-    }
-    window.addEventListener('pointerdown', onDown, true)
-    window.addEventListener('keydown', onKey)
-    return () => {
-      window.removeEventListener('pointerdown', onDown, true)
-      window.removeEventListener('keydown', onKey)
-    }
-  }, [colorOpen])
+    const startAt = startUsed ? Number(startText) : DEFAULT_HEADER_FOOTER.startAt
+    onApply(wm.text.trim() ? wm : null, hfUsed ? { ...hf, startAt } : null)
+  }
 
-  const hfUsed =
-    hf.pageNumber ||
-    [
-      hf.headerLeft,
-      hf.headerCenter,
-      hf.headerRight,
-      hf.footerLeft,
-      hf.footerCenter,
-      hf.footerRight,
-    ].some((s) => s.trim())
-  const canApply = wm.text.trim().length > 0 || hfUsed
-
-  const field = (key: keyof HeaderFooterConfig, label: string): ReactElement => (
-    <label className="pdf-field">
-      <span>{label}</span>
-      <input
-        className="pdf-modal-input"
-        value={String(hf[key])}
-        onChange={(e) => setHf({ ...hf, [key]: e.target.value })}
-      />
+  const field = (key: HeaderFooterText, label: string): ReactElement => (
+    <label className="dlg-field">
+      <span className="dlg-label">{fieldLabel(label)}</span>
+      <input value={hf[key]} onChange={(e) => setHf({ ...hf, [key]: e.target.value })} />
     </label>
   )
 
+  const range = (
+    label: string,
+    unit: string,
+    [min, max]: [number, number],
+    value: number,
+    onChange: (value: number) => void,
+  ): ReactElement => (
+    <label className="dlg-field">
+      <span className="dlg-label">{fieldLabel(label)}</span>
+      <span className="stamp-range">
+        <input
+          type="range"
+          min={min}
+          max={max}
+          value={value}
+          style={rangeAt(value, min, max)}
+          onChange={(e) => onChange(Number(e.target.value))}
+        />
+        <span className="stamp-range-value">
+          {value}
+          {unit}
+        </span>
+      </span>
+    </label>
+  )
+
+  const tabs = [
+    ['watermark', t('watermark')],
+    ['hf', t('headerFooter')],
+  ] as const
+
   return (
-    <div className="pdf-modal-mask" onClick={onCancel}>
+    <div className="modal-backdrop">
       <div
         ref={dialogRef}
-        className="pdf-modal pdf-modal-wide"
+        className="modal dlg pdf-one pdf-stamp-dialog"
         role="dialog"
         aria-modal="true"
         aria-label={t('stampTitle')}
-        onClick={(e) => e.stopPropagation()}
       >
-        <div className="pdf-modal-title">{t('stampTitle')}</div>
-        <div className="pdf-sign-tabs">
-          <button
-            className={`pdf-sign-tab${tab === 'watermark' ? ' active' : ''}`}
-            onClick={() => setTab('watermark')}
-          >
-            {t('watermark')}
-          </button>
-          <button
-            className={`pdf-sign-tab${tab === 'hf' ? ' active' : ''}`}
-            onClick={() => setTab('hf')}
-          >
-            {t('headerFooter')}
-          </button>
+        <h2>{dialogTitle(t('stampTitle'))}</h2>
+        <div className="dlg-tabs" role="tablist">
+          {tabs.map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              role="tab"
+              aria-selected={tab === id}
+              className={tab === id ? 'active' : ''}
+              onClick={() => setTab(id)}
+            >
+              {label}
+            </button>
+          ))}
         </div>
 
-        {tab === 'watermark' ? (
-          <>
-            <label className="pdf-field">
-              <span>{t('watermarkText')}</span>
-              <input
-                className="pdf-modal-input"
-                value={wm.text}
-                placeholder={t('watermarkPlaceholder')}
-                onChange={(e) => setWm({ ...wm, text: e.target.value })}
-              />
-            </label>
-            <label className="pdf-field">
-              <span>{t('watermarkAngle')}</span>
-              <input
-                type="range"
-                min={-90}
-                max={90}
-                value={wm.angle}
-                onChange={(e) => setWm({ ...wm, angle: Number(e.target.value) })}
-              />
-              <em>{wm.angle}°</em>
-            </label>
-            <label className="pdf-field">
-              <span>{t('watermarkOpacity')}</span>
-              <input
-                type="range"
-                min={5}
-                max={100}
-                value={Math.round(wm.opacity * 100)}
-                onChange={(e) => setWm({ ...wm, opacity: Number(e.target.value) / 100 })}
-              />
-              <em>{Math.round(wm.opacity * 100)}%</em>
-            </label>
-            <label className="pdf-field">
-              <span>{t('watermarkSize')}</span>
-              <input
-                type="range"
-                min={4}
-                max={22}
-                value={Math.round(wm.sizeRatio * 100)}
-                onChange={(e) => setWm({ ...wm, sizeRatio: Number(e.target.value) / 100 })}
-              />
-              <em>{Math.round(wm.sizeRatio * 100)}%</em>
-            </label>
-            <div className="pdf-field">
-              <span>{t('drawColor')}</span>
-              <span ref={colorWrapRef} className="pdf-color-well-wrap">
-                <button
-                  type="button"
-                  className="pdf-color-well"
-                  style={{ background: wm.color }}
-                  aria-label={t('drawColor')}
-                  aria-haspopup="dialog"
-                  aria-expanded={colorOpen}
-                  onClick={() => setColorOpen((v) => !v)}
-                />
-                {colorOpen && (
-                  <ColorPickerPopover
-                    className="pdf-color-well-pop"
-                    value={wm.color}
-                    onPick={(hex) => setWm((prev) => ({ ...prev, color: hex }))}
-                    onClose={() => setColorOpen(false)}
-                  />
+        {/* both tabs are laid out, so the dialog is as high as the higher one */}
+        <div className="dlg-body pdf-tabs stamp-tabs">
+          <div className="stamp-watermark" inert={tab !== 'watermark'}>
+            <div className="dlg-panel">
+              <div className="dlg-group">
+                <div className="dlg-grid">
+                  <label className="dlg-field">
+                    <span className="dlg-label">{fieldLabel(t('watermarkText'))}</span>
+                    <input
+                      value={wm.text}
+                      placeholder={t('watermarkPlaceholder')}
+                      onChange={(e) => setWm({ ...wm, text: e.target.value })}
+                    />
+                  </label>
+                  {range(t('watermarkSize'), '%', [4, 22], Math.round(wm.sizeRatio * 100), (v) =>
+                    setWm({ ...wm, sizeRatio: v / 100 }),
+                  )}
+                  {range(t('watermarkOpacity'), '%', [5, 100], Math.round(wm.opacity * 100), (v) =>
+                    setWm({ ...wm, opacity: v / 100 }),
+                  )}
+                  {/* not a label: a press on the palette's blank area would reach the field */}
+                  <div className="dlg-field">
+                    <span className="dlg-label">{fieldLabel(t('drawColor'))}</span>
+                    <ColorDropdown
+                      value={wm.color.slice(1).toUpperCase()}
+                      ariaLabel={t('drawColor')}
+                      strings={{
+                        themeColors: t('themeColors'),
+                        standardColors: t('standardColors'),
+                        moreColors: t('moreColors'),
+                      }}
+                      onPick={(hex) => {
+                        if (hex) setWm((prev) => ({ ...prev, color: `#${hex.toLowerCase()}` }))
+                      }}
+                    />
+                  </div>
+                  {range(t('watermarkAngle'), '°', [-90, 90], wm.angle, (v) =>
+                    setWm({ ...wm, angle: v }),
+                  )}
+                </div>
+              </div>
+            </div>
+            <WatermarkPreview wm={wm} />
+          </div>
+          <div inert={tab !== 'hf'}>
+            <div className="dlg-panel">
+              <div className="dlg-group">
+                <div className="dlg-grid">
+                  {field('headerLeft', t('hfHeaderLeft'))}
+                  {field('headerCenter', t('hfHeaderCenter'))}
+                  {field('headerRight', t('hfHeaderRight'))}
+                </div>
+              </div>
+              <div className="dlg-group">
+                <div className="dlg-grid">
+                  {field('footerLeft', t('hfFooterLeft'))}
+                  {field('footerCenter', t('hfFooterCenter'))}
+                  {field('footerRight', t('hfFooterRight'))}
+                </div>
+              </div>
+              <div className="dlg-group">
+                <div className="dlg-check-list">
+                  <label className="dlg-check">
+                    <input
+                      type="checkbox"
+                      checked={hf.pageNumber}
+                      onChange={(e) => setHf({ ...hf, pageNumber: e.target.checked })}
+                    />
+                    {t('hfPageNumber')}
+                  </label>
+                </div>
+                {startUsed && (
+                  <div className="dlg-grid">
+                    <label className="dlg-field">
+                      <span className="dlg-label">{fieldLabel(t('hfStartAt'))}</span>
+                      <NumberSpin>
+                        <input
+                          ref={startRef}
+                          type="number"
+                          min={1}
+                          value={startText}
+                          aria-invalid={startWrong}
+                          aria-describedby={startWrong ? 'pdf-stamp-start-error' : undefined}
+                          onChange={(e) => setStartText(e.target.value)}
+                        />
+                      </NumberSpin>
+                    </label>
+                    <FieldError
+                      id="pdf-stamp-start-error"
+                      error={startWrong ? t('numberMinErr', { min: 1 }) : null}
+                      reserve={[t('numberMinErr', { min: 1 })]}
+                    />
+                  </div>
                 )}
-              </span>
+                <p className="pdf-dlg-note">{t('hfTokenHint')}</p>
+              </div>
             </div>
-            <div
-              className="pdf-wm-preview"
-              style={{ color: wm.color, opacity: Math.max(wm.opacity, 0.25) }}
-            >
-              <span
-                style={{
-                  transform: `rotate(${-wm.angle}deg)`,
-                  fontSize: Math.round(wm.sizeRatio * 236),
-                }}
-              >
-                {wm.text || t('watermarkPlaceholder')}
-              </span>
-            </div>
-          </>
-        ) : (
-          <>
-            <div className="pdf-field-grid">
-              {field('headerLeft', t('hfHeaderLeft'))}
-              {field('headerCenter', t('hfHeaderCenter'))}
-              {field('headerRight', t('hfHeaderRight'))}
-              {field('footerLeft', t('hfFooterLeft'))}
-              {field('footerCenter', t('hfFooterCenter'))}
-              {field('footerRight', t('hfFooterRight'))}
-            </div>
-            <label className="pdf-field">
-              <input
-                type="checkbox"
-                checked={hf.pageNumber}
-                onChange={(e) => setHf({ ...hf, pageNumber: e.target.checked })}
-              />
-              <span>{t('hfPageNumber')}</span>
-            </label>
-            {hf.pageNumber && (
-              <label className="pdf-field">
-                <span>{t('hfStartAt')}</span>
-                <input
-                  className="pdf-modal-input pdf-input-sm"
-                  type="number"
-                  min={1}
-                  value={hf.startAt}
-                  onChange={(e) =>
-                    setHf({ ...hf, startAt: Math.max(1, Number(e.target.value) || 1) })
-                  }
-                />
-              </label>
-            )}
-            <div className="pdf-sign-hint">{t('hfTokenHint')}</div>
-          </>
-        )}
+          </div>
+        </div>
 
-        <div className="pdf-modal-actions">
-          <button className="pdf-modal-btn" onClick={onCancel}>
+        <div className="modal-actions">
+          <span className="dlg-actions-gap" />
+          <button type="button" onClick={onCancel}>
             {t('cancel')}
           </button>
-          <button
-            className="pdf-modal-btn primary"
-            disabled={!canApply}
-            onClick={() => onApply(wm.text.trim() ? wm : null, hfUsed ? hf : null)}
-          >
+          <button type="button" className="btn-primary" disabled={!canApply} onClick={apply}>
             {t('ok')}
           </button>
         </div>

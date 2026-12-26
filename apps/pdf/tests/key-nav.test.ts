@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { navAction, shouldHandleDocumentUndo } from '../src/renderer/keyNav'
+import { navAction, shouldHandleDocumentUndo, waitsForDialog } from '../src/renderer/keyNav'
 
 describe('navAction', () => {
   it('steps a whole page on ArrowDown/ArrowUp when focus is in the thumbnail sidebar', () => {
@@ -39,7 +39,7 @@ describe('navAction', () => {
 
 describe('shouldHandleDocumentUndo', () => {
   it('leaves native undo alone in text-entry controls', () => {
-    for (const type of ['email', 'password', 'search', 'tel', 'text', 'url']) {
+    for (const type of ['email', 'number', 'password', 'search', 'tel', 'text', 'url']) {
       const input = document.createElement('input')
       input.type = type
       expect(shouldHandleDocumentUndo(input, 'z', true), type).toBe(false)
@@ -51,7 +51,7 @@ describe('shouldHandleDocumentUndo', () => {
   })
 
   it('keeps document undo for choice, non-text, and read-only controls', () => {
-    for (const type of ['checkbox', 'number', 'radio', 'range']) {
+    for (const type of ['checkbox', 'radio', 'range']) {
       const input = document.createElement('input')
       input.type = type
       expect(shouldHandleDocumentUndo(input, 'z', true), type).toBe(true)
@@ -67,5 +67,13 @@ describe('shouldHandleDocumentUndo', () => {
     expect(shouldHandleDocumentUndo(target, 'z', true)).toBe(true)
     expect(shouldHandleDocumentUndo(target, 'y', true)).toBe(true)
     expect(shouldHandleDocumentUndo(document.createElement('input'), 'z', false)).toBe(true)
+  })
+})
+
+describe('waitsForDialog', () => {
+  it('holds back undo, redo, print, find and zoom, and lets save and the field keys through', () => {
+    for (const key of ['z', 'Z', 'p', 'f', '=', '+', '-', '0'])
+      expect(waitsForDialog(key), key).toBe(true)
+    for (const key of ['s', 'a', 'c', 'v', 'x']) expect(waitsForDialog(key), key).toBe(false)
   })
 })

@@ -9,6 +9,7 @@ import { mkdtemp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { launchShell, closeAndSaveVideo, waitForPageWithUrl } from './helpers'
+import { pressCell } from './sheets-grid'
 
 process.env.GENOFFICE_DEBUG_HOOKS = '1'
 
@@ -46,16 +47,8 @@ test('the target cell shows the formula while Insert Function is open', async ()
       timeout: 30_000,
     })
     await sheets.waitForTimeout(1_500)
-    const grid = await sheets.evaluate(() => {
-      for (const canvas of document.querySelectorAll('canvas')) {
-        const rect = canvas.getBoundingClientRect()
-        if (rect.width > 500 && rect.height > 300) return { x: rect.x, y: rect.y }
-      }
-      return null
-    })
-    if (!grid) throw new Error('worksheet canvas not found')
     await debugSheet(sheets, 'return sheet.getRange(0, 0, 3, 1).setValues([[1], [2], [3]])')
-    await sheets.mouse.click(grid.x + 46 + 43, grid.y + 24 + 12)
+    await pressCell(sheets, 0, 0)
     await debugSheet(sheets, 'sheet.getRange(4, 0, 1, 1).activate()')
 
     // the catalog is open: the cell shows "=", the stored cell is still empty
@@ -66,7 +59,7 @@ test('the target cell shows the formula while Insert Function is open', async ()
     await sheets.screenshot({ path: test.info().outputPath('catalog.png') })
 
     // Cancel: the cell is as it was
-    await insert.locator('.dialog-actions .secondary').click()
+    await insert.locator('.modal-actions button:not(.primary)').click()
     await expect(insert).toBeHidden()
     await expect.poll(() => a5(sheets)).toEqual({ shown: null, formula: '' })
 
@@ -76,10 +69,10 @@ test('the target cell shows the formula while Insert Function is open', async ()
     await insert.locator('input').first().fill('SUM')
     await insert
       .locator('.fn-row')
-      .filter({ hasText: /^SUM\(/ })
+      .filter({ has: sheets.locator('strong', { hasText: /^SUM$/ }) })
       .first()
       .click()
-    await insert.locator('.dialog-actions .primary-action').click()
+    await insert.locator('.modal-actions .primary').click()
     const args = sheets.locator('.function-args-dialog')
     await expect(args).toBeVisible()
     await expect.poll(() => a5(sheets)).toEqual({ shown: '=SUM()', formula: '' })
@@ -88,7 +81,7 @@ test('the target cell shows the formula while Insert Function is open', async ()
     await sheets.screenshot({ path: test.info().outputPath('arguments.png') })
 
     // OK writes the formula; the cell shows its result
-    await args.locator('.dialog-actions .primary-action').click()
+    await args.locator('.modal-actions .primary').click()
     await expect(args).toBeHidden()
     await expect.poll(() => a5(sheets)).toEqual({ shown: 6, formula: '=SUM(A1:A3)' })
     await sheets.screenshot({ path: test.info().outputPath('written.png') })

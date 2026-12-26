@@ -22,12 +22,26 @@
 import type { ActionCtx } from './action-context'
 import type { PictureRenderNode } from '@genoffice/pptx-render'
 import { mediaLabelOf, sanitizeLabel } from './ai/redact'
-import { applySelectionRedaction, saveEditSelection, selectionRedaction } from './TextEditOverlay'
+import { redactLabelsOf } from './ai/redact-view'
+import {
+  applySelectionRedaction,
+  editorRedactLabels,
+  saveEditSelection,
+  selectionRedaction,
+} from './TextEditOverlay'
 
 /** The picture/video/audio shape at `sourceId` on the current slide, if it is one. */
 function pictureAt(ctx: ActionCtx, sourceId: string): PictureRenderNode | null {
   const node = ctx.findNodeCtx(sourceId)?.node
   return node?.type === 'picture' ? node : null
+}
+
+/**
+ * Every label in the deck: all slides, and the text edit in progress, whose marks are
+ * only in the editor DOM until it commits. Masters and speaker notes offer no way to hide.
+ */
+function deckLabels(ctx: ActionCtx): string[] {
+  return [...ctx.slides.flatMap(redactLabelsOf), ...editorRedactLabels()]
 }
 
 /**
@@ -45,7 +59,12 @@ export async function toggleElementRedaction(ctx: ActionCtx, sourceId: string): 
     await applyElementRedaction(ctx, sourceId, null)
     return
   }
-  ctx.setRedactDialog({ sourceId, run: false, seed: pic.name ?? '' })
+  ctx.setRedactDialog({
+    sourceId,
+    run: false,
+    selection: pic.name ?? '',
+    usedLabels: deckLabels(ctx),
+  })
 }
 
 /**
@@ -60,7 +79,12 @@ export function openTextRedaction(ctx: ActionCtx): void {
   }
   // the dialog takes focus; the range is saved and restored when it closes
   saveEditSelection()
-  ctx.setRedactDialog({ sourceId: null, run: true, seed: selectedText() })
+  ctx.setRedactDialog({
+    sourceId: null,
+    run: true,
+    selection: selectedText(),
+    usedLabels: deckLabels(ctx),
+  })
 }
 
 /** Confirm (or clear) from the dialog, then hand the result to whichever path is open. */
@@ -101,9 +125,12 @@ async function applyElementRedaction(
   }
 }
 
-/** The text the editor selection covers, as the dialog's starting label. */
+/** The text the editor selection covers, a line per paragraph: a range alone runs them together. */
 function selectedText(): string {
   const sel = window.getSelection()
   if (!sel?.rangeCount) return ''
-  return sel.getRangeAt(0).toString().trim().slice(0, 24)
+  return sel
+    .toString()
+    .replace(/\n{2,}/g, '\n')
+    .trim()
 }

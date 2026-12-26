@@ -96,7 +96,7 @@ export const SUITE_GLYPHS = {
         <path className="wd-f-paper" d="M6.5 2.5h13l6 6v21h-19z" />
         <path d="M19.5 2.5v6h6" />
         <rect
-          className="wd-f-orange"
+          className="wd-f-orange-band"
           x="9.5"
           y="6.5"
           width="8"
@@ -104,7 +104,7 @@ export const SUITE_GLYPHS = {
           style={{ stroke: 'none' }}
         />
         <rect
-          className="wd-f-orange"
+          className="wd-f-orange-band"
           x="9.5"
           y="22.5"
           width="13"
@@ -157,9 +157,9 @@ export const SUITE_GLYPHS = {
     box: 16,
     body: () => (
       <>
-        <circle className="wd-f-blue wd-s-blue" cx="3" cy="3.5" r="1" />
+        <circle className="wd-f-blue-mark wd-s-blue" cx="3" cy="3.5" r="1" />
         <path d="M6.5 3.5h8" />
-        <circle className="wd-f-blue wd-s-blue" cx="3" cy="8.5" r="1" />
+        <circle className="wd-f-blue-mark wd-s-blue" cx="3" cy="8.5" r="1" />
         <path style={GREY} d="M6.5 8.5h3" />
       </>
     ),
@@ -262,14 +262,20 @@ export const SUITE_GLYPHS = {
     box: 32,
     body: () => (
       <>
-        <rect className="wd-f-blue-soft" x="2.5" y="3.5" width="21" height="17" />
+        <rect className="wd-f-paper" x="2.5" y="3.5" width="21" height="17" />
         <path
           className="wd-f-blue-light"
           style={{ stroke: 'none' }}
           d="M2.5 16.42l5.46-5.61 5.46 5.61 3.15-3.23 6.93 7.31H2.5z"
         />
-        <path className="wd-s-blue" d="M2.5 16.42l5.46-5.61 5.46 5.61 3.15-3.23 6.93 7.31" />
-        <circle className="wd-f-orange" style={{ stroke: 'none' }} cx="17.62" cy="7.92" r="2.04" />
+        <path className="wd-s-blue-fill" d="M2.5 16.42l5.46-5.61 5.46 5.61 3.15-3.23 6.93 7.31" />
+        <circle
+          className="wd-f-orange-mark"
+          style={{ stroke: 'none' }}
+          cx="17.62"
+          cy="7.92"
+          r="2.04"
+        />
         <rect x="2.5" y="3.5" width="21" height="17" />
       </>
     ),

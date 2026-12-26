@@ -1,0 +1,323 @@
+/* Sheets dialogs, layout of their own: cells: format, zoom, insert and delete, paste special, protection. The shared look is in dialogs.css. */
+
+/* ---- Format Cells ---- */
+
+/* the tabs lie on one another: the largest one gives the size */
+.cell-format-dialog > .dlg-body {
+  display: grid;
+}
+
+.cell-format-dialog > .dlg-body > .dlg-panel {
+  grid-area: 1 / 1;
+  min-width: 0;
+}
+
+.cell-format-dialog .fc-hidden {
+  visibility: hidden;
+}
+
+.fc-number {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 20px;
+}
+
+.modal.dlg .fc-categories {
+  min-width: 132px;
+}
+
+.fc-number-options {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  /* a category with longer labels does not widen the dialog */
+  width: 0;
+  min-width: 100%;
+}
+
+.modal.dlg .fc-number-options .dlg-one {
+  grid-template-columns: max-content minmax(120px, 1fr);
+}
+
+.modal.dlg .fc-number-options > .dlg-note {
+  margin-top: 0;
+}
+
+/* a long cell value does not widen the dialog */
+.fc-sample output {
+  width: 0;
+  min-width: 100%;
+  height: 34px;
+  padding: 0 10px;
+  overflow: hidden;
+  font-size: 13px;
+  line-height: 32px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* the list takes the height the categories leave and scrolls in it */
+.modal.dlg .fc-types {
+  flex: 1 1 0px;
+  grid-template-rows: auto minmax(0, 1fr);
+  min-height: 136px;
+}
+
+.modal.dlg .fc-negatives > button.red {
+  color: var(--danger);
+}
+
+/* Font, Font style and Size as lists; Underline and Color under the first two */
+.fc-faces {
+  display: grid;
+  grid-template-columns: minmax(180px, 1.7fr) minmax(130px, 1fr) minmax(96px, 0.7fr);
+  gap: 12px 14px;
+}
+
+.fc-current {
+  overflow: hidden;
+  line-height: 28px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.modal.dlg .fc-options {
+  height: 114px;
+}
+
+.modal.dlg .fc-options:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--dlg-input-focus);
+}
+
+/* the dialog's width is the labels', not the longest font name's */
+.modal.dlg .fc-options > button {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.modal.dlg .fc-font-color {
+  grid-column: 2 / -1;
+}
+
+.fc-stack {
+  display: grid;
+  gap: 12px;
+}
+
+.modal.dlg .fc-fill {
+  max-width: 220px;
+}
+
+.fc-no-fill {
+  margin-top: 10px;
+}
+
+.modal.dlg .fc-alignment {
+  grid-template-columns: minmax(0, 1fr) minmax(150px, max-content);
+}
+
+/* Excel's rule between the two sides */
+.modal.dlg :is(.fc-alignment, .fc-border) > :last-child {
+  padding-inline-start: 24px;
+  border-inline-start: 1px solid var(--border-subtle);
+}
+
+.modal.dlg :is(.fc-alignment, .fc-border) {
+  gap: 24px;
+}
+
+.modal.dlg .fc-alignment + .dlg-group {
+  margin-top: 18px;
+  padding-top: 18px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.cell-format-dialog .dlg-note + .dlg-check-list {
+  margin-top: 14px;
+}
+
+.fc-effects {
+  display: grid;
+  grid-template-columns: max-content minmax(220px, 1fr);
+  gap: 28px;
+}
+
+.fc-font-preview {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 0;
+  min-width: 100%;
+  height: 64px;
+  white-space: nowrap;
+}
+
+.modal.dlg .fc-border {
+  grid-template-columns: 160px minmax(0, 1fr);
+}
+
+.modal.dlg .fc-border .dlg-list > button {
+  min-height: 24px;
+}
+
+.modal.dlg .fc-border .dlg-above {
+  margin-top: 14px;
+}
+
+.fc-presets {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(min-content, 1fr));
+  gap: 4px;
+}
+
+.fc-presets button,
+.fc-border-diagram button {
+  border: 0;
+  border-radius: 7px;
+  background: none;
+  color: var(--text);
+}
+
+.fc-presets button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 4px;
+  font-size: 12px;
+  line-height: 1.25;
+}
+
+.fc-presets button:hover,
+.fc-border-diagram button:hover {
+  background: var(--dlg-hover);
+}
+
+.modal.dlg .fc-presets button.active,
+.modal.dlg .fc-border-diagram button.active {
+  background: var(--active-bg);
+}
+
+.modal.dlg :is(.fc-presets, .fc-border-diagram) button:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--dlg-input-focus);
+}
+
+/* left and right are the sheet's own in every language */
+.fc-border-diagram {
+  display: grid;
+  grid-template:
+    '. top .' auto
+    'left sheet right' auto
+    '. bottom .' auto / auto auto auto;
+  gap: 4px;
+  place-content: center;
+  place-items: center;
+  direction: ltr;
+}
+
+.fc-border-diagram button {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+}
+
+.fc-border-diagram [data-border='top'] {
+  grid-area: top;
+}
+
+.fc-border-diagram [data-border='left'] {
+  grid-area: left;
+}
+
+.fc-border-diagram [data-border='right'] {
+  grid-area: right;
+}
+
+.fc-border-diagram [data-border='bottom'] {
+  grid-area: bottom;
+}
+
+.fc-border-diagram > svg {
+  grid-area: sheet;
+  box-sizing: content-box;
+  font-size: 12px;
+}
+
+.fc-border-corners {
+  fill: none;
+  stroke: var(--dlg-paper-ink-faint);
+}
+
+.fc-border .dlg-list > button > svg {
+  display: block;
+}
+
+.fc-fill-sample {
+  height: 64px;
+  border-color: var(--dlg-swatch-edge);
+}
+
+/* ---- Zoom ---- */
+
+/* the dialog is as wide as the row of Custom, whose word is long in some languages */
+.modal.dlg.zoom-dialog .dlg-check-list {
+  width: auto;
+}
+
+.zoom-custom-row {
+  display: grid;
+  grid-template-columns: max-content minmax(130px, 1fr);
+  align-items: center;
+  column-gap: 10px;
+}
+
+.modal.dlg .zoom-custom-row > .dlg-error-slot {
+  grid-column: 2;
+}
+
+.zoom-custom-row .number-spin {
+  width: 92px;
+}
+
+/* ---- Paste Special ---- */
+
+/* both lists of options stand in the same two columns */
+.modal.dlg.paste-special-dialog .dlg-panel {
+  grid-template-columns: repeat(2, minmax(0, max-content));
+  column-gap: 28px;
+}
+
+.modal.dlg.paste-special-dialog .dlg-check-list {
+  grid-template-columns: subgrid;
+  width: auto;
+  min-width: 0;
+}
+
+.paste-special-what,
+.paste-special-operations {
+  grid-auto-flow: column;
+}
+
+.paste-special-what {
+  grid-template-rows: repeat(6, auto);
+}
+
+.paste-special-operations {
+  grid-template-rows: repeat(3, auto);
+}
+
+/* ---- Protect Sheet ---- */
+
+.modal.dlg .protect-sheet-permissions {
+  grid-template-rows: repeat(8, auto);
+  grid-template-columns: repeat(2, minmax(0, max-content));
+  grid-auto-flow: column;
+  column-gap: 28px;
+  width: auto;
+  min-width: 0;
+}

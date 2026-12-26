@@ -371,6 +371,7 @@ export async function convertOdtToDocx(odt: Uint8Array): Promise<OdtToDocxResult
   const baseText = styles.textProps(undefined, ['paragraph'])
   const parsed = await parseDocx(
     await buildBlankDocx({
+      plainHeadings: true,
       spacingDefault: { after: 0, line: 240 },
       // a document whose default paragraph style keeps no widow/orphan lines
       // leaves them free (ODF states fo:widows / fo:orphans when it wants them)

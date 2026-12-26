@@ -1,12 +1,12 @@
-import { test, expect } from '@playwright/test'
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { test, expect, type Locator, type Page } from '@playwright/test'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import { closeAndSaveVideo, launchShell, waitForPageWithUrl } from './helpers'
 import type { TabsApi } from '../apps/shell/src/shared/tabs-api'
 import type { HtmlApi } from '../apps/html/src/shared/ipc'
 
-test('tab context menu saves current edits from a background tab and tooltip shows path', async () => {
+test('tab context menu saves current edits from a background tab, and the tab shows the whole file name', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'genoffice-tab-context-'))
   const source = join(dir, 'notes.md')
   const target = join(dir, 'notes-copy.md')
@@ -27,9 +27,11 @@ test('tab context menu saves current edits from a background tab and tooltip sho
     await content.press('Enter')
     await content.pressSequentially('Unsaved context-menu edit.')
 
-    // Hover tooltip includes file path
+    // The tab shows the whole file name and has no tooltip of its own: what a
+    // tab cannot show is on its hover card (the last test of this file)
     const tabItem = home.locator('.tab-bar .tab-item:not(.tab-home)').first()
-    await expect(tabItem).toHaveAttribute('title', `notes.md\n${source}`)
+    await expect(tabItem.locator('.tab-title')).toHaveText('notes.md')
+    await expect(tabItem).not.toHaveAttribute('title')
 
     const tabId = await home.evaluate(async () => {
       const api = (window as unknown as { aiOfficeTabs: TabsApi }).aiOfficeTabs
@@ -150,6 +152,90 @@ test('Present tab has no enabled Save, Save As or Print commands', async () => {
     ])
   } finally {
     await closeAndSaveVideo(launched, 'tab-present-menu')
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+/** the tab of a file, whatever part of its name the strip has room for */
+const tabOfFile = async (page: Page, path: string): Promise<Locator> => {
+  const id = await page.evaluate(async (filePath) => {
+    const api = (window as unknown as { aiOfficeTabs: TabsApi }).aiOfficeTabs
+    return (await api.list()).find((tab) => tab.filePath === filePath)!.id
+  }, path)
+  return page.locator(`.tab-item[data-tab-id="${id}"]`)
+}
+
+/** bring the pointer in from outside the strip and let it rest on a tab */
+const restOn = async (page: Page, tab: Locator): Promise<void> => {
+  const box = (await tab.boundingBox())!
+  await page.mouse.move(box.x + box.width / 2, box.y + 300)
+  await page.mouse.move(box.x + box.width / 2 - 4, box.y + box.height / 2)
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+}
+
+test('hover card has the whole name of a tab, and the folder only for same-named files', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'genoffice-tab-card-'))
+  const longName = 'Quarterly product plan and roadmap review minutes, final draft.md'
+  const long = join(dir, longName)
+  const first = join(dir, 'notes.md')
+  const second = join(dir, 'archive', 'notes.md')
+  await mkdir(join(dir, 'archive'))
+  for (const path of [long, first, second]) await writeFile(path, '# Hover card\n')
+  const launched = await launchShell({
+    onboardingSeen: true,
+    openFile: long,
+    videoDir: 'tab-hover-card',
+  })
+  const { app } = launched
+  try {
+    const home = await waitForPageWithUrl(app, 'shell/out/renderer/index.html')
+    const docTabs = home.locator('.tab-bar .tab-item:not(.tab-home)')
+    await expect(docTabs).toHaveCount(1)
+    // A card is shown only over the window in use. Under a test runner the
+    // window may be neither on screen nor focused, so it is told that it is.
+    await app.evaluate(({ BrowserWindow }) => {
+      for (const win of BrowserWindow.getAllWindows()) {
+        if (win.getParentWindow()) continue
+        win.isVisible = () => true
+        win.isFocused = () => true
+        win.isMinimized = () => false
+      }
+    })
+
+    // a name too long for its tab is cut on the strip, at a whole character
+    const longTab = await tabOfFile(home, long)
+    const cut = (await longTab.locator('.tab-title').textContent()) ?? ''
+    expect(cut).not.toBe(longName)
+    expect(cut.endsWith('…')).toBe(true)
+    expect(longName.startsWith(cut.slice(0, -1))).toBe(true)
+    await expect(longTab).not.toHaveAttribute('title')
+
+    // the card has all of it, and no folder: no other tab has this name
+    await restOn(home, longTab)
+    const card = await waitForPageWithUrl(app, 'tab-card.html')
+    const cardName = card.locator('.tab-card-title')
+    const cardFolder = card.locator('.tab-card-folder')
+    await expect(cardName).toHaveText(longName)
+    await expect(cardFolder).toHaveJSProperty('hidden', true)
+
+    // two files of one name: each card says which folder its file is in
+    for (const path of [first, second])
+      await home.evaluate((p) => window.aiOffice.openPath(p), path)
+    await expect(docTabs).toHaveCount(3)
+    await restOn(home, await tabOfFile(home, first))
+    await expect(cardName).toHaveText('notes.md')
+    await expect(cardFolder).toHaveJSProperty('hidden', false)
+    await expect(card.locator('.tab-card-folder-name')).toHaveText(basename(dir))
+    await restOn(home, await tabOfFile(home, second))
+    await expect(card.locator('.tab-card-folder-name')).toHaveText('archive')
+    await expect(cardName).toHaveText('notes.md')
+
+    // and the one that shares its name with nothing still has none
+    await restOn(home, longTab)
+    await expect(cardName).toHaveText(longName)
+    await expect(cardFolder).toHaveJSProperty('hidden', true)
+  } finally {
+    await closeAndSaveVideo(launched, 'tab-hover-card')
     await rm(dir, { recursive: true, force: true })
   }
 })

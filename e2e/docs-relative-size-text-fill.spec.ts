@@ -12,6 +12,18 @@ import { join } from 'node:path'
 import { crc32, deflateSync } from 'node:zlib'
 import { launchShell, closeAndSaveVideo, waitForPageWithUrl } from './helpers'
 import { saveFromMenu } from './docs-objects-fixture'
+import {
+  closeGallery,
+  openGallery,
+  paneColor,
+  paneField,
+  paneSection,
+  pickPaneColor,
+  pickSwatch,
+  pickTile,
+  pickedTile,
+  setPaneField,
+} from './docs-text-pane'
 
 const VIDEO_DIR = 'docs-relative-size-text-fill'
 
@@ -399,25 +411,22 @@ test('a gradient, a transparent and a differing text fill are drawn; Text Effect
     expect((await drawn(page, 'green'))?.fill).toBe('rgb(0, 176, 80)')
     await page.screenshot({ path: test.info().outputPath('text-fill-page.png') })
 
-    // "word" (7..11) takes a gradient of the dialog
+    // "word" (7..11) takes a gradient of the pane
     await selectText(page, 7, 11)
     await clickMenu(app, ['Format', 'Text Effects…'])
-    const dialog = page.locator('.text-fx-dialog')
-    await expect(dialog).toBeVisible()
-    const fills = dialog.getByRole('radiogroup', { name: 'Text Fill', exact: true })
+    const pane = await paneSection(page, 'fill')
+    const fills = pane.getByRole('radiogroup', { name: 'Text Fill', exact: true })
     await expect(fills.getByRole('radio', { name: 'Solid fill' })).toBeChecked()
-    await dialog.locator('[data-fx="fill"] .text-fx-swatch[aria-label="#4472C4"]').click()
+    await pickSwatch(pane, '68, 114, 196')
     // a gradient fill starts as the light gradient of the theme's first accent: four stops, turned down
     await fills.getByRole('radio', { name: 'Gradient fill' }).click()
     await expect(fills.getByRole('radio', { name: 'Gradient fill' })).toBeChecked()
     await expect(
-      dialog.getByRole('radiogroup', { name: 'Gradient stops' }).getByRole('radio'),
+      pane.getByRole('radiogroup', { name: 'Gradient stops' }).getByRole('radio'),
     ).toHaveCount(4)
-    await expect(dialog.locator('input[name="gradientAngle"]')).toHaveValue('90')
-    await expect(dialog.getByRole('radio', { name: 'Light Gradient - Accent 1' })).toBeChecked()
+    await expect(paneField(pane, 'Angle')).toHaveValue('90°')
+    expect(await pickedTile(pane, 'Preset gradients')).toBe('Light Gradient - Accent 1')
     await page.screenshot({ path: test.info().outputPath('text-effects-gradient.png') })
-    await dialog.locator('button.primary').click()
-    await expect(dialog).toBeHidden()
     await expect
       .poll(async () => (await drawn(page, 'word'))?.image)
       .toBe(
@@ -451,14 +460,12 @@ test('a gradient, a transparent and a differing text fill are drawn; Text Effect
       )
       .toEqual([true, true, true, true])
 
-    // the dialog shows the gradient it put on, and takes it off again
+    // the pane shows the gradient it put on, and takes it off again
     await selectText(page, 7, 11)
     await clickMenu(app, ['Format', 'Text Effects…'])
     await expect(fills.getByRole('radio', { name: 'Gradient fill' })).toBeChecked()
-    await expect(dialog.getByRole('radio', { name: 'Light Gradient - Accent 1' })).toBeChecked()
+    expect(await pickedTile(pane, 'Preset gradients')).toBe('Light Gradient - Accent 1')
     await fills.getByRole('radio', { name: 'Solid fill' }).click()
-    await dialog.locator('button.primary').click()
-    await expect(dialog).toBeHidden()
     await expect.poll(async () => (await drawn(page, 'word'))?.image).toBe('none')
     await clickMenu(app, ['File', 'Save'])
     await expect
@@ -510,23 +517,22 @@ test('Text Effects edits the stops of a gradient: one more, its colour, place an
     // "blend" follows the eleven characters of "Plain word "
     await selectText(page, 12, 17)
     await clickMenu(app, ['Format', 'Text Effects…'])
-    const dialog = page.locator('.text-fx-dialog')
-    await expect(dialog).toBeVisible()
-    const stops = dialog.getByRole('radiogroup', { name: 'Gradient stops' }).getByRole('radio')
+    const pane = await paneSection(page, 'fill')
+    const stops = pane.getByRole('radiogroup', { name: 'Gradient stops' }).getByRole('radio')
     await expect(stops).toHaveCount(2)
-    await expect(dialog.getByRole('button', { name: 'Remove gradient stop' })).toBeDisabled()
-    await dialog.getByRole('button', { name: 'Add gradient stop' }).click()
+    await expect(pane.getByRole('button', { name: 'Remove gradient stop' })).toBeDisabled()
+    await pane.getByRole('button', { name: 'Add gradient stop' }).click()
     await expect(stops).toHaveCount(3)
     await expect(stops.nth(1)).toBeChecked()
     await expect(stops.nth(1)).toHaveAttribute('aria-label', '50% #800080')
-    await dialog.locator('input[name="stopColor"]').fill('#00ff00')
-    await dialog.locator('input[name="stopPosition"]').fill('30')
-    await dialog.locator('input[name="stopTransparency"]').fill('25')
-    await dialog.locator('input[name="gradientAngle"]').fill('30')
+    await pickPaneColor(pane, '#00ff00')
+    // Escape in the palette draws the fields again, on the first stop
+    await stops.nth(1).click()
+    await setPaneField(pane, 'Position', '30')
+    await setPaneField(pane, 'Transparency', '25')
+    await setPaneField(pane, 'Angle', '30')
     await expect(stops.nth(1)).toHaveAttribute('aria-label', '30% #00FF00')
     await page.screenshot({ path: test.info().outputPath('text-effects-gradient-stops.png') })
-    await dialog.locator('button.primary').click()
-    await expect(dialog).toBeHidden()
     await expect.poll(async () => (await drawn(page, 'blend'))?.image).toBe(edited)
 
     await saveFromMenu(app)
@@ -549,21 +555,20 @@ test('Text Effects edits the stops of a gradient: one more, its colour, place an
     await closeAndSaveVideo(launched, VIDEO_DIR)
   }
 
-  // read back, the dialog opens on the three stops, and the one that was added comes off again
+  // read back, the pane shows the three stops, and the one that was added comes off again
   const again = await openDoc(docPath, 'Plain word')
   try {
     await expect.poll(async () => (await drawn(again.page, 'blend'))?.image).toBe(edited)
     await selectText(again.page, 12, 17)
     await clickMenu(again.launched.app, ['Format', 'Text Effects…'])
-    const dialog = again.page.locator('.text-fx-dialog')
-    const stops = dialog.getByRole('radiogroup', { name: 'Gradient stops' }).getByRole('radio')
+    const pane = await paneSection(again.page, 'fill')
+    const stops = pane.getByRole('radiogroup', { name: 'Gradient stops' }).getByRole('radio')
     await expect(stops).toHaveCount(3)
     await stops.nth(1).click()
-    await expect(dialog.locator('input[name="stopPosition"]')).toHaveValue('30')
-    await dialog.getByRole('button', { name: 'Remove gradient stop' }).click()
+    await expect(paneField(pane, 'Position')).toHaveValue('30%')
+    await expect(paneField(pane, 'Transparency')).toHaveValue('25%')
+    await pane.getByRole('button', { name: 'Remove gradient stop' }).click()
     await expect(stops).toHaveCount(2)
-    await dialog.locator('button.primary').click()
-    await expect(dialog).toBeHidden()
     await expect
       .poll(async () => (await drawn(again.page, 'blend'))?.image)
       .toBe('linear-gradient(120deg, rgb(255, 0, 0) 0%, rgb(0, 0, 255) 100%)')
@@ -574,31 +579,26 @@ test('Text Effects edits the stops of a gradient: one more, its colour, place an
 })
 
 const GRADIENT_ROWS = [
-  ['presets', 'Preset gradients'],
-  ['type', 'Type'],
-  ['direction', 'Direction'],
-  ['angle', 'Angle'],
-  ['stops', 'Gradient stops'],
-  ['color', 'Color'],
-  ['position', 'Position'],
-  ['transparency', 'Transparency'],
-  ['brightness', 'Brightness'],
+  'Preset gradients',
+  'Type',
+  'Direction',
+  'Angle',
+  'Gradient stops',
+  'Color',
+  'Position',
+  'Transparency',
+  'Brightness',
 ]
 
-/** the gradient controls of the dialog top to bottom: [row, the label it starts with] */
-const gradientRows = (dialog: ReturnType<Page['locator']>) =>
-  dialog
-    .locator('[data-fx="fill"] [data-row]')
-    .evaluateAll((rows) =>
-      rows.map((row) => [
-        row.getAttribute('data-row'),
-        (row.querySelector('.text-fx-label') ?? row).childNodes[0]?.textContent
-          ?.trim()
-          .replace(/:$/, ''),
-      ]),
-    )
+/** the names of the gradient controls of the pane, top to bottom */
+const gradientRows = (pane: ReturnType<Page['locator']>) =>
+  pane
+    .locator('.pfp-row')
+    .locator('.pfp-label')
+    .or(pane.locator('.pfp-group-title'))
+    .evaluateAll((names) => names.map((name) => name.textContent?.trim().replace(/:$/, '')))
 
-test('Text Effects gradient fill has the controls of Word in its order; a preset, the type, a direction and a brightness reach the file and read back', async () => {
+test('Text Effects gradient fill has its controls in order; a preset, the type, a direction and a brightness reach the file and read back', async () => {
   test.setTimeout(240_000)
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'genoffice-e2e-text-fill-pane-')))
   const docPath = join(dir, 'pane.docx')
@@ -617,66 +617,76 @@ test('Text Effects gradient fill has the controls of Word in its order; a preset
     const { app } = launched
     await selectText(page, 7, 11)
     await clickMenu(app, ['Format', 'Text Effects…'])
-    const dialog = page.locator('.text-fx-dialog')
-    await expect(dialog).toBeVisible()
-    await dialog.getByRole('radio', { name: 'Gradient fill' }).click()
-    await expect.poll(() => gradientRows(dialog)).toEqual(GRADIENT_ROWS)
+    const pane = await paneSection(page, 'fill')
+    await pane.getByRole('radio', { name: 'Gradient fill' }).click()
+    await expect.poll(() => gradientRows(pane)).toEqual(GRADIENT_ROWS)
 
-    const presets = dialog.getByRole('radiogroup', { name: 'Preset gradients' }).getByRole('radio')
+    const presets = await openGallery(pane, 'Preset gradients')
     await expect(presets).toHaveCount(30)
     await expect(presets.nth(0)).toHaveAttribute('aria-label', 'Light Gradient - Accent 1')
     await expect(presets.nth(11)).toHaveAttribute('aria-label', 'Top Spotlight - Accent 6')
     await expect(presets.nth(29)).toHaveAttribute('aria-label', 'Radial Gradient - Accent 6')
-    const type = dialog.locator('select[name="gradientType"]')
-    await expect(type.locator('option')).toHaveText(['Linear', 'Radial', 'Rectangular', 'Path'])
-    const directions = dialog.getByRole('radiogroup', { name: 'Direction' }).getByRole('radio')
+    await closeGallery(pane)
+    const type = pane.getByRole('button', { name: 'Type', exact: true })
+    const setType = async (name: string) => {
+      await type.click()
+      await pane.getByRole('option', { name, exact: true }).click()
+    }
+    await type.click()
+    await expect(pane.getByRole('option')).toHaveText(['Linear', 'Radial', 'Rectangular', 'Path'])
+    await type.click()
+    await expect(pane.getByRole('option')).toHaveCount(0)
+    const directions = await openGallery(pane, 'Direction')
     await expect(directions).toHaveCount(8)
     await expect(directions.nth(1)).toHaveAttribute('aria-label', 'Linear Down')
     await expect(directions.nth(1)).toBeChecked()
+    await closeGallery(pane)
 
     // a linear preset of the third accent, then made radial from the top left corner
-    await dialog.getByRole('radio', { name: 'Medium Gradient - Accent 3' }).click()
-    await expect(type).toHaveValue('linear')
-    await expect(dialog.locator('input[name="gradientAngle"]')).toHaveValue('270')
-    await expect(directions.nth(6)).toBeChecked()
-    await type.selectOption('radial')
-    await expect(dialog.locator('input[name="gradientAngle"]')).toBeDisabled()
-    await expect(directions).toHaveCount(5)
-    await expect(dialog.getByRole('radio', { name: 'From Center' })).toBeChecked()
+    await pickTile(pane, 'Preset gradients', 'Medium Gradient - Accent 3')
+    await expect(type).toHaveAttribute('data-value', 'linear')
+    await expect(paneField(pane, 'Angle')).toHaveValue('270°')
+    expect(await pickedTile(pane, 'Direction')).toBe('Linear Up')
+    await setType('Radial')
+    // only a linear gradient has an angle
+    await expect(paneField(pane, 'Angle')).toHaveCount(0)
+    await expect(await openGallery(pane, 'Direction')).toHaveCount(5)
+    await closeGallery(pane)
+    expect(await pickedTile(pane, 'Direction')).toBe('From Center')
     // a path gradient has no direction
-    await type.selectOption('path')
-    await expect(directions).toHaveCount(0)
-    await type.selectOption('radial')
-    await dialog.getByRole('radio', { name: 'From Top Left Corner' }).click()
-    await expect(dialog.getByRole('radio', { name: 'From Top Left Corner' })).toBeChecked()
-    const stops = dialog.getByRole('radiogroup', { name: 'Gradient stops' }).getByRole('radio')
+    await setType('Path')
+    await expect(pane.getByRole('button', { name: 'Direction', exact: true })).toHaveCount(0)
+    await setType('Radial')
+    await pickTile(pane, 'Direction', 'From Top Left Corner')
+    expect(await pickedTile(pane, 'Direction')).toBe('From Top Left Corner')
+    const stops = pane.getByRole('radiogroup', { name: 'Gradient stops' }).getByRole('radio')
     await expect(stops).toHaveCount(3)
-    await expect(dialog.locator('input[name="stopBrightness"]')).toHaveValue('-33')
-    await dialog.locator('input[name="stopBrightness"]').fill('20')
+    await expect(paneField(pane, 'Brightness')).toHaveValue('-33%')
+    await setPaneField(pane, 'Brightness', '20')
     await expect(stops.nth(0)).toHaveAttribute('aria-label', '0% #B7B7B7')
     await page.screenshot({ path: test.info().outputPath('text-effects-gradient-pane.png') })
-    await dialog.locator('button.primary').click()
-    await expect(dialog).toBeHidden()
     await expect
       .poll(async () => (await drawn(page, 'word'))?.image ?? '')
       .toMatch(/^radial-gradient\(circle at [^,]+, rgb\(183, 183, 183\) 0%, /)
-    // the whole change is one step back
+    // each change is a step of its own: the brightness goes back alone, and seven take the gradient off
     await clickMenu(app, ['Edit', 'Undo'])
-    await expect.poll(async () => (await drawn(page, 'word'))?.image ?? 'none').toBe('none')
-    await clickMenu(app, ['Edit', 'Redo'])
+    await expect(paneField(pane, 'Brightness')).toHaveValue('-33%')
     await expect
       .poll(async () => (await drawn(page, 'word'))?.image ?? '')
-      .toMatch(/^radial-gradient\(circle at [^,]+, /)
+      .toMatch(/^radial-gradient\(circle at /)
+    for (let step = 0; step < 6; step++) await clickMenu(app, ['Edit', 'Undo'])
+    await expect.poll(async () => (await drawn(page, 'word'))?.image ?? 'none').toBe('none')
+    for (let step = 0; step < 7; step++) await clickMenu(app, ['Edit', 'Redo'])
+    await expect
+      .poll(async () => (await drawn(page, 'word'))?.image ?? '')
+      .toMatch(/^radial-gradient\(circle at [^,]+, rgb\(183, 183, 183\) 0%, /)
 
     // the gradient of the file: only the colour of its first stop changes
     await selectText(page, 12, 17)
     await clickMenu(app, ['Format', 'Text Effects…'])
-    await expect(dialog).toBeVisible()
-    await expect(type).toHaveValue('linear')
-    await expect(dialog.locator('input[name="gradientAngle"]')).toHaveValue('45')
-    await dialog.locator('input[name="stopColor"]').fill('#00ff00')
-    await dialog.locator('button.primary').click()
-    await expect(dialog).toBeHidden()
+    await expect(type).toHaveAttribute('data-value', 'linear')
+    await expect(paneField(pane, 'Angle')).toHaveValue('45°')
+    await pickPaneColor(pane, '#00ff00')
 
     await saveFromMenu(app)
     await expect
@@ -702,7 +712,7 @@ test('Text Effects gradient fill has the controls of Word in its order; a preset
     await closeAndSaveVideo(launched, VIDEO_DIR)
   }
 
-  // read back, the dialog shows the type, the direction and the brightness that were saved
+  // read back, the pane shows the type, the direction and the brightness that were saved
   const again = await openDoc(docPath, 'Plain word')
   try {
     await expect
@@ -710,18 +720,21 @@ test('Text Effects gradient fill has the controls of Word in its order; a preset
       .toMatch(/^radial-gradient\(circle at [^,]+, rgb\(183, 183, 183\) 0%, /)
     await selectText(again.page, 7, 11)
     await clickMenu(again.launched.app, ['Format', 'Text Effects…'])
-    const dialog = again.page.locator('.text-fx-dialog')
-    await expect(dialog.getByRole('radio', { name: 'Gradient fill' })).toBeChecked()
-    await expect(dialog.locator('select[name="gradientType"]')).toHaveValue('radial')
-    await expect(dialog.getByRole('radio', { name: 'From Top Left Corner' })).toBeChecked()
-    await expect(dialog.locator('input[name="gradientAngle"]')).toBeDisabled()
-    const stops = dialog.getByRole('radiogroup', { name: 'Gradient stops' }).getByRole('radio')
+    const pane = await paneSection(again.page, 'fill')
+    await expect(pane.getByRole('radio', { name: 'Gradient fill' })).toBeChecked()
+    await expect(pane.getByRole('button', { name: 'Type', exact: true })).toHaveAttribute(
+      'data-value',
+      'radial',
+    )
+    expect(await pickedTile(pane, 'Direction')).toBe('From Top Left Corner')
+    await expect(paneField(pane, 'Angle')).toHaveCount(0)
+    const stops = pane.getByRole('radiogroup', { name: 'Gradient stops' }).getByRole('radio')
     await expect(stops).toHaveCount(3)
-    await expect(dialog.locator('input[name="stopBrightness"]')).toHaveValue('20')
-    await expect(dialog.locator('input[name="stopColor"]')).toHaveValue('#a5a5a5')
+    await expect(paneField(pane, 'Brightness')).toHaveValue('20%')
+    await expect(paneColor(pane)).toHaveAttribute('data-value', 'A5A5A5')
     await stops.nth(2).click()
-    await expect(dialog.locator('input[name="stopBrightness"]')).toHaveValue('40')
-    await expect(dialog.locator('input[name="stopPosition"]')).toHaveValue('100')
+    await expect(paneField(pane, 'Brightness')).toHaveValue('40%')
+    await expect(paneField(pane, 'Position')).toHaveValue('100%')
   } finally {
     await closeAndSaveVideo(again.launched, VIDEO_DIR)
     rmSync(dir, { recursive: true, force: true })

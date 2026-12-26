@@ -21,6 +21,7 @@ import {
   saveFromMenu,
   shapeParagraph,
 } from './docs-objects-fixture'
+import { paneField, paneSection, pickSwatch, setPaneField } from './docs-text-pane'
 
 const VIDEO = 'docs-object-flip-order-effects'
 const emu = (px: number) => px * 9525
@@ -307,9 +308,7 @@ test('Text Effects sets how see-through the text fill is, and the file says so',
       editor.chain().focus().setTextSelection({ from: 7, to: 12 }).run()
     })
     await clickMenu(app, ['Format', 'Text Effects…'])
-    const dialog = page.locator('.text-fx-dialog')
-    await expect(dialog).toBeVisible()
-    return dialog
+    return paneSection(page, 'fill')
   }
   const fillOf = (page: Page) =>
     page.evaluate(() => {
@@ -325,14 +324,12 @@ test('Text Effects sets how see-through the text fill is, and the file says so',
     await expect(page.locator('.doc-page p', { hasText: 'Plain fancy words' })).toBeVisible({
       timeout: 30_000,
     })
-    let dialog = await open(app, page)
-    const percent = dialog.locator('input[name="fillTransparency"]')
-    await expect(percent).toHaveValue('0')
-    await dialog.locator('[data-fx="fill"] .text-fx-swatch[aria-label="#4472C4"]').click()
-    await percent.fill('40')
-    await expect(dialog.locator('[data-fx="fill"] input[type="range"]')).toHaveValue('40')
+    let fill = await open(app, page)
+    await expect(paneField(fill, 'Transparency')).toHaveValue('0%')
+    await pickSwatch(fill, '68, 114, 196')
+    await setPaneField(fill, 'Transparency', '40')
+    await expect(fill.locator('input[type="range"]')).toHaveValue('40')
     await page.screenshot({ path: test.info().outputPath('text-fill-transparency.png') })
-    await dialog.locator('button.primary').click()
     await expect.poll(() => fillOf(page)).toEqual(['fancy', 'rgba(68, 114, 196, 0.6)'])
 
     await saveFromMenu(app)
@@ -346,14 +343,19 @@ test('Text Effects sets how see-through the text fill is, and the file says so',
       '<w14:textFill><w14:solidFill><w14:srgbClr w14:val="4472C4"><w14:alpha w14:val="40000"/></w14:srgbClr></w14:solidFill></w14:textFill>',
     )
 
-    // the dialog opens on what the text has; a gradient has no transparency of its own here
-    dialog = await open(app, page)
-    await expect(dialog.locator('input[name="fillTransparency"]')).toHaveValue('40')
-    await dialog.locator('[data-fx="fill"] .text-fx-choice', { hasText: /^Gradient fill$/ }).click()
-    await expect(dialog.locator('input[name="fillTransparency"]')).toHaveCount(0)
-    await dialog.locator('[data-fx="fill"] .text-fx-choice', { hasText: /^Solid fill$/ }).click()
-    await dialog.locator('input[name="fillTransparency"]').fill('0')
-    await dialog.locator('button.primary').click()
+    // the pane shows what the text has; under a gradient the transparency is that of its stop
+    fill = await open(app, page)
+    await expect(paneField(fill, 'Transparency')).toHaveValue('40%')
+    const stops = fill.getByRole('radiogroup', { name: 'Gradient stops' })
+    await expect(stops).toHaveCount(0)
+    await fill.getByRole('radio', { name: 'Gradient fill' }).click()
+    await expect(stops).toHaveCount(1)
+    await expect(paneField(fill, 'Transparency')).toHaveValue('0%')
+    await fill.getByRole('radio', { name: 'Solid fill' }).click()
+    await expect(stops).toHaveCount(0)
+    await setPaneField(fill, 'Transparency', '40')
+    await expect.poll(() => fillOf(page)).toEqual(['fancy', 'rgba(68, 114, 196, 0.6)'])
+    await setPaneField(fill, 'Transparency', '0')
     await expect.poll(() => fillOf(page)).toBeNull()
   } finally {
     await closeAndSaveVideo(launched, VIDEO)
@@ -365,7 +367,7 @@ test('Text Effects sets how see-through the text fill is, and the file says so',
     await expect(page.locator('.doc-page p', { hasText: 'Plain fancy words' })).toBeVisible({
       timeout: 30_000,
     })
-    // the save before the second visit to the dialog is what the file holds
+    // the save before the second visit to the pane is what the file holds
     await expect.poll(() => fillOf(page)).toEqual(['fancy', 'rgba(68, 114, 196, 0.6)'])
   } finally {
     await closeAndSaveVideo(launched, VIDEO)

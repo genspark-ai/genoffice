@@ -59,7 +59,13 @@ describe('w14:reflection', () => {
   it('is read from a file and stays byte for byte when the run is saved untouched', async () => {
     const parsed = await parseDocx(await buildDocx({ bodyXml: FILE_RUN }))
     const run = parsed.blocks[0].runs![0]
-    expect(run.textReflection).toEqual({ startAlpha: 0.38, endPos: 0.9, blurPt: 1, distPt: 2 })
+    expect(run.textReflection).toEqual({
+      startAlpha: 0.38,
+      endPos: 0.9,
+      endAlpha: 0,
+      blurPt: 1,
+      distPt: 2,
+    })
     const { xml } = await saved([{ ...run, text: 'kept still' }], FILE_RUN)
     expect(xml).toContain('w14:stA="38000"')
     expect(xml).toContain('w14:endA="0"')

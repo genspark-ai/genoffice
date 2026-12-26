@@ -11,6 +11,7 @@ import {
   charSpacingAttrs,
   charSpacingFromAttrs,
   fontDefaultColor,
+  fontSampleText,
   fontTabAttrs,
   selectionRanges,
   setTextStyleWithScale,
@@ -84,6 +85,29 @@ describe('character spacing state', () => {
       kernHalfPoints: null,
       kern: null,
     })
+  })
+})
+
+describe('the Font sample', () => {
+  it('is the selected text on one line, and nothing for a caret', async () => {
+    const parsed = await parseDocx(
+      await buildDocx({
+        bodyXml: `<w:p><w:r><w:t>One two</w:t></w:r></w:p><w:p><w:r><w:t>${'three '.repeat(60)}</w:t></w:r></w:p>`,
+      }),
+    )
+    const editor = new Editor({
+      element: document.createElement('div'),
+      extensions: editorExtensions,
+      content: blocksToPmDoc(parsed.blocks) as never,
+    })
+    editor.commands.setTextSelection(3)
+    expect(fontSampleText(editor)).toBe('')
+    editor.commands.setTextSelection({ from: 1, to: 4 })
+    expect(fontSampleText(editor)).toBe('One')
+    editor.commands.selectAll()
+    expect(fontSampleText(editor)).toMatch(/^One two three three/)
+    expect(fontSampleText(editor).length).toBeLessThanOrEqual(80)
+    editor.destroy()
   })
 })
 
@@ -344,6 +368,13 @@ describe('mixed selections keep untouched fields', () => {
       eastAsiaFont: null,
       eaSlotEmpty: null,
     })
+  })
+
+  it('Automatic takes the colour off the run, as the ribbon does', () => {
+    const touched = new Set(['color'])
+    expect(fontTabAttrs({ ...FONT_TAB, colorHex: null }, touched)).toEqual({ color: null })
+    expect(fontTabAttrs({ ...FONT_TAB, colorHex: '#c00000' }, touched)).toEqual({ color: 'C00000' })
+    expect(fontTabAttrs({ ...FONT_TAB, colorHex: null }, new Set())).toEqual({})
   })
 
   it('toggling small caps over two sizes leaves both sizes in place', () => {

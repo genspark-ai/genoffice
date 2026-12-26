@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self' ws://localhost:*"
+    />
+    <title>GenOffice</title>
+  </head>
+  <body>
+    <!-- A tab's hover card, shown by the main process in a click-through window
+         of its own (src/main/tab-hover-card.ts). -->
+    <div class="tab-card">
+      <div class="tab-card-title" dir="auto"></div>
+      <!-- only for a file that shares its name with another open tab -->
+      <div class="tab-card-folder" hidden>
+        <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+          <path
+            d="M1.75 4.25c0-.69.56-1.25 1.25-1.25h3.1c.36 0 .7.15.93.42l.72.83h5.25c.69 0 1.25.56 1.25 1.25v6.25c0 .69-.56 1.25-1.25 1.25H3c-.69 0-1.25-.56-1.25-1.25v-7.5Z"
+            stroke="currentColor"
+            stroke-width="1.2"
+            stroke-linejoin="round"
+          />
+        </svg>
+        <span class="tab-card-folder-name" dir="auto"></span>
+      </div>
+    </div>
+    <script type="module" src="./src/tab-card.ts"></script>
+  </body>
+</html>

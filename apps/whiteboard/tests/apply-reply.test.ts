@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { applyReply } from '../src/renderer/ai/apply-reply'
 import { parseBoardReply } from '../src/renderer/ai/board-assistant'
-import { blankBoard, type Board, type Shape } from '../src/shared/board'
+import type { Page, Shape } from '../src/shared/board'
 import { swimlaneShapes } from '../src/renderer/swimlanes'
+import { pageWith } from './one-page'
 
 const note = (id: string, x: number, extra: object = {}): Shape => ({
   id,
@@ -15,10 +16,7 @@ const note = (id: string, x: number, extra: object = {}): Shape => ({
   text: id,
   ...extra,
 })
-const board: Board = {
-  ...blankBoard('B'),
-  shapes: [note('a', 0), note('b', 300, { locked: true })],
-}
+const board = pageWith([note('a', 0), note('b', 300, { locked: true })])
 const ids = () => {
   let n = 0
   return () => `n${++n}`
@@ -60,7 +58,7 @@ describe('applying an assistant reply', () => {
     )
     const lane = pool.find((shape) => shape.type === 'lane')!
     const rider = { ...note('rider', lane.x + 80), y: lane.y + 10, width: 40, height: 20 }
-    const pooled: Board = { ...board, shapes: [...pool, rider, note('far', 5000)] }
+    const pooled: Page = { ...board, shapes: [...pool, rider, note('far', 5000)] }
     const outcome = applyReply(
       pooled,
       reply({ ops: [{ op: 'move', id: lane.id, dx: 100, dy: 50 }] }),
@@ -114,7 +112,7 @@ describe('applying an assistant reply', () => {
   it('still inserts a plain answer as text, and gives up when nothing fits', () => {
     const plain = applyReply(board, reply({}), origin, ids())!
     expect(plain.generated.map((shape) => shape.type)).toEqual(['text'])
-    const full: Board = {
+    const full: Page = {
       ...board,
       shapes: Array.from({ length: 5000 }, (_, i) => note(`s${i}`, i)),
     }

@@ -1,3 +1,4 @@
+import { errorText } from './error-text'
 import { columnLabel, type PickedRange } from './function-arguments'
 
 const comparable = (ref: string): string => ref.replace(/\$/g, '').toUpperCase()
@@ -23,8 +24,27 @@ export function pickedSeriesRef(range: PickedRange, sheetName: string): string |
 
 export type SeriesRefField = 'values' | 'categories'
 
-/// A range field whose reference could not be read; the editor puts the
-/// series' current reference back into that field.
+/// Why a series' range fields could not be read. The typed text stays in the
+/// field until it is changed, and nothing is applied before that.
+export type SeriesRefErrors = Readonly<Partial<Record<SeriesRefField, string | undefined>>>
+
+export const hasRefError = (errors: SeriesRefErrors): boolean =>
+  errors.values !== undefined || errors.categories !== undefined
+
+/// The errors of one row's fields, for those that still hold the text that was read.
+export function refErrorsOf(
+  failures: readonly SeriesRefError[],
+  row: number,
+  unchanged: (field: SeriesRefField) => boolean,
+): SeriesRefErrors {
+  return Object.fromEntries(
+    failures
+      .filter((failure) => failure.row === row && unchanged(failure.field))
+      .map((failure) => [failure.field, failure.message]),
+  )
+}
+
+/// A range field whose reference could not be read.
 export class SeriesRefError extends Error {
   constructor(
     message: string,
@@ -44,10 +64,9 @@ export async function readSeriesRef<T>(
   try {
     return await read()
   } catch (error: unknown) {
-    throw new SeriesRefError(
-      error instanceof Error && error.message ? error.message : fallbackMessage,
-      row,
-      field,
-    )
+    // the address parser speaks English only
+    const unparsed = error instanceof Error && /^Invalid (cell address|range):/.test(error.message)
+    const message = unparsed ? fallbackMessage : errorText(error, fallbackMessage)
+    throw new SeriesRefError(message, row, field)
   }
 }

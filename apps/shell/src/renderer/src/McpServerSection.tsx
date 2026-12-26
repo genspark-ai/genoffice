@@ -1,3 +1,4 @@
+import { NumberSpin } from '@genoffice/ui'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import type { McpStatus } from '../../shared/home-api'
@@ -176,25 +177,27 @@ export function McpServerSection({ t }: { t: TFunc }) {
             </label>
           </div>
         </div>
-        <input
-          id="set-mcp-port"
-          className="set-input"
-          type="number"
-          min={1024}
-          max={65535}
-          value={port}
-          onChange={(e) => setPort(e.target.value)}
-          onBlur={() => {
-            const next = Number(port)
-            if (!Number.isInteger(next) || next < 1024 || next > 65535) {
-              setPort(savedPort.current)
-              return
-            }
-            if (String(next) === savedPort.current) return
-            // persisted while the server is off too, so the port is set before it starts
-            apply({ port: next })
-          }}
-        />
+        <NumberSpin>
+          <input
+            id="set-mcp-port"
+            className="set-num-input"
+            type="number"
+            min={1024}
+            max={65535}
+            value={port}
+            onChange={(e) => setPort(e.target.value)}
+            onBlur={() => {
+              const next = Number(port)
+              if (!Number.isInteger(next) || next < 1024 || next > 65535) {
+                setPort(savedPort.current)
+                return
+              }
+              if (String(next) === savedPort.current) return
+              // persisted while the server is off too, so the port is set before it starts
+              apply({ port: next })
+            }}
+          />
+        </NumberSpin>
       </div>
       <div className="set-field set-field-top">
         <div className="set-field-text">

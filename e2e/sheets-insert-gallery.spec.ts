@@ -5,6 +5,10 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import type { Page } from '@playwright/test'
 import { launchShell, closeAndSaveVideo, waitForPageWithUrl, screenshotPath } from './helpers'
+import { cellCentre } from './sheets-grid'
+
+// the cell positions are read through Univer's Facade
+process.env.GENOFFICE_DEBUG_HOOKS = '1'
 
 const FIXTURE = resolve(__dirname, '../apps/sheets/fixtures/generated/compatibility-basic.xlsx')
 
@@ -13,24 +17,6 @@ async function waitForWorkbook(page: Page): Promise<void> {
     timeout: 30_000,
   })
   await page.waitForTimeout(1_500)
-}
-
-/** grid origin: the worksheet canvas top-left */
-async function gridOrigin(page: Page): Promise<{ x: number; y: number }> {
-  const grid = await page.evaluate(() => {
-    for (const canvas of document.querySelectorAll('canvas')) {
-      const rect = canvas.getBoundingClientRect()
-      if (rect.width > 500 && rect.height > 300) return { x: rect.x, y: rect.y }
-    }
-    return null
-  })
-  if (!grid) throw new Error('worksheet canvas not found')
-  return grid
-}
-
-/** center of a cell: ~46px row header, ~24px column header, ~74px × ~23px cells */
-function cellPoint(origin: { x: number; y: number }, row: number, column: number) {
-  return { x: origin.x + 46 + column * 74 + 37, y: origin.y + 20 + row * 20 + 10 }
 }
 
 test.describe('sheets: Insert → Recommended Charts and Icons', () => {
@@ -47,7 +33,6 @@ test.describe('sheets: Insert → Recommended Charts and Icons', () => {
     try {
       const sheets = await waitForPageWithUrl(launched.app, '://sheets/')
       await waitForWorkbook(sheets)
-      const origin = await gridOrigin(sheets)
 
       const table = [
         ['Month', 'Sales'],
@@ -57,7 +42,7 @@ test.describe('sheets: Insert → Recommended Charts and Icons', () => {
       ]
       for (const [rowIndex, row] of table.entries()) {
         for (const [columnIndex, value] of row.entries()) {
-          const point = cellPoint(origin, rowIndex, columnIndex)
+          const point = await cellCentre(sheets, rowIndex, columnIndex)
           await sheets.mouse.click(point.x, point.y)
           await sheets.keyboard.type(value, { delay: 30 })
           await sheets.keyboard.press('Enter')
@@ -65,8 +50,8 @@ test.describe('sheets: Insert → Recommended Charts and Icons', () => {
       }
 
       // select A1:B4 for the recommendation read
-      const a1 = cellPoint(origin, 0, 0)
-      const b4 = cellPoint(origin, 3, 1)
+      const a1 = await cellCentre(sheets, 0, 0)
+      const b4 = await cellCentre(sheets, 3, 1)
       await sheets.mouse.click(a1.x, a1.y)
       await sheets.keyboard.down('Shift')
       await sheets.mouse.click(b4.x, b4.y)

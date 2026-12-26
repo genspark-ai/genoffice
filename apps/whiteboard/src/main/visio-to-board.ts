@@ -13,13 +13,18 @@ import type {
   VisioJump,
 } from '@genoffice/vsdx-reader'
 import {
+  MAX_PAGES,
+  MAX_PAGE_OBJECTS,
   boardSchema,
   shapeSchema,
   turnOf,
+  withLineEnds,
   type ArrowShape,
   type Board,
+  type LineEnd,
   type Gradient,
   type Point,
+  type Page,
   type Shape,
 } from '../shared/board'
 import type { VisioNote, VisioNoteKind } from '../shared/visio'
@@ -34,6 +39,7 @@ import { turnedPoint } from '../renderer/geometry'
 import { layoutOf } from '../renderer/shape-layout'
 import { libraryEntry, shapeDef, type ShapeName } from '../renderer/shape-library'
 import { LANE_HEADER, POOL_TITLE, swimlaneShapes } from '../renderer/swimlanes'
+import { bitmapPixels, cutPixels, pixelCount, pngOf, type Pixels } from './bitmap'
 import { metafileParts } from './metafile'
 
 export interface VisioToBoardOptions {
@@ -41,16 +47,33 @@ export interface VisioToBoardOptions {
   maxShapes?: number
   maxImageBytes?: number
   maxTotalImageBytes?: number
+  /** how a bitmap's pixels are kept; a PNG when absent or when it gives nothing */
+  encodePicture?: (pixels: Pixels) => { mime: string; bytes: Uint8Array } | undefined
+  /** a picture brought down to the size given in px; nothing when it already fits or cannot be read */
+  fitPicture?: (
+    picture: Picture,
+    width: number,
+    height: number,
+    crop?: NonNullable<VisioShape['image']>['crop'],
+  ) => Picture | undefined
 }
 
+type Picture = { mime: string; bytes: Uint8Array }
+
 const LIMIT = 1e7
-const PAGE_GAP = 160
 const INK = '#253247'
 const MAX_OUTLINE_PARTS = 200
 const MAX_OUTLINE_LENGTH = 60000
 const IMAGE_MIME = /^image\/(png|jpeg|gif)$/
 const METAFILE_MIME = /^image\/(x-)?emf$/
 const MAX_IMAGE_SRC = 11_999_000
+// a picture this heavy is worth cutting down to what the board shows of it
+const LARGE_PICTURE = 512 * 1024
+// Decoding runs in the main process, and a small file can state huge pictures many times over.
+const MAX_PICTURE_PIXELS = 256 * 1024 * 1024
+const MAX_DECODED_PIXELS = 4 * 1024 * 1024 * 1024
+// a bitmap is read pixel by pixel here, which takes several times a decoder's own loop
+const BITMAP_COST = 4
 
 const LIBRARY_KIND: Partial<Record<VisioShapeKind, ShapeName>> = {
   roundedRectangle: 'rounded',
@@ -115,6 +138,11 @@ interface Context {
   imageBytes: number
   imageBudget: number
   maxImageBytes: number
+  pixelsLeft: number
+  // a picture shown again the same way (a background under every page) is decoded once
+  decoded: WeakMap<Uint8Array, Map<string, Picture | undefined>>
+  encodePicture?: VisioToBoardOptions['encodePicture']
+  fitPicture?: VisioToBoardOptions['fitPicture']
   // what a connector on the page being read hops by, where the page's line jumps are not the
   // board's: the page's own style, or never
   pageJump?: NonNullable<ArrowShape['jump']>
@@ -150,6 +178,11 @@ interface Placed {
   turn?: number
   // parts whose words stay where each part puts them, with the fill that shows behind them
   labels?: { part: VisioShape; behind: string | null }[]
+  heading?: { height: number; color: string; style?: VisioTextStyle }
+  // how much of a container's fill shows, where it is not all of it
+  opacity?: number
+  // a lane's header as the drawing paints it
+  band?: Pick<Shape, 'color' | 'textColor' | 'stroke'>
 }
 
 const hex = (color: string | null | undefined): string | null =>
@@ -180,6 +213,7 @@ function lettering(style: VisioTextStyle, behind: string | null) {
     ...(readable && color !== INK ? { textColor: color } : {}),
     ...(style.bold ? { bold: true } : {}),
     ...(style.italic ? { italic: true } : {}),
+    ...(style.underline ? { underline: true } : {}),
   }
 }
 
@@ -229,6 +263,36 @@ function filling(fill: VisioFill): { fillOpacity?: number; gradient?: Gradient }
 // The colour a fill paints with: none when the shape has no fill or nothing of it shows.
 const painted = (fill: VisioFill | undefined): string | null =>
   fill === undefined || fill.opacity === 0 ? null : hex(fill.color)
+
+// A container's title bar: the painted part across its top, the one with the name on it if any.
+function headingOf(shape: VisioShape, parts: VisioShape[], scale: number) {
+  // boxes are compared as the page has them, which only holds for an upright container
+  if (shape.rotation % 360 !== 0) return
+  const bars = parts.filter(
+    (part) =>
+      painted(part.fill) !== null &&
+      part.box.width >= shape.box.width * 0.8 &&
+      part.box.height <= shape.box.height / 2 &&
+      Math.abs(part.box.y - shape.box.y) <= part.box.height / 2,
+  )
+  const bar = bars.find((part) => part.text.trim() !== '') ?? bars[0]
+  const color = painted(bar?.fill)
+  if (!bar || !color) return
+  return {
+    height: Math.max(1, (bar.box.y + bar.box.height - shape.box.y) * scale),
+    color,
+    ...(bar.text.trim() ? { style: bar.textStyle } : {}),
+  }
+}
+
+// The header of a lane is the part that carries its name.
+function bandOf(parts: VisioShape[]): Placed['band'] {
+  const head = parts.find((part) => part.text.trim() !== '' && painted(part.fill) !== null)
+  const color = painted(head?.fill)
+  if (!head || !color) return
+  const [ink, stroke] = [hex(head.textStyle.color), hex(head.line.color)]
+  return { color, ...(ink ? { textColor: ink } : {}), ...(stroke ? { stroke } : {}) }
+}
 
 const SHAPELESS = new Set<VisioShapeKind>(['image', 'container', 'swimlane', 'text'])
 // kinds the reader took from a stencil name: the board's own shape stands in for their parts
@@ -361,6 +425,7 @@ interface Stretch {
   size: number
   bold: boolean
   italic: boolean
+  underline?: boolean
   color: string
 }
 
@@ -378,7 +443,7 @@ function stretches(shape: VisioShape, text: string): Stretch[] | undefined {
       if (!line) lines.push({ ...run, text: piece })
       else {
         if (piece.trim() && (run.size > line.size || !line.text.trim()))
-          Object.assign(line, run, { text: line.text })
+          Object.assign(line, run, { text: line.text, underline: run.underline })
         line.text += piece
       }
       open = true
@@ -402,7 +467,8 @@ function stretches(shape: VisioShape, text: string): Stretch[] | undefined {
       last.size === line.size &&
       last.color === line.color &&
       last.bold === line.bold &&
-      last.italic === line.italic
+      last.italic === line.italic &&
+      !last.underline === !line.underline
     )
       last.text += '\n' + line.text
     else out.push({ ...line })
@@ -492,11 +558,11 @@ function levelLabels(
         : block.y + (block.height - total) / 2
   const together = group ?? ctx.nextId()
   return parts.map((part, index) => {
-    const { size, bold, italic, color } = part
+    const { size, bold, italic, underline, color } = part
     const piece: VisioShape = {
       ...shape,
       textRuns: undefined,
-      textStyle: { ...shape.textStyle, size, bold, italic, color, vertical: 'top' },
+      textStyle: { ...shape.textStyle, size, bold, italic, underline, color, vertical: 'top' },
       textBox: { ...block, y, height: heights[index] },
     }
     y += heights[index]
@@ -683,8 +749,49 @@ function drawingOf(
   }
 }
 
-function picture(placed: Placed, ctx: Context): string | undefined {
+// A bitmap is kept at twice the size it is shown at, in the format the board holds pictures in,
+// and as the part of it the drawing shows.
+function decoded(placed: Placed, ctx: Context): Picture | undefined {
   const image = placed.shape.image
+  const bitmap = image?.mime === 'image/bmp'
+  if (!image || (!bitmap && !image.crop && image.bytes.length <= LARGE_PICTURE))
+    return image ?? undefined
+  const { crop } = image
+  const wide = placed.box.width * 2
+  const high = placed.box.height * 2
+  const key = [wide, high, crop?.left, crop?.top, crop?.width, crop?.height].join()
+  let made = ctx.decoded.get(image.bytes)
+  if (!made) ctx.decoded.set(image.bytes, (made = new Map()))
+  if (!made.has(key)) made.set(key, read(image, wide, high, bitmap, ctx))
+  return made.get(key)
+}
+
+function read(
+  image: NonNullable<VisioShape['image']>,
+  wide: number,
+  high: number,
+  bitmap: boolean,
+  ctx: Context,
+): Picture | undefined {
+  // without a size it is no format that gets decoded, and comes through as it is
+  const pixels = pixelCount(image.bytes)
+  if (pixels !== undefined) {
+    const cost = pixels * (bitmap ? BITMAP_COST : 1)
+    if (pixels > MAX_PICTURE_PIXELS || cost > ctx.pixelsLeft) return
+    ctx.pixelsLeft -= cost
+  }
+  const { crop } = image
+  if (!bitmap) return ctx.fitPicture?.(image, wide, high, crop) ?? image
+  // the part shown is what is kept at twice its size, so the whole is read that much larger
+  const whole = bitmapPixels(image.bytes, wide / (crop?.width ?? 1), high / (crop?.height ?? 1))
+  if (!whole) return
+  const shown = crop ? cutPixels(whole, crop) : whole
+  return ctx.encodePicture?.(shown) ?? { mime: 'image/png', bytes: pngOf(shown) }
+}
+
+function picture(placed: Placed, ctx: Context): string | undefined {
+  if (ctx.imageBytes >= ctx.imageBudget) return
+  const image = decoded(placed, ctx)
   const size = image?.bytes.length ?? 0
   if (!image || size === 0 || !IMAGE_MIME.test(image.mime) || size > ctx.maxImageBytes) return
   const length = Math.ceil(size / 3) * 4
@@ -693,13 +800,58 @@ function picture(placed: Placed, ctx: Context): string | undefined {
   return `data:${image.mime};base64,${Buffer.from(image.bytes).toString('base64')}`
 }
 
-// A metafile's drawing as the outlines of one object; its commonest pen is the object's stroke.
-function traced(placed: Placed) {
-  const image = placed.shape.image
+// A metafile's drawing as outlines, where it is one the board can hold as an object's outline.
+function outlines(image: VisioShape['image']) {
   if (!image || !METAFILE_MIME.test(image.mime)) return
   const parts = metafileParts(image.bytes)
   if (!parts || parts.length > MAX_OUTLINE_PARTS) return
   if (parts.reduce((sum, part) => sum + part.d.length, 0) > MAX_OUTLINE_LENGTH) return
+  return parts
+}
+
+/** A metafile picture the import can only leave an empty box for: it paints text or bitmaps. */
+export interface UndrawnPicture {
+  // where its page is in the drawing's pages or, for a background, in its backgrounds
+  page: number
+  background: boolean
+  id: string
+  mime: string
+  bytes: Uint8Array
+  // the size it is shown at, in px
+  width: number
+  height: number
+}
+
+/** The pictures of a drawing that have to be drawn as bitmaps before the board can show them. */
+export function undrawnPictures(document: VisioDocument): UndrawnPicture[] {
+  const of = (pages: VisioPage[], background: boolean) =>
+    pages.flatMap((page, index) => {
+      const byId = new Map(page.shapes.map((shape) => [shape.id, shape]))
+      // a part of a stencil shape is drawn with the shape, as outlines only
+      const folded = (shape: VisioShape): boolean => {
+        const parent = shape.parentId === null ? undefined : byId.get(shape.parentId)
+        return (
+          parent !== undefined &&
+          (parent.masterName !== null || parent.kind !== 'group' || folded(parent))
+        )
+      }
+      return page.shapes.flatMap((shape) => {
+        const { image, box } = shape
+        if (shape.kind !== 'image' || !shape.visible || !image || folded(shape)) return []
+        if (!/^image\/(x-)?(emf|wmf)$/.test(image.mime) || outlines(image)) return []
+        // drawn whole, at the size that leaves the part the shape shows as large as the shape
+        const width = box.width / (image.crop?.width || 1)
+        const height = box.height / (image.crop?.height || 1)
+        return [{ page: index, background, id: shape.id, ...image, width, height }]
+      })
+    })
+  return [...of(document.pages, false), ...of(document.backgrounds, true)]
+}
+
+// A metafile's drawing as the outlines of one object; its commonest pen is the object's stroke.
+function traced(placed: Placed) {
+  const parts = outlines(placed.shape.image)
+  if (!parts) return
   const pens = new Map<number, number>()
   for (const part of parts)
     if (part.stroke !== null) pens.set(part.weight, (pens.get(part.weight) ?? 0) + 1)
@@ -781,7 +933,26 @@ function objectsFor(placed: Placed, at: Point, ctx: Context): Shape[] {
   }
   if (kind === 'container' || kind === 'swimlane') {
     const header = (shape.container?.header ?? '').trim() || text
-    return [{ ...base, type: 'frame', color: '#ffffff', text: header.slice(0, 20000) }]
+    const bar = placed.heading
+    return [
+      {
+        ...base,
+        type: 'frame',
+        color: '#ffffff',
+        text: header.slice(0, 20000),
+        ...(placed.fill || bar || hex(placed.line.color)
+          ? {
+              ...stroking(placed.line),
+              container: {
+                ...(placed.fill ? { fill: placed.fill } : {}),
+                ...(bar ? { heading: { height: bar.height, color: bar.color } } : {}),
+              },
+            }
+          : {}),
+        ...(placed.fill && placed.opacity !== undefined ? { fillOpacity: placed.opacity } : {}),
+        ...(bar ? lettering(bar.style ?? shape.textStyle, bar.color) : {}),
+      },
+    ]
   }
   const library = drawing ? undefined : (nameShape(shape, kind) ?? LIBRARY_KIND[kind])
   const def = libraryEntry(library)
@@ -950,14 +1121,14 @@ function lineFor(
   let from = target(connector.beginShapeId)
   let to = target(connector.endShapeId)
   if (from && from === to) from = to = undefined
-  // an arrow draws both its heads alike: a solid one at either end is the one kept
-  const solid = (kind: VisioConnector['endHead']) => (kind === 'open' ? undefined : kind)
-  let head = solid(connector.endHead) ?? solid(connector.beginHead)
-  if (connector.beginArrow && !connector.endArrow) {
+  // what each end shows; a line marked at its start alone runs the other way on the board
+  let start: LineEnd = connector.beginArrow ? (connector.beginHead ?? 'open') : 'none'
+  let end: LineEnd = connector.endArrow ? (connector.endHead ?? 'open') : 'none'
+  if (start !== 'none' && end === 'none') {
     points = points.reverse()
     ;[from, to] = [to, from]
-    head = solid(connector.beginHead)
-  } else if (!connector.beginArrow) head = solid(connector.endHead)
+    ;[start, end] = [end, start]
+  }
   const base = {
     id: ctx.nextId(),
     x: 0,
@@ -983,9 +1154,35 @@ function lineFor(
       ctx.scale *
         Math.hypot(drawn[drawn.length - 1].x - drawn[0].x, drawn[drawn.length - 1].y - drawn[0].y),
   )
+  // a path round the outside of both its objects is not one the board routes: it keeps its bends
+  const round = (from?: string, to?: string): boolean => {
+    const ends = [...new Set(ids.values())].filter((shape) => shape.id === from || shape.id === to)
+    if (!from || !to || ends.length !== 2 || drawn.length < 4) return false
+    const [xs, ys] = [drawn.map((p) => p.x), drawn.map((p) => p.y)]
+    // a turned shape reaches past the box it is kept in
+    const [a, b] = ends.map((shape) => {
+      const turn = (('rotation' in shape ? (shape.rotation ?? 0) : 0) * Math.PI) / 180
+      const [cos, sin] = [Math.abs(Math.cos(turn)), Math.abs(Math.sin(turn))]
+      const width = cos * shape.width + sin * shape.height
+      const height = sin * shape.width + cos * shape.height
+      return {
+        x: shape.x + (shape.width - width) / 2,
+        y: shape.y + (shape.height - height) / 2,
+        width,
+        height,
+      }
+    })
+    const out = Math.max(
+      Math.min(a.x, b.x) - Math.min(...xs),
+      Math.max(...xs) - Math.max(a.x + a.width, b.x + b.width),
+      Math.min(a.y, b.y) - Math.min(...ys),
+      Math.max(...ys) - Math.max(a.y + a.height, b.y + b.height),
+    )
+    return connector.routing === 'rightAngle' && out >= 2 * ctx.scale
+  }
   const linked = (from?: string, to?: string) => {
     const attached = Boolean(from || to)
-    const elbow = attached && connector.routing === 'rightAngle'
+    const elbow = attached && connector.routing === 'rightAngle' && !round(from, to)
     const curved = attached && bowed && connector.routing === 'curved'
     return {
       ...(from ? { from } : {}),
@@ -1054,22 +1251,20 @@ function lineFor(
       points: points.map((p) => ({ x: p.x - left, y: p.y - top })),
     }
   }
-  const arrow: ArrowShape = {
-    ...base,
-    type: 'arrow',
-    points: [],
-    ...linked(from, to),
-    ...(label ? { label, ...lettering(connector.textStyle, null) } : {}),
-    ...(connector.beginArrow && connector.endArrow
-      ? { ends: 'both' as const }
-      : !connector.beginArrow && !connector.endArrow
-        ? { ends: 'none' as const }
-        : {}),
-    ...(head ? { head } : {}),
-    // its own line jumps, or its page's where they are not the board's
-    ...(connector.jump || ctx.pageJump ? { jump: connector.jump ?? ctx.pageJump } : {}),
-  }
-  return arrowThrough(arrow, held(arrow, drawn))
+  const arrow = withLineEnds(
+    {
+      ...base,
+      type: 'arrow',
+      points: [],
+      ...linked(from, to),
+      ...(label ? { label, ...lettering(connector.textStyle, null) } : {}),
+      // its own line jumps, or its page's where they are not the board's
+      ...(connector.jump || ctx.pageJump ? { jump: connector.jump ?? ctx.pageJump } : {}),
+    },
+    start,
+    end,
+  )
+  return arrowThrough(arrow, round(from, to) ? drawn : held(arrow, drawn))
 }
 
 // A straight line held by its objects is drawn between them: the board would keep inner points
@@ -1107,6 +1302,8 @@ function pageObjects(page: VisioPage, at: Point, ctx: Context): Shape[] {
   const owner = new Map<string, string>()
   const groups = new Map<string, string>()
   const placed: Placed[] = []
+  // the corner picture of a container, with the container it belongs to
+  const marked = new Map<Placed, Placed>()
   for (const shape of page.shapes) {
     const parent = shape.parentId
     if (!shape.visible || (parent !== null && hidden.has(parent))) {
@@ -1128,10 +1325,16 @@ function pageObjects(page: VisioPage, at: Point, ctx: Context): Shape[] {
     let kind = shape.kind
     let text = shape.text.trim()
     let fill = painted(shape.fill)
+    let paint = shape.fill
     let line = shape.line
     let several = shape.paths.length > 1
     let worded = shape
     let lettered: VisioShape[] = []
+    // a container with no outline of its own is drawn by its parts alone
+    if (kind === 'container' && shape.paths.length === 0) {
+      fill = null
+      line = { ...line, color: null }
+    }
     if (whole) {
       const outlines = parts.filter(
         (part) =>
@@ -1147,7 +1350,7 @@ function pageObjects(page: VisioPage, at: Point, ctx: Context): Shape[] {
       if (kind === 'group' && largest && outlines.every((part) => part.kind === largest.kind))
         kind = largest.kind
       several ||= outlines.length > 1 || outlines.some((part) => part.paths.length > 1)
-      if (hex(line.color) === null && largest) line = largest.line
+      if (kind !== 'container' && hex(line.color) === null && largest) line = largest.line
       if (!text) {
         const texts = parts.filter((part) => part.text.trim())
         // one part's words keep that part's text block and lettering
@@ -1164,9 +1367,23 @@ function pageObjects(page: VisioPage, at: Point, ctx: Context): Shape[] {
         if (texts.length > 1 && kind !== 'container' && kind !== 'swimlane') lettered = texts
         else text = texts.map((part) => part.text.trim()).join('\n')
       }
-      fill ??= painted(
-        parts.filter((part) => painted(part.fill)).sort((a, b) => area(b) - area(a))[0]?.fill,
-      )
+      if (kind === 'container') {
+        // only a part as large as the container is its ground; a smaller one is an icon or a tab
+        const spans = (part: VisioShape) =>
+          part.box.width >= shape.box.width * 0.9 && part.box.height >= shape.box.height * 0.9
+        const ground = parts.filter(spans)
+        const under = ground.find((part) => painted(part.fill))
+        if (fill === null && under) {
+          fill = painted(under.fill)
+          paint = under.fill
+        }
+        if (hex(line.color) === null)
+          line = ground.find((part) => hex(part.line.color))?.line ?? line
+      } else {
+        fill ??= painted(
+          parts.filter((part) => painted(part.fill)).sort((a, b) => area(b) - area(a))[0]?.fill,
+        )
+      }
     } else if (parts.length > 0) {
       kind = 'text'
     }
@@ -1184,6 +1401,11 @@ function pageObjects(page: VisioPage, at: Point, ctx: Context): Shape[] {
       fill,
       line,
       drawing,
+      ...(whole && kind === 'container' ? { heading: headingOf(shape, parts, ctx.scale) } : {}),
+      ...(kind === 'swimlane' || kind === 'container' ? { band: bandOf(parts) } : {}),
+      ...(kind === 'container' && fill !== null && (paint.opacity ?? 1) < 1
+        ? { opacity: paint.opacity }
+        : {}),
       ...(!drawing && stand.turn ? { turn: stand.turn } : {}),
       box: boxOf(shape, stand.swap, at, ctx),
       group:
@@ -1214,11 +1436,46 @@ function pageObjects(page: VisioPage, at: Point, ctx: Context): Shape[] {
           }
         : {}),
     })
+    // the picture a container carries in a corner is drawn as an object of its own, over it;
+    // a part as long as the container is its title bar, not a picture
+    const frame = placed.at(-1)!
+    for (const mark of kind === 'container' ? (children.get(shape.id) ?? []) : []) {
+      const pieces = descendants(mark.id)
+      const small = mark.box.width <= shape.box.width / 2 && mark.box.height <= shape.box.height / 2
+      if (mark.kind !== 'group' || !mark.visible || !small || mark.text.trim()) continue
+      if (!pieces.some((piece) => painted(piece.fill)) || pieces.some((piece) => piece.text.trim()))
+        continue
+      const drawing = drawingOf([mark, ...pieces], at, ctx)
+      if (!drawing) continue
+      const made: Placed = {
+        shape: mark,
+        kind: 'group',
+        text: '',
+        fill: null,
+        line: mark.line,
+        drawing,
+        box: boxOf(mark, false, at, ctx),
+        // like everything else in a frame, it is not tied to it: a grouped frame is no frame
+        // to the board's layout
+        group: frame.group,
+      }
+      placed.push(made)
+      marked.set(made, frame)
+    }
   }
 
   const tolerance = 2 * ctx.scale
-  const lanes = placed
-    .filter((item) => item.kind === 'swimlane')
+  const banded = placed.filter((item) => item.kind === 'swimlane')
+  // the list Visio keeps its lanes in is drawn as a lane of its own, around them: not one here
+  const lists = new Set(
+    banded.filter(
+      (item) =>
+        /\blist\b/i.test(item.shape.masterName ?? '') &&
+        banded.some((lane) => lane !== item && contains(item.box, lane.box, tolerance)),
+    ),
+  )
+  const lanes = banded
+    .filter((item) => !lists.has(item))
     .map((item) => ({ placed: item, box: item.box }))
   const poolOf = new Map<Placed, Pool>()
   const titleOf = new Map<Pool, Placed>()
@@ -1241,12 +1498,14 @@ function pageObjects(page: VisioPage, at: Point, ctx: Context): Shape[] {
   // what each shape and line became, with its place in the page's drawing order
   const drawn: { order: number; made: Shape[] }[] = []
   const ids = new Map<string, Shape>()
+  const marks = new Map<Shape, Shape[]>()
   const built = new Set<Pool>()
   let last = 0
   for (const item of placed) {
     const order = (last = item.shape.order ?? last)
     const objects = { push: (...made: Shape[]) => drawn.push({ order, made }) }
-    if (titles.has(item)) continue
+    // a container that became a pool's title takes its corner picture with it
+    if (titles.has(item) || lists.has(item) || titles.has(marked.get(item)!)) continue
     const pool = poolOf.get(item)
     if (pool) {
       if (built.has(pool)) continue
@@ -1254,6 +1513,24 @@ function pageObjects(page: VisioPage, at: Point, ctx: Context): Shape[] {
       const around = union(pool.lanes.map((lane) => lane.box))
       const title = titleOf.get(pool)
       const heading = (title?.shape.container?.header ?? title?.text ?? '').trim()
+      // the title bar where the drawing has it: a row of phases may lie between it and the lanes
+      const bar =
+        title?.heading && title.box.y + title.heading.height <= around.y + tolerance
+          ? { y: title.box.y, height: title.heading.height }
+          : {}
+      // a bar with no words of its own is lettered as the container that carries them
+      const ink = hex((title?.heading?.style ?? title?.shape.textStyle)?.color)
+      const edge = hex(title?.line.color)
+      // a title the drawing sets down the side is still painted as the drawing paints it
+      const titled = title?.heading
+        ? {
+            ...bar,
+            color: title.heading.color,
+            ...(ink ? { textColor: ink } : {}),
+            ...(edge ? { stroke: edge } : {}),
+          }
+        : { ...(edge ? { stroke: edge } : {}), ...title?.band }
+      const bands = pool.lanes.map((lane) => lane.placed.band)
       objects.push(
         ...swimlaneShapes(
           {
@@ -1274,6 +1551,10 @@ function pageObjects(page: VisioPage, at: Point, ctx: Context): Shape[] {
             },
           },
           ctx.nextId,
+        ).map((made, index, all) =>
+          made.type === 'pool'
+            ? { ...made, ...titled }
+            : { ...made, ...bands[index - (all.length - bands.length)] },
         ),
       )
       continue
@@ -1296,6 +1577,8 @@ function pageObjects(page: VisioPage, at: Point, ctx: Context): Shape[] {
     // lines glued to words left on their own in several objects end where they were drawn
     const loose = made[0].type === 'text' && (made.length > 1 || item.labels !== undefined)
     if (!loose) ids.set(item.shape.id, made[0])
+    const framed = ids.get(marked.get(item)?.shape.id ?? '')
+    if (framed) marks.set(framed, [...(marks.get(framed) ?? []), ...made])
   }
   for (const [part, whole] of owner) {
     const object = ids.get(whole)
@@ -1303,9 +1586,24 @@ function pageObjects(page: VisioPage, at: Point, ctx: Context): Shape[] {
   }
   for (const connector of page.connectors) {
     const parent = connector.parentId
-    if (!connector.visible || (parent !== null && (hidden.has(parent) || owner.has(parent))))
-      continue
-    const line = lineFor(connector, at, ids, parent === null ? undefined : groups.get(parent), ctx)
+    if (!connector.visible || (parent !== null && hidden.has(parent))) continue
+    // a line that is a part of a stencil shape stays where the stencil drew it, in one group
+    // with the object the shape became: an end glued inside the stencil is not attached to it
+    const whole = parent === null ? undefined : ids.get(owner.get(parent) ?? '')
+    const inside = (id: string | null) => (id !== null && ids.get(id) === whole ? null : id)
+    const part = whole
+      ? {
+          ...connector,
+          beginShapeId: inside(connector.beginShapeId),
+          endShapeId: inside(connector.endShapeId),
+        }
+      : connector
+    if (whole && !whole.group) {
+      whole.group = ctx.nextId()
+      for (const mark of marks.get(whole) ?? []) mark.group = whole.group
+    }
+    const group = whole ? whole.group : parent === null ? undefined : groups.get(parent)
+    const line = lineFor(part, at, ids, group, ctx)
     // a line the reader gave no place lies over everything
     if (line) drawn.push({ order: connector.order ?? Infinity, made: [line] })
   }
@@ -1552,7 +1850,7 @@ function take(objects: Shape[], room: number): Shape[] {
   return objects.filter((object) => kept.has(object))
 }
 
-/** The drawing as one board: pages side by side, each Visio shape as the closest board object. */
+/** The drawing as a board, page for page, each Visio shape as the closest board object. */
 export function visioToBoard(
   document: VisioDocument,
   options: VisioToBoardOptions,
@@ -1566,41 +1864,26 @@ export function visioToBoard(
     imageBytes: 0,
     imageBudget: options.maxTotalImageBytes ?? 20 * 1024 * 1024,
     maxImageBytes,
+    pixelsLeft: MAX_DECODED_PIXELS,
+    decoded: new WeakMap(),
+    encodePicture: options.encodePicture,
+    fitPicture: options.fitPicture,
   }
   for (const warning of document.warnings) {
     if (warning.code === 'page-unreadable') ctx.count.pages++
     else if (warning.code === 'master-unreadable') ctx.count.boxes++
     else if (warning.code.endsWith('-truncated')) ctx.count.truncated++
   }
-  const most = Math.min(options.maxShapes ?? 5000, 5000)
-  const framed = document.pages.length > 1
-  // the first page's line jumps are the board's; another page's connectors keep their own
-  const lineJumps = document.pages[0]?.lineJumps
-  const laid: { frame: Shape[]; under: Shape[][]; own: Shape[] }[] = []
-  let left = 0
+  const most = Math.min(options.maxShapes ?? MAX_PAGE_OBJECTS, MAX_PAGE_OBJECTS)
+  const pages: Page[] = []
   for (const page of document.pages) {
     const width = Math.max(1, page.width * ctx.scale)
     const height = Math.max(1, page.height * ctx.scale)
-    if (!(left + width <= LIMIT && height <= LIMIT)) {
+    if (pages.length >= MAX_PAGES || !(width <= LIMIT && height <= LIMIT)) {
       ctx.count.truncated += page.shapes.length + page.connectors.length
       continue
     }
-    const at = { x: left, y: 0 }
-    left += width + PAGE_GAP
-    const frame: Shape[] = framed
-      ? [
-          {
-            id: ctx.nextId(),
-            type: 'frame',
-            color: '#ffffff',
-            x: at.x,
-            y: 0,
-            width,
-            height,
-            text: page.name.slice(0, 20000),
-          },
-        ]
-      : []
+    const at = { x: 0, y: 0 }
     const backgrounds: VisioPage[] = []
     for (
       let id = page.backgroundPageId;
@@ -1616,47 +1899,49 @@ export function visioToBoard(
       ctx.count.truncated += objects.length - kept.length
       return kept
     }
-    // the page before its backgrounds, so its own pictures get the picture budget first
-    ctx.pageJump = jumpsApart(page.lineJumps, lineJumps)
-    const own = sound(pageObjects(page, at, ctx))
+    let room = most
+    const fit = (objects: Shape[]) => {
+      const kept = take(objects, room)
+      ctx.count.truncated += objects.length - kept.length
+      room -= kept.length
+      return kept
+    }
+    // the page before its backgrounds, so its own content gets the picture budget and the room first
+    const own = fit(sound(pageObjects(page, at, ctx)))
     const under = backgrounds.map((background) => {
-      ctx.pageJump = jumpsApart(background.lineJumps, lineJumps)
-      return sound(pageObjects(background, at, ctx))
+      // a background's connectors keep their own line jumps where they are not the page's
+      ctx.pageJump = jumpsApart(background.lineJumps, page.lineJumps)
+      return fit(sound(pageObjects(background, at, ctx)))
     })
     ctx.pageJump = undefined
-    laid.push({ frame: sound(frame), under, own })
+    // nearest background on top, the page's own content over them all
+    const layers = [...[...under].reverse(), own]
+    const followed = followConnectors(layers.flat())
+    // words are kept clear of the lines as they are routed, layer by layer
+    let start = 0
+    const cleared = layers.flatMap((layer) => {
+      const lifted = clear(followed.slice(start, start + layer.length), ctx.nextId, room)
+      start += layer.length
+      room -= lifted.length - layer.length
+      return lifted
+    })
+    // routing can carry an attached end past the board coordinates
+    const routed = cleared.filter(valid)
+    ctx.count.truncated += cleared.length - routed.length
+    const name = page.name.trim().slice(0, 100)
+    pages.push({
+      id: ctx.nextId(),
+      ...(name ? { name } : {}),
+      ...(page.lineJumps ? { lineJumps: page.lineJumps } : {}),
+      size: { width, height },
+      shapes: routed,
+    })
   }
-  let room = most
-  const fit = (objects: Shape[]) => {
-    const kept = take(objects, room)
-    ctx.count.truncated += objects.length - kept.length
-    room -= kept.length
-    return kept
-  }
-  // every page's own content is placed before any background, nearest background first
-  for (const page of laid) page.frame = fit(page.frame)
-  for (const page of laid) page.own = fit(page.own)
-  for (const page of laid) page.under = page.under.map(fit)
-  const layers = laid.flatMap((page) => [page.frame, ...[...page.under].reverse(), page.own])
-  const shapes = layers.flat()
-  const followed = followConnectors(shapes)
-  // words are kept clear of the lines as they are routed, layer by layer
-  let start = 0
-  const cleared = layers.flatMap((layer) => {
-    const lifted = clear(followed.slice(start, start + layer.length), ctx.nextId, room)
-    start += layer.length
-    room -= lifted.length - layer.length
-    return lifted
-  })
-  // routing can carry an attached end past the board coordinates
-  const routed = cleared.filter(valid)
-  ctx.count.truncated += cleared.length - routed.length
   const board = boardSchema.parse({
     format: 'genoffice-whiteboard',
-    version: 1,
+    version: 2,
     title: options.title.slice(0, 200),
-    ...(lineJumps ? { lineJumps } : {}),
-    shapes: routed,
+    pages: pages.length ? pages : [{ id: ctx.nextId(), shapes: [] }],
   })
   const notes = (Object.keys(ctx.count) as VisioNoteKind[])
     .filter((kind) => ctx.count[kind] > 0)

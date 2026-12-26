@@ -37,14 +37,9 @@ export function CombineCharactersDialog({
   const lines = combineLines(chars)
   const ready = chars.trim() !== ''
   return (
-    <div
-      className="modal-backdrop"
-      ref={keys.ref}
-      onKeyDown={keys.onKeyDown}
-      onMouseDown={(e) => e.target === e.currentTarget && onClose()}
-    >
+    <div className="modal-backdrop" ref={keys.ref} onKeyDown={keys.onKeyDown}>
       <form
-        className="modal gs-form tco-dialog hlc-dialog eq-layout-dialog"
+        className="modal dlg fmt-dlg gs-form tco-dialog hlc-dialog eq-layout-dialog combine-dialog"
         noValidate
         onSubmit={(e) => {
           e.preventDefault()
@@ -57,54 +52,66 @@ export function CombineCharactersDialog({
         }}
       >
         <h2>{t('ribbonCcTitle')}</h2>
-        <div className="modal-row margin-row">
-          <label>
-            {t('ribbonCcCharacters')}
-            <input
-              type="text"
-              value={chars}
-              autoFocus
-              spellCheck={false}
-              onChange={(e) => setChars(Array.from(e.target.value).slice(0, COMBINE_MAX).join(''))}
-            />
-          </label>
-        </div>
-        <div className="modal-row margin-row">
-          <label>
-            {t('ribbonFontFamilyTip')}
-            <select name="font" value={pickedFont} onChange={(e) => setPickedFont(e.target.value)}>
-              {!font && <option value="">{t('ribbonCcSameAsText')}</option>}
-              {fonts.map((name) => (
-                <option key={name} value={name}>
-                  {name}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label>
-            {t('appFontSizeLabel')}
-            <select
-              name="size"
-              value={pickedSize}
-              onChange={(e) => setPickedSize(Number(e.target.value))}
-            >
-              {sizePt <= 0 && <option value={0}>{t('ribbonCcSameAsText')}</option>}
-              {sizes.map((pt) => (
-                <option key={pt} value={pt}>
-                  {pt}
-                </option>
-              ))}
-            </select>
-          </label>
-        </div>
-        <div className="eq-layout-preview">
-          <span
-            className="doc-combine-chars"
-            style={{ fontFamily: pickedFont ? `"${pickedFont}"` : undefined }}
-          >
-            <span>{lines.a}</span>
-            <span>{lines.b}</span>
-          </span>
+        <div className="dlg-body">
+          <div className="fmt-side">
+            <div className="dlg-panel fmt-one">
+              <div className="dlg-grid">
+                <label className="dlg-field">
+                  <span className="dlg-label">{t('ribbonCcCharacters')}</span>
+                  <input
+                    type="text"
+                    value={chars}
+                    autoFocus
+                    spellCheck={false}
+                    onChange={(e) =>
+                      setChars(Array.from(e.target.value).slice(0, COMBINE_MAX).join(''))
+                    }
+                  />
+                </label>
+                <label className="dlg-field">
+                  <span className="dlg-label">{t('ribbonFontFamilyTip')}</span>
+                  <select
+                    name="font"
+                    value={pickedFont}
+                    onChange={(e) => setPickedFont(e.target.value)}
+                  >
+                    {!font && <option value="">{t('ribbonCcSameAsText')}</option>}
+                    {fonts.map((name) => (
+                      <option key={name} value={name}>
+                        {name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="dlg-field">
+                  <span className="dlg-label">{t('appFontSizeLabel')}</span>
+                  <select
+                    size={5}
+                    className="combine-sizes"
+                    name="size"
+                    value={pickedSize}
+                    onChange={(e) => setPickedSize(Number(e.target.value))}
+                  >
+                    {sizePt <= 0 && <option value={0}>{t('ribbonCcSameAsText')}</option>}
+                    {sizes.map((pt) => (
+                      <option key={pt} value={pt}>
+                        {pt}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+            </div>
+            <div className="eq-layout-preview dlg-preview">
+              <span
+                className="doc-combine-chars"
+                style={{ fontFamily: pickedFont ? `"${pickedFont}"` : undefined }}
+              >
+                <span>{lines.a}</span>
+                <span>{lines.b}</span>
+              </span>
+            </div>
+          </div>
         </div>
         <div className="modal-actions">
           <button

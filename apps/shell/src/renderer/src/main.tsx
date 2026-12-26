@@ -12,6 +12,7 @@ import '@genoffice/ui/ai-skills.css'
 import 'katex/dist/katex.min.css'
 import './home.css'
 import './tabbar.css'
+import '@genoffice/ui/dialog.css'
 import { installDialogDrag, installScreenTips } from '@genoffice/ui'
 
 installScreenTips()

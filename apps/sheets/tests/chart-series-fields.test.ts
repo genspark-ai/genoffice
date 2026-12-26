@@ -62,6 +62,11 @@ describe('pickedSeriesRef', () => {
 })
 
 describe('readSeriesRef', () => {
+  it('words an address the parser refuses', async () => {
+    const read = () => Promise.reject(new Error('Invalid cell address: ZZ'))
+    await expect(readSeriesRef(read, 0, 'values', 'fallback')).rejects.toThrow('fallback')
+  })
+
   it('passes a successful read through', async () => {
     await expect(readSeriesRef(async () => 7, 0, 'values', 'fallback')).resolves.toBe(7)
   })

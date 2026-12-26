@@ -24,6 +24,7 @@ import {
   hfRowBoxLeftPx,
   hfCellParaBox,
   hfImageHangsOnPara,
+  hfPictureTurnDecls,
   hfCellSegStyle,
   hfCellTabLineBox,
   hfCellTabLines,
@@ -56,14 +57,16 @@ import {
   hfParaIndentStyle,
   hfObstacleStyles,
   hfSideWrapObstacles,
-  hfStackedSpacingPx,
+  hfFlowSpacingPx,
+  hfPictureLineSlots,
+  hfPictureLines,
 } from '../editor/hf-dom'
 import { hfParasOf, PAGE_TOKEN } from '../editor/hf-text'
 import { fromHfParagraph, toStyleRecord } from '../editor/para-layout-spec'
-import { hfEditablePara, mountHfEditor, type HfEditorHandle } from '../editor/hf-editor'
+import { hfInEditor, mountHfEditor, type HfEditorHandle } from '../editor/hf-editor'
 import { dkStyleProps } from '../editor/dark-page'
 import { INLINE_RULE_CLASS, inlineRuleStyle } from '../editor/inline-rule'
-import { runPicturePaintStyle } from '../editor/image-rotation'
+import { declsStyle, pictureTurnDecls, runPicturePaintStyle } from '../editor/image-rotation'
 import { textColorValue } from '../editor/text-color'
 import { declStyle, textFillDecls } from '../editor/text-effects'
 import { textOutlineCssValue } from '../editor/text-outline'
@@ -179,6 +182,7 @@ export function HeaderFooterArea({
   onEditingChange,
   blank,
   storyKey,
+  pick,
 }: {
   kind: 'header' | 'footer'
   value: HfValue
@@ -204,6 +208,9 @@ export function HeaderFooterArea({
   style?: React.CSSProperties
   /** page geometry: floating textboxes render at their anchor position (absent: stacked) */
   boxGeom?: HfStripGeom
+  /** the strip this is on the pages: its pictures on a line of their own can then
+   *  be selected in its editing (hf-float-edit); absent on a preview */
+  pick?: { section: number; variant: string; pageIdx: number }
 }) {
   const { t } = useI18n()
   const [editing, setEditing] = useState(false)
@@ -236,6 +243,7 @@ export function HeaderFooterArea({
   // stale DOM survives section/variant switches
   const latest = useRef({
     value,
+    images,
     onCommit,
     onEditingChange,
     pageNo,
@@ -246,6 +254,7 @@ export function HeaderFooterArea({
   })
   latest.current = {
     value,
+    images,
     onCommit,
     onEditingChange,
     pageNo,
@@ -267,6 +276,8 @@ export function HeaderFooterArea({
       spellcheck: spellcheckEnabled(),
       storyKey: latest.current.storyKey,
       blank: latest.current.blank,
+      // its picture lines stand between the paragraphs it holds, where they stand when it is closed
+      pictureLines: hfPictureLines(latest.current.images).lines,
       onCommit: (next) => latest.current.onCommit(next),
       onExit: () => {
         latest.current.onEditingChange?.(false, null)
@@ -320,39 +331,24 @@ export function HeaderFooterArea({
       onDoubleClick={() => {
         if (!readOnly && !editing) setEditing(true)
       }}
-    >
-      {images && images.some((im) => !im.floating) && (
-        <div
-          className="page-hf-images"
-          contentEditable={false}
-          style={
-            images.find((im) => !im.floating)?.align === 'right'
-              ? { justifyContent: 'flex-end' }
-              : images.find((im) => !im.floating)?.align === 'center'
-                ? { justifyContent: 'center' }
-                : undefined
+      {...(pick
+        ? {
+            // the strip its pictures on lines of their own answer for (hf-float-edit)
+            'data-hf-kind': kind,
+            'data-hf-section': pick.section,
+            'data-hf-variant': pick.variant,
+            'data-hf-page-idx': pick.pageIdx,
           }
-        >
-          {images
-            .filter((img) => !img.floating)
-            .map((img, i) => (
-              <img
-                key={i}
-                src={img.dataUrl}
-                alt=""
-                draggable={false}
-                style={{
-                  // the size the file gives is the size drawn, past the margin when wider (Word)
-                  ...(img.widthPx ? { width: img.widthPx, maxWidth: 'none', flexShrink: 0 } : {}),
-                  ...(img.heightPx ? { height: img.heightPx } : {}),
-                }}
-              />
-            ))}
-        </div>
+        : {})}
+    >
+      {/* pictures that tell no line of their own are drawn above the paragraphs */}
+      {hfPictureLines(images).loose.length > 0 && (
+        <HfPictureLineRow images={hfPictureLines(images).loose} />
       )}
       {editing ? (
         // rows and floating boxes stay display-only around the editor (its doc
-        // holds the text paragraphs only), so a table-held logo does not vanish
+        // holds the text paragraphs only), so a table-held logo does not vanish;
+        // the editor draws the picture lines between its paragraphs (mountHfEditor)
         <>
           <HfContent
             kind={kind}
@@ -361,6 +357,7 @@ export function HeaderFooterArea({
             display={display}
             boxGeom={boxGeom}
             only={(_, i) => i < firstEditable}
+            pictureLines={false}
           />
           <div ref={editRef} className="page-hf-edit-surface" />
           <HfContent
@@ -370,6 +367,8 @@ export function HeaderFooterArea({
             display={display}
             boxGeom={boxGeom}
             only={(_, i) => i >= firstEditable}
+            shapers={false}
+            pictureLines={false}
           />
         </>
       ) : (
@@ -382,7 +381,7 @@ export function HeaderFooterArea({
 /** strip index the editor stands in for; with no editable paragraph it goes
  *  last, where hfValueFromDoc appends typed text */
 export function hfEditorSlot(paras: HfParagraph[]): number {
-  const i = paras.findIndex(hfEditablePara)
+  const i = paras.findIndex(hfInEditor)
   return i === -1 ? paras.length : i
 }
 
@@ -393,18 +392,45 @@ export function HfContent({
   display,
   boxGeom,
   only,
+  shapers = true,
+  pictureLines = true,
 }: {
   kind: 'header' | 'footer'
   paras: HfParagraph[]
   images?: HfImage[]
   display: (text: string) => string
   boxGeom?: HfStripGeom
+  /** this half lays down the floats that keep the strip's lines off its floating pictures */
+  shapers?: boolean
   /** editing: this half of the strip owns these indices (spacing still
    *  measures the whole strip); editable paragraphs live in the editor and
    *  only lend their hosted boxes to the half they fall in */
   only?: (para: HfParagraph, index: number) => boolean
+  /** draws the pictures on lines of their own between the paragraphs; off while
+   *  the strip is edited, where the editor holds those lines */
+  pictureLines?: boolean
 }) {
-  const spacing = hfStackedSpacingPx(paras)
+  const lines = pictureLines ? hfPictureLines(images).lines : []
+  const flow = hfFlowSpacingPx(paras, lines)
+  const spacing = flow.paras
+  const slots = hfPictureLineSlots(paras, lines)
+  let linesPlaced = 0
+  /** the picture lines that stand before paragraph `index` and are not drawn yet */
+  const linesBefore = (index: number): React.ReactNode[] => {
+    const out: React.ReactNode[] = []
+    // past the last paragraph (Infinity) every line that is left is due
+    while (linesPlaced < lines.length && slots[linesPlaced] <= index) {
+      out.push(
+        <HfPictureLineRow
+          key={`pl${linesPlaced}`}
+          images={lines[linesPlaced].images}
+          spacing={flow.lines[linesPlaced]}
+        />,
+      )
+      linesPlaced += 1
+    }
+    return out
+  }
   const margins = (i: number): React.CSSProperties => ({
     ...(spacing[i].top ? { marginTop: `${spacing[i].top}px` } : {}),
     ...(spacing[i].bottom ? { marginBottom: `${spacing[i].bottom}px` } : {}),
@@ -425,6 +451,8 @@ export function HfContent({
             ...(run.image.widthPx ? { width: run.image.widthPx } : {}),
             ...(run.image.heightPx ? { height: run.image.heightPx } : {}),
             ...runPicturePaintStyle(run.image),
+            // the turn the editable line draws, with the same room for it
+            ...declsStyle(pictureTurnDecls(run.image)),
           }}
         />
       )
@@ -635,7 +663,7 @@ export function HfContent({
   // A box sharing its paragraph with text hangs off that paragraph instead.
   const indices = paras.map((_, i) => i)
   const owned = (i: number) => !only || only(paras[i], i)
-  const drawn = (i: number) => owned(i) && !(only && hfEditablePara(paras[i]))
+  const drawn = (i: number) => owned(i) && !(only && hfInEditor(paras[i]))
   const hostedBy = new Map<number, React.ReactNode[]>()
   for (const [n, img] of (images ?? []).filter(hfImageHangsOnPara).entries()) {
     if (img.anchorPara! >= paras.length || !owned(img.anchorPara!)) continue
@@ -659,7 +687,8 @@ export function HfContent({
     hostedBy.set(img.anchorPara!, [...(hostedBy.get(img.anchorPara!) ?? []), node])
   }
   const out: React.ReactNode[] = []
-  if (boxGeom) {
+  // one set of shapers for the strip: in editing its first half holds them
+  if (boxGeom && shapers) {
     hfObstacleStyles(hfSideWrapObstacles(kind, images, boxGeom)).forEach((style, n) =>
       out.push(<div key={`ob${n}`} className="page-hf-obstacle" style={style} />),
     )
@@ -696,21 +725,73 @@ export function HfContent({
   }
   return (
     <>
-      {out.map((item) => {
-        if (typeof item !== 'number') return item
+      {out.flatMap((item) => {
+        if (typeof item !== 'number') return [item]
         const el = renderPara(paras[item], item) as React.ReactElement<{
           className?: string
           children?: React.ReactNode
         }>
         const hosted = hostedBy.get(item)
-        if (!hosted) return el
-        return React.cloneElement(
-          el,
-          { className: `${el.props.className ?? ''} page-hf-anchor` },
-          el.props.children,
-          ...hosted,
-        )
+        return [
+          ...linesBefore(item),
+          hosted
+            ? React.cloneElement(
+                el,
+                { className: `${el.props.className ?? ''} page-hf-anchor` },
+                el.props.children,
+                ...hosted,
+              )
+            : el,
+        ]
       })}
+      {linesBefore(Infinity)}
     </>
+  )
+}
+
+/**
+ * A line of pictures of a strip, as hf-dom's makeHfPictureLineEl builds it for
+ * the strips of the page gaps: with spacing, a line where its paragraph stands
+ * among the paragraphs; without, the pictures that tell no line.
+ */
+function HfPictureLineRow({
+  images,
+  spacing,
+}: {
+  images: readonly HfImage[]
+  spacing?: { top?: number; bottom?: number }
+}) {
+  const align = images[0]?.align
+  return (
+    <div
+      className={spacing ? 'page-hf-images page-hf-picture-line' : 'page-hf-images'}
+      contentEditable={false}
+      style={{
+        ...(align === 'right'
+          ? { justifyContent: 'flex-end' }
+          : align === 'center'
+            ? { justifyContent: 'center' }
+            : {}),
+        ...(spacing?.top ? { marginTop: `${spacing.top}px` } : {}),
+        ...(spacing?.bottom ? { marginBottom: `${spacing.bottom}px` } : {}),
+      }}
+    >
+      {images.map((img, i) => (
+        <img
+          key={i}
+          src={img.dataUrl}
+          alt=""
+          draggable={false}
+          // the strip's editing selects it by this (hf-float-edit), and Insert Link links it
+          data-hf-own-drawing={img.hlinkDrawing}
+          style={{
+            // the size the file gives is the size drawn, past the margin when wider
+            ...(img.widthPx ? { width: img.widthPx, maxWidth: 'none', flexShrink: 0 } : {}),
+            ...(img.heightPx ? { height: img.heightPx } : {}),
+            ...declsStyle(hfPictureTurnDecls(img)),
+          }}
+        />
+      ))}
+    </div>
   )
 }

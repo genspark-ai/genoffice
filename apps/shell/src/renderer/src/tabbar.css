@@ -4,7 +4,14 @@
  * by a soft shadow (no outline ring). No fused feet: the strip closes with its
  * own 0.5px bottom hairline instead of merging into the page below.
  * Metrics/colors from the Super App's Shell.css (.project-tab / .gtab /
- * --cr-* tokens). Tabs still shrink from 240px but never stretch. */
+ * --cr-* tokens).
+ *
+ * The strip never scrolls. Every tab's width is worked out in
+ * src/shared/tab-strip-layout.ts and set inline: a tab is as wide as its name
+ * (240px at most); short of room, long names shorten first, then all narrow
+ * together — to two whole characters, then one — then a tab that cannot show
+ * one whole character is its icon alone, and what still does not fit is
+ * collapsed into the tab list. */
 /* Interface scale (issue #1913).
  *
  * The shell window is its own webContents and the six editors are
@@ -97,8 +104,8 @@ body.overlay-title-bar .tab-bar-drag-spacer {
   margin-right: 2px;
 }
 
-/* a full strip scrolls instead of leaving blank space, so this band is the
-   one place that always drags the window */
+/* a full strip leaves no blank of its own, so this band is the one place
+   that always drags the window */
 .tab-bar-drag-gutter {
   flex: 0 0 48px;
 }
@@ -118,8 +125,9 @@ body.overlay-title-bar .tab-bar-drag-spacer {
   background-size: 5px 5px;
 }
 
-/* scrollable middle section; empty space stays part of the window drag region.
- * Tabs are 29px blocks centered in the 40px strip, 3px apart. */
+/* middle section; empty space stays part of the window drag region.
+ * Tabs are 29px blocks centered in the 40px strip, 3px apart. The widths set
+ * inline always fit, so nothing scrolls; the clip is only a guard. */
 .tab-strip {
   display: flex;
   align-items: center;
@@ -127,12 +135,7 @@ body.overlay-title-bar .tab-bar-drag-spacer {
   flex: 1 1 auto;
   min-width: 0;
   padding: 0 8px;
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-
-.tab-strip::-webkit-scrollbar {
-  display: none;
+  overflow: hidden;
 }
 
 .tab-item {
@@ -141,14 +144,17 @@ body.overlay-title-bar .tab-bar-drag-spacer {
   box-sizing: border-box;
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: calc(6px - 2px * var(--tab-tight, 0));
   height: 29px;
   /* right inset = (29px tab − 22px ×) / 2, so the close pill sits
-   * equidistant from the top, bottom and right edges */
-  padding: 0 3.5px 0 8px;
-  /* tabs shrink under pressure but never grow past 240px */
-  flex: 0 1 240px;
-  min-width: 104px;
+   * equidistant from the top, bottom and right edges.
+   * --tab-tight (0…1, inline from tab-strip-layout.ts) draws a background
+   * tab's insets in as it narrows — 8px to 6px either side, 6px to 4px after
+   * the icon — so the room it has left goes to the name. */
+  padding: 0 3.5px 0 calc(8px - 2px * var(--tab-tight, 0));
+  /* the width comes inline from tab-strip-layout.ts */
+  flex: 0 0 auto;
+  min-width: 0;
   border-radius: 8px;
   background: var(--tab-tint);
   cursor: pointer;
@@ -168,6 +174,43 @@ body.overlay-title-bar .tab-bar-drag-spacer {
   background: var(--tab-tint-hover);
 }
 
+/* Widths ease when a tab opens, closes or becomes the current one, so the eye
+ * can follow which tab moved. Not while the window is being resized (the
+ * strip marks itself data-resizing): there the tabs keep up with the edge. */
+/* Nor while the strip is held after a close made with the mouse (data-holding):
+ * the tab that comes under the pointer is there at once, its × ready for the
+ * next press. */
+.tab-strip:not([data-resizing]):not([data-holding]) .tab-item {
+  transition:
+    width 160ms cubic-bezier(0.2, 0, 0, 1),
+    padding 160ms cubic-bezier(0.2, 0, 0, 1),
+    background 150ms ease,
+    box-shadow 150ms ease,
+    color 150ms ease;
+}
+
+/* A tab that has just opened grows into its place while the others make room
+ * at the same pace, so the row never runs past the strip on the way.
+ * (!important: the final width is an inline style.) */
+@starting-style {
+  .tab-strip:not([data-resizing]):not([data-holding]) .tab-item {
+    width: 0 !important;
+    padding-inline: 0;
+  }
+}
+
+/* No room for one whole character: the icon alone, centered — never a
+ * clipped glyph. The name is in the tab's hover card. */
+.tab-item.tab-icon-only {
+  justify-content: center;
+  gap: 0;
+  padding: 0;
+}
+
+.tab-item.tab-icon-only .tab-title {
+  display: none;
+}
+
 .tab-item.active {
   background: var(--tab-active-bg);
   color: var(--tabstrip-text-active);
@@ -175,56 +218,18 @@ body.overlay-title-bar .tab-bar-drag-spacer {
   z-index: 1;
 }
 
-/* Home carries the product name and is never closable, so it hugs its own
- * content instead of sharing the document tabs' 240px flex basis — and it
- * never shrinks, so "GenOffice" stays whole however many tabs are open.
+/* Home carries the product name and is never closable. It gives up the name
+ * before any document tab gives up anything, and keeps its icon.
  * ("tab-home", not "home" — home.css owns `.home` for the home page
  * container living in this same document.) */
 .tab-item.tab-home {
-  flex: 0 0 auto;
-  min-width: 0;
   gap: 6px;
   padding: 0 12px;
-  /* same block grammar and the same 3px strip gap as the document tabs */
-  /* Home never scrolls out of the strip (genoffice#2990): it sticks at the
-   * strip's start and the other tabs pass under it. Its tint sits on an opaque
-   * strip-colored layer, and the shadows cover the 3px gap around it and the
-   * strip's 8px edge padding, so nothing shows through or beside it.
-   * The inset is 0, not 8px: Chromium measures a sticky inset from the
-   * scroller's content edge, which already sits inside that 8px padding —
-   * 8px here parked Home 8px over the first document tab. */
-  position: sticky;
-  inset-inline-start: 0;
-  z-index: 2;
-  background: linear-gradient(var(--tab-tint), var(--tab-tint)), var(--tabstrip-bg);
-  box-shadow:
-    0 0 0 3px var(--tabstrip-bg),
-    -8px 0 0 3px var(--tabstrip-bg);
 }
 
-.tab-item.tab-home:not(.active):hover {
-  background: linear-gradient(var(--tab-tint-hover), var(--tab-tint-hover)), var(--tabstrip-bg);
-}
-
-.tab-item.tab-home.active {
-  background: var(--tab-active-bg);
-  box-shadow:
-    var(--tab-active-ring),
-    0 0 0 3px var(--tabstrip-bg),
-    -8px 0 0 3px var(--tabstrip-bg);
-}
-
-.tab-bar:dir(rtl) .tab-item.tab-home {
-  box-shadow:
-    0 0 0 3px var(--tabstrip-bg),
-    8px 0 0 3px var(--tabstrip-bg);
-}
-
-.tab-bar:dir(rtl) .tab-item.tab-home.active {
-  box-shadow:
-    var(--tab-active-ring),
-    0 0 0 3px var(--tabstrip-bg),
-    8px 0 0 3px var(--tabstrip-bg);
+.tab-item.tab-home.tab-icon-only {
+  gap: 0;
+  padding: 0;
 }
 
 /* the detached blocks separate themselves — no inter-tab separators */
@@ -281,6 +286,11 @@ body.overlay-title-bar .tab-bar-drag-spacer {
   opacity: 0.55;
 }
 
+/* as an icon alone, the icon is what says the tab is asleep */
+.tab-item.tab-dormant.tab-icon-only .tab-icon {
+  opacity: 0.55;
+}
+
 .tab-title {
   flex: 1 1 auto;
   min-width: 0;
@@ -288,8 +298,23 @@ body.overlay-title-bar .tab-bar-drag-spacer {
   white-space: nowrap;
   /* tail ellipsis, as macOS document tabs (Keynote/Numbers/Pages) do: the
      "…" says the title goes on — a fade-out does not; the full name is in
-     the tab's hover tooltip */
+     the tab's hover card. A background name short of room is handed over
+     already cut at a whole character (TabBar), so no "…" appears there and
+     no glyph is ever clipped. */
   text-overflow: ellipsis;
+}
+
+/* The whole name, for screen readers: the drawn one is cut to its room, or not
+ * drawn at all. It lies unseen over the whole tab, so a reader's focus ring goes
+ * around the tab, and every press goes through to what is under it.
+ * (opacity, not display or visibility: those take it from screen readers too) */
+.tab-full-name {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
 }
 
 .tab-close {
@@ -315,10 +340,11 @@ body.overlay-title-bar .tab-bar-drag-spacer {
 
 /* Background tabs, macOS-style: the hidden × gives its slot back, so the
  * title runs to the tab's edge (8px, matching the left inset). On hover the
- * × overlays the right end and the title steps back to clear it. Document
- * tabs are flex-sized, not content-sized, so the tab itself never changes
- * width — only where the "…" falls. (Home is content-sized and never
- * closable, so it is left out.) */
+ * × overlays the right end and the title steps back to clear it — the tab
+ * itself never changes width, only where the "…" falls. A tab at its full
+ * width has that room already, so its name does not move. Only tabs wide
+ * enough for the icon, one whole character and the × (.tab-hover-close)
+ * carry the button at all. (Home is never closable, so it is left out.) */
 .tab-item:not(.active):not(.tab-home) .tab-close {
   position: absolute;
   top: 3.5px;
@@ -326,11 +352,11 @@ body.overlay-title-bar .tab-bar-drag-spacer {
 }
 
 .tab-item:not(.active):not(.tab-home) .tab-title {
-  padding-right: 4.5px;
+  padding-right: calc(4.5px - 2px * var(--tab-tight, 0));
 }
 
-.tab-item:not(.active):not(.tab-home):hover .tab-title,
-.tab-item:not(.active):not(.tab-home):focus-within .tab-title {
+.tab-item.tab-hover-close:not(.active):not(.tab-home):hover .tab-title,
+.tab-item.tab-hover-close:not(.active):not(.tab-home):focus-within .tab-title {
   /* 22px × + 3.5px inset + the 6px icon/title gap, minus the 3.5px tab padding */
   padding-right: 28px;
 }
@@ -358,6 +384,28 @@ body.overlay-title-bar .tab-bar-drag-spacer {
 
 .tab-overflow-btn {
   margin: 0 8px 0 2px;
+}
+
+/* the glyph is 16px in the 28px button, and stays 16px when a count joins it */
+.tab-overflow-btn svg {
+  flex: 0 0 auto;
+  width: 16px;
+  height: 16px;
+}
+
+/* some tabs are collapsed into the list: the number of open tabs sits beside
+ * the glyph, in the strip's own ink — a count, not an alert. The button grows
+ * with the digits; the glyph keeps its size and its place. */
+.tab-overflow-btn.tab-overflow-btn-count {
+  width: auto;
+  gap: 3px;
+  padding: 0 6px;
+}
+
+.tab-overflow-count {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
 }
 
 /* divider between the tab strip and the tab-overview button */

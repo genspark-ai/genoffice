@@ -84,7 +84,7 @@ test('Change Picture replaces the picture from the clipboard and from the icons,
     await expect(sources.locator('.ctx-label')).toHaveText([
       'From a File…',
       'From Icons…',
-      'From Clipboard…',
+      'From Clipboard',
     ])
     await expect(sources.nth(2)).toBeDisabled()
     await page.keyboard.press('Escape')

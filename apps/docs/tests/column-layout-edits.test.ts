@@ -478,6 +478,39 @@ describe('a paragraph turned from a page last column to the next page first colu
     expect(editor.state.doc.firstChild!.textContent).toBe(TEXT)
   })
 
+  it('says where the box stops lying over the other columns, for the corner cut out of it', () => {
+    const { p } = turnEditor()
+    expect(p.classList.contains('doc-col-clip')).toBe(true)
+    // the head's lines end 44px below the paragraph's top
+    expect(p.style.getPropertyValue('--turn-head')).toBe('44px')
+    // a last column that ends above the page's tallest one: the page gap
+    // inside sits that much lower, and the corner reaches down to it
+    const editor = openEditor([TEXT, 'next paragraph'])
+    const low = editor.view.dom.children[0] as HTMLElement
+    const shape = turn(TAIL, low.firstChild as Text)
+    const gap: PageGapSpec = {
+      pos: 1 + TAIL,
+      pullUp: 690,
+      metrics: { marginTop: 72, marginBottom: 72, marginLeft: 96, marginRight: 96 },
+    }
+    turnGap(gap, { el: low, dx: 0 }, shape)
+    expect(shape.gapDropPx).toBe(10)
+    setColumnLayout(editor.view, [{ el: low, widthPx: 300, dx: 0, dy: -700, turn: shape }])
+    expect(low.style.getPropertyValue('--turn-head')).toBe('54px')
+  })
+
+  it('leaves the box whole when the paragraph holds a picture', () => {
+    const editor = openEditor([TEXT, 'next paragraph'])
+    const p = editor.view.dom.children[0] as HTMLElement
+    const shape = turn(TAIL, p.firstChild as Text)
+    // an anchored picture may sit anywhere in the box, that corner included
+    p.appendChild(document.createElement('img'))
+    setColumnLayout(editor.view, [{ el: p, widthPx: 300, dx: 0, dy: -700, turn: shape }])
+    const painted = editor.view.dom.children[0] as HTMLElement
+    expect(painted.classList.contains('doc-col-turn')).toBe(true)
+    expect(painted.classList.contains('doc-col-clip')).toBe(false)
+  })
+
   it('places the tail float after a page gap at the same position', () => {
     const editor = openEditor([TEXT, 'next paragraph'])
     const p = editor.view.dom.children[0] as HTMLElement

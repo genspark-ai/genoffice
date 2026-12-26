@@ -4,6 +4,7 @@
  * around the end of the document and back to where it started, then through the headers,
  * footers and text boxes. The findings of those are part of the same check.
  */
+import { fieldLabel } from '@genoffice/ui'
 import { useEffect, useRef, useState } from 'react'
 import type { Editor } from '@tiptap/core'
 import { useI18n } from '../i18n/locale'
@@ -270,7 +271,7 @@ export function SpellingDialog({
       onKeyDown={keys.onKeyDown}
     >
       <form
-        className="modal gs-form tco-dialog spelling-dialog"
+        className="modal dlg review-dlg gs-form tco-dialog spelling-dialog"
         role="dialog"
         aria-label={t('appSpellingTitle')}
         noValidate
@@ -281,96 +282,90 @@ export function SpellingDialog({
         }}
       >
         <h2>{t('appSpellingTitle')}</h2>
-        {found === 'done' ? (
-          <p className="spelling-done">
-            {t(checkedGrammar ? 'appSpellingGrammarComplete' : 'appSpellingComplete')}
-          </p>
-        ) : (
-          <div className="spelling-body">
-            <div className="spelling-fields">
-              <span className="spelling-problem">
-                {grammar === 'checking'
-                  ? t('appGrammarChecking')
-                  : finding
-                    ? finding.message
-                    : t('appSpellingNotInDictionary')}
-              </span>
-              <div className={`spelling-context${finding ? ' grammar' : ''}`} aria-busy={!word}>
-                {context && (
-                  <>
-                    {context[0]}
-                    <b>{context[1]}</b>
-                    {context[2]}
-                  </>
-                )}
-              </div>
-              <span>{t('appSpellingSuggestions')}</span>
-              <div className="spelling-suggestions" role="listbox">
-                {suggestions.length === 0 && word ? (
-                  <div className="spelling-none">{t('appSpellNoSuggestions')}</div>
-                ) : (
-                  suggestions.map((s) => (
-                    <div
-                      key={s}
-                      role="option"
-                      aria-selected={s === picked}
-                      className={s === picked ? 'active' : undefined}
-                      onClick={() => setPicked(s)}
-                    >
-                      {s}
-                    </div>
-                  ))
-                )}
+        <div className="dlg-body">
+          {found === 'done' ? (
+            <p className="spelling-done">
+              {t(checkedGrammar ? 'appSpellingGrammarComplete' : 'appSpellingComplete')}
+            </p>
+          ) : (
+            <div className="spelling-body">
+              <div className="spelling-fields">
+                <span className="spelling-problem">
+                  {grammar === 'checking'
+                    ? t('appGrammarChecking')
+                    : finding
+                      ? finding.message
+                      : fieldLabel(t('appSpellingNotInDictionary'))}
+                </span>
+                <div
+                  className={`dlg-preview spelling-context${finding ? ' grammar' : ''}`}
+                  aria-busy={!word}
+                >
+                  {context && (
+                    <>
+                      {context[0]}
+                      <b>{context[1]}</b>
+                      {context[2]}
+                    </>
+                  )}
+                </div>
+                <div className="spelling-actions dlg-buttons">
+                  <button type="button" disabled={!word} onClick={ignoreOnce}>
+                    {t('appSpellingIgnoreOnce')}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!word || !!finding}
+                    onClick={() => skipAll(window.desktop.spellIgnoreWord)}
+                  >
+                    {t('appSpellIgnoreAll')}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!word || !!finding}
+                    onClick={() => skipAll(window.desktop.spellAddWord)}
+                  >
+                    {t('appSpellAddToDictionary')}
+                  </button>
+                </div>
+                <span className="spelling-label">{fieldLabel(t('appSpellingSuggestions'))}</span>
+                <div className="dlg-list spelling-suggestions" role="listbox">
+                  {suggestions.length === 0 && word ? (
+                    <div className="spelling-none">{t('appSpellNoSuggestions')}</div>
+                  ) : (
+                    suggestions.map((s) => (
+                      <div
+                        key={s}
+                        role="option"
+                        aria-selected={s === picked}
+                        className={s === picked ? 'active' : undefined}
+                        onClick={() => setPicked(s)}
+                      >
+                        {s}
+                      </div>
+                    ))
+                  )}
+                </div>
+                <div className="spelling-actions dlg-buttons">
+                  <button
+                    type="submit"
+                    className="primary"
+                    disabled={!word || picked === null || !target.isEditable}
+                  >
+                    {t('appSpellingChange')}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!word || !!finding || picked === null || !target.isEditable}
+                    onClick={() => change(true)}
+                  >
+                    {t('appSpellingChangeAll')}
+                  </button>
+                </div>
               </div>
             </div>
-            <div className="modal-actions spelling-buttons">
-              <button type="button" disabled={!word} onClick={ignoreOnce}>
-                {t('appSpellingIgnoreOnce')}
-              </button>
-              <button
-                type="button"
-                disabled={!word || !!finding}
-                onClick={() => skipAll(window.desktop.spellIgnoreWord)}
-              >
-                {t('appSpellIgnoreAll')}
-              </button>
-              <button
-                type="button"
-                disabled={!word || !!finding}
-                onClick={() => skipAll(window.desktop.spellAddWord)}
-              >
-                {t('appSpellAddToDictionary')}
-              </button>
-              <button
-                type="submit"
-                className="primary"
-                disabled={!word || picked === null || !target.isEditable}
-              >
-                {t('appSpellingChange')}
-              </button>
-              <button
-                type="button"
-                disabled={!word || !!finding || picked === null || !target.isEditable}
-                onClick={() => change(true)}
-              >
-                {t('appSpellingChangeAll')}
-              </button>
-            </div>
-          </div>
-        )}
-        {note.error !== undefined && (
-          <p className="spelling-grammar-note" role="status">
-            {t('appGrammarUnavailable')}
-            {note.error ? ` (${note.error})` : ''}
-          </p>
-        )}
-        {note.capped && (
-          <p className="spelling-grammar-note" role="status">
-            {t('appGrammarCapped', note.capped)}
-          </p>
-        )}
-        <div className="modal-actions">
-          <label className="tco-check spelling-check-grammar">
+          )}
+          <label className="dlg-check tco-check spelling-check-grammar">
             <input
               type="checkbox"
               name="checkGrammar"
@@ -379,6 +374,19 @@ export function SpellingDialog({
             />
             {t('appGrammarCheck')}
           </label>
+          {note.error !== undefined && (
+            <p className="spelling-grammar-note" role="status">
+              {t('appGrammarUnavailable')}
+              {note.error ? ` (${note.error})` : ''}
+            </p>
+          )}
+          {note.capped && (
+            <p className="spelling-grammar-note" role="status">
+              {t('appGrammarCapped', note.capped)}
+            </p>
+          )}
+        </div>
+        <div className="modal-actions">
           {found === 'done' ? (
             <button type="submit" className="primary" autoFocus>
               {t('appOk')}

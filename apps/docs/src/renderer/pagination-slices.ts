@@ -839,7 +839,8 @@ export function computeSectionedSlicesF2(
     const trailOf = (b: BlockBox) => (b.spaceAfterPx ?? 0) + (b.footnoteExtraPx ?? 0)
     // undefined: not cuttable inside; null: cuttable, table not measured yet
     const tableOf = (p: Piece, c: number) => {
-      if (!p.w || !p.b.el || p.b.keepLines || p.h <= 0.01) return undefined
+      // a block the painter cannot cut (noSeamCut) moves whole here too
+      if (!p.w || !p.b.el || p.b.keepLines || p.b.noSeamCut || p.h <= 0.01) return undefined
       if (Math.abs(colWs[c] - colWs[c + 1]) < 0.5) return undefined
       return (
         p.b.colWraps?.find(
@@ -957,18 +958,38 @@ export function computeSectionedSlicesF2(
           )
     return fresh - (curBlockNotes ? noteSeparatorPx('footnote') : 0)
   }
-  // equal-width column seams the canvas cannot paint a line cut at push the
-  // paragraph whole (see _placeParaBlock). A seamCuts section cuts like Word
-  // at a seam inside the page (the mixed-column painter shows the paragraph
-  // as one multicol box), a seamTurns one also at the page turn from its last
-  // column to the next page's first (the painter's turn shape); a block the
-  // painter has no cut shape for (noSeamCut) moves whole at both
+  // column seams the canvas cannot paint a line cut at push the paragraph
+  // whole (see _placeParaBlock). A seamCuts section cuts line by line at a seam
+  // inside the page (the mixed-column painter shows the paragraph as one
+  // multicol box), a seamTurns one also at the page turn from its last column
+  // to the next page's first (the painter's turn shape); a block the painter
+  // has no cut shape for (noSeamCut) moves whole at both. Columns of different
+  // widths outside a seamCuts section keep their line cuts as before
+  // the mixed-column painter moves a table's rows whole from column to column:
+  // there a row that fits a column is never split between two
+  const placedRows = (rows: TableRowBox[], section: number): TableRowBox[] =>
+    colCount > 1 && geomOf(section).seamCuts
+      ? rows.map((r) => (r.cantSplit || r.forcedCuts?.length ? r : { ...r, cantSplit: true }))
+      : rows
   const noCutColH = (block: BlockBox): (() => number) | undefined => {
     const g = geomOf(curSection)
     const painted = g.seamCuts && !block.noSeamCut && (colIdx + 1 < colCount || g.seamTurns)
-    return colCount > 1 && g.colWidths === undefined && !painted
+    return colCount > 1 && (g.colWidths === undefined || g.seamCuts) && !painted
       ? () => Math.min(capColH(), freshColH())
       : undefined
+  }
+  // height of a paragraph wrapped whole at the current column's width, when it
+  // is measured taller than that: columns of different widths only, and only
+  // for a paragraph that carries a wrap table headed by this column's width
+  // (one the pass before cut between this column and the next)
+  const wholeAtColumnWidth = (b: BlockBox): number | undefined => {
+    const ws = geomOf(curSection).colWidths
+    if (!ws || colCount <= 1 || !b.colWraps?.length) return undefined
+    const w = ws[Math.min(colIdx, ws.length - 1)]
+    const table = b.colWraps.find((t) => Math.abs(t.headWidthPx - w) < 0.5)
+    if (!table) return undefined
+    const whole = table.headH[table.n] + (b.spaceAfterPx ?? 0) + (b.footnoteExtraPx ?? 0)
+    return whole < b.height - 0.5 ? whole : undefined
   }
   // whether height h fits in the current column (runaway degrade: everything fits)
   const fits = (h: number): boolean => runaway || usedInCol + h <= capColH() + 0.01
@@ -1473,7 +1494,7 @@ export function computeSectionedSlicesF2(
     if (block.tableRows && block.tableRows.length > 0) {
       const chargedNotes = _placeTable(
         block,
-        block.tableRows,
+        placedRows(block.tableRows, curSection),
         freshColH(),
         fits,
         place,
@@ -1610,7 +1631,7 @@ export function computeSectionedSlicesF2(
           const head = anchorBlock.tableRows[0]
           anchorNeedH = tableOpenDemand(
             anchorBlock,
-            anchorBlock.tableRows,
+            placedRows(anchorBlock.tableRows, curSection),
             freshColH(),
             !!out?.rowSplits,
           )
@@ -1648,7 +1669,12 @@ export function computeSectionedSlicesF2(
       }
       const firstLinesOf = (b: BlockBox): number => {
         if (b.tableRows?.length)
-          return tableOpenDemand(b, b.tableRows, freshColH(), !!out?.rowSplits)
+          return tableOpenDemand(
+            b,
+            placedRows(b.tableRows, curSection),
+            freshColH(),
+            !!out?.rowSplits,
+          )
         const ls = b.lineBoxes
         if (b.keepLines || !ls?.length) return b.height - (b.spaceAfterPx ?? 0)
         const need = keepDemandLines(b.widowControl !== false, ls.length)
@@ -1839,6 +1865,24 @@ export function computeSectionedSlicesF2(
       } else {
         place(textH + spaceAfterPx + (block.lineLeadPx ?? 0))
       }
+      queueBreakAfter(block)
+      if (block.colBreakAfter) pendingColBreak = true
+      continue
+    }
+
+    // a paragraph the pass before cut between two columns of different widths
+    // is still wrapped for both: its tail lines are as narrow as the next
+    // column's, so it measures taller than it is at this column's width. Whole
+    // at this width it may fit here (its wrap table knows that height), and
+    // then it stays whole: cut again by its measured lines it would keep a
+    // cut it does not need for good
+    const wholeHere = hasLines ? wholeAtColumnWidth(block) : undefined
+    if (
+      wholeHere !== undefined &&
+      !block.innerBreaks?.length &&
+      fits(wholeHere - spaceAfterPx - (block.lineLeadPx ?? 0))
+    ) {
+      place(wholeHere)
       queueBreakAfter(block)
       if (block.colBreakAfter) pendingColBreak = true
       continue
@@ -2686,9 +2730,9 @@ function _placeParaBlock(
   multiCol = false,
   forcePage?: (y: number, section: number) => void,
   /** live capacity of the column a whole push would land in, when line cuts must
-   *  be avoided (equal-width multi-column seams the painter cannot realize a cut
-   *  at: every seam of a uniform-multicol canvas, a page turn of a mixed one
-   *  without seamTurns) */
+   *  be avoided (column seams the painter cannot realize a cut at: every seam
+   *  of a flow without seamCuts, a page turn without seamTurns, a block the
+   *  painter has no cut shape for) */
   noCutColH?: () => number,
 ) {
   if (
@@ -2877,7 +2921,7 @@ function _placeParaBlock(
   // next column open with a hole where the tail was reserved. Push the
   // paragraph whole instead when it fits an empty column of this region
   // (otherwise the cut stays: a push could never fit and would only recreate
-  // the overflow). Unequal-width cuts stay: columnLineSplits paints those.
+  // the overflow).
   if (noCutColH && splitLine > 0 && totalH - spaceAfterPx - lead <= noCutColH() + 0.01) {
     splitLine = -1
   }

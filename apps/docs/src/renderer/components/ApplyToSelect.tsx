@@ -19,9 +19,9 @@ export function ApplyToSelect({
 }) {
   const { t } = useI18n()
   return (
-    <div className="modal-row margin-row">
-      <label>
-        {t('ribbonPbApplyTo')}
+    <div className="modal-row margin-row dlg-grid">
+      <label className="dlg-field">
+        <span className="dlg-label">{t('ribbonPbApplyTo')}</span>
         <select
           name="applyTo"
           value={scope}

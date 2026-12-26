@@ -294,7 +294,8 @@ test('the dialogs list no control that is not built, and the controls next to th
     await expect(bullets.locator('button[name="list-style-modify"]')).toBeDisabled()
     await bullets.locator('.bn-styles-list [role=option]', { hasText: '1 / a / i' }).click()
     await expect(bullets.locator('button[name="list-style-modify"]')).toBeEnabled()
-    await noneDisabled(bullets, '[aria-label="Remove"]')
+    // as in Word, Reset is grey on this tab; another list style starts its own numbering
+    await noneDisabled(bullets, '[aria-label="Remove"], [name="reset"], [name="listNumbering"]')
     await shot('list-styles')
     await close(page, bullets)
 
@@ -410,8 +411,11 @@ test('the dialogs list no control that is not built, and the controls next to th
     await clickMenu(app, ['Table', 'Formula…'])
     const formula = page.locator('.formula-dialog')
     await expect(formula.locator('input[name="formula"]')).toHaveValue('=SUM(ABOVE)')
-    await expect(formula.locator('select[name="pasteBookmark"]')).toBeEnabled()
-    await noneDisabled(formula)
+    await expect(formula.locator('select[name="pasteBookmark"]')).toBeDisabled()
+    // the bookmark list alone: this document has none to paste
+    await expect(
+      formula.locator(':is(input, select):disabled:not([name="pasteBookmark"])'),
+    ).toHaveCount(0)
     await shot('formula')
     await formula.locator('button.primary').click()
     await expect(formula).toBeHidden()

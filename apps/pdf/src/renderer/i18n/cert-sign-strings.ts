@@ -20,8 +20,7 @@ const certSignStrings = {
     'The NSS tools are needed to read this store (Ubuntu: sudo apt install libnss3-tools)',
   certStorePassword: 'Store password',
   certStoreUnlock: 'Unlock',
-  certErrNotExportable:
-    "The system store will not release this certificate's private key, so it cannot be used here",
+  certErrNotExportable: 'The private key of this certificate cannot be exported',
   certErrStoreLocked: 'The certificate store password is missing or wrong',
   certErrNoTools: 'The tool needed to read the system store is not installed',
   certStoreUnsupported:
@@ -137,7 +136,7 @@ const localizedCertSignStrings = {
     certStoreNoTools: '读取该证书库需要 NSS 工具（Ubuntu：sudo apt install libnss3-tools）',
     certStorePassword: '证书库密码',
     certStoreUnlock: '解锁',
-    certErrNotExportable: '系统证书库不允许导出此证书的私钥，因此无法在这里使用',
+    certErrNotExportable: '此证书的私钥不可导出',
     certErrStoreLocked: '证书库密码缺失或错误',
     certErrNoTools: '未安装读取系统证书库所需的工具',
     certStoreUnsupported: 'macOS 上暂不支持系统证书库——请使用证书文件（.p12 / .pfx）',
@@ -247,7 +246,7 @@ const localizedCertSignStrings = {
     certStoreNoTools: '讀取該憑證庫需要 NSS 工具（Ubuntu：sudo apt install libnss3-tools）',
     certStorePassword: '憑證庫密碼',
     certStoreUnlock: '解鎖',
-    certErrNotExportable: '系統憑證庫不允許匯出此憑證的私密金鑰，因此無法在這裡使用',
+    certErrNotExportable: '此憑證的私密金鑰不可匯出',
     certErrStoreLocked: '憑證庫密碼缺失或錯誤',
     certErrNoTools: '未安裝讀取系統憑證庫所需的工具',
     certStoreUnsupported: 'macOS 上暫不支援系統憑證庫——請使用憑證檔案（.p12 / .pfx）',

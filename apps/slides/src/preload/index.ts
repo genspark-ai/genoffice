@@ -56,6 +56,7 @@ import type {
   EditPictureOpacityOp,
   GroupElementsOp,
   UngroupElementOp,
+  UndoneTextOp,
   BatchEditTransformOp,
   SetTableColWidthOp,
   SetTableRowHeightOp,
@@ -230,6 +231,7 @@ const api: SlidesApi = {
     style?: string
   }) => ipcRenderer.invoke('slides:local-page-draft', op),
   editText: (op: EditTextOp) => ipcRenderer.invoke('slides:edit-text', op),
+  keepUndoneText: (op: UndoneTextOp) => ipcRenderer.invoke('slides:keep-undone-text', op),
   setElementFont: (op: SetElementFontOp) => ipcRenderer.invoke('slides:set-element-font', op),
   setElementParagraphFormat: (op: SetElementParagraphFormatOp) =>
     ipcRenderer.invoke('slides:set-element-paragraph-format', op),

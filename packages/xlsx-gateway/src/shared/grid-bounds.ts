@@ -23,3 +23,17 @@ export function areaOnGrid<T extends { readonly endRow: number; readonly endColu
     endColumn: Math.min(area.endColumn, MAX_GRID_COLUMNS - 1),
   }
 }
+
+/** The same for a list. An area that was pushed off whole is gone, like its cells. */
+export function areasOnGrid<
+  T extends {
+    readonly startRow: number
+    readonly endRow: number
+    readonly startColumn: number
+    readonly endColumn: number
+  },
+>(areas: readonly T[]): T[] {
+  return areas
+    .filter((area) => area.startRow < MAX_GRID_ROWS && area.startColumn < MAX_GRID_COLUMNS)
+    .map(areaOnGrid)
+}

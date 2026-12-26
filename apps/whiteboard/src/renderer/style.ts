@@ -1,5 +1,13 @@
-import { textOf, withColor, type Shape } from '../shared/board'
-import { layoutOf } from './shape-layout'
+import {
+  lineEnds,
+  textOf,
+  withColor,
+  withLineEnds,
+  type ArrowHead,
+  type LineEnd,
+  type Shape,
+} from '../shared/board'
+import { layoutOf, sectionsOf } from './shape-layout'
 
 // the board's own ink and outline, as ShapeView draws them
 const INK = '#253247'
@@ -9,6 +17,9 @@ export interface StylePatch {
   fontSize?: number
   bold?: boolean
   italic?: boolean
+  underline?: boolean
+  // where the text stands in its block, top to bottom
+  valign?: 'top' | 'middle' | 'bottom'
   align?: 'left' | 'center' | 'right'
   textColor?: string
   // the outline of a box; a line takes its colour from `color`
@@ -18,8 +29,12 @@ export interface StylePatch {
   noFill?: boolean
   // how much of the fill shows, from 0 to 1
   fillOpacity?: number
+  // what each end of a line shows
+  startHead?: LineEnd
+  endHead?: LineEnd
+  // both ends at once: which of them carry a head, and the head they carry
   ends?: 'none' | 'end' | 'both'
-  head?: 'open' | 'triangle' | 'oval' | 'diamond'
+  head?: 'open' | ArrowHead
   // a line's own line jumps over the board's: as the board, never, or always in one style
   jump?: 'board' | 'never' | 'arc' | 'gap' | 'square' | 'sharp'
 }
@@ -40,6 +55,12 @@ export function styleScope(shape: Shape) {
     text,
     size: text && !glyph,
     align: text && !line,
+    // a parted shape sets its lines in rows from the top of each section
+    valign:
+      text &&
+      !glyph &&
+      !sectionsOf(shape) &&
+      ['rectangle', 'ellipse', 'diamond', 'note', 'comment'].includes(type),
     outline,
     width: line || (outline && type !== 'frame' && type !== 'lane' && !glyph),
     dash: line || (outline && type !== 'frame'),
@@ -71,19 +92,24 @@ export type Style = Required<Omit<StylePatch, 'fillOpacity'>> & { fillOpacity: n
 /** The look an object has now, with the board's defaults where it carries none. */
 export function styleOf(shape: Shape): Style {
   const line = shape.type === 'arrow' || shape.type === 'pen'
+  const marks = shape.type === 'arrow' ? lineEnds(shape) : ({ start: 'none', end: 'open' } as const)
   return {
     fontSize: shape.fontSize ?? (shape.type === 'arrow' ? 14 : layoutOf(shape).size),
     bold: shape.bold === true,
     italic: shape.italic === true,
-    align: shape.align ?? (layoutOf(shape).centered ? 'center' : 'left'),
+    underline: shape.underline === true,
+    valign: layoutOf(shape).vertical,
+    align: shape.align ?? (layoutOf(shape).centered && !sectionsOf(shape) ? 'center' : 'left'),
     textColor: shape.textColor ?? INK,
     stroke: shape.stroke ?? OUTLINE,
     strokeWidth: shape.strokeWidth ?? (line ? 3 : 1),
     dash: shape.dash ?? 'solid',
     noFill: shape.noFill === true,
     fillOpacity: sheerness(shape),
-    ends: shape.type === 'arrow' ? (shape.ends ?? 'end') : 'end',
-    head: shape.type === 'arrow' ? (shape.head ?? 'open') : 'open',
+    startHead: marks.start,
+    endHead: marks.end,
+    ends: marks.end === 'none' ? 'none' : marks.start === 'none' ? 'end' : 'both',
+    head: marks.end === 'none' ? (marks.start === 'none' ? 'open' : marks.start) : marks.end,
     jump: shape.type === 'arrow' ? (shape.jump ?? 'board') : 'board',
   }
 }
@@ -105,6 +131,8 @@ export function withStyle(shape: Shape, patch: StylePatch): Shape | undefined {
   set(can.size, 'fontSize')
   set(can.text, 'bold', false)
   set(can.text, 'italic', false)
+  set(can.text, 'underline', false)
+  set(can.valign, 'valign', layoutOf({ ...shape, valign: undefined } as Shape).vertical)
   set(can.align, 'align')
   set(can.text, 'textColor')
   set(can.outline, 'stroke')
@@ -124,8 +152,28 @@ export function withStyle(shape: Shape, patch: StylePatch): Shape | undefined {
       const { opacity: _own, ...rest } = part
       return rest
     })
-  set(can.arrow, 'ends', 'end')
-  set(can.arrow, 'head', 'open')
+  if (shape.type === 'arrow') {
+    const { ends, head, startHead, endHead } = patch
+    if ([ends, head, startHead, endHead].some((value) => value !== undefined)) {
+      let { start, end } = lineEnds(shape)
+      if (ends) {
+        // the head an end gains is the one the line shows already
+        const shown = end !== 'none' ? end : start !== 'none' ? start : 'open'
+        end = ends === 'none' ? 'none' : shown
+        start = ends === 'both' ? shown : 'none'
+      }
+      if (head) {
+        if (end !== 'none') end = head
+        if (start !== 'none') start = head
+      }
+      const marked = withLineEnds(shape, startHead ?? start, endHead ?? end)
+      for (const key of ['ends', 'head', 'tail'] as const) {
+        if (marked[key] === undefined) delete next[key]
+        else next[key] = marked[key]
+      }
+      changed = true
+    }
+  }
   set(can.arrow, 'jump', 'board')
   const sized = can.size && patch.fontSize !== undefined
   const sided = shape.type === 'text' && can.align && patch.align !== undefined
@@ -176,14 +224,16 @@ export function lookOf(shape: Shape): Look {
   take(can.size, 'fontSize')
   take(can.text, 'bold')
   take(can.text, 'italic')
+  take(can.text, 'underline')
+  take(can.valign, 'valign')
   take(can.align, 'align')
   take(can.text, 'textColor')
   take(can.outline, 'stroke')
   take(can.width, 'strokeWidth')
   take(can.dash, 'dash')
   take(can.fill, 'noFill')
-  take(can.arrow, 'ends')
-  take(can.arrow, 'head')
+  take(can.arrow, 'startHead')
+  take(can.arrow, 'endHead')
   take(can.arrow, 'jump')
   const line = shape.type === 'arrow' || shape.type === 'pen'
   if (line) return { patch, color: { value: shape.color, of: 'line' } }

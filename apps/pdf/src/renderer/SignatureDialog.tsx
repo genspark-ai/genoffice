@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { IconClose, IconPlus } from '@genoffice/ui/chrome-icons'
+import { dialogTitle } from '@genoffice/ui'
+import { IconClose } from '@genoffice/ui/chrome-icons'
 import type { ChangeEvent, PointerEvent as ReactPointerEvent, ReactElement } from 'react'
 import { cssRgb } from './DrawLayer'
 import type { TFunc } from './i18n/locale'
@@ -164,6 +165,8 @@ export function SignatureDialog({
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const pathsRef = useRef<number[][]>([])
   const curRef = useRef<number[] | null>(null)
+  /** the pad holds at least one stroke that can be placed */
+  const [drawn, setDrawn] = useState(false)
 
   useEffect(() => {
     let alive = true
@@ -180,6 +183,8 @@ export function SignatureDialog({
 
   const removeSaved = (id: string) => {
     setSaved((prev) => prev.filter((s) => s.id !== id))
+    // the pressed button goes away with its item: keep the focus in the dialog
+    dialogRef.current?.focus()
     window.pdfApi.removeSavedSignature(id).catch(() => {})
   }
 
@@ -231,6 +236,7 @@ export function SignatureDialog({
     if (!curRef.current) return
     const [x, y] = pos(e)
     curRef.current.push(x, y)
+    setDrawn(true)
     redraw()
   }
   const up = () => {
@@ -239,7 +245,15 @@ export function SignatureDialog({
 
   const clear = () => {
     pathsRef.current = []
+    curRef.current = null
+    setDrawn(false)
     redraw()
+  }
+
+  const clearImage = () => {
+    setImgCanvas(null)
+    setBw(false)
+    dialogRef.current?.focus()
   }
 
   /** New signature confirmed: persist it for reuse (unless opted out), then hand off to placement */
@@ -273,182 +287,178 @@ export function SignatureDialog({
     if (sig) finish(sig)
   }
 
-  const canConfirm =
-    mode === 'draw' || (mode === 'image' ? processedImg !== null : typed.trim().length > 0)
+  const canConfirm = {
+    draw: drawn,
+    type: typed.trim().length > 0,
+    image: processedImg !== null,
+  }[mode]
+
+  const tabs = [
+    ['draw', t('signDraw')],
+    ['type', t('signType')],
+    ['image', t('signImage')],
+  ] as const
 
   return (
-    <div className="pdf-modal-mask" onClick={onCancel}>
+    <div className="modal-backdrop">
       <div
         ref={dialogRef}
-        className="pdf-modal"
+        className="modal dlg pdf-sign-dialog"
         role="dialog"
         aria-modal="true"
         aria-label={t('signTitle')}
-        onClick={(e) => e.stopPropagation()}
       >
-        <div className="pdf-modal-title">{t('signTitle')}</div>
-        {saved.length > 0 && (
-          <>
-            <div className="pdf-sign-saved-label">{t('signSaved')}</div>
-            <div className="pdf-sign-saved">
-              {saved.map((s) => (
-                <div key={s.id} className="pdf-sign-saved-item">
-                  <button
-                    className="pdf-sign-saved-pick"
-                    title={t('signPlace')}
-                    onClick={() => onConfirm(s.data)}
-                  >
-                    {s.data.kind === 'image' ? (
-                      <img src={`data:image/png;base64,${s.data.image}`} alt="" />
-                    ) : (
-                      <StrokesThumb sig={s.data} color={color} />
-                    )}
-                  </button>
-                  <button
-                    className="pdf-sign-saved-del"
-                    title={t('signSavedDelete')}
-                    onClick={() => removeSaved(s.id)}
-                  >
-                    <IconClose size={10} />
-                  </button>
-                </div>
-              ))}
-            </div>
-          </>
-        )}
-        <div className="pdf-sign-tabs">
-          <button
-            className={`pdf-sign-tab${mode === 'draw' ? ' active' : ''}`}
-            onClick={() => setMode('draw')}
-          >
-            {t('signDraw')}
-          </button>
-          <button
-            className={`pdf-sign-tab${mode === 'type' ? ' active' : ''}`}
-            onClick={() => setMode('type')}
-          >
-            {t('signType')}
-          </button>
-          <button
-            className={`pdf-sign-tab${mode === 'image' ? ' active' : ''}`}
-            onClick={() => setMode('image')}
-          >
-            {t('signImage')}
-          </button>
+        <h2>{dialogTitle(t('signTitle'))}</h2>
+        <div className="dlg-tabs" role="tablist">
+          {tabs.map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              role="tab"
+              aria-selected={mode === id}
+              className={mode === id ? 'active' : ''}
+              onClick={() => setMode(id)}
+            >
+              {label}
+            </button>
+          ))}
         </div>
-        {mode === 'draw' && (
-          <canvas
-            ref={canvasRef}
-            className="pdf-sign-pad"
-            width={PAD_W}
-            height={PAD_H}
-            onPointerDown={down}
-            onPointerMove={move}
-            onPointerUp={up}
-            onPointerCancel={up}
-          />
-        )}
-        {mode === 'type' && (
-          <>
-            <input
-              className="pdf-modal-input"
-              value={typed}
-              placeholder={t('signTypePlaceholder')}
-              autoFocus
-              onChange={(e) => setTyped(e.target.value)}
-              onKeyDown={(e) => e.key === 'Enter' && confirm()}
-            />
-            <div className="pdf-sign-fontgrid">
-              {SIGN_FONTS.map((f, i) => (
-                <button
-                  key={f.id}
-                  className={`pdf-sign-fontcard${i === fontIdx ? ' active' : ''}`}
-                  style={{
-                    color: cssRgb(color),
-                    fontFamily: f.family,
-                    fontStyle: f.italic ? 'italic' : 'normal',
-                  }}
-                  onClick={() => setFontIdx(i)}
-                >
-                  {typed || t('signTypePlaceholder')}
-                </button>
-              ))}
-            </div>
-          </>
-        )}
-        {mode === 'image' && (
-          <>
-            <input
-              ref={fileRef}
-              type="file"
-              accept="image/*"
-              style={{ display: 'none' }}
-              onChange={(e) => void pickImage(e)}
-            />
-            {processedImg ? (
-              <button
-                className="pdf-sign-imgbox"
-                title={t('signAddImage')}
-                onClick={() => fileRef.current?.click()}
-              >
-                <img className="pdf-sign-img" src={processedImg.url} alt="" />
-              </button>
-            ) : (
-              <button
-                className="pdf-sign-imgbox pdf-sign-imgbox-empty"
-                onClick={() => fileRef.current?.click()}
-              >
-                <span className="pdf-sign-imgplus">
-                  <IconPlus size={24} />
-                </span>
-                {t('signAddImage')}
-              </button>
+        <div className="dlg-body">
+          <div className="dlg-panel">
+            {saved.length > 0 && (
+              <div className="dlg-group">
+                <h3>{t('signSaved')}</h3>
+                <div className="sign-saved">
+                  {saved.map((s) => (
+                    <div key={s.id} className="sign-saved-item">
+                      <button
+                        type="button"
+                        className="sign-saved-pick"
+                        title={t('signPlace')}
+                        onClick={() => onConfirm(s.data)}
+                      >
+                        {s.data.kind === 'image' ? (
+                          <img src={`data:image/png;base64,${s.data.image}`} alt="" />
+                        ) : (
+                          <StrokesThumb sig={s.data} color={color} />
+                        )}
+                      </button>
+                      <button
+                        type="button"
+                        className="sign-saved-del"
+                        title={t('signSavedDelete')}
+                        onClick={() => removeSaved(s.id)}
+                      >
+                        <IconClose size={10} />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
             )}
-            <label className={`pdf-sign-bw${imgCanvas ? '' : ' disabled'}`}>
-              <input
-                type="checkbox"
-                checked={bw}
-                disabled={!imgCanvas}
-                onChange={(e) => setBw(e.target.checked)}
-              />
-              {t('signBw')}
-            </label>
-          </>
-        )}
-        <label className="pdf-sign-bw">
-          <input
-            type="checkbox"
-            checked={saveForReuse}
-            onChange={(e) => setSaveForReuse(e.target.checked)}
-          />
-          {t('signSave')}
-        </label>
-        <div className="pdf-modal-actions">
+            <div className="dlg-group">
+              {mode === 'draw' && (
+                <canvas
+                  ref={canvasRef}
+                  className="sign-pad"
+                  width={PAD_W}
+                  height={PAD_H}
+                  onPointerDown={down}
+                  onPointerMove={move}
+                  onPointerUp={up}
+                  onPointerCancel={up}
+                />
+              )}
+              {mode === 'type' && (
+                <>
+                  <input
+                    className="dlg-input"
+                    value={typed}
+                    placeholder={t('signTypePlaceholder')}
+                    autoFocus
+                    onChange={(e) => setTyped(e.target.value)}
+                  />
+                  <div className="sign-fonts">
+                    {SIGN_FONTS.map((f, i) => (
+                      <button
+                        key={f.id}
+                        type="button"
+                        className={`sign-font${i === fontIdx ? ' active' : ''}`}
+                        aria-pressed={i === fontIdx}
+                        style={{
+                          color: cssRgb(color),
+                          fontFamily: f.family,
+                          fontStyle: f.italic ? 'italic' : 'normal',
+                        }}
+                        onClick={() => setFontIdx(i)}
+                      >
+                        {typed || t('signTypePlaceholder')}
+                      </button>
+                    ))}
+                  </div>
+                </>
+              )}
+              {mode === 'image' && (
+                <>
+                  <input
+                    ref={fileRef}
+                    type="file"
+                    accept="image/*"
+                    style={{ display: 'none' }}
+                    onChange={(e) => void pickImage(e)}
+                  />
+                  <button
+                    type="button"
+                    className="sign-image"
+                    title={processedImg ? t('signAddImage') : undefined}
+                    onClick={() => fileRef.current?.click()}
+                  >
+                    {processedImg ? <img src={processedImg.url} alt="" /> : t('signAddImage')}
+                  </button>
+                  <label className="dlg-check sign-bw">
+                    <input
+                      type="checkbox"
+                      checked={bw}
+                      disabled={!imgCanvas}
+                      onChange={(e) => setBw(e.target.checked)}
+                    />
+                    {t('signBw')}
+                  </label>
+                </>
+              )}
+              <div className="dlg-check-list">
+                <label className="dlg-check">
+                  <input
+                    type="checkbox"
+                    checked={saveForReuse}
+                    onChange={(e) => setSaveForReuse(e.target.checked)}
+                  />
+                  {t('signSave')}
+                </label>
+              </div>
+              <p className="pdf-dlg-note">{t('signHint')}</p>
+            </div>
+          </div>
+        </div>
+        <div className="modal-actions">
           {mode === 'draw' && (
-            <button className="pdf-modal-btn" onClick={clear}>
+            <button type="button" onClick={clear}>
               {t('signClear')}
             </button>
           )}
           {mode === 'image' && imgCanvas && (
-            <button
-              className="pdf-modal-btn"
-              onClick={() => {
-                setImgCanvas(null)
-                setBw(false)
-              }}
-            >
+            <button type="button" onClick={clearImage}>
               {t('signClear')}
             </button>
           )}
-          <span style={{ flex: 1 }} />
-          <button className="pdf-modal-btn" onClick={onCancel}>
+          <span className="dlg-actions-gap" />
+          <button type="button" onClick={onCancel}>
             {t('cancel')}
           </button>
-          <button className="pdf-modal-btn primary" disabled={!canConfirm} onClick={confirm}>
+          <button type="button" className="btn-primary" disabled={!canConfirm} onClick={confirm}>
             {t('signPlace')}
           </button>
         </div>
-        <div className="pdf-sign-hint">{t('signHint')}</div>
       </div>
     </div>
   )

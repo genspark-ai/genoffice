@@ -1115,6 +1115,20 @@
   document.addEventListener(
     'keydown',
     (e) => {
+      // Find is the host's, and a key pressed in here never reaches it: hand it over wherever the
+      // focus sits (a field of the page, the text being edited). Browse mode has no Find bar, so
+      // the page keeps the key there.
+      if (
+        mode === 'inspect' &&
+        commandKey(e) &&
+        !e.altKey &&
+        !e.shiftKey &&
+        e.key.toLowerCase() === 'f'
+      ) {
+        e.preventDefault()
+        post({ type: 'gx:find' })
+        return
+      }
       if (editing) {
         const mod = commandKey(e) && !e.altKey
         if (e.key === 'Escape') {

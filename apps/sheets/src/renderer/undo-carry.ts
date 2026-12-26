@@ -106,7 +106,10 @@ export function rewriteCarriedValue(
   clones.set(value, out)
   for (const [key, entry] of Object.entries(value)) {
     const style = key === 's' && typeof entry === 'string' ? styles[entry] : undefined
-    out[key] = rewrite(style ?? entry)
+    // each cell gets a style of its own, as when it was inlined before
+    out[key] = style
+      ? rewriteCarriedValue(style, oldUnitId, newUnitId, styles, new Map())
+      : rewrite(entry)
   }
   return out
 }

@@ -95,12 +95,14 @@ test('Form Design authors text, checkbox and signature fields that Done writes a
     await props.getByLabel('Options (one per line)').fill('CN\nUS\n\nJP\nUS ')
     await props.getByLabel('Options (one per line)').blur()
     await expect(props.getByLabel('Options (one per line)')).toHaveValue('CN\nUS\nJP')
-    await props.getByLabel('Default value').selectOption('US')
+    await props.getByRole('button', { name: 'Default value', exact: true }).click()
+    await props.getByRole('option', { name: 'US', exact: true }).click()
     await props.getByRole('button', { name: 'Done', exact: true }).click()
 
     await page.getByRole('button', { name: 'Date field', exact: true }).click()
     await page.mouse.click(box.x + 300, box.y + 320)
-    await props.getByLabel('Date format').selectOption('dd/mm/yyyy')
+    await props.getByRole('button', { name: 'Date format', exact: true }).click()
+    await props.getByRole('option', { name: 'dd/mm/yyyy', exact: true }).click()
     await props.getByRole('button', { name: 'Done', exact: true }).click()
     await expect(layer.locator('.pdf-formdesign-field.is-existing')).toHaveCount(7)
     // The reload lists the saved widgets before it drops their pending twins and resets undo

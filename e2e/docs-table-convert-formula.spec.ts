@@ -164,7 +164,7 @@ test('text becomes a table, a formula totals a column and follows its cells, and
     await clickMenu(app, ['Table', 'Formula…'])
     const formula = page.locator('.formula-dialog')
     await expect(formula.locator('input[name="formula"]')).toHaveValue('=SUM(ABOVE)')
-    await expect(formula.locator('select[name="pasteBookmark"]')).toBeEnabled()
+    await expect(formula.locator('select[name="pasteBookmark"]')).toBeDisabled()
     // a formula outside what is evaluated is refused, not written
     await formula.locator('input[name="formula"]').fill('=SUM(NoSuchBookmark)')
     await formula.locator('button.primary').click()
@@ -219,13 +219,13 @@ test('text becomes a table, a formula totals a column and follows its cells, and
     await page.keyboard.press('Escape')
     await expect(reopened).toBeHidden()
 
-    // Convert Table to Text opens on paragraph marks; tabs make one line of each row
+    // Convert Table to Text opens on tabs, as in Word: they make one line of each row
     await cell(page, 0, 0).click()
     await clickMenu(app, ['Table', 'Convert', 'Convert Table to Text…'])
     const toText = page.locator('.convert-table-dialog')
-    await expect(toText.locator('input[name="separator"][value="paragraph"]')).toBeChecked()
+    await expect(toText.locator('input[name="separator"][value="tab"]')).toBeChecked()
     await expect(toText.locator('input[name="nested"]')).toBeChecked()
-    await toText.locator('input[name="separator"][value="tab"]').check()
+    await expect(toText.locator('input[name="nested"]')).toBeDisabled()
     await page.screenshot({ path: test.info().outputPath('convert-table-to-text.png') })
     await toText.locator('button.primary').click()
     await expect(page.locator('.doc-page table')).toHaveCount(0)

@@ -17,14 +17,9 @@ export function TranslationLanguageDialog({
   const keys = useModalKeys(onClose)
   const [lang, setLang] = useState(current)
   return (
-    <div
-      className="modal-backdrop"
-      ref={keys.ref}
-      onKeyDown={keys.onKeyDown}
-      onMouseDown={(e) => e.target === e.currentTarget && onClose()}
-    >
+    <div className="modal-backdrop" ref={keys.ref} onKeyDown={keys.onKeyDown}>
       <form
-        className="modal gs-form tco-dialog hlc-dialog translation-language-dialog"
+        className="modal dlg review-dlg gs-form tco-dialog hlc-dialog translation-language-dialog"
         noValidate
         onSubmit={(e) => {
           e.preventDefault()
@@ -33,9 +28,9 @@ export function TranslationLanguageDialog({
         }}
       >
         <h2>{t('ribbonTranslationLanguageTitle')}</h2>
-        <div className="modal-row margin-row">
-          <label>
-            {t('ribbonTranslationLanguageLabel')}
+        <div className="modal-row margin-row dlg-body review-fields">
+          <label className="dlg-field">
+            <span className="dlg-label">{t('ribbonTranslationLanguageLabel')}</span>
             <select value={lang} onChange={(e) => setLang(e.target.value as TranslateLang)}>
               {TRANSLATE_LANGS.map(({ code }) => (
                 <option key={code} value={code}>

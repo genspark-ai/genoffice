@@ -34,6 +34,9 @@ import {
   parseChartPartXml,
   parseDocx,
   patchChartPartXml,
+  rebuildChartPart,
+  scatterXValues,
+  buildChartWorkbookXlsxBase64,
   patchChartWorkbookXlsxBase64,
   readDocxPartBase64,
   readPageColor,
@@ -89,6 +92,7 @@ import { fetchDocBytes } from './doc-bytes'
 import { parseDocxOffThread } from './parse-off-thread'
 import { PHASED_APPEND } from './editor/streaming-tail-guard'
 import { setSpacingControl, spacingControlOf, type SpacingControl } from './editor/cjk-punct-shrink'
+import { hfEditorOpen } from './editor/hf-editor'
 import { PERM_REGIONS_LOAD } from './editor/perm-regions'
 import { SECTION_GUARD_PASS } from './editor/section-edit-guard'
 import {
@@ -192,6 +196,7 @@ import type { PdfInternalLink } from '../shared/ipc'
 import type { SaveAsExportFormat } from '../shared/save-as-format'
 import { showToast } from './components/toast-bus'
 import { buildStandaloneHtml } from './html-export'
+import { canvasColumnMode, readModeColumnFlow } from './pagination-sections'
 import { aiPanelInitiallyOpen, shortFileError } from '@genoffice/ui'
 
 /** An export waiting for the pagination preview to mount; resolve settles the caller's exportPdf promise. */
@@ -1327,9 +1332,23 @@ async function buildDoc(
   // chart data edits patch the chart's own zip part, not the body XML
   const partXml: Record<string, string> = {}
   const partBinary: Record<string, string> = {}
-  for (const { partPath, patch } of plan.chartPatches) {
+  for (const { partPath, patch, rebuild } of plan.chartPatches) {
     const originalPart = doc.parsed.extras.chartParts[partPath]
-    if (originalPart) {
+    if (originalPart && rebuild) {
+      const read = parseChartPartXml(originalPart, partPath)
+      const built = read && rebuildChartPart(originalPart, read, rebuild)
+      if (!built) throw new Error(`chart part ${partPath} cannot be rebuilt`)
+      partXml[partPath] = built.xml
+      const wbPath = await findChartWorkbookPath(doc.parsed.internal.originalBytes, partPath)
+      if (wbPath) {
+        const { kind, categories, series } = built.chart
+        partBinary[wbPath] = await buildChartWorkbookXlsxBase64(
+          categories,
+          series,
+          kind === 'scatter' ? scatterXValues(categories) : undefined,
+        )
+      }
+    } else if (originalPart) {
       const patchedXml = patchChartPartXml(originalPart, patch)
       partXml[partPath] = patchedXml
       // Also update the embedded workbook so Word's "Edit Data" shows correct data
@@ -1977,7 +1996,9 @@ async function saveOnce(
       passwordIntentPending ||
       ctx.fontSettingsVersionRef?.current !== fontSettingsVersion ||
       !live ||
-      editedBetween(saved, live)
+      editedBetween(saved, live) ||
+      // a header or footer opened during the save hands its text over only after a pause
+      hfEditorOpen()
     ) {
       // the window shows another document by now, which keeps its own path and state
       if (docGeneration !== generation) return true
@@ -2606,10 +2627,13 @@ export async function exportHtml(ctx: FileActionContext, outPath?: string): Prom
   ctx.setStatus(t('appExportingHtml'))
   const root = editor.view.dom as HTMLElement
   const textWidthPx = sectionContentWidthPx(root)
+  const flow = readModeColumnFlow(ctx.sections)
   const html = buildStandaloneHtml(root, {
     title: doc.fileName.replace(/\.docx$/i, ''),
     lang: getLang(),
     textWidthPx: Number.isFinite(textWidthPx) ? textWidthPx : root.clientWidth,
+    paintedColumns: canvasColumnMode(ctx.sections) !== 'none',
+    columns: flow ? { count: flow.cols, gapPx: flow.gapPx } : null,
   })
   const result = await window.desktop.exportHtml(doc.fileName, html, outPath)
   ctx.setStatus(

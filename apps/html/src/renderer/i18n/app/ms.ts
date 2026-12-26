@@ -163,7 +163,9 @@ export const ms = {
   imageResetSize: 'Set Semula Saiz',
   imageCutoutTolerance: 'Toleransi',
   imageCutoutHint:
-    'Warna latar belakang disampel daripada tepi imej; toleransi yang lebih tinggi mengalih keluar lebih banyak warna yang serupa. Kira-kira {pct}% piksel dialih keluar dalam pratonton ini.',
+    'Warna latar belakang disampel daripada tepi imej; toleransi yang lebih tinggi mengalih keluar lebih banyak warna yang serupa.',
+  imageCutoutRemoved: ' Kira-kira {pct}% piksel dialih keluar dalam pratonton ini.',
+  imageCutoutAlmostAll: 'Hampir keseluruhan imej akan dialih keluar; kurangkan toleransi.',
   imageCropHint:
     'Seret pemegang atau alihkan kotak untuk memilih kawasan yang hendak dikekalkan; Enter untuk menggunakan, Esc untuk membatalkan',
   imageApply: 'Guna',

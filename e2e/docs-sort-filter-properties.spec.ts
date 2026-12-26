@@ -92,7 +92,11 @@ test('Sort orders a table by two columns under its header row and paragraphs by 
     await rows.first().locator('td, th').first().click()
     await sortButton.click()
     await expect(key(1).locator('option')).toHaveText(['Column 1', 'Column 2', 'Column 3'])
-    await expect(sort.locator('input[name="separator"]').first()).toBeDisabled()
+    const options = page.locator('.sort-options-dialog')
+    await sort.locator('button[name="sortOptions"]').click()
+    await expect(options.locator('input[name="separator"]').first()).toBeDisabled()
+    await options.getByRole('button', { name: 'Cancel', exact: true }).click()
+    await expect(options).toBeHidden()
     await sort.locator('input[name="header"][value="header"]').check()
     await expect(key(1).locator('option')).toHaveText(['Name', 'City', 'Age'])
     await expect(key(3)).toBeDisabled()
@@ -111,7 +115,10 @@ test('Sort orders a table by two columns under its header row and paragraphs by 
     await paragraph('London,Ada').click({ modifiers: ['Shift'] })
     await sortButton.click()
     await expect(key(1).locator('option')).toHaveText(['Paragraphs'])
-    await sort.locator('input[name="separator"][value="comma"]').check()
+    await sort.locator('button[name="sortOptions"]').click()
+    await options.locator('input[name="separator"][value="comma"]').check()
+    await options.locator('button.primary').click()
+    await expect(options).toBeHidden()
     await expect(key(1).locator('option')).toHaveText(['Paragraphs', 'Field 1', 'Field 2'])
     await sort.locator('input[name="header"][value="header"]').check()
     await key(1).selectOption({ label: 'City' })
@@ -360,7 +367,7 @@ test('Properties shows the file, its statistics and its headings, and keeps cust
 
     // Statistics: what the file says of itself, and the counts of the document as it is now
     await clickMenu(app, ['File', 'Properties…'])
-    await expect(dialog.getByRole('tab', { name: 'Summary' })).toHaveAttribute(
+    await expect(dialog.getByRole('tab', { name: 'General' })).toHaveAttribute(
       'aria-selected',
       'true',
     )

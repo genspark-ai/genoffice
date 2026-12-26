@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import {
   applyGapLedger,
   buildPageCuts,
+  cutsAsDrawn,
   flowOffsetAt,
   learnGapFlowTops,
   headingPagesOf,
@@ -15,6 +16,7 @@ import {
   type GapLedgerEntry,
 } from '../src/renderer/pagination-cuts'
 import type { BlockBox, PageSlice, SectionGeom } from '../src/renderer/pagination-types'
+import { pageMarginBands } from '../src/renderer/editor/hf-margin-hit'
 
 const para = (top: number, height: number, extra: Partial<BlockBox> = {}): BlockBox => ({
   top,
@@ -418,6 +420,23 @@ describe('gap ledger on the cuts', () => {
     expect(flowOffsetAt(cuts, carries, 1300)).toBe(670)
   })
 
+  it('a lead that drops its space before lifts the flow below its gap', () => {
+    const cuts = cutsOf()
+    applyGapLedger(cuts, [entry(1), entry(2, { leadDropPx: 20 }), entry(3)])
+    expect(cuts.map((c) => c.gapOffsetPx)).toEqual([0, 220, 420, 640, 640])
+    expect(cuts.map((c) => c.flowOffsetPx)).toEqual([0, 220, 420, 640, 640])
+    expect(flowOffsetAt(cuts, [], 700)).toBe(220)
+    expect(flowOffsetAt(cuts, [], 900)).toBe(420)
+    // the widget stands above the dropped space; the paper edges stay on it
+    expect(learnGapFlowTops(cuts, [400, 800 - 20 + 220, 1200 + 420])).toBe(true)
+    expect(cuts[2].gap?.flowTopPx).toBe(780)
+    expect(cuts[3].gap?.flowTopPx).toBe(1200)
+    expect(pagePaperEdges(cuts, 96)[1]).toMatchObject({
+      gapTop: 96 + 780 + 220,
+      gapBottom: 96 + 800 + 420,
+    })
+  })
+
   it('paper edges follow the gap boxes; pages without a gap inherit the offsets', () => {
     const cuts = cutsOf()
     applyGapLedger(cuts, [entry(1), entry(3, { pullUpPx: 20 })])
@@ -446,5 +465,26 @@ describe('gap ledger on the cuts', () => {
     expect(flowOffsetAt(cuts, [], 405)).toBe(0)
     expect(flowOffsetAt(cuts, [], 410)).toBe(220)
     expect(learnGapFlowTops(cuts, [410])).toBe(false)
+  })
+
+  it('the cuts as drawn put every page where its widget stands, and leave the layout its own', () => {
+    const cuts = cutsOf()
+    const marker = { kind: 'cut' as const, heightPx: 0, marginBottomPx: 0, marginTopPx: 0 }
+    applyGapLedger(cuts, [entry(1), entry(2, marker), entry(3)])
+    expect(learnGapFlowTops(cuts, [400, 1200 + 220])).toBe(true)
+    const laid = JSON.stringify(cuts)
+    // nothing moved: the same cuts
+    expect(cutsAsDrawn(cuts, [400, 1200 + 220])).toEqual(cuts)
+    // a table on page 1 came out 8px taller, one on page 3 another 5px
+    const drawn = cutsAsDrawn(cuts, [408, 1200 + 220 + 13])!
+    expect(JSON.stringify(cuts)).toBe(laid)
+    const edges = pagePaperEdges(drawn, 96)
+    expect(edges.map((e) => e.gapTop)).toEqual([96 + 408, 96 + 800 + 220 + 8, 96 + 1200 + 220 + 13])
+    expect(drawn.map((c) => c.gapOffsetPx)).toEqual([0, 228, 228, 453, 453])
+    // a margin double-click finds page 4's header where it is drawn
+    const bands = pageMarginBands(drawn, 96, 3000, () => 96)
+    expect(bands[3].headerTop).toBe(pagePaperEdges(cuts, 96)[2].top + 13)
+    expect(bands[2].footerBottom).toBe(pagePaperEdges(cuts, 96)[2].prevBottom + 13)
+    expect(cutsAsDrawn(cuts, [408])).toBeNull()
   })
 })

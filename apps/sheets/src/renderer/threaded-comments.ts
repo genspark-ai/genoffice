@@ -273,12 +273,21 @@ export class ThreadStore {
     const converted = this.converted.get(sheetId)
     if (converted) {
       const shifted = new Map<string, string>()
+      const dropped: Array<[string, string]> = []
       for (const [key, author] of converted) {
         const [row, column] = key.split(':').map(Number) as [number, number]
         const next = shiftThread({ row, column } as CellThread, op)
         if (next) shifted.set(cellKey(next.row, next.column), author)
+        else dropped.push([key, author])
       }
       this.converted.set(sheetId, shifted)
+      if (dropped.length > 0) {
+        whenUndone(op, () => {
+          const back = this.converted.get(sheetId) ?? new Map<string, string>()
+          for (const [key, author] of dropped) back.set(key, author)
+          this.converted.set(sheetId, back)
+        })
+      }
     }
     const sheet = this.threads.get(sheetId)
     if (!sheet || sheet.size === 0) return

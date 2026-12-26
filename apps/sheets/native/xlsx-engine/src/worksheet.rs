@@ -147,6 +147,10 @@ fn index_worksheet_xml<R: std::io::BufRead>(
     let mut current_row = 0usize;
     let mut first_row = true;
     let mut next_column = 0usize;
+    // A value-less cell under a styled row or column is kept whatever its
+    // xf: its own format, even the default one, replaces the row's/column's.
+    let mut styled_columns: Vec<(usize, usize)> = Vec::new();
+    let mut row_styled = false;
     let mut in_formula = false;
     let mut in_value = false;
     let mut in_text = false;
@@ -251,7 +255,9 @@ fn index_worksheet_xml<R: std::io::BufRead>(
                     .unwrap_or(if first_row { 0 } else { current_row + 1 });
                 first_row = false;
                 next_column = 0;
+                row_styled = false;
                 if let Some(property) = row_property(&reader, &element, current_row)? {
+                    row_styled = property.style_index.is_some();
                     let row_chunk = property.row / CHUNK_ROW_COUNT;
                     if row_chunk != chunk_index {
                         flush_chunk(
@@ -267,6 +273,21 @@ fn index_worksheet_xml<R: std::io::BufRead>(
                         chunk_index = row_chunk;
                     }
                     chunk.rows.push(property);
+                }
+            }
+            Event::Start(element) | Event::Empty(element)
+                if !metadata_only && element.local_name().as_ref() == "col" =>
+            {
+                let number = |name: &str| -> Result<Option<usize>, SidecarError> {
+                    Ok(attribute_value(&reader, &element, name)?
+                        .and_then(|value| value.parse::<usize>().ok()))
+                };
+                if let (Some(style), Some(min), Some(max)) =
+                    (number("style")?, number("min")?, number("max")?)
+                {
+                    if style > 0 && min > 0 {
+                        styled_columns.push((min - 1, max.saturating_sub(1)));
+                    }
                 }
             }
             Event::Start(element) if !metadata_only && element.local_name().as_ref() == "c" => {
@@ -301,8 +322,12 @@ fn index_worksheet_xml<R: std::io::BufRead>(
                         )?;
                         chunk_index = cell_chunk;
                     }
+                    let under_default = row_styled
+                        || styled_columns
+                            .iter()
+                            .any(|(min, max)| (*min..=*max).contains(&builder.column));
                     if let Some(cell) =
-                        builder.finish(shared_strings, styled_xfs, rich_image_cells)?
+                        builder.finish(shared_strings, styled_xfs, rich_image_cells, under_default)?
                     {
                         chunk.cells.push(cell);
                     }
@@ -500,8 +525,12 @@ fn index_worksheet_xml<R: std::io::BufRead>(
                         chunk_index = cell_chunk;
                     }
                     let shared_follower = builder.shared_follower;
+                    let under_default = row_styled
+                        || styled_columns
+                            .iter()
+                            .any(|(min, max)| (*min..=*max).contains(&builder.column));
                     if let Some(cell) =
-                        builder.finish(shared_strings, styled_xfs, rich_image_cells)?
+                        builder.finish(shared_strings, styled_xfs, rich_image_cells, under_default)?
                     {
                         if let Some(formula) = cell.formula.as_deref().filter(|_| !shared_follower)
                         {
@@ -1562,6 +1591,7 @@ impl CellBuilder {
         shared_strings: &mut SharedStringReader<'_>,
         styled_xfs: &[bool],
         rich_image_cells: &HashSet<(usize, usize)>,
+        under_default: bool,
     ) -> Result<Option<CellRecord>, SidecarError> {
         let picture = rich_image_cells.contains(&(self.row, self.column));
         let formula = if picture || self.formula.is_empty() {
@@ -1620,7 +1650,7 @@ impl CellBuilder {
         let styled = self
             .style_index
             .is_some_and(|index| styled_xfs.get(index).copied().unwrap_or(true));
-        if value.is_none() && formula.is_none() && !styled {
+        if value.is_none() && formula.is_none() && !styled && !under_default {
             return Ok(None);
         }
         // A <c> without s= uses cellXfs[0] (the Normal xf), which may differ
