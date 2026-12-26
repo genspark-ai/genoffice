@@ -497,6 +497,75 @@ describe('convertHwpxToDocx', () => {
     const parsed = await parseDocx(docx)
     expect(parsed.blocks.length).toBeGreaterThan(0)
   })
+
+  describe('automatic numbers (hp:autoNum)', () => {
+    const autoNum = (numType: string, num: string, type = 'DIGIT', suffix = '') =>
+      `<hp:ctrl><hp:autoNum num="${num}" numType="${numType}"><hp:autoNumFormat type="${type}" userChar=""` +
+      ` prefixChar="" suffixChar="${suffix}" supscript="0"/></hp:autoNum></hp:ctrl>`
+    const para = (content: string) =>
+      `<hp:p paraPrIDRef="0"><hp:run charPrIDRef="0">${content}</hp:run></hp:p>`
+    const plainText = (xml: string) =>
+      [...xml.matchAll(/<w:t(?: [^>]*)?>([^<]*)<\/w:t>/g)].map((m) => m[1]).join('')
+
+    it('keeps the number of a table caption', async () => {
+      const caption = (num: string) =>
+        '<hp:caption side="TOP"><hp:subList>' +
+        para(`<hp:t>표 </hp:t>${autoNum('TABLE', num)}<hp:t>. 현황</hp:t>`) +
+        '</hp:subList></hp:caption>'
+      const table = (num: string) =>
+        `<hp:tbl rowCnt="1" colCnt="1" borderFillIDRef="1"><hp:sz width="10000" height="2000"/>${caption(num)}` +
+        `<hp:tr>${cell(0, 0, '셀')}</hp:tr></hp:tbl>`
+      const result = await convertHwpxToDocx(
+        await hwpx(section(para(SEC_PR + table('1')) + para(table('12')))),
+      )
+      expect(plainText(await documentXml(result.docx))).toBe('표 1. 현황셀표 12. 현황셀')
+      // written as text, so it no longer renumbers itself: reported like a paragraph head
+      expect(result.dropped).toContainEqual({ what: 'auto-numbering-static', count: 2 })
+    })
+
+    it('writes the number in its own format, between the text around it', async () => {
+      const result = await convertHwpxToDocx(
+        await hwpx(
+          section(
+            para(`${SEC_PR}<hp:t>식 </hp:t>${autoNum('EQUATION', '3', 'ROMAN_CAPITAL', ')')}`) +
+              para(`${autoNum('PICTURE', '2', 'HANGUL_SYLLABLE')}<hp:t> 그림</hp:t>`),
+          ),
+        ),
+      )
+      expect(plainText(await documentXml(result.docx))).toBe('식 III)나 그림')
+    })
+
+    it('reports a number without a value instead of guessing one', async () => {
+      const result = await convertHwpxToDocx(
+        await hwpx(section(para(`${SEC_PR}<hp:t>표 </hp:t>${autoNum('TABLE', '')}`))),
+      )
+      expect(plainText(await documentXml(result.docx))).toBe('표 ')
+      expect(result.dropped).toContainEqual({ what: 'auto-numbering', count: 1 })
+    })
+
+    it('turns the page number and page count of a header into fields', async () => {
+      const header =
+        '<hp:ctrl><hp:header applyPageType="BOTH"><hp:subList>' +
+        '<hp:p paraPrIDRef="0"><hp:run charPrIDRef="1">' +
+        `<hp:t>공고 </hp:t>${autoNum('PAGE', '1')}<hp:t> / </hp:t>${autoNum('TOTAL_PAGE', '7')}` +
+        '</hp:run></hp:p></hp:subList></hp:header></hp:ctrl>'
+      const result = await convertHwpxToDocx(
+        await hwpx(section(para(`${SEC_PR}${header}<hp:t>본문</hp:t>`))),
+      )
+      const zip = await JSZip.loadAsync(result.docx)
+      const xml = await zip.file('word/header1.xml')!.async('string')
+      expect(plainText(xml)).toBe('공고 1 / 7')
+      const fields = [
+        ...xml.matchAll(
+          /<w:fldChar w:fldCharType="begin"\/><\/w:r><w:r>.*?<w:instrText xml:space="preserve"> (\w+) <\/w:instrText><\/w:r><w:r>.*?<w:fldChar w:fldCharType="separate"\/><\/w:r>(<w:r>.*?<\/w:r>)<w:r>.*?<w:fldChar w:fldCharType="end"\/>/g,
+        ),
+      ]
+      expect(fields.map((m) => m[1])).toEqual(['PAGE', 'NUMPAGES'])
+      // the result keeps the character shape of the run it stands in (16pt)
+      expect(fields.every((m) => m[2].includes('<w:sz w:val="32"/>'))).toBe(true)
+      expect(result.dropped).toEqual([])
+    })
+  })
 })
 
 /** The scanlines of our own single-IDAT PNG: filter byte + 8-bit channels per row. */
