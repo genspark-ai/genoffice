@@ -78,7 +78,20 @@ export interface VisioFill {
   gradient?: VisioGradient
 }
 
-export type VisioArrowHead = 'open' | 'triangle' | 'oval' | 'diamond'
+export type VisioArrowHead =
+  | 'open'
+  | 'triangle'
+  | 'oval'
+  | 'diamond'
+  | 'hollowTriangle'
+  | 'hollowDiamond'
+  // how many of the thing at that end take part, as an entity-relationship line marks it
+  | 'one'
+  | 'onlyOne'
+  | 'many'
+  | 'zeroOrOne'
+  | 'oneOrMany'
+  | 'zeroOrMany'
 
 export interface VisioLine {
   /** null when the shape has no outline */
@@ -94,6 +107,7 @@ export interface VisioTextStyle {
   size: number
   bold: boolean
   italic: boolean
+  underline?: boolean
   color: string
   colorThemed: boolean
   align: VisioTextAlign
@@ -106,6 +120,7 @@ export interface VisioTextRun {
   size: number
   bold: boolean
   italic: boolean
+  underline?: boolean
   color: string
 }
 
@@ -122,6 +137,8 @@ export interface VisioPath {
 export interface VisioImage {
   bytes: Uint8Array
   mime: string
+  /** the part of the picture the shape shows, as shares of it from its top left */
+  crop?: { left: number; top: number; width: number; height: number }
 }
 
 export interface VisioShape {

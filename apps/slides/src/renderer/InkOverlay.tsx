@@ -141,7 +141,7 @@ export function InkOverlay({
           strokeLayers({ tool, color, width, points: livePoints }).map((layer, i) => (
             <path
               key={i}
-              d={strokePathD(layer.points)}
+              d={layer.d ?? strokePathD(layer.points)}
               stroke={`#${color}`}
               strokeWidth={layer.width}
               strokeOpacity={layer.alpha}

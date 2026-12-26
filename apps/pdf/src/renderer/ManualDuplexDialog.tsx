@@ -4,95 +4,94 @@
  * may ask for the backs in reverse order, and resumes or stops.
  */
 import { useI18n } from './i18n/locale'
+import { useModalDialog } from './modal-dialog'
 import type { PrintJobApi } from './usePrintJob'
 
 /** A sheet with a curved arrow showing which way it turns over */
 function TurnPicture({ sideways }: { sideways: boolean }) {
   return (
-    <svg
-      className="pdf-duplex-picture"
-      width="200"
-      height="110"
-      viewBox="0 0 200 110"
-      aria-hidden="true"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.5"
-    >
-      {sideways ? (
-        <>
-          {/* a page turning over its side edge, like a book page */}
-          <rect x="22" y="22" width="70" height="66" rx="3" />
-          <text x="57" y="61" textAnchor="middle" fontSize="20" stroke="none" fill="currentColor">
-            1
-          </text>
-          <rect x="112" y="22" width="70" height="66" rx="3" strokeDasharray="4 3" />
-          <text x="147" y="61" textAnchor="middle" fontSize="20" stroke="none" fill="currentColor">
-            2
-          </text>
-          <path d="M72 16 C 92 2, 112 2, 132 16" />
-          <path d="M126 10 L132 16 L124 18" />
-        </>
-      ) : (
-        <>
-          {/* a page turning over its top edge, like a calendar page */}
-          <rect x="40" y="58" width="48" height="46" rx="3" />
-          <text x="64" y="87" textAnchor="middle" fontSize="18" stroke="none" fill="currentColor">
-            1
-          </text>
-          <rect x="112" y="58" width="48" height="46" rx="3" strokeDasharray="4 3" />
-          <text x="136" y="87" textAnchor="middle" fontSize="18" stroke="none" fill="currentColor">
-            2
-          </text>
-          <path d="M64 52 C 64 14, 136 14, 136 52" />
-          <path d="M130 46 L136 52 L141 45" />
-        </>
-      )}
-    </svg>
+    <div className="dlg-page pdf-turn-picture">
+      <svg width="200" height="110" viewBox="0 0 200 110" aria-hidden="true">
+        {sideways ? (
+          <>
+            {/* a page turning over its side edge, like a book page */}
+            <rect x="22" y="22" width="70" height="66" rx="2" />
+            <text x="57" y="61">
+              1
+            </text>
+            <rect x="112" y="22" width="70" height="66" rx="2" strokeDasharray="4 3" />
+            <text x="147" y="61">
+              2
+            </text>
+            <path d="M72 16 C 92 2, 112 2, 132 16" />
+            <path d="M126 10 L132 16 L124 18" />
+          </>
+        ) : (
+          <>
+            {/* a page turning over its top edge, like a calendar page */}
+            <rect x="40" y="58" width="48" height="46" rx="2" />
+            <text x="64" y="87">
+              1
+            </text>
+            <rect x="112" y="58" width="48" height="46" rx="2" strokeDasharray="4 3" />
+            <text x="136" y="87">
+              2
+            </text>
+            <path d="M64 52 C 64 14, 136 14, 136 52" />
+            <path d="M130 46 L136 52 L141 45" />
+          </>
+        )}
+      </svg>
+    </div>
   )
 }
 
-export function ManualDuplexDialog({ print }: { print: PrintJobApi }) {
+function DuplexWindow({ print, edge }: { print: PrintJobApi; edge: 'short' | 'long' }) {
   const { t } = useI18n()
-  const prompt = print.manualDuplexPrompt
-  if (!prompt) return null
+  const dialogRef = useModalDialog(print.cancelBackSides)
   // a booklet's landscape sheet turns over its short (side) edge; an ordinary
   // portrait page turns sideways over its long edge, up over its short one
-  const sideways =
-    print.printLayout.mode === 'booklet' ? prompt.edge === 'short' : prompt.edge === 'long'
+  const sideways = print.printLayout.mode === 'booklet' ? edge === 'short' : edge === 'long'
   return (
-    <div className="pdf-modal-mask">
+    <div className="modal-backdrop">
       <div
-        className="pdf-modal pdf-duplex-dialog"
+        ref={dialogRef}
+        className="modal dlg pdf-one pdf-duplex-dialog"
         role="dialog"
+        aria-modal="true"
         aria-label={t('printManualTitle')}
-        onKeyDown={(e) => {
-          if (e.key === 'Escape') print.cancelBackSides()
-        }}
       >
-        <div className="pdf-modal-title">{t('printManualTitle')}</div>
-        <div className="pdf-modal-hint">{t('printManualDone')}</div>
-        <TurnPicture sideways={sideways} />
-        <ol className="pdf-duplex-steps">
-          <li>{t('printManualStep1')}</li>
-          <li>{t(sideways ? 'printManualStepBook' : 'printManualStepCalendar')}</li>
-          <li>{t('printManualStep3')}</li>
-        </ol>
-        <label className="pdf-modal-check">
-          <input
-            type="checkbox"
-            checked={print.backReverse}
-            onChange={(e) => print.setBackReverse(e.target.checked)}
-          />
-          {t('printManualReverse')}
-        </label>
-        <div className="pdf-modal-actions">
-          <button type="button" className="pdf-modal-btn" onClick={print.cancelBackSides}>
+        <h2>{t('printManualTitle')}</h2>
+        <div className="dlg-body">
+          <div className="dlg-panel">
+            <div className="dlg-group">
+              <p>{t('printManualDone')}</p>
+              <TurnPicture sideways={sideways} />
+              <ol>
+                <li>{t('printManualStep1')}</li>
+                <li>{t(sideways ? 'printManualStepBook' : 'printManualStepCalendar')}</li>
+                <li>{t('printManualStep3')}</li>
+              </ol>
+              <div className="dlg-check-list">
+                <label className="dlg-check">
+                  <input
+                    type="checkbox"
+                    checked={print.backReverse}
+                    onChange={(e) => print.setBackReverse(e.target.checked)}
+                  />
+                  {t('printManualReverse')}
+                </label>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div className="modal-actions">
+          <button type="button" onClick={print.cancelBackSides}>
             {t('cancel')}
           </button>
           <button
             type="button"
-            className="pdf-modal-btn primary"
+            className="btn-primary"
             autoFocus
             onClick={() => void print.printBackSides()}
           >
@@ -102,4 +101,9 @@ export function ManualDuplexDialog({ print }: { print: PrintJobApi }) {
       </div>
     </div>
   )
+}
+
+export function ManualDuplexDialog({ print }: { print: PrintJobApi }) {
+  const prompt = print.manualDuplexPrompt
+  return prompt && <DuplexWindow print={print} edge={prompt.edge} />
 }

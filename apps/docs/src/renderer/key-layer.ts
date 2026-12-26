@@ -2,6 +2,7 @@ import { useSyncExternalStore } from 'react'
 import type { ActionCommandId } from '../shared/commands'
 import type { KeyOverrides } from '../shared/keybindings'
 import { docKeysFromXml, docKeysXml, layerDocKeys, type DocKey } from './doc-keymaps'
+import { isCommandLetter } from './command-letter'
 import { copyTextKey } from './editor/copy-text'
 import { extendModeKey, extendModeOn } from './editor/extend-selection'
 import {
@@ -11,6 +12,7 @@ import {
   keyVerdict,
   type KeyTable,
 } from './keybindings'
+import { isModalOpen } from './modal-open'
 
 type Runner = (command: ActionCommandId, payload?: string) => void
 
@@ -125,9 +127,24 @@ const CARET_COMMANDS: readonly ActionCommandId[] = [
   'edit-clear-contents',
 ]
 
-function onKeyDown(event: KeyboardEvent): void {
-  if (event.isComposing) return
+/**
+ * An editor's focus command runs a frame late and can take the focus from a dialog that has just
+ * opened: the key then goes nowhere. Escape and Tab are the dialog's, and saving may go on.
+ */
+function keepFromDocument(event: KeyboardEvent, target: Element | null): void {
+  const editor = target?.closest<HTMLElement>('.ProseMirror, td[contenteditable]')
+  if (!editor || editor.closest('.modal-backdrop, [aria-modal="true"]')) return
+  if (event.key === 'Escape' || event.key === 'Tab') return
+  if ((event.metaKey || event.ctrlKey) && isCommandLetter(event, 's')) return
+  // without the focus the browser's own editing has nothing to act on either
+  if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
+  event.stopImmediatePropagation()
+}
+
+export function onKeyDown(event: KeyboardEvent): void {
   const target = event.target instanceof Element ? event.target : null
+  if (isModalOpen()) return keepFromDocument(event, target)
+  if (event.isComposing) return
   if (target && ownsItsKeys(target)) return
   if (copyTextKey(event)) {
     event.preventDefault()

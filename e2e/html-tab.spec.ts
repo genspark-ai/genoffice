@@ -225,6 +225,56 @@ test.describe('html editor', () => {
     }
   })
 
+  test('Source view takes the keyboard back from the preview it hides', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'genoffice-html-'))
+    const htmlPath = join(dir, 'focus.html')
+    await writeFile(htmlPath, '<html><body><p>Body.</p></body></html>\n')
+    const launched = await launchShell({
+      onboardingSeen: true,
+      videoDir: 'html-source-focus',
+      openFile: htmlPath,
+    })
+    try {
+      const editorPage = await waitForPageWithUrl(launched.app, '://html/')
+      await expect(editorPage.locator('[data-ribbon-body]')).toBeVisible()
+      const view = (name: RegExp) => editorPage.locator('.rb-view', { hasText: name })
+      const content = editorPage.locator('.source-editor .cm-content')
+      const text = editorPage.frameLocator('.preview-frame').locator('p')
+
+      // the reader clicked into the page, then picked Source
+      await view(/Preview/).click()
+      await text.click()
+      await expect(editorPage.locator('.preview-frame')).toBeFocused()
+      await view(/Source/).click()
+      await expect(content).toBeFocused()
+      await editorPage.keyboard.type('first')
+      await editorPage.keyboard.press('ControlOrMeta+s')
+      await expect(editorPage.locator('.status-save')).toHaveText(/Saved/)
+      // typed in front of the element picked in the preview, not over it
+      expect(await readFile(htmlPath, 'utf8')).toContain('first<p>Body.</p>')
+
+      // a click right after the switch, where the preview was a moment ago
+      await view(/Preview/).click()
+      await expect(text).toBeVisible()
+      const box = (await editorPage.locator('.preview-frame').boundingBox())!
+      await view(/Source/).click({ noWaitAfter: true })
+      await editorPage.mouse.click(box.x + box.width / 2, box.y + 40)
+      await expect(content).toBeFocused()
+      await editorPage.keyboard.type('second')
+      await editorPage.keyboard.press('ControlOrMeta+s')
+      await expect.poll(() => readFile(htmlPath, 'utf8')).toContain('second')
+      expect(await readFile(htmlPath, 'utf8')).toContain('<p>Body.</p>')
+
+      // text the user selected in the source stays selected when the hidden page takes the focus
+      await editorPage.keyboard.press('ControlOrMeta+a')
+      await editorPage.locator('.preview-frame').evaluate((el) => (el as HTMLElement).focus())
+      await expect(content).toBeFocused()
+      expect(await editorPage.evaluate(() => getSelection()!.toString())).toContain('Body.')
+    } finally {
+      await closeAndSaveVideo(launched, 'html-source-focus')
+    }
+  })
+
   test('AI panel toggles from the toolbar and accepts an instruction', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'genoffice-html-'))
     const htmlPath = join(dir, 'ai.html')
@@ -455,9 +505,9 @@ test.describe('html editor', () => {
       await float.getByRole('button', { name: /Ask AI/ }).click()
       const askPop = editorPage.locator('.ai-ask-pop')
       await expect(askPop).toBeVisible()
-      await expect(askPop.locator('.ai-ask-pop-sub')).toContainText('<h1>')
+      await expect(askPop).toHaveAttribute('aria-label', /<h1>/)
       await askPop.locator('.ai-ask-pop-input').fill('make it shorter')
-      await askPop.locator('.ai-ask-confirm').click()
+      await askPop.locator('.ai-ask-queue').click()
       await expect(askPop).toBeHidden()
       const queueRow = editorPage.locator('.copilot .ai-queue-row')
       await expect(queueRow).toHaveCount(1)
@@ -608,6 +658,140 @@ test.describe('html editor', () => {
       expect(await readFile(htmlPath, 'utf8')).toBe(source.replaceAll(/alpha/gi, 'omega'))
     } finally {
       await closeAndSaveVideo(launched, 'html-find-replace')
+    }
+  })
+
+  test('Ctrl+F inside the preview opens Find and hands its field the keyboard', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'genoffice-html-'))
+    const htmlPath = join(dir, 'find-preview.html')
+    await writeFile(
+      htmlPath,
+      '<!doctype html>\n<html>\n<body>\n<h1>Alpha</h1>\n<p class="note">alpha and alpha</p>\n</body>\n</html>\n',
+    )
+
+    const launched = await launchShell({
+      onboardingSeen: true,
+      videoDir: 'html-find-from-preview',
+      openFile: htmlPath,
+    })
+    const { app } = launched
+    try {
+      const editorPage = await waitForPageWithUrl(app, '://html/')
+      await expect(editorPage.locator('[data-ribbon-body]')).toBeVisible()
+      const previewFrame = editorPage.locator('.preview-frame')
+      const frame = editorPage.frameLocator('.preview-frame')
+      const panel = editorPage.locator('.find-panel')
+      const query = panel.locator('.find-input').first()
+      await expect(frame.locator('p.note')).toHaveText('alpha and alpha')
+
+      // Click into the page. Right after the frame has loaded, a click on it can still go to
+      // the page around it, so click until the element is selected.
+      await expect(async () => {
+        await frame.locator('p.note').click()
+        await expect(editorPage.locator('.hx-float')).toBeVisible({ timeout: 2_000 })
+      }).toPass({ timeout: 15_000 })
+      await expect(previewFrame).toBeFocused()
+      await expect(panel).toHaveCount(0)
+      await expect(editorPage.locator('.pane-source')).toBeHidden()
+
+      await editorPage.keyboard.press('ControlOrMeta+f')
+      await expect(panel).toBeVisible()
+      // the same Find as from the editor: the source pane comes on screen for the hits
+      await expect(editorPage.locator('.pane-source')).toBeVisible()
+      // the keyboard left the page with it: what is typed lands in the field
+      await expect(query).toBeFocused()
+      await editorPage.keyboard.type('alpha')
+      await expect(query).toHaveValue('alpha')
+      await expect(panel.locator('.find-count')).toHaveText('1/3')
+      await expect(frame.locator('p.note')).toHaveText('alpha and alpha')
+
+      // the keyboard back in the page with Find open: the key returns it to the field
+      await previewFrame.evaluate((el) => (el as HTMLElement).focus())
+      await expect(previewFrame).toBeFocused()
+      await editorPage.keyboard.press('ControlOrMeta+f')
+      await expect(query).toBeFocused()
+      await expect(panel).toHaveCount(1)
+      await expect(query).toHaveValue('alpha')
+    } finally {
+      await closeAndSaveVideo(launched, 'html-find-from-preview')
+    }
+  })
+
+  test('Ctrl+F inside the preview opens nothing while a dialog is open', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'genoffice-html-'))
+    const htmlPath = join(dir, 'find-dialog.html')
+    // a drawn picture, so that the crop dialog has pixels to work on
+    const picture =
+      'data:image/svg+xml;base64,' +
+      Buffer.from(
+        '<svg xmlns="http://www.w3.org/2000/svg" width="320" height="200"><rect width="320" height="200" fill="#eee"/><circle cx="160" cy="100" r="60" fill="#c53"/></svg>',
+      ).toString('base64')
+    await writeFile(
+      htmlPath,
+      `<!doctype html>\n<html>\n<body>\n<p>Alpha</p>\n<img src="${picture}" width="320" height="200">\n</body>\n</html>\n`,
+    )
+
+    const launched = await launchShell({
+      onboardingSeen: true,
+      videoDir: 'html-find-preview-dialog',
+      openFile: htmlPath,
+    })
+    const { app } = launched
+    try {
+      const editorPage = await waitForPageWithUrl(app, '://html/')
+      await expect(editorPage.locator('[data-ribbon-body]')).toBeVisible()
+      const previewFrame = editorPage.locator('.preview-frame')
+      const frame = editorPage.frameLocator('.preview-frame')
+      const panel = editorPage.locator('.find-panel')
+      const dialog = editorPage.getByRole('dialog', { name: /Crop/ })
+      await expect(frame.locator('img')).toBeVisible()
+
+      // pick the picture and open Crop from its toolbar; the first click can come too early
+      await expect(async () => {
+        await frame.locator('img').click({ timeout: 2_000 })
+        await editorPage.locator('.hx-float-btn[aria-label="Crop"]').click({ timeout: 2_000 })
+      }).toPass({ timeout: 15_000 })
+      await expect(dialog).toBeVisible()
+      // once the picture is in, the dialog moves the focus from Cancel to Apply
+      await expect(dialog.locator('.gs-imgdlg-btn.primary')).toBeEnabled()
+      await expect(dialog.locator('.gs-imgdlg-btn').first()).not.toBeFocused()
+
+      const stillClosed = async (): Promise<void> => {
+        // Find opens a frame or two after the key where it opens at all
+        await editorPage.waitForTimeout(400)
+        await expect(panel).toHaveCount(0)
+        await expect(dialog).toBeVisible()
+      }
+      // the Find key as the page under the dialog sees it, wherever the keyboard is
+      const findKeyInPage = (): Promise<void> =>
+        frame.locator('body').evaluate((body, mac) => {
+          body.dispatchEvent(
+            new KeyboardEvent('keydown', {
+              key: 'f',
+              metaKey: mac,
+              ctrlKey: !mac,
+              bubbles: true,
+              cancelable: true,
+            }),
+          )
+        }, process.platform === 'darwin')
+
+      // the keyboard in the page under the dialog: the key goes to the frame, and from it to the app
+      await previewFrame.evaluate((el) => (el as HTMLElement).focus())
+      await expect(previewFrame).toBeFocused()
+      await editorPage.keyboard.press('ControlOrMeta+f')
+      await stillClosed()
+      await findKeyInPage()
+      await stillClosed()
+
+      // with the dialog gone, the very same key from the page opens Find
+      await dialog.getByRole('button', { name: /^Cancel$/ }).click()
+      await expect(dialog).toHaveCount(0)
+      await findKeyInPage()
+      await expect(panel).toBeVisible()
+      await expect(panel.locator('.find-input').first()).toBeFocused()
+    } finally {
+      await closeAndSaveVideo(launched, 'html-find-preview-dialog')
     }
   })
 })

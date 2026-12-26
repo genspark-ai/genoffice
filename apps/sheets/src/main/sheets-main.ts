@@ -20,7 +20,11 @@ import {
   stat,
   writeFile,
 } from 'node:fs/promises'
+import { encryptedOpenProblem } from './encrypted-open'
 import { runCopyEmfHelper } from './copy-emf-helper'
+import { EMBEDDED_COPIES_DIR, openEmbeddedCopy } from './embedded-object'
+import { extensionPattern, OPENABLE_EXTENSIONS } from '@genoffice/electron-utils/openable-files'
+import { readEmbeddedFile } from '../../../../packages/compound-file/src'
 import { refreshCsvDigest } from './csv-digest'
 import { readWorkbookCalcSettings } from './workbook-calc-settings'
 import { ImportRegistry } from './import-registry'
@@ -178,6 +182,7 @@ import {
   externalLinkRevealRequestSchema,
   workbookMediaRequestSchema,
   workbookMediaResultSchema,
+  workbookOpenObjectRequestSchema,
   workbookConnectionsRequestSchema,
   workbookConnectionsResultSchema,
   workbookPivotRequestSchema,
@@ -210,6 +215,7 @@ import {
   workbookSlicerStateRequestSchema,
   workbookSlicerStateResultSchema,
   type WorkbookCreateDocumentResult,
+  type WorkbookOpenObjectResult,
   type WorkbookSaveRequest,
 } from '../shared/desktop-api'
 import { IPC_CHANNELS } from '../shared/ipc-channels'
@@ -1859,6 +1865,18 @@ const tMain = createI18n({
 const tm = (key: Parameters<typeof tMain>[1], params?: Parameters<typeof tMain>[2]) =>
   tMain(getUiLang(), key, params)
 
+const SUITE_OPENS = extensionPattern(OPENABLE_EXTENSIONS)
+
+// the sidecar hands out no part above this either
+const MAX_EMBEDDED_FILE_BYTES = 500 * 1024 * 1024
+
+const oleObjectInfoSchema = z.object({
+  source: z.enum(['embedded', 'linked', 'none']),
+  part: z.string().optional(),
+  path: z.string().optional(),
+  progId: z.string(),
+})
+
 interface SessionInfo {
   readonly path: string
   /// Byte-for-byte copy of the file as it was opened (in the OS temp dir).
@@ -2224,6 +2242,7 @@ function registerSheetsSession(webContents: WebContents, client: XlsxSidecarClie
   webContents.once('destroyed', () => {
     const entry = sheetsTabs.get(webContents.id)
     sheetsTabs.delete(webContents.id)
+    recoveryToDropOnOpen.delete(webContents.id)
     if (entry) {
       // Free pending chunked-save uploads with the tab (the sweep timer's
       // closure would otherwise keep them reachable until the idle expiry).
@@ -2378,7 +2397,8 @@ export function sendSheetsMenuAction(
     | 'export-pdf'
     | 'export-csv'
     | 'undo'
-    | 'redo',
+    | 'redo'
+    | 'select-all',
 ): void {
   activeSheetsWebContents?.send(IPC_CHANNELS.menuAction, action)
 }
@@ -2633,7 +2653,8 @@ function startCaptureServer(): void {
         action === 'export-pdf' ||
         action === 'export-csv' ||
         action === 'undo' ||
-        action === 'redo'
+        action === 'redo' ||
+        action === 'select-all'
       ) {
         sendSheetsMenuAction(action)
         response.writeHead(200)
@@ -2999,6 +3020,9 @@ function newWorkbooksWithWork(webContentsId: number): string[] {
   )
 }
 
+/** Recovery copies File > Open was told not to save, by tab, kept until the picked workbook opens. */
+const recoveryToDropOnOpen = new Map<number, { picked: string; copies: string[] }>()
+
 /**
  * The work of a new workbook is given up (Don't Save, or an agent's discard):
  * drop its recovery copy, or the next launch opens the workbook and offers it.
@@ -3047,6 +3071,8 @@ for (const signal of ['SIGTERM', 'SIGINT'] as const) {
 export async function requestSheetsClose(
   contents: WebContents,
   parent?: BrowserWindow | null,
+  /// Runs on Don't Save in place of dropping the recovery copies at once.
+  onDontSave: () => void = () => discardSheetsRecovery(contents),
 ): Promise<boolean> {
   const count = sheetsPendingEditCount(contents.id)
   const decision = closeGuardDecision({
@@ -3071,7 +3097,7 @@ export async function requestSheetsClose(
       : await dialog.showMessageBox(options)
   if (response === 2) return false
   if (response === 1) {
-    discardSheetsRecovery(contents)
+    onDontSave()
     return true
   }
   // The window went away (or a quit started) while the prompt was up: don't save
@@ -3240,8 +3266,15 @@ export function registerSheetsIpc(): void {
     }
     // The workbook replaces the open one, so ask about unsaved edits first. A
     // call with a password is the second one for the same file.
+    // Don't Save gives the open workbook up only once the picked one has
+    // replaced it: a cancelled password prompt or a failed open leaves it open.
+    const owner = event.sender.id
     if (!reopening && password === undefined) {
-      if (!(await requestSheetsClose(event.sender, dialogParent(event)))) return null
+      recoveryToDropOnOpen.delete(owner)
+      const dontSave = (): void => {
+        recoveryToDropOnOpen.set(owner, { picked: path, copies: newWorkbooksWithWork(owner) })
+      }
+      if (!(await requestSheetsClose(event.sender, dialogParent(event), dontSave))) return null
     }
     // Password first, recovery prompt second: the prompt's Restore/Discard
     // choice is consumed by prepareWorkbookForOpen, so asking for the
@@ -3255,7 +3288,6 @@ export function registerSheetsIpc(): void {
     }
     // A delimited import can take a while on a big file, so the renderer
     // watches its progress and can cancel it.
-    const owner = event.sender.id
     // a superseded import may have left its bar standing; this open owns the
     // tab now, whether or not it will report anything itself
     const superseded = pendingImports.controllerFor(owner) !== undefined
@@ -3356,6 +3388,13 @@ export function registerSheetsIpc(): void {
       }
       return null
     }
+    // only the open that was asked about: a reopen after an engine crash, or
+    // another file, leaves the copies of a workbook that is still open
+    const dropped = recoveryToDropOnOpen.get(owner)
+    if (!reopening && dropped?.picked === path) {
+      dropped.copies.forEach(forgetUnsavedNewRecovery)
+      recoveryToDropOnOpen.delete(owner)
+    }
     // an unsaved new workbook's tab already shows the untitled name; its temp
     // backing path must not become a recent file
     if (!prepared.unsavedNew) workbookOpenedHook?.(event.sender, path)
@@ -3388,8 +3427,13 @@ export function registerSheetsIpc(): void {
     const { path, password } = z
       .object({ path: z.string().min(1), password: z.string().min(1) })
       .parse(input)
-    if (!existsSync(path)) throw new Error('Workbook file not found.')
-    return openSelectedWorkbook(event, path, password)
+    if (!existsSync(path)) return { failure: 'missing' as const }
+    try {
+      return await openSelectedWorkbook(event, path, password)
+    } catch (error) {
+      console.warn('encrypted workbook did not open', error)
+      return encryptedOpenProblem(error)
+    }
   })
 
   ipcMain.handle(IPC_CHANNELS.updateWorkbookPassword, async (event, input: unknown) => {
@@ -3409,7 +3453,7 @@ export function registerSheetsIpc(): void {
 
     const currentSha = await sha256File(session.path).catch(() => undefined)
     if (currentSha !== undefined && currentSha !== session.sha256) {
-      throw new Error(tm('errDiskChanged'))
+      return { failure: 'changed-on-disk' as const }
     }
 
     const encryptedBytes = encryptOoxml(await readFile(session.snapshotPath), newPassword)
@@ -3766,6 +3810,56 @@ export function registerSheetsIpc(): void {
     const result = await entry.client.readMedia(request)
     return workbookMediaResultSchema.parse(result)
   })
+
+  ipcMain.handle(
+    IPC_CHANNELS.openEmbeddedObject,
+    async (event, input: unknown): Promise<WorkbookOpenObjectResult> => {
+      const entry = sessionFor(event)
+      const request = workbookOpenObjectRequestSchema.parse(input)
+      if (!entry.sessions.has(request.sessionId)) throw new Error('Unknown workbook session.')
+      const tempRoot = app.getPath('temp')
+      const staging = join(tempRoot, EMBEDDED_COPIES_DIR, randomUUID())
+      try {
+        await mkdir(staging, { recursive: true })
+        const held = oleObjectInfoSchema.parse(
+          await entry.client.oleObject({
+            sessionId: request.sessionId,
+            visualId: request.visualId,
+            outputDir: staging,
+          }),
+        )
+        if (held.source === 'linked') return 'linked'
+        if (held.source !== 'embedded' || !held.part || !held.path) return 'unreadable'
+        const file = readEmbeddedFile(
+          held.part,
+          held.progId,
+          await readFile(held.path),
+          MAX_EMBEDDED_FILE_BYTES,
+        )
+        if (!file) return 'unreadable'
+        const parent = hostWindowFor(event.sender)
+        return await openEmbeddedCopy(file, request.labels, {
+          tempRoot,
+          say: async (options) =>
+            (parent
+              ? await dialog.showMessageBox(parent, options)
+              : await dialog.showMessageBox(options)
+            ).response,
+          // asked only for what an app here takes: the router answers anything else with a dialog
+          openInSuite: (path) =>
+            SUITE_OPENS.test(path) &&
+            !isHeadlessMode() &&
+            runtime.openGeneratedPath?.(path) === true,
+          openWithSystem: (path) => shell.openPath(path),
+        })
+      } catch (error) {
+        console.warn('[sheets] Failed to open an embedded object:', error)
+        return 'failed'
+      } finally {
+        await rm(staging, { recursive: true, force: true }).catch(() => undefined)
+      }
+    },
+  )
 
   function sniffImageType(bytes: Buffer): 'image/png' | 'image/jpeg' | 'image/gif' | null {
     if (
@@ -5852,7 +5946,13 @@ function installApplicationMenu(): void {
           { role: 'copy', label: labels.copy },
           { role: 'paste', label: labels.paste },
           { type: 'separator' },
-          { role: 'selectAll', label: labels.selectAll },
+          // the role selects the text of the focused element, which over the
+          // grid is its empty hidden input: the renderer picks cells or text
+          {
+            label: labels.selectAll,
+            accelerator: 'CmdOrCtrl+A',
+            click: () => sendMenuAction('select-all'),
+          },
         ],
       },
       // ⌘R is Fill Right and ⌘0/⌘+/⌘- hide columns / zoom the sheet; menu

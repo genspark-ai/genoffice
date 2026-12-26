@@ -163,6 +163,8 @@ describe('the drawing grid', () => {
     // a west handle moves the left side: 170 - 57 = 113 goes to 120
     const west = resizeDragOf(box, 1, start, { west: true }, { floats: true, min })!
     expect(snappedResize(box, west, { w: 57, h: 30 }, at(0, 0))).toEqual({ w: 50, h: 30 })
+    // about the centre the right side makes half of the growth: 175 goes to 180
+    expect(snappedResize(box, east, { w: 60, h: 30 }, at(0, 0), true).w).toBe(70)
     // in the text flow the left side is not the one that moves on screen
     expect(resizeDragOf(box, 1, start, { west: true }, { floats: false, min })).toBeNull()
     // a corner that keeps the proportions snaps its width and the height follows

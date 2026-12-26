@@ -3,6 +3,7 @@ import { mkdtemp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { launchShell, closeAndSaveVideo, waitForPageWithUrl } from './helpers'
+import { cellCentre } from './sheets-grid'
 
 process.env.GENOFFICE_DEBUG_HOOKS = '1'
 
@@ -41,15 +42,6 @@ test('Insert Function leads into Function Arguments; fx reopens the call pre-fil
       timeout: 30_000,
     })
     await sheets.waitForTimeout(1_500)
-    const grid = await sheets.evaluate(() => {
-      for (const canvas of document.querySelectorAll('canvas')) {
-        const rect = canvas.getBoundingClientRect()
-        if (rect.width > 500 && rect.height > 300) return { x: rect.x, y: rect.y }
-      }
-      return null
-    })
-    if (!grid) throw new Error('worksheet canvas not found')
-
     const debugSheet = (fn: string) =>
       sheets.evaluate((body) => {
         const debug = (window as unknown as { __genofficeDebug: { univerAPI: SheetFacade } })
@@ -59,7 +51,8 @@ test('Insert Function leads into Function Arguments; fx reopens the call pre-fil
       }, fn)
     await debugSheet('return sheet.getRange(0, 0, 3, 1).setValues([[1], [2], [3]])')
     // the grid needs real focus for Shift+F3; the target is then set programmatically
-    await sheets.mouse.click(grid.x + 46 + 43, grid.y + 24 + 12)
+    const a1 = await cellCentre(sheets, 0, 0)
+    await sheets.mouse.click(a1.x, a1.y)
     await debugSheet('sheet.getRange(4, 0, 1, 1).activate()')
 
     await sheets.keyboard.press('Shift+F3')
@@ -68,10 +61,10 @@ test('Insert Function leads into Function Arguments; fx reopens the call pre-fil
     await insert.locator('input').first().fill('SUM')
     await insert
       .locator('.fn-row')
-      .filter({ hasText: /^SUM\(/ })
+      .filter({ has: sheets.locator('strong', { hasText: /^SUM$/ }) })
       .first()
       .click()
-    await insert.locator('.dialog-actions .primary-action').click()
+    await insert.locator('.modal-actions .primary').click()
 
     const args = sheets.locator('.function-args-dialog')
     await expect(args).toBeVisible()
@@ -86,10 +79,11 @@ test('Insert Function leads into Function Arguments; fx reopens the call pre-fil
 
     // a grid click fills the active argument (number2)
     await args.locator('#fn-arg-1').focus()
-    await sheets.mouse.click(grid.x + 46 + 43 + 73, grid.y + 24 + 12)
+    const b1 = await cellCentre(sheets, 0, 1)
+    await sheets.mouse.click(b1.x, b1.y)
     await expect(args.locator('#fn-arg-1')).toHaveValue('B1')
     await args.locator('#fn-arg-1').fill('')
-    await args.locator('.dialog-actions .primary-action').click()
+    await args.locator('.modal-actions .primary').click()
     await expect(args).toBeHidden()
     await expect(async () => {
       expect(await debugSheet('return sheet.getRange(4, 0, 1, 1).getFormulas()')).toEqual([
@@ -107,7 +101,7 @@ test('Insert Function leads into Function Arguments; fx reopens the call pre-fil
     await expect(args.locator('.fn-args-name')).toHaveText('SUM')
     await expect(args.locator('#fn-arg-0')).toHaveValue('A1:A3')
     await args.locator('#fn-arg-0').fill('A1:A2')
-    await args.locator('.dialog-actions .primary-action').click()
+    await args.locator('.modal-actions .primary').click()
     await expect(args).toBeHidden()
     await expect(async () => {
       expect(await debugSheet('return sheet.getRange(4, 0, 1, 1).getFormulas()')).toEqual([

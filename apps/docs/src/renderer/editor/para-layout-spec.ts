@@ -81,7 +81,7 @@ import { DK_SIDE, dkBackground, dkBackgroundImage, dkBorder } from './dark-page'
 import { fillInk } from './shading-ink'
 import { shadingHatchCss } from './shading-hatch'
 import { isPlainValue } from './pasted-values'
-import { quarterTurnInsetPx } from './image-rotation'
+import { overhangs, turnOverhangPx } from './image-rotation'
 import { runFaceDecls, SYMBOL_RUN_LINE_FACTOR } from '../text-layout/run-faces'
 
 export type LayoutRunAttrs = {
@@ -898,10 +898,8 @@ export function isBandOffsetPicture(attrs: Record<string, unknown>): boolean {
   if (attrs.wrap !== 'topBottom' || attrs.offsetYEmu == null) return false
   if (attrs.relV === 'page' || attrs.relV === 'margin') return false
   if (Number(attrs.offsetYEmu) <= 0) return false
-  return !quarterTurnInsetPx(
-    Number(attrs.widthPx),
-    Number(attrs.heightPx),
-    attrs.rotDeg as number | null,
+  return !overhangs(
+    turnOverhangPx(Number(attrs.widthPx), Number(attrs.heightPx), attrs.rotDeg as number | null),
   )
 }
 

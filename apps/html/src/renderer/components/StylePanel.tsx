@@ -1,5 +1,6 @@
 import { memo, useEffect, useRef, useState } from 'react'
 import type { MutableRefObject } from 'react'
+import { Dropdown, NumberSpin } from '@genoffice/ui'
 import { useI18n } from '../i18n/locale'
 import type { StringKey } from '../i18n/locale'
 import type { ComputedSnapshot } from '../preview/inspector-protocol'
@@ -51,18 +52,20 @@ function PxInput({
   return (
     <label>
       <span>{t(def.label)}</span>
-      <input
-        type="number"
-        min={def.min}
-        max={def.max}
-        value={value}
-        onChange={(e) => {
-          const v = e.target.value
-          // Infinity passes a >= check and would persist as Infinitypx
-          const n = Number(v)
-          if (v !== '' && Number.isFinite(n) && n >= def.min) onStyle({ [def.prop]: `${v}px` })
-        }}
-      />
+      <NumberSpin>
+        <input
+          type="number"
+          min={def.min}
+          max={def.max}
+          value={value}
+          onChange={(e) => {
+            const v = e.target.value
+            // Infinity passes a >= check and would persist as Infinitypx
+            const n = Number(v)
+            if (v !== '' && Number.isFinite(n) && n >= def.min) onStyle({ [def.prop]: `${v}px` })
+          }}
+        />
+      </NumberSpin>
     </label>
   )
 }
@@ -94,6 +97,13 @@ function useDraft(base: string, write: (value: string) => void) {
   return { value, setValue, commit, commitRef }
 }
 
+const WEIGHTS = ['300', '400', '500', '600', '700', '800']
+const ALIGN_LABEL: Record<string, StringKey> = {
+  left: 'alignLeft',
+  center: 'alignCenter',
+  right: 'alignRight',
+  justify: 'alignJustify',
+}
 const FITS = ['fill', 'contain', 'cover', 'none'] as const
 const FIT_LABEL: Record<(typeof FITS)[number], StringKey> = {
   fill: 'imageFitFill',
@@ -122,6 +132,7 @@ function ImageSection(p: Props & { altCommitRef: MutableRefObject<() => void> })
       <label>
         <span>{t('imageAlt')}</span>
         <input
+          className="dlg-input"
           type="text"
           value={alt}
           onChange={(e) => setAlt(e.target.value)}
@@ -137,18 +148,23 @@ function ImageSection(p: Props & { altCommitRef: MutableRefObject<() => void> })
       <div className="hx-panel-row">
         <label>
           <span>{t('imageFit')}</span>
-          <select value={fit} onChange={(e) => p.onStyle({ 'object-fit': e.target.value })}>
-            {FITS.map((f) => (
-              <option key={f} value={f}>
-                {t(FIT_LABEL[f])}
-              </option>
-            ))}
-          </select>
+          <Dropdown
+            typeToPick
+            value={fit}
+            ariaLabel={t('imageFit')}
+            options={FITS.map((f) => ({ value: f as string, label: t(FIT_LABEL[f]) }))}
+            onPick={(v) => p.onStyle({ 'object-fit': v })}
+          />
         </label>
         {image && image.naturalWidth > 0 && (
           <label>
             <span>{t('imageNatural')}</span>
-            <input type="text" readOnly value={`${image.naturalWidth} × ${image.naturalHeight}`} />
+            <input
+              className="dlg-input"
+              type="text"
+              readOnly
+              value={`${image.naturalWidth} × ${image.naturalHeight}`}
+            />
           </label>
         )}
       </div>
@@ -211,11 +227,11 @@ export const StylePanel = memo(function StylePanel(p: Props) {
   )
 
   return (
-    <aside className="hx-panel" aria-label={t('stylePanel')}>
+    <aside className="hx-panel gs-controls gs-controls-side" aria-label={t('stylePanel')}>
       <div className="hx-panel-head">
         <span className="hx-panel-tag">&lt;{p.tag}&gt;</span>
         {p.pending && (
-          <button type="button" className="hx-panel-revert" onClick={p.onRevert}>
+          <button type="button" className="gs-btn" onClick={p.onRevert}>
             {t('revert')}
           </button>
         )}
@@ -238,19 +254,16 @@ export const StylePanel = memo(function StylePanel(p: Props) {
             <PxInput field="fontSize" value={p.computed.fontSize} onStyle={p.onStyle} />
             <label>
               <span>{t('fontWeight')}</span>
-              <select
+              <Dropdown
+                typeToPick
                 value={p.computed.fontWeight}
-                onChange={(e) => p.onStyle({ 'font-weight': e.target.value })}
-              >
-                {['300', '400', '500', '600', '700', '800'].map((w) => (
-                  <option key={w} value={w}>
-                    {w}
-                  </option>
-                ))}
-                {!['300', '400', '500', '600', '700', '800'].includes(p.computed.fontWeight) && (
-                  <option value={p.computed.fontWeight}>{p.computed.fontWeight}</option>
-                )}
-              </select>
+                ariaLabel={t('fontWeight')}
+                options={[
+                  ...WEIGHTS,
+                  ...(WEIGHTS.includes(p.computed.fontWeight) ? [] : [p.computed.fontWeight]),
+                ].map((w) => ({ value: w, label: w }))}
+                onPick={(v) => p.onStyle({ 'font-weight': v })}
+              />
             </label>
           </div>
           <div className="hx-panel-row">
@@ -261,19 +274,16 @@ export const StylePanel = memo(function StylePanel(p: Props) {
             />
             <label>
               <span>{t('align')}</span>
-              <select
-                value={
-                  ['left', 'center', 'right', 'justify'].includes(p.computed.textAlign)
-                    ? p.computed.textAlign
-                    : 'left'
-                }
-                onChange={(e) => p.onStyle({ 'text-align': e.target.value })}
-              >
-                <option value="left">{t('alignLeft')}</option>
-                <option value="center">{t('alignCenter')}</option>
-                <option value="right">{t('alignRight')}</option>
-                <option value="justify">{t('alignJustify')}</option>
-              </select>
+              <Dropdown
+                typeToPick
+                value={p.computed.textAlign in ALIGN_LABEL ? p.computed.textAlign : 'left'}
+                ariaLabel={t('align')}
+                options={Object.entries(ALIGN_LABEL).map(([value, key]) => ({
+                  value,
+                  label: t(key),
+                }))}
+                onPick={(v) => p.onStyle({ 'text-align': v })}
+              />
             </label>
           </div>
         </>
@@ -285,7 +295,7 @@ export const StylePanel = memo(function StylePanel(p: Props) {
         {isImage && (
           <button
             type="button"
-            className={`hx-panel-lock${lockRatio ? ' on' : ''}`}
+            className="gs-btn icon hx-panel-lock"
             data-tip={t('lockAspect')}
             aria-label={t('lockAspect')}
             aria-pressed={lockRatio}
@@ -299,7 +309,7 @@ export const StylePanel = memo(function StylePanel(p: Props) {
       {isImage && (
         <button
           type="button"
-          className="hx-panel-action"
+          className="gs-btn hx-panel-action"
           onClick={() => p.onStyle({ width: null, height: null })}
         >
           {t('imageResetSize')}
@@ -319,17 +329,19 @@ export const StylePanel = memo(function StylePanel(p: Props) {
         )}
         <label>
           <span>{t('opacity')}</span>
-          <input
-            type="number"
-            min={0}
-            max={1}
-            step={0.05}
-            value={p.computed.opacity}
-            onChange={(e) => {
-              const v = Number(e.target.value)
-              if (e.target.value !== '' && v >= 0 && v <= 1) p.onStyle({ opacity: String(v) })
-            }}
-          />
+          <NumberSpin>
+            <input
+              type="number"
+              min={0}
+              max={1}
+              step={0.05}
+              value={p.computed.opacity}
+              onChange={(e) => {
+                const v = Number(e.target.value)
+                if (e.target.value !== '' && v >= 0 && v <= 1) p.onStyle({ opacity: String(v) })
+              }}
+            />
+          </NumberSpin>
         </label>
       </div>
       <div className="hx-panel-row">
@@ -342,6 +354,7 @@ export const StylePanel = memo(function StylePanel(p: Props) {
           <div className="hx-panel-section">{t('textLabel')}</div>
           <label>
             <textarea
+              className="dlg-input"
               rows={3}
               value={text}
               onChange={(e) => setText(e.target.value)}
@@ -360,6 +373,7 @@ export const StylePanel = memo(function StylePanel(p: Props) {
       <label>
         <span>{t('customCss')}</span>
         <input
+          className="dlg-input"
           type="text"
           placeholder="letter-spacing: 2px; box-shadow: …"
           value={css}

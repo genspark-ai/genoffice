@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { PDFDocument } from 'pdf-lib'
 import { launchShell, closeAndSaveVideo, waitForPageWithUrl, type LaunchedApp } from './helpers'
+import { cellCentre } from './sheets-grid'
 
 /**
  * Plain spoken commands run without the model: none is set up here, so a command
@@ -199,15 +200,8 @@ test.describe('voice commands that need no model', () => {
         })
       await page.waitForFunction(() => document.body.textContent?.includes('Sheet1'))
       await page.waitForTimeout(1_500)
-      const grid = await page.evaluate(() => {
-        for (const canvas of document.querySelectorAll('canvas')) {
-          const rect = canvas.getBoundingClientRect()
-          if (rect.width > 500 && rect.height > 300) return { x: rect.x, y: rect.y }
-        }
-        return null
-      })
-      if (!grid) throw new Error('worksheet canvas not found')
-      await page.mouse.dblclick(grid.x + 46 + 88 * 2 + 40, grid.y + 24 + 20 * 11 + 10)
+      const c12 = await cellCentre(page, 11, 2)
+      await page.mouse.dblclick(c12.x, c12.y)
       await page.waitForTimeout(400)
       await page.keyboard.insertText('zqxj')
       await page.keyboard.press('Enter')

@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { filterPageParity, maySpoolOriginal, printPdf, type PageParity } from './print'
 import { openPdfFile } from './open-document'
-import { parsePageRanges } from './view-config'
+import { isWrongPageRange, parsePageRanges } from './view-config'
 import type { PaperSize, PrintDuplex, PrinterInfo, PrinterOption } from '../shared/ipc'
 import {
   DEFAULT_PRINT_LAYOUT,
@@ -50,7 +50,6 @@ export function usePrintJob(input: PrintJobInput) {
   const [printDlg, setPrintDlg] = useState(false)
   const [printMode, setPrintMode] = useState<'all' | 'current' | 'custom'>('all')
   const [printInput, setPrintInput] = useState('')
-  const [printInvalid, setPrintInvalid] = useState(false)
   const [printParity, setPrintParity] = useState<PageParity>('all')
   const [printers, setPrinters] = useState<PrinterInfo[]>([])
   // macOS's print sheet already carries copies/duplex, so it stays the default there
@@ -141,7 +140,6 @@ export function usePrintJob(input: PrintJobInput) {
     setPrintMode('all')
     // the page box starts filled with the whole range
     setPrintInput(pageCount > 1 ? `1-${pageCount}` : '1')
-    setPrintInvalid(false)
     setPrintParity('all')
     setPrintLayout((l) => {
       const { sheetFrom: _from, sheetTo: _to, ...rest } = l
@@ -332,6 +330,15 @@ export function usePrintJob(input: PrintJobInput) {
           : parsePageRanges(printInput, pageCount)
     return pages ? filterPageParity(pages, printParity) : []
   }
+  /** what is the matter with the selection: nothing typed, pages that do not exist, none left */
+  const printProblem: 'missing' | 'range' | 'empty' | null =
+    selectedPages().length > 0
+      ? null
+      : printMode !== 'custom' || parsePageRanges(printInput, pageCount)
+        ? 'empty'
+        : isWrongPageRange(printInput, pageCount)
+          ? 'range'
+          : 'missing'
   const wholeDocument = printMode === 'all' && printParity === 'all'
   /** booklet sheets the current selection folds into, for the sheet range */
   const printBookletSheets = bookletSheetCount(selectedPages().length)
@@ -401,10 +408,7 @@ export function usePrintJob(input: PrintJobInput) {
   /** Print dialog confirm: visible page numbers → 1-based file pages */
   const confirmPrint = () => {
     const subset = selectedPages()
-    if (subset.length === 0) {
-      setPrintInvalid(true)
-      return
-    }
+    if (subset.length === 0) return
     setPrintDlg(false)
     void printDoc(wholeDocument ? undefined : subset)
   }
@@ -412,10 +416,7 @@ export function usePrintJob(input: PrintJobInput) {
   /** "Save as PDF": the laid-out sheets as a new file in the default save folder, opened in a tab */
   const saveLayoutAsPdf = async () => {
     const subset = selectedPages()
-    if (subset.length === 0) {
-      setPrintInvalid(true)
-      return
-    }
+    if (subset.length === 0) return
     setPrintDlg(false)
     const base = (filePath.split(/[\\/]/).pop() ?? 'document').replace(/\.pdf$/i, '')
     await flushThen(async () => {
@@ -437,8 +438,8 @@ export function usePrintJob(input: PrintJobInput) {
     setPrintMode,
     printInput,
     setPrintInput,
-    printInvalid,
-    setPrintInvalid,
+    printProblem,
+    printPageCount: pageCount,
     printParity,
     setPrintParity,
     printers,

@@ -1,3 +1,5 @@
+import type { PictureHyperlink } from '@genoffice/docx-engine'
+
 /**
  * The picture run of a paragraph that holds one in-line picture (Word's In
  * Line with Text): its exact <w:drawing> element and the run's <w:rPr>. A
@@ -15,12 +17,15 @@ export interface InlineDrawingRun {
   /** the picture's alternative text and linked file as loaded: an edit of either is not in `xml` */
   alt: string | null
   link: string | null
+  /** where the picture leads when followed, as loaded */
+  hlink: PictureHyperlink | null
 }
 
 export function inlineDrawingRun(
   paragraphXml: string,
   alt: string | null = null,
   link: string | null = null,
+  hlink: PictureHyperlink | null = null,
 ): InlineDrawingRun | null {
   const drawings = paragraphXml.match(/<w:drawing\b/g)
   if (!drawings || drawings.length !== 1) return null
@@ -40,7 +45,7 @@ export function inlineDrawingRun(
     .replace(/<w:pPr>[\s\S]*?<\/w:pPr>|<w:pPr\/>/, '')
     .replace(/<w:rPr>[\s\S]*?<\/w:rPr>|<w:rPr\/>/g, '')
   if (!PICTURE_ONLY.test(rest)) return null
-  return { xml, rawRPr: rPr ? rPr[0] : null, alt, link }
+  return { xml, rawRPr: rPr ? rPr[0] : null, alt, link, hlink }
 }
 
 const PICTURE_ONLY =

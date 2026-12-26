@@ -46,6 +46,12 @@ test.describe('sheets: Custom Margins', () => {
         bottom: '2',
         footer: '0.8',
       }
+      // The workbook goes on mounting behind the dialog and must not take the focus for its
+      // cells: a margin typed meanwhile, as fast as a person types, stays in its field.
+      await field('left').click()
+      await sheets.keyboard.press('ControlOrMeta+a')
+      await sheets.keyboard.type('1.2345678901234', { delay: 100 })
+      await expect(field('left')).toHaveValue('1.2345678901234')
       for (const [edge, value] of Object.entries(typed)) await field(edge).fill(value)
       await sheets
         .getByRole('dialog', { name: 'Margins' })

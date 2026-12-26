@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { blankBoard, boardSchema, encodeBoard, type Shape } from '../src/shared/board'
+import { boardSchema, encodeBoard, type Shape } from '../src/shared/board'
+import { readBoard } from '../src/shared/read-board'
+import { onePage, pageShapes } from './one-page'
 import { connectable, outlinePoint, routePoints } from '../src/renderer/connectors'
 import {
   LIBRARY,
@@ -35,12 +37,12 @@ function distanceToOutline(name: ShapeName, shape: Shape, point: { x: number; y:
 describe('shape library', () => {
   it('saves and reopens every library shape with its text, and lists each one in the panel', () => {
     const shapes = names.map((name) => ({ ...make(name), text: `Label ${name}` }))
-    const saved = encodeBoard({ ...blankBoard('Library'), shapes })
+    const saved = encodeBoard(onePage(shapes, 'Library'))
     const reopened = boardSchema.parse(JSON.parse(saved))
-    expect(reopened.shapes).toEqual(shapes)
-    expect(reopened.version).toBe(1)
+    expect(reopened.pages[0].shapes).toEqual(shapes)
+    expect(reopened.version).toBe(2)
     expect(new Set(SHAPE_SECTIONS.flatMap((section) => section.shapes))).toEqual(new Set(names))
-    for (const shape of reopened.shapes) expect(connectable(shape)).toBe(true)
+    for (const shape of reopened.pages[0].shapes) expect(connectable(shape)).toBe(true)
   })
 
   it('draws every entry as finite path data at any size', () => {
@@ -140,29 +142,24 @@ describe('shape library', () => {
         },
       ],
     }
-    const opened = boardSchema.parse(old)
-    expect(opened).toEqual(old)
-    expect(JSON.parse(encodeBoard(opened))).toEqual(old)
-    expect(shapeDef(opened.shapes[0])).toBeUndefined()
+    const opened = readBoard(old)
+    expect(opened.title).toBe('Old')
+    expect(opened.pages.map((page) => page.shapes)).toEqual([old.shapes])
+    expect(JSON.parse(encodeBoard(opened)).pages[0].shapes).toEqual(old.shapes)
+    expect(shapeDef(opened.pages[0].shapes[0])).toBeUndefined()
   })
 
   it('keeps a shape name it does not know and treats the object as a rectangle', () => {
     const future = { ...make('rectangle'), shape: 'hologram', text: 'Later' }
     const plain = { ...make('rectangle'), text: 'Later' }
-    const [opened] = boardSchema.parse({ ...blankBoard('x'), shapes: [future] }).shapes
+    const [opened] = pageShapes([future])
     expect(opened).toEqual(future)
-    expect(JSON.parse(encodeBoard({ ...blankBoard('x'), shapes: [opened] })).shapes[0].shape).toBe(
-      'hologram',
-    )
+    expect(JSON.parse(encodeBoard(onePage([opened]))).pages[0].shapes[0].shape).toBe('hologram')
     expect(shapeDef(opened)).toBeUndefined()
     const toward = { x: 500, y: 300 }
     expect(outlinePoint(opened, toward)).toEqual(outlinePoint(plain, toward))
-    expect(() =>
-      boardSchema.parse({ ...blankBoard('x'), shapes: [{ ...future, shape: 'x'.repeat(41) }] }),
-    ).toThrow()
-    expect(() =>
-      boardSchema.parse({ ...blankBoard('x'), shapes: [{ ...make('ellipse'), shape: 7 }] }),
-    ).not.toThrow()
+    expect(() => pageShapes([{ ...future, shape: 'x'.repeat(41) }])).toThrow()
+    expect(() => pageShapes([{ ...make('ellipse'), shape: 7 }])).not.toThrow()
   })
 })
 

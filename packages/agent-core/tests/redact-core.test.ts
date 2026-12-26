@@ -4,6 +4,7 @@ import {
   collectPlaceholders,
   isWholePlaceholder,
   placeholderInstruction,
+  nextDefaultLabel,
   placeholderSource,
   readPlaceholderLabel,
   sanitizeLabel,
@@ -162,5 +163,43 @@ describe('the prompt an editor sends', () => {
     const out = placeholderInstruction(['client phone'], spec)
     expect(out).toContain('{{client phone}}')
     expect(out).not.toContain(SECRET)
+  })
+})
+
+describe('the default name of newly hidden content', () => {
+  const NAMES = ['Hidden content', '\u9690\u85cf\u5185\u5bb9', 'Verborgener Inhalt']
+  const next = (...existing: string[]) => nextDefaultLabel('Hidden content', NAMES, existing)
+
+  it('starts at 1 and goes on after the highest number in the file', () => {
+    expect(next()).toBe('Hidden content 1')
+    expect(next('Hidden content 1')).toBe('Hidden content 2')
+    // a gap stays a gap: 2 may be in a reply the model already gave
+    expect(next('Hidden content 3', 'Hidden content 1')).toBe('Hidden content 4')
+  })
+
+  it('counts the default names of every language', () => {
+    expect(next('\u9690\u85cf\u5185\u5bb9 4', 'Hidden content 1')).toBe('Hidden content 5')
+    expect(nextDefaultLabel('\u9690\u85cf\u5185\u5bb9', NAMES, ['Verborgener Inhalt 2'])).toBe(
+      '\u9690\u85cf\u5185\u5bb9 3',
+    )
+  })
+
+  it('compares names as the marker stores them, whatever their case', () => {
+    expect(next('HIDDEN  content 1')).toBe('Hidden content 2')
+    expect(next(' {hidden} content 7 ')).toBe('Hidden content 8')
+    expect(next('Hidden* content 2')).toBe('Hidden content 3')
+  })
+
+  it('takes no number from other names', () => {
+    expect(next('client phone 9', 'Not Hidden content 5', '42')).toBe('Hidden content 1')
+  })
+
+  it('never gives a name that is taken, also not after an absurd number', () => {
+    // too long to be one of ours, so it is no number to go on from, but it is a taken name
+    expect(next('Hidden content 12345678901')).toBe('Hidden content 1')
+    expect(next('Hidden content 999999999')).toBe('Hidden content 1000000000')
+    expect(next('Hidden content 999999999', 'Hidden content 1000000000')).toBe(
+      'Hidden content 1000000001',
+    )
   })
 })

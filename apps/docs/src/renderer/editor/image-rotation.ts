@@ -1,4 +1,4 @@
-import { pictureCropOf, type ImageEffects } from '@genoffice/docx-engine'
+import { pictureCropOf, turnedBoxOf, type ImageEffects } from '@genoffice/docx-engine'
 
 /**
  * DrawingML picture transform (pic a:xfrm rot / flipH / flipV) as CSS.
@@ -17,12 +17,34 @@ export function pictureTransformFns(
   return fns
 }
 
+/** how far a turned picture reaches past its extent on the left and right (x), above and below (y) */
+export interface TurnOverhang {
+  x: number
+  y: number
+}
+
 /**
- * Word turns a picture about the centre of its unrotated wp:extent and lets
- * the flow reserve the rotated bounding box. For a quarter turn that box is
- * the extent with its sides swapped: the visual sticks out (w-h)/2 above and
- * below the extent box and tucks in by the same amount left and right.
- * Returns that half-difference (0 for anything but 90°/270°).
+ * Word turns a picture about the centre of its unrotated wp:extent and keeps
+ * the text off the upright box the turned picture covers. A side that box
+ * draws in on (a landscape picture stood on end) counts negative.
+ */
+export function turnOverhangPx(
+  widthPx: number,
+  heightPx: number,
+  rotDeg: number | null | undefined,
+): TurnOverhang {
+  const rot = Math.round(Number(rotDeg ?? 0))
+  if (!rot || !(widthPx > 0) || !(heightPx > 0)) return { x: 0, y: 0 }
+  const box = turnedBoxOf(widthPx, heightPx, rot)
+  return { x: (box.w - widthPx) / 2, y: (box.h - heightPx) / 2 }
+}
+
+export const overhangs = (over: TurnOverhang): boolean => over.x !== 0 || over.y !== 0
+
+/**
+ * Half the side difference of a box turned a quarter: it reaches that far past
+ * its extent above and below and draws in as much left and right (0 for
+ * anything but 90°/270°).
  */
 export function quarterTurnInsetPx(
   widthPx: number,
@@ -35,10 +57,49 @@ export function quarterTurnInsetPx(
   return (widthPx - heightPx) / 2
 }
 
-/** margins that grow an in-flow picture's layout box to its quarter-turned bounding box */
-export function quarterTurnMarginCss(inset: number): string {
-  if (!inset) return ''
-  return `margin:${inset.toFixed(1)}px ${(-inset).toFixed(1)}px`
+/** margins that grow an in-flow picture's layout box to the box it covers once turned */
+export function turnMarginCss(over: TurnOverhang): string {
+  return overhangs(over) ? `margin:${over.y.toFixed(1)}px ${over.x.toFixed(1)}px` : ''
+}
+
+/** what a turn is told by: the size the file gives and the angle (flips mirror the picture in place) */
+export interface PictureTurn {
+  widthPx?: number | null
+  heightPx?: number | null
+  rotDeg?: number | null
+  flipH?: boolean | null
+  flipV?: boolean | null
+}
+
+/** a picture drawn turned in a line or on a line of its own, with the room the box it then covers needs */
+export function pictureTurnDecls(turn: PictureTurn): string[] {
+  const xf = pictureTransformFns(turn.rotDeg, turn.flipH, turn.flipV)
+  if (!xf.length) return []
+  const margin = turnMarginCss(turnOverhangPx(turn.widthPx ?? 0, turn.heightPx ?? 0, turn.rotDeg))
+  return [`transform:${xf.join(' ')}`, ...(margin ? [margin] : [])]
+}
+
+/** `name:value` declarations as a style object (the header / footer strips are drawn through React too) */
+export function declsStyle(decls: readonly string[]): Record<string, string> {
+  return Object.fromEntries(
+    decls.map((decl) => {
+      const at = decl.indexOf(':')
+      const name = decl.slice(0, at).replace(/-(\w)/g, (_, ch: string) => ch.toUpperCase())
+      return [name, decl.slice(at + 1)]
+    }),
+  )
+}
+
+/** the height a turned picture takes in its line: that of the box it covers */
+export function turnedHeightPx(turn: PictureTurn): number {
+  const h = turn.heightPx ?? 0
+  return h + 2 * turnOverhangPx(turn.widthPx ?? 0, h, turn.rotDeg).y
+}
+
+/** the width a turned picture takes in its line: that of the box it covers */
+export function turnedWidthPx(turn: PictureTurn): number {
+  const w = turn.widthPx ?? 0
+  return w + 2 * turnOverhangPx(w, turn.heightPx ?? 0, turn.rotDeg).x
 }
 
 export interface HandleSides {
@@ -61,6 +122,8 @@ export interface HandleAxes {
   /** the frame's width is the picture's height */
   swap: boolean
   turnDeg: number
+  /** a turn other than by quarters under an upright frame around the whole of it */
+  obliqueDeg: number
   flipH: boolean
   flipV: boolean
 }
@@ -75,6 +138,7 @@ export function handleAxesOf(
   return {
     swap: frame === 'bounds' && (rot === 90 || rot === 270),
     turnDeg: turned ? rot : 0,
+    obliqueDeg: frame === 'bounds' && rot % 90 !== 0 ? rot : 0,
     flipH: turned && !!flips.flipH,
     flipV: turned && !!flips.flipV,
   }
@@ -83,6 +147,27 @@ export function handleAxesOf(
 /** a size along the frame's sides as one along the picture's, and back */
 export function acrossAxes(axes: HandleAxes, size: BoxSize): BoxSize {
   return axes.swap ? { w: size.h, h: size.w } : size
+}
+
+/** the upright box a picture of `size` covers in a 'bounds' frame, else its size along the frame's sides */
+export function frameSize(axes: HandleAxes, size: BoxSize): BoxSize {
+  return axes.obliqueDeg ? turnedBoxOf(size.w, size.h, axes.obliqueDeg) : acrossAxes(axes, size)
+}
+
+/** the picture's size when its frame, `start` large, was dragged to `framed`; a corner keeps the proportions */
+export function sizeFromFrame(
+  axes: HandleAxes,
+  start: BoxSize,
+  framed: BoxSize,
+  corner: boolean,
+): BoxSize {
+  if (!axes.obliqueDeg) return acrossAxes(axes, framed)
+  const from = frameSize(axes, start)
+  if (corner) return { w: (start.w * framed.w) / from.w, h: (start.h * framed.w) / from.w }
+  return {
+    w: Math.max(12, start.w + framed.w - from.w),
+    h: Math.max(12, start.h + framed.h - from.h),
+  }
 }
 
 /** a pointer move on the page along the sides of the handle frame */
@@ -103,16 +188,19 @@ export function dragAlongAxes(
 /**
  * How far the top left of the picture's extent moves on the page when a
  * handle takes it from `start` to `next` (both the picture's own size): the
- * side across from the handle stays put, and the picture turns about its centre.
+ * side across from the handle stays put, or the centre does (`aboutCentre`),
+ * and the picture turns about its centre.
  */
 export function extentShiftPx(
   axes: HandleAxes,
   sides: HandleSides,
   start: BoxSize,
   next: BoxSize,
+  aboutCentre = false,
 ): { x: number; y: number } {
-  const from = acrossAxes(axes, start)
-  const to = acrossAxes(axes, next)
+  if (aboutCentre) return { x: (start.w - next.w) / 2, y: (start.h - next.h) / 2 }
+  const from = frameSize(axes, start)
+  const to = frameSize(axes, next)
   const along = ((to.w - from.w) / 2) * (sides.west ? -1 : 1) * (axes.flipH ? -1 : 1)
   const down = ((to.h - from.h) / 2) * (sides.north ? -1 : 1) * (axes.flipV ? -1 : 1)
   const a = (axes.turnDeg * Math.PI) / 180
@@ -125,21 +213,14 @@ export function extentShiftPx(
 }
 
 const SIDES = ['top', 'right', 'bottom', 'left'] as const
-const SIDE_INSET: Record<(typeof SIDES)[number], 1 | -1> = {
-  top: 1,
-  bottom: 1,
-  left: -1,
-  right: -1,
-}
-
 /**
  * Same footprint growth for a box that already carries positioning margins
- * (`;`-separated declarations): each side's inset folds into the declared
- * value instead of replacing it, so posOffset lifts and indents survive.
+ * (`;`-separated declarations): each side's overhang folds into the
+ * declared value instead of replacing it, so posOffset lifts and indents survive.
  */
-export function foldQuarterTurnMargins(inset: number, declarations: string): string {
+export function foldTurnMargins(over: TurnOverhang, declarations: string): string {
   const decls = declarations.split(';').filter(Boolean)
-  if (!inset) return decls.join(';')
+  if (!overhangs(over)) return decls.join(';')
   const rest: string[] = []
   const margins: Record<string, string> = {}
   for (const decl of decls) {
@@ -148,7 +229,7 @@ export function foldQuarterTurnMargins(inset: number, declarations: string): str
     else rest.push(decl)
   }
   for (const side of SIDES) {
-    const add = SIDE_INSET[side] * inset
+    const add = side === 'top' || side === 'bottom' ? over.y : over.x
     const prior = margins[side]
     if (prior === undefined) margins[side] = `${add.toFixed(1)}px`
     else if (/^-?\d+(?:\.\d+)?px$/.test(prior))
@@ -302,13 +383,7 @@ export function runPicturePaintDecls(image: RunPicturePaint): string[] {
 
 /** runPicturePaintDecls as a style object (the header / footer strips are drawn through React too) */
 export function runPicturePaintStyle(image: RunPicturePaint): Record<string, string> {
-  return Object.fromEntries(
-    runPicturePaintDecls(image).map((decl) => {
-      const at = decl.indexOf(':')
-      const name = decl.slice(0, at).replace(/-(\w)/g, (_, ch: string) => ch.toUpperCase())
-      return [name, decl.slice(at + 1)]
-    }),
-  )
+  return declsStyle(runPicturePaintDecls(image))
 }
 
 /**
@@ -368,4 +443,21 @@ export function pictureFilterCss(fx: ImageEffects | null | undefined): string {
 function edge(start: number, size: number): string {
   const free = 1 - size
   return Math.abs(free) < 1e-6 ? '0%' : `${((start / free) * 100).toFixed(2)}%`
+}
+
+/** A CSS transform as the moves it starts with and the rest: a turn put between them is about where the picture stands. */
+export function splitTransform(transform: string): { translate: string; rest: string } {
+  let at = 0
+  while (/^\s*translate/.test(transform.slice(at))) {
+    let depth = 0
+    let end = transform.indexOf('(', at)
+    if (end < 0) break
+    do {
+      if (transform[end] === '(') depth++
+      else if (transform[end] === ')') depth--
+      end++
+    } while (depth > 0 && end < transform.length)
+    at = end
+  }
+  return { translate: transform.slice(0, at).trim(), rest: transform.slice(at).trim() }
 }

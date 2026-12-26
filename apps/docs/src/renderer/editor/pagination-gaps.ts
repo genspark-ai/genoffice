@@ -617,6 +617,12 @@ export function isPageTurn(el: Element): boolean {
   return el.classList.contains('page-gap') && !el.classList.contains('page-gap-carry')
 }
 
+export function gapWidgetTops(pm: HTMLElement, origin: number, factor: number): number[] {
+  return Array.from(pm.querySelectorAll<HTMLElement>(PAGE_TURN_SEL)).map(
+    (el) => (el.getBoundingClientRect().top - origin) / factor,
+  )
+}
+
 /** one read after setPageGaps: where the page-turn widgets landed, in flow px
  *  from `origin` (the first page's content top on screen) */
 export function stampGapFlowTops(
@@ -625,11 +631,29 @@ export function stampGapFlowTops(
   origin: number,
   factor: number,
 ): void {
-  const tops = Array.from(pm.querySelectorAll<HTMLElement>(PAGE_TURN_SEL)).map(
-    (el) => (el.getBoundingClientRect().top - origin) / factor,
-  )
+  const tops = gapWidgetTops(pm, origin, factor)
   if (!learnGapFlowTops(cuts, tops))
     pageReaderShadow.report('gapCount', tops.length, cuts.filter((c) => c.gap).length)
+}
+
+/**
+ * The space a page lead loses on screen once its margin-top is zeroed: its
+ * margin less the part the previous block's own space after already covers,
+ * which stays above the gap. `flowSpacePx` is the space between the two as
+ * measured in the single natural flow (BlockBox.flowSpaceAfterPx); where the
+ * pass has none, the two margins collapse to the larger. The margins are read
+ * while the natural measuring state keeps the lead's declared one.
+ */
+export function droppedLeadSpacePx(
+  el: HTMLElement,
+  prev: HTMLElement | undefined,
+  flowSpacePx: number | undefined,
+): number {
+  const mt = parseFloat(getComputedStyle(el).marginTop) || 0
+  if (mt <= 0.5 || !prev) return 0
+  const kept = Math.max(0, parseFloat(getComputedStyle(prev).marginBottom) || 0)
+  const drop = Math.min(mt, (flowSpacePx ?? Math.max(mt, kept)) - kept)
+  return drop > 0.5 ? drop : 0
 }
 
 /** gap builder output → PageCut gap facts (applyGapLedger); carry spacers have no page */
@@ -653,8 +677,9 @@ export function gapLedgerOf(
       ...(!cut && m.sectionMarginTop !== undefined
         ? { topPushPx: Math.max(0, m.marginTop - m.sectionMarginTop) }
         : {}),
-      pullUpPx: cut || kind === 'table' ? 0 : (gap.pullUp ?? 0),
+      pullUpPx: cut || (kind === 'table' && gap.columnTopPx === undefined) ? 0 : (gap.pullUp ?? 0),
       repeatHeaderPx: gap.repeatHeaderPx ?? 0,
+      ...(!cut && gap.leadDropPx ? { leadDropPx: gap.leadDropPx } : {}),
       ...(gap.floatGap ? { floatGap: true } : {}),
       ...(m.pageLeft !== undefined && m.pageWidth !== undefined
         ? { pageBox: { left: m.pageLeft, width: m.pageWidth } }
@@ -753,6 +778,8 @@ export type PageGapSpec = {
   /** page forced by an explicit break (w:br page / pageBreakBefore): Word drops the
    *  lead block's space-before, so a node decoration zeroes its margin-top */
   suppressLeadMt?: boolean
+  /** how far suppressLeadMt lifts the flow below the gap (px, droppedLeadSpacePx) */
+  leadDropPx?: number
   /** page forced by the lead's own break that keeps part of its space before:
    *  a node decoration sets its margin-top to this (px) */
   leadMtPx?: number
@@ -771,6 +798,9 @@ export type PageGapSpec = {
   page?: number
   /** rendered height of the repeated header clones below a table gap */
   repeatHeaderPx?: number
+  /** in-table gap of a table painted through several columns (ColumnTableShape):
+   *  the gap's top from the top of the table's container */
+  columnTopPx?: number
   /** in-table gap of a split floating table: moves the float, not the flow */
   floatGap?: true
   /** table gaps: the host table's real column count (the spanning cell's colSpan
@@ -809,7 +839,7 @@ function gapContentKey(gap: PageGapSpec): string {
   const m = gap.metrics
   // boundaryY in the key: a reused widget must not keep a stale boundary
   // (cols too: a table-structure edit must rebuild the spanning cell)
-  const mKey = `${m.marginTop},${m.marginBottom},${m.bodyMarginBottom ?? -1},${m.marginLeft},${m.marginRight},${Math.round(gap.pullUp ?? 0)},${gap.turnPull === undefined ? '' : Math.round(gap.turnPull)},${Math.round(gap.boundaryY ?? -1)},${gap.cols ?? 0},${Math.round(m.pageLeft ?? -1)}`
+  const mKey = `${m.marginTop},${m.marginBottom},${m.bodyMarginBottom ?? -1},${m.marginLeft},${m.marginRight},${Math.round(gap.pullUp ?? 0)},${gap.turnPull === undefined ? '' : Math.round(gap.turnPull)},${Math.round(gap.boundaryY ?? -1)},${gap.cols ?? 0},${Math.round(m.pageLeft ?? -1)},${(gap.leadDropPx ?? 0).toFixed(1)}${gap.columnTopPx === undefined ? '' : `,c${gap.columnTopPx.toFixed(1)}`}`
   const split =
     gap.liftPx === undefined
       ? ''
@@ -824,9 +854,14 @@ function gapContentKey(gap: PageGapSpec): string {
 /** A gap's element: the band plus its footnote area and header/footer strips */
 function buildGapEl(gap: PageGapSpec, as: GapKind): HTMLElement {
   const el = makeGapEl(gap.metrics, as, gap.cols)
-  // margins don't apply to table-rows and cuts are zero-height markers;
-  // tables inside mixed-column regions are out of scope anyway (v1)
+  // margins don't apply to table-rows and cuts are zero-height markers; a table
+  // running on through columns takes its rows' pull into its own flow height
   if (gap.pullUp && as !== 'cut' && as !== 'table') el.style.marginTop = `-${gap.pullUp}px`
+  if (gap.leadDropPx) el.dataset.leadDrop = gap.leadDropPx.toFixed(1)
+  if (gap.columnTopPx !== undefined && as === 'table') {
+    el.classList.add('page-gap-coltable')
+    el.style.setProperty('--ct-gap-y', `${Math.round(gap.columnTopPx * 100) / 100}px`)
+  }
   if (gap.liftPx !== undefined && as === 'cell') {
     el.classList.add('page-gap-split')
     el.style.setProperty('--gap-lift', `${gap.liftPx.toFixed(1)}px`)
@@ -891,6 +926,9 @@ export function setPageGaps(
    *  (not page-gap: page-boundary consumers must not count it as a page) */
   firstPageEls?: { els: HTMLElement[]; key: string },
   batch?: LayoutBatch,
+  /** the last page's floating footer pictures (earlier pages get theirs via the
+   *  gap under them): a zero-height page-float-host widget at the document end */
+  lastPageEls?: { els: HTMLElement[]; key: string },
 ): void {
   const positions = new TopLevelPositions(view)
   const decos: Decoration[] = []
@@ -906,6 +944,21 @@ export function setPageGaps(
           return wrap
         },
         { side: -1, key: `page-first-floats-${firstPageEls.key}` },
+      ),
+    )
+  }
+  if (lastPageEls?.els.length) {
+    decos.push(
+      Decoration.widget(
+        view.state.doc.content.size,
+        () => {
+          const wrap = document.createElement('div')
+          wrap.className = 'page-float-host page-last-floats'
+          wrap.contentEditable = 'false'
+          for (const el of lastPageEls.els) wrap.appendChild(el)
+          return wrap
+        },
+        { side: 1, key: `page-last-floats-${lastPageEls.key}` },
       ),
     )
   }
@@ -1922,8 +1975,9 @@ function fitPhantomRows(
     cells: Array<[HTMLTableCellElement, number, number]>
   }> = []
   for (const tr of Array.from(table.rows)) {
+    if (tr.classList.contains('doc-col-seam-turn')) continue
     if (isPhantom(tr)) {
-      const isGap = tr.classList.contains('page-gap')
+      const isGap = tr.matches('.page-gap, .doc-col-seam')
       let col = 0
       let host: HTMLTableCellElement | null = null
       let hostCol = 0
@@ -2040,6 +2094,8 @@ export function syncPhantomRowspans(root: HTMLElement): void {
     let pending = 0
     let hasPhantom = false
     for (const tr of Array.from(table.rows)) {
+      // it stands in for the gap row beside it, never next to it in the grid
+      if (tr.classList.contains('doc-col-seam-turn')) continue
       if (isPhantom(tr)) {
         pending++
         hasPhantom = true
@@ -2062,7 +2118,8 @@ export function syncPhantomRowspans(root: HTMLElement): void {
           extra += phantomsBefore[r]
         }
         if (extra === 0) continue
-        if (resume >= 0) cutSpans.push([td, tr, real[resume]])
+        if (resume >= 0 && !table.classList.contains('doc-col-table'))
+          cutSpans.push([td, tr, real[resume]])
         if (td.getAttribute('data-base-rowspan') !== String(base))
           td.setAttribute('data-base-rowspan', String(base))
         if (td.rowSpan !== base + extra) td.rowSpan = base + extra
@@ -2270,8 +2327,9 @@ export function syncFloatShifts(
     )) {
       if (insideFloatTable(el)) continue
       const r = el.getBoundingClientRect()
-      gaps.push({ v: (r.top - origin - acc) / factor, h: r.height })
-      acc += r.height
+      const h = r.height - (parseFloat(el.dataset.leadDrop ?? '') || 0) * factor
+      gaps.push({ v: (r.top - origin - acc) / factor, h })
+      acc += h
     }
     return gaps
   }

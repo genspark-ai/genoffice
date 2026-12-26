@@ -1,0 +1,326 @@
+/* Plain rules for a dialog's markup, under dialog.css: every app imports this file before its own
+   styles.css, so a rule of the app's wins at the same weight. */
+
+:where(.modal, .modal *) {
+  box-sizing: border-box;
+}
+
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  /* Word for Mac: the page stays as it is behind a dialog, no dimming and no
+     blur; the backdrop only catches clicks, the dialog's shadow lifts it */
+  background: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 100;
+}
+
+.modal {
+  width: 440px;
+  background: var(--surface);
+  border-radius: 16px;
+  padding: 22px 24px;
+  box-shadow: var(--dlg-shadow);
+}
+
+.modal h2 {
+  margin: 0 0 16px;
+  font-size: 17px;
+}
+
+.modal label {
+  display: block;
+  font-size: 12px;
+  color: var(--text-dim);
+  margin-bottom: 12px;
+}
+
+.modal input {
+  display: block;
+  width: 100%;
+  margin-top: 4px;
+  height: 34px;
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
+  padding: 0 10px;
+  font-size: 13px;
+  outline: none;
+}
+
+.modal input:focus {
+  border-color: var(--accent);
+}
+
+.modal select {
+  display: block;
+  width: 100%;
+  margin-top: 4px;
+  height: 34px;
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
+  padding: 0 6px;
+  font-size: 13px;
+  outline: none;
+  background: var(--surface);
+}
+
+/* Genspark DS modal footer buttons: secondary = outlined, primary = black */
+.modal-actions button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 32px;
+  padding: 0 14px;
+  border: 1px solid var(--color-border-default);
+  border-radius: 12px;
+  background: var(--color-bg-page);
+  color: var(--color-text-primary);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all var(--transition-fast);
+}
+
+.modal-actions button:hover:not(:disabled) {
+  background: var(--color-bg-subtle);
+  color: var(--color-text-primary);
+}
+
+.modal-actions button:active:not(:disabled) {
+  filter: brightness(0.88);
+  transform: scale(0.98);
+}
+
+.modal-actions button:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px var(--dlg-focus-ring);
+}
+
+.modal-actions button:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.modal-actions button.primary,
+.modal-actions .btn-primary {
+  border-color: var(--color-btn-primary);
+  background: var(--color-btn-primary);
+  color: var(--color-btn-primary-text);
+}
+
+.modal-actions button.primary:hover:not(:disabled),
+.modal-actions .btn-primary:hover:not(:disabled) {
+  border-color: var(--color-btn-primary-hover);
+  background: var(--color-btn-primary-hover);
+  color: var(--color-btn-primary-text);
+}
+
+.modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 18px;
+}
+
+/* ---- Genspark DS form dialogs (password prompts + Protect Document) ---- */
+
+.modal.gs-form {
+  padding: 24px;
+  box-shadow: var(--dlg-shadow-form);
+}
+
+.modal.gs-form h2 {
+  margin: 0 0 8px;
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.gs-form .modal-desc {
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--color-text-secondary);
+  margin: 0 0 20px;
+}
+
+.gs-form label.fld {
+  display: block;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--color-text-primary);
+  margin-bottom: 16px;
+}
+
+/* the "(optional)" suffix stays lighter than the label itself */
+.gs-form .fld-opt {
+  font-weight: 400;
+  color: var(--color-text-tertiary);
+}
+
+.gs-form .fld input {
+  display: block;
+  width: 100%;
+  margin-top: 0;
+  height: 38px;
+  border: 1px solid var(--color-border-default);
+  border-radius: 12px;
+  padding: 0 12px;
+  font-size: 13px;
+  background: var(--surface);
+  color: var(--color-text-primary);
+  outline: none;
+  transition:
+    border-color var(--transition-fast),
+    box-shadow var(--transition-fast);
+}
+
+.gs-form .fld input:hover:not(:focus):not(.invalid) {
+  border-color: var(--border-strong);
+}
+
+.gs-form .fld input:focus {
+  border-color: var(--dlg-input-focus);
+  box-shadow: 0 0 0 3px var(--dlg-input-ring);
+}
+
+.gs-form .fld input.invalid {
+  border-color: var(--dlg-error);
+}
+
+.gs-form .fld input.invalid:focus {
+  box-shadow: 0 0 0 3px var(--dlg-error-ring);
+}
+
+/* side-by-side password + confirm pair */
+.gs-form .fld-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+/* wrapper positioning the shared .pwd-eye toggle (defined below) inside a
+   gs-form field */
+.pwd-wrap {
+  position: relative;
+  display: block;
+  margin-top: 6px;
+}
+
+.gs-form .pwd-wrap input {
+  padding-right: 40px;
+}
+
+.fld-error {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--dlg-error);
+  margin: 6px 0 0;
+}
+
+.fld-error svg {
+  flex-shrink: 0;
+}
+
+.gs-form .fld-hint {
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--color-text-tertiary);
+  margin: -8px 0 16px;
+}
+
+/* mockup g-actions spec: 36px buttons, 12px gap, 24px above the footer */
+.gs-form .modal-actions {
+  gap: 12px;
+  margin-top: 24px;
+}
+
+.gs-form .modal-actions button {
+  height: 36px;
+  padding: 0 18px;
+}
+
+.modal select:focus {
+  border-color: var(--accent);
+}
+
+/* the shared dropdown stands in a dialog like a select */
+.modal .gs-dd {
+  display: flex;
+  width: 100%;
+  margin-top: 4px;
+}
+
+.modal .gs-dd-btn {
+  height: 34px;
+  border-radius: 4px;
+  padding: 0 6px 0 8px;
+  font-size: 13px;
+}
+
+/* show/hide toggle inside the field */
+.pwd-eye {
+  position: absolute;
+  top: 50%;
+  right: 6px;
+  transform: translateY(-50%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: none;
+  border-radius: 8px;
+  background: none;
+  color: var(--color-text-tertiary);
+  cursor: pointer;
+  transition:
+    color var(--transition-fast),
+    background var(--transition-fast);
+}
+
+.pwd-eye:hover:not(:disabled) {
+  background: var(--color-bg-subtle);
+  color: var(--color-text-primary);
+}
+
+.pwd-eye:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px var(--dlg-focus-ring);
+}
+
+.pwd-eye:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.dlg-tabs {
+  display: flex;
+  gap: 4px;
+  margin: -6px 0 12px;
+  border-bottom: 1px solid var(--border);
+}
+
+.dlg-tabs button {
+  padding: 6px 12px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: none;
+  color: var(--text-dim);
+  font-size: 13px;
+  margin-bottom: -1px;
+  cursor: pointer;
+}
+
+.dlg-tabs button:hover {
+  color: var(--text);
+}
+
+.dlg-tabs button.active {
+  color: var(--accent);
+  border-bottom-color: var(--accent);
+}

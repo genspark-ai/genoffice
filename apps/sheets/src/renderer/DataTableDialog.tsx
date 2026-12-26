@@ -1,7 +1,9 @@
 import { useState } from 'react'
 
-import type { DataTableInput, DataTableOutcome } from './data-table'
+import type { DataTableField, DataTableInput, DataTableOutcome } from './data-table'
 import { useI18n } from './i18n/locale'
+import { fieldFailure } from './error-text'
+import { TextStack, useErrorSlot, type FieldFailure } from './error-slot'
 import { useModalDialog } from './modal-dialog'
 
 /// Excel's Data Table: the table region (corner formula + substitution value
@@ -31,7 +33,7 @@ export function DataTableDialog({
     readonly total: number
   } | null>(null)
   const [outcome, setOutcome] = useState<string | null>(null)
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useState<FieldFailure<DataTableField> | null>(null)
 
   const CELL_REF = /^[A-Za-z]{1,3}\d{1,7}$/
   const RANGE_REF = /^[A-Za-z]{1,3}\d{1,7}(:[A-Za-z]{1,3}\d{1,7})?$/
@@ -67,75 +69,96 @@ export function DataTableDialog({
       })
       setOutcome(t('dlgDataTableDone', { count: result.cells }))
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : String(failure))
+      setError(fieldFailure(failure, t('appCommandFailed')))
     } finally {
       setBusy(false)
     }
   }
 
+  const { slot, invalid } = useErrorSlot(error)
   const modal = useModalDialog(() => {
     if (!busy) onClose()
   })
   return (
-    <div className="dialog-backdrop" onClick={busy ? undefined : onClose}>
+    <div className="modal-backdrop dialog-backdrop">
       <div
-        className="format-cells-dialog"
+        className="modal dlg data-table-dlg"
         role="dialog"
         {...modal}
         aria-label={t('dlgDataTableTitle')}
-        onClick={(event) => event.stopPropagation()}
       >
-        <header>{t('dlgDataTableTitle')}</header>
-        <section className="dialog-body">
-          <div className="dialog-grid">
-            <label>
-              {t('dlgDataTableRange')}
-              <input
-                autoFocus
-                value={range}
-                placeholder="B4:D8"
-                disabled={busy}
-                onChange={(event) => setRange(event.target.value)}
-              />
-            </label>
-            <label>
-              {t('dlgDataTableRowInput')}
-              <input
-                value={rowInput}
-                placeholder="B1"
-                disabled={busy}
-                onChange={(event) => setRowInput(event.target.value)}
-              />
-            </label>
-            <label>
-              {t('dlgDataTableColumnInput')}
-              <input
-                value={columnInput}
-                placeholder="A4"
-                disabled={busy}
-                onChange={(event) => setColumnInput(event.target.value)}
-              />
-            </label>
+        <h2>{t('dlgDataTableTitle')}</h2>
+        <div className="dlg-body">
+          <div className="dlg-panel">
+            <div className="dlg-grid dlg-one">
+              <label className="dlg-field">
+                <span className="dlg-label">{t('dlgDataTableRange')}</span>
+                <input
+                  autoFocus
+                  value={range}
+                  placeholder="B4:D8"
+                  disabled={busy}
+                  {...invalid('range')}
+                  onChange={(event) => {
+                    setRange(event.target.value)
+                    setError(null)
+                  }}
+                />
+              </label>
+              {slot('range')}
+              <label className="dlg-field">
+                <span className="dlg-label">{t('dlgDataTableRowInput')}</span>
+                <input
+                  value={rowInput}
+                  placeholder="B1"
+                  disabled={busy}
+                  {...invalid('rowInput')}
+                  onChange={(event) => {
+                    setRowInput(event.target.value)
+                    setError(null)
+                  }}
+                />
+              </label>
+              {slot('rowInput')}
+              <label className="dlg-field">
+                <span className="dlg-label">{t('dlgDataTableColumnInput')}</span>
+                <input
+                  value={columnInput}
+                  placeholder="A4"
+                  disabled={busy}
+                  {...invalid('columnInput')}
+                  onChange={(event) => {
+                    setColumnInput(event.target.value)
+                    setError(null)
+                  }}
+                />
+              </label>
+              {slot('columnInput')}
+              {slot('end')}
+            </div>
+            <TextStack
+              texts={[t('dlgDataTableNote'), t('dlgDataTableNeedInput')]}
+              shown={
+                busy && progress
+                  ? t('dlgDataTableRunning', { done: progress.done, total: progress.total })
+                  : valid
+                    ? (outcome ?? t('dlgDataTableNote'))
+                    : t('dlgDataTableNeedInput')
+              }
+            />
           </div>
-          <p className="dialog-note">{t('dlgDataTableNote')}</p>
-          {valid ? null : <p className="dialog-note">{t('dlgDataTableNeedInput')}</p>}
-          {busy && progress && (
-            <p className="dialog-note">
-              {t('dlgDataTableRunning', { done: progress.done, total: progress.total })}
-            </p>
-          )}
-          {outcome && <p className="dialog-note">{outcome}</p>}
-          {error && (
-            <p className="dialog-note dialog-error" role="alert">
-              {error}
-            </p>
-          )}
-        </section>
-        <div className="dialog-actions">
-          <button className="secondary" disabled={busy} onClick={onClose}>
+        </div>
+        <div className="modal-actions">
+          <span className="dlg-actions-gap" />
+          <button type="button" disabled={busy} onClick={onClose}>
             {t('dlgClose')}
           </button>
-          <button className="primary-action" disabled={!valid || busy} onClick={() => void apply()}>
+          <button
+            type="button"
+            className="primary"
+            disabled={!valid || busy || !!error?.field}
+            onClick={() => void apply()}
+          >
             {busy ? t('dlgDataTableRunningShort') : t('dlgOk')}
           </button>
         </div>

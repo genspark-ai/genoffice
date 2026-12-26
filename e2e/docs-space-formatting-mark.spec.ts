@@ -181,12 +181,18 @@ test('every column of a multi-column page gets its dots, wherever the window is'
     const page = await waitForPageWithUrl(launched.app, '://docs/')
     const first = page.locator('.doc-page p', { hasText: 'Block 0 ' })
     await expect(first).toBeVisible({ timeout: 30_000 })
-    // the page is one multi-column box whose columns are far taller than the window
+    // the document runs over several pages of three columns, far taller than the window
     await expect
       .poll(() =>
         page.evaluate(() => {
           const pm = document.querySelector<HTMLElement>('.editor-scroll .ProseMirror.doc-page')!
-          return getComputedStyle(pm).columnCount === '3' && pm.offsetHeight > innerHeight * 3
+          const pages = pm.querySelectorAll('.page-gap:not(.page-gap-carry)').length + 1
+          const lefts = new Set(
+            Array.from(pm.querySelectorAll(':scope > p'), (p) =>
+              Math.round(p.getBoundingClientRect().left),
+            ),
+          )
+          return pages > 2 && lefts.size === 3 && pm.offsetHeight > innerHeight * 3
         }),
       )
       .toBe(true)

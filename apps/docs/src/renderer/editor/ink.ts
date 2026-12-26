@@ -1,3 +1,4 @@
+import { PENCIL_GRAIN_ALPHA, pencilGrain } from '@genoffice/ui'
 import type { InkInfo, NewInkImage } from '@genoffice/docx-engine'
 
 /**
@@ -121,22 +122,20 @@ export interface InkBounds {
   h: number
 }
 
-/** bounding box of every rendered layer including line width (+1px antialias margin) */
+/** bounding box including line width (+1px antialias margin; more for the pencil's loose specks) */
 export function strokeBounds(stroke: InkStroke): InkBounds {
   let minX = Infinity
   let minY = Infinity
   let maxX = -Infinity
   let maxY = -Infinity
-  for (const layer of strokeLayers(stroke)) {
-    const pad = layer.width / 2 + 1
-    for (const p of layer.points) {
-      if (p.x - pad < minX) minX = p.x - pad
-      if (p.y - pad < minY) minY = p.y - pad
-      if (p.x + pad > maxX) maxX = p.x + pad
-      if (p.y + pad > maxY) maxY = p.y + pad
-    }
+  for (const p of stroke.points) {
+    if (p.x < minX) minX = p.x
+    if (p.y < minY) minY = p.y
+    if (p.x > maxX) maxX = p.x
+    if (p.y > maxY) maxY = p.y
   }
-  return { x: minX, y: minY, w: maxX - minX, h: maxY - minY }
+  const pad = stroke.width / 2 + 1 + (stroke.tool === 'pencil' ? stroke.width * 0.5 : 0)
+  return { x: minX - pad, y: minY - pad, w: maxX - minX + pad * 2, h: maxY - minY + pad * 2 }
 }
 
 /** distance from a point to the segment ab */
@@ -174,58 +173,24 @@ export function strokePathD(points: InkPoint[]): string {
 
 export const HIGHLIGHTER_ALPHA = 0.45
 
-/** one polyline of a rendered stroke; pencil strokes fan out into several */
+/** how a stroke is painted: along its points, or along `d` when it has one */
 export interface InkLayer {
   points: InkPoint[]
   width: number
   alpha: number
+  /** the pencil's grain, as path data */
+  d?: string
 }
 
-/**
- * Jitter seed from the first point only: a live stroke grows by appending, so
- * the grain already drawn must not move when more points arrive.
- */
-function jitterSeed(points: InkPoint[], salt: number): number {
-  const p = points[0]
-  return (Math.round(p.x * 10) * 31 + Math.round(p.y * 10) * 7 + salt * 1013) | 0
-}
-
-function mulberry(seed: number): () => number {
-  let a = seed >>> 0
-  return () => {
-    a = (a + 0x6d2b79f5) | 0
-    let t = Math.imul(a ^ (a >>> 15), 1 | a)
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
-  }
-}
-
-/**
- * Pencil = a soft core line plus two thin grainy side lines wobbling across the
- * path; the sum reads as graphite instead of a vector pen.
- */
+/** A pencil is drawn in specks of graphite, the other pens as one line. */
 export function strokeLayers(stroke: InkStroke): InkLayer[] {
-  if (stroke.tool === 'highlighter')
-    return [{ points: stroke.points, width: stroke.width, alpha: HIGHLIGHTER_ALPHA }]
-  if (stroke.tool === 'pen') return [{ points: stroke.points, width: stroke.width, alpha: 1 }]
-  const spread = stroke.width * 0.45
-  const side = (bias: number): InkPoint[] => {
-    const rand = mulberry(jitterSeed(stroke.points, bias))
-    return stroke.points.map((p, i) => {
-      const prev = stroke.points[Math.max(0, i - 1)]
-      const next = stroke.points[Math.min(stroke.points.length - 1, i + 1)]
-      const len = Math.hypot(next.x - prev.x, next.y - prev.y) || 1
-      const nx = -(next.y - prev.y) / len
-      const ny = (next.x - prev.x) / len
-      const d = (bias + (rand() - 0.5) * 0.8) * spread
-      return { x: p.x + nx * d, y: p.y + ny * d }
-    })
-  }
-  return [
-    { points: stroke.points, width: stroke.width * 0.75, alpha: 0.7 },
-    { points: side(1), width: stroke.width * 0.3, alpha: 0.4 },
-    { points: side(-1), width: stroke.width * 0.3, alpha: 0.4 },
-  ]
+  const { tool, points, width } = stroke
+  if (tool === 'highlighter') return [{ points, width, alpha: HIGHLIGHTER_ALPHA }]
+  if (tool === 'pen') return [{ points, width, alpha: 1 }]
+  const grain = pencilGrain(points, width)
+  return grain
+    ? [{ points, width: grain.speck, alpha: PENCIL_GRAIN_ALPHA, d: grain.d }]
+    : [{ points, width, alpha: 0.6 }]
 }
 
 // ---- save-time rasterization ----
@@ -255,6 +220,10 @@ export function rasterizeStroke(stroke: InkStroke): InkRaster {
   for (const layer of strokeLayers(stroke)) {
     ctx.lineWidth = layer.width
     ctx.globalAlpha = layer.alpha
+    if (layer.d !== undefined) {
+      ctx.stroke(new Path2D(layer.d))
+      continue
+    }
     ctx.beginPath()
     const pts = layer.points
     ctx.moveTo(pts[0].x, pts[0].y)

@@ -4,6 +4,10 @@ import { mkdtemp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { launchShell, closeAndSaveVideo, waitForPageWithUrl, screenshotPath } from './helpers'
+import { pressCell } from './sheets-grid'
+
+// sheets-grid asks the grid engine where a cell is; exposed only under this env var
+process.env.GENOFFICE_DEBUG_HOOKS = '1'
 
 /**
  * genoffice#2883: in a decimal-comma region `5,47` was stored as text, so every
@@ -35,15 +39,7 @@ test.describe('sheets: region number separators', () => {
       })
       await sheets.waitForTimeout(1_500)
 
-      const grid = await sheets.evaluate(() => {
-        for (const canvas of document.querySelectorAll('canvas')) {
-          const rect = canvas.getBoundingClientRect()
-          if (rect.width > 500 && rect.height > 300) return { x: rect.x, y: rect.y }
-        }
-        return null
-      })
-      if (!grid) throw new Error('worksheet canvas not found')
-      await sheets.mouse.click(grid.x + 46 + 43, grid.y + 24 + 12)
+      await pressCell(sheets, 0, 0)
       const nameBox = sheets.locator('[data-u-comp="defined-name"] input')
       await expect(nameBox).toHaveValue('A1')
       for (const typed of ['5,47', '=A1*1,5', '=SUM(A1;A2)', '1.234,5', '=IF(A1>5,4;"a;b";0,5)']) {
@@ -54,7 +50,7 @@ test.describe('sheets: region number separators', () => {
       await sheets.screenshot({ path: screenshotPath('sheets-number-separators-typed') })
 
       // re-entering a cell opens it in the region's notation and commits it unchanged
-      await sheets.mouse.click(grid.x + 46 + 43, grid.y + 24 + 12 + 20 * 2)
+      await pressCell(sheets, 2, 0)
       await expect(nameBox).toHaveValue('A3')
       await sheets.keyboard.press('F2')
       await sheets.screenshot({ path: screenshotPath('sheets-number-separators-editing') })

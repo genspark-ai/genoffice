@@ -4,6 +4,7 @@ import type { RevisionResolution, RevisionXmlMode, TrackedChangeRecord } from '.
 import type { DocumentProperties } from './doc-properties'
 import type { EffectivePPr, EffectiveRPr } from './resolve-props'
 import type { MathPr } from './math-pr'
+import type { PictureHyperlink } from './picture-hyperlink'
 import type { DrawingRelSize } from './relative-size'
 
 /** Picture watermark found in a header part (VML picture frame behind the body). */
@@ -45,7 +46,7 @@ export interface PropChangeInfo extends RevisionInfo {
 }
 
 /** A styled text run inside a paragraph-like block. */
-/** w14:textOutline stroke: hex without '#', width in points, opacity 0..1 (w14:alpha) */
+/** w14:textOutline stroke: hex without '#', width in points, opacity 0..1 when below 1 */
 export interface TextOutline {
   color: string
   widthPt: number
@@ -72,6 +73,8 @@ export interface TextShadow {
   blurPt: number
   distPt: number
   dirDeg: number
+  /** only where the shadow is not the text's own size and upright: w14's scale (1/1000 percent), skew and anchor */
+  shape?: { sx: number; sy: number; kx: number; ky: number; algn: string }
 }
 
 /**
@@ -82,6 +85,8 @@ export interface TextShadow {
 export interface TextReflection {
   startAlpha: number
   endPos: number
+  /** its opacity where it ends, where that is not Office's usual 0.3% */
+  endAlpha?: number
   blurPt: number
   distPt: number
 }
@@ -509,6 +514,8 @@ export interface Run {
     vectorUrl?: string
     /** the outside file the picture is linked to (the target of its blip's `r:link`), as written */
     linkTarget?: string
+    /** where the picture leads when followed (the a:hlinkClick of its wp:docPr), as the file has it */
+    hyperlink?: PictureHyperlink
     widthPx?: number
     heightPx?: number
     xml: string
@@ -1180,13 +1187,31 @@ export interface HfParagraph extends ParaFormat {
   runs: Run[]
   /** the flow line of a paragraph whose only content is a protected drawing
    *  (anchored logo, textbox, picture watermark). Display-only — saving keeps
-   *  that paragraph's original bytes, so the writer must not emit it again. */
+   *  that paragraph's bytes; text typed in the line is a paragraph after it. */
   lineOnly?: boolean
+  /** saving writes the paragraph back there; one without it is new */
+  source?: HfSource
+  /** typed after the paragraph before it, not yet a paragraph of the part: it
+   *  stands in that one's place, so what follows there (a picture on a line of
+   *  its own) stays below it. HfImage.line counts places, not such paragraphs. */
+  samePlace?: true
   /** layout-table row: one entry per cell, rendered as columns. Saving keeps the
    *  part's original w:tbl bytes and only regenerates cells flagged `rewrite`. */
   cells?: HfTableCell[]
   /** geometry of the layout-table row the cells belong to */
   row?: HfTableRow
+}
+
+export interface HfSource {
+  /** steps from the part's root to the w:p, joined by '/': the index among the
+   *  w:p / w:tbl / w:sdt / w:customXml there; a w:sdt steps into its content */
+  at: string
+  /** text of a text box in that paragraph: shown, never written */
+  box?: true
+  /** inside a control bound to a data store, which Word fills: shown, never written */
+  bound?: true
+  /** split off the paragraph at `at`: saved right before / after it, in its control */
+  half?: 'before' | 'after'
 }
 
 /** display geometry of a header/footer layout-table row */
@@ -1407,6 +1432,8 @@ export interface HeaderFooter {
    * set). Absent = legacy single centered line.
    */
   paras?: HfParagraph[]
+  /** set by an edit: `paras` save by source even when none kept one */
+  sourcePlaces?: true
   /** editor-side: bytes of pictures inserted into the part, keyed by the
    *  placeholder token their drawing XML carries (see SaveOptions.newPictures) */
   newPictures?: Record<string, { base64: string; mime: NewImage['mime']; svgBase64?: string }>
@@ -1416,7 +1443,10 @@ export interface HeaderFooter {
   pictureLinks?: Record<number, HfPictureLink>
   /** what Edit > Links did to the link fields of the part (HfPartInfo.linkFields) */
   linkFieldEdits?: LinkFieldEdits
-  /** only pictureEdits / pictureLinks / linkFieldEdits changed: the part's text paragraphs keep their bytes */
+  /** where pictures of the part's own list lead from now on, keyed by
+   *  HfImage.hlinkDrawing; null takes the link off */
+  pictureHyperlinks?: Record<number, PictureHyperlink | null>
+  /** only pictureEdits / pictureLinks / pictureHyperlinks / linkFieldEdits changed: the part's text paragraphs keep their bytes */
   pictureOnly?: boolean
   /** tracked changes the editor accepted / rejected in the part: replayed on the
    *  original bytes before the paragraphs regenerate */
@@ -1492,7 +1522,7 @@ export interface HfImage {
   wrap?: 'none' | 'square' | 'tight' | 'through' | 'topBottom'
   /** v:imagedata gain / blacklevel as fractions (Word's washout preset: 0.3 / 0.35) */
   washout?: { gain: number; blackLevel: number }
-  /** VML style rotation, degrees clockwise about the box center */
+  /** the turn (pic a:xfrm rot, VML style rotation), degrees clockwise about the box center */
   rotationDeg?: number
   /**
    * v:textpath WordArt (text watermark): the renderer stretches the string's
@@ -1520,6 +1550,26 @@ export interface HfImage {
   wrapDistPx?: { l: number; r: number; t: number; b: number }
   /** HfLinkedPicture.drawing of the picture, when it is linked to a file */
   linkDrawing?: number
+  /** the line a picture on a line of its own stands on. `n` counts such lines of
+   *  the part (the pictures of one paragraph share theirs); `before` is how many
+   *  of the part's paragraphs come before the line, so it is drawn before the
+   *  paragraph of that index; the spacing is its paragraph's own (twips). */
+  line?: {
+    n: number
+    before: number
+    spaceBefore?: number
+    spaceAfter?: number
+    /** its paragraph's HfSource.at */
+    at?: string
+    /** no text paragraph of the part comes before it */
+    lead?: true
+  }
+  /** ordinal of its <w:drawing> in the part XML, on a picture that can lead
+   *  somewhere when followed: one picture with a wp:docPr, on a line of its own
+   *  or floating (HeaderFooter.pictureHyperlinks keys) */
+  hlinkDrawing?: number
+  /** where the picture leads now */
+  hlink?: PictureHyperlink
 }
 
 /** Parsed content of one header/footer part (any w:type variant). */
@@ -1797,6 +1847,9 @@ export type ChartexLayout =
 export interface ChartDisplay {
   /** zip path of the chart part this model was read from */
   partPath: string
+  /** the part is one of ours and nobody has changed it since: it can be written anew from
+   *  this model, whatever the number of categories and series (see chart-rebuild.ts) */
+  rebuildable?: boolean
   /** stock: the series are read per category as high / low / close (four: open first);
    *  surface: the series are the rows of a grid over the categories, drawn from above */
   kind:
@@ -2067,6 +2120,10 @@ export interface TableCell {
 
 export type TableAutoFitMode = 'contents' | 'window' | 'fixed'
 
+/** A table's preferred width (w:tblW): none, a length, or a share of the text column in percent. */
+export type TablePreferredWidth =
+  { type: 'auto' } | { type: 'dxa'; twips: number } | { type: 'pct'; pct: number }
+
 /** Word's Table Style Options (w:tblLook). */
 export interface TableLook {
   firstRow: boolean
@@ -2096,6 +2153,8 @@ export interface TableModel {
   contentAutofit?: boolean
   /** editable Word AutoFit mode (w:tblLayout + w:tblW) */
   autoFit?: TableAutoFitMode
+  /** w:tblW as declared; undefined = the width `autoFit` implies. Written as is */
+  preferredWidth?: TablePreferredWidth
   /** explicit positive w:tblW type="dxa" without a fixed layout: Word draws a left-aligned
    * table at its declared grid even past the paper edge */
   dxaWidth?: boolean
@@ -2256,6 +2315,8 @@ export interface NewImage {
   sourcePart?: string
   /** Word's Link to File: the outside file the picture also names (`r:link`, an external relationship) */
   linkTarget?: string
+  /** where the picture leads when followed (an a:hlinkClick on its wp:docPr) */
+  hyperlink?: PictureHyperlink
   widthPx: number
   heightPx: number
   /** paragraph alignment for the image (w:jc) */
@@ -2484,6 +2545,10 @@ export interface Block {
   imageAlt?: string
   /** the outside file the picture is linked to (the target of its blip's `r:link`), as written */
   imageLink?: string
+  /** where the picture leads when followed: its own a:hlinkClick, else the w:hyperlink it stands in */
+  imageHlink?: PictureHyperlink
+  /** the picture is no DrawingML drawing (a VML one): it has no wp:docPr to keep a hyperlink on */
+  imageNoHlink?: boolean
   /** picture outline (pic:spPr a:ln solid fill; display-only, like crop) */
   imageBorder?: { color: string; widthPt: number }
   /** editable structure (type === 'table'); untouched original XML still saves byte-identically */

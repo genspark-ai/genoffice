@@ -10,6 +10,7 @@ import { useModalDialog } from './modal-dialog'
 import { useI18n } from '../i18n/locale'
 import { isToggleModifier } from '../platform-modifiers'
 import { groupSections } from '../section-groups'
+import { deckSlideLabel } from '../slide-label'
 import { SlideThumb } from '../SlideThumb'
 import type { ZoomMode } from '../zoom-actions'
 
@@ -19,6 +20,12 @@ const TITLE_KEY = {
   summary: 'ribbonZoomSummary',
   section: 'ribbonZoomSection',
   slide: 'ribbonZoomSlide',
+} as const
+
+const HINT_KEY = {
+  summary: 'ribbonZoomSummaryHint',
+  section: 'ribbonZoomSectionHint',
+  slide: 'ribbonZoomSlideHint',
 } as const
 
 interface ZoomItem {
@@ -64,7 +71,7 @@ export function ZoomDialog({
           key: i,
           slide,
           caption:
-            t('ribbonSlideN', { n: i + 1 }) +
+            deckSlideLabel(t, slides, i) +
             (mode === 'slide' && i === currentSlide ? t('ribbonCurrentSlideSuffix') : ''),
           disabled: mode === 'slide' && i === currentSlide,
         }))
@@ -80,38 +87,46 @@ export function ZoomDialog({
 
   return (
     <div className="modal-backdrop">
-      <div className="modal zoom-dlg" {...dialogProps} onClick={(e) => e.stopPropagation()}>
+      <div className="modal dlg ins zoom-dlg" {...dialogProps}>
         <h2 id={titleId}>{t(TITLE_KEY[mode])}</h2>
-        <div className="zoom-dlg-grid">
-          {items.map((item) => (
-            <button
-              key={item.key}
-              className={`zoom-dlg-item${selected.includes(item.key) ? ' selected' : ''}`}
-              disabled={item.disabled}
-              aria-pressed={selected.includes(item.key)}
-              onClick={(e) => pick(item.key, e)}
-            >
-              <SlideThumb slide={item.slide} images={images} width={THUMB_W} />
-              <span className="zoom-dlg-caption">{item.caption}</span>
-            </button>
-          ))}
+        <p className="modal-note">{t(HINT_KEY[mode])}</p>
+        <div className="dlg-body">
+          <div className="zoom-dlg-grid">
+            {items.length === 0 && <p className="zoom-dlg-empty">{t('ribbonZoomNoSections')}</p>}
+            {items.map((item) => (
+              <button
+                key={item.key}
+                type="button"
+                className={`zoom-dlg-item${selected.includes(item.key) ? ' selected' : ''}`}
+                disabled={item.disabled}
+                aria-pressed={selected.includes(item.key)}
+                onClick={(e) => pick(item.key, e)}
+              >
+                <span className="zoom-dlg-thumb">
+                  <SlideThumb slide={item.slide} images={images} width={THUMB_W} />
+                </span>
+                <span className="zoom-dlg-caption" title={item.caption}>
+                  {item.caption}
+                </span>
+              </button>
+            ))}
+          </div>
         </div>
-        <div className="zoom-dlg-footer">
+        <div className="modal-actions">
+          <span className="dlg-actions-gap" />
           <span className="zoom-dlg-count">
             {t(mode === 'section' ? 'ribbonZoomSelectedSections' : 'ribbonZoomSelectedSlides', {
               n: selected.length,
             })}
           </span>
-          <div className="modal-actions">
-            <button onClick={onClose}>{t('ribbonCancel')}</button>
-            <button
-              className="primary"
-              disabled={!selected.length}
-              onClick={() => onInsert([...selected].sort((a, b) => a - b))}
-            >
-              {t('ribbonInsert')}
-            </button>
-          </div>
+          <button onClick={onClose}>{t('ribbonCancel')}</button>
+          <button
+            className="primary"
+            disabled={!selected.length}
+            onClick={() => onInsert([...selected].sort((a, b) => a - b))}
+          >
+            {t('ribbonInsert')}
+          </button>
         </div>
       </div>
     </div>

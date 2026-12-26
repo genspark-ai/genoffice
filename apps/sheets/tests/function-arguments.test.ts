@@ -6,6 +6,7 @@ import {
   finishedFormula,
   formatPreviewValue,
   parameterRows,
+  requiredFilled,
   parseSyntaxParams,
   pickedRangeRef,
   quoteSheetName,
@@ -217,5 +218,25 @@ describe('pickedRangeRef', () => {
     expect(quoteSheetName("Bob's")).toBe("'Bob''s'")
     expect(quoteSheetName('2024')).toBe("'2024'")
     expect(quoteSheetName('AB12')).toBe("'AB12'")
+  })
+})
+
+describe('requiredFilled', () => {
+  const rows = parameterRows(
+    [true, true, false].map((require, index) => ({
+      name: `p${index}`,
+      detail: '',
+      require,
+      repeat: false,
+    })),
+    3,
+  )
+
+  it('lets a required argument be empty between two commas only', () => {
+    expect(requiredFilled(rows, ['A1>0', '', '1'])).toBe(true)
+    expect(requiredFilled(rows, ['A1>0', '2'])).toBe(true)
+    expect(requiredFilled(rows, ['A1>0', '', ''])).toBe(false)
+    expect(requiredFilled(rows, ['A1>0'])).toBe(false)
+    expect(requiredFilled(rows, ['', '2', '1'])).toBe(false)
   })
 })

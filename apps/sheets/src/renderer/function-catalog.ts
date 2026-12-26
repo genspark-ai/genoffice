@@ -109,3 +109,22 @@ export function buildFunctionCatalog(
   }
   return [...byName.values()].sort((a, b) => a.name.localeCompare(b.name))
 }
+
+/// Insert Function search: the exact name first, then names that start with
+/// the query, names that contain it, and matches in the description only.
+export function searchFunctions(catalog: readonly FunctionSpec[], query: string): FunctionSpec[] {
+  const needle = query.trim().toUpperCase()
+  if (needle === '') return [...catalog]
+  const rank = (spec: FunctionSpec): number => {
+    const name = spec.name.toUpperCase()
+    if (name === needle) return 0
+    if (name.startsWith(needle)) return 1
+    if (name.includes(needle)) return 2
+    return spec.abstract.toUpperCase().includes(needle) ? 3 : 4
+  }
+  return catalog
+    .map((spec) => ({ spec, rank: rank(spec) }))
+    .filter((entry) => entry.rank < 4)
+    .sort((a, b) => a.rank - b.rank || a.spec.name.localeCompare(b.spec.name))
+    .map((entry) => entry.spec)
+}

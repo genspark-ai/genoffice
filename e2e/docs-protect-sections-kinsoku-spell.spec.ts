@@ -314,8 +314,8 @@ test('Typography > Kinsoku > Custom replaces the line-start and line-end lists f
     await typography.getByLabel('Custom').check()
     // Custom starts from the standard lists of the language shown
     const [noStart, noEnd] = [
-      typography.getByLabel('Cannot start line:'),
-      typography.getByLabel('Cannot end line:'),
+      typography.getByLabel('Cannot start line'),
+      typography.getByLabel('Cannot end line'),
     ]
     await expect(noStart).toHaveValue(/\u3005/)
     await expect(noEnd).toHaveValue(/\uff08/)
@@ -352,8 +352,8 @@ test('Typography > Kinsoku > Custom replaces the line-start and line-end lists f
     expect((await lineStarts(page)).mark).toBeGreaterThan(0)
     const { dialog, typography } = await openTypography(app, page)
     await expect(typography.getByLabel('Custom')).toBeChecked()
-    await expect(typography.getByLabel('Cannot start line:')).toHaveValue(KANA)
-    await expect(typography.getByLabel('Cannot end line:')).toHaveValue('\uff08')
+    await expect(typography.getByLabel('Cannot start line')).toHaveValue(KANA)
+    await expect(typography.getByLabel('Cannot end line')).toHaveValue('\uff08')
     await typography.getByLabel('Standard').check()
     await confirm(dialog, typography)
     await expect.poll(async () => (await lineStarts(page)).mark).toBe(0)

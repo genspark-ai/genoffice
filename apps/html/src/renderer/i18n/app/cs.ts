@@ -152,7 +152,9 @@ export const cs = {
   imageResetSize: 'Obnovit velikost',
   imageCutoutTolerance: 'Tolerance',
   imageCutoutHint:
-    'Barvy pozadí se odebírají z okrajů obrázku; vyšší tolerance odstraní více podobných barev. V tomto náhledu je odstraněno přibližně {pct} % pixelů.',
+    'Barvy pozadí se odebírají z okrajů obrázku; vyšší tolerance odstraní více podobných barev.',
+  imageCutoutRemoved: ' V tomto náhledu je odstraněno přibližně {pct} % pixelů.',
+  imageCutoutAlmostAll: 'Odstranil by se téměř celý obrázek; snižte toleranci.',
   imageCropHint:
     'Tažením úchytů nebo posunutím rámečku zvolte oblast, která zůstane; Enter použije, Esc zruší',
   imageApply: 'Použít',

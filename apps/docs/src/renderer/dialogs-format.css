@@ -1,0 +1,1352 @@
+/* Docs dialogs, layout of their own: format. The shared look is in dialogs.css. */
+
+.fmt-dlg {
+  /* document samples are drawn on paper in both themes */
+  --fmt-paper: #ffffff;
+  --fmt-ink: #000000;
+  --fmt-paper-line: #c8c8c8;
+}
+
+.modal.fmt-dlg {
+  overflow: visible;
+}
+
+.fmt-dlg > h2 + .dlg-body {
+  margin-top: 12px;
+}
+
+.fmt-dlg .dlg-grid + .dlg-grid {
+  margin-top: 8px;
+}
+
+.fmt-dlg > .modal-actions .primary {
+  min-width: 68px;
+}
+
+.fmt-dlg .dlg-panel > * {
+  grid-column: 1 / -1;
+}
+
+/* one label and field per row */
+.fmt-dlg .fmt-one {
+  grid-template-columns: max-content minmax(220px, 1fr);
+}
+
+.modal.fmt-dlg .fmt-one .dlg-beside {
+  grid-column: 2 / -1;
+  padding-inline-start: 0;
+}
+
+/* a field as wide as the dialog among pairs */
+.fmt-dlg .fmt-wide > .dlg-label {
+  grid-column: 1;
+  padding-inline-start: 0;
+}
+
+.fmt-dlg .fmt-wide > :not(.dlg-label) {
+  grid-column: 2 / -1;
+}
+
+.fmt-dlg .fmt-checks {
+  display: grid;
+  gap: 8px;
+}
+
+.fmt-dlg .fmt-inline {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+}
+
+.fmt-dlg .dlg-grid + .fmt-inline {
+  margin-top: 14px;
+}
+
+.fmt-dlg .fmt-cell {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.fmt-dlg .fmt-btn {
+  height: 28px;
+  padding: 0 12px;
+  border: 1px solid var(--color-border-default);
+  border-radius: 7px;
+  background: var(--color-bg-page);
+  color: var(--color-text-primary);
+  font-size: 13px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.fmt-dlg .fmt-btn:hover:not(:disabled) {
+  background: var(--color-bg-subtle);
+}
+
+.fmt-dlg .fmt-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.fmt-dlg .fmt-btn:focus-visible {
+  outline: 2px solid var(--docs-focus-ring);
+}
+
+/* the shared dropdown's chevron, drawn from two strokes so it follows the theme */
+.modal.modal.modal.modal.fmt-dlg select:not([multiple]) {
+  padding-inline-end: 26px;
+  background-image:
+    linear-gradient(
+      45deg,
+      transparent calc(50% - 0.6px),
+      var(--text-dim) calc(50% - 0.6px) calc(50% + 0.6px),
+      transparent calc(50% + 0.6px)
+    ),
+    linear-gradient(
+      -45deg,
+      transparent calc(50% - 0.6px),
+      var(--text-dim) calc(50% - 0.6px) calc(50% + 0.6px),
+      transparent calc(50% + 0.6px)
+    );
+  background-position:
+    right 11.5px center,
+    right 8px center;
+  background-size: 3.5px 3.5px;
+  background-repeat: no-repeat;
+  text-overflow: ellipsis;
+  appearance: none;
+}
+
+[dir='rtl'] .modal.modal.modal.modal.fmt-dlg select:not([multiple]) {
+  background-position:
+    left 8px center,
+    left 11.5px center;
+}
+
+.fmt-dlg > .modal-actions .tco-actions-right:only-child {
+  margin-inline-start: auto;
+}
+
+.fmt-dlg .fmt-one .dlg-field > .dlg-label {
+  padding-inline-start: 0;
+}
+
+.modal.fmt-dlg label.dlg-label {
+  margin: 0;
+  font-weight: 400;
+  color: var(--text);
+}
+
+.modal.fmt-dlg .dlg-preview {
+  background: var(--fmt-paper);
+  color: var(--fmt-ink);
+}
+
+/* a label over its field, where Word has it there */
+.modal.fmt-dlg .fmt-above {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  min-width: 0;
+  margin: 0;
+}
+
+.modal.fmt-dlg .fmt-above > .dlg-label {
+  flex: none;
+  padding: 0;
+  text-align: start;
+}
+
+.modal.fmt-dlg .fmt-above > :not(.dlg-label) {
+  flex: none;
+  width: 100%;
+}
+
+/* fields on the left, the preview on the right */
+.fmt-dlg .fmt-side,
+.fmt-dlg .list-def-cols {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: minmax(0, 1fr) 190px;
+  gap: 24px;
+}
+
+/* ---- Paragraph ---- */
+
+/* Word's Indentation and Spacing: two fields over each other, then two in one row between them */
+.para-dialog .para-panel {
+  min-width: 720px;
+  grid-template-columns:
+    max-content minmax(112px, 1fr) max-content minmax(112px, 1fr)
+    max-content minmax(112px, 1fr);
+}
+
+.modal.para-dialog .para-pairs > .dlg-field > * {
+  grid-row: 1 / 3;
+}
+
+.modal.para-dialog .para-pairs > .dlg-field:nth-child(1) > * {
+  grid-row: 1;
+}
+
+.modal.para-dialog .para-pairs > .dlg-field:nth-child(2) > * {
+  grid-row: 2;
+}
+
+.modal.para-dialog .para-pairs > .dlg-field:nth-child(-n + 2) > .dlg-label {
+  grid-column: 1;
+  padding-inline-start: 0;
+}
+
+.modal.para-dialog .para-pairs > .dlg-field:nth-child(-n + 2) > :not(.dlg-label) {
+  grid-column: 2;
+}
+
+.modal.para-dialog .para-pairs > .dlg-field:nth-child(n + 3) > .dlg-label {
+  padding-inline-start: 16px;
+}
+
+.modal.para-dialog .dlg-beside ~ .dlg-field > .dlg-label {
+  grid-column: 1;
+  padding-inline-start: 0;
+}
+
+/* Word's sample under the fields, on every tab */
+.para-dialog .para-preview {
+  /* its long lines wrap at the fields' width instead of widening the dialog */
+  contain: inline-size;
+  height: 100px;
+  margin-top: 16px;
+}
+
+/* one line of it, so that the paragraph after the sample has room too */
+.para-dialog .para-preview-above {
+  max-height: 14px;
+}
+
+/* a low window: the sample and the gaps give way before anything has to scroll */
+@media (max-height: 860px) {
+  .para-dialog .para-preview {
+    height: 56px;
+    margin-top: 10px;
+    padding-block: 4px;
+  }
+
+  .para-dialog .dlg-group + .dlg-group {
+    margin-top: 11px;
+    padding-top: 11px;
+  }
+}
+
+/* ---- Font ---- */
+
+.fmt-dlg .font-dialog-row {
+  gap: 8px;
+  align-items: center;
+}
+
+.fmt-dlg .font-check {
+  flex: 0 1 auto !important;
+  padding-bottom: 0;
+  white-space: normal;
+}
+
+/* Word's rows: the faces with style and size beside the first, then four colour fields across */
+.modal.font-dialog.fmt-dlg {
+  width: max-content;
+}
+
+.fmt-dlg.font-dialog .dlg-panel {
+  min-width: 540px;
+}
+
+.fmt-dlg .font-faces {
+  display: grid;
+  grid-template-columns: minmax(200px, 1.7fr) minmax(120px, 1fr) minmax(90px, 0.7fr);
+  gap: 10px 14px;
+}
+
+.fmt-dlg .font-faces > :last-child {
+  grid-column: 1;
+}
+
+.fmt-dlg .font-colors {
+  margin-top: 18px;
+}
+
+.fmt-dlg :is(.font-colors, .font-preview-group) > h3 {
+  margin: 0 0 10px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.fmt-dlg .font-colors-row {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(112px, 1fr));
+  gap: 14px;
+}
+
+.fmt-dlg .font-preview-group {
+  margin-top: 18px;
+  padding-top: 18px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.modal.fmt-dlg .font-typography > .dlg-field > .dlg-label {
+  grid-column: 1;
+  padding-inline-start: 0;
+}
+
+.fmt-dlg .font-colors + .dlg-group {
+  margin-top: 18px;
+  padding-top: 18px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.fmt-dlg .font-typography > .dlg-field > :not(.dlg-label) {
+  grid-column: 2;
+}
+
+/* Word's columns: line and position effects first, capitals and hidden second */
+.fmt-dlg .font-effects {
+  grid-template-rows: repeat(4, auto);
+  grid-template-columns: 1fr 1fr;
+  grid-auto-flow: column;
+  column-gap: 24px;
+}
+
+.fmt-dlg .font-kern {
+  flex-wrap: wrap;
+  margin: 14px 0 0;
+  font-size: 13px;
+  color: var(--text);
+}
+
+.fmt-dlg .font-kern .spin-field {
+  flex: 0 0 84px;
+}
+
+.fmt-dlg .font-kern + .dlg-check-list {
+  margin-top: 8px;
+}
+
+.fmt-dlg .font-preview {
+  flex: none;
+  box-sizing: border-box;
+  height: 68px;
+  margin: 0;
+  padding: 0 12px;
+  overflow: hidden;
+  line-height: 66px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.fmt-dlg .modal-actions .font-default-btn {
+  margin-inline: 0;
+}
+
+.fmt-dlg .modal-actions .font-effects-btn {
+  margin-inline: 0 auto;
+}
+
+/* ---- Tabs ---- */
+
+.tco-dialog.hlc-dialog.tabs-dialog.dlg {
+  width: max-content;
+}
+
+.fmt-dlg .tabs-dialog-main {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: 170px auto;
+  column-gap: 28px;
+}
+
+.fmt-dlg .tabs-dialog-main > * {
+  grid-column: auto;
+}
+
+.fmt-dlg .tabs-dialog-side {
+  display: grid;
+  gap: 18px;
+}
+
+.fmt-dlg .tabs-dialog-aligns,
+.fmt-dlg .tabs-dialog-leaders {
+  grid-auto-flow: column;
+  grid-template-rows: repeat(3, auto);
+  gap: 8px 24px;
+  justify-content: start;
+}
+
+.fmt-dlg .tabs-dialog-leaders {
+  grid-template-rows: repeat(2, auto);
+}
+
+.modal.fmt-dlg .tabs-dialog-default {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-weight: 400;
+}
+
+.fmt-dlg .tabs-dialog-default .spin-field {
+  flex: 0 0 110px;
+}
+
+.fmt-dlg .tabs-dialog-edit {
+  margin-top: 8px;
+}
+
+.fmt-dlg .tabs-dialog-main h3 {
+  margin: 0 0 10px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.fmt-dlg .tabs-dialog-stops {
+  display: flex;
+  flex-direction: column;
+}
+
+.modal.fmt-dlg .tabs-dialog-stops label {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.modal.fmt-dlg .tabs-dialog-stops .dlg-input {
+  margin-top: 8px;
+  font-weight: 400;
+}
+
+.fmt-dlg .tabs-dialog-stops .tabs-dialog-list {
+  flex: 1 0 96px;
+  height: 0;
+  margin: 8px 0 0;
+}
+
+.modal.fmt-dlg .tabs-dialog-list button {
+  padding: 0 8px;
+  border-radius: 6px;
+}
+
+.fmt-dlg .tabs-dialog-list button:focus-visible {
+  outline: 2px solid var(--docs-focus-ring);
+}
+
+.fmt-dlg .tabs-dialog-options {
+  display: grid;
+  width: auto;
+  min-width: 0;
+  margin: 0;
+}
+
+.modal.fmt-dlg .tabs-dialog-options .tco-check {
+  white-space: nowrap;
+}
+
+/* ---- Bullets and Numbering ---- */
+
+/* one size for every tab, so the dialog does not jump */
+.fmt-dlg .bn-panel {
+  width: 520px;
+  display: flex;
+  flex-direction: column;
+  max-width: 100%;
+  min-height: 352px;
+}
+
+.bn-dialog.fmt-dlg .bn-grid {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin: 0;
+}
+
+.bn-dialog.fmt-dlg .bn-grid .list-gallery-card {
+  overflow: hidden;
+  border-color: var(--border-subtle);
+  border-radius: 8px;
+}
+
+.bn-dialog.fmt-dlg .bn-grid .list-gallery-card:hover {
+  background: var(--color-bg-subtle);
+}
+
+.bn-dialog.fmt-dlg .bn-grid .list-gallery-card.selected {
+  border-color: var(--color-border-strong);
+  background: var(--active-bg);
+  box-shadow: none;
+}
+
+.bn-dialog.fmt-dlg .bn-grid .list-gallery-card:focus-visible {
+  outline: 2px solid var(--docs-focus-ring);
+}
+
+.bn-dialog.fmt-dlg .bn-grid .list-gallery-card-multi {
+  align-items: flex-start;
+  font-size: 11px;
+  /* list markers read from the left in every language of the interface */
+  direction: ltr;
+}
+
+.fmt-dlg .list-gallery-preview-line {
+  background: var(--border-strong);
+}
+
+.bn-dialog.fmt-dlg .bn-foot {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+  margin-top: auto;
+  padding-top: 18px;
+}
+
+.fmt-dlg .bn-grid [data-marker]::before {
+  content: attr(data-marker);
+}
+
+.fmt-dlg .bn-customize {
+  margin-inline-start: auto;
+}
+
+.bn-dialog.fmt-dlg .bn-numbering {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.bn-dialog.fmt-dlg .bn-numbering .tco-check {
+  margin: 0;
+}
+
+.fmt-dlg .bn-numbering legend {
+  margin-bottom: 10px;
+  padding: 0;
+  font-size: 13px;
+  color: var(--text);
+}
+
+.bn-dialog.fmt-dlg .bn-styles {
+  gap: 16px;
+  margin: 0;
+}
+
+.bn-dialog.fmt-dlg .bn-styles-col .doc-dialog-caption {
+  margin: 0 0 8px;
+  font-weight: 600;
+}
+
+.bn-dialog.fmt-dlg .bn-styles-list button {
+  padding: 0 8px;
+  border-radius: 6px;
+}
+
+.bn-dialog.fmt-dlg .bn-styles-list button.active {
+  background: var(--active-bg);
+}
+
+.modal.bn-dialog.fmt-dlg .bn-styles-preview {
+  color: var(--fmt-ink);
+}
+
+.bn-dialog.fmt-dlg .bn-styles-preview-line {
+  border-color: var(--fmt-paper-line);
+}
+
+.modal.fmt-dlg .bn-styles-show {
+  gap: 8px;
+  margin-bottom: 0;
+  color: var(--text);
+  white-space: nowrap;
+}
+
+/* ---- Lists: value, indents, new bullet, new number format, multilevel ---- */
+
+.modal.fmt-dlg.list-dialog .fld > span:first-child {
+  color: var(--text);
+}
+
+.modal.fmt-dlg.list-dialog
+  .fld.dlg-field
+  > input:not([type='checkbox']):not([type='radio']):not([type='color']) {
+  padding: 0 10px;
+  border: 0;
+  border-radius: 7px;
+  background: var(--dlg-field);
+}
+
+.modal.fmt-dlg.list-dialog
+  .fld.dlg-field
+  .spin-field
+  input:not([type='checkbox']):not([type='radio']):not([type='color']) {
+  padding: 0;
+  padding-inline-start: 10px;
+  border: 0;
+  background: none;
+}
+
+.fmt-dlg .list-dialog-indent {
+  padding-inline: 24px 0;
+}
+
+.fmt-dlg .list-dialog-preview-line {
+  margin: 14px 0 0;
+}
+
+.fmt-dlg .list-dialog-preview {
+  box-sizing: border-box;
+  justify-content: center;
+  gap: 18px;
+  margin: 0;
+}
+
+.fmt-dlg .list-dialog-preview .list-gallery-preview-line {
+  background: var(--fmt-paper-line);
+}
+
+.fmt-dlg .list-dialog-symbols {
+  grid-template-columns: repeat(12, 30px);
+  justify-content: space-between;
+  gap: 4px;
+  max-height: 166px;
+  margin-bottom: 0;
+  padding: 2px;
+}
+
+.fmt-dlg .list-dialog-symbols button {
+  height: 30px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+}
+
+.fmt-dlg .list-dialog-symbols button:hover {
+  background: var(--color-bg-subtle);
+}
+
+.fmt-dlg .list-dialog-symbols button.selected {
+  background: var(--active-bg);
+}
+
+.fmt-dlg .list-dialog-symbols button:focus-visible {
+  outline: 2px solid var(--docs-focus-ring);
+}
+
+.fmt-dlg .list-dialog-symbols.list-dialog-tiles {
+  grid-template-columns: repeat(auto-fill, 52px);
+  justify-content: start;
+  gap: 8px;
+  max-height: none;
+  padding: 0;
+  overflow: visible;
+}
+
+.fmt-dlg .list-dialog-tiles button {
+  height: 52px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  font-size: 20px;
+}
+
+.fmt-dlg .list-dialog-tiles button.selected {
+  border-color: var(--color-border-strong);
+}
+
+.fmt-dlg.list-bullet-dialog .dlg-panel {
+  min-width: 412px;
+}
+
+.fmt-dlg.list-number-dialog .dlg-panel {
+  min-width: 360px;
+}
+
+.fmt-dlg .list-def-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.fmt-dlg .list-def-buttons .list-dialog-hint {
+  font-size: 13px;
+}
+
+.modal.fmt-dlg .list-def-file {
+  display: none;
+}
+
+.fmt-dlg .list-def-char {
+  margin-top: 14px;
+}
+
+.fmt-dlg:is(.list-bullet-dialog, .list-number-dialog) .dlg-grid .gs-dd {
+  max-width: 180px;
+}
+
+.fmt-dlg .list-def-format {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+}
+
+.fmt-dlg .list-def-style {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 96px;
+  gap: 14px;
+  margin-top: 12px;
+}
+
+.fmt-dlg .list-marker-font {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) 76px minmax(0, 1fr);
+  gap: 10px 14px;
+  margin-top: 12px;
+}
+
+.fmt-dlg .list-marker-font .fmt-inline {
+  grid-column: 1 / -1;
+}
+
+.fmt-dlg .list-define-name {
+  margin-bottom: 14px;
+}
+
+.fmt-dlg .list-define-layout {
+  grid-template-columns: max-content minmax(0, 1fr) 220px;
+  gap: 20px;
+}
+
+.fmt-dlg .list-define-levels-col {
+  display: flex;
+  flex-direction: column;
+}
+
+.fmt-dlg .list-define-levels-col h3 {
+  margin: 0 0 10px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.fmt-dlg .list-define-preview {
+  gap: 14px;
+  color: var(--fmt-ink);
+  font-size: 12px;
+  /* list markers read from the left in every language of the interface */
+  direction: ltr;
+}
+
+.fmt-dlg .list-define-preview > span {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  opacity: 0.45;
+}
+
+.fmt-dlg .list-define-preview > .active {
+  opacity: 1;
+}
+
+.fmt-dlg .list-define-preview .list-define-level-text {
+  flex: none;
+  max-width: 75%;
+}
+
+.fmt-dlg .list-def-legal {
+  margin-top: 14px;
+}
+
+.fmt-dlg .list-define-preview {
+  grid-row: 1 / 3;
+  grid-column: 3;
+}
+
+.fmt-dlg .list-define-positions {
+  grid-column: 1 / 3;
+  grid-template-columns: max-content minmax(110px, 1fr) max-content minmax(110px, 1fr);
+  padding-top: 18px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+/* Word's two positions share one group */
+.fmt-dlg .list-def-text {
+  margin-top: 14px;
+  padding-top: 0;
+  border-top: 0;
+}
+
+.fmt-dlg .list-define-more {
+  margin-top: 18px;
+  padding-top: 18px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.modal.fmt-dlg > .modal-actions .list-def-more {
+  margin-inline-end: auto;
+  padding: 0 10px;
+}
+
+/* list markers read from the left here too */
+.fmt-dlg .list-define-level-text {
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+
+.bn-dialog.fmt-dlg .bn-styles-preview {
+  direction: ltr;
+}
+
+.fmt-dlg .list-define-levels {
+  gap: 0;
+}
+
+.modal.fmt-dlg .list-define-levels button {
+  justify-content: center;
+  min-width: 40px;
+  min-height: 21px;
+  padding-block: 0;
+}
+
+.modal.fmt-dlg .list-define-levels button.selected {
+  background: var(--active-bg);
+}
+
+.fmt-dlg .list-define-fields.dlg-panel {
+  grid-template-columns: max-content minmax(110px, 1fr) max-content minmax(110px, 1fr);
+}
+
+/* ---- Style, Organizer ---- */
+
+/* one width, whatever the paragraph at the caret says */
+.modal.fmt-dlg.style-dialog {
+  width: min(560px, calc(100vw - 48px));
+}
+
+.fmt-dlg .style-format-font,
+.fmt-dlg .style-format-para {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 84px auto 130px;
+  gap: 10px 14px;
+  align-items: end;
+}
+
+.fmt-dlg .style-format-font > :last-child {
+  grid-column: 1;
+}
+
+.fmt-dlg .style-format-para {
+  grid-template-columns: auto repeat(3, minmax(0, 1fr));
+  margin-top: 14px;
+}
+
+.fmt-dlg .style-toggles {
+  display: flex;
+  gap: 2px;
+}
+
+.fmt-dlg .style-toggle {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 28px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  background: none;
+  color: var(--text);
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.fmt-dlg .style-toggle:hover {
+  background: var(--dlg-hover);
+}
+
+.fmt-dlg .style-toggle:is([aria-pressed='true'], :has(:checked)) {
+  background: var(--active-bg);
+}
+
+.fmt-dlg .style-toggle:is(:focus-visible, :has(:focus-visible)) {
+  outline: 2px solid var(--docs-focus-ring);
+}
+
+.fmt-dlg .style-toggle::before {
+  content: attr(data-glyph);
+}
+
+.fmt-dlg .style-toggle-bold {
+  font-weight: 700;
+}
+
+.fmt-dlg .style-toggle-italic::before {
+  font-family: Georgia, serif;
+  font-style: italic;
+}
+
+/* the box covers its button, unseen; the name is there for assistive technology */
+.modal.fmt-dlg .style-toggle input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.fmt-dlg .style-toggle span {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.fmt-dlg .style-dialog-error {
+  grid-column: 2 / -1;
+  margin: -4px 0 0;
+}
+
+.fmt-dlg .style-dialog-preview {
+  flex: none;
+  height: 136px;
+  margin-top: 18px;
+}
+
+.modal.fmt-dlg.organizer-dialog {
+  width: 640px;
+}
+
+.fmt-dlg .organizer-cols {
+  gap: 16px;
+}
+
+.modal.fmt-dlg .organizer-list {
+  margin: 0;
+}
+
+.fmt-dlg .organizer-col-title {
+  font-size: 13px;
+  color: var(--text);
+}
+
+.modal.fmt-dlg .organizer-list select {
+  margin: 0;
+  padding: 4px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+}
+
+.modal.fmt-dlg .organizer-list select:focus-visible {
+  box-shadow: 0 0 0 2px var(--docs-input-focus);
+}
+
+.fmt-dlg .organizer-list option {
+  padding: 4px 8px;
+  border-radius: 6px;
+}
+
+.fmt-dlg .organizer-list option:checked {
+  background: var(--active-bg) linear-gradient(var(--active-bg), var(--active-bg));
+}
+
+.fmt-dlg .organizer-col > .fmt-btn {
+  align-self: flex-start;
+}
+
+.modal.fmt-dlg .organizer-rename {
+  margin: 14px 0 0;
+  font-size: 13px;
+  color: var(--text);
+}
+
+/* ---- Change Case, Set as Default, Typography, Reveal Formatting ---- */
+
+.fmt-dlg.case-dialog,
+.fmt-dlg.reveal-formatting-dialog {
+  min-width: 320px;
+}
+
+/* the cases, then the widths beside them */
+.fmt-dlg .case-modes {
+  grid-auto-flow: column;
+  grid-template-rows: repeat(5, auto);
+  column-gap: 28px;
+  justify-content: start;
+}
+
+.modal.fmt-dlg.para-default-scope {
+  width: 400px;
+}
+
+.fmt-dlg.para-default-scope .modal-desc {
+  margin-bottom: 14px;
+  color: var(--text);
+}
+
+.fmt-dlg.typography-dialog .fmt-one {
+  min-width: 380px;
+}
+
+.fmt-dlg .para-checks {
+  gap: 8px;
+  margin-block: 0;
+}
+
+.fmt-dlg .typography-custom {
+  margin-inline-start: 24px;
+}
+
+.fmt-dlg .typography-custom .dlg-field:has(textarea) > .dlg-label {
+  align-self: start;
+  padding-top: 5px;
+}
+
+.modal.fmt-dlg h3.doc-dialog-caption {
+  margin: 0 0 10px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.modal.fmt-dlg .reveal-formatting-row + h3 {
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+/* ---- Asian layout ---- */
+
+.fmt-dlg .eq-layout-preview,
+.fmt-dlg .phonetic-guide-preview {
+  margin: 14px 0 0;
+}
+
+.fmt-dlg .ref-check + .dlg-grid {
+  margin-top: 14px;
+}
+
+.fmt-dlg.eq-layout-dialog .fmt-one {
+  min-width: 340px;
+}
+
+.fmt-dlg .fmt-side > .dlg-preview {
+  margin: 0;
+}
+
+.modal.modal.modal.modal.fmt-dlg select.combine-sizes:not([multiple]) {
+  width: 90px;
+  height: 116px;
+  padding: 4px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  background: var(--surface);
+  box-shadow: none;
+}
+
+.modal.modal.modal.modal.fmt-dlg select.combine-sizes:focus-visible {
+  box-shadow: 0 0 0 2px var(--docs-input-focus);
+}
+
+.fmt-dlg .combine-sizes option {
+  padding: 2px 8px;
+  border-radius: 6px;
+}
+
+.fmt-dlg .combine-sizes option:checked {
+  background: var(--active-bg) linear-gradient(var(--active-bg), var(--active-bg));
+}
+
+.fmt-dlg.combine-dialog .fmt-one {
+  min-width: 270px;
+}
+
+.fmt-dlg.combine-dialog .fmt-side {
+  grid-template-columns: max-content 170px;
+}
+
+/* Word's Enclose Characters: three samples across, then the text and the symbol side by side */
+.fmt-dlg.enclose-dialog .fmt-one {
+  width: 360px;
+  max-width: 100%;
+}
+
+.fmt-dlg :is(.eq-layout-choices, .enclose-columns) {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.fmt-dlg .enclose-columns {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  margin-top: 18px;
+}
+
+.fmt-dlg .enclose-column {
+  display: flex;
+  flex-direction: column;
+  font-size: 13px;
+  color: var(--text);
+}
+
+.modal.fmt-dlg .enclose-column label {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--text);
+}
+
+.modal.fmt-dlg .enclose-column .dlg-input {
+  margin-top: 6px;
+}
+
+.fmt-dlg .enclose-column .enclose-list {
+  flex: 1 0 104px;
+  height: 0;
+  margin: 8px 0 0;
+}
+
+.fmt-dlg .enclose-column > span + .enclose-list {
+  flex-basis: 140px;
+  margin-top: 6px;
+}
+
+.modal.fmt-dlg .enclose-list button {
+  padding: 0 8px;
+  border-radius: 6px;
+}
+
+.fmt-dlg .enclose-list .doc-enclose-chars {
+  font-size: 14px;
+  vertical-align: middle;
+}
+
+.fmt-dlg .enclose-list button:focus-visible {
+  outline: 2px solid var(--docs-focus-ring);
+}
+
+.fmt-dlg .enclose-columns legend,
+.fmt-dlg .eq-layout-choices legend,
+.fmt-dlg .text-fx-group legend {
+  padding: 0;
+  margin-bottom: 10px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.fmt-dlg .eq-layout-choice {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  align-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--text);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.fmt-dlg .eq-layout-sample {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: 100%;
+  height: 64px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  font-size: 24px;
+  line-height: 1;
+}
+
+.fmt-dlg .eq-layout-choice:hover .eq-layout-sample {
+  background: var(--dlg-hover);
+}
+
+.fmt-dlg .eq-layout-choice.active .eq-layout-sample {
+  border-color: var(--color-border-strong);
+  background: var(--active-bg);
+}
+
+/* Word's pair: the text and its reading beside each other */
+.fmt-dlg .pg-text {
+  display: grid;
+  grid-template-columns: 1fr 1fr auto;
+  gap: 8px 14px;
+}
+
+.fmt-dlg .pg-text .pg-auto {
+  align-self: end;
+}
+
+.fmt-dlg.phonetic-guide-dialog .dlg-panel {
+  min-width: 400px;
+}
+
+.fmt-dlg .pg-text + .pg-group,
+.fmt-dlg .pg-group + .pg-group {
+  margin-top: 16px;
+  padding-top: 0;
+  border-top: 0;
+}
+
+/* Word's alignment list has no label and starts under its title */
+.modal.dlg.fmt-dlg .pg-align.dlg-field > select[name] {
+  grid-column: 1 / -1;
+  width: 180px;
+}
+
+.fmt-dlg .pg-short > .spin-field {
+  width: 96px;
+}
+
+/* ---- Text Effects ---- */
+
+.fmt-dlg.text-fx-dialog > .dlg-body {
+  width: 508px;
+  max-width: calc(100% + 8px);
+}
+
+.fmt-dlg .text-fx-group {
+  margin: 0;
+}
+
+.fmt-dlg .text-fx-group + .text-fx-group {
+  margin-top: 16px;
+}
+
+.fmt-dlg .text-fx-choice {
+  border-color: var(--border-subtle);
+  border-radius: 7px;
+}
+
+.fmt-dlg .text-fx-choice:hover:not(:disabled, .active) {
+  background: var(--dlg-hover);
+}
+
+.fmt-dlg .text-fx-choice.active {
+  border-color: var(--color-border-strong);
+}
+
+.fmt-dlg :is(.text-fx-preset, .text-fx-gradient-tile, .text-fx-swatch, .text-fx-stop).active {
+  outline-color: var(--text);
+}
+
+.fmt-dlg .text-fx-preset {
+  border-color: var(--border-subtle);
+  border-radius: 8px;
+  background: var(--fmt-paper);
+}
+
+.fmt-dlg
+  :is(
+    .text-fx-preset,
+    .text-fx-gradient-tile,
+    .text-fx-swatch,
+    .text-fx-stop,
+    .text-fx-choice,
+    .eq-layout-choice
+  ):focus-visible {
+  outline: 2px solid var(--docs-focus-ring);
+  outline-offset: 1px;
+}
+
+.fmt-dlg .text-fx-choices + .text-fx-colors,
+.fmt-dlg .text-fx-group[data-fx='fill'] .text-fx-choices + .text-fx-colors {
+  margin-top: 10px;
+}
+
+.fmt-dlg .text-fx-group[data-fx='fill'] .text-fx-choices {
+  margin-top: 0;
+}
+
+.fmt-dlg .text-fx-group[data-fx='fill'] .text-fx-transparency {
+  margin-top: 10px;
+}
+
+.modal.fmt-dlg .text-fx-label {
+  font-size: 13px;
+  color: var(--text);
+}
+
+.fmt-dlg .text-fx-gradient {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.fmt-dlg .text-fx-gradient .text-fx-row,
+.modal.fmt-dlg .text-fx-gradient > label {
+  display: contents;
+}
+
+.fmt-dlg .text-fx-gradient > :is(label, .text-fx-row) > span:first-child {
+  align-self: center;
+  text-align: end;
+}
+
+.modal.fmt-dlg input.wm-pct {
+  width: 64px;
+  height: 28px;
+  margin: 0;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 7px;
+  background: var(--dlg-field);
+  box-shadow: inset 0 0 0 1px var(--dlg-field-edge);
+  color: var(--text);
+}
+
+.modal.fmt-dlg input.wm-pct:focus {
+  box-shadow: 0 0 0 2px var(--docs-input-focus);
+}
+
+.modal.fmt-dlg .text-fx-gradient select {
+  width: 180px;
+  height: 28px;
+  margin: 0;
+  padding-inline-start: 10px;
+  border: 0;
+  border-radius: 7px;
+  background-color: var(--dlg-field);
+  box-shadow: inset 0 0 0 1px var(--dlg-field-edge);
+  color: var(--text);
+}
+
+.fmt-dlg .text-fx-preview {
+  flex: none;
+  margin: 16px 0 0;
+}
+
+.modal.fmt-dlg .text-fx-gradient select:focus-visible {
+  box-shadow: 0 0 0 2px var(--docs-input-focus);
+}
+
+.modal.fmt-dlg .text-fx-gradient .color-dd {
+  width: 180px;
+}

@@ -106,14 +106,15 @@ button:disabled {
 /* not inside the shared AI pane: its glyphs carry their own sizes (the model
    chip's 10px caret came out at 20px). The chrome glyphs (.fl-icon / .wd-icon)
    carry theirs inline; this only sizes a stray svg. */
-button:where(:not(.ai-panel *)) svg:where(:not(.fl-icon, .wd-icon, .wb-docs-icon)) {
+button:where(:not(.ai-panel *))
+  svg:where(:not(.gs-dd svg, .number-spin svg, .fl-icon, .wd-icon, .wb-docs-icon)) {
   width: 20px;
   height: 20px;
   flex: none;
 }
 .whiteboard {
   display: grid;
-  grid-template: auto minmax(0, 1fr) auto / auto minmax(0, 1fr) auto;
+  grid-template: auto minmax(0, 1fr) auto auto / auto minmax(0, 1fr) auto;
   position: relative;
   height: 100dvh;
   overflow: hidden;
@@ -261,15 +262,15 @@ button:where(:not(.ai-panel *)) svg:where(:not(.fl-icon, .wd-icon, .wb-docs-icon
   justify-content: center;
   gap: 7px;
   border-radius: 8px;
-  background: var(--accent);
-  color: var(--on-accent);
+  background: var(--color-btn-primary);
+  color: var(--color-btn-primary-text);
   padding: 0 12px;
   min-height: 32px;
   font-weight: 650;
   white-space: nowrap;
 }
 .primary:hover {
-  background: var(--accent-dark);
+  background: var(--color-btn-primary-hover);
 }
 .workspace {
   position: relative;
@@ -514,6 +515,7 @@ button:where(:not(.ai-panel *)) svg:where(:not(.fl-icon, .wd-icon, .wb-docs-icon
 /* what the status bar opens hangs over its end of the bar */
 .popup-map,
 .popup-find,
+.popup-pages,
 .popup-preferences,
 .popup-help {
   top: auto;
@@ -533,12 +535,7 @@ button:where(:not(.ai-panel *)) svg:where(:not(.fl-icon, .wd-icon, .wb-docs-icon
   width: 24px;
   height: 22px;
 }
-.popup input[type='search'] {
-  width: 100%;
-  border: 1px solid var(--border);
-  background: var(--whiteboard-canvas);
-  padding: 8px;
-  border-radius: 6px;
+.popup > .dlg-input {
   margin-bottom: 6px;
 }
 .popup p {
@@ -568,19 +565,33 @@ kbd {
   gap: 8px;
   padding: 5px 9px;
 }
-.setting-row select {
-  background: var(--surface);
-  border: 1px solid var(--border);
-  padding: 5px;
-  border-radius: 5px;
+.setting-row > :is(.gs-dd, .number-spin) {
+  flex: none;
+  min-width: 110px;
+  max-width: 65%;
 }
-.setting-row .angle-field {
-  width: 72px;
-  background: var(--surface);
-  color: var(--text);
-  border: 1px solid var(--border);
-  padding: 5px;
-  border-radius: 5px;
+.setting-row > .number-spin {
+  width: 110px;
+}
+.line-picture {
+  display: block;
+  width: 48px;
+  height: 12px;
+}
+/* two numbers side by side; a long name stands over its field */
+.measure-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  align-items: end;
+}
+.measure-row label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+}
+.measure-row .number-spin {
+  flex: 1 1 72px;
 }
 .mini-map {
   display: block;
@@ -614,10 +625,21 @@ kbd {
 .presenting .chrome {
   display: none;
 }
-.exit-presentation {
+.presentation-bar {
   position: absolute;
   right: 16px;
   bottom: 16px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px;
+}
+.presentation-page {
+  min-width: 44px;
+  color: var(--text-secondary);
+  font-size: 12px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
 }
 .drop-hint {
   position: absolute;
@@ -688,7 +710,7 @@ kbd {
   .whiteboard-ai,
   .popup,
   .context-menu,
-  .exit-presentation {
+  .presentation-bar {
     display: none !important;
   }
   .whiteboard {
@@ -707,11 +729,19 @@ kbd {
 .board-status {
   grid-column: 1 / -1;
 }
+.board-status {
+  grid-row: 4;
+}
 .workspace {
   grid-area: 2 / 2;
 }
+.page-tabs {
+  grid-area: 3 / 2;
+  min-width: 0;
+  z-index: 4;
+}
 .ai-panel.whiteboard-ai {
-  grid-area: 2 / 3;
+  grid-area: 2 / 3 / 4;
   width: 355px;
   border: 0;
   border-inline-start: 1px solid var(--border);
@@ -879,6 +909,37 @@ kbd {
 .endpoint-handle.attached {
   fill: var(--board-select);
 }
+.bend-handle {
+  fill: var(--board-paper);
+  stroke: var(--board-select);
+  stroke-width: 1.5;
+  vector-effect: non-scaling-stroke;
+  cursor: move;
+}
+.bend-handle.new {
+  fill: var(--board-select);
+  fill-opacity: 0.35;
+  stroke: none;
+}
+.bend-handle.new:hover {
+  fill-opacity: 1;
+}
+.bend-handle.segment {
+  cursor: ns-resize;
+}
+.bend-handle.segment.upright {
+  cursor: ew-resize;
+}
+.connect-port {
+  fill: var(--board-paper);
+  stroke: var(--board-select);
+  stroke-width: 1.5;
+  vector-effect: non-scaling-stroke;
+  pointer-events: none;
+}
+.connect-port.on {
+  fill: var(--board-select);
+}
 .connect-target {
   fill: none;
   stroke: var(--board-select);
@@ -915,19 +976,38 @@ kbd {
   stroke-linecap: round;
   stroke-linejoin: round;
 }
+.fold-mark {
+  cursor: pointer;
+}
+.fold-mark circle {
+  fill: var(--surface);
+  stroke: var(--border);
+  stroke-width: 1.5;
+}
+.fold-mark path {
+  stroke: var(--text);
+  stroke-width: 1.5;
+  stroke-linecap: round;
+}
+.fold-mark text {
+  fill: var(--text);
+  font-size: 10px;
+  font-weight: 600;
+  text-anchor: middle;
+  user-select: none;
+}
+.fold-mark:hover circle {
+  stroke: var(--accent);
+}
 .link-form {
   padding: 3px 9px 6px;
 }
-.link-field {
-  width: 100%;
-  border: 1px solid var(--border);
-  background: var(--surface);
-  color: var(--text);
-  padding: 7px 8px;
-  border-radius: 6px;
+.setting-row.link-page {
+  margin-top: 6px;
+  padding-inline: 0;
 }
-.link-field[aria-invalid='true'] {
-  border-color: var(--danger);
+.link-form .dlg-input[aria-invalid='true'] {
+  box-shadow: inset 0 0 0 1px var(--danger);
 }
 /* Apply / Open link / Remove stay on one row: the menu rows' 12px inline
    padding is too wide for three buttons in the 250px card, so these take 8px
@@ -939,12 +1019,9 @@ kbd {
   gap: 4px;
   margin-top: 6px;
 }
-.link-actions .panel-row {
+.popup .link-actions .gs-btn {
   flex: 1 1 auto;
-  width: auto;
-  padding-inline: 8px;
-  justify-content: center;
-  white-space: nowrap;
+  padding-inline: 6px;
 }
 .label-editor {
   text-align: center;
@@ -1190,16 +1267,6 @@ kbd {
   border-bottom-color: var(--toolbar-hairline);
 }
 
-/* fields: one flat rounded field on the panel surface, hairline border */
-.setting-row select,
-.setting-row .angle-field,
-.link-field,
-.popup input[type='search'] {
-  border-color: var(--toolbar-field-border);
-  border-radius: 5px;
-  background: var(--surface);
-}
-
 /* colour chips: the chip is the swatch, so hover is a ring around it */
 .color-chip {
   border-color: var(--toolbar-field-border);
@@ -1304,261 +1371,69 @@ kbd,
   color: var(--text-secondary);
 }
 
-/* Docs' 14px checkbox - a 3px-rounded box with the field hairline,
-   filled with the accent and ticked when on; the row takes no pressed plate */
-.wb-check {
-  appearance: none;
-  flex: none;
-  display: inline-grid;
-  place-items: center;
-  width: 14px;
-  height: 14px;
-  margin: 0;
-  border: 1px solid var(--toolbar-field-border);
-  border-radius: 3px;
-  background: var(--surface);
-  cursor: pointer;
-}
-.wb-check:checked {
-  border-color: var(--accent);
-  background: var(--accent);
-}
-.wb-check:checked::after {
-  content: '';
-  width: 14px;
-  height: 14px;
-  background: var(--surface);
-  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 14' fill='none' stroke='black' stroke-width='1.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath stroke-width='1.6' d='M3.2 7.2 5.8 9.6 10.8 4.4'/%3E%3C/svg%3E")
-    center / 14px 14px no-repeat;
-}
-.wb-check:disabled {
-  opacity: 0.4;
-  cursor: default;
-}
-
-/* Selects as Docs' dropdown - a 26px field, 3px corners, the
-   --border-strong hairline, 12px text and Docs' 11px caret; the list is
-   Docs' popover: 4px corners, 4px padding, menu shadow, 12px rows with
-   --hover under the pointer and --accent-soft on the current one */
-.wb-select {
+/* ================= page tabs =================
+ * The board's pages, under the canvas and over the status bar, as Sheets keeps
+ * its sheets: the tab of the page on screen is lit. */
+.page-tabs {
   position: relative;
-  display: inline-flex;
-  min-width: 0;
-}
-.wb-select::after {
-  content: '';
-  position: absolute;
-  top: 50%;
-  right: 6px;
-  width: 11px;
-  height: 11px;
-  margin-top: -5.5px;
-  background: var(--text-dim);
-  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='black' stroke-width='1.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath stroke-width='1.5' d='M3 4.5 6 7.5l3-3'/%3E%3C/svg%3E")
-    center / 11px 11px no-repeat;
-  pointer-events: none;
-}
-.wb-select select,
-.wb-select select::picker(select) {
-  appearance: base-select;
-}
-.wb-select select {
-  box-sizing: border-box;
-  height: 26px;
-  min-width: 64px;
-  padding: 0 22px 0 6px;
-  border: 1px solid var(--border-strong);
-  border-radius: 3px;
-  background: var(--surface);
-  color: var(--text);
-  font-size: 12px;
-  line-height: 24px;
+  display: flex;
   align-items: center;
-  cursor: pointer;
+  gap: 4px;
+  height: 28px;
+  padding: 0 8px;
+  border-top: 1px solid var(--border);
+  background: var(--ribbon-frame-bg);
+  color: var(--text-dim);
+  font-size: 12px;
 }
-.wb-select select:focus-visible {
-  border-color: var(--accent);
-  outline: none;
+.page-tabs .page-add {
+  flex: none;
+  width: 24px;
+  height: 22px;
+  border-radius: 4px;
 }
-.wb-select select::picker-icon {
-  display: none;
+.page-tab-strip {
+  display: flex;
+  align-items: stretch;
+  min-width: 0;
+  height: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
 }
-.wb-select select::picker(select) {
-  padding: 4px;
-  border: 1px solid var(--border-strong);
+.page-tab {
+  flex: none;
+  max-width: 180px;
+  padding: 0 12px;
+  border-inline-end: 1px solid var(--border);
+  color: inherit;
+}
+.page-tab:hover {
+  background: var(--hover);
+}
+.page-tab[aria-selected='true'] {
+  background: var(--surface);
+  color: var(--accent);
+  font-weight: 600;
+}
+.page-tab-text {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.page-tab-name {
+  flex: none;
+  width: 140px;
+  margin: 3px 2px;
+  padding: 0 6px;
+  border: 1px solid var(--accent);
   border-radius: 4px;
   background: var(--surface);
-  box-shadow: var(--shadow-menu);
-}
-.wb-select option {
-  padding: 5px 6px;
-  border-radius: 3px;
   color: var(--text);
-  font-size: 12px;
+  font: inherit;
 }
-.wb-select option::checkmark {
-  display: none;
-}
-.wb-select option:hover,
-.wb-select option:focus-visible {
-  background: var(--hover);
-  outline: none;
-}
-.wb-select option:checked {
-  background: var(--accent-soft);
-}
-
-/* the four option sets that were character art (line style, arrowheads,
-   arrowhead style, line jumps) are drawn as 48 x 12 pictures in the glyph ink;
-   the option text stays as the accessible name, hidden from view */
-.wb-pic::before {
-  content: '';
-  position: absolute;
-  top: 50%;
-  left: 7px;
-  width: 48px;
-  height: 12px;
-  margin-top: -6px;
-  background: var(--text);
-  mask: var(--wb-pic) center / 48px 12px no-repeat;
-  pointer-events: none;
-}
-.wb-pic select {
-  min-width: 82px;
-}
-.wb-pic option::before {
-  content: '';
-  flex: none;
-  width: 48px;
-  height: 12px;
-  background: var(--text);
-  mask: var(--wb-pic) center / 48px 12px no-repeat;
-}
-.wb-pic-dash[data-value='solid'],
-.wb-pic-dash option[value='solid'] {
-  --wb-pic: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 12' fill='none' stroke='black' stroke-width='1.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 6h40'/%3E%3C/svg%3E");
-}
-.wb-pic-dash[data-value='dash'],
-.wb-pic-dash option[value='dash'] {
-  --wb-pic: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 12' fill='none' stroke='black' stroke-width='1.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath stroke-dasharray='6 4' stroke-linecap='butt' d='M4 6h40'/%3E%3C/svg%3E");
-}
-.wb-pic-dash[data-value='dot'],
-.wb-pic-dash option[value='dot'] {
-  --wb-pic: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 12' fill='none' stroke='black' stroke-width='1.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath stroke-dasharray='0 3.5' d='M4 6h40'/%3E%3C/svg%3E");
-}
-.wb-pic-dash[data-value='dashDot'],
-.wb-pic-dash option[value='dashDot'] {
-  --wb-pic: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 12' fill='none' stroke='black' stroke-width='1.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath stroke-dasharray='6 3 0 3' stroke-linecap='butt' d='M4 6h40'/%3E%3C/svg%3E");
-}
-.wb-pic-dash:is(
-    [data-value='solid'],
-    [data-value='dash'],
-    [data-value='dot'],
-    [data-value='dashDot']
-  )
-  select {
-  color: transparent;
-}
-.wb-pic-dash option:is([value='solid'], [value='dash'], [value='dot'], [value='dashDot']) {
-  font-size: 0;
-  min-height: 22px;
-}
-.wb-pic-dash:not(
-    :is([data-value='solid'], [data-value='dash'], [data-value='dot'], [data-value='dashDot'])
-  )::before,
-.wb-pic-dash
-  option:not(:is([value='solid'], [value='dash'], [value='dot'], [value='dashDot']))::before {
-  display: none;
-}
-.wb-pic-ends[data-value='none'],
-.wb-pic-ends option[value='none'] {
-  --wb-pic: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 12' fill='none' stroke='black' stroke-width='1.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 6h40'/%3E%3C/svg%3E");
-}
-.wb-pic-ends[data-value='end'],
-.wb-pic-ends option[value='end'] {
-  --wb-pic: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 12' fill='none' stroke='black' stroke-width='1.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 6h39M39 2.5 43 6l-4 3.5'/%3E%3C/svg%3E");
-}
-.wb-pic-ends[data-value='both'],
-.wb-pic-ends option[value='both'] {
-  --wb-pic: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 12' fill='none' stroke='black' stroke-width='1.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 6h38M9 2.5 5 6l4 3.5M39 2.5 43 6l-4 3.5'/%3E%3C/svg%3E");
-}
-.wb-pic-ends:is([data-value='none'], [data-value='end'], [data-value='both']) select {
-  color: transparent;
-}
-.wb-pic-ends option:is([value='none'], [value='end'], [value='both']) {
-  font-size: 0;
-  min-height: 22px;
-}
-.wb-pic-ends:not(:is([data-value='none'], [data-value='end'], [data-value='both']))::before,
-.wb-pic-ends option:not(:is([value='none'], [value='end'], [value='both']))::before {
-  display: none;
-}
-.wb-pic-head[data-value='open'],
-.wb-pic-head option[value='open'] {
-  --wb-pic: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 12' fill='none' stroke='black' stroke-width='1.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 6h39M39 2.5 43 6l-4 3.5'/%3E%3C/svg%3E");
-}
-.wb-pic-head[data-value='triangle'],
-.wb-pic-head option[value='triangle'] {
-  --wb-pic: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 12' fill='none' stroke='black' stroke-width='1.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 6h34'/%3E%3Cpath fill='black' d='M37.5 2.5 44 6l-6.5 3.5z'/%3E%3C/svg%3E");
-}
-.wb-pic-head[data-value='oval'],
-.wb-pic-head option[value='oval'] {
-  --wb-pic: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 12' fill='none' stroke='black' stroke-width='1.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 6h35'/%3E%3Ccircle fill='black' cx='41' cy='6' r='3'/%3E%3C/svg%3E");
-}
-.wb-pic-head[data-value='diamond'],
-.wb-pic-head option[value='diamond'] {
-  --wb-pic: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 12' fill='none' stroke='black' stroke-width='1.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 6h33'/%3E%3Cpath fill='black' d='M40.5 2.5 44 6l-3.5 3.5L37 6z'/%3E%3C/svg%3E");
-}
-.wb-pic-head:is(
-    [data-value='open'],
-    [data-value='triangle'],
-    [data-value='oval'],
-    [data-value='diamond']
-  )
-  select {
-  color: transparent;
-}
-.wb-pic-head option:is([value='open'], [value='triangle'], [value='oval'], [value='diamond']) {
-  font-size: 0;
-  min-height: 22px;
-}
-.wb-pic-head:not(
-    :is([data-value='open'], [data-value='triangle'], [data-value='oval'], [data-value='diamond'])
-  )::before,
-.wb-pic-head
-  option:not(:is([value='open'], [value='triangle'], [value='oval'], [value='diamond']))::before {
-  display: none;
-}
-.wb-pic-jump[data-value='arc'],
-.wb-pic-jump option[value='arc'] {
-  --wb-pic: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 12' fill='none' stroke='black' stroke-width='1.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath stroke-width='1' d='M24 1v4M24 10.5v1'/%3E%3Cpath d='M4 9h15a5 5 0 0 1 10 0h15'/%3E%3C/svg%3E");
-}
-.wb-pic-jump[data-value='gap'],
-.wb-pic-jump option[value='gap'] {
-  --wb-pic: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 12' fill='none' stroke='black' stroke-width='1.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath stroke-width='1' d='M24 1v10.5'/%3E%3Cpath d='M4 6h16M28 6h16'/%3E%3C/svg%3E");
-}
-.wb-pic-jump[data-value='square'],
-.wb-pic-jump option[value='square'] {
-  --wb-pic: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 12' fill='none' stroke='black' stroke-width='1.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath stroke-width='1' d='M24 1v1.5M24 9v2.5'/%3E%3Cpath d='M4 9h15V4.5h10V9h15'/%3E%3C/svg%3E");
-}
-.wb-pic-jump[data-value='sharp'],
-.wb-pic-jump option[value='sharp'] {
-  --wb-pic: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 12' fill='none' stroke='black' stroke-width='1.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath stroke-width='1' d='M24 1v2M24 9v2.5'/%3E%3Cpath d='M4 9h15l5-5.5 5 5.5h15'/%3E%3C/svg%3E");
-}
-.wb-pic-jump:is([data-value='arc'], [data-value='gap'], [data-value='square'], [data-value='sharp'])
-  select {
-  color: transparent;
-}
-.wb-pic-jump option:is([value='arc'], [value='gap'], [value='square'], [value='sharp']) {
-  font-size: 0;
-  min-height: 22px;
-}
-.wb-pic-jump:not(
-    :is([data-value='arc'], [data-value='gap'], [data-value='square'], [data-value='sharp'])
-  )::before,
-.wb-pic-jump
-  option:not(:is([value='arc'], [value='gap'], [value='square'], [value='sharp']))::before {
-  display: none;
+.page-menu {
+  bottom: 30px;
 }
 
 /* ================= status bar and tool options =================
@@ -1671,4 +1546,72 @@ kbd,
 .whiteboard .pen-width svg {
   width: 30px;
   height: 14px;
+}
+.panel-row[aria-current='page'] {
+  font-weight: 600;
+}
+
+.modal.table-dialog {
+  width: min(900px, calc(100vw - 48px));
+  max-width: none;
+}
+.table-dialog-body {
+  display: grid;
+  grid-template-columns: minmax(0, 320px) minmax(0, 1fr);
+  gap: 20px;
+}
+.table-dialog-form {
+  display: grid;
+  align-content: start;
+  gap: 12px;
+  min-width: 0;
+}
+.table-dialog .dlg-panel {
+  grid-template-columns: max-content minmax(0, 1fr);
+}
+.table-dialog .dlg-panel > :not(:first-child) {
+  margin-top: 14px;
+}
+.table-dialog .dlg-panel > :not(.dlg-grid) {
+  grid-column: 1 / -1;
+}
+.table-dialog .dlg-field:nth-child(even) > .dlg-label {
+  padding-inline-start: 0;
+}
+.table-dialog-form [role='radiogroup'] {
+  padding-inline-start: 12px;
+}
+.table-dialog-details {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.table-dialog-details legend {
+  margin-bottom: 8px;
+  padding: 0;
+  color: var(--text);
+}
+.table-dialog-side {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.table-dialog-preview {
+  flex: 1;
+  width: 100%;
+  min-height: 280px;
+  max-height: 420px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background-color: var(--board-surface);
+}
+.table-dialog-note {
+  margin: 8px 0 0;
+  color: var(--text-muted);
+}
+.table-dialog-update {
+  color: var(--text);
+}
+.modal-actions .table-dialog-text {
+  margin-inline-end: auto;
 }

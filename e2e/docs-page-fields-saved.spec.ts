@@ -472,14 +472,10 @@ const sheetNumbers = (
   expect(new Set(saved.map((f) => f.result)).size).toBeGreaterThan(1)
 }
 
-test('a document set in the same columns throughout keeps the mark: its columns are drawn as one flow down every sheet', async () => {
+test('in a document set in the same columns throughout each field takes the number of the sheet its line is on', async () => {
   test.setTimeout(180_000)
-  await saveLines('columns.docx', '<w:cols w:num="2" w:space="720"/>', null, (saved) => {
-    expect(saved).toHaveLength(13)
-    expect(saved.map((f) => `${f.result}${f.dirty ? ' dirty' : ''}`)).toEqual(
-      saved.map(() => '0 dirty'),
-    )
-  })
+  // the columns turn at every page bottom, so every line is on a sheet of its own
+  await saveLines('columns.docx', '<w:cols w:num="2" w:space="720"/>', null, sheetNumbers)
 })
 
 test('in a section in columns that follows one in a single column each field takes the number of the sheet its line is on', async () => {

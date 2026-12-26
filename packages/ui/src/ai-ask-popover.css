@@ -1,0 +1,134 @@
+/* anchored Ask AI popover: a filled field to type in over a plain menu to pick from */
+.ai-ask-pop {
+  position: fixed;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  box-sizing: border-box;
+  padding: 8px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-12);
+  background: var(--surface);
+  box-shadow: var(--shadow-menu);
+}
+
+.ai-ask-field {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  box-sizing: border-box;
+  height: 36px;
+  padding-inline: 10px 4px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-8);
+  background: var(--color-bg-subtle);
+}
+
+.ai-ask-field:focus-within {
+  border-color: var(--border);
+}
+
+.ai-ask-pop-input {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font-family: inherit;
+  font-size: 13px;
+  outline: none;
+}
+
+.ai-ask-pop-input::placeholder {
+  color: var(--text-dim);
+}
+
+.ai-ask-field .ai-send-btn {
+  width: 26px;
+  height: 26px;
+  border-radius: 6px;
+}
+
+.ai-ask-field .ai-send-btn:disabled {
+  background: none;
+}
+
+/* the line keeps a hovered row, grey as well, from reading as a second field */
+.ai-ask-menu {
+  display: flex;
+  flex-direction: column;
+  margin-top: 2px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.ai-ask-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 30px;
+  padding: 4px 10px;
+  border: 0;
+  border-radius: var(--radius-6);
+  background: none;
+  color: var(--text);
+  font-family: inherit;
+  font-size: 13px;
+  text-align: start;
+  cursor: pointer;
+}
+
+.ai-ask-item svg {
+  flex: none;
+  color: var(--color-text-secondary);
+}
+
+.ai-ask-item:is(:hover, :focus-visible):not(:disabled) {
+  outline: none;
+  background: var(--hover);
+}
+
+.ai-ask-item:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.ai-ask-pop-foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.ai-ask-cancel,
+.ai-ask-confirm {
+  height: 28px;
+  padding: 0 12px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-6);
+  background: transparent;
+  color: var(--text);
+  font-family: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.ai-ask-cancel:hover {
+  background: var(--hover);
+}
+
+.ai-ask-confirm {
+  border-color: transparent;
+  background: var(--color-btn-primary);
+  color: var(--color-btn-primary-text);
+}
+
+.ai-ask-confirm:hover:not(:disabled) {
+  background: var(--color-btn-primary-hover);
+}
+
+.ai-ask-confirm:disabled {
+  opacity: 0.45;
+  cursor: default;
+}

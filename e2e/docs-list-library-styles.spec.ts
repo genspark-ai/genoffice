@@ -115,6 +115,8 @@ test('Customize changes the picked library card, the ribbon gallery follows, and
     await expect(define).toBeVisible()
     // the dialog starts from the card, not from a blank bullet
     await expect(define.locator('.list-dialog-symbols [aria-selected=true]')).toHaveText(SQUARE)
+    // the six library bullets are shown first; Symbol… opens the rest
+    await define.getByRole('button', { name: 'Symbol…' }).click()
     await define.locator('.list-dialog-symbols [role=option]', { hasText: ARROW }).first().click()
     await define.locator('button.primary').click()
     await expect(define).toBeHidden()

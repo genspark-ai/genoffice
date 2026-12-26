@@ -195,7 +195,7 @@ export function InkOverlay({
     strokeLayers(s).map((layer, i) => (
       <path
         key={`${key}:${i}`}
-        d={strokePathD(layer.points)}
+        d={layer.d ?? strokePathD(layer.points)}
         transform={transform}
         stroke={`#${s.color}`}
         strokeWidth={layer.width}

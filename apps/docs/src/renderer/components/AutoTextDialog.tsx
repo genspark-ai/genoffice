@@ -33,14 +33,9 @@ export function AutoTextDialog({
   const entry = entries[picked] ?? entries[0]
   const ready = mode === 'new' ? name.trim() !== '' : entry !== undefined
   return (
-    <div
-      className="modal-backdrop"
-      ref={keys.ref}
-      onKeyDown={keys.onKeyDown}
-      onMouseDown={(e) => e.target === e.currentTarget && onClose()}
-    >
+    <div className="modal-backdrop" ref={keys.ref} onKeyDown={keys.onKeyDown}>
       <form
-        className="modal gs-form tco-dialog hlc-dialog auto-text-dialog"
+        className="modal dlg ins ins-one gs-form tco-dialog hlc-dialog auto-text-dialog"
         noValidate
         onSubmit={(e) => {
           e.preventDefault()
@@ -51,41 +46,45 @@ export function AutoTextDialog({
         }}
       >
         <h2>{t(mode === 'new' ? 'ribbonAutoTextNew' : 'ribbonAutoText')}</h2>
-        {mode === 'new' ? (
-          <div className="modal-row margin-row">
-            <label>
-              {t('ribbonStyleDialogName')}
-              <input
-                type="text"
-                value={name}
-                autoFocus
-                spellCheck={false}
-                onChange={(e) => setName(e.target.value)}
-              />
-            </label>
+        <div className="dlg-body">
+          <div className="dlg-panel">
+            {mode === 'new' ? (
+              <div className="modal-row margin-row dlg-grid">
+                <label className="dlg-field">
+                  <span className="dlg-label">{t('ribbonStyleDialogName')}</span>
+                  <input
+                    type="text"
+                    value={name}
+                    autoFocus
+                    spellCheck={false}
+                    onChange={(e) => setName(e.target.value)}
+                  />
+                </label>
+              </div>
+            ) : entries.length === 0 ? (
+              <p className="index-tables-hint">{t('ribbonAutoTextEmpty')}</p>
+            ) : (
+              <>
+                <select
+                  className="auto-text-list ins-listbox"
+                  size={8}
+                  autoFocus
+                  aria-label={t('ribbonAutoText')}
+                  value={entry ? entries.indexOf(entry) : 0}
+                  onChange={(e) => setPicked(Number(e.target.value))}
+                  onDoubleClick={(e) => e.currentTarget.form?.requestSubmit()}
+                >
+                  {entries.map((e, i) => (
+                    <option key={i} value={i}>
+                      {e.name}
+                    </option>
+                  ))}
+                </select>
+                <p className="index-tables-hint auto-text-preview">{entry?.text.slice(0, 160)}</p>
+              </>
+            )}
           </div>
-        ) : entries.length === 0 ? (
-          <p className="index-tables-hint">{t('ribbonAutoTextEmpty')}</p>
-        ) : (
-          <>
-            <select
-              className="auto-text-list"
-              size={8}
-              autoFocus
-              aria-label={t('ribbonAutoText')}
-              value={entry ? entries.indexOf(entry) : 0}
-              onChange={(e) => setPicked(Number(e.target.value))}
-              onDoubleClick={(e) => e.currentTarget.form?.requestSubmit()}
-            >
-              {entries.map((e, i) => (
-                <option key={i} value={i}>
-                  {e.name}
-                </option>
-              ))}
-            </select>
-            <p className="index-tables-hint auto-text-preview">{entry?.text.slice(0, 160)}</p>
-          </>
-        )}
+        </div>
         <div className="modal-actions">
           {mode === 'insert' && entry ? (
             <button

@@ -6,10 +6,13 @@ import {
   columnLabel,
   hasPendingRedactionChange,
   indexFor,
+  labelsIn,
   rangeLabelOf,
   redactIntentFor,
 } from '../src/renderer/redact-actions'
+import { nextDefaultLabel } from '@genoffice/agent-core/redact-core'
 import { NO_REDACTIONS } from '../src/renderer/ai/redact'
+import { modelTextOf } from '../src/renderer/ai/redact-view'
 import {
   parseRedactionPart,
   serializeRedactionPart,
@@ -372,5 +375,50 @@ describe('a mark carries the fill it displaced', () => {
   it('survives the round trip when there was no fill to restore', () => {
     const marked = addMark([], 'Customers', { ...MARK, previousFill: null })
     expect(parseRedactionPart(serializeRedactionPart(marked))).toEqual(marked)
+  })
+})
+
+describe('hiding under the default name', () => {
+  const PHONE = '13800138000'
+  const CELLS = {
+    sheets: [
+      { id: 'sh1', name: 'Customers', cells: { B2: { value: PHONE }, C1: { value: 'Total' } } },
+      { id: 'sh2', name: 'Orders', cells: { A1: { value: 'widget' } } },
+    ],
+  }
+
+  /** what accepting the dialog as it opens does */
+  function hide(states: readonly SheetRedactionState[], request: SelectionRequest) {
+    const intent = redactIntentFor(request, indexFor(states, SHEETS), nameOf)
+    if (intent.kind !== 'ask') throw new Error('expected the dialog')
+    const { startRow, endRow, startColumn, endColumn, sheetName } = intent.dialog
+    const label = nextDefaultLabel('Hidden content', [], labelsIn(states))
+    return addMark(states, sheetName, { startRow, endRow, startColumn, endColumn, label })
+  }
+
+  it('sends the model the names only, a new one for each place on any sheet', () => {
+    const states = hide(
+      hide([], selection()),
+      selection({ sheetId: 'sh2', startRow: 0, startColumn: 0 }),
+    )
+    expect(labelsIn(states)).toEqual(['Hidden content 1', 'Hidden content 2'])
+    const index = indexFor(states, SHEETS)
+    const skill = createWorkbookSkill({
+      redactions: () => index,
+      getActiveSheetInfo: () => ({ mode: 'lazy', sheetId: 'sh1', sheets: SHEETS }) as never,
+    } as never)
+    const sent = skill.systemPrompt + modelTextOf(CELLS, index)
+    expect(sent).not.toContain(PHONE)
+    expect(sent).not.toContain('widget')
+    expect(sent).toContain('B2: {{Hidden content 1}}')
+    expect(sent).toContain('A1: {{Hidden content 2}}')
+  })
+
+  it('goes on counting in a workbook that was saved and opened again', () => {
+    const reopened = parseRedactionPart(serializeRedactionPart(hide([], selection())))
+    expect(labelsIn(hide(reopened, selection({ startRow: 5 })))).toEqual([
+      'Hidden content 1',
+      'Hidden content 2',
+    ])
   })
 })

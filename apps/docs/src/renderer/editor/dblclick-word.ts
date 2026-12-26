@@ -36,6 +36,54 @@ export function wordUnitAt(text: string, index: number): [number, number] | null
   return [head.index, end]
 }
 
+type Press = Pick<MouseEvent, 'detail' | 'button' | 'defaultPrevented'>
+
+/**
+ * Whether the release that ends `press` is the editor's to answer as well.
+ *
+ * A first press on the selection makes the browser note it: released without a
+ * drag, the selection collapses to a caret there. Only the browser's handling of
+ * a later press clears the note, and the press of a double or triple click is
+ * answered here or by ProseMirror, with the browser's handling called off. Its
+ * release then collapsed the word or the paragraph just selected, and the next
+ * command went to a caret. A single click is left alone: ProseMirror answers
+ * that one on its release.
+ */
+export function releaseAnsweredByEditor(
+  press: Press | null,
+  release: Pick<MouseEvent, 'button'>,
+): boolean {
+  return (
+    !!press &&
+    press.detail >= 2 &&
+    press.button === 0 &&
+    release.button === 0 &&
+    press.defaultPrevented
+  )
+}
+
+/**
+ * The press the next release on the editor belongs to, following the main
+ * button. A press anywhere starts a new click and a release anywhere ends it:
+ * a press kept past its own click, let go outside the editor, would claim a
+ * later release that began somewhere else.
+ */
+export function pressOfClick(onEditor: (target: EventTarget | null) => boolean) {
+  let press: Press | null = null
+  return {
+    pressed(event: Press & Pick<MouseEvent, 'target'>): void {
+      if (event.button === 0) press = onEditor(event.target) ? event : null
+    },
+    /** whether `release`, on the editor, ends a double or triple click whose press the editor answered */
+    answered(release: Pick<MouseEvent, 'button'>): boolean {
+      return releaseAnsweredByEditor(press, release)
+    },
+    released(release: Pick<MouseEvent, 'button'>): void {
+      if (release.button === 0) press = null
+    },
+  }
+}
+
 export interface DoubleClickWordStorage {
   /** a double-click the host takes over (a page margin opens its header or
    *  footer): no word is selected under it */
@@ -57,6 +105,29 @@ export const DoubleClickWordExtension = Extension.create<object, DoubleClickWord
     const storage = this.storage
     return [
       new Plugin({
+        view(view) {
+          const page = view.dom.ownerDocument
+          const click = pressOfClick(
+            (target) => target instanceof Node && view.dom.contains(target),
+          )
+          // the press is kept as it is: whether it was answered is known once every handler has run
+          const onPress = (event: MouseEvent) => click.pressed(event)
+          const onRelease = (event: MouseEvent) => {
+            if (click.answered(event)) event.preventDefault()
+          }
+          const onReleased = (event: MouseEvent) => click.released(event)
+          page.addEventListener('mousedown', onPress, true)
+          view.dom.addEventListener('mouseup', onRelease)
+          // after the editor's own: the click is over wherever it is let go
+          page.addEventListener('mouseup', onReleased)
+          return {
+            destroy() {
+              page.removeEventListener('mousedown', onPress, true)
+              view.dom.removeEventListener('mouseup', onRelease)
+              page.removeEventListener('mouseup', onReleased)
+            },
+          }
+        },
         props: {
           handleDoubleClick(view, pos, event) {
             // ProseMirror also reports two quick nearby clicks as a double click;

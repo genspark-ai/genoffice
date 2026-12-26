@@ -5,6 +5,10 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import type { Page } from '@playwright/test'
 import { launchShell, closeAndSaveVideo, waitForPageWithUrl } from './helpers'
+import { pressCell } from './sheets-grid'
+
+// sheets-grid asks the grid engine where a cell is; exposed only under this env var
+process.env.GENOFFICE_DEBUG_HOOKS = '1'
 
 const FIXTURE = resolve(__dirname, '../apps/sheets/fixtures/generated/compatibility-basic.xlsx')
 
@@ -47,19 +51,10 @@ test.describe('sheets: the grid grows ahead of the viewport', () => {
       const page = await waitForPageWithUrl(launched.app, '://sheets/')
       await waitForWorkbook(page)
 
-      // A1: right of the ~46px row header, below the ~24px column header
-      const canvas = await page.evaluate(() => {
-        for (const c of document.querySelectorAll('canvas')) {
-          const r = c.getBoundingClientRect()
-          if (r.width > 500 && r.height > 300) return { x: r.x, y: r.y }
-        }
-        return null
-      })
-      expect(canvas, 'worksheet canvas not found').not.toBeNull()
-      await page.mouse.click(canvas!.x + 46 + 43, canvas!.y + 24 + 12)
+      await pressCell(page, 0, 0)
 
       const nameBox = page.locator(NAME_BOX)
-      await expect(nameBox).toHaveValue(/^[A-Z]+\d+$/)
+      await expect(nameBox).toHaveValue('A1')
 
       // Past Z. On a grid pinned to its data the cursor stops at Z1, because
       // AA1 is not a cell the sheet has.

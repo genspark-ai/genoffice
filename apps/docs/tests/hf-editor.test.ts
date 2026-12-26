@@ -119,6 +119,27 @@ describe('hfDocJson / hfValueFromDoc', () => {
     expect(back.text).toBe(`Report\tPage ${PAGE_MARK} of ${TOTAL_PAGES_MARK}newsecond line`)
   })
 
+  it('a paragraph that shares its line with a drawing keeps that through the editor; a new one does not take it', () => {
+    const value: HeaderFooter = {
+      text: '',
+      paras: [
+        { runs: [{ text: 'Line above' }] },
+        { align: 'right', runs: [{ text: 'Text around the picture' }], source: { at: '1' } },
+      ],
+    }
+    const doc = hfDocJson(value)
+    expect(hfValueFromDoc(doc, value).paras!.map((p) => p.source?.at)).toEqual([undefined, '1'])
+    // typed above it, a paragraph of its own does not take the drawing of the last one
+    const fresh: PmNode = { type: 'docParagraph', content: [{ type: 'text', text: 'new' }] }
+    const back = hfValueFromDoc({ type: 'doc', content: [fresh, ...doc.content!] }, value)
+    expect(back.paras!.map((p) => p.runs[0].text)).toEqual([
+      'new',
+      'Line above',
+      'Text around the picture',
+    ])
+    expect(back.paras!.map((p) => p.source?.at)).toEqual([undefined, undefined, '1'])
+  })
+
   it('an untouched row round-trips without a rewrite flag; an edited cell gets one', () => {
     const same = hfValueFromDoc(hfDocJson(RICH), RICH)
     expect(same.paras![0].cells![0].rewrite).toBeUndefined()

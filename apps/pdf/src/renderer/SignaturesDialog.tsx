@@ -1,4 +1,5 @@
 import type { ReactElement } from 'react'
+import { dialogTitle, fieldLabel } from '@genoffice/ui'
 import type { CertificateInfo, PdfSignatureInfo, PdfSignatureProblem } from '../shared/ipc'
 import type { TFunc } from './i18n/locale'
 import { useModalDialog } from './modal-dialog'
@@ -39,22 +40,32 @@ export function overallSignatureStatus(
 
 const formatTime = (iso: string): string => new Date(iso).toLocaleString()
 
-function CertificateRows({ cert, t }: { cert: CertificateInfo; t: TFunc }): ReactElement {
-  const row = (label: string, value: string): ReactElement => (
-    <div className="pdf-prop-row">
-      <span>{label}</span>
-      <em data-tip={value}>{value || '—'}</em>
+function Fact({ label, value }: { label: string; value: string }): ReactElement {
+  return (
+    <div className="dlg-field">
+      <span className="dlg-label">{fieldLabel(label)}</span>
+      <span className="sign-fact" data-tip={value}>
+        {value || '—'}
+      </span>
     </div>
   )
+}
+
+function CertificateRows({ cert, t }: { cert: CertificateInfo; t: TFunc }): ReactElement {
   return (
-    <div className="pdf-prop-table">
-      {row(t('sigSubject'), cert.commonName)}
-      {row(t('sigIssuedBy'), cert.selfSigned ? t('sigSelfSigned') : cert.issuerCommonName)}
-      {row(t('sigValidFrom'), formatTime(cert.validFrom))}
-      {row(t('sigValidTo'), formatTime(cert.validTo))}
-      {row(t('sigKey'), cert.keyAlgorithm)}
-      {row(t('sigSerial'), cert.serialNumber)}
-      {row(t('sigFingerprint'), cert.fingerprint)}
+    <div className="dlg-group">
+      <div className="dlg-grid sign-facts">
+        <Fact label={t('sigSubject')} value={cert.commonName} />
+        <Fact
+          label={t('sigIssuedBy')}
+          value={cert.selfSigned ? t('sigSelfSigned') : cert.issuerCommonName}
+        />
+        <Fact label={t('sigValidFrom')} value={formatTime(cert.validFrom)} />
+        <Fact label={t('sigValidTo')} value={formatTime(cert.validTo)} />
+        <Fact label={t('sigKey')} value={cert.keyAlgorithm} />
+        <Fact label={t('sigSerial')} value={cert.serialNumber} />
+        <Fact label={t('sigFingerprint')} value={cert.fingerprint} />
+      </div>
     </div>
   )
 }
@@ -70,34 +81,29 @@ function SignatureCard({
 }): ReactElement {
   const name = sig.signer?.commonName ?? sig.signerName ?? sig.fieldName
   const detail = (label: string, value?: string): ReactElement | null =>
-    value ? (
-      <div className="pdf-prop-row">
-        <span>{label}</span>
-        <em data-tip={value}>{value}</em>
-      </div>
-    ) : null
+    value ? <Fact label={label} value={value} /> : null
 
   return (
-    <div className={`pdf-sig-card ${sig.status}`}>
-      <div className="pdf-sig-head">
-        <span className={`pdf-sig-pill ${sig.status}`}>{t(STATUS_KEYS[sig.status])}</span>
-        <strong data-tip={name}>
+    <div className={`dlg-group sig-card ${sig.status}`}>
+      <div className="sig-head">
+        <h3 data-tip={name}>
           {sig.kind === 'timestamp' ? t('sigKindTimestamp') : t('sigSignedBy', { name })}
-        </strong>
+        </h3>
         {sig.pageIndex >= 0 && (
-          <button className="pdf-modal-btn" onClick={() => onGoToPage(sig.pageIndex)}>
+          <button type="button" className="dlg-options" onClick={() => onGoToPage(sig.pageIndex)}>
             {t('sigOnPage', { page: sig.pageIndex + 1 })} · {t('sigGoToPage')}
           </button>
         )}
       </div>
+      <p className="sig-verdict">{t(STATUS_KEYS[sig.status])}</p>
       {sig.problems.length > 0 && (
-        <ul className="pdf-sig-problems">
+        <ul className="sig-problems">
           {sig.problems.map((problem) => (
             <li key={problem}>{t(PROBLEM_KEYS[problem])}</li>
           ))}
         </ul>
       )}
-      <div className="pdf-prop-table">
+      <div className="dlg-grid sign-facts">
         {detail(
           sig.signingTimeSigned ? t('sigSignedAt') : t('sigClaimedAt'),
           sig.signingTime ? formatTime(sig.signingTime) : undefined,
@@ -111,13 +117,15 @@ function SignatureCard({
           detail(t('certSign'), t('sigCertified', { level: t(LEVEL_KEYS[sig.certifiedLevel]) }))}
       </div>
       {sig.chain.length > 0 && (
-        <details className="pdf-sig-chain">
+        <details className="sig-chain">
           <summary>
             {t('sigChain')} · {sig.trusted ? t('sigChainTrusted') : t('sigChainUntrusted')}
           </summary>
-          {sig.chain.map((cert) => (
-            <CertificateRows key={cert.fingerprint} cert={cert} t={t} />
-          ))}
+          <div className="dlg-panel">
+            {sig.chain.map((cert) => (
+              <CertificateRows key={cert.fingerprint} cert={cert} t={t} />
+            ))}
+          </div>
         </details>
       )}
     </div>
@@ -138,32 +146,37 @@ export function SignaturesDialog({
 }): ReactElement {
   const dialogRef = useModalDialog(onClose)
   return (
-    <div className="pdf-modal-mask" onClick={onClose}>
+    <div className="modal-backdrop">
       <div
         ref={dialogRef}
-        className="pdf-modal pdf-modal-wide pdf-sig-dialog"
+        className="modal dlg pdf-one pdf-sig-dialog"
         role="dialog"
         aria-modal="true"
         aria-label={t('sigPanelTitle')}
-        onClick={(e) => e.stopPropagation()}
       >
-        <div className="pdf-modal-title">{t('sigPanelTitle')}</div>
-        {signatures.map((sig) => (
-          <SignatureCard
-            key={sig.fieldName}
-            sig={sig}
-            t={t}
-            onGoToPage={(index) => {
-              onGoToPage(index)
-              onClose()
-            }}
-          />
-        ))}
-        <div className="pdf-modal-hint">
-          {t('sigTrustRoots')} {t('sigNoRevocation')}
+        <h2>{dialogTitle(t('sigPanelTitle'))}</h2>
+        <div className="dlg-body">
+          <div className="dlg-panel">
+            {signatures.map((sig) => (
+              <SignatureCard
+                key={sig.fieldName}
+                sig={sig}
+                t={t}
+                onGoToPage={(index) => {
+                  onGoToPage(index)
+                  onClose()
+                }}
+              />
+            ))}
+            <div className="dlg-group">
+              <p className="pdf-dlg-note">
+                {t('sigTrustRoots')} {t('sigNoRevocation')}
+              </p>
+            </div>
+          </div>
         </div>
-        <div className="pdf-modal-actions">
-          <button className="pdf-modal-btn primary" onClick={onClose}>
+        <div className="modal-actions">
+          <button type="button" className="btn-primary" onClick={onClose}>
             {t('ok')}
           </button>
         </div>

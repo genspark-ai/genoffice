@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from 'react'
 import type { CompareGranularity } from '@genoffice/docx-engine'
 import {
   ALL_COMPARE_SETTINGS,
-  COMPARE_SETTING_KEYS,
   effectiveSettings,
   originalLabelAvailable,
   settingAvailable,
@@ -43,6 +42,12 @@ const SETTING_LABELS: Record<CompareSettingKey, StringKey> = {
   textBoxes: 'ribbonCmpDlgTextBoxes',
   fields: 'ribbonCmpDlgFields',
 }
+
+/** Word's two columns */
+const SETTING_COLUMNS: CompareSettingKey[][] = [
+  ['caseChanges', 'comments', 'fields', 'notes', 'formatting', 'headersFooters'],
+  ['moves', 'tables', 'textBoxes', 'whiteSpace'],
+]
 
 const TARGETS: Array<{ value: CompareTarget; label: StringKey }> = [
   { value: 'original', label: 'ribbonCmpDlgOriginal' },
@@ -118,6 +123,7 @@ export function CompareDocumentsDialog({
         <label htmlFor="cmp-label-original">{t('ribbonCmpDlgLabel')}</label>
         {/* always-disabled: Word keeps this box grey in Compare Documents, a comparison takes the revised side's name only */}
         <input
+          className="dlg-input"
           disabled
           id="cmp-label-original"
           name="compare-label-original"
@@ -129,6 +135,7 @@ export function CompareDocumentsDialog({
       <>
         <label htmlFor="cmp-label-original">{t('ribbonCmpDlgLabel')}</label>
         <input
+          className="dlg-input"
           id="cmp-label-original"
           name="compare-label-original"
           type="text"
@@ -149,6 +156,7 @@ export function CompareDocumentsDialog({
         </label>
         <div className="cmp-pick">
           <select
+            className="dlg-input"
             id={`cmp-${side}`}
             name={`compare-${side}`}
             value={value?.kind ?? ''}
@@ -158,7 +166,12 @@ export function CompareDocumentsDialog({
             <option value="current">{t('ribbonCmpDlgCurrent', { name: currentName })}</option>
             {value?.kind === 'file' && <option value="file">{value.name}</option>}
           </select>
-          <button type="button" name={`browse-${side}`} onClick={() => void browse(side)}>
+          <button
+            type="button"
+            className="dlg-options"
+            name={`browse-${side}`}
+            onClick={() => void browse(side)}
+          >
             {t('ribbonCmpDlgBrowse')}
           </button>
         </div>
@@ -166,6 +179,7 @@ export function CompareDocumentsDialog({
           <>
             <label htmlFor="cmp-label-revised">{t('ribbonCmpDlgLabel')}</label>
             <input
+              className="dlg-input"
               id="cmp-label-revised"
               name="compare-label-revised"
               type="text"
@@ -182,15 +196,10 @@ export function CompareDocumentsDialog({
   }
 
   return (
-    <div
-      className="modal-backdrop"
-      ref={keys.ref}
-      onKeyDown={keys.onKeyDown}
-      onMouseDown={(e) => e.target === e.currentTarget && onClose()}
-    >
+    <div className="modal-backdrop" ref={keys.ref} onKeyDown={keys.onKeyDown}>
       {asking ? (
         <div
-          className="modal gs-form cmp-ask"
+          className="modal dlg review-dlg gs-form cmp-ask"
           role="alertdialog"
           aria-modal="true"
           aria-describedby="cmp-ask-text"
@@ -216,7 +225,7 @@ export function CompareDocumentsDialog({
         </div>
       ) : (
         <form
-          className="modal gs-form tco-dialog cmp-dialog"
+          className="modal dlg review-dlg gs-form tco-dialog cmp-dialog"
           noValidate
           onSubmit={(e) => {
             e.preventDefault()
@@ -255,11 +264,14 @@ export function CompareDocumentsDialog({
               '',
             )}
           </h2>
-          <div className="cmp-sides">
-            {sideFields('original')}
+          <div className="dlg-body">
+            <div className="cmp-sides">
+              {sideFields('original')}
+              {sideFields('revised')}
+            </div>
             <button
               type="button"
-              className="cmp-swap"
+              className="dlg-options cmp-swap"
               name="compare-swap"
               title={t('ribbonCmpDlgSwap')}
               aria-label={t('ribbonCmpDlgSwap')}
@@ -273,86 +285,95 @@ export function CompareDocumentsDialog({
             >
               {'⇄'}
             </button>
-            {sideFields('revised')}
-          </div>
-          {error && (
-            <p className="cmp-error" role="alert">
-              {error}
-            </p>
-          )}
-          <button
-            type="button"
-            className="cmp-more"
-            name="compare-options"
-            aria-expanded={expanded}
-            onClick={() => setExpanded((on) => !on)}
-          >
-            {t('ribbonGroupHfOptions')} {expanded ? '▴' : '▾'}
-          </button>
-          {expanded && (
-            <div className="cmp-options">
-              <fieldset>
-                <legend>{t('ribbonCmpDlgSettings')}</legend>
-                <div className="cmp-settings">
-                  {COMPARE_SETTING_KEYS.map((key) => {
-                    const available = settingAvailable(key, target)
-                    return (
-                      <label
-                        key={key}
-                        className="tco-check"
-                        title={available ? undefined : t('ribbonCmpDlgNewOnlyReason')}
-                      >
+            {error && (
+              <p className="cmp-error" role="alert">
+                {error}
+              </p>
+            )}
+            {expanded && (
+              <div className="cmp-options">
+                <fieldset className="dlg-group">
+                  <legend>{t('ribbonCmpDlgSettings')}</legend>
+                  <div className="cmp-settings">
+                    {SETTING_COLUMNS.map((column) => (
+                      <div key={column[0]}>
+                        {column.map((key) => {
+                          const available = settingAvailable(key, target)
+                          return (
+                            <label
+                              key={key}
+                              className="dlg-check tco-check"
+                              title={available ? undefined : t('ribbonCmpDlgNewOnlyReason')}
+                            >
+                              <input
+                                type="checkbox"
+                                name={`compare-${key}`}
+                                checked={available && settings[key]}
+                                disabled={!available}
+                                onChange={(e) =>
+                                  setSettings({ ...settings, [key]: e.target.checked })
+                                }
+                              />
+                              {t(SETTING_LABELS[key])}
+                            </label>
+                          )
+                        })}
+                      </div>
+                    ))}
+                  </div>
+                  {target !== 'new' && (
+                    <p className="cmp-reason">{t('ribbonCmpDlgNewOnlyReason')}</p>
+                  )}
+                </fieldset>
+                <div className="dlg-group cmp-show">
+                  <fieldset className="cmp-show-part">
+                    <legend>{t('ribbonCmpDlgShowAt')}</legend>
+                    {(['char', 'word'] as const).map((value) => (
+                      <label key={value} className="dlg-check tco-check">
                         <input
-                          type="checkbox"
-                          name={`compare-${key}`}
-                          checked={available && settings[key]}
-                          disabled={!available}
-                          onChange={(e) => setSettings({ ...settings, [key]: e.target.checked })}
+                          type="radio"
+                          name="compare-level"
+                          value={value}
+                          checked={granularity === value}
+                          onChange={() => setGranularity(value)}
                         />
-                        {t(SETTING_LABELS[key])}
+                        {t(value === 'char' ? 'ribbonCmpDlgCharLevel' : 'ribbonCmpDlgWordLevel')}
                       </label>
-                    )
-                  })}
+                    ))}
+                  </fieldset>
+                  <fieldset className="cmp-show-part">
+                    <legend>{t('ribbonCmpDlgShowIn')}</legend>
+                    {TARGETS.map(({ value, label: text }) => (
+                      <label key={value} className="dlg-check tco-check">
+                        <input
+                          type="radio"
+                          name="compare-target"
+                          value={value}
+                          checked={target === value}
+                          disabled={!targetAvailable(value, original, revised, canWrite)}
+                          onChange={() => setWanted(value)}
+                        />
+                        {t(text)}
+                      </label>
+                    ))}
+                    {TARGETS.some(
+                      ({ value }) => !targetAvailable(value, original, revised, canWrite),
+                    ) && <p className="cmp-reason">{t('ribbonCmpDlgTargetReason')}</p>}
+                  </fieldset>
                 </div>
-                {target !== 'new' && <p className="cmp-reason">{t('ribbonCmpDlgNewOnlyReason')}</p>}
-              </fieldset>
-              <fieldset>
-                <legend>{t('ribbonCmpDlgShowAt')}</legend>
-                {(['char', 'word'] as const).map((value) => (
-                  <label key={value} className="tco-check">
-                    <input
-                      type="radio"
-                      name="compare-level"
-                      value={value}
-                      checked={granularity === value}
-                      onChange={() => setGranularity(value)}
-                    />
-                    {t(value === 'char' ? 'ribbonCmpDlgCharLevel' : 'ribbonCmpDlgWordLevel')}
-                  </label>
-                ))}
-              </fieldset>
-              <fieldset>
-                <legend>{t('ribbonCmpDlgShowIn')}</legend>
-                {TARGETS.map(({ value, label: text }) => (
-                  <label key={value} className="tco-check">
-                    <input
-                      type="radio"
-                      name="compare-target"
-                      value={value}
-                      checked={target === value}
-                      disabled={!targetAvailable(value, original, revised, canWrite)}
-                      onChange={() => setWanted(value)}
-                    />
-                    {t(text)}
-                  </label>
-                ))}
-                {TARGETS.some(
-                  ({ value }) => !targetAvailable(value, original, revised, canWrite),
-                ) && <p className="cmp-reason">{t('ribbonCmpDlgTargetReason')}</p>}
-              </fieldset>
-            </div>
-          )}
+              </div>
+            )}
+          </div>
           <div className="modal-actions">
+            <button
+              type="button"
+              name="compare-options"
+              aria-expanded={expanded}
+              onClick={() => setExpanded((on) => !on)}
+            >
+              {t('ribbonGroupHfOptions')} {expanded ? '▴' : '▾'}
+            </button>
+            <span className="dlg-actions-gap" />
             <button type="button" onClick={onClose}>
               {t('ribbonCancel')}
             </button>

@@ -1,0 +1,132 @@
+/* Properties, Password, Protection and Link: their own layout on top of dialogs.css */
+
+/* ---- Properties ---- */
+
+.pdf-props-dialog .dlg-panel {
+  grid-template-columns: max-content minmax(300px, 1fr);
+}
+
+.pdf-props-dialog .pdf-props-facts {
+  row-gap: 4px;
+}
+
+/* a long value is cut at the width the fields give the dialog */
+.pdf-props-value {
+  width: 0;
+  min-width: 100%;
+  overflow: hidden;
+  padding-inline-start: 10px;
+  color: var(--text);
+  font-size: 13px;
+  line-height: 20px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ---- Password ---- */
+
+.modal.dlg.pdf-pwd-dialog {
+  width: min(420px, calc(100vw - 48px));
+}
+
+.modal.dlg.pdf-pwd-dialog .modal-desc {
+  margin: 0;
+  color: var(--text-dim);
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+/* the shake must not bring up a scrollbar */
+.pdf-pwd-dialog > .dlg-body {
+  overflow-x: hidden;
+}
+
+.modal.dlg.pdf-pwd-dialog label.fld {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 0 8px;
+  align-items: center;
+  margin: 10px 0 0;
+  color: var(--text);
+  font-weight: 400;
+}
+
+.pdf-pwd-dialog .pwd-wrap {
+  margin: 0;
+}
+
+.modal.dlg.pdf-pwd-dialog .fld .pwd-wrap input {
+  height: 28px;
+  padding: 0 10px;
+  padding-inline-end: 34px;
+  border: 0;
+  border-radius: 7px;
+  background: var(--dlg-field);
+  box-shadow: inset 0 0 0 1px var(--dlg-field-edge);
+}
+
+.modal.dlg.pdf-pwd-dialog .fld .pwd-wrap input:focus {
+  box-shadow: 0 0 0 2px var(--dlg-input-focus);
+}
+
+.modal.dlg.pdf-pwd-dialog .fld .pwd-wrap input.invalid {
+  box-shadow: 0 0 0 1.5px var(--dlg-error);
+}
+
+.pdf-pwd-dialog .pwd-eye {
+  right: auto;
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  inset-inline-end: 3px;
+}
+
+.modal.dlg.pdf-pwd-dialog .fld-error {
+  grid-column: 2;
+  margin-top: 2px;
+  line-height: 16px;
+}
+
+.pdf-pwd-dialog .fld-error[aria-hidden='true'] {
+  visibility: hidden;
+}
+
+.pdf-pwd-dialog .fld.has-error .pwd-wrap {
+  animation: pdf-dlg-pwd-shake 0.4s ease;
+}
+
+@keyframes pdf-dlg-pwd-shake {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+
+  20% {
+    transform: translateX(-6px);
+  }
+
+  40% {
+    transform: translateX(6px);
+  }
+
+  60% {
+    transform: translateX(-4px);
+  }
+
+  80% {
+    transform: translateX(4px);
+  }
+}
+
+/* ---- Protection ---- */
+
+.modal.dlg.pdf-protect-dialog .pdf-dlg-note {
+  margin-bottom: 14px;
+}
+
+/* ---- Link ---- */
+
+.pdf-link-dialog .dlg-panel {
+  grid-template-columns: max-content minmax(300px, 1fr);
+}

@@ -1,6 +1,7 @@
 /**
- * The Picture Format tab on a picture in a line of text: the Adjust, alignment
- * and Crop controls a picture block has, each running the block's command.
+ * The Picture Format tab on a picture in a line of text: the Adjust and Crop
+ * controls a picture block has, each running the block's command. Alignment is
+ * the Home tab's, as in Word, and its buttons show where the picture stands.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { act, createElement } from 'react'
@@ -62,7 +63,13 @@ async function mount(bodyXml: string, name: string, runs = true) {
   mounted = { editor, root, container }
   const tipped = (key: Parameters<typeof t>[0]) =>
     container.querySelector(`.ribbon-body [data-tip="${t(key)}"]`) as HTMLButtonElement | null
-  return { editor, pos, render, tipped, onCommand }
+  const showHome = () => {
+    const home = [...container.querySelectorAll<HTMLButtonElement>('.ribbon-tab')].find(
+      (tab) => tab.textContent === t('ribbonTabHome'),
+    )
+    act(() => home!.click())
+  }
+  return { editor, pos, render, tipped, onCommand, showHome }
 }
 
 describe('Picture Format on a picture in a line of text', () => {
@@ -94,8 +101,10 @@ describe('Picture Format on a picture in a line of text', () => {
       expect(tipped(tip)!.disabled, tip).toBe(true)
   })
 
-  it('aligns the paragraph from the alignment group, which shows where it stands', async () => {
-    const { editor, render, tipped } = await mount(AMONG_TEXT, 'docInlineImage')
+  it('aligns the paragraph from the Home tab, which shows where it stands', async () => {
+    const { editor, render, tipped, showHome } = await mount(AMONG_TEXT, 'docInlineImage')
+    expect(tipped('ribbonAlignLeftTip')).toBeNull()
+    showHome()
     expect(tipped('ribbonAlignLeftTip')!.className).toContain('active')
     act(() => tipped('ribbonAlignCenterTip')!.click())
     expect(editor.state.doc.child(0).attrs.align).toBe('center')
@@ -107,14 +116,18 @@ describe('Picture Format on a picture in a line of text', () => {
 })
 
 describe('Picture Format on a picture block', () => {
-  it('keeps its controls and its own alignment', async () => {
-    const { editor, pos, render, tipped } = await mount(ALONE, 'docProtected')
+  it('keeps its controls, and the Home tab shows and sets its own alignment', async () => {
+    const { editor, pos, render, tipped, showHome } = await mount(ALONE, 'docProtected')
     for (const tip of ['ribbonRemoveBgTip', 'ribbonReplacePictureTip', 'ribbonCropTip'] as const)
       expect(tipped(tip)!.disabled, tip).toBe(false)
+    expect(tipped('ribbonAlignRightTip')).toBeNull()
+    showHome()
+    expect(tipped('ribbonAlignLeftTip')!.className).toContain('active')
     act(() => tipped('ribbonAlignRightTip')!.click())
     expect(editor.state.doc.nodeAt(pos)!.attrs.imageAlign).toBe('right')
     render()
     expect(tipped('ribbonAlignRightTip')!.className).toContain('active')
+    expect(tipped('ribbonAlignLeftTip')!.className).not.toContain('active')
     act(() => tipped('ribbonAlignLeftTip')!.click())
     expect(editor.state.doc.nodeAt(pos)!.attrs.imageAlign).toBeNull()
   })

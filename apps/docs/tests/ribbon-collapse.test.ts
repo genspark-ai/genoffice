@@ -1,12 +1,19 @@
 // Word for Mac model: the selected tab collapses, any tab expands (and stays
 // expanded), the collapsed tab row has no selected tab.
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, createElement, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import { isRibbonToggleShortcut, readRibbonCollapsed, useRibbonCollapse } from '@genoffice/ui'
+import {
+  isRibbonToggleShortcut,
+  readRibbonCollapsed,
+  RibbonAiButton,
+  useRibbonCollapse,
+} from '@genoffice/ui'
 
 const TABS = ['home', 'insert'] as const
 const LABELS = { collapse: 'Collapse', expand: 'Expand' }
+
+const onToggleAi = vi.fn()
 
 function Ribbon() {
   const collapse = useRibbonCollapse('t.ribbon', LABELS)
@@ -17,6 +24,12 @@ function Ribbon() {
     createElement(
       'div',
       { className: 'ribbon-tabs', onDoubleClick: collapse.onTabsDoubleClick },
+      createElement(RibbonAiButton, {
+        state: collapse,
+        open: false,
+        tip: 'Genspark',
+        onToggle: onToggleAi,
+      }),
       ...TABS.map((name) =>
         createElement(
           'button',
@@ -101,6 +114,45 @@ describe('ribbon collapse', () => {
     expect(collapsed()).toBe(true)
     dblclick('home')
     expect(collapsed()).toBe(false)
+  })
+
+  const ai = () => document.querySelector<HTMLButtonElement>('.ribbon-ai-btn')
+  const toggleKey = () =>
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'F1', ctrlKey: true }))
+    })
+
+  it('collapsed, the Genspark entry leads the tab row and leaves the ribbon collapsed', () => {
+    expect(ai()).toBeNull()
+    toggleKey()
+    expect(document.querySelector('.ribbon-tabs')!.firstElementChild).toBe(ai())
+    act(() => ai()!.click())
+    expect(onToggleAi).toHaveBeenCalledTimes(1)
+    expect(collapsed()).toBe(true)
+    toggleKey()
+    expect(ai()).toBeNull()
+  })
+
+  it('the entry comes with the collapse, and the rest of that double-click is dropped', () => {
+    const at = { bubbles: true, cancelable: true, clientX: 40, clientY: 20 }
+    const press = (el: Element, x = at.clientX) =>
+      act(() => {
+        el.dispatchEvent(new MouseEvent('mousedown', { ...at, clientX: x }))
+        el.dispatchEvent(new MouseEvent('click', { ...at, clientX: x }))
+      })
+    onToggleAi.mockClear()
+    press($('home'))
+    expect(collapsed()).toBe(true)
+    expect(ai()).not.toBeNull()
+    // the row moved: the second click falls on whatever is there now
+    press(ai()!)
+    press($('insert'))
+    act(() => void $('insert').dispatchEvent(new MouseEvent('dblclick', at)))
+    expect(onToggleAi).not.toHaveBeenCalled()
+    expect(collapsed()).toBe(true)
+    // a press elsewhere is a new one, however soon
+    press(ai()!, 10)
+    expect(onToggleAi).toHaveBeenCalledTimes(1)
   })
 
   it('a held shortcut (key repeat) does not re-toggle', () => {

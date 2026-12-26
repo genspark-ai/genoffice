@@ -3,6 +3,7 @@ import { mkdtemp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { launchShell, closeAndSaveVideo, waitForPageWithUrl } from './helpers'
+import { pressCell } from './sheets-grid'
 
 process.env.GENOFFICE_DEBUG_HOOKS = '1'
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control'
@@ -45,15 +46,7 @@ test('paste special: transpose, add operation, paste link, undo', async () => {
       timeout: 30_000,
     })
     await sheets.waitForTimeout(1_500)
-    const grid = await sheets.evaluate(() => {
-      for (const canvas of document.querySelectorAll('canvas')) {
-        const rect = canvas.getBoundingClientRect()
-        if (rect.width > 500 && rect.height > 300) return { x: rect.x, y: rect.y }
-      }
-      return null
-    })
-    if (!grid) throw new Error('worksheet canvas not found')
-    await sheets.mouse.click(grid.x + 46 + 43, grid.y + 24 + 12)
+    await pressCell(sheets, 0, 0)
 
     const values = (r: number, c: number, rows: number, cols: number) =>
       sheets.evaluate(
@@ -97,8 +90,8 @@ test('paste special: transpose, add operation, paste link, undo', async () => {
     const dialog = sheets.locator('.paste-special-dialog')
     await expect(dialog).toBeVisible()
     await sheets.screenshot({ path: 'test-results/paste-special-dialog.png' })
-    await dialog.locator('.paste-special-flags input[type=checkbox]').nth(1).check()
-    await dialog.locator('.dialog-actions .primary-action').click()
+    await dialog.locator('.paste-special-switches input[type=checkbox]').nth(1).check()
+    await dialog.locator('.modal-actions .primary').click()
     await expect(dialog).toBeHidden()
     await expect(async () => {
       expect(await values(0, 3, 2, 2)).toEqual([
@@ -112,7 +105,7 @@ test('paste special: transpose, add operation, paste link, undo', async () => {
     await sheets.keyboard.press('Control+Alt+v')
     await expect(dialog).toBeVisible()
     await dialog.locator('.paste-special-operations input[type=radio]').nth(1).check()
-    await dialog.locator('.dialog-actions .primary-action').click()
+    await dialog.locator('.modal-actions .primary').click()
     await expect(dialog).toBeHidden()
     await expect(async () => {
       expect(await values(0, 3, 2, 2)).toEqual([
@@ -138,7 +131,7 @@ test('paste special: transpose, add operation, paste link, undo', async () => {
       void debug.univerAPI.executeCommand('sheets.paste-special.open')
     })
     await expect(dialog).toBeVisible()
-    await dialog.locator('.dialog-actions .secondary').first().click()
+    await dialog.locator('.modal-actions button').first().click()
     await expect(dialog).toBeHidden()
     await expect(async () => {
       const formulas = await sheets.evaluate(() => {
@@ -183,7 +176,7 @@ test('paste special: transpose, add operation, paste link, undo', async () => {
     await sheets.keyboard.press('Control+Alt+v')
     await expect(dialog).toBeVisible()
     await dialog.locator('.paste-special-operations input[type=radio]').nth(1).check()
-    await dialog.locator('.dialog-actions .primary-action').click()
+    await dialog.locator('.modal-actions .primary').click()
     await expect(dialog).toBeHidden()
     await expect(async () => {
       expect(await values(3, 0, 1, 1)).toEqual([[11]])
@@ -201,8 +194,8 @@ test('paste special: transpose, add operation, paste link, undo', async () => {
     await activate(5, maxColumns - 1, 1, 1)
     await sheets.keyboard.press('Control+Alt+v')
     await expect(dialog).toBeVisible()
-    await dialog.locator('.paste-special-flags input[type=checkbox]').nth(1).check()
-    await dialog.locator('.dialog-actions .primary-action').click()
+    await dialog.locator('.paste-special-switches input[type=checkbox]').nth(1).check()
+    await dialog.locator('.modal-actions .primary').click()
     await expect(dialog).toBeHidden()
     await expect(async () => {
       expect(await values(5, maxColumns - 1, 2, 2)).toEqual([

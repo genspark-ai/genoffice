@@ -2,6 +2,8 @@ import { createElement, useState } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 
 import type { FluentIcon } from '@fluentui/react-icons'
+import { dialogTitle } from '@genoffice/ui'
+
 import { ICON_CATALOG } from './icon-catalog'
 import { useI18n } from './i18n/locale'
 import { useModalDialog } from './modal-dialog'
@@ -78,70 +80,81 @@ export function IconsDialog({
 
   const modal = useModalDialog(onClose)
   return (
-    <div className="dialog-backdrop" onClick={onClose}>
+    <div className="modal-backdrop dialog-backdrop">
       <div
-        className="format-cells-dialog icons-dialog"
+        className="modal dlg icons-dialog"
         role="dialog"
         {...modal}
         aria-label={t('dlgIconsTitle')}
-        onClick={(event) => event.stopPropagation()}
       >
-        <header>{t('dlgIconsTitle')}</header>
-        <div className="icons-toolbar">
-          <input
-            type="search"
-            value={query}
-            placeholder={t('dlgIconsSearch')}
-            onChange={(event) => setQuery(event.target.value)}
-          />
-          <div className="icons-colors" role="radiogroup" aria-label={t('dlgIconsColor')}>
-            {COLORS.map((candidate) => (
-              <button
-                key={candidate}
-                type="button"
-                role="radio"
-                aria-checked={candidate === color}
-                className={candidate === color ? 'active' : ''}
-                style={{ background: candidate }}
-                data-tip={candidate}
-                aria-label={candidate}
-                onClick={() => setColor(candidate)}
-              />
-            ))}
+        <h2>{dialogTitle(t('dlgIconsTitle'))}</h2>
+        <div className="dlg-body">
+          <div className="icons-toolbar">
+            <input
+              className="dlg-input"
+              type="search"
+              value={query}
+              aria-label={t('dlgIconsSearch')}
+              placeholder={t('dlgIconsSearch')}
+              onChange={(event) => setQuery(event.target.value)}
+            />
+            <div className="icons-colors" role="radiogroup" aria-label={t('dlgIconsColor')}>
+              {COLORS.map((candidate) => (
+                <button
+                  key={candidate}
+                  type="button"
+                  role="radio"
+                  aria-checked={candidate === color}
+                  className={candidate === color ? 'active' : undefined}
+                  style={{ background: candidate }}
+                  data-tip={candidate}
+                  aria-label={candidate}
+                  onClick={() => setColor(candidate)}
+                />
+              ))}
+            </div>
+          </div>
+          <div className="icons-columns">
+            <nav className="dlg-list">
+              {ICON_CATALOG.map((category, index) => {
+                const current = trimmed === '' && index === categoryIndex
+                return (
+                  <button
+                    key={category.labelKey}
+                    type="button"
+                    aria-current={current ? 'true' : undefined}
+                    className={current ? 'active' : undefined}
+                    onClick={() => {
+                      setQuery('')
+                      setCategoryIndex(index)
+                    }}
+                  >
+                    {t(category.labelKey)}
+                  </button>
+                )
+              })}
+            </nav>
+            <div className="icons-shown">
+              <div className="icons-grid" style={{ color }}>
+                {shown.map((entry) => (
+                  <button
+                    key={entry.name}
+                    type="button"
+                    disabled={busy}
+                    data-tip={entry.name}
+                    aria-label={entry.name}
+                    onClick={() => pick(entry.icon, entry.name)}
+                  >
+                    <entry.icon />
+                  </button>
+                ))}
+              </div>
+              {shown.length === 0 && <p className="dlg-note">{t('dlgIconsNoResults')}</p>}
+            </div>
           </div>
         </div>
-        {trimmed === '' && (
-          <nav className="dialog-tabs">
-            {ICON_CATALOG.map((category, index) => (
-              <button
-                key={category.labelKey}
-                className={index === categoryIndex ? 'active' : ''}
-                onClick={() => setCategoryIndex(index)}
-              >
-                {t(category.labelKey)}
-              </button>
-            ))}
-          </nav>
-        )}
-        <section className="dialog-body">
-          <div className="icons-grid" style={{ color }}>
-            {shown.map((entry) => (
-              <button
-                key={entry.name}
-                type="button"
-                disabled={busy}
-                data-tip={entry.name}
-                aria-label={entry.name}
-                onClick={() => pick(entry.icon, entry.name)}
-              >
-                <entry.icon />
-              </button>
-            ))}
-          </div>
-          {shown.length === 0 && <p className="dialog-note">{t('dlgIconsNoResults')}</p>}
-        </section>
-        <div className="dialog-actions">
-          <button className="secondary" onClick={onClose}>
+        <div className="modal-actions">
+          <button type="button" onClick={onClose}>
             {t('dlgClose')}
           </button>
         </div>

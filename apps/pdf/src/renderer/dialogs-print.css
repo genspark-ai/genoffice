@@ -1,0 +1,313 @@
+/* Print, Page Setup and two-sided printing by hand: their own layout on top of dialogs.css */
+
+/* ---- Print: the sheets on the left, the options scrolling on the right ---- */
+
+.modal.dlg.pdf-print-dialog {
+  width: min(880px, calc(100vw - 48px));
+}
+
+.pdf-print-dialog > .dlg-body {
+  display: flex;
+  gap: 22px;
+  /* shrinks in a short window; a fixed height keeps the dialog still while options unfold */
+  height: 560px;
+  overflow: hidden;
+}
+
+.pdf-print-dialog .dlg-panel {
+  flex: none;
+  width: 400px;
+  /* long labels widen the column at the preview's expense */
+  min-width: min-content;
+  margin: -4px;
+  padding: 4px;
+  overflow-y: auto;
+}
+
+/* the error under a field has to fit on its one line */
+.modal.dlg.pdf-print-dialog .dlg-panel {
+  grid-template-columns: max-content minmax(260px, 1fr);
+}
+
+.pdf-print-dialog > .modal-actions {
+  flex-wrap: wrap;
+}
+
+.pdf-print-pane {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  overflow: hidden;
+  border-radius: 8px;
+  background: var(--color-bg-subtle);
+  color: var(--text-dim);
+  font-size: 12px;
+}
+
+.pdf-print-paper-size {
+  flex: none;
+  padding: 10px 12px 0;
+  text-align: center;
+}
+
+.pdf-print-room {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  min-height: 0;
+  padding: 14px 18px;
+  overflow: hidden;
+}
+
+.pdf-print-sheet {
+  flex: none;
+  background: var(--dlg-paper);
+  box-shadow: 0 0 0 1px var(--border-subtle);
+}
+
+.pdf-print-sheet.grayscale {
+  filter: grayscale(1);
+}
+
+.pdf-print-nav {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 4px 12px;
+  padding: 6px 12px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.pdf-print-nav > input {
+  flex: 1 0 100%;
+}
+
+.pdf-print-nav > span {
+  min-width: 48px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.pdf-print-nav > button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.pdf-print-nav > button:hover:not(:disabled) {
+  background: var(--active-bg);
+}
+
+.pdf-print-nav > button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+:is(.pdf-print-nav > button, .pdf-print-more):focus-visible {
+  outline: 2px solid var(--dlg-focus-ring);
+}
+
+[dir='rtl'] .pdf-print-nav svg {
+  transform: scaleX(-1);
+}
+
+/* a check box or a remark belongs to the field above it */
+.pdf-print-dialog .dlg-grid > :is(.dlg-check, .dlg-options, .pdf-dlg-note) {
+  grid-column: 2;
+}
+
+.pdf-print-dialog .dlg-grid > .dlg-options {
+  margin: 0;
+}
+
+.pdf-print-wide > .gs-dd {
+  grid-column: 1 / -1;
+}
+
+.pdf-print-dialog .dlg-grid + :is(.dlg-grid, .pdf-dlg-note) {
+  margin-top: 8px;
+}
+
+.modal.dlg .pdf-print-range {
+  width: calc(100% - 24px);
+  margin-inline-start: 24px;
+}
+
+.modal.dlg.pdf-print-dialog .dlg-check-list > .pdf-field-error {
+  grid-column: auto;
+  width: calc(100% - 24px);
+  min-width: 0;
+  margin-bottom: -7px;
+  margin-inline-start: 24px;
+}
+
+.pdf-print-more {
+  display: inline-flex;
+  align-items: center;
+  justify-self: start;
+  gap: 6px;
+  margin: 12px 0 0;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--text);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+[dir='rtl'] .pdf-print-more svg {
+  transform: scaleX(-1);
+}
+
+.pdf-print-more[aria-expanded='true'] svg {
+  transform: rotate(90deg);
+}
+
+.pdf-print-more + .dlg-grid {
+  margin-top: 10px;
+}
+
+.pdf-print-custom {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+}
+
+.pdf-print-custom .number-spin {
+  width: 96px;
+}
+
+.pdf-print-sheets {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text);
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.pdf-print-sheets .number-spin {
+  flex: 1;
+}
+
+/* no room for two columns: the preview stands over the options */
+@media (max-width: 640px) {
+  .pdf-print-dialog > .dlg-body {
+    flex-direction: column;
+    overflow-y: auto;
+  }
+
+  .pdf-print-pane {
+    flex: none;
+    height: 260px;
+  }
+
+  .pdf-print-dialog .dlg-panel {
+    width: auto;
+    margin: 0;
+    padding: 0;
+    overflow: visible;
+  }
+}
+
+/* ---- Page Setup: the sheet beside its fields ---- */
+
+.pdf-page-setup > .dlg-body {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 20px;
+}
+
+.pdf-page-setup .dlg-panel {
+  /* of one width whatever the printer and the paper are called */
+  grid-template-columns: max-content 240px;
+}
+
+.pdf-setup-picture {
+  flex: none;
+  width: 228px;
+  height: 228px;
+}
+
+.pdf-setup-sheet {
+  display: flex;
+  padding: 7px;
+  border: 1px solid var(--dlg-paper-ink-faint);
+  background: var(--dlg-paper);
+}
+
+.pdf-setup-sheet > span {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  overflow: hidden;
+  border: 1px dashed var(--dlg-paper-rule);
+  color: var(--dlg-paper-ink-mid);
+  font-size: 12px;
+  text-align: center;
+}
+
+.pdf-setup-turn {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+}
+
+/* ---- Two-sided printing by hand ---- */
+
+.modal.dlg.pdf-duplex-dialog {
+  width: min(440px, calc(100vw - 48px));
+}
+
+.pdf-duplex-dialog .dlg-group {
+  row-gap: 14px;
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.pdf-duplex-dialog :is(p, ol) {
+  margin: 0;
+}
+
+.pdf-duplex-dialog ol {
+  display: grid;
+  gap: 6px;
+  padding-inline-start: 20px;
+}
+
+.pdf-turn-picture svg {
+  fill: none;
+  stroke: var(--text-dim);
+  stroke-width: 1.25;
+}
+
+.pdf-turn-picture rect {
+  fill: var(--dlg-paper);
+  stroke: var(--dlg-paper-ink-faint);
+}
+
+.pdf-turn-picture text {
+  fill: var(--dlg-paper-ink-mid);
+  stroke: none;
+  font-size: 18px;
+  text-anchor: middle;
+}

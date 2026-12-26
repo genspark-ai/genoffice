@@ -12,6 +12,7 @@ const VIEW = {
   showAi: false,
   showMarks: false,
   showStylesPane: false,
+  showPicturePane: false,
   readOnlyRecommended: false,
   mergePreview: false,
   hasComments: false,

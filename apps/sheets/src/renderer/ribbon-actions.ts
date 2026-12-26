@@ -94,6 +94,7 @@ import {
   type ReorderGateVerdict,
 } from './reorder-gate'
 import { runStreamedErrorCheck } from './error-checking'
+import { sortExpansion, type SortBounds, type SortExpansion } from './sort-expansion'
 import {
   hyperlinkEditAt,
   isSheetRemoved,
@@ -120,6 +121,7 @@ import {
   handleRefreshAllPivots,
   type PivotActionContext,
 } from './pivot-actions'
+import { CENTER_ACROSS_ALIGN, isBlankCell } from './center-across'
 import { INDENT_STEP_PX, indentStepsOf, normalizeHexColor } from './selection-format'
 import { collectDependents, collectPrecedents, installTraceArrows } from './trace-arrows'
 import { stepFontSize } from './font-size-ladder'
@@ -144,6 +146,7 @@ import {
   lazySheetScreenExtent,
   type LazyWorkbookState,
   type UniverRuntime,
+  type UniverWorksheet,
 } from './univer-state'
 import { stepSelectionDecimals } from './decimal-step'
 import {
@@ -156,6 +159,7 @@ import {
 } from './visual-actions'
 import type { ChartDialogKind, ChartEditData, ShapeEditChanges } from './WorkbookVisuals'
 import { clampZoomPercent, percentFromRatio, stepZoomPercent } from './zoom-range'
+import { EXCEL_MAX_COL_WIDTH_CHARS, EXCEL_MAX_ROW_HEIGHT_PT } from './axis-size-limit'
 
 /** The App refs/state the ribbon dispatcher needs; built fresh per call. */
 export interface RibbonCommandContext {
@@ -198,6 +202,9 @@ export interface RibbonCommandContext {
   setChartDialog: (dialog: { kind: ChartDialogKind; editKey: string }) => void
   setSymbolDialogOpen: (open: boolean) => void
   openCellsDialog: (mode: CellsMode) => void
+  /// Opens the Sort Warning; `answer` gets true for "expand the selection", false for "continue
+  /// with the current selection", and is not called on Cancel.
+  askSortExpansion: (answer: (expand: boolean) => void) => void
   setScreenshotDialogOpen: (open: boolean) => void
   setIconsDialogOpen: (open: boolean) => void
   setEquationDialogOpen: (open: boolean) => void
@@ -241,6 +248,15 @@ function cellEditorHoldsText(runtime: UniverRuntime): boolean {
 /// ("h:mm:ss AM/PM") legitimately contain colons.
 const EXTRA_SEGMENT_COMMANDS = new Set(['cellprot', 'sort-custom', 'border'])
 
+/// `align:` arguments written straight to the style's `ht`. General is 0,
+/// a value of the cell's own: without one it would show its row's or column's.
+const RAW_HORIZONTAL: Record<string, number> = {
+  general: 0,
+  justify: 4,
+  distributed: 6,
+  centerContinuous: CENTER_ACROSS_ALIGN,
+}
+
 /// Univer's built-in header sizes, restored when headings toggle back on.
 const DEFAULT_ROW_HEADER_WIDTH = 46
 const DEFAULT_COLUMN_HEADER_HEIGHT = 20
@@ -259,6 +275,119 @@ const BORDER_LINE_STYLE_TYPES: Record<string, BorderStyleTypes> = {
   hair: BorderStyleTypes.HAIR,
   dashed: BorderStyleTypes.DASHED,
   dotted: BorderStyleTypes.DOTTED,
+}
+
+type ActiveRange = NonNullable<ReturnType<ActiveWorkbook['getActiveRange']>>
+
+/// What the gate on the engine's reorder commands (App) answers for these cells.
+function reorderVerdict(
+  state: LazyWorkbookState,
+  sheetId: string,
+  bounds: readonly SortBounds[],
+): ReorderGateVerdict {
+  return reorderGate({
+    formulaMode: state.formulaMode,
+    preloadComplete: state.flags.preloadComplete,
+    preloadRunning: state.flags.preloadRunning,
+    isAddedSheet: state.editJournal.sheets.added.has(sheetId),
+    cellCounts: workbookCellCounts(state.file.sheets),
+    rangeCells: largestRangeCells(bounds),
+    rangeHasStreamedFormulas: () => rangeHasStreamedFormulas(state, sheetId, bounds),
+  })
+}
+
+function rangeBounds(range: ActiveRange): SortBounds {
+  const startRow = range.getRow()
+  const startColumn = range.getColumn()
+  return {
+    startRow,
+    endRow: startRow + range.getHeight() - 1,
+    startColumn,
+    endColumn: startColumn + range.getWidth() - 1,
+  }
+}
+
+/**
+ * What the Sort Warning has to offer before a sort of the selection: the
+ * selection with the data next to it, or null when nothing lies next to it.
+ * Null too when the sort is going to be refused, by the sheet's protection or
+ * by the gate on a workbook that is not fully loaded (its cells are not all
+ * here to be looked at): the refusal then explains itself as it did before,
+ * without a question in front of it. A selection that cannot be looked at is
+ * not asked about either.
+ */
+export function sortExpansionOffer(
+  state: LazyWorkbookState | null,
+  worksheet: UniverWorksheet | undefined,
+  range: ActiveRange,
+): SortExpansion | null {
+  if (!worksheet) return null
+  try {
+    const selection = rangeBounds(range)
+    if (state) {
+      const sheetId = worksheet.getSheetId()
+      const protection = effectiveSheetProtection(state, sheetId)
+      if (!protection || (protection.protected && !protection.allow.sort)) return null
+      if (reorderVerdict(state, sheetId, [selection]) !== 'allow') return null
+    }
+    const sheet = worksheet.getSheet()
+    // The last used row keeps whole columns from being read to the sheet's end. Sideways the
+    // first empty column ends the reading, so the last used one is not looked for: finding it
+    // takes a pass over every row.
+    return sortExpansion(
+      (row, column) => !isBlankCell(sheet.getCellRaw(row, column) ?? null),
+      selection,
+      { row: worksheet.getLastRow(), column: worksheet.getMaxColumns() - 1 },
+    )
+  } catch {
+    return null
+  }
+}
+
+/// Selects what "expand the selection" sorts, so the grid shows it, and returns it.
+function selectSortExpansion(
+  worksheet: UniverWorksheet,
+  range: ActiveRange,
+  expansion: SortExpansion,
+): ActiveRange {
+  const { startColumn, endColumn } = expansion.range
+  return worksheet.getRange({ ...range.getRange(), startColumn, endColumn }).activate()
+}
+
+/**
+ * Ribbon Custom Sort: asks the Sort Warning's question first, where it has one,
+ * so the Sort dialog lists the columns of what will be sorted. `open` opens the
+ * dialog; it gets the column the selection started on when the selection grew,
+ * so the first level still stands on that one, and null otherwise.
+ */
+export function prepareCustomSort(
+  ctx: RibbonCommandContext,
+  open: (keyColumn: number | null) => void,
+): void {
+  const workbook = ctx.univerRef.current?.univerAPI.getActiveWorkbook()
+  const worksheet = workbook?.getActiveSheet()
+  const range = workbook?.getActiveRange()
+  // one row is refused when the dialog is confirmed, as before
+  const expansion =
+    range && range.getHeight() >= 2
+      ? sortExpansionOffer(ctx.lazyWorkbookRef.current, worksheet, range)
+      : null
+  if (!worksheet || !range || !expansion) {
+    open(null)
+    return
+  }
+  ctx.askSortExpansion((expand) => {
+    if (!expand) {
+      open(null)
+      return
+    }
+    try {
+      selectSortExpansion(worksheet, range, expansion)
+      open(range.getColumn())
+    } catch (error: unknown) {
+      ctx.setMessage(error instanceof Error ? error.message : t('appCommandFailed'))
+    }
+  })
 }
 
 /** Splits a `name:argument[:extra]` ribbon style command (see above). */
@@ -1434,8 +1563,9 @@ export function handleRibbonCommand(ctx: RibbonCommandContext, command: string):
     }
     const isRow = command.startsWith('row-height:')
     const value = Number(command.slice(command.indexOf(':') + 1))
-    // file units: points for rows (max 409.5), character width for columns (max 255)
-    if (!Number.isFinite(value) || value < 0 || value > (isRow ? 409.5 : 255)) return
+    // file units: points for rows, character width for columns
+    const max = isRow ? EXCEL_MAX_ROW_HEIGHT_PT : EXCEL_MAX_COL_WIDTH_CHARS
+    if (!Number.isFinite(value) || value < 0 || value > max) return
     const area = active.getRange()
     const pixels = Math.round(isRow ? (value * 96) / 72 : characterWidthToPixels(value))
     const first = isRow ? area.startRow : area.startColumn
@@ -1561,6 +1691,19 @@ export function handleRibbonCommand(ctx: RibbonCommandContext, command: string):
       undoTopBefore,
     )
   }
+  // The facade's "no line" takes the underline and the strikethrough off together. One of them
+  // alone goes by the command the facade itself uses, which leaves filtered-out rows as they are.
+  const clearFontLine = (type: 'ul' | 'st'): void => {
+    const workbook = runtime.univerAPI.getActiveWorkbook()
+    const sheet = workbook?.getActiveSheet()
+    if (!workbook || !sheet) return
+    runtime.univerAPI.syncExecuteCommand('sheet.command.set-style', {
+      unitId: workbook.getId(),
+      subUnitId: sheet.getSheetId(),
+      range: range.getRange(),
+      style: { type, value: null },
+    })
+  }
   try {
     const style = selectionStyle(range)
     switch (name) {
@@ -1614,15 +1757,9 @@ export function handleRibbonCommand(ctx: RibbonCommandContext, command: string):
           } as unknown as ICellData)
           break
         }
-        range.setFontLine(
-          argument
-            ? argument === 'on'
-              ? 'underline'
-              : null
-            : style.ul?.s === BooleanNumber.TRUE
-              ? null
-              : 'underline',
-        )
+        if (argument ? argument === 'on' : style.ul?.s !== BooleanNumber.TRUE)
+          range.setFontLine('underline')
+        else clearFontLine('ul')
         break
       }
       case 'superscript':
@@ -1652,26 +1789,18 @@ export function handleRibbonCommand(ctx: RibbonCommandContext, command: string):
           void runtime.univerAPI.executeCommand(SetInlineFormatStrikethroughCommand.id)
           break
         }
-        range.setFontLine(
-          argument
-            ? argument === 'on'
-              ? 'line-through'
-              : null
-            : style.st?.s === BooleanNumber.TRUE
-              ? null
-              : 'line-through',
-        )
+        if (argument ? argument === 'on' : style.st?.s !== BooleanNumber.TRUE)
+          range.setFontLine('line-through')
+        else clearFontLine('st')
         break
       case 'align':
-        // justify/distributed set the raw style key (same mutation shape,
-        // journals identically). The facade helper only accepts
+        // The alignments the facade helper lacks set the raw style key (same
+        // mutation shape, journals identically). The helper only accepts
         // 'left' | 'center' | 'normal' — and 'normal' (confusingly) maps to
         // RIGHT — so translate 'right' before calling it; anything else
         // would hit its throwing default branch.
-        if (argument === 'justify' || argument === 'distributed') {
-          range.setValue({
-            s: { ht: argument === 'justify' ? 4 : 6 },
-          } as unknown as ICellData)
+        if (Object.hasOwn(RAW_HORIZONTAL, argument)) {
+          range.setValue({ s: { ht: RAW_HORIZONTAL[argument] } } as unknown as ICellData)
         } else {
           range.setHorizontalAlignment(
             argument === 'right' ? 'normal' : (argument as 'left' | 'center'),
@@ -1963,10 +2092,39 @@ export function handleRibbonCommand(ctx: RibbonCommandContext, command: string):
           ctx.setMessage(t('appSortSelectRows'))
           return
         }
-        // Set the outcome message first: if the streaming gate cancels the
-        // sort command, its explanation lands afterwards and wins.
-        ctx.setMessage(argument === 'asc' ? t('appSortedAsc') : t('appSortedDesc'))
-        range.sort({ column: 0, ascending: argument === 'asc' })
+        const ascending = argument === 'asc'
+        const sortSelection = (): void => {
+          // Set the outcome message first: if the streaming gate cancels the
+          // sort command, its explanation lands afterwards and wins.
+          ctx.setMessage(ascending ? t('appSortedAsc') : t('appSortedDesc'))
+          range.sort({ column: 0, ascending })
+        }
+        // Part of a block of data: sorted alone, its rows would no longer
+        // line up with the columns next to it, so Excel's Sort Warning asks.
+        const expansion = sortExpansionOffer(ctx.lazyWorkbookRef.current, worksheet, range)
+        if (!worksheet || !expansion) {
+          sortSelection()
+          return
+        }
+        ctx.askSortExpansion((expand) => {
+          try {
+            if (!expand) {
+              sortSelection()
+              return
+            }
+            // Still sorted by the column the selection started on, which is
+            // no longer the first one of what is sorted: the message names it.
+            const expanded = selectSortExpansion(worksheet, range, expansion)
+            ctx.setMessage(
+              t(ascending ? 'appSortedAscBy' : 'appSortedDescBy', {
+                col: columnLabel(range.getColumn()),
+              }),
+            )
+            expanded.sort({ column: expansion.keyOffset, ascending })
+          } catch (error: unknown) {
+            ctx.setMessage(error instanceof Error ? error.message : t('appCommandFailed'))
+          }
+        })
         return
       }
       case 'autofn': {
@@ -2113,15 +2271,7 @@ export function handleRibbonCommand(ctx: RibbonCommandContext, command: string):
           ]
           // Same gate as sorting: rows are compared and moved, so every cell
           // must be resident and none may be a formula the engine does not hold.
-          const verdict = reorderGate({
-            formulaMode: state.formulaMode,
-            preloadComplete: state.flags.preloadComplete,
-            preloadRunning: state.flags.preloadRunning,
-            isAddedSheet: state.editJournal.sheets.added.has(sheetId),
-            cellCounts: workbookCellCounts(state.file.sheets),
-            rangeCells: largestRangeCells(bounds),
-            rangeHasStreamedFormulas: () => rangeHasStreamedFormulas(state, sheetId, bounds),
-          })
+          const verdict = reorderVerdict(state, sheetId, bounds)
           if (verdict !== 'allow') {
             ctx.reportFullLoadGate(verdict, t('appDedupeNeedsFullLoad'))
             return

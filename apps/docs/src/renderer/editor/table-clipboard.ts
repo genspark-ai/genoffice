@@ -20,6 +20,8 @@ const TABLE_KINDS: AttrKinds = {
   colWidthsPct: 'numbers',
   widthPx: 'number',
   widthPct: 'number',
+  tblWidth: 'record',
+  tblWidthEdited: 'boolean',
   cellMar: 'record',
   cellSpacingTwips: 'number',
   tblFill: 'string',

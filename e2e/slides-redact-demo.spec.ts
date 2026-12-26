@@ -143,9 +143,11 @@ test('a reader can withhold a picture from the model without losing it', async (
     await shot('3-dialog')
 
     const input = dialog.locator('input').first()
+    // not the shape's name: that would be sent to the model
+    await expect(input).toHaveValue('Hidden content 1')
     await input.fill(LABEL)
     // the marker the model will be shown, live
-    await expect(dialog.locator('.redact-preview')).toHaveText(`{{${LABEL}}}`)
+    await expect(dialog.locator('.redact-dialog-preview')).toHaveText(`{{${LABEL}}}`)
     await shot('4-dialog-preview')
 
     const confirm = dialog.locator('.modal-actions button').last()

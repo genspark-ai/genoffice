@@ -148,7 +148,8 @@
         },
         {
           "name": "Bullets",
-          "tag": "button"
+          "tag": "button",
+          "popup": true
         },
         {
           "name": "Numbering",
@@ -156,7 +157,8 @@
         },
         {
           "name": "Numbering",
-          "tag": "button"
+          "tag": "button",
+          "popup": true
         },
         {
           "name": "Multilevel list: choose or define a multilevel numbering format",
@@ -627,7 +629,7 @@
           "tag": "button"
         },
         {
-          "name": "Style",
+          "name": "Style APA",
           "tag": "button",
           "popup": true
         },

@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { paintedBlockBottom } from '../editor/column-layout'
 import type { PageFrame } from '../editor/pagination-gaps'
 import type { MultipageLayout } from '../multipage'
 
@@ -35,7 +36,7 @@ export function snapshotCanvas(wrap: HTMLElement, zoom: number): CanvasSnapshot 
       top: (r.top - wr.top) / zoom,
       left: (r.left - wr.left) / zoom,
       width: r.width / zoom,
-      height: r.height / zoom,
+      height: (paintedBlockBottom(el, r) - r.top) / zoom,
     })
   }
   for (const el of Array.from(wrap.children) as HTMLElement[]) {

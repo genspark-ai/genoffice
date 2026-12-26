@@ -4722,6 +4722,94 @@ describe('computeSectionedSlicesF2 — multi-column flow', () => {
     expect(cols[1].start).toBe(200) // cut after 2 fitting lines, as before
   })
 
+  it('columns of different widths the painter realizes (seamCuts): a plain paragraph is cut, a block it cannot cut moves whole', () => {
+    const unequal = [
+      {
+        contentHeight: 200,
+        forceBreak: false,
+        cols: 2,
+        colWidths: [300, 200],
+        seamCuts: true as const,
+      },
+    ]
+    const placeAt = (b: BlockBox) => {
+      const blocks = [lineBlock(0, [50, 50]), { ...b, top: 100 }]
+      return computeSectionedSlicesF2(blocks, unequal, 300)[0].regions![0].columns[1].start
+    }
+    seamPlace(document.createElement('p'), (b) => expect(placeAt(b)).toBe(200))
+    for (const [kind, el] of seamKinds()) {
+      seamPlace(el, (b) => expect(placeAt(b), kind).toBe(100))
+    }
+  })
+
+  it('columns of different widths: a paragraph still wrapped for its cut stays whole once it fits its column', () => {
+    const unequal = [
+      {
+        contentHeight: 200,
+        forceBreak: false,
+        cols: 2,
+        colWidths: [200, 400],
+        seamCuts: true as const,
+        seamTurns: true as const,
+      },
+    ]
+    // the wide column has room for four lines. Whole at its width the last
+    // paragraph is four lines; cut after three for the page turn, its fourth
+    // line wraps into two at the narrow width of the next page's first column
+    const table = {
+      headWidthPx: 400,
+      tailWidthPx: 200,
+      n: 4,
+      headH: [0, 25, 50, 75, 100],
+      tailH: [200, 150, 100, 50, 0],
+      tailBottom: [200, 175, 150, 125, 100],
+      shapeY: [0, 25, 50, 75, 100],
+    }
+    const wrapped = (extra?: Partial<BlockBox>): BlockBox[] => [
+      lineBlock(0, [50, 50, 50, 50]),
+      lineBlock(200, [50, 50]),
+      { ...lineBlock(300, [25, 25, 25, 25, 25]), el: document.createElement('p'), ...extra },
+    ]
+    // measured as it was cut (five lines), without the table: cut again
+    const cut = computeSectionedSlicesF2(wrapped(), unequal, 425)
+    expect(cut).toHaveLength(2)
+    expect(cut[1].start).toBe(375)
+    // with the table the engine knows it is four lines here: one page, no cut
+    const whole = computeSectionedSlicesF2(wrapped({ colWraps: [table] }), unequal, 425)
+    expect(whole).toHaveLength(1)
+    expect(whole[0].regions![0].columns.map((c) => c.start)).toEqual([0, 200])
+    // a paragraph that is too tall for the column even whole is still cut
+    const tall = { ...table, n: 5, headH: [0, 25, 50, 75, 100, 125] }
+    const still = computeSectionedSlicesF2(wrapped({ colWraps: [tall] }), unequal, 425)
+    expect(still).toHaveLength(2)
+    expect(still[1].start).toBe(375)
+  })
+
+  it('seamCuts splits a table by rows at the seam, also one that fits a column; a row stays whole', () => {
+    const rowsOf = (n: number): TableRowBox[] => Array.from({ length: n }, () => ({ height: 30 }))
+    const secondColumn = (geoms: SectionGeom[], rows: TableRowBox[]) => {
+      const height = rows.reduce((a, r) => a + r.height, 0)
+      const blocks = [lineBlock(0, [50, 50, 50]), block(150, height, { tableRows: rows })]
+      return computeSectionedSlicesF2(blocks, geoms, 150 + height)[0].regions![0].columns[1].start
+    }
+    const seam = [{ contentHeight: 200, forceBreak: false, cols: 2, seamCuts: true as const }]
+    // one row of 30 fits in the 50 left, the others open the next column
+    expect(secondColumn(seam, rowsOf(4))).toBe(180)
+    expect(secondColumn(twoCol, rowsOf(4))).toBe(180)
+    // the same for a table taller than a column
+    expect(secondColumn(seam, rowsOf(8))).toBe(180)
+    // a row of two lines with room for one: a plain column flow cuts it, the
+    // painter moves rows whole
+    const twoLines: TableRowBox = { height: 40, cutYs: [20] }
+    expect(secondColumn(seam, [{ height: 30 }, twoLines, { height: 30 }])).toBe(180)
+    expect(secondColumn(twoCol, [{ height: 30 }, twoLines, { height: 30 }])).toBe(200)
+    // a table that fits where it stands is not moved: the page needs no second column
+    const fitting = [lineBlock(0, [50]), block(50, 120, { tableRows: rowsOf(4) })]
+    expect(
+      computeSectionedSlicesF2(fitting, seam, 170)[0].regions![0].columns.map((c) => c.start),
+    ).toEqual([0])
+  })
+
   it('pageBreakBefore inside a column turns the page (not just the column)', () => {
     const blocks = [lineBlock(0, [50, 50]), lineBlock(100, [50], { breakBefore: true })]
     const slices = computeSectionedSlicesF2(blocks, twoCol, 150)
@@ -5497,6 +5585,8 @@ describe('computeSectionedSlicesF2 — multi-column flow', () => {
     // the single-column body pulls up over the vacated stacked space (region top 20, col start offset 60)
     expect(specs[3]).toMatchObject({ el: els[3], dx: 0, dy: -40 })
     expect(specs[3].widthPx).toBeUndefined()
+    // it has the last column's lift, and its own region: no part of that column
+    expect(specs.map((s) => s.at)).toEqual(['0.0', '0.1', '0.2', '1.0'])
   })
 
   it('columnLayoutSpecs: a paragraph cut at equal-width seams gets a multicol cut shape', () => {
@@ -5690,7 +5780,7 @@ describe('computeSectionedSlicesF2 — multi-column flow', () => {
       expect(turn).toBeDefined()
       expect(specs[1].cut).toBeUndefined()
       // the tail's column x (the first), the head's column lift (100 stacked px)
-      expect(specs[1]).toMatchObject({ dx: 0, dy: -100 })
+      expect(specs[1]).toMatchObject({ dx: 0, dy: -100, at: '0.1' })
       expect(turn.shiftPx).toBeCloseTo(g.colWidthPx + g.gapPx, 3)
       expect(turn.liftPx).toBe(100)
       // the tail starts at the page start 200: 54 below the element top
@@ -5962,6 +6052,165 @@ describe('computeSectionedSlicesF2 — multi-column flow', () => {
     expect(tail[1].widthPx).toBeCloseTo(g.widths[0], 3)
   })
 
+  describe('columnLayoutSpecs: a paragraph cut between columns of different widths moves its tail into the next column', () => {
+    const unequalSec = (first: number, second: number) =>
+      sec(
+        { columns: 2, colSpace: 720 },
+        {
+          sectPrXml: `<w:sectPr><w:cols w:num="2" w:space="720" w:equalWidth="0"><w:col w:w="${first}" w:space="720"/><w:col w:w="${second}"/></w:cols></w:sectPr>`,
+        },
+      )
+    const page = (start: number, cut: number, end: number): PageSlice => ({
+      start,
+      end,
+      section: 0,
+      physHeight: Math.max(cut - start, end - cut),
+      regions: [
+        {
+          top: 0,
+          height: Math.max(cut - start, end - cut),
+          section: 0,
+          columns: [
+            { start, end: cut },
+            { start: cut, end },
+          ],
+        },
+      ],
+    })
+    const anchorOf = (el: HTMLElement, off: number) => ({ node: el, charOffset: off })
+
+    // one line in the first column [0,40), three at the top of the second [40,120)
+    const seamBlocks = (): BlockBox[] => {
+      const els = Array.from({ length: 3 }, () => document.createElement('p'))
+      return [
+        { ...lineBlock(0, [20]), section: 0, el: els[0] },
+        { ...lineBlock(20, [20, 20, 20, 20]), section: 0, el: els[1] },
+        { ...lineBlock(100, [20]), section: 0, el: els[2] },
+      ]
+    }
+
+    it('a narrower head: the box starts left of the head column and a float on its left fills the difference', () => {
+      const secs = [unequalSec(2640, 6000)]
+      const g = sectionColGeom(secs[0])
+      const narrowPx = g.widths[1] - g.widths[0]
+      const spec = columnLayoutSpecs(seamBlocks(), [page(0, 40, 120)], secs, anchorOf)[1]
+      // measured at the wider width, with the float shape the measuring states keep
+      expect(spec.widthPx).toBeCloseTo(g.widths[1], 3)
+      expect(spec.split).toMatchObject({ floatPx: narrowPx, insetPx: 0 })
+      const cut = spec.cut!
+      expect(cut.count).toBe(2)
+      expect(cut.offsetsPx).toEqual([20])
+      // the tail's first line rises from under the head (stacked at 40) to its column top
+      expect(cut.liftsPx).toEqual([-20])
+      expect(cut.heightPx).toBe(80)
+      // fragments as wide as the wider column, a column gap apart
+      expect(cut.lineWidthPx).toBeCloseTo(g.widths[1], 3)
+      expect(cut.gapPx).toBeCloseTo(g.gaps[0], 3)
+      expect(cut.narrow).toEqual({ side: 'head', widthPx: narrowPx, heightPx: 20 })
+      // the head lines end at the column gap: the box starts the difference left of the column
+      expect(spec.dx).toBeCloseTo(-narrowPx, 3)
+      expect(spec.dy).toBe(0)
+      expect(spec.turn).toBeUndefined()
+    })
+
+    it('a narrower tail: the box starts at the head column and a float right of the tail keeps its width', () => {
+      const secs = [unequalSec(6000, 2640)]
+      const g = sectionColGeom(secs[0])
+      const narrowPx = g.widths[0] - g.widths[1]
+      const spec = columnLayoutSpecs(seamBlocks(), [page(0, 40, 120)], secs, anchorOf)[1]
+      expect(spec.widthPx).toBeCloseTo(g.widths[0], 3)
+      const cut = spec.cut!
+      expect(cut.lineWidthPx).toBeCloseTo(g.widths[0], 3)
+      expect(cut.gapPx).toBeCloseTo(g.gaps[0], 3)
+      // the three tail lines
+      expect(cut.narrow).toEqual({ side: 'tail', widthPx: narrowPx, heightPx: 60 })
+      expect(spec.dx).toBe(0)
+    })
+
+    it('no cut when the tail runs past the next column, in a right-to-left section, or for a box the painter cannot cut', () => {
+      const secs = [unequalSec(2640, 6000)]
+      // the second column ends before the paragraph does
+      expect(
+        columnLayoutSpecs(seamBlocks(), [page(0, 40, 80)], secs, anchorOf)[1].cut,
+      ).toBeUndefined()
+      const rtl = [
+        sec(
+          { columns: 2, colSpace: 720 },
+          {
+            sectPrXml:
+              '<w:sectPr><w:bidi/><w:cols w:num="2" w:space="720" w:equalWidth="0"><w:col w:w="2640" w:space="720"/><w:col w:w="6000"/></w:cols></w:sectPr>',
+          },
+        ),
+      ]
+      expect(
+        columnLayoutSpecs(seamBlocks(), [page(0, 40, 120)], rtl, anchorOf)[1].cut,
+      ).toBeUndefined()
+      const shaded = seamBlocks()
+      shaded[1].el!.style.backgroundColor = '#e0e0e0'
+      document.body.appendChild(shaded[1].el!)
+      try {
+        const spec = columnLayoutSpecs(shaded, [page(0, 40, 120)], secs, anchorOf)[1]
+        expect(spec.cut).toBeUndefined()
+        // painted as before: in the head's column, wrapped by the split float
+        expect(spec.dx).toBe(0)
+        expect(spec.split).toBeDefined()
+      } finally {
+        shaded[1].el!.remove()
+      }
+    })
+
+    // two lines end the last column of page 1 [40,80), two open the first column of page 2 [80,160)
+    const turnBlocks = (): BlockBox[] => {
+      const els = Array.from({ length: 3 }, () => document.createElement('p'))
+      return [
+        { ...lineBlock(0, [20, 20]), section: 0, el: els[0] },
+        { ...lineBlock(40, [20, 20, 20, 20]), section: 0, el: els[1] },
+        { ...lineBlock(120, [20]), section: 0, el: els[2] },
+      ]
+    }
+    const turnPages = [page(0, 40, 80), page(80, 160, 200)]
+
+    it('a page turn from a wide last column to a narrow first one: the tail float leaves the tail its own width', () => {
+      const secs = [unequalSec(2640, 6000)]
+      const g = sectionColGeom(secs[0])
+      const shift = g.widths[0] + g.gaps[0]
+      const spec = columnLayoutSpecs(turnBlocks(), turnPages, secs, anchorOf)[1]
+      expect(spec.cut).toBeUndefined()
+      const turn = spec.turn!
+      expect(turn.shiftPx).toBeCloseTo(shift, 3)
+      expect(turn).toMatchObject({ headPx: 40, tailPx: 40, liftPx: 40, offsetPx: 40 })
+      // the element (measured at the wide column's width) reaches from the tail
+      // column's left to the head column's right
+      expect(spec.widthPx).toBeCloseTo(g.widths[1], 3)
+      expect(turn.spanPx).toBeCloseTo(shift, 3)
+      expect(turn.tailFloatPx).toBeCloseTo(shift + g.widths[1] - g.widths[0], 3)
+      // the box sits in the tail's column, lifted with the head's
+      expect(spec).toMatchObject({ dx: 0, dy: -40 })
+    })
+
+    it("a page turn from a narrow last column to a wide first one: the element stops at the head column's right", () => {
+      const secs = [unequalSec(6000, 2640)]
+      const g = sectionColGeom(secs[0])
+      const shift = g.widths[0] + g.gaps[0]
+      const spec = columnLayoutSpecs(turnBlocks(), turnPages, secs, anchorOf)[1]
+      const turn = spec.turn!
+      expect(turn.shiftPx).toBeCloseTo(shift, 3)
+      expect(spec.widthPx).toBeCloseTo(g.widths[0], 3)
+      // measured width + span = shift + the head column's width
+      expect(turn.spanPx).toBeCloseTo(shift - (g.widths[0] - g.widths[1]), 3)
+      expect(spec.widthPx! + turn.spanPx!).toBeCloseTo(shift + g.widths[1], 3)
+      // the tail fills its column but for the gap: the float is one gap wide
+      expect(turn.tailFloatPx).toBeCloseTo(g.gaps[0] + g.widths[1], 3)
+    })
+
+    it('equal columns carry no span or tail-float override', () => {
+      const secs = [sec({ columns: 2, colSpace: 720 })]
+      const turn = columnLayoutSpecs(turnBlocks(), turnPages, secs, anchorOf)[1].turn!
+      expect(turn.spanPx).toBeUndefined()
+      expect(turn.tailFloatPx).toBeUndefined()
+    })
+  })
+
   it('widthPassGate: unequal-column widths re-pass until the landing columns settle, bounded', () => {
     const el = document.createElement('p')
     const at = (w: number) => [{ el, widthPx: w, dx: 0, dy: 0 }]
@@ -5985,6 +6234,175 @@ describe('computeSectionedSlicesF2 — multi-column flow', () => {
     expect(widthPassGate(drift, at(166), 3)).toBe(true)
     // no regioned pages at all: nothing to converge
     expect(widthPassGate(newWidthPassState(), [])).toBe(false)
+  })
+
+  it('widthPassGate: passes that settle the widths further down the document are not counted as runs', () => {
+    const els = Array.from({ length: 8 }, () => document.createElement('p'))
+    // every pass settles one more block: block i gets its landing width on
+    // pass i, and the blocks after it are still at the old one
+    const pass = (settled: number) =>
+      els.map((el, i) => ({ el, widthPx: i < settled ? 360 : 166, dx: 0, dy: 0 }))
+    const state = newWidthPassState()
+    const granted: boolean[] = []
+    for (let settled = 0; settled <= 7; settled++)
+      granted.push(widthPassGate(state, pass(settled), 3))
+    // 8 moving passes against a budget of 3 runs: the frontier kept moving down
+    expect(granted.every(Boolean)).toBe(true)
+    expect(state.advanced).toBe(true)
+    expect(state.runs).toBeLessThanOrEqual(3)
+    // the same block flipping back and forth does not move the frontier: bounded as before
+    const flip = newWidthPassState()
+    let runs = 0
+    for (let i = 0; i < 10; i++) {
+      const specs = els.map((el, k) => ({
+        el,
+        widthPx: k === 2 && i % 2 ? 300 : 166,
+        dx: 0,
+        dy: 0,
+      }))
+      if (widthPassGate(flip, specs, 3)) runs++
+      expect(flip.advanced).toBe(false)
+    }
+    expect(runs).toBeLessThanOrEqual(3)
+    // the block the settling has reached may take a few passes of its own, no more
+    const stuck = newWidthPassState()
+    const settling = (settled: number, w: number) =>
+      els.map((el, i) => ({
+        el,
+        widthPx: i < settled ? 360 : i === settled ? w : 166,
+        dx: 0,
+        dy: 0,
+      }))
+    for (let settled = 0; settled <= 3; settled++) widthPassGate(stuck, settling(settled, 166), 3)
+    const runsBefore = stuck.runs
+    const free: boolean[] = []
+    for (let i = 0; i < 6; i++) {
+      widthPassGate(stuck, settling(4, 200 + i), 3)
+      free.push(stuck.advanced)
+    }
+    // one more advance (block 3 lands, block 4 moves), three passes on block 4, then counted
+    expect(free).toEqual([true, true, true, true, true, false])
+    expect(stuck.runs).toBeGreaterThan(runsBefore)
+    // a document edit starts over
+    resetWidthPassHistory(state)
+    expect(state.frontier).toBe(-1)
+    expect(state.advanced).toBe(false)
+    expect(state.moved).toBe(false)
+  })
+
+  it('widthPassGate: a paragraph flipping between two split shapes is held at the one that narrows more lines', () => {
+    const el = document.createElement('p')
+    const other = document.createElement('p')
+    // a narrow tail: the float starts below the head (inset), the paragraph ends at heightPx
+    const tail = (insetPx: number, heightPx: number) => [
+      { el, widthPx: 384, dx: 0, dy: 0, split: { floatPx: 192, heightPx, insetPx } },
+      { el: other, widthPx: 192, dx: 0, dy: 0 },
+    ]
+    const state = newWidthPassState()
+    expect(widthPassGate(state, tail(117, 175))).toBe(true)
+    // cut a line lower the tail is a widow; cut back up it is not: no fixed point
+    expect(widthPassGate(state, tail(137, 155))).toBe(true)
+    const back = tail(117, 175)
+    expect(widthPassGate(state, back)).toBe(true)
+    expect(state.forcedSplit.get(el)?.shape).toMatchObject({ insetPx: 117, heightPx: 175 })
+    expect(back[0].split).toMatchObject({ insetPx: 117, heightPx: 175 })
+    // the loop is taken out: the pass that follows is not counted as a run
+    expect(state.advanced).toBe(true)
+    // the engine asks for the other shape again: the held one is applied, and the pass settles
+    const again = tail(137, 155)
+    expect(widthPassGate(state, again)).toBe(false)
+    expect(again[0].split).toMatchObject({ insetPx: 117, heightPx: 175 })
+    // a narrow head is held at the taller float
+    const headEl = document.createElement('p')
+    const head = (heightPx: number) => [
+      { el: headEl, widthPx: 384, dx: 0, dy: 0, split: { floatPx: 192, heightPx, insetPx: 0 } },
+    ]
+    const hs = newWidthPassState()
+    widthPassGate(hs, head(76))
+    widthPassGate(hs, head(37))
+    const third = head(76)
+    widthPassGate(hs, third)
+    expect(hs.forcedSplit.get(headEl)?.shape).toMatchObject({ heightPx: 76 })
+    const fourth = head(37)
+    expect(widthPassGate(hs, fourth)).toBe(false)
+    expect(fourth[0].split).toMatchObject({ heightPx: 76 })
+    // the flow above moved the paragraph and it is cut somewhere else: it is let go
+    const moved = head(134)
+    expect(widthPassGate(hs, moved)).toBe(true)
+    expect(moved[0].split).toMatchObject({ heightPx: 134 })
+    expect(hs.forcedSplit.size).toBe(0)
+    // a shape that only moves once is not held, and an edit lets go
+    const once = newWidthPassState()
+    widthPassGate(once, tail(117, 175))
+    widthPassGate(once, tail(137, 155))
+    widthPassGate(once, tail(156, 136))
+    expect(once.forcedSplit.size).toBe(0)
+    resetWidthPassHistory(state)
+    expect(state.forcedSplit.size).toBe(0)
+  })
+
+  it('widthPassGate: blocks still settling below a paragraph that changes shape are not pinned', () => {
+    const els = Array.from({ length: 4 }, () => document.createElement('p'))
+    const plain = (i: number, widthPx: number) => ({ el: els[i], widthPx, dx: 0, dy: 0 })
+    const cutAt = (heightPx: number) => ({
+      el: els[0],
+      widthPx: 384,
+      dx: 0,
+      dy: 0,
+      split: { floatPx: 192, heightPx, insetPx: 0 },
+    })
+    const state = newWidthPassState()
+    widthPassGate(state, [cutAt(100), plain(1, 192), plain(2, 384), plain(3, 192)])
+    // the first paragraph is cut a line further, and everything below it moves
+    widthPassGate(state, [cutAt(120), plain(1, 384), plain(2, 192), plain(3, 384)])
+    // it fits its column whole now. The blocks below are back at the widths of
+    // the pass before last, but only because the paragraph above them moved
+    // them both times: they are still settling, not flipping
+    const third = [plain(0, 384), plain(1, 192), plain(2, 384), plain(3, 192)]
+    expect(widthPassGate(state, third)).toBe(true)
+    expect(third.map((s) => s.widthPx)).toEqual([384, 192, 384, 192])
+    expect(state.forced.size).toBe(0)
+  })
+
+  it('widthPassGate: only the block that flips is pinned, not the ones it moves', () => {
+    const els = Array.from({ length: 3 }, () => document.createElement('p'))
+    const pass = (ws: number[]) => ws.map((widthPx, i) => ({ el: els[i], widthPx, dx: 0, dy: 0 }))
+    const state = newWidthPassState()
+    widthPassGate(state, pass([360, 360, 360]))
+    widthPassGate(state, pass([360, 166, 166]))
+    // the second block is back in the wide column, and takes the third with it
+    const cyc = pass([360, 360, 360])
+    expect(widthPassGate(state, cyc)).toBe(true)
+    expect(cyc.map((s) => s.widthPx)).toEqual([360, 166, 360])
+    expect([...state.forced.keys()]).toEqual([els[1]])
+  })
+
+  it('widthPassGate: a cut paragraph whose shape comes back because the blocks above it moved is not held', () => {
+    const above = document.createElement('p')
+    const below = document.createElement('p')
+    const head = (el: HTMLElement, heightPx: number) => ({
+      el,
+      widthPx: 240,
+      dx: 0,
+      dy: 0,
+      split: { floatPx: 24, heightPx, insetPx: 0 },
+    })
+    const state = newWidthPassState()
+    widthPassGate(state, [head(above, 100), head(below, 173)])
+    // the paragraph above is cut a line further, and the one below a line earlier
+    widthPassGate(state, [head(above, 120), head(below, 153)])
+    // the one above has settled; the one below is back at its first shape,
+    // one pass after the block above moved it: that is no flip of its own
+    const third = [head(above, 120), head(below, 173)]
+    expect(widthPassGate(state, third)).toBe(true)
+    expect(state.forcedSplit.size).toBe(0)
+    // with nothing above it moving any more it flips again: now it is held,
+    // at the shape the canvas already shows (no further pass)
+    const fourth = [head(above, 120), head(below, 153)]
+    expect(widthPassGate(state, fourth)).toBe(false)
+    expect(state.forcedSplit.get(below)?.shape).toMatchObject({ heightPx: 173 })
+    expect(fourth[1].split).toMatchObject({ heightPx: 173 })
+    expect(state.forcedSplit.has(above)).toBe(false)
   })
 
   it('widthPassGate: a block ping-ponging between columns is pinned to the narrower width', () => {

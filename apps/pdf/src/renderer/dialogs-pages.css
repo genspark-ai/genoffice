@@ -1,0 +1,280 @@
+/* Page tools, Bates numbering, measure scale and picture editing: their own layout on top of dialogs.css */
+
+/* ---- insert text ---- */
+
+.modal.dlg.pdf-static-text-dialog textarea {
+  display: block;
+  min-height: 84px;
+  margin-bottom: 0;
+  resize: vertical;
+}
+
+.modal.dlg.pdf-static-text-dialog .pdf-field-error {
+  grid-column: 1 / -1;
+  margin: 2px 0 5px;
+}
+
+/* ---- extract, split, merge, replace, page size ---- */
+
+.modal.dlg:is(
+    .pdf-range-dialog,
+    .pdf-merge-pages-dialog,
+    .pdf-page-choice-dialog,
+    .pdf-measure-dialog
+  )
+  .dlg-group
+  > .pdf-dlg-note,
+.modal.dlg.pdf-bates-dialog .pdf-dlg-note {
+  margin-bottom: 14px;
+}
+
+.pdf-merge-seq {
+  display: flex;
+  gap: 20px;
+}
+
+.pdf-merge-seq .dlg-check {
+  white-space: nowrap;
+}
+
+.pdf-page-choices {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(100px, 1fr));
+  gap: 8px;
+}
+
+.pdf-page-choices .dlg-options {
+  justify-self: stretch;
+  margin: 0;
+}
+
+:is(.pdf-range-dialog, .pdf-merge-pages-dialog) .dlg-panel {
+  grid-template-columns: max-content minmax(260px, 1fr);
+}
+
+/* ---- Bates numbering ---- */
+
+/* the fields, and the page they number */
+.pdf-bates-main {
+  display: flex;
+  align-items: flex-start;
+  gap: 24px;
+}
+
+.pdf-bates-main > .dlg-panel {
+  flex: 1;
+  grid-template-columns: max-content minmax(240px, 1fr);
+}
+
+.pdf-bates-preview {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 10px;
+  width: 200px;
+  height: 283px;
+  padding: 16px;
+  /* left and right are the page's own in every language */
+  direction: ltr;
+}
+
+.pdf-bates-preview-lines {
+  flex: 1;
+  background: repeating-linear-gradient(var(--dlg-paper-rule) 0 2px, transparent 2px 9px);
+}
+
+.pdf-bates-preview-number {
+  flex: none;
+  max-height: 50%;
+  overflow: hidden;
+  font-family: ui-monospace, monospace;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+
+/* ---- measure scale ---- */
+
+.modal.dlg.pdf-measure-dialog input[type='number'] {
+  appearance: textfield;
+}
+
+.pdf-measure-dialog input::-webkit-inner-spin-button {
+  appearance: none;
+}
+
+/* ---- crop, remove background ---- */
+
+/* the 520px preview, the dialog's padding and, for the crop, room for its handles */
+.modal.dlg.pdf-cutout-dialog {
+  width: 568px;
+}
+
+.modal.dlg.pdf-crop-dialog {
+  width: 580px;
+}
+
+.pdf-picture-stage {
+  /* document sample: transparent parts show the same checkerboard in both themes */
+  --pdf-checker: #d5d5d5;
+
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 160px;
+  overflow: hidden;
+  border-radius: 8px;
+  background: repeating-conic-gradient(var(--pdf-checker) 0% 25%, var(--dlg-paper) 0% 50%) 0 0 /
+    16px 16px;
+}
+
+.pdf-crop-dialog .pdf-picture-stage {
+  padding: 6px;
+}
+
+.pdf-cutout-dialog canvas {
+  max-width: 100%;
+  max-height: min(520px, 100vh - 268px);
+}
+
+.pdf-picture-stage.failed {
+  box-shadow: 0 0 0 1px var(--dlg-error);
+}
+
+.pdf-picture-loading {
+  position: absolute;
+  padding: 4px 10px;
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text-dim);
+  font-size: 13px;
+}
+
+/* one line, always there: 2px under the edge around the preview, 6px clear of the row below */
+.pdf-picture-error-slot {
+  height: 14px;
+  margin-top: 3px;
+}
+
+.pdf-picture-error {
+  margin: 0;
+  color: var(--dlg-error);
+  font-size: 12px;
+  line-height: 14px;
+  white-space: nowrap;
+}
+
+/* the same line about a result that can still be applied */
+.pdf-picture-note {
+  margin: 0;
+  color: var(--text);
+  font-size: 12px;
+  line-height: 14px;
+  white-space: nowrap;
+}
+
+.modal.dlg .pdf-picture-stage ~ .dlg-check-list {
+  margin-top: 10px;
+}
+
+.modal.dlg .pdf-cutout-tolerance + .pdf-dlg-note {
+  margin-top: 7px;
+}
+
+/* the note has 2px of its own above its letters */
+.modal.dlg .pdf-picture-error-slot + .pdf-dlg-note {
+  margin-top: 4px;
+}
+
+/* the line under the preview takes part of its room from here */
+.modal.dlg.pdf-crop-dialog > .modal-actions {
+  margin-top: 13px;
+}
+
+.modal.dlg .pdf-cutout-tolerance {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 6px 0 0;
+}
+
+.modal.dlg .pdf-cutout-tolerance input {
+  flex: 1;
+  width: 0;
+}
+
+.pdf-cutout-value {
+  width: 28px;
+  color: var(--text);
+  font-size: 13px;
+  text-align: end;
+}
+
+.pdf-crop-view {
+  position: relative;
+  flex: none;
+  user-select: none;
+}
+
+.pdf-crop-view img {
+  display: block;
+}
+
+.pdf-crop-shade {
+  --pdf-crop-shade: rgb(0 0 0 / 45%);
+
+  position: absolute;
+  background: var(--pdf-crop-shade);
+}
+
+.pdf-crop-box {
+  position: absolute;
+  border: 1.5px solid var(--dlg-input-focus);
+  cursor: move;
+}
+
+.pdf-crop-handle {
+  position: absolute;
+  z-index: 2;
+  width: 10px;
+  height: 10px;
+  border: 1.5px solid var(--dlg-input-focus);
+  border-radius: 2px;
+  background: var(--surface);
+}
+
+.pdf-crop-handle:is([data-handle='nw'], [data-handle='n'], [data-handle='ne']) {
+  top: -5px;
+}
+
+.pdf-crop-handle:is([data-handle='sw'], [data-handle='s'], [data-handle='se']) {
+  bottom: -5px;
+}
+
+.pdf-crop-handle:is([data-handle='nw'], [data-handle='w'], [data-handle='sw']) {
+  left: -5px;
+}
+
+.pdf-crop-handle:is([data-handle='ne'], [data-handle='e'], [data-handle='se']) {
+  right: -5px;
+}
+
+.pdf-crop-handle:is([data-handle='n'], [data-handle='s']) {
+  left: 50%;
+  margin-left: -5px;
+  cursor: ns-resize;
+}
+
+.pdf-crop-handle:is([data-handle='e'], [data-handle='w']) {
+  top: 50%;
+  margin-top: -5px;
+  cursor: ew-resize;
+}
+
+.pdf-crop-handle:is([data-handle='nw'], [data-handle='se']) {
+  cursor: nwse-resize;
+}
+
+.pdf-crop-handle:is([data-handle='ne'], [data-handle='sw']) {
+  cursor: nesw-resize;
+}

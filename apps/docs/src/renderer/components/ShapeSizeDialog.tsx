@@ -12,6 +12,7 @@ import { useI18n, type StringKey } from '../i18n/locale'
 import { pxToTwips, twipsToPx } from '../units'
 import { LengthInput } from './LengthInput'
 import { FormDialog } from './MenuDialogs'
+import { SpinField } from '@genoffice/ui'
 
 const SIDE_TWIPS_MIN = 14
 const SIDE_TWIPS_MAX = 31680
@@ -92,10 +93,10 @@ export function ShapeSizeDialog({
   ) => {
     const key = axis === 'H' ? 'width' : 'height'
     return (
-      <fieldset data-side={key}>
-        <legend>{label}</legend>
-        <div className="tco-grid shape-size-grid">
-          <label className="tco-check">
+      <section className="dlg-group" data-side={key}>
+        <h3>{label}</h3>
+        <div className="dlg-grid shape-size-grid">
+          <label className="dlg-check">
             <input
               type="radio"
               name={`${key}Mode`}
@@ -105,16 +106,18 @@ export function ShapeSizeDialog({
             />
             {t('ribbonSizeAbsolute')}
           </label>
-          <LengthInput
-            value={pxToTwips(state.px)}
-            min={SIDE_TWIPS_MIN}
-            max={SIDE_TWIPS_MAX}
-            disabled={state.relative}
-            ariaLabel={`${label}: ${t('ribbonSizeAbsolute')}`}
-            live
-            onCommit={(twips) => twips && set({ ...state, px: twipsToPx(twips) })}
-          />
-          <label className="tco-check">
+          <SpinField disabled={state.relative}>
+            <LengthInput
+              value={pxToTwips(state.px)}
+              min={SIDE_TWIPS_MIN}
+              max={SIDE_TWIPS_MAX}
+              disabled={state.relative}
+              ariaLabel={`${label}: ${t('ribbonSizeAbsolute')}`}
+              live
+              onCommit={(twips) => twips && set({ ...state, px: twipsToPx(twips) })}
+            />
+          </SpinField>
+          <label className="dlg-check">
             <input
               type="radio"
               name={`${key}Mode`}
@@ -125,7 +128,15 @@ export function ShapeSizeDialog({
             />
             {t('ribbonSizeRelative')}
           </label>
-          <span className="size-scale-field">
+          <SpinField
+            unit="%"
+            disabled={!state.relative}
+            onStep={(direction) => {
+              const next = Math.round(Number(state.pct)) + direction
+              if (state.relative && next >= PCT_MIN && next <= PCT_MAX)
+                set({ ...state, pct: String(next) })
+            }}
+          >
             <input
               name={`${key}Pct`}
               inputMode="decimal"
@@ -134,11 +145,11 @@ export function ShapeSizeDialog({
               value={state.pct}
               onChange={(e) => set({ ...state, pct: e.target.value })}
             />
-            %
-          </span>
-          <span>{t('ribbonSizeRelativeTo')}</span>
+          </SpinField>
+          <span className="dlg-label">{t('ribbonSizeRelativeTo')}</span>
           <select
             name={`${key}From`}
+            className="dlg-input"
             disabled={!state.relative}
             aria-label={`${label}: ${t('ribbonSizeRelativeTo')}`}
             value={state.from}
@@ -151,13 +162,13 @@ export function ShapeSizeDialog({
             ))}
           </select>
         </div>
-      </fieldset>
+      </section>
     )
   }
   return (
     <FormDialog
       title={title}
-      name="size-position-dialog shape-size-dialog"
+      name="dlg review-dlg size-position-dialog shape-size-dialog"
       okDisabled={!valid(w) || !valid(h)}
       onClose={onClose}
       onSubmit={() => {
@@ -165,8 +176,12 @@ export function ShapeSizeDialog({
         onApply({ w: result(w), h: h ? result(h) : null })
       }}
     >
-      {h && side('V', h, setH, t('ribbonPicHeight'))}
-      {side('H', w, setW, t('ribbonPicWidth'))}
+      <div className="dlg-body">
+        <div className="dlg-panel">
+          {h && side('V', h, setH, t('ribbonPicHeight'))}
+          {side('H', w, setW, t('ribbonPicWidth'))}
+        </div>
+      </div>
     </FormDialog>
   )
 }

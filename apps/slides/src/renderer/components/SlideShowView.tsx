@@ -66,7 +66,7 @@ import { InkLayer } from './ShowInk'
 import { useShowInk } from '../use-show-ink'
 import { DEFAULT_INK_COLOR, DEFAULT_LASER_COLOR, hasInk, type ShowInk } from '../show-ink'
 import { KeepInkDialog } from './KeepInkDialog'
-import { slideTitleText } from '../zoom-actions'
+import { deckSlideLabel } from '../slide-label'
 import { buildShowMenu } from '../show-menu'
 import { usePointerRest } from '../show-pointer-rest'
 import {
@@ -947,10 +947,7 @@ export function SlideShowView({
           hasInk: ink.strokes.length > 0,
           penColor: ink.colors[pointer === 'highlighter' ? 'highlighter' : 'pen'],
           laserColor,
-          titles: order.map(
-            (idx) =>
-              `${idx + 1} ${slideTitleText(slides[idx]!) || t('paneCsdSlideN', { n: idx + 1 })}`,
-          ),
+          titles: order.map((idx) => deckSlideLabel(t, slides, idx)),
           customShows: customShows ?? [],
           screenOff: !!recordMode,
         },

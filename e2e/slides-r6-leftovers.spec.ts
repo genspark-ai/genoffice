@@ -496,7 +496,7 @@ test('Action Settings links to a slide of another presentation and to a file, an
       await page.locator('.action-settings-dlg .gs-dd-btn').first().click(pick)
       await page.locator('.gs-dd-pop .gs-dd-item', { hasText: label }).first().click(pick)
     }
-    await dialog.getByRole('radio', { name: 'Hyperlink to:' }).check()
+    await dialog.getByRole('radio', { name: 'Hyperlink to' }).check()
     // PowerPoint's list ends with the two entries that leave the deck
     await page.locator('.action-settings-dlg .gs-dd-btn').first().click(pick)
     await expect(page.locator('.gs-dd-pop .gs-dd-item').last()).toHaveText('Other File…')
@@ -512,7 +512,7 @@ test('Action Settings links to a slide of another presentation and to a file, an
     await expect(dialog.locator('.action-show-return')).toContainText('Slide 2')
 
     await dialog.getByRole('tab', { name: 'Mouse Over' }).click(pick)
-    await dialog.getByRole('radio', { name: 'Hyperlink to:' }).check()
+    await dialog.getByRole('radio', { name: 'Hyperlink to' }).check()
     await pickFrom('Other File…')
     await expect(dialog.locator('.action-show-name')).toHaveText('notes.txt')
     await dialog.getByRole('button', { name: 'OK' }).click(pick)

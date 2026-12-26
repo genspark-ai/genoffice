@@ -149,223 +149,231 @@ export function MailMergePanel({
   }
 
   return (
-    <div
-      className="modal-backdrop"
-      ref={modalKeys.ref}
-      onKeyDown={modalKeys.onKeyDown}
-      onMouseDown={(e) => e.target === e.currentTarget && onClose()}
-    >
-      <div className="modal modal-mailmerge">
+    <div className="modal-backdrop" ref={modalKeys.ref} onKeyDown={modalKeys.onKeyDown}>
+      <div className="modal dlg review-dlg modal-mailmerge">
         <h2>{t('ribbonMailingsPanelTitle')}</h2>
-
-        <div className="mailmerge-section">
-          <div className="mailmerge-label">{t('ribbonMailingsSource')}</div>
-          <div className="modal-row">
-            <span className="mailmerge-source-name">
-              {source ? source.name : t('ribbonMailingsNoSource')}
-            </span>
-            <button onClick={onPickSource}>{t('ribbonMailingsSelectSource')}</button>
-          </div>
-        </div>
-
-        <div className="mailmerge-section">
-          <div className="mailmerge-label">{t('ribbonMailingsFields')}</div>
-          {source && source.fields.length > 0 ? (
-            <div className="mailmerge-fields">
-              {source.fields.map((name) => (
-                <button
-                  key={name}
-                  className="mailmerge-field"
-                  data-tip={t('ribbonMailingsInsertFieldTip')}
-                  onClick={() => insertField(name)}
-                >
-                  {name}
-                </button>
-              ))}
-            </div>
-          ) : (
-            <div className="mailmerge-empty">{t('ribbonMailingsNoFields')}</div>
-          )}
-        </div>
-
-        {source && records.length > 0 && (
-          <div className="mailmerge-section">
-            <div className="mailmerge-label">{t('ribbonMailingsPreview')}</div>
+        <div className="dlg-body">
+          <div className="dlg-group mailmerge-section">
+            <div className="mailmerge-label">{t('ribbonMailingsSource')}</div>
             <div className="modal-row">
-              <button disabled={recordIndex <= 0} onClick={() => onRecordIndex(recordIndex - 1)}>
-                {t('ribbonMailingsPrev')}
-              </button>
-              <span className="mailmerge-counter">
-                {t('ribbonMailingsRecord', { n: recordIndex + 1, total: records.length })}
+              <span className="mailmerge-source-name">
+                {source ? source.name : t('ribbonMailingsNoSource')}
               </span>
-              <button
-                disabled={recordIndex >= records.length - 1}
-                onClick={() => onRecordIndex(recordIndex + 1)}
-              >
-                {t('ribbonMailingsNext')}
+              <button className="dlg-options" onClick={onPickSource}>
+                {t('ribbonMailingsSelectSource')}
               </button>
             </div>
-            <pre className="mailmerge-preview">{preview}</pre>
           </div>
-        )}
 
-        {source && records.length > 0 && (
-          <div className="mailmerge-section">
-            <div className="mailmerge-label">{t('ribbonMailingsOutput')}</div>
-            <div className="modal-row">
-              <label className="mailmerge-radio">
-                <input
-                  type="radio"
-                  name="mailmerge-output"
-                  checked={mode === 'perRecord'}
-                  onChange={() => setMode('perRecord')}
-                />
-                {t('ribbonMailingsOutputPerRecord')}
-              </label>
-              <label className="mailmerge-radio">
-                <input
-                  type="radio"
-                  name="mailmerge-output"
-                  checked={mode === 'single'}
-                  onChange={() => setMode('single')}
-                />
-                {t('ribbonMailingsOutputSingle')}
-              </label>
-            </div>
-            <div className="modal-row">
-              <label className="mailmerge-radio">
-                <input
-                  type="radio"
-                  name="mailmerge-output"
-                  checked={mode === 'labels'}
-                  onChange={() => setMode('labels')}
-                />
-                {t('ribbonMailingsOutputLabels')}
-              </label>
-              <label className="mailmerge-radio">
-                <input
-                  type="radio"
-                  name="mailmerge-output"
-                  checked={mode === 'envelopes'}
-                  onChange={() => setMode('envelopes')}
-                />
-                {t('ribbonMailingsOutputEnvelopes')}
-              </label>
-            </div>
-            {mode === 'labels' && (
-              <div className="mailmerge-pattern">
-                <label className="mailmerge-radio">
-                  <input
-                    type="radio"
-                    name="mailmerge-stock"
-                    checked={labelStock === 'avery5160'}
-                    onChange={() => setLabelStock('avery5160')}
-                  />
-                  {t('ribbonMailingsStock5160')}
-                </label>
-                <label className="mailmerge-radio">
-                  <input
-                    type="radio"
-                    name="mailmerge-stock"
-                    checked={labelStock === 'custom'}
-                    onChange={() => setLabelStock('custom')}
-                  />
-                  {t('ribbonMailingsStockCustom')}
-                </label>
-                {droppedLabelBlocks > 0 && (
-                  <div className="mailmerge-note">
-                    {t('ribbonMailingsLabelsDroppedHint', { n: droppedLabelBlocks })}
-                  </div>
-                )}
-                {labelStock === 'custom' && (
-                  <div className="modal-row">
-                    <select
-                      value={paper}
-                      onChange={(e) => setPaper(e.target.value as 'letter' | 'a4')}
-                    >
-                      <option value="letter">Letter</option>
-                      <option value="a4">A4</option>
-                    </select>
-                    <label>
-                      {t('ribbonMailingsLabelColumns')}
-                      <input
-                        type="number"
-                        min={1}
-                        max={20}
-                        value={gridColumns}
-                        onChange={(e) => setGridColumns(clampGridCount(Number(e.target.value)))}
-                      />
-                    </label>
-                    <label>
-                      {t('ribbonMailingsLabelRows')}
-                      <input
-                        type="number"
-                        min={1}
-                        max={20}
-                        value={gridRows}
-                        onChange={(e) => setGridRows(clampGridCount(Number(e.target.value)))}
-                      />
-                    </label>
-                  </div>
-                )}
-                <div className="modal-row">
+          <div className="dlg-group mailmerge-section">
+            <div className="mailmerge-label">{t('ribbonMailingsFields')}</div>
+            {source && source.fields.length > 0 ? (
+              <div className="mailmerge-fields">
+                {source.fields.map((name) => (
                   <button
-                    name="createLabelSheet"
-                    disabled={!onLabelSheet || !editor.isEditable}
-                    onClick={() => {
-                      const layout = layoutOf()
-                      if (layout) onLabelSheet?.(layout)
-                    }}
+                    key={name}
+                    className="mailmerge-field"
+                    data-tip={t('ribbonMailingsInsertFieldTip')}
+                    onClick={() => insertField(name)}
                   >
-                    {t('ribbonMailingsCreateSheet')}
+                    {name}
                   </button>
-                </div>
+                ))}
               </div>
+            ) : (
+              <div className="mailmerge-empty">{t('ribbonMailingsNoFields')}</div>
             )}
-            {mode === 'envelopes' && (
-              <>
-                <label className="mailmerge-pattern">
-                  {t('ribbonMailingsEnvelopeSize')}
-                  <select
-                    value={envelopeSize}
-                    onChange={(e) => setEnvelopeSize(e.target.value as EnvelopePresetId)}
-                  >
-                    <option value="size10">Size 10</option>
-                    <option value="dl">DL</option>
-                    <option value="c5">C5</option>
-                    <option value="c6">C6</option>
-                  </select>
-                </label>
-                <div className="mailmerge-note">{t('ribbonMailingsEnvelopeNote')}</div>
-              </>
-            )}
-            {(mode === 'perRecord' || mode === 'envelopes') && (
-              <label className="mailmerge-pattern">
-                {t('ribbonMailingsNamePattern')}
-                <input
-                  value={namePattern}
-                  placeholder={t('ribbonMailingsNamePatternPh')}
-                  onChange={(e) => setNamePattern(e.target.value)}
-                />
-              </label>
-            )}
-            <div className="modal-row">
-              <button
-                className="btn-primary"
-                disabled={busy || merged.length === 0}
-                onClick={() => void runMerge()}
-              >
-                {t('ribbonMailingsFinish')}
-              </button>
-            </div>
           </div>
-        )}
 
-        {error && <div className="modal-error">{error}</div>}
-        {done && <div className="mailmerge-done">{done}</div>}
+          {source && records.length > 0 && (
+            <div className="dlg-group mailmerge-section">
+              <div className="mailmerge-label">{t('ribbonMailingsPreview')}</div>
+              <div className="modal-row">
+                <button
+                  className="dlg-options"
+                  disabled={recordIndex <= 0}
+                  onClick={() => onRecordIndex(recordIndex - 1)}
+                >
+                  {t('ribbonMailingsPrev')}
+                </button>
+                <span className="mailmerge-counter">
+                  {t('ribbonMailingsRecord', { n: recordIndex + 1, total: records.length })}
+                </span>
+                <button
+                  className="dlg-options"
+                  disabled={recordIndex >= records.length - 1}
+                  onClick={() => onRecordIndex(recordIndex + 1)}
+                >
+                  {t('ribbonMailingsNext')}
+                </button>
+              </div>
+              <pre className="dlg-preview mailmerge-preview">{preview}</pre>
+            </div>
+          )}
 
+          {source && records.length > 0 && (
+            <div className="dlg-group mailmerge-section">
+              <div className="mailmerge-label">{t('ribbonMailingsOutput')}</div>
+              <div className="modal-row">
+                <label className="dlg-check mailmerge-radio">
+                  <input
+                    type="radio"
+                    name="mailmerge-output"
+                    checked={mode === 'perRecord'}
+                    onChange={() => setMode('perRecord')}
+                  />
+                  {t('ribbonMailingsOutputPerRecord')}
+                </label>
+                <label className="dlg-check mailmerge-radio">
+                  <input
+                    type="radio"
+                    name="mailmerge-output"
+                    checked={mode === 'single'}
+                    onChange={() => setMode('single')}
+                  />
+                  {t('ribbonMailingsOutputSingle')}
+                </label>
+              </div>
+              <div className="modal-row">
+                <label className="dlg-check mailmerge-radio">
+                  <input
+                    type="radio"
+                    name="mailmerge-output"
+                    checked={mode === 'labels'}
+                    onChange={() => setMode('labels')}
+                  />
+                  {t('ribbonMailingsOutputLabels')}
+                </label>
+                <label className="dlg-check mailmerge-radio">
+                  <input
+                    type="radio"
+                    name="mailmerge-output"
+                    checked={mode === 'envelopes'}
+                    onChange={() => setMode('envelopes')}
+                  />
+                  {t('ribbonMailingsOutputEnvelopes')}
+                </label>
+              </div>
+              {mode === 'labels' && (
+                <div className="mailmerge-pattern">
+                  <label className="dlg-check mailmerge-radio">
+                    <input
+                      type="radio"
+                      name="mailmerge-stock"
+                      checked={labelStock === 'avery5160'}
+                      onChange={() => setLabelStock('avery5160')}
+                    />
+                    {t('ribbonMailingsStock5160')}
+                  </label>
+                  <label className="dlg-check mailmerge-radio">
+                    <input
+                      type="radio"
+                      name="mailmerge-stock"
+                      checked={labelStock === 'custom'}
+                      onChange={() => setLabelStock('custom')}
+                    />
+                    {t('ribbonMailingsStockCustom')}
+                  </label>
+                  {droppedLabelBlocks > 0 && (
+                    <div className="mailmerge-note">
+                      {t('ribbonMailingsLabelsDroppedHint', { n: droppedLabelBlocks })}
+                    </div>
+                  )}
+                  {labelStock === 'custom' && (
+                    <div className="modal-row">
+                      <select
+                        className="dlg-input"
+                        value={paper}
+                        onChange={(e) => setPaper(e.target.value as 'letter' | 'a4')}
+                      >
+                        <option value="letter">Letter</option>
+                        <option value="a4">A4</option>
+                      </select>
+                      <label>
+                        {t('ribbonMailingsLabelColumns')}
+                        <input
+                          className="dlg-input"
+                          type="number"
+                          min={1}
+                          max={20}
+                          value={gridColumns}
+                          onChange={(e) => setGridColumns(clampGridCount(Number(e.target.value)))}
+                        />
+                      </label>
+                      <label>
+                        {t('ribbonMailingsLabelRows')}
+                        <input
+                          className="dlg-input"
+                          type="number"
+                          min={1}
+                          max={20}
+                          value={gridRows}
+                          onChange={(e) => setGridRows(clampGridCount(Number(e.target.value)))}
+                        />
+                      </label>
+                    </div>
+                  )}
+                  <div className="modal-row">
+                    <button
+                      className="dlg-options"
+                      name="createLabelSheet"
+                      disabled={!onLabelSheet || !editor.isEditable}
+                      onClick={() => {
+                        const layout = layoutOf()
+                        if (layout) onLabelSheet?.(layout)
+                      }}
+                    >
+                      {t('ribbonMailingsCreateSheet')}
+                    </button>
+                  </div>
+                </div>
+              )}
+              {mode === 'envelopes' && (
+                <>
+                  <label className="mailmerge-pattern">
+                    {t('ribbonMailingsEnvelopeSize')}
+                    <select
+                      className="dlg-input"
+                      value={envelopeSize}
+                      onChange={(e) => setEnvelopeSize(e.target.value as EnvelopePresetId)}
+                    >
+                      <option value="size10">Size 10</option>
+                      <option value="dl">DL</option>
+                      <option value="c5">C5</option>
+                      <option value="c6">C6</option>
+                    </select>
+                  </label>
+                  <div className="mailmerge-note">{t('ribbonMailingsEnvelopeNote')}</div>
+                </>
+              )}
+              {(mode === 'perRecord' || mode === 'envelopes') && (
+                <label className="mailmerge-pattern">
+                  {t('ribbonMailingsNamePattern')}
+                  <input
+                    className="dlg-input"
+                    value={namePattern}
+                    placeholder={t('ribbonMailingsNamePatternPh')}
+                    onChange={(e) => setNamePattern(e.target.value)}
+                  />
+                </label>
+              )}
+            </div>
+          )}
+
+          {error && <div className="modal-error">{error}</div>}
+          {done && <div className="mailmerge-done">{done}</div>}
+        </div>
         <div className="modal-actions">
           <button onClick={onClose}>{t('ribbonMailingsClose')}</button>
+          {source && records.length > 0 && (
+            <button
+              className="btn-primary"
+              disabled={busy || merged.length === 0}
+              onClick={() => void runMerge()}
+            >
+              {t('ribbonMailingsFinish')}
+            </button>
+          )}
         </div>
       </div>
     </div>

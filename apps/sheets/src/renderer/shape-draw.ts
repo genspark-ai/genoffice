@@ -91,6 +91,61 @@ export function anchorAxisMarkers(
 }
 
 /**
+ * getCellRect is relative to the grid's render surface — the largest canvas
+ * in the container (the container itself has extra chrome above the grid).
+ */
+function gridSurface(): DOMRect | null {
+  let surface: DOMRect | null = null
+  for (const canvas of document.querySelectorAll('#univer-container canvas')) {
+    const r = canvas.getBoundingClientRect()
+    if (!surface || r.width * r.height > surface.width * surface.height) surface = r
+  }
+  return surface
+}
+
+/** Screen rect of a cell range and the sheet's direction; null when the grid cannot be measured. */
+export function rangeScreenRect(
+  runtime: UniverRuntime,
+  range: { startRow: number; startColumn: number; endRow: number; endColumn: number },
+): { left: number; top: number; right: number; bottom: number; rtl: boolean } | null {
+  try {
+    const workbook = runtime.univerAPI.getActiveWorkbook()
+    const worksheet = workbook?.getActiveSheet()
+    const surface = gridSurface()
+    if (!workbook || !worksheet || !surface) return null
+    const viewMain = runtime.univer
+      .__getInjector()
+      .get(IRenderManagerService)
+      .getRenderById(workbook.getId())
+      ?.scene?.getViewport(SHEET_VIEWPORT_KEY.VIEW_MAIN)
+    const zoom = worksheet.getZoom() || 1
+    const freeze = worksheet.getSheet().getFreeze()
+    // frozen rows and columns stay put while the rest scrolls
+    const scrollX = (column: number): number =>
+      freeze.xSplit > 0 && column < freeze.startColumn ? 0 : (viewMain?.viewportScrollX ?? 0)
+    const scrollY = (row: number): number =>
+      freeze.ySplit > 0 && row < freeze.startRow ? 0 : (viewMain?.viewportScrollY ?? 0)
+    const first = worksheet.getRange(range.startRow, range.startColumn, 1, 1).getCellRect()
+    const last = worksheet.getRange(range.endRow, range.endColumn, 1, 1).getCellRect()
+    const x = [
+      first.x - scrollX(range.startColumn),
+      first.right - scrollX(range.startColumn),
+      last.x - scrollX(range.endColumn),
+      last.right - scrollX(range.endColumn),
+    ]
+    return {
+      left: surface.x + Math.min(...x) * zoom,
+      right: surface.x + Math.max(...x) * zoom,
+      top: surface.y + (first.y - scrollY(range.startRow)) * zoom,
+      bottom: surface.y + (last.bottom - scrollY(range.endRow)) * zoom,
+      rtl: worksheet.getSheet().getConfig().rightToLeft === BooleanNumber.TRUE,
+    }
+  } catch {
+    return null
+  }
+}
+
+/**
  * Screen rectangle → twoCellAnchor. The viewport's first visible cell gives
  * an on-screen reference (its DOMRect already reflects partial scroll and
  * frozen panes); real row/column sizes are walked from there.
@@ -102,15 +157,7 @@ export function rectToAnchor(
   const workbook = runtime.univerAPI.getActiveWorkbook()
   const worksheet = workbook?.getActiveSheet()
   if (!workbook || !worksheet) return null
-  // getCellRect is relative to the grid's render surface — the largest canvas
-  // in the container (the container itself has extra chrome above the grid)
-  const hostEl = document.getElementById('univer-container')
-  if (!hostEl) return null
-  let surface: DOMRect | null = null
-  for (const canvas of hostEl.querySelectorAll('canvas')) {
-    const r = canvas.getBoundingClientRect()
-    if (!surface || r.width * r.height > surface.width * surface.height) surface = r
-  }
+  const surface = gridSurface()
   if (!surface) return null
   // getCellRect is scene-space (it never reflects scroll — the home position
   // just happens to coincide), so subtract the main viewport's scroll. An RTL

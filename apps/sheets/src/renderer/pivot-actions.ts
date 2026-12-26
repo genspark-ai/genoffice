@@ -25,6 +25,8 @@ import type {
   WorkbookSlicerPart,
 } from '../shared/desktop-api'
 import { journalSize, recordPivotCacheRefresh, recordPivotRefreshUpdate } from './edit-journal'
+import type { FieldFailure } from './error-slot'
+import { fieldFailure } from './error-text'
 import { t } from './i18n/locale'
 import { isCalendarDatePattern } from './numfmt-fix'
 import type { PivotCreateRequest } from './PivotDialog'
@@ -369,21 +371,21 @@ export function pivotFieldOptions(
 export function handleCreatePivot(
   ctx: PivotActionContext,
   request: PivotCreateRequest,
-): string | null {
+): FieldFailure<'target'> | null {
   const runtime = ctx.univerRef.current
-  if (!runtime) return t('appWorkbookNotReady')
+  if (!runtime) return { field: null, text: t('appWorkbookNotReady') }
   const workbook = runtime.univerAPI.getActiveWorkbook()
   const worksheet = workbook?.getActiveSheet()
-  if (!workbook || !worksheet) return t('appOpenWorkbookFirst')
+  if (!workbook || !worksheet) return { field: null, text: t('appOpenWorkbookFirst') }
   const state = ctx.lazyWorkbookRef.current
-  if (!state) return t('appOpenXlsxFirst')
+  if (!state) return { field: null, text: t('appOpenXlsxFirst') }
   const sheetId = worksheet.getSheetId()
   const fields = pivotFieldOptions(ctx, request.sourceRange)
   const model = defaultPivotModel(fields)
-  if (validatePivotModel(model) !== null) return t('dlgPivotErrNeedValue')
+  if (validatePivotModel(model) !== null) return { field: null, text: t('dlgPivotErrNeedValue') }
   const config = modelToConfig(model, request.sourceRange, request.targetCell)
   const parts = pivotConfigToOpParts(config, fields)
-  if (typeof parts === 'string') return parts
+  if (typeof parts === 'string') return { field: null, text: parts }
   try {
     const result = applyAiPivotAdd(runtime, state, {
       op: 'add_pivot',
@@ -397,7 +399,7 @@ export function handleCreatePivot(
     ctx.setMessage(t('appPivotCreated', { cell: request.targetCell || 'A1' }))
     return null
   } catch (e) {
-    return e instanceof Error ? e.message : t('appPivotCreateFailed')
+    return fieldFailure(e, t('appPivotCreateFailed'))
   }
 }
 

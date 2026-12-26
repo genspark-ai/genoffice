@@ -4,7 +4,13 @@
  * header/footer, equations, media, 3D models, and screen recording.
  * Functions take the ActionCtx built fresh per call.
  */
-import { caretOffset, editCommitted, flushActiveEdit, restoreCaret } from './active-edit'
+import {
+  caretOffset,
+  editCommitted,
+  flushActiveEdit,
+  openedEditor,
+  restoreCaret,
+} from './active-edit'
 import type { ActionOp, InsertKind, LinkTargetOp, PageHeaderFooter } from '../shared/ipc'
 import { actionButtonOf } from '../shared/action-buttons'
 import { drawObjectIcon } from './object-icon'
@@ -594,16 +600,6 @@ export function equationTargetNow(ctx: ActionCtx): EquationTarget | undefined {
     return { sourceId: cell.sourceId, cell: { row: cell.row, col: cell.col }, caret: caretOffset() }
   const sourceId = ctx.editing?.sourceId
   return sourceId ? { sourceId, caret: caretOffset() } : undefined
-}
-
-/** The text editor once it has mounted, filled and taken focus; null if it never does. */
-async function openedEditor(): Promise<HTMLElement | null> {
-  for (let i = 0; i < 40; i++) {
-    const root = document.querySelector<HTMLElement>('.slide-text-editor')
-    if (root?.childElementCount && document.activeElement === root) return root
-    await new Promise((r) => setTimeout(r, 25))
-  }
-  return null
 }
 
 /**

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { parseSlideRange } from '../src/renderer/show-setup'
+import { parseSlideRange, slideRangeErrors } from '../src/renderer/show-setup'
 import {
   computePlayOrder,
   showAnimations,
@@ -28,6 +28,20 @@ describe('Set Up Show: the slide range', () => {
     expect(parseSlideRange('1', '6', 5)).toBeNull()
     expect(parseSlideRange('1.5', '2', 5)).toBeNull()
     expect(parseSlideRange('', '2', 5)).toBeNull()
+  })
+
+  it('marks the end that is wrong, and both only when they are crossed', () => {
+    const wrong = (from: string, to: string) => {
+      const e = slideRangeErrors(from, to, 5)
+      return [e.from, e.to]
+    }
+    expect(wrong('2', '4')).toEqual([false, false])
+    expect(wrong('99', '5')).toEqual([true, false])
+    expect(wrong('', '5')).toEqual([true, false])
+    expect(wrong('1', '6')).toEqual([false, true])
+    expect(wrong('2', '')).toEqual([false, true])
+    expect(wrong('4', '2')).toEqual([true, true])
+    expect(wrong('0', '99')).toEqual([true, true])
   })
 
   it('plays only the range from the start, beginning at its first unhidden slide', () => {

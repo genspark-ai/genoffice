@@ -4,8 +4,10 @@
  * range / layout / orientation / framing options on the right. "Print" hands the
  * assembled pages to the system print dialog.
  */
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { useEscOverlay } from '../esc-overlay'
+import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
+import { Dropdown, fieldLabel, NumberSpin, SpinField, stepOnGrid } from '@genoffice/ui'
+import { FieldError } from './FieldError'
+import { useModalDialog } from './modal-dialog'
 import type { HandoutPick } from '../../shared/handout-page'
 import type { RenderSlide } from '@genoffice/pptx-render'
 import { useI18n } from '../i18n/locale'
@@ -21,6 +23,7 @@ import { renderSlidesToPngBase64 } from '../export-render'
 import { outlineOf } from '../outline'
 import { notesMathOf } from '../notes-math'
 import type { NotesMath } from '../../shared/notes-math'
+import { parseSlideRange, slideRangeErrors, slideRangeReason } from '../show-setup'
 import type { CustomShow } from '../slideshow-utils'
 import type {
   NotesPageFrames,
@@ -61,7 +64,7 @@ export function PrintDialog({
   customShows: readonly CustomShow[]
   /** changes identity whenever an edit has landed in what is printed: the one thing the preview is rebuilt from */
   content: object
-  /** the Header and Footer dialog is open over this one: it stands aside and leaves Escape to it */
+  /** the Header and Footer dialog is open over this one, which stands aside for it */
   covered: boolean
   onHeaderFooter: () => void
   /** Slides Per Page picked on the Handout Master this session; null when none was */
@@ -69,7 +72,8 @@ export function PrintDialog({
   onClose: () => void
   setStatus: (s: string) => void
 }) {
-  useEscOverlay(true)
+  // Escape goes to the topmost dialog, so Header and Footer has it while it is open
+  const { titleId, dialogProps } = useModalDialog(onClose)
   const { t } = useI18n()
   const [notes, setNotes] = useState<string[]>([])
   const [notesMaths, setNotesMaths] = useState<NotesMath[][]>([])
@@ -121,20 +125,6 @@ export function PrintDialog({
   const driverOptionsRequest = useRef(0)
   const frameRef = useRef<HTMLIFrameElement | null>(null)
   const paneRef = useRef<HTMLDivElement | null>(null)
-  const dialogRef = useRef<HTMLDivElement>(null)
-  const previouslyFocused = useRef<HTMLElement | null>(null)
-
-  // Focus the first field on mount; return focus to the opener on unmount
-  useEffect(() => {
-    previouslyFocused.current = document.activeElement as HTMLElement | null
-    const root = dialogRef.current
-    if (root && !root.contains(document.activeElement)) {
-      root.querySelector<HTMLElement>('input, textarea, select, button')?.focus()
-    }
-    return () => {
-      previouslyFocused.current?.focus?.()
-    }
-  }, [])
 
   // One offscreen render of the whole deck on open (print quality, 2x); the same
   // bitmaps feed the preview (as blob URLs) and the print job (as base64).
@@ -189,18 +179,6 @@ export function PrintDialog({
   }, [content])
 
   useEffect(() => {
-    if (covered) return
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.stopPropagation()
-        onClose()
-      }
-    }
-    window.addEventListener('keydown', onKey, true)
-    return () => window.removeEventListener('keydown', onKey, true)
-  }, [onClose, covered])
-
-  useEffect(() => {
     let alive = true
     window.slidesApi
       .listPrinters()
@@ -239,24 +217,21 @@ export function PrintDialog({
       return (customShows.find((show) => show.id === showId)?.slideIndices ?? []).filter(
         (i) => i >= 0 && i < slides.length,
       )
-    const from = Number(rangeFrom)
-    const to = Number(rangeTo)
-    if (
-      !Number.isInteger(from) ||
-      !Number.isInteger(to) ||
-      from < 1 ||
-      to > slides.length ||
-      from > to
+    const range = parseSlideRange(rangeFrom, rangeTo, slides.length)
+    return (
+      range && Array.from({ length: range.end - range.start + 1 }, (_v, k) => range.start - 1 + k)
     )
-      return null
-    return Array.from({ length: to - from + 1 }, (_v, k) => from - 1 + k)
   }, [rangeMode, rangeFrom, rangeTo, showId, customShows, selectedSlides, slides, current])
 
   const selected = useMemo(
     () => (rangeIndices ?? []).filter((i) => (includeHidden && hasHidden) || !slides[i].hidden),
     [rangeIndices, includeHidden, hasHidden, slides],
   )
-  const rangeInvalid = rangeMode === 'range' && rangeIndices === null
+  const wrongEnd =
+    rangeMode === 'range' ? slideRangeErrors(rangeFrom, rangeTo, slides.length) : null
+  const rangeError =
+    rangeMode === 'range' ? slideRangeReason(t, rangeFrom, rangeTo, slides.length) : null
+  const errorId = useId()
   const outline = useMemo(
     () =>
       layout === 'outline'
@@ -382,18 +357,127 @@ export function PrintDialog({
     ['outline', t('appPrintLayoutOutline')],
   ]
 
+  const pickPrinter = (device: string) => {
+    if (device === printDevice) return
+    setPrintDevice(device)
+    setDriverChoices({})
+    setDriverOptions([])
+    // Bumped on every switch (including the system-dialog entry),
+    // so a pending request for an earlier queue can never fill the
+    // groups of the queue selected now.
+    const request = ++driverOptionsRequest.current
+    if (device && device !== PRINT_SYSTEM_DIALOG && IS_MAC) {
+      void window.slidesApi
+        .printerOptions(device)
+        .then((groups) => {
+          if (request === driverOptionsRequest.current) setDriverOptions(groups)
+        })
+        .catch(() => {
+          if (request === driverOptionsRequest.current) setDriverOptions([])
+        })
+    }
+  }
+
+  const picker = <K extends string>(
+    label: string,
+    value: K,
+    options: ReadonlyArray<{ value: K; label: string }>,
+    onPick: (value: K) => void,
+    className?: string,
+  ) => (
+    <label className="dlg-field">
+      <span className="dlg-label">{fieldLabel(label)}</span>
+      <Dropdown
+        {...(className ? { className } : {})}
+        value={value}
+        ariaLabel={fieldLabel(label)}
+        options={options}
+        onPick={onPick}
+      />
+    </label>
+  )
+  const rangeRadio = (mode: RangeMode, label: string, disabled = false) => (
+    <label className="dlg-check print-radio">
+      <input
+        type="radio"
+        name="print-range"
+        value={mode}
+        disabled={disabled}
+        checked={rangeMode === mode}
+        onChange={() => setRangeMode(mode)}
+      />
+      {label}
+    </label>
+  )
+  const orientationRadio = (value: PrintOrientation, label: string) => (
+    <label className="dlg-check print-radio">
+      <input
+        type="radio"
+        name="print-orientation"
+        value={value}
+        checked={orientation === value}
+        onChange={() => setOrientation(value)}
+      />
+      {label}
+    </label>
+  )
+  const check = (
+    name: string | undefined,
+    label: string,
+    checked: boolean,
+    disabled: boolean,
+    set: (on: boolean) => void,
+  ) => (
+    <label className="dlg-check print-radio">
+      <input
+        type="checkbox"
+        name={name}
+        disabled={disabled}
+        checked={checked}
+        onChange={(e) => set(e.target.checked)}
+      />
+      {label}
+    </label>
+  )
+  const rangeEnd = (
+    name: string,
+    label: string,
+    value: string,
+    set: (text: string) => void,
+    invalid = false,
+    described = false,
+  ) => (
+    <label>
+      {fieldLabel(label)}
+      <SpinField
+        onStep={(d) =>
+          set(String(stepOnGrid(Number(value) || 0, d, { step: 1, min: 1, max: slides.length })))
+        }
+      >
+        <input
+          type="text"
+          inputMode="numeric"
+          name={name}
+          value={value}
+          aria-invalid={invalid}
+          aria-describedby={described ? errorId : undefined}
+          onFocus={() => setRangeMode('range')}
+          onChange={(e) => set(e.target.value)}
+        />
+      </SpinField>
+    </label>
+  )
+
   return (
     <div className="modal-backdrop" style={covered ? { display: 'none' } : undefined}>
-      <div
-        ref={dialogRef}
-        className="modal print-dialog"
-        role="dialog"
-        aria-modal="true"
-        aria-label={t('appPrintTitle')}
-        onClick={(e) => e.stopPropagation()}
-      >
-        <h2>{t('appPrintTitle')}</h2>
-        <div className="print-dialog-body">
+      <div className="modal dlg print-dialog" {...dialogProps}>
+        <h2 id={titleId}>{t('appPrintTitle')}</h2>
+        <div
+          className="dlg-body print-dialog-body"
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && e.target instanceof HTMLInputElement) void doPrint()
+          }}
+        >
           <div className="print-preview-pane" ref={paneRef}>
             {previewHtml ? (
               <iframe
@@ -409,276 +493,178 @@ export function PrintDialog({
               </div>
             )}
           </div>
-          <div className="print-options">
-            <fieldset>
-              <legend>{t('appPrintRange')}</legend>
-              <label className="print-radio">
-                <input
-                  type="radio"
-                  name="print-range"
-                  checked={rangeMode === 'all'}
-                  onChange={() => setRangeMode('all')}
-                />
-                {t('appPrintRangeAll')}
-              </label>
-              <label className="print-radio">
-                <input
-                  type="radio"
-                  name="print-range"
-                  value="range"
-                  checked={rangeMode === 'range'}
-                  onChange={() => setRangeMode('range')}
-                />
-                {t('appPrintRangeCustom')}
-              </label>
-              <div className={`print-range-fromto ${rangeInvalid ? 'invalid' : ''}`}>
-                <label>
-                  {t('appPrintRangeFrom')}
-                  <input
-                    type="text"
-                    inputMode="numeric"
-                    name="print-from"
-                    value={rangeFrom}
-                    onFocus={() => setRangeMode('range')}
-                    onChange={(e) => setRangeFrom(e.target.value)}
-                  />
-                </label>
-                <label>
-                  {t('appPrintRangeTo')}
-                  <input
-                    type="text"
-                    inputMode="numeric"
-                    name="print-to"
-                    value={rangeTo}
-                    onFocus={() => setRangeMode('range')}
-                    onChange={(e) => setRangeTo(e.target.value)}
-                  />
-                </label>
+          <div className="dlg-panel print-options">
+            <section className="dlg-group">
+              <div className="dlg-grid">
+                {picker(
+                  t('appPrintPrinter'),
+                  printDevice,
+                  [
+                    { value: '', label: t('appPrintDefaultPrinter') },
+                    ...printers.map((p) => ({ value: p.name, label: p.displayName })),
+                    { value: PRINT_SYSTEM_DIALOG, label: t('appPrintSystemDialog') },
+                  ],
+                  pickPrinter,
+                )}
+                {printDevice !== PRINT_SYSTEM_DIALOG && (
+                  <>
+                    <label className="dlg-field">
+                      <span className="dlg-label">{fieldLabel(t('appPrintCopies'))}</span>
+                      <NumberSpin>
+                        <input
+                          type="number"
+                          min={1}
+                          max={999}
+                          value={printCopies}
+                          onChange={(e) =>
+                            setPrintCopies(
+                              Math.min(999, Math.max(1, Math.round(Number(e.target.value)) || 1)),
+                            )
+                          }
+                        />
+                      </NumberSpin>
+                    </label>
+                    <div className="print-under">
+                      {check(
+                        undefined,
+                        t('appPrintCollate'),
+                        printCollate,
+                        printCopies < 2,
+                        setPrintCollate,
+                      )}
+                    </div>
+                    {picker(
+                      t('appPrintDuplex'),
+                      printDuplex,
+                      PRINT_DUPLEX_MODES.map((m) => ({
+                        value: m,
+                        label: t(
+                          m === 'simplex'
+                            ? 'appPrintDuplexOff'
+                            : m === 'longEdge'
+                              ? 'appPrintDuplexLong'
+                              : 'appPrintDuplexShort',
+                        ),
+                      })),
+                      setPrintDuplex,
+                    )}
+                    {driverOptions.map((group) => (
+                      <Fragment key={group.name}>
+                        {picker(
+                          group.translation,
+                          driverChoices[group.name] ?? group.defaultValue ?? group.values[0] ?? '',
+                          group.values.map((v) => ({ value: v, label: v })),
+                          (v) => setDriverChoices((c) => ({ ...c, [group.name]: v })),
+                        )}
+                      </Fragment>
+                    ))}
+                  </>
+                )}
               </div>
-              <label className="print-radio">
-                <input
-                  type="radio"
-                  name="print-range"
-                  value="selected"
-                  checked={rangeMode === 'selected'}
-                  onChange={() => setRangeMode('selected')}
-                />
-                {t('appPrintRangeCurrent')}
-              </label>
-              <label className="print-radio">
-                <input
-                  type="radio"
-                  name="print-range"
-                  value="show"
-                  disabled={customShows.length === 0}
-                  checked={rangeMode === 'show'}
-                  onChange={() => setRangeMode('show')}
-                />
-                {t('appPrintRangeShows')}
-              </label>
-              <select
-                className="print-select"
-                name="print-show"
-                aria-label={t('appPrintRangeShows')}
-                disabled={customShows.length === 0}
-                value={showId}
-                onChange={(e) => {
-                  setShowId(e.target.value)
-                  setRangeMode('show')
-                }}
-              >
-                {customShows.map((show) => (
-                  <option key={show.id} value={show.id}>
-                    {show.name}
-                  </option>
-                ))}
-              </select>
-            </fieldset>
-            <fieldset>
-              <legend>{t('appPrintLayoutGroup')}</legend>
-              {layouts.map(([k, label]) => (
-                <label key={k} className="print-radio">
-                  <input
-                    type="radio"
-                    name="print-layout"
-                    value={k}
-                    checked={layout === k}
-                    onChange={() => {
-                      picked.current.layout = true
-                      setLayout(k)
-                    }}
-                  />
-                  {label}
-                </label>
-              ))}
-            </fieldset>
-            <fieldset>
-              <legend>{t('appPrintOrientation')}</legend>
-              <label className="print-radio">
-                <input
-                  type="radio"
-                  name="print-orientation"
-                  value="portrait"
-                  checked={orientation === 'portrait'}
-                  onChange={() => setOrientation('portrait')}
-                />
-                {t('appPrintPortrait')}
-              </label>
-              <label className="print-radio">
-                <input
-                  type="radio"
-                  name="print-orientation"
-                  value="landscape"
-                  checked={orientation === 'landscape'}
-                  onChange={() => setOrientation('landscape')}
-                />
-                {t('appPrintLandscape')}
-              </label>
-            </fieldset>
-            <fieldset>
-              <label className="print-radio">
-                <input
-                  type="checkbox"
-                  name="print-hidden"
-                  disabled={!hasHidden}
-                  checked={includeHidden && hasHidden}
-                  onChange={(e) => setIncludeHidden(e.target.checked)}
-                />
-                {t('appPrintHidden')}
-              </label>
-              <label className="print-radio">
-                <input
-                  type="checkbox"
-                  name="print-frame"
-                  disabled={!frameAllowed}
-                  checked={frame}
-                  onChange={(e) => setFrame(e.target.checked)}
-                />
-                {t('appPrintFrame')}
-              </label>
-              <label className="print-radio">
-                <input
-                  type="checkbox"
-                  name="print-numbers"
-                  disabled={!isHandoutLayout(layout)}
-                  checked={numbered}
-                  onChange={(e) => setSlideNumbers(e.target.checked)}
-                />
-                {t('appPrintSlideNumbers')}
-              </label>
-              <button type="button" name="print-header-footer" onClick={onHeaderFooter}>
-                {t('appPrintHeaderFooter')}
-              </button>
-            </fieldset>
-            <fieldset>
-              <legend>{t('appPrintPrinter')}</legend>
-              <select
-                className="print-select"
-                value={printDevice}
-                onChange={(e) => {
-                  const device = e.target.value
-                  setPrintDevice(device)
-                  setDriverChoices({})
-                  setDriverOptions([])
-                  // Bumped on every switch (including the system-dialog entry),
-                  // so a pending request for an earlier queue can never fill the
-                  // groups of the queue selected now.
-                  const request = ++driverOptionsRequest.current
-                  if (device && device !== PRINT_SYSTEM_DIALOG && IS_MAC) {
-                    void window.slidesApi
-                      .printerOptions(device)
-                      .then((groups) => {
-                        if (request === driverOptionsRequest.current) setDriverOptions(groups)
-                      })
-                      .catch(() => {
-                        if (request === driverOptionsRequest.current) setDriverOptions([])
-                      })
-                  }
-                }}
-              >
-                <option value="">{t('appPrintDefaultPrinter')}</option>
-                {printers.map((p) => (
-                  <option key={p.name} value={p.name}>
-                    {p.displayName}
-                  </option>
-                ))}
-                <option value={PRINT_SYSTEM_DIALOG}>{t('appPrintSystemDialog')}</option>
-              </select>
-              {printDevice !== PRINT_SYSTEM_DIALOG && (
-                <>
-                  <div className="print-copies-row">
-                    <label>
-                      {t('appPrintCopies')}
-                      <input
-                        type="number"
-                        className="print-range-input"
-                        min={1}
-                        max={999}
-                        value={printCopies}
-                        onChange={(e) =>
-                          setPrintCopies(
-                            Math.min(999, Math.max(1, Math.round(Number(e.target.value)) || 1)),
-                          )
-                        }
+            </section>
+            <section className="dlg-group">
+              <div className="dlg-grid">
+                <div className="dlg-field">
+                  <span className="dlg-label">{t('ribbonSetupShowSlides')}</span>
+                  <div
+                    className="dlg-check-list print-range"
+                    role="radiogroup"
+                    aria-label={t('ribbonSetupShowSlides')}
+                  >
+                    {rangeRadio('all', t('appPrintRangeAll'))}
+                    {rangeRadio('range', t('appPrintRangeCustom'))}
+                    <div className="print-range-fromto">
+                      {rangeEnd(
+                        'print-from',
+                        t('appPrintRangeFrom'),
+                        rangeFrom,
+                        setRangeFrom,
+                        wrongEnd?.from,
+                        rangeError?.end === 'from',
+                      )}
+                      {rangeEnd(
+                        'print-to',
+                        t('appPrintRangeTo'),
+                        rangeTo,
+                        setRangeTo,
+                        wrongEnd?.to,
+                        rangeError?.end === 'to',
+                      )}
+                    </div>
+                    <FieldError id={errorId} error={rangeError?.reason ?? null} place="row" along />
+                    {rangeRadio('selected', t('appPrintRangeCurrent'))}
+                    {rangeRadio('show', t('appPrintRangeShows'), customShows.length === 0)}
+                    <span className="dlg-field">
+                      <Dropdown
+                        className="print-show"
+                        ariaLabel={t('appPrintRangeShows')}
+                        disabled={customShows.length === 0}
+                        value={showId}
+                        options={customShows.map((show) => ({ value: show.id, label: show.name }))}
+                        onPick={(id) => {
+                          setShowId(id)
+                          setRangeMode('show')
+                        }}
                       />
-                    </label>
-                    <label className="print-radio">
-                      <input
-                        type="checkbox"
-                        checked={printCollate}
-                        disabled={printCopies < 2}
-                        onChange={(e) => setPrintCollate(e.target.checked)}
-                      />
-                      {t('appPrintCollate')}
-                    </label>
+                    </span>
+                    <FieldError id={errorId} error={null} place="end" moved={!!rangeError} />
                   </div>
-                  <label className="print-radio">
-                    {t('appPrintDuplex')}
-                    <select
-                      className="print-select"
-                      value={printDuplex}
-                      onChange={(e) => setPrintDuplex(e.target.value as PrintDuplex)}
-                    >
-                      {PRINT_DUPLEX_MODES.map((m) => (
-                        <option key={m} value={m}>
-                          {t(
-                            m === 'simplex'
-                              ? 'appPrintDuplexOff'
-                              : m === 'longEdge'
-                                ? 'appPrintDuplexLong'
-                                : 'appPrintDuplexShort',
-                          )}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  {driverOptions.map((group) => (
-                    <label key={group.name} className="print-radio">
-                      {group.translation}
-                      <select
-                        className="print-select"
-                        value={driverChoices[group.name] ?? group.defaultValue ?? group.values[0]}
-                        onChange={(e) =>
-                          setDriverChoices((c) => ({ ...c, [group.name]: e.target.value }))
-                        }
-                      >
-                        {group.values.map((v) => (
-                          <option key={v} value={v}>
-                            {v}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                  ))}
-                </>
-              )}
-            </fieldset>
-            <div className="print-page-count">
-              {selected.length > 0 ? t('appPrintPageCount', { n: pageCount }) : ''}
-            </div>
+                </div>
+                {picker(
+                  t('appPrintLayoutGroup'),
+                  layout,
+                  layouts.map(([value, label]) => ({ value, label })),
+                  (value) => {
+                    picked.current.layout = true
+                    setLayout(value)
+                  },
+                  'print-layout',
+                )}
+                <div className="dlg-field">
+                  <span className="dlg-label">{t('appPrintOrientation')}</span>
+                  <div
+                    className="print-orientation"
+                    role="radiogroup"
+                    aria-label={t('appPrintOrientation')}
+                  >
+                    {orientationRadio('portrait', t('appPrintPortrait'))}
+                    {orientationRadio('landscape', t('appPrintLandscape'))}
+                  </div>
+                </div>
+                <div className="dlg-check-list print-under">
+                  {check(
+                    'print-hidden',
+                    t('appPrintHidden'),
+                    includeHidden && hasHidden,
+                    !hasHidden,
+                    setIncludeHidden,
+                  )}
+                  {check('print-frame', t('appPrintFrame'), frame, !frameAllowed, setFrame)}
+                  {check(
+                    'print-numbers',
+                    t('appPrintSlideNumbers'),
+                    numbered,
+                    !isHandoutLayout(layout),
+                    setSlideNumbers,
+                  )}
+                </div>
+                <button
+                  type="button"
+                  name="print-header-footer"
+                  className="dlg-options print-under"
+                  onClick={onHeaderFooter}
+                >
+                  {t('appPrintHeaderFooter')}
+                </button>
+              </div>
+            </section>
           </div>
         </div>
         <div className="modal-actions">
+          <span className="print-page-count">
+            {selected.length > 0 ? t('appPrintPageCount', { n: pageCount }) : ''}
+          </span>
+          <span className="dlg-actions-gap" />
           <button onClick={onClose}>{t('appSettingsCancel')}</button>
           <button
             className="primary"

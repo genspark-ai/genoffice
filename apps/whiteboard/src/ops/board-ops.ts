@@ -1,11 +1,12 @@
 import { z } from 'zod'
 import {
+  ARROW_HEADS,
   boardFields,
   shapeSchema,
   textOf,
   withText,
   type ArrowShape,
-  type Board,
+  type Canvas,
   type Shape,
   withColor,
 } from '../shared/board'
@@ -29,7 +30,7 @@ import {
 import { libraryEntry, libraryShape, type ShapeName } from '../renderer/shape-library'
 import { pivot, rotatable, rotateShapes, turnable, withTurn } from '../renderer/rotate'
 import { withStyle } from '../renderer/style'
-import { removeWithPools, withPools } from '../renderer/swimlanes'
+import { isHolder, removeWithPools, withPools } from '../renderer/swimlanes'
 import { ADD_SHAPES, OP_COLORS, type OpName } from './op-catalog'
 
 export const MAX_OPS = 200
@@ -46,6 +47,8 @@ const look = {
   fontSize: z.number().min(4).max(200).optional(),
   bold: z.boolean().optional(),
   italic: z.boolean().optional(),
+  underline: z.boolean().optional(),
+  valign: z.enum(['top', 'middle', 'bottom']).optional(),
   align: z.enum(['left', 'center', 'right']).optional(),
   textColor: color.optional(),
   stroke: z.union([color, z.literal('none')]).optional(),
@@ -54,7 +57,9 @@ const look = {
   noFill: z.boolean().optional(),
   fillOpacity: z.number().min(0).max(1).optional(),
   ends: z.enum(['none', 'end', 'both']).optional(),
-  head: z.enum(['open', 'triangle', 'oval', 'diamond']).optional(),
+  head: z.enum(['open', ...ARROW_HEADS]).optional(),
+  startHead: z.enum(['none', 'open', ...ARROW_HEADS]).optional(),
+  endHead: z.enum(['none', 'open', ...ARROW_HEADS]).optional(),
 }
 const LOOK = Object.keys(look) as (keyof typeof look)[]
 
@@ -149,8 +154,8 @@ export interface RejectedOp {
   op?: string
   reason: RejectReason
 }
-export interface OpsResult {
-  board: Board
+export interface OpsResult<T extends Canvas = Canvas> {
+  board: T
   applied: AppliedOp[]
   rejected: RejectedOp[]
 }
@@ -198,11 +203,16 @@ type Outcome = { shapes: Shape[]; ids: string[]; skipped?: RejectReason } | Reje
  * applied is reported and the rest still apply; `alias` maps the ids a caller handed
  * out (and the ids `add` names) to object ids.
  */
-export function applyOps(
-  board: Board,
+export function applyOps<T extends Canvas>(
+  board: T,
   raw: readonly unknown[],
-  options: { id: () => string; alias?: ReadonlyMap<string, string> },
-): OpsResult {
+  options: {
+    id: () => string
+    alias?: ReadonlyMap<string, string>
+    /** takes each name an "add" gives its object */
+    learned?: Map<string, string>
+  },
+): OpsResult<T> {
   const { ops, rejected } = parseOps(raw)
   const applied: AppliedOp[] = []
   const alias = new Map(options.alias)
@@ -240,7 +250,10 @@ export function applyOps(
         if (shapes.length >= MAX_OBJECTS) return 'limit'
         if (op.shape === 'text' && !op.text?.trim()) return 'invalid'
         const id = options.id()
-        if (op.id) alias.set(op.id, id)
+        if (op.id) {
+          alias.set(op.id, id)
+          options.learned?.set(op.id, id)
+        }
         return { shapes: [...shapes, added(op, id)], ids: [id] }
       }
       case 'update':
@@ -258,7 +271,7 @@ export function applyOps(
             if (op.color) next = withColor(next, op.color)
             if (op.route && next.type === 'arrow') {
               const turned = (next.route ?? 'straight') !== op.route
-              const { axis: _axis, detour: _detour, ...rest } = next
+              const { axis: _axis, detour: _detour, shift: _shift, ...rest } = next
               next = { ...rest, route: op.route }
               if (turned) {
                 // the points of the old route are not bends of the new one: the line starts
@@ -294,7 +307,7 @@ export function applyOps(
               ? { dx: op.x - shape.x, dy: op.y - shape.y }
               : { dx: op.dx ?? 0, dy: op.dy ?? 0 }
           const unit =
-            shape.type === 'lane' || shape.type === 'pool'
+            shape.type === 'lane' || shape.type === 'pool' || isHolder(shape)
               ? withPools(shapes, new Set([shape.id]))
               : [shape.id]
           for (const id of unit) if (!shift.has(id)) shift.set(id, by)

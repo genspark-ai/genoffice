@@ -2,10 +2,11 @@
 
 The rules every app's ribbon follows so a user moving between Docs, Sheets,
 Slides, PDF, Markdown and HTML meets one ribbon. They were set when
-Docs took Word for Mac's ribbon and live here so each later category PR uses the same
-icons, numbers and tokens instead of a copy. Measure the Microsoft app for
-position, grouping, wording, icon meaning, control shape and shortcuts; take
-sizes and colours from this file, not from the Office build on your machine.
+Docs' ribbon was laid out and live here so each later category PR uses the same
+icons, numbers and tokens instead of a copy. Keep the
+position, grouping, wording and shortcuts users know from desktop office
+suites; every icon is drawn for this suite or comes from the MIT Fluent set, and
+sizes and colours come from this file.
 
 ## Shared pieces (packages/ui)
 
@@ -50,14 +51,27 @@ change moves it over.
   size; `knock` cuts the clearance out of the body so the badge never touches
   a line. Do not shrink the main shape, and do not paint a white shape over a
   line to fake the gap (it shows on the dark band).
-- **Colour** comes only from `--wd-ico-*`; one accent blue `#3c92e6`. The
-  brand colour shows only on the selected tab's underline.
+- **Colour** comes only from `--wd-ico-*`. The brand colour shows only on the
+  selected tab's underline.
+- **Blue**: a blue block (`.wd-f-blue`) is the pale
+  `#83beec` (dark `#5a91bf`), with no outline of another colour; a line
+  (`.wd-s-blue`) is `#3b9adc`. A mark too small to read in the pale fill (a bullet,
+  a node, a pencil's lead) is `.wd-f-blue-mark`, the line's blue. A picture's sky
+  is paper.
+- **Orange, yellow and red** sit beside it. An outlined orange block
+  (`.wd-f-orange`) and a manila surface (`.wd-f-tan`) share the pale `#f8db8f`
+  (dark `#b8955a`); a bare band (`.wd-f-orange-band`: a header, a page border) is
+  `#f5c678`; a sun, a swatch and a lock's outline (`.wd-f-orange-mark`) keep
+  `#f2a33a`, so a lock still tells its outline from its body. A red line or small
+  mark (`.wd-s-red`, `.wd-f-red`) is `#ed3d3b` (dark `#de6f6c`), a red block
+  (`.wd-f-red-fill`) `#ff9198` (dark `#be7575`). These are icon colours only: the
+  UI's `--danger` is its own token.
 - **Ink**: glyphs draw in near-black `var(--text)`; paragraph-type line glyphs
   may use the lighter `--docs-pg-icon`-style grey so their blue marks carry
   the shape.
 - **Same level, same ink size**: buttons in one row measure the same ink box
   (check with the probe's glyph widths and a 4x crop).
-- Never trace Microsoft's bitmaps; measure them for size, colour and layout only.
+- Every glyph is original line art. Never trace, copy or extract another product's artwork.
 
 ## Sizes (`ribbon-metrics.ts`)
 

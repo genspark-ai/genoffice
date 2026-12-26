@@ -9,7 +9,13 @@ import {
   UNIFORM_GRID_MIN_TWIPS,
   UNIFORM_GRID_TOLERANCE,
 } from './table-width-thresholds'
-import type { CellMargins, SectionSettings, TableCell, TableModel } from './types'
+import type {
+  CellMargins,
+  SectionSettings,
+  TableCell,
+  TableModel,
+  TablePreferredWidth,
+} from './types'
 import { attrsOf, childrenThroughSdt, findChild, findChildren, type XNode } from './xml-utils'
 
 /**
@@ -266,6 +272,8 @@ export interface DeclaredTableWidths {
   hasTblW: boolean
   tblWType: unknown
   tblWValue: number
+  /** the w:tblW itself; auto when absent or not positive */
+  preferredWidth: TablePreferredWidth
 }
 
 export function declaredTableWidths(
@@ -295,11 +303,17 @@ export function declaredTableWidths(
     : 0
   const uniformGrid = isUniformGrid(colWidthsTwips)
   let widthPct: number | undefined
+  let preferredWidth: TablePreferredWidth = { type: 'auto' }
   if (tblW['w:type'] === 'pct') {
     const raw = String(tblW['w:w'] ?? '')
     // The pct unit is 1/50 of a percentage point; some generators write a literal "NN%"
     const pct = raw.endsWith('%') ? parseFloat(raw) : Number(raw) / 50
-    if (Number.isFinite(pct) && pct > 0 && pct <= 100) widthPct = pct
+    if (Number.isFinite(pct) && pct > 0) {
+      preferredWidth = { type: 'pct', pct }
+      if (pct <= 100) widthPct = pct
+    }
+  } else if ((!tblW['w:type'] || tblW['w:type'] === 'dxa') && Number(tblW['w:w']) > 0) {
+    preferredWidth = { type: 'dxa', twips: Number(tblW['w:w']) }
   }
   const gridTotalRaw = (colWidthsTwips ?? []).reduce((a, b) => a + b, 0)
   // a pct table's saved grid is Word's own layout only when it sums to the pct
@@ -384,6 +398,7 @@ export function declaredTableWidths(
     hasTblW: !!tblWNode,
     tblWType: tblW['w:type'],
     tblWValue: Number(tblW['w:w']),
+    preferredWidth,
   }
 }
 
@@ -397,6 +412,7 @@ type TableWidthFields = Pick<
   | 'layoutGrid'
   | 'contentAutofit'
   | 'autoFit'
+  | 'preferredWidth'
   | 'fixedLayout'
   | 'dxaWidth'
 >
@@ -441,6 +457,7 @@ export function tableWidthFields(
   if (!fixedLayout && widthPct && tableLacksTcW(tbl)) model.contentAutofit = true
   model.autoFit =
     fixedLayout || (!autoWidth && !widthPct) ? 'fixed' : widthPct === 100 ? 'window' : 'contents'
+  model.preferredWidth = declared.preferredWidth
   if (fixedLayout) model.fixedLayout = true
   else if ((!tblWType || tblWType === 'dxa') && tblWValue > 0 && !widthPct) model.dxaWidth = true
   return model

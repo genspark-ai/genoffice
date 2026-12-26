@@ -10,6 +10,7 @@ import {
 } from './generate'
 import { HF_DRAWING_RE, hfMovablePictureFrag, picTransformOf, runPictureAnchorOf } from './parse'
 import { decodeEntities } from './parse-xml-text'
+import { noteTurnRoom } from './picture-turn'
 import type { HfPictureEdit, ImageWrap } from './types'
 
 const EMU_PER_PX = 9525
@@ -195,8 +196,7 @@ function resize(xml: string, next: RunPictureGeometry): string {
     ? resizeAnchoredPictureXml(xml, w, h)
     : resizeInlinePictureXml(xml, w, h)
   // the room a turn takes is that of the new size
-  const { rotDeg } = picTransformOf(out)
-  return out === xml || !rotDeg ? out : patchImageParagraphXml(out, { rotDeg })
+  return out === xml || !picTransformOf(out).rotDeg ? out : noteTurnRoom(xml, out)
 }
 
 /** The alternative text of a run-level picture; null when its fragment has nowhere to hold one (VML). */

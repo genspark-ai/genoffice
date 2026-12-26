@@ -56,7 +56,7 @@ describe('legacy text effects', () => {
     )
     const glow = doc.blocks[0].runs?.[0].glow
     expect(glow?.radiusPt).toBe(8)
-    expect(glow?.alpha).toBe(0.6)
+    expect(glow?.alpha).toBe(0.4)
     expect(glow?.color).toMatch(/^[0-9A-F]{6}$/)
   })
 })

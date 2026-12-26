@@ -34,6 +34,10 @@ describe('Slides history shortcut routing', () => {
     expect(isTextUndoTarget(target('INPUT'))).toBe(true)
   })
 
+  it('a number field of the format pane leaves undo to the deck until something is typed', () => {
+    expect(shouldRouteHistoryToDeck(target('INPUT', { 'data-deck-undo-ready': 'true' }))).toBe(true)
+  })
+
   it('a focused radio or checkbox leaves undo to the deck', () => {
     expect(isTextUndoTarget(target('INPUT', { type: 'radio' }))).toBe(false)
     expect(isTextUndoTarget(target('INPUT', { type: 'checkbox' }))).toBe(false)

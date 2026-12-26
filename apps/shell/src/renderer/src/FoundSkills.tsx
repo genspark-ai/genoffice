@@ -379,7 +379,7 @@ function SkillDetail({
     <div className="modal-overlay" onClick={onClose}>
       <div
         ref={cardRef}
-        className="modal skill-detail"
+        className="home-modal skill-detail"
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}

@@ -107,6 +107,45 @@ describe('chart save round-trip', () => {
     )
   })
 
+  // the chart of one series: its name must not take the place of a written title
+  const oneSeries = (title: string) =>
+    CHART_PART_XML.replace(/<c:title>[\s\S]*?<\/c:title>/, title).replace(
+      /(<\/c:ser>)\s*<c:ser>[\s\S]*<\/c:ser>/,
+      '$1',
+    )
+  const written = (text: string) =>
+    `<c:title><c:tx><c:rich><a:p><a:r><a:t>${text}</a:t></a:r></a:p></c:rich></c:tx></c:title>`
+  it.each([
+    ['the placeholder text itself', written('Chart Title'), 'Chart Title'],
+    ['a title of its own', written('2026 \u8425\u6536'), '2026 \u8425\u6536'],
+    ['no text: named after the series', '<c:title/><c:autoTitleDeleted val="0"/>', '\u534e\u4e1c'],
+    ['deleted', '<c:autoTitleDeleted val="1"/>', undefined],
+  ])('keeps the title over open, save and open: %s', async (_, titleXml, shown) => {
+    const path = 'word/charts/chart1.xml'
+    const zip = await JSZip.loadAsync(await buildChartDocx())
+    const part = oneSeries(titleXml)
+    zip.file(path, part)
+    let bytes = await zip.generateAsync({ type: 'uint8array' })
+    for (let round = 0; round < 2; round++) {
+      const parsed = await parseDocx(bytes)
+      const display = parsed.blocks.find((b) => b.label === 'Chart')?.chartDisplay
+      expect(display?.series).toHaveLength(1)
+      expect(display?.title).toBe(shown)
+      // another value of the chart is edited: the title in the file stays as it was
+      const patched = patchChartPartXml(parsed.extras.chartParts[path], {
+        series: [{ values: [round + 1, null, null] }],
+      })
+      const visible = parsed.blocks.filter((b) => !b.hidden)
+      bytes = await saveDocx(
+        parsed,
+        visible.map((b) => ({ kind: 'original' as const, docxIndex: b.docxIndex! })),
+        { partXml: { [path]: patched } },
+      )
+      const saved = await (await JSZip.loadAsync(bytes)).file(path)!.async('string')
+      expect(saved).toContain(titleXml)
+    }
+  })
+
   it('stays byte-stable when no chart edit is made', async () => {
     const source = await buildChartDocx()
     const parsed = await parseDocx(source)

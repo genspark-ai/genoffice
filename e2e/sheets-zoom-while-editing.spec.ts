@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Page } from '@playwright/test'
 import { launchShell, closeAndSaveVideo, waitForPageWithUrl, screenshotPath } from './helpers'
+import { gridOrigin, pressCell } from './sheets-grid'
 
 // the preload exposes window.__genofficeDebug only under this env var; the spec
 // reads the edited cell back through Univer's Facade
@@ -52,18 +53,6 @@ function near(actual: number, expected: number, tolerance = 2): void {
   expect(Math.abs(actual - expected)).toBeLessThanOrEqual(tolerance)
 }
 
-async function gridOrigin(sheets: Page): Promise<{ x: number; y: number }> {
-  const grid = await sheets.evaluate(() => {
-    for (const canvas of document.querySelectorAll('canvas')) {
-      const rect = canvas.getBoundingClientRect()
-      if (rect.width > 500 && rect.height > 300) return { x: rect.x, y: rect.y }
-    }
-    return null
-  })
-  if (!grid) throw new Error('worksheet canvas not found')
-  return grid
-}
-
 /** One Ctrl+wheel notch over the grid; `notches` < 0 zooms out. */
 async function ctrlWheel(sheets: Page, origin: { x: number; y: number }, notches: number) {
   const direction = notches > 0 ? -1 : 1
@@ -104,15 +93,8 @@ test.describe('sheets: Ctrl+wheel zoom with a cell editor open', () => {
 
       const origin = await gridOrigin(sheets)
       // A1, with the editor left open: its box gives the row/column headers and
-      // the size of one cell on a blank sheet. The point is the middle of A1
-      // at a ratio of 1, scaled by the one 100% draws at (0.75 on a Mac)
-      const ratio = await sheets.evaluate(() => {
-        const debug = (window as unknown as Record<string, unknown>).__genofficeDebug as {
-          univerAPI: { getActiveWorkbook(): { getActiveSheet(): { getZoom(): number } } }
-        }
-        return debug.univerAPI.getActiveWorkbook().getActiveSheet().getZoom()
-      })
-      await sheets.mouse.click(origin.x + (46 + 43) * ratio, origin.y + (24 + 12) * ratio)
+      // the size of one cell on a blank sheet
+      await pressCell(sheets, 0, 0)
       await expect(sheets.locator('[data-u-comp="defined-name"] input')).toHaveValue('A1')
       await sheets.keyboard.type('1', { delay: 50 })
       const a1 = await editorBox(sheets)

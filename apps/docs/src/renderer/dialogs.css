@@ -1,0 +1,66 @@
+/* What Docs' dialogs add to @genoffice/ui/dialog.css, which is loaded right before this file. */
+
+.modal:not(.dlg) .tco-grid {
+  gap: 8px;
+}
+
+/* the pitch of .dlg-check-list */
+.modal:not(.dlg) :is(.dlg-body, fieldset, .eq-opt-limits) > .tco-check {
+  margin-bottom: 8px;
+  line-height: 18px;
+}
+
+/* a long option wraps beside its box, which stays on the first line */
+.modal.modal:not(.dlg) .tco-check:not(:has(> :not([type='checkbox'], [type='radio']))) {
+  align-items: flex-start;
+}
+
+.modal.modal.modal:not(.dlg)
+  .tco-check:not(:has(> :not([type='checkbox'], [type='radio'])))
+  > input {
+  margin-top: 1px;
+}
+
+/* again after the pitch above: the last option of a dialog has no gap under it */
+.modal:not(.dlg) > .dlg-body > :last-child {
+  margin-bottom: 0;
+}
+
+/* a paragraph in its own words between grey neighbours */
+.para-preview {
+  padding: 8px 24px;
+}
+
+/* a line that would be cut at the bottom goes to a second column, which the box hides */
+.para-preview-lines {
+  height: 100%;
+  columns: 1;
+  column-gap: 96px;
+  column-fill: auto;
+  orphans: 1;
+  widows: 1;
+}
+
+.para-preview p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.para-preview .para-preview-near {
+  color: var(--docs-paper-ink-faint);
+  font-size: 10px;
+  line-height: 14px;
+}
+
+/* the end of the paragraph above, whatever its length */
+.para-preview-above {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  max-height: 28px;
+  overflow: hidden;
+}
+
+.para-preview-above p {
+  flex: none;
+}

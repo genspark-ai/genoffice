@@ -1,5 +1,5 @@
 import type { Editor } from '@tiptap/core'
-import type { Fragment, Node as PmNode, Schema } from '@tiptap/pm/model'
+import type { Fragment, Node as PmNode, ResolvedPos, Schema } from '@tiptap/pm/model'
 import type { Command, EditorState, Selection, Transaction } from '@tiptap/pm/state'
 import { NodeSelection, TextSelection } from '@tiptap/pm/state'
 import type { EditorView } from '@tiptap/pm/view'
@@ -1192,14 +1192,41 @@ export function tableCellsSelection(state: EditorState): CellSelection | null {
   return CellSelection.create(state.doc, start + map.map[0], start + map.map[map.map.length - 1])
 }
 
-/** ribbon table commands on a selected table act on all of its cells (Word) */
+/** the block of cells between two positions in different cells of one table */
+export function cellsBetween($anchor: ResolvedPos, $head: ResolvedPos): CellSelection | null {
+  for (let depth = Math.min($anchor.depth, $head.depth) - 2; depth >= 0; depth--) {
+    const table = $anchor.node(depth)
+    if (table.type.spec.tableRole !== 'table') continue
+    if (table !== $head.node(depth) || $anchor.start(depth) !== $head.start(depth)) continue
+    const from = $anchor.before(depth + 2)
+    const to = $head.before(depth + 2)
+    return from === to ? null : CellSelection.create($anchor.doc, from, to)
+  }
+  return null
+}
+
+/**
+ * A text selection running from one cell to another of the same table, as the block of cells
+ * between them: Word's table commands act on those cells (genspark-ai/genoffice#3312).
+ */
+export function draggedCellsSelection(state: EditorState): CellSelection | null {
+  const sel = state.selection
+  if (!(sel instanceof TextSelection) || sel.empty) return null
+  return cellsBetween(sel.$anchor, sel.$head)
+}
+
+/** the cells a table command acts on when the selection is not a caret or cells already */
+export function commandCellsSelection(state: EditorState): CellSelection | null {
+  return tableCellsSelection(state) ?? draggedCellsSelection(state)
+}
+
+/** ribbon table commands act on all cells of a selected table, and on the cells a text selection runs across (Word) */
 export function enterSelectedTable(
   state: EditorState,
   dispatch?: (tr: Transaction) => void,
 ): boolean {
-  if (isInTable(state)) return true
-  const cells = tableCellsSelection(state)
-  if (!cells) return false
+  const cells = commandCellsSelection(state)
+  if (!cells) return isInTable(state)
   dispatch?.(state.tr.setSelection(cells))
   return true
 }

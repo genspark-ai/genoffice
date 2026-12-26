@@ -3,7 +3,10 @@ import type { DocDefaults, StyleInfo } from '@genoffice/docx-engine'
 
 const TEXT_BLOCK_TYPES = new Set(['docParagraph', 'docHeading', 'docListItem'])
 
-function styleSize(styleId: unknown, styles: Map<string, StyleInfo> | undefined): number | null {
+function styleSize(
+  styleId: unknown,
+  styles: ReadonlyMap<string, StyleInfo> | undefined,
+): number | null {
   if (typeof styleId !== 'string' || !styleId) return null
   const size = styles?.get(styleId)?.display?.sizeHalfPoints
   return typeof size === 'number' && size > 0 ? size : null
@@ -12,7 +15,7 @@ function styleSize(styleId: unknown, styles: Map<string, StyleInfo> | undefined)
 /** Resolve the font size Word displays at the caret without adding direct formatting. */
 export function effectiveSizeHalfPoints(
   editor: Editor,
-  styles?: Map<string, StyleInfo>,
+  styles?: ReadonlyMap<string, StyleInfo>,
   docDefaults?: DocDefaults,
 ): number | null {
   const textAttrs = editor.getAttributes('docTextStyle')
@@ -38,7 +41,7 @@ export function effectiveSizeHalfPoints(
 function runSizeHalfPoints(
   attrs: Record<string, unknown>,
   paraStyleId: unknown,
-  styles: Map<string, StyleInfo> | undefined,
+  styles: ReadonlyMap<string, StyleInfo> | undefined,
   defaults: DocDefaults | undefined,
 ): number | null {
   const direct = Number(attrs.sizeHalfPoints)
@@ -52,7 +55,7 @@ function runSizeHalfPoints(
 /** Word blanks the size box when the selection's runs resolve to different sizes */
 export function selectedSizeMixed(
   editor: Editor,
-  styles?: Map<string, StyleInfo>,
+  styles?: ReadonlyMap<string, StyleInfo>,
   defaults?: DocDefaults,
 ): boolean {
   const { from, to, empty } = editor.state.selection
@@ -79,7 +82,7 @@ export function selectedSizeMixed(
   return mixed
 }
 
-function defaultParagraphStyle(styles: Map<string, StyleInfo> | undefined) {
+function defaultParagraphStyle(styles: ReadonlyMap<string, StyleInfo> | undefined) {
   return (
     [...(styles?.values() ?? [])].find((style) => style.type === 'paragraph' && style.isDefault) ??
     styles?.get('Normal')
@@ -93,33 +96,44 @@ function styleEastAsiaFont(display: StyleInfo['display']): string | undefined {
   )
 }
 
+/** the faces a run draws its Latin and East Asian text in, its own or its styles' */
+export function runFonts(
+  attrs: Record<string, unknown>,
+  paraStyleId: unknown,
+  styles?: ReadonlyMap<string, StyleInfo>,
+  defaults?: DocDefaults,
+  defaultPara = defaultParagraphStyle(styles),
+): { fontEastAsia: string; fontLatin: string } {
+  const char = styles?.get(String(attrs.styleId ?? ''))?.display
+  const para = (styles?.get(String(paraStyleId ?? '')) ?? defaultPara)?.display
+  const ea =
+    typeof attrs.eastAsiaFont === 'string'
+      ? attrs.eastAsiaFont
+      : typeof attrs.font === 'string' &&
+          !attrs.eaSlotEmpty &&
+          !attrs.rawRPr &&
+          attrs.font !== attrs.fontAscii
+        ? attrs.font
+        : undefined
+  return {
+    fontEastAsia:
+      ea ?? styleEastAsiaFont(char) ?? styleEastAsiaFont(para) ?? defaults?.eastAsiaFont ?? '',
+    fontLatin:
+      typeof attrs.fontAscii === 'string'
+        ? attrs.fontAscii
+        : (char?.fontAscii ?? para?.fontAscii ?? defaults?.asciiFont ?? ''),
+  }
+}
+
 export function selectedFonts(
   editor: Editor,
-  styles?: Map<string, StyleInfo>,
+  styles?: ReadonlyMap<string, StyleInfo>,
   defaults?: DocDefaults,
 ) {
   const defaultPara = defaultParagraphStyle(styles)
   let result: { fontEastAsia: string | null; fontLatin: string | null } | undefined
   const add = (attrs: Record<string, unknown>, styleId: unknown) => {
-    const char = styles?.get(String(attrs.styleId ?? ''))?.display
-    const para = (styles?.get(String(styleId ?? '')) ?? defaultPara)?.display
-    const ea =
-      typeof attrs.eastAsiaFont === 'string'
-        ? attrs.eastAsiaFont
-        : typeof attrs.font === 'string' &&
-            !attrs.eaSlotEmpty &&
-            !attrs.rawRPr &&
-            attrs.font !== attrs.fontAscii
-          ? attrs.font
-          : undefined
-    const next = {
-      fontEastAsia:
-        ea ?? styleEastAsiaFont(char) ?? styleEastAsiaFont(para) ?? defaults?.eastAsiaFont ?? '',
-      fontLatin:
-        typeof attrs.fontAscii === 'string'
-          ? attrs.fontAscii
-          : (char?.fontAscii ?? para?.fontAscii ?? defaults?.asciiFont ?? ''),
-    }
+    const next = runFonts(attrs, styleId, styles, defaults, defaultPara)
     if (!result) result = next
     else {
       if (result.fontEastAsia !== next.fontEastAsia) result.fontEastAsia = null

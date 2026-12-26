@@ -19,7 +19,7 @@ import { AI_CHANNELS as ai } from '../shared/api'
 
 const turn = z.object({
   requestId: z.string().uuid(),
-  system: z.string().max(6000),
+  system: z.string().max(8000),
   messages: z.tuple([z.object({ role: z.literal('user'), text: z.string().max(32000) })]),
 })
 

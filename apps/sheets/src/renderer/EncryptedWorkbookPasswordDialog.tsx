@@ -1,76 +1,94 @@
-import { useEffect, useRef, useState } from 'react'
+import { useState } from 'react'
 
+import { dialogTitle, fieldLabel } from '@genoffice/ui'
+
+import type { EncryptedOpenFailure } from '../shared/encrypted-open'
+import { useErrorSlot } from './error-slot'
+import { ENCRYPTED_OPEN_MESSAGES } from './error-text'
 import { useI18n } from './i18n/locale'
-import { useModalDialog } from './modal-dialog'
+import { onEnter, useModalDialog } from './modal-dialog'
+
+/// The last try: why it failed and what was typed, to be corrected or typed over.
+export interface EncryptedPasswordFailure {
+  readonly code: EncryptedOpenFailure
+  /// told instead of the general sentence of a 'failed' one
+  readonly reason?: string | undefined
+  readonly password: string
+}
 
 export function EncryptedWorkbookPasswordDialog({
-  error,
+  failure,
   onSubmit,
   onClose,
 }: {
-  readonly error: string | null
+  readonly failure: EncryptedPasswordFailure | null
   readonly onSubmit: (password: string) => void
   readonly onClose: () => void
 }): React.JSX.Element {
   const { t } = useI18n()
-  const [password, setPassword] = useState('')
+  const [password, setPassword] = useState(failure?.password ?? '')
   const modal = useModalDialog(onClose)
-  const card = modal.ref
-  const input = useRef<HTMLInputElement>(null)
+  // typing over a wrong password takes its error away; any other failure stays
+  const shown = failure?.code === 'wrong-password' && password !== failure.password ? null : failure
+  const error = shown && {
+    field: shown.code === 'wrong-password' ? ('password' as const) : null,
+    text: (shown.code === 'failed' && shown.reason) || t(ENCRYPTED_OPEN_MESSAGES[shown.code]),
+  }
+  const { slot, invalid } = useErrorSlot(error)
+  const canOpen = password !== '' && error?.field !== 'password'
   const submit = (): void => {
-    if (password.length > 0) onSubmit(password)
+    if (canOpen) onSubmit(password)
   }
 
-  // The dialog can open while the grid is still starting. The cell editor takes the focus then,
-  // and the rest of the password would be lost.
-  useEffect(() => {
-    const onFocusIn = (event: FocusEvent): void => {
-      if (!card.current?.contains(event.target as Node)) input.current?.focus()
-    }
-    document.addEventListener('focusin', onFocusIn)
-    return () => document.removeEventListener('focusin', onFocusIn)
-  }, [card])
-
   return (
-    <div className="dialog-backdrop" onClick={onClose}>
+    <div className="modal-backdrop dialog-backdrop">
       <div
-        className="format-cells-dialog encrypted-workbook-password-dialog"
+        className="modal dlg workbook-password-dialog"
         role="dialog"
         aria-labelledby="encrypted-workbook-password-title"
         aria-describedby="encrypted-workbook-password-copy"
         {...modal}
-        onClick={(event) => event.stopPropagation()}
       >
-        <header id="encrypted-workbook-password-title">{t('appEncryptedOpenTitle')}</header>
-        <section className="dialog-body">
-          <p className="encrypted-workbook-password-copy" id="encrypted-workbook-password-copy">
-            {t('appEncryptedOpenCopy')}
-          </p>
-          <label>
-            {t('appEncryptedPasswordLabel')}
-            <input
-              ref={input}
-              autoFocus
-              autoComplete="current-password"
-              type="password"
-              value={password}
-              onChange={(event) => setPassword(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === 'Enter') submit()
-              }}
-            />
-          </label>
-          {error && (
-            <p className="dialog-note dialog-error" role="alert">
-              {error}
+        <h2 id="encrypted-workbook-password-title">{dialogTitle(t('appEncryptedOpenTitle'))}</h2>
+        <div className="dlg-body">
+          <div className="dlg-panel">
+            <p className="dlg-message" id="encrypted-workbook-password-copy">
+              {t('appEncryptedOpenCopy')}
             </p>
-          )}
-        </section>
-        <div className="dialog-actions">
-          <button className="secondary" type="button" onClick={onClose}>
+            <div className="dlg-grid dlg-one">
+              <label className="dlg-field">
+                <span className="dlg-label">{fieldLabel(t('appEncryptedPasswordLabel'))}</span>
+                <input
+                  autoFocus
+                  autoComplete="current-password"
+                  type="password"
+                  value={password}
+                  {...invalid('password')}
+                  onFocus={(event) => {
+                    if (failure && password === failure.password) event.currentTarget.select()
+                  }}
+                  onChange={(event) => setPassword(event.target.value)}
+                  onKeyDown={onEnter(submit)}
+                  // the grid is still starting underneath and takes the focus for its hidden editor
+                  onBlur={(event) => {
+                    const field = event.currentTarget
+                    if (modal.ref.current?.contains(event.relatedTarget)) return
+                    requestAnimationFrame(() => {
+                      if (field.isConnected && !modal.ref.current?.contains(document.activeElement))
+                        field.focus()
+                    })
+                  }}
+                />
+              </label>
+              {slot(error?.field ?? 'end')}
+            </div>
+          </div>
+        </div>
+        <div className="modal-actions">
+          <button type="button" onClick={onClose}>
             {t('dlgCancel')}
           </button>
-          <button className="primary-action" type="button" disabled={!password} onClick={submit}>
+          <button type="button" className="primary" disabled={!canOpen} onClick={submit}>
             {t('appEncryptedOpen')}
           </button>
         </div>

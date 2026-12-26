@@ -14,6 +14,13 @@ export const PASTE_FORMAT_LABEL: Record<PasteFormat, StringKey> = {
   text: 'ribbonPasteFormatText',
 }
 
+/** what the choice does, where "as {format}" would not say it */
+export const PASTE_FORMAT_HINT: Partial<Record<PasteFormat, StringKey>> = {
+  'slide-theme': 'ribbonPasteSpecialHintTheme',
+  'slide-source': 'ribbonPasteSpecialHintSource',
+  'slide-picture': 'ribbonPasteSpecialHintPicture',
+}
+
 export const SLIDE_PASTE_MODE: Partial<Record<PasteFormat, PasteSlideMode>> = {
   'slide-theme': 'theme',
   'slide-source': 'source',

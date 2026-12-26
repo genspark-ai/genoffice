@@ -149,7 +149,7 @@ export interface BlockBox {
   /** the mixed-column painter has no cut or turn shape for this block's kind
    *  (markSeamCutBlocks: a heading, list item, shaded/bordered or RTL paragraph,
    *  a node view): a seamCuts/seamTurns section moves it whole at a column
-   *  seam or page turn like a uniform-multicol one, so the engine never
+   *  seam or page turn, so the engine never
    *  reserves a tail the painter would paint in the head column */
   noSeamCut?: true
 
@@ -187,6 +187,10 @@ export interface BlockBox {
   leadMtPx?: number
   /** space after (px), from line-metrics output */
   spaceAfterPx?: number
+  /** flow space to the next block as measured in the single natural flow (px):
+   *  the collapsed margins between the two. Unset after a page/margin-anchored
+   *  block, whose distance to the next block is not margins */
+  flowSpaceAfterPx?: number
   /** auto-multiple extra leading of one line (px): a page's last line needs only
    *  its single-spacing extent, this much may overflow the bottom margin */
   lineLeadPx?: number
@@ -433,10 +437,10 @@ export interface SectionGeom {
   colWidths?: number[]
   /** nextColumn start with the same column count as the previous section: advance one column at the boundary */
   colBreakStart?: boolean
-  /** the canvas paints this section's equal-width columns through the
-   *  mixed-column painter, which realizes a paragraph cut at a column seam
-   *  inside a page (editor/column-layout.ts): paragraphs split line by line
-   *  there like Word */
+  /** the canvas paints this section's columns through the mixed-column
+   *  painter, which realizes a paragraph cut at a column seam inside a page
+   *  (editor/column-layout.ts): plain paragraphs split line by line there,
+   *  and a block the painter cannot cut moves whole */
   seamCuts?: true
   /** with seamCuts: the painter also realizes a cut at the page turn from the
    *  section's last column to the first column of its next page (ColumnTurnShape),
@@ -639,6 +643,11 @@ export interface SectionHfHeights {
    *  even pages render these strips, so their capacity differs too */
   evenHeaderPx?: number
   evenFooterPx?: number
+  /** how far above the paper's bottom edge a floating footer picture keeps the body
+   *  (hfFooterRisePx), per variant; absent when no picture reaches up there */
+  footerRisePx?: number
+  firstFooterRisePx?: number
+  evenFooterRisePx?: number
 }
 
 /** One block's mixed-column canvas placement (consumed by editor/column-layout.ts) */
@@ -666,6 +675,8 @@ export interface ColumnBlockPlacement {
   rightIndentPt?: number
   dx: number
   dy: number
+  /** region of its page and column of that region the block starts in ("region.column") */
+  at?: string
   /** the part of dx owed to w:mirrorIndents: the export sheets, which place pages themselves, apply it alone */
   mirrorDx?: number
   /** left edge of the block's page on the shared paper (--page-cx): pages narrower
@@ -676,7 +687,9 @@ export interface ColumnBlockPlacement {
    *  flow footprint is trimmed back to the measured horizontal one (marginBottomPx) */
   vertical?: VerticalBlockSpec
   /** paragraph straddling two columns of different widths: widthPx is the wider
-   *  one and a leading float shape narrows the head or the tail lines */
+   *  one and a leading float shape narrows the head or the tail lines. With a
+   *  cut or a turn the painter moves the tail into its own column, and that
+   *  shape's floats narrow the lines on the canvas instead */
   split?: ColumnSplitShape
   /** paragraph the engine cut line by line across consecutive equal-width
    *  columns of one region: painted as one multicol box (see ColumnCutShape) */
@@ -688,6 +701,9 @@ export interface ColumnBlockPlacement {
   /** first block of a section that opens a new page: clears the previous
    *  section's CSS floats so a page-bottom floating table cannot push it */
   sectionPageStart?: true
+  /** table whose rows run on through several columns (ColumnTableShape); dx and
+   *  dy place its container: the first track at the top of the first page */
+  table?: ColumnTableShape
 }
 
 /**
@@ -714,6 +730,23 @@ export interface ColumnCutShape {
   /** per cut: DOM position where that line starts, resolved in the unsplit
    *  (measuring) state; the painter turns these into editor positions */
   anchors?: Array<{ node: Node; charOffset: number } | null>
+  /** the two columns differ in width (one cut only): the fragments are as wide
+   *  as the wider column and a float narrows the lines of the narrower one */
+  narrow?: ColumnCutNarrow
+}
+
+/**
+ * The float that narrows one part of a paragraph cut between two columns of
+ * different widths (px). A narrower head gets it on the left, at the paragraph
+ * start: its lines end at the column gap, and the box starts widthPx left of
+ * the head's column. A narrower tail gets it on the right, after the cut.
+ */
+export interface ColumnCutNarrow {
+  side: 'head' | 'tail'
+  /** difference of the two column widths */
+  widthPx: number
+  /** content-box height of the narrowed lines */
+  heightPx: number
 }
 
 /**
@@ -749,6 +782,74 @@ export interface ColumnTurnShape {
   /** editor position of the tail start, when resolved before the page gaps
    *  change the paragraph's DOM (the gap at the turn sits there) */
   pos?: number
+  /** how far below the head's end the page gap inside the paragraph sits on
+   *  the canvas (px; set with the gap, turnGap): the head's column ends that
+   *  much above the page's tallest one */
+  gapDropPx?: number
+  /** columns of different widths: how much wider than its column width
+   *  (the wider of the two) the element is (shiftPx when absent) */
+  spanPx?: number
+  /** columns of different widths: width of the float that keeps the tail
+   *  lines in their column (shiftPx when absent) */
+  tailFloatPx?: number
+}
+
+/**
+ * A table whose rows run on through several columns, on one page or over page
+ * turns (doc-col-table): the element is painted as a multicol container whose
+ * tracks are the columns the table uses, one row of tracks per page. A forced
+ * break before the first row of each part moves it into its column; the rows
+ * stay one table, so borders, selection and hit-testing are native.
+ */
+export interface ColumnTableShape {
+  /** tracks a page takes; the columns the table uses sit on some or all of them */
+  tracks: number
+  trackWidthPx: number
+  trackGapPx: number
+  /** the section's columns fill right to left */
+  rtl?: boolean
+  /** height of a row of tracks */
+  trackHeightPx: number
+  /** space from the first track's top to the table's first row, through the
+   *  tracks left empty before it */
+  leadPx: number
+  /** height the table keeps in the flow, so the next block stays where the
+   *  engine measured it */
+  flowPx: number
+  /** the table's own width and column widths, as measured in the plain flow */
+  widthPx: number
+  colsPx: number[]
+  /** bottom of the last row from the container's top */
+  endPx: number
+  parts: ColumnTablePart[]
+  /** boxes that carry merged cells on past the breaks they cross */
+  fills: ColumnTableFill[]
+}
+
+/** one grid slot of a merged cell below a break, drawn in row `row` before the
+ *  row's own cell number `cell` */
+export interface ColumnTableFill {
+  row: number
+  cell: number
+  css: string
+}
+
+/** the rows from `row` on, up to the next part's */
+export interface ColumnTablePart {
+  row: number
+  /** tracks forward from the part before (1: the next one) */
+  breaks: number
+  /** space above the part inside its track (repeated header rows follow it) */
+  offsetPx: number
+  /** height the engine reserved for repeated header rows above the part */
+  headerPx: number
+  /** the part opens this page (0-based): the page gap row sits before it */
+  turnPage?: number
+  /** top of that page gap from the container's top */
+  gapTopPx?: number
+  /** clones of the header rows (parts inside a page; a page gap brings its own) */
+  headerEls?: HTMLElement[]
+  headerKey?: string
 }
 
 /** Geometry of the float that rewraps part of a straddling paragraph (px,

@@ -1,7 +1,9 @@
 /** Insert › Object…: a new, empty object of one of the listed kinds, or one made from a file */
 import { useState } from 'react'
+import { fieldLabel } from '@genoffice/ui'
 import { useI18n } from '../i18n/locale'
 import { useModalDialog } from './modal-dialog'
+import { onEnter, PickList } from './PickList'
 
 export type NewObjectExt = 'docx' | 'xlsx' | 'pptx'
 
@@ -25,47 +27,36 @@ export function InsertObjectDialog({
   const { titleId, dialogProps } = useModalDialog(onClose)
   const [picked, setPicked] = useState(0)
   const [asIcon, setAsIcon] = useState(false)
+  const create = (index: number) => onCreate(NEW_OBJECT_TYPES[index]!, asIcon)
   return (
     <div className="modal-backdrop">
-      <div
-        className="modal action-show-dlg insert-object-dlg"
-        {...dialogProps}
-        onClick={(e) => e.stopPropagation()}
-      >
+      <div className="modal dlg ins insert-object-dlg" {...dialogProps}>
         <h2 id={titleId}>{t('ribbonObjectDlgTitle')}</h2>
-        <div className="action-slide-label">{t('ribbonObjectType')}</div>
-        <div
-          className="csd-list action-show-list"
-          role="listbox"
-          aria-label={t('ribbonObjectType')}
-        >
-          {NEW_OBJECT_TYPES.map((type, i) => (
-            <button
-              key={type.ext}
-              role="option"
-              aria-selected={i === picked}
-              className={`csd-item${i === picked ? ' active' : ''}`}
-              onClick={() => setPicked(i)}
-              onDoubleClick={() => onCreate(type, asIcon)}
-            >
-              {type.label}
-            </button>
-          ))}
+        <div className="dlg-body" onKeyDown={onEnter(() => create(picked))}>
+          <span className="dlg-label ins-above">{fieldLabel(t('ribbonObjectType'))}</span>
+          <div className="insert-object-row">
+            <PickList
+              label={fieldLabel(t('ribbonObjectType'))}
+              items={NEW_OBJECT_TYPES.map((type) => type.label)}
+              picked={picked}
+              onPick={setPicked}
+              onSubmit={create}
+            />
+            <label className="dlg-check">
+              <input
+                type="checkbox"
+                checked={asIcon}
+                onChange={(e) => setAsIcon(e.target.checked)}
+              />
+              {t('ribbonObjectDisplayAsIcon')}
+            </label>
+          </div>
         </div>
-        <label className="dlg-check">
-          <input type="checkbox" checked={asIcon} onChange={(e) => setAsIcon(e.target.checked)} />
-          {t('ribbonObjectDisplayAsIcon')}
-        </label>
         <div className="modal-actions">
-          <button className="insert-object-file" onClick={() => onFromFile(asIcon)}>
-            {t('ribbonObjectFromFile')}
-          </button>
+          <button onClick={() => onFromFile(asIcon)}>{t('ribbonObjectFromFile')}</button>
+          <span className="dlg-actions-gap" />
           <button onClick={onClose}>{t('ribbonCancel')}</button>
-          <button
-            className="primary"
-            autoFocus
-            onClick={() => onCreate(NEW_OBJECT_TYPES[picked]!, asIcon)}
-          >
+          <button className="primary" autoFocus onClick={() => create(picked)}>
             {t('ribbonOk')}
           </button>
         </div>

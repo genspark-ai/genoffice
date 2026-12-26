@@ -5,6 +5,7 @@ import {
   AI_CUSTOM_FONT_MIN_PX,
   DEFAULT_AI_PANEL_PREFS,
   Dropdown,
+  NumberSpin,
   aiPanelFontPx,
   clampAiCustomFontSize,
 } from '@genoffice/ui'
@@ -171,10 +172,10 @@ function CustomFontSizeInput({
     if (px !== null && px !== value) onCommit(px)
   }
   return (
-    <label className="set-num">
+    <NumberSpin unit="px">
       <input
         type="number"
-        className="set-input set-num-input"
+        className="set-num-input"
         aria-label={label}
         min={AI_CUSTOM_FONT_MIN_PX}
         max={AI_CUSTOM_FONT_MAX_PX}
@@ -199,8 +200,7 @@ function CustomFontSizeInput({
           if (e.key === 'Enter') e.currentTarget.blur()
         }}
       />
-      <span className="set-num-unit">px</span>
-    </label>
+    </NumberSpin>
   )
 }
 
@@ -616,12 +616,24 @@ function AiModelPane({ t }: { t: TFunc }) {
     setSettings(removeCustomEndpoint(settings, endpoint.id))
     touch()
   }
-  /** Commit the output-cap input: clamp what was typed and drop a no-op edit */
+  /**
+   * Commit the output-cap input. An emptied field puts the cap back to unset; a number is
+   * clamped and stored even when it is the default, since a set cap is kept where an
+   * unset one may be raised.
+   */
   const commitMaxTokens = () => {
     if (maxTokensDraft === null) return
     setMaxTokensDraft(null)
-    const next = clampMaxOutputTokens(Number.parseInt(maxTokensDraft, 10))
-    if (next === (settings.maxOutputTokens ?? DEFAULT_MAX_OUTPUT_TOKENS)) return
+    const typed = Number.parseInt(maxTokensDraft, 10)
+    if (!Number.isFinite(typed)) {
+      if (settings.maxOutputTokens === undefined) return
+      const { maxOutputTokens: _unset, ...rest } = settings
+      setSettings(rest)
+      touch()
+      return
+    }
+    const next = clampMaxOutputTokens(typed)
+    if (next === settings.maxOutputTokens) return
     setSettings({ ...settings, maxOutputTokens: next })
     touch()
   }
@@ -815,28 +827,27 @@ function AiModelPane({ t }: { t: TFunc }) {
       {thinkingLevels.length > 0 ? (
         <div className="set-field">
           <div className="set-field-text">
-            <label className="set-field-label" htmlFor="set-ai-thinking">
-              {t('setAiThinking')}
-            </label>
+            <label className="set-field-label">{t('setAiThinking')}</label>
           </div>
-          <select
-            id="set-ai-thinking"
-            className="set-input"
+          <Dropdown
+            className="set-dd"
+            typeToPick
             value={thinkingValue}
-            onChange={(e) => {
+            ariaLabel={t('setAiThinking')}
+            options={[
+              { value: '', label: t('setAiThinkingDefault') },
+              ...thinkingLevels.map((level) => ({
+                value: level as string,
+                label: level === 'none' ? t('setAiSwitchOff') : level,
+              })),
+            ]}
+            onPick={(level) => {
               const thinking = { ...(config.thinking ?? {}) }
-              if (e.target.value === '') delete thinking[config.model]
-              else thinking[config.model] = e.target.value
+              if (level === '') delete thinking[config.model]
+              else thinking[config.model] = level
               updateConfig({ thinking: Object.keys(thinking).length > 0 ? thinking : undefined })
             }}
-          >
-            <option value="">{t('setAiThinkingDefault')}</option>
-            {thinkingLevels.map((level) => (
-              <option key={level} value={level}>
-                {level === 'none' ? t('setAiSwitchOff') : level}
-              </option>
-            ))}
-          </select>
+          />
         </div>
       ) : null}
       {isCodex ? (
@@ -1026,33 +1037,35 @@ function AiModelPane({ t }: { t: TFunc }) {
                     <div className="set-field-desc">{t('setAiEndpointIdleTimeoutHint')}</div>
                   </div>
                 </div>
-                <input
-                  id="set-ai-endpoint-idle"
-                  className="set-input set-num-input"
-                  type="number"
-                  min={1}
-                  max={IDLE_TIMEOUT_MAX_SECONDS}
-                  step={10}
-                  value={
-                    endpoint.idleTimeoutMs === undefined
-                      ? ''
-                      : Math.round(endpoint.idleTimeoutMs / 1000)
-                  }
-                  placeholder="180"
-                  onChange={(e) => {
-                    const raw = e.target.value.trim()
-                    if (!raw) {
-                      clearEndpointProfileKey('idleTimeoutMs')
-                      return
+                <NumberSpin>
+                  <input
+                    id="set-ai-endpoint-idle"
+                    className="set-num-input"
+                    type="number"
+                    min={0}
+                    max={IDLE_TIMEOUT_MAX_SECONDS}
+                    step={10}
+                    value={
+                      endpoint.idleTimeoutMs === undefined
+                        ? ''
+                        : Math.round(endpoint.idleTimeoutMs / 1000)
                     }
-                    const seconds = Number.parseInt(raw, 10)
-                    if (!Number.isFinite(seconds)) return
-                    updateEndpointProfile({
-                      idleTimeoutMs:
-                        Math.max(1, Math.min(IDLE_TIMEOUT_MAX_SECONDS, seconds)) * 1000,
-                    })
-                  }}
-                />
+                    placeholder="180"
+                    onChange={(e) => {
+                      const raw = e.target.value.trim()
+                      if (!raw) {
+                        clearEndpointProfileKey('idleTimeoutMs')
+                        return
+                      }
+                      const seconds = Number.parseInt(raw, 10)
+                      if (!Number.isFinite(seconds)) return
+                      updateEndpointProfile({
+                        idleTimeoutMs:
+                          Math.max(1, Math.min(IDLE_TIMEOUT_MAX_SECONDS, seconds)) * 1000,
+                      })
+                    }}
+                  />
+                </NumberSpin>
               </div>
               <div className="set-field">
                 <div className="set-field-text">
@@ -1123,17 +1136,19 @@ function AiModelPane({ t }: { t: TFunc }) {
             <div className="set-field-desc">{t('setAiMaxTokensDesc')}</div>
           </div>
         </div>
-        <input
-          id="set-ai-max-tokens"
-          className="set-input"
-          type="number"
-          min={MIN_MAX_OUTPUT_TOKENS}
-          max={MAX_MAX_OUTPUT_TOKENS}
-          step={1024}
-          value={maxTokensDraft ?? String(settings.maxOutputTokens ?? DEFAULT_MAX_OUTPUT_TOKENS)}
-          onChange={(e) => setMaxTokensDraft(e.target.value)}
-          onBlur={commitMaxTokens}
-        />
+        <NumberSpin>
+          <input
+            id="set-ai-max-tokens"
+            className="set-num-input"
+            type="number"
+            min={MIN_MAX_OUTPUT_TOKENS}
+            max={MAX_MAX_OUTPUT_TOKENS}
+            step={1024}
+            value={maxTokensDraft ?? String(settings.maxOutputTokens ?? DEFAULT_MAX_OUTPUT_TOKENS)}
+            onChange={(e) => setMaxTokensDraft(e.target.value)}
+            onBlur={commitMaxTokens}
+          />
+        </NumberSpin>
       </div>
       <div className="set-field">
         <div className="set-field-text">
@@ -2078,7 +2093,12 @@ export function SettingsModal({
         if (e.target === e.currentTarget) onClose()
       }}
     >
-      <div className="set-dialog" role="dialog" aria-modal="true" aria-label={t('settings')}>
+      <div
+        className="set-dialog gs-controls"
+        role="dialog"
+        aria-modal="true"
+        aria-label={t('settings')}
+      >
         <div className="set-header">
           <h2 className="set-title">{t('settings')}</h2>
           <button className="set-close" onClick={onClose} aria-label={t('cancel')}>
@@ -2486,26 +2506,25 @@ export function SettingsModal({
                 <div className="set-field">
                   <div className="set-field-text">
                     <div className="set-field-stack">
-                      <label className="set-field-label" htmlFor="set-pdf-default-zoom">
-                        {t('setPdfDefaultZoom')}
-                      </label>
+                      <label className="set-field-label">{t('setPdfDefaultZoom')}</label>
                       <div className="set-field-desc">{t('setPdfDefaultZoomDesc')}</div>
                     </div>
                   </div>
-                  <select
-                    id="set-pdf-default-zoom"
-                    className="set-input"
+                  <Dropdown<PdfDefaultZoom>
+                    className="set-dd"
+                    typeToPick
                     value={pdfDefaultZoom}
-                    onChange={(e) => {
-                      const next = e.target.value as PdfDefaultZoom
+                    ariaLabel={t('setPdfDefaultZoom')}
+                    options={[
+                      { value: 'width', label: t('setPdfDefaultZoomWidth') },
+                      { value: 'page', label: t('setPdfDefaultZoomPage') },
+                      { value: 'last', label: t('setPdfDefaultZoomLast') },
+                    ]}
+                    onPick={(next) => {
                       setPdfDefaultZoom(next)
                       void window.aiOffice.setPdfDefaultZoom?.(next).then(setPdfDefaultZoom)
                     }}
-                  >
-                    <option value="width">{t('setPdfDefaultZoomWidth')}</option>
-                    <option value="page">{t('setPdfDefaultZoomPage')}</option>
-                    <option value="last">{t('setPdfDefaultZoomLast')}</option>
-                  </select>
+                  />
                 </div>
                 <div className="set-field">
                   <div className="set-field-text">

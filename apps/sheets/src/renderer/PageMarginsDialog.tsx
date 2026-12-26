@@ -2,9 +2,11 @@ import { useState } from 'react'
 
 import { MAX_PAGE_MARGIN_INCHES } from '@genoffice/xlsx-gateway/shared/edit-schemas'
 import { DECIMALS, fromUnit, toUnit, type MeasurementUnit } from '@genoffice/ui/measurement'
+import { NumberSpin, dialogTitle, fieldLabel } from '@genoffice/ui'
 import { useMeasurementUnit } from '@genoffice/ui/use-measurement-unit'
 
 import { useI18n, type StringKey } from './i18n/locale'
+import { useErrorSlot } from './error-slot'
 import { useModalDialog } from './modal-dialog'
 import { encodeMargins, type PrintMargins } from './print-settings'
 
@@ -40,6 +42,46 @@ export function parseMarginField(
   return inches <= MAX_PAGE_MARGIN_INCHES ? inches : null
 }
 
+/// A letter page in tenths of an inch, with the sheet inside its margins.
+const PAGE = { width: 85, height: 110 }
+
+function MarginsPreview({ margins }: { readonly margins: PrintMargins }): React.JSX.Element {
+  const left = margins.left * 10
+  const right = PAGE.width - margins.right * 10
+  const top = margins.top * 10
+  const bottom = PAGE.height - margins.bottom * 10
+  const columns = [0, 1, 2, 3, 4].map((index) => left + ((right - left) * index) / 4)
+  const rows = Array.from({ length: 11 }, (_, index) => top + ((bottom - top) * index) / 10)
+  const text = { x: (left + right) / 2 - 8, width: 16, height: 1.5 }
+  return (
+    <div className="dlg-page page-margins-preview" aria-hidden="true">
+      <svg width="102" height="132" viewBox={`-0.5 -0.5 ${PAGE.width + 1} ${PAGE.height + 1}`}>
+        <rect className="dlg-page-paper" width={PAGE.width} height={PAGE.height} />
+        <path
+          className="page-margins-guides"
+          d={
+            `M${left} 0V${PAGE.height}M${right} 0V${PAGE.height}` +
+            `M0 ${top}H${PAGE.width}M0 ${bottom}H${PAGE.width}`
+          }
+        />
+        <path
+          className="page-margins-cells"
+          d={
+            columns.map((x) => `M${x} ${top}V${bottom}`).join('') +
+            rows.map((y) => `M${left} ${y}H${right}`).join('')
+          }
+        />
+        <rect className="dlg-page-line" {...text} y={margins.header * 10} />
+        <rect
+          className="dlg-page-line"
+          {...text}
+          y={PAGE.height - margins.footer * 10 - text.height}
+        />
+      </svg>
+    </div>
+  )
+}
+
 export function PageMarginsDialog({
   initial,
   onCommand,
@@ -61,13 +103,19 @@ export function PageMarginsDialog({
     header: marginFieldText(initial.header, unit),
     footer: marginFieldText(initial.footer, unit),
   }))
-  const [error, setError] = useState(false)
+  const [wrong, setWrong] = useState<keyof PrintMargins | null>(null)
+  const rangeText = t('dlgZoomRangeError', {
+    min: 0,
+    max: marginFieldText(MAX_PAGE_MARGIN_INCHES, unit),
+  })
+  const { slot, invalid } = useErrorSlot(wrong && { field: wrong, text: rangeText })
   const modal = useModalDialog(onClose)
 
   const apply = (): void => {
     const parsed = FIELDS.map(({ edge }) => parseMarginField(values[edge], unit, initial[edge]))
-    if (parsed.some((value) => value === null)) {
-      setError(true)
+    const refused = FIELDS[parsed.indexOf(null)]
+    if (refused) {
+      setWrong(refused.edge)
       return
     }
     const margins = Object.fromEntries(
@@ -77,14 +125,21 @@ export function PageMarginsDialog({
     onClose()
   }
 
+  // a half-typed or refused length leaves its line where the dialog found it
+  const shown = Object.fromEntries(
+    FIELDS.map(({ edge }) => [
+      edge,
+      parseMarginField(values[edge], unit, initial[edge]) ?? initial[edge],
+    ]),
+  ) as Record<keyof PrintMargins, number>
+
   return (
-    <div className="dialog-backdrop" onClick={onClose}>
+    <div className="modal-backdrop dialog-backdrop">
       <div
         {...modal}
-        className="format-cells-dialog"
+        className="modal dlg page-margins-dialog"
         role="dialog"
         aria-label={t('appMargins')}
-        onClick={(event) => event.stopPropagation()}
         onKeyDown={(event) => {
           modal.onKeyDown(event)
           // A focused button (Cancel) keeps its own Enter activation.
@@ -94,41 +149,41 @@ export function PageMarginsDialog({
           }
         }}
       >
-        <header>{t('appMargins')}</header>
-        <div className="dialog-grid">
-          {FIELDS.map(({ edge, labelKey }, index) => (
-            <label key={edge}>
-              {t(labelKey)} ({unit})
-              <input
-                type="number"
-                min="0"
-                max={marginFieldText(MAX_PAGE_MARGIN_INCHES, unit)}
-                step={String(10 ** -DECIMALS[unit])}
-                autoFocus={index === 0}
-                data-margin-edge={edge}
-                value={values[edge]}
-                onChange={(event) => {
-                  const next = event.target.value
-                  setValues((prev) => ({ ...prev, [edge]: next }))
-                  setError(false)
-                }}
-              />
-            </label>
-          ))}
+        <h2>{dialogTitle(t('appMargins'))}</h2>
+        <div className="dlg-body">
+          <div className="page-margins-fields">
+            {FIELDS.map(({ edge, labelKey }, index) => (
+              <label key={edge} className="dlg-field dlg-above" style={{ gridArea: edge }}>
+                <span className="dlg-label">{fieldLabel(t(labelKey))}</span>
+                <NumberSpin unit={unit}>
+                  <input
+                    type="number"
+                    aria-label={`${t(labelKey)} (${unit})`}
+                    min="0"
+                    max={marginFieldText(MAX_PAGE_MARGIN_INCHES, unit)}
+                    step={String(10 ** -DECIMALS[unit])}
+                    autoFocus={index === 0}
+                    data-margin-edge={edge}
+                    value={values[edge]}
+                    {...invalid(edge)}
+                    onChange={(event) => {
+                      const next = event.target.value
+                      setValues((prev) => ({ ...prev, [edge]: next }))
+                      setWrong(null)
+                    }}
+                  />
+                </NumberSpin>
+                {slot(edge)}
+              </label>
+            ))}
+            <MarginsPreview margins={shown} />
+          </div>
         </div>
-        {error && (
-          <p className="dialog-note" role="alert">
-            {t('dlgZoomRangeError', {
-              min: 0,
-              max: marginFieldText(MAX_PAGE_MARGIN_INCHES, unit),
-            })}
-          </p>
-        )}
-        <div className="dialog-actions">
-          <button className="secondary" onClick={onClose}>
+        <div className="modal-actions">
+          <button type="button" onClick={onClose}>
             {t('dlgCancel')}
           </button>
-          <button className="primary-action" onClick={apply}>
+          <button type="button" className="primary" disabled={wrong !== null} onClick={apply}>
             {t('dlgOk')}
           </button>
         </div>

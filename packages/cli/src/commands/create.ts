@@ -236,7 +236,9 @@ async function createWhiteboard(
     board = batch.board
     detail.applied = batch.applied.map((a) => `${a.index}: ${a.op} ${a.ids.join(' ')}`)
   }
-  return { text: saveBoard(board), objects: board.shapes.length, detail }
+  const objects = board.pages.reduce((sum, page) => sum + page.shapes.length, 0)
+  if (board.pages.length > 1) detail.pages = board.pages.length
+  return { text: saveBoard(board), objects, detail }
 }
 
 async function createPptx(

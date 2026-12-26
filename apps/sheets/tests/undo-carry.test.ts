@@ -114,6 +114,15 @@ describe('rewriteCarriedValue', () => {
     expect(out.redoMutations[0]!.params.range).toBe(carried)
   })
 
+  it('gives each cell its own copy of a pooled style', () => {
+    const cells = { 0: { 0: { s: 'bold' }, 1: { s: 'bold' } } }
+    const out = rewriteCarriedValue(cells, OLD_UNIT, NEW_UNIT, { bold: { bl: 1 } }) as {
+      0: Record<number, { s: object }>
+    }
+    expect(out[0][0]!.s).toEqual({ bl: 1 })
+    expect(out[0][1]!.s).not.toBe(out[0][0]!.s)
+  })
+
   it('leaves unrelated strings and primitives untouched', () => {
     const value = { text: 'file-oldsha-suffix', v: 42, b: true, n: null }
     expect(rewriteCarriedValue(value, OLD_UNIT, NEW_UNIT, {})).toEqual(value)

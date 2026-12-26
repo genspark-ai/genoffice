@@ -4,16 +4,19 @@
  * on the text selection while a text edit is open, on the selected text shapes
  * otherwise.
  */
+import type { ThemeColorPick } from '@genoffice/ui'
 import { fontTargets, hasTextBody, selectionNodes } from './selection-targets'
 import type { ElementTarget } from '../shared/ipc'
 import type { ParaFormat, RenderNode, ShapeRenderNode } from '@genoffice/pptx-render'
 import { editCommitted, flushActiveEdit } from './active-edit'
 import type { ActionCtx } from './action-context'
+import { typedNumber, wrongNumber, type FieldRange } from './field-reason'
 import * as styleActions from './style-actions'
 import { targetCellRefs } from './table-actions'
 import {
   applySelectionFontFamily,
   applySelectionRunMarks,
+  markSelectionColorScheme,
   restoreEditSelection,
   selectWholeEdit,
   selectionRunMarks,
@@ -40,6 +43,8 @@ export interface FontDialogValues {
   style: FontStyle | ''
   size: string
   color: string | null
+  /** the theme colour `color` was picked as */
+  colorScheme?: ThemeColorPick | undefined
   /** 'none' or the file's underline value (a:rPr u) */
   underlineStyle: string
   /** '' = the text's own colour */
@@ -80,6 +85,8 @@ export interface FontDialogPatch {
   strike?: boolean
   strikeStyle?: 'sngStrike' | 'dblStrike'
   color?: string
+  /** goes with `color`: the text follows the theme */
+  colorScheme?: ThemeColorPick
   baselinePct?: number
   cap?: FontCap
   letterSpacingPt?: number
@@ -87,9 +94,42 @@ export interface FontDialogPatch {
   kernPt?: number
 }
 
-const numberOf = (text: string): number | null => {
-  const n = Number(text.trim().replace(',', '.'))
-  return text.trim() && Number.isFinite(n) ? n : null
+const numberOf = typedNumber
+
+/** what the number fields of Font take: points, and percent for the offset */
+export const FONT_LIMITS = {
+  size: { min: 1, max: 4000 },
+  offset: { min: -100, max: 100 },
+  spacingBy: { min: 0, max: 4000 },
+  // PowerPoint's field takes 1 to 1000
+  kernFrom: { min: 1, max: 1000 },
+} as const satisfies Record<string, FieldRange>
+
+/** the number fields of Font that hold a value OK could not apply; one not in use is never wrong */
+export function fontFieldsWrong(
+  initial: FontDialogValues,
+  now: FontDialogValues,
+): Record<keyof typeof FONT_LIMITS, boolean> {
+  const by = now.spacing === 'expanded' || now.spacing === 'condensed'
+  return {
+    size: wrongNumber(now.size, initial.size, FONT_LIMITS.size),
+    offset: wrongNumber(now.offset, initial.offset, FONT_LIMITS.offset),
+    // what stood in a field before its list or box was changed does not count as left alone
+    spacingBy:
+      by &&
+      wrongNumber(
+        now.spacingBy,
+        now.spacing === initial.spacing ? initial.spacingBy : '1',
+        FONT_LIMITS.spacingBy,
+      ),
+    kernFrom:
+      now.kerning === true &&
+      wrongNumber(
+        now.kernFrom,
+        initial.kerning === true ? initial.kernFrom : String(DEFAULT_KERN_PT),
+        FONT_LIMITS.kernFrom,
+      ),
+  }
 }
 
 export function fontStyleOf(bold: boolean | null, italic: boolean | null): FontStyle | '' {
@@ -102,8 +142,8 @@ export function fontDialogPatch(initial: FontDialogValues, now: FontDialogValues
   const family = now.family.trim()
   if (family && family !== initial.family) patch.family = family
   const size = numberOf(now.size)
-  if (size !== null && size >= 1 && size <= 4000 && now.size.trim() !== initial.size.trim())
-    patch.sizePt = size
+  if (size !== null && !wrongNumber(now.size, initial.size, FONT_LIMITS.size))
+    if (now.size.trim() !== initial.size.trim()) patch.sizePt = size
   if (now.style && now.style !== initial.style) {
     patch.bold = now.style === 'bold' || now.style === 'boldItalic'
     patch.italic = now.style === 'italic' || now.style === 'boldItalic'
@@ -127,14 +167,19 @@ export function fontDialogPatch(initial: FontDialogValues, now: FontDialogValues
     patch.strike = now.strike !== 'none'
     if (patch.strike) patch.strikeStyle = now.strike === 'double' ? 'dblStrike' : 'sngStrike'
   }
-  if (now.color && now.color.toLowerCase() !== initial.color?.toLowerCase()) patch.color = now.color
+  if (now.color && (now.colorScheme || now.color.toLowerCase() !== initial.color?.toLowerCase())) {
+    patch.color = now.color
+    if (now.colorScheme) patch.colorScheme = now.colorScheme
+  }
   const offset = numberOf(now.offset.replace('%', ''))
   if (offset !== null && Math.abs(offset) <= 100 && now.offset.trim() !== initial.offset.trim())
     patch.baselinePct = Math.round(offset)
   if (now.cap && now.cap !== initial.cap) patch.cap = now.cap
   if (now.spacing) {
     const by = now.spacing === 'normal' ? 0 : numberOf(now.spacingBy)
-    const changed = now.spacing !== initial.spacing || now.spacingBy.trim() !== initial.spacingBy
+    const changed =
+      now.spacing !== initial.spacing ||
+      (now.spacing !== 'normal' && now.spacingBy.trim() !== initial.spacingBy)
     if (changed && by !== null && by >= 0 && by <= 4000)
       patch.letterSpacingPt = now.spacing === 'condensed' ? -by : by
   }
@@ -284,6 +329,7 @@ export function applyFontPatch(ctx: ActionCtx, patch: FontDialogPatch): void {
     if (patch.color) {
       document.execCommand('styleWithCSS', false, 'true')
       document.execCommand('foreColor', false, patch.color)
+      if (patch.colorScheme) markSelectionColorScheme(patch.color, patch.colorScheme)
     }
     if (patch.cap) marks.cap = patch.cap
     if (patch.letterSpacingPt !== undefined) marks.letterSpacingPt = patch.letterSpacingPt
@@ -312,7 +358,11 @@ export function applyFontPatch(ctx: ActionCtx, patch: FontDialogPatch): void {
       ...(patch.strikeStyle ? { strikeStyle: patch.strikeStyle } : {}),
       ...(patch.baselinePct !== undefined ? { baselinePct: patch.baselinePct } : {}),
       ...(patch.asianFamily ? { eaFontFamily: patch.asianFamily } : {}),
-      ...(patch.color ? { color: patch.color } : {}),
+      ...(patch.colorScheme
+        ? { colorScheme: patch.colorScheme }
+        : patch.color
+          ? { color: patch.color }
+          : {}),
       ...(patch.cap ? { cap: patch.cap } : {}),
       ...(patch.letterSpacingPt !== undefined ? { letterSpacingPt: patch.letterSpacingPt } : {}),
       ...(patch.kernPt !== undefined ? { kernPt: patch.kernPt } : {}),
@@ -581,13 +631,64 @@ export function lengthEntry(
   return parse(text) ?? NaN
 }
 
-/** By: only counts when a special indent is picked */
-export const indentEntriesValid = (
-  beforeTextEmu: number | null,
+/** the widest indent a paragraph can have in the file (ST_TextMargin) */
+const MAX_INDENT_EMU = 51206400
+/** points above and below a paragraph, and between lines set exactly */
+export const PARA_SPACE: FieldRange = { min: 0, max: 1584 }
+/** lines, for Multiple: the file has hundredths */
+export const LINE_MULTIPLE: FieldRange = { min: 0.01, max: 9.99 }
+
+export type ParagraphField = 'beforeText' | 'by' | 'before' | 'after' | 'at'
+
+/** What Before text and By take, in EMU: a hanging line's two indents add up to one in the file */
+export const indentRange = (
+  field: 'beforeText' | 'by',
   special: SpecialIndent | '',
-  byEmu: number | null,
-): boolean =>
-  !Number.isNaN(beforeTextEmu) && (!special || special === 'none' || !Number.isNaN(byEmu))
+  beforeTextEmu: number | null,
+): FieldRange => ({
+  min: 0,
+  max:
+    field === 'by' && special === 'hanging'
+      ? MAX_INDENT_EMU - Math.min(MAX_INDENT_EMU, Math.max(0, beforeTextEmu || 0))
+      : MAX_INDENT_EMU,
+})
+
+export const lineAtRange = (line: LineSpacingRule | ''): FieldRange =>
+  line === 'multiple' ? LINE_MULTIPLE : PARA_SPACE
+
+const indentChanged = (initial: ParagraphDialogValues, now: ParagraphDialogValues): boolean =>
+  now.beforeTextEmu !== initial.beforeTextEmu ||
+  now.special !== initial.special ||
+  now.byEmu !== initial.byEmu
+
+/** the fields of Paragraph that hold a value OK could not apply; one left as it opened is not wrong */
+export function paragraphFieldsWrong(
+  initial: ParagraphDialogValues,
+  now: ParagraphDialogValues,
+): Record<ParagraphField, boolean> {
+  const indent = (emu: number | null, opened: number | null, range: FieldRange) =>
+    emu !== null && emu !== opened && !(emu >= range.min && emu <= range.max!)
+  const hasBy = now.special === 'firstLine' || now.special === 'hanging'
+  const hasAt = now.line === 'multiple' || now.line === 'exactly'
+  // the file's two values take all three fields: a change to one cannot leave another blank
+  const placed = !!now.special && indentChanged(initial, now)
+  return {
+    beforeText:
+      (placed && now.beforeTextEmu === null) ||
+      indent(
+        now.beforeTextEmu,
+        initial.beforeTextEmu,
+        indentRange('beforeText', now.special, null),
+      ),
+    by:
+      hasBy &&
+      ((placed && now.byEmu === null) ||
+        indent(now.byEmu, initial.byEmu, indentRange('by', now.special, now.beforeTextEmu))),
+    before: wrongNumber(now.before, initial.before, PARA_SPACE),
+    after: wrongNumber(now.after, initial.after, PARA_SPACE),
+    at: hasAt && wrongNumber(now.at, lineAtFor(now.line, initial), lineAtRange(now.line)),
+  }
+}
 
 export function paragraphDialogPatch(
   initial: ParagraphDialogValues,
@@ -614,12 +715,8 @@ export function paragraphDialogPatch(
   } else if (now.line && now.line !== initial.line) {
     patch.lineSpacingPct = LINE_PCT[now.line]
   }
-  const indentChanged =
-    now.beforeTextEmu !== initial.beforeTextEmu ||
-    now.special !== initial.special ||
-    now.byEmu !== initial.byEmu
   // all three fields are needed to place the two file values
-  if (indentChanged && now.beforeTextEmu !== null && now.special) {
+  if (indentChanged(initial, now) && now.beforeTextEmu !== null && now.special) {
     const by = now.special === 'none' ? 0 : now.byEmu
     if (now.beforeTextEmu >= 0 && by !== null && by >= 0)
       Object.assign(patch, indentToFile(now.beforeTextEmu, now.special, by))

@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Page } from '@playwright/test'
 import { launchShell, closeAndSaveVideo, waitForPageWithUrl } from './helpers'
+import { pressCell } from './sheets-grid'
 
 process.env.GENOFFICE_DEBUG_HOOKS = '1'
 
@@ -78,15 +79,6 @@ test.describe('sheets: Excel selection and editing chords', () => {
       await sheets.waitForTimeout(1_500)
       await sheets.evaluate(INSTALL_DEBUG_API)
 
-      const grid = await sheets.evaluate(() => {
-        for (const canvas of document.querySelectorAll('canvas')) {
-          const rect = canvas.getBoundingClientRect()
-          if (rect.width > 500 && rect.height > 300) return { x: rect.x, y: rect.y }
-        }
-        return null
-      })
-      if (!grid) throw new Error('worksheet canvas not found')
-
       // B2:C3 block plus a lone formula in D5
       await sheets.evaluate(async () => {
         const sheet = debugApi().univerAPI.getActiveWorkbook().getActiveSheet()
@@ -98,7 +90,7 @@ test.describe('sheets: Excel selection and editing chords', () => {
       })
       // click A1 to focus the grid, then place the cursor through the Facade
       // (default row heights / column widths differ per platform)
-      await sheets.mouse.click(grid.x + 46 + 43, grid.y + 24 + 12)
+      await pressCell(sheets, 0, 0)
       await expect(sheets.locator('[data-u-comp="defined-name"] input')).toHaveValue('A1')
       const activate = async (row: number, column: number): Promise<void> => {
         await sheets.evaluate(

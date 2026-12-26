@@ -112,10 +112,7 @@ async function chapterDocx(): Promise<Buffer> {
 
 async function openPageNumberFormat(app: ElectronApplication, page: Page) {
   await clickMenu(app, ['Insert', 'Page Numbers…'])
-  await page
-    .locator('.page-numbers-dialog')
-    .getByRole('button', { name: 'Format Page Numbers…' })
-    .click()
+  await page.locator('.page-numbers-dialog').getByRole('button', { name: 'Format…' }).click()
   return page.locator('.pgnum-dialog')
 }
 

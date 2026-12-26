@@ -151,8 +151,11 @@ test('a custom show is saved in the deck, and Set Up Show plays it', async () =>
     expect(await clickMenu(app, 'Slide Show', 'Set Up Show…')).toBe('clicked')
     const setup = page.locator('.modal.setup-show-dlg')
     await expect(setup).toBeVisible()
-    await setup.getByRole('radio', { name: 'Custom show:' }).check(pick)
-    await expect(setup.getByRole('combobox', { name: 'Custom show:' })).toHaveValue('0')
+    await setup.getByRole('radio', { name: 'Custom show' }).check(pick)
+    await expect(setup.getByRole('button', { name: 'Custom show' })).toHaveAttribute(
+      'data-value',
+      '0',
+    )
     await page.screenshot({ path: 'e2e/artifacts/screenshots/slides-set-up-show-custom.png' })
     await setup.getByRole('button', { name: 'OK' }).click(pick)
     await expect(setup).toHaveCount(0)
@@ -181,10 +184,8 @@ test('a custom show is saved in the deck, and Set Up Show plays it', async () =>
     await expect.poll(stored).toEqual([{ id: 0, name: 'Custom Show 1', slideIndexes: [2, 0] }])
     expect(await clickMenu(app, 'Slide Show', 'Set Up Show…')).toBe('clicked')
     const reopened = page.locator('.modal.setup-show-dlg')
-    await expect(reopened.getByRole('radio', { name: 'Custom show:' })).toBeChecked()
-    await expect(
-      reopened.getByRole('combobox', { name: 'Custom show:' }).locator('option:checked'),
-    ).toHaveText('Custom Show 1')
+    await expect(reopened.getByRole('radio', { name: 'Custom show' })).toBeChecked()
+    await expect(reopened.getByRole('button', { name: 'Custom show' })).toHaveText('Custom Show 1')
   } finally {
     app.process().kill('SIGKILL')
     await rm(dir, { recursive: true, force: true }).catch(() => {})

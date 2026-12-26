@@ -255,8 +255,14 @@ describe('quick style gallery (Word order and hiding)', () => {
     expect(paragraphStyleLabel('Heading1', styles, t as never)).toBe('ribbonStyleHeading1')
     const intense = stylePreviewCss(styles.get('IntenseEmphasis')!)
     expect(intense.fontStyle).toBe('italic')
-    expect(intense.color).toBe('#2F5496')
+    expect(intense.color).toBe('light-dark(#2F5496, #83a4de)')
     expect(stylePreviewCss(styles.get('IntenseReference')!).fontVariant).toBe('small-caps')
     expect(stylePreviewCss(styles.get('Title')!).fontSize).toBe('20px')
+    const info = { styleId: 'H', name: 'H', type: 'paragraph', display: { font: 'SimHei' } }
+    const face = (sample?: string) =>
+      stylePreviewCss(info as never, { asciiFont: 'Georgia' } as never, undefined, sample)
+        .fontFamily
+    expect(face('Heading')).toMatch(/^['"]?Georgia/)
+    expect(face('\u6807\u9898')).toMatch(/SimHei/)
   })
 })

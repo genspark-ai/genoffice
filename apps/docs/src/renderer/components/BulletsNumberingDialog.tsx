@@ -29,16 +29,22 @@ export type ListChoice = { kind: ListPresetKind; levels: CustomNumberingLevel[] 
 
 function preview(kind: ListPresetKind, levels: CustomNumberingLevel[]): ReactNode {
   if (kind === 'bullets')
-    return (
-      <span
-        style={{
-          fontFamily: levels[0].font,
-          color: levels[0].color ? `#${levels[0].color}` : undefined,
-        }}
-      >
-        {levels[0].lvlText}
+    return [0, 1, 2].map((k) => (
+      <span key={k} className="list-gallery-preview-row">
+        {/* the card's text is its bullet once; the two rows under it are drawn */}
+        <span
+          className="list-gallery-preview-prefix"
+          data-marker={k ? levels[0].lvlText : undefined}
+          style={{
+            fontFamily: levels[0].font,
+            color: levels[0].color ? `#${levels[0].color}` : undefined,
+          }}
+        >
+          {k ? null : levels[0].lvlText}
+        </span>
+        <span className="list-gallery-preview-line" />
       </span>
-    )
+    ))
   if (kind === 'multi')
     return [0, 1, 2].map((lvl) => (
       <span key={lvl} style={{ paddingLeft: lvl * 10 }}>
@@ -59,7 +65,7 @@ function preview(kind: ListPresetKind, levels: CustomNumberingLevel[]): ReactNod
 }
 
 const CARD_LOOK: Record<ListPresetKind, string> = {
-  bullets: 'list-gallery-glyph',
+  bullets: 'list-gallery-preview',
   numbers: 'list-gallery-preview',
   multi: 'list-gallery-card-multi',
 }
@@ -121,22 +127,20 @@ export function BulletsNumberingDialog({
       )
     : listStyles
   const style = shownStyles.find((s) => s.styleId === styleId)
+  // another list style makes a new list, which starts over by itself
+  const sameStyle = styleId === listStylesInUse.current
   const styleLabel = (s: ListStyleEntry) => (s.labelKey ? t(s.labelKey) : (s.label ?? s.name))
   return (
-    <div
-      className="modal-backdrop"
-      ref={keys.ref}
-      onKeyDown={keys.onKeyDown}
-      onMouseDown={(e) => e.target === e.currentTarget && onClose()}
-    >
+    <div className="modal-backdrop" ref={keys.ref} onKeyDown={keys.onKeyDown}>
       <form
-        className="modal gs-form tco-dialog bn-dialog"
+        className="modal dlg fmt-dlg gs-form tco-dialog bn-dialog"
         noValidate
         onSubmit={(e) => {
           e.preventDefault()
           onClose()
           if (onStyles) {
-            if (style) onApplyListStyle(style.styleId)
+            if (numbering && sameStyle && counting !== numbering.mode) onNumbering(counting)
+            else if (style) onApplyListStyle(style.styleId)
           } else if (picked !== null) onApply({ kind, levels: picked < 0 ? null : presets[picked] })
           else if (numbering && kind !== 'bullets' && counting !== numbering.mode)
             onNumbering(counting)
@@ -169,168 +173,188 @@ export function BulletsNumberingDialog({
             {t('ribbonBnListStyles')}
           </button>
         </div>
-        <div className="bn-styles" hidden={!onStyles}>
-          <div className="bn-styles-col">
-            <div className="doc-dialog-caption">{t('ribbonPbStyle')}</div>
-            <div className="bn-styles-list" role="listbox" aria-label={t('ribbonBnListStyles')}>
-              {shownStyles.map((s) => (
+        <div className="dlg-body">
+          <div className="bn-panel">
+            <div className="bn-styles" hidden={!onStyles}>
+              <div className="bn-styles-col">
+                <div className="doc-dialog-caption">{t('ribbonPbStyle')}</div>
+                <div
+                  className="bn-styles-list dlg-list"
+                  role="listbox"
+                  aria-label={t('ribbonBnListStyles')}
+                >
+                  {shownStyles.map((s) => (
+                    <button
+                      key={s.styleId}
+                      type="button"
+                      role="option"
+                      aria-selected={s === style}
+                      className={s === style ? 'active' : ''}
+                      onClick={() => setStyleId(s.styleId)}
+                    >
+                      {styleLabel(s)}
+                    </button>
+                  ))}
+                </div>
+                <div className="bn-styles-tools">
+                  <button
+                    className="fmt-btn"
+                    type="button"
+                    aria-label={t('ribbonAdd')}
+                    onClick={() => {
+                      onClose()
+                      onAddListStyle()
+                    }}
+                  >
+                    +
+                  </button>
+                  <button
+                    className="fmt-btn"
+                    type="button"
+                    aria-label={t('ribbonFitRemove')}
+                    // Word's built-in list styles cannot be deleted
+                    disabled={!style?.custom}
+                    onClick={() => {
+                      if (!style) return
+                      if (!window.confirm(t('appStyleDeleteConfirm', { name: styleLabel(style) })))
+                        return
+                      onDeleteListStyle(style.styleId)
+                      setStyleId(null)
+                    }}
+                  >
+                    −
+                  </button>
+                  <button
+                    className="fmt-btn"
+                    type="button"
+                    name="list-style-modify"
+                    disabled={!style || style.styleId === NO_LIST_STYLE_ID || style.numberless}
+                    onClick={() => {
+                      if (!style) return
+                      onClose()
+                      onModifyListStyle(style.styleId)
+                    }}
+                  >
+                    {t('ribbonStyleModify')}
+                  </button>
+                </div>
+                <label className="bn-styles-show">
+                  <span>{t('ribbonGroupShow')}</span>
+                  <select
+                    className="dlg-input"
+                    value={showInUse ? 'inUse' : 'all'}
+                    onChange={(e) => {
+                      const inUse = e.target.value === 'inUse'
+                      setShowInUse(inUse)
+                      // a pick the filter hides is no longer on screen, so OK must not apply it
+                      if (
+                        inUse &&
+                        styleId !== NO_LIST_STYLE_ID &&
+                        !listStylesInUse.used.has(styleId ?? '')
+                      )
+                        setStyleId(null)
+                    }}
+                  >
+                    <option value="all">{t('ribbonStylesShowAll')}</option>
+                    <option value="inUse">{t('ribbonStylesShowInUse')}</option>
+                  </select>
+                </label>
+              </div>
+              <div className="bn-styles-col">
+                <div className="doc-dialog-caption">{t('ribbonBnListPreview')}</div>
+                <div
+                  className="bn-styles-preview dlg-preview"
+                  role="img"
+                  aria-label={t('ribbonBnListPreview')}
+                >
+                  {listStylePreview(style?.levels ?? []).map((marker, lvl) => (
+                    <span key={lvl} style={{ paddingInlineStart: lvl * 10 }}>
+                      <span>{marker}</span>
+                      <span className="bn-styles-preview-line" />
+                    </span>
+                  ))}
+                </div>
+              </div>
+            </div>
+            <div
+              className="list-gallery list-gallery-word bn-grid"
+              role="listbox"
+              hidden={onStyles}
+            >
+              <button
+                type="button"
+                role="option"
+                aria-selected={picked === -1}
+                className={`list-gallery-card list-gallery-none${picked === -1 ? ' selected' : ''}`}
+                onClick={() => setPicked(-1)}
+              >
+                {t('ribbonListNone')}
+              </button>
+              {presets.map((levels, i) => (
                 <button
-                  key={s.styleId}
+                  key={`${kind}-${i}`}
                   type="button"
                   role="option"
-                  aria-selected={s === style}
-                  className={s === style ? 'active' : ''}
-                  onClick={() => setStyleId(s.styleId)}
+                  aria-selected={picked === i}
+                  className={`list-gallery-card ${CARD_LOOK[kind]}${picked === i ? ' selected' : ''}`}
+                  onClick={() => setPicked(i)}
                 >
-                  {styleLabel(s)}
+                  {preview(kind, levels)}
                 </button>
               ))}
             </div>
-            <div className="bn-styles-tools">
-              <button
-                type="button"
-                aria-label={t('ribbonAdd')}
-                onClick={() => {
-                  onClose()
-                  onAddListStyle()
-                }}
-              >
-                +
-              </button>
-              <button
-                type="button"
-                aria-label={t('ribbonFitRemove')}
-                // Word's built-in list styles cannot be deleted
-                disabled={!style?.custom}
-                onClick={() => {
-                  if (!style) return
-                  if (!window.confirm(t('appStyleDeleteConfirm', { name: styleLabel(style) })))
-                    return
-                  onDeleteListStyle(style.styleId)
-                  setStyleId(null)
-                }}
-              >
-                −
-              </button>
-              <button
-                type="button"
-                name="list-style-modify"
-                disabled={!style || style.styleId === NO_LIST_STYLE_ID || style.numberless}
-                onClick={() => {
-                  if (!style) return
-                  onClose()
-                  onModifyListStyle(style.styleId)
-                }}
-              >
-                {t('ribbonStyleModify')}
-              </button>
-            </div>
-            <label className="bn-styles-show">
-              {t('ribbonGroupShow')}
-              <select
-                value={showInUse ? 'inUse' : 'all'}
-                onChange={(e) => {
-                  const inUse = e.target.value === 'inUse'
-                  setShowInUse(inUse)
-                  // a pick the filter hides is no longer on screen, so OK must not apply it
-                  if (
-                    inUse &&
-                    styleId !== NO_LIST_STYLE_ID &&
-                    !listStylesInUse.used.has(styleId ?? '')
-                  )
-                    setStyleId(null)
-                }}
-              >
-                <option value="all">{t('ribbonStylesShowAll')}</option>
-                <option value="inUse">{t('ribbonStylesShowInUse')}</option>
-              </select>
-            </label>
-          </div>
-          <div className="bn-styles-col">
-            <div className="doc-dialog-caption">{t('ribbonBnListPreview')}</div>
-            <div className="bn-styles-preview" role="img" aria-label={t('ribbonBnListPreview')}>
-              {listStylePreview(style?.levels ?? []).map((marker, lvl) => (
-                <span key={lvl} style={{ paddingInlineStart: lvl * 10 }}>
-                  <span>{marker}</span>
-                  <span className="bn-styles-preview-line" />
-                </span>
-              ))}
+            <div className="bn-foot">
+              {(onStyles || kind !== 'bullets') && (
+                <fieldset className="bn-numbering">
+                  <legend>{t('ribbonBnListNumbering')}</legend>
+                  {(['restart', 'continue'] as const).map((mode) => (
+                    <label key={mode} className="tco-check dlg-check">
+                      <input
+                        type="radio"
+                        name="listNumbering"
+                        value={mode}
+                        checked={counting === mode}
+                        // a format picked above makes a new list, which starts over by itself
+                        disabled={
+                          !numbering ||
+                          (onStyles ? !sameStyle : picked !== null) ||
+                          (mode === 'continue' && !numbering.canContinue)
+                        }
+                        onChange={() => setCounting(mode)}
+                      />
+                      {t(mode === 'restart' ? 'ribbonBnRestart' : 'ribbonBnContinue')}
+                    </label>
+                  ))}
+                </fieldset>
+              )}
+              {!onStyles && (
+                <button
+                  type="button"
+                  className="fmt-btn bn-customize"
+                  onClick={() => {
+                    onClose()
+                    onCustomize(customize, card)
+                  }}
+                >
+                  {t('ribbonBnCustomize')}
+                </button>
+              )}
             </div>
           </div>
         </div>
-        <div className="list-gallery list-gallery-word bn-grid" role="listbox" hidden={onStyles}>
+        <div className="modal-actions">
           <button
             type="button"
-            role="option"
-            aria-selected={picked === -1}
-            className={`list-gallery-card list-gallery-none${picked === -1 ? ' selected' : ''}`}
-            onClick={() => setPicked(-1)}
+            name="reset"
+            disabled={onStyles || card === undefined || !libraryCardCustomized(kind, card)}
+            onClick={() => {
+              if (card === undefined) return
+              resetLibraryCard(kind, card)
+              setLibraryEpoch((n) => n + 1)
+            }}
           >
-            {t('ribbonListNone')}
+            {t('ribbonBnReset')}
           </button>
-          {presets.map((levels, i) => (
-            <button
-              key={`${kind}-${i}`}
-              type="button"
-              role="option"
-              aria-selected={picked === i}
-              className={`list-gallery-card ${CARD_LOOK[kind]}${picked === i ? ' selected' : ''}`}
-              onClick={() => setPicked(i)}
-            >
-              {preview(kind, levels)}
-            </button>
-          ))}
-        </div>
-        {!onStyles && kind !== 'bullets' && (
-          <fieldset className="bn-numbering">
-            <legend>{t('ribbonBnListNumbering')}</legend>
-            {(['restart', 'continue'] as const).map((mode) => (
-              <label key={mode} className="tco-check">
-                <input
-                  type="radio"
-                  name="listNumbering"
-                  value={mode}
-                  checked={counting === mode}
-                  // a format picked above makes a new list, which starts over by itself
-                  disabled={
-                    !numbering || picked !== null || (mode === 'continue' && !numbering.canContinue)
-                  }
-                  onChange={() => setCounting(mode)}
-                />
-                {t(mode === 'restart' ? 'ribbonBnRestart' : 'ribbonBnContinue')}
-              </label>
-            ))}
-          </fieldset>
-        )}
-        <div className="modal-actions">
-          {/* Word's List Styles tab has no Customize; the span keeps OK and Cancel on the right */}
-          {onStyles ? (
-            <span />
-          ) : (
-            <div className="tco-actions-right">
-              <button
-                type="button"
-                onClick={() => {
-                  onClose()
-                  onCustomize(customize, card)
-                }}
-              >
-                {t('ribbonBnCustomize')}
-              </button>
-              <button
-                type="button"
-                name="reset"
-                disabled={card === undefined || !libraryCardCustomized(kind, card)}
-                onClick={() => {
-                  if (card === undefined) return
-                  resetLibraryCard(kind, card)
-                  setLibraryEpoch((n) => n + 1)
-                }}
-              >
-                {t('ribbonBnReset')}
-              </button>
-            </div>
-          )}
           <div className="tco-actions-right">
             <button type="button" onClick={onClose}>
               {t('ribbonCancel')}

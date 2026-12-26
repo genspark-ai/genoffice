@@ -68,12 +68,17 @@ function textOnly(content: { forEach(f: (node: { isText: boolean }) => void): vo
   return ok
 }
 
-/** true when a page boundary falls strictly inside the block */
+/** true when a page boundary, or the seam between two columns of a page,
+ *  falls strictly inside the block */
 export function crossesPage(block: BlockBox, slices: PageSlice[]): boolean {
   const top = block.top + 0.5
   const bottom = block.top + block.height - 0.5
   if (bottom <= top) return false
-  for (const s of slices) if (s.start > top && s.start < bottom) return true
+  for (const s of slices) {
+    if (s.start > top && s.start < bottom) return true
+    for (const region of s.regions ?? [])
+      for (const col of region.columns) if (col.start > top && col.start < bottom) return true
+  }
   return false
 }
 
@@ -84,8 +89,9 @@ export interface FastPassBlock {
 
 /**
  * Whether the edited blocks keep the previous slicing: each must still be a
- * single-page block with no geometry-bearing content and the same measured
- * height (0.5 px tolerance, same as the slicing engine's seam tolerance).
+ * block whole inside one page and one column, with no geometry-bearing content
+ * and the same measured height (0.5 px tolerance, same as the slicing engine's
+ * seam tolerance).
  */
 export function blocksKeepSlicing(
   edited: FastPassBlock[],
@@ -94,6 +100,8 @@ export function blocksKeepSlicing(
 ): boolean {
   if (edited.length === 0 || slices.length === 0) return false
   for (const { el, prev } of edited) {
+    // a paragraph cut at a column seam is painted in a box of the height it
+    // had (column-layout's cut shape): a line more in it would not show here
     if (prev.domHeight === undefined || crossesPage(prev, slices)) return false
     // a table that stands whole on one page at its old height: no row moved,
     // and nothing asks where its rows are. A floating one is placed, not flowed

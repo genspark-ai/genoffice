@@ -41,6 +41,8 @@ interface LaunchOptions {
   openFile?: string
   /** extra environment variables for the launched app */
   env?: Record<string, string>
+  /** Chromium switches, ahead of the app path (a forced device scale factor for one) */
+  switches?: string[]
 }
 
 export interface LaunchedApp {
@@ -75,6 +77,11 @@ export async function launchShell(options: LaunchOptions): Promise<LaunchedApp> 
   // and they never leak into the argv the app parses for documents to open.
   const args: string[] = []
   if (process.platform === 'linux') args.push('--no-sandbox', '--disable-gpu')
+  // Anything the app encrypts with safeStorage (the Markdown image host key)
+  // must stay out of the real macOS keychain during a test run: a test build
+  // would share the installed app's "Safe Storage" item and make macOS prompt.
+  if (process.platform === 'darwin') args.push('--use-mock-keychain')
+  if (options.switches) args.push(...options.switches)
   args.push(SHELL_DIR)
   if (options.openFile) args.push(options.openFile)
   const app = await electron.launch({

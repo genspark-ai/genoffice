@@ -9,6 +9,7 @@ import {
   RECENT_FUNCTIONS_KEY,
 } from './function-arguments'
 import type { FunctionArgumentsHost, FunctionTarget } from './function-arguments-runtime'
+import { useInputError } from './error-slot'
 import { FunctionArgumentsDialog } from './FunctionArgumentsDialog'
 import type { FunctionSpec } from './function-catalog'
 import { InsertFunctionDialog, useFunctionCatalog } from './InsertFunctionDialog'
@@ -42,11 +43,11 @@ export function InsertFunctionFlow({
   const [picked, setPicked] = useState<FunctionSpec | null>(() =>
     span ? (catalog.find((spec) => spec.name === span.name) ?? null) : null,
   )
-  const [error, setError] = useState<string | null>(null)
   /// the arguments as typed so far, for the target cell's live preview; null
   /// until the dialog reports its starting arguments, so an existing call is
   /// not drawn with its arguments stripped in between
   const [liveArgs, setLiveArgs] = useState<readonly string[] | null>(null)
+  const [error, setError] = useInputError<string>([picked?.name, liveArgs])
 
   // The target cell shows the formula being built (genoffice#3172): `=` (or the formula
   // being edited) while the catalog is open, then the call as it is filled in.

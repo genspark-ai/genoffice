@@ -1,5 +1,6 @@
 import { memo, useEffect, useRef, useState } from 'react'
 import {
+  RibbonAiButton,
   RibbonCollapseButton,
   RibbonEdgeScroll,
   RibbonExpandButton,
@@ -187,6 +188,13 @@ export const Ribbon = memo(function Ribbon(p: Props) {
   return (
     <div className={`ribbon ${collapse.rootClass}`} ref={collapse.rootRef}>
       <div className="ribbon-tabs">
+        <RibbonAiButton
+          state={collapse}
+          open={p.aiOpen}
+          tip={t('aiOpenAssistant')}
+          disabled={off}
+          onToggle={p.onToggleAi}
+        />
         <label className={`autosave-toggle${p.autoSave ? ' on' : ''}`} data-tip={t('autoSaveTip')}>
           <span className="autosave-text">{t('autoSave')}</span>
           <span className="autosave-knob" />

@@ -36,8 +36,8 @@ export const OP_CATALOG = [
   {
     name: 'style',
     fields:
-      'id, fontSize?, bold?, italic?, align?, textColor?, stroke?, strokeWidth?, dash?, noFill?, fillOpacity?, ends?, head?',
-    does: 'the look, each object taking the parts it shows: align "left", "center", "right"; stroke, a box outline color or "none"; strokeWidth 0.5 to 24, also of a line; dash "solid", "dash", "dot", "dashDot"; fillOpacity 0 to 1, how much of the fill shows; connector ends "none", "end", "both"; head "open", "triangle", "oval", "diamond"',
+      'id, fontSize?, bold?, italic?, underline?, align?, valign?, textColor?, stroke?, strokeWidth?, dash?, noFill?, fillOpacity?, ends?, head?, startHead?, endHead?',
+    does: 'the look, each object taking the parts it shows: align "left", "center", "right"; valign "top", "middle", "bottom", where text stands in a box; stroke, a box outline color or "none"; strokeWidth 0.5 to 24, also of a line; dash "solid", "dash", "dot", "dashDot"; fillOpacity 0 to 1, how much of the fill shows; connector ends "none", "end", "both"; head "open", "triangle", "oval", "diamond", "hollowTriangle" (UML inheritance), "hollowDiamond" (UML aggregation; "diamond" is composition), or an entity-relationship mark "one", "onlyOne", "many", "zeroOrOne", "oneOrMany", "zeroOrMany"; startHead and endHead set one end each to "none" or any head',
   },
   {
     name: 'align',
@@ -58,6 +58,29 @@ export const OP_CATALOG = [
   },
 ] as const
 
+/** Operations on the pages of a board, for a list that is run over the whole board. */
+export const PAGE_OP_CATALOG = [
+  {
+    name: 'add_page',
+    fields: 'name?',
+    does: 'new empty page after the current one; the operations after it work on the new page',
+  },
+  { name: 'rename_page', fields: 'name', does: 'names the current page' },
+  {
+    name: 'delete_page',
+    fields: '',
+    does: 'removes the current page with its objects and moves to the one after it; a board keeps one page',
+  },
+  {
+    name: 'use_page',
+    fields: 'page',
+    does: 'the operations after it work on that page, counted from 1',
+  },
+] as const
+
+export type PageOpName = (typeof PAGE_OP_CATALOG)[number]['name']
+export const PAGE_OP_NAMES = PAGE_OP_CATALOG.map((entry) => entry.name)
+
 export type OpName = (typeof OP_CATALOG)[number]['name']
 export const OP_NAMES = OP_CATALOG.map((entry) => entry.name) as [OpName, ...OpName[]]
 
@@ -77,11 +100,23 @@ export const OP_COLORS = {
   red: '#ef4444',
 } as const
 
+const entryText = (entry: { name: string; fields: string; does: string }) =>
+  `{"op":"${entry.name}"${entry.fields ? `, ${entry.fields}` : ''}}: ${entry.does}.`
+
+/** The page operations as text, for a reader whose list runs over the whole board. */
+export function pageOpCatalogText(): string {
+  return [
+    'A board has one or more pages, each its own canvas; an object id is found on its own page only.',
+    ...PAGE_OP_CATALOG.map(entryText),
+  ].join(' ')
+}
+
 /** The operations as text. `shapes` replaces the list of shape names where the reader already has one. */
 export function opCatalogText(shapes = ADD_SHAPES.join(', ')): string {
   return [
-    ...OP_CATALOG.map((entry) => `{"op":"${entry.name}", ${entry.fields}}: ${entry.does}.`),
+    ...OP_CATALOG.map(entryText),
     `"id" is one object id or an array of ids. "shape": ${shapes}.`,
+    'The text of a "umlClass" or "entity" is its name, then a line "---" before each section, one member to a line.',
     `Colors are #rrggbb; the palette is ${Object.entries(OP_COLORS)
       .map(([name, hex]) => `${name} ${hex}`)
       .join(', ')}.`,

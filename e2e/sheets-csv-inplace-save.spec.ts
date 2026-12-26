@@ -5,25 +5,16 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Page } from '@playwright/test'
 import { launchShell, closeAndSaveVideo, waitForPageWithUrl } from './helpers'
+import { pressCell } from './sheets-grid'
+
+// sheets-grid asks the grid engine where a cell is; exposed only under this env var
+process.env.GENOFFICE_DEBUG_HOOKS = '1'
 
 async function waitForWorkbook(page: Page): Promise<void> {
   await page.waitForFunction(() => document.body.textContent?.includes('Sheet1'), null, {
     timeout: 30_000,
   })
   await page.waitForTimeout(1_500)
-}
-
-/** center of cell A1: right of the ~46px row header, below the ~24px column header */
-async function cellA1(page: Page): Promise<{ x: number; y: number }> {
-  const grid = await page.evaluate(() => {
-    for (const canvas of document.querySelectorAll('canvas')) {
-      const rect = canvas.getBoundingClientRect()
-      if (rect.width > 500 && rect.height > 300) return { x: rect.x, y: rect.y }
-    }
-    return null
-  })
-  if (!grid) throw new Error('worksheet canvas not found')
-  return { x: grid.x + 46 + 43, y: grid.y + 24 + 12 }
 }
 
 test.describe('sheets: a CSV keeps its identity through Save', () => {
@@ -67,8 +58,7 @@ test.describe('sheets: a CSV keeps its identity through Save', () => {
       const sheets = await waitForPageWithUrl(launched.app, '://sheets/')
       await waitForWorkbook(sheets)
 
-      const a1 = await cellA1(sheets)
-      await sheets.mouse.click(a1.x, a1.y)
+      await pressCell(sheets, 0, 0)
       await expect(sheets.locator('[data-u-comp="defined-name"] input')).toHaveValue('A1')
       await sheets.keyboard.type('Hello', { delay: 50 })
       await sheets.keyboard.press('Enter')

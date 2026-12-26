@@ -1,6 +1,6 @@
 import type { LaneShape, Point, Shape } from '../shared/board'
 import { removeShapes } from './connectors'
-import { bounds, overlaps, type Box, type Camera } from './geometry'
+import { bounds, extent, overlaps, type Box, type Camera } from './geometry'
 
 export const LANE_HEADER = 36
 export const POOL_TITLE = 40
@@ -54,7 +54,6 @@ export function swimlaneShapes(spec: SwimlaneSpec, id: () => string): Shape[] {
   return [title, ...lanes]
 }
 
-const NONE: ReadonlySet<string> = new Set()
 const isLane = (shape: Shape): shape is LaneShape => shape.type === 'lane'
 
 export function poolLanes(shapes: readonly Shape[], group: string): LaneShape[] {
@@ -113,21 +112,105 @@ function poolParts(shapes: readonly Shape[], ids: ReadonlySet<string>): Readonly
   ])
 }
 
-/** What sits in the lanes of the pools that `ids` touch, each with the lane it sits in. */
+/** What carries the objects lying wholly inside it: a frame, or a box set to hold. */
+export const isHolder = (shape: Shape): boolean =>
+  shape.type === 'frame' || (shape.type === 'rectangle' && Boolean(shape.holds))
+
+const within = (box: Box, around: Box): boolean =>
+  box.x >= around.x &&
+  box.y >= around.y &&
+  box.x + box.width <= around.x + around.width &&
+  box.y + box.height <= around.y + around.height
+
+/**
+ * What each object lies in: the smallest of the frames wholly around it and the lane its middle
+ * is in. A pool lies in a frame as a whole; an attached connector lies in nothing, since it
+ * follows its ends.
+ */
+function holders(shapes: readonly Shape[]): Map<string, Shape> {
+  const frames = shapes.flatMap((frame, index) => (isHolder(frame) ? [{ frame, index }] : []))
+  const lanes = shapes.filter(isLane)
+  const part = (shape: Shape) => (isLane(shape) || shape.type === 'pool') && shape.group
+  const pools = new Map<string, Box>()
+  for (const group of new Set(shapes.flatMap((shape) => part(shape) || [])))
+    pools.set(group, bounds(shapes.filter((shape) => part(shape) === group)))
+  const boxOf = (shape: Shape): Box => pools.get(part(shape) || '') ?? bounds([shape])
+  const roomOf = (shape: Shape) => shape.width * shape.height
+  const held = new Map<string, Shape>()
+  const seated: [Shape, LaneShape[]][] = []
+  shapes.forEach((shape, index) => {
+    if (shape.type === 'arrow' && (shape.from || shape.to)) return
+    const box = boxOf(shape)
+    const area = box.width * box.height
+    let holder: Shape | undefined
+    let size = Infinity
+    for (const { frame, index: at } of frames) {
+      const room = frame.width * frame.height
+      // of two frames on the same spot, the one drawn first holds the other
+      const larger = !isHolder(shape) || room > area || (room === area && at < index)
+      // a box on its side holds what lies in it as it stands
+      if (frame !== shape && room < size && larger && within(box, extent(frame))) {
+        holder = frame
+        size = room
+      }
+    }
+    if (holder) held.set(shape.id, holder)
+    if (isLane(shape) || shape.type === 'pool') return
+    const x = shape.x + shape.width / 2
+    const y = shape.y + shape.height / 2
+    // the lanes its middle is in, the innermost first
+    const under = lanes
+      .filter((lane) => within({ x, y, width: 0, height: 0 }, lane) && roomOf(lane) < size)
+      .sort((a, b) => roomOf(a) - roomOf(b))
+    if (under.length) seated.push([shape, under])
+  })
+  // a frame is not in a lane of a pool it is around, nor in one that lies in it by way of
+  // other frames and pools: nothing lies in itself, however they are laid over each other
+  const inItself = (frame: Shape, lane: LaneShape) => {
+    if (within(boxOf(lane), extent(frame))) return true
+    let at: Shape | undefined = lane
+    for (let steps = 0; at && at !== frame && steps <= shapes.length; steps++) at = held.get(at.id)
+    return at === frame
+  }
+  for (const [shape, under] of seated) {
+    const lane = isHolder(shape) ? under.find((lane) => !inItself(shape, lane)) : under[0]
+    if (lane) held.set(shape.id, lane)
+  }
+  return held
+}
+
+/**
+ * What the pools and frames that `ids` touch carry, each with the outermost of them it lies in:
+ * what sits in a lane or inside a frame, and what those hold in turn. A locked object stays,
+ * and so does what it holds.
+ */
 export function poolRiders(shapes: readonly Shape[], ids: ReadonlySet<string>) {
   const parts = poolParts(shapes, ids)
-  const riders = new Map<string, LaneShape>()
-  for (const lane of shapes)
-    if (isLane(lane) && parts.has(lane.id) && !lane.locked)
-      for (const id of contained(shapes, [lane], NONE)) if (!riders.has(id)) riders.set(id, lane)
+  const riders = new Map<string, Shape>()
+  if (!shapes.some((s) => parts.has(s.id) && (isHolder(s) || isLane(s)))) return riders
+  const held = holders(shapes)
+  for (const shape of shapes) {
+    if (shape.locked) continue
+    const seen = new Set([shape.id])
+    let top: Shape | undefined
+    for (let at = held.get(shape.id); at && !at.locked && !seen.has(at.id); at = held.get(at.id)) {
+      seen.add(at.id)
+      if (parts.has(at.id)) top = at
+    }
+    if (top) riders.set(shape.id, top)
+  }
   return riders
 }
 
-/** `ids` grown to whole pools and what sits in their lanes: the unit every pool operation acts on. */
+/**
+ * `ids` grown to whole pools and to what their lanes and frames carry: the unit that is moved,
+ * lined up and copied.
+ */
 export function withPools(shapes: readonly Shape[], ids: ReadonlySet<string>): ReadonlySet<string> {
   const parts = poolParts(shapes, ids)
   const riders = poolRiders(shapes, parts)
-  return parts === ids && !riders.size ? ids : new Set([...parts, ...riders.keys()])
+  if (parts === ids && [...riders.keys()].every((id) => ids.has(id))) return ids
+  return poolParts(shapes, new Set([...parts, ...riders.keys()]))
 }
 
 /** `withPools` plus the connectors attached only to objects in it, for a copy. */
@@ -170,7 +253,8 @@ function stack(
   const vertical = Boolean(before[0].vertical)
   const title = shapes.find((shape) => shape.type === 'pool' && shape.group === group)
   const first = bounds(before)
-  const start = title ? { x: title.x, y: title.y + title.height } : first
+  // a title an imported drawing keeps apart from its lanes stays apart: the gap holds a row
+  const start = title ? { x: title.x, y: Math.max(title.y + title.height, first.y) } : first
   const placed = new Map<string, LaneShape>()
   let across = vertical ? start.x : start.y
   for (const lane of lanes) {

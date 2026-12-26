@@ -31,7 +31,7 @@ const RIBBON_CONTROLS = {
   'clear-formatting': { tip: 'ribbonClearFormatting' },
   'format-phonetic-guide': { tip: 'ribbonPhoneticGuide' },
   'character-border': { tip: 'ribbonCharacterBorder' },
-  'format-text-effects': { tip: 'ribbonTextEffects' },
+  'text-effects-pane': { tip: 'ribbonTextEffects' },
   'character-shading': { tip: 'ribbonCharacterShading' },
   'format-enclose-characters': { tip: 'ribbonEncloseCharacters' },
   sort: { tip: 'ribbonSort', caption: 'ribbonSort' },
@@ -58,6 +58,7 @@ const RIBBON_CONTROLS = {
   'layout-line-numbers': { tip: 'ribbonLineNumbers', caption: 'ribbonLineNumbers' },
   'tools-hyphenation': { tip: 'ribbonHyphenation', caption: 'ribbonHyphenation' },
   'format-selection-pane': { tip: 'ribbonSelectionPane', caption: 'ribbonSelectionPane' },
+  'picture-format-pane': { tip: 'ribbonFormatPaneTip', caption: 'ribbonFormatPane' },
   'arrange-align': { tip: 'ribbonAlignObjects', caption: 'ribbonAlignObjects' },
   'arrange-group': { tip: 'ribbonArrangeGroup', caption: 'ribbonArrangeGroup' },
   'toc-add-text': { tip: 'ribbonAddText', caption: 'ribbonAddText' },
@@ -116,11 +117,20 @@ export interface RibbonViewState {
   showAi: boolean
   showMarks: boolean
   showStylesPane: boolean
+  showPicturePane: boolean
   readOnlyRecommended: boolean
   mergePreview: boolean
   hasComments: boolean
   hasMergeSource: boolean
   windowsDetached: boolean
+}
+
+/** where the selection stands: a picture block has an alignment of its own, all else its paragraph's */
+function shownAlign(format: RibbonFormatState): string {
+  if (format.imageSelected && !format.inlinePicture && !format.sub)
+    return format.imageAlign ?? 'left'
+  // a paragraph with no alignment of its own sits at its reading direction's start
+  return format.align ?? (format.bidi ? 'right' : 'left')
 }
 
 export function ribbonCommandPressed(
@@ -135,6 +145,8 @@ export function ribbonCommandPressed(
       return view.showMarks
     case 'styles-pane':
       return view.showStylesPane
+    case 'picture-format-pane':
+      return view.showPicturePane
     case 'file-always-read-only':
       return view.readOnlyRecommended
     case 'mailings-preview-results':
@@ -166,10 +178,9 @@ export function ribbonCommandPressed(
     case 'align-center':
     case 'align-right':
     case 'align-justify':
-      // a paragraph with no alignment of its own sits at its reading direction's start
-      return (format.align ?? (format.bidi ? 'right' : 'left')) === id.slice('align-'.length)
+      return shownAlign(format) === id.slice('align-'.length)
     case 'align-distributed':
-      return format.align === 'distribute'
+      return shownAlign(format) === 'distribute'
     default:
       return false
   }

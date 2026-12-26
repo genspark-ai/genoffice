@@ -1,7 +1,7 @@
 import type { Point, Shape } from '../../shared/board'
 import { followConnectors } from '../connectors'
 import { bounds } from '../geometry'
-import { drawioShapes } from './drawio'
+import { drawioShapes, type PictureReader } from './drawio'
 import { excalidrawShapes } from './excalidraw'
 import { mermaidShapes, pastesAsMermaid } from './mermaid'
 
@@ -19,12 +19,13 @@ export async function importDiagram(
   source: string,
   at: Point,
   id: () => string,
+  readPicture?: PictureReader,
 ): Promise<Shape[] | undefined> {
   const body = source.replace(/^\uFEFF/, '').trimStart()
   const drawn = body.startsWith('{')
     ? excalidrawShapes(body, id)
     : body.startsWith('<')
-      ? await drawioShapes(body, id)
+      ? await drawioShapes(body, id, readPicture)
       : mermaidShapes(body, id)
   if (!drawn?.length) return
   // measured with its connectors routed, as the board will route them

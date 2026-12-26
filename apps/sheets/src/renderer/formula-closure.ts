@@ -142,7 +142,7 @@ export function containsUnresolvedNames(formula: string): boolean {
       const name = match[0]
       if (name === 'TRUE' || name === 'FALSE') continue
       // Names that begin like a cell (YTD2024, FY24.Budget) are left to the engine.
-      if (/^[A-Z]{1,3}[0-9]+(?:\.|$)/.test(name)) continue
+      if (/^[A-Z]{1,3}[0-9]+(?:\.|$)/i.test(name)) continue
       const rest = stripped.slice(match.index + name.length)
       if (!/^\s*\(/.test(rest)) return true
     }

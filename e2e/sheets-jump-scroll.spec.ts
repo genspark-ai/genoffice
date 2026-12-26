@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Page } from '@playwright/test'
 import { launchShell, closeAndSaveVideo, waitForPageWithUrl } from './helpers'
+import { pressCell } from './sheets-grid'
 
 // the preload exposes window.__genofficeDebug only under this env var; the
 // spec needs it to read Univer's visible range through the Facade
@@ -61,15 +62,6 @@ test.describe('sheets: ctrl+shift+arrow scroll follow', () => {
       })
       await sheets.waitForTimeout(1_500)
 
-      const grid = await sheets.evaluate(() => {
-        for (const canvas of document.querySelectorAll('canvas')) {
-          const rect = canvas.getBoundingClientRect()
-          if (rect.width > 500 && rect.height > 300) return { x: rect.x, y: rect.y }
-        }
-        return null
-      })
-      if (!grid) throw new Error('worksheet canvas not found')
-
       // a lone entry in A1: Ctrl+Shift+Down extends all the way to the last
       // row. Set the value through the Facade — typing it opens the cell
       // editor, whose hidden focus swallows the arrow shortcut afterwards.
@@ -85,13 +77,13 @@ test.describe('sheets: ctrl+shift+arrow scroll follow', () => {
         }
         await debug.univerAPI.getActiveWorkbook().getActiveSheet().getRange(0, 0).setValue(42)
       })
-      await sheets.mouse.click(grid.x + 46 + 43, grid.y + 24 + 12)
+      await pressCell(sheets, 0, 0)
       await expect(sheets.locator('[data-u-comp="defined-name"] input')).toHaveValue('A1')
       const before = await gridState(sheets)
       expect(before.visible.startRow).toBe(0)
       expect(before.selection).toEqual({ startRow: 0, endRow: 0 })
 
-      await sheets.keyboard.press('Control+Shift+ArrowDown')
+      await sheets.keyboard.press('ControlOrMeta+Shift+ArrowDown')
       // the selection extends to the last row and the viewport follows the
       // moving bottom edge off the first screen
       await expect(async () => {
@@ -102,7 +94,7 @@ test.describe('sheets: ctrl+shift+arrow scroll follow', () => {
       }).toPass({ timeout: 10_000 })
 
       // shrinking back to the anchor must scroll the viewport back up
-      await sheets.keyboard.press('Control+Shift+ArrowUp')
+      await sheets.keyboard.press('ControlOrMeta+Shift+ArrowUp')
       await expect(async () => {
         const back = await gridState(sheets)
         expect(back.selection).toEqual({ startRow: 0, endRow: 0 })

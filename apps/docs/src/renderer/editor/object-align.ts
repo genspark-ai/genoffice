@@ -157,7 +157,7 @@ function wrapOnSide(wrap: unknown, side: 'left' | 'right' | null): unknown {
 }
 
 /** The object's attrs after a move of (dx, dy) document px that leaves it on `side` of the text area. */
-function movedAttrs(
+export function movedAttrs(
   node: PmNode,
   dx: number,
   dy: number,

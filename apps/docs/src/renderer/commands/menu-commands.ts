@@ -23,8 +23,14 @@ import {
   autoCropSelectedPicture,
   selectedPictureAlt,
   selectedPictureGeometry,
+  patchPictureGeometry,
+  setSelectedPictureAlt,
+  type PictureGeometryPatch,
 } from '../editor/picture-props'
-import type { Command } from '@tiptap/pm/state'
+import { resetPictureSizeOf } from '../editor/picture-size'
+import { twipsToPx } from '../units'
+import { NodeSelection, type Command } from '@tiptap/pm/state'
+import { withStepName } from './undo-names'
 import { deleteRow, deleteTable, mergeCells } from '@tiptap/pm/tables'
 import { NONE, type ActionCommandId } from '../../shared/commands'
 import { PARAGRAPH_SPACINGS } from './paragraph-spacing'
@@ -70,6 +76,7 @@ import {
 } from '../components/ribbon-tabs'
 import { paraAttrsOf } from '../components/ribbon-format-state'
 import { CHART_TYPES, type ChartType } from '../components/chart-types'
+import { chartDataHistory } from '../editor/chart-data'
 import { MERGE_RULES, PLAIN_RULES, ruleNeedsList, type MergeRule } from '../mail-merge/rules'
 import type { ListDialogKind } from '../components/ListDialogs'
 import { marginsFitPage, type PageMargins } from '../components/MarginDialog'
@@ -95,6 +102,11 @@ import {
 import { repeatable, runRecorded } from './repeat'
 import type { EqLayoutKind } from '../editor/eq-layout'
 import { fontSymbolContent, parseFontSymbolPayload } from '../editor/font-symbol'
+import {
+  listItemSelected,
+  onSelectedParagraphs,
+  selectedParagraphRanges,
+} from '../editor/multi-select'
 import { ALIGN_FRAMES, ALIGN_MODES, alignSelectedObjects } from '../editor/object-align'
 import { groupSelectedObjects, ungroupSelectedObjects } from '../editor/object-group'
 import { nextNoteRefPos, noteRefNear, noteRefPos } from '../editor/note-nav'
@@ -243,6 +255,8 @@ export interface CommandHost {
   toggleMarks(): void
   toggleStylesPane(): void
   toggleSelectionPane(): void
+  /** Picture Format > Format Pane shows or puts away the pane; the right-click item only shows it */
+  togglePicturePane(open?: boolean): void
   toggleCitationsPane(): void
   /** the Quick Cite bar over the document */
   openZoteroQuickCite(): void
@@ -254,7 +268,7 @@ export interface CommandHost {
   setDesignAsDefault(): void
   /** says the selected picture has no border to crop */
   nothingToCrop(): void
-  /** selects a chart so its data table shows, or says the document has none */
+  /** selects a chart and opens its data, or says the document has none */
   selectChartData(): void
   /** A+ / A-: bursts of steps are coalesced into one layout */
   stepFontSize(dir: 1 | -1): void
@@ -349,8 +363,8 @@ export interface CommandHost {
       | 'autocorrect'
       | 'preferences',
   ): void
-  /** the Insert Chart dialog, on the given type when one was picked; an open dialog switches to it */
-  openChartDialog(type?: ChartType): void
+  /** puts a chart with sample data on the page and opens its data */
+  insertChart(type: ChartType): void
   openTableDialog(kind: TableDialogKind): void
   /** Paste Special for the editor that takes the paste */
   openPasteSpecial(target: Editor): void
@@ -358,6 +372,8 @@ export interface CommandHost {
   openTabsDialog(target: Editor): void
   /** the Text Effects dialog, on the text selected in that editor */
   openTextEffects(target: Editor): void
+  /** the format pane, for text turned to that section */
+  openTextPane(section?: string): void
   /** the Phonetic Guide dialog, on the text or the guide selected in that editor */
   openPhoneticGuide(target: Editor): void
   /** the Enclose Characters or Combine Characters dialog, on what is selected in that editor */
@@ -769,6 +785,20 @@ const CASE_MODES: readonly CaseMode[] = [
 ]
 const PASTE_MODES: readonly PasteMode[] = ['source', 'merge', 'text']
 
+/** what takes the list off again: with more ranges selected, all of their paragraphs in one of the kind */
+function everyParagraphListed(target: Editor, kind: 'bullet' | 'ordered'): boolean {
+  const ranges = selectedParagraphRanges(target.state)
+  if (ranges.length === 0) return target.isActive('docListItem', { kind })
+  let listed = true
+  for (const { from, to } of ranges)
+    target.state.doc.nodesBetween(from, to, (node) => {
+      if (!node.isTextblock) return true
+      if (node.type.name !== 'docListItem' || node.attrs.kind !== kind) listed = false
+      return false
+    })
+  return listed
+}
+
 // payload 'on': the list is applied and never taken off, as Word's ApplyListBullet key does
 const toggleList =
   (kind: 'bullet' | 'ordered'): Handler =>
@@ -793,13 +823,13 @@ const toggleList =
         .run()
       return
     }
-    if (target.isActive('docListItem', { kind })) {
-      if (!keep) chain().setNode('docParagraph').run()
+    if (everyParagraphListed(target, kind)) {
+      if (!keep) onSelectedParagraphs(target, (c) => c.setNode('docParagraph'))
       return
     }
-    chain()
-      .setNode('docListItem', { kind, numId: host.listNumId(kind, true), ilvl: 0 })
-      .run()
+    // one list, whose numbers run on through all of the ranges
+    const numId = host.listNumId(kind, true)
+    onSelectedParagraphs(target, (c) => c.setNode('docListItem', { kind, numId, ilvl: 0 }))
   }
 
 /** list galleries act on body paragraphs only; a text box keeps its own marker */
@@ -835,7 +865,7 @@ const applyListPreset: Handler = (host, payload) => {
   const ilvl = target.isActive('docListItem')
     ? Number(target.getAttributes('docListItem').ilvl) || 0
     : 0
-  target.chain().focus().setNode('docListItem', { kind, numId, ilvl }).run()
+  onSelectedParagraphs(target, (c) => c.setNode('docListItem', { kind, numId, ilvl }))
 }
 
 const direction =
@@ -856,6 +886,24 @@ const DROP_CAP_LINES = 3
 
 export type PictureDialogKind = 'crop' | 'cutout'
 const PICTURE_DIALOGS: readonly PictureDialogKind[] = ['crop', 'cutout']
+
+export const PICTURE_PANE_OPEN = 'open'
+
+const selectedNodeOf = (editor: Editor) => {
+  const sel = editor.state.selection
+  return sel instanceof NodeSelection ? sel.node : null
+}
+
+/** the patch a Format Picture field sends; null for one that names nothing the picture has */
+function pictureGeometryPatchOf(payload: string | undefined): PictureGeometryPatch | null {
+  if (!payload) return null
+  try {
+    const patch = JSON.parse(payload) as PictureGeometryPatch | null
+    return patch && typeof patch === 'object' ? patch : null
+  } catch {
+    return null
+  }
+}
 
 const Z_ORDER_STEPS: Record<string, (editor: Editor) => void> = {
   front: bringToFront,
@@ -1173,7 +1221,7 @@ const viewing =
 const chartOf =
   (type: ChartType): Handler =>
   (host) => {
-    if (host.editor && host.hasDoc) host.openChartDialog(type)
+    if (host.editor && host.hasDoc) host.insertChart(type)
   }
 
 /** the recipient dialogs work on a list: without one, the list is asked for first */
@@ -1290,14 +1338,17 @@ export const MENU_COMMAND_HANDLERS: Record<ActionCommandId, Handler> = {
   },
   'name-with-ai': (host) => host.nameWithAi(),
   undo: (host) => {
+    if (host.editor && chartDataHistory(host.editor, 'undo')) return
     host.editor?.chain().focus().undo().run()
   },
   redo: (host) => {
+    if (host.editor && chartDataHistory(host.editor, 'redo')) return
     host.editor?.chain().focus().redo().run()
   },
   // Word's one item: Redo while there is something to redo, else the last command again
   repeat: (host) => {
     if (host.editor?.can().redo()) {
+      if (chartDataHistory(host.editor, 'redo')) return
       host.editor.chain().focus().redo().run()
       return
     }
@@ -1408,9 +1459,10 @@ export const MENU_COMMAND_HANDLERS: Record<ActionCommandId, Handler> = {
   'insert-blank-page': (host) => {
     if (host.editor && host.hasDoc) host.insertBlankPage()
   },
-  // payload: the chart type the dialog opens on; the ribbon button leaves it to the dialog
+  // payload: the chart type; a column chart when there is none
   'insert-chart': (host, payload) => {
-    if (host.editor && host.hasDoc) host.openChartDialog(CHART_TYPES.find((k) => k === payload))
+    if (host.editor && host.hasDoc)
+      host.insertChart(CHART_TYPES.find((k) => k === payload) ?? 'bar')
   },
   'insert-chart-bar': chartOf('barH'),
   'insert-chart-area': chartOf('area'),
@@ -1495,9 +1547,11 @@ export const MENU_COMMAND_HANDLERS: Record<ActionCommandId, Handler> = {
             lines: lines === undefined ? DROP_CAP_LINES : clampDropCapLines(lines),
             ...(hSpace > 0 ? { hSpace } : {}),
           })
+    const { from, to } = editor.state.selection
     runUiOps(
       editor,
-      [{ op: 'setParagraphAttrs', target: { scope: 'selection' }, attrs: { dropCap } }],
+      // one paragraph's own: not for the ranges added to the selection
+      [{ op: 'setParagraphAttrs', target: { range: { from, to } }, attrs: { dropCap } }],
       { focus: true },
     )
     if (type !== NONE && font.length > 0) setDropCapFont(editor, font.join(','))
@@ -1950,13 +2004,23 @@ export const MENU_COMMAND_HANDLERS: Record<ActionCommandId, Handler> = {
   numbering: toggleList('ordered'),
   'list-none': (host) => {
     const target = bodyTarget(host)
-    if (target?.isActive('docListItem')) target.chain().focus().setNode('docParagraph').run()
+    if (!target) return
+    // only the items: the plain paragraphs among the ranges stay as they are
+    if (selectedParagraphRanges(target.state).length > 0)
+      onSelectedParagraphs(
+        target,
+        (c) =>
+          c.command(({ tr }) => tr.selection.$from.parent.type.name === 'docListItem') &&
+          c.setNode('docParagraph'),
+      )
+    else if (target.isActive('docListItem')) target.chain().focus().setNode('docParagraph').run()
   },
   'list-level': (host, payload) => {
     const target = bodyTarget(host)
     const ilvl = Number(payload)
-    if (!target?.isActive('docListItem') || !Number.isInteger(ilvl) || ilvl < 0) return
-    target.chain().focus().updateAttributes('docListItem', { ilvl }).run()
+    if (!target || !Number.isInteger(ilvl) || ilvl < 0) return
+    if (!listItemSelected(target.state)) return
+    onSelectedParagraphs(target, (c) => c.updateAttributes('docListItem', { ilvl }))
   },
   'list-preset': applyListPreset,
   // payload: the list style's id
@@ -1966,21 +2030,22 @@ export const MENU_COMMAND_HANDLERS: Record<ActionCommandId, Handler> = {
     if (!target || !list) return
     // setNode gives every paragraph the same attributes; items already in a list keep their own level
     const levels: Array<[pos: number, ilvl: number]> = []
-    const { from, to } = target.state.selection
-    target.state.doc.nodesBetween(from, to, (node, pos) => {
-      const ilvl = node.type.name === 'docListItem' ? Number(node.attrs.ilvl) || 0 : 0
-      if (ilvl > 0) levels.push([pos, ilvl])
-      return !node.isTextblock
-    })
-    target
-      .chain()
-      .focus()
-      .setNode('docListItem', { ...list, ilvl: 0 })
-      .command(({ tr }) => {
-        for (const [pos, ilvl] of levels) tr.setNodeAttribute(pos, 'ilvl', ilvl)
-        return true
+    const ranges = selectedParagraphRanges(target.state)
+    for (const { from, to } of ranges.length > 0 ? ranges : [target.state.selection])
+      target.state.doc.nodesBetween(from, to, (node, pos) => {
+        const ilvl = node.type.name === 'docListItem' ? Number(node.attrs.ilvl) || 0 : 0
+        if (ilvl > 0) levels.push([pos, ilvl])
+        return !node.isTextblock
       })
-      .run()
+    onSelectedParagraphs(
+      target,
+      (c) =>
+        c.setNode('docListItem', { ...list, ilvl: 0 }) &&
+        c.command(({ tr }) => {
+          for (const [pos, ilvl] of levels) tr.setNodeAttribute(pos, 'ilvl', ilvl)
+          return true
+        }),
+    )
   },
   // lists are the body's: a header, footer or text box has none
   'format-bullets-numbering': (host) => {
@@ -2297,7 +2362,11 @@ export const MENU_COMMAND_HANDLERS: Record<ActionCommandId, Handler> = {
   },
   'format-text-effects': (host) => {
     const target = formatTarget(host)
-    if (host.hasDoc && target) host.openTextEffects(target)
+    if (host.hasDoc && target) host.openTextPane()
+  },
+  // payload: the section to turn to
+  'text-effects-pane': (host, payload) => {
+    if (host.hasDoc && host.editor) host.openTextPane(payload)
   },
   // payload: the id of a ready-made look
   'text-effects-preset': (host, payload) => {
@@ -2549,6 +2618,37 @@ export const MENU_COMMAND_HANDLERS: Record<ActionCommandId, Handler> = {
   'picture-size-position': inserting((editor, _payload, host) => {
     if (selectedPictureGeometry(editor) || selectedShapeSize(editor))
       host.openDialog('sizePosition')
+  }),
+  // payload: open, for the right-click item, which never closes it
+  'picture-format-pane': (host, payload) => {
+    if (host.hasDoc && host.editor)
+      host.togglePicturePane(payload === PICTURE_PANE_OPEN ? true : undefined)
+  },
+  // payload: the sides, turn, place or text distances to change, as JSON (px, degrees)
+  'picture-geometry': inserting((editor, payload) => {
+    const patch = pictureGeometryPatchOf(payload)
+    if (patch) patchPictureGeometry(arrangeEditor(editor, getActiveSubEditor()), patch)
+  }),
+  'picture-reset-size': inserting((editor, _payload, host) => {
+    const { section } = host
+    const target = arrangeEditor(editor, getActiveSubEditor())
+    const node = selectedNodeOf(target)
+    const url = selectedPictureGeometry(target)?.dataUrl
+    if (!node || !url) return
+    const columnPx = section
+      ? Math.max(1, twipsToPx(section.pageWidth - section.marginLeft - section.marginRight))
+      : 624
+    void resetPictureSizeOf(target, url, columnPx).then((size) => {
+      // the bytes took a moment to read: only the picture that was asked about is resized
+      if (!size || target.isDestroyed || selectedNodeOf(target) !== node) return
+      withStepName('picture-reset-size', () =>
+        patchPictureGeometry(target, { widthPx: size.w, heightPx: size.h }),
+      )
+    })
+  }),
+  // payload: the alternative text
+  'picture-set-alt': inserting((editor, payload) => {
+    if (payload !== undefined) setSelectedPictureAlt(editor, payload, false)
   }),
   'picture-auto-crop': inserting((editor, _payload, host) => {
     void autoCropSelectedPicture(editor).then((cropped) => {

@@ -3,9 +3,11 @@
 // assets/ copy as the fallback". Three adapters cover the hosts the issue
 // names — S3-compatible (Cloudflare R2 / Aliyun OSS / Tencent COS / MinIO),
 // SM.MS, GitHub — and all run in the main process, so no renderer CORS
-// applies and the credentials never enter a web context.
+// applies and no request carrying the credentials is made from a web context.
 import { createHash, createHmac } from 'node:crypto'
 import type { ImageHostConfig, ImageUploadResult, ImageHostKind } from '../shared/ipc'
+import { imageHostProblems } from '../shared/image-host-rules'
+import { createSecretScrubber } from './image-host-scrub'
 
 const UPLOAD_TIMEOUT_MS = 20_000
 /** one image upload, not a transfer service: a hard ceiling, well above the paste cap */
@@ -32,8 +34,12 @@ type FetchLike = (
   text?: () => Promise<string>
 }>
 
-/** the config file shape is what the dialog hands over; anything malformed disables the host */
-export function normalizeImageHostConfig(raw: unknown): ImageHostConfig | null {
+/**
+ * The fields of a configuration, trimmed and defaulted, whether or not they are
+ * complete: what the dialog shows of a stored host whose key cannot be read.
+ * Null when there is no service to speak of.
+ */
+export function coerceImageHostConfig(raw: unknown): ImageHostConfig | null {
   if (raw === null || raw === undefined) return null
   if (typeof raw !== 'object') return null
   const c = raw as Record<string, unknown>
@@ -50,12 +56,8 @@ export function normalizeImageHostConfig(raw: unknown): ImageHostConfig | null {
     config.secretAccessKey = str(c.secretAccessKey, 256)
     config.prefix = str(c.prefix, 256)
     config.publicBase = str(c.publicBase)
-    if (!config.endpoint || !config.bucket || !config.accessKeyId || !config.secretAccessKey)
-      return null
-    if (!/^https:\/\//i.test(config.endpoint)) return null
   } else if (kind === 'smms') {
     config.token = str(c.token, 256)
-    if (!config.token) return null
   } else {
     config.token = str(c.token, 256)
     config.owner = str(c.owner, 128)
@@ -63,9 +65,14 @@ export function normalizeImageHostConfig(raw: unknown): ImageHostConfig | null {
     config.branch = str(c.branch, 128) || 'main'
     config.dir = str(c.dir, 256) || 'images/'
     config.urlPrefix = str(c.urlPrefix)
-    if (!config.token || !config.owner || !config.repo) return null
   }
   return config
+}
+
+/** the config file shape is what the dialog hands over; anything malformed disables the host */
+export function normalizeImageHostConfig(raw: unknown): ImageHostConfig | null {
+  const config = coerceImageHostConfig(raw)
+  return config === null || imageHostProblems(config).length > 0 ? null : config
 }
 
 export function isImageHostUsable(config: ImageHostConfig | null | undefined): boolean {
@@ -196,7 +203,7 @@ async function uploadS3(
   const response = await fetchImpl(url.href, { method: 'PUT', headers, body: bytes })
   if (!response.ok) {
     const body = await readCapped(response).catch(() => '')
-    return { ok: false, error: `S3 ${response.status}: ${body.slice(0, 200) || 'upload rejected'}` }
+    return { ok: false, error: `S3 ${response.status}: ${body || 'upload rejected'}` }
   }
   const base = config.publicBase ? trimSlash(config.publicBase) : `${endpoint}/${config.bucket}`
   return { ok: true, url: `${base}/${key}` }
@@ -230,7 +237,7 @@ async function uploadSmms(
   if (jsonPath(json, 'success') !== 'true' && (json as { success?: unknown })?.success !== true)
     return {
       ok: false,
-      error: `SM.MS: ${String(jsonPath(json, 'message') ?? 'upload rejected').slice(0, 200)}`,
+      error: `SM.MS: ${jsonPath(json, 'message') ?? 'upload rejected'}`,
     }
   const url = jsonPath(json, 'data.url') ?? jsonPath(json, 'data.quilt_url')
   if (!url) return { ok: false, error: 'SM.MS: no URL in response' }
@@ -273,7 +280,7 @@ async function uploadGithub(
   if (!response.ok)
     return {
       ok: false,
-      error: `GitHub ${response.status}: ${String(jsonPath(json, 'message') ?? 'upload rejected').slice(0, 200)}`,
+      error: `GitHub ${response.status}: ${jsonPath(json, 'message') ?? 'upload rejected'}`,
     }
   const download = jsonPath(json, 'content.download_url')
   if (!download) return { ok: false, error: 'GitHub: no download_url in response' }
@@ -293,21 +300,28 @@ export async function uploadImageToHost(
   if (input.bytes.length > MAX_UPLOAD_BYTES)
     return { ok: false, error: `image exceeds ${Math.round(MAX_UPLOAD_BYTES / 1024 / 1024)} MB` }
   const baseFetch = input.fetchImpl ?? (fetch as unknown as FetchLike)
+  // The one way a message leaves the upload path. An adapter passes on what
+  // the host or fetch said, uncut; the key is taken out of it here (the
+  // configured one, and whatever went out in a credential header), so an
+  // adapter cannot forget to.
+  const scrubber = createSecretScrubber(normalized)
   // a wedged host must not hang the paste path: every adapter call carries the
   // same abort deadline (covers connect, body streaming and response read)
-  const fetchImpl: FetchLike = (url, init) =>
-    baseFetch(url, { ...init, signal: AbortSignal.timeout(UPLOAD_TIMEOUT_MS) })
+  const fetchImpl: FetchLike = (url, init) => {
+    scrubber.noteRequest(init?.headers)
+    return baseFetch(url, { ...init, signal: AbortSignal.timeout(UPLOAD_TIMEOUT_MS) })
+  }
   const now = input.now ?? new Date()
   const run =
     normalized.kind === 's3' ? uploadS3 : normalized.kind === 'smms' ? uploadSmms : uploadGithub
+  let result: ImageUploadResult
   try {
-    return await run(normalized, input.bytes, input.ext, now, fetchImpl)
+    result = await run(normalized, input.bytes, input.ext, now, fetchImpl)
   } catch (error) {
-    return {
-      ok: false,
-      error: error instanceof Error ? error.message : 'upload failed',
-    }
+    result = { ok: false, error: error instanceof Error ? error.message : '' }
   }
+  if (result.ok) return result
+  return { ok: false, error: scrubber.clean(result.error || 'upload failed') }
 }
 
 export type { ImageHostKind }

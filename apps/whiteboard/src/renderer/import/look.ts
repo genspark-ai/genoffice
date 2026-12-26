@@ -1,4 +1,4 @@
-import type { ArrowShape, Point } from '../../shared/board'
+import { withLineEnds, type ArrowShape, type LineEnd, type Point } from '../../shared/board'
 import { arrowThrough } from '../connectors'
 import type { Box } from '../geometry'
 
@@ -48,30 +48,30 @@ export function edgePoint(box: Box, toward: Point): Point {
 export function lineThrough(
   line: ArrowShape,
   path: readonly Point[],
-  heads: { start: boolean; end: boolean },
+  heads: { start: boolean | LineEnd; end: boolean | LineEnd },
 ): ArrowShape {
-  const back = heads.start && !heads.end
+  const mark = (head: boolean | LineEnd): LineEnd =>
+    head === true ? 'open' : head === false ? 'none' : head
+  const start = mark(heads.start)
+  const end = mark(heads.end)
+  const back = start !== 'none' && end === 'none'
   const points = (back ? [...path].reverse() : [...path]).map((point) => ({
     x: clampNumber(point.x, -REACH, REACH),
     y: clampNumber(point.y, -REACH, REACH),
   }))
-  const { from, to, fromAt, toAt, ends: _, ...rest } = line
+  const { from, to, fromAt, toAt, ...rest } = line
   const first = back ? to : from
   const last = back ? from : to
   const firstAt = back ? toAt : fromAt
   const lastAt = back ? fromAt : toAt
-  return arrowThrough(
-    {
-      ...rest,
-      ...(first ? { from: first } : {}),
-      ...(last ? { to: last } : {}),
-      ...(first && firstAt ? { fromAt: firstAt } : {}),
-      ...(last && lastAt ? { toAt: lastAt } : {}),
-      ...(heads.start && heads.end ? { ends: 'both' } : {}),
-      ...(!heads.start && !heads.end ? { ends: 'none' } : {}),
-    },
-    points,
-  )
+  const held = {
+    ...rest,
+    ...(first ? { from: first } : {}),
+    ...(last ? { to: last } : {}),
+    ...(first && firstAt ? { fromAt: firstAt } : {}),
+    ...(last && lastAt ? { toAt: lastAt } : {}),
+  }
+  return arrowThrough(withLineEnds(held, back ? 'none' : start, back ? start : end), points)
 }
 
 /** The number within the bounds; zero, within them, for anything that is not one. */

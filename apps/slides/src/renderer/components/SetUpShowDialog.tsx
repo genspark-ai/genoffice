@@ -2,11 +2,14 @@
  * Slide Show › Set Up Show…: the show options the deck stores and the app's own
  * show follows.
  */
-import { useState } from 'react'
+import { useId, useState } from 'react'
+import { Dropdown, fieldLabel, NumberSpin } from '@genoffice/ui'
+import { FieldError } from './FieldError'
 import { useModalDialog } from './modal-dialog'
+import { onEnter } from './PickList'
 import { useI18n } from '../i18n/locale'
 import type { ShowSetup } from '../../shared/ipc'
-import { parseSlideRange } from '../show-setup'
+import { parseSlideRange, slideRangeErrors, slideRangeReason } from '../show-setup'
 import type { CustomShow } from '../slideshow-utils'
 
 export function SetUpShowDialog({
@@ -41,6 +44,9 @@ export function SetUpShowDialog({
   const [to, setTo] = useState(String(initial.range?.end ?? slideCount))
   const range = slides === 'range' ? parseSlideRange(from, to, slideCount) : null
   const valid = slides !== 'range' || range !== null
+  const wrong = slides === 'range' ? slideRangeErrors(from, to, slideCount) : null
+  const error = slides === 'range' ? slideRangeReason(t, from, to, slideCount) : null
+  const errorId = useId()
 
   const apply = () => {
     if (!valid) return
@@ -65,121 +71,124 @@ export function SetUpShowDialog({
       {label}
     </label>
   )
-  const slideNumber = (label: string, value: string, set: (v: string) => void) => (
-    <input
-      type="text"
-      inputMode="numeric"
-      aria-label={label}
-      value={value}
-      disabled={all}
-      aria-invalid={!valid}
-      onChange={(e) => set(e.target.value)}
-      onKeyDown={(e) => e.key === 'Enter' && apply()}
-    />
+  const radio = (name: string, label: string, on: boolean, pick: () => void, locked = false) => (
+    <label className="dlg-check">
+      <input type="radio" name={name} checked={on} disabled={locked} onChange={pick} />
+      {label}
+    </label>
   )
+  const slideNumber = (
+    label: string,
+    value: string,
+    set: (v: string) => void,
+    invalid = false,
+    described = false,
+  ) => (
+    <NumberSpin disabled={all}>
+      <input
+        type="number"
+        min={1}
+        max={slideCount}
+        aria-label={label}
+        value={value}
+        disabled={all}
+        aria-invalid={invalid}
+        aria-describedby={described ? errorId : undefined}
+        onChange={(e) => set(e.target.value)}
+      />
+    </NumberSpin>
+  )
+  const customLabel = fieldLabel(t('ribbonSetupShowCustom'))
 
   return (
     <div className="modal-backdrop">
-      <div className="modal setup-show-dlg" {...dialogProps} onClick={(e) => e.stopPropagation()}>
+      <div className="modal dlg setup-show-dlg" {...dialogProps}>
         <h2 id={titleId}>{t('ribbonSetupShowTitle')}</h2>
-        <fieldset>
-          <legend>{t('ribbonSetupShowType')}</legend>
-          {(
-            [
-              ['speaker', 'ribbonSetupShowSpeaker'],
-              ['window', 'ribbonSetupShowWindow'],
-              ['kiosk', 'ribbonSetupShowKiosk'],
-            ] as const
-          ).map(([value, label]) => (
-            <label key={value} className="dlg-radio">
-              <input
-                type="radio"
-                name="setup-type"
-                checked={type === value}
-                onChange={() => setType(value)}
-              />
-              {t(label)}
-            </label>
-          ))}
-        </fieldset>
-        <fieldset>
-          <legend>{t('ribbonSetupShowOptions')}</legend>
-          {/* a kiosk show always loops */}
-          {check(t('ribbonSetupShowLoop'), loop || type === 'kiosk', setLoop, type === 'kiosk')}
-          {check(t('ribbonSetupShowNoNarration'), !narration, (v) => setNarration(!v))}
-          {check(t('ribbonSetupShowNoAnimation'), !animation, (v) => setAnimation(!v))}
-        </fieldset>
-        <fieldset>
-          <legend>{t('ribbonSetupShowSlides')}</legend>
-          <label className="dlg-radio">
-            <input
-              type="radio"
-              name="setup-slides"
-              checked={slides === 'all'}
-              onChange={() => setSlides('all')}
-            />
-            {t('ribbonSetupShowAll')}
-          </label>
-          <div className="setup-show-range">
-            <label className="dlg-radio">
-              <input
-                type="radio"
-                name="setup-slides"
-                checked={slides === 'range'}
-                onChange={() => setSlides('range')}
-              />
-              {t('ribbonSetupShowFrom')}
-            </label>
-            {slideNumber(t('ribbonSetupShowFrom'), from, setFrom)}
-            <span>{t('ribbonSetupShowTo')}</span>
-            {slideNumber(t('ribbonSetupShowTo'), to, setTo)}
+        <div className="dlg-body" onKeyDown={onEnter(apply)}>
+          <div className="dlg-panel">
+            <section className="dlg-group">
+              <h3>{t('ribbonSetupShowType')}</h3>
+              <div className="dlg-check-list">
+                {radio('setup-type', t('ribbonSetupShowSpeaker'), type === 'speaker', () =>
+                  setType('speaker'),
+                )}
+                {radio('setup-type', t('ribbonSetupShowWindow'), type === 'window', () =>
+                  setType('window'),
+                )}
+                {radio('setup-type', t('ribbonSetupShowKiosk'), type === 'kiosk', () =>
+                  setType('kiosk'),
+                )}
+              </div>
+            </section>
+            <section className="dlg-group">
+              <h3>{t('ribbonSetupShowOptions')}</h3>
+              <div className="dlg-check-list">
+                {/* a kiosk show always loops */}
+                {check(
+                  t('ribbonSetupShowLoop'),
+                  loop || type === 'kiosk',
+                  setLoop,
+                  type === 'kiosk',
+                )}
+                {check(t('ribbonSetupShowNoNarration'), !narration, (v) => setNarration(!v))}
+                {check(t('ribbonSetupShowNoAnimation'), !animation, (v) => setAnimation(!v))}
+              </div>
+            </section>
+            <section className="dlg-group">
+              <h3>{t('ribbonSetupShowSlides')}</h3>
+              <div className="dlg-check-list">
+                {radio('setup-slides', t('ribbonSetupShowAll'), slides === 'all', () =>
+                  setSlides('all'),
+                )}
+                <div className="setup-show-range">
+                  {radio('setup-slides', t('ribbonSetupShowFrom'), slides === 'range', () =>
+                    setSlides('range'),
+                  )}
+                  {slideNumber(
+                    t('ribbonSetupShowFrom'),
+                    from,
+                    setFrom,
+                    wrong?.from,
+                    error?.end === 'from',
+                  )}
+                  <span>{t('ribbonSetupShowTo')}</span>
+                  {slideNumber(t('ribbonSetupShowTo'), to, setTo, wrong?.to, error?.end === 'to')}
+                </div>
+                <FieldError id={errorId} error={error?.reason ?? null} place="row" along />
+                <div className="setup-show-range">
+                  {radio(
+                    'setup-slides',
+                    customLabel,
+                    slides === 'custom',
+                    () => setSlides('custom'),
+                    stored.length === 0,
+                  )}
+                  <span className="dlg-field">
+                    <Dropdown
+                      ariaLabel={customLabel}
+                      value={show}
+                      disabled={slides !== 'custom'}
+                      options={stored.map((s) => ({ value: s.id, label: s.name }))}
+                      onPick={setShow}
+                    />
+                  </span>
+                </div>
+                <FieldError id={errorId} error={null} place="end" moved={!!error} />
+              </div>
+            </section>
+            <section className="dlg-group">
+              <h3>{t('ribbonSetupShowAdvance')}</h3>
+              <div className="dlg-check-list">
+                {radio('setup-advance', t('ribbonSetupShowManually'), !timings, () =>
+                  setTimings(false),
+                )}
+                {radio('setup-advance', t('ribbonSetupShowUseTimings'), timings, () =>
+                  setTimings(true),
+                )}
+              </div>
+            </section>
           </div>
-          <div className="setup-show-range">
-            <label className="dlg-radio">
-              <input
-                type="radio"
-                name="setup-slides"
-                checked={slides === 'custom'}
-                disabled={stored.length === 0}
-                onChange={() => setSlides('custom')}
-              />
-              {t('ribbonSetupShowCustom')}
-            </label>
-            <select
-              aria-label={t('ribbonSetupShowCustom')}
-              value={show}
-              disabled={slides !== 'custom'}
-              onChange={(e) => setShow(e.target.value)}
-            >
-              {stored.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.name}
-                </option>
-              ))}
-            </select>
-          </div>
-        </fieldset>
-        <fieldset>
-          <legend>{t('ribbonSetupShowAdvance')}</legend>
-          <label className="dlg-radio">
-            <input
-              type="radio"
-              name="setup-advance"
-              checked={!timings}
-              onChange={() => setTimings(false)}
-            />
-            {t('ribbonSetupShowManually')}
-          </label>
-          <label className="dlg-radio">
-            <input
-              type="radio"
-              name="setup-advance"
-              checked={timings}
-              onChange={() => setTimings(true)}
-            />
-            {t('ribbonSetupShowUseTimings')}
-          </label>
-        </fieldset>
+        </div>
         <div className="modal-actions">
           <button onClick={onClose}>{t('ribbonCancel')}</button>
           <button className="primary" disabled={!valid} onClick={apply}>

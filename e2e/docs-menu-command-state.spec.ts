@@ -162,10 +162,11 @@ test('Insert menu items in Word positions run their commands', async () => {
     await clickInsertItem(app, ['Caption…'])
     await expect(page.locator('.modal', { hasText: 'Caption' }).first()).toBeVisible()
 
-    // Word's chart types: a type we can write opens the chart dialog on it
+    // Word's chart types: a type we can write goes on the page, its data open under it
     await page.keyboard.press('Escape')
     await clickInsertItem(app, ['Chart', 'Pie'])
-    await expect(page.locator('.modal-chart .btn-primary', { hasText: 'Pie' })).toBeVisible()
+    await expect(page.locator('.chart-data-pop')).toBeVisible()
+    await expect(page.locator('.doc-page .doc-chart-canvas path')).toHaveCount(3)
     await page.keyboard.press('Escape')
 
     await clickInsertItem(app, ['Icons…'])
@@ -1109,6 +1110,7 @@ test('Ribbon, Footnotes, Reset Ignored Words, Properties, Always Open Read-Only 
     // File > Properties: the fields wait for the save
     const properties = page.locator('.properties-dialog')
     await click(['File', 'Properties…'])
+    await properties.getByRole('tab', { name: 'Summary' }).click()
     await properties.locator('input[name="core.title"]').fill('Quarterly plan')
     await properties.locator('input[name="app.company"]').fill('Analytical Engines')
     await page.screenshot({ path: test.info().outputPath('properties.png') })
@@ -1144,6 +1146,7 @@ test('Ribbon, Footnotes, Reset Ignored Words, Properties, Always Open Read-Only 
       /<w:writeProtection[^>]*w:recommended="(1|true)"/,
     )
     await click(['File', 'Properties…'])
+    await properties.getByRole('tab', { name: 'Summary' }).click()
     await expect(properties.locator('input[name="core.title"]')).toHaveValue('Quarterly plan')
     await properties.getByRole('button', { name: 'Cancel' }).click()
 
@@ -1280,11 +1283,12 @@ test('a dialog opened while Reset Ignored Words rechecks the page keeps its focu
     })
     const properties = page.locator('.properties-dialog')
     await expect(properties).toBeVisible()
-    await expect(properties.locator('.bs-tabs button.active')).toHaveText('Summary')
+    await expect(properties.locator('.bs-tabs button.active')).toHaveText('General')
     expect(await page.evaluate(() => !!document.activeElement?.closest('.properties-dialog'))).toBe(
       true,
     )
     // the keyboard is the dialog's: typing fills its field, not the page behind it
+    await properties.getByRole('tab', { name: 'Summary' }).click()
     await properties.locator('input[name="core.title"]').focus()
     await page.keyboard.type('Plan')
     await expect(properties.locator('input[name="core.title"]')).toHaveValue('Plan')
@@ -1560,20 +1564,16 @@ test('Bar, Area and Radar charts, Borders and Shading, Font Substitution and Rul
     await fonts.getByRole('button', { name: 'Close' }).click()
     await expect(fonts).toBeHidden()
 
-    // Insert > Chart > Bar, Area and Radar open the chart dialog on their type
-    const chart = page.locator('.modal-chart')
-    for (const [item, type] of [
-      ['Bar', 'barH'],
-      ['Area', 'area'],
-      ['Radar', 'radar'],
-    ]) {
+    // Insert > Chart > Bar, Area and Radar put their chart on the page
+    const charts = page.locator('.doc-page .doc-chart-canvas')
+    const before = await charts.count()
+    for (const [i, item] of ['Bar', 'Area', 'Radar'].entries()) {
       await click(['Insert', 'Chart', item])
-      await expect(chart.locator(`button[data-chart-type="${type}"]`)).toHaveClass(/btn-primary/)
-      if (type === 'barH')
-        await page.screenshot({ path: test.info().outputPath('chart-types.png') })
-      await chart.locator('.modal-actions button.btn-primary').click()
-      await expect(chart).toBeHidden()
+      await expect(charts).toHaveCount(before + i + 1)
+      await expect(page.locator('.chart-data-pop')).toBeVisible()
     }
+    await page.keyboard.press('Escape')
+    await expect(page.locator('.chart-data-pop')).toBeHidden()
     await page.screenshot({ path: test.info().outputPath('charts.png') })
 
     // Mailings > Rules: waits for a recipient list; then Next Record goes in at once
@@ -1618,9 +1618,9 @@ test('Bar, Area and Radar charts, Borders and Shading, Font Substitution and Rul
     await expect
       .poll(() => saved('word/charts/chart'), { timeout: 30_000 })
       .toContain('c:radarChart')
-    const charts = await saved('word/charts/chart')
-    expect(charts).toContain('<c:barDir val="bar"/>')
-    expect(charts).toContain('c:areaChart')
+    const chartXml = await saved('word/charts/chart')
+    expect(chartXml).toContain('<c:barDir val="bar"/>')
+    expect(chartXml).toContain('c:areaChart')
     const body = await saved('word/document.xml')
     expect(body).toMatch(/<w:pBdr>.*<w:top .*<w:bottom /s)
     expect(body).toMatch(/<w:shd [^>]*w:fill="FFF2CC"/)
@@ -2377,33 +2377,32 @@ test('Insert > Chart > Stock and Surface insert their charts, and each is saved 
   const { app } = launched
   try {
     const page = await waitForPageWithUrl(app, '://docs/')
-    const dialog = page.locator('.modal-chart')
+    const grid = page.locator('.chart-data-pop')
     const chartParts = async () => {
       const zip = await JSZip.loadAsync(readFileSync(docPath))
       const names = Object.keys(zip.files).filter((n) => /^word\/charts\/chart\d+\.xml$/.test(n))
       return (await Promise.all(names.map((n) => zip.file(n)!.async('string')))).join('\n')
     }
 
-    // Stock: the dialog starts on the three series a stock chart reads
+    // Stock: the grid starts on the three series a stock chart reads
     await page.locator('.doc-page p', { hasText: 'After' }).first().click()
     await clickInsertItem(app, ['Chart', 'Stock'])
-    await expect(dialog.locator('.btn-primary', { hasText: 'Stock' })).toBeVisible()
-    const names = dialog.locator('.chart-data-grid tbody th input')
+    const names = grid.locator('tbody th input')
     await expect(names).toHaveCount(3)
     await expect(names.nth(0)).toHaveValue('High')
     await expect(names.nth(2)).toHaveValue('Close')
-    await page.screenshot({ path: test.info().outputPath('stock-dialog.png') })
+    await page.screenshot({ path: test.info().outputPath('stock-data.png') })
     // a fourth series is the open: it goes in first, and there is no fifth
-    const addSeries = dialog.getByRole('button', { name: '+ Series' })
+    const addSeries = grid.getByRole('button', { name: 'Add series' })
     await addSeries.click()
     await expect(names).toHaveCount(4)
     await expect(names.nth(0)).toHaveValue('Open')
     await expect(names.nth(3)).toHaveValue('Close')
-    await expect(addSeries).toBeDisabled()
+    await expect(addSeries).toHaveCount(0)
     for (const [i, v] of ['30', '33', '36'].entries())
-      await dialog.locator('.chart-data-grid tbody tr').first().locator('td input').nth(i).fill(v)
-    await dialog.locator('.modal-actions .btn-primary').click()
-    await expect(dialog).toBeHidden()
+      await grid.locator('tbody tr').first().locator('td input').nth(i).fill(v)
+    await page.keyboard.press('Escape')
+    await expect(grid).toBeHidden()
     // no line along a series
     const stock = page.locator('.doc-page .doc-chart-canvas').last()
     // per category: the high-low line, the close tick and the open tick
@@ -2414,9 +2413,7 @@ test('Insert > Chart > Stock and Surface insert their charts, and each is saved 
     // Surface: a cell per point, keyed by value bands
     await page.locator('.doc-page p', { hasText: 'Before' }).first().click()
     await clickInsertItem(app, ['Chart', 'Surface'])
-    await expect(dialog.locator('.btn-primary', { hasText: 'Surface' })).toBeVisible()
-    await dialog.locator('.modal-actions .btn-primary').click()
-    await expect(dialog).toBeHidden()
+    await expect(grid).toBeVisible()
     await expect(page.locator('.doc-page rect.doc-chart-surface')).toHaveCount(6)
     await page.locator('.doc-page rect.doc-chart-surface').first().scrollIntoViewIfNeeded()
     await page.screenshot({ path: test.info().outputPath('surface.png') })
@@ -2447,7 +2444,7 @@ test('Insert > Chart inserts the seven types of the chart extension, each drawn 
   const { app } = launched
   try {
     const page = await waitForPageWithUrl(app, '://docs/')
-    const dialog = page.locator('.modal-chart')
+    const grid = page.locator('.chart-data-pop')
     // menu label, the layoutId its series is saved with, and the marks only that drawing has
     const types: Array<[string, string, string, number]> = [
       ['Waterfall', 'waterfall', '.doc-chartex-step', 3],
@@ -2460,13 +2457,10 @@ test('Insert > Chart inserts the seven types of the chart extension, each drawn 
     for (const [label, , marks, count] of types) {
       await after.click()
       await clickInsertItem(app, ['Chart', label])
-      await expect(dialog).toBeVisible()
+      await expect(grid).toBeVisible()
       // only the box and whisker reads more than one series: the rest take no second one
-      const addSeries = dialog.getByRole('button', { name: '+ Series' })
-      if (label === 'Box and Whisker') await expect(addSeries).toBeEnabled()
-      else await expect(addSeries).toBeDisabled()
-      await dialog.locator('.modal-actions .btn-primary').click()
-      await expect(dialog).toBeHidden()
+      const addSeries = grid.getByRole('button', { name: 'Add series' })
+      await expect(addSeries).toHaveCount(label === 'Box and Whisker' ? 1 : 0)
       const drawn = page.locator(`.doc-page ${marks}`)
       await expect(drawn, label).toHaveCount(count)
       await drawn.first().scrollIntoViewIfNeeded()
@@ -2477,9 +2471,7 @@ test('Insert > Chart inserts the seven types of the chart extension, each drawn 
       await after.click()
       const before = await page.locator('.doc-page .doc-chart-canvas').count()
       await clickInsertItem(app, ['Chart', label])
-      await expect(dialog).toBeVisible()
-      await dialog.locator('.modal-actions .btn-primary').click()
-      await expect(dialog).toBeHidden()
+      await expect(grid).toBeVisible()
       await expect(page.locator('.doc-page .doc-chart-canvas')).toHaveCount(before + 1)
       // a chart goes in after the paragraph the caret is in: the newest is the first
       await page.locator('.doc-page .doc-chart-canvas').first().scrollIntoViewIfNeeded()
@@ -2535,11 +2527,8 @@ test('Insert > Chart > X Y (Scatter) inserts a scatter chart, Select Data opens 
     // with no chart in the document Select Data is greyed out
     await expect.poll(selectDataItem).toBe(false)
     await clickInsertItem(app, ['Chart', 'X Y (Scatter)'])
-    const dialog = page.locator('.modal-chart')
-    // the dialog opens on the type picked
-    await expect(dialog.locator('.btn-primary', { hasText: 'Scatter' })).toBeVisible()
-    await dialog.locator('.modal-actions .btn-primary').click()
-    await expect(dialog).toBeHidden()
+    const grid = page.locator('.chart-data-pop')
+    await expect(grid).toBeVisible()
     // points, and no line joining them
     const canvas = page.locator('.doc-page .doc-chart-canvas').last()
     // the first series' three points are drawn as its marker shape
@@ -2547,14 +2536,13 @@ test('Insert > Chart > X Y (Scatter) inserts a scatter chart, Select Data opens 
     await expect(canvas.locator('polyline, path')).toHaveCount(0)
     await page.screenshot({ path: test.info().outputPath('scatter.png') })
 
-    // Select Data: from the text, it selects the chart, whose data table then shows
-    const dataTable = page.locator('.doc-page .doc-chart-data').last()
+    // Select Data: from the text, it selects the chart and opens its data
     await page.locator('.doc-page p', { hasText: 'Before' }).first().click()
-    await expect(dataTable).toBeHidden()
+    await expect(grid).toBeHidden()
     await expect.poll(selectDataItem).toBe(true)
     await selectData()
     await expect(page.locator('.doc-protected.ProseMirror-selectednode')).toHaveCount(1)
-    await expect(dataTable).toBeVisible()
+    await expect(grid).toBeVisible()
     await page.screenshot({ path: test.info().outputPath('select-data.png') })
 
     await saveFromMenu(app)

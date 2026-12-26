@@ -25,6 +25,7 @@ import { CHART_CATEGORY_WIRE_MAX, CHART_TEXT_WIRE_MAX } from '../shared/desktop-
 import type { PageMarginsSetting } from '@genoffice/xlsx-gateway/shared/edit-schemas'
 import { MAX_GRID_COLUMNS, MAX_GRID_ROWS } from '@genoffice/xlsx-gateway/shared/grid-bounds'
 import { ADDABLE_SHAPE_TYPES } from '@genoffice/xlsx-gateway/shared/shape-types'
+import { CENTER_ACROSS_ALIGN } from './center-across'
 import { INDENT_STEP_PX } from './selection-format'
 import { mapAreasToScreen, mapTitleRowsToScreen } from './print-settings'
 import type { SharedFormulaResolver } from './shared-formula-journal'
@@ -47,6 +48,10 @@ export interface JournalEntry {
   /// Clear Formats / Clear All: the cell returns to the default style before
   /// any remaining `style` delta applies.
   readonly styleReset?: boolean
+  /// The cell has no horizontal alignment of its own (one was undone, or its
+  /// format was cleared or moved in without one) and shows its row's or
+  /// column's; a save writes whatever that is at the time.
+  readonly followsHorizontal?: boolean
 }
 
 interface JournalBulkConstantFill extends WorkbookBulkConstantFill {
@@ -1680,8 +1685,10 @@ function shiftSeriesRef(ref: string, sheetName: string, shift: RowColumnShift): 
   } else if (end >= index) {
     // An insert above shifts the range, an insert inside extends it, but not
     // past the end of the sheet.
+    const last = (shift.axis === 'row' ? MAX_GRID_ROWS : MAX_GRID_COLUMNS) - 1
     if (start >= index) start += count
-    end = Math.min(end + count, (shift.axis === 'row' ? MAX_GRID_ROWS : MAX_GRID_COLUMNS) - 1)
+    if (start > last) return null
+    end = Math.min(end + count, last)
   }
   const moved =
     shift.axis === 'row'
@@ -2315,7 +2322,7 @@ export function recordBulkConstantFill(
       )
         continue
       purgedCells.push(cell)
-      if (cell.style !== undefined || cell.styleReset !== undefined) {
+      if (cell.style !== undefined || cell.styleReset !== undefined || cell.followsHorizontal) {
         cells.set(key, {
           row: cell.row,
           column: cell.column,
@@ -2323,6 +2330,7 @@ export function recordBulkConstantFill(
           value: null,
           ...(cell.style === undefined ? {} : { style: cell.style }),
           ...(cell.styleReset === undefined ? {} : { styleReset: cell.styleReset }),
+          ...(cell.followsHorizontal ? { followsHorizontal: true } : {}),
         })
       } else {
         cells.delete(key)
@@ -2582,7 +2590,7 @@ function mergeCellIntoEntry(
 ): JournalEntry | null {
   // A null cell is a full delete: content cleared, style reset to default.
   if (cell === null || cell === undefined) {
-    return { row, column, hasValue: true, value: null, styleReset: true }
+    return { row, column, hasValue: true, value: null, styleReset: true, followsHorizontal: true }
   }
   if (typeof cell !== 'object') return null
   const data = cell as Record<string, unknown>
@@ -2593,11 +2601,22 @@ function mergeCellIntoEntry(
       : undefined
   let style = styleDelta ? { ...previous?.style, ...styleDelta } : previous?.style
   let styleReset = previous?.styleReset === true
+  let followsHorizontal = previous?.followsHorizontal === true
+  if (styleDelta?.horizontalAlignment !== undefined) followsHorizontal = false
+  else if (typeof data.s === 'object' && data.s !== null && 'ht' in data.s && data.s.ht === null) {
+    followsHorizontal = true
+    if (style?.horizontalAlignment !== undefined) {
+      const rest = { ...style }
+      delete rest.horizontalAlignment
+      style = Object.keys(rest).length === 0 ? undefined : rest
+    }
+  }
   // Clear Formats sends an explicit `s: null`: earlier deltas are pre-reset
   // and drop; later deltas stack on the default style.
   if ('s' in data && data.s === null) {
     styleReset = true
     style = undefined
+    followsHorizontal = true
   }
 
   let hasValue = previous?.hasValue ?? false
@@ -2646,7 +2665,7 @@ function mergeCellIntoEntry(
     }
   }
 
-  if (!hasValue && !style && !styleReset) return null
+  if (!hasValue && !style && !styleReset && !followsHorizontal) return null
   return {
     row,
     column,
@@ -2656,6 +2675,7 @@ function mergeCellIntoEntry(
     ...(style === undefined ? {} : { style }),
     ...(rich === undefined ? {} : { rich }),
     ...(styleReset ? { styleReset: true } : {}),
+    ...(followsHorizontal ? { followsHorizontal: true } : {}),
   }
 }
 
@@ -2804,11 +2824,13 @@ function univerBorderEdgeToNeutral(edge: unknown): NeutralBorderEdge | undefined
 }
 
 const UNIVER_HORIZONTAL: Record<number, WorkbookStyleEdit['horizontalAlignment']> = {
+  0: 'general',
   1: 'left',
   2: 'center',
   3: 'right',
   4: 'justify',
   6: 'distributed',
+  [CENTER_ACROSS_ALIGN]: 'centerContinuous',
 }
 const UNIVER_VERTICAL: Record<number, WorkbookStyleEdit['verticalAlignment']> = {
   1: 'top',
@@ -2874,6 +2896,10 @@ export function toNeutralStyle(s: Record<string, unknown>): WorkbookStyleEdit | 
   }
   if (typeof s.vt === 'number' && UNIVER_VERTICAL[s.vt]) {
     style.verticalAlignment = UNIVER_VERTICAL[s.vt]
+  } else if (s.vt === 0) {
+    // Univer's UNSPECIFIED, as horizontal 0 is 'general': the row's or
+    // column's vertical alignment does not show through it.
+    style.verticalAlignment = null
   }
   if ('tb' in s && typeof s.tb === 'number') style.wrapText = s.tb === 3
   if ('tr' in s) {
@@ -2944,11 +2970,15 @@ function isColorClear(value: unknown): boolean {
   return rgb === null || rgb === ''
 }
 
+// General is the cell's own value (0), so a row's or column's alignment
+// does not show through it.
 const XLSX_HORIZONTAL_TO_UNIVER: Record<string, number> = {
+  general: 0,
   left: 1,
   center: 2,
   right: 3,
   justify: 4,
+  centerContinuous: CENTER_ACROSS_ALIGN,
   distributed: 6,
 }
 const XLSX_VERTICAL_TO_UNIVER: Record<string, number> = {
@@ -2959,6 +2989,16 @@ const XLSX_VERTICAL_TO_UNIVER: Record<string, number> = {
 
 /// Converts a neutral style delta back to a Univer IStyleData patch, used to
 /// re-apply journaled style edits after a streamed viewport re-install.
+/// What replaying a journaled cell patches onto its style; a cell that
+/// follows its row or column gets its `ht` key taken away, not a value.
+export function journalStylePatch(entry: JournalEntry): Record<string, unknown> | undefined {
+  if (!entry.style && !entry.followsHorizontal) return undefined
+  return {
+    ...(entry.style ? fromNeutralStyle(entry.style) : {}),
+    ...(entry.followsHorizontal ? { ht: null } : {}),
+  }
+}
+
 export function fromNeutralStyle(style: WorkbookStyleEdit): Record<string, unknown> {
   const s: Record<string, unknown> = {}
   if (style.bold !== undefined) s.bl = style.bold ? 1 : null
@@ -2996,7 +3036,7 @@ export function fromNeutralStyle(style: WorkbookStyleEdit): Record<string, unkno
     s.ht = XLSX_HORIZONTAL_TO_UNIVER[style.horizontalAlignment]
   }
   if (style.verticalAlignment !== undefined) {
-    s.vt = XLSX_VERTICAL_TO_UNIVER[style.verticalAlignment]
+    s.vt = style.verticalAlignment === null ? 0 : XLSX_VERTICAL_TO_UNIVER[style.verticalAlignment]
   }
   if (style.wrapText !== undefined) s.tb = style.wrapText ? 3 : null
   if (style.textRotation !== undefined) {
@@ -3226,11 +3266,20 @@ export function toRecalcUserInput(entry: JournalEntry): string {
   return value.startsWith('=') || value.startsWith("'") ? `'${value}` : value
 }
 
-export function toSaveEdits(journal: EditJournal): WorkbookCellEdit[] {
+/// `shownHorizontal` is the grid's `ht` for a cell with none of its own (its
+/// row's or column's): a cell in the file has its own format and inherits
+/// nothing, so one that follows them is written as what it shows.
+export function toSaveEdits(
+  journal: EditJournal,
+  shownHorizontal?: (sheetId: string, row: number, column: number) => unknown,
+): WorkbookCellEdit[] {
   const edits: WorkbookCellEdit[] = []
   for (const [sheetId, sheetEntries] of journal.cells) {
     if (isSheetRemoved(journal, sheetId)) continue
     for (const entry of sheetEntries.values()) {
+      const style = entry.followsHorizontal
+        ? withShownHorizontal(entry, shownHorizontal?.(sheetId, entry.row, entry.column))
+        : entry.style
       edits.push({
         sheetId,
         row: entry.row,
@@ -3238,11 +3287,19 @@ export function toSaveEdits(journal: EditJournal): WorkbookCellEdit[] {
         writeValue: entry.hasValue,
         value: entry.value,
         ...(entry.formula === undefined ? {} : { formula: entry.formula }),
-        ...(entry.style === undefined ? {} : { style: entry.style }),
+        ...(style === undefined ? {} : { style }),
         ...(entry.rich === undefined ? {} : { rich: [...entry.rich] }),
         ...(entry.styleReset ? { styleReset: true } : {}),
       })
     }
   }
   return edits
+}
+
+function withShownHorizontal(entry: JournalEntry, shown: unknown): WorkbookStyleEdit | undefined {
+  const horizontalAlignment =
+    (typeof shown === 'number' ? UNIVER_HORIZONTAL[shown] : undefined) ?? 'general'
+  // a reset cell starts from the default format, which is General already
+  if (entry.styleReset && horizontalAlignment === 'general') return entry.style
+  return { ...entry.style, horizontalAlignment }
 }

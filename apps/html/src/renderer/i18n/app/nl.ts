@@ -167,7 +167,9 @@ export const nl = {
   imageResetSize: 'Grootte opnieuw instellen',
   imageCutoutTolerance: 'Tolerantie',
   imageCutoutHint:
-    'Achtergrondkleuren worden bemonsterd langs de randen van de afbeelding; een hogere tolerantie verwijdert meer vergelijkbare kleuren. Ongeveer {pct}% van de pixels verwijderd in deze voorbeeldweergave.',
+    'Achtergrondkleuren worden bemonsterd langs de randen van de afbeelding; een hogere tolerantie verwijdert meer vergelijkbare kleuren.',
+  imageCutoutRemoved: ' Ongeveer {pct}% van de pixels verwijderd in deze voorbeeldweergave.',
+  imageCutoutAlmostAll: 'Bijna de hele afbeelding wordt verwijderd; verlaag de tolerantie.',
   imageCropHint:
     'Sleep de grepen of verplaats het kader om het te behouden gebied te kiezen; Enter om toe te passen, Esc om te annuleren',
   imageApply: 'Toepassen',

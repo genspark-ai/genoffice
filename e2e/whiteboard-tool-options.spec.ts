@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test'
 import { mkdtemp, readFile, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { blankBoard } from '../apps/whiteboard/src/shared/board'
+import { onePage } from '../apps/whiteboard/tests/one-page'
 import { launchShell, closeAndSaveVideo, waitForPageWithUrl } from './helpers'
 
 test('the pen and the sticky note put down the look picked beside the rail, and the title row and status bar carry the board', async () => {
@@ -11,12 +11,12 @@ test('the pen and the sticky note put down the look picked beside the rail, and 
   const source = join(dir, 'plan.board')
   await writeFile(
     source,
-    JSON.stringify({
-      ...blankBoard('plan'),
-      shapes: [
-        { id: 'a', type: 'rectangle', x: 0, y: 0, width: 200, height: 120, color: '#ffffff' },
-      ],
-    }),
+    JSON.stringify(
+      onePage(
+        [{ id: 'a', type: 'rectangle', x: 0, y: 0, width: 200, height: 120, color: '#ffffff' }],
+        'plan',
+      ),
+    ),
   )
   const launched = await launchShell({
     onboardingSeen: true,
@@ -58,8 +58,10 @@ test('the pen and the sticky note put down the look picked beside the rail, and 
     await expect(options).toHaveCount(0)
 
     await board.keyboard.press('ControlOrMeta+s')
-    await expect.poll(async () => JSON.parse(await readFile(source, 'utf8')).shapes.length).toBe(3)
-    const saved = JSON.parse(await readFile(source, 'utf8')).shapes
+    await expect
+      .poll(async () => JSON.parse(await readFile(source, 'utf8')).pages[0].shapes.length)
+      .toBe(3)
+    const saved = JSON.parse(await readFile(source, 'utf8')).pages[0].shapes
     expect(saved.find((shape: { type: string }) => shape.type === 'pen')).toMatchObject({
       color: '#ef4444',
       strokeWidth: 5,

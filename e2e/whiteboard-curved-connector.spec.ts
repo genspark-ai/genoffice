@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test'
 import { mkdtemp, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { blankBoard } from '../apps/whiteboard/src/shared/board'
+import { onePage } from '../apps/whiteboard/tests/one-page'
 import { launchShell, closeAndSaveVideo, waitForPageWithUrl } from './helpers'
 
 test('a connector is made curved, follows its objects, and goes back to straight', async () => {
@@ -21,28 +21,30 @@ test('a connector is made curved, follows its objects, and goes back to straight
   })
   await writeFile(
     source,
-    JSON.stringify({
-      ...blankBoard('curved'),
-      shapes: [
-        node('a', 100, 100),
-        node('b', 420, 300),
-        {
-          id: 'ab',
-          type: 'arrow',
-          x: 220,
-          y: 130,
-          width: 200,
-          height: 200,
-          color: '#253247',
-          points: [
-            { x: 0, y: 0 },
-            { x: 200, y: 200 },
-          ],
-          from: 'a',
-          to: 'b',
-        },
-      ],
-    }),
+    JSON.stringify(
+      onePage(
+        [
+          node('a', 100, 100),
+          node('b', 420, 300),
+          {
+            id: 'ab',
+            type: 'arrow',
+            x: 220,
+            y: 130,
+            width: 200,
+            height: 200,
+            color: '#253247',
+            points: [
+              { x: 0, y: 0 },
+              { x: 200, y: 200 },
+            ],
+            from: 'a',
+            to: 'b',
+          },
+        ],
+        'curved',
+      ),
+    ),
   )
   const launched = await launchShell({
     onboardingSeen: true,

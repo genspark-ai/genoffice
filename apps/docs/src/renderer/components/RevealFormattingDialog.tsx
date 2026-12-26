@@ -84,18 +84,15 @@ export function RevealFormattingDialog({
       </div>
     ))
   return (
-    <div
-      className="modal-backdrop"
-      ref={keys.ref}
-      onKeyDown={keys.onKeyDown}
-      onMouseDown={(e) => e.target === e.currentTarget && onClose()}
-    >
-      <div className="modal gs-form tco-dialog hlc-dialog reveal-formatting-dialog">
+    <div className="modal-backdrop" ref={keys.ref} onKeyDown={keys.onKeyDown}>
+      <div className="modal dlg fmt-dlg gs-form tco-dialog hlc-dialog reveal-formatting-dialog">
         <h2>{t('ribbonRevealFormatting')}</h2>
-        <div className="doc-dialog-caption">{t('appFontDialogTitle')}</div>
-        {rows(shown.font)}
-        <div className="doc-dialog-caption">{t('appParagraph')}</div>
-        {rows(shown.paragraph)}
+        <div className="dlg-body">
+          <h3 className="doc-dialog-caption">{t('appFontDialogTitle')}</h3>
+          {rows(shown.font)}
+          <h3 className="doc-dialog-caption">{t('appParagraph')}</h3>
+          {rows(shown.paragraph)}
+        </div>
         <div className="modal-actions">
           <span />
           <div className="tco-actions-right">

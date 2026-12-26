@@ -381,7 +381,7 @@ test('Change Picture works on a picture in a line of text: it stays in the line 
     await expect(items.locator('.ctx-label')).toHaveText([
       'From a File…',
       'From Icons…',
-      'From Clipboard…',
+      'From Clipboard',
     ])
     await page.screenshot({ path: test.info().outputPath('inline-change-picture-menu.png') })
     await items.nth(2).click()

@@ -2,6 +2,9 @@ import type { Node as PmNode } from '@tiptap/pm/model'
 import type { Command, EditorState, Transaction } from '@tiptap/pm/state'
 import type { EditorView } from '@tiptap/pm/view'
 import { TableMap, isInTable, selectedRect } from '@tiptap/pm/tables'
+import type { TableAutoFitMode, TablePreferredWidth } from '@genoffice/docx-engine'
+import { layoutPreferredWidth, preferredWidthOf, tableAutoFitModeOf } from '../table-layout'
+import { pmTableToModel, type PmNode as PmNodeJson } from './convert'
 
 export const MIN_TABLE_COLUMN_PX = 40
 
@@ -113,14 +116,13 @@ function tableGridWidths(
   return widths
 }
 
-function writeGridWidths(
+function writeCellWidths(
   state: { doc: PmNode },
   tr: Transaction,
   target: GridTarget,
   widths: number[],
-  keepPctTable = false,
 ): Transaction {
-  const { map, table, tableStart } = target
+  const { map, tableStart } = target
   const seen = new Set<number>()
   for (let row = 0; row < map.height; row++) {
     for (let col = 0; col < map.width; col++) {
@@ -137,6 +139,18 @@ function writeGridWidths(
       })
     }
   }
+  return tr
+}
+
+function writeGridWidths(
+  state: { doc: PmNode },
+  tr: Transaction,
+  target: GridTarget,
+  widths: number[],
+  keepPctTable = false,
+): Transaction {
+  const { table, tableStart } = target
+  tr = writeCellWidths(state, tr, target, widths)
   const total = widths.reduce((sum, width) => sum + width, 0)
   const colWidthsPct = widths.map((width) => (width / total) * 100)
   // the shares moved inside a table that stays a share of the page
@@ -146,9 +160,17 @@ function writeGridWidths(
   // dragged; leaving 'window' would keep rendering it at the full content width
   const autoFit =
     table.attrs.tblAutoFit === 'fixed' ? {} : { tblAutoFit: 'fixed', tblAutoFitEdited: true }
+  // a preferred width set earlier gives way to the new grid's
+  const preferred =
+    table.attrs.tblAutoFit !== 'fixed'
+      ? { tblWidth: null, tblWidthEdited: false }
+      : table.attrs.tblWidth && preferredWidthOf(table.attrs).type !== 'auto'
+        ? { tblWidth: { type: 'dxa', twips: Math.round(total * 15) }, tblWidthEdited: true }
+        : {}
   tr = tr.setNodeMarkup(tableStart - 1, undefined, {
     ...table.attrs,
     ...autoFit,
+    ...preferred,
     widthPx: total,
     widthPct: null,
     colWidthsPct,
@@ -305,12 +327,22 @@ export function tableGridAtCell(
 ): TableGridAtCell | null {
   const target = targetFromCellPos(state, cellPos)
   if (!target) return null
-  const current = tableGridWidths(state, target, maxWidthPx)
-  if (!current) return null
   const cell = state.doc.nodeAt(cellPos)
   if (!cell) return null
   const col =
     target.map.colCount(cellPos - target.tableStart) + (Number(cell.attrs.colspan) || 1) - 1
+  const widths = drawnGridWidths(state, target, maxWidthPx)
+  return widths && { widths, col }
+}
+
+/** the grid as it is drawn: the colgroup's shares of the table's model width */
+function drawnGridWidths(
+  state: { doc: PmNode },
+  target: GridTarget,
+  maxWidthPx: number,
+): number[] | null {
+  const current = tableGridWidths(state, target, maxWidthPx)
+  if (!current) return null
   const attrs = target.table.attrs
   const declaredTotal = current.reduce((sum, width) => sum + width, 0)
   const total =
@@ -324,7 +356,78 @@ export function tableGridAtCell(
       : current
   const shareTotal = shares.reduce((sum, share) => sum + share, 0)
   if (!(shareTotal > 0) || !(total > 0)) return null
-  return { widths: shares.map((share) => (share / shareTotal) * total), col }
+  return shares.map((share) => (share / shareTotal) * total)
+}
+
+/** how wide the selected table is drawn, for a width field that starts from it */
+export function selectedTableWidthPx(state: EditorState, maxWidthPx: number): number {
+  const target = targetFromSelection(state)
+  const widths = target && drawnGridWidths(state, target, maxWidthPx)
+  return widths?.reduce((sum, width) => sum + width, 0) ?? 0
+}
+
+const samePreferredWidth = (a: TablePreferredWidth, b: TablePreferredWidth) =>
+  a.type === 'dxa' && b.type === 'dxa'
+    ? Math.round(a.twips) === Math.round(b.twips)
+    : a.type === 'pct' && b.type === 'pct'
+      ? Math.round(a.pct * 50) === Math.round(b.pct * 50)
+      : a.type === b.type
+
+/**
+ * Table Properties > Table > Preferred width (w:tblW). `mode` is the AutoFit choice it
+ * goes with; off a fixed layout, 100% is AutoFit Window and any other width autofits.
+ */
+export function setTablePreferredWidth(
+  width: TablePreferredWidth,
+  maxWidthPx: number,
+  mode?: TableAutoFitMode,
+): Command {
+  return (state, dispatch) => {
+    const target = targetFromSelection(state)
+    if (!target) return false
+    const attrs = target.table.attrs
+    const wasFixed = tableAutoFitModeOf(attrs) === 'fixed'
+    const fixed = mode ? mode === 'fixed' : wasFixed
+    if (fixed === wasFixed && samePreferredWidth(width, preferredWidthOf(attrs))) return true
+    const grid = drawnGridWidths(state, target, maxWidthPx)
+    if (!grid) return false
+    const laid = layoutPreferredWidth(
+      {
+        ...pmTableToModel(target.table.toJSON() as PmNodeJson),
+        cellMarTwips: attrs.cellMar ?? undefined,
+        indentTwips: Number(attrs.indentTwips) || 0,
+      },
+      grid.map((px) => px * 15),
+      width,
+      fixed,
+      maxWidthPx * 15,
+    )
+    const widths = laid.colWidthsTwips!.map((twips) => Math.round((twips / 15) * 100) / 100)
+    const total = Math.round(widths.reduce((sum, px) => sum + px, 0) * 100) / 100
+    const window = width.type === 'pct' && Math.round(width.pct * 50) === 5000
+    dispatch?.(
+      writeCellWidths(state, state.tr, target, widths).setNodeMarkup(
+        target.tableStart - 1,
+        undefined,
+        {
+          ...attrs,
+          tblWidth: width,
+          tblWidthEdited: true,
+          tblAutoFit: fixed ? 'fixed' : window ? 'window' : 'contents',
+          ...(fixed === wasFixed ? {} : { tblAutoFitEdited: true }),
+          tblFixedLayout: fixed,
+          tblDxaWidth: !fixed && width.type === 'dxa',
+          tblDrawFixed: false,
+          tblOverWide: total > maxWidthPx + 1,
+          colWidthsPct: laid.colWidthsPct,
+          widthPct: laid.widthPct ?? null,
+          widthPx: laid.widthPct ? null : total,
+          ...(attrs.tblFloatWidthPx ? { tblFloatWidthPx: Math.round(total) } : {}),
+        },
+      ),
+    )
+    return true
+  }
 }
 
 /** Commit a dragged grid: every cell gets its slice, the table its new total and percentages. */
@@ -345,7 +448,10 @@ export function setTableGridAtCell(cellPos: number, widths: number[]): Command {
  * same way; without them the save wrote the old equal grid, and the reopened
  * (or autosaved) table spread back over the whole column, past its margin.
  */
-export function pinRenderedColumnWidths(view: EditorView): boolean {
+export function pinRenderedColumnWidths(
+  view: EditorView,
+  dispatch: (tr: Transaction) => void = view.dispatch,
+): boolean {
   const target = targetFromSelection(view.state)
   if (!target) return false
   const { map, table, tableStart } = target
@@ -378,6 +484,6 @@ export function pinRenderedColumnWidths(view: EditorView): boolean {
       colwidth: widths.slice(rect.left, rect.right),
     })
   }
-  view.dispatch(tr)
+  dispatch(tr)
   return true
 }

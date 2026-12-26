@@ -42,14 +42,9 @@ export function LanguageDialog({
   const [skip, setSkip] = useState(noProof)
   const [detect, setDetect] = useState(detectLanguageEnabled)
   return (
-    <div
-      className="modal-backdrop"
-      ref={keys.ref}
-      onKeyDown={keys.onKeyDown}
-      onMouseDown={(e) => e.target === e.currentTarget && onClose()}
-    >
+    <div className="modal-backdrop" ref={keys.ref} onKeyDown={keys.onKeyDown}>
       <form
-        className="modal gs-form tco-dialog hlc-dialog language-dialog"
+        className="modal dlg review-dlg gs-form tco-dialog hlc-dialog language-dialog"
         noValidate
         onSubmit={(e) => {
           e.preventDefault()
@@ -62,39 +57,41 @@ export function LanguageDialog({
         }}
       >
         <h2>{t('ribbonProofingLanguage')}</h2>
-        <select
-          className="language-list"
-          size={10}
-          autoFocus
-          aria-label={t('ribbonProofingLanguage')}
-          value={picked}
-          onChange={(e) => setPicked(e.target.value)}
-          onDoubleClick={(e) => e.currentTarget.form?.requestSubmit()}
-        >
-          {tags.map((tag) => (
-            <option key={tag} value={tag}>
-              {languageName(tag, lang)}
-            </option>
-          ))}
-        </select>
-        <label className="tco-check">
-          <input
-            type="checkbox"
-            name="noProof"
-            checked={skip}
-            onChange={(e) => setSkip(e.target.checked)}
-          />
-          {t('ribbonProofingNoCheck')}
-        </label>
-        <label className="tco-check">
-          <input
-            type="checkbox"
-            name="detect"
-            checked={detect}
-            onChange={(e) => setDetect(e.target.checked)}
-          />
-          {t('ribbonProofingDetect')}
-        </label>
+        <div className="dlg-body">
+          <select
+            className="dlg-list language-list"
+            size={10}
+            autoFocus
+            aria-label={t('ribbonProofingLanguage')}
+            value={picked}
+            onChange={(e) => setPicked(e.target.value)}
+            onDoubleClick={(e) => e.currentTarget.form?.requestSubmit()}
+          >
+            {tags.map((tag) => (
+              <option key={tag} value={tag}>
+                {languageName(tag, lang)}
+              </option>
+            ))}
+          </select>
+          <label className="dlg-check tco-check">
+            <input
+              type="checkbox"
+              name="noProof"
+              checked={skip}
+              onChange={(e) => setSkip(e.target.checked)}
+            />
+            {t('ribbonProofingNoCheck')}
+          </label>
+          <label className="dlg-check tco-check">
+            <input
+              type="checkbox"
+              name="detect"
+              checked={detect}
+              onChange={(e) => setDetect(e.target.checked)}
+            />
+            {t('ribbonProofingDetect')}
+          </label>
+        </div>
         <div className="modal-actions">
           <span />
           <div className="tco-actions-right">

@@ -201,9 +201,11 @@ export type DocTheme = 'follow' | 'light' | 'dark'
 
 /**
  * Bring-your-own image host for pasted/dropped pictures in Markdown
- * (genoffice#388). Keys are stored plaintext in the user's own settings file,
- * like every other credential in the app. The local assets/ copy stays the
- * fallback whenever the host is disabled, unconfigured or the upload fails.
+ * (genoffice#388). The host's key (`secretAccessKey` or `token`) is kept in the
+ * user's own settings file encrypted with the operating system's secure
+ * storage, never as plain text; the other fields stay readable. The local
+ * assets/ copy stays the fallback whenever the host is disabled, unconfigured
+ * or the upload fails.
  */
 export type ImageHostKind = 's3' | 'smms' | 'github'
 
@@ -242,6 +244,36 @@ export interface ImageUploadResult {
   url?: string
   error?: string
 }
+
+/**
+ * How the image host's key is held on this computer:
+ * - `none`: no key is stored;
+ * - `encrypted`: encrypted with the operating system's secure storage;
+ * - `unencrypted`: a key saved by an earlier version is still plain text,
+ *   because system encryption is not available here (it keeps working);
+ * - `unreadable`: an encrypted key that can no longer be decrypted, so it has
+ *   to be entered again.
+ */
+export type ImageHostKeyStorage = 'none' | 'encrypted' | 'unencrypted' | 'unreadable'
+
+/** The stored image host as the main process reports it to the dialog and the paste path. */
+export interface ImageHostState {
+  /** what is stored; without its key when `storage` is `unreadable` */
+  config: ImageHostConfig | null
+  /** whether pastes can upload with it: complete, and its key readable */
+  usable: boolean
+  storage: ImageHostKeyStorage
+}
+
+/**
+ * Outcome of saving the image host; the configuration itself is not sent back.
+ * `invalid`: the form is incomplete. `encryption-unavailable`: system
+ * encryption cannot protect the key on this computer, so nothing was written,
+ * the stored host is as it was, and the key is not kept anywhere else either.
+ */
+export type ImageHostSaveResult =
+  | { ok: true; usable: boolean; storage: ImageHostKeyStorage }
+  | { ok: false; reason: 'invalid' | 'encryption-unavailable' }
 
 /** shell-wide AutoSave default; updatedAt is 0 until the user has ever set it */
 export interface AutoSaveDefault {
@@ -466,9 +498,14 @@ export interface MarkdownApi {
   /** The picked page geometry (view width and PDF export sheet); 'auto' = stock */
   getMarkdownPageSize(): Promise<MarkdownPageSize>
   setMarkdownPageSize(size: MarkdownPageSize): Promise<MarkdownPageSize>
-  getImageHost(): Promise<ImageHostConfig | null>
-  /** Validate and persist the image host configuration; returns null on invalid input */
-  setImageHost(config: ImageHostConfig | null): Promise<ImageHostConfig | null>
+  /** The stored image host, and how its key is held on this computer */
+  getImageHost(): Promise<ImageHostState>
+  /**
+   * Validate and persist the image host configuration (null clears it). The key
+   * is only ever written encrypted: where that is not possible the save is
+   * refused and says so.
+   */
+  setImageHost(config: ImageHostConfig | null): Promise<ImageHostSaveResult>
   /**
    * Upload one image through the configured host. Returns the public URL on
    * success; ok=false with a message when the host rejected the upload or is

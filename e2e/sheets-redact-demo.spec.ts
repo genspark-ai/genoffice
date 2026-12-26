@@ -5,7 +5,11 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import type { Page } from '@playwright/test'
 import { launchShell, closeAndSaveVideo, waitForPageWithUrl, screenshotPath } from './helpers'
+import { pressCell } from './sheets-grid'
 import type { ElectronApplication } from 'playwright'
+
+// sheets-grid asks the grid engine where a cell is; exposed only under this env var
+process.env.GENOFFICE_DEBUG_HOOKS = '1'
 
 /**
  * Withholding a cell from the model, driven through the real app.
@@ -52,19 +56,6 @@ async function waitForWorkbook(page: Page): Promise<void> {
   await page.waitForTimeout(1_500)
 }
 
-/** the worksheet canvas origin: right of the row header, below the column header */
-async function gridOrigin(page: Page): Promise<{ x: number; y: number }> {
-  const grid = await page.evaluate(() => {
-    for (const canvas of Array.from(document.querySelectorAll('canvas'))) {
-      const rect = canvas.getBoundingClientRect()
-      if (rect.width > 500 && rect.height > 300) return { x: rect.x, y: rect.y }
-    }
-    return null
-  })
-  if (!grid) throw new Error('worksheet canvas not found')
-  return grid
-}
-
 /**
  * Save the way the app menu does it. The sheets view has no save-status
  * element to wait on, so the file itself is the signal — which is also the
@@ -100,13 +91,11 @@ test.describe('sheets: withhold a cell from the model', () => {
     try {
       const page = await waitForPageWithUrl(launched.app, '://sheets/')
       await waitForWorkbook(page)
-      const grid = await gridOrigin(page)
 
       // B2, right-clicked. Cell values live on canvas, so the gesture is a
       // real mouse event at real grid coordinates.
-      const cell = { x: grid.x + 46 + 43 * 2, y: grid.y + 24 + 12 * 2 }
-      await page.mouse.click(cell.x, cell.y)
-      await page.mouse.click(cell.x, cell.y, { button: 'right' })
+      await pressCell(page, 1, 1)
+      await pressCell(page, 1, 1, { button: 'right' })
 
       const item = page.getByText(MENU_LABEL, { exact: true })
       await expect(item).toBeVisible({ timeout: 15_000 })
@@ -116,6 +105,7 @@ test.describe('sheets: withhold a cell from the model', () => {
       const dialog = page.locator('.redact-dialog')
       await expect(dialog).toBeVisible()
       const input = dialog.locator('input')
+      await expect(input).toHaveValue('Hidden content 1')
       await input.fill('client phone')
       // the literal the model will read, shown before committing
       await expect(dialog.locator('.redact-dialog-preview')).toHaveText('{{client phone}}')
@@ -172,10 +162,8 @@ test.describe('sheets: withhold a cell from the model', () => {
       // open, mark, save, close — all inside this run
       const page = await waitForPageWithUrl(launched.app, '://sheets/')
       await waitForWorkbook(page)
-      const grid = await gridOrigin(page)
-      const cell = { x: grid.x + 46 + 43, y: grid.y + 24 + 12 }
-      await page.mouse.click(cell.x, cell.y)
-      await page.mouse.click(cell.x, cell.y, { button: 'right' })
+      await pressCell(page, 0, 0)
+      await pressCell(page, 0, 0, { button: 'right' })
       await page.getByText(MENU_LABEL, { exact: true }).click({ timeout: 15_000 })
       const dialog = page.locator('.redact-dialog')
       await expect(dialog).toBeVisible()
@@ -199,10 +187,8 @@ test.describe('sheets: withhold a cell from the model', () => {
       await waitForWorkbook(page)
       // the same cell, right-clicked: an already-withheld selection offers to
       // stop withholding it rather than asking for a label
-      const grid = await gridOrigin(page)
-      const cell = { x: grid.x + 46 + 43, y: grid.y + 24 + 12 }
-      await page.mouse.click(cell.x, cell.y)
-      await page.mouse.click(cell.x, cell.y, { button: 'right' })
+      await pressCell(page, 0, 0)
+      await pressCell(page, 0, 0, { button: 'right' })
       await expect(page.getByText(MENU_LABEL, { exact: true })).toBeVisible({ timeout: 15_000 })
       await page.getByText(MENU_LABEL, { exact: true }).click()
       // clearing needs no label, so no dialog — the mark was found and read back

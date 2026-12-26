@@ -1,10 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 
+import { dialogTitle, Dropdown } from '@genoffice/ui'
+
 import {
   buildFunctionCall,
   formatPreviewValue,
   parameterRows,
   type PreviewValue,
+  requiredFilled,
 } from './function-arguments'
 import {
   formatExternalRef,
@@ -14,6 +17,7 @@ import {
 } from './function-arguments-runtime'
 import type { FunctionSpec } from './function-catalog'
 import { useI18n } from './i18n/locale'
+import { useErrorSlot } from './error-slot'
 import { useModalDialog } from './modal-dialog'
 
 /// Excel's Function Arguments: one input per parameter, each previewing its
@@ -66,10 +70,15 @@ export function FunctionArgumentsDialog({
 
   const rows = useMemo(() => parameterRows(spec.params, args.length), [spec, args.length])
   const call = buildFunctionCall(spec.name, args)
-  const expressions = [...new Set([...args.filter((arg) => arg.trim() !== ''), call])]
+  const complete = requiredFilled(rows, args)
+  // a call that still misses a required argument would only show #N/A
+  const expressions = [
+    ...new Set([...args.filter((arg) => arg.trim() !== ''), ...(complete ? [call] : [])]),
+  ]
   const expressionsKey = expressions.join('\u0000')
 
   useEffect(() => {
+    if (expressionsKey === '') return
     const expressions = expressionsKey.split('\u0000')
     const timer = setTimeout(() => {
       void host.evaluate(target, expressions).then(
@@ -159,41 +168,45 @@ export function FunctionArgumentsDialog({
     const expr = (args[index] ?? '').trim()
     return expr === '' ? '' : (previews.get(expr) ?? '')
   }
-  const result = previews.get(call) ?? ''
+  const result = complete ? (previews.get(call) ?? '') : ''
   const activeRow = rows[Math.min(active, rows.length - 1)]
-  const complete = rows.every((row) => !row.require || (args[row.index] ?? '').trim() !== '')
 
+  const { slot } = useErrorSlot(error === null ? null : { field: null, text: error })
   const modal = useModalDialog(onCancel)
   return (
-    <div className="dialog-floating">
-      <div
-        className={`format-cells-dialog function-args-dialog${collapsed ? ' collapsed' : ''}`}
-        role="dialog"
-        {...modal}
-        aria-label={t('dlgFnArgsTitle')}
-        onKeyDown={(event) => {
-          if (event.key === 'Enter' && event.target instanceof HTMLInputElement) {
-            event.preventDefault()
-            if (collapsed) setCollapsed(false)
-            else if (complete) onOk(args)
-            return
-          }
-          modal.onKeyDown(event)
-        }}
-      >
-        <header>{collapsed ? `${t('dlgFnArgsTitle')} — ${spec.name}` : t('dlgFnArgsTitle')}</header>
-        {!collapsed && <p className="fn-args-name">{spec.name}</p>}
+    <div
+      className={`modal dlg dialog-floating function-args-dialog${collapsed ? ' collapsed' : ''}`}
+      role="dialog"
+      {...modal}
+      aria-label={t('dlgFnArgsTitle')}
+      onKeyDown={(event) => {
+        if (event.key === 'Enter' && event.target instanceof HTMLInputElement) {
+          event.preventDefault()
+          if (collapsed) setCollapsed(false)
+          else if (complete && error === null) onOk(args)
+          return
+        }
+        modal.onKeyDown(event)
+      }}
+    >
+      <h2>
+        {collapsed
+          ? `${dialogTitle(t('dlgFnArgsTitle'))} — ${spec.name}`
+          : dialogTitle(t('dlgFnArgsTitle'))}
+      </h2>
+      {!collapsed && <p className="fn-args-name">{spec.name}</p>}
+      <div className="dlg-body">
         <div className="fn-args-rows">
           {rows.map((row) =>
             collapsed && row.index !== active ? null : (
               <div className="fn-args-row" key={row.index}>
                 <label
-                  className={row.require ? 'required' : undefined}
+                  className={`dlg-label${row.require ? ' required' : ''}`}
                   htmlFor={`fn-arg-${row.index}`}
                 >
                   {row.name}
                 </label>
-                <span className="input-row">
+                <span className="spin-field">
                   <input
                     id={`fn-arg-${row.index}`}
                     ref={(node) => {
@@ -206,7 +219,7 @@ export function FunctionArgumentsDialog({
                   />
                   <button
                     type="button"
-                    className="secondary fn-args-pick"
+                    className="fn-args-pick"
                     aria-label={collapsed ? t('dlgFnArgsExpand') : t('dlgFnArgsPickRange')}
                     title={collapsed ? t('dlgFnArgsExpand') : t('dlgFnArgsPickRange')}
                     onClick={() => {
@@ -215,7 +228,7 @@ export function FunctionArgumentsDialog({
                       inputRefs.current[row.index]?.focus()
                     }}
                   >
-                    {collapsed ? '⤢' : '⊞'}
+                    <PickGlyph collapsed={collapsed} />
                   </button>
                 </span>
                 {!collapsed && (
@@ -226,42 +239,35 @@ export function FunctionArgumentsDialog({
           )}
         </div>
         {!collapsed && pickTargets.length > 0 && (
-          <div className="fn-args-external">
-            <p className="dialog-note">{t('dlgFnArgsLinked')}</p>
+          <section className="fn-args-external">
+            <h3>{t('dlgFnArgsLinked')}</h3>
             {pickTargets.map((pickTarget) => (
               <div className="fn-args-external-row" key={pickTarget.index}>
-                <span className="watch-formula">{pickTarget.name}</span>
+                <span className="fn-args-book" title={pickTarget.name}>
+                  {pickTarget.name}
+                </span>
                 {pickTarget.open ? (
                   pickingName === pickTarget.name ? (
-                    <span className="dialog-note">{t('dlgFnArgsPicking')}</span>
+                    <span className="fn-args-picking">{t('dlgFnArgsPicking')}</span>
                   ) : (
                     <button
                       type="button"
-                      className="secondary"
+                      className="dlg-btn"
                       onClick={() => armExternalPick(pickTarget)}
                     >
                       {t('dlgFnArgsPick')}
                     </button>
                   )
                 ) : (
-                  <span className="input-row">
-                    <select
-                      aria-label={t('appLinksSheets')}
+                  <div className="dlg-field">
+                    <Dropdown
+                      ariaLabel={t('appLinksSheets')}
                       value={typedSheets.get(pickTarget.index) ?? pickTarget.sheetNames[0] ?? ''}
-                      onChange={(event) =>
-                        setTypedSheets((previous) => {
-                          const next = new Map(previous)
-                          next.set(pickTarget.index, event.target.value)
-                          return next
-                        })
+                      options={pickTarget.sheetNames.map((name) => ({ value: name, label: name }))}
+                      onPick={(name) =>
+                        setTypedSheets((previous) => new Map(previous).set(pickTarget.index, name))
                       }
-                    >
-                      {pickTarget.sheetNames.map((name) => (
-                        <option key={name} value={name}>
-                          {name}
-                        </option>
-                      ))}
-                    </select>
+                    />
                     <input
                       placeholder="A1:B2"
                       value={typedRange}
@@ -275,47 +281,67 @@ export function FunctionArgumentsDialog({
                     />
                     <button
                       type="button"
-                      className="secondary"
+                      className="dlg-btn"
                       onClick={() => insertTypedRange(pickTarget)}
                     >
                       {t('dlgFnArgsInsert')}
                     </button>
-                  </span>
+                  </div>
                 )}
               </div>
             ))}
-          </div>
+          </section>
         )}
-        {collapsed ? (
-          <p className="dialog-note">{t('dlgFnArgsPickHint')}</p>
-        ) : (
-          <>
+      </div>
+      {collapsed ? (
+        <p className="dlg-note">{t('dlgFnArgsPickHint')}</p>
+      ) : (
+        <>
+          <div className="fn-args-info">
             <p className="fn-args-call-result">{result && `= ${result}`}</p>
-            <p className="dialog-note">{spec.description}</p>
+            <p>{spec.description}</p>
             {activeRow && (
-              <p className="dialog-note fn-args-detail">
+              <p className="fn-args-detail">
                 <strong>{activeRow.name}:</strong> {activeRow.detail || t('dlgFnArgsPickHint')}
               </p>
             )}
             <p className="fn-args-result">
               {t('dlgFnArgsResult')} <strong>{result}</strong>
             </p>
-            {error && (
-              <p className="dialog-note" role="alert">
-                {error}
-              </p>
-            )}
-            <div className="dialog-actions">
-              <button className="secondary" onClick={onCancel}>
-                {t('dlgCancel')}
-              </button>
-              <button className="primary-action" disabled={!complete} onClick={() => onOk(args)}>
-                {t('dlgOk')}
-              </button>
-            </div>
-          </>
-        )}
-      </div>
+          </div>
+          {slot('end')}
+          <div className="modal-actions">
+            <button type="button" onClick={onCancel}>
+              {t('dlgCancel')}
+            </button>
+            <button
+              type="button"
+              className="primary"
+              disabled={!complete || error !== null}
+              onClick={() => onOk(args)}
+            >
+              {t('dlgOk')}
+            </button>
+          </div>
+        </>
+      )}
     </div>
+  )
+}
+
+/// a cell picked in the grid; the open window while the card is collapsed
+function PickGlyph({ collapsed }: { readonly collapsed: boolean }): React.JSX.Element {
+  return (
+    <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" aria-hidden>
+      <rect x="1.5" y="2" width="11" height="10" rx="1.5" />
+      {collapsed ? (
+        <path d="M1.5 5h11" />
+      ) : (
+        <>
+          <path d="M1.5 5.5h11M1.5 8.75h11M5.25 2v10M8.75 2v10" />
+          <path d="M5.25 5.5h3.5v3.25h-3.5z" fill="currentColor" />
+        </>
+      )}
+    </svg>
   )
 }

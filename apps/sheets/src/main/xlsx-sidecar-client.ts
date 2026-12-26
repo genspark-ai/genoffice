@@ -131,6 +131,14 @@ export class XlsxSidecarClient {
     return this.request({ command: 'read_media', ...input })
   }
 
+  async oleObject(input: {
+    readonly sessionId: string
+    readonly visualId: string
+    readonly outputDir: string
+  }): Promise<unknown> {
+    return this.request({ command: 'ole_object', ...input }, ARCHIVE_TIMEOUT_MS)
+  }
+
   async convertWorkbook(input: {
     path: string
     targetPath: string

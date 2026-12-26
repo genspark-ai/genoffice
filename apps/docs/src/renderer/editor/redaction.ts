@@ -1,6 +1,7 @@
 import { Mark, type Editor } from '@tiptap/core'
 import { REDACT_EL } from '@genoffice/docx-engine'
 import { REDACT_MARK } from '../ai/redact'
+import { REDACT_RPR_RE, redactLabelIn } from './redact-rpr'
 
 declare module '@tiptap/core' {
   interface Commands<ReturnType> {
@@ -135,6 +136,43 @@ export function hasRedactionIn(editor: Editor, from: number, to: number): boolea
   const type = editor.state.schema.marks[REDACT_MARK]
   if (!type) return false
   return editor.state.doc.rangeHasMark(from, to, type)
+}
+
+/**
+ * The name a range is hidden under, or null unless all of its text is hidden
+ * under that one name. Hiding it again is how a reader renames it.
+ */
+export function redactionLabelIn(editor: Editor, from: number, to: number): string | null {
+  const labels = new Set<string | null>()
+  editor.state.doc.nodesBetween(from, to, (node) => {
+    if (!node.isText) return
+    const mark = node.marks.find((m) => m.type.name === REDACT_MARK)
+    labels.add(mark ? String(mark.attrs.label) : null)
+  })
+  return labels.size === 1 ? [...labels][0]! : null
+}
+
+/**
+ * Every label in the given parts of a document: the body's JSON, and the models
+ * of the headers, footers and notes. Text boxes, nested tables and headers hold
+ * runs rather than marks, so the run properties that carry a label are read too.
+ */
+export function redactLabelsInFile(...parts: unknown[]): string[] {
+  const labels = new Set<string>()
+  const visit = (value: unknown): void => {
+    // the bytes of a picture or a part hold no runs
+    if (!value || typeof value !== 'object' || ArrayBuffer.isView(value)) return
+    const { type, attrs, rawRPr } = value as {
+      type?: unknown
+      attrs?: { label?: unknown }
+      rawRPr?: unknown
+    }
+    if (type === REDACT_MARK && attrs) labels.add(String(attrs.label))
+    if (typeof rawRPr === 'string' && REDACT_RPR_RE.test(rawRPr)) labels.add(redactLabelIn(rawRPr))
+    Object.values(value).forEach(visit)
+  }
+  parts.forEach(visit)
+  return [...labels]
 }
 
 function escapeXmlAttr(value: string): string {

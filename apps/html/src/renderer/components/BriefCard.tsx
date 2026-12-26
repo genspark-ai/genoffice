@@ -608,7 +608,7 @@ export function BriefCard({
                   />
                 </div>
               </div>
-              <label className="brief-prop-check" htmlFor="brief-docx">
+              <label className="brief-prop-check gs-controls" htmlFor="brief-docx">
                 <input
                   id="brief-docx"
                   type="checkbox"

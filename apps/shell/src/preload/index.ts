@@ -877,8 +877,8 @@ const tabsApi: TabsApi = {
   async close(id) {
     await ipcRenderer.invoke(TABS_CHANNELS.close, id)
   },
-  async showMenu(x, y) {
-    await ipcRenderer.invoke(TABS_CHANNELS.showMenu, x, y)
+  async showMenu(x, y, collapsedIds) {
+    await ipcRenderer.invoke(TABS_CHANNELS.showMenu, x, y, collapsedIds ? [...collapsedIds] : [])
   },
   async showNewMenu(x, y) {
     await ipcRenderer.invoke(TABS_CHANNELS.showNewMenu, x, y)
@@ -936,6 +936,12 @@ const tabsApi: TabsApi = {
     }
     ipcRenderer.on(TABS_CHANNELS.startRename, listener)
     return () => ipcRenderer.removeListener(TABS_CHANNELS.startRename, listener)
+  },
+  showHoverCard(id, left, right) {
+    ipcRenderer.send(TABS_CHANNELS.hoverCard, { id, left, right })
+  },
+  hideHoverCard() {
+    ipcRenderer.send(TABS_CHANNELS.hoverCard, null)
   },
 }
 

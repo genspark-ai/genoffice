@@ -9,6 +9,7 @@ import type {
   GenSparkAccountStatus,
 } from '@genoffice/ai-provider'
 import type { ProjectApi } from '@genoffice/project-store'
+import { ENCRYPTED_OPEN_FAILURES } from '../shared/encrypted-open'
 import type {
   AttachmentAddResult,
   AttachmentImageResult,
@@ -35,6 +36,8 @@ import type {
   WorkbookRowOutlineResult,
   WorkbookMediaRequest,
   WorkbookMediaResult,
+  WorkbookOpenObjectRequest,
+  WorkbookOpenObjectResult,
   WorkbookPagePrintSettings,
   WorkbookPivotDefinition,
   WorkbookPivotRequest,
@@ -183,6 +186,12 @@ const desktopApi: DesktopApi = {
       path,
       password,
     })
+    if (isRecord(result) && 'failure' in result) {
+      return {
+        failure: ENCRYPTED_OPEN_FAILURES.find((code) => code === result.failure) ?? 'failed',
+        ...(typeof result.reason === 'string' ? { reason: result.reason } : {}),
+      }
+    }
     return result === null ? null : parseWorkbookFile(result)
   },
   async updateWorkbookPassword(sessionId, newPassword) {
@@ -193,6 +202,9 @@ const desktopApi: DesktopApi = {
       sessionId,
       newPassword,
     })
+    if (isRecord(result) && result.failure === 'changed-on-disk') {
+      return { failure: 'changed-on-disk' }
+    }
     if (
       !isRecord(result) ||
       typeof result.sha256 !== 'string' ||
@@ -374,6 +386,13 @@ const desktopApi: DesktopApi = {
       validatedRequest,
     )
     return parseMediaResult(result)
+  },
+  async openEmbeddedObject(request) {
+    const result: unknown = await ipcRenderer.invoke(
+      IPC_CHANNELS.openEmbeddedObject,
+      parseOpenObjectRequest(request),
+    )
+    return parseOpenObjectResult(result)
   },
   async readLocalImage(request) {
     if (
@@ -677,7 +696,8 @@ const desktopApi: DesktopApi = {
         action === 'export-pdf' ||
         action === 'export-csv' ||
         action === 'undo' ||
-        action === 'redo'
+        action === 'redo' ||
+        action === 'select-all'
       )
         callback(action)
     }
@@ -3627,10 +3647,11 @@ function isStyleEdit(input: unknown): boolean {
     (input.fontColor === undefined || input.fontColor === null || isHexColor(input.fontColor)) &&
     (input.fillColor === undefined || input.fillColor === null || isHexColor(input.fillColor)) &&
     (input.horizontalAlignment === undefined ||
-      ['left', 'center', 'right', 'justify', 'distributed'].includes(
+      ['general', 'left', 'center', 'right', 'justify', 'centerContinuous', 'distributed'].includes(
         String(input.horizontalAlignment),
       )) &&
     (input.verticalAlignment === undefined ||
+      input.verticalAlignment === null ||
       ['top', 'center', 'bottom'].includes(String(input.verticalAlignment))) &&
     (input.numberFormat === undefined ||
       (typeof input.numberFormat === 'string' &&
@@ -3778,6 +3799,34 @@ function parseMediaRequest(input: WorkbookMediaRequest): WorkbookMediaRequest {
     throw new Error('Invalid workbook media request.')
   }
   return input
+}
+
+function parseOpenObjectRequest(input: WorkbookOpenObjectRequest): WorkbookOpenObjectRequest {
+  const labels: unknown = isRecord(input) ? input.labels : null
+  if (
+    !isRecord(input) ||
+    !isUuid(input.sessionId) ||
+    typeof input.visualId !== 'string' ||
+    !isRecord(labels) ||
+    !['ask', 'warn', 'open', 'cancel', 'blocked'].every((key) => typeof labels[key] === 'string')
+  ) {
+    throw new Error('Invalid embedded object request.')
+  }
+  return input
+}
+
+const OPEN_OBJECT_RESULTS: readonly WorkbookOpenObjectResult[] = [
+  'opened',
+  'asked',
+  'linked',
+  'unreadable',
+  'failed',
+]
+
+function parseOpenObjectResult(input: unknown): WorkbookOpenObjectResult {
+  const result = OPEN_OBJECT_RESULTS.find((value) => value === input)
+  if (!result) throw new Error('Invalid embedded object response.')
+  return result
 }
 
 function parseMediaResult(input: unknown): WorkbookMediaResult {

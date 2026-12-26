@@ -10,6 +10,7 @@ import {
 } from '@genoffice/docx-engine'
 import { isEastAsianFontName } from '../font-list'
 import { t } from '../i18n/locale'
+import { selectedParagraphRanges } from '../editor/multi-select'
 import {
   blockRangePositions,
   isPictureParagraph,
@@ -1901,14 +1902,27 @@ export function executeOps(editor: Editor, ops: unknown, ctx: OpContext = {}): E
   return { ok: true, results, summary: summarize(results), plan }
 }
 
+const SELECTION_PARAGRAPH_OPS = new Set(['setParagraphAttrs', 'stepIndent', 'stepHangingIndent'])
+
+function onAddedRanges(editor: Editor, ops: Op[]): Op[] {
+  const ranges = selectedParagraphRanges(editor.state)
+  if (ranges.length === 0) return ops
+  return ops.flatMap((op) =>
+    SELECTION_PARAGRAPH_OPS.has(op.op) && (op.target as Target | undefined)?.scope === 'selection'
+      ? ranges.map((range) => ({ ...op, target: { range } }))
+      : [op],
+  )
+}
+
 /**
  * The app's own UI (ribbon, shortcuts, dialogs) issues ops through here: no AI
  * highlight, UI-only ops allowed, focus restored like a tiptap chain would.
- * Returns true when something changed. A validation failure is a programming
+ * A paragraph op for the selection goes on the paragraphs of every range added
+ * to it. Returns true when something changed. A validation failure is a programming
  * error in the caller, so it is logged rather than surfaced.
  */
 export function runUiOps(editor: Editor, ops: Op[], opts: { focus?: boolean } = {}): boolean {
-  const outcome = executeOps(editor, ops, { source: 'ui' })
+  const outcome = executeOps(editor, onAddedRanges(editor, ops), { source: 'ui' })
   if (!outcome.ok) {
     console.error('runUiOps rejected', outcome.error)
     return false

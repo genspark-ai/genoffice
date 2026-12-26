@@ -5,6 +5,10 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import type { Page } from '@playwright/test'
 import { launchShell, closeAndSaveVideo, waitForPageWithUrl, screenshotPath } from './helpers'
+import { pressCell, rowHeaderRect, type ScreenRect } from './sheets-grid'
+
+// sheets-grid asks the grid engine where a cell is; exposed only under this env var
+process.env.GENOFFICE_DEBUG_HOOKS = '1'
 
 const FIXTURE = resolve(__dirname, '../apps/sheets/fixtures/generated/compatibility-basic.xlsx')
 
@@ -15,24 +19,24 @@ async function waitForWorkbook(page: Page): Promise<void> {
   await page.waitForTimeout(3_000)
 }
 
-async function gridOrigin(page: Page): Promise<{ x: number; y: number }> {
-  const grid = await page.evaluate(() => {
-    for (const canvas of document.querySelectorAll('canvas')) {
-      const rect = canvas.getBoundingClientRect()
-      if (rect.width > 500 && rect.height > 300) return { x: rect.x, y: rect.y }
+/** what A1:A4 hold now */
+function columnA(page: Page): Promise<unknown[]> {
+  return page.evaluate(() => {
+    interface Sheet {
+      getRange(a1: string): { getValues(): unknown[][] }
     }
-    return null
+    const { univerAPI } = (
+      window as unknown as {
+        __genofficeDebug: { univerAPI: { getActiveWorkbook(): { getActiveSheet(): Sheet } } }
+      }
+    ).__genofficeDebug
+    return univerAPI
+      .getActiveWorkbook()
+      .getActiveSheet()
+      .getRange('A1:A4')
+      .getValues()
+      .map((row) => row[0])
   })
-  if (!grid) throw new Error('worksheet canvas not found')
-  return grid
-}
-
-function cellPoint(origin: { x: number; y: number }, row: number, column: number) {
-  return { x: origin.x + 46 + column * 86 + 43, y: origin.y + 20 + row * 20 + 10 }
-}
-
-function rowHeaderPoint(origin: { x: number; y: number }, row: number) {
-  return { x: origin.x + 23, y: origin.y + 20 + row * 20 + 10 }
 }
 
 test.describe('sheets: whole-row move', () => {
@@ -49,24 +53,25 @@ test.describe('sheets: whole-row move', () => {
     try {
       const sheets = await waitForPageWithUrl(launched.app, '://sheets/')
       await waitForWorkbook(sheets)
-      const origin = await gridOrigin(sheets)
 
       for (const [rowIndex, value] of ['one', 'two', 'three', 'four'].entries()) {
-        const point = cellPoint(origin, rowIndex, 0)
-        await sheets.mouse.click(point.x, point.y)
+        await pressCell(sheets, rowIndex, 0)
         await sheets.keyboard.type(value, { delay: 30 })
         await sheets.keyboard.press('Enter')
       }
 
       const dragRowDown = async () => {
-        const header2 = rowHeaderPoint(origin, 1)
+        // just above a row's lower edge: the drop goes below the row under the pointer
+        const lowerPart = (rect: ScreenRect) => rect.y + rect.height * 0.9
+        const row2 = await rowHeaderRect(sheets, 1)
+        const row4 = await rowHeaderRect(sheets, 3)
+        const header2 = { x: row2.x + row2.width / 2, y: row2.y + row2.height / 2 }
         await sheets.mouse.click(header2.x, header2.y)
         await sheets.waitForTimeout(300)
         await sheets.mouse.move(header2.x, header2.y)
         await sheets.mouse.down()
-        const target = rowHeaderPoint(origin, 3)
-        await sheets.mouse.move(header2.x, header2.y + 8, { steps: 4 })
-        await sheets.mouse.move(target.x, target.y + 8, { steps: 12 })
+        await sheets.mouse.move(header2.x, lowerPart(row2), { steps: 4 })
+        await sheets.mouse.move(header2.x, lowerPart(row4), { steps: 12 })
         await sheets.mouse.up()
         await sheets.waitForTimeout(800)
       }
@@ -88,8 +93,9 @@ test.describe('sheets: whole-row move', () => {
       // journal and the file keeps the original order.
       await dragRowDown()
       await sheets.screenshot({ path: screenshotPath('move-rows-after-drag') })
-      const cell = cellPoint(origin, 0, 2)
-      await sheets.mouse.click(cell.x, cell.y)
+      // without this the undo below would pass on a drag that moved nothing
+      expect(await columnA(sheets)).toEqual(['one', 'three', 'four', 'two'])
+      await pressCell(sheets, 0, 2)
       await sheets.keyboard.press('ControlOrMeta+z')
       await sheets.waitForTimeout(800)
       await sheets.screenshot({ path: screenshotPath('move-rows-after-undo') })

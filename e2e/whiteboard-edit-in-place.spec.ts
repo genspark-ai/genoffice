@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test'
 import { mkdtemp, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { blankBoard } from '../apps/whiteboard/src/shared/board'
+import { onePage } from '../apps/whiteboard/tests/one-page'
 import { launchShell, closeAndSaveVideo, waitForPageWithUrl } from './helpers'
 
 test('text is edited where the shape shows it, with the shape still drawn', async () => {
@@ -12,10 +12,12 @@ test('text is edited where the shape shows it, with the shape still drawn', asyn
   const base = { x: 100, y: 100, width: 240, height: 120, color: '#fde68a' }
   await writeFile(
     source,
-    JSON.stringify({
-      ...blankBoard('edit'),
-      shapes: [{ ...base, id: 'a', type: 'ellipse', text: 'Submit', textColor: '#b91c1c' }],
-    }),
+    JSON.stringify(
+      onePage(
+        [{ ...base, id: 'a', type: 'ellipse', text: 'Submit', textColor: '#b91c1c' }],
+        'edit',
+      ),
+    ),
   )
   const launched = await launchShell({
     onboardingSeen: true,

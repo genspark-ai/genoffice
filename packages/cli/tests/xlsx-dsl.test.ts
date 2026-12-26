@@ -85,6 +85,19 @@ describe('genoffice sheet apply --ops (workbook DSL)', () => {
     }
   })
 
+  it('set_col_width stops at the widest column Excel allows', async () => {
+    const dir = tempDir()
+    const out = await book(dir, [['a', 1]])
+    const ops = join(dir, 'ops.json')
+    writeFileSync(
+      ops,
+      JSON.stringify([{ op: 'set_col_width', sheet: 'table', column: 'A', widthPx: 2000 }]),
+    )
+    expect((await run(['sheet', 'apply', out, '--ops', ops])).code).toBe(0)
+    const sheet = await part(out, 'xl/worksheets/sheet1.xml')
+    expect(sheet).toMatch(/<col [^>]*min="1" max="1" [^>]*width="255"/)
+  })
+
   it('handles structural and sheet ops without diffing shifted cells', async () => {
     const dir = tempDir()
     const out = await book(dir, [

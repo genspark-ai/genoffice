@@ -46,8 +46,8 @@ export function GridFontDialog({
       ? 'italic'
       : 'regular'
   const facePicker = (key: 'latin' | 'eastAsia', label: string) => (
-    <label>
-      {label}
+    <label className="dlg-field">
+      <span className="dlg-label">{label}</span>
       <Dropdown
         value={value[key]}
         ariaLabel={label}
@@ -74,14 +74,9 @@ export function GridFontDialog({
     onClose()
   }
   return (
-    <div
-      className="modal-backdrop"
-      ref={keys.ref}
-      onKeyDown={keys.onKeyDown}
-      onMouseDown={(e) => e.target === e.currentTarget && onClose()}
-    >
+    <div className="modal-backdrop" ref={keys.ref} onKeyDown={keys.onKeyDown}>
       <form
-        className="modal font-dialog grid-font-dialog"
+        className="modal dlg fmt-dlg font-dialog grid-font-dialog"
         onSubmit={(e) => {
           e.preventDefault()
           e.stopPropagation()
@@ -89,41 +84,45 @@ export function GridFontDialog({
         }}
       >
         <h2>{t('appFontDialogTitle')}</h2>
-        <div className="font-dialog-row">
-          {facePicker('latin', t('ribbonFontLatin'))}
-          {facePicker('eastAsia', t('ribbonFontEastAsia'))}
-          <label>
-            {t('appFontStyleLabel')}
-            <Dropdown
-              value={style}
-              ariaLabel={t('appFontStyleLabel')}
-              options={STYLES.map(([key, nameKey]) => ({ value: key, label: t(nameKey) }))}
-              onPick={(s) =>
-                setValue((v) => ({
-                  ...v,
-                  bold: s === 'bold' || s === 'boldItalic',
-                  italic: s === 'italic' || s === 'boldItalic',
-                }))
-              }
-            />
-          </label>
-          <label>
-            {t('appFontSizeLabel')}
-            <Dropdown
-              value={fontSizeLabel(sizePt, lang)}
-              ariaLabel={t('appFontSizeLabel')}
-              options={[
-                ...(sizes.some((o) => o.name === fontSizeLabel(sizePt, lang))
-                  ? []
-                  : [fontSizeLabel(sizePt, lang)]),
-                ...sizes.map((o) => o.name),
-              ].map((s) => ({ value: s, label: s }))}
-              onPick={(s) => {
-                const pt = parseFontSize(s, lang)
-                if (pt !== null) setValue((v) => ({ ...v, sizeHalfPoints: Math.round(pt * 2) }))
-              }}
-            />
-          </label>
+        <div className="dlg-body">
+          <div className="dlg-panel">
+            <div className="font-dialog-row dlg-grid font-faces">
+              {facePicker('latin', t('ribbonFontLatin'))}
+              {facePicker('eastAsia', t('ribbonFontEastAsia'))}
+              <label className="dlg-field">
+                <span className="dlg-label">{t('appFontStyleLabel')}</span>
+                <Dropdown
+                  value={style}
+                  ariaLabel={t('appFontStyleLabel')}
+                  options={STYLES.map(([key, nameKey]) => ({ value: key, label: t(nameKey) }))}
+                  onPick={(s) =>
+                    setValue((v) => ({
+                      ...v,
+                      bold: s === 'bold' || s === 'boldItalic',
+                      italic: s === 'italic' || s === 'boldItalic',
+                    }))
+                  }
+                />
+              </label>
+              <label className="dlg-field">
+                <span className="dlg-label">{t('appFontSizeLabel')}</span>
+                <Dropdown
+                  value={fontSizeLabel(sizePt, lang)}
+                  ariaLabel={t('appFontSizeLabel')}
+                  options={[
+                    ...(sizes.some((o) => o.name === fontSizeLabel(sizePt, lang))
+                      ? []
+                      : [fontSizeLabel(sizePt, lang)]),
+                    ...sizes.map((o) => o.name),
+                  ].map((s) => ({ value: s, label: s }))}
+                  onPick={(s) => {
+                    const pt = parseFontSize(s, lang)
+                    if (pt !== null) setValue((v) => ({ ...v, sizeHalfPoints: Math.round(pt * 2) }))
+                  }}
+                />
+              </label>
+            </div>
+          </div>
         </div>
         <div className="modal-actions">
           <button type="button" onClick={onClose}>

@@ -38,6 +38,7 @@ pub(crate) struct SheetArt {
 pub(crate) fn write_package(
     target: &Path,
     sheets: &[SheetSpec],
+    workbook_head: &str,
     defined_names: &str,
     sheet_xmls: &[String],
     art: &[Option<SheetArt>],
@@ -78,7 +79,7 @@ pub(crate) fn write_package(
     add(
         &mut writer,
         "xl/workbook.xml",
-        &workbook_xml(sheets, defined_names),
+        &workbook_xml(sheets, workbook_head, defined_names),
         options,
     )?;
     add(
@@ -289,8 +290,9 @@ const ROOT_RELS: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>"#;
 
 /// `defined_names` arrives already spelled as `<definedName>` elements, and
-/// goes in after `<sheets>` where the schema wants it.
-fn workbook_xml(sheets: &[SheetSpec], defined_names: &str) -> String {
+/// goes in after `<sheets>` where the schema wants it; `head` is the elements
+/// the schema puts before `<sheets>`.
+fn workbook_xml(sheets: &[SheetSpec], head: &str, defined_names: &str) -> String {
     let entries: String = sheets
         .iter()
         .enumerate()
@@ -314,7 +316,7 @@ fn workbook_xml(sheets: &[SheetSpec], defined_names: &str) -> String {
     };
     format!(
         r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>{entries}</sheets>{names}</workbook>"#,
+<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">{head}<sheets>{entries}</sheets>{names}</workbook>"#,
     )
 }
 

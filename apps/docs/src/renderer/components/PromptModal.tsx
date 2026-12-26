@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useI18n } from '../i18n/locale'
-import { useModalKeys } from './modal-keys'
+import { isSubmitEnter, useModalKeys } from './modal-keys'
 
 /**
  * In-app replacement for window.prompt, which Electron renderers do not
@@ -43,39 +43,37 @@ export function PromptModal({
   }
 
   return (
-    <div
-      className="modal-backdrop"
-      ref={modalKeys.ref}
-      onKeyDown={modalKeys.onKeyDown}
-      onMouseDown={(e) => e.target === e.currentTarget && onClose()}
-    >
-      <div className="modal">
+    <div className="modal-backdrop" ref={modalKeys.ref} onKeyDown={modalKeys.onKeyDown}>
+      <div className="modal dlg ins prompt-dialog">
         <h2>{title}</h2>
-        <label>
-          {multiline ? (
-            <textarea
-              ref={textareaRef}
-              className="prompt-textarea"
-              rows={4}
-              value={value}
-              placeholder={placeholder}
-              onChange={(e) => setValue(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) submit()
-              }}
-            />
-          ) : (
-            <input
-              ref={inputRef}
-              value={value}
-              placeholder={placeholder}
-              onChange={(e) => setValue(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') submit()
-              }}
-            />
-          )}
-        </label>
+        <div className="dlg-body">
+          <label>
+            {multiline ? (
+              <textarea
+                ref={textareaRef}
+                className="prompt-textarea dlg-input"
+                rows={4}
+                value={value}
+                placeholder={placeholder}
+                onChange={(e) => setValue(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) submit()
+                }}
+              />
+            ) : (
+              <input
+                ref={inputRef}
+                className="dlg-input"
+                value={value}
+                placeholder={placeholder}
+                onChange={(e) => setValue(e.target.value)}
+                onKeyDown={(e) => {
+                  if (isSubmitEnter(e)) submit()
+                }}
+              />
+            )}
+          </label>
+        </div>
         <div className="modal-actions">
           <button className="btn-ghost" onClick={onClose}>
             {t('appCancel')}

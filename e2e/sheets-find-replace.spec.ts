@@ -5,6 +5,10 @@ import { join } from 'node:path'
 import JSZip from 'jszip'
 import type { Page } from '@playwright/test'
 import { launchShell, waitForPageWithUrl } from './helpers'
+import { pressCell } from './sheets-grid'
+
+// sheets-grid asks the grid engine where a cell is; exposed only under this env var
+process.env.GENOFFICE_DEBUG_HOOKS = '1'
 
 /** Minimal single-sheet workbook with three "apple" hits in column A. */
 async function buildWorkbook(): Promise<Buffer> {
@@ -83,10 +87,8 @@ test('sheets: Excel-style Find & Replace panel', async () => {
     const sheets = await waitForPageWithUrl(launched.app, '://sheets/')
     await waitForWorkbook(sheets)
 
-    const grid = await sheets.locator('canvas').first().boundingBox()
-    if (!grid) throw new Error('no grid canvas')
     // click well inside the cell area — a header click does not focus the unit
-    await sheets.mouse.click(grid.x + 300, grid.y + 150)
+    await pressCell(sheets, 6, 3)
     await sheets.waitForTimeout(400)
 
     await sheets.keyboard.press('Control+f')

@@ -33,6 +33,7 @@ import { guideMenuItems } from './context-menu-items'
 import { newGuidePosition } from './use-grid-guides'
 import { t, type StringKey } from './i18n/locale'
 import { setImageSource } from './image-loader'
+import { isModalOpen } from './modal-open'
 import { HANDOUT_PICKS, handoutSlideBoxes, type HandoutPick } from '../shared/handout-page'
 
 interface Props {
@@ -388,7 +389,7 @@ export function MasterView({
   // Delete/Backspace deletes selected elements (not intercepted while editing)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (editing || !selectedIds.length) return
+      if (editing || !selectedIds.length || isModalOpen() || e.defaultPrevented) return
       const el = e.target as HTMLElement | null
       if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable))
         return

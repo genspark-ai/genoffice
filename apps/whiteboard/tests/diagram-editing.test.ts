@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { blankBoard, boardSchema, type ArrowShape, type Shape } from '../src/shared/board'
+import type { ArrowShape, Shape } from '../src/shared/board'
 import { followConnectors, removeShapes } from '../src/renderer/connectors'
 import { snapCorner, snapMove, snapTargets } from '../src/renderer/guides'
 import { relayout } from '../src/renderer/ai/diagram-layout'
+import { pageShapes } from './one-page'
 
 const box = (id: string, x: number, y: number, extra: Partial<Shape> = {}): Shape =>
   ({
@@ -72,7 +73,7 @@ describe('deleting a node between connectors', () => {
       route: 'elbow',
       label: 'go',
     })
-    expect(boardSchema.parse({ ...blankBoard('x'), shapes: followConnectors(after) })).toBeTruthy()
+    expect(pageShapes(followConnectors(after))).toBeTruthy()
   })
 
   it('hands the label of the dropped connector to an unlabelled one', () => {
@@ -238,7 +239,7 @@ describe('re-layout', () => {
     expect(pick(after, 'a').y).toBeLessThan(pick(after, 'b').y)
     expect(pick(after, 'b').y).toBeLessThan(pick(after, 'd').y)
     expect(pick(after, 'b').x).toBeLessThan(pick(after, 'c').x)
-    expect(boardSchema.parse({ ...blankBoard('x'), shapes: after })).toBeTruthy()
+    expect(pageShapes(after)).toBeTruthy()
   })
 
   it('keeps the top-left corner and leaves unconnected shapes where they were', () => {

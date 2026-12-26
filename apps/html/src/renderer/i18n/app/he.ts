@@ -161,8 +161,9 @@ export const he = {
   imageRemoveBg: 'הסרת רקע',
   imageResetSize: 'איפוס גודל',
   imageCutoutTolerance: 'סבילות',
-  imageCutoutHint:
-    'צבעי הרקע נדגמים משולי התמונה; סבילות גבוהה יותר מסירה יותר צבעים דומים. כ-{pct}% מהפיקסלים הוסרו בתצוגה מקדימה זו.',
+  imageCutoutHint: 'צבעי הרקע נדגמים משולי התמונה; סבילות גבוהה יותר מסירה יותר צבעים דומים.',
+  imageCutoutRemoved: ' כ-{pct}% מהפיקסלים הוסרו בתצוגה מקדימה זו.',
+  imageCutoutAlmostAll: 'כמעט כל התמונה תוסר; אפשר להקטין את הסבילות.',
   imageCropHint:
     'גרור את הידיות או הזז את המסגרת כדי לבחור את האזור שיישמר; Enter להחלה, Esc לביטול',
   imageApply: 'החל',

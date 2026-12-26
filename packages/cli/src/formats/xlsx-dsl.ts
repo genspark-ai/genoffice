@@ -526,7 +526,10 @@ export async function runWorkbookDsl(
           kind: 'set-col-size',
           start,
           end: start + op.count - 1,
-          size: Math.max(Math.round((op.widthPx / PX_PER_CHAR) * 256) / 256, 1 / 256),
+          size: Math.min(
+            Math.max(Math.round((op.widthPx / PX_PER_CHAR) * 256) / 256, 1 / 256),
+            255,
+          ),
         })
         break
       }

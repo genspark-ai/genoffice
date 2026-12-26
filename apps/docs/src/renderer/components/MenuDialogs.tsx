@@ -1,4 +1,6 @@
-import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
+import { fieldLabel, SpinField } from '@genoffice/ui'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { flushSync } from 'react-dom'
 import { DEFAULT_MATH_BREAKS, type LineNumbering, type MathPr } from '@genoffice/docx-engine'
 import type { DocMoveResult, TemplateEntry } from '../../shared/ipc'
 import { originalPictureSizeOf } from '../editor/picture-bytes'
@@ -24,6 +26,7 @@ import { REDUCE_PPI, type ReducePpi } from '../reduce-pictures'
 import { MATH_FONT_CANDIDATES, WORD_MATH_FONT } from '../editor/math-defaults'
 import { useSystemFontFamilies } from '../system-fonts'
 import { pxToTwips, twipsToPx } from '../units'
+import { PICTURE_TWIPS_MAX, PICTURE_TWIPS_MIN } from '../editor/picture-size'
 import { IconDoc } from './icons'
 import { LengthInput } from './LengthInput'
 import { useModalKeys } from './modal-keys'
@@ -47,12 +50,7 @@ export function FormDialog({
   const { t } = useI18n()
   const keys = useModalKeys(onClose)
   return (
-    <div
-      className="modal-backdrop"
-      ref={keys.ref}
-      onKeyDown={keys.onKeyDown}
-      onMouseDown={(e) => e.target === e.currentTarget && onClose()}
-    >
+    <div className="modal-backdrop" ref={keys.ref} onKeyDown={keys.onKeyDown}>
       <form
         className={`modal gs-form tco-dialog hlc-dialog ${name}`}
         noValidate
@@ -62,7 +60,8 @@ export function FormDialog({
         }}
       >
         <h2>{title}</h2>
-        {children}
+        {/* a .dlg form lays out its own body */}
+        {name.startsWith('dlg ') ? children : <div className="dlg-body">{children}</div>}
         <div className="modal-actions">
           <span />
           <div className="tco-actions-right">
@@ -78,6 +77,37 @@ export function FormDialog({
     </div>
   )
 }
+
+/** Word's tabs: every panel stays mounted, so what is typed on one is still there on the way back */
+function DialogTabs<Id extends string>({
+  tabs,
+  current,
+  onPick,
+}: {
+  tabs: ReadonlyArray<{ id: Id; label: string; disabled?: boolean }>
+  current: Id
+  onPick: (id: Id) => void
+}) {
+  return (
+    <div className="dlg-tabs" role="tablist">
+      {tabs.map(({ id, label, disabled }) => (
+        <button
+          key={id}
+          type="button"
+          role="tab"
+          aria-selected={current === id}
+          className={current === id ? 'active' : ''}
+          disabled={disabled}
+          onClick={() => onPick(id)}
+        >
+          {label}
+        </button>
+      ))}
+    </div>
+  )
+}
+
+const panelClass = (shown: boolean) => `dlg-panel${shown ? '' : ' tab-off'}`
 
 const RENAME_ERRORS: Record<Extract<DocMoveResult, { ok: false }>['error'], StringKey> = {
   badName: 'ribbonRenameBadName',
@@ -162,6 +192,7 @@ export function NumberDialog({
         {t('ribbonNumberType')}
         <select
           name="type"
+          size={NUMBER_TYPES.length}
           value={type}
           onChange={(e) => setType(e.target.value as (typeof NUMBER_TYPES)[number])}
         >
@@ -229,6 +260,111 @@ interface SortKeyDraft {
   descending: boolean
 }
 
+interface SortFieldOptions {
+  separatorId: SeparatorId
+  other: string
+  caseSensitive: boolean
+}
+
+/** the Options… sheet of Word's Sort: what parts a paragraph into fields, and whether case counts */
+function SortOptionsDialog({
+  current,
+  table,
+  onApply,
+  onClose,
+}: {
+  current: SortFieldOptions
+  table: boolean
+  onApply: (next: SortFieldOptions) => void
+  onClose: () => void
+}) {
+  const { t } = useI18n()
+  const keys = useModalKeys(onClose)
+  const [draft, setDraft] = useState(current)
+  const set = (patch: Partial<SortFieldOptions>) => setDraft((prev) => ({ ...prev, ...patch }))
+  return (
+    <div
+      className="modal-backdrop"
+      ref={keys.ref}
+      onKeyDown={(e) => {
+        e.stopPropagation()
+        keys.onKeyDown(e)
+      }}
+    >
+      <form
+        className="modal dlg review-dlg gs-form tco-dialog hlc-dialog sort-options-dialog"
+        role="dialog"
+        aria-label={t('ribbonSortOptionsTitle')}
+        noValidate
+        onSubmit={(e) => {
+          e.preventDefault()
+          onClose()
+          onApply(draft)
+        }}
+      >
+        <h2>{t('ribbonSortOptionsTitle')}</h2>
+        <div className="dlg-body">
+          {/* a table's fields are its cells: the separators are Word's greyed ones there */}
+          <fieldset className="dlg-group">
+            <legend>{t('ribbonSortSeparator')}</legend>
+            <div className="dlg-check-list">
+              {SEPARATORS.map((entry) => (
+                <div key={entry.id} className="sort-separator">
+                  <label className="dlg-check">
+                    <input
+                      type="radio"
+                      name="separator"
+                      value={entry.id}
+                      checked={draft.separatorId === entry.id}
+                      disabled={table}
+                      onChange={() => set({ separatorId: entry.id })}
+                    />
+                    {t(entry.label)}
+                  </label>
+                  {entry.id === 'other' && (
+                    <input
+                      name="other"
+                      className="dlg-input sort-other"
+                      aria-label={t('ribbonSortOther')}
+                      maxLength={1}
+                      value={draft.other}
+                      disabled={table || draft.separatorId !== 'other'}
+                      onChange={(e) => set({ other: e.target.value })}
+                    />
+                  )}
+                </div>
+              ))}
+            </div>
+          </fieldset>
+          <div className="dlg-group">
+            <h3>{t('ribbonGroupHfOptions')}</h3>
+            <label className="dlg-check">
+              <input
+                type="checkbox"
+                name="caseSensitive"
+                checked={draft.caseSensitive}
+                onChange={(e) => set({ caseSensitive: e.target.checked })}
+              />
+              {t('ribbonSortCaseSensitive')}
+            </label>
+          </div>
+        </div>
+        <div className="modal-actions">
+          <span />
+          <div className="tco-actions-right">
+            <button type="button" onClick={onClose}>
+              {t('ribbonCancel')}
+            </button>
+            <button type="submit" className="primary">
+              {t('ribbonOk')}
+            </button>
+          </div>
+        </div>
+      </form>
+    </div>
+  )
+}
+
 /**
  * Word's Sort: up to three keys, each a column of the table at the selection
  * or a field of the selected paragraphs, with a type and a direction
@@ -254,9 +390,14 @@ export function SortDialog({
     })),
   )
   const [header, setHeader] = useState(false)
-  const [separatorId, setSeparatorId] = useState<SeparatorId>('tab')
-  const [other, setOther] = useState('-')
-  const [caseSensitive, setCaseSensitive] = useState(false)
+  const [options, setOptions] = useState<SortFieldOptions>({
+    separatorId: 'tab',
+    other: '-',
+    caseSensitive: false,
+  })
+  const [showOptions, setShowOptions] = useState(false)
+  const modalKeys = useModalKeys(onClose)
+  const { separatorId, other, caseSensitive } = options
   const separator = SEPARATORS.find((entry) => entry.id === separatorId)?.text ?? other
   const choices = sortKeyChoices(scope, separator, header)
   const offered = (field: number) => choices.some((choice) => choice.field === field)
@@ -268,143 +409,137 @@ export function SortDialog({
       ? t('appStatParagraphs')
       : t(table ? 'ribbonColumnN' : 'ribbonSortFieldN', { n: choice.field }))
   return (
-    <FormDialog
-      title={t('ribbonSort')}
-      name="sort-dialog"
-      onClose={onClose}
-      onSubmit={() => {
-        onClose()
-        onSort({
-          // a key whose field the separator no longer makes falls back to the first one offered
-          keys: keys
-            .filter((key, index) => index === 0 || key.field !== NO_KEY)
-            .map((key) => ({ ...key, field: offered(key.field) ? key.field : choices[0].field })),
-          header,
-          separator,
-          caseSensitive,
-        })
-      }}
-    >
-      {keys.map((key, index) => {
-        const unused = key.field === NO_KEY
-        // Word offers a Then by once the key above it is set
-        const locked = index > 0 && keys[index - 1].field === NO_KEY
-        return (
-          <fieldset key={index} disabled={locked}>
-            <legend>{t(index === 0 ? 'ribbonSortBy' : 'ribbonSortThenBy')}</legend>
-            <div className="sort-key">
-              <select
-                name={`key${index + 1}`}
-                value={offered(key.field) || unused ? key.field : choices[0].field}
-                onChange={(e) => {
-                  const field = Number(e.target.value)
-                  setKeys((prev) =>
-                    prev.map((entry, i) =>
-                      i === index
-                        ? { ...entry, field }
-                        : // a key under one switched off has nothing to follow
-                          i > index && field === NO_KEY
-                          ? { ...entry, field: NO_KEY }
-                          : entry,
-                    ),
-                  )
-                }}
-              >
-                {index > 0 && <option value={NO_KEY}>{t('ribbonSortNoKey')}</option>}
-                {choices.map((choice) => (
-                  <option key={choice.field} value={choice.field}>
-                    {choiceName(choice)}
-                  </option>
-                ))}
-              </select>
-              <select
-                name={`type${index + 1}`}
-                aria-label={t('ribbonSortType')}
-                value={key.by}
-                disabled={unused}
-                onChange={(e) => setKey(index, { by: e.target.value as SortBy })}
-              >
-                {SORT_TYPES.map((type) => (
-                  <option key={type.by} value={type.by}>
-                    {t(type.label)}
-                  </option>
-                ))}
-              </select>
-              <span className="sort-order">
-                {[false, true].map((down) => (
-                  <label key={String(down)} className="tco-check">
-                    <input
-                      type="radio"
-                      name={`order${index + 1}`}
-                      value={down ? 'descending' : 'ascending'}
-                      checked={key.descending === down}
-                      disabled={unused}
-                      onChange={() => setKey(index, { descending: down })}
-                    />
-                    {t(down ? 'ribbonSortDescending' : 'ribbonSortAscending')}
-                  </label>
-                ))}
-              </span>
+    <div className="modal-backdrop" ref={modalKeys.ref} onKeyDown={modalKeys.onKeyDown}>
+      <form
+        className="modal dlg review-dlg gs-form tco-dialog hlc-dialog sort-dialog"
+        noValidate
+        onSubmit={(e) => {
+          e.preventDefault()
+          onClose()
+          onSort({
+            // a key whose field the separator no longer makes falls back to the first one offered
+            keys: keys
+              .filter((key, index) => index === 0 || key.field !== NO_KEY)
+              .map((key) => ({
+                ...key,
+                field: offered(key.field) ? key.field : choices[0].field,
+              })),
+            header,
+            separator,
+            caseSensitive,
+          })
+        }}
+      >
+        <h2>{t('ribbonSort')}</h2>
+        <div className="dlg-body">
+          <div className="sort-keys">
+            {keys.map((key, index) => {
+              const unused = key.field === NO_KEY
+              // Word offers a Then by once the key above it is set
+              const locked = index > 0 && keys[index - 1].field === NO_KEY
+              return (
+                <fieldset key={index} disabled={locked}>
+                  <legend>{t(index === 0 ? 'ribbonSortBy' : 'ribbonSortThenBy')}</legend>
+                  <select
+                    name={`key${index + 1}`}
+                    className="dlg-input"
+                    value={offered(key.field) || unused ? key.field : choices[0].field}
+                    onChange={(e) => {
+                      const field = Number(e.target.value)
+                      setKeys((prev) =>
+                        prev.map((entry, i) =>
+                          i === index
+                            ? { ...entry, field }
+                            : // a key under one switched off has nothing to follow
+                              i > index && field === NO_KEY
+                              ? { ...entry, field: NO_KEY }
+                              : entry,
+                        ),
+                      )
+                    }}
+                  >
+                    {index > 0 && <option value={NO_KEY}>{t('ribbonSortNoKey')}</option>}
+                    {choices.map((choice) => (
+                      <option key={choice.field} value={choice.field}>
+                        {choiceName(choice)}
+                      </option>
+                    ))}
+                  </select>
+                  <span className="dlg-label">{t('ribbonSortType')}</span>
+                  <select
+                    name={`type${index + 1}`}
+                    className="dlg-input"
+                    aria-label={t('ribbonSortType')}
+                    value={key.by}
+                    disabled={unused}
+                    onChange={(e) => setKey(index, { by: e.target.value as SortBy })}
+                  >
+                    {SORT_TYPES.map((type) => (
+                      <option key={type.by} value={type.by}>
+                        {t(type.label)}
+                      </option>
+                    ))}
+                  </select>
+                  <span className="sort-order">
+                    {[false, true].map((down) => (
+                      <label key={String(down)} className="dlg-check">
+                        <input
+                          type="radio"
+                          name={`order${index + 1}`}
+                          value={down ? 'descending' : 'ascending'}
+                          checked={key.descending === down}
+                          disabled={unused}
+                          onChange={() => setKey(index, { descending: down })}
+                        />
+                        {t(down ? 'ribbonSortDescending' : 'ribbonSortAscending')}
+                      </label>
+                    ))}
+                  </span>
+                </fieldset>
+              )
+            })}
+          </div>
+          <fieldset className="dlg-group sort-list-has">
+            <legend>{t('ribbonSortMyListHas')}</legend>
+            <div className="sort-choices">
+              {[false, true].map((on) => (
+                <label key={String(on)} className="dlg-check">
+                  <input
+                    type="radio"
+                    name="header"
+                    value={on ? 'header' : 'none'}
+                    checked={header === on}
+                    onChange={() => setHeader(on)}
+                  />
+                  {t(on ? 'ribbonSortHeaderRow' : 'ribbonSortNoHeaderRow')}
+                </label>
+              ))}
             </div>
           </fieldset>
-        )
-      })}
-      <fieldset>
-        <legend>{t('ribbonSortMyListHas')}</legend>
-        <div className="sort-choices">
-          {[true, false].map((on) => (
-            <label key={String(on)} className="tco-check">
-              <input
-                type="radio"
-                name="header"
-                value={on ? 'header' : 'none'}
-                checked={header === on}
-                onChange={() => setHeader(on)}
-              />
-              {t(on ? 'ribbonSortHeaderRow' : 'ribbonSortNoHeaderRow')}
-            </label>
-          ))}
         </div>
-      </fieldset>
-      <fieldset>
-        <legend>{t('ribbonGroupHfOptions')}</legend>
-        {/* a table's fields are its cells: the separators are Word's greyed ones there */}
-        <div className="sort-choices">
-          <span className="sort-caption">{t('ribbonSortSeparator')}</span>
-          {SEPARATORS.map((entry) => (
-            <label key={entry.id} className="tco-check">
-              <input
-                type="radio"
-                name="separator"
-                value={entry.id}
-                checked={separatorId === entry.id}
-                disabled={table}
-                onChange={() => setSeparatorId(entry.id)}
-              />
-              {t(entry.label)}
-            </label>
-          ))}
-          <input
-            name="other"
-            className="sort-other"
-            aria-label={t('ribbonSortOther')}
-            maxLength={1}
-            value={other}
-            disabled={table || separatorId !== 'other'}
-            onChange={(e) => setOther(e.target.value)}
-          />
+        <div className="modal-actions">
+          <button type="button" name="sortOptions" onClick={() => setShowOptions(true)}>
+            {t('ribbonPbOptions')}
+          </button>
+          <div className="tco-actions-right">
+            <button type="button" onClick={onClose}>
+              {t('ribbonCancel')}
+            </button>
+            <button type="submit" className="primary">
+              {t('ribbonOk')}
+            </button>
+          </div>
         </div>
-        <label className="tco-check">
-          <input
-            type="checkbox"
-            name="caseSensitive"
-            checked={caseSensitive}
-            onChange={(e) => setCaseSensitive(e.target.checked)}
-          />
-          {t('ribbonSortCaseSensitive')}
-        </label>
-      </fieldset>
-    </FormDialog>
+      </form>
+      {showOptions && (
+        <SortOptionsDialog
+          current={options}
+          table={table}
+          onApply={setOptions}
+          onClose={() => setShowOptions(false)}
+        />
+      )}
+    </div>
   )
 }
 
@@ -432,18 +567,26 @@ export function TextDirectionDialog({
         if (direction && direction !== current) onApply(direction)
       }}
     >
-      {choices.map((option) => (
-        <label key={option.value} className="tco-check">
-          <input
-            type="radio"
-            name="direction"
-            value={option.value}
-            checked={direction === option.value}
-            onChange={() => setDirection(option.value)}
-          />
-          {t(option.label)}
-        </label>
-      ))}
+      <fieldset>
+        <legend>{t('ribbonOrientation')}</legend>
+        <div className="direction-tiles">
+          {choices.map((option) => (
+            <label key={option.value} className="direction-tile" data-direction={option.label}>
+              <span className="direction-sample">
+                <input
+                  type="radio"
+                  name="direction"
+                  value={option.value}
+                  checked={direction === option.value}
+                  onChange={() => setDirection(option.value)}
+                />
+                <span aria-hidden="true">{'Abc\u6587'}</span>
+              </span>
+              {t(option.label)}
+            </label>
+          ))}
+        </div>
+      </fieldset>
       <div className="modal-row margin-row">
         <label>
           {t('ribbonPaperApplyTo')}
@@ -496,32 +639,30 @@ export function AltTextDialog({
   )
 }
 
-const PICTURE_TWIPS_MIN = 14
-const PICTURE_TWIPS_MAX = 31680
-const OFFSET_TWIPS_MAX = 31680
+export const OFFSET_TWIPS_MAX = 31680
 
 const SCALE_MIN = 1
 const SCALE_MAX = 10000
-const PRESET_H: Array<{ value: PicturePreset['h']; label: StringKey }> = [
+export const PRESET_H: Array<{ value: PicturePreset['h']; label: StringKey }> = [
   { value: 'left', label: 'appAlignLeft' },
   { value: 'center', label: 'appAlignCenter' },
   { value: 'right', label: 'appAlignRight' },
 ]
-const PRESET_V: Array<{ value: PicturePreset['v']; label: StringKey }> = [
+export const PRESET_V: Array<{ value: PicturePreset['v']; label: StringKey }> = [
   { value: 'top', label: 'ribbonMarginTop' },
   { value: 'center', label: 'ribbonPgCentered' },
   { value: 'bottom', label: 'ribbonMarginBottom' },
 ]
 
-const WRAP_DIST_TWIPS_MAX = 31680
-const WRAP_DIST_SIDES: Array<{ side: WrapDistSide; label: StringKey }> = [
+export const WRAP_DIST_TWIPS_MAX = 31680
+export const WRAP_DIST_SIDES: Array<{ side: WrapDistSide; label: StringKey }> = [
   { side: 'top', label: 'ribbonMarginTop' },
-  { side: 'bottom', label: 'ribbonMarginBottom' },
   { side: 'left', label: 'ribbonMarginLeft' },
+  { side: 'bottom', label: 'ribbonMarginBottom' },
   { side: 'right', label: 'ribbonMarginRight' },
 ]
-type OfferedFrame = FrameH | Exclude<FrameV, 'line'>
-const FRAME_LABELS: Record<OfferedFrame, StringKey> = {
+export type OfferedFrame = FrameH | Exclude<FrameV, 'line'>
+export const FRAME_LABELS: Record<OfferedFrame, StringKey> = {
   column: 'ribbonSizePosColumn',
   margin: 'ribbonSizePosMargin',
   page: 'ribbonDocPage',
@@ -531,7 +672,9 @@ const FRAME_LABELS: Record<OfferedFrame, StringKey> = {
 /** a size as a percentage of what it is scaled from, the way the field shows it */
 const percentOf = (px: number, base: number) => String(Math.round((px / base) * 1000) / 10)
 
-/** Word's Size and Position…: the selected picture's size, scale, turn and place */
+type SizePositionTab = 'position' | 'wrapping' | 'size'
+
+/** Word's Size and Position… (its Advanced Layout): the selected picture's place, text distance and size */
 export function SizePositionDialog({
   current,
   onApply,
@@ -554,6 +697,8 @@ export function SizePositionDialog({
   const [preset, setPreset] = useState<PicturePreset | null>(opened)
   const [dist, setDist] = useState(current.wrapDistPx)
   const [frame, setFrame] = useState(current.frame)
+  const [tab, setTab] = useState<SizePositionTab>('size')
+  const rotationRef = useRef<HTMLInputElement>(null)
   const { w: shownW, h: shownH } = current.shownShare
   const distSides = WRAP_DIST_SIDES.filter((o) => current.wrapDistPx[o.side] !== undefined)
   // the offset is restated with its frame, so the picture stays where it is on the page
@@ -569,8 +714,8 @@ export function SizePositionDialog({
     const origins = axis === 'h' ? current.frameOrigins.h : current.frameOrigins.v
     if (!origins) return null
     return (
-      <>
-        <span>{t('ribbonSizeRelativeTo')}</span>
+      <div className="dlg-field size-frame">
+        <span className="dlg-label">{t('ribbonSizeRelativeTo')}</span>
         <select
           name={axis === 'h' ? 'frameH' : 'frameV'}
           disabled={!!preset}
@@ -584,7 +729,7 @@ export function SizePositionDialog({
             </option>
           ))}
         </select>
-      </>
+      </div>
     )
   }
   useEffect(() => {
@@ -624,10 +769,14 @@ export function SizePositionDialog({
     const px = (base[side] * pct) / 100
     if (pxToTwips(px) >= PICTURE_TWIPS_MIN && pxToTwips(px) <= PICTURE_TWIPS_MAX) setSide(side, px)
   }
+  const stepScale = (side: 'w' | 'h', direction: 1 | -1) => {
+    scale(side, String(Math.round((size[side] / base[side]) * 100) + direction))
+    setTyped(null)
+  }
   const scaleField = (side: 'w' | 'h', label: string) => (
-    <>
-      <span>{label}</span>
-      <span className="size-scale-field">
+    <div className="dlg-field">
+      <span className="dlg-label">{label}</span>
+      <SpinField unit="%" onStep={(direction) => stepScale(side, direction)}>
         <input
           name={side === 'w' ? 'scaleWidth' : 'scaleHeight'}
           inputMode="decimal"
@@ -636,17 +785,57 @@ export function SizePositionDialog({
           onChange={(e) => scale(side, e.target.value)}
           onBlur={() => setTyped(null)}
         />
-        %
-      </span>
-    </>
+      </SpinField>
+    </div>
   )
+  const sizeField = (side: 'w' | 'h', label: string) => (
+    <div className="dlg-field">
+      <span className="dlg-label">{label}</span>
+      <SpinField>
+        <LengthInput
+          value={pxToTwips(size[side])}
+          min={PICTURE_TWIPS_MIN}
+          max={PICTURE_TWIPS_MAX}
+          ariaLabel={label}
+          autoFocus={side === 'h'}
+          live
+          onCommit={(twips) => resize(side, twips)}
+        />
+      </SpinField>
+    </div>
+  )
+  const offsetField = (axis: 'x' | 'y', label: string) =>
+    offset && (
+      <div className="dlg-field size-offset">
+        <span className="dlg-label">{label}</span>
+        <SpinField disabled={!!preset}>
+          <LengthInput
+            value={pxToTwips(offset[axis])}
+            min={-OFFSET_TWIPS_MAX}
+            max={OFFSET_TWIPS_MAX}
+            ariaLabel={label}
+            live
+            disabled={!!preset}
+            onCommit={(twips) =>
+              twips !== null && setOffset((was) => was && { ...was, [axis]: twipsToPx(twips) })
+            }
+          />
+        </SpinField>
+      </div>
+    )
   return (
     <FormDialog
       title={asTitle(t('appSizeAndPosition'))}
-      name="size-position-dialog"
-      okDisabled={!valid}
+      name="dlg review-dlg size-position-dialog"
+      // from another tab OK stays live: it leads back to the value that stops it
+      okDisabled={!valid && tab === 'size'}
       onClose={onClose}
       onSubmit={() => {
+        if (!valid) {
+          flushSync(() => setTab('size'))
+          rotationRef.current?.focus()
+          return
+        }
         onClose()
         const moved = preset && (preset.h !== opened?.h || preset.v !== opened?.v)
         onApply({
@@ -661,73 +850,24 @@ export function SizePositionDialog({
         })
       }}
     >
-      <fieldset>
-        <legend>{t('ribbonGroupSize')}</legend>
-        <div className="tco-grid">
-          <span>{t('ribbonPicHeight')}</span>
-          <LengthInput
-            value={pxToTwips(size.h)}
-            min={PICTURE_TWIPS_MIN}
-            max={PICTURE_TWIPS_MAX}
-            ariaLabel={t('ribbonPicHeight')}
-            live
-            onCommit={(twips) => resize('h', twips)}
-          />
-          <span>{t('ribbonPicWidth')}</span>
-          <LengthInput
-            value={pxToTwips(size.w)}
-            min={PICTURE_TWIPS_MIN}
-            max={PICTURE_TWIPS_MAX}
-            ariaLabel={t('ribbonPicWidth')}
-            live
-            onCommit={(twips) => resize('w', twips)}
-          />
-          <span>{t('ribbonArrangeRotate')}</span>
-          <input
-            name="rotation"
-            disabled={!current.canRotate}
-            inputMode="numeric"
-            aria-label={t('ribbonArrangeRotate')}
-            value={rotation}
-            onChange={(e) => setRotation(e.target.value)}
-          />
-        </div>
-      </fieldset>
-      <fieldset>
-        <legend>{t('ribbonSizeScale')}</legend>
-        <div className="tco-grid">
-          {scaleField('h', t('ribbonPicHeight'))}
-          {scaleField('w', t('ribbonPicWidth'))}
-        </div>
-        <label className="tco-check">
-          <input
-            type="checkbox"
-            name="lock"
-            checked={lock}
-            onChange={(e) => setLock(e.target.checked)}
-          />
-          {t('ribbonLockAspectRatio')}
-        </label>
-        <label className="tco-check">
-          <input
-            type="checkbox"
-            name="fromOriginal"
-            disabled={!original}
-            checked={fromOriginal && !!original}
-            onChange={(e) => {
-              setTyped(null)
-              setFromOriginal(e.target.checked)
-            }}
-          />
-          {t('ribbonSizeScaleFromOriginal')}
-        </label>
-      </fieldset>
-      {(offset || current.canPreset) && (
-        <fieldset>
-          <legend>{t('ribbonPosition')}</legend>
+      <DialogTabs
+        tabs={[
+          {
+            id: 'position',
+            label: t('ribbonPosition'),
+            disabled: !offset && !current.canPreset,
+          },
+          { id: 'wrapping', label: t('ribbonWrapText'), disabled: distSides.length === 0 },
+          { id: 'size', label: t('ribbonGroupSize') },
+        ]}
+        current={tab}
+        onPick={setTab}
+      />
+      <div className="dlg-body tab-stack">
+        <div className={panelClass(tab === 'position')} role="tabpanel" data-tab="position">
           {current.canPreset && (
-            <>
-              <label className="tco-check">
+            <section className="dlg-group">
+              <label className="dlg-check">
                 <input
                   type="radio"
                   name="place"
@@ -737,108 +877,161 @@ export function SizePositionDialog({
                 />
                 {t('ribbonSizePosAlignment')}
               </label>
-              <div className="tco-grid">
-                <span>{t('ribbonWatermarkHorizontal')}</span>
-                <select
-                  name="presetH"
-                  disabled={!preset}
-                  aria-label={t('ribbonWatermarkHorizontal')}
-                  value={preset?.h ?? 'left'}
-                  onChange={(e) =>
-                    setPreset((was) => was && { ...was, h: e.target.value as PicturePreset['h'] })
-                  }
-                >
-                  {PRESET_H.map((o) => (
-                    <option key={o.value} value={o.value}>
-                      {t(o.label)}
-                    </option>
-                  ))}
-                </select>
-                <span>{t('ribbonDocVertical')}</span>
-                <select
-                  name="presetV"
-                  disabled={!preset}
-                  aria-label={t('ribbonDocVertical')}
-                  value={preset?.v ?? 'top'}
-                  onChange={(e) =>
-                    setPreset((was) => was && { ...was, v: e.target.value as PicturePreset['v'] })
-                  }
-                >
-                  {PRESET_V.map((o) => (
-                    <option key={o.value} value={o.value}>
-                      {t(o.label)}
-                    </option>
-                  ))}
-                </select>
+              <div className="dlg-grid">
+                <div className="dlg-field">
+                  <span className="dlg-label">{t('ribbonWatermarkHorizontal')}</span>
+                  <select
+                    name="presetH"
+                    disabled={!preset}
+                    aria-label={t('ribbonWatermarkHorizontal')}
+                    value={preset?.h ?? 'left'}
+                    onChange={(e) =>
+                      setPreset((was) => was && { ...was, h: e.target.value as PicturePreset['h'] })
+                    }
+                  >
+                    {PRESET_H.map((o) => (
+                      <option key={o.value} value={o.value}>
+                        {t(o.label)}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="dlg-field">
+                  <span className="dlg-label">{t('ribbonDocVertical')}</span>
+                  <select
+                    name="presetV"
+                    disabled={!preset}
+                    aria-label={t('ribbonDocVertical')}
+                    value={preset?.v ?? 'top'}
+                    onChange={(e) =>
+                      setPreset((was) => was && { ...was, v: e.target.value as PicturePreset['v'] })
+                    }
+                  >
+                    {PRESET_V.map((o) => (
+                      <option key={o.value} value={o.value}>
+                        {t(o.label)}
+                      </option>
+                    ))}
+                  </select>
+                </div>
               </div>
-              <label className="tco-check">
-                <input
-                  type="radio"
-                  name="place"
-                  value="offset"
-                  // a picture at a preset place has no other place to go back to
-                  disabled={!!opened && !offset}
-                  checked={!preset}
-                  onChange={() => setPreset(null)}
-                />
-                {t(offset || current.floating ? 'ribbonSizePosAbsolute' : 'appWrapInline')}
-              </label>
-            </>
+            </section>
           )}
-          {offset && (
-            <div className="tco-grid">
-              <span>{t('ribbonWatermarkHorizontal')}</span>
-              <LengthInput
-                value={pxToTwips(offset.x)}
-                min={-OFFSET_TWIPS_MAX}
-                max={OFFSET_TWIPS_MAX}
-                ariaLabel={t('ribbonWatermarkHorizontal')}
-                live
-                disabled={!!preset}
-                onCommit={(twips) =>
-                  twips !== null && setOffset((was) => was && { ...was, x: twipsToPx(twips) })
-                }
-              />
-              {frameField('h', t('ribbonWatermarkHorizontal'))}
-              <span>{t('ribbonDocVertical')}</span>
-              <LengthInput
-                value={pxToTwips(offset.y)}
-                min={-OFFSET_TWIPS_MAX}
-                max={OFFSET_TWIPS_MAX}
-                ariaLabel={t('ribbonDocVertical')}
-                live
-                disabled={!!preset}
-                onCommit={(twips) =>
-                  twips !== null && setOffset((was) => was && { ...was, y: twipsToPx(twips) })
-                }
-              />
-              {frameField('v', t('ribbonDocVertical'))}
+          {(offset || current.canPreset) && (
+            <section className="dlg-group">
+              {current.canPreset && (
+                <label className="dlg-check">
+                  <input
+                    type="radio"
+                    name="place"
+                    value="offset"
+                    // a picture at a preset place has no other place to go back to
+                    disabled={!!opened && !offset}
+                    checked={!preset}
+                    onChange={() => setPreset(null)}
+                  />
+                  {t(offset || current.floating ? 'ribbonSizePosAbsolute' : 'appWrapInline')}
+                </label>
+              )}
+              {offset && (
+                <div className="dlg-grid">
+                  {offsetField('x', t('ribbonWatermarkHorizontal'))}
+                  {frameField('h', t('ribbonWatermarkHorizontal'))}
+                  {offsetField('y', t('ribbonDocVertical'))}
+                  {frameField('v', t('ribbonDocVertical'))}
+                </div>
+              )}
+            </section>
+          )}
+        </div>
+        <div className={panelClass(tab === 'wrapping')} role="tabpanel" data-tab="wrapping">
+          {distSides.length > 0 && (
+            <section className="dlg-group">
+              <h3>{t('ribbonDropCapDistance')}</h3>
+              <div className="dlg-grid">
+                {distSides.map(({ side, label }) => (
+                  <div key={side} className="dlg-field" data-side={side}>
+                    <span className="dlg-label">{t(label)}</span>
+                    <SpinField>
+                      <LengthInput
+                        value={pxToTwips(dist[side] ?? 0)}
+                        min={0}
+                        max={WRAP_DIST_TWIPS_MAX}
+                        ariaLabel={`${t('ribbonDropCapDistance')}: ${t(label)}`}
+                        live
+                        onCommit={(twips) =>
+                          twips !== null && setDist((was) => ({ ...was, [side]: twipsToPx(twips) }))
+                        }
+                      />
+                    </SpinField>
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
+        </div>
+        <div className={panelClass(tab === 'size')} role="tabpanel" data-tab="size">
+          <section className="dlg-group">
+            <div className="dlg-grid">
+              {sizeField('h', t('ribbonPicHeight'))}
+              {sizeField('w', t('ribbonPicWidth'))}
+              <div className="dlg-field">
+                <span className="dlg-label">{t('ribbonArrangeRotate')}</span>
+                <SpinField
+                  unit="°"
+                  disabled={!current.canRotate}
+                  onStep={(direction) => {
+                    const next = Math.round(turn) + direction
+                    if (current.canRotate && Math.abs(next) <= 3600) setRotation(String(next))
+                  }}
+                >
+                  <input
+                    ref={rotationRef}
+                    name="rotation"
+                    disabled={!current.canRotate}
+                    inputMode="numeric"
+                    aria-label={t('ribbonArrangeRotate')}
+                    aria-invalid={!valid}
+                    value={rotation}
+                    onChange={(e) => setRotation(e.target.value)}
+                  />
+                </SpinField>
+              </div>
             </div>
-          )}
-        </fieldset>
-      )}
-      {distSides.length > 0 && (
-        <fieldset>
-          <legend>{t('ribbonDropCapDistance')}</legend>
-          <div className="tco-grid">
-            {distSides.map(({ side, label }) => (
-              <Fragment key={side}>
-                <span>{t(label)}</span>
-                <LengthInput
-                  value={pxToTwips(dist[side] ?? 0)}
-                  min={0}
-                  max={WRAP_DIST_TWIPS_MAX}
-                  ariaLabel={`${t('ribbonDropCapDistance')}: ${t(label)}`}
-                  live
-                  onCommit={(twips) =>
-                    twips !== null && setDist((was) => ({ ...was, [side]: twipsToPx(twips) }))
-                  }
+          </section>
+          <section className="dlg-group">
+            <h3>{t('ribbonSizeScale')}</h3>
+            <div className="dlg-grid">
+              {scaleField('h', t('ribbonPicHeight'))}
+              {scaleField('w', t('ribbonPicWidth'))}
+            </div>
+            <div className="dlg-check-list">
+              <label className="dlg-check">
+                <input
+                  type="checkbox"
+                  name="lock"
+                  checked={lock}
+                  onChange={(e) => setLock(e.target.checked)}
                 />
-              </Fragment>
-            ))}
-          </div>
-        </fieldset>
-      )}
+                {t('ribbonLockAspectRatio')}
+              </label>
+              <label className="dlg-check">
+                <input
+                  type="checkbox"
+                  name="fromOriginal"
+                  disabled={!original}
+                  checked={fromOriginal && !!original}
+                  onChange={(e) => {
+                    setTyped(null)
+                    setFromOriginal(e.target.checked)
+                  }}
+                />
+                {t('ribbonSizeScaleFromOriginal')}
+              </label>
+            </div>
+          </section>
+        </div>
+      </div>
     </FormDialog>
   )
 }
@@ -885,12 +1078,7 @@ export function ReduceFileSizeDialog({
   const keys = useModalKeys(close)
   const untouched = result && 'outcome' in result ? result.outcome.untouched : 0
   return (
-    <div
-      className="modal-backdrop"
-      ref={keys.ref}
-      onKeyDown={keys.onKeyDown}
-      onMouseDown={(e) => e.target === e.currentTarget && close()}
-    >
+    <div className="modal-backdrop" ref={keys.ref} onKeyDown={keys.onKeyDown}>
       <form
         className="modal gs-form tco-dialog hlc-dialog reduce-size-dialog"
         noValidate
@@ -907,87 +1095,89 @@ export function ReduceFileSizeDialog({
         }}
       >
         <h2>{t('ribbonReduceFileSize')}</h2>
-        <fieldset>
-          <legend>{t('ribbonReduceQuality')}</legend>
-          {REDUCE_PPI.map((value) => (
-            <label key={value} className="tco-check">
+        <div className="dlg-body">
+          <fieldset>
+            <legend>{t('ribbonReduceQuality')}</legend>
+            {REDUCE_PPI.map((value) => (
+              <label key={value} className="tco-check">
+                <input
+                  type="radio"
+                  name="ppi"
+                  value={value}
+                  disabled={busy}
+                  checked={ppi === value}
+                  onChange={() => setPpi(value)}
+                />
+                {t(REDUCE_LABELS[value])}
+              </label>
+            ))}
+            <label className="tco-check">
               <input
                 type="radio"
                 name="ppi"
-                value={value}
+                value="keep"
                 disabled={busy}
-                checked={ppi === value}
-                onChange={() => setPpi(value)}
+                checked={ppi === null}
+                onChange={() => setPpi(null)}
               />
-              {t(REDUCE_LABELS[value])}
+              {t('ribbonReduceKeepResolution')}
             </label>
-          ))}
+          </fieldset>
           <label className="tco-check">
             <input
-              type="radio"
-              name="ppi"
-              value="keep"
+              type="checkbox"
+              name="deleteCropped"
               disabled={busy}
-              checked={ppi === null}
-              onChange={() => setPpi(null)}
+              checked={deleteCropped}
+              onChange={(e) => setDeleteCropped(e.target.checked)}
             />
-            {t('ribbonReduceKeepResolution')}
+            {t('ribbonReduceDeleteCropped')}
           </label>
-        </fieldset>
-        <label className="tco-check">
-          <input
-            type="checkbox"
-            name="deleteCropped"
-            disabled={busy}
-            checked={deleteCropped}
-            onChange={(e) => setDeleteCropped(e.target.checked)}
-          />
-          {t('ribbonReduceDeleteCropped')}
-        </label>
-        <fieldset>
-          <legend>{t('ribbonReduceApplyTo')}</legend>
-          <label className="tco-check">
-            <input
-              type="radio"
-              name="scope"
-              value="all"
-              disabled={busy}
-              checked={!selectedOnly}
-              onChange={() => setSelectedOnly(false)}
-            />
-            {t('ribbonReduceAllPictures')}
-          </label>
-          <label className="tco-check">
-            <input
-              type="radio"
-              name="scope"
-              value="selected"
-              disabled={busy || selectedPictures === 0}
-              checked={selectedOnly}
-              onChange={() => setSelectedOnly(true)}
-            />
-            {t('ribbonReduceSelectedOnly')}
-          </label>
-        </fieldset>
-        <p className="reduce-size-note">{t('ribbonReduceNote')}</p>
-        <div className="reduce-size-result" role="status" data-status={result?.status}>
-          {busy && t('ribbonReduceWorking')}
-          {result?.status === 'done' &&
-            t('ribbonReduceDone', {
-              n: result.outcome.reduced,
-              total: result.outcome.reduced + result.outcome.smallEnough + untouched,
-              before: megabytes(result.outcome.bytesBefore),
-              after: megabytes(result.outcome.bytesAfter),
-            })}
-          {result?.status === 'none' &&
-            t(
-              ppi === null || deleteCropped || selectedOnly
-                ? 'ribbonReduceNothing'
-                : 'ribbonReduceNone',
-            )}
-          {result?.status === 'failed' && t('ribbonReduceFailed')}
-          {result?.status === 'raced' && t('ribbonReduceRaced')}
-          {untouched > 0 && <div>{t('ribbonReduceUntouched', { n: untouched })}</div>}
+          <fieldset>
+            <legend>{t('ribbonReduceApplyTo')}</legend>
+            <label className="tco-check">
+              <input
+                type="radio"
+                name="scope"
+                value="all"
+                disabled={busy}
+                checked={!selectedOnly}
+                onChange={() => setSelectedOnly(false)}
+              />
+              {t('ribbonReduceAllPictures')}
+            </label>
+            <label className="tco-check">
+              <input
+                type="radio"
+                name="scope"
+                value="selected"
+                disabled={busy || selectedPictures === 0}
+                checked={selectedOnly}
+                onChange={() => setSelectedOnly(true)}
+              />
+              {t('ribbonReduceSelectedOnly')}
+            </label>
+          </fieldset>
+          <p className="reduce-size-note">{t('ribbonReduceNote')}</p>
+          <div className="reduce-size-result" role="status" data-status={result?.status}>
+            {busy && t('ribbonReduceWorking')}
+            {result?.status === 'done' &&
+              t('ribbonReduceDone', {
+                n: result.outcome.reduced,
+                total: result.outcome.reduced + result.outcome.smallEnough + untouched,
+                before: megabytes(result.outcome.bytesBefore),
+                after: megabytes(result.outcome.bytesAfter),
+              })}
+            {result?.status === 'none' &&
+              t(
+                ppi === null || deleteCropped || selectedOnly
+                  ? 'ribbonReduceNothing'
+                  : 'ribbonReduceNone',
+              )}
+            {result?.status === 'failed' && t('ribbonReduceFailed')}
+            {result?.status === 'raced' && t('ribbonReduceRaced')}
+            {untouched > 0 && <div>{t('ribbonReduceUntouched', { n: untouched })}</div>}
+          </div>
         </div>
         <div className="modal-actions">
           <span />
@@ -1035,17 +1225,6 @@ export function InsertFileRangeDialog({
       onClose={() => onAnswer(undefined)}
     >
       <p className="insert-file-name">{fileName}</p>
-      <label className="insert-file-range">
-        {t('ribbonInsertFileRange')}
-        <select name="range" autoFocus value={range} onChange={(e) => setRange(e.target.value)}>
-          <option value="">{t('ribbonInsertFileWhole')}</option>
-          {bookmarks.map((name) => (
-            <option key={name} value={name}>
-              {name}
-            </option>
-          ))}
-        </select>
-      </label>
       <label className="tco-check insert-file-link">
         <input
           type="checkbox"
@@ -1054,6 +1233,17 @@ export function InsertFileRangeDialog({
           onChange={(e) => setLink(e.target.checked)}
         />
         {t('ribbonInsertFileLink')}
+      </label>
+      <label className="insert-file-range">
+        {fieldLabel(t('ribbonInsertFileRange'))}
+        <select name="range" autoFocus value={range} onChange={(e) => setRange(e.target.value)}>
+          <option value="">{t('ribbonInsertFileWhole')}</option>
+          {bookmarks.map((name) => (
+            <option key={name} value={name}>
+              {name}
+            </option>
+          ))}
+        </select>
       </label>
     </FormDialog>
   )
@@ -1139,12 +1329,7 @@ export function TemplateGalleryDialog({
     }
   }, [])
   return (
-    <div
-      className="modal-backdrop"
-      ref={keys.ref}
-      onKeyDown={keys.onKeyDown}
-      onMouseDown={(e) => e.target === e.currentTarget && close()}
-    >
+    <div className="modal-backdrop" ref={keys.ref} onKeyDown={keys.onKeyDown}>
       <form
         className="modal gs-form tco-dialog template-gallery-dialog"
         noValidate
@@ -1155,28 +1340,34 @@ export function TemplateGalleryDialog({
         }}
       >
         <h2>{t('appTemplateGalleryTitle')}</h2>
-        <div className="template-gallery" role="listbox" aria-label={t('appTemplateGalleryTitle')}>
-          {templates?.length === 0 && (
-            <p className="template-gallery-empty">{t('appTemplateGalleryEmpty')}</p>
-          )}
-          {templates?.map((entry) => (
-            <button
-              key={entry.name}
-              type="button"
-              role="option"
-              aria-selected={picked === entry.name}
-              className="template-tile"
-              data-template={entry.name}
-              title={entry.name}
-              onClick={() => setPicked(entry.name)}
-              onDoubleClick={() => void run(() => onCreate(entry.name))}
-            >
-              <span className="template-thumb">
-                {entry.thumbnail ? <img src={entry.thumbnail} alt="" /> : <IconDoc />}
-              </span>
-              <span className="template-name">{templateTitle(entry.name)}</span>
-            </button>
-          ))}
+        <div className="dlg-body">
+          <div
+            className="template-gallery"
+            role="listbox"
+            aria-label={t('appTemplateGalleryTitle')}
+          >
+            {templates?.length === 0 && (
+              <p className="template-gallery-empty">{t('appTemplateGalleryEmpty')}</p>
+            )}
+            {templates?.map((entry) => (
+              <button
+                key={entry.name}
+                type="button"
+                role="option"
+                aria-selected={picked === entry.name}
+                className="template-tile"
+                data-template={entry.name}
+                title={entry.name}
+                onClick={() => setPicked(entry.name)}
+                onDoubleClick={() => void run(() => onCreate(entry.name))}
+              >
+                <span className="template-thumb">
+                  {entry.thumbnail ? <img src={entry.thumbnail} alt="" /> : <IconDoc />}
+                </span>
+                <span className="template-name">{templateTitle(entry.name)}</span>
+              </button>
+            ))}
+          </div>
         </div>
         <div className="modal-actions">
           <button type="button" name="browse" onClick={() => void run(onBrowse)}>
@@ -1400,9 +1591,9 @@ const EQ_BRK: Array<[NonNullable<MathPr['brkBin']>, StringKey]> = [
 
 const EQ_BREAK_DEFAULTS: Partial<MathPr> = { ...DEFAULT_MATH_BREAKS, wrapRight: false }
 
-const EQ_LIMITS: Array<['intLim' | 'naryLim', StringKey, StringKey]> = [
-  ['intLim', 'ribbonEqOptIntSide', 'ribbonEqOptIntCenter'],
-  ['naryLim', 'ribbonEqOptNarySide', 'ribbonEqOptNaryCenter'],
+const EQ_LIMITS: Array<['intLim' | 'naryLim', StringKey, StringKey, StringKey]> = [
+  ['intLim', 'ribbonEqOptIntegrals', 'ribbonEqOptIntSide', 'ribbonEqOptIntCenter'],
+  ['naryLim', 'ribbonEqOptNary', 'ribbonEqOptNarySide', 'ribbonEqOptNaryCenter'],
 ]
 
 /** Word's Equation Options: the document's math settings (settings.xml m:mathPr) */
@@ -1417,6 +1608,7 @@ export function EquationOptionsDialog({
 }) {
   const { t } = useI18n()
   const [next, setNext] = useState(current)
+  const [tab, setTab] = useState<'general' | 'display'>('general')
   const set = (patch: Partial<MathPr>) => setNext((prev) => ({ ...prev, ...patch }))
   // an absent break child and Word's value for it are the same setting
   const valueOf = (pr: MathPr, k: keyof MathPr) => pr[k] ?? EQ_BREAK_DEFAULTS[k]
@@ -1436,160 +1628,204 @@ export function EquationOptionsDialog({
   return (
     <FormDialog
       title={t('ribbonEqOptTitle')}
-      name="equation-options-dialog"
+      name="dlg review-dlg equation-options-dialog"
       onClose={onClose}
       onSubmit={() => {
         onClose()
         if (changed) onApply(next)
       }}
     >
-      <div className="tco-grid">
-        <span>{t('ribbonEqOptFont')}</span>
-        <select
-          name="mathFont"
-          value={mathFont}
-          aria-label={t('ribbonEqOptFont')}
-          onFocus={loadFonts}
-          onChange={(e) => set({ mathFont: e.target.value })}
+      <DialogTabs
+        tabs={[
+          { id: 'general', label: t('ribbonPropGeneral') },
+          { id: 'display', label: t('ribbonEqOptDisplay') },
+        ]}
+        current={tab}
+        onPick={setTab}
+      />
+      <div className="dlg-body tab-stack">
+        <div
+          className={`${panelClass(tab === 'general')} review-single`}
+          role="tabpanel"
+          data-tab="general"
         >
-          {mathFonts.map((font) => (
-            <option key={font} value={font}>
-              {font}
-            </option>
+          <div className="dlg-grid">
+            <div className="dlg-field">
+              <span className="dlg-label">{fieldLabel(t('ribbonEqOptFont'))}</span>
+              <select
+                name="mathFont"
+                autoFocus
+                value={mathFont}
+                aria-label={t('ribbonEqOptFont')}
+                onFocus={loadFonts}
+                onChange={(e) => set({ mathFont: e.target.value })}
+              >
+                {mathFonts.map((font) => (
+                  <option key={font} value={font}>
+                    {font}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <label className="dlg-check eq-opt-wide">
+              <input
+                type="checkbox"
+                name="smallFrac"
+                checked={next.smallFrac === true}
+                onChange={(e) => set({ smallFrac: e.target.checked })}
+              />
+              {t('ribbonEqOptSmallFrac')}
+            </label>
+            <div className="dlg-field">
+              <span className="dlg-label">{fieldLabel(t('ribbonEqOptBrkBin'))}</span>
+              <select
+                name="brkBin"
+                value={brkBin}
+                aria-label={t('ribbonEqOptBrkBin')}
+                onChange={(e) => set({ brkBin: e.target.value as MathPr['brkBin'] })}
+              >
+                {EQ_BRK.map(([value, label]) => (
+                  <option key={value} value={value}>
+                    {t(label)}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="dlg-field">
+              <span className="dlg-label">{fieldLabel(t('ribbonEqOptBrkSub'))}</span>
+              <select
+                name="brkBinSub"
+                disabled={brkBin !== 'repeat'}
+                value={next.brkBinSub ?? DEFAULT_MATH_BREAKS.brkBinSub}
+                aria-label={t('ribbonEqOptBrkSub')}
+                onChange={(e) => set({ brkBinSub: e.target.value as MathPr['brkBinSub'] })}
+              >
+                {['--', '-+', '+-'].map((value) => (
+                  <option key={value} value={value}>
+                    {value}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+        </div>
+        <div className={panelClass(tab === 'display')} role="tabpanel" data-tab="display">
+          {EQ_LIMITS.map(([field, title, side, centered]) => (
+            <div key={field} className="dlg-group eq-opt-limits">
+              <h3>{t(title)}</h3>
+              <div className="dlg-check-list">
+                {(
+                  [
+                    ['subSup', side],
+                    ['undOvr', centered],
+                  ] as const
+                ).map(([value, label]) => (
+                  <label key={value} className="dlg-check">
+                    <input
+                      type="radio"
+                      name={field}
+                      value={value}
+                      checked={next[field] === value}
+                      onChange={() => set({ [field]: value })}
+                    />
+                    {t(label)}
+                  </label>
+                ))}
+              </div>
+            </div>
           ))}
-        </select>
-        <span>{t('ribbonEqOptBrkBin')}</span>
-        <select
-          name="brkBin"
-          value={brkBin}
-          aria-label={t('ribbonEqOptBrkBin')}
-          onChange={(e) => set({ brkBin: e.target.value as MathPr['brkBin'] })}
-        >
-          {EQ_BRK.map(([value, label]) => (
-            <option key={value} value={value}>
-              {t(label)}
-            </option>
-          ))}
-        </select>
-        <span>{t('ribbonEqOptBrkSub')}</span>
-        <select
-          name="brkBinSub"
-          disabled={brkBin !== 'repeat'}
-          value={next.brkBinSub ?? DEFAULT_MATH_BREAKS.brkBinSub}
-          aria-label={t('ribbonEqOptBrkSub')}
-          onChange={(e) => set({ brkBinSub: e.target.value as MathPr['brkBinSub'] })}
-        >
-          {['--', '-+', '+-'].map((value) => (
-            <option key={value} value={value}>
-              {value}
-            </option>
-          ))}
-        </select>
-      </div>
-      <label className="tco-check">
-        <input
-          type="checkbox"
-          name="smallFrac"
-          checked={next.smallFrac === true}
-          onChange={(e) => set({ smallFrac: e.target.checked })}
-        />
-        {t('ribbonEqOptSmallFrac')}
-      </label>
-      <fieldset>
-        <legend>{t('ribbonEqOptDisplay')}</legend>
-        {EQ_LIMITS.map(([field, side, centered]) => (
-          <div key={field} className="eq-opt-limits">
-            {(
-              [
-                ['subSup', side],
-                ['undOvr', centered],
-              ] as const
-            ).map(([value, label]) => (
-              <label key={value} className="tco-check">
+          <div className="dlg-group">
+            <label className="dlg-check">
+              <input
+                type="checkbox"
+                name="dispDef"
+                checked={next.dispDef}
+                onChange={(e) => set({ dispDef: e.target.checked })}
+              />
+              {t('ribbonEqOptDispDef')}
+            </label>
+            <div className="dlg-grid">
+              <div className="dlg-field">
+                <span className="dlg-label">{fieldLabel(t('ribbonEqOptLeftMargin'))}</span>
+                <SpinField disabled={!next.dispDef}>
+                  <LengthInput
+                    value={next.lMarginTwips}
+                    max={31680}
+                    ariaLabel={t('ribbonEqOptLeftMargin')}
+                    disabled={!next.dispDef}
+                    live
+                    onCommit={(twips) => set({ lMarginTwips: twips ?? 0 })}
+                  />
+                </SpinField>
+              </div>
+              <div className="dlg-field">
+                <span className="dlg-label">{fieldLabel(t('ribbonEqOptRightMargin'))}</span>
+                <SpinField disabled={!next.dispDef}>
+                  <LengthInput
+                    value={next.rMarginTwips}
+                    max={31680}
+                    ariaLabel={t('ribbonEqOptRightMargin')}
+                    disabled={!next.dispDef}
+                    live
+                    onCommit={(twips) => set({ rMarginTwips: twips ?? 0 })}
+                  />
+                </SpinField>
+              </div>
+              <div className="dlg-field">
+                <span className="dlg-label">{fieldLabel(t('ribbonEqOptJc'))}</span>
+                <select
+                  name="defJc"
+                  aria-label={t('ribbonEqOptJc')}
+                  disabled={!next.dispDef}
+                  value={next.defJc}
+                  onChange={(e) => set({ defJc: e.target.value as MathPr['defJc'] })}
+                >
+                  {EQ_JC.map(([value, label]) => (
+                    <option key={value} value={value}>
+                      {t(label)}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+          </div>
+          <div className="dlg-group">
+            <h3>{t('ribbonEqOptWrapped')}</h3>
+            <div className="eq-opt-wrap">
+              <label className="dlg-check">
                 <input
                   type="radio"
-                  name={field}
-                  value={value}
-                  checked={next[field] === value}
-                  onChange={() => set({ [field]: value })}
+                  name="wrap"
+                  value="indent"
+                  checked={next.wrapRight !== true}
+                  onChange={() => set({ wrapRight: false })}
                 />
-                {t(label)}
+                {fieldLabel(t('ribbonEqOptWrapIndent'))}
               </label>
-            ))}
+              <SpinField disabled={next.wrapRight === true}>
+                <LengthInput
+                  value={next.wrapIndentTwips ?? DEFAULT_MATH_BREAKS.wrapIndentTwips}
+                  max={31680}
+                  ariaLabel={t('ribbonEqOptWrapIndent')}
+                  disabled={next.wrapRight === true}
+                  live
+                  onCommit={(twips) => set({ wrapIndentTwips: twips ?? 0 })}
+                />
+              </SpinField>
+            </div>
+            <label className="dlg-check">
+              <input
+                type="radio"
+                name="wrap"
+                value="right"
+                checked={next.wrapRight === true}
+                onChange={() => set({ wrapRight: true })}
+              />
+              {t('ribbonEqOptWrapRight')}
+            </label>
           </div>
-        ))}
-        <label className="tco-check">
-          <input
-            type="checkbox"
-            name="dispDef"
-            checked={next.dispDef}
-            onChange={(e) => set({ dispDef: e.target.checked })}
-          />
-          {t('ribbonEqOptDispDef')}
-        </label>
-        <div className="tco-grid">
-          <span>{t('ribbonEqOptLeftMargin')}</span>
-          <LengthInput
-            value={next.lMarginTwips}
-            max={31680}
-            ariaLabel={t('ribbonEqOptLeftMargin')}
-            disabled={!next.dispDef}
-            live
-            onCommit={(twips) => set({ lMarginTwips: twips ?? 0 })}
-          />
-          <span>{t('ribbonEqOptRightMargin')}</span>
-          <LengthInput
-            value={next.rMarginTwips}
-            max={31680}
-            ariaLabel={t('ribbonEqOptRightMargin')}
-            disabled={!next.dispDef}
-            live
-            onCommit={(twips) => set({ rMarginTwips: twips ?? 0 })}
-          />
-          <span>{t('ribbonEqOptJc')}</span>
-          <select
-            name="defJc"
-            aria-label={t('ribbonEqOptJc')}
-            disabled={!next.dispDef}
-            value={next.defJc}
-            onChange={(e) => set({ defJc: e.target.value as MathPr['defJc'] })}
-          >
-            {EQ_JC.map(([value, label]) => (
-              <option key={value} value={value}>
-                {t(label)}
-              </option>
-            ))}
-          </select>
         </div>
-        <label className="tco-check">
-          <input
-            type="radio"
-            name="wrap"
-            value="indent"
-            checked={next.wrapRight !== true}
-            onChange={() => set({ wrapRight: false })}
-          />
-          {t('ribbonEqOptWrapIndent')}
-          <LengthInput
-            value={next.wrapIndentTwips ?? DEFAULT_MATH_BREAKS.wrapIndentTwips}
-            max={31680}
-            ariaLabel={t('ribbonEqOptWrapIndent')}
-            disabled={next.wrapRight === true}
-            live
-            onCommit={(twips) => set({ wrapIndentTwips: twips ?? 0 })}
-          />
-        </label>
-        <label className="tco-check">
-          <input
-            type="radio"
-            name="wrap"
-            value="right"
-            checked={next.wrapRight === true}
-            onChange={() => set({ wrapRight: true })}
-          />
-          {t('ribbonEqOptWrapRight')}
-        </label>
-      </fieldset>
+      </div>
     </FormDialog>
   )
 }

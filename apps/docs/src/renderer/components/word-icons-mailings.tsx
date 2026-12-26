@@ -159,7 +159,7 @@ export const MAILINGS_GLYPHS = {
       <g className="wd-s-blue" transform={PENCIL_AT}>
         <path className="wd-f-blue-soft" d="M5.5 -2.5h20v5h-20z" />
         <path d="M5.5 -2.5L0 0l5.5 2.5z" />
-        <path className="wd-f-blue" d="M1.6 -0.7L0 0l1.6 0.7z" />
+        <path className="wd-f-blue-mark" d="M1.6 -0.7L0 0l1.6 0.7z" />
         <path d="M22 -2.5v5" />
       </g>
     ),
@@ -209,7 +209,7 @@ export const MAILINGS_GLYPHS = {
     badge: () => (
       <>
         <path className="wd-s-blue" style={{ strokeWidth: 1.75 }} d={QUESTION} />
-        <circle className="wd-f-blue" cx="23.25" cy="25.25" r="1.15" style={NO_STROKE} />
+        <circle className="wd-f-blue-mark" cx="23.25" cy="25.25" r="1.15" style={NO_STROKE} />
       </>
     ),
   },

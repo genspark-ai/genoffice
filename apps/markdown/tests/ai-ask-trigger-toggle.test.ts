@@ -12,6 +12,8 @@ import { AiAskPopover } from '../src/renderer/components/AiAskPopover'
 let coords: { left: number; right: number; top: number; bottom: number }
 let listeners: Map<string, () => void>
 let noop: () => void
+let sent: string[]
+let queued: string[]
 
 function makeEditor(): Editor {
   const tr: Record<string, unknown> = {}
@@ -53,8 +55,8 @@ function mount(): void {
         editor,
         queueFull: false,
         getItem: () => undefined,
-        onSendNow: noop,
-        onQueueAdd: noop,
+        onSendNow: (text: string) => sent.push(text),
+        onQueueAdd: (text: string) => queued.push(text),
         onQueueUpdate: noop,
         onQueueRemove: noop,
       }),
@@ -68,6 +70,8 @@ beforeEach(() => {
   coords = { left: 10, right: 20, top: 30, bottom: 45 }
   listeners = new Map()
   noop = () => {}
+  sent = []
+  queued = []
 })
 
 afterEach(() => {
@@ -84,5 +88,57 @@ describe('AiAskPopover selection trigger switch (markdown)', () => {
     expect(host.querySelector('.ai-ask-pop')).not.toBeNull()
     act(() => applyAiPanelPrefs({ showAiAskTrigger: false }))
     expect(host.querySelector('.ai-ask-pop')).toBeNull()
+  })
+})
+
+describe('AiAskPopover menu', () => {
+  const field = () => host.querySelector<HTMLInputElement>('.ai-ask-pop-input')!
+  const type = (value: string) =>
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(
+        field(),
+        value,
+      )
+      field().dispatchEvent(new Event('input', { bubbles: true }))
+    })
+  const open = () => act(() => chip()!.click())
+
+  it('runs a quick action at once', () => {
+    mount()
+    open()
+    act(() => host.querySelector<HTMLButtonElement>('.ai-ask-item')!.click())
+    expect(sent).toHaveLength(1)
+    expect(queued).toEqual([])
+    expect(host.querySelector('.ai-ask-pop')).toBeNull()
+  })
+
+  it('sends on Enter and queues only when asked to', () => {
+    mount()
+    open()
+    type('shorter')
+    act(() => {
+      field().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+    })
+    expect(sent).toEqual(['shorter'])
+    act(() => listeners.get('selectionUpdate')!())
+    open()
+    type('later')
+    act(() => host.querySelector<HTMLButtonElement>('.ai-ask-queue')!.click())
+    expect(queued).toEqual(['later'])
+    expect(sent).toHaveLength(1)
+  })
+
+  it('keeps an unsent note as a draft on an outside click', () => {
+    mount()
+    open()
+    type('draft')
+    act(() => {
+      document.body.dispatchEvent(new Event('pointerdown', { bubbles: true }))
+    })
+    expect(host.querySelector('.ai-ask-pop')).toBeNull()
+    expect([...sent, ...queued]).toEqual([])
+    act(() => listeners.get('selectionUpdate')!())
+    open()
+    expect(field().value).toBe('draft')
   })
 })

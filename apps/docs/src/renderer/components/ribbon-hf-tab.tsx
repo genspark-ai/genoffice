@@ -1,18 +1,8 @@
 import { RibbonGroup } from '@genoffice/ui/ribbon-group'
 import { useI18n } from '../i18n/locale'
 import type { HfView } from '../doc-state'
-import {
-  IconCaret,
-  IconCheckbox,
-  IconCheckboxChecked,
-  IconClock,
-  IconClose,
-  IconFooter,
-  IconHeader,
-  IconPageNumber,
-  IconPicture,
-} from './icons'
-import { BIG, toggleDropdown, type TabProps } from './ribbon-tabs'
+import { IconCaret, IconCheckbox, IconCheckboxChecked } from './icons'
+import { toggleDropdown, type TabProps } from './ribbon-tabs'
 import { LengthInput } from './LengthInput'
 import { WordIcon } from './word-icons'
 
@@ -112,7 +102,7 @@ export function HeaderFooterTab({
               onClick={() => toggleDropdown(setDropdown, 'hf-header')}
             >
               <span className="rb-big-icon">
-                <IconHeader size={BIG} />
+                <WordIcon name="header" />
                 <IconCaret />
               </span>
               <span>{t('ribbonHeader')}</span>
@@ -126,7 +116,7 @@ export function HeaderFooterTab({
               onClick={() => toggleDropdown(setDropdown, 'hf-footer')}
             >
               <span className="rb-big-icon">
-                <IconFooter size={BIG} />
+                <WordIcon name="footer" />
                 <IconCaret />
               </span>
               <span>{t('ribbonFooter')}</span>
@@ -140,7 +130,7 @@ export function HeaderFooterTab({
               onClick={() => toggleDropdown(setDropdown, 'hf-pagenum')}
             >
               <span className="rb-big-icon">
-                <IconPageNumber size={BIG} />
+                <WordIcon name="pageNumber" />
                 <IconCaret />
               </span>
               <span>{t('ribbonPageNumber')}</span>
@@ -180,7 +170,7 @@ export function HeaderFooterTab({
               onClick={() => toggleDropdown(setDropdown, 'hf-datetime')}
             >
               <span className="rb-big-icon">
-                <IconClock size={BIG} />
+                <WordIcon name="dateTime32" />
                 <IconCaret />
               </span>
               <span>{t('ribbonHfDateTime')}</span>
@@ -202,7 +192,7 @@ export function HeaderFooterTab({
             onClick={() => act({ type: 'picture' })}
           >
             <span className="rb-big-icon">
-              <IconPicture size={BIG} />
+              <WordIcon name="picture" />
             </span>
             <span>{t('ribbonPicture')}</span>
           </button>
@@ -220,7 +210,7 @@ export function HeaderFooterTab({
             onClick={() => act({ type: 'goto', kind: other })}
           >
             <span className="rb-big-icon">
-              {other === 'header' ? <IconHeader size={BIG} /> : <IconFooter size={BIG} />}
+              <WordIcon name={other === 'header' ? 'hfGoToHeader' : 'hfGoToFooter'} />
             </span>
             <span>{t(other === 'header' ? 'ribbonHfGoToHeader' : 'ribbonHfGoToFooter')}</span>
           </button>
@@ -288,7 +278,7 @@ export function HeaderFooterTab({
             onClick={() => act({ type: 'close' })}
           >
             <span className="rb-big-icon">
-              <IconClose size={BIG} />
+              <WordIcon name="hfClose" />
             </span>
             <span>{t('ribbonHfClose')}</span>
           </button>

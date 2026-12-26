@@ -47,11 +47,12 @@ import { isErrorResult, verifiedFormulaValues } from './formula-values'
 import { COORDINATE_SHIFTING_OPS } from './formula-cached-fallback'
 import { t } from './i18n/locale'
 import { abortStagedEditsTransfer, stageEditsForSave, type StagedEdits } from './save-edits-staging'
+import { EXCEL_MAX_ROW_HEIGHT_PT } from './axis-size-limit'
+import { captureWorkbookView, type WorkbookView } from './save-view-carry'
 import { showToast } from './toast-bus'
 import { captureUndoCarry, hasPendingUndoCarry, stashUndoCarry } from './undo-carry'
 import {
   collectCfStates,
-  getScrollAnchor,
   collectDefinedNamesState,
   collectDvStates,
   collectFilterStates,
@@ -99,18 +100,8 @@ export interface SaveContext {
   externalLinkOps?: () => ExternalLinkOps | null
   /** Saving swaps the session and reinstalls the workbook, which resets the
       view to the first sheet's A1 — stash where the user was so the
-      reinstall lands there instead. `viewRow`/`viewColumn` is the viewport's
-      top-left (scrollToCell scrolls its target to the top-left corner, so
-      restoring the selection cell would shift the whole view). */
-  stashViewRestore: (
-    view: {
-      sheetId: string
-      row: number
-      column: number
-      viewRow: number
-      viewColumn: number
-    } | null,
-  ) => void
+      reinstall lands there instead. */
+  stashViewRestore: (view: WorkbookView | null) => void
 }
 
 /// CSV files whose "keep this format?" question was already answered with
@@ -251,8 +242,6 @@ function locateKey(key: string): { address: string; row: number; column: number 
   if (!Number.isInteger(row) || !Number.isInteger(column) || row < 0 || column < 0) return null
   return { address: formatAddress(row, column), row, column }
 }
-
-const EXCEL_MAX_ROW_HEIGHT_PT = 409.5
 
 /// The height an auto-mode row shows, in points; undefined when the row is
 /// fixed or at the sheet default (the grid never fits a row below it).
@@ -474,40 +463,20 @@ export async function handleSave(
   }
   // Captured at save start (the Ctrl+S moment): the post-save session swap
   // reinstalls the workbook and would otherwise bounce the view to A1.
-  const viewAtSave = (() => {
-    const workbook = ctx.univerRef.current?.univerAPI.getActiveWorkbook()
-    const sheet = workbook?.getActiveSheet()
-    if (!workbook || !sheet) return null
-    // A whole-column selection survives a row deletion with its old endRow,
-    // and building its FRange then throws "Range is out of bounds" — the
-    // view stash is cosmetic and must never block the save.
-    const range = (() => {
-      try {
-        return workbook.getActiveRange()
-      } catch {
-        return null
-      }
-    })()
-    // Capture the scroll anchor, not getVisibleRange: scrollToCell feeds the
-    // same sheetViewStartRow/Column channel, so the restore round-trips
-    // exactly — including RTL sheets (see getScrollAnchor). Fall back to the
-    // selection cell while no scroll render controller exists yet.
-    const anchor = getScrollAnchor(workbook, sheet)
-    const row = range?.getRow() ?? 0
-    const column = range?.getColumn() ?? 0
-    return {
-      sheetId: sheet.getSheetId(),
-      row,
-      column,
-      viewRow: anchor?.row ?? row,
-      viewColumn: anchor?.column ?? column,
-    }
-  })()
+  const viewAtSave = captureWorkbookView(ctx.univerRef.current)
   if (!state) {
     if (mode !== 'recovery') ctx.setMessage(t('appDemoNoSave'))
     return { ok: false }
   }
-  const edits = toSaveEdits(state.editJournal)
+  const edits = toSaveEdits(
+    state.editJournal,
+    (sheetId, row, column) =>
+      ctx.univerRef.current?.univerAPI
+        .getActiveWorkbook()
+        ?.getSheetBySheetId(sheetId)
+        ?.getSheet()
+        .getComposedCellStyleByCellData(row, column, null).ht,
+  )
   const cellsAtSave = snapshotJournalCells(state.editJournal)
   const flushAtSave = captureJournalFlush(state.editJournal)
   const unsavedInJournal = journalSize(state.editJournal)
@@ -1054,7 +1023,11 @@ async function reopenCarryingLateEdits(
   cellsAtSave: JournalCellSnapshot,
   file: WorkbookFile,
 ): Promise<boolean> {
-  if ((await ctx.openLazyWorkbook(file, { continueChat: true })) === false) return false
+  if ((await ctx.openLazyWorkbook(file, { continueChat: true })) === false) {
+    // not consumed: the next workbook to open is not this one
+    ctx.stashViewRestore(null)
+    return false
+  }
   const next = ctx.lazyWorkbookRef.current
   if (!next || next === state) return true
   if (carryLateJournalCells(state.editJournal, cellsAtSave, next.editJournal) > 0) {
@@ -1068,6 +1041,11 @@ async function reopenCarryingLateEdits(
 /// only <message> is meant for the user.
 export function stripIpcErrorWrapper(message: string): string {
   return message.replace(/^Error invoking remote method '[^']+': (?:Error: )?/, '')
+}
+
+/// What the main process said, without the wrapper: the reason why a file did not open.
+export function mainProcessReason(error: unknown): string | undefined {
+  return (error instanceof Error && stripIpcErrorWrapper(error.message)) || undefined
 }
 
 /// Gateway save errors users can trigger through normal editing, keyed by a

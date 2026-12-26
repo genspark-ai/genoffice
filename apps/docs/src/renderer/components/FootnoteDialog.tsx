@@ -5,6 +5,7 @@ import { useI18n } from '../i18n/locale'
 import type { NoteKind } from '../note-format'
 import type { NoteConversion } from '../review-actions'
 import { useModalKeys } from './modal-keys'
+import { SpinField, stepOnGrid } from '@genoffice/ui'
 import { SymbolDialog } from './SymbolDialog'
 
 export type NoteSettings = Record<NoteKind, NoteProps>
@@ -26,6 +27,7 @@ const NUMBER_FORMATS: Array<[string, string]> = [
 
 /** w:numStart as typed: 0 is a value a file can carry */
 const START_AT = /^\d{1,5}$/
+const START_AT_STEP = { step: 1, min: 0, max: 99999 }
 
 const DEFAULTS: Record<NoteKind, Required<NoteProps>> = {
   footnote: { pos: 'pageBottom', numFmt: 'decimal', numStart: 1, numRestart: 'continuous' },
@@ -63,7 +65,7 @@ function ConvertNotesDialog({
     available.toEndnotes ? 'toEndnotes' : 'toFootnotes',
   )
   const option = (value: NoteConversion, label: string) => (
-    <label className="tco-check">
+    <label className="tco-check dlg-check">
       <input
         type="radio"
         name="convert-notes"
@@ -77,14 +79,9 @@ function ConvertNotesDialog({
     </label>
   )
   return (
-    <div
-      className="modal-backdrop"
-      ref={keys.ref}
-      onKeyDown={keys.onKeyDown}
-      onMouseDown={(e) => e.target === e.currentTarget && onClose()}
-    >
+    <div className="modal-backdrop" ref={keys.ref} onKeyDown={keys.onKeyDown}>
       <form
-        className="modal gs-form tco-dialog hlc-dialog convert-notes-dialog"
+        className="modal dlg ins gs-form tco-dialog hlc-dialog convert-notes-dialog"
         noValidate
         onSubmit={(e) => {
           e.preventDefault()
@@ -92,9 +89,13 @@ function ConvertNotesDialog({
         }}
       >
         <h2>{t('ribbonFnDlgConvertTitle')}</h2>
-        {option('toEndnotes', t('ribbonFnDlgConvertToEndnotes'))}
-        {option('toFootnotes', t('ribbonFnDlgConvertToFootnotes'))}
-        {option('swap', t('ribbonFnDlgConvertSwap'))}
+        <div className="dlg-body">
+          <div className="dlg-check-list">
+            {option('toEndnotes', t('ribbonFnDlgConvertToEndnotes'))}
+            {option('toFootnotes', t('ribbonFnDlgConvertToFootnotes'))}
+            {option('swap', t('ribbonFnDlgConvertSwap'))}
+          </div>
+        </div>
         <div className="modal-actions">
           <span />
           <div className="tco-actions-right">
@@ -199,14 +200,9 @@ export function FootnoteDialog({
     : [...NUMBER_FORMATS, [cur.numFmt, cur.numFmt] as [string, string]]
 
   return (
-    <div
-      className="modal-backdrop"
-      ref={keys.ref}
-      onKeyDown={keys.onKeyDown}
-      onMouseDown={(e) => e.target === e.currentTarget && onClose()}
-    >
+    <div className="modal-backdrop" ref={keys.ref} onKeyDown={keys.onKeyDown}>
       <form
-        className="modal gs-form tco-dialog footnote-dialog"
+        className="modal dlg ins ins-one gs-form tco-dialog footnote-dialog"
         noValidate
         onSubmit={(e) => {
           e.preventDefault()
@@ -216,172 +212,198 @@ export function FootnoteDialog({
         }}
       >
         <h2>{t('ribbonFnDlgTitle')}</h2>
-        <fieldset>
-          <legend>{t('ribbonBookmarkSortLocation')}</legend>
-          <div className="tco-grid fn-dlg-grid">
-            <label className="tco-check">
-              <input
-                type="radio"
-                name="note-kind"
-                value="footnote"
-                checked={kind === 'footnote'}
-                onChange={() => show('footnote')}
-              />
-              {t('ribbonGroupFootnotes')}
-            </label>
-            <select
-              name="footnote-pos"
-              aria-label={t('ribbonGroupFootnotes')}
-              disabled={kind !== 'footnote' || scope === 'section'}
-              value={draft.footnote.pos}
-              onChange={(e) => set({ pos: e.target.value as NoteProps['pos'] })}
-            >
-              <option value="pageBottom">{t('ribbonFnDlgBottomOfPage')}</option>
-              <option value="beneathText">{t('ribbonFnDlgBelowText')}</option>
-            </select>
-            <label className="tco-check">
-              <input
-                type="radio"
-                name="note-kind"
-                value="endnote"
-                checked={kind === 'endnote'}
-                onChange={() => show('endnote')}
-              />
-              {t('ribbonFnDlgEndnotes')}
-            </label>
-            <select
-              name="endnote-pos"
-              aria-label={t('ribbonFnDlgEndnotes')}
-              disabled={kind !== 'endnote' || scope === 'section'}
-              value={draft.endnote.pos}
-              onChange={(e) => set({ pos: e.target.value as NoteProps['pos'] })}
-            >
-              <option value="docEnd">{t('ribbonFnDlgEndOfDocument')}</option>
-              <option value="sectEnd">{t('ribbonFnDlgEndOfSection')}</option>
-            </select>
+        <div className="dlg-body">
+          <div className="dlg-panel">
+            <fieldset className="dlg-group">
+              <legend>{t('ribbonBookmarkSortLocation')}</legend>
+              <div className="tco-grid fn-dlg-grid dlg-grid">
+                <label className="tco-check dlg-check">
+                  <input
+                    type="radio"
+                    name="note-kind"
+                    value="footnote"
+                    checked={kind === 'footnote'}
+                    onChange={() => show('footnote')}
+                  />
+                  {t('ribbonGroupFootnotes')}
+                </label>
+                <select
+                  className="dlg-input"
+                  name="footnote-pos"
+                  aria-label={t('ribbonGroupFootnotes')}
+                  disabled={kind !== 'footnote' || scope === 'section'}
+                  value={draft.footnote.pos}
+                  onChange={(e) => set({ pos: e.target.value as NoteProps['pos'] })}
+                >
+                  <option value="pageBottom">{t('ribbonFnDlgBottomOfPage')}</option>
+                  <option value="beneathText">{t('ribbonFnDlgBelowText')}</option>
+                </select>
+                <label className="tco-check dlg-check">
+                  <input
+                    type="radio"
+                    name="note-kind"
+                    value="endnote"
+                    checked={kind === 'endnote'}
+                    onChange={() => show('endnote')}
+                  />
+                  {t('ribbonFnDlgEndnotes')}
+                </label>
+                <select
+                  className="dlg-input"
+                  name="endnote-pos"
+                  aria-label={t('ribbonFnDlgEndnotes')}
+                  disabled={kind !== 'endnote' || scope === 'section'}
+                  value={draft.endnote.pos}
+                  onChange={(e) => set({ pos: e.target.value as NoteProps['pos'] })}
+                >
+                  <option value="docEnd">{t('ribbonFnDlgEndOfDocument')}</option>
+                  <option value="sectEnd">{t('ribbonFnDlgEndOfSection')}</option>
+                </select>
+              </div>
+              <div className="fn-dlg-convert">
+                <button
+                  type="button"
+                  name="convert"
+                  className="dlg-options"
+                  disabled={counts.footnote + counts.endnote === 0}
+                  onClick={() => setConverting(true)}
+                >
+                  {t('ribbonFnDlgConvert')}
+                </button>
+              </div>
+            </fieldset>
+            <fieldset className="dlg-group">
+              <legend>{t('ribbonFnDlgLayout')}</legend>
+              <div className="tco-grid fn-dlg-grid dlg-grid">
+                <span className="dlg-label">{t('ribbonColumns')}</span>
+                <select
+                  className="dlg-input"
+                  name="note-columns"
+                  aria-label={t('ribbonColumns')}
+                  disabled={kind !== 'footnote' || columnsFixed}
+                  value={cols ?? 'match'}
+                  onChange={(e) =>
+                    setCols(e.target.value === 'match' ? null : parseInt(e.target.value, 10))
+                  }
+                >
+                  <option value="match">{t('ribbonFnDlgMatchSection')}</option>
+                  {COLUMN_COUNTS.map((n) => (
+                    <option key={n} value={n}>
+                      {n}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </fieldset>
+            <fieldset className="dlg-group">
+              <legend>{t('ribbonFnDlgFormat')}</legend>
+              <div className="tco-grid fn-dlg-grid dlg-grid">
+                <span className="dlg-label">{t('ribbonListFormatText')}</span>
+                <select
+                  className="dlg-input"
+                  name="note-format"
+                  aria-label={t('ribbonListFormatText')}
+                  value={cur.numFmt}
+                  onChange={(e) => set({ numFmt: e.target.value })}
+                >
+                  {formats.map(([value, label]) => (
+                    <option key={value} value={value}>
+                      {label}
+                    </option>
+                  ))}
+                </select>
+                <span className="dlg-label">{t('ribbonFnDlgCustomMark')}</span>
+                <div className="fn-dlg-mark">
+                  <input
+                    type="text"
+                    className="dlg-input"
+                    name="custom-mark"
+                    aria-label={t('ribbonFnDlgCustomMark')}
+                    maxLength={10}
+                    value={mark}
+                    onChange={(e) => setMark(e.target.value)}
+                  />
+                  <button
+                    type="button"
+                    name="symbol"
+                    className="dlg-options"
+                    onClick={() => setPicking(true)}
+                  >
+                    {t('ribbonBulletSymbol')}…
+                  </button>
+                </div>
+                <span className="dlg-label">{t('ribbonListStartAt')}</span>
+                <SpinField
+                  onStep={(d) => {
+                    const next = stepOnGrid(cur.numStart, d, START_AT_STEP)
+                    setStartText((s) => ({ ...s, [kind]: String(next) }))
+                    set({ numStart: next })
+                  }}
+                >
+                  <input
+                    type="number"
+                    name="note-start"
+                    aria-label={t('ribbonListStartAt')}
+                    min={0}
+                    max={99999}
+                    value={startText[kind]}
+                    onChange={(e) => {
+                      const text = e.target.value
+                      setStartText((s) => ({ ...s, [kind]: text }))
+                      if (START_AT.test(text.trim())) set({ numStart: parseInt(text, 10) })
+                    }}
+                  />
+                </SpinField>
+                <span className="dlg-label">{t('ribbonLnNumbering')}</span>
+                <select
+                  className="dlg-input"
+                  name="note-restart"
+                  aria-label={t('ribbonLnNumbering')}
+                  value={cur.numRestart}
+                  onChange={(e) => set({ numRestart: e.target.value as NoteProps['numRestart'] })}
+                >
+                  <option value="continuous">{t('ribbonBreakContinuous')}</option>
+                  <option value="eachSect">{t('ribbonLnRestartSection')}</option>
+                  {(kind === 'footnote' || cur.numRestart === 'eachPage') && (
+                    // endnotes do not restart on a page: a file's value is listed so the box can show it
+                    <option value="eachPage" disabled={kind !== 'footnote'}>
+                      {t('ribbonLnRestartPage')}
+                    </option>
+                  )}
+                </select>
+              </div>
+            </fieldset>
+            <fieldset className="dlg-group">
+              <legend>{t('ribbonFnDlgApplyChanges')}</legend>
+              <div className="tco-grid fn-dlg-grid dlg-grid">
+                <span className="dlg-label">{t('ribbonFnDlgApplyTo')}</span>
+                <select
+                  className="dlg-input"
+                  name="note-apply-to"
+                  aria-label={t('ribbonFnDlgApplyTo')}
+                  value={scope}
+                  onChange={(e) => applyTo(e.target.value as NoteApplyScope)}
+                >
+                  <option value="document">{t('ribbonPbApplyWhole')}</option>
+                  <option value="section" disabled={!multiSection}>
+                    {t('ribbonPbApplySection')}
+                  </option>
+                </select>
+              </div>
+            </fieldset>
           </div>
-          <div className="fn-dlg-convert">
-            <button
-              type="button"
-              name="convert"
-              disabled={counts.footnote + counts.endnote === 0}
-              onClick={() => setConverting(true)}
-            >
-              {t('ribbonFnDlgConvert')}
-            </button>
-          </div>
-        </fieldset>
-        <fieldset>
-          <legend>{t('ribbonFnDlgLayout')}</legend>
-          <div className="tco-grid fn-dlg-grid">
-            <span>{t('ribbonColumns')}</span>
-            <select
-              name="note-columns"
-              aria-label={t('ribbonColumns')}
-              disabled={kind !== 'footnote' || columnsFixed}
-              value={cols ?? 'match'}
-              onChange={(e) =>
-                setCols(e.target.value === 'match' ? null : parseInt(e.target.value, 10))
-              }
-            >
-              <option value="match">{t('ribbonFnDlgMatchSection')}</option>
-              {COLUMN_COUNTS.map((n) => (
-                <option key={n} value={n}>
-                  {n}
-                </option>
-              ))}
-            </select>
-          </div>
-        </fieldset>
-        <fieldset>
-          <legend>{t('ribbonFnDlgFormat')}</legend>
-          <div className="tco-grid fn-dlg-grid">
-            <span>{t('ribbonListFormatText')}</span>
-            <select
-              name="note-format"
-              aria-label={t('ribbonListFormatText')}
-              value={cur.numFmt}
-              onChange={(e) => set({ numFmt: e.target.value })}
-            >
-              {formats.map(([value, label]) => (
-                <option key={value} value={value}>
-                  {label}
-                </option>
-              ))}
-            </select>
-            <span>{t('ribbonFnDlgCustomMark')}</span>
-            <div className="fn-dlg-mark">
-              <input
-                type="text"
-                name="custom-mark"
-                aria-label={t('ribbonFnDlgCustomMark')}
-                maxLength={10}
-                value={mark}
-                onChange={(e) => setMark(e.target.value)}
-              />
-              <button type="button" name="symbol" onClick={() => setPicking(true)}>
-                {t('ribbonBulletSymbol')}…
-              </button>
-            </div>
-            <span>{t('ribbonListStartAt')}</span>
-            <input
-              type="number"
-              name="note-start"
-              aria-label={t('ribbonListStartAt')}
-              min={0}
-              max={99999}
-              value={startText[kind]}
-              onChange={(e) => {
-                const text = e.target.value
-                setStartText((s) => ({ ...s, [kind]: text }))
-                if (START_AT.test(text.trim())) set({ numStart: parseInt(text, 10) })
-              }}
-            />
-            <span>{t('ribbonLnNumbering')}</span>
-            <select
-              name="note-restart"
-              aria-label={t('ribbonLnNumbering')}
-              value={cur.numRestart}
-              onChange={(e) => set({ numRestart: e.target.value as NoteProps['numRestart'] })}
-            >
-              <option value="continuous">{t('ribbonBreakContinuous')}</option>
-              <option value="eachSect">{t('ribbonLnRestartSection')}</option>
-              {(kind === 'footnote' || cur.numRestart === 'eachPage') && (
-                // endnotes do not restart on a page: a file's value is listed so the box can show it
-                <option value="eachPage" disabled={kind !== 'footnote'}>
-                  {t('ribbonLnRestartPage')}
-                </option>
-              )}
-            </select>
-          </div>
-        </fieldset>
-        <fieldset>
-          <legend>{t('ribbonFnDlgApplyChanges')}</legend>
-          <div className="tco-grid fn-dlg-grid">
-            <span>{t('ribbonFnDlgApplyTo')}</span>
-            <select
-              name="note-apply-to"
-              aria-label={t('ribbonFnDlgApplyTo')}
-              value={scope}
-              onChange={(e) => applyTo(e.target.value as NoteApplyScope)}
-            >
-              <option value="document">{t('ribbonPbApplyWhole')}</option>
-              <option value="section" disabled={!multiSection}>
-                {t('ribbonPbApplySection')}
-              </option>
-            </select>
-          </div>
-        </fieldset>
+        </div>
         <div className="modal-actions">
-          <button type="button" name="apply" disabled={!changed || !startValid} onClick={apply}>
-            {t('ribbonApply')}
-          </button>
+          <span />
           <div className="tco-actions-right">
+            <button type="submit" className="primary" disabled={!startValid}>
+              {t('ribbonInsert')}
+            </button>
             <button type="button" onClick={onClose}>
               {t('ribbonCancel')}
             </button>
-            <button type="submit" className="primary" disabled={!startValid}>
-              {t('ribbonInsert')}
+            <button type="button" name="apply" disabled={!changed || !startValid} onClick={apply}>
+              {t('ribbonApply')}
             </button>
           </div>
         </div>

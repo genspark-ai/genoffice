@@ -37,8 +37,7 @@
       "page": 4,
       "expect": 95.85,
       "tol": 0.6,
-      "note": "S4 after=200 adds 10 (gen 85.83: w:after of a picture-only strip paragraph is not reserved)",
-      "status": "failing"
+      "note": "S4 after=200 adds 10"
     },
     {
       "kind": "pageTextTopPt",

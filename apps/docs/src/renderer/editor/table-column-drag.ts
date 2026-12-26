@@ -1,3 +1,4 @@
+import { paintedTableRect, paintedTableWidth } from './column-layout'
 import type { EditorView } from '@tiptap/pm/view'
 import { Plugin, PluginKey } from '@tiptap/pm/state'
 import { columnResizingPluginKey } from '@tiptap/pm/tables'
@@ -147,12 +148,12 @@ function startDrag(view: EditorView, event: MouseEvent): boolean {
 
   const start = grid.widths
   const startTotal = start.reduce((sum, width) => sum + width, 0)
-  const rect = table.getBoundingClientRect()
+  const rect = paintedTableRect(table)
   // screen px per model px: folds in the canvas zoom and any clamp of the
   // rendered width, so the border stays under the pointer at every zoom
   const screenPerModel = rect.width > 0 ? rect.width / startTotal : 1
   // CSS px per model px (CSS zoom leaves offsetWidth unscaled)
-  const cssPerModel = table.offsetWidth > 0 ? table.offsetWidth / startTotal : 1
+  const cssPerModel = table.offsetWidth > 0 ? paintedTableWidth(table) / startTotal : 1
   const rtl = getComputedStyle(table).direction === 'rtl'
   const startX = event.clientX
   const win = view.dom.ownerDocument.defaultView ?? window

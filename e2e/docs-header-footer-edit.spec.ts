@@ -413,4 +413,38 @@ test.describe('docs header/footer rich editing', () => {
       await closeAndSaveVideo(launched, 'docs-header-footer-edit-keys')
     }
   })
+
+  test('a change of the format alone in the header of a later page is drawn when it is left', async () => {
+    test.setTimeout(150_000)
+    const launched = await launchShell({
+      onboardingSeen: true,
+      videoDir: 'docs-header-footer-edit-format',
+      openFile: docPath,
+    })
+    try {
+      const page = await waitForPageWithUrl(launched.app, '://docs/')
+      await page.waitForFunction(
+        () => Boolean((window as unknown as AidocsWindow).__aidocs?.editor),
+        undefined,
+        { timeout: 30_000 },
+      )
+      await page.waitForTimeout(1500)
+      const header = page.locator('.page-gap-hf.page-hf-header').first()
+      const weight = () =>
+        header.getByText('Plain header').evaluate((el) => Number(getComputedStyle(el).fontWeight))
+      await header.scrollIntoViewIfNeeded()
+      expect(await weight()).toBeLessThan(600)
+      await header.dblclick()
+      await expect(header.locator('.page-hf-editor')).toBeFocused()
+      await page.keyboard.press('ControlOrMeta+a')
+      await page.keyboard.press('ControlOrMeta+b')
+      // the pause hands the format over; the text is the same, so no page is drawn for it
+      await page.waitForTimeout(600)
+      await page.keyboard.press('Escape')
+      await expect(header.locator('.page-hf-editor')).toHaveCount(0)
+      await expect.poll(weight).toBeGreaterThanOrEqual(600)
+    } finally {
+      await closeAndSaveVideo(launched, 'docs-header-footer-edit-format')
+    }
+  })
 })

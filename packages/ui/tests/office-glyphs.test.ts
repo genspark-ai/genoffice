@@ -1,5 +1,5 @@
 /**
- * The shared Office glyphs (src/office-glyphs/) are Docs' Word for Mac
+ * The shared Office glyphs (src/office-glyphs/) are Docs' own
  * drawings under the same keys. Until Docs reads them from here, each entry
  * must stay byte-identical to the Docs copy, so a glyph means the same picture
  * in every app.

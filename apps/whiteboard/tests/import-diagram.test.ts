@@ -1,9 +1,12 @@
 import { deflateRawSync } from 'node:zlib'
 import { describe, expect, it } from 'vitest'
-import { blankBoard, boardSchema, type ArrowShape, type Shape } from '../src/shared/board'
+import { boardSchema, lineEnds, textOf, type ArrowShape, type Shape } from '../src/shared/board'
+import { onePage } from './one-page'
 import { followConnectors } from '../src/renderer/connectors'
 import { extent } from '../src/renderer/geometry'
-import { drawioShapes } from '../src/renderer/import/drawio'
+import { sectionsOf } from '../src/renderer/shape-layout'
+import { withPools } from '../src/renderer/swimlanes'
+import { drawioShapes, type PictureCell } from '../src/renderer/import/drawio'
 import { excalidrawShapes } from '../src/renderer/import/excalidraw'
 import {
   DIAGRAM_FILE_RE,
@@ -11,7 +14,7 @@ import {
   pastedDiagram,
 } from '../src/renderer/import/import-diagram'
 import { hexColor } from '../src/renderer/import/look'
-import { mermaidShapes } from '../src/renderer/import/mermaid'
+import { mermaidShapes, typed } from '../src/renderer/import/mermaid'
 import { htmlText, parseXml } from '../src/renderer/import/xml'
 
 const ids = () => {
@@ -22,7 +25,7 @@ const arrows = (shapes: Shape[]) => shapes.filter((s): s is ArrowShape => s.type
 const named = (shapes: Shape[], text: string) =>
   shapes.find((shape) => 'text' in shape && shape.text === text)!
 const valid = (shapes: Shape[]) => {
-  const parsed = boardSchema.safeParse({ ...blankBoard('t'), shapes: followConnectors(shapes) })
+  const parsed = boardSchema.safeParse(onePage(followConnectors(shapes)))
   expect(parsed.success ? '' : JSON.stringify(parsed.error.issues.slice(0, 3))).toBe('')
 }
 const joined = (shapes: Shape[]) =>
@@ -562,6 +565,312 @@ describe('draw.io', () => {
     expect(line.height).toBeLessThanOrEqual(1e7)
   })
 
+  it('ends an attached edge on its boxes, whatever loose ends the file still holds', async () => {
+    const shapes = (await drawioShapes(
+      model(`
+      <mxCell id="a" value="A" vertex="1" parent="1"><mxGeometry x="0" y="0" width="100" height="40" as="geometry"/></mxCell>
+      <mxCell id="b" value="B" vertex="1" parent="1"><mxGeometry x="300" y="0" width="100" height="40" as="geometry"/></mxCell>
+      <mxCell id="e" edge="1" parent="1" source="a" target="b"><mxGeometry x="6" y="830" width="130" height="100" as="geometry"><mxPoint x="6" y="930" as="sourcePoint"/><mxPoint x="138" y="830" as="targetPoint"/></mxGeometry></mxCell>`),
+      ids(),
+    ))!
+    valid(shapes)
+    const [line] = arrows(followConnectors(shapes))
+    expect(joined(shapes)).toEqual(['A>B'])
+    expect(line.points.map((p) => line.y + p.y)).toEqual([20, 20])
+    // the board stops a line a little short of what it joins
+    expect(line.points.map((p) => line.x + p.x)).toEqual([104, 296])
+  })
+
+  it('draws a flowchart stencil as the library shape it is', async () => {
+    const cell = (id: string, style: string) =>
+      `<mxCell id="${id}" value="${id}" style="${style}" vertex="1" parent="1"><mxGeometry width="80" height="60" as="geometry"/></mxCell>`
+    const shapes = (await drawioShapes(
+      model(
+        cell('plain', 'shape=mxgraph.flowchart.process') +
+          cell('bars', 'shape=process') +
+          cell('choice', 'shape=mxgraph.flowchart.decision') +
+          cell('ref', 'shape=mxgraph.flowchart.on-page_reference') +
+          cell('paper', 'shape=mxgraph.basic.document') +
+          cell('other', 'shape=mxgraph.cisco.misc.route_switch_processor'),
+      ),
+      ids(),
+    ))!
+    valid(shapes)
+    const drawnAs = (text: string) => {
+      const shape = named(shapes, text)
+      return shape.type === 'rectangle' ? (shape.shape ?? 'rectangle') : shape.type
+    }
+    expect(['plain', 'bars', 'choice', 'ref', 'paper', 'other'].map(drawnAs)).toEqual([
+      'rectangle',
+      'predefined',
+      'diamond',
+      'ellipse',
+      'document',
+      'rectangle',
+    ])
+  })
+
+  it("draws a vendor symbol as its icon in the cell's own box, its words where the style sets them", async () => {
+    const shapes = (await drawioShapes(
+      model(`
+      <mxCell id="pc" value="Desk" style="shape=mxgraph.networks.pc;verticalLabelPosition=bottom;verticalAlign=top" vertex="1" parent="1"><mxGeometry x="0" y="0" width="80" height="60" as="geometry"/></mxCell>
+      <mxCell id="sky" value="Sky" style="shape=mxgraph.cisco.storage.cloud" vertex="1" parent="1"><mxGeometry x="0" y="200" width="80" height="60" as="geometry"/></mxCell>
+      <mxCell id="bare" style="shape=mxgraph.networks.router;rotation=90" vertex="1" parent="1"><mxGeometry x="300" y="0" width="40" height="40" as="geometry"/></mxCell>
+      <mxCell id="e" style="exitX=0.5;exitY=1;entryX=0.5;entryY=0" edge="1" parent="1" source="pc" target="sky"><mxGeometry relative="1" as="geometry"/></mxCell>`),
+      ids(),
+    ))!
+    valid(shapes)
+    const label = named(shapes, 'Desk')
+    const icon = shapes.find((shape) => shape.group === label.group && shape !== label)!
+    // the icon fills the cell as a stencil does: the screen, then its stand
+    expect(icon).toMatchObject({ type: 'rectangle', x: 0, y: 0, width: 80, height: 60, text: '' })
+    expect('outline' in icon && icon.outline).toEqual([
+      { d: 'M 0 0 L 1 0 L 1 0.75 L 0 0.75 Z' },
+      { d: 'M 0.5 0.75 L 0.5 1 M 0.25 1 L 0.75 1', fill: 'none' },
+    ])
+    expect(label).toMatchObject({ type: 'text', y: 62, align: 'center' })
+    expect(label.x + label.width / 2).toBe(40)
+    // words the style leaves on the symbol stay on it
+    expect(named(shapes, 'Sky')).toMatchObject({ type: 'rectangle', y: 200, height: 60 })
+    expect(shapes.filter((shape) => shape.type === 'text')).toHaveLength(1)
+    const bare = shapes.find((shape) => shape.x === 300)!
+    expect(bare).toMatchObject({ width: 40, height: 40, rotation: 90 })
+    expect(bare.group).toBeUndefined()
+    // a line leaves the bottom of the cell, not the bottom of a box with room for words
+    const [line] = arrows(followConnectors(shapes))
+    expect(line.points.map((point) => [line.x + point.x, line.y + point.y])).toEqual([
+      [40, 64],
+      [40, 196],
+    ])
+  })
+
+  it("draws draw.io's own basic and UML shapes as the library's", async () => {
+    const kinds = {
+      hexagon: 'hexagon',
+      trapezoid: 'trapezoid',
+      cube: 'cube',
+      callout: 'callout',
+      note: 'annotation',
+      folder: 'folder',
+      step: 'step',
+      cross: 'cross',
+      singleArrow: 'arrowRight',
+      doubleArrow: 'arrowDouble',
+      umlLifeline: 'lifeline',
+      component: 'component',
+      startState: 'startState',
+    }
+    // a figure is a symbol: its icon in the cell's box
+    const figures = ['umlActor', 'actor']
+    const shapes = (await drawioShapes(
+      model(
+        [...Object.keys(kinds), ...figures]
+          .map(
+            (kind) =>
+              `<mxCell id="${kind}" value="${kind}" style="shape=${kind}" vertex="1" parent="1"><mxGeometry width="80" height="60" as="geometry"/></mxCell>`,
+          )
+          .join(''),
+      ),
+      ids(),
+    ))!
+    valid(shapes)
+    expect(
+      Object.fromEntries(shapes.map((s) => [textOf(s), s.type === 'rectangle' ? s.shape : s.type])),
+    ).toEqual({ ...kinds, umlActor: undefined, actor: undefined })
+    for (const figure of figures) {
+      const icon = named(shapes, figure)
+      expect(icon).toMatchObject({ type: 'rectangle', width: 80, height: 60 })
+      expect('outline' in icon && icon.outline?.length).toBeGreaterThan(0)
+    }
+    expect(named(shapes, 'startState').color).toBe('#000000')
+    expect(named(shapes, 'cube').color).toBe('#ffffff')
+    // a block arrow points the way its style turns it, and an actor's name goes under its cell
+    const turned = (await drawioShapes(
+      model(
+        ['west', 'north', 'south']
+          .map(
+            (way) =>
+              `<mxCell id="${way}" value="${way}" style="shape=singleArrow;direction=${way}" vertex="1" parent="1"><mxGeometry width="80" height="60" as="geometry"/></mxCell>`,
+          )
+          .join('') +
+          `<mxCell id="who" value="who" style="shape=umlActor;verticalLabelPosition=bottom" vertex="1" parent="1"><mxGeometry width="30" height="60" as="geometry"/></mxCell>`,
+      ),
+      ids(),
+    ))!
+    valid(turned)
+    // a double arrow that runs up and down is the level one on its side, its words still level
+    const tall = (await drawioShapes(
+      model(
+        `<mxCell id="ud" value="Both" style="shape=doubleArrow;direction=south" vertex="1" parent="1"><mxGeometry width="40" height="100" as="geometry"/></mxCell>`,
+      ),
+      ids(),
+    ))!
+    valid(tall)
+    expect(tall[0]).toMatchObject({
+      shape: 'arrowDouble',
+      x: -30,
+      y: 30,
+      width: 100,
+      height: 40,
+      rotation: 270,
+      text: '',
+    })
+    expect(named(tall, 'Both')).toMatchObject({ type: 'text', group: tall[0].group })
+    expect(named(tall, 'Both')).not.toHaveProperty('rotation')
+    expect(turned.map((s) => (s.type === 'rectangle' ? s.shape : s.type))).toEqual([
+      'arrowLeft',
+      'arrowUp',
+      'arrowDown',
+      undefined,
+      'text',
+    ])
+    const who = named(turned, 'who')
+    const actor = turned.find((s) => s.group === who.group && s !== who)!
+    expect(actor).toMatchObject({ width: 30, height: 60, text: '' })
+    expect(who).toMatchObject({ type: 'text', y: 62 })
+  })
+
+  it('draws a line cell as a rule across its box, or down it, and ends an edge on it', async () => {
+    const shapes = (await drawioShapes(
+      model(`
+      <mxCell id="h" style="line;strokeWidth=2;strokeColor=#ff0000" vertex="1" parent="1"><mxGeometry x="0" y="0" width="200" height="10" as="geometry"/></mxCell>
+      <mxCell id="v" value="Rule" style="line;direction=south" vertex="1" parent="1"><mxGeometry x="300" y="0" width="10" height="100" as="geometry"/></mxCell>
+      <mxCell id="said" value="Only words" style="line;strokeColor=none" vertex="1" parent="1"><mxGeometry x="0" y="400" width="100" height="10" as="geometry"/></mxCell>
+      <mxCell id="gone" style="line;strokeColor=none" vertex="1" parent="1"><mxGeometry x="0" y="300" width="100" height="10" as="geometry"/></mxCell>
+      <mxCell id="r" style="line;rotation=90" vertex="1" parent="1"><mxGeometry x="400" y="0" width="100" height="10" as="geometry"/></mxCell>
+      <mxCell id="a" value="A" vertex="1" parent="1"><mxGeometry x="50" y="100" width="100" height="40" as="geometry"/></mxCell>
+      <mxCell id="e" edge="1" parent="1" source="a" target="h"><mxGeometry relative="1" as="geometry"/></mxCell>`),
+      ids(),
+    ))!
+    valid(shapes)
+    const [across, down, turned, edge] = arrows(shapes)
+    const ends = (line: ArrowShape) => line.points.map((p) => [line.x + p.x, line.y + p.y])
+    expect(ends(across)).toEqual([
+      [0, 5],
+      [200, 5],
+    ])
+    expect(across).toMatchObject({ ends: 'none', strokeWidth: 2, color: '#ff0000' })
+    expect(ends(down)).toEqual([
+      [305, 0],
+      [305, 100],
+    ])
+    expect(down.label).toBe('Rule')
+    // a rule without a stroke keeps its words alone
+    expect(named(shapes, 'Only words')).toMatchObject({ type: 'text', x: -10, width: 120 })
+    expect(ends(turned).map(([x, y]) => [Math.round(x), Math.round(y)])).toEqual([
+      [450, -45],
+      [450, 55],
+    ])
+    expect(ends(edge).at(-1)).toEqual([100, 5])
+  })
+
+  it('keeps a box whose words run upward as the box on its side, its ports with it', async () => {
+    const shapes = (await drawioShapes(
+      model(`
+      <mxCell id="a" value="Lane" style="horizontal=0" vertex="1" parent="1"><mxGeometry x="0" y="0" width="40" height="200" as="geometry"/></mxCell>
+      <mxCell id="b" value="B" vertex="1" parent="1"><mxGeometry x="300" y="20" width="100" height="40" as="geometry"/></mxCell>
+      <mxCell id="t" value="Words" style="text;horizontal=0" vertex="1" parent="1"><mxGeometry x="500" y="0" width="20" height="100" as="geometry"/></mxCell>
+      <mxCell id="d" value="Choice" style="shape=mxgraph.flowchart.decision;horizontal=0" vertex="1" parent="1"><mxGeometry x="600" y="0" width="60" height="100" as="geometry"/></mxCell>
+      <mxCell id="doc" value="Paper" style="shape=document;horizontal=0" vertex="1" parent="1"><mxGeometry x="700" y="0" width="60" height="100" as="geometry"/></mxCell>
+      <mxCell id="tri" value="Up" style="triangle;horizontal=0" vertex="1" parent="1"><mxGeometry x="800" y="0" width="60" height="100" as="geometry"/></mxCell>
+      <mxCell id="e" style="exitX=1;exitY=0.25" edge="1" parent="1" source="a" target="b"><mxGeometry relative="1" as="geometry"/></mxCell>`),
+      ids(),
+    ))!
+    valid(shapes)
+    expect(named(shapes, 'Lane')).toMatchObject({
+      x: -80,
+      y: 80,
+      width: 200,
+      height: 40,
+      rotation: 270,
+    })
+    expect(named(shapes, 'Words')).toMatchObject({ type: 'text', x: 460, y: 40, rotation: 270 })
+    expect(named(shapes, 'Choice')).toMatchObject({ type: 'diamond', width: 100, rotation: 270 })
+    // a shape that would look different on its side stays as it stands
+    expect(named(shapes, 'Paper')).toMatchObject({ width: 60, height: 100 })
+    expect(named(shapes, 'Paper')).not.toHaveProperty('rotation')
+    expect(named(shapes, 'Up')).toMatchObject({ width: 60, height: 100 })
+    expect(named(shapes, 'Up')).not.toHaveProperty('rotation')
+    // the right edge, a quarter of the way down, of the box as it stands
+    expect(arrows(shapes)[0].fromAt).toEqual({ x: 0.75, y: 1 })
+    const [line] = arrows(followConnectors(shapes))
+    expect([line.x + line.points[0].x, line.y + line.points[0].y]).toEqual([44, 50])
+  })
+
+  it('keeps a picture the file holds in the box of its cell, its words under it', async () => {
+    const dot =
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=='
+    const cells = model(`
+      <mxCell id="p" value="Icon" style="image;image=data:image/png,${dot}" vertex="1" parent="1"><mxGeometry x="0" y="0" width="100" height="50" as="geometry"/></mxCell>
+      <mxCell id="s" style="image;image=data:image/svg+xml,PHN2Zy8+" vertex="1" parent="1"><mxGeometry x="200" y="0" width="40" height="40" as="geometry"/></mxCell>
+      <mxCell id="side" value="A caption long enough to wrap onto a second line" style="image;imageAlign=left;imageVerticalAlign=bottom;image=data:image/svg+xml,PHN2Zy8+" vertex="1" parent="1"><mxGeometry x="600" y="0" width="100" height="50" as="geometry"/></mxCell>
+      <mxCell id="enc" value="Turned" style="image;rotation=90;image=data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%2F%3E" vertex="1" parent="1"><mxGeometry x="250" y="0" width="40" height="40" as="geometry"/></mxCell>
+      <mxCell id="round" style="image;imageAspect=0;rotation=180;image=data:image/svg+xml,PHN2Zy8+" vertex="1" parent="1"><mxGeometry x="800" y="0" width="100" height="50" as="geometry"/></mxCell>
+      <mxCell id="on" value="On it" style="shape=image;image=data:image/png,${dot}" vertex="1" parent="1"><mxGeometry x="0" y="300" width="100" height="50" as="geometry"/></mxCell>
+      <mxCell id="over" value="Over it" style="image;verticalLabelPosition=top;image=data:image/png,${dot}" vertex="1" parent="1"><mxGeometry x="200" y="300" width="100" height="50" as="geometry"/></mxCell>
+      <mxCell id="far" value="Far" style="image;image=https://example.com/a.png" vertex="1" parent="1"><mxGeometry x="300" y="0" width="40" height="40" as="geometry"/></mxCell>
+      <mxCell id="e" edge="1" parent="1" source="p" target="far"><mxGeometry relative="1" as="geometry"/></mxCell>`)
+    const plain = (await drawioShapes(cells, ids()))!
+    valid(plain)
+    // a bitmap as it is; a drawing needs a reader; an address elsewhere is never fetched
+    expect(plain.filter((shape) => shape.type === 'image')).toHaveLength(3)
+    // words go where the style sets them: on the picture, or over it
+    const on = named(plain, 'On it')
+    expect(on.y + on.height / 2).toBe(325)
+    const over = named(plain, 'Over it')
+    expect(over.y + over.height).toBe(298)
+    expect(plain.find((shape) => shape.type === 'image')).toMatchObject({
+      x: 0,
+      y: 0,
+      width: 100,
+      height: 50,
+      src: `data:image/png;base64,${dot}`,
+    })
+    expect(named(plain, 'Icon')).toMatchObject({ type: 'text', y: 52, align: 'center' })
+    // a picture and its words move as one
+    expect(named(plain, 'Icon').group).toBeDefined()
+    expect(plain.find((shape) => shape.type === 'image')!.group).toBe(named(plain, 'Icon').group)
+    expect(named(plain, 'Far').type).toBe('rectangle')
+    expect(arrows(plain)[0].from).toBeDefined()
+
+    const asked: [string, PictureCell][] = []
+    const read = (await drawioShapes(cells, ids(), async (src, cell) => {
+      asked.push([src.slice(0, 26), cell])
+      return `data:image/png;base64,${dot}`
+    }))!
+    valid(read)
+    // the reader is told the cell to fill and where the picture sits in it
+    const middle = { stretch: false, alignX: 0.5, alignY: 0.5 }
+    expect(asked).toEqual([
+      ['data:image/png;base64,iVBO', { width: 100, height: 50, ...middle }],
+      ['data:image/svg+xml;base64,', { width: 40, height: 40, ...middle }],
+      ['data:image/svg+xml;base64,', { width: 100, height: 50, ...middle, alignX: 0, alignY: 1 }],
+      ['data:image/svg+xml,%3Csvg%', { width: 40, height: 40, ...middle }],
+      ['data:image/svg+xml;base64,', { width: 100, height: 50, ...middle, stretch: true }],
+      ['data:image/png;base64,iVBO', { width: 100, height: 50, ...middle }],
+      ['data:image/png;base64,iVBO', { width: 100, height: 50, ...middle }],
+    ])
+    // so every picture has its cell's box, turn and ports
+    expect(read.filter((shape) => shape.type === 'image')).toMatchObject([
+      { x: 0, y: 0, width: 100, height: 50 },
+      { x: 200, y: 0, width: 40, height: 40 },
+      { x: 600, y: 0, width: 100, height: 50 },
+      { x: 250, y: 0, width: 40, height: 40, rotation: 90 },
+      { x: 800, y: 0, width: 100, height: 50, rotation: 180 },
+      { x: 0, y: 300 },
+      { x: 200, y: 300 },
+    ])
+    // a label too long for one line has room for the lines it wraps to
+    expect(named(read, 'A caption long enough to wrap onto a second line').height).toBeGreaterThan(
+      30,
+    )
+    // a turned picture's words turn with it: under it as it stands is to its left
+    const caption = named(read, 'Turned')
+    expect(caption).toMatchObject({ type: 'text', rotation: 90 })
+    expect(caption.x + caption.width / 2).toBeLessThan(250)
+    expect(caption.y + caption.height / 2).toBeCloseTo(20)
+  })
+
   it('gives up on a compressed page that unpacks too large', async () => {
     // a page that would read well, were it not padded out to 49 MB
     const padded = model(box('a', 0, 0)).replace('<root>', `<root>${' '.repeat(49 * 1024 * 1024)}`)
@@ -940,6 +1249,337 @@ describe('importing a diagram', () => {
       <mxCell id="e" style="edgeStyle=orthogonalEdgeStyle" edge="1" parent="1" source="a" target="a"><mxGeometry relative="1" as="geometry"/></mxCell>
     </root></mxGraphModel>`
     for (const at of corners) valid((await importDiagram(loop, at, ids()))!)
+  })
+
+  it('reads a draw.io class as one object, its stacked rows the lines of its text', async () => {
+    const row = 'text;html=1;align=left;spacingLeft=4'
+    const stacked = `<mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/>
+      <mxCell id="c" value="Order" style="swimlane;fontStyle=1;childLayout=stackLayout;horizontal=1;startSize=26;swimlaneFillColor=#ffffff;fillColor=none" vertex="1" parent="1"><mxGeometry x="40" y="40" width="160" height="60" as="geometry"/></mxCell>
+      <mxCell id="m" value="+ pay(): void" style="${row}" vertex="1" parent="c"><mxGeometry y="86" width="160" height="26" as="geometry"/></mxCell>
+      <mxCell id="f1" value="+ id: int" style="${row}" vertex="1" parent="c"><mxGeometry y="26" width="160" height="26" as="geometry"/></mxCell>
+      <mxCell id="f2" value="+ total: number" style="${row}" vertex="1" parent="c"><mxGeometry y="52" width="160" height="26" as="geometry"/></mxCell>
+      <mxCell id="r" style="line;html=1;strokeWidth=1" vertex="1" parent="c"><mxGeometry y="78" width="160" height="8" as="geometry"/></mxCell>
+      <mxCell id="o" value="Other" vertex="1" parent="1"><mxGeometry x="300" y="40" width="80" height="40" as="geometry"/></mxCell>
+      <mxCell id="e" edge="1" parent="1" source="o" target="f2"><mxGeometry relative="1" as="geometry"/></mxCell>
+    </root></mxGraphModel>`
+    const shapes = (await drawioShapes(stacked, ids()))!
+    valid(shapes)
+    // the rows and the rule are the class's text, in the order they stand
+    expect(shapes.filter((item) => item.type !== 'arrow')).toHaveLength(2)
+    const order = named(shapes, 'Order\n---\n+ id: int\n+ total: number\n---\n+ pay(): void')
+    expect(order).toMatchObject({ type: 'rectangle', shape: 'umlClass', x: 40, y: 40, width: 160 })
+    expect(order).toMatchObject({ color: '#ffffff' })
+    expect(order).not.toHaveProperty('noFill')
+    // bold is the title's, which a class sets bold anyway: the rows are not
+    expect(order).not.toHaveProperty('bold')
+    // taller than draw.io left it, so its last row is inside it
+    expect(order!.height).toBeGreaterThan(60)
+    // a line to a row is a line to the class
+    expect(arrows(shapes)[0]).toMatchObject({ from: named(shapes, 'Other')!.id, to: order!.id })
+  })
+
+  it('reads a draw.io table with its keys before the names, and a ruled label as a class', async () => {
+    const row = 'shape=partialRectangle;top=0;left=0;right=0;html=1;align=left;spacingLeft=60'
+    const table = `<mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/>
+      <mxCell id="t" value="users" style="swimlane;childLayout=stackLayout;startSize=26;fillColor=#e0e0e0" vertex="1" parent="1"><mxGeometry width="160" height="112" as="geometry"/></mxCell>
+      <mxCell id="a" value="id" style="${row};bottom=1" vertex="1" parent="t"><mxGeometry y="26" width="160" height="26" as="geometry"/></mxCell>
+      <mxCell id="ak" value="PK" style="shape=partialRectangle;part=1" vertex="1" connectable="0" parent="a"><mxGeometry width="56" height="26" as="geometry"/></mxCell>
+      <mxCell id="b" value="name" style="${row};bottom=0" vertex="1" parent="t"><mxGeometry y="52" width="160" height="26" as="geometry"/></mxCell>
+      <mxCell id="h" value="&lt;p&gt;&lt;b&gt;Role&lt;/b&gt;&lt;/p&gt;&lt;hr&gt;&lt;p&gt;Name&lt;/p&gt;&lt;p&gt;Enabled&lt;/p&gt;&lt;hr /&gt;" style="verticalAlign=top;align=left;overflow=fill;html=1" vertex="1" parent="1"><mxGeometry x="300" width="120" height="20" as="geometry"/></mxCell>
+      <mxCell id="n" value="plain" style="swimlane;childLayout=stackLayout" vertex="1" parent="1"><mxGeometry x="500" width="120" height="90" as="geometry"/></mxCell>
+      <mxCell id="nb" value="box" vertex="1" parent="n"><mxGeometry y="30" width="120" height="60" as="geometry"/></mxCell>
+    </root></mxGraphModel>`
+    const shapes = (await drawioShapes(table, ids()))!
+    valid(shapes)
+    expect(named(shapes, 'users\n---\nPK id\n---\nname')).toMatchObject({ shape: 'entity' })
+    expect(named(shapes, 'Role\n---\nName\nEnabled\n---')).toMatchObject({ shape: 'umlClass' })
+    // a stack that holds more than rows of text stays a frame around its cells
+    expect(named(shapes, 'plain')).toMatchObject({ type: 'frame' })
+    expect(named(shapes, 'box')).toMatchObject({ type: 'rectangle' })
+  })
+
+  it("reads a draw.io pool of lanes as the board's pool, and a box of boxes as one that holds them", async () => {
+    const lane = 'swimlane;html=1;startSize=20;horizontal=0'
+    const file = `<mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/>
+      <mxCell id="p" value="Order" style="${lane};childLayout=stackLayout;fillColor=#dae8fc" vertex="1" parent="1"><mxGeometry x="40" y="100" width="520" height="240" as="geometry"/></mxCell>
+      <mxCell id="l1" value="Sales" style="${lane}" vertex="1" parent="p"><mxGeometry x="20" width="500" height="120" as="geometry"/></mxCell>
+      <mxCell id="s" value="Quote" style="rounded=1" vertex="1" parent="l1"><mxGeometry x="60" y="30" width="100" height="50" as="geometry"/></mxCell>
+      <mxCell id="l2" value="Stock" style="${lane};fillColor=#fff2cc" vertex="1" parent="p"><mxGeometry x="20" y="120" width="500" height="120" as="geometry"/></mxCell>
+      <mxCell id="k" value="Pick" vertex="1" parent="l2"><mxGeometry x="260" y="30" width="100" height="50" as="geometry"/></mxCell>
+      <mxCell id="e" edge="1" parent="p" source="s" target="k"><mxGeometry relative="1" as="geometry"/></mxCell>
+      <mxCell id="q" value="Teams" style="swimlane;startSize=30" vertex="1" parent="1"><mxGeometry x="700" y="100" width="300" height="230" as="geometry"/></mxCell>
+      <mxCell id="q1" value="A" style="swimlane" vertex="1" parent="q"><mxGeometry y="30" width="100" height="200" as="geometry"/></mxCell>
+      <mxCell id="q2" value="B" style="swimlane" vertex="1" parent="q"><mxGeometry x="100" y="30" width="200" height="200" as="geometry"/></mxCell>
+      <mxCell id="c" value="Zone" style="rounded=1;verticalAlign=top;fillColor=#f5f5f5" vertex="1" parent="1"><mxGeometry x="40" y="500" width="300" height="200" as="geometry"/></mxCell>
+      <mxCell id="c1" value="Node" vertex="1" parent="c"><mxGeometry x="20" y="60" width="100" height="50" as="geometry"/></mxCell>
+      <mxCell id="d" value="Empty" style="container=1;verticalAlign=bottom" vertex="1" parent="1"><mxGeometry x="400" y="500" width="200" height="200" as="geometry"/></mxCell>
+      <mxCell id="g" value="Loose" style="swimlane" vertex="1" parent="1"><mxGeometry x="700" y="500" width="300" height="200" as="geometry"/></mxCell>
+      <mxCell id="g1" value="Off" style="swimlane" vertex="1" parent="g"><mxGeometry x="40" y="60" width="100" height="100" as="geometry"/></mxCell>
+    </root></mxGraphModel>`
+    const shapes = (await drawioShapes(file, ids()))!
+    valid(shapes)
+    const box = (text: string) => {
+      const shape = named(shapes, text)!
+      return [shape.type, shape.x, shape.y, shape.width, shape.height]
+    }
+    // rows where the titles run up the side: the lanes take the pool's box, its title above
+    expect(box('Order')).toEqual(['pool', 40, 60, 520, 40])
+    expect(box('Sales')).toEqual(['lane', 40, 100, 520, 120])
+    expect(box('Stock')).toEqual(['lane', 40, 220, 520, 120])
+    const parts = ['Order', 'Sales', 'Stock'].map((text) => named(shapes, text)!)
+    expect(new Set(parts.map((part) => part.group)).size).toBe(1)
+    expect(parts.map((part) => part.color)).toEqual(['#dae8fc', '#f1f5f9', '#fff2cc'])
+    // what sits in a lane stays where it was drawn, and its lines stay on it
+    expect(box('Quote').slice(1, 3)).toEqual([120, 130])
+    expect(box('Pick').slice(1, 3)).toEqual([320, 250])
+    expect(arrows(shapes)[0]).toMatchObject({
+      from: named(shapes, 'Quote')!.id,
+      to: named(shapes, 'Pick')!.id,
+    })
+    // columns where they lie on top: the lanes in their places under the title bar
+    expect(box('Teams')).toEqual(['pool', 700, 90, 300, 40])
+    expect(box('A')).toEqual(['lane', 700, 130, 100, 200])
+    expect(box('B')).toEqual(['lane', 800, 130, 200, 200])
+    expect(named(shapes, 'B')).toMatchObject({ vertical: true })
+    // a box with cells of its own keeps its look and holds them, its title where it was set
+    expect(named(shapes, 'Zone')).toMatchObject({
+      type: 'rectangle',
+      shape: 'rounded',
+      holds: true,
+      valign: 'top',
+      color: '#f5f5f5',
+    })
+    expect(named(shapes, 'Empty')).toMatchObject({ holds: true, valign: 'bottom' })
+    expect(named(shapes, 'Node')!.holds).toBeUndefined()
+    // swimlanes that do not lie side by side across their parent stay frames
+    expect(box('Loose')[0]).toBe('frame')
+    expect(box('Off')[0]).toBe('frame')
+  })
+
+  it('reads draw.io pools whatever their order, span and lines, and a box on its side that holds', async () => {
+    const lane = 'swimlane;startSize=20;horizontal=0'
+    const file = `<mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/>
+      <mxCell id="i1" value="In one" style="swimlane" vertex="1" parent="l1"><mxGeometry x="20" width="200" height="100" as="geometry"/></mxCell>
+      <mxCell id="i2" value="In two" style="swimlane" vertex="1" parent="l1"><mxGeometry x="220" width="280" height="100" as="geometry"/></mxCell>
+      <mxCell id="l1" value="Sales" style="${lane}" vertex="1" parent="p"><mxGeometry x="20" width="500" height="100" as="geometry"/></mxCell>
+      <mxCell id="l2" value="Stock" style="${lane}" vertex="1" parent="p"><mxGeometry x="20" y="100" width="500" height="100" as="geometry"/></mxCell>
+      <mxCell id="p" value="Order" style="${lane}" vertex="1" parent="1"><mxGeometry x="40" y="100" width="520" height="200" as="geometry"/></mxCell>
+      <mxCell id="o" value="Out" vertex="1" parent="1"><mxGeometry x="800" y="170" width="100" height="60" as="geometry"/></mxCell>
+      <mxCell id="e" edge="1" parent="1" source="p" target="o"><mxGeometry relative="1" as="geometry"/></mxCell>
+      <mxCell id="s" value="Short" style="${lane}" vertex="1" parent="1"><mxGeometry x="40" y="500" width="520" height="200" as="geometry"/></mxCell>
+      <mxCell id="s1" value="Half" style="${lane}" vertex="1" parent="s"><mxGeometry x="20" width="250" height="100" as="geometry"/></mxCell>
+      <mxCell id="s2" value="Whole" style="${lane}" vertex="1" parent="s"><mxGeometry x="20" y="100" width="500" height="100" as="geometry"/></mxCell>
+      <mxCell id="v" value="Side" style="horizontal=0;verticalAlign=top" vertex="1" parent="1"><mxGeometry x="700" y="500" width="300" height="200" as="geometry"/></mxCell>
+      <mxCell id="v1" value="Kept" vertex="1" parent="v"><mxGeometry x="60" y="60" width="100" height="50" as="geometry"/></mxCell>
+    </root></mxGraphModel>`
+    const shapes = (await drawioShapes(file, ids()))!
+    valid(shapes)
+    const kind = (text: string) => named(shapes, text)!.type
+    // the pool is found from the outside in: its lanes stay lanes, what lies in them frames
+    expect(['Order', 'Sales', 'Stock', 'In one', 'In two'].map(kind)).toEqual([
+      'pool',
+      'lane',
+      'lane',
+      'frame',
+      'frame',
+    ])
+    // a line to the pool ends on the side of the whole pool, on its way from the pool's middle
+    const line = arrows(shapes)[0]
+    expect(line.x).toBe(560)
+    expect(line.y + line.points[0].y).toBeCloseTo(180 + (20 * 260) / 550)
+    // a lane that does not reach across its parent leaves both as frames
+    expect(['Short', 'Half', 'Whole'].map(kind)).toEqual(['frame', 'frame', 'frame'])
+    // a box whose words run up its side holds what lies in it, as it stands
+    const side = named(shapes, 'Side')!
+    expect(side).toMatchObject({ holds: true, rotation: 270 })
+    expect([...withPools(shapes, new Set([side.id]))].sort()).toEqual(
+      [side.id, named(shapes, 'Kept')!.id].sort(),
+    )
+  })
+
+  it('reads a Mermaid class diagram as classes with their sections and UML line ends', () => {
+    const shapes = mermaidShapes(
+      `classDiagram
+        class Animal {
+          <<abstract>>
+          +String name
+          +makeSound() void
+        }
+        class Dog { +fetch() }
+        class Cat
+        Cat : +purr()
+        Animal <|-- Dog
+        Animal <|-- Cat : is a
+        Owner "1" o-- "*" Animal : owns
+        Dog ..> Food
+        class Box~T~["Generic box"]`,
+      ids(),
+    )!
+    valid(shapes)
+    const animal = named(
+      shapes,
+      '\u00ababstract\u00bb\nAnimal\n---\n+String name\n---\n+makeSound() void',
+    )
+    expect(animal).toMatchObject({ type: 'rectangle', shape: 'umlClass' })
+    // tall enough for every row, as the board lays them out
+    expect(sectionsOf(animal)!.bottom).toBeLessThanOrEqual(animal.height)
+    const dog = named(shapes, 'Dog\n---\n---\n+fetch()')
+    const cat = named(shapes, 'Cat\n---\n---\n+purr()')
+    expect(named(shapes, 'Generic box')).toMatchObject({ shape: 'umlClass' })
+    const line = (from: Shape, to: Shape) =>
+      arrows(shapes).find((arrow) => arrow.from === from.id && arrow.to === to.id)!
+    // the hollow triangle is at the parent, the line's start
+    expect(lineEnds(line(animal, dog))).toEqual({ start: 'hollowTriangle', end: 'none' })
+    expect(line(animal, cat)).toMatchObject({ label: 'is a' })
+    const owns = line(named(shapes, 'Owner'), animal)
+    expect(lineEnds(owns)).toEqual({ start: 'hollowDiamond', end: 'none' })
+    expect(owns.label).toBe('1 owns *')
+    const uses = line(dog, named(shapes, 'Food'))
+    expect(uses).toMatchObject({ dash: 'dash' })
+    expect(lineEnds(uses)).toEqual({ start: 'none', end: 'open' })
+    expect(pastedDiagram('classDiagram\n  A <|-- B')).toBe(true)
+  })
+
+  it('reads a class diagram as Mermaid does where its marks and braces are close to its names', () => {
+    const shapes = mermaidShapes(
+      `classDiagram
+        accTitle: Orders
+        accDescr {
+          Told to a screen reader only
+        }
+        class Box~T~ {
+          +List~T~ items
+          +take() T }
+        class order
+        Box~T~ -- order
+        cart --o order
+        order o-- "many" item`,
+      ids(),
+    )!
+    valid(shapes)
+    const texts = shapes.flatMap((shape) => ('text' in shape ? [shape.text] : []))
+    // nothing of the accessibility lines, and the type parameter in the title and the rows
+    expect(texts.sort()).toEqual(
+      ['Box<T>\n---\n+List<T> items\n---\n+take() T', 'cart', 'item', 'order'].sort(),
+    )
+    const box = named(shapes, 'Box<T>\n---\n+List<T> items\n---\n+take() T')
+    const order = named(shapes, 'order')
+    const line = (from: Shape, to: Shape) =>
+      arrows(shapes).find((arrow) => arrow.from === from.id && arrow.to === to.id)!
+    // an `o` that begins a name is the name's
+    expect(lineEnds(line(box, order))).toEqual({ start: 'none', end: 'none' })
+    expect(lineEnds(line(named(shapes, 'cart'), order))).toEqual({
+      start: 'none',
+      end: 'hollowDiamond',
+    })
+    const holds = line(order, named(shapes, 'item'))
+    expect(lineEnds(holds)).toEqual({ start: 'hollowDiamond', end: 'none' })
+    expect(holds.label).toBe('many')
+    // type parameters one inside another, a visibility tilde, a mark against a quoted name, and
+    // a last row that closes its block after braces of its own
+    const close = mermaidShapes(
+      `classDiagram
+        class Store {
+          ~Map~K~ byName
+          +Pair~K, V~ both
+          +List~List~int~~ rows
+          +Set~ T ~ loose
+          +find(key) Set~T~ {query} }
+        class Shelf
+        \`Store\`o--Shelf`,
+      ids(),
+    )!
+    valid(close)
+    const store = named(
+      close,
+      'Store\n---\n~Map<K> byName\n+Pair<K, V> both\n+List<List<int>> rows\n+Set< T > loose\n---\n+find(key) Set<T> {query}',
+    )
+    expect(named(close, 'Shelf')).toMatchObject({ shape: 'umlClass' })
+    expect(lineEnds(arrows(close)[0])).toEqual({ start: 'hollowDiamond', end: 'none' })
+    expect(arrows(close)[0]).toMatchObject({ from: store.id })
+  })
+
+  it('writes the type parameters of a member with angle brackets', () => {
+    const written: [string, string][] = [
+      ['+List~int~ items', '+List<int> items'],
+      ['+List~List~int~~ rows', '+List<List<int>> rows'],
+      ['+Pair~K, V~ both', '+Pair<K, V> both'],
+      ['+Triple~A, B, C~ three', '+Triple<A, B, C> three'],
+      ['+Map~K, List~V~~ nested', '+Map<K, List<V>> nested'],
+      // a tilde that opens the member is its visibility
+      ['~Map~K~ byName', '~Map<K> byName'],
+      ['~Map~String, int~ byName', '~Map<String, int> byName'],
+      ['~count', '~count'],
+      ['+Set~ T ~ loose', '+Set< T > loose'],
+      ['+List~T~name', '+List<T>name'],
+      ['+find(List~A~ a, Map~B~ b) Set~T~', '+find(List<A> a, Map<B> b) Set<T>'],
+      ['Box~T~', 'Box<T>'],
+      // types written against the names after them are still one after another
+      ['+pair(List~A~a, Map~B~b)', '+pair(List<A>a, Map<B>b)'],
+      ['+deep~Map~K, List~V~~~x', '+deep<Map<K, List<V>>>x'],
+      // a type inside another that is not the last of its parameters
+      ['+Map~List~K~, V~ byList', '+Map<List<K>, V> byList'],
+      ['+Fn~Pair~A, B~, List~C~~ f', '+Fn<Pair<A, B>, List<C>> f'],
+      ['+two(Map~List~K~, V~ a, Set~T~ b)', '+two(Map<List<K>, V> a, Set<T> b)'],
+      // types one after another, written close and written loose in the same member
+      ['+mix(List~A~a, Set~ B ~ b)', '+mix(List<A>a, Set< B > b)'],
+      ['+mix(Set~ B ~ b, List~A~a, Q~C~c)', '+mix(Set< B > b, List<A>a, Q<C>c)'],
+      // types inside one another more than once, loose, before another parameter
+      ['+m(Map~ List~ K ~, V ~ a)', '+m(Map< List< K >, V > a)'],
+      ['+deep~A~B~C~D~~~, E~ x', '+deep<A<B<C<D>>>, E> x'],
+      ['+f(A~B~C~~ x, D~E~ y, F~ G~H~ ~ z)', '+f(A<B<C>> x, D<E> y, F< G<H> > z)'],
+      // a tilde with nothing to pair with is left as it is
+      ['+odd~T', '+odd~T'],
+    ]
+    for (const [from, to] of written) expect(typed(from)).toBe(to)
+    // parameters by the tens of thousands are read without running out of stack
+    const many = Array.from({ length: 50000 }, (_, index) => `T${index}`).join(', ')
+    expect(typed(`+Wide~${many}~ all`)).toBe(`+Wide<${many}> all`)
+  })
+
+  it('reads a Mermaid entity-relationship diagram as tables joined by their counts', () => {
+    const shapes = mermaidShapes(
+      `erDiagram
+        CUSTOMER ||--o{ ORDER : places
+        CUSTOMER }|..|{ DELIVERY-ADDRESS : uses
+        CUSTOMER {
+          string name
+          string custNumber PK
+          string sector FK "its sector"
+        }
+        ORDER {
+          int orderNumber PK, FK
+        }`,
+      ids(),
+    )!
+    valid(shapes)
+    const customer = named(
+      shapes,
+      'CUSTOMER\n---\nname: string\nPK custNumber: string\nFK sector: string',
+    )
+    expect(customer).toMatchObject({ type: 'rectangle', shape: 'entity' })
+    const order = named(shapes, 'ORDER\n---\nPK,FK orderNumber: int')
+    const address = named(shapes, 'DELIVERY-ADDRESS')
+    const [places, uses] = arrows(shapes)
+    expect(places).toMatchObject({ from: customer.id, to: order.id, label: 'places' })
+    expect(lineEnds(places)).toEqual({ start: 'onlyOne', end: 'zeroOrMany' })
+    expect(uses).toMatchObject({ to: address.id, dash: 'dash' })
+    expect(lineEnds(uses)).toEqual({ start: 'oneOrMany', end: 'oneOrMany' })
+    // a block closed at the end of its last row, and the other ways a dashed line is written
+    const more = mermaidShapes(
+      `erDiagram
+        A {
+          int id PK }
+        A ||.-o{ B : has
+        A ||-.o{ C : has`,
+      ids(),
+    )!
+    valid(more)
+    expect(named(more, 'A\n---\nPK id: int')).toMatchObject({ shape: 'entity' })
+    expect(arrows(more).map((arrow) => arrow.dash)).toEqual(['dash', 'dash'])
+    expect(pastedDiagram('erDiagram\n  A ||--o{ B : has')).toBe(true)
+    // a header with nothing joined under it stays words
+    expect(pastedDiagram('erDiagram\n  A')).toBe(false)
   })
 
   it('knows the files it reads by their names', () => {

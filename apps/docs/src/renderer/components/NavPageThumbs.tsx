@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { paintedBlockBottom } from '../editor/column-layout'
 import { PAGE_TURN_SEL } from '../editor/pagination-gaps'
 import { pagePaperEdges, pageReaderShadow, type PageCut } from '../pagination-cuts'
 import type { Editor } from '@tiptap/core'
@@ -47,13 +48,14 @@ export function snapshotPages(
   const blocks: ThumbBlock[] = []
   for (const el of Array.from(pm.children) as HTMLElement[]) {
     const r = el.getBoundingClientRect()
-    if (r.height === 0 || r.width === 0) continue
+    const height = paintedBlockBottom(el, r) - r.top
+    if (height === 0 || r.width === 0) continue
     blocks.push({
       el,
       top: (r.top - wrapRect.top) / zoom,
       left: (r.left - wrapRect.left) / zoom,
       width: r.width / zoom,
-      height: r.height / zoom,
+      height: height / zoom,
     })
   }
   const vars = (docZoom.getAttribute('style') ?? '')

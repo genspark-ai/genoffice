@@ -13,18 +13,23 @@ test('the whiteboard inserts a picture of the board into a new document and a ne
     boardPath,
     JSON.stringify({
       format: 'genoffice-whiteboard',
-      version: 1,
+      version: 2,
       title: 'Plan',
-      shapes: [
+      pages: [
         {
-          id: 'a',
-          type: 'rectangle',
-          x: 0,
-          y: 0,
-          width: 240,
-          height: 120,
-          color: '#ffffff',
-          text: 'Plan',
+          id: 'page',
+          shapes: [
+            {
+              id: 'a',
+              type: 'rectangle',
+              x: 0,
+              y: 0,
+              width: 240,
+              height: 120,
+              color: '#ffffff',
+              text: 'Plan',
+            },
+          ],
         },
       ],
     }),

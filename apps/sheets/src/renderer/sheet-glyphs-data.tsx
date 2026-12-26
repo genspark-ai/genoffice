@@ -70,7 +70,7 @@ function LockBody() {
   return (
     <>
       <rect
-        className="wd-f-orange"
+        className="wd-f-orange-mark"
         style={{ stroke: 'none' }}
         x="21.5"
         y="21.5"
@@ -87,7 +87,7 @@ function LockBody() {
         height="7"
         rx="0.75"
       />
-      <g className="wd-f-orange" style={{ stroke: 'none' }}>
+      <g className="wd-f-orange-mark" style={{ stroke: 'none' }}>
         <circle cx="26" cy="25.5" r="1.1" />
         <rect x="25.5" y="25.5" width="1" height="2.5" />
       </g>
@@ -98,7 +98,7 @@ function LockBadge() {
   return (
     <>
       <path
-        className="wd-f-orange"
+        className="wd-f-orange-mark"
         style={{ stroke: 'none' }}
         d="M22.5 22v-4a3.5 3.5 0 0 1 7 0v4H28v-4a2 2 0 0 0-4 0v4z"
       />
@@ -111,7 +111,7 @@ function OpenLockBadge() {
   return (
     <>
       <path
-        className="wd-f-orange"
+        className="wd-f-orange-mark"
         style={{ stroke: 'none' }}
         d="M29.5 22v-6.5a3.5 3.5 0 0 0-7 0v1.5H24v-1.5a2 2 0 0 1 4 0V22z"
       />
@@ -557,7 +557,7 @@ export const DATA_GLYPHS = {
           width="15"
           height="6"
         />
-        <path className="wd-s-blue" style={{ strokeWidth: 1.5 }} d="M3.5 12.5h16v7h-16z" />
+        <path className="wd-s-blue-fill" style={{ strokeWidth: 1.5 }} d="M3.5 12.5h16v7h-16z" />
       </>
     ),
     knock: () => <PencilClear />,

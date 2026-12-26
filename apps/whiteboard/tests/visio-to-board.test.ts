@@ -16,8 +16,8 @@ import {
   imageRel,
   shape as xmlShape,
 } from '../../../packages/vsdx-reader/tests/fixture'
-import { visioToBoard } from '../src/main/visio-to-board'
-import { boardSchema, type ArrowShape, type Shape } from '../src/shared/board'
+import { undrawnPictures, visioToBoard } from '../src/main/visio-to-board'
+import { boardSchema, lineEnds, type ArrowShape, type Shape } from '../src/shared/board'
 import { NO_PEN, brush, emf, rectangle, select } from './emf-fixture'
 
 const style = {
@@ -101,9 +101,10 @@ function convert(doc: Partial<VisioDocument> | Partial<VisioPage>, options = {})
     'pages' in doc
       ? { backgrounds: [], warnings: [], pages: [], ...doc }
       : { pages: [page(doc as Partial<VisioPage>)], backgrounds: [], warnings: [] }
-  const result = visioToBoard(document, { title: 'Drawing', ...options })
-  expect(boardSchema.safeParse(result.board).success).toBe(true)
-  return result
+  const { board, notes } = visioToBoard(document, { title: 'Drawing', ...options })
+  expect(boardSchema.safeParse(board).success).toBe(true)
+  // most drawings here have one page: `board` reads as that page under the board's title
+  return { board: { title: board.title, ...board.pages[0] }, pages: board.pages, notes }
 }
 
 const types = (shapes: Shape[]) =>
@@ -690,6 +691,63 @@ describe('visioToBoard connectors', () => {
     expect(start.y).toBeGreaterThanOrEqual(80)
   })
 
+  it('keeps the bends of a line that loops back round the outside of its two shapes', () => {
+    const { board } = convert({
+      shapes: [
+        shape('1', { text: 'Step' }),
+        shape('2', { text: 'Check', box: { x: 0, y: 200, width: 120, height: 80 } }),
+      ],
+      connectors: [
+        connector('3', {
+          beginShapeId: '2',
+          endShapeId: '1',
+          routing: 'rightAngle',
+          begin: { x: 0, y: 240 },
+          end: { x: 0, y: 40 },
+          points: [
+            { x: 0, y: 240 },
+            { x: -24, y: 240 },
+            { x: -24, y: 40 },
+            { x: 0, y: 40 },
+          ],
+        }),
+      ],
+    })
+    const [arrow] = arrows(board.shapes)
+    expect(arrow).toMatchObject({ from: 'v2', to: 'v1', route: 'straight' })
+    expect(arrow.axis).toBeUndefined()
+    const path = arrow.points.map((p) => ({ x: arrow.x + p.x, y: arrow.y + p.y }))
+    expect(path).toHaveLength(4)
+    expect(path[1].x).toBeCloseTo(path[2].x)
+    expect(path[1].x).toBeLessThan(0)
+  })
+
+  it('routes a line that only reaches past the box a turned shape is kept in', () => {
+    const { board } = convert({
+      shapes: [
+        shape('1', { box: { x: 0, y: 0, width: 160, height: 40 }, rotation: 30 }),
+        shape('2', { box: { x: 300, y: 200, width: 120, height: 80 } }),
+      ],
+      connectors: [
+        connector('3', {
+          beginShapeId: '1',
+          endShapeId: '2',
+          routing: 'rightAngle',
+          begin: { x: 80, y: -30 },
+          end: { x: 300, y: 240 },
+          points: [
+            { x: 80, y: -30 },
+            { x: 200, y: -30 },
+            { x: 200, y: 240 },
+            { x: 300, y: 240 },
+          ],
+        }),
+      ],
+    })
+    expect(board.shapes[0]).toMatchObject({ rotation: expect.any(Number) })
+    expect(arrows(board.shapes)[0]).toMatchObject({ from: 'v1', to: 'v2', route: 'elbow' })
+  })
+
   it('attaches a glued connector drawn as a bow as a curved arrow', () => {
     const { board } = convert({
       shapes: nodes,
@@ -915,6 +973,22 @@ describe('visioToBoard text in several sizes and lines across words', () => {
       { type: 'text', text: 'model\nplace', fontSize: 10, align: 'right', y: 27, height: 27 },
     ])
     expect(board.shapes[0].group).toBe(board.shapes[1].group)
+  })
+
+  it('underlines only the lines that are underlined', () => {
+    const { board } = convert({
+      shapes: [
+        shape('1', {
+          kind: 'text',
+          text: 'Name\nplace',
+          textStyle: { ...style, size: 10, underline: true, vertical: 'top' },
+          textRuns: [{ ...run('Name\n', 10), underline: true }, run('place', 10)],
+          box: { x: 0, y: 0, width: 200, height: 30 },
+        }),
+      ],
+    })
+    expect(board.shapes).toMatchObject([{ text: 'Name', underline: true }, { text: 'place' }])
+    expect('underline' in board.shapes[1]).toBe(false)
   })
 
   it('keeps text taller than its block against the edge it is set to', () => {
@@ -1421,6 +1495,30 @@ describe('visioToBoard groups', () => {
     expect(notes).toEqual([])
   })
 
+  it('draws the lines that are parts of a stencil group, with the object the group became', () => {
+    const { board } = convert({
+      shapes: [
+        shape('1', { kind: 'group', masterName: 'Dimension' }),
+        shape('2', { parentId: '1', fill: { color: '#c6e0b4', themed: false } }),
+      ],
+      connectors: [
+        connector('3', {
+          parentId: '1',
+          begin: { x: 0, y: 90 },
+          end: { x: 120, y: 90 },
+          beginShapeId: '2',
+        }),
+      ],
+    })
+    expect(board.shapes.map((item) => item.type)).toEqual(['rectangle', 'arrow'])
+    const [line] = arrows(board.shapes)
+    // glued to a part of its own stencil: it stays where it was drawn and moves with the object
+    expect(line).toMatchObject({ x: 0, y: 90 })
+    expect(line.from).toBeUndefined()
+    expect(line.group).toBeDefined()
+    expect(line.group).toBe(board.shapes[0].group)
+  })
+
   it('keeps the words of several parts of a stencil group where each part puts them', () => {
     const { board } = convert({
       shapes: [
@@ -1585,6 +1683,101 @@ describe('visioToBoard swimlanes and containers', () => {
     expect(first.type === 'lane' && first.vertical).toBeFalsy()
   })
 
+  it('paints the title bar and lane headers as the drawing does, the title where it lies', () => {
+    const white = { ...style, color: '#ffffff' }
+    const edge = { ...line, color: '#2d5171' }
+    const header = (id: string, parentId: string, text: string, color: string) =>
+      shape(id, { parentId, text, textStyle: white, fill: { color, themed: false }, line: edge })
+    const { board } = convert({
+      shapes: [
+        shape('1', {
+          kind: 'container',
+          masterName: 'CFF Container',
+          box: { x: 100, y: 40, width: 800, height: 460 },
+        }),
+        shape('2', {
+          parentId: '1',
+          text: 'Order handling',
+          textStyle: white,
+          fill: { color: '#3d64ac', themed: false },
+          box: { x: 100, y: 40, width: 800, height: 36 },
+        }),
+        lane('3', 100, ''),
+        header('4', '3', 'Customer', '#ff0000'),
+        lane('5', 300, ''),
+        header('6', '5', 'Sales', '#00b050'),
+      ],
+    })
+    expect(board.shapes).toMatchObject([
+      { type: 'pool', text: 'Order handling', y: 40, height: 36 },
+      { type: 'lane', text: 'Customer', color: '#ff0000', stroke: '#2d5171' },
+      { type: 'lane', text: 'Sales', color: '#00b050', textColor: '#ffffff' },
+    ])
+    expect(board.shapes[0]).toMatchObject({ color: '#3d64ac', textColor: '#ffffff' })
+  })
+
+  it('letters a title bar with no words of its own as the container that names it', () => {
+    const { board } = convert({
+      shapes: [
+        shape('1', {
+          kind: 'container',
+          masterName: 'CFF Container',
+          container: { header: 'Order handling' },
+          textStyle: { ...style, color: '#ffffff' },
+          box: { x: 100, y: 60, width: 800, height: 440 },
+        }),
+        shape('2', {
+          parentId: '1',
+          fill: { color: '#3d64ac', themed: false },
+          box: { x: 100, y: 60, width: 800, height: 40 },
+        }),
+        lane('3', 100, 'Customer'),
+        lane('4', 300, 'Sales'),
+      ],
+    })
+    expect(board.shapes[0]).toMatchObject({
+      type: 'pool',
+      text: 'Order handling',
+      color: '#3d64ac',
+      textColor: '#ffffff',
+    })
+  })
+
+  it('leaves out the list Visio keeps the lanes in, and paints a title set down the side', () => {
+    const white = { ...style, color: '#ffffff' }
+    const blue = { color: '#4672c4', themed: false }
+    const { board } = convert({
+      shapes: [
+        shape('1', {
+          kind: 'container',
+          masterName: 'CFF Container',
+          box: { x: 52, y: 100, width: 848, height: 400 },
+        }),
+        shape('2', {
+          parentId: '1',
+          text: 'Restaurant',
+          textStyle: white,
+          fill: blue,
+          rotation: 90,
+          box: { x: -124, y: 276, width: 400, height: 48 },
+        }),
+        lane('3', 100, '', {
+          masterName: 'Swimlane List',
+          box: { x: 100, y: 100, width: 800, height: 400 },
+        }),
+        lane('4', 100, '', { masterName: 'Pool / Lane' }),
+        shape('5', { parentId: '4', text: 'Cashier', textStyle: white, fill: blue }),
+        lane('6', 300, '', { masterName: 'Pool / Lane' }),
+        shape('7', { parentId: '6', text: 'Cook', textStyle: white, fill: blue }),
+      ],
+    })
+    expect(board.shapes).toMatchObject([
+      { type: 'pool', text: 'Restaurant', color: '#4672c4', textColor: '#ffffff' },
+      { type: 'lane', text: 'Cashier', color: '#4672c4', textColor: '#ffffff', y: 100 },
+      { type: 'lane', text: 'Cook', color: '#4672c4', y: 300 },
+    ])
+  })
+
   it('builds a vertical pool from lanes side by side', () => {
     const column = (id: string, x: number, header: string) =>
       lane(id, 0, header, { box: { x, y: 0, width: 250, height: 600 } })
@@ -1622,6 +1815,123 @@ describe('visioToBoard swimlanes and containers', () => {
       { type: 'frame', text: 'Backend', width: 400, height: 300 },
       { type: 'rectangle', text: 'API' },
     ])
+    expect(board.shapes[0]).not.toHaveProperty('page')
+  })
+})
+
+describe('visioToBoard painted containers', () => {
+  const none = { color: null, themed: false }
+  const around = { x: 0, y: 0, width: 400, height: 300 }
+  const container = shape('1', {
+    kind: 'container',
+    masterName: 'Classic',
+    container: { header: 'Views' },
+    box: around,
+    fill: none,
+    line: { ...line, color: null },
+  })
+
+  it('paints the frame of a container and gives it the title bar the container has', () => {
+    const { board } = convert({
+      shapes: [
+        container,
+        shape('2', {
+          parentId: '1',
+          box: around,
+          fill: { color: '#cadbea', themed: false },
+          line: { ...line, color: '#41719c' },
+        }),
+        shape('3', {
+          parentId: '1',
+          box: { x: 0, y: 0, width: 400, height: 40 },
+          fill: { color: '#315575', themed: false },
+          text: 'Views',
+          textStyle: { ...style, size: 24, color: '#feffff' },
+        }),
+        shape('4', { text: 'API' }),
+      ],
+    })
+    expect(board.shapes).toHaveLength(2)
+    expect(board.shapes[0]).toMatchObject({
+      type: 'frame',
+      text: 'Views',
+      stroke: '#41719c',
+      container: { fill: '#cadbea', heading: { height: 40, color: '#315575' } },
+      textColor: '#feffff',
+      fontSize: 24,
+    })
+  })
+
+  it('letters the title bar as its own part is, whatever else in the container has words', () => {
+    const { board } = convert({
+      shapes: [
+        container,
+        shape('2', {
+          parentId: '1',
+          box: around,
+          fill: { color: '#cadbea', themed: false, opacity: 0.5 },
+        }),
+        shape('3', {
+          parentId: '1',
+          box: { x: 0, y: 0, width: 400, height: 40 },
+          fill: { color: '#315575', themed: false },
+          text: 'Views',
+          textStyle: { ...style, size: 24, color: '#feffff' },
+        }),
+        shape('4', { parentId: '1', kind: 'text', text: 'note', fill: none }),
+      ],
+    })
+    expect(board.shapes[0]).toMatchObject({
+      type: 'frame',
+      fontSize: 24,
+      textColor: '#feffff',
+      fillOpacity: 0.5,
+      container: { fill: '#cadbea', heading: { height: 40, color: '#315575' } },
+    })
+    expect(board.shapes[0]).not.toHaveProperty('container.heading.style')
+  })
+
+  it('finds a title bar with no words on it, and none on a container that is turned', () => {
+    const bar = shape('3', {
+      parentId: '1',
+      box: { x: 0, y: 0, width: 400, height: 40 },
+      fill: { color: '#315575', themed: false },
+    })
+    const [plain] = convert({ shapes: [container, bar] }).board.shapes
+    expect(plain).toMatchObject({ container: { heading: { height: 40, color: '#315575' } } })
+    const [turned] = convert({ shapes: [{ ...container, rotation: 90 }, bar] }).board.shapes
+    expect(turned).not.toHaveProperty('container.heading')
+  })
+
+  it('does not paint a container in the colour of a small part of it', () => {
+    const { board } = convert({
+      shapes: [
+        container,
+        shape('2', { parentId: '1', box: around, fill: none, line: { ...line, color: '#cc2264' } }),
+        shape('3', {
+          parentId: '1',
+          box: { x: 0, y: 0, width: 60, height: 60 },
+          fill: { color: '#cc2264', themed: false },
+        }),
+      ],
+    })
+    expect(board.shapes[0]).toMatchObject({ type: 'frame', stroke: '#cc2264', container: {} })
+    expect(board.shapes[0]).not.toHaveProperty('container.fill')
+    const icon = shape('3', {
+      parentId: '1',
+      box: { x: 0, y: 0, width: 60, height: 60 },
+      line: { ...line, color: '#cc2264' },
+    })
+    const [bare] = convert({ shapes: [container, icon] }).board.shapes
+    expect(bare).not.toHaveProperty('stroke')
+  })
+
+  it('leaves a container without paint the see-through frame it was', () => {
+    const { board } = convert({
+      shapes: [container, shape('2', { parentId: '1', kind: 'text', text: 'Views', fill: none })],
+    })
+    expect(board.shapes[0]).toMatchObject({ type: 'frame', text: 'Views' })
+    for (const key of ['container', 'stroke']) expect(board.shapes[0]).not.toHaveProperty(key)
   })
 })
 
@@ -1635,6 +1945,124 @@ describe('visioToBoard pictures', () => {
       src: `data:image/png;base64,${Buffer.from(PNG).toString('base64')}`,
     })
     expect(notes).toEqual([])
+  })
+
+  it('keeps a bitmap as a picture the board can hold, in the format it is asked for', () => {
+    // one red pixel, 24-bit
+    const bitmap = new Uint8Array(58)
+    const view = new DataView(bitmap.buffer)
+    bitmap.set([0x42, 0x4d])
+    view.setUint32(10, 54, true)
+    view.setUint32(14, 40, true)
+    view.setInt32(18, 1, true)
+    view.setInt32(22, 1, true)
+    view.setUint16(28, 24, true)
+    bitmap.set([0, 0, 255], 54)
+    const source = {
+      shapes: [shape('1', { kind: 'image', image: { bytes: bitmap, mime: 'image/bmp' } })],
+    }
+    const plain = convert(source)
+    expect(plain.board.shapes[0]).toMatchObject({ type: 'image' })
+    expect((plain.board.shapes[0] as { src: string }).src).toMatch(/^data:image\/png;base64,iVBOR/)
+    expect(plain.notes).toEqual([])
+    const asked = convert(source, {
+      encodePicture: ({
+        width,
+        height,
+        opaque,
+      }: {
+        width: number
+        height: number
+        opaque: boolean
+      }) =>
+        width === 1 && height === 1 && opaque ? { mime: 'image/jpeg', bytes: PNG } : undefined,
+    })
+    expect((asked.board.shapes[0] as { src: string }).src).toMatch(/^data:image\/jpeg;base64,/)
+  })
+
+  it('has a heavy picture cut down to twice the size it is shown at', () => {
+    const heavy = new Uint8Array(600 * 1024)
+    heavy.set(PNG)
+    const asked: number[][] = []
+    const source = {
+      shapes: [
+        shape('1', { kind: 'image', image: { bytes: heavy, mime: 'image/png' } }),
+        shape('2', { kind: 'image', image: { bytes: PNG, mime: 'image/png' } }),
+      ],
+    }
+    const { board, notes } = convert(source, {
+      maxImageBytes: 1024,
+      fitPicture: (_picture: unknown, width: number, height: number) => {
+        asked.push([width, height])
+        return { mime: 'image/jpeg', bytes: PNG }
+      },
+    })
+    expect(asked).toEqual([[240, 160]])
+    expect((board.shapes[0] as { src: string }).src).toMatch(/^data:image\/jpeg;base64,/)
+    expect((board.shapes[1] as { src: string }).src).toMatch(/^data:image\/png;base64,/)
+    expect(notes).toEqual([])
+    expect(convert(source, { maxImageBytes: 1024 }).notes).toEqual([{ kind: 'pictures', count: 1 }])
+  })
+
+  it('has a cropped picture cut to the part the drawing shows, however light it is', () => {
+    const crop = { left: 0.25, top: 0.25, width: 0.5, height: 0.25 }
+    const asked: unknown[] = []
+    const { board } = convert(
+      { shapes: [shape('1', { kind: 'image', image: { bytes: PNG, mime: 'image/png', crop } })] },
+      {
+        fitPicture: (_picture: unknown, _width: number, _height: number, part: unknown) => {
+          asked.push(part)
+          return { mime: 'image/jpeg', bytes: PNG }
+        },
+      },
+    )
+    expect(asked).toEqual([crop])
+    expect((board.shapes[0] as { src: string }).src).toMatch(/^data:image\/jpeg;base64,/)
+  })
+
+  it('draws the picture a container carries in its corner as an object over it', () => {
+    const square = (side: number, filled: boolean) => ({
+      filled,
+      stroked: true,
+      segments: [
+        ['M', 0, 0],
+        ['L', side, 0],
+        ['L', side, side],
+        ['L', 0, side],
+        ['Z'],
+      ] as VisioShape['paths'][number]['segments'],
+    })
+    const parts = [
+      shape('1', {
+        kind: 'container',
+        masterName: 'Workflow',
+        box: { x: 0, y: 0, width: 400, height: 300 },
+      }),
+      shape('2', {
+        parentId: '1',
+        line: { ...line, color: '#bc3764' },
+        fill: { color: null, themed: false },
+        box: { x: 0, y: 0, width: 400, height: 300 },
+        paths: [square(300, false)],
+      }),
+      shape('3', { parentId: '1', kind: 'group', box: { x: 0, y: 0, width: 60, height: 60 } }),
+      shape('4', {
+        parentId: '3',
+        fill: { color: '#cd2264', themed: false },
+        box: { x: 0, y: 0, width: 60, height: 60 },
+        paths: [square(60, true)],
+      }),
+    ]
+    const { board } = convert({ shapes: parts })
+    expect(board.shapes).toHaveLength(2)
+    expect(board.shapes[0]).toMatchObject({ type: 'frame', width: 400, height: 300 })
+    expect(board.shapes[1]).toMatchObject({ x: 0, y: 0, width: 60, height: 60 })
+    expect(JSON.stringify(board.shapes[1])).toContain('#cd2264')
+    expect(board.shapes[0].group).toBeUndefined()
+    const rule = connector('5', { parentId: '1', begin: { x: 0, y: 90 }, end: { x: 120, y: 90 } })
+    const [frame, mark] = convert({ shapes: parts, connectors: [rule] }).board.shapes
+    expect(frame.group).toBeDefined()
+    expect(mark.group).toBe(frame.group)
   })
 
   it('leaves a placeholder for a picture that is too large, missing or in another format', () => {
@@ -1688,7 +2116,6 @@ describe('visioToBoard pictures', () => {
       { type: 'text', text: 'wan', y: 210 },
     ])
     expect(board.shapes[1].group).toBe(board.shapes[2].group)
-    expect(boardSchema.safeParse(board).success).toBe(true)
   })
 
   it('leaves a placeholder for a metafile with more outlines than an object holds', () => {
@@ -1698,6 +2125,54 @@ describe('visioToBoard pictures', () => {
     })
     expect(board.shapes[0]).not.toHaveProperty('outline')
     expect(notes).toEqual([{ kind: 'pictures', count: 1 }])
+  })
+
+  it('lists the metafiles it can only leave a box for, and shows them once they are drawn', () => {
+    const many = Array.from({ length: 201 }, (_, index) => rectangle(index, 0, index + 1, 10))
+    const simple = emf([brush(1, 0xd59600), select(1), rectangle(0, 0, 100, 50), select(NO_PEN)])
+    const document: VisioDocument = {
+      backgrounds: [],
+      warnings: [],
+      pages: [
+        page({
+          shapes: [
+            shape('1', { kind: 'image', image: { bytes: emf(many, 400), mime: 'image/emf' } }),
+            shape('2', { kind: 'image', image: { bytes: simple, mime: 'image/emf' } }),
+            shape('3', { kind: 'image', image: { bytes: PNG, mime: 'image/png' } }),
+            shape('4', {
+              kind: 'image',
+              visible: false,
+              image: { bytes: emf(many, 400), mime: 'image/emf' },
+            }),
+            // a part of a stencil shape is drawn with the shape, not as a picture
+            shape('5', { masterName: 'Server', kind: 'group' }),
+            shape('6', {
+              parentId: '5',
+              kind: 'image',
+              image: { bytes: emf(many, 400), mime: 'image/emf' },
+            }),
+          ],
+        }),
+      ],
+    }
+    document.backgrounds = [
+      page({
+        id: 'bg',
+        shapes: [
+          shape('9', { kind: 'image', image: { bytes: emf(many, 400), mime: 'image/emf' } }),
+        ],
+      }),
+    ]
+    const undrawn = undrawnPictures(document)
+    expect(undrawn).toMatchObject([
+      { page: 0, background: false, id: '1', mime: 'image/emf', width: 120, height: 80 },
+      { page: 0, background: true, id: '9' },
+    ])
+    const before = visioToBoard(document, { title: 'Drawing' }).board.pages[0].shapes[0]
+    expect(before.type).toBe('rectangle')
+    document.pages[0].shapes[0].image = { bytes: PNG, mime: 'image/png' }
+    const { board } = visioToBoard(document, { title: 'Drawing' })
+    expect(board.pages[0].shapes[0]).toMatchObject({ type: 'image', width: 120, height: 80 })
   })
 
   it('stops embedding once the pictures would outgrow a board file', () => {
@@ -1918,7 +2393,7 @@ describe('visioToBoard looks', () => {
     expect(arrows[2]).not.toHaveProperty('dash')
   })
 
-  it('gives an arrow with two heads the solid one, whichever end it is on', () => {
+  it('gives each end of an arrow the head it has', () => {
     const both = { beginArrow: true, endArrow: true }
     const { board } = convert({
       connectors: [
@@ -1928,9 +2403,9 @@ describe('visioToBoard looks', () => {
       ],
     })
     const arrows = board.shapes.filter((item): item is ArrowShape => item.type === 'arrow')
-    expect(arrows[0]).toMatchObject({ ends: 'both', head: 'triangle' })
-    expect(arrows[1]).toMatchObject({ ends: 'both', head: 'oval' })
-    expect(arrows[2]).not.toHaveProperty('head')
+    expect(lineEnds(arrows[0])).toEqual({ start: 'triangle', end: 'open' })
+    expect(lineEnds(arrows[1])).toEqual({ start: 'open', end: 'oval' })
+    expect(lineEnds(arrows[2])).toEqual({ start: 'none', end: 'open' })
   })
 
   it('draws a turned metafile inside a stencil where the turn puts it', () => {
@@ -1986,8 +2461,8 @@ describe('visioToBoard looks', () => {
 })
 
 describe('visioToBoard pages and limits', () => {
-  it("takes the first page's line jumps for the board, and marks the lines of pages that differ", () => {
-    const { board } = convert({
+  it('gives every page its own line jumps, and leaves a line the jump it has', () => {
+    const { pages } = convert({
       pages: [
         page({
           lineJumps: { style: 'arc' },
@@ -2002,19 +2477,40 @@ describe('visioToBoard pages and limits', () => {
         }),
       ],
     })
-    expect(board.lineJumps).toEqual({ style: 'arc' })
-    // a line keeps its own; one on a page without line jumps never hops; one on a page in
-    // another style hops in that
-    expect(arrows(board.shapes).map((arrow) => arrow.jump)).toEqual([
+    expect(pages.map((item) => item.lineJumps)).toEqual([
+      { style: 'arc' },
       undefined,
-      'gap',
-      'never',
-      'square',
+      { style: 'square' },
+    ])
+    expect(pages.map((item) => arrows(item.shapes).map((arrow) => arrow.jump))).toEqual([
+      [undefined, 'gap'],
+      [undefined],
+      [undefined],
     ])
   })
 
-  it('lays pages out left to right in frames, backgrounds under their page', () => {
-    const { board } = convert({
+  it("marks the lines of a background whose line jumps are not the page's", () => {
+    const { pages } = convert({
+      pages: [
+        page({ lineJumps: { style: 'arc' }, backgroundPageId: '8', connectors: [connector('1')] }),
+        page({ id: '1', backgroundPageId: '9', connectors: [connector('1')] }),
+        page({ id: '2', lineJumps: { style: 'square' }, backgroundPageId: '9' }),
+      ],
+      backgrounds: [
+        page({ id: '8', connectors: [connector('1')] }),
+        page({ id: '9', lineJumps: { style: 'square' }, connectors: [connector('1')] }),
+      ],
+    })
+    // one on a background without line jumps never hops; one in another style hops in that
+    expect(pages.map((item) => arrows(item.shapes).map((arrow) => arrow.jump))).toEqual([
+      ['never', undefined],
+      ['square', undefined],
+      [undefined],
+    ])
+  })
+
+  it('makes every page a page of the board, backgrounds under their page', () => {
+    const { pages } = convert({
       pages: [
         page({
           id: '0',
@@ -2034,18 +2530,40 @@ describe('visioToBoard pages and limits', () => {
       ],
       backgrounds: [page({ id: '9', name: 'Border', shapes: [shape('1', { text: 'Logo' })] })],
     })
-    expect(board.shapes).toMatchObject([
-      { type: 'frame', text: 'Overview', x: 0, y: 0, width: 1000, height: 700 },
-      { text: 'Logo', x: 0 },
-      { text: 'One', x: 0 },
-      { type: 'frame', text: 'Detail', x: 1160, y: 0, width: 500, height: 400 },
-      { text: 'Two', x: 1160 },
+    expect(pages).toMatchObject([
+      {
+        name: 'Overview',
+        size: { width: 1000, height: 700 },
+        shapes: [
+          { text: 'Logo', x: 0, y: 0 },
+          { text: 'One', x: 0, y: 0 },
+        ],
+      },
+      // from its own corner, not beside the page before it
+      { name: 'Detail', size: { width: 500, height: 400 }, shapes: [{ text: 'Two', x: 0, y: 0 }] },
     ])
-    expect(new Set(board.shapes.map((item) => item.id)).size).toBe(5)
+    expect(pages.map((item) => item.shapes.length)).toEqual([2, 1])
+    expect(types(pages.flatMap((item) => item.shapes))).toEqual([
+      'rectangle',
+      'rectangle',
+      'rectangle',
+    ])
+    const ids = [...pages, ...pages.flatMap((item) => item.shapes)].map((item) => item.id)
+    expect(new Set(ids).size).toBe(5)
   })
 
-  it('draws a single page without a frame', () => {
-    const { board } = convert({ shapes: [shape('1')] })
+  it('gives an empty drawing one empty page', () => {
+    const { pages, notes } = convert({ pages: [] })
+    expect(pages).toHaveLength(1)
+    expect(pages[0].shapes).toEqual([])
+    expect(pages[0]).not.toHaveProperty('size')
+    expect(notes).toEqual([])
+  })
+
+  it('draws a single page as one page, without a frame', () => {
+    const { board, pages } = convert({ shapes: [shape('1')] })
+    expect(pages).toHaveLength(1)
+    expect(board).toMatchObject({ name: 'Page-1', size: { width: 816, height: 1056 } })
     expect(types(board.shapes)).toEqual(['rectangle'])
   })
 
@@ -2066,8 +2584,29 @@ describe('visioToBoard pages and limits', () => {
     expect(notes).toEqual([{ kind: 'truncated', count: 200 }])
   })
 
+  it('holds that many objects on every page', () => {
+    const many = (count: number) => Array.from({ length: count }, (_, index) => shape(`${index}`))
+    const { pages, notes } = convert(
+      { pages: [page({ shapes: many(30) }), page({ id: '1', shapes: many(25) })] },
+      { maxShapes: 20 },
+    )
+    expect(pages.map((item) => item.shapes.length)).toEqual([20, 20])
+    expect(notes).toEqual([{ kind: 'truncated', count: 15 }])
+  })
+
+  it('never goes past 200 pages', () => {
+    const { pages, notes } = convert({
+      pages: Array.from({ length: 203 }, (_, index) =>
+        page({ id: String(index), name: `Page-${index + 1}`, shapes: [shape('1')] }),
+      ),
+    })
+    expect(pages).toHaveLength(200)
+    expect(pages.at(-1)).toMatchObject({ name: 'Page-200' })
+    expect(notes).toEqual([{ kind: 'truncated', count: 3 }])
+  })
+
   it('leaves out what lies past the board coordinates', () => {
-    const { board, notes } = convert({
+    const { board, pages, notes } = convert({
       pages: [
         page({
           shapes: [shape('1'), shape('2', { box: { x: 2e7, y: 0, width: 10, height: 10 } })],
@@ -2075,7 +2614,9 @@ describe('visioToBoard pages and limits', () => {
         page({ id: '1', width: 2e7, shapes: [shape('1'), shape('2')] }),
       ],
     })
-    expect(types(board.shapes)).toEqual(['frame', 'rectangle'])
+    // a page too wide for a board is left out whole
+    expect(pages).toHaveLength(1)
+    expect(types(board.shapes)).toEqual(['rectangle'])
     expect(notes).toEqual([{ kind: 'truncated', count: 3 }])
   })
 
@@ -2140,26 +2681,19 @@ describe('visioToBoard under the object cap', () => {
   })
 
   it('gives every page its own content before any background', () => {
-    const { board } = convert(
+    const { pages } = convert(
       {
         pages: [
           page({ id: '0', backgroundPageId: '9', shapes: row(3, 'first') }),
-          page({ id: '1', shapes: row(3, 'second') }),
+          page({ id: '1', backgroundPageId: '9', shapes: row(3, 'second') }),
         ],
         backgrounds: [page({ id: '9', shapes: row(30, 'back') })],
       },
-      { maxShapes: 9 },
+      { maxShapes: 4 },
     )
-    expect(texts(board.shapes)).toEqual([
-      'Page-1',
-      'back 1',
-      'first 1',
-      'first 2',
-      'first 3',
-      'Page-1',
-      'second 1',
-      'second 2',
-      'second 3',
+    expect(pages.map((item) => texts(item.shapes))).toEqual([
+      ['back 1', 'first 1', 'first 2', 'first 3'],
+      ['back 1', 'second 1', 'second 2', 'second 3'],
     ])
   })
 
@@ -2371,7 +2905,7 @@ describe('visioToBoard on values a board cannot hold', () => {
       })
       expect(boardSchema.safeParse(result.board).success, `round ${round}`).toBe(true)
       expect(result.board.title).toHaveLength(200)
-      for (const item of result.board.shapes) seen.add(item.type)
+      for (const item of result.board.pages.flatMap((held) => held.shapes)) seen.add(item.type)
       expect(result.notes.every((note) => note.count > 0)).toBe(true)
     }
     expect([...seen].sort()).toEqual(
@@ -2455,16 +2989,12 @@ describe('a .vsdx read and converted', () => {
     const { board, notes } = visioToBoard(await readVsdx(bytes), { title: 'flow' })
     expect(boardSchema.parse(board)).toEqual(board)
     expect(notes).toEqual([])
-    expect(types(board.shapes)).toEqual([
-      'frame',
-      'terminator',
-      'diamond',
-      'arrow',
-      'image',
-      'frame',
-      'rectangle',
+    expect(board.pages.map((held) => held.name)).toEqual(['Flow', 'Notes'])
+    expect(board.pages.map((held) => types(held.shapes))).toEqual([
+      ['terminator', 'diamond', 'arrow', 'image'],
+      ['rectangle'],
     ])
-    const [, start, decision, arrow] = board.shapes
+    const [start, decision, arrow] = board.pages[0].shapes
     expect(start).toMatchObject({ text: 'Start' })
     expect(decision).toMatchObject({ text: 'OK?', color: '#ffe699' })
     expect(arrow).toMatchObject({
@@ -2473,6 +3003,61 @@ describe('a .vsdx read and converted', () => {
       route: 'elbow',
       axis: 'horizontal',
       label: 'go',
+    })
+  })
+  describe('pictures that state more pixels than an import decodes', () => {
+    // a PNG header alone states the size, as a small file can
+    const stated = (width: number, height: number) => {
+      const bytes = new Uint8Array(64)
+      const view = new DataView(bytes.buffer)
+      view.setUint32(0, 0x89504e47)
+      view.setUint32(16, width)
+      view.setUint32(20, height)
+      return bytes
+    }
+    const shown = (bytes: Uint8Array, count: number, same = false) => ({
+      shapes: Array.from({ length: count }, (_, at) =>
+        shape(String(at + 1), {
+          kind: 'image',
+          image: {
+            bytes,
+            mime: 'image/png',
+            crop: { left: 0, top: 0, width: same ? 0.5 : (at + 1) / (count + 1), height: 0.5 },
+          },
+        }),
+      ),
+    })
+    const fitting = () => {
+      const count = { fitted: 0 }
+      return { count, fitPicture: () => (count.fitted++, undefined) }
+    }
+
+    it('leaves out a picture too large to decode', () => {
+      const { count, fitPicture } = fitting()
+      const { notes } = convert(shown(stated(20000, 16000), 3), { fitPicture })
+      expect(count.fitted).toBe(0)
+      expect(notes).toEqual([{ kind: 'pictures', count: 3 }])
+    })
+
+    it('stops decoding once the drawing has stated more than its share', () => {
+      const { count, fitPicture } = fitting()
+      // 81 million pixels each: 53 of them come to just under four times 2^30
+      const { notes } = convert(shown(stated(9000, 9000), 60), { fitPicture })
+      expect(count.fitted).toBe(53)
+      expect(notes).toEqual([{ kind: 'pictures', count: 7 }])
+    })
+
+    it('decodes a picture shown the same way many times once', () => {
+      const { count, fitPicture } = fitting()
+      const { notes } = convert(shown(stated(9000, 9000), 60, true), { fitPicture })
+      expect(count.fitted).toBe(1)
+      expect(notes).toEqual([])
+    })
+
+    it('fits a hundred photographs of twelve million pixels', () => {
+      const { count, fitPicture } = fitting()
+      convert(shown(stated(4000, 3000), 100), { fitPicture })
+      expect(count.fitted).toBe(100)
     })
   })
 })

@@ -16,7 +16,6 @@ import {
 } from '@genoffice/ui'
 import type { WhiteboardAiApi, WhiteboardApi } from '../../shared/api'
 import { fitPicture } from './fit-picture'
-import type { Board } from '../../shared/board'
 import { FL_STACK, Icon } from '../icons'
 import { summarizeOps, type OpName, type RejectedOp, type RejectReason } from '../../ops'
 import {
@@ -25,6 +24,7 @@ import {
   buildBoardRequest,
   parseBoardReply,
   type BoardReply,
+  type Titled,
 } from './board-assistant'
 import type { StringKey } from '../i18n/locale'
 import { translateFor } from '../i18n/locale'
@@ -34,6 +34,7 @@ interface Request {
   user: string
   // the object each short id in `user` stands for
   ids: ReadonlyMap<string, string>
+  page: string
 }
 
 const OP_LABEL: Record<OpName, StringKey> = {
@@ -72,6 +73,7 @@ interface Message {
   prompt: string
   reply: BoardReply
   ids: ReadonlyMap<string, string>
+  page: string
   inserted?: boolean
   rejected?: RejectedOp[]
 }
@@ -82,6 +84,7 @@ export function AiPanel({
   open,
   hasModelSettings,
   board,
+  page,
   selection,
   asked,
   generatePicture,
@@ -93,7 +96,9 @@ export function AiPanel({
   lang: Lang
   open: boolean
   hasModelSettings: boolean
-  board: Board
+  board: Titled
+  /** the page `board` is: a reply goes onto the page it was asked on */
+  page: string
   selection: ReadonlySet<string>
   /** a request spoken to voice control: sent as it arrives, and its reply goes onto the board */
   asked?: { text: string; nonce: number }
@@ -105,6 +110,7 @@ export function AiPanel({
   onInsert(
     reply: BoardReply,
     ids: ReadonlyMap<string, string>,
+    page: string,
   ): false | { applied: boolean; rejected: RejectedOp[] }
 }) {
   const t = translateFor(lang)
@@ -197,6 +203,7 @@ export function AiPanel({
     if (!prompt || run.current) return
     const request = retry ?? {
       prompt,
+      page,
       ...buildBoardRequest(board, selection, sendScope, prompt, history, view()),
     }
     const controller = new AbortController()
@@ -263,13 +270,14 @@ export function AiPanel({
         if (controller.signal.aborted) return
       }
       // nobody is at the panel to press Apply for a spoken request
-      const outcome = spoken !== undefined && insert.current(reply, request.ids)
+      const outcome = spoken !== undefined && insert.current(reply, request.ids, request.page)
       setHistory((last) => [
         ...last,
         {
           prompt,
           reply,
           ids: request.ids,
+          page: request.page,
           ...(outcome ? { inserted: outcome.applied, rejected: outcome.rejected } : {}),
         },
       ])
@@ -374,6 +382,10 @@ export function AiPanel({
                 label: t('aiPromptGroup'),
                 onSelect: () => startDraft(t('aiPromptGroupDraft'), true),
               },
+              {
+                label: t('aiPromptActions'),
+                onSelect: () => startDraft(t('aiPromptActionsDraft'), true),
+              },
             ]}
           />
         )}
@@ -419,7 +431,7 @@ export function AiPanel({
                 type="button"
                 disabled={item.inserted}
                 onClick={() => {
-                  const outcome = onInsert(item.reply, item.ids)
+                  const outcome = onInsert(item.reply, item.ids, item.page)
                   if (outcome)
                     setHistory((last) =>
                       last.map((message, i) =>

@@ -163,16 +163,34 @@ export function hfHasVariant(h: SectionHfHeights, variant: 'first' | 'even'): bo
     : h.evenHeaderPx !== undefined || h.evenFooterPx !== undefined
 }
 
+/** what a page's strips take from its body; footerRisePx only where a floating
+ *  footer picture stands above the footer (SectionHfHeights) */
+export interface HfReserved {
+  headerPx: number
+  footerPx: number
+  footerRisePx?: number
+}
+
 /** Reserved heights of the strips a page draws: the variant's own when probed, else the default's */
-export function hfVariantReservedPx(
-  h: SectionHfHeights,
-  variant: HfVariant,
-): { headerPx: number; footerPx: number } {
+export function hfVariantReservedPx(h: SectionHfHeights, variant: HfVariant): HfReserved {
+  const of = (headerPx: number, footerPx: number, rise: number | undefined): HfReserved => ({
+    headerPx,
+    footerPx,
+    ...(rise ? { footerRisePx: rise } : {}),
+  })
   if (variant === 'first' && hfHasVariant(h, 'first'))
-    return { headerPx: h.firstHeaderPx ?? h.headerPx, footerPx: h.firstFooterPx ?? h.footerPx }
+    return of(
+      h.firstHeaderPx ?? h.headerPx,
+      h.firstFooterPx ?? h.footerPx,
+      h.firstFooterPx === undefined ? h.footerRisePx : h.firstFooterRisePx,
+    )
   if (variant === 'even' && hfHasVariant(h, 'even'))
-    return { headerPx: h.evenHeaderPx ?? h.headerPx, footerPx: h.evenFooterPx ?? h.footerPx }
-  return { headerPx: h.headerPx, footerPx: h.footerPx }
+    return of(
+      h.evenHeaderPx ?? h.headerPx,
+      h.evenFooterPx ?? h.footerPx,
+      h.evenFooterPx === undefined ? h.footerRisePx : h.evenFooterRisePx,
+    )
+  return of(h.headerPx, h.footerPx, h.footerRisePx)
 }
 
 /** Displayed page number per page: restart at the section's pgNumType w:start, otherwise continue;

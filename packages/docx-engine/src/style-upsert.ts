@@ -126,47 +126,6 @@ export interface StyleUpsert {
   pPr?: StyleParaProps
 }
 
-/** half-point sizes of the built-in headings, as the blank template defines them */
-const BUILT_IN_HEADING_SIZES: Readonly<Record<number, number>> = {
-  1: 32,
-  2: 28,
-  3: 26,
-  4: 24,
-  5: 22,
-  6: 22,
-}
-
-/**
- * Word's built-in "heading N" for a document that defines none: the same
- * definition the blank template ships (bold, keep-with-next, outline level,
- * quick-style), based on the document's default paragraph style so its fonts
- * show through. The id is HeadingN — parse-styles reads that id as the level
- * even without the name, so the saved heading survives reopen.
- */
-export function builtInHeadingStyleUpsert(
-  level: number,
-  defaultParagraphStyleId: string | undefined,
-): StyleUpsert {
-  const lvl = Math.min(Math.max(Math.round(level) || 1, 1), 9)
-  return {
-    styleId: `Heading${lvl}`,
-    type: 'paragraph',
-    name: `heading ${lvl}`,
-    ...(defaultParagraphStyleId
-      ? { basedOn: defaultParagraphStyleId, next: defaultParagraphStyleId }
-      : {}),
-    quickFormat: true,
-    builtIn: true,
-    pPr: {
-      keepNext: true,
-      spaceBeforeTwips: lvl <= 2 ? 240 : 160,
-      spaceAfterTwips: 120,
-      outlineLevel: lvl,
-    },
-    rPr: { bold: true, sizeHalfPoints: BUILT_IN_HEADING_SIZES[lvl] ?? 22 },
-  }
-}
-
 /**
  * Word's built-in "header" / "footer" for a document that defines none, as Word
  * for Mac 16 writes it the first time a header is used (probe 2026-11-20): based
@@ -524,6 +483,19 @@ export function dropStyleRefsXml(xml: string, styleIds: readonly string[]): stri
     '',
   )
 }
+
+/**
+ * A new styles part. Text in a package without one is laid out in Word's
+ * built-in Normal; a part that says nothing of the defaults would put all of it
+ * in Times New Roman, so this one says them.
+ */
+export const NEW_STYLES_XML =
+  '<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">' +
+  '<w:docDefaults><w:rPrDefault><w:rPr>' +
+  '<w:rFonts w:ascii="Aptos" w:hAnsi="Aptos"/>' +
+  '<w:sz w:val="24"/><w:szCs w:val="24"/></w:rPr></w:rPrDefault>' +
+  '<w:pPrDefault><w:pPr><w:spacing w:after="160" w:line="276" w:lineRule="auto"/></w:pPr></w:pPrDefault>' +
+  '</w:docDefaults></w:styles>'
 
 export function upsertStyleXml(xml: string, up: StyleUpsert): string {
   if (up.remove) return removeStyleXml(xml, up.styleId)

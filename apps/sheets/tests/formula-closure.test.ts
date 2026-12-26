@@ -82,6 +82,7 @@ describe('containsUnresolvedNames', () => {
 
   it('flags references to several sheets, but no names that begin like a cell', () => {
     expect(containsUnresolvedNames('B5*YTD2024+B5*FY24.Budget')).toBe(false)
+    expect(containsUnresolvedNames('B5*ytd2024')).toBe(false)
     expect(containsUnresolvedNames('SUM(JAN:DEC!B5)')).toBe(true)
     expect(containsUnresolvedNames("SUM('Jan 1:Dec 1'!B5)")).toBe(true)
     expect(containsUnresolvedNames("SUM(A1:B5,'My Sheet'!C1)-Data!A1:B5")).toBe(false)

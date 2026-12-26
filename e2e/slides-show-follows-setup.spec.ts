@@ -223,8 +223,8 @@ test('Presenter View and a rehearsal play the range Set Up Show names; the prese
     await expect(setup).toBeVisible()
     await setup.getByRole('checkbox', { name: /^Loop continuously/ }).check()
     await setup.getByRole('radio', { name: 'From' }).check()
-    await setup.getByRole('textbox', { name: 'From' }).fill('1')
-    await setup.getByRole('textbox', { name: 'To' }).fill('2')
+    await setup.getByRole('spinbutton', { name: 'From' }).fill('1')
+    await setup.getByRole('spinbutton', { name: 'To' }).fill('2')
     await setup.getByRole('button', { name: 'OK' }).click()
     await expect(setup).toHaveCount(0)
     await expect

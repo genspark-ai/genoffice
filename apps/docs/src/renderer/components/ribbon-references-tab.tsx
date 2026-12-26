@@ -9,6 +9,8 @@ import {
 import { Dropdown } from '@genoffice/ui'
 import { useI18n, type StringKey } from '../i18n/locale'
 import type { ActionCommandId } from '../../shared/commands'
+import { DEFAULT_CITATION_STYLE } from '../editor/source-citations'
+import { useModalKeys } from './modal-keys'
 import { RbCommand, useRunCommand } from './ribbon-command'
 import { IconCaret } from './icons'
 import { WordIcon } from './word-icons'
@@ -25,7 +27,7 @@ const SOURCE_TYPES: Array<{ key: string; nameKey: StringKey }> = [
 ]
 
 /** Create Source dialog for the citation manager */
-function SourceModal({
+export function SourceModal({
   sources,
   onAdd,
   onClose,
@@ -35,6 +37,7 @@ function SourceModal({
   onClose: () => void
 }) {
   const { t } = useI18n()
+  const keys = useModalKeys(onClose)
   const [type, setType] = useState('Book')
   const [author, setAuthor] = useState('')
   const [title, setTitle] = useState('')
@@ -62,52 +65,68 @@ function SourceModal({
   }
 
   return (
-    <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="modal">
+    <div className="modal-backdrop" ref={keys.ref} onKeyDown={keys.onKeyDown}>
+      <div
+        className="modal dlg ins ins-one source-dialog"
+        role="dialog"
+        aria-label={t('ribbonSourceCreateTitle')}
+      >
         <h2>{t('ribbonSourceCreateTitle')}</h2>
-        <label>
-          {t('ribbonSourceType')}
-          <Dropdown
-            value={type}
-            ariaLabel={t('ribbonSourceType')}
-            options={SOURCE_TYPES.map((s) => ({ value: s.key, label: t(s.nameKey) }))}
-            onPick={setType}
-          />
-        </label>
-        <label>
-          {t('ribbonSourceAuthor')}
-          <input
-            value={author}
-            onChange={(e) => setAuthor(e.target.value)}
-            placeholder={t('ribbonSourceAuthorPh')}
-          />
-        </label>
-        <label>
-          {t('ribbonSourceTitle')}
-          <input
-            value={title}
-            onChange={(e) => setTitle(e.target.value)}
-            placeholder={t('ribbonSourceTitlePh')}
-          />
-        </label>
-        <label>
-          {t('ribbonSourceYear')}
-          <input value={year} onChange={(e) => setYear(e.target.value)} placeholder="2026" />
-        </label>
-        <label>
-          {type === 'JournalArticle'
-            ? t('ribbonSourceJournalName')
-            : type === 'InternetSite'
-              ? t('ribbonSourceSiteName')
-              : t('ribbonSourcePublisher')}
-          <input value={publisher} onChange={(e) => setPublisher(e.target.value)} />
-        </label>
-        {type === 'InternetSite' && (
-          <label>
-            URL
-            <input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://…" />
-          </label>
-        )}
+        <div className="dlg-body">
+          <div className="dlg-panel">
+            <div className="dlg-grid">
+              <label className="dlg-field">
+                <span className="dlg-label">{t('ribbonSourceType')}</span>
+                <Dropdown
+                  value={type}
+                  ariaLabel={t('ribbonSourceType')}
+                  options={SOURCE_TYPES.map((s) => ({ value: s.key, label: t(s.nameKey) }))}
+                  onPick={setType}
+                />
+              </label>
+              <label className="dlg-field">
+                <span className="dlg-label">{t('ribbonSourceAuthor')}</span>
+                <input
+                  value={author}
+                  onChange={(e) => setAuthor(e.target.value)}
+                  placeholder={t('ribbonSourceAuthorPh')}
+                />
+              </label>
+              <label className="dlg-field">
+                <span className="dlg-label">{t('ribbonSourceTitle')}</span>
+                <input
+                  value={title}
+                  onChange={(e) => setTitle(e.target.value)}
+                  placeholder={t('ribbonSourceTitlePh')}
+                />
+              </label>
+              <label className="dlg-field">
+                <span className="dlg-label">{t('ribbonSourceYear')}</span>
+                <input value={year} onChange={(e) => setYear(e.target.value)} placeholder="2026" />
+              </label>
+              <label className="dlg-field">
+                <span className="dlg-label">
+                  {type === 'JournalArticle'
+                    ? t('ribbonSourceJournalName')
+                    : type === 'InternetSite'
+                      ? t('ribbonSourceSiteName')
+                      : t('ribbonSourcePublisher')}
+                </span>
+                <input value={publisher} onChange={(e) => setPublisher(e.target.value)} />
+              </label>
+              {type === 'InternetSite' && (
+                <label className="dlg-field">
+                  <span className="dlg-label">URL</span>
+                  <input
+                    value={url}
+                    onChange={(e) => setUrl(e.target.value)}
+                    placeholder="https://…"
+                  />
+                </label>
+              )}
+            </div>
+          </div>
+        </div>
         <div className="modal-actions">
           <button className="btn-ghost" onClick={onClose}>
             {t('ribbonCancel')}
@@ -138,6 +157,8 @@ export function ReferencesTab({
   const { t } = useI18n()
   const [sourceOpen, setSourceOpen] = useState(false)
   const runCommand = useRunCommand()
+  /** a document that names no style is cited in the default one */
+  const shownStyle = citationStyle ?? DEFAULT_CITATION_STYLE
   /** a pick from a menu: run the command, close the menu */
   const pick = (id: ActionCommandId, payload?: string) => {
     runCommand(id, payload)
@@ -281,16 +302,23 @@ export function ReferencesTab({
           <div className="rb-col rb-pair">
             <div className="rb-split-wrap">
               <button
-                className="rb-small"
+                className="rb-small citation-style"
                 disabled={!hasDoc}
                 data-tip={t('ribbonCitationStyle')}
                 aria-haspopup="menu"
                 onClick={() => toggleDropdown(setDropdown, 'citation-style')}
               >
                 <WordIcon name="refCitationStyle" />
-                <span className="rb-small-label">{t('ribbonCitationStyle')}</span>
-                <small>{CITATION_STYLES.find((s) => s.id === citationStyle)?.name ?? ''}</small>
-                <IconCaret />
+                {/* read out only: like Word, the box shows just the current style */}
+                <span className="citation-style-name">{t('ribbonCitationStyle')}</span>
+                <span className="citation-style-field">
+                  <span className="citation-style-value">
+                    {CITATION_STYLES.find((s) => s.id === shownStyle)?.name}
+                  </span>
+                  <svg viewBox="0 0 8 12" fill="none" stroke="currentColor" aria-hidden>
+                    <path d="M1.5 4.25 4 1.75l2.5 2.5M1.5 7.75 4 10.25l2.5-2.5" />
+                  </svg>
+                </span>
               </button>
               {dropdown === 'citation-style' && (
                 <div data-rb-panel="" className="layout-menu" role="menu">
@@ -298,11 +326,11 @@ export function ReferencesTab({
                     <button
                       key={style.id}
                       role="menuitemradio"
-                      aria-checked={style.id === citationStyle}
+                      aria-checked={style.id === shownStyle}
                       onClick={() => pick('citation-style', style.id)}
                     >
                       {style.name}
-                      {style.id === citationStyle ? ' ✓' : ''}
+                      {style.id === shownStyle ? ' ✓' : ''}
                     </button>
                   ))}
                 </div>

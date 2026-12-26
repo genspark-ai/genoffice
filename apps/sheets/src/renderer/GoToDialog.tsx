@@ -3,7 +3,8 @@ import { useState } from 'react'
 import { useI18n } from './i18n/locale'
 
 import type { GoToNameEntry } from './goto'
-import { useModalDialog } from './modal-dialog'
+import { useErrorSlot, type FieldFailure } from './error-slot'
+import { onEnter, useModalDialog } from './modal-dialog'
 
 /// Excel's Go To (⌘G / Ctrl+G), minimal: a reference input plus the
 /// workbook's defined names. Go (or Enter, or double-clicking a name) hands
@@ -21,74 +22,75 @@ export function GoToDialog({
 }): React.JSX.Element {
   const { t } = useI18n()
   const [reference, setReference] = useState('')
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useState<FieldFailure<'reference'> | null>(null)
 
   const go = (ref: string): void => {
     const failure = onGo(ref)
-    setError(failure)
+    setError(failure === null ? null : { field: 'reference', text: t('dlgGoToNotFound') })
     if (failure === null) onClose()
   }
 
+  const { slot, invalid } = useErrorSlot(error)
   const modal = useModalDialog(onClose)
   return (
-    <div className="dialog-backdrop" onClick={onClose}>
-      <div
-        className="format-cells-dialog"
-        role="dialog"
-        {...modal}
-        aria-label={t('dlgGoToTitle')}
-        onClick={(event) => event.stopPropagation()}
-      >
-        <header>{t('dlgGoToTitle')}</header>
-        <section className="dialog-body">
-          <div className="dialog-grid">
-            <label className="dialog-span">
-              {t('dlgGoToRef')}
+    <div className="modal-backdrop dialog-backdrop">
+      <div className="modal dlg goto-dlg" role="dialog" {...modal} aria-label={t('dlgGoToTitle')}>
+        <h2>{t('dlgGoToTitle')}</h2>
+        <div className="dlg-body">
+          <div className="dlg-panel">
+            <div className="dlg-above">
+              <span className="dlg-label">{t('dlgGoToList')}</span>
+              <div className="dlg-list" role="group" aria-label={t('dlgGoToList')}>
+                {names.map((entry) => (
+                  <button
+                    key={entry.name}
+                    type="button"
+                    className={reference === entry.name ? 'active' : undefined}
+                    data-tip={t('dlgGoToNameHint', { ref: entry.ref })}
+                    onClick={() => {
+                      setReference(entry.name)
+                      setError(null)
+                    }}
+                    onDoubleClick={() => go(entry.name)}
+                  >
+                    <span>{entry.name}</span>
+                    <span className="goto-dlg-ref">{entry.ref}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+            <label className="dlg-above">
+              <span className="dlg-label">{t('dlgGoToRef')}</span>
               <input
+                className="dlg-input"
                 autoFocus
                 value={reference}
                 placeholder={t('dlgGoToRefPlaceholder')}
-                onChange={(event) => setReference(event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.key === 'Enter' && reference.trim() !== '') go(reference)
+                {...invalid('reference')}
+                onChange={(event) => {
+                  setReference(event.target.value)
+                  setError(null)
                 }}
+                onKeyDown={onEnter(() => {
+                  if (reference.trim() !== '' && !error) go(reference)
+                })}
               />
             </label>
+            {slot(error?.field ?? 'end')}
           </div>
-          {names.length > 0 && (
-            <ul className="goto-name-list">
-              {names.map((entry) => (
-                <li key={entry.name}>
-                  <button
-                    type="button"
-                    data-tip={t('dlgGoToNameHint', { ref: entry.ref })}
-                    onClick={() => setReference(entry.name)}
-                    onDoubleClick={() => go(entry.name)}
-                  >
-                    <strong>{entry.name}</strong>
-                    <span>{entry.ref}</span>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
-          <p className="dialog-note">{t('dlgGoToNote')}</p>
-          {error && (
-            <p className="dialog-note dialog-error" role="alert">
-              {error}
-            </p>
-          )}
-        </section>
-        <div className="dialog-actions">
-          <button className="secondary" onClick={onClose}>
+        </div>
+        <div className="modal-actions">
+          <span className="dlg-actions-gap" />
+          <button type="button" onClick={onClose}>
             {t('dlgCancel')}
           </button>
           <button
-            className="primary-action"
-            disabled={reference.trim() === ''}
+            type="button"
+            className="primary"
+            disabled={reference.trim() === '' || error !== null}
             onClick={() => go(reference)}
           >
-            {t('dlgGoToGo')}
+            {t('dlgOk')}
           </button>
         </div>
       </div>

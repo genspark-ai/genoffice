@@ -6,7 +6,13 @@
  * stage by stage; until then the canvas shadows it (`pageCutMismatch`).
  */
 import { BlockIndex } from './pagination-index'
-import { formatPageNumber, hfVariantOf, hfVariantReservedPx, type HfVariant } from './pagination-hf'
+import {
+  formatPageNumber,
+  hfVariantOf,
+  hfVariantReservedPx,
+  type HfReserved,
+  type HfVariant,
+} from './pagination-hf'
 import {
   applyLeadSpills,
   applyLiftTops,
@@ -77,7 +83,7 @@ export interface PageCut {
   /** unused body height below the content (vertical text: the body height,
    *  not the sideways fill extent the capacity measures) */
   padPx: number
-  hf: { variant: HfVariant; headerPx: number; footerPx: number }
+  hf: { variant: HfVariant } & HfReserved
   /** a block lead loses its space before: an explicit break opened the page
    *  (Word probe 2026-09-23) or the plan drops it at a natural lead; only a
    *  section's first page keeps it */
@@ -98,8 +104,9 @@ export interface PageCut {
   /** the gap widget that opens this page (applyGapLedger); absent on the first
    *  page, a parity twin and a boundary the gap builder dropped */
   gap?: PageGapFacts
-  /** cumulative height of the page-turn gaps above this page's content (px at
-   *  zoom 1): screen Y of a flow y on this page = origin + (y + gapOffsetPx) * zoom */
+  /** cumulative height of the page-turn gaps above this page's content, less
+   *  the lead space the display drops below them (px at zoom 1): screen Y of a
+   *  flow y on this page = origin + (y + gapOffsetPx) * zoom */
   gapOffsetPx: number
   /** cumulative flow displacement above this page's content: the gaps outside
    *  floating tables plus their repeated-header clones (a split floating table's
@@ -129,6 +136,10 @@ export interface PageGapFacts {
   pullUpPx: number
   /** repeated table header clones rendered right below a table gap */
   repeatHeaderPx: number
+  /** space before the lead that the display drops below the gap (the part
+   *  the previous block's space after does not cover): the flow below sits
+   *  this much higher than its measured position */
+  leadDropPx?: number
   /** in-table gap of a split floating table: displaces the float, not the flow */
   floatGap?: true
   /** flow y where the widget landed (learnGapFlowTops): the slice boundary plus
@@ -166,13 +177,16 @@ export function applyGapLedger(cuts: PageCut[], ledger: readonly GapLedgerEntry[
     const gap = byPage.get(i)
     if (gap) {
       cut.gap = gap
-      gapOffsetPx += gap.heightPx - gap.pullUpPx
-      if (!gap.floatGap) flowOffsetPx += gap.heightPx - gap.pullUpPx + gap.repeatHeaderPx
+      gapOffsetPx += gap.heightPx - gap.pullUpPx - (gap.leadDropPx ?? 0)
+      if (!gap.floatGap) flowOffsetPx += gapFlowPx(gap)
     } else delete cut.gap
     cut.gapOffsetPx = gapOffsetPx
     cut.flowOffsetPx = flowOffsetPx
   })
 }
+
+const gapFlowPx = (gap: PageGapFacts): number =>
+  gap.heightPx - gap.pullUpPx + gap.repeatHeaderPx - (gap.leadDropPx ?? 0)
 
 /** flow displacement (px at zoom 1) the DOM shows above flow y: the page's
  *  flowOffsetPx plus the carry spacers at or above y */
@@ -186,7 +200,7 @@ export function flowOffsetAt(
   for (const cut of cuts) {
     const gap = cut.gap
     if (!gap || gap.floatGap || (gap.flowTopPx ?? cut.start) > y + tol) continue
-    off += gap.heightPx - gap.pullUpPx + gap.repeatHeaderPx
+    off += gapFlowPx(gap)
   }
   return carries.reduce((s, c) => (c.y <= y + tol ? s + c.px : s), off)
 }
@@ -202,6 +216,37 @@ export function learnGapFlowTops(cuts: readonly PageCut[], widgetTops: readonly 
     cut.gap!.flowTopPx = widgetTops[i] - prev.gapOffsetPx
   })
   return true
+}
+
+/**
+ * The cuts with every page where the canvas draws it (`widgetTops`: the
+ * page-turn widgets' tops as drawn). For readers outside the layout only.
+ * Null on a count mismatch.
+ */
+export function cutsAsDrawn(
+  cuts: readonly PageCut[],
+  widgetTops: readonly number[],
+): PageCut[] | null {
+  const laid = new Map(pagePaperEdges(cuts, 0).map((e) => [e.page, e.gapTop]))
+  const isTurn = (c: PageCut, i: number) => i > 0 && !!c.gap && c.gap.kind !== 'cut'
+  if (cuts.filter(isTurn).length !== widgetTops.length) return null
+  const out: PageCut[] = []
+  let lower = 0
+  let turn = 0
+  cuts.forEach((cut, i) => {
+    if (!isTurn(cut, i)) {
+      out.push({ ...cut, gapOffsetPx: cut.gapOffsetPx + lower })
+      return
+    }
+    const top = widgetTops[turn++]
+    lower = top - laid.get(i)!
+    out.push({
+      ...cut,
+      gapOffsetPx: cut.gapOffsetPx + lower,
+      gap: { ...cut.gap!, flowTopPx: top - out[i - 1].gapOffsetPx },
+    })
+  })
+  return out
 }
 
 /** the nearest page at or above `page` whose gap knows its header push (cut

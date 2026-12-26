@@ -1,0 +1,1447 @@
+/* Page, table, picture and print dialogs: each one's own layout on top of dialogs.css */
+
+/* ---- shared by this file's dialogs ---- */
+
+.modal.pg-dlg .spin-field input:focus {
+  box-shadow: none;
+}
+
+.modal.dlg.pg-dlg.pg-dlg select {
+  height: 28px;
+  margin: 0;
+  padding: 0 10px;
+  padding-inline-end: 26px;
+  border: 0;
+  border-radius: 7px;
+  background-color: var(--dlg-field);
+  box-shadow: inset 0 0 0 1px var(--dlg-field-edge);
+  background-image:
+    linear-gradient(
+      45deg,
+      transparent calc(50% - 0.6px),
+      var(--text-dim) calc(50% - 0.6px) calc(50% + 0.6px),
+      transparent calc(50% + 0.6px)
+    ),
+    linear-gradient(
+      -45deg,
+      transparent calc(50% - 0.6px),
+      var(--text-dim) calc(50% - 0.6px) calc(50% + 0.6px),
+      transparent calc(50% + 0.6px)
+    );
+  background-position:
+    right 11.5px center,
+    right 8px center;
+  background-size: 3.5px 3.5px;
+  background-repeat: no-repeat;
+  color: var(--text);
+  font-family: inherit;
+  font-size: 13px;
+  text-overflow: ellipsis;
+  appearance: none;
+}
+
+[dir='rtl'] .modal.dlg.pg-dlg.pg-dlg select {
+  background-position:
+    left 8px center,
+    left 11.5px center;
+}
+
+.modal.dlg.pg-dlg.pg-dlg select:hover:not(:disabled) {
+  background-color: var(--dlg-field-hover);
+}
+
+.modal.dlg.pg-dlg.pg-dlg select:focus-visible {
+  box-shadow: 0 0 0 2px var(--docs-input-focus);
+}
+
+.modal.dlg.pg-dlg.pg-dlg select:disabled {
+  opacity: 0.5;
+}
+
+.pg-dlg .modal-row {
+  margin: 0;
+}
+
+.pg-dlg .modal-row + .modal-row {
+  margin-top: 8px;
+}
+
+.pg-dlg .dlg-panel > *,
+.pg-dlg .pg-set > * {
+  grid-column: 1 / -1;
+}
+
+.pg-dlg .dlg-label {
+  font-weight: 400;
+}
+
+.modal.dlg.pg-dlg > h2:not(:has(+ .dlg-tabs)) {
+  margin-bottom: 12px;
+}
+
+/* tabs of different heights: the title and tabs stay where they are, the bottom edge moves */
+.modal-backdrop:has(> :is(.doc-dialog.dlg, .table-properties-dialog.dlg, .pb-dialog.dlg)) {
+  align-items: flex-start;
+  padding-top: max(24px, calc(50vh - 340px));
+}
+
+/* a field alone in its row takes the row */
+.pg-dlg .margin-row > .dlg-field:only-child > :not(.dlg-label) {
+  grid-column: 2 / -1;
+}
+
+.pg-dlg .modal-error {
+  margin: 12px 0 0;
+}
+
+/* one label column and one field column */
+.pg-one .dlg-panel,
+.pg-dlg .pg-fields {
+  grid-template-columns: max-content minmax(0, 1fr);
+}
+
+.pg-one .dlg-panel {
+  grid-template-columns: max-content minmax(170px, 1fr);
+}
+
+.pg-dlg .pg-fields {
+  column-gap: 8px;
+}
+
+.pg-dlg:is(.pg-one, .pg-dlg) :is(.pg-fields, .pg-one *) > .dlg-field > .dlg-label,
+.pg-one .dlg-grid > .dlg-field > .dlg-label {
+  padding-inline-start: 0;
+}
+
+/* a fieldset cannot hold a subgrid, so its parts sit in the panel's grid and its title draws the line */
+.modal.dlg .pg-set {
+  display: contents;
+}
+
+.modal.dlg .pg-set > legend {
+  padding: 0;
+  margin-bottom: 10px;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.modal.dlg .pg-set + .pg-set > legend,
+.pg-dlg .pg-set + .dlg-group {
+  margin-top: 18px;
+  padding-top: 18px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.pg-inline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  min-height: 28px;
+  grid-column: 2 / -1;
+  gap: 6px 20px;
+}
+
+/* buttons inside the fields, as the footer's secondary ones */
+.modal.dlg.pg-dlg
+  :is(.doc-dialog-links button, .table-properties-nav button, .pb-options-toggle, .wm-pick) {
+  height: 28px;
+  padding: 0 12px;
+  border: 1px solid var(--color-border-default);
+  border-radius: 7px;
+  background: var(--color-bg-page);
+  color: var(--color-text-primary);
+  font-size: 13px;
+  font-weight: 400;
+  white-space: nowrap;
+}
+
+.modal.dlg.pg-dlg
+  :is(
+    .doc-dialog-links button,
+    .table-properties-nav button,
+    .pb-options-toggle,
+    .wm-pick
+  ):hover:not(:disabled) {
+  background: var(--color-bg-subtle);
+}
+
+.modal.dlg.pg-dlg
+  :is(
+    .doc-dialog-links button,
+    .table-properties-nav button,
+    .pb-options-toggle,
+    .wm-pick,
+    .pb-setting,
+    .pb-side-btn
+  ):focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--docs-input-focus);
+}
+
+/* one field per row in the left half, as Word's Document tabs */
+.pg-dlg .pg-col > .dlg-field > .dlg-label {
+  grid-column: 1;
+  padding-inline-start: 0;
+}
+
+.pg-dlg .pg-col > .dlg-field > :not(.dlg-label) {
+  grid-column: 2;
+}
+
+/* labels above their fields, where Word has them there */
+.pg-dlg .pg-above {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+}
+
+.modal.dlg .pg-above > .dlg-field > .dlg-label {
+  padding-inline-start: 0;
+  text-align: start;
+}
+
+.pg-dlg .pg-above > .dlg-field:not(:first-child) > .dlg-label {
+  margin-top: 6px;
+}
+
+/* Apply to, with buttons or an option beside it */
+.pg-dlg .pg-apply {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+}
+
+.pg-dlg .pg-apply > .dlg-grid {
+  flex: 1 1 210px;
+  grid-template-columns: max-content minmax(0, 1fr);
+}
+
+/* ---- picture tiles: a framed sample with its name below ---- */
+
+.modal.dlg .pg-tiles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.modal.dlg .pg-tile {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  width: 88px;
+  margin: 0;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 16px;
+  text-align: center;
+}
+
+.modal.dlg .pg-tile input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+}
+
+.pg-tile-sample {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: 100%;
+  height: 64px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  background: var(--surface);
+}
+
+.pg-tile-name {
+  max-width: 100%;
+  overflow-wrap: break-word;
+}
+
+.pg-tile:hover .pg-tile-sample {
+  background: var(--dlg-hover);
+}
+
+.pg-tile:has(input:checked) .pg-tile-sample {
+  border-color: var(--color-border-strong);
+  background: var(--active-bg);
+}
+
+.pg-tile:has(input:focus-visible) .pg-tile-sample {
+  outline: 2px solid var(--docs-focus-ring);
+  outline-offset: 1px;
+}
+
+.pg-tile:has(input:disabled) {
+  opacity: 0.45;
+}
+
+.modal.dropcap-dialog .pg-tiles {
+  justify-content: center;
+}
+
+/* the page has its own left and right in every language */
+.pg-tile svg {
+  width: 56px;
+  height: 40px;
+  fill: none;
+  stroke-width: 1.5;
+  direction: ltr;
+}
+
+.pg-tile-text {
+  stroke: var(--text-dim);
+}
+
+.pg-tile-ink {
+  stroke: var(--text);
+}
+
+.pg-tile-letter {
+  stroke-width: 2.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* ---- Borders and Shading, Page Border ---- */
+
+/* one width for the three tabs */
+.modal.dlg.pb-dialog {
+  width: min(800px, calc(100vw - 48px));
+}
+
+.pb-dialog.pg-dlg .pb-columns {
+  grid-template-columns: max-content minmax(190px, 1fr) max-content;
+  gap: 0;
+}
+
+.pb-dialog.pg-dlg fieldset {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+}
+
+.pb-dialog.pg-dlg fieldset + fieldset {
+  margin-inline-start: 18px;
+  padding-inline-start: 18px;
+  border-inline-start: 1px solid var(--border-subtle);
+}
+
+.pb-dialog.pg-dlg legend {
+  float: inline-start;
+  width: 100%;
+  margin-bottom: 10px;
+  padding: 0;
+  color: var(--text);
+  font-size: 13px;
+}
+
+.pb-dialog.pg-dlg legend + * {
+  clear: both;
+}
+
+.pb-dialog.pg-dlg .pb-setting {
+  margin: 0 0 4px;
+  padding: 5px 14px 5px 6px;
+  padding-inline: 6px 14px;
+  border: 0;
+  border-radius: 8px;
+  text-align: start;
+}
+
+.pb-dialog.pg-dlg .pb-setting:hover:not(:disabled) {
+  background: var(--dlg-hover);
+}
+
+.pb-dialog.pg-dlg .pb-setting.active {
+  background: var(--active-bg);
+}
+
+.pb-dialog.pg-dlg .pb-setting-icon {
+  border-color: var(--border-subtle);
+  border-radius: 3px;
+}
+
+.pb-dialog.pg-dlg .pb-style-list {
+  height: 168px;
+  margin-bottom: 12px;
+  border-color: var(--border-subtle);
+  border-radius: 8px;
+}
+
+.pb-dialog.pg-dlg .pb-style {
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 6px;
+}
+
+.pb-dialog.pg-dlg .pb-style:hover {
+  background: var(--color-bg-subtle);
+}
+
+.pb-dialog.pg-dlg .pb-style.active {
+  background: var(--active-bg);
+}
+
+.pb-dialog.pg-dlg .pb-preview-col {
+  width: 304px;
+}
+
+.pb-dialog.pg-dlg .modal-desc {
+  color: var(--text-dim);
+  line-height: 1.4;
+}
+
+/* the sides are the page's own left and right in every language */
+.pb-dialog.pg-dlg .pb-preview {
+  direction: ltr;
+  justify-content: center;
+  margin-bottom: 14px;
+}
+
+:is(.pb-dialog, .pb-options-sheet).pg-dlg .pb-preview-page {
+  --pb-ink: #8a8a8a;
+  --pb-line: #000;
+
+  border-color: var(--border-subtle);
+  color: var(--pb-line);
+}
+
+:is(.pb-dialog, .pb-options-sheet).pg-dlg :is(.pb-preview-text, .bs-preview-para > span) {
+  background: repeating-linear-gradient(to bottom, var(--pb-ink) 0 2px, transparent 2px 8px);
+}
+
+.pb-dialog.pg-dlg .pb-side-btn {
+  border-color: transparent;
+  border-radius: 6px;
+  background: var(--dlg-field);
+}
+
+.pb-dialog.pg-dlg .pb-side-btn.active {
+  background: var(--active-bg);
+}
+
+.pb-dialog.pg-dlg .pb-options-toggle {
+  display: block;
+  margin-top: 12px;
+  margin-inline-start: auto;
+}
+
+.pb-options-sheet .dlg-panel {
+  grid-template-columns: max-content minmax(90px, 1fr) max-content minmax(90px, 1fr);
+}
+
+.modal.pb-options-sheet .pb-measure > .dlg-label {
+  padding-inline-start: 0;
+}
+
+.pb-options-sheet .pb-measure > select {
+  grid-column: 2 / -1;
+}
+
+.pb-options-sheet .pb-preview {
+  direction: ltr;
+  justify-content: center;
+  margin: 0;
+}
+
+/* Word's Shading tab: Fill over Patterns on the left, the preview on the right */
+.pb-dialog.pg-dlg .bs-shading-columns {
+  grid-template-columns: minmax(0, 1fr) max-content;
+}
+
+.pb-dialog.pg-dlg .bs-shading-fields > fieldset + fieldset {
+  margin: 18px 0 0;
+  padding: 18px 0 0;
+  border-inline-start: 0;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.pb-dialog.pg-dlg .bs-shading-fields + fieldset {
+  margin-inline-start: 18px;
+  padding-inline-start: 18px;
+  border-inline-start: 1px solid var(--border-subtle);
+}
+
+.pb-dialog.pg-dlg .bs-shading-fields :is(.color-dd, select) {
+  max-width: 220px;
+}
+
+.pb-dialog.pg-dlg .bs-fills {
+  margin: 12px 0 0;
+}
+
+.pb-dialog.pg-dlg .bs-fills button {
+  border-color: var(--dlg-swatch-edge);
+  border-radius: 6px;
+}
+
+.pb-dialog.pg-dlg .bs-fills button.active {
+  outline-color: var(--color-btn-primary);
+}
+
+.pg-dlg .modal-actions .bs-horizontal-line {
+  margin-right: 0;
+  margin-inline-end: auto;
+}
+
+/* ---- Font Substitution ---- */
+
+.modal.dlg.font-substitution-dialog {
+  width: min(520px, calc(100vw - 48px));
+}
+
+.font-substitution-dialog .recipients-table {
+  border-color: var(--border-subtle);
+  border-radius: 8px;
+}
+
+.font-substitution-dialog .recipients-table :is(th, td) {
+  padding: 6px 10px;
+  border-color: var(--border-subtle);
+}
+
+.font-substitution-dialog .recipients-table select {
+  width: 100%;
+}
+
+/* ---- Document ---- */
+
+.doc-dialog.pg-dlg .dlg-panel {
+  min-width: 510px;
+}
+
+.doc-dialog.pg-dlg .doc-dialog-caption {
+  color: var(--text);
+}
+
+.doc-dialog.pg-dlg .doc-dialog-caption.dlg-label {
+  margin: 0;
+  font-size: 13px;
+}
+
+.modal.dlg.doc-dialog .doc-dialog-links {
+  gap: 8px;
+  margin: 0;
+}
+
+.doc-dialog.pg-dlg .pg-set .margin-row > .dlg-field:only-child > :not(.dlg-label) {
+  grid-column: 2;
+}
+
+/* From edge names the two fields to its right */
+.doc-dialog.pg-dlg .pg-edge {
+  grid-template-columns: max-content minmax(0, 260px);
+  column-gap: 20px;
+}
+
+.doc-dialog.pg-dlg .pg-edge > .pg-fields {
+  grid-column: 2;
+}
+
+.doc-dialog.pg-dlg .pg-stack {
+  flex-direction: column;
+  align-items: flex-start;
+  padding: 5px 0;
+}
+
+.doc-dialog.pg-dlg .dlg-label:has(+ .pg-stack) {
+  align-self: start;
+  line-height: 28px;
+}
+
+.modal.dlg .pg-under {
+  grid-column: 2;
+}
+
+/* Characters and Lines side by side */
+.doc-dialog.pg-dlg .pg-pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  margin-top: 18px;
+  padding-top: 18px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.modal.dlg .pg-pair > .pg-set {
+  display: block;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.modal.dlg .pg-pair > .pg-set + .pg-set {
+  margin-inline-start: 18px;
+  padding-inline-start: 18px;
+  border-inline-start: 1px solid var(--border-subtle);
+  border-radius: 0;
+}
+
+.modal.dlg .pg-pair > .pg-set > legend {
+  float: inline-start;
+  width: 100%;
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
+}
+
+.pg-pair legend + * {
+  clear: both;
+}
+
+.doc-dialog.pg-dlg .pg-pair + .dlg-group {
+  margin-top: 18px;
+  padding-top: 18px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.doc-dialog.pg-dlg .doc-dialog-pitch {
+  display: block;
+}
+
+.doc-dialog.pg-dlg .margin-row + .dlg-check-list {
+  margin-top: 12px;
+}
+
+/* Word's sample page in the upper right of every tab */
+.doc-dialog.pg-dlg .dlg-panel {
+  position: relative;
+}
+
+.doc-dialog.pg-dlg .dlg-page {
+  position: absolute;
+  top: 0;
+  inset-inline-end: 0;
+}
+
+/* what stands beside the page ends before it */
+.doc-dialog.pg-dlg .pg-set:nth-child(-n + 2) > .dlg-check-list {
+  box-sizing: border-box;
+  padding-inline-end: 144px;
+}
+
+.modal.dlg.doc-dialog .pg-set:first-child + .pg-set > legend {
+  margin-inline-end: 144px;
+}
+
+/* ---- Table Properties ---- */
+
+.table-properties-dialog.pg-dlg {
+  overflow: hidden;
+}
+
+.modal.dlg.table-properties-dialog:not(.table-cell-options, .table-default-options) {
+  width: min(620px, calc(100vw - 48px));
+}
+
+.table-properties-dialog.pg-dlg h3 {
+  margin-bottom: 10px;
+}
+
+.table-properties-dialog.pg-dlg .dlg-group + .dlg-group {
+  margin-top: 16px;
+  padding-top: 16px;
+}
+
+/* Word names the row or column in plain text above the group titles */
+.table-properties-which {
+  margin: 0 0 10px;
+  font-size: 13px;
+  color: var(--text);
+}
+
+/* Word keeps Previous / Next and Options at the foot of the panel, whatever the tab holds */
+.modal.dlg.table-properties-dialog .dlg-panel:has(> .table-properties-nav) {
+  grid-template-rows: auto auto 1fr;
+}
+
+.modal.dlg.table-properties-dialog .dlg-panel:has(> .dlg-group:only-child > .table-properties-nav) {
+  grid-template-rows: 1fr;
+}
+
+.modal.dlg.table-properties-dialog .dlg-panel > .dlg-group:only-child:has(> .table-properties-nav) {
+  grid-template-rows: auto auto auto 1fr;
+}
+
+.modal.dlg.table-properties-dialog .dlg-panel > .table-properties-nav,
+.modal.dlg.table-properties-dialog .dlg-panel > .dlg-group:only-child > .table-properties-nav {
+  grid-column: 1 / -1;
+  align-self: end;
+}
+
+/* long labels take their room from the fields */
+.table-properties-dialog.pg-dlg .dlg-panel {
+  grid-template-columns: max-content minmax(120px, 1fr) max-content minmax(120px, 1fr);
+}
+
+.modal.dlg .dlg-group > .table-properties-nav:first-child {
+  margin-top: 0;
+}
+
+/* plain radios: a segmented row would read as a second row of tabs */
+.modal.dlg .table-properties-segments {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 28px;
+  padding: 0;
+  background: none;
+}
+
+.modal.dlg .table-properties-segment input {
+  position: static;
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.modal.dlg .table-properties-segment .table-properties-segment-label {
+  display: inline;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+  color: inherit;
+  font-size: 13px;
+  text-align: start;
+}
+
+.modal.dlg .table-properties-grid,
+.modal.dlg .table-properties-inline {
+  gap: 8px;
+  margin: 0;
+}
+
+.modal.dlg .table-properties-grid .dlg-label {
+  display: block;
+}
+
+.modal.dlg .dlg-group > * + :is(.table-properties-grid, .table-properties-inline) {
+  margin-top: 12px;
+}
+
+.modal.dlg .dlg-group > h3 + :is(.table-properties-grid, .table-properties-inline) {
+  margin-top: 0;
+}
+
+.modal.dlg .table-properties-inline + .dlg-check-list {
+  margin-top: 14px;
+}
+
+.modal.dlg :is(.table-properties-width, .table-properties-height) > .table-dialog-check {
+  flex-direction: row;
+  justify-content: flex-end;
+  margin: 0;
+  color: var(--text);
+  font-size: 13px;
+}
+
+.modal.dlg :is(.table-properties-width, .table-properties-height) > .dlg-field > .dlg-label {
+  padding-inline-start: 16px;
+}
+
+.modal.dlg .table-properties-pct {
+  min-width: 0;
+}
+
+.modal.dlg .table-properties-pct > * {
+  flex: 1;
+}
+
+.modal.dlg .table-properties-nav {
+  justify-content: flex-start;
+  margin-top: 18px;
+}
+
+.modal.dlg .table-properties-nav.pg-center {
+  justify-content: center;
+}
+
+.modal.dlg .table-alt-text label {
+  gap: 6px;
+  color: var(--text);
+  font-size: 13px;
+}
+
+.modal.dlg .table-alt-text label {
+  font-weight: 600;
+}
+
+.modal.dlg .table-alt-text .dlg-input {
+  font-weight: 400;
+}
+
+.modal.dlg .table-alt-text .modal-desc {
+  margin: 0;
+  width: 0;
+  min-width: 100%;
+  color: var(--text-dim);
+  font-size: 12px;
+}
+
+/* ---- small table dialogs, Convert, Formula ---- */
+
+.modal.dlg.table-small-dialog {
+  min-width: 300px;
+}
+
+.modal.dlg.table-small-dialog .table-dialog-check {
+  margin-top: 14px;
+}
+
+.table-small-dialog .table-dialog-radios {
+  gap: 8px;
+  margin: 0;
+}
+
+.table-small-dialog .table-dialog-radios + .dlg-grid {
+  margin-top: 14px;
+}
+
+.table-small-dialog .modal-desc {
+  width: 0;
+  min-width: 100%;
+  margin: 12px 0 0;
+  color: var(--text-dim);
+  font-size: 12px;
+}
+
+.table-small-dialog .pg-caption {
+  margin: 0 0 10px;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.table-small-dialog .dlg-panel {
+  grid-template-columns: max-content minmax(90px, 1fr) max-content minmax(90px, 1fr);
+}
+
+.modal.dlg.hlc-dialog.sort-dialog {
+  width: max-content;
+  min-width: 380px;
+}
+
+.sort-dialog.pg-dlg fieldset {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+}
+
+.sort-dialog.pg-dlg fieldset + :is(fieldset, .tco-check) {
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.sort-dialog.pg-dlg legend {
+  float: inline-start;
+  width: 100%;
+  margin-bottom: 10px;
+  padding: 0;
+  color: var(--text);
+  font-size: 13px;
+}
+
+.sort-dialog.pg-dlg legend + * {
+  clear: both;
+}
+
+.sort-dialog.pg-dlg .table-dialog-grid {
+  grid-template-columns: max-content 110px;
+  gap: 8px;
+}
+
+.sort-dialog.pg-dlg .sort-choices {
+  gap: 8px 20px;
+  margin: 0;
+}
+
+.sort-dialog.pg-dlg .pg-stack {
+  flex-direction: column;
+  align-items: flex-start;
+}
+
+.sort-dialog.pg-dlg .pg-two-columns {
+  display: grid;
+  grid-template-rows: auto auto;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+}
+
+.sort-dialog .pg-separator {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 20px;
+}
+
+.modal.dlg.sort-dialog .sort-other {
+  width: 40px;
+}
+
+/* Word's Formula: two wide fields, then the two lists side by side */
+.formula-dialog.pg-dlg .pg-above {
+  grid-template-columns: 1fr 1fr;
+  gap: 6px 12px;
+}
+
+.formula-dialog.pg-dlg .pg-above > .dlg-field {
+  display: grid;
+  gap: 6px;
+}
+
+.formula-dialog.pg-dlg .pg-above > .dlg-field:nth-child(-n + 2) {
+  grid-column: 1 / -1;
+}
+
+/* ---- Columns ---- */
+
+.modal.dlg.hlc-dialog.columns-dialog {
+  width: max-content;
+}
+
+.modal.dlg .columns-dialog-presets {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(76px, 1fr));
+}
+
+.modal.dlg .columns-dialog-preset {
+  width: auto;
+}
+
+.columns-dialog.pg-dlg .margin-row + h3 {
+  margin-top: 16px;
+}
+
+.columns-dialog.pg-dlg .pg-apply {
+  margin-top: 16px;
+}
+
+.columns-dialog-sheet {
+  display: flex;
+  gap: 4px;
+  width: 38px;
+  height: 46px;
+  padding: 6px 5px;
+  direction: ltr;
+  border: 1px solid var(--border-strong);
+  border-radius: 3px;
+  background: var(--surface);
+}
+
+.columns-dialog-sheet i {
+  flex: 1;
+  background: repeating-linear-gradient(to bottom, var(--text-dim) 0 1px, transparent 1px 4px);
+}
+
+.columns-dialog-sheet.left i:last-child,
+.columns-dialog-sheet.right i:first-child {
+  flex: 2;
+}
+
+.columns-dialog.pg-dlg .columns-dialog-cols {
+  grid-template-columns: max-content 1fr 1fr;
+  gap: 6px 10px;
+  max-height: 138px;
+  margin: 0 -3px 12px;
+  padding: 3px;
+  font-size: 13px;
+}
+
+/* the widths, with the page they make beside them */
+.columns-dialog-widths {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) max-content;
+  gap: 16px;
+  align-items: start;
+}
+
+/* ---- Margins, Paper Size, Drawing Grid, Hyphenation, Page Numbers ---- */
+
+:is(.margin-dialog, .paper-size-dialog) .dlg-panel {
+  grid-template-columns: max-content minmax(110px, 1fr) max-content minmax(110px, 1fr);
+}
+
+.modal.dlg.hlc-dialog:is(.hyphenation-dialog, .page-numbers-dialog) {
+  width: max-content;
+}
+
+.draw-grid-dialog.pg-dlg .draw-grid-fields {
+  grid-template-columns: subgrid;
+  gap: 8px;
+}
+
+.draw-grid-dialog.pg-dlg .doc-dialog-pitch {
+  display: block;
+}
+
+.draw-grid-dialog.pg-dlg .draw-grid-fields > .dlg-check {
+  justify-content: flex-end;
+}
+
+.hyphenation-dialog .dlg-check-list + .dlg-grid {
+  margin-top: 14px;
+}
+
+.page-numbers-dialog .dlg-grid + .dlg-check-list {
+  margin-top: 14px;
+}
+
+.manual-hyphenation-dialog.pg-dlg .modal-actions {
+  justify-content: flex-end;
+}
+
+.manual-hyphenation-dialog .manual-hyphenation-word {
+  border: 0;
+  border-radius: 7px;
+  background: var(--color-bg-subtle);
+}
+
+.manual-hyphenation-dialog .manual-hyphenation-point.active {
+  background: var(--color-btn-primary);
+}
+
+/* the sample right of the fields */
+.page-numbers-dialog.pg-one .dlg-panel {
+  grid-template-columns: minmax(200px, 1fr) max-content;
+  column-gap: 20px;
+}
+
+.page-numbers-dialog.pg-dlg .dlg-panel > * {
+  grid-column: 1;
+}
+
+.page-numbers-dialog.pg-dlg .dlg-panel > .dlg-page {
+  grid-row: 1 / 3;
+  grid-column: 2;
+}
+
+/* ---- Page Number Format ---- */
+
+.pgnum-dialog.pg-dlg .pgnum-row {
+  column-gap: 8px;
+  margin: 0;
+}
+
+.pgnum-dialog.pg-dlg .pgnum-row .gs-dd {
+  width: 100%;
+}
+
+.pgnum-dialog.pg-dlg .dlg-grid > .pgnum-check {
+  grid-column: 1 / -1;
+  margin: 6px 0 2px;
+}
+
+.pgnum-dialog.pg-dlg .disabled > .dlg-label {
+  opacity: 0.45;
+}
+
+.pgnum-dialog.pg-dlg .pgnum-title {
+  margin: 0 0 10px;
+}
+
+.pgnum-dialog.pg-dlg div.pgnum-row {
+  margin-top: 8px;
+}
+
+.pgnum-dialog.pg-dlg div.pgnum-row > .pgnum-check {
+  grid-column: 1;
+  margin: 0;
+}
+
+.pgnum-dialog.pg-dlg .pgnum-hint {
+  margin: 12px 0 0;
+}
+
+/* ---- Zoom ---- */
+
+.modal.dlg.zoom-dialog {
+  min-width: 260px;
+}
+
+.zoom-dialog.pg-dlg .zoom-dialog-group {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.zoom-dialog.pg-dlg legend {
+  margin-bottom: 10px;
+  padding: 0;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.zoom-dialog.pg-dlg .zoom-dialog-radios {
+  grid-template-columns: 1fr;
+  gap: 8px;
+}
+
+.zoom-dialog.pg-dlg .zoom-dialog-percent {
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.zoom-dialog.pg-dlg .number-spin {
+  width: 110px;
+}
+
+/* ---- Print ---- */
+
+.modal.dlg.print-dialog {
+  width: min(880px, calc(100vw - 48px));
+}
+
+.print-dialog.pg-dlg .print-dialog-body {
+  flex: 0 1 auto;
+  gap: 22px;
+  min-height: 0;
+  margin-top: 0;
+}
+
+.print-dialog.pg-dlg .print-preview-pane {
+  border: 0;
+  background: var(--color-bg-subtle);
+}
+
+.print-dialog.pg-dlg .print-preview-nav {
+  border-color: var(--border-subtle);
+}
+
+.print-dialog.pg-dlg .print-preview-nav button {
+  border-color: transparent;
+}
+
+[dir='rtl'] .print-dialog .print-preview-nav button {
+  transform: scaleX(-1);
+}
+
+.print-dialog.pg-dlg .print-options {
+  gap: 0;
+  width: 324px;
+  margin-inline: -4px;
+  padding: 0 4px;
+}
+
+.print-dialog.pg-dlg fieldset {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+}
+
+.print-dialog.pg-dlg fieldset + fieldset {
+  margin-top: 18px;
+  padding-top: 18px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.print-dialog.pg-dlg legend {
+  float: inline-start;
+  width: 100%;
+  margin-bottom: 10px;
+  padding: 0;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.print-dialog.pg-dlg legend + * {
+  clear: both;
+}
+
+.print-dialog.pg-dlg .print-field :is(.spin-arrows, .spin-unit) {
+  flex: none;
+}
+
+.modal.dlg.print-dialog .print-options .print-select {
+  margin: 0 0 8px;
+}
+
+.modal.dlg .print-options .print-field {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 8px;
+}
+
+.modal.dlg.print-dialog .print-options .print-field .print-select {
+  margin: 0;
+}
+
+.modal.dlg .print-options .print-field .dlg-label {
+  padding-inline-start: 0;
+}
+
+.modal.dlg .print-options .print-radio {
+  margin-bottom: 8px;
+}
+
+.modal.dlg .print-options .print-range-input {
+  height: 28px;
+  border: 0;
+  border-radius: 7px;
+  background: var(--dlg-field);
+  font-size: 13px;
+}
+
+.modal.dlg .print-options .print-range-input.invalid {
+  box-shadow: 0 0 0 1.5px var(--dlg-error);
+}
+
+.print-dialog.pg-dlg .print-page-count {
+  padding-top: 12px;
+}
+
+/* ---- Watermark ---- */
+
+.modal.dlg.watermark-dialog {
+  width: max-content;
+  max-width: calc(100vw - 48px);
+}
+
+.watermark-dialog.pg-dlg .wm-body {
+  gap: 28px;
+}
+
+.watermark-dialog.pg-dlg .wm-form {
+  min-width: 380px;
+}
+
+.modal.dlg.watermark-dialog .wm-mode {
+  font-weight: 600;
+}
+
+.watermark-dialog.pg-dlg .wm-fields {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 8px;
+  align-items: center;
+  padding: 10px 0 0;
+  padding-inline-start: 24px;
+}
+
+.watermark-dialog.pg-dlg .wm-form > .wm-mode + .wm-mode,
+.watermark-dialog.pg-dlg .wm-fields + .wm-mode {
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.watermark-dialog.pg-dlg .wm-row {
+  display: contents;
+}
+
+.watermark-dialog.pg-dlg :is(.wm-row > input[type='text'], .wm-fields > .modal-error) {
+  grid-column: 1 / -1;
+}
+
+.watermark-dialog.pg-dlg .wm-row > input[type='text'] {
+  height: 28px;
+}
+
+.watermark-dialog.pg-dlg .wm-label {
+  width: auto;
+  color: var(--text);
+  text-align: end;
+}
+
+.watermark-dialog .wm-ctl {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  min-width: 0;
+  min-height: 28px;
+}
+
+.modal.dlg.watermark-dialog .wm-ctl select {
+  flex: 1;
+  width: auto;
+  min-width: 110px;
+}
+
+.watermark-dialog.pg-dlg .wm-ctl input.wm-pct {
+  width: 56px;
+  height: 28px;
+  margin-inline-end: -8px;
+  border: 0;
+  border-radius: 7px;
+  background: var(--dlg-field);
+  box-shadow: inset 0 0 0 1px var(--dlg-field-edge);
+  color: var(--text);
+}
+
+/* the drawn text is placed from its left edge */
+.watermark-dialog .wm-preview-mark {
+  direction: ltr;
+}
+
+.watermark-dialog.pg-dlg input[type='range'],
+.cutout-modal input[type='range'] {
+  min-width: 100px;
+}
+
+/* the picture's name under its button, Horizontal over Diagonal */
+.watermark-dialog.pg-dlg .wm-pick {
+  grid-column: 1 / -1;
+  justify-self: start;
+}
+
+.watermark-dialog.pg-dlg .wm-pick-name {
+  grid-column: 1 / -1;
+}
+
+.watermark-dialog.pg-dlg .wm-label:has(+ .wm-stack) {
+  align-self: start;
+  line-height: 28px;
+}
+
+.watermark-dialog .wm-stack {
+  flex-direction: column;
+  align-items: flex-start;
+  padding: 5px 0;
+}
+
+/* the whole block already dims */
+.modal.dlg.watermark-dialog
+  .wm-fields[aria-disabled='true']
+  :is(.dlg-check, select, input, button) {
+  opacity: 1;
+}
+
+/* ---- Remove Background, Crop, Export progress ---- */
+
+.picture-stage {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 160px;
+  overflow: hidden;
+  border-radius: 4px;
+}
+
+/* room for the handles */
+.crop-modal .picture-stage {
+  padding: 6px;
+}
+
+/* in a short window the line under the picture stays in view */
+.cutout-modal .picture-stage canvas {
+  max-width: 100%;
+  max-height: min(520px, max(160px, 100vh - 280px));
+}
+
+.picture-stage.failed {
+  box-shadow: 0 0 0 1px var(--dlg-error);
+}
+
+.picture-loading {
+  position: absolute;
+  padding: 4px 10px;
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text-muted);
+}
+
+/* one line, always there: 2px under the edge around the preview, 6px clear of the row below */
+.picture-error-slot {
+  height: 14px;
+  margin-top: 3px;
+}
+
+.picture-error {
+  margin: 0;
+  color: var(--dlg-error);
+  font-size: 12px;
+  line-height: 14px;
+  white-space: nowrap;
+}
+
+/* the same line about a result that can still be applied */
+.picture-note {
+  margin: 0;
+  color: var(--text);
+  font-size: 12px;
+  line-height: 14px;
+  white-space: nowrap;
+}
+
+.modal.modal .picture-tolerance {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 6px 0 9px;
+}
+
+.picture-hint {
+  margin-top: 6px;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+/* the line under the preview takes part of its room from here */
+.modal.modal.crop-modal > h2 {
+  margin-bottom: 10px;
+}
+
+.modal.modal.crop-modal > .modal-actions {
+  margin-top: 15px;
+}
+
+.pg-dlg.pv-export-dialog .pv-export-bar > div {
+  background: var(--color-btn-primary);
+}
+
+/* the preset arrow of the text field, drawn as on the other fields; the browser's own stays
+   clickable but unseen, since its glyph cannot be restyled */
+.modal.dlg.watermark-dialog input[list] {
+  padding-inline-end: 6px;
+  background-image:
+    linear-gradient(
+      45deg,
+      transparent calc(50% - 0.6px),
+      var(--text-dim) calc(50% - 0.6px) calc(50% + 0.6px),
+      transparent calc(50% + 0.6px)
+    ),
+    linear-gradient(
+      -45deg,
+      transparent calc(50% - 0.6px),
+      var(--text-dim) calc(50% - 0.6px) calc(50% + 0.6px),
+      transparent calc(50% + 0.6px)
+    );
+  background-position:
+    right 11.5px center,
+    right 8px center;
+  background-size: 3.5px 3.5px;
+  background-repeat: no-repeat;
+}
+
+[dir='rtl'] .modal.dlg.watermark-dialog input[list] {
+  background-position:
+    left 8px center,
+    left 11.5px center;
+}
+
+.watermark-dialog input[list]::-webkit-calendar-picker-indicator {
+  opacity: 0;
+}
+
+.watermark-dialog.pg-dlg .wm-ctl input.wm-pct:focus {
+  box-shadow: 0 0 0 2px var(--docs-input-focus);
+}
+
+.watermark-dialog.pg-dlg .wm-ctl .color-dd {
+  width: 130px;
+}

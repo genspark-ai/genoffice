@@ -1,9 +1,15 @@
-import { test, expect } from '@playwright/test'
+import { test, expect, type Locator } from '@playwright/test'
 import { mkdtemp, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { blankBoard } from '../apps/whiteboard/src/shared/board'
+import { onePage } from '../apps/whiteboard/tests/one-page'
 import { launchShell, closeAndSaveVideo, waitForPageWithUrl } from './helpers'
+
+/** Picks from one of the pane's lists by its label. */
+const pick = async (pane: Locator, label: string | RegExp, option: string) => {
+  await pane.getByRole('button', { name: label }).click()
+  await pane.getByRole('option', { name: option, exact: true }).click()
+}
 
 test('the style panel sets the look of the selected object, and undo takes it back', async () => {
   test.setTimeout(120_000)
@@ -11,21 +17,23 @@ test('the style panel sets the look of the selected object, and undo takes it ba
   const source = join(dir, 'style.whiteboard')
   await writeFile(
     source,
-    JSON.stringify({
-      ...blankBoard('style'),
-      shapes: [
-        {
-          id: 'a',
-          type: 'rectangle',
-          x: 100,
-          y: 100,
-          width: 240,
-          height: 120,
-          color: '#bfdbfe',
-          text: 'Submit',
-        },
-      ],
-    }),
+    JSON.stringify(
+      onePage(
+        [
+          {
+            id: 'a',
+            type: 'rectangle',
+            x: 100,
+            y: 100,
+            width: 240,
+            height: 120,
+            color: '#bfdbfe',
+            text: 'Submit',
+          },
+        ],
+        'style',
+      ),
+    ),
   )
   const launched = await launchShell({
     onboardingSeen: true,
@@ -42,14 +50,14 @@ test('the style panel sets the look of the selected object, and undo takes it ba
     await board.locator('.selection-tools button[aria-label="Style"]').click()
     const panel = board.locator('.popup-style')
     await expect(panel).toBeVisible()
-    // a rectangle has no arrowheads to set
-    await expect(panel.getByLabel('Arrowheads')).toHaveCount(0)
+    // a rectangle has no line ends to set
+    await expect(panel.getByLabel(/^End/)).toHaveCount(0)
 
-    await panel.getByLabel('Font size').selectOption('28')
+    await pick(panel, 'Font size', '28')
     await panel.getByRole('button', { name: 'Bold' }).click()
     await panel.getByRole('button', { name: 'Align right' }).click()
-    await panel.getByLabel('Line width').selectOption('4')
-    await panel.getByLabel('Line style').selectOption('dash')
+    await pick(panel, 'Line width', '4')
+    await pick(panel, 'Line style', '— — —')
     await expect(words).toHaveAttribute('font-size', '28')
     await expect(words).toHaveAttribute('font-weight', '600')
     await expect(words).toHaveAttribute('text-anchor', 'end')
@@ -60,9 +68,9 @@ test('the style panel sets the look of the selected object, and undo takes it ba
       'true',
     )
 
-    await panel.getByLabel('Fill opacity').selectOption('0.4')
+    await pick(panel, 'Fill opacity', '40%')
     await expect(box).toHaveAttribute('fill-opacity', '0.4')
-    await panel.getByLabel('Fill opacity').selectOption('1')
+    await pick(panel, 'Fill opacity', '100%')
     await expect(box).not.toHaveAttribute('fill-opacity')
 
     await panel.getByLabel('No fill').check()

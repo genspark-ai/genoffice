@@ -7,6 +7,8 @@ interface Entry {
   width: number
   height: number
   color: string
+  // its silhouette in the shapes panel, on a 48-unit square, where the drawn shape would not read
+  icon?: string
 }
 export interface OutlineDef extends Entry {
   // the built-in object type this entry inserts, when it is not a library outline
@@ -16,6 +18,10 @@ export interface OutlineDef extends Entry {
   // where connectors meet the shape; the box itself when absent
   outline?(w: number, h: number): Point[]
   text?(w: number, h: number): Box
+  // its text is a name and the sections under it, parted by a line of dashes (sectionsOf)
+  sections?: boolean
+  // the text a new one is placed with
+  sample?: string
 }
 export interface GlyphDef extends Entry {
   // drawn on a 48-unit square above the label: closed parts take the fill color, lines only the stroke
@@ -51,6 +57,31 @@ const polygon = (points: (w: number, h: number) => Point[]) => ({
 
 const flow = { width: 150, height: 100, color: '#ffffff' }
 const symbol = { width: 96, height: 112, color: '#dbeafe' }
+
+const block = { width: 150, height: 70, color: '#ffffff' }
+const tall = { width: 70, height: 150, color: '#ffffff' }
+const box = (w: number, h: number) => `M0 0H${n(w)}V${n(h)}H0Z`
+// a block arrow pointing right in a box `w` by `h`, and where each of its points goes
+const arrowHead = (w: number, h: number) => Math.min(w / 2, h * 0.6)
+const blockArrow = (w: number, h: number): Point[] => {
+  const a = arrowHead(w, h)
+  return [
+    { x: 0, y: h / 4 },
+    { x: w - a, y: h / 4 },
+    { x: w - a, y: 0 },
+    { x: w, y: h / 2 },
+    { x: w - a, y: h },
+    { x: w - a, y: (3 * h) / 4 },
+    { x: 0, y: (3 * h) / 4 },
+  ]
+}
+export const header = (h: number) => Math.min(32, h / 3)
+const titled = (w: number, h: number): Box => ({
+  x: 6,
+  y: 2,
+  width: Math.max(1, w - 12),
+  height: Math.max(1, header(h) - 4),
+})
 
 const wave = (h: number) => Math.min(h * 0.12, 12)
 const lid = (h: number) => Math.min(h / 6, 16)
@@ -300,6 +331,344 @@ export const LIBRARY = {
     },
     text: (w, h) => inset(w, h, Math.min(w / 5, h / 2) * 0.7 + 4),
   },
+  hexagon: {
+    ...flow,
+    label: 'shapeHexagon',
+    ...polygon((w, h) => {
+      const c = Math.min(w / 4, h / 2)
+      return [
+        { x: c, y: 0 },
+        { x: w - c, y: 0 },
+        { x: w, y: h / 2 },
+        { x: w - c, y: h },
+        { x: c, y: h },
+        { x: 0, y: h / 2 },
+      ]
+    }),
+    text: (w, h) => inset(w, h, Math.min(w / 4, h / 2) * 0.7 + 4),
+  },
+  trapezoid: {
+    ...flow,
+    label: 'shapeTrapezoid',
+    ...polygon((w, h) => {
+      const s = Math.min(w / 5, h / 2)
+      return [
+        { x: s, y: 0 },
+        { x: w - s, y: 0 },
+        { x: w, y: h },
+        { x: 0, y: h },
+      ]
+    }),
+    text: (w, h) => inset(w, h, Math.min(w / 5, h / 2) + 2),
+  },
+  pentagon: {
+    ...flow,
+    width: 120,
+    height: 110,
+    label: 'shapePentagon',
+    ...polygon((w, h) => [
+      { x: w / 2, y: 0 },
+      { x: w, y: h * 0.38 },
+      { x: w * 0.81, y: h },
+      { x: w * 0.19, y: h },
+      { x: 0, y: h * 0.38 },
+    ]),
+    text: (w, h) => ({ x: w * 0.2, y: h * 0.32, width: w * 0.6, height: h * 0.6 }),
+  },
+  star: {
+    ...flow,
+    width: 120,
+    height: 120,
+    label: 'shapeStar',
+    ...polygon((w, h) =>
+      Array.from({ length: 10 }, (_, i) => {
+        const angle = ((i * 36 - 90) * Math.PI) / 180
+        const reach = i % 2 ? 0.4 : 1
+        return {
+          x: (w / 2) * (1 + reach * Math.cos(angle)),
+          y: (h / 2) * (1 + reach * Math.sin(angle)),
+        }
+      }),
+    ),
+    text: (w, h) => ({ x: w * 0.25, y: h * 0.32, width: w * 0.5, height: h * 0.36 }),
+  },
+  cross: {
+    ...flow,
+    width: 100,
+    height: 100,
+    label: 'shapeCross',
+    ...polygon((w, h) => [
+      { x: w / 3, y: 0 },
+      { x: (2 * w) / 3, y: 0 },
+      { x: (2 * w) / 3, y: h / 3 },
+      { x: w, y: h / 3 },
+      { x: w, y: (2 * h) / 3 },
+      { x: (2 * w) / 3, y: (2 * h) / 3 },
+      { x: (2 * w) / 3, y: h },
+      { x: w / 3, y: h },
+      { x: w / 3, y: (2 * h) / 3 },
+      { x: 0, y: (2 * h) / 3 },
+      { x: 0, y: h / 3 },
+      { x: w / 3, y: h / 3 },
+    ]),
+    text: (w, h) => ({ x: 6, y: h / 3, width: Math.max(1, w - 12), height: h / 3 }),
+  },
+  cube: {
+    ...flow,
+    width: 120,
+    label: 'shapeCube',
+    ...polygon((w, h) => {
+      const d = Math.min(w, h) * 0.2
+      return [
+        { x: d, y: 0 },
+        { x: w, y: 0 },
+        { x: w, y: h - d },
+        { x: w - d, y: h },
+        { x: 0, y: h },
+        { x: 0, y: d },
+      ]
+    }),
+    detail: (w, h) => {
+      const d = n(Math.min(w, h) * 0.2)
+      return `M0 ${d}H${n(w - d)}V${n(h)}M${n(w - d)} ${d}L${n(w)} 0`
+    },
+    text: (w, h) => {
+      const d = Math.min(w, h) * 0.2
+      return { x: 6, y: d + 4, width: Math.max(1, w - d - 12), height: Math.max(1, h - d - 8) }
+    },
+  },
+  callout: {
+    ...flow,
+    label: 'shapeCallout',
+    ...polygon((w, h) => {
+      const b = h - Math.min(h * 0.25, 24)
+      return [
+        { x: 0, y: 0 },
+        { x: w, y: 0 },
+        { x: w, y: b },
+        { x: w * 0.45, y: b },
+        { x: w * 0.25, y: h },
+        { x: w * 0.28, y: b },
+        { x: 0, y: b },
+      ]
+    }),
+    text: (w, h) => ({
+      x: 8,
+      y: 6,
+      width: Math.max(1, w - 16),
+      height: Math.max(1, h - Math.min(h * 0.25, 24) - 12),
+    }),
+  },
+  annotation: {
+    ...flow,
+    width: 120,
+    label: 'shapeAnnotation',
+    ...polygon((w, h) => {
+      const f = Math.min(w, h) * 0.25
+      return [
+        { x: 0, y: 0 },
+        { x: w - f, y: 0 },
+        { x: w, y: f },
+        { x: w, y: h },
+        { x: 0, y: h },
+      ]
+    }),
+    detail: (w, h) => {
+      const f = n(Math.min(w, h) * 0.25)
+      return `M${n(w - f)} 0V${f}H${n(w)}`
+    },
+    text: (w, h) => inset(w, h, 8, Math.min(w, h) * 0.25 * 0.5 + 4),
+  },
+  folder: {
+    ...flow,
+    label: 'shapeFolder',
+    ...polygon((w, h) => {
+      const t = Math.min(h * 0.2, 18)
+      const tab = Math.min(w * 0.4, 70)
+      return [
+        { x: 0, y: 0 },
+        { x: tab - Math.min(6, tab / 4), y: 0 },
+        { x: tab, y: t },
+        { x: w, y: t },
+        { x: w, y: h },
+        { x: 0, y: h },
+      ]
+    }),
+    detail: (w, h) => `M0 ${n(Math.min(h * 0.2, 18))}H${n(Math.min(w * 0.4, 70))}`,
+    text: (w, h) => {
+      const t = Math.min(h * 0.2, 18)
+      return { x: 8, y: t + 4, width: Math.max(1, w - 16), height: Math.max(1, h - t - 8) }
+    },
+  },
+  step: {
+    ...block,
+    label: 'shapeStep',
+    ...polygon((w, h) => {
+      const c = Math.min(w / 4, h / 2)
+      return [
+        { x: 0, y: 0 },
+        { x: w - c, y: 0 },
+        { x: w, y: h / 2 },
+        { x: w - c, y: h },
+        { x: 0, y: h },
+        { x: c, y: h / 2 },
+      ]
+    }),
+    text: (w, h) => inset(w, h, Math.min(w / 4, h / 2) + 2, 6),
+  },
+  arrowRight: {
+    ...block,
+    label: 'shapeArrowRight',
+    ...polygon(blockArrow),
+    text: (w, h) => ({
+      x: 6,
+      y: h / 4 + 2,
+      width: Math.max(1, w - arrowHead(w, h) / 2 - 12),
+      height: Math.max(1, h / 2 - 4),
+    }),
+  },
+  arrowLeft: {
+    ...block,
+    label: 'shapeArrowLeft',
+    ...polygon((w, h) => blockArrow(w, h).map((p) => ({ x: w - p.x, y: p.y }))),
+    text: (w, h) => ({
+      x: arrowHead(w, h) / 2 + 6,
+      y: h / 4 + 2,
+      width: Math.max(1, w - arrowHead(w, h) / 2 - 12),
+      height: Math.max(1, h / 2 - 4),
+    }),
+  },
+  arrowUp: {
+    ...tall,
+    label: 'shapeArrowUp',
+    ...polygon((w, h) => blockArrow(h, w).map((p) => ({ x: p.y, y: h - p.x }))),
+    text: (w, h) => ({
+      x: w / 4 + 2,
+      y: arrowHead(h, w) / 2 + 6,
+      width: Math.max(1, w / 2 - 4),
+      height: Math.max(1, h - arrowHead(h, w) / 2 - 12),
+    }),
+  },
+  arrowDown: {
+    ...tall,
+    label: 'shapeArrowDown',
+    ...polygon((w, h) => blockArrow(h, w).map((p) => ({ x: p.y, y: p.x }))),
+    text: (w, h) => ({
+      x: w / 4 + 2,
+      y: 6,
+      width: Math.max(1, w / 2 - 4),
+      height: Math.max(1, h - arrowHead(h, w) / 2 - 12),
+    }),
+  },
+  arrowDouble: {
+    ...block,
+    label: 'shapeArrowDouble',
+    ...polygon((w, h) => {
+      const a = Math.min(w / 3, h * 0.6)
+      return [
+        { x: 0, y: h / 2 },
+        { x: a, y: 0 },
+        { x: a, y: h / 4 },
+        { x: w - a, y: h / 4 },
+        { x: w - a, y: 0 },
+        { x: w, y: h / 2 },
+        { x: w - a, y: h },
+        { x: w - a, y: (3 * h) / 4 },
+        { x: a, y: (3 * h) / 4 },
+        { x: a, y: h },
+      ]
+    }),
+    text: (w, h) => {
+      const a = Math.min(w / 3, h * 0.6)
+      return {
+        x: a / 2 + 4,
+        y: h / 4 + 2,
+        width: Math.max(1, w - a - 8),
+        height: Math.max(1, h / 2 - 4),
+      }
+    },
+  },
+  umlActor: {
+    ...symbol,
+    color: '#ffffff',
+    label: 'shapeUmlActor',
+    icon: 'M24 4a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13zM22 17h4v5h10v4H26v6l9 10-3.2 2.6L24 35.5l-7.8 9.1L13 42l9-10v-6H12v-4h10z',
+    glyph: {
+      fill: 'M24 5a6 6 0 1 0 0 12 6 6 0 0 0 0-12z',
+      lines: 'M24 17v15M12 23h24M24 32l-9 11M24 32l9 11',
+    },
+  },
+  umlClass: {
+    ...flow,
+    width: 160,
+    height: 120,
+    label: 'shapeClass',
+    sections: true,
+    sample: 'Class\n---\n+ field: type\n---\n+ method(): type',
+    path: box,
+    detail: (w, h) => {
+      const a = header(h)
+      return `M0 ${n(a)}H${n(w)}M0 ${n(a + (h - a) / 2)}H${n(w)}`
+    },
+    text: titled,
+  },
+  entity: {
+    ...flow,
+    width: 160,
+    height: 120,
+    label: 'shapeEntity',
+    sections: true,
+    sample: 'Table\n---\nid\nname',
+    path: box,
+    detail: (w, h) => `M0 ${n(header(h))}H${n(w)}`,
+    text: titled,
+  },
+  lifeline: {
+    ...flow,
+    width: 110,
+    height: 260,
+    label: 'shapeLifeline',
+    icon: 'M10 5h28v12H10zM22.5 20h3v6h-3zM22.5 29h3v6h-3zM22.5 38h3v6h-3z',
+    path: (w, h) => `M0 0H${n(w)}V${n(Math.min(40, h / 3))}H0Z`,
+    // the line under the head, in dashes
+    detail: (w, h) => {
+      const from = Math.min(40, h / 3)
+      const count = Math.min(400, Math.max(1, Math.floor((h - from) / 14)))
+      return Array.from({ length: count }, (_, i) => {
+        const top = from + i * 14
+        return `M${n(w / 2)} ${n(top)}V${n(Math.min(top + 8, h))}`
+      }).join('')
+    },
+    text: (w, h) => ({
+      x: 4,
+      y: 2,
+      width: Math.max(1, w - 8),
+      height: Math.max(1, Math.min(40, h / 3) - 4),
+    }),
+  },
+  component: {
+    ...flow,
+    label: 'shapeComponent',
+    path: (w, h) => {
+      const t = n(Math.min(12, w / 8))
+      return `M${t} 0H${n(w)}V${n(h)}H${t}Z`
+    },
+    detail: (w, h) => {
+      const t = Math.min(12, w / 8)
+      const tab = (y: number) => `M0 ${n(y)}H${n(2 * t)}V${n(y + h * 0.16)}H0Z`
+      return tab(h * 0.2) + tab(h * 0.64)
+    },
+    text: (w, h) => inset(w, h, Math.min(12, w / 8) * 2 + 6),
+  },
+  startState: {
+    width: 40,
+    height: 40,
+    color: '#1f2937',
+    label: 'shapeStartState',
+    path: (w, h) =>
+      `M0 ${n(h / 2)}A${n(w / 2)} ${n(h / 2)} 0 1 1 ${n(w)} ${n(h / 2)}A${n(w / 2)} ${n(h / 2)} 0 1 1 0 ${n(h / 2)}Z`,
+    outline: (w, h) => arc(w / 2, h / 2, w / 2, h / 2, 0, 320),
+  },
   cloud: {
     ...symbol,
     label: 'shapeCloud',
@@ -397,7 +766,29 @@ export const LIBRARY = {
 export type ShapeName = keyof typeof LIBRARY
 
 export const SHAPE_SECTIONS: { label: StringKey; shapes: ShapeName[] }[] = [
-  { label: 'shapesBasic', shapes: ['rectangle', 'rounded', 'ellipse', 'diamond', 'triangle'] },
+  {
+    label: 'shapesBasic',
+    shapes: [
+      'rectangle',
+      'rounded',
+      'ellipse',
+      'diamond',
+      'triangle',
+      'hexagon',
+      'trapezoid',
+      'pentagon',
+      'star',
+      'cross',
+      'cube',
+      'callout',
+      'annotation',
+      'folder',
+    ],
+  },
+  {
+    label: 'shapesArrows',
+    shapes: ['arrowRight', 'arrowLeft', 'arrowUp', 'arrowDown', 'arrowDouble', 'step'],
+  },
   {
     label: 'shapesFlowchart',
     shapes: [
@@ -415,6 +806,10 @@ export const SHAPE_SECTIONS: { label: StringKey; shapes: ShapeName[] }[] = [
       'delay',
       'display',
     ],
+  },
+  {
+    label: 'shapesUml',
+    shapes: ['umlActor', 'umlClass', 'entity', 'lifeline', 'component', 'folder', 'startState'],
   },
   {
     label: 'shapesNetwork',
@@ -456,6 +851,13 @@ export function glyphBox(width: number, height: number) {
   const room = Math.max(1, height - GLYPH_LABEL)
   const side = Math.min(width, room)
   return { x: (width - side) / 2, y: (room - side) / 2, scale: side / GLYPH_GRID }
+}
+
+/** The entry as it is placed from the shapes panel: with the text that shows what it holds. */
+export function placedShape(name: ShapeName, id: string, box: Box): Shape {
+  const def: ShapeDef = LIBRARY[name]
+  const shape = libraryShape(name, id, box)
+  return 'sample' in def && def.sample && 'text' in shape ? { ...shape, text: def.sample } : shape
 }
 
 export function libraryShape(name: ShapeName, id: string, box: Box): Shape {

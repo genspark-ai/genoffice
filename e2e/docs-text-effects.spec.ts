@@ -1,5 +1,5 @@
 /**
- * Format > Text Effects through the menu and its dialog: the outline, shadow
+ * Format > Text Effects through the menu and the format pane: the outline, shadow
  * and glow show on the selected text, are in the saved file as Word's own
  * markup, and show again when the file is reopened.
  */
@@ -11,7 +11,7 @@ import JSZip from 'jszip'
 import { launchShell, closeAndSaveVideo, waitForPageWithUrl } from './helpers'
 import { docxWith, para, saveFromMenu } from './docs-objects-fixture'
 
-test('text effects are set from the dialog, shown, saved and read back', async () => {
+test('text effects are set from the format pane, shown, saved and read back', async () => {
   test.setTimeout(180_000)
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'genoffice-e2e-text-fx-')))
   const docPath = join(dir, 'effects.docx')
@@ -54,23 +54,26 @@ test('text effects are set from the dialog, shown, saved and read back', async (
       const format = Menu.getApplicationMenu()?.items.find((item) => item.label === 'Format')
       format?.submenu?.items.find((item) => item.label === 'Text Effects…')?.click()
     })
-    const dialog = page.locator('.text-fx-dialog')
-    const pick = (group: string, label: RegExp) =>
-      dialog.locator(`[data-fx="${group}"] .text-fx-choice`, { hasText: label }).click()
+    const pane = page.locator('.text-format-pane')
+    const outline = pane.locator('[data-section="outline"]')
+    const pick = async (gallery: string, label: string) => {
+      // the sections of this tab start folded
+      await pane.getByRole('button', { name: gallery, exact: true }).click()
+      await pane.getByRole('button', { name: `${gallery}: Presets` }).click()
+      await pane.getByRole('radio', { name: label, exact: true }).click()
+    }
     // nothing is on yet
-    await expect(dialog.locator('.text-fx-choice.active')).toHaveText([
-      'Solid fill',
-      'None',
-      'None',
-      'None',
-      'None',
-    ])
-    await pick('outline', /^1\.5 pt$/)
-    await dialog.locator('[data-fx="outline"] .text-fx-swatch[aria-label="#FF0000"]').click()
-    await pick('shadow', /^Offset: Bottom Right$/)
-    await pick('glow', /^8 pt$/)
-    await page.screenshot({ path: test.info().outputPath('text-effects-dialog.png') })
-    await dialog.locator('button.primary').click()
+    await expect(pane.getByRole('radio', { name: 'Solid fill' })).toBeChecked()
+    await expect(outline.getByRole('radio', { name: 'No outline' })).toBeChecked()
+    await outline.getByRole('radio', { name: 'Solid line' }).click()
+    await outline.getByLabel('Width').fill('1.5')
+    await outline.getByLabel('Width').press('Tab')
+    await outline.locator('.pfp-color .gs-dd-btn').click()
+    await pane.locator('.docs-color-pop input[type="color"]').fill('#ff0000')
+    await pane.getByRole('tab').nth(1).click()
+    await pick('Shadow', 'Offset: Bottom Right')
+    await pick('Glow', 'Glow: 8 point; Accent color 1')
+    await page.screenshot({ path: test.info().outputPath('text-effects-pane.png') })
 
     // the outline is a stroke; the shadow and the two layers of the glow are one text-shadow
     await expect

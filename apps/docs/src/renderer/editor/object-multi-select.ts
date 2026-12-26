@@ -603,6 +603,7 @@ function frameSelectedDrawings(view: EditorView, framed: HTMLElement[]): HTMLEle
 /** the editors of text inside an object: a text box's, a table cell's */
 const NESTED_EDITORS = '.doc-textbox-editor, [contenteditable="true"]'
 
-const OBJECT_GRIPS = '.img-resize-handle, .box-resize-handle, .box-rotate-handle'
+const OBJECT_GRIPS =
+  '.img-resize-handle, .box-resize-handle, .box-rotate-handle, .doc-pic-rotate-handle'
 
 const isMac = (): boolean => typeof navigator !== 'undefined' && /Mac/.test(navigator.platform)

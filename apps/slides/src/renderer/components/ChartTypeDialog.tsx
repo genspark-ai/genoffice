@@ -1,8 +1,9 @@
 /**
- * Change chart type dialog: grid of SVG thumbnail cards (modeled on PowerPoint Change Chart Type).
+ * Change chart type dialog: PowerPoint's categories as a list, the kinds of the picked one as
+ * SVG thumbnail cards.
  * Single click selects, double click applies directly; OK calls back onConfirm.
  */
-import { useState, type ReactNode } from 'react'
+import { useRef, useState, type ReactNode } from 'react'
 import {
   CHART_CATEGORIES,
   CHART_KIND_LABELS,
@@ -906,42 +907,70 @@ export function ChartTypeDialog({ info, onConfirm: confirm, onClose }: Props) {
   const { t } = useI18n()
   const { titleId, dialogProps } = useModalDialog(onClose)
   const [selected, setSelected] = useState(current)
+  const body = useRef<HTMLDivElement>(null)
+  const [shown, setShown] = useState(
+    () =>
+      categories.find((c) => c.groups.some((g) => g.kinds.some((k) => k.kind === current)))
+        ?.title ?? categories[0]?.title,
+  )
 
   return (
     <div className="modal-backdrop">
-      <div className="modal chart-type-modal" {...dialogProps} onClick={(e) => e.stopPropagation()}>
+      <div className="modal dlg chart-type-dlg" {...dialogProps}>
         <h2 id={titleId}>{t('ribbonChangeChartType')}</h2>
-        <div className="chart-type-body">
-          {categories.map((category) => (
-            <section key={category.title}>
-              <h3 className="chart-type-cat">{t(category.title)}</h3>
-              {category.groups.map((group) => (
-                <div key={group.title}>
-                  <div className="chart-type-sub">{t(group.title)}</div>
+        <div className="dlg-body chart-type-body" ref={body}>
+          <div
+            className="dlg-list chart-type-cats"
+            role="tablist"
+            aria-orientation="vertical"
+            aria-labelledby={titleId}
+          >
+            {categories.map(({ title }) => (
+              <button
+                key={title}
+                type="button"
+                role="tab"
+                aria-selected={shown === title}
+                autoFocus={shown === title}
+                className={shown === title ? 'active' : undefined}
+                onClick={() => {
+                  setShown(title)
+                  if (body.current) body.current.scrollTop = 0
+                }}
+              >
+                {t(title)}
+              </button>
+            ))}
+          </div>
+          <div className="chart-type-groups" role="tabpanel">
+            {categories
+              .find((c) => c.title === shown)
+              ?.groups.map((group) => (
+                <section key={group.title}>
+                  <h3>{t(group.title)}</h3>
                   <div className="chart-type-grid">
                     {group.kinds.map((k) => (
                       <button
                         key={k.kind}
-                        className={`chart-type-card ${selected === k.kind ? 'active' : ''}`}
+                        type="button"
+                        aria-pressed={selected === k.kind}
+                        className={`chart-type-card${selected === k.kind ? ' active' : ''}`}
                         onClick={() => setSelected(k.kind)}
                         onDoubleClick={() => onConfirm(k.kind)}
                       >
                         <ChartKindThumb kind={k.kind} />
-                        <span className="chart-type-label">{t(k.label)}</span>
+                        <span>{t(k.label)}</span>
                       </button>
                     ))}
                   </div>
-                </div>
+                </section>
               ))}
-            </section>
-          ))}
+          </div>
         </div>
         <div className="modal-actions">
-          <button className="btn-ghost" onClick={onClose}>
-            {t('paneCancel')}
-          </button>
+          <button onClick={onClose}>{t('paneCancel')}</button>
           <button
-            className="btn-primary"
+            className="primary"
             disabled={!selected}
             onClick={() => selected && onConfirm(selected)}
           >

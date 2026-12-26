@@ -107,7 +107,14 @@ export function startCutout(ctx: ActionCtx): void {
     ctx.setStatus(t('appStatusCutoutNoData'))
     return
   }
-  ctx.setCutoutTarget({ sourceId: pic.sourceId, dataUrl: pic.dataUrl })
+  const shown = ctx.images.get(pic.dataUrl)
+  ctx.setCutoutTarget({
+    sourceId: pic.sourceId,
+    dataUrl: pic.dataUrl,
+    ...(shown?.naturalWidth && shown.naturalHeight
+      ? { size: { width: shown.naturalWidth, height: shown.naturalHeight } }
+      : {}),
+  })
 }
 
 /**

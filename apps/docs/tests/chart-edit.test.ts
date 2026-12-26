@@ -3,6 +3,13 @@ import { parseDocx, patchChartPartXml, saveDocx } from '@genoffice/docx-engine'
 import { describe, expect, it } from 'vitest'
 import { buildChartDocx } from '../../../packages/docx-engine/tests/helpers/build-docx'
 import { blocksToPmDoc, pmDocToSavePlan, type PmNode } from '../src/renderer/editor/convert'
+import {
+  HEAD,
+  chartDisplayAt,
+  commitChartData,
+  setCell,
+  type GridCell,
+} from '../src/renderer/editor/chart-data'
 import { editorExtensions } from '../src/renderer/editor/extensions'
 
 async function chartEditor() {
@@ -16,35 +23,38 @@ async function chartEditor() {
   return { source, parsed, editor }
 }
 
+function edit(editor: Editor, cell: GridCell, text: string) {
+  let pos = -1
+  editor.state.doc.descendants((node, at) => {
+    if (node.attrs.chartDisplay) pos = at
+  })
+  commitChartData(editor, pos, setCell(chartDisplayAt(editor, pos)!, cell, text), { fresh: true })
+}
+
 describe('embedded chart editing', () => {
-  it('renders an SVG preview and a data grid for the chart block', async () => {
+  it('renders an SVG preview for the chart block, and no data table on the page', async () => {
     const { editor } = await chartEditor()
     const chart = editor.view.dom.querySelector('.doc-protected-chart') as HTMLElement
     expect(chart).toBeTruthy()
     expect(chart.querySelector('.doc-chart-title')?.textContent).toBe('销售统计')
     // 6 slots - 1 gap; the part has no c:legend, so no legend swatches
     expect(chart.querySelectorAll('.doc-chart-svg rect').length).toBe(5)
-    expect(chart.querySelectorAll('.doc-chart-cat').length).toBe(3)
-    expect(chart.querySelectorAll('.doc-chart-val').length).toBe(5)
-    expect(chart.querySelectorAll('.doc-chart-gap').length).toBe(1)
+    expect(chart.querySelector('table')).toBeNull()
     editor.destroy()
   })
 
-  it('double-click edits data and round-trips through a chart part patch', async () => {
+  it('double-click edits the title, the grid the data, and both round-trip through a chart part patch', async () => {
     const { parsed, editor } = await chartEditor()
     const chart = editor.view.dom.querySelector('.doc-protected-chart') as HTMLElement
-    const firstValue = chart.querySelector('.doc-chart-val') as HTMLElement
-    expect(firstValue.getAttribute('contenteditable')).toBe('false')
-
-    firstValue.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }))
-    firstValue.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, button: 0 }))
-    expect(firstValue.getAttribute('contenteditable')).toBe('true')
-    firstValue.textContent = '150.5'
     const title = chart.querySelector('.doc-chart-title') as HTMLElement
+    expect(title.getAttribute('contenteditable')).toBe('false')
+    title.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }))
+    title.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, button: 0 }))
+    expect(title.getAttribute('contenteditable')).toBe('true')
     title.textContent = 'Annual <Sales> Report'
-    const name = chart.querySelector('.doc-chart-name') as HTMLElement
-    name.textContent = 'East Region 1'
     document.body.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }))
+    edit(editor, { row: 0, col: 0 }, '150.5')
+    edit(editor, { row: 0, col: HEAD }, 'East Region 1')
 
     const plan = pmDocToSavePlan(editor.getJSON() as PmNode, parsed.blocks)
     expect(plan.chartPatches).toHaveLength(1)
@@ -84,11 +94,7 @@ describe('embedded chart editing', () => {
 
   it('unparseable numbers keep the original cached value', async () => {
     const { parsed, editor } = await chartEditor()
-    const chart = editor.view.dom.querySelector('.doc-protected-chart') as HTMLElement
-    const firstValue = chart.querySelector('.doc-chart-val') as HTMLElement
-    firstValue.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, button: 0 }))
-    firstValue.textContent = 'abc'
-    document.body.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }))
+    edit(editor, { row: 0, col: 0 }, 'abc')
     const plan = pmDocToSavePlan(editor.getJSON() as PmNode, parsed.blocks)
     expect(plan.chartPatches).toHaveLength(0)
     editor.destroy()

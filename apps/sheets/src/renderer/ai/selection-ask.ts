@@ -18,6 +18,19 @@ export interface SelectionAskPosition {
 export interface SelectionAskAnchor {
   pointer: Point
   bounds: ViewportBounds
+  /** screen rect of the selected cells, cut to the grid viewport; null when it cannot be measured */
+  selection?: ViewportBounds | null
+  /** the sheet runs from right to left */
+  rtl?: boolean
+}
+
+/** The part of a rect inside the viewport; null when nothing of it shows. */
+export function clipToViewport(rect: ViewportBounds, view: ViewportBounds): ViewportBounds | null {
+  const left = Math.max(rect.left, view.left)
+  const top = Math.max(rect.top, view.top)
+  const right = Math.min(rect.right, view.right)
+  const bottom = Math.min(rect.bottom, view.bottom)
+  return right > left && bottom > top ? { left, top, right, bottom } : null
 }
 
 export const SELECTION_DRAG_THRESHOLD_PX = 4

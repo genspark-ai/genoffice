@@ -14,7 +14,8 @@ import {
   numericSwitch,
 } from '../editor/field-switches'
 import { useI18n } from '../i18n/locale'
-import { useModalKeys } from './modal-keys'
+import { fieldLabel } from '@genoffice/ui'
+import { isSubmitEnter, useModalKeys } from './modal-keys'
 
 interface SwitchChoice {
   value: string
@@ -39,6 +40,7 @@ function FieldOptionsDialog({
   const keys = useModalKeys(onClose)
   const [history, setHistory] = useState<string[]>([code])
   const [picked, setPicked] = useState('')
+  const [tab, setTab] = useState(0)
   const current = history[history.length - 1]
   const kind = fieldResultKind(code)
   const lists: Array<{ label: string; name: string; choices: SwitchChoice[] }> = []
@@ -78,6 +80,7 @@ function FieldOptionsDialog({
         choices: [{ value: '\\p', label: `\\p — ${t('appFieldOptPath')}` }],
       })
   }
+  const list = lists[tab]
   const add = (value: string) => {
     if (!value) return
     const next = addSwitch(current, value)
@@ -92,45 +95,76 @@ function FieldOptionsDialog({
         e.stopPropagation()
         keys.onKeyDown(e)
       }}
-      onMouseDown={(e) => e.target === e.currentTarget && onClose()}
     >
-      <div className="modal tco-dialog field-dialog field-options-dialog">
+      <div className="modal dlg ins ins-one tco-dialog field-dialog field-options-dialog">
         <h2>{t('appFieldOptionsTitle')}</h2>
-        {lists.map((list) => (
-          <label key={list.name}>
-            {list.label}
-            <select
-              size={Math.min(8, Math.max(2, list.choices.length))}
-              name={list.name}
-              value={list.choices.some((c) => c.value === picked) ? picked : ''}
-              onChange={(e) => setPicked(e.target.value)}
-              onDoubleClick={(e) => add(e.currentTarget.value)}
-            >
-              {list.choices.map((c) => (
-                <option key={c.value} value={c.value}>
-                  {c.label}
-                </option>
-              ))}
-            </select>
-          </label>
-        ))}
-        <div className="field-options-buttons">
-          <button className="btn-ghost" name="add" disabled={!picked} onClick={() => add(picked)}>
-            {t('appFieldOptAdd')}
-          </button>
-          <button
-            className="btn-ghost"
-            name="undo"
-            disabled={history.length < 2}
-            onClick={() => setHistory(history.slice(0, -1))}
-          >
-            {t('appFieldOptUndo')}
-          </button>
+        {/* as in Word each list has its tab; a field with one list needs none */}
+        {lists.length > 1 && (
+          <div className="dlg-tabs" role="tablist">
+            {lists.map((entry, i) => (
+              <button
+                key={entry.name}
+                type="button"
+                role="tab"
+                aria-selected={tab === i}
+                className={tab === i ? 'active' : ''}
+                onClick={() => {
+                  setTab(i)
+                  // Add takes what is picked in the list on screen
+                  setPicked('')
+                }}
+              >
+                {fieldLabel(entry.label)}
+              </button>
+            ))}
+          </div>
+        )}
+        <div className="dlg-body">
+          <div className="dlg-panel">
+            {list && (
+              <label key={list.name} className="field-options-list">
+                {lists.length === 1 && <span className="dlg-label">{fieldLabel(list.label)}</span>}
+                <select
+                  aria-label={fieldLabel(list.label)}
+                  className="ins-listbox"
+                  size={Math.min(8, Math.max(2, list.choices.length))}
+                  name={list.name}
+                  value={list.choices.some((c) => c.value === picked) ? picked : ''}
+                  onChange={(e) => setPicked(e.target.value)}
+                  onDoubleClick={(e) => add(e.currentTarget.value)}
+                >
+                  {list.choices.map((c) => (
+                    <option key={c.value} value={c.value}>
+                      {c.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+            <div className="field-options-buttons">
+              <button
+                className="btn-ghost dlg-options"
+                name="add"
+                disabled={!picked}
+                onClick={() => add(picked)}
+              >
+                {t('appFieldOptAdd')}
+              </button>
+              <button
+                className="btn-ghost dlg-options"
+                name="undo"
+                disabled={history.length < 2}
+                onClick={() => setHistory(history.slice(0, -1))}
+              >
+                {t('appFieldOptUndo')}
+              </button>
+            </div>
+            <label className="dlg-field">
+              <span className="dlg-label ins-above">{t('appFieldCode')}</span>
+              <input name="optionsCode" value={current} readOnly spellCheck={false} />
+            </label>
+          </div>
         </div>
-        <label>
-          {t('appFieldCode')}
-          <input name="optionsCode" value={current} readOnly spellCheck={false} />
-        </label>
         <div className="modal-actions">
           <span />
           <div className="tco-actions-right">
@@ -183,39 +217,38 @@ export function FieldDialog({
     onClose()
   }
   return (
-    <div
-      className="modal-backdrop"
-      ref={modalKeys.ref}
-      onKeyDown={modalKeys.onKeyDown}
-      onMouseDown={(e) => e.target === e.currentTarget && onClose()}
-    >
-      <div className="modal tco-dialog field-dialog">
+    <div className="modal-backdrop" ref={modalKeys.ref} onKeyDown={modalKeys.onKeyDown}>
+      <div className="modal dlg ins ins-one tco-dialog field-dialog">
         <h2>{t('appFieldDialogTitle')}</h2>
-        <label>
-          {t('appFieldCode')}
-          <input
-            autoFocus
-            value={code}
-            spellCheck={false}
-            onChange={(e) => {
-              setCode(e.target.value)
-              if (preserves(e.target.value)) setPreserve(true)
-            }}
-            onKeyDown={(e) => e.key === 'Enter' && submit()}
-          />
-        </label>
-        <label className="tco-check">
-          <input
-            type="checkbox"
-            name="preserve"
-            checked={preserve}
-            onChange={(e) => {
-              setPreserve(e.target.checked)
-              if (!e.target.checked) setCode(code.replace(MERGEFORMAT, ''))
-            }}
-          />
-          {t('appFieldPreserveFormat')}
-        </label>
+        <div className="dlg-body">
+          <div className="dlg-panel">
+            <label className="dlg-field">
+              <span className="dlg-label">{t('appFieldCode')}</span>
+              <input
+                autoFocus
+                value={code}
+                spellCheck={false}
+                onChange={(e) => {
+                  setCode(e.target.value)
+                  if (preserves(e.target.value)) setPreserve(true)
+                }}
+                onKeyDown={(e) => isSubmitEnter(e) && submit()}
+              />
+            </label>
+            <label className="tco-check dlg-check">
+              <input
+                type="checkbox"
+                name="preserve"
+                checked={preserve}
+                onChange={(e) => {
+                  setPreserve(e.target.checked)
+                  if (!e.target.checked) setCode(code.replace(MERGEFORMAT, ''))
+                }}
+              />
+              {t('appFieldPreserveFormat')}
+            </label>
+          </div>
+        </div>
         <div className="modal-actions">
           <button
             className="btn-ghost"

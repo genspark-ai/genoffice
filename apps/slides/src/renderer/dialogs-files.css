@@ -1,0 +1,422 @@
+/* Slides dialogs, layout of their own: files, tools and pictures. The shared look is in packages/ui. */
+
+/* ---- one label and one field to a row ---- */
+
+.file-dlg .dlg-panel {
+  grid-template-columns: max-content minmax(260px, 1fr);
+}
+
+.modal.file-dlg .dlg-field > .dlg-label {
+  grid-column: 1;
+  align-self: center;
+  padding-inline-start: 0;
+}
+
+/* a sentence wraps at the width the fields and buttons give the dialog */
+.file-dlg .modal-note {
+  width: 0;
+  min-width: 100%;
+}
+
+/* this panel has no gap between its rows */
+.modal.modal.dlg.rename-dlg .dlg-panel .dlg-error-slot {
+  margin: 2px 0;
+}
+
+.file-dlg .dlg-options {
+  height: 28px;
+}
+
+/* every tab lies in the same cell: the dialog is as large as the largest and never resizes */
+.file-dlg .dlg-panel > [role='tabpanel'] {
+  display: grid;
+  grid-area: 1 / 1 / 2 / -1;
+  grid-template-columns: subgrid;
+  align-content: start;
+}
+
+.file-dlg .dlg-panel > [role='tabpanel'][hidden] {
+  visibility: hidden;
+}
+
+/* ---- Properties ---- */
+
+/* the third column holds the buttons of the Custom tab */
+.props-dlg .dlg-panel {
+  grid-template-columns: max-content minmax(240px, 1fr) max-content;
+}
+
+.props-dlg .dlg-field > :not(.dlg-label) {
+  grid-column: 2 / -1;
+}
+
+.props-dlg .props-custom .dlg-field > :not(.dlg-label) {
+  grid-column: 2;
+}
+
+.props-dlg .props-facts {
+  row-gap: 12px;
+  align-items: baseline;
+}
+
+.props-value {
+  width: 0;
+  min-width: 100%;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.props-dlg textarea {
+  resize: none;
+}
+
+.modal.props-dlg .dlg-field > .dlg-label:has(+ :is(textarea, .props-table)) {
+  align-self: start;
+  line-height: 28px;
+}
+
+.props-dlg .props-content {
+  grid-template-rows: auto 1fr;
+}
+
+.props-dlg .props-statistics {
+  grid-template-rows: repeat(5, auto) 1fr;
+}
+
+.props-dlg .props-statistics .props-table {
+  min-height: 116px;
+}
+
+.props-table table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+  table-layout: fixed;
+}
+
+.props-table :is(th, td) {
+  padding: 4px 12px;
+  text-align: start;
+}
+
+.props-table th {
+  border-bottom: 1px solid var(--border-subtle);
+  color: var(--text-dim);
+  font-size: 12px;
+  font-weight: 400;
+}
+
+.props-dlg .props-custom {
+  grid-template-rows: repeat(3, auto) 1fr;
+}
+
+/* the list gives the sentence its room */
+.props-dlg .props-custom:not(:has(> .dlg-error-slot)) .props-table {
+  min-height: 172px;
+}
+
+.modal.modal.dlg.props-dlg .dlg-panel > .props-custom:has(> .dlg-error-slot) {
+  grid-template-rows: repeat(4, auto) 1fr;
+  margin-bottom: 0;
+}
+
+.props-custom > .dlg-options {
+  align-self: start;
+  justify-self: stretch;
+  margin: 0;
+}
+
+.props-contents-label {
+  grid-column: 1 / -1;
+  font-size: 13px;
+}
+
+/* a list takes the height the tab has; its entries never widen the dialog */
+.props-dlg :is(.props-contents, .props-table) {
+  align-self: stretch;
+  contain: size;
+  min-height: 160px;
+}
+
+.props-contents {
+  grid-column: 1 / -1;
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.props-contents-heading,
+.props-contents-entry {
+  padding: 0 6px;
+}
+
+.props-contents-entry {
+  padding-inline-start: 18px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.modal.dlg .props-table {
+  padding: 0;
+  overflow: hidden;
+}
+
+.props-table-head,
+.props-custom-list > button {
+  display: grid;
+  flex: none;
+  grid-template-columns: 2fr 2fr 1fr;
+  column-gap: 8px;
+  align-items: center;
+}
+
+.props-table-head {
+  padding: 4px 12px;
+  border-bottom: 1px solid var(--border-subtle);
+  color: var(--text-dim);
+  font-size: 12px;
+}
+
+.modal.dlg .props-custom-list {
+  flex: 1;
+  min-height: 0;
+  border: 0;
+}
+
+:is(.props-table-head, .props-custom-list, .autocorrect-list) span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ---- AutoCorrect and its Exceptions ---- */
+
+.modal.dlg .autocorrect-list {
+  contain: size;
+  height: 148px;
+  margin: 8px 0;
+}
+
+.autocorrect-list > button {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  column-gap: 8px;
+  align-items: center;
+}
+
+.ac-exceptions .autocorrect-list > button {
+  grid-template-columns: 1fr;
+}
+
+.ac-buttons {
+  display: flex;
+  gap: 8px;
+}
+
+.ac-buttons .dlg-options {
+  margin: 0;
+}
+
+.ac-entries {
+  min-width: 320px;
+}
+
+.modal.dlg .ac-exception-word {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  color: var(--text);
+  font-size: 13px;
+}
+
+.ac-exception-word > span {
+  width: 0;
+  min-width: 100%;
+}
+
+/* ---- Language ---- */
+
+/* radios drawn as PowerPoint's segmented control: the input lies unseen over its segment */
+.language-scope {
+  display: flex;
+  width: max-content;
+  max-width: 100%;
+  height: 28px;
+  margin: 0 auto;
+  padding: 2px;
+  border-radius: 7px;
+  background: light-dark(var(--active-bg), var(--color-bg-subtle));
+}
+
+.modal.language-dlg .language-scope label {
+  position: relative;
+  min-width: 64px;
+  margin: 0;
+  padding: 0 14px;
+  border-radius: 5px;
+  color: var(--text-dim);
+  font-size: 13px;
+  line-height: 24px;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.modal.language-dlg .language-scope label:has(:checked) {
+  background: light-dark(var(--surface), var(--active-bg));
+  box-shadow: var(--ribbon-card-shadow);
+  color: var(--text);
+  font-weight: 500;
+}
+
+.modal.language-dlg .language-scope label:has(:focus-visible) {
+  outline: 2px solid var(--dlg-focus-ring);
+}
+
+.modal.language-dlg .language-scope input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+}
+
+/* the longest of the sentences must not widen the dialog as the scope changes */
+.language-mark {
+  width: 0;
+  min-width: 100%;
+  margin-top: 12px;
+  color: var(--text);
+  font-size: 13px;
+}
+
+/* a native list box: grey marks the choice here too, over the system's own highlight */
+.modal.dlg .language-list {
+  min-width: 300px;
+  height: 240px;
+  margin: 6px 0 12px;
+  padding: 4px;
+  border: 1px solid var(--color-border-default);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+}
+
+.modal.dlg .language-list:focus {
+  box-shadow: 0 0 0 2px var(--dlg-input-focus);
+}
+
+.language-list option {
+  padding: 4px 8px;
+  border-radius: 6px;
+}
+
+.language-list option:checked {
+  background: linear-gradient(var(--active-bg) 0 0);
+  -webkit-text-fill-color: var(--text);
+}
+
+/* ---- New from Template ---- */
+
+.template-gallery-dlg > .dlg-body {
+  max-height: 392px;
+}
+
+.template-gallery {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  align-content: start;
+  gap: 8px;
+  width: min(624px, calc(100vw - 104px));
+}
+
+.template-gallery-empty {
+  grid-column: 1 / -1;
+  width: 0;
+  min-width: 100%;
+  margin: 0;
+  color: var(--text-dim);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.template-tile {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  padding: 8px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.template-tile:hover {
+  background: var(--color-bg-subtle);
+}
+
+.template-tile[aria-selected='true'] {
+  background: var(--active-bg);
+}
+
+.template-tile:focus-visible {
+  outline: 2px solid var(--dlg-focus-ring);
+}
+
+.template-thumb {
+  display: block;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  border: 1px solid var(--color-border-default);
+  border-radius: 4px;
+  background: var(--surface-subtle);
+}
+
+.template-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.template-name {
+  overflow: hidden;
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ---- the read-only question ---- */
+
+.read-only-question {
+  width: 340px;
+  min-width: 100%;
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+/* ---- Compress Pictures: the label of the radios stands beside the first ---- */
+
+.modal.rb-pic-compress .compress-under {
+  grid-column: 2;
+}
+
+.modal.rb-pic-compress .dlg-field > .dlg-label:has(+ [role='radiogroup']) {
+  align-self: start;
+  line-height: 18px;
+}
+
+.rb-pic-compress .dlg-grid {
+  row-gap: 12px;
+}
+
+/* ---- Alt Text ---- */
+
+.modal.dlg.rb-pic-alt .dlg-input {
+  display: block;
+  min-width: 360px;
+  resize: vertical;
+}

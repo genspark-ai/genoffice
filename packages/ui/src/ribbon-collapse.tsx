@@ -17,12 +17,27 @@
  * `RibbonExpandButton` instead (ribbon-collapse.css anchors the former to the
  * band's corner).
  */
-import { useCallback, useEffect, useRef, useState, type MouseEvent, type RefObject } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type MouseEvent,
+  type RefObject,
+} from 'react'
+import { GensparkMark } from './GensparkPanel'
+import { playRibbonMotion, snapshotRibbon, type RibbonSnapshot } from './ribbon-collapse-motion'
 
 const IS_MAC = typeof navigator !== 'undefined' && navigator.platform.toLowerCase().includes('mac')
 
 export const RIBBON_TOGGLE_SHORTCUT = IS_MAC ? '⌥⌘R' : 'Ctrl+F1'
 export const RIBBON_COMPACT_SHORTCUT = IS_MAC ? '⌥⌘K' : 'Ctrl+Alt+K'
+
+/** the longest pause between the clicks of a double-click (the system default) */
+const DOUBLE_CLICK_MS = 500
+/** pointer travel after which a second press is no longer a double-click */
+const DOUBLE_CLICK_SLOP = 4
 
 /**
  * How much of the command band to show. `full` and `compact` both keep the band
@@ -132,6 +147,19 @@ export function useRibbonCollapse(
   const densityRef = useRef(density)
   densityRef.current = density
 
+  /** the ribbon as drawn before the toggle being rendered */
+  const before = useRef<RibbonSnapshot | null>(null)
+  useLayoutEffect(() => {
+    const from = before.current
+    before.current = null
+    if (!from) return
+    // after every layout effect of this commit (the tab row fits itself in one),
+    // still ahead of the paint
+    queueMicrotask(() => {
+      if (rootRef.current) playRibbonMotion(rootRef.current, from, collapsed)
+    })
+  }, [collapsed])
+
   const persist = useCallback(
     (next: RibbonDensity) => {
       // the legacy key only ever stored '1'/'0', so keep writing that shape for
@@ -150,6 +178,7 @@ export function useRibbonCollapse(
     // not a stopping point for it
     const next: RibbonDensity = densityRef.current === 'collapsed' ? 'full' : 'collapsed'
     persist(next)
+    before.current = snapshotRibbon(rootRef.current)
     setDensity(next)
   }, [persist])
 
@@ -159,6 +188,7 @@ export function useRibbonCollapse(
     // just asked for rather than jumping straight back to full
     const next: RibbonDensity = densityRef.current === 'compact' ? 'full' : 'compact'
     persist(next)
+    if (densityRef.current === 'collapsed') before.current = snapshotRibbon(rootRef.current)
     setDensity(next)
   }, [compactEnabled, persist])
 
@@ -166,11 +196,20 @@ export function useRibbonCollapse(
   // two clicks already ran onTabPress, and must end up toggled relative to the
   // state before the first of them
   const pressHistory = useRef<RibbonDensity[]>([])
+  // Collapsing puts the Genspark entry first on the tab row and expanding takes
+  // it away, so the tabs move under a resting pointer. The second click of a
+  // double-click would land on another control: once a press has toggled the
+  // band, the rest of that double-click is dropped.
+  const lastDown = useRef({ x: 0, y: 0 })
+  const togglePress = useRef<{ at: number; x: number; y: number } | null>(null)
 
   const onTabPress = useCallback(
     (wasActive: boolean) => {
       pressHistory.current = [...pressHistory.current.slice(-1), densityRef.current]
-      if (densityRef.current === 'collapsed' || wasActive) toggle()
+      if (densityRef.current === 'collapsed' || wasActive) {
+        togglePress.current = { at: performance.now(), ...lastDown.current }
+        toggle()
+      }
     },
     [toggle],
   )
@@ -202,6 +241,34 @@ export function useRibbonCollapse(
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [toggle, toggleCompact, compactEnabled])
+
+  useEffect(() => {
+    let dropping = false
+    const drop = (e: Event) => {
+      e.preventDefault()
+      e.stopPropagation()
+    }
+    const onDown = (e: globalThis.MouseEvent) => {
+      const press = togglePress.current
+      dropping =
+        press !== null &&
+        performance.now() - press.at < DOUBLE_CLICK_MS &&
+        Math.hypot(e.clientX - press.x, e.clientY - press.y) <= DOUBLE_CLICK_SLOP
+      if (dropping) drop(e)
+      else lastDown.current = { x: e.clientX, y: e.clientY }
+    }
+    const onClick = (e: Event) => {
+      if (dropping) drop(e)
+    }
+    window.addEventListener('mousedown', onDown, true)
+    window.addEventListener('click', onClick, true)
+    window.addEventListener('dblclick', onClick, true)
+    return () => {
+      window.removeEventListener('mousedown', onDown, true)
+      window.removeEventListener('click', onClick, true)
+      window.removeEventListener('dblclick', onClick, true)
+    }
+  }, [])
 
   const tabClass = (isActive: boolean) => (isActive && !collapsed ? 'active' : '')
   const tabTip = (isActive: boolean) => {
@@ -292,6 +359,42 @@ export function RibbonExpandButton({ state, label }: { state: RibbonCollapse; la
       onClick={state.toggle}
     >
       <ChevronDown />
+    </button>
+  )
+}
+
+/**
+ * The Genspark entry while the ribbon is collapsed: first on the tab row, above
+ * where its card stands in the open ribbon. It comes and goes with the band, in
+ * the same frame.
+ */
+export function RibbonAiButton({
+  state,
+  open: panelOpen,
+  tip,
+  disabled,
+  onToggle,
+}: {
+  state: RibbonCollapse
+  /** the AI panel is open */
+  open: boolean
+  tip: string
+  disabled?: boolean
+  onToggle: () => void
+}) {
+  if (!state.collapsed) return null
+  return (
+    <button
+      type="button"
+      className={`qa-btn ribbon-ai-btn${panelOpen ? ' active' : ''}`}
+      data-tip={tip}
+      aria-label={tip}
+      aria-pressed={panelOpen}
+      disabled={disabled}
+      onMouseDown={(e) => e.preventDefault()}
+      onClick={onToggle}
+    >
+      <GensparkMark size={20} />
     </button>
   )
 }

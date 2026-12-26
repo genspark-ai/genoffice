@@ -66,7 +66,7 @@ function makeHost(over: Partial<CommandHost> = {}): CommandHost {
     applyStyle: vi.fn(),
     aiPreset: vi.fn(),
     openDialog: vi.fn(),
-    openChartDialog: vi.fn(),
+    insertChart: vi.fn(),
     openTableDialog: vi.fn(),
     findStep: vi.fn(),
     pageLayout: vi.fn(() => null),
@@ -91,6 +91,7 @@ function makeHost(over: Partial<CommandHost> = {}): CommandHost {
     openPhoneticGuide: vi.fn(),
     insertFile: vi.fn(),
     openTextEffects: vi.fn(),
+    openTextPane: vi.fn(),
     openEqLayout: vi.fn(),
     openFitText: vi.fn(),
     openMarkCitation: vi.fn(),
@@ -106,6 +107,7 @@ function makeHost(over: Partial<CommandHost> = {}): CommandHost {
     saveAsTemplate: vi.fn(),
     openLanguage: vi.fn(),
     toggleSelectionPane: vi.fn(),
+    togglePicturePane: vi.fn(),
     toggleCitationsPane: vi.fn(),
     openZoteroQuickCite: vi.fn(),
     toggleZoteroLibrary: vi.fn(),
@@ -285,7 +287,7 @@ const EDITOR_ROUTES: [ActionCommandId, keyof CommandHost, unknown[]][] = [
   ['edit-links', 'openLinks', []],
   ['insert-page-break', 'insertPageBreak', []],
   ['insert-blank-page', 'insertBlankPage', []],
-  ['insert-chart', 'openChartDialog', [undefined]],
+  ['insert-chart', 'insertChart', ['bar']],
   ['insert-bookmark', 'openDialog', ['bookmark']],
   ['insert-caption', 'openDialog', ['caption']],
   ['format-document', 'openDialog', ['document']],
@@ -1032,6 +1034,13 @@ describe('menu command handlers', () => {
     expect(closed.openDialog).not.toHaveBeenCalled()
     runMenuCommand(host, 'format-tabs')
     expect(host.openTabsDialog).toHaveBeenCalledWith(editor)
+    // Format > Text Effects and the ribbon's gallery lead to the same pane
+    runMenuCommand(host, 'format-text-effects')
+    expect(host.openTextPane).toHaveBeenLastCalledWith()
+    runMenuCommand(host, 'text-effects-pane', 'glow')
+    expect(host.openTextPane).toHaveBeenLastCalledWith('glow')
+    runMenuCommand(closed, 'format-text-effects')
+    expect(closed.openTextPane).not.toHaveBeenCalled()
     runMenuCommand(host, 'format-phonetic-guide')
     expect(host.openPhoneticGuide).toHaveBeenCalledWith(editor)
     runMenuCommand(host, 'format-fit-text')
@@ -1247,17 +1256,17 @@ describe('menu command handlers', () => {
     const editor = makeEditor()
     const host = makeHost({ editor })
     runMenuCommand(host, 'insert-chart-bar')
-    expect(host.openChartDialog).toHaveBeenLastCalledWith('barH')
+    expect(host.insertChart).toHaveBeenLastCalledWith('barH')
     runMenuCommand(host, 'insert-chart-area')
-    expect(host.openChartDialog).toHaveBeenLastCalledWith('area')
+    expect(host.insertChart).toHaveBeenLastCalledWith('area')
     runMenuCommand(host, 'insert-chart-radar')
-    expect(host.openChartDialog).toHaveBeenLastCalledWith('radar')
+    expect(host.insertChart).toHaveBeenLastCalledWith('radar')
     runMenuCommand(host, 'insert-chart-scatter')
-    expect(host.openChartDialog).toHaveBeenLastCalledWith('scatter')
+    expect(host.insertChart).toHaveBeenLastCalledWith('scatter')
     runMenuCommand(host, 'insert-chart', 'radar')
-    expect(host.openChartDialog).toHaveBeenLastCalledWith('radar')
+    expect(host.insertChart).toHaveBeenLastCalledWith('radar')
     runMenuCommand(host, 'insert-chart', 'nonsense')
-    expect(host.openChartDialog).toHaveBeenLastCalledWith(undefined)
+    expect(host.insertChart).toHaveBeenLastCalledWith('bar')
     runMenuCommand(host, 'format-borders-shading')
     expect(host.openDialog).toHaveBeenLastCalledWith('bordersShading')
     runMenuCommand(host, 'format-font-substitution')
@@ -2730,18 +2739,18 @@ describe('menu command handlers', () => {
     editor.destroy()
   })
 
-  it('a chart type picked in the menu opens the dialog on that type', () => {
+  it('a chart type picked in the menu inserts that chart', () => {
     const editor = makeEditor()
     const host = makeHost({ editor })
     runMenuCommand(host, 'insert-chart', 'pie')
-    expect(host.openChartDialog).toHaveBeenLastCalledWith('pie')
+    expect(host.insertChart).toHaveBeenLastCalledWith('pie')
     runMenuCommand(host, 'insert-chart', 'sunburst')
-    expect(host.openChartDialog).toHaveBeenLastCalledWith('sunburst')
-    // a type there is no such chart for falls back to the dialog's own default
+    expect(host.insertChart).toHaveBeenLastCalledWith('sunburst')
+    // a type there is no such chart for falls back to a column chart
     runMenuCommand(host, 'insert-chart', 'bubble3d')
-    expect(host.openChartDialog).toHaveBeenLastCalledWith(undefined)
+    expect(host.insertChart).toHaveBeenLastCalledWith('bar')
     runMenuCommand(host, 'insert-chart-box-whisker')
-    expect(host.openChartDialog).toHaveBeenLastCalledWith('boxWhisker')
+    expect(host.insertChart).toHaveBeenLastCalledWith('boxWhisker')
     editor.destroy()
   })
 

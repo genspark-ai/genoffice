@@ -153,6 +153,30 @@ describe('crossesPage', () => {
   it('is true when a boundary falls inside the block', () => {
     expect(crossesPage({ top: 850, height: 100 }, slices)).toBe(true)
   })
+  it('is true when the seam between two columns of a page falls inside the block', () => {
+    const columned: PageSlice[] = [
+      {
+        start: 0,
+        end: 1800,
+        section: 0,
+        regions: [
+          {
+            top: 0,
+            height: 900,
+            section: 0,
+            columns: [
+              { start: 0, end: 900 },
+              { start: 900, end: 1800 },
+            ],
+          },
+        ],
+      },
+    ]
+    expect(crossesPage({ top: 850, height: 100 }, columned)).toBe(true)
+    // whole inside one column, or opening the second one
+    expect(crossesPage({ top: 100, height: 200 }, columned)).toBe(false)
+    expect(crossesPage({ top: 900, height: 50 }, columned)).toBe(false)
+  })
 })
 
 describe('blocksKeepSlicing', () => {
@@ -169,6 +193,30 @@ describe('blocksKeepSlicing', () => {
   it('keeps the slicing when the edited block has the same height', () => {
     expect(blocksKeepSlicing([{ el: el(40), prev: box(40) }], slices, 1)).toBe(true)
     expect(blocksKeepSlicing([{ el: el(80), prev: box(40) }], slices, 2)).toBe(true)
+  })
+  it('rejects a paragraph cut at a column seam: its box keeps the height it had', () => {
+    const columned: PageSlice[] = [
+      {
+        start: 0,
+        end: 1800,
+        section: 0,
+        regions: [
+          {
+            top: 0,
+            height: 900,
+            section: 0,
+            columns: [
+              { start: 0, end: 900 },
+              { start: 900, end: 1800 },
+            ],
+          },
+        ],
+      },
+    ]
+    const cut: BlockBox = { top: 860, height: 88, domHeight: 80 }
+    // the same height as before, though a line was typed into its second column
+    expect(blocksKeepSlicing([{ el: el(80), prev: cut }], columned, 1)).toBe(false)
+    expect(blocksKeepSlicing([{ el: el(40), prev: box(40) }], columned, 1)).toBe(true)
   })
   it('rejects a paragraph turning empty or non-empty (column-balance quota)', () => {
     expect(
