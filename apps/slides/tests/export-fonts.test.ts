@@ -6,7 +6,7 @@ const BYTES = new Uint8Array([0x00, 0x01, 0x00, 0x00, 0x41]).buffer
 const B64 = 'AAEAAEE='
 
 /** jsdom's CSSOM drops @font-face src descriptors, so the sheet is faked at the CSSOM level. */
-function installSheet(faces: Array<Record<string, string>>): void {
+function installSheet(faces: Array<Record<string, string>>, href: string | null = null): void {
   const rules = faces.map((decl) => ({
     cssText: `@font-face { ${Object.entries(decl)
       .map(([k, v]) => `${k}: ${v};`)
@@ -15,7 +15,7 @@ function installSheet(faces: Array<Record<string, string>>): void {
   }))
   Object.defineProperty(document, 'styleSheets', {
     configurable: true,
-    value: [{ cssRules: rules }],
+    value: [{ cssRules: rules, href }],
   })
 }
 
@@ -66,6 +66,19 @@ describe('export fonts', () => {
     expect(css).toBe(
       `@font-face{font-family:"Carlito";src:url(data:font/ttf;base64,${B64});font-weight:bold;font-style:normal;font-display:block}`,
     )
+  })
+
+  it('resolves a relative font url against the stylesheet, not the page', async () => {
+    installSheet(
+      [{ 'font-family': "'Carlito'", src: "url('./Carlito-Regular.ttf')" }],
+      'genoffice-app://slides/assets/index.css',
+    )
+    const fetchMock = vi.fn(async (_url: string) => ({ ok: true, arrayBuffer: async () => BYTES }))
+    vi.stubGlobal('fetch', fetchMock)
+    ;(window as { slidesApi?: unknown }).slidesApi = { privateFontFaces: async () => [] }
+
+    await collectExportFontCss(['Carlito'])
+    expect(fetchMock.mock.calls[0]![0]).toBe('genoffice-app://slides/assets/Carlito-Regular.ttf')
   })
 
   it('inlines Office-private faces by family with their weight and style', async () => {
