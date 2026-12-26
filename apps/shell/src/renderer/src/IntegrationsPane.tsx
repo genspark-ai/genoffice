@@ -8,6 +8,7 @@ import type {
   IntegrationsStatus,
   SkillInstallState,
 } from '../../shared/integrations-api'
+import { skillUpdateDue } from './skill-update'
 
 // ── Settings → Integrations ─────────────────────────────────
 // Installs the bundled `genoffice` skill into the coding agents found on this
@@ -30,9 +31,7 @@ interface Pending {
 
 export const NPX_INSTALL_COMMAND = 'npx skills add genspark-ai/genoffice'
 
-/** some detected assistant holds an older copy of the skill than the bundled one */
-export const skillUpdateDue = (s: IntegrationsStatus): boolean =>
-  s.agents.some((a) => a.state.older === true)
+export { skillUpdateDue }
 
 const EXAMPLE_KEYS = ['intgExample1', 'intgExample2', 'intgExample3'] as const
 
