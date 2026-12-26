@@ -9,6 +9,7 @@ import {
   type PictureEditSource,
 } from '../editor/picture-bytes'
 import { setSelectedGraphicFill } from '../editor/graphics-fill'
+import { readPendingSelection } from '../editor/pending-selection'
 import {
   insertLibraryIcons,
   insertPreparedIcons,
@@ -2716,18 +2717,14 @@ const repeatEditors = (host: Pick<CommandHost, 'editor'>): (Editor | null)[] => 
 export const canRepeatCommand = (host: Pick<CommandHost, 'editor'>): boolean =>
   repeatable(repeatEditors(host)) !== null
 
-/** the browser reports a click's selection a moment after the click: a command sent in between reads it here */
-function readPendingSelection(editor: Editor | null | undefined): void {
-  if (!editor || editor.isDestroyed || !editor.isInitialized) return
-  ;(editor.view as unknown as { domObserver?: { flush(): void } }).domObserver?.flush()
-}
-
 export function runMenuCommand(
   host: CommandHost,
   command: ActionCommandId,
   payload?: string,
 ): void {
-  repeatEditors(host).forEach(readPendingSelection)
+  for (const editor of repeatEditors(host)) {
+    if (editor && !editor.isDestroyed && editor.isInitialized) readPendingSelection(editor.view)
+  }
   runRecorded(
     () => repeatEditors(host),
     command,

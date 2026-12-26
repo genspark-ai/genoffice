@@ -10277,7 +10277,6 @@ export function App() {
     let saved = Array.from(el.childNodes)
     el.replaceChildren()
     el.classList.add('page-hf-editing')
-    let committed = false
     const handle = mountHfEditor(el, {
       value,
       pageNo: page,
@@ -10287,13 +10286,13 @@ export function App() {
       storyKey: hfCommitTarget(hfState, si, kind, variant)?.key,
       blank: hfBlankPara(kind, fileCtxRef.current.doc?.parsed.styles),
       onCommit: (next) => {
-        committed = true
         // the ribbon may have unlinked the section since the editor opened
         commitHfAtRef.current(si, kind, variant, next, resolved.owner)
       },
       onExit: () => {
         host.classList.remove('page-hf-editing')
-        if (!committed) host.replaceChildren(...saved)
+        // the text committed at a pause is drawn already: the next pagination keeps this element
+        host.replaceChildren(...saved)
         if (hfEditorRef.current === handle) hfEditorRef.current = null
         setHfEditing(null)
       },

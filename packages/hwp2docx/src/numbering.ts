@@ -177,3 +177,37 @@ export function formatNumber(n: number, format: string): string {
       return String(n)
   }
 }
+
+/** an automatic number standing in the text (hp:autoNum) */
+export interface AutoNumber {
+  /** the characters its format puts around the number */
+  prefix: string
+  suffix: string
+  /** the number as Hangul last saved it, in its own format */
+  text: string
+  /** a page number or page count: it depends on the layout, so it stays a Word field */
+  field?: 'PAGE' | 'NUMPAGES'
+  formatType: string
+}
+
+const AUTO_NUMBER_FIELD: Record<string, AutoNumber['field']> = {
+  PAGE: 'PAGE',
+  TOTAL_PAGE: 'NUMPAGES',
+}
+
+/** the number of a caption, header or footer; undefined when a number that is not a field has no value */
+export function readAutoNumber(node: XNode): AutoNumber | undefined {
+  const format = elements(node).find((child) => child.name === 'hp:autoNumFormat')?.node
+  const formatType = attr(format, 'type') ?? 'DIGIT'
+  const field = AUTO_NUMBER_FIELD[attr(node, 'numType') ?? '']
+  const num = intAttr(node, 'num', 0)
+  const known = Number.isInteger(num) && num > 0
+  if (!known && !field) return undefined
+  return {
+    prefix: attr(format, 'prefixChar') ?? '',
+    suffix: attr(format, 'suffixChar') ?? '',
+    text: formatNumber(known ? num : 1, formatType),
+    ...(field ? { field } : {}),
+    formatType,
+  }
+}

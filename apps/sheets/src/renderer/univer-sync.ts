@@ -1201,7 +1201,7 @@ export function applyDefinedNames(
         )
       } catch {
         // Names the engine can't model stay file-only; the save keeps them.
-        state.uninstalledDefinedNames.add(defined.name)
+        state.uninstalledDefinedNames.add(defined)
       }
     }
   } finally {
@@ -7240,37 +7240,40 @@ export function univerDefinedNames(runtime: UniverRuntime | null): UniverDefined
   ).getDefinedNames()
 }
 
-/// Snapshots the full defined-name model when it changed this session. Names
-/// scoped to a sheet map back to the file's sheet order index.
+/// Snapshots the full defined-name model when it changed this session. A name of
+/// one sheet is saved with the position of its tab. Names are written after sheet
+/// changes, so that is the position in `sheetOrder`, the order those lead to
+/// (empty without any). Names of a deleted sheet go with it.
 export function collectDefinedNamesState(
   runtime: UniverRuntime | null,
   state: LazyWorkbookState,
+  sheetOrder: readonly string[],
 ): {
   names: { name: string; formula: string; sheetIndex?: number }[]
-  preserveNames: string[]
+  preserveNames: { name: string; sheetIndex?: number }[]
 } | null {
   if (!state.editJournal.definedNames.dirty) return null
+  const tabs = sheetOrder.length > 0 ? sheetOrder : state.file.sheets.map((sheet) => sheet.id)
   const names: { name: string; formula: string; sheetIndex?: number }[] = []
   for (const defined of univerDefinedNames(runtime)) {
     const localSheetId = defined.getLocalSheetId()
     // Univer reports workbook scope as the literal string 'AllDefaultWorkbook'.
     const scoped = localSheetId !== undefined && localSheetId !== 'AllDefaultWorkbook'
-    const sheetIndex = scoped
-      ? state.file.sheets.findIndex((sheet) => sheet.id === localSheetId)
-      : -1
-    if (scoped && sheetIndex === -1) {
-      throw new Error(
-        `The defined name "${defined.getName()}" is scoped to a sheet the file does ` +
-          'not contain — it cannot be saved.',
-      )
-    }
+    const sheetIndex = scoped ? tabs.indexOf(localSheetId) : -1
+    if (scoped && sheetIndex === -1) continue
     names.push({
       name: defined.getName(),
       formula: defined.getFormulaOrRefString().replace(/^=/, ''),
       ...(scoped ? { sheetIndex } : {}),
     })
   }
-  return { names, preserveNames: [...state.uninstalledDefinedNames] }
+  const preserveNames = [...state.uninstalledDefinedNames].flatMap(({ name, sheetIndex }) => {
+    if (sheetIndex === undefined) return [{ name }]
+    const sheetId = state.file.sheets[sheetIndex]?.id
+    const tab = sheetId === undefined ? sheetIndex : tabs.indexOf(sheetId)
+    return tab === -1 ? [] : [{ name, sheetIndex: tab }]
+  })
+  return { names, preserveNames }
 }
 
 /// Snapshots the live note set of every note-dirty sheet. Notes installed

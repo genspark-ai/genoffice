@@ -1,4 +1,4 @@
-import { FORMULA_REFERENCE_PATTERN, qualifierMatches } from './xlsx-structure'
+import { FORMULA_REFERENCE_PATTERN, qualifierMatches, rewriteThresholds } from './xlsx-structure'
 import { ensureRelationshipNamespace } from './xlsx-namespace'
 
 /// '>' is legal inside XML attribute values (sheet names can carry it), so
@@ -136,7 +136,7 @@ export function formulaReferencesSheet(formula: string, sheetName: string): bool
 }
 
 /// Rewrites qualified references in a worksheet part: formula bodies, CF/DV
-/// rule formulas, and internal hyperlink anchors.
+/// rule formulas, CF thresholds, and internal hyperlink anchors.
 export function renameSheetReferencesInWorksheet(
   worksheetXml: string,
   oldName: string,
@@ -154,6 +154,7 @@ export function renameSheetReferencesInWorksheet(
     (_full, tag: string, body: string) =>
       `<${tag}>${escapeXmlText(renameSheetInFormula(decodeEntities(body), oldName, newName))}</${tag}>`,
   )
+  xml = rewriteThresholds(xml, (formula) => renameSheetInFormula(formula, oldName, newName))
   return xml.replace(
     new RegExp(`(<hyperlink\\b${TAG_ATTRIBUTES}\\blocation=")([^"]+)(")`, 'g'),
     (full, prefix: string, location: string, suffix: string) => {
@@ -206,6 +207,7 @@ export function worksheetReferencesSheet(worksheetXml: string, sheetName: string
   for (const pattern of [
     /<f\b(?:[^>]*[^/>])?>([\s\S]*?)<\/f>/g,
     /<(?:formula[12]?)>([\s\S]*?)<\/(?:formula[12]?)>/g,
+    /<cfvo\b[^>]*?\sval="([^"]*)"/g,
   ]) {
     for (const match of worksheetXml.matchAll(pattern)) {
       if (formulaReferencesSheet(decodeEntities(match[1] ?? ''), sheetName)) return true

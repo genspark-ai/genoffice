@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Editor } from '@tiptap/core'
 import {
   buildBlankDocx,
@@ -14,6 +14,7 @@ import { closeFieldCodes, insertFieldChars } from '../src/renderer/editor/field-
 import { hfPageNumberOnly } from '../src/renderer/editor/hf-dom'
 import {
   atHfCellEdge,
+  HF_LIVE_COMMIT_MS,
   hfDocJson,
   hfValueFromDoc,
   insertHfField,
@@ -347,6 +348,29 @@ describe('mountHfEditor', () => {
       ['!', false, false],
     ])
     expect(commits[0].paras![0].runs[1].del).toMatchObject(rev)
+  })
+
+  it('commits at each pause in the typing, also when the text is taken back', () => {
+    vi.useFakeTimers()
+    try {
+      const commits: string[] = []
+      const { handle, editor } = mount({ text: 'Report' }, (next) =>
+        commits.push(next.paras![0].runs.map((r) => r.text).join('')),
+      )
+      const end = editor.state.selection.to
+      editor.commands.insertContent(' draft')
+      vi.advanceTimersByTime(HF_LIVE_COMMIT_MS)
+      expect(commits).toEqual(['Report draft'])
+      editor.commands.deleteRange({ from: end, to: editor.state.selection.to })
+      vi.advanceTimersByTime(HF_LIVE_COMMIT_MS)
+      expect(commits).toEqual(['Report draft', 'Report'])
+      // nothing is left to commit
+      expect(handle.changed()).toBeNull()
+      handle.exit()
+      expect(commits).toHaveLength(2)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('does not commit when nothing changed', () => {

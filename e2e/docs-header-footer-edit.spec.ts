@@ -173,7 +173,10 @@ test.describe('docs header/footer rich editing', () => {
       await expect(gapHeader.locator('.page-hf-editor')).toBeFocused()
       await page.keyboard.press('ControlOrMeta+a')
       await page.keyboard.type('Second section header')
+      // at a pause the page is drawn with the new text, and closing the strip has to leave it there
+      await page.waitForTimeout(600)
       await page.getByRole('button', { name: 'Close Header and Footer' }).click()
+      await expect(gapHeader).toHaveText('Second section header')
       await expect(page.locator('.page-wrap > .page-hf-header')).toContainText(
         'Plain header Bold 1',
       )
@@ -229,6 +232,38 @@ test.describe('docs header/footer rich editing', () => {
       expect(hdr1After).toMatch(/<w:t[^>]*>Bold<\/w:t>/)
     } finally {
       await closeAndSaveVideo(launched, 'docs-header-footer-edit')
+    }
+  })
+
+  test('a save right after the last key has the text of the open header', async () => {
+    test.setTimeout(150_000)
+    const launched = await launchShell({
+      onboardingSeen: true,
+      videoDir: 'docs-header-footer-edit-save',
+      openFile: docPath,
+    })
+    try {
+      const page = await waitForPageWithUrl(launched.app, '://docs/')
+      await page.waitForFunction(
+        () => Boolean((window as unknown as AidocsWindow).__aidocs?.editor),
+        undefined,
+        { timeout: 30_000 },
+      )
+      const header = page.locator('.page-wrap > .page-hf-header')
+      await expect(header).toContainText('Plain header')
+      await page.waitForTimeout(1500)
+      await header.dblclick()
+      await expect(header.locator('.page-hf-editor')).toBeVisible()
+      await page.keyboard.press('End')
+      // no pause: one would hand the text over before the save asks for it
+      await page.keyboard.type(' for 2026')
+      await page.keyboard.press('ControlOrMeta+s')
+      await expect
+        .poll(() => part(docPath, 'word/header1.xml'), { timeout: 15_000 })
+        .toContain('Plain header for 2026')
+      await expect(header).toContainText('Plain header for 2026')
+    } finally {
+      await closeAndSaveVideo(launched, 'docs-header-footer-edit-save')
     }
   })
 
@@ -336,6 +371,46 @@ test.describe('docs header/footer rich editing', () => {
       expect((rels.match(/relationships\/image"/g) ?? []).length).toBe(2)
     } finally {
       await closeAndSaveVideo(launched, 'docs-header-footer-edit-table')
+    }
+  })
+
+  test('keys pressed in the header of a later page stay out of the body', async () => {
+    test.setTimeout(150_000)
+    const launched = await launchShell({
+      onboardingSeen: true,
+      videoDir: 'docs-header-footer-edit-keys',
+      openFile: docPath,
+    })
+    try {
+      const page = await waitForPageWithUrl(launched.app, '://docs/')
+      await page.waitForFunction(
+        () => Boolean((window as unknown as AidocsWindow).__aidocs?.editor),
+        undefined,
+        { timeout: 30_000 },
+      )
+      await page.waitForTimeout(1500)
+      const body = () =>
+        page.evaluate(() =>
+          (
+            window as unknown as { __aidocs: { editor: { getText(): string } } }
+          ).__aidocs.editor.getText(),
+        )
+      const before = await body()
+      // everything in the body is selected: a key that reached it would replace the document
+      await page.getByText('First paragraph 2', { exact: true }).click()
+      await page.keyboard.press('ControlOrMeta+a')
+      const header = page.locator('.page-gap-hf.page-hf-header').first()
+      await header.scrollIntoViewIfNeeded()
+      await header.dblclick()
+      await expect(header.locator('.page-hf-editor')).toBeFocused()
+      await page.keyboard.press('End')
+      await page.keyboard.type(' ab')
+      await expect(header).toHaveText('Plain header ab')
+      await page.keyboard.press('Backspace')
+      await expect(header).toHaveText('Plain header a')
+      expect(await body()).toBe(before)
+    } finally {
+      await closeAndSaveVideo(launched, 'docs-header-footer-edit-keys')
     }
   })
 })

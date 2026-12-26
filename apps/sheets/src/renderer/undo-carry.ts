@@ -83,28 +83,32 @@ export function carriableSuffix<T extends CarriedUndoItem>(items: readonly T[]):
 /// unitId, and (b) inlines cell style references: a property named `s`
 /// holding an id found in the old style pool becomes the style object
 /// itself. Unknown ids and already-inline objects pass through untouched.
+/// An object that is used twice is still one object in the clone: the edit
+/// journal knows the undo of a deletion by its range object.
 export function rewriteCarriedValue(
   value: unknown,
   oldUnitId: string,
   newUnitId: string,
   styles: Readonly<Record<string, unknown>>,
+  clones = new Map<object, unknown>(),
 ): unknown {
   if (typeof value === 'string') return value === oldUnitId ? newUnitId : value
+  if (typeof value !== 'object' || value === null) return value
+  if (clones.has(value)) return clones.get(value)
+  const rewrite = (entry: unknown): unknown =>
+    rewriteCarriedValue(entry, oldUnitId, newUnitId, styles, clones)
   if (Array.isArray(value)) {
-    return value.map((entry) => rewriteCarriedValue(entry, oldUnitId, newUnitId, styles))
+    const list = value.map(rewrite)
+    clones.set(value, list)
+    return list
   }
-  if (typeof value === 'object' && value !== null) {
-    const out: Record<string, unknown> = {}
-    for (const [key, entry] of Object.entries(value)) {
-      if (key === 's' && typeof entry === 'string' && styles[entry] != null) {
-        out[key] = rewriteCarriedValue(styles[entry], oldUnitId, newUnitId, styles)
-      } else {
-        out[key] = rewriteCarriedValue(entry, oldUnitId, newUnitId, styles)
-      }
-    }
-    return out
+  const out: Record<string, unknown> = {}
+  clones.set(value, out)
+  for (const [key, entry] of Object.entries(value)) {
+    const style = key === 's' && typeof entry === 'string' ? styles[entry] : undefined
+    out[key] = rewrite(style ?? entry)
   }
-  return value
+  return out
 }
 
 /// Mutations pushed by openLazyWorkbook's load-time decoration (file-table

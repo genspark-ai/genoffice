@@ -550,8 +550,8 @@ export interface MasterAddElementOp {
   fillColor?: string
   /** Shape stroke (solid color + point width) */
   stroke?: { color: string; widthPt: number }
-  /** Text body wrap / autofit (click-to-type text boxes); absent = wrap="square", no autofit */
-  bodyPr?: { wrap?: 'square' | 'none'; autoFit?: 'shrink' | 'resize' }
+  /** Text body wrap / autofit (click-to-type text boxes) / anchor; absent = wrap="square", no autofit, top */
+  bodyPr?: { wrap?: 'square' | 'none'; autoFit?: 'shrink' | 'resize'; anchor?: 'ctr' }
 }
 
 /** Find/replace: matches within runs across pages; firstOnly+elementId used by "Replace" for the current hit. */
@@ -605,8 +605,8 @@ export interface AddElementOp {
   fillColor?: string
   /** Shape stroke (solid color + point width) */
   stroke?: { color: string; widthPt: number }
-  /** Text body wrap / autofit (click-to-type text boxes); absent = wrap="square", no autofit */
-  bodyPr?: { wrap?: 'square' | 'none'; autoFit?: 'shrink' | 'resize' }
+  /** Text body wrap / autofit (click-to-type text boxes) / anchor; absent = wrap="square", no autofit, top */
+  bodyPr?: { wrap?: 'square' | 'none'; autoFit?: 'shrink' | 'resize'; anchor?: 'ctr' }
 }
 
 export interface DeleteElementOp {

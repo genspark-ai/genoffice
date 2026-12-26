@@ -3,10 +3,19 @@
  * PowerPoint stores it per deck; ours is per install (localStorage).
  */
 import type { RenderNode } from '@genoffice/pptx-render'
+import type { EditParagraph } from '../shared/ipc'
 
 export interface DefaultShapeStyle {
   fillColor?: string
   stroke?: { color: string; widthPt: number }
+}
+
+/** Text in a new gallery shape starts centred both ways, as in PowerPoint */
+export function shapeTextStart(): {
+  bodyPr: { anchor: 'ctr' }
+  paragraphs: EditParagraph[]
+} {
+  return { bodyPr: { anchor: 'ctr' }, paragraphs: [{ runs: [{ text: '' }], align: 'center' }] }
 }
 
 const KEY = 'ai-slides-default-shape'
