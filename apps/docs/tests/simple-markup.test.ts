@@ -2,9 +2,12 @@ import { describe, expect, it } from 'vitest'
 import type { Block } from '@genoffice/docx-engine'
 import { mergeChangeLines } from '../src/renderer/editor/margin-annotations'
 import { hfTabLines, hfTabSegments, hfValueInView } from '../src/renderer/editor/hf-dom'
+import { noteContentOf } from '../src/renderer/editor/note-dom'
 import {
+  acceptedNoteRuns,
   blocksHaveRevisions,
   documentHasRevisions,
+  noteHasRevisions,
   noteRunsInView,
   runHiddenIn,
   markupPrintsIn,
@@ -152,6 +155,15 @@ describe('out-of-body runs per Markup view', () => {
     expect(noteRunsInView('none', paras)![0].map((r) => r.text)).toEqual(['a', 'c'])
     expect(noteRunsInView('original', paras)![0].map((r) => r.text)).toEqual(['a', 'b'])
     expect(noteRunsInView('all', paras)).toBe(paras)
+  })
+
+  it('a note read with its changes accepted keeps neither the deleted text nor the markup', () => {
+    expect(acceptedNoteRuns(paras)).toEqual([[{ text: 'a' }, { text: 'c' }]])
+    expect(noteHasRevisions({ richParas: paras })).toBe(true)
+    expect(noteHasRevisions({ richParas: [[{ text: 'a' }]] })).toBe(false)
+    const note = { id: '1', text: 'ac', richParas: paras }
+    expect(noteContentOf(note, 'accepted').richParas).toEqual([[{ text: 'a' }, { text: 'c' }]])
+    expect(noteContentOf(note, 'all').richParas).toBe(paras)
   })
 })
 

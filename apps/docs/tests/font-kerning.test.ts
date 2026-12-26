@@ -49,7 +49,7 @@ function parsedWith(
   return { styles: map, docDefaults, blocks: [] } as unknown as ParsedDocFull
 }
 
-const DOC_KERN_RULE = '.page-wrap, .doc-page, .pv-page { font-kerning:normal }'
+const DOC_KERN_RULE = '.page-wrap, .note-measure, .doc-page, .pv-page { font-kerning:normal }'
 
 describe('wordKerns', () => {
   it('follows the w:kern threshold against the run size', () => {

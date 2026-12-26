@@ -196,6 +196,7 @@ function resumeSeed(prev: PageSlice[], page: number, geoms: SectionGeom[]): Slic
     firstOfSection: !continued && (page === 0 || prev[page - 1].section !== p.section),
     continued,
     pageNo,
+    ...(p.noteCarry ? { noteCarry: p.noteCarry } : {}),
   }
 }
 

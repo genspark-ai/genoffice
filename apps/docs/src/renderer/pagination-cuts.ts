@@ -5,7 +5,7 @@
  * (gap builder, preview, header/footer strips, TOC, status bar) switch to it
  * stage by stage; until then the canvas shadows it (`pageCutMismatch`).
  */
-import { BlockIndex } from './pagination-index'
+import { BlockIndex, flowBottomOf } from './pagination-index'
 import { formatPageNumber, hfVariantOf, hfVariantReservedPx, type HfVariant } from './pagination-hf'
 import {
   applyLeadSpills,
@@ -422,7 +422,7 @@ export function headingPagesOf(
       misses++
       return cuts[0].pageNo
     }
-    const y = edge === 'bottom' ? block.top + Math.max(block.height - 1, 0) : block.top
+    const y = edge === 'bottom' ? Math.max(flowBottomOf(block) - 1, block.top) : block.top
     const i = pageOfY(cuts as PageCut[], y)
     return cuts[Math.min(Math.max(i, 0), cuts.length - 1)].pageNo
   })

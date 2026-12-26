@@ -64,6 +64,21 @@ describe('buildPageCuts', () => {
     expect(cuts.map((c) => c.padPx)).toEqual([200, 0, 350, 150, 200])
   })
 
+  it('the room for footnotes is no part of the paragraph a page opens in', () => {
+    // the first paragraph's text ends at 80; its note (60) is counted in its height only
+    const blocks = [
+      para(0, 80 + 60, { footnoteExtraPx: 60 }),
+      para(80, 100),
+      para(180, 40 + 60, { footnoteExtraPx: 60 }),
+    ]
+    const slices = [slice(0, 120), slice(120, 220)]
+    const cuts = buildPageCuts(blocks, slices, [geom(200)], [{ headerPx: 0, footerPx: 0 }])
+    expect(cuts[1].lead).toEqual({ block: 1, kind: 'line', lineOffset: 40 })
+    // a heading with a note ends where its text does
+    const el = blocks[0].el!
+    expect(headingPagesOf(blocks, cuts, [el], 'bottom').pages).toEqual([1])
+  })
+
   it('row lead tolerates the DOM row match window and respects folded space-before', () => {
     const blocks = [para(0, 100), table(100, [200, 200], { spaceBeforePx: 10 })]
     const cuts = buildPageCuts(

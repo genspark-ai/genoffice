@@ -13,6 +13,7 @@ import type {
   TableRowBox,
   ColumnLineSplit,
   LineBox,
+  NoteCarry,
 } from './pagination-types'
 
 /**
@@ -392,6 +393,7 @@ export interface SliceResume {
   continued: boolean
   /** displayed number of the resumed page (even-page capacity) */
   pageNo?: number
+  noteCarry?: NoteCarry
 }
 
 let rowSplitOverflows = 0
@@ -477,7 +479,12 @@ export function computeSectionedSlicesF2(
 
   type ColEntry = { y: number; repeatHeader?: { top: number; height: number } }
   type Region = { top: number; height: number; section: number; cols: number; entries: ColEntry[] }
-  const pages: Array<{ section: number; regions: Region[]; continued?: true }> = []
+  const pages: Array<{
+    section: number
+    regions: Region[]
+    continued?: true
+    noteCarry?: NoteCarry
+  }> = []
   // flow Y where a section began below the top of a page it does not own: its
   // later pages are not its "first page" (Word ties titlePg to the page a
   // section starts on, and that page keeps the host section's header/footer)
@@ -513,7 +520,7 @@ export function computeSectionedSlicesF2(
     for (; i < ls.length && acc + ls[i].height <= headH + 0.01; i++) acc += ls[i].height
     let extra = false
     for (; i < ls.length; i++) {
-      if (!fits(ls[i].height - lead) && !colEmpty()) {
+      if (!fits(ls[i].height - bottomLead(lead)) && !colEmpty()) {
         newColumn(b.top + acc, curSection)
         extra = true
       }
@@ -548,6 +555,11 @@ export function computeSectionedSlicesF2(
   // the first footnote-bearing block on a page shrinks the page's usable height
   // by the separator; carried to the next page when that block turns the page
   let pageNoteSepPx = 0
+  // the separator above is charged for the current block, none of whose noted lines is on
+  // the page yet: the lines ahead of its first one may still use that room
+  let noteSepSpare = false
+  // the rest of a note divided at the bottom of the page: the next page opens with it
+  let pendingNoteCarry = resume?.noteCarry
   // flow-coord bottom of the current page's floated blocks: floats consume no
   // column height, but a section/page break right after one must not cut into
   // its band — the closing page keeps the float visible and the next page
@@ -678,9 +690,19 @@ export function computeSectionedSlicesF2(
         : pageNoAfter(curPageNo, lastPage?.section ?? -1, section)
     contentH = Math.max(pageCapacityPx(g, firstOfSection, curPageNo), 1)
     curFirstOfSection = firstOfSection
-    pages.push({ section, regions: [], ...(continued ? { continued: true } : {}) })
+    const noteCarry = pendingNoteCarry
+    pendingNoteCarry = undefined
+    if (noteCarry) pageNoteShift += noteCarry.restPx
+    pages.push({
+      section,
+      regions: [],
+      ...(continued ? { continued: true } : {}),
+      ...(noteCarry ? { noteCarry } : {}),
+    })
     openRegion(y, section, headerH, headerTop)
-    pageNoteSepPx = curBlockNotes || opened?.withNotes ? noteSeparatorPx('footnote') : 0
+    const opensWithNotes = !!opened?.withNotes || !!noteCarry
+    pageNoteSepPx = curBlockNotes || opensWithNotes ? noteSeparatorPx('footnote') : 0
+    noteSepSpare = curBlockNotes && !opensWithNotes
     pageFloatBottom = 0
   }
   // advance on overflow: change column if not the last, turn the page on the last (headerH/headerTop: table header repeated at column top after a table break)
@@ -955,7 +977,11 @@ export function computeSectionedSlicesF2(
             pageCapacityPx(g, !continued, pageNoAfter(curPageNo, last?.section ?? -1, curSection)),
             1,
           )
-    return fresh - (curBlockNotes ? noteSeparatorPx('footnote') : 0)
+    return (
+      fresh -
+      (curBlockNotes || pendingNoteCarry ? noteSeparatorPx('footnote') : 0) -
+      (pendingNoteCarry?.restPx ?? 0)
+    )
   }
   // equal-width column seams the canvas cannot paint a line cut at push the
   // paragraph whole (see _placeParaBlock). A seamCuts section cuts like Word
@@ -1002,6 +1028,27 @@ export function computeSectionedSlicesF2(
     pagePlaced = true
   }
 
+  // a page's last line runs its auto-multiple leading into the bottom margin, not into notes
+  const bottomLead = (lead: number) => (pageNoteSepPx > 0 ? 0 : lead)
+  // text columns share one footnote area below them: there the page keeps the plain charge
+  const noteStrip: NoteStrip = {
+    slackPx: (lead) =>
+      !noteSepSpare ? bottomLead(lead) : colCount === 1 ? lead + pageNoteSepPx : lead,
+    take: () => {
+      noteSepSpare = false
+    },
+    release: () => {
+      if (noteSepSpare && colCount === 1) pageNoteSepPx = 0
+      noteSepSpare = false
+    },
+    roomPx: () => (colCount === 1 && !out?.notePage ? capColH() - usedInCol : -Infinity),
+    freshPx: freshColH,
+    carry: (rest) => {
+      place(Math.max(capColH() - usedInCol, 0))
+      pendingNoteCarry = rest
+    },
+  }
+
   if (resume?.continued) midPageStart.set(resume.section, -Infinity)
   startPage(resume?.y ?? 0, initSection)
 
@@ -1026,6 +1073,7 @@ export function computeSectionedSlicesF2(
     const block = blocks[bi]
     curBi = bi
     curBlockNotes = (block.footnoteExtraPx ?? 0) > 0
+    noteSepSpare = curBlockNotes && !pageNoteSepPx
     if (curBlockNotes) pageNoteSepPx = noteSeparatorPx('footnote')
     const hung = blocks[bi - 1]
     if (hung?.sideFloatBottom !== undefined) {
@@ -1671,7 +1719,7 @@ export function computeSectionedSlicesF2(
         if (!ls || ls.length < 2 * minL) return undefined
         let h = b.spaceBeforePx ?? 0
         let n = 0
-        for (; n < ls.length - minL && h + ls[n].height - (b.lineLeadPx ?? 0) <= room + 0.01; n++)
+        for (; n < ls.length - minL && h + ls[n].height - keptLead(b) <= room + 0.01; n++)
           h += ls[n].height
         if (n < minL || b.height - h > freshColH()) return undefined
         return h
@@ -1695,6 +1743,13 @@ export function computeSectionedSlicesF2(
       // its paragraph instead of staying alone in the left column)
       const fullCol = () => regionTop <= 0.01
       let avail = capColH() - usedInCol
+      // the column `avail` measures ends in a footnote area (bottomLead)
+      let availNoted = pageNoteSepPx > 0
+      const keptLead = (b: BlockBox | undefined) => (availNoted ? 0 : (b?.lineLeadPx ?? 0))
+      const freshAvail = () => {
+        availNoted = curBlockNotes
+        return freshColH()
+      }
       let used = 0
       let colTop = colEmpty() && fullCol()
       let segStart = bi
@@ -1702,9 +1757,9 @@ export function computeSectionedSlicesF2(
         const b = blocks[k]
         const next = k < effectiveChainEnd ? blocks[k + 1] : undefined
         const demand = next ? firstLinesOf(next) : anchorNeedH
-        const lead = demand > 0 ? ((next ?? anchorBlock)?.lineLeadPx ?? 0) : (b.lineLeadPx ?? 0)
+        const last = demand > 0 ? (next ?? anchorBlock) : b
         for (;;) {
-          if (used + b.height + demand - lead <= avail + 0.01) {
+          if (used + b.height + demand - keptLead(last) <= avail + 0.01) {
             used += b.height
             continue chain
           }
@@ -1714,7 +1769,7 @@ export function computeSectionedSlicesF2(
           const head = splitHead(b, avail - used)
           if (head !== undefined) {
             chainSplits.set(k, head)
-            avail = freshColH()
+            avail = freshAvail()
             used = b.height - head
             colTop = true
             segStart = k + 1
@@ -1730,7 +1785,7 @@ export function computeSectionedSlicesF2(
             const head = splitTail(blocks[j])
             if (head === undefined) continue
             chainSplits.set(j, head)
-            avail = freshColH()
+            avail = freshAvail()
             used = blocks[j].height - head
             for (let i = j + 1; i < k; i++) used += blocks[i].height
             colTop = true
@@ -1747,13 +1802,13 @@ export function computeSectionedSlicesF2(
           // the chain head opens the column: its padded space-before is dropped
           const moved = !colEmpty() || !fullCol()
           if (moved) advancePastPad()
-          avail = fullCol() ? freshColH() : capColH()
+          avail = fullCol() ? freshAvail() : capColH()
           used = moved ? -(block.padBeforePx ?? 0) : 0
           for (let j = bi; j < k; j++) used += blocks[j].height
           colTop = fullCol()
         }
         // the run already opens its column: the keep is dropped here
-        if (used + b.height - (b.spaceAfterPx ?? 0) - (b.lineLeadPx ?? 0) <= avail + 0.01) {
+        if (used + b.height - (b.spaceAfterPx ?? 0) - keptLead(b) <= avail + 0.01) {
           used += b.height
           segStart = k + 1
           colTop = false
@@ -1763,7 +1818,7 @@ export function computeSectionedSlicesF2(
           openColumnAt(k)
           break
         }
-        avail = freshColH()
+        avail = freshAvail()
         used = b.height
         colTop = true
         segStart = k
@@ -1790,7 +1845,9 @@ export function computeSectionedSlicesF2(
           colCount > 1,
           (y, section) => startPage(breakY(y), section),
           noCutColH(block),
+          noteStrip,
         )
+        noteStrip.release()
         queueBreakAfter(block)
         if (block.colBreakAfter) pendingColBreak = true
         continue
@@ -1803,15 +1860,15 @@ export function computeSectionedSlicesF2(
     // trailing space-after may overflow into the bottom margin (Word probe
     // 2026-09-05, sas2 079 p5)
     if (block.keepLines && !innerBroken(block)) {
-      const textH = block.height - spaceAfterPx - (block.lineLeadPx ?? 0)
+      const textH = () => block.height - spaceAfterPx - bottomLead(block.lineLeadPx ?? 0)
       for (
         let turns = 0;
-        !fits(textH) && textH <= freshColH() && !freshTop() && turns < 64;
+        !fits(textH()) && textH() <= freshColH() && !freshTop() && turns < 64;
         turns++
       ) {
         advancePastPad()
       }
-      if (!fits(textH)) {
+      if (!fits(textH())) {
         // paragraph exceeds one page: hard line-level cut (best effort)
         if (hasLines) {
           _hardCutLines(
@@ -1837,7 +1894,7 @@ export function computeSectionedSlicesF2(
           place(block.height - offset)
         }
       } else {
-        place(textH + spaceAfterPx + (block.lineLeadPx ?? 0))
+        place(block.height)
       }
       queueBreakAfter(block)
       if (block.colBreakAfter) pendingColBreak = true
@@ -1860,7 +1917,9 @@ export function computeSectionedSlicesF2(
       colCount > 1,
       (y, section) => startPage(breakY(y), section),
       noCutColH(block),
+      noteStrip,
     )
+    noteStrip.release()
     queueBreakAfter(block)
     if (block.colBreakAfter) pendingColBreak = true
   }
@@ -1873,6 +1932,8 @@ export function computeSectionedSlicesF2(
   } else if (pendingColBreak && !colEmpty()) {
     newColumn(Math.max(total, pageStart), curSection)
   }
+  // the document's last note runs on to a page of its own
+  if (pendingNoteCarry) startPage(Math.max(total, pageStart), curSection)
 
   // ── Output: flatten column starts into ranges, aggregate by page (pages with cols>1 regions get regions attached) ──
   const flat: ColEntry[] = []
@@ -1899,6 +1960,7 @@ export function computeSectionedSlicesF2(
       end: endOf.get(entries[entries.length - 1])!,
       section: p.section,
       ...(p.continued ? { continuedSection: true } : {}),
+      ...(p.noteCarry ? { noteCarry: p.noteCarry } : {}),
       ...(first.repeatHeader ? { repeatHeader: first.repeatHeader } : {}),
       ...(multiCol
         ? {
@@ -2645,6 +2707,73 @@ function noteBandHeights(block: BlockBox, lineBoxes: LineBox[]): Float64Array | 
   return bandH
 }
 
+/** the page's footnote area as the placement of one block's lines sees it */
+interface NoteStrip {
+  /**
+   * px a line without notes may overflow by: `lead` (its auto-multiple leading) into the
+   * bottom margin, and the separator charged ahead of the block's first noted line. Above a
+   * footnote area Word needs the whole line box (print PDF of a 1.5-spaced article: pages 7
+   * and 9 leave room for one more line at single spacing, and Word turns the page)
+   */
+  slackPx: (lead: number) => number
+  /** a noted line is on the page: the separator stays charged */
+  take: () => void
+  /** the block is placed: a separator none of its lines took is given back */
+  release: () => void
+  /** px left on the page; -Infinity where notes are not divided between pages */
+  roomPx: () => number
+  /** px a fresh page has for the block */
+  freshPx: () => number
+  /** the page is full, and the next one opens with the rest of a note */
+  carry: (rest: NoteCarry) => void
+}
+
+const NO_NOTE_STRIP: NoteStrip = {
+  slackPx: (lead) => lead,
+  take: () => {},
+  release: () => {},
+  roomPx: () => -Infinity,
+  freshPx: () => 0,
+  carry: () => {},
+}
+
+/**
+ * A line whose notes run past the page bottom stays when the start of its last note
+ * fits, and the rest of that note goes on at the bottom of the next page (Word). Null
+ * when the note cannot be divided there: the line moves with its notes.
+ */
+function divideLineNote(
+  block: BlockBox,
+  lineBoxes: LineBox[],
+  li: number,
+  spaceBeforePx: number,
+  /** px of notes line li carries */
+  notesPx: number,
+  /** px left for the line and its notes */
+  roomPx: number,
+  strip: NoteStrip,
+): { placePx: number; carry: NoteCarry } | null {
+  const from = lineBoxes[li].offsetInBlock
+  const to = lineBoxes[li + 1]?.offsetInBlock ?? Infinity
+  const own = block.noteBands?.filter((b) => (li === 0 || b.offset >= from) && b.offset < to)
+  const band = own?.[own.length - 1]
+  if (!band?.cut) return null
+  const { linePx, count, keep } = band.cut
+  const roomForNote = roomPx - lineBoxes[li].height - (notesPx - band.height)
+  const head = Math.min(Math.floor((roomForNote + 0.01) / linePx), count - keep)
+  if (head < keep) return null
+  const restPx = band.height - head * linePx
+  if (restPx + 2 * lineBoxes[li].height > strip.freshPx()) return null
+  return {
+    placePx: lineBoxes[li].height + notesPx - restPx,
+    carry: {
+      refY: block.top + spaceBeforePx + band.offset,
+      headPx: head * linePx,
+      restPx,
+    },
+  }
+}
+
 /**
  * Place a paragraph block (with widowControl).
  * With lineBoxes = null, degrades to F1 block-level placement.
@@ -2690,6 +2819,7 @@ function _placeParaBlock(
    *  at: every seam of a uniform-multicol canvas, a page turn of a mixed one
    *  without seamTurns) */
   noCutColH?: () => number,
+  strip: NoteStrip = NO_NOTE_STRIP,
 ) {
   if (
     block.innerBreaks?.length &&
@@ -2709,10 +2839,16 @@ function _placeParaBlock(
       multiCol,
       forcePage,
       noCutColH,
+      strip,
     )
   )
     return
   const totalH = block.height
+  const noted = (block.footnoteExtraPx ?? 0) > 0
+  const placeWhole = (): void => {
+    if (noted) strip.take()
+    place(totalH)
+  }
   // the page's last line only needs its single-spacing extent (Word)
   const lead = block.lineLeadPx ?? 0
   // a padded space-before (additive spacing) is dropped with the paragraph that
@@ -2728,16 +2864,16 @@ function _placeParaBlock(
     // paragraph fits or the column top is fresh
     for (let turns = 0; !pageEmpty() && turns < 64; turns++) {
       newPagePastPad()
-      if (fits(totalH - spaceAfterPx - lead)) break
+      if (fits(totalH - spaceAfterPx - (noted ? 0 : strip.slackPx(lead)))) break
     }
-    place(totalH)
+    placeWhole()
   }
 
   // whole paragraph (text + note reservation) fits: place directly. Trailing
   // space doesn't consume capacity (Word breaks by text only; it may overflow
   // into the bottom margin) — the note reservation is in the height, not here
-  if (fits(totalH - spaceAfterPx - lead)) {
-    place(totalH)
+  if (fits(totalH - spaceAfterPx - (noted ? 0 : strip.slackPx(lead)))) {
+    placeWhole()
     return
   }
 
@@ -2757,13 +2893,22 @@ function _placeParaBlock(
     }
     // over one page with no line data: place directly and let the next block
     // trigger the page turn (F1 handles a big block the same way)
-    place(totalH)
+    placeWhole()
     return
   }
 
   // line-level placement
   const nLines = lineBoxes.length
   const bandH = noteBandHeights(block, lineBoxes)
+  // how far line li may run past the page's text area (NoteStrip.slackPx)
+  const slackAt = (li: number): number => {
+    for (let k = 0; k <= li; k++) if (bandH?.[k]) return 0
+    return strip.slackPx(lead)
+  }
+  const placeLine = (li: number): void => {
+    if (bandH?.[li]) strip.take()
+    place(lineBoxes[li].height + (bandH?.[li] ?? 0))
+  }
 
   if (totalH > contentH) {
     // Word's orphan minimum still gates the first cut of an over-page paragraph:
@@ -2775,7 +2920,7 @@ function _placeParaBlock(
       let fitting = 0
       for (; fitting < 2; fitting++) {
         sumH += lineBoxes[fitting].height + (bandH?.[fitting] ?? 0)
-        if (!fits(sumH - lead)) break
+        if (!fits(sumH - slackAt(fitting))) break
       }
       if (fitting < 2) newPagePastPad()
     }
@@ -2790,6 +2935,7 @@ function _placeParaBlock(
       pageEmpty,
       newPage,
       curSection,
+      strip,
     )
     return
   }
@@ -2799,11 +2945,47 @@ function _placeParaBlock(
   // demands its note's page-bottom reservation along with the line itself)
   let splitLine = -1 // line break point (-1 = push the whole paragraph)
 
+  if (bandH) {
+    let sumH = spaceBeforePx
+    let li = 0
+    while (li < nLines && fits(sumH + lineBoxes[li].height + bandH[li] - slackAt(li))) {
+      sumH += lineBoxes[li].height + bandH[li]
+      li++
+    }
+    const left = nLines - li - 1
+    const divided =
+      left >= 0 &&
+      bandH[li] > 0 &&
+      (!widowOn || ((li > 0 || nLines === 1) && left !== 1)) &&
+      !(left > 0 && lineBoxes[li].hyphenEnd)
+        ? divideLineNote(
+            block,
+            lineBoxes,
+            li,
+            spaceBeforePx,
+            bandH[li],
+            strip.roomPx() - sumH,
+            strip,
+          )
+        : null
+    if (divided) {
+      strip.take()
+      place(sumH + divided.placePx)
+      strip.carry(divided.carry)
+      if (left > 0) {
+        newPage(block.top + spaceBeforePx + lineBoxes[li + 1].offsetInBlock, curSection)
+        for (let k = li + 1; k < nLines; k++) placeLine(k)
+        if (spaceAfterPx > 0) place(spaceAfterPx)
+      }
+      return
+    }
+  }
+
   if (widowOn && nLines >= 2) {
     let sumH = spaceBeforePx
     for (let li = 0; li < nLines; li++) {
       sumH += lineBoxes[li].height + (bandH?.[li] ?? 0)
-      if (!fits(sumH - lead)) {
+      if (!fits(sumH - slackAt(li))) {
         splitLine = li // line li doesn't fit
         break
       }
@@ -2813,7 +2995,7 @@ function _placeParaBlock(
       // the space overflows into the bottom margin (Word paginates by text only;
       // corpus 14 PDF measurement: end-of-page text stops at 758.9pt < bottom
       // bound 769.9, and the overflowing space-after doesn't push the paragraph)
-      place(totalH)
+      placeWhole()
       return
     }
 
@@ -2849,14 +3031,14 @@ function _placeParaBlock(
     let sumH = spaceBeforePx
     for (let li = 0; li < nLines; li++) {
       sumH += lineBoxes[li].height + (bandH?.[li] ?? 0)
-      if (!fits(sumH - lead)) {
+      if (!fits(sumH - slackAt(li))) {
         splitLine = li
         break
       }
     }
     if (splitLine === -1) {
       // only the trailing space overflows (see the widow-control twin above)
-      place(totalH)
+      placeWhole()
       return
     }
   } else {
@@ -2888,11 +3070,11 @@ function _placeParaBlock(
   } else {
     // break the page before line splitLine (each line carries its notes' reservation)
     if (spaceBeforePx > 0) place(spaceBeforePx)
-    for (let li = 0; li < splitLine; li++) place(lineBoxes[li].height + (bandH?.[li] ?? 0))
+    for (let li = 0; li < splitLine; li++) placeLine(li)
     // page break (line offsets are element-relative: they start after the space-before)
     newPage(block.top + spaceBeforePx + lineBoxes[splitLine].offsetInBlock, curSection)
     // place remaining lines on the new page
-    for (let li = splitLine; li < nLines; li++) place(lineBoxes[li].height + (bandH?.[li] ?? 0))
+    for (let li = splitLine; li < nLines; li++) placeLine(li)
     if (spaceAfterPx > 0) place(spaceAfterPx)
   }
 }
@@ -2922,6 +3104,7 @@ function _placeBrokenPara(
   multiCol: boolean,
   forcePage: (y: number, section: number) => void,
   noCutColH?: () => number,
+  strip: NoteStrip = NO_NOTE_STRIP,
 ): boolean {
   const footnoteExtra = block.footnoteExtraPx ?? 0
   const textH = block.height - spaceBeforePx - spaceAfterPx - footnoteExtra
@@ -2947,7 +3130,7 @@ function _placeBrokenPara(
       .map((l) => ({ offsetInBlock: l.offsetInBlock - segStart, height: l.height }))
     const bands = block.noteBands
       ?.filter((b) => b.offset >= segStart && (last || b.offset < segEnd))
-      .map((b) => ({ offset: b.offset - segStart, height: b.height }))
+      .map((b) => ({ ...b, offset: b.offset - segStart }))
     // the page-bottom note reservation rides with the referencing lines
     const segNotes = block.noteBands
       ? (bands ?? []).reduce((sum, b) => sum + b.height, 0)
@@ -3002,6 +3185,7 @@ function _placeBrokenPara(
       multiCol,
       undefined,
       noCutColH,
+      strip,
     )
     segStart = segEnd
   })
@@ -3021,6 +3205,7 @@ function _hardCutLines(
   pageEmpty: () => boolean,
   newPage: (y: number, section: number) => void,
   curSection: number,
+  strip: NoteStrip = NO_NOTE_STRIP,
 ) {
   const bandH = noteBandHeights(block, lineBoxes)
   const lead = block.lineLeadPx ?? 0
@@ -3033,9 +3218,31 @@ function _hardCutLines(
   for (let li = 0; li < lineBoxes.length; li++) {
     const lb = lineBoxes[li]
     const need = lb.height + (bandH?.[li] ?? 0)
-    if (!lb.lead && !fits(need - lead) && !pageEmpty()) {
+    const noted = (bandH?.[li] ?? 0) > 0
+    if (noted && !fits(need)) {
+      const divided = divideLineNote(
+        block,
+        lineBoxes,
+        li,
+        spaceBeforePx,
+        need - lb.height,
+        strip.roomPx(),
+        strip,
+      )
+      if (divided) {
+        strip.take()
+        place(divided.placePx)
+        strip.carry(divided.carry)
+        const next = lineBoxes[li + 1]
+        if (!next) return
+        newPage(block.top + spaceBeforePx + next.offsetInBlock, curSection)
+        continue
+      }
+    }
+    if (!lb.lead && !fits(need - (noted ? 0 : strip.slackPx(lead))) && !pageEmpty()) {
       newPage(block.top + spaceBeforePx + lb.offsetInBlock, curSection)
     }
+    if (noted) strip.take()
     place(need)
   }
   if (spaceAfterPx > 0) {
@@ -3098,6 +3305,15 @@ export const noteReserveKey = (pageStart: number, column: number): number =>
  *  boundary (within `tol`) opens that page rather than closing the previous one */
 export function pageOfY(slices: ReadonlyArray<{ start: number }>, top: number, tol = 0.5): number {
   return pageAt(slices, top + tol) - 1
+}
+
+/** the page a divided footnote goes on to, by its reference's flow Y; null = it is whole */
+export function noteCarryAt(
+  slices: readonly PageSlice[],
+  refY: number,
+): (NoteCarry & { page: number }) | null {
+  const page = slices.findIndex((s) => s.noteCarry && Math.abs(s.noteCarry.refY - refY) < 0.5)
+  return page < 0 ? null : { ...slices[page].noteCarry!, page }
 }
 
 /**

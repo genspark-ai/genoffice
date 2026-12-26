@@ -52,6 +52,11 @@ export class SortedYs {
   }
 }
 
+/** where a block ends in the flow: its height also counts the footnotes its page sets aside room for */
+export function flowBottomOf(b: BlockBox): number {
+  return b.top + b.height - (b.footnoteExtraPx ?? 0)
+}
+
 /** Blocks by top: the first block in document order at or containing a flow Y. */
 export class BlockIndex {
   private readonly order: number[]
@@ -87,14 +92,14 @@ export class BlockIndex {
     return best
   }
 
-  /** first block in document order with top < y < top + height - 0.5 (and passing pred) */
+  /** first block in document order with top < y < flowBottomOf - 0.5 (and passing pred) */
   containing(y: number, pred?: (b: BlockBox) => boolean): BlockBox | undefined {
     let best = -1
     const end = this.lowerBound(y)
     for (let k = this.lowerBound(y - this.maxHeight); k < end; k++) {
       const i = this.order[k]
       const b = this.blocks[i]
-      if (b.top < y && y < b.top + b.height - 0.5 && (!pred || pred(b))) {
+      if (b.top < y && y < flowBottomOf(b) - 0.5 && (!pred || pred(b))) {
         if (best < 0 || i < best) best = i
       }
     }

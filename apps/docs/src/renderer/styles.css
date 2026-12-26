@@ -7019,7 +7019,7 @@ th[data-rev-fmt] {
      inline in px, docGrid-snapped) so reserved and rendered heights agree */
   font-family: Calibri, Carlito, 'Carlito GO', sans-serif;
   line-height: 1.3;
-  color: var(--docs-paper-ink-dim);
+  color: var(--docs-paper-ink);
   text-indent: 0;
   text-align: left;
 }
@@ -7033,7 +7033,7 @@ th[data-rev-fmt] {
   display: block;
   width: min(2in, var(--note-col-w, 100%));
   height: var(--note-sep-rule, 11px);
-  border-bottom: 1px solid var(--docs-paper-ink-faint);
+  border-bottom: 1px solid var(--docs-paper-ink);
   margin-bottom: calc(var(--note-sep-h, 16px) - var(--note-sep-rule, 11px) - 1px);
 }
 
@@ -7069,18 +7069,13 @@ th[data-rev-fmt] {
   overflow: hidden;
 }
 
-.page-gap-note sup {
-  margin-inline-end: 4px;
-  font-size: 0.65em;
-}
-
 /* endnotes at a section's end: rows in the flow after the section's last block, drawn like
    the note areas; the first carries the separator rule */
 .page-sect-note {
   font-size: 10pt;
   font-family: Calibri, Carlito, 'Carlito GO', sans-serif;
   line-height: 1.3;
-  color: var(--docs-paper-ink-dim);
+  color: var(--docs-paper-ink);
   text-indent: 0;
   text-align: left;
 }
@@ -7090,7 +7085,7 @@ th[data-rev-fmt] {
   display: block;
   width: min(2in, 100%);
   height: var(--note-sep-rule, 11px);
-  border-bottom: 1px solid var(--docs-paper-ink-faint);
+  border-bottom: 1px solid var(--docs-paper-ink);
   margin-bottom: calc(var(--note-sep-h, 16px) - var(--note-sep-rule, 11px) - 1px);
 }
 
@@ -7101,7 +7096,7 @@ th[data-rev-fmt] {
   box-sizing: border-box;
   font-size: 10pt;
   line-height: 1.3;
-  color: var(--docs-paper-ink-dim);
+  color: var(--docs-paper-ink);
 }
 
 /* same rule as .page-gap-notes::before; consuming the full reserved row keeps
@@ -7111,15 +7106,8 @@ th[data-rev-fmt] {
   display: block;
   width: min(2in, var(--note-col-w, 100%));
   height: var(--note-sep-rule, 11px);
-  border-bottom: 1px solid var(--docs-paper-ink-faint);
+  border-bottom: 1px solid var(--docs-paper-ink);
   margin-bottom: calc(var(--note-sep-h, 16px) - var(--note-sep-rule, 11px) - 1px);
-}
-
-/* Word renders note markers with the reference character style: superscript at
-   ~65% of the entry size (the UA's font-size:smaller left them oversized) */
-.pv-footnote sup {
-  margin-inline-end: 4px;
-  font-size: 0.65em;
 }
 
 /* endnote area: right after the body's end, separator above the first entry, continuation pages have no separator */
@@ -7129,14 +7117,14 @@ th[data-rev-fmt] {
   box-sizing: border-box;
   font-size: 10pt;
   line-height: 1.3;
-  color: var(--docs-paper-ink-dim);
+  color: var(--docs-paper-ink);
 }
 
 .pv-endnote-separator {
   /* the endnotes part's separator row (default FOOTNOTE_SEPARATOR_H: 11 box + 1
      border + 4 spacing), rule clear of the last body line above it */
   width: min(2in, 100%);
-  border-bottom: 1px solid var(--docs-paper-ink-faint);
+  border-bottom: 1px solid var(--docs-paper-ink);
   margin-bottom: calc(var(--note-sep-h, 16px) - var(--note-sep-rule, 11px) - 1px);
   height: var(--note-sep-rule, 11px);
 }
@@ -13701,11 +13689,27 @@ body.docs-crop-active
   text-spacing-trim: space-all;
 }
 
+/* a note entry breaks its lines where the hidden row that measured it did
+   (measureNoteDom), on the canvas and on the preview sheets alike */
+.page-gap-notes,
+.page-notes-laid,
+.page-sect-note,
+.pv-footnotes,
+.pv-endnotes,
+.note-measure {
+  white-space: pre-wrap;
+  -webkit-font-variant-ligatures: none;
+  font-variant-ligatures: none;
+  font-feature-settings: 'liga' 0;
+  text-spacing-trim: space-all;
+}
+
 /* Word pair-kerns only under w:kern; doc-style-css turns kerning back on where
    the document asks (Chromium would otherwise kern every Latin run). */
 .page-wrap,
 .doc-page,
-.pv-page {
+.pv-page,
+.note-measure {
   font-kerning: none;
 }
 
@@ -15409,7 +15413,7 @@ ruby.doc-ruby[data-ruby-align='right'] > rt {
   background: var(--page-bg, var(--docs-paper));
   font-size: 9pt;
   line-height: 1.5;
-  color: var(--docs-paper-ink-dim);
+  color: var(--docs-paper-ink);
 }
 
 /* canvas twin of the pv separators: Word's 2in rule, drawn at the row's bottom */
@@ -15418,12 +15422,52 @@ ruby.doc-ruby[data-ruby-align='right'] > rt {
   display: block;
   width: min(2in, 100%);
   height: 11px;
-  border-bottom: 1px solid var(--docs-paper-ink-faint);
+  border-bottom: 1px solid var(--docs-paper-ink);
   margin-bottom: 6px;
 }
 
+/* the last page's footnotes, laid out like .page-gap-notes in the gaps of the pages before
+   (offset and size set inline by the paginator) */
+.page-notes.page-notes-laid {
+  position: absolute;
+  left: calc(
+    (100% - var(--markup-w, 0px) - var(--page-w, 816px)) / 2 + var(--notes-x, var(--page-ml, 96px))
+  );
+  margin: 0;
+  padding: 0;
+  background: none;
+  font-size: 10pt;
+  font-family: Calibri, Carlito, 'Carlito GO', sans-serif;
+  text-indent: 0;
+  text-align: left;
+}
+
+.page-notes-laid::before {
+  width: min(2in, var(--note-col-w, 100%));
+  height: var(--note-sep-rule, 11px);
+  margin-bottom: calc(var(--note-sep-h, 16px) - var(--note-sep-rule, 11px) - 1px);
+}
+
+.page-note.page-note-laid {
+  display: block;
+  position: relative;
+  padding: 0;
+}
+
+.page-note.page-note-laid sup {
+  position: static;
+}
+
+/* in the margin, clear of the text the page lays out */
+.page-note-tools {
+  position: absolute;
+  top: 0;
+  inset-inline-start: 100%;
+  white-space: nowrap;
+}
+
 /* endnotes follow the footnote block as their own area: cancel the pull-up overlap and stack below */
-.page-notes + .page-endnotes {
+.page-notes:not(.page-notes-laid) + .page-endnotes {
   margin-top: 0;
   padding-top: 0;
 }
@@ -15460,7 +15504,7 @@ ruby.doc-ruby[data-ruby-align='right'] > rt {
   position: static;
 }
 
-.page-note-text {
+.page-note > .page-note-text {
   flex: 1;
   white-space: pre-wrap;
   word-break: break-word;
