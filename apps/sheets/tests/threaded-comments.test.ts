@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { personIdFor } from '@genoffice/xlsx-gateway/gateway/xlsx-threaded-comments'
 
+import { restoreRemoved } from '../src/renderer/edit-journal'
 import {
   FALLBACK_AUTHOR,
   ThreadStore,
@@ -155,6 +156,23 @@ describe('ThreadStore structural ops and conversion', () => {
     store.applyStructuralOp('s1', { kind: 'remove-cols', index: 0, count: 1 })
     expect(positions()).toEqual([[5, 3]])
     expect(store.get('s1', 5, 3)?.text).toBe('5:3')
+  })
+
+  it('brings threads back when the removal of their rows is undone', () => {
+    const { store, positions } = storeAt([
+      [2, 1],
+      [5, 3],
+    ])
+    const removal = { kind: 'remove-rows', index: 1, count: 2 } as const
+    store.applyStructuralOp('s1', removal)
+    expect(positions()).toEqual([[3, 3]])
+    store.applyStructuralOp('s1', { kind: 'insert-rows', index: 1, count: 2 })
+    restoreRemoved(removal)
+    expect(positions()).toEqual([
+      [2, 1],
+      [5, 3],
+    ])
+    expect(store.get('s1', 2, 1)?.text).toBe('2:1')
   })
 
   it('follows whole-row moves in both directions', () => {
