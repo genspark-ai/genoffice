@@ -650,6 +650,7 @@ export const zhTW = {
   aiNameFile: '用 AI 命名…',
   appUndo: '復原',
   appRedo: '取消復原',
+  versionsHistory: '版本記錄',
   appUnsavedEditOne: '● {count} 處未儲存的編輯',
   appUnsavedEditMany: '● {count} 處未儲存的編輯',
   appSavedState: '已儲存',

@@ -1841,6 +1841,9 @@ export function App() {
   const [showStylesPane, setShowStylesPane] = useState(false)
   const [showSelectionPane, setShowSelectionPane] = useState(false)
   const [showCitationsPane, setShowCitationsPane] = useState(false)
+  // git-backed version history pane (docs/document-versioning.md)
+  // versions: the ONE panel of the suite is the shell drawer (2026-12-24
+  // unification); the docs-internal pane and its list state are gone
   const [commentFocus, setCommentFocus] = useState<{
     id: string
     nonce: number
@@ -2095,6 +2098,16 @@ export function App() {
   const [modifyUnlocked, setModifyUnlocked] = useState(true)
   const [compareDialog, setCompareDialog] = useState<'compare' | 'combine' | null>(null)
   const [autoSave, setAutoSave] = useAutoSavePref('aidocs.autoSave', window.desktop)
+  // Large documents (the same lite-tier cut-off that turns check-as-you-type
+  // spelling off) do not autosave: one save serializes the whole docx on the
+  // renderer main thread and commits a version, seconds of work every 30 s and
+  // on every window blur. The switch shows off; a deliberate toggle still
+  // turns it on for this open.
+  const [largeDocAutoSaveForced, setLargeDocAutoSaveForced] = useState(false)
+  const autoSaveActive = autoSave && (!largeDocSpellOff || largeDocAutoSaveForced)
+  useEffect(() => {
+    setLargeDocAutoSaveForced(false)
+  }, [largeDocSpellOff])
   // tab closed but this renderer kept alive (shell freeze workaround): go inert
   const [tornDown, setTornDown] = useState(false)
   const [aiPreset, setAiPreset] = useState<{
@@ -3827,7 +3840,8 @@ export function App() {
   }
 
   const save = useCallback(
-    (saveAs: boolean, auto = false) => saveImpl(fileCtxRef.current, saveAs, auto),
+    (saveAs: boolean, auto = false, commitMessage?: string) =>
+      saveImpl(fileCtxRef.current, saveAs, auto, undefined, undefined, undefined, commitMessage),
     [],
   )
 
@@ -6165,6 +6179,11 @@ export function App() {
     // it from the changed block, through the same chain
     const followUpAt = (why: string, dirtyIndex: number | null) => {
       retrigger.push(why)
+      // While the phased tail streams every chunk already schedules the next
+      // pass (and measures everything it finds): a follow-up here only adds a
+      // second full pass per chunk (math-wrap chains ran 7 passes on the way).
+      // The pass that runs once the tail settles sees the applied state.
+      if (isPhasedContentPending()) return
       if (chain.request(why, dirtyIndex) !== 'run') return
       selfScheduled = true
       onUpdate(null, dirtyIndex, true)
@@ -6357,12 +6376,23 @@ export function App() {
       if (d <= 0) return reject('top')
       if (d >= blocks.length) d = blocks.length - 1
       const dirtyPage = pageOfY(lastPre, blocks[d].top)
+      let resumePages = 0
+      let nearMiss = Infinity
+      let nearPage = -1
+      let nearTop = -1
       for (let p = dirtyPage - 1; p > 0; p--) {
         if (!isResumePage(lastPre, p)) continue
+        resumePages++
         const page = lastPre[p]
         let k = -1
         for (let i = 0; i < d; i++) {
-          if (Math.abs(blocks[i].top - page.start) < 0.5) {
+          const dist = Math.abs(blocks[i].top - page.start)
+          if (dist < nearMiss) {
+            nearMiss = dist
+            nearPage = p
+            nearTop = i
+          }
+          if (dist < 0.5) {
             k = i
             break
           }
@@ -6380,6 +6410,17 @@ export function App() {
         }
         resumePage = p
         return { prevSlices: lastPre, page: p, block: k, prevOut: lastOut }
+      }
+      resumeDiag = {
+        ...resumeDiag,
+        d,
+        dirtyPage,
+        pages: lastPre.length,
+        resumePages,
+        nearMiss: nearMiss === Infinity ? -1 : Math.round(nearMiss * 100) / 100,
+        nearPage,
+        nearTop,
+        nearTopFloated: nearTop >= 0 ? !!blocks[nearTop]?.floated : false,
       }
       return reject('page')
     }
@@ -6434,35 +6475,30 @@ export function App() {
         // DOM through a late async callback must never read a zoomed canvas at
         // factor 1 (split-row fills then land in zoomed px and rows overlap)
         const liveZoom = canvasZoomOf(zoomEl, zoomLiveRef.current / 100)
-        const swapZoom = zoomEl !== null && Math.abs(liveZoom - 1) > 0.0001
-        const scrollTop = scroller.scrollTop
-        const scrollLeft = scroller.scrollLeft
-        if (swapZoom) zoomEl.style.zoom = '1'
-        factor = swapZoom ? 1 : liveZoom
+        // The pass measures at the live zoom. Swapping the canvas to 1 used to
+        // re-resolve every used value twice per pass (liveZoom -> 1 ->
+        // liveZoom): two whole-document relayouts that at zoom != 100
+        // dominated the pass (~1.2 s each on a 156-page report at 88%,
+        // measured with forced-read probes). factor = liveZoom keeps every px
+        // conversion matching the DOM as it stands; a late callback re-reads
+        // the applied zoom, so the mismatch the swap guarded against stays
+        // guarded.
+        factor = liveZoom
         let fast = false
-        try {
-          const turned =
-            !!editor && syncVerticalCellBoxes(editor.view.dom as HTMLElement, editor.view)
-          fast = Boolean(!turned && edited && edited.size > 0 && tryFastPass(edited))
-          if (!fast) {
-            if (!edited) fastReject = 'trigger'
-            else if (edited.size === 0) fastReject = 'none'
-            remeasurePass(dirty)
-          }
-          if (editor)
-            syncReflections(
-              editor.view.dom as HTMLElement,
-              (editor.storage.listNumbering as { styles?: Map<string, StyleInfo> } | undefined)
-                ?.styles,
-            )
-        } finally {
-          if (swapZoom) {
-            zoomEl.style.zoom = String(liveZoom)
-            factor = liveZoom
-            scroller.scrollTop = scrollTop
-            scroller.scrollLeft = scrollLeft
-          }
+        const turned =
+          !!editor && syncVerticalCellBoxes(editor.view.dom as HTMLElement, editor.view)
+        fast = Boolean(!turned && edited && edited.size > 0 && tryFastPass(edited))
+        if (!fast) {
+          if (!edited) fastReject = 'trigger'
+          else if (edited.size === 0) fastReject = 'none'
+          remeasurePass(dirty)
         }
+        if (editor)
+          syncReflections(
+            editor.view.dom as HTMLElement,
+            (editor.storage.listNumbering as { styles?: Map<string, StyleInfo> } | undefined)
+              ?.styles,
+          )
         if (fast) {
           fastPasses++
           const dbg = (window as unknown as Record<string, Record<string, unknown>>).__pageDebug
@@ -6491,13 +6527,38 @@ export function App() {
       let tSlice = 0
       let sliceIters = 0
       let sliceSplit = ''
+      // ---- perf instrumentation (GOAL 22): coupling-stage attribution ----
+      const couplingMs: Record<string, number> = {}
+      const timed = <T,>(name: string, fn: () => T): T => {
+        const t0 = performance.now()
+        try {
+          return fn()
+        } finally {
+          couplingMs[name] = (couplingMs[name] ?? 0) + (performance.now() - t0)
+        }
+      }
+      // --------------------------------------------------------------------------
+      // ---- throwaway instrumentation (GOAL 22): where layout flushes land ----
+      // a forced read pays whatever the preceding writes left dirty; an
+      // expensive flushAt means pending layout work, a ~0 one means the next
+      // stage's own read would have paid it anyway
+      const flushMs: Record<string, number> = {}
+      const flushAt = (name: string) => {
+        const t0 = performance.now()
+        void pm.offsetHeight
+        flushMs[name] = Math.round(performance.now() - t0)
+      }
+      flushAt('entry')
+      // --------------------------------------------------------------------------
       // consecutive anchor-paragraph runs collapse onto their band union before
       // measurement (layout-affecting, idempotent)
-      syncAnchorBands(pm, factor, (doc?.parsed.compatibilityMode ?? 0) >= 15)
+      timed('anchorBands', () =>
+        syncAnchorBands(pm, factor, (doc?.parsed.compatibilityMode ?? 0) >= 15),
+      )
       // later blocks were read before this pass's writes landed: one more
       // pass settles the chain (FollowUpChain refuses a repeating cause)
-      const planOf = blockPlans()
-      const obstacleShadow = newObstacleShadow()
+      const planOf = timed('blockPlans', () => blockPlans())
+      const obstacleShadow = timed('obstacleShadow', () => newObstacleShadow())
       pageReaderShadow.enabled =
         import.meta.env.DEV ||
         (window as unknown as { __pageReaderShadow?: boolean }).__pageReaderShadow === true
@@ -6532,16 +6593,19 @@ export function App() {
       }
       const firstPagePush = mTopPx - twipsToPx((sections[0]?.settings ?? section)?.marginTop ?? 0)
       if (!prevLayout) pageBoxes = new Map()
-      const obstaclesChanged = syncWrapObstacles(
-        pm,
-        factor,
-        editor.view,
-        planOf,
-        obstacleShadow,
-        pageLeads,
-        headerObstaclesOf,
-        pageBoxes,
+      const obstaclesChanged = timed('wrapObstacles', () =>
+        syncWrapObstacles(
+          pm,
+          factor,
+          editor.view,
+          planOf,
+          obstacleShadow,
+          pageLeads,
+          headerObstaclesOf,
+          pageBoxes,
+        ),
       )
+      flushAt('afterWrapObstacles')
       // natural-flow measuring state: in-paragraph gap widgets force a line break
       // at the PREVIOUS pass's cut, so measuring with them in layout re-confirms
       // that cut even after decoration-only reflows (justify space-shrink) moved
@@ -6552,7 +6616,8 @@ export function App() {
       // alignment, cut overlays, locate) run against the real layout.
       pm.classList.add('measuring-natural')
       // joined paragraphs align against the natural flow (gap widgets hidden)
-      alignJoinedParagraphs(pm, factor, editor.view)
+      timed('alignJoined', () => alignJoinedParagraphs(pm, factor, editor.view))
+      flushAt('afterNaturalAlign')
       // a columned canvas measures + slices in the single-flow measuring state (fillLineBoxes
       // also reads the DOM for line sampling, so it must share the state); display-state DOM
       // reads like gap positioning happen outside the measuring state
@@ -6617,7 +6682,9 @@ export function App() {
             : {}),
           out: sliceOut,
         }
-        const flow = prepareFlow({ blocks, totalHeight, floats, sectBreaks }, passCtx)
+        const flow = timed('prepareFlow', () =>
+          prepareFlow({ blocks, totalHeight, floats, sectBreaks }, passCtx),
+        )
         const secList = flow.secList
         lastSecListRef.current = secList
         const hfHs = secList ? flow.hfHeights : null
@@ -6664,13 +6731,14 @@ export function App() {
         oversizeClips,
         cuts,
       } = measured
+      flushAt('afterMeasure')
       slices = measured.s
       pageCuts = cuts
       lastBlocks = blocks
       lastPassChildCount = editor?.state.doc.childCount ?? lastPassChildCount
-      const pageNotes = pageFootnotesOf(blocks, slices)
+      const pageNotes = timed('pageNotes', () => pageFootnotesOf(blocks, slices))
       passGen++
-      const floatWatchRec = floatWatch.record(pm)
+      const floatWatchRec = timed('floatWatch', () => floatWatch.record(pm))
       pageLayoutRef.current = {
         passGen,
         blocks,
@@ -6687,7 +6755,7 @@ export function App() {
         pageNotes,
       }
       if (mirrorMargins) locateCaretPageRef.current()
-      const blockIndex = new BlockIndex(blocks)
+      const blockIndex = timed('blockIndex', () => new BlockIndex(blocks))
       // document-end footer shows the last page's displayed number, not the physical count
       if (slices.length > 0) {
         const lastIdx = slices.length - 1
@@ -6707,7 +6775,9 @@ export function App() {
       // change is not an edit to undo.
       if (editor && dirtyRef.current && slices.length > 0) {
         const byEl = new Map(blocks.filter((b) => b.el).map((b) => [b.el as HTMLElement, b.top]))
-        const headings = collectHeadings(editor.state.doc, editor.storage.listNumbering?.styles)
+        const headings = timed('tocHeadings', () =>
+          collectHeadings(editor.state.doc, editor.storage.listNumbering?.styles),
+        )
         // as the header/footer numbers show it: the section's format, and its chapter number
         const displays = headings.map((h) => {
           const dom = editor.view.nodeDOM(h.pos) as HTMLElement | null
@@ -6729,7 +6799,8 @@ export function App() {
           carryDocSeen(editor, before)
         }
       }
-      if (editor && footnotePerPageRef.current) settleFootnotePages(blocks, slices, pageNotes)
+      if (editor && footnotePerPageRef.current)
+        timed('footnotePages', () => settleFootnotePages(blocks, slices, pageNotes))
       // M4 always-on pagination in the canvas: render page gaps before page-leading blocks
       // (print view only; gaps don't count as content — measureBlocks subtracts them, so
       // slice results are gap-independent and refresh is idempotent)
@@ -7749,8 +7820,16 @@ export function App() {
         const tCommit0 = performance.now()
         layoutBatch.commit()
         tCommit = performance.now() - tCommit0
+        const tStory0 = performance.now()
         storyCopiesRebuilt()
+        // ---- diagnostic (GOAL 22): storyCopiesRebuilt rides inside stage('commit') ----
+        {
+          const d = (window as unknown as { __lbDiag?: Array<Record<string, unknown>> }).__lbDiag
+          const last = d?.[d.length - 1]
+          if (last) last.storyMs = Math.round(performance.now() - tStory0)
+        }
         stage('commit')
+        flushAt('afterCommit')
         // page turns between nested-table rows: gap rows inside the read-only views
         syncNestedTableGaps(editor.view, nestedGaps)
         // in-table gap bands live in the spanning cell's coordinate space:
@@ -7851,6 +7930,7 @@ export function App() {
             mixedPaper && viewMode === 'print' && !readMode ? (firstFrame ?? null) : null,
             cuts,
           )
+          stage('sheets')
         }
         syncMarginAnnotations(
           (pm.closest('.page-wrap') as HTMLElement) ?? pm,
@@ -7862,13 +7942,16 @@ export function App() {
           marginHandlersRef.current,
           cuts,
         )
-        stage('sheets+annotations')
+        stage('annotations')
+        flushAt('afterAlign')
         tSetGaps = performance.now() - tSet0
         if (obstaclesChanged) followUp('obstacles')
         // the boxes this pass put on each page are the next pass's obstacles;
         // a pass still moving paragraphs has the anchors at transient places
         if (!obstaclesChanged) {
-          const placed = pageBoxObstacles(pm, factor, cuts, floats, firstPagePush)
+          const placed = timed('pageBoxes', () =>
+            pageBoxObstacles(pm, factor, cuts, floats, firstPagePush),
+          )
           if (pageBoxObstaclesSig(placed) !== pageBoxObstaclesSig(pageBoxes)) {
             pageBoxes = placed
             followUp('pageBoxes')
@@ -7878,30 +7961,12 @@ export function App() {
         const fSig = rowFillsSig(rowFills)
         if (fSig !== rowFillSig) {
           rowFillSig = fSig
-          followUp('rowFills')
-        }
-        // freshly applied wrap widths (section widths, unequal column widths,
-        // vertical-text line lengths) change line breaks: one follow-up remeasure with them in the DOM
-        const wSig = wrapWidthSig([...secWSpecs, ...colSpecs, ...vertSpecs, ...sectStartSpecs])
-        let wrapWidthsChanged = false
-        if (wSig !== secWidthSig) {
-          secWidthSig = wSig
-          wrapWidthsChanged = true
-          followUp('width')
-        }
-        if (colGranted) {
-          wrapWidthsChanged = true
-          followUp('columns')
-        }
-        // freshly applied per-block letter-spacing changes line breaks the same way
-        const cSig =
-          charSpecs.length === 0
-            ? ''
-            : `${charSpecs.length}:${[...new Set(charSpecs.map((s) => s.charSpacePt ?? (s.charCellPt !== undefined ? `c${s.charCellPt}` : `r${s.rightIndentPt}`)))].join(',')}`
-        if (cSig !== charSpaceSig) {
-          charSpaceSig = cSig
-          wrapWidthsChanged = true
-          followUp('charSpace')
+          // a filled split row lives inside its table block: resume the
+          // follow-up from that block's page instead of a whole-document pass
+          const fillTop = rowFills.length > 0 ? rowFills[0]!.blockTop : null
+          const fillIdx =
+            fillTop === null ? -1 : blocks.findIndex((b) => Math.abs(b.top - fillTop) < 0.5)
+          followUpAt('rowFills', fillIdx >= 0 ? fillIdx : null)
         }
         // the shrink loops measured line breaks the new widths just moved;
         // their re-decision rides the follow-up pass already scheduled
@@ -7913,12 +7978,56 @@ export function App() {
           charSpecs,
         )
         const rewrapped = wrapApplied && changedWrapBlocks(wrapApplied, wrapNow)
-        if (wrapApplied || !wrapWidthsChanged) wrapApplied = wrapNow
-        if (wrapWidthsChanged)
-          document.dispatchEvent(
-            new CustomEvent(WRAP_WIDTHS_COMMITTED_EVENT, {
-              detail: rewrapped ? { blocks: rewrapped } : null,
-            }),
+        // the first block whose wrap key moved is the follow-up's dirty index:
+        // the resume path then re-slices from its page, not the whole document
+        const firstRewrapped =
+          rewrapped && rewrapped.length > 0
+            ? blocks.findIndex((b) => b.el !== undefined && rewrapped.includes(b.el))
+            : -1
+        const wrapDirty = firstRewrapped >= 0 ? firstRewrapped : null
+        // freshly applied wrap widths (section widths, unequal column widths,
+        // vertical-text line lengths) change line breaks: one follow-up remeasure with them in the DOM
+        const wSig = wrapWidthSig([...secWSpecs, ...colSpecs, ...vertSpecs, ...sectStartSpecs])
+        let wrapWidthsChanged = false
+        if (wSig !== secWidthSig) {
+          secWidthSig = wSig
+          wrapWidthsChanged = true
+          // While the tail streams in, every chunk already asks for the next
+          // pass (and the signature grows with the newly mounted section
+          // starts): a width follow-up here only runs a second full pass per
+          // chunk. The next streaming pass measures with these widths in the DOM.
+          if (!isPhasedContentPending()) followUpAt('width', wrapDirty)
+        }
+        if (colGranted) {
+          wrapWidthsChanged = true
+          followUpAt('columns', wrapDirty)
+        }
+        // freshly applied per-block letter-spacing changes line breaks the same way
+        const cSig =
+          charSpecs.length === 0
+            ? ''
+            : `${charSpecs.length}:${[...new Set(charSpecs.map((s) => s.charSpacePt ?? (s.charCellPt !== undefined ? `c${s.charCellPt}` : `r${s.rightIndentPt}`)))].join(',')}`
+        if (cSig !== charSpaceSig) {
+          charSpaceSig = cSig
+          wrapWidthsChanged = true
+          followUpAt('charSpace', wrapDirty)
+        }
+        // the baseline is every pass's keys, not just stable ones: the next
+        // dispatch then diffs against it and names only the blocks whose own
+        // widths moved since. A null baseline (the old rule kept it null
+        // through a whole convergence) cannot name any block — "every block" —
+        // and every listener ran a full measure per dispatch.
+        wrapApplied = wrapNow
+        // a width change that moved no block's wrap key needs no dispatch:
+        // every listener's settled results still hold (GOAL 22 — an unnamed
+        // dispatch costs the listeners a full cache clear + measure)
+        if (wrapWidthsChanged && !(rewrapped && rewrapped.length === 0))
+          timed('wrapWidthsEvent', () =>
+            document.dispatchEvent(
+              new CustomEvent(WRAP_WIDTHS_COMMITTED_EVENT, {
+                detail: rewrapped ? { blocks: rewrapped } : null,
+              }),
+            ),
           )
         // the last page paints as a full sheet like the ones above it:
         // extend the canvas to that page's paper bottom, measured from the last gap
@@ -7966,16 +8075,19 @@ export function App() {
         }
         // endnote area: Word puts it right after the last body line, not at the page
         // bottom — anchor it to the flow end measured in the final display state
-        setEndnotesAreaTop(
-          endnoteItems.length > 0
-            ? endnotesAnchorY(
-                pm,
-                (pm.closest('.page-wrap') ?? pm).getBoundingClientRect().top,
-                factor,
-              )
-            : null,
+        timed('endnotesArea', () =>
+          setEndnotesAreaTop(
+            endnoteItems.length > 0
+              ? endnotesAnchorY(
+                  pm,
+                  (pm.closest('.page-wrap') ?? pm).getBoundingClientRect().top,
+                  factor,
+                )
+              : null,
+          ),
         )
         // for real-device verification/troubleshooting: current slices and block geometry (read-only snapshot, no functional dependency)
+        flushAt('end')
         ;(window as unknown as Record<string, unknown>).__pageDebug = {
           ...(hasNoteColumns ? { noteColumns: { ...noteColumnsStatsRef.current } } : {}),
           slices,
@@ -8055,6 +8167,8 @@ export function App() {
               })),
             })),
           remeasureMs: performance.now() - tStart,
+          coupling: couplingMs,
+          flush: flushMs,
           measureMs: tMeasure,
           sliceMs: tSlice,
           sliceIters,
@@ -8084,8 +8198,41 @@ export function App() {
     // a pass of its own, and then that one runs instead of this one.
     const duePass = () => {
       const due = timer
+      // ---- perf instrumentation (GOAL 22): streaming pass cost, dumped by
+      // e2e/perf-startup.spec.ts (streamPasses) ----
+      const t0 = performance.now()
+      const streaming = isPhasedContentPending()
+      const childCount = editor ? editor.state.doc.childCount : -1
       flushDeferredMeasures()
-      if (timer === due) remeasure()
+      const tFlush = performance.now()
+      let ran = false
+      if (timer === due) {
+        ran = true
+        remeasure()
+      }
+      if (streaming && typeof window !== 'undefined') {
+        const rec = (window as unknown as { __streamPasses?: Array<Record<string, unknown>> })
+          .__streamPasses
+        rec?.push({
+          t: Math.round(t0),
+          childCount,
+          flushMs: Math.round(tFlush - t0),
+          remeasureMs: Math.round(performance.now() - tFlush),
+          lastPassMs: Math.round(lastPassMs),
+        })
+      }
+      // ---- perf instrumentation (GOAL 22): the edit phase's duePass cost too
+      // (the pass recreates __pageDebug, so this write outlives it until the
+      // next pass) ----
+      const dbg = (window as unknown as { __pageDebug?: Record<string, unknown> }).__pageDebug
+      if (dbg)
+        dbg.duePass = {
+          t: Math.round(t0),
+          streaming,
+          ran,
+          flushMs: Math.round(tFlush - t0),
+          remeasureMs: Math.round(performance.now() - tFlush),
+        }
     }
     const onUpdate = (
       fastIndex: number | null = null,
@@ -8715,7 +8862,7 @@ export function App() {
     const offCheck = window.desktop.onCloseCheck?.(() => {
       window.desktop.reportCloseCheck({
         dirty: !!doc && (anyDirtyRef.current || dirtyRef.current),
-        autoSave: autoSave && !!doc?.filePath,
+        autoSave: autoSaveActive && !!doc?.filePath,
         filePath: doc?.filePath ?? null,
       })
     })
@@ -8734,15 +8881,46 @@ export function App() {
         () => window.desktop.reportCloseSaveResult(false),
       )
     })
+    // "Save to history": serialize the live buffer and commit it as a version
+    // without writing the file. A buffer that cannot be serialized (no path,
+    // busy renderer) reports false and the main process falls back to discard.
+    const offHistory = window.desktop.onCloseHistoryRequest?.(() => {
+      void (async () => {
+        const fp = fileCtxRef.current.doc?.filePath
+        if (!fp) {
+          window.desktop.reportCloseHistoryResult(false)
+          return
+        }
+        try {
+          const bytes = await buildDocBytesImpl(fileCtxRef.current)
+          if (!bytes) {
+            window.desktop.reportCloseHistoryResult(false)
+            return
+          }
+          const buffer = bytes.buffer.slice(
+            bytes.byteOffset,
+            bytes.byteOffset + bytes.byteLength,
+          ) as ArrayBuffer
+          // close-dialog "Save to history": a persisted snapshot, not the
+          // panel's named Commit — keep the green Save label
+          const res = await window.desktop.commitDocVersion(fp, undefined, buffer, 'manual')
+          window.desktop.reportCloseHistoryResult(res.ok === true)
+        } catch {
+          window.desktop.reportCloseHistoryResult(false)
+        }
+      })()
+    })
     return () => {
       offCheck?.()
       offSave?.()
+      offHistory?.()
     }
-  }, [doc, save, autoSave])
+  }, [doc, save, autoSave, autoSaveActive])
 
   // autosave: every 30s and on window blur, silently persist pending changes
+  // (large documents stay off unless the user turns the switch on)
   useEffect(() => {
-    if (tornDown || !autoSave || !doc || !doc.filePath) return
+    if (tornDown || !autoSaveActive || !doc || !doc.filePath) return
     const tick = () => {
       if (!isDocDirty(fileCtxRef.current)) return
       if (editor?.view.composing) return // don't interrupt IME input
@@ -8762,7 +8940,7 @@ export function App() {
       cancelWait()
       window.removeEventListener('blur', tick)
     }
-  }, [tornDown, autoSave, doc, editor, save])
+  }, [tornDown, autoSaveActive, doc, editor, save])
 
   // After an AI run finishes on a never-saved document, silently save it once: the
   // first save derives the file name from the first heading (see deriveAutoFileName
@@ -9694,6 +9872,7 @@ export function App() {
       deleteAllComments: (resolvedOnly) => ribbonActions.onDeleteAllComments(resolvedOnly),
       gotoComment: (dir) => ribbonActions.onGotoComment(dir),
       toggleComments: () => ribbonActions.onShowComments(),
+      toggleVersions: () => openVersionsDrawer(),
       toggleTrackChanges: () => ribbonActions.onTrackChanges(!trackChanges),
       revisionDisplay,
       setRevisionDisplay: (mode) => ribbonActions.onRevisionDisplay(mode),
@@ -11787,6 +11966,220 @@ export function App() {
     setShowComments(!showComments)
   }, [showComments, cancelNewComment])
 
+  // ---- git-backed version history (docs/document-versioning.md) ----
+  // The ONE versions panel of the suite is the shell drawer (2026-12-24
+  // unification): every entry point opens it, and the buffer bridge below
+  // feeds it the live editor state so docx keeps the full pane's fidelity.
+
+  /** Open the shell versions drawer for the open document. */
+  const openVersionsDrawer = useCallback(() => {
+    const filePath = fileCtxRef.current.doc?.filePath
+    if (filePath) void window.desktop.versionsToggleFor(filePath)
+  }, [])
+
+  /**
+   * Stable getter for the live editor buffer bytes: the shell versions panel
+   * asks for it through the buffer bridge (dirty flag, +N/−N stats, commit of
+   * unsaved edits). A fresh arrow per render would re-serialize the whole
+   * document on every render; useCallback keeps the identity stable.
+   */
+  // `preservePageFields`: the versions stats/diff compare the buffer against
+  // HEAD, whose page fields still hold the file's values — refreshing the
+  // buffer's fields here would put the Word-to-GenOffice page renumbering into
+  // the comparison as hundreds of changed lines. The commit path keeps them.
+  const getBufferBytes = useCallback(
+    (preservePageFields = false) =>
+      buildDocBytesImpl(fileCtxRef.current, undefined, undefined, { preservePageFields }),
+    [],
+  )
+
+  // buffer bridge: the shell main asks this view for the live editor buffer;
+  // answer with the current bytes and the dirty flag (or nothing when the
+  // document cannot be serialized — the panel then falls back to disk)
+  const docBufferStatsRef = useRef<{
+    doc: unknown
+    path: string | null
+    at: number
+    stats: { added?: number; removed?: number; equal?: boolean }
+  } | null>(null)
+  const docBufferStatsInFlightRef = useRef(false)
+  // read through a ref: the bridge subscription below is created once
+  const largeDocRef = useRef(false)
+  largeDocRef.current = largeDocSpellOff
+  useEffect(() => {
+    return window.desktop.onVersionsBufferRequest((reqId, purpose) => {
+      const dirty = isDocDirty(fileCtxRef.current)
+      if (purpose === 'stats') {
+        const fp = fileCtxRef.current.doc?.filePath ?? null
+        const ed = fileCtxRef.current.editor
+        const docKey = ed?.state.doc
+        if (!dirty || !fp || !docKey) {
+          // clean editor: the disk-vs-HEAD status drives CHANGES (no zipping
+          // on the poll — a fresh clean document stays instant)
+          window.desktop.versionsBufferReply(reqId, null, null, dirty)
+          return
+        }
+        // Large documents (lite tier and above): the live +N/−N stats need a
+        // full docx serialization (buildDocBytes, seconds of main-thread work)
+        // on every recalculation. The dirty flag alone drives CHANGES; Diff
+        // computes its text on demand.
+        if (largeDocRef.current) {
+          window.desktop.versionsBufferReply(reqId, null, null, dirty)
+          return
+        }
+        const cached = docBufferStatsRef.current
+        // HEAD can move without the editor document changing (commit/save):
+        // recompute after 5s at the latest so +N/−N never stays stale
+        if (
+          cached &&
+          cached.doc === docKey &&
+          cached.path === fp &&
+          Date.now() - cached.at < 5000
+        ) {
+          window.desktop.versionsBufferReply(reqId, null, null, true, undefined, cached.stats)
+          return
+        }
+        // one serialization at a time: the old panel zipped the whole docx
+        // every tick; stacked polls on a slow/large document froze the editor
+        if (docBufferStatsInFlightRef.current) {
+          window.desktop.versionsBufferReply(
+            reqId,
+            null,
+            null,
+            true,
+            undefined,
+            cached && cached.doc === docKey && cached.path === fp ? cached.stats : undefined,
+          )
+          return
+        }
+        docBufferStatsInFlightRef.current = true
+        void (async () => {
+          try {
+            const bytes = await getBufferBytes(true)
+            if (!bytes) {
+              window.desktop.versionsBufferReply(reqId, null, null, true)
+              return
+            }
+            const buffer = bytes.buffer.slice(
+              bytes.byteOffset,
+              bytes.byteOffset + bytes.byteLength,
+            ) as ArrayBuffer
+            const diff = await window.desktop.diffDocVersionsBuffer(fp, buffer)
+            if (diff) {
+              const stats = {
+                added: diff.addedCount,
+                removed: diff.removedCount,
+                // formatting/media-only edits keep the text identical but are
+                // still real changes: do not report them as clean
+                equal: diff.equal && diff.contentChanged !== true,
+              }
+              docBufferStatsRef.current = { doc: docKey, path: fp, at: Date.now(), stats }
+              window.desktop.versionsBufferReply(reqId, null, null, true, undefined, stats)
+            } else {
+              window.desktop.versionsBufferReply(reqId, null, null, true)
+            }
+          } catch {
+            window.desktop.versionsBufferReply(reqId, null, null, true)
+          } finally {
+            docBufferStatsInFlightRef.current = false
+          }
+        })()
+        return
+      }
+      void (async () => {
+        try {
+          // diff: preserve (see getBufferBytes); commit: keep the field refresh
+          const bytes = await getBufferBytes(purpose === 'diff')
+          // text stays null: the shell extracts the serialized bytes with the
+          // same docxToText as HEAD for the diff modal
+          window.desktop.versionsBufferReply(reqId, bytes, null, dirty)
+        } catch {
+          window.desktop.versionsBufferReply(reqId, null, null, dirty)
+        }
+      })()
+    })
+  }, [getBufferBytes])
+
+  // shell drawer restore for docx: load the version's bytes into the editor
+  // (disk untouched until the next save — the semantics the old pane had,
+  // and lazy-media adoption depends on the on-disk parts staying put)
+  useEffect(() => {
+    return window.desktop.onVersionsRestoreDocx(({ reqId, path: fp, oid }) => {
+      void (async () => {
+        try {
+          const { result } = await window.desktop.openDocVersion(fp, oid)
+          if (!result) {
+            window.desktop.versionsRestoreDocxReply(reqId, false, 'version unreadable')
+            return
+          }
+          await loadFile(result)
+          // The restored version is now the live document but the disk file
+          // has not been rewritten yet: mark it unsaved so the panel shows the
+          // restored content as pending changes and save/close/commit treat
+          // it as unsaved work (the old pane loaded it without a dirty mark,
+          // which made a restored doc look clean and hid its diff).
+          dirtyRef.current = true
+          window.desktop.versionsRestoreDocxReply(reqId, true)
+        } catch (err) {
+          window.desktop.versionsRestoreDocxReply(reqId, false, String(err))
+        }
+      })()
+    })
+  }, [loadFile])
+
+  // shell drawer commit for docx: run the proven commit path on the live
+  // buffer (materialize included) and answer the shell with its outcome
+  useEffect(() => {
+    return window.desktop.onVersionsCommitDocx(({ reqId, path: fp, message }) => {
+      void (async () => {
+        try {
+          // clean editor + disk differs from HEAD (external edit): commit the
+          // disk bytes (the shell falls through on this sentinel). A clean
+          // editor whose disk is still at HEAD (e.g. a restored version loaded
+          // into the editor) still commits the buffer if it differs from HEAD.
+          if (!isDocDirty(fileCtxRef.current)) {
+            const st = await window.desktop.getVersionsStatus(fp).catch(() => null)
+            if (st?.ok && st.changed === true) {
+              window.desktop.versionsCommitDocxReply(
+                reqId,
+                false,
+                'nothing to commit in the buffer',
+              )
+              return
+            }
+          }
+          const bytes = await buildDocBytesImpl(fileCtxRef.current)
+          if (!bytes) {
+            window.desktop.versionsCommitDocxReply(reqId, false, 'no buffer')
+            return
+          }
+          const buffer = bytes.buffer.slice(
+            bytes.byteOffset,
+            bytes.byteOffset + bytes.byteLength,
+          ) as ArrayBuffer
+          const res = await window.desktop.commitDocVersion(
+            fp,
+            message || undefined,
+            buffer,
+            'commit',
+          )
+          // HEAD moved: cached buffer-vs-HEAD stats are stale now
+          if (res.ok) docBufferStatsRef.current = null
+          // a skipped commit (buffer equals HEAD) created no version: answer
+          // false so the shell falls through to the disk bytes, which may
+          // differ from HEAD (an external edit)
+          window.desktop.versionsCommitDocxReply(
+            reqId,
+            res.ok && !!res.oid,
+            res.ok && !res.oid ? 'nothing to commit in the buffer' : res.error,
+          )
+        } catch (err) {
+          window.desktop.versionsCommitDocxReply(reqId, false, String(err))
+        }
+      })()
+    })
+  }, [])
+
   // the popped-up thread closes on Escape or a click outside it and its icon
   useEffect(() => {
     if (!commentPopup) return
@@ -12049,14 +12442,20 @@ export function App() {
   const quickActions = useMemo(
     () => (
       <>
-        <label className={`autosave-toggle ${autoSave ? 'on' : ''}`} data-tip={t('appAutoSaveTip')}>
+        <label
+          className={`autosave-toggle ${autoSaveActive ? 'on' : ''}`}
+          data-tip={t('appAutoSaveTip')}
+        >
           <span className="autosave-text">{t('appAutoSave')}</span>
           <span className="autosave-knob" />
           <input
             type="checkbox"
             aria-label={t('appAutoSave')}
-            checked={autoSave}
-            onChange={(e) => setAutoSave(e.target.checked)}
+            checked={autoSaveActive}
+            onChange={(e) => {
+              setAutoSave(e.target.checked)
+              if (e.target.checked && largeDocSpellOff) setLargeDocAutoSaveForced(true)
+            }}
           />
         </label>
         <button

@@ -13,6 +13,7 @@ import type {
 import { TopLevelPositions } from './top-level-pos'
 import type { LayoutBatch, PageGapSpec } from './pagination-gaps'
 import { columnDecoration, mapColumnDecorations } from './column-layout-recovery'
+import { isPhasedContentPending } from '../phased-content'
 
 const key = new PluginKey<DecorationSet>('columnLayout')
 
@@ -290,8 +291,15 @@ function cutLineMove(view: EditorView, dir: -1 | 1, extend: boolean): boolean {
  * float): Chromium resolves that element boundary to the widget and paints
  * no caret there. Move the DOM caret into the first text of the tail (the
  * same document position).
+ *
+ * Skipped while the phased stream is still landing: on a dirty DOM every
+ * selection read forces a document-wide layout (measured up to ~260 ms per
+ * read during streaming, vs ~0 once settled), and the cut the caret sits at
+ * is still being painted, so a fix would be undone by the next pass anyway.
+ * The first post-stream transaction applies it against a clean DOM.
  */
 function caretIntoTail(view: EditorView): void {
+  if (isPhasedContentPending()) return
   const { selection } = view.state
   if (!selection.empty || !view.hasFocus()) return
   const domSel = (view.root as Document).getSelection?.()
@@ -653,21 +661,44 @@ function patchNodeViews(
   styleOf: Map<HTMLElement, { style: string; cls: string }>,
   splitOf: Map<HTMLElement, string>,
 ): void {
+  // ---- diagnostic (GOAL 22): phase attribution of the re-apply ----
+  const pT0 = performance.now()
+  let pScanMs = 0
+  let pSplitMs = 0
+  let pStyleMs = 0
+  const pEnd = () => {
+    if (typeof window === 'undefined') return
+    const d = ((window as unknown as { __pnDiag?: Array<Record<string, unknown>> }).__pnDiag ??= [])
+    d.push({
+      scanMs: pScanMs,
+      splitMs: pSplitMs,
+      styleMs: pStyleMs,
+      totalMs: Math.round(performance.now() - pT0),
+      styleN: styleOf.size,
+      splitN: splitOf.size,
+    })
+  }
+  // ---------------------------------------------------------------------------
   const obs = (view as unknown as { domObserver?: { stop(): void; start(): void } }).domObserver
   obs?.stop()
   try {
-    for (const el of Array.from(
+    const tScan0 = performance.now()
+    const patched = Array.from(
       view.dom.querySelectorAll<HTMLElement>('[data-col-patch]'),
-    ) as HTMLElement[]) {
+    ) as HTMLElement[]
+    const splitEls = Array.from(
+      view.dom.querySelectorAll<HTMLElement>(`[data-col-split-patch] > .${SPLIT_CLASS}`),
+    ) as HTMLElement[]
+    pScanMs = Math.round(performance.now() - tScan0)
+    for (const el of patched) {
       if (styleOf.has(el)) continue
       el.removeAttribute('data-col-patch')
       el.classList.remove(...PATCH_CLASSES)
       for (const p of PATCH_PROPS) el.style.removeProperty(p)
     }
     // split floats the widget decoration could not place (atomic node views)
-    for (const el of Array.from(
-      view.dom.querySelectorAll<HTMLElement>(`[data-col-split-patch] > .${SPLIT_CLASS}`),
-    ) as HTMLElement[]) {
+    const tSplit0 = performance.now()
+    for (const el of splitEls) {
       const host = el.parentElement as HTMLElement
       if (splitOf.get(host) === el.style.cssText) continue
       el.remove()
@@ -678,6 +709,8 @@ function patchNodeViews(
       el.setAttribute('data-col-split-patch', '1')
       el.insertBefore(splitFloatEl(style), el.firstChild)
     }
+    pSplitMs = Math.round(performance.now() - tSplit0)
+    const tStyle0 = performance.now()
     for (const [el, { style, cls }] of styleOf) {
       const classes = cls.split(' ')
       if (classes.every((c) => el.classList.contains(c)) && !el.hasAttribute('data-col-patch'))
@@ -691,8 +724,10 @@ function patchNodeViews(
         if (i > 0) el.style.setProperty(part.slice(0, i), part.slice(i + 1))
       }
     }
+    pStyleMs = Math.round(performance.now() - tStyle0)
   } finally {
     obs?.start()
+    pEnd()
   }
 }
 

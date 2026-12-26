@@ -67,6 +67,7 @@ export const pt = {
   addImage: 'Adicionar imagem',
   historyTools: 'Histórico e encaixe',
   undo: 'Desfazer',
+  versionsHistory: 'Histórico de versões',
   redo: 'Refazer',
   snapToGrid: 'Encaixar na grade',
   hintSelect: 'Selecione e mova · Clique duas vezes para editar · Espaço para mover a vista',

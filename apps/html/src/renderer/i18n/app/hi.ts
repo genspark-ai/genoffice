@@ -47,6 +47,7 @@ export const hi = {
   zoomOut: 'छोटा करें',
   undo: 'पूर्ववत करें',
   redo: 'फिर से करें',
+  versionsHistory: 'संस्करण इतिहास',
   cursorPos: 'पंक्ति {line}, स्तंभ {col}',
   charCount: '{n} वर्ण',
   previewNeedsSave: 'फ़ाइल सहेजने के बाद सापेक्ष चित्र और शैलियाँ पूर्वावलोकन में दिखेंगी',

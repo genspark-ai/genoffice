@@ -519,6 +519,8 @@ export interface ReviewHost {
   deleteAllComments(resolvedOnly: boolean): void
   gotoComment(dir: 1 | -1): void
   toggleComments(): void
+  /** the git-backed version history pane (docs/document-versioning.md) */
+  toggleVersions(): void
   toggleTrackChanges(): void
   revisionDisplay: RevisionDisplayMode
   setRevisionDisplay(mode: RevisionDisplayMode): void
@@ -2144,6 +2146,7 @@ export const MENU_COMMAND_HANDLERS: Record<ActionCommandId, Handler> = {
   'comment-previous': reviewing((review) => review.gotoComment(-1)),
   'comment-next': reviewing((review) => review.gotoComment(1)),
   'show-comments': reviewing((review) => review.toggleComments()),
+  'show-versions': reviewing((review) => review.toggleVersions()),
   'track-changes': reviewing((review) => review.toggleTrackChanges()),
   'revision-display': reviewing((review, payload) => {
     const mode = REVISION_DISPLAYS.find((m) => m === payload)

@@ -778,6 +778,7 @@ export const ja = {
   aiNameFile: 'AI で名前を変更…',
   appUndo: '元に戻す',
   appRedo: 'やり直し',
+  versionsHistory: 'バージョン履歴',
   appUnsavedEditOne: '● 未保存の編集 {count} 件',
   appUnsavedEditMany: '● 未保存の編集 {count} 件',
   appSavedState: '保存済み',

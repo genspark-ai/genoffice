@@ -208,10 +208,24 @@ export interface ImageData {
 
 /** API exposed by preload to the renderer (window.htmlApi) */
 export interface HtmlApi {
+  /** buffer bridge: the shell versions panel asks for the live editor text;
+   *  answer with versionsBufferReply (2026-12-24 unified panel) */
+  onVersionsBufferRequest(
+    handler: (reqId: string, purpose: 'stats' | 'diff' | 'commit') => void,
+  ): () => void
+  versionsBufferReply(
+    reqId: string,
+    bytes: Uint8Array | null,
+    text: string | null,
+    dirty: boolean,
+  ): void
   /** Take the md path pending for this view (queued at tab creation); null = new untitled document */
   consumePending(): Promise<string | null>
   /** open any shell-routed document path (an AI answer's filenav citation) */
   openSourcePath(path: string, opts?: { page?: number }): Promise<void>
+  /** open/refresh the shell versions drawer for the active tab's document
+   *  (ribbon entry, 2026-12-24); the shell authorizes by active tab */
+  versionsToggle(): Promise<unknown>
   /** Headless export mode: the path and format this hidden renderer must export, null in normal use */
   consumeHeadlessExport(): Promise<HeadlessExportTarget | null>
   /** Headless export mode: report the export outcome so the main process can quit */

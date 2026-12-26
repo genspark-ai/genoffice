@@ -1106,6 +1106,8 @@ export const cs = {
   ribbonGridlinesTip: 'Zobrazit/skrýt mřížku stránky (jen pro zarovnání, nikdy se netiskne)',
   ribbonNavPane: 'Navigační podokno',
   ribbonNavPaneTip: 'Zobrazit/skrýt navigační podokno (osnova nadpisů)',
+  ribbonVersions: 'Historie verzí',
+  ribbonVersionsTip: 'Zobrazit/skrýt historii verzí dokumentu (git)',
   ribbonNewTab: 'Nová karta',
   ribbonNewTabTip: 'Nová karta: otevřít aktuální dokument na nové kartě',
   ribbonSplit: 'Rozdělit',

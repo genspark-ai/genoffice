@@ -66,6 +66,7 @@ export const he = {
   addImage: 'הוספת תמונה',
   historyTools: 'היסטוריה והצמדה',
   undo: 'בטל',
+  versionsHistory: 'היסטוריית גרסאות',
   redo: 'בצע שוב',
   snapToGrid: 'הצמדה לרשת',
   hintSelect: 'בחר והזז · לחיצה כפולה לעריכה · רווח להזזת התצוגה',

@@ -340,7 +340,13 @@ export function syncWrapObstacles(
   headerObstaclesOf?: HeaderObstaclesOf,
   pageBoxes?: PageBoxObstacles,
 ): boolean {
+  // ---- throwaway instrumentation (GOAL 22): where syncWrapObstacles spends ----
+  const woT0 = performance.now()
   const pmRect = pm.getBoundingClientRect()
+  const woRectMs = performance.now() - woT0
+  let woPlaceMs = 0
+  let woCalls = 0
+  // --------------------------------------------------------------------------
   const rel = (r: DOMRect): ObstacleRect => ({
     left: (r.left - pmRect.left) / factor,
     right: (r.right - pmRect.left) / factor,
@@ -384,9 +390,13 @@ export function syncWrapObstacles(
   let cutTurns = 0
   // turns inside the previous block reset in front of this one (once, like pageLeadsOf)
   let innerTurnBefore = false
+  // the turn counts only feed the pageReaderShadow diagnostic (reported below):
+  // with the shadow off, the per-block .page-gap-inline scan is dead work
+  const countTurns = pageReaderShadow.enabled
+  const woWalk0 = performance.now()
   for (const el of Array.from(pm.children) as HTMLElement[]) {
     if (el.classList.contains('page-gap')) {
-      if (isPageTurn(el) && !insideFloatTable(el)) {
+      if (countTurns && isPageTurn(el) && !insideFloatTable(el)) {
         domTurns++
         // the gap's lead is the same block the inner turn would reset: one entry
         innerTurnBefore = false
@@ -400,13 +410,15 @@ export function syncWrapObstacles(
     ) {
       continue
     }
-    if (innerTurnBefore) domTurns++
-    innerTurnBefore = Array.from(el.querySelectorAll('.page-gap-inline')).some(
-      (g) => isPageTurn(g) && !insideFloatTable(g),
-    )
+    if (countTurns) {
+      if (innerTurnBefore) domTurns++
+      innerTurnBefore = Array.from(el.querySelectorAll('.page-gap-inline')).some(
+        (g) => isPageTurn(g) && !insideFloatTable(g),
+      )
+    }
     const leadPage = pageLeads.get(el)
     if (leadPage !== undefined) {
-      cutTurns++
+      if (countTurns) cutTurns++
       rects = []
       seedHeader(
         leadPage,
@@ -424,11 +436,16 @@ export function syncWrapObstacles(
       recordFloats(imgs, rel, floats)
       continue
     }
-    if (!placeParagraph(el, rel, rects, paras, lineFloats, factor, imgs, floats))
-      recordFloats(imgs, rel, floats)
+    const woP0 = performance.now()
+    woCalls++
+    const placed = placeParagraph(el, rel, rects, paras, lineFloats, factor, imgs, floats)
+    woPlaceMs += performance.now() - woP0
+    if (!placed) recordFloats(imgs, rel, floats)
   }
+  const woWalk1 = performance.now()
   if (pageReaderShadow.enabled && domTurns !== cutTurns)
     pageReaderShadow.report('obstacleTurns', domTurns, cutTurns)
+  const woWrite0 = performance.now()
   let changed = false
   for (const w of writes) {
     const sig = JSON.stringify([w.style, w.data])
@@ -447,7 +464,10 @@ export function syncWrapObstacles(
       else w.el.dataset[k] = v
     }
   }
+  const woWriteMs = performance.now() - woWrite0
+  const woPos0 = performance.now()
   const positions = new TopLevelPositions(view)
+  const woPosMs = performance.now() - woPos0
   const decos: Decoration[] = []
   for (const p of paras) {
     const range = positions.of(p.el)
@@ -488,13 +508,34 @@ export function syncWrapObstacles(
       )
     }
   })
+  const woDisp0 = performance.now()
   const prev = key.getState(view.state)
   const prevKeys = (prev ? prev.find() : []).map(specKey).join('|')
   const nextKeys = decos.map(specKey).join('|')
+  let woDispatched = 0
   if (prevKeys !== nextKeys) {
     const next = DecorationSet.create(view.state.doc, decos)
     view.dispatch(view.state.tr.setMeta(key, next).setMeta('addToHistory', false))
     changed = true
+    woDispatched = 1
+  }
+  const woDispMs = performance.now() - woDisp0
+  if (typeof window !== 'undefined') {
+    const acc = (window as unknown as Record<string, unknown>).__woDiag as
+      Array<Record<string, number>> | undefined
+    if (acc)
+      acc.push({
+        rectMs: Math.round(woRectMs),
+        walkMs: Math.round(woWalk1 - woWalk0),
+        placeMs: Math.round(woPlaceMs),
+        writeMs: Math.round(woWriteMs),
+        posMs: Math.round(woPosMs),
+        dispMs: Math.round(woDispMs),
+        totalMs: Math.round(performance.now() - woT0),
+        calls: woCalls,
+        paras: paras.length,
+        dispatched: woDispatched,
+      })
   }
   return changed
 }

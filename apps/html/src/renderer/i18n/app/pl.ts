@@ -47,6 +47,7 @@ export const pl = {
   zoomOut: 'Pomniejsz',
   undo: 'Cofnij',
   redo: 'Ponów',
+  versionsHistory: 'Historia wersji',
   cursorPos: 'Wiersz {line}, kol. {col}',
   charCount: '{n} zn.',
   previewNeedsSave: 'Względne obrazy i style pojawią się w podglądzie po zapisaniu pliku',

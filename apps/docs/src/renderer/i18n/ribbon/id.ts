@@ -1112,6 +1112,8 @@ export const id = {
     'Tampilkan/sembunyikan garis kisi halaman (hanya untuk perataan, tidak akan dicetak)',
   ribbonNavPane: 'Panel Navigasi',
   ribbonNavPaneTip: 'Tampilkan/sembunyikan panel navigasi (kerangka judul)',
+  ribbonVersions: 'Riwayat Versi',
+  ribbonVersionsTip: 'Tampilkan/sembunyikan riwayat versi dokumen (git)',
   ribbonNewTab: 'Tab Baru',
   ribbonNewTabTip: 'Tab baru: buka dokumen saat ini di tab baru',
   ribbonSplit: 'Pisahkan',

@@ -2363,6 +2363,9 @@ export interface LocalPageResult {
 }
 
 export interface SlidesApi {
+  /** open/refresh the shell versions drawer for the active tab's document
+   *  (ribbon entry, 2026-12-24); the shell authorizes by active tab */
+  versionsToggle: () => Promise<unknown>
   /** current UI language (persisted by the shell in app-settings.json) */
   getLanguage: () => Promise<
     'zh' | 'en' | 'ja' | 'ko' | 'fr' | 'de' | 'es' | 'th' | 'id' | 'ru' | 'ar'

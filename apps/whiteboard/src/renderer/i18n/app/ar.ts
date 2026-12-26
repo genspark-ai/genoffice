@@ -67,6 +67,7 @@ export const ar = {
   addImage: 'إضافة صورة',
   historyTools: 'السجل والمحاذاة',
   undo: 'تراجع',
+  versionsHistory: 'سجل الإصدارات',
   redo: 'إعادة',
   snapToGrid: 'محاذاة إلى الشبكة',
   hintSelect: 'حدّد وحرّك · انقر نقرًا مزدوجًا للتحرير · مفتاح المسافة لتحريك العرض',

@@ -1122,6 +1122,8 @@ export const de = {
     'Gitternetzlinien der Seite ein-/ausblenden (nur zur Ausrichtung, werden nie gedruckt)',
   ribbonNavPane: 'Navigationsbereich',
   ribbonNavPaneTip: 'Navigationsbereich (Überschriftengliederung) ein-/ausblenden',
+  ribbonVersions: 'Versionenverlauf',
+  ribbonVersionsTip: 'Versionenverlauf des Dokuments ein-/ausblenden (git)',
   ribbonNewTab: 'Neue Registerkarte',
   ribbonNewTabTip: 'Neue Registerkarte: aktuelles Dokument in einer neuen Registerkarte öffnen',
   ribbonSplit: 'Teilen',

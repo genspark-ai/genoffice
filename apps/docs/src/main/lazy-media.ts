@@ -4,6 +4,7 @@ import { open, stat } from 'node:fs/promises'
 import { protocol } from 'electron'
 import { DOCX_MEDIA_SCHEME_PRIVILEGE } from '@genoffice/electron-utils'
 import { takeHandoff } from './byte-handoff'
+import { readVersion, status as versionStatus } from '@genoffice/doc-versioning'
 import {
   LAZY_MEDIA_SCHEME,
   isLazyMediaPart,
@@ -176,7 +177,19 @@ async function sourceZip(hash: string): Promise<ZipFile | null> {
     }
     return { ...src, entries: mem.entries, close: async () => {} }
   }
-  const entries = source ? await entriesOf(source) : null
+  let entries: Map<string, ZipEntry> | null = null
+  if (source) {
+    try {
+      entries = await entriesOf(source)
+    } catch {
+      // a locked or corrupt source file must read as "unavailable", not
+      // throw: callers' fallback (the version store HEAD, see
+      // headBlobZip) can still serve the media. Without this catch a
+      // transient Defender/second-instance lock aborted the whole
+      // materialize instead of falling back.
+      entries = null
+    }
+  }
   if (!source || !entries) return null
   return {
     size: (await stat(source.path)).size,
@@ -191,19 +204,83 @@ async function sourceZip(hash: string): Promise<ZipFile | null> {
 }
 
 /** saved bytes with lazy placeholders swapped back for the original media,
- *  plus the hashes those placeholders named */
+ *  plus the hashes those placeholders named.
+ *
+ *  `headFallback` (optional) lets materializeDocx serve placeholders from
+ *  the version store's HEAD blob when the on-disk source is unavailable or
+ *  lacks the part name (deleted/locked file, media renamed between versions,
+ *  dangling placeholders from older artifacts). The HEAD blob is an
+ *  independent copy of the document's latest media — post-F1 commits are
+ *  materialized, so it usually holds real bytes where the disk file does
+ *  not. Telemetry: every fallback serve is logged (D-effectiveness metric). */
 export async function materializeLazyDocx(
   bytes: Buffer,
+  opts?: { headFallback?: { userDataDir: string; docPath: string } },
 ): Promise<{ bytes: Buffer; hashes: Set<string> }> {
   const hashes = await lazyMediaHashesIn(bytes).catch(() => new Set<string>())
   if (hashes.size === 0) return { bytes, hashes }
   const opened = new Map<string, Promise<ZipFile | null>>()
-  const full = await materializeDocx(bytes, (hash) => {
-    let zip = opened.get(hash)
-    if (!zip) opened.set(hash, (zip = sourceZip(hash)))
-    return zip
-  })
+  const headFallback = opts?.headFallback
+  const full = await materializeDocx(
+    bytes,
+    (hash) => {
+      let zip = opened.get(hash)
+      if (!zip) opened.set(hash, (zip = sourceZip(hash)))
+      return zip
+    },
+    headFallback
+      ? {
+          fallbackSourceFor: async (hash) => {
+            const zip = await headBlobZip(headFallback.userDataDir, headFallback.docPath)
+            if (zip) {
+              console.warn(
+                `[lazy-media] placeholder ${hash.slice(0, 8)}… served from the version store HEAD (disk source unavailable or part missing)`,
+              )
+            }
+            return zip
+          },
+        }
+      : undefined,
+  )
   return { bytes: full, hashes }
+}
+
+/** The version store's HEAD blob as a media source, cached per docPath
+ *  (invalidated by HEAD oid) and LRU-capped. HEAD is read through the
+ *  versioning package, so it works even when the document file itself is
+ *  gone — the store is the independent copy. */
+const HEAD_CACHE_MAX = 8
+const headCache = new Map<string, { oid: string; zip: ZipFile | null }>()
+
+async function headBlobZip(userDataDir: string, docPath: string): Promise<ZipFile | null> {
+  try {
+    const st = await versionStatus({ userDataDir, docPath })
+    if (!st.hasHead || !st.headOid) return null
+    const cached = headCache.get(docPath)
+    if (cached && cached.oid === st.headOid) return cached.zip
+    const bytes = await readVersion({ userDataDir, docPath, oid: st.headOid })
+    let zip: ZipFile | null = null
+    if (bytes) {
+      const src = bufferSource(Buffer.from(bytes))
+      const entries = new Map<string, ZipEntry>()
+      for (const e of await readZipEntries(src)) entries.set(e.name, e)
+      zip = {
+        size: bytes.byteLength,
+        entries,
+        read: (offset, length) => src.read(offset, length),
+        close: async () => {},
+      }
+    }
+    headCache.set(docPath, { oid: st.headOid, zip })
+    while (headCache.size > HEAD_CACHE_MAX) {
+      const oldest = headCache.keys().next().value
+      if (oldest === undefined) break
+      headCache.delete(oldest)
+    }
+    return zip
+  } catch {
+    return null
+  }
 }
 
 /** after a save landed a full copy at `filePath`, serve those hashes from it;

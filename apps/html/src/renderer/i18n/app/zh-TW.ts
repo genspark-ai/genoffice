@@ -47,6 +47,7 @@ export const zhTW = {
   zoomOut: '縮小',
   undo: '復原',
   redo: '重做',
+  versionsHistory: '版本記錄',
   cursorPos: '行 {line}，列 {col}',
   charCount: '{n} 字元',
   previewNeedsSave: '儲存檔案後，相對路徑的圖片和樣式才會在預覽中顯示',

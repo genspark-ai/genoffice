@@ -200,6 +200,7 @@ function makeHost(over: Partial<CommandHost> = {}): CommandHost {
       deleteAllComments: vi.fn(),
       gotoComment: vi.fn(),
       toggleComments: vi.fn(),
+      toggleVersions: vi.fn(),
       toggleTrackChanges: vi.fn(),
       setRevisionDisplay: vi.fn(),
       toggleMarkup: vi.fn(),

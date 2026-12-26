@@ -779,6 +779,7 @@ export const nl = {
   aiNameFile: 'Naam geven met AI…',
   appUndo: 'Ongedaan maken',
   appRedo: 'Opnieuw',
+  versionsHistory: 'Versiegeschiedenis',
   appUnsavedEditOne: '● {count} niet-opgeslagen bewerking',
   appUnsavedEditMany: '● {count} niet-opgeslagen bewerkingen',
   appSavedState: 'Opgeslagen',

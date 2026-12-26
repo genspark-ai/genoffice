@@ -47,6 +47,7 @@ export const id = {
   zoomOut: 'Perkecil',
   undo: 'Urungkan',
   redo: 'Ulangi',
+  versionsHistory: 'Riwayat Versi',
   cursorPos: 'Brs {line}, Kol {col}',
   charCount: '{n} karakter',
   previewNeedsSave: 'Gambar dan gaya relatif akan tampil di pratinjau setelah file disimpan',

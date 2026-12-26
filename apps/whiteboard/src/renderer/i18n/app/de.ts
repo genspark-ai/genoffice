@@ -67,6 +67,7 @@ export const de = {
   addImage: 'Bild hinzufügen',
   historyTools: 'Verlauf und Ausrichten',
   undo: 'Rückgängig',
+  versionsHistory: 'Versionenverlauf',
   redo: 'Wiederholen',
   snapToGrid: 'Am Raster ausrichten',
   hintSelect:

@@ -1099,6 +1099,8 @@ export const th = {
   ribbonGridlinesTip: 'แสดง/ซ่อนเส้นตารางของหน้า (ใช้จัดแนวเท่านั้น ไม่ถูกพิมพ์)',
   ribbonNavPane: 'บานหน้าต่างนำทาง',
   ribbonNavPaneTip: 'แสดง/ซ่อนบานหน้าต่างนำทาง (เค้าร่างหัวเรื่อง)',
+  ribbonVersions: 'ประวัติเวอร์ชัน',
+  ribbonVersionsTip: 'แสดง/ซ่อนประวัติเวอร์ชันของเอกสาร (git)',
   ribbonNewTab: 'แท็บใหม่',
   ribbonNewTabTip: 'แท็บใหม่: เปิดเอกสารปัจจุบันในแท็บใหม่',
   ribbonSplit: 'แยกหน้าต่าง',

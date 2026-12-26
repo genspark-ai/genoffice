@@ -59,6 +59,7 @@ export const th = {
   ribbonFileExportVideo: 'ส่งออกเป็นวิดีโอ (MP4)…',
   ribbonUnsavedSuffix: ' — ยังไม่ได้บันทึก',
   ribbonSaveTip: 'บันทึก (⌘S)',
+  versionsHistory: 'ประวัติเวอร์ชัน',
   ribbonAutoSave: 'บันทึกอัตโนมัติ',
   ribbonAutoSaveTip: 'เมื่อเปิด จะบันทึกลงไฟล์ทุก 30 วินาที',
   ribbonUndo: 'เลิกทำ',

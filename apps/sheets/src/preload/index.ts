@@ -92,6 +92,18 @@ const desktopApi: DesktopApi = {
   isHeadlessExport: () => ipcRenderer.invoke('sheets:is-headless-export'),
   openSourcePath: (path: string, opts?: { page?: number }) =>
     ipcRenderer.invoke('home:open-path', path, opts),
+  versionsToggle: () => ipcRenderer.invoke('shell:versions:toggle-active'),
+  onVersionsBufferRequest(handler) {
+    const listener = (_event: unknown, reqId: unknown, purpose: unknown): void => {
+      if (typeof reqId !== 'string') return
+      handler(reqId, purpose === 'stats' || purpose === 'diff' ? purpose : 'commit')
+    }
+    ipcRenderer.on('shell:versions:buffer-request', listener)
+    return () => ipcRenderer.removeListener('shell:versions:buffer-request', listener)
+  },
+  versionsBufferReply(reqId, bytes, text, dirty, error) {
+    ipcRenderer.send('shell:versions:buffer-reply', reqId, bytes, text, dirty, error)
+  },
   onLanguageChanged(handler) {
     const listener = (
       _event: Electron.IpcRendererEvent,

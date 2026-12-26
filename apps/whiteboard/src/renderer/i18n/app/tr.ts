@@ -67,6 +67,7 @@ export const tr = {
   addImage: 'Görüntü ekle',
   historyTools: 'Geçmiş ve yapıştırma',
   undo: 'Geri al',
+  versionsHistory: 'Sürüm Geçmişi',
   redo: 'Yinele',
   snapToGrid: 'Kılavuza yapıştır',
   hintSelect: 'Seçip taşıyın · Düzenlemek için çift tıklayın · Kaydırmak için boşluk',

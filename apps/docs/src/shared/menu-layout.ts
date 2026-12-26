@@ -163,6 +163,7 @@ const WORD_MENU = [
       'view-footnotes',
       'view-markup',
       'view-reveal-formatting',
+      'show-versions',
       // Word has one Zoom… item here; ours also carries the steps and the fit presets
       {
         submenu: 'menuZoom',

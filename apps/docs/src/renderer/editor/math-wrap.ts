@@ -1,4 +1,5 @@
 import { DEFAULT_MATH_BREAKS, type MathPr } from '@genoffice/docx-engine'
+import { PHASED_CONTENT_SETTLED_EVENT, isPhasedContentPending } from '../phased-content'
 
 /**
  * Chromium never breaks a formula, so a display equation wider than its column
@@ -198,6 +199,12 @@ const blocks = new Set<HTMLElement>()
 /** the unwrapped markup of a host whose lines this pass replaced */
 const pristine = new WeakMap<Element, string>()
 const lastSig = new WeakMap<Element, string>()
+/** the inline box size a resize observer last saw, per block */
+const lastBoxW = new WeakMap<HTMLElement, number>()
+/** ---- diagnostic (GOAL 22): phase breakdown of the last wrap call ---- */
+let lastPhases = { collect: 0, measure: 0, write: 0 }
+/** blocks waiting for a resize measurement while the tail streams */
+const queuedResize = new Set<HTMLElement>()
 let observer: ResizeObserver | null = null
 
 /** a line built from measured operand positions can still come out a hair wide */
@@ -211,89 +218,287 @@ function inBodyFlow(block: HTMLElement): boolean {
   )
 }
 
+interface WrapTask {
+  block: HTMLElement
+  host: HTMLElement
+  page: HTMLElement
+  /** the block's border-box width: the hidden box is widened to match */
+  width: number
+  source: string
+  before: string
+  avail: number
+  availRest: number
+  scale: number
+  indent: boolean
+}
+
+/**
+ * A hidden contained box that holds equation clones outside the live
+ * document: it is appended inside a candidate block (a node view's DOM,
+ * where ProseMirror ignores mutations) and stays a descendant of the same
+ * `.doc-page`, so the clones keep the document's styles. Created and removed
+ * inside one synchronous batch, so no code outside the batch ever sees it.
+ * What actually pays is the phase split in `wrapDisplayEquations`: every
+ * clone write happens before every geometry read, so a batch costs one
+ * document-layout flush instead of one per formula.
+ */
+function createMeasureBox(anchor: HTMLElement): HTMLElement {
+  const box = document.createElement('div')
+  box.style.cssText =
+    'position:absolute;top:0;left:0;contain:layout;visibility:hidden;pointer-events:none'
+  anchor.appendChild(box)
+  return box
+}
+
+/**
+ * Wrap (or unwrap) the given blocks to their columns in one batch. Geometry is
+ * read once per block up front, every measurement runs on clones inside the
+ * hidden box, and the live hosts receive only their finished markup — one
+ * document layout per batch instead of one per formula per refit round.
+ * Returns the blocks whose lines changed.
+ */
+function wrapDisplayEquations(
+  entries: Iterable<HTMLElement>,
+  force: boolean,
+  source = '?',
+): HTMLElement[] {
+  // ---- diagnostic (GOAL 22): per-call cost of the wrap pass ----
+  const t0 = performance.now()
+  const list = Array.from(entries)
+  let changed: HTMLElement[] = []
+  try {
+    changed = wrapEquations(list, force)
+    return changed
+  } finally {
+    if (typeof window !== 'undefined') {
+      const d = ((
+        window as unknown as { __mathDiag?: Array<Record<string, unknown>> }
+      ).__mathDiag ??= [])
+      d.push({
+        source,
+        ts: Math.round(t0),
+        ms: Math.round(performance.now() - t0),
+        entries: list.length,
+        blocks: blocks.size,
+        changed: changed.length,
+        force,
+        collect: lastPhases.collect,
+        measure: lastPhases.measure,
+        write: lastPhases.write,
+      })
+      lastPhases = { collect: 0, measure: 0, write: 0 }
+    }
+  }
+}
+
+function wrapEquations(entries: readonly HTMLElement[], force: boolean): HTMLElement[] {
+  // ---- diagnostic (GOAL 22): phase breakdown ----
+  const pT0 = performance.now()
+  const candidates: Array<{ block: HTMLElement; host: HTMLElement; page: HTMLElement }> = []
+  for (const block of entries) {
+    if (!block.isConnected) continue
+    const host = block.querySelector<HTMLElement>('.doc-formula-math')
+    if (!host || !inBodyFlow(block)) continue
+    candidates.push({ block, host, page: block.parentElement as HTMLElement })
+  }
+  if (candidates.length === 0) {
+    lastPhases = { collect: Math.round(performance.now() - pT0), measure: 0, write: 0 }
+    return []
+  }
+  // one hidden box per document root, appended before the first geometry
+  // read: the append dirties the document layout and the reads below flush
+  // it once for the whole batch
+  const firstOfPage = new Map<HTMLElement, HTMLElement>()
+  for (const c of candidates) if (!firstOfPage.has(c.page)) firstOfPage.set(c.page, c.block)
+  const boxes = new Map<HTMLElement, HTMLElement>()
+  for (const [page, anchor] of firstOfPage) boxes.set(page, createMeasureBox(anchor))
+
+  const tasks: WrapTask[] = []
+  for (const { block, host, page } of candidates) {
+    const blockRect = block.getBoundingClientRect()
+    // hidden while its tokens are edited
+    if (!block.offsetWidth || !blockRect.width || !host.getBoundingClientRect().width) continue
+    const scale = blockRect.width / block.offsetWidth
+    const cs = getComputedStyle(block)
+    const avail =
+      block.clientWidth - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0)
+    const first = host.querySelector('math')
+    if (!first || avail <= 0) continue
+    const indent =
+      !rules.wrapRight &&
+      getComputedStyle(first).getPropertyValue('--doc-math-line-l').trim() !== 'auto'
+    const sig = [
+      avail,
+      rules.brkBin,
+      rules.brkBinSub,
+      rules.wrapRight,
+      rules.wrapIndentPx,
+      indent,
+    ].join('|')
+    if (!force && lastSig.get(host) === sig) continue
+    lastSig.set(host, sig)
+    const before = host.innerHTML
+    tasks.push({
+      block,
+      host,
+      page,
+      width: block.offsetWidth,
+      source: pristine.get(host) ?? before,
+      before,
+      avail,
+      availRest: indent ? Math.max(0, avail - rules.wrapIndentPx) : avail,
+      scale,
+      indent,
+    })
+  }
+
+  lastPhases = { collect: Math.round(performance.now() - pT0), measure: 0, write: 0 }
+  const pT1 = performance.now()
+  const byPage = new Map<HTMLElement, WrapTask[]>()
+  for (const task of tasks) {
+    const group = byPage.get(task.page)
+    if (group) group.push(task)
+    else byPage.set(task.page, [task])
+  }
+  // Phase B runs in GLOBAL phases over every page's hidden box, not per page:
+  // B1 clones every equation (writes only), B2 reads every width (the first
+  // read is the batch's single document flush, the rest hit clean layout),
+  // B3 wraps the over-wide ones. A per-page B2 would pay one flush per page —
+  // the clones are visibility:hidden, so the writes between pages stay unseen.
+  const results: Array<{ task: WrapTask; markup: string; wrapped: boolean }> = []
+  interface Prepared {
+    task: WrapTask
+    cloneHost: HTMLElement
+    widths: number[]
+  }
+  const prepared: Prepared[] = []
+  try {
+    // B1: every clone is created and filled with its source — writes only.
+    for (const [page, group] of byPage) {
+      const box = boxes.get(page)
+      if (!box) continue
+      let widest = 0
+      for (const task of group) {
+        const cloneBlock = task.block.cloneNode(true) as HTMLElement
+        const cloneHost = cloneBlock.querySelector('.doc-formula-math') as HTMLElement
+        cloneHost.innerHTML = task.source
+        cloneHost.style.minWidth = ''
+        box.appendChild(cloneBlock)
+        prepared.push({ task, cloneHost, widths: [] })
+        widest = Math.max(widest, task.width)
+      }
+      box.style.width = `${Math.ceil(widest)}px`
+    }
+    // B2: one read pass over every equation of every page — the first read
+    // lays the whole document (and all boxes) out, the rest hit clean layout.
+    // No write happens between these reads, so the batch pays one flush.
+    for (const p of prepared) {
+      const scale = p.task.scale
+      p.widths = Array.from(
+        p.cloneHost.querySelectorAll(':scope > math'),
+        (m) => m.getBoundingClientRect().width / scale,
+      )
+    }
+    // B3: planning and write-backs. Fitting equations cost nothing here
+    // (their B1 state already is the result); over-wide ones re-measure
+    // their operands — few in practice, so their flushes stay rare.
+    for (const p of prepared) {
+      const task = p.task
+      const scale = task.scale
+      const measure = (el: Element): Measured => {
+        const r = el.getBoundingClientRect()
+        return { left: r.left / scale, right: r.right / scale }
+      }
+      const widthOf = (el: Element) => el.getBoundingClientRect().width / scale
+      let wrapped = false
+      let slack = 0
+      for (let round = 0; round < REFIT_ROUNDS; round++) {
+        if (round > 0) {
+          p.cloneHost.innerHTML = task.source
+          p.cloneHost.style.minWidth = ''
+        }
+        wrapped = false
+        let over = 0
+        const maths = Array.from(p.cloneHost.querySelectorAll(':scope > math'))
+        for (let k = 0; k < maths.length; k++) {
+          const math = maths[k]
+          if ((p.widths[k] ?? widthOf(math)) <= task.avail + FIT_TOLERANCE) continue
+          const lines = wrapMathLine(
+            math,
+            task.avail - slack,
+            task.availRest - slack,
+            rules,
+            task.indent,
+            measure,
+          )
+          if (!lines) continue
+          math.replaceWith(...lines)
+          wrapped = true
+          lines.forEach((line, i) => {
+            const breakable = breakCandidates(Array.from(rowOf(line)?.children ?? [])).length > 0
+            const room = i === 0 ? task.avail : task.availRest
+            if (breakable) over = Math.max(over, widthOf(line) - room)
+          })
+        }
+        if (over <= FIT_TOLERANCE) break
+        slack += over
+      }
+      results.push({ task, markup: p.cloneHost.innerHTML, wrapped })
+    }
+  } finally {
+    for (const box of boxes.values()) box.remove()
+  }
+  lastPhases = {
+    collect: lastPhases.collect,
+    measure: Math.round(performance.now() - pT1),
+    write: 0,
+  }
+  const pT2 = performance.now()
+  // Phase C: the write-backs — live-document writes only, no reads, so the
+  // batch costs the document one layout (flushed by the next reader outside).
+  const changed: HTMLElement[] = []
+  for (const { task, markup, wrapped } of results) {
+    // right-aligned lines end at the column edge, not at the widest line
+    const hostEl = task.host as HTMLElement
+    if (wrapped) {
+      pristine.set(task.host, task.source)
+      hostEl.style.minWidth = rules.wrapRight ? `${task.avail}px` : ''
+    } else {
+      pristine.delete(task.host)
+      hostEl.style.minWidth = ''
+    }
+    if (markup !== task.before) {
+      task.host.innerHTML = markup
+      changed.push(task.block)
+    }
+  }
+  for (const block of changed) {
+    document.dispatchEvent(new CustomEvent(MATH_WRAP_CHANGED_EVENT, { detail: block }))
+  }
+  lastPhases = {
+    collect: lastPhases.collect,
+    measure: lastPhases.measure,
+    write: Math.round(performance.now() - pT2),
+  }
+  return changed
+}
+
 /**
  * Wrap (or unwrap) one display equation for its current column width. Returns
  * whether its lines changed.
  */
 export function wrapDisplayEquation(block: HTMLElement, force = false): boolean {
-  const host = block.querySelector('.doc-formula-math')
-  if (!host || !inBodyFlow(block)) return false
-  const blockRect = block.getBoundingClientRect()
-  // hidden while its tokens are edited
-  if (!block.offsetWidth || !blockRect.width || !host.getBoundingClientRect().width) return false
-  const scale = blockRect.width / block.offsetWidth
-  const cs = getComputedStyle(block)
-  const avail =
-    block.clientWidth - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0)
-  const first = host.querySelector('math')
-  if (!first || avail <= 0) return false
-  const indent =
-    !rules.wrapRight &&
-    getComputedStyle(first).getPropertyValue('--doc-math-line-l').trim() !== 'auto'
-  const sig = [
-    avail,
-    rules.brkBin,
-    rules.brkBinSub,
-    rules.wrapRight,
-    rules.wrapIndentPx,
-    indent,
-  ].join('|')
-  if (!force && lastSig.get(host) === sig) return false
-  lastSig.set(host, sig)
-
-  const before = host.innerHTML
-  const source = pristine.get(host) ?? before
-  const measure = (el: Element): Measured => {
-    const r = el.getBoundingClientRect()
-    return { left: r.left / scale, right: r.right / scale }
-  }
-  const widthOf = (el: Element) => el.getBoundingClientRect().width / scale
-  const availRest = indent ? Math.max(0, avail - rules.wrapIndentPx) : avail
-  let wrapped = false
-  let slack = 0
-  for (let round = 0; round < REFIT_ROUNDS; round++) {
-    host.innerHTML = source
-    ;(host as HTMLElement).style.minWidth = ''
-    wrapped = false
-    let over = 0
-    for (const math of Array.from(host.querySelectorAll(':scope > math'))) {
-      if (widthOf(math) <= avail + FIT_TOLERANCE) continue
-      const lines = wrapMathLine(math, avail - slack, availRest - slack, rules, indent, measure)
-      if (!lines) continue
-      math.replaceWith(...lines)
-      wrapped = true
-      lines.forEach((line, i) => {
-        const breakable = breakCandidates(Array.from(rowOf(line)?.children ?? [])).length > 0
-        const room = i === 0 ? avail : availRest
-        if (breakable) over = Math.max(over, widthOf(line) - room)
-      })
-    }
-    if (over <= FIT_TOLERANCE) break
-    slack += over
-  }
-  if (wrapped) {
-    pristine.set(host, source)
-    // right-aligned lines end at the column edge, not at the widest line
-    if (rules.wrapRight) (host as HTMLElement).style.minWidth = `${avail}px`
-  } else {
-    pristine.delete(host)
-  }
-  return host.innerHTML !== before
+  return wrapDisplayEquations([block], force, 'single').includes(block)
 }
 
-function run(block: HTMLElement, force: boolean): void {
-  if (wrapDisplayEquation(block, force))
-    document.dispatchEvent(new CustomEvent(MATH_WRAP_CHANGED_EVENT, { detail: block }))
-}
-
-function rewrapAll(): void {
-  for (const block of blocks) if (block.isConnected) run(block, true)
+function rewrapAll(source: string): void {
+  wrapDisplayEquations(blocks, true, source)
 }
 
 /** the open document's break rules; every wrapped equation is laid out again */
 export function setMathWrapRules(mathPr: MathPr | undefined): void {
   rules = mathWrapRulesOf(mathPr)
-  rewrapAll()
+  rewrapAll('rules')
 }
 
 /** keep one display equation wrapped to its column as the column changes */
@@ -301,9 +506,43 @@ export function observeMathWrap(block: HTMLElement): (() => void) | undefined {
   if (!block.hasAttribute('data-math-para') || typeof ResizeObserver === 'undefined') return
   if (!observer) {
     observer = new ResizeObserver((entries) => {
-      for (const entry of entries) run(entry.target as HTMLElement, false)
+      // Height-only resizes — the page-gap re-cutting of a streaming document —
+      // move nothing the wrap depends on (the column width). The observer's own
+      // box sizes filter them out without a layout read, so a re-cutting pass
+      // costs no measurement; only inline-axis changes reach the wrap (GOAL 22:
+      // 31 firings totalling ~6s on the probe document were height changes).
+      // A vertical writing mode's inline axis is the block one — a width-only
+      // change there is missed, the rare case the old code covered by luck.
+      const targets: HTMLElement[] = []
+      for (const entry of entries) {
+        const el = entry.target as HTMLElement
+        const w = entry.contentBoxSize?.[0]?.inlineSize
+        if (w === undefined) {
+          targets.push(el)
+          continue
+        }
+        const prev = lastBoxW.get(el)
+        lastBoxW.set(el, w)
+        if (prev === w) continue
+        targets.push(el)
+      }
+      if (targets.length === 0) return
+      // Measuring mid-stream pays a flush of the pass's dirt on every firing;
+      // the shrink loops are held the same way until the settled event — the
+      // queue runs one batch there, on a clean layout (GOAL 22)
+      if (isPhasedContentPending()) {
+        for (const el of targets) queuedResize.add(el)
+        return
+      }
+      wrapDisplayEquations(targets, false, 'resize')
     })
-    document.fonts?.addEventListener('loadingdone', rewrapAll)
+    document.fonts?.addEventListener('loadingdone', () => rewrapAll('fonts'))
+    document.addEventListener(PHASED_CONTENT_SETTLED_EVENT, () => {
+      if (queuedResize.size === 0) return
+      const list = Array.from(queuedResize)
+      queuedResize.clear()
+      wrapDisplayEquations(list, false, 'resize')
+    })
   }
   blocks.add(block)
   observer.observe(block)

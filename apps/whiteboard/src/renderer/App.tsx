@@ -2285,6 +2285,11 @@ export function App({ initial, api }: { initial: Snapshot; api: WhiteboardApi })
           />
           <Button icon="present" label={t('presentation')} text action={fullFit} />
           <Button
+            icon="versions"
+            label={t('versionsHistory')}
+            action={() => void api.versionsToggle()}
+          />
+          <Button
             icon="exportBoard"
             label={panelTitle.export}
             text

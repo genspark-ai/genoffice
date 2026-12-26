@@ -67,6 +67,7 @@ export const ms = {
   addImage: 'Tambah imej',
   historyTools: 'Sejarah dan lekatan',
   undo: 'Buat asal',
+  versionsHistory: 'Sejarah Versi',
   redo: 'Buat semula',
   snapToGrid: 'Lekat pada grid',
   hintSelect: 'Pilih dan alihkan · Klik dua kali untuk menyunting · Ruang untuk menyorot',

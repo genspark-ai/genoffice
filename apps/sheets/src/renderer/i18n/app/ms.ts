@@ -740,6 +740,7 @@ export const ms = {
   aiNameFile: 'Namakan dengan AI…',
   appUndo: 'Buat Asal',
   appRedo: 'Buat Semula',
+  versionsHistory: 'Sejarah Versi',
   appUnsavedEditOne: '● {count} suntingan belum disimpan',
   appUnsavedEditMany: '● {count} suntingan belum disimpan',
   appSavedState: 'Disimpan',

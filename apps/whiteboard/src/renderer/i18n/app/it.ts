@@ -67,6 +67,7 @@ export const it = {
   addImage: 'Aggiungi immagine',
   historyTools: 'Cronologia e aggancio',
   undo: 'Annulla',
+  versionsHistory: 'Cronologia versioni',
   redo: 'Ripeti',
   snapToGrid: 'Aggancia alla griglia',
   hintSelect: 'Seleziona e sposta · Doppio clic per modificare · Spazio per spostare la vista',

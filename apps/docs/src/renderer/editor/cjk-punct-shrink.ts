@@ -593,6 +593,14 @@ const memories = new ViewMemories<ViewMemory>(() => ({
   domWidth: -1,
 }))
 
+/** ---- diagnostic (GOAL 22): per-call cost + scope of the width listeners ---- */
+function wwDiag(key: string, blocks: number, t0: number): void {
+  if (typeof window === 'undefined') return
+  const d = ((window as unknown as { __wrapDiag3?: Array<Record<string, unknown>> }).__wrapDiag3 ??=
+    [])
+  d.push({ key, blocks, ms: Math.round(performance.now() - t0) })
+}
+
 class CjkPunctShrinkView {
   private lastSig = ''
   private mem: ViewMemory
@@ -612,8 +620,14 @@ class CjkPunctShrinkView {
   }
   // style-level w:jc arrives with the doc stylesheet after setContent measured
   private onDocCss = () => {
-    this.invalidate()
-    this.measure()
+    // ---- diagnostic (GOAL 22): the full-clear + measure path ----
+    const t0 = performance.now()
+    try {
+      this.invalidate()
+      this.measure()
+    } finally {
+      wwDiag('cjk:doc-css', -1, t0)
+    }
   }
   /** a pass over the streaming tail ran; how many of them a layout input then
    *  threw away. Twice and the widths are still landing with every pagination
@@ -623,31 +637,57 @@ class CjkPunctShrinkView {
   private stream = -1
   // the paragraphs measured while the tail streamed keep their results
   private onPhasedContent = (event: Event) => {
-    const landed = event.type === PHASED_CONTENT_LANDED_EVENT
-    if (this.stream !== phasedStream()) this.streamWasted = 0
-    this.stream = phasedStream()
-    if (landed && this.streamWasted >= 2) return
-    this.streamMeasured = landed
-    if (!landed) this.mem.results.restartRounds()
-    if (!landed)
-      for (const node of this.mem.results.forgetLateRewrapped(this.view.state.doc)) {
+    // ---- throwaway instrumentation (GOAL 22): per-listener dispatch cost ----
+    const t0 = performance.now()
+    const wkey = `cjk:${event.type === PHASED_CONTENT_LANDED_EVENT ? 'landed' : 'settled'}`
+    try {
+      const landed = event.type === PHASED_CONTENT_LANDED_EVENT
+      if (this.stream !== phasedStream()) this.streamWasted = 0
+      this.stream = phasedStream()
+      if (landed && this.streamWasted >= 2) return
+      this.streamMeasured = landed
+      if (!landed) this.mem.results.restartRounds()
+      if (!landed)
+        for (const node of this.mem.results.forgetLateRewrapped(this.view.state.doc)) {
+          this.mem.trimmed.delete(node)
+          this.mem.pinned.delete(node)
+        }
+      this.afterTyping = false
+      this.restartConvergence()
+      this.measure()
+    } finally {
+      const d = ((
+        window as unknown as { __wrapDiag2?: Record<string, { calls: number; ms: number }> }
+      ).__wrapDiag2 ??= {})
+      const e = (d[wkey] ??= { calls: 0, ms: 0 })
+      e.calls++
+      e.ms += performance.now() - t0
+    }
+  }
+  private onWrapWidths = (event: Event) => {
+    // ---- diagnostic (GOAL 22): per-listener dispatch cost, per call ----
+    const t0 = performance.now()
+    let blocks: readonly HTMLElement[] | null = null
+    try {
+      blocks = wrapWidthBlocksOf(event)
+      if (!blocks) return this.onDocCss()
+      for (const node of this.mem.results.forgetWithin(blocks)) {
         this.mem.trimmed.delete(node)
         this.mem.pinned.delete(node)
       }
-    this.afterTyping = false
-    this.restartConvergence()
-    this.measure()
-  }
-  private onWrapWidths = (event: Event) => {
-    const blocks = wrapWidthBlocksOf(event)
-    if (!blocks) return this.onDocCss()
-    for (const node of this.mem.results.forgetWithin(blocks)) {
-      this.mem.trimmed.delete(node)
-      this.mem.pinned.delete(node)
+      this.afterTyping = false
+      this.restartConvergence()
+      this.measure()
+    } finally {
+      const ms = performance.now() - t0
+      const d = ((
+        window as unknown as { __wrapDiag2?: Record<string, { calls: number; ms: number }> }
+      ).__wrapDiag2 ??= {})
+      const e = (d.cjk ??= { calls: 0, ms: 0 })
+      e.calls++
+      e.ms += ms
+      wwDiag('cjk:wrap-widths', blocks ? blocks.length : -1, t0)
     }
-    this.afterTyping = false
-    this.restartConvergence()
-    this.measure()
   }
 
   constructor(

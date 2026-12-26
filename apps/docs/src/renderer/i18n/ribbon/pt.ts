@@ -1117,6 +1117,8 @@ export const pt = {
     'Mostrar/ocultar as linhas de grade da página (apenas para alinhamento, nunca impressas)',
   ribbonNavPane: 'Painel de Navegação',
   ribbonNavPaneTip: 'Mostrar/ocultar o painel de navegação (estrutura de títulos)',
+  ribbonVersions: 'Histórico de versões',
+  ribbonVersionsTip: 'Mostrar/ocultar o histórico de versões do documento (git)',
   ribbonNewTab: 'Nova Guia',
   ribbonNewTabTip: 'Nova guia: abrir o documento atual em uma nova guia',
   ribbonSplit: 'Dividir',

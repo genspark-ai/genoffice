@@ -1116,6 +1116,8 @@ export const tr = {
     'Sayfa kılavuz çizgilerini göster/gizle (yalnızca hizalama için, yazdırılmaz)',
   ribbonNavPane: 'Gezinti Bölmesi',
   ribbonNavPaneTip: 'Gezinti bölmesini göster/gizle (başlık ana hattı)',
+  ribbonVersions: 'Sürüm Geçmişi',
+  ribbonVersionsTip: 'Belge sürüm geçmişini göster/gizle (git)',
   ribbonNewTab: 'Yeni Sekme',
   ribbonNewTabTip: 'Yeni sekme: geçerli belgeyi yeni sekmede aç',
   ribbonSplit: 'Böl',

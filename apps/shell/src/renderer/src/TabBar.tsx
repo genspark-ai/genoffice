@@ -485,6 +485,7 @@ export function TabBar() {
 
   // keep the active tab in view — new tabs open at the far end of the strip
   const activeId = tabs.find((tab) => tab.active)?.id
+  const activeTab = tabs.find((tab) => tab.active) ?? null
   useEffect(() => {
     // pointer-down activation runs while the user is pressing that tab — it is
     // already visible, and scrolling the strip mid-press would invalidate the
@@ -685,6 +686,41 @@ export function TabBar() {
         </button>
       </div>
       <div className={`tab-bar-drag-gutter${stripFull ? ' tab-bar-drag-gutter-grip' : ''}`} />
+      {/* version history for the active tab's file — the explicit entry point
+          for every app (the tab context menu carries the same action); the
+          docs app keeps its own ribbon button and full pane (2026-12-24) */}
+      {activeTab?.filePath && (
+        <button
+          className="tab-versions-btn"
+          title={t('versionsTitle')}
+          aria-label={t('versionsTitle')}
+          onClick={() => window.genofficeVersions.toggle()}
+        >
+          {/* clock with a rewind arrow: version history */}
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path
+              d="M12 7.5v4.5l3.2 1.9"
+              stroke="currentColor"
+              strokeWidth="1.5"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+            <path
+              d="M20.5 12a8.5 8.5 0 1 1-2.6-6.1"
+              stroke="currentColor"
+              strokeWidth="1.5"
+              strokeLinecap="round"
+            />
+            <path
+              d="M18.4 2.6v3.6h-3.6"
+              stroke="currentColor"
+              strokeWidth="1.5"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </svg>
+        </button>
+      )}
       <VoiceTabButton />
       <button
         className="tab-overflow-btn"

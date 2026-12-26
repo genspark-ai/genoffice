@@ -740,6 +740,7 @@ export const hi = {
   aiNameFile: 'AI से नाम दें…',
   appUndo: 'पूर्ववत करें',
   appRedo: 'फिर से करें',
+  versionsHistory: 'संस्करण इतिहास',
   appUnsavedEditOne: '● {count} असहेजा संपादन',
   appUnsavedEditMany: '● {count} असहेजे संपादन',
   appSavedState: 'सहेजा गया',

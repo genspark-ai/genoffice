@@ -263,6 +263,7 @@ import {
 // From its own electron-utils subpath rather than the package barrel: the
 // barrel drags Electron-only modules into headless bundles.
 import { atomicWriteFile, atomicWriteVia } from '@genoffice/electron-utils/atomic-write'
+import { versionCommit } from '@genoffice/doc-versioning'
 import {
   DEFAULT_PICTURE_DPI,
   pictureFrame,
@@ -723,7 +724,17 @@ function syncAttachedPaths(session: Session, path: string): void {
  * cut-off one. The password path already gets this from atomicWriteFile.
  */
 const writeDeckFile = (opened: OpenedPptx, filePath: string) =>
-  atomicWriteVia(filePath, (tmp) => savePptxToFile(opened, tmp))
+  atomicWriteVia(filePath, (tmp) => savePptxToFile(opened, tmp)).then(async () => {
+    // git-backed version history: snapshot the bytes that just landed before
+    // anything can modify the file again — reading later could race an
+    // external change and commit the wrong content under this save
+    try {
+      const bytes = await readFile(filePath)
+      versionCommit(app.getPath('userData'), filePath, bytes, 'manual')
+    } catch {
+      /* versioning is best-effort */
+    }
+  })
 
 /**
  * MCP save: write a visible session's deck to an explicit path with no dialogs
@@ -7550,6 +7561,24 @@ export function registerSlidesIpc(): void {
     scheduleHistoryNotify(session)
     scheduleDeckBroadcast(session)
     return buildAllRenderSlides(session.opened, session.fitWidthPx)
+  })
+
+  // live-buffer bridge for the shell versions panel (2026-12-24): the deck
+  // model lives in this main process. Stats only need the dirty flag (no
+  // serialization on the 1s poll); commit/diff serialize the live deck in
+  // memory without touching the file on disk.
+  ipcMain.handle('slides:versions-buffer', async (e, purpose: unknown) => {
+    const id = e.sender.id
+    const session = sessions.get(id)
+    if (!session) return { bytes: null, text: null, dirty: false }
+    const dirty = slidesIsDirty(id)
+    if (purpose !== 'full') return { bytes: null, text: null, dirty }
+    try {
+      const bytes = await savePptx(session.opened)
+      return { bytes, text: null, dirty }
+    } catch (err) {
+      return { bytes: null, text: null, dirty, error: String(err) }
+    }
   })
 
   ipcMain.handle('slides:is-dirty', (e) => {

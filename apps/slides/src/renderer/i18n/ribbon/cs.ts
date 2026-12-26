@@ -58,6 +58,7 @@ export const cs = {
   ribbonFileExportVideo: 'Exportovat jako video (MP4)…',
   ribbonUnsavedSuffix: ' — Neuloženo',
   ribbonSaveTip: 'Uložit (⌘S)',
+  versionsHistory: 'Historie verzí',
   ribbonAutoSave: 'Automatické ukládání',
   ribbonAutoSaveTip: 'Pokud je zapnuto, ukládá do souboru každých 30 sekund',
   ribbonUndo: 'Zpět',

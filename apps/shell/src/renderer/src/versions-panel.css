@@ -1,0 +1,1077 @@
+/* Shell versions drawer (2026-12-24 redesign): right gutter beside the
+   document. The editor view shrinks by this width while open (TabManager
+   gutter, scaled by --ui-scale like this CSS), so the panel paints beside the
+   document, never under it. Top offset matches the fixed 40px tab strip in
+   the same zoom context. */
+
+.sv-drawer {
+  position: fixed;
+  top: 40px;
+  right: 0;
+  bottom: 0;
+  width: 340px;
+  display: flex;
+  flex-direction: column;
+  background: var($1);
+  color: var($1);
+  font: 12px/1.45 var(--font-ui, system-ui, sans-serif);
+  border-left: 1px solid var($1);
+  /* above the tab strip (z-index 10): the diff overlay/modal must cover the
+     whole window including the strip, while the closed drawer itself starts
+     at top:40px so it never overlaps it */
+  z-index: 11;
+}
+
+.sv-head {
+  flex: none;
+  padding: 8px 10px 6px;
+  border-bottom: 1px solid var($1);
+}
+
+.sv-head-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.sv-title {
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.sv-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.sv-close-btn {
+  border: none;
+  background: none;
+  cursor: pointer;
+  font-size: 12px;
+  color: var($1);
+  border-radius: 3px;
+  padding: 2px 6px;
+  line-height: 1;
+}
+
+.sv-close-btn:hover {
+  background: var($1);
+}
+
+.sv-path {
+  margin-top: 2px;
+  font-size: 11px;
+  color: var($1);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sv-ro-hint {
+  margin-top: 2px;
+  font-size: 10px;
+  color: var($1);
+  opacity: 0.85;
+}
+
+.sv-list {
+  flex: 1;
+  overflow-y: auto;
+  padding: 4px 0;
+}
+
+.sv-empty {
+  padding: 14px 12px;
+  color: var($1);
+}
+
+.sv-node {
+  display: flex;
+  gap: 8px;
+  padding: 6px 12px;
+  cursor: pointer;
+  border-left: 2px solid transparent;
+}
+
+.sv-node:hover {
+  background: var($1);
+}
+
+.sv-node-selected {
+  background: var($1);
+  border-left-color: var($1);
+}
+
+.sv-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  margin-top: 4px;
+}
+
+.sv-body {
+  min-width: 0;
+  flex: 1;
+}
+
+.sv-line {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+}
+
+.sv-source {
+  flex: none;
+  font-weight: 600;
+}
+
+.sv-message {
+  font-weight: 700;
+  font-size: 11px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+/* the timeline commit name carries a decorative em-dash prefix at normal
+   weight (user request, 2026-12-24); the head counterpart carries no dash */
+.sv-message::before {
+  content: '—';
+  font-weight: 400;
+  margin-right: 4px;
+}
+
+.sv-time {
+  flex: none;
+  margin-left: auto;
+  color: var($1);
+  opacity: 0.8;
+}
+
+.sv-meta {
+  display: flex;
+  gap: 6px;
+  margin-top: 1px;
+  color: var($1);
+  font-size: 10px;
+}
+
+.sv-oid {
+  font-family: var(--font-mono, monospace);
+}
+
+.sv-external {
+  color: var($1);
+}
+
+.sv-hint {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 6px 12px;
+  padding: 4px 8px;
+  border: 1px solid var($1);
+  border-radius: 4px;
+  color: var($1);
+}
+
+.sv-hint button {
+  border: none;
+  background: none;
+  cursor: pointer;
+  margin-left: auto;
+  color: var($1);
+}
+
+/* ─── diff modal ─── */
+
+.sv-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  background: var(--color-bg-overlay);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+}
+
+.sv-modal {
+  background: var($1);
+  border: 1px solid var($1);
+  border-radius: 6px;
+  width: min(860px, 100%);
+  max-height: 100%;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.sv-modal-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 10px;
+  border-bottom: 1px solid var($1);
+  font-weight: 700;
+}
+
+.sv-hunk {
+  border-top: 1px solid var($1);
+}
+
+.sv-hunk-head {
+  display: flex;
+  gap: 6px;
+  padding: 4px 10px;
+  cursor: pointer;
+  color: var($1);
+  font-family: var(--font-mono, monospace);
+  font-size: 10px;
+}
+
+.sv-line {
+  display: flex;
+  gap: 4px;
+  font-family: var(--font-mono, monospace);
+  font-size: 11px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.sv-line-add {
+  background: color-mix(in srgb, var($1) 12%, transparent);
+}
+
+.sv-line-del {
+  background: color-mix(in srgb, var($1) 12%, transparent);
+}
+
+.sv-line-no {
+  flex: none;
+  width: 34px;
+  text-align: right;
+  color: var($1);
+  opacity: 0.7;
+  user-select: none;
+}
+
+.sv-line-marker {
+  flex: none;
+  width: 10px;
+  user-select: none;
+}
+
+.sv-word-add {
+  background: color-mix(in srgb, var($1) 30%, transparent);
+  font-weight: 700;
+}
+
+.sv-word-del {
+  background: color-mix(in srgb, var($1) 30%, transparent);
+  text-decoration: line-through;
+}
+
+/* ─── unified panel sections (2026-12-24): head info, changes, commit ─── */
+
+.sv-head-info {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  margin-top: 3px;
+  font-size: 10px;
+  color: var($1);
+  min-width: 0;
+}
+
+.sv-head-oid {
+  font-family: var(--font-mono, monospace);
+  font-weight: 700;
+}
+
+.sv-head-msg {
+  font-weight: 700;
+  font-size: 11px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.sv-head-time {
+  flex: none;
+  margin-left: auto;
+  opacity: 0.8;
+}
+
+.sv-notice {
+  margin-top: 3px;
+  font-size: 10px;
+  color: var($1);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sv-section {
+  flex: none;
+  padding: 6px 10px;
+  border-bottom: 1px solid var($1);
+}
+
+.sv-section-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.4px;
+  text-transform: uppercase;
+  color: var($1);
+  margin-bottom: 4px;
+}
+
+.sv-count {
+  font-weight: 400;
+}
+
+.sv-changes-clean {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var($1);
+}
+
+.sv-changes-check {
+  color: var($1);
+  font-weight: 700;
+}
+
+.sv-changes-indicator {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.sv-changes-dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var($1);
+}
+
+.sv-changes-text {
+  color: var($1);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.sv-changes-stats {
+  flex: none;
+  display: flex;
+  gap: 4px;
+  margin-left: auto;
+  font-family: var(--font-mono, monospace);
+}
+
+.sv-changes-stat-add {
+  color: var($1);
+  font-weight: 700;
+}
+
+.sv-changes-stat-del {
+  color: var($1);
+  font-weight: 700;
+}
+
+/* the +N/−N line and its Diff fallback are buttons: they open the changes
+   diff (HEAD → live buffer or disk), like the docs pane's buffer diff */
+.sv-changes-stat-add,
+.sv-changes-stat-del,
+.sv-changes-stat-diff {
+  border: none;
+  background: none;
+  padding: 0;
+  font: inherit;
+  cursor: pointer;
+}
+
+.sv-changes-stat-add:hover,
+.sv-changes-stat-del:hover,
+.sv-changes-stat-diff:hover {
+  text-decoration: underline;
+}
+
+.sv-changes-stat-diff {
+  color: var($1);
+  font-weight: 700;
+}
+
+.sv-commit-row {
+  display: flex;
+  gap: 6px;
+}
+
+.sv-commit-input {
+  flex: 1;
+  min-width: 0;
+  font: inherit;
+  padding: 3px 6px;
+  border: 1px solid var($1);
+  border-radius: 4px;
+  background: var($1);
+  color: var($1);
+}
+
+.sv-commit-btn {
+  flex: none;
+  font: inherit;
+  font-weight: 600;
+  padding: 3px 10px;
+  border: 1px solid var($1);
+  border-radius: 4px;
+  background: var($1);
+  color: var(--accent-text);
+  cursor: pointer;
+}
+
+.sv-commit-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+/* mirror toggle in the head (external git opt-in) */
+
+.sv-mirror {
+  display: inline-flex;
+  align-items: center;
+  cursor: pointer;
+}
+
+.sv-mirror input {
+  position: absolute;
+  opacity: 0;
+  width: 0;
+  height: 0;
+}
+
+.sv-mirror-switch {
+  width: 26px;
+  height: 14px;
+  border-radius: 7px;
+  background: var($1);
+  position: relative;
+  transition: background 0.15s;
+}
+
+.sv-mirror-switch::after {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--accent-text);
+  transition: transform 0.15s;
+}
+
+.sv-mirror input:checked + .sv-mirror-switch {
+  background: var($1);
+}
+
+.sv-mirror input:checked + .sv-mirror-switch::after {
+  transform: translateX(12px);
+}
+
+/* ─── history section: timeline, actions, restore confirm ─── */
+
+.sv-history {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  border-bottom: none;
+}
+
+.sv-history .sv-list {
+  flex: 1;
+  min-height: 0;
+}
+
+.sv-timeline {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 8px;
+}
+
+.sv-line-connector {
+  flex: 1;
+  width: 1px;
+  background: var($1);
+  margin: 2px 0;
+}
+
+.sv-version-actions {
+  display: flex;
+  gap: 6px;
+  margin-top: 3px;
+}
+
+.sv-restore-btn,
+.sv-diff-btn {
+  font: inherit;
+  font-size: 11px;
+  padding: 1px 8px;
+  border: 1px solid var($1);
+  border-radius: 4px;
+  background: var($1);
+  color: var($1);
+  cursor: pointer;
+}
+
+.sv-restore-btn:hover,
+.sv-diff-btn:hover {
+  background: var($1);
+}
+
+.sv-from-badge {
+  font-size: 10px;
+  color: var($1);
+  border: 1px solid var($1);
+  border-radius: 4px;
+  padding: 1px 6px;
+}
+
+.sv-node-confirm {
+  background: var($1);
+  border-left-color: var($1);
+}
+
+.sv-confirm {
+  margin-top: 4px;
+  padding: 4px 6px;
+  border: 1px solid var($1);
+  border-radius: 4px;
+  color: var($1);
+}
+
+.sv-confirm-actions {
+  display: flex;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+/* version delete (design 2026-12-25): the trash sits in the item actions and
+   surfaces on hover/focus; the confirm reuses sv-confirm with a danger border */
+.sv-delete-btn {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 5px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  color: var($1);
+  cursor: pointer;
+  opacity: 0;
+}
+.sv-node:hover .sv-delete-btn,
+.sv-node:focus-within .sv-delete-btn,
+.sv-node-confirm .sv-delete-btn {
+  opacity: 1;
+}
+.sv-delete-btn:hover {
+  color: var($1);
+  border-color: var($1);
+}
+.sv-delete-btn:disabled {
+  cursor: default;
+  opacity: 0.4;
+}
+.sv-confirm-delete {
+  border-color: var($1);
+}
+.sv-export-btn {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 6px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  color: var($1);
+  cursor: pointer;
+}
+.sv-export-btn:hover:not(:disabled) {
+  color: var($1);
+  border-color: var($1);
+}
+.sv-export-btn:disabled {
+  cursor: default;
+  opacity: 0.4;
+}
+
+/* inline diff preview (design 2026-12-25, round 3): the eye stays visible
+   (discoverability — the trash is the hover-gated destructive action); the
+   preview block renders the first 30 unified lines with token colors */
+.sv-preview-btn {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 5px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  color: var($1);
+  cursor: pointer;
+}
+.sv-preview-btn:hover,
+.sv-preview-btn.active {
+  color: var($1);
+  border-color: var($1);
+}
+.sv-preview {
+  margin-top: 4px;
+  padding: 4px 6px;
+  border: 1px solid var($1);
+  border-radius: 4px;
+  background: var($1);
+}
+.sv-preview-stats {
+  font-size: 10px;
+  margin-bottom: 2px;
+}
+.sv-preview-add {
+  color: var($1);
+}
+.sv-preview-del {
+  color: var($1);
+}
+.sv-preview-trunc,
+.sv-preview-more {
+  color: var($1);
+  font-size: 10px;
+}
+.sv-preview-line {
+  font-family: Consolas, 'Courier New', monospace;
+  font-size: 10px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-word;
+  color: var($1);
+}
+.sv-preview-line-add {
+  color: var($1);
+  background: color-mix(in srgb, var($1) 10%, transparent);
+}
+.sv-preview-line-del {
+  color: var($1);
+  background: color-mix(in srgb, var($1) 10%, transparent);
+}
+.sv-preview-open {
+  font: inherit;
+  font-size: 11px;
+  margin-top: 4px;
+  padding: 1px 8px;
+  border: 1px solid var($1);
+  border-radius: 4px;
+  background: var($1);
+  color: var($1);
+  cursor: pointer;
+}
+
+/* external-git sync row (design 2026-12-25, round 5): shown only when the
+   document lives inside an external repository */
+.sv-git-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 3px;
+}
+.sv-git-btn {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 5px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  color: var($1);
+  cursor: pointer;
+}
+.sv-git-btn:hover:not(:disabled) {
+  color: var($1);
+  border-color: var($1);
+}
+.sv-git-btn:disabled {
+  cursor: default;
+  opacity: 0.4;
+}
+.sv-git-path {
+  margin-left: auto;
+  font-size: 10px;
+  color: var($1);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 130px;
+}
+.sv-git-auth {
+  margin-top: 4px;
+  padding: 4px 6px;
+  border: 1px solid var($1);
+  border-radius: 4px;
+  background: var($1);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.sv-git-auth-tip {
+  font-size: 10px;
+  color: var($1);
+}
+.sv-git-auth-url {
+  font-size: 10px;
+  color: var($1);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sv-git-auth-input {
+  font: inherit;
+  font-size: 11px;
+  padding: 2px 6px;
+  border: 1px solid var($1);
+  border-radius: 4px;
+  background: var($1);
+  color: var($1);
+}
+
+/* timeline time: absolute stamp primary, relative stays auxiliary
+   (2026-12-25 user report) */
+.sv-time-rel {
+  margin-left: 4px;
+  font-size: 10px;
+  color: var($1);
+  white-space: nowrap;
+}
+.sv-delete-confirm-btn {
+  font: inherit;
+  font-size: 11px;
+  padding: 1px 8px;
+  border: 1px solid var($1);
+  border-radius: 4px;
+  background: color-mix(in srgb, var($1) 12%, transparent);
+  color: var($1);
+  cursor: pointer;
+}
+/* ── full diff viewer (docs pane DiffViewer parity, 2026-12-24): modes,
+   checkpoints, search, stats, split layout — all scoped to the drawer ── */
+
+.sv-modal-diff {
+  width: min(980px, 100%);
+  height: min(720px, 100%);
+}
+
+.sv-diff-root {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  flex: 1;
+  min-height: 0;
+}
+
+.sv-diff-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var($1);
+  flex: none;
+  flex-wrap: wrap;
+}
+
+.sv-diff-mode-switch {
+  display: flex;
+  border: 1px solid var($1);
+  border-radius: 4px;
+  overflow: hidden;
+}
+
+.sv-diff-mode-btn {
+  padding: 3px 10px;
+  font: inherit;
+  font-size: 11px;
+  border: none;
+  background: var($1);
+  color: var($1);
+  cursor: pointer;
+}
+
+.sv-diff-mode-btn + .sv-diff-mode-btn {
+  border-left: 1px solid var($1);
+}
+
+.sv-diff-mode-btn-active {
+  background: var($1);
+  color: var(--accent-text);
+}
+
+.sv-diff-checkpoints {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.sv-diff-checkpoint-select {
+  font: inherit;
+  font-size: 11px;
+  padding: 2px 4px;
+  border: 1px solid var($1);
+  border-radius: 3px;
+  background: var($1);
+  color: var($1);
+  max-width: 170px;
+}
+
+.sv-diff-swap-btn {
+  padding: 2px 6px;
+  font-size: 13px;
+  border: 1px solid var($1);
+  border-radius: 3px;
+  background: var($1);
+  color: var($1);
+  cursor: pointer;
+}
+
+.sv-diff-stats {
+  display: flex;
+  gap: 10px;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.sv-diff-stat-add {
+  color: var($1);
+}
+
+.sv-diff-stat-del {
+  color: var($1);
+}
+
+.sv-diff-stat-hunks {
+  color: var($1);
+  font-weight: 400;
+}
+
+.sv-diff-search-toggle {
+  margin-left: auto;
+  border: 1px solid var($1);
+  background: transparent;
+  border-radius: 4px;
+  padding: 2px 8px;
+  cursor: pointer;
+  font-size: 13px;
+  color: var($1);
+}
+
+.sv-diff-search-toggle-active {
+  border-color: var($1);
+  background: color-mix(in srgb, var($1) 12%, transparent);
+}
+
+.sv-diff-search-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var($1);
+  flex: none;
+}
+
+.sv-diff-search-input {
+  flex: 1;
+  min-width: 0;
+  border: 1px solid var($1);
+  border-radius: 4px;
+  background: var($1);
+  color: var($1);
+  padding: 4px 8px;
+  font: inherit;
+}
+
+.sv-diff-search-count {
+  font-size: 11px;
+  color: var($1);
+  min-width: 46px;
+  text-align: center;
+}
+
+.sv-diff-search-nav {
+  border: 1px solid var($1);
+  background: transparent;
+  border-radius: 4px;
+  padding: 2px 8px;
+  cursor: pointer;
+  font-size: 11px;
+  color: var($1);
+}
+
+.sv-diff-search-nav:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.sv-diff-search-hit {
+  background: color-mix(in srgb, var($1) 45%, transparent);
+  color: inherit;
+  border-radius: 2px;
+  padding: 0 1px;
+}
+
+.sv-line-current-match {
+  outline: 1px solid var($1);
+  outline-offset: -1px;
+}
+
+.sv-line-current-match .sv-diff-search-hit {
+  background: color-mix(in srgb, var($1) 75%, transparent);
+}
+
+.sv-diff-split-labels {
+  display: flex;
+  padding: 2px 10px;
+  font-size: 10px;
+  font-weight: 600;
+  color: var($1);
+  border-bottom: 1px solid var($1);
+  flex: none;
+}
+
+.sv-diff-split-label-left,
+.sv-diff-split-label-right {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sv-diff-split-label-right {
+  border-left: 1px solid var($1);
+  padding-left: 8px;
+}
+
+.sv-diff-content {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.sv-diff-viewer {
+  overflow-y: auto;
+  padding: 8px 10px;
+  font-family: var(--font-mono, monospace);
+  font-size: 12px;
+  line-height: 1.5;
+  flex: 1;
+  min-height: 0;
+}
+
+.sv-diff-hunk-toggle {
+  font-size: 9px;
+  width: 10px;
+  flex: none;
+}
+
+.sv-diff-hunk-stats {
+  margin-left: auto;
+  display: flex;
+  gap: 6px;
+  font-weight: 600;
+}
+
+.sv-diff-hunk-preview {
+  padding: 2px 10px 2px 26px;
+  font-size: 11px;
+  color: var($1);
+  font-family: var(--font-mono, monospace);
+}
+
+.sv-hunk-collapsed .sv-hunk-head {
+  border-bottom: none;
+}
+
+.sv-diff-viewer .sv-hunk {
+  margin-bottom: 8px;
+  border-top: none;
+}
+
+.sv-diff-viewer .sv-hunk-head {
+  background: var($1);
+  padding: 3px 8px;
+  border-radius: 3px 3px 0 0;
+  align-items: center;
+}
+
+.sv-diff-viewer .sv-line {
+  align-items: baseline;
+  gap: 0;
+  padding: 0 4px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.sv-line-no-new {
+  margin-left: 2px;
+}
+
+.sv-diff-viewer-split {
+  padding: 0;
+}
+
+.sv-diff-split-body {
+  display: flex;
+  flex-direction: column;
+}
+
+.sv-diff-split-row {
+  display: flex;
+  border-bottom: 1px solid color-mix(in srgb, var($1) 50%, transparent);
+}
+
+.sv-diff-split-cell {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.sv-diff-split-cell + .sv-diff-split-cell {
+  border-left: 1px solid var($1);
+}
+
+.sv-diff-split-cell .sv-line-no {
+  width: 26px;
+  font-size: 9px;
+}
+
+.sv-line-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.sv-hunk-range {
+  font-family: var(--font-mono, monospace);
+}

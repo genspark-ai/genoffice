@@ -1122,6 +1122,8 @@ export const nl = {
     'Rasterlijnen van de pagina weergeven/verbergen (alleen voor uitlijning, worden nooit afgedrukt)',
   ribbonNavPane: 'Navigatiedeelvenster',
   ribbonNavPaneTip: 'Het navigatiedeelvenster weergeven/verbergen (kopoverzicht)',
+  ribbonVersions: 'Versiegeschiedenis',
+  ribbonVersionsTip: 'Versiegeschiedenis van het document weergeven/verbergen (git)',
   ribbonNewTab: 'Nieuw tabblad',
   ribbonNewTabTip: 'Nieuw tabblad: het huidige document in een nieuw tabblad openen',
   ribbonSplit: 'Splitsen',

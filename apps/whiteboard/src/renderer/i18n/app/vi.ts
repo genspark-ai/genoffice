@@ -67,6 +67,7 @@ export const vi = {
   addImage: 'Thêm hình ảnh',
   historyTools: 'Lịch sử và bắt dính',
   undo: 'Hoàn tác',
+  versionsHistory: 'Lịch sử phiên bản',
   redo: 'Làm lại',
   snapToGrid: 'Bắt dính vào lưới',
   hintSelect: 'Chọn và di chuyển · Bấm đúp để sửa · Phím cách để di chuyển khung nhìn',

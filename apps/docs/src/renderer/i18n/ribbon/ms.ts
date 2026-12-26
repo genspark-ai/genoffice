@@ -1116,6 +1116,8 @@ export const ms = {
     'Tunjukkan/sembunyikan garis grid halaman (untuk penjajaran sahaja, tidak akan dicetak)',
   ribbonNavPane: 'Anak Tetingkap Navigasi',
   ribbonNavPaneTip: 'Tunjukkan/sembunyikan anak tetingkap navigasi (rangka tajuk)',
+  ribbonVersions: 'Sejarah Versi',
+  ribbonVersionsTip: 'Tunjuk/sembunyi sejarah versi dokumen (git)',
   ribbonNewTab: 'Tab Baharu',
   ribbonNewTabTip: 'Tab baharu: buka dokumen semasa dalam tab baharu',
   ribbonSplit: 'Pisah',

@@ -26,6 +26,7 @@ const api: WhiteboardApi = {
   update: (board, revision) => ipcRenderer.send(ipc.update, board, revision),
   save: (asCopy) => ipcRenderer.invoke(ipc.save, asCopy),
   autoSave: () => ipcRenderer.invoke(ipc.autoSave),
+  versionsToggle: () => ipcRenderer.invoke('shell:versions:toggle-active'),
   getAutoSaveDefault: () => ipcRenderer.invoke(ipc.autoSaveDefault),
   onAutoSaveDefaultChanged: (listener) => subscribe(ipc.autoSaveDefaultChanged, listener),
   exportPdf: (svg, width, height) => ipcRenderer.invoke(ipc.exportPdf, svg, width, height),
@@ -50,5 +51,25 @@ const api: WhiteboardApi = {
   onDocumentTheme: (listener) => subscribe(ipc.documentTheme, listener),
   onLanguage: (listener) => subscribe(ipc.language, listener),
 }
+
+// shell versions panel buffer bridge (2026-12-24): the main process owns the
+// live board model, so the preload forwards the shell's request there and
+// answers with the fresh dirty flag + serialized board
+ipcRenderer.on('shell:versions:buffer-request', (_event, reqId: unknown, purpose: unknown) => {
+  if (typeof reqId !== 'string') return
+  void ipcRenderer.invoke(ipc.versionsBuffer, purpose === 'stats' ? 'stats' : 'full').then(
+    (res) => {
+      const r = res as { bytes?: unknown; text?: unknown; dirty?: unknown } | null
+      ipcRenderer.send(
+        'shell:versions:buffer-reply',
+        reqId,
+        r?.bytes instanceof Uint8Array ? r.bytes : null,
+        typeof r?.text === 'string' ? r.text : null,
+        r?.dirty === true,
+      )
+    },
+    () => ipcRenderer.send('shell:versions:buffer-reply', reqId, null, null, false),
+  )
+})
 
 contextBridge.exposeInMainWorld('whiteboard', api)

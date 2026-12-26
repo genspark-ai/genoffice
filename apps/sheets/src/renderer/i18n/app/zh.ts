@@ -665,6 +665,7 @@ export const zh = {
   aiNameFile: '用 AI 命名…',
   appUndo: '撤销',
   appRedo: '重做',
+  versionsHistory: '历史版本',
   appUnsavedEditOne: '● {count} 处未保存的编辑',
   appUnsavedEditMany: '● {count} 处未保存的编辑',
   appSavedState: '已保存',

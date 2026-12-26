@@ -67,6 +67,7 @@ export const th = {
   addImage: 'เพิ่มรูปภาพ',
   historyTools: 'ประวัติและการจัดชิด',
   undo: 'เลิกทำ',
+  versionsHistory: 'ประวัติเวอร์ชัน',
   redo: 'ทำซ้ำ',
   snapToGrid: 'จัดชิดเส้นตาราง',
   hintSelect: 'เลือกแล้วย้าย · ดับเบิลคลิกเพื่อแก้ไข · กด Space เพื่อเลื่อนมุมมอง',

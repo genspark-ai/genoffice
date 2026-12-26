@@ -741,6 +741,7 @@ export const id = {
   aiNameFile: 'Beri nama dengan AI…',
   appUndo: 'Urungkan',
   appRedo: 'Ulangi',
+  versionsHistory: 'Riwayat Versi',
   appUnsavedEditOne: '● {count} pengeditan belum disimpan',
   appUnsavedEditMany: '● {count} pengeditan belum disimpan',
   appSavedState: 'Tersimpan',

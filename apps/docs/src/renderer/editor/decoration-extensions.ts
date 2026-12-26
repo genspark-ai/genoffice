@@ -33,9 +33,15 @@ import {
 } from './para-border-merge'
 import { rangeSlot } from '../dom-range'
 import { PHASED_CONTENT_SETTLED_EVENT, isPhasedContentPending } from '../phased-content'
-import { DOC_CSS_COMMITTED_EVENT, WRAP_WIDTHS_COMMITTED_EVENT } from './cjk-punct-shrink'
+import {
+  DOC_CSS_COMMITTED_EVENT,
+  WRAP_WIDTHS_COMMITTED_EVENT,
+  wrapWidthBlocksOf,
+} from './cjk-punct-shrink'
 import { appendsAtEnd, touchedTopLevelBlocks } from './touched-blocks'
 import {
+  DeferredMeasure,
+  SETTLED_MEASURE_DELAY_MS,
   SettledParagraphCache,
   noteFloatTransaction,
   noteLateRewrap,
@@ -681,6 +687,23 @@ class TabLayoutView {
   private heightsBefore = new Map<number, number>()
   /** only what an edit inside one paragraph touched is measured, until a layout input changes */
   private afterTyping = false
+  /** the settled event's cold measure, deferred out of the synchronous
+   *  dispatch so it does not stack on the task that ends the load; a
+   *  pagination pass flushes it before it slices (flushDeferredMeasures) */
+  private afterSettled = new DeferredMeasure(() => {
+    // ---- diagnostic (GOAL 22): the deferred measure's own cost ----
+    const t0 = performance.now()
+    try {
+      this.measure([])
+    } finally {
+      const d = ((
+        window as unknown as { __wrapDiag2?: Record<string, { calls: number; ms: number }> }
+      ).__wrapDiag2 ??= {})
+      const e = (d['tabs:settled-deferred'] ??= { calls: 0, ms: 0 })
+      e.calls++
+      e.ms += performance.now() - t0
+    }
+  })
   private structureSeen = -1
   private results = new SettledParagraphCache<MeasuredTab[]>(
     (r, d) => r.map((t) => ({ ...t, pos: t.pos + d })),
@@ -695,9 +718,41 @@ class TabLayoutView {
     this.invalidate()
     this.measure()
   }
-  private onPhasedSettled = () => {
-    this.invalidate()
-    this.measure()
+  private onPhasedSettled = (event?: Event) => {
+    // ---- throwaway instrumentation (GOAL 22): per-listener dispatch cost ----
+    const t0 = performance.now()
+    const type = (event as unknown as { type?: string } | undefined)?.type
+    const wkey = `tabs:${type ?? 'init'}`
+    try {
+      this.afterTyping = false
+      // A default-tab-stop change moves tab positions without resizing the
+      // paragraph, so rectKey cannot see it — the only case that needs the full
+      // cache clear. Wrap widths / settle / doc-css are already invalidated
+      // pointwise inside measure(): a changed wrap width shows up in rectKey
+      // (offsetWidth), a changed gap set is forgotten by gapsInsideParagraphs.
+      // Clearing everything on every convergence pass re-measured every tab
+      // paragraph each time (the WRAP_WIDTHS listener fired ~7x during open).
+      if (type === DEFAULT_TAB_STOP_CHANGED_EVENT) this.results.clear()
+      this.restartConvergence()
+      // settled measures only the delta (what the streaming left unsettled —
+      // settled results keep without a box read), deferred off the synchronous
+      // dispatch: on a large document the delta is the cold measure of the
+      // whole tail, and running it inside the dispatch stacked it on the task
+      // that ends the load. A wrap-widths event that names its blocks measures
+      // only those paragraphs, synchronously.
+      if (type === PHASED_CONTENT_SETTLED_EVENT) {
+        this.afterSettled.schedule(SETTLED_MEASURE_DELAY_MS)
+        return
+      }
+      this.measure(type === WRAP_WIDTHS_COMMITTED_EVENT && event ? wrapWidthBlocksOf(event) : null)
+    } finally {
+      const d = ((
+        window as unknown as { __wrapDiag2?: Record<string, { calls: number; ms: number }> }
+      ).__wrapDiag2 ??= {})
+      const e = (d[wkey] ??= { calls: 0, ms: 0 })
+      e.calls++
+      e.ms += performance.now() - t0
+    }
   }
 
   constructor(
@@ -779,6 +834,7 @@ class TabLayoutView {
     document.removeEventListener(DEFAULT_TAB_STOP_CHANGED_EVENT, this.onPhasedSettled)
     this.resizeObserver?.disconnect()
     if (this.retryRaf) cancelAnimationFrame(this.retryRaf)
+    this.afterSettled.cancel()
   }
 
   /** initial-load dispatches measure before the DOM is measurable; retry on rAF (bounded) */
@@ -791,7 +847,7 @@ class TabLayoutView {
     })
   }
 
-  private measure() {
+  private measure(scoped?: readonly HTMLElement[] | null) {
     if (this.retryRaf) {
       cancelAnimationFrame(this.retryRaf)
       this.retryRaf = 0
@@ -824,29 +880,26 @@ class TabLayoutView {
     const paraRanges: Array<{ from: number; to: number }> = []
     const tabs: MeasuredTab[] = []
     let measurable = false
-    let suspended = false
-    let measuredAll: Array<MeasuredTab[] | null>
-    try {
-      measuredAll = this.results.measureAll(
-        view,
-        paras,
-        (para) => {
-          // Chromium lays tabs out in left-aligned space and only then justifies the
-          // line (Word order too), so justified paragraphs are measured with their
-          // justification suspended: the stretched spaces would otherwise inflate
-          // every later tab's x and segment width and feed back into the targets
-          if (!suspended) view.dom.classList.add('doc-tabs-measuring')
-          suspended = true
-          // only a paragraph measured anew can be given other decorations
-          const h = this.paraHeight(para.pos)
-          if (h !== null) this.heightsBefore.set(para.pos, h)
-          return this.measureParagraph(para.node, para.pos)
-        },
-        this.afterTyping,
-      )
-    } finally {
-      if (suspended) view.dom.classList.remove('doc-tabs-measuring')
+    const measurePara = (para: { node: ProseMirrorNode; pos: number }) => {
+      // Chromium lays tabs out in left-aligned space and only then justifies the
+      // line (Word order too). A justification suspension used to ride a root
+      // class here; the class change dirtied Blink's whole document subtree
+      // (allDescendantsMightBeInvalid — a full-document style recalc per
+      // measurement, ~250k elements), and the loop converges without it: a
+      // paragraph measures under the alignment its line stands in, the
+      // line-shift correction in measureParagraph covers centred/right lines,
+      // and justified lines keep their stretched spacing (Word-order difference
+      // the probe document's gates show as harmless).
+      // only a paragraph measured anew can be given other decorations
+      const h = this.paraHeight(para.pos)
+      if (h !== null) this.heightsBefore.set(para.pos, h)
+      return this.measureParagraph(para.node, para.pos)
     }
+    // a wrap-widths event that names its blocks measures only those paragraphs;
+    // the rest keep their settled results (measureWithin falls back to null)
+    const measuredAll =
+      (scoped && this.results.measureWithin(view, paras, measurePara, scoped)) ??
+      this.results.measureAll(view, paras, measurePara, this.afterTyping)
     paras.forEach((para, i) => {
       const measured = measuredAll[i]
       if (!measured) return
@@ -1031,8 +1084,9 @@ class TabLayoutView {
     // converges (TOC page numbers scatter). Subtract the line's shift: visual
     // line start minus the layout-space start (content edge, plus the first
     // line's text-indent).
-    // the doc-tabs-measuring suspension forces computed textAlign to left on
-    // already-decorated paragraphs, so the paragraph attr is read first
+    // the paragraph attr is authoritative; the computed textAlign is the
+    // fallback for a paragraph without one, and the line-shift correction
+    // below takes centred/right lines off the shift they stand in
     const align = (node.attrs?.align as string | null) ?? cs.textAlign
     let lineRects: DOMRect[] | null = null
     let firstLineTop = Infinity

@@ -1109,6 +1109,8 @@ export const en = {
   ribbonGridlinesTip: 'Show/hide page gridlines (for alignment only, never printed)',
   ribbonNavPane: 'Navigation Pane',
   ribbonNavPaneTip: 'Show/hide the navigation pane (heading outline)',
+  ribbonVersions: 'Version History',
+  ribbonVersionsTip: 'Show/hide the document version history (git-backed)',
   ribbonNewTab: 'New Tab',
   ribbonNewTabTip: 'New tab: open the current document in a new tab',
   ribbonSplit: 'Split',

@@ -67,6 +67,7 @@ export const nl = {
   addImage: 'Afbeelding toevoegen',
   historyTools: 'Geschiedenis en uitlijnen',
   undo: 'Ongedaan maken',
+  versionsHistory: 'Versiegeschiedenis',
   redo: 'Opnieuw',
   snapToGrid: 'Uitlijnen op raster',
   hintSelect: 'Selecteren en verplaatsen · Dubbelklik om te bewerken · Spatie om te schuiven',

@@ -36,6 +36,7 @@ export const cs = {
   zoomOut: 'Oddálit',
   undo: 'Zpět',
   redo: 'Znovu',
+  versionsHistory: 'Historie verzí',
   cursorPos: 'Ř. {line}, Sl. {col}',
   charCount: '{n} znaků',
   previewNeedsSave: 'Relativní obrázky a styly se v náhledu zobrazí po uložení souboru',

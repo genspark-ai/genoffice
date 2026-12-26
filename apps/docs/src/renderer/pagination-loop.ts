@@ -56,8 +56,13 @@ export class FollowUpChain {
     }
     this.log.push(reason)
     if (this.pending.has(key)) return 'run'
-    const n = (this.counts.get(key) ?? 0) + 1
-    this.counts.set(key, n)
+    // The repeat budget follows the cause, not the paragraph it names: a
+    // justify-shrink/tab-wrap re-decision on another paragraph in the next
+    // pass is the same loop (three passes after one keystroke on a big
+    // report), not a fresh cause. Refusal stays per key: each paragraph's
+    // request is refused on its own once the cause's budget is spent.
+    const n = (this.counts.get(reason) ?? 0) + 1
+    this.counts.set(reason, n)
     let verdict: FollowUpVerdict = 'run'
     if (this.passes >= MAX_FOLLOW_UP_PASSES) verdict = 'cap'
     else if (n > MAX_SAME_REASON) verdict = 'repeat'

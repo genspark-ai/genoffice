@@ -682,6 +682,7 @@ export const he = {
   aiNameFile: 'מתן שם באמצעות AI…',
   appUndo: 'בטל',
   appRedo: 'בצע שוב',
+  versionsHistory: 'היסטוריית גרסאות',
   appUnsavedEditOne: '● {count} עריכה שלא נשמרה',
   appUnsavedEditMany: '● {count} עריכות שלא נשמרו',
   appSavedState: 'נשמר',

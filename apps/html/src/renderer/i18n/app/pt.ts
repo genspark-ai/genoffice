@@ -48,6 +48,7 @@ export const pt = {
   zoomOut: 'Reduzir',
   undo: 'Desfazer',
   redo: 'Refazer',
+  versionsHistory: 'Histórico de versões',
   cursorPos: 'Lin. {line}, col. {col}',
   charCount: '{n} caracteres',
   previewNeedsSave: 'Imagens e estilos relativos aparecem na visualização após salvar o arquivo',
