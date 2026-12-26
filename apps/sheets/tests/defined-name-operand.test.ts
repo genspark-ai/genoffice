@@ -1,6 +1,6 @@
 import { LocaleType, LogLevel, Univer, UniverInstanceType } from '@univerjs/core'
 import { FUniver } from '@univerjs/core/facade'
-import { UniverFormulaEnginePlugin } from '@univerjs/engine-formula'
+import { LexerTreeBuilder, UniverFormulaEnginePlugin } from '@univerjs/engine-formula'
 import '@univerjs/engine-formula/facade'
 import { UniverSheetsPlugin } from '@univerjs/sheets'
 import '@univerjs/sheets/facade'
@@ -12,6 +12,11 @@ import {
   installDefinedNameOperandFix,
   withoutSpaceAfterSign,
 } from '../src/renderer/defined-name-operand'
+import {
+  signedEntryFormula,
+  signedEntryTakesReference,
+  type SignedEntryDeps,
+} from '../src/renderer/leading-sign-formula'
 import type { UniverRuntime } from '../src/renderer/univer-state'
 
 /** 100 is in Data!A1 and 50 in A2. */
@@ -91,6 +96,29 @@ describe('names in formulas', () => {
     })
   }, 20_000)
 
+  it('can be in an entry with a sign and without =', () => {
+    const lexer = univer.__getInjector().get(LexerTreeBuilder)
+    const deps = {
+      lexer: lexer as unknown as SignedEntryDeps['lexer'],
+      isFunction: (name: string) => name === 'SUM',
+      isDefinedName: (name: string) => name in NAMES,
+    }
+    for (const text of [
+      '-Loan*2',
+      '-Loan * 2',
+      '- Loan * 2 ',
+      '+A1 + TRUE ',
+      '-SUM(Loan )',
+      '-SUM( Amounts , - Loan )',
+      '-A1 + Loan * 2',
+    ])
+      expect(signedEntryFormula(text, deps), text).toBe(`=${text}`)
+    expect(signedEntryFormula('- Loan 2', deps)).toBeNull()
+    // A click on a cell adds it here.
+    expect(signedEntryTakesReference('+Loan + ', 8, deps)).toBe(true)
+    expect(signedEntryTakesReference('+Loan ', 6, deps)).toBe(false)
+  })
+
   it('are calculated before the formula around them', async () => {
     await expectValues({
       '=2*Total': 300,
@@ -135,6 +163,8 @@ describe('a minus with a space after it', () => {
     ['=3 - - 2', '=3 - -2'],
     ['=A1 - B1', '=A1 - B1'],
     ['="(- " & A1', '="(- " & A1'],
+    ['=- Table1[Change (- %)]', '=-Table1[Change (- %)]'],
+    ["=SUM(Table1[[#All],[(- %)]:[a'] (- b]],- 2)", "=SUM(Table1[[#All],[(- %)]:[a'] (- b]],-2)"],
   ])('is a sign in %s', (formula, expected) => {
     expect(withoutSpaceAfterSign(formula)).toBe(expected)
   })

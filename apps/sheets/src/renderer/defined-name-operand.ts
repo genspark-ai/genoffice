@@ -30,8 +30,9 @@ const CONSTANT = /^\s*(?:(?:\d+\.?\d*|\.\d+)(?:E\d+)?|"(?:[^"]|"")*"|TRUE|FALSE)
 const STRINGS_AND_QUOTED_SHEETS = /"(?:[^"]|"")*"|'(?:[^']|'')*'/g
 const INNERMOST_BRACKETS = /\([^()]*\)|\{[^{}]*\}|\[[^[\]]*\]/g
 const SIGN_WORD_SPACE = /^(\s*(?:-\s*)?)(.*?)(\s*)$/s
-/** Quoted text, or the space after a minus that is a sign. */
-const SPACE_AFTER_SIGN = /"(?:[^"]|"")*"|'(?:[^']|'')*'|(?<=(?:^=?|[-+*/^&=<>(,;{])\s*-)\s+/g
+/** Quoted text, the brackets of a table reference, or the space after a minus that is a sign. */
+const SPACE_AFTER_SIGN =
+  /"(?:[^"]|"")*"|'(?:[^']|'')*'|\[(?:'.|[^[\]']|\[(?:'.|[^[\]'])*\])*\]|(?<=(?:^=?|[-+*/^&=<>(,;{])\s*-)\s+/g
 
 /** The definition of a name, in parentheses if it is a constant or has an operator in it. */
 export function definitionAsOperand(definition: string): string {
@@ -60,7 +61,7 @@ function lookupAsOperand(lookup: NameLookup): NameLookup {
 
 /** The engine takes - SUM for one word, and there is no function with this name. */
 export function withoutSpaceAfterSign(formula: string): string {
-  return formula.replace(SPACE_AFTER_SIGN, (match) => (/["']/.test(match) ? match : ''))
+  return formula.replace(SPACE_AFTER_SIGN, (match) => (/["'[]/.test(match) ? match : ''))
 }
 
 /** Takes the minus before a word and the space after it out of the token of the word. */
