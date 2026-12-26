@@ -11983,7 +11983,15 @@ export function App() {
    * unsaved edits). A fresh arrow per render would re-serialize the whole
    * document on every render; useCallback keeps the identity stable.
    */
-  const getBufferBytes = useCallback(() => buildDocBytesImpl(fileCtxRef.current), [])
+  // `preservePageFields`: the versions stats/diff compare the buffer against
+  // HEAD, whose page fields still hold the file's values — refreshing the
+  // buffer's fields here would put the Word-to-GenOffice page renumbering into
+  // the comparison as hundreds of changed lines. The commit path keeps them.
+  const getBufferBytes = useCallback(
+    (preservePageFields = false) =>
+      buildDocBytesImpl(fileCtxRef.current, undefined, undefined, { preservePageFields }),
+    [],
+  )
 
   // buffer bridge: the shell main asks this view for the live editor buffer;
   // answer with the current bytes and the dirty flag (or nothing when the
@@ -12047,7 +12055,7 @@ export function App() {
         docBufferStatsInFlightRef.current = true
         void (async () => {
           try {
-            const bytes = await getBufferBytes()
+            const bytes = await getBufferBytes(true)
             if (!bytes) {
               window.desktop.versionsBufferReply(reqId, null, null, true)
               return
@@ -12080,7 +12088,8 @@ export function App() {
       }
       void (async () => {
         try {
-          const bytes = await getBufferBytes()
+          // diff: preserve (see getBufferBytes); commit: keep the field refresh
+          const bytes = await getBufferBytes(purpose === 'diff')
           // text stays null: the shell extracts the serialized bytes with the
           // same docxToText as HEAD for the diff modal
           window.desktop.versionsBufferReply(reqId, bytes, null, dirty)

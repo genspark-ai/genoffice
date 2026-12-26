@@ -134,6 +134,53 @@ describe('diffTexts', () => {
   })
 })
 
+describe('diffTexts with ignoreTrailingNumbers (versions comparisons)', () => {
+  it('drops trailing-number-only changes (the TOC page renumbering)', () => {
+    const oldText = '3.3.4\tШкаф отбора напряжения\t21\n4.1.6\tУставки по времени\t38'
+    const newText = '3.3.4\tШкаф отбора напряжения\t22\n4.1.6\tУставки по времени\t40'
+    expect(diffTexts(oldText, newText).equal).toBe(false)
+    const diff = diffTexts(oldText, newText, { ignoreTrailingNumbers: true })
+    expect(diff.equal).toBe(true)
+    expect(diff.addedCount).toBe(0)
+    expect(diff.removedCount).toBe(0)
+  })
+
+  it('keeps the real edit when it sits among trailing-number noise', () => {
+    const oldText = '3.3.4\tШкаф\t21\nБНН | – | блокировка;\n4.1.6\tУставки\t38'
+    const newText = '3.3.4\tШкаф\t22\nБННX | – | блокировка;\n4.1.6\tУставки\t40'
+    const diff = diffTexts(oldText, newText, { ignoreTrailingNumbers: true })
+    expect(diff.equal).toBe(false)
+    expect(diff.addedCount).toBe(1)
+    expect(diff.removedCount).toBe(1)
+    const changed = diff.hunks.flatMap((h) => h.lines).filter((l) => l.kind !== 'same')
+    expect(changed.map((l) => l.text)).toContain('БННX | – | блокировка;')
+  })
+
+  it('emits original text, not the normalized comparison key', () => {
+    const diff = diffTexts('x\ty\t21\nz', 'x\ty\t22\nz\nq', { ignoreTrailingNumbers: true })
+    expect(diff.equal).toBe(false)
+    expect(diff.addedCount).toBe(1)
+    expect(diff.removedCount).toBe(0)
+    const lines = diff.hunks.flatMap((h) => h.lines)
+    const add = lines.find((l) => l.kind === 'add')
+    expect(add?.text).toBe('q')
+    // the context line keeps the old side's ORIGINAL text, not the 'x\ty\t#' key
+    const same = lines.find((l) => l.kind === 'same')
+    expect(same?.text).toBe('x\ty\t21')
+  })
+
+  it('hides a trailing-number-only edit by design', () => {
+    expect(diffTexts('итого 21', 'итого 22', { ignoreTrailingNumbers: true }).equal).toBe(true)
+  })
+
+  it('leaves the default comparison unchanged', () => {
+    const diff = diffTexts('a\t21', 'a\t22')
+    expect(diff.equal).toBe(false)
+    expect(diff.addedCount).toBe(1)
+    expect(diff.removedCount).toBe(1)
+  })
+})
+
 describe('formatUnifiedDiff', () => {
   it('returns empty string for equal texts', () => {
     expect(formatUnifiedDiff(diffTexts('same', 'same'))).toBe('')

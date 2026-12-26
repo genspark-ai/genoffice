@@ -252,8 +252,22 @@ function pairWords(lines: DiffLine[]): void {
  * Compute a unified diff between two texts. Lines are compared exactly (no
  * whitespace normalization) so a version diff shows real changes; word-level
  * highlighting is added inside paired del/add runs.
+ *
+ * `ignoreTrailingNumbers` (every versions comparison passes it): TOC/index/
+ * list lines carry a trailing page number, and the layout rewrites it after
+ * any edit — the file's numbers stand until then. One keystroke would
+ * otherwise surface as hundreds of "changed" lines that are only the
+ * renumbering (measured: 1 character in a 156-page report → 211 of 212
+ * changed lines were trailing-number-only). With the option, lines are
+ * compared with their trailing digit run normalized, so that derivative noise
+ * drops out; a real edit to a trailing number is minor by the same token and
+ * stays hidden. The emitted lines keep their original text.
  */
-export function diffTexts(oldText: string, newText: string): TextDiff {
+export function diffTexts(
+  oldText: string,
+  newText: string,
+  opts?: { ignoreTrailingNumbers?: boolean },
+): TextDiff {
   const a = splitLines(oldText)
   const b = splitLines(newText)
 
@@ -261,16 +275,19 @@ export function diffTexts(oldText: string, newText: string): TextDiff {
     return { equal: true, hunks: [], addedCount: 0, removedCount: 0 }
   }
 
+  const ignoreTrailing = opts?.ignoreTrailingNumbers === true
+  const keyOf = (l: string): string => (ignoreTrailing ? l.replace(/\d+\s*$/, '#') : l)
+
   // Trim the identical head/tail before running the quadratic LCS: a typical
   // save edits a few lines in the middle of a long document, and diffing the
   // whole thing cost O(n²) time + memory on every versions poll.
   let prefix = 0
-  while (prefix < a.length && prefix < b.length && a[prefix] === b[prefix]) prefix++
+  while (prefix < a.length && prefix < b.length && keyOf(a[prefix]!) === keyOf(b[prefix]!)) prefix++
   let suffix = 0
   while (
     suffix < a.length - prefix &&
     suffix < b.length - prefix &&
-    a[a.length - 1 - suffix] === b[b.length - 1 - suffix]
+    keyOf(a[a.length - 1 - suffix]!) === keyOf(b[b.length - 1 - suffix]!)
   ) {
     suffix++
   }
@@ -289,7 +306,9 @@ export function diffTexts(oldText: string, newText: string): TextDiff {
     }
   }
 
-  const kept = lcs(aMid, bMid)
+  // The LCS runs on the normalized keys; every emitted line (same/del/add)
+  // takes the original text, as before.
+  const kept = lcs(aMid.map(keyOf), bMid.map(keyOf))
 
   // Build the raw line sequence with old/new line numbers.
   const raw: DiffLine[] = []

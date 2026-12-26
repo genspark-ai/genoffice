@@ -7134,7 +7134,7 @@ function registerTabsIpc(): void {
       ])
       if (textA === null || textB === null) return null
       return {
-        ...diffTexts(textA, textB),
+        ...diffTexts(textA, textB, { ignoreTrailingNumbers: true }),
         contentChanged: !documentsHaveSameContent(bytesA, bytesB),
       }
     },
@@ -7430,7 +7430,7 @@ function registerTabsIpc(): void {
             }
             const textA = await headTextFor(userDataDir, path, result.headOid, format)
             if (diskText !== null && textA !== null) {
-              const diff = diffTexts(textA, diskText)
+              const diff = diffTexts(textA, diskText, { ignoreTrailingNumbers: true })
               added = diff.addedCount
               removed = diff.removedCount
             }
@@ -7876,7 +7876,7 @@ function registerTabsIpc(): void {
       }
       const textHead = st.headOid ? await headTextFor(userDataDir, path, st.headOid, format) : ''
       if (textHead === null) return { dirty }
-      const diff = diffTexts(textHead, liveText)
+      const diff = diffTexts(textHead, liveText, { ignoreTrailingNumbers: true })
       bufferStatsCache.set(path, {
         headOid,
         liveText,
@@ -7940,7 +7940,7 @@ function registerTabsIpc(): void {
       }
       if (textHead === null || textOther === null) return null
       return {
-        ...diffTexts(textHead, textOther),
+        ...diffTexts(textHead, textOther, { ignoreTrailingNumbers: true }),
         ...(otherBytes ? { contentChanged: !documentsHaveSameContent(headBytes, otherBytes) } : {}),
       }
     } catch {

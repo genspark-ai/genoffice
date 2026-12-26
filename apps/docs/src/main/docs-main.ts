@@ -8190,12 +8190,20 @@ async function loadDocx(
   // Best-effort and skipped for encrypted files (ciphertext is not versionable).
   if (!isHiddenExportPath(filePath) && !encrypted) {
     const userDataDir = app.getPath('userData')
+    // The base version is the file AS IT STANDS ON DISK. For lazy-media
+    // documents `original` is the slimmed copy the renderer loads (pictures
+    // replaced by placeholders): committing that would leave the base differing
+    // from every later disk read (placeholder entries vs embedded media), and
+    // the versions pane would claim "Disk differs from last commit" on a
+    // document nobody touched. Over the open cap the slim copy stays — reading
+    // the whole file back would defeat the lazy open.
+    const baseBytes = lazy !== null && size <= MAX_OPEN_BYTES ? await readFile(filePath) : original
     void ensureRepo({ userDataDir, docPath: filePath })
       .then(() =>
         commitVersion({
           userDataDir,
           docPath: filePath,
-          bytes: original,
+          bytes: baseBytes,
           source: 'base',
           // Content-level dedup is built in: byte-identical or ZIP-equal
           // content skips; a re-open after a no-op save adds no duplicate.
@@ -9833,7 +9841,7 @@ export function registerDocsIpc(): void {
       ])
       if (textA === null || textB === null) return null
       return {
-        ...diffTexts(textA, textB),
+        ...diffTexts(textA, textB, { ignoreTrailingNumbers: true }),
         contentChanged: !documentsHaveSameContent(bytesA, bytesB),
       }
     },
@@ -9932,7 +9940,7 @@ export function registerDocsIpc(): void {
         ])
         if (textA === null || textB === null) return null
         return {
-          ...diffTexts(textA, textB),
+          ...diffTexts(textA, textB, { ignoreTrailingNumbers: true }),
           contentChanged: !documentsHaveSameContent(headBytes, bufferBytes),
         }
       } catch {
@@ -10105,7 +10113,7 @@ export function registerDocsIpc(): void {
             if (headBytes) {
               const textA = await cachedHeadText(filePath, result.headOid!, headBytes)
               if (textA !== null && diskText !== null) {
-                const diff = diffTexts(textA, diskText)
+                const diff = diffTexts(textA, diskText, { ignoreTrailingNumbers: true })
                 added = diff.addedCount
                 removed = diff.removedCount
               }

@@ -1293,8 +1293,9 @@ export async function buildDocBytes(
   ctx: FileActionContext,
   pmOverride?: (live: PmNode) => PmNode,
   sectionOverride?: SectionSettings,
+  opts?: { preservePageFields?: boolean },
 ): Promise<Uint8Array | null> {
-  return (await buildDoc(ctx, pmOverride, sectionOverride))?.bytes ?? null
+  return (await buildDoc(ctx, pmOverride, sectionOverride, opts))?.bytes ?? null
 }
 
 /** the document's bytes, and the font conversions the file holds once these bytes are written */
@@ -1302,6 +1303,7 @@ async function buildDoc(
   ctx: FileActionContext,
   pmOverride?: (live: PmNode) => PmNode,
   sectionOverride?: SectionSettings,
+  opts?: { preservePageFields?: boolean },
 ): Promise<{ bytes: Uint8Array; fontsWritten: WrittenFontConversion[] } | null> {
   const current = await contextAfterReload(ctx)
   if (!current) return null
@@ -1309,10 +1311,16 @@ async function buildDoc(
   const { doc, editor } = ctx
   if (!doc || !editor) return null
   // the layout as it stands, read before anything is written: a save runs a pass only
-  // where a field waits for its page, so that field is not left for Word to update
-  const pages = pmOverride
-    ? null
-    : (ctx.pageSource?.(hasWaitingPageField(editor.state.doc)) ?? null)
+  // where a field waits for its page, so that field is not left for Word to update.
+  // `preservePageFields` (the versions diff/stats buffer): those bytes are thrown
+  // away once the text is extracted, and the HEAD side of the comparison still
+  // holds the file's page numbers — refreshing here would turn the Word-to-GenOffice
+  // page renumbering into hundreds of "changed" lines that bury the edit the user
+  // made. Save and commit keep the refresh.
+  const pages =
+    pmOverride || opts?.preservePageFields
+      ? null
+      : (ctx.pageSource?.(hasWaitingPageField(editor.state.doc)) ?? null)
   // a group saves its members where they show now
   if (!pmOverride) {
     refreshGroupBoxes(editor)
@@ -1500,7 +1508,13 @@ export async function writeRecoveryCopy(ctx: FileActionContext): Promise<void> {
     return
   }
   try {
-    const bytes = await buildDocBytes(ctx)
+    // The recovery copy snapshots what the user typed, not what the layout
+    // recomputes: refreshing the page fields here would settle the live
+    // document's page numbers to GenOffice's own pagination within 30s of the
+    // first keystroke, and the versions diff — whose HEAD side still holds the
+    // file's numbers — would then report hundreds of page-number-only
+    // "changes" instead of the edit. The save/commit paths keep the refresh.
+    const bytes = await buildDocBytes(ctx, undefined, undefined, { preservePageFields: true })
     if (!bytes) return
     const buffer = bytes.buffer.slice(
       bytes.byteOffset,
