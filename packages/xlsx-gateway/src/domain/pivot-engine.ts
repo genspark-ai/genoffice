@@ -8,7 +8,7 @@ import type {
 import { allowedByValueFilter, matchesLabelFilter } from './pivot-filters'
 import { evaluatePivotFormula, parsePivotFormula, type PivotFormulaAst } from './pivot-formula'
 import { groupLabel } from './pivot-grouping'
-import { showDataAsNeedsBaseField } from './pivot-value-modes'
+import { showDataAsNeedsBaseField, showDataAsReadsEmptyAsZero } from './pivot-value-modes'
 
 /// Recomputes a pivot table's DATA AREA from fresh source values, keeping the
 /// file's recorded layout (rowItems/colItems). Layout drift — new or renamed
@@ -283,6 +283,15 @@ export function recomputePivotData(
     return aggregate(dataField.subtotal, matchingValues(predicates, dataField.field))
   }
 
+  /// For a cell that aggregates to null: 0 when it holds no numbers, null when
+  /// the result cannot be calculated (one-value sample variance, a formula
+  /// dividing by 0). Keep in sync with pivot-layout's emptyAsZero.
+  const emptyAsZero = (dataFieldIndex: number, predicates: readonly AxisPredicate[]): 0 | null => {
+    if (formulaAsts[dataFieldIndex]) return null
+    const values = matchingValues(predicates, definition.dataFields[dataFieldIndex]!.field)
+    return aggregate('countNums', values) === 0 ? 0 : null
+  }
+
   // Denominator for "show values as" (percentages): re-aggregate by
   // predicates instead of reading grand-total cells — the denominator stays
   // correct even when the layout disables total rows/columns. The same
@@ -359,7 +368,13 @@ export function recomputePivotData(
       const dataFieldIndex = Math.max(rowPart.dataField, colPart.dataField)
       const dataField = definition.dataFields[dataFieldIndex]
       if (!dataField) throw new PivotRefreshError(`Data field ${dataFieldIndex} is missing.`)
-      const raw = aggregateCell(dataFieldIndex, [...rowPart.predicates, ...colPart.predicates])
+      const mode = dataField.showDataAs
+      const cellPredicates = [...rowPart.predicates, ...colPart.predicates]
+      const raw =
+        aggregateCell(dataFieldIndex, cellPredicates) ??
+        (mode !== undefined && showDataAsReadsEmptyAsZero(mode)
+          ? emptyAsZero(dataFieldIndex, cellPredicates)
+          : null)
       if (dataField.showDataAs === undefined || raw === null) {
         line.push(raw)
         return
@@ -417,7 +432,7 @@ export function recomputePivotData(
           // Excel's base-item comparison: swap the base field's coordinate for
           // the base item, keep every other coordinate. Difference and %
           // difference are blank on the base item itself; "% Of" shows 100%.
-          // A blank when the base bucket is empty or zero (Excel: #DIV/0!).
+          // An empty base cell is 0, and dividing by 0 is blank (Excel: #DIV/0!).
           const base = showAsBases[dataFieldIndex]
           const ownPart = base?.axis === 'column' ? colPart : rowPart
           const otherPart = base?.axis === 'column' ? rowPart : colPart
@@ -436,10 +451,13 @@ export function recomputePivotData(
             { field: base.field, key: baseKey },
             ...ownPart.predicates.slice(base.level + 1),
           ]
-          const baseValue = aggregateCell(dataFieldIndex, [
-            ...otherPart.predicates,
-            ...basePredicates,
-          ])
+          const baseCell = [...otherPart.predicates, ...basePredicates]
+          let baseValue = aggregateCell(dataFieldIndex, baseCell)
+          // A base item without any rows (filtered out, or never paired with
+          // these outer/inner members) stays blank.
+          if (baseValue === null && matchingValues(basePredicates, base.field).length > 0) {
+            baseValue = emptyAsZero(dataFieldIndex, baseCell)
+          }
           if (baseValue === null) line.push(null)
           else if (dataField.showDataAs === 'difference') line.push(raw - baseValue)
           else if (baseValue === 0) line.push(null)
