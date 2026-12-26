@@ -143,6 +143,7 @@ import {
 import { withCanonicalNumbers } from './number-separators'
 import { t } from './i18n/locale'
 import { mapProtectedRanges } from './protected-ranges'
+import { withLimitsInCells } from './rule-moves'
 import {
   CELL_HIDDEN_KEY,
   CELL_LOCKED_KEY,
@@ -7879,23 +7880,28 @@ async function applyConditionalRules(
   // the sidecar round-trips must not sit inside journalSuppression.
   const prepared = []
   for (const rule of ordered) {
+    const limitsInCells = hasLimitsInCells(rule)
     try {
-      prepared.push(
-        await resolveDataBarLayout(state, sheetId, await resolveRuleCfvos(state, sheetId, rule)),
-      )
+      const resolved = await resolveRuleCfvos(state, sheetId, rule)
+      prepared.push({
+        rule: await resolveDataBarLayout(state, sheetId, resolved),
+        limitsInCells,
+      })
     } catch {
       // Resolution is best-effort: an odd reference must not cost the
       // sheet its conditional formatting (this sheet is already marked
       // applied, so a throw here would skip CF permanently).
-      prepared.push(rule)
+      prepared.push({ rule, limitsInCells })
     }
   }
   journalSuppression.active = true
   try {
-    for (const rule of prepared) {
+    for (const { rule, limitsInCells } of prepared) {
       try {
         const built = buildConditionalRule(worksheet, state.file.dxfStyles, rule)
-        if (built) worksheet.addConditionalFormattingRule(built)
+        if (built) {
+          worksheet.addConditionalFormattingRule(limitsInCells ? withLimitsInCells(built) : built)
+        }
       } catch {
         // An unsupported rule must not break the rest of the sheet.
       }
@@ -7923,6 +7929,17 @@ async function resolveDataBarLayout(
   return cfvos === null ? rule : { ...rule, cfvos }
 }
 
+/// Whether a limit of a scale is a formula, a defined name, or a cell.
+function hasLimitsInCells({ cfvos }: WorkbookRangeResult['conditionalRules'][number]): boolean {
+  return cfvos.some(
+    (cfvo) =>
+      cfvo.kind === 'formula' ||
+      (cfvo.value !== undefined &&
+        !Number.isFinite(Number(cfvo.value)) &&
+        ['num', 'percent', 'percentile'].includes(cfvo.kind)),
+  )
+}
+
 /// Scale cfvos (dataBar/colorScale/iconSet) whose value is a formula, a
 /// defined name, or a cell reference: fold them to numbers against the
 /// sidecar's cached cell values (Univer's formula registry only sees the
@@ -7937,15 +7954,8 @@ async function resolveRuleCfvos(
   if (!['dataBar', 'colorScale', 'iconSet'].includes(rule.ruleType) || rule.cfvos.length === 0) {
     return rule
   }
-  const needsWork = rule.cfvos.some(
-    (cfvo) =>
-      cfvo.kind === 'formula' ||
-      (cfvo.value !== undefined &&
-        !Number.isFinite(Number(cfvo.value)) &&
-        ['num', 'percent', 'percentile'].includes(cfvo.kind)),
-  )
   let cfvos = rule.cfvos
-  if (needsWork) {
+  if (hasLimitsInCells(rule)) {
     const reader = thresholdReader(state, sheetId)
     const resolvedCfvos: typeof cfvos = []
     for (const [index, cfvo] of rule.cfvos.entries()) {
