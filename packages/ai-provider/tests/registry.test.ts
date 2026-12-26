@@ -144,12 +144,11 @@ describe('provider registry', () => {
       ['mimo', 'mimo-v2.6-flash', 'https://api.xiaomimimo.com/v1'],
       ['hunyuan', 'hy3', 'https://tokenhub.tencentcloudmaas.com/v1'],
       ['hunyuan', 'hy4-preview', 'https://tokenhub.tencentcloudmaas.com/v1'],
-      ['ling', 'Ling-3.0-flash', 'https://api.ant-ling.com/v1'],
-      ['ling', 'Ling-3.0-flash-VL', 'https://api.ant-ling.com/v1'],
+      ['ling', 'Ling-3.3-flash', 'https://api.ant-ling.com/v1'],
+      ['ling', 'Ling-3.2-flash', 'https://api.ant-ling.com/v1'],
+      ['ling', 'Ling-3.2-air', 'https://api.ant-ling.com/v1'],
+      ['ling', 'Ling-3.1-flash', 'https://api.ant-ling.com/v1'],
       ['ling', 'Ling-3.0-tiny', 'https://api.ant-ling.com/v1'],
-      ['ling', 'Ling-2.6-1T', 'https://api.ant-ling.com/v1'],
-      ['ling', 'Ring-2.6-1T', 'https://api.ant-ling.com/v1'],
-      ['ling', 'Ling-2.6-flash', 'https://api.ant-ling.com/v1'],
       ['spark', 'spark-x2.5', 'https://maas-api.cn-huabei-1.xf-yun.com/v2'],
       ['longcat', 'LongCat-2.5-Preview', 'https://api.longcat.chat/openai/v1'],
       ['longcat', 'LongCat-2.0', 'https://api.longcat.chat/openai/v1'],
@@ -223,12 +222,13 @@ describe('provider registry', () => {
     // Ling-3.1-flash and Ling-3.0-tiny as the ids the endpoint accepts
     expect(ling.models).toContain('Ling-3.1-flash')
     expect(ling.models).toContain('Ling-3.2-flash')
-    expect(ling.models).toContain('Ling-3.0-flash-VL')
-    // retired on 2026-11-15, and Ling-3.0-flash stops serving on 2026-12-31
+    // retired on 2026-11-15, and Ling-3.0-flash and Ling-3.0-flash-VL both
+    // stop serving on 2026-12-31 00:00 Beijing time
     expect(ling.models).not.toContain('Ling-2.6-1T')
     expect(ling.models).not.toContain('Ring-2.6-1T')
     expect(ling.models).not.toContain('Ling-2.6-flash')
     expect(ling.models).not.toContain('Ling-3.0-flash')
+    expect(ling.models).not.toContain('Ling-3.0-flash-VL')
   })
 
   it('marks Kimi as fixed-sampling (K3 rejects any temperature but 1)', () => {

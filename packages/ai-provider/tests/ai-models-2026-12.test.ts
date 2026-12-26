@@ -28,8 +28,9 @@ describe('December 2026 model lineup', () => {
     expect(ling.models).not.toContain('Ling-2.6-1T')
     expect(ling.models).not.toContain('Ring-2.6-1T')
     expect(ling.models).not.toContain('Ling-2.6-flash')
-    // stops serving on 2026-12-31
+    // both stop serving on 2026-12-31 00:00 Beijing time
     expect(ling.models).not.toContain('Ling-3.0-flash')
+    expect(ling.models).not.toContain('Ling-3.0-flash-VL')
     expect(ling.defaultModel).toBe('Ling-3.2-flash')
   })
 
@@ -40,17 +41,17 @@ describe('December 2026 model lineup', () => {
   })
 
   it('moves a stored retired Ling selection to the successor', () => {
-    const settings = resolveAiSettings(
-      {
-        provider: 'ling',
-        providers: { ling: { apiKey: 'k', model: 'Ling-3.0-flash' } },
-      },
-      // the defaults every provider starts from
-      Object.fromEntries(
-        AI_PROVIDERS.map((provider) => [provider.id, { apiKey: '', model: provider.defaultModel }]),
-      ) as never,
-    )
-    expect(settings.providers.ling?.model).toBe('Ling-3.2-flash')
+    const defaults = Object.fromEntries(
+      AI_PROVIDERS.map((provider) => [provider.id, { apiKey: '', model: provider.defaultModel }]),
+    ) as never
+    const migrated = (model: string) =>
+      resolveAiSettings({ provider: 'ling', providers: { ling: { apiKey: 'k', model } } }, defaults)
+        .providers.ling?.model
+    expect(migrated('Ling-3.0-flash')).toBe('Ling-3.2-flash')
+    expect(migrated('Ling-3.0-flash-VL')).toBe('Ling-3.2-flash')
+    expect(migrated('Ling-2.6-1T')).toBe('Ling-3.1-flash')
+    expect(migrated('Ring-2.6-1T')).toBe('Ling-3.1-flash')
+    expect(migrated('Ling-2.6-flash')).toBe('Ling-3.1-flash')
   })
 
   it('treats Ling 3.2/3.3 flash as multimodal but Ling 3.1 flash as text-only', () => {
