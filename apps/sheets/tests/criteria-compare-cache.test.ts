@@ -1,4 +1,11 @@
-import { ArrayValueObject, NumberValueObject, StringValueObject } from '@univerjs/engine-formula'
+import {
+  ArrayValueObject,
+  BooleanValueObject,
+  ErrorValueObject,
+  NullValueObject,
+  NumberValueObject,
+  StringValueObject,
+} from '@univerjs/engine-formula'
 import type { BaseValueObject } from '@univerjs/engine-formula'
 import { afterEach, describe, expect, it } from 'vitest'
 
@@ -108,6 +115,68 @@ describe('installCriteriaCompareCacheFix', () => {
       expect(verdicts(result, 3), `numeric call ${call}`).toEqual([true, false, true])
     }
   })
+
+  // null is a blank cell
+  const values = [0, 5, -1, '', '0', '5', ' 5', 'x', 'X', '#', '*', true, false, null, '#N/A']
+  const valueObject = (value: (typeof values)[number]) => {
+    if (value === null) return NullValueObject.create() as BaseValueObject
+    if (value === '#N/A') return ErrorValueObject.create('#N/A' as never) as BaseValueObject
+    if (typeof value === 'boolean') return BooleanValueObject.create(value) as BaseValueObject
+    if (typeof value === 'number') return NumberValueObject.create(value) as BaseValueObject
+    return StringValueObject.create(value) as BaseValueObject
+  }
+  const compareRange = (
+    cells: typeof values,
+    criteria: (typeof values)[number],
+    operator: string,
+    unitId: string,
+  ) => {
+    const range = ArrayValueObject.create({
+      calculateValueList: cells.map((value) => [valueObject(value)]),
+      rowCount: cells.length,
+      columnCount: 1,
+      unitId,
+      sheetId: 'sheet1',
+      row: 0,
+      column: 0,
+    } as unknown as Parameters<typeof ArrayValueObject.create>[0]) as ArrayValueObject
+    const result = range.compare(valueObject(criteria), operator as never) as ArrayValueObject
+    return cells.map((_cell, row) => result.get(row, 0)?.getValue() ?? false)
+  }
+
+  it('tells a zero from an empty cell, however often they are compared', () => {
+    disposables.push(installCriteriaCompareCacheFix())
+    const unitId = `wb-zero-${unit++}`
+    for (let call = 0; call < 3; call++) {
+      expect(compareRange([0], '', '=', unitId), `0="" ${call}`).toEqual([false])
+      expect(compareRange([0, '', null], '', '=', unitId), `="" ${call}`).toEqual([
+        false,
+        true,
+        true,
+      ])
+      expect(compareRange([0, '', null], 0, '=', unitId), `=0 ${call}`).toEqual([true, false, true])
+    }
+  })
+
+  it.each(['=', '<>', '<', '<=', '>', '>='])(
+    'gives a repeated compare with %s the result of the first one',
+    (operator) => {
+      disposables.push(installCriteriaCompareCacheFix())
+      const withoutError = values.filter((value) => value !== '#N/A')
+      const numbers = [0, 5, -1, null, '', '5']
+      for (const cells of [values, withoutError, numbers, ...values.map((value) => [value])]) {
+        for (const criteria of values) {
+          const first = compareRange(cells, criteria, operator, `wb-first-${unit++}`)
+          const unitId = `wb-again-${unit++}`
+          compareRange(cells, 7, operator, unitId)
+          expect(
+            compareRange(cells, criteria, operator, unitId),
+            `${JSON.stringify(cells)} ${operator} ${JSON.stringify(criteria)}`,
+          ).toEqual(first)
+        }
+      }
+    },
+  )
 
   it('dispose restores the original compare', () => {
     const proto = ArrayValueObject.prototype as unknown as Record<string, unknown>
