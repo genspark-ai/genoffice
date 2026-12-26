@@ -54,6 +54,9 @@ describe('rules whose first cell is deleted', () => {
       'A1:A19',
       '$A1&lt;&gt;$A1048576',
     ],
+    // Two of the three cells would have to test cells that they never referred to.
+    ['two of three tested cells', 'A2:A4', 'A10&gt;0', removeRows(10, 2), 'A2:A4', '#REF!&gt;0'],
+    ['one of two tested cells', 'A2:A3', 'A10&gt;0', removeRows(10), 'A2:A3', 'A9&gt;0'],
     [
       'both ends, as with a filter',
       'A2:A20',
@@ -151,6 +154,30 @@ it('saves the rules of a table without its first row, and leaves the rest of the
       twoRules('A2:B3', '$D$2') + between.replace('B2:B4', 'B2:B3').replace('$D$2', '#REF!'),
     ),
   )
+})
+
+describe('a range that is written from the bottom up', () => {
+  it.each([
+    ['an unrelated row', removeRows(20), '$B$10:$B$2'],
+    ['a row above it', removeRows(1), '$B$9:$B$1'],
+    ['a row of it', removeRows(5), '$B$9:$B$2'],
+    ['its first and last row', removeRows(1, 2), '$B$8:$B$1'],
+    ['all of its rows', removeRows(1, 12), '#REF!'],
+    ['several blocks of rows', [...removeRows(9, 5), ...removeRows(2)], '$B$7:$B$2'],
+  ])('keeps its cells without %s', (_name, ops, after) => {
+    expect(replay(format('D30:D40', 'SUM($B$10:$B$2)&gt;5'), ops)).toContain(
+      `<formula>SUM(${after})&gt;5</formula>`,
+    )
+    const inData = after === '#REF!' ? after : `Data!${after}`
+    const name = (target: string): string => `<definedName name="Entries">${target}</definedName>`
+    expect(shiftDefinedNames(name('Data!$B$10:$B$2'), SHEET, ops)).toBe(name(inData))
+    const series = (target: string): string => `<c:val><c:numRef><c:f>${target}</c:f></c:numRef>`
+    expect(shiftChartReferences(series('Data!$B$10:$B$2'), SHEET, ops)).toBe(series(inData))
+  })
+
+  it('can also be the range of a rule', () => {
+    expect(replay(format('C20:A2', '$B2&gt;5'), removeRows(2))).toBe(format('C19:A2', '$B2&gt;5'))
+  })
 })
 
 describe('references whose cells are all deleted', () => {

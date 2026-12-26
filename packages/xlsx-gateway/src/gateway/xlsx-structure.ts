@@ -1557,6 +1557,11 @@ function moveRange(
   end: number,
   shift: Shift,
 ): { start: number; end: number } | null {
+  if (end < start) {
+    // Written from the bottom up (B10:B2), as some programs do. It stays that way.
+    const moved = moveRange(end, start, shift)
+    return moved && { start: moved.end, end: moved.start }
+  }
   if (shift.swap) {
     const { first, second } = shift.swap
     if (end < first.start || start > second.end) return { start, end }
@@ -1580,9 +1585,7 @@ function moveRange(
     const last = below && end <= below.end ? below.start - 1 : end
     const newStart = movePosition(first, shift)
     const newEnd = movePosition(last, shift)
-    // A range that no block cuts can still be written from the bottom up (B10:B2).
-    const cut = first !== start || last !== end
-    return (cut && last < first) || newStart === null || newEnd === null
+    return last < first || newStart === null || newEnd === null
       ? null
       : { start: newStart, end: newEnd }
   }
@@ -1591,7 +1594,7 @@ function moveRange(
     if (start >= ds && end <= de) return null
     const newStart = start > de ? start + shift.delta : start >= ds ? ds : start
     const newEnd = end > de ? end + shift.delta : end >= ds ? ds - 1 : end
-    return newEnd < newStart ? null : { start: newStart, end: newEnd }
+    return { start: newStart, end: newEnd }
   }
   return {
     start: start >= shift.boundary ? start + shift.delta : start,
@@ -1885,17 +1888,21 @@ interface CellPosition {
   readonly column: number
 }
 
-/// The first and the last cell of a ref like A2:C20, A:C or 2:20.
+/// The top left and the bottom right cell of a ref like A2:C20, A:C or 2:20.
 function refCorners(ref: string): CellPosition[] {
   const parts = ref.split(':')
   const end = { row: MAX_GRID_ROWS - 1, column: MAX_GRID_COLUMNS - 1 }
-  return [parts[0]!, parts.at(-1)!].map((part, last) => {
+  const ends = [parts[0]!, parts.at(-1)!].map((part, last) => {
     const [, letters, digits] = /^\$?([A-Z]*)\$?([0-9]*)$/.exec(part) ?? []
     return {
       row: digits ? Number(digits) - 1 : last * end.row,
       column: letters ? lettersToColumn(letters) : last * end.column,
     }
   })
+  return [Math.min, Math.max].map((corner) => ({
+    row: corner(...ends.map((cell) => cell.row)),
+    column: corner(...ends.map((cell) => cell.column)),
+  }))
 }
 
 /// The cell that the formulas of a rule are written for: the top left one of a
@@ -1990,7 +1997,7 @@ function shiftRuleFormula(
       votes.set(text, (votes.get(text) ?? 0) + cells / (steps + 1))
     }
   }
-  return [...votes].sort(([a, m], [b, n]) => losses(a) - losses(b) || n - m)[0]![0]
+  return [...votes].sort(([a, m], [b, n]) => n - m || losses(a) - losses(b))[0]![0]
 }
 
 function moveRefs(refs: readonly string[], shift: Shift, axis: Axis): string[] {
