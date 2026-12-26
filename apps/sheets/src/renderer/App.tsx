@@ -563,6 +563,7 @@ import { installDateFunctions } from './date-functions'
 import { installDefinedNameCacheFix } from './defined-name-cache'
 import { installEmptyArgumentFix } from './empty-arguments'
 import { installIfsEmptySetFix } from './ifs-empty-set'
+import { installRunningTotals } from './running-totals'
 import { installExcel365Aggregators } from './excel-365-aggregators'
 import { installExcel365Functions } from './excel-365-functions'
 import { installEmptyMaxArgumentFix } from './empty-max-argument'
@@ -2853,6 +2854,8 @@ export function App({
     const emptyArgumentDisposable = installEmptyArgumentFix(runtime)
     // MINIFS/MAXIFS over zero matching cells return 0, not blank.
     const ifsEmptySetDisposable = installIfsEmptySetFix(runtime)
+    // Running totals (=SUM(B$2:B2), filled down) read each cell once.
+    const runningTotalsDisposable = installRunningTotals(runtime)
     // TODAY is the local date, and EDATE stays within the month.
     const dateFunctionsDisposable = installDateFunctions(runtime)
     // SUM(Costs) uses the new cells of Costs after a row was inserted there.
@@ -4648,6 +4651,7 @@ export function App({
       emptyMaxArgumentDisposable.dispose()
       lookupVectorDisposable.dispose()
       ifsEmptySetDisposable.dispose()
+      runningTotalsDisposable.dispose()
       emptyArgumentDisposable.dispose()
       dateFunctionsDisposable.dispose()
       definedNameCacheDisposable.dispose()
