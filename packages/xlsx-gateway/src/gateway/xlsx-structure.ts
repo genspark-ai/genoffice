@@ -4,9 +4,15 @@
 /// validations, conditional formatting). Anything that cannot be shifted
 /// safely throws — the save must fail closed rather than corrupt references.
 
-import { splitFormulaForRewrite } from '../domain/formula-shift'
+import { offsetFormulaRefs, splitFormulaForRewrite } from '../domain/formula-shift'
 import type { WorkbookStyleEdit } from '../shared/edit-schemas'
-import { areaOnGrid, MAX_GRID_COLUMNS, MAX_GRID_ROWS } from '../shared/grid-bounds'
+import {
+  areaOnGrid,
+  GRID_COLUMN,
+  GRID_ROW,
+  MAX_GRID_COLUMNS,
+  MAX_GRID_ROWS,
+} from '../shared/grid-bounds'
 import { decodeXmlText } from './xlsx-escapes'
 
 export type StructuralOp =
@@ -213,7 +219,7 @@ export function applyStructuralOps(
     }
   }
   if (outlineTouched) xml = syncOutlineSummaryLevels(xml)
-  return shiftOleObjectAnchors(xml, ops)
+  return shiftThresholds(shiftOleObjectAnchors(xml, ops), sheetName, ops)
 }
 
 function transformRows(worksheetXml: string, sheetName: string, shift: Shift): string {
@@ -699,7 +705,7 @@ export function shiftCrossSheetFormulas(
         )}${suffix}`,
     )
   }
-  return xml
+  return shiftThresholds(xml, editedSheetName, ops, true)
 }
 
 /// Rewrites qualified references in workbook definedNames the same way.
@@ -1959,6 +1965,42 @@ function transformRangedFeatures(xml: string, sheetName: string, shift: Shift, a
   return result
 }
 
+/// The thresholds of color scales, data bars and icon sets can be formulas, too:
+/// `<cfvo type="formula" val="$H$1"/>`.
+export function rewriteThresholds(xml: string, rewrite: (formula: string) => string): string {
+  return xml.replace(/(<cfvo\b[^>]*?\sval=")([^"]*)/g, (full, open: string, value: string) => {
+    const formula = decodeXmlText(value)
+    const rewritten = rewrite(formula)
+    return rewritten === formula ? full : `${open}${escapeXmlAttribute(rewritten)}`
+  })
+}
+
+/// A threshold is the same for all cells of its rule, so it only follows the cells
+/// that it refers to. It is #REF! once they are deleted. If a row move would tear
+/// them apart, it stays: that must not keep the workbook from being saved.
+function shiftThresholds(
+  worksheetXml: string,
+  sheetName: string,
+  ops: readonly StructuralOp[],
+  qualifiedOnly = false,
+): string {
+  const shifts = rowColumnShifts(ops)
+  // The rules come after the cells, and those can be hundreds of megabytes.
+  const start = Math.max(worksheetXml.lastIndexOf('</sheetData>'), 0)
+  const rules = worksheetXml.slice(start)
+  const shifted = rewriteThresholds(rules, (threshold) =>
+    shifts.reduce((formula, { shift, axis }) => {
+      try {
+        return shiftFormulaText(formula, sheetName, shift, axis, qualifiedOnly, STAYS)
+      } catch (error) {
+        if (!(error instanceof StructuralShiftError)) throw error
+        return shift.swap ? formula : '#REF!'
+      }
+    }, threshold),
+  )
+  return shifted === rules ? worksheetXml : worksheetXml.slice(0, start) + shifted
+}
+
 function shiftAutoFilterCriteria(element: string, shift: Shift, axis: Axis): string {
   const ref = /\bref="([^"]+)"/.exec(element)?.[1]
   if (ref === undefined) return element
@@ -2060,20 +2102,25 @@ export function shiftCellArea(area: CellArea, ops: readonly StructuralOp[]): Cel
 }
 
 // A1-style token, optionally sheet-qualified: cell, cell range, whole-column
-// range, or whole-row range. The leading guard keeps defined-name characters
-// from being misread as references. The unquoted sheet qualifier accepts any
-// Unicode letter — Excel allows unquoted non-ASCII sheet names (Arabic, CJK),
-// and an ASCII-only qualifier made such references invisible to every
-// consumer (the formula closure then never loaded their precedents).
-export const FORMULA_REFERENCE_PATTERN = new RegExp(
-  "(^|[^\\p{L}\\p{N}_.$'!:])" +
-    "(?:('(?:[^']|'')+'|[\\p{L}_][\\p{L}\\p{N}_.]*)!)?" +
-    '(\\$?[A-Z]{1,3}\\$?[0-9]+(?::\\$?[A-Z]{1,3}\\$?[0-9]+)?' +
-    '|\\$?[A-Z]{1,3}:\\$?[A-Z]{1,3}' +
-    '|\\$?[0-9]+:\\$?[0-9]+)' +
-    '(?![0-9\\p{L}_(])',
-  'gu',
-)
+// range, or whole-row range. The guards at both ends keep defined-name characters
+// from being misread as references (FY24.Budget). The unquoted sheet qualifier
+// accepts any Unicode letter — Excel allows unquoted non-ASCII sheet names
+// (Arabic, CJK), and an ASCII-only qualifier made such references invisible to
+// every consumer (the formula closure then never loaded their precedents). It
+// can also be [1]Data, a sheet of another workbook, or JAN:DEC, all sheets from
+// JAN to DEC. Neither is the name of a sheet, so qualifierMatches says no.
+const SHEET_NAME = '[\\p{L}_][\\p{L}\\p{N}_.]*'
+const referencePattern = (column: string, row: string): RegExp =>
+  new RegExp(
+    "(^|[^\\p{L}\\p{N}_.\\\\$'!:])" +
+      `(?:('(?:[^']|'')+'|(?:\\[[^[\\]]+\\])?${SHEET_NAME}(?::${SHEET_NAME})?)!)?` +
+      `(\\$?${column}\\$?${row}(?::\\$?${column}\\$?${row})?` +
+      `|\\$?${column}:\\$?${column}` +
+      `|\\$?${row}:\\$?${row})` +
+      '(?![\\p{L}\\p{N}_.\\\\(!])',
+    'gu',
+  )
+export const FORMULA_REFERENCE_PATTERN = referencePattern(GRID_COLUMN, GRID_ROW)
 
 /// Shifts A1 references in a formula, preserving `$` markers and other
 /// sheets' qualified references. String literals are left untouched. A
@@ -2210,6 +2257,9 @@ function shiftReferenceToken(token: string, shift: Shift, axis: Axis): string | 
   )
 }
 
+/// After an insert, the end of a range in the app's model can be past the grid.
+const REFERENCE_PAST_GRID = referencePattern('[A-Z]{1,3}', '[0-9]+')
+
 /// The same as areaOnGrid for the ranges in a formula.
 export function formulaOnGrid(formula: string): string {
   // most formulas name no row of seven digits and no column past XFD
@@ -2218,7 +2268,7 @@ export function formulaOnGrid(formula: string): string {
     .map((segment, index) =>
       index % 2 === 1
         ? segment
-        : segment.replace(FORMULA_REFERENCE_PATTERN, (full: string) =>
+        : segment.replace(REFERENCE_PAST_GRID, (full: string) =>
             full.replace(/[$A-Z0-9]+:[$A-Z0-9]+$/, rangeOnGrid),
           ),
     )
@@ -2250,74 +2300,9 @@ export function translateSharedFormula(
   rowDelta: number,
   columnDelta: number,
 ): string | null {
-  if (rowDelta === 0 && columnDelta === 0) return formula
-  let failed = false
-  const translated = splitFormulaForRewrite(formula)
-    .map((segment, index) =>
-      index % 2 === 1
-        ? segment
-        : segment.replace(
-            FORMULA_REFERENCE_PATTERN,
-            (full, lead: string, qualifier: string | undefined, token: string) => {
-              const moved = translateSharedToken(token, rowDelta, columnDelta)
-              if (moved === null) {
-                failed = true
-                return full
-              }
-              return `${lead}${qualifier === undefined ? '' : `${qualifier}!`}${moved}`
-            },
-          ),
-    )
-    .join('')
+  const translated = offsetFormulaRefs(formula, rowDelta, columnDelta)
+  const failed = translated.split('#REF!').length > formula.split('#REF!').length
   return failed ? null : translated
-}
-
-function translateSharedToken(token: string, rowDelta: number, columnDelta: number): string | null {
-  const parts = token.split(':').map((part) => {
-    const cell = /^(\$?)([A-Z]{1,3})(\$?)([0-9]+)$/.exec(part)
-    if (cell) {
-      const column = translateOrdinal(
-        lettersToColumn(cell[2] ?? 'A'),
-        cell[1] === '$' ? 0 : columnDelta,
-        MAX_GRID_COLUMNS - 1,
-      )
-      const row = translateOrdinal(
-        Number(cell[4]) - 1,
-        cell[3] === '$' ? 0 : rowDelta,
-        MAX_GRID_ROWS - 1,
-      )
-      if (column === null || row === null) return null
-      return `${cell[1]}${columnToLetters(column)}${cell[3]}${row + 1}`
-    }
-    const wholeColumn = /^(\$?)([A-Z]{1,3})$/.exec(part)
-    if (wholeColumn) {
-      const column = translateOrdinal(
-        lettersToColumn(wholeColumn[2] ?? 'A'),
-        wholeColumn[1] === '$' ? 0 : columnDelta,
-        MAX_GRID_COLUMNS - 1,
-      )
-      if (column === null) return null
-      return `${wholeColumn[1]}${columnToLetters(column)}`
-    }
-    const wholeRow = /^(\$?)([0-9]+)$/.exec(part)
-    if (wholeRow) {
-      const row = translateOrdinal(
-        Number(wholeRow[2]) - 1,
-        wholeRow[1] === '$' ? 0 : rowDelta,
-        MAX_GRID_ROWS - 1,
-      )
-      if (row === null) return null
-      return `${wholeRow[1]}${row + 1}`
-    }
-    return part
-  })
-  if (parts.some((part) => part === null)) return null
-  return parts.join(':')
-}
-
-function translateOrdinal(value: number, delta: number, maximum: number): number | null {
-  const moved = value + delta
-  return moved < 0 || moved > maximum ? null : moved
 }
 
 export function qualifierMatches(qualifier: string, sheetName: string): boolean {

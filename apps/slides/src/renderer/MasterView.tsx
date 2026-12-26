@@ -16,7 +16,7 @@ import { ShapeGalleryContent } from './components/ShapeGalleryPopover'
 import { IconPageSize, IconShapes, IconTextBox } from './components/icons'
 import { CompressPicturesDialog } from './components/RibbonPictureMenus'
 import { takesCompress } from './picture-format-actions'
-import { defaultShapeStyle } from './default-shape'
+import { defaultShapeStyle, shapeTextStart } from './default-shape'
 import { isLineDrawKind, type DrawRect } from './draw-shape'
 import { textBoxInsertSpec } from './textbox-insert'
 import type {
@@ -365,7 +365,7 @@ export function MasterView({
           ? { stroke: { color: '#000000', widthPt: 1 } }
           : kind === 'textbox'
             ? { bodyPr: box!.bodyPr }
-            : defaultShapeStyle()),
+            : { ...defaultShapeStyle(), ...shapeTextStart() }),
       })
       if (!r) return
       applyCurrent(r.slide)

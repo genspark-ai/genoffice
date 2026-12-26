@@ -3,6 +3,14 @@ export const MAX_GRID_ROWS = 1_048_576
 export const MAX_GRID_COLUMNS = 16_384
 
 /**
+ * The same as regular expressions: rows 1 to 1048576, columns A to XFD. What only
+ * looks like a cell because it is beyond them is a name, such as YTD2024.
+ */
+export const GRID_ROW =
+  '0*(?:[1-9][0-9]{0,5}|10(?:[0-3][0-9]{4}|4(?:[0-7][0-9]{3}|8(?:[0-4][0-9]{2}|5(?:[0-6][0-9]|7[0-6])))))'
+export const GRID_COLUMN = '(?:[A-Z]{1,2}|[A-W][A-Z]{2}|X[A-E][A-Z]|XF[A-D])'
+
+/**
  * An area as the app sends it, cut off at the end of the sheet: when a row is
  * inserted, the app's model moves the end of A2:A1048576 along.
  */

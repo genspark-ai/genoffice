@@ -284,6 +284,9 @@ export function addElement(slide: Slide, opts: NewElementOptions): TextElement {
       paragraphs: opts.paragraphs?.length ? opts.paragraphs : [{ runs: [{ text: '' }] }],
       ...(autoFit ? { autofit: autoFit } : {}),
       ...(opts.bodyPr?.wrap === 'none' ? { wrap: false } : {}),
+      // the model reads like the written bodyPr, so the live render matches a reopened file
+      ...(opts.bodyPr?.anchor === 'ctr' ? { anchor: 'middle' as const } : {}),
+      ...(opts.bodyPr?.anchor === 'b' ? { anchor: 'bottom' as const } : {}),
     },
   }
   slide.elements.push(el)

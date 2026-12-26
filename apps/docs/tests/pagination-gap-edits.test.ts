@@ -129,3 +129,31 @@ describe('page gaps across edits next to them', () => {
     expect(pageDomGaps(editor)).toBe(1)
   })
 })
+
+describe('an open header in a page gap', () => {
+  it('keeps the keys pressed in it away from the body', () => {
+    const editor = createEditor([para('one'), para('two'), para('three')])
+    const header = document.createElement('div')
+    header.className = 'page-hf-editor'
+    const lead = editor.view.dom.children[2] as HTMLElement
+    setPageGaps(editor.view, [{ el: lead, metrics: m, hfEls: [header] }])
+    // the body's caret is at the start of "two", where Backspace joins the paragraph to the one before
+    editor.commands.setTextSelection(6)
+    const press = () => {
+      const event = new KeyboardEvent('keydown', {
+        key: 'Backspace',
+        keyCode: 8,
+        bubbles: true,
+        cancelable: true,
+      })
+      header.dispatchEvent(event)
+      return event
+    }
+    expect(press().defaultPrevented).toBe(false)
+    expect(editor.getText({ blockSeparator: '|' })).toBe('one|two|three')
+    // without the open header, the key is the body's
+    header.className = ''
+    press()
+    expect(editor.getText({ blockSeparator: '|' })).toBe('onetwo|three')
+  })
+})

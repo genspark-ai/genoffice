@@ -1,4 +1,4 @@
-import { MAX_GRID_COLUMNS, MAX_GRID_ROWS } from '../shared/grid-bounds'
+import { GRID_ROW, MAX_GRID_COLUMNS, MAX_GRID_ROWS } from '../shared/grid-bounds'
 import { columnIndex, columnLabel } from './cell-address'
 import type { StructuralOperation } from './workbook-dsl'
 
@@ -96,11 +96,20 @@ function shiftRangeEnds(
   ]
 }
 
-// Match unquoted Unicode sheet names as in the save path (FORMULA_REFERENCE_PATTERN).
-// Guard both ends against matching part of a defined name. Keep column letters
-// explicitly ASCII: /iu would also match the Kelvin sign as K.
-const REF_RE =
-  /(?<![\p{L}\p{N}_.\\$!])(?:(?:'((?:[^']|'')+)'|([\p{L}\p{N}_.]+))!)?(\$?)([A-Za-z]{1,3})(\$?)([0-9]{1,7})(?::(\$?)([A-Za-z]{1,3})(\$?)([0-9]{1,7}))?(?![\p{L}\p{N}_.\\(!])/gu
+// What can stand in front of a reference: 'My Sheet'!, Sheet1!, [1]Sheet1! in
+// another workbook, or Jan:Dec! for all sheets from Jan to Dec. Unquoted Unicode
+// names match as in the save path (FORMULA_REFERENCE_PATTERN).
+const SHEET =
+  "(?:(?:'((?:[^']|'')+)'|((?:\\[[^[\\]]+\\])?[\\p{L}\\p{N}_.]+(?::[\\p{L}\\p{N}_.]+)?))!)?"
+// Keep column letters explicitly ASCII: /iu would also match the Kelvin sign as K.
+const COLUMN = '(?:[A-Za-z]{1,2}|[A-Wa-w][A-Za-z]{2}|[Xx][A-Ea-e][A-Za-z]|[Xx][Ff][A-Da-d])'
+const CELL = `(\\$?)(${COLUMN})(\\$?)(${GRID_ROW})`
+
+// Guard both ends against matching part of a defined name.
+const REF_RE = new RegExp(
+  `(?<![\\p{L}\\p{N}_.\\\\$!])${SHEET}${CELL}(?::${CELL})?(?![\\p{L}\\p{N}_.\\\\(!])`,
+  'gu',
+)
 
 // Split a formula into the parts REF_RE may rewrite and the parts it must not
 // touch: string literals, and a structured reference's bracketed contents.
@@ -144,8 +153,10 @@ function offsetRefPart(part: RefPart, rowDelta: number, columnDelta: number): Re
 // so these need their own pass (fill-right must shift =SUM(B:B) to =SUM(C:C)).
 // The `:` in the lookbehind stops the second column of one span (or the end
 // cell of B2:D4) from starting a new match. Quoted names use '' escaping like REF_RE.
-const COLUMN_SPAN_RE =
-  /(?<![\p{L}\p{N}_.\\$!:])(?:(?:'((?:[^']|'')+)'|([\p{L}\p{N}_.]+))!)?(\$?)([A-Za-z]{1,3}):(\$?)([A-Za-z]{1,3})(?![\p{L}\p{N}_.\\($!:])/gu
+const COLUMN_SPAN_RE = new RegExp(
+  `(?<![\\p{L}\\p{N}_.\\\\$!:])${SHEET}(\\$?)(${COLUMN}):(\\$?)(${COLUMN})(?![\\p{L}\\p{N}_.\\\\($!:])`,
+  'gu',
+)
 
 function sheetPrefixApplies(
   quoted: string | undefined,
@@ -161,8 +172,10 @@ function sheetPrefixApplies(
 
 // Whole-row spans (2:4) — the row-axis mirror of COLUMN_SPAN_RE, same
 // lookbehind and '' sheet-name escaping.
-const ROW_SPAN_RE =
-  /(?<![\p{L}\p{N}_.\\$!:])(?:(?:'((?:[^']|'')+)'|([\p{L}\p{N}_.]+))!)?(\$?)([0-9]{1,7}):(\$?)([0-9]{1,7})(?![\p{L}\p{N}_.\\($!:])/gu
+const ROW_SPAN_RE = new RegExp(
+  `(?<![\\p{L}\\p{N}_.\\\\$!:])${SHEET}(\\$?)(${GRID_ROW}):(\\$?)(${GRID_ROW})(?![\\p{L}\\p{N}_.\\\\($!:])`,
+  'gu',
+)
 
 /**
  * Rewrites A1-style references for COPY/FILL semantics (Excel's fill handle):

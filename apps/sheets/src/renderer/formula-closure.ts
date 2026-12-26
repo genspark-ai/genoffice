@@ -112,6 +112,8 @@ export function parseFormulaReferences(formula: string): FormulaReference[] {
 }
 
 const EXTERNAL_WORKBOOK_PATTERN = /\[(?:\d+|[^[\]]*\.xl\w*)\]/i
+/// Jan:Dec!B5 or 'Jan 1:Dec 1'!B5, the cells of all sheets from the first to the last.
+const SHEET_RANGE_PATTERN = /:(?:[\p{L}\p{N}_.]+|[^'!:]*')!/u
 /// Excel error literals (`=D2*#REF!` after a deleted column). They are values
 /// the engine evaluates, not names; left in place their letters read as a
 /// defined name and the formula is wrongly pinned to its (often absent) cache.
@@ -127,8 +129,9 @@ export function containsUnresolvedNames(formula: string): boolean {
     // [n]Sheet!ref / '[n]Sheet name'!ref / 'C:\dir\[Book.xlsx]Sheet'!ref is
     // an external-workbook reference: the reference pattern would swallow it
     // as an ordinary sheet reference, but the closure can never resolve
-    // another workbook.
+    // another workbook. The engine doesn't know references to several sheets.
     if (EXTERNAL_WORKBOOK_PATTERN.test(segments[index] ?? '')) return true
+    if (SHEET_RANGE_PATTERN.test(segments[index] ?? '')) return true
     // Strip references (and their qualifiers) so ref letters don't register.
     const stripped = (segments[index] ?? '')
       .replace(ERROR_LITERAL_PATTERN, ' ')
@@ -138,6 +141,8 @@ export function containsUnresolvedNames(formula: string): boolean {
       if (/[\p{L}\p{N}_.$'!]/u.test(before)) continue
       const name = match[0]
       if (name === 'TRUE' || name === 'FALSE') continue
+      // Names that begin like a cell (YTD2024, FY24.Budget) are left to the engine.
+      if (/^[A-Z]{1,3}[0-9]+(?:\.|$)/.test(name)) continue
       const rest = stripped.slice(match.index + name.length)
       if (!/^\s*\(/.test(rest)) return true
     }
