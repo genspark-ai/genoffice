@@ -2533,8 +2533,17 @@ export const workbookSaveRequestSchema = z
               })
               .strict(),
           )
-          .max(2_000),
-        preserveNames: z.array(z.string().min(1).max(255)).max(2_000),
+          .max(100_000),
+        preserveNames: z
+          .array(
+            z
+              .object({
+                name: z.string().min(1).max(255),
+                sheetIndex: z.number().int().nonnegative().optional(),
+              })
+              .strict(),
+          )
+          .max(100_000),
       })
       .strict()
       .nullable(),
