@@ -3722,10 +3722,16 @@ function isDefinedNamesState(input: unknown): boolean {
   const { names, preserveNames } = input
   if (
     !Array.isArray(names) ||
-    names.length > 2_000 ||
+    names.length > 100_000 ||
     !Array.isArray(preserveNames) ||
-    preserveNames.length > 2_000 ||
-    preserveNames.some((name) => typeof name !== 'string' || name.length === 0)
+    preserveNames.length > 100_000 ||
+    !preserveNames.every(
+      (entry) =>
+        isRecord(entry) &&
+        typeof entry.name === 'string' &&
+        entry.name.length > 0 &&
+        (entry.sheetIndex === undefined || isNonnegativeInteger(entry.sheetIndex)),
+    )
   ) {
     return false
   }

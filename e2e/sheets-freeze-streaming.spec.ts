@@ -134,23 +134,26 @@ test.describe('sheets: frozen top row survives streamed scrolling', () => {
 
       // Jump far past the initial window; the advancing window evicts the old
       // one. Before the fix this null-wiped row 1 and A1 went blank.
-      await sheets.evaluate(() => {
-        const debug = (window as unknown as Record<string, unknown>).__genofficeDebug as {
-          univerAPI: {
-            getActiveWorkbook(): {
-              setActiveRange(range: unknown): void
-              getActiveSheet(): {
-                getRange(r: number, c: number): unknown
-                scrollToCell(row: number, column: number): void
+      // The grid can only scroll once it has been rendered for the first time.
+      await expect(async () => {
+        await sheets.evaluate(() => {
+          const debug = (window as unknown as Record<string, unknown>).__genofficeDebug as {
+            univerAPI: {
+              getActiveWorkbook(): {
+                setActiveRange(range: unknown): void
+                getActiveSheet(): {
+                  getRange(r: number, c: number): unknown
+                  scrollToCell(row: number, column: number): void
+                }
               }
             }
           }
-        }
-        const workbook = debug.univerAPI.getActiveWorkbook()
-        const ws = workbook.getActiveSheet()
-        workbook.setActiveRange(ws.getRange(59_999, 0))
-        ws.scrollToCell(59_999, 0)
-      })
+          const workbook = debug.univerAPI.getActiveWorkbook()
+          const ws = workbook.getActiveSheet()
+          workbook.setActiveRange(ws.getRange(59_999, 0))
+          ws.scrollToCell(59_999, 0)
+        })
+      }).toPass({ timeout: 10_000 })
       await sheets.waitForTimeout(4_000)
       await sheets.mouse.move(700, 400)
       await sheets.mouse.wheel(0, 2_000)

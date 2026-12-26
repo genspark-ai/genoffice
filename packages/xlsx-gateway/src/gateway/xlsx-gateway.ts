@@ -157,6 +157,7 @@ import {
 } from './xlsx-hyperlinks'
 import {
   applyStructuralOps,
+  formulaOnGrid,
   inferWorksheetAddresses,
   isShiftingOp,
   materializeSharedFormulaGroups,
@@ -3516,7 +3517,7 @@ function existingArrayRef(cellXml: string): string | undefined {
 }
 
 function formulaXml(address: string, formula: string, arrayRef?: string): string {
-  const text = escapeXmlText(withFutureFunctionMarkers(formula))
+  const text = escapeXmlText(withFutureFunctionMarkers(formulaOnGrid(formula)))
   // An existing array extent wins over the spill heuristic, which can only
   // guess the master's own address.
   const ref = arrayRef ?? (spillsDynamicArray(formula) ? address : undefined)

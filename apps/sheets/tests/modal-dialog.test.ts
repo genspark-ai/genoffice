@@ -4,6 +4,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 
 import { AllowEditRangesDialog } from '../src/renderer/AllowEditRangesDialog'
+import { EncryptedWorkbookPasswordDialog } from '../src/renderer/EncryptedWorkbookPasswordDialog'
 import { GoToDialog } from '../src/renderer/GoToDialog'
 import { SubtotalDialog } from '../src/renderer/SubtotalDialog'
 import { trapTab } from '../src/renderer/modal-dialog'
@@ -101,6 +102,27 @@ describe('Sheets modal dialogs', () => {
     const autoFocused = dialog.querySelectorAll('input')[1]!
     expect(document.activeElement).not.toBe(first)
     expect(document.activeElement).toBe(autoFocused)
+  })
+
+  it('Password to open: the field keeps the focus when the starting grid takes it', async () => {
+    const cellEditor = document.createElement('div')
+    cellEditor.tabIndex = -1
+    document.body.appendChild(cellEditor)
+    const host = await mount(
+      createElement(EncryptedWorkbookPasswordDialog, {
+        error: null,
+        onSubmit: () => {},
+        onClose: () => {},
+      }),
+    )
+    const input = host.querySelector('input')!
+    expect(document.activeElement).toBe(input)
+    cellEditor.focus()
+    expect(document.activeElement).toBe(input)
+
+    const cancel = host.querySelector<HTMLButtonElement>('button.secondary')!
+    cancel.focus()
+    expect(document.activeElement).toBe(cancel)
   })
 
   it('Tab from body (after clicking non-focusable chrome) re-enters the card', async () => {

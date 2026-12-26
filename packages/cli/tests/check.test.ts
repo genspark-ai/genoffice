@@ -116,6 +116,7 @@ describe('sheet check', () => {
               "<c r=\"D4\"><f>'Also Gone'!A1+[1]Other!A1+'[Book.xlsx]Far Sheet'!B2+'C:\\Data\\[Book.xlsx]Far Sheet'!B3</f><v>3</v></c>" +
               '<c r="E4"><f>SUM(T!A1:A2)</f><v>1</v></c>' +
               '<c r="F4" t="str"><f>IF(A1="","","")</f><v></v></c>' +
+              '<c r="G4"><f>SUM(t:Gone!A1)-SUM(\'t:t\'!A1)</f><v>3</v></c>' +
               '<c r="C4"><f>SUM(A1:A2)</f><v>1</v></c></row>' +
               '<row hidden="1" r="5"><c r="D5"><v>987654321</v></c></row>' +
               '<row r="7"><c r="F7" s="2"><v>44927</v></c></row>' +
@@ -163,8 +164,9 @@ describe('sheet check', () => {
     expect(codes).toContain('number_overflow')
     expect(codes).toContain('placeholder_left')
     const missingSheets = issues.filter((i) => i.code === 'missing_sheet_ref').map((i) => i.message)
-    expect(missingSheets).toHaveLength(3)
+    expect(missingSheets).toHaveLength(4)
     expect(missingSheets.some((m) => m.endsWith("'Also Gone'"))).toBe(true)
+    expect(missingSheets.some((m) => m.endsWith(" 'Gone'"))).toBe(true)
     expect(missingSheets.some((m) => m.includes('Far Sheet') || m.includes('Other'))).toBe(false)
     expect(codes).not.toContain('chart_ref')
     expect(issues.find((i) => i.code === 'formula_error')).toMatchObject({
@@ -182,7 +184,7 @@ describe('sheet check', () => {
     expect(Number(overflow.suggest!.widthPx)).toBeGreaterThan(60)
     expect(issues[0]!.level).toBe('error')
     expect(issues[0]!.id).toBe('E1')
-    expect(r.json().detail.counts.error).toBe(5)
+    expect(r.json().detail.counts.error).toBe(6)
   })
 })
 

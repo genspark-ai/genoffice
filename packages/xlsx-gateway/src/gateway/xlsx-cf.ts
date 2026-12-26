@@ -3,6 +3,9 @@
 /// `<conditionalFormatting>` section from it (mirroring the filter recipe).
 /// Highlight styles intern as new dxf entries in the stylesheet.
 
+import { areaOnGrid } from '../shared/grid-bounds'
+import { formulaOnGrid } from './xlsx-structure'
+
 export class CfEditError extends Error {}
 
 export interface CfCellArea {
@@ -353,7 +356,9 @@ function highlightRule(
   const value = rule.value
   const operator = typeof rule.operator === 'string' ? rule.operator : undefined
   const element = (attrs: string, formulas: readonly string[] = []): string => {
-    const body = formulas.map((formula) => `<formula>${escapeXmlText(formula)}</formula>`).join('')
+    const body = formulas
+      .map((formula) => `<formula>${escapeXmlText(formulaOnGrid(formula))}</formula>`)
+      .join('')
     return body === '' ? `<cfRule ${attrs}/>` : `<cfRule ${attrs}>${body}</cfRule>`
   }
   switch (subType) {
@@ -557,7 +562,7 @@ function serializeCfvo(value: unknown, extra = ''): string {
   }
   const raw = config?.value
   if (type === 'formula') {
-    return `<cfvo type="formula" val="${escapeXmlAttribute(String(raw ?? '0'))}"${extra}/>`
+    return `<cfvo type="formula" val="${escapeXmlAttribute(formulaOnGrid(String(raw ?? '0')))}"${extra}/>`
   }
   // CT_Cfvo/@val is xsd:string, so val="NaN" passes schema but the rule never applies.
   const numeric = Number(raw ?? 0)
@@ -618,7 +623,8 @@ function requireColor(input: unknown, what: string): string {
   return parsed
 }
 
-function toRef(range: CfCellArea): string {
+function toRef(area: CfCellArea): string {
+  const range = areaOnGrid(area)
   return range.startRow === range.endRow && range.startColumn === range.endColumn
     ? `${columnToLetters(range.startColumn)}${range.startRow + 1}`
     : `${columnToLetters(range.startColumn)}${range.startRow + 1}` +

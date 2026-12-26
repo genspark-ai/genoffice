@@ -335,6 +335,11 @@ export class XlsxSidecarClient {
       child = spawn(this.binaryPath, [], {
         stdio: ['pipe', 'pipe', 'pipe'],
         windowsHide: true,
+        // for TODAY and NOW
+        env: {
+          ...process.env,
+          GENOFFICE_TIME_ZONE: Intl.DateTimeFormat().resolvedOptions().timeZone,
+        },
       })
     } catch (error) {
       // Synchronous spawn failures ("spawn UNKNOWN") carry no path in the

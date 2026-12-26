@@ -122,6 +122,7 @@ import {
   mergeLocales,
   RANGE_TYPE,
   ThemeService,
+  UndoCommand,
   UniverInstanceType,
   type ICellData,
   type IRange,
@@ -276,7 +277,7 @@ import type {
   WorkbookFile,
   WorkbookVisualObject,
 } from '../shared/desktop-api'
-import type { StructuralJournalOp } from './edit-journal'
+import type { RowColumnJournalOp, StructuralJournalOp } from './edit-journal'
 import {
   AUTO_FILL_COMMAND,
   AUTO_FULL_LOAD_DELAY_MS,
@@ -400,6 +401,7 @@ import { installFilteredCopyHook } from './filtered-copy'
 import { installRuleMoves } from './rule-moves'
 import { installSortFormulaRefs } from './sort-formula-refs'
 import { installPinyinSortCompare } from './sort-pinyin-compare'
+import { installDeletedLineInfo } from './deleted-line-info'
 import { installFilterRangeOutlineSuppression } from './filter-range-outline'
 import { createSheetTabActions } from './sheet-tab-actions'
 import { installVeryHiddenSheetGuard } from './very-hidden-sheets'
@@ -542,12 +544,16 @@ import { installLeadingSignFormula } from './leading-sign-formula-runtime'
 import { installGraphemeDelete } from './delete-grapheme'
 import { repaintCellText } from './display-repaint'
 import { installNumberFormatFix } from './numfmt-fix'
+import { installDateFunctions } from './date-functions'
+import { installDefinedNameCacheFix } from './defined-name-cache'
 import { installIfsEmptySetFix } from './ifs-empty-set'
 import { installExcel365Aggregators } from './excel-365-aggregators'
 import { installExcel365Functions } from './excel-365-functions'
 import { installFormulaLocaleCoercion } from './formula-locale-coercion'
 import { installCriteriaCompareCacheFix } from './criteria-compare-cache'
+import { installRangeAggregateCache } from './range-aggregate-cache'
 import { installRateFallback } from './rate-function'
+import { installYearfracFix } from './yearfrac-function'
 import { installLookupArrayVectorFix } from './lookup-vector'
 import {
   handleRibbonCommand as handleRibbonCommandImpl,
@@ -601,6 +607,7 @@ import { VisualDialog, type SizeDialogResult } from './VisualDialogs'
 
 import {
   cellImageAddAt,
+  cellsWithin,
   createEditJournal,
   fileCellImageAt,
   isSheetRemoved,
@@ -625,7 +632,10 @@ import {
   recordSheetRemove,
   recordSheetRename,
   recordStructuralOp,
+  restoreRemoved,
+  shiftOrRestore,
   shiftVisualForStructuralOp,
+  whenUndone,
 } from './edit-journal'
 import { shiftPinnedCells } from './formula-closure'
 import { getLang, t, aiLangDirective } from './i18n/locale'
@@ -2732,6 +2742,8 @@ export function App({
     const ruleMovesDisposable = installRuleMoves(runtime)
     // CJK text sorts by pinyin instead of code point in the built-in sort comparator.
     const pinyinSortCompareDisposable = installPinyinSortCompare(runtime)
+    // Undoing a deletion gives heights and hidden rows back to the right rows.
+    const deletedLineInfoDisposable = installDeletedLineInfo(runtime)
     const cellImageClearDisposable = installCellImageClear(runtime, {
       state: () => lazyWorkbookRef.current,
       changed: (state) => {
@@ -2789,11 +2801,17 @@ export function App({
     })
     // RATE converges near -100% via bisection instead of erroring.
     const rateFallbackDisposable = installRateFallback(runtime)
+    // YEARFRAC basis 1 counts one whole year as 1, not 0.9986.
+    const yearfracDisposable = installYearfracFix(runtime)
     // LOOKUP over a 2-D lookup_vector still answers from result_vector, the
     // way Excel reduces the range, instead of the engine's array form.
     const lookupVectorDisposable = installLookupArrayVectorFix(runtime)
     // MINIFS/MAXIFS over zero matching cells return 0, not blank.
     const ifsEmptySetDisposable = installIfsEmptySetFix(runtime)
+    // TODAY is the local date, and EDATE stays within the month.
+    const dateFunctionsDisposable = installDateFunctions(runtime)
+    // SUM(Costs) uses the new cells of Costs after a row was inserted there.
+    const definedNameCacheDisposable = installDefinedNameCacheFix(runtime)
     // GROUPBY/PIVOTBY with Excel's bare-function argument shape.
     const excel365AggregatorsDisposable = installExcel365Aggregators(runtime)
     const excel365Disposable = installExcel365Functions(runtime)
@@ -2804,6 +2822,8 @@ export function App({
     // Repeated *IF(S) '=' compares on text columns survive the inverted-
     // index cache when the criteria was number-coerced ("2026-06").
     const criteriaCompareCacheDisposable = installCriteriaCompareCacheFix()
+    // =B2/SUM($B$2:$B$9001) in 9,000 rows adds up the range once, not 9,000 times.
+    const rangeAggregateCacheDisposable = installRangeAggregateCache()
     // Escaped quotes ("") no longer shift lexer indices and silently
     // rewrite committed formulas.
     const formulaLexerFixDisposable = installFormulaLexerFix(runtime)
@@ -3145,6 +3165,8 @@ export function App({
         rereadChartCells()
       }
     })
+    /// The rows or columns that an undo has just put back.
+    let linesBack: { readonly sheetId: string; readonly op: RowColumnJournalOp } | null = null
     const journalDisposable = runtime.univerAPI.addEvent(
       runtime.univerAPI.Event.CommandExecuted,
       (event) => {
@@ -3218,6 +3240,7 @@ export function App({
           | {
               unitId?: string
               subUnitId?: string
+              trigger?: string
               cellValue?: unknown
               range?: IRange
               ranges?: IRange[]
@@ -3696,11 +3719,12 @@ export function App({
               ops.pop()
             }
           }
-          recordStructuralOp(
+          const { undone, inFile } = recordStructuralOp(
             state.editJournal,
             structuralSheetId,
             structuralOp,
             structuralSheetName,
+            params.range,
           )
           if (structuralOp.kind === 'move-rows') {
             const outline = sheetOutline(state, structuralSheetId)
@@ -3714,12 +3738,21 @@ export function App({
           }
           if (rowColumn) {
             const outline = sheetOutline(state, structuralSheetId)
+            const entries = rowColumn.axis === 'row' ? outline.rows : outline.cols
+            const { index, count } = structuralOp
+            if (rowColumn.kind.startsWith('remove')) {
+              const removed = [...entries].filter(([at]) => at >= index && at < index + count)
+              whenUndone(structuralOp, () => {
+                for (let at = index; at < index + count; at += 1) entries.delete(at)
+                for (const [at, entry] of removed) entries.set(at, entry)
+              })
+            }
             const filled = shiftOutlineEntries(
-              rowColumn.axis === 'row' ? outline.rows : outline.cols,
-              structuralOp.index,
-              rowColumn.kind.startsWith('insert') ? structuralOp.count : -structuralOp.count,
+              entries,
+              index,
+              rowColumn.kind.startsWith('insert') ? count : -count,
             )
-            if (filled > 0) {
+            if (filled > 0 && !inFile) {
               recordStructuralOp(state.editJournal, structuralSheetId, {
                 kind: rowColumn.axis === 'row' ? 'set-rows-outline' : 'set-cols-outline',
                 start: structuralOp.index,
@@ -3739,16 +3772,23 @@ export function App({
               structuralSheetId,
               structuralSheetName,
               structuralOp,
+              undone,
             )
           })
           refreshLazyVisuals(state)
           // Allow-edit ranges are kept in screen space; the page-break
           // overlay's boundaries moved with the rows/columns too.
           const protectedRanges = state.sheetProtectedRanges.get(structuralSheetId)
-          if (protectedRanges && protectedRanges.length > 0) {
+          if (protectedRanges) {
             state.sheetProtectedRanges.set(
               structuralSheetId,
-              mapProtectedRanges(protectedRanges, [structuralOp]),
+              shiftOrRestore(
+                [`protected ${structuralSheetId}`],
+                protectedRanges,
+                structuralOp,
+                undone,
+                (ranges) => mapProtectedRanges(ranges, [structuralOp]),
+              ),
             )
           }
           if (pageBreakLayersRef.current.has(structuralSheetId)) {
@@ -3774,7 +3814,23 @@ export function App({
               if (cell.f !== undefined) shifted.delete(key)
             }
             state.closure.pinned.set(params.subUnitId, shifted)
+            if (rowColumn?.kind.startsWith('remove')) {
+              const { index, count } = structuralOp
+              const removed = [...pinnedClosure].filter(([key, cell]) => {
+                const line = Number(key.split(':')[rowColumn.axis === 'row' ? 0 : 1])
+                return line >= index && line < index + count && cell.f === undefined
+              })
+              whenUndone(structuralOp, () => {
+                const pinned = state.closure.pinned.get(structuralSheetId) ?? []
+                state.closure.pinned.set(structuralSheetId, new Map([...pinned, ...removed]))
+              })
+            }
           }
+          if (undone) restoreRemoved(undone)
+          linesBack =
+            inFile && 'index' in structuralOp
+              ? { sheetId: structuralSheetId, op: structuralOp }
+              : null
           // The recalc fallback reads the on-disk file; structural edits
           // desync every coordinate, so its overlays must not re-apply.
           state.recalc.overlay.clear()
@@ -3823,6 +3879,16 @@ export function App({
         ) {
           return
         }
+        // The undo of a deletion goes on with the cells that the window had. The file
+        // and the journal have them again, so they aren't edits.
+        const cellsBack =
+          event.id === SET_RANGE_VALUES_MUTATION &&
+          params.trigger === UndoCommand.id &&
+          linesBack?.sheetId === params.subUnitId &&
+          cellsWithin(linesBack.op, cellValueBounds(params.cellValue))
+            ? new Map(state.editJournal.cells.get(params.subUnitId))
+            : null
+        linesBack = null
         const recorded =
           event.id === SET_NUMFMT_MUTATION
             ? recordSetNumfmt(state.editJournal, params.subUnitId, params)
@@ -3834,6 +3900,7 @@ export function App({
                   params.cellValue,
                   sharedFormulaResolverFor(runtime, params.subUnitId),
                 )
+        if (cellsBack) state.editJournal.cells.set(params.subUnitId, cellsBack)
         if (recorded.length === 0) return
         setPendingEdits(journalSize(state.editJournal))
         const contentEdited = recorded.some(
@@ -4501,6 +4568,7 @@ export function App({
       sortFormulaRefsDisposable.dispose()
       ruleMovesDisposable.dispose()
       pinyinSortCompareDisposable.dispose()
+      deletedLineInfoDisposable.dispose()
       cellImageClearDisposable.dispose()
       tsvClipboardDisposable.dispose()
       formulaViewDisposable.dispose()
@@ -4521,12 +4589,16 @@ export function App({
       errorAlignDisposable.dispose()
       cellFilenameDisposable.dispose()
       rateFallbackDisposable.dispose()
+      yearfracDisposable.dispose()
       lookupVectorDisposable.dispose()
       ifsEmptySetDisposable.dispose()
+      dateFunctionsDisposable.dispose()
+      definedNameCacheDisposable.dispose()
       excel365AggregatorsDisposable.dispose()
       excel365Disposable.dispose()
       localeCoercionDisposable.dispose()
       criteriaCompareCacheDisposable.dispose()
+      rangeAggregateCacheDisposable.dispose()
       formulaLexerFixDisposable.dispose()
       sheetRenameFixDisposable.dispose()
       selectionWrapGuardDisposable.dispose()

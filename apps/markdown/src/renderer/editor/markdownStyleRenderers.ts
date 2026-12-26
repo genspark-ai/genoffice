@@ -189,7 +189,15 @@ export function renderTable(
   h: MarkdownRendererHelpers,
   ctx: RenderContext,
 ): string {
-  const out = Table.config.renderMarkdown!(node, h, ctx).replace(/^\n+|\n+$/g, '')
+  // Marks and atoms (wiki links, code, math, images) render their own text, so a
+  // bare `|` is escaped here, once per cell. A pipe is bare after an even number
+  // of backslashes, which is also how marked splits the row.
+  const cellHelpers: MarkdownRendererHelpers = {
+    ...h,
+    renderChildren: (nodes, separator) =>
+      h.renderChildren(nodes, separator).replace(/(?<!\\)((?:\\\\)*)\|/g, '$1\\|'),
+  }
+  const out = Table.config.renderMarkdown!(node, cellHelpers, ctx).replace(/^\n+|\n+$/g, '')
   if (activeMarkdownStyle().tableAligned) return out
   return out
     .split('\n')

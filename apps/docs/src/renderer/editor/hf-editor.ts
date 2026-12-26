@@ -676,7 +676,7 @@ const KEEP_OPEN_SELECTOR = '.ribbon, [data-rb-panel], .modal, .modal-backdrop, .
 
 export interface HfEditorHandle {
   editor: Editor
-  /** current content when it differs from the mounted value */
+  /** current content when it differs from the mounted value, or from the last commit */
   changed(): HeaderFooter | null
   /** commit (when changed), destroy the editor and report the exit */
   exit(): void
@@ -756,10 +756,12 @@ export function mountHfEditor(
   // compared after schema normalization, so untouched null attrs never read as an edit
   const initialDoc = editor.getJSON() as PmNode
   const initialSig = JSON.stringify(initialDoc)
+  // moves on with each commit: going back to the initial text after one is a change, too
+  let committedSig = initialSig
 
   const changed = (): HeaderFooter | null => {
     const doc = editor.getJSON() as PmNode
-    return JSON.stringify(doc) === initialSig ? null : hfValueFromDoc(doc, value, initialDoc)
+    return JSON.stringify(doc) === committedSig ? null : hfValueFromDoc(doc, value, initialDoc)
   }
   let exited = false
   // Word lays the page out again as the part grows: a pause in typing commits
@@ -769,7 +771,9 @@ export function mountHfEditor(
     liveTimer = null
     if (exited) return
     const next = changed()
-    if (next) opts.onCommit(next)
+    if (!next) return
+    committedSig = JSON.stringify(editor.getJSON())
+    opts.onCommit(next)
   }
   scheduleLive = () => {
     if (liveTimer) clearTimeout(liveTimer)
@@ -800,14 +804,14 @@ export function mountHfEditor(
     if (liveTimer) clearTimeout(liveTimer)
     host.removeEventListener('focusout', onFocusOut)
     window.removeEventListener(HF_COMMIT_EVENT, onCommitEvent)
-    const edited = changed()
-    const next = commit ? edited : null
+    const edited = JSON.stringify(editor.getJSON()) !== initialSig
+    const next = commit ? changed() : null
     // a discarded strip still counts: its owner drained or replaced what it held
     if (opts.storyKey) {
       keepIgnoredOnce(opts.storyKey, editor.state)
       keepStoryGrammar(opts.storyKey, editor.state)
     }
-    subEditorClosing(editor, edited !== null)
+    subEditorClosing(editor, edited)
     dropActiveSubEditor(editor)
     editor.destroy()
     if (next) opts.onCommit(next)
