@@ -25,6 +25,7 @@ export type AiProviderId =
   | 'cheaperinference'
   | 'atlascloud'
   | 'runcrate'
+  | 'martllm'
   | 'cloudgpu'
   | 'siliconflow'
   | 'ppio'

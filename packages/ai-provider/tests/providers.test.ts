@@ -100,6 +100,15 @@ describe('provider model catalog', () => {
     }
   })
 
+  it('seeds MartLLM with lab-namespaced model ids', () => {
+    const martllm = AI_PROVIDERS.find((provider) => provider.id === 'martllm')!
+    expect(martllm.models).toContain(martllm.defaultModel)
+    expect(martllm.needsBaseUrl).toBeUndefined()
+    for (const model of martllm.models) {
+      expect(model).toMatch(/^[a-z0-9-]+\/[A-Za-z0-9._-]+$/)
+    }
+  })
+
   it('seeds CloudGPU with bare model ids (no vendor prefix)', () => {
     const cloudgpu = AI_PROVIDERS.find((provider) => provider.id === 'cloudgpu')!
     expect(cloudgpu.models).toEqual([

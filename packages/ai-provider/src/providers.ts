@@ -438,6 +438,24 @@ export const AI_PROVIDERS: AiProviderMeta[] = [
     keyPlaceholder: 'rc_live_...',
   },
   {
+    id: 'martllm',
+    label: 'MartLLM',
+    // Lab-namespaced ids exactly as GET https://api.martllm.com/v1/models lists
+    // them (2026-12-26); the rest of the catalog works as-is when typed in.
+    // One key covers text, image, video and audio models; all six seeded ids
+    // accept text and images.
+    models: [
+      'deepseek/deepseek-v4.1-flash',
+      'openai/gpt-6.1-sol',
+      'google/gemini-3.1-pro-preview',
+      'moonshotai/kimi-k3',
+      'openai/gpt-6-luna',
+      'z-ai/glm-5',
+    ],
+    defaultModel: 'deepseek/deepseek-v4.1-flash',
+    keyPlaceholder: 'ull_...',
+  },
+  {
     id: 'cloudgpu',
     label: 'CloudGPU',
     // Bare model ids exactly as GET https://cloudgpu.app/v1/models lists them

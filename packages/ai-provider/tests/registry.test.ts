@@ -161,6 +161,7 @@ describe('provider registry', () => {
       ['cheaperinference', 'claude-sonnet-5', 'https://api.cheaperinference.com/v1'],
       ['atlascloud', 'deepseek-ai/deepseek-v4-pro', 'https://api.atlascloud.ai/v1'],
       ['runcrate', 'deepseek-ai/DeepSeek-V4.1-Flash', 'https://api.runcrate.ai/v1'],
+      ['martllm', 'deepseek/deepseek-v4.1-flash', 'https://api.martllm.com/v1'],
     ]
     for (const [id, model, baseUrl] of cases) {
       expect(AI_PROVIDER_ADAPTERS[id].resolveEndpoint(config(model))).toEqual({
