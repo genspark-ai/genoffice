@@ -196,8 +196,12 @@ const api: DesktopApi = {
     ipcRenderer.invoke('docs:save-theme', defaultName, themeXml),
   deleteTheme: (name: string) => ipcRenderer.invoke('docs:delete-theme', name),
   pickTheme: () => ipcRenderer.invoke('docs:pick-theme'),
-  saveDocxAs: (defaultName: string, data: ArrayBuffer, sourcePath?: string | null, message?: string) =>
-    ipcRenderer.invoke('docs:save-as', defaultName, data, sourcePath ?? null, message),
+  saveDocxAs: (
+    defaultName: string,
+    data: ArrayBuffer,
+    sourcePath?: string | null,
+    message?: string,
+  ) => ipcRenderer.invoke('docs:save-as', defaultName, data, sourcePath ?? null, message),
   saveDocxNew: (defaultName: string, data: ArrayBuffer, message?: string) =>
     ipcRenderer.invoke('docs:save-new', defaultName, data, message),
   saveDocxTo: (path: string, data: ArrayBuffer, overwrite: boolean) =>
@@ -225,7 +229,9 @@ const api: DesktopApi = {
   /** Open the shell versions drawer for this document (ONE panel, 2026-12-24) */
   versionsToggleFor: (path: string) => ipcRenderer.invoke('shell:versions:toggle-for', path),
   /** Buffer bridge: shell main → this view; the renderer answers with bytes */
-  onVersionsBufferRequest: (handler: (reqId: string, purpose: 'stats' | 'diff' | 'commit') => void) => {
+  onVersionsBufferRequest: (
+    handler: (reqId: string, purpose: 'stats' | 'diff' | 'commit') => void,
+  ) => {
     const listener = (_event: unknown, reqId: unknown, purpose: unknown) => {
       if (typeof reqId === 'string') {
         handler(reqId, purpose === 'stats' || purpose === 'diff' ? purpose : 'commit')
@@ -245,9 +251,7 @@ const api: DesktopApi = {
     ipcRenderer.send('shell:versions:buffer-reply', reqId, bytes, text, dirty, error, stats)
   },
   /** shell drawer restore for docx: load the version into the editor */
-  onVersionsRestoreDocx: (
-    handler: (req: { reqId: string; path: string; oid: string }) => void,
-  ) => {
+  onVersionsRestoreDocx: (handler: (req: { reqId: string; path: string; oid: string }) => void) => {
     const listener = (_event: unknown, reqId: unknown, path: unknown, oid: unknown) => {
       if (typeof reqId === 'string' && typeof path === 'string' && typeof oid === 'string') {
         handler({ reqId, path, oid })
@@ -264,11 +268,7 @@ const api: DesktopApi = {
     handler: (req: { reqId: string; path: string; message: string }) => void,
   ) => {
     const listener = (_event: unknown, reqId: unknown, path: unknown, message: unknown) => {
-      if (
-        typeof reqId === 'string' &&
-        typeof path === 'string' &&
-        typeof message === 'string'
-      ) {
+      if (typeof reqId === 'string' && typeof path === 'string' && typeof message === 'string') {
         handler({ reqId, path, message })
       }
     }
@@ -279,8 +279,7 @@ const api: DesktopApi = {
     ipcRenderer.send('shell:versions:commit-docx-reply', reqId, { ok, error })
   },
   /** Status: compare disk bytes against HEAD (dirty detection + change stats) */
-  getVersionsStatus: (path: string) =>
-    ipcRenderer.invoke('docs:versions:status', path),
+  getVersionsStatus: (path: string) => ipcRenderer.invoke('docs:versions:status', path),
   /** Whether external-git mirroring is enabled (default: off) */
   getVersionsMirrorEnabled: () => ipcRenderer.invoke('docs:versions:mirror-enabled'),
   /** Enable or disable external-git mirroring */

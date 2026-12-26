@@ -7148,10 +7148,7 @@ function registerTabsIpc(): void {
 
   /** disk-text cache for the status poll, (mtimeMs, size) keyed like the docs
    *  pane's BH-J cache: an unchanged file between ticks skips read+extract */
-  const diskTextCache = new Map<
-    string,
-    { mtimeNs: bigint; size: bigint; text: string | null }
-  >()
+  const diskTextCache = new Map<string, { mtimeNs: bigint; size: bigint; text: string | null }>()
   const DISK_TEXT_CACHE_MAX = 32
   /** HEAD text per (path, headOid): the poll compared against it every tick
    *  and re-inflated + re-extracted the blob each time (docx/xlsx/pptx are
@@ -7370,7 +7367,8 @@ function registerTabsIpc(): void {
   ): Promise<{ ok: boolean; error?: string }> => {
     const wcId = viewWcIdForPath(path)
     const wc = wcId !== null ? webContents.fromId(wcId) : null
-    if (!wc || wc.isDestroyed()) return Promise.resolve({ ok: false, error: 'document view unavailable' })
+    if (!wc || wc.isDestroyed())
+      return Promise.resolve({ ok: false, error: 'document view unavailable' })
     const reqId = randomUUID()
     return new Promise((resolve) => {
       const timer = setTimeout(() => {
@@ -7548,10 +7546,7 @@ function registerTabsIpc(): void {
     return await Promise.race([
       work,
       new Promise<VersionsCommitResult>((resolve) => {
-        const timer = setTimeout(
-          () => resolve({ ok: false, error: 'commit timed out' }),
-          20_000,
-        )
+        const timer = setTimeout(() => resolve({ ok: false, error: 'commit timed out' }), 20_000)
         work.then(
           () => clearTimeout(timer),
           () => clearTimeout(timer),
@@ -7694,7 +7689,9 @@ function registerTabsIpc(): void {
         docPath: path,
         zipPath: target,
       })
-      return res.ok ? { ok: true, versions: res.versions } : { ok: false, error: res.error ?? 'export failed' }
+      return res.ok
+        ? { ok: true, versions: res.versions }
+        : { ok: false, error: res.error ?? 'export failed' }
     } finally {
       exportingVersions = false
     }
@@ -7751,22 +7748,20 @@ function registerTabsIpc(): void {
       const cached = gitCredentialCache.get(remoteUrl)
       if (cached) return cached
       const reqId = `gitauth-${++gitAuthSeq}`
-      const creds = await new Promise<{ username: string; password: string } | null>(
-        (resolve) => {
-          const timer = setTimeout(() => {
-            gitAuthWaiters.delete(reqId)
-            resolve(null)
-          }, 60_000)
-          gitAuthWaiters.set(reqId, (answer) => {
-            clearTimeout(timer)
-            resolve(answer)
-          })
-          shellWindow?.webContents.send(VERSIONS_CHANNELS.gitAuthRequest, {
-            reqId,
-            url: remoteUrl,
-          })
-        },
-      )
+      const creds = await new Promise<{ username: string; password: string } | null>((resolve) => {
+        const timer = setTimeout(() => {
+          gitAuthWaiters.delete(reqId)
+          resolve(null)
+        }, 60_000)
+        gitAuthWaiters.set(reqId, (answer) => {
+          clearTimeout(timer)
+          resolve(answer)
+        })
+        shellWindow?.webContents.send(VERSIONS_CHANNELS.gitAuthRequest, {
+          reqId,
+          url: remoteUrl,
+        })
+      })
       if (!creds) return null
       gitCredentialCache.set(remoteUrl, creds)
       return creds
@@ -7849,7 +7844,7 @@ function registerTabsIpc(): void {
     // editor-unsaved only: disk-vs-HEAD dirtiness is `status.changed`, which
     // the panel reads separately. Mixing them mislabeled a saved-but-uncommitted
     // disk change as "editor dirty" and made the panel open the wrong diff mode.
-    const dirty = live.dirty || ((await docxDirty()) === true)
+    const dirty = live.dirty || (await docxDirty()) === true
     try {
       // the owning app computed buffer-vs-HEAD with its own extractor (docs:
       // same docxToText as HEAD, cached head text) — use it directly
@@ -7879,9 +7874,7 @@ function registerTabsIpc(): void {
       if (cached && cached.headOid === headOid && cached.liveText === liveText) {
         return { dirty, added: cached.added, removed: cached.removed }
       }
-      const textHead = st.headOid
-        ? await headTextFor(userDataDir, path, st.headOid, format)
-        : ''
+      const textHead = st.headOid ? await headTextFor(userDataDir, path, st.headOid, format) : ''
       if (textHead === null) return { dirty }
       const diff = diffTexts(textHead, liveText)
       bufferStatsCache.set(path, {
@@ -7903,62 +7896,57 @@ function registerTabsIpc(): void {
 
   // CHANGES section diff: HEAD against the live buffer (bridge) or the disk
   // file — the +N/−N line opens it, exactly like the docs pane's buffer diff
-  ipcMain.handle(
-    VERSIONS_CHANNELS.diffHead,
-    async (event, path: unknown, mode: unknown) => {
-      if (!isChromeSender(event.sender.id)) return null
-      if (typeof path !== 'string' || !isTabPath(path)) return null
-      if (mode !== 'buffer' && mode !== 'disk') return null
-      try {
-        const userDataDir = app.getPath('userData')
-        const st = await versionStatus({ userDataDir, docPath: path })
-        const format = formatFromPath(path)
-        // no HEAD yet (brand-new document): diff against the empty baseline
-        let textHead: string | null = ''
-        let headBytes: Uint8Array = new Uint8Array(0)
-        if (st.headOid) {
-          textHead = await headTextFor(userDataDir, path, st.headOid, format)
-          if (textHead === null) return null
-          const hb = await readVersion({ userDataDir, docPath: path, oid: st.headOid })
-          if (!hb) return null
-          headBytes = hb
+  ipcMain.handle(VERSIONS_CHANNELS.diffHead, async (event, path: unknown, mode: unknown) => {
+    if (!isChromeSender(event.sender.id)) return null
+    if (typeof path !== 'string' || !isTabPath(path)) return null
+    if (mode !== 'buffer' && mode !== 'disk') return null
+    try {
+      const userDataDir = app.getPath('userData')
+      const st = await versionStatus({ userDataDir, docPath: path })
+      const format = formatFromPath(path)
+      // no HEAD yet (brand-new document): diff against the empty baseline
+      let textHead: string | null = ''
+      let headBytes: Uint8Array = new Uint8Array(0)
+      if (st.headOid) {
+        textHead = await headTextFor(userDataDir, path, st.headOid, format)
+        if (textHead === null) return null
+        const hb = await readVersion({ userDataDir, docPath: path, oid: st.headOid })
+        if (!hb) return null
+        headBytes = hb
+      }
+      let textOther: string | null = null
+      let otherBytes: Uint8Array | null = null
+      if (mode === 'buffer') {
+        const live = await requestLiveBuffer(path, 'diff')
+        // serialized bytes first (docs serializes the buffer and extracts
+        // with the SAME docxToText as HEAD); the app's cheap live text is
+        // the fallback for text-only bridges; an app that answers neither
+        // (pdf pending edits) falls back to disk so the user still sees the
+        // saved working-tree difference
+        if (live?.bytes) {
+          otherBytes = live.bytes
+          textOther = await extractText(live.bytes, format)
         }
-        let textOther: string | null = null
-        let otherBytes: Uint8Array | null = null
-        if (mode === 'buffer') {
-          const live = await requestLiveBuffer(path, 'diff')
-          // serialized bytes first (docs serializes the buffer and extracts
-          // with the SAME docxToText as HEAD); the app's cheap live text is
-          // the fallback for text-only bridges; an app that answers neither
-          // (pdf pending edits) falls back to disk so the user still sees the
-          // saved working-tree difference
-          if (live?.bytes) {
-            otherBytes = live.bytes
-            textOther = await extractText(live.bytes, format)
-          }
-          if (textOther === null && live?.text != null) textOther = live.text
-          if (textOther === null && existsSync(path)) {
-            otherBytes = new Uint8Array(await readFile(path))
-            textOther = await extractText(otherBytes, format)
-          }
-          if (textOther === null) return null
-        } else {
-          if (!existsSync(path)) return null
+        if (textOther === null && live?.text != null) textOther = live.text
+        if (textOther === null && existsSync(path)) {
           otherBytes = new Uint8Array(await readFile(path))
           textOther = await extractText(otherBytes, format)
         }
-        if (textHead === null || textOther === null) return null
-        return {
-          ...diffTexts(textHead, textOther),
-          ...(otherBytes
-            ? { contentChanged: !documentsHaveSameContent(headBytes, otherBytes) }
-            : {}),
-        }
-      } catch {
-        return null
+        if (textOther === null) return null
+      } else {
+        if (!existsSync(path)) return null
+        otherBytes = new Uint8Array(await readFile(path))
+        textOther = await extractText(otherBytes, format)
       }
-    },
-  )
+      if (textHead === null || textOther === null) return null
+      return {
+        ...diffTexts(textHead, textOther),
+        ...(otherBytes ? { contentChanged: !documentsHaveSameContent(headBytes, otherBytes) } : {}),
+      }
+    } catch {
+      return null
+    }
+  })
 
   // commit broadcast: an open drawer repaints the moment any app commits
   onVersionsCommitted(({ docPath, headOid }) => {

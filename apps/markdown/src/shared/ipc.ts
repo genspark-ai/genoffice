@@ -359,7 +359,12 @@ export interface MarkdownApi {
   onVersionsBufferRequest(
     handler: (reqId: string, purpose: 'stats' | 'diff' | 'commit') => void,
   ): () => void
-  versionsBufferReply(reqId: string, bytes: Uint8Array | null, text: string | null, dirty: boolean): void
+  versionsBufferReply(
+    reqId: string,
+    bytes: Uint8Array | null,
+    text: string | null,
+    dirty: boolean,
+  ): void
   /** Take the md path pending for this view (queued at tab creation); null = new untitled document */
   consumePending(): Promise<string | null>
   /**

@@ -52,7 +52,10 @@ test('shell versions panel lists and diffs versions of a non-docs document', asy
     }
     if (!shellWin) {
       throw new Error(
-        `no tab-versions-btn; windows: ${launched.app.windows().map((w) => w.url().slice(0, 60)).join(' | ')}`,
+        `no tab-versions-btn; windows: ${launched.app
+          .windows()
+          .map((w) => w.url().slice(0, 60))
+          .join(' | ')}`,
       )
     }
 

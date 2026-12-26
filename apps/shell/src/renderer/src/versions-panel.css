@@ -12,10 +12,10 @@
   width: 340px;
   display: flex;
   flex-direction: column;
-  background: var(--surface, #fff);
-  color: var(--text, #1f2328);
+  background: var($1);
+  color: var($1);
   font: 12px/1.45 var(--font-ui, system-ui, sans-serif);
-  border-left: 1px solid var(--border, #d0d7de);
+  border-left: 1px solid var($1);
   /* above the tab strip (z-index 10): the diff overlay/modal must cover the
      whole window including the strip, while the closed drawer itself starts
      at top:40px so it never overlaps it */
@@ -25,7 +25,7 @@
 .sv-head {
   flex: none;
   padding: 8px 10px 6px;
-  border-bottom: 1px solid var(--border, #d0d7de);
+  border-bottom: 1px solid var($1);
 }
 
 .sv-head-top {
@@ -51,20 +51,20 @@
   background: none;
   cursor: pointer;
   font-size: 12px;
-  color: var(--text-dim, #656d76);
+  color: var($1);
   border-radius: 3px;
   padding: 2px 6px;
   line-height: 1;
 }
 
 .sv-close-btn:hover {
-  background: var(--hover, #eaeef2);
+  background: var($1);
 }
 
 .sv-path {
   margin-top: 2px;
   font-size: 11px;
-  color: var(--text-dim, #656d76);
+  color: var($1);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -73,7 +73,7 @@
 .sv-ro-hint {
   margin-top: 2px;
   font-size: 10px;
-  color: var(--text-dim, #656d76);
+  color: var($1);
   opacity: 0.85;
 }
 
@@ -85,7 +85,7 @@
 
 .sv-empty {
   padding: 14px 12px;
-  color: var(--text-dim, #656d76);
+  color: var($1);
 }
 
 .sv-node {
@@ -97,12 +97,12 @@
 }
 
 .sv-node:hover {
-  background: var(--hover, #eaeef2);
+  background: var($1);
 }
 
 .sv-node-selected {
-  background: var(--hover, #eaeef2);
-  border-left-color: var(--accent, #0969da);
+  background: var($1);
+  border-left-color: var($1);
 }
 
 .sv-dot {
@@ -150,7 +150,7 @@
 .sv-time {
   flex: none;
   margin-left: auto;
-  color: var(--text-dim, #656d76);
+  color: var($1);
   opacity: 0.8;
 }
 
@@ -158,7 +158,7 @@
   display: flex;
   gap: 6px;
   margin-top: 1px;
-  color: var(--text-dim, #656d76);
+  color: var($1);
   font-size: 10px;
 }
 
@@ -167,7 +167,7 @@
 }
 
 .sv-external {
-  color: var(--accent, #0969da);
+  color: var($1);
 }
 
 .sv-hint {
@@ -176,9 +176,9 @@
   gap: 6px;
   margin: 6px 12px;
   padding: 4px 8px;
-  border: 1px solid var(--border, #d0d7de);
+  border: 1px solid var($1);
   border-radius: 4px;
-  color: var(--text-dim, #656d76);
+  color: var($1);
 }
 
 .sv-hint button {
@@ -186,7 +186,7 @@
   background: none;
   cursor: pointer;
   margin-left: auto;
-  color: var(--text-dim, #656d76);
+  color: var($1);
 }
 
 /* ─── diff modal ─── */
@@ -195,7 +195,7 @@
   position: fixed;
   inset: 0;
   z-index: 100;
-  background: rgba(0, 0, 0, 0.45);
+  background: var(--color-bg-overlay);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -203,8 +203,8 @@
 }
 
 .sv-modal {
-  background: var(--surface, #fff);
-  border: 1px solid var(--border, #d0d7de);
+  background: var($1);
+  border: 1px solid var($1);
   border-radius: 6px;
   width: min(860px, 100%);
   max-height: 100%;
@@ -219,12 +219,12 @@
   align-items: center;
   justify-content: space-between;
   padding: 8px 10px;
-  border-bottom: 1px solid var(--border, #d0d7de);
+  border-bottom: 1px solid var($1);
   font-weight: 700;
 }
 
 .sv-hunk {
-  border-top: 1px solid var(--border, #d0d7de);
+  border-top: 1px solid var($1);
 }
 
 .sv-hunk-head {
@@ -232,7 +232,7 @@
   gap: 6px;
   padding: 4px 10px;
   cursor: pointer;
-  color: var(--text-dim, #656d76);
+  color: var($1);
   font-family: var(--font-mono, monospace);
   font-size: 10px;
 }
@@ -247,18 +247,18 @@
 }
 
 .sv-line-add {
-  background: color-mix(in srgb, var(--success, #22863a) 12%, transparent);
+  background: color-mix(in srgb, var($1) 12%, transparent);
 }
 
 .sv-line-del {
-  background: color-mix(in srgb, var(--danger, #cf222e) 12%, transparent);
+  background: color-mix(in srgb, var($1) 12%, transparent);
 }
 
 .sv-line-no {
   flex: none;
   width: 34px;
   text-align: right;
-  color: var(--text-dim, #656d76);
+  color: var($1);
   opacity: 0.7;
   user-select: none;
 }
@@ -270,12 +270,12 @@
 }
 
 .sv-word-add {
-  background: color-mix(in srgb, var(--success, #22863a) 30%, transparent);
+  background: color-mix(in srgb, var($1) 30%, transparent);
   font-weight: 700;
 }
 
 .sv-word-del {
-  background: color-mix(in srgb, var(--danger, #cf222e) 30%, transparent);
+  background: color-mix(in srgb, var($1) 30%, transparent);
   text-decoration: line-through;
 }
 
@@ -287,7 +287,7 @@
   gap: 6px;
   margin-top: 3px;
   font-size: 10px;
-  color: var(--text-dim, #656d76);
+  color: var($1);
   min-width: 0;
 }
 
@@ -314,7 +314,7 @@
 .sv-notice {
   margin-top: 3px;
   font-size: 10px;
-  color: var(--danger, #cf222e);
+  color: var($1);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -323,7 +323,7 @@
 .sv-section {
   flex: none;
   padding: 6px 10px;
-  border-bottom: 1px solid var(--border, #d0d7de);
+  border-bottom: 1px solid var($1);
 }
 
 .sv-section-label {
@@ -334,7 +334,7 @@
   font-weight: 700;
   letter-spacing: 0.4px;
   text-transform: uppercase;
-  color: var(--text-dim, #656d76);
+  color: var($1);
   margin-bottom: 4px;
 }
 
@@ -346,11 +346,11 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  color: var(--text-dim, #656d76);
+  color: var($1);
 }
 
 .sv-changes-check {
-  color: var(--success, #22863a);
+  color: var($1);
   font-weight: 700;
 }
 
@@ -366,11 +366,11 @@
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: var(--warning, #bf8700);
+  background: var($1);
 }
 
 .sv-changes-text {
-  color: var(--warning, #bf8700);
+  color: var($1);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -386,12 +386,12 @@
 }
 
 .sv-changes-stat-add {
-  color: var(--success, #22863a);
+  color: var($1);
   font-weight: 700;
 }
 
 .sv-changes-stat-del {
-  color: var(--danger, #cf222e);
+  color: var($1);
   font-weight: 700;
 }
 
@@ -414,7 +414,7 @@
 }
 
 .sv-changes-stat-diff {
-  color: var(--accent, #0969da);
+  color: var($1);
   font-weight: 700;
 }
 
@@ -428,10 +428,10 @@
   min-width: 0;
   font: inherit;
   padding: 3px 6px;
-  border: 1px solid var(--border, #d0d7de);
+  border: 1px solid var($1);
   border-radius: 4px;
-  background: var(--surface, #fff);
-  color: var(--text, #1f2328);
+  background: var($1);
+  color: var($1);
 }
 
 .sv-commit-btn {
@@ -439,10 +439,10 @@
   font: inherit;
   font-weight: 600;
   padding: 3px 10px;
-  border: 1px solid var(--accent, #0969da);
+  border: 1px solid var($1);
   border-radius: 4px;
-  background: var(--accent, #0969da);
-  color: #fff;
+  background: var($1);
+  color: var(--accent-text);
   cursor: pointer;
 }
 
@@ -470,7 +470,7 @@
   width: 26px;
   height: 14px;
   border-radius: 7px;
-  background: var(--border, #d0d7de);
+  background: var($1);
   position: relative;
   transition: background 0.15s;
 }
@@ -483,12 +483,12 @@
   width: 10px;
   height: 10px;
   border-radius: 50%;
-  background: #fff;
+  background: var(--accent-text);
   transition: transform 0.15s;
 }
 
 .sv-mirror input:checked + .sv-mirror-switch {
-  background: var(--accent, #0969da);
+  background: var($1);
 }
 
 .sv-mirror input:checked + .sv-mirror-switch::after {
@@ -521,7 +521,7 @@
 .sv-line-connector {
   flex: 1;
   width: 1px;
-  background: var(--border, #d0d7de);
+  background: var($1);
   margin: 2px 0;
 }
 
@@ -536,37 +536,37 @@
   font: inherit;
   font-size: 11px;
   padding: 1px 8px;
-  border: 1px solid var(--border, #d0d7de);
+  border: 1px solid var($1);
   border-radius: 4px;
-  background: var(--surface, #fff);
-  color: var(--text, #1f2328);
+  background: var($1);
+  color: var($1);
   cursor: pointer;
 }
 
 .sv-restore-btn:hover,
 .sv-diff-btn:hover {
-  background: var(--hover, #eaeef2);
+  background: var($1);
 }
 
 .sv-from-badge {
   font-size: 10px;
-  color: var(--accent, #0969da);
-  border: 1px solid var(--accent, #0969da);
+  color: var($1);
+  border: 1px solid var($1);
   border-radius: 4px;
   padding: 1px 6px;
 }
 
 .sv-node-confirm {
-  background: var(--hover, #eaeef2);
-  border-left-color: var(--warning, #bf8700);
+  background: var($1);
+  border-left-color: var($1);
 }
 
 .sv-confirm {
   margin-top: 4px;
   padding: 4px 6px;
-  border: 1px solid var(--warning, #bf8700);
+  border: 1px solid var($1);
   border-radius: 4px;
-  color: var(--text-dim, #656d76);
+  color: var($1);
 }
 
 .sv-confirm-actions {
@@ -584,7 +584,7 @@
   border: 1px solid transparent;
   border-radius: 4px;
   background: transparent;
-  color: var(--text-dim, #656d76);
+  color: var($1);
   cursor: pointer;
   opacity: 0;
 }
@@ -594,15 +594,15 @@
   opacity: 1;
 }
 .sv-delete-btn:hover {
-  color: var(--danger, #cf222e);
-  border-color: var(--danger, #cf222e);
+  color: var($1);
+  border-color: var($1);
 }
 .sv-delete-btn:disabled {
   cursor: default;
   opacity: 0.4;
 }
 .sv-confirm-delete {
-  border-color: var(--danger, #cf222e);
+  border-color: var($1);
 }
 .sv-export-btn {
   display: inline-flex;
@@ -611,12 +611,12 @@
   border: 1px solid transparent;
   border-radius: 4px;
   background: transparent;
-  color: var(--text-dim, #656d76);
+  color: var($1);
   cursor: pointer;
 }
 .sv-export-btn:hover:not(:disabled) {
-  color: var(--text, #1f2328);
-  border-color: var(--border, #d0d7de);
+  color: var($1);
+  border-color: var($1);
 }
 .sv-export-btn:disabled {
   cursor: default;
@@ -633,34 +633,34 @@
   border: 1px solid transparent;
   border-radius: 4px;
   background: transparent;
-  color: var(--text-dim, #656d76);
+  color: var($1);
   cursor: pointer;
 }
 .sv-preview-btn:hover,
 .sv-preview-btn.active {
-  color: var(--accent, #0f7fff);
-  border-color: var(--border, #d0d7de);
+  color: var($1);
+  border-color: var($1);
 }
 .sv-preview {
   margin-top: 4px;
   padding: 4px 6px;
-  border: 1px solid var(--border, #d0d7de);
+  border: 1px solid var($1);
   border-radius: 4px;
-  background: var(--surface, #fff);
+  background: var($1);
 }
 .sv-preview-stats {
   font-size: 10px;
   margin-bottom: 2px;
 }
 .sv-preview-add {
-  color: var(--success, #107c41);
+  color: var($1);
 }
 .sv-preview-del {
-  color: var(--danger, #cf222e);
+  color: var($1);
 }
 .sv-preview-trunc,
 .sv-preview-more {
-  color: var(--text-dim, #656d76);
+  color: var($1);
   font-size: 10px;
 }
 .sv-preview-line {
@@ -669,25 +669,25 @@
   line-height: 1.5;
   white-space: pre-wrap;
   word-break: break-word;
-  color: var(--text-dim, #656d76);
+  color: var($1);
 }
 .sv-preview-line-add {
-  color: var(--success, #107c41);
-  background: color-mix(in srgb, var(--success, #107c41) 10%, transparent);
+  color: var($1);
+  background: color-mix(in srgb, var($1) 10%, transparent);
 }
 .sv-preview-line-del {
-  color: var(--danger, #cf222e);
-  background: color-mix(in srgb, var(--danger, #cf222e) 10%, transparent);
+  color: var($1);
+  background: color-mix(in srgb, var($1) 10%, transparent);
 }
 .sv-preview-open {
   font: inherit;
   font-size: 11px;
   margin-top: 4px;
   padding: 1px 8px;
-  border: 1px solid var(--border, #d0d7de);
+  border: 1px solid var($1);
   border-radius: 4px;
-  background: var(--surface, #fff);
-  color: var(--text, #1f2328);
+  background: var($1);
+  color: var($1);
   cursor: pointer;
 }
 
@@ -706,12 +706,12 @@
   border: 1px solid transparent;
   border-radius: 4px;
   background: transparent;
-  color: var(--text-dim, #656d76);
+  color: var($1);
   cursor: pointer;
 }
 .sv-git-btn:hover:not(:disabled) {
-  color: var(--text, #1f2328);
-  border-color: var(--border, #d0d7de);
+  color: var($1);
+  border-color: var($1);
 }
 .sv-git-btn:disabled {
   cursor: default;
@@ -720,7 +720,7 @@
 .sv-git-path {
   margin-left: auto;
   font-size: 10px;
-  color: var(--text-dim, #656d76);
+  color: var($1);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -729,20 +729,20 @@
 .sv-git-auth {
   margin-top: 4px;
   padding: 4px 6px;
-  border: 1px solid var(--border, #d0d7de);
+  border: 1px solid var($1);
   border-radius: 4px;
-  background: var(--surface, #fff);
+  background: var($1);
   display: flex;
   flex-direction: column;
   gap: 4px;
 }
 .sv-git-auth-tip {
   font-size: 10px;
-  color: var(--text-dim, #656d76);
+  color: var($1);
 }
 .sv-git-auth-url {
   font-size: 10px;
-  color: var(--text-dim, #656d76);
+  color: var($1);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -751,10 +751,10 @@
   font: inherit;
   font-size: 11px;
   padding: 2px 6px;
-  border: 1px solid var(--border, #d0d7de);
+  border: 1px solid var($1);
   border-radius: 4px;
-  background: var(--surface, #fff);
-  color: var(--text, #1f2328);
+  background: var($1);
+  color: var($1);
 }
 
 /* timeline time: absolute stamp primary, relative stays auxiliary
@@ -762,17 +762,17 @@
 .sv-time-rel {
   margin-left: 4px;
   font-size: 10px;
-  color: var(--text-dim, #656d76);
+  color: var($1);
   white-space: nowrap;
 }
 .sv-delete-confirm-btn {
   font: inherit;
   font-size: 11px;
   padding: 1px 8px;
-  border: 1px solid var(--danger, #cf222e);
+  border: 1px solid var($1);
   border-radius: 4px;
-  background: color-mix(in srgb, var(--danger, #cf222e) 12%, transparent);
-  color: var(--danger, #cf222e);
+  background: color-mix(in srgb, var($1) 12%, transparent);
+  color: var($1);
   cursor: pointer;
 }
 /* ── full diff viewer (docs pane DiffViewer parity, 2026-12-24): modes,
@@ -796,14 +796,14 @@
   align-items: center;
   gap: 10px;
   padding: 6px 10px;
-  border-bottom: 1px solid var(--border, #d0d7de);
+  border-bottom: 1px solid var($1);
   flex: none;
   flex-wrap: wrap;
 }
 
 .sv-diff-mode-switch {
   display: flex;
-  border: 1px solid var(--border, #d0d7de);
+  border: 1px solid var($1);
   border-radius: 4px;
   overflow: hidden;
 }
@@ -813,18 +813,18 @@
   font: inherit;
   font-size: 11px;
   border: none;
-  background: var(--surface, #fff);
-  color: var(--text-dim, #656d76);
+  background: var($1);
+  color: var($1);
   cursor: pointer;
 }
 
 .sv-diff-mode-btn + .sv-diff-mode-btn {
-  border-left: 1px solid var(--border, #d0d7de);
+  border-left: 1px solid var($1);
 }
 
 .sv-diff-mode-btn-active {
-  background: var(--accent, #0969da);
-  color: #fff;
+  background: var($1);
+  color: var(--accent-text);
 }
 
 .sv-diff-checkpoints {
@@ -837,20 +837,20 @@
   font: inherit;
   font-size: 11px;
   padding: 2px 4px;
-  border: 1px solid var(--border, #d0d7de);
+  border: 1px solid var($1);
   border-radius: 3px;
-  background: var(--surface, #fff);
-  color: var(--text, #1f2328);
+  background: var($1);
+  color: var($1);
   max-width: 170px;
 }
 
 .sv-diff-swap-btn {
   padding: 2px 6px;
   font-size: 13px;
-  border: 1px solid var(--border, #d0d7de);
+  border: 1px solid var($1);
   border-radius: 3px;
-  background: var(--surface, #fff);
-  color: var(--text-dim, #656d76);
+  background: var($1);
+  color: var($1);
   cursor: pointer;
 }
 
@@ -862,32 +862,32 @@
 }
 
 .sv-diff-stat-add {
-  color: var(--success, #22863a);
+  color: var($1);
 }
 
 .sv-diff-stat-del {
-  color: var(--danger, #cf222e);
+  color: var($1);
 }
 
 .sv-diff-stat-hunks {
-  color: var(--text-dim, #656d76);
+  color: var($1);
   font-weight: 400;
 }
 
 .sv-diff-search-toggle {
   margin-left: auto;
-  border: 1px solid var(--border, #d0d7de);
+  border: 1px solid var($1);
   background: transparent;
   border-radius: 4px;
   padding: 2px 8px;
   cursor: pointer;
   font-size: 13px;
-  color: var(--text-dim, #656d76);
+  color: var($1);
 }
 
 .sv-diff-search-toggle-active {
-  border-color: var(--accent, #0969da);
-  background: color-mix(in srgb, var(--accent, #0969da) 12%, transparent);
+  border-color: var($1);
+  background: color-mix(in srgb, var($1) 12%, transparent);
 }
 
 .sv-diff-search-bar {
@@ -895,36 +895,36 @@
   align-items: center;
   gap: 6px;
   padding: 6px 10px;
-  border-bottom: 1px solid var(--border, #d0d7de);
+  border-bottom: 1px solid var($1);
   flex: none;
 }
 
 .sv-diff-search-input {
   flex: 1;
   min-width: 0;
-  border: 1px solid var(--border, #d0d7de);
+  border: 1px solid var($1);
   border-radius: 4px;
-  background: var(--surface, #fff);
-  color: var(--text, #1f2328);
+  background: var($1);
+  color: var($1);
   padding: 4px 8px;
   font: inherit;
 }
 
 .sv-diff-search-count {
   font-size: 11px;
-  color: var(--text-dim, #656d76);
+  color: var($1);
   min-width: 46px;
   text-align: center;
 }
 
 .sv-diff-search-nav {
-  border: 1px solid var(--border, #d0d7de);
+  border: 1px solid var($1);
   background: transparent;
   border-radius: 4px;
   padding: 2px 8px;
   cursor: pointer;
   font-size: 11px;
-  color: var(--text-dim, #656d76);
+  color: var($1);
 }
 
 .sv-diff-search-nav:disabled {
@@ -933,19 +933,19 @@
 }
 
 .sv-diff-search-hit {
-  background: color-mix(in srgb, var(--warning, #bf8700) 45%, transparent);
+  background: color-mix(in srgb, var($1) 45%, transparent);
   color: inherit;
   border-radius: 2px;
   padding: 0 1px;
 }
 
 .sv-line-current-match {
-  outline: 1px solid var(--warning, #bf8700);
+  outline: 1px solid var($1);
   outline-offset: -1px;
 }
 
 .sv-line-current-match .sv-diff-search-hit {
-  background: color-mix(in srgb, var(--warning, #bf8700) 75%, transparent);
+  background: color-mix(in srgb, var($1) 75%, transparent);
 }
 
 .sv-diff-split-labels {
@@ -953,8 +953,8 @@
   padding: 2px 10px;
   font-size: 10px;
   font-weight: 600;
-  color: var(--text-dim, #656d76);
-  border-bottom: 1px solid var(--border, #d0d7de);
+  color: var($1);
+  border-bottom: 1px solid var($1);
   flex: none;
 }
 
@@ -968,7 +968,7 @@
 }
 
 .sv-diff-split-label-right {
-  border-left: 1px solid var(--border, #d0d7de);
+  border-left: 1px solid var($1);
   padding-left: 8px;
 }
 
@@ -1006,7 +1006,7 @@
 .sv-diff-hunk-preview {
   padding: 2px 10px 2px 26px;
   font-size: 11px;
-  color: var(--text-dim, #656d76);
+  color: var($1);
   font-family: var(--font-mono, monospace);
 }
 
@@ -1020,7 +1020,7 @@
 }
 
 .sv-diff-viewer .sv-hunk-head {
-  background: var(--hover, #eaeef2);
+  background: var($1);
   padding: 3px 8px;
   border-radius: 3px 3px 0 0;
   align-items: center;
@@ -1049,7 +1049,7 @@
 
 .sv-diff-split-row {
   display: flex;
-  border-bottom: 1px solid color-mix(in srgb, var(--border, #d0d7de) 50%, transparent);
+  border-bottom: 1px solid color-mix(in srgb, var($1) 50%, transparent);
 }
 
 .sv-diff-split-cell {
@@ -1059,7 +1059,7 @@
 }
 
 .sv-diff-split-cell + .sv-diff-split-cell {
-  border-left: 1px solid var(--border, #d0d7de);
+  border-left: 1px solid var($1);
 }
 
 .sv-diff-split-cell .sv-line-no {

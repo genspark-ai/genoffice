@@ -930,7 +930,8 @@ export const zhTW = {
   appVersionsChangesDiffTip: '顯示自上次提交以來的變更',
   appVersionsBufferDiffTitle: '變更：上次提交 → 目前緩衝區',
   appVersionsLoading: 'Loading…',
-  appVersionsMirrorTip: '啟用後，每次儲存也會提交到文件自己的 git 儲存庫（分支 genoffice/...）。預設關閉——未經您同意，GenOffice 絕不會寫入儲存庫。',
+  appVersionsMirrorTip:
+    '啟用後，每次儲存也會提交到文件自己的 git 儲存庫（分支 genoffice/...）。預設關閉——未經您同意，GenOffice 絕不會寫入儲存庫。',
   appVersionsNoChanges: '版本之間沒有變更',
   appVersionsSelectSecond: '選擇要比較的第二個版本',
   appVersionsJustNow: '剛剛',

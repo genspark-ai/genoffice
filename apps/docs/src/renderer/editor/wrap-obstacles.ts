@@ -522,8 +522,7 @@ export function syncWrapObstacles(
   const woDispMs = performance.now() - woDisp0
   if (typeof window !== 'undefined') {
     const acc = (window as unknown as Record<string, unknown>).__woDiag as
-      | Array<Record<string, number>>
-      | undefined
+      Array<Record<string, number>> | undefined
     if (acc)
       acc.push({
         rectMs: Math.round(woRectMs),

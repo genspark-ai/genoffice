@@ -923,7 +923,8 @@ export const pl = {
   appVersionsTitle: 'Historia wersji',
   appVersionsEmpty: 'Brak zapisanych wersji',
   appVersionsRestore: 'Przywróć',
-  appVersionsRestoreConfirm: 'Zastąpić bieżący dokument tą wersją? niezapisane zmiany zostaną utracone.',
+  appVersionsRestoreConfirm:
+    'Zastąpić bieżący dokument tą wersją? niezapisane zmiany zostaną utracone.',
   appVersionsRestoreConfirmDirty: 'Niezapisane zmiany w edytorze zostaną utracone.',
   appVersionsOpened: 'Otwarto historyczną wersję',
   appVersionsManual: 'Zapis ręczny',
@@ -940,7 +941,8 @@ export const pl = {
   appDiffLoading: 'Ładowanie diff',
   appDiffUnavailable: 'Nie można wyodrębnić tekstu do porównania',
   appDiffIdentical: 'Wersje są identyczne',
-  appDiffTruncated: 'Plik zbyt duży dla diff wiersz po wierszu ({removed} wierszy usuniętych, {added} dodanych)',
+  appDiffTruncated:
+    'Plik zbyt duży dla diff wiersz po wierszu ({removed} wierszy usuniętych, {added} dodanych)',
   appVersionsExternalGit: 'Zewnętrzny git',
   appVersionsExternalGitBranch: 'Gałąź {branch}',
   appVersionsExternalGitRepo: 'Repozytorium: {repo}',
@@ -958,7 +960,8 @@ export const pl = {
   appVersionsChangesDiffTip: 'Pokaż zmiany od ostatniego commita',
   appVersionsBufferDiffTitle: 'Zmiany: ostatni commit → bieżący bufor',
   appVersionsLoading: 'Loading…',
-  appVersionsMirrorTip: 'Po włączeniu każdy zapis jest również rejestrowany w własnym repozytorium git dokumentu (gałąź genoffice/...). Domyślnie wyłączone — GenOffice nigdy nie pisze do repozytorium bez Twojej zgody.',
+  appVersionsMirrorTip:
+    'Po włączeniu każdy zapis jest również rejestrowany w własnym repozytorium git dokumentu (gałąź genoffice/...). Domyślnie wyłączone — GenOffice nigdy nie pisze do repozytorium bez Twojej zgody.',
   appVersionsNoChanges: 'Brak zmian między wersjami',
   appVersionsSelectSecond: 'Wybierz drugą wersję do porównania',
   appVersionsJustNow: 'właśnie teraz',

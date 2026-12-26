@@ -911,7 +911,8 @@ export const hu = {
   appVersionsTitle: 'Verzióelőzmények',
   appVersionsEmpty: 'Még nincs mentett verzió',
   appVersionsRestore: 'Visszaállítás',
-  appVersionsRestoreConfirm: 'Cserélje fel a jelenlegi dokumentumot erre a verzióra? A mentetlen módosítások elvesznek.',
+  appVersionsRestoreConfirm:
+    'Cserélje fel a jelenlegi dokumentumot erre a verzióra? A mentetlen módosítások elvesznek.',
   appVersionsRestoreConfirmDirty: 'A mentetlen szerkesztési módosítások elvesznek.',
   appVersionsOpened: 'Korábbi verzió megnyitva',
   appVersionsManual: 'Kézi mentés',
@@ -928,7 +929,8 @@ export const hu = {
   appDiffLoading: 'Diff betöltése',
   appDiffUnavailable: 'Nem sikerült kinyerni a szöveget az összehasonlításhoz',
   appDiffIdentical: 'A verziók azonosak',
-  appDiffTruncated: 'A fájl túl nagy a soronkénti diffhez ({removed} sor eltávolítva, {added} hozzáadva)',
+  appDiffTruncated:
+    'A fájl túl nagy a soronkénti diffhez ({removed} sor eltávolítva, {added} hozzáadva)',
   appVersionsExternalGit: 'Külső git-ben',
   appVersionsExternalGitBranch: '{branch} ág',
   appVersionsExternalGitRepo: 'Tár: {repo}',
@@ -946,7 +948,8 @@ export const hu = {
   appVersionsChangesDiffTip: 'Módosítások megjelenítése az utolsó commit óta',
   appVersionsBufferDiffTitle: 'Módosítások: utolsó commit → aktuális puffer',
   appVersionsLoading: 'Loading…',
-  appVersionsMirrorTip: 'Ha be van kapcsolva, minden mentés a dokumentum saját git tárolójába is kerül (genoffice/... ág). Alapértelmezés szerint kikapcsolva — a GenOffice soha nem ír egy tárolóba sem a hozzájárulása nélkül.',
+  appVersionsMirrorTip:
+    'Ha be van kapcsolva, minden mentés a dokumentum saját git tárolójába is kerül (genoffice/... ág). Alapértelmezés szerint kikapcsolva — a GenOffice soha nem ír egy tárolóba sem a hozzájárulása nélkül.',
   appVersionsNoChanges: 'Nincs változás a verziók között',
   appVersionsSelectSecond: 'Válaszd ki a második verziót az összehasonlításhoz',
   appVersionsJustNow: 'épp most',

@@ -299,7 +299,8 @@ export const strings = {
     versionsDaysAgo: '{n} 天前',
     versionsMonthsAgo: '{n} 个月前',
     versionsYearsAgo: '{n} 年前',
-    versionsMirrorTip: '启用后，每次保存也会提交到文档自己的 git 仓库（分支 genoffice/...）。默认关闭——未经您同意，GenOffice 绝不会写入仓库。',
+    versionsMirrorTip:
+      '启用后，每次保存也会提交到文档自己的 git 仓库（分支 genoffice/...）。默认关闭——未经您同意，GenOffice 绝不会写入仓库。',
     versionsMirrorToggle: '镜像到外部 git',
     versionsHistoryLabel: '历史',
     versionsDiffButton: '差异',
@@ -913,7 +914,8 @@ export const strings = {
     versionsCommit: 'Commit',
     versionsCommitNothing: 'Nothing to commit',
     versionsRestore: 'Restore',
-    versionsRestoreConfirm: 'Replace the current document with this version? Unsaved changes will be lost.',
+    versionsRestoreConfirm:
+      'Replace the current document with this version? Unsaved changes will be lost.',
     versionsRestoreConfirmDirty: 'Unsaved edits in the editor will be lost.',
     versionsDelete: 'Delete version',
     versionsDeleteConfirm: 'Delete this version?',
@@ -956,7 +958,8 @@ export const strings = {
     versionsDaysAgo: '{n} d ago',
     versionsMonthsAgo: '{n} mo ago',
     versionsYearsAgo: '{n} y ago',
-    versionsMirrorTip: "When on, each save is also committed to the document's own git repository (branch genoffice/...). Off by default — GenOffice never writes into a repository without your consent.",
+    versionsMirrorTip:
+      "When on, each save is also committed to the document's own git repository (branch genoffice/...). Off by default — GenOffice never writes into a repository without your consent.",
     versionsMirrorToggle: 'Mirror to external git',
     versionsHistoryLabel: 'History',
     versionsDiffButton: 'Diff',
@@ -975,10 +978,12 @@ export const strings = {
     versionsDiffHunkOne: 'hunk',
     versionsDiffHunkMany: 'hunks',
     versionsDiffIdentical: 'Versions are identical',
-    versionsDiffTruncated: 'File too large for line-by-line diff ({removed} lines removed, {added} added)',
+    versionsDiffTruncated:
+      'File too large for line-by-line diff ({removed} lines removed, {added} added)',
     versionsDiffUnavailable: 'Cannot extract text for comparison',
     versionsDiffUnchanged: 'unchanged',
-    versionsDiffContentChanged: 'Content differs (formatting, media or metadata; text is identical)',
+    versionsDiffContentChanged:
+      'Content differs (formatting, media or metadata; text is identical)',
     setAutoSave: 'Auto-save all documents',
     setAutoSaveDesc:
       'Turn on AutoSave by default in every editor. You can still switch it off for a single window.',
@@ -1585,7 +1590,8 @@ export const strings = {
     versionsCommit: 'Commit',
     versionsCommitNothing: 'Không có gì để commit',
     versionsRestore: 'Khôi phục',
-    versionsRestoreConfirm: 'Thay thế tài liệu hiện tại bằng phiên bản này? Các thay đổi chưa lưu sẽ bị mất.',
+    versionsRestoreConfirm:
+      'Thay thế tài liệu hiện tại bằng phiên bản này? Các thay đổi chưa lưu sẽ bị mất.',
     versionsRestoreConfirmDirty: 'Các chỉnh sửa chưa lưu trong trình chỉnh sửa sẽ bị mất.',
     versionsDelete: 'Xóa phiên bản',
     versionsDeleteConfirm: 'Xóa phiên bản này?',
@@ -1628,7 +1634,8 @@ export const strings = {
     versionsDaysAgo: '{n} ngày trước',
     versionsMonthsAgo: '{n} tháng trước',
     versionsYearsAgo: '{n} năm trước',
-    versionsMirrorTip: 'Khi bật, mỗi lần lưu cũng được commit vào kho git riêng của tài liệu (nhánh genoffice/...). Tắt theo mặc định — GenOffice không bao giờ ghi vào kho lưu trữ mà chưa có sự đồng ý của bạn.',
+    versionsMirrorTip:
+      'Khi bật, mỗi lần lưu cũng được commit vào kho git riêng của tài liệu (nhánh genoffice/...). Tắt theo mặc định — GenOffice không bao giờ ghi vào kho lưu trữ mà chưa có sự đồng ý của bạn.',
     versionsMirrorToggle: 'Phản chiếu sang git bên ngoài',
     versionsHistoryLabel: 'History',
     versionsDiffButton: 'Diff',
@@ -1647,10 +1654,12 @@ export const strings = {
     versionsDiffHunkOne: 'khối',
     versionsDiffHunkMany: 'khối',
     versionsDiffIdentical: 'Các phiên bản giống nhau',
-    versionsDiffTruncated: 'Tệp quá lớn để diff từng dòng ({removed} dòng bị xóa, {added} được thêm)',
+    versionsDiffTruncated:
+      'Tệp quá lớn để diff từng dòng ({removed} dòng bị xóa, {added} được thêm)',
     versionsDiffUnavailable: 'Không thể trích xuất văn bản để so sánh',
     versionsDiffUnchanged: 'không đổi',
-    versionsDiffContentChanged: 'Content differs (formatting, media or metadata; text is identical)',
+    versionsDiffContentChanged:
+      'Content differs (formatting, media or metadata; text is identical)',
     setAutoSave: 'Tự động lưu tất cả tài liệu',
     setAutoSaveDesc:
       'Bật Tự động lưu theo mặc định trong mọi trình soạn thảo. Bạn vẫn có thể tắt tính năng này cho từng cửa sổ riêng lẻ.',
@@ -2257,13 +2266,14 @@ export const strings = {
     versionsChanges: 'Changes',
     versionsNoChanges: 'Değişiklik yok — çalışma ağacı temiz',
     versionsEditorDirty: 'Editörde kaydedilmemiş değişiklikler',
-    versionsDiskDirty: 'Disk son commit\'ten farklı',
+    versionsDiskDirty: "Disk son commit'ten farklı",
     versionsCommitSection: 'Commit',
     versionsCommitPlaceholder: 'Taahhüt mesajı (isteğe bağlı)',
     versionsCommit: 'Taahhüt',
     versionsCommitNothing: 'Commit edilecek bir şey yok',
     versionsRestore: 'Geri Yükle',
-    versionsRestoreConfirm: 'Geçerli belge bu sürümle değiştirilsin mi? Kaydedilmemiş değişiklikler kaybolacak.',
+    versionsRestoreConfirm:
+      'Geçerli belge bu sürümle değiştirilsin mi? Kaydedilmemiş değişiklikler kaybolacak.',
     versionsRestoreConfirmDirty: 'Editördeki kaydedilmemiş düzenlemeler kaybolacak.',
     versionsDelete: 'Sürümü sil',
     versionsDeleteConfirm: 'Bu sürüm silinsin mi?',
@@ -2306,18 +2316,19 @@ export const strings = {
     versionsDaysAgo: '{n} gün önce',
     versionsMonthsAgo: '{n} ay önce',
     versionsYearsAgo: '{n} yıl önce',
-    versionsMirrorTip: 'Etkinken her kaydetme, belgenin kendi git deposuna da işlenir (genoffice/... dalı). Varsayılan olarak kapalıdır — GenOffice, izniniz olmadan bir depoya asla yazmaz.',
-    versionsMirrorToggle: 'Harici git\'e yansıt',
+    versionsMirrorTip:
+      'Etkinken her kaydetme, belgenin kendi git deposuna da işlenir (genoffice/... dalı). Varsayılan olarak kapalıdır — GenOffice, izniniz olmadan bir depoya asla yazmaz.',
+    versionsMirrorToggle: "Harici git'e yansıt",
     versionsHistoryLabel: 'History',
     versionsDiffButton: 'Diff',
-    versionsChangesDiffTip: 'Son commit\'ten beri değişimleri göster',
+    versionsChangesDiffTip: "Son commit'ten beri değişimleri göster",
     versionsChangesDiffTitle: 'Değişiklikler: son commit → geçerli tampon',
     versionsDiffModeUnified: 'Birleştirilmiş',
     versionsDiffModeSplit: 'Bölünmüş',
     versionsDiffCheckpointLeft: 'Sol sürüm',
     versionsDiffCheckpointRight: 'Sağ sürüm',
     versionsDiffSwap: 'Değiştir',
-    versionsDiffSearchTip: 'Diff\'te ara',
+    versionsDiffSearchTip: "Diff'te ara",
     versionsDiffSearchPlaceholder: 'Ara…',
     versionsDiffSearchNoMatch: 'Eşleşme yok',
     versionsDiffSearchPrev: 'Önceki eşleşme',
@@ -2325,10 +2336,12 @@ export const strings = {
     versionsDiffHunkOne: 'parça',
     versionsDiffHunkMany: 'parça',
     versionsDiffIdentical: 'Sürümler aynı',
-    versionsDiffTruncated: 'Dosya satır satır diff için çok büyük ({removed} satır silindi, {added} eklendi)',
+    versionsDiffTruncated:
+      'Dosya satır satır diff için çok büyük ({removed} satır silindi, {added} eklendi)',
     versionsDiffUnavailable: 'Karşılaştırma için metin çıkarılamıyor',
     versionsDiffUnchanged: 'değişmedi',
-    versionsDiffContentChanged: 'Content differs (formatting, media or metadata; text is identical)',
+    versionsDiffContentChanged:
+      'Content differs (formatting, media or metadata; text is identical)',
     setAutoSave: 'Tüm belgeleri otomatik kaydet',
     setAutoSaveDesc:
       'Her düzenleyicide Otomatik Kaydet’i varsayılan olarak açar. Tek bir pencere için yine de kapatabilirsiniz.',
@@ -2938,7 +2951,8 @@ export const strings = {
     versionsLoading: 'Betöltés…',
     versionsDiffTitle: 'Verzió-diff',
     versionsSelectHint: 'Válaszd ki a második verziót az összehasonlításhoz',
-    versionsReadOnlyHint: 'Csak megtekintés — a visszaállítás és a commitok a Docs alkalmazásban vannak.',
+    versionsReadOnlyHint:
+      'Csak megtekintés — a visszaállítás és a commitok a Docs alkalmazásban vannak.',
     versionsChanges: 'Changes',
     versionsNoChanges: 'Nincs változtatás — a munkafát tiszt',
     versionsEditorDirty: 'Mentetlen változtatások a szerkesztőben',
@@ -2948,7 +2962,8 @@ export const strings = {
     versionsCommit: 'Commit',
     versionsCommitNothing: 'Nincs mit commitelni',
     versionsRestore: 'Visszaállítás',
-    versionsRestoreConfirm: 'Cserélje fel a jelenlegi dokumentumot erre a verzióra? A mentetlen módosítások elvesznek.',
+    versionsRestoreConfirm:
+      'Cserélje fel a jelenlegi dokumentumot erre a verzióra? A mentetlen módosítások elvesznek.',
     versionsRestoreConfirmDirty: 'A mentetlen szerkesztési módosítások elvesznek.',
     versionsDelete: 'Verzió törlése',
     versionsDeleteConfirm: 'Töröljem ezt a verziót?',
@@ -2991,7 +3006,8 @@ export const strings = {
     versionsDaysAgo: '{n} napja',
     versionsMonthsAgo: '{n} hónapja',
     versionsYearsAgo: '{n} éve',
-    versionsMirrorTip: 'Ha be van kapcsolva, minden mentés a dokumentum saját git tárolójába is kerül (genoffice/... ág). Alapértelmezés szerint kikapcsolva — a GenOffice soha nem ír egy tárolóba sem a hozzájárulása nélkül.',
+    versionsMirrorTip:
+      'Ha be van kapcsolva, minden mentés a dokumentum saját git tárolójába is kerül (genoffice/... ág). Alapértelmezés szerint kikapcsolva — a GenOffice soha nem ír egy tárolóba sem a hozzájárulása nélkül.',
     versionsMirrorToggle: 'Tükrözés külső git-be',
     versionsHistoryLabel: 'History',
     versionsDiffButton: 'Diff',
@@ -3010,10 +3026,12 @@ export const strings = {
     versionsDiffHunkOne: 'darab',
     versionsDiffHunkMany: 'darab',
     versionsDiffIdentical: 'A verziók azonosak',
-    versionsDiffTruncated: 'A fájl túl nagy a soronkénti diffhez ({removed} sor eltávolítva, {added} hozzáadva)',
+    versionsDiffTruncated:
+      'A fájl túl nagy a soronkénti diffhez ({removed} sor eltávolítva, {added} hozzáadva)',
     versionsDiffUnavailable: 'Nem sikerült kinyerni a szöveget az összehasonlításhoz',
     versionsDiffUnchanged: 'változatlan',
-    versionsDiffContentChanged: 'Content differs (formatting, media or metadata; text is identical)',
+    versionsDiffContentChanged:
+      'Content differs (formatting, media or metadata; text is identical)',
     setAutoSave: 'Összes dokumentum automatikus mentése',
     setAutoSaveDesc:
       'Az automatikus mentés alapértelmezés szerint be van kapcsolva minden szerkesztőben. Egyetlen ablakra továbbra is kikapcsolhatod.',
@@ -3685,7 +3703,8 @@ export const strings = {
     versionsDaysAgo: '{n}日前',
     versionsMonthsAgo: '{n}か月前',
     versionsYearsAgo: '{n}年前',
-    versionsMirrorTip: 'オンにすると、保存のたびにドキュメント独自の git リポジトリ（ブランチ genoffice/...）にもコミットされます。デフォルトではオフ — GenOffice は同意なしにリポジトリへ書き込むことはありません。',
+    versionsMirrorTip:
+      'オンにすると、保存のたびにドキュメント独自の git リポジトリ（ブランチ genoffice/...）にもコミットされます。デフォルトではオフ — GenOffice は同意なしにリポジトリへ書き込むことはありません。',
     versionsMirrorToggle: '外部 git にミラー',
     versionsHistoryLabel: '履歴',
     versionsDiffButton: '差分',
@@ -3704,10 +3723,12 @@ export const strings = {
     versionsDiffHunkOne: 'ハンク',
     versionsDiffHunkMany: 'ハンク',
     versionsDiffIdentical: 'バージョンは同じです',
-    versionsDiffTruncated: 'ファイルが大きいため行単位で比較できません（{removed} 行削除、{added} 行追加）',
+    versionsDiffTruncated:
+      'ファイルが大きいため行単位で比較できません（{removed} 行削除、{added} 行追加）',
     versionsDiffUnavailable: '比較用のテキストを抽出できません',
     versionsDiffUnchanged: '変更なし',
-    versionsDiffContentChanged: 'Content differs (formatting, media or metadata; text is identical)',
+    versionsDiffContentChanged:
+      'Content differs (formatting, media or metadata; text is identical)',
     setAutoSave: 'すべてのドキュメントを自動保存',
     setAutoSaveDesc:
       'すべてのエディターで自動保存をデフォルトでオンにします。個々のウィンドウでオフにすることもできます。',
@@ -4325,7 +4346,8 @@ export const strings = {
     versionsCommit: '커밋',
     versionsCommitNothing: '커밋할 항목 없음',
     versionsRestore: '복원',
-    versionsRestoreConfirm: '현재 문서를 이 버전으로 교체할까요? 저장하지 않은 변경 사항은 사라집니다.',
+    versionsRestoreConfirm:
+      '현재 문서를 이 버전으로 교체할까요? 저장하지 않은 변경 사항은 사라집니다.',
     versionsRestoreConfirmDirty: '편집기에 저장되지 않은 편집 내용은 사라집니다.',
     versionsDelete: '버전 삭제',
     versionsDeleteConfirm: '이 버전을 삭제할까요?',
@@ -4368,7 +4390,8 @@ export const strings = {
     versionsDaysAgo: '{n}일 전',
     versionsMonthsAgo: '{n}개월 전',
     versionsYearsAgo: '{n}년 전',
-    versionsMirrorTip: '켜면 저장할 때마다 문서 자체의 git 저장소(브랜치 genoffice/...)에도 커밋됩니다. 기본값은 꺼짐 — GenOffice는 동의 없이 저장소에 절대 쓰지 않습니다.',
+    versionsMirrorTip:
+      '켜면 저장할 때마다 문서 자체의 git 저장소(브랜치 genoffice/...)에도 커밋됩니다. 기본값은 꺼짐 — GenOffice는 동의 없이 저장소에 절대 쓰지 않습니다.',
     versionsMirrorToggle: '외부 git에 미러링',
     versionsHistoryLabel: '히스토리',
     versionsDiffButton: '차분',
@@ -4387,10 +4410,12 @@ export const strings = {
     versionsDiffHunkOne: '헌크',
     versionsDiffHunkMany: '헌크',
     versionsDiffIdentical: '버전이 동일합니다',
-    versionsDiffTruncated: '파일이 커서 줄 단위 비교가 불가능합니다 ({removed}줄 삭제, {added}줄 추가)',
+    versionsDiffTruncated:
+      '파일이 커서 줄 단위 비교가 불가능합니다 ({removed}줄 삭제, {added}줄 추가)',
     versionsDiffUnavailable: '비교할 텍스트를 추출할 수 없습니다',
     versionsDiffUnchanged: '변경 없음',
-    versionsDiffContentChanged: 'Content differs (formatting, media or metadata; text is identical)',
+    versionsDiffContentChanged:
+      'Content differs (formatting, media or metadata; text is identical)',
     setAutoSave: '모든 문서 자동 저장',
     setAutoSaveDesc: '모든 편집기에서 자동 저장을 기본으로 켭니다. 개별 창에서는 끌 수 있습니다.',
     setAnalytics: '익명 사용 통계 보내기',
@@ -5000,18 +5025,21 @@ export const strings = {
     versionsLoading: 'Chargement…',
     versionsDiffTitle: 'Diff de versions',
     versionsSelectHint: 'Sélectionnez la deuxième version à comparer',
-    versionsReadOnlyHint: 'Vue en lecture seule : la restauration et les validations se trouvent dans Docs.',
+    versionsReadOnlyHint:
+      'Vue en lecture seule : la restauration et les validations se trouvent dans Docs.',
     versionsChanges: 'Modifications',
     versionsNoChanges: 'Aucune modification — arborescence propre',
-    versionsEditorDirty: 'Modifications non enregistrées dans l\'éditeur',
+    versionsEditorDirty: "Modifications non enregistrées dans l'éditeur",
     versionsDiskDirty: 'Le disque diffère du dernier commit',
     versionsCommitSection: 'Valider',
     versionsCommitPlaceholder: 'Message de validation (facultatif)',
     versionsCommit: 'Valider',
     versionsCommitNothing: 'Rien à valider',
     versionsRestore: 'Restaurer',
-    versionsRestoreConfirm: 'Remplacer le document actuel par cette version ? Les modifications non enregistrées seront perdues.',
-    versionsRestoreConfirmDirty: 'Les modifications non enregistrées dans l\'éditeur seront perdues.',
+    versionsRestoreConfirm:
+      'Remplacer le document actuel par cette version ? Les modifications non enregistrées seront perdues.',
+    versionsRestoreConfirmDirty:
+      "Les modifications non enregistrées dans l'éditeur seront perdues.",
     versionsDelete: 'Supprimer la version',
     versionsDeleteConfirm: 'Supprimer cette version ?',
     versionsDeleteIrreversible: 'Cette action est irréversible.',
@@ -5029,7 +5057,8 @@ export const strings = {
     versionsPreviewFullDiff: 'Ouvrir le diff complet',
     versionsGitSync: 'Synchroniser avec le distant',
     versionsGitNoRemote: 'Aucun distant configuré pour le dépôt',
-    versionsGitNoHttps: 'Le distant n’est pas en HTTPS — la synchronisation n’est pas prise en charge',
+    versionsGitNoHttps:
+      'Le distant n’est pas en HTTPS — la synchronisation n’est pas prise en charge',
     versionsGitSyncDone: 'Synchronisé avec le distant',
     versionsGitDiverged: 'Certaines branches avaient divergé et ont été ignorées',
     versionsGitSyncFailed: 'Échec de la synchronisation.',
@@ -5047,13 +5076,14 @@ export const strings = {
     versionsSourceConvert: 'Conversion',
     versionsSourceRestore: 'Restaurée',
     versionsSourceBase: 'À l’ouverture',
-    versionsJustNow: 'à l\'instant',
+    versionsJustNow: "à l'instant",
     versionsMinutesAgo: 'il y a {n} min',
     versionsHoursAgo: 'il y a {n} h',
     versionsDaysAgo: 'il y a {n} j',
     versionsMonthsAgo: 'il y a {n} mois',
     versionsYearsAgo: 'il y a {n} an(s)',
-    versionsMirrorTip: "Lorsque cette option est activée, chaque enregistrement est également versé au dépôt git propre au document (branche genoffice/...). Désactivé par défaut — GenOffice n'écrit jamais dans un dépôt sans votre consentement.",
+    versionsMirrorTip:
+      "Lorsque cette option est activée, chaque enregistrement est également versé au dépôt git propre au document (branche genoffice/...). Désactivé par défaut — GenOffice n'écrit jamais dans un dépôt sans votre consentement.",
     versionsMirrorToggle: 'Dupliquer vers un git externe',
     versionsHistoryLabel: 'Historique',
     versionsDiffButton: 'Diff',
@@ -5072,10 +5102,12 @@ export const strings = {
     versionsDiffHunkOne: 'bloc',
     versionsDiffHunkMany: 'blocs',
     versionsDiffIdentical: 'Les versions sont identiques',
-    versionsDiffTruncated: 'Fichier trop grand pour un diff ligne par ligne ({removed} lignes supprimées, {added} ajoutées)',
-    versionsDiffUnavailable: 'Impossible d\'extraire le texte pour la comparaison',
+    versionsDiffTruncated:
+      'Fichier trop grand pour un diff ligne par ligne ({removed} lignes supprimées, {added} ajoutées)',
+    versionsDiffUnavailable: "Impossible d'extraire le texte pour la comparaison",
     versionsDiffUnchanged: 'inchangé',
-    versionsDiffContentChanged: 'Content differs (formatting, media or metadata; text is identical)',
+    versionsDiffContentChanged:
+      'Content differs (formatting, media or metadata; text is identical)',
     setAutoSave: 'Enregistrer automatiquement tous les documents',
     setAutoSaveDesc:
       "Active l'enregistrement automatique par défaut dans chaque éditeur. Vous pouvez toujours le désactiver pour une fenêtre.",
@@ -5712,7 +5744,8 @@ export const strings = {
     versionsCommit: 'Commit',
     versionsCommitNothing: 'Nichts zu committen',
     versionsRestore: 'Wiederherstellen',
-    versionsRestoreConfirm: 'Das aktuelle Dokument durch diese Version ersetzen? Nicht gespeicherte Änderungen gehen verloren.',
+    versionsRestoreConfirm:
+      'Das aktuelle Dokument durch diese Version ersetzen? Nicht gespeicherte Änderungen gehen verloren.',
     versionsRestoreConfirmDirty: 'Nicht gespeicherte Änderungen im Editor gehen verloren.',
     versionsDelete: 'Version löschen',
     versionsDeleteConfirm: 'Diese Version löschen?',
@@ -5755,7 +5788,8 @@ export const strings = {
     versionsDaysAgo: 'vor {n} T.',
     versionsMonthsAgo: 'vor {n} Mon.',
     versionsYearsAgo: 'vor {n} J.',
-    versionsMirrorTip: 'Wenn aktiviert, wird jede Speicherung zusätzlich in das eigene git-Repository des Dokuments übernommen (Branch genoffice/...). Standardmäßig deaktiviert — GenOffice schreibt niemals ohne Ihre Zustimmung in ein Repository.',
+    versionsMirrorTip:
+      'Wenn aktiviert, wird jede Speicherung zusätzlich in das eigene git-Repository des Dokuments übernommen (Branch genoffice/...). Standardmäßig deaktiviert — GenOffice schreibt niemals ohne Ihre Zustimmung in ein Repository.',
     versionsMirrorToggle: 'In externes git spiegeln',
     versionsHistoryLabel: 'Verlauf',
     versionsDiffButton: 'Diff',
@@ -5774,10 +5808,12 @@ export const strings = {
     versionsDiffHunkOne: 'Abschnitt',
     versionsDiffHunkMany: 'Abschnitte',
     versionsDiffIdentical: 'Versionen sind identisch',
-    versionsDiffTruncated: 'Datei zu groß für zeilenweisen Diff ({removed} Zeilen entfernt, {added} hinzugefügt)',
+    versionsDiffTruncated:
+      'Datei zu groß für zeilenweisen Diff ({removed} Zeilen entfernt, {added} hinzugefügt)',
     versionsDiffUnavailable: 'Text für den Vergleich kann nicht extrahiert werden',
     versionsDiffUnchanged: 'unverändert',
-    versionsDiffContentChanged: 'Content differs (formatting, media or metadata; text is identical)',
+    versionsDiffContentChanged:
+      'Content differs (formatting, media or metadata; text is identical)',
     setAutoSave: 'Alle Dokumente automatisch speichern',
     setAutoSaveDesc:
       'Aktiviert AutoSave standardmäßig in jedem Editor. Für ein einzelnes Fenster kann es weiterhin ausgeschaltet werden.',
@@ -6406,7 +6442,8 @@ export const strings = {
     versionsCommit: 'Confirmar',
     versionsCommitNothing: 'Nada que confirmar',
     versionsRestore: 'Restaurar',
-    versionsRestoreConfirm: '¿Reemplazar el documento actual con esta versión? Se perderán los cambios sin guardar.',
+    versionsRestoreConfirm:
+      '¿Reemplazar el documento actual con esta versión? Se perderán los cambios sin guardar.',
     versionsRestoreConfirmDirty: 'Las ediciones no guardadas en el editor se perderán.',
     versionsDelete: 'Eliminar versión',
     versionsDeleteConfirm: '¿Eliminar esta versión?',
@@ -6449,7 +6486,8 @@ export const strings = {
     versionsDaysAgo: 'hace {n} d',
     versionsMonthsAgo: 'hace {n} mes',
     versionsYearsAgo: 'hace {n} a',
-    versionsMirrorTip: 'Cuando está activado, cada guardado también se registra en el repositorio git propio del documento (rama genoffice/...). Desactivado de forma predeterminada: GenOffice nunca escribe en un repositorio sin su consentimiento.',
+    versionsMirrorTip:
+      'Cuando está activado, cada guardado también se registra en el repositorio git propio del documento (rama genoffice/...). Desactivado de forma predeterminada: GenOffice nunca escribe en un repositorio sin su consentimiento.',
     versionsMirrorToggle: 'Reflejar en un git externo',
     versionsHistoryLabel: 'Historial',
     versionsDiffButton: 'Diff',
@@ -6468,10 +6506,12 @@ export const strings = {
     versionsDiffHunkOne: 'bloque',
     versionsDiffHunkMany: 'bloques',
     versionsDiffIdentical: 'Las versiones son idénticas',
-    versionsDiffTruncated: 'Archivo demasiado grande para diff línea por línea ({removed} líneas eliminadas, {added} añadidas)',
+    versionsDiffTruncated:
+      'Archivo demasiado grande para diff línea por línea ({removed} líneas eliminadas, {added} añadidas)',
     versionsDiffUnavailable: 'No se puede extraer texto para la comparación',
     versionsDiffUnchanged: 'sin cambios',
-    versionsDiffContentChanged: 'Content differs (formatting, media or metadata; text is identical)',
+    versionsDiffContentChanged:
+      'Content differs (formatting, media or metadata; text is identical)',
     setAutoSave: 'Guardar automáticamente todos los documentos',
     setAutoSaveDesc:
       'Activa el autoguardado de forma predeterminada en todos los editores. Aún puedes desactivarlo en una ventana concreta.',
@@ -7092,7 +7132,8 @@ export const strings = {
     versionsCommit: 'Commit',
     versionsCommitNothing: 'ไม่มีอะไรจะคอมมิต',
     versionsRestore: 'คืนค่า',
-    versionsRestoreConfirm: 'แทนที่เอกสารปัจจุบันด้วยเวอร์ชันนี้？การเปลี่ยนแปลงที่ยังไม่บันทึกจะหายไป',
+    versionsRestoreConfirm:
+      'แทนที่เอกสารปัจจุบันด้วยเวอร์ชันนี้？การเปลี่ยนแปลงที่ยังไม่บันทึกจะหายไป',
     versionsRestoreConfirmDirty: 'การแก้ไขที่ยังไม่ได้บันทึกในตัวแก้ไขจะหายไป',
     versionsDelete: 'ลบเวอร์ชัน',
     versionsDeleteConfirm: 'ลบเวอร์ชันนี้หรือไม่',
@@ -7135,7 +7176,8 @@ export const strings = {
     versionsDaysAgo: '{n} วันที่แล้ว',
     versionsMonthsAgo: '{n} เดือนที่แล้ว',
     versionsYearsAgo: '{n} ปีที่แล้ว',
-    versionsMirrorTip: 'เมื่อเปิดใช้งาน การบันทึกทุกครั้งจะถูก commit ลงใน repository git ของเอกสารเองด้วย (branch genoffice/...) ปิดไว้ตามค่าเริ่มต้น — GenOffice ไม่เคยเขียนลง repository โดยไม่ได้รับความยินยอมจากคุณ',
+    versionsMirrorTip:
+      'เมื่อเปิดใช้งาน การบันทึกทุกครั้งจะถูก commit ลงใน repository git ของเอกสารเองด้วย (branch genoffice/...) ปิดไว้ตามค่าเริ่มต้น — GenOffice ไม่เคยเขียนลง repository โดยไม่ได้รับความยินยอมจากคุณ',
     versionsMirrorToggle: 'คัดลอกไป git ภายนอก',
     versionsHistoryLabel: 'History',
     versionsDiffButton: 'Diff',
@@ -7154,10 +7196,12 @@ export const strings = {
     versionsDiffHunkOne: 'ฮังก์',
     versionsDiffHunkMany: 'ฮังก์',
     versionsDiffIdentical: 'เวอร์ชันเหมือนกัน',
-    versionsDiffTruncated: 'ไฟล์ใหญ่เกินไปสำหรับ diff แบบบรรทัด ({removed} บรรทัดถูกลบ, {added} บรรทัดเพิ่ม)',
+    versionsDiffTruncated:
+      'ไฟล์ใหญ่เกินไปสำหรับ diff แบบบรรทัด ({removed} บรรทัดถูกลบ, {added} บรรทัดเพิ่ม)',
     versionsDiffUnavailable: 'ไม่สามารถดึงข้อความเพื่อเปรียบเทียบได้',
     versionsDiffUnchanged: 'ไม่เปลี่ยนแปลง',
-    versionsDiffContentChanged: 'Content differs (formatting, media or metadata; text is identical)',
+    versionsDiffContentChanged:
+      'Content differs (formatting, media or metadata; text is identical)',
     setAutoSave: 'บันทึกอัตโนมัติทุกเอกสาร',
     setAutoSaveDesc: 'เปิดบันทึกอัตโนมัติเป็นค่าเริ่มต้นในทุกตัวแก้ไข คุณยังปิดได้ในแต่ละหน้าต่าง',
     setAnalytics: 'ส่งสถิติการใช้งานแบบไม่ระบุตัวตน',
@@ -7770,7 +7814,8 @@ export const strings = {
     versionsCommit: 'Komit',
     versionsCommitNothing: 'Tidak ada yang di-commit',
     versionsRestore: 'Pulihkan',
-    versionsRestoreConfirm: 'Ganti dokumen saat ini dengan versi ini? Perubahan yang belum disimpan akan hilang.',
+    versionsRestoreConfirm:
+      'Ganti dokumen saat ini dengan versi ini? Perubahan yang belum disimpan akan hilang.',
     versionsRestoreConfirmDirty: 'Perubahan yang belum disimpan di editor akan hilang.',
     versionsDelete: 'Hapus versi',
     versionsDeleteConfirm: 'Hapus versi ini?',
@@ -7813,7 +7858,8 @@ export const strings = {
     versionsDaysAgo: '{n} hari lalu',
     versionsMonthsAgo: '{n} bulan lalu',
     versionsYearsAgo: '{n} tahun lalu',
-    versionsMirrorTip: 'Saat aktif, setiap penyimpanan juga dicommit ke repositori git milik dokumen itu sendiri (branch genoffice/...). Nonaktif secara default — GenOffice tidak pernah menulis ke repositori tanpa persetujuan Anda.',
+    versionsMirrorTip:
+      'Saat aktif, setiap penyimpanan juga dicommit ke repositori git milik dokumen itu sendiri (branch genoffice/...). Nonaktif secara default — GenOffice tidak pernah menulis ke repositori tanpa persetujuan Anda.',
     versionsMirrorToggle: 'Cermin ke git eksternal',
     versionsHistoryLabel: 'History',
     versionsDiffButton: 'Diff',
@@ -7832,10 +7878,12 @@ export const strings = {
     versionsDiffHunkOne: 'hunk',
     versionsDiffHunkMany: 'hunk',
     versionsDiffIdentical: 'Versi identik',
-    versionsDiffTruncated: 'File terlalu besar untuk diff baris demi baris ({removed} baris dihapus, {added} ditambahkan)',
+    versionsDiffTruncated:
+      'File terlalu besar untuk diff baris demi baris ({removed} baris dihapus, {added} ditambahkan)',
     versionsDiffUnavailable: 'Tidak dapat mengekstrak teks untuk perbandingan',
     versionsDiffUnchanged: 'tidak berubah',
-    versionsDiffContentChanged: 'Content differs (formatting, media or metadata; text is identical)',
+    versionsDiffContentChanged:
+      'Content differs (formatting, media or metadata; text is identical)',
     setAutoSave: 'Simpan otomatis semua dokumen',
     setAutoSaveDesc:
       'Aktifkan Simpan Otomatis secara default di setiap editor. Anda masih dapat menonaktifkannya untuk satu jendela.',
@@ -8454,7 +8502,8 @@ export const strings = {
     versionsCommit: 'Коммит',
     versionsCommitNothing: 'Нечего коммитить',
     versionsRestore: 'Восстановить',
-    versionsRestoreConfirm: 'Заменить текущий документ этой версией? несохранённые изменения будут потеряны.',
+    versionsRestoreConfirm:
+      'Заменить текущий документ этой версией? несохранённые изменения будут потеряны.',
     versionsRestoreConfirmDirty: 'Несохранённые правки в редакторе будут потеряны.',
     versionsDelete: 'Удалить версию',
     versionsDeleteConfirm: 'Удалить эту версию?',
@@ -8497,7 +8546,8 @@ export const strings = {
     versionsDaysAgo: '{n} дн назад',
     versionsMonthsAgo: '{n} мес назад',
     versionsYearsAgo: '{n} г назад',
-    versionsMirrorTip: 'Когда включено, каждое сохранение также коммитится в собственный git-репозиторий документа (ветка genoffice/...). По умолчанию выключено — GenOffice никогда не пишет в репозиторий без вашего согласия.',
+    versionsMirrorTip:
+      'Когда включено, каждое сохранение также коммитится в собственный git-репозиторий документа (ветка genoffice/...). По умолчанию выключено — GenOffice никогда не пишет в репозиторий без вашего согласия.',
     versionsMirrorToggle: 'Зеркалить во внешний git',
     versionsHistoryLabel: 'История',
     versionsDiffButton: 'Diff',
@@ -8516,10 +8566,12 @@ export const strings = {
     versionsDiffHunkOne: 'кусок',
     versionsDiffHunkMany: 'кусков',
     versionsDiffIdentical: 'Версии идентичны',
-    versionsDiffTruncated: 'Файл слишком большой для построчного diff ({removed} строк удалено, {added} добавлено)',
+    versionsDiffTruncated:
+      'Файл слишком большой для построчного diff ({removed} строк удалено, {added} добавлено)',
     versionsDiffUnavailable: 'Не удалось извлечь текст для сравнения',
     versionsDiffUnchanged: 'без изменений',
-    versionsDiffContentChanged: 'Содержимое отличается (форматирование, медиа или метаданные; текст совпадает)',
+    versionsDiffContentChanged:
+      'Содержимое отличается (форматирование, медиа или метаданные; текст совпадает)',
     setAutoSave: 'Автосохранение всех документов',
     setAutoSaveDesc:
       'Включает автосохранение по умолчанию во всех редакторах. Его по-прежнему можно выключить для отдельного окна.',
@@ -9182,7 +9234,8 @@ export const strings = {
     versionsDaysAgo: 'منذ {n} يوم',
     versionsMonthsAgo: 'منذ {n} شهر',
     versionsYearsAgo: 'منذ {n} سنة',
-    versionsMirrorTip: 'عند التفعيل، يتم أيضًا تسجيل كل حفظ في مستودع git الخاص بالوثيقة (الفرع genoffice/...). معطّل بشكل افتراضي — لا تكتب GenOffice أبدًا في مستودع دون موافقتك.',
+    versionsMirrorTip:
+      'عند التفعيل، يتم أيضًا تسجيل كل حفظ في مستودع git الخاص بالوثيقة (الفرع genoffice/...). معطّل بشكل افتراضي — لا تكتب GenOffice أبدًا في مستودع دون موافقتك.',
     versionsMirrorToggle: 'انعكاس إلى git خارجي',
     versionsHistoryLabel: 'السجل',
     versionsDiffButton: 'Diff',
@@ -9204,7 +9257,8 @@ export const strings = {
     versionsDiffTruncated: 'الملف كبير جدًا للفرق سطرًا بسطر ({removed} سطر محذوف، {added} مضاف)',
     versionsDiffUnavailable: 'لا يمكن استخراج النص للمقارنة',
     versionsDiffUnchanged: 'دون تغيير',
-    versionsDiffContentChanged: 'Content differs (formatting, media or metadata; text is identical)',
+    versionsDiffContentChanged:
+      'Content differs (formatting, media or metadata; text is identical)',
     setAutoSave: 'حفظ جميع المستندات تلقائيًا',
     setAutoSaveDesc:
       'تشغيل الحفظ التلقائي افتراضيًا في كل محرر. لا يزال بإمكانك إيقافه لنافذة واحدة.',
@@ -9814,7 +9868,8 @@ export const strings = {
     versionsCommit: 'Confirmar',
     versionsCommitNothing: 'Nada para confirmar',
     versionsRestore: 'Restaurar',
-    versionsRestoreConfirm: 'Substituir o documento atual por esta versão? As alterações não salvas serão perdidas.',
+    versionsRestoreConfirm:
+      'Substituir o documento atual por esta versão? As alterações não salvas serão perdidas.',
     versionsRestoreConfirmDirty: 'As edições não salvas no editor serão perdidas.',
     versionsDelete: 'Excluir versão',
     versionsDeleteConfirm: 'Excluir esta versão?',
@@ -9857,7 +9912,8 @@ export const strings = {
     versionsDaysAgo: 'há {n} d',
     versionsMonthsAgo: 'há {n} meses',
     versionsYearsAgo: 'há {n} anos',
-    versionsMirrorTip: 'Quando ativado, cada salvamento também é registrado no repositório git próprio do documento (branch genoffice/...). Desativado por padrão — o GenOffice nunca escreve em um repositório sem o seu consentimento.',
+    versionsMirrorTip:
+      'Quando ativado, cada salvamento também é registrado no repositório git próprio do documento (branch genoffice/...). Desativado por padrão — o GenOffice nunca escreve em um repositório sem o seu consentimento.',
     versionsMirrorToggle: 'Espelhar em um git externo',
     versionsHistoryLabel: 'Histórico',
     versionsDiffButton: 'Diff',
@@ -9876,10 +9932,12 @@ export const strings = {
     versionsDiffHunkOne: 'bloco',
     versionsDiffHunkMany: 'blocos',
     versionsDiffIdentical: 'As versões são idênticas',
-    versionsDiffTruncated: 'Arquivo grande demais para diff linha por linha ({removed} linhas removidas, {added} adicionadas)',
+    versionsDiffTruncated:
+      'Arquivo grande demais para diff linha por linha ({removed} linhas removidas, {added} adicionadas)',
     versionsDiffUnavailable: 'Não é possível extrair texto para comparação',
     versionsDiffUnchanged: 'inalterado',
-    versionsDiffContentChanged: 'Content differs (formatting, media or metadata; text is identical)',
+    versionsDiffContentChanged:
+      'Content differs (formatting, media or metadata; text is identical)',
     setAutoSave: 'Salvar automaticamente todos os documentos',
     setAutoSaveDesc:
       'Ativa o salvamento automático por padrão em todos os editores. Você ainda pode desativá-lo em uma janela específica.',
@@ -10490,15 +10548,16 @@ export const strings = {
     versionsReadOnlyHint: 'Sola lettura: ripristino e commit si trovano in Docs.',
     versionsChanges: 'Modifiche',
     versionsNoChanges: 'Nessuna modifica — albero di lavoro pulito',
-    versionsEditorDirty: 'Modifiche non salvate nell\'editor',
-    versionsDiskDirty: 'Il disco differisce dall\'ultimo commit',
+    versionsEditorDirty: "Modifiche non salvate nell'editor",
+    versionsDiskDirty: "Il disco differisce dall'ultimo commit",
     versionsCommitSection: 'Conferma',
     versionsCommitPlaceholder: 'Messaggio di conferma (facoltativo)',
     versionsCommit: 'Conferma',
     versionsCommitNothing: 'Niente da confermare',
     versionsRestore: 'Ripristina',
-    versionsRestoreConfirm: 'Sostituire il documento corrente con questa versione? Le modifiche non salvate andranno perse.',
-    versionsRestoreConfirmDirty: 'Le modifiche non salvate nell\'editor andranno perse.',
+    versionsRestoreConfirm:
+      'Sostituire il documento corrente con questa versione? Le modifiche non salvate andranno perse.',
+    versionsRestoreConfirmDirty: "Le modifiche non salvate nell'editor andranno perse.",
     versionsDelete: 'Elimina versione',
     versionsDeleteConfirm: 'Eliminare questa versione?',
     versionsDeleteIrreversible: 'Questa azione non può essere annullata.',
@@ -10540,11 +10599,12 @@ export const strings = {
     versionsDaysAgo: '{n} g fa',
     versionsMonthsAgo: '{n} mesi fa',
     versionsYearsAgo: '{n} anni fa',
-    versionsMirrorTip: 'Quando è attivo, ogni salvataggio viene anche registrato nel repository git proprio del documento (branch genoffice/...). Disattivo per impostazione predefinita: GenOffice non scrive mai in un repository senza il tuo consenso.',
+    versionsMirrorTip:
+      'Quando è attivo, ogni salvataggio viene anche registrato nel repository git proprio del documento (branch genoffice/...). Disattivo per impostazione predefinita: GenOffice non scrive mai in un repository senza il tuo consenso.',
     versionsMirrorToggle: 'Specchia in un git esterno',
     versionsHistoryLabel: 'Cronologia',
     versionsDiffButton: 'Diff',
-    versionsChangesDiffTip: 'Mostra le modifiche dall\'ultimo commit',
+    versionsChangesDiffTip: "Mostra le modifiche dall'ultimo commit",
     versionsChangesDiffTitle: 'Modifiche: ultimo commit → buffer attuale',
     versionsDiffModeUnified: 'Unificato',
     versionsDiffModeSplit: 'Diviso',
@@ -10559,10 +10619,12 @@ export const strings = {
     versionsDiffHunkOne: 'hunk',
     versionsDiffHunkMany: 'hunk',
     versionsDiffIdentical: 'Le versioni sono identiche',
-    versionsDiffTruncated: 'File troppo grande per diff riga per riga ({removed} righe rimosse, {added} aggiunte)',
+    versionsDiffTruncated:
+      'File troppo grande per diff riga per riga ({removed} righe rimosse, {added} aggiunte)',
     versionsDiffUnavailable: 'Impossibile estrarre testo per il confronto',
     versionsDiffUnchanged: 'invariato',
-    versionsDiffContentChanged: 'Content differs (formatting, media or metadata; text is identical)',
+    versionsDiffContentChanged:
+      'Content differs (formatting, media or metadata; text is identical)',
     setAutoSave: 'Salva automaticamente tutti i documenti',
     setAutoSaveDesc:
       'Attiva il salvataggio automatico per impostazione predefinita in ogni editor. Puoi comunque disattivarlo per una singola finestra.',
@@ -11179,7 +11241,8 @@ export const strings = {
     versionsCommit: 'Zatwierdź',
     versionsCommitNothing: 'Nie ma czego commitować',
     versionsRestore: 'Przywróć',
-    versionsRestoreConfirm: 'Zastąpić bieżący dokument tą wersją? niezapisane zmiany zostaną utracone.',
+    versionsRestoreConfirm:
+      'Zastąpić bieżący dokument tą wersją? niezapisane zmiany zostaną utracone.',
     versionsRestoreConfirmDirty: 'Niezapisane zmiany w edytorze zostaną utracone.',
     versionsDelete: 'Usuń wersję',
     versionsDeleteConfirm: 'Usunąć tę wersję?',
@@ -11222,7 +11285,8 @@ export const strings = {
     versionsDaysAgo: '{n} dni temu',
     versionsMonthsAgo: '{n} mies. temu',
     versionsYearsAgo: '{n} lat temu',
-    versionsMirrorTip: 'Po włączeniu każdy zapis jest również rejestrowany w własnym repozytorium git dokumentu (gałąź genoffice/...). Domyślnie wyłączone — GenOffice nigdy nie pisze do repozytorium bez Twojej zgody.',
+    versionsMirrorTip:
+      'Po włączeniu każdy zapis jest również rejestrowany w własnym repozytorium git dokumentu (gałąź genoffice/...). Domyślnie wyłączone — GenOffice nigdy nie pisze do repozytorium bez Twojej zgody.',
     versionsMirrorToggle: 'Lustro do zewnętrznego git',
     versionsHistoryLabel: 'History',
     versionsDiffButton: 'Diff',
@@ -11241,10 +11305,12 @@ export const strings = {
     versionsDiffHunkOne: 'hunk',
     versionsDiffHunkMany: 'hunków',
     versionsDiffIdentical: 'Wersje są identyczne',
-    versionsDiffTruncated: 'Plik zbyt duży dla diff wiersz po wierszu ({removed} wierszy usuniętych, {added} dodanych)',
+    versionsDiffTruncated:
+      'Plik zbyt duży dla diff wiersz po wierszu ({removed} wierszy usuniętych, {added} dodanych)',
     versionsDiffUnavailable: 'Nie można wyodrębnić tekstu do porównania',
     versionsDiffUnchanged: 'bez zmian',
-    versionsDiffContentChanged: 'Content differs (formatting, media or metadata; text is identical)',
+    versionsDiffContentChanged:
+      'Content differs (formatting, media or metadata; text is identical)',
     setAutoSave: 'Automatycznie zapisuj wszystkie dokumenty',
     setAutoSaveDesc:
       'Włącza autozapis domyślnie w każdym edytorze. Nadal możesz go wyłączyć dla pojedynczego okna.',
@@ -12085,7 +12151,8 @@ export const strings = {
     versionsCommit: 'Potvrdit',
     versionsCommitNothing: 'Není co commitovat',
     versionsRestore: 'Obnovit',
-    versionsRestoreConfirm: 'Nahradit aktuální dokument touto verzí? neuložené změny budou ztraceny.',
+    versionsRestoreConfirm:
+      'Nahradit aktuální dokument touto verzí? neuložené změny budou ztraceny.',
     versionsRestoreConfirmDirty: 'Neuložené změny v editoru budou ztraceny.',
     versionsDelete: 'Odstranit verzi',
     versionsDeleteConfirm: 'Odstranit tuto verzi?',
@@ -12128,7 +12195,8 @@ export const strings = {
     versionsDaysAgo: 'před {n} d',
     versionsMonthsAgo: 'před {n} měs.',
     versionsYearsAgo: 'před {n} r',
-    versionsMirrorTip: 'Pokud je zapnuto, každé uložení se také zapíše do vlastního git repozitáře dokumentu (větev genoffice/...). Ve výchozím stavu vypnuto — GenOffice nikdy nepíše do repozitáře bez vašeho souhlasu.',
+    versionsMirrorTip:
+      'Pokud je zapnuto, každé uložení se také zapíše do vlastního git repozitáře dokumentu (větev genoffice/...). Ve výchozím stavu vypnuto — GenOffice nikdy nepíše do repozitáře bez vašeho souhlasu.',
     versionsMirrorToggle: 'Zrcadlit do externího git',
     versionsHistoryLabel: 'History',
     versionsDiffButton: 'Diff',
@@ -12147,10 +12215,12 @@ export const strings = {
     versionsDiffHunkOne: 'hunk',
     versionsDiffHunkMany: 'hunků',
     versionsDiffIdentical: 'Verze jsou identické',
-    versionsDiffTruncated: 'Soubor příliš velký pro řádkový diff ({removed} řádků odstraněno, {added} přidáno)',
+    versionsDiffTruncated:
+      'Soubor příliš velký pro řádkový diff ({removed} řádků odstraněno, {added} přidáno)',
     versionsDiffUnavailable: 'Nelze extrahovat text pro porovnání',
     versionsDiffUnchanged: 'beze změny',
-    versionsDiffContentChanged: 'Content differs (formatting, media or metadata; text is identical)',
+    versionsDiffContentChanged:
+      'Content differs (formatting, media or metadata; text is identical)',
     setAutoSave: 'Automaticky ukládat všechny dokumenty',
     setAutoSaveDesc:
       'Zapne automatické ukládání ve všech editorech jako výchozí. Pro jednotlivé okno ho lze stále vypnout.',
@@ -12532,7 +12602,8 @@ export const strings = {
     versionsCommit: 'Vastleggen',
     versionsCommitNothing: 'Niets te commiten',
     versionsRestore: 'Herstellen',
-    versionsRestoreConfirm: 'Het huidige document vervangen door deze versie? niet-opgeslagen wijzigingen gaan verloren.',
+    versionsRestoreConfirm:
+      'Het huidige document vervangen door deze versie? niet-opgeslagen wijzigingen gaan verloren.',
     versionsRestoreConfirmDirty: 'Niet-opgeslagen wijzigingen in de editor gaan verloren.',
     versionsDelete: 'Versie verwijderen',
     versionsDeleteConfirm: 'Deze versie verwijderen?',
@@ -12575,7 +12646,8 @@ export const strings = {
     versionsDaysAgo: '{n} d geleden',
     versionsMonthsAgo: '{n} md geleden',
     versionsYearsAgo: '{n} j geleden',
-    versionsMirrorTip: 'Indien ingeschakeld wordt elke opslag ook vastgelegd in de eigen git-repository van het document (branch genoffice/...). Standaard uit — GenOffice schrijft nooit naar een repository zonder uw toestemming.',
+    versionsMirrorTip:
+      'Indien ingeschakeld wordt elke opslag ook vastgelegd in de eigen git-repository van het document (branch genoffice/...). Standaard uit — GenOffice schrijft nooit naar een repository zonder uw toestemming.',
     versionsMirrorToggle: 'Spiegelen naar externe git',
     versionsHistoryLabel: 'History',
     versionsDiffButton: 'Diff',
@@ -12594,10 +12666,12 @@ export const strings = {
     versionsDiffHunkOne: 'hunk',
     versionsDiffHunkMany: 'hunks',
     versionsDiffIdentical: 'Versies zijn identiek',
-    versionsDiffTruncated: 'Bestand te groot voor regel-voor-regel diff ({removed} regels verwijderd, {added} toegevoegd)',
+    versionsDiffTruncated:
+      'Bestand te groot voor regel-voor-regel diff ({removed} regels verwijderd, {added} toegevoegd)',
     versionsDiffUnavailable: 'Kan tekst niet extraheren voor vergelijking',
     versionsDiffUnchanged: 'ongewijzigd',
-    versionsDiffContentChanged: 'Content differs (formatting, media or metadata; text is identical)',
+    versionsDiffContentChanged:
+      'Content differs (formatting, media or metadata; text is identical)',
     setAutoSave: 'Alle documenten automatisch opslaan',
     setAutoSaveDesc:
       'Zet automatisch opslaan standaard aan in elke editor. Je kunt het nog steeds uitschakelen voor één venster.',
@@ -13211,7 +13285,8 @@ export const strings = {
     versionsCommit: 'Commit',
     versionsCommitNothing: 'Tiada apa-apa untuk di-commit',
     versionsRestore: 'Pulihkan',
-    versionsRestoreConfirm: 'Gantikan dokumen semasa dengan versi ini? perubahan yang belum disimpan akan hilang.',
+    versionsRestoreConfirm:
+      'Gantikan dokumen semasa dengan versi ini? perubahan yang belum disimpan akan hilang.',
     versionsRestoreConfirmDirty: 'Penyuntingan belum disimpan dalam editor akan hilang.',
     versionsDelete: 'Padam versi',
     versionsDeleteConfirm: 'Padam versi ini?',
@@ -13254,7 +13329,8 @@ export const strings = {
     versionsDaysAgo: '{n} hari lalu',
     versionsMonthsAgo: '{n} bulan lalu',
     versionsYearsAgo: '{n} tahun lalu',
-    versionsMirrorTip: 'Apabila dihidupkan, setiap penyimpanan juga dikomit ke repositori git sendiri dokumen (cabang genoffice/...). Lalai dimatikan — GenOffice tidak pernah menulis ke repositori tanpa keizinan anda.',
+    versionsMirrorTip:
+      'Apabila dihidupkan, setiap penyimpanan juga dikomit ke repositori git sendiri dokumen (cabang genoffice/...). Lalai dimatikan — GenOffice tidak pernah menulis ke repositori tanpa keizinan anda.',
     versionsMirrorToggle: 'Cermin ke git luaran',
     versionsHistoryLabel: 'History',
     versionsDiffButton: 'Diff',
@@ -13273,10 +13349,12 @@ export const strings = {
     versionsDiffHunkOne: 'hunk',
     versionsDiffHunkMany: 'hunk',
     versionsDiffIdentical: 'Versi adalah identik',
-    versionsDiffTruncated: 'Fail terlalu besar untuk diff baris demi baris ({removed} baris dibuang, {added} ditambahkan)',
+    versionsDiffTruncated:
+      'Fail terlalu besar untuk diff baris demi baris ({removed} baris dibuang, {added} ditambahkan)',
     versionsDiffUnavailable: 'Tidak dapat mengekstrak teks untuk perbandingan',
     versionsDiffUnchanged: 'tidak berubah',
-    versionsDiffContentChanged: 'Content differs (formatting, media or metadata; text is identical)',
+    versionsDiffContentChanged:
+      'Content differs (formatting, media or metadata; text is identical)',
     setAutoSave: 'Simpan automatik semua dokumen',
     setAutoSaveDesc:
       'Hidupkan Simpan Automatik secara lalai dalam setiap editor. Anda masih boleh mematikannya untuk satu tetingkap.',
@@ -13930,7 +14008,8 @@ export const strings = {
     versionsDaysAgo: 'לפני {n} ימים',
     versionsMonthsAgo: 'לפני {n} חודשים',
     versionsYearsAgo: 'לפני {n} שנים',
-    versionsMirrorTip: 'כאשר מופעל, כל שמירה גם נשמרת במאגר ה-git של המסמך עצמו (ענף genoffice/...). מושבתת כברירת מחדל — GenOffice לעולם לא כותב למאגר ללא הסכמתך.',
+    versionsMirrorTip:
+      'כאשר מופעל, כל שמירה גם נשמרת במאגר ה-git של המסמך עצמו (ענף genoffice/...). מושבתת כברירת מחדל — GenOffice לעולם לא כותב למאגר ללא הסכמתך.',
     versionsMirrorToggle: 'שקף ל-git חיצוני',
     versionsHistoryLabel: 'History',
     versionsDiffButton: 'Diff',
@@ -13949,10 +14028,12 @@ export const strings = {
     versionsDiffHunkOne: 'חתיכה',
     versionsDiffHunkMany: 'חתיכות',
     versionsDiffIdentical: 'הגרסאות זהות',
-    versionsDiffTruncated: 'הקובץ גדול מדי להבחנות שורה-אחר-שורה ({removed} שורות נמחקו, {added} נוספו)',
+    versionsDiffTruncated:
+      'הקובץ גדול מדי להבחנות שורה-אחר-שורה ({removed} שורות נמחקו, {added} נוספו)',
     versionsDiffUnavailable: 'לא ניתן לחלץ טקסט להשוואה',
     versionsDiffUnchanged: 'ללא שינוי',
-    versionsDiffContentChanged: 'Content differs (formatting, media or metadata; text is identical)',
+    versionsDiffContentChanged:
+      'Content differs (formatting, media or metadata; text is identical)',
     setAutoSave: 'שמירה אוטומטית של כל המסמכים',
     setAutoSaveDesc: 'מפעיל שמירה אוטומטית כברירת מחדל בכל עורך. עדיין אפשר לכבות אותה בחלון בודד.',
     setAnalytics: 'שליחת נתוני שימוש אנונימיים',
@@ -14554,7 +14635,8 @@ export const strings = {
     versionsCommit: 'कमिट',
     versionsCommitNothing: 'कमिट करने को कुछ नहीं',
     versionsRestore: 'पुनर्स्थापित करें',
-    versionsRestoreConfirm: 'वर्तमान दस्तावेज़ को इस संस्करण से बदलें? बिना सहेजे गए बदलाव खो जाएंगे।',
+    versionsRestoreConfirm:
+      'वर्तमान दस्तावेज़ को इस संस्करण से बदलें? बिना सहेजे गए बदलाव खो जाएंगे।',
     versionsRestoreConfirmDirty: 'एडिटर में असहेजित संपादन खो जाएंगे।',
     versionsDelete: 'संस्करण हटाएँ',
     versionsDeleteConfirm: 'यह संस्करण हटाएँ?',
@@ -14597,7 +14679,8 @@ export const strings = {
     versionsDaysAgo: '{n} दिन पहले',
     versionsMonthsAgo: '{n} महीने पहले',
     versionsYearsAgo: '{n} वर्ष पहले',
-    versionsMirrorTip: 'सक्रिय होने पर, प्रत्येक सहेजना दस्तावेज़ के अपने git रिपॉज़िटरी (ब्रांच genoffice/...) में भी कमिट की जाती है। डिफ़ॉल्ट रूप से बंद — GenOffice आपकी सहमति के बिना कभी किसी रिपॉज़िटरी में नहीं लिखता।',
+    versionsMirrorTip:
+      'सक्रिय होने पर, प्रत्येक सहेजना दस्तावेज़ के अपने git रिपॉज़िटरी (ब्रांच genoffice/...) में भी कमिट की जाती है। डिफ़ॉल्ट रूप से बंद — GenOffice आपकी सहमति के बिना कभी किसी रिपॉज़िटरी में नहीं लिखता।',
     versionsMirrorToggle: 'बाहरी git में मिरर करें',
     versionsHistoryLabel: 'History',
     versionsDiffButton: 'Diff',
@@ -14616,10 +14699,12 @@ export const strings = {
     versionsDiffHunkOne: 'हंक',
     versionsDiffHunkMany: 'हंक्स',
     versionsDiffIdentical: 'संस्करण समान हैं',
-    versionsDiffTruncated: 'फ़ाइल पंक्ति-दर-पंक्ति diff के लिए बहुत बड़ी है ({removed} पंक्तियाँ हटाई गईं, {added} जोड़ी गईं)',
+    versionsDiffTruncated:
+      'फ़ाइल पंक्ति-दर-पंक्ति diff के लिए बहुत बड़ी है ({removed} पंक्तियाँ हटाई गईं, {added} जोड़ी गईं)',
     versionsDiffUnavailable: 'तुलना के लिए टेक्स्ट निकाला नहीं जा सकता',
     versionsDiffUnchanged: 'अपरिवर्तित',
-    versionsDiffContentChanged: 'Content differs (formatting, media or metadata; text is identical)',
+    versionsDiffContentChanged:
+      'Content differs (formatting, media or metadata; text is identical)',
     setAutoSave: 'सभी दस्तावेज़ स्वतः सहेजें',
     setAutoSaveDesc:
       'हर संपादक में स्वतः सहेजना डिफ़ॉल्ट रूप से चालू करता है। आप इसे किसी एक विंडो के लिए अब भी बंद कर सकते हैं।',
@@ -15261,7 +15346,8 @@ export const strings = {
     versionsDaysAgo: '{n} 天前',
     versionsMonthsAgo: '{n} 個月前',
     versionsYearsAgo: '{n} 年前',
-    versionsMirrorTip: '啟用後，每次儲存也會提交到文件自己的 git 儲存庫（分支 genoffice/...）。預設關閉——未經您同意，GenOffice 絕不會寫入儲存庫。',
+    versionsMirrorTip:
+      '啟用後，每次儲存也會提交到文件自己的 git 儲存庫（分支 genoffice/...）。預設關閉——未經您同意，GenOffice 絕不會寫入儲存庫。',
     versionsMirrorToggle: '鏡像到外部 git',
     versionsHistoryLabel: 'History',
     versionsDiffButton: '差異',

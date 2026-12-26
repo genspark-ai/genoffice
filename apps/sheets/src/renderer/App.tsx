@@ -6619,9 +6619,7 @@ export function App({
       const state = lazyWorkbookRef.current
       return (
         !!state &&
-        (journalSize(state.editJournal) > 0 ||
-          editingCellRef.current ||
-          redactionsPendingSave())
+        (journalSize(state.editJournal) > 0 || editingCellRef.current || redactionsPendingSave())
       )
     }
     const liveText = (): string | null => {
@@ -6650,7 +6648,10 @@ export function App({
       if (!wb) return null
       try {
         const snap = wb.getSnapshot() as unknown as {
-          sheets?: Record<string, { name?: string; cellData?: Record<string, Record<string, unknown>> }>
+          sheets?: Record<
+            string,
+            { name?: string; cellData?: Record<string, Record<string, unknown>> }
+          >
         }
         const sheets = snap.sheets ?? {}
         const order = wb.getSheets().map((s) => s.getSheetId())
@@ -6726,13 +6727,7 @@ export function App({
           const res = await handleSaveRef.current('save', true, undefined, undefined, 'keep')
           const stillDirty = liveDirty()
           if (!res.ok && stillDirty) {
-            api.versionsBufferReply?.(
-              reqId,
-              null,
-              liveText(),
-              true,
-              res.error ?? 'save failed',
-            )
+            api.versionsBufferReply?.(reqId, null, liveText(), true, res.error ?? 'save failed')
             return
           }
           api.versionsBufferReply?.(reqId, null, liveText(), stillDirty)

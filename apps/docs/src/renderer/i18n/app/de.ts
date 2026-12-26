@@ -936,7 +936,8 @@ export const de = {
   appVersionsTitle: 'Versionenverlauf',
   appVersionsEmpty: 'Noch keine gespeicherten Versionen',
   appVersionsRestore: 'Wiederherstellen',
-  appVersionsRestoreConfirm: 'Das aktuelle Dokument durch diese Version ersetzen? Nicht gespeicherte Änderungen gehen verloren.',
+  appVersionsRestoreConfirm:
+    'Das aktuelle Dokument durch diese Version ersetzen? Nicht gespeicherte Änderungen gehen verloren.',
   appVersionsRestoreConfirmDirty: 'Nicht gespeicherte Änderungen im Editor gehen verloren.',
   appVersionsOpened: 'Historische Version geöffnet',
   appVersionsManual: 'Manuelles Speichern',
@@ -953,7 +954,8 @@ export const de = {
   appDiffLoading: 'Diff wird geladen',
   appDiffUnavailable: 'Text für den Vergleich kann nicht extrahiert werden',
   appDiffIdentical: 'Versionen sind identisch',
-  appDiffTruncated: 'Datei zu groß für zeilenweisen Diff ({removed} Zeilen entfernt, {added} hinzugefügt)',
+  appDiffTruncated:
+    'Datei zu groß für zeilenweisen Diff ({removed} Zeilen entfernt, {added} hinzugefügt)',
   appVersionsExternalGit: 'In externem Git',
   appVersionsExternalGitBranch: 'Branch {branch}',
   appVersionsExternalGitRepo: 'Repository: {repo}',
@@ -971,7 +973,8 @@ export const de = {
   appVersionsChangesDiffTip: 'Änderungen seit dem letzten Commit anzeigen',
   appVersionsBufferDiffTitle: 'Änderungen: letzter Commit → aktueller Puffer',
   appVersionsLoading: 'Wird geladen…',
-  appVersionsMirrorTip: 'Wenn aktiviert, wird jede Speicherung zusätzlich in das eigene git-Repository des Dokuments übernommen (Branch genoffice/...). Standardmäßig deaktiviert — GenOffice schreibt niemals ohne Ihre Zustimmung in ein Repository.',
+  appVersionsMirrorTip:
+    'Wenn aktiviert, wird jede Speicherung zusätzlich in das eigene git-Repository des Dokuments übernommen (Branch genoffice/...). Standardmäßig deaktiviert — GenOffice schreibt niemals ohne Ihre Zustimmung in ein Repository.',
   appVersionsNoChanges: 'Keine Änderungen zwischen den Versionen',
   appVersionsSelectSecond: 'Zweite Version zum Vergleich auswählen',
   appVersionsJustNow: 'gerade eben',

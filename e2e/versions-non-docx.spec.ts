@@ -61,13 +61,16 @@ test('markdown save feeds the version store with the saved text', async () => {
 
     // the store must carry the saved bytes on the document's branch
     await expect
-      .poll(() => {
-        try {
-          return storeCount(launched.userDataDir, mdPath)
-        } catch {
-          return 0
-        }
-      }, { timeout: 30_000 })
+      .poll(
+        () => {
+          try {
+            return storeCount(launched.userDataDir, mdPath)
+          } catch {
+            return 0
+          }
+        },
+        { timeout: 30_000 },
+      )
       .toBeGreaterThanOrEqual(1)
     expect(storeShow(launched.userDataDir, mdPath)).toContain('MD-VERSION-MARKER')
     // the file on disk matches (the commit is of the bytes that landed)
@@ -99,13 +102,16 @@ test('html save feeds the version store with the saved source', async () => {
     await page.keyboard.press('Control+s')
 
     await expect
-      .poll(() => {
-        try {
-          return storeCount(launched.userDataDir, htmlPath)
-        } catch {
-          return 0
-        }
-      }, { timeout: 30_000 })
+      .poll(
+        () => {
+          try {
+            return storeCount(launched.userDataDir, htmlPath)
+          } catch {
+            return 0
+          }
+        },
+        { timeout: 30_000 },
+      )
       .toBeGreaterThanOrEqual(1)
     expect(storeShow(launched.userDataDir, htmlPath)).toContain('HTML-VERSION-MARKER')
     expect(await readFile(htmlPath, 'utf8')).toContain('HTML-VERSION-MARKER')

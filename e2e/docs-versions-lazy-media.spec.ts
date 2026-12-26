@@ -5,15 +5,8 @@ import { join } from 'node:path'
 import { randomBytes, createHash } from 'node:crypto'
 import JSZip from 'jszip'
 import * as git from 'isomorphic-git'
-import {
-  branchFor,
-  repoNameFor,
-  nodeFsClient,
-} from '@genoffice/doc-versioning'
-import {
-  lazyMediaPlaceholder,
-  LAZY_MEDIA_SCHEME,
-} from '@genoffice/docx-engine/lazy-media'
+import { branchFor, repoNameFor, nodeFsClient } from '@genoffice/doc-versioning'
+import { lazyMediaPlaceholder, LAZY_MEDIA_SCHEME } from '@genoffice/docx-engine/lazy-media'
 import { launchShell, closeAndSaveVideo, waitForPageWithUrl } from './helpers'
 
 /**
@@ -74,22 +67,25 @@ async function docxWithBigMedia(media: Uint8Array | string): Promise<Buffer> {
 }
 
 async function docsCommand(app: ElectronApplication, command: string): Promise<void> {
-  await app.evaluate(
-    ({ webContents }, cmd) => {
-      webContents
-        .getAllWebContents()
-        .find((w) => w.getURL().includes('://docs/'))
-        ?.send('menu:command', cmd)
-    },
-    command,
-  )
+  await app.evaluate(({ webContents }, cmd) => {
+    webContents
+      .getAllWebContents()
+      .find((w) => w.getURL().includes('://docs/'))
+      ?.send('menu:command', cmd)
+  }, command)
 }
 
 /** The shell chrome window that paints the versions drawer (2026-12-24
  *  unification: the docs pane is gone, the drawer is the ONE panel). */
 async function shellChrome(app: ElectronApplication): Promise<import('@playwright/test').Page> {
   for (const w of app.windows()) {
-    if ((await w.locator('.tab-versions-btn').count().catch(() => 0)) > 0) return w
+    if (
+      (await w
+        .locator('.tab-versions-btn')
+        .count()
+        .catch(() => 0)) > 0
+    )
+      return w
   }
   throw new Error('no shell chrome window with the tab strip')
 }
@@ -153,8 +149,18 @@ test('restore of a dangling-placeholder version then save materializes media (ma
       fs,
       gitdir,
       message: 'e2e-dangling-seed\n\n[genversion: manual]',
-      author: { name: 'GenOffice', email: 'genoffice@localhost', timestamp: Math.floor(Date.now() / 1000), timezoneOffset: 0 },
-      committer: { name: 'GenOffice', email: 'genoffice@localhost', timestamp: Math.floor(Date.now() / 1000), timezoneOffset: 0 },
+      author: {
+        name: 'GenOffice',
+        email: 'genoffice@localhost',
+        timestamp: Math.floor(Date.now() / 1000),
+        timezoneOffset: 0,
+      },
+      committer: {
+        name: 'GenOffice',
+        email: 'genoffice@localhost',
+        timestamp: Math.floor(Date.now() / 1000),
+        timezoneOffset: 0,
+      },
       tree: treeOid,
       parent: head ? [head] : undefined,
       ref: `refs/heads/${branch}`,
@@ -163,14 +169,11 @@ test('restore of a dangling-placeholder version then save materializes media (ma
     // the seeded version appears in the drawer; restore it
     await expect
       .poll(
-        async () =>
-          chrome.locator('.sv-drawer .sv-node', { hasText: 'e2e-dangling-seed' }).count(),
+        async () => chrome.locator('.sv-drawer .sv-node', { hasText: 'e2e-dangling-seed' }).count(),
         { timeout: 20_000 },
       )
       .toBeGreaterThanOrEqual(1)
-    const seedNode = chrome
-      .locator('.sv-drawer .sv-node', { hasText: 'e2e-dangling-seed' })
-      .first()
+    const seedNode = chrome.locator('.sv-drawer .sv-node', { hasText: 'e2e-dangling-seed' }).first()
     await seedNode.locator('.sv-restore-btn').click()
     await expect(chrome.locator('.sv-confirm')).toBeVisible({ timeout: 10_000 })
     await chrome.locator('.sv-confirm .sv-restore-btn').click()
@@ -182,11 +185,10 @@ test('restore of a dangling-placeholder version then save materializes media (ma
     // serves them as lazy-media URLs (this is the state that used to block
     // every later save)
     await expect
-      .poll(
-        async () =>
-          page.locator(`.doc-page img[src^="${LAZY_MEDIA_SCHEME}"]`).count(),
-        { timeout: 15_000, message: 'lazy-media img nodes after restore' },
-      )
+      .poll(async () => page.locator(`.doc-page img[src^="${LAZY_MEDIA_SCHEME}"]`).count(), {
+        timeout: 15_000,
+        message: 'lazy-media img nodes after restore',
+      })
       .toBeGreaterThanOrEqual(1)
 
     // edit + save: with the fix the save materializes (adoption resolves the
@@ -200,20 +202,28 @@ test('restore of a dangling-placeholder version then save materializes media (ma
     // disk updated with the marker AND the saved docx is self-contained:
     // its media part is real bytes again (> 1 MiB), not a placeholder
     await expect
-      .poll(async () => {
-        try {
-          const zip = await JSZip.loadAsync(await readFile(docPath))
-          const xml = (await zip.file('word/document.xml')!.async('string')).replace(/<[^>]+>/g, '')
-          const media = zip.file('word/media/image1.jpg')
-          if (!media) return 'no-media'
-          const buf = await media.async('nodebuffer')
-          const placeholder = Buffer.from(lazyMediaPlaceholder(fakeHash))
-          if (buf.equals(placeholder)) return 'placeholder'
-          return xml.includes('SAVED-AFTER-RESTORE') && buf.length > 1024 * 1024 ? 'ok' : 'incomplete'
-        } catch {
-          return 'unreadable'
-        }
-      }, { timeout: 60_000, message: 'saved docx materialized with marker' })
+      .poll(
+        async () => {
+          try {
+            const zip = await JSZip.loadAsync(await readFile(docPath))
+            const xml = (await zip.file('word/document.xml')!.async('string')).replace(
+              /<[^>]+>/g,
+              '',
+            )
+            const media = zip.file('word/media/image1.jpg')
+            if (!media) return 'no-media'
+            const buf = await media.async('nodebuffer')
+            const placeholder = Buffer.from(lazyMediaPlaceholder(fakeHash))
+            if (buf.equals(placeholder)) return 'placeholder'
+            return xml.includes('SAVED-AFTER-RESTORE') && buf.length > 1024 * 1024
+              ? 'ok'
+              : 'incomplete'
+          } catch {
+            return 'unreadable'
+          }
+        },
+        { timeout: 60_000, message: 'saved docx materialized with marker' },
+      )
       .toBe('ok')
 
     // and the version store grew with a materialized commit (no dangling

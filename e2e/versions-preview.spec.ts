@@ -19,9 +19,20 @@ import { launchShell, closeAndSaveVideo, waitForPageWithUrl } from './helpers'
 /** the shell chrome window that paints the drawer (owns the tab strip) */
 async function shellChrome(app: ElectronApplication): Promise<Page> {
   for (const w of app.windows()) {
-    if ((await w.locator('.tab-versions-btn').count().catch(() => 0)) > 0) return w
+    if (
+      (await w
+        .locator('.tab-versions-btn')
+        .count()
+        .catch(() => 0)) > 0
+    )
+      return w
   }
-  throw new Error(`no shell chrome window; windows: ${app.windows().map((w) => w.url().slice(0, 60)).join(' | ')}`)
+  throw new Error(
+    `no shell chrome window; windows: ${app
+      .windows()
+      .map((w) => w.url().slice(0, 60))
+      .join(' | ')}`,
+  )
 }
 
 test('inline diff preview opens from the eye and reaches the full modal', async () => {
@@ -64,9 +75,9 @@ test('inline diff preview opens from the eye and reaches the full modal', async 
     await newest.locator('.sv-preview-btn').click()
     const preview = newest.locator('.sv-preview')
     await expect(preview).toBeVisible({ timeout: 15_000 })
-    await expect(
-      preview.locator('.sv-preview-line-add', { hasText: 'SECOND-MARK' }),
-    ).toBeVisible({ timeout: 15_000 })
+    await expect(preview.locator('.sv-preview-line-add', { hasText: 'SECOND-MARK' })).toBeVisible({
+      timeout: 15_000,
+    })
     await expect(preview.locator('.sv-preview-stats')).toContainText('+', { timeout: 5_000 })
 
     // a second eye click collapses the block

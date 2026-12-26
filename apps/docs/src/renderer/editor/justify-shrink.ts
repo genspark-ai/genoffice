@@ -285,9 +285,8 @@ const memories = new ViewMemories<ViewMemory>(() => ({
 /** ---- diagnostic (GOAL 22): per-call cost + scope of the width listeners ---- */
 function wwDiag(key: string, blocks: number, t0: number): void {
   if (typeof window === 'undefined') return
-  const d = (
-    (window as unknown as { __wrapDiag3?: Array<Record<string, unknown>> }).__wrapDiag3 ??= []
-  )
+  const d = ((window as unknown as { __wrapDiag3?: Array<Record<string, unknown>> }).__wrapDiag3 ??=
+    [])
   d.push({ key, blocks, ms: Math.round(performance.now() - t0) })
 }
 
@@ -304,10 +303,9 @@ class JustifyShrinkView {
     try {
       this.measure([], 'settled')
     } finally {
-      const d = (
-        (window as unknown as { __wrapDiag2?: Record<string, { calls: number; ms: number }> })
-          .__wrapDiag2 ??= {}
-      )
+      const d = ((
+        window as unknown as { __wrapDiag2?: Record<string, { calls: number; ms: number }> }
+      ).__wrapDiag2 ??= {})
       const e = (d['js:settled-deferred'] ??= { calls: 0, ms: 0 })
       e.calls++
       e.ms += performance.now() - t0
@@ -367,10 +365,9 @@ class JustifyShrinkView {
       if (landed) this.measure(null, 'landed')
       else this.afterSettled.schedule(SETTLED_MEASURE_DELAY_MS)
     } finally {
-      const d = (
-        (window as unknown as { __wrapDiag2?: Record<string, { calls: number; ms: number }> })
-          .__wrapDiag2 ??= {}
-      )
+      const d = ((
+        window as unknown as { __wrapDiag2?: Record<string, { calls: number; ms: number }> }
+      ).__wrapDiag2 ??= {})
       const e = (d[wkey] ??= { calls: 0, ms: 0 })
       e.calls++
       e.ms += performance.now() - t0
@@ -411,10 +408,9 @@ class JustifyShrinkView {
       this.measure(blocks, 'wrap-widths')
     } finally {
       const ms = performance.now() - t0
-      const d = (
-        (window as unknown as { __wrapDiag2?: Record<string, { calls: number; ms: number }> })
-          .__wrapDiag2 ??= {}
-      )
+      const d = ((
+        window as unknown as { __wrapDiag2?: Record<string, { calls: number; ms: number }> }
+      ).__wrapDiag2 ??= {})
       const e = (d['js'] ??= { calls: 0, ms: 0 })
       e.calls++
       e.ms += ms
@@ -507,17 +503,18 @@ class JustifyShrinkView {
     const t0 = performance.now()
     const r = this.measureRun(scoped)
     if (typeof window !== 'undefined') {
-      const d = (
-        (window as unknown as { __jsDiag?: Array<Record<string, unknown>> }).__jsDiag ??= []
-      )
+      const d = ((window as unknown as { __jsDiag?: Array<Record<string, unknown>> }).__jsDiag ??=
+        [])
       d.push({ trigger, ts: Math.round(t0), ms: Math.round(performance.now() - t0), ...r })
     }
     // ---------------------------------------------------------------------------
   }
 
-  private measureRun(
-    scoped?: readonly HTMLElement[] | null,
-  ): { held: boolean; dispatched: boolean; sigSame: boolean } {
+  private measureRun(scoped?: readonly HTMLElement[] | null): {
+    held: boolean
+    dispatched: boolean
+    sigSame: boolean
+  } {
     this.afterEdit.cancel()
     if (this.retryRaf) {
       cancelAnimationFrame(this.retryRaf)

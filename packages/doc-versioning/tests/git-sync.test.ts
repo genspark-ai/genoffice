@@ -53,11 +53,7 @@ vi.mock('isomorphic-git', async (importOriginal) => {
   }
 })
 
-import {
-  listExternalRemotes,
-  listMirrorBranches,
-  syncMirrorBranches,
-} from '../src/index.js'
+import { listExternalRemotes, listMirrorBranches, syncMirrorBranches } from '../src/index.js'
 
 let workRoot: string
 
@@ -148,10 +144,7 @@ describe('syncMirrorBranches', () => {
     const res = await syncMirrorBranches({ repoRoot: root, remote: 'origin' })
     expect(res.ok).toBe(true)
     expect(res.pushed?.sort()).toEqual(['genoffice/one', 'genoffice/two'])
-    expect(ctrl.pushRefs.sort()).toEqual([
-      'refs/heads/genoffice/one',
-      'refs/heads/genoffice/two',
-    ])
+    expect(ctrl.pushRefs.sort()).toEqual(['refs/heads/genoffice/one', 'refs/heads/genoffice/two'])
   })
 
   it('fast-forwards a local branch the remote moved forward', async () => {

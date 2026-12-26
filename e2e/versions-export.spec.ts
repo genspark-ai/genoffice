@@ -19,9 +19,20 @@ import { launchShell, closeAndSaveVideo, waitForPageWithUrl } from './helpers'
 /** the shell chrome window that paints the drawer (owns the tab strip) */
 async function shellChrome(app: ElectronApplication): Promise<Page> {
   for (const w of app.windows()) {
-    if ((await w.locator('.tab-versions-btn').count().catch(() => 0)) > 0) return w
+    if (
+      (await w
+        .locator('.tab-versions-btn')
+        .count()
+        .catch(() => 0)) > 0
+    )
+      return w
   }
-  throw new Error(`no shell chrome window; windows: ${app.windows().map((w) => w.url().slice(0, 60)).join(' | ')}`)
+  throw new Error(
+    `no shell chrome window; windows: ${app
+      .windows()
+      .map((w) => w.url().slice(0, 60))
+      .join(' | ')}`,
+  )
 }
 
 test('export the full version history from the unified panel', async () => {
@@ -42,15 +53,12 @@ test('export the full version history from the unified panel', async () => {
     await page.waitForTimeout(2500)
 
     // the native save dialog is the user flow; the test answers it directly
-    await app.evaluate(
-      ({ dialog }, target) => {
-        dialog.showSaveDialog = (async () => ({
-          canceled: false,
-          filePath: target,
-        })) as typeof dialog.showSaveDialog
-      },
-      zipPath,
-    )
+    await app.evaluate(({ dialog }, target) => {
+      dialog.showSaveDialog = (async () => ({
+        canceled: false,
+        filePath: target,
+      })) as typeof dialog.showSaveDialog
+    }, zipPath)
 
     const chrome = await shellChrome(app)
     await chrome.locator('.tab-versions-btn').click()

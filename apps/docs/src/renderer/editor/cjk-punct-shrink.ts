@@ -596,9 +596,8 @@ const memories = new ViewMemories<ViewMemory>(() => ({
 /** ---- diagnostic (GOAL 22): per-call cost + scope of the width listeners ---- */
 function wwDiag(key: string, blocks: number, t0: number): void {
   if (typeof window === 'undefined') return
-  const d = (
-    (window as unknown as { __wrapDiag3?: Array<Record<string, unknown>> }).__wrapDiag3 ??= []
-  )
+  const d = ((window as unknown as { __wrapDiag3?: Array<Record<string, unknown>> }).__wrapDiag3 ??=
+    [])
   d.push({ key, blocks, ms: Math.round(performance.now() - t0) })
 }
 
@@ -657,10 +656,9 @@ class CjkPunctShrinkView {
       this.restartConvergence()
       this.measure()
     } finally {
-      const d = (
-        (window as unknown as { __wrapDiag2?: Record<string, { calls: number; ms: number }> })
-          .__wrapDiag2 ??= {}
-      )
+      const d = ((
+        window as unknown as { __wrapDiag2?: Record<string, { calls: number; ms: number }> }
+      ).__wrapDiag2 ??= {})
       const e = (d[wkey] ??= { calls: 0, ms: 0 })
       e.calls++
       e.ms += performance.now() - t0
@@ -682,10 +680,9 @@ class CjkPunctShrinkView {
       this.measure()
     } finally {
       const ms = performance.now() - t0
-      const d = (
-        (window as unknown as { __wrapDiag2?: Record<string, { calls: number; ms: number }> })
-          .__wrapDiag2 ??= {}
-      )
+      const d = ((
+        window as unknown as { __wrapDiag2?: Record<string, { calls: number; ms: number }> }
+      ).__wrapDiag2 ??= {})
       const e = (d.cjk ??= { calls: 0, ms: 0 })
       e.calls++
       e.ms += ms

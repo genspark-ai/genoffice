@@ -939,7 +939,8 @@ export const ko = {
   appVersionsTitle: '버전 기록',
   appVersionsEmpty: '저장된 버전이 아직 없습니다',
   appVersionsRestore: '복원',
-  appVersionsRestoreConfirm: '현재 문서를 이 버전으로 교체할까요? 저장하지 않은 변경 사항은 사라집니다.',
+  appVersionsRestoreConfirm:
+    '현재 문서를 이 버전으로 교체할까요? 저장하지 않은 변경 사항은 사라집니다.',
   appVersionsRestoreConfirmDirty: '편집기에 저장되지 않은 편집 내용은 사라집니다.',
   appVersionsOpened: '이전 버전을 열었습니다',
   appVersionsManual: '수동 저장',
@@ -974,7 +975,8 @@ export const ko = {
   appVersionsChangesDiffTip: '마지막 커밋 이후 변경 사항 표시',
   appVersionsBufferDiffTitle: '변경 사항: 마지막 커밋 → 현재 버퍼',
   appVersionsLoading: '로딩 중…',
-  appVersionsMirrorTip: '켜면 저장할 때마다 문서 자체의 git 저장소(브랜치 genoffice/...)에도 커밋됩니다. 기본값은 꺼짐 — GenOffice는 동의 없이 저장소에 절대 쓰지 않습니다.',
+  appVersionsMirrorTip:
+    '켜면 저장할 때마다 문서 자체의 git 저장소(브랜치 genoffice/...)에도 커밋됩니다. 기본값은 꺼짐 — GenOffice는 동의 없이 저장소에 절대 쓰지 않습니다.',
   appVersionsNoChanges: '버전 간 변경 사항 없음',
   appVersionsSelectSecond: '비교할 두 번째 버전을 선택',
   appVersionsJustNow: '방금',

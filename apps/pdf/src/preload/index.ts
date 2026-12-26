@@ -13,10 +13,7 @@ const api: PdfApi = {
   ) => {
     const listener = (_event: unknown, reqId: unknown, purpose: unknown) => {
       if (typeof reqId !== 'string') return
-      handler(
-        reqId,
-        purpose === 'stats' || purpose === 'diff' ? purpose : 'commit',
-      )
+      handler(reqId, purpose === 'stats' || purpose === 'diff' ? purpose : 'commit')
     }
     ipcRenderer.on('shell:versions:buffer-request', listener)
     return () => ipcRenderer.removeListener('shell:versions:buffer-request', listener)

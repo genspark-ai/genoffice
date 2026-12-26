@@ -20,9 +20,20 @@ import { launchShell, closeAndSaveVideo, waitForPageWithUrl } from './helpers'
 /** the shell chrome window that paints the drawer (owns the tab strip) */
 async function shellChrome(app: ElectronApplication): Promise<Page> {
   for (const w of app.windows()) {
-    if ((await w.locator('.tab-versions-btn').count().catch(() => 0)) > 0) return w
+    if (
+      (await w
+        .locator('.tab-versions-btn')
+        .count()
+        .catch(() => 0)) > 0
+    )
+      return w
   }
-  throw new Error(`no shell chrome window; windows: ${app.windows().map((w) => w.url().slice(0, 60)).join(' | ')}`)
+  throw new Error(
+    `no shell chrome window; windows: ${app
+      .windows()
+      .map((w) => w.url().slice(0, 60))
+      .join(' | ')}`,
+  )
 }
 
 test('no git row for a document outside any repository', async () => {
@@ -94,9 +105,7 @@ test('the git row follows the external repository state', async () => {
     await expect
       .poll(
         async () =>
-          (
-            await launched.app.evaluate(({ clipboard }) => clipboard.readText())
-          ).toLowerCase(),
+          (await launched.app.evaluate(({ clipboard }) => clipboard.readText())).toLowerCase(),
         { timeout: 10_000, message: 'the repository path lands on the clipboard' },
       )
       // the handler copies the native Windows path (backslashes) verbatim

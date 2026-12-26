@@ -696,10 +696,9 @@ class TabLayoutView {
     try {
       this.measure([])
     } finally {
-      const d = (
-        (window as unknown as { __wrapDiag2?: Record<string, { calls: number; ms: number }> })
-          .__wrapDiag2 ??= {}
-      )
+      const d = ((
+        window as unknown as { __wrapDiag2?: Record<string, { calls: number; ms: number }> }
+      ).__wrapDiag2 ??= {})
       const e = (d['tabs:settled-deferred'] ??= { calls: 0, ms: 0 })
       e.calls++
       e.ms += performance.now() - t0
@@ -747,10 +746,9 @@ class TabLayoutView {
       }
       this.measure(type === WRAP_WIDTHS_COMMITTED_EVENT && event ? wrapWidthBlocksOf(event) : null)
     } finally {
-      const d = (
-        (window as unknown as { __wrapDiag2?: Record<string, { calls: number; ms: number }> })
-          .__wrapDiag2 ??= {}
-      )
+      const d = ((
+        window as unknown as { __wrapDiag2?: Record<string, { calls: number; ms: number }> }
+      ).__wrapDiag2 ??= {})
       const e = (d[wkey] ??= { calls: 0, ms: 0 })
       e.calls++
       e.ms += performance.now() - t0

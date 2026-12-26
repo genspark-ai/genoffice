@@ -961,7 +961,8 @@ export const ja = {
   appDiffLoading: '差分を読み込み中',
   appDiffUnavailable: '比較用のテキストを抽出できません',
   appDiffIdentical: 'バージョンは同じです',
-  appDiffTruncated: 'ファイルが大きいため行単位で比較できません（{removed} 行削除、{added} 行追加）',
+  appDiffTruncated:
+    'ファイルが大きいため行単位で比較できません（{removed} 行削除、{added} 行追加）',
   appVersionsExternalGit: '外部 git にあり',
   appVersionsExternalGitBranch: 'ブランチ {branch}',
   appVersionsExternalGitRepo: 'リポジトリ：{repo}',
@@ -979,7 +980,8 @@ export const ja = {
   appVersionsChangesDiffTip: '前回のコミットからの変更を表示',
   appVersionsBufferDiffTitle: '変更：前回のコミット → 現在のバッファ',
   appVersionsLoading: '読み込み中…',
-  appVersionsMirrorTip: 'オンにすると、保存のたびにドキュメント独自の git リポジトリ（ブランチ genoffice/...）にもコミットされます。デフォルトではオフ — GenOffice は同意なしにリポジトリへ書き込むことはありません。',
+  appVersionsMirrorTip:
+    'オンにすると、保存のたびにドキュメント独自の git リポジトリ（ブランチ genoffice/...）にもコミットされます。デフォルトではオフ — GenOffice は同意なしにリポジトリへ書き込むことはありません。',
   appVersionsNoChanges: 'バージョン間に変更はありません',
   appVersionsSelectSecond: '比較する2番目のバージョンを選択',
   appVersionsJustNow: 'たった今',

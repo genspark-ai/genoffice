@@ -919,7 +919,8 @@ export const id = {
   appVersionsTitle: 'Riwayat Versi',
   appVersionsEmpty: 'Belum ada versi yang disimpan',
   appVersionsRestore: 'Pulihkan',
-  appVersionsRestoreConfirm: 'Ganti dokumen saat ini dengan versi ini? Perubahan yang belum disimpan akan hilang.',
+  appVersionsRestoreConfirm:
+    'Ganti dokumen saat ini dengan versi ini? Perubahan yang belum disimpan akan hilang.',
   appVersionsRestoreConfirmDirty: 'Perubahan yang belum disimpan di editor akan hilang.',
   appVersionsOpened: 'Membuka versi historis',
   appVersionsManual: 'Simpan manual',
@@ -936,7 +937,8 @@ export const id = {
   appDiffLoading: 'Memuat diff',
   appDiffUnavailable: 'Tidak dapat mengekstrak teks untuk perbandingan',
   appDiffIdentical: 'Versi identik',
-  appDiffTruncated: 'File terlalu besar untuk diff baris demi baris ({removed} baris dihapus, {added} ditambahkan)',
+  appDiffTruncated:
+    'File terlalu besar untuk diff baris demi baris ({removed} baris dihapus, {added} ditambahkan)',
   appVersionsExternalGit: 'Di git eksternal',
   appVersionsExternalGitBranch: 'Branch {branch}',
   appVersionsExternalGitRepo: 'Repositori: {repo}',
@@ -954,7 +956,8 @@ export const id = {
   appVersionsChangesDiffTip: 'Tampilkan perubahan sejak commit terakhir',
   appVersionsBufferDiffTitle: 'Perubahan: commit terakhir → buffer saat ini',
   appVersionsLoading: 'Loading…',
-  appVersionsMirrorTip: 'Saat aktif, setiap penyimpanan juga dicommit ke repositori git milik dokumen itu sendiri (branch genoffice/...). Nonaktif secara default — GenOffice tidak pernah menulis ke repositori tanpa persetujuan Anda.',
+  appVersionsMirrorTip:
+    'Saat aktif, setiap penyimpanan juga dicommit ke repositori git milik dokumen itu sendiri (branch genoffice/...). Nonaktif secara default — GenOffice tidak pernah menulis ke repositori tanpa persetujuan Anda.',
   appVersionsNoChanges: 'Tidak ada perubahan antar versi',
   appVersionsSelectSecond: 'Pilih versi kedua untuk dibandingkan',
   appVersionsJustNow: 'baru saja',

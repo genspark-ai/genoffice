@@ -48,23 +48,29 @@ async function oneLineDocx(): Promise<Buffer> {
 /** the shell chrome window that paints the drawer (owns the tab strip) */
 async function shellChrome(app: ElectronApplication): Promise<Page> {
   for (const w of app.windows()) {
-    if ((await w.locator('.tab-versions-btn').count().catch(() => 0)) > 0) return w
+    if (
+      (await w
+        .locator('.tab-versions-btn')
+        .count()
+        .catch(() => 0)) > 0
+    )
+      return w
   }
   throw new Error(
-    `no shell chrome window; windows: ${app.windows().map((w) => w.url().slice(0, 60)).join(' | ')}`,
+    `no shell chrome window; windows: ${app
+      .windows()
+      .map((w) => w.url().slice(0, 60))
+      .join(' | ')}`,
   )
 }
 
 async function docsCommand(app: ElectronApplication, command: string): Promise<void> {
-  await app.evaluate(
-    ({ webContents }, cmd) => {
-      webContents
-        .getAllWebContents()
-        .find((w) => w.getURL().includes('://docs/'))
-        ?.send('menu:command', cmd)
-    },
-    command,
-  )
+  await app.evaluate(({ webContents }, cmd) => {
+    webContents
+      .getAllWebContents()
+      .find((w) => w.getURL().includes('://docs/'))
+      ?.send('menu:command', cmd)
+  }, command)
 }
 
 /** text-visible content of stored bytes, per container (standalone e2e
@@ -176,10 +182,7 @@ async function externalEdit(kind: Kind, filePath: string, n: number): Promise<vo
     const zip = await JSZip.loadAsync(await readFile(filePath))
     const f = zip.file('word/document.xml')!
     const xml = await f.async('string')
-    zip.file(
-      'word/document.xml',
-      xml.replace('</w:p>', `<w:r><w:t> EXT-${n}</w:t></w:r></w:p>`),
-    )
+    zip.file('word/document.xml', xml.replace('</w:p>', `<w:r><w:t> EXT-${n}</w:t></w:r></w:p>`))
     await writeFile(filePath, await zip.generateAsync({ type: 'nodebuffer' }))
     return
   }
@@ -410,15 +413,12 @@ async function rollbackEdit(
     await paragraph.click()
     await page.keyboard.press('End')
     await page.keyboard.type(` MARK-${mark}`, { delay: 10 })
-    await app.evaluate(
-      ({ webContents }, cmd) => {
-        webContents
-          .getAllWebContents()
-          .find((w) => w.getURL().includes('://docs/'))
-          ?.send('menu:command', cmd)
-      },
-      'save',
-    )
+    await app.evaluate(({ webContents }, cmd) => {
+      webContents
+        .getAllWebContents()
+        .find((w) => w.getURL().includes('://docs/'))
+        ?.send('menu:command', cmd)
+    }, 'save')
     await page.waitForTimeout(2500)
     return
   }
@@ -549,9 +549,13 @@ for (const kind of ROLLBACK_KINDS) {
         await expect
           .poll(
             async () =>
-              (await drawer.locator('.sv-changes-text').first().innerText().catch(() => '')).includes(
-                'Unsaved',
-              ),
+              (
+                await drawer
+                  .locator('.sv-changes-text')
+                  .first()
+                  .innerText()
+                  .catch(() => '')
+              ).includes('Unsaved'),
             { timeout: 8_000, message: 'restored docx shows as unsaved in the panel' },
           )
           .toBe(true)
@@ -663,9 +667,7 @@ for (const c of CASES) {
         await expect
           .poll(
             async () =>
-              savedNode
-                .locator('.sv-dot')
-                .evaluate((el) => getComputedStyle(el).backgroundColor),
+              savedNode.locator('.sv-dot').evaluate((el) => getComputedStyle(el).backgroundColor),
             { timeout: 5_000 },
           )
           .toBe('rgb(16, 124, 65)')
@@ -674,10 +676,10 @@ for (const c of CASES) {
         await drawer.locator('.sv-commit-input').fill('e2e-boot')
         await drawer.locator('.sv-commit-btn').click()
         await expect
-          .poll(
-            async () => drawer.locator('.sv-message', { hasText: 'e2e-boot' }).count(),
-            { timeout: 30_000, message: 'first commit starts the history' },
-          )
+          .poll(async () => drawer.locator('.sv-message', { hasText: 'e2e-boot' }).count(), {
+            timeout: 30_000,
+            message: 'first commit starts the history',
+          })
           .toBeGreaterThanOrEqual(1)
         const stored = await newestStored(launched, filePath, c.kind)
         expect(stored?.message).toBe('e2e-boot')
@@ -687,9 +689,7 @@ for (const c of CASES) {
         await expect
           .poll(
             async () =>
-              bootNode
-                .locator('.sv-dot')
-                .evaluate((el) => getComputedStyle(el).backgroundColor),
+              bootNode.locator('.sv-dot').evaluate((el) => getComputedStyle(el).backgroundColor),
             { timeout: 5_000 },
           )
           .toBe('rgb(15, 127, 255)')
@@ -702,9 +702,13 @@ for (const c of CASES) {
         await expect
           .poll(
             async () =>
-              (await drawer.locator('.sv-changes-text').first().innerText().catch(() => '')).includes(
-                'Unsaved',
-              ),
+              (
+                await drawer
+                  .locator('.sv-changes-text')
+                  .first()
+                  .innerText()
+                  .catch(() => '')
+              ).includes('Unsaved'),
             { timeout: 6_000, message: 'editor dirty flips CHANGES without a click' },
           )
           .toBe(true)
@@ -712,10 +716,10 @@ for (const c of CASES) {
         await drawer.locator('.sv-commit-input').fill('e2e-buffer')
         await drawer.locator('.sv-commit-btn').click()
         await expect
-          .poll(
-            async () => drawer.locator('.sv-message', { hasText: 'e2e-buffer' }).count(),
-            { timeout: 30_000, message: 'named live-buffer commit in the timeline' },
-          )
+          .poll(async () => drawer.locator('.sv-message', { hasText: 'e2e-buffer' }).count(), {
+            timeout: 30_000,
+            message: 'named live-buffer commit in the timeline',
+          })
           .toBeGreaterThanOrEqual(1)
         expect(await countNodes()).toBeGreaterThan(before)
         const stored = await newestStored(launched, filePath, c.kind)
@@ -727,9 +731,7 @@ for (const c of CASES) {
         await expect
           .poll(
             async () =>
-              commitNode
-                .locator('.sv-dot')
-                .evaluate((el) => getComputedStyle(el).backgroundColor),
+              commitNode.locator('.sv-dot').evaluate((el) => getComputedStyle(el).backgroundColor),
             { timeout: 5_000 },
           )
           .toBe('rgb(15, 127, 255)')
@@ -743,10 +745,10 @@ for (const c of CASES) {
       // ── an external working-tree change flips CHANGES on its own
       await externalEdit(c.kind, filePath, 1)
       await expect
-        .poll(
-          async () => drawer.locator('.sv-changes-indicator').count(),
-          { timeout: 8_000, message: 'external change flips CHANGES without a click' },
-        )
+        .poll(async () => drawer.locator('.sv-changes-indicator').count(), {
+          timeout: 8_000,
+          message: 'external change flips CHANGES without a click',
+        })
         .toBeGreaterThanOrEqual(1)
 
       // ── the changes line carries +N/−N or the Diff fallback, and opens
@@ -776,10 +778,10 @@ for (const c of CASES) {
       await drawer.locator('.sv-commit-input').fill('e2e-unified-1')
       await drawer.locator('.sv-commit-btn').click()
       await expect
-        .poll(
-          async () => drawer.locator('.sv-message', { hasText: 'e2e-unified-1' }).count(),
-          { timeout: 30_000, message: 'named commit #1 in the timeline' },
-        )
+        .poll(async () => drawer.locator('.sv-message', { hasText: 'e2e-unified-1' }).count(), {
+          timeout: 30_000,
+          message: 'named commit #1 in the timeline',
+        })
         .toBeGreaterThanOrEqual(1)
       expect(await countNodes()).toBeGreaterThan(before1)
       const stored1 = await newestStored(launched, filePath, c.kind)
@@ -789,18 +791,18 @@ for (const c of CASES) {
       // ── iterative committing: another change, another named commit
       await externalEdit(c.kind, filePath, 2)
       await expect
-        .poll(
-          async () => drawer.locator('.sv-changes-indicator').count(),
-          { timeout: 8_000, message: 'second external change flips CHANGES' },
-        )
+        .poll(async () => drawer.locator('.sv-changes-indicator').count(), {
+          timeout: 8_000,
+          message: 'second external change flips CHANGES',
+        })
         .toBeGreaterThanOrEqual(1)
       await drawer.locator('.sv-commit-input').fill('e2e-unified-2')
       await drawer.locator('.sv-commit-btn').click()
       await expect
-        .poll(
-          async () => drawer.locator('.sv-message', { hasText: 'e2e-unified-2' }).count(),
-          { timeout: 30_000, message: 'named commit #2 in the timeline' },
-        )
+        .poll(async () => drawer.locator('.sv-message', { hasText: 'e2e-unified-2' }).count(), {
+          timeout: 30_000,
+          message: 'named commit #2 in the timeline',
+        })
         .toBeGreaterThanOrEqual(1)
       const stored2 = await newestStored(launched, filePath, c.kind)
       expect(stored2?.message).toBe('e2e-unified-2')
@@ -813,7 +815,11 @@ for (const c of CASES) {
       const nodes = await countNodes()
       expect(nodes).toBeGreaterThanOrEqual(2)
       await drawer.locator('.sv-node').nth(0).locator('.sv-line').click()
-      await drawer.locator('.sv-node').nth(nodes - 1).locator('.sv-line').click()
+      await drawer
+        .locator('.sv-node')
+        .nth(nodes - 1)
+        .locator('.sv-line')
+        .click()
       await expect(drawer.locator('.sv-overlay .sv-modal').first()).toBeVisible({
         timeout: 20_000,
       })
@@ -842,10 +848,10 @@ for (const c of CASES) {
           )
           .toBe(true)
         await expect
-          .poll(
-            async () => drawer.locator('.sv-changes-indicator').count(),
-            { timeout: 8_000, message: 'restored disk shows as uncommitted' },
-          )
+          .poll(async () => drawer.locator('.sv-changes-indicator').count(), {
+            timeout: 8_000,
+            message: 'restored disk shows as uncommitted',
+          })
           .toBeGreaterThanOrEqual(1)
       }
     } finally {

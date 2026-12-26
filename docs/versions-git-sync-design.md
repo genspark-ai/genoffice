@@ -7,12 +7,12 @@
 
 ## 1. Решения из интервью (раунд 5, 2026-12-25)
 
-| Вопрос | Решение |
-|---|---|
-| Push-охват | **Все ветки `genoffice/*`** внешнего репозитория — одна кнопка «полная синхронизация» |
+| Вопрос         | Решение                                                                                                                                                                               |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Push-охват     | **Все ветки `genoffice/*`** внешнего репозитория — одна кнопка «полная синхронизация»                                                                                                 |
 | Семантика pull | **Fetch в локальный внешний репозиторий**: remote-ветки зеркал видны через git-инструменты (SourceTree/VS Code), но НЕ в панели (стор версий локален; импорт в стор — отдельная фича) |
-| Механика | **isomorphic-git по HTTPS** (чистый JS, без системного git); авторизация при 401 — **диалог логин/токен** (кэш в памяти на сессию); нет remote → кнопка disabled + подсказка |
-| Внешний git UI | **«Открыть внешний репозиторий»** (`shell.openPath` — папка в проводнике) + **«Скопировать путь»** (буфер обмена) в шапке панели |
+| Механика       | **isomorphic-git по HTTPS** (чистый JS, без системного git); авторизация при 401 — **диалог логин/токен** (кэш в памяти на сессию); нет remote → кнопка disabled + подсказка          |
+| Внешний git UI | **«Открыть внешний репозиторий»** (`shell.openPath` — папка в проводнике) + **«Скопировать путь»** (буфер обмена) в шапке панели                                                      |
 
 ## 2. Контекст
 
@@ -49,8 +49,8 @@ export async function syncMirrorBranches(options: {
 interface SyncResult {
   ok: boolean
   pushed?: string[]
-  pulled?: string[]          // fast-forward'нутые
-  diverged?: string[]        // пропущены (расхождение или локальный впереди)
+  pulled?: string[] // fast-forward'нутые
+  diverged?: string[] // пропущены (расхождение или локальный впереди)
   error?: string
 }
 ```
@@ -79,12 +79,12 @@ BrowserWindow + html). Уточнение по идиоме shell: **все те
 
 ### 3.3 IPC (`apps/shell`)
 
-| Канал | Смысл |
-|---|---|
-| `shell:versions:git-info` | `{ repoRoot?, branch?, remotes, mirrorBranches, mirrorEnabled }` для активного документа (auth: chrome-trust + tab allow-list) |
-| `shell:versions:git-sync` | `{ ok, pushed, pulled, diverged, error? }` — push всех + fetch + ff |
-| `shell:versions:git-open` | `shell.openPath(repoRoot)` |
-| `shell:versions:git-copy-path` | `clipboard.writeText(repoRoot)` |
+| Канал                          | Смысл                                                                                                                          |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------ |
+| `shell:versions:git-info`      | `{ repoRoot?, branch?, remotes, mirrorBranches, mirrorEnabled }` для активного документа (auth: chrome-trust + tab allow-list) |
+| `shell:versions:git-sync`      | `{ ok, pushed, pulled, diverged, error? }` — push всех + fetch + ff                                                            |
+| `shell:versions:git-open`      | `shell.openPath(repoRoot)`                                                                                                     |
+| `shell:versions:git-copy-path` | `clipboard.writeText(repoRoot)`                                                                                                |
 
 ### 3.4 Панель (`VersionsPanel.tsx`)
 

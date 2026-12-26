@@ -89,7 +89,9 @@ export class LayoutBatch {
         dispatchMs,
         afterList,
         metas: this.metas.map(([k]) =>
-          typeof k === 'string' ? k : String((k as { name?: unknown }).name ?? (k as { key?: unknown }).key ?? k),
+          typeof k === 'string'
+            ? k
+            : String((k as { name?: unknown }).name ?? (k as { key?: unknown }).key ?? k),
         ),
       })
     }
@@ -2074,9 +2076,6 @@ function fitPhantomRows(
 export function syncPhantomRowspans(root: HTMLElement): void {
   // ---- diagnostic (GOAL 22): phase attribution of the bridge ----
   const bT0 = performance.now()
-  let bScanMs = 0
-  let bFitMs = 0
-  let bCutMs = 0
   // ---------------------------------------------------------------------------
   const isPhantom = (tr: HTMLTableRowElement) =>
     tr.classList.contains('page-gap') || tr.classList.contains('page-repeat-header')
@@ -2128,11 +2127,11 @@ export function syncPhantomRowspans(root: HTMLElement): void {
     td.rowSpan = Number(td.getAttribute('data-base-rowspan')) || 1
     td.removeAttribute('data-base-rowspan')
   }
-  bScanMs = Math.round(performance.now() - bT0)
+  const bScanMs = Math.round(performance.now() - bT0)
   // after the restore: the occupancy below reads the final rowspans
   const tFit0 = performance.now()
   for (const table of withPhantoms) fitPhantomRows(table, isPhantom)
-  bFitMs = Math.round(performance.now() - tFit0)
+  const bFitMs = Math.round(performance.now() - tFit0)
   // collapsed gap rows have no height to read
   if (root.classList.contains('measuring-natural')) {
     bFlushDiag(bT0, bScanMs, bFitMs, 0, withPhantoms.length, cutSpans.length)
@@ -2143,7 +2142,7 @@ export function syncPhantomRowspans(root: HTMLElement): void {
   for (const [td, tr, resume] of cutSpans) if (placeCutSpan(td, tr, resume)) placed.add(td)
   for (const td of Array.from(root.querySelectorAll<HTMLTableCellElement>('[data-vm-cut]')))
     if (!placed.has(td)) clearCutSpan(td)
-  bCutMs = Math.round(performance.now() - tCut0)
+  const bCutMs = Math.round(performance.now() - tCut0)
   bFlushDiag(bT0, bScanMs, bFitMs, bCutMs, withPhantoms.length, cutSpans.length)
 }
 
@@ -2156,9 +2155,9 @@ function bFlushDiag(
   cuts: number,
 ): void {
   if (typeof window === 'undefined') return
-  const d = (
-    (window as unknown as { __bridgeDiag?: Array<Record<string, unknown>> }).__bridgeDiag ??= []
-  )
+  const d = ((
+    window as unknown as { __bridgeDiag?: Array<Record<string, unknown>> }
+  ).__bridgeDiag ??= [])
   d.push({ scanMs, fitMs, cutMs, totalMs: Math.round(performance.now() - t0), tables, cuts })
 }
 

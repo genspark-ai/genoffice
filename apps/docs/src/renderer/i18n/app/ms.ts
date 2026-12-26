@@ -921,7 +921,8 @@ export const ms = {
   appVersionsTitle: 'Sejarah Versi',
   appVersionsEmpty: 'Tiada versi disimpan lagi',
   appVersionsRestore: 'Pulihkan',
-  appVersionsRestoreConfirm: 'Gantikan dokumen semasa dengan versi ini? perubahan yang belum disimpan akan hilang.',
+  appVersionsRestoreConfirm:
+    'Gantikan dokumen semasa dengan versi ini? perubahan yang belum disimpan akan hilang.',
   appVersionsRestoreConfirmDirty: 'Penyuntingan belum disimpan dalam editor akan hilang.',
   appVersionsOpened: 'Membuka versi sejarah',
   appVersionsManual: 'Simpan manual',
@@ -938,7 +939,8 @@ export const ms = {
   appDiffLoading: 'Memuatkan diff',
   appDiffUnavailable: 'Tidak dapat mengekstrak teks untuk perbandingan',
   appDiffIdentical: 'Versi adalah identik',
-  appDiffTruncated: 'Fail terlalu besar untuk diff baris demi baris ({removed} baris dibuang, {added} ditambahkan)',
+  appDiffTruncated:
+    'Fail terlalu besar untuk diff baris demi baris ({removed} baris dibuang, {added} ditambahkan)',
   appVersionsExternalGit: 'Dalam git luar',
   appVersionsExternalGitBranch: 'Branch {branch}',
   appVersionsExternalGitRepo: 'Repositori: {repo}',
@@ -956,7 +958,8 @@ export const ms = {
   appVersionsChangesDiffTip: 'Tunjukkan perubahan sejak commit terakhir',
   appVersionsBufferDiffTitle: 'Perubahan: commit terakhir → buffer semasa',
   appVersionsLoading: 'Loading…',
-  appVersionsMirrorTip: 'Apabila dihidupkan, setiap penyimpanan juga dikomit ke repositori git sendiri dokumen (cabang genoffice/...). Lalai dimatikan — GenOffice tidak pernah menulis ke repositori tanpa keizinan anda.',
+  appVersionsMirrorTip:
+    'Apabila dihidupkan, setiap penyimpanan juga dikomit ke repositori git sendiri dokumen (cabang genoffice/...). Lalai dimatikan — GenOffice tidak pernah menulis ke repositori tanpa keizinan anda.',
   appVersionsNoChanges: 'Tiada perubahan antara versi',
   appVersionsSelectSecond: 'Pilih versi kedua untuk dibandingkan',
   appVersionsJustNow: 'barusan',

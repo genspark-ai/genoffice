@@ -941,7 +941,8 @@ export const ar = {
   appVersionsChangesDiffTip: 'عرض التغييرات منذ آخر commit',
   appVersionsBufferDiffTitle: 'التغييرات: آخر commit → المخزن الحالي',
   appVersionsLoading: 'جارٍ التحميل…',
-  appVersionsMirrorTip: 'عند التفعيل، يتم أيضًا تسجيل كل حفظ في مستودع git الخاص بالوثيقة (الفرع genoffice/...). معطّل بشكل افتراضي — لا تكتب GenOffice أبدًا في مستودع دون موافقتك.',
+  appVersionsMirrorTip:
+    'عند التفعيل، يتم أيضًا تسجيل كل حفظ في مستودع git الخاص بالوثيقة (الفرع genoffice/...). معطّل بشكل افتراضي — لا تكتب GenOffice أبدًا في مستودع دون موافقتك.',
   appVersionsNoChanges: 'لا توجد تغييرات بين الإصدارات',
   appVersionsSelectSecond: 'حدد الإصدار الثاني للمقارنة',
   appVersionsJustNow: 'الآن',

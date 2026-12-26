@@ -24,16 +24,7 @@ import {
 
 /** The document formats we can extract comparable text from. */
 export type DocFormat =
-  | 'docx'
-  | 'doc'
-  | 'pptx'
-  | 'ppt'
-  | 'xlsx'
-  | 'pdf'
-  | 'md'
-  | 'html'
-  | 'whiteboard'
-  | 'text'
+  'docx' | 'doc' | 'pptx' | 'ppt' | 'xlsx' | 'pdf' | 'md' | 'html' | 'whiteboard' | 'text'
 
 /**
  * Infer the format from a file path's extension. Unknown extensions fall back

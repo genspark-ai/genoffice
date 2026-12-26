@@ -813,9 +813,8 @@ export function syncMarginAnnotations(
   }
   const anFlush = (counts: Record<string, number>) => {
     if (typeof window === 'undefined') return
-    const d = (
-      (window as unknown as { __annDiag?: Array<Record<string, unknown>> }).__annDiag ??= []
-    )
+    const d = ((window as unknown as { __annDiag?: Array<Record<string, unknown>> }).__annDiag ??=
+      [])
     d.push({ phases: anPhases, ...counts })
   }
   // ---------------------------------------------------------------------------

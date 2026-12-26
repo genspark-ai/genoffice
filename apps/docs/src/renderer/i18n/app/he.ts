@@ -936,7 +936,8 @@ export const he = {
   appVersionsChangesDiffTip: 'הצג שינויים מאז ה-commit האחרון',
   appVersionsBufferDiffTitle: 'שינויים: ה-commit האחרון → המאגר הנוכחי',
   appVersionsLoading: 'Loading…',
-  appVersionsMirrorTip: 'כאשר מופעל, כל שמירה גם נשמרת במאגר ה-git של המסמך עצמו (ענף genoffice/...). מושבתת כברירת מחדל — GenOffice לעולם לא כותב למאגר ללא הסכמתך.',
+  appVersionsMirrorTip:
+    'כאשר מופעל, כל שמירה גם נשמרת במאגר ה-git של המסמך עצמו (ענף genoffice/...). מושבתת כברירת מחדל — GenOffice לעולם לא כותב למאגר ללא הסכמתך.',
   appVersionsNoChanges: 'אין שינויים בין גרסאות',
   appVersionsSelectSecond: 'בחר את הגרסה השנייה להשוואה',
   appVersionsJustNow: 'ממש עכשיו',

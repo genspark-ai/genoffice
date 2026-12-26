@@ -10,11 +10,7 @@ import { mkdtemp, rm, writeFile, mkdir } from 'node:fs/promises'
 import { execSync } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import {
-  assertStoreInvariants,
-  assertMapConsistency,
-  assertNativeGitReadable,
-} from './helpers.js'
+import { assertStoreInvariants, assertMapConsistency, assertNativeGitReadable } from './helpers.js'
 
 let userData: string
 
@@ -41,7 +37,12 @@ describe('ML-01: edit → save → restart → reopen keeps history', () => {
     let mod = await restart()
     await mod.ensureRepo({ userDataDir: dir, docPath })
     await mod.commitVersion({ userDataDir: dir, docPath, bytes: Buffer.from('v1'), source: 'base' })
-    await mod.commitVersion({ userDataDir: dir, docPath, bytes: Buffer.from('v2'), source: 'manual' })
+    await mod.commitVersion({
+      userDataDir: dir,
+      docPath,
+      bytes: Buffer.from('v2'),
+      source: 'manual',
+    })
 
     // --- restart ---
     mod = await restart()
@@ -62,8 +63,18 @@ describe('ML-03: restore chain stays fully reachable', () => {
     const docPath = join(tmpdir(), 'docs', 'ml03.docx')
     const mod = await restart()
     await mod.ensureRepo({ userDataDir: dir, docPath })
-    await mod.commitVersion({ userDataDir: dir, docPath, bytes: Buffer.from('v1 original'), source: 'manual' })
-    await mod.commitVersion({ userDataDir: dir, docPath, bytes: Buffer.from('v2 edited'), source: 'manual' })
+    await mod.commitVersion({
+      userDataDir: dir,
+      docPath,
+      bytes: Buffer.from('v1 original'),
+      source: 'manual',
+    })
+    await mod.commitVersion({
+      userDataDir: dir,
+      docPath,
+      bytes: Buffer.from('v2 edited'),
+      source: 'manual',
+    })
 
     // restore: read the old version and commit its bytes back (what
     // versions:open + next save do)
@@ -87,7 +98,11 @@ describe('ML-03: restore chain stays fully reachable', () => {
     const after = await mod.listVersions({ userDataDir: dir, docPath })
     expect(after).toHaveLength(4)
     const contents = await Promise.all(
-      after.map((v) => mod.readVersion({ userDataDir: dir, docPath, oid: v.oid }).then((b) => Buffer.from(b!).toString())),
+      after.map((v) =>
+        mod
+          .readVersion({ userDataDir: dir, docPath, oid: v.oid })
+          .then((b) => Buffer.from(b!).toString()),
+      ),
     )
     expect(contents).toContain('v1 original')
     expect(contents).toContain('v2 edited')
@@ -178,8 +193,18 @@ describe('ML-06: rename → restart → open', () => {
     const newPath = join(tmpdir(), 'docs', 'ml06-new.docx')
     let mod = await restart()
     await mod.ensureRepo({ userDataDir: dir, docPath: oldPath })
-    await mod.commitVersion({ userDataDir: dir, docPath: oldPath, bytes: Buffer.from('h1'), source: 'manual' })
-    await mod.commitVersion({ userDataDir: dir, docPath: oldPath, bytes: Buffer.from('h2'), source: 'manual' })
+    await mod.commitVersion({
+      userDataDir: dir,
+      docPath: oldPath,
+      bytes: Buffer.from('h1'),
+      source: 'manual',
+    })
+    await mod.commitVersion({
+      userDataDir: dir,
+      docPath: oldPath,
+      bytes: Buffer.from('h2'),
+      source: 'manual',
+    })
     const renamed = await mod.renameVersionBranch({ userDataDir: dir, oldPath, newPath })
     expect(renamed.ok).toBe(true)
 
@@ -226,7 +251,10 @@ describe('ML-07/08: mirror setting and records persist across restarts', () => {
     expect(infoAfter!.branch).toBe(infoBefore!.branch)
 
     // the mirror branch really exists in the user's repo
-    const branches = execSync('git branch --list "genoffice/*"', { cwd: repoRoot, encoding: 'utf8' })
+    const branches = execSync('git branch --list "genoffice/*"', {
+      cwd: repoRoot,
+      encoding: 'utf8',
+    })
     expect(branches.trim()).not.toBe('')
     await rm(repoRoot, { recursive: true, force: true })
   })
@@ -276,7 +304,12 @@ describe('ML-12: status clean/dirty transitions across a restart', () => {
     let mod = await restart()
     await mod.ensureRepo({ userDataDir: dir, docPath })
     await writeFile(docPath, Buffer.from('disk v1'))
-    await mod.commitVersion({ userDataDir: dir, docPath, bytes: Buffer.from('disk v1'), source: 'manual' })
+    await mod.commitVersion({
+      userDataDir: dir,
+      docPath,
+      bytes: Buffer.from('disk v1'),
+      source: 'manual',
+    })
     expect((await mod.status({ userDataDir: dir, docPath })).changed).toBe(false)
 
     await writeFile(docPath, Buffer.from('disk v2'))
@@ -285,7 +318,12 @@ describe('ML-12: status clean/dirty transitions across a restart', () => {
     // --- restart ---
     mod = await restart()
     expect((await mod.status({ userDataDir: dir, docPath })).changed).toBe(true)
-    await mod.commitVersion({ userDataDir: dir, docPath, bytes: Buffer.from('disk v2'), source: 'manual' })
+    await mod.commitVersion({
+      userDataDir: dir,
+      docPath,
+      bytes: Buffer.from('disk v2'),
+      source: 'manual',
+    })
     expect((await mod.status({ userDataDir: dir, docPath })).changed).toBe(false)
   })
 })

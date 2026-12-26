@@ -6,6 +6,8 @@
  * palettes) never live here and never reference these tokens. */
 
 :root {
+  --warning: #bf8700;
+
   /* Interface scale (issue #1913).
    *
    * `zoom` on a *chrome* container, never on the document container. That is
@@ -181,6 +183,7 @@
 }
 
 [data-theme='dark'] {
+  --warning: #d29922;
   --surface: #1e1e1e;
   --surface-subtle: #2a2a2a;
   --chrome-bg: #252525;
@@ -293,6 +296,7 @@
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme='light']):not([data-theme='dark']) {
+    --warning: #d29922;
     --surface: #1e1e1e;
     --surface-subtle: #2a2a2a;
     --chrome-bg: #252525;

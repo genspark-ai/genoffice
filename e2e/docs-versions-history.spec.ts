@@ -42,23 +42,31 @@ async function oneLineDocx(): Promise<Buffer> {
 
 /** Send a renderer menu command (docs tab mode) to the docs webContents. */
 async function docsCommand(app: ElectronApplication, command: string): Promise<void> {
-  await app.evaluate(
-    ({ webContents }, cmd) => {
-      webContents
-        .getAllWebContents()
-        .find((w) => w.getURL().includes('://docs/'))
-        ?.send('menu:command', cmd)
-    },
-    command,
-  )
+  await app.evaluate(({ webContents }, cmd) => {
+    webContents
+      .getAllWebContents()
+      .find((w) => w.getURL().includes('://docs/'))
+      ?.send('menu:command', cmd)
+  }, command)
 }
 
 /** The shell chrome window that paints the drawer (owns the tab strip). */
 async function shellChrome(app: ElectronApplication): Promise<Page> {
   for (const w of app.windows()) {
-    if ((await w.locator('.tab-versions-btn').count().catch(() => 0)) > 0) return w
+    if (
+      (await w
+        .locator('.tab-versions-btn')
+        .count()
+        .catch(() => 0)) > 0
+    )
+      return w
   }
-  throw new Error(`no shell chrome window; windows: ${app.windows().map((w) => w.url().slice(0, 60)).join(' | ')}`)
+  throw new Error(
+    `no shell chrome window; windows: ${app
+      .windows()
+      .map((w) => w.url().slice(0, 60))
+      .join(' | ')}`,
+  )
 }
 
 /** Open the versions drawer (View-ribbon command) and return the chrome page. */
@@ -145,8 +153,7 @@ test('version history: edit, save, named commit, diff — and survive an app res
     await chrome.locator('.sv-commit-btn').click()
     await expect
       .poll(
-        async () =>
-          chrome.locator('.sv-drawer .sv-message', { hasText: 'e2e-checkpoint' }).count(),
+        async () => chrome.locator('.sv-drawer .sv-message', { hasText: 'e2e-checkpoint' }).count(),
         { timeout: 40_000, message: 'named commit in timeline' },
       )
       .toBeGreaterThanOrEqual(1)
@@ -174,16 +181,14 @@ test('version history: edit, save, named commit, diff — and survive an app res
     expect(nameStyle.dash).toContain('—')
     // the dash itself stays at normal weight — bold belongs to the name only
     expect(nameStyle.dashWeight).toBe(400)
-    const headStyle = await chrome
-      .locator('.sv-drawer .sv-head-msg')
-      .evaluate((el) => {
-        const cs = getComputedStyle(el)
-        return {
-          weight: Number(cs.fontWeight),
-          size: parseFloat(cs.fontSize),
-          dash: getComputedStyle(el, '::before').content,
-        }
-      })
+    const headStyle = await chrome.locator('.sv-drawer .sv-head-msg').evaluate((el) => {
+      const cs = getComputedStyle(el)
+      return {
+        weight: Number(cs.fontWeight),
+        size: parseFloat(cs.fontSize),
+        dash: getComputedStyle(el, '::before').content,
+      }
+    })
     expect(headStyle.weight).toBeGreaterThanOrEqual(700)
     expect(headStyle.size).toBeGreaterThanOrEqual(11)
     expect(headStyle.dash).toBe('none')
@@ -193,7 +198,7 @@ test('version history: edit, save, named commit, diff — and survive an app res
 
     // ── UI-03: clicking two versions opens the diff modal
     await clickNodeHead(chrome, 0)
-    await clickNodeHead(chrome, await nodeCount(chrome) - 1)
+    await clickNodeHead(chrome, (await nodeCount(chrome)) - 1)
     await expect(chrome.locator('.sv-modal')).toBeVisible({ timeout: 30_000 })
     // the diff of base → checkpoint differs (text changed)
     await expect(chrome.locator('.sv-modal .sv-hunk, .sv-modal .sv-empty').first()).toBeVisible()
@@ -214,7 +219,10 @@ test('version history: edit, save, named commit, diff — and survive an app res
     })
     const chrome2 = await openVersionsDrawer(second.app)
     await expect
-      .poll(() => nodeCount(chrome2), { timeout: 40_000, message: 'persisted versions after restart' })
+      .poll(() => nodeCount(chrome2), {
+        timeout: 40_000,
+        message: 'persisted versions after restart',
+      })
       .toBeGreaterThanOrEqual(3)
   } finally {
     if (second) await closeAndSaveVideo(second, 'docs-versions-history-2')

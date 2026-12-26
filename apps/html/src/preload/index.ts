@@ -13,7 +13,9 @@ const api: HtmlApi = {
     ipcRenderer.invoke('home:open-path', path, opts),
   versionsToggle: () => ipcRenderer.invoke('shell:versions:toggle-active'),
   /** buffer bridge: shell main → this view; the renderer answers with bytes */
-  onVersionsBufferRequest: (handler: (reqId: string, purpose: 'stats' | 'diff' | 'commit') => void) => {
+  onVersionsBufferRequest: (
+    handler: (reqId: string, purpose: 'stats' | 'diff' | 'commit') => void,
+  ) => {
     const listener = (_event: unknown, reqId: unknown, purpose: unknown) => {
       if (typeof reqId === 'string') {
         handler(reqId, purpose === 'stats' || purpose === 'diff' ? purpose : 'commit')
@@ -22,7 +24,12 @@ const api: HtmlApi = {
     ipcRenderer.on('shell:versions:buffer-request', listener)
     return () => ipcRenderer.removeListener('shell:versions:buffer-request', listener)
   },
-  versionsBufferReply: (reqId: string, bytes: Uint8Array | null, text: string | null, dirty: boolean) => {
+  versionsBufferReply: (
+    reqId: string,
+    bytes: Uint8Array | null,
+    text: string | null,
+    dirty: boolean,
+  ) => {
     ipcRenderer.send('shell:versions:buffer-reply', reqId, bytes, text, dirty)
   },
   consumeHeadlessExport: () => ipcRenderer.invoke(HTML_CHANNELS.consumeHeadlessExport),

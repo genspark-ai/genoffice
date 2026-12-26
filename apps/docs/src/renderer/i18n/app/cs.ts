@@ -916,7 +916,8 @@ export const cs = {
   appVersionsTitle: 'Historie verzí',
   appVersionsEmpty: 'Zatím žádné uložené verze',
   appVersionsRestore: 'Obnovit',
-  appVersionsRestoreConfirm: 'Nahradit aktuální dokument touto verzí? neuložené změny budou ztraceny.',
+  appVersionsRestoreConfirm:
+    'Nahradit aktuální dokument touto verzí? neuložené změny budou ztraceny.',
   appVersionsRestoreConfirmDirty: 'Neuložené změny v editoru budou ztraceny.',
   appVersionsOpened: 'Otevřena historická verze',
   appVersionsManual: 'Ruční uložení',
@@ -933,7 +934,8 @@ export const cs = {
   appDiffLoading: 'Načítání diff',
   appDiffUnavailable: 'Nelze extrahovat text pro porovnání',
   appDiffIdentical: 'Verze jsou identické',
-  appDiffTruncated: 'Soubor příliš velký pro řádkový diff ({removed} řádků odstraněno, {added} přidáno)',
+  appDiffTruncated:
+    'Soubor příliš velký pro řádkový diff ({removed} řádků odstraněno, {added} přidáno)',
   appVersionsExternalGit: 'V externím git',
   appVersionsExternalGitBranch: 'Větve {branch}',
   appVersionsExternalGitRepo: 'Repozitář: {repo}',
@@ -951,7 +953,8 @@ export const cs = {
   appVersionsChangesDiffTip: 'Zobrazit změny od posledního commitu',
   appVersionsBufferDiffTitle: 'Změny: poslední commit → aktuální buffer',
   appVersionsLoading: 'Loading…',
-  appVersionsMirrorTip: 'Pokud je zapnuto, každé uložení se také zapíše do vlastního git repozitáře dokumentu (větev genoffice/...). Ve výchozím stavu vypnuto — GenOffice nikdy nepíše do repozitáře bez vašeho souhlasu.',
+  appVersionsMirrorTip:
+    'Pokud je zapnuto, každé uložení se také zapíše do vlastního git repozitáře dokumentu (větev genoffice/...). Ve výchozím stavu vypnuto — GenOffice nikdy nepíše do repozitáře bez vašeho souhlasu.',
   appVersionsNoChanges: 'Mezi verzemi nejsou žádné změny',
   appVersionsSelectSecond: 'Vyberte druhou verzi k porovnání',
   appVersionsJustNow: 'právě teď',

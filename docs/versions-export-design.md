@@ -7,10 +7,10 @@
 
 ## 1. Решения из интервью
 
-| Вопрос | Решение |
-|---|---|
-| Формат | **Zip + `manifest.json`**: по файлу на версию, именованию с датой и oid |
-| Объём | **Вся история** документа из хранилища (весь timeline, включая base) |
+| Вопрос      | Решение                                                                                  |
+| ----------- | ---------------------------------------------------------------------------------------- |
+| Формат      | **Zip + `manifest.json`**: по файлу на версию, именованию с датой и oid                  |
+| Объём       | **Вся история** документа из хранилища (весь timeline, включая base)                     |
 | Точка входа | **Кнопка в шапке панели версий** (рядом с тумблером зеркала) → системный «Сохранить как» |
 
 ## 2. Архитектура
@@ -29,7 +29,7 @@ export async function exportHistory(
 - Имена файлов: `<yyyy-MM-dd HH-mm-ss>_<short-oid>.<ext>` по timestamp коммита;
   sanitization запрещённых для ФС символов; коллизии — суффикс `-2`, `-3`…
 - `manifest.json`: `{ document: <path>, exportedAt: <ISO>, format: 'genoffice-versions-v1',
-  versions: [{ oid, shortOid, ts, source, sizeBytes, message, file }] }` —
+versions: [{ oid, shortOid, ts, source, sizeBytes, message, file }] }` —
   `file` = имя файла версии в zip (для программного сопоставления).
 - Zip-запись: `jszip` (уже в monorepo через docx-engine) — новая зависимость
   пакета `doc-versioning` (dev→prod: jszip в dependencies).

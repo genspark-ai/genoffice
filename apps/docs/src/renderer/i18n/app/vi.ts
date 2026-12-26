@@ -912,7 +912,8 @@ export const vi = {
   appVersionsTitle: 'Lịch sử phiên bản',
   appVersionsEmpty: 'Chưa có phiên bản nào được lưu',
   appVersionsRestore: 'Khôi phục',
-  appVersionsRestoreConfirm: 'Thay thế tài liệu hiện tại bằng phiên bản này? Các thay đổi chưa lưu sẽ bị mất.',
+  appVersionsRestoreConfirm:
+    'Thay thế tài liệu hiện tại bằng phiên bản này? Các thay đổi chưa lưu sẽ bị mất.',
   appVersionsRestoreConfirmDirty: 'Các chỉnh sửa chưa lưu trong trình chỉnh sửa sẽ bị mất.',
   appVersionsOpened: 'Đã mở phiên bản lịch sử',
   appVersionsManual: 'Lưu thủ công',
@@ -947,7 +948,8 @@ export const vi = {
   appVersionsChangesDiffTip: 'Hiển thị thay đổi kể từ commit cuối',
   appVersionsBufferDiffTitle: 'Thay đổi: commit cuối → bộ đệm hiện tại',
   appVersionsLoading: 'Loading…',
-  appVersionsMirrorTip: 'Khi bật, mỗi lần lưu cũng được commit vào kho git riêng của tài liệu (nhánh genoffice/...). Tắt theo mặc định — GenOffice không bao giờ ghi vào kho lưu trữ mà chưa có sự đồng ý của bạn.',
+  appVersionsMirrorTip:
+    'Khi bật, mỗi lần lưu cũng được commit vào kho git riêng của tài liệu (nhánh genoffice/...). Tắt theo mặc định — GenOffice không bao giờ ghi vào kho lưu trữ mà chưa có sự đồng ý của bạn.',
   appVersionsNoChanges: 'Không có thay đổi giữa các phiên bản',
   appVersionsSelectSecond: 'Chọn phiên bản thứ hai để so sánh',
   appVersionsJustNow: 'vừa xong',

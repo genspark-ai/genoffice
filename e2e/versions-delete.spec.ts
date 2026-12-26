@@ -24,9 +24,20 @@ import { launchShell, closeAndSaveVideo, waitForPageWithUrl } from './helpers'
 /** the shell chrome window that paints the drawer (owns the tab strip) */
 async function shellChrome(app: ElectronApplication): Promise<Page> {
   for (const w of app.windows()) {
-    if ((await w.locator('.tab-versions-btn').count().catch(() => 0)) > 0) return w
+    if (
+      (await w
+        .locator('.tab-versions-btn')
+        .count()
+        .catch(() => 0)) > 0
+    )
+      return w
   }
-  throw new Error(`no shell chrome window; windows: ${app.windows().map((w) => w.url().slice(0, 60)).join(' | ')}`)
+  throw new Error(
+    `no shell chrome window; windows: ${app
+      .windows()
+      .map((w) => w.url().slice(0, 60))
+      .join(' | ')}`,
+  )
 }
 
 test('delete a middle version from the unified panel', async () => {
@@ -54,27 +65,19 @@ test('delete a middle version from the unified panel', async () => {
 
     // no-HEAD baseline: the history starts empty, the first save opens it
     const countNodes = async (): Promise<number> => drawer.locator('.sv-node').count()
-    await expect
-      .poll(countNodes, { timeout: 15_000, message: 'history starts empty' })
-      .toBe(0)
+    await expect.poll(countNodes, { timeout: 15_000, message: 'history starts empty' }).toBe(0)
 
     // three saved edits → three versions (list order: newest first)
     await page.locator('.doc-editor').click()
     await page.keyboard.type(' ONE', { delay: 10 })
     await page.keyboard.press('Control+s')
-    await expect
-      .poll(countNodes, { timeout: 30_000, message: 'first version appears' })
-      .toBe(1)
+    await expect.poll(countNodes, { timeout: 30_000, message: 'first version appears' }).toBe(1)
     await page.keyboard.type(' TWO', { delay: 10 })
     await page.keyboard.press('Control+s')
-    await expect
-      .poll(countNodes, { timeout: 30_000, message: 'second version appears' })
-      .toBe(2)
+    await expect.poll(countNodes, { timeout: 30_000, message: 'second version appears' }).toBe(2)
     await page.keyboard.type(' THREE', { delay: 10 })
     await page.keyboard.press('Control+s')
-    await expect
-      .poll(countNodes, { timeout: 30_000, message: 'third version appears' })
-      .toBe(3)
+    await expect.poll(countNodes, { timeout: 30_000, message: 'third version appears' }).toBe(3)
 
     // UI contract: the base (oldest, last in the list) has no trash; newer
     // versions do
@@ -96,9 +99,7 @@ test('delete a middle version from the unified panel', async () => {
     await confirm.locator('.sv-delete-confirm-btn').click()
 
     // the timeline shrinks to two; the confirm closes
-    await expect
-      .poll(countNodes, { timeout: 30_000, message: 'list shrinks after delete' })
-      .toBe(2)
+    await expect.poll(countNodes, { timeout: 30_000, message: 'list shrinks after delete' }).toBe(2)
     await expect(confirm).toBeHidden({ timeout: 5_000 })
 
     // store contract: the deleted oid is gone, the base keeps its oid, the

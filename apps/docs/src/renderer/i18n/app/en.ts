@@ -909,7 +909,8 @@ export const en = {
   appVersionsTitle: 'Version History',
   appVersionsEmpty: 'No saved versions yet',
   appVersionsRestore: 'Restore',
-  appVersionsRestoreConfirm: 'Replace the current document with this version? Unsaved changes will be lost.',
+  appVersionsRestoreConfirm:
+    'Replace the current document with this version? Unsaved changes will be lost.',
   appVersionsRestoreConfirmDirty: 'Unsaved edits in the editor will be lost.',
   appVersionsOpened: 'Opened a historical version',
   appVersionsManual: 'Manual save',

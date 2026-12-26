@@ -909,7 +909,8 @@ export const th = {
   appVersionsTitle: 'ประวัติเวอร์ชัน',
   appVersionsEmpty: 'ยังไม่มีเวอร์ชันที่บันทึกไว้',
   appVersionsRestore: 'คืนค่า',
-  appVersionsRestoreConfirm: 'แทนที่เอกสารปัจจุบันด้วยเวอร์ชันนี้？การเปลี่ยนแปลงที่ยังไม่บันทึกจะหายไป',
+  appVersionsRestoreConfirm:
+    'แทนที่เอกสารปัจจุบันด้วยเวอร์ชันนี้？การเปลี่ยนแปลงที่ยังไม่บันทึกจะหายไป',
   appVersionsRestoreConfirmDirty: 'การแก้ไขที่ยังไม่ได้บันทึกในตัวแก้ไขจะหายไป',
   appVersionsOpened: 'เปิดเวอร์ชันย้อนหลังแล้ว',
   appVersionsManual: 'บันทึกเอง',
@@ -926,7 +927,8 @@ export const th = {
   appDiffLoading: 'กำลังโหลด diff',
   appDiffUnavailable: 'ไม่สามารถดึงข้อความเพื่อเปรียบเทียบได้',
   appDiffIdentical: 'เวอร์ชันเหมือนกัน',
-  appDiffTruncated: 'ไฟล์ใหญ่เกินไปสำหรับ diff แบบบรรทัด ({removed} บรรทัดถูกลบ, {added} บรรทัดเพิ่ม)',
+  appDiffTruncated:
+    'ไฟล์ใหญ่เกินไปสำหรับ diff แบบบรรทัด ({removed} บรรทัดถูกลบ, {added} บรรทัดเพิ่ม)',
   appVersionsExternalGit: 'อยู่ใน git ภายนอก',
   appVersionsExternalGitBranch: 'Branch {branch}',
   appVersionsExternalGitRepo: 'Repository: {repo}',
@@ -944,7 +946,8 @@ export const th = {
   appVersionsChangesDiffTip: 'แสดงการเปลี่ยนแปลงตั้งแต่การ commit ล่าสุด',
   appVersionsBufferDiffTitle: 'การเปลี่ยนแปลง: commit ล่าสุด → บัฟเฟอร์ปัจจุบัน',
   appVersionsLoading: 'Loading…',
-  appVersionsMirrorTip: 'เมื่อเปิดใช้งาน การบันทึกทุกครั้งจะถูก commit ลงใน repository git ของเอกสารเองด้วย (branch genoffice/...) ปิดไว้ตามค่าเริ่มต้น — GenOffice ไม่เคยเขียนลง repository โดยไม่ได้รับความยินยอมจากคุณ',
+  appVersionsMirrorTip:
+    'เมื่อเปิดใช้งาน การบันทึกทุกครั้งจะถูก commit ลงใน repository git ของเอกสารเองด้วย (branch genoffice/...) ปิดไว้ตามค่าเริ่มต้น — GenOffice ไม่เคยเขียนลง repository โดยไม่ได้รับความยินยอมจากคุณ',
   appVersionsNoChanges: 'ไม่มีการเปลี่ยนแปลงระหว่างเวอร์ชัน',
   appVersionsSelectSecond: 'เลือกเวอร์ชันที่สองเพื่อเปรียบเทียบ',
   appVersionsJustNow: 'เมื่อสักครู่',

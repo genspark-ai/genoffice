@@ -262,7 +262,9 @@ export function VersionsDiffViewer({
       <div className="sv-diff-content" ref={contentRef}>
         {diff.equal ? (
           <div className="sv-empty">
-            {diff.contentChanged === true ? t('versionsDiffContentChanged') : t('versionsDiffIdentical')}
+            {diff.contentChanged === true
+              ? t('versionsDiffContentChanged')
+              : t('versionsDiffIdentical')}
           </div>
         ) : diff.truncated ? (
           <div className="sv-empty">

@@ -956,7 +956,8 @@ export const zh = {
   appVersionsChangesDiffTip: '显示与上次提交的差异',
   appVersionsBufferDiffTitle: '差异：上次提交 → 当前缓冲区',
   appVersionsLoading: '加载中…',
-  appVersionsMirrorTip: '启用后，每次保存也会提交到文档自己的 git 仓库（分支 genoffice/...）。默认关闭——未经您同意，GenOffice 绝不会写入仓库。',
+  appVersionsMirrorTip:
+    '启用后，每次保存也会提交到文档自己的 git 仓库（分支 genoffice/...）。默认关闭——未经您同意，GenOffice 绝不会写入仓库。',
   appVersionsNoChanges: '版本之间没有更改',
   appVersionsSelectSecond: '选择要比较的第二个版本',
   appVersionsJustNow: '刚刚',

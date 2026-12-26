@@ -929,7 +929,8 @@ export const nl = {
   appVersionsTitle: 'Versiegeschiedenis',
   appVersionsEmpty: 'Nog geen opgeslagen versies',
   appVersionsRestore: 'Herstellen',
-  appVersionsRestoreConfirm: 'Het huidige document vervangen door deze versie? niet-opgeslagen wijzigingen gaan verloren.',
+  appVersionsRestoreConfirm:
+    'Het huidige document vervangen door deze versie? niet-opgeslagen wijzigingen gaan verloren.',
   appVersionsRestoreConfirmDirty: 'Niet-opgeslagen wijzigingen in de editor gaan verloren.',
   appVersionsOpened: 'Historische versie geopend',
   appVersionsManual: 'Handmatig opslaan',
@@ -946,7 +947,8 @@ export const nl = {
   appDiffLoading: 'Diff laden',
   appDiffUnavailable: 'Kan tekst niet extraheren voor vergelijking',
   appDiffIdentical: 'Versies zijn identiek',
-  appDiffTruncated: 'Bestand te groot voor regel-voor-regel diff ({removed} regels verwijderd, {added} toegevoegd)',
+  appDiffTruncated:
+    'Bestand te groot voor regel-voor-regel diff ({removed} regels verwijderd, {added} toegevoegd)',
   appVersionsExternalGit: 'In externe git',
   appVersionsExternalGitBranch: 'Branch {branch}',
   appVersionsExternalGitRepo: 'Repository: {repo}',
@@ -964,7 +966,8 @@ export const nl = {
   appVersionsChangesDiffTip: 'Wijzigingen sinds de laatste commit weergeven',
   appVersionsBufferDiffTitle: 'Wijzigingen: laatste commit → huidige buffer',
   appVersionsLoading: 'Loading…',
-  appVersionsMirrorTip: 'Indien ingeschakeld wordt elke opslag ook vastgelegd in de eigen git-repository van het document (branch genoffice/...). Standaard uit — GenOffice schrijft nooit naar een repository zonder uw toestemming.',
+  appVersionsMirrorTip:
+    'Indien ingeschakeld wordt elke opslag ook vastgelegd in de eigen git-repository van het document (branch genoffice/...). Standaard uit — GenOffice schrijft nooit naar een repository zonder uw toestemming.',
   appVersionsNoChanges: 'Geen wijzigingen tussen versies',
   appVersionsSelectSecond: 'Selecteer de tweede versie om te vergelijken',
   appVersionsJustNow: 'net nu',

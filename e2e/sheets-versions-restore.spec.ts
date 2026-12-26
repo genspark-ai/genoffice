@@ -19,7 +19,13 @@ async function shellChrome(app: ElectronApplication): Promise<Page> {
   const deadline = Date.now() + 20_000
   for (;;) {
     for (const w of app.windows()) {
-      if ((await w.locator('.tab-versions-btn').count().catch(() => 0)) > 0) return w
+      if (
+        (await w
+          .locator('.tab-versions-btn')
+          .count()
+          .catch(() => 0)) > 0
+      )
+        return w
     }
     if (Date.now() >= deadline) throw new Error('no shell chrome window')
     await app.waitForEvent('window', { timeout: 300 }).catch(() => {})
@@ -77,13 +83,16 @@ test('restore a new blank workbook saved through Save As', async () => {
         ?.send('menu:action', 'save')
     })
     await expect
-      .poll(async () => {
-        try {
-          return (await cellText(workbook, 'sheet1.xml')).includes('<v>111</v>')
-        } catch {
-          return false
-        }
-      }, { timeout: 20_000 })
+      .poll(
+        async () => {
+          try {
+            return (await cellText(workbook, 'sheet1.xml')).includes('<v>111</v>')
+          } catch {
+            return false
+          }
+        },
+        { timeout: 20_000 },
+      )
       .toBe(true)
     // let the save's session swap settle before the next cell edit lands
     await sheets.waitForTimeout(1500)
@@ -100,13 +109,16 @@ test('restore a new blank workbook saved through Save As', async () => {
         ?.send('menu:action', 'save')
     })
     await expect
-      .poll(async () => {
-        try {
-          return (await cellText(workbook, 'sheet1.xml')).includes('<v>222</v>')
-        } catch {
-          return false
-        }
-      }, { timeout: 20_000 })
+      .poll(
+        async () => {
+          try {
+            return (await cellText(workbook, 'sheet1.xml')).includes('<v>222</v>')
+          } catch {
+            return false
+          }
+        },
+        { timeout: 20_000 },
+      )
       .toBe(true)
 
     // open the drawer and restore the OLDEST version (111, no 222)
@@ -160,9 +172,9 @@ test('restore recreates a missing workbook directory', async () => {
     // v1 = the blank fixture; v2 = an external edit (byte change)
     await drawer.locator('.sv-commit-input').fill('v1-original')
     await drawer.locator('.sv-commit-btn').click()
-    await expect(
-      drawer.locator('.sv-message', { hasText: 'v1-original' }),
-    ).toBeVisible({ timeout: 20_000 })
+    await expect(drawer.locator('.sv-message', { hasText: 'v1-original' })).toBeVisible({
+      timeout: 20_000,
+    })
     const zip = await JSZip.loadAsync(await readFile(nested))
     const sheetFile = zip.file('xl/worksheets/sheet1.xml')!
     const sheetXml = await sheetFile.async('string')
@@ -173,9 +185,9 @@ test('restore recreates a missing workbook directory', async () => {
       .toBeGreaterThanOrEqual(1)
     await drawer.locator('.sv-commit-input').fill('v2-changed')
     await drawer.locator('.sv-commit-btn').click()
-    await expect(
-      drawer.locator('.sv-message', { hasText: 'v2-changed' }),
-    ).toBeVisible({ timeout: 20_000 })
+    await expect(drawer.locator('.sv-message', { hasText: 'v2-changed' })).toBeVisible({
+      timeout: 20_000,
+    })
 
     // the workbook folder vanishes behind the open tab (temp/import cleanup,
     // an external move): restoring must recreate it instead of ENOENT
@@ -246,13 +258,16 @@ test('restore a new blank workbook kept on its temp backing path', async () => {
         ?.send('menu:action', 'save')
     })
     await expect
-      .poll(async () => {
-        try {
-          return (await cellText(backing, 'sheet1.xml')).includes('<v>111</v>')
-        } catch {
-          return false
-        }
-      }, { timeout: 20_000 })
+      .poll(
+        async () => {
+          try {
+            return (await cellText(backing, 'sheet1.xml')).includes('<v>111</v>')
+          } catch {
+            return false
+          }
+        },
+        { timeout: 20_000 },
+      )
       .toBe(true)
     // let the save's session swap settle before the next cell edit lands
     await sheets.waitForTimeout(1500)
@@ -269,13 +284,16 @@ test('restore a new blank workbook kept on its temp backing path', async () => {
         ?.send('menu:action', 'save')
     })
     await expect
-      .poll(async () => {
-        try {
-          return (await cellText(backing, 'sheet1.xml')).includes('<v>222</v>')
-        } catch {
-          return false
-        }
-      }, { timeout: 20_000 })
+      .poll(
+        async () => {
+          try {
+            return (await cellText(backing, 'sheet1.xml')).includes('<v>222</v>')
+          } catch {
+            return false
+          }
+        },
+        { timeout: 20_000 },
+      )
       .toBe(true)
 
     await page.locator('.tab-versions-btn').click()

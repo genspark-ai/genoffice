@@ -921,7 +921,8 @@ export const pt = {
   appVersionsTitle: 'Histórico de versões',
   appVersionsEmpty: 'Nenhuma versão salva ainda',
   appVersionsRestore: 'Restaurar',
-  appVersionsRestoreConfirm: 'Substituir o documento atual por esta versão? As alterações não salvas serão perdidas.',
+  appVersionsRestoreConfirm:
+    'Substituir o documento atual por esta versão? As alterações não salvas serão perdidas.',
   appVersionsRestoreConfirmDirty: 'As edições não salvas no editor serão perdidas.',
   appVersionsOpened: 'Versão histórica aberta',
   appVersionsManual: 'Salvamento manual',
@@ -938,7 +939,8 @@ export const pt = {
   appDiffLoading: 'Carregando diff',
   appDiffUnavailable: 'Não é possível extrair texto para comparação',
   appDiffIdentical: 'As versões são idênticas',
-  appDiffTruncated: 'Arquivo grande demais para diff linha por linha ({removed} linhas removidas, {added} adicionadas)',
+  appDiffTruncated:
+    'Arquivo grande demais para diff linha por linha ({removed} linhas removidas, {added} adicionadas)',
   appVersionsExternalGit: 'Em git externo',
   appVersionsExternalGitBranch: 'Branch {branch}',
   appVersionsExternalGitRepo: 'Repositório: {repo}',
@@ -956,7 +958,8 @@ export const pt = {
   appVersionsChangesDiffTip: 'Mostrar alterações desde o último commit',
   appVersionsBufferDiffTitle: 'Alterações: último commit → buffer atual',
   appVersionsLoading: 'Carregando…',
-  appVersionsMirrorTip: 'Quando ativado, cada salvamento também é registrado no repositório git próprio do documento (branch genoffice/...). Desativado por padrão — o GenOffice nunca escreve em um repositório sem o seu consentimento.',
+  appVersionsMirrorTip:
+    'Quando ativado, cada salvamento também é registrado no repositório git próprio do documento (branch genoffice/...). Desativado por padrão — o GenOffice nunca escreve em um repositório sem o seu consentimento.',
   appVersionsNoChanges: 'Nenhuma alteração entre as versões',
   appVersionsSelectSecond: 'Selecione a segunda versão para comparar',
   appVersionsJustNow: 'agora mesmo',

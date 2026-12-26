@@ -570,7 +570,8 @@ export class SettledParagraphCache<T> {
   ): Array<T | null> | null {
     // ---- throwaway instrumentation (GOAL 22): why measureWithin falls back ----
     const mwDiag = (o: Record<string, unknown>) => {
-      const w = typeof window === 'undefined' ? null : (window as unknown as Record<string, unknown>)
+      const w =
+        typeof window === 'undefined' ? null : (window as unknown as Record<string, unknown>)
       if (w) ((w.__mwDiag ??= []) as Array<Record<string, unknown>>).push(o)
     }
     // --------------------------------------------------------------------------
@@ -620,12 +621,7 @@ export class SettledParagraphCache<T> {
       for (const i of open) {
         const el = els[i]!
         out[i] = this.asWrapped(el, () =>
-          this.measureEl(
-            paras[i].node,
-            paras[i].pos,
-            el,
-            (e) => measureParagraph(paras[i], e),
-          ),
+          this.measureEl(paras[i].node, paras[i].pos, el, (e) => measureParagraph(paras[i], e)),
         )
       }
       const openSet = new Set(open)

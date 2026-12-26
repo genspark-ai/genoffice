@@ -57,21 +57,19 @@ const api: WhiteboardApi = {
 // answers with the fresh dirty flag + serialized board
 ipcRenderer.on('shell:versions:buffer-request', (_event, reqId: unknown, purpose: unknown) => {
   if (typeof reqId !== 'string') return
-  void ipcRenderer
-    .invoke(ipc.versionsBuffer, purpose === 'stats' ? 'stats' : 'full')
-    .then(
-      (res) => {
-        const r = res as { bytes?: unknown; text?: unknown; dirty?: unknown } | null
-        ipcRenderer.send(
-          'shell:versions:buffer-reply',
-          reqId,
-          r?.bytes instanceof Uint8Array ? r.bytes : null,
-          typeof r?.text === 'string' ? r.text : null,
-          r?.dirty === true,
-        )
-      },
-      () => ipcRenderer.send('shell:versions:buffer-reply', reqId, null, null, false),
-    )
+  void ipcRenderer.invoke(ipc.versionsBuffer, purpose === 'stats' ? 'stats' : 'full').then(
+    (res) => {
+      const r = res as { bytes?: unknown; text?: unknown; dirty?: unknown } | null
+      ipcRenderer.send(
+        'shell:versions:buffer-reply',
+        reqId,
+        r?.bytes instanceof Uint8Array ? r.bytes : null,
+        typeof r?.text === 'string' ? r.text : null,
+        r?.dirty === true,
+      )
+    },
+    () => ipcRenderer.send('shell:versions:buffer-reply', reqId, null, null, false),
+  )
 })
 
 contextBridge.exposeInMainWorld('whiteboard', api)

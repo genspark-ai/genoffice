@@ -271,9 +271,9 @@ function wrapDisplayEquations(
     return changed
   } finally {
     if (typeof window !== 'undefined') {
-      const d = (
-        (window as unknown as { __mathDiag?: Array<Record<string, unknown>> }).__mathDiag ??= []
-      )
+      const d = ((
+        window as unknown as { __mathDiag?: Array<Record<string, unknown>> }
+      ).__mathDiag ??= [])
       d.push({
         source,
         ts: Math.round(t0),
@@ -309,8 +309,7 @@ function wrapEquations(entries: readonly HTMLElement[], force: boolean): HTMLEle
   // read: the append dirties the document layout and the reads below flush
   // it once for the whole batch
   const firstOfPage = new Map<HTMLElement, HTMLElement>()
-  for (const c of candidates)
-    if (!firstOfPage.has(c.page)) firstOfPage.set(c.page, c.block)
+  for (const c of candidates) if (!firstOfPage.has(c.page)) firstOfPage.set(c.page, c.block)
   const boxes = new Map<HTMLElement, HTMLElement>()
   for (const [page, anchor] of firstOfPage) boxes.set(page, createMeasureBox(anchor))
 

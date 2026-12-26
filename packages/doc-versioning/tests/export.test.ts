@@ -61,9 +61,7 @@ describe('exportHistory', () => {
     expect(manifest.versions).toHaveLength(3)
     expect(manifest.errors).toEqual([])
 
-    const v0 = manifest.versions.find(
-      (v: { message: string }) => v.message === 'msg-0',
-    )
+    const v0 = manifest.versions.find((v: { message: string }) => v.message === 'msg-0')
     expect(v0).toBeDefined()
     expect(v0.source).toBe('manual')
     expect(versionFiles).toContain(v0.file)

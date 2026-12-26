@@ -265,19 +265,23 @@ describe('zip splice robustness', () => {
     const fallbackBytes = writeZip([storeEntry('word/media/image1.png', original)])
 
     let fallbackCalls = 0
-    const result = await materializeDocx(Buffer.from(slim), async () => trackableZip(primaryBytes), {
-      fallbackSourceFor: async () => {
-        fallbackCalls += 1
-        return trackableZip(fallbackBytes)
+    const result = await materializeDocx(
+      Buffer.from(slim),
+      async () => trackableZip(primaryBytes),
+      {
+        fallbackSourceFor: async () => {
+          fallbackCalls += 1
+          return trackableZip(fallbackBytes)
+        },
       },
-    })
+    )
     expect(fallbackCalls).toBe(1)
     const entries = await readZipEntries(bufferSource(result))
     const restored = entries.find((e) => e.name === 'word/media/image1.png')
     expect(restored).toBeDefined()
-    expect(Buffer.from(await bufferSource(result).read(restored!.dataOffset, restored!.csize))).toEqual(
-      original,
-    )
+    expect(
+      Buffer.from(await bufferSource(result).read(restored!.dataOffset, restored!.csize)),
+    ).toEqual(original)
   })
 
   it('falls back when the primary source is entirely unavailable', async () => {
@@ -310,9 +314,9 @@ describe('zip splice robustness', () => {
     })
     const entries = await readZipEntries(bufferSource(result))
     const restored = entries.find((e) => e.name === 'word/media/image1.jpg')
-    expect(Buffer.from(await bufferSource(result).read(restored!.dataOffset, restored!.csize))).toEqual(
-      original,
-    )
+    expect(
+      Buffer.from(await bufferSource(result).read(restored!.dataOffset, restored!.csize)),
+    ).toEqual(original)
   })
 
   it('throws when neither source has the part, and does not consult the fallback on a primary hit', async () => {

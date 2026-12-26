@@ -915,7 +915,8 @@ export const hi = {
   appVersionsTitle: 'संस्करण इतिहास',
   appVersionsEmpty: 'अभी तक कोई सहेजी गई संस्करण नहीं',
   appVersionsRestore: 'पुनर्स्थापित करें',
-  appVersionsRestoreConfirm: 'वर्तमान दस्तावेज़ को इस संस्करण से बदलें? बिना सहेजे गए बदलाव खो जाएंगे।',
+  appVersionsRestoreConfirm:
+    'वर्तमान दस्तावेज़ को इस संस्करण से बदलें? बिना सहेजे गए बदलाव खो जाएंगे।',
   appVersionsRestoreConfirmDirty: 'एडिटर में असहेजित संपादन खो जाएंगे।',
   appVersionsOpened: 'ऐतिहासिक संस्करण खोला गया',
   appVersionsManual: 'मैनुअल सहेजें',
@@ -932,7 +933,8 @@ export const hi = {
   appDiffLoading: 'Diff लोड हो रहा है',
   appDiffUnavailable: 'तुलना के लिए टेक्स्ट निकाला नहीं जा सकता',
   appDiffIdentical: 'संस्करण समान हैं',
-  appDiffTruncated: 'फ़ाइल पंक्ति-दर-पंक्ति diff के लिए बहुत बड़ी है ({removed} पंक्तियाँ हटाई गईं, {added} जोड़ी गईं)',
+  appDiffTruncated:
+    'फ़ाइल पंक्ति-दर-पंक्ति diff के लिए बहुत बड़ी है ({removed} पंक्तियाँ हटाई गईं, {added} जोड़ी गईं)',
   appVersionsExternalGit: 'बाहरी git में',
   appVersionsExternalGitBranch: 'शाखा {branch}',
   appVersionsExternalGitRepo: 'रिपॉज़िटरी: {repo}',
@@ -950,7 +952,8 @@ export const hi = {
   appVersionsChangesDiffTip: 'अंतिम commit से परिवर्तन दिखाएँ',
   appVersionsBufferDiffTitle: 'परिवर्तन: अंतिम commit → वर्तमान बफ़र',
   appVersionsLoading: 'Loading…',
-  appVersionsMirrorTip: 'सक्रिय होने पर, प्रत्येक सहेजना दस्तावेज़ के अपने git रिपॉज़िटरी (ब्रांच genoffice/...) में भी कमिट की जाती है। डिफ़ॉल्ट रूप से बंद — GenOffice आपकी सहमति के बिना कभी किसी रिपॉज़िटरी में नहीं लिखता।',
+  appVersionsMirrorTip:
+    'सक्रिय होने पर, प्रत्येक सहेजना दस्तावेज़ के अपने git रिपॉज़िटरी (ब्रांच genoffice/...) में भी कमिट की जाती है। डिफ़ॉल्ट रूप से बंद — GenOffice आपकी सहमति के बिना कभी किसी रिपॉज़िटरी में नहीं लिखता।',
   appVersionsNoChanges: 'संस्करणों के बीच कोई परिवर्तन नहीं',
   appVersionsSelectSecond: 'तुलना के लिए दूसरा संस्करण चुनें',
   appVersionsJustNow: 'अभी',

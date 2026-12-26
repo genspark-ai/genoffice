@@ -497,10 +497,9 @@ class HyphenationView {
       }
       this.pass('all')
     } finally {
-      const d = (
-        (window as unknown as { __wrapDiag2?: Record<string, { calls: number; ms: number }> })
-          .__wrapDiag2 ??= {}
-      )
+      const d = ((
+        window as unknown as { __wrapDiag2?: Record<string, { calls: number; ms: number }> }
+      ).__wrapDiag2 ??= {})
       const e = (d.hyph ??= { calls: 0, ms: 0 })
       e.calls++
       e.ms += performance.now() - t0

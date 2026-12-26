@@ -10,12 +10,12 @@
 
 Версионирование документов в GenOffice решается только на уровне «отменить последние шаги»:
 
-| Механизм | Где | Ограничение |
-| --- | --- | --- |
-| ProseMirror history + именованные шаги (Undo Typing и т.п.) | `apps/docs/src/renderer/commands/undo-names.ts`, `@tiptap/pm/history` | только сессия редактора, в памяти, теряется при закрытии |
-| Снапшоты AI-панели для rollback | `apps/docs/src/renderer/ai/AiPanel.tsx`, `ai/chat-retention.ts` | в памяти, максимум `MAX_ROLLBACK_SNAPSHOTS = 5`, снапшот = всё дерево PM-документа (тяжёло) |
-| Crashes-recovery копии | `docs:write-recovery` → `userData/docs-autosave/<sha1>.docx` | только для нечислоавшихся изменений, перезаписывается на каждый тик |
-| Slides op journal | `docs/slides-op-journal.md`, `Session.opLog` | кольцевой буфер 200 записей, в памяти сессии; `reset` при любом snapshot-restore |
+| Механизм                                                    | Где                                                                   | Ограничение                                                                                 |
+| ----------------------------------------------------------- | --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| ProseMirror history + именованные шаги (Undo Typing и т.п.) | `apps/docs/src/renderer/commands/undo-names.ts`, `@tiptap/pm/history` | только сессия редактора, в памяти, теряется при закрытии                                    |
+| Снапшоты AI-панели для rollback                             | `apps/docs/src/renderer/ai/AiPanel.tsx`, `ai/chat-retention.ts`       | в памяти, максимум `MAX_ROLLBACK_SNAPSHOTS = 5`, снапшот = всё дерево PM-документа (тяжёло) |
+| Crashes-recovery копии                                      | `docs:write-recovery` → `userData/docs-autosave/<sha1>.docx`          | только для нечислоавшихся изменений, перезаписывается на каждый тик                         |
+| Slides op journal                                           | `docs/slides-op-journal.md`, `Session.opLog`                          | кольцевой буфер 200 записей, в памяти сессии; `reset` при любом snapshot-restore            |
 
 Ничего persist-уровня между сессиями нет: закрыл документ — история исчезла. «Undo-таблица»
 в формулировке задачи — это именно эти in-memory истории.
@@ -73,11 +73,11 @@ Renderer сериализует документ через `buildDoc`/`buildDoc
 
 Минусы и как их закрываем:
 
-| Риск | Митигейция |
-| --- | --- |
-| Git требует бинарь в PATH | bundled-решение: `isomorphic-git` (npm, чистый JS) ИЛИ бинарь git из packaging; выбор см. §5 |
+| Риск                                    | Митигейция                                                                                       |
+| --------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| Git требует бинарь в PATH               | bundled-решение: `isomorphic-git` (npm, чистый JS) ИЛИ бинарь git из packaging; выбор см. §5     |
 | .docx бинарный, textual diff невозможен | diff показывать как «что изменилось» через parse→diff XML (docx-engine уже умеет parse в blocks) |
-| Мусор в пользовательских папках | репозиторий в `userData`, не рядом с документами; опционально bare-репо на диск пользователя |
+| Мусор в пользовательских папках         | репозиторий в `userData`, не рядом с документами; опционально bare-репо на диск пользователя     |
 
 ## 4. Архитектура предлагаемого решения
 
@@ -166,6 +166,7 @@ packages/doc-versioning/
 - git 2.56.1 в `C:\Program Files\Git` (на машине разработчика).
 - Дельта-сжатие бинарных файлов подтверждено экспериментом (см. §3).
 - Node ≥22.12 (`.nvmrc`), npm workspaces: `apps/*`, `packages/*`.
+
 ## 8. Фактическая архитектура (реализация)
 
 ### 8.1 Хранилище
@@ -229,13 +230,13 @@ packages/doc-versioning/
 ### 8.3 IPC
 
 - **Docs:** `docs:versions:list|read|open|diff|diff-buffer|commit|status|mirror-enabled|mirror-set`
-  + close-guard `docs:close-history-request|result`. `docs:versions:commit`
-  принимает optional `source: 'commit' | 'manual'` (панельный «Коммит» vs
-  «Сохранить в историю» из диалога закрытия).
+  - close-guard `docs:close-history-request|result`. `docs:versions:commit`
+    принимает optional `source: 'commit' | 'manual'` (панельный «Коммит» vs
+    «Сохранить в историю» из диалога закрытия).
 - **Shell (единая панель):** `shell:versions:list|diff|toggle|toggle-for|
-  toggle-active|close|state|state-changed|status|commit|restore|mirror-get|
-  mirror-set|changed|buffer-request|buffer-reply|buffer-stats|restore-docx|
-  restore-docx-reply|commit-docx|commit-docx-reply|diff-head|modal`.
+toggle-active|close|state|state-changed|status|commit|restore|mirror-get|
+mirror-set|changed|buffer-request|buffer-reply|buffer-stats|restore-docx|
+restore-docx-reply|commit-docx|commit-docx-reply|diff-head|modal`.
   Буфер-мост передаёт `purpose: stats|diff|commit`; ответ — позиционные
   `(reqId, bytes, text, dirty, error?, stats?)` или объект.
 

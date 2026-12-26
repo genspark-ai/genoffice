@@ -735,7 +735,18 @@ export interface DesktopApi {
     source?: 'commit' | 'manual',
   ): Promise<{ ok: boolean; oid?: string; error?: string }>
   /** Status: compare disk bytes against HEAD; added/removed are line stats of the difference */
-  getVersionsStatus(path: string): Promise<{ ok: boolean; hasHead?: boolean; changed?: boolean; headOid?: string; headShortOid?: string; headMessage?: string; headTs?: string; added?: number; removed?: number; error?: string }>
+  getVersionsStatus(path: string): Promise<{
+    ok: boolean
+    hasHead?: boolean
+    changed?: boolean
+    headOid?: string
+    headShortOid?: string
+    headMessage?: string
+    headTs?: string
+    added?: number
+    removed?: number
+    error?: string
+  }>
   /** Whether external-git mirroring is enabled (default: off) */
   getVersionsMirrorEnabled(): Promise<boolean>
   /** Enable or disable external-git mirroring */
@@ -764,7 +775,9 @@ export interface DesktopApi {
   versionsRestoreDocxReply(reqId: string, ok: boolean, error?: string): void
   /** The shell versions drawer asks this view to run the docx commit on the
    *  live buffer; answer with versionsCommitDocxReply */
-  onVersionsCommitDocx(handler: (req: { reqId: string; path: string; message: string }) => void): () => void
+  onVersionsCommitDocx(
+    handler: (req: { reqId: string; path: string; message: string }) => void,
+  ): () => void
   versionsCommitDocxReply(reqId: string, ok: boolean, error?: string): void
   /** MCP bridge: receive an editor command pushed by the shell main process */
   onMcpCommand(handler: (message: McpCommandMessage) => void): () => void

@@ -927,7 +927,8 @@ export const es = {
   appVersionsTitle: 'Historial de versiones',
   appVersionsEmpty: 'Aún no hay versiones guardadas',
   appVersionsRestore: 'Restaurar',
-  appVersionsRestoreConfirm: '¿Reemplazar el documento actual con esta versión? Se perderán los cambios sin guardar.',
+  appVersionsRestoreConfirm:
+    '¿Reemplazar el documento actual con esta versión? Se perderán los cambios sin guardar.',
   appVersionsRestoreConfirmDirty: 'Las ediciones no guardadas en el editor se perderán.',
   appVersionsOpened: 'Versión histórica abierta',
   appVersionsManual: 'Guardado manual',
@@ -944,7 +945,8 @@ export const es = {
   appDiffLoading: 'Cargando diff',
   appDiffUnavailable: 'No se puede extraer texto para la comparación',
   appDiffIdentical: 'Las versiones son idénticas',
-  appDiffTruncated: 'Archivo demasiado grande para diff línea por línea ({removed} líneas eliminadas, {added} añadidas)',
+  appDiffTruncated:
+    'Archivo demasiado grande para diff línea por línea ({removed} líneas eliminadas, {added} añadidas)',
   appVersionsExternalGit: 'En git externo',
   appVersionsExternalGitBranch: 'Rama {branch}',
   appVersionsExternalGitRepo: 'Repositorio: {repo}',
@@ -962,7 +964,8 @@ export const es = {
   appVersionsChangesDiffTip: 'Mostrar cambios desde el último commit',
   appVersionsBufferDiffTitle: 'Cambios: último commit → búfer actual',
   appVersionsLoading: 'Cargando…',
-  appVersionsMirrorTip: 'Cuando está activado, cada guardado también se registra en el repositorio git propio del documento (rama genoffice/...). Desactivado de forma predeterminada: GenOffice nunca escribe en un repositorio sin su consentimiento.',
+  appVersionsMirrorTip:
+    'Cuando está activado, cada guardado también se registra en el repositorio git propio del documento (rama genoffice/...). Desactivado de forma predeterminada: GenOffice nunca escribe en un repositorio sin su consentimiento.',
   appVersionsNoChanges: 'No hay cambios entre las versiones',
   appVersionsSelectSecond: 'Seleccione la segunda versión para comparar',
   appVersionsJustNow: 'ahora mismo',

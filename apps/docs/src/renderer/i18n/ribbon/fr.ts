@@ -1125,7 +1125,7 @@ export const fr = {
   ribbonNavPane: 'Volet de navigation',
   ribbonNavPaneTip: 'Afficher/masquer le volet de navigation (plan des titres)',
   ribbonVersions: 'Historique des versions',
-  ribbonVersionsTip: 'Afficher/masquer l\'historique des versions du document (git)',
+  ribbonVersionsTip: "Afficher/masquer l'historique des versions du document (git)",
   ribbonNewTab: 'Nouvel onglet',
   ribbonNewTabTip: 'Nouvel onglet : ouvrir le document actuel dans un nouvel onglet',
   ribbonSplit: 'Fractionner',

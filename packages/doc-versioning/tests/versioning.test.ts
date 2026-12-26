@@ -78,7 +78,11 @@ describe('commitVersion', () => {
     expect(v1.ok).toBe(true)
     expect(v1.oid).toBeTruthy()
 
-    const v2 = await commitVersion({ ...opts, bytes: Buffer.from('version two'), source: 'autosave' })
+    const v2 = await commitVersion({
+      ...opts,
+      bytes: Buffer.from('version two'),
+      source: 'autosave',
+    })
     expect(v2.ok).toBe(true)
     expect(v2.oid).not.toBe(v1.oid)
 
@@ -158,7 +162,11 @@ describe('commitVersion', () => {
   it('skips a commit when bytes are identical to HEAD', async () => {
     const opts = { userDataDir: userData, docPath }
     const before = await listVersions(opts)
-    const result = await commitVersion({ ...opts, bytes: Buffer.from('version two'), source: 'autosave' })
+    const result = await commitVersion({
+      ...opts,
+      bytes: Buffer.from('version two'),
+      source: 'autosave',
+    })
     expect(result.ok).toBe(true)
     expect(result.skipped).toBe(true)
     const after = await listVersions(opts)
@@ -251,7 +259,10 @@ describe('commitVersion', () => {
 
 describe('status', () => {
   it('reports no HEAD for an unversioned document', async () => {
-    const st = await status({ userDataDir: userData, docPath: join(tmpdir(), 'docs', 'never.docx') })
+    const st = await status({
+      userDataDir: userData,
+      docPath: join(tmpdir(), 'docs', 'never.docx'),
+    })
     expect(st.hasHead).toBe(false)
   })
 
@@ -446,7 +457,11 @@ describe('gcRepo', () => {
       const opts = { userDataDir: isoDir, docPath }
       await ensureRepo(opts)
       for (let i = 0; i < 6; i++) {
-        await commitVersion({ ...opts, bytes: Buffer.from(`ext${i}`.repeat(300)), source: 'manual' })
+        await commitVersion({
+          ...opts,
+          bytes: Buffer.from(`ext${i}`.repeat(300)),
+          source: 'manual',
+        })
       }
       expect(await gcRepo(isoDir, { minLooseBytes: 0 })).toBe(true)
 
@@ -456,7 +471,9 @@ describe('gcRepo', () => {
       })
       expect(branches).toContain('doc/')
       const branch = branches.trim().split('\n')[0]!
-      const log = execSync(`git --git-dir="${gitdir}" log --oneline "${branch}"`, { encoding: 'utf8' })
+      const log = execSync(`git --git-dir="${gitdir}" log --oneline "${branch}"`, {
+        encoding: 'utf8',
+      })
       expect(log.split('\n').filter(Boolean)).toHaveLength(6)
       // fsck validates pack/idx integrity
       const fsck = execSync(`git --git-dir="${gitdir}" fsck --connectivity-only 2>&1`, {
@@ -529,7 +546,11 @@ describe('renameVersionBranch', () => {
       const newPath = join(tmpdir(), 'elsewhere', 'external.docx')
       const opts = { userDataDir: isoDir, docPath: oldPath }
       await ensureRepo(opts)
-      await commitVersion({ ...opts, bytes: Buffer.from('history before rename'), source: 'manual' })
+      await commitVersion({
+        ...opts,
+        bytes: Buffer.from('history before rename'),
+        source: 'manual',
+      })
       await commitVersion({ ...opts, bytes: Buffer.from('history after rename'), source: 'manual' })
 
       // the old path no longer exists on disk (simulating external rename)
@@ -580,12 +601,18 @@ describe('renameVersionBranch', () => {
       await commitVersion({ ...opts, bytes: Buffer.from(rolledBack!), source: 'restore' })
 
       // edit on top of the rolled-back content and save
-      await commitVersion({ ...opts, bytes: Buffer.from('v3 new edit after rollback'), source: 'manual' })
+      await commitVersion({
+        ...opts,
+        bytes: Buffer.from('v3 new edit after rollback'),
+        source: 'manual',
+      })
 
       const after = await listVersions(opts)
       expect(after.length).toBe(4)
       const contents = await Promise.all(
-        after.map((v) => readVersion({ ...opts, oid: v.oid }).then((b) => Buffer.from(b!).toString())),
+        after.map((v) =>
+          readVersion({ ...opts, oid: v.oid }).then((b) => Buffer.from(b!).toString()),
+        ),
       )
       expect(contents).toContain('v1 original')
       expect(contents).toContain('v2 edited')
@@ -617,13 +644,13 @@ describe('history membership and queued commit messages', () => {
       source: 'manual',
     })
     expect(ra.ok && rb.ok).toBe(true)
-    expect(
-      await versionExistsInHistory({ userDataDir: userData, docPath: a, oid: ra.oid! }),
-    ).toBe(true)
+    expect(await versionExistsInHistory({ userDataDir: userData, docPath: a, oid: ra.oid! })).toBe(
+      true,
+    )
     // another document's commit must never be restorable/diffable under a
-    expect(
-      await versionExistsInHistory({ userDataDir: userData, docPath: a, oid: rb.oid! }),
-    ).toBe(false)
+    expect(await versionExistsInHistory({ userDataDir: userData, docPath: a, oid: rb.oid! })).toBe(
+      false,
+    )
     expect(
       await versionExistsInHistory({ userDataDir: userData, docPath: a, oid: '0'.repeat(40) }),
     ).toBe(false)
@@ -721,9 +748,7 @@ describe('history membership and queued commit messages', () => {
     expect(after.length).toBeLessThanOrEqual(50)
     expect(after.some((v) => v.oid === newestOid)).toBe(true)
     const oldEntry = after.find((v) => v.oid === newestOid)!
-    expect(
-      Buffer.from((await readVersion({ ...opts, oid: oldEntry.oid }))!).toString(),
-    ).toBe('s50')
+    expect(Buffer.from((await readVersion({ ...opts, oid: oldEntry.oid }))!).toString()).toBe('s50')
   })
 
   it('status treats a re-serialized ZIP with equal entries as clean', async () => {

@@ -921,7 +921,8 @@ export const ru = {
   appVersionsTitle: 'История версий',
   appVersionsEmpty: 'Сохранённых версий пока нет',
   appVersionsRestore: 'Восстановить',
-  appVersionsRestoreConfirm: 'Заменить текущий документ этой версией? несохранённые изменения будут потеряны.',
+  appVersionsRestoreConfirm:
+    'Заменить текущий документ этой версией? несохранённые изменения будут потеряны.',
   appVersionsRestoreConfirmDirty: 'Несохранённые правки в редакторе будут потеряны.',
   appVersionsOpened: 'Открыта историческая версия',
   appVersionsManual: 'Ручное сохранение',
@@ -938,7 +939,8 @@ export const ru = {
   appDiffLoading: 'Загрузка различий',
   appDiffUnavailable: 'Не удалось извлечь текст для сравнения',
   appDiffIdentical: 'Версии идентичны',
-  appDiffTruncated: 'Файл слишком большой для построчного diff ({removed} строк удалено, {added} добавлено)',
+  appDiffTruncated:
+    'Файл слишком большой для построчного diff ({removed} строк удалено, {added} добавлено)',
   appVersionsExternalGit: 'Во внешнем git',
   appVersionsExternalGitBranch: 'Ветка {branch}',
   appVersionsExternalGitRepo: 'Репозиторий: {repo}',
@@ -956,7 +958,8 @@ export const ru = {
   appVersionsChangesDiffTip: 'Показать различия с последним коммитом',
   appVersionsBufferDiffTitle: 'Различия: последний коммит → текущий буфер',
   appVersionsLoading: 'Загрузка…',
-  appVersionsMirrorTip: 'Когда включено, каждое сохранение также коммитится в собственный git-репозиторий документа (ветка genoffice/...). По умолчанию выключено — GenOffice никогда не пишет в репозиторий без вашего согласия.',
+  appVersionsMirrorTip:
+    'Когда включено, каждое сохранение также коммитится в собственный git-репозиторий документа (ветка genoffice/...). По умолчанию выключено — GenOffice никогда не пишет в репозиторий без вашего согласия.',
   appVersionsNoChanges: 'Между версиями нет изменений',
   appVersionsSelectSecond: 'Выберите вторую версию для сравнения',
   appVersionsJustNow: 'только что',
