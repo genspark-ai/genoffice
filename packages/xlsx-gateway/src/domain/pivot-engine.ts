@@ -188,31 +188,42 @@ export function recomputePivotData(
   // placed into the recorded layout. Growth is a separate step
   // (growPivotDefinition) — recompute itself stays fail-closed; callers grow
   // first, then recompute.
+  // Each member key gets a number, and every row stores that number per axis
+  // field, so the raw values are grouped and keyed only once.
   const axisFieldSet = axisFields(definition)
+  const memberIds = new Map<number, Map<string, number>>()
+  const rowMembers = new Map<number, Int32Array>()
   for (const field of axisFieldSet) {
-    const known = new Set(definition.fields[field]?.sharedItems.map(groupKey) ?? [])
-    for (const row of rows) {
-      if (!known.has(sourceKey(definition, field, row[field]))) {
+    const known = new Map(
+      definition.fields[field]?.sharedItems.map((item, index) => [groupKey(item), index]) ?? [],
+    )
+    const members = new Int32Array(rows.length)
+    memberIds.set(field, known)
+    rowMembers.set(field, members)
+    for (const [rowIndex, row] of rows.entries()) {
+      const member = known.get(sourceKey(definition, field, row[field]))
+      if (member === undefined) {
         throw new PivotRefreshError(
           `The source data column "${definition.fields[field]?.name}" contains a new item not in the cache ` +
             `("${String(row[field])}") — refresh the layout in Excel before it can be recomputed.`,
         )
       }
+      members[rowIndex] = member
     }
   }
 
   // Hidden items filter out their rows everywhere (including totals).
-  const hiddenKeys = new Map<number, Set<string>>()
+  const hiddenMembers = new Map<number, Set<number>>()
   for (const field of axisFieldSet) {
-    const hidden = new Set<string>()
+    const hidden = new Set<number>()
     for (const item of definition.fieldItems[field] ?? []) {
       if (!item.hidden || item.x === null) continue
       const shared = definition.fields[field]?.sharedItems[item.x]
-      if (shared !== undefined) hidden.add(groupKey(shared))
+      if (shared !== undefined) hidden.add(memberIds.get(field)!.get(groupKey(shared))!)
     }
-    if (hidden.size > 0) hiddenKeys.set(field, hidden)
+    if (hidden.size > 0) hiddenMembers.set(field, hidden)
   }
-  const pagePredicates: AxisPredicate[] = []
+  const pageMembers: { field: number; member: number }[] = []
   for (const page of definition.pageFields) {
     if (page.item === null) continue
     const item = definition.fieldItems[page.field]?.[page.item]
@@ -223,28 +234,51 @@ export function recomputePivotData(
     if (shared === undefined) {
       throw new PivotRefreshError('The selected report filter item cannot be resolved.')
     }
-    pagePredicates.push({ field: page.field, key: groupKey(shared) })
+    pageMembers.push({
+      field: page.field,
+      member: memberIds.get(page.field)!.get(groupKey(shared))!,
+    })
   }
 
-  const visibleRows = rows.filter((row) => {
-    for (const [field, hidden] of hiddenKeys) {
-      if (hidden.has(sourceKey(definition, field, row[field]))) return false
+  const visibleRows = [...rows.keys()].filter((row) => {
+    for (const [field, hidden] of hiddenMembers) {
+      if (hidden.has(rowMembers.get(field)![row]!)) return false
     }
-    for (const page of pagePredicates) {
-      if (sourceKey(definition, page.field, row[page.field]) !== page.key) return false
+    for (const page of pageMembers) {
+      if (rowMembers.get(page.field)![row] !== page.member) return false
     }
     return true
   })
 
+  // Row numbers bucketed by member, one lazily built index per combination of
+  // fixed fields, so that a cell visits only its own rows (in source order).
+  const rowIndexes = new Map<string, Map<string, number[]>>()
+  const matchingRows = (predicates: readonly AxisPredicate[]): readonly number[] => {
+    const fixed = new Map<number, number>()
+    for (const { field, key } of predicates) {
+      const member = memberIds.get(field)?.get(key)
+      if (member === undefined || (fixed.get(field) ?? member) !== member) return []
+      fixed.set(field, member)
+    }
+    if (fixed.size === 0) return visibleRows
+    const fields = [...fixed.keys()].sort((a, b) => a - b)
+    const indexKey = fields.join()
+    let index = rowIndexes.get(indexKey)
+    if (!index) {
+      index = new Map()
+      const columns = fields.map((field) => rowMembers.get(field)!)
+      for (const row of visibleRows) {
+        const bucketKey = columns.map((members) => members[row]).join()
+        const bucket = index.get(bucketKey)
+        if (bucket) bucket.push(row)
+        else index.set(bucketKey, [row])
+      }
+      rowIndexes.set(indexKey, index)
+    }
+    return index.get(fields.map((field) => fixed.get(field)).join()) ?? []
+  }
   const matchingValues = (predicates: readonly AxisPredicate[], field: number): SourceCell[] =>
-    visibleRows
-      .filter((row) =>
-        predicates.every(
-          (predicate) =>
-            sourceKey(definition, predicate.field, row[predicate.field]) === predicate.key,
-        ),
-      )
-      .map((row) => row[field])
+    matchingRows(predicates).map((row) => rows[row]![field])
 
   // Calculated fields: source fields referenced by the formula resolve by
   // name; each group first takes the SUM of every referenced field, then
@@ -317,18 +351,23 @@ export function recomputePivotData(
     const level = rowLevel >= 0 ? rowLevel : columnLevel
     const visible: number[] = []
     const keys = new Map<number, string>()
+    const positions = new Map<string, number>()
     ;(definition.fieldItems[baseField] ?? []).forEach((item, member) => {
       if (item.x === null || item.hidden) return
       const shared = definition.fields[baseField]?.sharedItems[item.x]
       if (shared === undefined) return
+      const key = groupKey(shared)
+      if (!positions.has(key)) positions.set(key, visible.length)
       visible.push(member)
-      keys.set(member, groupKey(shared))
+      keys.set(member, key)
     })
     return {
       field: baseField,
       axis,
       level,
       visible,
+      /// Index in `visible` of the first member with this key.
+      positions,
       keyOf: (member: number): string => keys.get(member) ?? '',
       baseItem: dataField.baseItem,
     }
@@ -337,10 +376,10 @@ export function recomputePivotData(
   // Running-total / rank accumulations per (data field × group): the group is
   // every coordinate except the base-field level, so each new outer member of
   // the base axis and each other-axis group restarts — Excel's reset rule.
-  const showAsRuns = new Map<string, { cum: number[]; values: (number | null)[] }>()
+  const showAsRuns = new Map<string, { cum: number[]; values: Float64Array }>()
   /// Canonical cache key of a predicate set (order preserved, fields+keys).
   const predicateKey = (predicates: readonly AxisPredicate[]): string =>
-    predicates.map((predicate) => `${predicate.field}=${predicate.key}`).join(';')
+    JSON.stringify(predicates.map((predicate) => [predicate.field, predicate.key]))
 
   const data: (number | null)[][] = []
   definition.rowLines.forEach((rowLine, rowIndex) => {
@@ -382,26 +421,16 @@ export function recomputePivotData(
         case 'percentOfCol':
           line.push(ratio(aggregateBase(`col${colIndex}`, dataFieldIndex, colPart.predicates)))
           break
-        case 'percentOfParentRow':
-          line.push(
-            ratio(
-              aggregateBase(`prow${rowIndex}:${colIndex}`, dataFieldIndex, [
-                ...rowPart.predicates.slice(0, -1),
-                ...colPart.predicates,
-              ]),
-            ),
-          )
+        case 'percentOfParentRow': {
+          const parent = [...rowPart.predicates.slice(0, -1), ...colPart.predicates]
+          line.push(ratio(aggregateBase(`parent:${predicateKey(parent)}`, dataFieldIndex, parent)))
           break
-        case 'percentOfParentCol':
-          line.push(
-            ratio(
-              aggregateBase(`pcol${rowIndex}:${colIndex}`, dataFieldIndex, [
-                ...rowPart.predicates,
-                ...colPart.predicates.slice(0, -1),
-              ]),
-            ),
-          )
+        }
+        case 'percentOfParentCol': {
+          const parent = [...rowPart.predicates, ...colPart.predicates.slice(0, -1)]
+          line.push(ratio(aggregateBase(`parent:${predicateKey(parent)}`, dataFieldIndex, parent)))
           break
+        }
         case 'index': {
           const grand = aggregateBase('total', dataFieldIndex, [])
           const rowTotal = aggregateBase(`row${rowIndex}`, dataFieldIndex, rowPart.predicates)
@@ -477,8 +506,8 @@ export function recomputePivotData(
             break
           }
           const ownKey = ownPart.predicates[base.level]!.key
-          const at = base.visible.findIndex((member) => base.keyOf(member) === ownKey)
-          if (at < 0) {
+          const at = base.positions.get(ownKey)
+          if (at === undefined) {
             line.push(null)
             break
           }
@@ -500,7 +529,8 @@ export function recomputePivotData(
             )
             let sum = 0
             const cum = values.map((value) => (sum += value ?? 0))
-            run = { values, cum }
+            // NaN stands for null: neither ever compares as better in a rank.
+            run = { values: Float64Array.from(values, (value) => value ?? NaN), cum }
             showAsRuns.set(runKey, run)
           }
           if (dataField.showDataAs === 'runTotal') {
@@ -517,13 +547,13 @@ export function recomputePivotData(
             break
           }
           // RANK.EQ-style ties: equal values share the smaller rank.
-          const better = run.values.filter(
-            (value, index) =>
-              index !== at &&
-              value !== null &&
-              (dataField.showDataAs === 'rankAscending' ? value < raw : value > raw),
-          ).length
-          line.push(better + 1)
+          const ascending = dataField.showDataAs === 'rankAscending'
+          let rank = 1
+          for (let index = 0; index < run.values.length; index += 1) {
+            const value = run.values[index]!
+            if (index !== at && (ascending ? value < raw : value > raw)) rank += 1
+          }
+          line.push(rank)
           break
         }
       }
