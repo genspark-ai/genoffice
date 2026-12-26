@@ -175,13 +175,16 @@ function parseCells(xml: string): Cell[] {
 
 // ── formulas ───────────────────────────────────────────────────────────
 
-/** Sheet qualifiers of every A1 reference in a formula, string literals skipped. */
+/** Sheet qualifiers of every A1 reference in a formula, string literals skipped. Jan:Dec!B5 has two. */
 function sheetQualifiers(formula: string): string[] {
   const out: string[] = []
   formula.split('"').forEach((segment, index) => {
     if (index % 2 === 1) return
     for (const m of segment.matchAll(FORMULA_REFERENCE_PATTERN)) {
-      if (m[2] !== undefined) out.push(m[2])
+      const qualifier = m[2]
+      if (qualifier?.includes(':')) {
+        for (const name of qualifier.replace(/^'|'$/g, '').split(':')) out.push(`'${name}'`)
+      } else if (qualifier !== undefined) out.push(qualifier)
     }
   })
   return out
