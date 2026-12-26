@@ -549,6 +549,7 @@ import { installEmptyArgumentFix } from './empty-arguments'
 import { installIfsEmptySetFix } from './ifs-empty-set'
 import { installExcel365Aggregators } from './excel-365-aggregators'
 import { installExcel365Functions } from './excel-365-functions'
+import { installEmptyMaxArgumentFix } from './empty-max-argument'
 import { installFormulaLocaleCoercion } from './formula-locale-coercion'
 import { installCriteriaCompareCacheFix } from './criteria-compare-cache'
 import { installRangeAggregateCache } from './range-aggregate-cache'
@@ -2801,6 +2802,8 @@ export function App({
     const rateFallbackDisposable = installRateFallback(runtime)
     // YEARFRAC basis 1 counts one whole year as 1, not 0.9986.
     const yearfracDisposable = installYearfracFix(runtime)
+    // =MAX(A1,) is at least 0, because the empty argument is 0.
+    const emptyMaxArgumentDisposable = installEmptyMaxArgumentFix(runtime)
     // LOOKUP over a 2-D lookup_vector still answers from result_vector, the
     // way Excel reduces the range, instead of the engine's array form.
     const lookupVectorDisposable = installLookupArrayVectorFix(runtime)
@@ -4586,6 +4589,7 @@ export function App({
       cellFilenameDisposable.dispose()
       rateFallbackDisposable.dispose()
       yearfracDisposable.dispose()
+      emptyMaxArgumentDisposable.dispose()
       lookupVectorDisposable.dispose()
       ifsEmptySetDisposable.dispose()
       emptyArgumentDisposable.dispose()
