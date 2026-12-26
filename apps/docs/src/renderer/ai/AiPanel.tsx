@@ -1247,6 +1247,12 @@ export function AiPanel({
         await Promise.all([waitForFullContent(), refreshKbFiles()])
         // a newer send (after New chat) owns the panel now: leave its state alone
         if (pendingSendRef.current !== pending) return
+        const body =
+          !pending.aborted && currentDocGeneration() === generation
+            ? await withSkillBodies(instruction, sentSkills)
+            : instruction
+        // Skill loading can also outlive a stop, new chat, or document switch.
+        if (pendingSendRef.current !== pending) return
         pendingSendRef.current = null
         // the wait ended because another document replaced this one, or the
         // user stopped / reset the chat meanwhile: nothing to run
@@ -1259,7 +1265,6 @@ export function AiPanel({
           setBusy(false)
           return
         }
-        const body = await withSkillBodies(instruction, sentSkills)
         // decided in the same tick the skill builds its context, from the same selection.
         // Only a selection the scope chip shows (one with text) scopes the run.
         const scopedRun =
@@ -1303,7 +1308,7 @@ export function AiPanel({
   /** submit every still-anchored queued edit as one batch run */
   const sendQueue = () => {
     const loop = loopRef.current
-    if (!loop || loop.busy || editQueue.length === 0) return
+    if (!loop || loop.busy || pendingSendRef.current || editQueue.length === 0) return
     const entries = liveItems(resolveQueue(editorRef.current, editQueue))
     if (entries.length === 0) {
       onQueueClear?.()
