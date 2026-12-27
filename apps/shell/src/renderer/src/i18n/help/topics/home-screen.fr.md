@@ -51,6 +51,7 @@ Ce que fait chaque carte :
 - **AI Slides** (.pptx) : une présentation vierge dans l’éditeur Slides.
 - **AI Markdown** (.md) : un document Markdown vierge dans l’éditeur Markdown.
 - **AI HTML** (.html) : une page web vierge dans l’éditeur HTML.
+- **AI Whiteboard** (.whiteboard) : un tableau vierge dans l’éditeur Whiteboard, pour des notes adhésives, des formes et des diagrammes dessinés par l’IA.
 - **AI PDF** (.pdf) : différent des autres — il crée **immédiatement** un vrai PDF vierge d’une seule page dans le dossier cible et l’ouvre comme un fichier ordinaire (l’éditeur PDF travaille sur de vrais fichiers). Pratique pour annoter, caviarder ou ajouter du texte ; le fichier peut être renommé automatiquement d’après son contenu à la première sauvegarde.
 - **Ouvrir un fichier local** : un sélecteur de fichiers du système pour Word (.docx/.doc), Excel (.xlsx/.xlsm/.xls/.csv/.tsv), PowerPoint (.pptx/.ppt), PDF, Markdown (.md/.markdown) et pages web (.html/.htm). La sélection multiple fonctionne ; chaque fichier obtient son propre onglet. Les fichiers texte (.txt, .json) s'ouvrent aussi ici — ils arrivent dans la vue source de l'éditeur Markdown.
 

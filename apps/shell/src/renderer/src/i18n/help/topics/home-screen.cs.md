@@ -51,6 +51,7 @@ Co která karta dělá:
 - **AI Slides** (.pptx): prázdná prezentace v editoru Slides.
 - **AI Markdown** (.md): prázdný dokument Markdown v editoru Markdown.
 - **AI HTML** (.html): prázdná webová stránka v editoru HTML.
+- **AI Whiteboard** (.whiteboard): prázdná tabule v editoru Whiteboard pro lístky, tvary a diagramy nakreslené AI.
 - **AI PDF** (.pdf): ostatní se liší — **okamžitě** vytvoří skutečný prázdný jednostránkový PDF v cílové složce a otevře ho jako běžný soubor (editor PDF pracuje se skutečnými soubory). Hodí se pro poznámky, začernění nebo přidávání textu; při prvním uložení lze soubor automaticky přejmenovat podle jeho obsahu.
 - **Otevřít místní soubor**: systémový výběr souborů pro Word (.docx/.doc), Excel (.xlsx/.xlsm/.xls/.csv/.tsv), PowerPoint (.pptx/.ppt), PDF, Markdown (.md/.markdown) a webové stránky (.html/.htm). Lze vybrat více souborů; každý dostane vlastní kartu. Textové soubory (.txt, .json) se tu také otevírají — přistanou v zobrazení zdroje editoru Markdown.
 

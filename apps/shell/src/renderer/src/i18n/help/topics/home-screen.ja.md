@@ -51,6 +51,7 @@
 - **AI Slides**（.pptx）：Slides エディターの空のプレゼンテーションです。
 - **AI Markdown**（.md）：Markdown エディターの空の Markdown 文書です。
 - **AI HTML**（.html）：HTML エディターの空のウェブページです。
+- **AI Whiteboard**（.whiteboard）：Whiteboard エディターの空のボードです。付箋、図形、AI が描く図に使えます。
 - **AI PDF**（.pdf）：他のカードとは違います。**即座に**対象フォルダーに本物の 1 ページ PDF を作り、通常のファイルとして開きます（PDF エディターは実ファイルを扱います）。注釈の追加、塗りつぶし、テキストの追加に向いています。最初の保存時に、内容からファイル名を自動的に変更することもできます。
 - **ローカルファイルを開く**：システムのファイル選択ダイアログを開きます。Word（.docx/.doc）、Excel（.xlsx/.xlsm/.xls/.csv/.tsv）、PowerPoint（.pptx/.ppt）、PDF、Markdown（.md/.markdown）、ウェブページ（.html/.htm）に対応します。複数選択が可能で、選択したファイルはそれぞれ別のタブで開きます。 プレーンテキスト（.txt、.json）もここから開けます — Markdown エディターのソースビューで開きます。
 

@@ -51,6 +51,7 @@ Apa yang setiap kad lakukan:
 - **AI Slides** (.pptx): persembahan kosong dalam editor Slides.
 - **AI Markdown** (.md): dokumen Markdown kosong dalam editor Markdown.
 - **AI HTML** (.html): laman web kosong dalam editor HTML.
+- **AI Whiteboard** (.whiteboard): papan kosong dalam editor Whiteboard untuk nota lekat, bentuk dan diagram yang dilukis oleh AI.
 - **AI PDF** (.pdf): berbeza daripada yang lain. Ia **segera** mencipta PDF kosong satu halaman yang sebenar dalam folder sasaran, kemudian membukanya sebagai fail biasa. Editor PDF beroperasi pada fail sebenar. Kad ini sesuai untuk membuat anotasi, redact atau menambah teks, dan semasa simpanan pertama fail itu boleh dinamakan semula secara automatik berdasarkan kandungannya.
 - **Buka Fail Setempat**: pemilih fail sistem untuk Word (.docx/.doc), Excel (.xlsx/.xlsm/.xls/.csv/.tsv), PowerPoint (.pptx/.ppt), PDF, Markdown (.md/.markdown) dan laman web (.html/.htm). Pelbagai fail boleh dipilih, dan setiap fail mendapat tabnya sendiri. Fail teks (.txt, .json) turut dibuka di sini — ia masuk ke paparan sumber penyunting Markdown.
 

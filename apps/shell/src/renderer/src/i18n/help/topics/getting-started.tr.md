@@ -1,6 +1,6 @@
 # Hızlı başlangıç: arayüz ve temeller
 
-GenOffice tamamen makinenizde çalışan bir ofis paketidir: tek pencere, tek sekme sırası, altı düzenleyici — Docs (kelime işlem), Sheets (elektronik tablo), Slides (sunu), PDF, Markdown ve HTML. Dosyalar gerçek .docx / .xlsx / .pptx / .pdf'dir; Word, Excel ve PowerPoint ile tamamen değiştirilebilir. Ağ gerekmez.
+GenOffice tamamen makinenizde çalışan bir ofis paketidir: tek pencere, tek sekme sırası, yedi düzenleyici — Docs (kelime işlem), Sheets (elektronik tablo), Slides (sunu), PDF, Markdown, HTML ve Whiteboard (diyagramlar). Dosyalar gerçek .docx / .xlsx / .pptx / .pdf'dir; Word, Excel ve PowerPoint ile tamamen değiştirilebilir. Ağ gerekmez.
 
 ## Arayüze genel bakış
 

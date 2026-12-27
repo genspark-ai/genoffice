@@ -51,6 +51,7 @@ Az egyes kártyák működése:
 - **AI Slides** (.pptx): üres bemutató a Slides szerkesztőben.
 - **AI Markdown** (.md): üres Markdown-dokumentum a Markdown szerkesztőben.
 - **AI HTML** (.html): üres weblap a HTML szerkesztőben.
+- **AI Whiteboard** (.whiteboard): üres tábla a Whiteboard szerkesztőben ragadós lapokhoz, alakzatokhoz és AI által rajzolt diagramokhoz.
 - **AI PDF** (.pdf): eltér a többiektől — **azonnal** létrehoz egy valódi, üres, egyoldalas PDF-et a célmappában, és sima fájlként nyitja meg (a PDF-szerkesztő valódi fájlokkal dolgozik). Alkalmas széljegyzetekhez, kitakaráshoz vagy szöveg hozzáadásához; a fájl az első mentéskor automatikusan átnevezhető a tartalma alapján.
 - **Helyi fájlok megnyitása**: a rendszer fájlválasztóját nyitja meg Word (.docx/.doc), Excel (.xlsx/.xlsm/.xls/.csv/.tsv), PowerPoint (.pptx/.ppt), PDF, Markdown (.md/.markdown) és weblap (.html/.htm) fájlokhoz. Több fájlt is kijelölhetsz; mindegyik saját lapot kap. Az egyszerű szöveges fájlok (.txt, .json) is itt nyílnak meg — ezek a Markdown szerkesztő forrásnézetébe kerülnek.
 

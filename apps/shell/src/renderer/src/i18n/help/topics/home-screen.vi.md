@@ -51,6 +51,7 @@ Từng thẻ dùng để làm gì:
 - **AI Slides** (.pptx): bản trình bày trống trong trình soạn thảo Slides.
 - **AI Markdown** (.md): tài liệu Markdown trống trong trình soạn thảo Markdown.
 - **AI HTML** (.html): trang web trống trong trình soạn thảo HTML.
+- **AI Whiteboard** (.whiteboard): bảng trắng trống trong trình soạn thảo Whiteboard, dành cho giấy ghi chú, hình dạng và sơ đồ do AI vẽ.
 - **AI PDF** (.pdf): khác với những thẻ còn lại — nó **ngay lập tức** tạo một tập tin PDF trắng thật một trang trong thư mục đích và mở nó như một tập tin bình thường (trình soạn thảo PDF làm việc trên tập tin thật). Phù hợp để thêm chú thích, che nội dung hoặc thêm văn bản; tên tập tin có thể được đổi tự động theo nội dung ở lần lưu đầu tiên.
 - **Mở tệp cục bộ**: bộ chọn tập tin của hệ thống cho Word (.docx/.doc), Excel (.xlsx/.xlsm/.xls/.csv/.tsv), PowerPoint (.pptx/.ppt), PDF, Markdown (.md/.markdown) và trang web (.html/.htm). Có thể chọn nhiều; mỗi tập tin mở một thẻ riêng. Tệp văn bản (.txt, .json) cũng mở được ở đây — chúng vào thẳng chế độ mã nguồn của trình soạn Markdown.
 

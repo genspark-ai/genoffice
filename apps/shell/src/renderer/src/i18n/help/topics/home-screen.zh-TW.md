@@ -51,6 +51,7 @@
 - **AI Slides**（.pptx）：在 Slides 編輯器中開啟一份空白簡報。
 - **AI Markdown**（.md）：在 Markdown 編輯器中開啟一份空白 Markdown 文件。
 - **AI HTML**（.html）：在 HTML 編輯器中開啟一份空白網頁。
+- **AI Whiteboard**（.whiteboard）：在 Whiteboard 編輯器中開啟一塊空白白板，供便利貼、形狀與 AI 繪製的示意圖使用。
 - **AI PDF**（.pdf）：與其他卡片不同——它會在目標資料夾中** 立即**建立一個真正的空白單頁 PDF，並以一般檔案的方式開啟（PDF 編輯器處理的是真實檔案）。適合用來加註解、塗黑或加入文字；檔名在第一次儲存時可依內容自動更改。
 - **開啟本機檔案**：開啟系統檔案選擇視窗，支援 Word（.docx/.doc）、Excel（.xlsx/.xlsm/.xls/.csv/.tsv）、PowerPoint（.pptx/.ppt）、PDF、Markdown（.md/.markdown）與網頁（.html/.htm）。可複選；每個檔案各自開一個分頁。 純文字檔案（.txt、.json）也可以在這裡開啟——會直接進入 Markdown 編輯器的原始碼檢視。
 

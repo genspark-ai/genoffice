@@ -1,6 +1,6 @@
 # 快速上手：介面與基本操作
 
-GenOffice 是一套完全在你電腦上運作的辦公套件：單一視窗、一排分頁，裡面裝著六個編輯器——Docs（文字處理）、Sheets（試算表）、Slides（簡報）、PDF、Markdown 與 HTML。檔案就是真正的 .docx / .xlsx / .pptx / .pdf，與 Word、Excel、PowerPoint 完全互通，不需要連網。
+GenOffice 是一套完全在你電腦上運作的辦公套件：單一視窗、一排分頁，裡面裝著七個編輯器——Docs（文字處理）、Sheets（試算表）、Slides（簡報）、PDF、Markdown、HTML 與 Whiteboard（示意圖）。檔案就是真正的 .docx / .xlsx / .pptx / .pdf，與 Word、Excel、PowerPoint 完全互通，不需要連網。
 
 ## 介面總覽
 

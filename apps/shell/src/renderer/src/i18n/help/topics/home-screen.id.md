@@ -51,6 +51,7 @@ Apa yang dilakukan tiap kartu:
 - **AI Slides** (.pptx): presentasi kosong di editor Slides.
 - **AI Markdown** (.md): dokumen Markdown kosong di editor Markdown.
 - **AI HTML** (.html): halaman web kosong di editor HTML.
+- **AI Whiteboard** (.whiteboard): papan kosong di editor Whiteboard untuk catatan tempel, bentuk, dan diagram yang digambar AI.
 - **AI PDF** (.pdf): berbeda dari yang lain — kartu ini **segera** membuat PDF kosong satu halaman yang sungguhan di folder tujuan dan membukanya sebagai file biasa (editor PDF bekerja pada file asli). Bagus untuk memberi anotasi, menutupi bagian, atau menambahkan teks; file bisa diberi nama otomatis dari isinya saat penyimpanan pertama.
 - **Buka File Lokal**: pemilih file sistem untuk Word (.docx/.doc), Excel (.xlsx/.xlsm/.xls/.csv/.tsv), PowerPoint (.pptx/.ppt), PDF, Markdown (.md/.markdown), dan halaman web (.html/.htm). Bisa memilih banyak file sekaligus; tiap file mendapat tabnya sendiri. Berkas teks (.txt, .json) juga terbuka di sini — mereka masuk ke tampilan sumber editor Markdown.
 
