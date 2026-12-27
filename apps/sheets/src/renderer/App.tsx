@@ -551,6 +551,7 @@ import { installNotePopupCard, type NotePopupCard } from './note-hover-card'
 import { collectNotePictures, type NotePicture, type PendingNotePicture } from './note-pictures'
 import { handleRemoveNotePicture } from './note-picture-actions'
 import { installFormulaKeepOnFormat } from './formula-keep-on-format'
+import { installMovedFormulaValues } from './moved-formula-values'
 import { installFormulaNullResultFix } from './formula-null-result'
 import { installDayFirstDateEntry } from './date-entry-runtime'
 import { onNumberSeparatorsChange } from './number-separators'
@@ -2956,6 +2957,8 @@ export function App({
     const nullResultDisposable = installFormulaNullResultFix(runtime)
     // Indenting a formula cell, or loading a formatted one again, keeps the formula.
     const formulaKeepDisposable = installFormulaKeepOnFormat(runtime)
+    // The formulas of a sheet keep their values while its rows or columns are moved.
+    const movedFormulaValuesDisposable = installMovedFormulaValues(runtime)
     // Copy/cut load their selection into the lazy window first so streamed
     // workbooks don't serialize blanks for never-viewed rows.
     const copyMaterializeDisposable = installCopyMaterialize(runtime, lazyWorkbookRef, setMessage)
@@ -4682,6 +4685,7 @@ export function App({
       cfDisplayKeyDisposable.dispose()
       nullResultDisposable.dispose()
       formulaKeepDisposable.dispose()
+      movedFormulaValuesDisposable.dispose()
       copyMaterializeDisposable.dispose()
       statusBarFileStatsDisposable.dispose()
       statusBarStatsFilterRef.current?.dispose()
