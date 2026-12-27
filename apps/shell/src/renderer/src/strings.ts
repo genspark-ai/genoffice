@@ -52,7 +52,7 @@ export const strings = {
     askStep3Title: '点击引用',
     askStep3Desc: '回答标注来源文件,点引用直接跳过去',
     askCtaRecents: '去最近文件收藏',
-    askNoSave: '对话不会保存,重启应用后清空。',
+    askNoSave: '对话保存在本机，重启应用后仍会保留。',
     askUnknownError: 'AI 请求失败,请重试。',
     navCloud: 'Genspark Projects',
     cloudSubtitle: '在网页端用 Genspark AI 创建的项目。编辑在浏览器中继续——点击任意项目即可打开。',
@@ -627,7 +627,7 @@ export const strings = {
     askStep3Title: 'Open citations',
     askStep3Desc: 'Answers name the source file; click one to jump there',
     askCtaRecents: 'Star files from Recents',
-    askNoSave: 'The conversation is not saved; it clears when the app restarts.',
+    askNoSave: 'Conversations are stored locally on this device and kept after a restart.',
     askUnknownError: 'The AI request failed. Try again.',
     navCloud: 'Genspark Projects',
     cloudSubtitle:
@@ -1219,7 +1219,8 @@ export const strings = {
     askStep3Title: 'Nhấp trích dẫn',
     askStep3Desc: 'Câu trả lời nêu tên tệp nguồn; nhấp để nhảy tới',
     askCtaRecents: 'Gắn sao từ Gần đây',
-    askNoSave: 'Cuộc trò chuyện không được lưu; sẽ bị xóa khi khởi động lại ứng dụng.',
+    askNoSave:
+      'Cuộc trò chuyện được lưu trên thiết bị này và vẫn giữ lại sau khi khởi động lại ứng dụng.',
     askUnknownError: 'Yêu cầu AI thất bại. Thử lại.',
     navCloud: 'Dự án Genspark',
     cloudSubtitle:
@@ -1815,7 +1816,8 @@ export const strings = {
     askStep3Title: 'Alıntıları açın',
     askStep3Desc: 'Yanıtlar kaynak dosyayı belirtir; oraya gitmek için birine tıklayın',
     askCtaRecents: 'Son kullanılanlardan dosya yıldızlayın',
-    askNoSave: 'Konuşma kaydedilmez; uygulama yeniden başlatıldığında silinir.',
+    askNoSave:
+      'Konuşmalar bu cihazda yerel olarak saklanır ve uygulama yeniden başlatıldığında korunur.',
     askUnknownError: 'AI isteği başarısız oldu. Yeniden deneyin.',
     navCloud: 'Genspark Projeleri',
     cloudSubtitle:
@@ -2415,7 +2417,8 @@ export const strings = {
     askStep3Title: 'Hivatkozások megnyitása',
     askStep3Desc: 'A válaszok megnevezik a forrásfájlt; kattints egy hivatkozásra az odaugráshoz',
     askCtaRecents: 'Fájlok csillagozása a Legutóbbiakban',
-    askNoSave: 'A csevegés nem kerül mentésre; az alkalmazás újraindításakor törlődik.',
+    askNoSave:
+      'A beszélgetések ezen az eszközön helyben tárolódnak, és az alkalmazás újraindítása után is megmaradnak.',
     askUnknownError: 'Az AI-kérés nem sikerült. Próbáld újra.',
     navCloud: 'Genspark-projektek',
     cloudSubtitle:
@@ -3023,7 +3026,7 @@ export const strings = {
     askStep3Title: '出典をクリック',
     askStep3Desc: '回答には来源ファイルが示され、クリックで開きます',
     askCtaRecents: '「最近」からスターを付ける',
-    askNoSave: '会話は保存されません。アプリを再起動すると消えます。',
+    askNoSave: '会話はこの端末にローカル保存され、アプリを再起動しても残ります。',
     askUnknownError: 'AI リクエストに失敗しました。もう一度お試しください。',
     navCloud: 'Genspark Projects',
     cloudSubtitle:
@@ -3630,7 +3633,7 @@ export const strings = {
     askStep3Title: '인용 클릭',
     askStep3Desc: '답변에 출처 파일이 표시되고, 클릭하면 바로 이동해요',
     askCtaRecents: '최근 파일에 별표하기',
-    askNoSave: '대화는 저장되지 않으며, 앱을 다시 시작하면 지워집니다.',
+    askNoSave: '대화는 이 기기에 로컬로 저장되며 앱을 다시 시작해도 유지됩니다.',
     askUnknownError: 'AI 요청에 실패했습니다. 다시 시도해 주세요.',
     navCloud: 'Genspark Projects',
     cloudSubtitle:
@@ -4228,7 +4231,8 @@ export const strings = {
     askStep3Title: 'Ouvrez les citations',
     askStep3Desc: 'Les réponses citent le fichier source ; cliquez pour y aller',
     askCtaRecents: 'Ajouter depuis Récents',
-    askNoSave: 'La conversation n’est pas enregistrée ; elle s’efface au redémarrage de l’app.',
+    askNoSave:
+      'Les conversations sont enregistrées localement sur cet appareil et conservées après un redémarrage.',
     askUnknownError: 'La requête IA a échoué. Réessayez.',
     navCloud: 'Genspark Projects',
     cloudSubtitle:
@@ -4846,7 +4850,8 @@ export const strings = {
     askStep3Title: 'Verweise öffnen',
     askStep3Desc: 'Antworten nennen die Quelldatei; ein Klick springt dorthin',
     askCtaRecents: 'Aus Zuletzt verwendet markieren',
-    askNoSave: 'Die Unterhaltung wird nicht gespeichert; sie wird beim Neustart der App gelöscht.',
+    askNoSave:
+      'Unterhaltungen werden lokal auf diesem Gerät gespeichert und bleiben nach einem Neustart erhalten.',
     askUnknownError: 'Die KI-Anfrage ist fehlgeschlagen. Bitte erneut versuchen.',
     navCloud: 'Genspark Projects',
     cloudSubtitle:
@@ -5461,7 +5466,8 @@ export const strings = {
     askStep3Title: 'Abre las citas',
     askStep3Desc: 'Las respuestas citan el archivo fuente; haz clic para ir a él',
     askCtaRecents: 'Marcar desde Recientes',
-    askNoSave: 'La conversación no se guarda; se borra al reiniciar la aplicación.',
+    askNoSave:
+      'Las conversaciones se guardan localmente en este dispositivo y se conservan al reiniciar la aplicación.',
     askUnknownError: 'La solicitud de IA falló. Inténtalo de nuevo.',
     navCloud: 'Genspark Projects',
     cloudSubtitle:
@@ -6073,7 +6079,7 @@ export const strings = {
     askStep3Title: 'คลิกการอ้างอิง',
     askStep3Desc: 'คำตอบระบุไฟล์ต้นทาง คลิกเพื่อไปที่ไฟล์นั้น',
     askCtaRecents: 'ให้ดาวจากเมนูล่าสุด',
-    askNoSave: 'บทสนทนาจะไม่ถูกบันทึก และจะล้างเมื่อรีสตาร์ทแอป',
+    askNoSave: 'การสนทนาจะถูกบันทึกไว้ในอุปกรณ์นี้และยังคงอยู่หลังจากรีสตาร์ทแอป',
     askUnknownError: 'คำขอ AI ล้มเหลว โปรดลองอีกครั้ง',
     navCloud: 'Genspark Projects',
     cloudSubtitle:
@@ -6666,7 +6672,8 @@ export const strings = {
     askStep3Title: 'Klik sitasi',
     askStep3Desc: 'Jawaban menyebut berkas sumbernya; klik untuk membukanya',
     askCtaRecents: 'Tandai dari Terbaru',
-    askNoSave: 'Percakapan tidak disimpan; akan hilang saat aplikasi dimulai ulang.',
+    askNoSave:
+      'Percakapan disimpan secara lokal di perangkat ini dan tetap ada setelah aplikasi dimulai ulang.',
     askUnknownError: 'Permintaan AI gagal. Coba lagi.',
     navCloud: 'Genspark Projects',
     cloudSubtitle:
@@ -7271,7 +7278,8 @@ export const strings = {
     askStep3Title: 'Открывайте источники',
     askStep3Desc: 'В ответах указан файл-источник; нажмите, чтобы перейти к нему',
     askCtaRecents: 'Добавить из «Недавних»',
-    askNoSave: 'Диалог не сохраняется и очищается при перезапуске приложения.',
+    askNoSave:
+      'Диалоги сохраняются локально на этом устройстве и остаются после перезапуска приложения.',
     askUnknownError: 'Запрос к ИИ не удался. Попробуйте снова.',
     navCloud: 'Genspark Projects',
     cloudSubtitle:
@@ -7876,7 +7884,7 @@ export const strings = {
     askStep3Title: 'افتح الاستشهادات',
     askStep3Desc: 'تذكر الإجابات ملف المصدر؛ انقر للانتقال إليه',
     askCtaRecents: 'أضف نجمة من الملفات الأخيرة',
-    askNoSave: 'لا يتم حفظ المحادثة؛ تُمسح عند إعادة تشغيل التطبيق.',
+    askNoSave: 'تُحفظ المحادثات محليًا على هذا الجهاز وتبقى بعد إعادة تشغيل التطبيق.',
     askUnknownError: 'فشل طلب الذكاء الاصطناعي. حاول مجدداً.',
     navCloud: 'Genspark Projects',
     cloudSubtitle:
@@ -8473,7 +8481,8 @@ export const strings = {
     askStep3Title: 'Abrir citações',
     askStep3Desc: 'As respostas citam o arquivo de origem; clique para ir até ele',
     askCtaRecents: 'Marcar de Recentes',
-    askNoSave: 'A conversa não é salva; ela é apagada quando o app reinicia.',
+    askNoSave:
+      'As conversas são salvas localmente neste dispositivo e permanecem após reiniciar o app.',
     askUnknownError: 'A solicitação de IA falhou. Tente novamente.',
     navCloud: 'Genspark Projects',
     cloudSubtitle:
@@ -9075,7 +9084,8 @@ export const strings = {
     askStep3Title: 'Apri le citazioni',
     askStep3Desc: 'Le risposte citano il file di origine; fai clic per aprirlo',
     askCtaRecents: 'Stella da Recenti',
-    askNoSave: 'La conversazione non viene salvata; si cancella al riavvio dell’app.',
+    askNoSave:
+      'Le conversazioni vengono salvate localmente su questo dispositivo e restano dopo il riavvio dell’app.',
     askUnknownError: 'La richiesta IA non è riuscita. Riprova.',
     navCloud: 'Genspark Projects',
     cloudSubtitle:
@@ -9676,7 +9686,8 @@ export const strings = {
     askStep3Title: 'Otwórz przypisy',
     askStep3Desc: 'Odpowiedzi podają plik źródłowy; kliknij, aby go otworzyć',
     askCtaRecents: 'Oznacz z Ostatnich',
-    askNoSave: 'Rozmowa nie jest zapisywana; znika po ponownym uruchomieniu aplikacji.',
+    askNoSave:
+      'Rozmowy są zapisywane lokalnie na tym urządzeniu i pozostają po ponownym uruchomieniu aplikacji.',
     askUnknownError: 'Żądanie AI nie powiodło się. Spróbuj ponownie.',
     navCloud: 'Genspark Projects',
     cloudSubtitle:
@@ -10274,7 +10285,8 @@ export const strings = {
     askStep3Title: 'Otevírejte odkazy',
     askStep3Desc: 'Odpovědi uvádějí zdrojový soubor; kliknutím na něj přejdete',
     askCtaRecents: 'Označit z Nedávných',
-    askNoSave: 'Konverzace se neukládá; po restartu aplikace se vymaže.',
+    askNoSave:
+      'Konverzace se ukládají místně na tomto zařízení a zůstávají i po restartu aplikace.',
     askUnknownError: 'Požadavek na AI selhal. Zkuste to znovu.',
     navCloud: 'Genspark Projects',
     cloudSubtitle:
@@ -10868,7 +10880,8 @@ export const strings = {
     askStep3Title: 'Open verwijzingen',
     askStep3Desc: 'Antwoorden noemen het bronbestand; klik om erheen te gaan',
     askCtaRecents: 'Sterren vanuit Onlangs',
-    askNoSave: 'Het gesprek wordt niet opgeslagen; het wordt gewist bij herstart van de app.',
+    askNoSave:
+      'Gesprekken worden lokaal op dit apparaat opgeslagen en blijven bewaard na een herstart van de app.',
     askUnknownError: 'De AI-aanvraag is mislukt. Probeer het opnieuw.',
     navCloud: 'Genspark Projects',
     cloudSubtitle:
@@ -11466,7 +11479,8 @@ export const strings = {
     askStep3Title: 'Buka petikan',
     askStep3Desc: 'Jawaban menyatakan fail sumber; klik untuk terus ke sana',
     askCtaRecents: 'Tandakan dari Terkini',
-    askNoSave: 'Perbualan tidak disimpan; ia dikosongkan apabila aplikasi dimulakan semula.',
+    askNoSave:
+      'Perbualan disimpan secara setempat pada peranti ini dan kekal selepas aplikasi dimulakan semula.',
     askUnknownError: 'Permintaan AI gagal. Cuba lagi.',
     navCloud: 'Genspark Projects',
     cloudSubtitle:
@@ -12065,7 +12079,7 @@ export const strings = {
     askStep3Title: 'פתחו ציטוטים',
     askStep3Desc: 'התשובות מציינות את קובץ המקור; לחצו כדי לדלג אליו',
     askCtaRecents: 'סימון מ״אחרונים״',
-    askNoSave: 'השיחה אינה נשמרת; היא מתנקה כשהאפליקציה מופעלת מחדש.',
+    askNoSave: 'השיחות נשמרות באופן מקומי במכשירนี้ ונשארות גם לאחר הפעלת האפליקציה מחדש.',
     askUnknownError: 'בקשת ה-AI נכשלה. נסה שוב.',
     navCloud: 'Genspark Projects',
     cloudSubtitle:
@@ -12646,7 +12660,8 @@ export const strings = {
     askStep3Title: 'उद्धरण खोलें',
     askStep3Desc: 'उत्तर स्रोत फ़ाइल बताते हैं; वहाँ जाने के लिए क्लिक करें',
     askCtaRecents: 'हाल की फ़ाइलों को तारांकित करें',
-    askNoSave: 'बातचीत सहेजी नहीं जाती; ऐप पुनः आरंभ होने पर साफ़ हो जाती है।',
+    askNoSave:
+      'बातचीत इस डिवाइस पर स्थानीय रूप से सहेजी जाती है और ऐप पुनः आरंभ होने पर भी बनी रहती है।',
     askUnknownError: 'AI अनुरोध विफल रहा। फिर से प्रयास करें।',
     navCloud: 'Genspark Projects',
     cloudSubtitle:
@@ -13237,7 +13252,7 @@ export const strings = {
     askStep3Title: '點擊引用',
     askStep3Desc: '回答標註來源檔案,點引用直接跳過去',
     askCtaRecents: '去最近檔案收藏',
-    askNoSave: '對話不會保存,重啟應用程式後清空。',
+    askNoSave: '對話會保存在本機，重啟應用程式後仍會保留。',
     askUnknownError: 'AI 請求失敗,請重試。',
     navCloud: 'Genspark Projects',
     cloudSubtitle: '在網頁端用 Genspark AI 建立的專案。編輯在瀏覽器中繼續——點擊任意專案即可開啟。',
