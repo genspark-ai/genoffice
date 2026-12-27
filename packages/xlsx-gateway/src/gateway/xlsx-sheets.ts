@@ -1,4 +1,9 @@
-import { FORMULA_REFERENCE_PATTERN, qualifierMatches, rewriteThresholds } from './xlsx-structure'
+import {
+  FORMULA_REFERENCE_PATTERN,
+  qualifierMatches,
+  rewriteThresholds,
+  sheetNameFromQualifier,
+} from './xlsx-structure'
 import { ensureRelationshipNamespace } from './xlsx-namespace'
 
 /// '>' is legal inside XML attribute values (sheet names can carry it), so
@@ -100,9 +105,18 @@ export function formatSheetQualifier(name: string): string {
   return needsQuoting ? `'${name.replaceAll("'", "''")}'` : name
 }
 
-/// Rewrites references qualified with oldName to newName inside one formula.
+/// A single rename (also used for cloned charts), or all final names keyed by
+/// lowercase original name. Each reference is looked up exactly once.
+type RenameArgs = [oldName: string, newName: string] | [byOriginal: ReadonlyMap<string, string>]
+
+function renameTarget(name: string, renames: RenameArgs): string | undefined {
+  if (renames.length === 1) return renames[0].get(name.toLowerCase())
+  return name.toLowerCase() === renames[0].toLowerCase() ? renames[1] : undefined
+}
+
+/// Rewrites qualified references inside one formula.
 /// String literals ("" escaping) are left untouched.
-export function renameSheetInFormula(formula: string, oldName: string, newName: string): string {
+export function renameSheetInFormula(formula: string, ...renames: RenameArgs): string {
   return formula
     .split('"')
     .map((segment, index) =>
@@ -111,7 +125,9 @@ export function renameSheetInFormula(formula: string, oldName: string, newName: 
         : segment.replace(
             FORMULA_REFERENCE_PATTERN,
             (full, lead: string, qualifier: string | undefined, token: string) => {
-              if (qualifier === undefined || !qualifierMatches(qualifier, oldName)) return full
+              if (qualifier === undefined) return full
+              const newName = renameTarget(sheetNameFromQualifier(qualifier), renames)
+              if (newName === undefined) return full
               return `${lead}${formatSheetQualifier(newName)}!${token}`
             },
           ),
@@ -139,67 +155,58 @@ export function formulaReferencesSheet(formula: string, sheetName: string): bool
 /// rule formulas, CF thresholds, and internal hyperlink anchors.
 export function renameSheetReferencesInWorksheet(
   worksheetXml: string,
-  oldName: string,
-  newName: string,
+  ...renames: RenameArgs
 ): string {
   // Self-closing `<f .../>` (shared-formula followers) must not match, or
   // the XML up to the next `</f>` would be swallowed as a formula body.
   let xml = worksheetXml.replace(
     /<f\b([^>]*[^/>])?>([\s\S]*?)<\/f>/g,
     (_full, attributes: string | undefined, body: string) =>
-      `<f${attributes ?? ''}>${escapeXmlText(renameSheetInFormula(decodeEntities(body), oldName, newName))}</f>`,
+      `<f${attributes ?? ''}>${escapeXmlText(renameSheetInFormula(decodeEntities(body), ...renames))}</f>`,
   )
   xml = xml.replace(
     /<(formula[12]?)>([\s\S]*?)<\/\1>/g,
     (_full, tag: string, body: string) =>
-      `<${tag}>${escapeXmlText(renameSheetInFormula(decodeEntities(body), oldName, newName))}</${tag}>`,
+      `<${tag}>${escapeXmlText(renameSheetInFormula(decodeEntities(body), ...renames))}</${tag}>`,
   )
-  xml = rewriteThresholds(xml, (formula) => renameSheetInFormula(formula, oldName, newName))
+  xml = rewriteThresholds(xml, (formula) => renameSheetInFormula(formula, ...renames))
   return xml.replace(
     new RegExp(`(<hyperlink\\b${TAG_ATTRIBUTES}\\blocation=")([^"]+)(")`, 'g'),
     (full, prefix: string, location: string, suffix: string) => {
-      const renamed = renameHyperlinkLocation(decodeAttribute(location), oldName, newName)
+      const renamed = renameHyperlinkLocation(decodeAttribute(location), renames)
       if (renamed === null) return full
       return `${prefix}${escapeXmlAttribute(renamed)}${suffix}`
     },
   )
 }
 
-function renameHyperlinkLocation(
-  location: string,
-  oldName: string,
-  newName: string,
-): string | null {
+function renameHyperlinkLocation(location: string, renames: RenameArgs): string | null {
   const match = /^('(?:[^']|'')+'|[^'!]+)!([\s\S]*)$/.exec(location)
   if (!match?.[1] || match[2] === undefined) return null
-  if (!qualifierMatches(match[1], oldName)) return null
+  const newName = renameTarget(sheetNameFromQualifier(match[1]), renames)
+  if (newName === undefined) return null
   return `${formatSheetQualifier(newName)}!${match[2]}`
 }
 
 /// Rewrites qualified references in chart series: `<c:f>` / `<cx:f>` bodies,
 /// whatever prefix the producer bound the chart namespace to.
-export function renameSheetReferencesInChart(
-  chartXml: string,
-  oldName: string,
-  newName: string,
-): string {
+export function renameSheetReferencesInChart(chartXml: string, ...renames: RenameArgs): string {
   return chartXml.replace(
     /(<((?:[A-Za-z_][\w.-]*:)?f)(?:\s[^>]*)?>)([\s\S]*?)(<\/\2>)/g,
     (_full, open: string, _tag: string, body: string, close: string) =>
-      `${open}${escapeXmlText(renameSheetInFormula(decodeEntities(body), oldName, newName))}${close}`,
+      `${open}${escapeXmlText(renameSheetInFormula(decodeEntities(body), ...renames))}${close}`,
   )
 }
 
 /// Rewrites qualified references in workbook definedName bodies.
 export function renameSheetReferencesInDefinedNames(
   workbookXml: string,
-  oldName: string,
-  newName: string,
+  ...renames: RenameArgs
 ): string {
   return workbookXml.replace(
     /(<definedName\b[^>]*>)([\s\S]*?)(<\/definedName>)/g,
     (_full, open: string, body: string, close: string) =>
-      `${open}${escapeXmlText(renameSheetInFormula(decodeEntities(body), oldName, newName))}${close}`,
+      `${open}${escapeXmlText(renameSheetInFormula(decodeEntities(body), ...renames))}${close}`,
   )
 }
 
@@ -591,15 +598,12 @@ export function pivotCacheReadsFromSheet(cacheXml: string, sheetName: string): b
 /// Rewrites worksheetSource@sheet in a pivotCacheDefinition part when the
 /// pivot's source sheet is renamed — the attribute holds the plain sheet
 /// name, so the formula-oriented rename helpers never see it.
-export function renameSheetInPivotCacheSource(
-  cacheXml: string,
-  oldName: string,
-  newName: string,
-): string {
-  const target = oldName.toLowerCase()
+export function renameSheetInPivotCacheSource(cacheXml: string, ...renames: RenameArgs): string {
   return cacheXml.replace(new RegExp(`<worksheetSource\\b${TAG_ATTRIBUTES}/?>`, 'g'), (element) => {
     const sheet = readAttribute(element, 'sheet')
-    if (sheet === undefined || decodeAttribute(sheet).toLowerCase() !== target) return element
+    if (sheet === undefined) return element
+    const newName = renameTarget(decodeAttribute(sheet), renames)
+    if (newName === undefined) return element
     return element.replace(/\ssheet="[^"]*"/, () => ` sheet="${escapeXmlAttribute(newName)}"`)
   })
 }

@@ -2233,20 +2233,26 @@ async function applySheetPlanToPackage(
   }
   for (const part of removedOwnedParts) pkg.remove(part)
 
-  // Renames rewrite every qualified reference in the surviving parts.
-  for (const rename of plan.renames) {
+  // The plan maps original names to final names. Applying it sequentially
+  // would send both A and B to C for A -> B, B -> C (or lose one side of a swap).
+  if (plan.renames.length > 0) {
+    const renames = new Map(
+      plan.renames.map(({ sheetName, newName }) => [sheetName.toLowerCase(), newName]),
+    )
     for (const path of survivingWorksheetPaths) {
       if (!(await pkg.canPatch(path))) {
-        if (await pkg.containsText(path, rename.sheetName)) {
-          throw new SheetEditError(
-            `${path} references "${rename.sheetName}" but is too large to rewrite — ` +
-              'renaming this sheet cannot be saved.',
-          )
+        for (const { sheetName } of plan.renames) {
+          if (await pkg.containsText(path, sheetName)) {
+            throw new SheetEditError(
+              `${path} references "${sheetName}" but is too large to rewrite — ` +
+                'renaming this sheet cannot be saved.',
+            )
+          }
         }
         continue
       }
       const xml = await pkg.readText(path)
-      const renamed = renameSheetReferencesInWorksheet(xml, rename.sheetName, rename.newName)
+      const renamed = renameSheetReferencesInWorksheet(xml, renames)
       if (renamed !== xml) {
         pkg.write(path, renamed)
         touchedEntries.add(path)
@@ -2257,7 +2263,7 @@ async function applySheetPlanToPackage(
       // package by this point — reading them would throw.
       if (removedOwnedParts.has(chartPath)) continue
       const xml = await pkg.readText(chartPath)
-      const renamed = renameSheetReferencesInChart(xml, rename.sheetName, rename.newName)
+      const renamed = renameSheetReferencesInChart(xml, renames)
       if (renamed !== xml) {
         pkg.write(chartPath, renamed)
         touchedEntries.add(chartPath)
@@ -2267,13 +2273,13 @@ async function applySheetPlanToPackage(
     // worksheetSource@sheet follows the rename.
     for (const cachePath of pivotCacheDefinitionPaths) {
       const xml = await pkg.readText(cachePath)
-      const renamed = renameSheetInPivotCacheSource(xml, rename.sheetName, rename.newName)
+      const renamed = renameSheetInPivotCacheSource(xml, renames)
       if (renamed !== xml) {
         pkg.write(cachePath, renamed)
         touchedEntries.add(cachePath)
       }
     }
-    workbookXml = renameSheetReferencesInDefinedNames(workbookXml, rename.sheetName, rename.newName)
+    workbookXml = renameSheetReferencesInDefinedNames(workbookXml, renames)
   }
 
   const relationshipsPath = 'xl/_rels/workbook.xml.rels'

@@ -99,6 +99,53 @@ describe('sheet visibility and order save', () => {
 })
 
 describe('sheet rename save', () => {
+  it('keeps the two sides of a sheet name swap distinct in every reference', async () => {
+    const mutation = await applyCellEditsToXlsx(await buildSheetsFixture(), [], [], [], {
+      renames: [
+        { sheetName: 'Data', newName: 'My Sheet' },
+        { sheetName: 'My Sheet', newName: 'Data' },
+      ],
+      additions: [],
+      removals: [],
+      order: ['My Sheet', 'Other', 'Data'],
+    })
+    assertOnlyTouchedEntriesChanged(mutation)
+    const workbook = await entryText(mutation.buffer, 'xl/workbook.xml')
+    expect(workbook).toContain('<sheet name="My Sheet" sheetId="1" r:id="rId1"/>')
+    expect(workbook).toContain('<sheet name="Data" sheetId="3" r:id="rId3"/>')
+    const other = await entryText(mutation.buffer, 'xl/worksheets/sheet2.xml')
+    expect(other).toContain("<f>'My Sheet'!A1+SUM(Data!A1:A2)</f>")
+    expect(other).toContain('location="&apos;My Sheet&apos;!A1"')
+    expect(workbook).toContain(`<definedName name="GlobalTotal">'My Sheet'!$A$1</definedName>`)
+    expect(workbook).toContain(
+      '<definedName name="LocalMy" localSheetId="2">Data!$A$1</definedName>',
+    )
+    const chart = await entryText(mutation.buffer, 'xl/charts/chart1.xml')
+    expect(chart).toContain("<c:f>'My Sheet'!$A$1:$A$2</c:f>")
+    expect(mutation.touchedEntries).not.toContain('xl/worksheets/sheet3.xml')
+  })
+
+  it('keeps a pivot source on its original sheet through a chain of renames', async () => {
+    const mutation = await applyCellEditsToXlsx(
+      await buildSatelliteSheetFixture({ pivotSourceCache: true }),
+      [],
+      [],
+      [],
+      {
+        renames: [
+          { sheetName: 'Deco', newName: 'Keep' },
+          { sheetName: 'Keep', newName: 'Archive' },
+        ],
+        additions: [],
+        removals: [],
+        order: ['Archive', 'Keep'],
+      },
+    )
+    assertOnlyTouchedEntriesChanged(mutation)
+    const cache = await entryText(mutation.buffer, 'xl/pivotCache/pivotCacheDefinition1.xml')
+    expect(cache).toContain('sheet="Keep"')
+  })
+
   it('renames in workbook.xml and rewrites formulas, chart series, defined names, and hyperlink anchors', async () => {
     const mutation = await applyCellEditsToXlsx(await buildSheetsFixture(), [], [], [], {
       renames: [{ sheetName: 'Data', newName: 'Numbers' }],
