@@ -61,7 +61,7 @@ Qué hace cada tarjeta:
 
 - Destaca primero archivos (cualquier tipo que la app lea); la cabecera del panel cuenta el corpus, y una base vacía te invita a destacar algo.
 - Las respuestas citan los archivos de origen; haz clic en una cita para abrir el archivo en su editor.
-- Requiere iniciar sesión en Genspark. Las conversaciones se guardan localmente y sobreviven al reinicio: la barra **Conversaciones** arriba lista tus hilos por su primera pregunta, con **Nueva conversación** y un botón de eliminar en cada chip. Cada respuesta se puede guardar por separado como Markdown o Word, pero no existe la opción de exportar un hilo completo.
+- Requiere iniciar sesión en Genspark. Las conversaciones se guardan localmente y sobreviven al reinicio: la barra **Conversaciones** arriba lista tus hilos por su primera pregunta, con **Nueva conversación** y un botón de eliminar en cada chip. Cada respuesta se puede guardar por separado como Markdown o Word; cada chip exporta su conversación como JSON, y el botón de exportación de la barra empaqueta todas las conversaciones en un ZIP.
 - La búsqueda usa el índice local de archivos, como la de Inicio; los archivos desaparecidos se salen del corpus sin ruido.
 - Los grupos solo organizan la lista Destacados — la base de conocimiento siempre abarca todos los archivos destacados.
 

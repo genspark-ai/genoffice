@@ -61,7 +61,7 @@ Từng thẻ dùng để làm gì:
 
 - Đánh sao tệp trước (loại nào ứng dụng đọc được đều được); đầu bảng đếm kho, và kho rỗng sẽ mời bạn đi đánh sao thứ gì đó.
 - Câu trả lời trích dẫn tệp nguồn; bấm vào trích dẫn để mở tệp trong trình soạn của nó.
-- Cần đăng nhập Genspark. Các cuộc trò chuyện được lưu cục bộ và vẫn còn sau khi khởi động lại ứng dụng: thanh **Cuộc trò chuyện** ở phía trên liệt kê các chuỗi hội thoại theo câu hỏi đầu tiên, với **Cuộc trò chuyện mới** và nút xóa trên mỗi thẻ hội thoại. Từng câu trả lời có thể được lưu riêng dưới dạng Markdown hoặc Word, nhưng không có tính năng xuất toàn bộ chuỗi hội thoại.
+- Cần đăng nhập Genspark. Các cuộc trò chuyện được lưu cục bộ và vẫn còn sau khi khởi động lại ứng dụng: thanh **Cuộc trò chuyện** ở phía trên liệt kê các chuỗi hội thoại theo câu hỏi đầu tiên, với **Cuộc trò chuyện mới** và nút xóa trên mỗi thẻ hội thoại. Từng câu trả lời có thể được lưu riêng dưới dạng Markdown hoặc Word; mỗi thẻ hội thoại xuất cuộc trò chuyện của nó dưới dạng JSON, còn nút xuất trên thanh đóng gói tất cả các cuộc trò chuyện thành một tệp ZIP.
 - Tìm kiếm chạy trên chỉ mục tệp cục bộ, như tìm kiếm của Trang chủ; tệp đã biến mất tự rời khỏi kho.
 - Nhóm chỉ để sắp danh sách Đánh sao — cơ sở tri thức luôn bao mọi tệp được đánh sao.
 

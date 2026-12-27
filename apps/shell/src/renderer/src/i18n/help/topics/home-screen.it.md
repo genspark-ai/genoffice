@@ -61,7 +61,7 @@ Cosa fa ogni scheda:
 
 - Preferisci prima dei file (qualsiasi tipo che l'app legga); l'intestazione del pannello conta il corpus, e una base vuota ti invita a preferire qualcosa.
 - Le risposte citano i file di provenienza; clicca una citazione per aprire il file nel suo editor.
-- Richiede l'accesso a Genspark. Le conversazioni vengono salvate in locale e sopravvivono al riavvio: la barra **Conversazioni** in alto elenca i tuoi fili di discussione in base alla prima domanda, con **Nuova conversazione** e un pulsante di eliminazione su ogni chip. Ogni risposta può essere salvata singolarmente come Markdown o Word, ma non è possibile esportare un intero filo.
+- Richiede l'accesso a Genspark. Le conversazioni vengono salvate in locale e sopravvivono al riavvio: la barra **Conversazioni** in alto elenca i tuoi fili di discussione in base alla prima domanda, con **Nuova conversazione** e un pulsante di eliminazione su ogni chip. Ogni risposta può essere salvata singolarmente come Markdown o Word; ogni chip esporta la propria conversazione in JSON e il pulsante di esportazione della barra raggruppa tutte le conversazioni in un archivio ZIP.
 - La ricerca gira sull'indice locale dei file, come quella della Home; i file spariti escono dal corpus in silenzio.
 - I gruppi ordinano solo l'elenco Preferiti — la base di conoscenza abbraccia sempre tutti i file preferiti.
 

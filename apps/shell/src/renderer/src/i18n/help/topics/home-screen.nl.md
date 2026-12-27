@@ -61,7 +61,7 @@ Wat elke kaart doet:
 
 - Zet eerst een ster bij bestanden (elk type dat de app leest); de kop van het paneel telt het corpus, en een lege kennisbank vraagt u eerst een ster te zetten.
 - Antwoorden citeren de bronbestanden; klik op een citaat om het bestand in zijn editor te openen.
-- Vereist aanmelding bij Genspark. Gesprekken worden lokaal opgeslagen en blijven behouden na een herstart: de **Gesprekken**-balk bovenaan toont uw gesprekken naar hun eerste vraag, met **Nieuw gesprek** en een verwijderknop op elke chip. Elk antwoord kan afzonderlijk worden opgeslagen als Markdown of Word, maar een volledig gesprek kan niet worden geëxporteerd.
+- Vereist aanmelding bij Genspark. Gesprekken worden lokaal opgeslagen en blijven behouden na een herstart: de **Gesprekken**-balk bovenaan toont uw gesprekken naar hun eerste vraag, met **Nieuw gesprek** en een verwijderknop op elke chip. Elk antwoord kan afzonderlijk worden opgeslagen als Markdown of Word; elke chip exporteert het bijbehorende gesprek als JSON, en de exportknop van de balk verpakt alle gesprekken in een ZIP-bestand.
 - Zoeken draait op de lokale bestandsindex, zoals bij Start; verdwenen bestanden vallen geruisloos uit het corpus.
 - Groepen organiseren alleen de Sterren-lijst — de kennisbank beslaat altijd alle bestanden met ster.
 

@@ -61,7 +61,7 @@ Az egyes kártyák működése:
 
 - Először csillagozz fájlokat (bármilyen típusút, amit az alkalmazás be tud olvasni); a panel fejlécében látszik a tudásbázis mérete, az üres tudásbázis pedig arra kér, hogy csillagozz valamit.
 - A válaszok megnevezik azt a fájlt, amelyből származnak; kattints egy hivatkozásra, és a fájl a saját szerkesztőjében nyílik meg.
-- Bejelentkezés szükséges a Gensparkba. A beszélgetések helyben mentődnek, és az újraindítás után is megmaradnak: a fent látható **Beszélgetések** sáv az első kérdés alapján sorolja fel a szálakat, az **Új csevegés** gombbal és minden chipen egy törlőgombbal. Minden válasz külön-külön menthető Markdownként vagy Wordként, de az egész szál nem exportálható.
+- Bejelentkezés szükséges a Gensparkba. A beszélgetések helyben mentődnek, és az újraindítás után is megmaradnak: a fent látható **Beszélgetések** sáv az első kérdés alapján sorolja fel a szálakat, az **Új csevegés** gombbal és minden chipen egy törlőgombbal. Minden válasz külön-külön menthető Markdownként vagy Wordként; minden chip JSON-ként exportálja a saját beszélgetését, a sáv exportáló gombja pedig az összes beszélgetést ZIP-archívumba csomagolja.
 - A keresés a helyi fájlindexen fut, akárcsak a Kezdőképernyő keresése; az eltűnt fájlok szó nélkül kikerülnek a tudásbázisból.
 - A csoportok csak a Csillagozott listát rendszerezik — a tudásbázis mindig az összes csillagozott fájlt tartalmazza.
 

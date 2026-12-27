@@ -61,7 +61,7 @@ O que faz cada cartão:
 
 - Favorite arquivos primeiro (qualquer tipo que o app leia); o cabeçalho do painel conta o conjunto, e uma base vazia pede que você favorite algo.
 - As respostas citam os arquivos de origem; clique em uma citação para abrir o arquivo no editor dele.
-- É necessário entrar com a conta Genspark. As conversas são salvas localmente e sobrevivem a um reinício: a barra **Conversas** no topo lista seus fios de conversa pela primeira pergunta, com **Nova conversa** e um botão de excluir em cada chip. Cada resposta pode ser salva separadamente como Markdown ou Word, mas não há exportação de um fio completo.
+- É necessário entrar com a conta Genspark. As conversas são salvas localmente e sobrevivem a um reinício: a barra **Conversas** no topo lista seus fios de conversa pela primeira pergunta, com **Nova conversa** e um botão de excluir em cada chip. Cada resposta pode ser salva separadamente como Markdown ou Word; cada chip exporta a sua conversa como JSON, e o botão de exportação da barra empacota todas as conversas em um arquivo ZIP.
 - A busca roda no índice local de arquivos, como a do Início; arquivos desaparecidos saem do conjunto em silêncio.
 - Grupos organizam só a lista de Favoritos — a base de conhecimento sempre abrange todos os arquivos favoritados.
 
