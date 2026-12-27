@@ -90,6 +90,25 @@ describe('sseLines', () => {
     expect(lines).toEqual(['data: a', 'data: b', ''])
   })
 
+  it('joins fragments across UTF-8 boundaries and reports each chunk before a line completes', async () => {
+    const encoder = new TextEncoder()
+    const prefix = encoder.encode('data: \u4e2d')
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        for (const byte of prefix) controller.enqueue(Uint8Array.of(byte))
+        controller.enqueue(encoder.encode('!\n\ndata: tail'))
+        controller.close()
+      },
+    })
+    let chunks = 0
+    const lines: string[] = []
+    for await (const line of sseLines(body, () => chunks++)) {
+      lines.push(line)
+    }
+    expect(lines).toEqual(['data: \u4e2d!', '', 'data: tail'])
+    expect(chunks).toBe(prefix.length + 1)
+  })
+
   it('flushes a truncated multibyte tail instead of dropping it silently', async () => {
     const head = new TextEncoder().encode('data: \u4e2d')
     // A stream cut inside the next char (E4… with no completion bytes coming):
