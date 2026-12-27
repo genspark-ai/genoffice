@@ -139,3 +139,4 @@ export {
   writePackageObject,
   type PackagedFile,
 } from './package-object'
+export { embeddedFileName, readEmbeddedFile, type EmbeddedFile } from './embedded-file'

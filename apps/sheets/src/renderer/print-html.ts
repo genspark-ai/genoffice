@@ -12,6 +12,7 @@ import { columnIndex, columnLabel } from '@genoffice/xlsx-gateway/domain/cell-ad
 
 import type { WorkbookExportPdfRequest } from '../shared/desktop-api'
 import { MAX_PRINT_HTML_CHARS } from '../shared/ipc-channels'
+import { centerAcrossRunEnd, isCenterAcross } from './center-across'
 import type { HeaderFooterParts } from './edit-journal'
 import { expandHeaderFooterCodes } from './print-hf-codes'
 import {
@@ -590,7 +591,8 @@ export function layoutSheetPrint(
         if (typeof raw !== 'string' || raw === '') return null
         const style = styleAt(row, c)
         if (style?.tb === 2 || style?.tb === 3) return null
-        if (step === -1 ? style?.ht === 2 || style?.ht === 3 : style?.ht !== 3) return null
+        const ht = printAlign(style)
+        if (step === -1 ? ht === 2 || ht === 3 : ht !== 3) return null
         return { text: cellDisplay(worksheet, row, c), style, ownPt, gapPt }
       }
       return null
@@ -636,16 +638,29 @@ export function layoutSheetPrint(
       const overflowAt = (column: number, index: number): TextOverflow | undefined => {
         if (blank[index]) return undefined
         const raw = rawAt(data, values, row, column)
-        if (typeof raw !== 'string' || raw === '') return undefined
         const style = styleAt(row, column)
+        const ownPt = columnWidthPt(column)
+        if (isCenterAcross(style)) {
+          // Center Across Selection: whatever the value, the box is the run
+          // of blank cells after it that carry the alignment too
+          const end = centerAcrossRunEnd(
+            index,
+            allColumns.length - 1,
+            (next) => blank[next] === true && isCenterAcross(styleAt(row, allColumns[next]!)),
+          )
+          let across = 0
+          for (let i = index + 1; i <= end; i += 1) across += columnWidthPt(allColumns[i]!)
+          if (across > 0) return { ownPt, leftPt: 0, rightPt: across }
+        }
+        if (typeof raw !== 'string' || raw === '') return undefined
         if (style?.tb === 2 || style?.tb === 3) return undefined
         const right = runOfBlanks(index, 1)
         const left = runOfBlanks(index, -1)
-        const ownPt = columnWidthPt(column)
+        const ht = printAlign(style)
         const reach =
-          style?.ht === 3
+          ht === 3
             ? { leftPt: left, rightPt: 0 }
-            : style?.ht === 2
+            : ht === 2
               ? { leftPt: Math.min(left, right), rightPt: Math.min(left, right) }
               : { leftPt: 0, rightPt: right }
         return reach.leftPt > 0 || reach.rightPt > 0 ? { ownPt, ...reach } : undefined
@@ -1255,7 +1270,7 @@ function textReachColumn(
     const display = range.getDisplayValues()[0]?.[0] ?? ''
     if (display.length * (style?.fs ?? 11) * MAX_GLYPH_EM + 4 <= ownPt) continue
     const widthPt = measureTextPt(display, printFont(style)) + 4
-    let pastPt = style?.ht === 2 ? (widthPt - ownPt) / 2 : widthPt - ownPt
+    let pastPt = printAlign(style) === 2 ? (widthPt - ownPt) / 2 : widthPt - ownPt
     if (pastPt <= 0) continue
     merges ??= worksheet.getMergedRanges()
     const merged = merges.some(
@@ -1394,6 +1409,10 @@ function cellDisplay(worksheet: PrintWorksheet, row: number, column: number): st
 /// Borders paint as inset shadows (no layout share, unlike CSS borders, so
 /// the planned row heights hold); `edges` says which of the cell's four
 /// edges it owns.
+function printAlign(style: PrintCellStyle | null | undefined): number | undefined {
+  return isCenterAcross(style) ? 2 : style?.ht
+}
+
 function cellCss(
   style: PrintCellStyle | null,
   rawValue: unknown,
@@ -1402,12 +1421,13 @@ function cellCss(
 ): string {
   const rules = textRules(style)
   if (style?.bg?.rgb) rules.push(`background:${cssColor(style.bg.rgb)}`)
+  const ht = printAlign(style)
   const align =
-    style?.ht === 1
+    ht === 1
       ? 'left'
-      : style?.ht === 2
+      : ht === 2
         ? 'center'
-        : style?.ht === 3
+        : ht === 3
           ? 'right'
           : typeof rawValue === 'number'
             ? 'right'
@@ -1415,7 +1435,11 @@ function cellCss(
               ? 'center'
               : 'left'
   rules.push(`text-align:${align}`)
-  rules.push(style?.tb === 3 ? 'white-space:pre-wrap;word-break:break-word' : 'white-space:pre')
+  rules.push(
+    style?.tb === 3 && !isCenterAcross(style)
+      ? 'white-space:pre-wrap;word-break:break-word'
+      : 'white-space:pre',
+  )
   const shadows: string[] = []
   const edge = (
     key: 't' | 'b' | 'l' | 'r',

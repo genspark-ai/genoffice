@@ -119,8 +119,8 @@ test('AutoCorrect Options: the replace table, exceptions, math names, AutoFormat
       'AutoFormat As You Type',
       'AutoText',
     ])
-    await dialog.getByRole('textbox', { name: 'Replace:' }).fill('teh')
-    await dialog.getByRole('textbox', { name: 'With:' }).fill('the')
+    await dialog.getByRole('textbox', { name: 'Replace', exact: true }).fill('teh')
+    await dialog.getByRole('textbox', { name: 'With', exact: true }).fill('the')
     await dialog.getByRole('button', { name: 'Add', exact: true }).click()
     await expect(dialog.getByRole('option', { name: 'teh the' })).toBeVisible()
     await dialog.getByRole('button', { name: 'Exceptions…' }).click()
@@ -179,7 +179,7 @@ test('AutoCorrect Options: the replace table, exceptions, math names, AutoFormat
       .first()
       .dblclick({ position: { x: 6, y: 8 } })
     dialog = await openAutoCorrect(app, page, 'AutoText')
-    await dialog.getByRole('textbox', { name: 'Enter AutoText entries here:' }).fill('greeting')
+    await dialog.getByRole('textbox', { name: 'Enter AutoText entries here' }).fill('greeting')
     await dialog.getByRole('button', { name: 'Add', exact: true }).click()
     await expect(dialog.getByRole('option', { name: 'greeting' })).toBeVisible()
     await page.screenshot({ path: test.info().outputPath('autocorrect-autotext.png') })
@@ -250,16 +250,18 @@ test('AutoFormat switches that were listed disabled: indents, brackets, the Auto
       editor.chain().focus().setTextSelection({ from: 1, to: 13 }).run()
     })
     let dialog = await openAutoCorrect(app, page)
-    await expect(dialog.getByRole('textbox', { name: 'With:' })).toHaveValue('Kind regards')
+    await expect(dialog.getByRole('textbox', { name: 'With', exact: true })).toHaveValue(
+      'Kind regards',
+    )
     await expect(dialog.getByLabel('Formatted text')).toBeChecked()
-    await dialog.getByRole('textbox', { name: 'Replace:' }).fill('kr')
+    await dialog.getByRole('textbox', { name: 'Replace', exact: true }).fill('kr')
     await dialog.getByRole('button', { name: 'Add', exact: true }).click()
     await expect(dialog.getByRole('option', { name: 'kr Kind regards' })).toBeVisible()
     // picking the entry brings its stored formatting back, so a copy under another name keeps it
-    await dialog.getByRole('textbox', { name: 'With:' }).fill('')
+    await dialog.getByRole('textbox', { name: 'With', exact: true }).fill('')
     await dialog.getByRole('option', { name: 'kr Kind regards' }).click()
     await expect(dialog.getByLabel('Formatted text')).toBeChecked()
-    await dialog.getByRole('textbox', { name: 'Replace:' }).fill('kr2')
+    await dialog.getByRole('textbox', { name: 'Replace', exact: true }).fill('kr2')
     await dialog.getByRole('button', { name: 'Add', exact: true }).click()
     await dialog.getByRole('tab', { name: 'AutoFormat As You Type' }).click()
     for (const label of [
@@ -660,7 +662,7 @@ test('the AutoCorrect smart button changes a correction back or stops it; the eq
     await expect(
       dialog.getByLabel('Use Math AutoCorrect rules outside of math regions'),
     ).not.toBeChecked()
-    await expect(dialog.getByRole('textbox', { name: 'Replace:' })).toBeEnabled()
+    await expect(dialog.getByRole('textbox', { name: 'Replace', exact: true })).toBeEnabled()
     await dialog.getByRole('button', { name: 'Recognized Functions…' }).click()
     const functions = page.getByRole('dialog', { name: 'Recognized Math Functions' })
     await expect(functions.getByRole('option', { name: 'sin', exact: true })).toBeVisible()
@@ -781,7 +783,7 @@ test('Typography > Strict keeps small kana off the line start in Japanese text; 
     const dialog = page.locator('.modal', { hasText: 'Paragraph' })
     await dialog.getByRole('tab', { name: 'Asian Typography' }).click()
     const pick = async (name: string) => {
-      await dialog.locator('[aria-label="Text Alignment:"]').click()
+      await dialog.locator('[aria-label="Text alignment"]').click()
       await page.getByRole('option', { name, exact: true }).click()
     }
     await pick('Top')

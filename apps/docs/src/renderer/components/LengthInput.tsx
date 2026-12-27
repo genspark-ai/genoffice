@@ -50,6 +50,9 @@ export function LengthInput({
   const ref = useRef<HTMLInputElement>(null)
   // Enter commits and then blurs: the blur must not commit the same value again
   const committedRef = useRef(value)
+  // what the field last wrote of its own accord: left alone, it is not a new value, even
+  // where the picture or the cell took a rounded one
+  const wroteRef = useRef<string | null>(null)
   const text = value === null ? '' : m.format(value)
 
   useEffect(() => {
@@ -80,6 +83,10 @@ export function LengthInput({
   const commit = (el: HTMLInputElement): void => {
     const raw = el.value.trim()
     if (isShownText(raw)) return
+    if (raw === wroteRef.current) {
+      el.value = text
+      return
+    }
     if (raw === '' && allowEmpty) {
       emit(null)
       return
@@ -91,6 +98,7 @@ export function LengthInput({
     }
     const next = clamp(parsed)
     el.value = m.format(next)
+    wroteRef.current = el.value
     emit(next)
   }
 
@@ -119,11 +127,13 @@ export function LengthInput({
       const base = isShownText(typed)
         ? (committedRef.current ?? 0)
         : (m.parse(typed) ?? committedRef.current ?? 0)
-      const step = m.fromUnit(UNIT_STEP[m.unit]) * (e.key === 'ArrowUp' ? 1 : -1)
-      // step lands on the unit grid, not on an off-grid stored value
-      const stepped = Math.round((base + step) / Math.abs(step)) * Math.abs(step)
-      const next = clamp(stepped)
+      const step = UNIT_STEP[m.unit]
+      // step lands on the unit grid, not on an off-grid stored value; counted in the unit,
+      // as a tenth of a centimetre is no whole number of twips
+      const slots = Math.round(m.toUnit(base) / step) + (e.key === 'ArrowUp' ? 1 : -1)
+      const next = clamp(m.fromUnit(slots * step))
       el.value = m.format(next)
+      wroteRef.current = el.value
       emit(next)
     }
   }

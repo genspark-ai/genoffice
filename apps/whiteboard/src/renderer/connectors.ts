@@ -18,8 +18,11 @@ export function centerOf(box: Box): Point {
   return { x: box.x + box.width / 2, y: box.y + box.height / 2 }
 }
 
-/** The topmost object an arrow end dropped at `point` attaches to. */
-export function connectTarget(shapes: readonly Shape[], point: Point, except?: string) {
+/**
+ * The topmost object an arrow end dropped at `point` attaches to: one it is on, or one with a
+ * side port within `reach` of it.
+ */
+export function connectTarget(shapes: readonly Shape[], point: Point, except?: string, reach = 0) {
   for (let index = shapes.length - 1; index >= 0; index--) {
     const shape = shapes[index]
     if (shape.id === except || !connectable(shape)) continue
@@ -32,6 +35,12 @@ export function connectTarget(shapes: readonly Shape[], point: Point, except?: s
       at.y <= shape.y + shape.height + margin
     )
       return shape
+  }
+  // on no object: the topmost with a side port within reach
+  if (!reach) return
+  for (let index = shapes.length - 1; index >= 0; index--) {
+    const shape = shapes[index]
+    if (shape.id !== except && connectable(shape) && sidePort(shape, point, reach)) return shape
   }
 }
 
@@ -80,7 +89,7 @@ export function outlinePoint(shape: Shape, toward: Point): Point {
   return { x: center.x + dx * scale, y: center.y + dy * scale }
 }
 
-type Port = NonNullable<ArrowShape['fromAt']>
+export type Port = NonNullable<ArrowShape['fromAt']>
 
 /** The point of the object's box at `at` (shares of its width and height), turned with it. */
 export function portPoint(shape: Shape, at: Port): Point {
@@ -129,6 +138,7 @@ function elbow(
   to?: Shape,
   axis?: ArrowShape['axis'],
   ports: { from?: Port; to?: Port } = {},
+  shift: ArrowShape['shift'] = {},
 ): Point[] {
   const a = from ? centerOf(from) : start
   const b = to ? centerOf(to) : end
@@ -161,12 +171,12 @@ function elbow(
     const q = face(to, ports.to, end, a, endAcross)
     if (startAcross && endAcross) {
       if (Math.abs(p.y - q.y) < 1) return [p, q]
-      const mid = (p.x + q.x) / 2
+      const mid = (p.x + q.x) / 2 + (shift.x ?? 0)
       return [p, { x: mid, y: p.y }, { x: mid, y: q.y }, q]
     }
     if (!startAcross && !endAcross) {
       if (Math.abs(p.x - q.x) < 1) return [p, q]
-      const mid = (p.y + q.y) / 2
+      const mid = (p.y + q.y) / 2 + (shift.y ?? 0)
       return [p, { x: p.x, y: mid }, { x: q.x, y: mid }, q]
     }
     return startAcross ? [p, { x: q.x, y: p.y }, q] : [p, { x: p.x, y: q.y }, q]
@@ -191,10 +201,10 @@ function elbow(
   const q = side(to, end, a)
   if (horizontal ? Math.abs(p.y - q.y) < 1 : Math.abs(p.x - q.x) < 1) return [p, q]
   if (horizontal) {
-    const mid = (p.x + q.x) / 2
+    const mid = (p.x + q.x) / 2 + (shift.x ?? 0)
     return [p, { x: mid, y: p.y }, { x: mid, y: q.y }, q]
   }
-  const mid = (p.y + q.y) / 2
+  const mid = (p.y + q.y) / 2 + (shift.y ?? 0)
   return [p, { x: p.x, y: mid }, { x: q.x, y: mid }, q]
 }
 
@@ -505,7 +515,9 @@ export function routePoints(
   // both ends on one object: a loop round it whatever the route, each end from its port
   const self = from && from === to ? from : undefined
   if (arrow.route === 'elbow')
-    return self ? loopAround(self, ports) : elbow(start, end, from, to, arrow.axis, ports)
+    return self
+      ? loopAround(self, ports)
+      : elbow(start, end, from, to, arrow.axis, ports, arrow.shift)
   if (arrow.route === 'curved')
     return self
       ? rounded(loopAround(self, ports))
@@ -528,6 +540,132 @@ export function routePoints(
     return [outlinePoint(aside(from), moved(b)), outlinePoint(aside(to), moved(a))]
   }
   return [start, ...bends, end]
+}
+
+export const MAX_LINE_POINTS = 64
+
+/**
+ * The path of a straight line whose bends are its own to set, as it lies on the board: where
+ * it was last routed, so one of several lines fanned out between two objects is its own line.
+ * Nothing for an elbow or a curve, or for a loop the board draws round an object itself.
+ */
+export function bendPath(arrow: ArrowShape, byId: ReadonlyMap<string, Shape>): Point[] | undefined {
+  if ((arrow.route ?? 'straight') !== 'straight') return
+  const world = arrow.points.map((p) => ({ x: arrow.x + p.x, y: arrow.y + p.y }))
+  const self = arrow.from && arrow.from === arrow.to && byId.has(arrow.from)
+  if (self && (world.length <= 2 || isLoop(world, { from: arrow.fromAt, to: arrow.toAt }))) return
+  return world
+}
+
+/** The four places an end can be fixed to: the middle of each side of the object's box. */
+export const SIDE_PORTS: readonly Port[] = [
+  { x: 0.5, y: 0 },
+  { x: 1, y: 0.5 },
+  { x: 0.5, y: 1 },
+  { x: 0, y: 0.5 },
+]
+
+/** Where a side port shows on the object: on its outline. */
+export function sidePortPoint(shape: Shape, at: Port): Point {
+  return outlinePoint(shape, portPoint(shape, at))
+}
+
+/** The side port of the object within `reach` of `point`, the nearest of them. */
+export function sidePort(shape: Shape, point: Point, reach: number): Port | undefined {
+  let best: Port | undefined
+  let nearest = reach
+  for (const at of SIDE_PORTS) {
+    const on = sidePortPoint(shape, at)
+    const far = Math.hypot(on.x - point.x, on.y - point.y)
+    if (far <= nearest) [best, nearest] = [at, far]
+  }
+  return best
+}
+
+/** The arrow with an end fixed to a port of the object it holds, or free of one. */
+export function withPort(arrow: ArrowShape, end: 'start' | 'end', at?: Port): ArrowShape {
+  const key = end === 'start' ? 'fromAt' : 'toAt'
+  const { [key]: _, ...rest } = arrow
+  const held = end === 'start' ? arrow.from : arrow.to
+  return (at && held ? { ...rest, [key]: { ...at } } : rest) as ArrowShape
+}
+
+const MAX_SHIFT = 20000
+
+/**
+ * The middle run of an elbow as it lies on the board, the one that can be set aside: its two
+ * ends, and whether it runs up and down. Nothing for an elbow without one (a single corner or
+ * a straight run), one led beside its objects, or a loop.
+ */
+export function elbowRun(
+  arrow: ArrowShape,
+  byId: ReadonlyMap<string, Shape>,
+): { a: Point; b: Point; upright: boolean } | undefined {
+  if (arrow.route !== 'elbow') return
+  const from = arrow.from ? byId.get(arrow.from) : undefined
+  const to = arrow.to ? byId.get(arrow.to) : undefined
+  if ((arrow.detour && from && to) || (from && from === to)) return
+  const points = routePoints(arrow, byId)
+  if (points.length !== 4) return
+  const [, a, b] = points
+  return { a, b, upright: Math.abs(a.x - b.x) < Math.abs(a.y - b.y) }
+}
+
+/**
+ * The elbow with its middle run through `point`. Within `slack` of where the run lies by
+ * itself, halfway between the ends, it is left there.
+ */
+export function withRunAt(
+  arrow: ArrowShape,
+  shapes: readonly Shape[],
+  point: Point,
+  slack: number,
+): ArrowShape {
+  const byId = new Map(shapes.map((shape) => [shape.id, shape]))
+  const run = elbowRun(arrow, byId)
+  if (!run) return arrow
+  const moved = run.upright ? point.x - run.a.x : point.y - run.a.y
+  // set across for an upright run and up or down for a level one: it is that run's alone
+  const way = run.upright ? 'x' : 'y'
+  const by = Math.max(-MAX_SHIFT, Math.min(MAX_SHIFT, (arrow.shift?.[way] ?? 0) + moved))
+  const { shift: _, ...rest } = arrow
+  return (Math.abs(by) < slack ? rest : { ...rest, shift: { [way]: by } }) as ArrowShape
+}
+
+/**
+ * The straight line with a bend of its own at `point`: the point at `at` of its path moved
+ * there, or with `insert` a new one set before it. A bend within `slack` of the straight run
+ * between its neighbours is no bend, and is dropped.
+ */
+export function withBend(
+  arrow: ArrowShape,
+  shapes: readonly Shape[],
+  at: number,
+  point: Point,
+  insert: boolean,
+  slack: number,
+): ArrowShape {
+  const byId = new Map(shapes.map((shape) => [shape.id, shape]))
+  const path = bendPath(arrow, byId)
+  if (!path) return arrow
+  if (at < 1 || at > path.length - (insert ? 1 : 2)) return arrow
+  if (insert && path.length >= MAX_LINE_POINTS) return arrow
+  path.splice(at, insert ? 0 : 1, point)
+  // the run it would lie on is the line's without it: a held end leaves toward its nearest bend
+  const without = path.filter((_, index) => index !== at)
+  const plain = arrowThrough(arrow, without)
+  // set aside, as it is again once it has no bend, from the lines it shares its objects with
+  const fan = spreads(shapes.map((shape) => (shape.id === arrow.id ? plain : shape)))
+  const straight = routePoints(plain, byId, fan.get(arrow.id))
+  const a = straight[at - 1] ?? path[at - 1]
+  const b = straight[at] ?? path[at + 1]
+  const run = Math.hypot(b.x - a.x, b.y - a.y)
+  const along = run ? ((point.x - a.x) * (b.x - a.x) + (point.y - a.y) * (b.y - a.y)) / run : 0
+  const off = run
+    ? Math.abs((point.x - a.x) * (b.y - a.y) - (point.y - a.y) * (b.x - a.x)) / run
+    : Math.hypot(point.x - a.x, point.y - a.y)
+  if (off < slack && along >= 0 && along <= run) path.splice(at, 1)
+  return arrowThrough(arrow, path)
 }
 
 const SPREAD = 14
@@ -592,6 +730,7 @@ export function attachedArrow(
   // a port is a place on the object an end met: it goes when that end meets another or none
   if (base?.from !== from) delete arrow.fromAt
   if (base?.to !== to) delete arrow.toAt
+  if (base?.from !== from || base?.to !== to) delete arrow.shift
   const drawn = arrowThrough(arrow, [start, end])
   // attached ends are routed with their objects; a free line bends between its own ends
   return from || to ? drawn : arrowThrough(drawn, routePoints(drawn, new Map()))
@@ -702,9 +841,9 @@ export function removeShapes(shapes: Shape[], ids: ReadonlySet<string>): Shape[]
           const base = ins.length === 1 && reused ? b : a
           reused = true
           const label = base.label || b.label
-          // the joined line runs between other objects: the bends of the old one do not fit it,
-          // and each end keeps the port it had on the object it still meets
-          const { fromAt: _from, toAt: _to, ...plain } = base
+          // the joined line runs between other objects: the bends and the run offset of the old
+          // one do not fit it, and each end keeps the port it had on the object it still meets
+          const { fromAt: _from, toAt: _to, shift: _shift, ...plain } = base
           const ends = [base.points[0], base.points[base.points.length - 1]]
           links.set(base.id, {
             ...plain,

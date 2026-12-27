@@ -4,6 +4,7 @@ import type { IndexTablesKind, TocSources, TocStyleLevel } from '../editor/index
 import { ENTRY_STYLES, entryStyleId, entryStyleUpsert } from '../editor/table-formats'
 import { useI18n } from '../i18n/locale'
 import { defaultParagraphStyleId, styleLabel, type StyleMap } from '../style-gallery'
+import { fieldLabel } from '@genoffice/ui'
 import { useModalKeys } from './modal-keys'
 import { StyleDialog, formValuesOf } from './StyleDialog'
 
@@ -88,14 +89,9 @@ export function TocOptionsDialog({
   const sources = fromStyles ? sourcesOfRows(rows, names) : { levels: 0, styles: [] }
   const any = sources.levels > 0 || sources.styles.length > 0 || outline || entryFields
   return (
-    <div
-      className="modal-backdrop"
-      ref={keys.ref}
-      onKeyDown={keys.onKeyDown}
-      onMouseDown={(e) => e.target === e.currentTarget && onClose()}
-    >
+    <div className="modal-backdrop" ref={keys.ref} onKeyDown={keys.onKeyDown}>
       <form
-        className="modal gs-form tco-dialog it-options-dialog"
+        className="modal dlg ins gs-form tco-dialog it-options-dialog"
         data-it-dialog="toc-options"
         noValidate
         onSubmit={(e) => {
@@ -105,62 +101,65 @@ export function TocOptionsDialog({
         }}
       >
         <h2>{t('ribbonItTocOptionsTitle')}</h2>
-        <p className="index-tables-hint">{t('ribbonItBuildTocFrom')}</p>
-        <label className="tco-check">
-          <input
-            type="checkbox"
-            data-it="from-styles"
-            autoFocus
-            checked={fromStyles}
-            onChange={(e) => setFromStyles(e.target.checked)}
-          />
-          {t('ribbonGroupStyles')}
-        </label>
-        <div className="it-style-levels" role="table">
-          <div className="it-style-levels-head" role="row">
-            <span role="columnheader">{t('ribbonItAvailableStyles')}</span>
-            <span role="columnheader">{t('ribbonItTocLevel')}</span>
+        <div className="dlg-body">
+          <p className="index-tables-hint">{fieldLabel(t('ribbonItBuildTocFrom'))}</p>
+          <label className="tco-check dlg-check">
+            <input
+              type="checkbox"
+              data-it="from-styles"
+              autoFocus
+              checked={fromStyles}
+              onChange={(e) => setFromStyles(e.target.checked)}
+            />
+            {t('ribbonGroupStyles')}
+          </label>
+          <div className="it-style-levels dlg-preview" role="table">
+            <div className="it-style-levels-head" role="row">
+              <span role="columnheader">{t('ribbonItAvailableStyles')}</span>
+              <span role="columnheader">{t('ribbonItTocLevel')}</span>
+            </div>
+            {names.map((name) => (
+              <label key={name} role="row" data-it-style={name.toLowerCase()}>
+                <span role="cell">{styleLabel({ name }, t)}</span>
+                <input
+                  className="dlg-input"
+                  type="number"
+                  min={1}
+                  max={9}
+                  disabled={!fromStyles}
+                  value={rows[name.toLowerCase()] ?? ''}
+                  onChange={(e) => {
+                    const level = Math.round(Number(e.target.value))
+                    setRows((prev) => {
+                      const { [name.toLowerCase()]: _dropped, ...rest } = prev
+                      return level >= 1 && level <= 9
+                        ? { ...rest, [name.toLowerCase()]: level }
+                        : rest
+                    })
+                  }}
+                />
+              </label>
+            ))}
           </div>
-          {names.map((name) => (
-            <label key={name} role="row" data-it-style={name.toLowerCase()}>
-              <span role="cell">{styleLabel({ name }, t)}</span>
-              <input
-                type="number"
-                min={1}
-                max={9}
-                disabled={!fromStyles}
-                value={rows[name.toLowerCase()] ?? ''}
-                onChange={(e) => {
-                  const level = Math.round(Number(e.target.value))
-                  setRows((prev) => {
-                    const { [name.toLowerCase()]: _dropped, ...rest } = prev
-                    return level >= 1 && level <= 9
-                      ? { ...rest, [name.toLowerCase()]: level }
-                      : rest
-                  })
-                }}
-              />
-            </label>
-          ))}
+          <label className="tco-check dlg-check">
+            <input
+              type="checkbox"
+              data-it="outline-levels"
+              checked={outline}
+              onChange={(e) => setOutline(e.target.checked)}
+            />
+            {t('ribbonItOutlineLevels')}
+          </label>
+          <label className="tco-check dlg-check">
+            <input
+              type="checkbox"
+              data-it="entry-fields"
+              checked={entryFields}
+              onChange={(e) => setEntryFields(e.target.checked)}
+            />
+            {t('ribbonItEntryFields')}
+          </label>
         </div>
-        <label className="tco-check">
-          <input
-            type="checkbox"
-            data-it="outline-levels"
-            checked={outline}
-            onChange={(e) => setOutline(e.target.checked)}
-          />
-          {t('ribbonItOutlineLevels')}
-        </label>
-        <label className="tco-check">
-          <input
-            type="checkbox"
-            data-it="entry-fields"
-            checked={entryFields}
-            onChange={(e) => setEntryFields(e.target.checked)}
-          />
-          {t('ribbonItEntryFields')}
-        </label>
         <div className="modal-actions">
           <div className="tco-actions-right">
             <button type="button" data-it="reset" onClick={reset}>
@@ -218,14 +217,9 @@ export function FiguresOptionsDialog({
   const [byFields, setByFields] = useState(!!values.entryId)
   const [entryId, setEntryId] = useState(values.entryId.toUpperCase() || 'F')
   return (
-    <div
-      className="modal-backdrop"
-      ref={keys.ref}
-      onKeyDown={keys.onKeyDown}
-      onMouseDown={(e) => e.target === e.currentTarget && onClose()}
-    >
+    <div className="modal-backdrop" ref={keys.ref} onKeyDown={keys.onKeyDown}>
       <form
-        className="modal gs-form tco-dialog it-options-dialog"
+        className="modal dlg ins gs-form tco-dialog it-options-dialog"
         data-it-dialog="figures-options"
         noValidate
         onSubmit={(e) => {
@@ -235,57 +229,61 @@ export function FiguresOptionsDialog({
         }}
       >
         <h2>{t('ribbonItFiguresOptionsTitle')}</h2>
-        <p className="index-tables-hint">{t('ribbonItBuildFiguresFrom')}</p>
-        <div className="it-options-row">
-          <label className="tco-check">
-            <input
-              type="checkbox"
-              data-it="by-style"
-              autoFocus
-              checked={byStyle}
-              onChange={(e) => setByStyle(e.target.checked)}
-            />
-            {t('ribbonPbStyle')}
-          </label>
-          <select
-            data-it="style"
-            aria-label={t('ribbonPbStyle')}
-            disabled={!byStyle}
-            value={style}
-            onChange={(e) => setStyle(e.target.value)}
-          >
-            {names.map((name) => (
-              <option key={name} value={name}>
-                {styleLabel({ name }, t)}
-              </option>
-            ))}
-          </select>
-        </div>
-        <div className="it-options-row">
-          <label className="tco-check">
-            <input
-              type="checkbox"
-              data-it="entry-fields"
-              checked={byFields}
-              onChange={(e) => setByFields(e.target.checked)}
-            />
-            {t('ribbonItEntryFields')}
-          </label>
-          <label className="it-options-id">
-            {t('ribbonItTableIdentifier')}
+        <div className="dlg-body">
+          <p className="index-tables-hint">{fieldLabel(t('ribbonItBuildFiguresFrom'))}</p>
+          <div className="it-options-row">
+            <label className="tco-check dlg-check">
+              <input
+                type="checkbox"
+                data-it="by-style"
+                autoFocus
+                checked={byStyle}
+                onChange={(e) => setByStyle(e.target.checked)}
+              />
+              {t('ribbonPbStyle')}
+            </label>
             <select
-              data-it="identifier"
-              disabled={!byFields}
-              value={entryId}
-              onChange={(e) => setEntryId(e.target.value)}
+              className="dlg-input"
+              data-it="style"
+              aria-label={t('ribbonPbStyle')}
+              disabled={!byStyle}
+              value={style}
+              onChange={(e) => setStyle(e.target.value)}
             >
-              {IDENTIFIERS.map((id) => (
-                <option key={id} value={id}>
-                  {id}
+              {names.map((name) => (
+                <option key={name} value={name}>
+                  {styleLabel({ name }, t)}
                 </option>
               ))}
             </select>
-          </label>
+          </div>
+          <div className="it-options-row">
+            <label className="tco-check dlg-check">
+              <input
+                type="checkbox"
+                data-it="entry-fields"
+                checked={byFields}
+                onChange={(e) => setByFields(e.target.checked)}
+              />
+              {t('ribbonItEntryFields')}
+            </label>
+            <label className="it-options-id">
+              {t('ribbonItTableIdentifier')}
+              <select
+                className="dlg-input"
+                data-it="identifier"
+                disabled={!byFields}
+                value={entryId}
+                onChange={(e) => setEntryId(e.target.value)}
+              >
+                {IDENTIFIERS.map((id) => (
+                  <option key={id} value={id}>
+                    {id}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
         </div>
         <div className="modal-actions">
           <div className="tco-actions-right">
@@ -356,31 +354,32 @@ export function EntryStylesDialog({
       />
     )
   return (
-    <div
-      className="modal-backdrop"
-      ref={keys.ref}
-      onKeyDown={keys.onKeyDown}
-      onMouseDown={(e) => e.target === e.currentTarget && onClose()}
-    >
-      <div className="modal gs-form tco-dialog it-options-dialog" data-it-dialog="entry-styles">
+    <div className="modal-backdrop" ref={keys.ref} onKeyDown={keys.onKeyDown}>
+      <div
+        className="modal dlg ins gs-form tco-dialog it-options-dialog"
+        data-it-dialog="entry-styles"
+      >
         <h2>{t('ribbonPbStyle')}</h2>
-        <label className="it-entry-styles">
-          {t('ribbonGroupStyles')}
-          <select
-            data-it="entry-style"
-            size={Math.min(9, Math.max(3, entries.length))}
-            autoFocus
-            value={picked}
-            onChange={(e) => setPicked(e.target.value)}
-            onDoubleClick={() => setEditing(infoOf(picked))}
-          >
-            {entries.map((entry) => (
-              <option key={entry.styleId} value={entry.styleId}>
-                {styleLabel(infoOf(entry.styleId), t)}
-              </option>
-            ))}
-          </select>
-        </label>
+        <div className="dlg-body">
+          <label className="it-entry-styles">
+            {t('ribbonGroupStyles')}
+            <select
+              className="ins-listbox"
+              data-it="entry-style"
+              size={Math.min(9, Math.max(3, entries.length))}
+              autoFocus
+              value={picked}
+              onChange={(e) => setPicked(e.target.value)}
+              onDoubleClick={() => setEditing(infoOf(picked))}
+            >
+              {entries.map((entry) => (
+                <option key={entry.styleId} value={entry.styleId}>
+                  {styleLabel(infoOf(entry.styleId), t)}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
         <div className="modal-actions">
           <div className="tco-actions-right">
             <button type="button" data-it="modify-style" onClick={() => setEditing(infoOf(picked))}>

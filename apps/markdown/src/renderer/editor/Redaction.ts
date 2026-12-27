@@ -143,3 +143,17 @@ export function hasRedactionIn(editor: Editor, from: number, to: number): boolea
   if (!type) return false
   return editor.state.doc.rangeHasMark(from, to, type)
 }
+
+/**
+ * The name a range is hidden under, or null unless all of its text is hidden
+ * under that one name. Hiding it again is how a reader renames it.
+ */
+export function redactionLabelIn(editor: Editor, from: number, to: number): string | null {
+  const labels = new Set<string | null>()
+  editor.state.doc.nodesBetween(from, to, (node) => {
+    if (!node.isText) return
+    const mark = node.marks.find((m) => m.type.name === REDACT_MARK)
+    labels.add(mark ? String(mark.attrs.label) : null)
+  })
+  return labels.size === 1 ? [...labels][0]! : null
+}

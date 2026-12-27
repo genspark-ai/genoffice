@@ -6,6 +6,7 @@ import type { EditorView } from '@tiptap/pm/view'
 import { splitFloatStyle } from '../pagination-lines'
 import type {
   ColumnCutShape,
+  ColumnTableShape,
   ColumnSplitShape,
   ColumnTurnShape,
   VerticalBlockSpec,
@@ -17,8 +18,7 @@ import { columnDecoration, mapColumnDecorations } from './column-layout-recovery
 const key = new PluginKey<DecorationSet>('columnLayout')
 
 /**
- * Mixed-column canvas layout (documents whose sections disagree on column
- * count/width, so the uniform whole-page CSS multicol path can't apply).
+ * Column canvas layout (every document with a multi-column section).
  *
  * The engine keeps its 1-D single-flow virtual coordinates; this extension only
  * *paints* the flow into columns: each block in a multi-column region gets its
@@ -41,6 +41,13 @@ const key = new PluginKey<DecorationSet>('columnLayout')
  * and a right float keeping the tail lines in the first column; the page gap
  * inside it and its bottom margin absorb the head's lift. Its lines are real
  * line boxes of one node, so editing, selection and hit-testing stay native.
+ * Columns of different widths take the same two shapes: the box is as wide as
+ * the wider column and a float narrows the lines of the narrower one.
+ * A table whose rows run on into further columns, on the same page or over
+ * page turns, is painted as a multicol container too (table shape,
+ * doc-col-table): its tracks are the columns it uses, with one row of tracks
+ * per page, and a seam row before each part's first row breaks into the next
+ * track. The rows stay one table.
  * Any other block the engine split across columns paints overflowing its
  * column bottom.
  */
@@ -101,6 +108,9 @@ export interface ColumnBlockSpec {
   /** translate; dy < 0 pulls content up over vacated column space */
   dx: number
   dy: number
+  /** region of its page and column of that region the block starts in
+   *  ("region.column", --col-at): which blocks share a column (zoomShifts) */
+  at?: string
   /** the w:mirrorIndents share of dx (--mirror-ind-dx, read by the export sheets) */
   mirrorDx?: number
   /** left edge of the block's page on the shared paper (--page-cx); not undone by page-relative anchors */
@@ -116,11 +126,19 @@ export interface ColumnBlockSpec {
   /** paragraph cut at a page turn of equal-width columns (doc-col-turn); dx is
    *  the tail's column, dy the head's; needs its anchor */
   turn?: ColumnTurnShape
+  /** table whose rows run on through several columns (doc-col-table) */
+  table?: ColumnTableShape
   /** first block of a page-opening section (doc-sect-page-start: clear floats) */
   sectionPageStart?: true
 }
 
+/** elements a table painted through columns holds beside its rows */
+export const COLUMN_TABLE_PARTS = '.doc-col-grid, .doc-col-rows-end, .doc-col-fill'
+const TABLE_CLASS = 'doc-col-table'
+/** height held for the rows of such a table under the canvas zoom (settleColumnFlowHeights) */
+const FLOW_ROWS_H = '--ct-rows-h'
 const CUT_CLASS = 'doc-col-cut'
+const CUT_FLOAT_CLASS = 'doc-col-cut-float'
 const TURN_CLASS = 'doc-col-turn'
 const TURN_FLOAT_CLASS = 'doc-col-turn-float'
 
@@ -147,9 +165,12 @@ function cutFragments(p: HTMLElement): {
   const w = parseFloat(p.style.getPropertyValue('--cut-w')) || p.offsetWidth
   const g = parseFloat(p.style.getPropertyValue('--cut-g')) || 0
   const pitch = Math.max(((w + g) / n) * scale, 1)
+  // a head narrower than its fragment starts past the float on its left
+  const headFloat = p.querySelector<HTMLElement>(`.${CUT_FLOAT_CLASS}-head`)
+  const headInset = (headFloat?.offsetWidth ?? 0) * scale
   return {
     fragOf: (x) => Math.max(0, Math.min(n - 1, Math.floor((x - left0 + 1) / pitch))),
-    leftOf: (f) => left0 + f * pitch,
+    leftOf: (f) => left0 + f * pitch + (f === 0 ? headInset : 0),
   }
 }
 
@@ -311,7 +332,10 @@ function caretIntoTail(view: EditorView): void {
 /** forced column break at a cut: the inline-block ends the head's last line
  *  as an ordinary wrap (it stays justified), the block breaks the column and
  *  its margin lifts the tail onto the column top */
-function cutBreakEl(liftPx: number): HTMLElement {
+function cutBreakEl(
+  liftPx: number,
+  tailFloat?: { widthPx: number; heightPx: number },
+): HTMLElement {
   const wrap = document.createElement('span')
   wrap.className = 'doc-col-cut-brk'
   wrap.contentEditable = 'false'
@@ -322,7 +346,22 @@ function cutBreakEl(liftPx: number): HTMLElement {
   const brk = document.createElement('span')
   brk.className = 'doc-col-cut-col'
   wrap.append(fill, brk)
+  // a tail in a narrower column: the float keeps its lines at that width
+  if (tailFloat) wrap.append(cutFloatEl('tail', tailFloat.widthPx, tailFloat.heightPx))
   return wrap
+}
+
+/** the float that narrows one part of a paragraph cut between two columns of
+ *  different widths (ColumnCutNarrow): left of a narrower head, right of a
+ *  narrower tail. A hair shorter than the lines it shapes */
+function cutFloatEl(side: 'head' | 'tail', widthPx: number, heightPx: number): HTMLElement {
+  const span = document.createElement('span')
+  span.className = `${CUT_FLOAT_CLASS} ${CUT_FLOAT_CLASS}-${side}`
+  span.contentEditable = 'false'
+  span.setAttribute('aria-hidden', 'true')
+  span.style.width = `${round2(widthPx)}px`
+  span.style.height = `${round2(Math.max(heightPx - 1, 0))}px`
+  return span
 }
 
 /** editor position of a cut anchor (a text offset, or the slot before an element) */
@@ -358,12 +397,14 @@ function cutPositions(
  *  pushes the head lines over into their column, the tail one (right, after
  *  the page gap) keeps the tail lines in theirs. A hair shorter than the lines
  *  it shapes: the page gap's own line must stay clear of both */
-function turnFloatEl(side: 'head' | 'tail', heightPx: number): HTMLElement {
+function turnFloatEl(side: 'head' | 'tail', heightPx: number, widthPx?: number): HTMLElement {
   const span = document.createElement('span')
   span.className = `${TURN_FLOAT_CLASS} ${TURN_FLOAT_CLASS}-${side}`
   span.contentEditable = 'false'
   span.setAttribute('aria-hidden', 'true')
   span.style.height = `${round2(Math.max(heightPx - 1, 0))}px`
+  // columns of different widths: the tail float is not as wide as the shift
+  if (widthPx !== undefined) span.style.setProperty('--turn-ft', `${round2(widthPx)}px`)
   return span
 }
 
@@ -379,12 +420,200 @@ function turnPosition(
 }
 
 function turnStyle(turn: ColumnTurnShape): string {
-  return `;--turn-f:${round2(turn.shiftPx)}px;--turn-mb:${round2(turn.marginBottomPx)}px`
+  return (
+    `;--turn-f:${round2(turn.shiftPx)}px;--turn-mb:${round2(turn.marginBottomPx)}px` +
+    // where the page gap inside starts, from the paragraph's top: left of the
+    // head and above this line the box is empty and lies over the other columns
+    `;--turn-head:${round2(turn.offsetPx + (turn.gapDropPx ?? 0))}px` +
+    (turn.spanPx !== undefined ? `;--turn-span:${round2(turn.spanPx)}px` : '')
+  )
+}
+
+/** `fill`: the table's own shading, painted behind its rows only */
+function tableStyle(t: ColumnTableShape, fill: string): string {
+  const px = (name: string, v: number) => `;${name}:${round2(v)}px`
+  return (
+    `;--ct-n:${t.tracks}` +
+    px('--ct-w', t.tracks * t.trackWidthPx + (t.tracks - 1) * t.trackGapPx) +
+    px('--ct-g', t.trackGapPx) +
+    px('--ct-track-h', t.trackHeightPx) +
+    px('--ct-lead', t.leadPx) +
+    px('--ct-flow', t.flowPx) +
+    px('--ct-tw', t.widthPx) +
+    px('--ct-end', t.endPx) +
+    (t.rtl ? ';--ct-dir:rtl' : '') +
+    (fill ? `;--ct-fill:${fill}` : '')
+  )
+}
+
+/** a row between two parts of a table. `end` closes the part above: without it
+ *  that part's bottom border, shared with the next row, is painted at the top of
+ *  the next column. `turn` does the same at a page turn, in the grid slot of the
+ *  page gap row, which leaves the grid while the table is painted through columns
+ *  (it is placed over the whole page). `open` breaks into the next column, with
+ *  the space above the part. */
+function seamRowEl(kind: 'end' | 'turn' | 'open', offsetPx = 0): HTMLElement {
+  const tr = document.createElement('tr')
+  // a `turn` row never sits in the measured table beside the gap row it replaces
+  tr.className = `doc-col-seam doc-col-seam-${kind} page-repeat-header${kind === 'turn' ? '' : ' page-gap-inline'}`
+  tr.setAttribute('data-gap-row', '')
+  tr.contentEditable = 'false'
+  tr.setAttribute('aria-hidden', 'true')
+  if (offsetPx > 0) tr.style.setProperty('--ct-top', `${round2(offsetPx)}px`)
+  tr.appendChild(document.createElement('td'))
+  return tr
+}
+
+/** the table's column widths for its rows, which form a table box of their own
+ *  inside the container: the element's own colgroup no longer reaches them */
+function tableGridEl(colsPx: number[]): HTMLElement {
+  const group = document.createElement('colgroup')
+  group.className = 'doc-col-grid'
+  for (const px of colsPx) {
+    const col = document.createElement('col')
+    col.style.width = `${Math.round(px * 1000) / 1000}px`
+    group.appendChild(col)
+  }
+  return group
+}
+
+/** ends the row group above a break: a merged cell that crosses the break stops
+ *  there, and its fills carry it on (mergedCellFills) */
+function rowGroupEndEl(): HTMLElement {
+  const div = document.createElement('div')
+  div.className = 'doc-col-rows-end'
+  return div
+}
+
+/** a merged cell's slot below a break. No <td>: the readers of a row's cells
+ *  must not see it */
+function mergedFillEl(css: string): HTMLElement {
+  const div = document.createElement('div')
+  div.className = 'doc-col-fill'
+  div.contentEditable = 'false'
+  div.setAttribute('aria-hidden', 'true')
+  div.style.cssText = css
+  return div
+}
+
+/** editor positions of the table's rows, null when they are not the ones the
+ *  shape was made for */
+function tableRowPositions(view: EditorView, t: ColumnTableShape, from: number): number[] | null {
+  const node = view.state.doc.nodeAt(from)
+  if (node?.type.name !== 'docTable') return null
+  const starts: number[] = []
+  node.forEach((_row, offset) => starts.push(from + 1 + offset))
+  return t.parts.every((p) => p.row < starts.length) ? starts : null
+}
+
+function tablePartWidgets(view: EditorView, t: ColumnTableShape, rowsAt: number[]): Decoration[] {
+  const at = t.parts.map((p) => rowsAt[p.row])
+  const out: Decoration[] = []
+  const add = (pos: number, side: number, key: string, toDOM: () => HTMLElement) =>
+    out.push(Decoration.widget(pos, toDOM, { side, key, ignoreSelection: true }))
+  add(at[0], -0.6, `col-grid-${t.colsPx.map(round2).join(',')}`, () => tableGridEl(t.colsPx))
+  for (const [i, fill] of t.fills.entries()) {
+    const row = rowsAt[fill.row]
+    const node = row === undefined ? null : view.state.doc.nodeAt(row)
+    if (!node) continue
+    let pos = row + 1
+    for (let c = 0; c < Math.min(fill.cell, node.childCount); c++) pos += node.child(c).nodeSize
+    add(pos, -1 + (i % 100) * 0.001, `col-fill-${i}-${fill.css}`, () => mergedFillEl(fill.css))
+  }
+  t.parts.forEach((part, i) => {
+    add(at[i], -0.55, `col-rows-end-${i}`, rowGroupEndEl)
+    const end = part.turnPage === undefined ? 'end' : 'turn'
+    add(at[i], -0.5, `col-seam-${i}-${end}`, () => seamRowEl(end))
+    // tracks between the two columns are filled by the row above the part; one
+    // more closes that row, or the part's top border shows in them
+    const top = (part.breaks - 1) * t.trackHeightPx + part.offsetPx
+    add(at[i], -0.4, `col-seam-${i}-${round2(top)}`, () => seamRowEl('open', top))
+    if (part.breaks > 1) add(at[i], -0.3, `col-seam-${i}-close`, () => seamRowEl('end'))
+    part.headerEls?.forEach((row, n) =>
+      add(at[i], -0.1 + n * 0.001, `col-seam-rh-${i}-${n}-${part.headerKey ?? ''}`, () => row),
+    )
+  })
+  return out
+}
+
+/** where a table's rows are painted (screen px): the box of its first and last
+ *  row for a table painted through several columns, whose element is the
+ *  container of all of them, else the element's own box */
+export function paintedTableRect(table: HTMLElement): {
+  left: number
+  top: number
+  right: number
+  bottom: number
+  width: number
+} {
+  const rows = table.classList.contains(TABLE_CLASS)
+    ? Array.from(
+        table.querySelectorAll<HTMLElement>(
+          ':scope > tbody > tr:not(.page-gap, .page-repeat-header, .doc-col-seam)',
+        ),
+      )
+    : []
+  if (rows.length === 0) return table.getBoundingClientRect()
+  const head = rows[0].getBoundingClientRect()
+  const last = rows[rows.length - 1].getBoundingClientRect()
+  return {
+    left: head.left,
+    top: head.top,
+    right: last.right,
+    bottom: last.bottom,
+    width: head.width,
+  }
+}
+
+/** bottom of what a block paints (screen px): a table painted through columns
+ *  can end lower than the height it keeps in the flow */
+export function paintedBlockBottom(el: HTMLElement, box: DOMRect): number {
+  return el.classList.contains(TABLE_CLASS)
+    ? Math.max(box.bottom, paintedTableRect(el).bottom)
+    : box.bottom
+}
+
+/** the table's own width (CSS px): of one painted through columns the box is
+ *  wider than the table */
+export function paintedTableWidth(table: HTMLElement): number {
+  if (!table.classList.contains(TABLE_CLASS)) return table.offsetWidth
+  return parseFloat(table.style.getPropertyValue('--ct-tw')) || table.offsetWidth
+}
+
+/** The rows of a table painted through columns can come out taller than the
+ *  page layout measured them (a merged cell cut at a break holds more than its
+ *  part of the rows): the table then takes that much more of the flow, so the
+ *  text below stays below. Runs in a layout pass, canvas at zoom 1; what the
+ *  canvas zoom does to the rows is settleColumnFlowHeights' */
+export function syncColumnTableFlow(root: HTMLElement): void {
+  const tables = Array.from(root.querySelectorAll<HTMLElement>(`.${TABLE_CLASS}`))
+  // a height held for the last zoom would stand in for the rows' own
+  for (const table of tables) table.style.removeProperty(FLOW_ROWS_H)
+  const grow = tables.map((table) => {
+    const end = parseFloat(table.style.getPropertyValue('--ct-end'))
+    const box = table.getBoundingClientRect()
+    const scale = table.offsetWidth > 0 ? box.width / table.offsetWidth || 1 : 1
+    const px = (paintedTableRect(table).bottom - box.top) / scale - end
+    return Number.isFinite(px) && Math.abs(px) >= 1 ? `${round2(px)}px` : ''
+  })
+  tables.forEach((table, i) => {
+    if (table.style.getPropertyValue('--ct-grow') === grow[i]) return
+    if (grow[i]) table.style.setProperty('--ct-grow', grow[i])
+    else table.style.removeProperty('--ct-grow')
+  })
 }
 
 function cutStyle(cut: ColumnCutShape): string {
   const w = cut.count * cut.lineWidthPx + (cut.count - 1) * cut.gapPx
   return `;--cut-n:${cut.count};--cut-w:${round2(w)}px;--cut-g:${round2(cut.gapPx)}px;--cut-h:${round2(cut.heightPx)}px`
+}
+
+const CLIP_CLASS = 'doc-col-clip'
+
+/** only a paragraph of plain text has the corner cut out (doc-col-clip): a
+ *  picture or an object anchored in it may sit anywhere, that corner included */
+function clipsSafely(el: HTMLElement): boolean {
+  return !el.querySelector('img, svg, canvas, video, iframe, object, .doc-protected')
 }
 
 const SPLIT_CLASS = 'doc-col-split-float'
@@ -405,9 +634,27 @@ const PATCH_PROPS = [
   '--cut-h',
   '--turn-f',
   '--turn-mb',
+  '--turn-head',
+  '--turn-span',
+  '--ct-n',
+  '--ct-w',
+  '--ct-g',
+  '--ct-track-h',
+  '--ct-lead',
+  '--ct-flow',
+  '--ct-tw',
+  '--ct-end',
+  '--ct-grow',
+  '--ct-rows-h',
+  '--col-zoom-grow',
+  '--col-zoom-dy',
+  '--col-zoom-lift',
+  '--ct-dir',
+  '--ct-fill',
   '--col-w',
   '--col-dx',
   '--col-dy',
+  '--col-at',
   '--page-cx',
   '--doc-content-w',
   '--doc-margin-left',
@@ -424,8 +671,10 @@ const PATCH_PROPS = [
 ]
 
 const PATCH_CLASSES = [
+  TABLE_CLASS,
   CUT_CLASS,
   TURN_CLASS,
+  CLIP_CLASS,
   'doc-col-block',
   'doc-grid-block',
   'doc-grid-nosnap',
@@ -497,9 +746,12 @@ export function turnGap(
   gap.metrics = {
     ...gap.metrics,
     marginLeft: gap.metrics.marginLeft + move,
-    marginRight: gap.metrics.marginRight - move - turn.shiftPx,
+    marginRight: gap.metrics.marginRight - move - (turn.spanPx ?? turn.shiftPx),
   }
   gap.turnPull = (gap.pullUp ?? 0) - turn.liftPx
+  // the gap sits this far below the head's last line: a shorter last column
+  // ends above the page's other columns
+  turn.gapDropPx = Math.max(0, -gap.turnPull)
   // the gap was placed at the tail start: its position outlives the text
   // nodes the new gap widgets split (the anchor's node may be replaced)
   if ('pos' in gap) turn.pos = gap.pos
@@ -530,7 +782,13 @@ export function setColumnLayout(
     // a turn realizes only with its tail start placed inside the paragraph;
     // otherwise (and for a paragraph split off it) the block keeps the head's column
     const turnAt = range && spec.turn ? turnPosition(view, spec.turn, range.from, range.to) : null
-    const plainDx = spec.turn ? spec.dx + spec.turn.shiftPx : spec.dx
+    // a cut whose head is the narrower part starts that much left of the head's column
+    const cutNarrow = spec.cut?.narrow
+    const plainDx = spec.turn
+      ? spec.dx + spec.turn.shiftPx
+      : cutNarrow?.side === 'head'
+        ? spec.dx + cutNarrow.widthPx
+        : spec.dx
     const styleWith = (dx: number) =>
       (spec.widthPx !== undefined ? `--col-w:${round2(spec.widthPx)}px;` : '') +
       (spec.contentWPx !== undefined
@@ -553,21 +811,29 @@ export function setColumnLayout(
       (spec.vertical ? `--vert-mb:${round2(spec.vertical.marginBottomPx)}px;` : '') +
       (spec.vertical?.table ? `--vert-tbl-h:${round2(spec.vertical.table.heightPx)}px;` : '') +
       (spec.vertical?.insetPx ? `--vert-inset:${round2(spec.vertical.insetPx)}px;` : '') +
-      `--col-dx:${round2(dx)}px;--col-dy:${round2(spec.dy)}px`
-    const style = styleWith(turnAt !== null ? spec.dx : plainDx)
+      `--col-dx:${round2(dx)}px;--col-dy:${round2(spec.dy)}px` +
+      (spec.at ? `;${COLUMN_AT}:${spec.at}` : '')
     // a cut realizes only with every break placed inside the paragraph
     const cuts = range && spec.cut ? cutPositions(view, spec.cut, range.from, range.to) : null
-    const cls = cuts
-      ? `${specClass(spec)} ${CUT_CLASS}`
-      : turnAt !== null
-        ? `${specClass(spec)} ${TURN_CLASS}`
-        : specClass(spec)
+    const tableAt = range && spec.table ? tableRowPositions(view, spec.table, range.from) : null
+    const style = styleWith(turnAt !== null || cuts ? spec.dx : plainDx)
+    // the empty corner of a turned paragraph's box is cut out of it
+    const clip = turnAt !== null && clipsSafely(spec.el) ? ` ${CLIP_CLASS}` : ''
+    const cls = tableAt
+      ? `${specClass(spec)} ${TABLE_CLASS}`
+      : cuts
+        ? `${specClass(spec)} ${CUT_CLASS}`
+        : turnAt !== null
+          ? `${specClass(spec)} ${TURN_CLASS}${clip}`
+          : specClass(spec)
     const ownStyle =
-      cuts && spec.cut
-        ? style + cutStyle(spec.cut)
-        : turnAt !== null && spec.turn
-          ? style + turnStyle(spec.turn)
-          : style
+      tableAt && spec.table
+        ? style + tableStyle(spec.table, spec.el.style.backgroundColor)
+        : cuts && spec.cut
+          ? style + cutStyle(spec.cut)
+          : turnAt !== null && spec.turn
+            ? style + turnStyle(spec.turn)
+            : style
     styleOf.set(spec.el, { style: ownStyle, cls })
     if (!range) continue
     const { from, to } = range
@@ -576,7 +842,7 @@ export function setColumnLayout(
     // copying stale coordinates or a float shape onto newly split paragraphs.
     // A cut's multicol box or a turn is never carried: a paragraph split off
     // it is whole, in the column holding its top.
-    const plainStyle = turnAt !== null ? styleWith(plainDx) : style
+    const plainStyle = turnAt !== null || cuts ? styleWith(plainDx) : style
     const continuation =
       spec.vertical || spec.split ? undefined : { class: specClass(spec, false), style: plainStyle }
     decos.push(
@@ -588,8 +854,9 @@ export function setColumnLayout(
         cuts || turnAt !== null ? { class: specClass(spec), style: plainStyle } : undefined,
       ),
     )
+    if (tableAt && spec.table) decos.push(...tablePartWidgets(view, spec.table, tableAt))
     if (turnAt !== null && spec.turn) {
-      const { headPx, tailPx } = spec.turn
+      const { headPx, tailPx, tailFloatPx } = spec.turn
       decos.push(
         Decoration.widget(from + 1, () => turnFloatEl('head', headPx), {
           side: -1,
@@ -599,9 +866,9 @@ export function setColumnLayout(
         }),
         // after the page gap widget at the same position (side -1): the float
         // must start below the gap's line
-        Decoration.widget(turnAt, () => turnFloatEl('tail', tailPx), {
+        Decoration.widget(turnAt, () => turnFloatEl('tail', tailPx, tailFloatPx), {
           side: -0.5,
-          key: `col-turn-tail-${round2(tailPx)}`,
+          key: `col-turn-tail-${round2(tailPx)}-${tailFloatPx === undefined ? '' : round2(tailFloatPx)}`,
           ignoreSelection: true,
           marks: [],
         }),
@@ -609,12 +876,23 @@ export function setColumnLayout(
     }
     if (cuts && spec.cut) {
       const lifts = spec.cut.liftsPx
+      const narrow = spec.cut.narrow
+      if (narrow?.side === 'head')
+        decos.push(
+          Decoration.widget(from + 1, () => cutFloatEl('head', narrow.widthPx, narrow.heightPx), {
+            side: -1,
+            key: `col-cut-head-${round2(narrow.widthPx)}-${round2(narrow.heightPx)}`,
+            ignoreSelection: true,
+            marks: [],
+          }),
+        )
       cuts.forEach((pos, i) => {
         const lift = lifts[i] ?? 0
+        const tailFloat = narrow?.side === 'tail' && i === 0 ? narrow : undefined
         decos.push(
-          Decoration.widget(pos, () => cutBreakEl(lift), {
+          Decoration.widget(pos, () => cutBreakEl(lift, tailFloat), {
             side: -1,
-            key: `col-cut-${round2(lift)}`,
+            key: `col-cut-${round2(lift)}${tailFloat ? `-${round2(tailFloat.widthPx)}-${round2(tailFloat.heightPx)}` : ''}`,
             ignoreSelection: true,
             // outside the run's mark spans: a block nested in an inline box
             // loses its margin at the forced break (Chromium truncates it)
@@ -694,6 +972,296 @@ function patchNodeViews(
   } finally {
     obs?.start()
   }
+}
+
+const FLOW_TABLES = `:scope > table.doc-col-block:not(.${TABLE_CLASS})`
+const FLOW_COLUMN_TABLES = `:scope > table.${TABLE_CLASS}`
+const FLOW_H = '--col-flow-h'
+/** how much more of the flow a table painted through columns takes under the
+ *  zoom, its last rows having come out taller (settleColumnFlowHeights) */
+const ZOOM_GROW = '--col-zoom-grow'
+/** what takes a block in a later column back to its slot when a table earlier
+ *  on its page came out taller under the zoom (zoomShifts) */
+const ZOOM_DY = '--col-zoom-dy'
+/** on a paragraph that runs on into the next column: how much further its
+ *  tails are lifted, to stay at their column's top */
+const ZOOM_LIFT = '--col-zoom-lift'
+const COLUMN_AT = '--col-at'
+const PAGE_TURN = '.page-gap:not(.page-gap-carry)'
+const regionOf = (at: string) => at.slice(0, at.indexOf('.'))
+
+/**
+ * How far a block's height under the canvas zoom is from its height at zoom 1
+ * (px at zoom 1): a table that comes out shorter is held at its zoom-1 height
+ * (its rows share the difference); one that comes out taller cannot be made
+ * shorter, and the flow below it moves down by `tallerPx` (zoomShifts).
+ */
+export function flowHeightFix(
+  at1Px: number,
+  zoomedPx: number,
+  zoom: number,
+): { heightPx?: number; tallerPx?: number } {
+  if (!(zoom > 0) || !(at1Px > 0) || !(zoomedPx > 0)) return {}
+  const short = at1Px - zoomedPx / zoom
+  if (short > 0.05) return { heightPx: round2(at1Px) }
+  if (short < -LOWER_MIN_PX) return { tallerPx: round2(-short) }
+  return {}
+}
+
+/** rows that end less than this below their laid-out end are left alone (px at zoom 1) */
+const LOWER_MIN_PX = 0.25
+
+/** node DOM styled outside ProseMirror: the observer is paused so the
+ *  mutation is never re-parsed (as patchNodeViews does) */
+function unobserved(view: EditorView, write: () => void): void {
+  const obs = (view as unknown as { domObserver?: { stop(): void; start(): void } }).domObserver
+  obs?.stop()
+  try {
+    write()
+  } finally {
+    obs?.start()
+  }
+}
+
+/** heights of the tables painted into columns as the last layout pass left
+ *  them at zoom 1: of a table in one column its own, of a table painted through
+ *  several columns its rows' (columnTableRowsHeight) */
+const flowAt1 = new WeakMap<HTMLElement, number>()
+/** where the last row of a table painted through columns ends, from the top of
+ *  the element, at zoom 1 */
+const rowsEndAt1 = new WeakMap<HTMLElement, number>()
+
+/** the rows of a table, without the rows the page layout adds */
+function tableRows(table: HTMLElement): HTMLElement[] {
+  return Array.from(
+    table.querySelectorAll<HTMLElement>(
+      ':scope > tbody > tr:not(.page-gap, .page-repeat-header, .doc-col-seam)',
+    ),
+  )
+}
+
+/** The height the rows of a table painted through columns take in their
+ *  tracks, the rows between the parts included (px at zoom 1). The element's
+ *  own height says nothing about them: it is the one the page layout gave it. */
+function columnTableRowsHeight(table: HTMLElement, zoom: number): number {
+  let px = 0
+  for (const tr of Array.from(table.querySelectorAll<HTMLElement>(':scope > tbody > tr'))) {
+    // a page gap row lies over the paper, out of the tracks
+    if (tr.classList.contains('page-gap')) continue
+    // a row between two parts may be cut by its track: it is as tall as it was told to be
+    const seam = tr.classList.contains('doc-col-seam') ? tr.firstElementChild : null
+    px += seam
+      ? parseFloat(getComputedStyle(seam).height) || 0
+      : tr.getBoundingClientRect().height / zoom
+  }
+  return px
+}
+
+/** take the corrections off: a held height would stand in for the table's own */
+export function clearColumnFlowFixes(view: EditorView): void {
+  const pm = view.dom as HTMLElement
+  const held = Array.from(
+    pm.querySelectorAll<HTMLElement>(
+      ':scope > [style*="--col-flow-"], :scope > [style*="--ct-rows-h"], :scope > [style*="--col-zoom-"]',
+    ),
+  )
+  if (held.length === 0) return
+  unobserved(view, () => {
+    for (const el of held)
+      for (const name of [FLOW_H, FLOW_ROWS_H, ZOOM_GROW, ZOOM_DY, ZOOM_LIFT])
+        el.style.removeProperty(name)
+  })
+}
+
+/**
+ * A table whose rows came out taller under the zoom takes that much more of
+ * the flow: the blocks below it in its column move down with it, and so do the
+ * page band, the footnotes and the footer at the foot of its page, which
+ * therefore ends that much lower. Everything else on the page moved with the
+ * flow too and is taken back to its slot here: the columns after the table
+ * still start at the top of the page's text area, and a section below the
+ * columns starts under the lowest of them.
+ *
+ * `taller`: how far below its laid-out end each table's last row ends (px at
+ * zoom 1). Returns what each block needs: --col-zoom-dy, its painted place
+ * against the flow (never positive), and for a paragraph that runs on into the
+ * next column --col-zoom-lift, which keeps its tails at their column's top.
+ * A column is a run of blocks with one --col-at; the lift alone cannot tell a
+ * section below from a tallest last column. Blocks without one are read from
+ * their lift. A page turn ends it all: the pages after it moved as a whole.
+ * A table painted through columns is left where the flow puts it. Reads only.
+ */
+export function zoomShifts(
+  pm: HTMLElement,
+  taller: Map<HTMLElement, number>,
+): Array<[HTMLElement, typeof ZOOM_DY | typeof ZOOM_LIFT, number]> {
+  const out: Array<[HTMLElement, typeof ZOOM_DY | typeof ZOOM_LIFT, number]> = []
+  // how far the flow has moved down on this page, and how far the blocks at
+  // this point of their column are meant to stand below their slots
+  let page = 0
+  let column = 0
+  // the same at the top of the section's columns, and at the foot of its lowest column so far
+  let top = 0
+  let lowest = 0
+  let columnAt = ''
+  let columnDy = ''
+  let columnDx = 0
+  // after a table painted through columns; `at` is unknown once it has turned a page
+  let under: { row: DOMRect; px: number; at: string } | null = null
+  const turn = () => {
+    page = column = top = lowest = 0
+    under = null
+  }
+  const nextColumn = (dx: number, below: boolean) => {
+    lowest = Math.max(lowest, column)
+    // a section below the columns starts under the lowest of them
+    if (below) top = lowest
+    column = top
+    columnDx = dx
+  }
+  for (const el of Array.from(pm.children) as HTMLElement[]) {
+    if (el.classList.contains('page-gap')) {
+      // the spacer a float leaves at a page top is no page turn
+      if (!el.classList.contains('page-gap-carry')) turn()
+      continue
+    }
+    if (!el.classList.contains('doc-col-block')) continue
+    const through = el.classList.contains(TABLE_CLASS)
+    const at = el.style.getPropertyValue(COLUMN_AT)
+    const dy = el.style.getPropertyValue('--col-dy')
+    const dx = parseFloat(el.style.getPropertyValue('--col-dx')) || 0
+    if (under) {
+      // the block after a table painted through columns: under its last rows,
+      // at the top of the next column, or in a section below
+      const { row, px, at: tableAt }: { row: DOMRect; px: number; at: string } = under
+      under = null
+      const box = el.getBoundingClientRect()
+      const shared = Math.min(box.right, row.right) - Math.max(box.left, row.left)
+      // a section below can start right under the table's last rows
+      const nextRegion = at !== '' && tableAt !== '' && regionOf(at) !== regionOf(tableAt)
+      column = px
+      if (!nextRegion && box.top >= row.top && shared > Math.min(box.width, row.width) / 2)
+        columnDx = dx
+      else nextColumn(dx, nextRegion || box.top >= row.bottom)
+      columnAt = at
+      columnDy = dy
+    } else if (page > 0 && !through && (at || columnAt ? at !== columnAt : dy !== columnDy)) {
+      nextColumn(dx, at && columnAt ? regionOf(at) !== regionOf(columnAt) : dx <= columnDx + 0.5)
+      columnAt = at
+      columnDy = dy
+    }
+    if (page > 0 && !through) {
+      const shift = round2(column - page)
+      if (Math.abs(shift) > 0.01) out.push([el, ZOOM_DY, shift])
+      const lift = round2(column - top)
+      if (lift > 0.01 && el.classList.contains(CUT_CLASS)) out.push([el, ZOOM_LIFT, lift])
+    }
+    const more = taller.get(el) ?? 0
+    if (through) {
+      // it is left where the flow puts it, so the block under its last rows
+      // stands as low as the flow has moved; a table that turns a page starts
+      // the count again on the page it ends on
+      const turned = el.querySelector(':scope > tbody > tr.page-gap') !== null
+      if (turned) turn()
+      page += more
+      const rows = page > 0 ? tableRows(el) : []
+      if (rows.length > 0)
+        under = {
+          row: rows[rows.length - 1].getBoundingClientRect(),
+          px: page,
+          at: turned ? '' : at,
+        }
+      continue
+    }
+    if (more > 0) {
+      if (page === 0) {
+        columnAt = at
+        columnDy = dy
+        columnDx = dx
+      }
+      column += more
+      page += more
+    }
+    // the page turns inside this block: what follows moved as a whole
+    if (page > 0 && (el.classList.contains(TURN_CLASS) || el.querySelector(PAGE_TURN))) turn()
+  }
+  return out
+}
+
+/** End of a layout pass, canvas still at zoom 1 and back in the display
+ *  state: remember how tall each table painted into columns is there. */
+export function recordColumnFlowHeights(view: EditorView): void {
+  clearColumnFlowFixes(view)
+  const pm = view.dom as HTMLElement
+  for (const el of Array.from(pm.querySelectorAll<HTMLElement>(FLOW_TABLES)))
+    flowAt1.set(el, el.getBoundingClientRect().height)
+  for (const el of Array.from(pm.querySelectorAll<HTMLElement>(FLOW_COLUMN_TABLES))) {
+    flowAt1.set(el, columnTableRowsHeight(el, 1))
+    rowsEndAt1.set(el, paintedTableRect(el).bottom - el.getBoundingClientRect().top)
+  }
+}
+
+/**
+ * The column translates are computed from a layout at zoom 1, but under the
+ * canvas zoom Chromium snaps every border to whole device pixels: a table row
+ * comes out a fraction of a pixel shorter (or, below one device pixel, taller)
+ * than it was measured, a table of twenty rows several pixels, and every
+ * column after it on the page is translated by an offset that no longer
+ * matches the flow - it starts above the page's text area, or below it.
+ * Blocks that stack in one flow never show this; columns do. Each table
+ * painted into columns is compared with its recorded height at zoom 1: one
+ * that came out shorter keeps that height in the flow (a table painted through
+ * several columns already does; there the rows are held, so each part ends
+ * where the layout put the text below it). One that came out taller takes the
+ * difference out of the flow below it, and the other columns of its page are
+ * taken back to their slots (zoomShifts). Runs after a layout pass has put
+ * the zoom back and whenever the zoom changes (no pass runs then: the layout
+ * at zoom 1 is the same).
+ *
+ * Returns whether a table took room in the flow: the pages below it then
+ * stand lower than the layout at zoom 1 has them, and what is drawn per page
+ * from that layout (page borders, line numbers, column rules) is to be drawn
+ * again from the canvas.
+ */
+export function settleColumnFlowHeights(view: EditorView, zoom: number): boolean {
+  clearColumnFlowFixes(view)
+  if (!(zoom > 0) || Math.abs(zoom - 1) < 0.0001) return false
+  const pm = view.dom as HTMLElement
+  // read every height before the first write: one layout, not one per table
+  const held: Array<[HTMLElement, number]> = []
+  const rows: Array<[HTMLElement, number]> = []
+  // rows that came out taller stay as they are: nothing makes a row shorter.
+  // The flow below them makes room instead (zoomShifts)
+  const taller = new Map<HTMLElement, number>()
+  for (const el of Array.from(pm.querySelectorAll<HTMLElement>(FLOW_TABLES))) {
+    const h1 = flowAt1.get(el)
+    if (h1 === undefined) continue
+    const fix = flowHeightFix(h1, el.getBoundingClientRect().height, zoom)
+    if (fix.heightPx !== undefined) held.push([el, fix.heightPx])
+    else if (fix.tallerPx !== undefined) taller.set(el, fix.tallerPx)
+  }
+  for (const el of Array.from(pm.querySelectorAll<HTMLElement>(FLOW_COLUMN_TABLES))) {
+    const h1 = flowAt1.get(el)
+    if (h1 === undefined) continue
+    if (h1 - columnTableRowsHeight(el, zoom) > 0.05) {
+      rows.push([el, round2(h1)])
+      continue
+    }
+    const end1 = rowsEndAt1.get(el)
+    if (end1 === undefined) continue
+    const end = (paintedTableRect(el).bottom - el.getBoundingClientRect().top) / zoom
+    if (end - end1 > LOWER_MIN_PX) taller.set(el, round2(end - end1))
+  }
+  const shifts = taller.size > 0 ? zoomShifts(pm, taller) : []
+  if (held.length === 0 && rows.length === 0 && taller.size === 0) return false
+  unobserved(view, () => {
+    for (const [el, px] of held) el.style.setProperty(FLOW_H, `${px}px`)
+    for (const [el, px] of rows) el.style.setProperty(FLOW_ROWS_H, `${px}px`)
+    for (const [el, px] of taller)
+      if (el.classList.contains(TABLE_CLASS)) el.style.setProperty(ZOOM_GROW, `${px}px`)
+    for (const [el, name, px] of shifts) el.style.setProperty(name, `${px}px`)
+  })
+  return taller.size > 0
 }
 
 const round2 = (n: number) => Math.round(n * 100) / 100

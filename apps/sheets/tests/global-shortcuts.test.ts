@@ -6,6 +6,7 @@
  */
 import { describe, expect, it } from 'vitest'
 import {
+  isFindKeyUnderDialog,
   isModalOpen,
   resolveGlobalShortcut,
   type GlobalShortcutAction,
@@ -243,5 +244,39 @@ describe('number-format and border shortcuts', () => {
       command: 'border:outer',
     })
     expect(resolveGlobalShortcut(macBorder, GRID)).toBeNull()
+  })
+})
+
+describe('isFindKeyUnderDialog', () => {
+  const page = (...open: string[]) => ({
+    querySelector: (selector: string) =>
+      open.some((name) => selector.split(', ').includes(name)) ? ({} as Element) : null,
+  })
+  const DIALOGS = ['.dialog-backdrop', '.modal-backdrop', '.function-args-dialog', '.spelling-dlg']
+  const FIND = [keyEvent('KeyF', meta), keyEvent('KeyF', ctrl), keyEvent('KeyH', ctrl)]
+
+  it.each(DIALOGS)('takes Find and Replace while %s is open', (dialog) => {
+    for (const event of FIND) expect(isFindKeyUnderDialog(event, true, page(dialog))).toBe(true)
+    expect(isFindKeyUnderDialog(keyEvent('KeyH', metaShift), true, page(dialog))).toBe(true)
+  })
+
+  it('leaves them alone with no dialog open, and over Find itself', () => {
+    for (const event of FIND) {
+      expect(isFindKeyUnderDialog(event, true, page())).toBe(false)
+      expect(isFindKeyUnderDialog(event, true, page('.find-replace-panel'))).toBe(false)
+    }
+  })
+
+  it('takes no other key', () => {
+    const over = page('.dialog-backdrop')
+    for (const event of [
+      keyEvent('KeyF'),
+      keyEvent('KeyH', meta),
+      keyEvent('KeyF', metaShift),
+      keyEvent('KeyF', { metaKey: true, altKey: true }),
+      keyEvent('KeyG', ctrl),
+    ])
+      expect(isFindKeyUnderDialog(event, true, over)).toBe(false)
+    expect(isFindKeyUnderDialog(keyEvent('KeyH', metaShift), false, over)).toBe(false)
   })
 })

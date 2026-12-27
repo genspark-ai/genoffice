@@ -1,9 +1,13 @@
 import { useRef, useState } from 'react'
 
+import { dialogTitle, fieldLabel } from '@genoffice/ui'
+
 import { useI18n, type StringKey } from './i18n/locale'
 
 import type { HeaderFooterParts } from './edit-journal'
+import { useErrorSlot, useInputError } from './error-slot'
 import { useModalDialog } from './modal-dialog'
+import { expandHeaderFooterCodes } from './print-hf-codes'
 
 /// Excel's Insert → Header & Footer as a dialog (the app has no Page Layout
 /// view): three sections each for the printed header and footer. Field codes
@@ -24,13 +28,29 @@ type SectionKey =
   | 'footer-center'
   | 'footer-right'
 
-const SECTION_KEYS: readonly SectionKey[] = [
-  'header-left',
-  'header-center',
-  'header-right',
-  'footer-left',
-  'footer-center',
-  'footer-right',
+const HALVES: readonly {
+  readonly half: 'header' | 'footer'
+  readonly titleKey: StringKey
+  readonly sections: readonly { readonly key: SectionKey; readonly labelKey: StringKey }[]
+}[] = [
+  {
+    half: 'header',
+    titleKey: 'dlgMarginsHeader',
+    sections: [
+      { key: 'header-left', labelKey: 'dlgFcAlignLeft' },
+      { key: 'header-center', labelKey: 'dlgFcAlignCenter' },
+      { key: 'header-right', labelKey: 'dlgFcAlignRight' },
+    ],
+  },
+  {
+    half: 'footer',
+    titleKey: 'dlgMarginsFooter',
+    sections: [
+      { key: 'footer-left', labelKey: 'dlgFcAlignLeft' },
+      { key: 'footer-center', labelKey: 'dlgFcAlignCenter' },
+      { key: 'footer-right', labelKey: 'dlgFcAlignRight' },
+    ],
+  },
 ]
 
 const SECTION_LABELS: Record<SectionKey, StringKey> = {
@@ -82,7 +102,8 @@ export function HeaderFooterDialog({
     'footer-center': initialFooter?.center ?? '',
     'footer-right': initialFooter?.right ?? '',
   })
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useInputError<string>([values])
+  const [openedAt] = useState(() => new Date())
   const focusedKey = useRef<SectionKey>('header-center')
   const inputs = useRef(new Map<SectionKey, HTMLInputElement>())
 
@@ -100,63 +121,90 @@ export function HeaderFooterDialog({
     })
   }
 
+  const sample = (key: SectionKey): string =>
+    expandHeaderFooterCodes(values[key], {
+      page: 1,
+      total: 1,
+      date: openedAt,
+      fileName: t('dlgHfFileName'),
+      sheetName: t('dlgHfSheetName'),
+      picture: '&[Picture]',
+    })
+
+  const { slot } = useErrorSlot(error === null ? null : { field: null, text: error })
   const modal = useModalDialog(onClose)
   return (
-    <div className="dialog-backdrop" onClick={onClose}>
+    <div className="modal-backdrop dialog-backdrop">
       <div
-        className="format-cells-dialog"
+        className="modal dlg header-footer-dialog"
         role="dialog"
         {...modal}
         aria-label={t('dlgHfTitle')}
-        onClick={(event) => event.stopPropagation()}
       >
-        <header>{t('dlgHfTitle')}</header>
-        <div className="dialog-grid" style={{ gridTemplateColumns: '1fr 1fr 1fr' }}>
-          {SECTION_KEYS.map((key) => (
-            <label key={key}>
-              {t(SECTION_LABELS[key])}
-              <input
-                value={values[key]}
-                ref={(element) => {
-                  if (element) inputs.current.set(key, element)
-                  else inputs.current.delete(key)
-                }}
-                onFocus={() => {
-                  focusedKey.current = key
-                }}
-                onChange={(event) => {
-                  const next = event.target.value
-                  setValues((prev) => ({ ...prev, [key]: next }))
-                }}
-              />
-            </label>
-          ))}
-          <div className="dialog-span" style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
-            {FIELD_CODES.map((field) => (
-              <button
-                key={field.code}
-                className="secondary"
-                data-tip={t('dlgHfInsertCode', { code: field.code })}
-                onMouseDown={(event) => event.preventDefault()}
-                onClick={() => insertCode(field.code)}
-              >
-                {t(field.labelKey)} {field.code}
-              </button>
+        <h2>{dialogTitle(t('dlgHfTitle'))}</h2>
+        <div className="dlg-body">
+          <div className="dlg-panel">
+            <section className="dlg-group">
+              <p className="dlg-note">{t('dlgHfNote')}</p>
+              <div className="hf-codes">
+                {FIELD_CODES.map((field) => (
+                  <button
+                    key={field.code}
+                    type="button"
+                    className="dlg-btn"
+                    data-tip={t('dlgHfInsertCode', { code: field.code })}
+                    onMouseDown={(event) => event.preventDefault()}
+                    onClick={() => insertCode(field.code)}
+                  >
+                    {t(field.labelKey)} {field.code}
+                  </button>
+                ))}
+              </div>
+            </section>
+            {HALVES.map(({ half, titleKey, sections }) => (
+              <section key={half} className="dlg-group">
+                <h3>{t(titleKey)}</h3>
+                <div className="hf-sections">
+                  {sections.map(({ key, labelKey }) => (
+                    <label key={key} className="dlg-field dlg-above">
+                      <span className="dlg-label">{fieldLabel(t(labelKey))}</span>
+                      <input
+                        aria-label={t(SECTION_LABELS[key])}
+                        autoFocus={key === 'header-left'}
+                        value={values[key]}
+                        ref={(element) => {
+                          if (element) inputs.current.set(key, element)
+                          else inputs.current.delete(key)
+                        }}
+                        onFocus={() => {
+                          focusedKey.current = key
+                        }}
+                        onChange={(event) => {
+                          const next = event.target.value
+                          setValues((prev) => ({ ...prev, [key]: next }))
+                        }}
+                      />
+                    </label>
+                  ))}
+                </div>
+                <div className="dlg-sheet hf-sample" aria-hidden="true">
+                  {sections.map(({ key }) => (
+                    <span key={key}>{sample(key)}</span>
+                  ))}
+                </div>
+              </section>
             ))}
+            {slot('end')}
           </div>
-          <p className="dialog-note dialog-span">{t('dlgHfNote')}</p>
         </div>
-        {error && (
-          <p className="dialog-note" role="alert">
-            {error}
-          </p>
-        )}
-        <div className="dialog-actions">
-          <button className="secondary" onClick={onClose}>
+        <div className="modal-actions">
+          <button type="button" onClick={onClose}>
             {t('dlgCancel')}
           </button>
           <button
-            className="primary-action"
+            type="button"
+            className="primary"
+            disabled={error !== null}
             onClick={() => {
               const failure = onApply({
                 header: toParts(

@@ -11,7 +11,7 @@ import { ImageAwareLink, LocalImage } from './localImage'
 import { HtmlAnchor } from './htmlAnchor'
 import { LinkFollow, type LinkFollowOptions } from './linkFollow'
 import { BlockDragHandle } from './blockDragHandle'
-import { BlockKeymap } from './blockKeymap'
+import { BlockKeymap, type BlockKeymapOptions } from './blockKeymap'
 import { AiHighlight } from './aiHighlight'
 import { AiQueueAnchors } from './aiQueueAnchors'
 import { InactiveSelection } from './inactiveSelection'
@@ -71,6 +71,8 @@ export interface BuildExtensionsOptions {
    * reports to no one and writes to whatever clipboard the environment has.
    */
   blockLink?: Partial<BlockLinkOptions>
+  /** ⌘K on a selection without a link. Omitted in tests and headless paths. */
+  onLink?: BlockKeymapOptions['onLink']
 }
 
 export function buildExtensions(options: BuildExtensionsOptions): AnyExtension[] {
@@ -184,7 +186,7 @@ export function buildExtensions(options: BuildExtensionsOptions): AnyExtension[]
       getDocumentPath: options.wikiLink?.getDocumentPath,
     }),
     BlockDragHandle,
-    BlockKeymap,
+    BlockKeymap.configure(options.onLink ? { onLink: options.onLink } : {}),
     AiHighlight,
     AiQueueAnchors,
     InactiveSelection,

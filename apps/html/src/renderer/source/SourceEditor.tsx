@@ -7,9 +7,9 @@ import {
   useRef,
   useState,
 } from 'react'
-import { EditorState } from '@codemirror/state'
+import { EditorState, StateEffect, StateField } from '@codemirror/state'
 import { EditorView } from '@codemirror/view'
-import { redo, redoDepth, undo, undoDepth } from '@codemirror/commands'
+import { invertedEffects, redo, redoDepth, undo, undoDepth } from '@codemirror/commands'
 import { External, buildExtensions, highlight } from './cm-setup'
 import {
   CM_LARGE_DOC_BYTES,
@@ -27,6 +27,25 @@ import { cmFindTarget } from './find-target'
 import { useI18n } from '../i18n/locale'
 import type { FindTarget } from '@genoffice/ui'
 import type { Patch } from '../document/patch'
+
+const setMirrored = StateEffect.define<boolean>()
+/**
+ * The selection only mirrors the element picked in the preview; another selection ends it. The
+ * history keeps the answer with each change, as it keeps the selection, so undo and redo put both
+ * back together.
+ */
+const mirrored = StateField.define<boolean>({
+  create: () => false,
+  update(on, tr) {
+    let next = on && !tr.selection
+    for (const effect of tr.effects) if (effect.is(setMirrored)) next = effect.value
+    return next
+  },
+  provide: (field) =>
+    invertedEffects.of((tr) =>
+      tr.docChanged ? [setMirrored.of(tr.startState.field(field, false) ?? false)] : [],
+    ),
+})
 
 /** a source range and the text it covers, as the reader sees it */
 export interface SourceRange {
@@ -52,6 +71,11 @@ export interface SourceEditorHandle {
   canUndo(): boolean
   canRedo(): boolean
   focus(): void
+  /**
+   * Focus for typing: a selection that only mirrors the element picked in the preview becomes a
+   * caret at its start, or the first key would replace the element. The user's own one stays.
+   */
+  focusCaret(): void
   /** adapter for the find/replace panel; null until the editor is mounted */
   findTarget(): FindTarget | null
 }
@@ -148,11 +172,14 @@ export const SourceEditor = memo(
 
       let state = EditorState.create({
         doc: initialText,
-        extensions: buildExtensions(scheduleCursor, {
-          compartments,
-          initialLarge,
-          initialVisible: visibleRef.current,
-        }),
+        extensions: [
+          mirrored,
+          buildExtensions(scheduleCursor, {
+            compartments,
+            initialLarge,
+            initialVisible: visibleRef.current,
+          }),
+        ],
       })
       // the raw length counts base64 payloads the editor folds away
       if (initialLarge && visibleRef.current && !isLargeDoc(state)) {
@@ -338,7 +365,10 @@ export const SourceEditor = memo(
           }
           view.dispatch({
             selection: { anchor: a, head: b },
-            effects: EditorView.scrollIntoView(a, { y: 'center' }),
+            effects: [
+              EditorView.scrollIntoView(a, { y: 'center' }),
+              ...(focus ? [] : [setMirrored.of(true)]),
+            ],
             annotations: [External.of(true)],
           })
           if (focus) view.focus()
@@ -359,6 +389,18 @@ export const SourceEditor = memo(
         canUndo: () => (viewRef.current ? undoDepth(viewRef.current.state) > 0 : false),
         canRedo: () => (viewRef.current ? redoDepth(viewRef.current.state) > 0 : false),
         focus: () => viewRef.current?.focus(),
+        focusCaret() {
+          const view = viewRef.current
+          if (!view) return
+          const { selection } = view.state
+          if (view.state.field(mirrored) && !selection.main.empty) {
+            view.dispatch({
+              selection: { anchor: selection.main.from },
+              annotations: [External.of(true)],
+            })
+          }
+          view.focus()
+        },
         findTarget: () => findTargetRef.current,
       }),
       [],

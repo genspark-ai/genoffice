@@ -1,9 +1,10 @@
 import { darkPageColor } from '@genoffice/ui/dark-page-color'
 import { memo, useId, type CSSProperties } from 'react'
-import { turnOf, type Gradient, type Shape } from '../shared/board'
+import { lineEnds, turnOf, type Gradient, type Shape } from '../shared/board'
 import { midpoint } from './connectors'
+import { endMark, trimmedHops, trimmedLine } from './line-ends'
 import { jumpedPath, jumpSize, type Hops } from './line-jumps'
-import { layoutOf } from './shape-layout'
+import { LINE, SECTION_SIDE, layoutOf, rulesPath, sectionsHeight, sectionsOf } from './shape-layout'
 import { glyphBox } from './shape-library'
 import { LANE_HEADER } from './swimlanes'
 
@@ -54,6 +55,27 @@ function linesFor(text: string, width: number, size: number, bold = false): stri
     lines.push(line)
     return lines
   })
+}
+
+function lineWidth(line: string, size: number, bold = false, italic = false): number {
+  if (measure === undefined) measure = document.createElement('canvas').getContext('2d')
+  if (measure)
+    measure.font = `${italic ? 'italic ' : ''}${bold ? `${BOLD} ` : ''}${size}px ${fontFamily}`
+  return measure?.measureText(line).width ?? line.length * size
+}
+
+/** A parted shape grown, where it must, to hold its longest row and its last one. */
+export function fitSections(shape: Shape): Shape {
+  const split = sectionsOf(shape)
+  if (!split) return shape
+  const widest = Math.max(
+    ...split.rows.map((row) =>
+      lineWidth(row.text, split.size, row.title || shape.bold, shape.italic),
+    ),
+  )
+  const width = Math.max(shape.width, Math.ceil(widest + SECTION_SIDE * 2))
+  const height = sectionsHeight(shape) ?? shape.height
+  return width === shape.width && height === shape.height ? shape : { ...shape, width, height }
 }
 
 // An outline is stored on a unit box; sizing its points keeps the stroke the board's own width.
@@ -118,15 +140,20 @@ function aspectOf(d: string, width: number, height: number): number {
   return (span(0) * width) / (span(1) * height)
 }
 
+// how much of the room over and under its lines is over them
+const VERTICAL_SHARE = { top: 0, middle: 1, bottom: 2 }
+
 function TextLines({
   text,
   width,
   height,
   size,
   centered,
+  vertical,
   spill,
   bold,
   italic,
+  underline,
   color,
   halo,
   align,
@@ -136,10 +163,12 @@ function TextLines({
   height: number
   size: number
   centered: boolean
+  vertical: 'top' | 'middle' | 'bottom'
   // text taller than its block runs past it above and below alike
   spill?: boolean
   bold?: boolean
   italic?: boolean
+  underline?: boolean
   color?: string
   halo?: string
   align?: 'left' | 'center' | 'right'
@@ -147,7 +176,7 @@ function TextLines({
   const lines = linesFor(text, Math.max(1, width), size, bold)
   const lineHeight = size * LINE
   const free = (height - lines.length * lineHeight) / 2
-  const top = centered ? (spill ? free : Math.max(0, free)) : 0
+  const top = (spill ? free : Math.max(0, free)) * VERTICAL_SHARE[vertical]
   const side = align ?? (centered ? 'center' : 'left')
   const x = side === 'center' ? '50%' : side === 'right' ? '100%' : 0
   return (
@@ -159,6 +188,7 @@ function TextLines({
       fontSize={size}
       fontWeight={bold ? BOLD : undefined}
       fontStyle={italic ? 'italic' : undefined}
+      textDecoration={underline ? 'underline' : undefined}
       fill={color ?? INK}
       {...dk(color ?? INK, halo)}
       {...(halo
@@ -171,6 +201,44 @@ function TextLines({
         </tspan>
       ))}
     </text>
+  )
+}
+
+// A class's or table's lines, one to a row and cut where the box ends.
+function SectionRows({ shape }: { shape: Extract<Shape, { type: 'rectangle' }> }) {
+  const split = sectionsOf(shape)
+  if (!split) return null
+  const { size } = split
+  const color = shape.textColor ?? INK
+  const side = shape.align ?? 'left'
+  const at = (where: 'left' | 'center' | 'right') =>
+    where === 'center'
+      ? { x: shape.width / 2, textAnchor: 'middle' as const }
+      : where === 'right'
+        ? { x: shape.width - SECTION_SIDE, textAnchor: 'end' as const }
+        : { x: SECTION_SIDE }
+  return (
+    <svg width={shape.width} height={shape.height} pointerEvents="none">
+      {split.rows.map(
+        (row, index) =>
+          row.text && (
+            <text
+              key={index}
+              {...at(row.title ? 'center' : side)}
+              y={row.y + size}
+              fontFamily={fontFamily}
+              fontSize={size}
+              fontWeight={row.title || shape.bold ? BOLD : undefined}
+              fontStyle={shape.italic ? 'italic' : undefined}
+              textDecoration={shape.underline ? 'underline' : undefined}
+              fill={color}
+              {...dk(color)}
+            >
+              {row.text}
+            </text>
+          ),
+      )}
+    </svg>
   )
 }
 
@@ -207,6 +275,7 @@ function ArrowLabel({ shape }: { shape: Extract<Shape, { type: 'arrow' }> }) {
         fontSize={size}
         fontWeight={shape.bold ? BOLD : undefined}
         fontStyle={shape.italic ? 'italic' : undefined}
+        textDecoration={shape.underline ? 'underline' : undefined}
         fill={shape.textColor ?? INK}
         {...dk(shape.textColor ?? INK)}
       >
@@ -221,7 +290,15 @@ function ArrowLabel({ shape }: { shape: Extract<Shape, { type: 'arrow' }> }) {
 }
 
 // A row lane's name, read bottom to top in the header on its left.
-function LaneLabel({ text, height }: { text: string; height: number }) {
+function LaneLabel({
+  text,
+  height,
+  color = INK,
+}: {
+  text: string
+  height: number
+  color?: string
+}) {
   const size = 14
   const lines = linesFor(text, Math.max(1, height - 16), size).slice(0, 2)
   const lineHeight = size * 1.35
@@ -233,8 +310,8 @@ function LaneLabel({ text, height }: { text: string; height: number }) {
       fontFamily={fontFamily}
       fontSize={size}
       fontWeight={600}
-      fill={INK}
-      {...dk(INK)}
+      fill={color}
+      {...dk(color)}
       pointerEvents="none"
     >
       {lines.map((line, index) => (
@@ -245,8 +322,6 @@ function LaneLabel({ text, height }: { text: string; height: number }) {
     </text>
   )
 }
-
-const LINE = 1.35
 
 export interface EditorBox {
   x: number
@@ -261,17 +336,48 @@ export interface EditorBox {
   color: string
   bold: boolean
   italic: boolean
+  underline: boolean
+  // each line stays one row, as a parted shape draws it
+  nowrap?: boolean
 }
 
 /** Where the text sits while it is edited, in board units: the same block the shape draws it in. */
 export function editorBox(shape: Shape, text: string): EditorBox {
   const { type, width, height } = shape
-  const { area, size, centered, inset, def, lane, glyph, sized } = layoutOf(shape)
+  const { area, size, centered, inset, def, lane, glyph, sized, vertical } = layoutOf(shape)
+  const split = sectionsOf(shape, text)
+  if (split) {
+    const bottom = text.split('\n').length * split.size * LINE
+    const top = Math.max(0, (split.rows[0]?.y ?? 0) - split.size * 0.06)
+    // a line wider than the box is typed past its edge, so no line is scrolled out of place;
+    // the box grows away from the side its lines are set from, so the others stay put
+    const widest = Math.max(
+      ...text.split('\n').map((line) => lineWidth(line, split.size, shape.bold, shape.italic)),
+    )
+    const align = shape.align ?? 'left'
+    const more = Math.max(0, widest + SECTION_SIDE * 2 + split.size / 2 - width)
+    return {
+      x: align === 'right' ? -more : align === 'center' ? -more / 2 : 0,
+      y: 0,
+      width: width + more,
+      height: Math.max(height, top + bottom),
+      left: SECTION_SIDE,
+      right: SECTION_SIDE,
+      top,
+      size: split.size,
+      align,
+      color: shape.textColor ?? INK,
+      bold: shape.bold === true,
+      italic: shape.italic === true,
+      underline: shape.underline === true,
+      nowrap: true,
+    }
+  }
   const side = centered && !def && !lane ? inset : 0
   const bold = lane || type === 'pool' || shape.bold === true
   const lines = linesFor(text, Math.max(1, area.width - side * 2), size, bold).length * size * LINE
   const room = (area.height - lines) / 2
-  const free = centered && !glyph ? (sized ? room : Math.max(0, room)) : 0
+  const free = glyph ? 0 : (sized ? room : Math.max(0, room)) * VERTICAL_SHARE[vertical]
   const within = area.height > 0 && area.y >= 0 && area.y + area.height <= height
   const block = within
     ? { x: 0, y: 0, width, height }
@@ -293,6 +399,7 @@ export function editorBox(shape: Shape, text: string): EditorBox {
     color: ('textColor' in shape && shape.textColor) || INK,
     bold,
     italic: shape.italic === true,
+    underline: shape.underline === true,
   }
 }
 
@@ -333,12 +440,30 @@ export const ShapeView = memo(function ShapeView({
     glyph,
     outline,
     centered,
+    vertical,
     inset,
     area,
   } = layoutOf(shape)
   const lane = type === 'lane'
+  const split = sectionsOf(shape)
+  const container = shape.type === 'frame' ? shape.container : undefined
+  const painted = container !== undefined
+  const ground = container?.fill ?? 'transparent'
   const mark = glyph && glyphBox(width, height)
   const turn = turnOf(shape)
+  // each marked end of a line, and the line as it is drawn short of a hollow one
+  const tips = shape.type === 'arrow' ? lineEnds(shape) : undefined
+  const marks = (['start', 'end'] as const).flatMap((which) => {
+    if (shape.type !== 'arrow' || !tips || tips[which] === 'none') return []
+    const run = which === 'start' ? [...shape.points].reverse() : shape.points
+    return [{ which, ...endMark(tips[which], run[run.length - 1], run[run.length - 2], head) }]
+  })
+  const endInset = (which: 'start' | 'end') =>
+    marks.find((mark) => mark.which === which)?.inset ?? 0
+  const lineDrawn =
+    'points' in shape ? trimmedLine(shape.points, endInset('start'), endInset('end')) : []
+  const spots = (points: readonly { x: number; y: number }[]) =>
+    points.map((point) => `${point.x},${point.y}`).join(' ')
   return (
     <g
       data-shape={id}
@@ -362,7 +487,12 @@ export const ShapeView = memo(function ShapeView({
           )}
           {type === 'arrow' && jumps?.at.length ? (
             <path
-              d={jumpedPath(shape.points, jumps.at, jumps.style, jumpSize(lineWidth))}
+              d={jumpedPath(
+                lineDrawn,
+                trimmedHops(shape.points, lineDrawn, jumps.at, jumpSize(lineWidth)),
+                jumps.style,
+                jumpSize(lineWidth),
+              )}
               fill="none"
               stroke={shape.color}
               {...dk(undefined, shape.color)}
@@ -373,7 +503,7 @@ export const ShapeView = memo(function ShapeView({
             />
           ) : (
             <polyline
-              points={shape.points.map((point) => `${point.x},${point.y}`).join(' ')}
+              points={spots(lineDrawn)}
               fill="none"
               stroke={shape.color}
               {...dk(undefined, shape.color)}
@@ -383,53 +513,50 @@ export const ShapeView = memo(function ShapeView({
               strokeDasharray={dashes(shape.dash, lineWidth)}
             />
           )}
-          {type === 'arrow' &&
-            shape.ends !== 'none' &&
-            (shape.ends === 'both' ? [false, true] : [false]).map((first) => {
-              const points = first ? [...shape.points].reverse() : shape.points
-              const end = points[points.length - 1]
-              const start = points[points.length - 2]
-              const angle = Math.atan2(end.y - start.y, end.x - start.x)
-              const arm = (offset: number, length = head) =>
-                `${end.x - length * Math.cos(angle + offset)},${end.y - length * Math.sin(angle + offset)}`
-              const solid = {
-                fill: shape.color,
-                stroke: shape.color,
-                strokeLinejoin: 'round' as const,
-                ...dk(shape.color, shape.color),
-              }
-              if (shape.head === 'oval') {
-                const radius = head * 0.4
-                return (
-                  <circle
-                    key={String(first)}
-                    cx={end.x - radius * Math.cos(angle)}
-                    cy={end.y - radius * Math.sin(angle)}
-                    r={radius}
-                    {...solid}
+          {marks.map((mark) => (
+            <g
+              key={mark.which}
+              fill="none"
+              stroke={shape.color}
+              {...dk(undefined, shape.color)}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              {mark.strokes.map((stroke, index) => (
+                <polyline key={index} points={spots(stroke)} strokeWidth={lineWidth} />
+              ))}
+              {mark.polygon &&
+                (mark.polygon.hollow ? (
+                  <polygon
+                    points={spots(mark.polygon.points)}
+                    strokeWidth={Math.min(lineWidth, 2)}
                   />
-                )
-              }
-              if (shape.head) {
-                const points =
-                  shape.head === 'diamond'
-                    ? `${end.x},${end.y} ${arm(-0.5, head * 0.8)} ${arm(0, head * 1.4)} ${arm(0.5, head * 0.8)}`
-                    : `${end.x},${end.y} ${arm(-0.38, head * 1.25)} ${arm(0.38, head * 1.25)}`
-                return <polygon key={String(first)} points={points} {...solid} />
-              }
-              return (
-                <polyline
-                  key={String(first)}
-                  points={`${arm(-0.52)} ${end.x},${end.y} ${arm(0.52)}`}
-                  fill="none"
-                  stroke={shape.color}
-                  {...dk(undefined, shape.color)}
-                  strokeWidth={lineWidth}
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                />
-              )
-            })}
+                ) : (
+                  <polygon
+                    points={spots(mark.polygon.points)}
+                    fill={shape.color}
+                    {...dk(shape.color, shape.color)}
+                  />
+                ))}
+              {mark.circle &&
+                (mark.circle.hollow ? (
+                  <circle
+                    cx={mark.circle.x}
+                    cy={mark.circle.y}
+                    r={mark.circle.r}
+                    strokeWidth={Math.min(lineWidth, 2)}
+                  />
+                ) : (
+                  <circle
+                    cx={mark.circle.x}
+                    cy={mark.circle.y}
+                    r={mark.circle.r}
+                    fill={shape.color}
+                    {...dk(shape.color, shape.color)}
+                  />
+                ))}
+            </g>
+          ))}
           {type === 'arrow' && !editing && shape.label && <ArrowLabel shape={shape} />}
         </>
       )}
@@ -469,9 +596,17 @@ export const ShapeView = memo(function ShapeView({
             strokeWidth={strokeWidth}
             strokeDasharray={dash}
           />
-          {outline.detail && (
+          {/* while its text is typed the dashes stand for the rules */}
+          {(split ? !editing : outline.detail) && (
             <path
-              d={outline.detail(width, height)}
+              d={
+                split
+                  ? rulesPath(
+                      split.rules.filter((rule) => rule < height),
+                      width,
+                    )
+                  : outline.detail!(width, height)
+              }
               fill="none"
               stroke={stroke}
               {...dk(undefined, stroke)}
@@ -573,22 +708,33 @@ export const ShapeView = memo(function ShapeView({
         <rect
           {...box}
           rx={filled ? 4 : type === 'rectangle' ? (sized ? 0 : 3) : 0}
-          fill={textOnly || frame ? 'transparent' : color}
-          fillOpacity={textOnly || frame ? undefined : fillOpacity}
+          fill={textOnly ? 'transparent' : frame ? ground : color}
+          fillOpacity={textOnly || (frame && !painted) ? undefined : fillOpacity}
           stroke={frame || type === 'rectangle' || type === 'pool' ? stroke : 'none'}
           {...dk(
-            textOnly || frame ? undefined : color,
+            textOnly ? undefined : frame ? ground : color,
             frame || type === 'rectangle' || type === 'pool' ? stroke : undefined,
           )}
-          strokeWidth={frame ? undefined : strokeWidth}
-          strokeDasharray={frame ? '6 4' : dash}
+          strokeWidth={frame && !painted ? undefined : strokeWidth}
+          strokeDasharray={frame && !painted ? '6 4' : dash}
           pointerEvents={frame ? 'stroke' : undefined}
         />
       )}
-      {lane && !shape.vertical && !editing && shape.text && (
-        <LaneLabel text={shape.text} height={height} />
+      {container?.heading && (
+        <rect
+          width={width}
+          height={Math.min(container.heading.height, height)}
+          fill={container.heading.color}
+          stroke={stroke}
+          strokeWidth={strokeWidth}
+          {...dk(container.heading.color, stroke)}
+        />
       )}
-      {'text' in shape && !editing && shape.text && !(lane && !shape.vertical) && (
+      {lane && !shape.vertical && !editing && shape.text && (
+        <LaneLabel text={shape.text} height={height} color={shape.textColor} />
+      )}
+      {split && !editing && type === 'rectangle' && <SectionRows shape={shape} />}
+      {'text' in shape && !editing && shape.text && !split && !(lane && !shape.vertical) && (
         <svg
           x={area.x}
           y={area.y}
@@ -603,9 +749,11 @@ export const ShapeView = memo(function ShapeView({
             height={area.height}
             size={glyph || lane ? 14 : size}
             centered={centered}
+            vertical={vertical}
             spill={sized && !glyph}
             bold={lane || type === 'pool' || shape.bold}
             italic={shape.italic}
+            underline={shape.underline}
             color={shape.textColor}
             halo={shape.halo}
             align={shape.align}

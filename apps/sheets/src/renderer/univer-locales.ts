@@ -10,6 +10,7 @@ import { LocaleService, LocaleType, mergeLocales, type ILocales } from '@univerj
 import type { Lang } from '@genoffice/i18n'
 
 import { translateFor } from './i18n/locale'
+import { parameterName } from './parameter-name'
 import type { UniverRuntime } from './univer-state'
 
 type LocalePack = Record<string, unknown>
@@ -299,6 +300,29 @@ export function hideFromAiLocale(pack: LocalePack, lang: Lang): LocalePack {
   }
 }
 
+/** The formula pack with every argument name in one spelling. */
+export function parameterNameLocale(pack: LocalePack): LocalePack {
+  const formula = pack['sheets-formula']
+  if (!isBranch(formula) || !isBranch(formula.functionList)) return {}
+  const functionList: LocalePack = {}
+  for (const [name, entry] of Object.entries(formula.functionList)) {
+    if (!isBranch(entry) || !isBranch(entry.functionParameter)) {
+      functionList[name] = entry
+      continue
+    }
+    const functionParameter = Object.fromEntries(
+      Object.entries(entry.functionParameter).map(([key, param]) => [
+        key,
+        isBranch(param) && typeof param.name === 'string'
+          ? { ...param, name: parameterName(param.name) }
+          : param,
+      ]),
+    )
+    functionList[name] = { ...entry, functionParameter }
+  }
+  return { 'sheets-formula': { ...formula, functionList } }
+}
+
 interface LocaleOverride {
   default: LocalePack
   functionLinkTitle?: string
@@ -345,6 +369,45 @@ export function overrideLocale(pack: LocalePack, override: LocaleOverride): Loca
   return { ...merged, 'sheets-formula': { ...formula, functionList } }
 }
 
+/// The engine asks its sheets-ui pack for the words of "this splits a merged cell", but ships them
+/// in its sheets pack: without this the box shows the bare keys.
+export function movedConfirmLocale(pack: LocalePack): LocalePack {
+  const ui = pack['sheets-ui']
+  const merge = isBranch(pack.sheets) ? pack.sheets.merge : undefined
+  if (!isBranch(ui) || !isBranch(merge)) return {}
+  return { 'sheets-ui': { ...ui, merge: { ...merge, ...(isBranch(ui.merge) ? ui.merge : {}) } } }
+}
+
+/// Our words for the engine's boxes, laid over its packs: OK and Cancel as in our dialogs, a title
+/// for "cannot sort", which it calls "Tooltip", the two texts of the filter box it lacks, and its
+/// sort question ("Sort Reminder") in the words of our Sort Warning, which asks the same.
+export function engineBoxWords(lang: Lang): LocalePack {
+  const t = translateFor(lang)
+  const ok = t('dlgOk')
+  const cancel = t('dlgCancel')
+  return {
+    'sheets-ui': {
+      button: { confirm: ok, cancel },
+      filter: {
+        confirm: { error: t('dlgProblemTitle'), notAllowedToInsertRange: t('dlgInsertInFilter') },
+      },
+    },
+    'sheets-sort-ui': {
+      dialog: {
+        confirm: ok,
+        cancel,
+        'sort-reminder': t('dlgSortWarningTitle'),
+        'sort-reminder-desc': t('dlgSortWarningText'),
+        'sort-reminder-ext': t('dlgSortWarningExpand'),
+        'sort-reminder-no': t('dlgSortWarningKeep'),
+      },
+      info: { tooltip: t('dlgProblemTitle') },
+    },
+    'sheets-formula-ui': { rangeSelector: { confirm: ok, cancel } },
+    'sheets-data-validation-ui': { alert: { ok } },
+  }
+}
+
 export function univerLocaleFor(lang: string): LocaleType | null {
   return UNIVER_LOCALES[lang]?.type ?? null
 }
@@ -356,17 +419,22 @@ export async function loadUniverLocale(lang: string, overrides = true): Promise<
   const packs = (await entry.load()).map((mod) => mod.default)
   const base = mergeLocales(...packs) as LocalePack
   const override = overrides ? await UNIVER_LOCALE_OVERRIDES[lang]?.() : undefined
-  return override ? overrideLocale(base, override) : base
+  const merged = override ? overrideLocale(base, override) : base
+  return { ...merged, ...parameterNameLocale(merged) }
 }
 
 export async function applyUniverLocale(runtime: UniverRuntime, lang: Lang): Promise<void> {
   const entry = UNIVER_LOCALES[lang]
+  const localeService = runtime.univer.__getInjector().get(LocaleService)
+  // a language without a pack keeps the engine's English, which boots first
+  localeService.load({ [LocaleType.EN_US]: engineBoxWords(lang) } as unknown as ILocales)
   const merged = await loadUniverLocale(lang)
   if (!entry || !merged) return
   Object.assign(merged, numberAsTextAlertLocale(merged))
   Object.assign(merged, insertRowsBelowLocale(merged))
   Object.assign(merged, hideFromAiLocale(merged, lang))
-  const localeService = runtime.univer.__getInjector().get(LocaleService)
+  Object.assign(merged, movedConfirmLocale(merged))
   localeService.load({ [entry.type]: merged } as unknown as ILocales)
+  localeService.load({ [entry.type]: engineBoxWords(lang) } as unknown as ILocales)
   localeService.setLocale(entry.type)
 }

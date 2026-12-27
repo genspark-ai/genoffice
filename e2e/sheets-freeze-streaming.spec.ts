@@ -134,23 +134,30 @@ test.describe('sheets: frozen top row survives streamed scrolling', () => {
 
       // Jump far past the initial window; the advancing window evicts the old
       // one. Before the fix this null-wiped row 1 and A1 went blank.
-      await sheets.evaluate(() => {
-        const debug = (window as unknown as Record<string, unknown>).__genofficeDebug as {
-          univerAPI: {
-            getActiveWorkbook(): {
-              setActiveRange(range: unknown): void
-              getActiveSheet(): {
-                getRange(r: number, c: number): unknown
-                scrollToCell(row: number, column: number): void
+      // The scroll controller registers once the grid has rendered, which on a
+      // workbook this size can be after its first cells are readable.
+      await expect(async () => {
+        const firstVisibleRow = await sheets.evaluate(() => {
+          const debug = (window as unknown as Record<string, unknown>).__genofficeDebug as {
+            univerAPI: {
+              getActiveWorkbook(): {
+                setActiveRange(range: unknown): void
+                getActiveSheet(): {
+                  getRange(r: number, c: number): unknown
+                  scrollToCell(row: number, column: number): void
+                  getScrollState(): { sheetViewStartRow: number }
+                }
               }
             }
           }
-        }
-        const workbook = debug.univerAPI.getActiveWorkbook()
-        const ws = workbook.getActiveSheet()
-        workbook.setActiveRange(ws.getRange(59_999, 0))
-        ws.scrollToCell(59_999, 0)
-      })
+          const workbook = debug.univerAPI.getActiveWorkbook()
+          const ws = workbook.getActiveSheet()
+          workbook.setActiveRange(ws.getRange(59_999, 0))
+          ws.scrollToCell(59_999, 0)
+          return ws.getScrollState().sheetViewStartRow
+        })
+        expect(firstVisibleRow).toBeGreaterThan(50_000)
+      }).toPass({ timeout: 30_000 })
       await sheets.waitForTimeout(4_000)
       await sheets.mouse.move(700, 400)
       await sheets.mouse.wheel(0, 2_000)

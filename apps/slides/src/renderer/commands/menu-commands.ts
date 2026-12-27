@@ -38,6 +38,8 @@ import * as tableActions from '../table-actions'
 import { isTextAnchor, isTextVert, type TextAnchor } from '../text-direction'
 import { expandRange, wholeTable } from '../table-range'
 import type { ZoomMode } from '../zoom-actions'
+import { isModalOpen, openFindPanel } from '../modal-open'
+import { isTextUndoTarget } from '../undo-routing'
 
 type ParaAlign = 'left' | 'center' | 'right' | 'justify'
 type AlignOp = Parameters<typeof arrangeActions.alignSelected>[1]
@@ -217,9 +219,11 @@ const playFrom =
     showActions.startSlideShow(ctx, fromStart)
   }
 
-// an open text edit is committed first, as pressing the ribbon's Find button always did
+// an open text edit is committed first, as pressing the ribbon's Find button always did;
+// under a modal dialog nothing happens, not even that
 const openFind: Handler = whenIdle((ctx) => {
-  void flushActiveEdit(ctx).then(() => ctx.setFindOpen(true))
+  if (isModalOpen()) return
+  void flushActiveEdit(ctx).then(() => openFindPanel(ctx.setFindOpen))
 })
 
 const reorder = (dir: ReorderDirection): Handler =>
@@ -630,6 +634,30 @@ const MASTER_GUIDE_COMMANDS: ReadonlySet<CommandId> = new Set([
   'toggle-guides',
 ])
 
+/** What still runs under a modal dialog: saving, the view's zoom, and editing in the dialog's own fields.
+ *  Not Open: it puts another deck under the dialog. */
+const UNDER_MODAL: ReadonlySet<CommandId> = new Set([
+  'save',
+  'save-as',
+  'zoom-in',
+  'zoom-out',
+  'zoom-reset',
+])
+const FIELD_COMMANDS: ReadonlySet<CommandId> = new Set([
+  'undo',
+  'redo',
+  'cut',
+  'copy',
+  'paste',
+  'paste-match-formatting',
+])
+
+function runsUnderModal(id: CommandId): boolean {
+  if (UNDER_MODAL.has(id)) return true
+  if (id === 'copy' && window.getSelection()?.isCollapsed === false) return true
+  return FIELD_COMMANDS.has(id) && isTextUndoTarget(document.activeElement as HTMLElement | null)
+}
+
 export function runMenuCommand(
   id: CommandId,
   ctx: ActionCtx,
@@ -637,6 +665,7 @@ export function runMenuCommand(
   payload?: string,
   viaKey?: boolean,
 ): void {
+  if (isModalOpen() && !runsUnderModal(id)) return
   if (ctx.masterItems) {
     const view = MASTER_VIEWS[id]
     if (id === 'save') host.save()

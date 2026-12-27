@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test'
 import { mkdtemp, readFile, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { blankBoard } from '../apps/whiteboard/src/shared/board'
+import { onePage } from '../apps/whiteboard/tests/one-page'
 import { launchShell, closeAndSaveVideo, waitForPageWithUrl } from './helpers'
 
 test('an object is given an address, which its mark opens, and which is saved with it', async () => {
@@ -11,31 +11,33 @@ test('an object is given an address, which its mark opens, and which is saved wi
   const source = join(dir, 'link.whiteboard')
   await writeFile(
     source,
-    JSON.stringify({
-      ...blankBoard('link'),
-      shapes: [
-        {
-          id: 'b',
-          type: 'rectangle',
-          x: 100,
-          y: 300,
-          width: 200,
-          height: 100,
-          color: '#bfdbfe',
-          text: 'Plan',
-        },
-        {
-          id: 'a',
-          type: 'rectangle',
-          x: 100,
-          y: 100,
-          width: 200,
-          height: 100,
-          color: '#bfdbfe',
-          text: 'Spec',
-        },
-      ],
-    }),
+    JSON.stringify(
+      onePage(
+        [
+          {
+            id: 'b',
+            type: 'rectangle',
+            x: 100,
+            y: 300,
+            width: 200,
+            height: 100,
+            color: '#bfdbfe',
+            text: 'Plan',
+          },
+          {
+            id: 'a',
+            type: 'rectangle',
+            x: 100,
+            y: 100,
+            width: 200,
+            height: 100,
+            color: '#bfdbfe',
+            text: 'Spec',
+          },
+        ],
+        'link',
+      ),
+    ),
   )
   const launched = await launchShell({
     onboardingSeen: true,
@@ -107,7 +109,7 @@ test('an object is given an address, which its mark opens, and which is saved wi
 
     await board.keyboard.press('ControlOrMeta+S')
     await expect
-      .poll(async () => JSON.parse(await readFile(source, 'utf8')).shapes[1].link)
+      .poll(async () => JSON.parse(await readFile(source, 'utf8')).pages[0].shapes[1].link)
       .toBe('https://example.com/spec')
 
     // the panel, still open, follows the selection to the address this object has

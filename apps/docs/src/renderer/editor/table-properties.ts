@@ -56,6 +56,16 @@ function fixedGridWidths(table: PmNode, columnCount: number, contentWidthPx: num
   )
 }
 
+/** how wide AutoFit Fixed leaves the selected table: the sum of the grid it writes */
+export function fixedTableWidthPx(state: EditorState, contentWidthPx: number): number {
+  const selected = selectedTable(state)
+  if (!selected) return 0
+  return fixedGridWidths(selected.node, selected.rect.map.width, contentWidthPx).reduce(
+    (sum, width) => sum + width,
+    0,
+  )
+}
+
 /**
  * Word's AutoFit modes:
  * - contents: auto layout with no preferred table width
@@ -71,6 +81,10 @@ export function setTableAutoFit(mode: TableAutoFitMode, contentWidthPx: number):
     const tablePatch: Record<string, unknown> = {
       tblAutoFit: mode,
       tblAutoFitEdited: true,
+      // the mode says what w:tblW is
+      tblWidth: null,
+      tblWidthEdited: false,
+      ...(mode === 'fixed' ? {} : { tblFixedLayout: false, tblDxaWidth: false }),
     }
 
     if (mode === 'contents') {

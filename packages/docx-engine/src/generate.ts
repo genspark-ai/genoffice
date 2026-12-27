@@ -1,4 +1,5 @@
 import { sdtCheckboxGlyphs, sdtCheckboxIsChecked, syncSdtCheckbox } from './checkbox-control'
+import { REFLECTION_END_ALPHA } from './parse-drawing-geometry'
 import { setDrawingRelSize, setVmlRelSize, type RelSize } from './relative-size'
 import type {
   CellMargins,
@@ -22,11 +23,14 @@ import type {
   TabStop,
   TableCell,
   TableModel,
+  TablePreferredWidth,
   AnchorWrapDistances,
 } from './types'
 import { CHAPTER_SEPARATORS, COMBINE_BRACKETS } from './types'
+import { noteTurnRoom, turnRoomEmu, turnedExtentOf } from './picture-turn'
 import { escapeXmlAttr, escapeXmlText } from './xml-utils'
 import { anchorWrapOf } from './anchor-wrap'
+import { setPictureHyperlink, type PictureHyperlink } from './picture-hyperlink'
 import {
   injectIntoParagraph,
   paragraphPermMarkers,
@@ -91,6 +95,8 @@ export interface ImagePatch {
   flipV?: boolean
   /** alternative text (wp:docPr descr); '' removes it; undefined keeps */
   altText?: string
+  /** where the picture leads when followed; null takes the link off; undefined keeps */
+  hyperlink?: PictureHyperlink | null
   /** source crop (a:srcRect) as fractions of the picture; the bytes stay; undefined keeps */
   crop?: { l: number; t: number; r: number; b: number }
 }
@@ -129,6 +135,7 @@ export function setDrawingAltText(xml: string, alt: string): string {
 export function patchImageParagraphXml(xml: string, patch: ImagePatch): string {
   let out = xml
   if (patch.altText !== undefined) out = setDrawingAltText(out, patch.altText)
+  if (patch.hyperlink !== undefined) out = setPictureHyperlink(out, patch.hyperlink)
   if (patch.crop) out = setPictureCrop(out, patch.crop)
   if (patch.rotDeg !== undefined || patch.flipH !== undefined || patch.flipV !== undefined) {
     // rotation/flip live on the pic's own xfrm, not an anchored textbox sibling's
@@ -161,31 +168,12 @@ export function patchImageParagraphXml(xml: string, patch: ImagePatch): string {
       out = out.replace(/<a:ext[^>]*\/>/, resize)
     }
   }
-  // Word lays the drawing out against the unrotated wp:extent plus
-  // wp:effectExtent: a 90°/270° turn of a non-square picture needs the extra
-  // bounding-box space recorded there or Word crops / misplaces it. Recompute
-  // only when rotation changes, or the size changes while a rotation is in
-  // effect — flips leave the bounding box alone, and untouched drawings keep
-  // their original effectExtent (possibly Word-authored shadow/glow padding).
-  {
-    const rotM = /<pic:spPr[^>]*>[\s\S]*?<a:xfrm[^>]*?\brot="(-?\d+)"/.exec(out)
-    const extM = /<wp:extent[^>]*?\bcx="(\d+)"[^>]*?\bcy="(\d+)"/.exec(out)
-    const touchRot = patch.rotDeg !== undefined
-    const touchSize = !!(patch.widthPx && patch.heightPx)
-    if (extM && (touchRot || (touchSize && rotM))) {
-      const rad = (((rotM ? Number(rotM[1]) : 0) / 60000) * Math.PI) / 180
-      const cx = Number(extM[1])
-      const cy = Number(extM[2])
-      const bw = Math.abs(cx * Math.cos(rad)) + Math.abs(cy * Math.sin(rad))
-      const bh = Math.abs(cx * Math.sin(rad)) + Math.abs(cy * Math.cos(rad))
-      const dx = Math.max(0, Math.round((bw - cx) / 2))
-      const dy = Math.max(0, Math.round((bh - cy) / 2))
-      const ee = `<wp:effectExtent l="${dx}" t="${dy}" r="${dx}" b="${dy}"/>`
-      if (/<wp:effectExtent\b[^>]*\/>/.test(out))
-        out = out.replace(/<wp:effectExtent\b[^>]*\/>/, ee)
-      else out = out.replace(/(<wp:extent\b[^>]*\/?>)/, `$1${ee}`)
-    }
-  }
+  // untouched drawings, and ones only flipped, keep their wp:effectExtent
+  if (
+    patch.rotDeg !== undefined ||
+    (patch.widthPx && patch.heightPx && turnedExtentOf(out)?.rotDeg)
+  )
+    out = noteTurnRoom(xml, out)
   if (patch.align !== undefined) {
     out = out.replace(/<w:jc w:val="[^"]*"\/>/, '')
     out = out.replace(/<w:pPr\s*\/>/, '<w:pPr></w:pPr>')
@@ -3325,6 +3313,12 @@ function setTblPrChild(tblPr: string, name: string, xml: string | null): string 
   return `${open}${children.map((child) => child.xml).join('')}</w:tblPr>`
 }
 
+function preferredWidthXml(width: TablePreferredWidth): string {
+  if (width.type === 'pct') return `<w:tblW w:w="${Math.round(width.pct * 50)}" w:type="pct"/>`
+  if (width.type === 'dxa') return `<w:tblW w:w="${Math.round(width.twips)}" w:type="dxa"/>`
+  return '<w:tblW w:w="0" w:type="auto"/>'
+}
+
 function tableLookXml(look: NonNullable<TableModel['tableLook']>): string {
   const val =
     (look.firstRow ? 0x20 : 0) |
@@ -3660,6 +3654,8 @@ function tableModelXml(
       `<w:tblLayout w:type="${effectiveAutoFit === 'fixed' ? 'fixed' : 'autofit'}"/>`,
     )
   }
+  if (model.preferredWidth)
+    tblPr = setTblPrChild(tblPr, 'w:tblW', preferredWidthXml(model.preferredWidth))
   // an edited indent replaces the original w:tblInd; AutoFit Window resets it to
   // zero, and Word then drops the element (probe 2026-11-23)
   if (originalTblPr && model.indentTwips !== undefined) {
@@ -3778,15 +3774,8 @@ function resizeDrawingExtents(xml: string, widthPx: number, heightPx: number): s
 export function inlinePictureDrawingXml(o: InlinePictureXmlOptions): string {
   const cx = Math.max(1, Math.round(o.widthPx * EMU_PER_PX))
   const cy = Math.max(1, Math.round(o.heightPx * EMU_PER_PX))
-  // Word lays the drawing out against the unrotated wp:extent plus
-  // wp:effectExtent: a rotated non-square picture needs the bounding-box
-  // overflow recorded there (same math as patchImageParagraphXml)
   const rot = o.rotDeg ? ((Math.round(o.rotDeg) % 360) + 360) % 360 : 0
-  const rad = (rot * Math.PI) / 180
-  const bw = Math.abs(cx * Math.cos(rad)) + Math.abs(cy * Math.sin(rad))
-  const bh = Math.abs(cx * Math.sin(rad)) + Math.abs(cy * Math.cos(rad))
-  const eeX = Math.max(0, Math.round((bw - cx) / 2))
-  const eeY = Math.max(0, Math.round((bh - cy) / 2))
+  const room = turnRoomEmu(cx, cy, rot)
   const id = String(o.docPrId)
   const name = `Picture ${id}`
   const blip = o.svgRId
@@ -3795,7 +3784,7 @@ export function inlinePictureDrawingXml(o: InlinePictureXmlOptions): string {
   return (
     '<w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0">' +
     `<wp:extent cx="${cx}" cy="${cy}"/>` +
-    `<wp:effectExtent l="${eeX}" t="${eeY}" r="${eeX}" b="${eeY}"/>` +
+    `<wp:effectExtent l="${room.x}" t="${room.y}" r="${room.x}" b="${room.y}"/>` +
     `<wp:docPr id="${id}" name="${name}"${o.altText ? ` descr="${escapeXmlAttr(o.altText)}"` : ''}/>` +
     '<a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">' +
     '<a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">' +
@@ -4831,10 +4820,12 @@ function runFragmentXml(run: Run, insideLink: boolean): string {
 
 const EMU_PER_POINT = 12700
 
-/** a w14 colour with its transparency, as the reader takes it back */
+/** a w14 colour as the reader takes it back: w14:alpha is how transparent the colour is */
 function w14ColorXml(color: string, alpha: number | undefined): string {
   const inner =
-    alpha !== undefined && alpha < 1 ? `<w14:alpha w14:val="${Math.round(alpha * 100000)}"/>` : ''
+    alpha !== undefined && alpha < 1
+      ? `<w14:alpha w14:val="${Math.round((1 - alpha) * 100000)}"/>`
+      : ''
   const hex = escapeXmlAttr(color)
   return inner
     ? `<w14:srgbClr w14:val="${hex}">${inner}</w14:srgbClr>`
@@ -4900,12 +4891,31 @@ function w14GlowXml(glow: TextGlow): string {
   return `<w14:glow w14:rad="${rad}">${w14ColorXml(glow.color, glow.alpha)}</w14:glow>`
 }
 
+/** the corner or side Office anchors a shadow at: the one it is thrown away from */
+const SHADOW_ANCHORS: Record<number, string> = {
+  0: 'l',
+  45: 'tl',
+  90: 't',
+  135: 'tr',
+  180: 'r',
+  225: 'br',
+  270: 'b',
+  315: 'bl',
+}
+
 function w14ShadowXml(shadow: TextShadow): string {
+  const { sx, sy, kx, ky, algn } = shadow.shape ?? {
+    sx: 100000,
+    sy: 100000,
+    kx: 0,
+    ky: 0,
+    algn: SHADOW_ANCHORS[shadow.dirDeg] ?? 'tl',
+  }
   return (
     `<w14:shadow w14:blurRad="${Math.round(shadow.blurPt * EMU_PER_POINT)}" ` +
     `w14:dist="${Math.round(shadow.distPt * EMU_PER_POINT)}" ` +
     `w14:dir="${Math.round(shadow.dirDeg * 60000)}" ` +
-    'w14:sx="100000" w14:sy="100000" w14:kx="0" w14:ky="0" w14:algn="tl">' +
+    `w14:sx="${sx}" w14:sy="${sy}" w14:kx="${kx}" w14:ky="${ky}" w14:algn="${escapeXmlAttr(algn)}">` +
     `${w14ColorXml(shadow.color, shadow.alpha)}</w14:shadow>`
   )
 }
@@ -4914,7 +4924,7 @@ function w14ReflectionXml(reflection: TextReflection): string {
   const pct = (v: number) => Math.round(v * 100000)
   return (
     `<w14:reflection w14:blurRad="${Math.round(reflection.blurPt * EMU_PER_POINT)}" ` +
-    `w14:stA="${pct(reflection.startAlpha)}" w14:stPos="0" w14:endA="300" ` +
+    `w14:stA="${pct(reflection.startAlpha)}" w14:stPos="0" w14:endA="${pct(reflection.endAlpha ?? REFLECTION_END_ALPHA)}" ` +
     `w14:endPos="${pct(reflection.endPos)}" ` +
     `w14:dist="${Math.round(reflection.distPt * EMU_PER_POINT)}" ` +
     'w14:dir="5400000" w14:fadeDir="5400000" w14:sx="100000" w14:sy="-100000" ' +

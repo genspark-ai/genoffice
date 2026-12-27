@@ -104,9 +104,10 @@ test.describe('the same bytes under three names', () => {
       await page.getByText('Hide the selection from AI', { exact: true }).click({ timeout: 15_000 })
       const dialog = page.locator('.redact-dialog')
       await expect(dialog).toBeVisible()
+      await expect(dialog.locator('input')).toHaveValue('Hidden content 1')
       await dialog.locator('input').fill('customer phone')
       await page.screenshot({ path: screenshotPath('demo-4-md-dialog') })
-      await dialog.locator('button.primary, .redact-dialog-btn.primary').last().click()
+      await dialog.locator('.btn-primary').click()
       await expect(dialog).toHaveCount(0)
       await page.screenshot({ path: screenshotPath('demo-5-md-marked') })
 

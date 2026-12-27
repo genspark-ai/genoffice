@@ -6,7 +6,10 @@
  * this only sends back the whole new list.
  */
 import React, { useState } from 'react'
+import { fieldLabel } from '@genoffice/ui'
+import { useModalDialog } from './modal-dialog'
 import { useI18n } from '../i18n/locale'
+import { slideLabel, slideName } from '../slide-label'
 import type { CustomShow } from '../slideshow-utils'
 
 /** Generate a show id (timestamp + random suffix, avoiding collisions when created in the same millisecond) */
@@ -22,6 +25,7 @@ export function isShowSlideIndex(i: unknown, slideCount: number): i is number {
 export function CustomShowDialog({
   shows,
   slideCount,
+  slideTitles = [],
   onChange,
   onPlay,
   onClose,
@@ -29,10 +33,13 @@ export function CustomShowDialog({
   shows: CustomShow[]
   /** Document page count (checkbox list; stale out-of-range indexes filtered at render/show time) */
   slideCount: number
+  /** '' for a slide without a title */
+  slideTitles?: readonly string[]
   onChange: (shows: CustomShow[]) => void
   onPlay: (show: CustomShow) => void
   onClose: () => void
 }) {
+  const { titleId, dialogProps } = useModalDialog(onClose)
   const { t } = useI18n()
   const [selId, setSelId] = useState<string | null>(shows[0]?.id ?? null)
   const sel = shows.find((s) => s.id === selId) ?? null
@@ -79,18 +86,12 @@ export function CustomShowDialog({
 
   return (
     <div className="modal-backdrop">
-      <div
-        className="modal csd"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="csd-title"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <h2 id="csd-title">{t('paneCsdTitle')}</h2>
-        <div className="csd-body">
+      <div className="modal dlg csd" {...dialogProps}>
+        <h2 id={titleId}>{t('paneCsdTitle')}</h2>
+        <div className="dlg-body csd-body">
           <div className="csd-shows">
             <div
-              className="csd-list"
+              className="dlg-list"
               role="listbox"
               aria-label={t('paneCsdTitle')}
               onKeyDown={(e) => {
@@ -115,7 +116,7 @@ export function CustomShowDialog({
                   className={`csd-item${s.id === selId ? ' active' : ''}`}
                   onClick={() => setSelId(s.id)}
                 >
-                  {s.name}
+                  <span className="csd-item-name">{s.name}</span>
                   <span className="csd-item-count">
                     {t('paneCsdPageCount', {
                       n: s.slideIndices.filter((i) => isShowSlideIndex(i, slideCount)).length,
@@ -125,16 +126,18 @@ export function CustomShowDialog({
               ))}
             </div>
             <div className="csd-list-actions">
-              <button onClick={addShow}>{t('paneCsdNew')}</button>
-              <button disabled={!sel} onClick={removeShow}>
+              <button type="button" className="dlg-options" onClick={addShow}>
+                {t('paneCsdNew')}
+              </button>
+              <button type="button" className="dlg-options" disabled={!sel} onClick={removeShow}>
                 {t('paneCsdDelete')}
               </button>
             </div>
           </div>
           {sel ? (
             <div className="csd-detail">
-              <label>
-                {t('paneCsdName')}
+              <label className="dlg-field">
+                <span className="dlg-label">{fieldLabel(t('paneCsdName'))}</span>
                 <input
                   type="text"
                   value={sel.name}
@@ -145,29 +148,29 @@ export function CustomShowDialog({
               <div className="csd-columns">
                 <div className="csd-col">
                   <div className="csd-col-title">{t('paneCsdAllSlides')}</div>
-                  <div className="csd-list csd-pages">
+                  <div className="dlg-list csd-pages">
                     {Array.from({ length: slideCount }, (_, i) => (
-                      <label key={i} className="csd-page">
+                      <label key={i} className="dlg-check csd-page">
                         <input
                           type="checkbox"
                           checked={selIndices.includes(i)}
                           onChange={() => togglePage(i)}
                         />
-                        {t('paneCsdSlideN', { n: i + 1 })}
+                        <span className="csd-slide">{slideLabel(t, i, slideTitles[i])}</span>
                       </label>
                     ))}
                   </div>
                 </div>
                 <div className="csd-col">
                   <div className="csd-col-title">{t('paneCsdOrder')}</div>
-                  <div className="csd-list csd-pages">
+                  <div className="dlg-list csd-pages">
                     {selIndices.length === 0 && (
                       <div className="csd-empty">{t('paneCsdOrderEmpty')}</div>
                     )}
                     {selIndices.map((slideIdx, posInShow) => (
                       <div key={`${slideIdx}-${posInShow}`} className="csd-order-item">
-                        <span>
-                          {posInShow + 1}. {t('paneCsdSlideN', { n: slideIdx + 1 })}
+                        <span className="csd-slide">
+                          {posInShow + 1}. {slideName(t, slideIdx, slideTitles[slideIdx])}
                         </span>
                         <span className="csd-order-btns">
                           <button

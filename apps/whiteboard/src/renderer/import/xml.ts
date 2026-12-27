@@ -26,15 +26,30 @@ export function decodeEntities(value: string): string {
 }
 
 /** The words of an HTML label, a line for every block and break. */
+/**
+ * The text up to its last `>` and what follows it. No tag closes in what follows, and a
+ * pattern for tags would read to the end from each `<` there to find that out.
+ */
+export function closedPart(value: string): [string, string] {
+  const end = value.lastIndexOf('>') + 1
+  return [value.slice(0, end), value.slice(end)]
+}
+
+const blankEnd = (line: string) => {
+  let end = line.length
+  while (end > 0 && (line[end - 1] === ' ' || line[end - 1] === '\t')) end--
+  return line.slice(0, end)
+}
+
 export function htmlText(value: string): string {
   if (!value.includes('<')) return decodeEntities(value).trim()
-  return decodeEntities(
-    value
-      .replace(/<br\s*\/?>/gi, '\n')
-      .replace(/<\/(?:div|p|li|h[1-6]|tr)\s*>/gi, '\n')
-      .replace(/<[^>]*>/g, ''),
+  const [closed, rest] = closedPart(
+    value.replace(/<br\s*\/?>/gi, '\n').replace(/<\/(?:div|p|li|h[1-6]|tr)\s*>/gi, '\n'),
   )
-    .replace(/[ \t]+\n/g, '\n')
+  return decodeEntities(closed.replace(/<[^>]*>/g, '') + rest)
+    .split('\n')
+    .map((line, at, lines) => (at < lines.length - 1 ? blankEnd(line) : line))
+    .join('\n')
     .replace(/\n{2,}/g, '\n')
     .trim()
 }

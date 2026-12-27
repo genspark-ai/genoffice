@@ -32,12 +32,16 @@ afterEach(() => {
 function Harness({
   options = OPTIONS,
   initial = 'a',
+  ...more
 }: {
   options?: DropdownOption[]
   initial?: string
+  typeToPick?: boolean
+  ariaLabel?: string
 }) {
   const [value, setValue] = useState(initial)
   return createElement(Dropdown, {
+    ...more,
     value,
     options,
     onPick: (next: string) => {
@@ -47,7 +51,7 @@ function Harness({
   })
 }
 
-const mount = (props: { options?: DropdownOption[]; initial?: string } = {}) => {
+const mount = (props: Parameters<typeof Harness>[0] = {}) => {
   act(() => root.render(createElement(Harness, props)))
   return host
 }
@@ -192,5 +196,67 @@ describe('Dropdown active option exposure', () => {
     expect(
       new Set([...host.querySelectorAll<HTMLElement>('[role="option"]')].map((o) => o.id)).size,
     ).toBe(6)
+  })
+})
+
+describe('Dropdown typing', () => {
+  it('moves the active option while open and picks it on Enter', () => {
+    const scope = mount()
+    press(scope, 'Enter')
+    press(scope, 'g')
+    expect(activeOption(scope)?.textContent).toBe('Gamma')
+    expect(onPick).not.toHaveBeenCalled()
+    press(scope, 'Enter')
+    expect(onPick).toHaveBeenCalledWith('c')
+  })
+
+  it('picks from the closed control only where asked to', () => {
+    press(mount(), 'b')
+    expect(onPick).not.toHaveBeenCalled()
+    const scope = mount({ typeToPick: true })
+    press(scope, 'b')
+    expect(onPick).toHaveBeenCalledWith('b')
+    expect(listbox(scope)).toBeNull()
+  })
+
+  it('leaves shortcuts to the app', () => {
+    press(mount({ typeToPick: true }), 'b', { metaKey: true })
+    expect(onPick).not.toHaveBeenCalled()
+  })
+
+  it('goes by a page of rows', () => {
+    const scope = mount()
+    press(scope, 'Enter')
+    press(scope, 'PageDown')
+    expect(activeOption(scope)?.textContent).toBe('Gamma')
+    press(scope, 'PageUp')
+    expect(activeOption(scope)?.textContent).toBe('Alpha')
+  })
+
+  it("keeps the arrows' place when the list scrolls under a resting pointer", () => {
+    const scope = mount()
+    press(scope, 'Enter')
+    press(scope, 'End')
+    const first = scope.querySelector('[role=option]')!
+    const move = (movementX: number) => {
+      const event = new MouseEvent('mousemove', { bubbles: true })
+      Object.defineProperty(event, 'movementX', { value: movementX })
+      act(() => first.dispatchEvent(event))
+    }
+    move(0)
+    expect(activeOption(scope)?.textContent).toBe('Gamma')
+    move(2)
+    expect(activeOption(scope)?.textContent).toBe('Alpha')
+  })
+
+  it('opens with the arrows to the side in a form', () => {
+    press(mount(), 'ArrowRight')
+    expect(listbox(host)).toBeNull()
+    press(mount({ typeToPick: true }), 'ArrowRight')
+    expect(listbox(host)?.getAttribute('tabindex')).toBe('-1')
+  })
+
+  it('tells the current choice beside a name of its own', () => {
+    expect(trigger(mount({ ariaLabel: 'Letter' })).getAttribute('aria-description')).toBe('Alpha')
   })
 })

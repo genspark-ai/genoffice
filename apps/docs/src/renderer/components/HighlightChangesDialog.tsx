@@ -66,14 +66,9 @@ export function HighlightChangesDialog({
   const [moves, setMoves] = useState(trackMoves)
 
   return (
-    <div
-      className="modal-backdrop"
-      ref={keys.ref}
-      onKeyDown={keys.onKeyDown}
-      onMouseDown={(e) => e.target === e.currentTarget && onClose()}
-    >
+    <div className="modal-backdrop" ref={keys.ref} onKeyDown={keys.onKeyDown}>
       <form
-        className="modal gs-form tco-dialog hlc-dialog"
+        className="modal dlg review-dlg gs-form tco-dialog hlc-dialog highlight-changes-dialog"
         noValidate
         onSubmit={(e) => {
           e.preventDefault()
@@ -82,43 +77,45 @@ export function HighlightChangesDialog({
         }}
       >
         <h2>{t('ribbonHlcTitle')}</h2>
-        <label className="tco-check">
-          <input
-            type="checkbox"
-            name="track-changes"
-            checked={track}
-            disabled={trackLocked}
-            onChange={(e) => setTrack(e.target.checked)}
-          />
-          {t('ribbonHlcTrack')}
-        </label>
-        <label className="tco-check">
-          <input
-            type="checkbox"
-            name="track-moves"
-            checked={moves}
-            onChange={(e) => setMoves(e.target.checked)}
-          />
-          {t('ribbonHlcMoves')}
-        </label>
-        <label className="tco-check">
-          <input
-            type="checkbox"
-            checked={onScreen}
-            onChange={(e) => setOnScreen(e.target.checked)}
-          />
-          {t('ribbonHlcScreen')}
-        </label>
-        {/* until it is ticked or cleared here, a print draws the markup the screen shows */}
-        <label className="tco-check">
-          <input
-            type="checkbox"
-            name="highlight-print"
-            checked={print ?? onScreen}
-            onChange={(e) => setPrint(e.target.checked)}
-          />
-          {t('ribbonHlcPrint')}
-        </label>
+        <div className="dlg-body">
+          <label className="dlg-check tco-check">
+            <input
+              type="checkbox"
+              name="track-changes"
+              checked={track}
+              disabled={trackLocked}
+              onChange={(e) => setTrack(e.target.checked)}
+            />
+            {t('ribbonHlcTrack')}
+          </label>
+          <label className="dlg-check tco-check">
+            <input
+              type="checkbox"
+              name="track-moves"
+              checked={moves}
+              onChange={(e) => setMoves(e.target.checked)}
+            />
+            {t('ribbonHlcMoves')}
+          </label>
+          <label className="dlg-check tco-check">
+            <input
+              type="checkbox"
+              checked={onScreen}
+              onChange={(e) => setOnScreen(e.target.checked)}
+            />
+            {t('ribbonHlcScreen')}
+          </label>
+          {/* until it is ticked or cleared here, a print draws the markup the screen shows */}
+          <label className="dlg-check tco-check">
+            <input
+              type="checkbox"
+              name="highlight-print"
+              checked={print ?? onScreen}
+              onChange={(e) => setPrint(e.target.checked)}
+            />
+            {t('ribbonHlcPrint')}
+          </label>
+        </div>
         <div className="modal-actions">
           <button
             type="button"

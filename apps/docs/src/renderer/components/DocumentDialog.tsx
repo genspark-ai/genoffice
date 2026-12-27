@@ -1,13 +1,15 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { DEFAULT_LINE_PITCH_TWIPS, gutterSide } from '@genoffice/docx-engine'
 import type { DocGrid, DrawingGrid, SectionSettings } from '@genoffice/docx-engine'
 import type { SectionScope } from '../commands/menu-commands'
 import type { PageDefault } from '../design-default'
 import { useI18n, type StringKey } from '../i18n/locale'
 import { ApplyToSelect, defaultScope } from './ApplyToSelect'
+import { PagePreview } from './DialogPreviews'
 import { LengthInput } from './LengthInput'
 import { marginsFitPage, type PageMargins } from './MarginDialog'
 import { useModalKeys } from './modal-keys'
+import { NumberSpin, SpinField } from '@genoffice/ui'
 import { sectionVertical } from '../pagination-sections'
 import {
   CHAR_GRIDS,
@@ -264,6 +266,13 @@ export function DocumentDialog({
   const { t } = useI18n()
   const keys = useModalKeys(onClose)
   const [tab, setTab] = useState<Tab>('margins')
+  // a tab is never narrower than the ones seen before it, so the dialog does not jump about
+  const panel = useRef<HTMLDivElement>(null)
+  const [panelWidth, setPanelWidth] = useState<number>()
+  const pickTab = (next: Tab) => {
+    setPanelWidth(panel.current?.offsetWidth || undefined)
+    setTab(next)
+  }
   const [opened] = useState<DocumentDialogValue>(() => ({
     margins: marginsWithoutGutter(section),
     mirror,
@@ -387,54 +396,59 @@ export function DocumentDialog({
           : labelKey,
     )
     return (
-      <label>
-        {label}
-        <LengthInput
-          value={value.margins[side]}
-          min={0}
-          max={side === 'left' || side === 'right' ? section.pageWidth : section.pageHeight}
-          ariaLabel={label}
-          live
-          onCommit={(twips) =>
-            setValue((v) => ({ ...v, margins: { ...v.margins, [side]: twips ?? 0 } }))
-          }
-          onEnter={onEnter}
-        />
+      <label className="dlg-field">
+        <span className="dlg-label">{label}</span>
+        <SpinField>
+          <LengthInput
+            value={value.margins[side]}
+            min={0}
+            max={side === 'left' || side === 'right' ? section.pageWidth : section.pageHeight}
+            ariaLabel={label}
+            live
+            onCommit={(twips) =>
+              setValue((v) => ({ ...v, margins: { ...v.margins, [side]: twips ?? 0 } }))
+            }
+            onEnter={onEnter}
+          />
+        </SpinField>
       </label>
     )
   }
   const distance = (kind: 'headerDist' | 'footerDist', labelKey: StringKey) => (
-    <label>
-      {t(labelKey)}
-      <LengthInput
-        value={value[kind]}
-        min={0}
-        max={MAX_HF_DISTANCE_TWIPS}
-        ariaLabel={t(labelKey)}
-        live
-        onCommit={(twips) => setValue((v) => ({ ...v, [kind]: twips ?? 0 }))}
-        onEnter={onEnter}
-      />
+    <label className="dlg-field">
+      <span className="dlg-label">{t(labelKey)}</span>
+      <SpinField>
+        <LengthInput
+          value={value[kind]}
+          min={0}
+          max={MAX_HF_DISTANCE_TWIPS}
+          ariaLabel={t(labelKey)}
+          live
+          onCommit={(twips) => setValue((v) => ({ ...v, [kind]: twips ?? 0 }))}
+          onEnter={onEnter}
+        />
+      </SpinField>
     </label>
   )
-  const applyTo = (
-    <ApplyToSelect
-      scope={scope}
-      multiSection={multiSection}
-      canApplyForward={canApplyForward}
-      onChange={setScope}
-    />
+  /** Apply to, with the tab's own buttons beside it */
+  const applyTo = (buttons?: ReactNode) => (
+    <section className="dlg-group">
+      <div className="pg-apply">
+        <ApplyToSelect
+          scope={scope}
+          multiSection={multiSection}
+          canApplyForward={canApplyForward}
+          onChange={setScope}
+        />
+        {buttons && <div className="modal-actions doc-dialog-links">{buttons}</div>}
+      </div>
+    </section>
   )
 
   return (
-    <div
-      className="modal-backdrop"
-      ref={keys.ref}
-      onKeyDown={keys.onKeyDown}
-      onMouseDown={(e) => e.target === e.currentTarget && onClose()}
-    >
+    <div className="modal-backdrop" ref={keys.ref} onKeyDown={keys.onKeyDown}>
       <form
-        className="modal gs-form tco-dialog doc-dialog"
+        className="modal gs-form tco-dialog doc-dialog dlg pg-dlg"
         data-section={sectionIndex}
         noValidate
         onSubmit={(e) => {
@@ -451,325 +465,383 @@ export function DocumentDialog({
               role="tab"
               aria-selected={tab === k}
               className={tab === k ? 'active' : ''}
-              onClick={() => setTab(k)}
+              onClick={() => pickTab(k)}
             >
               {t(labelKey)}
             </button>
           ))}
         </div>
 
-        {tab === 'margins' && (
-          <>
-            <div className="modal-row margin-row">
-              {margin('top', 'ribbonMarginTop')}
-              {margin('bottom', 'ribbonMarginBottom')}
-            </div>
-            <div className="modal-row margin-row">
-              {margin('left', 'ribbonMarginLeft')}
-              {margin('right', 'ribbonMarginRight')}
-            </div>
-            <div className="modal-row margin-row">
-              <label>
-                {t('ribbonDocGutter')}
-                <LengthInput
-                  value={value.gutter}
-                  min={0}
-                  max={MAX_HF_DISTANCE_TWIPS}
-                  ariaLabel={t('ribbonDocGutter')}
-                  live
-                  onCommit={(twips) => setValue((v) => ({ ...v, gutter: twips ?? 0 }))}
-                  onEnter={onEnter}
-                />
-              </label>
-              <label>
-                {t('ribbonDocGutterPos')}
-                <select
-                  name="gutterPosition"
-                  value={value.gutterAtTop ? 'top' : 'left'}
-                  onChange={(e) =>
-                    setValue((v) => ({ ...v, gutterAtTop: e.target.value === 'top' }))
-                  }
-                >
-                  <option value="left">{t('ribbonMarginLeft')}</option>
-                  <option value="top">{t('ribbonMarginTop')}</option>
-                </select>
-              </label>
-            </div>
-            <div className="modal-row margin-row">
-              <label>
-                {t('ribbonMarginPages')}
-                <select
-                  value={value.mirror ? 'mirror' : 'normal'}
-                  onChange={(e) => setValue((v) => ({ ...v, mirror: e.target.value === 'mirror' }))}
-                >
-                  <option value="normal">{t('ribbonMarginPagesNormal')}</option>
-                  <option value="mirror">{t('ribbonMarginPagesMirror')}</option>
-                </select>
-              </label>
-            </div>
-            {applyTo}
-            {tooLarge && <div className="modal-error">{t('ribbonMarginTooLarge')}</div>}
-          </>
-        )}
+        <div className="dlg-body">
+          <div className="dlg-panel" ref={panel} style={{ minWidth: panelWidth }}>
+            {tab === 'margins' && (
+              <>
+                <section className="dlg-group">
+                  <div className="dlg-grid pg-col">
+                    {margin('top', 'ribbonMarginTop')}
+                    {margin('bottom', 'ribbonMarginBottom')}
+                    {margin('left', 'ribbonMarginLeft')}
+                    {margin('right', 'ribbonMarginRight')}
+                    <label className="dlg-field">
+                      <span className="dlg-label">{t('ribbonDocGutter')}</span>
+                      <SpinField>
+                        <LengthInput
+                          value={value.gutter}
+                          min={0}
+                          max={MAX_HF_DISTANCE_TWIPS}
+                          ariaLabel={t('ribbonDocGutter')}
+                          live
+                          onCommit={(twips) => setValue((v) => ({ ...v, gutter: twips ?? 0 }))}
+                          onEnter={onEnter}
+                        />
+                      </SpinField>
+                    </label>
+                    <label className="dlg-field">
+                      <span className="dlg-label">{t('ribbonDocGutterPos')}</span>
+                      <select
+                        name="gutterPosition"
+                        value={value.gutterAtTop ? 'top' : 'left'}
+                        onChange={(e) =>
+                          setValue((v) => ({ ...v, gutterAtTop: e.target.value === 'top' }))
+                        }
+                      >
+                        <option value="left">{t('ribbonMarginLeft')}</option>
+                        <option value="top">{t('ribbonMarginTop')}</option>
+                      </select>
+                    </label>
+                  </div>
+                </section>
+                <section className="dlg-group">
+                  <h3>{t('ribbonGroupPages')}</h3>
+                  <div className="dlg-grid pg-col">
+                    <label className="dlg-field">
+                      <span className="dlg-label">{t('ribbonMarginPages')}</span>
+                      <select
+                        value={value.mirror ? 'mirror' : 'normal'}
+                        onChange={(e) =>
+                          setValue((v) => ({ ...v, mirror: e.target.value === 'mirror' }))
+                        }
+                      >
+                        <option value="normal">{t('ribbonMarginPagesNormal')}</option>
+                        <option value="mirror">{t('ribbonMarginPagesMirror')}</option>
+                      </select>
+                    </label>
+                  </div>
+                </section>
+                {applyTo()}
+                {tooLarge && <div className="modal-error">{t('ribbonMarginTooLarge')}</div>}
+              </>
+            )}
 
-        {tab === 'layout' && (
-          <>
-            <fieldset>
-              <legend>{t('ribbonDocSection')}</legend>
-              <div className="modal-row margin-row">
-                <label>
-                  {t('ribbonDocSectionStart')}
-                  <select
-                    name="sectionStart"
-                    disabled={startLocked}
-                    value={value.startType}
-                    onChange={(e) =>
-                      setValue((v) => ({ ...v, startType: e.target.value as SectionStart }))
-                    }
-                  >
-                    {START_TYPES.map((type) => (
-                      <option key={type} value={type}>
-                        {t(START_KEYS[type])}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              </div>
-              <label className="tco-check">
-                <input
-                  type="checkbox"
-                  name="suppressEndnotes"
-                  checked={value.suppressEndnotes}
-                  // only endnotes placed at section ends can be handed on, and only to a later section
-                  disabled={!opened.suppressEndnotes && !canSuppressEndnotes}
-                  onChange={(e) => setValue((v) => ({ ...v, suppressEndnotes: e.target.checked }))}
-                />
-                {t('ribbonDocSuppressEndnotes')}
-              </label>
-            </fieldset>
-            <fieldset>
-              <legend>{t('ribbonDocHeadersFooters')}</legend>
-              <label className="tco-check">
-                <input
-                  type="checkbox"
-                  checked={value.evenOdd}
-                  onChange={(e) => setValue((v) => ({ ...v, evenOdd: e.target.checked }))}
-                />
-                {t('ribbonDiffOddEven')}
-              </label>
-              <label className="tco-check">
-                <input
-                  type="checkbox"
-                  checked={value.titlePg}
-                  disabled={titlePgLocked}
-                  onChange={(e) => setValue((v) => ({ ...v, titlePg: e.target.checked }))}
-                />
-                {t('ribbonDiffFirstPage')}
-              </label>
-              <div className="doc-dialog-caption">{t('ribbonDocFromEdge')}</div>
-              <div className="modal-row margin-row">
-                {distance('headerDist', 'ribbonHeader')}
-                {distance('footerDist', 'ribbonFooter')}
-              </div>
-            </fieldset>
-            <fieldset>
-              <legend>{t('ribbonDocPage')}</legend>
-              <div className="modal-row margin-row">
-                <label>
-                  {t('ribbonCellVAlign')}
-                  <select
-                    name="vAlign"
-                    value={value.vAlign}
-                    onChange={(e) =>
-                      setValue((v) => ({ ...v, vAlign: e.target.value as typeof v.vAlign }))
-                    }
-                  >
-                    {V_ALIGNS.map((align) => (
-                      <option key={align} value={align}>
-                        {t(V_ALIGN_KEYS[align])}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              </div>
-            </fieldset>
-            {applyTo}
-            <div className="modal-actions doc-dialog-links">
-              <button type="button" onClick={leaveFor(onLineNumbers)}>
-                {t('ribbonDocLineNumbers')}
-              </button>
-              <button type="button" onClick={leaveFor(onBorders)}>
-                {t('ribbonDocBorders')}
-              </button>
-            </div>
-          </>
-        )}
+            {tab === 'layout' && (
+              <>
+                <fieldset className="pg-set">
+                  <legend>{t('ribbonDocSection')}</legend>
+                  <div className="modal-row margin-row dlg-grid">
+                    <label className="dlg-field">
+                      <span className="dlg-label">{t('ribbonDocSectionStart')}</span>
+                      <select
+                        name="sectionStart"
+                        disabled={startLocked}
+                        value={value.startType}
+                        onChange={(e) =>
+                          setValue((v) => ({ ...v, startType: e.target.value as SectionStart }))
+                        }
+                      >
+                        {START_TYPES.map((type) => (
+                          <option key={type} value={type}>
+                            {t(START_KEYS[type])}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  </div>
+                  <div className="dlg-check-list">
+                    <label className="tco-check dlg-check">
+                      <input
+                        type="checkbox"
+                        name="suppressEndnotes"
+                        checked={value.suppressEndnotes}
+                        // only endnotes placed at section ends can be handed on, and only to a later section
+                        disabled={!opened.suppressEndnotes && !canSuppressEndnotes}
+                        onChange={(e) =>
+                          setValue((v) => ({ ...v, suppressEndnotes: e.target.checked }))
+                        }
+                      />
+                      {t('ribbonDocSuppressEndnotes')}
+                    </label>
+                  </div>
+                </fieldset>
+                <fieldset className="pg-set">
+                  <legend>{t('ribbonDocHeadersFooters')}</legend>
+                  <div className="dlg-check-list">
+                    <label className="tco-check dlg-check">
+                      <input
+                        type="checkbox"
+                        checked={value.evenOdd}
+                        onChange={(e) => setValue((v) => ({ ...v, evenOdd: e.target.checked }))}
+                      />
+                      {t('ribbonDiffOddEven')}
+                    </label>
+                    <label className="tco-check dlg-check">
+                      <input
+                        type="checkbox"
+                        checked={value.titlePg}
+                        disabled={titlePgLocked}
+                        onChange={(e) => setValue((v) => ({ ...v, titlePg: e.target.checked }))}
+                      />
+                      {t('ribbonDiffFirstPage')}
+                    </label>
+                  </div>
+                  <div className="dlg-grid pg-edge">
+                    <div className="doc-dialog-caption dlg-label">{t('ribbonDocFromEdge')}</div>
+                    <div className="dlg-grid pg-fields">
+                      {distance('headerDist', 'ribbonHeader')}
+                      {distance('footerDist', 'ribbonFooter')}
+                    </div>
+                  </div>
+                </fieldset>
+                <fieldset className="pg-set">
+                  <legend>{t('ribbonDocPage')}</legend>
+                  <div className="modal-row margin-row dlg-grid">
+                    <label className="dlg-field">
+                      <span className="dlg-label">{t('ribbonCellVAlign')}</span>
+                      <select
+                        name="vAlign"
+                        value={value.vAlign}
+                        onChange={(e) =>
+                          setValue((v) => ({ ...v, vAlign: e.target.value as typeof v.vAlign }))
+                        }
+                      >
+                        {V_ALIGNS.map((align) => (
+                          <option key={align} value={align}>
+                            {t(V_ALIGN_KEYS[align])}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  </div>
+                </fieldset>
+                {applyTo(
+                  <>
+                    <button type="button" onClick={leaveFor(onLineNumbers)}>
+                      {t('ribbonDocLineNumbers')}
+                    </button>
+                    <button type="button" onClick={leaveFor(onBorders)}>
+                      {t('ribbonDocBorders')}
+                    </button>
+                  </>,
+                )}
+              </>
+            )}
 
-        {tab === 'grid' && (
-          <>
-            <fieldset>
-              <legend>{t('ribbonDocTextFlow')}</legend>
-              <div className="doc-dialog-caption">{t('ribbonDocDirection')}</div>
-              <label className="tco-check">
-                <input
-                  type="radio"
-                  name="textDirection"
-                  value="horizontal"
-                  checked={!vertical}
-                  onChange={() => setValue((v) => ({ ...v, textDirection: 'lrTb' }))}
-                />
-                {t('ribbonTextDirectionHorizontal')}
-              </label>
-              <label className="tco-check">
-                <input
-                  type="radio"
-                  name="textDirection"
-                  value="vertical"
-                  checked={vertical}
-                  onChange={() => setValue((v) => ({ ...v, textDirection: verticalFlow }))}
-                />
-                {t('ribbonDocVertical')}
-              </label>
-              <div className="modal-row margin-row">
-                <label>
-                  {t('ribbonColumns')}
-                  <input
-                    type="number"
-                    name="columns"
-                    min={1}
-                    max={MAX_COLUMNS}
-                    value={Number.isNaN(value.columns) ? '' : value.columns}
-                    onChange={(e) => setValue((v) => ({ ...v, columns: e.target.valueAsNumber }))}
-                  />
-                </label>
-              </div>
-            </fieldset>
-            <fieldset>
-              <legend>{t('ribbonDocGrid')}</legend>
-              {GRID_KEYS.map(([type, labelKey]) => (
-                <label key={type} className="tco-check">
-                  <input
-                    type="radio"
-                    name="gridType"
-                    value={type}
-                    checked={value.gridType === type}
-                    onChange={() => setValue((v) => ({ ...v, gridType: type }))}
-                  />
-                  {t(labelKey)}
-                </label>
-              ))}
-            </fieldset>
-            <fieldset>
-              <legend>{t('appParaUnitChars')}</legend>
-              <div className="modal-row margin-row">
-                <label>
-                  {t('ribbonDocGridPerLine')}
-                  <input
-                    type="number"
-                    name="charsPerLine"
-                    min={1}
-                    max={maxChars}
-                    title={`1-${maxChars}`}
-                    disabled={!charGrid || defaultCharPitch}
-                    value={charsPerLine(textWidthPt, charPitch)}
-                    onChange={(e) => {
-                      const count = Math.floor(e.target.valueAsNumber)
-                      setCharPitchText(null)
-                      if (count >= 1)
-                        setValue((v) => ({ ...v, charSpace: charSpaceOf(textWidthPt / count) }))
-                    }}
-                  />
-                </label>
-                <label>
-                  {t('ribbonDocGridPitch')}
-                  <span className="doc-dialog-pitch">
-                    <input
-                      type="number"
-                      name="charPitch"
-                      step={0.05}
-                      disabled={!charGrid || defaultCharPitch}
-                      value={charPitchText ?? Math.round(charPitch * 100) / 100}
-                      onChange={(e) => {
-                        const pt = e.target.valueAsNumber
-                        setCharPitchText(e.target.value)
-                        if (pt > 0) setValue((v) => ({ ...v, charSpace: charSpaceOf(pt) }))
-                      }}
-                      onBlur={() => setCharPitchText(null)}
-                    />
-                    <span className="para-unit">{t('appUnitPtAbbr')}</span>
-                  </span>
-                </label>
-              </div>
-              <label className="tco-check">
-                <input
-                  type="checkbox"
-                  name="defaultCharPitch"
-                  disabled={!charGrid}
-                  checked={defaultCharPitch}
-                  onChange={(e) => {
-                    setDefaultCharPitch(e.target.checked)
-                    setCharPitchText(null)
-                    if (e.target.checked) setValue((v) => ({ ...v, charSpace: 0 }))
-                  }}
-                />
-                {t('ribbonDocGridDefaultPitch')}
-              </label>
-            </fieldset>
-            <fieldset>
-              <legend>{t('appStatLines')}</legend>
-              <div className="modal-row margin-row">
-                <label>
-                  {t('ribbonDocGridPerPage')}
-                  <input
-                    type="number"
-                    name="linesPerPage"
-                    min={1}
-                    disabled={!lineGrid}
-                    value={Math.max(1, Math.floor(textHeight / value.linePitch))}
-                    onChange={(e) => {
-                      const lines = Math.floor(e.target.valueAsNumber)
-                      setPitchText(null)
-                      if (lines >= 1)
-                        setValue((v) => ({
-                          ...v,
-                          linePitch: pitchOf(Math.floor(textHeight / lines)),
-                        }))
-                    }}
-                  />
-                </label>
-                <label>
-                  {t('ribbonDocGridPitch')}
-                  <span className="doc-dialog-pitch">
-                    <input
-                      type="number"
-                      name="linePitch"
-                      min={MIN_LINE_PITCH_TWIPS / 20}
-                      step={0.05}
-                      disabled={!lineGrid}
-                      value={pitchText ?? value.linePitch / 20}
-                      onChange={(e) => {
-                        const pt = e.target.valueAsNumber
-                        setPitchText(e.target.value)
-                        if (pt > 0) setValue((v) => ({ ...v, linePitch: pitchOf(pt * 20) }))
-                      }}
-                      onBlur={() => setPitchText(null)}
-                    />
-                    <span className="para-unit">{t('appUnitPtAbbr')}</span>
-                  </span>
-                </label>
-              </div>
-            </fieldset>
-            {applyTo}
-            <div className="modal-actions doc-dialog-links">
-              <button type="button" name="gridSetFont" onClick={() => setFontOpen(true)}>
-                {t('ribbonDocGridSetFont')}
-              </button>
-              <button type="button" name="drawingGrid" onClick={() => setDrawingOpen(true)}>
-                {t('ribbonDocGridDrawing')}
-              </button>
-            </div>
-          </>
-        )}
+            {tab === 'grid' && (
+              <>
+                <fieldset className="pg-set">
+                  <legend>{t('ribbonDocTextFlow')}</legend>
+                  <div className="dlg-grid pg-col">
+                    <div className="doc-dialog-caption dlg-label">{t('ribbonDocDirection')}</div>
+                    <div className="pg-inline pg-stack">
+                      <label className="tco-check dlg-check">
+                        <input
+                          type="radio"
+                          name="textDirection"
+                          value="horizontal"
+                          checked={!vertical}
+                          onChange={() => setValue((v) => ({ ...v, textDirection: 'lrTb' }))}
+                        />
+                        {t('ribbonTextDirectionHorizontal')}
+                      </label>
+                      <label className="tco-check dlg-check">
+                        <input
+                          type="radio"
+                          name="textDirection"
+                          value="vertical"
+                          checked={vertical}
+                          onChange={() => setValue((v) => ({ ...v, textDirection: verticalFlow }))}
+                        />
+                        {t('ribbonDocVertical')}
+                      </label>
+                    </div>
+                    <label className="dlg-field">
+                      <span className="dlg-label">{t('ribbonColumns')}</span>
+                      <NumberSpin>
+                        <input
+                          type="number"
+                          name="columns"
+                          min={1}
+                          max={MAX_COLUMNS}
+                          value={Number.isNaN(value.columns) ? '' : value.columns}
+                          onChange={(e) =>
+                            setValue((v) => ({ ...v, columns: e.target.valueAsNumber }))
+                          }
+                        />
+                      </NumberSpin>
+                    </label>
+                  </div>
+                </fieldset>
+                <fieldset className="pg-set">
+                  <legend>{t('ribbonDocGrid')}</legend>
+                  <div className="dlg-check-list doc-dialog-grids">
+                    {GRID_KEYS.map(([type, labelKey]) => (
+                      <label key={type} className="tco-check dlg-check">
+                        <input
+                          type="radio"
+                          name="gridType"
+                          value={type}
+                          checked={value.gridType === type}
+                          onChange={() => setValue((v) => ({ ...v, gridType: type }))}
+                        />
+                        {t(labelKey)}
+                      </label>
+                    ))}
+                  </div>
+                </fieldset>
+                <div className="pg-pair">
+                  <fieldset className="pg-set">
+                    <legend>{t('appParaUnitChars')}</legend>
+                    <div className="dlg-grid pg-fields">
+                      <label className="dlg-field">
+                        <span className="dlg-label">{t('ribbonDocGridPerLine')}</span>
+                        <NumberSpin disabled={!charGrid || defaultCharPitch}>
+                          <input
+                            type="number"
+                            name="charsPerLine"
+                            min={1}
+                            max={maxChars}
+                            title={`1-${maxChars}`}
+                            disabled={!charGrid || defaultCharPitch}
+                            value={charsPerLine(textWidthPt, charPitch)}
+                            onChange={(e) => {
+                              const count = Math.floor(e.target.valueAsNumber)
+                              setCharPitchText(null)
+                              if (count >= 1)
+                                setValue((v) => ({
+                                  ...v,
+                                  charSpace: charSpaceOf(textWidthPt / count),
+                                }))
+                            }}
+                          />
+                        </NumberSpin>
+                      </label>
+                      <label className="dlg-field">
+                        <span className="dlg-label">{t('ribbonDocGridPitch')}</span>
+                        <span className="doc-dialog-pitch">
+                          <NumberSpin
+                            unit={t('appUnitPtAbbr')}
+                            disabled={!charGrid || defaultCharPitch}
+                          >
+                            <input
+                              type="number"
+                              name="charPitch"
+                              step={0.05}
+                              disabled={!charGrid || defaultCharPitch}
+                              value={charPitchText ?? Math.round(charPitch * 100) / 100}
+                              onChange={(e) => {
+                                const pt = e.target.valueAsNumber
+                                setCharPitchText(e.target.value)
+                                if (pt > 0) setValue((v) => ({ ...v, charSpace: charSpaceOf(pt) }))
+                              }}
+                              onBlur={() => setCharPitchText(null)}
+                            />
+                          </NumberSpin>
+                        </span>
+                      </label>
+                      <label className="tco-check dlg-check pg-under">
+                        <input
+                          type="checkbox"
+                          name="defaultCharPitch"
+                          disabled={!charGrid}
+                          checked={defaultCharPitch}
+                          onChange={(e) => {
+                            setDefaultCharPitch(e.target.checked)
+                            setCharPitchText(null)
+                            if (e.target.checked) setValue((v) => ({ ...v, charSpace: 0 }))
+                          }}
+                        />
+                        {t('ribbonDocGridDefaultPitch')}
+                      </label>
+                    </div>
+                  </fieldset>
+                  <fieldset className="pg-set">
+                    <legend>{t('appStatLines')}</legend>
+                    <div className="dlg-grid pg-fields">
+                      <label className="dlg-field">
+                        <span className="dlg-label">{t('ribbonDocGridPerPage')}</span>
+                        <NumberSpin disabled={!lineGrid}>
+                          <input
+                            type="number"
+                            name="linesPerPage"
+                            min={1}
+                            disabled={!lineGrid}
+                            value={Math.max(1, Math.floor(textHeight / value.linePitch))}
+                            onChange={(e) => {
+                              const lines = Math.floor(e.target.valueAsNumber)
+                              setPitchText(null)
+                              if (lines >= 1)
+                                setValue((v) => ({
+                                  ...v,
+                                  linePitch: pitchOf(Math.floor(textHeight / lines)),
+                                }))
+                            }}
+                          />
+                        </NumberSpin>
+                      </label>
+                      <label className="dlg-field">
+                        <span className="dlg-label">{t('ribbonDocGridPitch')}</span>
+                        <span className="doc-dialog-pitch">
+                          <NumberSpin unit={t('appUnitPtAbbr')} disabled={!lineGrid}>
+                            <input
+                              type="number"
+                              name="linePitch"
+                              min={MIN_LINE_PITCH_TWIPS / 20}
+                              step={0.05}
+                              disabled={!lineGrid}
+                              value={pitchText ?? value.linePitch / 20}
+                              onChange={(e) => {
+                                const pt = e.target.valueAsNumber
+                                setPitchText(e.target.value)
+                                if (pt > 0) setValue((v) => ({ ...v, linePitch: pitchOf(pt * 20) }))
+                              }}
+                              onBlur={() => setPitchText(null)}
+                            />
+                          </NumberSpin>
+                        </span>
+                      </label>
+                    </div>
+                  </fieldset>
+                </div>
+                {applyTo(
+                  <>
+                    <button type="button" name="gridSetFont" onClick={() => setFontOpen(true)}>
+                      {t('ribbonDocGridSetFont')}
+                    </button>
+                    <button type="button" name="drawingGrid" onClick={() => setDrawingOpen(true)}>
+                      {t('ribbonDocGridDrawing')}
+                    </button>
+                  </>,
+                )}
+              </>
+            )}
+            <PagePreview
+              section={{
+                ...section,
+                marginTop: gridMargins.top,
+                marginRight: gridMargins.right,
+                marginBottom: gridMargins.bottom,
+                marginLeft: gridMargins.left,
+                gutter: value.gutter,
+                gutterAtTop: value.gutterAtTop,
+                vAlign: value.vAlign,
+                columns: columnsValid ? value.columns : 1,
+                textDirection: value.textDirection,
+              }}
+              // facing pages, the even one on the left
+              pages={value.mirror ? [2, 3] : [1]}
+              mirror={value.mirror}
+            />
+          </div>
+        </div>
 
         <div className="modal-actions">
           <div className="tco-actions-right">

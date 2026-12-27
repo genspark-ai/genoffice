@@ -1,7 +1,9 @@
 import { useState, type CSSProperties, type MutableRefObject, type ReactNode } from 'react'
 import type { SectionSettings } from '@genoffice/docx-engine'
 import { useI18n, type StringKey } from '../i18n/locale'
-import { useModalKeys } from './modal-keys'
+import { ColorDropdown } from './ColorDropdown'
+import { trapTab, useModalKeys } from './modal-keys'
+import { NumberSpin } from '@genoffice/ui'
 import {
   pageBorderArtStripStyle,
   pageBorderLineCss,
@@ -22,6 +24,9 @@ export interface PageBorderDraft {
 }
 
 const SIDES: readonly PageBorderSideName[] = ['top', 'bottom', 'left', 'right']
+
+/** Word's order for the margins: Top and Left in the first row, Bottom and Right in the second */
+const SPACE_SIDES: readonly PageBorderSideName[] = ['top', 'left', 'bottom', 'right']
 
 /** Word's Style list order */
 const LINE_STYLES = [
@@ -341,6 +346,63 @@ export function pageBorderPropsOf(m: Model): Props | null {
   }
 }
 
+/** Word's Options sheet of a border tab: its fields over a sample of the border */
+export function BorderOptionsSheet({
+  sample,
+  children,
+  onOk,
+  onCancel,
+}: {
+  sample: ReactNode
+  children: ReactNode
+  onOk: () => void
+  onCancel: () => void
+}) {
+  const { t } = useI18n()
+  return (
+    <div
+      className="modal-backdrop"
+      onKeyDown={(e) => {
+        if (e.key !== 'Escape' && e.key !== 'Tab') return
+        // the dialog underneath has a Tab cycle of its own
+        e.stopPropagation()
+        if (e.key === 'Tab') trapTab(e.currentTarget, e)
+        else onCancel()
+      }}
+    >
+      <form
+        className="modal gs-form pb-options-sheet dlg pg-dlg"
+        role="dialog"
+        aria-label={t('ribbonGroupHfOptions')}
+        noValidate
+        onSubmit={(e) => {
+          e.preventDefault()
+          onOk()
+        }}
+      >
+        <h2>{t('ribbonGroupHfOptions')}</h2>
+        <div className="dlg-body">
+          <div className="dlg-panel">
+            {children}
+            <section className="dlg-group">
+              <h3>{t('ribbonPbPreview')}</h3>
+              <div className="pb-preview">{sample}</div>
+            </section>
+          </div>
+        </div>
+        <div className="modal-actions">
+          <button type="button" onClick={onCancel}>
+            {t('appCancel')}
+          </button>
+          <button type="submit" className="btn-primary">
+            {t('appOk')}
+          </button>
+        </div>
+      </form>
+    </div>
+  )
+}
+
 export function PageBorderDialog({
   section,
   tabs,
@@ -360,10 +422,15 @@ export function PageBorderDialog({
   onClose: () => void
 }) {
   const { t } = useI18n()
-  const keys = useModalKeys(onClose)
   const [m, setM] = useState<Model>(() => ({ ...modelOf(section), ...(scope ? { scope } : {}) }))
   const [opened] = useState(() => JSON.stringify([pageBorderPropsOf(m), m.scope]))
-  const [options, setOptions] = useState(false)
+  // Word's Options sheet: Cancel puts back what it opened on
+  const [options, setOptions] = useState<Model | null>(null)
+  const cancelOptions = () => {
+    if (options) setM(options)
+    setOptions(null)
+  }
+  const keys = useModalKeys(options ? cancelOptions : onClose)
   const set = (patch: Partial<Model>) => setM((prev) => ({ ...prev, ...patch }))
   const allOn = { top: true, bottom: true, left: true, right: true }
 
@@ -393,7 +460,6 @@ export function PageBorderDialog({
   })
   const inset = (side: PageBorderSideName) =>
     Math.min(28, Math.round((preview?.sides[side]?.insetPx ?? 0) / 3))
-  const previewColor = `#${m.color ?? '000000'}`
 
   if (draftRef)
     draftRef.current = {
@@ -420,234 +486,189 @@ export function PageBorderDialog({
     </button>
   )
 
+  const sample = (
+    <div className="pb-preview-page">
+      {preview && (
+        <div
+          className="pb-preview-border"
+          style={{
+            top: inset('top'),
+            bottom: inset('bottom'),
+            left: inset('left'),
+            right: inset('right'),
+            borderTop: preview.sides.top?.css,
+            borderBottom: preview.sides.bottom?.css,
+            borderLeft: preview.sides.left?.css,
+            borderRight: preview.sides.right?.css,
+            boxShadow: preview.boxShadow,
+          }}
+        >
+          {SIDES.map((name) => {
+            const art = preview.sides[name]?.art
+            return art ? (
+              <div
+                key={name}
+                className="page-border-art"
+                style={pageBorderArtStripStyle(name, art) as CSSProperties}
+              />
+            ) : null
+          })}
+        </div>
+      )}
+      <div className="pb-preview-text" />
+    </div>
+  )
+
   return (
-    <div
-      className="modal-backdrop"
-      ref={keys.ref}
-      onKeyDown={keys.onKeyDown}
-      onMouseDown={(e) => e.target === e.currentTarget && onClose()}
-    >
+    <div className="modal-backdrop" ref={keys.ref} onKeyDown={keys.onKeyDown}>
       <form
-        className="modal gs-form pb-dialog"
+        className="modal gs-form pb-dialog dlg pg-dlg"
         noValidate
         onSubmit={(e) => {
           e.preventDefault()
           submit()
         }}
       >
-        {tabs ?? <h2>{t('ribbonPbTitle')}</h2>}
-        <div className="pb-columns">
-          <fieldset className="pb-col pb-settings">
-            <legend>{t('ribbonPbSetting')}</legend>
-            {SETTINGS.map(([key, label]) => (
-              <button
-                key={key}
-                type="button"
-                className={`pb-setting${m.setting === key ? ' active' : ''}`}
-                aria-pressed={m.setting === key}
-                onClick={() => pickSetting(key)}
-              >
-                <span className={`pb-setting-icon pb-setting-${key}`}>
-                  <i />
-                </span>
-                {t(label)}
-              </button>
-            ))}
-          </fieldset>
-          <fieldset className="pb-col pb-line">
-            <legend>{t('ribbonPbStyle')}</legend>
-            <div className="pb-style-list" role="listbox" aria-label={t('ribbonPbStyle')}>
-              {LINE_STYLES.map((val) => (
+        <h2>
+          {tabs ? t('appBordersAndShading').replace(/(\u2026|\.{3})$/, '') : t('ribbonPbTitle')}
+        </h2>
+        {tabs}
+        <div className="dlg-body">
+          <div className="pb-columns">
+            <fieldset className="pb-col pb-settings">
+              <legend>{t('ribbonPbSetting')}</legend>
+              {SETTINGS.map(([key, label]) => (
                 <button
-                  key={val}
+                  key={key}
                   type="button"
-                  role="option"
-                  aria-selected={!m.art && m.val === val}
-                  title={artLabel(val)}
-                  className={`pb-style${!m.art && m.val === val ? ' active' : ''}`}
-                  onClick={() => pickStyle(val)}
+                  className={`pb-setting${m.setting === key ? ' active' : ''}`}
+                  aria-pressed={m.setting === key}
+                  onClick={() => pickSetting(key)}
                 >
-                  <span style={{ borderTop: pageBorderLineCss(val, 1.5, 'currentColor') }} />
+                  <span className={`pb-setting-icon pb-setting-${key}`}>
+                    <i />
+                  </span>
+                  {t(label)}
                 </button>
               ))}
-            </div>
-            <label className="fld">
-              {t('ribbonPbColor')}
-              <span className="pb-color-row">
-                <input
-                  type="color"
-                  value={previewColor}
-                  disabled={!!m.art}
-                  aria-label={t('ribbonPbColor')}
-                  onChange={(e) => set({ color: e.target.value.slice(1).toUpperCase() })}
-                />
-                <button
-                  type="button"
-                  className={`pb-auto${m.color ? '' : ' active'}`}
-                  disabled={!!m.art}
-                  onClick={() => set({ color: null })}
-                >
-                  {t('ribbonAutomatic')}
-                </button>
-              </span>
-            </label>
-            <label className="fld">
-              {t('ribbonPbWidth')}
-              {m.art ? (
-                <input
-                  type="number"
-                  min={1}
-                  max={31}
-                  step={1}
-                  value={m.widthPt}
-                  onChange={(e) =>
-                    set({ widthPt: Math.min(31, Math.max(1, Number(e.target.value) || 1)) })
-                  }
-                />
-              ) : (
-                <select
-                  value={String(m.widthPt)}
-                  onChange={(e) => set({ widthPt: Number(e.target.value) })}
-                >
-                  {(LINE_WIDTHS.includes(m.widthPt) ? LINE_WIDTHS : [...LINE_WIDTHS, m.widthPt])
-                    .sort((a, b) => a - b)
-                    .map((w) => (
-                      <option key={w} value={String(w)}>
-                        {`${w} pt`}
-                      </option>
-                    ))}
-                </select>
-              )}
-            </label>
-            <label className="fld">
-              {t('ribbonPbArt')}
-              <select value={m.art ?? ''} onChange={(e) => pickArt(e.target.value || null)}>
-                <option value="">{t('ribbonPbArtNone')}</option>
-                {ART_NAMES.map((name) => (
-                  <option key={name} value={name}>
-                    {artLabel(name)}
-                  </option>
+            </fieldset>
+            <fieldset className="pb-col pb-line">
+              <legend>{t('ribbonPbStyle')}</legend>
+              <div className="pb-style-list" role="listbox" aria-label={t('ribbonPbStyle')}>
+                {LINE_STYLES.map((val) => (
+                  <button
+                    key={val}
+                    type="button"
+                    role="option"
+                    aria-selected={!m.art && m.val === val}
+                    title={artLabel(val)}
+                    className={`pb-style${!m.art && m.val === val ? ' active' : ''}`}
+                    onClick={() => pickStyle(val)}
+                  >
+                    <span style={{ borderTop: pageBorderLineCss(val, 1.5, 'currentColor') }} />
+                  </button>
                 ))}
-              </select>
-            </label>
-          </fieldset>
-          <fieldset className="pb-col pb-preview-col">
-            <legend>{t('ribbonPbPreview')}</legend>
-            <p className="modal-desc">{t('ribbonPbPreviewHint')}</p>
-            <div className="pb-preview">
-              <div className="pb-preview-side-col">
-                {sideButton('top')}
-                {sideButton('bottom')}
               </div>
-              <div className="pb-preview-page-wrap">
-                <div className="pb-preview-page">
-                  {preview && (
-                    <div
-                      className="pb-preview-border"
-                      style={{
-                        top: inset('top'),
-                        bottom: inset('bottom'),
-                        left: inset('left'),
-                        right: inset('right'),
-                        borderTop: preview.sides.top?.css,
-                        borderBottom: preview.sides.bottom?.css,
-                        borderLeft: preview.sides.left?.css,
-                        borderRight: preview.sides.right?.css,
-                        boxShadow: preview.boxShadow,
-                      }}
-                    >
-                      {SIDES.map((name) => {
-                        const art = preview.sides[name]?.art
-                        return art ? (
-                          <div
-                            key={name}
-                            className="page-border-art"
-                            style={pageBorderArtStripStyle(name, art) as CSSProperties}
-                          />
-                        ) : null
-                      })}
-                    </div>
-                  )}
-                  <div className="pb-preview-text" />
+              <div className="dlg-grid pg-above">
+                <div className="fld dlg-field">
+                  <span className="dlg-label">{t('ribbonPbColor')}</span>
+                  <ColorDropdown
+                    value={m.color}
+                    autoLabel={t('ribbonAutomatic')}
+                    ariaLabel={t('ribbonPbColor')}
+                    disabled={!!m.art}
+                    onPick={(color) => set({ color })}
+                  />
                 </div>
-                <div className="pb-preview-side-row">
-                  {sideButton('left')}
-                  {sideButton('right')}
-                </div>
-              </div>
-            </div>
-            <label className="fld">
-              {t('ribbonPbApplyTo')}
-              <select
-                value={`${m.scope}:${m.display}`}
-                onChange={(e) => {
-                  const [scope, display] = e.target.value.split(':') as [PageBorderScope, Display]
-                  set({ scope, display })
-                }}
-              >
-                <option value="whole:all">{t('ribbonPbApplyWhole')}</option>
-                <option value="section:all">{t('ribbonPbApplySection')}</option>
-                <option value="section:firstPage">{t('ribbonPbApplyFirst')}</option>
-                <option value="section:notFirstPage">{t('ribbonPbApplyNotFirst')}</option>
-              </select>
-            </label>
-            <button
-              type="button"
-              className="pb-options-toggle"
-              aria-expanded={options}
-              onClick={() => setOptions((v) => !v)}
-            >
-              {t('ribbonPbOptions')}
-            </button>
-            {options && (
-              <div className="pb-options">
-                <div className="pb-margin-grid">
-                  {SIDES.map((side) => (
-                    <label key={side} className="fld">
-                      {t(SIDE_KEYS[side])}
+                <label className="fld dlg-field">
+                  <span className="dlg-label">{t('ribbonPbWidth')}</span>
+                  {m.art ? (
+                    <NumberSpin>
                       <input
                         type="number"
-                        min={0}
+                        min={1}
                         max={31}
                         step={1}
-                        value={m.space[side]}
+                        value={m.widthPt}
                         onChange={(e) =>
-                          set({
-                            space: {
-                              ...m.space,
-                              [side]: Math.min(31, Math.max(0, Number(e.target.value) || 0)),
-                            },
-                          })
+                          set({ widthPt: Math.min(31, Math.max(1, Number(e.target.value) || 1)) })
                         }
                       />
-                    </label>
-                  ))}
-                </div>
-                <label className="fld">
-                  {t('ribbonPbMeasureFrom')}
-                  <select
-                    value={m.offsetFrom}
-                    onChange={(e) => {
-                      const offsetFrom = e.target.value as 'page' | 'text'
-                      const d = offsetFrom === 'page' ? 24 : 4
-                      set({ offsetFrom, space: { top: d, bottom: d, left: d, right: d } })
-                    }}
-                  >
-                    <option value="text">{t('ribbonPbMeasureText')}</option>
-                    <option value="page">{t('ribbonPbMeasurePage')}</option>
+                    </NumberSpin>
+                  ) : (
+                    <select
+                      value={String(m.widthPt)}
+                      onChange={(e) => set({ widthPt: Number(e.target.value) })}
+                    >
+                      {(LINE_WIDTHS.includes(m.widthPt) ? LINE_WIDTHS : [...LINE_WIDTHS, m.widthPt])
+                        .sort((a, b) => a - b)
+                        .map((w) => (
+                          <option key={w} value={String(w)}>
+                            {`${w} pt`}
+                          </option>
+                        ))}
+                    </select>
+                  )}
+                </label>
+                <label className="fld dlg-field">
+                  <span className="dlg-label">{t('ribbonPbArt')}</span>
+                  <select value={m.art ?? ''} onChange={(e) => pickArt(e.target.value || null)}>
+                    <option value="">{t('ribbonPbArtNone')}</option>
+                    {ART_NAMES.map((name) => (
+                      <option key={name} value={name}>
+                        {artLabel(name)}
+                      </option>
+                    ))}
                   </select>
                 </label>
-                <label className="pb-check">
-                  <input
-                    type="checkbox"
-                    checked={!m.zOrderBack}
-                    onChange={(e) => set({ zOrderBack: !e.target.checked })}
-                  />
-                  {t('ribbonPbAlwaysFront')}
+              </div>
+            </fieldset>
+            <fieldset className="pb-col pb-preview-col">
+              <legend>{t('ribbonPbPreview')}</legend>
+              <p className="modal-desc">{t('ribbonPbPreviewHint')}</p>
+              <div className="pb-preview">
+                <div className="pb-preview-side-col">
+                  {sideButton('top')}
+                  {sideButton('bottom')}
+                </div>
+                <div className="pb-preview-page-wrap">
+                  {sample}
+                  <div className="pb-preview-side-row">
+                    {sideButton('left')}
+                    {sideButton('right')}
+                  </div>
+                </div>
+              </div>
+              <div className="dlg-grid pg-fields">
+                <label className="fld dlg-field">
+                  <span className="dlg-label">{t('ribbonPbApplyTo')}</span>
+                  <select
+                    value={`${m.scope}:${m.display}`}
+                    onChange={(e) => {
+                      const [scope, display] = e.target.value.split(':') as [
+                        PageBorderScope,
+                        Display,
+                      ]
+                      set({ scope, display })
+                    }}
+                  >
+                    <option value="whole:all">{t('ribbonPbApplyWhole')}</option>
+                    <option value="section:all">{t('ribbonPbApplySection')}</option>
+                    <option value="section:firstPage">{t('ribbonPbApplyFirst')}</option>
+                    <option value="section:notFirstPage">{t('ribbonPbApplyNotFirst')}</option>
+                  </select>
                 </label>
               </div>
-            )}
-          </fieldset>
+              <button
+                type="button"
+                className="pb-options-toggle"
+                aria-haspopup="dialog"
+                onClick={() => setOptions(m)}
+              >
+                {t('ribbonPbOptions')}
+              </button>
+            </fieldset>
+          </div>
         </div>
         <div className="modal-actions">
           <button type="button" onClick={onClose}>
@@ -658,6 +679,65 @@ export function PageBorderDialog({
           </button>
         </div>
       </form>
+      {options && (
+        <BorderOptionsSheet onOk={() => setOptions(null)} onCancel={cancelOptions} sample={sample}>
+          <section className="dlg-group">
+            <h3>{t('ribbonSizePosMargin')}</h3>
+            <div className="dlg-grid">
+              {SPACE_SIDES.map((side, i) => (
+                <label key={side} className="dlg-field">
+                  <span className="dlg-label">{t(SIDE_KEYS[side])}</span>
+                  <NumberSpin>
+                    <input
+                      type="number"
+                      autoFocus={i === 0}
+                      min={0}
+                      max={31}
+                      step={1}
+                      value={m.space[side]}
+                      onChange={(e) =>
+                        set({
+                          space: {
+                            ...m.space,
+                            [side]: Math.min(31, Math.max(0, Number(e.target.value) || 0)),
+                          },
+                        })
+                      }
+                    />
+                  </NumberSpin>
+                </label>
+              ))}
+              <label className="dlg-field pb-measure">
+                <span className="dlg-label">{t('ribbonPbMeasureFrom')}</span>
+                <select
+                  value={m.offsetFrom}
+                  onChange={(e) => {
+                    const offsetFrom = e.target.value as 'page' | 'text'
+                    const d = offsetFrom === 'page' ? 24 : 4
+                    set({ offsetFrom, space: { top: d, bottom: d, left: d, right: d } })
+                  }}
+                >
+                  <option value="text">{t('ribbonPbMeasureText')}</option>
+                  <option value="page">{t('ribbonPbMeasurePage')}</option>
+                </select>
+              </label>
+            </div>
+          </section>
+          <section className="dlg-group">
+            <h3>{t('ribbonGroupHfOptions')}</h3>
+            <div className="dlg-check-list">
+              <label className="pb-check dlg-check">
+                <input
+                  type="checkbox"
+                  checked={!m.zOrderBack}
+                  onChange={(e) => set({ zOrderBack: !e.target.checked })}
+                />
+                {t('ribbonPbAlwaysFront')}
+              </label>
+            </div>
+          </section>
+        </BorderOptionsSheet>
+      )}
     </div>
   )
 }

@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react'
+import { fieldLabel, SpinField } from '@genoffice/ui'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { Editor } from '@tiptap/core'
 import { useI18n } from '../i18n/locale'
 import {
@@ -51,14 +52,9 @@ export function HyphenationDialog({
   const choice = { auto: on, caps, limit, zoneTwips }
   const noPatterns = hasPatterns ? undefined : t('ribbonHyphNoPatterns')
   return (
-    <div
-      className="modal-backdrop"
-      ref={keys.ref}
-      onKeyDown={keys.onKeyDown}
-      onMouseDown={(e) => e.target === e.currentTarget && onClose()}
-    >
+    <div className="modal-backdrop" ref={keys.ref} onKeyDown={keys.onKeyDown}>
       <form
-        className="modal gs-form tco-dialog hlc-dialog hyphenation-dialog"
+        className="modal gs-form tco-dialog hlc-dialog hyphenation-dialog dlg pg-dlg pg-one"
         noValidate
         onSubmit={(e) => {
           e.preventDefault()
@@ -67,47 +63,60 @@ export function HyphenationDialog({
         }}
       >
         <h2>{t('ribbonHyphenation')}</h2>
-        <label className="tco-check">
-          <input type="checkbox" checked={on} onChange={(e) => setOn(e.target.checked)} />
-          {t('ribbonHyphAuto')}
-        </label>
-        <label className="tco-check" title={noPatterns}>
-          <input
-            type="checkbox"
-            checked={caps}
-            disabled={!hasPatterns}
-            onChange={(e) => setCaps(e.target.checked)}
-          />
-          {t('ribbonHyphCaps')}
-        </label>
-        <div className="modal-row margin-row">
-          <label title={noPatterns ?? (zoneApplies ? undefined : t('ribbonHyphZoneUnused'))}>
-            {t('ribbonHyphZone')}
-            <LengthInput
-              value={zoneTwips}
-              onCommit={(twips) => twips !== null && setZoneTwips(twips)}
-              live
-              max={31680}
-              disabled={!hasPatterns || !zoneApplies}
-            />
-          </label>
-        </div>
-        <div className="modal-row margin-row">
-          <label title={noPatterns}>
-            {t('ribbonHyphLimit')}
-            <select
-              disabled={!hasPatterns}
-              value={limit}
-              onChange={(e) => setLimit(Number(e.target.value))}
-            >
-              <option value={0}>{t('ribbonHyphNoLimit')}</option>
-              {(LIMITS.includes(limit) || limit === 0 ? LIMITS : [...LIMITS, limit]).map((n) => (
-                <option key={n} value={n}>
-                  {n}
-                </option>
-              ))}
-            </select>
-          </label>
+        <div className="dlg-body">
+          <div className="dlg-panel">
+            <div className="dlg-check-list pg-wide">
+              <label className="tco-check dlg-check">
+                <input type="checkbox" checked={on} onChange={(e) => setOn(e.target.checked)} />
+                {t('ribbonHyphAuto')}
+              </label>
+              <label className="tco-check dlg-check" title={noPatterns}>
+                <input
+                  type="checkbox"
+                  checked={caps}
+                  disabled={!hasPatterns}
+                  onChange={(e) => setCaps(e.target.checked)}
+                />
+                {t('ribbonHyphCaps')}
+              </label>
+            </div>
+            <div className="modal-row margin-row dlg-grid">
+              <label
+                className="dlg-field"
+                title={noPatterns ?? (zoneApplies ? undefined : t('ribbonHyphZoneUnused'))}
+              >
+                <span className="dlg-label">{t('ribbonHyphZone')}</span>
+                <SpinField disabled={!hasPatterns || !zoneApplies}>
+                  <LengthInput
+                    value={zoneTwips}
+                    onCommit={(twips) => twips !== null && setZoneTwips(twips)}
+                    live
+                    max={31680}
+                    disabled={!hasPatterns || !zoneApplies}
+                  />
+                </SpinField>
+              </label>
+            </div>
+            <div className="modal-row margin-row dlg-grid">
+              <label className="dlg-field" title={noPatterns}>
+                <span className="dlg-label">{t('ribbonHyphLimit')}</span>
+                <select
+                  disabled={!hasPatterns}
+                  value={limit}
+                  onChange={(e) => setLimit(Number(e.target.value))}
+                >
+                  <option value={0}>{t('ribbonHyphNoLimit')}</option>
+                  {(LIMITS.includes(limit) || limit === 0 ? LIMITS : [...LIMITS, limit]).map(
+                    (n) => (
+                      <option key={n} value={n}>
+                        {n}
+                      </option>
+                    ),
+                  )}
+                </select>
+              </label>
+            </div>
+          </div>
         </div>
         <div className="modal-actions">
           <button
@@ -174,6 +183,9 @@ export function ManualHyphenationDialog({
   const [at, setAt] = useState({ story: 0, after: 0 })
   const [found, setFound] = useState<ManualWord | 'done' | null>(null)
   const [point, setPoint] = useState(0)
+  const form = useRef<HTMLFormElement>(null)
+  // the answers wait for the first word: the focus must not go to Cancel, the only live button
+  useLayoutEffect(() => form.current?.focus(), [])
 
   useEffect(
     () => () => {
@@ -260,7 +272,9 @@ export function ManualHyphenationDialog({
       }}
     >
       <form
-        className="modal gs-form tco-dialog hlc-dialog manual-hyphenation-dialog"
+        ref={form}
+        tabIndex={-1}
+        className="modal gs-form tco-dialog hlc-dialog manual-hyphenation-dialog pg-dlg"
         noValidate
         onSubmit={(e) => {
           e.preventDefault()
@@ -273,7 +287,7 @@ export function ManualHyphenationDialog({
           <p className="manual-hyphenation-done">{t('ribbonHyphDone')}</p>
         ) : (
           <div className="manual-hyphenation-row">
-            <span>{t('ribbonHyphAt')}</span>
+            <span>{fieldLabel(t('ribbonHyphAt'))}</span>
             <div className="manual-hyphenation-word" aria-busy={!word}>
               {pieces.map((piece, i) => (
                 <span key={i}>
@@ -304,14 +318,14 @@ export function ManualHyphenationDialog({
             </button>
           ) : (
             <>
-              <button type="submit" className="primary" disabled={!word}>
-                {t('ribbonPropYes')}
+              <button type="button" onClick={onClose}>
+                {t('ribbonCancel')}
               </button>
               <button type="button" disabled={!word} onClick={() => answer(false)}>
                 {t('ribbonPropNo')}
               </button>
-              <button type="button" onClick={onClose}>
-                {t('ribbonCancel')}
+              <button type="submit" className="primary" disabled={!word}>
+                {t('ribbonPropYes')}
               </button>
             </>
           )}

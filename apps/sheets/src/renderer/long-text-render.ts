@@ -140,6 +140,84 @@ export function truncateDocForLayout(
   }
 }
 
+export const WRAP_DOC_MIN_CHARS = 128
+
+/** Cuts at the paragraph break after `cap` when one is near, so whole paragraphs survive. */
+export function wrapPrefixEnd(stream: string, cap: number): number {
+  const textLen = stream.length - 2
+  if (cap >= textLen) return textLen
+  const nextBreak = stream.indexOf('\r', cap)
+  if (nextBreak !== -1 && nextBreak <= cap * 2) return Math.min(nextBreak, textLen)
+  const code = stream.charCodeAt(cap - 1)
+  return code >= 0xd800 && code <= 0xdbff ? cap + 1 : cap
+}
+
+/**
+ * A wrapped cell shows its first lines and clips the rest at the bottom of its
+ * box, so the layout only needs the head of the text. Offsets of everything
+ * kept are unchanged; embedded blocks and tables keep the whole document.
+ */
+export function prefixDocForLayout(doc: CellDoc, cap: number): CellDoc {
+  const body = doc.body
+  const stream = body?.dataStream
+  if (!body || !stream) return doc
+  if (body.customBlocks?.length || body.tables?.length) return doc
+  const end = wrapPrefixEnd(stream, cap)
+  if (end >= stream.length - 2) return doc
+  const paragraphs = body.paragraphs ?? []
+  const cutParagraph = paragraphs.find((para) => para.startIndex >= end)
+  return {
+    ...doc,
+    body: {
+      ...body,
+      dataStream: `${stream.slice(0, end)}\r\n`,
+      textRuns: (body.textRuns ?? [])
+        .filter((run: ITextRun) => run.st < end)
+        .map((run: ITextRun) => (run.ed > end ? { ...run, ed: end } : run)),
+      paragraphs: [
+        ...paragraphs.filter((para) => para.startIndex < end),
+        { ...cutParagraph, startIndex: end },
+      ],
+      sectionBreaks: [{ ...body.sectionBreaks?.[0], startIndex: end + 1 }],
+      ...(body.customRanges
+        ? { customRanges: body.customRanges.filter((range) => range.endIndex < end) }
+        : {}),
+      ...(body.customDecorations
+        ? { customDecorations: body.customDecorations.filter((deco) => deco.endIndex < end) }
+        : {}),
+    },
+  }
+}
+
+interface LaidOutLines {
+  pages?: { sections?: { columns?: { lines?: { top: number }[] }[] }[] }[]
+}
+
+/**
+ * True when the lines that can show inside a box of this height are final. The
+ * last line of a cut document may break differently from the full text, so it
+ * and the line before it must both start below the box.
+ */
+export function linesCoverBox(data: LaidOutLines | undefined, boxHeight: number): boolean {
+  const pages = data?.pages ?? []
+  const sections = pages[0]?.sections ?? []
+  const columns = sections[0]?.columns ?? []
+  if (pages.length !== 1 || sections.length !== 1 || columns.length !== 1) return false
+  const lines = columns[0]?.lines ?? []
+  const guard = lines[lines.length - 2]
+  return guard !== undefined && guard.top >= boxHeight
+}
+
+/** A first guess at the characters a box can show; narrow glyphs make it low, and the caller grows it. */
+export function initialWrapCap(boxWidth: number, boxHeight: number, fontSizePt: number): number {
+  const fontPx = (Math.max(fontSizePt, 1) * 4) / 3
+  const lines = boxHeight / fontPx + 3
+  const charsPerLine = boxWidth / (fontPx * 0.4) + 1
+  return Math.max(WRAP_DOC_MIN_CHARS, Math.ceil(lines * charsPerLine))
+}
+
+let wrapCap: number | null = null
+
 /**
  * Auto row height of an unwrapped single-line paragraph does not depend on its
  * length (as long as one run sets the font), so that pass can keep far less.
@@ -166,8 +244,14 @@ let capOverride: number | null = null
 function layoutCellForDoc(cell: ICellData, style: IStyleData | undefined): ICellData {
   const doc = cell.p
   if (!doc?.body?.dataStream) return cell
-  // Wrapped, rotated and stacked-vertical text all depend on the whole string.
-  if (style?.tb === WrapStrategy.WRAP || style?.tr?.a || style?.tr?.v) return cell
+  // Rotated and stacked-vertical text depend on the whole string.
+  if (style?.tr?.a || style?.tr?.v) return cell
+  if (style?.tb === WrapStrategy.WRAP) {
+    // Only the render cache sets a cap; auto row height and the editor need every line.
+    if (wrapCap === null) return cell
+    const prefix = prefixDocForLayout(doc, wrapCap)
+    return prefix === doc ? cell : { ...cell, p: prefix }
+  }
   const cap =
     capOverride ?? (autoHeightPass && uniformRuns(doc) ? AUTO_HEIGHT_DOC_CHARS : LONG_DOC_MAX_CHARS)
   const fullLength = doc.body.dataStream.length - 2
@@ -259,6 +343,19 @@ function widenTruncatedDoc(
   return true
 }
 
+function cellBox(
+  skeleton: any,
+  row: number,
+  col: number,
+): { width: number; height: number } | null {
+  const coord = skeleton.getCellWithCoordByIndex?.(row, col)
+  if (!coord) return null
+  const merge = coord.mergeInfo
+  const width = Math.max(coord.endX - coord.startX, merge ? merge.endX - merge.startX : 0)
+  const height = Math.max(coord.endY - coord.startY, merge ? merge.endY - merge.startY : 0)
+  return width > 0 && Number.isFinite(height) ? { width, height } : null
+}
+
 let installed = false
 
 export function installLongTextRender(): void {
@@ -299,6 +396,47 @@ export function installLongTextRender(): void {
       return origOverflow.call(this, row, column, docsConfig)
     } finally {
       docsConfig.cellData = cellData
+    }
+  }
+  const origSetFont = skeletonProto._setFontStylesCache
+  skeletonProto._setFontStylesCache = function (
+    row: number,
+    col: number,
+    cellData: ICellData | undefined,
+    style: IStyleData | undefined,
+  ) {
+    const doc = cellData?.p
+    const textLen = (doc?.body?.dataStream?.length ?? 0) - 2
+    const box =
+      textLen > WRAP_DOC_MIN_CHARS &&
+      style?.tb === WrapStrategy.WRAP &&
+      !style.tr?.a &&
+      !style.tr?.v &&
+      !(cellData?.f && this._renderRawFormula) &&
+      !this._stylesCache.fontMatrix.getValue(row, col)
+        ? cellBox(this, row, col)
+        : null
+    if (!doc || !box) return origSetFont.call(this, row, col, cellData, style)
+    let cap = initialWrapCap(
+      box.width,
+      box.height,
+      doc.body?.textRuns?.[0]?.ts?.fs ?? style?.fs ?? 11,
+    )
+    for (;;) {
+      wrapCap = cap
+      try {
+        origSetFont.call(this, row, col, cellData, style)
+      } finally {
+        wrapCap = null
+      }
+      const laidOut = this._stylesCache.fontMatrix.getValue(row, col)?.documentSkeleton
+      const laidOutLen = laidOut?.getViewModel().getDataModel().getBody()?.dataStream?.length
+      if (!laidOut || !(laidOutLen < textLen + 2)) return
+      laidOut.getViewModel().getDataModel().updateDocumentDataPageSize(box.width)
+      laidOut.calculate()
+      if (linesCoverBox(laidOut.getSkeletonData(), box.height)) return
+      this._stylesCache.fontMatrix.realDeleteValue(row, col)
+      cap *= 2
     }
   }
   const origAutoHeight = skeletonProto.calculateAutoHeightForCell

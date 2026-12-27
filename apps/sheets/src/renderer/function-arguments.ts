@@ -224,6 +224,16 @@ export function parameterRows(params: readonly ParamInfo[], argCount: number): A
   return rows
 }
 
+/// Every required argument has a text; true at once for a function without required ones. Between
+/// two commas one may be empty, as in `IF(A1>0,,1)`.
+export function requiredFilled(rows: readonly ArgumentRow[], args: readonly string[]): boolean {
+  const last = args.map((arg) => arg.trim() !== '').lastIndexOf(true)
+  return rows.every(
+    ({ require, index }) =>
+      !require || (args[index] ?? '').trim() !== '' || (index > 0 && index < last),
+  )
+}
+
 export type PreviewValue =
   | number
   | string

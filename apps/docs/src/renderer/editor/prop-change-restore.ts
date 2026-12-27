@@ -69,7 +69,9 @@ export function tblPrRestoreAttrs(oldXml: string): Record<string, unknown> {
   out.tblLookEdited = true
   if (has(oldXml, 'w:tblW') || has(oldXml, 'w:tblLayout')) {
     const type = attr(oldXml, 'w:tblW', 'w:type')
-    const w = Number(attr(oldXml, 'w:tblW', 'w:w'))
+    // some generators write a literal NN% for the 1/50 percent unit
+    const raw = attr(oldXml, 'w:tblW', 'w:w') ?? ''
+    const w = raw.endsWith('%') ? parseFloat(raw) * 50 : Number(raw)
     out.tblAutoFit =
       attr(oldXml, 'w:tblLayout', 'w:type') === 'fixed'
         ? 'fixed'
@@ -79,6 +81,13 @@ export function tblPrRestoreAttrs(oldXml: string): Record<string, unknown> {
             ? 'contents'
             : 'fixed'
     out.tblAutoFitEdited = true
+    out.tblWidth =
+      !(w > 0) || type === 'auto' || type === 'nil'
+        ? { type: 'auto' }
+        : type === 'pct'
+          ? { type: 'pct', pct: w / 50 }
+          : { type: 'dxa', twips: w }
+    out.tblWidthEdited = true
   }
   out.bidiVisual = flagOn(oldXml, 'w:bidiVisual')
   out.bidiVisualEdited = true

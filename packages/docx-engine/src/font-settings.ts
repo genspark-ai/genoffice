@@ -2,6 +2,7 @@ import { loadDocxZip } from './zip-load'
 import { builtInThemeFonts } from './parse-props'
 import { parseStyles } from './parse-styles'
 import {
+  NEW_STYLES_XML,
   mergeDefaultFontsXml,
   upsertStyleXml,
   type DefaultFonts,
@@ -61,9 +62,7 @@ export async function previewFontSettings(
   theme?: ThemeEdit,
 ) {
   const zip = await loadDocxZip(parsed.internal.originalBytes)
-  let xml =
-    (await zip.file('word/styles.xml')?.async('string')) ??
-    '<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"></w:styles>'
+  let xml = (await zip.file('word/styles.xml')?.async('string')) ?? NEW_STYLES_XML
   for (const up of upserts) xml = upsertStyleXml(xml, up)
   if (defaults) xml = mergeDefaultFontsXml(xml, defaults)
   zip.file('word/styles.xml', xml)

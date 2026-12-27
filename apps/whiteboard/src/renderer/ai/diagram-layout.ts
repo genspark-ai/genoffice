@@ -13,7 +13,17 @@ export interface DiagramSpec {
   // the layers or zones of an architecture, each drawn as a frame around its nodes
   tiers?: { id: string; label: string }[]
   // `shape` is 'note' or a shape-library name; anything else is drawn as a rectangle
-  nodes: { id: string; text: string; shape: string; lane?: string; tier?: string }[]
+  // `size` is the box of a node that is not the usual one, as a class with its rows;
+  // `key` is the table row a node stands for, kept on its object
+  nodes: {
+    id: string
+    text: string
+    shape: string
+    lane?: string
+    tier?: string
+    size?: { width: number; height: number }
+    key?: string
+  }[]
   edges: { from: string; to: string; label?: string }[]
 }
 export type Direction = 'down' | 'right'
@@ -25,7 +35,9 @@ interface Graph {
 
 const NODE = { width: 190, height: 84 }
 const GAP = { along: 92, across: 56 }
-const LANE_PAD = 28
+export const LANE_PAD = 28
+// how much taller an object is for each line of its words past the second
+export const LINE_ROOM = 22
 const FILL: Record<string, string> = {
   ellipse: '#bbf7d0',
   terminator: '#bbf7d0',
@@ -34,6 +46,8 @@ const FILL: Record<string, string> = {
   note: '#bfdbfe',
   database: '#e9d5ff',
 }
+
+const keyed = (shape: Shape, key?: string): Shape => (key ? { ...shape, key } : shape)
 
 export function nodeShape(kind: string, id: string, text: string): Shape {
   const def = libraryEntry(kind)
@@ -288,7 +302,7 @@ function detours(layers: string[][], at: Map<string, Box>, down: boolean, always
   }
 }
 
-const connector = (id: string, origin: Point, from: string, to: string): ArrowShape => ({
+export const connector = (id: string, origin: Point, from: string, to: string): ArrowShape => ({
   id,
   type: 'arrow',
   x: origin.x,
@@ -392,8 +406,9 @@ function mindMap(spec: DiagramSpec, tree: Tree, origin: Point, id: () => string)
   }
   const half = Math.ceil(main.length / 2)
   const at = mindPlace(tree, [main.slice(0, half), main.slice(half)], (node) => made.get(node)!)
+  const keys = new Map(spec.nodes.map((node) => [node.id, node.key]))
   const nodes = [...made].map(([node, shape]) => ({
-    ...shape,
+    ...keyed(shape, keys.get(node)),
     x: origin.x + at.get(node)!.x,
     y: origin.y + at.get(node)!.y,
   }))
@@ -589,7 +604,10 @@ export function diagramShapes(spec: DiagramSpec, origin: Point, id: () => string
   const shapeIds = new Map<string, string>()
   const made = new Map(
     spec.nodes.map((node) => {
-      const shape = nodeShape(node.shape, id(), node.text)
+      const drawn = { ...nodeShape(node.shape, id(), node.text), ...node.size }
+      // a table row's lines under its name all show
+      const more = node.key ? Math.max(0, node.text.split('\n').length - 2) * LINE_ROOM : 0
+      const shape = keyed({ ...drawn, height: drawn.height + more }, node.key)
       shapeIds.set(node.id, shape.id)
       return [node.id, shape]
     }),
@@ -828,7 +846,7 @@ function tidiedTiers(
         route.detour?.offset === shape.detour?.offset
       if (same) return shape
       changed = true
-      const { detour: _, axis: __, ...rest } = shape
+      const { detour: _, axis: __, shift: ___, ...rest } = shape
       return { ...rest, ...route }
     }
     const unit = unitOf(shape)
@@ -1005,7 +1023,7 @@ export function tidied(
       )
         return shape
       changed = true
-      const { detour: _, axis: __, ...rest } = shape
+      const { detour: _, axis: __, shift: ___, ...rest } = shape
       return { ...rest, ...(axis ? { axis } : {}), ...(detour ? { detour } : {}) }
     }
     // a loose arrow in a group travels with it; attached ones follow their objects

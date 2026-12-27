@@ -7,6 +7,7 @@ import {
 } from '../editor/drawing-grid'
 import { useI18n } from '../i18n/locale'
 import { useModalKeys } from './modal-keys'
+import { NumberSpin } from '@genoffice/ui'
 
 export interface DrawingGridResult {
   /** the grid to write, when a grid field was changed */
@@ -140,46 +141,44 @@ export function DrawingGridDialog({
 
   const length = (key: 'hSpacing' | 'vSpacing' | 'hOrigin' | 'vOrigin', label: string) => (
     <>
-      <span>{label}</span>
+      <span className="dlg-label">{label}</span>
       <span className="doc-dialog-pitch">
-        <input
-          type="number"
-          name={key}
-          aria-label={label}
-          min={key.endsWith('Spacing') ? MIN_SPACING_PT : 0}
-          max={MAX_SPACING_PT}
-          step={0.05}
-          disabled={key.endsWith('Origin') && value.useMargins}
-          value={Number.isNaN(value[key]) ? '' : value[key]}
-          onChange={(e) => setValue((v) => ({ ...v, [key]: e.target.valueAsNumber }))}
-        />
-        <span className="para-unit">{t('appUnitPtAbbr')}</span>
+        <NumberSpin unit={t('appUnitPtAbbr')} disabled={key.endsWith('Origin') && value.useMargins}>
+          <input
+            type="number"
+            name={key}
+            aria-label={label}
+            min={key.endsWith('Spacing') ? MIN_SPACING_PT : 0}
+            max={MAX_SPACING_PT}
+            step={0.05}
+            disabled={key.endsWith('Origin') && value.useMargins}
+            value={Number.isNaN(value[key]) ? '' : value[key]}
+            onChange={(e) => setValue((v) => ({ ...v, [key]: e.target.valueAsNumber }))}
+          />
+        </NumberSpin>
       </span>
     </>
   )
   const every = (key: 'vEvery' | 'hEvery', label: string, disabled = false) => (
-    <input
-      type="number"
-      name={key}
-      aria-label={label}
-      min={1}
-      max={MAX_EVERY}
-      step={1}
-      disabled={disabled}
-      value={Number.isNaN(value[key]) ? '' : value[key]}
-      onChange={(e) => setValue((v) => ({ ...v, [key]: e.target.valueAsNumber }))}
-    />
+    <NumberSpin disabled={disabled}>
+      <input
+        type="number"
+        name={key}
+        aria-label={label}
+        min={1}
+        max={MAX_EVERY}
+        step={1}
+        disabled={disabled}
+        value={Number.isNaN(value[key]) ? '' : value[key]}
+        onChange={(e) => setValue((v) => ({ ...v, [key]: e.target.valueAsNumber }))}
+      />
+    </NumberSpin>
   )
 
   return (
-    <div
-      className="modal-backdrop"
-      ref={keys.ref}
-      onKeyDown={keys.onKeyDown}
-      onMouseDown={(e) => e.target === e.currentTarget && onClose()}
-    >
+    <div className="modal-backdrop" ref={keys.ref} onKeyDown={keys.onKeyDown}>
       <form
-        className="modal gs-form tco-dialog draw-grid-dialog"
+        className="modal gs-form tco-dialog draw-grid-dialog dlg pg-dlg pg-one"
         noValidate
         onSubmit={(e) => {
           e.preventDefault()
@@ -188,76 +187,86 @@ export function DrawingGridDialog({
         }}
       >
         <h2>{t('ribbonDocGridDrawing').replace(/\s*(?:…|\.\.\.)$/, '')}</h2>
-        <fieldset>
-          <legend>{t('ribbonDrawGridSnap')}</legend>
-          <label className="tco-check">
-            <input
-              type="checkbox"
-              name="snapToGrid"
-              checked={snapOn}
-              onChange={(e) => setSnapOn(e.target.checked)}
-            />
-            {t('ribbonDrawGridSnapToGrid')}
-          </label>
-          <label className="tco-check">
-            <input
-              type="checkbox"
-              name="snapToObjects"
-              checked={objectsOn}
-              onChange={(e) => setObjectsOn(e.target.checked)}
-            />
-            {t('ribbonDrawGridSnapToObjects')}
-          </label>
-        </fieldset>
-        <fieldset>
-          <legend>{t('ribbonDrawGridSettings')}</legend>
-          <div className="tco-grid draw-grid-fields">
-            {length('hSpacing', t('ribbonDrawGridHSpacing'))}
-            {length('vSpacing', t('ribbonDrawGridVSpacing'))}
+        <div className="dlg-body">
+          <div className="dlg-panel">
+            <fieldset className="pg-set">
+              <legend>{t('ribbonDrawGridSnap')}</legend>
+              <div className="dlg-check-list">
+                <label className="tco-check dlg-check">
+                  <input
+                    type="checkbox"
+                    name="snapToGrid"
+                    checked={snapOn}
+                    onChange={(e) => setSnapOn(e.target.checked)}
+                  />
+                  {t('ribbonDrawGridSnapToGrid')}
+                </label>
+                <label className="tco-check dlg-check">
+                  <input
+                    type="checkbox"
+                    name="snapToObjects"
+                    checked={objectsOn}
+                    onChange={(e) => setObjectsOn(e.target.checked)}
+                  />
+                  {t('ribbonDrawGridSnapToObjects')}
+                </label>
+              </div>
+            </fieldset>
+            <fieldset className="pg-set">
+              <legend>{t('ribbonDrawGridSettings')}</legend>
+              <div className="tco-grid draw-grid-fields dlg-grid">
+                {length('hSpacing', t('ribbonDrawGridHSpacing'))}
+                {length('vSpacing', t('ribbonDrawGridVSpacing'))}
+              </div>
+            </fieldset>
+            <fieldset className="pg-set">
+              <legend>{t('ribbonDrawGridOrigin')}</legend>
+              <div className="dlg-check-list">
+                <label className="tco-check dlg-check">
+                  <input
+                    type="checkbox"
+                    name="useMargins"
+                    checked={value.useMargins}
+                    onChange={(e) => setValue((v) => ({ ...v, useMargins: e.target.checked }))}
+                  />
+                  {t('ribbonDrawGridUseMargins')}
+                </label>
+              </div>
+              <div className="tco-grid draw-grid-fields dlg-grid">
+                {length('hOrigin', t('ribbonDrawGridHOrigin'))}
+                {length('vOrigin', t('ribbonDrawGridVOrigin'))}
+              </div>
+            </fieldset>
+            <fieldset className="pg-set">
+              <legend>{t('ribbonDrawGridShow')}</legend>
+              <div className="dlg-check-list">
+                <label className="tco-check dlg-check">
+                  <input
+                    type="checkbox"
+                    name="displayGridlines"
+                    checked={showOn}
+                    onChange={(e) => setShowOn(e.target.checked)}
+                  />
+                  {t('ribbonDrawGridDisplay')}
+                </label>
+              </div>
+              <div className="tco-grid draw-grid-fields dlg-grid">
+                <label className="tco-check dlg-check">
+                  <input
+                    type="checkbox"
+                    name="verticalLines"
+                    checked={value.verticalLines}
+                    onChange={(e) => setValue((v) => ({ ...v, verticalLines: e.target.checked }))}
+                  />
+                  {t('ribbonDrawGridVEvery')}
+                </label>
+                {every('vEvery', t('ribbonDrawGridVEvery'), !value.verticalLines)}
+                <span className="dlg-label">{t('ribbonDrawGridHEvery')}</span>
+                {every('hEvery', t('ribbonDrawGridHEvery'))}
+              </div>
+            </fieldset>
           </div>
-        </fieldset>
-        <fieldset>
-          <legend>{t('ribbonDrawGridOrigin')}</legend>
-          <label className="tco-check">
-            <input
-              type="checkbox"
-              name="useMargins"
-              checked={value.useMargins}
-              onChange={(e) => setValue((v) => ({ ...v, useMargins: e.target.checked }))}
-            />
-            {t('ribbonDrawGridUseMargins')}
-          </label>
-          <div className="tco-grid draw-grid-fields">
-            {length('hOrigin', t('ribbonDrawGridHOrigin'))}
-            {length('vOrigin', t('ribbonDrawGridVOrigin'))}
-          </div>
-        </fieldset>
-        <fieldset>
-          <legend>{t('ribbonDrawGridShow')}</legend>
-          <label className="tco-check">
-            <input
-              type="checkbox"
-              name="displayGridlines"
-              checked={showOn}
-              onChange={(e) => setShowOn(e.target.checked)}
-            />
-            {t('ribbonDrawGridDisplay')}
-          </label>
-          <div className="tco-grid draw-grid-fields">
-            <label className="tco-check">
-              <input
-                type="checkbox"
-                name="verticalLines"
-                checked={value.verticalLines}
-                onChange={(e) => setValue((v) => ({ ...v, verticalLines: e.target.checked }))}
-              />
-              {t('ribbonDrawGridVEvery')}
-            </label>
-            {every('vEvery', t('ribbonDrawGridVEvery'), !value.verticalLines)}
-            <span>{t('ribbonDrawGridHEvery')}</span>
-            {every('hEvery', t('ribbonDrawGridHEvery'))}
-          </div>
-        </fieldset>
+        </div>
         <div className="modal-actions">
           <div className="tco-actions-right">
             <button type="button" name="default" disabled={!valid} onClick={() => apply(true)}>

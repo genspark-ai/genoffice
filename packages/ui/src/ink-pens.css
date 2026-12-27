@@ -1,0 +1,173 @@
+/* The Draw tab's pens, shared by Docs and Slides: the glyphs (InkPenBarrel,
+ * InkPenMenuIcon) and a pen's drop-down (InkPenProperties). The tray they stand
+ * in is each app's own. The pen's colour is `--ink-pen-color`, set by the slot. */
+.ink-pen-barrel,
+.ink-pen-menu-icon {
+  --ink-pen-wood: color-mix(in srgb, var(--wd-ico-tan) 50%, var(--wd-ico-paper));
+
+  display: block;
+  flex: none;
+  color: var(--text);
+}
+
+.ink-pen-barrel > g {
+  transform: translateY(-1px);
+  transition: transform 0.15s ease-out;
+}
+
+.ink-pen-slot.active .ink-pen-barrel > g {
+  transform: translateY(2px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ink-pen-barrel > g {
+    transition: none;
+  }
+}
+
+.ink-pen-pop {
+  min-width: 190px;
+  padding: 8px;
+}
+
+/* A pen's properties, laid out as Word for Mac's: the stroke it draws, five
+ * widths as grey dots with a ring round the current one, sixteen colours in
+ * fours, then the commands, a full-width rule between each part, the whole
+ * centred under its pen. Everything inside spans the same 144px. The doubled
+ * classes outrank the apps' own menu and menu-button rules. */
+.ink-pen-pop.ink-pen-props {
+  left: auto;
+  justify-self: anchor-center;
+  box-sizing: content-box;
+  width: 144px;
+  min-width: 0;
+  padding: 8px 12px 6px;
+  border-radius: 10px;
+}
+
+.ink-pen-preview {
+  display: block;
+  width: 144px;
+  height: 40px;
+}
+
+/* the soft edge keeps a white stroke visible on white, a black one on dark */
+.ink-pen-preview.edged {
+  filter: drop-shadow(0 0 0.5px color-mix(in srgb, var(--toolbar-ink) 70%, transparent));
+}
+
+.ink-pen-rule {
+  height: 1px;
+  margin: 8px -12px;
+  background: var(--border);
+}
+
+.ink-widths {
+  display: flex;
+  justify-content: space-between;
+}
+
+.ink-pen-props .ink-width {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1.5px solid transparent;
+  border-radius: 50%;
+  background: none;
+  cursor: pointer;
+}
+
+.ink-pen-props .ink-width:hover {
+  background: var(--hover);
+}
+
+.ink-pen-props .ink-width.active {
+  border-color: var(--accent);
+  background: none;
+}
+
+.ink-width-dot {
+  flex: none;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--text) 52%, var(--surface));
+}
+
+.ink-pen-section {
+  margin: 0 0 6px;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--text);
+}
+
+.ink-pen-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 33px);
+  gap: 4px;
+  padding-bottom: 2px;
+}
+
+.ink-pen-props .ink-swatch {
+  box-sizing: border-box;
+  width: 33px;
+  height: 30px;
+  padding: 0;
+  border: 1px solid color-mix(in srgb, var(--text) 25%, transparent);
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+/* a gap of the menu's own surface, then the ring, inside the 4px between tiles */
+.ink-pen-props .ink-swatch.active {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.ink-pen-pop .ink-pen-item {
+  position: relative;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  box-sizing: border-box;
+  width: 100%;
+  padding: 7px 8px;
+  border: none;
+  border-radius: 4px;
+  background: none;
+  font-size: 13px;
+  text-align: left;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.ink-pen-pop .ink-pen-item:not(:disabled):hover {
+  background: var(--hover);
+}
+
+.ink-pen-pop .ink-pen-item:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+/* the plates reach 6px past the 144px, so their glyphs start on its edge */
+.ink-pen-pop.ink-pen-props .ink-pen-item {
+  width: calc(100% + 12px);
+  margin: -3px -6px;
+  padding: 6px;
+}
+
+.ink-pen-pop.ink-pen-props .ink-pen-item:last-child {
+  margin-bottom: 0;
+}
+
+.ink-pen-more input[type='color'] {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+}

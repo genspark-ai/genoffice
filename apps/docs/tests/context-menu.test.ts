@@ -382,15 +382,20 @@ describe('EditorContextMenu', () => {
     editor.destroy()
   })
 
-  it('marks AI-backed items (Synonyms/Translate) with the copilot badge', () => {
+  it('names AI-backed items (Synonyms/Translate) in their tooltip, with no mark in the row', () => {
     const editor = createEditor()
     select(editor, 1, 4)
     const { container, unmount } = render(createElement(EditorContextMenu, menuProps(editor)))
-    const badged = [...container.querySelectorAll<HTMLButtonElement>('.ctx-item')]
-      .filter((b) => b.querySelector('.copilot-badge'))
-      .map((b) => b.querySelector('.ctx-label')?.textContent)
-    expect(badged).toContain('Synonyms')
-    expect(badged).toContain('Translate…')
+    const ai = [...container.querySelectorAll<HTMLButtonElement>('.ctx-item[data-tip]')]
+    expect(ai.map((b) => b.querySelector('.ctx-label')?.textContent)).toEqual([
+      'Synonyms',
+      'Translate…',
+    ])
+    // the label, then only the submenu arrow: it keeps the row's right edge
+    expect(ai.map((b) => [...b.children].map((c) => c.className))).toEqual([
+      ['ctx-label', 'ctx-arrow'],
+      ['ctx-label'],
+    ])
     unmount()
     editor.destroy()
   })
@@ -401,14 +406,19 @@ describe('FontDialog', () => {
     const editor = createEditor()
     select(editor, 1, 10)
     const { container, unmount } = render(
-      createElement(FontDialog, { editor, onDefault: noop, onClose: noop }),
+      createElement(FontDialog, {
+        editor,
+        onDefault: noop,
+        onTextEffects: noop,
+        onClose: noop,
+      }),
     )
     const dds = container.querySelectorAll<HTMLButtonElement>('.gs-dd-btn')
-    // Latin font, East Asian font, font style → bold, size → 12
+    // Latin font, font style → bold, size → 12, East Asian font
     pickDropdown(container, dds[0]!, 'Arial')
-    pickDropdown(container, dds[1]!, '\u5b8b\u4f53')
-    pickDropdown(container, dds[2]!, 'bold')
-    pickDropdown(container, dds[3]!, '12')
+    pickDropdown(container, dds[1]!, 'bold')
+    pickDropdown(container, dds[2]!, '12')
+    pickDropdown(container, dds[3]!, '\u5b8b\u4f53')
     const ok = [...container.querySelectorAll('button')].find((b) => b.textContent === 'OK')!
     act(() => ok.click())
     expect(editor.isActive('bold')).toBe(true)
@@ -623,7 +633,7 @@ describe('EditorContextMenu picture items', () => {
     expect(text.items.map((b) => b.textContent)).toEqual([
       'From a File…',
       'From Icons…',
-      'From Clipboard…',
+      'From Clipboard',
     ])
     expect(text.items.map((b) => b.disabled)).toEqual([false, false, true])
     act(() => text.items[1].click())

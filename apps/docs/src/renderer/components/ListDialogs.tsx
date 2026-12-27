@@ -1,13 +1,15 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import type { ChangeEvent, ReactNode } from 'react'
-import { Dropdown } from '@genoffice/ui'
+import { Dropdown, SpinField, stepOnGrid } from '@genoffice/ui'
 import { formatNumber, type CustomNumberingLevel, type StyleInfo } from '@genoffice/docx-engine'
 import { useI18n, type StringKey } from '../i18n/locale'
 import { fontFamiliesFor } from '../font-list'
 import { useSystemFontFamilies } from '../system-fonts'
+import { ColorDropdown } from './ColorDropdown'
 import { useModalKeys } from './modal-keys'
 import { LengthInput } from './LengthInput'
 import {
+  BULLET_LIBRARY,
   LIST_NUM_FMTS,
   MULTILEVEL_LIBRARY,
   bulletPresetLevels,
@@ -41,6 +43,7 @@ const BULLET_SYMBOLS =
 
 /** list geometry fields: Word bounds them by the page (0–22") */
 const MAX_LIST_TWIPS = 31680
+const START_STEP = { step: 1, min: 0, max: Infinity }
 
 function Modal({
   title,
@@ -48,6 +51,8 @@ function Modal({
   onClose,
   onOk,
   okDisabled,
+  extra,
+  wide,
   children,
 }: {
   title: string
@@ -55,21 +60,27 @@ function Modal({
   onClose: () => void
   onOk: () => void
   okDisabled?: boolean
+  /** a button at the lower left */
+  extra?: ReactNode
+  /** the dialog brings its own columns */
+  wide?: boolean
   children: ReactNode
 }) {
   const { t } = useI18n()
   const keys = useModalKeys(onClose)
   return (
-    <div
-      className="modal-backdrop"
-      ref={keys.ref}
-      onKeyDown={keys.onKeyDown}
-      onMouseDown={(e) => e.target === e.currentTarget && onClose()}
-    >
-      <div className={`modal list-dialog ${className}`} role="dialog" aria-label={title}>
+    <div className="modal-backdrop" ref={keys.ref} onKeyDown={keys.onKeyDown}>
+      <div
+        className={`modal dlg fmt-dlg list-dialog ${className}`}
+        role="dialog"
+        aria-label={title}
+      >
         <h2>{title}</h2>
-        {children}
+        <div className="dlg-body">
+          <div className={wide ? undefined : 'dlg-panel fmt-one'}>{children}</div>
+        </div>
         <div className="modal-actions">
+          {extra}
           <button type="button" onClick={onClose}>
             {t('ribbonCancel')}
           </button>
@@ -127,9 +138,9 @@ function MarkerFontFields({
     ]
   }, [lang, systemFamilies, level.font, t])
   return (
-    <div className="list-dialog-font" onMouseEnter={load}>
-      <label className="fld">
-        <span>{t('ribbonBulletFont')}</span>
+    <div className="list-marker-font" onMouseEnter={load}>
+      <label className="fld dlg-field fmt-above">
+        <span className="dlg-label">{t('ribbonBulletFont')}</span>
         <Dropdown
           value={level.font ?? ''}
           ariaLabel={t('ribbonBulletFont')}
@@ -138,8 +149,8 @@ function MarkerFontFields({
           className="list-dialog-fontname"
         />
       </label>
-      <label className="fld list-dialog-num">
-        <span>{t('ribbonMarkerSizePt')}</span>
+      <label className="fld list-dialog-num dlg-field fmt-above">
+        <span className="dlg-label">{t('ribbonMarkerSizePt')}</span>
         <input
           type="number"
           min={1}
@@ -149,46 +160,50 @@ function MarkerFontFields({
           value={level.szHalfPoints ? level.szHalfPoints / 2 : ''}
           onChange={(e) => {
             const v = parseFloat(e.target.value)
-            onChange({ szHalfPoints: Number.isFinite(v) && v > 0 ? Math.round(v * 2) : undefined })
+            onChange({
+              szHalfPoints: Number.isFinite(v) && v > 0 ? Math.round(v * 2) : undefined,
+            })
           }}
         />
       </label>
-      <label className="fld list-dialog-num">
-        <span>{t('ribbonMarkerColor')}</span>
-        <span className="list-dialog-color">
+      <div className="fld list-dialog-num dlg-field fmt-above">
+        <span className="dlg-label">{t('ribbonMarkerColor')}</span>
+        <ColorDropdown
+          value={level.color ?? null}
+          autoLabel={t('ribbonAutomatic')}
+          ariaLabel={t('ribbonMarkerColor')}
+          onPick={(hex) => onChange({ color: hex ?? undefined })}
+        />
+      </div>
+      <div className="fmt-inline">
+        <label className="font-check dlg-check">
           <input
-            type="color"
-            aria-label={t('ribbonMarkerColor')}
-            value={`#${level.color ?? '000000'}`}
-            onChange={(e) => onChange({ color: e.target.value.slice(1).toUpperCase() })}
+            type="checkbox"
+            checked={!!level.bold}
+            onChange={(e) => onChange({ bold: e.target.checked || undefined })}
           />
-          <button
-            type="button"
-            className="list-dialog-link"
-            disabled={!level.color}
-            onClick={() => onChange({ color: undefined })}
-          >
-            {t('ribbonAuto')}
-          </button>
-        </span>
-      </label>
-      <label className="font-check">
-        <input
-          type="checkbox"
-          checked={!!level.bold}
-          onChange={(e) => onChange({ bold: e.target.checked || undefined })}
-        />
-        <span>{t('ribbonMarkerBold')}</span>
-      </label>
-      <label className="font-check">
-        <input
-          type="checkbox"
-          checked={!!level.italic}
-          onChange={(e) => onChange({ italic: e.target.checked || undefined })}
-        />
-        <span>{t('ribbonMarkerItalic')}</span>
-      </label>
+          <span>{t('ribbonMarkerBold')}</span>
+        </label>
+        <label className="font-check dlg-check">
+          <input
+            type="checkbox"
+            checked={!!level.italic}
+            onChange={(e) => onChange({ italic: e.target.checked || undefined })}
+          />
+          <span>{t('ribbonMarkerItalic')}</span>
+        </label>
+      </div>
     </div>
+  )
+}
+
+/** Word's Font… beside the number: unfolds the marker's font fields under it */
+function FontToggle({ open, onToggle }: { open: boolean; onToggle: () => void }) {
+  const { t } = useI18n()
+  return (
+    <button type="button" className="fmt-btn" aria-expanded={open} onClick={onToggle}>
+      {t('appFontMenu')}
+    </button>
   )
 }
 
@@ -211,7 +226,7 @@ function LevelPreview({
     fontSize: first?.szHalfPoints ? `${first.szHalfPoints / 2}pt` : undefined,
   }
   return (
-    <div className="list-dialog-preview" aria-label={t('ribbonListPreviewCol')}>
+    <div className="list-dialog-preview dlg-preview" aria-label={t('ribbonListPreviewCol')}>
       {Array.from({ length: count }, (_, row) => {
         const value = (first?.start ?? 1) + row
         const text =
@@ -266,47 +281,56 @@ export function SetNumberingValueDialog({
       onClose={onClose}
       onOk={() => onApply(mode, valueEnabled ? value : undefined)}
     >
-      <label className="font-check">
-        <input
-          type="radio"
-          name="list-value-mode"
-          checked={mode === 'restart'}
-          onChange={() => setMode('restart')}
-        />
-        <span>{t('ribbonStartNewList')}</span>
-      </label>
-      <label className="font-check">
-        <input
-          type="radio"
-          name="list-value-mode"
-          disabled={!canContinue}
-          checked={mode === 'continue'}
-          onChange={() => setMode('continue')}
-        />
-        <span>{t('ribbonContinuePreviousList')}</span>
-      </label>
-      <label className="font-check list-dialog-indent">
-        <input
-          type="checkbox"
-          disabled={mode !== 'continue'}
-          checked={mode === 'continue' && advance}
-          onChange={(e) => setAdvance(e.target.checked)}
-        />
-        <span>{t('ribbonAdvanceValue')}</span>
-      </label>
-      <label className="fld list-dialog-num">
-        <span>{t('ribbonSetValueTo')}</span>
-        <input
-          type="number"
-          min={0}
-          max={32767}
-          disabled={!valueEnabled}
-          value={value}
-          onChange={(e) => setValue(Math.max(0, Math.floor(Number(e.target.value) || 0)))}
-        />
-      </label>
+      <div className="dlg-check-list">
+        <label className="font-check dlg-check">
+          <input
+            type="radio"
+            name="list-value-mode"
+            checked={mode === 'restart'}
+            onChange={() => setMode('restart')}
+          />
+          <span>{t('ribbonStartNewList')}</span>
+        </label>
+        <label className="font-check dlg-check">
+          <input
+            type="radio"
+            name="list-value-mode"
+            disabled={!canContinue}
+            checked={mode === 'continue'}
+            onChange={() => setMode('continue')}
+          />
+          <span>{t('ribbonContinuePreviousList')}</span>
+        </label>
+        <label className="font-check list-dialog-indent dlg-check">
+          <input
+            type="checkbox"
+            disabled={mode !== 'continue'}
+            checked={mode === 'continue' && advance}
+            onChange={(e) => setAdvance(e.target.checked)}
+          />
+          <span>{t('ribbonAdvanceValue')}</span>
+        </label>
+      </div>
+      <div className="dlg-grid">
+        <label className="fld list-dialog-num dlg-field">
+          <span className="dlg-label">{t('ribbonSetValueTo')}</span>
+          <SpinField
+            disabled={!valueEnabled}
+            onStep={(d) => setValue(stepOnGrid(value, d, { step: 1, min: 0, max: 32767 }))}
+          >
+            <input
+              type="number"
+              min={0}
+              max={32767}
+              disabled={!valueEnabled}
+              value={value}
+              onChange={(e) => setValue(Math.max(0, Math.floor(Number(e.target.value) || 0)))}
+            />
+          </SpinField>
+        </label>
+      </div>
       <div className="list-dialog-preview-line">
-        <span>{t('ribbonListPreviewCol')}:</span>
+        <span>{t('ribbonListPreviewCol')}</span>
         <strong>{preview}</strong>
       </div>
     </Modal>
@@ -342,16 +366,18 @@ export function AdjustListIndentsDialog({
     })
   }
   const num = (value: number, set: (v: number) => void, label: string) => (
-    <label className="fld list-dialog-num">
-      <span>{label}</span>
-      <LengthInput
-        value={value}
-        min={0}
-        max={MAX_LIST_TWIPS}
-        ariaLabel={label}
-        live
-        onCommit={(twips) => set(twips ?? 0)}
-      />
+    <label className="fld list-dialog-num dlg-field">
+      <span className="dlg-label">{label}</span>
+      <SpinField>
+        <LengthInput
+          value={value}
+          min={0}
+          max={MAX_LIST_TWIPS}
+          ariaLabel={label}
+          live
+          onCommit={(twips) => set(twips ?? 0)}
+        />
+      </SpinField>
     </label>
   )
   return (
@@ -361,27 +387,33 @@ export function AdjustListIndentsDialog({
       onClose={onClose}
       onOk={apply}
     >
-      {num(markerTwips, setMarkerTwips, t('ribbonNumberPosition'))}
-      {num(textTwips, setTextTwips, t('ribbonTextIndent'))}
-      <label className="fld">
-        <span>{t('ribbonFollowNumberWith')}</span>
-        <Dropdown
-          value={suff}
-          ariaLabel={t('ribbonFollowNumberWith')}
-          options={SUFF_OPTIONS.map((o) => ({ value: o.value, label: t(o.labelKey) }))}
-          onPick={setSuff}
-        />
-      </label>
-      <label className="font-check">
-        <input
-          type="checkbox"
-          disabled={suff !== 'tab'}
-          checked={suff === 'tab' && addTab}
-          onChange={(e) => setAddTab(e.target.checked)}
-        />
-        <span>{t('ribbonAddTabStopAt')}</span>
-      </label>
-      {suff === 'tab' && addTab && num(tabTwips, setTabTwips, t('ribbonAddTabStopAt'))}
+      <div className="dlg-grid">
+        {num(markerTwips, setMarkerTwips, t('ribbonNumberPosition'))}
+        {num(textTwips, setTextTwips, t('ribbonTextIndent'))}
+        <label className="fld dlg-field">
+          <span className="dlg-label">{t('ribbonFollowNumberWith')}</span>
+          <Dropdown
+            value={suff}
+            ariaLabel={t('ribbonFollowNumberWith')}
+            options={SUFF_OPTIONS.map((o) => ({ value: o.value, label: t(o.labelKey) }))}
+            onPick={setSuff}
+          />
+        </label>
+      </div>
+      <div className="dlg-check-list">
+        <label className="font-check dlg-check">
+          <input
+            type="checkbox"
+            disabled={suff !== 'tab'}
+            checked={suff === 'tab' && addTab}
+            onChange={(e) => setAddTab(e.target.checked)}
+          />
+          <span>{t('ribbonAddTabStopAt')}</span>
+        </label>
+      </div>
+      {suff === 'tab' && addTab && (
+        <div className="dlg-grid">{num(tabTwips, setTabTwips, t('ribbonAddTabStopAt'))}</div>
+      )}
     </Modal>
   )
 }
@@ -429,7 +461,14 @@ export function DefineBulletDialog({
     },
   )
   const [picture, setPicture] = useState<BulletPicture | null>(null)
-  const [tab, setTab] = useState<'symbol' | 'picture'>('symbol')
+  const [usePicture, setUsePicture] = useState(false)
+  const [allSymbols, setAllSymbols] = useState(false)
+  const [fontOpen, setFontOpen] = useState(false)
+  const file = useRef<HTMLInputElement>(null)
+  // a bullet from outside the library takes the last tile
+  const tiles = BULLET_LIBRARY.includes(level.lvlText)
+    ? BULLET_LIBRARY
+    : [...BULLET_LIBRARY.slice(0, -1), level.lvlText]
   const patch = (p: Partial<CustomNumberingLevel>) => setLevel((l) => ({ ...l, ...p }))
   const onFile = async (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
@@ -440,10 +479,9 @@ export function DefineBulletDialog({
     let bin = ''
     for (const b of bytes) bin += String.fromCharCode(b)
     setPicture({ base64: btoa(bin), mime })
-    setTab('picture')
+    setUsePicture(true)
   }
   const apply = () => {
-    const usePicture = tab === 'picture' && picture !== null
     onApply(
       bulletPresetLevels(level.lvlText, markerExtras(level), ilvl),
       usePicture ? picture : null,
@@ -455,79 +493,123 @@ export function DefineBulletDialog({
       className="list-bullet-dialog"
       onClose={onClose}
       onOk={apply}
-      okDisabled={tab === 'picture' && picture === null}
+      wide
     >
-      <div className="dlg-tabs" role="tablist">
-        {(['symbol', 'picture'] as const).map((k) => (
-          <button
-            key={k}
-            type="button"
-            role="tab"
-            aria-selected={tab === k}
-            className={tab === k ? 'active' : undefined}
-            onClick={() => setTab(k)}
-          >
-            {t(k === 'symbol' ? 'ribbonBulletSymbol' : 'ribbonBulletPicture')}
-          </button>
-        ))}
-      </div>
-      {tab === 'symbol' ? (
-        <>
-          <div
-            className="list-dialog-symbols"
-            role="listbox"
-            aria-label={t('ribbonBulletCharacter')}
-          >
-            {[...BULLET_SYMBOLS].map((ch) => (
+      <div className="list-def-cols">
+        <div className="dlg-panel fmt-one">
+          <div className="dlg-group">
+            <h3>{t('ribbonBulletCharacter')}</h3>
+            <div
+              className={
+                allSymbols ? 'list-dialog-symbols' : 'list-dialog-symbols list-dialog-tiles'
+              }
+              role="listbox"
+              aria-label={t('ribbonBulletCharacter')}
+            >
+              {(allSymbols ? [...BULLET_SYMBOLS] : tiles).map((ch) => {
+                const selected = !usePicture && level.lvlText === ch
+                return (
+                  <button
+                    key={ch}
+                    type="button"
+                    role="option"
+                    aria-selected={selected}
+                    className={selected ? 'selected' : undefined}
+                    style={{ fontFamily: level.font }}
+                    onClick={() => {
+                      setUsePicture(false)
+                      patch({ lvlText: ch })
+                    }}
+                  >
+                    {ch}
+                  </button>
+                )
+              })}
+              {picture !== null && (
+                <button
+                  type="button"
+                  role="option"
+                  aria-label={t('ribbonBulletPicture')}
+                  aria-selected={usePicture}
+                  className={usePicture ? 'selected' : undefined}
+                  onClick={() => setUsePicture(true)}
+                >
+                  <img
+                    src={`data:${picture.mime};base64,${picture.base64}`}
+                    alt=""
+                    className="list-dialog-preview-pic"
+                  />
+                </button>
+              )}
+            </div>
+            <div className="list-def-buttons">
+              <FontToggle open={fontOpen} onToggle={() => setFontOpen((v) => !v)} />
               <button
-                key={ch}
                 type="button"
-                role="option"
-                aria-selected={level.lvlText === ch}
-                className={level.lvlText === ch ? 'selected' : undefined}
-                style={{ fontFamily: level.font }}
-                onClick={() => patch({ lvlText: ch })}
+                className="fmt-btn"
+                aria-expanded={allSymbols}
+                onClick={() => setAllSymbols((v) => !v)}
               >
-                {ch}
+                {t('ribbonBulletSymbol')}…
               </button>
-            ))}
+              <button
+                type="button"
+                className="fmt-btn"
+                title={t('ribbonChooseImage')}
+                onClick={() => file.current?.click()}
+              >
+                {t('ribbonBulletPicture')}…
+              </button>
+              <input
+                ref={file}
+                type="file"
+                className="list-def-file"
+                accept="image/png,image/jpeg,image/gif"
+                onChange={onFile}
+              />
+              {usePicture && (
+                <span className="list-dialog-hint">{t('ribbonPictureBulletChosen')}</span>
+              )}
+            </div>
+            {allSymbols && (
+              <div className="dlg-grid list-def-char">
+                <label className="fld list-dialog-num dlg-field">
+                  <span className="dlg-label">{t('ribbonBulletCharacter')}</span>
+                  <input
+                    value={level.lvlText}
+                    maxLength={2}
+                    onChange={(e) => {
+                      setUsePicture(false)
+                      patch({ lvlText: [...e.target.value].slice(0, 1).join('') || '•' })
+                    }}
+                  />
+                </label>
+              </div>
+            )}
+            {fontOpen && <MarkerFontFields level={level} onChange={patch} />}
           </div>
-          <label className="fld list-dialog-num">
-            <span>{t('ribbonBulletCharacter')}</span>
-            <input
-              value={level.lvlText}
-              maxLength={2}
-              onChange={(e) => patch({ lvlText: [...e.target.value].slice(0, 1).join('') || '•' })}
-            />
-          </label>
-          <MarkerFontFields level={level} onChange={patch} />
-        </>
-      ) : (
-        <div className="list-dialog-picture">
-          <label className="list-dialog-file">
-            <input type="file" accept="image/png,image/jpeg,image/gif" onChange={onFile} />
-            <span className="list-dialog-file-button">{t('ribbonChooseImage')}</span>
-          </label>
-          {picture !== null && (
-            <span className="list-dialog-hint">{t('ribbonPictureBulletChosen')}</span>
-          )}
+          <div className="dlg-group">
+            <h3>{t('ribbonListBulletPosition')}</h3>
+            <div className="dlg-grid">
+              <label className="fld dlg-field">
+                <span className="dlg-label">{t('ribbonListAlignment')}</span>
+                <Dropdown
+                  value={level.lvlJc ?? 'left'}
+                  ariaLabel={t('ribbonListAlignment')}
+                  options={JC_OPTIONS.map((o) => ({ value: o.value, label: t(o.labelKey) }))}
+                  onPick={(lvlJc) => patch({ lvlJc })}
+                />
+              </label>
+            </div>
+          </div>
         </div>
-      )}
-      <label className="fld">
-        <span>{t('ribbonListAlignment')}</span>
-        <Dropdown
-          value={level.lvlJc ?? 'left'}
-          ariaLabel={t('ribbonListAlignment')}
-          options={JC_OPTIONS.map((o) => ({ value: o.value, label: t(o.labelKey) }))}
-          onPick={(lvlJc) => patch({ lvlJc })}
+        <LevelPreview
+          levels={[level]}
+          picSrc={
+            usePicture && picture ? `data:${picture.mime};base64,${picture.base64}` : undefined
+          }
         />
-      </label>
-      <LevelPreview
-        levels={[level]}
-        picSrc={
-          tab === 'picture' && picture ? `data:${picture.mime};base64,${picture.base64}` : undefined
-        }
-      />
+      </div>
     </Modal>
   )
 }
@@ -550,6 +632,7 @@ export function DefineNumberFormatDialog({
   const [level, setLevel] = useState<CustomNumberingLevel>(
     initial ?? { numFmt: 'decimal', lvlText: '%1.', indentLeft: 720, hanging: 360, start: 1 },
   )
+  const [fontOpen, setFontOpen] = useState(false)
   const patch = (p: Partial<CustomNumberingLevel>) => setLevel((l) => ({ ...l, ...p }))
   return (
     <Modal
@@ -566,39 +649,61 @@ export function DefineNumberFormatDialog({
           ),
         )
       }
+      wide
     >
-      <label className="fld">
-        <span>{t('ribbonListNumStyle')}</span>
-        <NumFmtDropdown value={level.numFmt} onPick={(numFmt) => patch({ numFmt })} />
-      </label>
-      <label className="fld list-dialog-num">
-        <span>{t('ribbonListStartAt')}</span>
-        <input
-          type="number"
-          min={0}
-          value={level.start ?? 1}
-          onChange={(e) => patch({ start: Math.max(0, Math.floor(Number(e.target.value) || 0)) })}
-        />
-      </label>
-      <label className="fld">
-        <span>{t('ribbonListFormatText')}</span>
-        <input
-          value={level.lvlText}
-          onChange={(e) => patch({ lvlText: e.target.value })}
-          aria-label={t('ribbonListFormatText')}
-        />
-      </label>
-      <MarkerFontFields level={level} onChange={patch} />
-      <label className="fld">
-        <span>{t('ribbonListAlignment')}</span>
-        <Dropdown
-          value={level.lvlJc ?? 'left'}
-          ariaLabel={t('ribbonListAlignment')}
-          options={JC_OPTIONS.map((o) => ({ value: o.value, label: t(o.labelKey) }))}
-          onPick={(lvlJc) => patch({ lvlJc })}
-        />
-      </label>
-      <LevelPreview levels={[level]} />
+      <div className="list-def-cols">
+        <div className="dlg-panel fmt-one">
+          <div className="dlg-group">
+            <h3>{t('ribbonListFormatText')}</h3>
+            <div className="list-def-format">
+              <input
+                className="dlg-input"
+                value={level.lvlText}
+                onChange={(e) => patch({ lvlText: e.target.value })}
+                aria-label={t('ribbonListFormatText')}
+              />
+              <FontToggle open={fontOpen} onToggle={() => setFontOpen((v) => !v)} />
+            </div>
+            {fontOpen && <MarkerFontFields level={level} onChange={patch} />}
+            <div className="list-def-style">
+              <label className="fld dlg-field fmt-above">
+                <span className="dlg-label">{t('ribbonListNumStyle')}</span>
+                <NumFmtDropdown value={level.numFmt} onPick={(numFmt) => patch({ numFmt })} />
+              </label>
+              <label className="fld list-dialog-num dlg-field fmt-above">
+                <span className="dlg-label">{t('ribbonListStartAt')}</span>
+                <SpinField
+                  onStep={(d) => patch({ start: stepOnGrid(level.start ?? 1, d, START_STEP) })}
+                >
+                  <input
+                    type="number"
+                    min={0}
+                    value={level.start ?? 1}
+                    onChange={(e) =>
+                      patch({ start: Math.max(0, Math.floor(Number(e.target.value) || 0)) })
+                    }
+                  />
+                </SpinField>
+              </label>
+            </div>
+          </div>
+          <div className="dlg-group">
+            <h3>{t('ribbonNumberPosition')}</h3>
+            <div className="dlg-grid">
+              <label className="fld dlg-field">
+                <span className="dlg-label">{t('ribbonListAlignment')}</span>
+                <Dropdown
+                  value={level.lvlJc ?? 'left'}
+                  ariaLabel={t('ribbonListAlignment')}
+                  options={JC_OPTIONS.map((o) => ({ value: o.value, label: t(o.labelKey) }))}
+                  onPick={(lvlJc) => patch({ lvlJc })}
+                />
+              </label>
+            </div>
+          </div>
+        </div>
+        <LevelPreview levels={[level]} />
+      </div>
     </Modal>
   )
 }
@@ -631,6 +736,8 @@ export function DefineMultilevelDialog({
     initial && initial.length > 0 ? nineListLevels(initial) : MULTILEVEL_LIBRARY[1],
   )
   const [active, setActive] = useState(0)
+  const [fontOpen, setFontOpen] = useState(false)
+  const [moreOpen, setMoreOpen] = useState(false)
   // null until the box is touched: each level then keeps its own w:isLgl
   const [legal, setLegal] = useState<boolean | null>(null)
   const legalized = (l: CustomNumberingLevel): CustomNumberingLevel =>
@@ -663,133 +770,224 @@ export function DefineMultilevelDialog({
             : 'ribbonDefineNewList',
       )}
       className="list-define-modal"
+      wide
+      extra={
+        <button
+          type="button"
+          className="list-def-more"
+          aria-expanded={moreOpen}
+          aria-label={t('appFontTabAdvanced')}
+          title={t('appFontTabAdvanced')}
+          onClick={() => setMoreOpen((v) => !v)}
+        >
+          <svg width="10" height="6" viewBox="0 0 8 5" fill="none" aria-hidden="true">
+            <path
+              d={moreOpen ? 'M1 4l3-3 3 3' : 'M1 1l3 3 3-3'}
+              stroke="currentColor"
+              strokeWidth="1.3"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </svg>
+        </button>
+      }
       onClose={onClose}
       onOk={apply}
       okDisabled={naming && (!wantedName || takenStyleNames.includes(wantedName.toLowerCase()))}
     >
       {naming && (
-        <label className="fld">
-          <span>{t('ribbonStyleDialogName')}</span>
-          <input
-            name="list-style-name"
-            value={styleName}
-            disabled={modify?.builtIn}
-            aria-label={t('ribbonStyleDialogName')}
-            onChange={(e) => setStyleName(e.target.value)}
-          />
-        </label>
+        <div className="dlg-panel fmt-one list-define-name">
+          <div className="dlg-grid">
+            <label className="fld dlg-field">
+              <span className="dlg-label">{t('ribbonStyleDialogName')}</span>
+              <input
+                name="list-style-name"
+                value={styleName}
+                disabled={modify?.builtIn}
+                aria-label={t('ribbonStyleDialogName')}
+                onChange={(e) => setStyleName(e.target.value)}
+              />
+            </label>
+          </div>
+        </div>
       )}
       <div className="list-define-layout">
-        <div className="list-define-levels" role="listbox" aria-label={t('ribbonListLevel')}>
-          {levels.map((l, i) => (
-            <button
+        <div className="list-define-levels-col">
+          <h3>{t('ribbonListLevel')}</h3>
+          <div
+            className="list-define-levels dlg-list"
+            role="listbox"
+            aria-label={t('ribbonListLevel')}
+          >
+            {levels.map((_, i) => (
+              <button
+                key={i}
+                type="button"
+                role="option"
+                aria-selected={active === i}
+                className={active === i ? 'selected' : undefined}
+                onClick={() => setActive(i)}
+              >
+                {i + 1}
+              </button>
+            ))}
+          </div>
+        </div>
+        <div className="list-define-fields dlg-panel">
+          <div className="dlg-group">
+            <h3>{t('ribbonListFormatText')}</h3>
+            <div className="list-def-format">
+              <input
+                className="dlg-input"
+                value={level.lvlText}
+                aria-label={t('ribbonListFormatText')}
+                onChange={(e) => update(active, { lvlText: e.target.value })}
+              />
+              <FontToggle open={fontOpen} onToggle={() => setFontOpen((v) => !v)} />
+            </div>
+            {fontOpen && <MarkerFontFields level={level} onChange={(p) => update(active, p)} />}
+            <div className="list-def-style">
+              <label className="fld dlg-field fmt-above">
+                <span className="dlg-label">{t('ribbonListNumStyle')}</span>
+                <NumFmtDropdown
+                  value={level.numFmt}
+                  withBullet
+                  onPick={(numFmt) =>
+                    update(active, {
+                      numFmt,
+                      lvlText:
+                        numFmt === 'bullet'
+                          ? '•'
+                          : level.lvlText.includes('%')
+                            ? level.lvlText
+                            : `%${active + 1}.`,
+                    })
+                  }
+                />
+              </label>
+              <label className="fld list-dialog-num dlg-field fmt-above">
+                <span className="dlg-label">{t('ribbonListStartAt')}</span>
+                <SpinField
+                  onStep={(d) =>
+                    update(active, { start: stepOnGrid(level.start ?? 1, d, START_STEP) })
+                  }
+                >
+                  <input
+                    type="number"
+                    min={0}
+                    value={level.start ?? 1}
+                    onChange={(e) =>
+                      update(active, {
+                        start: Math.max(0, Math.floor(Number(e.target.value) || 0)),
+                      })
+                    }
+                  />
+                </SpinField>
+              </label>
+            </div>
+            <div className="dlg-check-list list-def-legal">
+              <label className="font-check dlg-check">
+                <input
+                  type="checkbox"
+                  checked={legal ?? levels.some((l) => l.isLgl)}
+                  onChange={(e) => setLegal(e.target.checked)}
+                />
+                <span>{t('ribbonLegalStyleNumbering')}</span>
+              </label>
+            </div>
+          </div>
+        </div>
+        <div className="list-define-positions dlg-panel">
+          <div className="dlg-group">
+            <h3>{t('ribbonNumberPosition')}</h3>
+            <div className="dlg-grid">
+              <label className="fld dlg-field">
+                <span className="dlg-label">{t('ribbonListAlignment')}</span>
+                <Dropdown
+                  value={level.lvlJc ?? 'left'}
+                  ariaLabel={t('ribbonListAlignment')}
+                  options={JC_OPTIONS.map((o) => ({ value: o.value, label: t(o.labelKey) }))}
+                  onPick={(lvlJc) => update(active, { lvlJc })}
+                />
+              </label>
+              <label className="fld list-dialog-num dlg-field">
+                <span className="dlg-label">{t('ribbonListAlignedAt')}</span>
+                <SpinField>
+                  <LengthInput
+                    key={`marker:${active}`}
+                    value={Math.max(0, level.indentLeft - (level.hanging ?? 0))}
+                    min={0}
+                    max={MAX_LIST_TWIPS}
+                    ariaLabel={t('ribbonListAlignedAt')}
+                    live
+                    onCommit={(twips) => {
+                      const marker = Math.min(twips ?? 0, level.indentLeft)
+                      update(active, { hanging: level.indentLeft - marker })
+                    }}
+                  />
+                </SpinField>
+              </label>
+            </div>
+          </div>
+          <div className="dlg-group list-def-text">
+            <h3>{t('ribbonListTextPosition')}</h3>
+            <div className="dlg-grid">
+              <label className="fld list-dialog-num dlg-field">
+                <span className="dlg-label">{t('ribbonTextIndent')}</span>
+                <SpinField>
+                  <LengthInput
+                    key={`text:${active}`}
+                    value={level.indentLeft}
+                    min={0}
+                    max={MAX_LIST_TWIPS}
+                    ariaLabel={t('ribbonTextIndent')}
+                    live
+                    onCommit={(twips) => {
+                      const marker = Math.max(0, level.indentLeft - (level.hanging ?? 0))
+                      const indentLeft = twips ?? 0
+                      update(active, { indentLeft, hanging: Math.max(0, indentLeft - marker) })
+                    }}
+                  />
+                </SpinField>
+              </label>
+            </div>
+          </div>
+        </div>
+        <div
+          className="list-define-preview list-dialog-preview dlg-preview"
+          role="img"
+          aria-label={t('ribbonListPreviewCol')}
+        >
+          {levels.map((_, i) => (
+            <span
               key={i}
-              type="button"
-              role="option"
-              aria-selected={active === i}
-              className={active === i ? 'selected' : undefined}
-              style={{ paddingLeft: 8 + i * 10 }}
-              onClick={() => setActive(i)}
+              className={active === i ? 'active' : undefined}
+              style={{ paddingInlineStart: i * 12 }}
             >
-              <span className="list-define-level-no">{i + 1}</span>
               <span className="list-define-level-text">
                 {previewLevelText(levels.map(legalized), i)}
               </span>
-            </button>
+              <span className="list-gallery-preview-line" />
+            </span>
           ))}
         </div>
-        <div className="list-define-fields">
-          <label className="fld">
-            <span>{t('ribbonListNumStyle')}</span>
-            <NumFmtDropdown
-              value={level.numFmt}
-              withBullet
-              onPick={(numFmt) =>
-                update(active, {
-                  numFmt,
-                  lvlText:
-                    numFmt === 'bullet'
-                      ? '•'
-                      : level.lvlText.includes('%')
-                        ? level.lvlText
-                        : `%${active + 1}.`,
-                })
-              }
-            />
-          </label>
-          <label className="fld">
-            <span>{t('ribbonListFormatText')}</span>
-            <input
-              value={level.lvlText}
-              aria-label={t('ribbonListFormatText')}
-              onChange={(e) => update(active, { lvlText: e.target.value })}
-            />
-          </label>
-          <div className="list-define-grid">
-            <label className="fld list-dialog-num">
-              <span>{t('ribbonListStartAt')}</span>
-              <input
-                type="number"
-                min={0}
-                value={level.start ?? 1}
-                onChange={(e) =>
-                  update(active, { start: Math.max(0, Math.floor(Number(e.target.value) || 0)) })
-                }
-              />
-            </label>
-            <label className="fld list-dialog-num">
-              <span>{t('ribbonNumberPosition')}</span>
-              <LengthInput
-                key={`marker:${active}`}
-                value={Math.max(0, level.indentLeft - (level.hanging ?? 0))}
-                min={0}
-                max={MAX_LIST_TWIPS}
-                ariaLabel={t('ribbonNumberPosition')}
-                live
-                onCommit={(twips) => {
-                  const marker = Math.min(twips ?? 0, level.indentLeft)
-                  update(active, { hanging: level.indentLeft - marker })
-                }}
-              />
-            </label>
-            <label className="fld list-dialog-num">
-              <span>{t('ribbonTextIndent')}</span>
-              <LengthInput
-                key={`text:${active}`}
-                value={level.indentLeft}
-                min={0}
-                max={MAX_LIST_TWIPS}
-                ariaLabel={t('ribbonTextIndent')}
-                live
-                onCommit={(twips) => {
-                  const marker = Math.max(0, level.indentLeft - (level.hanging ?? 0))
-                  const indentLeft = twips ?? 0
-                  update(active, { indentLeft, hanging: Math.max(0, indentLeft - marker) })
-                }}
-              />
-            </label>
-            <label className="fld">
-              <span>{t('ribbonFollowNumberWith')}</span>
+      </div>
+      {moreOpen && (
+        <div className="dlg-panel list-define-more">
+          <div className="dlg-grid">
+            <label className="fld dlg-field">
+              <span className="dlg-label">{t('ribbonRestartAfterLevel')}</span>
               <Dropdown
-                value={level.suff ?? 'tab'}
-                ariaLabel={t('ribbonFollowNumberWith')}
-                options={SUFF_OPTIONS.map((o) => ({ value: o.value, label: t(o.labelKey) }))}
-                onPick={(suff) => update(active, { suff })}
-              />
-            </label>
-            <label className="fld">
-              <span>{t('ribbonListAlignment')}</span>
-              <Dropdown
-                value={level.lvlJc ?? 'left'}
-                ariaLabel={t('ribbonListAlignment')}
-                options={JC_OPTIONS.map((o) => ({ value: o.value, label: t(o.labelKey) }))}
-                onPick={(lvlJc) => update(active, { lvlJc })}
+                value={String(level.lvlRestart ?? -1)}
+                ariaLabel={t('ribbonRestartAfterLevel')}
+                options={restartOptions}
+                onPick={(v) => update(active, { lvlRestart: v === '-1' ? undefined : Number(v) })}
               />
             </label>
             {/* a level's link puts the list on the paragraph style too, which a list that is only defined cannot do */}
             {!naming && (
-              <label className="fld">
-                <span>{t('ribbonLinkLevelToStyle')}</span>
+              <label className="fld dlg-field">
+                <span className="dlg-label">{t('ribbonLinkLevelToStyle')}</span>
                 <Dropdown
                   value={level.pStyle ?? ''}
                   ariaLabel={t('ribbonLinkLevelToStyle')}
@@ -798,27 +996,18 @@ export function DefineMultilevelDialog({
                 />
               </label>
             )}
-            <label className="fld">
-              <span>{t('ribbonRestartAfterLevel')}</span>
+            <label className="fld dlg-field">
+              <span className="dlg-label">{t('ribbonFollowNumberWith')}</span>
               <Dropdown
-                value={String(level.lvlRestart ?? -1)}
-                ariaLabel={t('ribbonRestartAfterLevel')}
-                options={restartOptions}
-                onPick={(v) => update(active, { lvlRestart: v === '-1' ? undefined : Number(v) })}
+                value={level.suff ?? 'tab'}
+                ariaLabel={t('ribbonFollowNumberWith')}
+                options={SUFF_OPTIONS.map((o) => ({ value: o.value, label: t(o.labelKey) }))}
+                onPick={(suff) => update(active, { suff })}
               />
             </label>
           </div>
-          <MarkerFontFields level={level} onChange={(p) => update(active, p)} />
-          <label className="font-check">
-            <input
-              type="checkbox"
-              checked={legal ?? levels.some((l) => l.isLgl)}
-              onChange={(e) => setLegal(e.target.checked)}
-            />
-            <span>{t('ribbonLegalStyleNumbering')}</span>
-          </label>
         </div>
-      </div>
+      )}
     </Modal>
   )
 }

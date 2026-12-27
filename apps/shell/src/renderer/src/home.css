@@ -819,21 +819,7 @@ body.vib .home {
 }
 
 .col-check input {
-  width: 14px;
-  height: 14px;
-  margin: 0;
-  appearance: none;
-  border: 1px solid var(--border-strong);
-  border-radius: 4px;
-  background: var(--surface);
   cursor: pointer;
-}
-
-.col-check input:checked {
-  border-color: var(--accent);
-  background: var(--accent)
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 6.2l2.4 2.4 4.6-5' stroke='%23fff' stroke-width='1.8' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")
-    center / 10px 10px no-repeat;
 }
 
 /* checkboxes are always visible (mock: every row shows its checkbox) */
@@ -1071,8 +1057,9 @@ body.vib .home {
   backdrop-filter: blur(4px);
 }
 
-/* ConfirmDialog per the design system: 8px container, 6px buttons */
-.modal {
+/* .modal is the editors' dialog (@genoffice/ui/dialog.css); Home's own is .home-modal.
+   ConfirmDialog per the design system: 8px container, 6px buttons */
+.home-modal {
   min-width: min(var(--modal-width-sm), 90vw);
   max-width: 500px;
   padding: 24px;
@@ -1082,12 +1069,12 @@ body.vib .home {
   animation: menu-in 0.12s ease;
 }
 
-.modal h3 {
+.home-modal h3 {
   margin: 0 0 8px;
   font-size: 16px;
 }
 
-.modal p {
+.home-modal p {
   margin: 0;
   font-size: 14px;
   line-height: 1.6;
@@ -2568,7 +2555,7 @@ html[dir='rtl'] .quick-title-row {
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  background: var(--accent);
+  background: var(--color-btn-primary);
   color: var(--color-btn-primary-text);
   border-radius: 10px;
   padding: 9px 18px;
@@ -2576,7 +2563,7 @@ html[dir='rtl'] .quick-title-row {
   transition: background var(--transition-fast, 150ms);
 }
 .kb-ask-cta:hover {
-  background: var(--accent-hover);
+  background: var(--color-btn-primary-hover);
 }
 
 /* has corpus, nothing asked yet: one quiet centered line */

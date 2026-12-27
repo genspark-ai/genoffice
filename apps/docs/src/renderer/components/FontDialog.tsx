@@ -1,10 +1,17 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import type { ReactNode } from 'react'
 import { withStepName } from '../commands/undo-names'
 import type { Editor } from '@tiptap/core'
 import type { Mark } from '@tiptap/pm/model'
 import type { Selection, Transaction } from '@tiptap/pm/state'
 import type { RunOpenType } from '@genoffice/docx-engine'
-import { Dropdown, isSymbolFontFamily, type DropdownOption } from '@genoffice/ui'
+import {
+  Dropdown,
+  type DropdownOption,
+  isSymbolFontFamily,
+  SpinField,
+  stepOnGrid,
+} from '@genoffice/ui'
 import { useI18n, type StringKey } from '../i18n/locale'
 import { fontFamiliesFor, systemFamiliesBesidesCandidates } from '../font-list'
 import { fontSizeLabel, fontSizeOptions, parseFontSize } from '../font-sizes'
@@ -21,6 +28,7 @@ import {
   parseOtfAttr,
   underlineDecls,
 } from '../editor/run-typography'
+import { ColorDropdown } from './ColorDropdown'
 import { useModalKeys } from './modal-keys'
 
 /**
@@ -29,6 +37,11 @@ import { useModalKeys } from './modal-keys'
  * never touches are left out of the applied attrs, so a mixed selection keeps
  * its per-run values.
  */
+
+/** what one press of a field's arrows adds */
+const SCALE_STEP = { step: 1, min: 1, max: 600 }
+const BY_STEP = { step: 0.5, min: 0, max: Infinity }
+const KERN_STEP = { step: 0.5, min: 0.5, max: Infinity }
 
 const SCALE_PRESETS = [33, 50, 66, 80, 90, 100, 150, 200]
 
@@ -274,7 +287,8 @@ export interface FontTabState {
   fontLatin: string
   fontEastAsia: string
   sizePt: number
-  colorHex: string
+  /** #RRGGBB; null is Automatic: the run has no colour of its own */
+  colorHex: string | null
   vertAlign: string
 }
 
@@ -292,7 +306,7 @@ export function fontTabAttrs(
     out.eaSlotEmpty = state.fontEastAsia ? false : null
   }
   if (touched.has('size')) out.sizeHalfPoints = Math.round(state.sizePt * 2)
-  if (touched.has('color')) out.color = state.colorHex.replace('#', '').toUpperCase()
+  if (touched.has('color')) out.color = state.colorHex?.replace('#', '').toUpperCase() ?? null
   if (touched.has('vertAlign')) out.vertAlign = state.vertAlign || null
   return out
 }
@@ -303,14 +317,27 @@ export function fontDefaultColor(colorHex: string): string | undefined {
   return /^[0-9A-F]{6}$/.test(hex) && hex !== '000000' ? hex : undefined
 }
 
+/** Word's sample is the selected text on one line; a caret alone shows the letters */
+export function fontSampleText(editor: Editor): string {
+  const { from, to } = editor.state.selection
+  return editor.state.doc
+    .textBetween(from, Math.min(to, from + 200), ' ', ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 80)
+}
+
 export function FontDialog({
   editor,
   onDefault,
+  onTextEffects,
   onClose,
 }: {
   editor: Editor
   /** Default…: the dialog's font becomes what new blank documents start with */
   onDefault: (font: FontDefault) => void
+  /** Text Effects, after what this dialog holds is applied */
+  onTextEffects: () => void
   onClose: () => void
 }) {
   const { t, lang } = useI18n()
@@ -333,13 +360,26 @@ export function FontDialog({
       : 'regular'
 
   const [tab, setTab] = useState<Tab>('font')
+  const [selected] = useState(() => fontSampleText(editor))
+  const sampleText = selected || t('appFontPreviewSample')
+  // a tab is at least as large as the one before it, so the dialog does not shrink under the pointer
+  const panel = useRef<HTMLDivElement>(null)
+  const [panelSize, setPanelSize] = useState<{ minWidth: number; minHeight: number }>()
+  const pickTab = (next: Tab) => {
+    const el = panel.current
+    if (el) setPanelSize({ minWidth: el.offsetWidth, minHeight: el.offsetHeight })
+    setTab(next)
+  }
   const [fontEastAsia, setFontEastAsia] = useState((textAttrs.font as string | null) ?? '')
   const [fontLatin, setFontLatin] = useState((textAttrs.fontAscii as string | null) ?? '')
   const [size, setSize] = useState(
     textAttrs.sizeHalfPoints ? Number(textAttrs.sizeHalfPoints) / 2 : 11,
   )
   const [style, setStyle] = useState<string>(initialStyle)
-  const [color, setColor] = useState(`#${(textAttrs.color as string | null) ?? '000000'}`)
+  // null is Automatic
+  const [color, setColor] = useState<string | null>(
+    textAttrs.color && textAttrs.color !== 'auto' ? `#${textAttrs.color as string}` : null,
+  )
   const underlineAttrs = editor.getAttributes('underline')
   const [underline, setUnderline] = useState<string>(
     editor.isActive('underline') ? ((underlineAttrs.line as string | null) ?? 'single') : 'none',
@@ -447,7 +487,8 @@ export function FontDialog({
 
   // Word's Default… applies the dialog as OK does and keeps its font for new documents
   const keepAsDefault = () => {
-    const keptColor = touched.has('color') || textAttrs.color ? fontDefaultColor(color) : undefined
+    const keptColor =
+      touched.has('color') || textAttrs.color ? fontDefaultColor(color ?? '') : undefined
     onDefault({
       ...(fontLatin ? { latin: fontLatin } : {}),
       ...(fontEastAsia ? { eastAsia: fontEastAsia } : {}),
@@ -459,9 +500,29 @@ export function FontDialog({
     apply()
   }
 
-  const fontPicker = (value: string, onPick: (v: string) => void, label: string) => (
-    <label>
-      {label}
+  const row = (label: string, control: ReactNode, above = false) => (
+    <label className={above ? 'dlg-field fmt-above' : 'dlg-field'}>
+      <span className="dlg-label">{label}</span>
+      {control}
+    </label>
+  )
+
+  // not a <label>: the open palette holds labels and buttons of its own
+  const colorField = (
+    label: string,
+    value: string | null,
+    onPick: (hex: string | null) => void,
+    options?: { autoLabel?: string; disabled?: boolean },
+  ) => (
+    <div className="dlg-field fmt-above">
+      <span className="dlg-label">{label}</span>
+      <ColorDropdown value={value} ariaLabel={label} onPick={onPick} {...options} />
+    </div>
+  )
+
+  const fontPicker = (value: string, onPick: (v: string) => void, label: string) =>
+    row(
+      label,
       <Dropdown
         value={value}
         ariaLabel={label}
@@ -486,9 +547,9 @@ export function FontDialog({
             : []),
         ]}
         onPick={onPick}
-      />
-    </label>
-  )
+      />,
+      true,
+    )
 
   const check = (
     label: string,
@@ -496,7 +557,7 @@ export function FontDialog({
     onChange: (v: boolean) => void,
     disabled = false,
   ) => (
-    <label className="font-check">
+    <label className="font-check dlg-check">
       <input
         type="checkbox"
         checked={checked}
@@ -508,22 +569,24 @@ export function FontDialog({
   )
 
   const byInput = (value: number, onChange: (v: number) => void, disabled: boolean) => (
-    <label className="font-by">
-      {t('appCharBy')}
-      <input
-        type="number"
-        step="0.5"
-        min="0"
-        value={value}
-        disabled={disabled}
-        onChange={(e) => onChange(Math.max(0, Number(e.target.value) || 0))}
-      />
+    <label className="font-by dlg-field">
+      <span className="dlg-label">{t('appCharBy')}</span>
+      <SpinField disabled={disabled} onStep={(d) => onChange(stepOnGrid(value, d, BY_STEP))}>
+        <input
+          type="number"
+          step="0.5"
+          min="0"
+          value={value}
+          disabled={disabled}
+          onChange={(e) => onChange(Math.max(0, Number(e.target.value) || 0))}
+        />
+      </SpinField>
     </label>
   )
 
   const spacingPt =
     adv.spacing === 'normal' ? 0 : adv.spacingPt * (adv.spacing === 'condensed' ? -1 : 1)
-  const scaleEm = adv.scalePct !== 100 ? charScaleEm(t('appFontPreviewSample'), adv.scalePct) : 0
+  const scaleEm = adv.scalePct !== 100 ? charScaleEm(sampleText, adv.scalePct) : 0
   const positionPt =
     adv.position === 'normal' ? 0 : adv.positionPt * (adv.position === 'lowered' ? -1 : 1)
   const underlined = underline !== 'none'
@@ -540,12 +603,13 @@ export function FontDialog({
     value: K,
     options: ReadonlyArray<DropdownOption<K>>,
     onPick: (v: K) => void,
-  ) => (
-    <label>
-      {label}
-      <Dropdown value={value} ariaLabel={label} options={options} onPick={onPick} />
-    </label>
-  )
+    above = false,
+  ) =>
+    row(
+      label,
+      <Dropdown value={value} ariaLabel={label} options={options} onPick={onPick} />,
+      above,
+    )
   const ligatures = otf.ligatures ?? 'none'
   const stylisticSet = String(otf.stylisticSets?.[0] ?? 0)
   const decorations = [
@@ -555,277 +619,274 @@ export function FontDialog({
     .filter(Boolean)
     .join(' ')
 
+  // Word's zh interface shows the Asian font first
+  const asianFirst = lang.startsWith('zh')
+  const latinFont = fontPicker(fontLatin, field('fontLatin', setFontLatin), t('ribbonFontLatin'))
+  const asianFont = fontPicker(
+    fontEastAsia,
+    field('fontEastAsia', setFontEastAsia),
+    t('ribbonFontEastAsia'),
+  )
   const fontTab = (
     <>
-      <div className="font-dialog-row">
-        {fontPicker(fontLatin, field('fontLatin', setFontLatin), t('ribbonFontLatin'))}
-        {fontPicker(fontEastAsia, field('fontEastAsia', setFontEastAsia), t('ribbonFontEastAsia'))}
-        <label>
-          {t('appFontStyleLabel')}
-          <Dropdown
-            value={style}
-            ariaLabel={t('appFontStyleLabel')}
-            options={FONT_STYLES.map((s) => ({ value: s.key, label: t(s.nameKey) }))}
-            onPick={field('style', setStyle)}
-          />
-        </label>
-        <label>
-          {t('appFontSizeLabel')}
-          <Dropdown
-            value={fontSizeLabel(size, lang)}
-            ariaLabel={t('appFontSizeLabel')}
-            options={[
-              ...(sizeOptions.some((o) => o.name === fontSizeLabel(size, lang))
-                ? []
-                : [fontSizeLabel(size, lang)]),
-              ...sizeOptions.map((o) => o.name),
-            ].map((s) => ({ value: s, label: s }))}
-            onPick={(v) => {
-              const pt = parseFontSize(v, lang)
-              if (pt !== null) field('size', setSize)(pt)
-            }}
-          />
-        </label>
-      </div>
-      <div className="font-dialog-row">
-        <label>
-          {t('appFontColor')}
-          <input
-            type="color"
-            className="font-color-input"
-            value={color}
-            onChange={(e) => field('color', setColor)(e.target.value)}
-          />
-        </label>
-        {picker(
-          t('appFontUnderlineStyle'),
-          underline,
-          [
-            { value: 'none', label: t('appParaSpecialNone') },
-            ...UNDERLINE_STYLES.map((line) => ({
-              value: line as string,
-              label: t(UNDERLINE_NAMES[line]),
-              render: underlineSample(line),
-            })),
-            // a line from the file the list does not offer stays what it is
-            ...(underlined && !(UNDERLINE_STYLES as readonly string[]).includes(underline)
-              ? [{ value: underline, label: underline, render: underlineSample(underline) }]
-              : []),
-          ],
-          field('underline', setUnderline),
-        )}
-        <label>
-          {t('appFontUnderlineColor')}
-          <input
-            type="color"
-            className="font-color-input"
-            aria-label={t('appFontUnderlineColor')}
-            disabled={!underlined}
-            value={`#${underlineColor ?? color.replace('#', '')}`}
-            onChange={(e) =>
-              field(
-                'underlineColor',
-                setUnderlineColor,
-              )(e.target.value.replace('#', '').toUpperCase())
-            }
-          />
-        </label>
-        {check(
-          t('ribbonAutomatic'),
-          underlineColor === null,
-          (v) =>
-            field(
-              'underlineColor',
-              setUnderlineColor,
-            )(v ? null : color.replace('#', '').toUpperCase()),
-          !underlined,
-        )}
-        {picker(
-          t('appFontEmphasisMark'),
-          em,
-          [
-            { value: 'none', label: t('appParaSpecialNone') },
-            ...EMPHASIS_MARKS.map((m) => ({ value: m.key, label: t(m.nameKey) })),
-          ],
-          field('em', setEm),
-        )}
-      </div>
-      <div className="font-dialog-row font-effects" aria-label={t('appFontEffects')}>
-        {check(t('appStrikethrough'), strike, field('strike', setStrike))}
-        {check(t('appSuperscript'), vertAlign === 'superscript', (v) =>
-          field('vertAlign', setVertAlign)(v ? 'superscript' : ''),
-        )}
-        {check(t('appSubscript'), vertAlign === 'subscript', (v) =>
-          field('vertAlign', setVertAlign)(v ? 'subscript' : ''),
-        )}
-        {check(t('appDoubleStrikethrough'), dstrike, (v) => {
-          setDstrike(v)
-          touch('dstrike')
-        })}
-        {check(t('appSmallCaps'), caps === 'small', (v) => {
-          setCaps(v ? 'small' : '')
-          touch('caps')
-        })}
-        {check(t('appAllCaps'), caps === 'all', (v) => {
-          setCaps(v ? 'all' : '')
-          touch('caps')
-        })}
-        {check(t('appHiddenText'), hidden, (v) => {
-          setHidden(v)
-          touch('hidden')
-        })}
-      </div>
+      <section className="dlg-group">
+        <div className="font-faces">
+          {asianFirst ? asianFont : latinFont}
+          {row(
+            t('appFontStyleLabel'),
+            <Dropdown
+              value={style}
+              ariaLabel={t('appFontStyleLabel')}
+              options={FONT_STYLES.map((s) => ({ value: s.key, label: t(s.nameKey) }))}
+              onPick={field('style', setStyle)}
+            />,
+            true,
+          )}
+          {row(
+            t('appFontSizeLabel'),
+            <Dropdown
+              value={fontSizeLabel(size, lang)}
+              ariaLabel={t('appFontSizeLabel')}
+              options={[
+                ...(sizeOptions.some((o) => o.name === fontSizeLabel(size, lang))
+                  ? []
+                  : [fontSizeLabel(size, lang)]),
+                ...sizeOptions.map((o) => o.name),
+              ].map((s) => ({ value: s, label: s }))}
+              onPick={(v) => {
+                const pt = parseFontSize(v, lang)
+                if (pt !== null) field('size', setSize)(pt)
+              }}
+            />,
+            true,
+          )}
+          {asianFirst ? latinFont : asianFont}
+        </div>
+      </section>
+      <section className="font-colors">
+        <h3>{t('appFontColorUnderline')}</h3>
+        <div className="font-colors-row">
+          {colorField(
+            t('appFontColor'),
+            color?.replace('#', '').toUpperCase() ?? null,
+            (hex) => field('color', setColor)(hex && `#${hex}`),
+            { autoLabel: t('ribbonAutomatic') },
+          )}
+          {picker(
+            t('appFontUnderlineStyle'),
+            underline,
+            [
+              { value: 'none', label: t('appParaSpecialNone') },
+              ...UNDERLINE_STYLES.map((line) => ({
+                value: line as string,
+                label: t(UNDERLINE_NAMES[line]),
+                render: underlineSample(line),
+              })),
+              // a line from the file the list does not offer stays what it is
+              ...(underlined && !(UNDERLINE_STYLES as readonly string[]).includes(underline)
+                ? [{ value: underline, label: underline, render: underlineSample(underline) }]
+                : []),
+            ],
+            field('underline', setUnderline),
+            true,
+          )}
+          {colorField(
+            t('appFontUnderlineColor'),
+            underlineColor,
+            field('underlineColor', setUnderlineColor),
+            { autoLabel: t('ribbonAutomatic'), disabled: !underlined },
+          )}
+          {picker(
+            t('appFontEmphasisMark'),
+            em,
+            [
+              { value: 'none', label: t('appParaSpecialNone') },
+              ...EMPHASIS_MARKS.map((m) => ({ value: m.key, label: t(m.nameKey) })),
+            ],
+            field('em', setEm),
+            true,
+          )}
+        </div>
+      </section>
+      <section className="dlg-group">
+        <h3>{t('appFontEffects')}</h3>
+        <div
+          className="font-dialog-row font-effects dlg-check-list"
+          aria-label={t('appFontEffects')}
+        >
+          {check(t('appStrikethrough'), strike, field('strike', setStrike))}
+          {check(t('appDoubleStrikethrough'), dstrike, (v) => {
+            setDstrike(v)
+            touch('dstrike')
+          })}
+          {check(t('appSuperscript'), vertAlign === 'superscript', (v) =>
+            field('vertAlign', setVertAlign)(v ? 'superscript' : ''),
+          )}
+          {check(t('appSubscript'), vertAlign === 'subscript', (v) =>
+            field('vertAlign', setVertAlign)(v ? 'subscript' : ''),
+          )}
+          {check(t('appSmallCaps'), caps === 'small', (v) => {
+            setCaps(v ? 'small' : '')
+            touch('caps')
+          })}
+          {check(t('appAllCaps'), caps === 'all', (v) => {
+            setCaps(v ? 'all' : '')
+            touch('caps')
+          })}
+          {check(t('appHiddenText'), hidden, (v) => {
+            setHidden(v)
+            touch('hidden')
+          })}
+        </div>
+      </section>
     </>
   )
 
+  const setScale = (pct: number) =>
+    setAdvField('scale', 'scalePct', Math.min(600, Math.max(1, pct || 100)))
+  const setKernPt = (pt: number) => setAdvField('kern', 'kernPt', Math.max(0.5, pt || 0.5))
+
   const advancedTab = (
     <>
-      <div className="font-dialog-row">
-        <label>
-          {t('appCharScale')}
-          <input
-            type="number"
-            list="font-scale-presets"
-            min="1"
-            max="600"
-            value={adv.scalePct}
-            onChange={(e) =>
-              setAdvField(
-                'scale',
-                'scalePct',
-                Math.min(600, Math.max(1, Number(e.target.value) || 100)),
-              )
-            }
-          />
-          <datalist id="font-scale-presets">
-            {SCALE_PRESETS.map((p) => (
-              <option key={p} value={p} />
-            ))}
-          </datalist>
-        </label>
-      </div>
-      <div className="font-dialog-row">
-        <label>
-          {t('appCharSpacing')}
-          <Dropdown
-            value={adv.spacing}
-            ariaLabel={t('appCharSpacing')}
-            options={[
+      <section className="dlg-group">
+        <h3>{t('appParaAsianCharSpacing')}</h3>
+        <div className="font-dialog-row dlg-grid">
+          <label className="dlg-field">
+            <span className="dlg-label">{t('appCharScale')}</span>
+            <SpinField onStep={(d) => setScale(stepOnGrid(adv.scalePct, d, SCALE_STEP))}>
+              <input
+                type="number"
+                list="font-scale-presets"
+                min="1"
+                max="600"
+                value={adv.scalePct}
+                onChange={(e) => setScale(Number(e.target.value))}
+              />
+            </SpinField>
+            <datalist id="font-scale-presets">
+              {SCALE_PRESETS.map((p) => (
+                <option key={p} value={p} />
+              ))}
+            </datalist>
+          </label>
+        </div>
+        <div className="font-dialog-row dlg-grid">
+          {picker(
+            t('appCharSpacing'),
+            adv.spacing,
+            [
               { value: 'normal', label: t('appCharSpacingNormal') },
               { value: 'expanded', label: t('appCharSpacingExpanded') },
               { value: 'condensed', label: t('appCharSpacingCondensed') },
-            ]}
-            onPick={(v) => setAdvField('spacing', 'spacing', v)}
-          />
-        </label>
-        {byInput(
-          adv.spacingPt,
-          (v) => setAdvField('spacing', 'spacingPt', v),
-          adv.spacing === 'normal',
-        )}
-      </div>
-      <div className="font-dialog-row">
-        <label>
-          {t('appCharPosition')}
-          <Dropdown
-            value={adv.position}
-            ariaLabel={t('appCharPosition')}
-            options={[
+            ],
+            (v) => setAdvField('spacing', 'spacing', v),
+          )}
+          {byInput(
+            adv.spacingPt,
+            (v) => setAdvField('spacing', 'spacingPt', v),
+            adv.spacing === 'normal',
+          )}
+          {picker(
+            t('appCharPosition'),
+            adv.position,
+            [
               { value: 'normal', label: t('appCharSpacingNormal') },
               { value: 'raised', label: t('appCharPositionRaised') },
               { value: 'lowered', label: t('appCharPositionLowered') },
-            ]}
-            onPick={(v) => setAdvField('position', 'position', v)}
-          />
-        </label>
-        {byInput(
-          adv.positionPt,
-          (v) => setAdvField('position', 'positionPt', v),
-          adv.position === 'normal',
-        )}
-      </div>
-      <div className="font-dialog-row font-kern">
-        {check(t('appKerningFor'), adv.kern, (v) => setAdvField('kern', 'kern', v))}
-        <input
-          type="number"
-          step="0.5"
-          min="0.5"
-          aria-label={t('appKerningFor')}
-          value={adv.kernPt}
-          disabled={!adv.kern}
-          onChange={(e) =>
-            setAdvField('kern', 'kernPt', Math.max(0.5, Number(e.target.value) || 0.5))
-          }
-        />
-        <span>{t('appKerningPointsAbove')}</span>
-      </div>
-      <div className="font-dialog-row">
-        {check(t('appFontSnapToGrid'), snapToGrid, field('snapToGrid', setSnapToGrid))}
-      </div>
-      <h3 className="font-group">{t('appFontTypography')}</h3>
-      <div className="font-dialog-row">
-        {picker(
-          t('appFontLigatures'),
-          ligatures,
-          [
-            ...LIGATURES.map((l) => ({ value: l.key, label: t(l.nameKey) })),
-            ...(LIGATURES.some((l) => l.key === ligatures)
-              ? []
-              : [{ value: ligatures, label: ligatures }]),
-          ],
-          (v) => setOtfField('ligatures', v),
-        )}
-        {picker(
-          t('appFontNumSpacing'),
-          otf.numSpacing ?? 'default',
-          [
-            { value: 'default', label: t('appFontDefaultValue') },
-            { value: 'proportional', label: t('appFontNumProportional') },
-            { value: 'tabular', label: t('appFontNumTabular') },
-          ],
-          (v) => setOtfField('numSpacing', v),
-        )}
-      </div>
-      <div className="font-dialog-row">
-        {picker(
-          t('appFontNumForms'),
-          otf.numForm ?? 'default',
-          [
-            { value: 'default', label: t('appFontDefaultValue') },
-            { value: 'lining', label: t('appFontNumLining') },
-            { value: 'oldStyle', label: t('appFontNumOldStyle') },
-          ],
-          (v) => setOtfField('numForm', v),
-        )}
-        {picker(
-          t('appFontStylisticSets'),
-          stylisticSet,
-          [
-            { value: '0', label: t('appFontDefaultValue') },
-            ...Array.from({ length: STYLISTIC_SET_COUNT }, (_, i) => ({
-              value: String(i + 1),
-              label: String(i + 1),
-            })),
-          ],
-          (v) => setOtfField('stylisticSets', v === '0' ? [] : [Number(v)]),
-        )}
-      </div>
-      <div className="font-dialog-row">
-        {check(t('appFontContextualAlts'), otf.cntxtAlts === true, (v) =>
-          setOtfField('cntxtAlts', v),
-        )}
-      </div>
+            ],
+            (v) => setAdvField('position', 'position', v),
+          )}
+          {byInput(
+            adv.positionPt,
+            (v) => setAdvField('position', 'positionPt', v),
+            adv.position === 'normal',
+          )}
+        </div>
+        <div className="font-dialog-row font-kern">
+          {check(t('appKerningFor'), adv.kern, (v) => setAdvField('kern', 'kern', v))}
+          <SpinField
+            disabled={!adv.kern}
+            onStep={(d) => setKernPt(stepOnGrid(adv.kernPt, d, KERN_STEP))}
+          >
+            <input
+              type="number"
+              step="0.5"
+              min="0.5"
+              aria-label={t('appKerningFor')}
+              value={adv.kernPt}
+              disabled={!adv.kern}
+              onChange={(e) => setKernPt(Number(e.target.value))}
+            />
+          </SpinField>
+          <span>{t('appKerningPointsAbove')}</span>
+        </div>
+        <div className="dlg-check-list">
+          {check(t('appFontSnapToGrid'), snapToGrid, field('snapToGrid', setSnapToGrid))}
+        </div>
+      </section>
+      <section className="dlg-group">
+        <h3 className="font-group">{t('appFontTypography')}</h3>
+        <div className="font-dialog-row dlg-grid font-typography">
+          {picker(
+            t('appFontLigatures'),
+            ligatures,
+            [
+              ...LIGATURES.map((l) => ({ value: l.key, label: t(l.nameKey) })),
+              ...(LIGATURES.some((l) => l.key === ligatures)
+                ? []
+                : [{ value: ligatures, label: ligatures }]),
+            ],
+            (v) => setOtfField('ligatures', v),
+          )}
+          {picker(
+            t('appFontNumSpacing'),
+            otf.numSpacing ?? 'default',
+            [
+              { value: 'default', label: t('appFontDefaultValue') },
+              { value: 'proportional', label: t('appFontNumProportional') },
+              { value: 'tabular', label: t('appFontNumTabular') },
+            ],
+            (v) => setOtfField('numSpacing', v),
+          )}
+          {picker(
+            t('appFontNumForms'),
+            otf.numForm ?? 'default',
+            [
+              { value: 'default', label: t('appFontDefaultValue') },
+              { value: 'lining', label: t('appFontNumLining') },
+              { value: 'oldStyle', label: t('appFontNumOldStyle') },
+            ],
+            (v) => setOtfField('numForm', v),
+          )}
+          {picker(
+            t('appFontStylisticSets'),
+            stylisticSet,
+            [
+              { value: '0', label: t('appFontDefaultValue') },
+              ...Array.from({ length: STYLISTIC_SET_COUNT }, (_, i) => ({
+                value: String(i + 1),
+                label: String(i + 1),
+              })),
+            ],
+            (v) => setOtfField('stylisticSets', v === '0' ? [] : [Number(v)]),
+          )}
+        </div>
+        <div className="dlg-check-list">
+          {check(t('appFontContextualAlts'), otf.cntxtAlts === true, (v) =>
+            setOtfField('cntxtAlts', v),
+          )}
+        </div>
+      </section>
     </>
   )
 
   return (
-    <div
-      className="modal-backdrop"
-      ref={modalKeys.ref}
-      onKeyDown={modalKeys.onKeyDown}
-      onMouseDown={(e) => e.target === e.currentTarget && onClose()}
-    >
-      <div className="modal font-dialog">
+    <div className="modal-backdrop" ref={modalKeys.ref} onKeyDown={modalKeys.onKeyDown}>
+      <div
+        className="modal dlg fmt-dlg font-dialog"
+        role="dialog"
+        aria-label={t('appFontDialogTitle')}
+      >
         <h2>{t('appFontDialogTitle')}</h2>
         <div className="dlg-tabs" role="tablist">
           {(['font', 'advanced'] as Tab[]).map((k) => (
@@ -835,54 +896,73 @@ export function FontDialog({
               role="tab"
               aria-selected={tab === k}
               className={tab === k ? 'active' : undefined}
-              onClick={() => setTab(k)}
+              onClick={() => pickTab(k)}
             >
               {t(k === 'font' ? 'appFontTabFont' : 'appFontTabAdvanced')}
             </button>
           ))}
         </div>
-        <div role="tabpanel">{tab === 'font' ? fontTab : advancedTab}</div>
-        <div
-          className="font-preview"
-          style={{
-            fontFamily:
-              [fontLatin, fontEastAsia]
-                .filter(Boolean)
-                .map((f) => cssFontFamily(f))
-                .join(', ') || undefined,
-            fontSize: `${Math.min(size, 28)}pt`,
-            fontWeight: style === 'bold' || style === 'boldItalic' ? 600 : 400,
-            fontStyle: style === 'italic' || style === 'boldItalic' ? 'italic' : 'normal',
-            color,
-            textDecoration: decorations || undefined,
-            textTransform: caps === 'all' ? 'uppercase' : undefined,
-            fontVariantCaps: caps === 'small' ? 'small-caps' : undefined,
-            opacity: hidden ? 0.5 : undefined,
-            letterSpacing: spacingPt || scaleEm ? `calc(${spacingPt}pt + ${scaleEm}em)` : undefined,
-            fontKerning: touched.has('kern') ? (adv.kern ? 'normal' : 'none') : undefined,
-            // as on the page, where ligatures and contextual forms are off until a run asks
-            fontVariantLigatures: 'none',
-            fontFeatureSettings: otfFeatureSettings(otf) ?? undefined,
-          }}
-        >
-          <span
-            style={{
-              verticalAlign: positionPt ? `${positionPt}pt` : undefined,
-              ...(underlined
-                ? {
-                    textDecorationLine: 'underline',
-                    ...declsToStyle(underlineDecls(underline, underlineColor)),
-                  }
-                : {}),
-              ...declsToStyle(emphasisDecls(em)),
-            }}
-          >
-            {t('appFontPreviewSample')}
-          </span>
+        <div className="dlg-body" role="tabpanel">
+          <div className="dlg-panel" ref={panel} style={panelSize}>
+            {tab === 'font' ? fontTab : advancedTab}
+          </div>
+          <section className="font-preview-group">
+            <h3>{t('ribbonPbPreview')}</h3>
+            <div
+              className="font-preview dlg-preview"
+              style={{
+                fontFamily:
+                  [fontLatin, fontEastAsia]
+                    .filter(Boolean)
+                    .map((f) => cssFontFamily(f))
+                    .join(', ') || undefined,
+                fontSize: `${Math.min(size, 28)}pt`,
+                fontWeight: style === 'bold' || style === 'boldItalic' ? 600 : 400,
+                fontStyle: style === 'italic' || style === 'boldItalic' ? 'italic' : 'normal',
+                color: color ?? undefined,
+                textDecoration: decorations || undefined,
+                textTransform: caps === 'all' ? 'uppercase' : undefined,
+                fontVariantCaps: caps === 'small' ? 'small-caps' : undefined,
+                opacity: hidden ? 0.5 : undefined,
+                letterSpacing:
+                  spacingPt || scaleEm ? `calc(${spacingPt}pt + ${scaleEm}em)` : undefined,
+                fontKerning: touched.has('kern') ? (adv.kern ? 'normal' : 'none') : undefined,
+                // as on the page, where ligatures and contextual forms are off until a run asks
+                fontVariantLigatures: 'none',
+                fontFeatureSettings: otfFeatureSettings(otf) ?? undefined,
+              }}
+            >
+              <span
+                style={{
+                  verticalAlign: positionPt ? `${positionPt}pt` : undefined,
+                  ...(underlined
+                    ? {
+                        textDecorationLine: 'underline',
+                        ...declsToStyle(underlineDecls(underline, underlineColor)),
+                      }
+                    : {}),
+                  ...declsToStyle(emphasisDecls(em)),
+                }}
+              >
+                {sampleText}
+              </span>
+            </div>
+          </section>
         </div>
         <div className="modal-actions">
           <button type="button" name="default" className="font-default-btn" onClick={keepAsDefault}>
             {t('ribbonDocDefault')}
+          </button>
+          <button
+            type="button"
+            name="text-effects"
+            className="font-effects-btn"
+            onClick={() => {
+              apply()
+              onTextEffects()
+            }}
+          >
+            {t('ribbonTextEffects')}…
           </button>
           <button className="btn-ghost" onClick={onClose}>
             {t('appCancel')}

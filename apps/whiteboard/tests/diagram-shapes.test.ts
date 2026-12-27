@@ -1,17 +1,13 @@
 import { describe, expect, it } from 'vitest'
-import {
-  blankBoard,
-  boardSchema,
-  type ArrowShape,
-  type Board,
-  type Shape,
-} from '../src/shared/board'
+import type { ArrowShape, Shape } from '../src/shared/board'
+import { pageShapes } from './one-page'
 import { followConnectors } from '../src/renderer/connectors'
 import { libraryShape } from '../src/renderer/shape-library'
 import { laneAt, poolLanes, swimlaneShapes } from '../src/renderer/swimlanes'
 import { NODE_SHAPES, relayout, treeOf, treePlace } from '../src/renderer/ai/diagram-layout'
 import {
   BOARD_SYSTEM_PROMPT,
+  PICTURE_PROMPT,
   buildBoardPrompt,
   makeReplyShapes,
   parseBoardReply,
@@ -137,7 +133,7 @@ describe('AI org chart', () => {
       expect(link.y).toBe(from.y + from.height + 4)
       expect(link.y + link.height).toBe(to.y - 4)
     }
-    expect(boardSchema.parse({ ...blankBoard('x'), shapes }).shapes).toHaveLength(11)
+    expect(pageShapes(shapes)).toHaveLength(11)
   })
 
   it('runs left to right when asked, and falls back to layers when the edges are no tree', () => {
@@ -229,7 +225,7 @@ describe('AI swimlane diagram', () => {
     expect(links.every((a) => a.from && a.to && a.route === 'elbow')).toBe(true)
     expect(links.map((a) => a.label).filter(Boolean)).toEqual(['Yes', 'No'])
     expect(shapes).toEqual(followConnectors(shapes))
-    expect(boardSchema.parse({ ...blankBoard('x'), shapes }).shapes).toHaveLength(shapes.length)
+    expect(pageShapes(shapes)).toHaveLength(shapes.length)
     // the lanes sit under what is in them
     expect(shapes.findIndex((s) => s.type === 'lane')).toBeLessThan(
       shapes.findIndex((s) => s.type === 'arrow'),
@@ -305,7 +301,7 @@ describe('AI swimlane diagram', () => {
     ])
     expect(arrows(shapes).map((a) => a.label)).toEqual([undefined, undefined, undefined])
     expect(named(shapes, 'Four')).toMatchObject({ shape: 'cloud', width: 120 })
-    expect(boardSchema.parse({ ...blankBoard('x'), shapes })).toBeTruthy()
+    expect(pageShapes(shapes)).toBeTruthy()
 
     const noLanes = {
       answer: '',
@@ -322,7 +318,7 @@ describe('AI swimlane diagram', () => {
   })
 
   it('tells the model every shape name within the size the app accepts for a system prompt', () => {
-    expect(BOARD_SYSTEM_PROMPT.length).toBeLessThan(6000)
+    expect(`${BOARD_SYSTEM_PROMPT} ${PICTURE_PROMPT}`.length).toBeLessThanOrEqual(8000)
     for (const name of NODE_SHAPES) expect(BOARD_SYSTEM_PROMPT).toContain(name)
     expect(BOARD_SYSTEM_PROMPT).toContain('"lanes"')
     expect(BOARD_SYSTEM_PROMPT).toContain('"tree"')
@@ -351,8 +347,8 @@ describe('board context for the model', () => {
       ...libraryShape(name, id, { x, y, width: 120, height: 60 }),
       text,
     })
-    const board: Board = {
-      ...blankBoard('Flow'),
+    const board = {
+      title: 'Flow',
       shapes: followConnectors([
         ...pool,
         at('terminator', 'a', 100, lanes[0].y + 20, 'Ticket opened'),
@@ -462,9 +458,7 @@ describe('re-layout of trees and pools', () => {
     expect(route(box('b', 600, 150)).at(-1)).toEqual([650, 146])
     // level with it: nothing to run down to, so it leaves through the side
     expect(route(box('b', 600, 20))[0]).toEqual([104, 30])
-    expect(
-      boardSchema.parse({ ...blankBoard('x'), shapes: [box('a', 0, 0), box('b', 9, 99), down] }),
-    ).toBeTruthy()
+    expect(pageShapes([box('a', 0, 0), box('b', 9, 99), down])).toBeTruthy()
   })
 
   it('re-lays out a diagram in a pool inside its lanes and fits the lanes to it', () => {
@@ -488,6 +482,6 @@ describe('re-layout of trees and pools', () => {
     expect(lanes.map((lane) => [lane.y, lane.height, lane.width])).toEqual(
       poolLanes(inserted, inserted[0].group!).map((lane) => [lane.y, lane.height, lane.width]),
     )
-    expect(boardSchema.parse({ ...blankBoard('x'), shapes: after })).toBeTruthy()
+    expect(pageShapes(after)).toBeTruthy()
   })
 })

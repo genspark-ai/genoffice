@@ -209,6 +209,25 @@ describe('docx export', () => {
     const numIds = mapping.options.numbering!.restartNums!.map((r) => r.numId)
     expect(new Set(numIds).size).toBe(2)
   })
+
+  it.each([
+    ['1. a\n\n```\ncode\n```\n\n2. b\n\n```\ncode\n```\n\n3. c', [1, 2, 3]],
+    ['5. five\n6. six', [5]],
+  ])('an ordered list keeps its first number', async (md, starts) => {
+    const mapping = await mapDocToSaveBlocks(createEditor(md).getJSON(), noImages)
+    expect(mapping.options.numbering!.restartNums!.map((r) => r.startOverrides?.[0])).toEqual(
+      starts,
+    )
+  })
+
+  it('a nested ordered list keeps its first number on its own level', async () => {
+    const editor = createEditor('1. a\n   3. b')
+    const mapping = await mapDocToSaveBlocks(editor.getJSON(), noImages)
+    expect(mapping.options.numbering!.restartNums!.map((r) => r.startOverrides)).toEqual([
+      { 0: 1, 1: 1, 2: 1, 3: 1, 4: 1 },
+      { 0: 1, 1: 3, 2: 1, 3: 1, 4: 1 },
+    ])
+  })
 })
 
 describe('legacy HTML content degrades to plain runs in docx export', () => {

@@ -167,7 +167,7 @@ export const AGENT_SYSTEM_PROMPT = [
   '# Headers & footers',
   '- The message context lists the current header/footer text. Change them with set_header_footer: plain text, \\n between lines; the tokens {PAGE} and {NUMPAGES} become live page-number fields (e.g. text "{PAGE} / {NUMPAGES}" renders as "3 / 12"); an empty string clears the text.',
   '- view "first" / "even" writes the different-first-page or even-page variant and switches the corresponding Word setting on automatically; omit view for the normal header/footer.',
-  '- Existing per-line alignment and styling are preserved; logos and images in the part are untouched. Headers/footers are not document blocks — never try to reach them via block indexes.',
+  '- Existing per-line alignment and styling are preserved; logos, images, text boxes, data-bound controls and table rows in the part are not listed in the text and are untouched; the text of text boxes and bound controls is listed as read-only and cannot be set through set_header_footer. Headers/footers are not document blocks — never try to reach them via block indexes.',
   '',
   '# Answer citations',
   '- When an answer draws on specific parts of the document, cite them as markdown links: [heading text or a short label](docnav://block/N), where N is a block index from the current block list. The user can click these to jump to the passage.',
@@ -649,7 +649,11 @@ export interface AiHfState {
   titlePg: boolean
   evenOddHf: boolean
   multiSection: boolean
+  readOnly?: Partial<Record<AiHfSlot, string>>
 }
+
+export type AiHfSlot =
+  'header' | 'footer' | 'headerFirst' | 'footerFirst' | 'headerEven' | 'footerEven'
 
 function hfContextLines(hf: AiHfState): string[] {
   const fmt = (v: string) => (v ? `"${clip(v.replace(/\n/g, '\\n'), 160)}"` : '(empty)')
@@ -665,6 +669,14 @@ function hfContextLines(hf: AiHfState): string[] {
   if (hf.evenOddHf) {
     lines.push(
       `- even-page variant: header ${fmt(hf.headerEven ?? '')} | footer ${fmt(hf.footerEven ?? '')}`,
+    )
+  }
+  const fixed = Object.entries(hf.readOnly ?? {})
+  if (fixed.length > 0) {
+    lines.push(
+      `- read-only text of text boxes / bound controls (set_header_footer cannot change it): ${fixed
+        .map(([slot, text]) => `${slot} ${fmt(text)}`)
+        .join(' | ')}`,
     )
   }
   if (hf.multiSection) {

@@ -1,9 +1,12 @@
 /** Insert › Audio › Record Audio…: record from the microphone, listen, insert as an audio object */
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
+import { fieldLabel } from '@genoffice/ui'
 import { useI18n } from '../i18n/locale'
 import { takeAsWav } from '../narration/encode'
 import { NarrationRecorder } from '../narration/recorder'
+import { FieldError } from './FieldError'
 import { useModalDialog } from './modal-dialog'
+import { onEnter } from './PickList'
 
 type Phase = 'idle' | 'starting' | 'recording' | 'recorded' | 'denied' | 'failed'
 
@@ -47,6 +50,8 @@ export function RecordAudioDialog({
     onClose()
   }
   const { titleId, dialogProps } = useModalDialog(close)
+  const errorId = useId()
+  const failed = phase === 'denied' || phase === 'failed'
 
   useEffect(() => {
     if (phase !== 'recording') return
@@ -100,34 +105,62 @@ export function RecordAudioDialog({
 
   return (
     <div className="modal-backdrop">
-      <div className="modal record-audio-dlg" {...dialogProps} onClick={(e) => e.stopPropagation()}>
+      <div className="modal dlg ins ins-one record-audio-dlg" {...dialogProps}>
         <h2 id={titleId}>{t('ribbonRecordAudioTitle')}</h2>
-        <label>
-          {t('ribbonRecordAudioName')}
-          <input type="text" value={name} onChange={(e) => setName(e.target.value)} />
-        </label>
-        <div className="record-audio-row">
-          <button
-            disabled={phase === 'recording' || phase === 'starting'}
-            onClick={() => void record()}
-          >
-            {t('ribbonRecord')}
-          </button>
-          <button disabled={phase !== 'recording'} onClick={() => void stop()}>
-            {t('ribbonAnimMediaStop')}
-          </button>
-          <button disabled={phase !== 'recorded'} onClick={play}>
-            {t('ribbonAnimMediaPlay')}
-          </button>
-          <span className="record-audio-time" role="timer" aria-live="off">
-            {clock(elapsed)}
-          </span>
+        <div className="dlg-body">
+          <div className="dlg-panel">
+            <label className="dlg-field">
+              <span className="dlg-label">{fieldLabel(t('ribbonRecordAudioName'))}</span>
+              <input
+                type="text"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                onKeyDown={onEnter(() => {
+                  if (phase === 'recorded') void insert()
+                })}
+              />
+            </label>
+            <div className="record-audio-row">
+              <button
+                type="button"
+                className="dlg-options"
+                disabled={phase === 'recording' || phase === 'starting'}
+                aria-describedby={failed ? errorId : undefined}
+                onClick={() => void record()}
+              >
+                {t('ribbonRecord')}
+              </button>
+              <button
+                type="button"
+                className="dlg-options"
+                disabled={phase !== 'recording'}
+                onClick={() => void stop()}
+              >
+                {t('ribbonAnimMediaStop')}
+              </button>
+              <button
+                type="button"
+                className="dlg-options"
+                disabled={phase !== 'recorded'}
+                onClick={play}
+              >
+                {t('ribbonAnimMediaPlay')}
+              </button>
+              <span className="record-audio-time" role="timer" aria-live="off">
+                {clock(elapsed)}
+              </span>
+            </div>
+            <FieldError
+              id={errorId}
+              error={
+                failed
+                  ? t(phase === 'denied' ? 'ribbonRecordAudioDenied' : 'ribbonRecordAudioFailed')
+                  : null
+              }
+              sentences={[t('ribbonRecordAudioDenied'), t('ribbonRecordAudioFailed')]}
+            />
+          </div>
         </div>
-        {(phase === 'denied' || phase === 'failed') && (
-          <p className="dlg-note" role="alert">
-            {t(phase === 'denied' ? 'ribbonRecordAudioDenied' : 'ribbonRecordAudioFailed')}
-          </p>
-        )}
         <div className="modal-actions">
           <button onClick={close}>{t('ribbonCancel')}</button>
           <button

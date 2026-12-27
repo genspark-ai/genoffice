@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useI18n, type StringKey } from '../i18n/locale'
 import { useModalKeys } from './modal-keys'
 import { LengthInput } from './LengthInput'
+import { SpinField } from '@genoffice/ui'
 
 export interface PageMargins {
   top: number
@@ -72,44 +73,45 @@ export function MarginDialog({
     )
   }
   const field = ([side, labelKey]: [Side, StringKey]) => (
-    <label key={side}>
-      {sideLabel(side, labelKey)}
-      <LengthInput
-        value={next[side]}
-        min={0}
-        max={side === 'left' || side === 'right' ? pageWidth : pageHeight}
-        ariaLabel={sideLabel(side, labelKey)}
-        live
-        onCommit={(twips) => setNext((m) => ({ ...m, [side]: twips ?? 0 }))}
-        onEnter={() => setSubmitTick((n) => n + 1)}
-      />
+    <label key={side} className="dlg-field">
+      <span className="dlg-label">{sideLabel(side, labelKey)}</span>
+      <SpinField>
+        <LengthInput
+          value={next[side]}
+          min={0}
+          max={side === 'left' || side === 'right' ? pageWidth : pageHeight}
+          ariaLabel={sideLabel(side, labelKey)}
+          live
+          onCommit={(twips) => setNext((m) => ({ ...m, [side]: twips ?? 0 }))}
+          onEnter={() => setSubmitTick((n) => n + 1)}
+        />
+      </SpinField>
     </label>
   )
 
   return (
-    <div
-      className="modal-backdrop"
-      ref={modalKeys.ref}
-      onKeyDown={modalKeys.onKeyDown}
-      onMouseDown={(e) => e.target === e.currentTarget && onClose()}
-    >
-      <div className="modal">
+    <div className="modal-backdrop" ref={modalKeys.ref} onKeyDown={modalKeys.onKeyDown}>
+      <div className="modal dlg pg-dlg margin-dialog">
         <h2>{t('ribbonMarginDialogTitle')}</h2>
-        <div className="modal-row margin-row">{SIDES.slice(0, 2).map(field)}</div>
-        <div className="modal-row margin-row">{SIDES.slice(2).map(field)}</div>
-        <div className="modal-row margin-row">
-          <label>
-            {t('ribbonMarginPages')}
-            <select
-              value={mirror ? 'mirror' : 'normal'}
-              onChange={(e) => setMirror(e.target.value === 'mirror')}
-            >
-              <option value="normal">{t('ribbonMarginPagesNormal')}</option>
-              <option value="mirror">{t('ribbonMarginPagesMirror')}</option>
-            </select>
-          </label>
+        <div className="dlg-body">
+          <div className="dlg-panel">
+            <div className="modal-row margin-row dlg-grid">{SIDES.slice(0, 2).map(field)}</div>
+            <div className="modal-row margin-row dlg-grid">{SIDES.slice(2).map(field)}</div>
+            <div className="modal-row margin-row dlg-grid">
+              <label className="dlg-field">
+                <span className="dlg-label">{t('ribbonMarginPages')}</span>
+                <select
+                  value={mirror ? 'mirror' : 'normal'}
+                  onChange={(e) => setMirror(e.target.value === 'mirror')}
+                >
+                  <option value="normal">{t('ribbonMarginPagesNormal')}</option>
+                  <option value="mirror">{t('ribbonMarginPagesMirror')}</option>
+                </select>
+              </label>
+            </div>
+            {tooLarge && <div className="modal-error">{t('ribbonMarginTooLarge')}</div>}
+          </div>
         </div>
-        {tooLarge && <div className="modal-error">{t('ribbonMarginTooLarge')}</div>}
         <div className="modal-actions">
           <button className="btn-ghost" onClick={onClose}>
             {t('appCancel')}

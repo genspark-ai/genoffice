@@ -183,12 +183,12 @@ describe('batchWrapRowHeights', () => {
     expect(result.fallbackRows).toEqual([1])
   })
 
-  it('clamps at the Univer row maximum', () => {
+  it('clamps at the tallest row Excel allows', () => {
     const result = batchWrapRowHeights(
       input({ rows: [0], cells: [{ row: 0, column: 0, value: 'x'.repeat(5000), styleIndex: 1 }] }),
       measurer,
     )
-    expect(result.heights).toEqual([{ row: 0, autoHeight: 2000 }])
+    expect(result.heights).toEqual([{ row: 0, autoHeight: 546 }])
   })
 })
 

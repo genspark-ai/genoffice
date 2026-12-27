@@ -1,9 +1,34 @@
 import { FileBadge } from './file-badge'
 import { VoiceTabButton } from './voice/shell-entry'
-import { useEffect, useRef, useState } from 'react'
-import type { CSSProperties, PointerEvent as ReactPointerEvent, ReactElement } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import type {
+  CSSProperties,
+  MouseEvent as ReactMouseEvent,
+  PointerEvent as ReactPointerEvent,
+  ReactElement,
+} from 'react'
 import type { TabsApi, TabSummary } from '../../shared/tabs-api'
 import { TEAR_OFF_SLACK, insertionIndexForX, isBeyondBand } from '../../shared/tab-drag-geometry'
+import {
+  HOVER_CARD_DELAY_MS,
+  HOVER_CARD_ICON_DELAY_MS,
+  HOVER_CARD_LEAVE_MS,
+} from '../../shared/tab-hover-card'
+import { tabFolderLabels } from '../../shared/tab-names'
+import { judgePress } from '../../shared/tab-press'
+import {
+  TAB_ELLIPSIS_ROOM,
+  TAB_ICON_WIDTH,
+  TAB_MAX_WIDTH,
+  TAB_NATURAL_CHROME,
+  TAB_NEW_BUTTON_SPACE,
+  fitTabName,
+  holdAfterClose,
+  layoutTabStrip,
+  stripIndexForSlot,
+  type StripLayout,
+  type StripTab,
+} from '../../shared/tab-strip-layout'
 import { notifyFilesChanged } from './file-events'
 import { useI18n } from './locale'
 
@@ -147,6 +172,62 @@ const KIND_ICON: Record<TabSummary['kind'], ReactElement> = {
 
 // width of .tab-bar-drag-gutter
 const DRAG_GUTTER_PX = 48
+// .tab-strip's padding, either side
+const STRIP_PADDING = 8
+// Home around its label: two 12px insets, the 16px icon and the 6px gap
+const HOME_CHROME = 46
+// how long after the last resize step the tab widths go back to easing
+const RESIZE_SETTLE_MS = 200
+
+let nameMeasurer: CanvasRenderingContext2D | null | undefined
+const nameWidths = new Map<string, number>()
+
+/**
+ * Width of a tab name as the strip draws it. The widths are worked out before
+ * anything is laid out (tab-strip-layout.ts), so the name is measured on a
+ * canvas with the strip's own font rather than read back from the DOM.
+ */
+function nameWidth(text: string, font: string): number {
+  const key = `${font}\n${text}`
+  const known = nameWidths.get(key)
+  if (known !== undefined) return known
+  if (nameMeasurer === undefined) nameMeasurer = document.createElement('canvas').getContext('2d')
+  if (!nameMeasurer) return text.length * 8
+  nameMeasurer.font = font
+  const width = nameMeasurer.measureText(text).width
+  if (nameWidths.size > 6000) nameWidths.clear()
+  nameWidths.set(key, width)
+  return width
+}
+
+/** .tab-item's own type: 13px at weight 400 in the interface family */
+const stripFont = (): string => `400 13px ${getComputedStyle(document.body).fontFamily}`
+
+/** the document tabs as the width rules take them (tab-strip-layout.ts); Home is not one of them */
+function stripTabsOf(tabs: readonly TabSummary[], renamingId: string | null): StripTab[] {
+  const font = stripFont()
+  return tabs
+    .filter((tab) => tab.kind !== 'home')
+    .map((tab) => ({
+      id: tab.id,
+      natural:
+        renamingId === tab.id
+          ? TAB_MAX_WIDTH
+          : // the whiteboard badge is 18px where every other icon is 16
+            Math.ceil(
+              TAB_NATURAL_CHROME + nameWidth(tab.title, font) + (tab.kind === 'whiteboard' ? 2 : 0),
+            ) + 1,
+      active: tab.active,
+      wide: renamingId === tab.id,
+    }))
+}
+
+/** what a held strip was held for: the room, and which tabs there are and which is current */
+const stripStateKey = (stripWidth: number, tabs: readonly TabSummary[]): string =>
+  `${stripWidth}|${tabs.map((tab) => (tab.active ? `${tab.id}*` : tab.id)).join(',')}`
+
+// how long a rename waits for its tab to become the current one
+const RENAME_SWITCH_MS = 1500
 
 // the Markdown app also edits plain text and JSON as source; those are not Markdown files
 const PLAIN_TEXT_EXTS = new Set(['txt', 'json'])
@@ -195,9 +276,22 @@ export function TabBar() {
   renamingRef.current = renaming
   const tabsRef = useRef(tabs)
   tabsRef.current = tabs
-  /** open the inline rename box on a file tab (double-click, or "Rename" in the tab menu) */
+  // a rename asked for on a tab that is not the current one: it opens once the tab is
+  const pendingRenameRef = useRef<{ id: string; at: number } | null>(null)
+  /**
+   * Open the inline rename box on a file tab (double-click, or "Rename" in the
+   * tab menu). The box needs room to type in, and only the current tab is sure
+   * of it — a background tab may be an icon, or collapsed into the tab list —
+   * so a tab that is not current is switched to first.
+   */
   const beginRename = (tab: TabSummary) => {
     if (tab.id === 'home' || !tab.filePath) return
+    if (!tab.active) {
+      pendingRenameRef.current = { id: tab.id, at: performance.now() }
+      void window.aiOfficeTabs.activate(tab.id)
+      return
+    }
+    pendingRenameRef.current = null
     // whole name, extension included: only the shell may change an extension
     setRenaming({ id: tab.id, value: tab.title })
   }
@@ -236,11 +330,18 @@ export function TabBar() {
   interface DragInfo {
     pointerId: number
     id: string
+    /** place among the drawn tabs (Home is 0) */
     from: number
     startX: number
-    /** viewport-x left edge + width of every tab, sampled at drag start */
+    /** viewport-x left edge + width of every drawn tab, sampled at drag start */
     lefts: number[]
     widths: number[]
+    /** space between two tabs, in the same units */
+    gap: number
+    /** the last place the grabbed tab may take */
+    last: number
+    /** the widths this geometry was sampled under */
+    layoutKey: string
     /** the strip's vertical band, sampled at drag start (tear-off threshold) */
     stripTop: number
     stripBottom: number
@@ -257,7 +358,8 @@ export function TabBar() {
     dx: number
     from: number
     target: number
-    width: number
+    /** how far a neighbour steps aside: the grabbed tab's width and the gap */
+    shift: number
   } | null>(null)
   // a detached window is being dragged over the strip: insertion indicator x
   // (strip-relative) — the main process asks, this strip answers with the slot
@@ -273,6 +375,8 @@ export function TabBar() {
     const drag = dragRef.current
     if (!drag || pointerId !== drag.pointerId) return
     dragRef.current = null
+    // sampling the drag geometry held the width easing off
+    if (stripRef.current) delete stripRef.current.dataset.resizing
     if (drag.torn) {
       // release: the window under the pointer stays where it is and takes focus
       void window.aiOfficeTabs.endTornDrag()
@@ -281,14 +385,7 @@ export function TabBar() {
     // released while main is still creating the window: the tearOff callback
     // sees no drag and ends the drag itself
     if (drag.tearing) return
-    if (!drag.started) {
-      // plain click: the in-view scroll was suppressed while the press was
-      // held (dragRef was set), so honor it now that the press is over
-      stripRef.current
-        ?.querySelector('.tab-item.active')
-        ?.scrollIntoView({ inline: 'nearest', block: 'nearest' })
-      return
-    }
+    if (!drag.started) return
     setDragVisual(null)
     if (commit && drag.target !== drag.from) {
       // optimistic local reorder so clearing the transforms causes no flash;
@@ -307,10 +404,74 @@ export function TabBar() {
     }
   }
 
+  // ---- closing with the mouse: the strip holds still until the pointer leaves ----
+  //
+  // Chrome's rule. Re-measuring the tabs the moment one closes moves the next
+  // close button away from the pointer, and closing five in a row turns into
+  // aiming five times. So after a close made with the mouse the strip keeps its
+  // widths and lets the next tab come under the pointer (holdAfterClose says
+  // how); it is laid out afresh when the pointer leaves the bar, or the tabs
+  // change in any other way. A close from the keyboard re-measures at once.
+  const [held, setHeld] = useState<{ layout: StripLayout; key: string } | null>(null)
+  const pendingCloseRef = useRef<{
+    id: string
+    byButton: boolean
+    wasActive: boolean
+    before: StripLayout
+  } | null>(null)
+  const layoutRef = useRef<StripLayout | null>(null)
+  const stripWidthRef = useRef(0)
+  const pointerInBarRef = useRef(false)
+  /** close a tab from the strip itself: its ×, or a middle click on it */
+  const closeWithPointer = (tab: TabSummary, byButton: boolean): void => {
+    const before = layoutRef.current
+    pendingCloseRef.current = before
+      ? { id: tab.id, byButton, wasActive: tab.active, before }
+      : null
+    void window.aiOfficeTabs.close(tab.id).then(() => {
+      // still there: the close was called off (a save prompt was cancelled)
+      if (
+        pendingCloseRef.current?.id === tab.id &&
+        tabsRef.current.some((candidate) => candidate.id === tab.id)
+      )
+        pendingCloseRef.current = null
+    })
+  }
+  const releaseHold = useCallback((): void => setHeld(null), [])
+  useEffect(() => {
+    window.addEventListener('blur', releaseHold)
+    return () => window.removeEventListener('blur', releaseHold)
+  }, [releaseHold])
+
   useEffect(() => {
     void window.aiOfficeTabs.list().then(setTabs)
-    return window.aiOfficeTabs.onChanged(setTabs)
+    return window.aiOfficeTabs.onChanged((next) => {
+      const closing = pendingCloseRef.current
+      if (closing && !next.some((tab) => tab.id === closing.id)) {
+        pendingCloseRef.current = null
+        const layout = pointerInBarRef.current
+          ? holdAfterClose(
+              closing.before,
+              closing.id,
+              closing.byButton,
+              closing.wasActive,
+              stripTabsOf(next, null),
+            )
+          : null
+        setHeld(layout && { layout, key: stripStateKey(stripWidthRef.current, next) })
+      }
+      setTabs(next)
+    })
   }, [])
+
+  // a rename that had to switch tabs first opens once its tab is the current one
+  useEffect(() => {
+    const pending = pendingRenameRef.current
+    if (!pending) return
+    const tab = tabs.find((candidate) => candidate.id === pending.id)
+    if (!tab || performance.now() - pending.at > RENAME_SWITCH_MS) pendingRenameRef.current = null
+    else if (tab.active) beginRenameRef.current(tab)
+  }, [tabs])
 
   // document tabs are sibling WebContentsViews: they see neither this press
   // nor a focus change, so relay it for them to dismiss open popovers
@@ -342,7 +503,9 @@ export function TabBar() {
       }
       const rects = tabRects()
       const index = insertionIndexForX(rects, preview.x)
-      window.aiOfficeTabs.reportDockIndex(index)
+      window.aiOfficeTabs.reportDockIndex(
+        stripIndexForSlot(index, rects.length, drawnRef.current.lastPlaceId !== null),
+      )
       const stripLeft = strip.getBoundingClientRect().left - strip.scrollLeft
       const slot = rects[index]
       const last = rects[rects.length - 1]
@@ -360,7 +523,14 @@ export function TabBar() {
       // back over the strip: the window folds back into a tab at the pointer's slot
       if (!isBeyondBand(event.clientY, drag.stripTop, drag.stripBottom, 0)) {
         dragRef.current = null
-        void window.aiOfficeTabs.dockTornWindow(insertionIndexForX(tabRects(), event.clientX))
+        const rects = tabRects()
+        void window.aiOfficeTabs.dockTornWindow(
+          stripIndexForSlot(
+            insertionIndexForX(rects, event.clientX),
+            rects.length,
+            drawnRef.current.lastPlaceId !== null,
+          ),
+        )
       }
       return
     }
@@ -372,10 +542,14 @@ export function TabBar() {
         return
       // re-sample geometry the moment the drag really starts — the
       // pointer-down activation re-renders and could have moved tabs
-      const rects = tabRects()
-      drag.lefts = rects.map((r) => r.left)
-      drag.widths = rects.map((r) => r.width)
+      if (!sampleDrag(drag)) return
       drag.started = true
+      // a strip held after a close is let go: a drag works on settled widths
+      releaseHold()
+    } else if (drag.layoutKey !== drawnRef.current.key && !sampleDrag(drag)) {
+      // the widths changed under a drag in progress (the activation landed
+      // late, or a tab closed) and the grabbed tab is no longer drawn
+      return
     }
     // far enough above or below the strip: tear the tab off into its own window
     if (isBeyondBand(event.clientY, drag.stripTop, drag.stripBottom, TEAR_OFF_SLACK)) {
@@ -395,8 +569,9 @@ export function TabBar() {
       })
       return
     }
-    // keep the tab inside the strip; slot 0 (Home) is off limits
-    const last = drag.lefts.length - 1
+    // keep the tab inside the strip; slot 0 (Home) is off limits, and so is
+    // the last place while it holds a tab picked from the tab list
+    const last = drag.last
     const minDx = drag.lefts[1] - drag.lefts[drag.from]
     const maxDx =
       drag.lefts[last] + drag.widths[last] - drag.widths[drag.from] - drag.lefts[drag.from]
@@ -425,78 +600,333 @@ export function TabBar() {
       dx,
       from: drag.from,
       target,
-      width: drag.widths[drag.from],
+      shift: drag.widths[drag.from] + drag.gap,
     })
   }
 
-  // With the strip full the gutter is the only place that drags the window, and a
-  // blank 48px is hard to find (genoffice#2930): it shows a grip while that is so.
-  const [stripFull, setStripFull] = useState(false)
-  useEffect(() => {
+  // ---- widths: the strip never scrolls, every tab is sized here (tab-strip-layout.ts) ----
+
+  // the strip's content box in its own CSS px (clientWidth ignores the interface scale)
+  const [stripWidth, setStripWidth] = useState(0)
+  useLayoutEffect(() => {
     const strip = stripRef.current
     if (!strip) return
-    // tabs shrink before the strip scrolls, so full means no blank left to drag by
-    const measure = () => {
-      const last = strip.querySelector('.tab-item:last-of-type')
-      const blank = last
-        ? strip.getBoundingClientRect().right - last.getBoundingClientRect().right
-        : Infinity
-      setStripFull(strip.scrollWidth > strip.clientWidth || blank < DRAG_GUTTER_PX)
+    let settle: ReturnType<typeof setTimeout> | undefined
+    const measure = (): void => {
+      setStripWidth(strip.clientWidth - 2 * STRIP_PADDING)
+      // tabs follow a window resize at once; easing is for tabs opening, closing and changing hands
+      strip.dataset.resizing = ''
+      clearTimeout(settle)
+      settle = setTimeout(() => {
+        if (!dragRef.current) delete strip.dataset.resizing
+      }, RESIZE_SETTLE_MS)
     }
     measure()
     const observer = new ResizeObserver(measure)
     observer.observe(strip)
-    return () => observer.disconnect()
-  }, [tabs])
-
-  // Trackpads scroll the strip natively; map a mouse's vertical wheel to
-  // horizontal scrolling. Native listener because React registers wheel as
-  // passive, which forbids preventDefault.
-  useEffect(() => {
-    const strip = stripRef.current
-    if (!strip) return
-    const onWheel = (event: WheelEvent) => {
-      if (strip.scrollWidth <= strip.clientWidth) return
-      if (Math.abs(event.deltaY) <= Math.abs(event.deltaX)) return
-      event.preventDefault()
-      strip.scrollLeft += event.deltaY
+    return () => {
+      observer.disconnect()
+      clearTimeout(settle)
     }
-    strip.addEventListener('wheel', onWheel, { passive: false })
-    return () => strip.removeEventListener('wheel', onWheel)
   }, [])
 
-  // Home sticks at the strip's start (genoffice#2990): scrolling a tab into
-  // view keeps it clear of Home instead of parking it underneath. The tabs
-  // arrive after mount, so this waits for Home to be in the strip.
-  const hasHome = tabs.some((tab) => tab.kind === 'home')
-  useEffect(() => {
-    const strip = stripRef.current
-    const home = strip?.querySelector<HTMLElement>('.tab-item.tab-home')
-    if (!strip || !home) return
-    const pad = (): void => {
-      // the strip's 8px edge padding, Home, and the 3px gap after it
-      strip.style.scrollPaddingInlineStart = `${home.offsetWidth + 11}px`
-    }
-    pad()
-    const observer = new ResizeObserver(pad)
-    observer.observe(home)
-    return () => observer.disconnect()
-  }, [hasHome])
+  // the tab picked from the tab list keeps the last place until another one takes it
+  const [lastPlaceId, setLastPlaceId] = useState<string | null>(null)
+  const font = stripFont()
+  const home = tabs.find((tab) => tab.kind === 'home')
+  stripWidthRef.current = stripWidth
+  // a strip held after a close stands only for the state it was held in: any
+  // other change to the tabs, the room or a rename lays the strip out afresh
+  const holding = held !== null && !renaming && held.key === stripStateKey(stripWidth, tabs)
+  if (held && !holding) setHeld(null)
+  const layout = holding
+    ? held.layout
+    : layoutTabStrip({
+        available: stripWidth - TAB_NEW_BUTTON_SPACE - 1,
+        homeFull: Math.ceil(HOME_CHROME + nameWidth(home?.title ?? '', font)) + 1,
+        homeIcon: TAB_ICON_WIDTH,
+        tabs: stripTabsOf(tabs, renaming?.id ?? null),
+        lastPlaceId,
+      })
+  layoutRef.current = layout
+  // derived from the layout itself, so it settles in the same pass
+  if (layout.lastPlaceId !== lastPlaceId) setLastPlaceId(layout.lastPlaceId)
 
-  // keep the active tab in view — new tabs open at the far end of the strip
-  const activeId = tabs.find((tab) => tab.active)?.id
+  /** the tabs on the strip in the order they are drawn: Home, then the shown documents */
+  const drawn: Array<{
+    tab: TabSummary
+    width: number
+    iconOnly: boolean
+    hoverClose: boolean
+    /** how far the tab has drawn its insets in (tabbar.css --tab-tight) */
+    tight: number
+    /** the name as the tab shows it: whole, or cut at a whole character */
+    name: string
+  }> = []
+  // How long the pointer rests on each tab before its card comes. A tab has a
+  // card when the card says more than the tab does: its name is cut, it is an
+  // icon, or another open tab has the same name. An icon's card comes sooner.
+  const cardDelays = new Map<string, number>()
+  const namesakes = tabFolderLabels(tabs)
+  if (home) {
+    drawn.push({
+      tab: home,
+      width: layout.homeWidth,
+      iconOnly: layout.homeCollapsed,
+      hoverClose: false,
+      tight: 0,
+      name: home.title,
+    })
+    if (layout.homeCollapsed) cardDelays.set(home.id, HOVER_CARD_ICON_DELAY_MS)
+  }
+  for (const shown of layout.shown) {
+    const tab = tabs.find((candidate) => candidate.id === shown.id)
+    if (!tab) continue
+    // A name short of room is handed to the tab already cut (fitTabName): the
+    // extension goes first, then whole characters from the end. A background
+    // name in two or three characters' room carries no "…" — the mark would
+    // cost one of them; the current tab, and a name with room to spare, do.
+    let name = tab.title
+    // the whiteboard badge is 18px where every other icon is 16
+    const room = shown.nameRoom - (tab.kind === 'whiteboard' ? 2 : 0)
+    if (shown.mode === 'full' && renaming?.id !== tab.id)
+      name = fitTabName(
+        tab.title,
+        room - 0.25,
+        (text) => nameWidth(text, font),
+        tab.active || room >= TAB_ELLIPSIS_ROOM,
+      )
+    // a first character wider than the room (an emoji) leaves the icon alone
+    const iconOnly = shown.mode === 'icon' || name === ''
+    drawn.push({
+      tab,
+      width: shown.width,
+      iconOnly,
+      hoverClose: shown.closeOnHover,
+      tight: shown.tight,
+      name,
+    })
+    if (iconOnly) cardDelays.set(tab.id, HOVER_CARD_ICON_DELAY_MS)
+    else if (nameWidth(tab.title, font) > room || namesakes.has(tab.id))
+      cardDelays.set(tab.id, HOVER_CARD_DELAY_MS)
+  }
+  // A rename box needs a tab with room for it, which is why a rename switches
+  // to its tab first (beginRename). Should the tab stop being the current one
+  // while the box is open and end up an icon, or in the list, the box closes.
+  const renamingDrawn = renaming ? drawn.find((item) => item.tab.id === renaming.id) : undefined
+  const renameHasRoom = !renaming || (renamingDrawn !== undefined && !renamingDrawn.iconOnly)
   useEffect(() => {
-    // pointer-down activation runs while the user is pressing that tab — it is
-    // already visible, and scrolling the strip mid-press would invalidate the
-    // drag geometry sampled at pointer-down
-    if (dragRef.current) return
-    stripRef.current
-      ?.querySelector('.tab-item.active')
-      ?.scrollIntoView({ inline: 'nearest', block: 'nearest' })
-  }, [activeId])
+    if (renameHasRoom) return
+    renamingRef.current = null
+    setRenaming(null)
+  }, [renameHasRoom])
+
+  const drawnRef = useRef({
+    ids: [] as string[],
+    key: '',
+    lastPlaceId: null as string | null,
+    cardDelays,
+  })
+  drawnRef.current = {
+    ids: drawn.map((item) => item.tab.id),
+    key: drawn.map((item) => `${item.tab.id}:${item.width}`).join('|'),
+    lastPlaceId: layout.lastPlaceId,
+    cardDelays,
+  }
+
+  /**
+   * Take the drag geometry from the strip as it now stands: where the grabbed
+   * tab is drawn, every drawn tab's rectangle, and how far it may travel. False
+   * when the grabbed tab is not on the strip.
+   */
+  const sampleDrag = (drag: DragInfo): boolean => {
+    const strip = stripRef.current
+    const from = drawnRef.current.ids.indexOf(drag.id)
+    if (!strip || from < 1) return false
+    // a width change still easing would be measured part-way: end it first
+    strip.dataset.resizing = ''
+    const rects = tabRects()
+    const lastDrawn = rects.length - 1
+    const { lastPlaceId: picked } = drawnRef.current
+    drag.from = from
+    drag.target = from
+    drag.lefts = rects.map((r) => r.left)
+    drag.widths = rects.map((r) => r.width)
+    drag.gap = rects.length > 1 ? rects[1]!.left - (rects[0]!.left + rects[0]!.width) : 0
+    // the tab picked from the list holds the last place; the others reorder ahead of it
+    drag.last = picked !== null && picked !== drag.id ? lastDrawn - 1 : lastDrawn
+    drag.layoutKey = drawnRef.current.key
+    return true
+  }
+
+  // ---- hover card: the whole name, once the pointer rests on a tab that does not show it ----
+  //
+  // The card is a window the main process shows (the editors cover anything
+  // this page draws below the strip); the strip only says when. It waits for
+  // the pointer to rest — less long on a tab that is its icon alone — changes
+  // at once from one tab to the next, and goes the moment anything is pressed.
+  // A pointer crossing the strip rests nowhere, so nothing flickers on the way.
+  // Only real pointer movement arms it, so a tab that slides under a resting
+  // pointer (a keyboard switch) shows nothing.
+  const cardAvailable = typeof window.aiOfficeTabs.showHoverCard === 'function'
+  const hoverRef = useRef({
+    /** the tab the pointer was last seen on */
+    over: undefined as string | undefined,
+    shown: false,
+    showTimer: undefined as number | undefined,
+    hideTimer: undefined as number | undefined,
+  })
+  const hideCard = useCallback((): void => {
+    const hover = hoverRef.current
+    window.clearTimeout(hover.showTimer)
+    window.clearTimeout(hover.hideTimer)
+    if (!hover.shown) return
+    hover.shown = false
+    window.aiOfficeTabs.hideHoverCard?.()
+  }, [])
+  const trackHover = (event: ReactPointerEvent<HTMLDivElement>): void => {
+    if (!cardAvailable || dragRef.current) return
+    const hover = hoverRef.current
+    const element = (event.target as HTMLElement).closest<HTMLElement>('.tab-item')
+    const id = element?.dataset.tabId
+    if (id === hover.over) return
+    hover.over = id
+    window.clearTimeout(hover.showTimer)
+    window.clearTimeout(hover.hideTimer)
+    const delay = id ? drawnRef.current.cardDelays.get(id) : undefined
+    if (!element || !id || delay === undefined || renamingRef.current?.id === id) {
+      // between two tabs, on "+", or on a tab that shows its whole name: time
+      // to reach the next tab before the card goes
+      if (hover.shown) hover.hideTimer = window.setTimeout(hideCard, HOVER_CARD_LEAVE_MS)
+      return
+    }
+    const show = (): void => {
+      const tab = tabsRef.current.find((candidate) => candidate.id === id)
+      if (!tab || !element.isConnected || hoverRef.current.over !== id) return
+      const rect = element.getBoundingClientRect()
+      hoverRef.current.shown = true
+      window.aiOfficeTabs.showHoverCard(id, rect.left, rect.right)
+    }
+    // already up for a neighbour: change at once; otherwise wait for the pointer to rest
+    if (hover.shown) show()
+    else hover.showTimer = window.setTimeout(show, delay)
+  }
+  const leaveStrip = (): void => {
+    hoverRef.current.over = undefined
+    hideCard()
+  }
+  // ---- presses: a double-click belongs to the tab its first press landed on ----
+  //
+  // Pressing a background tab makes it the current one, and the current tab is
+  // wider: the strip re-arranges between the two presses of a double-click. The
+  // second press can then fall on that tab's own ×, on a neighbour, or on "+" —
+  // and a double-click meant to rename the tab closed it instead. So the second
+  // press is never taken for what happens to be under the pointer by then: it
+  // goes to the tab the first press chose. (A run of presses that began on a ×
+  // is a run of closes, and stays one.)
+  const pressRef = useRef({
+    pointerType: 'mouse',
+    pointerId: 1,
+    /** the tab whose body the first press of this multi-click landed on */
+    tabId: null as string | null,
+    /** this press was handed to that tab: the click it ends in is not for what is under it */
+    swallow: false,
+  })
+  /** any press on the bar takes the card down, and the pressed tab does not bring it back */
+  const pressBar = (event: ReactPointerEvent<HTMLDivElement>): void => {
+    pressRef.current.pointerType = event.pointerType
+    pressRef.current.pointerId = event.pointerId
+    hoverRef.current.over = (event.target as HTMLElement).closest<HTMLElement>('.tab-item')?.dataset
+      .tabId
+    hideCard()
+  }
+  /** runs ahead of every handler on the bar: where a multi-click began, and whose its later presses are */
+  const guardPress = (event: ReactMouseEvent<HTMLDivElement>): void => {
+    if (event.button !== 0) return
+    const press = pressRef.current
+    const target = event.target as HTMLElement
+    const { began, verdict } = judgePress(press.tabId, {
+      count: event.detail,
+      tabId: target.closest<HTMLElement>('.tab-item')?.dataset.tabId ?? null,
+      onClose: target.closest('.tab-close') !== null,
+      inRename: target.closest('.tab-rename-input') !== null,
+    })
+    press.tabId = began
+    press.swallow = verdict.kind === 'redirect'
+    if (verdict.kind !== 'redirect') return
+    event.preventDefault()
+    event.stopPropagation()
+    if (!verdict.rename) return
+    const tab = tabsRef.current.find((candidate) => candidate.id === verdict.tabId)
+    if (tab) beginRename(tab)
+  }
+  const guardClick = (event: ReactMouseEvent<HTMLDivElement>): void => {
+    if (!pressRef.current.swallow) return
+    event.preventDefault()
+    event.stopPropagation()
+  }
+  /** a press on a tab: it becomes the current one at once, and may turn into a drag */
+  const pressTab = (tab: TabSummary, index: number, pointerId: number, clientX: number): void => {
+    // Chrome-style: pressing a tab activates it immediately, so
+    // activation never depends on the click that a drag would eat
+    if (!tab.active) void window.aiOfficeTabs.activate(tab.id)
+    if (tab.id === 'home') return
+    const strip = stripRef.current
+    if (!strip) return
+    const rects = tabRects()
+    const band = strip.getBoundingClientRect()
+    dragRef.current = {
+      pointerId,
+      id: tab.id,
+      from: index,
+      startX: clientX,
+      lefts: rects.map((r) => r.left),
+      widths: rects.map((r) => r.width),
+      gap: 0,
+      last: rects.length - 1,
+      // sampled again, settled, the moment the drag really starts
+      layoutKey: '',
+      stripTop: band.top,
+      stripBottom: band.bottom,
+      target: index,
+      started: false,
+      tearing: false,
+      torn: false,
+    }
+    strip.setPointerCapture(pointerId)
+  }
+  // the card points at one tab in one place: when the strip rearranges, it goes
+  const drawnKey = drawnRef.current.key
+  useEffect(() => hideCard(), [drawnKey, hideCard])
+  useEffect(() => hideCard, [hideCard])
+
+  // With the strip full the gutter is the only place that drags the window, and a
+  // blank 48px is hard to find (genoffice#2930): it shows a grip while that is so.
+  // Full means some tab is already cut, or less than a gutter's width of blank
+  // is left between the last tab and the strip's end ("+" sits in that blank).
+  const stripFull =
+    stripWidth > 0 && (layout.squeezed || stripWidth - layout.used + STRIP_PADDING < DRAG_GUTTER_PX)
+  const collapsedCount = layout.hidden.length
+  // The number beside the list button is how many tabs are open (Home is not
+  // one): the button opens the list of all of them, so a number there reads as
+  // their total. It is shown only while some of them are not on the strip.
+  const openCount = layout.shown.length + collapsedCount
+  const tabCount = t('tabListCount', { n: openCount, m: collapsedCount })
 
   return (
-    <div className="tab-bar">
+    <div
+      className="tab-bar"
+      onPointerDownCapture={pressBar}
+      onMouseDownCapture={guardPress}
+      onClickCapture={guardClick}
+      onPointerEnter={() => {
+        pointerInBarRef.current = true
+      }}
+      onPointerLeave={() => {
+        pointerInBarRef.current = false
+        releaseHold()
+      }}
+    >
       <div className="tab-bar-drag-spacer" />
       {!IS_MAC && (
         <button
@@ -521,9 +951,15 @@ export function TabBar() {
       <div
         className={`tab-strip ${dragVisual ? 'dragging' : ''} ${dockX !== null ? 'dock-target' : ''}`}
         ref={stripRef}
+        // held after a close: widths change at once, so the next × is there for the next press
+        data-holding={holding ? '' : undefined}
         // the strip, not the grabbed tab, owns the pointer capture: a torn-off
         // tab's element unmounts mid-gesture, and the moves must keep coming
-        onPointerMove={handleDragMove}
+        onPointerMove={(event) => {
+          trackHover(event)
+          handleDragMove(event)
+        }}
+        onPointerLeave={leaveStrip}
         onPointerUp={(event) => finishDrag(event.pointerId, true)}
         onPointerCancel={(event) => finishDrag(event.pointerId, false)}
         onLostPointerCapture={(event) => finishDrag(event.pointerId, false)}
@@ -531,32 +967,37 @@ export function TabBar() {
         {dockX !== null && (
           <div className="tab-dock-indicator" style={{ left: dockX }} aria-hidden="true" />
         )}
-        {tabs.map((tab, index) => {
+        {drawn.map(({ tab, width, iconOnly, hoverClose, tight, name }, index) => {
           // live transforms: the grabbed tab tracks the pointer; tabs between
           // the origin and the current target slide aside by the grabbed width
-          let dragStyle: CSSProperties | undefined
+          const style: CSSProperties & { '--tab-tight'?: number } = { width }
+          if (tight > 0) style['--tab-tight'] = Number(tight.toFixed(3))
           if (dragVisual) {
             if (dragVisual.id === tab.id) {
-              dragStyle = { transform: `translateX(${dragVisual.dx}px)` }
+              style.transform = `translateX(${dragVisual.dx}px)`
             } else if (dragVisual.target <= index && index < dragVisual.from) {
-              dragStyle = { transform: `translateX(${dragVisual.width}px)` }
+              style.transform = `translateX(${dragVisual.shift}px)`
             } else if (dragVisual.from < index && index <= dragVisual.target) {
-              dragStyle = { transform: `translateX(-${dragVisual.width}px)` }
+              style.transform = `translateX(-${dragVisual.shift}px)`
             }
           }
           return (
             <div
               key={tab.id}
+              data-tab-id={tab.id}
               data-docs-drop-tab-id={tab.kind === 'docs' ? tab.id : undefined}
-              className={`tab-item ${tab.kind === 'home' ? 'tab-home' : ''} ${tab.active ? 'active' : ''} ${tab.dormant ? 'tab-dormant' : ''} ${dragVisual?.id === tab.id ? 'drag-source' : ''}`}
-              // long file names ellipsize in the strip — hover reveals the
-              // full title and where the file is (the close button's own tooltip still wins there)
+              className={`tab-item ${tab.kind === 'home' ? 'tab-home' : ''} ${tab.active ? 'active' : ''} ${tab.dormant ? 'tab-dormant' : ''} ${iconOnly ? 'tab-icon-only' : ''} ${hoverClose ? 'tab-hover-close' : ''} ${dragVisual?.id === tab.id ? 'drag-source' : ''}`}
+              // long file names are cut in the strip — the hover card has the
+              // whole name; without it (a preload that predates the card) the
+              // plain tooltip has the name and where the file is
               title={
-                tab.dormant
-                  ? `${formatTabTooltip(tab)} (${t('tabSleeping')})`
-                  : formatTabTooltip(tab)
+                cardAvailable
+                  ? undefined
+                  : tab.dormant
+                    ? `${formatTabTooltip(tab)} (${t('tabSleeping')})`
+                    : formatTabTooltip(tab)
               }
-              style={dragStyle}
+              style={style}
               onContextMenu={(event) => {
                 event.preventDefault()
                 if (tab.id === 'home') return
@@ -569,7 +1010,7 @@ export function TabBar() {
               onAuxClick={(event) => {
                 if (event.button !== 1 || !tab.closable) return
                 event.preventDefault()
-                void window.aiOfficeTabs.close(tab.id)
+                closeWithPointer(tab, false)
               }}
               onMouseDown={(event) => {
                 // middle button: stop Chromium's autoscroll on the scrollable
@@ -578,51 +1019,44 @@ export function TabBar() {
                   event.preventDefault()
                   return
                 }
-                // the strip captures the pointer for dragging, which retargets
-                // the derived dblclick to the strip; pointer events carry no
-                // click count either, so read it off the compat mousedown
-                if (event.button !== 0 || event.detail !== 2) return
-                if (tab.id === 'home' || !tab.filePath) return
-                if ((event.target as HTMLElement).closest('.tab-close')) return
-                if ((event.target as HTMLElement).closest('.tab-rename-input')) return
-                // the input mounts and autofocuses inside this dispatch; the
-                // default mousedown focus step would blur it straight away
-                event.preventDefault()
-                beginRename(tab)
-              }}
-              onPointerDown={(event) => {
                 if (event.button !== 0) return
                 if ((event.target as HTMLElement).closest('.tab-close')) return
                 if ((event.target as HTMLElement).closest('.tab-rename-input')) return
-                // Chrome-style: pressing a tab activates it immediately, so
-                // activation never depends on the click that a drag would eat
-                if (!tab.active) void window.aiOfficeTabs.activate(tab.id)
-                if (tab.id === 'home') return
-                const strip = stripRef.current
-                if (!strip) return
-                const rects = tabRects()
-                const band = strip.getBoundingClientRect()
-                dragRef.current = {
-                  pointerId: event.pointerId,
-                  id: tab.id,
-                  from: index,
-                  startX: event.clientX,
-                  lefts: rects.map((r) => r.left),
-                  widths: rects.map((r) => r.width),
-                  stripTop: band.top,
-                  stripBottom: band.bottom,
-                  target: index,
-                  started: false,
-                  tearing: false,
-                  torn: false,
+                // The second press of a double-click that began on this tab
+                // renames it (guardPress has already turned away a second press
+                // meant for another tab). The strip captures the pointer for
+                // dragging, which retargets the derived dblclick to the strip,
+                // and pointer events carry no click count — hence the mousedown.
+                const press = pressRef.current
+                if (
+                  event.detail === 2 &&
+                  press.tabId === tab.id &&
+                  tab.id !== 'home' &&
+                  tab.filePath
+                ) {
+                  // the input mounts and autofocuses inside this dispatch; the
+                  // default mousedown focus step would blur it straight away
+                  event.preventDefault()
+                  beginRename(tab)
+                  return
                 }
-                strip.setPointerCapture(event.pointerId)
+                // a mouse press is taken here, where its click count is known;
+                // touch and pen are taken on pointerdown (their mousedown comes
+                // only after the finger lifts)
+                if (press.pointerType === 'mouse')
+                  pressTab(tab, index, press.pointerId, event.clientX)
+              }}
+              onPointerDown={(event) => {
+                if (event.button !== 0 || event.pointerType === 'mouse') return
+                if ((event.target as HTMLElement).closest('.tab-close')) return
+                if ((event.target as HTMLElement).closest('.tab-rename-input')) return
+                pressTab(tab, index, event.pointerId, event.clientX)
               }}
             >
               {/* highlight plate behind the content — hover capsule / active white body */}
               <span className="tab-plate" aria-hidden="true" />
               <span className="tab-icon">{tabIcon(tab)}</span>
-              {renaming?.id === tab.id ? (
+              {renaming?.id === tab.id && !iconOnly ? (
                 <input
                   className="tab-rename-input"
                   autoFocus
@@ -645,16 +1079,26 @@ export function TabBar() {
                   onBlur={commitRename}
                 />
               ) : (
-                <span className="tab-title">{tab.title}</span>
+                <>
+                  {/* the strip draws as much of the name as fits, or none of it;
+                      a screen reader gets the whole name, and only that one */}
+                  <span className="tab-full-name">{tab.title}</span>
+                  <span className="tab-title" aria-hidden="true">
+                    {name}
+                  </span>
+                </>
               )}
-              {tab.closable && (
+              {/* a background tab too narrow for its icon, one character and the
+                  button keeps the button off: it is closed once current, by
+                  middle click, or from its menu */}
+              {tab.closable && !iconOnly && (tab.active || hoverClose) && (
                 <button
                   className="tab-close"
                   title={t('closeTab')}
                   aria-label={t('closeTab')}
                   onClick={(event) => {
                     event.stopPropagation()
-                    void window.aiOfficeTabs.close(tab.id)
+                    closeWithPointer(tab, true)
                   }}
                 >
                   ×
@@ -687,12 +1131,16 @@ export function TabBar() {
       <div className={`tab-bar-drag-gutter${stripFull ? ' tab-bar-drag-gutter-grip' : ''}`} />
       <VoiceTabButton />
       <button
-        className="tab-overflow-btn"
-        title={t('tabList')}
-        aria-label={t('tabList')}
+        className={`tab-overflow-btn${collapsedCount > 0 ? ' tab-overflow-btn-count' : ''}`}
+        title={collapsedCount > 0 ? tabCount : t('tabList')}
+        aria-label={collapsedCount > 0 ? `${t('tabList')}: ${tabCount}` : t('tabList')}
         onClick={(event) => {
           const rect = event.currentTarget.getBoundingClientRect()
-          void window.aiOfficeTabs.showMenu(Math.round(rect.left), Math.round(rect.bottom))
+          void window.aiOfficeTabs.showMenu(
+            Math.round(rect.left),
+            Math.round(rect.bottom),
+            layout.hidden,
+          )
         }}
       >
         {/* window-with-tab-bar glyph: slanted tab cells above a full-width
@@ -712,6 +1160,8 @@ export function TabBar() {
             strokeLinejoin="round"
           />
         </svg>
+        {/* some tabs are only in this list: say how many tabs there are in all */}
+        {collapsedCount > 0 && <span className="tab-overflow-count">{openCount}</span>}
       </button>
       <div className="tab-bar-caption-spacer" />
     </div>

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { ReactElement } from 'react'
 import type { PDFDocumentProxy } from 'pdfjs-dist'
+import { fieldLabel } from '@genoffice/ui'
 import type { MetadataInput } from '../shared/ipc'
 import type { TFunc } from './i18n/locale'
 import { useModalDialog } from './modal-dialog'
@@ -76,10 +77,9 @@ export function PropertiesDialog({
   }, [doc, pending])
 
   const edit = (key: keyof MetadataInput, label: string): ReactElement => (
-    <label className="pdf-field">
-      <span>{label}</span>
+    <label className="dlg-field">
+      <span className="dlg-label">{fieldLabel(label)}</span>
       <input
-        className="pdf-modal-input"
         value={form[key] ?? ''}
         disabled={readOnly}
         onChange={(e) => setForm({ ...form, [key]: e.target.value })}
@@ -87,45 +87,60 @@ export function PropertiesDialog({
     </label>
   )
 
-  const row = (label: string, value: string): ReactElement => (
-    <div className="pdf-prop-row">
-      <span>{label}</span>
-      <em data-tip={value}>{value || '—'}</em>
+  const fact = (label: string, value: string): ReactElement => (
+    <div className="dlg-field">
+      <span className="dlg-label">{fieldLabel(label)}</span>
+      <span className="pdf-props-value" data-tip={value}>
+        {value || '—'}
+      </span>
     </div>
   )
 
   return (
-    <div className="pdf-modal-mask" onClick={onCancel}>
+    <div className="modal-backdrop">
       <div
         ref={dialogRef}
-        className="pdf-modal pdf-modal-wide"
+        className="modal dlg pdf-props-dialog pdf-one"
         role="dialog"
         aria-modal="true"
         aria-label={t('propsTitle')}
-        onClick={(e) => e.stopPropagation()}
       >
-        <div className="pdf-modal-title">{t('propsTitle')}</div>
-        {edit('title', t('propTitle'))}
-        {edit('author', t('propAuthor'))}
-        {edit('subject', t('propSubject'))}
-        {edit('keywords', t('propKeywords'))}
-        <div className="pdf-prop-table">
-          {row(t('propFileName'), fileName)}
-          {row(t('propPages'), String(pageCount))}
-          {row(t('propSize'), fmtSize(fileSize))}
-          {row(t('propVersion'), info?.PDFFormatVersion ?? '—')}
-          {row(t('propProducer'), info?.Producer ?? '')}
-          {row(t('propCreated'), fmtPdfDate(info?.CreationDate))}
-          {row(t('propModified'), fmtPdfDate(info?.ModDate))}
+        <h2>{t('propsTitle')}</h2>
+        <div className="dlg-body">
+          <div className="dlg-panel">
+            <div className="dlg-group">
+              <div className="dlg-grid">
+                {edit('title', t('propTitle'))}
+                {edit('subject', t('propSubject'))}
+                {edit('author', t('propAuthor'))}
+                {edit('keywords', t('propKeywords'))}
+              </div>
+            </div>
+            <div className="dlg-group">
+              <div className="dlg-grid pdf-props-facts">
+                {fact(t('propFileName'), fileName)}
+                {fact(t('propPages'), String(pageCount))}
+                {fact(t('propSize'), fmtSize(fileSize))}
+                {fact(t('propVersion'), info?.PDFFormatVersion ?? '—')}
+                {fact(t('propProducer'), info?.Producer ?? '')}
+                {fact(t('propCreated'), fmtPdfDate(info?.CreationDate))}
+                {fact(t('propModified'), fmtPdfDate(info?.ModDate))}
+              </div>
+            </div>
+          </div>
         </div>
-        <div className="pdf-modal-actions">
-          <button className="pdf-modal-btn" onClick={onCancel}>
-            {readOnly ? t('ok') : t('cancel')}
-          </button>
-          {!readOnly && (
-            <button className="pdf-modal-btn primary" onClick={() => onApply(form)}>
+        <div className="modal-actions">
+          {readOnly ? (
+            <button className="btn-primary" onClick={onCancel}>
               {t('ok')}
             </button>
+          ) : (
+            <>
+              <button onClick={onCancel}>{t('cancel')}</button>
+              <button className="btn-primary" onClick={() => onApply(form)}>
+                {t('ok')}
+              </button>
+            </>
           )}
         </div>
       </div>

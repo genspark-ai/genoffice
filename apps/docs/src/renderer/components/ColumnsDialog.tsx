@@ -3,8 +3,10 @@ import type { SectionSettings } from '@genoffice/docx-engine'
 import type { SectionScope } from '../commands/menu-commands'
 import { useI18n, type StringKey } from '../i18n/locale'
 import { ApplyToSelect, defaultScope } from './ApplyToSelect'
+import { PagePreview } from './DialogPreviews'
 import { LengthInput } from './LengthInput'
 import { useModalKeys } from './modal-keys'
+import { NumberSpin, SpinField } from '@genoffice/ui'
 
 export const MAX_COLUMNS = 12
 
@@ -122,8 +124,8 @@ const PRESETS: Array<[number, StringKey]> = [
 ]
 
 const UNEQUAL: Array<[Unequal, StringKey]> = [
-  ['left', 'ribbonMarginLeft'],
-  ['right', 'ribbonMarginRight'],
+  ['left', 'ribbonColLeft'],
+  ['right', 'ribbonColRight'],
 ]
 
 /** Word's Format > Columns: a preset or a number of columns for the section, each column's width and gap, and the line between them */
@@ -186,14 +188,9 @@ export function ColumnsDialog({
   const widthLabel = (i: number) => `${t('ribbonPbWidth')} ${i + 1}`
   const spaceLabel = (i: number) => `${t('appCharSpacing')} ${i + 1}`
   return (
-    <div
-      className="modal-backdrop"
-      ref={keys.ref}
-      onKeyDown={keys.onKeyDown}
-      onMouseDown={(e) => e.target === e.currentTarget && onClose()}
-    >
+    <div className="modal-backdrop" ref={keys.ref} onKeyDown={keys.onKeyDown}>
       <form
-        className="modal gs-form tco-dialog hlc-dialog columns-dialog"
+        className="modal gs-form tco-dialog hlc-dialog columns-dialog dlg pg-dlg"
         noValidate
         onSubmit={(e) => {
           e.preventDefault()
@@ -206,141 +203,197 @@ export function ColumnsDialog({
         }}
       >
         <h2>{t('ribbonColumns')}</h2>
-        <div className="doc-dialog-caption">{t('ribbonColPresets')}</div>
-        {PRESETS.map(([n, labelKey]) => (
-          <label key={n} className="tco-check">
-            <input
-              type="radio"
-              name="columns"
-              checked={!unequal && picked === n}
-              onChange={() => {
-                setCount(String(n))
-                setShape((s) => ({ ...s, columns: n, equal: true }))
-              }}
-            />
-            {t(labelKey)}
-          </label>
-        ))}
-        {UNEQUAL.map(([kind, labelKey]) => (
-          <label key={kind} className="tco-check">
-            <input
-              type="radio"
-              name="columns"
-              value={kind}
-              checked={isPreset(kind)}
-              disabled={!preset(kind)}
-              onChange={() => {
-                setCount('2')
-                setShape((s) => ({
-                  ...s,
-                  columns: 2,
-                  equal: false,
-                  widths: preset(kind)!,
-                  spaces: [s.space],
-                }))
-              }}
-            />
-            {t(labelKey)}
-          </label>
-        ))}
-        <div className="modal-row margin-row">
-          <label>
-            {t('ribbonColNumber')}
-            <input
-              type="number"
-              min={1}
-              max={MAX_COLUMNS}
-              value={count}
-              onChange={(e) => pickCount(e.target.value)}
-            />
-          </label>
-        </div>
-        <label className="tco-check">
-          <input
-            type="checkbox"
-            name="lineBetween"
-            checked={shape.lineBetween && picked > 1}
-            disabled={picked < 2}
-            onChange={(e) => setShape((s) => ({ ...s, lineBetween: e.target.checked }))}
-          />
-          {t('ribbonColLineBetween')}
-        </label>
-        <div className="doc-dialog-caption">{t('ribbonColWidthSpacing')}</div>
-        <div className="columns-dialog-cols">
-          <span>{t('ribbonColNo')}</span>
-          <span>{t('ribbonPbWidth')}</span>
-          <span>{t('appCharSpacing')}</span>
-          {Array.from({ length: picked }, (_, i) => [
-            <span key={`n${i}`}>{i + 1}:</span>,
-            <LengthInput
-              key={`w${i}`}
-              value={unequal ? shape.widths[i] : equalColumnWidth(section, picked, shape.space)}
-              min={MIN_COLUMN_TWIPS}
-              ariaLabel={widthLabel(i)}
-              disabled={!unequal}
-              live
-              onCommit={(twips) =>
-                setShape((s) => ({
-                  ...s,
-                  ...fitColumns(section, s.widths, s.spaces, { width: i, value: twips ?? 0 }),
-                }))
-              }
-            />,
-            i < picked - 1 ? (
-              <LengthInput
-                key={`s${i}`}
-                value={unequal ? shape.spaces[i] : shape.space}
-                min={0}
-                max={unequal ? undefined : maxEqualSpace}
-                ariaLabel={spaceLabel(i)}
-                // equal columns share one gap, set on the first row
-                disabled={!unequal && i > 0}
-                live
-                onCommit={(twips) =>
-                  setShape((s) =>
-                    unequal
-                      ? {
+        <div className="dlg-body">
+          <div className="dlg-panel">
+            <section className="dlg-group">
+              <h3 className="doc-dialog-caption">{t('ribbonColPresets')}</h3>
+              <div className="columns-dialog-presets pg-tiles">
+                {PRESETS.map(([n, labelKey]) => (
+                  <label key={n} className="columns-dialog-preset pg-tile">
+                    <input
+                      type="radio"
+                      name="columns"
+                      checked={!unequal && picked === n}
+                      onChange={() => {
+                        setCount(String(n))
+                        setShape((s) => ({ ...s, columns: n, equal: true }))
+                      }}
+                    />
+                    <span className="pg-tile-sample">
+                      <span className="columns-dialog-sheet" aria-hidden="true">
+                        {Array.from({ length: n }, (_, i) => (
+                          <i key={i} />
+                        ))}
+                      </span>
+                    </span>
+                    <span className="pg-tile-name">{t(labelKey)}</span>
+                  </label>
+                ))}
+                {UNEQUAL.map(([kind, labelKey]) => (
+                  <label key={kind} className="columns-dialog-preset pg-tile">
+                    <input
+                      type="radio"
+                      name="columns"
+                      value={kind}
+                      checked={isPreset(kind)}
+                      disabled={!preset(kind)}
+                      onChange={() => {
+                        setCount('2')
+                        setShape((s) => ({
                           ...s,
-                          ...fitColumns(section, s.widths, s.spaces, {
-                            space: i,
-                            value: twips ?? 0,
-                          }),
-                        }
-                      : { ...s, space: Math.min(twips ?? 0, maxEqualSpace) },
-                  )
-                }
-              />
-            ) : (
-              <span key={`s${i}`} />
-            ),
-          ])}
+                          columns: 2,
+                          equal: false,
+                          widths: preset(kind)!,
+                          spaces: [s.space],
+                        }))
+                      }}
+                    />
+                    <span className="pg-tile-sample">
+                      <span className={`columns-dialog-sheet ${kind}`} aria-hidden="true">
+                        <i />
+                        <i />
+                      </span>
+                    </span>
+                    <span className="pg-tile-name">{t(labelKey)}</span>
+                  </label>
+                ))}
+              </div>
+            </section>
+            <section className="dlg-group">
+              <h3 className="doc-dialog-caption">{t('ribbonLinksManual')}</h3>
+              <div className="modal-row margin-row dlg-grid">
+                <label className="dlg-field">
+                  <span className="dlg-label">{t('ribbonColNumber')}</span>
+                  <NumberSpin>
+                    <input
+                      type="number"
+                      min={1}
+                      max={MAX_COLUMNS}
+                      value={count}
+                      onChange={(e) => pickCount(e.target.value)}
+                    />
+                  </NumberSpin>
+                </label>
+                <label className="tco-check dlg-check dlg-beside">
+                  <input
+                    type="checkbox"
+                    name="lineBetween"
+                    checked={shape.lineBetween && picked > 1}
+                    disabled={picked < 2}
+                    onChange={(e) => setShape((s) => ({ ...s, lineBetween: e.target.checked }))}
+                  />
+                  {t('ribbonColLineBetween')}
+                </label>
+              </div>
+              <h3 className="doc-dialog-caption">{t('ribbonColWidthSpacing')}</h3>
+              <div className="columns-dialog-widths">
+                <div>
+                  <div className="columns-dialog-cols">
+                    <span>{t('ribbonColNo')}</span>
+                    <span>{t('ribbonPbWidth')}</span>
+                    <span>{t('appCharSpacing')}</span>
+                    {Array.from({ length: picked }, (_, i) => [
+                      <span key={`n${i}`}>{i + 1}:</span>,
+                      <SpinField key={`w${i}`} disabled={!unequal}>
+                        <LengthInput
+                          value={
+                            unequal
+                              ? shape.widths[i]
+                              : equalColumnWidth(section, picked, shape.space)
+                          }
+                          min={MIN_COLUMN_TWIPS}
+                          ariaLabel={widthLabel(i)}
+                          disabled={!unequal}
+                          live
+                          onCommit={(twips) =>
+                            setShape((s) => ({
+                              ...s,
+                              ...fitColumns(section, s.widths, s.spaces, {
+                                width: i,
+                                value: twips ?? 0,
+                              }),
+                            }))
+                          }
+                        />
+                      </SpinField>,
+                      i < picked - 1 ? (
+                        <SpinField key={`s${i}`} disabled={!unequal && i > 0}>
+                          <LengthInput
+                            value={unequal ? shape.spaces[i] : shape.space}
+                            min={0}
+                            max={unequal ? undefined : maxEqualSpace}
+                            ariaLabel={spaceLabel(i)}
+                            // equal columns share one gap, set on the first row
+                            disabled={!unequal && i > 0}
+                            live
+                            onCommit={(twips) =>
+                              setShape((s) =>
+                                unequal
+                                  ? {
+                                      ...s,
+                                      ...fitColumns(section, s.widths, s.spaces, {
+                                        space: i,
+                                        value: twips ?? 0,
+                                      }),
+                                    }
+                                  : { ...s, space: Math.min(twips ?? 0, maxEqualSpace) },
+                              )
+                            }
+                          />
+                        </SpinField>
+                      ) : (
+                        <span key={`s${i}`} />
+                      ),
+                    ])}
+                  </div>
+                  <div className="dlg-check-list">
+                    <label className="tco-check dlg-check">
+                      <input
+                        type="checkbox"
+                        name="equalWidth"
+                        checked={!unequal}
+                        disabled={picked < 2}
+                        onChange={(e) => setEqual(e.target.checked)}
+                      />
+                      {t('ribbonColEqualWidth')}
+                    </label>
+                  </div>
+                </div>
+                <PagePreview
+                  section={{
+                    ...section,
+                    columns: picked,
+                    colSpace: shape.space,
+                    colEqualWidth: !unequal,
+                    colWidths: unequal ? shape.widths : undefined,
+                    colSpaces: unequal ? shape.spaces : undefined,
+                    colSep: shape.lineBetween,
+                  }}
+                  plain
+                  width={116}
+                />
+              </div>
+              <div className="pg-apply">
+                <ApplyToSelect
+                  scope={scope}
+                  multiSection={multiSection}
+                  canApplyForward={canApplyForward}
+                  onChange={setScope}
+                />
+                <label className="tco-check dlg-check">
+                  <input
+                    type="checkbox"
+                    name="startNewColumn"
+                    checked={startNew && scope === 'forward'}
+                    disabled={scope !== 'forward'}
+                    onChange={(e) => setStartNew(e.target.checked)}
+                  />
+                  {t('ribbonColStartNew')}
+                </label>
+              </div>
+            </section>
+          </div>
         </div>
-        <label className="tco-check">
-          <input
-            type="checkbox"
-            name="equalWidth"
-            checked={!unequal}
-            disabled={picked < 2}
-            onChange={(e) => setEqual(e.target.checked)}
-          />
-          {t('ribbonColEqualWidth')}
-        </label>
-        <ApplyToSelect
-          scope={scope}
-          multiSection={multiSection}
-          canApplyForward={canApplyForward}
-          onChange={setScope}
-        />
-        <label className="tco-check">
-          <input
-            type="checkbox"
-            name="startNewColumn"
-            checked={startNew && scope === 'forward'}
-            disabled={scope !== 'forward'}
-            onChange={(e) => setStartNew(e.target.checked)}
-          />
-          {t('ribbonColStartNew')}
-        </label>
         <div className="modal-actions">
           <span />
           <div className="tco-actions-right">

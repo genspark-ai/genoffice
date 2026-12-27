@@ -373,12 +373,13 @@ describe('rich header / footer', () => {
     const line = parsed.footerParas!.flatMap((p) => p.runs.map((r) => r.text)).join('')
     expect(line).toBe(`[Course #] | Page ${PAGE_MARK}`)
 
-    // saving the unchanged value keeps the field at its position, not at the literal '#'
+    // a retyped line keeps the field at its position, not at the literal '#'
+    const edited = parsed.footerParas!.map((p) => ({ ...p, runs: [...p.runs, { text: '.' }] }))
     const saveBlocks: SaveBlock[] = parsed.blocks
       .filter((b) => !b.hidden && b.docxIndex !== null)
       .map((b) => ({ kind: 'original', docxIndex: b.docxIndex! }))
     const saved = await saveDocx(parsed, saveBlocks, {
-      footer: { text: parsed.footerText!, pageNumber: true, paras: parsed.footerParas! },
+      footer: { text: parsed.footerText!, pageNumber: true, paras: edited },
     })
     const zip = await (await import('jszip')).default.loadAsync(saved)
     const xml = await zip.file('word/footer1.xml')!.async('string')
@@ -387,7 +388,7 @@ describe('rich header / footer', () => {
     expect(xml).not.toContain(PAGE_MARK)
     const reparsed = await parseDocx(saved)
     expect(reparsed.footerParas!.flatMap((p) => p.runs.map((r) => r.text)).join('')).toBe(
-      `[Course #] | Page ${PAGE_MARK}`,
+      `[Course #] | Page ${PAGE_MARK}.`,
     )
   })
 
@@ -635,7 +636,10 @@ describe('header paragraph borders', () => {
     const parsed = await withNilBorderHeader()
     const blocks: SaveBlock[] = [{ kind: 'original', docxIndex: parsed.blocks[0].docxIndex! }]
     const saved = await saveDocx(parsed, blocks, {
-      header: { text: '', paras: parsed.headerParas ?? [] },
+      header: {
+        text: '',
+        paras: (parsed.headerParas ?? []).map((p) => ({ ...p, runs: [...p.runs, { text: '!' }] })),
+      },
     })
     const header = await (await JSZip.loadAsync(saved)).file('word/header1.xml')!.async('text')
     const pBdr = /<w:pBdr>[\s\S]*?<\/w:pBdr>/.exec(header)?.[0] ?? ''

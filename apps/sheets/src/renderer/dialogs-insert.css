@@ -1,0 +1,531 @@
+/* Sheets dialogs, layout of their own: insert: functions, symbols, icons, pictures, charts. The shared look is in dialogs.css. */
+
+/* Insert Function */
+.insert-function-dialog .dlg-panel {
+  min-width: min(460px, calc(100vw - 96px));
+}
+
+.insert-function-dialog .dlg-group {
+  row-gap: 12px;
+}
+
+/* the texts are cut at the list's edge instead of widening the dialog */
+.modal.dlg .fn-list {
+  flex: 1;
+  width: 0;
+  min-width: 100%;
+  min-height: 0;
+}
+
+/* a set height: the description takes its room from the list, not from the window */
+.fn-choice {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  height: min(286px, calc(100vh - 250px));
+}
+
+.modal.dlg .fn-choice > .dlg-label {
+  padding: 0;
+  text-align: start;
+}
+
+.modal.dlg .fn-list > .fn-row {
+  display: grid;
+  grid-template-columns: 136px minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+}
+
+.modal.dlg .fn-row > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.modal.dlg .fn-row strong {
+  font-weight: 500;
+}
+
+.modal.dlg .fn-row span {
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.modal.dlg .fn-list > .dlg-note {
+  padding: 4px 8px;
+}
+
+/* it comes after the time of a double click, whose second press must meet the same row */
+@keyframes fn-syntax-in {
+  from {
+    height: 0;
+    margin: 0;
+  }
+}
+
+.modal.dlg .fn-syntax {
+  display: block;
+  flex: none;
+  width: 0;
+  min-width: 100%;
+  height: 54px;
+  margin-top: 4px;
+  animation: fn-syntax-in 1ms 0.5s backwards;
+  overflow-y: auto;
+  font-size: 13px;
+  line-height: 18px;
+  overflow-wrap: anywhere;
+}
+
+.modal.dlg .fn-syntax p {
+  margin: 2px 0 0;
+}
+
+/* Function Arguments */
+.modal.dlg.dialog-floating {
+  position: fixed;
+  top: 120px;
+  right: 24px;
+  z-index: 40;
+}
+
+.modal.dlg.function-args-dialog {
+  max-height: calc(100vh - 144px);
+  box-shadow: var(--dlg-shadow);
+}
+
+.function-args-dialog > :is(h2, .dlg-note, .dlg-error-slot, .fn-args-info) {
+  flex: none;
+}
+
+.function-args-dialog > h2 {
+  cursor: move;
+  user-select: none;
+}
+
+.modal.dlg .fn-args-name {
+  flex: none;
+  margin: 12px 0 4px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.function-args-dialog > .dlg-body {
+  max-height: 40vh;
+}
+
+.modal.dlg .fn-args-rows {
+  display: grid;
+  grid-template-columns: max-content minmax(210px, 1fr) 130px;
+  gap: 8px;
+  max-height: none;
+  overflow: visible;
+}
+
+.modal.dlg.collapsed .fn-args-rows {
+  grid-template-columns: max-content minmax(210px, 1fr);
+}
+
+.modal.dlg .fn-args-row {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: center;
+}
+
+.modal.dlg .fn-args-row > label {
+  max-width: 180px;
+  margin: 0;
+  overflow: hidden;
+  color: var(--text);
+  font-size: 13px;
+  text-overflow: ellipsis;
+}
+
+.modal.dlg .fn-args-row > label.required {
+  font-weight: 600;
+}
+
+.modal.dlg .fn-args-row > output {
+  overflow: hidden;
+  color: var(--text-secondary);
+  font-family: inherit;
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.modal.dlg .fn-args-pick {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 28px;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  color: var(--text-secondary);
+}
+
+.modal.dlg .fn-args-pick:is(:hover, :focus-visible) {
+  background: var(--toolbar-pressed);
+  color: var(--text);
+}
+
+.modal.dlg .fn-args-external {
+  display: grid;
+  gap: 8px;
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.modal.dlg .fn-args-external h3 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.modal.dlg .fn-args-external-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.modal.dlg .fn-args-book {
+  flex: 1 1 0;
+  min-width: 80px;
+  overflow: hidden;
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.modal.dlg .fn-args-picking {
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.modal.dlg .fn-args-external-row .gs-dd {
+  flex: none;
+  width: 110px;
+}
+
+.modal.dlg .fn-args-external-row .dlg-field > input {
+  flex: none;
+  width: 90px;
+}
+
+/* the texts wrap at the width of the rows */
+.modal.dlg .fn-args-info {
+  width: 0;
+  min-width: 100%;
+  margin-top: 8px;
+  font-size: 12px;
+  line-height: 18px;
+  overflow-wrap: anywhere;
+}
+
+.modal.dlg .fn-args-info > p {
+  margin: 0 0 8px;
+}
+
+.modal.dlg .fn-args-info > .fn-args-call-result {
+  min-height: 18px;
+  overflow: hidden;
+  color: var(--text-secondary);
+  font-family: inherit;
+  font-size: 12px;
+  text-align: end;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.modal.dlg .fn-args-info > .fn-args-result {
+  margin: 12px 0 0;
+  padding: 0;
+  border: 0;
+  font-size: 13px;
+}
+
+/* Find and Replace, Spelling: panels that stay open over the sheet. One width for both tabs, so
+   the panel does not jump when they switch. */
+.modal.dlg.find-replace-panel {
+  position: fixed;
+  top: 96px;
+  right: 24px;
+  z-index: 120;
+  gap: 0;
+  width: max-content;
+  min-width: min(640px, calc(100vw - 48px));
+  max-height: calc(100vh - 112px);
+  border: 0;
+  box-shadow: var(--dlg-shadow);
+}
+
+/* the drag handle reaches the panel's edges */
+.modal.dlg.find-replace-panel > h2 {
+  flex: none;
+  margin: -18px -24px 0;
+  padding: 18px 48px 0;
+  user-select: none;
+}
+
+.modal.dlg.find-replace-panel > h2:has(+ .dlg-tabs) {
+  cursor: move;
+  touch-action: none;
+}
+
+.modal.dlg > .fr-close {
+  position: absolute;
+  top: 14px;
+  inset-inline-end: 16px;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.modal.dlg > .fr-close:hover {
+  background: var(--color-bg-subtle);
+  color: var(--text);
+}
+
+.modal.dlg > .fr-close:focus-visible {
+  box-shadow: 0 0 0 2px var(--dlg-focus-ring);
+}
+
+.modal.dlg .dlg-panel.fr-grid {
+  gap: 0 8px;
+}
+
+.modal.dlg .fr-text-fields > .dlg-field > .dlg-label,
+.modal.dlg .fr-scope > .dlg-field > .dlg-label {
+  grid-column: 1;
+  padding-inline-start: 0;
+}
+
+.modal.dlg .fr-text-fields > .dlg-field > input {
+  grid-column: 2 / -1;
+}
+
+.modal.dlg .fr-scope {
+  margin-top: 14px;
+}
+
+/* the browser's black triangle; the suggestions still open while typing and with the down arrow */
+.fr-text-fields input::-webkit-calendar-picker-indicator {
+  display: none !important;
+}
+
+.fr-options-toggle {
+  justify-self: end;
+  margin-top: 12px;
+}
+
+/* the Find tab has no second field: its row and gap go here, so the tabs have one height */
+.fr-text-fields:not(:has(> .dlg-field + .dlg-field)) ~ .fr-options-toggle {
+  margin-top: 48px;
+}
+
+.modal.dlg .fr-scope .gs-dd {
+  grid-column: 2;
+}
+
+/* the check boxes stand beside the three lists */
+.modal.dlg .fr-scope > .dlg-check-list {
+  grid-row: 1 / span 3;
+  grid-column: 3 / -1;
+  align-self: start;
+  box-sizing: border-box;
+  padding-block-start: 5px;
+  padding-inline-start: 16px;
+}
+
+.modal.dlg .fr-status {
+  flex: none;
+}
+
+/* stays in the tree for screen readers, without a gap of its own */
+.modal.dlg .fr-status:empty {
+  margin: 0;
+}
+
+.modal.dlg .fr-results {
+  display: flex;
+  flex: 0 1 auto;
+  flex-direction: column;
+  gap: 0;
+  min-height: 0;
+  margin-top: 8px;
+  padding: 0;
+  border: 0;
+}
+
+.modal.dlg .fr-results > .dlg-table {
+  min-height: 0;
+  max-height: 220px;
+}
+
+.modal.dlg .fr-results > .dlg-note {
+  flex: none;
+  margin-top: 6px;
+}
+
+.modal.dlg .fr-results table {
+  display: table;
+  max-height: none;
+  overflow: visible;
+}
+
+.modal.dlg .fr-results :is(th, td) {
+  max-width: 160px;
+  overflow: hidden;
+  border: 0;
+  text-overflow: ellipsis;
+}
+
+/* the cell's text takes what the other columns leave */
+.modal.dlg .fr-results .fr-content {
+  width: 100%;
+  max-width: 0;
+}
+
+.modal.dlg .fr-results tbody tr {
+  cursor: pointer;
+}
+
+.modal.dlg.find-replace-panel > .modal-actions {
+  flex-wrap: wrap;
+}
+
+.modal.dlg.find-replace-panel > .modal-actions button {
+  padding: 0 12px;
+}
+
+/* Spelling: the word at the left, what to do with it in a column at the right */
+.spelling-dlg .fr-results > .dlg-table {
+  max-height: 124px;
+}
+
+.spell-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) max-content;
+  gap: 20px;
+}
+
+.spell-word {
+  font-size: 13px;
+}
+
+.spell-word > p {
+  margin: 0 0 4px;
+  overflow-wrap: anywhere;
+}
+
+.spell-word > .spell-context {
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.modal.dlg .spell-word > .dlg-above {
+  margin-top: 10px;
+}
+
+.spelling-dlg .spell-word .dlg-list {
+  height: 112px;
+}
+
+.spelling-dlg .spell-word .dlg-list > .dlg-note {
+  margin: 0;
+  padding: 4px 8px;
+}
+
+.spell-actions {
+  display: grid;
+  gap: 8px;
+  align-content: start;
+}
+
+/* as in Excel, the changes start beside the suggestions */
+.spell-actions > :nth-child(4) {
+  margin-top: 16px;
+}
+
+/* Watch Window, Workbook Links: small windows that stay open beside the sheet */
+.modal.dlg.tool-window {
+  position: fixed;
+  right: 18px;
+  bottom: 64px;
+  z-index: 1000;
+  width: min(480px, calc(100vw - 48px));
+  max-height: min(360px, calc(100vh - 88px));
+}
+
+/* the plate of Find, which has it from its tabs */
+.modal.dlg.tool-window > .dlg-body {
+  margin: 12px 0 0;
+  padding: 16px;
+  border-radius: 10px;
+  background: var(--color-bg-subtle);
+}
+
+.modal.dlg.tool-window :is(th, td) {
+  max-width: 110px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* the formula or the path takes what the other columns leave */
+.modal.dlg.tool-window .tool-window-text {
+  width: 100%;
+  max-width: 0;
+}
+
+.modal.dlg.tool-window .tool-window-dim,
+.modal.dlg.tool-window .watch-gone td {
+  color: var(--text-secondary);
+}
+
+.modal.dlg.tool-window .watch-gone td {
+  text-decoration: line-through;
+}
+
+.modal.dlg.tool-window .tool-window-tools {
+  max-width: none;
+  padding: 0 4px;
+}
+
+.tool-window-tools > button {
+  height: 24px;
+  padding: 0 5px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--text-secondary);
+  font-size: 12px;
+  vertical-align: middle;
+  cursor: pointer;
+}
+
+.tool-window-tools > button:hover:not(:disabled) {
+  background: var(--active-bg);
+  color: var(--text);
+}
+
+.tool-window-tools > button:focus-visible {
+  box-shadow: 0 0 0 2px var(--dlg-focus-ring);
+}
+
+.tool-window-tools > button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}

@@ -48,4 +48,48 @@ describe('shared trapTab', () => {
     trapTab(container, tab(false))
     expect(document.activeElement).toBe(first)
   })
+
+  // [what stands first and last in the dialog, why Tab cannot land on it]
+  it.each([
+    ['<input type="file">', 'a file input'],
+    ['<input type="hidden">', 'a hidden input'],
+    ['<input style="display: none">', 'display: none'],
+    ['<div style="display: none"><input></div>', 'a parent that is not rendered'],
+    ['<button style="visibility: hidden">x</button>', 'an invisible button'],
+    ['<div inert><button>x</button></div>', 'inert'],
+    ['<button disabled>x</button>', 'a disabled button'],
+    ['<fieldset disabled><input></fieldset>', 'a disabled fieldset'],
+    ['<button tabindex="-1">x</button>', 'tabindex -1'],
+  ])('passes over %s', (html) => {
+    const container = modal()
+    const [first, last] = container.querySelectorAll('button')
+    container.insertAdjacentHTML('afterbegin', html)
+    container.insertAdjacentHTML('beforeend', html)
+    last!.focus()
+    trapTab(container, tab(false))
+    expect(document.activeElement).toBe(first)
+    trapTab(container, tab(true))
+    expect(document.activeElement).toBe(last)
+  })
+
+  it('counts the summary of a details element as a stop', () => {
+    const container = modal()
+    container.insertAdjacentHTML('beforeend', '<details open><summary>More</summary></details>')
+    const summary = container.querySelector('summary')!
+    container.querySelector('button')!.focus()
+    trapTab(container, tab(true))
+    expect(document.activeElement).toBe(summary)
+    trapTab(container, tab(false))
+    expect(document.activeElement!.textContent).toBe('First')
+  })
+
+  it('asks the browser what is shown, where it can tell', () => {
+    const container = modal()
+    const [first, last] = container.querySelectorAll('button')
+    first!.checkVisibility = () => false
+    last!.checkVisibility = () => true
+    container.focus()
+    trapTab(container, tab(false))
+    expect(document.activeElement).toBe(last)
+  })
 })

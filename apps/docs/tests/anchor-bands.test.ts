@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { syncAnchorBands, syncFloatShifts } from '../src/renderer/editor/pagination-gaps'
+import {
+  droppedLeadSpacePx,
+  gapLedgerOf,
+  syncAnchorBands,
+  syncFloatShifts,
+} from '../src/renderer/editor/pagination-gaps'
 import type { PageCut } from '../src/renderer/pagination-cuts'
 
 const rectOf = (top: number, height: number) =>
@@ -337,6 +342,74 @@ describe('syncFloatShifts keeps a flow box on its anchor page', () => {
       0,
       { cuts, carries: [] },
     )
+    expect(box.style.getPropertyValue('--page-float-dy')).toBe('')
+  })
+})
+
+describe('a page lead that drops its space before (genoffice#3320)', () => {
+  const rectOf3 = (top: number, height: number) =>
+    ({ top, height, bottom: top + height, left: 0, right: 100, width: 100 }) as DOMRect
+  it('drops the part of the margin the previous space after does not cover', () => {
+    const prev = document.createElement('p')
+    prev.style.marginBottom = '6px'
+    const lead = document.createElement('p')
+    lead.style.marginTop = '20px'
+    document.body.append(prev, lead)
+    // margins collapsed to the larger one in the measured flow
+    expect(droppedLeadSpacePx(lead, prev, 20)).toBe(14)
+    // the boxes' screen positions play no part (columns, display shifts)
+    expect(droppedLeadSpacePx(lead, undefined, 20)).toBe(0)
+    // no measured space (the block before is page-anchored): margins alone
+    expect(droppedLeadSpacePx(lead, prev, undefined)).toBe(14)
+    lead.style.marginTop = '4px'
+    expect(droppedLeadSpacePx(lead, prev, 6)).toBe(0)
+    expect(droppedLeadSpacePx(lead, prev, undefined)).toBe(0)
+    prev.remove()
+    lead.remove()
+  })
+
+  it('reaches the ledger for a block gap', () => {
+    const metrics = { marginTop: 96, marginBottom: 96, marginLeft: 90, marginRight: 90 }
+    const el = document.createElement('p')
+    const [fact] = gapLedgerOf([{ el, page: 1, metrics, suppressLeadMt: true, leadDropPx: 14 }], [])
+    expect(fact.leadDropPx).toBe(14)
+  })
+
+  it('a text box on a later page stays on its anchor', () => {
+    const gap = {
+      kind: 'block' as const,
+      heightPx: 200,
+      marginBottomPx: 0,
+      marginTopPx: 0,
+      marginLeftPx: 0,
+      pullUpPx: 0,
+      repeatHeaderPx: 0,
+      leadDropPx: 20,
+      flowTopPx: 780,
+    }
+    const cuts = [
+      { start: 0, end: 800, padPx: 0, gapOffsetPx: 0, flowOffsetPx: 0 },
+      { start: 800, end: 1600, padPx: 0, gap, gapOffsetPx: 180, flowOffsetPx: 180 },
+    ] as unknown as PageCut[]
+    const pm = document.createElement('div')
+    pm.getBoundingClientRect = () => rectOf3(0, 3000)
+    const widget = document.createElement('div')
+    widget.className = 'page-gap'
+    widget.dataset.leadDrop = '20.0'
+    widget.getBoundingClientRect = () => rectOf3(780, 200)
+    const wrap = document.createElement('div')
+    wrap.className = 'doc-protected doc-protected-floating'
+    const box = document.createElement('div')
+    box.className = 'doc-textbox'
+    // measured at 1000 with the lead's margin in the flow; drawn 20 px higher
+    box.getBoundingClientRect = () => rectOf3(1000 - 20 + 200, 100)
+    wrap.appendChild(box)
+    pm.append(widget, wrap)
+    const floats = [{ el: box, top: 1000, height: 100, anchorTop: 900 }]
+    syncFloatShifts(pm, floats, 0, 1, 0, { cuts, carries: [] })
+    expect(box.style.getPropertyValue('--page-float-dy')).toBe('')
+    // the DOM walk agrees
+    syncFloatShifts(pm, floats, 0, 1)
     expect(box.style.getPropertyValue('--page-float-dy')).toBe('')
   })
 })

@@ -116,8 +116,12 @@ export interface LazyWorkbookState {
     }[]
   >
   /// Defined names the Univer engine rejected at install — preserved verbatim
-  /// by the declarative defined-names save.
-  readonly uninstalledDefinedNames: Set<string>
+  /// by the declarative defined-names save. The engine takes a name only once,
+  /// so the same name of another scope is here, too.
+  readonly uninstalledDefinedNames: Set<{
+    readonly name: string
+    readonly sheetIndex?: number | undefined
+  }>
   readonly hyperlinkTargets: Map<string, Map<string, string>>
   readonly frozenStripKeys: Map<string, string>
   /// Same bookkeeping for the frozen ROW strip (loadFrozenRowStrip).

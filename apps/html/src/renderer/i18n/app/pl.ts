@@ -163,7 +163,9 @@ export const pl = {
   imageResetSize: 'Resetuj rozmiar',
   imageCutoutTolerance: 'Tolerancja',
   imageCutoutHint:
-    'Kolory tła są próbkowane z krawędzi obrazu; większa tolerancja usuwa więcej podobnych kolorów. W tym podglądzie usunięto około {pct}% pikseli.',
+    'Kolory tła są próbkowane z krawędzi obrazu; większa tolerancja usuwa więcej podobnych kolorów.',
+  imageCutoutRemoved: ' W tym podglądzie usunięto około {pct}% pikseli.',
+  imageCutoutAlmostAll: 'Zostałby usunięty prawie cały obraz; zmniejsz tolerancję.',
   imageCropHint:
     'Przeciągnij uchwyty lub przesuń ramkę, aby wybrać obszar do zachowania; Enter, aby zastosować, Esc, aby anulować',
   imageApply: 'Zastosuj',

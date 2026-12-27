@@ -6,6 +6,7 @@
  */
 import { parseAddress } from '@genoffice/xlsx-gateway/domain/cell-address'
 import { calculateNow, isManualCalculation } from './calc-options'
+import { FieldError } from './error-text'
 import { t } from './i18n/locale'
 import type { UniverRuntime } from './univer-state'
 
@@ -52,12 +53,12 @@ export async function solveGoalSeek(
   const changing = parseAddress(input.byCell.toUpperCase())
   const targetRange = worksheet.getRange(target.row, target.column, 1, 1)
   const changingRange = worksheet.getRange(changing.row, changing.column, 1, 1)
-  if (!targetRange.getFormula()) throw new Error(t('appGoalSeekNeedsFormula'))
+  if (!targetRange.getFormula()) throw new FieldError('setCell', t('appGoalSeekNeedsFormula'))
   // Excel's constraint too: the changing cell must hold a plain number (or
   // nothing) — a formula or text would be destroyed by the solver's writes.
   const originalRaw = changingRange.getValue()
   if (changingRange.getFormula() || (originalRaw != null && typeof originalRaw !== 'number')) {
-    throw new Error(t('appGoalSeekByCellNotNumber'))
+    throw new FieldError('byCell', t('appGoalSeekByCellNotNumber'))
   }
   const original = typeof originalRaw === 'number' ? originalRaw : 0
   const restore = (): Promise<void> =>
@@ -76,7 +77,7 @@ export async function solveGoalSeek(
   try {
     let x0 = original
     let f0 = await evaluate(x0)
-    if (Number.isNaN(f0)) throw new Error(t('appGoalSeekTargetNotNumber'))
+    if (Number.isNaN(f0)) throw new FieldError('setCell', t('appGoalSeekTargetNotNumber'))
     if (Math.abs(f0 - input.toValue) <= MAX_CHANGE) {
       return { found: true, reached: f0, solution: x0, iterations: 1 }
     }

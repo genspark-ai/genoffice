@@ -10,7 +10,8 @@ import {
 } from '@genoffice/docx-engine'
 import { fetchDocBytes } from '../doc-bytes'
 import { useI18n } from '../i18n/locale'
-import { useModalKeys } from './modal-keys'
+import { fieldLabel } from '@genoffice/ui'
+import { isSubmitEnter, useModalKeys } from './modal-keys'
 
 type Side = 'doc' | 'other'
 
@@ -201,75 +202,80 @@ export function StyleOrganizerDialog({
   )
 
   return (
-    <div
-      className="modal-backdrop"
-      ref={keys.ref}
-      onKeyDown={keys.onKeyDown}
-      onMouseDown={(e) => e.target === e.currentTarget && close()}
-    >
-      <div className="modal tco-dialog organizer-dialog">
+    <div className="modal-backdrop" ref={keys.ref} onKeyDown={keys.onKeyDown}>
+      <div className="modal dlg fmt-dlg tco-dialog organizer-dialog">
         <h2>{t('ribbonStyleOrganizer').replace(/…$/, '')}</h2>
-        <div className="organizer-cols">
-          <div className="organizer-col">
-            {list('doc', docStyles, t('appOrganizerIn', { name: docName }))}
+        <div className="dlg-body">
+          <div className="organizer-cols">
+            <div className="organizer-col">
+              {list('doc', docStyles, fieldLabel(t('appOrganizerIn', { name: docName })))}
+            </div>
+            <div className="organizer-buttons">
+              <button
+                className="btn-ghost fmt-btn"
+                name="copy"
+                disabled={chosen.length === 0 || !other}
+                onClick={copy}
+              >
+                {side === 'doc' ? `${t('appCopy')} →` : `← ${t('appCopy')}`}
+              </button>
+              <button
+                className="btn-ghost fmt-btn"
+                name="delete"
+                disabled={!deletable}
+                onClick={remove}
+              >
+                {t('ribbonGroupDelete')}
+              </button>
+              <button
+                className="btn-ghost fmt-btn"
+                name="rename"
+                disabled={!editable || chosen.length !== 1}
+                onClick={() => setRenaming(chosen[0]?.name ?? '')}
+              >
+                {t('ribbonRenameTitle')}…
+              </button>
+            </div>
+            <div className="organizer-col">
+              {list(
+                'other',
+                otherStyles,
+                other
+                  ? fieldLabel(t('appOrganizerIn', { name: other.name }))
+                  : t('appOrganizerNoFile'),
+              )}
+              <button
+                className="btn-ghost fmt-btn"
+                name="file"
+                onClick={() => void (other ? closeOther() : openOther())}
+              >
+                {other ? t('appOrganizerCloseFile') : t('appOrganizerOpenFile')}
+              </button>
+            </div>
           </div>
-          <div className="organizer-buttons">
-            <button
-              className="btn-ghost"
-              name="copy"
-              disabled={chosen.length === 0 || !other}
-              onClick={copy}
-            >
-              {side === 'doc' ? `${t('appCopy')} →` : `← ${t('appCopy')}`}
-            </button>
-            <button className="btn-ghost" name="delete" disabled={!deletable} onClick={remove}>
-              {t('ribbonGroupDelete')}
-            </button>
-            <button
-              className="btn-ghost"
-              name="rename"
-              disabled={!editable || chosen.length !== 1}
-              onClick={() => setRenaming(chosen[0]?.name ?? '')}
-            >
-              {t('ribbonRenameTitle')}…
-            </button>
-          </div>
-          <div className="organizer-col">
-            {list(
-              'other',
-              otherStyles,
-              other ? t('appOrganizerIn', { name: other.name }) : t('appOrganizerNoFile'),
-            )}
-            <button
-              className="btn-ghost"
-              name="file"
-              onClick={() => void (other ? closeOther() : openOther())}
-            >
-              {other ? t('appOrganizerCloseFile') : t('appOrganizerOpenFile')}
-            </button>
-          </div>
+          {renaming !== null && (
+            <label className="organizer-rename">
+              {t('ribbonRenameTitle')}
+              <input
+                className="dlg-input"
+                autoFocus
+                name="newName"
+                value={renaming}
+                onChange={(e) => setRenaming(e.target.value)}
+                onKeyDown={(e) => {
+                  if (isSubmitEnter(e)) rename()
+                  else if (e.key === 'Escape' && !e.nativeEvent.isComposing) {
+                    e.stopPropagation()
+                    setRenaming(null)
+                  }
+                }}
+              />
+              <button className="btn-ghost fmt-btn" name="renameOk" onClick={rename}>
+                {t('ribbonOk')}
+              </button>
+            </label>
+          )}
         </div>
-        {renaming !== null && (
-          <label className="organizer-rename">
-            {t('ribbonRenameTitle')}
-            <input
-              autoFocus
-              name="newName"
-              value={renaming}
-              onChange={(e) => setRenaming(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') rename()
-                else if (e.key === 'Escape') {
-                  e.stopPropagation()
-                  setRenaming(null)
-                }
-              }}
-            />
-            <button className="btn-ghost" name="renameOk" onClick={rename}>
-              {t('ribbonOk')}
-            </button>
-          </label>
-        )}
         <div className="modal-actions">
           <span />
           <div className="tco-actions-right">

@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test'
 import { mkdtemp, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { blankBoard } from '../apps/whiteboard/src/shared/board'
+import { onePage } from '../apps/whiteboard/tests/one-page'
 import { launchShell, closeAndSaveVideo, waitForPageWithUrl } from './helpers'
 
 test('the selected objects are copied as a picture of just those objects', async () => {
@@ -21,10 +21,7 @@ test('the selected objects are copied as a picture of just those objects', async
   })
   await writeFile(
     source,
-    JSON.stringify({
-      ...blankBoard('picture'),
-      shapes: [box('a', 100, '#ff0000'), box('b', 600, '#00ff00')],
-    }),
+    JSON.stringify(onePage([box('a', 100, '#ff0000'), box('b', 600, '#00ff00')], 'picture')),
   )
   const launched = await launchShell({
     onboardingSeen: true,

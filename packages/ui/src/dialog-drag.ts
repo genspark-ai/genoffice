@@ -13,29 +13,14 @@ const BACKDROPS = [
   '.modal-backdrop',
   '.dialog-backdrop',
   '.modal-overlay',
-  '.pdf-modal-mask',
   '.gs-imgdlg-mask',
-  '.image-host-backdrop',
-  '.redact-dialog-mask',
-  // Markdown names its backdrop what HTML names its card
-  '.redact-dialog:has(> .redact-dialog-card)',
   '.set-overlay',
 ].join(',')
 
 /** dialogs that float without a backdrop */
 const FLOATING = '.dialog-floating'
 
-const TITLES = [
-  '.pdf-modal-title',
-  '.gs-imgdlg-title',
-  '.image-host-title',
-  '.redact-dialog-title',
-  '.table-properties-header',
-  '.set-header',
-  'header',
-  'h2',
-  'h3',
-].join(',')
+const TITLES = ['.gs-imgdlg-title', '.set-header', 'header', 'h2', 'h3'].join(',')
 
 const CONTROLS =
   'button, input, select, textarea, a, label, canvas, img, iframe, [contenteditable], [tabindex]:not([tabindex="-1"]), [role="tab"], [role="button"], [role="slider"]'

@@ -5,7 +5,12 @@ export type NavAction =
   | { type: 'scrollEdge'; edge: 'top' | 'bottom' }
   | { type: 'stepPage'; dir: 1 | -1 }
 
-const TEXT_INPUT_TYPES = new Set(['email', 'password', 'search', 'tel', 'text', 'url'])
+const TEXT_INPUT_TYPES = new Set(['email', 'number', 'password', 'search', 'tel', 'text', 'url'])
+
+const DOCUMENT_COMMANDS = new Set(['z', 'p', 'f', '=', '+', '-', '0'])
+
+/** ⌘ keys for the document that an open dialog holds back: undo, redo, print, find and zoom, not save */
+export const waitsForDialog = (key: string): boolean => DOCUMENT_COMMANDS.has(key.toLowerCase())
 
 function usesNativeTextUndo(target: EventTarget | null): boolean {
   const element = target as HTMLElement | null

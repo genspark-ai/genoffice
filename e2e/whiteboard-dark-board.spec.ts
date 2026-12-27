@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test'
 import { mkdtemp, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { blankBoard } from '../apps/whiteboard/src/shared/board'
+import { onePage } from '../apps/whiteboard/tests/one-page'
 import { launchShell, closeAndSaveVideo, waitForPageWithUrl } from './helpers'
 
 test('the dark theme shows a dark board, pictures of it keep the authored colours, and the title row switches it off', async () => {
@@ -11,31 +11,33 @@ test('the dark theme shows a dark board, pictures of it keep the authored colour
   const source = join(dir, 'dark.whiteboard')
   await writeFile(
     source,
-    JSON.stringify({
-      ...blankBoard('dark'),
-      shapes: [
-        {
-          id: 'a',
-          type: 'rectangle',
-          x: 100,
-          y: 100,
-          width: 400,
-          height: 300,
-          color: '#ffffff',
-          text: 'a',
-        },
-        {
-          id: 'b',
-          type: 'note',
-          x: 600,
-          y: 100,
-          width: 300,
-          height: 300,
-          color: '#fef08a',
-          text: 'b',
-        },
-      ],
-    }),
+    JSON.stringify(
+      onePage(
+        [
+          {
+            id: 'a',
+            type: 'rectangle',
+            x: 100,
+            y: 100,
+            width: 400,
+            height: 300,
+            color: '#ffffff',
+            text: 'a',
+          },
+          {
+            id: 'b',
+            type: 'note',
+            x: 600,
+            y: 100,
+            width: 300,
+            height: 300,
+            color: '#fef08a',
+            text: 'b',
+          },
+        ],
+        'dark',
+      ),
+    ),
   )
   const launched = await launchShell({
     onboardingSeen: true,

@@ -4,6 +4,7 @@ import type { Editor } from '@tiptap/core'
 import { useEditorState } from '@tiptap/react'
 import {
   Dropdown,
+  RibbonAiButton,
   RibbonCollapseButton,
   RibbonEdgeScroll,
   RibbonExpandButton,
@@ -706,6 +707,13 @@ export function Ribbon({
     <div className={`ribbon ${collapse.rootClass}`} ref={collapse.rootRef}>
       {/* quick-access row above the toolbar: AutoSave / save / undo / redo / find, in Office order */}
       <div className="ribbon-tabs">
+        <RibbonAiButton
+          state={collapse}
+          open={aiOpen}
+          tip={t('aiOpenAssistant')}
+          disabled={disabled}
+          onToggle={onToggleAi}
+        />
         <label className={`autosave-toggle${autoSave ? ' on' : ''}`} data-tip={t('autoSaveTip')}>
           <span className="autosave-text">{t('autoSave')}</span>
           <span className="autosave-knob" />

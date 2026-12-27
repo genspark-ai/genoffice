@@ -277,8 +277,9 @@ describe('mcp server', () => {
     const bytes = JSON.stringify(list).length
     // 108 KB: the slides catalog grew with the chart, show, table, format and diagram ops,
     // then the three whiteboard tools came in, then their look and arrangement ops, then deck_images,
-    // then a page correction as changes, then the slides_read comments and sheet_read notes flags
-    expect(bytes).toBeLessThanOrEqual(109 * 1024)
+    // then a page correction as changes, then the slides_read comments and sheet_read notes flags,
+    // then the whiteboard page option and page ops, then the marks a line takes at each end
+    expect(bytes).toBeLessThanOrEqual(111 * 1024)
     expect(bytes).toBeGreaterThan(60 * 1024)
   })
 
@@ -394,7 +395,7 @@ describe('mcp server', () => {
       >
       expect(props.ops!.anyOf!.map((v) => v.type)).toEqual(['array', 'object'])
       expect(props.ops!.items).toBeUndefined()
-      expect(JSON.stringify(tools).length).toBeLessThan(43 * 1024)
+      expect(JSON.stringify(tools).length).toBeLessThan(44 * 1024)
     } finally {
       await client2.close()
       disposeContext(ctx2)

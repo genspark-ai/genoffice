@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Page } from '@playwright/test'
 import { launchShell, closeAndSaveVideo, waitForPageWithUrl, type LaunchedApp } from './helpers'
+import { columnHeaderRect, pressCell } from './sheets-grid'
 
 // the preload exposes window.__genofficeDebug only under this env var
 process.env.GENOFFICE_DEBUG_HOOKS = '1'
@@ -11,7 +12,6 @@ process.env.GENOFFICE_DEBUG_HOOKS = '1'
 interface DebugRange {
   setValues(v: unknown[][]): Promise<unknown>
   getValues(): unknown[][]
-  getCellRect(): { x: number; y: number; width: number; height: number }
 }
 
 type DebugWindow = Window & {
@@ -30,13 +30,7 @@ type DebugWindow = Window & {
   }
 }
 
-const HEADER = { width: 46, height: 24 }
-const COL_WIDTH = 86
-
-async function openBlankSheet(
-  launched: LaunchedApp,
-  scratch: string,
-): Promise<{ sheets: Page; grid: { x: number; y: number } }> {
+async function openBlankSheet(launched: LaunchedApp, scratch: string): Promise<Page> {
   const { app, page } = launched
   await app.evaluate(({ app: electronApp }, dir) => {
     electronApp.setPath('documents', dir)
@@ -51,15 +45,7 @@ async function openBlankSheet(
   })
   await sheets.waitForTimeout(1_500)
 
-  const grid = await sheets.evaluate(() => {
-    for (const canvas of document.querySelectorAll('canvas')) {
-      const rect = canvas.getBoundingClientRect()
-      if (rect.width > 500 && rect.height > 300) return { x: rect.x, y: rect.y }
-    }
-    return null
-  })
-  if (!grid) throw new Error('worksheet canvas not found')
-  return { sheets, grid }
+  return sheets
 }
 
 function setValues(sheets: Page, row: number, column: number, values: unknown[][]): Promise<void> {
@@ -73,24 +59,6 @@ function setValues(sheets: Page, row: number, column: number, values: unknown[][
     },
     { row, column, values },
   )
-}
-
-async function cellCenter(
-  sheets: Page,
-  grid: { x: number; y: number },
-  row: number,
-  column: number,
-): Promise<{ x: number; y: number }> {
-  const rect = await sheets.evaluate(
-    ({ row, column }) =>
-      (window as unknown as DebugWindow).__genofficeDebug.univerAPI
-        .getActiveWorkbook()
-        .getActiveSheet()
-        .getRange(row, column, 1, 1)
-        .getCellRect(),
-    { row, column },
-  )
-  return { x: grid.x + rect.x + rect.width / 2, y: grid.y + rect.y + rect.height / 2 }
 }
 
 function getValues(
@@ -125,15 +93,14 @@ test.describe('sheets: Enter runs the context-menu insert-N action', () => {
       videoDir: 'sheets-menu-input-enter',
     })
     try {
-      const { sheets, grid } = await openBlankSheet(launched, scratch)
+      const sheets = await openBlankSheet(launched, scratch)
       await setValues(sheets, 0, 1, [['marker']])
 
       // right-click column B's header → context menu with the count boxes
-      await sheets.mouse.click(
-        grid.x + HEADER.width + COL_WIDTH * 1.5,
-        grid.y + HEADER.height / 2,
-        { button: 'right' },
-      )
+      const header = await columnHeaderRect(sheets, 1)
+      await sheets.mouse.click(header.x + header.width / 2, header.y + header.height / 2, {
+        button: 'right',
+      })
       const countBox = sheets.locator('input.univer-h-7').first()
       await expect(countBox).toBeVisible()
 
@@ -163,13 +130,12 @@ test.describe('sheets: cell context menu Excel entries', () => {
       videoDir: 'sheets-menu-pick-from-list',
     })
     try {
-      const { sheets, grid } = await openBlankSheet(launched, scratch)
+      const sheets = await openBlankSheet(launched, scratch)
       await setValues(sheets, 0, 1, [['alpha'], ['beta']])
       await setValues(sheets, 3, 1, [['gamma']])
 
       // right-click the empty B3 between the two blocks
-      const b3 = await cellCenter(sheets, grid, 2, 1)
-      await sheets.mouse.click(b3.x, b3.y, { button: 'right' })
+      await pressCell(sheets, 2, 1, { button: 'right' })
       await expect(sheets.getByText('Number Format', { exact: true })).toBeVisible()
       await expect(sheets.getByText('Format Cells…', { exact: true })).toBeVisible()
       await sheets.getByText('Pick From Drop-down List…', { exact: true }).click()
@@ -185,7 +151,7 @@ test.describe('sheets: cell context menu Excel entries', () => {
       }).toPass({ timeout: 10_000 })
 
       // Filter ▸ Filter by Selected Cell's Value creates the auto-filter and hides 'beta'
-      await sheets.mouse.click(b3.x, b3.y, { button: 'right' })
+      await pressCell(sheets, 2, 1, { button: 'right' })
       await sheets.getByText('Filter', { exact: true }).last().hover()
       await sheets.getByText("Filter by Selected Cell's Value", { exact: true }).click()
       await expect(async () => {

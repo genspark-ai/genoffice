@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { ICommandService } from '@univerjs/core'
+import { REDACT_LABELS } from '@genoffice/ui'
 
 import { RedactDialog } from '../src/renderer/components/RedactDialog'
 import { HIDE_SELECTION_COMMAND_ID, installRedactMenu } from '../src/renderer/redact-menu'
@@ -14,8 +15,8 @@ import { hideFromAiLocale } from '../src/renderer/univer-locales'
  * for, and the grid menu item that opens it.
  *
  * Both have a job a render check cannot fake. The dialog must hand back the
- * label the reader *typed* rather than the seed it was offered — confirming
- * the seed instead of the edit looks identical on screen. The menu command
+ * label the reader *typed* rather than the default it was offered — confirming
+ * the default instead of the edit looks identical on screen. The menu command
  * must report the exact rectangle that was selected, because a mark on the
  * wrong cells is worse than no mark: it hides nothing and leaves the reader
  * believing something is hidden that is not.
@@ -31,17 +32,20 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
+/** the app mounts without a provider here, so it speaks CJK */
+const DEFAULT_NAME = `${REDACT_LABELS.zh.defaultName} 1`
+
 type DialogProps = {
-  seed: string
-  rangeLabel: string
+  selection: string
+  usedLabels: string[]
   onSubmit: (label: string) => void
   onCancel: () => void
 }
 
 function dialog(props: Partial<DialogProps> = {}) {
   return createElement(RedactDialog, {
-    seed: '',
-    rangeLabel: 'Customers!B2',
+    selection: 'B2: 13800138000',
+    usedLabels: [],
     onSubmit: () => {},
     onCancel: () => {},
     ...props,
@@ -73,26 +77,25 @@ function click(element: Element) {
 }
 
 describe('the redaction dialog', () => {
-  it('offers the cell text as a starting label, selected so typing replaces it', () => {
-    const input = mount(dialog({ seed: '13800138000' })).querySelector('input')!
-    expect(input.value).toBe('13800138000')
-    // Pre-selected: the reader types over the phone number rather than
-    // appending to it. A seed that is not selected is a very easy mistake to
-    // make here, and the label is the only thing the model will ever see.
+  it('offers a name without the cell text, selected so typing replaces it', () => {
+    // The label is the only thing the model will ever see, so accepting the
+    // default must not hand over the value that is being hidden.
+    const input = mount(dialog()).querySelector('input')!
+    expect(input.value).toBe(DEFAULT_NAME)
     expect(input.selectionStart).toBe(0)
-    expect(input.selectionEnd).toBe('13800138000'.length)
+    expect(input.selectionEnd).toBe(DEFAULT_NAME.length)
   })
 
-  it('hands back what the reader typed, not the seed', () => {
+  it('hands back what the reader typed, not the default', () => {
     const onSubmit = vi.fn()
-    const container = mount(dialog({ seed: '13800138000', onSubmit }))
+    const container = mount(dialog({ onSubmit }))
     type(container.querySelector('input')!, 'client phone')
     click(container.querySelector('.btn-primary')!)
     expect(onSubmit).toHaveBeenCalledWith('client phone')
   })
 
   it('submits the cleaned label, not the raw keystrokes', () => {
-    // The seed and the edit look identical once the reader types something
+    // The default and the edit look identical once the reader types something
     // already clean, so a dialog that confirmed the raw field would pass every
     // other test here. A padded label is what tells the two apart — and the
     // whitespace matters, because the label is the literal the model reads.
@@ -112,28 +115,30 @@ describe('the redaction dialog', () => {
   })
 
   it('shows the placeholder the model will read, live', () => {
-    const container = mount(dialog({ rangeLabel: 'Customers!B2:B500' }))
-    expect(container.querySelector('.redact-dialog-preview')!.textContent).toBe('{{private}}')
+    const container = mount(dialog({ selection: 'B2:B500' }))
+    expect(container.querySelector('.redact-dialog-preview')!.textContent).toBe(
+      `{{${DEFAULT_NAME}}}`,
+    )
     type(container.querySelector('input')!, 'client phone')
     expect(container.querySelector('.redact-dialog-preview')!.textContent).toBe('{{client phone}}')
   })
 
   it('names the range so a whole-column mark is never a surprise', () => {
-    const container = mount(dialog({ rangeLabel: 'Customers!B2:B500' }))
-    expect(container.querySelector('.redact-dialog-range')!.textContent).toBe('Customers!B2:B500')
+    const container = mount(dialog({ selection: 'B2:B500' }))
+    expect(container.querySelector('.redact-dialog-selection')!.textContent).toBe('B2:B500')
   })
 
   it('cannot be confirmed without a usable label', () => {
     const onSubmit = vi.fn()
     const container = mount(dialog({ onSubmit }))
     const confirm = () => container.querySelector<HTMLButtonElement>('.btn-primary')!
-    expect(confirm().disabled).toBe(true)
+    expect(confirm().disabled).toBe(false)
     type(container.querySelector('input')!, '   ')
     expect(confirm().disabled).toBe(true)
     expect(onSubmit).not.toHaveBeenCalled()
   })
 
-  it('cancels on Escape and on a click outside the card', () => {
+  it('cancels on Escape, not on a press outside the card', () => {
     const onCancel = vi.fn()
     const container = mount(dialog({ onCancel }))
     act(() => {
@@ -144,10 +149,10 @@ describe('the redaction dialog', () => {
     expect(onCancel).toHaveBeenCalledTimes(1)
     act(() => {
       container
-        .querySelector('.redact-dialog')!
+        .querySelector('.modal-backdrop')!
         .dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
     })
-    expect(onCancel).toHaveBeenCalledTimes(2)
+    expect(onCancel).toHaveBeenCalledTimes(1)
   })
 })
 

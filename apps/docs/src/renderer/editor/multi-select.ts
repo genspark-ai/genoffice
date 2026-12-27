@@ -1,4 +1,4 @@
-import { Extension } from '@tiptap/core'
+import { Extension, type Editor, type SingleCommands } from '@tiptap/core'
 import { Fragment, Slice, type Mark, type MarkType, type Node } from '@tiptap/pm/model'
 import {
   Plugin,
@@ -11,6 +11,7 @@ import {
 import { AddMarkStep, RemoveMarkStep, type Mapping } from '@tiptap/pm/transform'
 import { Decoration, DecorationSet } from '@tiptap/pm/view'
 import type { EditorView } from '@tiptap/pm/view'
+import { DesignStep } from './design-history'
 import { wordSegmentAt } from './word-range'
 
 /**
@@ -34,10 +35,13 @@ import { wordSegmentAt } from './word-range'
  * a NodeSelection. A plain mousedown clears the added ranges, and a modifier
  * drag adds both the pre-drag range and the dragged one.
  *
- * The added ranges take part in three operations: a mark change applied to the
+ * The added ranges take part in these operations: a mark change applied to the
  * live selection (bold, font, color, … from the ribbon, a shortcut or a dialog)
- * is replayed on every added range by appendTransaction; copy/cut put all
- * ranges on the clipboard; Backspace/Delete and cut remove them all.
+ * is replayed on every added range by appendTransaction; paragraph formatting
+ * goes on the paragraphs of all ranges in one transaction (runUiOps,
+ * onSelectedParagraphs), as do Change Case, Clear Formatting and a style from the
+ * gallery, the Styles pane or a shortcut (applyParagraphStyleId); copy/cut put
+ * all ranges on the clipboard; Backspace/Delete and cut remove them all.
  */
 
 /** one added range, in document coordinates */
@@ -55,7 +59,11 @@ const multiSelectKey = new PluginKey<MultiSelectState>('docsMultiSelect')
 
 const EMPTY: MultiSelectState = { ranges: [] }
 
-type MultiSelectMeta = { add: readonly MultiSelectRange[] } | { clear: true } | { replay: true }
+type MultiSelectMeta =
+  | { add: readonly MultiSelectRange[] }
+  | { set: readonly MultiSelectRange[] }
+  | { clear: true }
+  | { replay: true }
 
 export interface MultiSelectOptions {
   /** class painted on an added range; matches the app's selection styling */
@@ -196,6 +204,99 @@ export function allSelectedRanges(state: EditorState): MultiSelectRange[] {
   return merged
 }
 
+/** `tr` has changed every selected range itself: its marks are not put on the added ones again */
+export function changedEveryRange(tr: Transaction): void {
+  tr.setMeta(multiSelectKey, { replay: true })
+}
+
+/** the ranges `tr` leaves added, for a rewrite of their text, which mapping takes for its removal */
+export function keepMultiSelect(tr: Transaction, ranges: readonly MultiSelectRange[]): void {
+  tr.setMeta(multiSelectKey, { set: ranges })
+}
+
+/**
+ * The paragraphs of every selected range, each once however many ranges touch
+ * it: spans of whole text blocks, sorted and apart. [] when no range is added,
+ * where the live selection says it all.
+ */
+export function selectedParagraphRanges(state: EditorState): MultiSelectRange[] {
+  const extra = multiSelectKey.getState(state)?.ranges ?? []
+  if (extra.length === 0) return []
+  // a caret counts too: an arrow key or typing leaves one beside the added ranges
+  const live = state.selection.ranges.map((r) => ({ from: r.$from.pos, to: r.$to.pos }))
+  const spans = [...extra, ...live].map(({ from, to }) => {
+    const $from = state.doc.resolve(from)
+    const $to = state.doc.resolve(to)
+    return {
+      from: $from.parent.isTextblock ? $from.start() : from,
+      to: $to.parent.isTextblock ? $to.end() : to,
+    }
+  })
+  spans.sort((a, b) => a.from - b.from)
+  const apart: MultiSelectRange[] = []
+  for (const r of spans) {
+    const last = apart[apart.length - 1]
+    if (last && r.from <= last.to) {
+      if (r.to > last.to) apart[apart.length - 1] = { from: last.from, to: r.to }
+    } else apart.push(r)
+  }
+  return apart
+}
+
+/** whether a list item is selected, by the live selection or by an added range */
+export function listItemSelected(state: EditorState): boolean {
+  const added = selectedParagraphRanges(state)
+  let found = false
+  for (const { from, to } of added.length > 0 ? added : [state.selection])
+    state.doc.nodesBetween(from, to, (node) => {
+      if (node.type.name === 'docListItem') found = true
+      return !found && !node.isTextblock
+    })
+  return found
+}
+
+/** run `apply` with the selection on each range in turn, in one undo step; the selection stays where it was */
+function onRanges(
+  editor: Editor,
+  ranges: readonly MultiSelectRange[],
+  apply: (commands: SingleCommands) => boolean,
+): boolean {
+  return editor
+    .chain()
+    .focus()
+    .command(({ tr, commands }) => {
+      if (ranges.length === 0) return apply(commands)
+      const live = tr.selection.getBookmark()
+      const before = tr.mapping.maps.length
+      let done = false
+      for (const r of ranges) {
+        const at = tr.mapping.slice(before)
+        const $from = tr.doc.resolve(at.map(r.from))
+        tr.setSelection(TextSelection.between($from, tr.doc.resolve(at.map(r.to, -1))))
+        done = apply(commands) || done
+      }
+      tr.setSelection(live.map(tr.mapping.slice(before)).resolve(tr.doc))
+      return done
+    })
+    .run()
+}
+
+/** a paragraph command of the live selection, on the paragraphs of every selected range */
+export function onSelectedParagraphs(
+  editor: Editor,
+  apply: (commands: SingleCommands) => boolean,
+): boolean {
+  return onRanges(editor, selectedParagraphRanges(editor.state), apply)
+}
+
+/** a character command of the live selection, on every selected range */
+export function onSelectedText(
+  editor: Editor,
+  apply: (commands: SingleCommands) => boolean,
+): boolean {
+  return onRanges(editor, allSelectedRanges(editor.state), apply)
+}
+
 /**
  * The attrs the command set: identical across every AddMarkStep of the type
  * and different from the mark that sat there before. Attrs that vary between
@@ -250,6 +351,8 @@ function markStepsOnSelection(
   const steps: (AddMarkStep | RemoveMarkStep)[] = []
   for (const tr of trs) {
     for (const step of tr.steps) {
+      // the definition of the style being applied: no change to the text
+      if (step instanceof DesignStep) continue
       if (!(step instanceof AddMarkStep || step instanceof RemoveMarkStep)) return null
       if (step.from < selection.from || step.to > selection.to) return null
       steps.push(step)
@@ -378,6 +481,7 @@ export const MultiSelect = Extension.create<MultiSelectOptions>({
           apply(tr, value) {
             const meta = tr.getMeta(multiSelectKey) as MultiSelectMeta | undefined
             if (meta && 'clear' in meta) return EMPTY
+            if (meta && 'set' in meta) return { ranges: meta.set }
             const mapped = mapRanges(value.ranges, tr.mapping)
             if (meta && 'add' in meta) return { ranges: [...mapped, ...meta.add] }
             // nothing changed and the text did not move: keep the identical

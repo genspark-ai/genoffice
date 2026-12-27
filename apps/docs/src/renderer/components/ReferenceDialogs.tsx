@@ -1,4 +1,5 @@
 /** The Bookmark, Cross-reference and Caption dialogs. */
+import { dialogTitle, fieldLabel } from '@genoffice/ui'
 import { useMemo, useState } from 'react'
 import { NodeSelection } from '@tiptap/pm/state'
 import type { Editor } from '@tiptap/core'
@@ -44,7 +45,7 @@ import {
 import { xmlOfNode } from '../editor/toc-update'
 import { useI18n, type StringKey } from '../i18n/locale'
 import { PromptModal } from './PromptModal'
-import { useModalKeys } from './modal-keys'
+import { isSubmitEnter, useModalKeys } from './modal-keys'
 
 /** Word's Bookmark dialog: name, list, Hidden bookmarks, Sort by, Add / Delete / Go To */
 export function BookmarkModal({ editor, onClose }: { editor: Editor; onClose: () => void }) {
@@ -73,74 +74,78 @@ export function BookmarkModal({ editor, onClose }: { editor: Editor; onClose: ()
   }
 
   return (
-    <div
-      className="modal-backdrop"
-      ref={keys.ref}
-      onKeyDown={keys.onKeyDown}
-      onMouseDown={(e) => e.target === e.currentTarget && onClose()}
-    >
-      <div className="modal bookmark-dialog" role="dialog" aria-label={t('ribbonBookmark')}>
+    <div className="modal-backdrop" ref={keys.ref} onKeyDown={keys.onKeyDown}>
+      <div className="modal dlg ins bookmark-dialog" role="dialog" aria-label={t('ribbonBookmark')}>
         <h2>{t('ribbonBookmark')}</h2>
-        <input
-          autoFocus
-          name="bookmark-name"
-          value={name}
-          placeholder={t('ribbonBookmarkNamePh')}
-          aria-label={t('ribbonBookmarkNamePh')}
-          onChange={(e) => {
-            setName(e.target.value)
-            setError(null)
-          }}
-          onKeyDown={(e) => e.key === 'Enter' && add()}
-        />
-        {error && <div className="modal-error">{t(error)}</div>}
-        <div className="bookmark-list" role="listbox" aria-label={t('ribbonBookmark')}>
-          {bookmarks.length === 0 && (
-            <div className="bookmark-empty">{t('ribbonBookmarkEmpty')}</div>
-          )}
-          {bookmarks.map((b) => (
-            <button
-              type="button"
-              key={`${b.name}-${b.pos}`}
-              role="option"
-              aria-selected={b === picked}
-              className={`bookmark-row ${b === picked ? 'on' : ''}`}
-              onClick={() => {
-                setName(b.name)
-                setError(null)
-              }}
-              onDoubleClick={() => goToBookmark(editor, b)}
-            >
-              <span className="bookmark-name">{b.name}</span>
-              <span className="bookmark-preview">{b.preview}</span>
-            </button>
-          ))}
-        </div>
-        <div className="ref-radios" role="radiogroup" aria-label={t('ribbonBookmarkSortBy')}>
-          <span>{t('ribbonBookmarkSortBy')}</span>
-          {(['name', 'location'] as const).map((by) => (
-            <label key={by} className="ref-check">
-              <input
-                type="radio"
-                name="bookmark-sort"
-                value={by}
-                checked={sortBy === by}
-                onChange={() => setSortBy(by)}
-              />
-              {t(by === 'name' ? 'ribbonStyleDialogName' : 'ribbonBookmarkSortLocation')}
-            </label>
-          ))}
-        </div>
-        <label className="ref-check">
+        <div className="dlg-body">
+          <span className="dlg-label ins-above">{t('ribbonBookmarkNamePh')}</span>
           <input
-            type="checkbox"
-            name="bookmark-hidden"
-            checked={showHidden}
-            onChange={(e) => setShowHidden(e.target.checked)}
+            autoFocus
+            className="dlg-input"
+            name="bookmark-name"
+            value={name}
+            aria-label={t('ribbonBookmarkNamePh')}
+            onChange={(e) => {
+              setName(e.target.value)
+              setError(null)
+            }}
+            onKeyDown={(e) => isSubmitEnter(e) && add()}
           />
-          {t('ribbonBookmarkHidden')}
-        </label>
+          {error && <div className="modal-error">{t(error)}</div>}
+          <div className="bookmark-list dlg-list" role="listbox" aria-label={t('ribbonBookmark')}>
+            {bookmarks.length === 0 && (
+              <div className="bookmark-empty">{t('ribbonBookmarkEmpty')}</div>
+            )}
+            {bookmarks.map((b) => (
+              <button
+                type="button"
+                key={`${b.name}-${b.pos}`}
+                role="option"
+                aria-selected={b === picked}
+                className={`bookmark-row ${b === picked ? 'on' : ''}`}
+                onClick={() => {
+                  setName(b.name)
+                  setError(null)
+                }}
+                onDoubleClick={() => goToBookmark(editor, b)}
+              >
+                <span className="bookmark-name">{b.name}</span>
+                <span className="bookmark-preview">{b.preview}</span>
+              </button>
+            ))}
+          </div>
+          <div className="ref-radios" role="radiogroup" aria-label={t('ribbonBookmarkSortBy')}>
+            <span>{fieldLabel(t('ribbonBookmarkSortBy'))}</span>
+            {(['name', 'location'] as const).map((by) => (
+              <label key={by} className="ref-check dlg-check">
+                <input
+                  type="radio"
+                  name="bookmark-sort"
+                  value={by}
+                  checked={sortBy === by}
+                  onChange={() => setSortBy(by)}
+                />
+                {t(by === 'name' ? 'ribbonStyleDialogName' : 'ribbonBookmarkSortLocation')}
+              </label>
+            ))}
+          </div>
+          <label className="ref-check dlg-check">
+            <input
+              type="checkbox"
+              name="bookmark-hidden"
+              checked={showHidden}
+              onChange={(e) => setShowHidden(e.target.checked)}
+            />
+            {t('ribbonBookmarkHidden')}
+          </label>
+        </div>
         <div className="modal-actions">
+          <button className="btn-primary" name="add" disabled={!name.trim()} onClick={add}>
+            {t('ribbonAdd')}
+          </button>
+          <button name="delete" disabled={!picked} onClick={remove}>
+            {t('appNavDelete')}
+          </button>
           <button
             name="go-to"
             disabled={!picked}
@@ -148,13 +153,8 @@ export function BookmarkModal({ editor, onClose }: { editor: Editor; onClose: ()
           >
             {t('appGoToTitle')}
           </button>
-          <button name="delete" disabled={!picked} onClick={remove}>
-            {t('appNavDelete')}
-          </button>
+          <span className="dlg-actions-gap" />
           <button onClick={onClose}>{t('ribbonClose')}</button>
-          <button className="btn-primary" name="add" disabled={!name.trim()} onClick={add}>
-            {t('ribbonAdd')}
-          </button>
         </div>
       </div>
     </div>
@@ -304,115 +304,120 @@ export function CrossRefModal({
   }
 
   return (
-    <div
-      className="modal-backdrop"
-      ref={keys.ref}
-      onKeyDown={keys.onKeyDown}
-      onMouseDown={(e) => e.target === e.currentTarget && onClose()}
-    >
-      <div className="modal crossref-dialog" role="dialog" aria-label={t('ribbonCrossRef')}>
+    <div className="modal-backdrop" ref={keys.ref} onKeyDown={keys.onKeyDown}>
+      <div className="modal dlg ins crossref-dialog" role="dialog" aria-label={t('ribbonCrossRef')}>
         <h2>{t('ribbonCrossRef')}</h2>
-        <div className="modal-row">
-          <label>
-            {t('ribbonCrossRefType')}
-            <select
-              name="ref-type"
-              value={typeValue}
-              onChange={(e) => {
-                const next = refTypeOf(e.target.value).kind
-                setTypeValue(e.target.value)
-                setPick(0)
-                // another set of choices opens on the one Word picks first
-                if (refContentsOf(next) !== contents) setContent(firstRefContent(next))
-              }}
-            >
-              <option value="numbered">{t('ribbonCrossRefNumbered')}</option>
-              <option value="heading">{t('appGoToHeading')}</option>
-              <option value="bookmark">{t('ribbonBookmark')}</option>
-              <option value="footnote">{t('appGoToFootnote')}</option>
-              <option value="endnote">{t('appGoToEndnote')}</option>
-              {labels.map((l) => (
-                <option key={l} value={`caption:${l}`}>
-                  {l}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label>
-            {t('ribbonCrossRefTo')}
-            <select
-              name="ref-content"
-              value={content}
-              onChange={(e) => setContent(e.target.value as RefContent)}
-            >
-              {contents.map((c) => (
-                <option key={c} value={c}>
-                  {t(contentKey(c))}
-                </option>
-              ))}
-            </select>
-          </label>
-        </div>
-        <label className="ref-check">
-          <input
-            type="checkbox"
-            name="ref-hyperlink"
-            checked={hyperlink}
-            onChange={(e) => setHyperlink(e.target.checked)}
-          />
-          {t('ribbonCrossRefHyperlink')}
-        </label>
-        <label className="ref-check">
-          <input
-            type="checkbox"
-            name="ref-above-below"
-            checked={takesAboveBelow && aboveBelow}
-            disabled={!takesAboveBelow}
-            onChange={(e) => setAboveBelow(e.target.checked)}
-          />
-          {t('ribbonCrossRefIncludeAboveBelow')}
-        </label>
-        <div className="ref-separator">
-          <label className="ref-check">
-            <input
-              type="checkbox"
-              name="ref-separator"
-              checked={takesSeparator && separate}
-              disabled={!takesSeparator}
-              onChange={(e) => setSeparate(e.target.checked)}
-            />
-            {t('ribbonCrossRefSeparate')}
-          </label>
-          <input
-            type="text"
-            name="ref-separator-text"
-            aria-label={t('ribbonCrossRefSeparate')}
-            value={takesSeparator && separate ? separator : ''}
-            disabled={!takesSeparator || !separate}
-            onChange={(e) => setSeparator(e.target.value)}
-          />
-        </div>
-        <div className="bookmark-list" role="listbox" aria-label={t('ribbonCrossRef')}>
-          {targets.length === 0 && (
-            <div className="bookmark-empty">
-              {t(type.kind === 'bookmark' ? 'ribbonCrossRefEmpty' : 'appGoToNotFound')}
+        <div className="dlg-body">
+          <div className="dlg-panel">
+            <div className="ref-choices">
+              <label className="dlg-field">
+                <span className="dlg-label ins-above">{t('ribbonCrossRefType')}</span>
+                <select
+                  name="ref-type"
+                  value={typeValue}
+                  onChange={(e) => {
+                    const next = refTypeOf(e.target.value).kind
+                    setTypeValue(e.target.value)
+                    setPick(0)
+                    // another set of choices opens on the one Word picks first
+                    if (refContentsOf(next) !== contents) setContent(firstRefContent(next))
+                  }}
+                >
+                  <option value="numbered">{t('ribbonCrossRefNumbered')}</option>
+                  <option value="heading">{t('appGoToHeading')}</option>
+                  <option value="bookmark">{t('ribbonBookmark')}</option>
+                  <option value="footnote">{t('appGoToFootnote')}</option>
+                  <option value="endnote">{t('appGoToEndnote')}</option>
+                  {labels.map((l) => (
+                    <option key={l} value={`caption:${l}`}>
+                      {l}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="dlg-field">
+                <span className="dlg-label ins-above">{t('ribbonCrossRefTo')}</span>
+                <select
+                  name="ref-content"
+                  value={content}
+                  onChange={(e) => setContent(e.target.value as RefContent)}
+                >
+                  {contents.map((c) => (
+                    <option key={c} value={c}>
+                      {t(contentKey(c))}
+                    </option>
+                  ))}
+                </select>
+              </label>
             </div>
-          )}
-          {targets.map((item, i) => (
-            <button
-              type="button"
-              key={`${item.pos}-${item.bookmark ?? ''}`}
-              role="option"
-              aria-selected={i === pick}
-              className={`bookmark-row ${i === pick ? 'on' : ''}`}
-              style={item.level ? { paddingLeft: 10 + (item.level - 1) * 12 } : undefined}
-              onClick={() => setPick(i)}
-              onDoubleClick={insert}
-            >
-              {type.kind === 'bookmark' && <span className="bookmark-name">{item.bookmark}</span>}
-              <span className="bookmark-preview">{item.text}</span>
-            </button>
-          ))}
+            <div className="dlg-check-list">
+              <label className="ref-check dlg-check">
+                <input
+                  type="checkbox"
+                  name="ref-hyperlink"
+                  checked={hyperlink}
+                  onChange={(e) => setHyperlink(e.target.checked)}
+                />
+                {t('ribbonCrossRefHyperlink')}
+              </label>
+              <label className="ref-check dlg-check">
+                <input
+                  type="checkbox"
+                  name="ref-above-below"
+                  checked={takesAboveBelow && aboveBelow}
+                  disabled={!takesAboveBelow}
+                  onChange={(e) => setAboveBelow(e.target.checked)}
+                />
+                {t('ribbonCrossRefIncludeAboveBelow')}
+              </label>
+              <div className="ref-separator">
+                <label className="ref-check dlg-check">
+                  <input
+                    type="checkbox"
+                    name="ref-separator"
+                    checked={takesSeparator && separate}
+                    disabled={!takesSeparator}
+                    onChange={(e) => setSeparate(e.target.checked)}
+                  />
+                  {t('ribbonCrossRefSeparate')}
+                </label>
+                <input
+                  type="text"
+                  className="dlg-input"
+                  name="ref-separator-text"
+                  aria-label={t('ribbonCrossRefSeparate')}
+                  value={takesSeparator && separate ? separator : ''}
+                  disabled={!takesSeparator || !separate}
+                  onChange={(e) => setSeparator(e.target.value)}
+                />
+              </div>
+            </div>
+            <span className="dlg-label ins-above">{t('ribbonCrossRefForWhich')}</span>
+            <div className="bookmark-list dlg-list" role="listbox" aria-label={t('ribbonCrossRef')}>
+              {targets.length === 0 && (
+                <div className="bookmark-empty">
+                  {t(type.kind === 'bookmark' ? 'ribbonCrossRefEmpty' : 'appGoToNotFound')}
+                </div>
+              )}
+              {targets.map((item, i) => (
+                <button
+                  type="button"
+                  key={`${item.pos}-${item.bookmark ?? ''}`}
+                  role="option"
+                  aria-selected={i === pick}
+                  className={`bookmark-row ${i === pick ? 'on' : ''}`}
+                  style={item.level ? { paddingInlineStart: 8 + (item.level - 1) * 12 } : undefined}
+                  onClick={() => setPick(i)}
+                  onDoubleClick={insert}
+                >
+                  {type.kind === 'bookmark' && (
+                    <span className="bookmark-name">{item.bookmark}</span>
+                  )}
+                  <span className="bookmark-preview">{item.text}</span>
+                </button>
+              ))}
+            </div>
+          </div>
         </div>
         <div className="modal-actions">
           <button onClick={onClose}>{t('ribbonCancel')}</button>
@@ -492,77 +497,80 @@ function AutoCaptionModal({ labels, onClose }: { labels: string[]; onClose: () =
     setRules({ ...rules, [kind]: { ...rules[kind], ...patch } })
   const offered = [...new Set([...labels, rule.label])]
   return (
-    <div
-      className="modal-backdrop"
-      ref={keys.ref}
-      onKeyDown={keys.onKeyDown}
-      onMouseDown={(e) => e.target === e.currentTarget && onClose()}
-    >
-      <div className="modal caption-dialog" role="dialog" aria-label={t('ribbonAutoCaptionTitle')}>
+    <div className="modal-backdrop" ref={keys.ref} onKeyDown={keys.onKeyDown}>
+      <div
+        className="modal dlg ins ins-one caption-dialog"
+        role="dialog"
+        aria-label={t('ribbonAutoCaptionTitle')}
+      >
         <h2>{t('ribbonAutoCaptionTitle')}</h2>
-        <p className="modal-desc">{t('ribbonAutoCaptionWhen')}</p>
-        <div className="auto-caption-list" role="listbox">
-          {AUTO_CAPTION_KINDS.map((kind) => (
-            <label
-              key={kind}
-              className={`ref-check${picked === kind ? ' picked' : ''}`}
-              onMouseDown={() => setPicked(kind)}
-            >
-              <input
-                type="checkbox"
-                name={`auto-caption-${kind}`}
-                checked={rules[kind].on}
-                onChange={(e) => {
-                  setPicked(kind)
-                  set(kind, { on: e.target.checked })
-                }}
-              />
-              {t(AUTO_CAPTION_NAMES[kind])}
-            </label>
-          ))}
-        </div>
-        <div className="modal-row">
-          <label>
-            {t('ribbonAutoCaptionUseLabel')}
-            <select
-              name="auto-caption-label"
-              value={rule.label}
-              onChange={(e) => set(picked, { label: e.target.value })}
-            >
-              {offered.map((l) => (
-                <option key={l} value={l}>
-                  {l}
-                </option>
+        <div className="dlg-body">
+          <div className="dlg-panel">
+            <p className="modal-desc">{fieldLabel(t('ribbonAutoCaptionWhen'))}</p>
+            <div className="auto-caption-list dlg-list" role="listbox">
+              {AUTO_CAPTION_KINDS.map((kind) => (
+                <label
+                  key={kind}
+                  className={`ref-check dlg-check${picked === kind ? ' picked' : ''}`}
+                  onMouseDown={() => setPicked(kind)}
+                >
+                  <input
+                    type="checkbox"
+                    name={`auto-caption-${kind}`}
+                    checked={rules[kind].on}
+                    onChange={(e) => {
+                      setPicked(kind)
+                      set(kind, { on: e.target.checked })
+                    }}
+                  />
+                  {t(AUTO_CAPTION_NAMES[kind])}
+                </label>
               ))}
-            </select>
-          </label>
-          <label>
-            {t('ribbonPosition')}
-            <select
-              name="auto-caption-position"
-              value={rule.position}
-              onChange={(e) => set(picked, { position: e.target.value as 'above' | 'below' })}
-            >
-              <option value="above">{t('ribbonCaptionAbove')}</option>
-              <option value="below">{t('ribbonCaptionBelow')}</option>
-            </select>
-          </label>
-        </div>
-        <div className="modal-row">
-          <label>
-            {t('ribbonNumbering')}
-            <select
-              name="auto-caption-format"
-              value={rule.format}
-              onChange={(e) => set(picked, { format: e.target.value as SeqNumberFormat })}
-            >
-              {SEQ_NUMBER_FORMATS.map((f) => (
-                <option key={f} value={f}>
-                  {FORMAT_SAMPLES[f]}
-                </option>
-              ))}
-            </select>
-          </label>
+            </div>
+            <div className="modal-row dlg-grid">
+              <label className="dlg-field">
+                <span className="dlg-label">{t('ribbonAutoCaptionUseLabel')}</span>
+                <select
+                  name="auto-caption-label"
+                  value={rule.label}
+                  onChange={(e) => set(picked, { label: e.target.value })}
+                >
+                  {offered.map((l) => (
+                    <option key={l} value={l}>
+                      {l}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="dlg-field">
+                <span className="dlg-label">{t('ribbonPosition')}</span>
+                <select
+                  name="auto-caption-position"
+                  value={rule.position}
+                  onChange={(e) => set(picked, { position: e.target.value as 'above' | 'below' })}
+                >
+                  <option value="above">{t('ribbonCaptionAbove')}</option>
+                  <option value="below">{t('ribbonCaptionBelow')}</option>
+                </select>
+              </label>
+            </div>
+            <div className="modal-row dlg-grid">
+              <label className="dlg-field">
+                <span className="dlg-label">{t('ribbonNumbering')}</span>
+                <select
+                  name="auto-caption-format"
+                  value={rule.format}
+                  onChange={(e) => set(picked, { format: e.target.value as SeqNumberFormat })}
+                >
+                  {SEQ_NUMBER_FORMATS.map((f) => (
+                    <option key={f} value={f}>
+                      {FORMAT_SAMPLES[f]}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+          </div>
         </div>
         <div className="modal-actions">
           <button className="btn-ghost" onClick={onClose}>
@@ -602,74 +610,73 @@ function CaptionNumberingModal({
   const [shown, setShown] = useState(numbering.chapter ?? { style: 1, sep: 'hyphen' })
   const chapter = on ? shown : null
   return (
-    <div
-      className="modal-backdrop"
-      ref={keys.ref}
-      onKeyDown={keys.onKeyDown}
-      onMouseDown={(e) => e.target === e.currentTarget && onClose()}
-    >
+    <div className="modal-backdrop" ref={keys.ref} onKeyDown={keys.onKeyDown}>
       <div
-        className="modal caption-dialog"
+        className="modal dlg ins ins-one caption-dialog"
         role="dialog"
         aria-label={t('ribbonCaptionNumberingTitle')}
       >
         <h2>{t('ribbonCaptionNumberingTitle')}</h2>
-        <div className="modal-row">
-          <label>
-            {t('appNumberFormat')}
-            <select
-              name="caption-numbering-format"
-              value={format}
-              onChange={(e) => setFormat(e.target.value as SeqNumberFormat)}
-            >
-              {SEQ_NUMBER_FORMATS.map((f) => (
-                <option key={f} value={f}>
-                  {FORMAT_SAMPLES[f]}
-                </option>
-              ))}
-            </select>
-          </label>
-        </div>
-        <label className="ref-check">
-          <input
-            type="checkbox"
-            name="caption-chapter"
-            checked={chapter !== null}
-            onChange={(e) => setOn(e.target.checked)}
-          />
-          {t('appPgNumIncludeChapter')}
-        </label>
-        <div className="modal-row">
-          <label>
-            {t('appPgNumChapterStyle')}
-            <select
-              name="caption-chapter-style"
-              disabled={!chapter}
-              value={shown.style}
-              onChange={(e) => setShown({ ...shown, style: Number(e.target.value) })}
-            >
-              {[1, 2, 3, 4, 5, 6, 7, 8, 9].map((level) => (
-                <option key={level} value={level}>
-                  {t('ribbonStyleHeadingN', { n: level })}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label>
-            {t('appPgNumSeparator')}
-            <select
-              name="caption-chapter-sep"
-              disabled={!chapter}
-              value={shown.sep}
-              onChange={(e) => setShown({ ...shown, sep: e.target.value })}
-            >
-              {Object.entries(CHAPTER_SEPARATORS).map(([name, glyph]) => (
-                <option key={name} value={name}>
-                  {glyph}
-                </option>
-              ))}
-            </select>
-          </label>
+        <div className="dlg-body">
+          <div className="dlg-panel">
+            <div className="modal-row dlg-grid">
+              <label className="dlg-field">
+                <span className="dlg-label">{t('appNumberFormat')}</span>
+                <select
+                  name="caption-numbering-format"
+                  value={format}
+                  onChange={(e) => setFormat(e.target.value as SeqNumberFormat)}
+                >
+                  {SEQ_NUMBER_FORMATS.map((f) => (
+                    <option key={f} value={f}>
+                      {FORMAT_SAMPLES[f]}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+            <label className="ref-check dlg-check">
+              <input
+                type="checkbox"
+                name="caption-chapter"
+                checked={chapter !== null}
+                onChange={(e) => setOn(e.target.checked)}
+              />
+              {t('appPgNumIncludeChapter')}
+            </label>
+            <div className="modal-row dlg-grid">
+              <label className="dlg-field">
+                <span className="dlg-label">{t('appPgNumChapterStyle')}</span>
+                <select
+                  name="caption-chapter-style"
+                  disabled={!chapter}
+                  value={shown.style}
+                  onChange={(e) => setShown({ ...shown, style: Number(e.target.value) })}
+                >
+                  {[1, 2, 3, 4, 5, 6, 7, 8, 9].map((level) => (
+                    <option key={level} value={level}>
+                      {t('ribbonStyleHeadingN', { n: level })}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="dlg-field">
+                <span className="dlg-label">{t('appPgNumSeparator')}</span>
+                <select
+                  name="caption-chapter-sep"
+                  disabled={!chapter}
+                  value={shown.sep}
+                  onChange={(e) => setShown({ ...shown, sep: e.target.value })}
+                >
+                  {Object.entries(CHAPTER_SEPARATORS).map(([name, glyph]) => (
+                    <option key={name} value={name}>
+                      {glyph}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+          </div>
         </div>
         <div className="modal-actions">
           <button className="btn-ghost" onClick={onClose}>
@@ -775,7 +782,7 @@ export function CaptionModal({
   if (naming)
     return (
       <PromptModal
-        title={t('ribbonCaptionNewLabel')}
+        title={dialogTitle(t('ribbonCaptionNewLabel'))}
         placeholder={t('ribbonCaptionLabel')}
         onSubmit={(value) => {
           const name = value.trim().replace(/"/g, '')
@@ -788,112 +795,117 @@ export function CaptionModal({
     )
 
   return (
-    <div
-      className="modal-backdrop"
-      ref={keys.ref}
-      onKeyDown={keys.onKeyDown}
-      onMouseDown={(e) => e.target === e.currentTarget && onClose()}
-    >
+    <div className="modal-backdrop" ref={keys.ref} onKeyDown={keys.onKeyDown}>
       <div
-        className="modal caption-dialog"
+        className="modal dlg ins ins-one caption-dialog"
         role="dialog"
         aria-label={t('ribbonCaptionInsertTitle')}
       >
         <h2>{t('ribbonCaptionInsertTitle')}</h2>
-        <label>
-          {t('ribbonCaption')}
-          <input
-            name="caption-text"
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-            placeholder={t('ribbonCaptionPh', {
-              label: excludeLabel ? '' : label,
-              n: excludeLabel ? shown : shown.slice(label.length).trim(),
-            }).trim()}
-            onKeyDown={(e) => e.key === 'Enter' && insert()}
-          />
-        </label>
-        <div className="modal-row">
-          <label>
-            {t('ribbonCaptionLabel')}
-            <select name="caption-label" value={label} onChange={(e) => setLabel(e.target.value)}>
-              {labels.map((l) => (
-                <option key={l} value={l}>
-                  {l}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label>
-            {t('ribbonPosition')}
-            {/* Word offers a side only for a selected item; at the cursor the caption goes where the cursor is */}
-            <select
-              name="caption-position"
-              value={position}
-              disabled={!objectSelected}
-              onChange={(e) => setPosition(e.target.value as 'above' | 'below')}
-            >
-              <option value="above">{t('ribbonCaptionAbove')}</option>
-              <option value="below">{t('ribbonCaptionBelow')}</option>
-            </select>
-          </label>
-        </div>
-        <div className="modal-row">
-          <label>
-            {t('ribbonNumbering')}
-            <select
-              name="caption-format"
-              value={format}
-              onChange={(e) =>
-                setNumbering({ ...numbering, format: e.target.value as SeqNumberFormat })
-              }
-            >
-              {SEQ_NUMBER_FORMATS.map((f) => (
-                <option key={f} value={f}>
-                  {FORMAT_SAMPLES[f]}
-                </option>
-              ))}
-            </select>
-          </label>
-          <div className="modal-actions caption-numbering-action">
-            <button name="caption-numbering" onClick={() => setFormatting(true)}>
-              {t('ribbonCaptionNumberingFormat')}
-            </button>
+        <div className="dlg-body">
+          <div className="dlg-panel">
+            <label className="caption-text">
+              <span className="caption-title">{t('ribbonCaption')}</span>
+              <input
+                className="dlg-input"
+                name="caption-text"
+                value={text}
+                onChange={(e) => setText(e.target.value)}
+                placeholder={t('ribbonCaptionPh', {
+                  label: excludeLabel ? '' : label,
+                  n: excludeLabel ? shown : shown.slice(label.length).trim(),
+                }).trim()}
+                onKeyDown={(e) => isSubmitEnter(e) && insert()}
+              />
+            </label>
+            <h3 className="caption-title">{t('ribbonGroupHfOptions')}</h3>
+            <label className="dlg-field">
+              <span className="dlg-label">{t('ribbonCaptionLabel')}</span>
+              <select name="caption-label" value={label} onChange={(e) => setLabel(e.target.value)}>
+                {labels.map((l) => (
+                  <option key={l} value={l}>
+                    {l}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <div className="caption-beside">
+              <button className="dlg-options" name="new-label" onClick={() => setNaming(true)}>
+                {t('ribbonCaptionNewLabel')}
+              </button>
+              <button
+                className="dlg-options"
+                name="delete-label"
+                disabled={!custom.includes(label)}
+                onClick={() => {
+                  saveCustom(custom.filter((l) => l !== label))
+                  setLabel(builtIn[0])
+                }}
+              >
+                {t('ribbonCaptionDeleteLabel')}
+              </button>
+            </div>
+            <label className="dlg-field">
+              <span className="dlg-label">{t('ribbonPosition')}</span>
+              {/* Word offers a side only for a selected item; at the cursor the caption goes where the cursor is */}
+              <select
+                name="caption-position"
+                value={position}
+                disabled={!objectSelected}
+                onChange={(e) => setPosition(e.target.value as 'above' | 'below')}
+              >
+                <option value="above">{t('ribbonCaptionAbove')}</option>
+                <option value="below">{t('ribbonCaptionBelow')}</option>
+              </select>
+            </label>
+            <div className="dlg-field">
+              <span className="dlg-label">{t('ribbonNumbering')}</span>
+              <span className="caption-numbering">
+                <select
+                  className="dlg-input"
+                  name="caption-format"
+                  aria-label={t('ribbonNumbering')}
+                  value={format}
+                  onChange={(e) =>
+                    setNumbering({ ...numbering, format: e.target.value as SeqNumberFormat })
+                  }
+                >
+                  {SEQ_NUMBER_FORMATS.map((f) => (
+                    <option key={f} value={f}>
+                      {FORMAT_SAMPLES[f]}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  className="dlg-options"
+                  name="caption-numbering"
+                  onClick={() => setFormatting(true)}
+                >
+                  {t('ribbonCaptionNumberingFormat')}
+                </button>
+              </span>
+            </div>
+            <label className="ref-check dlg-check caption-beside">
+              <input
+                type="checkbox"
+                name="caption-exclude-label"
+                checked={excludeLabel}
+                onChange={(e) => setExcludeLabel(e.target.checked)}
+              />
+              {t('ribbonCaptionExcludeLabel')}
+            </label>
           </div>
         </div>
-        <label className="ref-check">
-          <input
-            type="checkbox"
-            name="caption-exclude-label"
-            checked={excludeLabel}
-            onChange={(e) => setExcludeLabel(e.target.checked)}
-          />
-          {t('ribbonCaptionExcludeLabel')}
-        </label>
-        <div className="modal-actions caption-label-actions">
-          <button name="new-label" onClick={() => setNaming(true)}>
-            {t('ribbonCaptionNewLabel')}
-          </button>
-          <button
-            name="delete-label"
-            disabled={!custom.includes(label)}
-            onClick={() => {
-              saveCustom(custom.filter((l) => l !== label))
-              setLabel(builtIn[0])
-            }}
-          >
-            {t('ribbonCaptionDeleteLabel')}
-          </button>
+        <div className="modal-actions">
           <button name="auto-caption" onClick={() => setAuto(true)}>
             {t('ribbonCaptionAuto')}
           </button>
-        </div>
-        <div className="modal-actions">
+          <span className="dlg-actions-gap" />
           <button className="btn-ghost" onClick={onClose}>
             {t('ribbonCancel')}
           </button>
           <button className="btn-primary" name="ok" onClick={insert}>
-            {t('ribbonInsert')}
+            {t('ribbonOk')}
           </button>
         </div>
       </div>

@@ -1,6 +1,9 @@
 import { useState } from 'react'
 
+import { dialogTitle, NumberSpin } from '@genoffice/ui'
+
 import { useI18n } from './i18n/locale'
+import { useErrorSlot } from './error-slot'
 import { useModalDialog } from './modal-dialog'
 import { clampZoomPercent, SHEET_ZOOM_MAX, SHEET_ZOOM_MIN } from './zoom-range'
 
@@ -21,7 +24,13 @@ export function ZoomDialog({
   const [choice, setChoice] = useState<Choice>(preset ?? 'custom')
   const [custom, setCustom] = useState(String(zoomPercent))
   const [error, setError] = useState(false)
+  const rangeText = t('dlgZoomRangeError', { min: SHEET_ZOOM_MIN, max: SHEET_ZOOM_MAX })
+  const { slot, invalid } = useErrorSlot(error ? { field: 'custom', text: rangeText } : null)
   const modal = useModalDialog(onClose)
+  const choose = (next: Choice): void => {
+    setChoice(next)
+    setError(false)
+  }
 
   const apply = (): void => {
     if (choice === 'fit') {
@@ -40,13 +49,12 @@ export function ZoomDialog({
   }
 
   return (
-    <div className="dialog-backdrop" onClick={onClose}>
+    <div className="modal-backdrop dialog-backdrop">
       <div
         {...modal}
-        className="format-cells-dialog zoom-dialog"
+        className="modal dlg zoom-dialog"
         role="dialog"
         aria-label={t('dlgZoomTitle')}
-        onClick={(event) => event.stopPropagation()}
         onKeyDown={(event) => {
           modal.onKeyDown(event)
           // A focused button (Cancel) keeps its own Enter activation.
@@ -56,65 +64,74 @@ export function ZoomDialog({
           }
         }}
       >
-        <header>{t('dlgZoomTitle')}</header>
-        <section className="dialog-body">
-          <fieldset className="zoom-choices">
-            <legend>{t('dlgZoomMagnification')}</legend>
-            {PRESETS.map((value) => (
-              <label key={value} className="dialog-check">
-                <input
-                  type="radio"
-                  name="zoom-choice"
-                  autoFocus={choice === value}
-                  checked={choice === value}
-                  onChange={() => setChoice(value)}
-                />
-                {value}%
-              </label>
-            ))}
-            <label className="dialog-check">
-              <input
-                type="radio"
-                name="zoom-choice"
-                checked={choice === 'fit'}
-                onChange={() => setChoice('fit')}
-              />
-              {t('dlgZoomFitSelection')}
-            </label>
-            <label className="dialog-check zoom-custom">
-              <input
-                type="radio"
-                name="zoom-choice"
-                checked={choice === 'custom'}
-                onChange={() => setChoice('custom')}
-              />
-              {t('dlgZoomCustom')}
-              <input
-                type="number"
-                min={SHEET_ZOOM_MIN}
-                max={SHEET_ZOOM_MAX}
-                autoFocus={choice === 'custom'}
-                value={custom}
-                onFocus={() => setChoice('custom')}
-                onChange={(event) => {
-                  setCustom(event.target.value)
-                  setError(false)
-                }}
-              />
-              %
-            </label>
-          </fieldset>
-          {error && (
-            <p className="dialog-note dialog-error" role="alert">
-              {t('dlgZoomRangeError', { min: SHEET_ZOOM_MIN, max: SHEET_ZOOM_MAX })}
-            </p>
-          )}
-        </section>
-        <div className="dialog-actions">
-          <button className="secondary" onClick={onClose}>
+        <h2>{dialogTitle(t('dlgZoomTitle'))}</h2>
+        <div className="dlg-body">
+          <div className="dlg-panel dlg-one">
+            <section className="dlg-group">
+              <h3>{t('dlgZoomMagnification')}</h3>
+              <div
+                className="dlg-check-list"
+                role="radiogroup"
+                aria-label={t('dlgZoomMagnification')}
+              >
+                {PRESETS.map((value) => (
+                  <label key={value} className="dlg-check">
+                    <input
+                      type="radio"
+                      name="zoom-choice"
+                      autoFocus={choice === value}
+                      checked={choice === value}
+                      onChange={() => choose(value)}
+                    />
+                    {value}%
+                  </label>
+                ))}
+                <label className="dlg-check">
+                  <input
+                    type="radio"
+                    name="zoom-choice"
+                    checked={choice === 'fit'}
+                    onChange={() => choose('fit')}
+                  />
+                  {t('dlgZoomFitSelection')}
+                </label>
+                <div className="zoom-custom-row">
+                  <label className="dlg-check">
+                    <input
+                      type="radio"
+                      name="zoom-choice"
+                      checked={choice === 'custom'}
+                      onChange={() => choose('custom')}
+                    />
+                    {t('dlgZoomCustom')}
+                  </label>
+                  <NumberSpin unit="%">
+                    <input
+                      type="number"
+                      aria-label={t('dlgZoomCustom')}
+                      min={SHEET_ZOOM_MIN}
+                      max={SHEET_ZOOM_MAX}
+                      autoFocus={choice === 'custom'}
+                      value={custom}
+                      {...invalid('custom')}
+                      onFocus={() => setChoice('custom')}
+                      onChange={(event) => {
+                        setCustom(event.target.value)
+                        setError(false)
+                      }}
+                    />
+                  </NumberSpin>
+                  {slot(error ? 'custom' : 'end')}
+                </div>
+              </div>
+            </section>
+          </div>
+        </div>
+        <div className="modal-actions">
+          <button type="button" onClick={onClose}>
             {t('dlgCancel')}
           </button>
-          <button className="primary-action" onClick={apply}>
+          <button type="button" className="primary" disabled={error} onClick={apply}>
             {t('dlgOk')}
           </button>
         </div>

@@ -76,6 +76,34 @@ function cutLabel(text: string, max: number): string {
   return text.slice(0, end)
 }
 
+/**
+ * The name offered for newly withheld content: `name` and the next free number.
+ *
+ * The label is the one part of a mark a model reads, so the offer is made from
+ * the names already in the file and never from what is being withheld. Two
+ * contents under one name are one thing to the model, so the number goes on
+ * from the highest one in the file, in whichever language it was given
+ * (`names` holds the default name in all of them), and skips a name the reader
+ * typed.
+ */
+export function nextDefaultLabel(
+  name: string,
+  names: readonly string[],
+  existing: readonly string[],
+): string {
+  // the stricter carrier's form: two names it cannot tell apart are one name
+  const fold = (label: string): string => sanitizeLabel(label, { forComment: true }).toLowerCase()
+  const taken = new Set(existing.map(fold))
+  const defaults = new Set([name, ...names].map(fold))
+  let n = 1
+  for (const label of taken) {
+    const numbered = /^(.*?)\s*(\d{1,9})$/.exec(label)
+    if (numbered && defaults.has(numbered[1]!)) n = Math.max(n, Number(numbered[2]) + 1)
+  }
+  while (taken.has(fold(`${name} ${n}`))) n += 1
+  return `${name} ${n}`
+}
+
 /** What the model reads in place of the withheld words. */
 export function placeholderSource(label: string): string {
   return `${OPEN}${sanitizeLabel(label) || 'private'}${CLOSE}`

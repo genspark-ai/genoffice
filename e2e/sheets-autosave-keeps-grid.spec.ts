@@ -3,8 +3,11 @@ import { execSync } from 'node:child_process'
 import { copyFile, mkdtemp, readdir } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import type { Page } from '@playwright/test'
 import { launchShell, closeAndSaveVideo, waitForPageWithUrl } from './helpers'
+import { pressCell } from './sheets-grid'
+
+// sheets-grid asks the grid engine where a cell is; exposed only under this env var
+process.env.GENOFFICE_DEBUG_HOOKS = '1'
 
 /**
  * AutoSave used to reopen the workbook after every write: the grid was torn
@@ -12,19 +15,6 @@ import { launchShell, closeAndSaveVideo, waitForPageWithUrl } from './helpers'
  * closed under the reader, losing what had been typed (genoffice#3207).
  */
 const FIXTURE = resolve(__dirname, '../apps/sheets/fixtures/generated/compatibility-basic.xlsx')
-
-async function freeCell(page: Page): Promise<{ x: number; y: number }> {
-  const grid = await page.evaluate(() => {
-    for (const canvas of document.querySelectorAll('canvas')) {
-      const rect = canvas.getBoundingClientRect()
-      if (rect.width > 500 && rect.height > 300) return { x: rect.x, y: rect.y }
-    }
-    return null
-  })
-  if (!grid) throw new Error('worksheet canvas not found')
-  // a column to the right of the fixture's own cells, row 1
-  return { x: grid.x + 46 + 5 * 88 + 40, y: grid.y + 24 + 12 }
-}
 
 function textIn(path: string): string {
   return execSync(
@@ -81,8 +71,8 @@ async function autoSaveKeepsGrid(kind: 'file' | 'new workbook'): Promise<void> {
     // the AutoSave tick runs every 30 s and when the window loses focus
     const autoSaveTick = () => sheets.evaluate(() => window.dispatchEvent(new Event('blur')))
 
-    const cell = await freeCell(sheets)
-    await sheets.mouse.click(cell.x, cell.y)
+    // F1: to the right of the fixture's own cells
+    await pressCell(sheets, 0, 5)
     await sheets.keyboard.type('first', { delay: 40 })
     await sheets.keyboard.press('Enter')
     await sheets.waitForTimeout(400)

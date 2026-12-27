@@ -67,5 +67,17 @@ export function parsePageRanges(input: string, max: number): number[] | null {
   }
   return out.size > 0 ? [...out].sort((x, y) => x - y) : null
 }
+
+/** The typed pages cannot be used. "2-" is not wrong yet: its end is still being typed. */
+export function isWrongPageRange(input: string, max: number): boolean {
+  return input.trim() !== '' && parsePageRanges(input.replace(/[-–]\s*$/, ''), max) === null
+}
+
+/** The typed number is not a whole one from `min` to `max`; an empty field is missing, not wrong */
+export function isWrongInteger(input: string, min: number, max = Infinity): boolean {
+  const n = Number(input)
+  return input.trim() !== '' && !(Number.isInteger(n) && n >= min && n <= max)
+}
+
 /** Page bitmap budget: at 800% a hi-dpi Letter page would otherwise be ~125M px */
 export const MAX_PAGE_RENDER_PIXELS = 48_000_000

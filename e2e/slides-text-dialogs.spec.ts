@@ -164,6 +164,18 @@ const boxText = (page: Page) =>
 
 const ok = (page: Page) => page.locator('.modal .modal-actions button.primary').click()
 
+/** a list or colour field of the open dialog, and a text field */
+const list = (page: Page, name: string) =>
+  page.locator('.modal').getByRole('button', { name, exact: true })
+const field = (page: Page, name: string) =>
+  page.locator('.modal').getByRole('textbox', { name, exact: true })
+
+/** pick an entry of a list by its value: the underline styles are drawn, not named */
+async function choose(page: Page, name: string, value: string): Promise<void> {
+  await list(page, name).click()
+  await page.locator(`.modal [role="option"][data-value="${value}"]`).click()
+}
+
 /** two frames on: the page has drawn the slide the last edit sent back, which a dialog opens from */
 const drawn = (page: Page) =>
   page.evaluate(
@@ -180,8 +192,8 @@ test('Format > Font sets the selected shape, then the text selection without lea
     await page.locator('.stage-wrap').first().click()
 
     await openFromFormatMenu(deck, 'Font…')
-    await modal.locator('select').first().selectOption('boldItalic')
-    await modal.locator('label', { hasText: 'Font size:' }).locator('input').fill('24')
+    await choose(page, 'Font style', 'boldItalic')
+    await field(page, 'Font size').fill('24')
     await modal.getByLabel('Strikethrough', { exact: true }).check()
     await page.screenshot({ path: 'e2e/artifacts/screenshots/slides-font-dialog.png' })
     await ok(page)
@@ -200,7 +212,7 @@ test('Format > Font sets the selected shape, then the text selection without lea
     await expect(editor).toBeFocused()
     await page.keyboard.press('ControlOrMeta+a')
     await openFromFormatMenu(deck, 'Font…')
-    await modal.locator('select').nth(1).selectOption('sng')
+    await choose(page, 'Underline style', 'sng')
     await ok(page)
     await expect(modal).toHaveCount(0)
     await expect(editor).toBeFocused()
@@ -257,7 +269,6 @@ test('Format > Font sets casing, an underline style with a colour and a double s
   const { page } = deck
   try {
     const modal = page.locator('.modal')
-    const field = (label: string) => modal.locator('label', { hasText: label })
     await page.locator('.stage-wrap').first().click()
     await page.keyboard.type('abc def ghi')
     const editor = page.locator('.slide-text-editor')
@@ -278,9 +289,12 @@ test('Format > Font sets casing, an underline style with a colour and a double s
     await selectTyped(page, 'ghi')
     await openFromFormatMenu(deck, 'Font…')
     await expect(modal.getByLabel('Small caps', { exact: true })).not.toBeChecked()
-    await field('Underline style:').locator('select').selectOption('wavy')
-    await modal.getByLabel('Automatic', { exact: true }).uncheck()
-    await field('Underline color:').locator('input').fill('#00aa00')
+    await choose(page, 'Underline style', 'wavy')
+    await expect(list(page, 'Underline color')).toHaveText('Automatic')
+    await list(page, 'Underline color').click()
+    await modal.locator('.gcp-more input').fill('#00aa00')
+    await list(page, 'Underline color').click()
+    await expect(modal.locator('.gcp-palette')).toHaveCount(0)
     await modal.getByLabel('Double strikethrough', { exact: true }).check()
     await page.screenshot({ path: 'e2e/artifacts/screenshots/slides-font-dialog-runs.png' })
     await ok(page)
@@ -291,8 +305,8 @@ test('Format > Font sets casing, an underline style with a colour and a double s
     // the dialog reopens on the same words with what was set
     await selectTyped(page, 'ghi')
     await openFromFormatMenu(deck, 'Font…')
-    await expect(field('Underline style:').locator('select')).toHaveValue('wavy')
-    await expect(field('Underline color:').locator('input')).toHaveValue('#00aa00')
+    await expect(list(page, 'Underline style')).toHaveAttribute('data-value', 'wavy')
+    await expect(list(page, 'Underline color')).toHaveAttribute('data-value', '00AA00')
     await expect(modal.getByLabel('Double strikethrough', { exact: true })).toBeChecked()
     await expect(modal.getByLabel('Strikethrough', { exact: true })).not.toBeChecked()
     await page.keyboard.press('Escape')
@@ -346,17 +360,16 @@ test('Format > Paragraph sets alignment, spacing and line spacing in one step', 
     const modal = page.locator('.modal')
     await page.locator('.stage-wrap').first().click()
 
-    const field = (label: string) => modal.locator('label', { hasText: label })
     await openFromFormatMenu(deck, 'Paragraph…')
     // the dialog opens with what the paragraph has
-    await expect(field('Special:').locator('select')).toHaveValue('none')
-    await expect(field('Before:').locator('input')).toHaveValue('0')
-    await expect(field('Line Spacing:').locator('select')).toHaveValue('single')
-    await field('Alignment:').locator('select').selectOption('right')
-    await field('Before:').locator('input').fill('6')
-    await field('After:').locator('input').fill('12')
-    await field('Line Spacing:').locator('select').selectOption('multiple')
-    await field('At:').locator('input').fill('1.5')
+    await expect(list(page, 'Special')).toHaveAttribute('data-value', 'none')
+    await expect(field(page, 'Before')).toHaveValue('0')
+    await expect(list(page, 'Line Spacing')).toHaveAttribute('data-value', 'single')
+    await choose(page, 'Alignment', 'right')
+    await field(page, 'Before').fill('6')
+    await field(page, 'After').fill('12')
+    await choose(page, 'Line Spacing', 'multiple')
+    await field(page, 'At').fill('1.5')
     await page.screenshot({ path: 'e2e/artifacts/screenshots/slides-paragraph-dialog.png' })
     await ok(page)
     await expect(modal).toHaveCount(0)
@@ -386,15 +399,14 @@ test('Format > Paragraph indents the text and sets an exact line spacing; Font s
   const { page } = deck
   try {
     const modal = page.locator('.modal')
-    const field = (label: string) => modal.locator('label', { hasText: label })
     await page.locator('.stage-wrap').first().click()
 
     await openFromFormatMenu(deck, 'Paragraph…')
-    await field('Before text:').locator('input').fill('0.5 in')
-    await field('Special:').locator('select').selectOption('hanging')
-    await field('By:').locator('input').fill('0.25 in')
-    await field('Line Spacing:').locator('select').selectOption('exactly')
-    await field('At:').locator('input').fill('20')
+    await field(page, 'Before text').fill('0.5 in')
+    await choose(page, 'Special', 'hanging')
+    await field(page, 'By').fill('0.25 in')
+    await choose(page, 'Line Spacing', 'exactly')
+    await field(page, 'At').fill('20')
     await ok(page)
     await expect(modal).toHaveCount(0)
 
@@ -406,9 +418,9 @@ test('Format > Paragraph indents the text and sets an exact line spacing; Font s
     // the dialog reopens with what was set
     await drawn(page)
     await openFromFormatMenu(deck, 'Paragraph…')
-    await expect(field('Special:').locator('select')).toHaveValue('hanging')
-    await expect(field('Line Spacing:').locator('select')).toHaveValue('exactly')
-    await expect(field('At:').locator('input')).toHaveValue('20')
+    await expect(list(page, 'Special')).toHaveAttribute('data-value', 'hanging')
+    await expect(list(page, 'Line Spacing')).toHaveAttribute('data-value', 'exactly')
+    await expect(field(page, 'At')).toHaveValue('20')
     await page.keyboard.press('Escape')
     await expect(modal).toHaveCount(0)
 
@@ -417,8 +429,8 @@ test('Format > Paragraph indents the text and sets an exact line spacing; Font s
     const editor = page.locator('.slide-text-editor')
     await expect(editor).toBeFocused()
     await openFromFormatMenu(deck, 'Paragraph…')
-    await field('Before text:').locator('input').fill('1 in')
-    await field('At:').locator('input').fill('24')
+    await field(page, 'Before text').fill('1 in')
+    await field(page, 'At').fill('24')
     await ok(page)
     await expect(modal).toHaveCount(0)
     await expect(editor).toBeFocused()
@@ -435,8 +447,8 @@ test('Format > Paragraph indents the text and sets an exact line spacing; Font s
     await openFromFormatMenu(deck, 'Font…')
     await modal.locator('label', { hasText: 'Small caps' }).locator('input').check()
     await modal.getByRole('tab', { name: 'Character Spacing' }).click()
-    await field('Spacing:').locator('select').selectOption('expanded')
-    await field('By:').locator('input').fill('2')
+    await choose(page, 'Spacing', 'expanded')
+    await field(page, 'By').fill('2')
     await ok(page)
     await expect(modal).toHaveCount(0)
 

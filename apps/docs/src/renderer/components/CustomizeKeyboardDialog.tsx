@@ -4,6 +4,7 @@
  * template here) or the open document, which then carries the keys in its
  * Customizations part for the commands Word has a name for.
  */
+import { fieldLabel } from '@genoffice/ui'
 import { useEffect, useState } from 'react'
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react'
 import type { StyleInfo } from '@genoffice/docx-engine'
@@ -220,95 +221,124 @@ export function CustomizeKeyboardDialog({
     setCurrentKey(null)
   }
 
+  const saveInField = (
+    <label className="ck-save-in">
+      {fieldLabel(t('appCkSaveIn'))}
+      <select
+        className="dlg-input"
+        aria-label={t('appCkSaveIn')}
+        value={inDocument ? 'document' : 'machine'}
+        onChange={(e) => {
+          setSaveIn(e.target.value === 'document' ? 'document' : 'machine')
+          setCurrentKey(null)
+        }}
+      >
+        <option value="machine">{t('appCkThisComputer')}</option>
+        {canSaveInDocument && <option value="document">{documentName}</option>}
+      </select>
+    </label>
+  )
+
   return (
-    <div
-      className="modal-backdrop"
-      ref={modalKeys.ref}
-      onKeyDown={modalKeys.onKeyDown}
-      onMouseDown={(e) => e.target === e.currentTarget && onClose()}
-    >
-      <div className="modal modal-customize-keyboard" role="dialog" aria-label={t('appCkTitle')}>
+    <div className="modal-backdrop" ref={modalKeys.ref} onKeyDown={modalKeys.onKeyDown}>
+      <div
+        className="modal dlg review-dlg modal-customize-keyboard"
+        role="dialog"
+        aria-label={t('appCkTitle')}
+      >
         <h2>{t('appCkTitle')}</h2>
-        <div className="ck-lists">
-          <div className="ck-column ck-categories">
-            <span id="ck-categories-label">{t('appCkCategories')}</span>
-            <div className="ck-list" role="listbox" aria-labelledby="ck-categories-label">
-              {[...categories, ALL, FONTS, STYLES].map((name) => (
-                <button
-                  key={name}
-                  type="button"
-                  role="option"
-                  aria-selected={category === name}
-                  className={
-                    (category === name ? 'is-selected' : '') + (name === FONTS ? ' ck-sep' : '')
-                  }
-                  data-category={name === FONTS ? 'fonts' : name === STYLES ? 'styles' : undefined}
-                  onClick={() => setCategory(name)}
-                >
-                  {name === ALL
-                    ? t('appCkAllCommands')
-                    : name === FONTS
-                      ? t('ribbonFonts')
-                      : name === STYLES
-                        ? t('ribbonGroupStyles')
-                        : name}
-                </button>
-              ))}
-            </div>
-          </div>
-          <div className="ck-column ck-commands">
-            <span id="ck-commands-label">{t('appCkCommands')}</span>
-            <input
-              type="search"
-              className="ck-search"
-              placeholder={t('appCkSearch')}
-              aria-label={t('appCkSearch')}
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-            />
-            <div className="ck-list" role="listbox" aria-labelledby="ck-commands-label">
-              {shown.map((item) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  role="option"
-                  aria-selected={item.id === picked?.id}
-                  className={item.id === picked?.id ? 'is-selected' : ''}
-                  data-command={item.id}
-                  onClick={() => pick(item.id)}
-                >
-                  <span>{item.label}</span>
-                  <kbd>
-                    {effectiveChords(overrides, item.id)
-                      .map((c) => formatChord(c))
-                      .join(' / ')}
-                  </kbd>
-                </button>
-              ))}
-            </div>
-            {picked && valueOptions && (
-              <select
-                className="ck-value"
-                aria-label={picked.label}
-                value={pickedValue?.payload ?? ''}
-                onChange={(e) => {
-                  setValue(e.target.value)
-                  setCurrentKey(null)
-                }}
+        <div className="dlg-body ck-body">
+          <h3>{t('appCkSpecifyCommand')}</h3>
+          <div className="ck-lists">
+            <div className="ck-column ck-categories">
+              <span id="ck-categories-label">{fieldLabel(t('appCkCategories'))}</span>
+              <div
+                className="dlg-list ck-list"
+                role="listbox"
+                aria-labelledby="ck-categories-label"
               >
-                {valueOptions.map((option) => (
-                  <option key={option.payload} value={option.payload}>
-                    {option.label}
-                  </option>
+                {[...categories, ALL, FONTS, STYLES].map((name) => (
+                  <button
+                    key={name}
+                    type="button"
+                    role="option"
+                    aria-selected={category === name}
+                    className={
+                      (category === name ? 'is-selected' : '') + (name === FONTS ? ' ck-sep' : '')
+                    }
+                    data-category={
+                      name === FONTS ? 'fonts' : name === STYLES ? 'styles' : undefined
+                    }
+                    onClick={() => setCategory(name)}
+                  >
+                    {name === ALL
+                      ? t('appCkAllCommands')
+                      : name === FONTS
+                        ? t('ribbonFonts')
+                        : name === STYLES
+                          ? t('ribbonGroupStyles')
+                          : name}
+                  </button>
                 ))}
-              </select>
-            )}
+              </div>
+            </div>
+            <div className="ck-column ck-commands">
+              <span id="ck-commands-label">{fieldLabel(t('appCkCommands'))}</span>
+              <input
+                type="search"
+                className="dlg-input ck-search"
+                placeholder={t('appCkSearch')}
+                aria-label={t('appCkSearch')}
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+              />
+              <div className="dlg-list ck-list" role="listbox" aria-labelledby="ck-commands-label">
+                {shown.map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    role="option"
+                    aria-selected={item.id === picked?.id}
+                    className={item.id === picked?.id ? 'is-selected' : ''}
+                    data-command={item.id}
+                    onClick={() => pick(item.id)}
+                  >
+                    <span>{item.label}</span>
+                    <kbd>
+                      {effectiveChords(overrides, item.id)
+                        .map((c) => formatChord(c))
+                        .join(' / ')}
+                    </kbd>
+                  </button>
+                ))}
+              </div>
+              {picked && valueOptions && (
+                <select
+                  className="dlg-input ck-value"
+                  aria-label={picked.label}
+                  value={pickedValue?.payload ?? ''}
+                  onChange={(e) => {
+                    setValue(e.target.value)
+                    setCurrentKey(null)
+                  }}
+                >
+                  {valueOptions.map((option) => (
+                    <option key={option.payload} value={option.payload}>
+                      {option.label}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </div>
           </div>
-        </div>
-        <div className="ck-keys">
-          <div className="ck-column">
-            <span id="ck-current-label">{t('appCkCurrentKeys')}</span>
-            <div className="ck-list ck-current" role="listbox" aria-labelledby="ck-current-label">
+          <h3 className="ck-second">{t('appCkSpecifyShortcut')}</h3>
+          <div className="ck-keys">
+            <span id="ck-current-label">{fieldLabel(t('appCkCurrentKeys'))}</span>
+            <div
+              className="dlg-list ck-list ck-current"
+              role="listbox"
+              aria-labelledby="ck-current-label"
+            >
               {keys.map((chord) => (
                 <button
                   key={chord}
@@ -324,57 +354,42 @@ export function CustomizeKeyboardDialog({
             </div>
             <button
               type="button"
-              className="ck-btn"
+              className="dlg-options ck-btn"
               disabled={!command || !currentKey}
               onClick={remove}
             >
               {t('ribbonFitRemove')}
             </button>
-          </div>
-          <div className="ck-column">
-            <label htmlFor="ck-press">{t('appCkPressNew')}</label>
+            <label htmlFor="ck-press">{fieldLabel(t('appCkPressNew'))}</label>
             <input
               id="ck-press"
-              className="ck-press"
+              className="dlg-input ck-press"
               readOnly
               value={pressed ? formatChord(pressed) : ''}
               onKeyDown={onShortcutKey}
             />
-            <p className="ck-note" role="status">
-              {pressedNote}
-            </p>
             <button
               type="button"
-              className="ck-btn"
+              className="dlg-options ck-btn"
               disabled={!command || !assignable}
               onClick={assign}
             >
               {t('appCkAssign')}
             </button>
+            <p className="ck-note" role="status">
+              {pressedNote}
+            </p>
+          </div>
+          <div className="ck-description">
+            <span>{fieldLabel(t('appCkDescription'))}</span>
+            <p>{command ? command.path || t('appCkNoMenu') : ''}</p>
           </div>
         </div>
-        <div className="ck-description">
-          <span>{t('appCkDescription')}</span>
-          <p>{command ? command.path || t('appCkNoMenu') : ''}</p>
-        </div>
-        <label className="ck-save-in">
-          {t('appCkSaveIn')}
-          <select
-            aria-label={t('appCkSaveIn')}
-            value={inDocument ? 'document' : 'machine'}
-            onChange={(e) => {
-              setSaveIn(e.target.value === 'document' ? 'document' : 'machine')
-              setCurrentKey(null)
-            }}
-          >
-            <option value="machine">{t('appCkThisComputer')}</option>
-            {canSaveInDocument && <option value="document">{documentName}</option>}
-          </select>
-        </label>
         {confirmReset ? (
           <div className="ck-confirm" role="alertdialog" aria-label={t('appCkResetAll')}>
             <p>{t('appCkResetConfirm')}</p>
             <div className="modal-actions">
+              {saveInField}
               <button type="button" onClick={() => setConfirmReset(false)}>
                 {t('appCancel')}
               </button>
@@ -394,6 +409,7 @@ export function CustomizeKeyboardDialog({
           </div>
         ) : (
           <div className="modal-actions">
+            {saveInField}
             <button
               type="button"
               className="ck-reset"

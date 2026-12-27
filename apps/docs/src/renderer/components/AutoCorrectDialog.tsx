@@ -1,4 +1,5 @@
 /** Word's Tools ▸ AutoCorrect Options…: every switch and list applies as it is changed. */
+import { fieldLabel } from '@genoffice/ui'
 import { useState, type ReactNode } from 'react'
 import {
   autocorrectLists,
@@ -52,12 +53,15 @@ function EntryTable({
   onChange,
   disabled,
   selection,
+  action,
 }: {
   entries: ReplaceEntry[]
   onChange: (next: ReplaceEntry[]) => void
   disabled: boolean
   /** AutoCorrect tab only: what is selected in the document, offered as a formatted replacement */
   selection?: AutoCorrectSelection | null
+  /** a button at the far end of the Add / Delete row */
+  action?: ReactNode
 }) {
   const { t } = useI18n()
   const [from, setFrom] = useState('')
@@ -72,9 +76,10 @@ function EntryTable({
     <div className="ac-entries">
       <div className="ac-entry-fields">
         <label>
-          {t('appAcReplaceLabel')}
+          {fieldLabel(t('appAcReplaceLabel'))}
           <input
             type="text"
+            className="dlg-input"
             value={from}
             spellCheck={false}
             disabled={disabled}
@@ -82,9 +87,10 @@ function EntryTable({
           />
         </label>
         <label>
-          {t('appAcWithLabel')}
+          {fieldLabel(t('appAcWithLabel'))}
           <input
             type="text"
+            className="dlg-input"
             value={to}
             spellCheck={false}
             disabled={disabled}
@@ -109,7 +115,7 @@ function EntryTable({
           ))}
         </div>
       )}
-      <div className="ac-table" role="listbox" aria-label={t('appAcReplaceLabel')}>
+      <div className="dlg-list ac-table" role="listbox" aria-label={t('appAcReplaceLabel')}>
         {entries.map(([f, w, entryHtml]) => (
           <button
             key={f}
@@ -130,7 +136,7 @@ function EntryTable({
           </button>
         ))}
       </div>
-      <div className="ac-entry-actions">
+      <div className="ac-entry-actions dlg-buttons">
         <button
           type="button"
           disabled={disabled || from.trim() === '' || to === ''}
@@ -149,6 +155,12 @@ function EntryTable({
         >
           {t('ribbonGroupDelete')}
         </button>
+        {action && (
+          <>
+            <span className="dlg-actions-gap" />
+            {action}
+          </>
+        )}
       </div>
     </div>
   )
@@ -174,6 +186,7 @@ function WordList({
           {label}
           <input
             type="text"
+            className="dlg-input"
             value={word}
             spellCheck={false}
             autoFocus
@@ -181,7 +194,7 @@ function WordList({
           />
         </label>
       </div>
-      <div className="ac-table" role="listbox" aria-label={label}>
+      <div className="dlg-list ac-table" role="listbox" aria-label={label}>
         {words.map((w) => (
           <button
             key={w}
@@ -195,26 +208,30 @@ function WordList({
           </button>
         ))}
       </div>
-      <div className="ac-entry-actions">
+      <div className="ac-plus-minus">
         <button
           type="button"
+          aria-label={t('ribbonAdd')}
+          title={t('ribbonAdd')}
           disabled={typed === '' || known}
           onClick={() => {
             onChange([...words, typed].sort((a, b) => a.localeCompare(b)))
             setWord('')
           }}
         >
-          {t('ribbonAdd')}
+          +
         </button>
         <button
           type="button"
+          aria-label={t('ribbonGroupDelete')}
+          title={t('ribbonGroupDelete')}
           disabled={!known}
           onClick={() => {
             onChange(words.filter((w) => w !== typed))
             setWord('')
           }}
         >
-          {t('ribbonGroupDelete')}
+          {'\u2212'}
         </button>
       </div>
     </div>
@@ -243,10 +260,9 @@ function ExceptionsDialog({
         e.stopPropagation()
         keys.onKeyDown(e)
       }}
-      onMouseDown={(e) => e.target === e.currentTarget && onClose()}
     >
       <div
-        className="modal protect-dialog autocorrect-dialog ac-exceptions"
+        className="modal dlg review-dlg protect-dialog autocorrect-dialog ac-exceptions"
         role="dialog"
         aria-label={t('appAcExceptionsTitle')}
       >
@@ -265,21 +281,23 @@ function ExceptionsDialog({
             </button>
           ))}
         </div>
-        {tab === 'firstLetter' ? (
-          <WordList
-            key="firstLetter"
-            label={t('appAcExDontCapitalizeAfter')}
-            words={firstLetter}
-            onChange={(next) => onChange('firstLetter', next)}
-          />
-        ) : (
-          <WordList
-            key="initialCaps"
-            label={t('appAcExDontCorrect')}
-            words={initialCaps}
-            onChange={(next) => onChange('initialCaps', next)}
-          />
-        )}
+        <div className="dlg-body">
+          {tab === 'firstLetter' ? (
+            <WordList
+              key="firstLetter"
+              label={fieldLabel(t('appAcExDontCapitalizeAfter'))}
+              words={firstLetter}
+              onChange={(next) => onChange('firstLetter', next)}
+            />
+          ) : (
+            <WordList
+              key="initialCaps"
+              label={t('appAcExDontCorrect')}
+              words={initialCaps}
+              onChange={(next) => onChange('initialCaps', next)}
+            />
+          )}
+        </div>
         <div className="modal-actions">
           <button className="btn-primary" onClick={onClose}>
             {t('appClose')}
@@ -309,15 +327,16 @@ function FunctionsDialog({
         e.stopPropagation()
         keys.onKeyDown(e)
       }}
-      onMouseDown={(e) => e.target === e.currentTarget && onClose()}
     >
       <div
-        className="modal protect-dialog autocorrect-dialog ac-exceptions"
+        className="modal dlg review-dlg protect-dialog autocorrect-dialog ac-exceptions"
         role="dialog"
         aria-label={t('appAcFunctionsTitle')}
       >
         <h2>{t('appAcFunctionsTitle')}</h2>
-        <WordList label={t('appAcFunctionsHint')} words={functions} onChange={onChange} />
+        <div className="dlg-body">
+          <WordList label={t('appAcFunctionsHint')} words={functions} onChange={onChange} />
+        </div>
         <div className="modal-actions">
           <button className="btn-primary" onClick={onClose}>
             {t('appClose')}
@@ -345,21 +364,23 @@ function AutoTextTab({
   )
   const entry = entries.find((e) => e.name === typed)
   return (
-    <>
+    <section className="dlg-group ac-fill">
       {switchRow}
-      <div className="ac-entries">
+      <div className="ac-entries ac-with-preview">
         <div className="ac-entry-fields">
           <label>
-            {t('appAcAutoTextEntries')}
+            {fieldLabel(t('appAcAutoTextEntries'))}
             <input
               type="text"
+              className="dlg-input"
               value={name}
               spellCheck={false}
               onChange={(e) => setName(e.target.value)}
             />
           </label>
         </div>
-        <div className="ac-table" role="listbox" aria-label={t('appAcAutoTextEntries')}>
+        <h3 className="protect-section-title">{t('ribbonPbPreview')}</h3>
+        <div className="dlg-list ac-table" role="listbox" aria-label={t('appAcAutoTextEntries')}>
           {entries.map((e) => (
             <button
               key={`${e.from ?? ''}:${e.name}`}
@@ -374,7 +395,8 @@ function AutoTextTab({
             </button>
           ))}
         </div>
-        <div className="ac-entry-actions">
+        <p className="dlg-preview fld-hint ac-preview">{entry?.text.slice(0, 240)}</p>
+        <div className="ac-entry-actions dlg-buttons">
           <button
             type="button"
             disabled={typed === '' || autoText.suggestedName === ''}
@@ -394,8 +416,12 @@ function AutoTextTab({
           </button>
         </div>
         <label className="ac-look-in">
-          {t('appAcLookIn')}
-          <select value={place} onChange={(e) => setLookIn(e.target.value as typeof lookIn)}>
+          {fieldLabel(t('appAcLookIn'))}
+          <select
+            className="dlg-input"
+            value={place}
+            onChange={(e) => setLookIn(e.target.value as typeof lookIn)}
+          >
             <option value="all">{t('appAcAllTemplates')}</option>
             <option value="normal">{t('appAcNormalTemplate')}</option>
             {autoText.documentName !== null && (
@@ -403,10 +429,8 @@ function AutoTextTab({
             )}
           </select>
         </label>
-        <h3 className="protect-section-title">{t('ribbonPbPreview')}</h3>
-        <p className="fld-hint ac-preview">{entry?.text.slice(0, 240)}</p>
       </div>
-    </>
+    </section>
   )
 }
 
@@ -463,14 +487,9 @@ export function AutoCorrectDialog({
   const heading = (label: StringKey) => <h3 className="protect-section-title">{t(label)}</h3>
 
   return (
-    <div
-      className="modal-backdrop"
-      ref={modalKeys.ref}
-      onKeyDown={modalKeys.onKeyDown}
-      onMouseDown={(e) => e.target === e.currentTarget && onClose()}
-    >
+    <div className="modal-backdrop" ref={modalKeys.ref} onKeyDown={modalKeys.onKeyDown}>
       <div
-        className="modal protect-dialog autocorrect-dialog"
+        className="modal dlg review-dlg protect-dialog autocorrect-dialog"
         role="dialog"
         aria-label={t('appAcTitle')}
       >
@@ -490,93 +509,121 @@ export function AutoCorrectDialog({
             </button>
           ))}
         </div>
-        {tab === 'autocorrect' && (
-          <>
-            {check('smartButton', 'appAcSmartButton')}
-            <div className="ac-with-button">
-              <div>
-                {check('twoInitialCaps', 'appAcTwoCaps')}
-                {check('capitalize', 'appAcCapitalize')}
-                {check('capitalizeDays', 'appAcDays')}
-                {check('capitalizeCells', 'appAcCells')}
-              </div>
-              <button type="button" onClick={() => setExceptions(true)}>
-                {t('appAcExceptions')}
-              </button>
-            </div>
-            {check('replaceText', 'appAcReplaceText')}
-            <EntryTable
-              entries={lists.replace}
-              selection={selection}
-              disabled={!prefs.enabled || !prefs.replaceText}
-              onChange={(next) => setList('replace', next)}
-            />
-            {check('spellSuggest', 'appAcSpellSuggest')}
-            <p className="fld-hint">{t('appAcUndoHint')}</p>
-            {heading('appAcPasteHeading')}
-            <p className="modal-desc">{t('appAcPasteFromOther')}</p>
-            {PASTE_MODES.map(([mode, key]) => (
-              <label key={mode} className="protect-check">
-                <input
-                  type="radio"
-                  name="default-paste-mode"
-                  checked={pasteMode === mode}
-                  onChange={() => pickPasteMode(mode)}
+        <div className="dlg-body">
+          {tab === 'autocorrect' && (
+            <>
+              <section className="dlg-group">
+                {check('smartButton', 'appAcSmartButton')}
+                <div className="ac-indent">
+                  {check('twoInitialCaps', 'appAcTwoCaps')}
+                  {check('capitalize', 'appAcCapitalize')}
+                  {check('capitalizeDays', 'appAcDays')}
+                  {check('capitalizeCells', 'appAcCells')}
+                </div>
+                {check('replaceText', 'appAcReplaceText')}
+                <button
+                  type="button"
+                  className="dlg-options ac-exceptions-button"
+                  onClick={() => setExceptions(true)}
+                >
+                  {t('appAcExceptions')}
+                </button>
+                <EntryTable
+                  entries={lists.replace}
+                  selection={selection}
+                  disabled={!prefs.enabled || !prefs.replaceText}
+                  onChange={(next) => setList('replace', next)}
                 />
-                <span className="ctl" aria-hidden="true" />
-                {t(key)}
-              </label>
-            ))}
-          </>
-        )}
-        {tab === 'math' && (
-          <>
-            {check('mathOutside', 'appAcMathOutside')}
-            <p className="fld-hint">{t('appAcMathConflict')}</p>
-            {check('mathInside', 'appAcReplaceText')}
-            <EntryTable
-              entries={lists.math}
-              disabled={!prefs.enabled || (!prefs.mathOutside && !prefs.mathInside)}
-              onChange={(next) => setList('math', next)}
+                {check('spellSuggest', 'appAcSpellSuggest')}
+                <p className="fld-hint">{t('appAcUndoHint')}</p>
+              </section>
+              <section className="dlg-group">
+                {heading('appAcPasteHeading')}
+                <p className="modal-desc">{fieldLabel(t('appAcPasteFromOther'))}</p>
+                {PASTE_MODES.map(([mode, key]) => (
+                  <label key={mode} className="protect-check">
+                    <input
+                      type="radio"
+                      name="default-paste-mode"
+                      checked={pasteMode === mode}
+                      onChange={() => pickPasteMode(mode)}
+                    />
+                    <span className="ctl" aria-hidden="true" />
+                    {t(key)}
+                  </label>
+                ))}
+              </section>
+            </>
+          )}
+          {tab === 'math' && (
+            <section className="dlg-group ac-fill">
+              {check('mathOutside', 'appAcMathOutside')}
+              <p className="fld-hint">{t('appAcMathConflict')}</p>
+              {check('mathInside', 'appAcReplaceText')}
+              <EntryTable
+                entries={lists.math}
+                disabled={!prefs.enabled || (!prefs.mathOutside && !prefs.mathInside)}
+                onChange={(next) => setList('math', next)}
+                action={
+                  <button type="button" onClick={() => setFunctions(true)}>
+                    {t('appAcRecognizedFunctions')}
+                  </button>
+                }
+              />
+            </section>
+          )}
+          {tab === 'autoformat' && (
+            <>
+              <section className="dlg-group">
+                {heading('appAcApplyHeading')}
+                <div className="ac-two-columns">
+                  <div>
+                    {check('autoBullets', 'appAcBullets')}
+                    {check('autoNumbers', 'appAcNumbers')}
+                    {check('borderLines', 'appAcBorderLines')}
+                    {check('headingStyles', 'appAcHeadingStyles')}
+                  </div>
+                  <div>
+                    {check('tables', 'ribbonGroupTables')}
+                    {check('dateStyle', 'appAcDateStyle')}
+                    {check('indentSpaces', 'appAcIndentSpaces')}
+                  </div>
+                </div>
+              </section>
+              <section className="dlg-group">
+                {heading('appAcReplaceHeading')}
+                {check('asianSpaces', 'appAcAsianSpaces')}
+                {check('boldItalic', 'appAcBoldItalic')}
+                {check('fractions', 'appAcFractions')}
+                {check('hyperlinks', 'appAcHyperlinks')}
+                {check('parens', 'appAcParens')}
+                {check('ordinals', 'appAcOrdinals')}
+                {check('smartQuotes', 'appAcSmartQuotes')}
+                {check('dashes', 'appAcDashes')}
+              </section>
+              <section className="dlg-group">
+                {heading('appAcAutoHeading')}
+                <div className="ac-two-columns">
+                  <div>
+                    {check('defineStyles', 'appAcDefineStyles')}
+                    {check('tabIndents', 'appAcTabIndents')}
+                    {check('listStart', 'appAcListStart')}
+                  </div>
+                  <div>{check('closingPhrase', 'appAcClosingPhrase')}</div>
+                </div>
+              </section>
+            </>
+          )}
+          {tab === 'autotext' && (
+            <AutoTextTab
+              autoText={autoText}
+              switchRow={check('autoComplete', 'appAcAutoComplete')}
             />
-            <div className="ac-entry-actions">
-              <button type="button" onClick={() => setFunctions(true)}>
-                {t('appAcRecognizedFunctions')}
-              </button>
-            </div>
-          </>
-        )}
-        {tab === 'autoformat' && (
-          <>
-            {heading('appAcReplaceHeading')}
-            {check('autoBullets', 'appAcBullets')}
-            {check('autoNumbers', 'appAcNumbers')}
-            {check('borderLines', 'appAcBorderLines')}
-            {check('headingStyles', 'appAcHeadingStyles')}
-            {check('tables', 'ribbonGroupTables')}
-            {check('dateStyle', 'appAcDateStyle')}
-            {check('indentSpaces', 'appAcIndentSpaces')}
-            {heading('appAcAutoHeading')}
-            {check('asianSpaces', 'appAcAsianSpaces')}
-            {check('boldItalic', 'appAcBoldItalic')}
-            {check('fractions', 'appAcFractions')}
-            {check('hyperlinks', 'appAcHyperlinks')}
-            {check('parens', 'appAcParens')}
-            {check('ordinals', 'appAcOrdinals')}
-            {check('smartQuotes', 'appAcSmartQuotes')}
-            {check('dashes', 'appAcDashes')}
-            {heading('appAcAutoHeading')}
-            {check('defineStyles', 'appAcDefineStyles')}
-            {check('tabIndents', 'appAcTabIndents')}
-            {check('listStart', 'appAcListStart')}
-            {check('closingPhrase', 'appAcClosingPhrase')}
-          </>
-        )}
-        {tab === 'autotext' && (
-          <AutoTextTab autoText={autoText} switchRow={check('autoComplete', 'appAcAutoComplete')} />
-        )}
+          )}
+        </div>
         <div className="modal-actions">
           <button onClick={restore}>{t('appAcRestore')}</button>
+          <span className="dlg-actions-gap" />
           <button className="btn-primary" onClick={onClose}>
             {t('appClose')}
           </button>

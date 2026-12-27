@@ -29,10 +29,12 @@ import {
   PluginKey,
   TextSelection,
   type EditorState,
+  type Selection,
   type Transaction,
 } from '@tiptap/pm/state'
 import type { EditorView } from '@tiptap/pm/view'
 import { CellSelection, columnResizingPluginKey } from '@tiptap/pm/tables'
+import { cellsBetween } from './table-ops'
 
 /** the nearest table cell (or header cell) a resolved position sits in */
 function cellAncestor($pos: ResolvedPos): PmNode | null {
@@ -55,6 +57,31 @@ export function selectionCrossesCellBoundary(doc: PmNode, from: number, to: numb
   const b = cellAncestor(doc.resolve(to))
   // null === null: both ends outside any table, nothing to preserve
   return (a === null) !== (b === null) || (a !== null && b !== null && a !== b)
+}
+
+/**
+ * What a drag from `anchorPos` to `headPos` selects. prosemirror-tables puts a
+ * text range that ends at the very start of a paragraph in another cell back
+ * into the cell it starts in, which over empty cells leaves a bare caret. Such
+ * a range ends at the close of the paragraph before instead, and where the
+ * cell has no text there (every empty cell) the drag selects the cells it runs from
+ * and to, as in Word (genspark-ai/genoffice#3312).
+ */
+export function dragSelection(doc: PmNode, anchorPos: number, headPos: number): Selection {
+  const $anchor = doc.resolve(anchorPos)
+  const $head = doc.resolve(headPos)
+  const forward = headPos >= anchorPos
+  const $to = forward ? $head : $anchor
+  let to = $to.pos
+  const cells = $to.parentOffset === 0 ? cellsBetween($anchor, $head) : null
+  if (cells) {
+    const index = $to.index($to.depth - 1)
+    const before = index > 0 ? $to.node($to.depth - 1).child(index - 1) : null
+    // an empty paragraph before ends at its own start, which is pulled back all the same
+    if (!before?.isTextblock || before.content.size === 0) return cells
+    to = $to.before() - 1
+  }
+  return TextSelection.create(doc, forward ? anchorPos : headPos, to)
 }
 
 /**
@@ -205,12 +232,8 @@ export const CrossCellDrag = Extension.create({
                 const coords = view.posAtCoords({ left: move.clientX, top: move.clientY })
                 if (!coords || coords.pos === anchorPos) return
                 if (anchorPos > view.state.doc.content.size) return
-                const { anchor, head } =
-                  coords.pos >= anchorPos
-                    ? { anchor: anchorPos, head: coords.pos }
-                    : { anchor: coords.pos, head: anchorPos }
                 view.dispatch(
-                  view.state.tr.setSelection(TextSelection.create(view.state.doc, anchor, head)),
+                  view.state.tr.setSelection(dragSelection(view.state.doc, anchorPos, coords.pos)),
                 )
               }
               const onUp = (): void => cleanup()

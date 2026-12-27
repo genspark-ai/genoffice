@@ -107,14 +107,9 @@ export function SymbolDialog({
     )
   }
   return (
-    <div
-      className="modal-backdrop"
-      ref={keys.ref}
-      onKeyDown={keys.onKeyDown}
-      onMouseDown={(e) => e.target === e.currentTarget && onClose()}
-    >
+    <div className="modal-backdrop" ref={keys.ref} onKeyDown={keys.onKeyDown}>
       <form
-        className="modal gs-form tco-dialog symbol-dialog"
+        className="modal dlg ins ins-one gs-form tco-dialog symbol-dialog"
         noValidate
         onSubmit={(e) => {
           e.preventDefault()
@@ -144,28 +139,38 @@ export function SymbolDialog({
           </button>
         </div>
         {tab === 'special' && (
-          <div className="symbol-special-list" role="listbox" aria-label={t('ribbonSymTabSpecial')}>
-            {SPECIAL_CHARS.map(([name, char]) => (
-              <button
-                key={name}
-                type="button"
-                role="option"
-                aria-selected={char === special}
-                className={char === special ? 'active' : ''}
-                onClick={() => setSpecial(char)}
-                onDoubleClick={() => onInsert(char)}
-              >
-                <span className="symbol-special-char">{char}</span>
-                {t(name)}
-              </button>
-            ))}
+          <div className="dlg-body">
+            <div
+              className="dlg-list symbol-special-list"
+              role="listbox"
+              aria-label={t('ribbonSymTabSpecial')}
+            >
+              <div className="symbol-special-head" aria-hidden="true">
+                <span className="symbol-special-char" />
+                {t('appCharacter')}
+              </div>
+              {SPECIAL_CHARS.map(([name, char]) => (
+                <button
+                  key={name}
+                  type="button"
+                  role="option"
+                  aria-selected={char === special}
+                  className={char === special ? 'active' : ''}
+                  onClick={() => setSpecial(char)}
+                  onDoubleClick={() => onInsert(char)}
+                >
+                  <span className="symbol-special-char">{char}</span>
+                  {t(name)}
+                </button>
+              ))}
+            </div>
           </div>
         )}
         {tab === 'symbols' && (
-          <>
-            <div className="modal-row margin-row">
-              <label>
-                {t('ribbonBulletFont')}
+          <div className="dlg-body">
+            <div className="symbol-dialog-font">
+              <label className="dlg-field">
+                <span className="dlg-label">{t('ribbonBulletFont')}</span>
                 <select name="font" value={font} onChange={(e) => pickFont(e.target.value)}>
                   <option value="">{t('ribbonSymNormalText')}</option>
                   {SYMBOL_FONTS.map((name) => (
@@ -208,8 +213,8 @@ export function SymbolDialog({
             </div>
             <div className="symbol-dialog-picked">
               <span className="symbol-dialog-preview">{font ? fontCell(fontChar) : symbol}</span>
-              <label>
-                {t('ribbonSymCharCode')}
+              <label className="dlg-field">
+                <span className="dlg-label">{t('ribbonSymCharCode')}</span>
                 <input
                   type="text"
                   value={code}
@@ -227,7 +232,7 @@ export function SymbolDialog({
                 />
               </label>
             </div>
-          </>
+          </div>
         )}
         <div className="modal-actions">
           <span />

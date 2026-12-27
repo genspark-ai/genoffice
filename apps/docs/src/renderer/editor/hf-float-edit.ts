@@ -1,50 +1,148 @@
 /**
- * Floating header pictures (the page-hf-float-img layer) moved and resized
- * like Word: in header editing a press selects one (frame and handles) and a
- * drag moves it; a double-click on one from the body opens header editing
- * with it selected. The layer stays pointer-events: none (body paragraphs
- * paint over it), so presses are hit-tested against the pictures' boxes.
+ * The pictures of a header or footer that are no part of its text, and how
+ * they are selected. A floating one (the page-hf-float-img layer) is moved and
+ * resized: in header or footer editing a press selects it (frame and handles)
+ * and a drag moves it; a double-click on one from the body opens the editing
+ * of its strip with it selected, and one in editing opens the Format Picture
+ * pane. One on a line of its own (the strip's page-hf-images) is selected by
+ * a press in editing and stays where it stands. What is selected is what
+ * Insert Link links. The float layer stays pointer-events: none (body
+ * paragraphs paint over it), so presses are hit-tested against the pictures'
+ * boxes.
  */
 import type { HfPictureEdit } from '@genoffice/docx-engine'
 import type { HfView } from '../doc-state'
+import { sizesAboutCentre } from './drawing-grid'
+import { pointerDragRunning, trackPointerDrag } from './pointer-drag'
 
 export interface HfFloatTarget {
+  kind: 'header' | 'footer'
   section: number
   variant: HfView
   pageIdx: number
+  /** ordinal of the picture's drawing in its part (HfImage.drawing, HfImage.hlinkDrawing) */
   drawing: number
+  /** selected, not moved or resized: one on a line of its own, and a floating
+   *  one of a footer (the lines of a footer flow around a picture placed from
+   *  its paragraph only, which a move would take it off) */
+  fixed?: true
 }
+
+/** the pictures a press can select: the floating ones, and those on a line of their own */
+export const HF_PICTURE_SELECTOR = '.page-hf-float-img, .page-hf-images [data-hf-own-drawing]'
 
 /** a picture's box in the strip: page-relative top-left plus size, CSS px */
 type HfBox = Required<HfPictureEdit>
+
+/** the selected picture and the box it shows at */
+export interface HfFloatPick {
+  target: HfFloatTarget
+  box: HfBox
+}
 
 type Handle = 'nw' | 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w'
 const HANDLES: readonly Handle[] = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w']
 const DRAG_THRESHOLD_PX = 3
 const MIN_SIDE_PX = 12
 
-/** what a float element carries for editing (set by tagHfFloatEl / makeHfFloatImgEl) */
-function targetOf(el: HTMLElement): HfFloatTarget | null {
-  const { hfDrawing, hfSection, hfVariant, hfPageIdx } = el.dataset
-  if (hfDrawing == null || hfSection == null || hfPageIdx == null) return null
+/**
+ * What a picture element carries for editing: a floating one its own tags
+ * (tagHfFloatEl / makeHfFloatImgEl), one on a line of its own its ordinal,
+ * with the strip it stands in telling the rest unless it tells that itself.
+ */
+export function hfPictureTargetOf(el: HTMLElement): HfFloatTarget | null {
+  const own = el.dataset.hfOwnDrawing != null
+  const drawing = own ? el.dataset.hfOwnDrawing : el.dataset.hfDrawing
+  const strip = own && el.dataset.hfPageIdx == null ? el.closest<HTMLElement>('.page-hf') : el
+  const { hfKind, hfSection, hfVariant, hfPageIdx } = strip?.dataset ?? {}
+  if (drawing == null || hfSection == null || hfPageIdx == null) return null
+  const kind = hfKind === 'footer' ? 'footer' : 'header'
   return {
+    kind,
     section: Number(hfSection),
     variant: (hfVariant as HfView | undefined) ?? 'default',
     pageIdx: Number(hfPageIdx),
-    drawing: Number(hfDrawing),
+    drawing: Number(drawing),
+    ...(own || kind === 'footer' ? { fixed: true as const } : {}),
   }
 }
+const targetOf = hfPictureTargetOf
 
-/** a float layer element as a header strip of `section` / `variant` on page `pageIdx` shows it */
+// a drawing has one ordinal in its part, and a page shows one part of a kind
+const sameTarget = (a: HfFloatTarget, b: HfFloatTarget): boolean =>
+  a.kind === b.kind && a.pageIdx === b.pageIdx && a.drawing === b.drawing
+
+/** a float layer element as the strip of `section` / `variant` on page `pageIdx` shows it */
 export function tagHfFloatEl(
   el: HTMLElement,
   strip: { section: number; variant: HfView },
   pageIdx: number,
+  kind: 'header' | 'footer' = 'header',
 ): HTMLElement {
+  el.dataset.hfKind = kind
   el.dataset.hfSection = String(strip.section)
   el.dataset.hfVariant = strip.variant
   el.dataset.hfPageIdx = String(pageIdx)
   return el
+}
+
+/**
+ * The picture of a header or footer under a point, of those a press can
+ * select: floating ones in front of the text first, then those on a line of
+ * their own, then (asked for) the ones behind the text; later ones first.
+ */
+export function hfPictureAt(
+  root: ParentNode,
+  x: number,
+  y: number,
+  // `fixed`: those on a line of their own count too
+  opts: { behind: boolean; fixed: boolean },
+): HTMLElement | null {
+  let best: HTMLElement | null = null
+  let bestRank = -1
+  for (const el of Array.from(root.querySelectorAll<HTMLElement>(HF_PICTURE_SELECTOR))) {
+    const target = targetOf(el)
+    if (!target) continue
+    const own = el.dataset.hfOwnDrawing != null
+    if (own && !opts.fixed) continue
+    const rank = own ? 1 : el.dataset.hfBehind == null ? 2 : 0
+    if (rank === 0 && !opts.behind) continue
+    const r = el.getBoundingClientRect()
+    if (x < r.left || x > r.right || y < r.top || y > r.bottom) continue
+    if (rank >= bestRank) {
+      best = el
+      bestRank = rank
+    }
+  }
+  return best
+}
+
+/**
+ * The picture of a header or footer whose link a modified click at a point
+ * follows, by what lies over what there. The pictures take no pointer events,
+ * so `target` is what of the text lies at the point, whether a picture covers
+ * it or not.
+ * - A picture in front of the text (or on a line of its own) covers the text:
+ *   when it is linked its link is the one followed, whatever lies under it;
+ *   when it is not, nothing of a strip is followed there.
+ * - A picture behind the text is covered by the text: it is followed only
+ *   while a header or footer is edited, where a press selects it, and only
+ *   where the pointer is on no link, field, contents line or picture of the
+ *   text.
+ */
+export function hfPictureFollowedAt(
+  root: ParentNode,
+  target: Element | null,
+  x: number,
+  y: number,
+  opts: { editing: boolean; linked: (picture: HTMLElement) => boolean },
+): HTMLElement | null {
+  const front = hfPictureAt(root, x, y, { behind: false, fixed: true })
+  if (front) return opts.linked(front) ? front : null
+  if (!opts.editing) return null
+  if (target?.closest('a[href], [data-instr-field], .doc-toc-line, img')) return null
+  const behind = hfPictureAt(root, x, y, { behind: true, fixed: true })
+  return behind && opts.linked(behind) ? behind : null
 }
 
 /** CSS zoom of the page canvas around el: client px divided by it are CSS px */
@@ -53,10 +151,11 @@ function zoomOf(el: Element): number {
   return zoomEl ? parseFloat(getComputedStyle(zoomEl).zoom || '1') || 1 : 1
 }
 
-/** the box the element is laid out at (makeHfFloatImgEl) */
+/** the box the element is laid out at (makeHfFloatImgEl); one on a line of its own has a size only */
 function boxOf(el: HTMLElement): HfBox | null {
-  const x = Number(el.dataset.pageX)
-  const y = Number(el.dataset.pageY)
+  const fixed = el.dataset.hfOwnDrawing != null
+  const x = fixed ? 0 : Number(el.dataset.pageX)
+  const y = fixed ? 0 : Number(el.dataset.pageY)
   const w = Number(el.dataset.boxW) || el.offsetWidth
   const h = Number(el.dataset.boxH) || el.offsetHeight
   if (!Number.isFinite(x) || !Number.isFinite(y) || !(w > 0) || !(h > 0)) return null
@@ -72,10 +171,14 @@ export function installHfFloatEdit(opts: {
   editing: () => boolean
   /** the document can be edited (not read-only / protected) */
   editable: () => boolean
-  /** open header editing on page `pageIdx` */
-  open: (pageIdx: number) => void
+  /** open the editing of the header or footer on page `pageIdx` */
+  open: (kind: 'header' | 'footer', pageIdx: number) => void
   /** false when the edit could not be taken (the strip has no target) */
   commit: (target: HfFloatTarget, edit: HfPictureEdit) => boolean
+  /** the picture selected from now on, told again when its box changes */
+  onSelection: (pick: HfFloatPick | null) => void
+  /** a double-click on a picture in header editing (Word opens Format Picture) */
+  onDoubleClick: () => void
 }): () => void {
   const { root } = opts
   let selected: HfFloatTarget | null = null
@@ -92,28 +195,16 @@ export function installHfFloatEdit(opts: {
     restore: () => void
   } | null = null
 
-  const floats = () => Array.from(root.querySelectorAll<HTMLElement>('.page-hf-float-img'))
-  /** the picture under the point; in-front pictures beat behind-text ones, later ones earlier ones */
-  const hitAt = (x: number, y: number, includeBehind: boolean): HTMLElement | null => {
-    let best: HTMLElement | null = null
-    let bestFront = false
-    for (const el of floats()) {
-      if (!targetOf(el)) continue
-      const front = el.dataset.hfBehind == null
-      if (!front && !includeBehind) continue
-      const r = el.getBoundingClientRect()
-      if (x < r.left || x > r.right || y < r.top || y > r.bottom) continue
-      if (!best || front || !bestFront) {
-        best = el
-        bestFront = front
-      }
+  /** the picture under the point: in editing every one, from the body only a floating one in front of the text */
+  const hitAt = (x: number, y: number, editing: boolean): HTMLElement | null =>
+    hfPictureAt(root, x, y, { behind: editing, fixed: editing })
+  const elOf = (t: HfFloatTarget): HTMLElement | null => {
+    for (const el of Array.from(root.querySelectorAll<HTMLElement>(HF_PICTURE_SELECTOR))) {
+      const target = targetOf(el)
+      if (target && sameTarget(target, t)) return el
     }
-    return best
+    return null
   }
-  const elOf = (t: HfFloatTarget) =>
-    root.querySelector<HTMLElement>(
-      `.page-hf-float-img[data-hf-page-idx="${t.pageIdx}"][data-hf-drawing="${t.drawing}"]`,
-    )
 
   // the frame follows its picture through scrolling, zoom, layout and the
   // pagination pass that rebuilds the layer, re-placed once per frame at most
@@ -162,6 +253,13 @@ export function installHfFloatEdit(opts: {
     document.body.append(frame)
     return frame
   }
+  let told = ''
+  const tell = (pick: HfFloatPick | null) => {
+    const now = JSON.stringify(pick)
+    if (now === told || (!pick && !told)) return
+    told = pick ? now : ''
+    opts.onSelection(pick)
+  }
   const place = () => {
     raf = 0
     // pagination swapped in the re-placed element: the old one took the preview along
@@ -176,12 +274,18 @@ export function installHfFloatEdit(opts: {
     watch()
     const el = selected && !awaitingOpen ? elOf(selected) : null
     const rect = el?.getBoundingClientRect()
-    if (!rect || !(rect.width > 0) || !(rect.height > 0)) {
+    // the pass that re-places the layer takes the element away for a moment: the selection stands
+    if (!selected || awaitingOpen) tell(null)
+    if (!el || !rect || !(rect.width > 0) || !(rect.height > 0)) {
       if (frame) frame.hidden = true
       return
     }
+    const at = shown?.el === el ? shown.box : boxOf(el)
+    if (selected && at) tell({ target: selected, box: at })
     const box = frameEl()
     box.hidden = false
+    // one that is not moved or sized here: a frame without handles
+    box.classList.toggle('hf-float-frame-fixed', !!selected?.fixed)
     box.style.left = `${rect.left}px`
     box.style.top = `${rect.top}px`
     box.style.width = `${rect.width}px`
@@ -202,13 +306,19 @@ export function installHfFloatEdit(opts: {
     watch()
     schedule()
   }
+  /** selected and told at once: the menu a right press opens reads the selection */
+  const selectNow = (t: HfFloatTarget) => {
+    select(t)
+    if (raf) cancelAnimationFrame(raf)
+    place()
+  }
 
   /** drag (move or resize) with a live preview on the element itself */
   const track = (
     e: MouseEvent,
     el: HTMLElement,
     target: HfFloatTarget,
-    next: (start: HfBox, dx: number, dy: number) => HfBox,
+    next: (start: HfBox, dx: number, dy: number, ev: MouseEvent) => HfBox,
     threshold: number,
   ) => {
     // where the element is laid out, and where the picture shows: an edit
@@ -236,7 +346,7 @@ export function installHfFloatEdit(opts: {
       el.style.translate = `${box.posXPx - laid.posXPx}px ${box.posYPx - laid.posYPx}px`
     }
     const editAt = (ev: MouseEvent) =>
-      next(start, (ev.clientX - x0) / zoom, (ev.clientY - y0) / zoom)
+      next(start, (ev.clientX - x0) / zoom, (ev.clientY - y0) / zoom, ev)
     const onMove = (ev: MouseEvent) => {
       if (!active) {
         if (Math.hypot(ev.clientX - x0, ev.clientY - y0) < threshold) return
@@ -245,9 +355,13 @@ export function installHfFloatEdit(opts: {
       document.body.classList.add('docs-run-pic-dragging')
       draw(editAt(ev))
     }
+    /** the element as it showed before the press */
+    const settleBack = () => {
+      if (!pending) return restore()
+      shown = pending
+      draw(pending.box)
+    }
     const onUp = (ev: MouseEvent) => {
-      window.removeEventListener('mousemove', onMove, true)
-      window.removeEventListener('mouseup', onUp, true)
       document.body.classList.remove('docs-run-pic-dragging')
       const box = active ? editAt(ev) : null
       const movedX = box != null && Math.abs(box.posXPx - start.posXPx) >= 0.5
@@ -257,8 +371,7 @@ export function installHfFloatEdit(opts: {
         (Math.abs(box.widthPx - start.widthPx) >= 0.5 ||
           Math.abs(box.heightPx - start.heightPx) >= 0.5)
       if (!box || !(movedX || movedY || resized)) {
-        if (pending) shown = pending
-        else restore()
+        settleBack()
         return
       }
       // only the axes the corner moved along: a resize from the far edge
@@ -277,8 +390,18 @@ export function installHfFloatEdit(opts: {
       shown = { el, target, box, restore }
       watch()
     }
-    window.addEventListener('mousemove', onMove, true)
-    window.addEventListener('mouseup', onUp, true)
+    trackPointerDrag(
+      {
+        move: onMove,
+        drop: onUp,
+        cancel: () => {
+          document.body.classList.remove('docs-run-pic-dragging')
+          settleBack()
+          schedule()
+        },
+      },
+      true,
+    )
   }
 
   const startMove = (e: MouseEvent, el: HTMLElement, target: HfFloatTarget) =>
@@ -291,7 +414,7 @@ export function installHfFloatEdit(opts: {
     )
 
   function onHandleDown(e: MouseEvent) {
-    if (e.button !== 0 || !selected) return
+    if (e.button !== 0 || !selected || selected.fixed) return
     const dir = (e.target as HTMLElement).closest<HTMLElement>('.img-resize-handle')?.dataset
       .resizeHandle as Handle | undefined
     const el = elOf(selected)
@@ -307,7 +430,11 @@ export function installHfFloatEdit(opts: {
       e,
       el,
       selected,
-      (s, dx, dy) => {
+      (s, ddx, ddy, ev) => {
+        // about the centre, the side across moves as far the other way
+        const about = sizesAboutCentre(ev)
+        const dx = about ? 2 * ddx : ddx
+        const dy = about ? 2 * ddy : ddy
         let w = s.widthPx
         let h = s.heightPx
         if ((west || east) && (north || south)) {
@@ -319,10 +446,11 @@ export function installHfFloatEdit(opts: {
           h *= scale
         } else if (west || east) w = Math.max(MIN_SIDE_PX, w + (west ? -dx : dx))
         else h = Math.max(MIN_SIDE_PX, h + (north ? -dy : dy))
-        // the opposite edge stays put
+        // the opposite edge stays put, or the centre
+        const back = (side: boolean) => (about ? 0.5 : side ? 1 : 0)
         return {
-          posXPx: west ? s.posXPx + s.widthPx - w : s.posXPx,
-          posYPx: north ? s.posYPx + s.heightPx - h : s.posYPx,
+          posXPx: s.posXPx + (s.widthPx - w) * back(west),
+          posYPx: s.posYPx + (s.heightPx - h) * back(north),
           widthPx: w,
           heightPx: h,
         }
@@ -332,7 +460,15 @@ export function installHfFloatEdit(opts: {
   }
 
   const onMouseDown = (e: MouseEvent) => {
-    if (e.button !== 0 || !opts.editable()) return
+    if (!opts.editable()) return
+    // a right press in editing selects the picture its menu is about to answer for
+    if (e.button === 2 && opts.editing()) {
+      const under = hitAt(e.clientX, e.clientY, true)
+      const at = under ? targetOf(under) : null
+      if (at) selectNow(at)
+      return
+    }
+    if (e.button !== 0) return
     const editing = opts.editing()
     // from the body only a double-click reaches a header picture, and only one
     // drawn in front of the text: a behind-text one leaves the word under it to the body
@@ -354,25 +490,40 @@ export function installHfFloatEdit(opts: {
       swallowDblClick = true
       awaitingOpen = true
       select(target)
-      opts.open(target.pageIdx)
+      opts.open(target.kind, target.pageIdx)
       return
     }
     select(target)
-    startMove(e, el, target)
+    if (!target.fixed) startMove(e, el, target)
   }
   const onDblClick = (e: MouseEvent) => {
-    if (!swallowDblClick) return
+    const opened = swallowDblClick
     swallowDblClick = false
+    if (!opened) {
+      if (!selected || !opts.editing() || !opts.editable()) return
+      if (!hitAt(e.clientX, e.clientY, true)) return
+    }
     e.preventDefault()
     e.stopPropagation()
+    if (!opened && !selected?.fixed) opts.onDoubleClick()
   }
   const onHover = (e: MouseEvent) => {
     if (e.buttons) return
-    const over = opts.editing() && opts.editable() && hitAt(e.clientX, e.clientY, true) != null
-    root.classList.toggle('hf-float-hover', over)
+    const hit = opts.editing() && opts.editable() ? hitAt(e.clientX, e.clientY, true) : null
+    // only one that can be moved shows it
+    root.classList.toggle('hf-float-hover', hit != null && !targetOf(hit)?.fixed)
   }
   const onKey = (e: KeyboardEvent) => {
+    // Escape gives up a running drag, not the selection
+    if (pointerDragRunning()) return
+    // in a field of the Format Picture pane Escape drops what is typed there
+    if ((e.target as Element | null)?.closest?.('.picture-format-pane')) return
     if (e.key === 'Escape' && selected) select(null)
+    // the caret behind the selected picture must not type a tab
+    if (e.key === 'Tab' && selected && (e.target as Element | null)?.closest?.('.ProseMirror')) {
+      e.preventDefault()
+      e.stopImmediatePropagation()
+    }
   }
 
   root.addEventListener('mousedown', onMouseDown, true)

@@ -1,0 +1,926 @@
+/* Docs dialogs, layout of their own: insert. The shared look is in dialogs.css. */
+
+.modal.dlg.ins {
+  overflow: hidden;
+}
+
+.modal.dlg.ins > h2 {
+  margin-bottom: 14px;
+}
+
+.modal.dlg.ins > h2:has(+ .dlg-tabs) {
+  margin-bottom: 0;
+}
+
+.modal.dlg.ins > .modal-actions .primary {
+  min-width: 68px;
+}
+
+.modal.ins :is(input, select, textarea, button) {
+  font-family: inherit;
+  letter-spacing: inherit;
+}
+
+.modal.ins > .modal-actions > .tco-actions-right:only-child {
+  margin-inline-start: auto;
+}
+
+/* a label Word puts over its field */
+.modal.ins .ins-above {
+  display: block;
+  padding: 0;
+  text-align: start;
+}
+
+/* one label and one field per line, as Word stacks these dialogs */
+.ins-one .dlg-panel {
+  grid-template-columns: max-content minmax(240px, 1fr);
+  row-gap: 8px;
+  align-items: center;
+}
+
+.ins-one .dlg-panel > :not(.dlg-field, .dlg-group) {
+  grid-column: 1 / -1;
+}
+
+.modal.ins-one .dlg-field > .dlg-label {
+  grid-column: auto;
+  padding-inline-start: 0;
+}
+
+.modal.ins .dlg-grid {
+  gap: 8px;
+  margin: 0;
+}
+
+.modal.ins .dlg-check-list {
+  margin: 6px 0;
+}
+
+/* a fieldset cannot pass the panel's columns on: its parts join the panel's grid instead */
+.modal.ins fieldset.dlg-group {
+  display: contents;
+}
+
+.modal.ins fieldset.dlg-group > * {
+  grid-column: 1 / -1;
+}
+
+.modal.ins fieldset.dlg-group > legend {
+  padding: 0 0 2px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.modal.ins * + fieldset.dlg-group > legend {
+  margin-top: 8px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.ins-radios {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  min-height: 28px;
+  gap: 8px 18px;
+}
+
+.modal.ins .dlg-options {
+  margin: 0;
+  height: 28px;
+}
+
+/* the chevron of the shared dropdown on a native select */
+.modal.dlg.ins select:not([size]) {
+  padding-inline-end: 26px;
+  background-image:
+    linear-gradient(
+      45deg,
+      transparent calc(50% - 0.6px),
+      var(--text-dim) calc(50% - 0.6px) calc(50% + 0.6px),
+      transparent calc(50% + 0.6px)
+    ),
+    linear-gradient(
+      -45deg,
+      transparent calc(50% - 0.6px),
+      var(--text-dim) calc(50% - 0.6px) calc(50% + 0.6px),
+      transparent calc(50% + 0.6px)
+    );
+  background-position:
+    right 11.5px center,
+    right 8px center;
+  background-size: 3.5px 3.5px;
+  background-repeat: no-repeat;
+  text-overflow: ellipsis;
+  appearance: none;
+}
+
+[dir='rtl'] .modal.dlg.ins select:not([size]) {
+  background-position:
+    left 8px center,
+    left 11.5px center;
+}
+
+/* ---- lists to pick from ---- */
+
+.modal.ins .ins-listbox {
+  width: 100%;
+  margin: 0;
+  padding: 4px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 13px;
+}
+
+.modal.ins .ins-listbox option {
+  min-height: 26px;
+  padding: 4px 8px;
+  border-radius: 6px;
+}
+
+/* the browser forces its own colour on the picked row of a focused list; the fill colour wins */
+.modal.ins .ins-listbox option:checked {
+  background: var(--active-bg) linear-gradient(var(--active-bg), var(--active-bg));
+  -webkit-text-fill-color: var(--text);
+}
+
+.modal.ins .ins-listbox:focus {
+  box-shadow: 0 0 0 2px var(--docs-input-focus);
+}
+
+.modal.dlg.ins .dlg-list > button {
+  cursor: pointer;
+}
+
+.modal.dlg.ins .dlg-list > button:is(.on, .selected, .active) {
+  background: var(--active-bg);
+}
+
+.modal.ins .bookmark-list {
+  width: 0;
+  min-width: 100%;
+  height: 190px;
+  margin: 8px 0 0;
+}
+
+.modal.dlg.ins .bookmark-row {
+  border-radius: 6px;
+}
+
+/* document text keeps its own direction, so a long one is cut at its end */
+.modal.ins :is(.bookmark-preview, .link-place-name, .link-place-detail) {
+  unicode-bidi: plaintext;
+}
+
+[dir='rtl'] .modal.ins :is(.bookmark-preview, .link-place-name, .link-place-detail) {
+  text-align: right;
+}
+
+.modal.ins .bookmark-name {
+  color: var(--text);
+  font-weight: 400;
+}
+
+.modal.ins .bookmark-preview {
+  font-size: 13px;
+}
+
+.modal.ins .bookmark-row > .bookmark-preview:only-child {
+  color: var(--text);
+}
+
+/* ---- Hyperlink ---- */
+
+.modal.dlg.link-dialog {
+  min-width: min(540px, calc(100vw - 48px));
+}
+
+.modal.link-dialog .dlg-panel {
+  display: block;
+  /* the tab with the list of places is the tallest: the other two are as high */
+  box-sizing: border-box;
+  min-height: 252px;
+}
+
+/* label, field and the button that belongs to the field */
+.modal.link-dialog .link-row {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr) max-content;
+  flex: none;
+  gap: 8px;
+  align-items: center;
+}
+
+.modal.link-dialog .link-row .dlg-label {
+  padding: 0;
+}
+
+.modal.link-dialog .link-email {
+  display: grid;
+  gap: 6px;
+}
+
+.modal.link-dialog .link-email .dlg-field:nth-of-type(2) .ins-above {
+  margin-top: 6px;
+}
+
+.modal.link-dialog .link-places {
+  height: 190px;
+  margin: 6px 0 0;
+}
+
+.modal.link-dialog .link-place {
+  align-items: center;
+}
+
+.modal.link-dialog .link-place-group {
+  padding: 8px 8px 4px;
+  font-size: 12px;
+}
+
+.modal.dlg.screentip-dialog {
+  width: min(360px, calc(100vw - 48px));
+}
+
+/* ---- Symbol ---- */
+
+.modal.dlg.symbol-dialog {
+  width: min(560px, calc(100vw - 48px));
+}
+
+.symbol-dialog .symbol-dialog-font {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 240px);
+  gap: 8px;
+  align-items: center;
+  margin-bottom: 10px;
+}
+
+.modal.symbol-dialog .symbol-grid,
+.modal.symbol-dialog .symbol-special-list {
+  border-color: var(--border-subtle);
+  border-radius: 8px;
+  background: var(--surface);
+}
+
+.modal.symbol-dialog .symbol-cell {
+  border-radius: 6px;
+}
+
+.modal.symbol-dialog .symbol-cell.active {
+  background: var(--active-bg);
+  outline: 0;
+}
+
+.modal.symbol-dialog .symbol-cell:focus-visible {
+  outline: 2px solid var(--docs-focus-ring);
+  outline-offset: -2px;
+}
+
+.modal.symbol-dialog .symbol-special-list button {
+  padding: 0 8px;
+  border-radius: 6px;
+}
+
+/* the head of Word's table; the character has a column of its own */
+.modal.symbol-dialog .symbol-special-head {
+  position: sticky;
+  top: -4px;
+  display: flex;
+  flex: none;
+  gap: 12px;
+  align-items: center;
+  min-height: 28px;
+  padding: 0 8px;
+  border-bottom: 1px solid var(--border-subtle);
+  background: var(--surface);
+  color: var(--text-dim);
+  font-size: 13px;
+}
+
+.modal.symbol-dialog .symbol-dialog-picked {
+  align-items: center;
+  gap: 8px;
+}
+
+.modal.symbol-dialog .symbol-dialog-preview {
+  flex: none;
+  margin-inline-end: 8px;
+  border-color: var(--border-subtle);
+  border-radius: 8px;
+  background: var(--surface);
+}
+
+.modal.dlg.symbol-dialog .symbol-dialog-picked input {
+  width: 110px;
+}
+
+/* ---- Footnote and Endnote ---- */
+
+.modal.footnote-dialog .fn-dlg-grid {
+  grid-template-columns: subgrid;
+}
+
+.modal.footnote-dialog .fn-dlg-convert {
+  margin: 0;
+}
+
+/* as in Word, the two kinds end at their field like the labels below them */
+.modal.footnote-dialog .fn-dlg-grid .tco-check {
+  justify-content: flex-end;
+}
+
+.modal.footnote-dialog .fn-dlg-grid .spin-field {
+  flex: none;
+  width: 90px;
+}
+
+.modal.footnote-dialog .fn-dlg-mark input {
+  width: 0;
+}
+
+/* ---- Cross-reference, Bookmark, Caption ---- */
+
+.modal.dlg.crossref-dialog {
+  width: min(460px, calc(100vw - 48px));
+}
+
+.crossref-dialog .dlg-panel {
+  display: block;
+}
+
+.modal.crossref-dialog .ref-choices {
+  display: grid;
+  gap: 6px;
+  width: 280px;
+  max-width: 100%;
+}
+
+.modal.crossref-dialog .dlg-field + .dlg-field .ins-above {
+  margin-top: 6px;
+}
+
+.modal.crossref-dialog .bookmark-list {
+  margin-top: 6px;
+}
+
+.modal.crossref-dialog .dlg-check-list {
+  margin: 14px 0;
+}
+
+.modal.crossref-dialog .ref-separator {
+  margin: 0;
+}
+
+.modal.dlg.crossref-dialog .ref-separator .dlg-input {
+  width: 64px;
+}
+
+.modal.dlg.bookmark-dialog {
+  min-width: 420px;
+}
+
+.modal.bookmark-dialog .dlg-input {
+  margin-top: 6px;
+}
+
+.modal.bookmark-dialog .ref-radios {
+  flex-wrap: wrap;
+  margin: 12px 0 8px;
+  font-size: 13px;
+  color: var(--text);
+}
+
+.modal.dlg.caption-dialog {
+  min-width: 420px;
+}
+
+.modal.caption-dialog .modal-desc {
+  margin: 0;
+  font-size: 13px;
+}
+
+.modal.caption-dialog .auto-caption-list {
+  margin: 0 0 6px;
+}
+
+.modal.caption-dialog .auto-caption-list .ref-check {
+  border-radius: 6px;
+}
+
+.modal.caption-dialog .auto-caption-list .ref-check.picked {
+  background: var(--active-bg);
+}
+
+/* as in Word: the caption across the dialog, its options below with their buttons under the field */
+.modal.caption-dialog .caption-title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.modal.caption-dialog h3.caption-title {
+  margin-top: 10px;
+}
+
+.modal.caption-dialog .caption-text {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+}
+
+.modal.caption-dialog .dlg-panel > .caption-beside {
+  grid-column: 2;
+}
+
+.modal.caption-dialog div.caption-beside,
+.modal.caption-dialog .caption-numbering {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.modal.dlg.caption-dialog .caption-numbering > .dlg-input {
+  flex: 1;
+  width: 0;
+  min-width: 90px;
+}
+
+.modal.dlg:is(.convert-notes-dialog, .auto-text-dialog, .prompt-dialog) {
+  min-width: 360px;
+}
+
+.modal.prompt-dialog label {
+  margin: 0;
+}
+
+/* ---- Index and Tables and what it opens ---- */
+
+.modal.dlg.index-tables-dialog {
+  width: max-content;
+  min-width: min(560px, calc(100vw - 48px));
+}
+
+/* as in Word: lists and options on the left, the tab leader on the right beside the options */
+.modal.index-tables-dialog .dlg-panel {
+  grid-template-columns: minmax(280px, 1fr) minmax(210px, 1fr);
+  gap: 14px 24px;
+}
+
+.modal.index-tables-dialog .dlg-panel > * {
+  grid-column: auto;
+}
+
+.modal.index-tables-dialog .it-upper,
+.modal.index-tables-dialog .it-list,
+.modal.index-tables-dialog .it-category {
+  display: grid;
+  gap: 6px;
+  align-content: start;
+  margin: 0;
+}
+
+.modal.index-tables-dialog .it-upper {
+  gap: 10px;
+}
+
+.modal.index-tables-dialog .it-count,
+.modal.index-tables-dialog .it-leader {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 8px;
+  align-items: center;
+}
+
+.modal.index-tables-dialog .it-count {
+  grid-template-columns: max-content 80px;
+}
+
+.modal.index-tables-dialog :is(.it-count, .it-leader) .dlg-label {
+  padding: 0;
+}
+
+.modal.index-tables-dialog .it-leader {
+  align-self: center;
+}
+
+.modal.index-tables-dialog .dlg-check-list {
+  margin: 0;
+}
+
+.modal.index-tables-dialog .dlg-panel > .it-actions {
+  display: flex;
+  align-self: end;
+  flex-wrap: wrap;
+  grid-column: 1 / -1;
+  gap: 8px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.modal.ins .index-tables-hint {
+  width: 0;
+  min-width: 100%;
+  margin: 0 0 6px;
+  font-size: 13px;
+  color: var(--text-dim);
+}
+
+.modal.dlg.index-tables-dialog .it-list select {
+  height: auto;
+}
+
+/* as high as Table of Figures, the tallest tab: the dialog keeps its size from tab to tab */
+.modal.index-tables-dialog .dlg-panel {
+  box-sizing: border-box;
+  grid-template-rows: auto auto 1fr;
+  min-height: 447px;
+}
+
+/* level with the first list, not with its title; the lists give the height */
+.modal.index-tables-dialog .it-preview {
+  position: relative;
+  align-self: stretch;
+  min-height: 150px;
+  margin: 24px 0 0;
+}
+
+.it-preview-page {
+  position: absolute;
+  inset: 10px 12px;
+  overflow: hidden;
+  line-height: 1.35;
+}
+
+.it-preview-page > div {
+  column-gap: 12px;
+}
+
+.it-preview-line {
+  display: flex;
+  align-items: flex-end;
+  break-inside: avoid;
+}
+
+.it-preview-line > span:first-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* as many leader characters as the line has room for */
+.it-preview-leader {
+  flex: 1 1 0;
+  min-width: 10px;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.it-preview-no {
+  flex: none;
+}
+
+.modal.index-tables-dialog .index-tables-radios {
+  display: block;
+  margin: 0;
+}
+
+.modal.dlg.it-options-dialog {
+  min-width: 400px;
+}
+
+.modal.it-options-dialog .it-style-levels {
+  grid-template-columns: 1fr minmax(72px, max-content);
+  margin: 10px 0;
+  border-color: var(--border-subtle);
+}
+
+.modal.it-options-dialog .it-style-levels ~ .tco-check + .tco-check {
+  margin-top: 8px;
+}
+
+.modal.it-options-dialog .it-options-row {
+  flex-wrap: wrap;
+}
+
+/* Word's identifier has a line of its own */
+.modal.it-options-dialog .it-options-id {
+  flex-basis: 100%;
+}
+
+.modal.dlg.it-options-dialog .it-options-id select {
+  width: 64px;
+  flex: none;
+}
+
+.modal.it-options-dialog .it-entry-styles {
+  margin: 0;
+}
+
+/* ---- Mark Citation, Mark Index Entry ---- */
+
+/* the label over a field as wide as the dialog */
+.modal.mark-citation-dialog .ins-over .dlg-field > * {
+  grid-column: 1 / -1;
+}
+
+.modal.mark-citation-dialog .ins-over {
+  row-gap: 6px;
+  margin-top: 4px;
+}
+
+.modal.mark-entry-dialog .xe-format {
+  display: grid;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.modal.mark-entry-dialog .xe-target {
+  display: grid;
+  min-height: 28px;
+}
+
+/* ---- Date and Time, Field, AutoText ---- */
+
+.modal.date-dialog .doc-dialog-caption {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text);
+}
+
+/* Word's language stands right of the formats */
+.modal.dlg.date-dialog {
+  width: min(500px, calc(100vw - 48px));
+}
+
+.modal.date-dialog .dlg-panel {
+  grid-template-columns: minmax(0, 1fr) 170px;
+  gap: 6px 16px;
+}
+
+.modal.date-dialog .dlg-panel > :is(.date-dialog-list, .doc-dialog-caption) {
+  grid-column: 1;
+}
+
+.modal.date-dialog .date-dialog-language {
+  display: grid;
+  grid-row: 1 / span 2;
+  grid-column: 2;
+  align-self: start;
+  gap: 6px;
+  align-content: start;
+}
+
+.modal.date-dialog .date-dialog-list {
+  height: 220px;
+  margin: 0;
+  border-color: var(--border-subtle);
+  border-radius: 8px;
+}
+
+.modal.date-dialog .date-dialog-list button {
+  border-radius: 6px;
+}
+
+.modal.dlg.field-dialog {
+  min-width: 440px;
+}
+
+.modal.dlg.field-options-dialog {
+  width: min(460px, calc(100vw - 48px));
+}
+
+.modal.dlg.field-options-dialog .dlg-panel {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.modal.field-options-dialog .field-options-list select {
+  height: 140px;
+}
+
+/* a number or date format reads from the left in a right-to-left interface too */
+[dir='rtl'] .modal.ins :is(.field-options-list option, .date-dialog-list button) {
+  unicode-bidi: plaintext;
+  text-align: right;
+}
+
+.modal.field-options-dialog .field-options-list {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+}
+
+.modal.field-options-dialog .field-options-list > .dlg-label {
+  text-align: start;
+}
+
+.modal.auto-text-dialog .auto-text-preview {
+  margin: 0;
+}
+
+/* ---- Links ---- */
+
+.modal.dlg.links-dialog {
+  width: min(660px, calc(100vw - 48px));
+}
+
+.modal.links-dialog .links-list {
+  display: block;
+  border-radius: 8px;
+}
+
+.modal.links-dialog .links-row {
+  grid-template-columns: 1.7fr 1.2fr 1fr 1.4fr;
+  align-items: center;
+  min-height: 26px;
+  padding: 0 8px;
+  font-size: 13px;
+}
+
+.modal.links-dialog .links-head {
+  top: -4px;
+  border-color: var(--border-subtle);
+}
+
+/* as in Word: the source, how it updates and what can be done with it, all under the list */
+.modal.links-dialog .links-detail {
+  display: flex;
+  gap: 8px;
+  margin: 10px 0 14px;
+}
+
+.modal.links-dialog .links-source {
+  flex: 1;
+  min-width: 0;
+  min-height: 18px;
+  margin: 0;
+  font-size: 13px;
+}
+
+.modal.links-dialog .links-options {
+  flex-wrap: wrap;
+  margin: 0;
+  padding-top: 14px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.modal.links-dialog .links-actions {
+  flex-flow: row wrap;
+  gap: 8px;
+  width: auto;
+  margin-top: 14px;
+}
+
+.modal.links-dialog .links-actions button {
+  border-radius: 8px;
+}
+
+/* ---- Icons ---- */
+
+.modal.dlg.icons-dialog {
+  width: min(720px, calc(100vw - 48px));
+}
+
+.modal.dlg.icons-dialog .icons-dialog-search {
+  flex: none;
+  margin-bottom: 12px;
+}
+
+.modal.icons-dialog .icons-dialog-body {
+  flex: 0 1 auto;
+  min-height: 0;
+}
+
+.modal.dlg.icons-dialog .icons-dialog-grid {
+  display: grid;
+}
+
+.modal.dlg.icons-dialog .icons-dialog-cell {
+  justify-content: center;
+}
+
+.modal.icons-dialog .icons-dialog-cell.active {
+  outline: 0;
+}
+
+/* ---- Equation ---- */
+
+.modal.dlg.equation-modal {
+  min-width: 480px;
+}
+
+.modal.equation-modal .equation-preview {
+  width: 0;
+  min-width: 100%;
+  margin: 4px 0;
+}
+
+/* the equation as the document draws it: black on white paper in both themes */
+.modal.dlg.equation-modal .equation-preview:has(math) {
+  background: var(--docs-paper);
+  color: var(--docs-paper-ink);
+}
+
+.modal.equation-modal .equation-mathtype-note {
+  width: 0;
+  min-width: 100%;
+  margin: 0;
+  border: 0;
+  border-radius: 8px;
+  background: var(--color-bg-subtle);
+}
+
+.modal.equation-modal .equation-tokens {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0 0 4px;
+  border: 0;
+}
+
+.modal.equation-modal .equation-tokens legend {
+  margin-bottom: 8px;
+  padding: 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.modal.equation-modal .dlg-options {
+  justify-self: start;
+}
+
+/* ---- Paste Special: how to paste, what as, and what that gives, one under the other ---- */
+
+.modal.paste-special-dialog {
+  width: min(460px, calc(100vw - 48px));
+}
+
+.modal.paste-special-dialog > .dlg-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) max-content;
+  column-gap: 16px;
+}
+
+.modal.paste-special-dialog > .dlg-body > * {
+  grid-column: 1 / -1;
+}
+
+.modal.paste-special-dialog > .dlg-body > .paste-special-modes {
+  flex-direction: column;
+  gap: 0;
+}
+
+.modal.paste-special-dialog > .dlg-body > .paste-special-as {
+  color: var(--text);
+}
+
+/* Display as icon stands right of the list */
+.modal.paste-special-dialog > .dlg-body > .paste-special-as:has(+ .protect-check) {
+  grid-column: 1;
+}
+
+.modal.paste-special-dialog > .dlg-body > .paste-special-as + .protect-check {
+  grid-column: 2;
+  margin-top: 30px;
+}
+
+.modal.paste-special-dialog .paste-special-as select {
+  border-color: var(--border-subtle);
+  border-radius: 8px;
+}
+
+.modal.paste-special-dialog .paste-special-as option {
+  min-height: 26px;
+  padding: 4px 8px;
+  border-radius: 6px;
+}
+
+.modal.paste-special-dialog .paste-special-as select option:checked {
+  background: var(--active-bg) linear-gradient(var(--active-bg), var(--active-bg));
+  -webkit-text-fill-color: var(--text);
+}
+
+.modal.paste-special-dialog .paste-special-result {
+  min-height: 56px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--color-bg-subtle);
+}
+
+/* ---- Insert Table, Create Source ---- */
+
+.table-insert-dialog .dlg-panel {
+  grid-template-columns: max-content minmax(120px, 1fr);
+}
+
+.modal.dlg.table-insert-dialog {
+  min-width: 300px;
+}
+
+.modal.dlg.source-dialog {
+  min-width: 440px;
+}

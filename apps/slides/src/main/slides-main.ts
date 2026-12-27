@@ -105,6 +105,7 @@ import {
 import { convertOdpToPptx } from '../../../../packages/odf2ooxml/src'
 import { convertPptToPptx, LegacyPptError } from '../../../../packages/ppt2pptx/src'
 import {
+  embeddedFileName,
   readPackageObject,
   rewritePackageObject,
   writePackageObject,
@@ -351,6 +352,7 @@ import type {
   EditPictureSrcRectsOp,
   GroupElementsOp,
   UngroupElementOp,
+  UndoneTextOp,
   BatchEditTransformOp,
   EditTextOp,
   EditTransformOp,
@@ -501,6 +503,7 @@ import {
   showChrome,
   takeSnapshot,
   windowRefs,
+  type HistorySnapshot,
   type OpLogEntry,
   type Session,
 } from './session-state'
@@ -1454,6 +1457,67 @@ function journaledTxn(
   return r
 }
 
+/** The text set the editor asks for, with the autofit write-back a text edit brings. Null when nothing applied. */
+function setTextInSession(
+  session: Session,
+  op: EditTextOp,
+  run: (req: TxnRequest) => TxnResult,
+): { slide: RenderSlide | null } | null {
+  const r = run({
+    ops: [
+      {
+        op: 'setText',
+        target: { slide: op.slideIndex, el: op.sourceId },
+        paragraphs: op.paragraphs,
+        ...(op.groupId ? { group: op.groupId } : {}),
+      },
+    ],
+  })
+  if (!r.applied) return null
+  const levelDirty = (r.records?.[0]?.after as { levelDirty?: boolean } | undefined)?.levelDirty
+  if (op.groupId || levelDirty) return { slide: rebuildSlide(session, op.slideIndex) }
+  const rendered = applyAutofitResize(
+    session,
+    op.slideIndex,
+    op.sourceId,
+    rebuildSlide(session, op.slideIndex),
+  )
+  return { slide: syncAutofitScale(session, op.slideIndex, op.sourceId, rendered) }
+}
+
+/**
+ * Typed in a text and taken back there: each state becomes a redo step of the deck, the first
+ * one redone first. Every state is set on the deck as it is now, which is what its paragraphs
+ * are traced to. The deck and the undo stack stay as they are; false when nothing was kept.
+ */
+export function keepUndoneText(session: Session, op: UndoneTextOp): boolean {
+  if (session.readOnly) return false
+  const { states, ...target } = op
+  const base = takeSnapshot(session)
+  const journal = { log: session.opLog?.slice(), seq: session.opSeq }
+  const redo: HistorySnapshot[] = []
+  try {
+    for (const paragraphs of states) {
+      const set = setTextInSession(session, { ...target, paragraphs }, (req) =>
+        runTxn(session.opened, req),
+      )
+      if (set) redo.unshift(takeSnapshot(session))
+      restoreSnapshot(session, base)
+    }
+  } catch (err) {
+    restoreSnapshot(session, base)
+    throw err
+  } finally {
+    // the deck is where it was: nothing for the journal to tell
+    session.opLog = journal.log
+    session.opSeq = journal.seq
+  }
+  if (redo.length === 0) return false
+  session.redoStack = redo
+  scheduleHistoryNotify(session)
+  return true
+}
+
 /**
  * AI batch surface core, shared by the `slides:apply-txn` IPC handler and the
  * shell's MCP slides bridge (one implementation so both stay behaviorally
@@ -1943,29 +2007,17 @@ export function registerSlidesIpc(): void {
     const session = sessions.get(e.sender.id)
     if (!session) return null
     pushHistory(session)
-    const r = journaledTxn(session, 'edit', {
-      ops: [
-        {
-          op: 'setText',
-          target: { slide: op.slideIndex, el: op.sourceId },
-          paragraphs: op.paragraphs,
-          ...(op.groupId ? { group: op.groupId } : {}),
-        },
-      ],
-    })
-    if (!r.applied) {
+    const r = setTextInSession(session, op, (req) => journaledTxn(session, 'edit', req))
+    if (!r) {
       session.undoStack.pop()
       return null
     }
-    const levelDirty = (r.records?.[0]?.after as { levelDirty?: boolean } | undefined)?.levelDirty
-    if (op.groupId || levelDirty) return rebuildSlide(session, op.slideIndex)
-    const rendered = applyAutofitResize(
-      session,
-      op.slideIndex,
-      op.sourceId,
-      rebuildSlide(session, op.slideIndex),
-    )
-    return syncAutofitScale(session, op.slideIndex, op.sourceId, rendered)
+    return r.slide
+  })
+
+  ipcMain.handle('slides:keep-undone-text', (e, op: UndoneTextOp) => {
+    const session = sessions.get(e.sender.id)
+    return !!session && keepUndoneText(session, op)
   })
 
   // Shim over the canonical setFont op: one per_op transaction covers the whole
@@ -2897,7 +2949,7 @@ export function registerSlidesIpc(): void {
             : {}),
         }
       : null
-    pushHistory(session)
+    if (!op.sameStep) pushHistory(session)
     const r = journaledTxn(session, 'edit', {
       ops: [
         {
@@ -2910,7 +2962,7 @@ export function registerSlidesIpc(): void {
       ],
     })
     if (!r.applied) {
-      session.undoStack.pop()
+      if (!op.sameStep) session.undoStack.pop()
       return null
     }
     return rebuildSlide(session, op.slideIndex)
@@ -3256,7 +3308,7 @@ export function registerSlidesIpc(): void {
                 gradientPathKind(op.fill.gradient),
               ),
             }
-    pushHistory(session)
+    if (!op.sameStep) pushHistory(session)
     const r = journaledTxn(session, 'edit', {
       ops: [
         {
@@ -3269,7 +3321,7 @@ export function registerSlidesIpc(): void {
       ],
     })
     if (!r.applied) {
-      session.undoStack.pop()
+      if (!op.sameStep) session.undoStack.pop()
       return null
     }
     return rebuildSlide(session, op.slideIndex)
@@ -5974,7 +6026,7 @@ export function registerSlidesIpc(): void {
   ipcMain.handle(
     'slides:pick-action-file',
     async (
-      _e,
+      e,
       kind: 'file' | 'presentation',
       labels: { title: string; filter: string },
     ): Promise<ActionFilePick | null> => {
@@ -5997,10 +6049,16 @@ export function registerSlidesIpc(): void {
           ),
         ].map((m) => Number(m[1]))
         const titles = readDeckProperties(other).contents.titles
+        const previews = await (async () => {
+          await shapedMetricsReady()
+          adoptEmbeddedFonts(other)
+          return buildAllRenderSlides(other, sessions.get(e.sender.id)?.fitWidthPx ?? 960)
+        })().catch(() => null)
         return {
           ...pick,
           slides: titles,
           ...(ids.length === titles.length ? { slideIds: ids } : {}),
+          ...(previews?.length === titles.length ? { previews } : {}),
         }
       } catch {
         // a deck this app cannot read still opens at its first slide
@@ -6402,8 +6460,8 @@ export function registerSlidesIpc(): void {
     opened: (file: string, data: Uint8Array) => void,
   ): Promise<boolean> => {
     const packed = readPackageObject(bin, MAX_PACKAGE_OBJECT_BYTES)
-    const name = packed ? basename(packed.fileName.replace(/[\\/:]/g, '_')) : ''
-    if (!packed || !name || name.startsWith('.')) return false
+    const name = packed && embeddedFileName(packed.fileName)
+    if (!packed || !name) return false
     const parent = BrowserWindow.fromWebContents(wc) ?? dialogParent()
     const say = async (options: Electron.MessageBoxOptions) =>
       parent ? dialog.showMessageBox(parent, options) : dialog.showMessageBox(options)

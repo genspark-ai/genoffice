@@ -179,17 +179,21 @@ describe('shiftFormulaRefs at the grid edge', () => {
     const lastColumn = shiftFormulaRefs('=XFD1', insertCols('B', 1), true, SHEET)
     expect(lastColumn.formula).toBe('=#REF!')
 
-    // Spans take the same bound, and a range that only overruns at its far end
-    // is #REF! too — never shrunk into an inverted range.
+    // Spans take the same bound.
     expect(shiftFormulaRefs('=SUM(XFD:XFD)', insertCols('B', 1), true, SHEET).formula).toBe(
       '=SUM(#REF!)',
     )
-    expect(shiftFormulaRefs('=SUM(2:1048576)', insertRows(2, 1), true, SHEET).formula).toBe(
-      '=SUM(#REF!)',
-    )
-    expect(shiftFormulaRefs('=SUM(A2:B1048576)', insertRows(2, 1), true, SHEET).formula).toBe(
-      '=SUM(#REF!)',
-    )
+  })
+
+  it.each([
+    ['=SUM(2:1048576)', insertRows(2, 1), '=SUM(3:1048576)'],
+    ['=SUM(A2:B$1048576)', insertRows(2, 1), '=SUM(A3:B$1048576)'],
+    ['=SUM(B:XFD)', insertCols('B', 1), '=SUM(C:XFD)'],
+    ['=SUM(A1048570:A1048576)', insertRows(2, 10), '=SUM(#REF!)'],
+  ])('leaves the end of %s on the last row or column', (formula, op, shifted) => {
+    const result = shiftFormulaRefs(formula, op, true, SHEET)
+    expect(result.formula).toBe(shifted)
+    expect(result.hasRefError).toBe(shifted.includes('#REF!'))
   })
 })
 

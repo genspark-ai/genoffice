@@ -220,7 +220,10 @@ test('Insert > Link reaches a heading, a bookmark, the top of the document and a
     await expect(tabOf('Email Address')).toHaveAttribute('aria-selected', 'true')
     await expect(dialog.locator('input[name="linkEmail"]')).toHaveValue('team@example.com')
     await expect(dialog.locator('input[name="linkSubject"]')).toHaveValue('Hello there')
-    await dialog.locator('input[name="linkScreenTip"]').fill('Write to us')
+    const screenTip = page.locator('.screentip-dialog')
+    await dialog.locator('button[name="screenTip"]').click()
+    await screenTip.locator('input[name="linkScreenTip"]').fill('Write to us')
+    await screenTip.locator('button.btn-primary').click()
     await dialog.locator('button.btn-primary').click()
     await expect(link('mail us')).toHaveAttribute('title', 'Write to us')
 
@@ -280,7 +283,10 @@ test('Insert > Link reaches a heading, a bookmark, the top of the document and a
       'true',
     )
     await expect(again.locator('input[name="linkSubject"]')).toHaveValue('Hello there')
-    await expect(again.locator('input[name="linkScreenTip"]')).toHaveValue('Write to us')
+    await again.locator('button[name="screenTip"]').click()
+    await expect(page.locator('.screentip-dialog input[name="linkScreenTip"]')).toHaveValue(
+      'Write to us',
+    )
   } finally {
     await closeAndSaveVideo(session.launched, 'docs-link-paragraph-dialogs')
     rmSync(dir, { recursive: true, force: true })
@@ -427,7 +433,7 @@ test('Format > Paragraph: Mirror indents, hyphenation, the grid, Tabs… and Set
     await openParagraph('apple')
     await dialog.locator('button.gs-dd-btn[aria-label="Alignment"]').click()
     await page.locator('.gs-dd-pop [role="option"][aria-label="Justified"]').click()
-    await dialog.getByLabel('Space after').fill('12')
+    await dialog.getByLabel('After', { exact: true }).fill('12')
     await dialog.locator('button', { hasText: /^Set as Default$/ }).click()
     const scope = page.locator('.para-default-scope')
     await expect(scope.getByLabel('This document only')).toBeChecked()

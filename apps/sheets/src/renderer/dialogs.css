@@ -1,0 +1,233 @@
+/* What the Sheets dialogs add to @genoffice/ui/dialog.css, which is loaded right before this file. */
+
+/* above the grid, below the ribbon's open drop-downs (see .excel-header) */
+.dialog-backdrop {
+  z-index: 40;
+}
+
+.modal.dlg > h2 + .dlg-body {
+  margin-top: 12px;
+}
+
+.modal.dlg .dlg-panel > * {
+  grid-column: 1 / -1;
+}
+
+/* one label and field per row */
+.modal.dlg .dlg-one {
+  grid-template-columns: max-content minmax(220px, 1fr);
+  column-gap: 8px;
+}
+
+.modal.dlg .dlg-one > .dlg-field > .dlg-label {
+  grid-column: 1;
+  padding-inline-start: 0;
+}
+
+.modal.dlg .dlg-one > .dlg-beside {
+  grid-column: 2 / -1;
+  padding-inline-start: 0;
+}
+
+/* a label over its field or list, where Excel has it there */
+.modal.dlg .dlg-above {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  margin: 0;
+}
+
+.modal.dlg .dlg-above > .dlg-label {
+  padding: 0;
+  text-align: start;
+}
+
+/* groups that stand side by side */
+.modal.dlg .dlg-columns {
+  display: grid;
+  grid-auto-columns: auto;
+  grid-auto-flow: column;
+  gap: 28px;
+}
+
+.modal.dlg .dlg-columns > .dlg-group {
+  display: block;
+  grid-column: auto;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.modal.dlg .dlg-columns .dlg-check-list {
+  width: auto;
+  min-width: 0;
+}
+
+/* a sentence wraps at the width of the fields */
+.modal.dlg .dlg-note,
+.modal.dlg .dlg-error {
+  width: 0;
+  min-width: 100%;
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.modal.dlg .dlg-note {
+  color: var(--text-secondary);
+}
+
+.modal.dlg .dlg-error {
+  color: var(--dlg-error);
+}
+
+.modal.dlg :is(.dlg-field > input, .dlg-input, .dlg-list)[aria-invalid='true'],
+.modal.dlg .spin-field:has(input[aria-invalid='true']) {
+  border-color: var(--dlg-error);
+  box-shadow: 0 0 0 1px var(--dlg-error);
+}
+
+/* The line kept for an error (error-slot.tsx): 2px under its field, 15px high and at least 5px
+   over what follows. It adds 14px wherever it stands, so the dialog keeps its height. In a grid of
+   fields it starts where the fields do. */
+.modal.dlg .dlg-error-slot {
+  width: 0;
+  min-width: 100%;
+  height: 15px;
+  margin: 2px 0 -3px;
+}
+
+.modal.dlg .dlg-grid > .dlg-error-slot {
+  grid-column: 2 / -1;
+  /* the 8px between two rows, less 2px */
+  margin-top: -6px;
+}
+
+.modal.dlg .dlg-error-slot > .dlg-error {
+  margin: 0;
+  line-height: 15px;
+  scroll-margin-block: 36px 5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* room for the line at the end, taken from the gap above the buttons */
+.modal.dlg > .dlg-body:has(.dlg-error-slot) {
+  margin-bottom: -8px;
+  padding-bottom: 12px;
+}
+
+.modal.dlg .dlg-text-stack {
+  display: grid;
+  margin-top: 12px;
+}
+
+.modal.dlg .dlg-text-stack > .dlg-note {
+  grid-area: 1 / 1;
+  margin: 0;
+}
+
+.modal.dlg .dlg-text-stack > [aria-hidden]::before {
+  content: attr(data-text);
+  visibility: hidden;
+}
+
+/* an icon-sized button under or over a list */
+.modal.dlg .dlg-btn.dlg-btn-small {
+  width: 28px;
+  padding: 0;
+}
+
+.modal.dlg * + :is(.dlg-note, .dlg-error) {
+  margin-top: 12px;
+}
+
+/* a button in the content: Add, Delete, Refresh */
+.modal.dlg .dlg-btn {
+  height: 28px;
+  padding: 0 12px;
+  border: 1px solid var(--color-border-default);
+  border-radius: 7px;
+  background: var(--color-bg-page);
+  color: var(--color-text-primary);
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.modal.dlg .dlg-btn:hover:not(:disabled) {
+  background: var(--dlg-hover);
+}
+
+.modal.dlg .dlg-btn[aria-expanded='true'] {
+  background: var(--active-bg);
+}
+
+.modal.dlg .dlg-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+/* a list with columns */
+.modal.dlg .dlg-table {
+  overflow: auto;
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  background: var(--surface);
+}
+
+.modal.dlg .dlg-table table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.modal.dlg .dlg-table :is(th, td) {
+  height: 28px;
+  padding: 0 10px;
+  text-align: start;
+  white-space: nowrap;
+}
+
+.modal.dlg .dlg-table th {
+  position: sticky;
+  top: 0;
+  background: var(--surface);
+  box-shadow: inset 0 -1px 0 var(--border-subtle);
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 400;
+}
+
+.modal.dlg .dlg-table tbody tr:hover {
+  background: var(--color-bg-subtle);
+}
+
+.modal.dlg .dlg-table tbody tr.selected {
+  background: var(--active-bg);
+}
+
+/* a check box over cells that hold both states */
+.modal.dlg .dlg-check input:indeterminate {
+  border-color: var(--color-btn-primary);
+  background: var(--color-btn-primary);
+}
+
+.modal.dlg .dlg-check input:indeterminate::after {
+  content: '';
+  width: 8px;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--color-btn-primary-text);
+}
+
+/* the app's own green ring for buttons stays out: the dialog's controls draw theirs */
+.modal.dlg
+  :is(.dlg-tabs button:not(.active), .dlg-list > button, .gcp-palette button):focus-visible {
+  box-shadow: none;
+}
+
+.modal.dlg :is(.dlg-btn, .dlg-options):focus-visible {
+  box-shadow: 0 0 0 3px var(--dlg-focus-ring);
+}

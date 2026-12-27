@@ -19,6 +19,7 @@ export function PasswordInput({
   disabled,
   maxLength,
   invalid,
+  describedBy,
   hideReveal,
   placeholder,
 }: {
@@ -29,6 +30,8 @@ export function PasswordInput({
   disabled?: boolean
   maxLength?: number
   invalid?: boolean
+  /** id of the message that says what is wrong */
+  describedBy?: string
   hideReveal?: boolean
   placeholder?: string
 }) {
@@ -66,6 +69,8 @@ export function PasswordInput({
         ref={inputRef}
         type={show && !hideReveal ? 'text' : 'password'}
         className={invalid ? 'invalid' : undefined}
+        aria-invalid={invalid || undefined}
+        aria-describedby={invalid ? describedBy : undefined}
         autoFocus={autoFocus}
         disabled={disabled}
         maxLength={maxLength}

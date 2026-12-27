@@ -2,7 +2,8 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { boardSchema } from '../../../apps/whiteboard/src/shared/board'
-import { OP_CATALOG } from '../../../apps/whiteboard/src/ops'
+import { OP_CATALOG, PAGE_OP_CATALOG } from '../../../apps/whiteboard/src/ops'
+import { boardSummary } from '../src/formats/whiteboard'
 import { run, tempDir } from './helpers'
 
 function opsFile(dir: string, name: string, ops: unknown): string {
@@ -41,13 +42,14 @@ async function objects(file: string): Promise<Obj[]> {
 }
 
 const saved = (file: string) => boardSchema.parse(JSON.parse(readFileSync(file, 'utf8')))
+const firstPage = (file: string) => saved(file).pages[0]!.shapes
 
 describe('whiteboard files', () => {
   it('creates a blank board the app parser accepts, titled after the file or --title', async () => {
     const dir = tempDir()
     const out = join(dir, 'empty.board')
     expect((await run(['create', '--type', 'whiteboard', '--out', out])).code).toBe(0)
-    expect(saved(out)).toMatchObject({ title: 'empty', shapes: [] })
+    expect(saved(out)).toMatchObject({ title: 'empty', version: 2, pages: [{ shapes: [] }] })
     const named = join(dir, 'named.whiteboard')
     await run(['create', '--type', 'whiteboard', '--title', 'Launch', '--out', named])
     expect(saved(named).title).toBe('Launch')
@@ -64,7 +66,7 @@ describe('whiteboard files', () => {
     expect(list.map((o) => o.type)).toEqual(['note', 'rectangle', 'note', 'arrow'])
     const [a, b, , arrow] = list
     expect(arrow).toMatchObject({ from: a!.id, to: b!.id, text: 'then' })
-    expect(saved(file).shapes).toHaveLength(4)
+    expect(firstPage(file)).toHaveLength(4)
   })
 
   it('refuses create when an op does not apply and writes nothing', async () => {
@@ -97,7 +99,7 @@ describe('whiteboard apply', () => {
     const file = await board(dir)
     const [a, , c] = await objects(file)
     const startY = () => {
-      const arrow = saved(file).shapes.find((shape) => shape.type === 'arrow')!
+      const arrow = firstPage(file).find((shape) => shape.type === 'arrow')!
       return arrow.type === 'arrow' ? arrow.points[0]!.y : NaN
     }
     const before = startY()
@@ -155,13 +157,13 @@ describe('whiteboard apply', () => {
     ])
     expect(s.json().status).toBe('partial')
     expect(s.json().detail.batch).toEqual({ total: 3, applied: 1, failed: 1, skipped: 1 })
-    expect(saved(stop).shapes[0]).toMatchObject({ text: 'one', color: '#fef08a' })
+    expect(firstPage(stop)[0]).toMatchObject({ text: 'one', color: '#fef08a' })
 
     const r = await run(['whiteboard', 'apply', file, '--ops', ops, '--best-effort', '--json'])
     expect(r.code).toBe(0)
     expect(r.json().status).toBe('partial')
     expect(r.json().detail.batch).toEqual({ total: 3, applied: 2, failed: 1, skipped: 0 })
-    expect(saved(file).shapes[0]).toMatchObject({ text: 'one', color: '#bfdbfe' })
+    expect(firstPage(file)[0]).toMatchObject({ text: 'one', color: '#bfdbfe' })
   })
 
   it('names an unknown op with a suggestion and an invalid one with its usage line', async () => {
@@ -219,6 +221,166 @@ describe('whiteboard apply', () => {
   })
 })
 
+describe('whiteboard files of several pages, and of the version before pages', () => {
+  const note = (id: string, text: string) => ({
+    id,
+    type: 'note',
+    x: 0,
+    y: 0,
+    width: 180,
+    height: 150,
+    color: '#fef08a',
+    text,
+  })
+  const base = { format: 'genoffice-whiteboard', title: 'Plan' }
+
+  it('reads and changes the first page and writes the others back as they were', async () => {
+    const dir = tempDir()
+    const file = join(dir, 'pages.board')
+    const later = [
+      { id: 'two', name: 'Risks', lineJumps: { style: 'arc' }, shapes: [note('b', 'Second')] },
+      { id: 'three', size: { width: 800, height: 600 }, shapes: [] },
+    ]
+    const pages = [{ id: 'one', name: 'Flow', shapes: [note('a', 'First')] }, ...later]
+    writeFileSync(file, JSON.stringify({ ...base, version: 2, pages }))
+
+    const read = (await run(['whiteboard', 'read', file, '--json'])).json().detail
+    expect(read).toMatchObject({ title: 'Plan', page: 1, pages: 3, count: 1 })
+    expect(read.objects.map((o: Obj) => o.text)).toEqual(['First'])
+    const info = (await run(['info', file, '--json'])).json().detail
+    expect(info).toMatchObject({ format: 'whiteboard', title: 'Plan', pages: 3, objects: 2 })
+
+    const ops = opsFile(dir, 'edit.json', [
+      { op: 'update', id: 'a', text: 'Changed' },
+      { op: 'add', shape: 'note', x: 400, y: 0, text: 'New' },
+    ])
+    const r = await run(['whiteboard', 'apply', file, '--ops', ops, '--json'])
+    expect(r.code).toBe(0)
+    expect(r.json().detail.objects).toBe(2)
+    const after = saved(file)
+    expect(after.pages[0]).toMatchObject({ id: 'one', name: 'Flow' })
+    expect(after.pages[0]!.shapes.map((shape) => 'text' in shape && shape.text)).toEqual([
+      'Changed',
+      'New',
+    ])
+    expect(after.pages.slice(1)).toEqual(later)
+    expect(boardSummary(after)).toMatchObject({ pages: 3, objects: 3 })
+
+    // an object on another page is not there for an op to find
+    const other = opsFile(dir, 'other.json', [{ op: 'delete', id: 'b' }])
+    const refused = await run(['whiteboard', 'apply', file, '--ops', other, '--json'])
+    expect(refused.code).toBe(1)
+    expect(refused.json().error).toBe('target_not_found')
+    expect(saved(file).pages.slice(1)).toEqual(later)
+  })
+
+  it('reads and changes the page --page names, and lists the pages', async () => {
+    const dir = tempDir()
+    const file = join(dir, 'pages.board')
+    const pages = [
+      { id: 'one', name: 'Flow', shapes: [note('a', 'First')] },
+      { id: 'two', shapes: [note('b', 'Second'), note('c', 'Third')] },
+    ]
+    writeFileSync(file, JSON.stringify({ ...base, version: 2, pages }))
+
+    const first = (await run(['whiteboard', 'read', file, '--json'])).json().detail
+    expect(first.pageName).toBe('Flow')
+    expect(first.pageList).toEqual([
+      { page: 1, name: 'Flow', objects: 1 },
+      { page: 2, objects: 2 },
+    ])
+    const second = await run(['whiteboard', 'read', file, '--page', '2', '--json'])
+    expect(second.json().detail).toMatchObject({ page: 2, pages: 2, count: 2 })
+    expect(second.json().detail.objects.map((o: Obj) => o.text)).toEqual(['Second', 'Third'])
+
+    const ops = opsFile(dir, 'edit.json', [{ op: 'delete', id: 'b' }])
+    const r = await run(['whiteboard', 'apply', file, '--ops', ops, '--page', '2', '--json'])
+    expect(r.code).toBe(0)
+    expect(r.json().detail).toMatchObject({ page: 2, pages: 2, objects: 1 })
+    expect(saved(file).pages[0]).toEqual(pages[0])
+
+    for (const page of ['3', '0', 'x']) {
+      const gone = await run(['whiteboard', 'read', file, '--page', page, '--json'])
+      expect(gone.code).toBe(1)
+    }
+  })
+
+  it('adds, names, turns to and deletes pages with ops in the list', async () => {
+    const dir = tempDir()
+    const file = await board(dir)
+    const before = firstPage(file).length
+    const ops = opsFile(dir, 'pages.json', [
+      { op: 'rename_page', name: 'Start' },
+      { op: 'add_page', name: 'Risks' },
+      { op: 'add', shape: 'note', x: 0, y: 0, text: 'On the new page' },
+      { op: 'add_page' },
+      { op: 'delete_page' },
+      { op: 'use_page', page: 1 },
+      { op: 'add', shape: 'note', x: 900, y: 0, text: 'Back on the first' },
+    ])
+    const r = await run(['whiteboard', 'apply', file, '--ops', ops, '--json'])
+    expect(r.code).toBe(0)
+    expect(r.json().detail).toMatchObject({ page: 1, pages: 2, objects: before + 1 })
+    const after = saved(file)
+    expect(after.pages.map((page) => page.name)).toEqual(['Start', 'Risks'])
+    expect(after.pages[1]!.shapes).toHaveLength(1)
+
+    // a board keeps one page, and nothing is written when the list is refused
+    const last = opsFile(dir, 'last.json', [{ op: 'delete_page' }, { op: 'delete_page' }])
+    const refused = await run(['whiteboard', 'apply', file, '--ops', last, '--json'])
+    expect(refused.code).toBe(1)
+    expect(refused.json().message).toContain('a board keeps one page')
+    expect(saved(file).pages).toHaveLength(2)
+
+    const made = join(dir, 'made.board')
+    const build = opsFile(dir, 'build.json', [
+      { op: 'add', shape: 'note', x: 0, y: 0, text: 'One' },
+      { op: 'add_page', name: 'Two' },
+      { op: 'add', shape: 'note', x: 0, y: 0, text: 'Two' },
+    ])
+    const created = await run([
+      'create',
+      '--type',
+      'whiteboard',
+      '--ops',
+      build,
+      '--out',
+      made,
+      '--json',
+    ])
+    expect(created.code).toBe(0)
+    expect(created.json().detail.pages).toBe(2)
+    expect(saved(made).pages.map((page) => page.shapes.length)).toEqual([1, 1])
+  })
+
+  it('leaves the page count out for a board of one page', async () => {
+    const dir = tempDir()
+    const read = (await run(['whiteboard', 'read', await board(dir), '--json'])).json().detail
+    expect(read).not.toHaveProperty('page')
+    expect(read).not.toHaveProperty('pages')
+  })
+
+  it('opens a version 1 file and saves it as one page', async () => {
+    const dir = tempDir()
+    const file = join(dir, 'old.whiteboard')
+    const shapes = [note('a', 'First'), note('b', 'Second')]
+    writeFileSync(file, JSON.stringify({ ...base, version: 1, shapes }))
+    expect(() => saved(file)).toThrow()
+
+    const read = (await run(['whiteboard', 'read', file, '--json'])).json().detail
+    expect(read).toMatchObject({ title: 'Plan', count: 2 })
+    expect(read.objects.map((o: Obj) => o.id)).toEqual(['a', 'b'])
+    const info = (await run(['info', file, '--json'])).json().detail
+    expect(info).toMatchObject({ format: 'whiteboard', title: 'Plan', objects: 2 })
+
+    const ops = opsFile(dir, 'move.json', [{ op: 'move', id: 'b', x: 500, y: 0 }])
+    expect((await run(['whiteboard', 'apply', file, '--ops', ops])).code).toBe(0)
+    const after = saved(file)
+    expect(after.version).toBe(2)
+    expect(after.pages).toEqual([{ id: 'page-1', shapes: [shapes[0], { ...shapes[1], x: 500 }] }])
+  })
+})
+
 describe('guide whiteboard', () => {
   it('lists every op of the app catalog once, with the schema its validator accepts', async () => {
     const guide = (await run(['guide', 'whiteboard', '--json'])).json()
@@ -227,10 +389,12 @@ describe('guide whiteboard', () => {
       signature: string
       schema: { required: string[] }
     }[]
-    expect(ops.map((o) => o.op)).toEqual(OP_CATALOG.map((e) => e.name))
+    const all = [...OP_CATALOG, ...PAGE_OP_CATALOG]
+    expect(ops.map((o) => o.op)).toEqual(all.map((e) => e.name))
     expect(guide.detail.groups.flatMap((g: { ops: string[] }) => g.ops).sort()).toEqual(
-      OP_CATALOG.map((e) => e.name).sort(),
+      all.map((e) => e.name).sort(),
     )
+    expect(ops.find((o) => o.op === 'use_page')!.schema.required).toEqual(['op', 'page'])
     const connect = ops.find((o) => o.op === 'connect')!
     expect(connect.signature).toBe('{from, to, label?, route?, color?}')
     expect(connect.schema.required).toEqual(['op', 'from', 'to'])

@@ -234,28 +234,34 @@ export const AI_PROVIDERS: AiProviderMeta[] = [
   {
     id: 'hunyuan',
     label: 'Hunyuan',
-    // Tencent's TokenHub chat models (docs 1823/132252, read 2026-09-30).
-    // hy4-preview is the 1M-context flagship and has deep thinking on by
-    // default; hy3 is the 256k balanced tier. Every other provider here
-    // defaults to its flagship, so this does too.
-    models: ['hy4-preview', 'hy3'],
-    defaultModel: 'hy4-preview',
+    // Tencent's TokenHub chat models (docs 1823/132252, read 2026-12-25).
+    // Hy4 is the 1M-context flagship with deep thinking on by default and
+    // image input; hy4-flash is the cheap tier (Hy4.1 flash since
+    // 2026-12-24 — TokenHub upgraded it silently, the id did not change).
+    // hy4-preview was the August preview of the same weights and hy3 is the
+    // 256k balanced tier. Every other provider here defaults to its
+    // flagship, so this does too.
+    models: ['hy4', 'hy4-flash', 'hy4-preview', 'hy3'],
+    defaultModel: 'hy4',
     keyPlaceholder: 'sk-...',
   },
   {
     id: 'ling',
     label: 'Ling',
-    // Ids as listed by developer.ant-ling.com (Ring = reasoning line); only
-    // Ling-3.0-flash-VL takes images, see modelLacksVision()
-    models: [
-      'Ling-3.0-flash',
-      'Ling-3.0-flash-VL',
-      'Ling-3.0-tiny',
-      'Ling-2.6-1T',
-      'Ring-2.6-1T',
-      'Ling-2.6-flash',
-    ],
-    defaultModel: 'Ling-3.0-flash',
+    // Ids as listed by developer.ant-ling.com (Ring = reasoning line); the
+    // 3.2 and 3.3 flash tiers, Ling-3.2-air and the retired Ling-3.0-flash-VL
+    // are the ids that take images, see modelLacksVision().
+    // The 2.6 generation (Ling-2.6-1T, Ring-2.6-1T, Ling-2.6-flash) retired
+    // on 2026-11-15, and Ling-3.0-flash and Ling-3.0-flash-VL both stop
+    // serving on 2026-12-31 00:00 Beijing time — the deprecation page names
+    // Ling-3.2-flash as their successor — so they all come off the list and
+    // get remapped in RETIRED_MODELS. Ling-3.3-flash (2026-12-25, MIT) is the
+    // newest release and native multimodal, and the pricing page lists it on
+    // the API (the OpenAI-compatible reference's allowed-value list has not
+    // caught up with it yet). Ling-3.2-flash is the vendor's own flagship
+    // pick and stays the default.
+    models: ['Ling-3.3-flash', 'Ling-3.2-flash', 'Ling-3.2-air', 'Ling-3.1-flash', 'Ling-3.0-tiny'],
+    defaultModel: 'Ling-3.2-flash',
     keyPlaceholder: 'API Key',
   },
   {
@@ -674,6 +680,18 @@ const RETIRED_MODELS: Partial<Record<AiProviderId, Record<string, string>>> = {
     'gemini-3.7-flash': 'claude-opus-5-5',
     'claude-opus-4-7': 'claude-opus-5-5',
     'claude-opus-4-8': 'claude-opus-5-5',
+  },
+  // Ant retired the 2.6 generation on 2026-11-15 (the deprecation page names
+  // Ling-3.1-flash as the successor for it and for Ring-2.6-1T) and both
+  // Ling-3.0-flash and Ling-3.0-flash-VL stop serving on 2026-12-31 00:00
+  // Beijing time (Ling-3.2-flash is the successor the page names for them),
+  // so a stored selection moves there instead of erroring.
+  ling: {
+    'Ling-2.6-1T': 'Ling-3.1-flash',
+    'Ring-2.6-1T': 'Ling-3.1-flash',
+    'Ling-2.6-flash': 'Ling-3.1-flash',
+    'Ling-3.0-flash': 'Ling-3.2-flash',
+    'Ling-3.0-flash-VL': 'Ling-3.2-flash',
   },
 }
 

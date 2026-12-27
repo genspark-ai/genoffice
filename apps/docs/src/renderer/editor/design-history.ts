@@ -249,14 +249,13 @@ export class DesignStep extends Step {
 
 const RECORDING = 'designRecording'
 
+/** adds a Design change app state already holds to an edit, to be undone with it */
+export const withDesignStep = (tr: Transaction, slot: DesignSlot): Transaction =>
+  tr.step(new DesignStep(slot, 'redo')).setMeta(RECORDING, true)
+
 /** puts a Design change app state already holds into the undo history as one step */
 export function recordDesignStep(editor: Editor, slot: DesignSlot): void {
-  editor.view.dispatch(
-    editor.state.tr
-      .step(new DesignStep(slot, 'redo'))
-      .setMeta(RECORDING, true)
-      .setMeta(TRACK_IGNORE, true),
-  )
+  editor.view.dispatch(withDesignStep(editor.state.tr, slot).setMeta(TRACK_IGNORE, true))
 }
 
 /** the sides an undo or redo transaction asks app state to take, in order */

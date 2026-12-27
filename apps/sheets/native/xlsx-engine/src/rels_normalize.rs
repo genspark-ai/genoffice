@@ -19,8 +19,9 @@ use std::collections::HashMap;
 use std::fs::File;
 use std::io::{Cursor, Write};
 use std::path::Path;
+use std::sync::OnceLock;
 
-use ironcalc::base::Model;
+use ironcalc::base::{Model, get_all_timezones};
 use ironcalc::import::{load_from_xlsx, load_from_xlsx_bytes};
 use roxmltree::Document;
 use zip::write::SimpleFileOptions;
@@ -35,15 +36,32 @@ use crate::xml_util::{MAX_METADATA_PART_BYTES, copy_entry_bounded};
 const RELATIONSHIPS_NAMESPACE: &str =
     "http://schemas.openxmlformats.org/package/2006/relationships";
 
+/// The time zone for TODAY and NOW. The app passes the one of the system, which
+/// Rust's standard library can't tell.
+fn time_zone() -> &'static str {
+    static ZONE: OnceLock<String> = OnceLock::new();
+    ZONE.get_or_init(|| known_time_zone(std::env::var("GENOFFICE_TIME_ZONE").ok()))
+}
+
+/// With a name that IronCalc doesn't know, no workbook could be imported.
+fn known_time_zone(name: Option<String>) -> String {
+    name.filter(|name| get_all_timezones().contains(name))
+        .unwrap_or_else(|| "UTC".into())
+}
+
 /// Imports the workbook at `path` into an IronCalc model, repairing absolute
 /// relationship targets first when the package uses them.
 pub(crate) fn load_model(path: &Path) -> Result<Model<'static>, SidecarError> {
+    load_model_in(path, time_zone())
+}
+
+fn load_model_in(path: &Path, time_zone: &str) -> Result<Model<'static>, SidecarError> {
     let mut model = match normalized_package(path)? {
         None => {
             let path_text = path.to_str().ok_or_else(|| {
                 SidecarError::InvalidRequest("Workbook path is not valid UTF-8.".into())
             })?;
-            load_from_xlsx(path_text, "en", "UTC", "en").map_err(import_error)?
+            load_from_xlsx(path_text, "en", time_zone, "en").map_err(import_error)?
         }
         Some(normalized) => {
             let name = path
@@ -51,7 +69,7 @@ pub(crate) fn load_model(path: &Path) -> Result<Model<'static>, SidecarError> {
                 .map(|stem| stem.to_string_lossy().into_owned())
                 .unwrap_or_default();
             let workbook =
-                load_from_xlsx_bytes(&normalized, &name, "en", "UTC").map_err(import_error)?;
+                load_from_xlsx_bytes(&normalized, &name, "en", time_zone).map_err(import_error)?;
             Model::from_workbook(workbook, "en").map_err(import_error)?
         }
     };
@@ -362,6 +380,8 @@ fn write_package(
 mod tests {
     use std::io::Read;
 
+    use ironcalc::base::cell::CellValue;
+
     use super::*;
 
     #[test]
@@ -408,6 +428,36 @@ mod tests {
             relative_target("xl/worksheets/sheet1.xml", "xl/worksheets/sheet1.xml"),
             "sheet1.xml"
         );
+    }
+
+    #[test]
+    fn now_is_the_time_in_the_given_zone() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("now.xlsx");
+        let mut model = Model::new_empty("now", "en", "UTC", "en").unwrap();
+        model.set_user_input(0, 1, 1, "=NOW()".to_string()).unwrap();
+        model.evaluate();
+        ironcalc::export::save_to_xlsx(&model, path.to_str().unwrap()).unwrap();
+        let now = |zone: &str| {
+            let mut model = load_model_in(&path, zone).unwrap();
+            model.evaluate();
+            match model.get_cell_value_by_index(0, 1, 1).unwrap() {
+                CellValue::Number(value) => value,
+                other => panic!("{other:?}"),
+            }
+        };
+        let hours_ahead = (now("Pacific/Kiritimati") - now("UTC")) * 24.0;
+        assert!((hours_ahead - 14.0).abs() < 0.1, "{hours_ahead}");
+    }
+
+    #[test]
+    fn an_unknown_time_zone_counts_as_utc() {
+        // Chromium still calls Asia/Kolkata by its old name.
+        for zone in ["Asia/Shanghai", "Asia/Calcutta", "America/New_York"] {
+            assert_eq!(known_time_zone(Some(zone.into())), zone);
+        }
+        assert_eq!(known_time_zone(Some("Nowhere/Town".into())), "UTC");
+        assert_eq!(known_time_zone(None), "UTC");
     }
 
     fn relative_only_package() -> (tempfile::TempDir, std::path::PathBuf) {

@@ -161,8 +161,9 @@ export const zhTW = {
   imageRemoveBg: '移除背景',
   imageResetSize: '重設大小',
   imageCutoutTolerance: '容許度',
-  imageCutoutHint:
-    '自動從圖片邊緣取樣背景色；容許度越大，移除的相近色彩越多。目前預覽已移除約 {pct}% 像素。',
+  imageCutoutHint: '自動從圖片邊緣取樣背景色；容許度越大，移除的相近色彩越多。',
+  imageCutoutRemoved: '目前預覽已移除約 {pct}% 像素。',
+  imageCutoutAlmostAll: '幾乎整張圖片都會被移除，可以調低容許度。',
   imageCropHint: '拖曳控點或在框內拖曳以選擇保留區域；Enter 套用，Esc 取消',
   imageApply: '套用',
   imageProcessing: '處理中…',

@@ -4,6 +4,7 @@ import {
   box,
   buildVsdx,
   cells,
+  buildParts,
   DEFAULT_STYLES,
   geometry,
   imageRel,
@@ -11,6 +12,7 @@ import {
   rectangle,
   shape,
   THEME,
+  zipParts,
   type DrawingSpec,
 } from './fixture'
 
@@ -350,6 +352,7 @@ describe('kind detection', () => {
       ['Rounded Rectangle', 'roundedRectangle'],
       ['Ellipse', 'ellipse'],
       ['Swimlane', 'swimlane'],
+      ['Pool / Lane', 'swimlane'],
       ['Container 1', 'container'],
       ['Gadget', 'unknown'],
     ]
@@ -677,6 +680,65 @@ describe('images and layers', () => {
     expect(doc.warnings).toEqual([])
   })
 
+  it('reads the part of a picture a cropped shape shows', async () => {
+    const cropped = shape({
+      id: 2,
+      type: 'Foreign',
+      cells: {
+        PinX: 2,
+        PinY: 2,
+        Width: 2,
+        Height: 1,
+        ImgOffsetX: -1,
+        ImgOffsetY: -2,
+        ImgWidth: 4,
+        ImgHeight: 4,
+      },
+      body: '<ForeignData ForeignType="Bitmap" CompressionType="PNG"><Rel r:id="rId9"/></ForeignData>',
+    })
+    const doc = await readVsdx(
+      await buildVsdx({
+        media: { 'image1.png': PNG },
+        pages: [
+          {
+            shapes: [picture(1, 'rId9'), cropped],
+            rels: [imageRel('rId9', '../media/image1.png')],
+          },
+        ],
+      }),
+    )
+    const [whole, part] = doc.pages[0].shapes
+    expect(whole.image?.crop).toBeUndefined()
+    expect(part.image?.crop).toEqual({ left: 0.25, top: 0.25, width: 0.5, height: 0.25 })
+  })
+
+  it('reads an embedded object as the picture the object keeps of itself', async () => {
+    const REL = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships'
+    const rels = (type: string, target: string): string =>
+      '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+      '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+      `<Relationship Id="rId1" Type="${REL}/${type}" Target="${target}"/></Relationships>`
+    const object = shape({
+      id: 1,
+      type: 'Foreign',
+      cells: { PinX: 2, PinY: 2, Width: 1, Height: 1 },
+      body: '<ForeignData ForeignType="Object" ObjectType="33280"><Rel r:id="rId9"/></ForeignData>',
+    })
+    const parts = buildParts({ media: { 'image1.png': PNG }, pages: [{ shapes: [object] }] })
+    const pageRels = 'visio/pages/_rels/page1.xml.rels'
+    parts[pageRels] = String(parts[pageRels]).replace(
+      '</Relationships>',
+      `<Relationship Id="rId9" Type="${REL}/oleObject" Target="../embeddings/oleObject1.bin"/></Relationships>`,
+    )
+    parts['visio/embeddings/oleObject1.bin'] = new Uint8Array([0xd0, 0xcf, 0x11, 0xe0])
+    parts['visio/embeddings/_rels/oleObject1.bin.rels'] = rels('image', '../media/image1.png')
+    const doc = await readVsdx(await zipParts(parts))
+    const [image] = doc.pages[0].shapes
+    expect(image.kind).toBe('image')
+    expect(image.image?.mime).toBe('image/png')
+    expect(doc.warnings).toEqual([])
+  })
+
   it('reads a picture that only the master carries through the master relationships', async () => {
     const doc = await readVsdx(
       await buildVsdx({
@@ -770,6 +832,31 @@ describe('images and layers', () => {
     expect(plain.text).toBe('one two')
     expect(plain.textStyle).toMatchObject({ size: 12, color: '#ff0000' })
     expect(plain.textRuns).toBeUndefined()
+  })
+
+  it('reads raised and lowered digits as the characters drawn that way', async () => {
+    const characters =
+      '<Section N="Character">' +
+      `<Row IX="0">${cells({ Size: 0.125 })}</Row>` +
+      `<Row IX="1">${cells({ Size: 0.125, Pos: 1 })}</Row>` +
+      `<Row IX="2">${cells({ Size: 0.125, Pos: 2 })}</Row></Section>`
+    const [unit, formula, word] = await shapesOf({
+      pages: [
+        {
+          shapes: [
+            box(1, 2, 2, 2, 1, { body: characters, text: '<cp IX="0"/>MNm<cp IX="1"/>2' }),
+            box(2, 5, 2, 2, 1, {
+              body: characters,
+              text: '<cp IX="0"/>H<cp IX="2"/>2<cp IX="0"/>O',
+            }),
+            box(3, 8, 2, 2, 1, { body: characters, text: '<cp IX="0"/>x<cp IX="1"/>max' }),
+          ],
+        },
+      ],
+    })
+    expect(unit.text).toBe('MNm\u00b2')
+    expect(formula.text).toBe('H\u2082O')
+    expect(word.text).toBe('xmax')
   })
 
   it('reads stretches of one size apart when their weight, slant or colour differs', async () => {

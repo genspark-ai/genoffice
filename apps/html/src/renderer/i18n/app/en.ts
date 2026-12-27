@@ -164,7 +164,9 @@ export const en = {
   imageResetSize: 'Reset Size',
   imageCutoutTolerance: 'Tolerance',
   imageCutoutHint:
-    'Background colors are sampled from the image edges; a higher tolerance removes more similar colors. About {pct}% of pixels removed in this preview.',
+    'Background colors are sampled from the image edges; a higher tolerance removes more similar colors.',
+  imageCutoutRemoved: ' About {pct}% of pixels removed in this preview.',
+  imageCutoutAlmostAll: 'Almost the whole picture would be removed; try a lower tolerance.',
   imageCropHint:
     'Drag the handles or move the box to choose the area to keep; Enter to apply, Esc to cancel',
   imageApply: 'Apply',

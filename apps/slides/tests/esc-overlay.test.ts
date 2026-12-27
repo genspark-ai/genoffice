@@ -71,6 +71,18 @@ describe('useEscOverlay', () => {
     expect(second).toHaveBeenCalledTimes(1)
   })
 
+  it('leaves the Escape that drops an IME candidate alone', () => {
+    const onEscape = vi.fn()
+    mount(true, onEscape)
+    act(
+      () =>
+        void window.dispatchEvent(
+          new KeyboardEvent('keydown', { key: 'Escape', isComposing: true }),
+        ),
+    )
+    expect(onEscape).not.toHaveBeenCalled()
+  })
+
   it('leaves Escape to the overlay opened last, and to the one under it once that closes', () => {
     const under = vi.fn()
     const top = vi.fn()

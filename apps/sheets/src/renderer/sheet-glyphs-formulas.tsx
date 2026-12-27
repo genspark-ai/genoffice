@@ -210,7 +210,7 @@ export const FORMULAS_GLYPHS = {
         <g className="wd-s-blue">
           <path d="M4 3.5V12h3M5.5 10.5 7 12l-1.5 1.5" />
         </g>
-        <circle className="wd-f-blue" style={{ stroke: 'none' }} cx="4" cy="3.5" r="1.2" />
+        <circle className="wd-f-blue-mark" style={{ stroke: 'none' }} cx="4" cy="3.5" r="1.2" />
       </>
     ),
   },
@@ -225,7 +225,7 @@ export const FORMULAS_GLYPHS = {
         <g className="wd-s-blue">
           <path d="M4.5 4H12v4.5M10.5 7 12 8.5 13.5 7" />
         </g>
-        <circle className="wd-f-blue" style={{ stroke: 'none' }} cx="4.5" cy="4" r="1.2" />
+        <circle className="wd-f-blue-mark" style={{ stroke: 'none' }} cx="4.5" cy="4" r="1.2" />
       </>
     ),
   },
@@ -235,7 +235,7 @@ export const FORMULAS_GLYPHS = {
     body: () => (
       <>
         <path className="wd-s-blue" d="M2.5 3v7H9M7.5 8.5 9 10l-1.5 1.5" />
-        <circle className="wd-f-blue" style={{ stroke: 'none' }} cx="2.5" cy="3" r="1.2" />
+        <circle className="wd-f-blue-mark" style={{ stroke: 'none' }} cx="2.5" cy="3" r="1.2" />
       </>
     ),
     badge: () => (

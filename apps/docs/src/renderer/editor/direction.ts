@@ -4,6 +4,7 @@ import { Extension } from '@tiptap/core'
 import { NodeSelection, Plugin, PluginKey } from '@tiptap/pm/state'
 import { Mapping } from '@tiptap/pm/transform'
 import type { ParaFormat, Run } from '@genoffice/docx-engine'
+import { selectedParagraphRanges } from './multi-select'
 
 /** paragraph-like blocks that carry the bidi attribute */
 const DIR_BLOCKS = new Set(['docParagraph', 'docHeading', 'docListItem'])
@@ -125,7 +126,9 @@ export function setSelectionAlign(
             changed = true
           }
         })
-      for (const range of state.selection.ranges) visit(range.$from.pos, range.$to.pos)
+      const added = selectedParagraphRanges(state)
+      if (added.length > 0) for (const { from, to } of added) visit(from, to)
+      else for (const range of state.selection.ranges) visit(range.$from.pos, range.$to.pos)
       if (changed && dispatch) dispatch(tr)
       return changed
     })

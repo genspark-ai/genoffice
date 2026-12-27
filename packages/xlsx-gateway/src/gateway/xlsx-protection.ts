@@ -2,6 +2,7 @@
 /// and password hash. Also: workbook structure protection
 /// (`<workbookProtection>`) and allow-edit ranges (`<protectedRanges>`).
 import type { SheetPasswordHash } from './xlsx-protection-hash'
+import { formulaOnGrid } from './xlsx-structure'
 
 export class SheetProtectionError extends Error {}
 
@@ -303,7 +304,7 @@ export function applyProtectedRanges(
           ? ` password="${range.password.legacy}"`
           : ` algorithmName="${escapeAttr(range.password.algorithmName)}" hashValue="${escapeAttr(range.password.hashValue)}" saltValue="${escapeAttr(range.password.saltValue)}" spinCount="${range.password.spinCount}"`
         : ''
-      return `<protectedRange sqref="${escapeAttr(range.sqref)}" name="${escapeAttr(range.name)}"${passwordAttrs}/>`
+      return `<protectedRange sqref="${escapeAttr(formulaOnGrid(range.sqref))}" name="${escapeAttr(range.name)}"${passwordAttrs}/>`
     })
     .join('')
   const element = `<protectedRanges>${body}</protectedRanges>`

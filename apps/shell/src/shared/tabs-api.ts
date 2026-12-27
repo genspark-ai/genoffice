@@ -42,8 +42,10 @@ export interface TabsApi {
    * pop up the native "all tabs" list menu at (x, y) in window CSS coordinates.
    * Native because the content area below the strip is a WebContentsView that
    * would cover any DOM dropdown rendered by the shell.
+   * `collapsedIds` are the tabs the strip has no room to show: the list puts
+   * them first, in a group of their own.
    */
-  showMenu(x: number, y: number): Promise<void>
+  showMenu(x: number, y: number, collapsedIds?: readonly string[]): Promise<void>
   /**
    * pop up the native "+" new-file menu (new doc/sheet/slides, open local
    * file) at (x, y) in window CSS coordinates. Native for the same reason
@@ -104,6 +106,16 @@ export interface TabsApi {
   onChromePressed(handler: () => void): () => void
   /** subscribe to main process requesting inline rename of a tab */
   onStartRename?(handler: (id: string) => void): () => void
+  /**
+   * fire-and-forget: the pointer has rested on a tab — show its card (the whole
+   * name, and the folder when another open tab has the same name) under it.
+   * `left` and `right` are the tab's edges in window CSS coordinates. The card
+   * is a window of its own for the reason the menus are native: the editors
+   * cover whatever the strip's page draws below itself.
+   */
+  showHoverCard(id: string, left: number, right: number): void
+  /** fire-and-forget: take the card down (the pointer left or pressed, or the strip changed) */
+  hideHoverCard(): void
 }
 
 export const TABS_CHANNELS = {
@@ -125,4 +137,5 @@ export const TABS_CHANNELS = {
   changed: 'tabs:changed',
   chromePressed: 'tabs:chrome-pressed',
   startRename: 'tabs:start-rename',
+  hoverCard: 'tabs:hover-card',
 } as const

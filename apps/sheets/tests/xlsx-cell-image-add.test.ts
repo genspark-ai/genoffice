@@ -89,6 +89,27 @@ async function applyDirect(
 }
 
 describe('cell image additions: fresh rich-value parts', () => {
+  it('gives a picture cell the file did not have its row or column format', async () => {
+    const pkg = await applyDirect(
+      [
+        addition({ row: 2, column: 2 }),
+        addition({ row: 4, column: 2 }),
+        addition({ row: 2, column: 5 }),
+      ],
+      {
+        'xl/worksheets/sheet1.xml': `<?xml version="1.0" encoding="UTF-8"?>
+<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+  <cols><col min="3" max="3" style="2"/></cols>
+  <sheetData><row r="5" s="3" customFormat="1"/></sheetData>
+</worksheet>`,
+      },
+    )
+    const sheet = text(pkg, 'xl/worksheets/sheet1.xml')
+    expect(sheet).toContain('<c r="C3" s="2" t="e" vm="1">')
+    expect(sheet).toContain('<c r="C5" s="3" t="e" vm="2">')
+    expect(sheet).toContain('<c r="F3" t="e" vm="3">')
+  })
+
   it('writes media, rich-value bookkeeping, and vm-marked cells', async () => {
     const pkg = await applyDirect([addition(), addition({ row: 6, column: 3 })])
 

@@ -1,4 +1,5 @@
 /** Word's Table > Convert: paragraphs into a table's cells, and a table back into paragraphs */
+import { isInTable, selectedRect } from '@tiptap/pm/tables'
 import { RANGE_BOOKMARK_MARK } from './bookmark-range'
 import type { Editor } from '@tiptap/core'
 import type { TableAutoFitMode, TableModel, TextboxDisplay } from '@genoffice/docx-engine'
@@ -412,6 +413,17 @@ function nestedAsText(model: TableModel, separator: ConvertSeparator, paragraph:
  * the cells joined by the separator (with paragraph marks, a paragraph per
  * cell). False when the selection is in no table.
  */
+/** a cell of the selected table holds a table of its own */
+export function hasNestedTable(state: EditorState): boolean {
+  if (!isInTable(state)) return false
+  let found = false
+  selectedRect(state).table.descendants((node) => {
+    if (node.type.name === 'docNestedTable') found = true
+    return !found
+  })
+  return found
+}
+
 export function convertTableToText(editor: Editor, options: TableToTextOptions): boolean {
   const { state } = editor
   const target = tableAround(state)

@@ -8,7 +8,7 @@
 import { personIdFor } from '@genoffice/xlsx-gateway/gateway/xlsx-threaded-comments'
 
 import type { WorkbookFile } from '../shared/desktop-api'
-import type { StructuralJournalOp } from './edit-journal'
+import { whenUndone, type StructuralJournalOp } from './edit-journal'
 
 export interface ThreadReply {
   readonly id: string
@@ -273,25 +273,43 @@ export class ThreadStore {
     const converted = this.converted.get(sheetId)
     if (converted) {
       const shifted = new Map<string, string>()
+      const dropped: Array<[string, string]> = []
       for (const [key, author] of converted) {
         const [row, column] = key.split(':').map(Number) as [number, number]
         const next = shiftThread({ row, column } as CellThread, op)
         if (next) shifted.set(cellKey(next.row, next.column), author)
+        else dropped.push([key, author])
       }
       this.converted.set(sheetId, shifted)
+      if (dropped.length > 0) {
+        whenUndone(op, () => {
+          const back = this.converted.get(sheetId) ?? new Map<string, string>()
+          for (const [key, author] of dropped) back.set(key, author)
+          this.converted.set(sheetId, back)
+        })
+      }
     }
     const sheet = this.threads.get(sheetId)
     if (!sheet || sheet.size === 0) return
     const shifted = new Map<string, CellThread>()
+    const removed: CellThread[] = []
     let changed = false
     for (const thread of sheet.values()) {
       const next = shiftThread(thread, op)
       if (next === null) {
         changed = true
+        removed.push(thread)
         continue
       }
       if (next !== thread) changed = true
       shifted.set(cellKey(next.row, next.column), next)
+    }
+    if (removed.length > 0) {
+      whenUndone(op, () => {
+        for (const thread of removed)
+          this.sheet(sheetId).set(cellKey(thread.row, thread.column), thread)
+        this.bump(sheetId)
+      })
     }
     if (!changed) return
     this.threads.set(sheetId, shifted)

@@ -81,8 +81,24 @@ export function FormatBackgroundPane({ slide, onApply, onCollapse }: Props) {
 
   const hasDoc = !!slide
 
+  /** one kind of fill; `op` puts it on a slide that has another one */
+  const fillRadio = (kind: FillMode, label: string, op: BgPaneOp) => (
+    <label className="fp-radio">
+      <input
+        type="radio"
+        name="bg-fill"
+        checked={mode === kind}
+        onChange={() => {
+          setPickedMode(kind)
+          if (currentMode !== kind) onApply(op)
+        }}
+      />
+      <span>{label}</span>
+    </label>
+  )
+
   return (
-    <aside className="format-pane">
+    <aside className="format-pane gs-controls gs-controls-side">
       <div className="ai-panel-header">
         <span className="ai-panel-title">{t('paneBgTitle')}</span>
         <div className="ai-panel-header-actions">
@@ -102,35 +118,14 @@ export function FormatBackgroundPane({ slide, onApply, onCollapse }: Props) {
       ) : (
         <div className="fp-body">
           <div className="fp-section">{t('paneFormatFill')}</div>
-          <div className="fp-row">
-            <button
-              className={`fp-btn fp-btn-wrap ${mode === 'solid' ? 'active' : ''}`}
-              onClick={() => {
-                setPickedMode('solid')
-                if (currentMode !== 'solid') onApply({ kind: 'solid', color: solidColor })
-              }}
-            >
-              {t('paneBgSolid')}
-            </button>
-            <button
-              className={`fp-btn fp-btn-wrap ${mode === 'gradient' ? 'active' : ''}`}
-              onClick={() => {
-                setPickedMode('gradient')
-                if (currentMode !== 'gradient')
-                  onApply(gradientOp(gradFrom, gradTo, gradAngle, gradRadial))
-              }}
-            >
-              {t('paneBgGradient')}
-            </button>
-            <button
-              className={`fp-btn fp-btn-wrap ${mode === 'image' ? 'active' : ''}`}
-              onClick={() => {
-                setPickedMode('image')
-                if (currentMode !== 'image') onApply({ kind: 'image', mode: 'stretch', pick: true })
-              }}
-            >
-              {t('paneBgImage')}
-            </button>
+          <div className="fp-radios">
+            {fillRadio('solid', t('paneBgSolid'), { kind: 'solid', color: solidColor })}
+            {fillRadio(
+              'gradient',
+              t('paneBgGradient'),
+              gradientOp(gradFrom, gradTo, gradAngle, gradRadial),
+            )}
+            {fillRadio('image', t('paneBgImage'), { kind: 'image', mode: 'stretch', pick: true })}
           </div>
 
           {mode === 'solid' && (
@@ -161,15 +156,19 @@ export function FormatBackgroundPane({ slide, onApply, onCollapse }: Props) {
                   debounced(gradientOp(gradFrom, hex, gradAngle, gradRadial))
                 }}
               />
+            </div>
+          )}
+
+          {mode === 'gradient' && (
+            <div className="fp-row">
               {GRADIENT_DIRECTIONS.map(([label, angleDeg, radial]) => (
                 <button
                   key={label}
-                  className={`fp-btn ${
+                  className="gs-btn icon"
+                  aria-pressed={
                     currentMode === 'gradient' &&
                     (radial ? gradRadial : !gradRadial && gradAngle === angleDeg)
-                      ? 'active'
-                      : ''
-                  }`}
+                  }
                   data-tip={radial ? t('paneFormatGradientRadial') : `${angleDeg}°`}
                   aria-label={radial ? t('paneFormatGradientRadial') : `${angleDeg}°`}
                   onClick={() => onApply(gradientOp(gradFrom, gradTo, angleDeg, radial))}
@@ -189,7 +188,7 @@ export function FormatBackgroundPane({ slide, onApply, onCollapse }: Props) {
               )}
               <div className="fp-row">
                 <button
-                  className="fp-btn"
+                  className="gs-btn"
                   onClick={() => onApply({ kind: 'image', mode: imageMode, pick: true })}
                 >
                   {t('paneBgPickImage')}
@@ -202,7 +201,8 @@ export function FormatBackgroundPane({ slide, onApply, onCollapse }: Props) {
                 ).map(([m, label]) => (
                   <button
                     key={m}
-                    className={`fp-btn ${bg?.kind === 'image' && imageMode === m ? 'active' : ''}`}
+                    className="gs-btn"
+                    aria-pressed={bg?.kind === 'image' && imageMode === m}
                     disabled={bg?.kind !== 'image'}
                     onClick={() => onApply({ kind: 'image', mode: m, pick: false })}
                   >
@@ -214,7 +214,7 @@ export function FormatBackgroundPane({ slide, onApply, onCollapse }: Props) {
           )}
 
           <div className="fp-row">
-            <label className="fp-check">
+            <label className="fp-checkrow">
               <input
                 type="checkbox"
                 checked={!!slide?.bgGraphicsHidden}
@@ -227,7 +227,7 @@ export function FormatBackgroundPane({ slide, onApply, onCollapse }: Props) {
           <div className="fp-section">{t('paneFormatActions')}</div>
           <div className="fp-row">
             <button
-              className="fp-btn"
+              className="gs-btn"
               disabled={!currentFillOp()}
               onClick={() => {
                 const op = currentFillOp()
@@ -237,7 +237,7 @@ export function FormatBackgroundPane({ slide, onApply, onCollapse }: Props) {
               {t('ribbonApplyToAll')}
             </button>
             <button
-              className="fp-btn"
+              className="gs-btn"
               disabled={!slide?.bgOwn}
               data-tip={t('paneBgResetTip')}
               onClick={() => {

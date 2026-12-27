@@ -1,9 +1,16 @@
 import { z } from 'zod'
-import type { Board, Point, Shape } from '../../shared/board'
+import type { Canvas, Point, Shape } from '../../shared/board'
 import { describeBoard, opCatalogText } from '../../ops'
 import { PICTURE_ASPECTS } from '../../shared/picture'
 import { diagramShapes, NODE_SHAPES } from './diagram-layout'
 import { sequenceShapes } from './sequence-layout'
+
+/** A page's objects under the board's title, as a request describes them. */
+export type Titled = Pick<Canvas, 'shapes'> & {
+  title: string
+  /** which page of the board the objects are, where it has more than one */
+  page?: { number: number; of: number; name?: string }
+}
 
 const key = z.string().trim().min(1).max(40)
 // keeps the entries that parse and drops the rest, instead of failing the reply
@@ -99,6 +106,10 @@ const replySchema = z
       .catch(undefined),
     // checked one by one when they are applied, so one bad entry does not lose the reply
     ops: z.array(z.unknown()).optional().catch(undefined),
+    newPage: z
+      .object({ name: z.string().trim().max(100).optional().catch(undefined) })
+      .optional()
+      .catch(undefined),
   })
   .refine((reply) =>
     Boolean(
@@ -147,6 +158,7 @@ export const BOARD_SYSTEM_PROMPT = [
   'To change objects already on the board or place single objects, return "ops", an array applied in order, and say in "answer" what it does. Use the "id" values of the board objects and never invent one; x, y are the top-left corner and y grows downward. New sets of notes and new diagrams still go in "groups" or "diagram". When the objects needed were not provided, return no ops and say so.',
   '"view", when given, is the part of the board on screen: a place named by the screen (top right corner, middle) lies inside it, and what is moved or placed stays whole inside it unless the request says otherwise.',
   opCatalogText('text, frame, comment or a shape name above'),
+  'The objects given are one page of the board ("page" says which, when it has several). For a result the user wants on a new page, add "newPage": { "name": optional }: it lands on a page added after this one, so that reply uses no id from this page.',
 ].join(' ')
 
 export const PICTURE_PROMPT = `When the user asks to draw, paint or illustrate something as a picture (a house, a cat, a logo, a scene) rather than as a diagram, return an empty groups array, no diagram, no ops, and a "picture": { "prompt": what the picture shows, in the detail an image model needs, under 800 characters, "aspect": optional ${PICTURE_ASPECTS.map((aspect) => `"${aspect}"`).join(' | ')} }. The picture is generated from it and placed on the board; say in "answer" what it shows.`
@@ -154,7 +166,7 @@ export const PICTURE_PROMPT = `When the user asks to draw, paint or illustrate s
 const PICTURE_SIDE = 480
 
 export function buildBoardPrompt(
-  board: Board,
+  board: Titled,
   selection: ReadonlySet<string>,
   scope: 'selection' | 'board' | 'none',
   prompt: string,
@@ -165,7 +177,7 @@ export function buildBoardPrompt(
 
 /** The request text, and the object each short id in it stands for. */
 export function buildBoardRequest(
-  board: Board,
+  board: Titled,
   selection: ReadonlySet<string>,
   scope: 'selection' | 'board' | 'none',
   prompt: string,
@@ -198,6 +210,7 @@ export function buildBoardRequest(
       ? {
           board: {
             title: board.title,
+            ...(board.page ? { page: board.page } : {}),
             ...(view
               ? {
                   view: {

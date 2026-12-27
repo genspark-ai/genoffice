@@ -178,23 +178,57 @@ describe('pencil layers', () => {
   const pts = Array.from({ length: 30 }, (_, i) => ({ x: i * 4, y: Math.sin(i / 3) * 10 }))
   const pencil = { tool: 'pencil' as const, color: '000000', width: 8, points: pts }
 
+  const grain = (over: Partial<InkStroke> = {}) => strokeLayers({ ...pencil, ...over })[0].d!
+  const specks = (d: string) =>
+    [...d.matchAll(/M(-?[\d.]+) (-?[\d.]+)l(-?[\d.]+) (-?[\d.]+)/g)].map((m) =>
+      m.slice(1).map(Number),
+    )
+
   it('grain already drawn stays put while the live stroke grows', () => {
-    const full = strokeLayers(pencil)
-    const partial = strokeLayers({ ...pencil, points: pts.slice(0, 12) })
-    // only the tail point moves: its normal is re-estimated once a next point exists
-    for (let l = 0; l < 3; l++)
-      for (let i = 0; i < 11; i++) expect(partial[l].points[i]).toEqual(full[l].points[i])
+    const partial = grain({ points: pts.slice(0, 12) })
+    expect(partial.length).toBeGreaterThan(0)
+    expect(grain().startsWith(partial)).toBe(true)
   })
 
-  it('bounds cover every grain layer, not just the polyline', () => {
-    const b = strokeBounds(pencil)
-    for (const layer of strokeLayers(pencil))
-      for (const p of layer.points) {
-        expect(p.x - layer.width / 2).toBeGreaterThanOrEqual(b.x)
-        expect(p.y - layer.width / 2).toBeGreaterThanOrEqual(b.y)
-        expect(p.x + layer.width / 2).toBeLessThanOrEqual(b.x + b.w)
-        expect(p.y + layer.width / 2).toBeLessThanOrEqual(b.y + b.h)
+  it('a stroke keeps its grain when it is re-anchored', () => {
+    const moved = specks(grain({ points: pts.map((p) => ({ x: p.x + 100, y: p.y + 50 })) }))
+    const here = specks(grain())
+    expect(moved).toHaveLength(here.length)
+    moved.forEach(([x, y], i) => {
+      expect(Math.abs(x - 100 - here[i][0])).toBeLessThan(0.11)
+      expect(Math.abs(y - 50 - here[i][1])).toBeLessThan(0.11)
+    })
+  })
+
+  it('bounds cover every speck, a tap included', () => {
+    for (const stroke of [
+      pencil,
+      { ...pencil, width: 1 },
+      { ...pencil, points: pts.slice(0, 1) },
+    ]) {
+      const b = strokeBounds(stroke)
+      const [layer] = strokeLayers(stroke)
+      const all = specks(layer.d!)
+      expect(all.length).toBeGreaterThan(0)
+      for (const [x, y, dx, dy] of all) {
+        expect(Math.min(x, x + dx) - layer.width / 2).toBeGreaterThanOrEqual(b.x)
+        expect(Math.max(x, x + dx) + layer.width / 2).toBeLessThanOrEqual(b.x + b.w)
+        expect(Math.min(y, y + dy) - layer.width / 2).toBeGreaterThanOrEqual(b.y)
+        expect(Math.max(y, y + dy) + layer.width / 2).toBeLessThanOrEqual(b.y + b.h)
       }
+    }
+  })
+
+  it('a stroke too long for specks falls back to a line', () => {
+    const [layer] = strokeLayers({
+      ...pencil,
+      points: [
+        { x: 0, y: 0 },
+        { x: 1e9, y: 0 },
+      ],
+    })
+    expect(layer.d).toBeUndefined()
+    expect(layer.width).toBe(8)
   })
 
   it('payload round-trips the pencil kind', () => {

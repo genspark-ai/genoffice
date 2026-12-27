@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test'
 import { mkdtemp, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { blankBoard } from '../apps/whiteboard/src/shared/board'
+import { onePage } from '../apps/whiteboard/tests/one-page'
 import { launchShell, closeAndSaveVideo, waitForPageWithUrl } from './helpers'
 
 test('objects copied on one whiteboard paste onto another', async () => {
@@ -35,11 +35,8 @@ test('objects copied on one whiteboard paste onto another', async () => {
   }
   const source = join(dir, 'source.whiteboard')
   const target = join(dir, 'target.whiteboard')
-  await writeFile(
-    source,
-    JSON.stringify({ ...blankBoard('source'), shapes: [box('a', 4000), box('b', 4300), link] }),
-  )
-  await writeFile(target, JSON.stringify({ ...blankBoard('target'), shapes: [box('t', 0)] }))
+  await writeFile(source, JSON.stringify(onePage([box('a', 4000), box('b', 4300), link], 'source')))
+  await writeFile(target, JSON.stringify(onePage([box('t', 0)], 'target')))
   const launched = await launchShell({
     onboardingSeen: true,
     videoDir: 'whiteboard-cross-board-paste',

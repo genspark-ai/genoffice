@@ -5,6 +5,13 @@ import {
   resolvePictureLinkTokens,
   withPictureLink,
 } from './link-fields'
+import {
+  hasPictureHyperlinkToken,
+  pictureLinkScope,
+  resolvePictureHyperlinkTokens,
+  setPictureHyperlink,
+  type PictureHyperlink,
+} from './picture-hyperlink'
 import { bindUnboundPrefixes, ignorePrefix, rootNamespaces } from './xml-namespaces'
 import { maxDrawingId, regroupDrawings, type DrawingGroup } from './group-drawings'
 import {
@@ -27,6 +34,14 @@ import {
   svgBlipExt,
   type CellParaPatch,
 } from './generate'
+import { hfHeldParagraphs, hfWithHeld, type HfHeldContent } from './hf-held-content'
+import {
+  hfMarkedPlaces,
+  hfPlaceBytes,
+  hfPlacedContent,
+  hfReadMarks,
+  isHfProtectedPara,
+} from './hf-source'
 import {
   NOTE_CONTENT_TYPE,
   NOTE_PART_PATH,
@@ -51,6 +66,8 @@ import {
 import {
   HF_DRAWING_RE,
   assertZipWithinLimits,
+  hfHyperlinkPictureFrag,
+  hfPartPlaces,
   hfSinglePictureFrag,
   resolveMainDocumentPath,
   type ParseExtras,
@@ -137,8 +154,8 @@ import { PAGE_MARK, SECTION_PAGES_MARK, TOTAL_PAGES_MARK } from './types'
 import { patchParagraphTexts } from './text-patch'
 import { balanceFieldChars } from './field-balance'
 import {
-  builtInHeadingStyleUpsert,
   builtInHfStyleUpsert,
+  NEW_STYLES_XML,
   mergeDefaultFontsXml,
   dropStyleRefsXml,
   hasStyleXml,
@@ -147,6 +164,7 @@ import {
   type DefaultFonts,
   type StyleUpsert,
 } from './style-upsert'
+import { builtInHeadingStyleUpsert } from './builtin-quick-styles'
 import {
   WATERMARK_NS,
   isPictureWatermark,
@@ -1160,6 +1178,17 @@ export async function saveDocx(
     newRels.push({ rId, type: HYPERLINK_REL_TYPE, target: href, external: true })
     return rId
   }
+  /** a picture's hyperlink: an address is an external target, `#name` a place in this document */
+  const relatePictureHyperlink = (href: string): string => {
+    if (!href.startsWith('#')) return allocateHyperlinkRel(href)
+    const existing = newRels.find(
+      (r) => !r.external && r.type === HYPERLINK_REL_TYPE && r.target === href,
+    )
+    if (existing) return existing.rId
+    const rId = `rId${nextRelNum++}`
+    newRels.push({ rId, type: HYPERLINK_REL_TYPE, target: href, external: false })
+    return rId
+  }
 
   // A heading the editor made in a document whose styles.xml has no heading
   // style for that level (converter output, lean generators) would otherwise
@@ -1168,9 +1197,18 @@ export async function saveDocx(
   // empty for a level the document does not define. Create Word's built-in
   // definition for each such level so the paragraph carries it.
   const headingStyleIds = new Map(parsed.headingStyleIds)
+  // one defined in this session is the document's own, not a missing one
+  for (const { styleId, remove } of options.styleUpserts ?? []) {
+    const level = Number(/^Heading([1-9])$/.exec(styleId)?.[1])
+    if (level && !remove && !headingStyleIds.has(level)) headingStyleIds.set(level, styleId)
+  }
   const headingUpserts: StyleUpsert[] = []
   for (const level of missingHeadingLevels(finalBlocks, headingStyleIds)) {
-    const up = builtInHeadingStyleUpsert(level, defaultParagraphStyleId(parsed.styles))
+    const up = builtInHeadingStyleUpsert(
+      level,
+      defaultParagraphStyleId(parsed.styles),
+      !!(parsed.themeFonts ?? options.themeFonts),
+    )
     headingUpserts.push(up)
     headingStyleIds.set(level, up.styleId)
   }
@@ -1352,7 +1390,9 @@ export async function saveDocx(
   const newPictureDocPrIds = new Map<string, number>()
   /** the pictures' runs collected into the first picture's holder paragraph */
   const embedImages = (images: NewImage[]): string => {
-    const paras = images.map(embedImage)
+    const paras = images.map((image) =>
+      image.hyperlink ? setPictureHyperlink(embedImage(image), image.hyperlink) : embedImage(image),
+    )
     if (paras.length <= 1) return paras[0] ?? ''
     const runOf = (para: string) => para.slice(para.indexOf('<w:r>'), para.lastIndexOf('</w:p>'))
     const first = paras[0]
@@ -1588,7 +1628,8 @@ export async function saveDocx(
       ...hfPictureLinkBytes(hf),
     }
     const linked = resolvePictureLinkTokens(xml, () => '') !== xml
-    if (!linked && !xml.includes(NEW_PICTURE_TOKEN_PREFIX)) return xml
+    if (!linked && !xml.includes(NEW_PICTURE_TOKEN_PREFIX) && !hasPictureHyperlinkToken(xml))
+      return xml
     const relsPath = partPath.replace(/([^/]+)$/, '_rels/$1.rels')
     let relsXml =
       hfRelsOut.get(relsPath) ??
@@ -1624,7 +1665,20 @@ export async function saveDocx(
       }
       return rId
     })
-    const withSvg = withLinks.replace(
+    // a picture that leads somewhere names the place through a relationship of this part too
+    const withClicks = resolvePictureHyperlinkTokens(withLinks, (href) => {
+      const key = `hlink:${href}`
+      let rId = rIds.get(key)
+      if (rId === undefined) {
+        rId = nextFreeRelId(relsXml)
+        const mode = href.startsWith('#') ? '' : ' TargetMode="External"'
+        const rel = `<Relationship Id="${rId}" Type="${HYPERLINK_REL_TYPE}" Target="${escapeXmlAttr(href)}"${mode}/></Relationships>`
+        relsXml = relsXml.replace('</Relationships>', () => rel)
+        rIds.set(key, rId)
+      }
+      return rId
+    })
+    const withSvg = withClicks.replace(
       new RegExp(`r:embed="(${NEW_PICTURE_TOKEN_PREFIX}[0-9]+)${NEW_PICTURE_SVG_SUFFIX}"`, 'g'),
       (whole, token: string) => {
         const svg = pictures[token]?.svgBase64
@@ -1654,16 +1708,20 @@ export async function saveDocx(
     kind: 'header' | 'footer',
     hf: HeaderFooter,
     originalXml: string | null,
+    basis?: HfBasis,
   ): string => {
     const moved =
       originalXml && hf.pictureEdits
         ? patchHfPicturesXml(originalXml, hf.pictureEdits)
         : originalXml
     const linked = moved && hf.pictureLinks ? patchHfPictureLinksXml(moved, hf.pictureLinks) : moved
-    const base =
-      linked && hf.linkFieldEdits ? applyLinkFieldEdits(linked, hf.linkFieldEdits) : linked
+    const led =
+      linked && hf.pictureHyperlinks
+        ? patchHfPictureHyperlinksXml(linked, hf.pictureHyperlinks)
+        : linked
+    const base = led && hf.linkFieldEdits ? applyLinkFieldEdits(led, hf.linkFieldEdits) : led
     if (base && (hf.pictureOnly || hf.keepContent)) return base
-    return headerFooterPartXml(kind, hf, undefined, base, options.pageCount)
+    return headerFooterPartXml(kind, hf, undefined, base, options.pageCount, basis)
   }
   const planHeaderFooter = async (
     kind: 'header' | 'footer',
@@ -1685,8 +1743,16 @@ export async function saveDocx(
       const path = resolveRelationshipTargetPath(docPath, target)
       if (!path) return
       const file = zip.file(path)
-      const originalXml = hfOriginalXml(hf, file ? await file.async('string') : null)
-      const partXml = await resolveHfNewPictures(path, editedHfPartXml(kind, hf, originalXml), hf)
+      const basis = hfSaveBasis(
+        hf,
+        file ? await file.async('string') : null,
+        parsed.hfParts?.[rId!]?.paras,
+      )
+      const partXml = await resolveHfNewPictures(
+        path,
+        editedHfPartXml(kind, basis.hf, basis.originalXml, basis),
+        hf,
+      )
       hfParts.push({ path, xml: partXml })
     } else {
       let n = 1
@@ -1749,12 +1815,16 @@ export async function saveDocx(
       const path = resolveRelationshipTargetPath(docPath, target)
       if (!path) continue
       const file = zip.file(path)
-      const originalXml = hfOriginalXml(edit.hf, file ? await file.async('string') : null)
+      const basis = hfSaveBasis(
+        edit.hf,
+        file ? await file.async('string') : null,
+        parsed.hfParts?.[rId!]?.paras,
+      )
       hfParts.push({
         path,
         xml: await resolveHfNewPictures(
           path,
-          editedHfPartXml(edit.kind, edit.hf, originalXml),
+          editedHfPartXml(edit.kind, basis.hf, basis.originalXml, basis),
           edit.hf,
         ),
       })
@@ -1935,8 +2005,7 @@ export async function saveDocx(
     }
     let xml = file
       ? await file.async('string')
-      : '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\r\n' +
-        '<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"></w:styles>'
+      : '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\r\n' + NEW_STYLES_XML
     for (const up of styleUpserts) {
       if (up.remove) removedStyleIds.push(...styleRemovalIds(xml, up.styleId))
       xml = upsertStyleXml(xml, up)
@@ -2393,8 +2462,10 @@ export async function saveDocx(
     } else {
       xml = embedImage(fb.image)
       if (fb.image.linkTarget) xml = withPictureLink(xml, linkImageFile(fb.image.linkTarget))
+      if (fb.image.hyperlink) xml = setPictureHyperlink(xml, fb.image.hyperlink)
     }
     xml = resolvePictureLinkTokens(resolveNewPictures(xml), linkImageFile)
+    xml = resolvePictureHyperlinkTokens(xml, relatePictureHyperlink)
     // Inject newly created per-section header/footer references into the section's sectPr
     // (the reference must be the first sectPr child)
     const refTags = fbDocxIndex !== undefined ? sectionRefTags.get(fbDocxIndex) : undefined
@@ -3341,10 +3412,122 @@ export function patchHfPictureLinksXml(
   })
 }
 
-/** the part's bytes with the editor's accept / reject decisions replayed (the regeneration basis) */
-function hfOriginalXml(hf: HeaderFooter, originalXml: string | null): string | null {
-  if (!originalXml || !hf.revisionsResolved?.length) return originalXml
-  return applyRevisionResolutions(originalXml, hf.revisionsResolved)
+/**
+ * Where pictures of a header/footer part lead from now on, written into the
+ * part: each <w:drawing> (by its ordinal, HfImage.hlinkDrawing) takes the link
+ * on its wp:docPr, as a placeholder the save turns into a relationship of the
+ * part, or loses it; a <w:hyperlink> around a picture alone in its paragraph
+ * follows. Every other byte of the part is kept.
+ */
+export function patchHfPictureHyperlinksXml(
+  partXml: string,
+  links: Record<number, PictureHyperlink | null>,
+): string {
+  const edits: Array<{ from: number; to: number; xml: string }> = []
+  let ordinal = -1
+  for (const m of partXml.matchAll(HF_DRAWING_RE)) {
+    ordinal++
+    const link = links[ordinal]
+    if (link === undefined || !hfHyperlinkPictureFrag(m[0])) continue
+    const { from, to } = pictureLinkScope(partXml, m.index, m[0])
+    edits.push({ from, to, xml: setPictureHyperlink(partXml.slice(from, to), link) })
+  }
+  let out = partXml
+  for (const edit of edits.reverse()) out = out.slice(0, edit.from) + edit.xml + out.slice(edit.to)
+  return out
+}
+
+interface HfBasis {
+  originalXml: string | null
+  hf: HeaderFooter
+  /** what the parser read at each place whose bytes the basis still has */
+  read: Map<string, HfParagraph>
+  /** places where a decision joined paragraphs: what one holds no longer tells where it stood in the text */
+  joined?: Set<string>
+  /** the places could not be followed: the content is dealt out in order */
+  counted?: true
+}
+
+const hfInnerSpan = (xml: string): [number, number] | null => {
+  const open = /<w:(hdr|ftr)\b[^>]*>/.exec(xml)
+  const end = open ? xml.lastIndexOf(`</w:${open[1]}>`) : -1
+  return open && end >= 0 ? [open.index + open[0].length, end] : null
+}
+
+/**
+ * The part's bytes with the accept / reject decisions replayed, and the content
+ * with its places as they are in those bytes: a decision that joins two
+ * paragraphs leaves one, which the first of the model to name either keeps.
+ */
+function hfSaveBasis(
+  hf: HeaderFooter,
+  originalXml: string | null,
+  parsed?: readonly HfParagraph[],
+): HfBasis {
+  const read = new Map<string, HfParagraph>()
+  for (const para of parsed ?? []) {
+    const at = para.source?.at
+    if (at !== undefined && !para.cells && !para.source!.box && !read.has(at)) read.set(at, para)
+  }
+  if (!originalXml || !hf.revisionsResolved?.length) return { originalXml, hf, read }
+  const resolved = applyRevisionResolutions(originalXml, hf.revisionsResolved)
+  if (resolved === originalXml) return { originalXml, hf, read }
+  if (!hf.paras?.some((para) => para.source)) return { originalXml: resolved, hf, read: new Map() }
+  const span = hfInnerSpan(originalXml)
+  const inner = span ? originalXml.slice(span[0], span[1]) : ''
+  const followed = (() => {
+    if (!span) return null
+    const marked = `${originalXml.slice(0, span[0])}${hfMarkedPlaces(inner)}${originalXml.slice(span[1])}`
+    const replayed = applyRevisionResolutions(marked, hf.revisionsResolved)
+    const now = hfInnerSpan(replayed)
+    if (!now) return null
+    const back = hfReadMarks(replayed.slice(now[0], now[1]))
+    const clean = `${replayed.slice(0, now[0])}${back.inner}${replayed.slice(now[1])}`
+    return clean === resolved ? back.moved : null
+  })()
+  if (!followed) return { originalXml: resolved, hf, read: new Map(), counted: true }
+  const bytes = hfPlaceBytes(inner)
+  const order = [...bytes.keys()]
+  const nowAt = (at: string): string | undefined => {
+    for (let i = order.indexOf(at); i >= 0; i--) {
+      const hit = followed.get(order[i])
+      if (hit) return hit.at
+    }
+    return undefined
+  }
+  // of the paragraphs a decision joined, the one that held a drawing keeps the place
+  const keeper = new Map<string, number>()
+  const joined = new Set<string>()
+  hf.paras.forEach((para, index) => {
+    const source = para.source
+    if (!source || para.cells || source.box || source.bound || source.half) return
+    const at = nowAt(source.at)
+    if (at === undefined) return
+    const holds = isHfProtectedPara(bytes.get(source.at) ?? '')
+    if (keeper.has(at)) joined.add(at)
+    if (
+      !keeper.has(at) ||
+      (holds && !isHfProtectedPara(bytes.get(hf.paras![keeper.get(at)!].source!.at) ?? ''))
+    )
+      keeper.set(at, index)
+  })
+  const paras = hf.paras.map((para, index): HfParagraph => {
+    const source = para.source
+    if (!source || para.cells) return para
+    const at = nowAt(source.at)
+    const own = source.box || source.bound || source.half
+    if (at === undefined ? own : at === source.at && (own || keeper.get(at) === index)) return para
+    const { source: _gone, ...rest } = para
+    return at === undefined || (!own && keeper.get(at) !== index)
+      ? rest
+      : { ...para, source: { ...source, at } }
+  })
+  const still = new Map<string, HfParagraph>()
+  for (const [at, para] of read) {
+    const hit = followed.get(at)
+    if (hit && hit.xml === bytes.get(at)) still.set(hit.at, para)
+  }
+  return { originalXml: resolved, hf: { ...hf, paras }, read: still, joined }
 }
 
 /** a rebuilt pPr with the paragraph's style reference first (CT_PPr order) */
@@ -3361,8 +3544,32 @@ function headerFooterPartXml(
   watermarkXml: string | undefined = undefined,
   originalXml: string | null = null,
   pageCount = 1,
+  basis?: Pick<HfBasis, 'read' | 'counted' | 'joined'>,
 ): string {
   const root = kind === 'header' ? 'w:hdr' : 'w:ftr'
+  const readPlaces = originalXml && hf.paras ? hfPartPlaces(originalXml) : null
+  // dealt out in order, a paragraph that shares its line with a drawing is still
+  // written once, beside what it holds: by its index among the part's own paragraphs
+  const held = originalXml ? hfHeldParagraphs(originalXml) : new Map<number, HfHeldContent>()
+  const ownIndex = new Map<string, number>()
+  for (const block of readPlaces?.shape.split(' ') ?? []) {
+    const own = /^(\d+):w:p$/.exec(block)
+    if (own) ownIndex.set(own[1], ownIndex.size)
+  }
+  const ownOf = (para: HfParagraph): number | undefined => {
+    const source = para.source
+    return source && !source.box && !source.bound && !source.half
+      ? ownIndex.get(source.at)
+      : undefined
+  }
+  const heldWritten = new Set<number>()
+  const heldBy = (para: HfParagraph): HfHeldContent | undefined => {
+    const at = para.lineOnly ? undefined : ownOf(para)
+    if (at === undefined || heldWritten.has(at) || !held.has(at)) return undefined
+    heldWritten.add(at)
+    return held.get(at)
+  }
+  const besideDrawing = new Map<number, string>()
   const textRun = (t: string) =>
     t ? `<w:r><w:t xml:space="preserve">${escapeXmlText(t)}</w:t></w:r>` : ''
   const pageField =
@@ -3385,6 +3592,9 @@ function headerFooterPartXml(
     '<w:r><w:fldChar w:fldCharType="end"/></w:r>'
   const totalMarksRe = new RegExp(`([${TOTAL_PAGES_MARK}${SECTION_PAGES_MARK}])`)
   let content: string
+  /** the paragraphs of `content` place by place: each goes where a paragraph of the
+   *  part's text stood, with the ones typed after it (HfParagraph.samePlace) */
+  let written: string[]
   /** edited layout-table cells of the n-th top-level w:tbl (in part order), to patch into its bytes */
   let cellPatches: (tblIndex: number) => Array<Array<CellParaPatch[] | null> | null> | null = () =>
     null
@@ -3443,20 +3653,23 @@ function headerFooterPartXml(
         .flatMap((cell) => (cell.paras.length > 0 ? cell.paras : [[]]))
         .map((runs) => `<w:p>${hfRunsXml(runs)}</w:p>`)
         .join('')
-    content = hf.paras
+    // the parsed format, not just w:jc: hand-building it here dropped w:bidi and wrote
+    // the visual align back as the logical one, flipping RTL headers to LTR
+    const pPrXml = (para: HfParagraph): string =>
+      withPStyle(mergePPrFormat('<w:pPr/>', para), para.styleId)
+    const paraXml = (para: HfParagraph): string => {
       // still-empty drawing-only lines are display-only: the part's original
       // drawing paragraph bytes are kept below. Text typed into such a line, or
       // a rebuild without the original part, is written out like any paragraph.
-      .filter((para) => !(para.lineOnly && originalXml && para.runs.length === 0))
-      .map((para) => {
-        if (para.cells) return originalXml ? '' : rowParas(para)
-        // the parsed format, not just w:jc: hand-building it here dropped w:bidi and wrote
-        // the visual align back as the logical one, flipping RTL headers to LTR
-        const pPr = withPStyle(mergePPrFormat('<w:pPr/>', para), para.styleId)
-        return `<w:p>${pPr}${hfRunsXml(para.runs)}</w:p>`
-      })
-      .join('')
-    if (!pageEmitted) content += `<w:p><w:pPr><w:jc w:val="center"/></w:pPr>${pageField}</w:p>`
+      if (para.lineOnly && originalXml && para.runs.length === 0) return ''
+      // a row writes nothing here: it lives in its table
+      if (para.cells) return originalXml ? '' : rowParas(para)
+      const kept = heldBy(para)
+      const runs = hfRunsXml(para.runs)
+      return `<w:p>${pPrXml(para)}${kept ? hfWithHeld(runs, kept) : runs}</w:p>`
+    }
+    const pageParagraph = () =>
+      pageEmitted ? '' : `<w:p><w:pPr><w:jc w:val="center"/></w:pPr>${pageField}</w:p>`
     const paras = hf.paras
     cellPatches = (tblIndex) => {
       const grid: Array<Array<CellParaPatch[] | null> | null> = []
@@ -3477,6 +3690,69 @@ function headerFooterPartXml(
       }
       return grid.length > 0 ? grid : null
     }
+    const open = originalXml ? new RegExp(`<${root}[^>]*>`).exec(originalXml) : null
+    const closeIdx = originalXml ? originalXml.lastIndexOf(`</${root}>`) : -1
+    if (
+      originalXml &&
+      readPlaces &&
+      open &&
+      closeIdx >= 0 &&
+      watermarkXml === undefined &&
+      !basis?.counted &&
+      (hf.sourcePlaces || paras.some((para) => para.source))
+    ) {
+      let tblIndex = 0
+      const placed = hfPlacedContent({
+        inner: originalXml.slice(open.index + open[0].length, closeIdx),
+        paras,
+        read: readPlaces,
+        joined: basis?.joined,
+        xmlOf: (para) => ({ pPr: pPrXml(para), runs: hfRunsXml(para.runs) }),
+        sameFormat: (para, at) => {
+          const was = basis?.read.get(at)
+          return !!was && pPrXml(para) === pPrXml(was)
+        },
+        unchanged: (para, at) => {
+          const was = basis?.read.get(at)
+          if (!was) return false
+          const emitted = pageEmitted
+          const same = pPrXml(para) + hfRunsXml(para.runs) === pPrXml(was) + hfRunsXml(was.runs)
+          // a '#' that would stand for the page number is rewritten as its field
+          const plain = pageEmitted === emitted
+          pageEmitted = emitted
+          return same && plain
+        },
+        patchTable: (xml) => {
+          const grid = cellPatches(tblIndex++)
+          return grid ? patchTableCellTexts(xml, grid) : xml
+        },
+        tail: pageParagraph,
+      })
+      if (placed)
+        return placed.bare
+          ? hfNewPartXml(root, placed.xml)
+          : `${originalXml.slice(0, open.index)}${open[0]}${placed.xml}</${root}>`
+    }
+    written = []
+    let join: ((xml: string) => void) | undefined
+    for (const para of paras) {
+      const xml = paraXml(para)
+      const drawing = para.lineOnly ? ownOf(para) : undefined
+      if (para.samePlace && join) {
+        join(xml)
+      } else if (drawing !== undefined && !besideDrawing.has(drawing)) {
+        join = (more) => besideDrawing.set(drawing, (besideDrawing.get(drawing) ?? '') + more)
+        join(xml)
+      } else if (xml) {
+        const at = written.push(xml) - 1
+        join = (more) => (written[at] += more)
+      } else {
+        join = undefined
+      }
+    }
+    const page = pageParagraph()
+    if (page) written.push(page)
+    content = [...besideDrawing.values(), ...written].join('')
   } else {
     const textWithTotal = (t: string) =>
       t
@@ -3494,31 +3770,24 @@ function headerFooterPartXml(
       if (hf.pageNumber) runs.push(pageField)
     }
     content = `<w:p><w:pPr><w:jc w:val="center"/></w:pPr>${runs.join('')}</w:p>`
+    written = [content]
   }
   const body = `${watermarkXml ?? ''}${content}`
   // Surgical merge: non-paragraph children of the original part (tables/sdt) and
   // paragraphs containing images/objects (logos etc., which are not in the text-paragraph
-  // model) keep their original bytes; only the set of text paragraphs is replaced as a
-  // whole at the position of the first text paragraph. The watermark child is kept
-  // verbatim unless watermarkXml replaces or drops it.
+  // model) keep their original bytes and their place among the text: each paragraph of
+  // the text is written where a paragraph of the part's text stood, in order, so a
+  // picture between two lines stays between them; the last such place takes what the
+  // text has more. The watermark child is kept verbatim unless watermarkXml replaces
+  // or drops it.
   if (originalXml) {
     const open = new RegExp(`<${root}[^>]*>`).exec(originalXml)?.[0]
     const closeIdx = originalXml.lastIndexOf(`</${root}>`)
     if (open && closeIdx >= 0) {
       const openIdx = originalXml.indexOf(open)
       const children = splitXmlChildren(originalXml.slice(openIdx + open.length, closeIdx))
-      // a text paragraph whose pictures are all inline blips is fully modelled
-      // (the parser keeps them on its runs), so it is regenerated like any text
-      const isModelledPictures = (xml: string) =>
-        /<w:t[\s>]/.test(xml) &&
-        !/<w:pict[\s>]|<w:object[\s>]|<wp:anchor[\s>]/.test(xml) &&
-        (xml.match(/<w:drawing[\s>][\s\S]*?<\/w:drawing>/g) ?? []).every(
-          (d) => d.includes('<wp:inline') && d.includes('<a:blip'),
-        )
-      const isProtectedPara = (xml: string) =>
-        /<w:drawing[\s>]|<w:pict[\s>]|<w:object[\s>]/.test(xml) && !isModelledPictures(xml)
       const isTextPara = (c: { name: string; xml: string }) =>
-        c.name === 'w:p' && !isWatermarkChild(c) && !isProtectedPara(c.xml)
+        c.name === 'w:p' && !isWatermarkChild(c) && !isHfProtectedPara(c.xml)
       if (children.some((c) => !isTextPara(c))) {
         const parts: string[] = []
         let injected = false
@@ -3552,12 +3821,31 @@ function headerFooterPartXml(
                   ),
             ),
           )
+        let ownPara = -1
+        const keptOf = (c: { name: string; xml: string }, at: number) =>
+          c.name === 'w:p' && !isWatermarkChild(c) ? held.get(at) : undefined
+        // the places the part's text stood at: its text paragraphs and those that share
+        // their line with a drawing
+        let places = 0
         for (const c of children) {
-          if (isTextPara(c)) {
+          if (c.name === 'w:p') ownPara++
+          if (isTextPara(c) || keptOf(c, ownPara)) places++
+        }
+        ownPara = -1
+        let place = 0
+        for (const c of children) {
+          if (c.name === 'w:p') ownPara++
+          const kept = keptOf(c, ownPara)
+          if (isTextPara(c) || kept) {
             if (!injected) {
-              parts.push(body)
+              parts.push(watermarkXml ?? '')
               injected = true
             }
+            place++
+            parts.push(
+              place < places ? (written[place - 1] ?? '') : written.slice(place - 1).join(''),
+            )
+            if (kept && !heldWritten.has(ownPara)) parts.push(`<w:p>${kept.pPr}${kept.xml}</w:p>`)
           } else if (isWatermarkChild(c) && watermarkXml !== undefined) {
             // superseded by the watermark in body (or removed)
           } else if (c.name === 'w:tbl') {
@@ -3567,13 +3855,18 @@ function headerFooterPartXml(
           } else {
             parts.push(c.xml)
           }
+          if (c.name === 'w:p') parts.push(besideDrawing.get(ownPara) ?? '')
         }
-        if (!injected) parts.unshift(body)
+        if (!injected) parts.unshift(watermarkXml ?? '', ...written)
         const rootOpen = watermarkXml ? withWatermarkNs(open) : open
         return `${originalXml.slice(0, openIdx)}${rootOpen}${parts.join('')}</${root}>`
       }
     }
   }
+  return hfNewPartXml(root, body)
+}
+
+function hfNewPartXml(root: string, body: string): string {
   return (
     '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n' +
     `<${root} xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"` +

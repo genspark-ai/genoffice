@@ -49,35 +49,36 @@ export function WordCountDialog({
   )
 
   return (
-    <div
-      className="modal-backdrop"
-      ref={modalKeys.ref}
-      onKeyDown={modalKeys.onKeyDown}
-      onMouseDown={(e) => e.target === e.currentTarget && onClose()}
-    >
-      <div className="modal word-count-dialog" role="dialog" aria-label={t('appWordCountTitle')}>
+    <div className="modal-backdrop" ref={modalKeys.ref} onKeyDown={modalKeys.onKeyDown}>
+      <div
+        className="modal dlg review-dlg word-count-dialog"
+        role="dialog"
+        aria-label={t('appWordCountTitle')}
+      >
         <h2>{t('appWordCountTitle')}</h2>
-        <table className="stats-table">
-          <tbody>
-            {ROWS.map(([labelKey, field]) => (
-              <tr key={field} data-stat={field}>
-                <td>{t(labelKey)}</td>
-                <td>{stats[field] + (includeNotes ? notes[field] : 0)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-        <label className="stats-check">
-          <input
-            type="checkbox"
-            checked={includeNotes}
-            onChange={(e) => {
-              setIncludeNotes(e.target.checked)
-              localStorage.setItem(INCLUDE_NOTES_KEY, e.target.checked ? '1' : '0')
-            }}
-          />
-          {t('appStatIncludeNotes')}
-        </label>
+        <div className="dlg-body">
+          <table className="stats-table">
+            <tbody>
+              {ROWS.map(([labelKey, field]) => (
+                <tr key={field} data-stat={field}>
+                  <td>{t(labelKey)}</td>
+                  <td>{stats[field] + (includeNotes ? notes[field] : 0)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <label className="dlg-check stats-check">
+            <input
+              type="checkbox"
+              checked={includeNotes}
+              onChange={(e) => {
+                setIncludeNotes(e.target.checked)
+                localStorage.setItem(INCLUDE_NOTES_KEY, e.target.checked ? '1' : '0')
+              }}
+            />
+            {t('appStatIncludeNotes')}
+          </label>
+        </div>
         <div className="modal-actions">
           <button className="btn-primary" onClick={onClose}>
             {t('appClose')}

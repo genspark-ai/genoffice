@@ -61,7 +61,9 @@ import {
 import { applyMarkdownTheme } from './user-theme'
 import { pageSizeInches, pageViewWidthPx, type MarkdownPageSize } from '../shared/markdown-page'
 import { ImageHostDialog } from './components/ImageHostDialog'
+import { LinkDialog } from './components/LinkDialog'
 import { RedactMenu } from './components/RedactMenu'
+import { isModalOpen, keepInputInModal, modalHoldsShortcut } from './modal-open'
 import { OutlinePane } from './components/OutlinePane'
 import { SourcePane } from './components/SourcePane'
 import { SlashMenu, type SlashMenuHandle } from './components/SlashMenu'
@@ -324,6 +326,7 @@ export default function App() {
   }, [])
 
   const [imageHostOpen, setImageHostOpen] = useState(false)
+  const [linkDialogOpen, setLinkDialogOpen] = useState(false)
 
   const insertImage = useCallback(() => {
     void (async () => {
@@ -427,6 +430,7 @@ export default function App() {
         onCopied: (link) => showToast(translate('blockLinkCopied', { link })),
         onNothing: () => showToast(translate('blockLinkNone'), 'error'),
       },
+      onLink: () => setLinkDialogOpen(true),
     })
   }, [createWikiNoteAndOpen, insertImage, jumpToWikiFragment])
 
@@ -1101,8 +1105,12 @@ export default function App() {
   }, [sourceMode])
 
   useEffect(() => {
-    const offExport = window.markdownApi.onExportRequest((format) => void runExport(format))
-    const offPrint = window.markdownApi.onPrintRequest(() => void printDoc())
+    const offExport = window.markdownApi.onExportRequest((format) => {
+      if (!isModalOpen()) void runExport(format)
+    })
+    const offPrint = window.markdownApi.onPrintRequest(() => {
+      if (!isModalOpen()) void printDoc()
+    })
     return () => {
       offExport()
       offPrint()
@@ -1111,6 +1119,7 @@ export default function App() {
 
   const openFind = useCallback((replace: boolean) => {
     if (statusRef.current !== 'ready') return
+    if (isModalOpen()) return
     setShowFind(true)
     setFindFocus((f) => ({ field: replace ? 'replace' : 'find', nonce: f.nonce + 1 }))
   }, [])
@@ -1215,6 +1224,7 @@ export default function App() {
       // Control chord (⌘H is the system Hide role)
       const macReplace = IS_MAC_PLATFORM && event.ctrlKey && !event.metaKey && key === 'h'
       if (event.altKey || !(isCommandKey(event) || macReplace)) return
+      if (modalHoldsShortcut(event)) return
       if (key === 's') {
         event.preventDefault()
         void doSave(event.shiftKey ? 'saveAs' : 'save')
@@ -1245,6 +1255,7 @@ export default function App() {
       }
     }
     window.addEventListener('keydown', onKeyDown, true)
+    window.addEventListener('beforeinput', keepInputInModal, true)
     return () => {
       offSave()
       offReadText()
@@ -1252,6 +1263,7 @@ export default function App() {
       offDisk()
       offRenamed()
       window.removeEventListener('keydown', onKeyDown, true)
+      window.removeEventListener('beforeinput', keepInputInModal, true)
     }
   }, [
     currentFileText,
@@ -1684,6 +1696,19 @@ export default function App() {
           onOpen={(path) => {
             setGraphOpen(false)
             void window.markdownApi.openSourcePath(path)
+          }}
+        />
+      )}
+      {linkDialogOpen && editor && (
+        <LinkDialog
+          onCancel={() => setLinkDialogOpen(false)}
+          onSubmit={(href) => {
+            // asked first: a refused edit would still move the focus to the text
+            const made =
+              editor.can().setLink({ href }) &&
+              uiOp(editor, { op: 'setLink', target: 'selection', href })
+            if (made) setLinkDialogOpen(false)
+            return made
           }}
         />
       )}

@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
 import type { Editor } from '@tiptap/core'
 import { useI18n } from '../i18n/locale'
-import { hasRedactionIn } from '../editor/Redaction'
+import { hasRedactionIn, redactionLabelIn } from '../editor/Redaction'
+import { redactLabelsInSource } from '../editor/redact'
 import { RedactDialog } from '../editor/RedactDialog'
 
 interface Props {
@@ -20,12 +21,12 @@ interface Props {
 export function RedactMenu({ editor, enabled }: Props) {
   const { t } = useI18n()
   const [point, setPoint] = useState<{ x: number; y: number } | null>(null)
-  const [seed, setSeed] = useState('')
+  const [selection, setSelection] = useState('')
   const [dialogOpen, setDialogOpen] = useState(false)
   /**
    * Whether the selection the menu was opened over already carries the mark.
    *
-   * Read once when the menu opens, alongside the seed, because the selection
+   * Read once when the menu opens, alongside its text, because the selection
    * can move while the menu is up and the item has to describe the click the
    * reader made. A bare caret never gets here — the handler returns before this
    * point — so the answer is always about a real selection.
@@ -41,7 +42,7 @@ export function RedactMenu({ editor, enabled }: Props) {
       if (editor.state.selection.empty) return
       event.preventDefault()
       const { from, to } = editor.state.selection
-      setSeed(editor.state.doc.textBetween(from, to, ' ').trim().slice(0, 24))
+      setSelection(editor.state.doc.textBetween(from, to, ' ').trim())
       setIsRedacted(hasRedactionIn(editor, from, to))
       setPoint({ x: event.clientX, y: event.clientY })
     }
@@ -119,7 +120,13 @@ export function RedactMenu({ editor, enabled }: Props) {
       )}
       {dialogOpen && editor && (
         <RedactDialog
-          seed={seed}
+          selection={selection}
+          usedLabels={redactLabelsInSource(editor.getMarkdown())}
+          storedLabel={redactionLabelIn(
+            editor,
+            editor.state.selection.from,
+            editor.state.selection.to,
+          )}
           onCancel={() => setDialogOpen(false)}
           onSubmit={(label) => {
             setDialogOpen(false)

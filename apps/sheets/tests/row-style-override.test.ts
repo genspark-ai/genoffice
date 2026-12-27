@@ -116,6 +116,19 @@ describe('row/column style bleed overrides', () => {
     expect(bordered.bd).toEqual({ b: { s: BorderStyleTypes.THIN, cl: { rgb: '#000000' } } })
   })
 
+  it('keeps a column alignment from showing through a row style that has none', () => {
+    const columnStyle = { ...baseStyle, horizontalAlignment: 'center' } as WorkbookCellStyle
+    const filledRow = { ...baseStyle, fillColor: '#00FFFF' } as WorkbookCellStyle
+    const bleed = new Set(Object.keys(toUniverStyle(columnStyle)))
+    expect(composeStyles(toUniverStyle(columnStyle), toUniverStyle(filledRow)).ht).toBe(2)
+    const composed = composeStyles(
+      toUniverStyle(columnStyle),
+      withRowColOverrides(toUniverStyle(filledRow), bleed, baseStyle),
+    )
+    expect(composed.ht).toBe(0)
+    expect(composed.bg).toEqual({ rgb: '#00FFFF' })
+  })
+
   it('leaves keys without a safe stand-in alone', () => {
     const s = withRowColOverrides({}, new Set(['pd']), baseStyle)
     expect(s).toEqual({})

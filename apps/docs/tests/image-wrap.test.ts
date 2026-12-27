@@ -533,7 +533,7 @@ describe('image wrap in the editor', () => {
     editor.destroy()
   })
 
-  it('90° rotation of a non-square image records the bounding-box overflow in effectExtent', async () => {
+  it('a turned non-square image notes what its box has past the sides Word swaps in effectExtent', async () => {
     // 2:1 landscape picture (1828800 x 914400 EMU): turned 90° it overflows the
     // unrotated footprint by (w-h)/2 = 457200 EMU on top/bottom, and needs that
     // recorded in wp:effectExtent or Word crops / misplaces the drawing
@@ -553,15 +553,16 @@ describe('image wrap in the editor', () => {
       content: blocksToPmDoc(parsed.blocks) as never,
     })
     editor.view.dispatch(editor.state.tr.setSelection(NodeSelection.create(editor.state.doc, 0)))
-    editor.commands.updateAttributes('docProtected', { imageRotDeg: 90 })
+    editor.commands.updateAttributes('docProtected', { imageRotDeg: 60 })
     const plan = pmDocToSavePlan(editor.getJSON() as PmNode, parsed.blocks)
     expect(plan.changedCount).toBe(1)
     const saved = await saveDocx(parsed, plan.saveBlocks)
 
     const zip = await JSZip.loadAsync(saved)
     const docXml = await zip.file('word/document.xml')!.async('string')
-    // (bboxW - cx)/2 = (914400 - 1828800)/2 clamps to 0; (bboxH - cy)/2 = 457200
-    expect(docXml).toContain('<wp:effectExtent l="0" t="457200" r="0" b="457200"/>')
+    // Word lays 60° out from the swapped sides, 914400 x 1828800; the turned
+    // picture covers 1706294 x 2040987
+    expect(docXml).toContain('<wp:effectExtent l="395947" t="106094" r="395947" b="106094"/>')
     // clearing the rotation zeroes the extra space again
     const reparsed = await parseDocx(saved)
     const editor2 = new Editor({
@@ -1215,6 +1216,44 @@ describe('square-wrapped picture a little below its anchor paragraph top', () =>
     const style = renderedImageStyle(editor)
     expect(style).toContain('margin-top:24.0px')
     expect(style).toContain('shape-outside:inset(24.0px 0 0 0)')
+    editor.destroy()
+  })
+})
+
+describe('a side-wrapped picture whose offset counts from the top of its paragraph', () => {
+  const square = (y: number) =>
+    anchoredPicture(0, y, 762000, 762000).replace(
+      TIGHT_WRAP,
+      '<wp:wrapSquare wrapText="bothSides"/>',
+    )
+  const inText = (picture: string) =>
+    `<w:p><w:r><w:t>Isian Substansi </w:t></w:r>${picture}<w:r><w:t>Proposal</w:t></w:r></w:p>`
+  const picture = (editor: Editor) =>
+    editor.view.dom.querySelector<HTMLElement>('img.doc-inline-img')!
+
+  it('is marked for the lift from its anchor line, with the offset it is lifted to', async () => {
+    const { editor } = await openImageDoc(inText(square(228600)))
+    expect(picture(editor).dataset.paraY).toBe('1')
+    expect(picture(editor).dataset.obsY).toBe('24.0')
+    expect(renderedImageStyle(editor)).toContain('--obs-top:24.0px')
+    editor.destroy()
+  })
+
+  it('a picture placed on the page keeps its anchor line', async () => {
+    const { editor } = await openImageDoc(
+      inText(square(228600).replace('relativeFrom="paragraph"', 'relativeFrom="page"')),
+    )
+    expect(picture(editor).dataset.paraY).toBeUndefined()
+    editor.destroy()
+  })
+
+  it('a band across the text keeps its anchor line', async () => {
+    const { editor } = await openImageDoc(
+      inText(
+        square(228600).replace('<wp:wrapSquare wrapText="bothSides"/>', '<wp:wrapTopAndBottom/>'),
+      ),
+    )
+    expect(picture(editor).dataset.paraY).toBeUndefined()
     editor.destroy()
   })
 })

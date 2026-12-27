@@ -46,59 +46,63 @@ export function WatchWindowPanel({
     return () => clearInterval(timer)
   }, [])
   return (
-    <section className="watch-window" role="dialog" aria-label={t('appWatchWindow')}>
-      <header>
-        <span className="watch-title">{t('appWatchWindow')}</span>
-        <button className="watch-add" onClick={onAddSelection}>
+    <section className="modal dlg tool-window" role="dialog" aria-label={t('appWatchWindow')}>
+      <button type="button" className="fr-close" aria-label={t('appClose')} onClick={onClose}>
+        <PanelGlyph name="close" />
+      </button>
+      <h2>{t('appWatchWindow')}</h2>
+      <div className="dlg-body">
+        {watches.length === 0 ? (
+          <p className="dlg-note">{t('appWatchEmpty')}</p>
+        ) : (
+          <div className="dlg-table">
+            <table>
+              <thead>
+                <tr>
+                  <th>{t('appWatchSheet')}</th>
+                  <th>{t('appWatchCell')}</th>
+                  <th>{t('appWatchValue')}</th>
+                  <th>{t('appWatchFormula')}</th>
+                  <th />
+                </tr>
+              </thead>
+              <tbody>
+                {watches.map((cell) => {
+                  const resolved = onResolve(cell)
+                  return (
+                    <tr key={watchKey(cell)} className={resolved ? undefined : 'watch-gone'}>
+                      <td>{resolved?.sheetName ?? '—'}</td>
+                      <td>{formatAddress(cell.row, cell.column)}</td>
+                      <td>{resolved?.value ?? ''}</td>
+                      <td className="tool-window-text" title={resolved?.formula || undefined}>
+                        {resolved?.formula ?? ''}
+                      </td>
+                      <td className="tool-window-tools">
+                        <button
+                          type="button"
+                          data-tip={t('appDeleteLabel')}
+                          aria-label={t('appDeleteLabel')}
+                          onClick={() => onRemove(watchKey(cell))}
+                        >
+                          <PanelGlyph name="delete" />
+                        </button>
+                      </td>
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+      <div className="modal-actions">
+        <button type="button" onClick={onClose}>
+          {t('appClose')}
+        </button>
+        <button type="button" className="primary" onClick={onAddSelection}>
           {t('appWatchAdd')}
         </button>
-        <button
-          className="watch-close"
-          data-tip={t('appClose')}
-          aria-label={t('appClose')}
-          onClick={onClose}
-        >
-          <PanelGlyph name="close" />
-        </button>
-      </header>
-      {watches.length === 0 ? (
-        <p className="watch-empty">{t('appWatchEmpty')}</p>
-      ) : (
-        <table className="watch-table">
-          <thead>
-            <tr>
-              <th>{t('appWatchSheet')}</th>
-              <th>{t('appWatchCell')}</th>
-              <th>{t('appWatchValue')}</th>
-              <th>{t('appWatchFormula')}</th>
-              <th />
-            </tr>
-          </thead>
-          <tbody>
-            {watches.map((cell) => {
-              const resolved = onResolve(cell)
-              return (
-                <tr key={watchKey(cell)} className={resolved ? '' : 'watch-gone'}>
-                  <td>{resolved?.sheetName ?? '—'}</td>
-                  <td>{formatAddress(cell.row, cell.column)}</td>
-                  <td>{resolved?.value ?? ''}</td>
-                  <td className="watch-formula">{resolved?.formula ?? ''}</td>
-                  <td>
-                    <button
-                      className="watch-remove"
-                      data-tip={t('appDeleteLabel')}
-                      aria-label={t('appDeleteLabel')}
-                      onClick={() => onRemove(watchKey(cell))}
-                    >
-                      <PanelGlyph name="delete" />
-                    </button>
-                  </td>
-                </tr>
-              )
-            })}
-          </tbody>
-        </table>
-      )}
+      </div>
     </section>
   )
 }

@@ -2,14 +2,17 @@ import { describe, expect, it, vi } from 'vitest'
 import type { OpenDocumentTab } from '../../src/shared/tabs-api'
 import { resolveOpenWhiteboard } from '../../src/main/mcp/tools/open-documents-tools'
 import {
+  boardReadout,
   createWhiteboardTools,
   type WhiteboardControl,
 } from '../../src/main/mcp/tools/whiteboard-tools'
 import { OP_CATALOG } from '../../../whiteboard/src/ops'
-import { blankBoard, type Board } from '../../../whiteboard/src/shared/board'
+import type { PageView } from '../../../whiteboard/src/shared/board'
 
-const BOARD: Board = {
-  ...blankBoard('Plan'),
+const BOARD: PageView = {
+  title: 'Plan',
+  page: 1,
+  pages: 1,
   shapes: [
     { id: 'a', type: 'note', x: 0, y: 0, width: 100, height: 80, color: '#fef08a', text: 'A' },
     { id: 'b', type: 'note', x: 300, y: 0, width: 100, height: 80, color: '#fef08a', text: 'B' },
@@ -63,6 +66,18 @@ describe('whiteboard MCP tools', () => {
     expect(out.objects[2]).toMatchObject({ id: 'l', type: 'arrow', from: 'a', to: 'b' })
   })
 
+  it('says which page of how many it read only when the board has more than one', async () => {
+    expect(boardReadout(BOARD)).toMatchObject({ title: 'Plan', count: 3 })
+    for (const key of ['page', 'pages', 'pageName'])
+      expect(boardReadout({ ...BOARD, name: 'Only' })).not.toHaveProperty(key)
+    const second = { ...BOARD, page: 2, pages: 3 }
+    expect(boardReadout(second)).toMatchObject({ title: 'Plan', page: 2, pages: 3, count: 3 })
+    expect(boardReadout(second)).not.toHaveProperty('pageName')
+    expect(boardReadout({ ...second, name: 'Risks' })).toMatchObject({ pageName: 'Risks' })
+    const { read } = tools({ read: async () => ({ ...second, name: 'Risks' }) })
+    expect(await read.handler({})).toMatchObject({ page: 2, pages: 3, pageName: 'Risks' })
+  })
+
   it('marks a text it cut and returns the whole text on request', async () => {
     const long = 'x'.repeat(2500)
     const board = { ...BOARD, shapes: [{ ...BOARD.shapes[0]!, text: long }, BOARD.shapes[1]!] }
@@ -93,9 +108,55 @@ describe('whiteboard MCP tools', () => {
       applied: [{ index: 0, op: 'move', ids: ['a'] }],
     })
     expect(resolveTarget).toHaveBeenCalledWith(undefined, { focus: true })
-    expect(applyOps).toHaveBeenCalledWith(7, ops, true)
+    expect(applyOps).toHaveBeenCalledWith(7, ops, true, undefined)
     await apply.handler({ ops, isolation: 'per_op' })
-    expect(applyOps).toHaveBeenLastCalledWith(7, ops, false)
+    expect(applyOps).toHaveBeenLastCalledWith(7, ops, false, undefined)
+  })
+
+  it('reads and changes the page asked for, and says where a change left the board', async () => {
+    const list = [{ objects: 3 }, { name: 'Risks', objects: 0 }]
+    const second: PageView = { ...BOARD, page: 2, pages: 2, name: 'Risks', list, shapes: [] }
+    const read = vi.fn(async (_wc: number, page?: number) => (page === 2 ? second : BOARD))
+    const applyOps = vi.fn(async () => ({
+      applied: [{ index: 0, op: 'add_page', ids: [] }],
+      rejected: [],
+    }))
+    const t = tools({ read, applyOps })
+    expect(await t.read.handler({ page: 2 })).toMatchObject({
+      page: 2,
+      pages: 2,
+      pageName: 'Risks',
+      pageList: [
+        { page: 1, objects: 3 },
+        { page: 2, name: 'Risks', objects: 0 },
+      ],
+      count: 0,
+    })
+    expect(read).toHaveBeenLastCalledWith(7, 2)
+
+    read.mockImplementation(async () => second)
+    const ops = [{ op: 'add_page', name: 'Risks' }]
+    expect(await t.apply.handler({ ops, page: 1 })).toEqual({
+      page: 2,
+      pages: 2,
+      applied: [{ index: 0, op: 'add_page', ids: [] }],
+    })
+    expect(applyOps).toHaveBeenLastCalledWith(7, ops, true, 1)
+    expect(t.apply.description).toContain('{"op":"add_page"')
+    expect(t.apply.description).toContain('{"op":"delete_page"}')
+
+    // a page operation is refused in words about pages
+    applyOps.mockImplementation(async () => ({
+      applied: [],
+      rejected: [
+        { index: 0, op: 'use_page', reason: 'missing' },
+        { index: 1, op: 'delete_page', reason: 'unsupported' },
+        { index: 200, op: 'add_page', reason: 'limit' },
+      ],
+    }))
+    await expect(t.apply.handler({ ops })).rejects.toThrow(
+      /use_page: the board has no page with that number\n\[1\] delete_page: a board keeps one page.*\n\[200\] add_page: over the operation or object limit/,
+    )
   })
 
   it('reports partial results and turns a batch that applied nothing into an error', async () => {

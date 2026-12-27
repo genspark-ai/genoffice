@@ -32,6 +32,7 @@ import {
   useDismissablePopover,
   useEscapeLayer,
   useRibbonCollapse,
+  RibbonAiButton,
   RibbonEdgeScroll,
   ColorPicker,
   ColorPickerThemeContext,
@@ -2220,6 +2221,13 @@ export function Ribbon({
         }`}
         onDoubleClick={collapse.onTabsDoubleClick}
       >
+        <RibbonAiButton
+          state={collapse}
+          open={aiOpen}
+          tip={t('aiOpenAssistant')}
+          disabled={locked}
+          onToggle={() => onToggleAi()}
+        />
         {!IS_MAC && (
           <div className="file-tab-wrap">
             <button
@@ -2826,8 +2834,18 @@ export function Ribbon({
                 <button
                   className="rb-big rb-split"
                   disabled={!hasDoc}
+                  // nothing to play on this slide: the button opens its menu,
+                  // where AutoPreview can still be set
+                  aria-haspopup={animCount === 0 ? 'menu' : undefined}
+                  aria-expanded={animCount === 0 ? insertDrop === 'animPreview' : undefined}
+                  onMouseDown={(e) => {
+                    if (animCount > 0) return
+                    e.stopPropagation()
+                    closeSiblingPanels(e, closePanels, 'insert')
+                  }}
                   onClick={() => {
                     if (animCount > 0) onAnimPreview()
+                    else setInsertDrop((v) => (v === 'animPreview' ? null : 'animPreview'))
                   }}
                   data-tip={t('ribbonAnimPreviewTip')}
                 >

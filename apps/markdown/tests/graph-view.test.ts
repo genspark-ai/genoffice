@@ -60,6 +60,20 @@ describe('GraphView close paths (genoffice#2134)', () => {
     expect(onClose).toHaveBeenCalledTimes(1)
   })
 
+  it('takes the focus from the text, keeps Tab, and gives the focus back', async () => {
+    const text = document.body.appendChild(document.createElement('textarea'))
+    text.focus()
+    await renderGraph()
+    const close = document.querySelector('.graph-close')
+    expect(document.activeElement).toBe(close)
+    text.focus()
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', cancelable: true }))
+    expect(document.activeElement).toBe(close)
+    act(() => root!.unmount())
+    root = null
+    expect(document.activeElement).toBe(text)
+  })
+
   it('marks the graph open on <html> while mounted, and clears it on unmount', async () => {
     await renderGraph()
     expect(document.documentElement.classList.contains('markdown-graph-open')).toBe(true)

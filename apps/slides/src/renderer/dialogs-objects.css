@@ -1,0 +1,200 @@
+.chart-type-dlg > .chart-type-body {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  align-items: start;
+  gap: 16px;
+  height: 420px;
+}
+
+.modal.dlg .chart-type-cats {
+  position: sticky;
+  top: 0;
+  min-width: 140px;
+}
+
+.chart-type-groups {
+  display: grid;
+  gap: 16px;
+}
+
+.chart-type-groups h3 {
+  margin: 0 0 8px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.chart-type-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 124px);
+  gap: 8px;
+}
+
+.chart-type-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 8px 6px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.chart-type-card:hover {
+  border-color: var(--color-border-strong);
+}
+
+.chart-type-card.active {
+  border-color: var(--color-btn-primary);
+  box-shadow: inset 0 0 0 1px var(--color-btn-primary);
+}
+
+.chart-type-card:focus-visible {
+  outline: 3px solid var(--dlg-focus-ring);
+}
+
+/* ---- Edit Chart Data ---- */
+
+.chart-data-grid {
+  border-collapse: collapse;
+}
+
+.chart-data-grid :is(th, td) {
+  padding: 0;
+  border: 1px solid var(--color-border-default);
+}
+
+.chart-data-grid .chart-data-plain {
+  border: 0;
+}
+
+.modal.dlg .chart-data-grid input {
+  width: 110px;
+  height: 28px;
+  margin: 0;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  color: var(--text);
+}
+
+.modal.dlg .chart-data-grid th input {
+  font-weight: 500;
+}
+
+.modal.dlg .chart-data-grid input:focus {
+  box-shadow: inset 0 0 0 2px var(--dlg-input-focus);
+}
+
+.chart-data-head {
+  display: flex;
+  align-items: center;
+  background: var(--color-bg-subtle);
+}
+
+.chart-data-grid button {
+  height: 28px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--text-dim);
+  font-size: 13px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.chart-data-grid button:hover:not(:disabled) {
+  background: var(--active-bg);
+  color: var(--text);
+}
+
+.chart-data-grid button:focus-visible {
+  outline: 2px solid var(--dlg-focus-ring);
+  outline-offset: -2px;
+}
+
+.chart-data-grid button:disabled {
+  opacity: 0.3;
+  cursor: default;
+}
+
+/* ---- Remove Background ---- */
+
+/* the squares show what is transparent: the picture's own colours, the same in both themes */
+.cutout-preview {
+  --cutout-square: #d5d5d5;
+  --cutout-paper: #fff;
+
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: min(520px, calc(100vw - 104px));
+  min-width: 100%;
+  min-height: 160px;
+  overflow: hidden;
+  border-radius: 8px;
+  background: repeating-conic-gradient(var(--cutout-square) 0% 25%, var(--cutout-paper) 0% 50%) 0
+    0 / 16px 16px;
+}
+
+.cutout-preview canvas:not([hidden]) {
+  display: block;
+  max-width: 100%;
+  max-height: min(520px, max(160px, calc(100vh - 260px)));
+}
+
+.cutout-message {
+  position: absolute;
+  padding: 4px 10px;
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text-dim);
+  font-size: 13px;
+}
+
+.cutout-preview.failed {
+  box-shadow: 0 0 0 1px var(--dlg-error);
+}
+
+/* 2px under the edge around the preview, 6px clear of Tolerance */
+.cutout-dlg .dlg-error-slot {
+  height: 14px;
+  margin-top: 3px;
+}
+
+.modal.dlg.cutout-dlg .dlg-error-slot > p {
+  overflow: visible;
+  line-height: 14px;
+}
+
+.modal.dlg .cutout-tolerance {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 6px 0;
+}
+
+.modal.dlg .cutout-tolerance input {
+  flex: 1;
+  min-width: 100px;
+}
+
+.cutout-value {
+  width: 28px;
+  color: var(--text);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+}
+
+.cutout-dlg .modal-note {
+  width: 0;
+  min-width: 100%;
+  margin: 0;
+}

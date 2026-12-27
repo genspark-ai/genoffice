@@ -34,6 +34,33 @@ export function pagePromptVariant(): PagePromptVariant {
   return localStorage.getItem('ai-slides-page-variant') === 'flat' ? 'flat' : 'full'
 }
 
+/** A page's reasoning and its spec share one output budget, and a reasoning model can spend the default on reasoning alone */
+export const PAGE_MAX_OUTPUT_TOKENS = 65536
+
+/** A cap the user set stands; without one a page asks for more than the default */
+export function pageOutputCap(
+  settings: { maxOutputTokens?: number | undefined } | null | undefined,
+): number | undefined {
+  return settings?.maxOutputTokens === undefined ? PAGE_MAX_OUTPUT_TOKENS : undefined
+}
+
+/**
+ * The requests of one page, each sent with the cap `run` is given: the page cap until a
+ * request fails outright, the settings' cap after that. A context window the page cap does
+ * not fit rejects the request where the settings' cap is accepted.
+ */
+export function pageRequestsWithCap<R extends { ok: boolean; truncated?: boolean }>(
+  settings: { maxOutputTokens?: number | undefined } | null | undefined,
+  run: (user: string, cap: number | undefined) => Promise<R>,
+): (user: string) => Promise<R> {
+  let cap = pageOutputCap(settings)
+  return async (user) => {
+    const r = await run(user, cap)
+    if (!r.ok && !r.truncated) cap = undefined
+    return r
+  }
+}
+
 /** Answers that could not be used before the page is given up: the first, and the one asked for in its place */
 const MAX_REJECTED = 2
 

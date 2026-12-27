@@ -7,7 +7,7 @@ import { act } from 'react'
 import { Editor } from '@tiptap/core'
 import { TextSelection } from '@tiptap/pm/state'
 import { editorExtensions } from '../src/renderer/editor/extensions'
-import { hasRedactionIn } from '../src/renderer/editor/redaction'
+import { hasRedactionIn, redactLabelsInFile } from '../src/renderer/editor/redaction'
 import { LocaleProvider, setModuleLang } from '../src/renderer/i18n/locale'
 import { EditorContextMenu } from '../src/renderer/components/ContextMenu'
 import { RedactDialog } from '../src/renderer/editor/RedactDialog'
@@ -97,16 +97,32 @@ describe('RedactDialog', () => {
     const onSubmit = vi.fn()
     const onCancel = vi.fn()
     const view = render(
-      createElement(RedactDialog, { seed: 'client phone', onSubmit, onCancel, ...overrides }),
+      createElement(RedactDialog, {
+        selection: 'the client',
+        usedLabels: [],
+        storedLabel: 'client phone',
+        onSubmit,
+        onCancel,
+        ...overrides,
+      }),
     )
     const input = view.container.querySelector<HTMLInputElement>('input')!
     const primary = [...view.container.querySelectorAll('button')].find((b) =>
-      b.classList.contains('primary'),
+      b.classList.contains('btn-primary'),
     )!
     return { ...view, input, primary, onSubmit, onCancel }
   }
 
-  it('offers the selected text as a starting label', () => {
+  it('offers a name that has nothing of the selected text', () => {
+    const { container, input, unmount } = open({ storedLabel: null })
+    expect(input.value).toBe('Hidden content 1')
+    expect([input.selectionStart, input.selectionEnd]).toEqual([0, input.value.length])
+    // the words themselves are shown to the reader, in a row of their own
+    expect(container.querySelector('.redact-dialog-selection')!.textContent).toBe('the client')
+    unmount()
+  })
+
+  it('opens with the stored name of a span that is hidden already', () => {
     const { input, unmount } = open()
     expect(input.value).toBe('client phone')
     unmount()
@@ -115,7 +131,7 @@ describe('RedactDialog', () => {
   it('shows the marker the model will see, and follows what is typed', () => {
     // the reader must know what is about to be exposed before committing
     const { container, input, unmount } = open()
-    const preview = () => container.querySelector('.redact-preview')!.textContent
+    const preview = () => container.querySelector('.redact-dialog-preview')!.textContent
     expect(preview()).toBe('{{client phone}}')
     act(() => {
       const setter = Object.getOwnPropertyDescriptor(
@@ -130,8 +146,7 @@ describe('RedactDialog', () => {
   })
 
   it('previews the neutral fallback for an empty label', () => {
-    const { container, input, unmount } = open({ seed: '' })
-    expect(container.querySelector('.redact-preview')!.textContent).toBe('{{private}}')
+    const { container, input, unmount } = open()
     act(() => {
       const setter = Object.getOwnPropertyDescriptor(
         window.HTMLInputElement.prototype,
@@ -140,12 +155,12 @@ describe('RedactDialog', () => {
       setter.call(input, '')
       input.dispatchEvent(new Event('input', { bubbles: true }))
     })
-    expect(container.querySelector('.redact-preview')!.textContent).toBe('{{private}}')
+    expect(container.querySelector('.redact-dialog-preview')!.textContent).toBe('{{private}}')
     unmount()
   })
 
   it('submits the sanitized label, dropping characters that would blur the marker', () => {
-    const { input, primary, onSubmit, unmount } = open({ seed: '' })
+    const { input, primary, onSubmit, unmount } = open()
     act(() => {
       const setter = Object.getOwnPropertyDescriptor(
         window.HTMLInputElement.prototype,
@@ -160,7 +175,15 @@ describe('RedactDialog', () => {
   })
 
   it('cannot be committed while the label is empty', () => {
-    const { primary, onSubmit, unmount } = open({ seed: '' })
+    const { input, primary, onSubmit, unmount } = open()
+    act(() => {
+      const setter = Object.getOwnPropertyDescriptor(
+        window.HTMLInputElement.prototype,
+        'value',
+      )!.set!
+      setter.call(input, ' ')
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+    })
     expect(primary.disabled).toBe(true)
     act(() => primary.click())
     expect(onSubmit).not.toHaveBeenCalled()
@@ -182,13 +205,13 @@ describe('RedactDialog', () => {
     esc.unmount()
   })
 
-  it('cancels without submitting when the backdrop is dismissed', () => {
+  it('stays open on a press outside', () => {
     const { container, onSubmit, onCancel, unmount } = open()
     act(() => {
       const backdrop = container.querySelector<HTMLElement>('.modal-backdrop')!
       backdrop.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, clientX: 0, clientY: 0 }))
     })
-    expect(onCancel).toHaveBeenCalledOnce()
+    expect(onCancel).not.toHaveBeenCalled()
     expect(onSubmit).not.toHaveBeenCalled()
     unmount()
   })
@@ -243,12 +266,12 @@ describe('EditorContextMenu — the withholding item', () => {
     editor.destroy()
   })
 
-  it('carries no AI badge: the item withholds words, it does not spend them', () => {
-    // the badge reads "Uses AI", which is the opposite of what this item does
+  it('carries no AI tooltip: the item withholds words, it does not spend them', () => {
+    // the tooltip reads "Uses AI", which is the opposite of what this item does
     const editor = createEditor()
     select(editor, 1, 5)
     const { container, unmount } = render(createElement(EditorContextMenu, menuProps(editor)))
-    expect(item(container, LABEL)!.querySelector('.copilot-badge')).toBeNull()
+    expect(item(container, LABEL)!.dataset.tip).toBeUndefined()
     unmount()
     editor.destroy()
   })
@@ -358,12 +381,12 @@ describe('EditorContextMenu — the un-hide item', () => {
     editor.destroy()
   })
 
-  it('carries no AI badge, for the same reason the hide item does not', () => {
+  it('carries no AI tooltip, for the same reason the hide item does not', () => {
     const editor = createEditor()
     withhold(editor, 10, 16)
     select(editor, 10, 16)
     const { container, unmount } = render(createElement(EditorContextMenu, menuProps(editor)))
-    expect(item(container, SHOW_LABEL)!.querySelector('.copilot-badge')).toBeNull()
+    expect(item(container, SHOW_LABEL)!.dataset.tip).toBeUndefined()
     unmount()
     editor.destroy()
   })
@@ -379,10 +402,8 @@ describe('the redaction styles', () => {
     return css.slice(at, css.indexOf('}', at))
   }
 
-  it('defines every class the dialog and the mark render', () => {
-    for (const selector of ['.redact-span', '.redact-desc', '.redact-preview']) {
-      expect(rule(selector).length).toBeGreaterThan(0)
-    }
+  it('defines the class the mark renders', () => {
+    expect(rule('.redact-span').length).toBeGreaterThan(0)
   })
 
   it('draws the mark with theme variables, not colours of its own', () => {
@@ -402,7 +423,12 @@ describe('the redaction styles', () => {
 describe('the item and the dialog together', () => {
   /** the App.tsx wiring, trimmed to the two pieces this feature needs */
   function Harness({ editor }: { editor: Editor }) {
-    const [target, setTarget] = useState<{ from: number; to: number; seed: string } | null>(null)
+    const [target, setTarget] = useState<{
+      from: number
+      to: number
+      selection: string
+      usedLabels: string[]
+    } | null>(null)
     return createElement(
       'div',
       null,
@@ -416,14 +442,20 @@ describe('the item and the dialog together', () => {
         onRedact: () => {
           const { from, to } = editor.state.selection
           if (from === to) return
-          setTarget({ from, to, seed: editor.state.doc.textBetween(from, to, ' ').trim() })
+          setTarget({
+            from,
+            to,
+            selection: editor.state.doc.textBetween(from, to, ' ').trim(),
+            usedLabels: redactLabelsInFile(editor.getJSON()),
+          })
         },
         // the App.tsx wiring, trimmed: the command reads the selection itself
         onUnredact: () => editor.commands.unsetRedaction(),
       }),
       target &&
         createElement(RedactDialog, {
-          seed: target.seed,
+          selection: target.selection,
+          usedLabels: target.usedLabels,
           onCancel: () => setTarget(null),
           onSubmit: (label: string) => {
             editor
@@ -444,18 +476,10 @@ describe('the item and the dialog together', () => {
 
     act(() => item(container, LABEL)!.click())
     const input = container.querySelector<HTMLInputElement>('input')!
-    expect(input.value).toBe('client')
-    act(() => {
-      const setter = Object.getOwnPropertyDescriptor(
-        window.HTMLInputElement.prototype,
-        'value',
-      )!.set!
-      setter.call(input, 'client')
-      input.dispatchEvent(new Event('input', { bubbles: true }))
-    })
+    expect(input.value).toBe('Hidden content 1')
     act(() =>
       [...container.querySelectorAll('button')]
-        .find((b) => b.classList.contains('primary'))!
+        .find((b) => b.classList.contains('btn-primary'))!
         .click(),
     )
 
@@ -463,7 +487,9 @@ describe('the item and the dialog together', () => {
     expect(editor.state.doc.textContent).toBe('call the client about the order')
     expect(redactionCount(editor.getJSON() as never)).toBe(1)
     // and the model's view is what changed
-    expect(modelTextOf(editor.getJSON() as never)).toBe('call the {{client}} about the order')
+    expect(modelTextOf(editor.getJSON() as never)).toBe(
+      'call the {{Hidden content 1}} about the order',
+    )
     // the mark is visible in the editor
     expect(editor.view.dom.querySelector('.redact-span')).not.toBeNull()
     // the dialog is gone

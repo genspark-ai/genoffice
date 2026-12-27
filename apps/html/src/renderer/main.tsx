@@ -21,9 +21,13 @@ import '@genoffice/ui/ai-panel-prefs.css'
 import '@genoffice/ui/ai-scope-quote.css'
 import '@genoffice/ui/ai-panel-look.css'
 import '@genoffice/ui/ai-composer.css'
+import '@genoffice/ui/ai-ask-popover.css'
 import '@genoffice/ui/image-dialogs.css'
 import 'katex/dist/katex.min.css'
+import '@genoffice/ui/dialog-base.css'
 import './styles.css'
+import '@genoffice/ui/dialog.css'
+import './dialogs.css'
 
 installScreenTips()
 installDialogDrag()

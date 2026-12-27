@@ -3,7 +3,7 @@ import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 
-import { ExternalLinksPanel } from '../src/renderer/ExternalLinksPanel'
+import { ExternalLinksPanel, readableTarget } from '../src/renderer/ExternalLinksPanel'
 import type { ExternalLinkRow } from '../src/shared/desktop-api'
 
 let root: Root | null = null
@@ -174,5 +174,22 @@ describe('external links panel', () => {
     expect(webRow.querySelector('[data-tip="\u66f4\u6539\u6e90"]')).toBeNull()
     const fileRow = rows.find((row) => row.textContent?.includes('source.xlsx'))!
     expect(fileRow.querySelector('[data-tip="\u66f4\u6539\u6e90"]')).not.toBeNull()
+  })
+})
+
+describe('readableTarget', () => {
+  it('decodes a name and leaves what is no valid sequence', () => {
+    expect(readableTarget('Budget%202026.xlsx')).toBe('Budget 2026.xlsx')
+    expect(readableTarget('%E9%A2%84%E7%AE%97.xlsx')).toBe('\u9884\u7b97.xlsx')
+    expect(readableTarget('100%.xlsx')).toBe('100%.xlsx')
+    expect(readableTarget('%E9%A2 a%20b %zz.xlsx')).toBe('%E9%A2 a b %zz.xlsx')
+  })
+
+  it('is what the panel shows, in the row and its tooltip', async () => {
+    const link = { ...LISTED[1]!, rawTarget: 'My%20data.xlsx', source: '/tmp/a%20b/My%20data.xlsx' }
+    const host = await mount(panel([link]))
+    expect(host.textContent).toContain('My data.xlsx \u2192 /tmp/a b/My data.xlsx')
+    expect(host.querySelector('tbody td')!.getAttribute('title')).toBe('/tmp/a b/My data.xlsx')
+    expect(host.innerHTML).not.toContain('%20')
   })
 })

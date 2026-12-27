@@ -207,7 +207,11 @@ for (const size of SIZES) {
 
       // and so does a printed notes page
       await expect.poll(() => clickMenu(app, 'File', 'Print…')).toBe('clicked')
-      await page.locator('label.print-radio', { hasText: /^Notes$/ }).click()
+      await page
+        .locator('.print-dialog')
+        .getByRole('button', { name: 'Layout', exact: true })
+        .click()
+      await page.getByRole('option', { name: 'Notes', exact: true }).click()
       const frame = page.locator('.print-preview-pane iframe')
       await expect(frame).toBeVisible({ timeout: 60_000 })
       await expect
@@ -457,7 +461,11 @@ for (const size of SIZES) {
       })
 
       await expect.poll(() => clickMenu(app, 'File', 'Print…')).toBe('clicked')
-      await page.locator('label.print-radio', { hasText: /^Notes$/ }).click()
+      await page
+        .locator('.print-dialog')
+        .getByRole('button', { name: 'Layout', exact: true })
+        .click()
+      await page.getByRole('option', { name: 'Notes', exact: true }).click()
       const frame = page.locator('.print-preview-pane iframe')
       await expect(frame).toBeVisible({ timeout: 60_000 })
       const doc = async () => (await frame.getAttribute('srcdoc')) ?? ''
@@ -580,10 +588,8 @@ test('Handout Master: Slides Per Page and Handout Orientation reach the file, th
     // the print dialog starts from this session's handout setup
     await expect.poll(() => clickMenu(app, 'File', 'Print…')).toBe('clicked')
     await expect(
-      page
-        .locator('label.print-radio', { hasText: 'Handouts (4 slides per page)' })
-        .locator('input'),
-    ).toBeChecked({ timeout: 60_000 })
+      page.locator('.print-dialog').getByRole('button', { name: 'Layout', exact: true }),
+    ).toHaveText('Handouts (4 slides per page)', { timeout: 60_000 })
     await expect(
       page.locator('label.print-radio', { hasText: 'Landscape' }).locator('input'),
     ).toBeChecked()
@@ -630,8 +636,8 @@ test('Handout Master: Slides Per Page and Handout Orientation reach the file, th
     await view.locator('.master-close-btn').click()
     await expect.poll(() => clickMenu(app, 'File', 'Print…')).toBe('clicked')
     await expect(
-      page.locator('label.print-radio', { hasText: /^Slides$/ }).locator('input'),
-    ).toBeChecked({ timeout: 60_000 })
+      page.locator('.print-dialog').getByRole('button', { name: 'Layout', exact: true }),
+    ).toHaveText('Slides', { timeout: 60_000 })
     await page.keyboard.press('Escape')
   } finally {
     shut(app)

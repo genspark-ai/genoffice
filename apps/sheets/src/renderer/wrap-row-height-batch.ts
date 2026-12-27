@@ -16,9 +16,7 @@ import {
 import type { WorkbookCellStyle, WorkbookRangeResult } from '../shared/desktop-api'
 import { excelWrapHeight } from './autofit-line-pitch'
 import { AUTOFIT_EXTRA_PX } from './autofit-wrap-budget'
-
-/// Univer's MAXIMUM_ROW_HEIGHT.
-const MAX_ROW_HEIGHT_PX = 2000
+import { MAX_ROW_HEIGHT_PX } from './axis-size-limit'
 
 export interface RowAutoHeight {
   row: number

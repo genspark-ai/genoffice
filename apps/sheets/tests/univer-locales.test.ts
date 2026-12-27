@@ -1,9 +1,15 @@
-import { LocaleType } from '@univerjs/core'
+import { LocaleService, LocaleType, type ILocales } from '@univerjs/core'
 import { describe, expect, it } from 'vitest'
 
+import { LANGS, type Lang } from '@genoffice/i18n'
+
+import { translateFor } from '../src/renderer/i18n/locale'
 import {
+  applyUniverLocale,
+  engineBoxWords,
   insertRowsBelowLocale,
   loadUniverLocale,
+  movedConfirmLocale,
   numberAsTextAlertLocale,
   overrideLocale,
   univerLocaleFor,
@@ -165,5 +171,73 @@ describe('Korean override layer (genoffice#3221)', () => {
     const merged = overrideLocale(pack, { default: { ns: { a: 'B' } } })
     expect(pack.ns.a).toBe('A')
     expect(merged.ns).toEqual({ a: 'B', list: [{ title: 'Instruction' }] })
+  })
+})
+
+describe('movedConfirmLocale', () => {
+  it('gives the insert and delete boxes the words the engine keeps elsewhere', async () => {
+    for (const lang of ['de', 'zh', 'ru']) {
+      const pack = (await loadUniverLocale(lang))!
+      const ui = movedConfirmLocale(pack)['sheets-ui'] as Record<string, unknown>
+      const { confirm } = ui.merge as { confirm: Record<string, string> }
+      expect(confirm.warning).toBeTruthy()
+      expect(confirm.dismantleMergeCellWarning).toBeTruthy()
+      expect(Object.keys(ui)).toEqual(expect.arrayContaining(Object.keys(pack['sheets-ui']!)))
+    }
+  })
+})
+
+describe('the words of the engine boxes', () => {
+  it('are ours, with and without an engine pack for the language', async () => {
+    const en = (await import('@univerjs/preset-sheets-core/locales/en-US')).default
+    const sort = (await import('@univerjs/preset-sheets-sort/locales/en-US')).default
+    for (const lang of ['en', 'de', 'zh', 'th', 'nl'] as Lang[]) {
+      const service = new LocaleService()
+      service.load({ [LocaleType.EN_US]: { ...en, ...sort } } as unknown as ILocales)
+      service.setLocale(LocaleType.EN_US)
+      const runtime = { univer: { __getInjector: () => ({ get: () => service }) } }
+      await applyUniverLocale(runtime as unknown as Parameters<typeof applyUniverLocale>[0], lang)
+      const t = translateFor(lang)
+      for (const key of [
+        'sheets-ui.button',
+        'sheets-sort-ui.dialog',
+        'sheets-formula-ui.rangeSelector',
+      ])
+        expect(service.t(`${key}.confirm`)).toBe(t('dlgOk'))
+      expect(service.t('sheets-sort-ui.info.tooltip')).toBe(t('dlgProblemTitle'))
+      expect(service.t('sheets-ui.filter.confirm.error')).toBe(t('dlgProblemTitle'))
+      expect(service.t('sheets-ui.filter.confirm.notAllowedToInsertRange')).toBe(
+        t('dlgInsertInFilter'),
+      )
+      expect(service.t('sheets-sort-ui.dialog.sort-reminder')).toBe(t('dlgSortWarningTitle'))
+      expect(service.t('sheets-sort-ui.dialog.sort-reminder-desc')).toBe(t('dlgSortWarningText'))
+      expect(service.t('sheets-sort-ui.dialog.sort-reminder-ext')).toBe(t('dlgSortWarningExpand'))
+      expect(service.t('sheets-sort-ui.dialog.sort-reminder-no')).toBe(t('dlgSortWarningKeep'))
+      // the rest of a patched namespace is still there
+      expect(service.t('sheets-ui.sheetConfig.sheetNameErrorTitle')).not.toContain('sheetConfig')
+      expect(service.t('sheets-sort-ui.dialog.add-condition')).not.toContain('add-condition')
+    }
+  })
+
+  it('ask the sort question as our Sort Warning does, in every language', () => {
+    const english = engineBoxWords('en')['sheets-sort-ui'] as { dialog: Record<string, string> }
+    for (const lang of LANGS) {
+      const t = translateFor(lang)
+      const { dialog } = engineBoxWords(lang)['sheets-sort-ui'] as typeof english
+      expect(dialog).toMatchObject({
+        'sort-reminder': t('dlgSortWarningTitle'),
+        'sort-reminder-desc': t('dlgSortWarningText'),
+        'sort-reminder-ext': t('dlgSortWarningExpand'),
+        'sort-reminder-no': t('dlgSortWarningKeep'),
+      })
+      if (lang === 'en') continue
+      for (const key of [
+        'sort-reminder',
+        'sort-reminder-desc',
+        'sort-reminder-ext',
+        'sort-reminder-no',
+      ])
+        expect(dialog[key], `${lang} ${key}`).not.toBe(english.dialog[key])
+    }
   })
 })

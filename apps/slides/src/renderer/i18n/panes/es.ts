@@ -93,21 +93,22 @@ export const es = {
   paneCsdName: 'Nombre de la presentación',
   paneCsdNamePlaceholder: 'Nombre de la presentación personalizada',
   paneCsdAllSlides: 'Diapositivas de la presentación',
-  paneCsdSlideN: 'Diapositiva {n}',
   paneCsdOrder: 'Diapositivas de la presentación personalizada',
   paneCsdOrderEmpty: 'Marque a la izquierda las diapositivas que desea incluir',
   paneCsdCreateHint: 'Haga clic en «Nueva» para crear una presentación personalizada',
   paneCsdClose: 'Cerrar',
-  paneCsdPlay: 'Mostrar esta presentación personalizada',
+  paneCsdPlay: 'Iniciar presentación',
 
   paneCutoutTitle: 'Quitar fondo',
-  paneCutoutDecodeFail: 'Error al decodificar la imagen',
   paneCutoutLoadFail: 'Error al cargar la imagen',
-  paneCutoutApplyFail: 'Error al quitar el fondo',
+  paneCutoutApplyFail: 'Error al procesar la imagen',
   paneCutoutLoading: 'Cargando…',
   paneCutoutTolerance: 'Tolerancia',
   paneCutoutHint:
-    'El color de fondo se muestrea automáticamente en los bordes de la imagen; cuanto mayor sea la tolerancia, más colores similares se quitarán. En esta vista previa se ha quitado aproximadamente el {pct} % de los píxeles.',
+    'El color de fondo se muestrea automáticamente en los bordes de la imagen; cuanto mayor sea la tolerancia, más colores similares se quitarán.',
+  paneCutoutRemoved:
+    ' En esta vista previa se ha quitado aproximadamente el {pct} % de los píxeles.',
+  paneCutoutAlmostAll: 'Se quitaría casi toda la imagen; reduzca la tolerancia.',
   paneCutoutApplying: 'Procesando…',
   paneCutoutApply: 'Aplicar',
 

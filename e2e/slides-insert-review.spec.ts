@@ -233,7 +233,7 @@ test('Action Settings are written as PowerPoint writes them and run in the show 
     const dialog = page.getByRole('dialog', { name: 'Action Settings' })
     await expect(dialog).toBeVisible()
     await expect(dialog.getByRole('radio', { name: 'None' })).toBeChecked()
-    await dialog.getByRole('radio', { name: 'Hyperlink to:' }).check()
+    await dialog.getByRole('radio', { name: 'Hyperlink to' }).check()
     // a deck without custom shows: the entry is there, greyed
     await page.locator('.action-settings-dlg .gs-dd-btn').first().click()
     await expect(page.locator('.gs-dd-pop .gs-dd-item', { hasText: 'Custom Show…' })).toBeDisabled()
@@ -259,7 +259,7 @@ test('Action Settings are written as PowerPoint writes them and run in the show 
       .toBe('clicked')
     await expect(dialog).toBeVisible()
     await dialog.getByRole('tab', { name: 'Mouse Over' }).click()
-    await dialog.getByRole('radio', { name: 'Hyperlink to:' }).check()
+    await dialog.getByRole('radio', { name: 'Hyperlink to' }).check()
     await pickFrom(page, 0, 'First Slide')
     await dialog.getByRole('button', { name: 'OK' }).click()
     await expect(dialog).toHaveCount(0)
@@ -345,7 +345,7 @@ test('Hyperlink to Custom Show is written as PowerPoint writes it, shown again i
   try {
     const [button, gone] = await seen(page)
     await openOn(0)
-    await dialog.getByRole('radio', { name: 'Hyperlink to:' }).check()
+    await dialog.getByRole('radio', { name: 'Hyperlink to' }).check()
     await page.locator('.action-settings-dlg .gs-dd-btn').first().click()
     await expect(page.locator('.gs-dd-pop .gs-dd-item')).toHaveText([
       'Next Slide',
@@ -362,10 +362,12 @@ test('Hyperlink to Custom Show is written as PowerPoint writes it, shown again i
     ])
     await page.locator('.gs-dd-pop .gs-dd-item', { hasText: 'Custom Show…' }).click()
     await expect(picker).toBeVisible()
-    await expect(picker.getByRole('option', { name: 'Tail' })).toHaveAttribute(
-      'aria-selected',
-      'true',
-    )
+    // nothing is chosen for the reader, and OK waits for a choice
+    const tail = picker.getByRole('option', { name: 'Tail' })
+    await expect(tail).toHaveAttribute('aria-selected', 'false')
+    await expect(picker.getByRole('button', { name: 'OK' })).toBeDisabled()
+    await tail.click()
+    await expect(tail).toHaveAttribute('aria-selected', 'true')
     await expect(picker.getByRole('checkbox', { name: 'Show and return' })).not.toBeChecked()
     await picker.getByRole('checkbox', { name: 'Show and return' }).check()
     await page.screenshot({ path: 'e2e/artifacts/screenshots/slides-action-custom-show.png' })
@@ -381,7 +383,7 @@ test('Hyperlink to Custom Show is written as PowerPoint writes it, shown again i
 
     // the link to a show that is gone reads as itself, and survives a change beside it
     await openOn(1)
-    await expect(dialog.getByRole('radio', { name: 'Hyperlink to:' })).toBeChecked()
+    await expect(dialog.getByRole('radio', { name: 'Hyperlink to' })).toBeChecked()
     await expect(dialog.locator('.gs-dd-btn').first()).toHaveText('Custom Show…')
     await expect(dialog.locator('.action-show-name')).toHaveText(
       'This custom show is no longer in the presentation',
@@ -512,7 +514,7 @@ test('an action button is drawn from the Insert menu with its jump, and Action S
     ])
     const dialog = page.getByRole('dialog', { name: 'Action Settings' })
     await expect(dialog).toBeVisible({ timeout: 15_000 })
-    await expect(dialog.getByRole('radio', { name: 'Hyperlink to:' })).toBeChecked()
+    await expect(dialog.getByRole('radio', { name: 'Hyperlink to' })).toBeChecked()
     await expect(dialog.locator('.gs-dd-btn').first()).toHaveText('First Slide')
     await dialog.getByRole('button', { name: 'Cancel' }).click()
 

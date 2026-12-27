@@ -4,13 +4,21 @@
  * saved as w:pBdr / w:shd and are read back; a border a file brought keeps
  * what was not changed; Apply to > Text writes the character border and fill.
  */
-import { test, expect, type ElectronApplication, type Page } from '@playwright/test'
+import { test, expect, type ElectronApplication, type Page, type Locator } from '@playwright/test'
 import JSZip from 'jszip'
 import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { launchShell, closeAndSaveVideo, waitForPageWithUrl } from './helpers'
 import { docxWith, para, saveFromMenu } from './docs-objects-fixture'
+
+/** a colour list: its palette, a colour of one's own typed into More Colors, and the palette closed */
+async function pickColor(dialog: Locator, name: string, hex: string) {
+  await dialog.locator(`button[name="${name}"]`).click()
+  await dialog.locator('.gcp-more input').fill(hex)
+  await dialog.page().keyboard.press('Escape')
+  await expect(dialog.locator('.gcp-palette')).toHaveCount(0)
+}
 
 const SECT_PR =
   '<w:sectPr><w:pgSz w:w="12240" w:h="15840"/>' +
@@ -88,7 +96,7 @@ test('a styled, coloured, wider box and a patterned shading show, save and come 
     await expect(setting('none')).toHaveAttribute('aria-pressed', 'true')
 
     await lineStyle('double').click()
-    await dialog.locator('input[name="border-color"]').fill('#c00000')
+    await pickColor(dialog, 'border-color', '#c00000')
     await dialog.locator('select[name="border-width"]').selectOption('1.5')
     await setting('box').click()
     for (const side of ['t', 'b', 'l', 'r'])
@@ -97,14 +105,17 @@ test('a styled, coloured, wider box and a patterned shading show, save and come 
         'true',
       )
     await dialog.locator('.pb-options-toggle').click()
-    await expect(dialog.locator('input[name="space-l"]')).toBeEnabled()
-    await dialog.locator('input[name="space-t"]').fill('4')
+    const options = page.locator('.pb-options-sheet')
+    await expect(options.locator('input[name="space-l"]')).toBeEnabled()
+    await options.locator('input[name="space-t"]').fill('4')
+    await options.locator('button[type="submit"]').click()
+    await expect(options).toBeHidden()
 
     await tab('Shading').click()
     await dialog.locator('button[data-fill="FFF2CC"]').click()
-    await expect(dialog.locator('input[name="pattern-color"]')).toBeDisabled()
+    await expect(dialog.locator('button[name="pattern-color"]')).toBeDisabled()
     await dialog.locator('select[name="pattern"]').selectOption('pct25')
-    await dialog.locator('input[name="pattern-color"]').fill('#0070c0')
+    await pickColor(dialog, 'pattern-color', '#0070c0')
     await dialog.locator('button[type="submit"]').click()
     await expect(dialog).toBeHidden()
 
@@ -147,15 +158,24 @@ test('a styled, coloured, wider box and a patterned shading show, save and come 
     dialog = await openDialog(launched.app, page, 'apple')
     await expect(setting('box')).toHaveAttribute('aria-pressed', 'true')
     await expect(lineStyle('double')).toHaveAttribute('aria-selected', 'true')
-    await expect(dialog.locator('input[name="border-color"]')).toHaveValue('#c00000')
+    await expect(dialog.locator('button[name="border-color"]')).toHaveAttribute(
+      'data-value',
+      'C00000',
+    )
     await expect(dialog.locator('select[name="border-width"]')).toHaveValue('1.5')
     await dialog.locator('.pb-options-toggle').click()
-    await expect(dialog.locator('input[name="space-t"]')).toHaveValue('4')
-    await expect(dialog.locator('input[name="space-b"]')).toHaveValue('0')
+    const reopened = page.locator('.pb-options-sheet')
+    await expect(reopened.locator('input[name="space-t"]')).toHaveValue('4')
+    await expect(reopened.locator('input[name="space-b"]')).toHaveValue('0')
+    await reopened.locator('button[type="submit"]').click()
+    await expect(reopened).toBeHidden()
     await tab('Shading').click()
     await expect(dialog.locator('button[data-fill="FFF2CC"]')).toHaveClass(/active/)
     await expect(dialog.locator('select[name="pattern"]')).toHaveValue('pct25')
-    await expect(dialog.locator('input[name="pattern-color"]')).toHaveValue('#0070c0')
+    await expect(dialog.locator('button[name="pattern-color"]')).toHaveAttribute(
+      'data-value',
+      '0070C0',
+    )
     // OK with nothing changed leaves the document clean and the file as it is
     await dialog.locator('button[type="submit"]').click()
     await expect(dialog).toBeHidden()
@@ -222,7 +242,7 @@ test('Shadow, 3-D and a hatch pattern show on the page, save and come back', asy
     }
 
     let dialog = await openDialog(launched.app, page, 'apple')
-    await dialog.locator('input[name="border-color"]').fill('#c00000')
+    await pickColor(dialog, 'border-color', '#c00000')
     await dialog.locator('select[name="border-width"]').selectOption('1.5')
     await setting(dialog, 'shadow').click()
     await expect(setting(dialog, 'shadow')).toHaveAttribute('aria-pressed', 'true')
@@ -237,7 +257,7 @@ test('Shadow, 3-D and a hatch pattern show on the page, save and come back', asy
     await page.locator('.bs-tabs button', { hasText: 'Shading' }).click()
     await dialog.locator('button[data-fill="FFF2CC"]').click()
     await dialog.locator('select[name="pattern"]').selectOption('diagStripe')
-    await dialog.locator('input[name="pattern-color"]').fill('#0070c0')
+    await pickColor(dialog, 'pattern-color', '#0070c0')
     await page.screenshot({ path: test.info().outputPath('shading-hatch-dialog.png') })
     await ok(dialog)
 
@@ -347,8 +367,11 @@ test("a new colour keeps a file border's style and width, and Apply to Text boxe
     )
     await expect(lineStyle('dashed')).toHaveAttribute('aria-selected', 'true')
     await expect(dialog.locator('select[name="border-width"]')).toHaveValue('2.25')
-    await expect(dialog.locator('input[name="border-color"]')).toHaveValue('#00b050')
-    await dialog.locator('input[name="border-color"]').fill('#7030a0')
+    await expect(dialog.locator('button[name="border-color"]')).toHaveAttribute(
+      'data-value',
+      '00B050',
+    )
+    await pickColor(dialog, 'border-color', '#7030a0')
     await dialog.locator('button[type="submit"]').click()
     await expect(dialog).toBeHidden()
     await expect
@@ -375,7 +398,7 @@ test("a new colour keeps a file border's style and width, and Apply to Text boxe
     await expect(dialog.locator('button[data-side="t"]')).toBeDisabled()
     await expect(lineStyle('double')).toHaveCount(0)
     await lineStyle('dashed').click()
-    await dialog.locator('input[name="border-color"]').fill('#c00000')
+    await pickColor(dialog, 'border-color', '#c00000')
     await dialog.locator('select[name="border-width"]').selectOption('1.5')
     await dialog.locator('button[data-setting="box"]').click()
     await page.locator('.bs-tabs button', { hasText: 'Shading' }).click()

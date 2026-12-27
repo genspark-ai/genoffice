@@ -1,5 +1,7 @@
 /** Standalone HTML export: live editor DOM re-emitted with computed styles inlined, no app CSS needed. */
 
+import { unobserved } from './editor/unobserved'
+
 const SKIP_CLASSES = new Set([
   'ProseMirror-widget',
   'ProseMirror-separator',
@@ -14,7 +16,6 @@ const SKIP_CLASSES = new Set([
   'page-gap-cut',
   'page-gap-table-fill',
   'page-cut-overlays',
-  'page-break-lead',
   'page-hf',
   'doc-sectbreak-label',
   'doc-protected-sectbreak',
@@ -34,6 +35,8 @@ const UNWRAP_CLASSES = new Set([
 ])
 
 const KEEP_WIDGET_CLASSES = ['page-float-host']
+/** the float host of the last page's footer: left out with the footer it belongs to */
+const FOOTER_FLOAT_HOST = 'page-last-floats'
 
 const KEEP_ATTRS = ['href', 'src', 'alt', 'title', 'colspan', 'rowspan', 'dir', 'lang', 'target']
 
@@ -333,9 +336,27 @@ export interface HtmlExportOptions {
   title: string
   lang?: string
   textWidthPx?: number
+  /** the page view paints this document's columns block by block (canvasColumnMode) */
+  paintedColumns?: boolean
+  /** equal columns the whole document shares (readModeColumnFlow): the page flows through them */
+  columns?: { count: number; gapPx: number } | null
 }
 
 const SCREEN_ONLY_CLASSES = ['page-dark', 'show-marks', 'workspace-dark']
+
+/** what the canvas adds to a block to paint it into its column (editor/column-layout.ts) */
+const TABLE_CLASS = 'doc-col-table'
+const COLUMN_PAINT_CLASSES = [
+  'doc-col-block',
+  'doc-col-cut',
+  'doc-col-turn',
+  'doc-col-clip',
+  TABLE_CLASS,
+]
+/** what the canvas does to the space before at a page's top: room for the label of a page
+ *  break, and the space taken away or trimmed from the block the page opens with
+ *  (editor/pagination-gaps.ts). A web page has no page tops */
+const PAGE_TOP_CLASSES = ['page-break-before', 'page-break-lead', 'page-break-lead-trim']
 
 /** Screen-only ancestor classes (dark page, marks) are lifted during the synchronous walk so every theme exports the same file. */
 export function buildStandaloneHtml(root: HTMLElement, opts: HtmlExportOptions): string {
@@ -348,6 +369,30 @@ export function buildStandaloneHtml(root: HTMLElement, opts: HtmlExportOptions):
         restore.push(() => target.classList.add(c))
       }
     }
+  }
+  // The canvas paints a document in columns page by page: every block carries
+  // its column's width and a translate into its column slot, a paragraph that
+  // runs on into the next column or a table that runs through several is a
+  // column box of its own. A web page has no pages to turn at, so none of that
+  // is exported: the blocks are written in their flow, a table as the table it is.
+  // The same class places the blocks of sections with different page sizes and
+  // of text that runs sideways; without columns those keep their placement.
+  const lifted: Array<[HTMLElement, string[]]> = []
+  const paintClasses = [
+    ...PAGE_TOP_CLASSES,
+    ...(opts.paintedColumns ? COLUMN_PAINT_CLASSES : [TABLE_CLASS]),
+  ]
+  const paintSelector = paintClasses.map((c) => `.${c}`).join(', ')
+  for (const el of Array.from(root.querySelectorAll<HTMLElement>(paintSelector))) {
+    const classes = paintClasses.filter((c) => el.classList.contains(c))
+    if (classes.length > 0) lifted.push([el, classes])
+  }
+  if (lifted.length > 0) {
+    const paint = (on: boolean) => {
+      for (const [el, classes] of lifted) for (const c of classes) el.classList.toggle(c, on)
+    }
+    unobserved(root, () => paint(false))
+    restore.push(() => unobserved(root, () => paint(true)))
   }
   try {
     return serializeDocument(root, opts)
@@ -368,6 +413,13 @@ function serializeDocument(root: HTMLElement, opts: HtmlExportOptions): string {
     skipBorders: true,
     positioned: false,
   }).filter((d) => !/^(margin|padding|width|max-width|min-width|box-sizing|background)/.test(d))
+  // equal columns shared by the whole document: the page flows through them
+  if (
+    opts.columns &&
+    opts.columns.count > 1 &&
+    !rootDecls.some((d) => d.startsWith('column-count'))
+  )
+    rootDecls.push(`column-count:${opts.columns.count}`, `column-gap:${opts.columns.gapPx}px`)
   const body: string[] = []
   for (const child of Array.from(root.childNodes)) serializeNode(child, rootCs, win, body)
   const width =
@@ -402,7 +454,11 @@ function serializeNode(
   }
   if (node.nodeType !== Node.ELEMENT_NODE) return
   const el = node as HTMLElement
-  if (hasClass(el, SKIP_CLASSES) && !hasClass(el, KEEP_WIDGET_CLASSES)) return
+  if (
+    hasClass(el, SKIP_CLASSES) &&
+    (!hasClass(el, KEEP_WIDGET_CLASSES) || el.classList.contains(FOOTER_FLOAT_HOST))
+  )
+    return
   const cs = win.getComputedStyle(el)
   if (cs.display === 'none' || cs.visibility === 'hidden' || cs.opacity === '0') return
   if (hasClass(el, UNWRAP_CLASSES)) {
@@ -443,7 +499,8 @@ function serializeNode(
   const after = pseudo(el, cs, '::after', win)
   const attrs: string[] = []
   for (const a of KEEP_ATTRS) {
-    const v = el.getAttribute(a)
+    // the canvas grows a merged cell over the rows it adds, which stay out of the file
+    const v = (a === 'rowspan' && el.getAttribute('data-base-rowspan')) || el.getAttribute(a)
     if (v !== null && v !== '') attrs.push(` ${a}="${escHtml(v)}"`)
   }
   if (tag === 'a' && !el.getAttribute('href')) attrs.length = 0

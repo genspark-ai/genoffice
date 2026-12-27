@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useI18n } from '../i18n/locale'
 import { clampDocsZoom, DOCS_ZOOM_MAX, DOCS_ZOOM_MIN, type ZoomFitMode } from '../wheel-zoom'
 import { useModalKeys } from './modal-keys'
+import { NumberSpin } from '@genoffice/ui'
 
 const PRESETS = [200, 100, 75] as const
 type Preset = (typeof PRESETS)[number]
@@ -47,21 +48,16 @@ export function ZoomDialog({ zoom, fitValue, onApply, onClose }: ZoomDialogProps
     onClose()
   }
   const radio = (c: Choice, label: string) => (
-    <label className="zoom-dialog-radio">
+    <label className="zoom-dialog-radio dlg-check">
       <input type="radio" name="zoom-to" checked={choice === c} onChange={() => pick(c)} />
       {label}
     </label>
   )
 
   return (
-    <div
-      className="modal-backdrop"
-      ref={keys.ref}
-      onKeyDown={keys.onKeyDown}
-      onMouseDown={(e) => e.target === e.currentTarget && onClose()}
-    >
+    <div className="modal-backdrop" ref={keys.ref} onKeyDown={keys.onKeyDown}>
       <form
-        className="modal gs-form zoom-dialog"
+        className="modal gs-form zoom-dialog dlg pg-dlg"
         noValidate
         onSubmit={(e) => {
           e.preventDefault()
@@ -69,35 +65,38 @@ export function ZoomDialog({ zoom, fitValue, onApply, onClose }: ZoomDialogProps
         }}
       >
         <h2>{t('ribbonZoomDialog')}</h2>
-        <fieldset className="zoom-dialog-group">
-          <legend>{t('ribbonZoomTo')}</legend>
-          <div className="zoom-dialog-radios">
-            {radio(200, '200%')}
-            {radio('width', t('ribbonPageWidth'))}
-            {radio(100, '100%')}
-            {radio('text', t('ribbonZoomTextWidth'))}
-            {radio(75, '75%')}
-            {radio('page', t('ribbonWholePage'))}
-            {radio('multi', t('ribbonMultiPage'))}
-          </div>
-        </fieldset>
-        <label className="zoom-dialog-percent">
-          <span>{t('ribbonZoomPercent')}</span>
-          <input
-            type="number"
-            min={DOCS_ZOOM_MIN}
-            max={DOCS_ZOOM_MAX}
-            step={1}
-            value={percent}
-            onChange={(e) => {
-              setPercent(e.target.value)
-              const n = Number(e.target.value)
-              setChoice(isPreset(n) ? n : 'custom')
-            }}
-            onBlur={commitPercent}
-          />
-          <span>%</span>
-        </label>
+        <div className="dlg-body">
+          <fieldset className="zoom-dialog-group">
+            <legend>{t('ribbonZoomTo')}</legend>
+            <div className="zoom-dialog-radios">
+              {radio(200, '200%')}
+              {radio(100, '100%')}
+              {radio(75, '75%')}
+              {radio('width', t('ribbonPageWidth'))}
+              {radio('text', t('ribbonZoomTextWidth'))}
+              {radio('page', t('ribbonWholePage'))}
+              {radio('multi', t('ribbonMultiPage'))}
+            </div>
+          </fieldset>
+          <label className="zoom-dialog-percent">
+            <span className="dlg-label">{t('ribbonZoomPercent')}</span>
+            <NumberSpin unit="%">
+              <input
+                type="number"
+                min={DOCS_ZOOM_MIN}
+                max={DOCS_ZOOM_MAX}
+                step={1}
+                value={percent}
+                onChange={(e) => {
+                  setPercent(e.target.value)
+                  const n = Number(e.target.value)
+                  setChoice(isPreset(n) ? n : 'custom')
+                }}
+                onBlur={commitPercent}
+              />
+            </NumberSpin>
+          </label>
+        </div>
         <div className="modal-actions">
           <button type="button" onClick={onClose}>
             {t('ribbonCancel')}

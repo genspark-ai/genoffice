@@ -16,16 +16,27 @@
   fill: var(--wd-ico-paper);
 }
 .wd-icon .wd-f-orange {
+  fill: var(--wd-ico-orange-fill);
+}
+/* a band with no outline of its own (a page's header, its border) */
+.wd-icon .wd-f-orange-band {
+  fill: var(--wd-ico-orange-band);
+}
+/* a mark too small to read in the pale fill (a sun, a swatch), and a lock's
+   outline, which Office draws in the line's orange */
+.wd-icon .wd-f-orange-mark {
   fill: var(--wd-ico-orange);
 }
 .wd-icon .wd-f-pink {
   fill: var(--wd-ico-pink);
 }
-.wd-icon .wd-f-blue {
-  fill: var(--wd-ico-blue);
-}
+.wd-icon .wd-f-blue,
 .wd-icon .wd-f-blue-light {
-  fill: var(--wd-ico-blue-light);
+  fill: var(--wd-ico-blue-fill);
+}
+/* a mark too small to read in the pale fill (a bullet, a node) */
+.wd-icon .wd-f-blue-mark {
+  fill: var(--wd-ico-blue);
 }
 
 .wd-icon .wd-f-blue-soft {
@@ -40,6 +51,9 @@
 .wd-icon .wd-f-red {
   fill: var(--wd-ico-red);
 }
+.wd-icon .wd-f-red-fill {
+  fill: var(--wd-ico-red-fill);
+}
 .wd-icon .wd-s-purple {
   stroke: var(--wd-ico-purple);
 }
@@ -48,6 +62,13 @@
 }
 .wd-icon .wd-s-blue {
   stroke: var(--wd-ico-blue);
+}
+/* a line that is part of a blue block keeps the block's colour, so no outline
+   shows; after .wd-s-blue, which such a block also names */
+.wd-icon .wd-s-blue-fill,
+.wd-icon .wd-f-blue.wd-s-blue,
+.wd-icon .wd-f-blue-light.wd-s-blue {
+  stroke: var(--wd-ico-blue-fill);
 }
 .wd-icon .wd-s-red {
   stroke: var(--wd-ico-red);

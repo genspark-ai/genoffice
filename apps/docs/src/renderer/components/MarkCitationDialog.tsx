@@ -38,14 +38,9 @@ export function MarkCitationDialog({
     onMark({ long: text, short: short.trim(), category }, all)
   }
   return (
-    <div
-      className="modal-backdrop"
-      ref={keys.ref}
-      onKeyDown={keys.onKeyDown}
-      onMouseDown={(e) => e.target === e.currentTarget && onClose()}
-    >
+    <div className="modal-backdrop" ref={keys.ref} onKeyDown={keys.onKeyDown}>
       <form
-        className="modal gs-form tco-dialog hlc-dialog mark-citation-dialog"
+        className="modal dlg ins ins-one gs-form tco-dialog hlc-dialog mark-citation-dialog"
         noValidate
         onSubmit={(e) => {
           e.preventDefault()
@@ -53,42 +48,46 @@ export function MarkCitationDialog({
         }}
       >
         <h2>{t('ribbonMarkCitation')}</h2>
-        <div className="modal-row margin-row">
-          <label>
-            {t('ribbonToaLong')}
-            <input
-              type="text"
-              name="long"
-              value={long}
-              autoFocus
-              spellCheck={false}
-              onChange={(e) => setLong(e.target.value)}
-            />
-          </label>
-        </div>
-        <div className="modal-row margin-row">
-          <label>
-            {t('ribbonToaShort')}
-            <input
-              type="text"
-              name="short"
-              value={short}
-              spellCheck={false}
-              onChange={(e) => setShort(e.target.value)}
-            />
-          </label>
-        </div>
-        <div className="modal-row margin-row">
-          <label>
-            {t('ribbonToaCategory')}
-            <select value={category} onChange={(e) => setCategory(Number(e.target.value))}>
-              {CITATION_CATEGORIES.map((n) => (
-                <option key={n} value={n}>
-                  {t(CITATION_CATEGORY_LABELS[n])}
-                </option>
-              ))}
-            </select>
-          </label>
+        <div className="dlg-body">
+          <div className="dlg-panel">
+            <div className="modal-row margin-row dlg-grid">
+              <label className="dlg-field">
+                <span className="dlg-label">{t('ribbonToaCategory')}</span>
+                <select value={category} onChange={(e) => setCategory(Number(e.target.value))}>
+                  {CITATION_CATEGORIES.map((n) => (
+                    <option key={n} value={n}>
+                      {t(CITATION_CATEGORY_LABELS[n])}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+            <div className="modal-row margin-row dlg-grid ins-over">
+              <label className="dlg-field">
+                <span className="dlg-label ins-above">{t('ribbonToaShort')}</span>
+                <input
+                  type="text"
+                  name="short"
+                  value={short}
+                  spellCheck={false}
+                  onChange={(e) => setShort(e.target.value)}
+                />
+              </label>
+            </div>
+            <div className="modal-row margin-row dlg-grid ins-over">
+              <label className="dlg-field">
+                <span className="dlg-label ins-above">{t('ribbonToaLong')}</span>
+                <input
+                  type="text"
+                  name="long"
+                  value={long}
+                  autoFocus
+                  spellCheck={false}
+                  onChange={(e) => setLong(e.target.value)}
+                />
+              </label>
+            </div>
+          </div>
         </div>
         <div className="modal-actions">
           <span />

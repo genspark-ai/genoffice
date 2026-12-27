@@ -26,6 +26,12 @@ export {
 export * from './constants'
 export { gridFromEditorColumns } from './editor-grid'
 export {
+  layoutPreferredWidth,
+  preferredWidthOf,
+  savedPreferredWidth,
+  tableAutoFitModeOf,
+} from './preferred-width'
+export {
   cellMeasurePx,
   cellSidePadTwips,
   maxContentColTwips,

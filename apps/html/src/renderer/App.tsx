@@ -37,7 +37,7 @@ import {
   resolveQueueItem,
   type EditQueueItem,
 } from './ai/edit-queue'
-import { buildProjection } from './ai/redact'
+import { buildProjection, labelsInSource } from './ai/redact'
 import { Breadcrumb, type NodeState } from './components/Breadcrumb'
 import {
   Ribbon,
@@ -46,7 +46,7 @@ import {
   type CanvasMode,
   type ViewMode,
 } from './components/Ribbon'
-import { CropDialog, CutoutDialog, type ImageDialogLabels } from '@genoffice/ui'
+import { CropDialog, CutoutDialog, type ImageDialogLabels, type PictureSize } from '@genoffice/ui'
 import {
   scrolledTo,
   viewError,
@@ -59,6 +59,7 @@ import {
 import { FloatToolbar } from './components/FloatToolbar'
 import { Fl } from './components/icons'
 import { RedactDialog } from './components/RedactDialog'
+import { isModalOpen, keepInputInModal, modalHoldsShortcut } from './modal-open'
 import { redactClearPlan, redactMarkPlan, type RedactPlan } from './document/redact-edit'
 import {
   insertOp,
@@ -167,11 +168,16 @@ export default function App() {
   const [aiPreset, setAiPreset] = useState<AiPreset | null>(null)
   const [editQueue, setEditQueue] = useState<EditQueueItem[]>([])
   const [askMode, setAskMode] = useState<AskMode | null>(null)
+  /** a request left unsent in the popover, back in the field the next time (one document per window) */
+  const askDraftRef = useRef('')
   const [selectedSid, setSelectedSid] = useState<number | null>(null)
   const [selectedState, setSelectedState] = useState<NodeState>('static')
   const [textSel, setTextSel] = useState<TextSel | null>(null)
   const wrapSelectionRef = useRef<(tag: string) => void>(() => {})
   const moveSelectedRef = useRef<(dir: -1 | 1) => void>(() => {})
+  const openFindRef = useRef<(replace: boolean) => void>(() => {})
+  // ⌘/Ctrl+F pressed inside the preview, which holds the keyboard then: the Find of the app's own key
+  const findFromPreview = useCallback(() => openFindRef.current(false), [])
   // selected element as the preview sees it: drives the floating toolbar and the style panel
   const [selRect, setSelRect] = useState<ElementRect | null>(null)
   const [selComputed, setSelComputed] = useState<ComputedSnapshot | null>(null)
@@ -220,9 +226,12 @@ export default function App() {
     /** authored src at open time: the result only lands on an <img> that still carries it */
     src: string
     image: string
+    size: PictureSize | null
   } | null>(null)
   /** the range awaiting a label, with the selection text it was opened on */
-  const [redactDialog, setRedactDialog] = useState<(SourceRange & { seed: string }) | null>(null)
+  const [redactDialog, setRedactDialog] = useState<(SourceRange & { usedLabels: string[] }) | null>(
+    null,
+  )
 
   const editorRef = useRef<SourceEditorHandle>(null)
   const previewRef = useRef<PreviewFrameHandle>(null)
@@ -679,11 +688,9 @@ export default function App() {
    * The source pane's "hide this from the model" command.
    *
    * An already-marked region is taken off rather than labelled again, which is
-   * what makes coming back to a mark undo it. The seed is collapsed to one line
-   * because a selection can cross lines and the label goes into a single-line
-   * field — and because a label is meant to name the span, not quote it. The raw
-   * selection is kept alongside it: a mark may only be written over the exact text
-   * the reader was looking at when they opened the dialog.
+   * what makes coming back to a mark undo it. The raw selection is kept: a mark
+   * may only be written over the exact text the reader was looking at when they
+   * opened the dialog. It is shown there and is never part of the offered label.
    */
   const onRedactSelection = useCallback(
     (range: SourceRange) => {
@@ -694,7 +701,7 @@ export default function App() {
         applyRedaction(clear)
         return
       }
-      setRedactDialog({ ...range, seed: range.text.replace(/\s+/g, ' ').trim() })
+      setRedactDialog({ ...range, usedLabels: labelsInSource(base, getMap()) })
     },
     [applyRedaction, flushPending, getMap],
   )
@@ -899,7 +906,12 @@ export default function App() {
         case 'gx:zoom':
           if (canvasModeRef.current !== 'present') setZoom((z) => clampZoom(z - msg.delta * 0.6))
           return
+        case 'gx:find':
+          // as for the app's own key, openFind declines while a dialog is open or a presentation runs
+          findFromPreview()
+          return
         case 'gx:keyCommand': {
+          if (isModalOpen()) return
           if (canvasModeRef.current === 'present') {
             if (msg.command === 'escape') setCanvasModeState('edit')
             return
@@ -962,7 +974,7 @@ export default function App() {
           return
       }
     },
-    [getMap, postMarks, runManual, selectSid, t, flushPending],
+    [getMap, postMarks, runManual, selectSid, t, flushPending, findFromPreview],
   )
 
   // the source cursor picks the covering element (no reveal: the user is already there)
@@ -1081,7 +1093,8 @@ export default function App() {
   }
   /** crop / remove background edit the pixels: read the picture, open the dialog, write a new asset */
   const openPictureDialog = async (kind: 'crop' | 'cutout') => {
-    const src = selComputed?.image?.src
+    const picture = selComputed?.image
+    const src = picture?.src
     if (!selectedEntry || !src) return
     if (!pathRef.current) {
       setNotice(t('imageNeedsSave'))
@@ -1094,7 +1107,8 @@ export default function App() {
       setNotice(t('imageLoadFail'))
       return
     }
-    setPictureDialog({ kind, sid, src, image })
+    const { naturalWidth: width, naturalHeight: height } = picture
+    setPictureDialog({ kind, sid, src, image, size: width && height ? { width, height } : null })
   }
   const applyPictureBytes = async (sid: number, src: string, png: string) => {
     setPictureDialog(null)
@@ -1131,7 +1145,9 @@ export default function App() {
       processFailed: t('imageProcessFail'),
       cutoutTitle: t('imageRemoveBg'),
       tolerance: t('imageCutoutTolerance'),
-      cutoutHint: (pct) => t('imageCutoutHint', { pct }),
+      cutoutHint: t('imageCutoutHint'),
+      cutoutRemoved: (pct) => t('imageCutoutRemoved', { pct }),
+      cutoutAlmostAll: t('imageCutoutAlmostAll'),
       cropTitle: t('imageCrop'),
       cropHint: t('imageCropHint'),
     }),
@@ -1292,6 +1308,28 @@ export default function App() {
     const active = document.activeElement
     if (active instanceof HTMLIFrameElement) active.blur()
   }, [])
+
+  // Source view hides the preview without unmounting it, and a hidden frame keeps the keyboard:
+  // typing went nowhere and Save did not save. A click just after the switch can still land in
+  // the frame, before the new layout is on screen, so a later move of the focus counts too.
+  useEffect(() => {
+    if (view !== 'source' || canvasMode === 'present') return
+    const takeBack = () => {
+      if (document.activeElement instanceof HTMLIFrameElement) editorRef.current?.focusCaret()
+    }
+    // the focus is still on its way into the frame while blur is dispatched
+    let timer = 0
+    const onBlur = () => {
+      window.clearTimeout(timer)
+      timer = window.setTimeout(takeBack, 0)
+    }
+    takeBack()
+    window.addEventListener('blur', onBlur)
+    return () => {
+      window.clearTimeout(timer)
+      window.removeEventListener('blur', onBlur)
+    }
+  }, [view, canvasMode])
 
   // Same shape as the slides show: the main process snaps the window (tab-strip bleed,
   // macOS simpleFullScreen without the Space animation), HTML fullscreen only elsewhere.
@@ -1473,6 +1511,7 @@ export default function App() {
 
   const openFind = useCallback((replace: boolean) => {
     if (statusRef.current !== 'ready' || canvasModeRef.current === 'present') return
+    if (isModalOpen()) return
     const target = editorRef.current?.findTarget()
     if (!target) return
     setFindTarget(target)
@@ -1480,6 +1519,7 @@ export default function App() {
     // hits live in the source pane, so it must be on screen
     setView((v) => (v === 'preview' ? 'split' : v))
   }, [])
+  openFindRef.current = openFind
   const closeFind = useCallback(() => setFindTarget(null), [])
   useEffect(() => {
     if (canvasMode === 'present') closeFind()
@@ -1631,10 +1671,14 @@ export default function App() {
         }
       })()
     })
-    const offExport = window.htmlApi.onExportRequest((format) => void runExport(format))
+    const offExport = window.htmlApi.onExportRequest((format) => {
+      if (!isModalOpen()) void runExport(format)
+    })
     // Shell menu Print / ⌘P. The menu owns the accelerator, so this subscription
     // is the only route the keystroke takes; without it ⌘P did nothing at all.
-    const offPrint = window.htmlApi.onPrintRequest(() => void runPrint())
+    const offPrint = window.htmlApi.onPrintRequest(() => {
+      if (!isModalOpen()) void runPrint()
+    })
     const offTheme = window.htmlApi.onThemeChanged(() => {
       // let main.tsx flip data-theme first
       window.setTimeout(
@@ -1648,6 +1692,7 @@ export default function App() {
       // Control chord (⌘H is the system Hide role)
       const macReplace = IS_MAC_PLATFORM && event.ctrlKey && !event.metaKey && key === 'h'
       if (event.altKey || !(isCommandKey(event) || macReplace)) return
+      if (modalHoldsShortcut(event)) return
       if (key === 's') {
         event.preventDefault()
         void doSave(event.shiftKey ? 'saveAs' : 'save')
@@ -1684,6 +1729,7 @@ export default function App() {
       }
     }
     window.addEventListener('keydown', onKeyDown, true)
+    window.addEventListener('beforeinput', keepInputInModal, true)
     return () => {
       offSave()
       offReadText()
@@ -1694,6 +1740,7 @@ export default function App() {
       offPrint()
       offTheme()
       window.removeEventListener('keydown', onKeyDown, true)
+      window.removeEventListener('beforeinput', keepInputInModal, true)
     }
   }, [
     doSave,
@@ -1948,6 +1995,7 @@ export default function App() {
                   onMessage={onInspectorMessage}
                   onLoad={onPreviewLoad}
                   draft={draftHtml}
+                  onDraftFindKey={findFromPreview}
                 />
                 {canvasMode === 'present' && (
                   <button
@@ -2110,14 +2158,17 @@ export default function App() {
           mode={askMode}
           initialText={
             askMode.kind === 'edit'
-              ? editQueue.find((q) => q.qid === askMode.qid)?.instruction
-              : undefined
+              ? (editQueue.find((q) => q.qid === askMode.qid)?.instruction ?? '')
+              : askDraftRef.current
           }
+          onDraft={(draft) => {
+            askDraftRef.current = draft
+          }}
           getAnchorRect={getAskAnchorRect}
           onSubmit={(instruction) =>
             askMode.kind === 'edit' ? queueUpdate(askMode.qid, instruction) : queueAdd(instruction)
           }
-          onCancel={() => setAskMode(null)}
+          onClose={() => setAskMode(null)}
           onSendNow={askSendNow}
           onRemove={() => askMode.kind === 'edit' && queueRemove(askMode.qid)}
           queueFull={editQueue.length >= EDIT_QUEUE_MAX}
@@ -2125,7 +2176,8 @@ export default function App() {
       )}
       {redactDialog && (
         <RedactDialog
-          seed={redactDialog.seed}
+          selection={redactDialog.text}
+          usedLabels={redactDialog.usedLabels}
           onSubmit={confirmRedaction}
           onCancel={cancelRedaction}
         />
@@ -2134,6 +2186,7 @@ export default function App() {
         <CutoutDialog
           labels={imageDialogLabels}
           image={pictureDialog.image}
+          size={pictureDialog.size}
           onApply={(png) => void applyPictureBytes(pictureDialog.sid, pictureDialog.src, png)}
           onCancel={() => setPictureDialog(null)}
         />
@@ -2143,6 +2196,7 @@ export default function App() {
           labels={imageDialogLabels}
           lang={lang}
           image={pictureDialog.image}
+          size={pictureDialog.size}
           onApply={(png) => void applyPictureBytes(pictureDialog.sid, pictureDialog.src, png)}
           onCancel={() => setPictureDialog(null)}
         />

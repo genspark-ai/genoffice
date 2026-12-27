@@ -172,7 +172,7 @@ export const LAYOUT_GLYPHS = {
       <>
         <path className="wd-f-paper" d="M6.5 2.5h13l6 6v21h-19z" />
         <path d="M19.5 2.5v6h6" />
-        <rect className="wd-f-blue-soft" x="13.5" y="10.5" width="9" height="7" />
+        <rect className="wd-f-paper" x="13.5" y="10.5" width="9" height="7" />
         <path className="wd-s-blue" d="M13.5 17.5l3-3 2.5 2.5 1-1 2.5 1.5" />
         <path d="M9.5 11.5h2M9.5 14.5h2M9.5 20.5h13M9.5 23.5h13M9.5 26.5h13" />
       </>

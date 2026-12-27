@@ -54,6 +54,26 @@ describe('StylesheetEditor alignment carries', () => {
     expect(xf).toContain('readingOrder="2"')
   })
 
+  it('writes Center Across Selection, and General as no horizontal alignment at all', () => {
+    const editor = new StylesheetEditor(STYLES)
+    const acrossIndex = editor.resolveStyle(0, { horizontalAlignment: 'centerContinuous' })
+    const generalIndex = editor.resolveStyle(1, { horizontalAlignment: 'general' })
+    const across = xfAt(editor.serialize(), acrossIndex)
+    expect(across).toContain('<alignment horizontal="centerContinuous"/>')
+    expect(across).toContain('applyAlignment="1"')
+    const general = xfAt(editor.serialize(), generalIndex)
+    expect(general).not.toContain('horizontal=')
+    expect(general).toContain('readingOrder="2"')
+  })
+
+  it('keeps Center Across Selection through an unrelated edit', () => {
+    const editor = new StylesheetEditor(STYLES)
+    const across = editor.resolveStyle(0, { horizontalAlignment: 'centerContinuous' })
+    const boldIndex = editor.resolveStyle(across, { bold: true })
+    const bold = xfAt(editor.serialize(), boldIndex)
+    expect(bold).toContain('horizontal="centerContinuous"')
+  })
+
   it('does not read a namespace-prefixed name off the alignment element', () => {
     // the prefixed spelling is the only place these appear, so anything emitted came from it
     const prefixed = STYLES.replace(

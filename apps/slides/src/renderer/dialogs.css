@@ -1,0 +1,147 @@
+/* What several Slides dialogs share on top of packages/ui/src/dialog.css */
+
+.modal.dlg > h2:not(:has(+ .dlg-tabs)) {
+  margin-bottom: 12px;
+}
+
+/* Explanatory sentence under a dialog heading, above its controls */
+.modal-note {
+  margin: 0 0 12px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-dim);
+}
+
+/* what is wrong with a field, under it (FieldError.tsx): one line in the gap that is there anyway, so
+   its room is not seen. Its sentences lie unseen in one cell and make the field as wide as the longest. */
+.dlg-error-slot {
+  display: grid;
+  height: 16px;
+}
+
+.dlg-error-slot.one-line {
+  width: 0;
+  min-width: 100%;
+}
+
+/* 2px under the field, in a grid with rows 8px apart */
+.modal.modal.dlg .dlg-panel .dlg-error-slot {
+  grid-column: 2;
+  align-self: start;
+  margin: -6px 0 2px;
+}
+
+/* the last thing above the buttons: with this the gap is 28px instead of 20px */
+.modal.dlg:is(.rename-dlg, .record-audio-dlg, .screenshot-dlg) > .modal-actions {
+  margin-top: 4px;
+}
+
+.modal.dlg .dlg-error-slot > p {
+  grid-area: 1 / 1;
+  min-width: 0;
+  margin: 0;
+  color: var(--dlg-error);
+  overflow: hidden;
+  font-size: 12px;
+  line-height: 16px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dlg-error-slot > .dlg-error-size {
+  visibility: hidden;
+}
+
+/* the same line about a result that still stands (FieldError's remark) */
+.modal.dlg .dlg-error-slot > p.dlg-remark {
+  color: var(--text);
+}
+
+/* in the gap of a grid with rows 8px apart: 2px under the field, 5px or more above what follows */
+.modal.modal.dlg .dlg-panel .dlg-error-slot.in-gap {
+  height: 13px;
+  margin: -6px 0 -3px;
+}
+
+.modal.dlg .dlg-error-slot.in-gap > p {
+  overflow: visible;
+  line-height: 13px;
+}
+
+.modal.modal.dlg .dlg-panel .dlg-error-slot.at-end {
+  margin-bottom: -7px;
+}
+
+.modal.modal.dlg .dlg-panel .dlg-error-slot.at-last {
+  margin-bottom: 0;
+}
+
+/* with the sentence at the end or further up the group is 8px higher, the gap after it 6px less */
+.dlg-group:has(
+    > :is(.dlg-grid, .dlg-check-list) > .dlg-error-slot:is(.at-end, .at-row),
+    > .dlg-check-list + .dlg-error-slot.at-end
+  )
+  + .dlg-group {
+  margin-top: 12px;
+}
+
+.modal.modal.dlg .dlg-panel :is(.dlg-grid, .dlg-check-list):has(> .dlg-error-slot.at-row) {
+  margin-bottom: -4px;
+}
+
+/* after a list of options there is no row gap to take back */
+.modal.modal.dlg .dlg-panel .dlg-check-list + .dlg-error-slot.at-end {
+  margin-top: 2px;
+}
+
+.modal.dlg:has(.dlg-error-slot.at-last) > .modal-actions {
+  margin-top: 2px;
+}
+
+/* the sentence does not make its dialog wider */
+.modal.modal.dlg .dlg-panel .dlg-error-slot.in-gap.one-line {
+  grid-column: 2 / -1;
+  width: auto;
+  min-width: 0;
+  contain: inline-size;
+}
+
+.modal.modal.dlg .dlg-panel .dlg-error-slot.in-gap.along {
+  grid-column: 1 / -1;
+}
+
+.modal.dlg .dlg-field > input[aria-invalid='true'],
+.modal.dlg .dlg-input[aria-invalid='true'],
+.modal.dlg .spin-field:has(input[aria-invalid='true']) {
+  box-shadow: 0 0 0 1.5px var(--dlg-error);
+}
+
+.modal-actions .dlg-danger {
+  background: none;
+  color: var(--dlg-error);
+}
+
+.modal-actions .dlg-danger:hover:not(:disabled) {
+  filter: none;
+  background: var(--color-bg-subtle);
+  color: var(--dlg-error);
+}
+
+/* a button among the fields takes the ring of the buttons below */
+.modal.dlg .dlg-options:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px var(--dlg-focus-ring);
+}
+
+/* the shared ring alone: a text area would also get the system's outline */
+.modal.dlg textarea.dlg-input {
+  outline: none;
+}
+
+/* the sentence of a dialog that only asks or informs */
+.dlg-message {
+  max-width: 380px;
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+}

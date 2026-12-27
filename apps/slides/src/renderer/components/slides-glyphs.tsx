@@ -94,7 +94,7 @@ const HIDE_SLASH = 'M6.5 29l19-26'
 const RESET_ARC32 = 'M29 24a5 5 0 1 1-1.5-3.6'
 const RESET_HEAD32 = 'M27.8 17.2v3.4h-3.4'
 
-/** a picture: the frame, a soft sky, a mountain and a sun (as Insert ▸ Picture) */
+/** a picture: the frame, a paper sky, a mountain and a sun (as Insert ▸ Picture) */
 function Picture({
   x = 2.5,
   y = 5.5,
@@ -112,11 +112,11 @@ function Picture({
   const ridge = `M${x} ${b - h * 0.24}l${w * 0.26} ${-h * 0.33} ${w * 0.26} ${h * 0.33} ${w * 0.15} ${-h * 0.19} ${w * 0.33} ${h * 0.43}`
   return (
     <>
-      <rect className="wd-f-blue-soft" x={x} y={y} width={w} height={h} />
+      <rect className="wd-f-paper" x={x} y={y} width={w} height={h} />
       <path className="wd-f-blue-light" style={{ stroke: 'none' }} d={`${ridge}H${x}z`} />
-      <path className="wd-s-blue" d={ridge} />
+      <path className="wd-s-blue-fill" d={ridge} />
       <circle
-        className="wd-f-orange"
+        className="wd-f-orange-mark"
         style={{ stroke: 'none' }}
         cx={x + w * 0.72}
         cy={y + h * 0.26}
@@ -156,7 +156,7 @@ function Pencil({ cx, cy, end, body, tip }: PencilAt) {
       <path className="wd-f-paper wd-s-blue" d={pencilOutline(end, body, tip)} />
       <path className="wd-s-blue" d={`M-2 ${2.5 - end}h4M-2 ${body}h4`} />
       <path
-        className="wd-f-blue"
+        className="wd-f-blue-mark"
         style={{ stroke: 'none' }}
         d={`M-.9 ${body + tip - 2}h1.8L0 ${body + tip}z`}
       />
@@ -242,7 +242,7 @@ function PlayDisc() {
   return (
     <>
       <circle className="wd-f-paper wd-s-blue" cx="24" cy="24" r="5.5" />
-      <path className="wd-f-blue wd-s-blue" d="M22.5 21.5v5l4-2.5z" />
+      <path className="wd-f-blue-mark wd-s-blue" d="M22.5 21.5v5l4-2.5z" />
     </>
   )
 }
@@ -349,7 +349,7 @@ export const SLIDES_GLYPHS = {
     badge: () => (
       <>
         <rect className="wd-f-paper" x="17.5" y="17.5" width="12" height="12" />
-        <g className="wd-f-blue" style={{ stroke: 'none' }}>
+        <g className="wd-f-blue-mark" style={{ stroke: 'none' }}>
           <rect x="19.5" y="19.5" width="1.5" height="1.5" />
           <rect x="19.5" y="22.75" width="1.5" height="1.5" />
           <rect x="19.5" y="26" width="1.5" height="1.5" />
@@ -512,7 +512,7 @@ export const SLIDES_GLYPHS = {
         <rect className="wd-f-shade" style={{ stroke: 'none' }} x="3" y="5" width="26" height="3" />
         <path d="M2.5 8.5h27M14.5 8.5v19" />
         <rect style={GREY} x="5.5" y="12.5" width="6" height="4" />
-        <g className="wd-f-blue wd-s-blue">
+        <g className="wd-f-blue-mark wd-s-blue">
           <path d={sparkle(18.5, 12.5, 2)} />
           <path d={sparkle(18.5, 18, 2)} />
           <path d={sparkle(18.5, 23.5, 2)} />
@@ -796,7 +796,7 @@ export const SLIDES_GLYPHS = {
       <>
         <rect className="wd-f-blue-soft wd-s-blue" x="3.5" y="4.5" width="25" height="15" rx="3" />
         <circle className="wd-f-blue" style={{ stroke: 'none' }} cx="9" cy="25.5" r="2.5" />
-        <circle className="wd-f-orange" style={{ stroke: 'none' }} cx="16" cy="25.5" r="2.5" />
+        <circle className="wd-f-orange-mark" style={{ stroke: 'none' }} cx="16" cy="25.5" r="2.5" />
         <circle className="wd-f-pink" style={{ stroke: 'none' }} cx="23" cy="25.5" r="2.5" />
       </>
     ),
@@ -807,7 +807,7 @@ export const SLIDES_GLYPHS = {
       <>
         <rect className="wd-f-blue-soft wd-s-blue" x="1.5" y="1.5" width="13" height="8" rx="2" />
         <circle className="wd-f-blue" style={{ stroke: 'none' }} cx="4" cy="13" r="1.5" />
-        <circle className="wd-f-orange" style={{ stroke: 'none' }} cx="8" cy="13" r="1.5" />
+        <circle className="wd-f-orange-mark" style={{ stroke: 'none' }} cx="8" cy="13" r="1.5" />
         <circle className="wd-f-pink" style={{ stroke: 'none' }} cx="12" cy="13" r="1.5" />
       </>
     ),
@@ -903,7 +903,7 @@ export const SLIDES_GLYPHS = {
         />
         <path className="wd-s-purple" style={{ strokeDasharray: '2 2' }} d="M17.5 5.5h12v21h-12" />
         <rect
-          className="wd-f-blue-soft"
+          className="wd-f-paper"
           style={{ stroke: 'none' }}
           x="2.5"
           y="5.5"
@@ -915,8 +915,8 @@ export const SLIDES_GLYPHS = {
           style={{ stroke: 'none' }}
           d="M2.5 21.5l6-7 5 5 3-3v10h-14z"
         />
-        <path className="wd-s-blue" d="M2.5 21.5l6-7 5 5 3-3" />
-        <circle className="wd-f-orange" style={{ stroke: 'none' }} cx="7.5" cy="10" r="2.5" />
+        <path className="wd-s-blue-fill" d="M2.5 21.5l6-7 5 5 3-3" />
+        <circle className="wd-f-orange-mark" style={{ stroke: 'none' }} cx="7.5" cy="10" r="2.5" />
         <path d="M16.5 5.5h-14v21h14z" />
       </>
     ),
@@ -927,7 +927,7 @@ export const SLIDES_GLYPHS = {
     body: () => (
       <>
         <rect className="wd-f-paper" x="2.5" y="5.5" width="27" height="21" />
-        <circle className="wd-f-orange" style={{ stroke: 'none' }} cx="22.5" cy="11" r="2.5" />
+        <circle className="wd-f-orange-mark" style={{ stroke: 'none' }} cx="22.5" cy="11" r="2.5" />
         <path
           className="wd-s-blue"
           style={{ strokeWidth: 2.5 }}
@@ -993,7 +993,7 @@ export const SLIDES_GLYPHS = {
         <path d="M5.5 23.5h14" />
         <g style={{ stroke: 'none' }}>
           <rect className="wd-f-blue" x="21.5" y="13.5" width="2" height="2" />
-          <rect className="wd-f-orange" x="21.5" y="17" width="2" height="2" />
+          <rect className="wd-f-orange-mark" x="21.5" y="17" width="2" height="2" />
           <rect className="wd-f-shade" x="21.5" y="20.5" width="2" height="2" />
         </g>
         <path style={GREY} d="M24.5 14.5h2.5M24.5 18h2.5M24.5 21.5h2.5" />
@@ -1394,7 +1394,7 @@ export const SLIDES_GLYPHS = {
         <rect className="wd-f-paper" x="3.5" y="4.5" width="25" height="23" />
         <g style={{ stroke: 'none' }}>
           <rect className="wd-f-blue" x="7" y="8" width="5" height="5" />
-          <rect className="wd-f-orange" x="13.5" y="8" width="5" height="5" />
+          <rect className="wd-f-orange-mark" x="13.5" y="8" width="5" height="5" />
           <rect className="wd-f-pink" x="20" y="8" width="5" height="5" />
           <rect className="wd-f-blue-light" x="7" y="14" width="5" height="5" />
           <rect className="wd-f-tan" x="13.5" y="14" width="5" height="5" />
@@ -1490,7 +1490,7 @@ export const SLIDES_GLYPHS = {
             style={{ stroke: 'none' }}
             d="M2.5 20.5l7-7 7 7 4-4 9 8h-27z"
           />
-          <circle className="wd-f-orange" style={{ stroke: 'none' }} cx="22" cy="11" r="2.5" />
+          <circle className="wd-f-orange-mark" style={{ stroke: 'none' }} cx="22" cy="11" r="2.5" />
         </g>
         <path className="wd-s-blue" d="M2.5 20.5l7-7 7 7 4-4 9 8" />
         <rect x="2.5" y="6.5" width="27" height="18" />

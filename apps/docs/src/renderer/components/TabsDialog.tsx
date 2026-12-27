@@ -4,6 +4,7 @@ import { useI18n, type StringKey } from '../i18n/locale'
 import { useMeasurement } from '../use-measurement'
 import { LengthInput } from './LengthInput'
 import { useModalKeys } from './modal-keys'
+import { SpinField } from '@genoffice/ui'
 import { withTabStop } from './tab-stops'
 
 type Align = Exclude<TabStop['val'], 'clear'>
@@ -78,14 +79,9 @@ export function TabsDialog({
         })
 
   return (
-    <div
-      className="modal-backdrop"
-      ref={keys.ref}
-      onKeyDown={keys.onKeyDown}
-      onMouseDown={(e) => e.target === e.currentTarget && onClose()}
-    >
+    <div className="modal-backdrop" ref={keys.ref} onKeyDown={keys.onKeyDown}>
       <form
-        className="modal gs-form tco-dialog hlc-dialog tabs-dialog"
+        className="modal dlg fmt-dlg gs-form tco-dialog hlc-dialog tabs-dialog"
         noValidate
         onSubmit={(e) => {
           e.preventDefault()
@@ -95,111 +91,134 @@ export function TabsDialog({
         }}
       >
         <h2>{t('ribbonTabsTitle')}</h2>
-        <div className="modal-row margin-row">
-          <label>
-            {t('ribbonTabsPosition')}
-            <input
-              type="text"
-              value={position}
-              spellCheck={false}
-              onChange={(e) => setPosition(e.target.value)}
-            />
-          </label>
-        </div>
-        <div className="tabs-dialog-list" role="listbox" aria-label={t('ribbonTabsTitle')}>
-          {stops.map((stop) => (
-            <button
-              key={stop.pos}
-              type="button"
-              role="option"
-              aria-selected={stop === picked}
-              className={stop === picked ? 'active' : ''}
-              onClick={() => show(stop)}
-            >
-              {measure.format(stop.pos)}
-            </button>
-          ))}
-        </div>
-        <div className="doc-dialog-caption">{t('appAlignment')}</div>
-        <div className="tabs-dialog-options">
-          {ALIGNS.map(([value, labelKey]) => (
-            <label key={value} className="tco-check">
-              <input
-                type="radio"
-                name="tab-align"
-                checked={align === value}
-                onChange={() => setAlign(value)}
-              />
-              {t(labelKey)}
-            </label>
-          ))}
-        </div>
-        <div className="doc-dialog-caption">{t('ribbonTabsLeader')}</div>
-        <div className="tabs-dialog-options">
-          <label className="tco-check">
-            <input
-              type="radio"
-              name="tab-leader"
-              checked={leader === 'none'}
-              onChange={() => setLeader('none')}
-            />
-            {t('ribbonDropCapNone')}
-          </label>
-          {LEADERS.map(([value, sample]) => (
-            <label key={value} className="tco-check">
-              <input
-                type="radio"
-                name="tab-leader"
-                checked={leader === value}
-                onChange={() => setLeader(value)}
-              />
-              {sample}
-            </label>
-          ))}
-        </div>
-        <div className="modal-row margin-row">
-          <label>
-            {t('ribbonTabsDefault')}
-            <LengthInput
-              value={defaultTabStop}
-              min={MIN_DEFAULT_STOP_TWIPS}
-              max={MAX_DEFAULT_STOP_TWIPS}
-              ariaLabel={t('ribbonTabsDefault')}
-              live
-              onCommit={(twips) => twips !== null && setDefaultTabStop(twips)}
-            />
-          </label>
+        <div className="dlg-body">
+          <div className="dlg-panel fmt-one">
+            <div className="tabs-dialog-main dlg-group">
+              <div className="tabs-dialog-stops">
+                <label>
+                  {t('ribbonTabsPosition')}
+                  <input
+                    type="text"
+                    className="dlg-input"
+                    value={position}
+                    spellCheck={false}
+                    onChange={(e) => setPosition(e.target.value)}
+                  />
+                </label>
+                <div
+                  className="tabs-dialog-list dlg-list"
+                  role="listbox"
+                  aria-label={t('ribbonTabsTitle')}
+                >
+                  {stops.map((stop) => (
+                    <button
+                      key={stop.pos}
+                      type="button"
+                      role="option"
+                      aria-selected={stop === picked}
+                      className={stop === picked ? 'active' : ''}
+                      onClick={() => show(stop)}
+                    >
+                      {measure.format(stop.pos)}
+                    </button>
+                  ))}
+                </div>
+                <div className="tabs-dialog-edit">
+                  <button
+                    type="button"
+                    className="fmt-btn"
+                    aria-label={t('ribbonTabsSet')}
+                    title={t('ribbonTabsSet')}
+                    disabled={typedPos === null}
+                    onClick={() => setStops(withTyped())}
+                  >
+                    +
+                  </button>
+                  <button
+                    type="button"
+                    className="fmt-btn"
+                    aria-label={t('appTabClear')}
+                    title={t('appTabClear')}
+                    disabled={!picked}
+                    onClick={() => {
+                      setStops(stops.filter((s) => s !== picked))
+                      setPosition('')
+                    }}
+                  >
+                    −
+                  </button>
+                </div>
+              </div>
+              <div className="tabs-dialog-side">
+                <section>
+                  <h3 className="doc-dialog-caption">{t('appAlignment')}</h3>
+                  <div className="tabs-dialog-options tabs-dialog-aligns">
+                    {ALIGNS.map(([value, labelKey]) => (
+                      <label key={value} className="tco-check dlg-check">
+                        <input
+                          type="radio"
+                          name="tab-align"
+                          checked={align === value}
+                          onChange={() => setAlign(value)}
+                        />
+                        {t(labelKey)}
+                      </label>
+                    ))}
+                  </div>
+                </section>
+                <section>
+                  <h3 className="doc-dialog-caption">{t('ribbonTabsLeader')}</h3>
+                  <div className="tabs-dialog-options tabs-dialog-leaders">
+                    <label className="tco-check dlg-check">
+                      <input
+                        type="radio"
+                        name="tab-leader"
+                        checked={leader === 'none'}
+                        onChange={() => setLeader('none')}
+                      />
+                      {t('ribbonDropCapNone')}
+                    </label>
+                    {LEADERS.map(([value, sample]) => (
+                      <label key={value} className="tco-check dlg-check">
+                        <input
+                          type="radio"
+                          name="tab-leader"
+                          checked={leader === value}
+                          onChange={() => setLeader(value)}
+                        />
+                        {sample}
+                      </label>
+                    ))}
+                  </div>
+                </section>
+                <label className="tabs-dialog-default">
+                  <span className="dlg-label">{t('ribbonTabsDefault')}</span>
+                  <SpinField>
+                    <LengthInput
+                      value={defaultTabStop}
+                      min={MIN_DEFAULT_STOP_TWIPS}
+                      max={MAX_DEFAULT_STOP_TWIPS}
+                      ariaLabel={t('ribbonTabsDefault')}
+                      live
+                      onCommit={(twips) => twips !== null && setDefaultTabStop(twips)}
+                    />
+                  </SpinField>
+                </label>
+              </div>
+            </div>
+          </div>
         </div>
         <div className="modal-actions">
-          <div className="tabs-dialog-edit">
-            <button
-              type="button"
-              disabled={typedPos === null}
-              onClick={() => setStops(withTyped())}
-            >
-              {t('ribbonTabsSet')}
-            </button>
-            <button
-              type="button"
-              disabled={!picked}
-              onClick={() => {
-                setStops(stops.filter((s) => s !== picked))
-                setPosition('')
-              }}
-            >
-              {t('appTabClear')}
-            </button>
-            <button
-              type="button"
-              disabled={stops.length === 0}
-              onClick={() => {
-                setStops([])
-                setPosition('')
-              }}
-            >
-              {t('ribbonClearAll')}
-            </button>
-          </div>
+          <button
+            type="button"
+            disabled={stops.length === 0}
+            onClick={() => {
+              setStops([])
+              setPosition('')
+            }}
+          >
+            {t('ribbonClearAll')}
+          </button>
           <div className="tco-actions-right">
             <button type="button" onClick={onClose}>
               {t('ribbonCancel')}

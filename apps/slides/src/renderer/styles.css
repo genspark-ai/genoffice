@@ -86,7 +86,6 @@
   --slides-text-disabled: #b0b0b0;
   --slides-hover-wash: color-mix(in srgb, var(--accent) 10%, transparent);
   --slides-hover-wash-soft: color-mix(in srgb, var(--accent) 8%, transparent);
-  --slides-stagebar-ink: #374151;
   --slides-comment-bg: #fffdfa;
   --slides-chip-bg: #f6f8fc;
   --slides-att-bg: #fafafa;
@@ -196,8 +195,6 @@
   --slides-shadow-drop: 0 6px 20px rgb(0 0 0 / 14%), 0 1px 3px rgb(0 0 0 / 8%);
   --slides-shadow-popup: 0 6px 20px rgb(0 0 0 / 15%);
   --slides-shadow-float: 0 1px 4px rgb(0 0 0 / 18%);
-  --slides-shadow-modal: 0 18px 50px rgb(0 0 0 / 30%);
-  --slides-shadow-toolbar: 0 2px 8px rgb(0 0 0 / 6%);
   --slides-shadow-card: 0 1px 2px rgb(0 0 0 / 4%), 0 2px 6px rgb(0 0 0 / 3%);
   --slides-shadow-tip: 0 4px 6px rgb(0 0 0 / 10%);
   --slides-shadow-toast: 0 4px 16px rgb(0 0 0 / 18%);
@@ -221,7 +218,6 @@
   --slides-text-disabled: #666;
   --slides-hover-wash: color-mix(in srgb, var(--accent) 15%, transparent);
   --slides-hover-wash-soft: color-mix(in srgb, var(--accent) 12%, transparent);
-  --slides-stagebar-ink: #d0d0d0;
   --slides-comment-bg: #2b2a26;
   --slides-chip-bg: #2a2f36;
   --slides-att-bg: #2a2a2a;
@@ -271,7 +267,6 @@
     --slides-text-disabled: #666;
     --slides-hover-wash: color-mix(in srgb, var(--accent) 15%, transparent);
     --slides-hover-wash-soft: color-mix(in srgb, var(--accent) 12%, transparent);
-    --slides-stagebar-ink: #d0d0d0;
     --slides-comment-bg: #2b2a26;
     --slides-chip-bg: #2a2f36;
     --slides-att-bg: #2a2a2a;
@@ -1149,21 +1144,6 @@ button {
   height: 22px;
 }
 
-.theme-colors-list {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  margin: 4px 0 12px;
-}
-
-.theme-colors-list .variant-swatch {
-  flex: 0 0 auto;
-  width: 64px;
-  height: 22px;
-  border: 1px solid var(--border);
-  border-radius: 3px;
-}
-
 /* Design tab theme cards: 62px preview cards shrink like the docs style
  * gallery — the name line goes away and the swatch row carries the card. */
 .ribbon-compact .theme-card {
@@ -1549,8 +1529,8 @@ body.vib .slide-list {
   direction: ltr;
   flex: 1;
   overflow: auto;
-  /* 48px top: headroom for the .stage-ai-bar overhanging the slide card, so it
-     is never clipped by the pane edge at any window/zoom size */
+  /* 48px top: headroom for the rotate handle of an element at the slide's top
+     edge, which sits above the slide card */
   padding: 48px 32px 32px;
   display: flex;
   /* flex-start + auto margins on the zoom-box: centered (both axes) while it
@@ -1631,20 +1611,6 @@ body.vib .slide-list {
 .btn-secondary:hover {
   border-color: var(--accent);
   color: var(--accent);
-}
-
-.btn-ghost {
-  border: none;
-  background: none;
-  color: var(--accent);
-  font-size: 13px;
-  cursor: pointer;
-  padding: 4px 8px;
-  border-radius: 12px;
-}
-
-.btn-ghost:hover {
-  background: var(--hover);
 }
 
 .recent {
@@ -2646,7 +2612,7 @@ body.vib .slide-list {
   gap: 5px;
   padding: 5px 10px;
   border: 1px solid var(--border);
-  border-radius: 999px;
+  border-radius: var(--radius-8);
   background: var(--surface);
   color: var(--color-ai-action);
   font-size: 14px;
@@ -2657,134 +2623,6 @@ body.vib .slide-list {
 
 .ai-ask-trigger:hover {
   background: var(--hover);
-}
-
-.ai-ask-pop {
-  position: fixed;
-  z-index: 60;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 12px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-12);
-  background: var(--surface);
-  box-shadow: var(--slides-shadow-popup);
-}
-
-.ai-ask-pop-close {
-  position: absolute;
-  top: 10px;
-  right: 10px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 20px;
-  height: 20px;
-  padding: 0;
-  border: none;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--text-dim);
-  cursor: pointer;
-}
-
-.ai-ask-pop-close:hover {
-  background: var(--hover);
-  color: var(--text);
-}
-
-.ai-ask-pop-title {
-  padding-right: 24px;
-  font-size: 12.5px;
-  font-weight: 600;
-  color: var(--text);
-}
-
-.ai-ask-pop-sub {
-  margin-top: -4px;
-  font-size: 11.5px;
-  color: var(--text-muted);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.ai-ask-pop-input {
-  width: 100%;
-  box-sizing: border-box;
-  padding: 7px 10px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-8);
-  background: var(--color-bg-page);
-  color: var(--text);
-  font-family: inherit;
-  font-size: 13px;
-  outline: none;
-}
-
-.ai-ask-pop-input:focus {
-  border-color: var(--accent);
-}
-
-.ai-ask-pop-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.ai-ask-chip {
-  padding: 3px 9px;
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  background: transparent;
-  color: var(--text-secondary);
-  font-size: 11.5px;
-  cursor: pointer;
-}
-
-.ai-ask-chip:hover {
-  background: var(--hover);
-  color: var(--text);
-}
-
-.ai-ask-pop-foot {
-  display: flex;
-  justify-content: flex-end;
-  gap: 8px;
-}
-
-.ai-ask-cancel,
-.ai-ask-confirm {
-  padding: 5px 12px;
-  border-radius: var(--radius-6);
-  font-size: 12px;
-  cursor: pointer;
-}
-
-.ai-ask-cancel {
-  border: 1px solid var(--border);
-  background: transparent;
-  color: var(--text-secondary);
-}
-
-.ai-ask-cancel:hover {
-  background: var(--hover);
-}
-
-.ai-ask-confirm {
-  border: 1px solid transparent;
-  background: var(--color-ai-action);
-  color: var(--color-ai-action-text);
-}
-
-.ai-ask-confirm:hover:not(:disabled) {
-  background: var(--color-ai-action-hover);
-}
-
-.ai-ask-confirm:disabled {
-  opacity: 0.45;
-  cursor: default;
 }
 
 /* Queue card above the composer */
@@ -2987,38 +2825,6 @@ body.vib .slide-list {
   outline-offset: -4px;
 }
 
-/* ================= modal (AI settings) ================= */
-
-.modal-backdrop {
-  position: fixed;
-  inset: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  z-index: 100;
-}
-
-.modal {
-  width: 440px;
-  background: var(--surface);
-  border: 1px solid var(--border-strong);
-  border-radius: 16px;
-  padding: 22px 24px;
-  box-shadow: var(--slides-shadow-modal);
-}
-
-.modal h2 {
-  margin: 0 0 16px;
-  font-size: 17px;
-}
-
-.modal label {
-  display: block;
-  font-size: 12px;
-  color: var(--text-dim);
-  margin-bottom: 12px;
-}
-
 .reuse-source {
   padding: 8px 12px 0;
   font-size: 12px;
@@ -3082,276 +2888,6 @@ body.vib .slide-list {
   color: var(--text-dim);
   font-size: 11px;
   line-height: 16px;
-}
-
-.paste-special-as {
-  font-size: 12px;
-  color: var(--text-dim);
-  margin-bottom: 4px;
-}
-
-.paste-special-list {
-  min-height: 120px;
-  border: 1px solid var(--border-strong);
-  border-radius: 4px;
-  padding: 4px;
-  outline: none;
-  font-size: 13px;
-}
-
-.paste-special-list:focus {
-  border-color: var(--accent);
-}
-
-.paste-special-list [role='option'] {
-  padding: 6px 8px;
-  border-radius: 4px;
-  cursor: default;
-}
-
-.paste-special-list [role='option']:hover {
-  background: var(--hover);
-}
-
-.paste-special-list [role='option'].picked {
-  background: var(--accent-soft);
-}
-
-/* Explanatory sentence under a dialog heading, above its controls */
-.modal-note {
-  margin: -6px 0 12px;
-  font-size: 12px;
-  line-height: 1.5;
-  color: var(--text-dim);
-}
-
-/* File and Tools dialogs: Properties, New from Template, Language, AutoCorrect, Thesaurus */
-.modal .dlg-error {
-  margin: -4px 0 0;
-  color: var(--danger);
-}
-
-.modal.props-dlg {
-  width: 520px;
-}
-
-.props-dlg [role='tabpanel'] {
-  min-height: 300px;
-}
-
-.props-field {
-  display: grid;
-  grid-template-columns: 110px 1fr;
-  align-items: center;
-  column-gap: 8px;
-}
-
-.modal .props-field input,
-.modal .props-field select {
-  margin-top: 0;
-}
-
-.props-facts .props-fact {
-  display: grid;
-  grid-template-columns: 150px 1fr;
-  column-gap: 8px;
-  padding: 5px 0;
-  font-size: 13px;
-  overflow-wrap: anywhere;
-}
-
-.props-facts .props-fact span:first-child {
-  color: var(--text-dim);
-}
-
-.props-custom-actions {
-  display: flex;
-  gap: 8px;
-  margin: 0 0 10px;
-}
-
-.props-custom-actions button {
-  height: 28px;
-  padding: 0 12px;
-  border: 1px solid var(--border-strong);
-  border-radius: 6px;
-  background: var(--surface);
-  font-size: 12px;
-  cursor: pointer;
-}
-
-.props-custom-actions button:disabled {
-  opacity: 0.5;
-  cursor: default;
-}
-
-.props-contents-label {
-  margin: 8px 0 4px;
-  font-size: 13px;
-}
-
-.props-contents {
-  height: 240px;
-  overflow-y: auto;
-  padding: 4px 8px;
-  border: 1px solid var(--border-strong);
-  border-radius: 4px;
-  font-size: 13px;
-}
-
-.props-contents-heading {
-  padding: 2px 0;
-  font-weight: 600;
-}
-
-.props-contents-entry {
-  padding: 1px 0;
-  padding-inline-start: 16px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.props-custom-list,
-.autocorrect-list {
-  height: 130px;
-  overflow-y: auto;
-  border: 1px solid var(--border-strong);
-  border-radius: 4px;
-}
-
-.props-custom-list button,
-.autocorrect-list button {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  width: 100%;
-  padding: 4px 10px;
-  border: 0;
-  background: none;
-  font-size: 13px;
-  text-align: start;
-  cursor: pointer;
-}
-
-.props-custom-list [aria-selected='true'],
-.autocorrect-list [aria-selected='true'] {
-  background: var(--accent-soft);
-}
-
-.autocorrect-pair {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  column-gap: 12px;
-}
-
-.autocorrect-list {
-  margin-bottom: 10px;
-}
-
-.ac-heading {
-  margin: 10px 0 0;
-  font-size: 12px;
-  color: var(--text-dim);
-}
-
-.autocorrect-dlg button[name='ac-exceptions'] {
-  margin-bottom: 10px;
-}
-
-.ac-exceptions .autocorrect-list button {
-  grid-template-columns: 1fr;
-}
-
-.modal .language-list {
-  height: auto;
-  padding: 4px 0;
-}
-
-.modal .language-scope {
-  display: flex;
-  gap: 16px;
-  margin-bottom: 8px;
-}
-
-.cell-text-layout-dlg fieldset {
-  margin: 0 0 10px;
-  padding: 8px 10px 6px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-}
-.cell-text-layout-dlg legend {
-  padding: 0 4px;
-  font-size: 12px;
-  color: var(--text-dim);
-}
-
-.modal.template-gallery-dlg {
-  width: 600px;
-}
-
-.template-gallery {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
-  gap: 12px;
-  min-height: 180px;
-  max-height: 360px;
-  overflow-y: auto;
-  align-content: start;
-}
-
-.template-gallery-empty {
-  grid-column: 1 / -1;
-  font-size: 13px;
-  line-height: 1.5;
-  color: var(--text-dim);
-}
-
-.template-tile {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding: 6px;
-  border: 1px solid transparent;
-  border-radius: 8px;
-  background: none;
-  cursor: pointer;
-}
-
-.template-tile[aria-selected='true'] {
-  border-color: var(--accent);
-  background: var(--accent-soft);
-}
-
-.template-thumb {
-  display: block;
-  aspect-ratio: 16 / 9;
-  border: 1px solid var(--border);
-  border-radius: 4px;
-  background: var(--surface-subtle);
-  overflow: hidden;
-}
-
-.template-thumb img {
-  width: 100%;
-  height: 100%;
-  object-fit: contain;
-}
-
-.template-name {
-  font-size: 12px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.modal-actions .template-browse {
-  margin-inline-end: auto;
-}
-
-.read-only-question {
-  margin: 0;
-  font-size: 14px;
-  line-height: 1.5;
 }
 
 /* gives way before it is cut off: beside the assistant a narrow window has less than its width left */
@@ -3491,20 +3027,6 @@ body.vib .slide-list {
   cursor: pointer;
 }
 
-/* The `{{label}}` the model will read in place of the words, shown as it is typed */
-.redact-preview {
-  margin-bottom: 12px;
-  padding: 8px 10px;
-  border: 1px solid var(--border-strong);
-  border-radius: 6px;
-  background: var(--surface-subtle);
-  color: var(--text-dim);
-  font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;
-  font-size: 12px;
-  word-break: break-all;
-  user-select: all;
-}
-
 /* Super/subscript set from the Font dialog while typing: the reduced size is shown here and not
    on the element, where the commit would read it back as the run's size. */
 .slide-text-editor [data-script-shift='down'] {
@@ -3525,94 +3047,6 @@ body.vib .slide-list {
 .slide-text-editor [data-redact] {
   background: var(--surface-subtle);
   border-bottom: 1px solid var(--border-strong);
-}
-
-.modal input,
-.modal select {
-  display: block;
-  width: 100%;
-  margin-top: 4px;
-  height: 34px;
-  border: 1px solid var(--border-strong);
-  border-radius: 4px;
-  padding: 0 10px;
-  font-size: 13px;
-  outline: none;
-  background: var(--surface);
-}
-
-.modal input:focus,
-.modal select:focus {
-  border-color: var(--accent);
-}
-
-.modal-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 8px;
-  margin-top: 18px;
-}
-
-/* Genspark DS modal footer buttons: secondary = bg-subtle, primary = black (#232425) */
-.modal-actions button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  height: 32px;
-  padding: 0 14px;
-  border: 1px solid var(--color-border-default);
-  border-radius: 12px;
-  background: var(--color-bg-page);
-  color: var(--color-text-primary);
-  font-size: 13px;
-  font-weight: 500;
-  cursor: pointer;
-  transition: all var(--transition-fast);
-}
-
-.modal-actions button:hover:not(:disabled) {
-  background: var(--color-bg-subtle);
-  color: var(--color-text-primary);
-}
-
-.modal-actions button:active:not(:disabled) {
-  filter: brightness(0.88);
-  transform: scale(0.98);
-}
-
-.modal-actions button:focus-visible {
-  outline: none;
-  box-shadow: 0 0 0 3px var(--slides-focus-ring);
-}
-
-.modal-actions button:disabled {
-  opacity: 0.4;
-  cursor: not-allowed;
-}
-
-.modal-actions button.primary,
-.modal-actions .btn-primary {
-  border-color: var(--color-btn-primary);
-  background: var(--color-btn-primary);
-  color: var(--color-btn-primary-text);
-}
-
-.modal-actions button.primary:hover:not(:disabled),
-.modal-actions .btn-primary:hover:not(:disabled) {
-  border-color: var(--color-btn-primary-hover);
-  background: var(--color-btn-primary-hover);
-  color: var(--color-btn-primary-text);
-}
-
-.modal-actions .dlg-danger {
-  background: none;
-  color: var(--color-error);
-}
-
-.modal-actions .dlg-danger:hover:not(:disabled) {
-  filter: none;
-  background: var(--slides-error-bg);
-  color: var(--color-error);
 }
 
 .provider-tabs {
@@ -3663,6 +3097,15 @@ body.vib .slide-list {
   background: var(--surface);
   border-left: 1px solid var(--border);
   font-family: 'Segoe UI', var(--ui-cjk), sans-serif;
+  font-size: 13px;
+
+  /* the controls themselves are .gs-controls (dialog.css); short ones are one width */
+  --fp-control: 78px;
+}
+
+/* two buttons side by side */
+.format-pane.gs-controls {
+  --ctl-button-inset: 8px;
 }
 
 .fp-empty {
@@ -3810,19 +3253,12 @@ body.vib .slide-list {
   color: var(--text);
 }
 
-.fp-radio input {
-  margin: 0;
-  accent-color: var(--accent);
-  cursor: pointer;
-}
-
 .fp-btnrow {
   display: flex;
   gap: 6px;
 }
 
-/* PPT-style checkbox option row (锁定纵横比 / 相对于图片原始尺寸 …); one per line,
-   unlike the inline .fp-check used by the background pane */
+/* a check box with its text: Lock aspect ratio, Relative to original picture size; one per line */
 .fp-checkrow {
   display: flex;
   align-items: center;
@@ -3830,22 +3266,6 @@ body.vib .slide-list {
   margin-bottom: 10px;
   font-size: 12.5px;
   color: var(--text);
-  cursor: pointer;
-}
-
-.fp-checkrow input {
-  margin: 0;
-  accent-color: var(--accent);
-  cursor: pointer;
-}
-
-.fp-checkrow:has(input:disabled) {
-  color: var(--text-dim);
-  cursor: default;
-}
-
-.fp-checkrow input:disabled {
-  cursor: default;
 }
 
 /* 预设渐变 tiles (gradients themselves are document fill previews, painted inline) */
@@ -3854,29 +3274,26 @@ body.vib .slide-list {
   height: 26px;
   padding: 0;
   border: 1px solid var(--border);
-  border-radius: 3px;
+  border-radius: 4px;
   cursor: pointer;
 }
 
 .fp-gpreset:hover {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--border-strong);
   outline-offset: 1px;
 }
 
-.fp-gpreset.sel {
-  outline: 2px solid var(--accent);
+.fp-gpreset.sel,
+.fp-gstop.sel {
+  outline: 2px solid var(--text);
   outline-offset: 1px;
 }
 
-/* 角度 row: rotation dial + −/value°/+ stepper (PPT Mac style) */
+/* the angle: a dial and the number of degrees */
 .fp-angle {
   display: flex;
   align-items: center;
   gap: 8px;
-}
-
-.fp-angle.off {
-  opacity: 0.45;
 }
 
 .fp-dial {
@@ -3888,10 +3305,6 @@ body.vib .slide-list {
   border-radius: 50%;
   background: var(--surface);
   cursor: pointer;
-}
-
-.fp-dial:disabled {
-  cursor: default;
 }
 
 /* hollow ring indicator orbiting the dial center at the current angle */
@@ -3908,119 +3321,14 @@ body.vib .slide-list {
   pointer-events: none;
 }
 
-/* one seamless rounded box: − | value° (centered) | + */
-.fp-stepper {
-  display: flex;
-  align-items: center;
-  height: 26px;
-  min-width: 128px;
-  border: 1px solid var(--border-strong);
-  border-radius: 7px;
-  background: var(--surface);
-}
-
-.fp-stepper button {
-  width: 26px;
-  height: 24px;
-  padding: 0;
-  border: none;
-  background: none;
-  color: var(--text);
-  font-size: 14px;
-  font-family: inherit;
-  cursor: pointer;
-}
-
-.fp-stepper button:disabled {
-  color: var(--text-dim);
-  cursor: default;
-}
-
-.fp-stepper button:hover:not(:disabled) {
-  background: var(--hover);
-}
-
-/* beat the generic .fp-prow input box (declared later in this file) */
-.fp-prow .fp-stepper input {
-  width: 5ch; /* fallback; the component sets width to fit the value */
-  height: auto;
-  margin-left: auto;
-  padding: 0;
-  border: none;
-  border-radius: 0;
-  background: none;
-  color: var(--text);
-  font-size: 12.5px;
-  text-align: right;
-  -moz-appearance: textfield;
-  appearance: textfield;
-}
-
-.fp-stepper input::-webkit-outer-spin-button,
-.fp-stepper input::-webkit-inner-spin-button {
-  -webkit-appearance: none;
-  margin: 0;
-}
-
-.fp-stepper-deg {
-  margin-right: auto;
-  padding: 3px 0 0 2px;
-  align-self: flex-start;
-  color: var(--text);
-  font-size: 10px;
-}
-
-/* Value + trailing unit + stacked ▴▾ spinner (PPT-style "0.75 pt ↕" width box; same size as the % boxes) */
-.fp-prow .fp-unitstep {
-  position: relative;
-  display: flex;
-  align-items: center;
-  box-sizing: border-box;
-  width: 74px;
-  height: 26px;
-  border: 1px solid var(--border-strong);
-  border-radius: 3px;
-  background: var(--surface);
-}
-
-/* beat the generic .fp-prow input box (declared later in this file).
-   The value hugs its content; 1:3 flex spacers around the value+unit group
-   pin it to a fixed 5px left inset. */
-.fp-prow .fp-unitstep::before {
-  content: '';
-  /* fixed left inset: the value group pins left, spare space goes right */
+.fp-prow .spin-field {
   flex: none;
-  width: 5px;
+  width: var(--fp-control);
 }
 
-.fp-prow .fp-unitstep::after {
-  content: '';
-  flex: 1;
-  order: 0;
-}
-
-.fp-prow .fp-unitstep .fp-unitstep-btns {
-  order: 1;
-}
-
-.fp-prow .fp-unitstep input {
-  flex: 0 1 auto;
-  field-sizing: content;
-  min-width: 2ch;
-  width: auto;
-  height: auto;
-  padding: 0;
-  border: none;
-  border-radius: 0;
-  background: none;
-  color: var(--text);
-  text-align: left;
-}
-
-.fp-unitstep input::-webkit-outer-spin-button,
-.fp-unitstep input::-webkit-inner-spin-button {
-  -webkit-appearance: none;
-  margin: 0;
+.fp-limit {
+  position: relative;
+  flex: none;
 }
 
 /* Over-limit balloon above the width box, in the shared ScreenTip visual language */
@@ -4040,41 +3348,6 @@ body.vib .slide-list {
   line-height: 1.45;
   box-shadow: var(--shadow-modal-strong);
   pointer-events: none;
-}
-
-/* right pad 1.5px: chevron glyph right edge lands 6px from the box's outer
- * edge (1px border + 1.5px + 3.5px glyph inset), on the shared caret line */
-.fp-unitstep-btns {
-  display: flex;
-  flex-direction: column;
-  flex-shrink: 0;
-  justify-content: center;
-  gap: 1px;
-  padding: 2px 1.5px 2px 0;
-}
-
-.fp-unitstep-btns button {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 18px;
-  height: 10px;
-  padding: 0;
-  border: none;
-  border-radius: 3px;
-  background: none;
-  color: var(--text-dim);
-  cursor: pointer;
-}
-
-.fp-unitstep-btns button:disabled {
-  opacity: 0.35;
-  cursor: default;
-}
-
-.fp-unitstep-btns button:hover:not(:disabled) {
-  background: var(--hover);
-  color: var(--text);
 }
 
 /* Focus popover, anchored under the 射线/矩形 style tile */
@@ -4122,48 +3395,19 @@ body.vib .slide-list {
   touch-action: none;
 }
 
-.fp-gstop.sel {
-  outline: 2px solid var(--accent);
-  outline-offset: 1px;
-}
-
-/* Per-stop transparency slider */
 .fp-slider {
   display: flex;
+  /* a long name takes room from the slider before it breaks */
+  flex: 0 1000 auto;
+  min-width: 0;
   align-items: center;
   gap: 6px;
-  /* narrower % box with the same track length: the whole control shifts right */
-  width: 163px;
 }
 
-/* thin custom slider: accent-filled elapsed track (--fp-pct set inline by
-   PctControl), quiet gray remainder and thumb (the generic .fp-prow input box
-   rules would otherwise inflate the native thumb to 26px) */
-.fp-prow .fp-slider input[type='range'] {
-  appearance: none;
-  flex: 1;
-  min-width: 0;
-  width: auto;
-  height: 3px;
-  padding: 0;
-  border: none;
-  border-radius: 2px;
-  background: linear-gradient(
-    to right,
-    var(--accent) var(--fp-pct, 0%),
-    var(--slides-swatch-ring) var(--fp-pct, 0%)
-  );
-}
-
-.fp-prow .fp-slider input[type='range']::-webkit-slider-thumb {
-  appearance: none;
-  width: 14px;
-  height: 14px;
-  border: none;
-  border-radius: 50%;
-  background: var(--surface);
-  /* crisp 1px contact ring + short drop so the knob pops off the light pane */
-  box-shadow: var(--slides-thumb-shadow);
+.fp-slider input[type='range'] {
+  flex: 0 1 62px;
+  width: 62px;
+  min-width: 44px;
 }
 
 /* Shared dropdown (@genoffice/ui gs-dd) app sizing: format-pane rows, the
@@ -4173,63 +3417,36 @@ body.vib .slide-list {
   flex-shrink: 0;
 }
 
-/* position "From" pickers: same width as the value spinners above them (fp-unitstep) */
-.fp-prow .gs-dd.fp-dd-narrow {
-  width: 74px;
+/* a short name leaves its long choices the room they need */
+.fp-prow .gs-dd.fp-dd-wide {
+  flex: 0 1 auto;
+  width: auto;
+  min-width: 120px;
 }
 
-/* PPT-style shadow preset gallery: thumbnail trigger + grouped grid of live shadow tiles */
-.fp-shadowgal {
-  position: relative;
-  display: inline-flex;
-  anchor-name: --fp-shadowgal;
-  anchor-scope: --fp-shadowgal;
+/* a field of the shared lists with a picture on it and picture tiles in its list */
+.fp-prow .gs-dd.fp-gal {
+  width: var(--fp-control);
 }
 
-.fp-shadowgal-btn {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  height: 26px;
-  padding: 0 5px 0 4px;
-  border: 1px solid var(--border-strong);
-  border-radius: 3px;
-  background: var(--surface);
-  color: var(--text-dim);
-  cursor: pointer;
+.fp-gal .gs-dd-caret {
+  margin-inline-start: auto;
 }
 
-.fp-shadowgal-btn:focus-visible {
-  border-color: var(--accent);
-  outline: none;
-}
-
-/* fixed + anchored (same technique as gs-dd-pop) so pane scroll overflow never clips it;
- * right-aligned to the trigger because the pane hugs the window's right edge */
-.fp-shadowgal-pop {
-  position: fixed;
-  position-anchor: --fp-shadowgal;
-  top: calc(anchor(bottom) + 2px);
-  right: anchor(right);
-  position-try-fallbacks: flip-block;
-  position-visibility: anchors-visible;
-  z-index: 80;
-  box-sizing: border-box;
+.format-pane .gs-dd-pop.fp-gal-pop {
+  display: block;
   width: 176px;
+  max-height: none;
   padding: 6px;
-  background: var(--surface);
-  border: 1px solid var(--border-strong);
-  border-radius: 4px;
-  box-shadow: var(--shadow-menu);
 }
 
-.fp-shadowgal-group {
+.fp-gal-group {
   margin: 4px 2px 6px;
   font-size: 11px;
   color: var(--text-dim);
 }
 
-.fp-shadowgal-grid {
+.fp-gal-grid {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
   gap: 6px;
@@ -4240,19 +3457,18 @@ body.vib .slide-list {
   align-items: center;
   justify-content: center;
   padding: 8px;
-  border: 1px solid transparent;
-  border-radius: 3px;
+  border: 0;
+  border-radius: 6px;
   background: none;
   cursor: pointer;
 }
 
 .fp-galopt:hover {
-  background: var(--hover);
+  background: var(--color-bg-subtle);
 }
 
 .fp-galopt.selected {
-  border-color: var(--accent);
-  background: var(--accent-soft);
+  box-shadow: inset 0 0 0 2px var(--text);
 }
 
 /* tile face: a miniature preview of the document effect, deliberately theme-static */
@@ -4342,26 +3558,6 @@ body.vib .slide-list {
   height: 22px;
 }
 
-.modal .gs-dd {
-  display: flex;
-  width: 100%;
-  margin-top: 4px;
-}
-
-.modal .gs-dd-btn {
-  height: 34px;
-  border-radius: 4px;
-  padding: 0 6px 0 10px;
-  font-size: 13px;
-}
-
-/* the numeric % box beside a transparency slider (narrower than the width box;
-   44px is the floor that still fits "100 %" plus the chevron column) */
-.fp-prow .fp-slider .fp-unitstep.fp-unitstep-pct {
-  width: 74px;
-  flex-shrink: 0;
-}
-
 /* PPT-style property row: label on the left, control right-aligned */
 .fp-prow {
   display: flex;
@@ -4373,39 +3569,24 @@ body.vib .slide-list {
   color: var(--text-dim);
 }
 
-.fp-prow > span {
-  flex-shrink: 0;
-  text-align: left;
-  white-space: nowrap;
+/* a long name goes on a second line; the control stays in the pane */
+.fp-prow > span:first-child {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow-wrap: break-word;
+  text-align: start;
 }
 
 /* label-less rows (button clusters, gradient directions) hug the right edge */
 .fp-prow-end {
+  flex-wrap: wrap;
   justify-content: flex-end;
   gap: 6px;
 }
 
-.fp-prow input,
-.fp-prow select {
-  box-sizing: border-box;
-  width: 120px;
-  min-width: 0;
-  height: 26px;
-  border: 1px solid var(--border-strong);
-  border-radius: 3px;
-  padding: 0 6px;
-  font-size: 12px;
-  color: var(--text);
-  outline: none;
-}
-
-.fp-prow input:focus,
-.fp-prow select:focus {
-  border-color: var(--accent);
-}
-
 .fp-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
 }
@@ -4433,77 +3614,14 @@ body.vib .slide-list {
   font-size: 12px;
 }
 
-/* Color well trigger + shared palette popover in the format pane. The popover
-   is fixed + anchored so it escapes the pane's scroll clip; it right-aligns to
-   the well and opens leftwards (the pane hugs the window's right edge). */
-.fp-color-well-wrap {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  anchor-name: --fp-color-well;
-  anchor-scope: --fp-color-well;
+.fp-color {
+  flex: none;
+  width: var(--fp-control);
 }
 
-/* Framed like the % box beside the transparency slider (74×26, same border):
- * stretched swatch + dropdown caret, PPT color-well style */
-.fp-color-well {
-  box-sizing: border-box;
+.format-pane .fp-color .gs-dd {
   display: flex;
-  align-items: center;
-  gap: 4px;
-  width: 74px;
-  height: 26px;
-  padding: 0 5px 0 3px;
-  background: var(--surface);
-  border: 1px solid var(--border-strong);
-  border-radius: 3px;
-  cursor: pointer;
-}
-
-.fp-color-well-swatch {
-  display: block;
-  flex: 1;
-  min-width: 0;
-  /* 18px + 1px borders = 20px box in the 24px inner height → exactly 2px top/bottom */
-  height: 18px;
-  border: 1px solid var(--slides-swatch-ring);
-  border-radius: 2px;
-}
-
-.fp-color-well-caret {
-  flex-shrink: 0;
-  display: flex;
-  color: var(--text-dim);
-}
-
-.fp-color-pop {
-  position: fixed;
-  position-anchor: --fp-color-well;
-  top: calc(anchor(bottom) + 4px);
-  right: anchor(right);
-  position-try-fallbacks: flip-block;
-  position-visibility: anchors-visible;
-  z-index: 80;
-}
-
-/* Format-background pane: fill-type buttons wrap their two-word labels */
-.fp-btn.fp-btn-wrap {
-  flex: 1;
-  height: auto;
-  min-height: 26px;
-  padding: 4px 8px;
-  white-space: normal;
-  line-height: 1.3;
-}
-
-/* Format-background pane: hide-background-graphics checkbox + picture preview */
-.fp-check {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 12px;
-  color: var(--text);
-  cursor: pointer;
+  width: auto;
 }
 
 .fp-bg-preview {
@@ -4512,28 +3630,6 @@ body.vib .slide-list {
   border: 1px solid var(--border);
   border-radius: 4px;
   object-fit: contain;
-}
-
-.fp-btn {
-  height: 26px;
-  padding: 0 12px;
-  border: 1px solid var(--border-strong);
-  border-radius: 4px;
-  background: var(--surface);
-  font-size: 12px;
-  color: var(--text);
-  cursor: pointer;
-}
-
-.fp-btn:hover {
-  border-color: var(--accent);
-  color: var(--accent);
-}
-
-.fp-btn.active {
-  border-color: var(--accent);
-  background: var(--active-bg);
-  color: var(--accent);
 }
 
 /* Color strip on ribbon large buttons (colored buttons such as background fill) */
@@ -5549,21 +4645,23 @@ button.selection-pane-twisty.open {
   width: min(1100px, calc(100vw - 48px));
   max-height: calc(100vh - 48px);
   overflow: hidden auto;
-  padding: 20px 24px;
+  padding: 18px 24px 20px;
   /* the card stands on the undimmed window, as .modal does */
-  border: 1px solid var(--border-strong);
   border-radius: 16px;
   background: var(--surface);
-  box-shadow: var(--slides-shadow-modal);
+  box-shadow: var(--dlg-shadow);
 }
 .reorder-view-title {
-  margin: 0 0 4px;
-  font-size: 17px;
+  margin: 0 0 8px;
+  font-size: 14px;
+  font-weight: 600;
+  text-align: center;
 }
 .reorder-view-hint {
   margin: 0 0 12px;
-  font-size: 12.5px;
+  font-size: 13px;
   color: var(--text-dim);
+  text-align: center;
 }
 .reorder-view-row {
   position: relative;
@@ -5610,24 +4708,19 @@ button.selection-pane-twisty.open {
 }
 .reorder-view-name {
   min-height: 18px;
-  font-size: 12.5px;
+  font-size: 13px;
   text-align: center;
   color: var(--text-secondary);
 }
 .reorder-view-actions {
-  margin-top: 12px;
+  margin-top: 16px;
 }
-
-.modal.grid-options-dlg {
-  width: 340px;
+.reorder-view-actions button {
+  height: 30px;
+  border-radius: 8px;
 }
-.grid-options-spacing {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-.grid-options-spacing input {
-  width: 90px;
+.reorder-view-actions .primary {
+  min-width: 68px;
 }
 
 .selection-pane-row.is-hidden .selection-pane-eye {
@@ -6200,152 +5293,12 @@ button.anim-row-twisty.open {
   display: inline-flex;
 }
 
-/* The pen glyphs are one shared family (@genoffice/ui InkPenGlyph): the
- * outline is the toolbar ink and the pen's colour — `--ink-pen-color`, set by
- * the slot — fills the tip alone. Stroked in the pen's own colour, a pale ink
- * (the default yellow highlighter, white) vanished into the band. */
-
-/* colour samples wear a hairline, so a pale one keeps its edge */
-.ink-pen-bar,
-.ink-pen-preview > span,
-.ink-width-dot {
-  box-shadow: inset 0 0 0 0.5px color-mix(in srgb, var(--toolbar-ink) 55%, transparent);
-}
-
-.ink-pen-bar {
-  width: 28px;
-  height: 3px;
-  border-radius: 2px;
-}
-
-.ink-pen-pop {
-  min-width: 190px;
-  padding: 8px;
-}
-
-.ink-pen-preview {
-  display: flex;
-  align-items: center;
-  height: 36px;
-  padding: 0 6px;
-  border-bottom: 1px solid var(--border);
-  margin-bottom: 6px;
-}
-
-.ink-pen-preview > span {
-  display: block;
-  width: 100%;
-  border-radius: 2px;
-}
-
-.ink-pen-section {
-  font-size: 12px;
-  color: var(--text-dim);
-  margin: 6px 0 4px;
-}
-
-.ink-pen-grid {
-  display: grid;
-  grid-template-columns: repeat(4, 20px);
-  gap: 6px;
-  padding: 2px;
-}
-
-.ink-pen-grid .ink-swatch {
-  width: 20px;
-  height: 20px;
-}
-
-.ink-pen-item {
-  display: flex;
-  flex-direction: row;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-  border: none;
-  background: none;
-  padding: 7px 8px;
-  border-radius: 4px;
-  cursor: pointer;
-  font-size: 13px;
-  color: var(--text);
-  text-align: left;
-  position: relative;
-}
-
-.ink-pen-item:not(:disabled):hover {
-  background: var(--hover);
-}
-
-.ink-pen-item:disabled {
-  opacity: 0.45;
-  cursor: default;
-}
-
-.ink-pen-more {
-  margin-top: 8px;
-  border-top: 1px solid var(--border);
-  border-radius: 0 0 4px 4px;
-}
-
 .ink-pen-color-input {
   position: absolute;
   width: 1px;
   height: 1px;
   opacity: 0;
   pointer-events: none;
-}
-
-/* 6px so the active swatch's outline (2px + 1px offset) keeps clear air */
-.ink-swatches {
-  display: flex;
-  gap: 6px;
-}
-
-.ink-swatch {
-  width: 16px;
-  height: 16px;
-  border: 1px solid var(--slides-swatch-ring-strong);
-  border-radius: 3px;
-  cursor: pointer;
-  padding: 0;
-}
-
-.ink-swatch.active {
-  outline: 2px solid var(--accent);
-  outline-offset: 1px;
-}
-
-.ink-widths {
-  display: flex;
-  gap: 3px;
-}
-
-.ink-width {
-  width: 24px;
-  height: 22px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border: 1px solid transparent;
-  border-radius: 3px;
-  background: none;
-  cursor: pointer;
-  padding: 0;
-}
-
-.ink-width:hover {
-  background: var(--hover);
-}
-
-.ink-width.active {
-  border-color: var(--accent);
-  background: var(--accent-soft);
-}
-
-.ink-width-dot {
-  border-radius: 50%;
-  display: inline-block;
 }
 
 /* ── View tab: view modes / ruler / grid / guides / notes / comments ─── */
@@ -6361,86 +5314,6 @@ button.anim-row-twisty.open {
 
 .stage-col .stage-wrap {
   flex: 1;
-}
-
-/* AI quick actions anchored right above the slide card (mirrors the Home-tab
-   Genspark AI group); absolute so it doesn't distort the zoom-box extent.
-   z-index lifts it over the Konva stage's transparent 160px bleed, which
-   otherwise swallows the clicks */
-/* Genspark SAS floating toolbar, matched to the reference stage-toolbar:
-   white bar (padding 3px 5px, ~35px tall); 24px borderless tool buttons
-   with 12px dark gray labels; thin span dividers separate the groups; the
-   assistant toggle shows a gray selected state while the panel is open */
-.stage-ai-bar {
-  position: absolute;
-  bottom: 100%;
-  left: 0;
-  z-index: 5;
-  display: inline-flex;
-  align-items: center;
-  /* Deck-wide presets and the selection-scoped entry sit in separate pills, so
-   * the gap itself tells them apart — they act on different things */
-  gap: 8px;
-  margin-bottom: 6px;
-  white-space: nowrap;
-}
-
-.stage-ai-group {
-  display: inline-flex;
-  align-items: center;
-  padding: 3px 5px;
-  background: var(--surface);
-  border: 1px solid var(--border-subtle);
-  border-radius: 8px;
-  box-shadow: var(--slides-shadow-toolbar);
-}
-
-.stage-ai-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  height: 24px;
-  padding: 0 8px;
-  border: none;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--slides-stagebar-ink);
-  font-size: 12px;
-  white-space: nowrap;
-  cursor: pointer;
-  transition: background 0.1s;
-}
-
-.stage-ai-btn:hover {
-  background: var(--hover);
-}
-
-.stage-ai-btn:active {
-  background: var(--pressed);
-  transform: translateY(0.5px) scale(0.98);
-}
-
-.stage-ai-btn.active {
-  background: var(--hover);
-}
-
-.stage-ai-divider {
-  flex-shrink: 0;
-  width: 1px;
-  height: 16px;
-  margin: 0 6px;
-  background: var(--border);
-}
-
-.stage-ai-btn svg {
-  flex-shrink: 0;
-  /* AI feature glyphs match the ribbon's blue */
-  color: var(--color-brand-secondary);
-}
-
-/* the brand mark uses currentColor and keeps the button's ink, not the blue */
-.stage-ai-btn svg.genspark-mark {
-  color: var(--slides-stagebar-ink);
 }
 
 /* Notes pane (bottom, PowerPoint style) */
@@ -7337,165 +6210,7 @@ body.show-curtain::after {
   font-size: 12px;
 }
 
-/* ── Custom show management dialog ──────────────────────────────── */
-
-.modal.csd {
-  width: 580px;
-}
-
-.csd-body {
-  display: flex;
-  gap: 14px;
-  min-height: 260px;
-}
-
-.csd-shows {
-  width: 170px;
-  flex-shrink: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.csd-detail {
-  flex: 1;
-  min-width: 0;
-}
-
-.csd-list {
-  flex: 1;
-  overflow-y: auto;
-  border: 1px solid var(--border-strong);
-  border-radius: 4px;
-  padding: 4px;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.csd-item {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 6px;
-  border: none;
-  background: none;
-  border-radius: 3px;
-  padding: 5px 8px;
-  font-size: 12.5px;
-  text-align: left;
-  cursor: pointer;
-  color: inherit;
-}
-
-.csd-item:hover {
-  background: color-mix(in srgb, var(--accent) 8%, transparent);
-}
-
-.csd-item.active {
-  background: color-mix(in srgb, var(--accent) 14%, transparent);
-  color: var(--accent);
-  font-weight: 600;
-}
-
-.csd-item-count {
-  font-size: 11px;
-  color: var(--text-dim);
-  font-weight: 400;
-}
-
-.csd-list-actions {
-  display: flex;
-  gap: 6px;
-}
-
-.csd-list-actions button {
-  flex: 1;
-}
-
-.csd-columns {
-  display: flex;
-  gap: 10px;
-}
-
-.csd-col {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-}
-
-.csd-col-title {
-  font-size: 12px;
-  color: var(--text-dim);
-  margin-bottom: 4px;
-}
-
-.csd-pages {
-  height: 180px;
-}
-
-/* Override .modal input's full-row style: keep checkboxes inline */
-.csd-page {
-  display: flex !important;
-  align-items: center;
-  gap: 6px;
-  margin: 0 !important;
-  padding: 3px 4px;
-  font-size: 12.5px;
-  color: inherit !important;
-}
-
-.csd-page input[type='checkbox'] {
-  display: inline-block;
-  width: auto;
-  height: auto;
-  margin: 0;
-}
-
-.csd-order-item {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 3px 4px;
-  font-size: 12.5px;
-}
-
-.csd-order-btns {
-  display: flex;
-  gap: 3px;
-}
-
-.csd-order-btns button {
-  border: 1px solid var(--border-strong);
-  background: var(--surface);
-  border-radius: 3px;
-  width: 20px;
-  height: 20px;
-  line-height: 1;
-  font-size: 11px;
-  cursor: pointer;
-  padding: 0;
-}
-
-.csd-order-btns button:disabled {
-  opacity: 0.35;
-  cursor: default;
-}
-
-.csd-empty {
-  color: var(--text-dim);
-  font-size: 12px;
-  padding: 10px 8px;
-}
-
 /* Rehearsal-timing save confirmation body text */
-.rehearse-summary {
-  margin: 0 0 6px;
-  font-size: 13px;
-  line-height: 1.6;
-}
-
 /* ── Hidden slides (marked in thumbnails/slide sorter) ────────────── */
 
 .thumb.thumb-hidden canvas,
@@ -8051,430 +6766,6 @@ body.show-curtain::after {
 .rb-menu-scroll {
   max-height: 260px;
   overflow-y: auto;
-}
-
-/* ── Insert dialogs: hyperlink / header & footer / equation ────────────── */
-
-.modal.modal-wide {
-  width: 460px;
-  max-width: 90vw;
-}
-
-.modal.zoom-dlg {
-  width: 720px;
-  max-width: 90vw;
-}
-
-.zoom-dlg-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, 164px);
-  justify-content: center;
-  gap: 12px;
-  max-height: 60vh;
-  overflow-y: auto;
-  padding: 4px;
-}
-
-.zoom-dlg-item {
-  padding: 0;
-  border: 2px solid var(--border-strong);
-  border-radius: 4px;
-  background: var(--slides-paper);
-  overflow: hidden;
-  line-height: 0;
-  text-align: left;
-  cursor: pointer;
-}
-
-.zoom-dlg-item:hover:not(:disabled) {
-  border-color: var(--text-dim);
-}
-
-.zoom-dlg-item.selected {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 2px var(--accent-soft);
-}
-
-.zoom-dlg-item:disabled {
-  opacity: 0.4;
-  cursor: default;
-}
-
-.zoom-dlg-caption {
-  display: block;
-  padding: 4px 6px;
-  font-size: 11.5px;
-  line-height: 1.3;
-  color: var(--text-dim);
-  background: var(--surface);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.zoom-dlg-footer {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-top: 14px;
-}
-
-.modal-actions .modal-action-start {
-  margin-right: auto;
-}
-
-.zoom-dlg-footer .modal-actions {
-  margin-top: 0;
-}
-
-.zoom-dlg-count {
-  font-size: 12.5px;
-  color: var(--text-dim);
-}
-
-.dlg-radio-row {
-  display: flex;
-  gap: 18px;
-  margin-bottom: 12px;
-}
-
-.dlg-two-col {
-  display: flex;
-  gap: 12px;
-}
-
-.dlg-two-col > label {
-  flex: 1;
-  min-width: 0;
-}
-
-/* Font > Character Spacing: "Use kerning for fonts [12] points and above" on one line */
-.modal .dlg-kerning {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-top: 12px;
-  font-size: 13px;
-  color: var(--text);
-}
-
-.modal .dlg-kerning input[type='text'] {
-  width: 56px;
-  margin: 0;
-}
-
-/* tabs across the top of a dialog (Font: Font / Character Spacing) */
-.modal .dlg-tabs {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  margin: 0 0 12px;
-  border-bottom: 1px solid var(--border);
-}
-
-.modal .dlg-tabs button {
-  padding: 6px 12px;
-  border: 0;
-  border-bottom: 2px solid transparent;
-  border-radius: 0;
-  background: none;
-  font-size: 13px;
-  color: var(--text-dim);
-  cursor: pointer;
-}
-
-.modal .dlg-tabs button[aria-selected='true'] {
-  border-bottom-color: var(--accent);
-  color: var(--text);
-}
-
-/* a titled set of fields inside a dialog (Font effects, Paragraph spacing) */
-.modal .dlg-group {
-  margin: 0 0 12px;
-  padding: 8px 12px 0;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-}
-
-.modal .dlg-group legend {
-  padding: 0 4px;
-  font-size: 12px;
-  color: var(--text-dim);
-}
-
-.modal .dlg-group .dlg-check {
-  margin: 0 0 10px;
-}
-
-/* checkboxes side by side (Font effects) */
-.modal .dlg-check-grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  column-gap: 12px;
-}
-
-.modal input[type='color'] {
-  padding: 2px;
-}
-
-/* a validation hint under a dialog's fields (Custom Slide Size) */
-.modal .dlg-note {
-  margin: 4px 0 0;
-  font-size: 12px;
-  color: var(--danger);
-}
-
-/* a neutral line of guidance inside a dialog */
-.modal .dlg-hint {
-  margin: 4px 0 8px;
-  font-size: 12px;
-  color: var(--text-muted);
-}
-
-.action-settings-dlg .dlg-indent {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  margin: 6px 0 10px;
-}
-
-.action-settings-dlg .action-sound-row {
-  flex-direction: row;
-  align-items: center;
-  gap: 10px;
-}
-
-.action-settings-dlg .action-sound-name {
-  flex: 1;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 13px;
-}
-
-.action-settings-dlg .action-show-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 2px 10px;
-  font-size: 13px;
-}
-
-.action-settings-dlg .action-show-name {
-  overflow-wrap: anywhere;
-}
-
-.action-settings-dlg .action-show-return {
-  flex: none;
-  font-size: 12px;
-  color: var(--text-muted);
-}
-
-.action-show-dlg .action-slide-label {
-  margin-bottom: 4px;
-  font-size: 12px;
-  color: var(--text-muted);
-}
-
-.action-show-dlg .action-show-list {
-  min-width: 280px;
-  max-height: 220px;
-  margin-bottom: 10px;
-}
-
-.insert-object-dlg .insert-object-file {
-  margin-inline-end: auto;
-}
-
-.record-audio-dlg .record-audio-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin: 12px 0 4px;
-}
-
-.record-audio-dlg .record-audio-time {
-  margin-left: auto;
-  font-variant-numeric: tabular-nums;
-  color: var(--text-secondary);
-}
-
-.modal.screenshot-dlg {
-  width: 560px;
-  max-width: calc(100vw - 48px);
-}
-
-.modal.screenshot-dlg.screenshot-clipping {
-  width: min(960px, calc(100vw - 48px));
-}
-
-.screenshot-dlg .screenshot-grid {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 8px;
-  max-height: 260px;
-  overflow-y: auto;
-  margin-bottom: 8px;
-}
-
-.screenshot-dlg .screenshot-grid button {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding: 6px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-6);
-  background: var(--surface);
-  color: var(--text);
-  font-size: 11px;
-}
-
-.screenshot-dlg .screenshot-grid button:hover:not(:disabled) {
-  background: var(--hover);
-  border-color: var(--border-strong);
-}
-
-.screenshot-dlg .screenshot-grid button.capturing {
-  opacity: 0.6;
-}
-
-.screenshot-dlg .screenshot-grid img {
-  width: 100%;
-  height: 84px;
-  object-fit: contain;
-}
-
-.screenshot-dlg .screenshot-grid span {
-  width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.screenshot-dlg .screenshot-clip {
-  position: relative;
-  line-height: 0;
-  cursor: crosshair;
-  touch-action: none;
-  user-select: none;
-  border: 1px solid var(--border);
-}
-
-.screenshot-dlg .screenshot-clip img {
-  width: 100%;
-  max-height: calc(100vh - 260px);
-  object-fit: fill;
-}
-
-.screenshot-dlg .screenshot-clip-rect {
-  position: absolute;
-  border: 1.5px dashed var(--accent);
-  background: color-mix(in srgb, var(--accent) 14%, transparent);
-  pointer-events: none;
-}
-
-/* Override .modal label / .modal input full-row styles: checkbox/radio rows lay out inline */
-.modal label.dlg-radio,
-.modal label.dlg-check {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  font-size: 13px;
-  color: var(--text);
-  cursor: pointer;
-  margin: 0;
-}
-
-.modal label.dlg-check {
-  margin: 10px 0;
-}
-
-.modal .dlg-radio input[type='radio'],
-.modal .dlg-check input[type='checkbox'] {
-  display: inline-block;
-  width: 14px;
-  height: 14px;
-  margin: 0;
-  padding: 0;
-  flex: none;
-  accent-color: var(--accent);
-}
-
-.dlg-indent {
-  margin: 6px 0 10px 21px;
-}
-
-.modal .dlg-indent input[type='text'] {
-  margin-top: 6px;
-}
-
-.dlg-danger {
-  color: var(--slides-error);
-}
-
-.equation-dlg {
-  width: min(720px, 92vw);
-}
-
-.eq-gallery {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  gap: 6px;
-  margin: 10px 0;
-}
-
-.eq-item {
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: var(--surface);
-  padding: 8px 10px;
-  text-align: left;
-  cursor: pointer;
-}
-
-.eq-item:hover {
-  border-color: var(--accent);
-}
-
-.eq-preview,
-.eq-live {
-  font-family: 'Cambria Math', 'STIX Two Math', 'Latin Modern Math', serif;
-}
-
-.eq-preview {
-  font-size: 12px;
-  display: block;
-  overflow: hidden;
-}
-
-.eq-live {
-  min-height: 64px;
-  margin: 10px 0 0;
-  padding: 10px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: var(--surface);
-  color: var(--text);
-  font-size: 22px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  overflow: auto;
-}
-
-.eq-error {
-  font-family: inherit;
-  font-size: 12px;
-  color: var(--danger);
-}
-
-.equation-dlg .eq-latex {
-  font-family: ui-monospace, Menlo, Consolas, monospace;
-}
-
-.eq-label {
-  font-size: 11px;
-  color: var(--text-dim);
 }
 
 /* Starting up (while pending file parsing): lightweight placeholder, don't flash the start screen */
@@ -9384,133 +7675,6 @@ body.show-curtain::after {
   font-weight: 600;
 }
 
-/* Change chart type dialog */
-.chart-type-modal {
-  width: min(460px, 92vw);
-}
-.chart-type-body {
-  max-height: min(60vh, 520px);
-  overflow-y: auto;
-  padding-right: 4px;
-}
-.chart-type-cat {
-  margin: 10px 0 2px;
-  font-size: 13px;
-  font-weight: 600;
-}
-.chart-type-sub {
-  margin: 6px 0 4px;
-  font-size: 11px;
-  color: var(--text-dim);
-}
-.chart-type-grid {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 10px;
-}
-.chart-type-card {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 4px;
-  padding: 8px 4px 6px;
-  border: 1.5px solid var(--border);
-  border-radius: 6px;
-  background: var(--surface);
-  cursor: pointer;
-  color: var(--text);
-  transition:
-    border-color 0.12s,
-    background 0.12s;
-}
-.chart-type-card:hover {
-  border-color: var(--slides-select-border);
-  background: var(--slides-select-hover-bg);
-}
-.chart-type-card.active {
-  border-color: var(--slides-select-border);
-  background: var(--slides-select-active-bg);
-}
-.chart-type-label {
-  font-size: 12px;
-}
-
-/* Chart data edit dialog */
-.chart-data-modal {
-  width: min(760px, 92vw);
-}
-.chart-data-scroll {
-  max-height: 60vh;
-  overflow: auto;
-}
-.chart-data-grid {
-  border-collapse: collapse;
-  width: 100%;
-}
-.chart-data-grid th,
-.chart-data-grid td {
-  border: 1px solid var(--border);
-  padding: 0;
-}
-.chart-data-grid input {
-  width: 110px;
-  height: 28px;
-  margin: 0;
-  border: none;
-  padding: 0 8px;
-  font-size: 12px;
-  background: transparent;
-  outline: none;
-}
-.chart-data-grid thead input {
-  font-weight: 600;
-}
-.chart-data-grid tbody th input {
-  font-weight: 600;
-}
-.chart-data-grid input:focus {
-  background: var(--slides-cell-focus-bg);
-}
-.chart-data-corner,
-.chart-data-addcol {
-  border: none !important;
-  background: transparent;
-}
-.chart-data-ser-head {
-  display: flex;
-  align-items: center;
-}
-.chart-data-del {
-  border: none;
-  background: transparent;
-  color: var(--text-dim);
-  cursor: pointer;
-  font-size: 13px;
-  padding: 0 6px;
-}
-.chart-data-del:disabled {
-  opacity: 0.3;
-  cursor: default;
-}
-.chart-data-del:hover:not(:disabled) {
-  color: var(--slides-error);
-}
-.chart-data-add {
-  border: 1px dashed var(--border-strong);
-  background: transparent;
-  border-radius: 4px;
-  color: var(--text-dim);
-  cursor: pointer;
-  font-size: 12px;
-  padding: 4px 8px;
-  margin: 2px 4px;
-  white-space: nowrap;
-}
-.chart-data-add:hover {
-  color: var(--accent);
-  border-color: var(--accent);
-}
-
 /* Chart style gallery */
 .rb-chart-style-row {
   display: flex;
@@ -9646,10 +7810,8 @@ body.show-curtain::after {
 }
 
 /* ── Split button (main action + caret dropdown) ─────────────────────── */
-/* Two hit zones tiling one big button (PowerPoint split button, measured
- * from PPT: non-hovered half light, hovered half a step darker, the halves
- * seamlessly forming one rounded block) — the zones replace the icon-row
- * wash instead of floating inside it */
+/* Two hit zones tiling one big button: they replace the icon-row wash, and
+ * only the one under the pointer lights up */
 .rb-split .rb-big-icon {
   gap: 0;
   padding: 0;
@@ -9661,28 +7823,12 @@ body.show-curtain::after {
   align-items: center;
   align-self: stretch;
   padding: 3px 4px 3px 6px;
-  border-radius: 4px 0 0 4px;
 }
 .rb-caret-hit {
   display: inline-flex;
   align-items: center;
   align-self: stretch;
   padding: 3px 5px 3px 2px;
-  border-radius: 0 4px 4px 0;
-}
-/* the two zones paint the hover themselves, edge to edge */
-.rb-split:hover:not(:disabled) .rb-big-icon {
-  background: none;
-}
-.rb-split:hover:not(:disabled) .rb-split-main,
-.rb-split:hover:not(:disabled) .rb-caret-hit {
-  background: var(--hover);
-}
-/* the half under the pointer (or with its dropdown open) darkens a step */
-.rb-split:not(:disabled) .rb-split-main:hover,
-.rb-split:not(:disabled) .rb-caret-hit:hover,
-.rb-split .rb-caret-hit.active {
-  background: var(--active-bg);
 }
 
 /* ── Layout picker panel ──────────────────────────────────────────────── */
@@ -9763,90 +7909,6 @@ body.show-curtain::after {
   font-size: 12px;
   color: var(--text-dim);
   padding: 8px;
-}
-
-/* ── Find/replace floating panel ─────────────────────────────────── */
-.find-panel {
-  position: absolute;
-  top: 8px;
-  right: 16px;
-  z-index: 40;
-  /* the panel overlaps the ribbon-tabs row, which is a window drag region;
-   * drag regions hit-test by rectangle regardless of z-order and would
-   * swallow every click (notably the × close button) */
-  -webkit-app-region: no-drag;
-  width: 280px;
-  background: var(--surface);
-  border: 1px solid var(--border-strong);
-  border-radius: 8px;
-  box-shadow: var(--slides-shadow-menu);
-  padding: 10px 12px;
-  font-size: 13px;
-}
-.find-panel-head {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  font-weight: 600;
-  margin-bottom: 8px;
-}
-.find-panel-close {
-  border: none;
-  background: none;
-  font-size: 16px;
-  cursor: pointer;
-  color: var(--text-dim);
-  padding: 0 4px;
-}
-.find-panel-close:hover {
-  color: var(--text);
-}
-.find-panel-row {
-  margin-bottom: 6px;
-}
-.find-panel-row input[type='text'],
-.find-panel-row input:not([type]) {
-  width: 100%;
-  box-sizing: border-box;
-  padding: 5px 8px;
-  border: 1px solid var(--border-strong);
-  border-radius: 4px;
-  font-size: 13px;
-}
-.find-panel-opts {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  color: var(--text);
-}
-.find-panel-opts label {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-}
-.find-panel-status {
-  color: var(--text-muted);
-  font-size: 12px;
-}
-.find-panel-actions {
-  display: flex;
-  gap: 6px;
-  justify-content: flex-end;
-  margin-bottom: 0;
-}
-.find-panel-actions button {
-  padding: 4px 10px;
-  border: 1px solid var(--border-strong);
-  border-radius: 4px;
-  background: var(--surface-subtle);
-  cursor: pointer;
-}
-.find-panel-actions button:hover:not(:disabled) {
-  background: var(--pressed);
-}
-.find-panel-actions button:disabled {
-  opacity: 0.5;
-  cursor: default;
 }
 
 /* ── Slide master editing view (full-screen overlay) ── */
@@ -10124,169 +8186,6 @@ body.show-curtain::after {
   box-shadow: var(--slides-shadow-stage);
 }
 
-/* Print dialog (PowerPoint-style: preview pane + options column) */
-.modal.print-dialog {
-  width: min(880px, calc(100vw - 64px));
-}
-.print-dialog-body {
-  display: flex;
-  gap: 18px;
-  height: min(560px, calc(100vh - 220px));
-}
-.print-preview-pane {
-  flex: 1;
-  min-width: 0;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--hover);
-  overflow: hidden;
-}
-.print-preview-pane iframe {
-  display: block;
-  width: 100%;
-  height: 100%;
-  border: 0;
-}
-.print-preview-empty {
-  height: 100%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--text-dim);
-  font-size: 13px;
-}
-.print-options {
-  width: 240px;
-  flex-shrink: 0;
-  overflow-y: auto;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-.print-options fieldset {
-  margin: 0;
-  padding: 8px 10px 6px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-}
-.print-options legend {
-  padding: 0 4px;
-  font-size: 12px;
-  color: var(--text-dim);
-}
-.print-options .print-radio {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  margin: 0 0 7px;
-  font-size: 13px;
-  color: var(--text);
-  cursor: pointer;
-}
-.print-options .print-radio input {
-  display: inline-block;
-  width: auto;
-  height: auto;
-  margin: 0;
-  accent-color: var(--accent);
-}
-.print-options .print-radio:has(input:disabled) {
-  opacity: 0.45;
-  cursor: default;
-}
-.print-options .print-range-fromto {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 10px;
-  margin: 0 0 7px;
-  font-size: 13px;
-}
-.print-options .print-range-fromto label {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  min-width: 0;
-}
-.print-options .print-range-fromto input {
-  width: 48px;
-  height: 26px;
-  margin: 0;
-  border: 1px solid var(--border-strong);
-  border-radius: 4px;
-}
-.print-options .print-range-fromto.invalid input {
-  border-color: var(--danger);
-}
-.print-options button[name='print-header-footer'] {
-  max-width: 100%;
-  padding: 4px 10px;
-  border: 1px solid var(--border-strong);
-  border-radius: 5px;
-  background: var(--surface);
-  color: var(--text);
-  font: inherit;
-  font-size: 13px;
-  cursor: pointer;
-}
-.print-options .print-range-input {
-  display: block;
-  width: 100%;
-  box-sizing: border-box;
-  height: 28px;
-  margin: 0;
-  border: 1px solid var(--border-strong);
-  border-radius: 4px;
-  padding: 0 8px;
-  font-size: 12px;
-  outline: none;
-  background: var(--surface);
-}
-.print-options .print-range-input:focus {
-  border-color: var(--accent);
-}
-.print-options .print-range-input.invalid {
-  border-color: var(--danger);
-}
-.print-options .print-select {
-  display: block;
-  width: 100%;
-  box-sizing: border-box;
-  height: 28px;
-  margin: 2px 0 6px;
-  border: 1px solid var(--border-strong);
-  border-radius: 4px;
-  padding: 0 6px;
-  font-size: 12px;
-  outline: none;
-  background: var(--surface);
-  color: inherit;
-}
-.print-options .print-select:focus {
-  border-color: var(--accent);
-}
-.print-options .print-copies-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin: 4px 0;
-}
-.print-options .print-copies-row label:first-child {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex: 1;
-}
-.print-options .print-copies-row .print-range-input {
-  width: 64px;
-}
-.print-page-count {
-  margin-top: auto;
-  padding: 2px 2px 0;
-  font-size: 12px;
-  color: var(--text-dim);
-  text-align: right;
-}
-
 /* Sliding AI dock: one persistent wrapper animates between the panel width and
  * the 34px collapsed rail (Excel-parity 180ms ease); --ai-panel-width tracks
  * the panel's drag-resizer */
@@ -10539,152 +8438,6 @@ body.show-curtain::after {
   cursor: grabbing;
 }
 
-/* Export as Video: the checkbox row and the encoding progress bar */
-.export-video-dialog .export-video-check {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.export-video-dialog .export-video-check input {
-  display: inline-block;
-  width: auto;
-  height: auto;
-  margin: 0;
-}
-
-.export-video-progress {
-  position: relative;
-  height: 28px;
-  border-radius: 6px;
-  background: var(--surface-subtle);
-  overflow: hidden;
-  font-size: 12px;
-  color: var(--text-dim);
-}
-
-.export-video-progress-bar {
-  position: absolute;
-  inset: 0 auto 0 0;
-  background: var(--accent-soft);
-  transition: width 0.15s linear;
-}
-
-.export-video-progress span {
-  position: relative;
-  display: flex;
-  align-items: center;
-  height: 100%;
-  padding: 0 10px;
-}
-
-/* View › Zoom…: the fixed percents in one column, as PowerPoint lists them */
-.modal.view-zoom-dlg {
-  width: 300px;
-}
-
-.setup-show-dlg fieldset {
-  border: none;
-  margin: 0 0 14px;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.setup-show-dlg legend {
-  padding: 0;
-  margin-bottom: 8px;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--text-secondary);
-}
-
-.setup-show-dlg label.dlg-check {
-  margin: 0;
-}
-
-.setup-show-range {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 13px;
-  color: var(--text);
-}
-
-.setup-show-range input[type='text'] {
-  width: 56px;
-  margin: 0;
-}
-
-.setup-show-range .dlg-radio {
-  flex-shrink: 0;
-  white-space: nowrap;
-}
-
-.setup-show-range select {
-  flex: 1;
-  min-width: 0;
-  margin: 0;
-}
-
-.view-zoom-list {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  margin-bottom: 14px;
-}
-
-/* Insert › Symbol… */
-.modal.symbol-dlg {
-  width: 480px;
-  max-width: 92vw;
-}
-
-.symbol-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, 30px);
-  gap: 2px;
-  max-height: 220px;
-  overflow-y: auto;
-  padding: 4px;
-  border: 1px solid var(--border-strong);
-  border-radius: 4px;
-}
-
-.symbol-grid.symbol-recent {
-  max-height: none;
-  overflow: hidden;
-}
-
-.symbol-cell {
-  width: 30px;
-  height: 30px;
-  padding: 0;
-  border: 1px solid transparent;
-  border-radius: 4px;
-  background: none;
-  color: var(--text);
-  font-size: 17px;
-  line-height: 1;
-  cursor: pointer;
-}
-
-.symbol-cell:hover {
-  background: var(--hover);
-}
-
-.symbol-cell.selected {
-  border-color: var(--accent);
-  background: var(--accent-soft);
-}
-
-.symbol-recent-label {
-  margin: 12px 0 4px;
-  font-size: 12px;
-  color: var(--text-dim);
-}
-
 /* Picture Format galleries. The thumbnails show the selected picture itself:
    document content, so their frame colours come from the preset, never from tokens. */
 .rb-pic-menu {
@@ -10752,30 +8505,6 @@ body.show-curtain::after {
 .rb-pic-crop-shapes {
   width: 300px;
   overflow-y: auto;
-}
-.rb-pic-compress {
-  width: 380px;
-}
-.modal .rb-pic-compress-scope label.dlg-radio {
-  margin: 8px 0;
-}
-.rb-pic-compress-intro {
-  margin: 0 0 10px;
-}
-.rb-pic-compress-row select {
-  flex: 1;
-  min-width: 0;
-}
-.rb-pic-compress-scope {
-  margin: 10px 0 0;
-  padding: 4px 10px;
-  border: 1px solid var(--border);
-  border-radius: 4px;
-}
-.rb-pic-compress-scope legend {
-  padding: 0 4px;
-  color: var(--text-muted, var(--text));
-  font-size: 12px;
 }
 .rb-pic-cell {
   box-sizing: border-box;
@@ -10873,22 +8602,6 @@ body.show-curtain::after {
 .rb-pic-lock > span {
   min-width: 0;
   white-space: nowrap;
-}
-.rb-pic-alt textarea {
-  width: 100%;
-  box-sizing: border-box;
-  resize: vertical;
-  font: inherit;
-  color: var(--text);
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 4px;
-  padding: 6px 8px;
-}
-.rb-pic-alt-hint {
-  margin: 0 0 8px;
-  font-size: 12px;
-  color: var(--text-dim);
 }
 /* Change Colors and SmartArt Styles: pictures of a choice in the colours of the document */
 .rb-sa-colors {
@@ -11338,38 +9051,39 @@ body.show-curtain::after {
   line-height: 13px;
 }
 
-/* ---- split big buttons (Paste, New Slide, Eraser, Preview): the Docs pill ----
- * The glyph half and the 14px chevron half tile one 28px plate; only the outer
- * corners round. Hovering the button washes both halves, the half under the
- * pointer (or whose menu is open) takes the pressed tint. */
+/* ---- split big buttons (Paste, New Slide, Eraser, Preview): as in Docs ----
+ * The glyph half and the 14px chevron half do two different things, so only the
+ * half under the pointer lights up, on a plate of its own with four round
+ * corners (the caption belongs to the glyph half); the ⌄ stays pressed while its
+ * menu is open. */
 .ribbon-body .rb-split .rb-split-main {
   padding: 0 4px;
-  border-radius: 5px 0 0 5px;
+  border-radius: 5px;
 }
 
 .ribbon-body .rb-split .rb-caret-hit {
   justify-content: center;
   width: 14px;
   padding: 0;
-  border-radius: 0 5px 5px 0;
+  border-radius: 5px;
 }
 
 .ribbon-body .rb-split .rb-caret-hit .rb-caret {
   margin: 0;
 }
 
-.ribbon-body .rb-big.rb-split:hover:not(:disabled) .rb-big-icon {
+/* a tool that is on (Eraser) keeps its plate under the halves */
+.ribbon-body .rb-big.rb-split:not(.active):hover:not(:disabled) .rb-big-icon {
   background: none;
 }
 
-.ribbon-body .rb-split:hover:not(:disabled) .rb-split-main,
-.ribbon-body .rb-split:hover:not(:disabled) .rb-caret-hit {
+.ribbon-body .rb-split:hover:not(:disabled, :has(.rb-caret-hit:hover)) .rb-split-main,
+.ribbon-body .rb-split:not(:disabled) .rb-caret-hit:hover {
   background: var(--toolbar-hover);
 }
 
-.ribbon-body .rb-split:not(:disabled) .rb-split-main:hover,
-.ribbon-body .rb-split:not(:disabled) .rb-caret-hit:hover,
-.ribbon-body .rb-split .rb-caret-hit.active {
+.ribbon-body .rb-split .rb-caret-hit.active,
+.ribbon-body .rb-split:not(:disabled) .rb-caret-hit.active:hover {
   background: var(--toolbar-pressed);
 }
 

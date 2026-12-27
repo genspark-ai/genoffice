@@ -118,6 +118,7 @@ test('File > Print shows as many pages as the status bar counts; File > Properti
 
     await clickMenu(app, ['File', 'Properties…'])
     const properties = page.locator('.properties-dialog')
+    await properties.getByRole('tab', { name: 'Summary' }).click()
     await properties.locator('input[name="core.title"]').fill('Annual report')
     await properties.locator('input[name="core.creator"]').fill('Ada Lovelace')
     await properties.locator('button.primary').click()

@@ -85,7 +85,7 @@ describe('buildLabelMatrix', () => {
     const matrix = buildLabelMatrix('average', areas, labels, { row: 0, column: 6 })
     if (typeof matrix === 'string') throw new Error(matrix)
     expect(matrix[2]?.[1]?.f).toBe(
-      '=(SUMIF(Q2!$D$2:$D$3,$G3,Q2!E2:E3))/MAX(1,COUNTIFS(Q2!$D$2:$D$3,$G3,Q2!E2:E3,"<1e+307"))',
+      '=(SUMIF(Q2!$D$2:$D$3,$G3,Q2!E2:E3))/MAX(1,COUNTIFS(Q2!$D$2:$D$3,$G3,Q2!E2:E3,"<0")+COUNTIFS(Q2!$D$2:$D$3,$G3,Q2!E2:E3,">=0"))',
     )
   })
 
@@ -98,12 +98,14 @@ describe('buildLabelMatrix', () => {
   })
 
   it('rejects max/min, single-column areas, and label-less sources', () => {
-    expect(buildLabelMatrix('max', areas, labels, { row: 0, column: 0 })).toMatch(/不支持/)
+    expect(buildLabelMatrix('max', areas, labels, { row: 0, column: 0 })).toMatch(
+      /\u4e0d\u652f\u6301/,
+    )
     expect(
       buildLabelMatrix('sum', [area('Q1', 0, 0, 2, 1)], [['A']], { row: 0, column: 0 }),
-    ).toMatch(/两列/)
+    ).toMatch(/\u4e24\u5217/)
     expect(buildLabelMatrix('sum', areas, [[''], []], { row: 0, column: 0 })).toMatch(
-      /没有找到标签/,
+      /\u6ca1\u6709\u627e\u5230\u6807\u7b7e/,
     )
   })
 })

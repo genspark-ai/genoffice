@@ -103,7 +103,7 @@ const openDoc = async (docPath: string, text: string) => {
 const ORANGE = 'rgb(237, 125, 49)'
 const GREEN = 'rgb(112, 173, 71)'
 
-test('Home > Text Effects: a look from the gallery is drawn and saved as a text fill; the last entry opens the dialog', async () => {
+test('Home > Text Effects: a look from the gallery is drawn and saved as a text fill; the last entry opens the format pane', async () => {
   test.setTimeout(240_000)
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'genoffice-e2e-fx-gallery-')))
   const docPath = join(dir, 'gallery.docx')
@@ -116,12 +116,17 @@ test('Home > Text Effects: a look from the gallery is drawn and saved as a text 
     const { app } = launched
     const button = page.locator('[data-ribbon-body] button[aria-label="Text Effects"]')
     const gallery = page.locator('.text-fx-gallery')
-    const dialog = page.locator('.text-fx-dialog')
 
     await select(page, 7, 12)
     await button.click()
     await expect(gallery.locator('.text-fx-tile')).toHaveCount(6)
-    await expect(gallery.locator('.text-fx-more')).toHaveText('Text Effects…')
+    await expect(gallery.locator('.text-fx-more')).toHaveText([
+      'Text Outline…',
+      'Shadow…',
+      'Reflection…',
+      'Glow…',
+      'Text Effects…',
+    ])
     await page.screenshot({ path: test.info().outputPath('text-effects-gallery.png') })
     await gallery.locator('.text-fx-tile[data-preset="orange-outline"]').click()
     await expect(gallery).toBeHidden()
@@ -143,22 +148,21 @@ test('Home > Text Effects: a look from the gallery is drawn and saved as a text 
       )
       .toEqual([true, true])
 
-    // the entry under the looks opens the dialog, which shows the fill
+    // the entry under the looks opens the format pane, which shows the fill
+    const pane = page.locator('.picture-format-pane')
     await select(page, 7, 12)
     await button.click()
-    await gallery.locator('.text-fx-more').click()
+    await gallery.locator('.text-fx-more.all').click()
     await expect(gallery).toBeHidden()
-    await expect(dialog).toBeVisible()
-    const fill = dialog.locator('[data-fx="fill"] .text-fx-swatch')
-    await expect(fill.and(dialog.locator('[aria-checked="true"]'))).toHaveAttribute(
-      'aria-label',
-      '#ED7D31',
+    await expect(pane.locator('h2')).toHaveText('Format Text Effects')
+    const color = pane.locator('[data-section="fill"] .pfp-color .gs-dd-btn')
+    await expect(color).toHaveAttribute('data-value', 'ED7D31')
+    await expect(pane.locator('[data-section="outline"]').getByLabel('Width')).toHaveValue(
+      '0.75 pt',
     )
-    await expect(dialog.locator('[data-fx="outline"] .text-fx-choice.active')).toHaveText('0.75 pt')
-    await fill.and(dialog.locator('[aria-label="#70AD47"]')).click()
-    await page.screenshot({ path: test.info().outputPath('text-effects-fill-dialog.png') })
-    await dialog.locator('button.primary').click()
-    await expect(dialog).toBeHidden()
+    await color.click()
+    await pane.locator('.docs-color-pop input[type="color"]').fill('#70ad47')
+    await page.screenshot({ path: test.info().outputPath('text-effects-pane.png') })
     await expect.poll(() => drawn(page, 'fancy')).toEqual({ color: GREEN, stroke: ORANGE })
 
     await saveFromMenu(app)
@@ -184,17 +188,16 @@ test('Home > Text Effects: a look from the gallery is drawn and saved as a text 
     await expect.poll(() => drawn(page, 'fancy')).toEqual({ color: GREEN, stroke: ORANGE })
     await select(page, 7, 12)
     await clickMenu(launched.app, ['Format', 'Text Effects…'])
-    const dialog = page.locator('.text-fx-dialog')
     await expect(
-      dialog.locator('[data-fx="fill"] .text-fx-swatch[aria-checked="true"]'),
-    ).toHaveAttribute('aria-label', '#70AD47')
+      page.locator('.text-format-pane [data-section="fill"] .pfp-color .gs-dd-btn'),
+    ).toHaveAttribute('data-value', '70AD47')
   } finally {
     await closeAndSaveVideo(launched, VIDEO_DIR)
     rmSync(dir, { recursive: true, force: true })
   }
 })
 
-test('a text fill that came with a file is drawn, shown in the dialog and kept by a save', async () => {
+test('a text fill that came with a file is drawn, shown in the format pane and kept by a save', async () => {
   test.setTimeout(180_000)
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'genoffice-e2e-fx-fill-')))
   const docPath = join(dir, 'fill.docx')
@@ -211,20 +214,18 @@ test('a text fill that came with a file is drawn, shown in the dialog and kept b
 
     await select(page, 3, 9)
     await clickMenu(app, ['Format', 'Text Effects…'])
-    const dialog = page.locator('.text-fx-dialog')
-    await expect(dialog).toBeVisible()
-    // a colour the palette does not hold is offered beside it, picked
-    const fill = dialog.locator('[data-fx="fill"] .text-fx-swatch')
-    await expect(fill).toHaveCount(10)
-    await expect(
-      dialog.locator('[data-fx="fill"] .text-fx-swatch[aria-checked="true"]'),
-    ).toHaveAttribute('aria-label', '#C00000')
+    const pane = page.locator('.text-format-pane')
+    await expect(pane.locator('[data-section="fill"] .pfp-color .gs-dd-btn')).toHaveAttribute(
+      'data-value',
+      'C00000',
+    )
     await page.screenshot({ path: test.info().outputPath('text-effects-file-fill.png') })
 
     // a glow is added; the fill of the file is not touched
-    await dialog.locator('[data-fx="glow"] .text-fx-choice', { hasText: /^5 pt$/ }).click()
-    await dialog.locator('button.primary').click()
-    await expect(dialog).toBeHidden()
+    await pane.getByRole('tab').nth(1).click()
+    await pane.getByRole('button', { name: 'Glow', exact: true }).click()
+    await pane.getByRole('button', { name: 'Glow: Presets' }).click()
+    await pane.getByRole('radio', { name: 'Glow: 5 point; Accent color 1' }).click()
     await expect.poll(async () => (await drawn(page, 'filled'))?.color).toBe('rgb(192, 0, 0)')
 
     await saveFromMenu(app)

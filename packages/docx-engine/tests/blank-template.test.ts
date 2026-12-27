@@ -7,6 +7,7 @@ import {
   NEW_DOCUMENT_APP_VERSION,
   NEW_DOCUMENT_TEMPLATE,
   buildBlankDocx,
+  builtInQuickStyleInfos,
   paperSizeForLocale,
   paperSizeForRegion,
   parseDocx,
@@ -361,5 +362,52 @@ describe('a new document starts in the current Word layout mode', () => {
     expect(zip.file('word/theme/theme1.xml')).toBeNull()
     expect(await zip.file('[Content_Types].xml')!.async('string')).not.toContain('settings')
     expect(await zip.file('word/styles.xml')!.async('string')).not.toContain('TableNormal')
+  })
+})
+
+describe('headings, Title and Subtitle of a new document', () => {
+  const IDS = [
+    'Heading1',
+    'Heading2',
+    'Heading3',
+    'Heading4',
+    'Heading5',
+    'Heading6',
+    'Title',
+    'Subtitle',
+  ]
+
+  it.each([
+    ['with a theme', { wordDefaults: true }],
+    ['with a theme and an East Asian font', { wordDefaults: true, eastAsiaFont: 'DengXian' }],
+    ['without a theme', {}],
+  ])('look as the Styles pane shows them, %s', async (_name, options) => {
+    const parsed = await parseDocx(await buildBlankDocx(options))
+    const offered = await builtInQuickStyleInfos(parsed.themeColors, parsed.themeFonts)
+    for (const id of IDS) expect(parsed.styles.get(id)?.display).toEqual(offered.get(id)?.display)
+    expect(parsed.styles.get('Heading1')?.display?.bold).toBeFalsy()
+    expect(parsed.styles.get('Heading1')?.display?.color).toMatch(/^(0F4761|104861)$/)
+  })
+
+  it('stay the same through a save', async () => {
+    const parsed = await parseDocx(await buildBlankDocx({ wordDefaults: true }))
+    const heading: SaveBlock = {
+      kind: 'generated',
+      block: { type: 'heading', level: 1, runs: [{ text: 'Plan' }] },
+    }
+    const reopened = await parseDocx(await saveDocx(parsed, [heading]))
+    for (const id of IDS) expect(reopened.styles.get(id)).toEqual(parsed.styles.get(id))
+  })
+
+  it('are black and bold for a converter that opens an existing file', async () => {
+    const { styles } = await parseDocx(await buildBlankDocx({ plainHeadings: true }))
+    const sizes = [32, 28, 26, 24, 22, 22]
+    sizes.forEach((sizeHalfPoints, i) => {
+      const display = styles.get(`Heading${i + 1}`)?.display
+      expect(display).toMatchObject({ bold: true, sizeHalfPoints })
+      expect(display?.color).toBeUndefined()
+      expect(display?.fontAscii).toBeUndefined()
+    })
+    expect(styles.get('Title')?.display?.fontAscii).toBeUndefined()
   })
 })

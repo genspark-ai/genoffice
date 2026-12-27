@@ -6,9 +6,9 @@ import {
   BOARD_EXTENSION,
   LEGACY_BOARD_EXTENSION,
   MAX_BOARD_BYTES,
-  boardSchema,
   type Board,
 } from '../shared/board'
+import { readBoard } from '../shared/read-board'
 
 /**
  * Where the unsaved state of the board at `filePath` is kept between saves. The copy keeps
@@ -51,7 +51,7 @@ export async function readRecovery(
   if (!details) return
   try {
     if (!details.isFile() || details.size > MAX_BOARD_BYTES) throw new Error('not a board')
-    const board = boardSchema.parse(JSON.parse(await readFile(copy, 'utf8')))
+    const board = readBoard(JSON.parse(await readFile(copy, 'utf8')))
     if (JSON.stringify(board) !== JSON.stringify(original)) {
       return { board, written: details.mtimeMs }
     }

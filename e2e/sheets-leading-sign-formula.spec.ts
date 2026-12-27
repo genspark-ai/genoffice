@@ -5,16 +5,14 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Page } from '@playwright/test'
 import { launchShell, closeAndSaveVideo, waitForPageWithUrl, screenshotPath } from './helpers'
+import { cellCentre, gridOrigin, pressCell } from './sheets-grid'
 
 // the preload exposes window.__genofficeDebug only under this env var; the
 // spec seeds cells and reads them back through Univer's Facade
 process.env.GENOFFICE_DEBUG_HOOKS = '1'
 
-type Rect = { x: number; y: number; width: number; height: number }
-
 interface FacadeRange {
   setValues(values: number[][]): unknown
-  getCellRect(): Rect
   getFormula(): string
   getValue(): unknown
 }
@@ -65,27 +63,10 @@ test.describe('sheets: entries that start with + or -', () => {
       await sheets.waitForFunction(() => document.body.textContent?.includes('Sheet1'), null, {
         timeout: 30_000,
       })
-      const gridHandle = await sheets.waitForFunction(
-        () => {
-          for (const canvas of document.querySelectorAll('canvas')) {
-            const rect = canvas.getBoundingClientRect()
-            if (rect.width > 500 && rect.height > 300) return { x: rect.x, y: rect.y }
-          }
-          return null
-        },
-        null,
-        { timeout: 30_000 },
-      )
-      const grid = (await gridHandle.jsonValue()) as { x: number; y: number }
+      await expect.poll(() => gridOrigin(sheets).catch(() => null)).not.toBeNull()
       await sheets.waitForTimeout(1_500)
 
-      const click = async (row: number, column: number) => {
-        const rect = await (await range(sheets, row, column)).evaluate((r) => r.getCellRect())
-        await sheets.mouse.click(
-          grid.x + rect.x + rect.width / 2,
-          grid.y + rect.y + rect.height / 2,
-        )
-      }
+      const click = (row: number, column: number) => pressCell(sheets, row, column)
       const nameBox = sheets.locator('[data-u-comp="defined-name"] input')
 
       await click(0, 0)
@@ -149,14 +130,10 @@ test.describe('sheets: entries that start with + or -', () => {
       }).toPass({ timeout: 10_000 })
 
       // G1: a drag across cells adds the range
-      const center = async (row: number, column: number) => {
-        const rect = await (await range(sheets, row, column)).evaluate((r) => r.getCellRect())
-        return { x: grid.x + rect.x + rect.width / 2, y: grid.y + rect.y + rect.height / 2 }
-      }
       await click(0, 6)
       await sheets.keyboard.type('+SUM(', { delay: 40 })
-      const from = await center(0, 1)
-      const to = await center(0, 2)
+      const from = await cellCentre(sheets, 0, 1)
+      const to = await cellCentre(sheets, 0, 2)
       await sheets.mouse.move(from.x, from.y)
       await sheets.mouse.down()
       // longer than the delay after which Univer redraws the picked ranges

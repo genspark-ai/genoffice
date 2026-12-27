@@ -235,7 +235,7 @@ export const REFERENCES_GLYPHS = {
       <>
         <Page32 />
         <rect
-          className="wd-f-blue-soft"
+          className="wd-f-paper"
           style={{ stroke: 'none' }}
           x="9.5"
           y="13.5"
@@ -247,8 +247,14 @@ export const REFERENCES_GLYPHS = {
           style={{ stroke: 'none' }}
           d="M9.5 22.5v-3l3.5-3.5 4 4 2-2 3.5 3.5v1z"
         />
-        <path className="wd-s-blue" d="M9.5 19.5l3.5-3.5 4 4 2-2 3.5 3.5" />
-        <circle className="wd-f-orange" cx="19.5" cy="16" r="1.25" style={{ stroke: 'none' }} />
+        <path className="wd-s-blue-fill" d="M9.5 19.5l3.5-3.5 4 4 2-2 3.5 3.5" />
+        <circle
+          className="wd-f-orange-mark"
+          cx="19.5"
+          cy="16"
+          r="1.25"
+          style={{ stroke: 'none' }}
+        />
         <rect x="9.5" y="13.5" width="13" height="9" />
         <path className="wd-s-red" style={{ strokeLinecap: 'butt' }} d="M10.5 25.5h11" />
       </>

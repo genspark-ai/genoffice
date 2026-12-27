@@ -11,6 +11,15 @@ export {
 } from './GensparkPanel'
 export { shortFileError } from './file-error'
 export { AiComposer } from './AiComposer'
+export {
+  AiAskBox,
+  aiAskPosition,
+  aiAskStartsRtl,
+  type AiAskAction,
+  type AiAskAnchor,
+  type AiAskBoxProps,
+} from './AiAskBox'
+export { AiAskIcon, type AiAskIconName } from './ai-ask-icons'
 export { AiQueueStrip } from './AiQueueStrip'
 export { useChatRunQueue, type ChatRunQueue, type QueuedChatMessage } from './chat-run-queue'
 export { useAiStreamScroll } from './ai-stream-scroll'
@@ -91,6 +100,11 @@ export {
   type PopoverDismissOptions,
 } from './popover-dismiss'
 export { Dropdown, type DropdownOption } from './dropdown'
+export { ColorDropdown } from './color-dropdown'
+export { SpinField, stepOnGrid, type StepDirection } from './spin-field'
+export { NumberSpin } from './number-spin'
+export { dialogTitle, fieldLabel } from './dialog-labels'
+export { rangeAt } from './range-at'
 export {
   FindPanel,
   type FindFocusRequest,
@@ -100,6 +114,7 @@ export {
 export { findInText, foldCase, isWordChar, type FindOptions } from './find-text'
 export {
   useRibbonCollapse,
+  RibbonAiButton,
   RibbonCollapseButton,
   RibbonExpandButton,
   isRibbonCompactShortcut,
@@ -138,8 +153,9 @@ export {
   IconStop,
   type IconProps,
 } from './icons'
-export { InkPenGlyph, type InkPenGlyphKind } from './ink-pen-glyph'
-export { InkPenBarrel } from './ink-pen-barrel'
+export { InkPenBarrel, InkPenMenuIcon, type InkPenGlyphKind } from './ink-pen-barrel'
+export { InkPenProperties, InkPenRule } from './ink-pen-props'
+export { PENCIL_GRAIN_ALPHA, pencilGrain } from './ink-grain'
 export { Markdown, type MarkdownNav } from './Markdown'
 export {
   FILE_NAV_SCHEME,
@@ -185,6 +201,7 @@ export {
   type CropEdge,
   type CropFractions,
   type ImageDialogLabels,
+  type PictureSize,
 } from './image-dialogs'
 export { CROP_EDGE_LABELS } from './strings-crop-edges'
 export { ImageViewer, type ImageViewerLabels } from './image-viewer'
@@ -196,6 +213,16 @@ export {
   type PixelImage,
   type RGB,
 } from './cutout'
+export {
+  SUBJECT_TOLERANCE,
+  cutoutGuard,
+  cutoutGuardOf,
+  shownPixels,
+  type CutoutCounts,
+  type CutoutGuard,
+  type CutoutJudge,
+  type CutoutPicture,
+} from './cutout-guard'
 export {
   encodeAutoSaveOverride,
   isAutoSaveDefault,
@@ -222,8 +249,8 @@ export {
   type AiModelPickerSelection,
 } from './ai-model-picker-options'
 export { ProviderLogo } from './provider-logos'
-export { useRedactLabelField } from './use-redact-label'
-export type { RedactLabelField } from './use-redact-label'
+export { RedactDialog, type RedactDialogProps } from './RedactDialog'
+export { REDACT_LABELS } from './strings-redact'
 export { useScrollWindow } from './scroll-window'
 export { createImeEnterGuard, useImeEnterGuard, type ImeEnterGuard } from './ime-enter'
 export { IS_MAC_PLATFORM, isCommandKey } from './command-key'

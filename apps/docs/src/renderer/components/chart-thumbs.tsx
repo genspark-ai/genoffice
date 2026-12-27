@@ -105,7 +105,7 @@ const THUMBS: Record<ChartType, ReactNode> = {
   scatter: (
     <>
       {AXIS}
-      <g className="wd-f-blue" style={{ stroke: 'none' }}>
+      <g className="wd-f-blue-mark" style={{ stroke: 'none' }}>
         <rect x="13" y="29" width="3" height="3" />
         <rect x="18" y="23" width="3" height="3" />
         <rect x="23" y="26" width="3" height="3" />

@@ -131,6 +131,14 @@ export class XlsxSidecarClient {
     return this.request({ command: 'read_media', ...input })
   }
 
+  async oleObject(input: {
+    readonly sessionId: string
+    readonly visualId: string
+    readonly outputDir: string
+  }): Promise<unknown> {
+    return this.request({ command: 'ole_object', ...input }, ARCHIVE_TIMEOUT_MS)
+  }
+
   async convertWorkbook(input: {
     path: string
     targetPath: string
@@ -335,6 +343,11 @@ export class XlsxSidecarClient {
       child = spawn(this.binaryPath, [], {
         stdio: ['pipe', 'pipe', 'pipe'],
         windowsHide: true,
+        // for TODAY and NOW
+        env: {
+          ...process.env,
+          GENOFFICE_TIME_ZONE: Intl.DateTimeFormat().resolvedOptions().timeZone,
+        },
       })
     } catch (error) {
       // Synchronous spawn failures ("spawn UNKNOWN") carry no path in the

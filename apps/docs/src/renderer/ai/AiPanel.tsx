@@ -1052,8 +1052,13 @@ export function AiPanel({
       attachmentsRef.current = merged
       setAttachments(merged)
     }
-    if (preset.autoRun) runWith(preset.text)
-    else {
+    const running = loopRef.current?.busy || pendingSendRef.current
+    if (preset.autoRun && !running) runWith(preset.text)
+    else if (preset.autoRun) {
+      // a run is under way: the request waits in the composer, after what is typed there
+      setInput((typed) => (typed.trim() ? `${typed}\n${preset.text}` : preset.text))
+      inputRef.current?.focus()
+    } else {
       setInput(preset.text)
       inputRef.current?.focus()
     }

@@ -1803,7 +1803,7 @@ export async function writeLegacyDocx(
   body?: LegacyDocBody,
   styleDefs: LegacyStyleDef[] = [],
 ): Promise<Uint8Array> {
-  const zip = await JSZip.loadAsync(await buildBlankDocx())
+  const zip = await JSZip.loadAsync(await buildBlankDocx({ plainHeadings: true }))
   const documentFile = zip.file(DOCUMENT_PATH)
   if (!documentFile) throw new Error('the blank docx template has no word/document.xml')
   const template = await documentFile.async('string')

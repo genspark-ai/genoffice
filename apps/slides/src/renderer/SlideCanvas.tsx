@@ -3009,9 +3009,12 @@ function NodeView({
         ref={groupRef}
         opacity={dupDragging ? 0.5 : 1}
         {...common}
-        onDblClick={(e: Konva.KonvaEventObject<MouseEvent>) =>
+        onDblClick={(e: Konva.KonvaEventObject<MouseEvent>) => {
+          // Konva takes any two clicks on one shape within 400 ms, however far apart; the
+          // system knows better. Not for a tap: touch events carry no count.
+          if (e.evt.detail < 2) return
           onNodeDblClick(e, { x: e.evt.clientX, y: e.evt.clientY, select: 'word' })
-        }
+        }}
         onDblTap={onNodeDblClick}
       >
         {/* The selection frame is grabbable a few screen px around the box: half of the hairline border

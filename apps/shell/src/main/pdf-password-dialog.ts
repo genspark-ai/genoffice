@@ -81,7 +81,8 @@ export function promptPdfPassword(
 
   const win = new BrowserWindow({
     width: 440,
-    height: 312,
+    // two lines of prompt and two of error still fit
+    height: 264,
     ...(parent && !parent.isDestroyed() ? { parent, modal: true } : {}),
     frame: false,
     transparent: true,

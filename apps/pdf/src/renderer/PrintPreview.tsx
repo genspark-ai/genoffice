@@ -1,5 +1,6 @@
 /** The print dialog's preview: one printed sheet at a time, its paper size, and a way through the sheets. */
 import { useEffect, useRef, useState } from 'react'
+import { rangeAt } from '@genoffice/ui'
 import { FluentIcon } from './ribbon/fluent-icon'
 import type { PDFDocumentProxy, RenderTask } from 'pdfjs-dist'
 import { useI18n } from './i18n/locale'
@@ -7,9 +8,8 @@ import { openPdfFile } from './open-document'
 import type { PrintPreviewSource } from './usePrintJob'
 import { jobPaper, placeOnJobPaper } from '../shared/print-layout'
 
-/** the preview box, CSS pixels */
-const BOX_W = 300
-const BOX_H = 320
+/** the room for the sheet until the pane is measured, CSS pixels */
+const DEFAULT_ROOM = { width: 300, height: 320 }
 
 const PAPER_NAMES: [string, number, number][] = [
   ['A3', 841.89, 1190.55],
@@ -38,7 +38,19 @@ export function PrintPreview({
   const [reopened, setReopened] = useState(0)
   const [index, setIndex] = useState(0)
   const [sheetSize, setSheetSize] = useState<{ width: number; height: number } | null>(null)
+  const [room, setRoom] = useState(DEFAULT_ROOM)
+  const roomRef = useRef<HTMLDivElement | null>(null)
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
+
+  useEffect(() => {
+    if (!roomRef.current || typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(([entry]) => {
+      const { width, height } = entry!.contentRect
+      if (width > 0 && height > 0) setRoom({ width, height })
+    })
+    observer.observe(roomRef.current)
+    return () => observer.disconnect()
+  }, [])
 
   useEffect(() => {
     if (!source) {
@@ -100,7 +112,7 @@ export function PrintPreview({
         }
         const { sheet } = placed
         setSheetSize(sheet)
-        const fit = Math.min(BOX_W / sheet.width, BOX_H / sheet.height)
+        const fit = Math.min(room.width / sheet.width, room.height / sheet.height)
         const dpr = window.devicePixelRatio || 1
         const k = fit * dpr
         const viewport = page.getViewport({ scale: placed.scale * k })
@@ -122,7 +134,7 @@ export function PrintPreview({
       cancelled = true
       task?.cancel()
     }
-  }, [doc, pageNumber, firstNumber])
+  }, [doc, pageNumber, firstNumber, room])
 
   const number = new Intl.NumberFormat(lang, { maximumFractionDigits: 2 })
   const name = sheetSize && paperName(sheetSize.width, sheetSize.height)
@@ -130,52 +142,53 @@ export function PrintPreview({
     sheetSize &&
     `${name ? `${name} · ` : ''}${number.format(sheetSize.width / 72)} × ${number.format(sheetSize.height / 72)} in`
 
+  const ready = doc !== null && count > 0
+  const position = t('printPreviewSheet', { i: shown + 1, n: count })
   return (
-    <div className="pdf-print-preview">
-      {doc && count > 0 ? (
-        <>
-          <div className="pdf-print-preview-size">{size}</div>
-          <div className="pdf-print-preview-box">
-            <canvas
-              ref={canvasRef}
-              className={`pdf-print-preview-sheet${grayscale ? ' grayscale' : ''}`}
-            />
-          </div>
-          <div className="pdf-print-preview-nav">
-            <button
-              type="button"
-              className="pdf-modal-btn"
-              aria-label={t('printPrevSheet')}
-              disabled={shown === 0}
-              onClick={() => setIndex(shown - 1)}
-            >
-              <FluentIcon name="previous" size={16} />
-            </button>
-            <input
-              type="range"
-              min={0}
-              max={Math.max(0, count - 1)}
-              value={shown}
-              disabled={count < 2}
-              aria-label={t('printPreview')}
-              onChange={(e) => setIndex(Number(e.target.value))}
-            />
-            <button
-              type="button"
-              className="pdf-modal-btn"
-              aria-label={t('printNextSheet')}
-              disabled={shown >= count - 1}
-              onClick={() => setIndex(shown + 1)}
-            >
-              <FluentIcon name="next" size={16} />
-            </button>
-          </div>
-          <div className="pdf-print-preview-count">
-            {t('printPreviewSheet', { i: shown + 1, n: count })}
-          </div>
-        </>
-      ) : (
-        <div className="pdf-print-preview-none">{t('printPreviewNone')}</div>
+    <div className="pdf-print-pane">
+      {ready && <div className="pdf-print-paper-size">{size}</div>}
+      <div className="pdf-print-room" ref={roomRef}>
+        {ready ? (
+          <canvas ref={canvasRef} className={`pdf-print-sheet${grayscale ? ' grayscale' : ''}`} />
+        ) : (
+          t('printPreviewNone')
+        )}
+      </div>
+      {ready && (
+        <div className="pdf-print-nav">
+          <input
+            type="range"
+            min={0}
+            max={Math.max(0, count - 1)}
+            value={shown}
+            style={rangeAt(shown, 0, count - 1)}
+            disabled={count < 2}
+            aria-label={t('printPreview')}
+            aria-valuetext={position}
+            onChange={(e) => setIndex(Number(e.target.value))}
+          />
+          <button
+            type="button"
+            aria-label={t('printPrevSheet')}
+            title={t('printPrevSheet')}
+            disabled={shown === 0}
+            onClick={() => setIndex(shown - 1)}
+          >
+            <FluentIcon name="previous" size={16} />
+          </button>
+          <span title={position}>
+            {shown + 1} / {count}
+          </span>
+          <button
+            type="button"
+            aria-label={t('printNextSheet')}
+            title={t('printNextSheet')}
+            disabled={shown >= count - 1}
+            onClick={() => setIndex(shown + 1)}
+          >
+            <FluentIcon name="next" size={16} />
+          </button>
+        </div>
       )}
     </div>
   )

@@ -182,7 +182,7 @@ test('Set Up Show is saved in the file, and the show plays the range it names in
     await expect(dialog).toBeVisible()
     await dialog.locator('input[type="checkbox"]').first().check()
     await dialog.locator('input[name="setup-slides"]').nth(1).check()
-    const range = dialog.locator('.setup-show-range input[type="text"]')
+    const range = dialog.locator('.setup-show-range input[type="number"]')
     await range.nth(0).fill('2')
     await range.nth(1).fill('7')
     await expect(dialog.locator('button.primary')).toBeDisabled()

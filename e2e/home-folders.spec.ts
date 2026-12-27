@@ -111,7 +111,7 @@ test.describe('home folders panel', () => {
       })
       await finalRow.locator('.more-btn').click()
       await page.locator('.folder-menu button.danger').click()
-      await page.locator('.modal .btn-danger').click()
+      await page.locator('.home-modal .btn-danger').click()
       await expect(page.locator('.recent-list .recent-name', { hasText: 'Final' })).toHaveCount(0)
       expect(existsSync(join(root, 'Clients', 'Contracts', 'Final'))).toBe(false)
 

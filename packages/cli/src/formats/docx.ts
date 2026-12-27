@@ -1508,7 +1508,13 @@ export interface HeaderFooterSectionState {
   footerFirst: string | null
   headerEven: string | null
   footerEven: string | null
+  readOnly?: HeaderFooterReadOnly
 }
+
+/** per slot, the text of its text boxes and bound controls: shown, never set by set_header_footer */
+export type HeaderFooterReadOnly = Partial<
+  Record<'header' | 'footer' | 'headerFirst' | 'footerFirst' | 'headerEven' | 'footerEven', string>
+>
 
 export interface HeaderFooterState {
   header: string
@@ -1520,6 +1526,7 @@ export interface HeaderFooterState {
   titlePg: boolean
   evenOddHf: boolean
   multiSection: boolean
+  readOnly?: HeaderFooterReadOnly
   /**
    * Per-section text, indexed the way set_header_footer{section} addresses sections
    * (0-based, the order `docs read --sections` lists). An edit that targeted one
@@ -1629,6 +1636,33 @@ export function headerFooterState(doc: OpenDocument): HeaderFooterState {
     return v ? doc.mods.hfText.hfEditText(v) : ''
   }
   const sections = readSections(doc.parsed)
+  const readOnlyOf = (
+    values: Array<[keyof HeaderFooterReadOnly, HeaderFooter | null | undefined]>,
+  ): { readOnly?: HeaderFooterReadOnly } => {
+    const readOnly: HeaderFooterReadOnly = {}
+    for (const [slot, value] of values) {
+      const text = value ? doc.mods.hfText.hfShownOnlyText(value) : ''
+      if (text) readOnly[slot] = text
+    }
+    return Object.keys(readOnly).length > 0 ? { readOnly } : {}
+  }
+  const slots = (first: boolean, pick: (slot: HfSlot) => HeaderFooter | null | undefined) =>
+    readOnlyOf([
+      ['header', pick('header')],
+      ['footer', pick('footer')],
+      ['headerFirst', first ? pick('headerFirst') : null],
+      ['footerFirst', first ? pick('footerFirst') : null],
+      ['headerEven', side.evenOddHf ? pick('headerEven') : null],
+      ['footerEven', side.evenOddHf ? pick('footerEven') : null],
+    ])
+  const VIEW: Record<HfSlot, ['header' | 'footer', HfView]> = {
+    header: ['header', 'default'],
+    footer: ['footer', 'default'],
+    headerFirst: ['header', 'first'],
+    footerFirst: ['footer', 'first'],
+    headerEven: ['header', 'even'],
+    footerEven: ['footer', 'even'],
+  }
   return {
     header: textOf('header'),
     footer: textOf('footer'),
@@ -1639,6 +1673,7 @@ export function headerFooterState(doc: OpenDocument): HeaderFooterState {
     titlePg: side.titlePg,
     evenOddHf: side.evenOddHf,
     multiSection: sections.length > 1,
+    ...slots(side.titlePg, (slot) => side.hf[slot]),
     sections: sections.map((section, index) => ({
       index,
       firstBlock: section.firstBlockIndex,
@@ -1649,6 +1684,7 @@ export function headerFooterState(doc: OpenDocument): HeaderFooterState {
       footerFirst: section.titlePg ? sectionHfText(doc, sections, index, 'footer', 'first') : null,
       headerEven: side.evenOddHf ? sectionHfText(doc, sections, index, 'header', 'even') : null,
       footerEven: side.evenOddHf ? sectionHfText(doc, sections, index, 'footer', 'even') : null,
+      ...slots(section.titlePg, (slot) => resolveSectionHf(doc, sections, index, ...VIEW[slot])),
     })),
     watermark: watermarkState(doc),
   }
@@ -2018,7 +2054,7 @@ const CONTENT_NOTES: Record<(typeof CONTENT_OPS)[number], string> = {
   edit_chart:
     'change the data of a chart block (`genoffice docs read` lists blocks with kind "chart"); counts must match the original, null keeps a position',
   set_header_footer:
-    'plain text, \\n between lines, {PAGE} / {NUMPAGES} become page-number fields, "" clears; view first/even switches the different-first-page / odd-even setting on; section picks one section (0-based, `genoffice docs read --sections`; omitted = the trailing section); `genoffice docs read --header-footer` shows the text of every section',
+    'plain text, \\n between lines, {PAGE} / {NUMPAGES} become page-number fields, "" clears; pictures, text boxes, data-bound controls and table rows are not part of the text and stay as they are (`genoffice docs read --header-footer` returns text-box and bound-control text under readOnly; it cannot be set here); view first/even switches the different-first-page / odd-even setting on; section picks one section (0-based, `genoffice docs read --sections`; omitted = the trailing section); `genoffice docs read --header-footer` shows the text of every section',
   set_page_setup:
     'paper (A3/A4/A5/B5/Letter/Legal/Tabloid) or width/height, orientation, margins {top,right,bottom,left,header,footer,gutter}, columns {count,spacing}, titlePg, pageNumberStart/pageNumberFormat; lengths as "2.54cm" / "1in" / "72pt" or twips; section or blockIndex picks one section, neither = all; `genoffice docs read --sections` lists them',
   insert_section_break:

@@ -2,13 +2,20 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { HeuristicMetrics, layoutText, makeViewport } from '@genoffice/pptx-render'
-import type { Paragraph } from '@genoffice/pptx-engine'
+import { REDACT_LABELS } from '@genoffice/ui'
+import { parseSlide, patchTextElementXml } from '@genoffice/pptx-engine'
+import type { Paragraph, TextElement } from '@genoffice/pptx-engine'
 import type { RenderNode, RenderSlide, ShapeRenderNode } from '@genoffice/pptx-render'
 import { applyEditParagraphs } from '@genoffice/pptx-ops'
 import { TextEditOverlay } from '../src/renderer/TextEditOverlay'
 import { buildCtxItems } from '../src/renderer/context-menu-items'
 import { RedactDialog } from '../src/renderer/components/RedactDialog'
 import * as redactActions from '../src/renderer/redact-actions'
+import {
+  createSlidesSkill,
+  formatSlideDump,
+  type DeckAccess,
+} from '../src/renderer/ai/slides-skill'
 import { t } from '../src/renderer/i18n/locale'
 import type { CtxItem } from '../src/renderer/components/ContextMenu'
 import type { ActionCtx, CtxMenuState, RedactDialogState } from '../src/renderer/action-context'
@@ -67,6 +74,7 @@ function textNode(paragraphs: Paragraph[]): ShapeRenderNode {
     id: 'r1',
     sourceId: 's1',
     box: { x: 0, y: 0, w: 600, h: 60 },
+    fill: { kind: 'none' },
     text: { lines },
   } as unknown as ShapeRenderNode
 }
@@ -148,6 +156,7 @@ function actionCtx(over: Partial<ActionCtx> = {}): ActionCtx {
   const state: { redactDialog: ActionCtx['redactDialog'] } = { redactDialog: null }
   return {
     editing: { sourceId: 's1' },
+    slides: [],
     setStatus: vi.fn(),
     get redactDialog() {
       return state.redactDialog
@@ -452,14 +461,16 @@ describe('the dialog', () => {
   const openDialog = () => {
     const onSubmit = vi.fn()
     const onCancel = vi.fn()
-    mount(createElement(RedactDialog, { seed: '', onSubmit, onCancel }))
+    mount(
+      createElement(RedactDialog, { selection: 'Jane Doe', usedLabels: [], onSubmit, onCancel }),
+    )
     return {
       onSubmit,
       onCancel,
       input: document.querySelector('.modal input') as HTMLInputElement,
-      preview: document.querySelector('.redact-preview') as HTMLElement,
+      preview: document.querySelector('.redact-dialog-preview') as HTMLElement,
       // not named `confirm`: jsdom defines a global confirm() that would shadow it
-      confirmBtn: document.querySelector('.modal-actions button.primary') as HTMLButtonElement,
+      confirmBtn: document.querySelector('.modal-actions button.btn-primary') as HTMLButtonElement,
     }
   }
 
@@ -482,5 +493,119 @@ describe('the dialog', () => {
   it('caps the label at the length the placeholder can carry', () => {
     const { input } = openDialog()
     expect(input.maxLength).toBe(40)
+  })
+})
+
+describe('hiding under the default name', () => {
+  const NAME = REDACT_LABELS.zh.defaultName
+  const slideOf = (...nodes: RenderNode[]): RenderSlide =>
+    ({ index: 0, widthPx: 1280, heightPx: 720, scale: 1, nodes }) as unknown as RenderSlide
+
+  /** everything about the deck that goes into a request */
+  function sentToModel(slides: RenderSlide[]): string {
+    const skill = createSlidesSkill({
+      getSlides: () => slides,
+      getCurrent: () => 0,
+      getSelectedIds: () => [],
+    } as unknown as DeckAccess)
+    return [skill.systemPrompt, skill.buildContext!(), ...slides.map(formatSlideDump)].join('\n')
+  }
+
+  /** right-click the words, open the dialog, press Hide as it stands; returns the name */
+  function hideAsOffered(ctx: ActionCtx, editor: HTMLElement, words: string): string {
+    selectText(editor, words)
+    rightClick(editor)
+    act(() => redactActions.openTextRedaction(ctx))
+    const { selection, usedLabels } = ctx.redactDialog!
+    expect(selection).toBe(words)
+    const dialog = mount(
+      createElement(RedactDialog, {
+        selection,
+        usedLabels,
+        onSubmit: (label) => void redactActions.applyRedaction(ctx, label),
+        onCancel: () => {},
+      }),
+    )
+    const label = dialog.querySelector('input')!.value
+    act(() => dialog.querySelector<HTMLButtonElement>('.btn-primary')!.click())
+    const { root } = roots.pop()!
+    act(() => root.unmount())
+    dialog.remove()
+    return label
+  }
+
+  function edit(paragraphs: Paragraph[]) {
+    const onCommit = vi.fn()
+    const container = mount(
+      createElement(TextEditOverlay, {
+        node: textNode(paragraphs),
+        scale: 1,
+        onCommit,
+        onCancel: vi.fn(),
+        onContextMenu: vi.fn(),
+      }),
+    )
+    const editor = makeSelectable(container.querySelector('.slide-text-editor') as HTMLElement)
+    const commit = (): Paragraph[] => {
+      act(() => {
+        editor.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+      })
+      return applyEditParagraphs(paragraphs, onCommit.mock.calls.at(-1)![0] as EditParagraph[])
+    }
+    return { editor, commit }
+  }
+
+  it('sends the model the names only, a new one for each place of one edit', () => {
+    const { editor, commit } = edit([{ runs: [{ text: `Call ${SECRET} or Jane` }] }])
+    const ctx = actionCtx()
+    expect(hideAsOffered(ctx, editor, SECRET)).toBe(`${NAME} 1`)
+    expect(hideAsOffered(ctx, editor, 'Jane')).toBe(`${NAME} 2`)
+    const sent = sentToModel([slideOf(textNode(commit()))])
+    expect(sent).not.toContain(SECRET)
+    expect(sent).not.toContain('Jane')
+    expect(sent).toContain(`{{${NAME} 1}}`)
+    expect(sent).toContain(`{{${NAME} 2}}`)
+  })
+
+  it('counts other slides and table cells, and names a picture without its shape name', () => {
+    const picture = { type: 'picture', id: 'r2', sourceId: 'p1', name: `Card ${SECRET}` }
+    const cell = { text: textNode([{ runs: [{ text: 'x', redact: `${NAME} 4` }] }]).text, y: 0 }
+    const slides = [
+      slideOf(picture as unknown as RenderNode),
+      slideOf({ type: 'table', id: 'r3', sourceId: 't1', cells: [cell] } as unknown as RenderNode),
+    ]
+    const ctx = actionCtx({
+      slides,
+      findNodeCtx: () => ({ node: slides[0]!.nodes[0]! }),
+    } as unknown as Partial<ActionCtx>)
+    void redactActions.toggleElementRedaction(ctx, 'p1')
+    const { selection, usedLabels } = ctx.redactDialog!
+    expect(selection).toBe(`Card ${SECRET}`)
+    const dialog = mount(
+      createElement(RedactDialog, { selection, usedLabels, onSubmit: vi.fn(), onCancel: vi.fn() }),
+    )
+    expect(dialog.querySelector('input')!.value).toBe(`${NAME} 5`)
+  })
+
+  it('goes on counting in a file that was saved and opened again', () => {
+    const { editor, commit } = edit([{ runs: [{ text: `Call ${SECRET} or Jane` }] }])
+    hideAsOffered(actionCtx(), editor, SECRET)
+    const parse = (shape: string) =>
+      parseSlide({
+        path: 'ppt/slides/slide1.xml',
+        slideXml:
+          '<?xml version="1.0"?><p:sld xmlns:p="p" xmlns:a="a" xmlns:r="r"><p:cSld><p:spTree>' +
+          `<p:nvGrpSpPr/><p:grpSpPr/>${shape}</p:spTree></p:cSld></p:sld>`,
+        ctx: {},
+      }).elements[0] as TextElement
+    const shape = parse(
+      '<p:sp><p:nvSpPr><p:cNvPr id="2" name="s"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr/>' +
+        `<p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:r><a:t>Call ${SECRET} or Jane</a:t></a:r></a:p></p:txBody></p:sp>`,
+    )
+    shape.text!.paragraphs = commit()
+    const reopened = parse(patchTextElementXml(shape, shape.anchor.originalXml)).text!.paragraphs
+    const next = edit(reopened)
+    const ctx = actionCtx({ slides: [slideOf(textNode(reopened))] })
+    expect(hideAsOffered(ctx, next.editor, 'Jane')).toBe(`${NAME} 2`)
   })
 })

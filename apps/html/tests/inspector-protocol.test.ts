@@ -17,4 +17,24 @@ describe('isFromInspector', () => {
     expect(isFromInspector({ type: 'gx:ready', version: '3' })).toBe(false)
     expect(isFromInspector({ type: 'gx:ready', version: Number.NaN })).toBe(false)
   })
+
+  it('accepts the report of the Find key, which is its tag and the version', () => {
+    expect(isFromInspector({ type: 'gx:find', version: 3 })).toBe(true)
+    expect(isFromInspector({ type: 'gx:find', version: 0 })).toBe(true)
+  })
+
+  it('rejects a malformed report of the Find key', () => {
+    // No version, or one that is not a finite number.
+    expect(isFromInspector({ type: 'gx:find' })).toBe(false)
+    expect(isFromInspector({ type: 'gx:find', version: '3' })).toBe(false)
+    expect(isFromInspector({ type: 'gx:find', version: null })).toBe(false)
+    expect(isFromInspector({ type: 'gx:find', version: Number.POSITIVE_INFINITY })).toBe(false)
+    // The tag is matched as it is written, and only as a string.
+    expect(isFromInspector({ type: 'gx:Find', version: 3 })).toBe(false)
+    expect(isFromInspector({ type: 'find', version: 3 })).toBe(false)
+    expect(isFromInspector({ type: ['gx:find'], version: 3 })).toBe(false)
+    // Not an object at all.
+    expect(isFromInspector('gx:find')).toBe(false)
+    expect(isFromInspector(undefined)).toBe(false)
+  })
 })

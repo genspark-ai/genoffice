@@ -3,6 +3,7 @@
  * Text (face, size, bold, italic, transparency, color, layout), with a page
  * preview drawn through the same helpers the page preview and save use.
  */
+import { fieldLabel, rangeAt } from '@genoffice/ui'
 import { useEffect, useState } from 'react'
 import {
   pictureWatermarkPreviewImage,
@@ -17,7 +18,8 @@ import { useI18n } from '../i18n/locale'
 import { fontFamiliesFor } from '../font-list'
 import { hfWashoutFilter, wordArtSvgMarkup } from '../editor/hf-dom'
 import { imageSizeOf } from './ribbon-tabs'
-import { useModalKeys } from './modal-keys'
+import { ColorDropdown } from './ColorDropdown'
+import { isSubmitEnter, useModalKeys } from './modal-keys'
 
 type Mode = 'none' | 'picture' | 'text'
 
@@ -272,26 +274,21 @@ export function WatermarkDialog({
   const picOn = mode === 'picture'
 
   return (
-    <div
-      className="modal-backdrop"
-      ref={modalKeys.ref}
-      onKeyDown={modalKeys.onKeyDown}
-      onMouseDown={(e) => e.target === e.currentTarget && onClose()}
-    >
+    <div className="modal-backdrop" ref={modalKeys.ref} onKeyDown={modalKeys.onKeyDown}>
       <div
-        className="modal watermark-dialog"
+        className="modal watermark-dialog dlg pg-dlg"
         role="dialog"
         aria-label={t('ribbonWatermarkDialogTitle')}
       >
         <h2>{t('ribbonWatermarkDialogTitle')}</h2>
-        <div className="wm-body">
+        <div className="wm-body dlg-body">
           <div className="wm-form">
-            <label className="wm-mode">
+            <label className="wm-mode dlg-check">
               <input type="radio" checked={mode === 'none'} onChange={() => setMode('none')} />
               {t('ribbonWatermarkNone')}
             </label>
 
-            <label className="wm-mode">
+            <label className="wm-mode dlg-check">
               <input type="radio" checked={picOn} onChange={() => setMode('picture')} />
               {t('ribbonWatermarkPicture')}
             </label>
@@ -308,37 +305,40 @@ export function WatermarkDialog({
               </div>
               {pickError && <div className="modal-error">{t('ribbonImageLoadFail')}</div>}
               <div className="wm-row">
-                <span className="wm-label">{t('ribbonWatermarkScale')}</span>
-                <select
-                  disabled={!picOn}
-                  value={scale}
-                  onChange={(e) =>
-                    setScale(e.target.value === 'auto' ? 'auto' : Number(e.target.value))
-                  }
-                >
-                  <option value="auto">{t('ribbonWatermarkAuto')}</option>
-                  {(scale === 'auto' || SCALES.includes(scale)
-                    ? SCALES
-                    : [...SCALES, scale].sort((a, b) => b - a)
-                  ).map((s) => (
-                    <option key={s} value={s}>
-                      {s}%
-                    </option>
-                  ))}
-                </select>
-                <label className="wm-check">
-                  <input
-                    type="checkbox"
+                <span className="wm-label">{fieldLabel(t('ribbonWatermarkScale'))}</span>
+                <span className="wm-ctl">
+                  {' '}
+                  <select
                     disabled={!picOn}
-                    checked={washout}
-                    onChange={(e) => setWashout(e.target.checked)}
-                  />
-                  {t('ribbonWatermarkWashout')}
-                </label>
+                    value={scale}
+                    onChange={(e) =>
+                      setScale(e.target.value === 'auto' ? 'auto' : Number(e.target.value))
+                    }
+                  >
+                    <option value="auto">{t('ribbonWatermarkAuto')}</option>
+                    {(scale === 'auto' || SCALES.includes(scale)
+                      ? SCALES
+                      : [...SCALES, scale].sort((a, b) => b - a)
+                    ).map((s) => (
+                      <option key={s} value={s}>
+                        {s}%
+                      </option>
+                    ))}
+                  </select>
+                  <label className="wm-check dlg-check">
+                    <input
+                      type="checkbox"
+                      disabled={!picOn}
+                      checked={washout}
+                      onChange={(e) => setWashout(e.target.checked)}
+                    />
+                    {t('ribbonWatermarkWashout')}
+                  </label>
+                </span>
               </div>
             </div>
 
-            <label className="wm-mode">
+            <label className="wm-mode dlg-check">
               <input type="radio" checked={textOn} onChange={() => setMode('text')} />
               {t('ribbonWatermarkText')}
             </label>
@@ -346,12 +346,13 @@ export function WatermarkDialog({
               <div className="wm-row">
                 <input
                   type="text"
+                  className="dlg-input"
                   list="wm-text-presets"
                   disabled={!textOn}
                   value={text}
                   placeholder={t('ribbonWatermarkPh')}
                   onChange={(e) => setText(e.target.value)}
-                  onKeyDown={(e) => e.key === 'Enter' && submit()}
+                  onKeyDown={(e) => isSubmitEnter(e) && submit()}
                   autoFocus={textOn}
                 />
                 <datalist id="wm-text-presets">
@@ -361,109 +362,123 @@ export function WatermarkDialog({
                 </datalist>
               </div>
               <div className="wm-row">
-                <span className="wm-label">{t('ribbonWatermarkFont')}</span>
-                <select disabled={!textOn} value={font} onChange={(e) => setFont(e.target.value)}>
-                  {fontOptions.map((f) => (
-                    <option key={f} value={f} style={{ fontFamily: f }}>
-                      {f}
-                    </option>
-                  ))}
-                </select>
+                <span className="wm-label">{fieldLabel(t('ribbonWatermarkFont'))}</span>
+                <span className="wm-ctl">
+                  {' '}
+                  <select disabled={!textOn} value={font} onChange={(e) => setFont(e.target.value)}>
+                    {fontOptions.map((f) => (
+                      <option key={f} value={f} style={{ fontFamily: f }}>
+                        {f}
+                      </option>
+                    ))}
+                  </select>
+                </span>
               </div>
               <div className="wm-row">
-                <span className="wm-label">{t('ribbonWatermarkSize')}</span>
-                <select
-                  className="wm-size"
-                  disabled={!textOn}
-                  value={size}
-                  onChange={(e) =>
-                    setSize(e.target.value === 'auto' ? 'auto' : Number(e.target.value))
-                  }
-                >
-                  <option value="auto">{t('ribbonWatermarkAuto')}</option>
-                  {(size === 'auto' || SIZES.includes(size)
-                    ? SIZES
-                    : [...SIZES, size].sort((a, b) => a - b)
-                  ).map((s) => (
-                    <option key={s} value={s}>
-                      {s}
-                    </option>
-                  ))}
-                </select>
-                <label className="wm-check">
-                  <input
-                    type="checkbox"
+                <span className="wm-label">{fieldLabel(t('ribbonWatermarkSize'))}</span>
+                <span className="wm-ctl">
+                  {' '}
+                  <select
+                    className="wm-size"
                     disabled={!textOn}
-                    checked={bold}
-                    onChange={(e) => setBold(e.target.checked)}
-                  />
-                  {t('appFontBold')}
-                </label>
-                <label className="wm-check">
-                  <input
-                    type="checkbox"
-                    disabled={!textOn}
-                    checked={italic}
-                    onChange={(e) => setItalic(e.target.checked)}
-                  />
-                  {t('appFontItalic')}
-                </label>
+                    value={size}
+                    onChange={(e) =>
+                      setSize(e.target.value === 'auto' ? 'auto' : Number(e.target.value))
+                    }
+                  >
+                    <option value="auto">{t('ribbonWatermarkAuto')}</option>
+                    {(size === 'auto' || SIZES.includes(size)
+                      ? SIZES
+                      : [...SIZES, size].sort((a, b) => a - b)
+                    ).map((s) => (
+                      <option key={s} value={s}>
+                        {s}
+                      </option>
+                    ))}
+                  </select>
+                  <label className="wm-check dlg-check">
+                    <input
+                      type="checkbox"
+                      disabled={!textOn}
+                      checked={bold}
+                      onChange={(e) => setBold(e.target.checked)}
+                    />
+                    {t('appFontBold')}
+                  </label>
+                  <label className="wm-check dlg-check">
+                    <input
+                      type="checkbox"
+                      disabled={!textOn}
+                      checked={italic}
+                      onChange={(e) => setItalic(e.target.checked)}
+                    />
+                    {t('appFontItalic')}
+                  </label>
+                </span>
               </div>
               <div className="wm-row">
-                <span className="wm-label">{t('ribbonWatermarkTransparency')}</span>
-                <input
-                  type="range"
-                  min={0}
-                  max={100}
-                  disabled={!textOn}
-                  value={transparency}
-                  onChange={(e) => setTransparency(Number(e.target.value))}
-                  aria-label={t('ribbonWatermarkTransparency')}
-                />
-                <input
-                  type="number"
-                  className="wm-pct"
-                  min={0}
-                  max={100}
-                  disabled={!textOn}
-                  value={transparency}
-                  onChange={(e) =>
-                    setTransparency(Math.max(0, Math.min(100, Number(e.target.value) || 0)))
-                  }
-                />
-                <span className="wm-unit">%</span>
+                <span className="wm-label">{fieldLabel(t('ribbonWatermarkTransparency'))}</span>
+                <span className="wm-ctl">
+                  {' '}
+                  <input
+                    type="range"
+                    min={0}
+                    max={100}
+                    disabled={!textOn}
+                    value={transparency}
+                    style={rangeAt(transparency, 0, 100)}
+                    onChange={(e) => setTransparency(Number(e.target.value))}
+                    aria-label={t('ribbonWatermarkTransparency')}
+                  />
+                  <input
+                    type="number"
+                    className="wm-pct"
+                    min={0}
+                    max={100}
+                    disabled={!textOn}
+                    value={transparency}
+                    onChange={(e) =>
+                      setTransparency(Math.max(0, Math.min(100, Number(e.target.value) || 0)))
+                    }
+                  />
+                  <span className="wm-unit">%</span>
+                </span>
               </div>
               <div className="wm-row">
-                <span className="wm-label">{t('ribbonWatermarkFontColor')}</span>
-                <input
-                  type="color"
-                  className="font-color-input wm-color"
-                  disabled={!textOn}
-                  value={`#${color}`}
-                  onChange={(e) => setColor(e.target.value.slice(1))}
-                  aria-label={t('ribbonWatermarkFontColor')}
-                />
+                <span className="wm-label">{fieldLabel(t('ribbonWatermarkFontColor'))}</span>
+                <span className="wm-ctl">
+                  {' '}
+                  <ColorDropdown
+                    value={color.toUpperCase()}
+                    ariaLabel={t('ribbonWatermarkFontColor')}
+                    disabled={!textOn}
+                    onPick={(hex) => hex && setColor(hex)}
+                  />
+                </span>
               </div>
               <div className="wm-row">
-                <span className="wm-label">{t('ribbonWatermarkOrientation')}</span>
-                <label className="wm-check">
-                  <input
-                    type="radio"
-                    disabled={!textOn}
-                    checked={!diagonal}
-                    onChange={() => setDiagonal(false)}
-                  />
-                  {t('ribbonWatermarkHorizontal')}
-                </label>
-                <label className="wm-check">
-                  <input
-                    type="radio"
-                    disabled={!textOn}
-                    checked={diagonal}
-                    onChange={() => setDiagonal(true)}
-                  />
-                  {t('ribbonWatermarkDiagonal')}
-                </label>
+                <span className="wm-label">{fieldLabel(t('ribbonWatermarkOrientation'))}</span>
+                <span className="wm-ctl wm-stack">
+                  {' '}
+                  <label className="wm-check dlg-check">
+                    <input
+                      type="radio"
+                      disabled={!textOn}
+                      checked={!diagonal}
+                      onChange={() => setDiagonal(false)}
+                    />
+                    {t('ribbonWatermarkHorizontal')}
+                  </label>
+                  <label className="wm-check dlg-check">
+                    <input
+                      type="radio"
+                      disabled={!textOn}
+                      checked={diagonal}
+                      onChange={() => setDiagonal(true)}
+                    />
+                    {t('ribbonWatermarkDiagonal')}
+                  </label>
+                </span>
               </div>
             </div>
           </div>
@@ -483,10 +498,12 @@ export function WatermarkDialog({
 }
 
 const PREVIEW_HEIGHT_PX = 340
-const PREVIEW_LINES = 36
+const PREVIEW_PARAGRAPHS = 11
+const PREVIEW_FONT_PT = 11
 
-/** scaled page: grey body lines inside the margin box, the watermark centered on it */
+/** scaled page: sample text inside the margin box as in Word, the watermark centered behind it */
 function WatermarkPagePreview({ box, image }: { box: WatermarkPageBox; image: HfImage | null }) {
+  const { t } = useI18n()
   const k = PREVIEW_HEIGHT_PX / box.pageHeightPt
   const pageW = box.pageWidthPt * k
   const marginW = box.marginWidthPt * k
@@ -536,9 +553,13 @@ function WatermarkPagePreview({ box, image }: { box: WatermarkPageBox; image: Hf
           ) : (
             <img className="wm-preview-mark" alt="" src={image.dataUrl} style={wmStyle} />
           ))}
-        <div className="wm-preview-lines">
-          {Array.from({ length: PREVIEW_LINES }, (_, i) => (
-            <span key={i} style={i % 4 === 3 ? { width: '55%' } : undefined} />
+        <div
+          className="wm-preview-text"
+          aria-hidden="true"
+          style={{ fontSize: PREVIEW_FONT_PT * k }}
+        >
+          {Array.from({ length: PREVIEW_PARAGRAPHS }, (_, i) => (
+            <p key={i}>{Array(5).fill(t('appSampleSentence')).join(' ')}</p>
           ))}
         </div>
       </div>

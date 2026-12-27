@@ -407,34 +407,13 @@
   background: var(--surface);
 }
 
-/* Shared dropdown (@genoffice/ui gs-dd) in settings rows: borderless text
- * trigger matching the old .set-select-wrap look */
+/* lists and number fields are .gs-controls (@genoffice/ui/dialog.css); here only their place in a row */
 .set-dd {
   flex-shrink: 0;
 }
 
-.set-dd .gs-dd-btn {
-  height: auto;
-  gap: 6px;
-  padding: 4px 8px;
-  border: none;
-  border-radius: 6px;
-  background: none;
-  font-size: 14px;
-  color: var(--text-primary);
-}
-
-.set-dd .gs-dd-btn:hover,
-.set-dd .gs-dd-btn:focus-visible {
-  background: var(--bg-hover);
-}
-
 .set-dd .gs-dd-pop {
   min-width: 180px;
-}
-
-.set-dd .gs-dd-item {
-  font-size: 13px;
 }
 
 /* brand mark in the AI provider dropdown (trigger value + option rows are
@@ -444,7 +423,7 @@
   display: inline-flex;
   width: 16px;
   height: 16px;
-  margin-right: 8px;
+  margin-inline-end: 8px;
   color: var(--text-primary);
 }
 
@@ -517,19 +496,9 @@
   background: var(--surface);
 }
 
-.set-num {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  flex-shrink: 0;
-  font-size: 13px;
-  color: var(--text-secondary);
-}
-
-.set-num-input {
-  width: 64px;
-  min-width: 0;
-  text-align: right;
+.set-field > .number-spin {
+  flex: none;
+  width: 160px;
 }
 
 .set-input:focus {
@@ -1128,8 +1097,7 @@
     min-width: 0;
   }
 
-  .set-pane-ai-model .set-num-input {
-    width: 64px;
+  .set-pane-ai-model .number-spin {
     align-self: flex-end;
   }
 

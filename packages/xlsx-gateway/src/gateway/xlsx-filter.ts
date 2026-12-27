@@ -5,6 +5,8 @@
 /// part instead (Excel stores table filters there, never on the worksheet) —
 /// see `applyTableFilterState` and `applyRowVisibilityState`.
 
+import { areaOnGrid } from '../shared/grid-bounds'
+
 export class FilterEditError extends Error {}
 
 interface CellArea {
@@ -251,7 +253,8 @@ function insertEmptyHiddenRows(worksheetXml: string, rowNumbers: readonly number
   throw new FilterEditError('Worksheet has no sheetData element.')
 }
 
-function toRef(range: CellArea): string {
+function toRef(area: CellArea): string {
+  const range = areaOnGrid(area)
   return (
     `${columnToLetters(range.startColumn)}${range.startRow + 1}` +
     `:${columnToLetters(range.endColumn)}${range.endRow + 1}`

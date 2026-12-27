@@ -120,8 +120,8 @@ export function redactLabelsOf(slide: { nodes: RenderNode[] }): string[] {
         seen.add(n.redact)
         continue
       }
-      if (!isTextNode(n)) continue
-      for (const line of linesOf(n)) {
+      const holders = n.type === 'table' ? n.cells : isTextNode(n) ? [n] : []
+      for (const line of holders.flatMap(linesOf)) {
         for (const r of line.runs) if (r.redact) seen.add(r.redact)
       }
     }

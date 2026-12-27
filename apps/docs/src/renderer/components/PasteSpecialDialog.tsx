@@ -1,4 +1,5 @@
 /** Paste ▸ Paste Special…: the clipboard flavors actually present, pasted as the chosen one. */
+import { fieldLabel } from '@genoffice/ui'
 import { useEffect, useState } from 'react'
 import type { Editor } from '@tiptap/core'
 import {
@@ -89,85 +90,82 @@ export function PasteSpecialDialog({ editor, onClose }: { editor: Editor; onClos
   }
 
   return (
-    <div
-      className="modal-backdrop"
-      ref={keys.ref}
-      onKeyDown={keys.onKeyDown}
-      onMouseDown={(e) => e.target === e.currentTarget && onClose()}
-    >
+    <div className="modal-backdrop" ref={keys.ref} onKeyDown={keys.onKeyDown}>
       <div
         className="modal protect-dialog paste-special-dialog"
         role="dialog"
         aria-label={t('ribbonPasteSpecialTitle')}
       >
         <h2>{t('ribbonPasteSpecialTitle')}</h2>
-        <p className="paste-special-source">
-          {t('ribbonPasteSpecialSource')}{' '}
-          <span>
-            {(payload && clipboardSource(payload.html)) || t('ribbonPasteSpecialUnknown')}
-          </span>
-        </p>
-        <div className="paste-special-modes">
-          <label className="protect-check">
-            <input
-              type="radio"
-              name="paste-special-mode"
-              checked={!asLink}
-              onChange={() => setAsLink(false)}
-            />
-            <span className="ctl" aria-hidden="true" />
-            {t('ribbonPaste')}
-          </label>
-          <label className="protect-check">
-            <input
-              type="radio"
-              name="paste-special-mode"
-              checked={asLink}
-              disabled={!linkable}
-              onChange={() => {
-                setAsLink(true)
-                setGone(false)
-              }}
-            />
-            <span className="ctl" aria-hidden="true" />
-            {t('ribbonPasteLink')}
-          </label>
-        </div>
-        <label className="paste-special-as">
-          {t('ribbonPasteSpecialAs')}
-          <select
-            size={4}
-            aria-label={t('ribbonPasteSpecialAs')}
-            value={chosen ?? ''}
-            onChange={(e) => setFlavor(e.target.value as Flavor)}
-            onDoubleClick={() => void ok()}
-          >
-            {flavors.map((f) => (
-              <option key={f} value={f}>
-                {t(LABELS[f])}
-              </option>
-            ))}
-          </select>
-        </label>
-        <Unavailable id="paste-special.display-as-icon">
-          <label className="protect-check">
-            <input type="checkbox" disabled />
-            <span className="ctl" aria-hidden="true" />
-            {t('ribbonPasteDisplayAsIcon')}
-          </label>
-        </Unavailable>
-        <p className="fld-hint paste-special-result">
-          {payload && flavors.length === 0
-            ? t('ribbonPasteSpecialEmpty')
-            : chosen
-              ? `${t(DESCRIPTIONS[chosen])}${asLink ? ` ${t('ribbonPasteLinkResult')}` : ''}`
-              : ''}
-        </p>
-        {gone && (
-          <p className="fld-hint paste-special-gone" role="alert">
-            {t('ribbonPasteLinkGone')}
+        <div className="dlg-body">
+          <p className="paste-special-source">
+            {fieldLabel(t('ribbonPasteSpecialSource'))}{' '}
+            <span>
+              {(payload && clipboardSource(payload.html)) || t('ribbonPasteSpecialUnknown')}
+            </span>
           </p>
-        )}
+          <div className="paste-special-modes">
+            <label className="protect-check">
+              <input
+                type="radio"
+                name="paste-special-mode"
+                checked={!asLink}
+                onChange={() => setAsLink(false)}
+              />
+              <span className="ctl" aria-hidden="true" />
+              {t('ribbonPaste')}
+            </label>
+            <label className="protect-check">
+              <input
+                type="radio"
+                name="paste-special-mode"
+                checked={asLink}
+                disabled={!linkable}
+                onChange={() => {
+                  setAsLink(true)
+                  setGone(false)
+                }}
+              />
+              <span className="ctl" aria-hidden="true" />
+              {t('ribbonPasteLink')}
+            </label>
+          </div>
+          <label className="paste-special-as">
+            {fieldLabel(t('ribbonPasteSpecialAs'))}
+            <select
+              size={4}
+              aria-label={t('ribbonPasteSpecialAs')}
+              value={chosen ?? ''}
+              onChange={(e) => setFlavor(e.target.value as Flavor)}
+              onDoubleClick={() => void ok()}
+            >
+              {flavors.map((f) => (
+                <option key={f} value={f}>
+                  {t(LABELS[f])}
+                </option>
+              ))}
+            </select>
+          </label>
+          <Unavailable id="paste-special.display-as-icon">
+            <label className="protect-check">
+              <input type="checkbox" disabled />
+              <span className="ctl" aria-hidden="true" />
+              {t('ribbonPasteDisplayAsIcon')}
+            </label>
+          </Unavailable>
+          <p className="fld-hint paste-special-result">
+            {payload && flavors.length === 0
+              ? t('ribbonPasteSpecialEmpty')
+              : chosen
+                ? `${t(DESCRIPTIONS[chosen])}${asLink ? ` ${t('ribbonPasteLinkResult')}` : ''}`
+                : ''}
+          </p>
+          {gone && (
+            <p className="fld-hint paste-special-gone" role="alert">
+              {t('ribbonPasteLinkGone')}
+            </p>
+          )}
+        </div>
         <div className="modal-actions">
           <button type="button" onClick={onClose}>
             {t('ribbonCancel')}

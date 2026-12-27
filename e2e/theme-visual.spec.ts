@@ -3,6 +3,10 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test, expect, type ElectronApplication, type Page } from '@playwright/test'
 import { launchShell, closeAndSaveVideo, waitForPageWithUrl, screenshotPath } from './helpers'
+import { pressCell } from './sheets-grid'
+
+// sheets-grid asks the grid engine where a cell is; exposed only under this env var
+process.env.GENOFFICE_DEBUG_HOOKS = '1'
 
 async function findShellPage(app: ElectronApplication, timeoutMs = 15_000): Promise<Page> {
   const deadline = Date.now() + timeoutMs
@@ -239,15 +243,7 @@ test.describe('theme visual adoption', () => {
       ).toBe(false)
 
       // right-click cell A2 → the Univer cell context menu
-      const grid = await editorPage.evaluate(() => {
-        for (const canvas of document.querySelectorAll('canvas')) {
-          const rect = canvas.getBoundingClientRect()
-          if (rect.width > 500 && rect.height > 300) return { x: rect.x, y: rect.y }
-        }
-        return null
-      })
-      if (!grid) throw new Error('worksheet canvas not found')
-      await editorPage.mouse.click(grid.x + 60, grid.y + 60, { button: 'right' })
+      await pressCell(editorPage, 1, 0, { button: 'right' })
       await expect(editorPage.getByText('Number Format', { exact: true })).toBeVisible({
         timeout: 10_000,
       })

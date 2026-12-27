@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Page } from '@playwright/test'
 import { launchShell, closeAndSaveVideo, waitForPageWithUrl } from './helpers'
+import { cellCentre, fillHandle, gridOrigin, pressCell } from './sheets-grid'
 
 // the preload exposes window.__genofficeDebug only under this env var; the
 // spec seeds cells and reads them back through Univer's Facade
@@ -18,12 +19,9 @@ process.env.GENOFFICE_DEBUG_HOOKS = '1'
 // Chromium on macOS turns Ctrl+click into a context menu; Cmd is the Mac key
 const MODIFIER = process.platform === 'darwin' ? 'Meta' : 'Control'
 
-type Rect = { x: number; y: number; width: number; height: number }
-
 interface FacadeRange {
   setValues(values: number[][]): unknown
   activate(): unknown
-  getCellRect(): Rect
   getValues(): unknown[][]
 }
 
@@ -61,23 +59,12 @@ async function columnValues(page: Page, column: number, rows: number): Promise<u
 /** drag the active selection's fill handle down so the last filled row is `toRow` */
 async function dragFillDown(
   page: Page,
-  grid: { x: number; y: number },
   active: { row: number; column: number; rows: number },
   toRow: number,
   modifier?: string,
 ) {
-  const first = await (
-    await range(page, active.row, active.column)
-  ).evaluate((r) => r.getCellRect())
-  const last = await (
-    await range(page, active.row + active.rows - 1, active.column)
-  ).evaluate((r) => r.getCellRect())
-  const handle = { x: grid.x + last.x + last.width, y: grid.y + last.y + last.height }
-  const rowPitch = first.height
-  const target = {
-    x: handle.x - 4,
-    y: grid.y + last.y + last.height + (toRow - active.row - active.rows) * rowPitch + rowPitch / 2,
-  }
+  const handle = await fillHandle(page, active.row + active.rows - 1, active.column)
+  const target = await cellCentre(page, toRow, active.column)
   if (modifier) await page.keyboard.down(modifier)
   await page.mouse.move(handle.x, handle.y)
   await page.mouse.down()
@@ -104,42 +91,31 @@ test.describe('sheets: modifier-drag on the fill handle flips copy and series', 
       await sheets.waitForFunction(() => document.body.textContent?.includes('Sheet1'), null, {
         timeout: 30_000,
       })
-      const gridHandle = await sheets.waitForFunction(
-        () => {
-          for (const canvas of document.querySelectorAll('canvas')) {
-            const rect = canvas.getBoundingClientRect()
-            if (rect.width > 500 && rect.height > 300) return { x: rect.x, y: rect.y }
-          }
-          return null
-        },
-        null,
-        { timeout: 30_000 },
-      )
-      const grid = (await gridHandle.jsonValue()) as { x: number; y: number }
+      await expect.poll(() => gridOrigin(sheets).catch(() => null)).not.toBeNull()
       await sheets.waitForTimeout(1_000)
       // focus the grid before the Facade activates a cell
-      await sheets.mouse.click(grid.x + 46 + 43, grid.y + 24 + 12)
+      await pressCell(sheets, 0, 0)
 
       // A1 = 1008, plain drag to A4: Univer (like Excel) repeats the value.
       // A fresh workbook still streams in for a moment and auto-fill into
       // rows that have not landed is refused, so the first drag retries.
       await expect(async () => {
         await seed(sheets, 0, 0, [[1008]])
-        await dragFillDown(sheets, grid, { row: 0, column: 0, rows: 1 }, 3)
+        await dragFillDown(sheets, { row: 0, column: 0, rows: 1 }, 3)
         await sheets.waitForTimeout(300)
         expect(await columnValues(sheets, 0, 4)).toEqual([1008, 1008, 1008, 1008])
       }).toPass({ timeout: 30_000, intervals: [1_000] })
 
       // C1 = 1008, modifier drag to C4: a series
       await seed(sheets, 0, 2, [[1008]])
-      await dragFillDown(sheets, grid, { row: 0, column: 2, rows: 1 }, 3, MODIFIER)
+      await dragFillDown(sheets, { row: 0, column: 2, rows: 1 }, 3, MODIFIER)
       await expect(async () => {
         expect(await columnValues(sheets, 2, 4)).toEqual([1008, 1009, 1010, 1011])
       }).toPass({ timeout: 10_000 })
 
       // E1:E2 = 1, 2, modifier drag to E4: repeats instead of extending
       await seed(sheets, 0, 4, [[1], [2]])
-      await dragFillDown(sheets, grid, { row: 0, column: 4, rows: 2 }, 3, MODIFIER)
+      await dragFillDown(sheets, { row: 0, column: 4, rows: 2 }, 3, MODIFIER)
       await expect(async () => {
         expect(await columnValues(sheets, 4, 4)).toEqual([1, 2, 1, 2])
       }).toPass({ timeout: 10_000 })

@@ -243,7 +243,7 @@ const rows = [
         .join(' '),
     'fluent + glyph only',
   ],
-  ['--wd-ico-blue', (m) => m.wdIcoBlue, '#3c92e6'],
+  ['--wd-ico-blue', (m) => m.wdIcoBlue, '#3b9adc'],
   [
     'status bar h / font',
     (m) => m.statusHeight && `${m.statusHeight} / ${m.statusFont}`,

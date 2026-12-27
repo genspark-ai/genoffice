@@ -368,6 +368,63 @@ describe('opening tabs', () => {
   })
 })
 
+describe('new documents that have no file yet', () => {
+  const titles = (): string[] =>
+    manager
+      .list()
+      .filter((tab) => tab.id !== 'home')
+      .map((tab) => tab.title)
+
+  it('numbers the later ones of a kind, so no two tabs read the same', () => {
+    manager.openDocsTab()
+    manager.openDocsTab()
+    manager.openDocsTab()
+    expect(titles()).toEqual(['GenOffice Docs', 'GenOffice Docs 2', 'GenOffice Docs 3'])
+  })
+
+  it('counts each kind on its own', () => {
+    manager.openDocsTab()
+    manager.openSlidesTab()
+    manager.openDocsTab()
+    manager.openSlidesTab()
+    expect(titles()).toEqual(['GenOffice Docs', 'AI Slides', 'GenOffice Docs 2', 'AI Slides 2'])
+  })
+
+  it('gives a closed tab’s number to the next new document, and never one in use', () => {
+    manager.openDocsTab()
+    const second = manager.openDocsTab()
+    manager.openDocsTab()
+    manager.closeTabWithoutPrompt(second)
+    manager.openDocsTab()
+    expect(titles()).toEqual(['GenOffice Docs', 'GenOffice Docs 3', 'GenOffice Docs 2'])
+    manager.openDocsTab()
+    expect(titles().at(-1)).toBe('GenOffice Docs 4')
+  })
+
+  it('leaves a document opened from a file with the file’s name', () => {
+    manager.openDocsTab()
+    manager.openDocsTab('/tmp/report.docx')
+    manager.openDocsTab()
+    expect(titles()).toEqual(['GenOffice Docs', 'report.docx', 'GenOffice Docs 2'])
+  })
+
+  it('uses the name in the interface language when the shell supplies one', () => {
+    const localized = new TabManager(
+      shellWindow as never,
+      () => onChanged(),
+      (kind) => applyMenuFor(kind),
+      (kind) => (kind === 'docs' ? 'Unbenanntes Dokument' : 'Unbenannt'),
+    )
+    localized.openDocsTab()
+    localized.openDocsTab()
+    expect(localized.list().map((tab) => tab.title)).toEqual([
+      'GenOffice',
+      'Unbenanntes Dokument',
+      'Unbenanntes Dokument 2',
+    ])
+  })
+})
+
 describe('spare sheets view', () => {
   it('does not warm Sheets during Home or Docs sessions', () => {
     vi.useFakeTimers()

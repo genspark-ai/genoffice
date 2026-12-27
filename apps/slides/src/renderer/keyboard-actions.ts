@@ -25,10 +25,11 @@ import { canSmartArtAction, diagramOf, smartArtNodeAction } from './smartart-des
 import * as tableActions from './table-actions'
 import { deleteAnimations, selectedAnimRows } from './animation-actions'
 import { flushActiveEdit } from './file-actions'
-import { inSmartArtItem } from './active-edit'
+import { inSmartArtItem, isTypingHeld } from './active-edit'
 import { shouldRouteHistoryToDeck } from './undo-routing'
 import { rangeSelection } from '../shared/slide-selection'
 import { nextPreset, prevPreset } from './zoom-steps'
+import { isModalOpen, openFindPanel } from './modal-open'
 
 /** Whether focus is in a text input (input/textarea/contentEditable) — these cases use native undo/delete */
 export function inTextField(): boolean {
@@ -109,6 +110,13 @@ export function handleGlobalKeydown(
   const mod = isCommandKey(e, mac)
   const inField = inTextField()
   const { editing, selectedIds, slide } = ctx
+  // Under a modal dialog no key reaches the deck, and a field keeps its own.
+  // Elsewhere in the dialog the browser's ⌘A would select the whole page.
+  if (isModalOpen()) {
+    const key = e.key.toLowerCase()
+    if (mod && !e.altKey && (key === 'f' || (key === 'a' && !inField))) e.preventDefault()
+    return
+  }
   // F5 show from start / ⇧F5 from current slide
   if (e.key === 'F5' && !mod) {
     e.preventDefault()
@@ -151,13 +159,25 @@ export function handleGlobalKeydown(
     return
   }
   // Undo/redo (menu accelerators normally intercept; fallback for shell/menuless scenarios)
+  const inText =
+    isTypingHeld() || (!!ctx.editing && !!document.activeElement?.closest('.slide-text-editor'))
   if (mod && !e.altKey && (e.key === 'z' || e.key === 'Z')) {
+    if (inText) {
+      e.preventDefault()
+      void (e.shiftKey ? ctx.redo() : ctx.undo())
+      return
+    }
     if (editing || (inField && !shouldRouteHistoryToDeck(e.target as HTMLElement))) return
     e.preventDefault()
     void (e.shiftKey ? ctx.redo() : ctx.undo())
     return
   }
   if (mod && !e.altKey && (e.key === 'y' || e.key === 'Y')) {
+    if (inText) {
+      e.preventDefault()
+      void ctx.redo()
+      return
+    }
     if (editing || (inField && !shouldRouteHistoryToDeck(e.target as HTMLElement))) return
     e.preventDefault()
     void ctx.redo()
@@ -168,7 +188,7 @@ export function handleGlobalKeydown(
   if (mod && !e.altKey && !(mac && e.shiftKey) && (e.key === 'f' || e.key === 'F')) {
     if (editing) return
     e.preventDefault()
-    ctx.setFindOpen(true)
+    openFindPanel(ctx.setFindOpen)
     return
   }
   // ⌘K: annotate the selection with an AI edit
@@ -306,7 +326,8 @@ export function handleGlobalKeydown(
       void tableActions.tabPick(ctx, e.shiftKey ? -1 : 1)
       return
     }
-    if ((e.key === 'Enter' || e.key === 'F2') && onCanvas) {
+    // an Enter already used, as by the dialog it confirmed, opens nothing
+    if ((e.key === 'Enter' || e.key === 'F2') && onCanvas && !e.defaultPrevented) {
       e.preventDefault()
       ctx.setEditing(null)
       ctx.setEditingCell({ sourceId: range.sourceId, ...range.focus })

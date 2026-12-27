@@ -1,0 +1,370 @@
+/* Signature, Seal, Stamp and certificate signing: their own layout on top of dialogs.css */
+
+:is(.pdf-sign-dialog, .pdf-seal-dialog, .pdf-stamp-dialog) .dlg-group > .pdf-dlg-note {
+  margin-top: 12px;
+}
+
+/* ---- Signature, and the parts Seal shares with it: samples are white paper in both themes ---- */
+
+/* one column, as wide as the pad */
+.pdf-sign-dialog .dlg-panel {
+  grid-template-columns: 420px;
+}
+
+/* pointer positions are read from the pad's own box: its edge must stay a shadow */
+.pdf-sign-dialog .sign-pad {
+  display: block;
+  width: 420px;
+  height: 150px;
+  border-radius: 8px;
+  background: var(--dlg-paper);
+  box-shadow: 0 0 0 1px var(--border-subtle);
+  cursor: crosshair;
+  touch-action: none;
+}
+
+:is(.pdf-sign-dialog, .pdf-seal-dialog) :is(.sign-image, .sign-font, .sign-saved-pick) {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  border: 0;
+  border-radius: 8px;
+  background: var(--dlg-paper);
+  box-shadow: 0 0 0 1px var(--border-subtle);
+  color: var(--dlg-paper-ink-mid);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+:is(.pdf-sign-dialog, .pdf-seal-dialog) :is(.sign-image, .sign-font, .sign-saved-pick):hover {
+  box-shadow: 0 0 0 1px var(--color-border-strong);
+}
+
+:is(.pdf-sign-dialog, .pdf-seal-dialog)
+  :is(.sign-image, .sign-font, .sign-saved-pick):focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px var(--dlg-focus-ring);
+}
+
+:is(.pdf-sign-dialog, .pdf-seal-dialog) .sign-image {
+  width: 100%;
+  height: 150px;
+  padding: 6px;
+}
+
+/* the three tabs fill the 150px of the pad: the picture leaves a line for its check box */
+.pdf-sign-dialog .sign-image {
+  height: 124px;
+}
+
+.modal.dlg.pdf-sign-dialog .sign-bw {
+  margin-top: 8px;
+}
+
+:is(.pdf-sign-dialog, .pdf-seal-dialog) :is(.sign-image, .sign-saved-pick) :is(img, svg) {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+
+:is(.pdf-sign-dialog, .pdf-seal-dialog)
+  :is(.sign-pad, .sign-fonts, .sign-image, .sign-bw)
+  + .dlg-check-list {
+  margin-top: 12px;
+}
+
+.pdf-sign-dialog .sign-fonts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 12px;
+}
+
+.pdf-sign-dialog .sign-font {
+  height: 49px;
+  padding: 0 10px;
+  font-size: 26px;
+  white-space: nowrap;
+}
+
+/* off the card, so the ring shows between white paper and a dark dialog too */
+.pdf-sign-dialog .sign-font.active {
+  outline: 2px solid var(--color-text-primary);
+  outline-offset: 2px;
+}
+
+/* the padding keeps the rings of the cards inside the scrolled strip */
+:is(.pdf-sign-dialog, .pdf-seal-dialog) .sign-saved {
+  display: flex;
+  gap: 10px;
+  /* a long list scrolls instead of widening the dialog */
+  width: 0;
+  min-width: calc(100% + 6px);
+  margin: -3px;
+  padding: 3px;
+  overflow-x: auto;
+}
+
+:is(.pdf-sign-dialog, .pdf-seal-dialog) .sign-saved-item {
+  position: relative;
+  flex: none;
+}
+
+:is(.pdf-sign-dialog, .pdf-seal-dialog) .sign-saved-pick {
+  width: 120px;
+  height: 54px;
+  padding: 4px;
+}
+
+:is(.pdf-sign-dialog, .pdf-seal-dialog) .sign-saved-del {
+  position: absolute;
+  top: 3px;
+  inset-inline-end: 3px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 1px solid var(--color-border-default);
+  border-radius: 50%;
+  background: var(--surface);
+  color: var(--text-dim);
+  opacity: 0;
+  cursor: pointer;
+}
+
+:is(.pdf-sign-dialog, .pdf-seal-dialog) .sign-saved-item:hover .sign-saved-del,
+:is(.pdf-sign-dialog, .pdf-seal-dialog) .sign-saved-del:focus-visible {
+  opacity: 1;
+}
+
+:is(.pdf-sign-dialog, .pdf-seal-dialog) .sign-saved-del:hover {
+  color: var(--text);
+}
+
+:is(.pdf-sign-dialog, .pdf-seal-dialog) .sign-saved-del:focus-visible {
+  outline: 2px solid var(--dlg-focus-ring);
+}
+
+/* ---- Stamp: watermark, header and footer ---- */
+
+/* one width for both tabs */
+.modal.dlg.pdf-stamp-dialog {
+  min-width: min(640px, calc(100vw - 48px));
+}
+
+/* the fields, and the page they describe */
+.pdf-stamp-dialog .stamp-watermark {
+  display: flex;
+  align-items: flex-start;
+  gap: 24px;
+}
+
+.pdf-stamp-dialog .stamp-watermark > .dlg-panel {
+  flex: 1;
+}
+
+.pdf-stamp-dialog .stamp-watermark > .dlg-page {
+  flex: none;
+}
+
+/* the page is as high as the other tab, and stays whole in a short window */
+.pdf-stamp-dialog .stamp-watermark > .dlg-page svg {
+  width: auto;
+  height: clamp(200px, 100vh - 260px, 320px);
+}
+
+.pdf-stamp-dialog .stamp-range {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 28px;
+}
+
+.pdf-stamp-dialog .stamp-range > input {
+  flex: 1;
+}
+
+.pdf-stamp-dialog .stamp-range-value {
+  min-width: 36px;
+  color: var(--text);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+}
+
+/* the remark after the start number is closer than a field would be */
+.modal.dlg.pdf-stamp-dialog .pdf-field-error:has([role='alert']) {
+  margin-bottom: -7px;
+}
+
+.modal.dlg.pdf-stamp-dialog .dlg-group:has(.pdf-field-error [role='alert']) {
+  padding-top: 16px;
+}
+
+/* ---- Seal ---- */
+
+/* the blank half of a closing Chinese bracket hangs over the edge */
+.pdf-seal-dialog .dlg-body {
+  overflow-x: hidden;
+}
+
+.pdf-seal-dialog .dlg-panel {
+  grid-template-columns: max-content minmax(260px, 1fr);
+}
+
+.pdf-seal-dialog .dlg-check-list + .dlg-check-list {
+  margin-top: 8px;
+}
+
+/* the height that follows from the width */
+.pdf-seal-dialog .spin-unit {
+  flex: none;
+  white-space: nowrap;
+}
+
+/* ---- Certificate signing and the list of signatures ---- */
+
+:is(.pdf-cert-dialog, .pdf-sig-dialog) .dlg-panel {
+  grid-template-columns: max-content minmax(320px, 1fr);
+}
+
+:is(.pdf-cert-dialog, .pdf-sig-dialog) .dlg-options {
+  height: 28px;
+  margin-top: 0;
+}
+
+:is(.pdf-cert-dialog, .pdf-sig-dialog) .sign-facts {
+  row-gap: 4px;
+  align-items: start;
+}
+
+/* a long value wraps at the width the fields give the dialog */
+:is(.pdf-cert-dialog, .pdf-sig-dialog) .sign-fact {
+  width: 0;
+  min-width: 100%;
+  padding-inline-start: 10px;
+  color: var(--text);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+:is(.pdf-cert-dialog, .pdf-sig-dialog) :is(.sign-fact, .sign-facts .dlg-label) {
+  line-height: 20px;
+}
+
+.pdf-cert-dialog .dlg-group > .pdf-dlg-note {
+  margin-bottom: 14px;
+}
+
+.pdf-cert-dialog .dlg-grid > .pdf-dlg-note {
+  grid-column: 2;
+}
+
+.pdf-cert-dialog .dlg-grid + .sign-facts {
+  margin-top: 14px;
+}
+
+.pdf-cert-dialog .cert-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* the names of files and certificates have no limit: they are cut, not the dialog widened */
+.modal.dlg.pdf-cert-dialog .cert-row > :is(.gs-dd, .dlg-input, .cert-file) {
+  flex: 1 1 auto;
+  width: 0;
+  min-width: 0;
+}
+
+.pdf-cert-dialog .cert-row > .dlg-options {
+  flex: none;
+}
+
+.pdf-cert-dialog .cert-file {
+  overflow: hidden;
+  padding-inline-start: 10px;
+  color: var(--text);
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pdf-cert-dialog .cert-level > .gs-dd {
+  grid-column: 2;
+}
+
+/* what no field is to blame for, over the buttons */
+.modal.dlg.pdf-cert-dialog > .pdf-field-error {
+  flex: none;
+  width: 0;
+  min-width: 100%;
+  margin: 2px 0 -10px;
+  white-space: normal;
+}
+
+.pdf-sig-dialog .sig-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.pdf-sig-dialog .sig-head > h3 {
+  flex: 1 1 auto;
+  width: 0;
+  margin: 0;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 28px;
+  overflow-wrap: anywhere;
+}
+
+.pdf-sig-dialog .sig-head > .dlg-options {
+  flex: none;
+}
+
+.pdf-sig-dialog .sig-verdict {
+  margin: 0;
+  color: var(--text);
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.pdf-sig-dialog .sig-card.invalid > .sig-verdict {
+  color: var(--dlg-error);
+}
+
+.pdf-sig-dialog .sig-problems {
+  width: 0;
+  min-width: 100%;
+  margin: 4px 0 0;
+  padding-inline-start: 18px;
+  color: var(--text);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.pdf-sig-dialog .sig-card > .sign-facts,
+.pdf-sig-dialog .sig-chain {
+  margin-top: 10px;
+}
+
+.pdf-sig-dialog .sig-chain > summary {
+  width: fit-content;
+  border-radius: 4px;
+  color: var(--text);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.pdf-sig-dialog .sig-chain > summary:focus-visible {
+  outline: 2px solid var(--dlg-focus-ring);
+}
+
+.pdf-sig-dialog .sig-chain > .dlg-panel {
+  margin-top: 10px;
+}

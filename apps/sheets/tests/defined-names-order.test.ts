@@ -40,7 +40,7 @@ describe('applyDefinedNames ordering', () => {
         { id: 'sheet-2', name: 'Sheet2' },
       ],
     } as never
-    const state = { uninstalledDefinedNames: new Set<string>() } as unknown as LazyWorkbookState
+    const state = { uninstalledDefinedNames: new Set() } as unknown as LazyWorkbookState
 
     applyDefinedNames(runtime, file, state)
 

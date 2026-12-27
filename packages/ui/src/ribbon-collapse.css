@@ -8,8 +8,17 @@
 .ribbon-collapsible [data-ribbon-body] {
   anchor-name: --ribbon-body;
 }
-.ribbon-collapsible.ribbon-collapsed [data-ribbon-body] {
+.ribbon-collapsible.ribbon-collapsed:not([data-ribbon-moving='closing']) [data-ribbon-body] {
   display: none;
+}
+/* collapsing or expanding (ribbon-collapse-motion.ts): the band is cut off at the
+ * ribbon's moving edge, and a closing one takes no more presses */
+.ribbon-collapsible[data-ribbon-moving] {
+  box-sizing: border-box;
+  overflow-y: clip;
+}
+.ribbon-collapsible[data-ribbon-moving='closing'] > :is(.ribbon-ai-card, [data-ribbon-body]) {
+  pointer-events: none;
 }
 .ribbon-collapse-btn {
   position: absolute;
@@ -40,4 +49,26 @@
 }
 .ribbon-expand-btn {
   margin-left: 4px;
+}
+
+/* The Genspark entry on the tab row while the ribbon is collapsed: a quick-access
+ * button whose mark is a solid brand badge, so it keeps full-strength text ink.
+ * No pressed plate while the AI panel is open: the panel shows that for itself */
+.ribbon-collapsible .ribbon-tabs .ribbon-ai-btn {
+  flex: none;
+  padding: 0;
+  -webkit-app-region: no-drag;
+}
+.ribbon-collapsible .ribbon-tabs .ribbon-ai-btn:not(:disabled) {
+  color: var(--text);
+}
+.ribbon-collapsible .ribbon-tabs .ribbon-ai-btn > svg {
+  width: 20px;
+  height: 20px;
+}
+.ribbon-collapsible .ribbon-tabs .ribbon-ai-btn:hover:not(:disabled) {
+  background: var(--toolbar-hover);
+}
+.ribbon-collapsible .ribbon-tabs .ribbon-ai-btn:disabled {
+  color: var(--text-tertiary);
 }

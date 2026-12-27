@@ -7,7 +7,7 @@ import {
   type AlignFrame,
   type AlignMode,
 } from '../editor/object-align'
-import { IconAlignObjects, IconCaret } from './icons'
+import { IconCaret } from './icons'
 import { useRunCommand } from './ribbon-command'
 import { toggleDropdown, type SetDropdown } from './ribbon-tabs'
 import { WordIcon } from './word-icons'
@@ -88,7 +88,7 @@ export function AlignObjectsMenu({
           aria-expanded={dropdown === 'arrange-align'}
           onClick={() => toggleDropdown(setDropdown, 'arrange-align')}
         >
-          <IconAlignObjects size={17} />
+          <WordIcon name="arrangeAlign" size={16} />
           <IconCaret />
         </button>
       )}

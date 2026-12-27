@@ -1,0 +1,495 @@
+/* Insert dialogs, layout of their own. The shared look is in packages/ui/src/dialog.css. */
+
+/* one label and one field per line */
+.modal.ins-one .dlg-panel {
+  grid-template-columns: max-content minmax(240px, 1fr);
+  row-gap: 8px;
+  align-items: center;
+}
+
+.modal.ins-one .dlg-panel > :not(.dlg-field) {
+  grid-column: 1 / -1;
+}
+
+.modal.ins-one .dlg-field > .dlg-label {
+  padding-inline-start: 0;
+}
+
+/* what belongs to a check box or radio stands under its text */
+.modal.ins .ins-under {
+  display: grid;
+  gap: 8px;
+  margin-inline-start: 24px;
+}
+
+.modal.ins .ins-above {
+  display: block;
+  margin-bottom: 6px;
+  text-align: start;
+}
+
+.modal.ins .dlg-list > button {
+  cursor: pointer;
+}
+
+.modal.ins .ins-note {
+  width: 0;
+  min-width: 100%;
+  margin: 0 0 10px;
+  color: var(--text-dim);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+/* ---- Hyperlink, Insert Table ---- */
+
+.modal.link-dlg .dlg-body {
+  display: grid;
+}
+
+.modal.link-dlg .dlg-panel {
+  grid-area: 1 / 1;
+  grid-template-columns: max-content minmax(240px, 1fr);
+  align-content: start;
+  min-width: 400px;
+}
+
+.link-places {
+  grid-area: 1 / 1;
+}
+
+/* a long title does not widen the dialog */
+.modal.link-dlg .link-places .dlg-list {
+  height: 168px;
+  contain: inline-size;
+}
+
+.modal.link-dlg .link-places .dlg-list > button {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.link-off {
+  visibility: hidden;
+}
+
+.modal.table-insert-dlg .dlg-panel {
+  grid-template-columns: max-content minmax(90px, 1fr);
+}
+
+/* ---- Header and Footer ---- */
+
+.modal.hf-dlg .dlg-body {
+  display: grid;
+}
+
+.modal.hf-dlg .dlg-panel {
+  grid-area: 1 / 1;
+  grid-template-columns: minmax(360px, 1fr);
+}
+
+.modal.hf-dlg .hf-off {
+  visibility: hidden;
+}
+
+.hf-preview {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 10px;
+  min-height: 120px;
+  margin-bottom: 16px;
+}
+
+.hf-area,
+.hf-box {
+  fill: none;
+  stroke: var(--dlg-paper-ink-faint);
+}
+
+.hf-area {
+  stroke-dasharray: 2 2;
+}
+
+.hf-box.on {
+  fill: var(--dlg-paper-ink);
+  stroke: var(--dlg-paper-ink);
+}
+
+/* ---- Action Settings and its two lists ---- */
+
+.modal.action-settings-dlg .dlg-panel {
+  grid-template-columns: minmax(360px, 1fr);
+}
+
+.action-settings-dlg .action-show-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+  color: var(--text);
+  font-size: 13px;
+}
+
+.action-settings-dlg .action-show-name {
+  overflow-wrap: anywhere;
+}
+
+.action-settings-dlg .action-show-return {
+  color: var(--text-dim);
+}
+
+.modal.action-pick-dlg .dlg-list {
+  width: 340px;
+  max-width: 100%;
+  height: 200px;
+}
+
+.modal.action-pick-dlg .dlg-list + .dlg-check-list {
+  margin-top: 12px;
+}
+
+/* the chosen slide beside the list, in the middle of its height */
+.action-slide-row {
+  display: flex;
+  gap: 24px;
+}
+
+.modal.action-pick-dlg .action-slide-row > .dlg-list {
+  flex: 1 1 260px;
+  width: 260px;
+  min-width: 0;
+}
+
+.modal.action-pick-dlg .action-slide-row > .dlg-list > button {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.action-slide-preview {
+  display: flex;
+  flex: 0 0 240px;
+  justify-content: center;
+  align-items: center;
+}
+
+.action-slide-preview > * {
+  overflow: hidden;
+  border: 1px solid var(--border-subtle);
+  border-radius: 4px;
+  background: var(--slides-paper);
+  line-height: 0;
+}
+
+/* ---- Insert Object ---- */
+
+.insert-object-dlg .insert-object-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+}
+
+.modal.insert-object-dlg .dlg-list {
+  flex: 1 0 auto;
+  min-width: 300px;
+  height: 140px;
+}
+
+/* ---- Equation ---- */
+
+.equation-dlg .eq-gallery {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 8px;
+  width: min(672px, calc(100vw - 104px));
+  margin-bottom: 6px;
+}
+
+.equation-dlg .eq-item {
+  padding: 8px 10px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  text-align: start;
+  cursor: pointer;
+}
+
+.equation-dlg .eq-item:hover {
+  background: var(--dlg-hover);
+}
+
+.equation-dlg .eq-item:focus-visible {
+  outline: 2px solid var(--dlg-focus-ring);
+}
+
+.equation-dlg :is(.eq-preview, .eq-live) {
+  font-family: 'Cambria Math', 'STIX Two Math', 'Latin Modern Math', serif;
+}
+
+.equation-dlg .eq-preview {
+  display: block;
+  margin-bottom: 4px;
+  overflow: hidden;
+  font-size: 12px;
+}
+
+.equation-dlg .eq-label {
+  color: var(--text-dim);
+  font-size: 12px;
+}
+
+.modal.equation-dlg .dlg-field > .eq-latex {
+  font-family: ui-monospace, Menlo, Consolas, monospace;
+}
+
+.equation-dlg .eq-live {
+  display: flex;
+  justify-content: safe center;
+  align-items: center;
+  width: 0;
+  min-width: 100%;
+  /* one height for every formula and for none */
+  height: 88px;
+  padding: 10px;
+  overflow: auto;
+  color: var(--text);
+  font-size: 22px;
+}
+
+.modal.modal.equation-dlg .dlg-panel .dlg-error-slot {
+  margin: -8px 0;
+}
+
+/* ---- Screenshot ---- */
+
+/* as wide as the grid while there is only a line of text to show */
+.modal.screenshot-dlg .dlg-body {
+  max-height: 440px;
+  min-width: min(528px, calc(100vw - 96px));
+  /* two lines of text */
+  min-height: 57px;
+}
+
+.screenshot-dlg .dlg-error-slot {
+  margin-top: 2px;
+}
+
+.screenshot-dlg .screenshot-source {
+  position: relative;
+  display: grid;
+}
+
+/* under its picture and no wider than it, in the gap of the rows */
+.modal.dlg .screenshot-source > .dlg-error {
+  position: absolute;
+  top: calc(100% + 2px);
+  inset-inline: 0;
+  overflow: hidden;
+  margin: 0;
+  color: var(--dlg-error);
+  font-size: 12px;
+  line-height: 16px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.screenshot-dlg .dlg-group {
+  display: block;
+}
+
+.screenshot-dlg .screenshot-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 24px 8px;
+  width: min(520px, calc(100vw - 104px));
+}
+
+.screenshot-dlg .screenshot-grid button {
+  display: grid;
+  gap: 6px;
+  padding: 6px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--text);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.screenshot-dlg .screenshot-grid button:hover:not(:disabled) {
+  background: var(--dlg-hover);
+}
+
+.screenshot-dlg .screenshot-grid button:focus-visible,
+.screenshot-dlg .screenshot-grid button.capturing {
+  outline: 2px solid var(--dlg-input-focus);
+  outline-offset: -2px;
+}
+
+.screenshot-dlg .screenshot-grid button.failed {
+  box-shadow: inset 0 0 0 1.5px var(--dlg-error);
+}
+
+.screenshot-dlg .screenshot-grid button:disabled {
+  cursor: default;
+}
+
+.screenshot-dlg .screenshot-grid button:disabled:not(.capturing) {
+  opacity: 0.5;
+}
+
+.screenshot-dlg .screenshot-grid img {
+  width: 100%;
+  height: 90px;
+  object-fit: contain;
+}
+
+.screenshot-dlg .screenshot-grid span {
+  overflow: hidden;
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.screenshot-dlg .screenshot-clip {
+  position: relative;
+  width: fit-content;
+  margin: 0 auto;
+  border: 1px solid var(--border-subtle);
+  line-height: 0;
+  /* the rectangle is placed from the picture's left edge in every language */
+  direction: ltr;
+  cursor: crosshair;
+  touch-action: none;
+  user-select: none;
+}
+
+.screenshot-dlg .screenshot-clip img {
+  max-width: min(912px, calc(100vw - 104px));
+  max-height: calc(100vh - 230px);
+}
+
+.screenshot-dlg .screenshot-clip-rect {
+  position: absolute;
+  border: 1.5px dashed var(--dlg-input-focus);
+  background: var(--dlg-input-ring);
+  pointer-events: none;
+}
+
+/* ---- Record Audio ---- */
+
+.record-audio-dlg .record-audio-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.modal.record-audio-dlg .dlg-panel > .record-audio-row {
+  grid-column: 2;
+}
+
+.modal.record-audio-dlg .dlg-options {
+  margin: 0;
+}
+
+.record-audio-dlg .record-audio-time {
+  margin-inline-start: auto;
+  padding-inline-start: 8px;
+  color: var(--text-dim);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---- Slide, Section and Summary Zoom ---- */
+
+.modal.zoom-dlg .dlg-body {
+  max-height: 60vh;
+}
+
+.zoom-dlg > .modal-note {
+  width: 0;
+  min-width: 100%;
+  color: var(--text);
+  font-size: 13px;
+}
+
+.zoom-dlg .zoom-dlg-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, 162px);
+  justify-content: center;
+  gap: 14px;
+  width: min(690px, calc(100vw - 104px));
+}
+
+.zoom-dlg .zoom-dlg-empty {
+  grid-column: 1 / -1;
+  width: 100%;
+  margin: 0;
+  padding: 24px 0;
+  color: var(--text-dim);
+  font-size: 13px;
+  line-height: 1.5;
+  text-align: center;
+}
+
+.zoom-dlg .zoom-dlg-item {
+  align-self: start;
+  padding: 0;
+  border: 0;
+  background: none;
+  text-align: center;
+  cursor: pointer;
+}
+
+.zoom-dlg .zoom-dlg-thumb {
+  display: block;
+  overflow: hidden;
+  border: 1px solid var(--border-subtle);
+  border-radius: 4px;
+  background: var(--slides-paper);
+  line-height: 0;
+}
+
+.zoom-dlg .zoom-dlg-item:hover:not(:disabled) .zoom-dlg-thumb {
+  border-color: var(--color-border-strong);
+}
+
+.zoom-dlg .zoom-dlg-item:focus-visible {
+  outline: 0;
+}
+
+.zoom-dlg .zoom-dlg-item:focus-visible .zoom-dlg-thumb {
+  outline: 2px solid var(--dlg-focus-ring);
+  outline-offset: 1px;
+}
+
+.zoom-dlg .zoom-dlg-item.selected .zoom-dlg-thumb {
+  outline: 2px solid var(--dlg-input-focus);
+  outline-offset: 1px;
+}
+
+.zoom-dlg .zoom-dlg-item:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.zoom-dlg .zoom-dlg-caption {
+  display: block;
+  padding: 6px 2px 0;
+  overflow: hidden;
+  color: var(--text);
+  font-size: 12px;
+  text-align: start;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.zoom-dlg .zoom-dlg-count {
+  align-self: center;
+  margin-inline-end: 4px;
+  color: var(--text-dim);
+  font-size: 13px;
+}

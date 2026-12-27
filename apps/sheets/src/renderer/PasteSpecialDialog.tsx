@@ -1,6 +1,9 @@
 import { useState } from 'react'
 
+import { dialogTitle } from '@genoffice/ui'
+
 import { useI18n, type StringKey } from './i18n/locale'
+import { useErrorSlot, useInputError } from './error-slot'
 import { useModalDialog } from './modal-dialog'
 import {
   PASTE_SPECIAL_OPERATIONS,
@@ -55,15 +58,21 @@ export function PasteSpecialDialog({
   const [operation, setOperation] = useState<PasteSpecialOperation>('none')
   const [skipBlanks, setSkipBlanks] = useState(false)
   const [transpose, setTranspose] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useInputError<{ readonly text: string; readonly link: boolean }>([
+    type,
+    operation,
+    skipBlanks,
+    transpose,
+  ])
   const [busy, setBusy] = useState(false)
 
-  const canPaste = availability.types.has(type) && !busy
+  const { slot } = useErrorSlot(error && { field: null, text: error.text })
+  const canPaste = availability.types.has(type) && !busy && error?.link !== false
   const run = (link: boolean): void => {
     setBusy(true)
     void onApply({ type, operation, skipBlanks, transpose, link }).then((failure) => {
       setBusy(false)
-      setError(failure)
+      setError(failure === null ? null : { text: failure, link })
       if (failure === null) onClose()
     })
   }
@@ -76,20 +85,19 @@ export function PasteSpecialDialog({
     label: string,
     onPick: () => void,
   ): React.JSX.Element => (
-    <label key={value} className={`dialog-check${enabled ? '' : ' is-disabled'}`}>
+    <label key={value} className="dlg-check">
       <input type="radio" name={name} checked={checked} disabled={!enabled} onChange={onPick} />
       {label}
     </label>
   )
 
   return (
-    <div className="dialog-backdrop" onClick={onClose}>
+    <div className="modal-backdrop dialog-backdrop">
       <div
         {...modal}
-        className="format-cells-dialog paste-special-dialog"
+        className="modal dlg paste-special-dialog"
         role="dialog"
         aria-label={t('dlgPasteSpecialTitle')}
-        onClick={(event) => event.stopPropagation()}
         onKeyDown={(event) => {
           if (event.key === 'Enter' && !(event.target instanceof HTMLButtonElement)) {
             event.preventDefault()
@@ -99,77 +107,90 @@ export function PasteSpecialDialog({
           modal.onKeyDown(event)
         }}
       >
-        <header>{t('dlgPasteSpecialTitle')}</header>
-        <section className="dialog-body paste-special-body">
-          <fieldset className="paste-special-group paste-special-types">
-            <legend>{t('dlgPasteSpecialPaste')}</legend>
-            {PASTE_SPECIAL_TYPES.map((option) =>
-              radio(
-                'paste-special-type',
-                option,
-                type === option,
-                availability.types.has(option),
-                t(TYPE_LABELS[option]),
-                () => setType(option),
-              ),
+        <h2>{dialogTitle(t('dlgPasteSpecialTitle'))}</h2>
+        <div className="dlg-body">
+          <div className="dlg-panel">
+            <section className="dlg-group">
+              <h3>{t('dlgPasteSpecialPaste')}</h3>
+              <div
+                className="dlg-check-list paste-special-what"
+                role="radiogroup"
+                aria-label={t('dlgPasteSpecialPaste')}
+              >
+                {PASTE_SPECIAL_TYPES.map((option) =>
+                  radio(
+                    'paste-special-type',
+                    option,
+                    type === option,
+                    availability.types.has(option),
+                    t(TYPE_LABELS[option]),
+                    () => setType(option),
+                  ),
+                )}
+              </div>
+            </section>
+            <section className="dlg-group">
+              <h3>{t('dlgPasteSpecialOperation')}</h3>
+              <div
+                className="dlg-check-list paste-special-operations"
+                role="radiogroup"
+                aria-label={t('dlgPasteSpecialOperation')}
+              >
+                {PASTE_SPECIAL_OPERATIONS.map((option) =>
+                  radio(
+                    'paste-special-operation',
+                    option,
+                    operation === option,
+                    availability.operation || option === 'none',
+                    t(OPERATION_LABELS[option]),
+                    () => setOperation(option),
+                  ),
+                )}
+              </div>
+            </section>
+            <section className="dlg-group">
+              <div className="dlg-check-list paste-special-switches">
+                <label className="dlg-check">
+                  <input
+                    type="checkbox"
+                    checked={skipBlanks}
+                    disabled={!availability.skipBlanks}
+                    onChange={(event) => setSkipBlanks(event.target.checked)}
+                  />
+                  {t('dlgPasteSpecialSkipBlanks')}
+                </label>
+                <label className="dlg-check">
+                  <input
+                    type="checkbox"
+                    checked={transpose}
+                    disabled={!availability.transpose}
+                    onChange={(event) => setTranspose(event.target.checked)}
+                  />
+                  {t('dlgPasteSpecialTranspose')}
+                </label>
+              </div>
+            </section>
+            {source.kind === 'none' && <p className="dlg-note">{t('dlgPasteSpecialNothing')}</p>}
+            {source.kind === 'text' && <p className="dlg-note">{t('dlgPasteSpecialExternal')}</p>}
+            {source.kind === 'internal' && source.cut && (
+              <p className="dlg-note">{t('dlgPasteSpecialCut')}</p>
             )}
-          </fieldset>
-          <fieldset className="paste-special-group paste-special-operations">
-            <legend>{t('dlgPasteSpecialOperation')}</legend>
-            {PASTE_SPECIAL_OPERATIONS.map((option) =>
-              radio(
-                'paste-special-operation',
-                option,
-                operation === option,
-                availability.operation || option === 'none',
-                t(OPERATION_LABELS[option]),
-                () => setOperation(option),
-              ),
-            )}
-          </fieldset>
-          <div className="paste-special-flags">
-            <label className={`dialog-check${availability.skipBlanks ? '' : ' is-disabled'}`}>
-              <input
-                type="checkbox"
-                checked={skipBlanks}
-                disabled={!availability.skipBlanks}
-                onChange={(event) => setSkipBlanks(event.target.checked)}
-              />
-              {t('dlgPasteSpecialSkipBlanks')}
-            </label>
-            <label className={`dialog-check${availability.transpose ? '' : ' is-disabled'}`}>
-              <input
-                type="checkbox"
-                checked={transpose}
-                disabled={!availability.transpose}
-                onChange={(event) => setTranspose(event.target.checked)}
-              />
-              {t('dlgPasteSpecialTranspose')}
-            </label>
+            {slot('end')}
           </div>
-          {source.kind === 'none' && <p className="dialog-note">{t('dlgPasteSpecialNothing')}</p>}
-          {source.kind === 'text' && <p className="dialog-note">{t('dlgPasteSpecialExternal')}</p>}
-          {source.kind === 'internal' && source.cut && (
-            <p className="dialog-note">{t('dlgPasteSpecialCut')}</p>
-          )}
-          {error && (
-            <p className="dialog-note dialog-error" role="alert">
-              {error}
-            </p>
-          )}
-        </section>
-        <div className="dialog-actions">
+        </div>
+        <div className="modal-actions">
           <button
-            className="secondary"
-            disabled={!availability.link || busy}
+            type="button"
+            disabled={!availability.link || busy || error?.link === true}
             onClick={() => run(true)}
           >
             {t('dlgPasteSpecialLink')}
           </button>
-          <button className="secondary" onClick={onClose}>
+          <span className="dlg-actions-gap" />
+          <button type="button" onClick={onClose}>
             {t('dlgCancel')}
           </button>
-          <button className="primary-action" disabled={!canPaste} onClick={() => run(false)}>
+          <button type="button" className="primary" disabled={!canPaste} onClick={() => run(false)}>
             {t('dlgOk')}
           </button>
         </div>

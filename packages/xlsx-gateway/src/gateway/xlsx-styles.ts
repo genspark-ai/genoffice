@@ -388,10 +388,17 @@ const ALIGNMENT_CARRIED = ['relativeIndent', 'justifyLastLine', 'shrinkToFit', '
 
 function buildAlignment(baseXf: string, delta: WorkbookStyleEdit): string {
   const baseAlignment = /<alignment\b[^>]*\/?>/.exec(baseXf)?.[0] ?? ''
-  const horizontal = delta.horizontalAlignment ?? readAttribute(baseAlignment, 'horizontal')
+  const horizontal =
+    delta.horizontalAlignment === undefined
+      ? readAttribute(baseAlignment, 'horizontal')
+      : delta.horizontalAlignment === 'general'
+        ? undefined
+        : delta.horizontalAlignment
   const vertical =
     delta.verticalAlignment !== undefined
-      ? XLSX_VERTICAL[delta.verticalAlignment]
+      ? delta.verticalAlignment === null
+        ? undefined
+        : XLSX_VERTICAL[delta.verticalAlignment]
       : readAttribute(baseAlignment, 'vertical')
   const wrap =
     delta.wrapText !== undefined ? delta.wrapText : readAttribute(baseAlignment, 'wrapText') === '1'

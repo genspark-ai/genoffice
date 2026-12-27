@@ -40,14 +40,62 @@ describe('draftFromSelection', () => {
       borderStyle: 'thin',
       fill: '#fff2cc',
       noFill: false,
+      mixedFill: false,
       hAlign: 'left',
       vAlign: 'middle',
       wrapText: 'off',
       rotation: '45',
-      indent: '',
+      indent: '0',
       locked: '',
       hidden: '',
     })
+  })
+
+  it('shows what a cell without a format of its own has', () => {
+    const draft = draftFromSelection({
+      ...SELECTION,
+      horizontalAlignment: null,
+      verticalAlignment: null,
+      textRotation: null,
+      fontColor: null,
+      fillColor: null,
+      numberFormat: 'General',
+      locked: true,
+      hidden: false,
+    })
+    expect(draft).toMatchObject({
+      pattern: 'General',
+      hAlign: 'general',
+      vAlign: 'bottom',
+      rotation: '0',
+      indent: '0',
+      locked: 'on',
+      hidden: 'off',
+    })
+    expect(formatCellsCommands(draft, draft)).toEqual([])
+  })
+
+  it('reads a mixed field as unchanged and keeps an angle no preset has', () => {
+    const mixed = draftFromSelection({
+      ...SELECTION,
+      bold: undefined,
+      fontFamily: undefined,
+      fillColor: undefined,
+      doubleUnderline: undefined,
+      verticalAlignment: undefined,
+      textRotation: 105,
+    })
+    expect(mixed).toMatchObject({
+      bold: '',
+      family: '',
+      fill: '',
+      mixedFill: true,
+      underline: '',
+      vAlign: '',
+      rotation: '-15',
+    })
+    expect(formatCellsCommands(mixed, mixed)).toEqual([])
+    expect(formatCellsCommands(mixed, { ...mixed, noFill: true })).toEqual(['fill:none'])
   })
 
   it('falls back to unchanged tri-states without a selection', () => {
@@ -117,6 +165,25 @@ describe('formatCellsCommands', () => {
       'rotate:vertical',
       'indent:2',
     ])
+  })
+
+  it('emits Center Across Selection and General as alignments of their own', () => {
+    expect(formatCellsCommands(initial, { ...initial, hAlign: 'centerContinuous' })).toEqual([
+      'align:centerContinuous',
+    ])
+    expect(formatCellsCommands(initial, { ...initial, hAlign: 'general' })).toEqual([
+      'align:general',
+    ])
+  })
+
+  it('opens on the alignment the cell has: center across, or General for none', () => {
+    const across = draftFromSelection({ ...SELECTION, horizontalAlignment: 'centerContinuous' })
+    expect(across.hAlign).toBe('centerContinuous')
+    expect(formatCellsCommands(across, { ...across, hAlign: 'center' })).toEqual(['align:center'])
+    const unset = draftFromSelection({ ...SELECTION, horizontalAlignment: null })
+    expect(unset.hAlign).toBe('general')
+    expect(formatCellsCommands(unset, unset)).toEqual([])
+    expect(draftFromSelection(null).hAlign).toBe('')
   })
 
   it('re-picking the echoed alignment emits nothing', () => {
