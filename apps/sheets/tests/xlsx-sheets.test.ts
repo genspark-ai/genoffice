@@ -100,7 +100,15 @@ describe('sheet visibility and order save', () => {
 
 describe('sheet rename save', () => {
   it('keeps the two sides of a sheet name swap distinct in every reference', async () => {
-    const mutation = await applyCellEditsToXlsx(await buildSheetsFixture(), [], [], [], {
+    // The editor already uses the final names in live formula edits.
+    const edit = {
+      sheetName: 'Other',
+      row: 0,
+      column: 1,
+      writeValue: true,
+      cell: { value: null, formula: "='My Sheet'!A1-Data!A1" },
+    }
+    const mutation = await applyCellEditsToXlsx(await buildSheetsFixture(), [edit], [], [], {
       renames: [
         { sheetName: 'Data', newName: 'My Sheet' },
         { sheetName: 'My Sheet', newName: 'Data' },
@@ -115,6 +123,7 @@ describe('sheet rename save', () => {
     expect(workbook).toContain('<sheet name="Data" sheetId="3" r:id="rId3"/>')
     const other = await entryText(mutation.buffer, 'xl/worksheets/sheet2.xml')
     expect(other).toContain("<f>'My Sheet'!A1+SUM(Data!A1:A2)</f>")
+    expect(other).toContain("<f>'My Sheet'!A1-Data!A1</f>")
     expect(other).toContain('location="&apos;My Sheet&apos;!A1"')
     expect(workbook).toContain(`<definedName name="GlobalTotal">'My Sheet'!$A$1</definedName>`)
     expect(workbook).toContain(
