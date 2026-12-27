@@ -948,6 +948,7 @@ function AiModelPane({ t }: { t: TFunc }) {
               </div>
             </div>
             <SecretInput
+              key={`${provider}:${endpoint?.id ?? ''}`}
               id="set-ai-key"
               value={config.apiKey}
               placeholder={meta?.keyPlaceholder ?? 'API Key'}
@@ -1568,7 +1569,7 @@ function AiMediaPane({
           <div className="set-field-desc">{t('setAiKeyHint')}</div>
         </div>
       </div>
-      <SecretInput id={id} value={value} placeholder={placeholder} onChange={onChange} />
+      <SecretInput key={id} id={id} value={value} placeholder={placeholder} onChange={onChange} />
     </div>
   )
 
