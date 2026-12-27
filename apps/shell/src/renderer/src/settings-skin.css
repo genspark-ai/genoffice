@@ -418,6 +418,17 @@
   opacity: 0.55;
   cursor: default;
 }
+
+.set-dialog .set-secret-wrap {
+  width: 46%;
+  min-width: 200px;
+}
+
+.set-dialog .set-secret-wrap .set-input {
+  box-sizing: border-box;
+  height: 32px;
+  padding-right: 32px;
+}
 .set-dialog .set-switch {
   width: 34px;
   height: 20px;

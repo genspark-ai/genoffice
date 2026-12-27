@@ -506,6 +506,41 @@
   border-color: var(--accent, var(--text-primary));
 }
 
+.set-secret-wrap {
+  position: relative;
+  flex-shrink: 0;
+  width: 46%;
+  min-width: 200px;
+}
+
+.set-secret-wrap .set-input {
+  width: 100%;
+  min-width: 0;
+  padding-right: 34px;
+}
+
+.set-secret-toggle {
+  position: absolute;
+  top: 50%;
+  right: 5px;
+  transform: translateY(-50%);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-secondary, var(--text-muted));
+  cursor: pointer;
+}
+
+.set-secret-toggle:hover {
+  background: var(--hover);
+  color: var(--text-primary);
+}
+
 .set-input::placeholder {
   color: var(--text-tertiary, var(--text-secondary));
 }
