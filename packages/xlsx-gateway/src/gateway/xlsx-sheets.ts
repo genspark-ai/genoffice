@@ -1,3 +1,4 @@
+import { splitFormulaForRewrite } from '../domain/formula-shift'
 import {
   FORMULA_REFERENCE_PATTERN,
   qualifierMatches,
@@ -115,10 +116,9 @@ function renameTarget(name: string, renames: RenameArgs): string | undefined {
 }
 
 /// Rewrites qualified references inside one formula.
-/// String literals ("" escaping) are left untouched.
+/// String literals and table column headers are left untouched.
 export function renameSheetInFormula(formula: string, ...renames: RenameArgs): string {
-  return formula
-    .split('"')
+  return splitFormulaForRewrite(formula)
     .map((segment, index) =>
       index % 2 === 1
         ? segment
@@ -132,13 +132,13 @@ export function renameSheetInFormula(formula: string, ...renames: RenameArgs): s
             },
           ),
     )
-    .join('"')
+    .join('')
 }
 
 /// True when the formula contains a reference qualified with sheetName.
 export function formulaReferencesSheet(formula: string, sheetName: string): boolean {
   let found = false
-  formula.split('"').forEach((segment, index) => {
+  splitFormulaForRewrite(formula).forEach((segment, index) => {
     if (index % 2 === 1 || found) return
     segment.replace(
       FORMULA_REFERENCE_PATTERN,

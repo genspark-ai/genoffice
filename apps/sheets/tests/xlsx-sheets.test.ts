@@ -11,6 +11,7 @@ import {
   classifyRemovedSheetRels,
   definedNamesUseToken,
   formatSheetQualifier,
+  formulaReferencesSheet,
   partPathForRels,
   pivotCacheReadsFromSheet,
   renameSheetInFormula,
@@ -52,6 +53,13 @@ describe('sheet name rules', () => {
 })
 
 describe('renameSheetInFormula', () => {
+  it('leaves sheet-like column headers alone when a real sheet is renamed', () => {
+    const total = 'SUM(Sales[Data!A1],Sales[[#All],[Data!A1]])'
+    expect(renameSheetInFormula(`${total}+Data!A1`, 'Data', 'Archive')).toBe(`${total}+Archive!A1`)
+    expect(formulaReferencesSheet(total, 'Data')).toBe(false)
+    expect(formulaReferencesSheet(`${total}+Data!A1`, 'Data')).toBe(true)
+  })
+
   it('rewrites qualified references and leaves the rest alone', () => {
     expect(renameSheetInFormula('Data!A1+SUM(Data!B1:B9)+A1', 'Data', 'Numbers')).toBe(
       'Numbers!A1+SUM(Numbers!B1:B9)+A1',
