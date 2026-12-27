@@ -27,6 +27,7 @@ const FILE: WorkbookFile = {
   name: 'Book1.xlsx',
   sha256: 'abc123',
   fileBytes: new Uint8Array(),
+  styles: [{ fontFamily: 'Arial', fontSize: 14 }],
   visuals: [],
   sheets: [
     {
@@ -53,11 +54,30 @@ const FILE: WorkbookFile = {
 } as unknown as WorkbookFile
 
 function bootRealUniver(): UniverRuntime {
-  const univer = new Univer({ logLevel: LogLevel.SILENT })
+  const univer = new Univer({ logLevel: LogLevel.SILENT, locales: {} })
   univer.registerPlugin(UniverSheetsPlugin)
   const univerAPI = FUniver.newAPI(univer)
   return { univer, univerAPI } as unknown as UniverRuntime
 }
+
+it('inherits the Normal font on blank cells and new input without overriding explicit fonts', () => {
+  const runtime = bootRealUniver()
+  try {
+    loadWorkbookSkeleton(runtime, FILE)
+    const sheet = runtime.univerAPI.getActiveWorkbook()!.getActiveSheet()
+    const cell = sheet.getRange('B3')
+    expect(cell.getCellStyleData()).toMatchObject({ ff: 'Arial', fs: 14 })
+    cell.setValue(42)
+    expect(cell.getCellStyleData()).toMatchObject({ ff: 'Arial', fs: 14 })
+    expect(cell.getCellStyleData('cell')?.ff).toBeUndefined()
+    sheet.getSheet().setColumnStyle(1, { ff: 'Consolas', fs: 12 })
+    expect(cell.getCellStyleData()).toMatchObject({ ff: 'Consolas', fs: 12 })
+    cell.setFontFamily('Calibri')
+    expect(cell.getCellStyleData()?.ff).toBe('Calibri')
+  } finally {
+    runtime.univer.dispose()
+  }
+})
 
 describe('a workbook load leaves its unit focused', () => {
   it('the boot placeholder is the focused unit, and opening a file re-focuses the file unit', () => {

@@ -515,6 +515,7 @@ export function loadWorkbookSkeleton(
   clearUnitUndoHistory(runtime, `file-${file.sha256}`)
   setWorkbookMdw(measureNormalFontMdw(file))
   setSystemShortDate(file.shortDateFormat ?? DEFAULT_SHORT_DATE)
+  const normal = file.styles?.[0]
   const created = runtime.univerAPI.createWorkbook({
     id: `file-${file.sha256}`,
     name: file.name,
@@ -542,6 +543,12 @@ export function loadWorkbookSkeleton(
             name: sheet.name,
             rowCount: Math.max(MINIMUM_SHEET_ROW_COUNT, sheet.rowCount, visualRowCount),
             columnCount,
+            // Empty cells without their own xf are absent from the stream. Inherit
+            // the Normal font until a row, column or cell supplies its own.
+            defaultStyle: {
+              ...(normal?.fontFamily ? { ff: escapeCssLeadingDigit(normal.fontFamily) } : {}),
+              ...(normal?.fontSize ? { fs: normal.fontSize } : {}),
+            },
             hidden: sheet.hidden ? BooleanNumber.TRUE : BooleanNumber.FALSE,
             showGridlines: sheet.showGridLines ? BooleanNumber.TRUE : BooleanNumber.FALSE,
             ...(sheet.rightToLeft ? { rightToLeft: BooleanNumber.TRUE } : {}),
