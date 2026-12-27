@@ -1,6 +1,8 @@
 export const AI_FONT_SIZES = ['default', 'large', 'xlarge', 'custom'] as const
+export const AI_REPLY_STYLES = ['default', 'humorous', 'professional'] as const
 export type AiPanelSide = 'left' | 'right'
 export type AiFontSize = (typeof AI_FONT_SIZES)[number]
+export type AiReplyStyle = (typeof AI_REPLY_STYLES)[number]
 
 /** Body text size of `.ai-chat` in every app's stylesheet; the presets scale from it */
 export const AI_FONT_BASE_PX = 14
@@ -32,6 +34,8 @@ export interface AiPanelPrefs {
    * The chip is a quick Ask-AI entry; users who find it in the way can turn it
    * off here without losing the AI panel itself. */
   readonly showAiAskTrigger: boolean
+  /** Voice of chat replies only: default, humorous or professional; never changes edits or tool output */
+  readonly replyStyle: AiReplyStyle
 }
 
 export const DEFAULT_AI_PANEL_PREFS: AiPanelPrefs = {
@@ -42,10 +46,34 @@ export const DEFAULT_AI_PANEL_PREFS: AiPanelPrefs = {
   openInNewDocs: true,
   showAiSidebar: true,
   showAiAskTrigger: true,
+  replyStyle: 'default',
 }
 
 export function isAiFontSize(value: unknown): value is AiFontSize {
   return typeof value === 'string' && (AI_FONT_SIZES as readonly string[]).includes(value)
+}
+
+export function isAiReplyStyle(value: unknown): value is AiReplyStyle {
+  return typeof value === 'string' && (AI_REPLY_STYLES as readonly string[]).includes(value)
+}
+
+/** System-prompt suffix for the chosen reply style; `default` adds nothing. */
+export function toneDirective(style: AiReplyStyle): string {
+  if (style === 'humorous') {
+    return (
+      '\n\nUse a warm, witty and lightly playful tone in your chat replies (a gentle joke or vivid turn of phrase when it fits), ' +
+      'without sacrificing accuracy, clarity or brevity. Only the reply’s voice changes: never alter tool calls, document edits, ' +
+      'formatting, citations or JSON output.'
+    )
+  }
+  if (style === 'professional') {
+    return (
+      '\n\nUse a precise, professional and formal tone in your chat replies: structured, concise and matter-of-fact, ' +
+      'with no slang, jokes or casual asides. Only the reply’s voice changes: never alter tool calls, document edits, ' +
+      'formatting, citations or JSON output.'
+    )
+  }
+  return ''
 }
 
 export function clampAiCustomFontSize(value: unknown): number | null {
@@ -76,7 +104,8 @@ export function sameAiPanelPrefs(a: AiPanelPrefs, b: AiPanelPrefs): boolean {
     a.spellcheck === b.spellcheck &&
     a.openInNewDocs === b.openInNewDocs &&
     a.showAiSidebar === b.showAiSidebar &&
-    a.showAiAskTrigger === b.showAiAskTrigger
+    a.showAiAskTrigger === b.showAiAskTrigger &&
+    a.replyStyle === b.replyStyle
   )
 }
 
@@ -102,5 +131,6 @@ export function normalizeAiPanelPrefs(raw: unknown): AiPanelPrefs {
       typeof obj.showAiAskTrigger === 'boolean'
         ? obj.showAiAskTrigger
         : DEFAULT_AI_PANEL_PREFS.showAiAskTrigger,
+    replyStyle: isAiReplyStyle(obj.replyStyle) ? obj.replyStyle : DEFAULT_AI_PANEL_PREFS.replyStyle,
   }
 }

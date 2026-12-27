@@ -14,6 +14,7 @@ import {
   type AiTokenUsageView,
   useAiStreamScroll,
   useChatRunQueue,
+  aiReplyStyleSuffix,
 } from '@genoffice/ui'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { aiRevisionAuthor } from './revision-author'
@@ -877,7 +878,7 @@ export function AiPanel({
     })
     loopRef.current = new AgentLoop<PmNode>({
       transport: transportRef.current,
-      systemSuffix: aiLangDirective,
+      systemSuffix: () => aiReplyStyleSuffix(aiLangDirective),
       skill: composeSkills('docs+files+skills', '', [
         // the reader's starred files; empty while the user stars nothing —
         // buildContext then returns '' and the skill stays out of the way.
@@ -1954,6 +1955,7 @@ export function AiPanel({
           onFocus={(qid) => onQueueFocus?.(qid)}
         />
         <GensparkComposer
+          replyStyleLang={lang}
           queueStrip={
             <AiQueueStrip
               items={msgQueue.queued}

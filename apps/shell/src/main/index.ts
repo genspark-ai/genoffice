@@ -852,6 +852,7 @@ function currentAiPanelPrefs(): AiPanelPrefs {
     openInNewDocs: saved.aiPanelOpenInNewDocs,
     showAiSidebar: saved.aiPanelShowSidebar,
     showAiAskTrigger: saved.aiPanelShowAskTrigger,
+    replyStyle: saved.aiPanelReplyStyle,
   })
   return cachedAiPanelPrefs
 }
@@ -6328,6 +6329,7 @@ function registerHomeIpc(): void {
       openInNewDocs: 'openInNewDocs' in raw ? raw.openInNewDocs : prev.openInNewDocs,
       showAiSidebar: 'showAiSidebar' in raw ? raw.showAiSidebar : prev.showAiSidebar,
       showAiAskTrigger: 'showAiAskTrigger' in raw ? raw.showAiAskTrigger : prev.showAiAskTrigger,
+      replyStyle: 'replyStyle' in raw ? raw.replyStyle : prev.replyStyle,
     })
     if (sameAiPanelPrefs(next, prev)) return prev
     cachedAiPanelPrefs = next
@@ -6339,6 +6341,7 @@ function registerHomeIpc(): void {
       aiPanelOpenInNewDocs: next.openInNewDocs,
       aiPanelShowSidebar: next.showAiSidebar,
       aiPanelShowAskTrigger: next.showAiAskTrigger,
+      aiPanelReplyStyle: next.replyStyle,
     })
     for (const wc of webContents.getAllWebContents()) wc.send('app:ai-panel-prefs-changed', next)
     return next
