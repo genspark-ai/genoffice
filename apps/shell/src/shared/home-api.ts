@@ -311,6 +311,11 @@ export interface HomeApi {
     format: 'md' | 'docx'
     content: string
   }): Promise<{ path: string }>
+  /** export one knowledge-base conversation as JSON, or all of them as a ZIP; null when cancelled */
+  kbExportChats(request: {
+    mode: 'one' | 'all'
+    chatId?: string
+  }): Promise<{ path: string; name: string } | null>
   /** the work and output directories the Ask AI CLI tools use for one conversation */
   kbCliContext(sessionId: string): Promise<CliContext>
   /** run the bundled genoffice CLI for one conversation (confined; see main/home-cli.ts);

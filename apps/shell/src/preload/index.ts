@@ -205,6 +205,9 @@ const homeApi: HomeApi = {
   async kbCreateDocument(request) {
     return ipcRenderer.invoke('kb:create-document', request)
   },
+  async kbExportChats(request) {
+    return ipcRenderer.invoke('kb:export-chats', request)
+  },
   async kbCliContext(sessionId) {
     return ipcRenderer.invoke('kb:cli-context', sessionId)
   },
