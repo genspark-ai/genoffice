@@ -4,7 +4,7 @@
  * keeps the painter on until Esc or another click on the button.
  */
 import { CommandType, ICommandService, toDisposable } from '@univerjs/core'
-import type { IDisposable } from '@univerjs/core'
+import type { IDisposable, Injector } from '@univerjs/core'
 import { IShortcutService, KeyCode } from '@univerjs/ui'
 import {
   FormatPainterStatus,
@@ -60,6 +60,32 @@ export function applyFormatPainterClick(
 }
 
 /**
+ * sheets-ui creates its FormatPainterController, whose default hook copies the
+ * selection's formats when the painter turns on, only at lifecycle Steady,
+ * about 3 s after the first render. A click on the button before then arms a
+ * painter that copied nothing: the paint leaves blank cells plain and clears
+ * the formats of filled ones. The class is not exported, so it is found among
+ * the injector's registered dependencies by its collect method and created
+ * now; Steady later gets the same instance.
+ */
+function createPainterController(injector: Injector): void {
+  const registered = (
+    injector as unknown as { dependencyCollection?: { dependencyMap?: Map<unknown, unknown> } }
+  ).dependencyCollection?.dependencyMap
+  if (!(registered instanceof Map)) return
+  for (const id of registered.keys()) {
+    const proto = typeof id === 'function' ? (id.prototype as Record<string, unknown>) : null
+    if (typeof proto?._collectSelectionRangeFormat !== 'function') continue
+    try {
+      injector.get(id as new () => unknown)
+    } catch {
+      // Univer still creates it at Steady
+    }
+    return
+  }
+}
+
+/**
  * Mirrors the painter status into the ribbon and binds Esc in the grid to
  * cancel an active painter (Univer only uses Esc to leave the cell editor).
  * `turnedOff` flags the off transition from any path (button, Esc, the
@@ -70,6 +96,7 @@ export function installFormatPainter(
   onStatusChange: (active: boolean, turnedOff: boolean) => void,
 ): IDisposable {
   const injector = runtime.univer.__getInjector()
+  createPainterController(injector)
   const painter = injector.get(IFormatPainterService)
   const commandService = injector.get(ICommandService)
   const shortcutService = injector.get(IShortcutService)
