@@ -78,7 +78,11 @@ function paragraphSqueezes(
 /** passes a note may take: squeezing a line moves the words of the lines below it */
 const ROUNDS = 10
 
-/** draws a note entry again until its lines ask for no other squeezes; undefined = none */
+/**
+ * Draws a note entry again until its lines ask for no other squeezes; undefined = none.
+ * The result is always what was drawn last, so the row the caller measures is the row
+ * every renderer draws, also when the rounds run out before the lines settle.
+ */
 export function settleNoteSqueezes(
   paragraphs: ReadonlyArray<{ runs: NonNullable<PageNoteItem['richParas']>[number] }>,
   /** draws the entry with these squeezes and returns its paragraph elements */
@@ -86,13 +90,12 @@ export function settleNoteSqueezes(
 ): NoteSqueeze[][] | undefined {
   let squeezes: NoteSqueeze[][] | undefined
   let sig = ''
-  for (let round = 0; round < ROUNDS; round++) {
+  for (let round = 1; ; round++) {
     const els = draw(squeezes)
     const next = paragraphs.map(({ runs }, i) => (els[i] ? paragraphSqueezes(els[i], runs) : []))
     const nextSig = next.some((list) => list.length > 0) ? JSON.stringify(next) : ''
-    if (nextSig === sig) break
+    if (nextSig === sig || round === ROUNDS) return squeezes
     sig = nextSig
     squeezes = nextSig ? next : undefined
   }
-  return squeezes
 }

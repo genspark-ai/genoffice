@@ -2756,8 +2756,9 @@ interface NoteStrip {
   /**
    * px a line without notes may overflow by: `lead` (its auto-multiple leading) into the
    * bottom margin, and the separator charged ahead of the block's first noted line. Above a
-   * footnote area Word needs the whole line box (print PDF of a 1.5-spaced article: pages 7
-   * and 9 leave room for one more line at single spacing, and Word turns the page)
+   * footnote area Word needs the whole line box (Word probe 2026-12-27: text pushed down by
+   * half a point a page, at 1.15, 1.5 and double spacing, loses a line where text with exact
+   * line heights does, not a leading later; without notes it does run into the margin)
    */
   slackPx: (lead: number) => number
   /** a noted line is on the page: the separator stays charged */
@@ -2811,6 +2812,7 @@ function divideLineNote(
   return {
     placePx: lineBoxes[li].height + notesPx - restPx,
     carry: {
+      ...(band.id !== undefined ? { id: band.id } : {}),
       refY: block.top + spaceBeforePx + band.offset,
       headPx: head * linePx,
       restPx,
@@ -3351,12 +3353,15 @@ export function pageOfY(slices: ReadonlyArray<{ start: number }>, top: number, t
   return pageAt(slices, top + tol) - 1
 }
 
-/** the page a divided footnote goes on to, by its reference's flow Y; null = it is whole */
+/** the page a divided footnote goes on to, by its id and its reference's flow Y; null = it is whole */
 export function noteCarryAt(
   slices: readonly PageSlice[],
+  id: string,
   refY: number,
 ): (NoteCarry & { page: number }) | null {
-  const page = slices.findIndex((s) => s.noteCarry && Math.abs(s.noteCarry.refY - refY) < 0.5)
+  const page = slices.findIndex(
+    ({ noteCarry: c }) => c && c.id === id && Math.abs(c.refY - refY) < 0.5,
+  )
   return page < 0 ? null : { ...slices[page].noteCarry!, page }
 }
 

@@ -7,6 +7,7 @@ import { appendNoteRuns, noteParagraphs, noteRowBox } from '../src/renderer/edit
 import { squeezedPieces } from '../src/renderer/editor/note-squeeze'
 import { FOOTNOTE_SEPARATOR_H } from '../src/renderer/line-metrics'
 import { noteCutOf } from '../src/renderer/note-columns'
+import { fillLineBoxes } from '../src/renderer/pagination-lines'
 import { computeSectionedSlicesF2, noteCarryAt } from '../src/renderer/pagination-slices'
 import type { BlockBox, NoteCut, PageNoteItem } from '../src/renderer/pagination-types'
 
@@ -15,7 +16,7 @@ const LINE = 20
 function lines(
   top: number,
   count: number,
-  notes: Array<{ line: number; height: number; cut?: NoteCut }> = [],
+  notes: Array<{ line: number; height: number; cut?: NoteCut; id?: string }> = [],
   extra: Partial<BlockBox> = {},
 ): BlockBox {
   const room = notes.reduce((sum, n) => sum + n.height, 0)
@@ -27,6 +28,7 @@ function lines(
       ? {
           footnoteExtraPx: room,
           noteBands: notes.map((n) => ({
+            ...(n.id ? { id: n.id } : {}),
             offset: n.line * LINE + 5,
             height: n.height,
             ...(n.cut ? { cut: n.cut } : {}),
@@ -53,15 +55,81 @@ describe('footnote areas and the lines of a page', () => {
   it('a note that does not fit goes on on the next page, at least two lines on either', () => {
     // eight lines, the separator and 24px: two of the six note lines fit under the noted one
     const content = 8 * LINE + FOOTNOTE_SEPARATOR_H + 24
-    const blocks = [lines(0, 8, [{ line: 7, height: 60, cut: cut(6) }]), lines(8 * LINE, 12)]
+    const note = { id: '2', line: 7, height: 60, cut: cut(6) }
+    const blocks = [lines(0, 8, [note]), lines(8 * LINE, 12)]
     const slices = slicesOf(blocks, content)
     expect(slices[1].start).toBe(8 * LINE)
-    expect(slices[1].noteCarry).toEqual({ refY: 7 * LINE + 5, headPx: 20, restPx: 40 })
-    expect(noteCarryAt(slices, 7 * LINE + 5)).toMatchObject({ page: 1, headPx: 20, restPx: 40 })
-    expect(noteCarryAt(slices, 5)).toBeNull()
+    expect(slices[1].noteCarry).toEqual({
+      id: '2',
+      refY: 7 * LINE + 5,
+      headPx: 20,
+      restPx: 40,
+    })
+    expect(noteCarryAt(slices, '2', 7 * LINE + 5)).toMatchObject({
+      page: 1,
+      headPx: 20,
+      restPx: 40,
+    })
+    expect(noteCarryAt(slices, '2', 5)).toBeNull()
     // the rest and its separator leave page 2 seven lines
     const room = content - FOOTNOTE_SEPARATOR_H - 40
     expect(slices[2].start).toBe(8 * LINE + Math.floor(room / LINE) * LINE)
+  })
+
+  it('divides only the last of two notes on one line', () => {
+    // under the line: the separator, the first note's 30px and two lines of the second
+    const content = 8 * LINE + FOOTNOTE_SEPARATOR_H + 30 + 24
+    const pair = (line: number) => [
+      { id: '2', line, height: 30, cut: cut(3) },
+      { id: '3', line, height: 60, cut: cut(6) },
+    ]
+    const check = (blocks: BlockBox[], refY: number, page: number) => {
+      const slices = slicesOf(blocks, content)
+      expect(slices[page].noteCarry).toEqual({ id: '3', refY, headPx: 20, restPx: 40 })
+      expect(noteCarryAt(slices, '2', refY)).toBeNull()
+      expect(noteCarryAt(slices, '3', refY)).toMatchObject({ page, headPx: 20, restPx: 40 })
+    }
+    check([lines(0, 8, pair(7)), lines(8 * LINE, 4)], 7 * LINE + 5, 1)
+    // a page break inside the paragraph: a note of its first part stands before them
+    const broken = lines(0, 12, [{ id: '1', line: 1, height: 20 }, ...pair(11)], {
+      innerBreaks: [4 * LINE],
+    })
+    check([broken, lines(12 * LINE, 4)], 11 * LINE + 5, 2)
+  })
+
+  it('gives a paragraph of one line its line when the note may be divided', () => {
+    const oneLine = (noteCut?: NoteCut) => {
+      const el = document.createElement('p')
+      el.textContent = 'One line'
+      const { lineBoxes: _, ...block } = lines(8 * LINE, 1, [
+        { id: '2', line: 0, height: 60, cut: noteCut },
+      ])
+      return { ...block, el }
+    }
+    const content = 9 * LINE + FOOTNOTE_SEPARATOR_H + 24
+    const slicesWith = (noteCut?: NoteCut) => {
+      const noted = oneLine(noteCut)
+      const geoms = [{ contentHeight: content, forceBreak: false }]
+      fillLineBoxes([noted], geoms, 1, undefined, undefined, new Set([noted]))
+      return slicesOf([lines(0, 8), noted, lines(9 * LINE, 2)], content)
+    }
+    expect(slicesWith(cut(6))[1]).toMatchObject({
+      start: 9 * LINE,
+      noteCarry: { id: '2', headPx: 20, restPx: 40 },
+    })
+    // in one piece the note takes the paragraph along
+    expect(slicesWith()[1].start).toBe(8 * LINE)
+  })
+
+  it('keeps the leading of the last line out of the notes, not out of the bottom margin', () => {
+    // the page is 4px short of its tenth line, whose leading is 6px
+    const firstPage = (notes: Parameters<typeof lines>[2], notesPx: number) => {
+      const extra = { lineLeadPx: 6, widowControl: false }
+      const blocks = [lines(0, 1, notes, extra), lines(LINE, 12, [], extra)]
+      return slicesOf(blocks, 10 * LINE - 4 + notesPx)[1].start / LINE
+    }
+    expect(firstPage([], 0)).toBe(10)
+    expect(firstPage([{ line: 0, height: 30 }], FOOTNOTE_SEPARATOR_H + 30)).toBe(9)
   })
 
   it('without widow control one line of the note is enough', () => {

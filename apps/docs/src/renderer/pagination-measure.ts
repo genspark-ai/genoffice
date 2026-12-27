@@ -1263,6 +1263,7 @@ export function resolveNoteBands(
     const offsets = noteRefOffsets(b.el, zoomFactor)
     if (offsets.length !== bands.length) continue
     b.noteBands = bands.map((band, i) => ({
+      ...(band.id !== undefined ? { id: band.id } : {}),
       offset: offsets[i],
       height: band.heightPx,
       ...(band.lines ? { lines: band.lines } : {}),

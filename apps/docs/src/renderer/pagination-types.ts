@@ -906,9 +906,11 @@ export interface FloatBox {
   noSpill?: boolean
 }
 
-/** one footnote reference's reservation inside its block */
-/** a footnote continued on the next page: its reference's flow Y, and the px of it on each page */
+/** a footnote continued on the next page: which one, and the px of it on each page */
 export interface NoteCarry {
+  /** the note's w:id: other notes of its line have the same refY, and stay whole */
+  id?: string
+  /** its reference's flow Y */
   refY: number
   headPx: number
   restPx: number
@@ -921,7 +923,10 @@ export interface NoteCut {
   keep: number
 }
 
+/** one footnote reference's reservation inside its block */
 export interface NoteBand {
+  /** the note's w:id */
+  id?: string
   offset: number
   /** px charged with the reference's line: the note's own height, or what it adds
    *  to a footnote area laid out in columns (pagination-note-columns) */
@@ -1036,7 +1041,12 @@ export interface BlockMeta {
   footnoteExtraPx?: number
   /** per-reference reservation heights in run order (matched to the block's
    *  marker elements so a split paragraph charges each note at its line) */
-  footnoteBands?: Array<{ heightPx: number; lines?: readonly number[]; cut?: NoteCut }>
+  footnoteBands?: Array<{
+    id?: string
+    heightPx: number
+    lines?: readonly number[]
+    cut?: NoteCut
+  }>
 }
 
 export type BlockMetaOf = (docxIndex: number) => BlockMeta | undefined

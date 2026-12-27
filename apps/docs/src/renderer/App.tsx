@@ -5789,6 +5789,7 @@ export function App() {
         )
         const cut = noteCutOf(fn?.paraFormats, info.height, info.lineHeightPx)
         bands.push({
+          id: run.noteRef.id,
           heightPx: info.height,
           ...(hasNoteColumns ? { lines: noteLines(info.height, info.lineHeightPx) } : {}),
           ...(cut ? { cut } : {}),
@@ -6038,7 +6039,7 @@ export function App() {
             ...noteContentOf(fn, revisionDisplay),
             ...info,
           }
-          const carry = refY === undefined ? null : noteCarryAt(slices, refY)
+          const carry = refY === undefined ? null : noteCarryAt(slices, id, refY)
           if (!carry) {
             if (revisionDisplay === 'all' && page === out.length - 1 && noteHasRevisions(fn))
               item.accepted = {
