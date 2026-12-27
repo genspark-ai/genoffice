@@ -2409,19 +2409,6 @@ function RibbonInner({
               <div className="ribbon-group-label">{t('ribbonGroupAdjust')}</div>
             </RibbonGroup>
             <div className="ribbon-sep" />
-            {/* ---- Picture Styles: style gallery, border, effects ---- */}
-            <RibbonGroup ownItems label={t('ribbonGroupPictureStyles')}>
-              <div className="ribbon-group-items">
-                <PictureStylesTools
-                  editor={editor}
-                  canEdit={canEdit}
-                  dropdown={dropdown}
-                  setDropdown={setDropdown}
-                />
-              </div>
-              <div className="ribbon-group-label">{t('ribbonGroupPictureStyles')}</div>
-            </RibbonGroup>
-            <div className="ribbon-sep" />
             <ArrangeGroup
               editor={editor}
               hasDoc={canEdit}
@@ -2486,6 +2473,19 @@ function RibbonInner({
                 </div>
               </div>
               <div className="ribbon-group-label">{t('ribbonGroupSize')}</div>
+            </RibbonGroup>
+            <div className="ribbon-sep" />
+            {/* ---- Picture Styles: style gallery, border, effects; folds before the release groups ---- */}
+            <RibbonGroup ownItems label={t('ribbonGroupPictureStyles')}>
+              <div className="ribbon-group-items">
+                <PictureStylesTools
+                  editor={editor}
+                  canEdit={canEdit}
+                  dropdown={dropdown}
+                  setDropdown={setDropdown}
+                />
+              </div>
+              <div className="ribbon-group-label">{t('ribbonGroupPictureStyles')}</div>
             </RibbonGroup>
             <div className="ribbon-sep" />
             <FormatPaneGroup />
