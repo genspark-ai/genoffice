@@ -4331,14 +4331,14 @@ export function registerSheetsIpc(): void {
       )
     }
 
-    // A background save of cell edits leaves the session as it is: its save
+    // An in-place save of cell edits leaves the session as it is: its save
     // base is the snapshot, so the next save replays the same journal and the
     // renderer has nothing to reload. An encrypted workbook is left out, since
     // a password change rewrites the file from the snapshot alone.
     const keepsSession =
       request.keepSession === true &&
       request.mode === 'save' &&
-      request.quiet === true &&
+      (!session.unsavedNew || request.quiet === true) &&
       targetPath === session.path &&
       (session.suggestSaveAs === undefined || session.unsavedNew === true) &&
       session.csvSourcePath === undefined &&

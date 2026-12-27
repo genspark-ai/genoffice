@@ -447,7 +447,7 @@ export async function handleSave(
   quiet = false,
   explicitTarget?: { path: string; overwrite: boolean },
   defaultName?: string,
-  /// 'keep' (the periodic AutoSave): write the file but leave the open
+  /// 'keep' (AutoSave and Save from the grid): write the file but leave the open
   /// workbook as it is where the save allows it, so the grid is not rebuilt
   /// under the reader. 'reopen': the caller reads the session next, so edits
   /// such an AutoSave left in the journal are written again and the session
@@ -821,7 +821,7 @@ export async function handleSave(
   const keepsSession =
     session === 'keep' &&
     mode === 'save' &&
-    quiet &&
+    !firstSaveAs &&
     flushAtSave !== null &&
     // marks the file already carries ride every save unchanged
     outsideJournalCells === (redactionsUnchanged ? (redactionStates?.length ?? 0) : 0) &&
@@ -901,7 +901,9 @@ export async function handleSave(
     if ('sessionKept' in result) {
       if (flushAtSave !== null) commitJournalFlush(state.editJournal, flushAtSave)
       ctx.setPendingEdits?.(journalSize(state.editJournal))
-      ctx.setMessage(t('appSaved'))
+      const saved = t('appSaved')
+      ctx.setMessage(saved)
+      if (!quiet) showToast(saved)
       return { ok: true }
     }
     if (!splitSave) {
