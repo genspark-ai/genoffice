@@ -11,7 +11,8 @@
     "./doc-properties": "./src/doc-properties.ts",
     "./metafile": "./src/metafile.ts",
     "./zip-splice": "./src/zip-splice.ts",
-    "./lazy-media": "./src/lazy-media.ts"
+    "./lazy-media": "./src/lazy-media.ts",
+    "./picture-fx": "./src/picture-fx/index.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",

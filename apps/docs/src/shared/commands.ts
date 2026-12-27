@@ -334,6 +334,7 @@ export const COMMANDS = {
   'picture-alt-text': {},
   'picture-auto-crop': {},
   'picture-size-position': {},
+  'picture-format': {},
   'picture-format-pane': {},
   'picture-geometry': {},
   'picture-reset-size': {},

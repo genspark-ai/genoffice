@@ -1194,6 +1194,7 @@ import {
   type ReviewContext,
 } from './review-actions'
 import { authorName, onAuthorNameChanged } from './author-name'
+import { setPictureFxTheme } from './editor/picture-fx-view'
 
 const IS_MAC = navigator.platform.toLowerCase().includes('mac')
 
@@ -2107,6 +2108,8 @@ export function App() {
     }
   }, [themeColors, themeFonts])
   const [themeColorsDirty, setThemeColorsDirty] = useState(false)
+  // scheme colours of picture formatting (glow, recolor) follow the document theme
+  useEffect(() => setPictureFxTheme(themeColors), [themeColors])
   const [themeFormat, setThemeFormat] = useState<ThemeFormat | null>(null)
   const [customSets, setCustomSets] = useState<CustomStyleSet[]>(customStyleSets)
   const [showSaveStyleSet, setShowSaveStyleSet] = useState(false)

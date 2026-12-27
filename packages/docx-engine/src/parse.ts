@@ -345,6 +345,7 @@ import {
   tableWidthFields,
 } from './table-widths'
 import { paraCsFormat, parseStyles, runBorderOf, w14OpenTypeOf } from './parse-styles'
+import { hasPictureFormatting, pictureFormatOf, type PictureFormat } from './picture-fx/format'
 import {
   VML_PICT_RID_RE,
   VML_WORDART_RE,
@@ -2014,6 +2015,8 @@ async function buildBlockOf(
         // photos with their anchor offsets, so take the photo-box route below
         if (!hasWsp && anchoredDrawings <= 1) {
           const meta = imageMeta(detect, ctx)
+          const layer = await pictureLayerSrc(meta.pictureFormat, ctx)
+          if (layer) meta.imageLayerDataUrl = layer
           const sect = ctx.sectionAt?.(el.start)
           resolveSideMarginPicture(meta, detect, sect)
           if (
@@ -9661,6 +9664,8 @@ type ImageMeta = Pick<
   Block,
   | 'imageWidthPx'
   | 'imageHeightPx'
+  | 'pictureFormat'
+  | 'imageLayerDataUrl'
   | 'imageBand'
   | 'imageLeadingText'
   | 'imageLeadingFont'
@@ -10039,6 +10044,8 @@ function imageMeta(xml: string, ctx?: BuildContext): ImageMeta {
   }
   const effects = blipEffectsOf(xml, ctx?.themeColors)
   if (effects) meta.imageEffects = effects
+  const pictureFormat = pictureFormatOf(xml)
+  if (pictureFormat && hasPictureFormatting(pictureFormat)) meta.pictureFormat = pictureFormat
   const fillRect = blipFillRectOf(xml)
   if (fillRect) meta.imageFillRect = fillRect
   const anchor = /<wp:anchor[^>]*>/.exec(xml)?.[0]
@@ -10476,6 +10483,17 @@ async function extractImage(xml: string, ctx: BuildContext): Promise<string | nu
 
   const path = resolveRelationshipTargetPath(ctx.sourcePath ?? 'word/document.xml', rel.target)
   return path ? mediaPartDataUrl(ctx.zip, path) : null
+}
+
+/** the original picture of the picture corrections, when it is a format a browser draws */
+async function pictureLayerSrc(
+  format: PictureFormat | undefined,
+  ctx: BuildContext,
+): Promise<string | null> {
+  if (!format?.layerEmbed || !format.imgEffects.length) return null
+  const path = relPartPath(ctx, format.layerEmbed)
+  // the layer is often stored as HD Photo (.wdp), which browsers cannot decode
+  return path && /\.(?:png|jpe?g|gif)$/i.test(path) ? mediaPartDataUrl(ctx.zip, path) : null
 }
 
 /** resolve a document rel to its zip path ("word/…"), or null for external targets */

@@ -8,6 +8,7 @@ import { fitTabRow } from './ribbon-tab-fit'
 import type { StyleSetSource } from '../style-set-previews'
 import type { SavedTheme } from '../saved-themes'
 import { ArrangeGroup } from './ribbon-arrange-group'
+import { PictureAdjustTools, PictureStylesTools } from './ribbon-picture-format'
 import { FormatPaneGroup } from './ribbon-format-pane-group'
 import { AiRibbonGroup, AiTabRowButton } from './ribbon-ai-group'
 import type { Lang } from '@genoffice/i18n'
@@ -2387,6 +2388,12 @@ function RibbonInner({
                   </span>
                   <span>{t('ribbonRemoveBg')}</span>
                 </button>
+                <PictureAdjustTools
+                  editor={editor}
+                  canEdit={canEdit}
+                  dropdown={dropdown}
+                  setDropdown={setDropdown}
+                />
                 <button
                   className="rb-big"
                   disabled={!canEdit || !fs.pictureChangeable}
@@ -2400,6 +2407,19 @@ function RibbonInner({
                 </button>
               </div>
               <div className="ribbon-group-label">{t('ribbonGroupAdjust')}</div>
+            </RibbonGroup>
+            <div className="ribbon-sep" />
+            {/* ---- Picture Styles: style gallery, border, effects ---- */}
+            <RibbonGroup ownItems label={t('ribbonGroupPictureStyles')}>
+              <div className="ribbon-group-items">
+                <PictureStylesTools
+                  editor={editor}
+                  canEdit={canEdit}
+                  dropdown={dropdown}
+                  setDropdown={setDropdown}
+                />
+              </div>
+              <div className="ribbon-group-label">{t('ribbonGroupPictureStyles')}</div>
             </RibbonGroup>
             <div className="ribbon-sep" />
             <ArrangeGroup

@@ -99,6 +99,7 @@ const NAME_KEYS: Partial<Record<UndoName, StringKey>> = {
   'picture-geometry': 'appSizeAndPosition',
   'picture-reset-size': 'ribbonResetSize',
   'picture-set-alt': 'ribbonTabAltText',
+  'picture-format': 'ribbonTabPictureFormat',
   'arrange-group': 'ribbonArrangeGroup',
   'table-insert-rows-above': 'ribbonInsertAbove',
   'table-insert-rows-below': 'ribbonInsertBelow',

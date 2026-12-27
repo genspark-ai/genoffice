@@ -93,6 +93,7 @@ import type { HfAction } from '../components/ribbon-hf-tab'
 import type { ViewMode } from '../components/ribbon-tabs'
 import type { TableDialogKind } from '../components/TableDialogs'
 import { getActiveSubEditor } from '../editor/active-editor'
+import { applyPictureFormat, parsePictureOps } from '../editor/picture-format'
 import { wordRangeAtCaret } from '../editor/comments'
 import {
   applyGrammarSuggestion,
@@ -2624,6 +2625,11 @@ export const MENU_COMMAND_HANDLERS: Record<ActionCommandId, Handler> = {
     if (host.hasDoc && host.editor)
       host.togglePicturePane(payload === PICTURE_PANE_OPEN ? true : undefined)
   },
+  // payload: the Picture Format operations (corrections, colour, styles, effects) as JSON
+  'picture-format': inserting((editor, payload) => {
+    const ops = parsePictureOps(payload)
+    if (ops) applyPictureFormat(arrangeEditor(editor, getActiveSubEditor()), ops)
+  }),
   // payload: the sides, turn, place or text distances to change, as JSON (px, degrees)
   'picture-geometry': inserting((editor, payload) => {
     const patch = pictureGeometryPatchOf(payload)

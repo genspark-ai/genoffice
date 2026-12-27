@@ -796,6 +796,8 @@ export interface SaveOptions {
 const HYPERLINK_REL_TYPE =
   'http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink'
 const IMAGE_REL_TYPE = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/image'
+/** the original picture of the picture corrections (a14:imgLayer) */
+const HDPHOTO_REL_TYPE = 'http://schemas.microsoft.com/office/2007/relationships/hdphoto'
 const HF_REL_TYPE = {
   header: 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/header',
   footer: 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer',
@@ -1270,21 +1272,24 @@ export async function saveDocx(
   }
   /** Land image bytes as a media part + document relationship; returns the rId.
    *  Identical bytes reuse ONE media part (repeated logos / per-page backgrounds). */
-  const embedImageMedia = (image: {
-    base64: string
-    mime: NewImage['mime']
-    sourcePart?: string
-  }): string => {
-    const contentKey = image.sourcePart
-      ? `part:${image.sourcePart}`
-      : `${image.mime}:${image.base64}`
+  const embedImageMedia = (
+    image: {
+      base64: string
+      mime: NewImage['mime']
+      sourcePart?: string
+    },
+    relType = IMAGE_REL_TYPE,
+  ): string => {
+    const contentKey = `${relType === IMAGE_REL_TYPE ? '' : 'layer:'}${
+      image.sourcePart ? `part:${image.sourcePart}` : `${image.mime}:${image.base64}`
+    }`
     let rId = mediaRelByContent.get(contentKey)
     if (rId === undefined) {
       const mediaPath = landMedia(image)
       rId = `rId${nextRelNum++}`
       newRels.push({
         rId,
-        type: IMAGE_REL_TYPE,
+        type: relType,
         target: mediaPath.replace(/^word\//, ''),
         external: false,
       })
@@ -1370,6 +1375,14 @@ export async function saveDocx(
       return id
     }
     return xml
+      .replace(
+        // the original picture behind the corrections is an HD Photo relationship
+        new RegExp(`(<a14:imgLayer\\b[^>]*?\\br:embed=")(${NEW_PICTURE_TOKEN_PREFIX}[0-9]+)"`, 'g'),
+        (whole, head: string, token: string) => {
+          const picture = pictures[token]
+          return picture ? `${head}${embedImageMedia(picture, HDPHOTO_REL_TYPE)}"` : whole
+        },
+      )
       .replace(
         new RegExp(`r:embed="(${NEW_PICTURE_TOKEN_PREFIX}[0-9]+)${NEW_PICTURE_SVG_SUFFIX}"`, 'g'),
         (whole, token: string) => {

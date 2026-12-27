@@ -11,6 +11,9 @@ export default defineConfig({
     alias: {
       '@genoffice/docx-engine/lazy-media': local('../../packages/docx-engine/src/lazy-media.ts'),
       '@genoffice/docx-engine/zip-splice': local('../../packages/docx-engine/src/zip-splice.ts'),
+      '@genoffice/docx-engine/picture-fx': local(
+        '../../packages/docx-engine/src/picture-fx/index.ts',
+      ),
       '@genoffice/docx-engine': local('../../packages/docx-engine/src/index.ts'),
       '@genoffice/font-metrics/resolve': local('../../packages/font-metrics/src/resolve.ts'),
       '@genoffice/font-metrics/word-faces.json': local(
