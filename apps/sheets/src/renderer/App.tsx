@@ -555,6 +555,7 @@ import { installFormulaKeepOnFormat } from './formula-keep-on-format'
 import { installMovedFormulaValues } from './moved-formula-values'
 import { installFormulaNullResultFix } from './formula-null-result'
 import { installDayFirstDateEntry } from './date-entry-runtime'
+import { installNumberLiterals } from './number-literals'
 import { onNumberSeparatorsChange } from './number-separators'
 import { installNumberSeparators } from './number-separators-runtime'
 import { installLeadingSignFormula } from './leading-sign-formula-runtime'
@@ -2844,6 +2845,8 @@ export function App({
       // converted temp copy the session streams from.
       return file && !file.needsSaveAs ? (file.csvPath ?? file.path ?? null) : null
     })
+    // 0.50 in a formula is a number, like 0.5.
+    const numberLiteralsDisposable = installNumberLiterals(runtime)
     // RATE converges near -100% via bisection instead of erroring.
     const rateFallbackDisposable = installRateFallback(runtime)
     // YEARFRAC basis 1 counts one whole year as 1, not 0.9986.
@@ -4650,6 +4653,7 @@ export function App({
       errorAlignDisposable.dispose()
       fullCacheKeysDisposable.dispose()
       cellFilenameDisposable.dispose()
+      numberLiteralsDisposable.dispose()
       rateFallbackDisposable.dispose()
       yearfracDisposable.dispose()
       emptyMaxArgumentDisposable.dispose()
