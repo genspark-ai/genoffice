@@ -196,12 +196,20 @@ test.describe('sheets: a save leaves the view alone', () => {
       await page.keyboard.press('Enter')
       await expect.poll(() => view(page)).toEqual({ sheet: 'Data', range: 'F46', scrollRow: 40 })
 
+      const workbookId = () =>
+        page.evaluate(() => {
+          const { univerAPI } = (window as unknown as DebugWindow).__genofficeDebug
+          return univerAPI.getActiveWorkbook().getId()
+        })
+      const beforeSave = await workbookId()
       await watchView(page)
       await menu(launched, 'save')
       await expect(() => expect(savedStrings(workbook)).toContain('first')).toPass({
         timeout: 20_000,
       })
       await page.waitForTimeout(2_000)
+      // Rebuilding the same view can still cut off typing in the next cell.
+      expect(await workbookId()).toBe(beforeSave)
       // the grid never showed another sheet, cell or scroll position
       expect(await page.evaluate(() => (window as unknown as DebugWindow).__views)).toEqual([
         'Data F46 row 40',
