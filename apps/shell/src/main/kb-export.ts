@@ -51,8 +51,11 @@ export interface ExportIndex {
 
 /** A file-name-safe base derived from a conversation's first question. */
 export function safeExportBase(label: string, fallback: string): string {
-  const clean = label
-    .replace(/[\u0000-\u001f<>:"/\\|?*]/g, ' ')
+  const reserved = '<>:"/\\|?*'
+  const clean = Array.from(label, (ch) =>
+    ch.charCodeAt(0) < 32 || reserved.includes(ch) ? ' ' : ch,
+  )
+    .join('')
     .replace(/\s+/g, ' ')
     .trim()
     .slice(0, 60)
