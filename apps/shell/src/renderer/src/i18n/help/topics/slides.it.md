@@ -47,6 +47,8 @@ Il menu cambia in base al punto in cui fai clic destro:
 - Master e layout: unificano caratteri, segnaposto e sfondi; le nuove diapositive ereditano il layout scelto.
 - I colori e i caratteri del tema seguono il tema.
 
+- **Dimensioni diapositiva e master**: formati carta A4/A3, orientamento verticale e dimensioni personalizzate delle diapositive; il master delle diapositive ha una barra multifunzione propria per caselle di testo, forme e linee, e le dispense a 4 o 9 up offrono un'opzione per l'ordine delle diapositive.
+
 ## Generazione con l'IA
 
 - La scheda AI Slides di Home: dai un argomento o uno schema e l'IA costruisce la presentazione; se la generazione nel cloud fallisce, ricade su quella locale.
@@ -57,6 +59,7 @@ Il menu cambia in base al punto in cui fai clic destro:
 
 - **Esporta in PDF**: rasterizzazione pagina per pagina in una finestra nascosta, con avanzamento e un controllo di timeout per presentazioni molto grandi.
 - Esportazione in immagini: PNG per ogni pagina.
+- **Presentazione ▸ Registra** narra la presentazione diapositiva per diapositiva; le presentazioni possono contenere veri modelli 3D che ruotano nell'editor, e l'esportazione in immagini offre JPG oltre a PNG.
 - Presentazione a schermo intero, dove la versione la fornisce.
 
 ## Salvataggio

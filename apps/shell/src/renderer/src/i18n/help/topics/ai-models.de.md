@@ -10,6 +10,7 @@ Modelle und Schlüssel werden in den Einstellungen konfiguriert (die Kontenzeile
 - **Eigene Endpunkte (BYOK)**: Einstellungen ▸ KI erwartet eine Basis-URL und einen API-Schlüssel pro Protokoll — OpenAI-kompatibel, Anthropic, Gemini, DeepSeek, DashScope (qwen) und mehr. Schlüssel werden in der Einstellungsdatei der App auf diesem Rechner gespeichert und nur in den Anfrage-Headern gesendet. Atlas Cloud gehört zu den eingebauten Protokollen.
 - Je nach Fähigkeit lässt sich ein anderes Modell wählen: Chat/Erzeugung, Bilderzeugung, Bildanalyse.
 - **MiniMax H3-Image** und **MiniMax H3-Image Highspeed** stehen neben image-01 für die Bilderzeugung bereit (bis zu 16 Referenzbilder pro Bearbeitung).
+- **Denkaufwand & neue Modelle**: modellbezogener Begründungsaufwand (einschließlich DeepSeek) und das OpenAI-Responses-Protokoll für eigene Endpunkte; Anbieter wie MiniMax, SiliconFlow, PPIO, Stability AI, FLUX und SearchApi, mit Modellen wie Hy4, Ling 3.x und Kimi K3.1 Pro.
 - **Verbindung testen**: prüft die Erreichbarkeit des Endpunkts und die Sichtbarkeit des Modells, bevor gespeichert wird.
 - Basis-URLs dürfen Pfad und Abfragezeichenfolge enthalten (Gateway-Stil); Endpunktpfade werden korrekt angehängt.
 

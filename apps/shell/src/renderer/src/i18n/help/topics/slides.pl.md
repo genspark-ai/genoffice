@@ -46,6 +46,7 @@ Menu zależy od miejsca, w którym klikniesz prawym przyciskiem:
 - Ramki tekstowe, kształty (wypełnienie/obrys/cień), obrazy (przytnij/zastąp), tabele, wykresy (kolumnowy/paskowy/liniowy/kołowy..., z edytowalnymi danymi).
 - Wzorce slajdów i układy: ujednolicają czcionki, symbole zastępcze i tła; nowe slajdy dziedziczą wybrany układ.
 - Kolory i czcionki motywu stosują się zgodnie z motywem.
+- **Rozmiar slajdu i wzorzec**: formaty papieru A4/A3, orientacja pionowa i niestandardowe rozmiary slajdów; wzorzec slajdów ma własną wstążkę do edycji ramek tekstowych, kształtów i linii, a wydruki 4 i 9 slajdów na stronie oferują wybór kolejności slajdów.
 
 ## Generowanie przez AI
 
@@ -57,6 +58,7 @@ Menu zależy od miejsca, w którym klikniesz prawym przyciskiem:
 
 - **Eksportuj jako PDF**: rasteryzacja strona po stronie w ukrytym oknie, z paskiem postępu i zabezpieczeniem czasowym dla dużych prezentacji.
 - Eksport obrazów: PNG na stronę.
+- **Pokaz slajdów ▸ Nagraj** narratoruje pokaz slajd po slajdzie; prezentacje mogą zawierać prawdziwe modele 3D, które obracają się w edytorze, a eksport obrazów oferuje JPG obok PNG.
 - Pokaz na pełnym ekranie, tam gdzie dana wersja go udostępnia.
 
 ## Zapisywanie

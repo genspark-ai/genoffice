@@ -8,6 +8,8 @@ A Markdown-szerkesztő .md / .markdown — illetve .txt / .json fájlokat nyit m
 - **Mentés**: bájthű — a BOM, a CRLF és a záró soremelés megléte is megmarad; a módosítás nélküli mentés nem írja újra a fájlt.
 - **Keresés és csere**: a ctrl+F a forrásszövegben keres; az Összes cseréje visszaírja a módosítást a fájlba.
 - **AI**: az előre beállított gombokkal az asszisztens átírhatja, kibővítheti vagy lefordíthatja a dokumentumot. A kijelölés elrejthető az AI elől (lásd az AI-panel fejezetét).
+- **Tároló-navigáció**: a `[[wiki links]]` az Obsidianhoz hasonlóan oldódik fel és nyílik meg, `[[` begépelésével jegyzet-kiegészítés és `![[embeds]]` is elérhető; az álnévvel ellátott hivatkozások csak az álnevet mutatják, a **Visszahivatkozások** panel és a gráfnézet pedig megmutatja az összekapcsolt jegyzeteket.
+- **Jegyzetek és soron belüli jelek**: a **Címkék** oldalsáv összegyűjti a tároló minden `#tag` címkéjét, a blokkazonosítók másolható hivatkozást adnak bármelyik blokkra, a lábjegyzetek (`[^label]` hivatkozások `[^label]:` definíciókkal) és a `==highlight==` pedig kiegészítik a soron belüli jeleket.
 
 ## Az eszköztár
 
@@ -25,6 +27,7 @@ Egy sornyi gomb a szerkesztő fölött (a súgószövegekhez vidd fölé az egé
 - **Vázlat**: ugrás a címsorok hierarchiája alapján.
 - **Helyesírás-ellenőrzés**: a helyesírás-ellenőrzés be- és kikapcsolása az adott dokumentumhoz.
 - **Képtárhely-beállítások**: a beillesztett és behúzott képeket előbb a saját tárhelyedre tölti fel — S3-kompatibilis (R2/OSS/COS/MinIO), SM.MS vagy GitHub —, tartaléknak pedig a helyi assets-mappába készített másolat szolgál.
+- **Papírtémák és oldalméret**: válassz beépített dokumentumtémát (Notion, Drake, Blubook, Nord, Newsprint), vagy adj hozzá saját CSS-fájlokat a témák mappájához, és állítsd be a nyomtatáshoz használt papírméretet.
 
 Három gyors példa:
 
@@ -48,3 +51,4 @@ A menüszalagon van egy **Forrás** kapcsoló (a neve az alkalmazás nyelvét k�
 - **Ugyanaz a dokumentum.** Válts szabadon oda-vissza; a forrás a szerkesztő saját szövege, nem egy külön másolat, amelyet össze kellene vezetni.
 - **A formázási eszköztár nem érhető el**, amíg a nézet nyitva van, mert a gombok többsége olyan szerkesztői elemeket szúr be, amelyeknek csak a formázott oldalon van értelmük. A nézet bezárásakor az eszköztár visszatér.
 - **A .txt és a .json** itt egyből a forrásnézetben nyílik meg: nincs mit formázva megjeleníteni, így a forrás _maga_ a dokumentum.
+- **Sortörések**: a forrás fejlécében van egy **Sortörések** kapcsoló, amely a hosszú sorokat a panelen belül tördeli a vízszintes görgetés helyett. Alapértelmezés szerint ki van kapcsolva, hogy a kézzel tördelt Markdown, a táblázatok és a kód megőrizzék az elrendezésüket; a választás a `markdown-settings.json` fájlban marad meg, és a bekapcsolás csak a szöveg megjelenítését változtatja — a mentés továbbra is a fájl saját sortöréseit írja ki.

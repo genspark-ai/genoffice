@@ -35,6 +35,7 @@ Karta Data, tlačítko po tlačítku (zleva doprava na obrázku):
 - **Z textu/CSV**: importuje soubor .csv/.txt jako nový list, rozdělený podle oddělovače.
 - **Sloučit sešity**: přenese listy z jiných souborů .xlsx do tohoto souboru.
 - **Aktualizovat vše**: přepočítá všechny kontingenční tabulky i externí zdroje dat.
+- **Dotazy a připojení / Externí odkazy**: vypíší a aktualizují webové a textové dotazy sešitu a vypíší, aktualizují hodnoty nebo zruší odkazy na jiné sešity (včetně výběru oblasti z jiného sešitu).
 - **Seřadit** (rozbalovací seznam): vzestupně / sestupně / vlastní řazení (pravidla pro více sloupců).
 - **Filtrovat**: přidá rozbalovací seznamy ▼ do řádku záhlaví; zaškrtněte hodnoty, které chcete ponechat.
 - Malá tlačítka nad sebou vedle něj: **Vymazat** (vrátí všechny řádky), **Použít znovu** (spustí aktuální filtr znovu), **Pokročilé** (filtruje pomocí oblasti kritérií).
@@ -78,6 +79,7 @@ Karta Vzorce, tlačítko po tlačítku:
 3. Pro vlastní pravidla (více sloupců, podle barvy): stejná cesta, **Vlastní řazení**.
 4. Filtr: vyberte řádek záhlaví a klikněte na **Seřadit a filtrovat ▸ Filtrovat** — každé záhlaví získá rozbalovací seznam ▼, kde zaškrtáte hodnoty, které chcete ponechat; zrušením filtru se vše vrátí.
 
+- **Tabulky hypotéz** (pro jednu nebo dvě proměnné) jsou vedle hledání řešení a sešity mají **kontrolu pravopisu** a přepínač na kartě Zobrazení pro mřížku zprava doleva.
 - Řazení a filtrování.
 - Ukotvení oblastí.
 - .csv / .tsv: otevírají se přímo jako tabulka (tsv s oddělovačem tabulátorem se zpracuje jako jeden); uložením se zapíše původní formát.

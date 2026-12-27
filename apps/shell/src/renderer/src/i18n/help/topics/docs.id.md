@@ -16,6 +16,7 @@ Tab: **Beranda / Sisipkan / Gambar / Tata Letak / Desain / Referensi / Tinjau / 
 
   ![Tab Referensi](img/docs-references.png)
 
+- **Penggabungan surat**: menggabungkan sumber data lokal ke surat, lembar label, dan amplop; **Zotero Quick Cite** di Referensi menyisipkan sitasi dari pustaka Zotero Anda, dengan panel pustaka dan Segarkan Saat Dibuka.
 - **Tinjau**: **Editor** memeriksa seluruh dokumen untuk ejaan, tata bahasa, dan tanda baca; **Terjemahkan**; pemeriksaan ejaan; komentar (**Komentar dengan AI** mengerjakan yang masih terbuka); lacak perubahan dengan tampilan Semua Markup / Markup Sederhana, terima/tolak, dan **Ringkasan revisi AI**; jumlah kata; **Bandingkan** dengan berkas lain; **Proteksi Dokumen**.
 - **Tampilan**: lima cara melihat berkas — **Tata Letak Cetak**, **Tata Letak Web**, **Kerangka**, **Mode Baca** dan **Pratinjau Halaman**; perkecil/perbesar/100 %/lebar halaman/satu halaman; **Panel AI**; **Mode Gelap**; penggaris, garis kisi, dan panel navigasi; **Tab Baru**, **Pisahkan** dan **Beralih Tab**; **dialog pintasan papan tikik** yang bisa dicari.
   - **Mode Gelap** menggelapkan halaman dan kanvas di sekitarnya, tidak pernah pita — pemisahan ala Word antara permukaan penyuntingan gelap dan jendela gelap. Pilihan ini diingat, dan dalam segala hal menang di atas tema aplikasi.

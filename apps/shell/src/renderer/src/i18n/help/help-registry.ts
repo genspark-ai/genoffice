@@ -226,6 +226,11 @@ export const HELP_TOPICS: HelpTopicMeta[] = [
       '预览',
       'preview',
       'gfm',
+      'wrap',
+      '自动换行',
+      'wiki',
+      '双链',
+      'tags',
     ],
   },
   {

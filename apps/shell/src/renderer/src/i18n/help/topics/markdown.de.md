@@ -9,6 +9,9 @@ Der Markdown-Editor öffnet .md / .markdown — und .txt / .json, direkt in der 
 - **Suchen und Ersetzen**: Strg+F durchsucht den Quelltext; „Alle ersetzen“ schreibt zurück.
 - **KI**: Voreinstellungs-Schaltflächen lassen den Assistenten das Dokument umformulieren, ausbauen oder übersetzen. Eine Auswahl lässt sich vor der KI verbergen (siehe Kapitel zum KI-Panel).
 
+- **Vault-Navigation**: `[[wiki links]]` werden wie in Obsidian aufgelöst und geöffnet, mit Notenvollendung nach `[[` und `![[embeds]]`; aliasierte Links zeigen nur ihren Alias, und das **Backlinks**-Panel zusammen mit einer Diagrammansicht verknüpft die Noten untereinander.
+- **Notizen & Inline-Markierungen**: eine **Tags**-Seitenleiste sammelt jedes `#tag` im Vault, Block-IDs liefern einen kopierbaren Link auf jeden Block, und Fußnoten (`[^label]`-Verweise mit `[^label]:`-Definitionen) sowie `==highlight==` ergänzen die Inline-Markierungen.
+
 ## Die Werkzeugleiste
 
 Eine Zeile Schaltflächen über dem Editor (zum Tooltip mit der Maus darüberfahren):
@@ -25,6 +28,8 @@ Eine Zeile Schaltflächen über dem Editor (zum Tooltip mit der Maus darüberfah
 - **Gliederung**: springt nach Überschriftenhierarchie.
 - **Rechtschreibung**: schaltet die Rechtschreibprüfung für dieses Dokument um.
 - **Bildhost-Einstellungen**: eingefügte und gezogene Bilder gehen zuerst in Ihren eigenen Speicher — S3-kompatibel (R2/OSS/COS/MinIO), SM.MS oder GitHub — die lokale assets-Kopie bleibt als Rückfallebene.
+
+- **Papierdesigns & Seitengröße**: wählen Sie ein integriertes Dokumentdesign (Notion, Drake, Blubook, Nord, Newsprint) oder legen Sie eigene CSS-Dateien im Designs-Ordner ab, und bestimmen Sie das für den Druck verwendete Papierformat.
 
 Drei schnelle Beispiele:
 
@@ -48,3 +53,4 @@ Die Werkzeugleiste trägt einen Schalter **Quelltext** (wie die App lokalisiert)
 - **Es ist dasselbe Dokument.** Wechseln Sie frei hin und her; der Quelltext ist der Text des Editors selbst, keine Kopie, die zusammengeführt werden müsste.
 - **Die Formatierungsleiste steht nicht zur Verfügung**, solange die Ansicht offen ist, weil die meisten dieser Schaltflächen Editor-Strukturen einfügen, die auf der gerenderten Seite erst einen Sinn ergeben. Sie ist wieder da, wenn Sie die Ansicht schließen.
 - **.txt und .json** öffnen hier direkt in der Quelltextansicht: Es gibt nichts zu rendern, also ist der Quelltext das Dokument.
+- **Zeilen umbrechen**: der Quelltext-Kopf trägt eine Schaltfläche **Zeilen umbrechen**, um lange Zeilen im Bereich umzubrechen statt seitwärts zu scrollen. Sie ist standardmäßig aus, damit hart umgebrochenes Markdown, Tabellen und Code ihr Layout behalten; die Wahl wird in `markdown-settings.json` gemerkt, und das Einschalten ändert nur die Darstellung — beim Speichern werden weiterhin die eigenen Zeilenumbrüche der Datei geschrieben.

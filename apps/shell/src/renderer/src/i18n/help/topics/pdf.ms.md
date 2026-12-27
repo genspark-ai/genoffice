@@ -54,10 +54,12 @@ Enam alat disediakan: **dakwat, segi empat, elips, anak panah, dan nota**, serta
 - **Alat nota** menetapkan pin dan membuka kad pada margin untuk teks tersebut, dengan nama pengarang yang boleh dikonfigurasikan. Setelah disahkan, ia disimpan sebagai anotasi teks PDF biasa.
 - Klik pin untuk membuka utas, yang membolehkan anda **balas**, **sunting** komen sendiri, atau **padam** satu komen atau keseluruhan utas.
 - Suntingan yang sedang berjalan kekal sehingga proses menyimpan menulis teks baharu itu ke dalam anotasi yang sama, dan ini mengekalkan rantaian balasan.
+- **Panel komen & lampiran** menyenaraikan semua nota dalam dokumen dan semua fail terbenam (tambah, eksport atau buang); **Banding** memberikan perbezaan teks halaman demi halaman, **Penomboran Bates** mencap pengenal halaman berurutan, dan alat **Ukur** yang ditentukur membaca panjang sebenar.
 
 ## Menyunting kandungan PDF (Edit)
 
 - **Sunting teks**: klik teks untuk menyuntingnya blok demi blok, menggunakan enjin pdfium dan memadankan fon sebaik mungkin.
+- **Kotak teks**: teks yang melebihi kotaknya kekal dan melimpah ke kandungan di bawah; kotak boleh dipilih, dipindahkan dan diubah saiznya, serta hiperpautan boleh ditambah atau disunting melalui Edit ▸ Pautan.
 - **Sisip teks**: masukkan teks yang boleh dicari dengan pilihan fon, saiz, dan warna.
 - **Sisip imej atau set**.
 - **Lapisan teks OCR**: **Kenal teks** pada halaman yang diimbas menambah lapisan teks boleh cari; lapisan boleh diedit di tempat manakala imej halaman kekal di bawahnya (ikon mata untuk membandingkan).
@@ -87,6 +89,7 @@ Enam alat disediakan: **dakwat, segi empat, elips, anak panah, dan nota**, serta
 
 - **Eksport sebagai Word… / PowerPoint… / Excel…** dalam menu Fail, atau ketiga-tiganya daripada **Tukar PDF** pada reben — semuanya setempat, tiada muat naik. Fail .pptx keluar dengan satu slaid bagi setiap halaman dan fail .xlsx dengan satu lembar kerja bagi setiap halaman. Setiap satu akan bertanya di mana untuk disimpan.
 - **Cetak** menggunakan susunan halaman dan putaran semasa melalui dialog sistem, dan julat halaman disokong.
+- **Dialog cetak**: buku kecil, poster, berbilang halaman sehelai, pratonton, Persediaan Halaman dan dwisisi secara manual; **Kurangkan saiz fail** menulis salinan termampat, dan eksport halaman menawarkan JPG bersama PNG.
 
 ## Simpanan
 

@@ -21,6 +21,7 @@ Every editor can summon the AI panel: select something, give an instruction, wat
 - **Markdown / HTML**: rewrite, extend, translate.
 - **Home ▸ Ask AI** answers from your starred files and cites them — the knowledge-base panel has its own section on Home, and the Docs AI panel carries the same skill.
 - In the Ask input, typing **@** opens the picker to reference a knowledge-base file in the question.
+- **Selection only / Select region for AI** in Docs and PDF restricts a request to a chosen area (Slides, HTML and Markdown hide selections as described below); LaTeX math in chat replies renders with KaTeX, and the knowledge-base Ask panel keeps its conversation thread.
 
 ## Rollback and safety
 

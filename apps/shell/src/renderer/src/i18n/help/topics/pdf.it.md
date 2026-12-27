@@ -53,9 +53,12 @@ Sei strumenti: **inchiostro, rettangolo, ellisse, freccia, nota**, più il **riq
 - Fai clic su un puntino per aprire il filo: **rispondi** (fili piatti in stile WPS/Acrobat), **modifica** il tuo commento, **elimina** un commento o l'intero filo.
 - Le modifiche in corso restano valide finché il salvataggio non riscrive il nuovo testo nella stessa annotazione nel file, mantenendo intatte le catene di risposte.
 
+- **Riquadri Commenti e Allegati** elencano tutte le note del documento e tutti i file incorporati (da aggiungere, esportare o rimuovere); **Confronta** mostra un diff testuale pagina per pagina, la **Numerazione Bates** timbra identificatori di pagina sequenziali e uno strumento **Misura** calibrato legge lunghezze reali.
+
 ## Modifica del contenuto PDF (Modifica)
 
 - **Modifica testo**: fai clic sul testo per modificarlo blocco per blocco (motore pdfium; caratteri abbinati per quanto possibile).
+- **Caselle di testo**: il testo che supera la casella viene conservato e si estende sopra il contenuto sottostante; le caselle si possono selezionare, spostare e ridimensionare, e i collegamenti ipertestuali si aggiungono o modificano da Modifica ▸ Collegamento.
 - **Inserisci testo**: inserisci testo ricercabile con il carattere, la dimensione e il colore che preferisci.
 - **Inserisci immagine / timbro**.
 - **Livello di testo OCR**: **Riconosci testo** su una pagina scansionata aggiunge un livello di testo ricercabile; il livello è modificabile sul posto e l'immagine della pagina resta sotto (icona dell'occhio per confrontare).
@@ -85,6 +88,8 @@ Sei strumenti: **inchiostro, rettangolo, ellisse, freccia, nota**, più il **riq
 
 - **Esporta come Word… / PowerPoint… / Excel…** nel menu File, oppure le stesse tre da **Converti PDF** nella barra multifunzione — tutto in locale, senza caricamenti. Il .pptx esce con una diapositiva per pagina e il .xlsx con un foglio di lavoro per pagina. Ognuno chiede dove salvare.
 - **Stampa**: ordine e rotazioni correnti tramite la finestra di sistema; sono supportati gli intervalli di pagine.
+
+- **Finestra di stampa**: opuscolo, poster, più pagine per foglio, anteprima, impostazione pagina e fronte/retro manuale; **Riduci dimensioni file** scrive una copia compressa, e l'esportazione delle pagine offre JPG oltre a PNG.
 
 ## Salvataggio
 

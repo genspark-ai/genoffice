@@ -16,6 +16,7 @@ Tab: **Laman Utama / Sisip / Lukis / Tataletak / Reka Bentuk / Rujukan / Semakan
 
   ![Tab Rujukan](img/docs-references.png)
 
+- **Mel**: menggabungkan sumber data setempat ke dalam surat, helaian label dan sampul surat; **Zotero Quick Cite** dalam Rujukan memasukkan petikan daripada pustaka Zotero anda, bersama panel pustaka dan Muat Semula Semasa Dibuka.
 - **Semakan**: **Editor** menyemak keseluruhan dokumen dari segi ejaan, tatabahasa dan tanda baca; **Terjemah**; pemeriksaan ejaan; komen (**Komen dengan AI** mengendalikan yang masih terbuka); jejak perubahan dengan paparan Semua Penandaan / Penandaan Ringkas, terima/tolak, dan **Ringkasan semakan AI**; kiraan perkataan; **Banding** dengan fail lain; **Lindungi Dokumen**.
 - **PANDANGAN**: lima cara untuk melihat fail — **Tataletak Cetakan**, **Tataletak Web**, **Rangka**, **Mod Baca** dan **Pratonton Halaman**; zum keluar/masuk/100 %/lebar halaman/satu halaman; **Panel AI**; **Mod Gelap**; pembaris, garisan grid dan anak tetingkap navigasi; **Tab Baharu**, **Pisah** dan **Tukar Tab**; dialog pintasan papan kekunci yang boleh dicari.
   - **Mod Gelap** mengegelapkan halaman dan kanvas di sekelilingnya, tetapi tidak pernah ribbon — pemisahan Word antara permukaan penyuntingan gelap dan tingkap gelap. Pilihan ini diingat, dan dalam apa jua keadaan ia mendahului tema aplikasi.

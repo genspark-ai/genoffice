@@ -16,6 +16,7 @@ Lapok: **Kezdőlap / Beszúrás / Rajzolás / Elrendezés / Tervezés / Hivatkoz
 
   ![A Hivatkozások lap](img/docs-references.png)
 
+- **Levelezés**: helyi adatforrás összefésülése levelekbe, címkékbe és borítékokba; a **Zotero Quick Cite** a Hivatkozások lapon a Zotero-könyvtáradból szúr be idézeteket, könyvtárpanellel és megnyitáskori frissítéssel.
 - **Véleményezés**: a a **Szerkesztő** az egész dokumentumot átnézi helyesírás, nyelvtan és központozás szempontjából; **Fordítás**; helyesírás-ellenőrzés; megjegyzések (az **AI-megjegyzések megoldása** végigmegy a nyitottakon); változáskövetés Összes jelölés / Egyszerű jelölés nézettel, elfogadás/elutasítás, és a **Módosítások AI-összefoglalása**; szavak száma; **Összehasonlítás** másik fájllal; **Dokumentum védelme**.
 - **Nézet**: öt mód a fájl megtekintésére — **Nyomtatási elrendezés**, **Webes elrendezés**, **Vázlat**, **Olvasó mód** és **Oldal-előnézet**; kicsinyítés/nagyítás/100%/oldalszélesség/egy oldal; **AI-panel**; **Sötét mód**; vonalzó, rácsvonalak és a navigációs panel; **Új lap**, **Felosztás** és **Váltás lapok között**; a kereshető **billentyűparancs-ablak**.
   - A **Sötét mód** besötétíti az oldalt és a körülötte lévő vásznat, de sosem a menüszalagot — ugyanúgy, ahogy a Wordben is különválik a sötét szerkesztőfelület és a sötét ablak. A választás megmarad, és minden esetben elsőbbséget élvez az alkalmazás témájával szemben.

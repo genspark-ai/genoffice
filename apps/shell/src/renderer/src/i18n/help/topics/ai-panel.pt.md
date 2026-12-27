@@ -22,6 +22,8 @@ Todos os editores podem chamar o painel de IA: selecione algo, dê uma instruç�
 - **Início ▸ Ask AI** responde a partir dos seus arquivos favoritados e os cita — o painel de base de conhecimento tem a própria seção no capítulo Início, e o painel de IA do Docs carrega a mesma capacidade.
 - Na caixa de pergunta, digitar **@** abre o seletor de arquivos da base de conhecimento para referenciar um arquivo na pergunta.
 
+- **Apenas seleção / Selecionar região para a IA** no Docs e no PDF restringe um pedido a uma área escolhida (Slides, HTML e Markdown ocultam seleções como descrito abaixo); a matemática LaTeX nas respostas é renderizada com KaTeX, e o painel Ask da base de conhecimento mantém o fio da conversa.
+
 ## Reversão e segurança
 
 - O painel do Docs mantém uma **lista de versões**: um instantâneo por volta, pode voltar a qualquer um deles, e a própria reversão pode ser anulada com Ctrl+Z. Os instantâneos sobrevivem a fechar e reabrir o documento.

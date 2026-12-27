@@ -21,6 +21,7 @@ Setiap editor boleh memanggil panel AI. Pilih sesuatu, berikan arahan, dan lihat
 - **Markdown dan HTML**: menulis semula, melanjutkan, dan menterjemah.
 - **Laman Utama ▸ Ask AI** menjawab daripada fail anda yang berbintang dan memetiknya — panel pangkalan pengetahuan ada bahagiannya sendiri dalam bab Laman Utama, dan panel AI Docs membawa kemahiran yang sama.
 - Dalam kotak soalan, menaip **@** membuka pemilih fail pangkalan pengetahuan untuk merujuk sesuatu fail dalam soalan.
+- **Pemilihan sahaja / Pilih rantau untuk AI** dalam Docs dan PDF mengehadkan permintaan kepada kawasan yang dipilih (Slides, HTML dan Markdown menyembunyikan pemilihan seperti diterangkan di bawah); matematik LaTeX dalam balasan sembang dipaparkan dengan KaTeX, dan panel soalan pangkalan pengetahuan mengekalkan utas perbualannya.
 
 ## Berundur dan keselamatan
 

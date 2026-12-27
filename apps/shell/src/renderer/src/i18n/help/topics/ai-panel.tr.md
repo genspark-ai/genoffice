@@ -21,6 +21,7 @@ Her düzenleyici AI panelini çağırabilir: bir şey seçin, bir yönerge verin
 - **Markdown / HTML**: yeniden yazma, genişletme, çeviri.
 - **Giriş ▸ AI'ya Sor**, yıldızlı dosyalarınızdan yanıt verir ve bunlara atıfta bulunur — bilgi tabanı panelinin Giriş bölümünde kendi kısmı vardır ve Docs AI paneli aynı beceriyi taşır.
 - Soru giriş alanında **@** yazmak bilgi tabanı dosya seçimini açar ve soruda bir dosyaya başvurmanızı sağlar.
+- **Yalnızca seçim / AI için bölge seç** (Docs ve PDF) bir isteği seçili bir alana sınırlar (Slides, HTML ve Markdown seçimleri aşağıda açıklandığı gibi gizler); sohbet yanıtlarındaki LaTeX matematiği KaTeX ile işlenir ve bilgi tabanı soru paneli konuşma dizisini korur.
 
 ## Geri alma ve güvenlik
 

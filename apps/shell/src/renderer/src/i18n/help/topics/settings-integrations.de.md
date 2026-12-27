@@ -24,6 +24,7 @@ Hell / Dunkel / System folgen. „System folgen“ richtet sich nach dem Erschei
 - **KI-Panel in neuen Dokumenten öffnen** — aus, ein neues Dokument startet mit eingeklapptem Panel, einen Klick entfernt.
 - **Alle Dokumente automatisch speichern** schaltet AutoSave in jedem Editor standardmäßig ein; für ein einzelnes Fenster können Sie es weiterhin abschalten.
 - **Ausgeschlossene Ordner** — Dateien in diesen Ordnern bleiben außerhalb von „Zuletzt verwendet“, der Suche und der Sitzungswiederherstellung.
+- **Maßeinheit** wird einmal für die ganze App festgelegt und von jedem Editor übernommen; der schwebende KI-Bearbeitungs-Chip bei einer Auswahl lässt sich ausblenden, und die Dokumente sowie die Fensterposition der letzten Sitzung werden beim Start wiederhergestellt.
 - **Speicherort** mit der Schaltfläche **Ändern** und **Standard-App für Office-Dokumente**, um .docx / .xlsx / .pptx für GenOffice zu beanspruchen.
 
 ## KI-Medien & Suche
@@ -46,6 +47,8 @@ Die Einstellungen können GenOffice als Programm für .docx / .xlsx / .pptx / .p
 
 - Hilfe ▸ Hinweise zu Drittanbietersoftware: das vollständige Verzeichnis der mitgelieferten Open-Source-Lizenzen.
 - Hilfe ▸ Nach Updates suchen: löst eine manuelle Prüfung aus; bei einer neueren Version werden Sie zur Installation aufgefordert.
+
+- **Leise Updates**: Aktualisierungen können im Hintergrund heruntergeladen und beim Beenden installiert werden, oder automatische Update-Prüfungen lassen sich ganz abschalten.
 
 ## Bei Genspark anmelden
 

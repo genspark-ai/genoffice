@@ -24,6 +24,7 @@ Claro / Escuro / Seguir o Sistema. O modo Seguir o Sistema acompanha a aparênci
 - **Abrir o painel de IA em novos documentos** — desativado, um novo documento começa com o painel recolhido, a um clique de distância.
 - **Salvar automaticamente todos os documentos** ativa a gravação automática por padrão em todos os editores; continua a poder desativá-la para uma janela.
 - **Pastas excluídas** — os arquivos nessas pastas ficam fora de recentes, pesquisa e restauração de sessão.
+- **Unidade de medida** é definida uma única vez para todo o aplicativo e seguida por cada editor; a pastilha flutuante de edição por IA sobre uma seleção pode ser ocultada, e os documentos e a posição da janela da última sessão são restaurados ao iniciar.
 - **Local de salvamento** com o botão **Alterar** e **App padrão para documentos do Office** para reservar .docx / .xlsx / .pptx ao GenOffice.
 
 ## Mídia e busca de IA
@@ -46,6 +47,8 @@ As Configurações podem registrar o GenOffice como o aplicativo que abre arquiv
 
 - Ajuda ▸ Avisos de software de terceiros: o inventário completo das licenças de código aberto que acompanha o aplicativo.
 - Ajuda ▸ Procurar atualizações…: inicia uma verificação manual; e se houver uma versão mais recente, o GenOffice propõe a instalação.
+
+- **Atualizações discretas**: as atualizações podem ser baixadas em segundo plano e instaladas ao sair, ou as verificações automáticas de atualização podem ser desligadas por completo.
 
 ## Entrar na Genspark
 

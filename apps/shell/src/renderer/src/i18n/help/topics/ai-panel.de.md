@@ -22,6 +22,8 @@ Jeder Editor kann den KI-Bereich aufrufen: Etwas auswählen, eine Anweisung gebe
 - **Start ▸ Ask AI** antwortet aus Ihren markierten Dateien und nennt die Quellen — das Wissensbasis-Panel hat im Start-Kapitel einen eigenen Abschnitt, und das Docs-KI-Panel beherrscht dieselbe Fähigkeit.
 - Im Ask-Eingabefeld öffnet die Eingabe von **@** die Dateiauswahl der Wissensbasis, um eine Datei in der Frage zu referenzieren.
 
+- **Nur Auswahl / Bereich für KI auswählen** in Docs und PDF beschränkt eine Anfrage auf einen gewählten Bereich (Slides, HTML und Markdown verbergen Auswahlen wie unten beschrieben); LaTeX-Mathematik in Chat-Antworten wird mit KaTeX gerendert, und das Ask-Panel der Wissensbasis behält seinen Gesprächsverlauf.
+
 ## Zurückrollen und Sicherheit
 
 - Der Docs-Bereich führt eine **Versionsliste**: einen Snapshot pro Durchgang, Sie können zu jedem davon zurückrollen, und auch das Zurückrollen selbst lässt sich mit Strg+Z rückgängig machen. Snapshots überstehen das erneute Öffnen des Dokuments.

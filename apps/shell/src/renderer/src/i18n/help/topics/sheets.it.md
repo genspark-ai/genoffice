@@ -35,6 +35,7 @@ La scheda Dati, pulsante per pulsante (da sinistra a destra nell'immagine):
 - **Da testo/CSV**: importa un file .csv/.txt come nuovo foglio, suddiviso in base al delimitatore.
 - **Unisci cartelle di lavoro**: porta dentro questo file i fogli di altri file .xlsx.
 - **Aggiorna tutto**: ricalcola tutte le tabelle pivot e tutte le origini dati esterne.
+- **Query e connessioni / Collegamenti esterni**: elenca e aggiorna le query web e di testo della cartella di lavoro, ed elenca, aggiorna i valori o interrompe i collegamenti ad altre cartelle di lavoro (incluso un selettore di intervalli tra cartelle).
 - **Ordina** (menu a tendina): crescente / decrescente / ordinamento personalizzato (regole su più colonne).
 - **Filtro**: aggiunge menu a tendina ▼ alla riga di intestazione; spunta i valori da mantenere.
 - I piccoli pulsanti impilati accanto: **Cancella** (riporta tutte le righe), **Riapplica** (riesegue il filtro corrente), **Avanzato** (filtra usando un'area di criteri).
@@ -78,6 +79,7 @@ La scheda Formule, pulsante per pulsante:
 3. Per regole personalizzate (più colonne, per colore): stesso percorso, **Ordinamento personalizzato**.
 4. Filtro: seleziona la riga di intestazione e fai clic su **Ordina e filtra ▸ Filtro** — ogni intestazione riceve un menu a tendina ▼ in cui spuntare i valori da mantenere; cancellando il filtro torna tutto.
 
+- **Tabelle dati What-If** (una o due variabili) si trovano accanto alla ricerca del valore obiettivo, e le cartelle di lavoro includono un **controllo ortografico** più un interruttore nella scheda Visualizza per una griglia da destra a sinistra.
 - Ordinamento e filtro.
 - Blocca finestre.
 - .csv / .tsv: si aprono direttamente come tabella (il tsv delimitato da tabulazioni viene letto come uno solo); il salvataggio scrive indietro nel formato originale.

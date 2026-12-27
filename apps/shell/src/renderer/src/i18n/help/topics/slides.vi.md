@@ -46,6 +46,7 @@ Menu đi theo chỗ bạn nhấp chuột phải:
 - Hộp văn bản, hình dạng (tô/đường viền/đổ bóng), hình ảnh (cắt/thay thế), bảng, biểu đồ (cột/bar/đường/tròn..., dữ liệu sửa được).
 - Bố cục chủ và bố cục: thống nhất phông chữ, vị trí và nền; trang chiếu mới kế thừa bố cục đã chọn.
 - Màu và phông chữ chủ đề đi theo chủ đề.
+- **Kích thước trang chiếu & mẫu**: hỗ trợ khổ giấy A4/A3, hướng dọc và kích thước trang chiếu tùy chỉnh; trang chiếu mẫu có dải ruy-băng chỉnh sửa riêng cho hộp văn bản, hình dạng và đường kẻ, còn tài liệu phát tay 4／9 trang có thêm tùy chọn thứ tự trang chiếu.
 
 ## Tạo bằng AI
 
@@ -57,6 +58,7 @@ Menu đi theo chỗ bạn nhấp chuột phải:
 
 - **Xuất dưới dạng PDF**: raster hóa từng trang trong một cửa sổ ẩn, có thanh tiến trình và bộ giám sát quá thời gian cho các bộ trang chiếu lớn.
 - Xuất hình ảnh: PNG từng trang.
+- **Trình chiếu ▸ Ghi lại** thu âm lời bình theo từng trang chiếu; bộ trang chiếu có thể chứa mô hình 3D thật xoay được trong trình soạn thảo, và xuất hình ảnh cung cấp JPG bên cạnh PNG.
 - Trình chiếu toàn màn hình ở những phiên bản có hỗ trợ.
 
 ## Lưu

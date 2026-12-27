@@ -47,6 +47,8 @@ Das Menü richtet sich danach, wo Sie rechtsklicken:
 - Master und Layouts: Schriftarten, Platzhalter und Hintergründe vereinheitlichen; neue Folien übernehmen das gewählte Layout.
 - Designfarben und -schriften folgen dem Design.
 
+- **Foliengröße & Master**: Papierformate A4/A3, Hochformat und benutzerdefinierte Foliengrößen; der Folienmaster hat ein eigenes Bearbeitungsmenüband für Textfelder, Formen und Linien, und Handouts mit 4 bzw. 9 Folien bieten eine Option für die Folienreihenfolge.
+
 ## KI-Generierung
 
 - Die Karte „AI Slides“ auf der Startseite: Nennen Sie ein Thema oder eine Gliederung, und die KI baut das Deck; bei fehlgeschlagener Cloud-Generierung wird auf lokale Generierung zurückgefallen.
@@ -57,6 +59,7 @@ Das Menü richtet sich danach, wo Sie rechtsklicken:
 
 - **Als PDF exportieren**: seitenweise Rasterisierung in einem verborgenen Fenster, mit Fortschritt und Zeitlimit-Wächter für große Decks.
 - Bildexport: eine PNG-Datei pro Seite.
+- **Bildschirmpräsentation ▸ Aufzeichnen** begleitet die Präsentation Folie für Folie mit einer Erzählung; Präsentationen können echte 3D-Modelle enthalten, die sich im Editor drehen lassen, und der Bildexport bietet JPG neben PNG an.
 - Präsentation im Vollbild, sofern die Version sie bietet.
 
 ## Speichern

@@ -53,9 +53,12 @@ Six outils : **Dessin, Rectangle, Ellipse, Flèche, Note**, plus le **Caviarder 
 - Cliquez sur une épingle pour ouvrir le fil : **Répondre** (fils plats à la WPS/Acrobat), **Modifier** votre commentaire, **Supprimer** un commentaire ou un fil entier.
 - Les modifications en cours survivent jusqu’à ce que l’enregistrement réécrive le nouveau texte dans la même annotation du fichier, ce qui préserve l’enchaînement des réponses.
 
+- **Volets Commentaires et Pièces jointes** : listent toutes les notes du document et tous les fichiers intégrés (à ajouter, exporter ou supprimer) ; **Comparer** produit un diff texte par page, la **Numérotation Bates** estampille des identifiants de page séquentiels et un outil **Mesurer** étalonné donne des longueurs réelles.
+
 ## Modifier le contenu du PDF (Édition)
 
 - **Modifier le texte** : cliquez sur le texte pour le modifier bloc par bloc (moteur pdfium ; polices appariées au mieux).
+- **Zones de texte** : le texte qui déborde de sa zone est conservé et s’étend au-dessus du contenu situé en dessous ; les zones peuvent être sélectionnées, déplacées et redimensionnées, et des hyperliens peuvent être ajoutés ou modifiés depuis Édition ▸ Lien.
 - **Insérer du texte** : placez un texte consultable avec la police, la taille et la couleur de votre choix.
 - **Insérer une image / un tampon**.
 - **Calque de texte OCR** : **Reconnaître le texte** sur une page numérisée ajoute un calque de texte interrogeable ; le calque se modifie sur place et l'image de la page reste dessous (icône œil pour comparer).
@@ -85,6 +88,8 @@ Six outils : **Dessin, Rectangle, Ellipse, Flèche, Note**, plus le **Caviarder 
 
 - **Exporter en Word… / PowerPoint… / Excel…** dans le menu Fichier, ou les trois mêmes depuis **Convertir le PDF** dans le ruban — tout est local, sans téléversement. Le .pptx donne une diapositive par page et le .xlsx une feuille de calcul par page. Chacun demande où l’enregistrer.
 - **Imprimer** : l’ordre et les rotations courants via la boîte de dialogue du système ; plages de pages prises en charge.
+
+- **Boîte de dialogue d’impression** : livret, affiche, plusieurs pages par feuille, aperçu, configuration de page et recto-verso manuel ; **Réduire la taille du fichier** écrit une copie compressée, et l’export de pages propose JPG en plus de PNG.
 
 ## Enregistrement
 

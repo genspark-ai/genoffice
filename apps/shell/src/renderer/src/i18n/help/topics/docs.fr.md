@@ -16,6 +16,7 @@ Onglets : **Accueil / Insertion / Dessin / Mise en page / Création / Référenc
 
   ![L’onglet Références](img/docs-references.png)
 
+- **Publipostage** : fusionne une source de données locale dans des lettres, des planches d’étiquettes et des enveloppes ; **Zotero Quick Cite** dans Références insère des citations de votre bibliothèque Zotero, avec un volet de bibliothèque et l’option Actualiser à l’ouverture.
 - **Révision** : **Éditeur** relit tout le document — orthographe, grammaire et ponctuation ; **Traduire** ; vérification orthographique ; commentaires (**Commentaires par IA** traite ceux qui sont ouverts) ; suivi des modifications avec les vues Toutes les marques / Marques simples, accepter/refuser, et **Résumé IA des révisions** ; comptage des mots ; **Comparer** avec un autre fichier ; **Protéger le document**.
 - **Affichage** : cinq façons de regarder le fichier — **Page**, **Web**, **Plan**, **Mode Lecture** et **Aperçu des pages** ; zoom arrière/avant/100 %/largeur de la page/une page ; **Volet IA** ; **Mode sombre** ; règle, quadrillage et volet de navigation ; **Nouvel onglet**, **Fractionner** et **Changer d'onglet** ; la boîte de dialogue de **raccourcis clavier** consultable.
   - **Mode sombre** assombrit la page et le canevas autour d’elle, jamais le ruban — la séparation de Word entre une surface d’édition sombre et une fenêtre sombre. Le choix est mémorisé et l’emporte sur le thème de l’application dans tous les cas.

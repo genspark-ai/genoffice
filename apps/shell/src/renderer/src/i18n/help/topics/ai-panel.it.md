@@ -22,6 +22,8 @@ Ogni editor può richiamare il pannello IA: seleziona qualcosa, dai un'istruzion
 - **Home ▸ Ask AI** risponde dai tuoi file preferiti e li cita — il pannello della base di conoscenza ha una sua sezione nel capitolo Home, e il pannello IA di Docs porta la stessa capacità.
 - Nel campo della domanda, digitare **@** apre il selettore dei file della base di conoscenza per fare riferimento a un file nella domanda.
 
+- **Solo selezione / Seleziona area per l'IA** in Docs e PDF limita una richiesta a un'area scelta (Slides, HTML e Markdown nascondono le selezioni come descritto più sotto); la matematica LaTeX nelle risposte viene resa con KaTeX, e il pannello Ask della base di conoscenza mantiene il filo della conversazione.
+
 ## Ripristino e sicurezza
 
 - Il pannello di Docs mantiene un **elenco delle versioni**: uno snapshot per turno, puoi tornare a qualunque versione e il ripristino stesso è annullabile con Ctrl+Z. Gli snapshot sopravvivono alla riapertura del documento.

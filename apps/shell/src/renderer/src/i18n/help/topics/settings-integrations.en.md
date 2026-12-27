@@ -24,6 +24,7 @@ Light / Dark / System. System follows the OS appearance, and the editors re-skin
 - **Open the AI panel in new documents** — off, a new document starts with the panel collapsed and one click away.
 - **Auto-save all documents** turns AutoSave on by default in every editor; you can still switch it off for one window.
 - **Excluded folders** — files under them stay out of recents, search and session restore.
+- **Measurement unit** is set once for the whole app and followed by every editor; the floating AI-edit chip on selection can be hidden, and the last session's documents and window position are restored at launch.
 - **Save Location** with a **Change** button, and **Default app for Office documents** to claim .docx / .xlsx / .pptx for GenOffice.
 
 ## AI Media & Search
@@ -46,6 +47,7 @@ Settings can register GenOffice as the handler for .docx / .xlsx / .pptx / .pdf 
 
 - Help ▸ Third-party notices: the full OSS license inventory shipped with the app.
 - Help ▸ Check for updates: triggers a manual check; a newer version prompts to install.
+- **Quiet updates**: updates can download in the background and install on quit, or automatic update checks can be turned off entirely.
 
 ## Genspark sign-in
 

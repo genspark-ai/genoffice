@@ -44,6 +44,7 @@ Menu berubah mengikut tempat anda klik kanan:
 - Kotak teks, bentuk dengan isian, garis dan bayangan, imej yang boleh dipotong atau ditukar, jadual, serta carta lajur, bar, garis, atau pai dengan data yang boleh disunting.
 - Induk dan susun atur menyatukan fon, ruang letak, dan latar belakang, manakala slaid baharu mewarisi susun atur yang dipilih.
 - Warna dan fon tema mengikut tema tersebut.
+- **Saiz slaid & induk**: saiz kertas A4/A3, orientasi potret dan saiz slaid tersuai; induk slaid mempunyai reben penyuntingan sendiri untuk kotak teks, bentuk dan garis, dan handout 4-/9-up menawarkan pilihan susunan slaid.
 
 ## Penjanaan dengan AI
 
@@ -55,6 +56,7 @@ Menu berubah mengikut tempat anda klik kanan:
 
 - **Eksport sebagai PDF**: penukaran kepada imej halaman demi halaman dalam tingkap tersembunyi, dengan penunjuk kemajuan dan pemerhati masa HAD untuk persembahan yang besar.
 - Eksport imej: PNG bagi setiap halaman.
+- **Tayangan Slaid ▸ Rakam** meriwayatkan pertunjukan slaid demi slaid; persembahan boleh membawa model 3D sebenar yang berputar dalam editor, dan eksport imej menawarkan JPG bersama PNG.
 - Pertunjukan skrin penuh, jika versi ini menyediakannya.
 
 ## Simpanan
