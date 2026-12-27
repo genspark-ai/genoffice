@@ -61,7 +61,7 @@ Co která karta dělá:
 
 - Nejdřív dejte souborům hvězdičku (jakýkoli typ, který aplikace čte); hlavička panelu počítá korpus a prázdná báze vás vyzve, něco si označit.
 - Odpovědi citují zdrojové soubory; kliknutí na citaci otevře soubor v jeho editoru.
-- Vyžaduje přihlášení ke Genspark. Konverzace žije jen v paměti — zavření aplikace ji ukončí.
+- Vyžaduje přihlášení ke Genspark. Konverzace se ukládají místně a zůstávají i po restartu: lišta **Konverzace** nahoře vypisuje vaše vlákna podle první otázky, s tlačítkem **Nová konverzace** a tlačítkem pro smazání na každém čipu. Každou odpověď lze uložit samostatně jako Markdown nebo Word, ale celé vlákno nelze exportovat.
 - Hledání běží na lokálním indexu souborů jako na Domově; zmizelé soubory z korpusu tiše vypadnou.
 - Skupiny organizují jen seznam S hvězdičkou — znalostní báze vždy zahrnuje všechny soubory s hvězdičkou.
 

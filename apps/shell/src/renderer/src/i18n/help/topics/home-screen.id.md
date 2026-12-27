@@ -61,7 +61,7 @@ Apa yang dilakukan tiap kartu:
 
 - Bintangi berkas dulu (jenis apa pun yang aplikasi baca); kepala panel menghitung korpus, dan basis kosong mengajak Anda membintangi sesuatu.
 - Jawaban mengutip berkas sumbernya; klik kutipan untuk membuka berkas di editornya.
-- Perlu masuk ke Genspark. Percakapan hanya hidup di memori — menutup aplikasi mengakhirinya.
+- Perlu masuk ke Genspark. Percakapan disimpan secara lokal dan tetap ada setelah aplikasi dimulai ulang: bilah **Percakapan** di atas mencantumkan utas Anda berdasarkan pertanyaan pertama, dengan tombol **Percakapan baru** dan tombol hapus pada setiap chip. Setiap jawaban dapat disimpan sendiri-sendiri sebagai Markdown atau Word, tetapi tidak ada ekspor untuk seluruh utas.
 - Pencarian berjalan di indeks berkas lokal, seperti pencarian Beranda; berkas yang hilang diam-diam keluar dari korpus.
 - Grup hanya merapikan daftar Berbintang — basis pengetahuan selalu mencakup semua berkas berbintang.
 

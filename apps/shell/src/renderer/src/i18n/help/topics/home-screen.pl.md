@@ -61,7 +61,7 @@ Co robi każda karta:
 
 - Najpierw oznacz pliki gwiazdką (każdy typ, który aplikacja czyta); nagłówek panelu liczy korpus, a pusta baza podpowiada, by coś oznaczyć.
 - Odpowiedzi cytują pliki źródłowe; kliknięcie cytatu otwiera plik w jego edytorze.
-- Wymaga zalogowania w Genspark. Rozmowa żyje tylko w pamięci — zamknięcie aplikacji ją kończy.
+- Wymaga zalogowania w Genspark. Rozmowy są zapisywane lokalnie i pozostają dostępne po ponownym uruchomieniu: pasek **Rozmowy** u góry wyświetla wątki według pierwszego pytania, z przyciskiem **Nowa rozmowa** i przyciskiem usuwania na każdej etykiecie. Każdą odpowiedź można zapisać osobno jako Markdown lub Word, ale nie ma eksportu całego wątku.
 - Wyszukiwanie działa na lokalnym indeksie plików, jak na stronie głównej; zniknięte pliki po cichu wypadają z korpusu.
 - Grupy porządkują tylko listę Oznaczone — baza wiedzy zawsze obejmuje wszystkie pliki z gwiazdką.
 

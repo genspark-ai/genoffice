@@ -61,7 +61,7 @@ Was die einzelnen Karten tun:
 
 - Markieren Sie zuerst Dateien (jeden Typ, den die App liest); die Kopfzeile des Panels zählt den Bestand, und eine leere Wissensbasis bittet Sie, erst etwas zu markieren.
 - Antworten nennen die Herkunftsdateien; ein Klick auf eine Quelle öffnet die Datei in ihrem Editor.
-- Erfordert die Anmeldung bei Genspark. Die Unterhaltung lebt nur im Speicher — das Schließen der App beendet sie.
+- Erfordert die Anmeldung bei Genspark. Unterhaltungen werden lokal gespeichert und bleiben auch nach einem Neustart erhalten: die **Unterhaltungen**-Leiste oben listet Ihre Gesprächsverläufe nach ihrer ersten Frage auf, mit **Neue Unterhaltung** und einer Löschen-Schaltfläche auf jedem Chip. Jede Antwort lässt sich einzeln als Markdown oder Word speichern, aber ein gesamter Verlauf kann nicht exportiert werden.
 - Die Suche läuft über den lokalen Dateiindex wie die Start-Suche; verschwundene Dateien fallen still aus dem Bestand.
 - Gruppen ordnen nur die Markierungsliste — die Wissensbasis umfasst immer alle markierten Dateien.
 

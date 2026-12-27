@@ -61,7 +61,7 @@ Ce que fait chaque carte :
 
 - Étoilez d'abord des fichiers (tout type que l'app lit) ; l'en-tête du panneau compte le corpus, et une base vide vous invite à aller étoiler.
 - Les réponses citent leurs fichiers d'origine ; cliquez une citation pour ouvrir le fichier dans son éditeur.
-- Nécessite une connexion Genspark. La conversation ne vit qu'en mémoire — fermer l'app y met fin.
+- Nécessite une connexion Genspark. Les conversations sont enregistrées localement et survivent à un redémarrage : la barre **Conversations** en haut liste vos fils de discussion d’après leur première question, avec **Nouvelle conversation** et un bouton de suppression sur chaque puce. Chaque réponse peut être enregistrée séparément en Markdown ou en Word, mais il n’existe pas d’export d’un fil complet.
 - La recherche tourne sur l'index de fichiers local, comme la recherche de l'accueil ; les fichiers disparus sortent silencieusement du corpus.
 - Les groupes n'organisent que la liste Étoilés — la base de connaissances couvre toujours tous les fichiers étoilés.
 

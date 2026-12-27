@@ -61,7 +61,7 @@ Apa yang setiap kad lakukan:
 
 - Bintangi fail dahulu (jenis apa pun yang aplikasi baca); kepala panel mengira korpus, dan pangkalan kosong menjemput anda membintangi sesuatu.
 - Jawapan memetik fail sumbernya; klik petikan untuk membuka fail dalam penyuntingnya.
-- Perlu log masuk Genspark. Perbualan hanya hidup dalam ingatan — menutup aplikasi mengakhirinya.
+- Perlu log masuk Genspark. Perbualan disimpan secara setempat dan kekal selepas aplikasi dimulakan semula: bar **Perbualan** di atas menyenaraikan utas anda mengikut soalan pertama, dengan butang **Perbualan baharu** dan butang padam pada setiap cip. Setiap jawapan boleh disimpan secara berasingan sebagai Markdown atau Word, tetapi tiada eksport untuk keseluruhan utas.
 - Carian berjalan pada indeks fail setempat, seperti carian Laman Utama; fail yang hilang gugur senyap daripada korpus.
 - Kumpulan hanya menyusun senarai Berbintang — pangkalan pengetahuan sentiasa merangkumi semua fail berbintang.
 

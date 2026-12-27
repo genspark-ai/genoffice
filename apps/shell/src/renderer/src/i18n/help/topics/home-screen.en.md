@@ -61,7 +61,7 @@ What each card does:
 
 - Star files first (any type the app reads); the panel header counts the corpus, and an empty knowledge base tells you to go star something.
 - Answers cite the files they came from; click a citation to open the file in its editor.
-- Requires signing in to Genspark. The conversation lives in memory only — closing the app ends it.
+- Requires signing in to Genspark. Conversations are saved locally and survive a restart: the **Conversations** bar at the top lists your threads by their first question, with **New conversation** and a delete button on each chip. Each answer can be saved on its own as Markdown or Word, but there is no export of a whole thread.
 - Search runs on the local file index, like Home search; files that have disappeared quietly drop out of the corpus.
 - Groups organise the Starred list only — the knowledge base always spans every starred file.
 

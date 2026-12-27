@@ -61,7 +61,7 @@ Her kartın yaptığı:
 
 - Önce dosyaları yıldızlayın (uygulamanın okuduğu herhangi bir tür); panel başlığı derlemi sayar ve boş bir bilgi tabanı size gidip bir şey yıldızlamanızı söyler.
 - Yanıtlar geldikleri dosyalara atıfta bulunur; dosyayı düzenleyicisinde açmak için bir atıfa tıklayın.
-- Genspark'ta oturum açmayı gerektirir. Konuşma yalnızca bellekte yaşar — uygulamayı kapatmak onu sonlandırır.
+- Genspark'ta oturum açmayı gerektirir. Konuşmalar yerel olarak kaydedilir ve yeniden başlatmadan sonra da korunur: üstteki **Konuşmalar** çubuğu konuşma dizilerinizi ilk sorularına göre listeler; **Yeni konuşma** düğmesi ve her çipte bir silme düğmesi bulunur. Her yanıt ayrı ayrı Markdown veya Word olarak kaydedilebilir, ancak tüm diziyi dışa aktarma seçeneği yoktur.
 - Arama, Giriş araması gibi yerel dosya dizininde çalışır; kaybolan dosyalar sessizce derlemden düşer.
 - Gruplar yalnızca Yıldızlı listesini düzenler — bilgi tabanı her zaman tüm yıldızlı dosyaları kapsar.
 
