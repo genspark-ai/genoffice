@@ -46,6 +46,8 @@ export const MARKDOWN_CHANNELS = {
   saveImageAs: 'markdown:save-image-as',
   getImageHost: 'markdown:get-image-host',
   setImageHost: 'markdown:set-image-host',
+  getSourceWrap: 'markdown:get-source-wrap',
+  setSourceWrap: 'markdown:set-source-wrap',
   getMarkdownTheme: 'markdown:get-theme',
   setMarkdownTheme: 'markdown:set-theme',
   listUserThemes: 'markdown:list-user-themes',
@@ -506,6 +508,9 @@ export interface MarkdownApi {
    * refused and says so.
    */
   setImageHost(config: ImageHostConfig | null): Promise<ImageHostSaveResult>
+  /** Whether the source view folds long lines instead of scrolling sideways (#3098) */
+  getSourceWrap(): Promise<boolean>
+  setSourceWrap(wrap: boolean): Promise<boolean>
   /**
    * Upload one image through the configured host. Returns the public URL on
    * success; ok=false with a message when the host rejected the upload or is
