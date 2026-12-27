@@ -550,6 +550,7 @@ import { NotePictureHoverCard, NotePicturesPane } from './NotePicturesPane'
 import { installNotePopupCard, type NotePopupCard } from './note-hover-card'
 import { collectNotePictures, type NotePicture, type PendingNotePicture } from './note-pictures'
 import { handleRemoveNotePicture } from './note-picture-actions'
+import { installFullCacheKeys } from './formula-cache-keys'
 import { installFormulaKeepOnFormat } from './formula-keep-on-format'
 import { installMovedFormulaValues } from './moved-formula-values'
 import { installFormulaNullResultFix } from './formula-null-result'
@@ -2833,6 +2834,8 @@ export function App({
     // Backspace/Delete remove one character in connected scripts too (genoffice#3166)
     const graphemeDeleteDisposable = installGraphemeDelete(runtime)
     const errorAlignDisposable = installErrorValueAlignment(runtime)
+    // Two formulas whose cache keys have the same hash aren't calculated as one.
+    const fullCacheKeysDisposable = installFullCacheKeys()
     // CELL("filename") resolves the session's on-disk path; converted
     // imports (needsSaveAs) count as never-saved, like Excel.
     const cellFilenameDisposable = installCellFilenameFunction(runtime, () => {
@@ -4645,6 +4648,7 @@ export function App({
       functionProbeDisposable.dispose()
       numberFormatFixDisposable.dispose()
       errorAlignDisposable.dispose()
+      fullCacheKeysDisposable.dispose()
       cellFilenameDisposable.dispose()
       rateFallbackDisposable.dispose()
       yearfracDisposable.dispose()
