@@ -196,6 +196,7 @@ function resumeSeed(prev: PageSlice[], page: number, geoms: SectionGeom[]): Slic
     firstOfSection: !continued && (page === 0 || prev[page - 1].section !== p.section),
     continued,
     pageNo,
+    ...(p.noteCarry ? { noteCarry: p.noteCarry } : {}),
   }
 }
 
@@ -691,7 +692,8 @@ export function fillLineBoxes(
       if (y > 0.5 && y < textH - 0.5 && (boundaries.length === 0 || y < boundaries[0] - 1.5))
         boundaries.unshift(y)
     }
-    if (boundaries.length > 0) {
+    // one line has no break point, but it can stay with the start of a long note
+    if (boundaries.length > 0 || block.noteBands?.some((band) => band.cut)) {
       block.lineBoxes = tileBoxes(
         boundaries,
         textH,

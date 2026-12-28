@@ -166,7 +166,7 @@ function rowEl(item: PageNoteItem, first: boolean): HTMLElement {
 
 const itemSig = (item: PageNoteItem) =>
   `h${docHyphenationSig()}:` +
-  `${item.no}:${item.fmt ?? ''}:${item.noRefMark ? 0 : 1}:${item.bidi ? 1 : 0}:${item.lineHeightPx ?? ''}:${item.fontSizePt ?? ''}:${item.fontFamily ?? ''}:${item.richParas ? JSON.stringify(item.richParas) : item.text}`
+  `${item.no}:${item.fmt ?? ''}:${item.noRefMark ? 0 : 1}${item.markGap ?? ' '}:${item.bidi ? 1 : 0}:${item.lineHeightPx ?? ''}:${item.fontSizePt ?? ''}:${item.fontFamily ?? ''}:${JSON.stringify([item.richParas ?? item.text, item.paraFormats, item.squeezes])}`
 
 function buildDecos(doc: PmNode, state: Omit<SectionEndnotesState, 'decos'>): DecorationSet {
   if (state.groups.length === 0) return DecorationSet.empty
