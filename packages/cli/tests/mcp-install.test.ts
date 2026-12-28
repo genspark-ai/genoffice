@@ -25,7 +25,17 @@ describe('genoffice mcp list', () => {
     expect(r.json().detail.launcher).toBe(LAUNCHER)
     const agents = r.json().detail.agents as Array<Record<string, unknown>>
     expect(agents.map((a) => a.agent).sort()).toEqual(
-      ['claude-code', 'codex', 'copilot', 'cursor', 'dsh', 'gemini', 'opencode', 'windsurf'].sort(),
+      [
+        'atomcode',
+        'claude-code',
+        'codex',
+        'copilot',
+        'cursor',
+        'dsh',
+        'gemini',
+        'opencode',
+        'windsurf',
+      ].sort(),
     )
     expect(agents.find((a) => a.agent === 'cursor')).toMatchObject({
       detected: true,
@@ -241,7 +251,7 @@ describe('genoffice mcp install', () => {
         .map((a: any) => a.agent)
         .sort(),
     ).toEqual(['copilot', 'gemini', 'opencode'])
-    expect(rows.filter((a: any) => a.status === 'not_detected').length).toBe(5)
+    expect(rows.filter((a: any) => a.status === 'not_detected').length).toBe(6)
     expect(readJson(join(m.home, '.copilot', 'mcp-config.json')).mcpServers.genoffice).toEqual({
       type: 'local',
       command: LAUNCHER,
@@ -279,6 +289,47 @@ describe('genoffice mcp install', () => {
     expect(patch).toContain('id: mcp-genoffice')
     expect(patch).toContain("name: '@deepseek-ai/dsh-mcp-client'")
     expect(patch).toContain(`command: ${LAUNCHER}`)
+  })
+
+  it('registers in the AtomCode home with a timeout that covers an app export', async () => {
+    const m = fakeMachine(['atomcode-elsewhere'])
+    const dir = join(m.home, 'atomcode-elsewhere')
+    const env = { ...m.env, ATOMCODE_HOME: dir }
+    const file = join(dir, 'mcp.json')
+    const other = { url: 'https://x.test/mcp' }
+    writeFileSync(file, JSON.stringify({ mcpServers: { other } }))
+    const r = await run(['mcp', 'install', 'atomcode', '--json'], { env })
+    expect(r.code).toBe(0)
+    expect(r.json().detail.agents[0]).toMatchObject({ status: 'installed', config: file })
+    expect(readJson(file)).toEqual({
+      mcpServers: {
+        other,
+        genoffice: { command: LAUNCHER, args: ['mcp'], timeout_ms: 180_000 },
+      },
+    })
+    const again = await run(['mcp', 'install', 'atomcode', '--json'], { env })
+    expect(again.json().detail.agents[0].status).toBe('unchanged')
+    const gone = await run(['mcp', 'uninstall', 'atomcode', '--json'], { env })
+    expect(gone.json().detail.agents[0].status).toBe('removed')
+    expect(readJson(file)).toEqual({ mcpServers: { other } })
+  })
+
+  it('keeps an AtomCode file on its older `servers` key, which cannot sit beside mcpServers', async () => {
+    const m = fakeMachine(['.atomcode'])
+    const file = join(m.home, '.atomcode', 'mcp.json')
+    const other = { command: 'npx', args: ['x'] }
+    writeFileSync(file, JSON.stringify({ servers: { other } }))
+    const r = await run(['mcp', 'install', 'atomcode', '--json'], { env: m.env })
+    expect(r.code).toBe(0)
+    expect(Object.keys(readJson(file))).toEqual(['servers'])
+    expect(readJson(file).servers).toMatchObject({ other, genoffice: { command: LAUNCHER } })
+    const listed = await run(['mcp', 'list', '--json'], { env: m.env })
+    expect(listed.json().detail.agents.find((a: any) => a.agent === 'atomcode').status).toBe(
+      'registered',
+    )
+    const gone = await run(['mcp', 'uninstall', 'atomcode', '--json'], { env: m.env })
+    expect(gone.json().detail.agents[0].status).toBe('removed')
+    expect(readJson(file)).toEqual({ servers: { other } })
   })
 
   it('writes Claude Code user scope into .claude.json at the top level, honouring CLAUDE_CONFIG_DIR', async () => {
@@ -352,12 +403,12 @@ describe('genoffice mcp install summaries', () => {
     const r = await run(['mcp', 'install', 'all', '--json'], { env: m.env })
     expect(r.code).toBe(0)
     expect(r.json().summary).toBe(
-      'nothing registered: 6 agent(s) not detected, 2 agent(s) left alone (see warnings)',
+      'nothing registered: 7 agent(s) not detected, 2 agent(s) left alone (see warnings)',
     )
     expect(r.json().warnings).toHaveLength(2)
     const u = await run(['mcp', 'uninstall', 'all', '--json'], { env: m.env })
     expect(u.json().summary).toBe(
-      'nothing removed: 6 agent(s) not detected, 2 agent(s) left alone (see warnings)',
+      'nothing removed: 7 agent(s) not detected, 2 agent(s) left alone (see warnings)',
     )
   })
 

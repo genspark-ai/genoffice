@@ -6,6 +6,7 @@ import {
   planWorkSessions,
   IconNewChat,
   IconSidebarCollapse,
+  aiReplyStyleSuffix,
 } from '@genoffice/ui'
 import {
   AI_PANEL_WIDTH_DEFAULT,
@@ -450,7 +451,7 @@ export function AiPanel({
     loopRef.current = new AgentLoop({
       transport: createElectronTransport(() => settingsRef.current!),
       skill: createPdfSkill(deps),
-      systemSuffix: () => aiLangDirective(langRef.current),
+      systemSuffix: () => aiReplyStyleSuffix(() => aiLangDirective(langRef.current)),
       events: {
         onText: (text) => {
           setPhase('replying')
@@ -953,6 +954,7 @@ export function AiPanel({
 
       <div className="ai-composer">
         <AiComposer
+          replyStyleLang={lang}
           queueStrip={
             <AiQueueStrip
               items={msgQueue.queued}

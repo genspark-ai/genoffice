@@ -36,15 +36,16 @@ describe('right-to-left note rows', () => {
     )
     expect(row.textContent).toBe(`(3) ${ARABIC}`)
     expect(row.querySelectorAll('sup')).toHaveLength(1)
-    expect(row.firstElementChild?.tagName).toBe('SPAN')
-    expect((row.firstElementChild as HTMLElement).style.verticalAlign).toBe('super')
+    const first = row.querySelector('.note-para')?.firstElementChild as HTMLElement
+    expect(first.tagName).toBe('SPAN')
+    expect(first.style.verticalAlign).toBe('super')
   })
 
   it('leads with the number otherwise', () => {
     const row = document.createElement('div')
     appendNoteRuns(row, { no: 3, text: 'plain', richParas: [[{ text: 'plain' }]] }, 'footnote')
-    expect(row.firstElementChild?.tagName).toBe('SUP')
-    expect(row.textContent).toBe('3plain')
+    expect(row.querySelector('.note-para')?.firstElementChild?.tagName).toBe('SUP')
+    expect(row.textContent).toBe('3 plain')
   })
 })
 

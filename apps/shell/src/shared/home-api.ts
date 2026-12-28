@@ -311,6 +311,11 @@ export interface HomeApi {
     format: 'md' | 'docx'
     content: string
   }): Promise<{ path: string }>
+  /** export one knowledge-base conversation as JSON, or all of them as a ZIP; null when cancelled */
+  kbExportChats(request: {
+    mode: 'one' | 'all'
+    chatId?: string
+  }): Promise<{ path: string; name: string } | null>
   /** the work and output directories the Ask AI CLI tools use for one conversation */
   kbCliContext(sessionId: string): Promise<CliContext>
   /** run the bundled genoffice CLI for one conversation (confined; see main/home-cli.ts);
@@ -495,6 +500,8 @@ export interface HomeApi {
   getAiPanelPrefs(): Promise<AiPanelPrefs>
   /** merge + persist; broadcasts 'app:ai-panel-prefs-changed' to all web contents */
   setAiPanelPrefs(patch: Partial<AiPanelPrefs>): Promise<AiPanelPrefs>
+  /** subscribe to the shell-wide AI panel prefs broadcast; returns unsubscribe */
+  onAiPanelPrefsChanged(handler: (prefs: AiPanelPrefs) => void): () => void
   /** effective default save folder for new/untitled files (configured in userData/app-settings.json, falls back to <Documents>/GenOffice) */
   getDefaultSaveDir(): Promise<string>
   /** directory picker to change the default save folder; resolves to the new folder, or null when canceled or the pick was unusable */
@@ -775,6 +782,7 @@ export const HOME_CHANNELS = {
   setAuthorName: 'home:set-author-name',
   getAiPanelPrefs: 'home:get-ai-panel-prefs',
   setAiPanelPrefs: 'home:set-ai-panel-prefs',
+  onAiPanelPrefsChanged: 'app:ai-panel-prefs-changed',
   getDefaultSaveDir: 'home:get-default-save-dir',
   getDefaultAppStatus: 'home:get-default-app-status',
   setDefaultApp: 'home:set-default-app',

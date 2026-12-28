@@ -112,6 +112,34 @@
   margin-left: auto;
 }
 
+.ai-reply-style {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+  color: var(--color-text-tertiary);
+  font-size: var(--text-caption);
+}
+
+.ai-reply-style select {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  padding: 2px 0;
+  outline: none;
+}
+
+.ai-reply-style select:hover {
+  color: var(--color-text-primary);
+}
+
+.ai-reply-style select option {
+  color: var(--color-text-primary);
+  background: var(--color-bg-page);
+}
+
 /* when the row runs out of room the model name gives way first */
 .ai-input-footer .ai-model-picker {
   flex-shrink: 20;

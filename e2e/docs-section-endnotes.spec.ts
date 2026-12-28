@@ -293,7 +293,8 @@ test('End of section puts each section’s endnotes under it, and Suppress endno
     await expect.poll(async () => (await flow(page)).body).toEqual(handedOn)
     await page.screenshot({ path: test.info().outputPath('suppressed.png') })
 
-    // the sheets that print carry the same rows in the same place
+    // the sheets that print carry the same rows in the same place, with the space the file
+    // has after the number
     await page.evaluate(() => (window as unknown as DebugWindow).__openPagePreview?.())
     await expect(page.locator('.pv-page')).toHaveCount(1, { timeout: 30_000 })
     const printed = () =>
@@ -308,9 +309,9 @@ test('End of section puts each section’s endnotes under it, and Suppress endno
       .poll(async () => (await printed()).slice(4, 8))
       .toEqual([
         'Bravo ends.',
-        'inote for alpha',
-        'iilate note for alpha',
-        'iiifirst note for bravo',
+        'i note for alpha',
+        'ii late note for alpha',
+        'iii first note for bravo',
       ])
     await page.screenshot({ path: test.info().outputPath('suppressed-preview.png') })
     await page.keyboard.press('Escape')

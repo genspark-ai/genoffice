@@ -375,6 +375,10 @@ export function AiPanel({
                 onSelect: () => startDraft(t('aiPromptFlowchartDraft')),
               },
               {
+                label: t('aiPromptTree'),
+                onSelect: () => startDraft(t('aiPromptTreeDraft')),
+              },
+              {
                 label: t('aiPromptSummarize'),
                 onSelect: () => startDraft(t('aiPromptSummarizeDraft'), true),
               },

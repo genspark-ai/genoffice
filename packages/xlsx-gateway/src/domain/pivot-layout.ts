@@ -7,6 +7,7 @@ import {
   showDataAsIsPercent,
   showDataAsNeedsBaseField,
   showDataAsNeedsBaseItem,
+  showDataAsReadsEmptyAsZero,
   type PivotAggregation,
   type PivotShowDataAs,
 } from './pivot-value-modes'
@@ -623,6 +624,21 @@ export function buildPivotLayout(
     return total
   }
 
+  /// For a bucket that aggregates to null: 0 when it holds no numbers, null when
+  /// the result cannot be calculated (one-value sample variance, a formula
+  /// dividing by 0). Keep in sync with pivot-engine's emptyAsZero.
+  const emptyAsZero = (
+    prefix: readonly string[],
+    colPrefix: readonly string[],
+    spec: (typeof valueSpecs)[number],
+  ): 0 | null => {
+    if (spec.ast) return null
+    const hasNumber = bucketRows(prefix, colPrefix).some(
+      (row) => numericValue(row[spec.fieldIndex] ?? null) !== null,
+    )
+    return hasNumber ? null : 0
+  }
+
   // Running-total / rank accumulations per (value spec × group): the group is
   // every coordinate except the base-field level, so the cumulative restarts
   // for each new outer member of the base axis and each other-axis group —
@@ -641,13 +657,16 @@ export function buildPivotLayout(
       : aggregateBucket(otherPrefix, ownPrefix, spec)
 
   const applyShowDataAs = (
-    raw: number | null,
+    value: number | null,
     spec: (typeof valueSpecs)[number],
     prefix: readonly string[],
     colPrefix: readonly string[],
   ): number | null => {
     const mode = spec.showDataAs
-    if (mode === undefined || raw === null) return raw
+    if (mode === undefined) return value
+    const raw =
+      value ?? (showDataAsReadsEmptyAsZero(mode) ? emptyAsZero(prefix, colPrefix, spec) : null)
+    if (raw === null) return null
     const ratio = (base: number | null): number | null =>
       base === null || base === 0 ? null : raw / base
     const base = spec.base
@@ -689,7 +708,17 @@ export function buildPivotLayout(
         // Difference and % difference are blank for the base item itself;
         // "% Of" shows the natural raw/raw = 100%.
         if (mode !== 'percentOf' && ownPrefix[base.level] === baseItem) return null
-        const baseValue = axisAggregate(spec, replaceItem(baseItem), otherPrefix)
+        const basePrefix = replaceItem(baseItem)
+        const baseRow = base.axis === 'row' ? basePrefix : otherPrefix
+        const baseCol = base.axis === 'row' ? otherPrefix : basePrefix
+        let baseValue = aggregateBucket(baseRow, baseCol, spec)
+        if (baseValue === null) {
+          // An empty base cell is 0; a base item without any rows (filtered
+          // out, or never paired with these outer/inner members) stays blank.
+          const baseLine =
+            base.axis === 'row' ? bucketRows(basePrefix, []) : bucketRows([], basePrefix)
+          if (baseLine.length > 0) baseValue = emptyAsZero(baseRow, baseCol, spec)
+        }
         if (baseValue === null) return null
         if (mode === 'difference') return raw - baseValue
         if (baseValue === 0) return null

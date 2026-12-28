@@ -22,6 +22,8 @@ export async function openSource(
         getTheme: async () => 'light',
         getMarkdownTheme: async () => 'default',
         setMarkdownTheme: async () => 'default',
+        getSourceWrap: async () => false,
+        setSourceWrap: async () => false,
         onLanguageChanged: () => off,
         onThemeChanged: () => off,
         getAutoSaveDefault: async () => ({ on: false, updatedAt: 0 }),

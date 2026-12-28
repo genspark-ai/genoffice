@@ -29,7 +29,7 @@ describe('showOpenDialogWithMemory', () => {
     const dialog = fakeDialog({ showOpenDialog: pickedOpen([join('/work', 'report.docx')]) })
     await showOpenDialogWithMemory(dialog, undefined, {})
     await showOpenDialogWithMemory(dialog, undefined, {})
-    expect(dialog.showOpenDialog).toHaveBeenLastCalledWith({ defaultPath: '/work' })
+    expect(dialog.showOpenDialog).toHaveBeenLastCalledWith({ defaultPath: join('/work') })
   })
 
   it('forwards the parent window when given', async () => {
@@ -75,7 +75,7 @@ describe('showSaveDialogWithMemory', () => {
     const dialog = fakeDialog({ showSaveDialog: pickedSave(join('/work', 'deck.pptx')) })
     await showSaveDialogWithMemory(dialog, undefined, { defaultPath: 'deck.pptx' })
     await showOpenDialogWithMemory(dialog, undefined, {})
-    expect(dialog.showOpenDialog).toHaveBeenCalledWith({ defaultPath: '/work' })
+    expect(dialog.showOpenDialog).toHaveBeenCalledWith({ defaultPath: join('/work') })
   })
 
   it('keeps an explicit absolute defaultPath untouched', async () => {
@@ -152,7 +152,9 @@ describe('deferred save dialog directory suggestions', () => {
     const fallback = vi.fn(() => '/default')
     await showSaveDialogWithMemory(dialog, undefined, { defaultPath: 'file.docx' }, fallback)
     expect(fallback).toHaveBeenCalledOnce()
-    expect(dialog.showSaveDialog).toHaveBeenCalledWith({ defaultPath: '/default/file.docx' })
+    expect(dialog.showSaveDialog).toHaveBeenCalledWith({
+      defaultPath: join('/default', 'file.docx'),
+    })
   })
 
   it('does not resolve a fallback for an explicit source folder', async () => {
@@ -177,7 +179,9 @@ describe('deferred save dialog directory suggestions', () => {
     })
     await showSaveDialogWithMemory(dialog, undefined, { defaultPath: 'next.docx' }, fallback)
     expect(fallback).not.toHaveBeenCalled()
-    expect(dialog.showSaveDialog).toHaveBeenLastCalledWith({ defaultPath: '/chosen/next.docx' })
+    expect(dialog.showSaveDialog).toHaveBeenLastCalledWith({
+      defaultPath: join('/chosen', 'next.docx'),
+    })
   })
 
   it('keeps the filename and opens the dialog if its optional fallback fails', async () => {
