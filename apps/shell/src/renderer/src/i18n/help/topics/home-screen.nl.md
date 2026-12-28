@@ -51,7 +51,7 @@ Wat elke kaart doet:
 - **AI Slides** (.pptx): een lege presentatie in de Slides-editor.
 - **AI Markdown** (.md): een leeg Markdown-document in de Markdown-editor.
 - **AI HTML** (.html): een lege webpagina in de HTML-editor.
-- **AI Whiteboard** (.whiteboard): een leeg bord in de Whiteboard-editor, voor plakbriefjes, vormen en door de AI getekende diagrammen.
+- **AI Whiteboard** (.board): een leeg bord in de Whiteboard-editor, voor plakbriefjes, vormen en door de AI getekende diagrammen.
 - **AI PDF** (.pdf): anders dan de rest — maakt **onmiddellijk** een echt leeg pdf-bestand van één pagina in de doelmap en opent het als gewoon bestand (de pdf-editor werkt met echte bestanden). Handig om aantekeningen te maken, gebieden zwart te maken of tekst toe te voegen; bij de eerste keer opslaan kan het bestand automatisch op basis van de inhoud worden hernoemd.
 - **Lokaal bestand openen**: een systeemkiezer voor Word (.docx/.doc), Excel (.xlsx/.xlsm/.xls/.csv/.tsv), PowerPoint (.pptx/.ppt), pdf, Markdown (.md/.markdown) en webpagina's (.html/.htm). Je kunt meerdere bestanden selecteren; elk bestand krijgt een eigen tabblad. Tekstbestanden (.txt, .json) openen hier ook — ze landen in de bronweergave van de Markdown-editor.
 

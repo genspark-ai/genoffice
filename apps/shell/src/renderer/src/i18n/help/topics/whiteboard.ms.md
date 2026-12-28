@@ -1,6 +1,6 @@
 # Whiteboard: diagram dan papan bebas
 
-Whiteboard ialah editor ketujuh untuk sesi sumbang saran dan diagram pada kanvas tanpa had. Ia membuka dan menyimpan fail `.whiteboard`; satu papan boleh memuat sehingga 200 halaman yang ditukar menggunakan tab halaman di bahagian bawah.
+Whiteboard ialah editor ketujuh untuk sesi sumbang saran dan diagram pada kanvas tanpa had. Ia membuka dan menyimpan fail `.board`; satu papan boleh memuat sehingga 200 halaman yang ditukar menggunakan tab halaman di bahagian bawah.
 
 ## Alat
 
@@ -30,4 +30,4 @@ Whiteboard berkongsi panel sembang Genspark dengan Docs: terangkan sistem, prose
 
 ## Menyimpan
 
-Papan disimpan sebagai fail `.whiteboard` tempatan; menutup papan yang mempunyai kerja belum disimpan akan meminta pengesahan sebelum membuangnya.
+Papan disimpan sebagai fail `.board` tempatan; menutup papan yang mempunyai kerja belum disimpan akan meminta pengesahan sebelum membuangnya.

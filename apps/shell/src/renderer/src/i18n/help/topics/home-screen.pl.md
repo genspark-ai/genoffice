@@ -51,7 +51,7 @@ Co robi każda karta:
 - **AI Slides** (.pptx): pusta prezentacja w edytorze Slides.
 - **AI Markdown** (.md): pusty dokument Markdown w edytorze Markdown.
 - **AI HTML** (.html): pusta strona internetowa w edytorze HTML.
-- **AI Whiteboard** (.whiteboard): pusta tablica w edytorze Whiteboard, do karteczek, kształtów i diagramów rysowanych przez AI.
+- **AI Whiteboard** (.board): pusta tablica w edytorze Whiteboard, do karteczek, kształtów i diagramów rysowanych przez AI.
 - **AI PDF** (.pdf): inaczej niż pozostałe — **natychmiast** tworzy prawdziwy pusty plik PDF o jednej stronie w folderze docelowym i otwiera go jako zwykły plik (edytor PDF pracuje na prawdziwych plikach). Dobra do nanoszenia adnotacji, zaciemniania i dodawania tekstu; przy pierwszym zapisaniu plik można automatycznie zmienić na podstawie jego zawartości.
 - **Otwórz plik lokalny**: systemowy selektor plików dla programów Word (.docx/.doc), Excel (.xlsx/.xlsm/.xls/.csv/.tsv), PowerPoint (.pptx/.ppt), PDF, Markdown (.md/.markdown) i stron internetowych (.html/.htm). Można zaznaczyć kilka plików; każdy dostaje własną kartę. Pliki tekstowe (.txt, .json) też tu się otwierają — trafiają do widoku źródła edytora Markdown.
 

@@ -1,6 +1,6 @@
 # Whiteboard: diagrams and free-form boards
 
-Whiteboard is the seventh editor, for brainstorming and diagrams on an infinite canvas. It opens and saves `.whiteboard` files; a board can hold up to 200 pages, switched with the page tabs at the bottom.
+Whiteboard is the seventh editor, for brainstorming and diagrams on an infinite canvas. It opens and saves `.board` files; a board can hold up to 200 pages, switched with the page tabs at the bottom.
 
 ## Tools
 
@@ -30,4 +30,4 @@ Whiteboard shares the Genspark chat panel with Docs: describe a system, process 
 
 ## Saving
 
-Boards save as local `.whiteboard` files; closing a board with unsaved work asks before discarding it.
+Boards save as local `.board` files; closing a board with unsaved work asks before discarding it.

@@ -1,6 +1,6 @@
 # Whiteboard: diagrammi e lavagne libere
 
-Whiteboard è il settimo editor, per brainstorming e diagrammi su un canvas infinito. Apre e salva file `.whiteboard`; una lavagna può contenere fino a 200 pagine, che si cambiano con le schede delle pagine in basso.
+Whiteboard è il settimo editor, per brainstorming e diagrammi su un canvas infinito. Apre e salva file `.board`; una lavagna può contenere fino a 200 pagine, che si cambiano con le schede delle pagine in basso.
 
 ## Strumenti
 
@@ -30,4 +30,4 @@ Whiteboard condivide il pannello di chat Genspark con Docs: descrivi un sistema,
 
 ## Salvataggio
 
-Le lavagne vengono salvate come file locali `.whiteboard`; chiudere una lavagna con modifiche non salvate chiede conferma prima di scartarle.
+Le lavagne vengono salvate come file locali `.board`; chiudere una lavagna con modifiche non salvate chiede conferma prima di scartarle.

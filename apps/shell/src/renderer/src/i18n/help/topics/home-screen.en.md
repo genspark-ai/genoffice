@@ -51,7 +51,7 @@ What each card does:
 - **AI Slides** (.pptx): a blank presentation in the Slides editor.
 - **AI Markdown** (.md): a blank Markdown document in the Markdown editor.
 - **AI HTML** (.html): a blank web page in the HTML editor.
-- **AI Whiteboard** (.whiteboard): a blank board in the Whiteboard editor, for sticky notes, shapes and AI-drawn diagrams.
+- **AI Whiteboard** (.board): a blank board in the Whiteboard editor, for sticky notes, shapes and AI-drawn diagrams.
 - **AI PDF** (.pdf): different from the rest — it **immediately** creates a real blank single-page PDF in the target folder and opens it as a regular file (the PDF editor works on real files). Good for annotating, redacting or adding text; the file can be renamed automatically from its content on first save.
 - **Open local files**: a system file picker for Word (.docx/.doc), Excel (.xlsx/.xlsm/.xls/.csv/.tsv), PowerPoint (.pptx/.ppt), PDF, Markdown (.md/.markdown) and web pages (.html/.htm). Multi-select works; each file gets its own tab. Plain-text files (.txt, .json) open here too — they land in the Markdown editor's source view.
 

@@ -1,6 +1,6 @@
 # Whiteboard: diagramok és szabadalapú táblák
 
-A Whiteboard a hetedik szerkesztő, amely ötletelésre és diagramok készítésére szolgál egy végtelen vásznon. `.whiteboard` fájlokat nyit meg és ment; egy tábla legfeljebb 200 oldalt tartalmazhat, amelyeket az alul lévő oldalfülökkel válthatunk.
+A Whiteboard a hetedik szerkesztő, amely ötletelésre és diagramok készítésére szolgál egy végtelen vásznon. `.board` fájlokat nyit meg és ment; egy tábla legfeljebb 200 oldalt tartalmazhat, amelyeket az alul lévő oldalfülökkel válthatunk.
 
 ## Eszközök
 
@@ -30,4 +30,4 @@ A Whiteboard a Docs-szal közös Genspark csevegőpanelt használja: írja le eg
 
 ## Mentés
 
-A táblák helyi `.whiteboard` fájlként mentődnek; nem mentett munka esetén a tábla bezárása előtt a program rákérdez, hogy eldobja-e a változásokat.
+A táblák helyi `.board` fájlként mentődnek; nem mentett munka esetén a tábla bezárása előtt a program rákérdez, hogy eldobja-e a változásokat.

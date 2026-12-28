@@ -1,6 +1,6 @@
 # Whiteboard: diyagramlar ve serbest tahtalar
 
-Whiteboard, sonsuz bir tuvalde beyin fırtınası ve diyagram çizmek için yedinci düzenleyicidir. `.whiteboard` dosyalarını açar ve kaydeder; bir tahta en fazla 200 sayfa tutabilir ve alttaki sayfa sekmeleriyle geçiş yapılır.
+Whiteboard, sonsuz bir tuvalde beyin fırtınası ve diyagram çizmek için yedinci düzenleyicidir. `.board` dosyalarını açar ve kaydeder; bir tahta en fazla 200 sayfa tutabilir ve alttaki sayfa sekmeleriyle geçiş yapılır.
 
 ## Araçlar
 
@@ -30,4 +30,4 @@ Whiteboard, Docs ile aynı Genspark sohbet panelini kullanır: bir sistemi, sür
 
 ## Kaydetme
 
-Tahtalar yerel `.whiteboard` dosyaları olarak kaydedilir; kaydedilmemiş çalışması olan bir tahtayı kapatırken değişiklikleri atmadan önce onay sorulur.
+Tahtalar yerel `.board` dosyaları olarak kaydedilir; kaydedilmemiş çalışması olan bir tahtayı kapatırken değişiklikleri atmadan önce onay sorulur.

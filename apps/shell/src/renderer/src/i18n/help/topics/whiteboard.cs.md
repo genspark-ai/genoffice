@@ -1,6 +1,6 @@
 # Whiteboard: diagramy a volné tabule
 
-Whiteboard je sedmý editor pro brainstorming a tvorbu diagramů na nekonečném plátně. Otevírá a ukládá soubory `.whiteboard`; jedna tabule může obsahovat až 200 stran přepínaných kartami dole.
+Whiteboard je sedmý editor pro brainstorming a tvorbu diagramů na nekonečném plátně. Otevírá a ukládá soubory `.board`; jedna tabule může obsahovat až 200 stran přepínaných kartami dole.
 
 ## Nástroje
 
@@ -30,4 +30,4 @@ Whiteboard sdílí chatovací panel Genspark s Docs: popište systém, proces ne
 
 ## Ukládání
 
-Tabule se ukládají jako místní soubory `.whiteboard`; při zavření tabule s neuloženou prací se nejprve zeptá, zda ji zahodit.
+Tabule se ukládají jako místní soubory `.board`; při zavření tabule s neuloženou prací se nejprve zeptá, zda ji zahodit.

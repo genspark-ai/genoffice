@@ -1,6 +1,6 @@
 # Whiteboard: diagrammen en vrije borden
 
-Whiteboard is de zevende editor, voor brainstormen en diagrammen op een oneindig canvas. Het opent en slaat `.whiteboard`-bestanden op; een bord kan tot 200 pagina's bevatten, die je wisselt met de paginatabbladen onderaan.
+Whiteboard is de zevende editor, voor brainstormen en diagrammen op een oneindig canvas. Het opent en slaat `.board`-bestanden op; een bord kan tot 200 pagina's bevatten, die je wisselt met de paginatabbladen onderaan.
 
 ## Hulpmiddelen
 
@@ -30,4 +30,4 @@ Whiteboard deelt het Genspark-chatpaneel met Docs: beschrijf een systeem, een pr
 
 ## Opslaan
 
-Borden worden opgeslagen als lokale `.whiteboard`-bestanden; bij het sluiten van een bord met niet-opgeslagen werk vraagt de app voordat het wordt verworpen.
+Borden worden opgeslagen als lokale `.board`-bestanden; bij het sluiten van een bord met niet-opgeslagen werk vraagt de app voordat het wordt verworpen.

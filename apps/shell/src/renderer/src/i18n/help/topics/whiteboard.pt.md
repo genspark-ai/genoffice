@@ -1,6 +1,6 @@
 # Whiteboard: diagramas e quadros livres
 
-O Whiteboard é o sétimo editor, para brainstormings e diagramas em uma tela infinita. Ele abre e salva arquivos `.whiteboard`; um quadro pode ter até 200 páginas, alternadas pelas guias de página na parte inferior.
+O Whiteboard é o sétimo editor, para brainstormings e diagramas em uma tela infinita. Ele abre e salva arquivos `.board`; um quadro pode ter até 200 páginas, alternadas pelas guias de página na parte inferior.
 
 ## Ferramentas
 
@@ -30,4 +30,4 @@ O Whiteboard compartilha o painel de chat do Genspark com o Docs: descreva um si
 
 ## Salvamento
 
-Os quadros são salvos como arquivos locais `.whiteboard`; fechar um quadro com alterações não salvas pergunta antes de descartá-las.
+Os quadros são salvos como arquivos locais `.board`; fechar um quadro com alterações não salvas pergunta antes de descartá-las.

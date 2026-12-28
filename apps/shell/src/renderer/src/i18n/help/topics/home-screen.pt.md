@@ -51,7 +51,7 @@ O que faz cada cartão:
 - **AI Slides** (.pptx): uma apresentação em branco no editor Slides.
 - **AI Markdown** (.md): um documento Markdown em branco no editor Markdown.
 - **AI HTML** (.html): uma página web em branco no editor HTML.
-- **AI Whiteboard** (.whiteboard): um quadro em branco no editor Whiteboard, para notas adesivas, formas e diagramas desenhados pela IA.
+- **AI Whiteboard** (.board): um quadro em branco no editor Whiteboard, para notas adesivas, formas e diagramas desenhados pela IA.
 - **AI PDF** (.pdf): diferente dos demais — cria **imediatamente** um PDF em branco verdadeiro de uma página na pasta de destino e abre-o como um arquivo normal (o editor de PDF trabalha sobre arquivos reais). Bom para anotar, ocultar partes do documento ou acrescentar texto; o arquivo pode ser renomeado automaticamente a partir do conteúdo no primeiro salvamento.
 - **Abrir arquivo local**: um seletor de arquivos do sistema para Word (.docx/.doc), Excel (.xlsx/.xlsm/.xls/.csv/.tsv), PowerPoint (.pptx/.ppt), PDF, Markdown (.md/.markdown) e páginas web (.html/.htm). É possível selecionar vários; cada arquivo recebe a sua própria guia. Arquivos de texto (.txt, .json) também abrem aqui — entram na visão de código do editor Markdown.
 

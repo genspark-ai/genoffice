@@ -1,6 +1,6 @@
 # Whiteboard: sơ đồ và bảng trắng tự do
 
-Whiteboard là trình soạn thảo thứ bảy, dùng để lên ý tưởng và vẽ sơ đồ trên một canvas vô hạn. Trình này mở và lưu tệp `.whiteboard`; một bảng có thể chứa tối đa 200 trang, chuyển bằng các thẻ trang ở dưới cùng.
+Whiteboard là trình soạn thảo thứ bảy, dùng để lên ý tưởng và vẽ sơ đồ trên một canvas vô hạn. Trình này mở và lưu tệp `.board`; một bảng có thể chứa tối đa 200 trang, chuyển bằng các thẻ trang ở dưới cùng.
 
 ## Công cụ
 
@@ -30,4 +30,4 @@ Whiteboard dùng chung bảng trò chuyện Genspark với Docs: mô tả một 
 
 ## Lưu
 
-Bảng được lưu thành tệp `.whiteboard` cục bộ; khi đóng bảng còn nội dung chưa lưu, ứng dụng sẽ hỏi trước khi bỏ đi.
+Bảng được lưu thành tệp `.board` cục bộ; khi đóng bảng còn nội dung chưa lưu, ứng dụng sẽ hỏi trước khi bỏ đi.

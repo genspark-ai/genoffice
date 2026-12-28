@@ -1,6 +1,6 @@
 # Whiteboard : diagrammes et tableaux libres
 
-Whiteboard est le septième éditeur, pour le brainstorming et les diagrammes sur un canevas infini. Il ouvre et enregistre des fichiers `.whiteboard` ; un tableau peut contenir jusqu’à 200 pages, que l’on change avec les onglets de page en bas.
+Whiteboard est le septième éditeur, pour le brainstorming et les diagrammes sur un canevas infini. Il ouvre et enregistre des fichiers `.board` ; un tableau peut contenir jusqu’à 200 pages, que l’on change avec les onglets de page en bas.
 
 ## Outils
 
@@ -30,4 +30,4 @@ Whiteboard partage le panneau de discussion Genspark avec Docs : décrivez un sy
 
 ## Enregistrement
 
-Les tableaux s’enregistrent en fichiers locaux `.whiteboard` ; fermer un tableau contenant des modifications non enregistrées demande confirmation avant de les abandonner.
+Les tableaux s’enregistrent en fichiers locaux `.board` ; fermer un tableau contenant des modifications non enregistrées demande confirmation avant de les abandonner.

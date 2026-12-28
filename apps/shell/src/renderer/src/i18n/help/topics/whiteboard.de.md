@@ -1,6 +1,6 @@
 # Whiteboard: Diagramme und freie Flächen
 
-Whiteboard ist der siebte Editor für Brainstorming und Diagramme auf einer unendlichen Zeichenfläche. Er öffnet und speichert `.whiteboard`-Dateien; ein Board kann bis zu 200 Seiten enthalten, die über die Seiten-Tabs am unteren Rand gewechselt werden.
+Whiteboard ist der siebte Editor für Brainstorming und Diagramme auf einer unendlichen Zeichenfläche. Er öffnet und speichert `.board`-Dateien; ein Board kann bis zu 200 Seiten enthalten, die über die Seiten-Tabs am unteren Rand gewechselt werden.
 
 ## Werkzeuge
 
@@ -30,4 +30,4 @@ Whiteboard nutzt denselben Genspark-Chatbereich wie Docs: beschreiben Sie ein Sy
 
 ## Speichern
 
-Boards werden als lokale `.whiteboard`-Dateien gespeichert; beim Schließen eines Boards mit ungespeicherten Änderungen werden Sie vor dem Verwerfen gefragt.
+Boards werden als lokale `.board`-Dateien gespeichert; beim Schließen eines Boards mit ungespeicherten Änderungen werden Sie vor dem Verwerfen gefragt.

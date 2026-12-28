@@ -1,6 +1,6 @@
 # Whiteboard: diagram dan papan bebas
 
-Whiteboard adalah editor ketujuh untuk brainstorming dan diagram di atas kanvas tak terbatas. Editor ini membuka dan menyimpan file `.whiteboard`; satu papan dapat memuat hingga 200 halaman yang diganti lewat tab halaman di bagian bawah.
+Whiteboard adalah editor ketujuh untuk brainstorming dan diagram di atas kanvas tak terbatas. Editor ini membuka dan menyimpan file `.board`; satu papan dapat memuat hingga 200 halaman yang diganti lewat tab halaman di bagian bawah.
 
 ## Alat
 
@@ -30,4 +30,4 @@ Whiteboard berbagi panel obrolan Genspark dengan Docs: jelaskan sebuah sistem, p
 
 ## Menyimpan
 
-Papan disimpan sebagai file `.whiteboard` lokal; menutup papan dengan pekerjaan yang belum disimpan akan menanyakan konfirmasi sebelum membuangnya.
+Papan disimpan sebagai file `.board` lokal; menutup papan dengan pekerjaan yang belum disimpan akan menanyakan konfirmasi sebelum membuangnya.

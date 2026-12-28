@@ -1,6 +1,6 @@
 # Whiteboard: diagramas y pizarras libres
 
-Whiteboard es el séptimo editor, para lluvias de ideas y diagramas sobre un lienzo infinito. Abre y guarda archivos `.whiteboard`; una pizarra puede contener hasta 200 páginas, que se cambian con las pestañas de página de la parte inferior.
+Whiteboard es el séptimo editor, para lluvias de ideas y diagramas sobre un lienzo infinito. Abre y guarda archivos `.board`; una pizarra puede contener hasta 200 páginas, que se cambian con las pestañas de página de la parte inferior.
 
 ## Herramientas
 
@@ -30,4 +30,4 @@ Whiteboard comparte el panel de chat de Genspark con Docs: describa un sistema, 
 
 ## Guardado
 
-Las pizarras se guardan como archivos locales `.whiteboard`; al cerrar una pizarra con cambios sin guardar se le pregunta antes de descartarlos.
+Las pizarras se guardan como archivos locales `.board`; al cerrar una pizarra con cambios sin guardar se le pregunta antes de descartarlos.

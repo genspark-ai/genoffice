@@ -1,6 +1,6 @@
 # Whiteboard: diagramy i swobodne tablice
 
-Whiteboard to siódmy edytor służący do burzy mózgów i tworzenia diagramów na nieskończonym płótnie. Otwiera i zapisuje pliki `.whiteboard`; jedna tablica może pomieścić do 200 stron, przełączanych kartami na dole.
+Whiteboard to siódmy edytor służący do burzy mózgów i tworzenia diagramów na nieskończonym płótnie. Otwiera i zapisuje pliki `.board`; jedna tablica może pomieścić do 200 stron, przełączanych kartami na dole.
 
 ## Narzędzia
 
@@ -30,4 +30,4 @@ Whiteboard korzysta z tego samego panelu czatu Genspark co Docs: opisz system, p
 
 ## Zapisywanie
 
-Tablice zapisują się jako lokalne pliki `.whiteboard`; zamknięcie tablicy z niezapisowaną pracą wymaga potwierdzenia przed odrzuceniem zmian.
+Tablice zapisują się jako lokalne pliki `.board`; zamknięcie tablicy z niezapisowaną pracą wymaga potwierdzenia przed odrzuceniem zmian.
