@@ -1,4 +1,5 @@
-import type { SectionSettings } from '@genoffice/docx-engine'
+import type { NoteParaFormat, SectionSettings } from '@genoffice/docx-engine'
+import type { NoteCut } from './pagination-types'
 
 /** how a page's footnote area is laid out: its columns and the gap between them (px) */
 export interface NoteColumns {
@@ -61,6 +62,22 @@ export function noteLines(height: number, lineHeight: number | undefined): numbe
   const over = height - n * lineHeight
   if (n < 1 || over < -1 || over > lineHeight * 0.4) return [height]
   return Array.from({ length: n }, (_, i) => (i === 0 ? lineHeight + over : lineHeight))
+}
+
+/**
+ * Where a note may be divided between two pages: between its lines, two of them on
+ * either side unless widow control is off. Undefined = it stays on one page.
+ */
+export function noteCutOf(
+  formats: readonly NoteParaFormat[] | undefined,
+  height: number,
+  lineHeight: number,
+): NoteCut | undefined {
+  if (!(lineHeight > 0) || formats?.some((f) => f.keepLines)) return undefined
+  const count = Math.round(height / lineHeight)
+  if (Math.abs(height - count * lineHeight) > 1) return undefined
+  const keep = formats?.length && formats.every((f) => f.widowControl === false) ? 1 : 2
+  return count >= 2 * keep ? { linePx: height / count, count, keep } : undefined
 }
 
 const EPS = 0.01

@@ -206,17 +206,28 @@ export function isShrinkCandidate(node: {
 const MEASURE_RETRY_MAX = 10
 const MEASURE_SIGS_MAX = 12
 
-interface MeasuredShrink {
+export interface MeasuredShrink {
   from: number
   to: number
   perChar: number
 }
 
-type Token =
+export type Token =
   | { kind: 'word'; from: number; to: number; atom: boolean; text?: string }
   | { kind: 'space'; from: number; to: number; chars: number }
   | { kind: 'tab'; from: number; to: number }
   | { kind: 'break'; expand: boolean }
+
+/** the words, spaces and tabs of a text run that starts at `base` */
+export function textTokens(text: string, base: number): Token[] {
+  return Array.from(text.matchAll(/( +)|(\t)|[^ \t]+/g), (m): Token => {
+    const from = base + m.index
+    const to = from + m[0].length
+    if (m[1]) return { kind: 'space', from, to, chars: m[1].length }
+    if (m[2]) return { kind: 'tab', from, to }
+    return { kind: 'word', from, to, atom: false, text: m[0] }
+  })
+}
 
 interface WordBox {
   width: number
@@ -499,52 +510,11 @@ class JustifyShrinkView {
     if (rect.width === 0) return null
     const cs = window.getComputedStyle(el)
     if (cs.direction === 'rtl' || cs.textAlign !== 'justify') return []
-    // content-box width (layout px): capacity reference for the ragged last
-    // line and for break-ended lines, whose rendered extent is their own
-    // natural width. Read off the used style, not the integer clientWidth:
-    // a borderline pull (natural within 0.1px of the column) flips with a
-    // rounded capacity and the loop never settles
-    const padX = (parseFloat(cs.paddingLeft) || 0) + (parseFloat(cs.paddingRight) || 0)
-    const borderX = (parseFloat(cs.borderLeftWidth) || 0) + (parseFloat(cs.borderRightWidth) || 0)
-    const cssW = parseFloat(cs.width)
-    const contentW = Number.isFinite(cssW)
-      ? cs.boxSizing === 'border-box'
-        ? cssW - padX - borderX
-        : cssW
-      : el.clientWidth - padX
-    // rects are screen px (page zoom transform); emitted widths are layout px
-    const zoom = rect.width / (contentW + padX + borderX)
-    const textIndent = parseFloat(cs.textIndent) || 0
-
     const tokens: Token[] = []
     node.forEach((child, offset) => {
       const base = pos + 1 + offset
       if (child.isText && child.text) {
-        const re = /( +)|(\t)|[^ \t]+/g
-        let m: RegExpExecArray | null
-        while ((m = re.exec(child.text))) {
-          if (m[1])
-            tokens.push({
-              kind: 'space',
-              from: base + m.index,
-              to: base + m.index + m[1].length,
-              chars: m[1].length,
-            })
-          else if (m[2])
-            tokens.push({
-              kind: 'tab',
-              from: base + m.index,
-              to: base + m.index + 1,
-            })
-          else
-            tokens.push({
-              kind: 'word',
-              from: base + m.index,
-              to: base + m.index + m[0].length,
-              atom: false,
-              text: m[0],
-            })
-        }
+        tokens.push(...textTokens(child.text, base))
       } else if (child.type.name === 'hardBreak') {
         // page and column breaks end the page, not just the line
         const expand = !child.attrs.pageBreak && !child.attrs.colBreak
@@ -554,123 +524,240 @@ class JustifyShrinkView {
       }
     })
 
-    const styleCache = new Map<Element, number>()
     // a space starts where the previous word ended: the DOM is static within a pass
-    const domCache = new Map<number, { node: Node; offset: number }>()
+    const domCache = new Map<number, DomPoint>()
     const resolve = domAtWithin(view, node, pos, el)
     const domAt = (p: number) => {
       let d = domCache.get(p)
       if (!d) domCache.set(p, (d = resolve(p)))
       return d
     }
-    const spaceGap = (t: Extract<Token, { kind: 'space' }>): ShrinkGap => {
-      const dp = domAt(t.from)
-      const parent =
-        dp.node.nodeType === Node.TEXT_NODE ? dp.node.parentElement : (dp.node as Element)
-      let adv = styleCache.get(parent ?? el)
-      if (adv === undefined) {
-        adv = spaceAdvancePx(window.getComputedStyle(parent ?? el))
-        styleCache.set(parent ?? el, adv)
-      }
-      return { width: adv * t.chars, chars: t.chars, from: t.from, to: t.to }
+    const atomRect = (from: number) => {
+      const dom = view.nodeDOM(from)
+      return dom instanceof HTMLElement ? dom.getBoundingClientRect() : null
     }
+    return measureLineShrinks(
+      el,
+      tokens,
+      { domAt, atomRect },
+      { shrink: this.storage.enabled, expandBreaks: this.storage.expandBreakLines },
+    )
+  }
+}
 
-    const rangeRects = (from: number, to: number): DOMRect[] | null => {
-      const a = domAt(from)
-      const b = domAt(to)
-      const range = wordRange()
-      try {
-        range.setStart(a.node, a.offset)
-        range.setEnd(b.node, b.offset)
-      } catch {
-        return null
-      }
-      return Array.from(range.getClientRects()).filter((r) => r.width > 0.01)
-    }
-    const boxOf = (rects: DOMRect[]): WordBox => {
-      const box: WordBox = {
-        width: 0,
-        top: Infinity,
-        bottom: -Infinity,
-        left: Infinity,
-        right: -Infinity,
-      }
-      for (const r of rects) {
-        box.top = Math.min(box.top, r.top)
-        box.bottom = Math.max(box.bottom, r.bottom)
-        box.left = Math.min(box.left, r.left)
-        box.right = Math.max(box.right, r.right)
-      }
-      box.width = (box.right - box.left) / zoom
-      return box
-    }
-    // 'wrapped' = the token spans two rendered lines other than at a hyphen:
-    // the word model breaks down
-    const measureWord = (
-      t: Extract<Token, { kind: 'word' }>,
-    ): WordBox | SplitWord | null | 'wrapped' => {
-      let rects: DOMRect[] | null
-      const dom = t.atom ? view.nodeDOM(t.from) : null
-      if (dom instanceof HTMLElement) {
-        rects = [dom.getBoundingClientRect()]
-      } else {
-        rects = rangeRects(t.from, t.to)
-        if (!rects) return 'wrapped'
-      }
-      if (rects.length === 0) return null // zero-width (hidden run): ignore
-      const top = Math.min(...rects.map((r) => r.top))
-      const first = rects.filter((r) => r.top - top <= r.height / 2)
-      const rest = rects.filter((r) => r.top - top > r.height / 2)
-      const headLen = t.text ? breakOpportunity(t.text) : 0
-      if (rest.length > 0) {
-        if (!headLen) return 'wrapped'
-        const tail = boxOf(rest)
-        for (const r of rest) if (r.top - tail.top > r.height / 2) return 'wrapped'
-        return { head: boxOf(first), tail }
-      }
-      const box = boxOf(first)
-      if (headLen) {
-        const head = rangeRects(t.from, t.from + headLen)
-        if (head && head.length > 0) {
-          const frag = boxOf(head).width
-          if (frag > 0 && frag < box.width) box.frag = frag
-        }
-      }
-      return box
-    }
+interface DomPoint {
+  node: Node
+  offset: number
+}
 
-    const lines: LineAcc[] = []
-    let cur: LineAcc | null = null
-    let lastWord: WordBox | null = null
-    let pendingSpaces: Array<Extract<Token, { kind: 'space' }>> = []
-    let pendingBreak = false
-    let pendingExpandBreak = false
-    let pendingHyphen = false
-    let pendingWord: WordBox | null = null // mark-split word pieces merge until a space
+/** where the tokens of a paragraph lie in its rendered element */
+export interface TokenDom {
+  domAt: (pos: number) => DomPoint
+  /** null = the atom is measured like text */
+  atomRect: (from: number) => DOMRect | null
+}
 
-    const mergedGap = (): ShrinkGap | null => {
-      if (pendingSpaces.length === 0) return null
-      const gs = pendingSpaces.map(spaceGap)
-      return {
-        width: gs.reduce((s, g) => s + g.width, 0),
-        chars: gs.reduce((s, g) => s + g.chars, 0),
-        from: gs[0].from,
-        to: gs[gs.length - 1].to,
+/** the space changes the rendered lines of a justified paragraph ask for (decideLineShrinks) */
+export function measureLineShrinks(
+  el: HTMLElement,
+  tokens: readonly Token[],
+  { domAt, atomRect }: TokenDom,
+  opts: ShrinkOptions,
+): MeasuredShrink[] {
+  const rect = el.getBoundingClientRect()
+  const cs = window.getComputedStyle(el)
+  // content-box width (layout px): capacity reference for the ragged last
+  // line and for break-ended lines, whose rendered extent is their own
+  // natural width. Read off the used style, not the integer clientWidth:
+  // a borderline pull (natural within 0.1px of the column) flips with a
+  // rounded capacity and the loop never settles
+  const padX = (parseFloat(cs.paddingLeft) || 0) + (parseFloat(cs.paddingRight) || 0)
+  const borderX = (parseFloat(cs.borderLeftWidth) || 0) + (parseFloat(cs.borderRightWidth) || 0)
+  const cssW = parseFloat(cs.width)
+  const contentW = Number.isFinite(cssW)
+    ? cs.boxSizing === 'border-box'
+      ? cssW - padX - borderX
+      : cssW
+    : el.clientWidth - padX
+  // rects are screen px (page zoom transform); emitted widths are layout px
+  const zoom = rect.width / (contentW + padX + borderX)
+  const textIndent = parseFloat(cs.textIndent) || 0
+
+  const styleCache = new Map<Element, number>()
+  const spaceGap = (t: Extract<Token, { kind: 'space' }>): ShrinkGap => {
+    const dp = domAt(t.from)
+    const parent =
+      dp.node.nodeType === Node.TEXT_NODE ? dp.node.parentElement : (dp.node as Element)
+    let adv = styleCache.get(parent ?? el)
+    if (adv === undefined) {
+      adv = spaceAdvancePx(window.getComputedStyle(parent ?? el))
+      styleCache.set(parent ?? el, adv)
+    }
+    return { width: adv * t.chars, chars: t.chars, from: t.from, to: t.to }
+  }
+
+  const rangeRects = (from: number, to: number): DOMRect[] | null => {
+    const a = domAt(from)
+    const b = domAt(to)
+    const range = wordRange()
+    try {
+      range.setStart(a.node, a.offset)
+      range.setEnd(b.node, b.offset)
+    } catch {
+      return null
+    }
+    return Array.from(range.getClientRects()).filter((r) => r.width > 0.01)
+  }
+  const boxOf = (rects: DOMRect[]): WordBox => {
+    const box: WordBox = {
+      width: 0,
+      top: Infinity,
+      bottom: -Infinity,
+      left: Infinity,
+      right: -Infinity,
+    }
+    for (const r of rects) {
+      box.top = Math.min(box.top, r.top)
+      box.bottom = Math.max(box.bottom, r.bottom)
+      box.left = Math.min(box.left, r.left)
+      box.right = Math.max(box.right, r.right)
+    }
+    box.width = (box.right - box.left) / zoom
+    return box
+  }
+  // 'wrapped' = the token spans two rendered lines other than at a hyphen:
+  // the word model breaks down
+  const measureWord = (
+    t: Extract<Token, { kind: 'word' }>,
+  ): WordBox | SplitWord | null | 'wrapped' => {
+    let rects: DOMRect[] | null
+    const box = t.atom ? atomRect(t.from) : null
+    if (box) {
+      rects = [box]
+    } else {
+      rects = rangeRects(t.from, t.to)
+      if (!rects) return 'wrapped'
+    }
+    if (rects.length === 0) return null // zero-width (hidden run): ignore
+    const top = Math.min(...rects.map((r) => r.top))
+    const first = rects.filter((r) => r.top - top <= r.height / 2)
+    const rest = rects.filter((r) => r.top - top > r.height / 2)
+    const headLen = t.text ? breakOpportunity(t.text) : 0
+    if (rest.length > 0) {
+      if (!headLen) return 'wrapped'
+      const tail = boxOf(rest)
+      for (const r of rest) if (r.top - tail.top > r.height / 2) return 'wrapped'
+      return { head: boxOf(first), tail }
+    }
+    const word = boxOf(first)
+    if (headLen) {
+      const head = rangeRects(t.from, t.from + headLen)
+      if (head && head.length > 0) {
+        const frag = boxOf(head).width
+        if (frag > 0 && frag < word.width) word.frag = frag
       }
     }
+    return word
+  }
 
-    const flushWord = (): void => {
-      if (!pendingWord) return
-      const w = pendingWord
-      pendingWord = null
+  const lines: LineAcc[] = []
+  let cur: LineAcc | null = null
+  let lastWord: WordBox | null = null
+  let pendingSpaces: Array<Extract<Token, { kind: 'space' }>> = []
+  let pendingBreak = false
+  let pendingExpandBreak = false
+  let pendingHyphen = false
+  let pendingWord: WordBox | null = null // mark-split word pieces merge until a space
+
+  const mergedGap = (): ShrinkGap | null => {
+    if (pendingSpaces.length === 0) return null
+    const gs = pendingSpaces.map(spaceGap)
+    return {
+      width: gs.reduce((s, g) => s + g.width, 0),
+      chars: gs.reduce((s, g) => s + g.chars, 0),
+      from: gs[0].from,
+      to: gs[gs.length - 1].to,
+    }
+  }
+
+  const flushWord = (): void => {
+    if (!pendingWord) return
+    const w = pendingWord
+    pendingWord = null
+    if (cur && lastWord && sameLine(w, lastWord) && !pendingBreak && !pendingHyphen) {
+      cur.gaps.push(mergedGap() ?? HYPHEN_GAP)
+      cur.words.push(w)
+      cur.left = Math.min(cur.left, w.left)
+      cur.right = Math.max(cur.right, w.right)
+    } else {
+      if (cur) {
+        cur.boundary = pendingBreak ? null : pendingHyphen ? HYPHEN_GAP : mergedGap()
+        cur.hardBreak = pendingExpandBreak
+      }
+      cur = {
+        words: [w],
+        gaps: [],
+        boundary: null,
+        hardBreak: false,
+        hasMidTab: false,
+        left: w.left,
+        right: w.right,
+      }
+      lines.push(cur)
+    }
+    lastWord = w
+    pendingSpaces = []
+    pendingBreak = false
+    pendingExpandBreak = false
+    pendingHyphen = false
+  }
+
+  // pieces of one visual word split by mark boundaries: merge (a line
+  // mismatch means the compound wrapped mid-word — bail)
+  const joinPiece = (w: WordBox): boolean => {
+    if (!pendingWord) {
+      pendingWord = w
+      return true
+    }
+    if (!sameLine(w, pendingWord)) return false
+    pendingWord = {
+      width: pendingWord.width + w.width,
+      top: Math.min(pendingWord.top, w.top),
+      bottom: Math.max(pendingWord.bottom, w.bottom),
+      left: Math.min(pendingWord.left, w.left),
+      right: Math.max(pendingWord.right, w.right),
+      ...(pendingWord.frag != null
+        ? { frag: pendingWord.frag }
+        : w.frag != null
+          ? { frag: pendingWord.width + w.frag }
+          : {}),
+    }
+    return true
+  }
+
+  for (const t of tokens) {
+    if (t.kind === 'space') {
+      flushWord()
+      pendingSpaces.push(t)
+    } else if (t.kind === 'tab') {
+      flushWord()
+      const rects = rangeRects(t.from, t.to)
+      if (!rects || rects.length === 0) {
+        if (cur && (cur.gaps.length > 0 || pendingSpaces.length > 0)) cur.hasMidTab = true
+        pendingSpaces = []
+        continue
+      }
+      const w = boxOf(rects)
       if (cur && lastWord && sameLine(w, lastWord) && !pendingBreak && !pendingHyphen) {
+        if (cur.gaps.length > 0 || pendingSpaces.length > 0) cur.hasMidTab = true
         cur.gaps.push(mergedGap() ?? HYPHEN_GAP)
         cur.words.push(w)
         cur.left = Math.min(cur.left, w.left)
         cur.right = Math.max(cur.right, w.right)
       } else {
+        // Never pull a tab token from the start of the next line.
         if (cur) {
-          cur.boundary = pendingBreak ? null : pendingHyphen ? HYPHEN_GAP : mergedGap()
+          cur.boundary = null
           cur.hardBreak = pendingExpandBreak
         }
         cur = {
@@ -689,136 +776,66 @@ class JustifyShrinkView {
       pendingBreak = false
       pendingExpandBreak = false
       pendingHyphen = false
-    }
-
-    // pieces of one visual word split by mark boundaries: merge (a line
-    // mismatch means the compound wrapped mid-word — bail)
-    const joinPiece = (w: WordBox): boolean => {
-      if (!pendingWord) {
-        pendingWord = w
-        return true
-      }
-      if (!sameLine(w, pendingWord)) return false
-      pendingWord = {
-        width: pendingWord.width + w.width,
-        top: Math.min(pendingWord.top, w.top),
-        bottom: Math.max(pendingWord.bottom, w.bottom),
-        left: Math.min(pendingWord.left, w.left),
-        right: Math.max(pendingWord.right, w.right),
-        ...(pendingWord.frag != null
-          ? { frag: pendingWord.frag }
-          : w.frag != null
-            ? { frag: pendingWord.width + w.frag }
-            : {}),
-      }
-      return true
-    }
-
-    for (const t of tokens) {
-      if (t.kind === 'space') {
+    } else if (t.kind === 'break') {
+      flushWord()
+      pendingBreak = true
+      pendingExpandBreak = t.expand
+      pendingSpaces = []
+    } else {
+      const w = measureWord(t)
+      if (w === 'wrapped') return []
+      if (w === null) continue
+      if ('tail' in w) {
+        // the head ends its line at the hyphen; the tail opens the next one
+        if (!joinPiece(w.head)) return []
         flushWord()
-        pendingSpaces.push(t)
-      } else if (t.kind === 'tab') {
-        flushWord()
-        const rects = rangeRects(t.from, t.to)
-        if (!rects || rects.length === 0) {
-          if (cur && (cur.gaps.length > 0 || pendingSpaces.length > 0)) cur.hasMidTab = true
-          pendingSpaces = []
-          continue
-        }
-        const w = boxOf(rects)
-        if (cur && lastWord && sameLine(w, lastWord) && !pendingBreak && !pendingHyphen) {
-          if (cur.gaps.length > 0 || pendingSpaces.length > 0) cur.hasMidTab = true
-          cur.gaps.push(mergedGap() ?? HYPHEN_GAP)
-          cur.words.push(w)
-          cur.left = Math.min(cur.left, w.left)
-          cur.right = Math.max(cur.right, w.right)
-        } else {
-          // Never pull a tab token from the start of the next line.
-          if (cur) {
-            cur.boundary = null
-            cur.hardBreak = pendingExpandBreak
-          }
-          cur = {
-            words: [w],
-            gaps: [],
-            boundary: null,
-            hardBreak: false,
-            hasMidTab: false,
-            left: w.left,
-            right: w.right,
-          }
-          lines.push(cur)
-        }
-        lastWord = w
-        pendingSpaces = []
-        pendingBreak = false
-        pendingExpandBreak = false
-        pendingHyphen = false
-      } else if (t.kind === 'break') {
-        flushWord()
-        pendingBreak = true
-        pendingExpandBreak = t.expand
-        pendingSpaces = []
-      } else {
-        const w = measureWord(t)
-        if (w === 'wrapped') return []
-        if (w === null) continue
-        if ('tail' in w) {
-          // the head ends its line at the hyphen; the tail opens the next one
-          if (!joinPiece(w.head)) return []
-          flushWord()
-          pendingHyphen = true
-          pendingWord = w.tail
-        } else if (!joinPiece(w)) return []
-      }
+        pendingHyphen = true
+        pendingWord = w.tail
+      } else if (!joinPiece(w)) return []
     }
-    flushWord()
-    // a paragraph a previous round compressed onto a single line must keep its
-    // compression (needed > 0 path), so only a lineless paragraph bails
-    if (lines.length === 0) return []
-    // a break closing the paragraph's last text line still ends that line
-    if (pendingExpandBreak) lines[lines.length - 1].hardBreak = true
-
-    const shrinkLines: ShrinkLine[] = lines.map((l, k) => ({
-      wordWidths: l.words.map((w) => w.width),
-      gaps: l.gaps,
-      boundary: l.boundary,
-      // justified lines stretch to their true capacity (float-aware); the
-      // ragged last line reports its own compressed extent instead, which
-      // would ratchet the keep-compression by EPS every round — use the
-      // paragraph content box (minus the first line's text-indent) there
-      // a break-ended line is ragged like the last one: its capacity is the
-      // content box too (CSS never stretched it, so its extent is its natural width)
-      avail:
-        k === lines.length - 1 || l.hardBreak
-          ? contentW - (k === 0 ? textIndent : 0)
-          : (l.right - l.left) / zoom,
-      nextWordWidth: l.boundary ? (lines[k + 1]?.words[0]?.width ?? null) : null,
-      nextFragmentWidth: l.boundary ? (lines[k + 1]?.words[0]?.frag ?? null) : null,
-      ...(l.hardBreak ? { hardBreak: true } : {}),
-      ...(l.hasMidTab ? { hasMidTab: true } : {}),
-    }))
-
-    const out: MeasuredShrink[] = []
-    const decisions = decideLineShrinks(shrinkLines, {
-      shrink: this.storage.enabled,
-      expandBreaks: this.storage.expandBreakLines,
-    })
-    for (const d of decisions) {
-      if (!d) continue
-      // shrinks round up (the pull must happen), expansions round toward zero
-      // (the stretched line must not re-wrap)
-      const perChar =
-        d.perChar > 0 ? Math.round(d.perChar * 100) / 100 : -Math.floor(-d.perChar * 100) / 100
-      if (perChar === 0) continue
-      for (const g of d.gaps) {
-        if (g.chars === 0) continue
-        out.push({ from: g.from, to: g.to, perChar })
-      }
-    }
-    return out
   }
+  flushWord()
+  // a paragraph a previous round compressed onto a single line must keep its
+  // compression (needed > 0 path), so only a lineless paragraph bails
+  if (lines.length === 0) return []
+  // a break closing the paragraph's last text line still ends that line
+  if (pendingExpandBreak) lines[lines.length - 1].hardBreak = true
+
+  const shrinkLines: ShrinkLine[] = lines.map((l, k) => ({
+    wordWidths: l.words.map((w) => w.width),
+    gaps: l.gaps,
+    boundary: l.boundary,
+    // justified lines stretch to their true capacity (float-aware); the
+    // ragged last line reports its own compressed extent instead, which
+    // would ratchet the keep-compression by EPS every round — use the
+    // paragraph content box (minus the first line's text-indent) there
+    // a break-ended line is ragged like the last one: its capacity is the
+    // content box too (CSS never stretched it, so its extent is its natural width)
+    avail:
+      k === lines.length - 1 || l.hardBreak
+        ? contentW - (k === 0 ? textIndent : 0)
+        : (l.right - l.left) / zoom,
+    nextWordWidth: l.boundary ? (lines[k + 1]?.words[0]?.width ?? null) : null,
+    nextFragmentWidth: l.boundary ? (lines[k + 1]?.words[0]?.frag ?? null) : null,
+    ...(l.hardBreak ? { hardBreak: true } : {}),
+    ...(l.hasMidTab ? { hasMidTab: true } : {}),
+  }))
+
+  const out: MeasuredShrink[] = []
+  const decisions = decideLineShrinks(shrinkLines, opts)
+  for (const d of decisions) {
+    if (!d) continue
+    // shrinks round up (the pull must happen), expansions round toward zero
+    // (the stretched line must not re-wrap)
+    const perChar =
+      d.perChar > 0 ? Math.round(d.perChar * 100) / 100 : -Math.floor(-d.perChar * 100) / 100
+    if (perChar === 0) continue
+    for (const g of d.gaps) {
+      if (g.chars === 0) continue
+      out.push({ from: g.from, to: g.to, perChar })
+    }
+  }
+  return out
 }
 
 export const JustifyShrinkExtension = Extension.create({

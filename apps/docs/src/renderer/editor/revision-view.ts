@@ -94,6 +94,15 @@ export function noteRunsInView(
   return richParas.map((para) => para.filter((r) => !runHiddenIn(mode, r)))
 }
 
+/** note display runs as they read with their changes accepted: no deleted text, inserted text plain */
+export function acceptedNoteRuns(richParas: NoteRun[][] | undefined): NoteRun[][] | undefined {
+  return richParas?.map((para) => para.filter((r) => !r.del).map(({ ins: _ins, ...run }) => run))
+}
+
+/** the note holds a tracked change */
+export const noteHasRevisions = (note: { richParas?: NoteRun[][] }) =>
+  !!note.richParas?.some((para) => para.some((r) => r.ins || r.del))
+
 /** the Markup view the app root currently carries (rev-display-* class, All when absent) */
 export function currentRevisionDisplay(): RevisionDisplayMode {
   if (typeof document === 'undefined') return 'all'

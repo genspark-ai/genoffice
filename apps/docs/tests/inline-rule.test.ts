@@ -297,7 +297,7 @@ describe('VML horizontal rule sharing a text paragraph', () => {
       display: { sizeHalfPoints: 28 },
     } as StyleInfo)
     const css = docStyleCss({ styles, docDefaults: {}, blocks: [] } as unknown as ParsedDocFull)
-    expect(css).toContain('.page-wrap, .doc-page, .pv-page { --doc-base-fs:11pt }')
+    expect(css).toContain('.page-wrap, .note-measure, .doc-page, .pv-page { --doc-base-fs:11pt }')
     expect(css).toContain('[data-style="Big"] { font-size:14pt;--doc-base-fs:14pt')
   })
 

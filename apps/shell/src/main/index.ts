@@ -225,6 +225,13 @@ import {
   uniquePathIn,
   authorizeMcpDocWrite,
 } from '../../../docs/src/main/docs-main'
+import { ProjectStore } from '@genoffice/project-store'
+import {
+  buildConversationExport,
+  buildConversationsZip,
+  safeExportBase,
+  timestampStamp,
+} from './kb-export'
 import { blankXlsxBuffer } from '@genoffice/xlsx-gateway/gateway/csv-import-xlsx'
 import { blankPdfBuffer } from '../../../pdf/src/main/blank-pdf'
 import {
@@ -852,6 +859,7 @@ function currentAiPanelPrefs(): AiPanelPrefs {
     openInNewDocs: saved.aiPanelOpenInNewDocs,
     showAiSidebar: saved.aiPanelShowSidebar,
     showAiAskTrigger: saved.aiPanelShowAskTrigger,
+    replyStyle: saved.aiPanelReplyStyle,
   })
   return cachedAiPanelPrefs
 }
@@ -5732,6 +5740,89 @@ function registerHomeIpc(): void {
     )
   })
 
+  // Export the knowledge-base Ask conversations: one JSON, or every thread as
+  // a DeepSeek-style ZIP. Read directly from project-store so the full transcript
+  // is exported, not just the 200 messages the panel loads for display.
+  let kbExportStore: ProjectStore | null = null
+  ipcMain.handle(
+    'kb:export-chats',
+    async (event, raw: unknown): Promise<{ path: string; name: string } | null> => {
+      const req = (raw && typeof raw === 'object' ? raw : {}) as {
+        mode?: unknown
+        chatId?: unknown
+      }
+      const all = req.mode === 'all'
+      const chatId = typeof req.chatId === 'string' && req.chatId ? req.chatId : 'kb-ask'
+      kbExportStore ??= new ProjectStore(app.getPath('userData'))
+      const store = kbExportStore
+      store.ensureDefaultProject()
+      const metas = store
+        .listChats('default')
+        .filter((m) => m.chatId === 'kb-ask' || m.chatId.startsWith('kb-ask-'))
+      if (!metas.length) return null
+      const parent = BrowserWindow.fromWebContents(event.sender) ?? shellWindow
+      const exportedAt = new Date().toISOString()
+      const labelOf = (id: string, first?: string): string =>
+        (first ?? '').replace(/\s+/g, ' ').trim().slice(0, 60) || id
+
+      if (all) {
+        const conversations = metas.map((meta) => ({
+          chatId: meta.chatId,
+          title: labelOf(meta.chatId, meta.firstQuestion),
+          updatedAt: meta.updatedAt,
+          messages: store.loadChat('default', meta.chatId, 10_000),
+        }))
+        const picked = await showSaveDialogWithMemory(
+          dialog,
+          parent,
+          {
+            defaultPath: join(
+              defaultSaveDir(),
+              `genoffice-kb-conversations-${timestampStamp(exportedAt)}.zip`,
+            ),
+            filters: [{ name: 'ZIP', extensions: ['zip'] }],
+          },
+          defaultSaveDir,
+        )
+        if (picked.canceled || !picked.filePath) return null
+        const buffer = await buildConversationsZip({
+          projectId: 'default',
+          conversations,
+          exportedAt,
+        })
+        await atomicWriteFile(picked.filePath, buffer)
+        return { path: picked.filePath, name: basename(picked.filePath) }
+      }
+
+      const meta = metas.find((m) => m.chatId === chatId)
+      if (!meta) return null
+      const title = labelOf(meta.chatId, meta.firstQuestion)
+      const picked = await showSaveDialogWithMemory(
+        dialog,
+        parent,
+        {
+          defaultPath: join(defaultSaveDir(), `${safeExportBase(title, meta.chatId)}.json`),
+          filters: [{ name: 'JSON', extensions: ['json'] }],
+        },
+        defaultSaveDir,
+      )
+      if (picked.canceled || !picked.filePath) return null
+      const payload = buildConversationExport({
+        projectId: 'default',
+        chatId: meta.chatId,
+        title,
+        updatedAt: meta.updatedAt,
+        messages: store.loadChat('default', meta.chatId, 10_000),
+        exportedAt,
+      })
+      await atomicWriteFile(
+        picked.filePath,
+        Buffer.from(`${JSON.stringify(payload, null, 2)}\n`, 'utf8'),
+      )
+      return { path: picked.filePath, name: basename(picked.filePath) }
+    },
+  )
+
   // Ask AI building files: the bundled CLI, confined to the conversation's
   // work directory, the save folder and the starred files' folders (home-cli.ts)
   const homeCliDeps: HomeCliDeps = {
@@ -6328,6 +6419,7 @@ function registerHomeIpc(): void {
       openInNewDocs: 'openInNewDocs' in raw ? raw.openInNewDocs : prev.openInNewDocs,
       showAiSidebar: 'showAiSidebar' in raw ? raw.showAiSidebar : prev.showAiSidebar,
       showAiAskTrigger: 'showAiAskTrigger' in raw ? raw.showAiAskTrigger : prev.showAiAskTrigger,
+      replyStyle: 'replyStyle' in raw ? raw.replyStyle : prev.replyStyle,
     })
     if (sameAiPanelPrefs(next, prev)) return prev
     cachedAiPanelPrefs = next
@@ -6339,6 +6431,7 @@ function registerHomeIpc(): void {
       aiPanelOpenInNewDocs: next.openInNewDocs,
       aiPanelShowSidebar: next.showAiSidebar,
       aiPanelShowAskTrigger: next.showAiAskTrigger,
+      aiPanelReplyStyle: next.replyStyle,
     })
     for (const wc of webContents.getAllWebContents()) wc.send('app:ai-panel-prefs-changed', next)
     return next

@@ -196,7 +196,24 @@ describe('docx export', () => {
     expect(mapping.blocks.length).toBe(editor.state.doc.childCount)
   })
 
-  it('images inside list items keep their alt text', async () => {
+  it('keeps pictures in their list item and table cell when exporting to Word', async () => {
+    const editor = createEditor(
+      '1. See ![plot](p.png) below\n\n| Icon |\n| --- |\n| ![key](k.png) |',
+    )
+    const png = { base64: 'iVBORw0KGgo=', mime: 'image/png' as const, widthPx: 20, heightPx: 10 }
+    const bytes = await exportDocxBytes(editor.getJSON(), async () => png)
+    const { blocks } = await parseDocx(bytes)
+    const item = blocks.find((b) => b.type === 'listItem')
+    expect(item?.runs?.map((r) => (r.image ? 'picture' : r.text))).toEqual([
+      'See ',
+      'picture',
+      ' below',
+    ])
+    const cell = blocks.find((b) => b.type === 'table')?.table?.rows[1]?.[0]
+    expect(cell?.richParas?.[0]?.runs[0]?.image?.dataUrl).toContain(png.base64)
+  })
+
+  it('unavailable images inside list items keep their alt text', async () => {
     const parsed = await exportAndParse('- item ![icon](i.png) tail')
     const texts = parsed.blocks.map((b) => (b.runs ?? []).map((r) => r.text).join(''))
     expect(texts).toContain('item [icon] tail')

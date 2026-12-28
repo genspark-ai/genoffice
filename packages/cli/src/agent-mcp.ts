@@ -40,6 +40,8 @@ interface JsonShape {
   kind: 'json'
   /** top-level key holding the server map */
   key: string
+  /** older name of `key` the agent still reads; it rejects a file holding both */
+  legacyKey?: string
   entry: (launch: McpLaunch) => Record<string, unknown>
   /** what an existing entry starts */
   launchOf: (entry: unknown) => { command: string | null; args: string[] }
@@ -141,6 +143,16 @@ const MCP_AGENTS: readonly McpAgentDef[] = [
     file: (dir) => join(dir, 'cordis.patch.yml'),
     shape: { kind: 'yaml-cordis' },
   },
+  {
+    id: 'atomcode',
+    file: (dir) => join(dir, 'mcp.json'),
+    shape: {
+      ...bareEntry,
+      legacyKey: 'servers',
+      // AtomCode drops a call after 30 s by default; an app export may take 180 s
+      entry: (l) => ({ ...bareEntry.entry(l), timeout_ms: 180_000 }),
+    },
+  },
 ]
 
 export function mcpAgentIds(): AgentId[] {
@@ -164,6 +176,11 @@ export function mcpConfigFile(id: AgentId, opts: McpConfigOptions = {}): string 
   if (!dir) return null
   const explicit = opts.dir !== undefined || (id === 'claude-code' && !!env.CLAUDE_CONFIG_DIR)
   return def.file(dir, home, explicit)
+}
+
+/** The key this file keeps its servers under: `legacyKey` only in a file that uses it alone. */
+function serversKey({ key, legacyKey }: JsonShape, doc: Record<string, unknown>): string {
+  return legacyKey && !(key in doc) && legacyKey in doc ? legacyKey : key
 }
 
 function homeOf(env: NodeJS.ProcessEnv): string {
@@ -195,7 +212,7 @@ export function readMcpEntry(id: AgentId, file: string, launch: McpLaunch): McpE
   if (!text.trim()) return { status: 'absent', command: null }
   const doc = parseJsonObject(text)
   if (!doc) return { status: 'manual', command: null }
-  const map = doc[def.shape.key]
+  const map = doc[serversKey(def.shape, doc)]
   if (map === undefined) return { status: 'absent', command: null }
   if (!isRecord(map)) return { status: 'manual', command: null }
   const entry = map[MCP_SERVER_NAME]
@@ -231,8 +248,9 @@ export function writeMcpEntry(id: AgentId, file: string, launch: McpLaunch): voi
   }
   const doc = text.trim() ? parseJsonObject(text) : {}
   if (!doc) throw new Error(`${file} is not a JSON object`)
-  const map = isRecord(doc[def.shape.key]) ? (doc[def.shape.key] as Record<string, unknown>) : {}
-  doc[def.shape.key] = { ...map, [MCP_SERVER_NAME]: def.shape.entry(launch) }
+  const key = serversKey(def.shape, doc)
+  const map = isRecord(doc[key]) ? (doc[key] as Record<string, unknown>) : {}
+  doc[key] = { ...map, [MCP_SERVER_NAME]: def.shape.entry(launch) }
   save(file, `${JSON.stringify(doc, null, 2)}\n`)
 }
 
@@ -256,10 +274,11 @@ export function removeMcpEntry(id: AgentId, file: string): boolean {
   if (!text.trim()) return false
   const doc = parseJsonObject(text)
   if (!doc) throw new Error(`${file} is not a JSON object`)
-  const map = doc[def.shape.key]
+  const key = serversKey(def.shape, doc)
+  const map = doc[key]
   if (!isRecord(map) || !(MCP_SERVER_NAME in map)) return false
   const { [MCP_SERVER_NAME]: _dropped, ...rest } = map
-  doc[def.shape.key] = rest
+  doc[key] = rest
   save(file, `${JSON.stringify(doc, null, 2)}\n`)
   return true
 }

@@ -205,6 +205,20 @@ export default function App() {
   const pendingSourceRef = useRef<string | null>(null)
   const sourceApplyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const syncSourceFromEditorRef = useRef<() => void>(() => {})
+  // the source view folds long lines only when the reader asks for it (#3098);
+  // the choice is kept with the paper theme
+  const [sourceWrap, setSourceWrap] = useState(false)
+  useEffect(() => {
+    window.markdownApi
+      .getSourceWrap?.()
+      .then(setSourceWrap)
+      .catch(() => {})
+  }, [])
+  const toggleSourceWrap = (): void => {
+    const next = !sourceWrap
+    setSourceWrap(next)
+    window.markdownApi.setSourceWrap(next).catch(() => {})
+  }
   const [spellcheck, setSpellcheck] = useState(
     () => localStorage.getItem('mdapp.spellcheck') !== '0',
   )
@@ -1622,6 +1636,8 @@ export default function App() {
                   value={sourceText}
                   onChange={onSourceChange}
                   onFocusChange={onSourceFocusChange}
+                  wrap={sourceWrap}
+                  onToggleWrap={toggleSourceWrap}
                 />
               )}
             </>
