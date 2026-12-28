@@ -197,8 +197,9 @@ describe('handleSave with keepSession', () => {
   it('a new workbook can still be saved when an AutoSave has left nothing to write', async () => {
     const { ctx } = setup(createEditJournal(), { unsavedNew: true })
     saveWorkbookEdits.mockResolvedValue({ canceled: true })
-    await handleSave(ctx, 'save')
+    await handleSave(ctx, 'save', false, undefined, undefined, 'keep')
     expect(saveWorkbookEdits.mock.calls[0]?.[0]).toMatchObject({ mode: 'save-as', edits: [] })
+    expect(saveWorkbookEdits.mock.calls[0]?.[0]).not.toHaveProperty('keepSession')
     await expect(autoSave(ctx)).resolves.toMatchObject({ ok: false, reason: 'no-edits' })
     expect(saveWorkbookEdits).toHaveBeenCalledTimes(1)
   })
@@ -244,7 +245,20 @@ describe('handleSave with keepSession', () => {
     expect(openLazyWorkbook).toHaveBeenCalledTimes(1)
   })
 
-  it('a manual save never asks to keep the session', async () => {
+  it('keeps a cell-only Save interactive without reopening over the next edit', async () => {
+    const journal = createEditJournal()
+    recordSetRangeValues(journal, 'sheet-1', { 0: { 0: { v: 'first' } } })
+    const { ctx, openLazyWorkbook } = setup(journal)
+    saveWorkbookEdits.mockResolvedValue(kept)
+    await handleSave(ctx, 'save', false, undefined, undefined, 'keep')
+    const request = saveWorkbookEdits.mock.calls[0]?.[0]
+    expect(request).toMatchObject({ mode: 'save', keepSession: true })
+    expect(request).not.toHaveProperty('quiet')
+    expect(openLazyWorkbook).not.toHaveBeenCalled()
+    expect(journalSize(journal)).toBe(0)
+  })
+
+  it('a save without an explicit keep request still reopens', async () => {
     const journal = createEditJournal()
     recordSetRangeValues(journal, 'sheet-1', { 0: { 0: { v: 'typed' } } })
     const { ctx, openLazyWorkbook } = setup(journal)

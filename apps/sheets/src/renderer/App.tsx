@@ -6695,6 +6695,12 @@ export function App({
     }))
   }
 
+  // Reinstalling the grid after Ctrl+S can commit half of the next cell
+  // while the reader is still typing. Keep it live for plain cell saves.
+  function saveFromGrid(): void {
+    void handleSave('save', false, undefined, undefined, 'keep')
+  }
+
   menuActionRef.current = (action) => {
     if (action !== 'open' && (openingWorkbook || workbookOpeningRef.current)) return
     if (action === 'open') {
@@ -6724,6 +6730,8 @@ export function App({
       }
     } else if (action === 'select-all') {
       runMenuSelectAll(univerRef.current, isCellEditing())
+    } else if (action === 'save') {
+      saveFromGrid()
     } else {
       void handleSave(action)
     }
@@ -7218,7 +7226,7 @@ export function App({
         statusBarFuncs={statusBarFuncs}
         onToggleStatusBarFunc={toggleStatusBarStat}
         canSave={pendingEdits > 0 || workbookFile?.unsavedNew === true}
-        onSave={() => void handleSave('save')}
+        onSave={saveFromGrid}
         onRedo={handleRedo}
         autoSave={autoSave}
         onAutoSaveChange={setAutoSave}
