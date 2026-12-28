@@ -26,7 +26,10 @@ import {
   AiTypingIndicator,
   AiUsageChip,
   addTokenUsage,
+  aiReplyStyleSuffix,
+  applyAiPanelPrefs,
   createFileNav,
+  registerAiPanelPrefsWriter,
   shortFileError,
   useImeEnterGuard,
   Markdown,
@@ -243,6 +246,15 @@ export function KbAskPanel({
   /** where this panel's transcript lives, once project-store has answered */
   const [activeChat, setActiveChat] = useState<string>(CHAT_ID)
   const [threads, setThreads] = useState<ListedThread[]>([])
+  // Home shares the shell's AI panel prefs (including reply style) with the editors.
+  useEffect(() => {
+    registerAiPanelPrefsWriter((patch) => window.aiOffice.setAiPanelPrefs(patch))
+    void window.aiOffice
+      .getAiPanelPrefs?.()
+      .then(applyAiPanelPrefs)
+      .catch(() => {})
+    window.aiOffice.onAiPanelPrefsChanged?.(applyAiPanelPrefs)
+  }, [])
   const chatIdsRef = useRef<{ projectId: string; chatId: string } | null>(null)
   /** the thread id the CLI tools key their work directory on */
   const activeChatRef = useRef<string>(CHAT_ID)
@@ -463,6 +475,7 @@ export function KbAskPanel({
         getSettings: () => settingsRef.current as AiSettings,
         unknownErrorText: () => t('askUnknownError'),
       }),
+      systemSuffix: () => aiReplyStyleSuffix(),
       skill: composeSkills('home-ask', '', [
         createKnowledgeBaseSkill({
           listFiles: () => corpusRef.current,
@@ -1113,6 +1126,7 @@ export function KbAskPanel({
             </div>
           ))}
         <AiComposer
+          replyStyleLang={lang}
           value={draft}
           busy={busy}
           placeholder={t('askPlaceholder')}

@@ -8,6 +8,8 @@ import {
   AiWorkSession,
   GensparkRetryIcon,
   planWorkSessions,
+  aiReplyStyleSuffix,
+  ReplyStylePicker,
 } from '@genoffice/ui'
 import React, { useEffect, useRef, useState } from 'react'
 import {
@@ -1401,7 +1403,7 @@ export function AiPanel({
     accessRef.current = access
     loopRef.current = new AgentLoop({
       transport: createElectronTransport(() => settingsRef.current),
-      systemSuffix: aiLangDirective,
+      systemSuffix: () => aiReplyStyleSuffix(aiLangDirective),
       skill: composeSkills('slides+files', '', [
         createSlidesSkill(access),
         createFilesSkill(availableAttachments, (path) => readAttachmentPathsRef.current.add(path)),
@@ -1969,7 +1971,7 @@ export function AiPanel({
           transport,
           pageIndex: page,
           screenshot: shot,
-          systemSuffix: aiLangDirective,
+          systemSuffix: () => aiReplyStyleSuffix(aiLangDirective),
           signal: controller.signal,
         })
         if (shot && result.error && isUnsupportedImageInputError(result.error)) {
@@ -1979,7 +1981,7 @@ export function AiPanel({
             transport,
             pageIndex: page,
             screenshot: null,
-            systemSuffix: aiLangDirective,
+            systemSuffix: () => aiReplyStyleSuffix(aiLangDirective),
             signal: controller.signal,
           })
         }
@@ -2644,6 +2646,7 @@ export function AiPanel({
                 onAddFile={() => void pickAttachments()}
                 onManage={() => void window.slidesApi.openSkillsSettings?.().catch(() => {})}
               />
+              <ReplyStylePicker lang={lang} />
               <AiModelPicker bridge={MODEL_BRIDGE} lang={lang} />
               {busy ? (
                 <button
