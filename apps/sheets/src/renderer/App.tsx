@@ -574,6 +574,7 @@ import { installEmptyMaxArgumentFix } from './empty-max-argument'
 import { installFormulaLocaleCoercion } from './formula-locale-coercion'
 import { installCriteriaCompareCacheFix } from './criteria-compare-cache'
 import { installRangeAggregateCache } from './range-aggregate-cache'
+import { installIrrFix } from './irr-function'
 import { installRateFallback } from './rate-function'
 import { installYearfracFix } from './yearfrac-function'
 import { installLookupArrayVectorFix } from './lookup-vector'
@@ -2851,6 +2852,8 @@ export function App({
     const numberLiteralsDisposable = installNumberLiterals(runtime)
     // RATE converges near -100% via bisection instead of erroring.
     const rateFallbackDisposable = installRateFallback(runtime)
+    // IRR and XIRR of a loss are above -100%, and XIRR takes a negative guess.
+    const irrDisposable = installIrrFix(runtime)
     // YEARFRAC basis 1 counts one whole year as 1, not 0.9986.
     const yearfracDisposable = installYearfracFix(runtime)
     // =MAX(A1,) is at least 0, because the empty argument is 0.
@@ -4659,6 +4662,7 @@ export function App({
       cellFilenameDisposable.dispose()
       numberLiteralsDisposable.dispose()
       rateFallbackDisposable.dispose()
+      irrDisposable.dispose()
       yearfracDisposable.dispose()
       emptyMaxArgumentDisposable.dispose()
       lookupVectorDisposable.dispose()
