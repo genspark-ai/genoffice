@@ -3825,6 +3825,9 @@ export function App() {
 
   useEffect(() => {
     if (!editor) return
+    // The shell holds the previous tab visible until this view has painted
+    // its editor chrome, so dropping a .docx never flashes a blank white view.
+    requestAnimationFrame(() => window.desktop.signalTabReady?.())
     const unsubscribe = window.desktop.onOpenDocx((result) => {
       void commitOpenedFile(result)
     })

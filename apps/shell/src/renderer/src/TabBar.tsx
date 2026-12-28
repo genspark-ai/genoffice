@@ -986,7 +986,7 @@ export function TabBar() {
               key={tab.id}
               data-tab-id={tab.id}
               data-docs-drop-tab-id={tab.kind === 'docs' ? tab.id : undefined}
-              className={`tab-item ${tab.kind === 'home' ? 'tab-home' : ''} ${tab.active ? 'active' : ''} ${tab.dormant ? 'tab-dormant' : ''} ${iconOnly ? 'tab-icon-only' : ''} ${hoverClose ? 'tab-hover-close' : ''} ${dragVisual?.id === tab.id ? 'drag-source' : ''}`}
+              className={`tab-item ${tab.kind === 'home' ? 'tab-home' : ''} ${tab.active ? 'active' : ''} ${tab.dormant ? 'tab-dormant' : ''} ${tab.loading ? 'tab-loading' : ''} ${iconOnly ? 'tab-icon-only' : ''} ${hoverClose ? 'tab-hover-close' : ''} ${dragVisual?.id === tab.id ? 'drag-source' : ''}`}
               // long file names are cut in the strip — the hover card has the
               // whole name; without it (a preload that predates the card) the
               // plain tooltip has the name and where the file is
