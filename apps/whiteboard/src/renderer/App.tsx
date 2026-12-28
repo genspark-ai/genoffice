@@ -2461,7 +2461,6 @@ export function App({ initial, api }: { initial: Snapshot; api: WhiteboardApi })
       shape,
       lane,
     })
-    const role = (id: string, title: string) => step(id, `${t('tplOrgName')}\n${title}`, 'rounded')
     const chain = (...ids: string[]) => ids.slice(1).map((to, index) => ({ from: ids[index], to }))
     const spec: DiagramSpec =
       kind === 'swimlane'
@@ -2512,20 +2511,19 @@ export function App({ initial, api }: { initial: Snapshot; api: WhiteboardApi })
             : {
                 layout: 'tree',
                 nodes: [
-                  role('ceo', t('tplOrgCeo')),
-                  role('eng', t('tplOrgEngineering')),
-                  role('sales', t('tplOrgSales')),
-                  role('finance', t('tplOrgFinance')),
-                  role('dev', t('tplOrgDeveloper')),
-                  role('design', t('tplOrgDesigner')),
-                  role('account', t('tplOrgAccountManager')),
-                  role('books', t('tplOrgAccountant')),
+                  step('root', t('tplTreeRoot'), 'rounded'),
+                  step('b1', `${t('tplTreeBranch')} 1`, 'rounded'),
+                  step('b2', `${t('tplTreeBranch')} 2`, 'rounded'),
+                  step('b3', `${t('tplTreeBranch')} 3`, 'rounded'),
+                  step('c1', `${t('tplTreeLeaf')} 1`, 'rounded'),
+                  step('c2', `${t('tplTreeLeaf')} 2`, 'rounded'),
+                  step('c3', `${t('tplTreeLeaf')} 3`, 'rounded'),
                 ],
                 edges: [
-                  ...['eng', 'sales', 'finance'].map((to) => ({ from: 'ceo', to })),
-                  ...['dev', 'design'].map((to) => ({ from: 'eng', to })),
-                  { from: 'sales', to: 'account' },
-                  { from: 'finance', to: 'books' },
+                  ...['b1', 'b2', 'b3'].map((to) => ({ from: 'root', to })),
+                  { from: 'b1', to: 'c1' },
+                  { from: 'b1', to: 'c2' },
+                  { from: 'b3', to: 'c3' },
                 ],
               }
     const items = diagramShapes(spec, { x: point.x - 400, y: point.y - 220 }, () =>
