@@ -81,20 +81,19 @@ export const AI_MEDIA_PROVIDERS: AiMediaProviderMeta[] = [
     // per the Google models page 2026-10-28: Nano Banana 2.1 leads the family
     // and Imagen 4 is shut down, so no Imagen id is listed
     imageModels: [
+      'gemini-nano-banana-3',
       'gemini-nano-banana-2.1',
-      'gemini-3.1-flash-image',
       'gemini-3-pro-image',
       'gemini-3.1-flash-lite-image',
-      'gemini-2.5-flash-image',
     ],
-    defaultImageModel: 'gemini-nano-banana-2.1',
+    defaultImageModel: 'gemini-nano-banana-3',
     analysisProtocol: 'gemini',
     analysisModels: [
-      'gemini-4-argon',
+      'gemini-4-carbon',
+      'gemini-4-neon',
+      'gemini-helium',
       'gemini-3.8-flash',
-      'gemini-3.7-flash',
       'gemini-3.1-pro-preview',
-      'gemini-3.6-flash',
     ],
     defaultAnalysisModel: 'gemini-3.8-flash',
     videoAnalysis: true,
@@ -329,6 +328,18 @@ function listedImageModel(id: string, model: string, baseUrl: string): string {
   return meta.imageModels.includes(model) ? model : meta.defaultImageModel
 }
 
+/** Gemini analysis ids Google retired; a custom baseUrl keeps whatever the user configured. */
+const RETIRED_GEMINI_ANALYSIS_MODELS: Record<string, string> = {
+  'gemini-4-argon': 'gemini-4-carbon',
+  'gemini-3.7-flash': 'gemini-3.8-flash',
+  'gemini-3.6-flash': 'gemini-3.8-flash',
+}
+
+function listedAnalysisModel(id: string, model: string, baseUrl: string): string {
+  if (id !== 'gemini' || baseUrl) return model
+  return RETIRED_GEMINI_ANALYSIS_MODELS[model] ?? model
+}
+
 /**
  * Merge a stored media block over defaults, trimming pasted whitespace. The
  * pre-catalog `provider` field (one choice for both tools) seeds both
@@ -351,7 +362,11 @@ export function resolveAiMediaSettings(
     providers[id as AiMediaProviderId] = {
       apiKey: str(config.apiKey, base?.apiKey ?? ''),
       imageModel: listedImageModel(id, str(config.imageModel, base?.imageModel ?? ''), baseUrl),
-      analysisModel: str(config.analysisModel, base?.analysisModel ?? ''),
+      analysisModel: listedAnalysisModel(
+        id,
+        str(config.analysisModel, base?.analysisModel ?? ''),
+        baseUrl,
+      ),
       ...(config.baseUrl !== undefined
         ? { baseUrl: str(config.baseUrl, base?.baseUrl ?? '') }
         : base?.baseUrl !== undefined

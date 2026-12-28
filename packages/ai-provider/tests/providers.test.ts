@@ -196,8 +196,22 @@ describe('provider model catalog', () => {
     const openai = AI_PROVIDERS.find((provider) => provider.id === 'openai')!
     expect(openai.models.slice(0, 2)).toEqual(['gpt-6.1-terra', 'gpt-6.3-astra'])
     const gemini = AI_PROVIDERS.find((provider) => provider.id === 'gemini')!
-    expect(gemini.models.slice(0, 2)).toEqual(['gemini-4-argon', 'gemini-3.8-flash'])
+    expect(gemini.models.slice(0, 3)).toEqual(['gemini-4-carbon', 'gemini-4-neon', 'gemini-helium'])
     expect(gemini.defaultModel).toBe('gemini-3.8-flash')
+  })
+
+  it('remaps the retired gemini-4-argon to gemini-4-carbon on load', () => {
+    const defaults = defaultAiSettings()
+    const resolved = resolveAiSettings(
+      {
+        provider: 'gemini',
+        providers: {
+          gemini: { apiKey: 'AIza...', model: 'gemini-4-argon' },
+        },
+      },
+      defaults,
+    )
+    expect(resolved.providers.gemini.model).toBe('gemini-4-carbon')
   })
 })
 

@@ -115,16 +115,16 @@ export const AI_PROVIDERS: AiProviderMeta[] = [
   {
     id: 'gemini',
     label: 'Gemini',
-    // Lineup per ai.google.dev/gemini-api/docs/models (2026-10-27). 4 Argon is
-    // the stable flagship (1M context, image/video/audio/PDF input); 3.8 Flash
-    // stays default as the model Google recommends for new projects; 3.1 Pro
-    // is still preview-only.
+    // Lineup refreshed 2026-12-28: Google retired gemini-4-argon for new
+    // users/projects on 2026-12-15 (404, replaced by gemini-4-carbon). Carbon
+    // is the flagship, Neon the balanced 4 tier, Helium the fast/cheap tier;
+    // 3.8 Flash stays default as the model Google recommends for new projects.
     models: [
-      'gemini-4-argon',
+      'gemini-4-carbon',
+      'gemini-4-neon',
+      'gemini-helium',
       'gemini-3.8-flash',
-      'gemini-3.7-flash',
       'gemini-3.1-pro-preview',
-      'gemini-3.6-flash',
       'gemini-3.5-flash-lite',
       'gemini-3.1-flash-lite',
     ],
@@ -657,6 +657,14 @@ export function activeProvider(settings: AiSettings): AiProviderId {
  * settings file keeps sending an id the API now rejects.
  */
 const RETIRED_MODELS: Partial<Record<AiProviderId, Record<string, string>>> = {
+  // Google retired gemini-4-argon for new users on 2026-12-15 (HTTP 404,
+  // recommending gemini-4-carbon); 3.7/3.6 Flash are deprecated and auto-route
+  // to 3.8 Flash.
+  gemini: {
+    'gemini-4-argon': 'gemini-4-carbon',
+    'gemini-3.7-flash': 'gemini-3.8-flash',
+    'gemini-3.6-flash': 'gemini-3.8-flash',
+  },
   // chat/reasoner retired 2026-07-24 (thinking became a request parameter);
   // V4 Flash and V4 Flash Vision Exp retired 2026-09-10 in favour of V4.1
   // Flash; every one of them, and the Genspark pool spelling that was the

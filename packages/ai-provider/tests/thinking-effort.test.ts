@@ -88,11 +88,13 @@ describe('thinkingShapeFor', () => {
     expect(thinkingShapeFor('claude-sonnet-4-6').kind).toBe('anthropic-adaptive')
   })
 
-  it('gemini 3/4: low, medium and high', () => {
-    expect(thinkingShapeFor('gemini-4-argon')).toEqual({
+  it('gemini 3/4: low, medium, high, and xhigh on Neon/Helium', () => {
+    expect(thinkingShapeFor('gemini-4-carbon')).toEqual({
       kind: 'gemini-level',
       levels: ['low', 'medium', 'high'],
     })
+    expect(thinkingShapeFor('gemini-4-neon').levels).toEqual(['low', 'medium', 'high', 'xhigh'])
+    expect(thinkingShapeFor('gemini-helium').levels).toEqual(['low', 'medium', 'high', 'xhigh'])
     expect(thinkingShapeFor('gemini-3.8-flash').levels).toEqual(['low', 'medium', 'high'])
   })
 
@@ -219,7 +221,7 @@ describe('resolveThinkingEffort', () => {
       resolveThinkingEffort({ model: 'gpt-6-astra', thinking: { 'gpt-6-astra': 'none' } }),
     ).toBeUndefined()
     expect(
-      resolveThinkingEffort({ model: 'gemini-4-argon', thinking: { 'gemini-4-argon': 'max' } }),
+      resolveThinkingEffort({ model: 'gemini-4-carbon', thinking: { 'gemini-4-carbon': 'max' } }),
     ).toBeUndefined()
     // none is not on any adaptive Claude ladder
     expect(
@@ -389,7 +391,7 @@ describe('request wiring', () => {
     vi.stubGlobal('fetch', fetchMock)
     const result = await chatForProvider(
       'gemini',
-      { apiKey: 'k', model: 'gemini-4-argon', thinking: { 'gemini-4-argon': 'medium' } },
+      { apiKey: 'k', model: 'gemini-4-carbon', thinking: { 'gemini-4-carbon': 'medium' } },
       'sys',
       'hi',
     )
@@ -405,7 +407,7 @@ describe('request wiring', () => {
       .fn()
       .mockResolvedValue(jsonResponse({ candidates: [{ content: { parts: [{ text: 'ok' }] } }] }))
     vi.stubGlobal('fetch', fetchMock)
-    await chatForProvider('gemini', { apiKey: 'k', model: 'gemini-4-argon' }, 'sys', 'hi')
+    await chatForProvider('gemini', { apiKey: 'k', model: 'gemini-4-carbon' }, 'sys', 'hi')
     expect(lastBody(fetchMock).generationConfig).not.toHaveProperty('thinkingConfig')
   })
 

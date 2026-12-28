@@ -70,6 +70,8 @@ const ANTHROPIC_FIVE_LEVELS: readonly ThinkingEffort[] = ['low', 'medium', 'high
 const ANTHROPIC_FOUR_SIX_LEVELS: readonly ThinkingEffort[] = ['low', 'medium', 'high']
 /** Gemini 3.x/4.x `thinkingLevel` bars: the vendor lists low, medium and high */
 const GEMINI_LEVELS: readonly ThinkingEffort[] = ['low', 'medium', 'high']
+/** Gemini 4 Neon and Helium also accept xhigh */
+const GEMINI_XHIGH_LEVELS: readonly ThinkingEffort[] = ['low', 'medium', 'high', 'xhigh']
 
 /**
  * The model's family effort surface. `protocol` is the route the request will
@@ -100,6 +102,9 @@ export function thinkingShapeFor(model: string, protocol?: AiProtocol): Thinking
       return { kind: 'anthropic-adaptive', levels: ANTHROPIC_FOUR_SIX_LEVELS }
     }
     return { kind: 'anthropic-adaptive', levels: [] }
+  }
+  if (/(^|\/)gemini-(4-neon|helium)/.test(id)) {
+    return { kind: 'gemini-level', levels: GEMINI_XHIGH_LEVELS }
   }
   if (/(^|\/)gemini-[3-9]/.test(id)) return { kind: 'gemini-level', levels: GEMINI_LEVELS }
   // Ant Ling 3.0/3.1: thinking.type enabled|disabled (default enabled) — the
