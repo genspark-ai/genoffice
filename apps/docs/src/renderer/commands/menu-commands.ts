@@ -28,6 +28,7 @@ import {
   type PictureGeometryPatch,
 } from '../editor/picture-props'
 import { resetPictureSizeOf } from '../editor/picture-size'
+import { resetSelectedPicture } from '../editor/picture-format'
 import { twipsToPx } from '../units'
 import { NodeSelection, type Command } from '@tiptap/pm/state'
 import { withStepName } from './undo-names'
@@ -2635,22 +2636,33 @@ export const MENU_COMMAND_HANDLERS: Record<ActionCommandId, Handler> = {
     const patch = pictureGeometryPatchOf(payload)
     if (patch) patchPictureGeometry(arrangeEditor(editor, getActiveSubEditor()), patch)
   }),
-  'picture-reset-size': inserting((editor, _payload, host) => {
+  // payload: 'picture' = Reset Picture & Size (format, crop and size in one undo step)
+  'picture-reset-size': inserting((editor, payload, host) => {
     const { section } = host
     const target = arrangeEditor(editor, getActiveSubEditor())
     const node = selectedNodeOf(target)
     const url = selectedPictureGeometry(target)?.dataUrl
     if (!node || !url) return
+    const all = payload === 'picture'
     const columnPx = section
       ? Math.max(1, twipsToPx(section.pageWidth - section.marginLeft - section.marginRight))
       : 624
-    void resetPictureSizeOf(target, url, columnPx).then((size) => {
-      // the bytes took a moment to read: only the picture that was asked about is resized
-      if (!size || target.isDestroyed || selectedNodeOf(target) !== node) return
-      withStepName('picture-reset-size', () =>
-        patchPictureGeometry(target, { widthPx: size.w, heightPx: size.h }),
-      )
-    })
+    void resetPictureSizeOf(target, url, columnPx, all ? { uncropped: true } : undefined).then(
+      (size) => {
+        // the bytes took a moment to read: only the picture that was asked about is resized
+        if (target.isDestroyed || selectedNodeOf(target) !== node) return
+        if (all) {
+          withStepName('picture-reset-size', () =>
+            resetSelectedPicture(target, { ...(size ? { size } : {}), crop: true }),
+          )
+          return
+        }
+        if (!size) return
+        withStepName('picture-reset-size', () =>
+          patchPictureGeometry(target, { widthPx: size.w, heightPx: size.h }),
+        )
+      },
+    )
   }),
   // payload: the alternative text
   'picture-set-alt': inserting((editor, payload) => {

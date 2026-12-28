@@ -90,7 +90,7 @@ function runSource(attrs: Attrs): PictureSource {
     format: runPictureFormat(xml),
     fileImgFx: (attrs.fileImgFx as string | null) ?? '',
     url: String(attrs.dataUrl ?? ''),
-    layerUrl: null,
+    layerUrl: (attrs.layerDataUrl as string | null) ?? null,
     W: Number(attrs.widthPx) || 0,
     H: Number(attrs.heightPx) || 0,
     rot: Number(attrs.rotDeg ?? 0) || 0,

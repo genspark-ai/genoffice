@@ -744,8 +744,9 @@ export function PictureAdjustTools({ editor, canEdit, dropdown, setDropdown }: P
             </button>
             <button
               onClick={() => {
-                pick([{ op: 'reset' }])
-                runCommand('picture-reset-size')
+                previewPictureFormat(pictureEditor(editor), null)
+                setDropdown(() => null)
+                runCommand('picture-reset-size', 'picture')
               }}
             >
               <b>{t('ribbonPicResetSize')}</b>

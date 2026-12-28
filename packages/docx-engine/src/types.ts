@@ -548,6 +548,9 @@ export interface Run {
     flipV?: boolean
     /** picture recolor (a:lum / a:grayscl / a:biLevel), display-only */
     effects?: ImageEffects
+    /** the original picture behind the picture corrections (a14:imgLayer), when the
+     *  browser can draw it: re-rendering corrections starts from these pixels */
+    layerDataUrl?: string
     /** fill placement (a:stretch/a:fillRect) as fractions of the box; negative = bleed (display-only) */
     fillRect?: { l: number; t: number; r: number; b: number }
     /** the embedded part is an EMF / WMF: dataUrl is its raster */
@@ -2324,6 +2327,8 @@ export interface NewImage {
   align?: 'left' | 'center' | 'right'
   /** alternative text (wp:docPr descr) */
   altText?: string
+  /** picture formatting (outline, effects, colour, corrections); absent = plain */
+  pictureFormat?: PictureFormat
   /** floating wrap mode; absent = inline */
   wrap?: ImageWrap
   /**

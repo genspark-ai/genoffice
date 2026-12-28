@@ -1925,6 +1925,7 @@ export function runsToInline(runs: Run[]): PmNode[] {
           heightPx: run.image.heightPx ?? null,
           xml: run.image.xml,
           ...runFileFormatAttrs(run.image.xml),
+          layerDataUrl: run.image.layerDataUrl ?? null,
           link: run.image.linkTarget ?? null,
           hlink: run.image.hyperlink ?? null,
           hlinkWas: run.image.hyperlink ?? null,
@@ -3191,8 +3192,27 @@ export function pmDocToSavePlan(
       } else if (node.attrs?.genImage) {
         changedCount++
         const image = { ...(node.attrs.genImage as NewImage) }
+        // corrections baked before the save: the blip takes the corrected bytes
+        const blipToken = node.attrs.pictureBlipToken as string | null
+        if (blipToken) {
+          const corrected = newPictureBytes(String(node.attrs.imageDataUrl ?? ''))
+          if (corrected) {
+            image.base64 = corrected.base64
+            image.mime = corrected.mime
+            if (corrected.svgBase64) image.svgBase64 = corrected.svgBase64
+            else delete image.svgBase64
+          }
+        }
         const svgBase64 = pictureVectorOf(image.base64)
         if (svgBase64) image.svgBase64 = svgBase64
+        // formatting set in the Picture Format tab (the layer is a placeholder
+        // whose bytes this save swaps for an image part)
+        const format = (node.attrs.pictureFormat as PictureFormat | null) ?? null
+        if (format && hasPictureFormatting(format)) {
+          if (format.layerEmbed.startsWith(NEW_PICTURE_TOKEN_PREFIX))
+            registerHeldBytes(format.layerEmbed, String(node.attrs.imageLayerDataUrl ?? ''))
+          image.pictureFormat = format
+        }
         if (node.attrs.imageWidthPx) image.widthPx = Number(node.attrs.imageWidthPx)
         if (node.attrs.imageHeightPx) image.heightPx = Number(node.attrs.imageHeightPx)
         const align = node.attrs.imageAlign as NewImage['align'] | null
@@ -3732,14 +3752,14 @@ function imagePatchOf(node: PmNode, original: Block): ImageBlockPatch | null {
   const hyperlink = (node.attrs?.imageHlink as PictureHyperlink | null) ?? null
   if (!samePictureHyperlink(hyperlink, original.imageHlink)) patch.hyperlink = hyperlink
   // new bytes drop the file's crop with the old ones; a crop on the same bytes is written
+  // (and removing it writes an empty crop so the file's a:srcRect goes)
   const crop = node.attrs?.imageCrop as ImageBlockPatch['crop'] | null
   const was = original.imageCrop
-  if (
-    crop &&
-    !node.attrs?.imageReplace &&
-    (['l', 't', 'r', 'b'] as const).some((side) => crop[side] !== (was?.[side] ?? 0))
-  )
-    patch.crop = crop
+  if (!node.attrs?.imageReplace && (crop || was)) {
+    const now = { l: crop?.l ?? 0, t: crop?.t ?? 0, r: crop?.r ?? 0, b: crop?.b ?? 0 }
+    if ((['l', 't', 'r', 'b'] as const).some((side) => now[side] !== (was?.[side] ?? 0)))
+      patch.crop = now
+  }
   const posH = (node.attrs?.imagePosH as ImageBlockPatch['posH'] | null) ?? null
   const posV = (node.attrs?.imagePosV as ImageBlockPatch['posV'] | null) ?? null
   if (

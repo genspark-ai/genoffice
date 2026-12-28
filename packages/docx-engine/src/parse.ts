@@ -6082,6 +6082,9 @@ function buildRun(
       const dataUrl = rId ? mediaByRid.get(rId) : undefined
       if (dataUrl) {
         image = { dataUrl, xml: drawingXml }
+        const layerEmbed = pictureFormatOf(drawingXml)?.layerEmbed
+        const layer = layerEmbed ? mediaByRid.get(layerEmbed) : undefined
+        if (layer?.startsWith('data:image/')) image.layerDataUrl = layer
         const linkTarget = linkRId ? mediaByRid.get(linkRId) : undefined
         if (linkTarget && !linkTarget.startsWith('data:')) image.linkTarget = linkTarget
         const svgRId = svgBlipRIdOf(drawingXml)
@@ -10304,6 +10307,8 @@ async function tableBlipMedia(
     for (const m of slice.matchAll(SVG_BLIP_RE)) rIds.add(m[1])
     // legacy VML pictures and OLE previews inside cells (w:pict / w:object)
     for (const m of slice.matchAll(/<v:imagedata[^>]*r:id\s*=\s*["']([^"']+)["']/g)) rIds.add(m[1])
+    // the original picture behind corrections (a14:imgLayer), when drawable
+    for (const rId of drawableLayerRIds(slice, rels)) rIds.add(rId)
   }
   for (const rId of rIds) {
     const rel = rels.get(rId)
@@ -10437,6 +10442,20 @@ async function hasResolvablePicture(xml: string, ctx: BuildContext): Promise<boo
   return false
 }
 
+const IMG_LAYER_REF_RE = /<a14:imgLayer\b[^>]*?\br:embed\s*=\s*["']([^"']+)["']/g
+const BROWSER_IMAGE_RE = /\.(?:png|jpe?g|gif)$/i
+
+/** the original-picture layer rIds a browser can draw (HD Photo .wdp cannot) */
+function drawableLayerRIds(xml: string, rels: Map<string, RelInfo>): string[] {
+  const out: string[] = []
+  for (const m of xml.matchAll(IMG_LAYER_REF_RE)) {
+    const rel = rels.get(m[1]!)
+    if (!rel || rel.targetMode === 'External') continue
+    if (BROWSER_IMAGE_RE.test(rel.target.split(/[?#]/)[0] ?? '')) out.push(m[1]!)
+  }
+  return out
+}
+
 /** resolve a paragraph's blip/VML-imagedata rIds into ctx.mediaByRid so extractRuns (sync) can build image runs */
 async function resolveBlipMedia(xml: string, ctx: BuildContext): Promise<void> {
   const media = ctx.mediaByRid
@@ -10448,10 +10467,10 @@ async function resolveBlipMedia(xml: string, ctx: BuildContext): Promise<void> {
     ...xml.matchAll(/<a:blip[^>]*r:link\s*=\s*["']([^"']+)["']/g),
     ...xml.matchAll(/<v:imagedata[^>]*r:id\s*=\s*["']([^"']+)["']/g),
     ...xml.matchAll(SVG_BLIP_RE),
-  ]
-  for (const m of refs) {
-    const rId = m[1]
-    if (media.has(rId)) continue
+  ].map((m) => m[1])
+  refs.push(...drawableLayerRIds(xml, ctx.rels))
+  for (const rId of refs) {
+    if (!rId || media.has(rId)) continue
     const rel = ctx.rels.get(rId)
     if (!rel) continue
     if (rel.targetMode === 'External' || /^https?:\/\//i.test(rel.target)) {

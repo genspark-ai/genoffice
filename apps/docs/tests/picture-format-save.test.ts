@@ -130,6 +130,94 @@ describe('corrections on a picture corrected in Word (undrawable .wdp layer)', (
   })
 })
 
+describe('formatting a picture inserted in this session', () => {
+  function newPictureEditor(parsed: Awaited<ReturnType<typeof parseDocx>>) {
+    const editor = makeEditor(parsed)
+    const node = editor.state.schema.nodes.docProtected.create({
+      docxIndex: null,
+      blockType: 'image',
+      label: 'Image',
+      imageDataUrl: `data:image/png;base64,${TINY_PNG_BASE64}`,
+      imageWidthPx: 10,
+      imageHeightPx: 10,
+      genImage: { base64: TINY_PNG_BASE64, mime: 'image/png', widthPx: 10, heightPx: 10 },
+    })
+    const at = editor.state.doc.content.size - 1
+    editor.view.dispatch(editor.state.tr.insert(at, node))
+    let pos = -1
+    editor.state.doc.descendants((n, p) => {
+      if (pos < 0 && n.type.name === 'docProtected' && n.attrs.blockType === 'image') pos = p
+      return pos < 0
+    })
+    expect(pos).toBeGreaterThanOrEqual(0)
+    editor.view.dispatch(editor.state.tr.setSelection(NodeSelection.create(editor.state.doc, pos)))
+    return { editor, pos }
+  }
+
+  async function savedDocument(editor: Editor, parsed: Awaited<ReturnType<typeof parseDocx>>) {
+    const plan = pmDocToSavePlan(editor.getJSON() as never, parsed.blocks)
+    const out = await saveDocx(parsed, plan.saveBlocks, {
+      ...(plan.newPictures ? { newPictures: plan.newPictures } : {}),
+    })
+    const zip = await JSZip.loadAsync(out)
+    return {
+      out,
+      docXml: await zip.file('word/document.xml')!.async('string'),
+      rels: await zip.file('word/_rels/document.xml.rels')!.async('string'),
+    }
+  }
+
+  it('saves a recolour after undo and redo', async () => {
+    const parsed = await parseDocx(
+      await buildDocx({ bodyXml: '<w:p><w:r><w:t>x</w:t></w:r></w:p>' }),
+    )
+    const { editor } = newPictureEditor(parsed)
+    expect(applyPictureFormat(editor, [{ op: 'recolor', kind: 'grayscale' }])).toBe(true)
+    expect((await savedDocument(editor, parsed)).docXml).toContain('grayscl')
+
+    const nodeFormat = (): ReturnType<typeof pictureFormatOf> => {
+      let format: ReturnType<typeof pictureFormatOf> = null
+      editor.state.doc.descendants((n) => {
+        if (n.type.name === 'docProtected')
+          format = n.attrs.pictureFormat as ReturnType<typeof pictureFormatOf>
+      })
+      return format
+    }
+    editor.commands.undo()
+    expect(nodeFormat()).toBeNull()
+    editor.commands.redo()
+    expect(nodeFormat()?.blipFx).toHaveLength(1)
+
+    const { out, docXml } = await savedDocument(editor, parsed)
+    expect(docXml).toContain('grayscl')
+    const reread = await parseDocx(out)
+    expect(reread.blocks.some((b) => b.pictureFormat?.blipFx.length === 1)).toBe(true)
+  })
+
+  it('saves new corrections with the original picture as the layer', async () => {
+    const parsed = await parseDocx(
+      await buildDocx({ bodyXml: '<w:p><w:r><w:t>x</w:t></w:r></w:p>' }),
+    )
+    const { editor, pos } = newPictureEditor(parsed)
+    expect(applyPictureFormat(editor, [{ op: 'sharpen', value: 0.5 }])).toBe(true)
+    const pic = selectedPicture(editor)!
+    expect(pic.format.layerEmbed).toMatch(/^aidocs-new-pic-/)
+    // what bakePictureCorrections leaves: the corrected bytes in the blip, the original as layer
+    editor.view.dispatch(
+      editor.state.tr.setNodeMarkup(pos, undefined, {
+        ...pic.node.attrs,
+        pictureBlipToken: 'blip-token',
+      }),
+    )
+    const { out, docXml, rels } = await savedDocument(editor, parsed)
+    expect(docXml).toContain('a14:sharpenSoften')
+    const layerRId = /<a14:imgLayer r:embed="([^"]+)"/.exec(docXml)![1]!
+    expect(rels).toMatch(new RegExp(`Id="${layerRId}" Type="[^"]*/relationships/image"`))
+    const reread = await parseDocx(out)
+    expect(reread.blocks.some((b) => b.pictureFormat?.imgEffects.length === 1)).toBe(true)
+  })
+})
+
 describe('dragging a picture paragraph into a line of text', () => {
   it('carries the file corrections, the session format and the original layer', async () => {
     const parsed = await parseDocx(await wordCorrectedDoc())

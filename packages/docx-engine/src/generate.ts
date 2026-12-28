@@ -30,7 +30,7 @@ import { CHAPTER_SEPARATORS, COMBINE_BRACKETS } from './types'
 import { noteTurnRoom, turnRoomEmu, turnedExtentOf } from './picture-turn'
 import { escapeXmlAttr, escapeXmlText } from './xml-utils'
 import { writePictureFormat, type PictureFormat } from './picture-fx/format'
-import { writeEffectExtent, type EffectExtent } from './picture-fx/extent'
+import { pictureEffectExtent, writeEffectExtent, type EffectExtent } from './picture-fx/extent'
 import { anchorWrapOf } from './anchor-wrap'
 import { setPictureHyperlink, type PictureHyperlink } from './picture-hyperlink'
 import {
@@ -3748,6 +3748,8 @@ export interface InlinePictureXmlOptions {
   rotDeg?: number
   flipH?: boolean
   flipV?: boolean
+  /** picture formatting (outline, effects, colour, corrections); absent = plain */
+  pictureFormat?: PictureFormat
 }
 
 /** The drawing re-sized to widthPx x heightPx: wp:extent and the picture's own
@@ -3794,7 +3796,7 @@ export function inlinePictureDrawingXml(o: InlinePictureXmlOptions): string {
   const blip = o.svgRId
     ? `<a:blip r:embed="${o.rId}"><a:extLst>${svgBlipExt(o.svgRId)}</a:extLst></a:blip>`
     : `<a:blip r:embed="${o.rId}"/>`
-  return (
+  let out =
     '<w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0">' +
     `<wp:extent cx="${cx}" cy="${cy}"/>` +
     `<wp:effectExtent l="${room.x}" t="${room.y}" r="${room.x}" b="${room.y}"/>` +
@@ -3807,7 +3809,20 @@ export function inlinePictureDrawingXml(o: InlinePictureXmlOptions): string {
     `<pic:spPr><a:xfrm${rot ? ` rot="${rot * 60000}"` : ''}${o.flipH ? ' flipH="1"' : ''}${o.flipV ? ' flipV="1"' : ''}><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm>` +
     '<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr>' +
     '</pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing>'
-  )
+  if (o.pictureFormat) {
+    out = writePictureFormat(out, o.pictureFormat)
+    out = writeEffectExtent(
+      out,
+      pictureEffectExtent(o.pictureFormat, {
+        extW: cx,
+        extH: cy,
+        rot,
+        flipH: !!o.flipH,
+        flipV: !!o.flipV,
+      }),
+    )
+  }
+  return out
 }
 
 /**

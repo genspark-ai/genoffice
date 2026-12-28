@@ -13,10 +13,14 @@
 import type { Editor } from '@tiptap/core'
 import type { Node as PmNode } from '@tiptap/pm/model'
 import { NodeSelection } from '@tiptap/pm/state'
+import { setPictureCrop, type ImageEffects } from '@genoffice/docx-engine'
 import {
   applyImgEffect,
   applyPictureOps,
+  attr,
+  child,
   EMPTY_PICTURE_FORMAT,
+  formatKey,
   hasPictureFormatting,
   Img,
   imgEffectsKey,
@@ -87,6 +91,43 @@ function baseLayer(pic: SelectedPicture): string | null {
 const blipUrl = (pic: SelectedPicture): string =>
   String((pic.kind === 'block' ? pic.node.attrs.imageDataUrl : pic.node.attrs.dataUrl) ?? '')
 
+/** the display recolor attributes the plain <img> + CSS path draws, as the format states them */
+function formatImageEffects(format: PictureFormat): ImageEffects | null {
+  const out: ImageEffects = {}
+  for (const e of format.blipFx) {
+    switch (local(e)) {
+      case 'lum': {
+        const bright = Number(attr(e, 'bright') ?? 0) / 100000
+        const contrast = Number(attr(e, 'contrast') ?? 0) / 100000
+        if (bright) out.bright = bright
+        if (contrast) out.contrast = contrast
+        break
+      }
+      case 'grayscl':
+        out.grayscale = true
+        break
+      case 'biLevel': {
+        const thresh = attr(e, 'thresh')
+        out.biLevelThresh = thresh !== undefined && thresh !== '' ? Number(thresh) / 100000 : 0.5
+        break
+      }
+    }
+  }
+  return Object.keys(out).length ? out : null
+}
+
+/** the outline attributes the plain <img> + CSS path draws, as the format states them */
+function formatLineBorder(format: PictureFormat): { color: string; widthPt: number } | null {
+  const ln = format.ln
+  if (!ln || child(ln, 'a:noFill')) return null
+  const fill = child(ln, 'a:solidFill')
+  const clr = fill ? child(fill, 'a:srgbClr') : undefined
+  const color = (clr ? attr(clr, 'val') : '') ?? ''
+  if (!/^[0-9A-Fa-f]{6}$/.test(color)) return null
+  const w = Number(attr(ln, 'w') ?? '')
+  return { color: color.toUpperCase(), widthPt: Number.isFinite(w) && w > 0 ? w / 12700 : 0.75 }
+}
+
 /**
  * The node attributes that carry `format` (and the original picture for new corrections).
  *
@@ -95,7 +136,11 @@ const blipUrl = (pic: SelectedPicture): string =>
  * from those pixels: the picture as it is becomes the layer and only the new corrections
  * apply on top (the file's unchanged ones are already in the pixels).
  */
-function attrsWith(pic: SelectedPicture, formatIn: PictureFormat): Record<string, unknown> {
+function attrsWith(
+  pic: SelectedPicture,
+  formatIn: PictureFormat,
+  resetTransform = false,
+): Record<string, unknown> {
   const attrs = pic.node.attrs
   const fileFx = fileCorrections(pic)
   const base = baseLayer(pic)
@@ -139,13 +184,82 @@ function attrsWith(pic: SelectedPicture, formatIn: PictureFormat): Record<string
         : {}),
       pictureFormat: hasPictureFormatting(format) ? format : null,
       imageLayerDataUrl: layerData,
+      imageEffects: formatImageEffects(format),
+      imageBorder: formatLineBorder(format),
+      ...(resetTransform ? { imageRotDeg: null, imageFlipH: false, imageFlipV: false } : {}),
     }
   }
   return {
     ...attrs,
     xml: writePictureFormat(String(attrs.xml), format),
     layerDataUrl: layerData,
+    effects: formatImageEffects(format),
+    border: formatLineBorder(format),
+    ...(resetTransform ? { rotDeg: null, flipH: false, flipV: false } : {}),
   }
+}
+
+/** formatKey with a plain rectangle geometry treated as no geometry (reset writes it so) */
+function resetFormatKey(f: PictureFormat | null | undefined): string {
+  if (!f) return ''
+  const plainRect =
+    !f.geom ||
+    (f.geom.n === 'a:prstGeom' &&
+      attr(f.geom, 'prst') === 'rect' &&
+      !f.geom.c.some((c) => c.c.length > 0))
+  return formatKey({ ...f, geom: plainRect ? null : f.geom })
+}
+
+export interface ResetPictureOptions {
+  /** the picture's own size, when Reset Picture & Size also restores it */
+  size?: { w: number; h: number } | null
+  /** remove the crop, as Reset Picture & Size does */
+  crop?: boolean
+}
+
+/**
+ * Word's Reset Picture: every formatting change goes (corrections, colour,
+ * effects, outline, shape, rotation and flips), keeping the picture's size,
+ * crop and place. Reset Picture & Size adds its own size and removes the crop.
+ * A picture corrected in Word keeps the file's corrections whose HD Photo
+ * layer the browser cannot draw: the rest still resets. One undo step.
+ */
+export function resetSelectedPicture(editor: Editor, opts: ResetPictureOptions = {}): boolean {
+  const pic = selectedPicture(editor)
+  if (!pic || !editor.isEditable) return false
+  const keepFile = !!fileCorrections(pic) && !baseLayer(pic)
+  const reset = applyPictureOps(pic.format, [{ op: 'reset' }])
+  if (keepFile) {
+    reset.imgEffects = pic.format.imgEffects
+    reset.layerEmbed = pic.format.layerEmbed
+  }
+  let attrs = attrsWith(pic, reset, true)
+  if (opts.crop) {
+    if (pic.kind === 'block') {
+      attrs = { ...attrs, imageCrop: null }
+    } else {
+      const xml = setPictureCrop(String(attrs.xml ?? ''), { l: 0, t: 0, r: 0, b: 0 })
+      attrs = { ...attrs, xml }
+    }
+  }
+  if (opts.size) {
+    attrs =
+      pic.kind === 'block'
+        ? { ...attrs, imageWidthPx: opts.size.w, imageHeightPx: opts.size.h }
+        : { ...attrs, widthPx: opts.size.w, heightPx: opts.size.h }
+  }
+  const before = pic.node.attrs
+  const changed = Object.keys(attrs).some((key) =>
+    key === 'pictureFormat'
+      ? resetFormatKey(attrs[key] as PictureFormat | null) !==
+        resetFormatKey(before[key] as PictureFormat | null)
+      : JSON.stringify(attrs[key]) !== JSON.stringify(before[key]),
+  )
+  if (!changed) return false
+  const tr = editor.state.tr.setNodeMarkup(pic.pos, undefined, attrs)
+  tr.setSelection(NodeSelection.create(tr.doc, pic.pos))
+  editor.view.dispatch(tr)
+  return true
 }
 
 /**
@@ -155,6 +269,7 @@ function attrsWith(pic: SelectedPicture, formatIn: PictureFormat): Record<string
  * picture's original.
  */
 export function applyPictureFormat(editor: Editor, ops: readonly PictureOp[]): boolean {
+  if (ops.length === 1 && ops[0].op === 'reset') return resetSelectedPicture(editor)
   const pic = selectedPicture(editor)
   if (!pic || !editor.isEditable) return false
   const keepFile = !!fileCorrections(pic) && !baseLayer(pic)
