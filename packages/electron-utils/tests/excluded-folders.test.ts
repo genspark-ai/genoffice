@@ -1,4 +1,4 @@
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import {
   isUnderExcludedFolder,
@@ -6,7 +6,7 @@ import {
   readExcludedFolders,
 } from '../src/excluded-folders'
 
-const home = '/Users/someone'
+const home = resolve('/Users/someone')
 
 describe('readExcludedFolders / normalizeExcludedFolders', () => {
   it('reads the setting: absolute strings only, resolved, once each', () => {
