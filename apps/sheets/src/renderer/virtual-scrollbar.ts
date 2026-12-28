@@ -1,3 +1,4 @@
+import type { Worksheet } from '@univerjs/core'
 import { ScrollBar, Viewport } from '@univerjs/engine-render'
 import type { UniverRuntime } from './univer-state'
 
@@ -146,31 +147,51 @@ interface SkeletonLike {
   columnWidthAccumulation: readonly number[]
 }
 
+/// A streamed sheet can have data beyond the loaded window, and local
+/// edits can extend past the file. Never address a line beyond the grid.
+function usedPixels(ends: readonly number[], loaded: number, file = -1): number {
+  return ends[Math.min(Math.max(loaded, file), ends.length - 1)] ?? 0
+}
+
 /// Reads the used range of the active sheet; cached briefly, since it runs on
 /// every scroll and a large sheet scans its rows to find the last one.
-export function installVirtualScrollbar(runtime: UniverRuntime): () => void {
+export function installVirtualScrollbar(
+  runtime: UniverRuntime,
+  usedEndOf: (sheetId: string) => { row: number; column: number } | null,
+): () => void {
   patch()
-  let cached = { width: 0, height: 0 }
+  const empty = { width: 0, height: 0 }
+  let cached = empty
+  let cachedSheet: Worksheet | undefined
   let at = 0
   usedExtent = () => {
     const now = performance.now()
-    if (now - at < 300) return cached
-    at = now
     try {
       const worksheet = runtime.univerAPI.getActiveWorkbook()?.getActiveSheet()
+      const sheet = worksheet?.getSheet()
+      if (!sheet) return empty
+      if (sheet === cachedSheet && now - at < 300) return cached
       const skeleton = (
         worksheet as unknown as { getSkeleton?(): SkeletonLike | null } | undefined
       )?.getSkeleton?.()
-      const sheet = worksheet?.getSheet()
-      if (!skeleton || !sheet) return (cached = { width: 0, height: 0 })
-      const lastRow = sheet.getLastRowWithContent()
-      const lastColumn = sheet.getLastColumnWithContent()
+      if (!skeleton) return empty
+      const fileEnd = usedEndOf(sheet.getSheetId())
       cached = {
-        width: lastColumn >= 0 ? (skeleton.columnWidthAccumulation[lastColumn] ?? 0) : 0,
-        height: lastRow >= 0 ? (skeleton.rowHeightAccumulation[lastRow] ?? 0) : 0,
+        width: usedPixels(
+          skeleton.columnWidthAccumulation,
+          sheet.getLastColumnWithContent(),
+          fileEnd?.column,
+        ),
+        height: usedPixels(
+          skeleton.rowHeightAccumulation,
+          sheet.getLastRowWithContent(),
+          fileEnd?.row,
+        ),
       }
+      cachedSheet = sheet
+      at = now
     } catch {
-      cached = { width: 0, height: 0 }
+      return empty
     }
     return cached
   }

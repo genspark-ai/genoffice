@@ -24,6 +24,7 @@ interface FacadeRange {
   activate(): unknown
   getA1Notation(): string
   getValue(): unknown
+  setValue(value: number): unknown
 }
 interface FacadeSheet {
   getSheetId(): string
@@ -196,12 +197,20 @@ test.describe('sheets: a save leaves the view alone', () => {
       await page.keyboard.press('Enter')
       await expect.poll(() => view(page)).toEqual({ sheet: 'Data', range: 'F46', scrollRow: 40 })
 
+      const workbookId = () =>
+        page.evaluate(() => {
+          const { univerAPI } = (window as unknown as DebugWindow).__genofficeDebug
+          return univerAPI.getActiveWorkbook().getId()
+        })
+      const beforeSave = await workbookId()
       await watchView(page)
       await menu(launched, 'save')
       await expect(() => expect(savedStrings(workbook)).toContain('first')).toPass({
         timeout: 20_000,
       })
       await page.waitForTimeout(2_000)
+      // Rebuilding the same view can still cut off typing in the next cell.
+      expect(await workbookId()).toBe(beforeSave)
       // the grid never showed another sheet, cell or scroll position
       expect(await page.evaluate(() => (window as unknown as DebugWindow).__views)).toEqual([
         'Data F46 row 40',
@@ -218,7 +227,17 @@ test.describe('sheets: a save leaves the view alone', () => {
       await page.keyboard.press('ArrowUp')
       await page.keyboard.press('ArrowLeft')
       await expect.poll(async () => (await view(page)).range).toBe('F46')
-      await page.keyboard.type('second', { delay: 30 })
+      await page.keyboard.type('sec', { delay: 30 })
+      // A background write at the same address on another sheet must
+      // leave the input in Data!F46 alone.
+      const otherValue = await page.evaluate(() => {
+        const { univerAPI } = (window as unknown as DebugWindow).__genofficeDebug
+        const cell = univerAPI.getActiveWorkbook().getSheetByName('Other').getRange('F46')
+        cell.setValue(42)
+        return cell.getValue()
+      })
+      expect(otherValue).toBe(42)
+      await page.keyboard.type('ond', { delay: 30 })
       await page.keyboard.press('Enter')
       await expect.poll(() => value(page, 'F46')).toBe('second')
 

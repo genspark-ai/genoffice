@@ -314,6 +314,67 @@ function SectionIcon({ id }: { id: SectionId }) {
   )
 }
 
+/** Password input with an eye toggle so the reader can check what key is stored. */
+function SecretInput({
+  id,
+  value,
+  placeholder,
+  onChange,
+}: {
+  id: string
+  value: string
+  placeholder?: string
+  onChange: (value: string) => void
+}): React.JSX.Element {
+  const { t } = useI18n()
+  const [shown, setShown] = useState(false)
+  const label = shown ? t('setHideApiKey') : t('setShowApiKey')
+  return (
+    <div className="set-secret-wrap">
+      <input
+        id={id}
+        className="set-input"
+        type={shown ? 'text' : 'password'}
+        value={value}
+        placeholder={placeholder}
+        spellCheck={false}
+        autoComplete="off"
+        onChange={(e) => onChange(e.target.value.trim())}
+      />
+      <button
+        type="button"
+        className="set-secret-toggle"
+        aria-label={label}
+        title={label}
+        aria-pressed={shown}
+        onClick={() => setShown((v) => !v)}
+      >
+        {shown ? (
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path
+              d="M3 3l18 18M10.6 10.6a3 3 0 0 0 4.2 4.2M9.9 5.2A10.4 10.4 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 1-3.2 4M6.6 6.6C4 8.3 2 12 2 12s3.5 7 10 7a10.7 10.7 0 0 0 4.3-.9"
+              stroke="currentColor"
+              strokeWidth="1.8"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </svg>
+        ) : (
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path
+              d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"
+              stroke="currentColor"
+              strokeWidth="1.8"
+              strokeLinejoin="round"
+            />
+            <circle cx="12" cy="12" r="3" stroke="currentColor" strokeWidth="1.8" />
+          </svg>
+        )}
+      </button>
+    </div>
+  )
+}
+
 /** label-over-value field row with an optional right-aligned action */
 function Field({
   label,
@@ -886,15 +947,12 @@ function AiModelPane({ t }: { t: TFunc }) {
                 <div className="set-field-desc">{t('setAiKeyHint')}</div>
               </div>
             </div>
-            <input
+            <SecretInput
+              key={`${provider}:${endpoint?.id ?? ''}`}
               id="set-ai-key"
-              className="set-input"
-              type="password"
               value={config.apiKey}
               placeholder={meta?.keyPlaceholder ?? 'API Key'}
-              spellCheck={false}
-              autoComplete="off"
-              onChange={(e) => updateConfig({ apiKey: e.target.value.trim() })}
+              onChange={(v) => updateConfig({ apiKey: v })}
             />
           </div>
           <div className="set-field">
@@ -1511,16 +1569,7 @@ function AiMediaPane({
           <div className="set-field-desc">{t('setAiKeyHint')}</div>
         </div>
       </div>
-      <input
-        id={id}
-        className="set-input"
-        type="password"
-        value={value}
-        placeholder={placeholder}
-        spellCheck={false}
-        autoComplete="off"
-        onChange={(e) => onChange(e.target.value.trim())}
-      />
+      <SecretInput key={id} id={id} value={value} placeholder={placeholder} onChange={onChange} />
     </div>
   )
 

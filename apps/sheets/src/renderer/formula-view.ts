@@ -135,6 +135,12 @@ export function installFormulaTextInterceptor(
   // selected cell has harvested formula text, cover the bar's document with
   // it (the same command Univer's own fx button uses; selection untouched).
   const bridge = injector.get(IEditorBridgeService)
+  // Univer refreshes the editor when a formula result lands at the same
+  // row and column, even on another sheet. Never reload over a draft.
+  const refresh = bridge.refreshEditCellState
+  bridge.refreshEditCellState = () => {
+    if (!bridge.isVisible().visible || !bridge.getEditorDirty()) refresh.call(bridge)
+  }
   const commandService = injector.get(ICommandService)
   const univerInstanceService = injector.get(IUniverInstanceService)
   let generation = 0
@@ -185,6 +191,7 @@ export function installFormulaTextInterceptor(
       cellContent.dispose()
       beforeEdit()
       barSync.unsubscribe()
+      bridge.refreshEditCellState = refresh
     },
   }
 }

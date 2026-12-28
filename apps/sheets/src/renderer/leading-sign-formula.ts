@@ -66,7 +66,7 @@ function isCompleteExpression(formula: string, deps: SignedEntryDeps): boolean {
   if (!nodes) return false
   const tokens = nodes
     .map((node) => (typeof node === 'string' ? node.trim() : { ...node, token: node.token.trim() }))
-    .filter((node) => node !== '')
+    .filter((node) => (typeof node === 'string' ? node : node.token) !== '')
   const groups: Array<'call' | 'group'> = []
   let wantsOperand = true
   let previous = ''

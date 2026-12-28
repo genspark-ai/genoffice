@@ -15,6 +15,7 @@ import {
   unmarkRolledBack,
   IconNewChat,
   IconSidebarCollapse,
+  aiReplyStyleSuffix,
 } from '@genoffice/ui'
 import {
   AI_PANEL_WIDTH_DEFAULT,
@@ -787,7 +788,7 @@ export const AiPanel = memo(function AiPanel({
         ),
       ]),
       captureSnapshot: () => depsRef.current.getSnapshot(),
-      systemSuffix: () => aiLangDirective(langRef.current),
+      systemSuffix: () => aiReplyStyleSuffix(() => aiLangDirective(langRef.current)),
       events: {
         onText: (text) => patchLast({ text }),
         onToolStart: (call) => {
@@ -1704,6 +1705,7 @@ export const AiPanel = memo(function AiPanel({
         )}
         {attachNotice && <div className="ai-attach-notice">{attachNotice}</div>}
         <AiComposer
+          replyStyleLang={lang}
           queueStrip={
             <AiQueueStrip
               items={msgQueue.queued}

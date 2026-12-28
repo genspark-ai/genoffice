@@ -116,8 +116,10 @@ export async function* sseLines(
       const { done, value } = await reader.read()
       if (done) break
       onBytes?.()
+      let hasNewline = false
       for (const byte of value) {
         if (byte === 0x0a) {
+          hasNewline = true
           lineBytes = 0
           continue
         }
@@ -129,6 +131,8 @@ export async function* sseLines(
         }
       }
       buffer += decoder.decode(value, { stream: true })
+      // The retained prefix has no LF. Avoid rescanning it on every partial chunk.
+      if (!hasNewline) continue
       const lines = buffer.split('\n')
       buffer = lines.pop() ?? ''
       for (const line of lines) yield line

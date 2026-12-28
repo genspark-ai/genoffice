@@ -27,7 +27,7 @@ function annuityResidual(nper: number, pmt: number, pv: number, fv: number, type
 
 /// Scan grid: dense toward -1 (where the collapsing-value roots live), then
 /// coarse toward large positive rates.
-const SCAN_POINTS: readonly number[] = [
+export const SCAN_POINTS: readonly number[] = [
   ...Array.from({ length: 12 }, (unused, at) => -1 + 10 ** (at - 12)),
   -0.8,
   -0.6,
@@ -71,7 +71,7 @@ export function solveRateByBisection(
   return null
 }
 
-function bisect(
+export function bisect(
   residual: (rate: number) => number,
   low: number,
   high: number,

@@ -22,7 +22,7 @@ function parsedDoc(opts: { docDefaults?: DocDefaults; styles?: StyleInfo[] }): P
 }
 
 const KILL_RULE =
-  '.page-wrap, .doc-page, .pv-page { text-autospace:no-autospace; --doc-autospace-pad:0 }'
+  '.page-wrap, .note-measure, .doc-page, .pv-page { text-autospace:no-autospace; --doc-autospace-pad:0 }'
 
 describe('docAutospaceOff', () => {
   it('suppresses when docDefaults w:lang w:val is an East Asian language (Word probe 2026-09-11)', () => {

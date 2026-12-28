@@ -145,7 +145,7 @@ describe('refreshing a pivot with an empty combination', () => {
     ])
   })
 
-  it('shows no difference for the empty cell', async () => {
+  it('reads the empty cell as 0 for the difference', async () => {
     const spec = byQuarter('sum', {
       showDataAs: 'difference',
       baseField: 'Quarter',
@@ -153,22 +153,22 @@ describe('refreshing a pivot with an empty combination', () => {
     })
     expect(await refreshed(spec)).toEqual([
       [null, -120, null],
-      [null, null, null],
+      [null, -50, null],
       [null, -35, null],
       [null, -205, null],
     ])
   })
 
-  it('shows no difference when the base cell is the empty one', async () => {
+  it('reads an empty base cell as 0 for the difference', async () => {
     const spec = byQuarter('sum', {
       showDataAs: 'difference',
       baseField: 'Region',
       baseItem: 'North',
     })
     expect(await refreshed(spec)).toEqual([
-      [50, null, 30],
+      [50, -20, 30],
       [null, null, null],
-      [-20, null, -25],
+      [-20, -5, -25],
       [null, null, null],
     ])
   })

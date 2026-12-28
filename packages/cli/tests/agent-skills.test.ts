@@ -46,6 +46,7 @@ describe('detectAgents', () => {
       'GitHub Copilot',
       'OpenCode',
       'DeepSeek Harness (dsh)',
+      'AtomCode',
     ])
     expect(found[0]!.readers).toBeUndefined()
     expect(agentTarget('windsurf', {}, h)!.skillsDir).toBe(
@@ -90,6 +91,19 @@ describe('detectAgents', () => {
     const h = home()
     mkdirSync(join(h, '.dsh'))
     expect(detectAgents({}, h).map((a) => a.id)).toEqual(['agents'])
+  })
+
+  it('keeps AtomCode a reader of the shared row, honouring ATOMCODE_HOME', () => {
+    const h = home()
+    expect(detectAgents({}, h)).toEqual([])
+    mkdirSync(join(h, 'atomcode-elsewhere'))
+    const env = { ATOMCODE_HOME: join(h, 'atomcode-elsewhere') }
+    expect(detectAgents(env, h).map((a) => a.id)).toEqual(['agents'])
+    expect(agentConfigDir('atomcode', env, h)).toBe(join(h, 'atomcode-elsewhere'))
+    mkdirSync(join(h, '.atomcode'))
+    expect(detectAgents({}, h).map((a) => a.id)).toEqual(['agents'])
+    expect(agentConfigDir('atomcode', {}, h)).toBe(join(h, '.atomcode'))
+    expect(agentTarget('atomcode', {}, h)).toBeNull()
   })
 })
 

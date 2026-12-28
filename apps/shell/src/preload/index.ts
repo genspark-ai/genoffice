@@ -205,6 +205,9 @@ const homeApi: HomeApi = {
   async kbCreateDocument(request) {
     return ipcRenderer.invoke('kb:create-document', request)
   },
+  async kbExportChats(request) {
+    return ipcRenderer.invoke('kb:export-chats', request)
+  },
   async kbCliContext(sessionId) {
     return ipcRenderer.invoke('kb:cli-context', sessionId)
   },
@@ -614,6 +617,12 @@ const homeApi: HomeApi = {
   },
   async setAiPanelPrefs(patch) {
     return normalizeAiPanelPrefs(await ipcRenderer.invoke(HOME_CHANNELS.setAiPanelPrefs, patch))
+  },
+  onAiPanelPrefsChanged(handler) {
+    const listener = (_event: unknown, prefs: unknown): void =>
+      handler(normalizeAiPanelPrefs(prefs))
+    ipcRenderer.on(HOME_CHANNELS.onAiPanelPrefsChanged, listener)
+    return () => ipcRenderer.removeListener(HOME_CHANNELS.onAiPanelPrefsChanged, listener)
   },
   async getDefaultSaveDir() {
     const result: unknown = await ipcRenderer.invoke(HOME_CHANNELS.getDefaultSaveDir)

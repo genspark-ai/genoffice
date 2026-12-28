@@ -1,7 +1,7 @@
 import { mkdtempSync, writeFileSync } from 'node:fs'
 import { createServer, type Server } from 'node:net'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { basename, join, resolve } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { parseArgs } from '../src/args'
 import { parseTarget } from '../src/commands/open'
@@ -27,7 +27,7 @@ async function fakeShell(
   const requests: unknown[] = []
   const endpoint =
     process.platform === 'win32'
-      ? `\\\\.\\pipe\\genoffice-test-${process.pid}-${servers.length}`
+      ? `\\\\.\\pipe\\genoffice-test-${process.pid}-${basename(dir)}`
       : join(dir, 'control.sock')
   const server = createServer((socket) => {
     let buffer = ''

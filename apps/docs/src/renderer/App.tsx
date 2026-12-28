@@ -281,8 +281,15 @@ import {
   hfVariantHeightsPx,
   sectionHfHeights,
 } from './hf-heights'
-import { makeGapNotesEl, measureNoteHeightDom, noteRowMetrics } from './editor/note-dom'
-import { noteAreaPx, noteColumnLayout, noteColumnWidth, noteLines } from './note-columns'
+import { NoteMeasures } from './editor/note-measures'
+import {
+  makeGapNotesEl,
+  measureNoteDom,
+  noteContentOf,
+  noteRowMetrics,
+  type NoteView,
+} from './editor/note-dom'
+import { noteAreaPx, noteColumnLayout, noteColumnWidth, noteCutOf, noteLines } from './note-columns'
 import type { NoteColumnsStats } from './pagination-note-columns'
 import { AiAskPopover } from './components/AiAskPopover'
 import { EDIT_QUEUE_MAX, selectionForAnchor, type DocsEditQueueItem } from './ai/edit-queue'
@@ -299,7 +306,7 @@ import {
 import { CommentsPanel } from './components/CommentsPanel'
 import { EquationModal, type MathEditTarget } from './components/EquationModal'
 import { HeaderFooterArea } from './components/HeaderFooterArea'
-import { PageFootnotes, PageEndnotes } from './components/PageNoteAreas'
+import { PageFootnotes, PageEndnotes, type LastPageNotes } from './components/PageNoteAreas'
 import {
   endnoteHomesOf,
   groupSectionEndnotes,
@@ -309,6 +316,7 @@ import {
 } from './editor/section-endnotes'
 import {
   footnotesRestartPerPage,
+  noteMarkText,
   sectionNotePropsOf,
   setFootnotePages,
   setNoteProps,
@@ -361,6 +369,7 @@ import {
   type BlockMeta,
   type PageNoteItem,
   pageAt,
+  noteCarryAt,
   pageOfY,
   endnoteFlowTop,
   singleCutCell,
@@ -1037,7 +1046,7 @@ import {
   balloonRevKinds,
   loadBalloonMode,
   markupPrintsIn,
-  noteRunsInView,
+  noteHasRevisions,
   revisionHiddenIn,
   type BalloonMode,
 } from './editor/revision-view'
@@ -1102,7 +1111,7 @@ import {
 import { reduceFileSize } from './reduce-file-size'
 import { blocksToPmDoc, pmDocOptions } from './editor/convert'
 import { selectedPictureSources } from './reduce-pictures'
-import { BlockIndex } from './pagination-index'
+import { BlockIndex, flowBottomOf } from './pagination-index'
 import { isPhasedContentPending, waitForFullContent } from './phased-content'
 import { sameSectionInfos } from './pagination-sections'
 import {
@@ -2018,6 +2027,8 @@ export function App() {
   footnotesRef.current = footnotes
   /** Footnote ids already shown in canvas page gaps (the end-of-document list skips them to avoid duplication) */
   const [gapNoteIds, setGapNoteIds] = useState<Set<string>>(new Set())
+  /** the last page's footnote area: no gap follows that page to hold it */
+  const [lastPageNotes, setLastPageNotes] = useState<LastPageNotes | null>(null)
   const [endnotes, setEndnotes] = useState<NoteInfo[]>([])
   /** Endnote-area anchor: measured flow-end Y (layout px from the page-wrap top); null until measured */
   const [endnotesAreaTop, setEndnotesAreaTop] = useState<number | null>(null)
@@ -5672,54 +5683,51 @@ export function App() {
   // height at the renderers' exact styles (DOM wrap truth; the char-width
   // estimate stays as the DOM-less fallback and the parity runner's model)
   const noteRenderInfoOf = useMemo(() => {
-    const cache = new Map<
-      string,
-      { height: number; lineHeightPx: number; fontSizePt: number; fontFamily?: string }
-    >()
+    type NoteRenderInfo = Pick<PageNoteItem, 'height' | 'fontFamily' | 'squeezes'> &
+      Required<Pick<PageNoteItem, 'lineHeightPx' | 'fontSizePt'>>
+    const measures = new NoteMeasures<NoteRenderInfo>()
     return (
       fn: NoteInfo | undefined,
       no: number,
       sec: SectionSettings,
       kind: NoteKind,
       fmt?: string,
-    ): { height: number; lineHeightPx: number; fontSizePt: number; fontFamily?: string } => {
+      view: NoteView = revisionDisplay,
+    ): NoteRenderInfo => {
       const contentW = noteColumnWidth(
         twipsToPx(sec.pageWidth - sec.marginLeft - sec.marginRight),
         kind === 'footnote' ? noteColumnsOf(sec) : null,
       )
       // the grid snaps the line height: sections of one width can differ in it
-      const key = `${kind}|${fn?.id ?? ''}|${no}|${fmt ?? ''}|${Math.round(contentW)}|${sec.docGrid?.type ?? ''}:${sec.docGrid?.linePitch ?? ''}|${fn?.styleId ?? ''}|${fn?.text ?? ''}|${revisionDisplay}`
-      let v = cache.get(key)
-      if (!v) {
+      const key = `${kind}|${noteMarkText(kind, no, fmt)}|${Math.round(contentW)}|${sec.docGrid?.type ?? ''}:${sec.docGrid?.linePitch ?? ''}|${view}|${docHyphenationSig()}`
+      return measures.get(fn, key, () => {
         const style = noteStyleOf(fn)
         const { lineHeightPx, fontSizePt, fontFamily } = noteRowMetrics(style, sec.docGrid)
-        const richParas = noteRunsInView(revisionDisplay, fn?.richParas)
-        const height =
-          measureNoteHeightDom(
-            {
-              no,
-              ...(fmt ? { fmt } : {}),
-              text: fn?.text ?? '',
-              ...(richParas ? { richParas } : {}),
-              ...(fn?.noRefMark ? { noRefMark: true as const } : {}),
-              ...(fn?.bidi ? { bidi: true as const } : {}),
-            },
-            kind,
+        const content = noteContentOf(fn, view)
+        const measured = measureNoteDom(
+          { no, ...(fmt ? { fmt } : {}), ...content },
+          kind,
+          contentW,
+          lineHeightPx,
+          fontSizePt,
+          fontFamily,
+          (compatibilityMode ?? 0) >= 15,
+        ) ?? {
+          height: estimateFootnoteHeight(
+            content.text,
             contentW,
-            lineHeightPx,
-            fontSizePt,
-            fontFamily,
-          ) ??
-          estimateFootnoteHeight(fn?.text ?? '', contentW, sec.docGrid, undefined, style, richParas)
-        v = { height, lineHeightPx, fontSizePt, ...(fontFamily ? { fontFamily } : {}) }
-        cache.set(key, v)
-      }
-      return v
+            sec.docGrid,
+            undefined,
+            style,
+            content.richParas,
+          ),
+        }
+        return { ...measured, lineHeightPx, fontSizePt, ...(fontFamily ? { fontFamily } : {}) }
+      })
     }
-    // note-list deps only reset the cache (keys carry the note text, but
-    // formatting-only edits keep it — a fresh map re-measures them)
+    // hfMeasureEpoch: the notes wrap anew once a late font has loaded
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [footnotes, endnotes, noteStyleOf, revisionDisplay, noteColumnsOf])
+  }, [noteStyleOf, revisionDisplay, noteColumnsOf, compatibilityMode, hfMeasureEpoch])
 
   // the numbers the body shows right now: inserting or deleting a note renumbers
   // its in-text marks in document order, and the note areas must say the same
@@ -5761,11 +5769,11 @@ export function App() {
   // page-bottom heights (px) reserved for footnote references inside a block, one per
   // reference in run order, measured with the marker the page will draw
   const footnoteBandsOf = useCallback(
-    (b: Block): Array<{ heightPx: number }> => {
+    (b: Block): NonNullable<BlockMeta['footnoteBands']> => {
       const runs = blockNoteScanRuns(b)
       if (runs.length === 0 || footnotes.length === 0) return []
       const noOf = new Map(footnotes.map((f, i) => [f.id, noteNo('footnote', f.id, i)]))
-      const bands: Array<{ heightPx: number }> = []
+      const bands: NonNullable<BlockMeta['footnoteBands']> = []
       for (const run of runs) {
         if (run.noteRef?.kind !== 'footnote') continue
         const sec =
@@ -5779,9 +5787,12 @@ export function App() {
           'footnote',
           noteFmt('footnote', run.noteRef!.id),
         )
+        const cut = noteCutOf(fn?.paraFormats, info.height, info.lineHeightPx)
         bands.push({
+          id: run.noteRef.id,
           heightPx: info.height,
           ...(hasNoteColumns ? { lines: noteLines(info.height, info.lineHeightPx) } : {}),
+          ...(cut ? { cut } : {}),
         })
       }
       // the once-per-page separator is charged by the pagination engine, not per block
@@ -6015,27 +6026,32 @@ export function App() {
           // paragraph spreads its notes like Word); marker offsets were
           // resolved into noteBands (run order) by applyBlockMeta
           const band = b.noteBands?.length === ids.length ? b.noteBands[ri] : undefined
-          const page = band
-            ? pageOfY(slices, b.top + (b.spaceBeforePx ?? 0) + band.offset)
-            : blockPage
+          const refY = band ? b.top + (b.spaceBeforePx ?? 0) + band.offset : undefined
+          const page = refY === undefined ? blockPage : pageOfY(slices, refY)
           const fmt = noteFmt('footnote', id)
           const info = noteRenderInfoOf(fn, noOf.get(id) ?? 0, sec, 'footnote', fmt)
-          const richParas = noteRunsInView(revisionDisplay, fn.richParas)
           const cols = hasNoteColumns ? noteColumnsOf(sec) : null
-          out[page]?.push({
+          const item: PageNoteItem = {
             ...(cols ? { cols } : {}),
             no: noOf.get(id) ?? 0,
             ...(fmt ? { fmt } : {}),
             id,
-            text: fn.text,
-            ...(richParas ? { richParas } : {}),
-            ...(fn.noRefMark ? { noRefMark: true as const } : {}),
-            ...(fn.bidi ? { bidi: true as const } : {}),
-            height: info.height,
-            lineHeightPx: info.lineHeightPx,
-            fontSizePt: info.fontSizePt,
-            ...(info.fontFamily ? { fontFamily: info.fontFamily } : {}),
-          })
+            ...noteContentOf(fn, revisionDisplay),
+            ...info,
+          }
+          const carry = refY === undefined ? null : noteCarryAt(slices, id, refY)
+          if (!carry) {
+            if (revisionDisplay === 'all' && page === out.length - 1 && noteHasRevisions(fn))
+              item.accepted = {
+                ...noteContentOf(fn, 'accepted'),
+                ...noteRenderInfoOf(fn, item.no, sec, 'footnote', fmt, 'accepted'),
+              }
+            out[page]?.push(item)
+          } else {
+            const { headPx, restPx } = carry
+            out[page]?.push({ ...item, height: headPx, part: { fromPx: 0 } })
+            out[carry.page].push({ ...item, height: restPx, part: { fromPx: headPx } })
+          }
         }
       }
       return out
@@ -6117,19 +6133,12 @@ export function App() {
       const no = noteNo('endnote', n.id, i)
       const fmt = noteFmt('endnote', n.id)
       const info = noteRenderInfoOf(n, no, sec, 'endnote', fmt)
-      const richParas = noteRunsInView(revisionDisplay, n.richParas)
       return {
         ...(fmt ? { fmt } : {}),
         no,
         id: n.id,
-        text: n.text,
-        ...(richParas ? { richParas } : {}),
-        ...(n.noRefMark ? { noRefMark: true as const } : {}),
-        ...(n.bidi ? { bidi: true as const } : {}),
-        height: info.height,
-        lineHeightPx: info.lineHeightPx,
-        fontSizePt: info.fontSizePt,
-        ...(info.fontFamily ? { fontFamily: info.fontFamily } : {}),
+        ...noteContentOf(n, revisionDisplay),
+        ...info,
       }
     },
     [noteRenderInfoOf, noteNo, noteFmt, revisionDisplay],
@@ -7242,8 +7251,7 @@ export function App() {
                     hfKey: `e${gapHfDrawn}·${pageNoTextOf(k)}·${pageNoTextOf(k + 1)}·${visiblePages}·${sectionPages[k]}/${sectionPages[k + 1]}·${gapFooter.section}${gapFooter.variant[0]}·${gapHeader.section}${gapHeader.variant[0]}·${hfSig(gapFooter.value)}·${hfSig(gapHeader.value)}·f${floatSig(gapHeader.floats)}·ff${footBox ? `${floatSig(gapFooter.floats)}@${Math.round(footBox.paraOriginY ?? 0)},${Math.round(footBox.pageH)},${Math.round(footBox.belowPaperPx ?? 0)},${Math.round(footBox.paperX ?? 0)}` : ''}·g${mixedWidths ? 1 : 0}:${stripGeomSig(prevSec, k)}:${stripGeomSig(nextSec, k + 1)}·h${docHyphenationSig()}`,
                   }
                 : {}
-            // previous page's footnotes: rendered into the top of the gap (page-bottom area), with the gap enlarged by the reserved height.
-            // in-table gaps carry no footnote area (absolute positioning inside a table-row is unreliable); footnotes stay in the end-of-document list
+            // previous page's footnotes: rendered into the top of the gap (page-bottom area), with the gap enlarged by the reserved height
             let notes: HTMLElement | undefined
             let notesKey: string | undefined
             // the page's text area (footnotes excluded): dropped pictures fit above its bottom
@@ -7268,7 +7276,7 @@ export function App() {
               )
               // the area hangs a few px below the body's end (.page-gap-notes): not onto a picture there
               if (prevHf.footerRisePx) notes.style.marginTop = '-5px'
-              notesKey = `${prevHf.footerRisePx ? 'r' : ''}${noteCols ? `c${noteCols.count}:${Math.round(noteCols.gapPx)}:` : ''}${Math.round(fnH)}:${notesLeft.toFixed(1)}:${noteSettings.footnote.numFmt ?? ''}${notesBeneathText ? 'b' : ''}:${items.map((n) => `${n.no}${n.fmt ?? ''}${n.text}`).join('|')}:h${docHyphenationSig()}`
+              notesKey = `${prevHf.footerRisePx ? 'r' : ''}${noteCols ? `c${noteCols.count}:${Math.round(noteCols.gapPx)}:` : ''}${Math.round(fnH)}:${notesLeft.toFixed(1)}:${contentW.toFixed(1)}:${noteSettings.footnote.numFmt ?? ''}${notesBeneathText ? 'b' : ''}:${items.map((n) => `${n.no}${n.fmt ?? ''}${n.part ? `[${n.part.fromPx.toFixed(1)}+${n.height.toFixed(1)}]` : ''}${n.text}`).join('|')}:h${docHyphenationSig()}`
               notesMetrics = {
                 ...notesMetrics,
                 marginBottom: metrics.marginBottom + fnH,
@@ -7276,6 +7284,23 @@ export function App() {
               }
             }
             const markShown = () => items.forEach((n) => gapIds.add(n.id))
+            // the gap of a page that ends at a row boundary, padded to the paper bottom
+            // with the page's notes above it
+            const rowGapPad = Math.max(Math.round(remaining), Math.round(fnH))
+            const rowGapMetrics: GapMetrics =
+              rowGapPad > 0
+                ? {
+                    ...metrics,
+                    marginBottom: metrics.marginBottom + rowGapPad,
+                    bodyMarginBottom: metrics.marginBottom,
+                  }
+                : metrics
+            const rowGapNotes = () => {
+              if (!notes) return {}
+              if (!notesBeneathText) notes.style.top = `${5 + rowGapPad - Math.round(fnH)}px`
+              markShown()
+              return { notes, notesKey }
+            }
             // the page lead comes from the PageCut (I11); the DOM only resolves the
             // ProseMirror position / element behind it. A lead the DOM cannot honour
             // counts as a pageCutMismatch (and the dropped gap as a boundary mismatch)
@@ -7328,6 +7353,7 @@ export function App() {
               // anchor block exists — hang the gap at the document end so the blank
               // sheet paints (min-height extension below covers its paper height)
               if (k + 2 === slices.length) {
+                if (notes && pad > 0 && !notesBeneathText) notes.style.top = `${5 + pad}px`
                 gaps.push({
                   pos: editor.state.doc.content.size,
                   kind: 'inline',
@@ -7343,6 +7369,7 @@ export function App() {
                         }
                       : notesMetrics,
                   ...(pullUp > 0.5 ? { pullUp } : {}),
+                  ...(notes ? { notes, notesKey } : {}),
                   ...hfProps,
                 })
                 markShown()
@@ -7399,8 +7426,6 @@ export function App() {
                   const gridCols = tableGridCols(tr.closest('table'))
                   for (let d = $pos.depth; d > 0; d--) {
                     if ($pos.node(d).type.name === 'docTableRow') {
-                      // no notes area in table gaps: pad the full remainder
-                      const tablePad = Math.round(remaining)
                       gaps.push({
                         pos: $pos.before(d),
                         kind: 'table',
@@ -7409,14 +7434,8 @@ export function App() {
                         boundaryY: slice.start,
                         ...(fsplit ? { floatGap: true } : {}),
                         ...(repeatHeaderPx > 0 ? { repeatHeaderPx } : {}),
-                        metrics:
-                          tablePad > 0
-                            ? {
-                                ...metrics,
-                                marginBottom: metrics.marginBottom + tablePad,
-                                bodyMarginBottom: metrics.marginBottom,
-                              }
-                            : metrics,
+                        metrics: rowGapMetrics,
+                        ...rowGapNotes(),
                         ...hfProps,
                         ...(repeatHeaderEls
                           ? {
@@ -7426,7 +7445,7 @@ export function App() {
                           : {}),
                       })
                       if (fsplit) {
-                        const gapH = metrics.marginBottom + tablePad + GAP_BAND + metrics.marginTop
+                        const gapH = rowGapMetrics.marginBottom + GAP_BAND + metrics.marginTop
                         carryGaps.set(fsplit.blockTop, (carryGaps.get(fsplit.blockTop) ?? 0) + gapH)
                       }
                       break
@@ -7457,7 +7476,6 @@ export function App() {
                 const row = nestedRowAtCut(anchor, NESTED_ROW_TOL_PX * factor)
                 const table = row?.closest('table')
                 if (row && table) {
-                  const tablePad = Math.round(remaining)
                   nestedGaps.push({
                     row,
                     gap: {
@@ -7466,14 +7484,8 @@ export function App() {
                       cols: tableGridCols(table),
                       page: k + 1,
                       boundaryY: slice.start,
-                      metrics:
-                        tablePad > 0
-                          ? {
-                              ...metrics,
-                              marginBottom: metrics.marginBottom + tablePad,
-                              bodyMarginBottom: metrics.marginBottom,
-                            }
-                          : metrics,
+                      metrics: rowGapMetrics,
+                      ...rowGapNotes(),
                       ...hfProps,
                     },
                   })
@@ -7492,9 +7504,18 @@ export function App() {
                 )
                 if (split) {
                   const last = split.cells.length - 1
+                  if (notes && !notesBeneathText)
+                    notes.style.top = `${5 + split.cells[last].liftPx}px`
+                  markShown()
                   nestedGaps.push({
                     row: split.row,
-                    gap: { pos: 0, kind: 'cell', page: k + 1, boundaryY: slice.start, metrics },
+                    gap: {
+                      pos: 0,
+                      kind: 'cell',
+                      page: k + 1,
+                      boundaryY: slice.start,
+                      metrics: notesMetrics,
+                    },
                     cells: split.cells.map(({ mark, liftPx, block }, i) => {
                       const r = block.getBoundingClientRect()
                       return {
@@ -7506,14 +7527,16 @@ export function App() {
                           page: k + 1,
                           boundaryY: slice.start,
                           metrics: {
-                            ...metrics,
-                            marginBottom: metrics.marginBottom + liftPx,
+                            ...notesMetrics,
+                            marginBottom: notesMetrics.marginBottom + liftPx,
                             bodyMarginBottom: metrics.marginBottom,
                             marginLeft: (r.left - pmRect.left) / factor - pageLeftOf(nextSec),
                             marginRight: (pmRect.right - r.right) / factor - pageLeftOf(nextSec),
                           },
-                          // one set of header/footer strips, on the gap painted last
-                          ...(i === last ? hfProps : {}),
+                          // one set of notes and header/footer strips, on the gap painted last
+                          ...(i === last
+                            ? { ...(notes ? { notes, notesKey } : {}), ...hfProps }
+                            : {}),
                         },
                       }
                     }),
@@ -7622,15 +7645,17 @@ export function App() {
                   page: k + 1,
                   boundaryY: slice.start,
                   metrics: {
-                    ...metrics,
+                    ...notesMetrics,
                     // rect offsets from the paper edge already include the page margins
                     marginLeft: (r.left - pmRect.left) / factor - pageLeftOf(nextSec),
                     marginRight: (pmRect.right - r.right) / factor - pageLeftOf(nextSec),
                   },
                   ...(pullUp > 0.5 ? { pullUp } : {}),
+                  ...(notes ? { notes, notesKey } : {}),
                   ...rowEdgeOf(pmRect.left + pageLeftOf(nextSec) * factor),
                   ...hfProps,
                 })
+                markShown()
               } else {
                 // neither: the zero-height dashed marker (it can't host header/footer strips)
                 gaps.push({ pos, kind: 'cut', page: k + 1, metrics })
@@ -8247,6 +8272,9 @@ export function App() {
         paperLaid = paperBoxOf(cuts, true)
         paperDrawn = null
         setPaperBox(pm, ...paperLaid)
+        // the last page's paper bottom (layout px from the paper stack's top)
+        const lastPaperBottom =
+          slices.length === 1 ? twipsToPx(section.pageHeight) : (paperLaid[0] ?? undefined)
         const firstSet = secList?.[0]?.settings ?? section
         const pageBoxesOn = (pageCuts: readonly PageCut[]) =>
           publishPageBoxes(
@@ -8261,6 +8289,7 @@ export function App() {
               : null,
           )
         pageBoxesOn(cuts)
+        let tailNotes: LastPageNotes | null = null
         // the paper box first: the last page's frame ends with the canvas
         pageOverlaysRef.current = (asDrawn, zoomFactor) => {
           const drawn = asDrawn
@@ -8274,6 +8303,8 @@ export function App() {
             paperDrawn = drawn && paperBoxOf(drawn, false)
             setPaperBox(pm, ...(paperDrawn ?? paperLaid))
             pageBoxesOn(drawn ?? cuts)
+            const movedPx = (paperDrawn?.[0] ?? paperLaid[0] ?? 0) - (paperLaid[0] ?? 0)
+            setLastPageNotes(tailNotes && { ...tailNotes, topPx: tailNotes.topPx + movedPx })
           }
           redrawOverlays(asDrawn ? undefined : cuts, zoomFactor)
         }
@@ -8287,6 +8318,44 @@ export function App() {
                 factor,
               )
             : null,
+        )
+        // the last page's footnotes: at its bottom margin, laid out like the areas in the gaps
+        const lastIdx = slices.length - 1
+        // (a note there reads with its changes accepted; the Reviewing pane lists them)
+        const tailItems = (pageNotes[lastIdx] ?? []).map(({ accepted, ...item }) =>
+          accepted ? { ...item, squeezes: undefined, ...accepted } : item,
+        )
+        if (
+          viewMode === 'print' &&
+          !readMode &&
+          tailItems.length > 0 &&
+          lastPaperBottom !== undefined
+        ) {
+          const lastSec = secList?.[slices[lastIdx].section]?.settings ?? section
+          const cols = tailItems[0].cols ?? null
+          const heightPx = noteAreaPx(tailItems, cols) + noteSeparatorPx('footnote')
+          const wrapTop = (pm.closest('.page-wrap') ?? pm).getBoundingClientRect().top
+          const textEnd = notesBeneathText ? endnotesAnchorY(pm, wrapTop, factor) : null
+          const bottomPx = bodyBottomPx(lastSec, cuts[lastIdx].hf)
+          const topPx =
+            textEnd ??
+            (pm.getBoundingClientRect().top - wrapTop) / factor +
+              lastPaperBottom -
+              bottomPx -
+              heightPx
+          const side = pageMargins(lastSec, cuts[lastIdx].pageNo, mirrorMargins)
+          tailNotes = {
+            items: tailItems,
+            cols,
+            topPx: Math.round(topPx * 10) / 10,
+            leftPx: pageLeftOf(lastSec) + twipsToPx(side.left),
+            widthPx: twipsToPx(lastSec.pageWidth - lastSec.marginLeft - lastSec.marginRight),
+            heightPx,
+            lineHeightPx: footnoteLineHeightPx(lastSec.docGrid),
+          }
+        }
+        setLastPageNotes((prev) =>
+          JSON.stringify(prev) === JSON.stringify(tailNotes) ? prev : tailNotes,
         )
         // for real-device verification/troubleshooting: current slices and block geometry (read-only snapshot, no functional dependency)
         ;(window as unknown as Record<string, unknown>).__pageDebug = {
@@ -8500,7 +8569,7 @@ export function App() {
         if (!block || !(block.height > 0)) return null
         const last = cuts.length - 1
         const first = Math.min(Math.max(pageOfY(cuts, block.top), 0), last)
-        const end = Math.min(Math.max(pageOfY(cuts, block.top + block.height - 1), first), last)
+        const end = Math.min(Math.max(pageOfY(cuts, flowBottomOf(block) - 1), first), last)
         if (cuts[first].blank || cuts[end].blank) return null
         if (first === end) return factsOf(first)
         return nested || !edge ? null : factsOf(edge === 'top' ? first : end)
@@ -13427,6 +13496,7 @@ export function App() {
                         <PageFootnotes
                           notes={footnotes}
                           skipIds={gapNoteIds}
+                          lastPage={lastPageNotes}
                           numberOf={(n, i) => noteNo('footnote', n.id, i)}
                           fmtOf={(n) => noteFmt('footnote', n.id)}
                           onEdit={(id) => editNote('footnote', id)}

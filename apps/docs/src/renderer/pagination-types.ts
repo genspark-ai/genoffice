@@ -1,6 +1,7 @@
 // Records shared by the pagination modules: measured blocks, page slices,
 // section geometry and the patch outputs of a slicing pass.
 import type {
+  NoteParaFormat,
   RevisionInfo,
   SectionInfo,
   TextFlowDirection,
@@ -362,6 +363,8 @@ export interface PageSlice {
   /** px the page's clip window opens above `start` (a lifted block hanging
    *  into the top margin, capped at the margin) */
   liftTop?: number
+  /** the page's footnote area opens with the rest of a note begun on the page before */
+  noteCarry?: NoteCarry
   /**
    * Column flow: provided when this page has cols>1 regions (omitted for single-column
    * pages; consumers use the original path). start/end is still the whole-page flow
@@ -903,14 +906,35 @@ export interface FloatBox {
   noSpill?: boolean
 }
 
+/** a footnote continued on the next page: which one, and the px of it on each page */
+export interface NoteCarry {
+  /** the note's w:id: other notes of its line have the same refY, and stay whole */
+  id?: string
+  /** its reference's flow Y */
+  refY: number
+  headPx: number
+  restPx: number
+}
+
+/** how a footnote may be divided between two pages: equal lines, at least `keep` on either */
+export interface NoteCut {
+  linePx: number
+  count: number
+  keep: number
+}
+
 /** one footnote reference's reservation inside its block */
 export interface NoteBand {
+  /** the note's w:id */
+  id?: string
   offset: number
   /** px charged with the reference's line: the note's own height, or what it adds
    *  to a footnote area laid out in columns (pagination-note-columns) */
   height: number
   /** the note's line boxes, on pages whose footnote area can have columns */
   lines?: readonly number[]
+  /** absent = the note stays on one page */
+  cut?: NoteCut
   /** table blocks: the row holding the reference */
   row?: number
 }
@@ -918,6 +942,13 @@ export interface NoteBand {
 /** Page-bottom footnote entry (number/text/estimated height): shared by canvas page gaps and the pagination preview */
 /** class of an endnote row drawn in the flow at a section's end (editor/section-endnotes.ts) */
 export const SECT_NOTE_CLASS = 'page-sect-note'
+
+/** spaces of a note paragraph drawn `px` narrower each: [from, to) in the paragraph's text */
+export interface NoteSqueeze {
+  from: number
+  to: number
+  px: number
+}
 
 export interface PageNoteItem {
   no: number
@@ -927,9 +958,18 @@ export interface PageNoteItem {
   text: string
   /** note body has no self-reference mark run: Word draws the entry without a numeral */
   noRefMark?: true
+  /** white space the file has between the number and the text (absent = one space) */
+  markGap?: string
   /** the note's first paragraph is right-to-left in the file */
   bidi?: true
   height: number
+  /** per paragraph, what its justified lines narrow (editor/note-squeeze) */
+  squeezes?: NoteSqueeze[][]
+  /** on the last page, a note with tracked changes as it reads with them accepted: what the
+   *  canvas shows there, while the sheets that print keep the markup */
+  accepted?: Omit<PageNoteItem, 'no' | 'id' | 'fmt' | 'cols' | 'part' | 'accepted'>
+  /** the part of a note divided between two pages: `height` px of it from `fromPx` down */
+  part?: { fromPx: number }
   /** the columns the note's section lays a footnote area out in; a page takes its first note's */
   cols?: NoteColumns
   /** resolved note-style line height (px): the renderers set it inline so the entry's line boxes match the reservation model */
@@ -957,6 +997,8 @@ export interface PageNoteItem {
       refMark?: true
     }>
   >
+  /** alignment and indents, one entry per paragraph; absent when every paragraph has the defaults */
+  paraFormats?: NoteParaFormat[]
 }
 
 /**
@@ -999,7 +1041,12 @@ export interface BlockMeta {
   footnoteExtraPx?: number
   /** per-reference reservation heights in run order (matched to the block's
    *  marker elements so a split paragraph charges each note at its line) */
-  footnoteBands?: Array<{ heightPx: number; lines?: readonly number[] }>
+  footnoteBands?: Array<{
+    id?: string
+    heightPx: number
+    lines?: readonly number[]
+    cut?: NoteCut
+  }>
 }
 
 export type BlockMetaOf = (docxIndex: number) => BlockMeta | undefined
