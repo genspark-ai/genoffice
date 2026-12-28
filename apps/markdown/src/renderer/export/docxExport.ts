@@ -1,9 +1,11 @@
 import type { JSONContent } from '@tiptap/core'
 import {
   BLANK_BULLET_NUM_ID,
+  NEW_PICTURE_TOKEN_PREFIX,
   TABLE_HEADER_FILL,
   buildBlankDocx,
   generateTableModelXml,
+  inlinePictureDrawingXml,
   latexToOmml,
   mathParagraphXml,
   parseDocx,
@@ -49,7 +51,7 @@ const CODE_FILL = 'F2F3F5'
 
 // ── inline content → Run[] ──
 
-function runsFromInline(content: JSONContent[] | undefined): Run[] {
+function runsFromInline(content: JSONContent[] | undefined, ctx: WalkContext): Run[] {
   const runs: Run[] = []
   for (const child of content ?? []) {
     if (child.type === 'hardBreak') {
@@ -63,7 +65,9 @@ function runsFromInline(content: JSONContent[] | undefined): Run[] {
       continue
     }
     if (child.type === 'image') {
-      runs.push(altTextRun(child))
+      const run = altTextRun(child)
+      ctx.inlineImages.push({ node: child, run })
+      runs.push(run)
       continue
     }
     if (child.type === 'footnoteReference') {
@@ -100,6 +104,8 @@ interface WalkContext {
   loadImage: ImageLoader
   renderDiagram?: DiagramRenderer
   pendingImages: Array<{ index: number; src: string; alt: string }>
+  inlineImages: Array<{ node: JSONContent; run: Run }>
+  pendingTables: Map<number, TableModel>
   pendingDiagrams: Array<{ index: number; source: string; language: DiagramLanguage }>
 }
 
@@ -117,8 +123,8 @@ function altTextRun(image: JSONContent): Run {
 }
 
 /**
- * Runs cannot carry pictures: each inline image becomes a picture block of its
- * own (a placeholder until the async load), the text around it its own block.
+ * In paragraphs and headings a picture gets its own block. Lists and table
+ * cells keep pictures inline so their numbering and structure survive.
  */
 function pushTextblock(
   ctx: WalkContext,
@@ -126,13 +132,13 @@ function pushTextblock(
   block: (runs: Run[]) => GeneratedBlock,
 ): void {
   if (!content?.some((child) => child.type === 'image')) {
-    pushParagraph(ctx, block(runsFromInline(content)))
+    pushParagraph(ctx, block(runsFromInline(content, ctx)))
     return
   }
   let segment: JSONContent[] = []
   const flush = () => {
     if (segment.some((child) => child.type !== 'text' || child.text?.trim())) {
-      pushParagraph(ctx, block(runsFromInline(segment)))
+      pushParagraph(ctx, block(runsFromInline(segment, ctx)))
     }
     segment = []
   }
@@ -165,7 +171,7 @@ function walkList(
     let firstPara = true
     for (const child of item.content ?? []) {
       if (child.type === 'paragraph') {
-        const runs = runsFromInline(child.content)
+        const runs = runsFromInline(child.content, ctx)
         if (item.type === 'taskItem') {
           runs.unshift({ text: item.attrs?.checked ? '☑ ' : '☐ ' })
         }
@@ -207,15 +213,15 @@ function allocOrderedNumId(ctx: WalkContext, list: JSONContent, ilvl: number): s
   return numId
 }
 
-function tableParagraphs(cell: JSONContent): TableParagraph[] {
+function tableParagraphs(cell: JSONContent, ctx: WalkContext): TableParagraph[] {
   const paras: TableParagraph[] = []
   for (const child of cell.content ?? []) {
-    if (child.type === 'paragraph') paras.push({ runs: runsFromInline(child.content) })
+    if (child.type === 'paragraph') paras.push({ runs: runsFromInline(child.content, ctx) })
   }
   return paras.length > 0 ? paras : [{ runs: [] }]
 }
 
-function mapTable(node: JSONContent): TableModel {
+function mapTable(node: JSONContent, ctx: WalkContext): TableModel {
   const rows: TableCell[][] = []
   for (const row of node.content ?? []) {
     if (row.type !== 'tableRow') continue
@@ -223,7 +229,7 @@ function mapTable(node: JSONContent): TableModel {
     for (const cell of row.content ?? []) {
       if (cell.type !== 'tableCell' && cell.type !== 'tableHeader') continue
       const isHeader = cell.type === 'tableHeader'
-      const rich = tableParagraphs(cell)
+      const rich = tableParagraphs(cell, ctx)
       cells.push({
         paras: rich.map((p) => p.runs.map((r) => r.text).join('')),
         richParas: rich,
@@ -282,7 +288,9 @@ function walkBlock(ctx: WalkContext, node: JSONContent, base?: ParaFormat): void
       })
       break
     case 'table':
-      ctx.blocks.push({ kind: 'xml', xml: generateTableModelXml(mapTable(node)) })
+      // Serialize the cell runs after their image loads have settled.
+      ctx.pendingTables.set(ctx.blocks.length, mapTable(node, ctx))
+      ctx.blocks.push({ kind: 'xml', xml: '' })
       break
     case 'blockMath': {
       const latex = String(node.attrs?.latex ?? '')
@@ -307,7 +315,7 @@ function walkBlock(ctx: WalkContext, node: JSONContent, base?: ParaFormat): void
       for (const child of node.content ?? []) {
         if (!first) runs.push({ text: ' ' })
         first = false
-        runs.push(...runsFromInline(child.content))
+        runs.push(...runsFromInline(child.content, ctx))
       }
       pushParagraph(ctx, {
         type: 'paragraph',
@@ -337,6 +345,8 @@ export async function mapDocToSaveBlocks(
     loadImage,
     renderDiagram,
     pendingImages: [],
+    inlineImages: [],
+    pendingTables: new Map(),
     pendingDiagrams: [],
   }
   for (const node of doc.content ?? []) walkBlock(ctx, node)
@@ -360,6 +370,22 @@ export async function mapDocToSaveBlocks(
 
   const options: SaveOptions =
     ctx.restartNums.length > 0 ? { numbering: { restartNums: ctx.restartNums } } : {}
+  for (const [index, { node, run }] of ctx.inlineImages.entries()) {
+    const image = await loadImage(String(node.attrs?.src ?? '')).catch(() => null)
+    if (!image) continue
+    const token = NEW_PICTURE_TOKEN_PREFIX + (index + 1)
+    const altText = String(node.attrs?.alt ?? '')
+    options.newPictures ??= {}
+    options.newPictures[token] = image
+    run.text = ''
+    run.image = {
+      dataUrl: `data:${image.mime};base64,${image.base64}`,
+      xml: inlinePictureDrawingXml({ ...image, rId: token, docPrId: token, altText }),
+    }
+  }
+  for (const [index, table] of ctx.pendingTables) {
+    ctx.blocks[index] = { kind: 'xml', xml: generateTableModelXml(table) }
+  }
   return { blocks: ctx.blocks, options }
 }
 
