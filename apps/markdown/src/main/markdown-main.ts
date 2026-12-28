@@ -62,6 +62,7 @@ import {
   normalizeMarkdownTheme,
   type MarkdownTheme,
 } from '../shared/markdown-theme'
+import { normalizeSourceWrap } from '../shared/source-wrap'
 import { USER_THEMES_DIR_NAME, listUserThemes, readUserTheme, userThemeExists } from './user-themes'
 import {
   normalizeMarkdownPageSize,
@@ -1180,6 +1181,29 @@ function registerMarkdownIpc(): void {
     MARKDOWN_CHANNELS.setImageHost,
     (_e, config: unknown): Promise<ImageHostSaveResult> => imageHostStore().save(config),
   )
+
+  // ---- source view: fold long lines instead of scrolling sideways (#3098) ----
+  ipcMain.handle(MARKDOWN_CHANNELS.getSourceWrap, async (): Promise<boolean> => {
+    try {
+      const raw = JSON.parse(await readFile(imageHostConfigPath(), 'utf8'))
+      return normalizeSourceWrap(raw?.sourceWrap)
+    } catch {
+      return false
+    }
+  })
+
+  ipcMain.handle(MARKDOWN_CHANNELS.setSourceWrap, async (_e, wrap: unknown): Promise<boolean> => {
+    const normalized = normalizeSourceWrap(wrap)
+    let file: Record<string, unknown>
+    try {
+      file = JSON.parse(await readFile(imageHostConfigPath(), 'utf8'))
+    } catch {
+      file = {}
+    }
+    file.sourceWrap = normalized
+    await atomicWriteFile(imageHostConfigPath(), Buffer.from(JSON.stringify(file, null, 2)))
+    return normalized
+  })
 
   // ---- document paper theme (rendered via data-markdown-theme) ----
   ipcMain.handle(MARKDOWN_CHANNELS.getMarkdownTheme, async (): Promise<MarkdownTheme> => {
