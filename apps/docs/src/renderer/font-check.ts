@@ -184,7 +184,16 @@ export function symbolFontCovers(family: string, text: string): boolean {
  * system font on most Linux desktops), so the canvas probe resolves those names
  * everywhere; the installed-font index and the embedded faces tell them apart.
  */
+function fontAliases(name: string): string[] {
+  return name
+    .split(';')
+    .map((part) => part.trim())
+    .filter(Boolean)
+}
+
 function declaredFontPresent(cx: CanvasRenderingContext2D, name: string): boolean {
+  const aliases = fontAliases(name)
+  if (aliases.length > 1) return aliases.some((alias) => declaredFontPresent(cx, alias))
   if (!isBundledFont(name)) return fontAvailableIn(cx, name)
   const face = resolveDeclaredFace(name)
   if (!face || face.substituted) return false

@@ -135,6 +135,18 @@ describe('checkMissingFonts', () => {
     ])
     expect(checkMissingFonts(names)).toEqual([])
   })
+
+  it('treats every name in a semicolon-joined font as an alias', () => {
+    stubCanvas(['SimSun'])
+    expect(checkMissingFonts(['\u5b8b\u4f53;SimSun'])).toEqual([])
+  })
+
+  it('reports a semicolon-joined font once when none of its names resolve', () => {
+    stubCanvas([])
+    const missing = checkMissingFonts(['\u5b8b\u4f53;SimSun'])
+    expect(missing).toHaveLength(1)
+    expect(missing[0]?.name).toBe('\u5b8b\u4f53;SimSun')
+  })
 })
 
 describe('collectDocFonts', () => {
