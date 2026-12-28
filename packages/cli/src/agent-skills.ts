@@ -38,6 +38,7 @@ export type AgentId =
   | 'copilot'
   | 'opencode'
   | 'dsh'
+  | 'atomcode'
 
 export interface AgentTarget {
   id: AgentId
@@ -110,6 +111,7 @@ const AGENTS: readonly AgentDef[] = [
         join(home, '.gemini'),
         join(home, '.copilot'),
         join(home, '.dsh'),
+        env.ATOMCODE_HOME || join(home, '.atomcode'),
         join(env.XDG_CONFIG_HOME || join(home, '.config'), 'opencode'),
       ].find(isDir) ?? join(home, '.agents'),
     skills: (_p, _env, home) => join(home, '.agents', 'skills'),
@@ -170,6 +172,13 @@ const AGENTS: readonly AgentDef[] = [
     id: 'dsh',
     label: 'DeepSeek Harness (dsh)',
     probe: (env, home) => env.DSH_HOME || join(home, '.dsh'),
+    skills: (p) => join(p, 'skills'),
+    skillsTarget: false,
+  },
+  {
+    id: 'atomcode',
+    label: 'AtomCode',
+    probe: (env, home) => env.ATOMCODE_HOME || join(home, '.atomcode'),
     skills: (p) => join(p, 'skills'),
     skillsTarget: false,
   },
