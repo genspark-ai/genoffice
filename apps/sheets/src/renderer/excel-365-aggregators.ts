@@ -18,11 +18,11 @@
  *   and lay the optional headers, totals and sort order over the result.
  *
  * Knives left for later: total_depth 2 (a subtotal row per group) and the
- * negative depths (totals at top), a HSTACK(SUM,AVERAGE) function pair,
- * multi-column col_fields in PIVOTBY (hierarchical column headers), and the
- * aggregate-value sort encodings. field_headers=2 generates positional
- * labels ("Field 1", "Value 1") — Excel derives them from the source
- * table's field names, which a bare array does not carry.
+ * negative depths (totals at top), a HSTACK(SUM,AVERAGE) function pair, and
+ * multi-column col_fields in PIVOTBY (hierarchical column headers).
+ * field_headers=2 generates positional labels ("Field 1", "Value 1") —
+ * Excel derives them from the source table's field names, which a bare
+ * array does not carry.
  */
 import {
   ArrayValueObject,
@@ -232,18 +232,61 @@ function groupRows(
   return { keys, rows }
 }
 
-/** order the groups: sort_order names a row-field column (1-based, negative
-    for descending); 0 keeps first-seen order */
-function orderGroups(grouped: Grouped, sortOrder: number, keyColumns: number): Grouped {
-  if (sortOrder === 0 || grouped.keys.length <= 1) return grouped
+/** numbers by size, then text, whichever way the sort runs: a group whose
+    total is an error never comes out on top */
+function compareTotals(a: unknown, b: unknown, direction: number): number {
+  const numbers = Number(typeof b === 'number') - Number(typeof a === 'number')
+  return numbers || compareRawValues({ raw: a }, { raw: b }) * direction
+}
+
+/**
+ * Order the groups by sort_order, negative for descending. The number counts
+ * the row fields first and the values columns after them (1-based), as in
+ * Excel; 0, or a number past them all, keeps first-seen order. By a values
+ * column the groups go by their total. With several row fields each level
+ * goes by its own total, so the rows of one outer group stay together
+ * (Excel's default field_relationship).
+ */
+function orderGroups(
+  grouped: Grouped,
+  sortOrder: number,
+  valueColumns: number,
+  totalOf: (rows: readonly number[], valueColumn: number) => BaseValueObject,
+): Grouped {
+  const { keys, rows } = grouped
+  if (sortOrder === 0 || keys.length <= 1) return grouped
   const column = Math.abs(sortOrder) - 1
   const direction = sortOrder > 0 ? 1 : -1
-  if (column >= keyColumns) return grouped
-  const order = grouped.keys
-    .map((key, index) => ({ raw: key[column]?.getValue(), index }))
-    .sort((a, b) => compareRawValues(a, b) * direction)
-    .map((entry) => entry.index)
-  return { keys: order.map((at) => grouped.keys[at]!), rows: order.map((at) => grouped.rows[at]!) }
+  const keyColumns = keys[0]!.length
+  const order = keys.map((_, index) => index)
+  if (column < keyColumns) {
+    const raw = keys.map((key) => ({ raw: key[column]?.getValue() }))
+    order.sort((a, b) => compareRawValues(raw[a]!, raw[b]!) * direction)
+  } else if (Number.isInteger(column) && column < keyColumns + valueColumns) {
+    // for each group, the outer groups it sits in and then itself
+    const levels: { rows: number[]; total?: unknown }[][] = keys.map(() => [])
+    for (let depth = 1; depth <= keyColumns; depth++) {
+      const at = new Map<string, { rows: number[]; total?: unknown }>()
+      keys.forEach((key, index) => {
+        const text = key
+          .slice(0, depth)
+          .reduce((all, cell) => `${all}\u0001${cell.getValue() ?? ''}`, '')
+        const level = at.get(text) ?? { rows: [] }
+        at.set(text, level)
+        for (const row of rows[index]!) level.rows.push(row)
+        levels[index]!.push(level)
+      })
+      for (const level of at.values()) {
+        level.total = totalOf(level.rows, column - keyColumns).getValue()
+      }
+    }
+    order.sort((a, b) => {
+      const depth = levels[a]!.findIndex((level, at) => level !== levels[b]![at])
+      const [x, y] = [levels[a]![depth]!, levels[b]![depth]!]
+      return compareTotals(x.total, y.total, direction) || x.rows[0]! - y.rows[0]!
+    })
+  }
+  return { keys: order.map((at) => keys[at]!), rows: order.map((at) => rows[at]!) }
 }
 
 /**
@@ -355,9 +398,11 @@ class GroupByFunction extends BaseFunction {
       dataRows = dataRows.filter((row) => mask[row])
     }
     const grouped = groupRows(rowFields, dataRows, rowFields.getColumnCount())
-    const ordered = orderGroups(grouped, sortOrder.value, rowFields.getColumnCount())
     const keyColumns = rowFields.getColumnCount()
     const valueColumns = values.getColumnCount()
+    const ordered = orderGroups(grouped, sortOrder.value, valueColumns, (rows, column) =>
+      aggregateRows(values, rows, column, fnName, this._functionService),
+    )
     const out: (BaseValueObject | null)[][] = []
     if (headerMode.show) {
       const head: (BaseValueObject | null)[] = []
@@ -455,34 +500,16 @@ class PivotByFunction extends BaseFunction {
       dataRows = dataRows.filter((row) => mask[row])
     }
     const keyColumns = rowFields.getColumnCount()
-    // distinct row keys and column keys, in first-seen order
-    const grouped = groupRows(rowFields, dataRows, keyColumns)
-    const colKeys: BaseValueObject[] = []
-    const colRows: number[][] = []
-    const colAt = new Map<string, number>()
-    for (const row of dataRows) {
-      const cell = colFields.get(row, 0)
-      const text = `\u0001${cell?.getValue() ?? ''}`
-      let index = colAt.get(text)
-      if (index === undefined) {
-        index = colKeys.length
-        colAt.set(text, index)
-        colKeys.push(cell ?? textValue(''))
-        colRows.push([])
-      }
-      colRows[index]!.push(row)
-    }
-    const orderedRows = orderGroups(grouped, rowSort.value, keyColumns)
-    // the column keys order: col_sort_order names the column axis's own sort,
-    // ascending by default, negative for descending
-    const colDirection = colSort.value < 0 ? -1 : 1
-    let columnOrder = colKeys.map((unused, index) => index)
-    if (colSort.value !== 0 && colKeys.length > 1) {
-      columnOrder = colKeys
-        .map((key, index) => ({ raw: key.getValue(), index }))
-        .sort((a, b) => compareRawValues(a, b) * colDirection)
-        .map((entry) => entry.index)
-    }
+    const totalOf = (rows: readonly number[]) =>
+      aggregateRows(values, rows, 0, fnName, this._functionService)
+    // each axis sorts by its own fields or, past them, by its totals
+    const orderedRows = orderGroups(
+      groupRows(rowFields, dataRows, keyColumns),
+      rowSort.value,
+      1,
+      totalOf,
+    )
+    const orderedColumns = orderGroups(groupRows(colFields, dataRows, 1), colSort.value, 1, totalOf)
     const out: (BaseValueObject | null)[][] = []
     // the column keys always ride the first row — they are the pivot's column
     // axis, not a header — with the row-field names in the corner when field
@@ -498,14 +525,14 @@ class PivotByFunction extends BaseFunction {
           : blankCell(),
       )
     }
-    for (const index of columnOrder) head.push(colKeys[index]!)
+    for (const key of orderedColumns.keys) head.push(key[0]!)
     if (rowTotal.value > 0) head.push(textValue(TOTAL_LABEL))
     out.push(head)
     for (let group = 0; group < orderedRows.keys.length; group++) {
       const row: (BaseValueObject | null)[] = [...orderedRows.keys[group]!]
       const rows = new Set(orderedRows.rows[group]!)
-      for (const index of columnOrder) {
-        const slice = colRows[index]!.filter((at) => rows.has(at))
+      for (const columnRows of orderedColumns.rows) {
+        const slice = columnRows.filter((at) => rows.has(at))
         row.push(
           slice.length > 0
             ? aggregateRows(values, slice, 0, fnName, this._functionService)
@@ -522,8 +549,8 @@ class PivotByFunction extends BaseFunction {
       for (let column = 0; column < keyColumns; column++) {
         total.push(column === 0 ? textValue(TOTAL_LABEL) : blankCell())
       }
-      for (const index of columnOrder) {
-        total.push(aggregateRows(values, colRows[index]!, 0, fnName, this._functionService))
+      for (const columnRows of orderedColumns.rows) {
+        total.push(aggregateRows(values, columnRows, 0, fnName, this._functionService))
       }
       if (rowTotal.value > 0) {
         total.push(aggregateRows(values, dataRows, 0, fnName, this._functionService))
@@ -581,7 +608,7 @@ const EXCEL_365_AGGREGATOR_DESCRIPTIONS: IFunctionInfo[] = [
       {
         name: 'sort_order',
         example: '',
-        detail: 'Row-field column to sort by; negative for descending',
+        detail: 'Column to sort by: the row fields, then the values; negative for descending',
         require: 0,
         repeat: 0,
       },
@@ -640,7 +667,7 @@ const EXCEL_365_AGGREGATOR_DESCRIPTIONS: IFunctionInfo[] = [
       {
         name: 'row_sort_order',
         example: '',
-        detail: 'Row-field column to sort by; negative for descending',
+        detail: 'Column to sort by: the row fields, then the values; negative for descending',
         require: 0,
         repeat: 0,
       },
@@ -653,7 +680,7 @@ const EXCEL_365_AGGREGATOR_DESCRIPTIONS: IFunctionInfo[] = [
       },
       {
         name: 'col_sort_order',
-        detail: 'Negative for descending columns',
+        detail: '1 to sort by the column field, 2 by its totals; negative for descending',
         example: '',
         require: 0,
         repeat: 0,
