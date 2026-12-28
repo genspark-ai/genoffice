@@ -372,9 +372,15 @@ import {
   mountPictureFx,
   pictureFxActive,
   pictureFxPlugin,
+  runPictureFormat,
   runPictureFxActive,
 } from './picture-fx-view'
-import type { PictureFormat } from '@genoffice/docx-engine/picture-fx'
+import {
+  formatKey,
+  imgEffectsKey,
+  writePictureFormat,
+  type PictureFormat,
+} from '@genoffice/docx-engine/picture-fx'
 import { trackPointerDrag } from './pointer-drag'
 import { clipboardTableAttrs } from './table-clipboard'
 import { holdsNoMarkup } from './pasted-values'
@@ -8674,12 +8680,16 @@ const copyHeld = (e: MouseEvent): boolean => (IS_MAC ? e.altKey : e.ctrlKey)
 /** what a picture paragraph's picture holds, as the attributes of a picture in a line of text */
 function pictureRunAttrs(a: PmNode['attrs']): Record<string, unknown> {
   const run = a.imageDrawingRun as InlineDrawingRun
+  // the file's drawing stays as it is unless Picture Format changed it in this session
+  const fileFormat = runPictureFormat(run.xml)
+  const format = (a.pictureFormat as PictureFormat | null) ?? null
+  const changed = !!format && formatKey(format) !== formatKey(fileFormat)
   return {
     dataUrl: a.imageDataUrl,
     vector: a.imageVector ?? null,
     widthPx: a.imageWidthPx,
     heightPx: a.imageHeightPx,
-    xml: run.xml,
+    xml: changed ? writePictureFormat(run.xml, format) : run.xml,
     rawRPr: run.rawRPr,
     hlink: run.hlink ?? null,
     hlinkWas: run.hlink ?? null,
@@ -8690,6 +8700,11 @@ function pictureRunAttrs(a: PmNode['attrs']): Record<string, unknown> {
     effects: a.imageEffects ?? null,
     fillRect: a.imageFillRect ?? null,
     metafile: !!a.imageMetafile,
+    // corrections and formatting the picture carries: the file's own and the
+    // original picture behind new corrections, so the run saves them the same way
+    fileImgFx: imgEffectsKey(fileFormat) || null,
+    fileFormatKey: formatKey(fileFormat),
+    layerDataUrl: (a.imageLayerDataUrl as string | null) ?? null,
   }
 }
 

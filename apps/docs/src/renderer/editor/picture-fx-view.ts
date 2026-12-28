@@ -374,6 +374,9 @@ export function mountPictureFx(dom: HTMLElement, attrs: Attrs): () => void {
 // ---------- run pictures ----------
 
 const blobUrls = new Map<PictureFxResult, Promise<string>>()
+/** the render key each run picture's <img> is showing or waiting for */
+const runPaintKeys = new WeakMap<HTMLImageElement, string>()
+let paintSeq = 0
 
 /** the render as an image URL (run pictures draw it through their own <img>) */
 function resultUrl(r: PictureFxResult): Promise<string> {
@@ -416,12 +419,15 @@ async function paintRunImg(img: HTMLImageElement, attrs: Attrs): Promise<void> {
   const scale = deviceScale()
   const job = jobOf(src, scale)
   const key = JSON.stringify([job, themeVersion])
-  img.dataset.pictureFxKey = key
+  // the key stays off the DOM: it holds the whole picture as a data URL, and the
+  // markup of run pictures is copied into print
+  runPaintKeys.set(img, key)
+  img.dataset.pictureFxKey = String(++paintSeq)
   try {
     const r = await render(job)
     const url = await resultUrl(r)
     // the node was redrawn with other formatting meanwhile
-    if (img.dataset.pictureFxKey !== key) return
+    if (runPaintKeys.get(img) !== key) return
     img.srcset = `${url} ${scale}x`
     img.style.objectFit = 'none'
     img.style.objectPosition = `${src.W / 2 + r.offX}px ${src.H / 2 + r.offY}px`
@@ -450,6 +456,7 @@ export function previewRunPicture(dom: HTMLElement, node: PmNode): void {
     else img.setAttribute(name, v)
   }
   img.removeAttribute('srcset')
+  runPaintKeys.delete(img)
   delete img.dataset.pictureFxKey
   if (fresh.hasAttribute('data-picture-fx')) void paintRunImg(img, node.attrs)
 }

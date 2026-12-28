@@ -97,10 +97,14 @@ export function pictureFormatOf(drawingXml: string): PictureFormat | null {
   const sp = child(pic, 'pic:spPr')
   const blip = find(child(pic, 'pic:blipFill'), 'a:blip')
   const layer = find(blip, 'a14:imgLayer')
+  // the legacy effect container holds the same effect elements as a:effectLst
+  const effectDag = child(sp, 'a:effectDag')
   return {
     geom: child(sp, 'a:prstGeom') ?? child(sp, 'a:custGeom') ?? null,
     ln: child(sp, 'a:ln') ?? null,
-    effectLst: child(sp, 'a:effectLst') ?? null,
+    effectLst:
+      child(sp, 'a:effectLst') ??
+      (effectDag ? el('a:effectLst', {}, effectDag.c.map(clone)) : null),
     scene3d: child(sp, 'a:scene3d') ?? null,
     sp3d: child(sp, 'a:sp3d') ?? null,
     blipFx: (blip?.c ?? []).filter((k) => k.n !== 'a:extLst'),
@@ -165,7 +169,15 @@ export function writePictureFormat(drawingXml: string, f: PictureFormat): string
   if (spSpan) {
     const sp = parseEl(pic.slice(spSpan[0], spSpan[1]))
     if (sp) {
-      removeAll(sp, ['a:prstGeom', 'a:custGeom', 'a:ln', 'a:effectLst', 'a:scene3d', 'a:sp3d'])
+      removeAll(sp, [
+        'a:prstGeom',
+        'a:custGeom',
+        'a:ln',
+        'a:effectLst',
+        'a:effectDag',
+        'a:scene3d',
+        'a:sp3d',
+      ])
       for (const part of [f.geom ?? rectGeom(), f.ln, f.effectLst, f.scene3d, f.sp3d]) {
         if (part) insertOrdered(sp, clone(part), SPPR_ORDER)
       }

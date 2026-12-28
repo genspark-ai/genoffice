@@ -23,6 +23,7 @@ import {
   local,
   pictureEffectExtent,
   pictureFormatState,
+  toXml,
   writePictureFormat,
   type PictureFormat,
   type PictureFormatState,
@@ -71,11 +72,51 @@ export function selectedPictureFormatState(editor: Editor): PictureFormatState |
   return pic ? pictureFormatState(pic.format) : null
 }
 
-/** the node attributes that carry `format` (and the original picture for new corrections) */
-function attrsWith(pic: SelectedPicture, format: PictureFormat): Record<string, unknown> {
+/** the file's corrections (imgEffectsKey) the picture's pixels already hold */
+function fileCorrections(pic: SelectedPicture): string {
   const attrs = pic.node.attrs
+  return String((pic.kind === 'block' ? attrs.pictureFileImgFx : attrs.fileImgFx) ?? '')
+}
+
+/** the original picture behind the corrections, when the browser can draw it */
+function baseLayer(pic: SelectedPicture): string | null {
+  const attrs = pic.node.attrs
+  return (pic.kind === 'block' ? attrs.imageLayerDataUrl : attrs.layerDataUrl) as string | null
+}
+
+const blipUrl = (pic: SelectedPicture): string =>
+  String((pic.kind === 'block' ? pic.node.attrs.imageDataUrl : pic.node.attrs.dataUrl) ?? '')
+
+/**
+ * The node attributes that carry `format` (and the original picture for new corrections).
+ *
+ * A picture corrected in Word keeps its original as an HD Photo (.wdp) layer, which the
+ * browser cannot draw. Its pixels already hold the file's corrections, so a change starts
+ * from those pixels: the picture as it is becomes the layer and only the new corrections
+ * apply on top (the file's unchanged ones are already in the pixels).
+ */
+function attrsWith(pic: SelectedPicture, formatIn: PictureFormat): Record<string, unknown> {
+  const attrs = pic.node.attrs
+  const fileFx = fileCorrections(pic)
+  const base = baseLayer(pic)
+  let format = formatIn
+  let rebasedLayer: string | null = null
+  if (fileFx && !base && imgEffectsKey(format) !== fileFx) {
+    const fresh = format.imgEffects.filter((e) => !fileFx.includes(toXml(e)))
+    format = { ...format, imgEffects: fresh }
+    if (fresh.length) {
+      format.layerEmbed = heldPictureToken()
+      rebasedLayer = blipUrl(pic) || null
+    } else {
+      format.layerEmbed = ''
+    }
+  }
   // first corrections on a picture: the picture as it is becomes their original layer
   if (format.imgEffects.length && !format.layerEmbed) format.layerEmbed = heldPictureToken()
+  // a picture corrected in a file whose original layer cannot be drawn keeps its own
+  // layer reference until a correction changes it
+  const layerData =
+    base ?? rebasedLayer ?? (format.imgEffects.length && !fileFx ? blipUrl(pic) || null : null)
   if (pic.kind === 'block') {
     // an in-line picture's line makes room for what its formatting draws past it
     const W = Number(attrs.imageWidthPx)
@@ -97,25 +138,29 @@ function attrsWith(pic: SelectedPicture, format: PictureFormat): Record<string, 
           }
         : {}),
       pictureFormat: hasPictureFormatting(format) ? format : null,
-      imageLayerDataUrl:
-        (attrs.imageLayerDataUrl as string | null) ??
-        (format.imgEffects.length && !attrs.pictureFileImgFx ? attrs.imageDataUrl : null),
+      imageLayerDataUrl: layerData,
     }
   }
   return {
     ...attrs,
     xml: writePictureFormat(String(attrs.xml), format),
-    layerDataUrl:
-      (attrs.layerDataUrl as string | null) ??
-      (format.imgEffects.length && !attrs.fileImgFx ? attrs.dataUrl : null),
+    layerDataUrl: layerData,
   }
 }
 
-/** applies Picture Format operations to the selected picture, as one undoable step */
+/**
+ * Applies Picture Format operations to the selected picture, as one undoable step.
+ * Reset Picture leaves a picture corrected in Word whose original layer cannot be
+ * drawn as it is: dropping the layer would keep the corrected pixels and lose the
+ * picture's original.
+ */
 export function applyPictureFormat(editor: Editor, ops: readonly PictureOp[]): boolean {
   const pic = selectedPicture(editor)
   if (!pic || !editor.isEditable) return false
-  const format = applyPictureOps(pic.format, ops)
+  const keepFile = !!fileCorrections(pic) && !baseLayer(pic)
+  const applied = keepFile ? ops.filter((o) => o.op !== 'reset') : ops
+  if (!applied.length) return false
+  const format = applyPictureOps(pic.format, applied)
   const tr = editor.state.tr.setNodeMarkup(pic.pos, undefined, attrsWith(pic, format))
   tr.setSelection(NodeSelection.create(tr.doc, pic.pos))
   editor.view.dispatch(tr)
@@ -193,7 +238,11 @@ function pendingPictures(editor: Editor): Pending[] {
       const format = (node.attrs.pictureFormat as PictureFormat | null) ?? EMPTY_PICTURE_FORMAT
       const file = (node.attrs.pictureFileImgFx as string | null) ?? ''
       if (imgEffectsKey(format) !== file) {
-        const original = (node.attrs.imageLayerDataUrl as string | null) ?? node.attrs.imageDataUrl
+        // a picture corrected in a file whose layer cannot be drawn has the layer
+        // rebased to its own pixels when it changes (`attrsWith`), so this is the
+        // picture before the new corrections
+        const original =
+          (node.attrs.imageLayerDataUrl as string | null) ?? (file ? null : node.attrs.imageDataUrl)
         if (original) out.push({ pos, node, kind: 'block', format, original: String(original) })
       }
       return false
@@ -202,7 +251,8 @@ function pendingPictures(editor: Editor): Pending[] {
       const format = runPictureFormat(String(node.attrs.xml)) ?? EMPTY_PICTURE_FORMAT
       const file = (node.attrs.fileImgFx as string | null) ?? ''
       if (imgEffectsKey(format) !== file) {
-        const original = (node.attrs.layerDataUrl as string | null) ?? node.attrs.dataUrl
+        const original =
+          (node.attrs.layerDataUrl as string | null) ?? (file ? null : node.attrs.dataUrl)
         if (original) out.push({ pos, node, kind: 'run', format, original: String(original) })
       }
     }

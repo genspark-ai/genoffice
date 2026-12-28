@@ -281,6 +281,30 @@ describe('saving picture formatting', () => {
     expect(doc.blocks[0]!.pictureFormat).toBeUndefined()
   })
 
+  it('reads a legacy effectDag as the effect list and writes only effectLst after an edit', () => {
+    const xml = drawing(
+      '<a:effectDag><a:outerShdw blurRad="50800" dist="38100" dir="2700000"><a:srgbClr val="000000"><a:alpha val="40000"/></a:srgbClr></a:outerShdw></a:effectDag>',
+    )
+    const f = pictureFormatOf(xml)!
+    expect(f.effectLst?.c.map((e) => e.n)).toEqual(['a:outerShdw'])
+    const out = apply(xml, { op: 'glow', index: 2 })
+    expect(out).toContain('<a:effectLst>')
+    expect(out).not.toContain('a:effectDag')
+    expect(spPrOf(out).indexOf('<a:effectLst>')).toBeGreaterThan(-1)
+  })
+
+  it('keeps the rest of a:sp3d when the top bevel changes', () => {
+    const xml = drawing(
+      '<a:sp3d contourW="6350" prstMaterial="metal"><a:bevelT w="101600" h="50800" prst="hardEdge"/><a:bevelB w="25400" h="12700" prst="circle"/><a:contourClr><a:srgbClr val="FF0000"/></a:contourClr></a:sp3d>',
+    )
+    const out = apply(xml, { op: 'bevel', index: 2 })
+    expect(spPrOf(out)).toContain('<a:sp3d contourW="6350" prstMaterial="metal">')
+    expect(spPrOf(out)).toContain('<a:bevelB w="25400" h="12700" prst="circle"/>')
+    expect(spPrOf(out)).toContain('<a:contourClr><a:srgbClr val="FF0000"/></a:contourClr>')
+    expect(spPrOf(out)).toContain('<a:bevelT prst="cross"/>')
+    expect(spPrOf(out)).not.toContain('prst="hardEdge"')
+  })
+
   it('writes styles, effect extent, corrected bytes and the original layer, and reads them back', async () => {
     const parsed = await parseDocx(await buildDocx({ bodyXml: PICTURE, withImage: true }))
     const image = parsed.blocks[0]!
@@ -320,11 +344,9 @@ describe('saving picture formatting', () => {
     const layerRId = /<a14:imgLayer r:embed="([^"]+)"/.exec(docXml)![1]!
     const blipRId = /<a:blip r:embed="([^"]+)"/.exec(docXml)![1]!
     expect(blipRId).not.toBe('rId10')
-    expect(rels).toMatch(
-      new RegExp(
-        `Id="${layerRId}" Type="http://schemas.microsoft.com/office/2007/relationships/hdphoto"`,
-      ),
-    )
+    // the layer is a PNG picture: an image relationship, not an HD Photo one
+    expect(rels).toMatch(new RegExp(`Id="${layerRId}" Type="[^"]*/relationships/image"`))
+    expect(rels).not.toContain('relationships/hdphoto')
     expect(rels).toMatch(new RegExp(`Id="${blipRId}" Type="[^"]*/relationships/image"`))
     expect(effectExtent.r + effectExtent.b).toBeGreaterThan(0)
     expect(docXml).toContain(`<wp:effectExtent l="${effectExtent.l}" t="${effectExtent.t}"`)

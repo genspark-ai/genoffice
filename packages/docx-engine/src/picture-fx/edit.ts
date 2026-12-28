@@ -177,6 +177,22 @@ function ensureLine(f: PictureFormat): FxEl {
 const sceneThreePt = (): FxEl => parseEl(SCENE_THREE_PT)!
 const geomOf = (prst: string): FxEl => el('a:prstGeom', { prst: prst || 'rect' }, [el('a:avLst')])
 
+/** schema order of a:sp3d children */
+const SP3D_ORDER = ['a:bevelT', 'a:bevelB', 'a:extrusionClr', 'a:contourClr', 'a:extLst'] as const
+
+/** sets (or clears) the top bevel, keeping the rest of the a:sp3d: contour, bottom bevel, extrusion and its attributes */
+function setBevelTop(f: PictureFormat, bevel: FxEl | null): void {
+  const sp = f.sp3d ?? el('a:sp3d')
+  removeAll(sp, ['a:bevelT'])
+  if (bevel) insertOrdered(sp, bevel, SP3D_ORDER)
+  if (!sp.c.length && !sp.a.length) {
+    f.sp3d = null
+    return
+  }
+  f.sp3d = sp
+  if (bevel) f.scene3d ??= sceneThreePt()
+}
+
 /** applies the operations to a copy of the formatting */
 export function applyPictureOps(format: PictureFormat, ops: readonly PictureOp[]): PictureFormat {
   const f = cloneFormat(format)
@@ -302,16 +318,10 @@ function applyOne(f: PictureFormat, o: PictureOp): void {
       break
     case 'bevel':
       if (o.index === null) {
-        if (f.sp3d) {
-          removeAll(f.sp3d, ['a:bevelT'])
-          if (!f.sp3d.c.length && !f.sp3d.a.length) f.sp3d = null
-        }
+        setBevelTop(f, null)
       } else {
         const prst = BEVEL_PRESETS[o.index % BEVEL_PRESETS.length]!
-        f.sp3d = parseEl(
-          `<a:sp3d><a:bevelT${prst === 'circle' ? '' : ` prst="${prst}"`}/></a:sp3d>`,
-        )
-        f.scene3d ??= sceneThreePt()
+        setBevelTop(f, prst === 'circle' ? el('a:bevelT') : el('a:bevelT', { prst }))
       }
       break
     case 'effectsPreset': {
@@ -365,13 +375,15 @@ function applyOne(f: PictureFormat, o: PictureOp): void {
       break
     case 'bevelCustom':
       if (o.width <= 0 && o.height <= 0) {
-        applyOne(f, { op: 'bevel', index: null })
+        setBevelTop(f, null)
       } else {
         const prst = o.preset && o.preset !== 'circle' ? ` prst="${o.preset}"` : ''
-        f.sp3d = parseEl(
-          `<a:sp3d><a:bevelT w="${round(o.width * 12700)}" h="${round(o.height * 12700)}"${prst}/></a:sp3d>`,
+        setBevelTop(
+          f,
+          parseEl(
+            `<a:bevelT w="${round(o.width * 12700)}" h="${round(o.height * 12700)}"${prst}/>`,
+          ),
         )
-        f.scene3d ??= sceneThreePt()
       }
       break
     case 'geometry':

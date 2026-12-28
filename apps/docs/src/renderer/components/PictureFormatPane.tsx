@@ -67,7 +67,7 @@ import {
   pictureFormatState,
   type PictureOp,
 } from '@genoffice/docx-engine/picture-fx'
-import { applyPictureFormat, previewPictureFormat, selectedPicture } from '../editor/picture-format'
+import { previewPictureFormat, selectedPicture } from '../editor/picture-format'
 import { pictureFxScheme } from '../editor/picture-fx-view'
 
 type RunCommand = (id: ActionCommandId, payload?: string) => void
@@ -287,7 +287,7 @@ export function PictureFormatPane({
   const fxDisabled = !fs.editable || !pic
   const applyFx = (ops: PictureOp[]) => {
     previewPictureFormat(target, null)
-    applyPictureFormat(target, ops)
+    run('picture-format', JSON.stringify(ops))
   }
   const previewFx = (ops: PictureOp[]) => previewPictureFormat(target, ops)
   const fxField = (

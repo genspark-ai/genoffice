@@ -796,8 +796,6 @@ export interface SaveOptions {
 const HYPERLINK_REL_TYPE =
   'http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink'
 const IMAGE_REL_TYPE = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/image'
-/** the original picture of the picture corrections (a14:imgLayer) */
-const HDPHOTO_REL_TYPE = 'http://schemas.microsoft.com/office/2007/relationships/hdphoto'
 const HF_REL_TYPE = {
   header: 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/header',
   footer: 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer',
@@ -1376,11 +1374,12 @@ export async function saveDocx(
     }
     return xml
       .replace(
-        // the original picture behind the corrections is an HD Photo relationship
+        // the original picture behind the corrections (a PNG/JPEG/GIF picture: the image
+        // relationship, like any other picture part; HD Photo is not one of the formats we write)
         new RegExp(`(<a14:imgLayer\\b[^>]*?\\br:embed=")(${NEW_PICTURE_TOKEN_PREFIX}[0-9]+)"`, 'g'),
         (whole, head: string, token: string) => {
           const picture = pictures[token]
-          return picture ? `${head}${embedImageMedia(picture, HDPHOTO_REL_TYPE)}"` : whole
+          return picture ? `${head}${embedImageMedia(picture)}"` : whole
         },
       )
       .replace(

@@ -378,18 +378,44 @@ export function shouldPruneClones(clones: number, blocks: number, elements: numb
  * but the clone hides/drops them, so the grown spans would swallow real rows.
  */
 export function cloneBlockHtml(el: HTMLElement): string {
-  if (!el.querySelector('tr.page-gap, tr.page-repeat-header, [data-base-rowspan]')) {
+  const fx = el.querySelector(
+    'canvas.doc-picture-fx, [data-picture-fx], [data-picture-fx-key], .doc-picture-fx-ready',
+  )
+  if (!el.querySelector('tr.page-gap, tr.page-repeat-header, [data-base-rowspan]') && !fx) {
     return el.outerHTML
   }
-  return cleanedClone(el).outerHTML
+  // the pixels live only in the live canvas: read them before cloning
+  const rendered = fx
+    ? Array.from(el.querySelectorAll<HTMLCanvasElement>('canvas.doc-picture-fx')).map((canvas) =>
+        canvas.toDataURL('image/png'),
+      )
+    : []
+  return cleanedClone(el, rendered).outerHTML
 }
 
-function cleanedClone(el: HTMLElement): HTMLElement {
+function cleanedClone(el: HTMLElement, rendered: string[] = []): HTMLElement {
   const tmp = el.cloneNode(true) as HTMLElement
   const added = `tr.page-gap, tr.page-repeat-header, ${COLUMN_TABLE_PARTS}`
   for (const el of Array.from(tmp.querySelectorAll(added))) el.remove()
   for (const td of Array.from(tmp.querySelectorAll('[data-base-rowspan]'))) {
     td.setAttribute('rowspan', td.getAttribute('data-base-rowspan')!)
+  }
+  // a rendered picture lives in a canvas, and the markup of a canvas carries no
+  // pixels: the clone gets the rendered pixels as an image, so print and export
+  // show the picture and not an empty box
+  const canvases = Array.from(tmp.querySelectorAll<HTMLCanvasElement>('canvas.doc-picture-fx'))
+  canvases.forEach((canvas, i) => {
+    const img = document.createElement('img')
+    img.className = canvas.className
+    img.alt = ''
+    const style = canvas.getAttribute('style')
+    if (style) img.setAttribute('style', style)
+    img.src = rendered[i] ?? ''
+    canvas.replaceWith(img)
+  })
+  // the render key of a run picture is a data URL: keep it out of the markup
+  for (const node of Array.from(tmp.querySelectorAll('[data-picture-fx-key]'))) {
+    node.removeAttribute('data-picture-fx-key')
   }
   return tmp
 }
