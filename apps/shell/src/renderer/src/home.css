@@ -2960,6 +2960,22 @@ button.kb-ask-card-name:hover {
   white-space: nowrap;
 }
 
+.kb-ask-thread-exp {
+  display: inline-flex;
+  align-items: center;
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
+  padding: 2px 0 2px 4px;
+  border-radius: var(--radius-6);
+  cursor: pointer;
+}
+
+.kb-ask-thread-exp:hover {
+  background: var(--hover);
+  color: var(--accent);
+}
+
 .kb-ask-thread-del {
   border: 0;
   background: transparent;
@@ -2990,4 +3006,21 @@ button.kb-ask-card-name:hover {
 .kb-ask-thread-new:hover {
   background: var(--hover);
   color: var(--text);
+}
+
+.kb-ask-thread-all {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-muted);
+  padding: 3px 8px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.kb-ask-thread-all:hover {
+  background: var(--hover);
+  color: var(--accent);
 }
