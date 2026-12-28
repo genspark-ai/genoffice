@@ -10,7 +10,11 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 const mocks = vi.hoisted(() => ({
   handlers: new Map<string, (...args: never[]) => unknown>(),
   windows: [] as Array<Record<string, any>>,
-  printSlidesHtml: vi.fn(async (_html: string, _win: unknown) => ({ ok: true })),
+  printSlidesHtml: vi.fn(
+    async (_html: string, _win: unknown, _platform?: NodeJS.Platform, _printOptions?: unknown) => ({
+      ok: true,
+    }),
+  ),
   printPdfViaCups: vi.fn(async (_pdf: Buffer, _job: Record<string, unknown>) => ({ ok: true })),
 }))
 
