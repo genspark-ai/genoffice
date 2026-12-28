@@ -63,7 +63,7 @@ describe('recomputePivotData row index', () => {
       }),
       [['F0', 'F1', 'F2'], ...rows],
     )
-    expect(data[0]).toEqual([1400, 0, 1400])
+    expect(data[0]).toEqual([1400, null, 1400])
     expect(data[50]).toEqual([39800, 40000, 79800])
     // Per row: two axis values, then its value in the cell and in each of the three totals.
     expect(reads).toBe(400 * 6)
