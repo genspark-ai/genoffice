@@ -577,6 +577,7 @@ import { installExcel365Functions } from './excel-365-functions'
 import { installEmptyMaxArgumentFix } from './empty-max-argument'
 import { installFailedFormulaFix } from './failed-formula'
 import { installFormulaLocaleCoercion } from './formula-locale-coercion'
+import { installBondFix } from './bond-functions'
 import { installCouponFix } from './coupon-functions'
 import { installCriteriaCompareCacheFix } from './criteria-compare-cache'
 import { installRangeAggregateCache } from './range-aggregate-cache'
@@ -2902,6 +2903,8 @@ export function App({
     const runningTotalsDisposable = installRunningTotals(runtime)
     // TODAY is the local date, and EDATE stays within the month.
     const dateFunctionsDisposable = installDateFunctions(runtime)
+    // PRICE and YIELD use the coupon dates of COUPPCD.
+    const bondDisposable = installBondFix(runtime)
     // The coupons of a bond that matures on 29 February aren't on 1 March.
     const couponDisposable = installCouponFix(runtime)
     // OFFSET(A1,0,0,2.5,1) has two rows.
@@ -4712,6 +4715,7 @@ export function App({
       runningTotalsDisposable.dispose()
       emptyArgumentDisposable.dispose()
       dateFunctionsDisposable.dispose()
+      bondDisposable.dispose()
       couponDisposable.dispose()
       offsetDisposable.dispose()
       failedFormulaDisposable.dispose()
