@@ -10,6 +10,7 @@ import type { ParaFrame } from '@genoffice/docx-engine'
 import type { Node as ProseMirrorNode } from '@tiptap/pm/model'
 import { Plugin, PluginKey } from '@tiptap/pm/state'
 import { Decoration, DecorationSet, type EditorView } from '@tiptap/pm/view'
+import { createLineRectsCache } from '../pagination-lines'
 import { DOC_CSS_COMMITTED_EVENT, WRAP_WIDTHS_COMMITTED_EVENT } from './cjk-punct-shrink'
 import { frameFloatSide, type FrameTextSide } from './para-frame'
 
@@ -22,6 +23,8 @@ export interface FrameGroup {
 
 /** where a frame's height ends, by the first member's position */
 export interface FrameFill {
+  /** Vertical positions inside an auto-height page frame, in unzoomed px. */
+  offsets?: number[]
   /** index of the member that takes what is left of the height; later ones are past it */
   at: number
   /** px left for that member */
@@ -34,6 +37,7 @@ type Fills = ReadonlyMap<number, FrameFill>
 export const frameGroupKey = new PluginKey<Fills>('frameGroup')
 
 const groupsOf = new WeakMap<ProseMirrorNode, FrameGroup[]>()
+const pageFramesOf = new WeakMap<ProseMirrorNode, FrameGroup[]>()
 
 /** Word keeps paragraphs in one frame across differing hSpace/vSpace/anchorLock */
 function geometryKey(
@@ -54,6 +58,7 @@ function geometryKey(
       f.wrap ?? '',
       f.xAlign ?? '',
       f.yAlign ?? '',
+      f.pagePositioned ?? '',
       node.attrs.frameTextSide ?? '',
     ].join('/')
     return { key, frame: f, textSide: node.attrs.frameTextSide ?? null }
@@ -67,26 +72,32 @@ export function frameGroups(doc: ProseMirrorNode): FrameGroup[] {
   if (groups) return groups
   groups = []
   const found = groups
+  const pages: FrameGroup[] = []
   const scan = (parent: ProseMirrorNode, start: number) => {
     let open: (FrameGroup & { key: string }) | null = null
+    const finish = () => {
+      if (!open) return
+      if (open.members.length > 1) found.push(open)
+      if (parent === doc && open.frame.pagePositioned) pages.push(open)
+    }
     parent.forEach((child, offset) => {
       // a stray bookmark end between two paragraphs shows nothing and splits nothing
       if (child.attrs.invisibleMarker) return
       const pos = start + offset
       const g = geometryKey(child)
-      if (g && open && open.key === g.key) {
+      if (g && open && open.key === g.key && !child.attrs.pageBreakBefore) {
         open.members.push(pos)
         return
       }
-      if (open && open.members.length > 1) found.push(open)
+      finish()
       open = g ? { ...g, members: [pos] } : null
       if (!child.isTextblock && !child.isLeaf) scan(child, pos + 1)
     })
-    const last = open as (FrameGroup & { key: string }) | null
-    if (last && last.members.length > 1) found.push(last)
+    finish()
   }
   scan(doc, 0)
   groupsOf.set(doc, groups)
+  pageFramesOf.set(doc, pages)
   return groups
 }
 
@@ -181,7 +192,9 @@ class FrameGroupView {
   private measure() {
     const { view } = this
     if (!view.dom.isConnected) return
-    const groups = frameGroups(view.state.doc).filter((g) => g.frame.hTwips)
+    const groups = frameGroups(view.state.doc).filter(
+      (g) => g.frame.hTwips || g.frame.pagePositioned,
+    )
     const applied = frameGroupKey.getState(view.state) ?? new Map<number, FrameFill>()
     if (groups.length === 0 && applied.size === 0) return
     // PDF export parks the editor subtree: a layout read would lay it out again per print chunk
@@ -211,6 +224,8 @@ class FrameGroupView {
       const same =
         !!had &&
         had.at === now.at &&
+        had.offsets?.length === now.offsets?.length &&
+        (!now.offsets || now.offsets.every((y, i) => Math.abs(y - had.offsets![i]) < 0.1)) &&
         Math.abs(now.rest - had.rest) < 0.5 &&
         Math.abs((now.gap ?? 0) - (had.gap ?? 0)) < 0.5
       if (!same) changed = true
@@ -225,6 +240,33 @@ class FrameGroupView {
     const els = g.members.map((pos) => this.view.nodeDOM(pos))
     const first = els[0]
     if (!(first instanceof HTMLElement) || first.offsetWidth === 0) return null
+    if (g.frame.pagePositioned) {
+      if (!first.parentElement?.classList.contains('doc-frame-anchor')) return null
+      // Each paragraph is absolutely positioned. Use its natural line boxes
+      // and the larger of adjacent paragraph spacings, never its shifted Y.
+      let bottom = 0
+      let after = 0
+      const offsets: number[] = []
+      for (const [i, el] of els.entries()) {
+        if (!(el instanceof HTMLElement)) return null
+        const css = getComputedStyle(el)
+        const before = parseFloat(css.marginTop) || 0
+        const y = bottom + Math.max(before, after)
+        offsets.push(y - before)
+        const height = parseFloat(css.height) || el.offsetHeight
+        const attrs = this.view.state.doc.nodeAt(g.members[i])?.attrs
+        const pitch = attrs?.lineRule === 'exact' ? px(Number(attrs.lineRawTwips)) : 0
+        // A fallback CJK face can extend the measured single line beyond the
+        // exact pitch. Don't compound that overhang down a column of numbers.
+        if (pitch > 0) {
+          const zoom = el.getBoundingClientRect().width / el.offsetWidth || 1
+          const lines = height < 1.5 * pitch ? 1 : createLineRectsCache()(el, zoom).length
+          bottom = y + Math.max(1, lines) * pitch
+        } else bottom = y + height
+        after = parseFloat(css.marginBottom) || 0
+      }
+      return { at: els.length - 1, rest: 0, offsets }
+    }
     const top = first.getBoundingClientRect().top
     // the boxes are drawn zoomed
     const drawn = first.getBoundingClientRect().width / first.offsetWidth || 1
@@ -272,9 +314,35 @@ export const FrameGroupExtension = Extension.create({
         props: {
           decorations(state) {
             const groups = frameGroups(state.doc)
-            if (groups.length === 0) return null
+            const pages = pageFramesOf.get(state.doc) ?? []
+            if (groups.length === 0 && pages.length === 0) return null
             const fills = frameGroupKey.getState(state)
             const decos: Decoration[] = []
+            // Keep a zero-height anchor in document order. The page-relative
+            // float pass can then place the editable paragraph in both the
+            // continuous editor and each print clone, even after reflow.
+            for (const { frame, members } of pages) {
+              const offsets = fills?.get(members[0])?.offsets
+              members.forEach((pos, i) => {
+                const node = state.doc.nodeAt(pos)!
+                const left = Number(node.attrs.indentLeft ?? 0)
+                const right = Number(node.attrs.indentRight ?? 0)
+                decos.push(
+                  Decoration.node(pos, pos + node.nodeSize, {
+                    nodeName: 'div',
+                    class: node.attrs.pageBreakBefore
+                      ? 'doc-frame-anchor page-break-before'
+                      : 'doc-frame-anchor',
+                    'data-pv-pagerel': '1',
+                    style: [
+                      `--frame-top:calc(${pt(frame.yTwips)} + ${offsets?.[i] ?? 0}px - var(--doc-margin-top,0px))`,
+                      `--frame-left:${pt(left)}`,
+                      `--frame-width:${pt(Math.max(1, frame.wTwips - left - right))}`,
+                    ].join(';'),
+                  }),
+                )
+              })
+            }
             for (const g of groups) {
               const fill = fills?.get(g.members[0])
               g.members.forEach((pos, i) => {

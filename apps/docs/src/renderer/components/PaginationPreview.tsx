@@ -56,6 +56,7 @@ import {
   type NoteColumns,
 } from '../note-columns'
 import { syncPreviewLineNumbers } from '../editor/line-numbers'
+import { unobserved } from '../editor/unobserved'
 import { syncPreviewColumnRules } from '../editor/column-rules'
 import type { EditorView } from '@tiptap/pm/view'
 import { revWhen, type AnchorBlock } from '../editor/margin-annotations'
@@ -804,18 +805,20 @@ export function PaginationPreview({
       )
       // stamp each page-pinned box's owning page on its canvas wrapper before
       // cloning so the per-page CSS rules can hide the copies on other pages
-      for (const f of floats) {
-        if (f.pinned) {
-          const wrap = f.el.closest<HTMLElement>('.doc-protected-pagepinned')
-          if (wrap) wrap.dataset.pinPage = String(boxPage(f))
-        } else if (f.pageRelV) {
-          // page-relative V boxes ride every clone too (absolute boxes ignore
-          // the pv-clip overflow): nearby pages showed visible duplicates —
-          // a cover band re-painted over the TOC two pages later (real_run2/69).
-          // Stamped per box: sibling boxes of one anchor can own different pages.
-          f.el.dataset.pinPage = String(boxPage(f))
+      unobserved(pm, () => {
+        for (const f of floats) {
+          if (f.pinned) {
+            const wrap = f.el.closest<HTMLElement>('.doc-protected-pagepinned')
+            if (wrap) wrap.dataset.pinPage = String(boxPage(f))
+          } else if (f.pageRelV) {
+            // page-relative V boxes ride every clone too (absolute boxes ignore
+            // the pv-clip overflow): nearby pages showed visible duplicates —
+            // a cover band re-painted over the TOC two pages later (real_run2/69).
+            // Stamped per box: sibling boxes of one anchor can own different pages.
+            f.el.dataset.pinPage = String(boxPage(f))
+          }
         }
-      }
+      })
       // wrappers whose every box is page-relative V get un-positioned in the
       // preview (like pinned covers): the boxes escape the pv-clip — sized to
       // the page's flow content, it cut a page-bottom cover band clean off —

@@ -2385,31 +2385,37 @@ export function syncFloatShifts(
     const block = el.closest<HTMLElement>('.doc-col-block')
     return block ? parseFloat(getComputedStyle(block).getPropertyValue('--col-dy')) || 0 : 0
   }
-  floats.forEach((f, i) => {
-    // page-absolute V boxes render on their ANCHOR's page at the page-relative
-    // Y (Word): pinned tops already are page coords, pageRelV tops carry the
-    // anchor position. Flow-positioned boxes keep their virtual Y, offset by
-    // the gaps above their anchor (or above the box itself once it spills).
-    const abs = !!(f.pinned || f.pageRelV)
-    const ref = abs || anchorPageHolds(f) ? (f.anchorTop ?? f.top) + 0.5 : f.top
-    const place = layout ? fromCuts(ref, abs) : fromDom(ref, abs)
-    if (layout && gaps) {
-      const dom = fromDom(ref, abs)
-      const widgetTop = place.widgetTop ?? place.pageStart
-      if (Math.abs(dom.pageStart - widgetTop) >= 0.5 || Math.abs(dom.above - place.above) > 1)
-        pageReaderShadow.report(
-          'floatShift',
-          `${dom.pageStart.toFixed(1)}+${dom.above.toFixed(1)}`,
-          `${widgetTop.toFixed(1)}+${place.above.toFixed(1)}`,
-          `ref ${ref.toFixed(1)}`,
-        )
-    }
-    const { above, pageStart, pagePush } = place
-    // page-edge V offsets count from the pgMar top, not the header-pushed flow start
-    const rel = f.pageRelV ? f.top - (f.anchorTop ?? 0) - (f.pageRelFromPage ? pagePush : 0) : f.top
-    const desired = origin + (pageStart + rel + (abs ? 0 : columnShiftOf(f.el))) * factor + above
-    writeFloatShift(f.el, appliedFloatShift(f.el) + (desired - curTops[i]) / factor)
-  })
+  // A floating frame is an editable paragraph. Observed style writes to
+  // its DOM would reparse it and undo the page shift.
+  unobserved(pm, () =>
+    floats.forEach((f, i) => {
+      // page-absolute V boxes render on their ANCHOR's page at the page-relative
+      // Y (Word): pinned tops already are page coords, pageRelV tops carry the
+      // anchor position. Flow-positioned boxes keep their virtual Y, offset by
+      // the gaps above their anchor (or above the box itself once it spills).
+      const abs = !!(f.pinned || f.pageRelV)
+      const ref = abs || anchorPageHolds(f) ? (f.anchorTop ?? f.top) + 0.5 : f.top
+      const place = layout ? fromCuts(ref, abs) : fromDom(ref, abs)
+      if (layout && gaps) {
+        const dom = fromDom(ref, abs)
+        const widgetTop = place.widgetTop ?? place.pageStart
+        if (Math.abs(dom.pageStart - widgetTop) >= 0.5 || Math.abs(dom.above - place.above) > 1)
+          pageReaderShadow.report(
+            'floatShift',
+            `${dom.pageStart.toFixed(1)}+${dom.above.toFixed(1)}`,
+            `${widgetTop.toFixed(1)}+${place.above.toFixed(1)}`,
+            `ref ${ref.toFixed(1)}`,
+          )
+      }
+      const { above, pageStart, pagePush } = place
+      // page-edge V offsets count from the pgMar top, not the header-pushed flow start
+      const rel = f.pageRelV
+        ? f.top - (f.anchorTop ?? 0) - (f.pageRelFromPage ? pagePush : 0)
+        : f.top
+      const desired = origin + (pageStart + rel + (abs ? 0 : columnShiftOf(f.el))) * factor + above
+      writeFloatShift(f.el, appliedFloatShift(f.el) + (desired - curTops[i]) / factor)
+    }),
+  )
 }
 
 /**
@@ -3074,8 +3080,10 @@ export function alignGapHfStrips(pm: HTMLElement, bodyLeftPx: number, factor: nu
 
 /** remove all float display shifts (leaving print view) */
 export function clearFloatShifts(pm: HTMLElement): void {
-  for (const el of Array.from(pm.querySelectorAll<HTMLElement>('[data-page-float-dy]'))) {
-    floatShiftTarget(el).style.removeProperty('--page-float-dy')
-    delete el.dataset.pageFloatDy
-  }
+  unobserved(pm.querySelector('.ProseMirror') ?? pm, () => {
+    for (const el of Array.from(pm.querySelectorAll<HTMLElement>('[data-page-float-dy]'))) {
+      floatShiftTarget(el).style.removeProperty('--page-float-dy')
+      delete el.dataset.pageFloatDy
+    }
+  })
 }

@@ -739,6 +739,8 @@ export type ParaBorderSides = Partial<Record<'t' | 'b' | 'l' | 'r', ParaBorderLi
  * instead of clipping.
  */
 export interface ParaFrame {
+  /** Auto-height, unwrapped frame with explicit page coordinates (including zero). */
+  pagePositioned?: true
   /** frame width (w:w); text wraps inside it */
   wTwips: number
   /** frame height (w:h); omit for auto height */
@@ -2456,7 +2458,16 @@ export interface Block {
   /** data URL for inline display (type === 'image', or the packaged OLE preview on passthrough) */
   imageDataUrl?: string
   /** further VML pictures sharing one paragraph (PDF-to-DOCX page-anchored table grids), display-only */
-  vmlExtraPictures?: Array<Partial<Block> & { imageDataUrl: string }>
+  vmlExtraPictures?: Array<{
+    imageDataUrl: string
+    imageWidthPx: number
+    imageHeightPx: number
+    imageOffsetXEmu: number
+    imageOffsetYEmu: number
+    imageWrap: 'behind' | 'front'
+    imageRelH: 'page' | 'margin'
+    imageRelV: 'page' | 'margin'
+  }>
   /** the same picture as the SVG its blip names (svgBlip): drawn instead of the bitmap, never saved from */
   imageVectorUrl?: string
   /** the picture's part is a metafile (EMF / WMF): imageDataUrl is a bitmap drawn from it */

@@ -48,15 +48,19 @@ export function frameTextSide(
  * box floated at its horizontal position (page-anchored x is measured from the
  * page edge, so the section's left margin is subtracted through the
  * --doc-margin-left variable); body text wraps beside it for wrap=around/
- * through/tight/auto. Vertical anchors other than "text" are approximated by the
- * frame's flow position.
+ * through/tight/auto. The frame-group wrapper and paginator place explicit
+ * page coordinates vertically. Other non-text anchors stay in flow.
  */
 export function paraFrameCss(
   frame: ParaFrame,
   dir: TextFlowDirection | null | undefined,
   textSide?: FrameTextSide | null,
 ): { classes: string[]; styles: string[] } {
-  const styles: string[] = ['box-sizing:border-box', `width:${pt(frame.wTwips)}`]
+  const width = pt(frame.wTwips)
+  const styles: string[] = [
+    'box-sizing:border-box',
+    frame.pagePositioned ? `width:var(--frame-width,${width})` : `width:${width}`,
+  ]
   const flow = textFlowCss(dir)
   if (frame.hTwips) {
     // sideways text: the height is the line length, so it is fixed even for
