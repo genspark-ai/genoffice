@@ -286,6 +286,21 @@ body.overlay-title-bar .tab-bar-drag-spacer {
   opacity: 0.55;
 }
 
+/* lightweight loading state while a newly opened editor view paints */
+.tab-item.tab-loading .tab-icon {
+  animation: tab-loading-pulse 1s ease-in-out infinite;
+}
+
+@keyframes tab-loading-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.3;
+  }
+}
+
 /* as an icon alone, the icon is what says the tab is asleep */
 .tab-item.tab-dormant.tab-icon-only .tab-icon {
   opacity: 0.55;

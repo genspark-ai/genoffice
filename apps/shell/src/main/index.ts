@@ -4878,6 +4878,9 @@ function createShellWindow(): void {
     () => currentUiScale,
   )
   tabManager = manager
+  // A Docs renderer reports its first painted frame; reveal the new tab only
+  // then so an OS file drop never flashes a blank white WebContentsView (#3457).
+  ipcMain.on('app:tab-ready', (event) => manager.revealReadyTab(event.sender.id))
   const hoverCard = createTabHoverCard(win, () => tabStripHeight(currentUiScale))
   tabHoverCard = hoverCard
   win.once('closed', () => {
@@ -5151,7 +5154,7 @@ function showAppWarning(message: string): void {
  * can host the drop target, so the shell must reveal itself after opening.
  */
 const droppedFilesDeps = (placement?: DocsDropPlacement) => ({
-  openDocumentPath: (path: string) => openDocumentPath(path, placement),
+  openDocumentPath: (path: string) => openDocumentPath(path, placement, false, true),
   revealShellWindow,
   showWarning: showAppWarning,
   unsupportedMessage: (exts: string[]) =>
@@ -5184,8 +5187,9 @@ function openDocumentPath(
   filePath: string,
   placement?: DocsDropPlacement,
   background = false,
+  deferReveal = false,
 ): boolean {
-  const opened = routeDocumentPath(filePath, placement, background)
+  const opened = routeDocumentPath(filePath, placement, background, deferReveal)
   if (opened) {
     recordStarPromptDocOpen()
     // extension only — never the file name or path
@@ -5224,6 +5228,8 @@ function routeDocumentPath(
   placement?: DocsDropPlacement,
   /** add the tab without showing it; an already open one stays where it is (genoffice#2990) */
   background = false,
+  /** defer revealing a new Docs view until its renderer paints (OS drops, #3457) */
+  deferReveal = false,
 ): boolean {
   if (!existsSync(filePath)) return false
   // a detached editor window already shows this file — focus it, never a second
@@ -5238,7 +5244,10 @@ function routeDocumentPath(
       if (!background) tabManager.activateTab(existing)
     } else if (background) tabManager.addBackgroundTab('docs', filePath)
     else {
-      const newTabId = tabManager.openDocsTab(filePath, placement)
+      const newTabId = tabManager.openDocsTab(filePath, {
+        ...placement,
+        deferReveal,
+      })
       // Advance only for new tabs so existing files keep their positions.
       if (placement) placement.afterTabId = newTabId
     }

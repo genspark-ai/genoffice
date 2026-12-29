@@ -1451,3 +1451,38 @@ describe('tab sleep (background renderers released to free memory)', () => {
     expect(manager.list().some((t) => t.id === a)).toBe(false)
   })
 })
+
+describe('deferred reveal for dragged-in Docs files (#3457)', () => {
+  it('keeps the previous view visible until the renderer reports its first paint', () => {
+    const first = manager.openDocsTab('/first.docx')
+    const firstView = lastCreatedView(createDocsView)
+    firstView.setVisible.mockClear()
+
+    const second = manager.openDocsTab('/second.docx', { deferReveal: true })
+    const secondView = lastCreatedView(createDocsView)
+    expect(manager.list().find((t) => t.id === second)).toMatchObject({
+      active: true,
+      loading: true,
+      filePath: '/second.docx',
+    })
+    // neither view was hidden/shown by activation yet: the previous one stays on screen
+    expect(firstView.setVisible).not.toHaveBeenCalledWith(false)
+    expect(secondView.setVisible).not.toHaveBeenCalledWith(true)
+
+    manager.revealReadyTab(secondView.webContents.id)
+    expect(firstView.setVisible).toHaveBeenLastCalledWith(false)
+    expect(secondView.setVisible).toHaveBeenLastCalledWith(true)
+    expect(manager.list().find((t) => t.id === second)?.loading).toBeUndefined()
+    expect(manager.list().find((t) => t.id === first)?.active).toBe(false)
+  })
+
+  it('cancels a pending reveal when the user switches away', () => {
+    const first = manager.openDocsTab('/first.docx')
+    const second = manager.openDocsTab('/second.docx', { deferReveal: true })
+    const secondView = lastCreatedView(createDocsView)
+    manager.activateTab(first)
+    expect(manager.list().find((t) => t.id === second)?.loading).toBeUndefined()
+    manager.revealReadyTab(secondView.webContents.id)
+    expect(manager.list().find((t) => t.id === first)?.active).toBe(true)
+  })
+})

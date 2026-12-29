@@ -15,6 +15,8 @@ export interface TabSummary {
   filePath?: string
   /** renderer released to free memory; reopens its file when shown */
   dormant?: boolean
+  /** freshly opened tab whose editor view has not painted yet */
+  loading?: boolean
   /** excluded from sleeping (tab context menu) */
   pinned?: boolean
 }
