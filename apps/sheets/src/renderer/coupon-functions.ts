@@ -41,7 +41,7 @@ const isFebruaryEnd = (date: Date): boolean => date.getUTCMonth() === 1 && isMon
 const monthsBetween = (from: Date, to: Date): number =>
   (to.getUTCFullYear() - from.getUTCFullYear()) * 12 + to.getUTCMonth() - from.getUTCMonth()
 
-interface Coupons {
+export interface Coupons {
   /// The last coupon date on or before the settlement.
   previous: number
   /// The first coupon date after the settlement.
@@ -88,7 +88,7 @@ function actualPeriodDays(settlement: number, maturity: number, frequency: numbe
 /// 31st as the 30th. The US one also does that with the end of February, but
 /// with the second date only if the first one was moved too. For a whole coupon
 /// period Excel moves both.
-function days360(from: number, to: number, method: 'european' | 'us' | 'period'): number {
+export function days360(from: number, to: number, method: 'european' | 'us' | 'period'): number {
   const start = dateOf(from)
   const end = dateOf(to)
   let startDay = start.getUTCDate()
@@ -140,23 +140,23 @@ const calculations: [name: string, calculate: Calculation][] = [
   [FUNCTION_NAMES_FINANCIAL.COUPDAYSNC, daysToCoupon],
 ]
 
-export function createCouponExecutors(): BaseFunction[] {
-  const builtinOf = (
-    functions: readonly (readonly unknown[])[],
-    name: string,
-  ): FunctionCtor | undefined =>
-    functions.find(([, builtinName]) => builtinName === name)?.[0] as FunctionCtor | undefined
-  const DaysBuiltin = builtinOf(functionDate, FUNCTION_NAMES_DATE.DAYS)
-  if (!DaysBuiltin) return []
-  const daysFunction = new DaysBuiltin(FUNCTION_NAMES_DATE.DAYS)
-  // DAYS since serial 0 reads a date like the builtins do, date text included.
-  const serialOf = (date: BaseValueObject): number =>
-    Number(
-      (
-        daysFunction.calculate(scalar(date), NumberValueObject.create(0)) as BaseValueObject
-      ).getValue(),
-    )
+export function builtinOf(
+  functions: readonly (readonly unknown[])[],
+  name: string,
+): FunctionCtor | undefined {
+  return functions.find(([, builtinName]) => builtinName === name)?.[0] as FunctionCtor | undefined
+}
 
+const DaysBuiltin = builtinOf(functionDate, FUNCTION_NAMES_DATE.DAYS)
+const daysFunction = DaysBuiltin && new DaysBuiltin(FUNCTION_NAMES_DATE.DAYS)
+
+/// DAYS since serial 0 reads a date like the builtins do, date text included.
+export function serialOf(date: BaseValueObject): number {
+  const days = daysFunction?.calculate(scalar(date), NumberValueObject.create(0))
+  return Number((days as BaseValueObject | undefined)?.getValue())
+}
+
+export function createCouponExecutors(): BaseFunction[] {
   return calculations.flatMap(([name, calculate]) => {
     const Builtin = builtinOf(functionFinancial, name)
     if (!Builtin) return []

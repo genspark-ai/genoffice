@@ -585,6 +585,7 @@ import { installIrrFix } from './irr-function'
 import { installLargeSamples } from './large-samples'
 import { installRateFallback } from './rate-function'
 import { installYearfracFix } from './yearfrac-function'
+import { installAccrintFix } from './accrint-function'
 import { installLookupArrayVectorFix } from './lookup-vector'
 import { installOffsetFix } from './offset-function'
 import {
@@ -2886,6 +2887,8 @@ export function App({
     const dbFunctionDisposable = installDbFix(runtime)
     // YEARFRAC basis 1 counts one whole year as 1, not 0.9986.
     const yearfracDisposable = installYearfracFix(runtime)
+    // ACCRINT counts the real days for actual/actual.
+    const accrintDisposable = installAccrintFix(runtime)
     // =MAX(A1,) is at least 0, because the empty argument is 0.
     const emptyMaxArgumentDisposable = installEmptyMaxArgumentFix(runtime)
     // LOOKUP over a 2-D lookup_vector still answers from result_vector, the
@@ -4702,6 +4705,7 @@ export function App({
       largeSamplesDisposable.dispose()
       dbFunctionDisposable.dispose()
       yearfracDisposable.dispose()
+      accrintDisposable.dispose()
       emptyMaxArgumentDisposable.dispose()
       lookupVectorDisposable.dispose()
       ifsEmptySetDisposable.dispose()
