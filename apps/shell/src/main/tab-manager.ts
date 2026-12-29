@@ -454,6 +454,9 @@ export class TabManager {
       // WebContentsView. Showing it before its first paint flashes a blank
       // white screen, so keep the previous view on screen and reveal this one
       // as soon as the Docs renderer says it has painted (issue #3457).
+      // A multi-file drop calls this once per file: cancel the previous
+      // pending reveal so its loading flag and fallback timer do not leak.
+      this.cancelPendingDocsReveal()
       this.activeId = id
       const wcId = view.webContents.id
       this.pendingDocsReveal = {

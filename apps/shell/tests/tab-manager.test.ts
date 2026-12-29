@@ -1485,4 +1485,33 @@ describe('deferred reveal for dragged-in Docs files (#3457)', () => {
     manager.revealReadyTab(secondView.webContents.id)
     expect(manager.list().find((t) => t.id === first)?.active).toBe(true)
   })
+
+  it('cancels the earlier reveal when two Docs files are dropped together', () => {
+    vi.useFakeTimers()
+    try {
+      const first = manager.openDocsTab('/first.docx', { deferReveal: true })
+      const firstView = lastCreatedView(createDocsView)
+      const second = manager.openDocsTab('/second.docx', { deferReveal: true })
+      const secondView = lastCreatedView(createDocsView)
+
+      expect(manager.list().find((t) => t.id === first)?.loading).toBeUndefined()
+      expect(manager.list().find((t) => t.id === second)).toMatchObject({
+        active: true,
+        loading: true,
+      })
+      // only the newest drop's fallback timer stays armed
+      expect(vi.getTimerCount()).toBe(1)
+
+      manager.revealReadyTab(firstView.webContents.id)
+      expect(manager.list().find((t) => t.id === second)?.active).toBe(true)
+
+      manager.revealReadyTab(secondView.webContents.id)
+      expect(manager.list().find((t) => t.id === second)).toMatchObject({ active: true })
+      expect(manager.list().find((t) => t.id === second)?.loading).toBeUndefined()
+      vi.advanceTimersByTime(9000)
+      expect(manager.list().find((t) => t.id === first)?.loading).toBeUndefined()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
 })
