@@ -51,6 +51,7 @@ Ce que fait chaque carte :
 - **AI Slides** (.pptx) : une présentation vierge dans l’éditeur Slides.
 - **AI Markdown** (.md) : un document Markdown vierge dans l’éditeur Markdown.
 - **AI HTML** (.html) : une page web vierge dans l’éditeur HTML.
+- **AI Whiteboard** (.board) : un tableau vierge dans l’éditeur Whiteboard, pour des notes adhésives, des formes et des diagrammes dessinés par l’IA.
 - **AI PDF** (.pdf) : différent des autres — il crée **immédiatement** un vrai PDF vierge d’une seule page dans le dossier cible et l’ouvre comme un fichier ordinaire (l’éditeur PDF travaille sur de vrais fichiers). Pratique pour annoter, caviarder ou ajouter du texte ; le fichier peut être renommé automatiquement d’après son contenu à la première sauvegarde.
 - **Ouvrir un fichier local** : un sélecteur de fichiers du système pour Word (.docx/.doc), Excel (.xlsx/.xlsm/.xls/.csv/.tsv), PowerPoint (.pptx/.ppt), PDF, Markdown (.md/.markdown) et pages web (.html/.htm). La sélection multiple fonctionne ; chaque fichier obtient son propre onglet. Les fichiers texte (.txt, .json) s'ouvrent aussi ici — ils arrivent dans la vue source de l'éditeur Markdown.
 
@@ -60,7 +61,7 @@ Ce que fait chaque carte :
 
 - Étoilez d'abord des fichiers (tout type que l'app lit) ; l'en-tête du panneau compte le corpus, et une base vide vous invite à aller étoiler.
 - Les réponses citent leurs fichiers d'origine ; cliquez une citation pour ouvrir le fichier dans son éditeur.
-- Nécessite une connexion Genspark. La conversation ne vit qu'en mémoire — fermer l'app y met fin.
+- Nécessite une connexion Genspark. Les conversations sont enregistrées localement et survivent à un redémarrage : la barre **Conversations** en haut liste vos fils de discussion d’après leur première question, avec **Nouvelle conversation** et un bouton de suppression sur chaque puce. Chaque réponse peut être enregistrée séparément en Markdown ou en Word ; chaque puce exporte sa conversation en JSON, et le bouton d’export de la barre regroupe toutes les conversations dans une archive ZIP.
 - La recherche tourne sur l'index de fichiers local, comme la recherche de l'accueil ; les fichiers disparus sortent silencieusement du corpus.
 - Les groupes n'organisent que la liste Étoilés — la base de connaissances couvre toujours tous les fichiers étoilés.
 

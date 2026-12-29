@@ -9,6 +9,9 @@ L'editor Markdown apre .md / .markdown — e .txt / .json, dritti nella vista so
 - **Trova e sostituisci**: ctrl+F cerca nel sorgente; Sostituisci tutto scrive il risultato.
 - **IA**: i pulsanti predefiniti permettono all'assistente di riscrivere, estendere o tradurre il documento. Una selezione può essere nascosta all'IA (vedi il capitolo del pannello IA).
 
+- **Navigazione nel vault**: i `[[wiki links]]` si risolvono e si aprono come in Obsidian, con completamento delle note dopo `[[` e `![[embeds]]`; i collegamenti con alias mostrano solo l'alias, e il pannello **Backlinks** insieme a una vista a grafo mappa le note collegate tra loro.
+- **Note e segni in linea**: una barra laterale **Tags** raccoglie ogni `#tag` nel vault, gli ID di blocco offrono un collegamento copiabile a qualsiasi blocco, e le note a piè di pagina (`[^label]` con definizioni `[^label]:`) e `==highlight==` completano i segni in linea.
+
 ## La barra degli strumenti
 
 Una riga di pulsanti sopra l'editor (passa il puntatore per le descrizioni):
@@ -25,6 +28,8 @@ Una riga di pulsanti sopra l'editor (passa il puntatore per le descrizioni):
 - **Struttura**: salta in base alla gerarchia dei titoli.
 - **Controllo ortografico**: attiva o disattiva il controllo ortografico per questo documento.
 - **Impostazioni host immagini**: le immagini incollate o trascinate vanno prima nel tuo archivio — compatibile S3 (R2/OSS/COS/MinIO), SM.MS o GitHub — con la copia locale in assets come riserva.
+
+- **Temi carta e formato pagina**: scegli un tema documento integrato (Notion, Drake, Blubook, Nord, Newsprint) oppure aggiungi i tuoi file CSS nella cartella dei temi, e seleziona il formato della carta usato per la stampa.
 
 Tre esempi rapidi:
 
@@ -48,3 +53,4 @@ La barra multifunzione contiene un interruttore **Sorgente** (localizzato con l'
 - **È lo stesso documento.** Passa e ripassa liberamente; il sorgente è il testo stesso dell'editor, non una copia da dover unire.
 - **La barra degli strumenti di formattazione non è disponibile** mentre è aperta, perché la maggior parte di quei pulsanti inserisce costrutti dell'editor che hanno senso solo sul lato renderizzato. Torna quando chiudi la vista.
 - **.txt e .json** si aprono qui direttamente in vista sorgente: non c'è niente da renderizzare, quindi la sorgente _è_ il documento.
+- **A capo automatico**: l'intestazione della vista sorgente ha un interruttore **A capo automatico** per far rientrare le righe lunghe nel riquadro invece di scorrere in orizzontale. È disattivato di default affinché il Markdown con interruzioni manuali, le tabelle e il codice mantengano il proprio layout; la scelta viene ricordata in `markdown-settings.json` e attivarlo cambia solo la visualizzazione del testo — il salvataggio scrive comunque le interruzioni di riga proprie del file.

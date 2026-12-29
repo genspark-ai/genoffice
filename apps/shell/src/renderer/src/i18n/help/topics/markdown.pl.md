@@ -8,6 +8,8 @@ Edytor Markdown otwiera .md / .markdown — oraz .txt / .json, od razu w widoku 
 - **Zapisywanie**: wierne bajt w bajt — znacznik BOM, znaki CRLF i obecność pustej linii na końcu są zachowywane; zapis bez zmian nie przepisuje pliku.
 - **Znajdź i zamień**: ctrl+F przeszukuje źródło; Zastąp wszystko zapisuje wynik.
 - **AI**: gotowe przyciski pozwalają asystentowi przepisać, rozbudować lub przetłumaczyć dokument. Zaznaczenie można ukryć przed AI (patrz rozdział o panelu AI).
+- **Nawigacja po bazie notatek**: `[[wiki links]]` rozwiązują się i otwierają jak w Obsidian, z podpowiadaniem notatek po `[[` oraz `![[embeds]]`; odnośniki z aliasem pokazują tylko alias, a panel **Linki zwrotne** i widok grafu mapują połączone notatki.
+- **Notatki i znaczniki w tekście**: panel boczny **Tagi** zbiera wszystkie `#tag` w bazie, identyfikatory bloków dają kopiowalny link do dowolnego bloku, a przypisy (`[^label]` z definicjami `[^label]:`) i `==highlight==` uzupełniają znaczniki w tekście.
 
 ## Pasek narzędzi
 
@@ -25,6 +27,7 @@ Jeden rząd przycisków nad edytorem (najedź, aby zobaczyć opisy):
 - **Konspekt**: przechodzenie według hierarchii nagłówków.
 - **Sprawdzanie pisowni**: włącza lub wyłącza sprawdzanie pisowni dla tego dokumentu.
 - **Ustawienia hostingu obrazów**: wklejone i przeciągnięte obrazy najpierw trafiają do własnej pamięci — zgodnej z S3 (R2/OSS/COS/MinIO), SM.MS lub GitHub — lokalna kopia w assets zostaje jako zapas.
+- **Motywy papieru i rozmiar strony**: wybierz wbudowany motyw dokumentu (Notion, Drake, Blubook, Nord, Newsprint) albo dodaj własne pliki CSS w folderze motywów oraz ustaw rozmiar papieru używany do druku.
 
 Trzy szybkie przykłady:
 
@@ -48,3 +51,4 @@ Wstążka zawiera przełącznik **Źródło** (z lokalizacją razem z aplikacją
 - **To ten sam dokument.** Przełączaj się swobodnie; źródło to własny tekst edytora, a nie kopia wymagająca scalenia.
 - **Pasek narzędzi formatowania je niedostępny** podczas jej otwarcia, bo większość tych przycisków wstawia konstrukcje edytora, które mają sens tylko po wyrenderowaniu. Wraca po zamknięciu widoku.
 - **.txt i .json** otwierają się tu od razu w widoku źródła: nie ma czego renderować, więc źródło _jest_ dokumentem.
+- **Zawijanie wierszy**: nagłówek widoku źródła ma przełącznik **Zawijanie wierszy**, który łamie długie wiersze w panelu zamiast przewijać w bok. Domyślnie jest wyłączony, aby ręcznie łamany Markdown, tabele i kod zachowały układ; wybór zapamiętuje się w `markdown-settings.json`, a jego włączenie zmienia tylko sposób wyświetlania — zapis nadal zapisuje własne podziały wierszy pliku.

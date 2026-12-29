@@ -35,6 +35,7 @@ The Data tab, button by button (left to right in the picture):
 - **From text/CSV**: import a .csv/.txt as a new sheet, split by delimiter.
 - **Merge workbooks**: pull sheets from other .xlsx files into this one.
 - **Refresh all**: recalculate every pivot and external dataset.
+- **Queries & connections / External links**: list and refresh the workbook's web and text queries, and list, update values or break links to other workbooks (including a cross-workbook range picker).
 - **Sort** (dropdown): ascending / descending / custom sort (multi-column rules).
 - **Filter**: adds ▼ dropdowns to the header row; check the values to keep.
 - The small stacked buttons next to it: **Clear** (bring every row back), **Reapply** (run the current filter again), **Advanced** (filter with a criteria range).
@@ -78,6 +79,7 @@ The Formulas tab, button by button:
 3. For custom rules (multiple columns, by color): the same path, **Custom Sort**.
 4. Filter: select the header row and click **Sort & Filter ▸ Filter** — each header gets a ▼ dropdown where you check the values to keep; clear the filter to bring everything back.
 
+- **What-If data tables** (one or two variables) sit beside Goal Seek, and workbooks have a **spelling check** plus a View-tab toggle for a right-to-left grid.
 - Sort and filter.
 - Frozen panes.
 - .csv / .tsv: open directly as a table (tab-delimited tsv parsed as one); saving writes the original format back.

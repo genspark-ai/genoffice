@@ -51,6 +51,7 @@ Cosa fa ogni scheda:
 - **AI Slides** (.pptx): una presentazione vuota nell'editor Slides.
 - **AI Markdown** (.md): un documento Markdown vuoto nell'editor Markdown.
 - **AI HTML** (.html): una pagina web vuota nell'editor HTML.
+- **AI Whiteboard** (.board): una lavagna vuota nell'editor Whiteboard, per note adesive, forme e diagrammi disegnati dall'IA.
 - **AI PDF** (.pdf): diverso dagli altri — crea **immediatamente** un vero PDF vuoto di una sola pagina nella cartella di destinazione e lo apre come file normale (l'editor PDF lavora su file reali). Utile per annotare, oscurare o aggiungere testo; al primo salvataggio il file può essere rinominato automaticamente in base al suo contenuto.
 - **Apri file locale**: un selettore di file di sistema per Word (.docx/.doc), Excel (.xlsx/.xlsm/.xls/.csv/.tsv), PowerPoint (.pptx/.ppt), PDF, Markdown (.md/.markdown) e pagine web (.html/.htm). È possibile selezionare più file; ogni file ottiene la propria scheda. Anche i file di testo (.txt, .json) si aprono da qui — atterrano nella vista sorgente dell'editor Markdown.
 
@@ -60,7 +61,7 @@ Cosa fa ogni scheda:
 
 - Preferisci prima dei file (qualsiasi tipo che l'app legga); l'intestazione del pannello conta il corpus, e una base vuota ti invita a preferire qualcosa.
 - Le risposte citano i file di provenienza; clicca una citazione per aprire il file nel suo editor.
-- Richiede l'accesso a Genspark. La conversazione vive solo in memoria — chiudere l'app la termina.
+- Richiede l'accesso a Genspark. Le conversazioni vengono salvate in locale e sopravvivono al riavvio: la barra **Conversazioni** in alto elenca i tuoi fili di discussione in base alla prima domanda, con **Nuova conversazione** e un pulsante di eliminazione su ogni chip. Ogni risposta può essere salvata singolarmente come Markdown o Word; ogni chip esporta la propria conversazione in JSON e il pulsante di esportazione della barra raggruppa tutte le conversazioni in un archivio ZIP.
 - La ricerca gira sull'indice locale dei file, come quella della Home; i file spariti escono dal corpus in silenzio.
 - I gruppi ordinano solo l'elenco Preferiti — la base di conoscenza abbraccia sempre tutti i file preferiti.
 

@@ -52,10 +52,12 @@ Co očekávat:
 - **Nástroj poznámky** umístí špendlík a otevře kartu v okraji pro text (jméno autora lze nastavit); po potvrzení se uloží jako standardní textová anotace PDF.
 - Kliknutím na špendlík otevřete vlákno: **odpovědět** (plochá vlákna ve stylu WPS/Acrobatu), **upravit** vlastní komentář, **odstranit** jeden komentář nebo celé vlákno.
 - Rozpracované úpravy přežijí, dokud uložení nezapíše nový text zpět do téže anotace v souboru, takže řetězce odpovědí zůstanou zachovány.
+- **Panely komentářů a příloh** vypíší všechny poznámky v dokumentu a všechny vložené soubory (lze je přidat, exportovat nebo odebrat); **Porovnat** poskytuje textový rozdíl stránku po stránce, **Batesovo číslování** otiskuje po sobě jdoucí identifikátory stránek a kalibrovaný nástroj **Měřit** udává skutečné délky.
 
 ## Úprava obsahu PDF (Úpravy)
 
 - **Upravit text**: kliknutím na text jej upravíte po blocích (engine pdfium; písma se přiřazují s nejlepším možným přiblížením).
+- **Textová pole**: text, který překročí pole, se zachová a překryje obsah pod ním; pole lze vybírat, posouvat a měnit velikost a hypertextové odkazy přidávat či upravovat přes Úpravy ▸ Odkaz.
 - **Vložit text**: vloží dohledávatelný text s libovolným písmem, velikostí a barvou.
 - **Vložit obrázek / razítko**.
 - **Textová vrstva OCR**: **Rozpoznat text** na naskenované stránce přidá prohledávatelnou textovou vrstvu; vrstvu lze upravovat na místě a obrázek stránky zůstává pod ní (ikona oka pro porovnání).
@@ -85,6 +87,7 @@ Co očekávat:
 
 - **Exportovat jako Word… / PowerPoint… / Excel…** v nabídce Soubor, nebo ty stejné tři z **Převodník PDF** na pásku karet — vše lokálně, bez nahrávání. Ze souboru .pptx vyjde jeden snímek na stránku a ze souboru .xlsx jeden list na stránku. U každého se zeptá, kam uložit.
 - **Tisk**: aktuální pořadí a otočení přes systémový dialog; podporuje rozsahy stránek.
+- **Dialog tisku**: sešitek, plakát, více stránek na list, náhled, nastavení stránky a ruční oboustranný tisk; **Zmenšit velikost souboru** zapíše komprimovanou kopii a export stránek nabízí JPG vedle PNG.
 
 ## Ukládání
 

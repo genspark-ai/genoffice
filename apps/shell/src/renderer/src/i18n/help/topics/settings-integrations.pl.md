@@ -24,6 +24,7 @@ Jasny / Ciemny / Zgodnie z systemem. Opcja Zgodnie z systemem podąża za wyglą
 - **Otwieraj panel AI w nowych dokumentach** — wyłączone, nowy dokument zaczyna się ze zwiniętym panelem, jedno kliknięcie stąd.
 - **Automatycznie zapisuj wszystkie dokumenty** włącza AutoSave domyślnie w każdym edytorze; nadal można je wyłączyć dla jednego okna.
 - **Wykluczone foldery** — pliki w tych folderach nie trafiają do ostatnich, wyszukiwania i przywracania sesji.
+- **Jednostka miary** ustawiana jest raz dla całej aplikacji i obowiązuje w każdym edytorze; pływająca etykieta edycji AI przy zaznaczeniu może być ukryta, a dokumenty i położenie okna z ostatniej sesji są przywracane przy uruchomieniu.
 - **Lokalizacja zapisu** z przyciskiem **Zmień** oraz **Domyślna aplikacja dla dokumentów Office**, aby przejąć .docx / .xlsx / .pptx dla GenOffice.
 
 ## Media i wyszukiwanie AI
@@ -46,6 +47,7 @@ Ustawienia mogą zarejestrować GenOffice jako obsługę plików .docx / .xlsx /
 
 - Pomoc ▸ Informacje o oprogramowaniu innych firm: pełny wykaz licencji open source dołączony do aplikacji.
 - Pomoc ▸ Sprawdź aktualizacje…: uruchamia ręczne sprawdzenie; nowsza wersja wyświetla monit o instalacji.
+- **Ciche aktualizacje**: aktualizacje mogą pobierać się w tle i instalować przy zamknięciu, a automatyczne sprawdzanie aktualizacji można całkowicie wyłączyć.
 
 ## Logowanie do Genspark
 

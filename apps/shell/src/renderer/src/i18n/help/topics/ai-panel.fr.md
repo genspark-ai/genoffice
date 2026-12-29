@@ -22,6 +22,8 @@ Chaque éditeur peut appeler le panneau IA: sélectionnez quelque chose, donnez 
 - **Accueil ▸ Ask AI** répond à partir de vos fichiers étoilés et les cite — le panneau de base de connaissances a sa propre section au chapitre Accueil, et le panneau IA de Docs porte la même compétence.
 - Dans la zone de question, taper **@** ouvre le sélecteur de fichiers de la base de connaissances, pour en référencer un dans la question.
 
+- **Sélection uniquement / Sélectionner une zone pour l’IA** dans Docs et PDF limite une demande à une zone choisie (Slides, HTML et Markdown masquent les sélections comme décrit plus bas) ; les mathématiques LaTeX des réponses sont rendues avec KaTeX, et le panneau Ask de la base de connaissances conserve le fil de la conversation.
+
 ## Retour arrière et sécurité
 
 - Le panneau de Docs conserve une **liste de versions**: un instantané par tour, revenez à n’importe lequel, et ce retour arrière est lui-même annulable par Ctrl+Z. Les instantanés survivent à la réouverture du document.

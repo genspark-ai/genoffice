@@ -9,6 +9,9 @@ El editor Markdown abre .md / .markdown — y .txt / .json, directo a la vista d
 - **Buscar y reemplazar**: ctrl+F busca en el código fuente; Reemplazar todo lo reescribe.
 - **IA**: unos botones predefinidos permiten que el asistente reescriba, amplíe o traduzca el documento. Una selección puede ocultarse a la IA (ver el capítulo del panel de IA).
 
+- **Navegación por el depósito**: los `[[wiki links]]` se resuelven y abren como en Obsidian, con autocompletado de notas tras `[[` y `![[embeds]]`; los enlaces con alias muestran solo el alias, y el panel **Backlinks** junto con una vista de grafo mapean las notas que se enlazan entre sí.
+- **Notas y marcas en línea**: una barra lateral **Tags** recopila cada `#tag` del depósito, los identificadores de bloque ofrecen un enlace copiable a cualquier bloque, y las notas al pie (`[^label]` con definiciones `[^label]:`) y `==highlight==` se suman a las marcas en línea.
+
 ## La barra de herramientas
 
 Una fila de botones encima del editor (pase el cursor para ver las descripciones):
@@ -25,6 +28,8 @@ Una fila de botones encima del editor (pase el cursor para ver las descripciones
 - **Esquema**: saltar por la jerarquía de títulos.
 - **Ortografía**: activa o desactiva la corrección ortográfica de este documento.
 - **Ajustes de alojamiento de imágenes**: las imágenes pegadas o soltadas van primero a tu propio almacenamiento — compatible S3 (R2/OSS/COS/MinIO), SM.MS o GitHub — con la copia local en assets como respaldo.
+
+- **Temas de papel y tamaño de página**: elige un tema de documento integrado (Notion, Drake, Blubook, Nord, Newsprint) o añade tus propios archivos CSS en la carpeta de temas, y selecciona el tamaño de papel que se usa al imprimir.
 
 Tres ejemplos rápidos:
 
@@ -48,3 +53,4 @@ La cinta de opciones lleva un conmutador **Código fuente** (localizado junto co
 - **Es el mismo documento.** Alterne entre el editor y la fuente tantas veces como quiera; la fuente es el propio texto del editor, no una copia que haya que combinar.
 - **La barra de herramientas de formato no está disponible** mientras esta vista está abierta, porque la mayoría de esos botones insertan construcciones del editor que solo tienen sentido en la parte renderizada. Vuelve a aparecer cuando cierra la vista.
 - **.txt y .json** se abren aquí directamente en vista de código: no hay nada que renderizar, así que el código _es_ el documento.
+- **Ajustar líneas**: el encabezado de la vista de código fuente lleva un conmutador **Ajustar líneas** para partir las líneas largas dentro del panel en vez de desplazarse lateralmente. Viene desactivado para que el Markdown con saltos manuales, las tablas y el código conserven su disposición; la elección se guarda en `markdown-settings.json` y activarlo solo cambia cómo se muestra el texto — al guardar se siguen escribiendo los saltos de línea propios del archivo.

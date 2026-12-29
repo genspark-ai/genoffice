@@ -46,6 +46,7 @@ Menu menyesuaikan tempat Anda klik:
 - Kotak teks, bentuk (isian/goresan/bayang), gambar (pangkas/ganti), tabel, bagan (kolom/baris/garis/pie, data dapat diedit).
 - Master dan tata letak: menyatukan font, placeholder, dan latar; slide baru mewarisi tata letak yang dipilih.
 - Warna dan font tema mengikuti tema.
+- **Ukuran slide & master**: ukuran kertas A4/A3, orientasi potret, dan ukuran slide kustom; master slide memiliki pita penyuntingan sendiri untuk kotak teks, bentuk, dan garis, dan handout 4-/9-up menawarkan pilihan urutan slide.
 
 ## Pembuatan dengan AI
 
@@ -57,6 +58,7 @@ Menu menyesuaikan tempat Anda klik:
 
 - **Ekspor sebagai PDF**: rasterisasi halaman demi halaman di jendela tersembunyi, dengan progres dan pengawas waktu untuk dek besar.
 - Ekspor gambar: PNG per halaman.
+- **Peragaan Slide ▸ Rekam** menarasikan peragaan slide demi slide; dek dapat memuat model 3D sungguhan yang berputar di editor, dan ekspor gambar menawarkan JPG di samping PNG.
 - Presentasi layar penuh bila versi ini menyediakannya.
 
 ## Menyimpan

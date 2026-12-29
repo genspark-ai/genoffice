@@ -8,6 +8,8 @@ Editor Markdown membuka .md / .markdown — dan .txt / .json, langsung ke tampil
 - **Menyimpan**: setia byte demi byte — BOM, CRLF, dan keberadaan baris baru di akhir file dipertahankan; penyimpanan tanpa perubahan tidak menulis ulang file.
 - **Cari dan ganti**: ctrl+F mencari di sumber; Ganti Semua menuliskan hasilnya kembali.
 - **AI**: tombol siap pakai membiarkan asisten menulis ulang, memperpanjang, atau menerjemahkan dokumen. Seleksi bisa disembunyikan dari AI (lihat bab panel AI).
+- **Navigasi brankas**: `[[wiki links]]` diselesaikan dan dibuka seperti di Obsidian, dengan pelengkapan catatan setelah `[[` dan `![[embeds]]`; tautan ber-alias hanya menampilkan aliasnya, sedangkan panel **Backlinks** dan tampilan graf memetakan catatan yang saling tertaut.
+- **Catatan & tanda sebaris**: bilah sisi **Tag** mengumpulkan setiap `#tag` di brankas, ID blok memberi tautan yang bisa disalin ke blok mana pun, dan catatan kaki (`[^label]` dengan definisi `[^label]:`) serta `==highlight==` melengkapi tanda sebaris.
 
 ## Bilah alat
 
@@ -25,6 +27,7 @@ Satu baris tombol di atas editor (arahkan kursor untuk melihat keterangan):
 - **Kerangka**: melompat menurut hierarki judul.
 - **Ejaan**: menyalakan atau mematikan pemeriksaan ejaan untuk dokumen ini.
 - **Pengaturan host gambar**: gambar yang ditempel dan dijatuhkan pergi lebih dulu ke penyimpanan Anda sendiri — kompatibel S3 (R2/OSS/COS/MinIO), SM.MS, atau GitHub — salinan assets lokal tetap menjadi cadangan.
+- **Tema kertas & ukuran halaman**: pilih tema dokumen bawaan (Notion, Drake, Blubook, Nord, Newsprint) atau tambahkan berkas CSS Anda sendiri di folder tema, lalu pilih ukuran kertas untuk pencetakan.
 
 Tiga contoh singkat:
 
@@ -48,3 +51,4 @@ Pita memuat sakelar **Sumber** (ikut dilokalkan bersama aplikasi). Nyalakan, dan
 - **Ini dokumen yang sama.** Berganti bolak-balik sesuka hati; sumber itu adalah teks milik editor itu sendiri, bukan salinan yang harus digabungkan.
 - **Bilah alat format tidak tersedia** selama tampilan ini terbuka, karena sebagian besar tombol itu menyisipkan konstruksi editor yang hanya bermakna di sisi hasil render. Bilah alat itu kembali begitu Anda menutup tampilan ini.
 - **.txt dan .json** terbuka di sini langsung dalam tampilan sumber: tak ada yang perlu dirender, jadi sumbernya _adalah_ dokumennya.
+- **Bungkus baris**: header tampilan sumber memuat sakelar **Bungkus baris** untuk melipat baris panjang di dalam panel alih-alih menggulir ke samping. Secara bawaan nonaktif agar Markdown dengan pemenggalan manual, tabel, dan kode mempertahankan tata letaknya; pilihan diingat di `markdown-settings.json`, dan mengaktifkannya hanya mengubah cara teks ditampilkan — penyimpanan tetap menulis pemenggalan baris asli berkas.

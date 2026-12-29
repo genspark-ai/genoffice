@@ -16,6 +16,7 @@ Le schede: **Home / Inserisci / Disegno / Layout / Progettazione / Riferimenti /
 
   ![La scheda Riferimenti](img/docs-references.png)
 
+- **Stampa unione**: unisce un'origine dati locale in lettere, fogli di etichette e buste; **Zotero Quick Cite** in Riferimenti inserisce citazioni dalla tua libreria Zotero, con un riquadro della libreria e l'aggiornamento all'apertura.
 - **Revisione**: **Editor** controlla l'intero documento per ortografia, grammatica e punteggiatura; **Traduci**; controllo ortografico; commenti (**Commenti con IA** lavora quelli aperti); revisioni con le viste Tutte le modifiche/Revisioni semplici, accetta/rifiuta e **Riepilogo revisioni IA**; conteggio delle parole; **Confronta** con un altro file; **Proteggi documento**.
 - **Visualizza**: cinque modi per guardare il file — **Layout di stampa**, **Layout Web**, **Struttura**, **Modalità di lettura** e **Anteprima pagine**; riduci/ingrandisci/100 %/larghezza pagina/una pagina; **Pannello IA**; **Modalità scura**; righello, griglia e riquadro di spostamento; **Nuova scheda**, **Dividi** e **Cambia scheda**; la finestra di dialogo ricercabile delle **scorciatoie da tastiera**.
   - **Modalità scura** scurisce la pagina e la tela intorno, mai il nastro: è la divisione di Word fra una superficie di modifica scura e una finestra scura. La scelta viene ricordata e in ogni caso prevail sull'aspetto dell'app.

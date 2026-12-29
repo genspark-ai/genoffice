@@ -22,6 +22,8 @@ Todos los editores pueden invocar el panel de IA: seleccione algo, dé una instr
 - **Inicio ▸ Ask AI** responde desde tus archivos destacados y los cita — el panel de base de conocimiento tiene su propia sección en el capítulo Inicio, y el panel de IA de Docs lleva la misma capacidad.
 - En el cuadro de pregunta, escribir **@** abre el selector de archivos de la base de conocimientos para referenciar uno en la pregunta.
 
+- **Solo selección / Seleccionar región para la IA** en Docs y PDF limita una petición a un área elegida (Slides, HTML y Markdown ocultan selecciones como se describe más abajo); las fórmulas LaTeX de las respuestas se representan con KaTeX, y el panel Ask de la base de conocimientos conserva el hilo de la conversación.
+
 ## Retroceso y seguridad
 
 - El panel de Docs conserva una **lista de versiones**: una instantánea por vuelta, puede volver a cualquiera de ellas y ese propio retroceso se puede deshacer con Ctrl+Z. Las instantáneas sobreviven a reabrir el documento.

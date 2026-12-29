@@ -52,10 +52,12 @@ Enam alat: **Gambar, Persegi, Elips, Panah, Catatan**, ditambah **Redaksi area**
 - **Alat Catatan** menjatuhkan pin dan membuka kartu di margin untuk teks (nama penulis dapat diatur); setelah dikonfirmasi tersimpan sebagai anotasi Teks PDF standar.
 - Klik sebuah pin untuk membuka utasnya: **Balas** (utas datar gaya WPS/Acrobat), **Edit** komentar Anda, **Hapus** satu komentar atau seluruh utas.
 - Edit yang sedang berjalan bertahan sampai penyimpanan menuliskan teks baru ke anotasi yang sama di dalam file, sehingga rantai balasan tetap utuh.
+- **Panel komentar & lampiran** mendaftar semua catatan di seluruh dokumen dan semua berkas tersemat (tambah, ekspor, atau hapus); **Bandingkan** memberikan perbedaan teks halaman demi halaman, **Penomoran Bates** mencap identifikasi halaman berurutan, dan alat **Ukur** terkalibrasi membaca panjang nyata.
 
 ## Mengedit konten PDF (Edit)
 
 - **Edit teks**: klik teks untuk mengeditnya per blok (mesin pdfium; pencocokan font-contain semaksimal mungkin).
+- **Kotak teks**: teks yang melampaui kotaknya tetap disimpan dan meluas ke konten di bawahnya; kotak dapat dipilih, dipindahkan, dan diubah ukurannya, serta hyperlink dapat ditambahkan atau diedit lewat Edit ▸ Tautan.
 - **Sisipkan teks**: tempatkan teks yang bisa dicari dengan pilihan font/ukuran/warna.
 - **Sisipkan gambar / stempel**.
 - **Lapisan teks OCR**: **Kenali teks** pada halaman hasil pindai menambahkan lapisan teks yang dapat dicari; lapisan dapat diedit langsung sementara gambar halaman tetap di bawahnya (ikon mata untuk membandingkan).
@@ -85,6 +87,7 @@ Enam alat: **Gambar, Persegi, Elips, Panah, Catatan**, ditambah **Redaksi area**
 
 - **Ekspor sebagai Word… / PowerPoint… / Excel…** di menu File, atau ketiganya dari **Konversi PDF** pada pita — semuanya lokal, tanpa unggahan. .pptx keluar dengan satu slide per halaman dan .xlsx dengan satu lembar kerja per halaman. Masing-masing menanyakan tempat penyimpanan.
 - **Cetak**: urutan dan rotasi saat ini melalui dialog sistem; rentang halaman didukung.
+- **Dialog cetak**: buklet, poster, beberapa halaman per lembar, pratinjau, Pengaturan Halaman, dan dwisisi manual; **Kurangi ukuran berkas** menulis salinan terkompresi, dan ekspor halaman menawarkan JPG di samping PNG.
 
 ## Menyimpan
 

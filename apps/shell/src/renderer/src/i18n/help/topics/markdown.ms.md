@@ -8,6 +8,8 @@ Penyunting Markdown membuka .md / .markdown — dan .txt / .json, terus ke papar
 - **Simpanan** mengekalkan setiap bait dengan tepat. Tanda BOM, aksara CRLF, dan kehadiran baris akhir kosong semuanya dikekalkan, dan simpanan tanpa perubahan tidak menulis semula fail.
 - **Cari dan ganti**: ctrl+F mencari dalam sumber, dan Ganti Semua menulis hasilnya ke fail.
 - **AI**: Butang tetapan awal membolehkan pembantu menulis semula, melanjutkan, atau menterjemah dokumen tersebut. Pemilihan boleh disembunyikan daripada AI (lihat bab panel AI).
+- **Navigasi peti simpanan**: `[[wiki links]]` diselesaikan dan dibuka seperti dalam Obsidian, dengan pelengkapan nota selepas `[[` dan `![[embeds]]`; pautan beralias hanya memaparkan aliasnya, manakala panel **Pautan Balik** dan paparan graf memetakan nota yang saling bersambung.
+- **Nota & tanda dalam talian**: bar sisi **Tag** mengumpulkan setiap `#tag` dalam peti simpanan, ID blok memberikan pautan yang boleh disalin ke mana-mana blok, dan nota kaki (`[^label]` dengan takrifan `[^label]:`) serta `==highlight==` melengkapkan tanda dalam talian.
 
 ## Bar alat
 
@@ -25,6 +27,7 @@ Satu baris butang di atas editor (halakan penuding ke atasnya untuk melihat tool
 - **Kerangka** membolehkan anda melompat mengikut hierarki tajuk.
 - **Semakan ejaan** menyalakan atau mematikan pemeriksaan ejaan bagi dokumen ini.
 - **Tetapan hos imej**: imej yang ditampal dan dijatuhkan pergi dahulu ke storan anda sendiri — serasi S3 (R2/OSS/COS/MinIO), SM.MS atau GitHub — salinan assets setempat kekal sebagai sandaran.
+- **Tema kertas & saiz halaman**: pilih tema dokumen terbina dalam (Notion, Drake, Blubook, Nord, Newsprint) atau tambah fail CSS sendiri dalam folder tema, kemudian pilih saiz kertas yang digunakan untuk cetakan.
 
 Tiga contoh pantas:
 
@@ -48,3 +51,4 @@ Reben itu membawa togol **Sumber** (dilocalkan bersama aplikasi). Hidupkan ia, d
 - **Ia dokumen yang sama.** Anda boleh bergantian antara paparan ini dan editor dengan bebas; sumber itu ialah teks editor itu sendiri, bukan salinan yang perlu digabungkan.
 - **Bar alat pemformatan tidak tersedia** semasa ia terbuka, kerana kebanyakan butang itu memasukkan konstruksi editor yang hanya bermakna pada sisi yang dipaparkan. Ia kembali apabila anda menutup paparan tersebut.
 - **.txt dan .json** dibuka di sini terus dalam paparan sumber: tiada apa untuk diterjemahkan, maka sumber itulah dokumennya.
+- **Balut baris**: kepala paparan sumber mempunyai togol **Balut baris** untuk melipat baris panjang dalam panel dan bukannya menatal ke sisi. Ia dimatikan secara lalai agar Markdown yang dibalut secara manual, jadual dan kod mengekalkan susun aturnya; pilihan disimpan dalam `markdown-settings.json`, dan menghidupkannya hanya mengubah cara teks dipaparkan — simpanan masih menulis pemenggalan baris asal fail.

@@ -1,6 +1,6 @@
 # Gyors kezdés: a felület és az alapok
 
-A GenOffice egy teljes egészében a gépeden futó irodai programcsomag: egyetlen ablak, egy lapsor, benne hat szerkesztő — Docs (szövegszerkesztés), Sheets (táblázatkezelés), Slides (bemutatók), PDF, Markdown és HTML. A fájlok valódi .docx / .xlsx / .pptx / .pdf fájlok, amelyeket a Word, az Excel és a PowerPoint is megnyit, és fordítva. Nincs szükség hálózatra.
+A GenOffice egy teljes egészében a gépeden futó irodai programcsomag: egyetlen ablak, egy lapsor, benne hét szerkesztő — Docs (szövegszerkesztés), Sheets (táblázatkezelés), Slides (bemutatók), PDF, Markdown, HTML és Whiteboard (diagramok). A fájlok valódi .docx / .xlsx / .pptx / .pdf fájlok, amelyeket a Word, az Excel és a PowerPoint is megnyit, és fordítva. Nincs szükség hálózatra.
 
 ## A felület áttekintése
 

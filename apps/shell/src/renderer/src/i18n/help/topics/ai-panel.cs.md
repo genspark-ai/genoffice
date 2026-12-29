@@ -21,6 +21,7 @@ Každý editor může vyvolat panel AI: vyberte něco, zadejte pokyn a sledujte 
 - **Markdown / HTML**: přepsat, rozšířit, přeložit.
 - **Domů ▸ Ask AI** odpovídá z vašich souborů s hvězdičkou a cituje je — panel znalostní báze má vlastní sekci v kapitole Domů a AI panel Docs nese tutéž dovednost.
 - V poli pro dotaz otevře napsání **@** výběr souborů znalostní databáze, kterým na soubor v dotazu odkážete.
+- **Pouze výběr / Vybrat oblast pro AI** v Docs a PDF omezí požadavek na zvolenou oblast (Slides, HTML a Markdown skrývají výběr, jak je popsáno níže); matematické výrazy LaTeX v odpovědích chatu se vykreslují pomocí KaTeX a panel dotazů znalostní báze si uchovává vlákno konverzace.
 
 ## Vrácení zpět a bezpečnost
 

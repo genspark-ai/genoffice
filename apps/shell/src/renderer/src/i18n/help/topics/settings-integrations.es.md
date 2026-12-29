@@ -24,6 +24,7 @@ Claro / Oscuro / Seguir el sistema. «Seguir el sistema» sigue la apariencia de
 - **Abrir el panel de IA en documentos nuevos** — desactivado, un documento nuevo empieza con el panel plegado, a un clic de distancia.
 - **Guardar automáticamente todos los documentos** activa el guardado automático de forma predeterminada en todos los editores; todavía puedes desactivarlo para una ventana.
 - **Carpetas excluidas** — los archivos de estas carpetas quedan fuera de recientes, búsqueda y restauración de sesión.
+- **Unidad de medida** se establece una sola vez para toda la aplicación y la siguen todos los editores; la pastilla flotante de edición con IA sobre una selección se puede ocultar, y los documentos y la posición de la ventana de la última sesión se restauran al iniciar.
 - **Ubicación de guardado** con un botón **Cambiar** y **App predeterminada para documentos de Office** para reclamar .docx / .xlsx / .pptx para GenOffice.
 
 ## Medios de IA y búsqueda
@@ -46,6 +47,8 @@ La configuración puede registrar GenOffice como programa predeterminado para .d
 
 - Ayuda ▸ Avisos de software de terceros: el inventario completo de licencias de código abierto que se distribuye con la aplicación.
 - Ayuda ▸ Buscar actualizaciones: lanza una comprobación manual; si hay una versión más reciente, ofrece instalarla.
+
+- **Actualizaciones silenciosas**: las actualizaciones pueden descargarse en segundo plano e instalarse al salir, o las comprobaciones automáticas se pueden desactivar por completo.
 
 ## Iniciar sesión en Genspark
 

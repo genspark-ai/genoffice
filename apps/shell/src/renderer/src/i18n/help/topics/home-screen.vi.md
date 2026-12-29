@@ -51,6 +51,7 @@ Từng thẻ dùng để làm gì:
 - **AI Slides** (.pptx): bản trình bày trống trong trình soạn thảo Slides.
 - **AI Markdown** (.md): tài liệu Markdown trống trong trình soạn thảo Markdown.
 - **AI HTML** (.html): trang web trống trong trình soạn thảo HTML.
+- **AI Whiteboard** (.board): bảng trắng trống trong trình soạn thảo Whiteboard, dành cho giấy ghi chú, hình dạng và sơ đồ do AI vẽ.
 - **AI PDF** (.pdf): khác với những thẻ còn lại — nó **ngay lập tức** tạo một tập tin PDF trắng thật một trang trong thư mục đích và mở nó như một tập tin bình thường (trình soạn thảo PDF làm việc trên tập tin thật). Phù hợp để thêm chú thích, che nội dung hoặc thêm văn bản; tên tập tin có thể được đổi tự động theo nội dung ở lần lưu đầu tiên.
 - **Mở tệp cục bộ**: bộ chọn tập tin của hệ thống cho Word (.docx/.doc), Excel (.xlsx/.xlsm/.xls/.csv/.tsv), PowerPoint (.pptx/.ppt), PDF, Markdown (.md/.markdown) và trang web (.html/.htm). Có thể chọn nhiều; mỗi tập tin mở một thẻ riêng. Tệp văn bản (.txt, .json) cũng mở được ở đây — chúng vào thẳng chế độ mã nguồn của trình soạn Markdown.
 
@@ -60,7 +61,7 @@ Từng thẻ dùng để làm gì:
 
 - Đánh sao tệp trước (loại nào ứng dụng đọc được đều được); đầu bảng đếm kho, và kho rỗng sẽ mời bạn đi đánh sao thứ gì đó.
 - Câu trả lời trích dẫn tệp nguồn; bấm vào trích dẫn để mở tệp trong trình soạn của nó.
-- Cần đăng nhập Genspark. Hội thoại chỉ sống trong bộ nhớ — đóng ứng dụng là hết.
+- Cần đăng nhập Genspark. Các cuộc trò chuyện được lưu cục bộ và vẫn còn sau khi khởi động lại ứng dụng: thanh **Cuộc trò chuyện** ở phía trên liệt kê các chuỗi hội thoại theo câu hỏi đầu tiên, với **Cuộc trò chuyện mới** và nút xóa trên mỗi thẻ hội thoại. Từng câu trả lời có thể được lưu riêng dưới dạng Markdown hoặc Word; mỗi thẻ hội thoại xuất cuộc trò chuyện của nó dưới dạng JSON, còn nút xuất trên thanh đóng gói tất cả các cuộc trò chuyện thành một tệp ZIP.
 - Tìm kiếm chạy trên chỉ mục tệp cục bộ, như tìm kiếm của Trang chủ; tệp đã biến mất tự rời khỏi kho.
 - Nhóm chỉ để sắp danh sách Đánh sao — cơ sở tri thức luôn bao mọi tệp được đánh sao.
 

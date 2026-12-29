@@ -51,6 +51,7 @@ Qué hace cada tarjeta:
 - **AI Slides** (.pptx): una presentación en blanco en el editor Slides.
 - **AI Markdown** (.md): un documento Markdown en blanco en el editor Markdown.
 - **AI HTML** (.html): una página web en blanco en el editor HTML.
+- **AI Whiteboard** (.board): una pizarra en blanco en el editor Whiteboard, para notas adhesivas, formas y diagramas dibujados por la IA.
 - **AI PDF** (.pdf): distinto de los demás: **crea de inmediato** un PDF real en blanco de una sola página en la carpeta de destino y lo abre como un archivo normal (el editor PDF trabaja con archivos reales). Útil para anotar, censurar o añadir texto; el archivo se puede renombrar automáticamente según su contenido al guardarlo por primera vez.
 - **Abrir archivo local**: un selector de archivos del sistema para Word (.docx/.doc), Excel (.xlsx/.xlsm/.xls/.csv/.tsv), PowerPoint (.pptx/.ppt), PDF, Markdown (.md/.markdown) y páginas web (.html/.htm). Permite seleccionar varios; cada archivo recibe su propia pestaña. Los archivos de texto (.txt, .json) también se abren aquí — aterrizan en la vista de código del editor Markdown.
 
@@ -60,7 +61,7 @@ Qué hace cada tarjeta:
 
 - Destaca primero archivos (cualquier tipo que la app lea); la cabecera del panel cuenta el corpus, y una base vacía te invita a destacar algo.
 - Las respuestas citan los archivos de origen; haz clic en una cita para abrir el archivo en su editor.
-- Requiere iniciar sesión en Genspark. La conversación vive solo en memoria — cerrar la app la termina.
+- Requiere iniciar sesión en Genspark. Las conversaciones se guardan localmente y sobreviven al reinicio: la barra **Conversaciones** arriba lista tus hilos por su primera pregunta, con **Nueva conversación** y un botón de eliminar en cada chip. Cada respuesta se puede guardar por separado como Markdown o Word; cada chip exporta su conversación como JSON, y el botón de exportación de la barra empaqueta todas las conversaciones en un ZIP.
 - La búsqueda usa el índice local de archivos, como la de Inicio; los archivos desaparecidos se salen del corpus sin ruido.
 - Los grupos solo organizan la lista Destacados — la base de conocimiento siempre abarca todos los archivos destacados.
 

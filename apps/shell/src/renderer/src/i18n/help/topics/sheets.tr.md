@@ -35,6 +35,7 @@ Veri sekmesi, düğme düğme (resimde soldan sağa):
 - **Metin/CSV'den**: bir .csv/.txt dosyasını ayırıcıya göre bölerek yeni sayfa olarak içe aktarın.
 - **Çalışma kitaplarını birleştir**: diğer .xlsx dosyalarındaki sayfaları bu dosyaya çekin.
 - **Tümünü yenile**: her pivotu ve dış veri kümesini yeniden hesaplayın.
+- **Sorgular ve bağlantılar / Dış bağlantılar**: çalışma kitabının web ve metin sorgularını listeler ve yeniler; diğer çalışma kitaplarına bağlantıları listeler, değerlerini günceller veya bağlantıları koparır (çalışma kitapları arası aralık seçici dahil).
 - **Sırala** (açılır liste): artan / azalan / özel sıralama (çok sütunlu kurallar).
 - **Filtre**: başlık satırına ▼ açılır listeleri ekler; tutulacak değerleri işaretleyin.
 - Yanındaki küçük üst üste düğmeler: **Temizle** (her satırı geri getirir), **Yeniden Uygula** (geçerli filtreyi yeniden çalıştırır), **Gelişmiş** (ölçüt aralığıyla filtreleme).
@@ -78,6 +79,7 @@ Formüller sekmesi, düğme düğme:
 3. Özel kurallar için (birden çok sütun, renge göre): aynı yol, **Özel Sıralama**.
 4. Filtre: başlık satırını seçin ve **Sırala ve Filtrele ▸ Filtre**'ye tıklayın — her başlıkta tutulacak değerleri işaretlediğiniz bir ▼ açılır listesi belirir; her şeyi geri getirmek için filtreyi temizleyin.
 
+- **Ne olursa olsun veri tabloları** (bir veya iki değişkenli) Hedef Ara'nın yanında bulunur ve çalışma kitaplarında **yazım denetimi** ile sağdan sola ızgara için Görünüm sekmesinde bir anahtar bulunur.
 - Sıralama ve filtreleme.
 - Dondurulmuş bölmeler.
 - .csv / .tsv: doğrudan tablo olarak açılır (sekmeyle ayrılmış tsv tek parça olarak ayrıştırılır); kaydetme özgün biçimi geri yazar.

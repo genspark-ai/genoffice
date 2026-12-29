@@ -53,9 +53,12 @@ Zes gereedschappen: **inkt, rechthoek, ellips, pijl, notitie**, plus de **zwartm
 - Klik op een speld om de draad te openen: **beantwoorden** (platte draden in WPS/Acrobat-stijl), je opmerking **bewerken**, één opmerking of een hele draad **verwijderen**.
 - Lopende bewerkingen blijven staan totdat het opslaan de nieuwe tekst in dezelfde annotatie in het bestand terugschrijft, waardoor reactieketens intact blijven.
 
+- **Panels voor opmerkingen & bijlagen** tonen elke notitie in het document en elk ingesloten bestand (toevoegen, exporteren of verwijderen); **Vergelijken** geeft een tekstverschil pagina voor pagina, **Bates-nummering** stempelt opeenvolgende pagina-identificaties, en een gekalibreerd gereedschap **Meten** leest echte lengtes.
+
 ## Pdf-inhoud bewerken (Bewerken)
 
 - **Tekst bewerken**: klik op tekst om die blok voor blok te bewerken (pdfium-engine; lettertypen worden zo goed mogelijk benaderd).
+- **Tekstvakken**: tekst die buiten zijn vak groeit wordt bewaard en loopt over de inhoud eronder heen; vakken kunnen worden geselecteerd, verplaatst en van grootte veranderd, en hyperlinks kunnen worden toegevoegd of bewerkt via Bewerken ▸ Koppeling.
 - **Tekst invoegen**: plaats doorzoekbare tekst met zelfgekozen lettertype, maat en kleur.
 - **Afbeelding / stempel invoegen**.
 - **OCR-tekstlaag**: **Tekst herkennen** op een gescande pagina voegt een doorzoekbare tekstlaag toe; de laag is ter plaatse te bewerken en de pagina-afbeelding blijft eronder (oogpictogram om te vergelijken).
@@ -85,6 +88,8 @@ Zes gereedschappen: **inkt, rechthoek, ellips, pijl, notitie**, plus de **zwartm
 
 - **Exporteren als Word… / PowerPoint… / Excel…** in het menu Bestand, of dezelfde drie via **PDF converteren** in het lintmenu — alles lokaal, geen upload. De .pptx komt eruit met één dia per pagina en de .xlsx met één werkblad per pagina. Elk ervan vraagt waar het opgeslagen moet worden.
 - **Afdrukken**: huidige volgorde en draaiingen via het systeemvenster; paginabereiken worden ondersteund.
+
+- **Afdrukdialoog**: boekje, poster, meerdere pagina's per vel, voorbeeld, pagina-instelling en handmatig dubbelzijdig afdrukken; **Bestandsgrootte verkleinen** schrijft een gecomprimeerde kopie, en pagina-export biedt JPG naast PNG aan.
 
 ## Opslaan
 

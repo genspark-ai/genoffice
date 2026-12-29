@@ -8,6 +8,8 @@ The Markdown editor opens .md / .markdown — and .txt / .json, straight into so
 - **Saving**: byte-faithful — BOM, CRLF and the presence of a trailing newline are preserved; an unmodified save does not rewrite the file.
 - **Find & replace**: ctrl+F searches the source; Replace All writes back.
 - **AI**: preset buttons let the assistant rewrite, extend or translate the document. A selection can be hidden from the AI (see the AI panel chapter).
+- **Vault navigation**: `[[wiki links]]` resolve and open like Obsidian's, with `[[` note completion and `![[embeds]]`; aliased links show only their alias, and the **Backlinks** panel plus a graph view map the notes that link together.
+- **Notes & inline marks**: a **Tags** sidebar collects every `#tag` in the vault, block ids give a copyable link to any block, and footnotes (`[^label]` references with `[^label]:` definitions) and `==highlight==` join the inline marks.
 
 ## The toolbar
 
@@ -25,6 +27,7 @@ One row of buttons above the editor (hover for tooltips):
 - **Outline**: jump by heading hierarchy.
 - **Spellcheck**: toggle spellcheck for this document.
 - **Image host settings**: send pasted and dropped pictures to your own storage first — S3-compatible (R2/OSS/COS/MinIO), SM.MS or GitHub — with the local assets copy as the fallback.
+- **Paper themes & page size**: pick a built-in document theme (Notion, Drake, Blubook, Nord, Newsprint) or add your own CSS files in the themes folder, and choose the paper size used for printing.
 
 Three quick examples:
 
@@ -48,3 +51,4 @@ The ribbon carries a **Source** toggle (localized with the app). Turn it on and 
 - **It is the same document.** Toggle back and forth freely; the source is the editor's own text, not a copy that has to be merged.
 - **The formatting toolbar is unavailable** while it is open, because most of those buttons insert editor constructs that only mean something in the rendered side. It comes back when you close the view.
 - **.txt and .json** open here directly in source view: there is nothing to render, so the source _is_ the document.
+- **Wrap lines**: the source header carries a **Wrap lines** toggle to fold long lines inside the pane instead of scrolling sideways. It is off by default so hard-wrapped Markdown, tables and code keep their layout; the choice is remembered in `markdown-settings.json`, and turning it on changes only how the text is displayed — a save still writes the file's own line breaks.

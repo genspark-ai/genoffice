@@ -35,6 +35,7 @@ Karta Dane, przycisk po przycisku (od lewej do prawej na obrazku):
 - **Z tekstu/CSV**: importuje plik .csv/.txt jako nowy arkusz, dzieląc go według separatora.
 - **Scal skoroszyty**: pobiera arkusze z innych plików .xlsx do tego pliku.
 - **Odśwież wszystko**: przelicza wszystkie tabele przestawne i zewnętrzne źródła danych.
+- **Zapytania i połączenia / Linki zewnętrzne**: wyliczają i odświeżają zapytania sieciowe i tekstowe skoroszytu oraz wyliczają, aktualizują wartości lub zrywają linki do innych skoroszytów (w tym z wyborem zakresu z innego skoroszytu).
 - **Sortuj** (lista rozwijana): rosnąco / malejąco / sortowanie niestandardowe (reguły dla wielu kolumn).
 - **Filtruj**: dodaje listy ▼ do wiersza nagłówków; zaznacz wartości, które chcesz zachować.
 - Małe przyciski ułożone obok siebie: **Wyczyść** (przywraca wszystkie wiersze), **Zastosuj ponownie** (uruchamia bieżący filtr jeszcze raz), **Zaawansowane** (filtruje według zakresu kryteriów).
@@ -78,6 +79,7 @@ Karta Formuły, przycisk po przycisku:
 3. Dla własnych reguł (wiele kolumn, według koloru): ta sama ścieżka, **Sortowanie niestandardowe**.
 4. Filtr: zaznacz wiersz nagłówków i kliknij **Sortuj i filtruj ▸ Filtruj** — każdy nagłówek dostaje listę ▼, w której zaznaczasz wartości do zachowania; wyczyszczenie filtra przywraca wszystko.
 
+- **Tabele danych what-if** (dla jednej lub dwóch zmiennych) znajdują się obok szukania celu, a skoroszyty mają **sprawdzanie pisowni** oraz przełącznik na karcie Widok dla siatki od prawej do lewej.
 - Sortowanie i filtrowanie.
 - Zablokowanie okien.
 - .csv / .tsv: otwierają się od razu jako tabela (tsv rozdzielony tabulatorami jest parsowany jako jeden); zapisywanie zapisuje plik w oryginalnym formacie.

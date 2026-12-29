@@ -51,6 +51,7 @@ Co robi każda karta:
 - **AI Slides** (.pptx): pusta prezentacja w edytorze Slides.
 - **AI Markdown** (.md): pusty dokument Markdown w edytorze Markdown.
 - **AI HTML** (.html): pusta strona internetowa w edytorze HTML.
+- **AI Whiteboard** (.board): pusta tablica w edytorze Whiteboard, do karteczek, kształtów i diagramów rysowanych przez AI.
 - **AI PDF** (.pdf): inaczej niż pozostałe — **natychmiast** tworzy prawdziwy pusty plik PDF o jednej stronie w folderze docelowym i otwiera go jako zwykły plik (edytor PDF pracuje na prawdziwych plikach). Dobra do nanoszenia adnotacji, zaciemniania i dodawania tekstu; przy pierwszym zapisaniu plik można automatycznie zmienić na podstawie jego zawartości.
 - **Otwórz plik lokalny**: systemowy selektor plików dla programów Word (.docx/.doc), Excel (.xlsx/.xlsm/.xls/.csv/.tsv), PowerPoint (.pptx/.ppt), PDF, Markdown (.md/.markdown) i stron internetowych (.html/.htm). Można zaznaczyć kilka plików; każdy dostaje własną kartę. Pliki tekstowe (.txt, .json) też tu się otwierają — trafiają do widoku źródła edytora Markdown.
 
@@ -60,7 +61,7 @@ Co robi każda karta:
 
 - Najpierw oznacz pliki gwiazdką (każdy typ, który aplikacja czyta); nagłówek panelu liczy korpus, a pusta baza podpowiada, by coś oznaczyć.
 - Odpowiedzi cytują pliki źródłowe; kliknięcie cytatu otwiera plik w jego edytorze.
-- Wymaga zalogowania w Genspark. Rozmowa żyje tylko w pamięci — zamknięcie aplikacji ją kończy.
+- Wymaga zalogowania w Genspark. Rozmowy są zapisywane lokalnie i pozostają dostępne po ponownym uruchomieniu: pasek **Rozmowy** u góry wyświetla wątki według pierwszego pytania, z przyciskiem **Nowa rozmowa** i przyciskiem usuwania na każdej etykiecie. Każdą odpowiedź można zapisać osobno jako Markdown lub Word; każda etykieta eksportuje przypisaną rozmowę do pliku JSON, a przycisk eksportu na pasku pakuje wszystkie rozmowy do pliku ZIP.
 - Wyszukiwanie działa na lokalnym indeksie plików, jak na stronie głównej; zniknięte pliki po cichu wypadają z korpusu.
 - Grupy porządkują tylko listę Oznaczone — baza wiedzy zawsze obejmuje wszystkie pliki z gwiazdką.
 

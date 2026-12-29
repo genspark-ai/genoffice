@@ -51,6 +51,7 @@ Apa yang setiap kad lakukan:
 - **AI Slides** (.pptx): persembahan kosong dalam editor Slides.
 - **AI Markdown** (.md): dokumen Markdown kosong dalam editor Markdown.
 - **AI HTML** (.html): laman web kosong dalam editor HTML.
+- **AI Whiteboard** (.board): papan kosong dalam editor Whiteboard untuk nota lekat, bentuk dan diagram yang dilukis oleh AI.
 - **AI PDF** (.pdf): berbeza daripada yang lain. Ia **segera** mencipta PDF kosong satu halaman yang sebenar dalam folder sasaran, kemudian membukanya sebagai fail biasa. Editor PDF beroperasi pada fail sebenar. Kad ini sesuai untuk membuat anotasi, redact atau menambah teks, dan semasa simpanan pertama fail itu boleh dinamakan semula secara automatik berdasarkan kandungannya.
 - **Buka Fail Setempat**: pemilih fail sistem untuk Word (.docx/.doc), Excel (.xlsx/.xlsm/.xls/.csv/.tsv), PowerPoint (.pptx/.ppt), PDF, Markdown (.md/.markdown) dan laman web (.html/.htm). Pelbagai fail boleh dipilih, dan setiap fail mendapat tabnya sendiri. Fail teks (.txt, .json) turut dibuka di sini — ia masuk ke paparan sumber penyunting Markdown.
 
@@ -60,7 +61,7 @@ Apa yang setiap kad lakukan:
 
 - Bintangi fail dahulu (jenis apa pun yang aplikasi baca); kepala panel mengira korpus, dan pangkalan kosong menjemput anda membintangi sesuatu.
 - Jawapan memetik fail sumbernya; klik petikan untuk membuka fail dalam penyuntingnya.
-- Perlu log masuk Genspark. Perbualan hanya hidup dalam ingatan — menutup aplikasi mengakhirinya.
+- Perlu log masuk Genspark. Perbualan disimpan secara setempat dan kekal selepas aplikasi dimulakan semula: bar **Perbualan** di atas menyenaraikan utas anda mengikut soalan pertama, dengan butang **Perbualan baharu** dan butang padam pada setiap cip. Setiap jawapan boleh disimpan secara berasingan sebagai Markdown atau Word; setiap cip mengeksport perbualannya sebagai JSON, dan butang eksport pada bar itu mengemas semua perbualan ke dalam fail ZIP.
 - Carian berjalan pada indeks fail setempat, seperti carian Laman Utama; fail yang hilang gugur senyap daripada korpus.
 - Kumpulan hanya menyusun senarai Berbintang — pangkalan pengetahuan sentiasa merangkumi semua fail berbintang.
 

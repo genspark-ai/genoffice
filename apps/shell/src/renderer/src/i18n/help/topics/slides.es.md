@@ -47,6 +47,8 @@ El menú depende de dónde haga clic derecho:
 - Patrones y diseños: unifican fuentes, marcadores de posición y fondos; las diapositivas nuevas heredan el diseño elegido.
 - Los colores y las fuentes del tema siguen al tema.
 
+- **Tamaño de diapositiva y patrón**: tamaños de papel A4/A3, orientación vertical y tamaños de diapositiva personalizados; el patrón de diapositivas tiene su propia cinta de edición para cuadros de texto, formas y líneas, y los folletos de 4 y 9 diapositivas ofrecen una opción de orden de diapositivas.
+
 ## Generación con IA
 
 - La tarjeta AI Slides de la pantalla de inicio: dé un tema o un esquema y la IA construye la presentación; si falla la generación en la nube, recurre a la generación local.
@@ -57,6 +59,7 @@ El menú depende de dónde haga clic derecho:
 
 - **Exportar como PDF**: rasterizado diapositiva a diapositiva en una ventana oculta, con progreso y vigilancia de tiempo de espera para presentaciones grandes.
 - Exportación de imágenes: un PNG por diapositiva.
+- **Presentación con diapositivas ▸ Grabar** narra la presentación diapositiva a diapositiva; las presentaciones pueden incluir modelos 3D reales que giran en el editor, y la exportación de imágenes ofrece JPG además de PNG.
 - Presentación a pantalla completa donde la versión lo permita.
 
 ## Guardar

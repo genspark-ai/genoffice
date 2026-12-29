@@ -8,6 +8,8 @@ Markdown düzenleyicisi .md / .markdown dosyalarını — ve doğrudan kaynak g�
 - **Kaydetme**: bayt düzeyinde sadık — BOM, CRLF ve sondaki satır sonunun varlığı korunur; değiştirilmemiş bir kaydetme dosyayı yeniden yazmaz.
 - **Bul ve değiştir**: ctrl+F kaynakta arar; Tümünü Değiştir geri yazar.
 - **AI**: hazır düğmeler, yardımcının belgeyi yeniden yazmasını, genişletmesini veya çevirmesini sağlar. Bir seçim AI'dan gizlenebilir (bkz. AI paneli bölümü).
+- **Kasa gezinmesi**: `[[wiki links]]`, Obsidian'daki gibi çözümlenip açılır; `[[` ile not tamamlama ve `![[embeds]]` desteklenir, takma adlı bağlantılar yalnızca takma adı gösterir ve **Geri Bağlantılar** paneli ile graf görünümü birbirine bağlı notları haritalar.
+- **Notlar ve satır içi işaretler**: **Etiketler** kenar çubuğu kasadaki her `#tag` etiketini toplar, blok kimlikleri herhangi bir bloğa kopyalanabilir bağlantı verir ve dipnotlar (`[^label]` başvuruları ve `[^label]:` tanımları) ile `==highlight==` satır içi işaretlere katılır.
 
 ## Araç çubuğu
 
@@ -25,6 +27,7 @@ Düzenleyicinin üstünde tek sıra düğme (ipuçları için üzerine gelin):
 - **Ana hat**: başlık hiyerarşisine göre atlayın.
 - **Yazım denetimi**: bu belge için yazım denetimini açıp kapatın.
 - **Görsel barındırma ayarları**: yapıştırılan ve sürüklenen resimleri önce kendi depolamanıza gönderin — S3 uyumlu (R2/OSS/COS/MinIO), SM.MS veya GitHub — yerel varlık kopyası yedek olarak kalır.
+- **Kâğıt temaları ve sayfa boyutu**: yerleşik bir belge teması seçin (Notion, Drake, Blubook, Nord, Newsprint) ya da temalar klasörüne kendi CSS dosyalarınızı ekleyin ve yazdırma için kullanılacak kâğıt boyutunu belirleyin.
 
 Üç hızlı örnek:
 
@@ -48,3 +51,4 @@ Dosya menüsünde, hepsi yerel ve hepsi sonucu nereye koyacağını sorar:
 - **Aynı belgedir.** İleri geri özgürce geçiş yapın; kaynak, düzenleyicinin kendi metnidir, birleştirilmesi gereken bir kopya değildir.
 - **Biçimlendirme araç çubuğu kullanılamaz** görünüm açıkken, çünkü o düğmelerin çoğu yalnızca işlenmiş tarafta anlam taşıyan düzenleyici yapıları ekler. Görünümü kapattığınızda geri gelir.
 - **.txt ve .json** burada doğrudan kaynak görünümünde açılır: işlenecek bir şey yoktur, dolayısıyla kaynak belgenin _kendisidir_.
+- **Satır kaydırma**: kaynak başlığında, uzun satırları yana kaydırmak yerine bölme içinde katlayan bir **Satır kaydırma** anahtarı vardır. Elle satır kırılmış Markdown, tablolar ve kodun düzenini korumak için varsayılan olarak kapalıdır; seçim `markdown-settings.json` içinde hatırlanır ve açılması yalnızca metnin görüntülenme biçimini değiştirir — kaydetme yine dosyanın kendi satır sonlarını yazar.

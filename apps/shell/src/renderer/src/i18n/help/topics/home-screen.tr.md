@@ -51,6 +51,7 @@ Her kartın yaptığı:
 - **AI Slides** (.pptx): Slides düzenleyicisinde boş bir sunu.
 - **AI Markdown** (.md): Markdown düzenleyicisinde boş bir Markdown belgesi.
 - **AI HTML** (.html): HTML düzenleyicisinde boş bir web sayfası.
+- **AI Whiteboard** (.board): yapışkan notlar, şekiller ve AI ile çizilen diyagramlar için Whiteboard düzenleyicisinde boş bir tahta.
 - **AI PDF** (.pdf): diğerlerinden farklıdır — hedef klasörde **hemen** gerçek, boş, tek sayfalık bir PDF oluşturur ve onu sıradan bir dosya olarak açar (PDF düzenleyicisi gerçek dosyalar üzerinde çalışır). Ek açıklama, karartma veya metin eklemek için uygundur; dosya ilk kayıtta içeriğinden otomatik olarak yeniden adlandırılabilir.
 - **Yerel dosyaları aç**: Word (.docx/.doc), Excel (.xlsx/.xlsm/.xls/.csv/.tsv), PowerPoint (.pptx/.ppt), PDF, Markdown (.md/.markdown) ve web sayfaları (.html/.htm) için bir sistem dosya seçici. Çoklu seçim çalışır; her dosya kendi sekmesini alır. Düz metin dosyaları (.txt, .json) da buradan açılır — Markdown düzenleyicisinin kaynak görünümüne düşerler.
 
@@ -60,7 +61,7 @@ Her kartın yaptığı:
 
 - Önce dosyaları yıldızlayın (uygulamanın okuduğu herhangi bir tür); panel başlığı derlemi sayar ve boş bir bilgi tabanı size gidip bir şey yıldızlamanızı söyler.
 - Yanıtlar geldikleri dosyalara atıfta bulunur; dosyayı düzenleyicisinde açmak için bir atıfa tıklayın.
-- Genspark'ta oturum açmayı gerektirir. Konuşma yalnızca bellekte yaşar — uygulamayı kapatmak onu sonlandırır.
+- Genspark'ta oturum açmayı gerektirir. Konuşmalar yerel olarak kaydedilir ve yeniden başlatmadan sonra da korunur: üstteki **Konuşmalar** çubuğu konuşma dizilerinizi ilk sorularına göre listeler; **Yeni konuşma** düğmesi ve her çipte bir silme düğmesi bulunur. Her yanıt ayrı ayrı Markdown veya Word olarak kaydedilebilir; her çip kendi konuşmasını JSON olarak dışa aktarır ve çubuktaki dışa aktarma düğmesi tüm konuşmaları bir ZIP arşivine paketler.
 - Arama, Giriş araması gibi yerel dosya dizininde çalışır; kaybolan dosyalar sessizce derlemden düşer.
 - Gruplar yalnızca Yıldızlı listesini düzenler — bilgi tabanı her zaman tüm yıldızlı dosyaları kapsar.
 

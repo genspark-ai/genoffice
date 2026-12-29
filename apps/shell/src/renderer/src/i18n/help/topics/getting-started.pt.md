@@ -1,6 +1,6 @@
 # Início rápido: a interface e o básico
 
-O GenOffice é um pacote de escritório que funciona inteiramente na sua máquina: uma janela, uma faixa de guias, com seis editores — Docs (processamento de texto), Sheets (planilhas), Slides (apresentações), PDF, Markdown e HTML. Os arquivos são .docx / .xlsx / .pptx / .pdf de verdade, totalmente compatíveis com o Word, o Excel e o PowerPoint. Não é necessária rede.
+O GenOffice é um pacote de escritório que funciona inteiramente na sua máquina: uma janela, uma faixa de guias, com sete editores — Docs (processamento de texto), Sheets (planilhas), Slides (apresentações), PDF, Markdown, HTML e Whiteboard (diagramas). Os arquivos são .docx / .xlsx / .pptx / .pdf de verdade, totalmente compatíveis com o Word, o Excel e o PowerPoint. Não é necessária rede.
 
 ## A interface em resumo
 

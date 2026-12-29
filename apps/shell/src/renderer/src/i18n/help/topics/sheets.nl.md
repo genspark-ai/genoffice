@@ -35,6 +35,7 @@ Het tabblad Gegevens, knop voor knop (van links naar rechts op de afbeelding):
 - **Uit tekst/CSV**: importeert een .csv/.txt als nieuw werkblad, gesplitst op het scheidingsteken.
 - **Werkmap samenvoegen**: haalt werkbladen uit andere .xlsx-bestanden in dit bestand op.
 - **Alles vernieuwen**: berekent alle draaitabellen en externe gegevensbronnen opnieuw.
+- **Query's & verbindingen / Externe links**: toont en vernieuwt de web- en tekstquery's van de werkmap, en toont, werkt waarden bij of verbreekt links naar andere werkmapen (inclusief een kiezer voor bereiken over werkmapen heen).
 - **Sorteren** (keuzelijst): oplopend / aflopend / aangepast sorteren (regels over meerdere kolommen).
 - **Filteren**: voegt ▼-keuzelijsten toe aan de koprij; vink de waarden aan die je wilt behouden.
 - De kleine gestapelde knoppen ernaast: **Wissen** (alle rijen terug), **Opnieuw toepassen** (het huidige filter opnieuw uitvoeren), **Geavanceerd** (filteren met een criteriebereik).
@@ -78,6 +79,7 @@ Het tabblad Formules, knop voor knop:
 3. Voor eigen regels (meerdere kolommen, op kleur): dezelfde route, **Aangepast sorteren**.
 4. Filteren: selecteer de koprij en klik op **Sorteren en filteren ▸ Filteren** — elke kop krijgt een ▼-keuzelijst waarin je de te behouden waarden aanvinkt; het filter wissen haalt alles terug.
 
+- **What-if-gegevenstabellen** (één of twee variabelen) staan naast Doel zoeken, en werkmappen hebben een **spellingcontrole** plus een schakelaar op het tabblad Beeld voor een raster van rechts naar links.
 - Sorteren en filteren.
 - Vensters bevriezen.
 - .csv / .tsv: worden direct als tabel geopend (een door tabs gescheiden tsv wordt als één tabel gelezen); bij opslaan wordt het oorspronkelijke formaat teruggeschreven.

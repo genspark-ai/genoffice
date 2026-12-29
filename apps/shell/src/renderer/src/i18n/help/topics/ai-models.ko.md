@@ -10,6 +10,7 @@
 - **사용자 지정 엔드포인트(BYOK)**: 설정 ▸ AI에서 프로토콜별로 기본 URL과 API 키를 입력합니다. OpenAI 호환, Anthropic, Gemini, DeepSeek, DashScope(qwen) 등. 키는 이 컴퓨터의 앱 설정 파일에 저장되며 요청 헤더에만 실려갑니다. Atlas Cloud도 내장 프로토콜 중 하나입니다.
 - 기능마다 다른 모델을 고를 수 있습니다. 대화/생성, 이미지 생성, 이미지 분석.
 - 이미지 생성에 **MiniMax H3-Image**와 **MiniMax H3-Image Highspeed**가 추가되었습니다(image-01 유지, 편집 시 참조 이미지 최대 16장).
+- **생각 수준 및 새 모델**: 사용자 지정 엔드포인트에서 모델별 추론 수준(DeepSeek 포함)과 OpenAI Responses 프로토콜을 쓸 수 있습니다. MiniMax, SiliconFlow, PPIO, Stability AI, FLUX, SearchApi 같은 제공업체와 Hy4, Ling 3.x, Kimi K3.1 Pro 같은 모델을 지원합니다.
 - **연결 테스트**: 저장하기 전에 엔드포인트 연결과 모델 노출 여부를 확인할 수 있습니다.
 - 기본 URL에는 경로와 쿼리 문자열을 넣을 수 있어(게이트웨이 형식) 엔드포인트 경로가 올바르게 이어 붙습니다.
 

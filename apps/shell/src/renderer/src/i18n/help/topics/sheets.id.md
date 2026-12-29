@@ -35,6 +35,7 @@ Tab Data, tombol demi tombol (dari kiri ke kanan pada gambar):
 - **Dari Teks/CSV**: impor .csv/.txt sebagai lembar baru, dipecah menurut pemisah.
 - **Gabungkan Buku Kerja**: menarik lembar dari .xlsx lain ke berkas ini.
 - **Refresh Semua**: menghitung ulang setiap pivot dan kumpulan data eksternal.
+- **Kueri & koneksi / Tautan eksternal**: mencantumkan dan menyegarkan kueri web dan teks buku kerja, serta mencantumkan, memperbarui nilai, atau memutus tautan ke buku kerja lain (termasuk pemilih rentang lintas buku kerja).
 - **Urutkan** (drop-down): naik / turun / urutan khusus (aturan multikolom).
 - **Filter**: menambahkan drop-down ▼ ke baris header; centang nilai yang ingin dipertahankan.
 - Tombol kecil bertumpuk di sebelahnya: **Hapus** (kembalikan semua baris), **Terapkan Ulang** (jalankan filter saat ini lagi), **Lanjutan** (filter dengan rentang kriteria).
@@ -78,6 +79,7 @@ Tab Rumus, tombol demi tombol:
 3. Untuk aturan khusus (beberapa kolom, menurut warna): jalur yang sama, pilih **Urut Kustom**.
 4. Filter: pilih baris header lalu klik **Urutkan & Filter ▸ Filter** — setiap header mendapat drop-down ▼ untuk mencentang nilai yang dipertahankan; hapus filter untuk mengembalikan semuanya.
 
+- **Tabel data what-if** (satu atau dua variabel) berada di samping Pencarian Tujuan, dan buku kerja memiliki **pemeriksaan ejaan** serta sakelar di tab Tampilan untuk kisi kanan-ke-kiri.
 - Urutkan dan filter.
 - Bekukan panel.
 - .csv / .tsv: terbuka langsung sebagai tabel (tsv ber-tab diurai sebagai satu tabel); penyimpanan menulis kembali format aslinya.

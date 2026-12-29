@@ -51,6 +51,7 @@ What each card does:
 - **AI Slides** (.pptx): a blank presentation in the Slides editor.
 - **AI Markdown** (.md): a blank Markdown document in the Markdown editor.
 - **AI HTML** (.html): a blank web page in the HTML editor.
+- **AI Whiteboard** (.board): a blank board in the Whiteboard editor, for sticky notes, shapes and AI-drawn diagrams.
 - **AI PDF** (.pdf): different from the rest — it **immediately** creates a real blank single-page PDF in the target folder and opens it as a regular file (the PDF editor works on real files). Good for annotating, redacting or adding text; the file can be renamed automatically from its content on first save.
 - **Open local files**: a system file picker for Word (.docx/.doc), Excel (.xlsx/.xlsm/.xls/.csv/.tsv), PowerPoint (.pptx/.ppt), PDF, Markdown (.md/.markdown) and web pages (.html/.htm). Multi-select works; each file gets its own tab. Plain-text files (.txt, .json) open here too — they land in the Markdown editor's source view.
 
@@ -60,7 +61,7 @@ What each card does:
 
 - Star files first (any type the app reads); the panel header counts the corpus, and an empty knowledge base tells you to go star something.
 - Answers cite the files they came from; click a citation to open the file in its editor.
-- Requires signing in to Genspark. The conversation lives in memory only — closing the app ends it.
+- Requires signing in to Genspark. Conversations are saved locally and survive a restart: the **Conversations** bar at the top lists your threads by their first question, with **New conversation** and a delete button on each chip. Each answer can be saved on its own as Markdown or Word; each chip exports its conversation as JSON, and the bar's export button packs all conversations into a ZIP.
 - Search runs on the local file index, like Home search; files that have disappeared quietly drop out of the corpus.
 - Groups organise the Starred list only — the knowledge base always spans every starred file.
 

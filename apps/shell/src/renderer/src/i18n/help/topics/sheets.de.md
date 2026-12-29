@@ -35,6 +35,7 @@ Der Tab „Daten“, Knopf für Knopf (im Bild von links nach rechts):
 - **Aus Text/CSV**: importiert eine .csv/.txt als neues Blatt, getrennt nach Trennzeichen.
 - **Arbeitsmappen zusammenführen**: holt Blätter aus anderen .xlsx-Dateien in diese Arbeitsmappe.
 - **Alle aktualisieren**: berechnet alle Pivot-Tabellen und externen Datenbestände neu.
+- **Abfragen & Verbindungen / Externe Links**: listet und aktualisiert die Web- und Textabfragen der Arbeitsmappe und listet, aktualisiert Werte oder trennt Links zu anderen Arbeitsmappen (einschließlich einer Auswahl für Bereiche über mehrere Arbeitsmappen).
 - **Sortieren** (Dropdown): aufsteigend / absteigend / Benutzerdefiniertes Sortieren (Regeln über mehrere Spalten).
 - **Filtern**: fügt der Kopfzeile ▼-Dropdowns hinzu; haken Sie die zu behaltenden Werte an.
 - Die kleinen senkrecht gestapelten Schaltflächen daneben: **Löschen** (alle Zeilen zurückholen), **Erneut anwenden** (den aktuellen Filter erneut ausführen), **Erweitert** (mit einem Kriterienbereich filtern).
@@ -78,6 +79,7 @@ Der Tab „Formeln“, Knopf für Knopf:
 3. Für eigene Regeln (mehrere Spalten, nach Farbe): derselbe Weg, **Benutzerdefiniertes Sortieren**.
 4. Filtern: Markieren Sie die Kopfzeile und klicken Sie auf **Sortieren und Filtern ▸ Filtern** — jede Kopfzeile erhält ein ▼-Dropdown, in dem Sie die zu behaltenden Werte anhaken; **Filter löschen** holt alles zurück.
 
+- **Was-wäre-wenn-Datentabellen** (eine oder zwei Variablen) liegen neben der Zielwertsuche, und Arbeitsmappen bieten eine **Rechtschreibprüfung** sowie einen Schalter im Tab „Ansicht“ für ein Raster von rechts nach links.
 - Sortieren und Filtern.
 - Fenster fixieren.
 - .csv / .tsv: öffnet direkt als Tabelle (tabulatorgetrenntes tsv wird als eine Tabelle gelesen); beim Speichern wird im Originalformat zurückgeschrieben.

@@ -35,6 +35,7 @@ La pestaña Datos, botón por botón (de izquierda a derecha en la imagen):
 - **Desde texto/CSV**: importa un .csv/.txt como hoja nueva, separándolo por un delimitador.
 - **Combinar libros**: trae las hojas de otros archivos .xlsx a este libro.
 - **Actualizar todo**: recalcula todas las tablas dinámicas y los conjuntos de datos externos.
+- **Consultas y conexiones / Vínculos externos**: lista y actualiza las consultas web y de texto del libro, y lista, actualiza valores o rompe vínculos a otros libros (incluido un selector de rangos entre libros).
 - **Ordenar** (desplegable): ascendente / descendente / orden personalizado (reglas de varias columnas).
 - **Filtro**: añade menús desplegables ▼ a la fila de encabezado; marque los valores que quiere conservar.
 - Los pequeños botones apilados junto a él: **Borrar** (recuperar todas las filas), **Volver a aplicar** (ejecutar otra vez el filtro actual), **Avanzadas** (filtrar con un rango de criterios).
@@ -78,6 +79,7 @@ La pestaña Fórmulas, botón por botón:
 3. Para reglas propias (varias columnas, por color): la misma ruta, **Orden personalizado**.
 4. Filtrado: seleccione la fila de encabezado y haga clic en **Ordenar y filtrar ▸ Filtro**; cada encabezado recibe un menú ▼ donde marca los valores que quiere conservar; borrar el filtro lo devuelve todo.
 
+- **Tablas de datos de hipótesis** (una o dos variables) se sitúan junto a Buscar objetivo, y los libros incluyen una **comprobación ortográfica** además de un conmutador en la pestaña Vista para una cuadrícula de derecha a izquierda.
 - Ordenar y filtrar.
 - Inmovilizar paneles.
 - .csv / .tsv: se abren directamente como tabla (un tsv separado por tabulaciones se analiza como una sola tabla); al guardar se vuelve a escribir el formato original.
