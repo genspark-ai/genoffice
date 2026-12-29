@@ -1,6 +1,6 @@
 import { isTrueBooleanCell } from './xlsx-escapes'
 import { ensureRelationshipNamespace } from './xlsx-namespace'
-import { columnLabel } from '../domain/cell-address'
+import { columnLabel, parseAddress } from '../domain/cell-address'
 import { shortDateNumFmtId } from '../shared/short-date'
 import { isValidPivotFilter, type PivotFilterDef } from '../domain/pivot-filters'
 import { formatPivotFormula, parsePivotFormula } from '../domain/pivot-formula'
@@ -369,33 +369,32 @@ async function readSourceRows(
   const sharedStrings = await readPivotSharedStrings(pkg)
 
   const { startRow, startColumn, endRow, endColumn } = addition.sourceArea
-  // Row 0-indexed in PivotArea; row 0 is the header → data starts at row 1
-  const rows: SourceValue[][] = []
-  for (let r = startRow + 1; r <= endRow; r++) {
-    const row: SourceValue[] = []
-    for (let c = startColumn; c <= endColumn; c++) {
-      const address = `${columnLabel(c)}${r + 1}`
-      row.push(extractCellValue(worksheetXml, address, sharedStrings))
-    }
-    rows.push(row)
+  // Scan the sheet once. Skip the header and keep the first match for each
+  // source address, leaving holes for missing cells and rows.
+  const width = endColumn - startColumn + 1
+  const rows = Array.from({ length: endRow - startRow }, () => Array<SourceValue>(width))
+  let remaining = rows.length * width
+  const cells = /<c\b([^>]*)\br="([A-Z]+[1-9]\d*)"([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g
+  for (const [, before, address, after, body] of worksheetXml.matchAll(cells)) {
+    const { row, column } = parseAddress(address!)
+    const target = rows[row - startRow - 1]
+    const index = column - startColumn
+    if (!target || index < 0 || index >= width || index in target) continue
+    target[index] = extractCellValue(before! + after!, body ?? '', sharedStrings)
+    if (--remaining === 0) return rows
+  }
+  for (const row of rows) {
+    for (let i = 0; i < width; i += 1) row[i] ??= null
   }
   return rows
 }
 
 /// Extract the value from a single cell in worksheet XML.
 function extractCellValue(
-  worksheetXml: string,
-  address: string,
+  attributes: string,
+  body: string,
   sharedStrings: readonly string[],
 ): SourceValue {
-  const cellPattern = new RegExp(
-    `<c\\b([^>]*)\\br="${address.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}"([^>]*?)(?:/>|>([\\s\\S]*?)</c>)`,
-  )
-  const match = cellPattern.exec(worksheetXml)
-  if (!match) return null
-
-  const attributes = `${match[1] ?? ''}${match[2] ?? ''}`
-  const body = match[3] ?? ''
   const type = /\bt="([^"]+)"/.exec(attributes)?.[1]
 
   if (type === 'inlineStr') {
