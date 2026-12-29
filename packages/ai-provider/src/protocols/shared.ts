@@ -18,7 +18,15 @@ export function endpointUrl(baseUrl: string, path: string, search?: string): str
   const suffix = path.replace(/^\/+/, '')
   url.pathname = suffix ? `${base}/${suffix}` : base
   url.hash = ''
-  if (search !== undefined) url.search = search
+  if (search !== undefined) {
+    const extra = new URLSearchParams(search)
+    for (const key of new Set(extra.keys())) {
+      url.searchParams.delete(key)
+    }
+    for (const [key, value] of extra) {
+      url.searchParams.append(key, value)
+    }
+  }
   return url.toString()
 }
 

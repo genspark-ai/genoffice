@@ -28,6 +28,28 @@ describe('endpointUrl', () => {
     ).toBe('https://host.test/v1beta/models/m:streamGenerateContent?alt=sse')
   })
 
+  it('merges endpoint search parameters with an existing baseUrl query string', () => {
+    expect(
+      endpointUrl(
+        'https://host.test/v1?api-version=2024-01-01',
+        'models/m:streamGenerateContent',
+        '?alt=sse',
+      ),
+    ).toBe('https://host.test/v1/models/m:streamGenerateContent?api-version=2024-01-01&alt=sse')
+
+    expect(
+      endpointUrl(
+        'https://host.test/v1?alt=json&api-version=2024-01-01',
+        'models/m:streamGenerateContent',
+        '?alt=sse',
+      ),
+    ).toBe('https://host.test/v1/models/m:streamGenerateContent?api-version=2024-01-01&alt=sse')
+
+    expect(
+      endpointUrl('https://host.test/v1?api-version=2024-01-01', 'models/m:generateContent', ''),
+    ).toBe('https://host.test/v1/models/m:generateContent?api-version=2024-01-01')
+  })
+
   it('drops the fragment, which is never sent to the server', () => {
     expect(endpointUrl('https://host.test/v1#frag', 'chat/completions')).toBe(
       'https://host.test/v1/chat/completions',
@@ -106,5 +128,37 @@ describe('requests against a base URL with a query', () => {
     const fetchMock = vi.fn(async () => okResponse(sseStream([])))
     vi.stubGlobal('fetch', fetchMock)
     await expect(listCustomModels('not a url')).resolves.toEqual({ models: [], defaultModel: '' })
+  })
+
+  it('preserves baseUrl query parameters when streaming Gemini with ?alt=sse', async () => {
+    const fetchMock = vi.fn(async (_input: RequestInfo | URL) =>
+      okResponse(
+        sseStream([
+          'data: {"candidates":[{"content":{"parts":[{"text":"hi"}]},"finishReason":"STOP"}]}',
+        ]),
+      ),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+    await streamForProvider(
+      'opencode-zen',
+      {
+        apiKey: 'k',
+        model: 'gemini-3.7-flash',
+        baseUrl: 'https://gateway.example?api-version=2024-01-01',
+      },
+      'sys',
+      [{ role: 'user', text: 'q' }],
+      [],
+      100,
+      {
+        signal: new AbortController().signal,
+        onDelta: () => undefined,
+        onToolCall: () => undefined,
+      },
+    )
+    const url = String(fetchMock.mock.calls[0]![0])
+    expect(url).toBe(
+      'https://gateway.example/v1/models/gemini-3.7-flash:streamGenerateContent?api-version=2024-01-01&alt=sse',
+    )
   })
 })
