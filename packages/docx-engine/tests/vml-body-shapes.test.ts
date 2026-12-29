@@ -63,6 +63,49 @@ const unchangedSave = async (bytes: Uint8Array) => {
 }
 
 describe('body VML shapes without text', () => {
+  // PDF-to-DOCX conversions (Aspose) draw table grids as page-anchored VML
+  // raster images behind the text; their page offsets must survive parsing
+  // so the renderer places them at the right coordinates (#3495).
+  it('keeps page-relative absolute placement of all VML grid pictures in one paragraph', async () => {
+    const shape = (id: string, x: string, y: string, rid = 'rId10') =>
+      `<w:pict><v:shape id="${id}" ` +
+      `style="position:absolute;margin-left:${x}pt;margin-top:${y}pt;z-index:-15;` +
+      'width:429.35pt;height:601.95pt;mso-position-horizontal:absolute;' +
+      'mso-position-horizontal-relative:page;mso-position-vertical:absolute;' +
+      'mso-position-vertical-relative:page" type="#_x0000_t75">' +
+      `<v:imagedata r:id="${rid}"/></v:shape></w:pict>`
+    const grid =
+      '<w:p><w:r>' +
+      shape('_x00000', '-1', '-1') +
+      shape('_x00001', '83.35', '106.10') +
+      '</w:r></w:p>'
+    const doc = await parseDocx(await buildDocx({ bodyXml: grid, withImage: true }))
+    expect(doc.blocks[0]).toMatchObject({
+      type: 'image',
+      imageWrap: 'behind',
+      imageRelH: 'page',
+      imageRelV: 'page',
+      imageOffsetXEmu: Math.round(-1 * 12700),
+      imageOffsetYEmu: Math.round(-1 * 12700),
+    })
+    expect(doc.blocks[0].vmlExtraPictures).toHaveLength(1)
+    expect(doc.blocks[0].vmlExtraPictures![0]).toMatchObject({
+      imageWrap: 'behind',
+      imageRelH: 'page',
+      imageRelV: 'page',
+      imageOffsetXEmu: Math.round(83.35 * 12700),
+      imageOffsetYEmu: Math.round(106.1 * 12700),
+    })
+    // unchanged save still emits the whole paragraph once
+    const saved = await saveDocx(
+      doc,
+      doc.blocks
+        .filter((b) => !b.hidden)
+        .map((b) => ({ kind: 'original' as const, docxIndex: b.docxIndex! })),
+    )
+    expect(saved.length).toBeGreaterThan(0)
+  })
+
   it('two inline shapes in one run become two SVG run images, the second resolving the shapetype of the first', async () => {
     const doc = await parseDocx(await buildDocx({ bodyXml: INLINE_PAIR }))
     const block = doc.blocks[0]

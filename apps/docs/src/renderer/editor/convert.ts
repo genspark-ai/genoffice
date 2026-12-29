@@ -264,6 +264,33 @@ export function blocksToPmDoc(
         marginLeftTwips: budget.paper - budget.avail,
       })
     content.push(node)
+    // Extra VML pictures in one paragraph (Aspose table grids) are additional
+    // floating image nodes sharing this block's docxIndex; save emits the
+    // original XML once via usedIndexes (genoffice#3495).
+    if (node.type === 'docProtected' && block.vmlExtraPictures?.length) {
+      for (const pic of block.vmlExtraPictures) {
+        content.push({
+          ...node,
+          attrs: {
+            ...node.attrs,
+            imageDataUrl: pic.imageDataUrl,
+            imageVector: null,
+            imageDrawingRun: null,
+            imageWidthPx: pic.imageWidthPx ?? null,
+            imageHeightPx: pic.imageHeightPx ?? null,
+            imageWrap: pic.imageWrap ?? null,
+            imageOffsetXEmu: pic.imageOffsetXEmu ?? null,
+            imageOffsetYEmu: pic.imageOffsetYEmu ?? null,
+            imageRelH: pic.imageRelH ?? null,
+            imageRelV: pic.imageRelV ?? null,
+            imagePosH: pic.imagePosH ?? null,
+            imagePosV: pic.imagePosV ?? null,
+            imageAlign: pic.imageAlign ?? null,
+            imageNoHlink: true,
+          },
+        })
+      }
+    }
   }
   if (rangeEndsRead > 0) markBookmarkRanges(content)
   // the trailing sectPr has no node of its own: its tracked change rides on the last

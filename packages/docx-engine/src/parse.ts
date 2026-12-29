@@ -1773,17 +1773,34 @@ async function buildBlockOf(
         await resolveBlipMedia(detect, ctx)
         return buildTextParagraph(base, xml, ctx, true, el.start)
       }
-      const rId = /<v:imagedata[^>]*r:id="([^"]+)"/.exec(detect)?.[1]
+      // PDF-to-DOCX conversions put a whole page's table-grid VML pictures in
+      // one paragraph. The first drives this image block and the rest ride as
+      // display-only overlays sharing its original XML on save (#3495).
+      const picts = [...detect.matchAll(/<w:pict>[\s\S]*?<\/w:pict>/g)].map((m) => m[0])
+      const rId = /<v:imagedata[^>]*r:id="([^"]+)"/.exec(picts[0] ?? detect)?.[1]
       const image = rId
         ? await mediaDataUrl(ctx.zip, ctx.rels, rId, ctx.sourcePath ?? 'word/document.xml')
         : null
       if (image) {
+        const extras: NonNullable<Block['vmlExtraPictures']> = []
+        for (const pict of picts.slice(1)) {
+          const extraRid = /<v:imagedata[^>]*r:id="([^"]+)"/.exec(pict)?.[1]
+          if (!extraRid) continue
+          const dataUrl = await mediaDataUrl(
+            ctx.zip,
+            ctx.rels,
+            extraRid,
+            ctx.sourcePath ?? 'word/document.xml',
+          )
+          if (dataUrl) extras.push({ imageDataUrl: dataUrl, ...vmlImageMeta(pict) })
+        }
         return {
           ...base,
           type: 'image',
           label: 'Image',
           imageDataUrl: image,
-          ...vmlImageMeta(detect),
+          ...vmlImageMeta(picts[0] ?? detect),
+          ...(extras.length ? { vmlExtraPictures: extras } : {}),
         }
       }
     }
@@ -10135,6 +10152,14 @@ function vmlImageMeta(xml: string): ImageMeta {
     const posV = /mso-position-vertical:(\w+)/.exec(style)?.[1]
     const relH = /mso-position-horizontal-relative:(\w+)/.exec(style)?.[1]
     const relV = /mso-position-vertical-relative:(\w+)/.exec(style)?.[1]
+    // Aspose/PDF conversions draw table grids as VML images positioned at
+    // absolute page coordinates: keep the page/margin anchor so the existing
+    // floating-picture placement resolves margin-left/top against the page
+    // instead of defaulting to column/paragraph (#3495).
+    if (posH === 'absolute' && (relH === 'page' || relH === 'margin') && Number.isFinite(mx))
+      meta.imageRelH = relH
+    if (posV === 'absolute' && (relV === 'page' || relV === 'margin') && Number.isFinite(my))
+      meta.imageRelV = relV
     if (
       (relH === 'margin' || relH === 'page') &&
       (relV === 'margin' || relV === 'page') &&

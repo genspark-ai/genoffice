@@ -2455,6 +2455,8 @@ export interface Block {
   revisionRecords?: TrackedChangeRecord[]
   /** data URL for inline display (type === 'image', or the packaged OLE preview on passthrough) */
   imageDataUrl?: string
+  /** further VML pictures sharing one paragraph (PDF-to-DOCX page-anchored table grids), display-only */
+  vmlExtraPictures?: Array<Partial<Block> & { imageDataUrl: string }>
   /** the same picture as the SVG its blip names (svgBlip): drawn instead of the bitmap, never saved from */
   imageVectorUrl?: string
   /** the picture's part is a metafile (EMF / WMF): imageDataUrl is a bitmap drawn from it */
