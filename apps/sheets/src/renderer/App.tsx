@@ -570,6 +570,7 @@ import { installNumberFormatFix } from './numfmt-fix'
 import { installDateFunctions } from './date-functions'
 import { installDefinedNameCacheFix } from './defined-name-cache'
 import { installEmptyArgumentFix } from './empty-arguments'
+import { installEmptyTextFix } from './empty-text'
 import { installIfsEmptySetFix } from './ifs-empty-set'
 import { installRunningTotals } from './running-totals'
 import { installExcel365Aggregators } from './excel-365-aggregators'
@@ -2896,6 +2897,8 @@ export function App({
     const lookupVectorDisposable = installLookupArrayVectorFix(runtime)
     // =VLOOKUP(A1,T,2,) is an exact search, because the empty argument is FALSE.
     const emptyArgumentDisposable = installEmptyArgumentFix(runtime)
+    // COUNTA counts a formula that returns "", because an empty text isn't an empty cell.
+    const emptyTextDisposable = installEmptyTextFix()
     // MINIFS/MAXIFS over zero matching cells return 0, not blank.
     const ifsEmptySetDisposable = installIfsEmptySetFix(runtime)
     // Running totals (=SUM(B$2:B2), filled down) read each cell once.
@@ -4711,6 +4714,7 @@ export function App({
       ifsEmptySetDisposable.dispose()
       runningTotalsDisposable.dispose()
       emptyArgumentDisposable.dispose()
+      emptyTextDisposable.dispose()
       dateFunctionsDisposable.dispose()
       couponDisposable.dispose()
       offsetDisposable.dispose()
