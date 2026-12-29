@@ -11,12 +11,27 @@ export function decodeXlsxEscapes(text: string): string {
   })
 }
 
+// eslint-disable-next-line no-control-regex -- illegal XML chars (and CR) are the subject
+const ILLEGAL_XML_CHARS = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF\r]/g
+
+// Lone surrogates matched with lookaround — a raw D800–DFFF class would split valid emoji.
+// Dropped rather than escaped: decodeXlsxEscapes refuses to rehydrate a
+// _xD8xx_-shaped escape (it could collide with a legitimate literal _x
+// marker for a BMP character someone typed), so writing a lone surrogate
+// as _xD840_ would come back as that literal seven-character string
+// instead of being restored or removed — worse than just dropping it here.
+const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g
+
 export function encodeXlsxEscapes(text: string): string {
-  return text.replace(/_(?=x[0-9A-Fa-f]{4}_)/g, '_x005F_').replace(
-    // eslint-disable-next-line no-control-regex -- the control range is the thing being escaped
-    /[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF\r]/g,
-    (character) => `_x${character.charCodeAt(0).toString(16).toUpperCase().padStart(4, '0')}_`,
-  )
+  // Drop lone surrogates first: removing one after the `_x005F_` guard can
+  // join `_` and `xHHHH_` into a new escape the guard never saw.
+  return text
+    .replace(LONE_SURROGATE, '')
+    .replace(/_(?=x[0-9A-Fa-f]{4}_)/g, '_x005F_')
+    .replace(
+      ILLEGAL_XML_CHARS,
+      (character) => `_x${character.charCodeAt(0).toString(16).toUpperCase().padStart(4, '0')}_`,
+    )
 }
 
 const XML_NAMED_ENTITIES: Record<string, string> = {
