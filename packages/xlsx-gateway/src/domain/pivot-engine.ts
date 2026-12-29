@@ -385,7 +385,10 @@ export function recomputePivotData(
   // Running-total / rank accumulations per (data field × group): the group is
   // every coordinate except the base-field level, so each new outer member of
   // the base axis and each other-axis group restarts — Excel's reset rule.
-  const showAsRuns = new Map<string, { cum: number[]; values: Float64Array }>()
+  const showAsRuns = new Map<
+    string,
+    { cum: number[]; values: Float64Array; sorted?: Float64Array }
+  >()
   /// Canonical cache key of a predicate set (order preserved, fields+keys).
   const predicateKey = (predicates: readonly AxisPredicate[]): string =>
     JSON.stringify(predicates.map((predicate) => [predicate.field, predicate.key]))
@@ -564,14 +567,19 @@ export function recomputePivotData(
             line.push(total === null || total === 0 ? null : run.cum[at]! / total)
             break
           }
-          // RANK.EQ-style ties: equal values share the smaller rank.
+          // Sort once per group. Count strictly better values so ties share a rank.
           const ascending = dataField.showDataAs === 'rankAscending'
-          let rank = 1
-          for (let index = 0; index < run.values.length; index += 1) {
-            const value = run.values[index]!
-            if (index !== at && (ascending ? value < raw : value > raw)) rank += 1
+          const better = (value: number): boolean => (ascending ? value < raw : value > raw)
+          const sorted = (run.sorted ??= run.values.filter((v) => !Number.isNaN(v)).sort())
+          let low = 0
+          let high = sorted.length
+          while (low < high) {
+            const mid = (low + high) >>> 1
+            if (better(sorted[mid]!) === ascending) low = mid + 1
+            else high = mid
           }
-          line.push(rank)
+          const count = ascending ? low : sorted.length - low
+          line.push(count + (better(run.values[at]!) ? 0 : 1))
           break
         }
       }
