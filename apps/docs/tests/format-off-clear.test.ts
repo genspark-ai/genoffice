@@ -45,6 +45,16 @@ const textStyleOf = (
 ) => marks.find((mark) => mark.type.name === 'docTextStyle')?.attrs
 
 describe('format off-switch clearing on toggle (task#426)', () => {
+  it('still clears a conflicting off-switch in a bulk edit', () => {
+    const editor = offEditor({ boldOff: true })
+    const tr = editor.state.tr
+    for (let i = 0; i < 300; i++) tr.insertText('x', 6)
+    tr.addMark(1, 6, editor.schema.marks.bold.create())
+    editor.view.dispatch(tr)
+    expect(textStyleOf(editor.state.doc.firstChild!.firstChild!.marks)!.boldOff).toBe(false)
+    expect(textStyleOf(editor.state.doc.firstChild!.lastChild!.marks)!.boldOff).toBe(true)
+  })
+
   it('typing after Ctrl+B on a boldOff run produces bold text without the off-switch', () => {
     const editor = offEditor({ boldOff: true, font: 'Manrope' })
     editor.commands.setTextSelection(6) // caret after "label"
