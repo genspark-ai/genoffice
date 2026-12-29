@@ -7,7 +7,7 @@ import {
   applyDocOps,
   blockRangeHtml,
   closeDocument,
-  describeDocument,
+  editableText,
   openDocument,
   saveDocument,
   type OpenDocument,
@@ -318,13 +318,14 @@ function scanDocx(doc: OpenDocument): {
   const found: Hit[] = []
   const tables = new Set<number>()
   const texts = new Map<string, string>()
-  for (const b of describeDocument(doc, undefined, Infinity)) {
-    const inBlock = hits(b.text)
-    if (!inBlock.length) continue
-    texts.set(locKey({ block: b.index }), b.text)
-    if (b.type === 'table') tables.add(b.index)
-    for (const h of inBlock) found.push({ ...h, location: { block: b.index } })
-  }
+  doc.editor.state.doc.forEach((node, _offset, block) => {
+    const text = editableText(node)
+    const inBlock = hits(text)
+    if (!inBlock.length) return
+    texts.set(locKey({ block }), text)
+    if (node.type.name === 'docTable') tables.add(block)
+    for (const h of inBlock) found.push({ ...h, location: { block } })
+  })
   return { found, tables, texts }
 }
 
