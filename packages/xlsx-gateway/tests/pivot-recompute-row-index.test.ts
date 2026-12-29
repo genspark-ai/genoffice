@@ -121,6 +121,28 @@ describe('recomputePivotData row index', () => {
     ])
   })
 
+  it('ranks ties in both directions without counting empty members', () => {
+    const names = ['A', 'B', 'C', 'D', 'E', 'F']
+    const source: Cell[][] = [
+      ['F0', 'F1'],
+      ['A', 20],
+      ['B', -2],
+      ['D', 3],
+      ['E', 3],
+      ['F', 20],
+    ]
+    const layout = {
+      rowFields: [0],
+      colFields: [],
+      rowLines: names.map((_, i) => line(i)),
+      colLines: [grand],
+    }
+    const rank = (showDataAs: 'rankAscending' | 'rankDescending') =>
+      recomputePivotData(pivot([names], layout, { showDataAs, baseField: 0 }), source).data.flat()
+    expect(rank('rankAscending')).toEqual([4, 1, null, 2, 2, 4])
+    expect(rank('rankDescending')).toEqual([1, 5, null, 3, 3, 1])
+  })
+
   it('adds the values of a cell in source order', () => {
     // 1e16 + 1 - 1e16 is 0 in this order and 1 when the large values cancel first.
     const source: Cell[][] = [
