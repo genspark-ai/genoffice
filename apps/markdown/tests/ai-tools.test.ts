@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Editor } from '@tiptap/core'
 import { buildExtensions } from '../src/renderer/editor/extensions'
 import { buildDocContext, executeTool, markDocSeen } from '../src/renderer/ai/tools'
@@ -367,6 +367,47 @@ describe('insert_image', () => {
     expect(result.output).toContain('save the document first')
   })
 
+  it.each(['insert_image', 'generate_image'])(
+    '%s saves WebP despite the jpeg content-type fallback',
+    async (name) => {
+      const webp = 'UklGRhoAAABXRUJQVlA4TA4AAAAvAAAAAAcQEf0PRET/Aw=='
+      const url = 'https://example.com/x.jpg'
+      const saveImage = vi.fn(async () => 'assets/x.webp')
+      withApi({
+        aiGenerateImage: async () => ({ url }),
+        fetchImage: async () => ({ base64: webp, mime: 'image/jpeg' }),
+        saveImage,
+      })
+      const editor = createEditor('# A')
+      const result = await executeTool(
+        editor,
+        call(name, name === 'insert_image' ? { url } : { prompt: 'a tree' }),
+      )
+      expect(result.isError).toBeUndefined()
+      expect(saveImage).toHaveBeenCalledWith({ base64: webp, ext: 'webp' })
+      expect(editor.getMarkdown()).toContain('![](assets/x.webp)')
+    },
+  )
+
+  it.each(['<svg/>', '<html>', 'random bytes', 'RIFF1234WEB', 'RIFF1234WAVE', 'xxxx1234WEBP'])(
+    'rejects %s before saving',
+    async (bytes) => {
+      const saveImage = vi.fn()
+      withApi({
+        fetchImage: async () => ({ base64: btoa(bytes), mime: 'image/jpeg' }),
+        saveImage,
+      })
+      const editor = createEditor('# A')
+      const result = await executeTool(
+        editor,
+        call('insert_image', { url: 'https://example.com/x.webp' }),
+      )
+      expect(result.isError).toBe(true)
+      expect(result.output).toContain('unsupported image format')
+      expect(saveImage).not.toHaveBeenCalled()
+    },
+  )
+
   it('inserts a saved relative path as an image block', async () => {
     withApi({
       fetchImage: async () => ({ base64: PNG, mime: 'image/png' }),
@@ -430,21 +471,6 @@ describe('review follow-ups (#871)', () => {
     editor.view.dispatch(editor.state.tr.delete(1, 6))
     const r = resolveQueueItem(editor, { qid: 'q2', instruction: 'x', capturedText: 'intro' })
     expect(r.target).toBeNull()
-  })
-
-  it('rejects a webp download despite the jpeg content-type fallback', async () => {
-    const webp = Buffer.from('RIFF\0\0\0\0WEBPVP8 ', 'binary').toString('base64')
-    ;(window as unknown as { markdownApi: unknown }).markdownApi = {
-      fetchImage: async () => ({ base64: webp, mime: 'image/jpeg' }),
-      saveImage: async () => 'assets/x.jpg',
-    }
-    const editor = createEditor('# A')
-    const result = await executeTool(
-      editor,
-      call('insert_image', { url: 'https://example.com/x.webp' }),
-    )
-    expect(result.isError).toBe(true)
-    expect(result.output).toContain('unsupported image format')
   })
 
   it('afterIndex null falls back to the end of the document', async () => {
