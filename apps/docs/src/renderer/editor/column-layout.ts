@@ -460,7 +460,7 @@ function seamRowEl(kind: 'end' | 'turn' | 'open', offsetPx = 0): HTMLElement {
   tr.contentEditable = 'false'
   tr.setAttribute('aria-hidden', 'true')
   if (offsetPx > 0) tr.style.setProperty('--ct-top', `${round2(offsetPx)}px`)
-  tr.appendChild(document.createElement('td'))
+  tr.appendChild(document.createElement('td')).className = 'doc-col-seam-cell'
   return tr
 }
 
