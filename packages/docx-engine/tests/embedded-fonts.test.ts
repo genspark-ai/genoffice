@@ -45,6 +45,23 @@ describe('deobfuscateOdttf', () => {
     expect(deobfuscateOdttf(scrambled, '{00000000-0000-0000-0000-000000000000}')).toBe(scrambled)
   })
 
+  it('restores table tags when the font key leaves the entire offset table intact (#3495)', () => {
+    const key = '{AC6E98E7-0000-0000-0000-000000000000}'
+    const sfnt = metricSfnt(2048, 1854, -434, 67)
+    const encoded = sfnt.slice()
+    for (const pos of [12, 28]) {
+      for (const [i, octet] of [0xe7, 0x98, 0x6e, 0xac].entries()) encoded[pos + i] ^= octet
+    }
+    expect(isSfnt(encoded)).toBe(true)
+    expect(sfntLineMetrics(encoded)).toBeNull()
+    const before = encoded.slice()
+    expect(deobfuscateOdttf(encoded, key)).toEqual(sfnt)
+    expect(encoded).toEqual(before)
+    expect(deobfuscateOdttf(sfnt, key)).toBe(sfnt)
+    const truncated = encoded.subarray(0, 32)
+    expect(deobfuscateOdttf(truncated, key)).toBe(truncated)
+  })
+
   it('accepts OTTO and true magics', () => {
     expect(isSfnt(Uint8Array.from([0x4f, 0x54, 0x54, 0x4f, ...new Array(12).fill(0)]))).toBe(true)
     expect(isSfnt(Uint8Array.from([0x74, 0x72, 0x75, 0x65, ...new Array(12).fill(0)]))).toBe(true)
