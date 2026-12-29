@@ -173,6 +173,17 @@ describe('factorSource', () => {
   })
 })
 
+describe('semicolon-joined font names', () => {
+  it('builds a fallback chain from each name and keeps one generic tail', () => {
+    const css = cssFontFamily('\u5b8b\u4f53;SimSun')
+    expect(css).toContain("'\u5b8b\u4f53'")
+    expect(css).toContain("'SimSun'")
+    expect(css.indexOf("'\u5b8b\u4f53'")).toBeLessThan(css.indexOf("'SimSun'"))
+    expect(css).not.toContain(';')
+    expect(css.match(/\b(?:sans-serif|serif|monospace)\b/g)).toHaveLength(1)
+  })
+})
+
 describe('STAND_IN_CHAINS', () => {
   it('keys by the canonical family: a localized spelling shares its English twin row', () => {
     const english = resolveFace('MS Gothic')
