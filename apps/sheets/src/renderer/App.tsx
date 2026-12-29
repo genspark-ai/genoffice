@@ -575,6 +575,7 @@ import { installRunningTotals } from './running-totals'
 import { installExcel365Aggregators } from './excel-365-aggregators'
 import { installExcel365Functions } from './excel-365-functions'
 import { installEmptyMaxArgumentFix } from './empty-max-argument'
+import { installFailedFormulaFix } from './failed-formula'
 import { installFormulaLocaleCoercion } from './formula-locale-coercion'
 import { installCouponFix } from './coupon-functions'
 import { installCriteriaCompareCacheFix } from './criteria-compare-cache'
@@ -584,6 +585,7 @@ import { installIrrFix } from './irr-function'
 import { installRateFallback } from './rate-function'
 import { installYearfracFix } from './yearfrac-function'
 import { installLookupArrayVectorFix } from './lookup-vector'
+import { installOffsetFix } from './offset-function'
 import {
   handleRibbonCommand as handleRibbonCommandImpl,
   prepareCustomSort as prepareCustomSortImpl,
@@ -2896,6 +2898,10 @@ export function App({
     const dateFunctionsDisposable = installDateFunctions(runtime)
     // The coupons of a bond that matures on 29 February aren't on 1 March.
     const couponDisposable = installCouponFix(runtime)
+    // OFFSET(A1,0,0,2.5,1) has two rows.
+    const offsetDisposable = installOffsetFix(runtime)
+    // One formula that fails doesn't stop all the others.
+    const failedFormulaDisposable = installFailedFormulaFix(runtime)
     // SUM(Costs) uses the new cells of Costs after a row was inserted there.
     const definedNameCacheDisposable = installDefinedNameCacheFix(runtime)
     // GROUPBY/PIVOTBY with Excel's bare-function argument shape.
@@ -4699,6 +4705,8 @@ export function App({
       emptyArgumentDisposable.dispose()
       dateFunctionsDisposable.dispose()
       couponDisposable.dispose()
+      offsetDisposable.dispose()
+      failedFormulaDisposable.dispose()
       definedNameCacheDisposable.dispose()
       excel365AggregatorsDisposable.dispose()
       excel365Disposable.dispose()
