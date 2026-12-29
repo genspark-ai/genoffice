@@ -154,6 +154,39 @@ const heightOf = (page: Page, label: string) =>
   )
 
 test.describe('exact line spacing', () => {
+  test('compresses a Han heading without losing its line breaks or growing its pitch', async () => {
+    const title = '\u516c\u53f8\u529e\u516c\u5ba4\u6587\u4ef6\u901a\u77e5\u4e66'.repeat(2)
+    const heading = (text: string) =>
+      '<w:p><w:pPr><w:spacing w:before="0" w:after="0" w:lineRule="exact" w:line="900"/><w:jc w:val="center"/></w:pPr>' +
+      '<w:r><w:rPr><w:rFonts w:eastAsia="SimSun"/><w:w w:val="50"/><w:sz w:val="88"/><w:color w:val="FF0000"/></w:rPr>' +
+      `<w:t>${text}</w:t></w:r></w:p>`
+    const bytes = await docx(
+      heading(title) + heading(title.repeat(2)) + `<w:p>${run('line 1')}</w:p>`,
+    )
+    await withDocument('condensed', bytes, async (page) => {
+      const paragraphs = page.locator('.ProseMirror.doc-page p.doc-lh-exact')
+      await expect(paragraphs).toHaveCount(2)
+      const heights = await paragraphs.evaluateAll((ps) =>
+        ps.map((p) => (p as HTMLElement).offsetHeight),
+      )
+      expect(heights).toEqual([60, 120])
+      const glyphs = paragraphs.first().locator('.doc-scaled-han')
+      await expect(glyphs).toHaveCount(title.length)
+      const bounds = await glyphs.evaluateAll((els) =>
+        els.map((el) => {
+          const range = document.createRange()
+          range.selectNodeContents(el)
+          const rect = range.getBoundingClientRect()
+          return { left: rect.left, right: rect.right, top: rect.top }
+        }),
+      )
+      for (let i = 1; i < bounds.length; i++) {
+        expect(bounds[i].top).toBeCloseTo(bounds[0].top, 0)
+        expect(bounds[i].left).toBeGreaterThanOrEqual(bounds[i - 1].right - 1)
+      }
+    })
+  })
+
   test('keeps the pitch with a larger run and an inline picture, set directly or on Normal', async () => {
     test.setTimeout(300_000)
     const direct = (['PLAIN', 'BIG', 'PIC'] as const).map((k) => paragraph(k, `D${k}`, EXACT))

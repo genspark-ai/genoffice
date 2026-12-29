@@ -9,6 +9,7 @@ import { docStyleCss } from '../src/renderer/doc-style-css'
 import { blocksToPmDoc } from '../src/renderer/editor/convert'
 import { editorExtensions } from '../src/renderer/editor/extensions'
 import { renderFieldSpec } from '../src/renderer/editor/protected-render'
+import { inlineRunsOf, inlineSegments } from '../src/renderer/text-layout/inline-segments'
 import {
   charScaleXDecls,
   charScaleXFits,
@@ -131,6 +132,46 @@ describe('editor run rendering', () => {
     expect(flow.style.letterSpacing).toMatch(/^-0\.\d+em$/)
     expect(charScaleXFits('unbreakablelatinword')).toBe(true)
     expect(charScaleXFits('two words')).toBe(false)
+  })
+
+  it('compresses long Han headings at glyph boundaries without double-scaling short runs', async () => {
+    const text = '\u516c\u53f8\u529e\u516c\u5ba4\u6587\u4ef6\u901a\u77e5\u4e66'
+    const para = (t: string) =>
+      `<w:p><w:r><w:rPr><w:w w:val="50"/><w:sz w:val="88"/></w:rPr><w:t>${t}</w:t></w:r></w:p>`
+    const spans = await renderSpans(para(text) + para(text.slice(0, 3)))
+    const glyphs = spans.filter((s) => s.classList.contains('doc-scaled-han'))
+    expect(glyphs.map((g) => g.textContent).join('')).toBe(text)
+    expect(
+      glyphs.every((g) => g.style.transform === 'scaleX(0.5)' && g.style.width === '0.5em'),
+    ).toBe(true)
+    expect(spans.find((s) => s.textContent === text.slice(0, 3))?.style.transform).toBe(
+      'scaleX(0.5)',
+    )
+  })
+
+  it('preserves supplementary Han characters and authored spacing in static text', () => {
+    const text = '\u{20000}\u6587'
+    const { runs } = inlineRunsOf([
+      { text, charScalePct: 50, charSpacingTwips: 10 },
+      { text, charScalePct: 50, fitTextTwips: 800 },
+      { text, charScalePct: 100 },
+    ])
+    const { segments } = inlineSegments({
+      runs,
+      autospace: null,
+      inheritedAscii: null,
+      inheritedEa: null,
+      wordWrap: true,
+      balancedSpaces: false,
+      justified: false,
+      simsunGapLineHeight: null,
+    })
+    const glyphs = segments.filter((s) => s.cls === 'doc-scaled-han')
+    expect(glyphs.map((s) => [s.from, s.to])).toEqual([
+      [0, 2],
+      [2, 3],
+    ])
+    expect(glyphs[0].style).toContain('margin-right:0.5pt')
   })
 
   it('lowers a run by its w:position', async () => {
