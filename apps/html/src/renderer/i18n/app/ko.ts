@@ -47,6 +47,7 @@ export const ko = {
   zoomOut: '축소',
   undo: '실행 취소',
   redo: '다시 실행',
+  versionsHistory: '버전 기록',
   cursorPos: '줄 {line}, 열 {col}',
   charCount: '{n}자',
   previewNeedsSave: '파일을 저장하면 상대 경로의 이미지와 스타일이 미리보기에 표시됩니다',

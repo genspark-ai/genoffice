@@ -86,6 +86,7 @@ import {
 import { HeaderFooterArea } from './HeaderFooterArea'
 import { NoteContent } from './NoteContent'
 import { docHyphenationSig, onDocHyphenationChange } from '../editor/hyphenation'
+import { useModalPresence } from './modal-keys'
 import { STATIC_HYPH_CLASS, enforceStaticLineRules } from '../editor/hyphenation-static'
 import { commentInitials } from '../editor/balloon-markers'
 
@@ -360,6 +361,7 @@ function FloatHfImg({
 // a 132-page document re-parsed its 213k cloned elements once per print chunk
 function ExportProgressDialog({ progress }: { progress: ExportProgress }) {
   const { t } = useI18n()
+  useModalPresence()
   const cancelRef = useRef<HTMLButtonElement>(null)
   useEffect(() => {
     const before = document.activeElement

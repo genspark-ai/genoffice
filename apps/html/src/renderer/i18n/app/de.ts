@@ -49,6 +49,7 @@ export const de = {
   zoomOut: 'Verkleinern',
   undo: 'Rückgängig',
   redo: 'Wiederholen',
+  versionsHistory: 'Versionenverlauf',
   cursorPos: 'Z. {line}, Sp. {col}',
   charCount: '{n} Zeichen',
   previewNeedsSave:

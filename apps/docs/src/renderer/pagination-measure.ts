@@ -112,30 +112,6 @@ export function firstInkedText(el: Element, from: Element): Text | null {
 }
 
 /**
- * Per-top-level-block buckets for the whole-flow scans below: one
- * querySelectorAll per selector over the flow instead of a subtree scan per
- * block — the scan returns only matches, so a document of plain paragraphs
- * pays a handful of whole-DOM walks instead of one per block (genoffice#526).
- * Each hit climbs to its top-level owner (a direct child of the flow root);
- * hits outside any block (page-gap widgets) land under the widget element and
- * are never looked up. Bucket lists keep document order, matching what the
- * per-block scans returned.
- */
-function bucketByBlock(pm: HTMLElement, selector: string): Map<HTMLElement, HTMLElement[]> {
-  const byOwner = new Map<HTMLElement, HTMLElement[]>()
-  for (const hit of pm.querySelectorAll(selector)) {
-    let owner = hit.parentElement
-    while (owner && owner.parentElement !== pm) owner = owner.parentElement
-    if (!owner || owner === pm) continue
-    const el = owner as HTMLElement
-    const list = byOwner.get(el)
-    if (list) list.push(hit as HTMLElement)
-    else byOwner.set(el, [hit as HTMLElement])
-  }
-  return byOwner
-}
-
-/**
  * `planOf` (pagination-plan.ts) supplies the model facts of a block — break
  * classification, row keep policy; with it only the geometry is read here
  * (break-line Ys, boxes). Blocks without a plan (decoration widgets, callers
@@ -371,6 +347,55 @@ export function blockGapRects(el: HTMLElement, inlineGaps?: Iterable<Element>): 
   return out
 }
 
+/** One top-level DOM child's contribution to a measure pass: the raw block it
+ *  produced (before the flow-space folds), the float boxes and section-break
+ *  indices it added, and the running scalars after it. */
+export interface MeasureStep {
+  el: HTMLElement
+  block?: BlockBox
+  floatsAdded?: FloatBox[]
+  sectBreaksAdded?: number[]
+  /** rect the child was measured with (top relative to the origin): a prefix
+   *  child whose rect moved or resized since (styles, gaps, zoom) invalidates
+   *  the reuse */
+  rectTop?: number
+  rectHeight?: number
+  gapAccum: number
+  totalHeight: number
+  lastZeroTop: number
+  carryApplied: number
+  unsavedSectBreaks: number
+}
+
+/** Record of a full measure pass: the next pass can reuse the measurements of
+ *  every top-level child before the first changed one (incremental pass from
+ *  dirtyFrom) while that DOM prefix keeps its elements and geometry. */
+export interface MeasureTrace {
+  parent: HTMLElement
+  origin: number
+  zoomFactor: number
+  showDeleted: boolean
+  cacheable: boolean
+  /** the first block is a table (a wrapped table is only known from the bucket scan) */
+  firstIsTable?: boolean
+  steps: MeasureStep[]
+}
+
+export interface MeasureOptions {
+  /** the first changed top-level child: reuse the recorded prefix strictly
+   *  before it (missing / not a direct child → full measure) */
+  dirtyEl?: HTMLElement | null
+  trace?: MeasureTrace | null
+}
+
+export interface MeasureResult extends MeasuredContent {
+  trace?: MeasureTrace
+  /** top-level children whose measurements came from the previous pass */
+  reusedChildren?: number
+  /** why the prefix was reused or not (diagnostics) */
+  reuseNote?: string
+}
+
 export function measureBlocks(
   pm: HTMLElement,
   origin: number,
@@ -381,7 +406,8 @@ export function measureBlocks(
   /** float-carry spacer height before a block, by its position (the engine's
    *  decoration spec); plan-less blocks read the spacer element */
   carryOf?: (pos: number) => number | undefined,
-): MeasuredContent {
+  options?: MeasureOptions,
+): MeasureResult {
   const blocks: BlockBox[] = []
   /** elements that became blocks (join tails look their head up here) */
   const blockEls = new Set<HTMLElement>()
@@ -397,24 +423,139 @@ export function measureBlocks(
   // consecutive zero-height break carriers collapse their margins onto one DOM
   // top; each gets its own virtual slot so its page can be told apart
   let lastZeroTop = -Infinity
+  const children = Array.from(pm.children) as HTMLElement[]
   const showDeleted = !!pm.closest('.rev-display-original')
-  const breaksByBlock = bucketByBlock(pm, '.doc-field-pagebreak, .doc-page-br')
-  const colBreaksByBlock = bucketByBlock(pm, '.doc-col-br')
-  const gapInlinesByBlock = bucketByBlock(pm, INLINE_GAP_SEL)
-  const relImgsByBlock = bucketByBlock(pm, '.doc-inline-img-anchor > img[data-page-rel-v="1"]')
-  const relXImgsByBlock = bucketByBlock(
-    pm,
-    '.doc-inline-img-anchor > img[data-page-rel-x="1"]:not([data-page-rel-v="1"])',
-  )
-  const imgsByBlock = bucketByBlock(pm, 'img')
-  const tablesByBlock = bucketByBlock(pm, 'table')
-  for (const el of Array.from(pm.children) as HTMLElement[]) {
+  // join tails mutate an earlier block's box, so a trace holding raw blocks
+  // stays sound only without them (they exist only in final-text views with a
+  // pending paragraph-mark deletion)
+  const cacheable = pm.getElementsByClassName('doc-para-join-tail').length === 0
+  let traceSteps: MeasureStep[] | null = cacheable ? [] : null
+  let startChild = 0
+  let reused = 0
+  let reusedFirstIsTable: boolean | undefined
+  let rectSeen: boolean
+  let childRectTop = 0
+  let childRectHeight = 0
+  // incremental pass from dirtyFrom: validate and replay the recorded prefix
+  const tr = options?.trace
+  let reuseNote = 'no-trace'
+  if (tr) {
+    reuseNote = options?.dirtyEl ? 'no-cache' : 'no-dirty-el'
+    if (options?.dirtyEl && cacheable && tr.cacheable && tr.parent === pm) {
+      const k = children.indexOf(options.dirtyEl)
+      reuseNote = 'boundary'
+      // origin is viewport-relative: scrolling shifts it together with every
+      // child's rect.top, so validation compares rect.top - origin instead
+      const sameGeom = Math.abs(tr.zoomFactor - zoomFactor) < 1e-6 && tr.showDeleted === showDeleted
+      if (k === 0) reuseNote = 'boundary-first'
+      else if (k < 0) reuseNote = 'dirty-not-child'
+      else if (!sameGeom) reuseNote = 'geometry-changed'
+      if (k > 0 && sameGeom && tr.steps.length > 0) {
+        const limit = Math.min(k, tr.steps.length)
+        let ok = true
+        for (let i = 0; i < limit && ok; i++) {
+          const s = tr.steps[i]
+          const el = children[i]
+          if (el !== s.el) {
+            ok = false
+            reuseNote = 'prefix-el'
+            break
+          }
+          // geometry is validated too: a same-element style/gap resize must
+          // fall back to a full measure. Height is scroll-invariant (a page
+          // scroll shifts every rect.top and the origin together, and some
+          // gap widgets report a viewport-relative rect.top once scrolled)
+          if (s.rectHeight !== undefined) {
+            const r = el.getBoundingClientRect()
+            const dh = r.height - s.rectHeight
+            if (Math.abs(dh) > 0.01) {
+              ok = false
+              reuseNote = `prefix-rect@${i}:${el.tagName}.${el.className.slice(0, 24)}:dh=${dh.toFixed(1)}`
+            }
+          }
+        }
+        if (ok) {
+          for (let i = 0; i < limit; i++) {
+            const s = tr.steps[i]
+            if (s.block)
+              blocks.push({
+                ...s.block,
+                ...(s.block.shadowScrape ? { shadowScrape: { ...s.block.shadowScrape } } : {}),
+              })
+            if (s.floatsAdded) for (const f of s.floatsAdded) floats.push({ ...f })
+            if (s.sectBreaksAdded) for (const idx of s.sectBreaksAdded) sectBreaks.add(idx)
+            gapAccum = s.gapAccum
+            totalHeight = s.totalHeight
+            lastZeroTop = s.lastZeroTop
+            carryApplied = s.carryApplied
+            unsavedSectBreaks = s.unsavedSectBreaks
+          }
+          for (const b of blocks) if (b.el) blockEls.add(b.el)
+          startChild = limit
+          reused = limit
+          reusedFirstIsTable = tr.firstIsTable
+          reuseNote = 'reused'
+          if (traceSteps) traceSteps = tr.steps.slice(0, limit)
+        }
+      }
+    } else if (!cacheable) reuseNote = 'join-tails'
+    else if (tr && !tr.cacheable) reuseNote = 'trace-uncacheable'
+  }
+  // one whole-flow scan for every bucket: seven querySelectorAll walks over a
+  // 156k-node document cost more than classifying the matches once
+  const breaksByBlock = new Map<HTMLElement, HTMLElement[]>()
+  const colBreaksByBlock = new Map<HTMLElement, HTMLElement[]>()
+  const gapInlinesByBlock = new Map<HTMLElement, HTMLElement[]>()
+  const relImgsByBlock = new Map<HTMLElement, HTMLElement[]>()
+  const relXImgsByBlock = new Map<HTMLElement, HTMLElement[]>()
+  const imgsByBlock = new Map<HTMLElement, HTMLElement[]>()
+  const tablesByBlock = new Map<HTMLElement, HTMLElement[]>()
+  const classifyHit = (hit: HTMLElement) => {
+    let owner = hit.parentElement
+    while (owner && owner.parentElement !== pm) owner = owner.parentElement
+    if (!owner || owner === pm) return
+    const el = owner
+    const push = (map: Map<HTMLElement, HTMLElement[]>) => {
+      const list = map.get(el)
+      if (list) list.push(hit)
+      else map.set(el, [hit])
+    }
+    if (hit.matches('.doc-field-pagebreak, .doc-page-br')) push(breaksByBlock)
+    if (hit.matches('.doc-col-br')) push(colBreaksByBlock)
+    if (hit.matches(INLINE_GAP_SEL)) push(gapInlinesByBlock)
+    if (hit.matches('img')) {
+      push(imgsByBlock)
+      if (hit.matches('.doc-inline-img-anchor > img[data-page-rel-v="1"]')) push(relImgsByBlock)
+      else if (
+        hit.matches('.doc-inline-img-anchor > img[data-page-rel-x="1"]:not([data-page-rel-v="1"])')
+      )
+        push(relXImgsByBlock)
+    } else if (hit.matches('table')) push(tablesByBlock)
+  }
+  const BUCKET_SEL = `img, table, .doc-field-pagebreak, .doc-page-br, .doc-col-br, ${INLINE_GAP_SEL}`
+  if (startChild === 0) {
+    for (const hit of pm.querySelectorAll<HTMLElement>(BUCKET_SEL)) classifyHit(hit)
+  } else if (startChild < children.length) {
+    // incremental pass: only the suffix from the first changed child needs buckets
+    const root = children[startChild]
+    const walker = document.createTreeWalker(pm, NodeFilter.SHOW_ELEMENT)
+    walker.currentNode = root
+    if (root.matches(BUCKET_SEL)) classifyHit(root)
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+      const hit = n as HTMLElement
+      if (hit.matches(BUCKET_SEL)) classifyHit(hit)
+    }
+  }
+  const processChild = (el: HTMLElement): void => {
     // the body of a collapsed heading takes no space and breaks no page (Word)
-    if (el.classList.contains('doc-collapsed-body')) continue
+    if (el.classList.contains('doc-collapsed-body')) return
     const rect = el.getBoundingClientRect()
+    rectSeen = true
+    childRectTop = rect.top
+    childRectHeight = rect.height
     if (el.classList.contains('page-gap') || el.classList.contains('page-float-host')) {
       gapAccum += rect.height
-      continue
+      return
     }
     // a paragraph joined onto the previous one (pending paragraph-mark deletion
     // in a final-text view) shares its line: it extends that block, not a new
@@ -433,17 +574,17 @@ export function measureBlocks(
         const bottom = (rect.bottom - origin - gapAccum) / zoomFactor
         prev.height = Math.max(prev.height, bottom - prev.top)
         prev.domHeight = prev.height
-        continue
+        return
       }
     }
     if (el.classList.contains('page-float-carry')) {
       carryApplied += rect.height / zoomFactor
-      continue
+      return
     }
     // an endnote row at a section's end (section-endnotes.ts): one whole line, so
     // the page turns between entries as it does in the end-of-document area
     if (el.classList.contains(SECT_NOTE_CLASS)) {
-      if (rect.height <= 0) continue
+      if (rect.height <= 0) return
       const top = (rect.top - origin - gapAccum) / zoomFactor
       const height = rect.height / zoomFactor
       blocks.push({
@@ -457,7 +598,7 @@ export function measureBlocks(
         el,
       })
       totalHeight = Math.max(totalHeight, top + height)
-      continue
+      return
     }
     // floating-anchor boxes: absolute children of a zero-height wrapper; record
     // shift-neutral virtual positions so pages can be extended to contain them
@@ -535,7 +676,7 @@ export function measureBlocks(
       const idx = el.getAttribute('data-idx')
       if (idx) sectBreaks.add(parseInt(idx, 10))
       else if (el.dataset.sectBreak) unsavedSectBreaks++
-      continue
+      return
     }
     // Word ignores page-type w:br inside table cells, and breaks inside a
     // textbox lay out that box's own text — neither may break the body flow
@@ -551,7 +692,7 @@ export function measureBlocks(
     // zero-height blocks are skipped, except a break carrier (e.g. a floating
     // textbox whose anchor paragraph holds a page-type w:br or pageBreakBefore)
     // must still be seen
-    if (rect.height <= 0 && !hasBreak && !pageBreakBefore) continue
+    if (rect.height <= 0 && !hasBreak && !pageBreakBefore) return
     blockEls.add(el)
     // in-block gaps from mid-paragraph page breaks: subtract from block height and add to the gap accumulator for later blocks
     const gapRects = blockGapRects(el, gapInlinesByBlock.get(el) ?? [])
@@ -907,6 +1048,41 @@ export function measureBlocks(
     if (!floated) gapAccum += innerGap
     totalHeight = Math.max(totalHeight, top + height)
   }
+  for (let ci = startChild; ci < children.length; ci++) {
+    const el = children[ci]
+    const beforeBlocks = blocks.length
+    const beforeFloats = floats.length
+    const beforeSect = sectBreaks.size
+    rectSeen = false
+    processChild(el)
+    if (traceSteps) {
+      const step: MeasureStep = {
+        el,
+        gapAccum,
+        totalHeight,
+        lastZeroTop,
+        carryApplied,
+        unsavedSectBreaks,
+      }
+      if (rectSeen) {
+        // relative to the content-area origin: scroll-invariant
+        step.rectTop = childRectTop - origin
+        step.rectHeight = childRectHeight
+      }
+      if (blocks.length > beforeBlocks) {
+        const b = blocks[blocks.length - 1]
+        step.block = {
+          ...b,
+          ...(b.shadowScrape ? { shadowScrape: { ...b.shadowScrape } } : {}),
+        }
+      }
+      if (floats.length > beforeFloats)
+        step.floatsAdded = floats.slice(beforeFloats).map((f) => ({ ...f }))
+      if (sectBreaks.size > beforeSect)
+        step.sectBreaksAdded = Array.from(sectBreaks).slice(beforeSect)
+      traceSteps.push(step)
+    }
+  }
   // inter-block CSS margin (space after): rect height excludes it, but it occupies
   // vertical layout space. Attribute it to the previous block's spaceAfterPx and add
   // it to the height, so the engine's capacity bookkeeping matches Y coordinates and
@@ -929,7 +1105,8 @@ export function measureBlocks(
   // (space-before semantics: counted before the block's own lines)
   const first = blocks[0]
   const firstIsTable =
-    !!first?.el && (first.el.matches('table') || !!tablesByBlock.get(first.el)?.length)
+    reusedFirstIsTable ??
+    (!!first?.el && (first.el.matches('table') || !!tablesByBlock.get(first.el)?.length))
   if (first && !firstIsTable) {
     // the plan's margin for a planned block, the DOM offset otherwise; what the
     // DOM adds beyond the plan is editor chrome (break indicator) and stays an
@@ -944,7 +1121,18 @@ export function measureBlocks(
       first.leadFoldPx = lead
     }
   }
-  return { blocks, totalHeight, floats, sectBreaks }
+  const trace: MeasureTrace | undefined = traceSteps
+    ? {
+        parent: pm,
+        origin,
+        zoomFactor,
+        showDeleted,
+        cacheable: true,
+        firstIsTable,
+        steps: traceSteps,
+      }
+    : undefined
+  return { blocks, totalHeight, floats, sectBreaks, trace, reusedChildren: reused, reuseNote }
 }
 
 /**

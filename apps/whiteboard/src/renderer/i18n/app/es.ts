@@ -80,6 +80,7 @@ export const es = {
   addImage: 'Añadir imagen',
   historyTools: 'Historial y ajuste',
   undo: 'Deshacer',
+  versionsHistory: 'Historial de versiones',
   redo: 'Rehacer',
   snapToGrid: 'Ajustar a la cuadrícula',
   hintSelect: 'Selecciona y mueve · Doble clic para editar · Espacio para desplazar',

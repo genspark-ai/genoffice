@@ -3,6 +3,12 @@ import type { Transaction } from '@tiptap/pm/state'
 
 import type { HeadingRef } from './headings'
 
+/** transaction meta of the TOC page refresh (applyTocPageDisplays): the
+ *  docProtected node view patches the page span in place, and the pagination
+ *  fast path re-checks the touched TOC lines instead of paying a whole-document
+ *  pass for the refresh itself */
+export const TOC_PAGE_REFRESH_META = 'genoffice:tocPageRefresh'
+
 /**
  * Backfill tocLine fieldDisplay pages from freshly measured heading pages.
  *
@@ -54,10 +60,10 @@ export function applyTocPageDisplays(
     seen.set(key, nth + 1)
     const right = list[Math.min(nth, list.length - 1)]
     if (right === undefined || (field.right ?? '') === right || locked?.has(offset)) return
-    tr.setNodeMarkup(offset, undefined, {
-      ...node.attrs,
-      fieldDisplay: { ...field, right },
-    })
+    // an attribute step, not setNodeMarkup: the node type is unchanged and the
+    // ReplaceAroundStep's slice / open boundaries cost the view update and
+    // every mapped decoration for nothing (211 lines rewritten in one pass)
+    tr.setNodeAttribute(offset, 'fieldDisplay', { ...field, right })
     changed = true
   })
   return changed

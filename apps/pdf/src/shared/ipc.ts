@@ -76,6 +76,10 @@ export const PDF_CHANNELS = {
   saveAsRequest: 'pdf:save-as-request',
   saveAsResult: 'pdf:save-as-result',
   saveAsFlow: 'pdf:save-as-flow',
+  /** build the pending-edits-applied bytes of the open document WITHOUT
+   *  writing it to the document path (versions panel inline PDF diff,
+   *  design 2026-12-25 round 4) */
+  buildForDiff: 'pdf:build-for-diff',
   printRequest: 'pdf:print-request',
   print: 'pdf:print',
   printFile: 'pdf:print-file',
@@ -1147,11 +1151,32 @@ export interface ImageSearchResponse {
 }
 
 /** API exposed by preload to the renderer (window.pdfApi) */
+/** Result of build-for-diff: the bytes the document would have if saved */
+export interface BuildForDiffResult {
+  ok: boolean
+  bytes?: Uint8Array
+  error?: string
+}
+
 export interface PdfApi {
   /** Take the pdf path pending for this view (queued at tab creation); null if none */
   consumePending(): Promise<string | null>
+  /** Buffer bridge for the shell versions panel (2026-12-24 unification) */
+  onVersionsBufferRequest(
+    handler: (reqId: string, purpose: 'stats' | 'diff' | 'commit') => void,
+  ): () => void
+  versionsBufferReply(
+    reqId: string,
+    bytes: Uint8Array | null,
+    text: string | null,
+    dirty: boolean,
+    error?: string,
+  ): void
   /** open any shell-routed document path (an AI answer's filenav citation) */
   openSourcePath(path: string, opts?: { page?: number }): Promise<void>
+  /** open/refresh the shell versions drawer for the active tab's document
+   *  (ribbon entry, 2026-12-24); the shell authorizes by active tab */
+  versionsToggle(): Promise<unknown>
   /** Read pdf bytes. Only paths granted to this view are allowed */
   readFile(path: string): Promise<ArrayBuffer>
   /** one slice of a granted file, with the file's size so the reader loop
@@ -1242,6 +1267,9 @@ export interface PdfApi {
   >
   /** Write markups/form values/page ops back to the original file (pdf-lib, content streams untouched); path grants same as readFile. With targetPath set (Save As), the original is only read and the result goes to targetPath */
   save(request: SavePdfRequest): Promise<SavePdfResult>
+  /** materialise the pending edits as bytes (main writes a temp file and
+   *  removes it before returning) — the inline PDF diff source */
+  buildForDiff(request: SavePdfRequest): Promise<BuildForDiffResult>
   /** Creates a redacted working copy on first apply; subsequent applies save that copy in place. */
   requestRedactionCopy(path: string): Promise<boolean>
   /** Content-derived naming (docs/sheets analog): propose a file base name after a save.

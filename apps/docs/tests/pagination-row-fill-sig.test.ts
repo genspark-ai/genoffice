@@ -16,4 +16,18 @@ describe('rowFillsSig', () => {
     expect(one).not.toBe(other)
     expect(none).toBe('')
   })
+
+  it('keys fills by the owning table so a fill moved with the flow is not a change', () => {
+    const keyOf = () => 'A'
+    const before = rowFillsSig([{ blockTop: 30398, row: 0, targetPx: 100, extraPx: 30 }], keyOf)
+    const moved = rowFillsSig([{ blockTop: 30532, row: 0, targetPx: 100, extraPx: 30 }], keyOf)
+    expect(moved).toBe(before)
+    const retargeted = rowFillsSig([{ blockTop: 30532, row: 0, targetPx: 112, extraPx: 30 }], keyOf)
+    expect(retargeted).not.toBe(before)
+    const otherTable = rowFillsSig(
+      [{ blockTop: 30398, row: 0, targetPx: 100, extraPx: 30 }],
+      () => 'other',
+    )
+    expect(otherTable).not.toBe(before)
+  })
 })

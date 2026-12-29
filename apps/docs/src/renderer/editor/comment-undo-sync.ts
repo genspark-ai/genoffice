@@ -19,6 +19,9 @@
  * the next one.
  */
 import type { Editor } from '@tiptap/core'
+import type { Slice } from '@tiptap/pm/model'
+import type { Transaction } from '@tiptap/pm/state'
+import { ReplaceStep, type Step } from '@tiptap/pm/transform'
 import type { CommentInfo } from '@genoffice/docx-engine'
 
 const graveyard = new Map<string, CommentInfo>()
@@ -45,6 +48,48 @@ function commentIdsIn(doc: import('@tiptap/pm/model').Node): Set<string> {
     for (const id of ends) if (id) ids.add(id)
   })
   return ids
+}
+
+/** whether a replaced/inserted slice carries any comment anchor the sync tracks */
+function sliceTouchesComments(slice: Slice): boolean {
+  let found = false
+  slice.content.descendants((node) => {
+    if (found) return false
+    if (node.isText) {
+      if (node.marks.some((m) => m.type.name === 'comment')) found = true
+      return false
+    }
+    const attrs = node.attrs as { commentStarts?: unknown; commentEnds?: unknown } | undefined
+    if (
+      (Array.isArray(attrs?.commentStarts) && attrs.commentStarts.length > 0) ||
+      (Array.isArray(attrs?.commentEnds) && attrs.commentEnds.length > 0)
+    )
+      found = true
+    return false
+  })
+  return found
+}
+
+/**
+ * A one-step text edit whose old and new slices carry no comment anchor can
+ * neither add nor remove a comment id: the whole-document scan below is skipped
+ * (typing ran a full descendants walk per keystroke: ~25 ms each on a 7200-block
+ * document, the largest JavaScript item of a keypress profile).
+ */
+function commentIdsUntouched(transaction: Transaction): boolean {
+  const steps = transaction.steps as readonly Step[] | undefined
+  if (!Array.isArray(steps) || steps.length !== 1) return false
+  const step = steps[0]
+  if (!(step instanceof ReplaceStep)) return false
+  const before = transaction.before
+  if (!before?.slice) return false
+  try {
+    return (
+      !sliceTouchesComments(step.slice) && !sliceTouchesComments(before.slice(step.from, step.to))
+    )
+  } catch {
+    return false
+  }
 }
 
 /**
@@ -84,8 +129,9 @@ export function attachCommentUndoSync(
     }
   }
 
-  const handler = ({ transaction }: { transaction?: { docChanged: boolean } } = {}): void => {
+  const handler = ({ transaction }: { transaction?: Transaction } = {}): void => {
     if (!transaction?.docChanged) return
+    if (commentIdsUntouched(transaction)) return
     const nowIds = commentIdsIn(editor.state.doc)
     const removed = [...prevIds].filter((id) => !nowIds.has(id))
     const added = [...nowIds].filter((id) => !prevIds.has(id))

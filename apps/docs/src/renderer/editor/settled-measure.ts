@@ -2,6 +2,7 @@ import type { Node as ProseMirrorNode } from '@tiptap/pm/model'
 import type { Transaction } from '@tiptap/pm/state'
 import { AddMarkStep, RemoveMarkStep, ReplaceStep, type Step } from '@tiptap/pm/transform'
 import type { EditorView } from '@tiptap/pm/view'
+import { TOC_PAGE_REFRESH_META } from './toc-refresh'
 
 /** CSS floats: the only layout where a paragraph's vertical position changes its line breaks */
 // wrap-around floats the paragraphs flow beside (explicit classes: an
@@ -28,6 +29,15 @@ const FLOAT_SELECTOR = [
  */
 export const EDIT_MEASURE_DELAY_MS = 250
 
+/**
+ * The settled event asks every shrink loop for the one pass the streaming left
+ * unsettled — on a large document that is the cold measure of the whole tail,
+ * seconds of layout in one dispatch. Deferred out of the synchronous dispatch
+ * so it does not stack on the task that ends the load; a pagination pass
+ * flushes whatever is still waiting (flushDeferredMeasures) before it slices.
+ */
+export const SETTLED_MEASURE_DELAY_MS = 50
+
 const waiting = new Set<() => void>()
 
 /** run `measure` once edits pause; a later call for the same `measure` restarts the wait */
@@ -40,9 +50,10 @@ export class DeferredMeasure {
 
   constructor(private readonly measure: () => void) {}
 
-  schedule(): void {
+  /** `delayMs` staggers two deferrals that must not land in one timer batch */
+  schedule(delayMs: number = EDIT_MEASURE_DELAY_MS): void {
     if (this.timer) window.clearTimeout(this.timer)
-    this.timer = window.setTimeout(this.run, EDIT_MEASURE_DELAY_MS)
+    this.timer = window.setTimeout(this.run, delayMs)
     waiting.add(this.run)
   }
 
@@ -68,6 +79,11 @@ let floatScan: { dom: Element; els: Element[] } | null = null
 export function noteFloatTransaction(tr: Transaction): void {
   if (!tr.docChanged || noted.has(tr)) return
   noted.add(tr)
+  // the TOC page refresh rewrites fieldDisplay.right on docProtected TOC lines
+  // only: no textblock changed and no float was added (noteEdit and the float
+  // scan both stay put; probe 24s: counting it as structural cleared every
+  // tab-stop cache, ~1.5 s)
+  if (tr.getMeta(TOC_PAGE_REFRESH_META)) return
   noteEdit(tr)
   if (!floatScan) return
   for (const step of tr.steps) {
@@ -87,6 +103,12 @@ export function noteFloatTransaction(tr: Transaction): void {
 /** changes with every transaction that may have re-wrapped a paragraph it did not replace */
 export function structureGeneration(): number {
   return structureGen
+}
+
+/** the textblocks edited since the last structural change: top-level block
+ *  start positions in the current document and the serial of their last edit */
+export function editedTextblocks(): ReadonlyArray<{ pos: number; serial: number }> {
+  return edits
 }
 
 /** every plugin measuring through the cache reports every transaction */
@@ -468,6 +490,7 @@ export class SettledParagraphCache<T> {
     paras: readonly P[],
     measureParagraph: (para: P, el: HTMLElement) => T | null,
     afterEdit = false,
+    warm = false,
   ): Array<T | null> {
     this.beginPass(view)
     // beside a float a paragraph wraps by where it sits: with floats, the
@@ -500,6 +523,7 @@ export class SettledParagraphCache<T> {
         el,
         (e) => measureParagraph(paras[i], e),
         keyOnTop,
+        warm,
       )
     const gaps = this.natural
       ? els.flatMap((el) =>
@@ -536,6 +560,96 @@ export class SettledParagraphCache<T> {
     for (const i of alone) {
       const el = els[i]!
       out[i] = measureNatural(el, () => measureAt(i, el, true))
+    }
+    return out
+  }
+
+  /**
+   * The scoped pass for a `WRAP_WIDTHS_COMMITTED_EVENT` that names the
+   * re-wrapped blocks: the paragraphs inside them are measured (their gaps
+   * hidden in one batched write, so the first box read below flushes once for
+   * the whole batch, as in `measureAll`), and every other settled paragraph
+   * keeps its result without a box read — its width did not change, so neither
+   * its wrap nor its height did. Returns the same array aligned to `paras`, or
+   * null when the shortcut does not hold (floats: a paragraph beside one wraps
+   * by where it sits; a paragraph to measure without a DOM element, or inside
+   * a table that sizes its columns to its content): the caller then runs the
+   * full pass.
+   */
+  measureWithin<P extends { node: ProseMirrorNode; pos: number }>(
+    view: EditorView,
+    paras: readonly P[],
+    measureParagraph: (para: P, el: HTMLElement) => T | null,
+    blocks: readonly HTMLElement[],
+  ): Array<T | null> | null {
+    // ---- throwaway instrumentation (GOAL 22): why measureWithin falls back ----
+    const mwDiag = (o: Record<string, unknown>) => {
+      const w =
+        typeof window === 'undefined' ? null : (window as unknown as Record<string, unknown>)
+      if (w) ((w.__mwDiag ??= []) as Array<Record<string, unknown>>).push(o)
+    }
+    // --------------------------------------------------------------------------
+    this.beginPass(view)
+    if (this.floatBands.length > 0) {
+      mwDiag({ guard: 'floats', bands: this.floatBands.length })
+      return null
+    }
+    // an entry this pass does not visit would be pruned by the next beginPass
+    // although it stays valid: move its generation so it survives
+    for (const entry of this.results.values()) entry.gen = this.gen
+    const blockSet = new Set(blocks)
+    const byPos = SettledParagraphCache.textblockDom(view)
+    const els: Array<HTMLElement | null> = paras.map((para) => {
+      const el = byPos.get(para.pos) ?? view.nodeDOM(para.pos)
+      return el instanceof HTMLElement ? el : null
+    })
+    // a paragraph belongs to a named block through its top-level ancestor
+    const named = els.map((el) => {
+      if (!el) return false
+      let top = el
+      while (top.parentElement && top.parentElement !== view.dom) top = top.parentElement
+      return top.parentElement === view.dom && blockSet.has(top)
+    })
+    const open: number[] = []
+    let namedCount = 0
+    for (let i = 0; i < paras.length; i++) {
+      if (named[i]) namedCount++
+      if (named[i] || !this.results.get(paras[i].node)?.settled) open.push(i)
+    }
+    mwDiag({ guard: 'ok', open: open.length, named: namedCount, paras: paras.length })
+    for (const i of open) {
+      const el = els[i]
+      if (!el || !inFixedTables(el)) {
+        mwDiag({ guard: 'table', at: i, open: open.length })
+        return null
+      }
+    }
+    const gaps: HTMLElement[] = []
+    if (this.natural)
+      for (const i of open)
+        gaps.push(...Array.from(els[i]!.querySelectorAll<HTMLElement>('.page-gap-inline')))
+    const shown = gaps.map((g) => g.style.display)
+    for (const g of gaps) g.style.display = 'none'
+    const out: Array<T | null> = paras.map(() => null)
+    try {
+      for (const i of open) {
+        const el = els[i]!
+        out[i] = this.asWrapped(el, () =>
+          this.measureEl(paras[i].node, paras[i].pos, el, (e) => measureParagraph(paras[i], e)),
+        )
+      }
+      const openSet = new Set(open)
+      for (let i = 0; i < paras.length; i++) {
+        if (openSet.has(i)) continue
+        const entry = this.results.get(paras[i].node)
+        if (entry?.settled)
+          out[i] =
+            entry.pos === paras[i].pos
+              ? entry.result
+              : this.shift(entry.result, paras[i].pos - entry.pos)
+      }
+    } finally {
+      gaps.forEach((g, i) => (g.style.display = shown[i]))
     }
     return out
   }
@@ -603,6 +717,7 @@ export class SettledParagraphCache<T> {
     el: HTMLElement,
     measureParagraph: (el: HTMLElement) => T | null,
     keyOnTop = true,
+    warm = false,
   ): T | null {
     // layout px: a page-zoom transform changes no line break
     let rectKey = `${el.offsetHeight}:${el.offsetWidth}`
@@ -629,6 +744,7 @@ export class SettledParagraphCache<T> {
       rectKey,
       result,
       settled:
+        warm ||
         (prev !== undefined && prev.key === key) ||
         this.stableNow(result) ||
         rounds >= MAX_PARA_ROUNDS,

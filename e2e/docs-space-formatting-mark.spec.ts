@@ -288,6 +288,18 @@ test('a text box placed far below its anchor keeps its dots while the text besid
       slider.dispatchEvent(new Event('change', { bubbles: true }))
     })
     await expect(page.locator('.zoom-value')).toHaveText('200%')
+    // the label rides the target zoom; the canvas applies it a beat later
+    // (debounced), and the scroll below reads geometry that only means
+    // something at the applied zoom
+    await expect
+      .poll(
+        () =>
+          page.evaluate(
+            () => (document.querySelector('.doc-zoom') as HTMLElement | null)?.style.zoom ?? '',
+          ),
+        { message: 'canvas zoom applied' },
+      )
+      .toBe('2')
     // the box at the bottom of the window, its anchor well above the top
     await page.evaluate(() => {
       const boxEl = document.querySelector('.editor-scroll .ProseMirror.doc-page .doc-textbox')!

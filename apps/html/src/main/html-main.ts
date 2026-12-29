@@ -41,6 +41,7 @@ import { generateImageTool, documentMediaRoots } from '@genoffice/ai-search'
 import { parseFileToText } from '@genoffice/file-parse'
 import { convertHtmlToDocx } from '../../../../packages/html2docx/src'
 import { atomicWriteFile } from './atomic-write'
+import { versionCommit } from '@genoffice/doc-versioning'
 import {
   createDocumentDiskWatcher,
   type DocumentDiskWatcher,
@@ -1537,6 +1538,13 @@ function registerHtmlIpc(): void {
         } finally {
           await watcher?.endOwnWrite(target)
         }
+        // git-backed version history: commit the text that just landed
+        versionCommit(
+          app.getPath('userData'),
+          target,
+          new TextEncoder().encode(textToWrite),
+          'manual',
+        )
         savePathByWc.set(e.sender.id, target)
         previewBytesCacheByWc.delete(e.sender.id)
         // keep the reload path in sync — a stale openPathByWc would make a

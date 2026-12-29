@@ -52,7 +52,7 @@ function renderRibbon(disabled = false) {
 const source = (path: string) => readFileSync(join(process.cwd(), path), 'utf8')
 
 describe('quick-access row', () => {
-  it('leads with AutoSave, then save, undo, redo and find', () => {
+  it('leads with AutoSave, then save, undo, redo, versions and find', () => {
     const { container } = renderRibbon()
     const row = container.querySelector('.ribbon-tabs')!
     const kinds = [...row.children].map((el) => el.classList[0])
@@ -62,7 +62,17 @@ describe('quick-access row', () => {
       'qa-btn',
       'qa-btn',
       'qa-btn',
+      'qa-btn',
       'ribbon-tabs-spacer',
+    ])
+    // the versions entry sits in the row, between redo and find
+    const qa = [...row.children].filter((el) => el.classList.contains('qa-btn'))
+    expect(qa.map((el) => el.classList.contains('qa-versions'))).toEqual([
+      false,
+      false,
+      false,
+      true,
+      false,
     ])
     const toggle = row.querySelector('.autosave-toggle')!
     expect([...toggle.children].map((el) => el.className)).toEqual([

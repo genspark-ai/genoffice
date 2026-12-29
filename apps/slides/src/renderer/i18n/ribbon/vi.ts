@@ -58,6 +58,7 @@ export const vi = {
   ribbonFileExportVideo: 'Xuất dưới dạng video (MP4)…',
   ribbonUnsavedSuffix: ' — Chưa lưu',
   ribbonSaveTip: 'Lưu (⌘S)',
+  versionsHistory: 'Lịch sử phiên bản',
   ribbonAutoSave: 'Tự động lưu',
   ribbonAutoSaveTip: 'Khi bật, sẽ tự động lưu vào tệp sau mỗi 30 giây',
   ribbonUndo: 'Hoàn tác',

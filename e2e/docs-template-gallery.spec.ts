@@ -192,7 +192,9 @@ test('a template saved from a document shows in the gallery with its first page,
     await page.keyboard.type(' kept')
     await app.evaluate(({ dialog }) => {
       dialog.showMessageBox = (async () => ({
-        response: 2,
+        // Cancel in the four-button save dialog (Save / Save to history /
+        // Don't Save / Cancel) — declining to replace comes back to the gallery
+        response: 3,
         checkboxChecked: false,
       })) as typeof dialog.showMessageBox
     })

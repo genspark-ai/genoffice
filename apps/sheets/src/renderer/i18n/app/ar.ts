@@ -704,6 +704,7 @@ export const ar = {
   aiNameFile: 'التسمية بالذكاء الاصطناعي…',
   appUndo: 'تراجع',
   appRedo: 'إعادة',
+  versionsHistory: 'سجل الإصدارات',
   appUnsavedEditOne: '● {count} تعديل غير محفوظ',
   appUnsavedEditMany: '● {count} تعديلات غير محفوظة',
   appSavedState: 'تم الحفظ',

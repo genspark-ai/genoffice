@@ -91,17 +91,20 @@ export function RibbonGroup({
   }, [open])
   // after every render, so the button follows the tool in use
   useLayoutEffect(() => {
-    const tool = findItems()?.querySelector('.armed')
+    const items = findItems()
+    const tool = items?.querySelector('.armed')
     setArmed(!!tool)
     const target = glyph.current
     if (!target || (icon && !tool)) return
-    const svg = (tool ?? findItems())?.querySelector('.rb-big-icon svg, .wd-icon, .fl-icon')
+    const svg = (tool ?? items)?.querySelector('.rb-big-icon svg, .wd-icon, .fl-icon')
     const html = svg ? glyphCopy(svg) : ''
     if (target.innerHTML !== html) target.innerHTML = html
     // a glyph coloured by its wrapper (an animation's class) keeps that colour
     const tint = svg?.closest('.rb-anim-glyph')
-    target.toggleAttribute('data-ai', !!svg?.closest('.ai-feature-icon'))
-    target.className = `rb-group-glyph${tint ? ` ${tint.className.replace('rb-big-icon', '').trim()}` : ''}`
+    const ai = !!svg?.closest('.ai-feature-icon')
+    if (target.hasAttribute('data-ai') !== ai) target.toggleAttribute('data-ai', ai)
+    const cls = `rb-group-glyph${tint ? ` ${tint.className.replace('rb-big-icon', '').trim()}` : ''}`
+    if (target.className !== cls) target.className = cls
   })
   return (
     <div

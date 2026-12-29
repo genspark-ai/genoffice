@@ -33,7 +33,13 @@ class FakeContents {
   send = vi.fn()
 }
 vi.mock('electron', () => ({
-  app: { on: vi.fn(), whenReady: () => new Promise(() => {}) },
+  app: {
+    on: vi.fn(),
+    whenReady: () => new Promise(() => {}),
+    // versionCommit stores the git history under userData; the test never
+    // inspects it — a scratch folder keeps the store out of the way
+    getPath: () => join(tmpdir(), 'genoffice-pdf-versions-cert-sign'),
+  },
   dialog: {
     showOpenDialog: (...args: unknown[]) => pickOpen(...args),
     showSaveDialog: (...args: unknown[]) => pickSave(...args),

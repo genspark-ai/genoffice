@@ -14,10 +14,10 @@ const tabRow = shellSrc.slice(
 )
 
 describe('tab row quick access', () => {
-  it('holds Save, Undo and Redo before the tabs, and nothing else', () => {
-    expect(tabRow.match(/className="qa-btn[^"]*"/g)).toHaveLength(3)
+  it('holds Save, Undo, Redo and Versions before the tabs, and nothing else', () => {
+    expect(tabRow.match(/className="qa-btn[^"]*"/g)).toHaveLength(4)
     expect(tabRow).toMatch(
-      /<SaveIcon \/>[\s\S]*<UndoIcon \/>[\s\S]*<RedoIcon \/>[\s\S]*qa-sep[\s\S]*visibleTabs\.map/,
+      /<SaveIcon \/>[\s\S]*<UndoIcon \/>[\s\S]*<RedoIcon \/>[\s\S]*qa-versions[\s\S]*qa-sep[\s\S]*visibleTabs\.map/,
     )
   })
 

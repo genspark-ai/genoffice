@@ -237,15 +237,34 @@ const docEmptyOf = cachedByDoc((doc: PmNode) => {
   return empty
 })
 
-const holds = (has: (node: PmNode) => boolean) =>
-  cachedByDoc((doc: PmNode) => {
+const holds = (has: (node: PmNode) => boolean) => {
+  // a keystroke creates a new doc sharing every untouched top-level node: the
+  // per-node answer keeps the doc check to a cached flag per block instead of
+  // walking the whole tree twice per render (probe: ~4.5 ms per keystroke)
+  const own = new WeakMap<PmNode, boolean>()
+  const nodeHolds = (node: PmNode): boolean => {
+    if (has(node)) return true
     let found = false
-    doc.descendants((node) => {
-      if (has(node)) found = true
+    node.descendants((child) => {
+      if (found) return false
+      if (has(child)) found = true
       return !found
     })
     return found
+  }
+  return cachedByDoc((doc: PmNode) => {
+    for (let i = 0; i < doc.childCount; i++) {
+      const block = doc.child(i)
+      let answer = own.get(block)
+      if (answer === undefined) {
+        answer = nodeHolds(block)
+        own.set(block, answer)
+      }
+      if (answer) return true
+    }
+    return false
   })
+}
 const hasNotesOf = holds((node) => node.type.name === 'docNoteRef')
 const hasChartOf = holds((node) => node.type.name === 'docProtected' && !!node.attrs.chartDisplay)
 

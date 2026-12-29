@@ -49,6 +49,7 @@ export const it = {
   zoomOut: 'Riduci',
   undo: 'Annulla',
   redo: 'Ripeti',
+  versionsHistory: 'Cronologia versioni',
   cursorPos: 'Riga {line}, col. {col}',
   charCount: '{n} caratteri',
   previewNeedsSave:

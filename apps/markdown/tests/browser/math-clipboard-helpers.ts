@@ -57,6 +57,12 @@ export async function openSource(
         },
         sendReadTextResult: (result) =>
           window.dispatchEvent(new CustomEvent('test:read-source-result', { detail: result })),
+        // versions drawer bridge (shell panel): the renderer mounts a live-buffer
+        // request channel; browser tests never drive it, the stub keeps the mount
+        // effect from calling a missing API function
+        onVersionsBufferRequest: () => off,
+        versionsBufferReply: () => {},
+        versionsToggle: async () => undefined,
         sendSaveRequestAck: () => {},
         onCloseSaveRequest: () => off,
         sendCloseSaveResult: () => {},

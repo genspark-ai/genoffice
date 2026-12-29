@@ -790,6 +790,7 @@ export const de = {
   aiNameFile: 'Mit KI benennen…',
   appUndo: 'Rückgängig',
   appRedo: 'Wiederholen',
+  versionsHistory: 'Versionenverlauf',
   appUnsavedEditOne: '● {count} ungespeicherte Bearbeitung',
   appUnsavedEditMany: '● {count} ungespeicherte Bearbeitungen',
   appSavedState: 'Gespeichert',

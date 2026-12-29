@@ -6,6 +6,7 @@ import { readPdfText } from '../src/main/read-text'
 import {
   CertificateEncryptionError,
   decryptDocument,
+  isEncryptedPdfBytes,
   WrongPasswordError,
 } from '../src/main/pdf-crypt'
 
@@ -43,5 +44,34 @@ describe('opening a password-protected document', () => {
       readFileSync(join(__dirname, '../../shell/tests/fixtures/certEncrypted.pdf')),
     )
     await expect(decryptDocument(bytes, '')).rejects.toBeInstanceOf(CertificateEncryptionError)
+  })
+})
+
+describe('isEncryptedPdfBytes (version-history skip)', () => {
+  // writePdfAtomically feeds this to versionCommit's isEncrypted callback:
+  // encrypted PDFs must never enter the version store (ciphertext is not
+  // restorable and the password is not kept there).
+  it('returns false for a plain pdf-lib document', async () => {
+    const doc = await PDFDocument.create()
+    doc.addPage([200, 200])
+    expect(isEncryptedPdfBytes(await doc.save({ useObjectStreams: false }))).toBe(false)
+  })
+
+  it.each(['enc256.pdf', 'enc128.pdf', 'encrc4.pdf'])('returns true for %s', (name) => {
+    expect(isEncryptedPdfBytes(fixture(name))).toBe(true)
+  })
+
+  it('returns true for a certificate-encrypted document', () => {
+    const bytes = new Uint8Array(
+      readFileSync(join(__dirname, '../../shell/tests/fixtures/certEncrypted.pdf')),
+    )
+    expect(isEncryptedPdfBytes(bytes)).toBe(true)
+  })
+
+  it('does not flag plain text that merely mentions /Encrypt', () => {
+    // the trailer-reference regex must not fire on a stray literal: a false
+    // positive would silently skip versioning for an unencrypted document
+    const doc = Buffer.from('%PDF-1.7\n/trailer has /Encrypt nowhere near a ref\n%%EOF\n')
+    expect(isEncryptedPdfBytes(new Uint8Array(doc))).toBe(false)
   })
 })

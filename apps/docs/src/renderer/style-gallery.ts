@@ -145,27 +145,56 @@ export function collectUsedStyleIds(doc: PmNode | null, styles: StyleMap | undef
   }
   if (candidates.size === 0) return used
   const headingIds = new Map<number, string | undefined>()
-  doc.descendants((node) => {
-    if (!node.isTextblock) return true
-    let id = typeof node.attrs.styleId === 'string' ? node.attrs.styleId : null
-    if (!id && node.type.name === 'docHeading') {
-      const level = Number(node.attrs.level) || 1
-      if (!headingIds.has(level)) headingIds.set(level, headingStyleId(styles, level))
-      id = headingIds.get(level) ?? null
+  const ownOf = (block: PmNode): string[] => {
+    const ids = new Set<string>()
+    const visit = (node: PmNode): void => {
+      if (!node.isTextblock) return
+      let id = typeof node.attrs.styleId === 'string' ? node.attrs.styleId : null
+      if (!id && node.type.name === 'docHeading') {
+        const level = Number(node.attrs.level) || 1
+        if (!headingIds.has(level)) headingIds.set(level, headingStyleId(styles, level))
+        id = headingIds.get(level) ?? null
+      }
+      if (id && candidates.has(id)) ids.add(id)
+      if (needRuns) {
+        node.forEach((child) => {
+          for (const m of child.marks) {
+            const sid = m.type.name === 'docTextStyle' ? m.attrs.styleId : null
+            if (typeof sid === 'string' && candidates.has(sid)) ids.add(sid)
+          }
+        })
+      }
     }
-    if (id && candidates.has(id)) used.add(id)
-    if (needRuns) {
-      node.forEach((child) => {
-        for (const m of child.marks) {
-          const sid = m.type.name === 'docTextStyle' ? m.attrs.styleId : null
-          if (typeof sid === 'string' && candidates.has(sid)) used.add(sid)
-        }
+    if (block.isTextblock) visit(block)
+    else
+      block.descendants((node) => {
+        if (node.isTextblock) visit(node)
+        return !node.isTextblock
       })
+    return [...ids]
+  }
+  // the candidates derive from the styles map, so a per-styles cache can keep
+  // each top-level block's used ids across doc versions (the gallery re-reads
+  // this on every edit: one new block)
+  let nodeCache = usedNodeCache.get(styles)
+  if (!nodeCache) {
+    nodeCache = new WeakMap<PmNode, string[]>()
+    usedNodeCache.set(styles, nodeCache)
+  }
+  for (let i = 0; i < doc.childCount; i++) {
+    const block = doc.child(i)
+    let ids = nodeCache.get(block)
+    if (!ids) {
+      ids = ownOf(block)
+      nodeCache.set(block, ids)
     }
-    return false
-  })
+    for (const id of ids) used.add(id)
+  }
   return used
 }
+
+/** used style ids by styles map and top-level block: a new doc shares unchanged blocks */
+const usedNodeCache = new WeakMap<StyleMap, WeakMap<PmNode, string[]>>()
 
 /** the paragraph style a text block resolves to: its own id, else its heading level's style, else the default */
 export function blockStyleId(node: PmNode, styles: StyleMap): string | undefined {

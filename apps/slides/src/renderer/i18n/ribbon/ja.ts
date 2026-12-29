@@ -59,6 +59,7 @@ export const ja = {
   ribbonFileExportVideo: 'ビデオとしてエクスポート (MP4)…',
   ribbonUnsavedSuffix: ' — 未保存',
   ribbonSaveTip: '保存 (⌘S)',
+  versionsHistory: 'バージョン履歴',
   ribbonAutoSave: '自動保存',
   ribbonAutoSaveTip: 'オンにすると 30 秒ごとにファイルへ自動保存します',
   ribbonUndo: '元に戻す',

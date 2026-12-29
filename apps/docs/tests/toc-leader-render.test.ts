@@ -3,7 +3,11 @@ import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import type { FieldDisplay } from '@genoffice/docx-engine'
 import { renderFieldSpec } from '../src/renderer/editor/protected-render'
-import { tocLeaderGap, tocLineFreeGap } from '../src/renderer/editor/decoration-extensions'
+import {
+  tocGapAfterPageWidthChange,
+  tocLeaderGap,
+  tocLineFreeGap,
+} from '../src/renderer/editor/decoration-extensions'
 
 type Span = [string, Record<string, string>, string]
 
@@ -141,5 +145,26 @@ describe('tocLineFreeGap', () => {
     expect(tocLineFreeGap({ ...g, titleLast: { left: 470, right: 670 } })).toBe(350)
     // a title running past the stop drops leader + page to a full line from the indent
     expect(tocLineFreeGap({ ...g, titleLast: { left: 90, right: 670 } })).toBe(550)
+  })
+})
+
+describe('tocGapAfterPageWidthChange', () => {
+  const prev = { px: 400, pageW: 14, bodyW: 489, zoom: 0.88 }
+
+  it('a wider page number shrinks the leader by the same layout width', () => {
+    // 7 client px wider at 0.88 zoom = 7.95 layout px; the line keeps one line
+    expect(tocGapAfterPageWidthChange(prev, { ...prev, pageW: 21 })).toBeCloseTo(392.05, 2)
+  })
+
+  it('a narrower number grows the leader and an over-wide one drops the tail bare', () => {
+    expect(tocGapAfterPageWidthChange(prev, { ...prev, pageW: 7 })).toBeCloseTo(407.95, 2)
+    expect(tocGapAfterPageWidthChange(prev, { ...prev, pageW: 600 })).toBe(0)
+  })
+
+  it('adapts only when the number width moved and the other inputs stayed', () => {
+    expect(tocGapAfterPageWidthChange(prev, { ...prev, pageW: 14.02 })).toBeNull()
+    expect(tocGapAfterPageWidthChange(prev, { ...prev, pageW: 21, zoom: 0.75 })).toBeNull()
+    expect(tocGapAfterPageWidthChange(prev, { ...prev, pageW: 21, bodyW: 500 })).toBeNull()
+    expect(tocGapAfterPageWidthChange({ ...prev, px: 0 }, { ...prev, pageW: 21 })).toBeNull()
   })
 })

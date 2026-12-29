@@ -9,6 +9,7 @@ import {
   cancelPhasedContent,
   isPhasedContentPending,
   isPhasedMeasureHeld,
+  phasedContentRemaining,
   setContentPhased,
   waitForFullContent,
   type PhasedContentHost,
@@ -189,6 +190,23 @@ describe('setContentPhased', () => {
     } finally {
       document.removeEventListener(PHASED_CONTENT_SETTLED_EVENT, onSettled)
     }
+  })
+
+  it('reports the tail blocks still to append, zero once settled or cancelled', () => {
+    const { host } = makeHost()
+    const { schedule, drain, pending } = makeScheduler()
+    const blocks = PHASE1_BLOCKS + PHASE_CHUNK_BLOCKS * 2 + 7
+    setContentPhased(host, docOf(blocks), schedule)
+    expect(phasedContentRemaining()).toBe(blocks - PHASE1_BLOCKS)
+    drain()
+    expect(phasedContentRemaining()).toBe(PHASE_CHUNK_BLOCKS + 7)
+    while (pending() > 0) drain()
+    expect(phasedContentRemaining()).toBe(0)
+    setContentPhased(host, docOf(PHASED_MIN_BLOCKS), schedule)
+    expect(phasedContentRemaining()).toBe(0)
+    setContentPhased(host, docOf(blocks), schedule)
+    cancelPhasedContent()
+    expect(phasedContentRemaining()).toBe(0)
   })
 
   it('asks for a measure of what has landed while the tail streams, paced by what the last one cost', () => {

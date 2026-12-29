@@ -37,6 +37,7 @@ import { generateImageTool, documentMediaRoots } from '@genoffice/ai-search'
 import { ImageExportSessions } from './image-export'
 import { printMarkdownPdf } from './print-pdf'
 import { atomicWriteFile } from './atomic-write'
+import { versionCommit } from '@genoffice/doc-versioning'
 import {
   createDocumentDiskWatcher,
   type DocumentDiskWatcher,
@@ -1028,6 +1029,13 @@ function registerMarkdownIpc(): void {
         } finally {
           await watcher?.endOwnWrite(target)
         }
+        // git-backed version history: commit the text that just landed
+        versionCommit(
+          app.getPath('userData'),
+          target,
+          new TextEncoder().encode(textToWrite),
+          'manual',
+        )
         savePathByWc.set(e.sender.id, target)
         // keep the reload path in sync — a stale openPathByWc would make a
         // reloaded renderer load the OLD file and then save it over the new one

@@ -47,6 +47,7 @@ export const en = {
   zoomOut: 'Zoom out',
   undo: 'Undo',
   redo: 'Redo',
+  versionsHistory: 'Version History',
   cursorPos: 'Ln {line}, Col {col}',
   charCount: '{n} chars',
   previewNeedsSave: 'Relative images and styles show in the preview once the file is saved',

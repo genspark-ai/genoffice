@@ -6,9 +6,10 @@ import {
   isHangulChar,
   type KinsokuCustom,
 } from '@genoffice/docx-engine'
-import { Plugin, PluginKey, type EditorState } from '@tiptap/pm/state'
+import { Plugin, PluginKey, type EditorState, type Transaction } from '@tiptap/pm/state'
 import { Decoration, DecorationSet, type EditorView } from '@tiptap/pm/view'
-import type { Node as ProseMirrorNode } from '@tiptap/pm/model'
+import type { Node as ProseMirrorNode, Slice } from '@tiptap/pm/model'
+import { ReplaceStep, type Step } from '@tiptap/pm/transform'
 import {
   DeferredMeasure,
   SettledParagraphCache,
@@ -593,6 +594,14 @@ const memories = new ViewMemories<ViewMemory>(() => ({
   domWidth: -1,
 }))
 
+/** ---- diagnostic (GOAL 22): per-call cost + scope of the width listeners ---- */
+function wwDiag(key: string, blocks: number, t0: number): void {
+  if (typeof window === 'undefined') return
+  const d = ((window as unknown as { __wrapDiag3?: Array<Record<string, unknown>> }).__wrapDiag3 ??=
+    [])
+  d.push({ key, blocks, ms: Math.round(performance.now() - t0) })
+}
+
 class CjkPunctShrinkView {
   private lastSig = ''
   private mem: ViewMemory
@@ -612,8 +621,14 @@ class CjkPunctShrinkView {
   }
   // style-level w:jc arrives with the doc stylesheet after setContent measured
   private onDocCss = () => {
-    this.invalidate()
-    this.measure()
+    // ---- diagnostic (GOAL 22): the full-clear + measure path ----
+    const t0 = performance.now()
+    try {
+      this.invalidate()
+      this.measure()
+    } finally {
+      wwDiag('cjk:doc-css', -1, t0)
+    }
   }
   /** a pass over the streaming tail ran; how many of them a layout input then
    *  threw away. Twice and the widths are still landing with every pagination
@@ -623,31 +638,57 @@ class CjkPunctShrinkView {
   private stream = -1
   // the paragraphs measured while the tail streamed keep their results
   private onPhasedContent = (event: Event) => {
-    const landed = event.type === PHASED_CONTENT_LANDED_EVENT
-    if (this.stream !== phasedStream()) this.streamWasted = 0
-    this.stream = phasedStream()
-    if (landed && this.streamWasted >= 2) return
-    this.streamMeasured = landed
-    if (!landed) this.mem.results.restartRounds()
-    if (!landed)
-      for (const node of this.mem.results.forgetLateRewrapped(this.view.state.doc)) {
+    // ---- throwaway instrumentation (GOAL 22): per-listener dispatch cost ----
+    const t0 = performance.now()
+    const wkey = `cjk:${event.type === PHASED_CONTENT_LANDED_EVENT ? 'landed' : 'settled'}`
+    try {
+      const landed = event.type === PHASED_CONTENT_LANDED_EVENT
+      if (this.stream !== phasedStream()) this.streamWasted = 0
+      this.stream = phasedStream()
+      if (landed && this.streamWasted >= 2) return
+      this.streamMeasured = landed
+      if (!landed) this.mem.results.restartRounds()
+      if (!landed)
+        for (const node of this.mem.results.forgetLateRewrapped(this.view.state.doc)) {
+          this.mem.trimmed.delete(node)
+          this.mem.pinned.delete(node)
+        }
+      this.afterTyping = false
+      this.restartConvergence()
+      this.measure()
+    } finally {
+      const d = ((
+        window as unknown as { __wrapDiag2?: Record<string, { calls: number; ms: number }> }
+      ).__wrapDiag2 ??= {})
+      const e = (d[wkey] ??= { calls: 0, ms: 0 })
+      e.calls++
+      e.ms += performance.now() - t0
+    }
+  }
+  private onWrapWidths = (event: Event) => {
+    // ---- diagnostic (GOAL 22): per-listener dispatch cost, per call ----
+    const t0 = performance.now()
+    let blocks: readonly HTMLElement[] | null = null
+    try {
+      blocks = wrapWidthBlocksOf(event)
+      if (!blocks) return this.onDocCss()
+      for (const node of this.mem.results.forgetWithin(blocks)) {
         this.mem.trimmed.delete(node)
         this.mem.pinned.delete(node)
       }
-    this.afterTyping = false
-    this.restartConvergence()
-    this.measure()
-  }
-  private onWrapWidths = (event: Event) => {
-    const blocks = wrapWidthBlocksOf(event)
-    if (!blocks) return this.onDocCss()
-    for (const node of this.mem.results.forgetWithin(blocks)) {
-      this.mem.trimmed.delete(node)
-      this.mem.pinned.delete(node)
+      this.afterTyping = false
+      this.restartConvergence()
+      this.measure()
+    } finally {
+      const ms = performance.now() - t0
+      const d = ((
+        window as unknown as { __wrapDiag2?: Record<string, { calls: number; ms: number }> }
+      ).__wrapDiag2 ??= {})
+      const e = (d.cjk ??= { calls: 0, ms: 0 })
+      e.calls++
+      e.ms += ms
+      wwDiag('cjk:wrap-widths', blocks ? blocks.length : -1, t0)
     }
-    this.afterTyping = false
-    this.restartConvergence()
-    this.measure()
   }
 
   constructor(
@@ -1366,6 +1407,34 @@ function kinsokuBreaks(doc: ProseMirrorNode, storage: CjkPunctShrinkStorage): De
   return decos.length > 0 ? DecorationSet.create(doc, decos) : DecorationSet.empty
 }
 
+/** a slice with only inline content cannot add or change a paragraph's kinsoku attr */
+const kinsokuSliceInlineOnly = (slice: Slice): boolean => {
+  let inline = true
+  slice.content.descendants((node) => {
+    if (!node.isInline) inline = false
+    return inline
+  })
+  return inline
+}
+
+/** a plain inline text edit: without kinsoku off paragraphs in place and the
+ *  page rules off, the decoration set stays the empty set (typing used to walk
+ *  every textblock per keystroke; ~30 ms per 20 keys in the typing profile) */
+const kinsokuPlainEdit = (tr: Transaction): boolean => {
+  const steps = tr.steps as readonly Step[] | undefined
+  if (!Array.isArray(steps) || steps.length !== 1) return false
+  const step = steps[0]
+  if (!(step instanceof ReplaceStep)) return false
+  const before = tr.before
+  if (!before?.childCount || before.childCount !== tr.doc.childCount) return false
+  if (!kinsokuSliceInlineOnly(step.slice)) return false
+  try {
+    return kinsokuSliceInlineOnly(before.slice(step.from, step.to))
+  } catch {
+    return false
+  }
+}
+
 /** Typography > Kinsoku level changed: the page follows at once */
 export function setKinsokuLevel(
   editor: Editor,
@@ -1417,8 +1486,17 @@ export const CjkPunctShrinkExtension = Extension.create({
         key: kinsokuOffPluginKey,
         state: {
           init: (_, state) => kinsokuBreaks(state.doc, storage),
-          apply: (tr, old) =>
-            tr.docChanged || tr.getMeta(kinsokuOffPluginKey) ? kinsokuBreaks(tr.doc, storage) : old,
+          apply: (tr, old) => {
+            if (!tr.docChanged && !tr.getMeta(kinsokuOffPluginKey)) return old
+            if (
+              old === DecorationSet.empty &&
+              !storage.strictKinsoku &&
+              !storage.kinsokuCustom &&
+              kinsokuPlainEdit(tr)
+            )
+              return old
+            return kinsokuBreaks(tr.doc, storage)
+          },
         },
         props: {
           decorations(state) {

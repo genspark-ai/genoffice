@@ -42,28 +42,36 @@ export function labelTableIndex(doc: PmNode): number {
 }
 
 /** whether the body holds a label table; walks only tables that carry a NEXT field */
+const labelTableCache = new WeakMap<PmDocNode, boolean>()
+
 export function hasLabelSheet(doc: PmDocNode): boolean {
-  let found = false
-  doc.forEach((block) => {
-    if (found || block.type.name !== 'docTable') return
-    let next = false
-    block.descendants((node) => {
-      if (next) return false
-      if (
-        node.isText &&
-        node.marks.some(
-          (m) => m.type.name === 'instrField' && NEXT_RE.test(String(m.attrs.instr ?? '')),
+  for (let i = 0; i < doc.childCount; i++) {
+    const block = doc.child(i)
+    if (block.type.name !== 'docTable') continue
+    let hit = labelTableCache.get(block)
+    if (hit === undefined) {
+      let next = false
+      block.descendants((node) => {
+        if (next) return false
+        if (
+          node.isText &&
+          node.marks.some(
+            (m) => m.type.name === 'instrField' && NEXT_RE.test(String(m.attrs.instr ?? '')),
+          )
         )
-      )
-        next = true
-      return !next
-    })
-    if (next)
-      found = labelCells(block.toJSON() as PmNode)
-        .slice(1)
-        .some(hasNext)
-  })
-  return found
+          next = true
+        return !next
+      })
+      hit =
+        next &&
+        labelCells(block.toJSON() as PmNode)
+          .slice(1)
+          .some(hasNext)
+      labelTableCache.set(block, hit)
+    }
+    if (hit) return true
+  }
+  return false
 }
 
 /** the highest field id in use: each NEXT field needs one of its own to act on its own */

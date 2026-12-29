@@ -3,6 +3,23 @@ import type { KeyboardEvent as ReactKeyboardEvent } from 'react'
 
 /** the backdrops on screen, the one opened last on top */
 const openModals: Array<{ readonly current: HTMLElement | null }> = []
+/** modals that take the keyboard without a dialog backdrop (PDF export overlay) */
+const transientModals = new Set<object>()
+
+/** O(open dialogs) modal presence for the per-keydown path (modal-open.isModalOpen) */
+export function hasOpenModal(): boolean {
+  if (transientModals.size > 0) return true
+  return openModals.some((modal) => modal.current !== null)
+}
+
+/** mark the calling component as a modal while it is mounted (see ExportProgressDialog) */
+export function useModalPresence(): void {
+  const token = useRef({}).current
+  useLayoutEffect(() => {
+    transientModals.add(token)
+    return () => void transientModals.delete(token)
+  }, [token])
+}
 
 /** composing text: the key picks or drops a candidate and is not an answer to the dialog */
 const composing = (e: ReactKeyboardEvent): boolean =>

@@ -729,6 +729,7 @@ export const vi = {
   aiNameFile: 'Đặt tên bằng AI…',
   appUndo: 'Hoàn tác',
   appRedo: 'Làm lại',
+  versionsHistory: 'Lịch sử phiên bản',
   appUnsavedEditOne: '● {count} chỉnh sửa chưa lưu',
   appUnsavedEditMany: '● {count} chỉnh sửa chưa lưu',
   appSavedState: 'Đã lưu',

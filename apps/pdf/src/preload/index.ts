@@ -8,6 +8,26 @@ import type { PdfApi, UiTheme } from '../shared/ipc'
 
 const api: PdfApi = {
   consumePending: () => ipcRenderer.invoke(PDF_CHANNELS.consumePending),
+  onVersionsBufferRequest: (
+    handler: (reqId: string, purpose: 'stats' | 'diff' | 'commit') => void,
+  ) => {
+    const listener = (_event: unknown, reqId: unknown, purpose: unknown) => {
+      if (typeof reqId !== 'string') return
+      handler(reqId, purpose === 'stats' || purpose === 'diff' ? purpose : 'commit')
+    }
+    ipcRenderer.on('shell:versions:buffer-request', listener)
+    return () => ipcRenderer.removeListener('shell:versions:buffer-request', listener)
+  },
+  versionsBufferReply: (
+    reqId: string,
+    bytes: Uint8Array | null,
+    text: string | null,
+    dirty: boolean,
+    error?: string,
+  ) => {
+    ipcRenderer.send('shell:versions:buffer-reply', reqId, bytes, text, dirty, error)
+  },
+  versionsToggle: () => ipcRenderer.invoke('shell:versions:toggle-active'),
   openSourcePath: (path: string, opts?: { page?: number }) =>
     ipcRenderer.invoke('home:open-path', path, opts),
   readFile: (path) => ipcRenderer.invoke(PDF_CHANNELS.readFile, path),
@@ -18,6 +38,7 @@ const api: PdfApi = {
     ipcRenderer.invoke(PDF_CHANNELS.checkPdfPassword, path, password),
   fileHasXfaMarker: (path) => ipcRenderer.invoke(PDF_CHANNELS.fileHasXfaMarker, path),
   save: (request) => ipcRenderer.invoke(PDF_CHANNELS.save, request),
+  buildForDiff: (request) => ipcRenderer.invoke(PDF_CHANNELS.buildForDiff, request),
   pickAttachmentFile: () => ipcRenderer.invoke(PDF_CHANNELS.pickAttachmentFile),
   exportAttachment: (path, name, bytesBase64) =>
     ipcRenderer.invoke(PDF_CHANNELS.exportAttachment, path, name, bytesBase64),

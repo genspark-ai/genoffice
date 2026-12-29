@@ -59,6 +59,7 @@ export const ru = {
   ribbonFileExportVideo: 'Экспорт в видео (MP4)…',
   ribbonUnsavedSuffix: ' — Не сохранено',
   ribbonSaveTip: 'Сохранить (⌘S)',
+  versionsHistory: 'История версий',
   ribbonAutoSave: 'Автосохранение',
   ribbonAutoSaveTip: 'Сохраняет в файл каждые 30 секунд',
   ribbonUndo: 'Отменить',

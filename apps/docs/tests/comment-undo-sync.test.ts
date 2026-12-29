@@ -183,6 +183,28 @@ describe('comment metadata undo-sync', () => {
     expect(store).toEqual([expect.objectContaining({ id: '2', text: 'hello world' })])
   })
 
+  it('plain typing skips the scan; deleting the comment range still syncs', () => {
+    resetCommentUndoStore()
+    const entry = entryOf('5', 'keep me')
+    const marked = docWithMarkedText('hello world', '5').child(0)
+    const plain = schema.nodes.paragraph.create(null, schema.text('plain tail'))
+    const hook = stubEditor(schema.nodes.doc.create(null, [marked, plain]))
+    let store: CommentInfo[] = [entry]
+    attachCommentUndoSync(
+      hook.editor,
+      () => store,
+      (entries) => {
+        store = entries
+      },
+    )
+    // plain text in another paragraph: a single ReplaceStep with comment-free slices
+    hook.editor.view.dispatch(hook.editor.state.tr.insertText('!', 18))
+    expect(store).toEqual([entry])
+    // deleting the marked text: a ReplaceStep whose old slice carries the mark
+    hook.editor.view.dispatch(hook.editor.state.tr.delete(1, 12))
+    expect(store).toEqual([])
+  })
+
   it('a document swap clears the graveyard (ids never cross documents)', () => {
     resetCommentUndoStore()
     const entry = entryOf('9', 'belongs to doc A')

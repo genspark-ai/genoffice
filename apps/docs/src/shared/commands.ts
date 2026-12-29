@@ -146,6 +146,7 @@ export const COMMANDS = {
   'comment-previous': {},
   'comment-next': {},
   'show-comments': {},
+  'show-versions': { menuKey: 'menuVersions' },
   'track-changes': {},
   'revision-display': {},
   'markup-filter': {},

@@ -345,8 +345,7 @@ function makeBubble(
   }
   addEntry(root, true)
   for (const r of replies) addEntry(r, false)
-  const onReply = h.onCommentReply
-  if (onReply) {
+  if (h.onCommentReply) {
     // Word's margin card: the Reply box is part of the selected card (.active, CSS), posts on Enter
     const input = document.createElement('input')
     input.type = 'text'
@@ -361,7 +360,7 @@ function makeBubble(
         const text = input.value.trim()
         if (!text) return
         input.value = ''
-        onReply(root.id, text)
+        h.onCommentReply?.(root.id, text)
       }
       if (e.key === 'Escape') input.blur()
     })
@@ -762,6 +761,7 @@ function pageBandsOf(
 
 export function clearMarginAnnotations(wrap: HTMLElement): void {
   wrap.querySelector(':scope > .page-margin-annotations')?.remove()
+  annCaches.delete(wrap)
   wrap.classList.remove('has-markup-area')
 }
 
@@ -771,6 +771,26 @@ export interface AnchorBlock {
   docxIndex?: number | null
   originalXml?: string | null
 }
+
+type AnnRec = {
+  el: HTMLElement
+  sig: string
+  /** offsetHeight measured when the bubble was built (keyed on its width by
+   *  hw): the placement loop stacks and overflow-drops from the cache instead
+   *  of reading a box per item — the read after every position write was one
+   *  layout flush per bubble */
+  h?: number
+  hw?: number
+  jump?: () => void
+  flash?: () => void
+  select?: () => void
+}
+type AnnCache = {
+  nodes: Map<string, AnnRec>
+  handlers: MarginHandlers | undefined
+  svg: SVGSVGElement | null
+}
+const annCaches = new WeakMap<HTMLElement, AnnCache>()
 
 export function syncMarginAnnotations(
   wrap: HTMLElement,
@@ -783,6 +803,21 @@ export function syncMarginAnnotations(
   cuts?: readonly PageCut[],
 ): void {
   const f = zoomFactor
+  // ---- throwaway instrumentation (GOAL 22): phase attribution of the stage ----
+  const anPhases: Array<[string, number]> = []
+  let anT0 = performance.now()
+  const anPhase = (name: string) => {
+    const now = performance.now()
+    anPhases.push([name, Math.round(now - anT0)])
+    anT0 = now
+  }
+  const anFlush = (counts: Record<string, number>) => {
+    if (typeof window === 'undefined') return
+    const d = ((window as unknown as { __annDiag?: Array<Record<string, unknown>> }).__annDiag ??=
+      [])
+    d.push({ phases: anPhases, ...counts })
+  }
+  // ---------------------------------------------------------------------------
   const wrapRect = wrap.getBoundingClientRect()
   const pmRect = pm.getBoundingClientRect()
   const simple = !!wrap.closest('.rev-display-simple')
@@ -796,11 +831,15 @@ export function syncMarginAnnotations(
   const cardsOn = flags.cards && !simple
   const revKinds = view && balloons ? balloonRevKinds(balloons) : new Set<string>()
   const delInBalloons = revKinds.has('del')
+  anPhase('p1-reads')
 
   // change bars in All / Simple Markup (Word hides them in No Markup / Original)
   const segs: ChangeLine[] = []
+  let revEls = 0
   if (!wrap.closest('.rev-display-none, .rev-display-original')) {
-    for (const el of pm.querySelectorAll<HTMLElement>(REV_SELECTOR)) {
+    const revList = Array.from(pm.querySelectorAll<HTMLElement>(REV_SELECTOR))
+    revEls = revList.length
+    for (const el of revList) {
       let pos: number | undefined
       if (simple && view) {
         try {
@@ -815,43 +854,79 @@ export function syncMarginAnnotations(
       }
     }
   }
+  anPhase('p2-bars')
   // one bubble per open top-level thread that has an anchor range in the body
   const anchorOf = new Map<string, HTMLElement>()
-  for (const span of pm.querySelectorAll<HTMLElement>('.doc-comment')) {
+  const commentSpans = pm.querySelectorAll<HTMLElement>('.doc-comment')
+  for (const span of commentSpans) {
     for (const id of (span.dataset.commentIds ?? '').split(' ')) {
       if (id && !anchorOf.has(id)) anchorOf.set(id, span)
     }
   }
+  anPhase('p3-anchors')
   type Placed = {
     top: number
     y: number
     x: number
     /** comments always render; only revision balloons overflow-drop (Word's overflow pane) */
     sticky: boolean
-    make: () => HTMLElement
+    key?: string
+    sig?: string
+    make: (rec: AnnRec) => HTMLElement
+    sync?: (el: HTMLElement) => void
+    live?: (rec: AnnRec) => void
   }
   const placed: Placed[] = []
   const icons: Placed[] = []
-  const bubbleHandlers: BubbleHandlers = {
-    onCommentReply: handlers?.onCommentReply,
-    onCommentResolve: handlers?.onCommentResolve,
-    onCommentEdit: handlers?.onCommentEdit,
-    onCommentDelete: handlers?.onCommentDelete,
+  const cache: AnnCache = annCaches.get(wrap) ?? {
+    nodes: new Map(),
+    handlers: undefined,
+    svg: null,
+  }
+  annCaches.set(wrap, cache)
+  cache.handlers = handlers
+  const liveHandlers: BubbleHandlers = {
+    get onCommentReply() {
+      return cache.handlers?.onCommentReply
+    },
+    get onCommentResolve() {
+      return cache.handlers?.onCommentResolve
+    },
+    get onCommentEdit() {
+      return cache.handlers?.onCommentEdit
+    },
+    get onCommentDelete() {
+      return cache.handlers?.onCommentDelete
+    },
   }
   const localThread = (c: CommentInfo, rect: DOMRect, blockAnchor: HTMLElement | null) => {
     // block-anchored threads have no .doc-comment span: flash the block itself
     const flash = blockAnchor ? () => flashEls([blockAnchor]) : () => flashAnchors(pm, c.id)
     const top = (rect.top - wrapRect.top) / f
     const selected = flags.focus === c.id || flags.popup === c.id
+    const iconKey = `ic:${c.id}`
+    const iconTitle = `${c.author}\n${c.text.split('\n')[0] ?? ''}`
     icons.push({
       sticky: true,
       top,
       y: 0,
       x: 0,
-      make: () => makeBalloonIcon(c, selected, () => handlers?.onCommentBalloon?.(c.id)),
+      key: iconKey,
+      sig: `${c.author}\u0001${c.text.split('\n')[0] ?? ''}`,
+      make: (rec) => makeBalloonIcon(c, selected, () => rec.jump?.()),
+      live: (rec) => {
+        rec.jump = () => cache.handlers?.onCommentBalloon?.(c.id)
+      },
+      sync: (el) => {
+        el.classList.toggle('on', selected)
+        el.setAttribute('aria-pressed', selected ? 'true' : 'false')
+        el.title = iconTitle
+      },
     })
     const popup = !cardsOn && flags.popup === c.id
     if (!cardsOn && !popup) return
+    const replies = comments.filter((r) => r.parentId === c.id)
+    const bubbleKey = `cc:${c.id}`
     placed.push({
       sticky: true,
       top,
@@ -859,19 +934,34 @@ export function syncMarginAnnotations(
       // first line for range-less comments (bare w:commentReference on an empty run)
       y: blockAnchor ? top + Math.min(rect.height / f, 16) : (rect.bottom - wrapRect.top) / f - 1,
       x: ((blockAnchor ? rect.left : rect.right) - wrapRect.left) / f,
-      make: () => {
-        const bubble = makeBubble(
+      key: bubbleKey,
+      sig: JSON.stringify([
+        c,
+        replies,
+        flags.focus === c.id,
+        popup,
+        !!handlers?.onCommentResolve,
+        !!handlers?.onCommentEdit,
+        !!handlers?.onCommentDelete,
+        !!handlers?.onCommentReply,
+      ]),
+      make: (rec) =>
+        makeBubble(
           c,
-          comments.filter((r) => r.parentId === c.id),
+          replies,
           () => {
-            flash()
-            handlers?.onCommentSelect?.(c.id)
+            rec.flash?.()
+            rec.select?.()
           },
-          bubbleHandlers,
-        )
-        if (flags.focus === c.id) bubble.classList.add('active')
-        if (popup) bubble.classList.add('comment-popup')
-        return bubble
+          liveHandlers,
+        ),
+      live: (rec) => {
+        rec.flash = flash
+        rec.select = () => cache.handlers?.onCommentSelect?.(c.id)
+      },
+      sync: (el) => {
+        el.classList.toggle('active', flags.focus === c.id)
+        el.classList.toggle('comment-popup', popup)
       },
     })
   }
@@ -918,6 +1008,7 @@ export function syncMarginAnnotations(
     const blockRect = blockEl && [...blockEl.getClientRects()].find((r) => r.height > 0)
     if (blockEl && blockRect) localThread(c, blockRect, blockEl)
   }
+  anPhase('p4-comments')
 
   // hidden deletions (Simple Markup, revisions-in-balloons) have no rects for
   // the bar pass above: mark their anchor line (the sibling-fallback anchor is
@@ -947,12 +1038,23 @@ export function syncMarginAnnotations(
       })
     }
   }
+  anPhase('p5-revs')
   placed.sort((a, b) => a.top - b.top)
   icons.sort((a, b) => a.top - b.top)
   const bars = opts.changedLines === 'none' ? [] : mergeChangeLines(segs)
+  anPhase('p6-merge')
 
   if (bars.length === 0 && placed.length === 0 && icons.length === 0) {
     clearMarginAnnotations(wrap)
+    anFlush({
+      revEls,
+      spans: commentSpans.length,
+      comments: comments.length,
+      segs: segs.length,
+      placed: placed.length,
+      icons: icons.length,
+      bars: bars.length,
+    })
     return
   }
 
@@ -962,6 +1064,7 @@ export function syncMarginAnnotations(
     layer.className = 'page-margin-annotations'
     wrap.appendChild(layer)
   }
+  const st: AnnCache = cache
   // selecting a card rebuilds this layer: carry a half-typed reply over to the new card
   const typing = layer.querySelector<HTMLInputElement>('.comment-reply-input:focus')
   const draft = typing && {
@@ -977,7 +1080,16 @@ export function syncMarginAnnotations(
     caret: editing.selectionStart ?? editing.value.length,
     focused: document.activeElement === editing,
   }
-  layer.textContent = ''
+  // keyed reconcile: comment icons/cards stay in the layer across passes (reuse
+  // keeps listeners, focus, half-typed replies and the edit box alive); only
+  // chrome (strips, change bars, leaders) is rebuilt and vanished keys removed
+  const keep = new Set<Element>()
+  for (const rec of st.nodes.values()) keep.add(rec.el)
+  if (st.svg) keep.add(st.svg)
+  for (const child of [...layer.children]) {
+    if (!keep.has(child as HTMLElement)) child.remove()
+  }
+  const used = new Set<string>()
 
   // Word: revision balloons live in a markup strip glued to the page; comment cards
   // sit in their own column outside it (a popup floats there without reserving width)
@@ -1028,17 +1140,58 @@ export function syncMarginAnnotations(
   // Word's anchor glyphs: one per commented line, stacked inside the right page margin
   let prevIconBottom = -Infinity
   for (const p of icons) {
-    const icon = p.make()
+    const hit = p.key ? st.nodes.get(p.key) : undefined
+    let rec: AnnRec
+    if (hit && hit.sig === p.sig) {
+      rec = hit
+      used.add(p.key!)
+      p.sync?.(rec.el)
+    } else {
+      if (hit && p.key) {
+        hit.el.remove()
+        st.nodes.delete(p.key)
+      }
+      rec = { el: null as unknown as HTMLElement, sig: p.sig ?? '' }
+      rec.el = p.make(rec)
+      p.live?.(rec)
+      p.sync?.(rec.el)
+      if (p.key) {
+        st.nodes.set(p.key, rec)
+        used.add(p.key)
+      }
+      layer.appendChild(rec.el)
+    }
     const top = Math.max(p.top, prevIconBottom + BALLOON_STACK_GAP)
-    icon.style.left = `${paperRight - BALLOON_ICON_X}px`
-    icon.style.top = `${top}px`
-    layer.appendChild(icon)
+    rec.el.style.left = `${paperRight - BALLOON_ICON_X}px`
+    rec.el.style.top = `${top}px`
     prevIconBottom = top + BALLOON_ICON_W
   }
-  if (placed.length === 0) return
-  const svg = document.createElementNS(SVG_NS, 'svg')
-  svg.setAttribute('class', 'comment-leaders')
-  layer.appendChild(svg)
+  anPhase('p7a-icons')
+  if (placed.length === 0) {
+    for (const [key, rec] of st.nodes)
+      if (!used.has(key)) {
+        rec.el.remove()
+        st.nodes.delete(key)
+      }
+    anFlush({
+      revEls,
+      spans: commentSpans.length,
+      comments: comments.length,
+      segs: segs.length,
+      placed: placed.length,
+      icons: icons.length,
+      bars: bars.length,
+    })
+    return
+  }
+  let svg = st.svg
+  if (!svg) {
+    svg = document.createElementNS(SVG_NS, 'svg')
+    svg.setAttribute('class', 'comment-leaders')
+    st.svg = svg
+  }
+  svg.textContent = ''
+  if (layer.firstChild !== svg) layer.insertBefore(svg, layer.firstChild)
   // two independent stacks per page band; a revision balloon that cannot start within
   // its band is dropped (Word routes those to the overflow pane), comments always render
   const revBubbleW = opts.balloonWidth - BUBBLE_PAD
@@ -1054,28 +1207,57 @@ export function syncMarginAnnotations(
   }
   for (const p of placed) {
     const isCard = p.sticky
-    const st = isCard ? stacks.card : stacks.rev
-    while (st.bandIdx < bands.length - 1 && p.top >= bands[st.bandIdx + 1].top) {
-      st.bandIdx++
-      st.prevBottom = -Infinity
+    const stack = isCard ? stacks.card : stacks.rev
+    while (stack.bandIdx < bands.length - 1 && p.top >= bands[stack.bandIdx + 1].top) {
+      stack.bandIdx++
+      stack.prevBottom = -Infinity
     }
-    const bubble = p.make()
+    const hit = p.key ? st.nodes.get(p.key) : undefined
+    let rec: AnnRec
+    let reused = false
+    if (hit && hit.sig === p.sig) {
+      rec = hit
+      reused = true
+      used.add(p.key!)
+      p.sync?.(rec.el)
+    } else {
+      if (hit && p.key) {
+        hit.el.remove()
+        st.nodes.delete(p.key)
+      }
+      rec = { el: null as unknown as HTMLElement, sig: p.sig ?? '' }
+      rec.el = p.make(rec)
+      p.live?.(rec)
+      p.sync?.(rec.el)
+      if (p.key) {
+        st.nodes.set(p.key, rec)
+        used.add(p.key)
+      }
+      layer.appendChild(rec.el)
+    }
+    const bubble = rec.el
     const left = isCard ? cardLeft : revLeft
     const width = isCard ? cardW : revBubbleW
     bubble.style.left = `${left}px`
     bubble.style.width = `${width}px`
-    const top = Math.max(p.top, st.prevBottom + BUBBLE_STACK_GAP, bands[st.bandIdx].top)
+    // measured once per (content sig, width): a rebuild or a width change
+    // re-measures, a reuse trusts the cache — no layout read in the loop
+    if (rec.h === undefined || rec.hw !== width) {
+      rec.h = bubble.offsetHeight
+      rec.hw = width
+    }
+    const h = rec.h
+    const top = Math.max(p.top, stack.prevBottom + BUBBLE_STACK_GAP, bands[stack.bandIdx].top)
     bubble.style.top = `${top}px`
-    layer.appendChild(bubble)
-    if (
-      !isCard &&
-      top + bubble.offsetHeight > bands[st.bandIdx].bottom &&
-      top > bands[st.bandIdx].top
-    ) {
+    if (!isCard && top + h > bands[stack.bandIdx].bottom && top > bands[stack.bandIdx].top) {
       bubble.remove()
+      if (p.key) {
+        st.nodes.delete(p.key)
+        used.delete(p.key)
+      }
       continue
     }
-    st.prevBottom = top + bubble.offsetHeight
+    stack.prevBottom = top + h
     const edge = leftSide ? left + width : left
     const path = document.createElementNS(SVG_NS, 'path')
     // a card's leader runs from its anchor glyph, not across the markup strip
@@ -1085,7 +1267,7 @@ export function syncMarginAnnotations(
     path.setAttribute('d', d)
     if (isCard) path.setAttribute('class', 'comment-leader')
     svg.appendChild(path)
-    if (draft && draft.id === bubble.dataset.commentId) {
+    if (!reused && draft && draft.id === bubble.dataset.commentId) {
       const input = bubble.querySelector<HTMLInputElement>('.comment-reply-input')
       if (input) {
         input.value = draft.value
@@ -1110,4 +1292,19 @@ export function syncMarginAnnotations(
       }
     }
   }
+  for (const [key, rec] of st.nodes)
+    if (!used.has(key)) {
+      rec.el.remove()
+      st.nodes.delete(key)
+    }
+  anPhase('p7c-placed')
+  anFlush({
+    revEls,
+    spans: commentSpans.length,
+    comments: comments.length,
+    segs: segs.length,
+    placed: placed.length,
+    icons: icons.length,
+    bars: bars.length,
+  })
 }

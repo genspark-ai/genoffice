@@ -51,7 +51,7 @@ const LANDED_MEASURE_DUTY = 2
 /** blocks in the first synchronous mount: overfills the first screens at any zoom */
 export const PHASE1_BLOCKS = 64
 /** blocks appended per scheduled chunk while the tail streams in */
-export const PHASE_CHUNK_BLOCKS = 128
+export const PHASE_CHUNK_BLOCKS = 256
 /** documents at or below this many top-level blocks mount in one pass as before */
 export const PHASED_MIN_BLOCKS = 192
 
@@ -60,6 +60,8 @@ let token = 0
 let settled: Promise<void> = Promise.resolve()
 /** clears the loading flag / resolves settled when a load is cancelled mid-stream */
 let cancelPending: (() => void) | null = null
+/** top-level blocks of the tail not appended yet (0 when no stream is pending) */
+let remainingBlocks = 0
 
 /** Resolves when the streaming tail has fully landed (immediately when none is pending). */
 export function waitForFullContent(): Promise<void> {
@@ -69,6 +71,11 @@ export function waitForFullContent(): Promise<void> {
 /** true while a phased open still has tail chunks to append */
 export function isPhasedContentPending(): boolean {
   return cancelPending !== null
+}
+
+/** top-level blocks of the streaming tail not appended yet */
+export function phasedContentRemaining(): number {
+  return remainingBlocks
 }
 
 /** which phased open is streaming: a cancelled one never announces that it settled */
@@ -88,6 +95,7 @@ export function cancelPhasedContent(): void {
   token++
   cancelPending?.()
   cancelPending = null
+  remainingBlocks = 0
 }
 
 /**
@@ -100,15 +108,28 @@ export const PAINTED_FRAME_FALLBACK_MS = 80
 const nextPaintedFrame = (cb: () => void): void => {
   let done = false
   let raf2 = 0
+  // ---- perf instrumentation (GOAL 22): schedule latency per chunk ----
+  const tReq = performance.now()
+  let tRaf1 = 0
   const fire = (): void => {
     if (done) return
     done = true
     clearTimeout(timer)
     cancelAnimationFrame(raf1)
     cancelAnimationFrame(raf2)
+    if (typeof window !== 'undefined') {
+      const rec = (window as unknown as { __streamSched?: Array<Record<string, number>> })
+        .__streamSched
+      rec?.push({
+        raf1Ms: tRaf1 === 0 ? -1 : Math.round(tRaf1 - tReq),
+        totalMs: Math.round(performance.now() - tReq),
+        timerWon: tRaf1 === 0 ? 1 : 0,
+      })
+    }
     cb()
   }
   const raf1 = requestAnimationFrame(() => {
+    tRaf1 = performance.now()
     raf2 = requestAnimationFrame(fire)
   })
   const timer = setTimeout(fire, PAINTED_FRAME_FALLBACK_MS)
@@ -136,6 +157,31 @@ export function setContentPhased(
     settle()
   }
   let index = PHASE1_BLOCKS
+  remainingBlocks = Math.max(0, content.length - index)
+  // ---- perf instrumentation (GOAL 22): per-chunk streaming breakdown,
+  // dumped by e2e/perf-startup.spec.ts (streamChunks) ----
+  const w = typeof window === 'undefined' ? null : (window as unknown as Record<string, unknown>)
+  if (w) {
+    w.__streamDebug = []
+    w.__streamPasses = []
+    w.__streamSched = []
+    w.__woDiag = []
+  }
+  let lastEnd = now()
+  const recordChunk = (tStart: number, tAppended: number, tMeasured: number) => {
+    const rec = w?.__streamDebug as
+      | Array<{ i: number; blocks: number; appendMs: number; measureMs: number; gapMs: number }>
+      | undefined
+    rec?.push({
+      i: rec.length,
+      blocks: index,
+      appendMs: Math.round(tAppended - tStart),
+      measureMs: Math.round(tMeasured - tAppended),
+      gapMs: Math.round(tStart - lastEnd),
+    })
+    lastEnd = tMeasured
+  }
+  // ---------------------------------------------------------------------------
   // a refused chunk remounted the whole document: whatever the user typed
   // before is gone with it, and an undo must not bring the truncated
   // pre-remount document back
@@ -162,6 +208,7 @@ export function setContentPhased(
     // once before the settled event asks for the same pass again
     if (!host.isDestroyed() && (remounted || !host.getDirty())) host.resetHistory()
     cancelPending = null
+    remainingBlocks = 0
     host.setLoading(false)
     settle()
     if (typeof document !== 'undefined')
@@ -170,8 +217,10 @@ export function setContentPhased(
   const appendChunk = () => {
     if (my !== token) return
     if (host.isDestroyed()) return finish()
+    const tStart = now()
     const chunk = content.slice(index, index + PHASE_CHUNK_BLOCKS)
     index += chunk.length
+    remainingBlocks = Math.max(0, content.length - index)
     const wasDirty = host.getDirty()
     try {
       host.appendNodes(chunk)
@@ -187,8 +236,11 @@ export function setContentPhased(
       return finish()
     }
     host.setDirty(wasDirty)
+    const tAppended = now()
+    if (index < content.length && typeof document !== 'undefined') measureLanded()
+    const tMeasured = now()
+    recordChunk(tStart, tAppended, tMeasured)
     if (index >= content.length) return finish()
-    if (typeof document !== 'undefined') measureLanded()
     if (my === token) schedule(appendChunk)
   }
   schedule(appendChunk)

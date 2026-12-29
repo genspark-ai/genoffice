@@ -4403,7 +4403,6 @@ export const DocNestedTable = Node.create({
       }
       dom.addEventListener('focusout', onFocusOut)
       window.addEventListener('ai-docs-commit-tables', commit)
-      editor.on('update', applyEditable)
       const offEditable = onEditableChange(editor, applyEditable)
 
       return {
@@ -4426,7 +4425,6 @@ export const DocNestedTable = Node.create({
         },
         destroy: () => {
           window.removeEventListener('ai-docs-commit-tables', commit)
-          editor.off('update', applyEditable)
           offEditable()
         },
       }
@@ -4993,6 +4991,36 @@ export const DocProtected = Node.create({
             currentNode = n
             textboxes.sync(n.attrs.textboxes as TextboxDisplay[] | null)
             return true
+          }
+          // The TOC page refresh rewrites fieldDisplay.right on many lines in
+          // one transaction: recreating the protected DOM and its wiring per
+          // line took 2.7 s for the dispatch on a 156-page report (probe 24q).
+          // Only the page number changed — patch its span in place.
+          if (attrsEqualExcept(n.attrs, currentNode.attrs, 'fieldDisplay')) {
+            const prevField = currentNode.attrs.fieldDisplay as FieldDisplay | null
+            const nextField = n.attrs.fieldDisplay as FieldDisplay | null
+            if (
+              prevField?.kind === 'tocLine' &&
+              nextField?.kind === 'tocLine' &&
+              !nextField.rightRuns?.length &&
+              // the separator before the page (pageSep) renders only beside a
+              // non-empty right: an appearing/disappearing number changes the tail
+              (prevField.pageSep !== undefined && !!prevField.right) ===
+                (nextField.pageSep !== undefined && !!nextField.right) &&
+              attrsEqualExcept(
+                prevField as unknown as Record<string, unknown>,
+                nextField as unknown as Record<string, unknown>,
+                'right',
+              )
+            ) {
+              const pageEl = dom.querySelector<HTMLElement>('.doc-toc-page')
+              if (pageEl) {
+                const text = nextField.right ?? ''
+                if (pageEl.textContent !== text) pageEl.textContent = text
+                currentNode = n
+                return true
+              }
+            }
           }
           // other attribute change (resize, table commit, ...): recreate DOM
           return false

@@ -21,6 +21,27 @@ const countMarks = (doc: PmNode): number => {
   return count
 }
 
+/** does the slice carry a link marker (its own descendants only — the piece is small) */
+const sliceHasMarkers = (content: PmNode['content'] | undefined): boolean => {
+  let found = false
+  content?.descendants((node) => {
+    if (isBegin(node) || isEnd(node)) found = true
+    return !found
+  })
+  return found
+}
+
+/** does the replaced range of the old document hold a link marker */
+const rangeHasMarkers = (doc: PmNode, from: number, to: number): boolean => {
+  if (to <= from) return false
+  let found = false
+  doc.nodesBetween(from, to, (node) => {
+    if (isBegin(node) || isEnd(node)) found = true
+    return !found
+  })
+  return found
+}
+
 /**
  * A link field needs both of its markers: when an edit takes one away (the
  * paragraph that held it was deleted, half of a field was pasted) the other
@@ -33,19 +54,33 @@ export function linkMarkPairing(): Plugin<number> {
       init: (_, state) => countMarks(state.doc),
       apply(tr, count) {
         if (!tr.docChanged) return count
-        // a document that had none can only gain one through content that carries it
-        if (count === 0) {
-          const brings = tr.steps.some((step) => {
-            const slice = (step as { slice?: { content: PmNode['content'] } }).slice
-            let found = false
-            slice?.content.descendants((node) => {
-              if (isBegin(node) || isEnd(node)) found = true
-              return !found
-            })
-            return found
-          })
-          if (!brings) return 0
+        // only a step whose replaced range or inserted slice holds a marker can
+        // change the count: a typed character or a mark toggle leaves it alone
+        // (a document with link fields used to rescan every node per keystroke)
+        let touches = false
+        let unknown = false
+        for (let i = 0; i < tr.steps.length; i++) {
+          const step = tr.steps[i]!
+          const s = step as {
+            from?: unknown
+            to?: unknown
+            slice?: { content?: PmNode['content'] }
+          }
+          if (typeof s.from !== 'number' || typeof s.to !== 'number') {
+            unknown = true
+            break
+          }
+          if (
+            sliceHasMarkers(s.slice?.content) ||
+            (count > 0 && rangeHasMarkers(tr.docs[i]!, s.from, s.to))
+          ) {
+            touches = true
+            break
+          }
         }
+        if (!touches && !unknown) return count
+        // a document that had none can only gain one through content that carries it
+        if (count === 0 && !touches) return 0
         return countMarks(tr.doc)
       },
     },
@@ -53,11 +88,12 @@ export function linkMarkPairing(): Plugin<number> {
       if (!trs.some((tr) => tr.docChanged)) return null
       if (linkMarksKey.getState(newState) === 0) return null
       if (linkMarksKey.getState(oldState) === linkMarksKey.getState(newState)) {
-        // the same markers as before unless a step put content in
+        // the same markers as before unless a step put a marker in (a typed
+        // text step inserts content without markers: no need to rescan)
         const same = trs.every((tr) =>
           tr.steps.every((step) => {
-            const slice = (step as { slice?: { size: number } }).slice
-            return !slice || slice.size === 0
+            const slice = (step as { slice?: { content?: PmNode['content'] } }).slice
+            return !sliceHasMarkers(slice?.content)
           }),
         )
         if (same) return null

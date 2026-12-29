@@ -1154,6 +1154,8 @@ export const ar = {
   ribbonGridlinesTip: 'إظهار/إخفاء خطوط شبكة الصفحة (للمحاذاة فقط، لا تُطبع أبدًا)',
   ribbonNavPane: 'جزء التنقل',
   ribbonNavPaneTip: 'إظهار/إخفاء جزء التنقل (مخطط العناوين)',
+  ribbonVersions: 'سجل الإصدارات',
+  ribbonVersionsTip: 'إظهار/إخفاء سجل إصدارات المستند (git)',
   ribbonNewTab: 'علامة تبويب جديدة',
   ribbonNewTabTip: 'علامة تبويب جديدة: فتح المستند الحالي في علامة تبويب جديدة',
   ribbonSplit: 'انقسام',

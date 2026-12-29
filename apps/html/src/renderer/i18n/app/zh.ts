@@ -46,6 +46,7 @@ export const zh = {
   zoomOut: '缩小',
   undo: '撤销',
   redo: '重做',
+  versionsHistory: '历史版本',
   cursorPos: '行 {line}，列 {col}',
   charCount: '{n} 字符',
   previewNeedsSave: '保存文件后，相对路径的图片和样式才会在预览中显示',

@@ -9,6 +9,12 @@ import { savePdfToPath } from '../src/main/save-pdf'
 import { validateTextEdits } from '../src/main/text-edit'
 import type { SavePdfRequest, TextEditInput } from '../src/shared/ipc'
 
+vi.mock('electron', () => ({
+  // the save pipeline's git hook (versionCommit) reads userData through it;
+  // the test never inspects the store — a scratch folder keeps it out of the way
+  app: { getPath: () => join(tmpdir(), 'genoffice-pdf-versions-scoped') },
+}))
+
 // which installed font draws an insert differs per platform: pin it to a fixture
 vi.mock('../src/main/font-locate', async () => {
   const { fontCoversText } = await import('../src/main/font-cmap')

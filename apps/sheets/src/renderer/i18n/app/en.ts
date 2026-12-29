@@ -716,6 +716,7 @@ export const en = {
   aiNameFile: 'Name with AI…',
   appUndo: 'Undo',
   appRedo: 'Redo',
+  versionsHistory: 'Version History',
   appUnsavedEditOne: '● {count} unsaved edit',
   appUnsavedEditMany: '● {count} unsaved edits',
   appSavedState: 'Saved',

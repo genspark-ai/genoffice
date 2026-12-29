@@ -92,6 +92,8 @@ class TextAlignmentView {
   private boxes = new Map<string, { ascent: number; descent: number }>()
   /** whether a document has any paragraph to align: most have none, and then nothing is measured */
   private aligned = new WeakMap<ProseMirrorNode, boolean>()
+  /** the same answer per top-level block: a keystroke only creates a new node for the block it edited */
+  private alignedOwn = new WeakMap<ProseMirrorNode, boolean>()
   private resizeObserver?: ResizeObserver
   private width = 0
   // the offsets in place are taken back out of what a pass reads, so one reading settles a paragraph
@@ -158,12 +160,23 @@ class TextAlignmentView {
     let has = this.aligned.get(doc)
     if (has === undefined) {
       has = false
-      doc.descendants((node) => {
-        if (has) return false
-        if (!node.isTextblock) return true
-        if (MODES.has(node.attrs.textAlignment as string)) has = true
-        return false
-      })
+      for (let i = 0; i < doc.childCount && !has; i++) {
+        const block = doc.child(i)
+        let own = this.alignedOwn.get(block)
+        if (own === undefined) {
+          own = false
+          const test = (node: ProseMirrorNode): boolean => {
+            if (own) return false
+            if (!node.isTextblock) return true
+            if (MODES.has(node.attrs.textAlignment as string)) own = true
+            return false
+          }
+          if (block.isTextblock) test(block)
+          else block.descendants(test)
+          this.alignedOwn.set(block, own)
+        }
+        has = own
+      }
       this.aligned.set(doc, has)
     }
     return has

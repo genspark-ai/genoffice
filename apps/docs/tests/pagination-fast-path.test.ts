@@ -4,6 +4,7 @@ import { TextSelection } from '@tiptap/pm/state'
 import { editorExtensions } from '../src/renderer/editor/extensions'
 import {
   blocksKeepSlicing,
+  changedTopLevelIndices,
   crossesPage,
   singleInlineEditIndex,
 } from '../src/renderer/editor/pagination-fast-path'
@@ -261,5 +262,29 @@ describe('blocksKeepSlicing', () => {
       false,
     )
     expect(blocksKeepSlicing([], slices, 1)).toBe(false)
+  })
+})
+
+describe('changedTopLevelIndices', () => {
+  it('lists every top-level block whose attribute a transaction changed', () => {
+    const editor = createEditor([para('first'), para('second'), para('third'), para('fourth')])
+    const tr = editor.state.tr
+    tr.setNodeAttribute(inside(editor, 3, 0), 'align', 'right')
+    tr.setNodeAttribute(inside(editor, 1, 0), 'align', 'center')
+    const indices = changedTopLevelIndices(tr)
+    expect(indices?.slice().sort((a, b) => a - b)).toEqual([1, 3])
+  })
+
+  it('returns null for structural steps (insert, delete, text edit)', () => {
+    const editor = createEditor([para('first'), para('second')])
+    const inserted = editor.state.schema.nodes.docParagraph.create(
+      { docxIndex: null },
+      editor.state.schema.text('inserted'),
+    )
+    expect(changedTopLevelIndices(editor.state.tr.insert(0, inserted))).toBeNull()
+    expect(
+      changedTopLevelIndices(editor.state.tr.delete(inside(editor, 0, 1), inside(editor, 0, 3))),
+    ).toBeNull()
+    expect(changedTopLevelIndices(editor.state.tr.insertText('x', inside(editor, 1, 3)))).toBeNull()
   })
 })

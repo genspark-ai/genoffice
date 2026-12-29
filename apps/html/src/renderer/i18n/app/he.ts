@@ -47,6 +47,7 @@ export const he = {
   zoomOut: 'הקטן',
   undo: 'בטל',
   redo: 'בצע שוב',
+  versionsHistory: 'היסטוריית גרסאות',
   cursorPos: 'שורה {line}, עמודה {col}',
   charCount: '{n} תווים',
   previewNeedsSave: 'תמונות וסגנונות יחסיים יוצגו בתצוגה המקדימה לאחר שמירת הקובץ',

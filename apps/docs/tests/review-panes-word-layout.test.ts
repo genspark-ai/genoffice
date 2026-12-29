@@ -195,8 +195,9 @@ describe('margin comment cards vs the Comments panel', () => {
     input.focus()
     input.value = 'half'
     syncMarginAnnotations(wrap, pm, comments, 1, [], undefined, handlers)
+    // keyed reconcile keeps the card (and its focused reply box) across passes
     const again = wrap.querySelector<HTMLInputElement>('.comment-reply-input')!
-    expect(again).not.toBe(input)
+    expect(again).toBe(input)
     expect(again.value).toBe('half')
     expect(document.activeElement).toBe(again)
     again.value = 'half done'
@@ -216,10 +217,10 @@ describe('margin comment cards vs the Comments panel', () => {
     const first = wrap.querySelector<HTMLTextAreaElement>('.comment-entry textarea')!
     expect(first.value).toBe('hello')
     first.value = 'hello again'
-    // a later rebuild keeps the box and its text, and does not ask again once it is closed
+    // a later pass keeps the box and its text (the card is reused, not rebuilt), and does not ask again once it is closed
     syncMarginAnnotations(wrap, pm, comments, 1, [], undefined, handlers)
     const kept = wrap.querySelector<HTMLTextAreaElement>('.comment-entry textarea')!
-    expect(kept).not.toBe(first)
+    expect(kept).toBe(first)
     expect(kept.value).toBe('hello again')
     wrap.querySelector<HTMLButtonElement>('.comment-compose-actions .primary')!.click()
     expect(calls).toEqual(['edit:7:hello again'])
