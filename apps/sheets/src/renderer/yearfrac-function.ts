@@ -32,7 +32,7 @@ const isLeapYear = (year: number): boolean => new Date(Date.UTC(year, 1, 29)).ge
 
 /// Calendar date of a whole 1900-system serial. Serials below 60 sit one day later
 /// because Excel counts a 29 February 1900 that never existed.
-function dateOf(serial: number): Date {
+export function dateOf(serial: number): Date {
   return new Date(Date.UTC(1899, 11, serial < 60 ? 31 : 30) + serial * DAY_MS)
 }
 
@@ -53,7 +53,7 @@ export function singleYearLength(from: number, to: number): 365 | 366 | null {
   return hasLeapDay ? 366 : 365
 }
 
-function scalar(value: BaseValueObject): BaseValueObject {
+export function scalar(value: BaseValueObject): BaseValueObject {
   return value.isArray() ? (value as ArrayValueObject).getFirstCell() : value
 }
 
