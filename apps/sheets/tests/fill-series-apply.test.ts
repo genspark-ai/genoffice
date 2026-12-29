@@ -43,6 +43,17 @@ function fakeRuntime(
 const t = (key: string): string => key
 
 describe('applyFillSeries', () => {
+  it('does not overwrite adjacent cells when the default growth factor cannot reach the stop', () => {
+    const { runtime, writes } = fakeRuntime([[{ v: 2 }]], [[2]])
+    const result = applyFillSeries(
+      runtime,
+      { direction: 'rows', type: 'growth', dateUnit: 'day', trend: false, step: 1, stop: 10 },
+      t as never,
+    )
+    expect(result).toBe('appFillSeriesNothing')
+    expect(writes).toHaveLength(0)
+  })
+
   it('replaces formulas and rich text in the target cells and keeps the seed format', () => {
     const { runtime, writes } = fakeRuntime(
       [[{ v: 1, s: 'date-style' }], [{ f: '=A1*2', v: 2 }], [{ p: { body: {} }, v: 'rich' }]],
