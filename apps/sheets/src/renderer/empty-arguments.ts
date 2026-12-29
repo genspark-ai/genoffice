@@ -6,10 +6,17 @@
  * HLOOKUP, MATCH and INDIRECT, and if the argument is an empty cell. Univer reads
  * it as if it wasn't there, so a lookup returns the value of another row.
  *
+ * An empty value to look for is 0, and only a cell with a 0 is found then. Univer
+ * compares like = does, where an empty cell is equal to 0. So on an invoice line that
+ * isn't filled in, =IFERROR(VLOOKUP(A5,Prices!A:B,2,FALSE),"") found an empty row
+ * below the prices and was 0. In Excel it is empty.
+ *
  * In ADDRESS, an empty argument is one that isn't there: Microsoft's example
  * =ADDRESS(1,1,,,"Sheet2") is Sheet2!$A$1. Univer gives #VALUE!.
  */
 import {
+  ErrorType,
+  ErrorValueObject,
   FUNCTION_NAMES_LOOKUP,
   functionLookup,
   IFunctionService,
@@ -41,6 +48,26 @@ const falseIfEmpty = (Original: Builtin): Builtin =>
 
     override getMatchTypeValue(argument?: BaseValueObject): number | undefined {
       return isEmpty(argument) ? 0 : super.getMatchTypeValue(argument)
+    }
+
+    /// The exact search of VLOOKUP and HLOOKUP. An empty cell is equal to 0, FALSE
+    /// and an empty text in a comparison, but it is never found by a lookup.
+    override equalSearch(
+      value: BaseValueObject,
+      searchArray: ArrayValueObject,
+      resultArray: ArrayValueObject,
+    ): BaseValueObject {
+      const wanted = value.isNull() ? 0 : value.getValue()
+      if (wanted) return super.equalSearch(value, searchArray, resultArray)
+      for (let row = 0; row < searchArray.getRowCount(); row += 1) {
+        for (let column = 0; column < searchArray.getColumnCount(); column += 1) {
+          const cell = searchArray.get(row, column)
+          if (cell && !cell.isNull() && cell.getValue() === wanted) {
+            return resultArray.get(row, column) ?? ErrorValueObject.create(ErrorType.NA)
+          }
+        }
+      }
+      return ErrorValueObject.create(ErrorType.NA)
     }
   }
 
