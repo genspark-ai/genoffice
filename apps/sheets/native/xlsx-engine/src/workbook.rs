@@ -118,12 +118,15 @@ pub(crate) struct WorksheetOpenSource {
 }
 
 impl WorksheetOpenSource {
-    /// Uncompressed sheet XML size above which progressive streaming beats
-    /// eager indexing. 4 MiB (~5k–20k rows of typical XML) keeps a 4 MB
-    /// compressed / 5k-row workbook from stalling `open` and its 30 s timeout
-    /// (genoffice#3472).
-    pub(crate) fn is_large(&self) -> bool {
+    /// A moderate compressed workbook can already contain several MiB of
+    /// sheet XML. Let the viewport load before all that XML is scanned.
+    pub(crate) fn should_stream(&self) -> bool {
         self.xml_bytes >= 4 * 1024 * 1024
+    }
+
+    /// Keep the existing threshold for parallel scans of non-streamed sheets.
+    pub(crate) fn is_large(&self) -> bool {
+        self.xml_bytes >= 32 * 1024 * 1024
     }
 }
 

@@ -97,6 +97,7 @@ describe('startProgressiveFullLoad', () => {
     return {
       ...lazyState(),
       file: { sheets },
+      recalc: { engineOverBudget: false },
       formulaMode: false,
     } as LazyWorkbookState
   }
@@ -133,6 +134,21 @@ describe('startProgressiveFullLoad', () => {
     await startProgressiveFullLoad(runtime, { current: state }, small, vi.fn())
     expect(preloadEntireWorkbook).not.toHaveBeenCalled()
   })
+
+  it.each([true, false])(
+    'checks the final recalculation budget before widening formula mode (over budget: %s)',
+    async (engineOverBudget) => {
+      const state = progressiveState({ ...sheet, storedCellCount: 100_000 })
+      state.file = { ...state.file, fullCalcOnLoad: true }
+      state.recalc.engineOverBudget = engineOverBudget
+      const preload = manualPreload(state)
+      const run = startProgressiveFullLoad(runtime, { current: state }, state, vi.fn())
+      expect(state.formulaMode).toBe(!engineOverBudget)
+      preload.finish()
+      await run
+      expect(state.flags.preloadComplete).toBe(true)
+    },
+  )
 
   it('leaves an in-flight manual load in its original mode', async () => {
     const state = progressiveState({ ...sheet, storedCellCount: 20_000 })

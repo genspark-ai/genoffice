@@ -79,6 +79,16 @@ export function startSheetLoad(
   return load
 }
 
+// As on eager open, a stale-cache flag only widens the formula budget
+// when the workbook fits the recalculation limits. The EOF counts may
+// have brought a sheet with an oversized declared dimension back under them.
+export function progressiveLoadMode(state: LazyWorkbookState) {
+  return progressiveFullLoadMode(
+    state.file.sheets,
+    state.file.fullCalcOnLoad === true && !state.recalc.engineOverBudget,
+  )
+}
+
 export async function startProgressiveFullLoad(
   runtime: UniverRuntime,
   lazyWorkbookRef: { current: LazyWorkbookState | null },
@@ -92,7 +102,7 @@ export async function startProgressiveFullLoad(
   }
   if (lazyWorkbookRef.current !== state || state.flags.preloadComplete || inFlight.has(state))
     return
-  const mode = progressiveFullLoadMode(state.file.sheets, state.file.fullCalcOnLoad === true)
+  const mode = progressiveLoadMode(state)
   if (!mode) return
 
   // The preload chooses how to materialize each block from formulaMode. A

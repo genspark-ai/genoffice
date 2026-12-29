@@ -1,8 +1,32 @@
 import { describe, expect, it } from 'vitest'
 
-import { preloadInstallRange } from '../src/renderer/univer-sync'
+import { preloadBatches, preloadInstallRange } from '../src/renderer/univer-sync'
 
 const block = { startRow: 1000, endRow: 1999, startColumn: 0, endColumn: 49 }
+
+describe('preloadBatches', () => {
+  it('keeps the sparse plan intact and bounds each synchronous value install', () => {
+    const dense = { startRow: 130, endRow: 1930, startColumn: 3, endColumn: 56 }
+    const tail = { startRow: 5344, endRow: 5344, startColumn: 22, endColumn: 24 }
+    const batches = [...preloadBatches([dense, tail])]
+    expect(batches.pop()).toEqual(tail)
+    let row = dense.startRow
+    for (const batch of batches) {
+      expect(batch).toMatchObject({ startRow: row, startColumn: 3, endColumn: 56 })
+      expect((batch.endRow - row + 1) * 54).toBeLessThanOrEqual(16_384)
+      row = batch.endRow + 1
+    }
+    expect(row).toBe(dense.endRow + 1)
+  })
+
+  it('keeps a full-width row together', () => {
+    const wide = { startRow: 1, endRow: 2, startColumn: 0, endColumn: 16_383 }
+    expect([...preloadBatches([wide])]).toEqual([
+      { ...wide, endRow: 1 },
+      { ...wide, startRow: 2 },
+    ])
+  })
+})
 
 describe('preloadInstallRange', () => {
   it('installs nothing for a block without cells, links or banding', () => {
