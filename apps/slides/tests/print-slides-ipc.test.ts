@@ -10,7 +10,11 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 const mocks = vi.hoisted(() => ({
   handlers: new Map<string, (...args: never[]) => unknown>(),
   windows: [] as Array<Record<string, any>>,
-  printSlidesHtml: vi.fn(async (_html: string, _win: unknown) => ({ ok: true })),
+  printSlidesHtml: vi.fn(
+    async (_html: string, _win: unknown, _platform?: NodeJS.Platform, _printOptions?: unknown) => ({
+      ok: true,
+    }),
+  ),
   printPdfViaCups: vi.fn(async (_pdf: Buffer, _job: Record<string, unknown>) => ({ ok: true })),
 }))
 
@@ -161,6 +165,8 @@ describe('slides:print job options', () => {
         collate: false,
         duplexMode: 'longEdge',
         printBackground: true,
+        landscape: true,
+        pageSize: { width: 190_500, height: 338_658 },
       })
     }
   })
@@ -187,9 +193,10 @@ describe('slides:print job options', () => {
     expect(result).toEqual({ ok: true })
     expect(mocks.printSlidesHtml).toHaveBeenCalledTimes(1)
     const win = mocks.windows[0]!
-    const [html, printedWindow] = mocks.printSlidesHtml.mock.calls[0]!
+    const [html, printedWindow, , paper] = mocks.printSlidesHtml.mock.calls[0]!
     expect(html).toEqual(expect.any(String))
     expect(printedWindow).toBe(win)
+    expect(paper).toEqual({ landscape: true, pageSize: { width: 190_500, height: 338_658 } })
     expect(win.webContents.print).not.toHaveBeenCalled()
     expect(win.webContents.printToPDF).not.toHaveBeenCalled()
     expect(mocks.printPdfViaCups).not.toHaveBeenCalled()

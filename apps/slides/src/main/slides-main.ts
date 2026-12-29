@@ -7817,6 +7817,15 @@ export function registerSlidesIpc(): void {
             : {}),
           webPreferences: { sandbox: true },
         })
+      const paperIn = printPageSizeIn(op.layout ?? 'full', op.orientation, op.widthPx / op.heightPx)
+      const landscape = paperIn.width > paperIn.height
+      const paperOptions = {
+        landscape,
+        pageSize: {
+          width: Math.round(Math.min(paperIn.width, paperIn.height) * 25_400),
+          height: Math.round(Math.max(paperIn.width, paperIn.height) * 25_400),
+        },
+      }
       const opts = printJobOptions(op.job)
       if (opts.silent) {
         const win = buildWindow(false)
@@ -7828,24 +7837,20 @@ export function registerSlidesIpc(): void {
             // Chromium's silent print can drop a job outright on macOS — no
             // queue entry, no callback error (genoffice#2347). Bake the sheets
             // at the layout's own paper and spool through lp instead.
-            const size = printPageSizeIn(
-              op.layout ?? 'full',
-              op.orientation,
-              op.widthPx / op.heightPx,
-            )
             const printed = await win.webContents.printToPDF(
               printToPdfOptionsFor({
                 marginsIn: { top: 0, bottom: 0, left: 0, right: 0 },
-                widthIn: size.width,
-                heightIn: size.height,
+                widthIn: paperIn.width,
+                heightIn: paperIn.height,
               }),
             )
             return printPdfViaCups(printed, opts)
           }
           const result = await new Promise<{ success: boolean; failureReason: string }>(
             (resolve) => {
-              win.webContents.print({ ...opts, printBackground: true }, (success, failureReason) =>
-                resolve({ success, failureReason }),
+              win.webContents.print(
+                { ...opts, ...paperOptions, printBackground: true },
+                (success, failureReason) => resolve({ success, failureReason }),
               )
             },
           )
@@ -7858,7 +7863,7 @@ export function registerSlidesIpc(): void {
         }
       }
       const win = buildWindow(true)
-      return printSlidesHtml(html, win)
+      return printSlidesHtml(html, win, process.platform, paperOptions)
     },
   )
 

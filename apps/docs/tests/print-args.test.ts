@@ -67,6 +67,22 @@ describe('print arg validators', () => {
     expect(paper.height).not.toBe(Math.round((15_840 * 25_400) / 1440))
   })
 
+  it('states a landscape sheet unrotated with the landscape flag (#3406)', () => {
+    const landscape = printPaperOption({ widthTwips: 16_838, heightTwips: 11_906 })
+    expect(landscape).toEqual({
+      landscape: true,
+      pageSize: {
+        width: Math.round((11_906 * 25_400) / 1440),
+        height: Math.round((16_838 * 25_400) / 1440),
+      },
+    })
+    expect(landscape.pageSize!.width).toBe(210_009)
+    expect(landscape.pageSize!.height).toBe(297_004)
+    expect(printPaperOption({ widthTwips: 11_906, heightTwips: 16_838 })).not.toHaveProperty(
+      'landscape',
+    )
+  })
+
   it('states no paper for an absent or malformed one', () => {
     expect(printPaperOption(undefined)).toEqual({})
     expect(printPaperOption(null)).toEqual({})

@@ -8,7 +8,12 @@ export interface PrintDialogWindow {
   webContents: {
     executeJavaScript(script: string, userGesture?: boolean): Promise<unknown>
     print(
-      options: { silent: boolean; printBackground: boolean },
+      options: {
+        silent: boolean
+        printBackground: boolean
+        landscape?: boolean
+        pageSize?: { width: number; height: number }
+      },
       callback: (success: boolean, failureReason: string) => void,
     ): void
   }
@@ -40,6 +45,7 @@ export interface PrintDocumentOptions {
   /** temp-dir prefix, so a leaked dir is attributable to the calling app */
   dirPrefix?: string
   platform?: NodeJS.Platform
+  printOptions?: { landscape?: boolean; pageSize?: { width: number; height: number } }
 }
 
 /**
@@ -90,6 +96,7 @@ export async function printHtmlDocument({
   fileName = 'print.html',
   dirPrefix = 'genoffice-print-',
   platform = process.platform,
+  printOptions,
 }: PrintDocumentOptions): Promise<PrintDialogOutcome> {
   let tempDir: string | null = null
   try {
@@ -100,8 +107,9 @@ export async function printHtmlDocument({
       win.focus()
     }
     const result = await new Promise<{ success: boolean; failureReason: string }>((resolve) => {
-      win.webContents.print({ silent: false, printBackground: true }, (success, failureReason) =>
-        resolve({ success, failureReason }),
+      win.webContents.print(
+        { silent: false, printBackground: true, ...printOptions },
+        (success, failureReason) => resolve({ success, failureReason }),
       )
     })
     if (!result.success) {
