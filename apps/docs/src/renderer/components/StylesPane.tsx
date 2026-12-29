@@ -1,5 +1,7 @@
 import {
+  forwardRef,
   useEffect,
+  useImperativeHandle,
   useMemo,
   useRef,
   useState,
@@ -220,25 +222,33 @@ interface Props {
   onClose: () => void
 }
 
+/** Lets the ribbon's Quick Style gallery open the same style menu for one card. */
+export interface StylesPaneHandle {
+  openMenuFor(info: StyleInfo, x: number, y: number): void
+}
+
 /**
  * Word for Mac's Styles pane: the current style, New Style / Select All, the
  * style list (Clear Formatting first) filtered by Recommended / All / In use,
  * right-click to modify, update from the selection or select every instance.
  */
-export function StylesPane({
-  editor,
-  styles,
-  builtIns,
-  docDefaults,
-  fs,
-  canEdit,
-  pending,
-  zoom,
-  onApply,
-  onUpsert,
-  onNotice,
-  onClose,
-}: Props) {
+export const StylesPane = forwardRef<StylesPaneHandle, Props>(function StylesPane(
+  {
+    editor,
+    styles,
+    builtIns,
+    docDefaults,
+    fs,
+    canEdit,
+    pending,
+    zoom,
+    onApply,
+    onUpsert,
+    onNotice,
+    onClose,
+  }: Props,
+  ref,
+) {
   const { t } = useI18n()
   const [query, setQuery] = useState('')
   const [show, setShow] = useState<Show>('recommended')
@@ -262,6 +272,16 @@ export function StylesPane({
       home.focus({ preventScroll: true })
     else (fs.sub ?? editor).view.focus()
   }
+  useImperativeHandle(
+    ref,
+    () => ({
+      openMenuFor(info, x, y) {
+        if (!canEdit || (fs.sub && info.type !== 'character')) return
+        showMenu({ x, y, info })
+      },
+    }),
+    [canEdit, fs.sub],
+  )
   const [dialog, setDialog] = useState<{
     target: StyleInfo | null
     initial: StyleFormValues
@@ -629,4 +649,4 @@ export function StylesPane({
       )}
     </>
   )
-}
+})

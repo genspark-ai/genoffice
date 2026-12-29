@@ -135,4 +135,29 @@ test.describe('docs quick style gallery', () => {
       await closeAndSaveVideo(launched, 'docs-style-gallery')
     }
   })
+
+  // Word's Quick Style gallery cards open the same Modify / Update / New Style
+  // menu on right-click as the Styles pane (genoffice#3435).
+  test('opens Modify… from a right-clicked Quick Style card', async () => {
+    test.setTimeout(120_000)
+    const launched = await launchShell({ onboardingSeen: true, videoDir: 'docs-style-gallery' })
+    const { app, page } = launched
+    try {
+      await page.locator('.quick-card').first().click()
+      const editorPage = await waitForPageWithUrl(app, '://docs/')
+      await editorPage.waitForFunction(
+        () => Boolean((window as unknown as AidocsWindow).__aidocs?.editor),
+        undefined,
+        { timeout: 30_000 },
+      )
+      const gallery = editorPage.locator('.style-gallery-menu')
+      if ((await gallery.count()) === 0) await editorPage.locator('.rb-styles-gallery').click()
+      await gallery.locator('.style-card[data-style-id="Title"]').click({ button: 'right' })
+      const menu = editorPage.locator('.ctx-menu[role="menu"]')
+      await expect(menu).toBeVisible()
+      await expect(menu.locator('.ctx-label', { hasText: 'Modify…' })).toBeVisible()
+    } finally {
+      await closeAndSaveVideo(launched, 'docs-style-gallery')
+    }
+  })
 })
