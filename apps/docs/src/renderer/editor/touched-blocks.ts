@@ -3,11 +3,16 @@ import type { Transaction } from '@tiptap/pm/state'
 import { ReplaceAroundStep, ReplaceStep } from '@tiptap/pm/transform'
 import type { DecorationSet } from '@tiptap/pm/view'
 
+// Replace All can make thousands of steps. Mapping both ends through every
+// later step costs n * (n - 1) position lookups per caller.
+export const isBulkEdit = (tr: Transaction): boolean => tr.steps.length > 256
+
 /**
  * Ranges a transaction touched, as [from, to] in its final document; null
- * when a step is of a kind this cannot place, so the caller must rescan.
+ * for unknown steps or bulk edits, so the caller must rescan.
  */
 export function touchedRanges(tr: Transaction): Array<[number, number]> | null {
+  if (isBulkEdit(tr)) return null
   const maps = tr.mapping.maps
   const ranges: Array<[number, number]> = []
   let unknown = false

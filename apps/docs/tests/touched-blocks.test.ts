@@ -40,6 +40,14 @@ const blockOffset = (doc: ReturnType<Schema['node']>, index: number): number => 
 const stateOf = (texts: string[]) => EditorState.create({ doc: makeDoc(texts) })
 
 describe('touchedTopLevelBlocks', () => {
+  it('falls back to a scan for a bulk Replace All, including the text and node checks', () => {
+    const tr = stateOf(['x '.repeat(300), 'untouched']).tr
+    for (let pos = 599; pos >= 1; pos -= 2) tr.insertText('word', pos, pos + 1)
+    expect(touchedTopLevelBlocks(tr)).toBeNull()
+    expect(touchedText(tr)).toBeNull()
+    expect(touchesNode(tr, () => false)).toBe(true)
+  })
+
   it('touches only the edited block for a single text insertion', () => {
     const state = stateOf(['first', 'second', 'third'])
     const tr = state.tr.insertText('X', 2)
