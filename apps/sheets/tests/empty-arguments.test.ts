@@ -10,7 +10,8 @@ import { installEmptyArgumentFix } from '../src/renderer/empty-arguments'
 import type { UniverRuntime } from '../src/renderer/univer-state'
 
 /// B1:C4 has the numbers 10, 20, 30, 40 with the tenfold beside them, and E1:H2
-/// the same across. D1 is empty.
+/// the same across. E4:E6 is empty, FALSE and 0, with 1, 2 and 3 beside it. D1 is
+/// empty.
 const formulas: [formula: string, expected: number | string][] = [
   // not there, as with FALSE
   ['=VLOOKUP(25,B1:C4,2,)', '#N/A'],
@@ -35,6 +36,21 @@ const formulas: [formula: string, expected: number | string][] = [
   ['=VLOOKUP(25,B1:C4,2,1)', 200],
   ['=MATCH(25,B1:B4,1)', 2],
   ['=MATCH(25,B1:B4,0)', '#N/A'],
+  // an empty value is 0, and rows without a value are never found
+  ['=VLOOKUP(D1,B1:C9,2,FALSE)', '#N/A'],
+  ['=VLOOKUP(,B1:C9,2,FALSE)', '#N/A'],
+  ['=VLOOKUP(0,B1:C9,2,FALSE)', '#N/A'],
+  ['=VLOOKUP(FALSE,B1:C9,2,FALSE)', '#N/A'],
+  ['=VLOOKUP("",B1:C9,2,FALSE)', '#N/A'],
+  ['=IFERROR(VLOOKUP(D1,B:C,2,FALSE),"none")', 'none'],
+  ['=HLOOKUP(D1,D1:H2,2,FALSE)', '#N/A'],
+  // a cell with a 0 or FALSE is
+  ['=VLOOKUP(D1,E4:F6,2,FALSE)', 3],
+  ['=VLOOKUP(0,E4:F6,2,FALSE)', 3],
+  ['=VLOOKUP(FALSE,E4:F6,2,FALSE)', 2],
+  ['=VLOOKUP(D1,{"",1;FALSE,2;0,3},2,FALSE)', 3],
+  ['=VLOOKUP("",{0,1;FALSE,2;"",3},2,FALSE)', 3],
+  ['=HLOOKUP(D1,{"",FALSE,0;1,2,3},2,FALSE)', 3],
   // R1C1 for FALSE
   ['=INDIRECT("R1C2",)', 10],
   ['=INDIRECT("R1C2",FALSE)', 10],
@@ -63,7 +79,7 @@ describe('empty arguments', () => {
     univer.createUnit(UniverInstanceType.UNIVER_SHEET, {
       id: 'wb',
       sheetOrder: ['s1'],
-      sheets: { s1: { id: 's1', name: 'Sheet1', rowCount: 40, columnCount: 9, cellData: {} } },
+      sheets: { s1: { id: 's1', name: 'Sheet1', rowCount: 50, columnCount: 9, cellData: {} } },
     })
     installed = installEmptyArgumentFix({ univer } as unknown as UniverRuntime)
     await new Promise((resolve) => setTimeout(resolve, 0))
@@ -72,6 +88,11 @@ describe('empty arguments', () => {
     const numbers = [10, 20, 30, 40]
     sheet.getRange('B1:C4').setValues(numbers.map((n) => [n, n * 10]))
     sheet.getRange('E1:H2').setValues([numbers, numbers.map((n) => n * 10)])
+    sheet.getRange('E5:F6').setValues([
+      [false, 2],
+      [0, 3],
+    ])
+    sheet.getRange('F4').setValue(1)
     formulas.forEach(([f], row) => sheet.getRange(row, 0, 1, 1).setValue({ f }))
     await new Promise((resolve) => setTimeout(resolve, 1500))
   }, 30_000)
