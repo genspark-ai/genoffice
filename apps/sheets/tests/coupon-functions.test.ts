@@ -33,7 +33,7 @@ const dates: [formula: string, expected: string][] = [
 
 const counts: [formula: string, expected: number][] = [
   ['=COUPNUM(DATE(2043,7,30),DATE(2052,10,30),4)', 37],
-  ['=COUPDAYS(DATE(2026,12,29),DATE(2030,8,30),2,1)', 182],
+  ['=COUPDAYS(DATE(2026,12,29),DATE(2030,8,30),2,1)', 181],
   ['=COUPDAYBS(DATE(2026,12,29),DATE(2030,8,30),2,1)', 121],
   ['=COUPDAYSNC(DATE(2026,12,29),DATE(2030,8,30),2,1)', 61],
   // Excel
@@ -46,6 +46,9 @@ const counts: [formula: string, expected: number][] = [
   ['=COUPDAYSNC(DATE(1980,2,15),DATE(2000,2,28),1,0)', 13],
   ['=COUPDAYSNC(DATE(1993,2,28),DATE(1994,1,31),4,4)', 62],
   ['=COUPDAYSNC(DATE(1980,2,15),DATE(2008,2,29),1,1)', 14],
+  // Excel, although the coupons are 184 and 183 days apart
+  ['=COUPDAYS(DATE(2024,4,1),DATE(2026,8,31),2,1)', 182],
+  ['=COUPDAYS(DATE(2024,1,15),DATE(2026,8,30),2,1)', 184],
 ]
 
 const unchanged: [formula: string, expected: unknown][] = [

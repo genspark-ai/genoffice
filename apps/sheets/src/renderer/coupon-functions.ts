@@ -50,18 +50,38 @@ interface Coupons {
   count: number
 }
 
+/// The same day some months earlier, or the last one if the month is too short.
+function monthsBefore(serial: number, months: number, toMonthEnd = false): number {
+  const from = dateOf(serial)
+  const date = new Date(Date.UTC(from.getUTCFullYear(), from.getUTCMonth() - months, 1))
+  const days = daysInMonth(date.getUTCFullYear(), date.getUTCMonth())
+  date.setUTCDate(toMonthEnd ? days : Math.min(from.getUTCDate(), days))
+  return excelDateSerial(date)
+}
+
 export function couponsAround(settlement: number, maturity: number, frequency: number): Coupons {
   const last = dateOf(maturity)
   const step = 12 / frequency
-  const couponDate = (stepsBack: number): number => {
-    const date = new Date(Date.UTC(last.getUTCFullYear(), last.getUTCMonth() - stepsBack * step, 1))
-    const days = daysInMonth(date.getUTCFullYear(), date.getUTCMonth())
-    date.setUTCDate(isMonthEnd(last) ? days : Math.min(last.getUTCDate(), days))
-    return excelDateSerial(date)
-  }
+  const couponDate = (stepsBack: number): number =>
+    monthsBefore(maturity, stepsBack * step, isMonthEnd(last))
   let count = Math.floor(monthsBetween(dateOf(settlement), last) / step)
   if (couponDate(count) > settlement) count += 1
   return { previous: couponDate(count), next: couponDate(count - 1), count }
+}
+
+/// COUPDAYS with basis 1. Here Excel does step back from one coupon to the
+/// next, so a short month on the way changes the day for good. It counts the
+/// days of the period for a bond that matures on the last of these dates after
+/// the settlement.
+function actualPeriodDays(settlement: number, maturity: number, frequency: number): number {
+  let last = maturity
+  let earlier = monthsBefore(last, 12 / frequency)
+  while (earlier > settlement) {
+    last = earlier
+    earlier = monthsBefore(last, 12 / frequency)
+  }
+  const { previous, next } = couponsAround(settlement, last, frequency)
+  return next - previous
 }
 
 /// Days between two dates when every month has 30. The European count takes a
@@ -84,15 +104,22 @@ function days360(from: number, to: number, method: 'european' | 'us' | 'period')
   return monthsBetween(start, end) * 30 + endDay - Math.min(startDay, 30)
 }
 
-/// Null keeps the result of the builtin.
-type Calculation = (settlement: number, coupons: Coupons, basis: number) => number | null
+interface Bond {
+  settlement: number
+  maturity: number
+  frequency: number
+  basis: number
+}
 
-const daysSinceCoupon: Calculation = (settlement, { previous }, basis) => {
+/// Null keeps the result of the builtin.
+type Calculation = (coupons: Coupons, bond: Bond) => number | null
+
+const daysSinceCoupon: Calculation = ({ previous }, { settlement, basis }) => {
   if (basis === 0) return days360(previous, settlement, 'us')
   return basis === 4 ? days360(previous, settlement, 'european') : settlement - previous
 }
 
-const daysToCoupon: Calculation = (settlement, { previous, next }, basis) => {
+const daysToCoupon: Calculation = ({ previous, next }, { settlement, basis }) => {
   // With the US count both parts add up to the whole period.
   if (basis === 0) {
     return days360(previous, next, 'period') - days360(previous, settlement, 'us')
@@ -101,12 +128,13 @@ const daysToCoupon: Calculation = (settlement, { previous, next }, basis) => {
 }
 
 const calculations: [name: string, calculate: Calculation][] = [
-  [FUNCTION_NAMES_FINANCIAL.COUPPCD, (_settlement, { previous }) => previous],
-  [FUNCTION_NAMES_FINANCIAL.COUPNCD, (_settlement, { next }) => next],
-  [FUNCTION_NAMES_FINANCIAL.COUPNUM, (_settlement, { count }) => count],
+  [FUNCTION_NAMES_FINANCIAL.COUPPCD, ({ previous }) => previous],
+  [FUNCTION_NAMES_FINANCIAL.COUPNCD, ({ next }) => next],
+  [FUNCTION_NAMES_FINANCIAL.COUPNUM, ({ count }) => count],
   [
     FUNCTION_NAMES_FINANCIAL.COUPDAYS,
-    (_settlement, { previous, next }, basis) => (basis === 1 ? next - previous : null),
+    (_coupons, { settlement, maturity, frequency, basis }) =>
+      basis === 1 ? actualPeriodDays(settlement, maturity, frequency) : null,
   ],
   [FUNCTION_NAMES_FINANCIAL.COUPDAYBS, daysSinceCoupon],
   [FUNCTION_NAMES_FINANCIAL.COUPDAYSNC, daysToCoupon],
@@ -142,17 +170,13 @@ export function createCouponExecutors(): BaseFunction[] {
           BaseValueObject,
           BaseValueObject?,
         ]
-        const from = serialOf(settlement)
-        const coupons = couponsAround(
-          from,
-          serialOf(maturity),
-          Math.floor(Number(scalar(frequency).getValue())),
-        )
-        const days = calculate(
-          from,
-          coupons,
-          basis ? Math.floor(Number(scalar(basis).getValue())) : 0,
-        )
+        const bond: Bond = {
+          settlement: serialOf(settlement),
+          maturity: serialOf(maturity),
+          frequency: Math.floor(Number(scalar(frequency).getValue())),
+          basis: basis ? Math.floor(Number(scalar(basis).getValue())) : 0,
+        }
+        const days = calculate(couponsAround(bond.settlement, bond.maturity, bond.frequency), bond)
         return days === null ? result : NumberValueObject.create(days)
       }
     }
