@@ -34,31 +34,31 @@ export async function streamForProvider(
 ): Promise<void> {
   const endpoint = getProviderAdapter(provider).resolveEndpoint(config)
   const { baseUrl } = endpoint
-  if (endpoint.model) config = { ...config, model: endpoint.model }
+  const wireConfig = endpoint.model ? { ...config, model: endpoint.model } : config
   if (endpoint.protocol === 'codex-app-server') {
-    return streamCodexAppServer(config, system, messages, tools, maxTokens, cb)
+    return streamCodexAppServer(wireConfig, system, messages, tools, maxTokens, cb)
   }
   // A model the user declared a ceiling for outranks the caller's budget; the
   // endpoint's own 400 would otherwise cost a billed round trip.
   const cap = endpoint.maxTokens !== undefined ? Math.min(maxTokens, endpoint.maxTokens) : maxTokens
   const protocol: Exclude<AiProtocol, 'codex-app-server'> = endpoint.protocol
-  return withOutputCapFallback(baseUrl, config.model, cap, (tokens) => {
+  return withOutputCapFallback(baseUrl, wireConfig.model, cap, (tokens) => {
     switch (protocol) {
       case 'anthropic':
-        return streamAnthropic(config, system, messages, tools, tokens, cb, baseUrl, {
+        return streamAnthropic(wireConfig, system, messages, tools, tokens, cb, baseUrl, {
           headers: endpoint.headers,
           idleTimeoutMs: endpoint.idleTimeoutMs,
           ...anthropicThinkingFields(config),
         })
       case 'gemini':
-        return streamGemini(config, system, messages, tools, tokens, cb, baseUrl, {
+        return streamGemini(wireConfig, system, messages, tools, tokens, cb, baseUrl, {
           omitTemperature: endpoint.omitTemperature,
           headers: endpoint.headers,
           idleTimeoutMs: endpoint.idleTimeoutMs,
           thinkingLevel: geminiThinkingLevelFor(config),
         })
       case 'openai-compatible':
-        return streamOpenAiCompatible(baseUrl, config, system, messages, tools, tokens, cb, {
+        return streamOpenAiCompatible(baseUrl, wireConfig, system, messages, tools, tokens, cb, {
           omitTemperature: endpoint.omitTemperature,
           useMaxCompletionTokens: endpoint.useMaxCompletionTokens,
           // a stored pick outranks the profile's own body extras
@@ -69,7 +69,7 @@ export async function streamForProvider(
           reasoningEffort: openAiEffortFor(config, endpoint.protocol),
         })
       case 'openai-responses':
-        return streamOpenAiResponses(baseUrl, config, system, messages, tools, tokens, cb, {
+        return streamOpenAiResponses(baseUrl, wireConfig, system, messages, tools, tokens, cb, {
           bodyExtras: endpoint.bodyExtras,
           headers: endpoint.headers,
           idleTimeoutMs: endpoint.idleTimeoutMs,

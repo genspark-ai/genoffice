@@ -41,23 +41,23 @@ export async function chatForProvider(
     AI_CHAT_RESPONSE_TIMEOUT_MS,
   )
   const result = wd.guard(() => {
-    if (endpoint.model) config = { ...config, model: endpoint.model }
+    const wireConfig = endpoint.model ? { ...config, model: endpoint.model } : config
     switch (endpoint.protocol) {
       case 'codex-app-server':
-        return chatCodexAppServer(config, system, user, wd.signal)
+        return chatCodexAppServer(wireConfig, system, user, wd.signal)
       case 'anthropic':
-        return chatAnthropic(wd, config, system, user, endpoint.baseUrl, {
+        return chatAnthropic(wd, wireConfig, system, user, endpoint.baseUrl, {
           headers: endpoint.headers,
           ...anthropicThinkingFields(config),
         })
       case 'gemini':
-        return chatGemini(wd, config, system, user, endpoint.baseUrl, {
+        return chatGemini(wd, wireConfig, system, user, endpoint.baseUrl, {
           omitTemperature: endpoint.omitTemperature,
           headers: endpoint.headers,
           thinkingLevel: geminiThinkingLevelFor(config),
         })
       case 'openai-compatible':
-        return chatOpenAiCompatible(wd, endpoint.baseUrl, config, system, user, {
+        return chatOpenAiCompatible(wd, endpoint.baseUrl, wireConfig, system, user, {
           omitTemperature: endpoint.omitTemperature,
           // a stored pick outranks the profile's own body extras
           bodyExtras: { ...endpoint.bodyExtras, ...toggleThinkingBodyFor(config) },
@@ -65,7 +65,7 @@ export async function chatForProvider(
           reasoningEffort: openAiEffortFor(config, endpoint.protocol),
         })
       case 'openai-responses':
-        return chatOpenAiResponses(wd, endpoint.baseUrl, config, system, user, {
+        return chatOpenAiResponses(wd, endpoint.baseUrl, wireConfig, system, user, {
           bodyExtras: endpoint.bodyExtras,
           headers: endpoint.headers,
           reasoningEffort: openAiEffortFor(config, endpoint.protocol),
