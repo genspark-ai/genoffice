@@ -839,18 +839,20 @@ function reapplyPivotFilters(
       )
     const allowed = ensureAllowed(filter.field)
     const keys = ensureMemberKeys(filter.field)
-    const baseRows = rows.filter(rowPassesBase)
+    const rowsByMember = new Map<number, (readonly SourceCell[])[]>()
+    for (const row of rows) {
+      if (!rowPassesBase(row)) continue
+      const member = keys.get(sourceKey(definition, filter.field, row[filter.field]))
+      if (member === undefined) continue
+      const bucket = rowsByMember.get(member)
+      if (bucket) bucket.push(row)
+      else rowsByMember.set(member, [row])
+    }
     const totals = [...allowed]
       .sort((a, b) => a - b)
       .map((member) => ({
         key: member,
-        total: aggregateDataFieldOverRows(
-          definition,
-          dataField,
-          baseRows.filter(
-            (row) => keys.get(sourceKey(definition, filter.field, row[filter.field])) === member,
-          ),
-        ),
+        total: aggregateDataFieldOverRows(definition, dataField, rowsByMember.get(member) ?? []),
       }))
     const kept = allowedByValueFilter(filter, totals)
     for (const member of [...allowed]) {
