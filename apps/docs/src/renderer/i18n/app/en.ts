@@ -216,6 +216,7 @@ export const en = {
   appPrintPrinter: 'Printer',
   appPrintDefaultPrinter: 'Default printer',
   appPrintSystemDialog: 'System print dialog…',
+  appPrintPreferences: 'Printing preferences…',
   appPrintCopies: 'Copies',
   appPrintCollate: 'Collate',
   appPrintDuplex: 'Double-sided',

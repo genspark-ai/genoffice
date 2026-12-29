@@ -219,6 +219,7 @@ export const pl = {
   appPrintPrinter: 'Drukarka',
   appPrintDefaultPrinter: 'Drukarka domyślna',
   appPrintSystemDialog: 'Systemowe okno drukowania…',
+  appPrintPreferences: 'Preferencje drukowania…',
   appPrintCopies: 'Kopie',
   appPrintCollate: 'Sortuj',
   appPrintDuplex: 'Dwustronnie',

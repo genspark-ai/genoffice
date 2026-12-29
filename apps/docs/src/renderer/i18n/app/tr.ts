@@ -217,6 +217,7 @@ export const tr = {
   appPrintPrinter: 'Yazıcı',
   appPrintDefaultPrinter: 'Varsayılan yazıcı',
   appPrintSystemDialog: 'Sistem yazdırma iletişim kutusu…',
+  appPrintPreferences: 'Yazdırma tercihleri…',
   appPrintCopies: 'Kopya sayısı',
   appPrintCollate: 'Harmanla',
   appPrintDuplex: 'Çift taraflı',

@@ -215,6 +215,7 @@ export const th = {
   appPrintPrinter: 'เครื่องพิมพ์',
   appPrintDefaultPrinter: 'เครื่องพิมพ์เริ่มต้น',
   appPrintSystemDialog: 'กล่องโต้ตอบการพิมพ์ของระบบ…',
+  appPrintPreferences: 'การตั้งค่าการพิมพ์…',
   appPrintCopies: 'จำนวนชุด',
   appPrintCollate: 'เรียงชุด',
   appPrintDuplex: 'พิมพ์สองหน้า',

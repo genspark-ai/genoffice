@@ -225,6 +225,7 @@ export const ko = {
   appPrintPrinter: '프린터',
   appPrintDefaultPrinter: '기본 프린터',
   appPrintSystemDialog: '시스템 인쇄 대화 상자…',
+  appPrintPreferences: '인쇄 기본 설정…',
   appPrintCopies: '매수',
   appPrintCollate: '한 부씩 인쇄',
   appPrintDuplex: '양면 인쇄',

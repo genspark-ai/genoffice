@@ -226,6 +226,7 @@ export const ja = {
   appPrintPrinter: 'プリンター',
   appPrintDefaultPrinter: '既定のプリンター',
   appPrintSystemDialog: 'システムの印刷ダイアログ…',
+  appPrintPreferences: '印刷設定…',
   appPrintCopies: '部数',
   appPrintCollate: '部単位で印刷',
   appPrintDuplex: '両面印刷',

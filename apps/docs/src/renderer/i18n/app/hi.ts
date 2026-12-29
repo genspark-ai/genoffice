@@ -216,6 +216,7 @@ export const hi = {
   appPrintPrinter: 'प्रिंटर',
   appPrintDefaultPrinter: 'डिफ़ॉल्ट प्रिंटर',
   appPrintSystemDialog: 'सिस्टम प्रिंट संवाद…',
+  appPrintPreferences: 'प्रिंट वरीयताएँ…',
   appPrintCopies: 'प्रतियाँ',
   appPrintCollate: 'क्रमबद्ध करें',
   appPrintDuplex: 'दो तरफ़ा',

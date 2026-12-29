@@ -29,6 +29,7 @@ const SYSTEM_DIALOG = '\u0000system-dialog'
 // macOS's print sheet already carries copies/duplex/paper, so it stays the
 // default there; Windows 11's dialog buries them under "More settings".
 const IS_MAC = navigator.platform.toLowerCase().includes('mac')
+const IS_WIN = navigator.platform.toLowerCase().includes('win')
 const DUPLEX_MODES: PrintDuplex[] = ['simplex', 'longEdge', 'shortEdge']
 
 const pvPages = (): HTMLElement[] => [
@@ -265,6 +266,20 @@ export function PrintDialog({
                 ))}
                 <option value={SYSTEM_DIALOG}>{t('appPrintSystemDialog')}</option>
               </select>
+              {IS_WIN && !systemDialog && (
+                <button
+                  type="button"
+                  className="print-preferences"
+                  onClick={async () => {
+                    const r = await window.desktop.printPreferences?.(
+                      deviceName === DEFAULT_PRINTER ? undefined : deviceName,
+                    )
+                    if (r?.error) setStatus(t('appPrintFailed', { error: r.error }))
+                  }}
+                >
+                  {t('appPrintPreferences')}
+                </button>
+              )}
               <label className="print-field dlg-field">
                 <span className="dlg-label">{t('appPrintCopies')}</span>
                 <NumberSpin disabled={systemDialog}>

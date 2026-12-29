@@ -215,6 +215,7 @@ export const vi = {
   appPrintPrinter: 'Máy in',
   appPrintDefaultPrinter: 'Máy in mặc định',
   appPrintSystemDialog: 'Hộp thoại in của hệ thống…',
+  appPrintPreferences: 'Tùy chọn in…',
   appPrintCopies: 'Số bản',
   appPrintCollate: 'Sắp xếp theo bộ',
   appPrintDuplex: 'In hai mặt',

@@ -223,6 +223,7 @@ export const hu = {
   appPrintPrinter: 'Nyomtató',
   appPrintDefaultPrinter: 'Alapértelmezett nyomtató',
   appPrintSystemDialog: 'Rendszer nyomtatási párbeszédpanel…',
+  appPrintPreferences: 'Nyomtatási beállítások…',
   appPrintCopies: 'Példányszám',
   appPrintCollate: 'Szétválogatás',
   appPrintDuplex: 'Kétoldalas nyomtatás',

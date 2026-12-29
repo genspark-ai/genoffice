@@ -220,6 +220,7 @@ export const ms = {
   appPrintPrinter: 'Pencetak',
   appPrintDefaultPrinter: 'Pencetak lalai',
   appPrintSystemDialog: 'Dialog cetak sistem…',
+  appPrintPreferences: 'Keutamaan cetak…',
   appPrintCopies: 'Salinan',
   appPrintCollate: 'Susun',
   appPrintDuplex: 'Dua muka',
