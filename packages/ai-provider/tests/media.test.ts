@@ -688,6 +688,43 @@ describe('analyzeMediaWithProvider', () => {
     ).rejects.toThrow(/video and audio analysis needs/)
     expect(fetchMock).toHaveBeenCalledTimes(1)
   })
+
+  it('sends a fresh x-opencode-session only to custom endpoints on opencode.ai', async () => {
+    const fetchMock = vi.fn(async (_url: string, _init: RequestInit) =>
+      jsonResponse({ choices: [{ message: { content: 'blue and green' } }] }),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+    const config = {
+      apiKey: 'oc-key',
+      baseUrl: 'https://opencode.ai/inference/go/openai/v1',
+      imageModel: '',
+      analysisModel: 'deepseek-v4.1-flash',
+    }
+    const input = {
+      media: [{ bytes: PNG, mime: 'image/png' }],
+      requirements: 'What colors are in this image?',
+    }
+    const text = await analyzeMediaWithProvider('custom', config, input)
+    expect(text).toBe('blue and green')
+    const [url, init] = fetchMock.mock.calls[0]
+    expect(url).toBe(`${config.baseUrl}/chat/completions`)
+    const headers = new Headers(init.headers)
+    expect(headers.get('Authorization')).toBe('Bearer oc-key')
+    const first = headers.get('x-opencode-session')
+    expect(first).toMatch(/^[0-9a-f-]{36}$/)
+    const body = JSON.parse(init.body as string)
+    expect(body.model).toBe('deepseek-v4.1-flash')
+    expect(body.messages[0].content[1].image_url.url).toBe(`data:image/png;base64,${PNG_B64}`)
+
+    await analyzeMediaWithProvider('custom', config, input)
+    const second = new Headers(fetchMock.mock.calls[1][1].headers).get('x-opencode-session')
+    expect(second).toMatch(/^[0-9a-f-]{36}$/)
+    expect(second).not.toBe(first)
+
+    const other = { ...config, baseUrl: 'https://example.com/v1' }
+    await analyzeMediaWithProvider('custom', other, input)
+    expect(new Headers(fetchMock.mock.calls[2][1].headers).has('x-opencode-session')).toBe(false)
+  })
 })
 
 describe('testMediaProvider', () => {

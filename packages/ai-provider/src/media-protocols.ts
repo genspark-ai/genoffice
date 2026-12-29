@@ -13,6 +13,7 @@ import { aiFetch } from './fetch'
 import { endpointUrl } from './protocols/shared'
 import { httpBodyDetail } from './http-error'
 import { openAiContentText, readCappedResponseText } from './protocols/shared'
+import { opencodeSessionHeaders } from './providers'
 import {
   DASHSCOPE_BASE_URL,
   GEMINI_MEDIA_BASE_URL,
@@ -529,9 +530,14 @@ async function analyzeMediaOpenAi(
       )
     }
   }
-  const resp = await aiFetch(endpointUrl(openAiBase(provider, config), '/chat/completions'), {
+  const base = openAiBase(provider, config)
+  const resp = await aiFetch(endpointUrl(base, '/chat/completions'), {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...bearer(config) },
+    headers: {
+      'Content-Type': 'application/json',
+      ...bearer(config),
+      ...opencodeSessionHeaders(base),
+    },
     body: JSON.stringify({ model, messages: [{ role: 'user', content: parts }] }),
     signal,
   })
