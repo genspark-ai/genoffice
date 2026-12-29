@@ -39,6 +39,9 @@ import {
 
 import type { UniverRuntime } from './univer-state'
 
+/** the one aggregating function that also needs the rows a group is a share of */
+const SHARE_FN = 'PERCENTOF'
+
 /** the argument position that carries the aggregating function, 0-based */
 const GROUP_FN_ARG: Record<string, number> = { GROUPBY: 2, PIVOTBY: 3 }
 
@@ -326,28 +329,42 @@ const generatedHeaders = (keyColumns: number, valueColumns: number): string[] =>
   ...Array.from({ length: valueColumns }, (_, i) => `Value ${i + 1}`),
 ]
 
-/** aggregate `values` column `valueColumn` over the given rows */
+/** aggregate `values` column `valueColumn` over the given rows. `whole` is the
+    second argument of PERCENTOF, which Excel defines as SUM(subset)/SUM(all):
+    the sum alone, so that a long column is not added up again for each group */
 function aggregateRows(
   values: ArrayValueObject,
   rows: readonly number[],
   valueColumn: number,
   fnName: string,
   functionService: IFunctionService,
+  whole: BaseValueObject | undefined,
 ): BaseValueObject {
   const executor = functionService.getExecutor(fnName)
   if (!executor) return errorOf(ErrorType.NAME)
   const slice = rows.map((row) => [values.get(row, valueColumn) ?? null])
-  return executor.calculate(
-    ArrayValueObject.create({
-      calculateValueList: slice,
-      rowCount: Math.max(slice.length, 1),
-      columnCount: 1,
-      unitId: '',
-      sheetId: '',
-      row: -1,
-      column: -1,
-    }),
-  ) as BaseValueObject
+  const subset = ArrayValueObject.create({
+    calculateValueList: slice,
+    rowCount: Math.max(slice.length, 1),
+    columnCount: 1,
+    unitId: '',
+    sheetId: '',
+    row: -1,
+    column: -1,
+  })
+  return (whole ? executor.calculate(subset, whole) : executor.calculate(subset)) as BaseValueObject
+}
+
+/** the `whole` of aggregateRows: the sum of the rows, for PERCENTOF only */
+function wholeOf(
+  values: ArrayValueObject,
+  rows: readonly number[],
+  valueColumn: number,
+  fnName: string,
+  functionService: IFunctionService,
+): BaseValueObject | undefined {
+  if (fnName !== SHARE_FN) return undefined
+  return aggregateRows(values, rows, valueColumn, 'SUM', functionService, undefined)
 }
 
 function textValue(value: string): StringValueObject {
@@ -400,9 +417,13 @@ class GroupByFunction extends BaseFunction {
     const grouped = groupRows(rowFields, dataRows, rowFields.getColumnCount())
     const keyColumns = rowFields.getColumnCount()
     const valueColumns = values.getColumnCount()
-    const ordered = orderGroups(grouped, sortOrder.value, valueColumns, (rows, column) =>
-      aggregateRows(values, rows, column, fnName, this._functionService),
+    // a group is a share of all rows that the filter leaves
+    const wholes = Array.from({ length: valueColumns }, (_, column) =>
+      wholeOf(values, dataRows, column, fnName, this._functionService),
     )
+    const aggregate = (rows: readonly number[], column: number) =>
+      aggregateRows(values, rows, column, fnName, this._functionService, wholes[column])
+    const ordered = orderGroups(grouped, sortOrder.value, valueColumns, aggregate)
     const out: (BaseValueObject | null)[][] = []
     if (headerMode.show) {
       const head: (BaseValueObject | null)[] = []
@@ -424,7 +445,7 @@ class GroupByFunction extends BaseFunction {
     for (let group = 0; group < ordered.keys.length; group++) {
       const row: (BaseValueObject | null)[] = [...ordered.keys[group]!]
       for (let column = 0; column < valueColumns; column++) {
-        row.push(aggregateRows(values, ordered.rows[group]!, column, fnName, this._functionService))
+        row.push(aggregate(ordered.rows[group]!, column))
       }
       out.push(row)
     }
@@ -434,7 +455,7 @@ class GroupByFunction extends BaseFunction {
         total.push(column === 0 ? textValue(TOTAL_LABEL) : blankCell())
       }
       for (let column = 0; column < valueColumns; column++) {
-        total.push(aggregateRows(values, dataRows, column, fnName, this._functionService))
+        total.push(aggregate(dataRows, column))
       }
       out.push(total)
     }
@@ -446,8 +467,8 @@ class GroupByFunction extends BaseFunction {
 /**
  * PIVOTBY(row_fields, col_fields, values, function, [field_headers],
  * [row_total_depth], [row_sort_order], [col_total_depth],
- * [col_sort_order], [filter_array]) — one column field, grand totals on
- * both axes.
+ * [col_sort_order], [filter_array], [relative_to]) — one column field, grand
+ * totals on both axes.
  */
 class PivotByFunction extends BaseFunction {
   private readonly _functionService: IFunctionService
@@ -481,6 +502,12 @@ class PivotByFunction extends BaseFunction {
     if ('error' in colTotal) return colTotal.error
     const colSort = numberArg(variants[8], 1)
     if ('error' in colSort) return colSort.error
+    // relative_to only matters to PERCENTOF: 0 a share of the column's total,
+    // 1 of the row's, 2 of the grand total. The parent totals (3 and 4) are not
+    // supported, and an error beats a share of the wrong whole
+    const relativeTo = fnName === SHARE_FN ? numberArg(variants[10], 0) : { value: 0 }
+    if ('error' in relativeTo) return relativeTo.error
+    if (![0, 1, 2].includes(relativeTo.value)) return errorOf(ErrorType.VALUE)
     const filterVariant = variants[9]
     const rowCount = Math.min(
       rowFields.getRowCount(),
@@ -500,9 +527,14 @@ class PivotByFunction extends BaseFunction {
       dataRows = dataRows.filter((row) => mask[row])
     }
     const keyColumns = rowFields.getColumnCount()
-    const totalOf = (rows: readonly number[]) =>
-      aggregateRows(values, rows, 0, fnName, this._functionService)
-    // each axis sorts by its own fields or, past them, by its totals
+    const aggregate = (rows: readonly number[], whole: BaseValueObject | undefined) =>
+      aggregateRows(values, rows, 0, fnName, this._functionService, whole)
+    const sumOf = (rows: readonly number[]) =>
+      wholeOf(values, rows, 0, fnName, this._functionService)
+    const grandSum = sumOf(dataRows)
+    const totalOf = (rows: readonly number[]) => aggregate(rows, grandSum)
+    // each axis sorts by its own fields or, past them, by its totals. Shares
+    // sort as shares of the grand total: of its own total each one is 100%
     const orderedRows = orderGroups(
       groupRows(rowFields, dataRows, keyColumns),
       rowSort.value,
@@ -510,6 +542,11 @@ class PivotByFunction extends BaseFunction {
       totalOf,
     )
     const orderedColumns = orderGroups(groupRows(colFields, dataRows, 1), colSort.value, 1, totalOf)
+    const columnSums = orderedColumns.rows.map(sumOf)
+    // the whole of a cell; for a cell of the Total row or column, that row or
+    // column holds every data row
+    const wholeAt = (rowSum: BaseValueObject | undefined, columnSum: BaseValueObject | undefined) =>
+      [columnSum, rowSum, grandSum][relativeTo.value]
     const out: (BaseValueObject | null)[][] = []
     // the column keys always ride the first row — they are the pivot's column
     // axis, not a header — with the row-field names in the corner when field
@@ -531,16 +568,15 @@ class PivotByFunction extends BaseFunction {
     for (let group = 0; group < orderedRows.keys.length; group++) {
       const row: (BaseValueObject | null)[] = [...orderedRows.keys[group]!]
       const rows = new Set(orderedRows.rows[group]!)
-      for (const columnRows of orderedColumns.rows) {
+      const rowSum = sumOf(orderedRows.rows[group]!)
+      orderedColumns.rows.forEach((columnRows, column) => {
         const slice = columnRows.filter((at) => rows.has(at))
         row.push(
-          slice.length > 0
-            ? aggregateRows(values, slice, 0, fnName, this._functionService)
-            : blankCell(),
+          slice.length > 0 ? aggregate(slice, wholeAt(rowSum, columnSums[column])) : blankCell(),
         )
-      }
+      })
       if (rowTotal.value > 0) {
-        row.push(aggregateRows(values, orderedRows.rows[group]!, 0, fnName, this._functionService))
+        row.push(aggregate(orderedRows.rows[group]!, wholeAt(rowSum, grandSum)))
       }
       out.push(row)
     }
@@ -549,11 +585,11 @@ class PivotByFunction extends BaseFunction {
       for (let column = 0; column < keyColumns; column++) {
         total.push(column === 0 ? textValue(TOTAL_LABEL) : blankCell())
       }
-      for (const columnRows of orderedColumns.rows) {
-        total.push(aggregateRows(values, columnRows, 0, fnName, this._functionService))
-      }
+      orderedColumns.rows.forEach((columnRows, column) => {
+        total.push(aggregate(columnRows, wholeAt(grandSum, columnSums[column])))
+      })
       if (rowTotal.value > 0) {
-        total.push(aggregateRows(values, dataRows, 0, fnName, this._functionService))
+        total.push(aggregate(dataRows, grandSum))
       }
       out.push(total)
     }
@@ -688,6 +724,14 @@ const EXCEL_365_AGGREGATOR_DESCRIPTIONS: IFunctionInfo[] = [
       {
         name: 'filter_array',
         detail: 'A boolean mask over the data rows',
+        example: '',
+        require: 0,
+        repeat: 0,
+      },
+      {
+        name: 'relative_to',
+        detail:
+          'For PERCENTOF: 0 share of the column total, 1 of the row total, 2 of the grand total',
         example: '',
         require: 0,
         repeat: 0,
