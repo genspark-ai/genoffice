@@ -242,12 +242,85 @@ export function shiftOleObjectAnchors(worksheetXml: string, ops: readonly Struct
   )
 }
 
+/// A note may belong to an otherwise blank cell. An insert must not silently
+/// push it off the sheet, whereas deleting its cell removes the note too.
+function moveNoteCell(
+  row: number,
+  column: number,
+  shifts: ReturnType<typeof rowColumnShifts>,
+): { row: number; column: number } | null {
+  const cell = { row, column }
+  for (const { shift, axis } of shifts) {
+    const moved = movePosition(cell[axis], shift)
+    if (moved === null) return null
+    if (moved > lastIndex(axis)) {
+      throw new StructuralShiftError('The insert would push a comment off the end of the sheet.')
+    }
+    cell[axis] = moved
+  }
+  return cell
+}
+
+/// A threaded comment has a legacy mirror and one entry per reply. Patch
+/// just their addresses so rich text, identities and mentions survive.
+export function shiftCommentReferences(xml: string, ops: readonly StructuralOp[]): string {
+  const shifts = rowColumnShifts(ops)
+  return xml.replace(
+    /<((?:[\w.-]+:)?(?:comment|threadedComment))\b[^>]*?(?:\/>|>[\s\S]*?<\/\1>)/g,
+    (entry) => {
+      const open = entry.slice(0, entry.indexOf('>') + 1)
+      const cell = parseA1(readTagAttribute(open, 'ref') ?? '')
+      if (!cell) return entry
+      const moved = moveNoteCell(cell.row, cell.column, shifts)
+      if (!moved) return ''
+      if (moved.row === cell.row && moved.column === cell.column) return entry
+      const ref = `${columnToLetters(moved.column)}${moved.row + 1}`
+      return setTagAttribute(open, 'ref', ref) + entry.slice(open.length)
+    },
+  )
+}
+
+/// VML stores the owning cell separately from the box. Move the box by
+/// the cell's displacement, even when the box starts above the inserted row.
+export function shiftVmlNoteShapes(xml: string, ops: readonly StructuralOp[]): string {
+  const shifts = rowColumnShifts(ops)
+  return xml.replace(/<((?:[\w.-]+:)?shape)\b[^>]*?(?:\/>|>[\s\S]*?<\/\1>)/g, (shape) => {
+    if (!/<(?:[\w.-]+:)?ClientData\b[^>]*\bObjectType="Note"/.test(shape)) return shape
+    const row = /(<(?:[\w.-]+:)?Row>\s*)(\d+)/.exec(shape)
+    const column = /(<(?:[\w.-]+:)?Column>\s*)(\d+)/.exec(shape)
+    if (!row || !column) return shape
+    const moved = moveNoteCell(Number(row[2]), Number(column[2]), shifts)
+    if (!moved) return ''
+    const rowDelta = moved.row - Number(row[2])
+    const columnDelta = moved.column - Number(column[2])
+    if (!rowDelta && !columnDelta) return shape
+    return shape
+      .replace(row[0], () => `${row[1]}${moved.row}`)
+      .replace(column[0], () => `${column[1]}${moved.column}`)
+      .replace(/(<(?:[\w.-]+:)?Anchor>)([^<]+)/, (full, open: string, body: string) => {
+        const marks = body.split(',')
+        if (marks.length !== 8) return full
+        // Keep the box the same size at the edges. Odd entries are pixel offsets.
+        for (const i of [0, 2]) {
+          const delta = i === 0 ? columnDelta : rowDelta
+          if (!delta) continue
+          const limit = lastIndex(i === 0 ? 'column' : 'row')
+          const offset = Math.max(-Number(marks[i]), Math.min(delta, limit - Number(marks[i + 4])))
+          if (!Number.isInteger(offset)) return full
+          for (const at of [i, i + 4]) {
+            marks[at] = marks[at]!.replace(/\d+/, (n) => String(Number(n) + offset))
+          }
+        }
+        return open + marks.join(',')
+      })
+  })
+}
+
 /// Legacy VML shapes carry an `<x:Anchor>` of eight comma-separated values:
 /// col, colOff(px), row, rowOff(px), col2, colOff2, row2, rowOff2. Only the
 /// OLE object shapes (`ObjectType="Pict"`) shift here — the renderer places
 /// the object by that anchor when the x14 `objectPr` has none. Note shapes
-/// stay untouched: their owning cell (`x:Row`/`x:Column`, comments part) is
-/// not shifted by the structural pass either.
+/// and their owning cells shift separately with the comments part.
 export function shiftVmlObjectAnchors(vmlXml: string, ops: readonly StructuralOp[]): string {
   const shifting = rowColumnOps(ops)
   if (shifting.length === 0 || !vmlXml.includes('ObjectType="Pict"')) return vmlXml
