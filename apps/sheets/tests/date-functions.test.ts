@@ -12,7 +12,9 @@ import type { UniverRuntime } from '../src/renderer/univer-state'
 const serial = (year: number, month: number, day: number): number =>
   Date.UTC(year, month - 1, day) / 86_400_000 + 25_569
 
-const formulas: [formula: string, expected: number][] = [
+/// C1:C3 is 10 January 2025, a Friday, then 10, and 12 February 2025. D1:D2 are
+/// holidays, 13 and 14 January, and D3 is empty.
+const formulas: [formula: string, expected: number | string][] = [
   ['=EDATE(DATE(2026,1,31),1)', serial(2026, 2, 28)],
   ['=EDATE(DATE(2024,1,31),1)', serial(2024, 2, 29)],
   ['=EDATE(DATE(2024,2,29),12)', serial(2025, 2, 28)],
@@ -33,6 +35,29 @@ const formulas: [formula: string, expected: number][] = [
   // the end of the month for each of two dates, and for each of two months
   ['=SUM(EDATE({46053;46081},1))', serial(2026, 2, 28) + serial(2026, 3, 28)],
   ['=SUM(EDATE(DATE(2026,1,31),{1,3}))', serial(2026, 2, 28) + serial(2026, 4, 30)],
+  ['=WORKDAY(C1,C2)', serial(2025, 1, 24)],
+  ['=WORKDAY.INTL(C1,C2)', serial(2025, 1, 24)],
+  ['=WORKDAY.INTL(C1,10)', serial(2025, 1, 24)],
+  ['=WORKDAY.INTL(DATE(2025,1,10),C2)', serial(2025, 1, 24)],
+  ['=WORKDAY.INTL(C1,C2,7)', serial(2025, 1, 23)],
+  ['=WORKDAY.INTL(C1,C2,"0000000")', serial(2025, 1, 20)],
+  // without a weekend it is Saturday and Sunday, but an empty cell is 0
+  ['=WORKDAY.INTL(C1,C2,,D1:D2)', serial(2025, 1, 28)],
+  ['=NETWORKDAYS.INTL(C1,C3,,D1:D2)', 22],
+  ['=NETWORKDAYS.INTL(C1,C3)', 24],
+  ['=NETWORKDAYS.INTL(C1,C3,D3)', '#NUM!'],
+  // seven days
+  ['=WORKDAY.INTL(C1,C2,"11000000")', '#VALUE!'],
+  ['=NETWORKDAYS.INTL(C1,C3,"000001")', '#VALUE!'],
+  // the last day is 31 December 9999
+  ['=WORKDAY(DATE(9999,12,30),1)', 2_958_465],
+  ['=WORKDAY(DATE(9999,12,31),1)', '#NUM!'],
+  ['=WORKDAY(C1,1E+15)', '#NUM!'],
+  ['=WORKDAY.INTL(C1,1E+15)', '#NUM!'],
+  ['=WORKDAY.INTL(C1,-1E+15)', '#NUM!'],
+  ['=WORKDAY("soon",1E+15)', '#VALUE!'],
+  ['=WORKDAY(C1,-0.5)', serial(2025, 1, 9)],
+  ['=WORKDAY(C1,0.9)', serial(2025, 1, 10)],
 ]
 
 describe('date functions', () => {
@@ -50,12 +75,14 @@ describe('date functions', () => {
     univer.createUnit(UniverInstanceType.UNIVER_SHEET, {
       id: 'wb',
       sheetOrder: ['s1'],
-      sheets: { s1: { id: 's1', name: 'Sheet1', rowCount: 40, columnCount: 5, cellData: {} } },
+      sheets: { s1: { id: 's1', name: 'Sheet1', rowCount: 60, columnCount: 5, cellData: {} } },
     })
     installed = installDateFunctions({ univer } as unknown as UniverRuntime)
     await new Promise((resolve) => setTimeout(resolve, 0))
     api = FUniver.newAPI(univer)
     const sheet = api.getActiveWorkbook()!.getActiveSheet()
+    sheet.getRange('C1:C3').setValues([[serial(2025, 1, 10)], [10], [serial(2025, 2, 12)]])
+    sheet.getRange('D1:D2').setValues([[serial(2025, 1, 13)], [serial(2025, 1, 14)]])
     formulas.forEach(([f], row) => sheet.getRange(row, 0, 1, 1).setValue({ f }))
     await new Promise((resolve) => setTimeout(resolve, 1500))
   }, 30_000)
