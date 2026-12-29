@@ -1,8 +1,16 @@
 import { describe, expect, it } from 'vitest'
 import { Editor } from '@tiptap/core'
 import { editorExtensions } from '../src/renderer/editor/extensions'
-import { parseHtmlFragment, replaceBlockRange } from '../src/renderer/ai/protocol'
-import { documentToMarkdown, restrictedHtmlToMarkdown } from '../src/renderer/export-markdown'
+import {
+  CODE_BLOCK_PRESET,
+  parseHtmlFragment,
+  replaceBlockRange,
+} from '../src/renderer/ai/protocol'
+import {
+  documentToMarkdown,
+  restrictedHtmlToMarkdown,
+  withFootnotes,
+} from '../src/renderer/export-markdown'
 
 describe('restrictedHtmlToMarkdown', () => {
   it('maps the restricted HTML subset to GFM', () => {
@@ -165,5 +173,75 @@ describe('documentToMarkdown', () => {
     } finally {
       editor.destroy()
     }
+  })
+})
+
+describe('footnotes', () => {
+  const mark = (kind: string, id: string) => `<sup data-note="${kind}:${id}"></sup>`
+
+  it('numbers footnotes and endnotes together in reading order and writes their text', () => {
+    const html =
+      `<p>Rent rose${mark('footnote', '2')} in May${mark('endnote', '2')}.</p>` +
+      `<table><tr><td>Total${mark('footnote', '5')}</td></tr></table>` +
+      `<p>Again${mark('footnote', '2')}, gone${mark('footnote', '9')}</p>`
+    const notes = {
+      footnote: [
+        { id: '2', text: 'See *Smith* & Co\n# 12' },
+        { id: '4', text: 'no mark' },
+        { id: '5', text: 'Net' },
+      ],
+      endnote: [{ id: '2', text: 'Census' }],
+    }
+    expect(restrictedHtmlToMarkdown(withFootnotes(html, notes))).toBe(
+      [
+        'Rent rose[^1] in May[^2].',
+        '| Total[^3] |\n| --- |',
+        'Again[^1], gone',
+        '[^1]: See \\*Smith\\* & Co\n\n    \\# 12',
+        '[^2]: Census',
+        '[^3]: Net\n',
+      ].join('\n\n'),
+    )
+  })
+
+  it('come out of the document, table cells and code included', () => {
+    const ref = (id: string) => ({ type: 'docNoteRef', attrs: { kind: 'footnote', id, num: 1 } })
+    const para = (text: string, id: string, attrs = {}) => ({
+      type: 'docParagraph',
+      attrs: { docxIndex: null, ...attrs },
+      content: [{ type: 'text', text }, ref(id)],
+    })
+    const editor = new Editor({
+      element: document.createElement('div'),
+      extensions: editorExtensions,
+      content: {
+        type: 'doc',
+        content: [
+          para('Body', '1'),
+          {
+            type: 'docTable',
+            content: [
+              {
+                type: 'docTableRow',
+                content: [{ type: 'docTableCell', content: [para('Cell', '2')] }],
+              },
+            ],
+          },
+          para('const pay = 1', '3', CODE_BLOCK_PRESET),
+        ],
+      },
+    })
+    const footnote = [
+      { id: '1', text: 'one' },
+      { id: '2', text: 'two' },
+      { id: '3', text: 'three' },
+    ]
+    expect(documentToMarkdown(editor, { footnote }).markdown).toBe(
+      'Body[^1]\n\n| Cell[^2] |\n| --- |\n\n```\nconst pay = 1\n```\n\n[^3]\n\n[^1]: one\n\n[^2]: two\n\n[^3]: three\n',
+    )
+    expect(documentToMarkdown(editor).markdown).toBe(
+      'Body\n\n| Cell |\n| --- |\n\n```\nconst pay = 1\n```\n',
+    )
+    editor.destroy()
   })
 })

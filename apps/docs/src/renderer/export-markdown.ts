@@ -1,5 +1,7 @@
 import type { Editor } from '@tiptap/core'
+import type { NoteInfo } from '@genoffice/docx-engine'
 import { isTrackedDeleted } from './ai/doc-utils'
+import type { NoteKind } from './ai/note-ops'
 import { serializeRangeToHtml } from './ai/protocol'
 import { MARKDOWN_MEDIA_DIR_TOKEN, type MarkdownImage } from '../shared/ipc'
 
@@ -35,7 +37,7 @@ function imageExt(src: string): string | null {
  * blocks become a display formula, a field's visible text, a picture, or
  * nothing. Pictures are collected for the writer and referenced by name.
  */
-export function documentToMarkdown(editor: Editor): MarkdownExport {
+export function documentToMarkdown(editor: Editor, notes: ExportNotes = {}): MarkdownExport {
   const top = editor.state.doc
   const parts: string[] = []
   const images: MarkdownImage[] = []
@@ -80,7 +82,38 @@ export function documentToMarkdown(editor: Editor): MarkdownExport {
     }
   })
   flush(top.childCount - 1)
-  return { markdown: restrictedHtmlToMarkdown(parts.join('\n')), images }
+  return { markdown: restrictedHtmlToMarkdown(withFootnotes(parts.join('\n'), notes)), images }
+}
+
+/** the note texts of a document: they live outside the ProseMirror doc */
+export type ExportNotes = Partial<Record<NoteKind, NoteInfo[]>>
+
+/**
+ * Turns the serializer's `<sup data-note="kind:id">` marks into the Markdown
+ * editor's footnote markup: references numbered in reading order (Markdown has
+ * no endnotes) and one definition per note at the end. The mark of a note that
+ * is gone goes too.
+ */
+export function withFootnotes(html: string, notes: ExportNotes): string {
+  const labels = new Map<string, number>()
+  const definitions: string[] = []
+  const body = html.replace(
+    /<sup data-note="(footnote|endnote):([^"]*)"><\/sup>/g,
+    (_mark, kind: NoteKind, id: string) => {
+      const note = notes[kind]?.find((n) => n.id === id)
+      if (!note) return ''
+      const key = `${kind}:${id}`
+      if (!labels.has(key)) {
+        labels.set(key, labels.size + 1)
+        const paras = note.text.split('\n').map((text) => `<p>${escapeHtml(text.trim())}</p>`)
+        definitions.push(
+          `<div data-footnote="${labels.size}"><div class="md-footnote-def-body">${paras.join('')}</div></div>`,
+        )
+      }
+      return `<sup data-footnote="${labels.get(key)}"></sup>`
+    },
+  )
+  return [body, ...definitions].join('\n')
 }
 
 /** Restricted HTML (paragraphs, headings, lists, pre, blockquote, table, formula + inline marks) → GFM. */
@@ -96,6 +129,11 @@ export function restrictedHtmlToMarkdown(html: string): string {
 
 function blockToMarkdown(el: Element): string {
   const tag = el.tagName.toLowerCase()
+  const footnote = tag === 'div' && el.getAttribute('data-footnote')
+  if (footnote) {
+    const paras = Array.from(el.querySelectorAll('p'), (p) => escapeBlockStart(inline(p)))
+    return `[^${footnote}]: ${paras.filter(Boolean).join('\n\n    ')}`
+  }
   const heading = /^h([1-6])$/.exec(tag)
   if (heading) return `${'#'.repeat(Number(heading[1]))} ${inline(el)}`
   switch (tag) {
@@ -160,6 +198,11 @@ function inline(node: Node): string {
       case 'br':
         out += '\n'
         break
+      case 'sup': {
+        const label = el.getAttribute('data-footnote')
+        out += label ? `[^${label}]` : inner()
+        break
+      }
       case 'strong':
         out += wrap(inner(), '**')
         break

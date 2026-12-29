@@ -538,6 +538,39 @@ describe('genoffice convert docx → md', () => {
     expect(out).not.toContain('Protected')
     expect(r.json().detail).toMatchObject({ skipped: { images: 0, fields: 0 } })
   })
+
+  it('writes footnotes as footnotes and reports the pictures it cannot carry', async () => {
+    const dir = tempDir()
+    const png = Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAIAAAADCAIAAADZSiLoAAAAEElEQVR4nGNgYGBgYPj//z8ABf4C/tP4tTUAAAAASUVORK5CYII=',
+      'base64',
+    )
+    writeFileSync(join(dir, 'pic.png'), png)
+    const html = join(dir, 'in.html')
+    writeFileSync(html, '<p>Rent rose in May.</p><table><tr><td>Total</td><td>9</td></tr></table>')
+    const docx = join(dir, 'in.docx')
+    expect((await run(['create', '--type', 'docx', '--from', html, '--out', docx])).code).toBe(0)
+    const ops = join(dir, 'ops.json')
+    writeFileSync(
+      ops,
+      JSON.stringify([
+        { op: 'insert_footnote', blockIndex: 0, afterText: 'rose', text: 'See [Smith], p. 3' },
+        { op: 'insert_endnote', blockIndex: 0, text: 'Census' },
+        { op: 'insert_picture', url: join(dir, 'pic.png'), afterBlockIndex: 0 },
+      ]),
+    )
+    const applied = await run(['docs', 'apply', docx, '--ops', ops, '--json'])
+    expect(applied.stderr + applied.stdout).toContain('Inserted footnote')
+    const out = join(dir, 'out.md')
+    const r = await run(['convert', docx, '--to', 'md', '--out', out, '--json'])
+    expect(r.code).toBe(0)
+    const md = readFileSync(out, 'utf-8')
+    expect(md).toContain('Rent rose[^1] in May.[^2]')
+    expect(md).toMatch(/^\[\^1\]: See \\?\[Smith\\?\], p\. 3$/m)
+    expect(md).toMatch(/^\[\^2\]: Census$/m)
+    expect(md).not.toContain('doc:')
+    expect(r.json().detail.skipped.images).toBe(1)
+  })
 })
 
 describe('docs guard rails', () => {
