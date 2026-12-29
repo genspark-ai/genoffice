@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest'
+import { SpreadsheetSkeleton } from '@univerjs/engine-render'
+import { describe, expect, it, vi } from 'vitest'
 import type { LazyWorkbookState } from '../src/renderer/univer-state'
 import { filteredViewportRows } from '../src/renderer/univer-sync'
 import {
@@ -11,7 +12,11 @@ import {
   largeFilterSheet,
   resetLargeFilter,
 } from '../src/renderer/large-filter-state'
-import { distinctBoundaries, visibleCellRanges } from '../src/renderer/sparse-sheet-render'
+import {
+  distinctBoundaries,
+  installSparseSheetRender,
+  visibleCellRanges,
+} from '../src/renderer/sparse-sheet-render'
 import { screenToFile } from '../src/renderer/view-transform'
 
 describe('streamed AutoFilter', () => {
@@ -123,6 +128,27 @@ describe('streamed AutoFilter', () => {
         endColumn: 10,
       })),
     )
+  })
+
+  it.each([0, 5000])('checks overflow without recaching visible cells (end row %i)', (endRow) => {
+    installSparseSheetRender()
+    const range = { startRow: 0, endRow, startColumn: 2, endColumn: 4 }
+    const cache = vi.fn()
+    const skeleton = {
+      _worksheetData: {},
+      _drawingRange: range,
+      rowHeightAccumulation: Array(endRow + 1).fill(20),
+      columnWidthAccumulation: Array.from({ length: 30 }, (_, i) => (i + 1) * 10),
+      worksheet: { getRowVisible: (r: number) => r === 0, getMergeData: () => [] },
+      updateVisibleRange: () => true,
+      getCacheRangeByViewport: () => range,
+      getCurrentRowColumnSegmentMergeData: () => [],
+      _setStylesCacheForOneCell: cache,
+    }
+    SpreadsheetSkeleton.prototype.setStylesCache.call(skeleton as never, {} as never)
+    const columns = cache.mock.calls.map(([, col]) => col)
+    expect(columns.filter((col) => col >= 2 && col <= 4)).toEqual([2, 3, 4])
+    expect(columns).toEqual(expect.arrayContaining([0, 1, 5]))
   })
 
   it('releases visibility and invalidates an in-flight apply on removal', () => {
