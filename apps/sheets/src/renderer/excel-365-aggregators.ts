@@ -472,6 +472,7 @@ class PivotByFunction extends BaseFunction {
     // when missing — same decode as GROUPBY
     const headers = numberArg(variants[4], -1)
     if ('error' in headers) return headers.error
+    // row_total_depth switches the Total row, col_total_depth the Total column
     const rowTotal = numberArg(variants[5], 1)
     if ('error' in rowTotal) return rowTotal.error
     // missing sort orders are Excel's ascending by the first field of their axis
@@ -526,7 +527,7 @@ class PivotByFunction extends BaseFunction {
       )
     }
     for (const key of orderedColumns.keys) head.push(key[0]!)
-    if (rowTotal.value > 0) head.push(textValue(TOTAL_LABEL))
+    if (colTotal.value > 0) head.push(textValue(TOTAL_LABEL))
     out.push(head)
     for (let group = 0; group < orderedRows.keys.length; group++) {
       const row: (BaseValueObject | null)[] = [...orderedRows.keys[group]!]
@@ -539,12 +540,12 @@ class PivotByFunction extends BaseFunction {
             : blankCell(),
         )
       }
-      if (rowTotal.value > 0) {
+      if (colTotal.value > 0) {
         row.push(aggregateRows(values, orderedRows.rows[group]!, 0, fnName, this._functionService))
       }
       out.push(row)
     }
-    if (colTotal.value > 0 && dataRows.length > 0) {
+    if (rowTotal.value > 0 && dataRows.length > 0) {
       const total: (BaseValueObject | null)[] = []
       for (let column = 0; column < keyColumns; column++) {
         total.push(column === 0 ? textValue(TOTAL_LABEL) : blankCell())
@@ -552,7 +553,7 @@ class PivotByFunction extends BaseFunction {
       for (const columnRows of orderedColumns.rows) {
         total.push(aggregateRows(values, columnRows, 0, fnName, this._functionService))
       }
-      if (rowTotal.value > 0) {
+      if (colTotal.value > 0) {
         total.push(aggregateRows(values, dataRows, 0, fnName, this._functionService))
       }
       out.push(total)
