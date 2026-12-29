@@ -19,6 +19,7 @@ import {
   type BaseValueObject,
 } from '@univerjs/engine-formula'
 
+import { matchesLastValue, takesLastMatch } from './last-match'
 import type { UniverRuntime } from './univer-state'
 
 type Result = ReturnType<BaseFunction['calculate']>
@@ -55,11 +56,16 @@ const absoluteIfEmpty = (Original: Builtin): Builtin =>
 
 export function createEmptyArgumentFunctions(): BaseFunction[] {
   const { ADDRESS, HLOOKUP, INDIRECT, MATCH, VLOOKUP } = FUNCTION_NAMES_LOOKUP
-  return [VLOOKUP, HLOOKUP, MATCH, INDIRECT, ADDRESS].flatMap((name) => {
+  const fixes: [name: string, fix: (Original: Builtin) => Builtin][] = [
+    [VLOOKUP, (Vlookup) => falseIfEmpty(takesLastMatch(Vlookup))],
+    [HLOOKUP, (Hlookup) => falseIfEmpty(takesLastMatch(Hlookup))],
+    [MATCH, (Match) => falseIfEmpty(matchesLastValue(Match))],
+    [INDIRECT, falseIfEmpty],
+    [ADDRESS, absoluteIfEmpty],
+  ]
+  return fixes.flatMap(([name, fix]) => {
     const Original = builtin(name)
-    if (!Original) return []
-    const fix = name === ADDRESS ? absoluteIfEmpty : falseIfEmpty
-    return [new (fix(Original))(name)]
+    return Original ? [new (fix(Original))(name)] : []
   })
 }
 

@@ -27,6 +27,7 @@ import {
   type BaseValueObject,
 } from '@univerjs/engine-formula'
 
+import { takesLastMatch } from './last-match'
 import type { UniverRuntime } from './univer-state'
 
 type FunctionCtor = new (name: string) => BaseFunction
@@ -61,7 +62,7 @@ export function createLookupExecutor(): BaseFunction | null {
   )?.[0] as FunctionCtor | undefined
   if (!LookupBuiltin) return null
 
-  class LookupWithArrayVector extends LookupBuiltin {
+  class LookupWithArrayVector extends takesLastMatch(LookupBuiltin) {
     calculate(
       lookupValue: BaseValueObject,
       lookupVectorOrArray: BaseValueObject,
