@@ -1,5 +1,5 @@
 /**
- * TODAY, YEAR, MONTH, DAY, EDATE and EOMONTH as in Excel.
+ * TODAY, YEAR, MONTH, DAY, EDATE, EOMONTH, WORKDAY and NETWORKDAYS.INTL as in Excel.
  *
  * Univer's TODAY takes the UTC date, although its NOW takes the local time. So
  * TODAY is still yesterday in China until 8:00, and already tomorrow in New
@@ -14,14 +14,23 @@
  * Its EDATE goes past the end of a shorter month: one month after 31 January
  * is 3 March. Excel stops at 28 February. For a negative number of months with
  * a fraction, EDATE and EOMONTH round down, where Excel cuts the fraction off.
+ *
+ * Its WORKDAY.INTL doesn't read the cells it gets, so =WORKDAY.INTL(A1,B1) was 0.
+ * And an empty weekend, which is needed to give the holidays, was #NUM! in it and in
+ * NETWORKDAYS.INTL. WORKDAY and WORKDAY.INTL go on from day to day without an end: a
+ * customer number in the cell of the days froze the window.
  */
 import {
   BaseFunction,
+  ErrorType,
+  ErrorValueObject,
   excelDateSerial,
   FUNCTION_NAMES_DATE,
   functionDate,
   IFunctionService,
+  NullValueObject,
   NumberValueObject,
+  StringValueObject,
   type ArrayValueObject,
   type BaseValueObject,
 } from '@univerjs/engine-formula'
@@ -65,6 +74,68 @@ function argumentAt(argument: BaseValueObject, row: number, column: number): Bas
     array.get(array.getRowCount() === 1 ? 0 : row, array.getColumnCount() === 1 ? 0 : column) ??
     argument
   )
+}
+
+/// 31 December 9999
+const LAST_DAY = 2_958_465
+
+/// The cell of a range with only one.
+function onlyCell(argument: BaseValueObject): BaseValueObject {
+  if (!argument.isArray()) return argument
+  const array = argument as ArrayValueObject
+  if (array.getRowCount() > 1 || array.getColumnCount() > 1) return argument
+  return array.get(0, 0) ?? NullValueObject.create()
+}
+
+/// Without a weekend it is Saturday and Sunday. As a text it has a 0 or 1 for each day,
+/// and nothing else.
+function weekendAsInExcel(weekend: BaseValueObject): BaseValueObject {
+  if (weekend.isNull()) return NumberValueObject.create(1)
+  return changeEach(weekend, (value) =>
+    value.isString() && !/^[01]{7}$/.test(String(value.getValue()))
+      ? StringValueObject.create('')
+      : value,
+  )
+}
+
+function createWorkdayFunctions(): BaseFunction[] {
+  const { NETWORKDAYS_INTL, WORKDAY, WORKDAY_INTL } = FUNCTION_NAMES_DATE
+  const workdays = [WORKDAY, WORKDAY_INTL].flatMap((name) => {
+    const Workday = builtin(name)
+    if (!Workday) return []
+    class WorkdayUntil9999 extends Workday {
+      override calculate(...args: BaseValueObject[]): Result {
+        const [start, days, ...others] = args
+        if (!start || !days) return super.calculate(...args)
+        if (name === WORKDAY_INTL && others[0]) others[0] = weekendAsInExcel(others[0])
+        // Half a day back is one day back.
+        const count = whole(onlyCell(days), Math.floor)
+        const isTooLate = Number(count.getValue()) > LAST_DAY
+        // Without any days, the builtin only checks the other arguments.
+        const end = super.calculate(
+          onlyCell(start),
+          isTooLate ? NumberValueObject.create(0) : count,
+          ...others,
+        )
+        return changeEach(end as BaseValueObject, (day) =>
+          !day.isError() && (isTooLate || Number(day.getValue()) > LAST_DAY)
+            ? ErrorValueObject.create(ErrorType.NUM)
+            : day,
+        )
+      }
+    }
+    return new WorkdayUntil9999(name)
+  })
+
+  const Networkdays = builtin(NETWORKDAYS_INTL)
+  if (!Networkdays) return workdays
+  class NetworkdaysWithWeekend extends Networkdays {
+    override calculate(...args: BaseValueObject[]): Result {
+      if (args[2]) args[2] = weekendAsInExcel(args[2])
+      return super.calculate(...args)
+    }
+  }
+  return [...workdays, new NetworkdaysWithWeekend(NETWORKDAYS_INTL)]
 }
 
 export function createDateFunctions(): BaseFunction[] {
@@ -121,6 +192,7 @@ export function createDateFunctions(): BaseFunction[] {
     ...parts,
     new EdateWithinMonth(FUNCTION_NAMES_DATE.EDATE),
     new EomonthOfWholeMonths(FUNCTION_NAMES_DATE.EOMONTH),
+    ...createWorkdayFunctions(),
   ]
 }
 

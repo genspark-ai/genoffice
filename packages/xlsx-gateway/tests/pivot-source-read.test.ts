@@ -58,18 +58,35 @@ function addition(): PivotAddition {
   }
 }
 
-async function cacheRecords(): Promise<string> {
+async function cacheRecords(worksheet = WORKSHEET, pivot = addition()): Promise<string> {
   const pkg = inMemoryPackage({
     '[Content_Types].xml': CONTENT_TYPES,
     'xl/workbook.xml': WORKBOOK,
     'xl/_rels/workbook.xml.rels': WORKBOOK_RELS,
-    'xl/worksheets/sheet1.xml': WORKSHEET,
+    'xl/worksheets/sheet1.xml': worksheet,
   })
-  await applyPivotAdditions(pkg, [addition()], WORKBOOK, new Set())
+  await applyPivotAdditions(pkg, [pivot], WORKBOOK, new Set())
+  expect(await pkg.readText('xl/worksheets/sheet1.xml')).toBe(worksheet)
   return pkg.readText('xl/pivotCache/pivotCacheRecords1.xml')
 }
 
 describe('pivot source cell reads', () => {
+  it('keeps gaps and ignores cells outside an offset source range', async () => {
+    const records = await cacheRecords(
+      `<worksheet><sheetData>
+        <row r="4"><c r="AA4"><v>99</v></c></row>
+        <row r="5"><c r="Y5"><v>1</v></c><c t="inlineStr" r="Z5"><is><t>East</t></is></c><c r="AB5"><f>3*4</f><v>12</v></c></row>
+        <row r="7"><c r="AA7" t="b"><v>1</v></c><c r="AC7"><v>2</v></c></row>
+        <row r="8"><c r="AB8"><v>99</v></c></row>
+      </sheetData></worksheet>`,
+      { ...addition(), sourceArea: { startRow: 3, startColumn: 25, endRow: 6, endColumn: 27 } },
+    )
+    expect(records).toContain('count="3"')
+    expect(records).toContain(
+      '<r><x v="0"/><m/><n v="12"/></r><r><m/><m/><m/></r><r><m/><n v="1"/><m/></r>',
+    )
+  })
+
   it('keeps a self-closing styled blank cell from absorbing the next cell', async () => {
     const records = await cacheRecords()
     expect(records).toContain('count="1"')

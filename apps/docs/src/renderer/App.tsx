@@ -2483,6 +2483,9 @@ export function App() {
   const zoteroSessionGenerationRef = useRef<number | null>(null)
   const editor = useEditor({
     extensions: editorExtensions,
+    // Nothing subscribes to Tiptap's delete event. Computing it replays every
+    // edit and compares all changed ranges against one another after Replace All.
+    enableCoreExtensions: { delete: false },
     content: { type: 'doc', content: [{ type: 'docParagraph' }] },
     editorProps: {
       // Word checks spelling as you type by default; user toggle in Review → Spelling.

@@ -106,6 +106,20 @@ describe('legacy CSE array master on the streamed save path', () => {
     expect(worksheet).toContain('<f t="array" ref="A1">SUM(B1:B3)+1</f>')
   })
 
+  it('marks only spill anchors in a batch of new and existing cells', async () => {
+    const untouched = '<c r="D1" t="str" s="1"><v>unchanged</v></c>'
+    const source = await buildWorksheet(`<row r="1"><c r="A1" s="5"><v>9</v></c>${untouched}</row>`)
+    const worksheet = await saveWorksheet(source, [
+      editMaster('=SEQUENCE(1,2)'),
+      { ...editMaster('=SUM(A1:B1)'), column: 2 },
+      { ...editMaster('=SEQUENCE(1,2)'), row: 1 },
+    ])
+    expect(worksheet).toContain('<c r="A1" s="5" cm="1"><f t="array" ref="A1">')
+    expect(worksheet).toContain('<c r="C1"><f>SUM(A1:B1)</f></c>')
+    expect(worksheet).toContain(untouched)
+    expect(worksheet).toContain('<c r="A2" cm="1"><f t="array" ref="A2">')
+  })
+
   it('keeps the full spill extent of an existing dynamic array master', async () => {
     // The spill heuristic would collapse the extent to the master's own address.
     const source = await buildWorksheet(
