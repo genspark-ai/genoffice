@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Page } from '@playwright/test'
 import { launchShell, closeAndSaveVideo, waitForPageWithUrl } from './helpers'
+import { pressCell } from './sheets-grid'
 
 // the preload exposes window.__genofficeDebug only under this env var
 process.env.GENOFFICE_DEBUG_HOOKS = '1'
@@ -59,15 +60,7 @@ test.describe('sheets: paste repeats into an anchor-shaped target', () => {
       await sheets.waitForTimeout(1_500)
       await facade(sheets)
 
-      const grid = await sheets.evaluate(() => {
-        for (const canvas of document.querySelectorAll('canvas')) {
-          const rect = canvas.getBoundingClientRect()
-          if (rect.width > 500 && rect.height > 300) return { x: rect.x, y: rect.y }
-        }
-        return null
-      })
-      if (!grid) throw new Error('worksheet canvas not found')
-      await sheets.mouse.click(grid.x + 46 + 43, grid.y + 24 + 12)
+      await pressCell(sheets, 0, 0)
 
       // source row A1:C1, copy it
       await sheets.evaluate(async () => {
@@ -77,7 +70,7 @@ test.describe('sheets: paste repeats into an anchor-shaped target', () => {
         await sheet.getRange(0, 0, 1, 3).setValues([['a', 'b', 'c']])
         sheet.getRange(0, 0, 1, 3).activate()
       })
-      await sheets.keyboard.press('Control+c')
+      await sheets.keyboard.press('ControlOrMeta+c')
       await sheets.waitForTimeout(300)
 
       // paste into the 4×1 anchor selection A2:A5
@@ -86,7 +79,7 @@ test.describe('sheets: paste repeats into an anchor-shaped target', () => {
           .__genofficeDebug
         debug.univerAPI.getActiveWorkbook().getActiveSheet().getRange(1, 0, 4, 1).activate()
       })
-      await sheets.keyboard.press('Control+v')
+      await sheets.keyboard.press('ControlOrMeta+v')
 
       await expect(async () => {
         const values = await sheets.evaluate(() => {

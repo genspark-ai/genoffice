@@ -108,6 +108,33 @@ describe('text running over the empty cells beside it, as Excel prints it', () =
     expect(box(html, 2)).toContain('margin-left:-48pt')
   })
 
+  it('centres a center-across cell over the blank cells that carry the alignment too', () => {
+    const across = { ht: 7 }
+    const html = body(worksheet(['Title', '', '', '', 'x'], [across, across, across, null]))
+    // its own 48pt and the two blank center-across cells, not the plain blank one
+    expect(box(html, 0)).toContain('width:144pt')
+    expect(box(html, 0)).not.toContain('margin-left')
+    expect(html).toMatch(/<td style="[^"]*text-align:center[^"]*"><div class="c" data-rc="0:0"/)
+  })
+
+  it('ends a center-across run at a value, and gives a number or wrapped text the run too', () => {
+    const across = { ht: 7 }
+    const split = body(worksheet(['One', '', 'Two', '', ''], Array(5).fill(across)))
+    expect(box(split, 0)).toContain('width:96pt')
+    expect(box(split, 2)).toContain('width:144pt')
+    const number = body(worksheet([1234, '', ''], Array(3).fill(across)))
+    expect(box(number, 0)).toContain('width:144pt')
+    const wrapped = body(worksheet(['Wrapped', '', ''], Array(3).fill({ ht: 7, tb: 3 })))
+    expect(box(wrapped, 0)).toContain('width:144pt')
+    expect(wrapped).not.toContain('pre-wrap')
+  })
+
+  it('centres a center-across cell with no run in its own box like centred text', () => {
+    const html = body(worksheet(['k', 'Alone', 'v'], [null, { ht: 7 }]))
+    expect(box(html, 1)).not.toContain('width:')
+    expect(html).toMatch(/text-align:center[^>]*><div class="c" data-rc="0:1"/)
+  })
+
   it('keeps numbers, wrapped text and merged cells to their own box', () => {
     const numbers = body(worksheet([1234567, '', '']))
     expect(box(numbers, 0)).not.toContain('width:')

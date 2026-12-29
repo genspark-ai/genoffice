@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { IconClose, IconPlus } from '@genoffice/ui/chrome-icons'
+import { NumberSpin, dialogTitle, fieldLabel } from '@genoffice/ui'
+import { IconClose } from '@genoffice/ui/chrome-icons'
 import type { ChangeEvent, ReactElement } from 'react'
 import type { TFunc } from './i18n/locale'
 import type { SavedSignature } from '../shared/ipc'
+import { FieldError } from './field-error'
 import { useModalDialog } from './modal-dialog'
 import { fileToCanvas } from './SignatureDialog'
 import { parsePageRanges } from './view-config'
@@ -60,6 +62,7 @@ export function SealDialog({
   const [paging, setPaging] = useState(false)
   const [pagesText, setPagesText] = useState(`1-${pageCount}`)
   const fileRef = useRef<HTMLInputElement>(null)
+  const pictureRef = useRef<HTMLButtonElement>(null)
   /** Bumped by every choice, so a picture still decoding cannot replace a later one */
   const choice = useRef(0)
   const dialogRef = useModalDialog(onCancel)
@@ -89,6 +92,13 @@ export function SealDialog({
       pagingPages.length >= 2 &&
       (!picture || pagingGroups(pagingPages, picture.width).length > 0))
 
+  const widthWrong = widthMm === null && widthText.trim() !== ''
+  // "2-" is not wrong yet: its end is still being typed
+  const pagesWrong = !pagingOk && pagesText.trim() !== '' && !/\d\s*[-–]\s*$/.test(pagesText)
+
+  const widthErr = t('sealWidthErr', { min: SEAL_MIN_WIDTH_MM, max: SEAL_MAX_WIDTH_MM })
+  const pagesErr = t('sealPagingErr', { n: pageCount })
+
   const pickImage = async (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
     e.target.value = ''
@@ -115,7 +125,16 @@ export function SealDialog({
 
   const removeSaved = (id: string) => {
     setSaved((prev) => prev.filter((s) => s.id !== id))
+    // the pressed button goes away with its item: keep the focus in the dialog
+    dialogRef.current?.focus()
     window.pdfApi.removeSavedSignature(id).catch(() => {})
+  }
+
+  const clear = () => {
+    choice.current++
+    setPicked(null)
+    setReused(null)
+    pictureRef.current?.focus()
   }
 
   const confirm = () => {
@@ -126,149 +145,168 @@ export function SealDialog({
   }
 
   return (
-    <div className="pdf-modal-mask" onClick={onCancel}>
+    <div className="modal-backdrop">
       <div
         ref={dialogRef}
-        className="pdf-modal"
+        className="modal dlg pdf-one pdf-seal-dialog"
         role="dialog"
         aria-modal="true"
         aria-label={t('sealTitle')}
-        onClick={(e) => e.stopPropagation()}
       >
-        <div className="pdf-modal-title">{t('sealTitle')}</div>
-        {saved.length > 0 && (
-          <>
-            <div className="pdf-sign-saved-label">{t('sealSaved')}</div>
-            <div className="pdf-sign-saved">
-              {saved.map((s) => (
-                <div key={s.id} className="pdf-sign-saved-item">
-                  <button className="pdf-sign-saved-pick" onClick={() => reuse(s)}>
-                    {s.data.kind === 'image' && (
-                      <img src={`data:image/png;base64,${s.data.image}`} alt="" />
-                    )}
-                  </button>
-                  <button
-                    className="pdf-sign-saved-del"
-                    title={t('sealSavedDelete')}
-                    onClick={() => removeSaved(s.id)}
-                  >
-                    <IconClose size={10} />
-                  </button>
+        <h2>{dialogTitle(t('sealTitle'))}</h2>
+        <div className="dlg-body">
+          <div className="dlg-panel">
+            {saved.length > 0 && (
+              <div className="dlg-group">
+                <h3>{t('sealSaved')}</h3>
+                <div className="sign-saved">
+                  {saved.map((s) => (
+                    <div key={s.id} className="sign-saved-item">
+                      <button type="button" className="sign-saved-pick" onClick={() => reuse(s)}>
+                        {s.data.kind === 'image' && (
+                          <img src={`data:image/png;base64,${s.data.image}`} alt="" />
+                        )}
+                      </button>
+                      <button
+                        type="button"
+                        className="sign-saved-del"
+                        title={t('sealSavedDelete')}
+                        onClick={() => removeSaved(s.id)}
+                      >
+                        <IconClose size={10} />
+                      </button>
+                    </div>
+                  ))}
                 </div>
-              ))}
+              </div>
+            )}
+            <div className="dlg-group">
+              <input
+                ref={fileRef}
+                type="file"
+                accept="image/png,image/jpeg"
+                style={{ display: 'none' }}
+                onChange={(e) => void pickImage(e)}
+              />
+              <button
+                ref={pictureRef}
+                type="button"
+                className="sign-image"
+                autoFocus
+                title={picture ? t('signAddImage') : undefined}
+                onClick={() => fileRef.current?.click()}
+              >
+                {picture ? (
+                  <img src={`data:image/png;base64,${picture.image}`} alt="" />
+                ) : (
+                  t('signAddImage')
+                )}
+              </button>
+              <div className="dlg-check-list">
+                <label className="dlg-check">
+                  <input
+                    type="checkbox"
+                    checked={picked !== null && removePaper}
+                    disabled={!picked}
+                    onChange={(e) => setRemovePaper(e.target.checked)}
+                  />
+                  {t('sealRemoveBg')}
+                </label>
+              </div>
+              <div className="dlg-grid">
+                <label className="dlg-field">
+                  <span className="dlg-label">{fieldLabel(t('sealWidth'))}</span>
+                  <NumberSpin
+                    unit={
+                      picture && widthMm !== null
+                        ? `× ${Math.round(((widthMm * picture.height) / picture.width) * 10) / 10} mm`
+                        : 'mm'
+                    }
+                  >
+                    <input
+                      type="number"
+                      min={SEAL_MIN_WIDTH_MM}
+                      max={SEAL_MAX_WIDTH_MM}
+                      step={1}
+                      value={widthText}
+                      aria-invalid={widthWrong}
+                      aria-describedby={widthWrong ? 'pdf-seal-width-error' : undefined}
+                      onChange={(e) => setWidthText(e.target.value)}
+                    />
+                  </NumberSpin>
+                </label>
+                <FieldError
+                  id="pdf-seal-width-error"
+                  error={widthWrong ? widthErr : null}
+                  reserve={[widthErr]}
+                />
+              </div>
             </div>
-          </>
-        )}
-        <input
-          ref={fileRef}
-          type="file"
-          accept="image/png,image/jpeg"
-          style={{ display: 'none' }}
-          onChange={(e) => void pickImage(e)}
-        />
-        {picture ? (
-          <button
-            className="pdf-sign-imgbox"
-            title={t('signAddImage')}
-            onClick={() => fileRef.current?.click()}
-          >
-            <img className="pdf-sign-img" src={`data:image/png;base64,${picture.image}`} alt="" />
-          </button>
-        ) : (
-          <button
-            className="pdf-sign-imgbox pdf-sign-imgbox-empty"
-            autoFocus
-            onClick={() => fileRef.current?.click()}
-          >
-            <span className="pdf-sign-imgplus">
-              <IconPlus size={24} />
-            </span>
-            {t('signAddImage')}
-          </button>
-        )}
-        <label className={`pdf-sign-bw${picked ? '' : ' disabled'}`}>
-          <input
-            type="checkbox"
-            checked={picked !== null && removePaper}
-            disabled={!picked}
-            onChange={(e) => setRemovePaper(e.target.checked)}
-          />
-          {t('sealRemoveBg')}
-        </label>
-        <label className="pdf-field">
-          <span>{t('sealWidth')}</span>
-          <input
-            className="pdf-modal-input pdf-input-sm"
-            type="number"
-            min={SEAL_MIN_WIDTH_MM}
-            max={SEAL_MAX_WIDTH_MM}
-            step={1}
-            value={widthText}
-            aria-invalid={widthMm === null}
-            onChange={(e) => setWidthText(e.target.value)}
-            onKeyDown={(e) => e.key === 'Enter' && confirm()}
-          />
-          <span className="pdf-print-unit">
-            {picture && widthMm !== null
-              ? `× ${Math.round(((widthMm * picture.height) / picture.width) * 10) / 10} mm`
-              : 'mm'}
-          </span>
-        </label>
-        <label className={`pdf-sign-bw${pageCount < 2 ? ' disabled' : ''}`}>
-          <input
-            type="checkbox"
-            checked={paging}
-            disabled={pageCount < 2}
-            onChange={(e) => setPaging(e.target.checked)}
-          />
-          {t('sealPaging')}
-        </label>
-        {paging && (
-          <label className="pdf-field">
-            <span>{t('sealPagingPages')}</span>
-            <input
-              className="pdf-modal-input pdf-input-sm"
-              value={pagesText}
-              aria-invalid={!pagingOk}
-              onChange={(e) => setPagesText(e.target.value)}
-              onKeyDown={(e) => e.key === 'Enter' && confirm()}
-            />
-          </label>
-        )}
-        <label className="pdf-sign-bw">
-          <input
-            type="checkbox"
-            checked={saveForReuse}
-            onChange={(e) => setSaveForReuse(e.target.checked)}
-          />
-          {t('sealSave')}
-        </label>
-        <div className="pdf-modal-actions">
+            <div className="dlg-group">
+              <div className="dlg-check-list">
+                <label className="dlg-check">
+                  <input
+                    type="checkbox"
+                    checked={paging}
+                    disabled={pageCount < 2}
+                    onChange={(e) => setPaging(e.target.checked)}
+                  />
+                  {t('sealPaging')}
+                </label>
+              </div>
+              {paging && (
+                <div className="dlg-grid">
+                  <label className="dlg-field">
+                    <span className="dlg-label">{fieldLabel(t('sealPagingPages'))}</span>
+                    <input
+                      value={pagesText}
+                      aria-invalid={pagesWrong}
+                      aria-describedby={
+                        pagesWrong && !widthWrong ? 'pdf-seal-pages-error' : undefined
+                      }
+                      onChange={(e) => setPagesText(e.target.value)}
+                    />
+                  </label>
+                  <FieldError
+                    id="pdf-seal-pages-error"
+                    error={pagesWrong && !widthWrong ? pagesErr : null}
+                    reserve={[pagesErr]}
+                  />
+                </div>
+              )}
+              <div className="dlg-check-list">
+                <label className="dlg-check">
+                  <input
+                    type="checkbox"
+                    checked={saveForReuse}
+                    onChange={(e) => setSaveForReuse(e.target.checked)}
+                  />
+                  {t('sealSave')}
+                </label>
+              </div>
+              <p className="pdf-dlg-note">{t(paging ? 'sealPagingHint' : 'sealHint')}</p>
+            </div>
+          </div>
+        </div>
+        <div className="modal-actions">
           {picture && (
-            <button
-              className="pdf-modal-btn"
-              onClick={() => {
-                choice.current++
-                setPicked(null)
-                setReused(null)
-              }}
-            >
+            <button type="button" onClick={clear}>
               {t('signClear')}
             </button>
           )}
-          <span style={{ flex: 1 }} />
-          <button className="pdf-modal-btn" onClick={onCancel}>
+          <span className="dlg-actions-gap" />
+          <button type="button" onClick={onCancel}>
             {t('cancel')}
           </button>
           <button
-            className="pdf-modal-btn primary"
+            type="button"
+            className="btn-primary"
             disabled={!picture || widthMm === null || !pagingOk}
             onClick={confirm}
           >
             {t('signPlace')}
           </button>
         </div>
-        <div className="pdf-sign-hint">{t(paging ? 'sealPagingHint' : 'sealHint')}</div>
       </div>
     </div>
   )

@@ -61,6 +61,14 @@ describe('GROUPBY and PIVOTBY', () => {
     } as never)
     const commandService = injector.get(ICommandService)
     let cursor = 10
+    const rawAt = (at: number) => {
+      const workbook = injector.get(IUniverInstanceService).getUnit('wb1') as unknown as {
+        getSheetBySheetId(id: string): {
+          getCellRaw(row: number, column: number): { v?: unknown } | undefined
+        }
+      }
+      return workbook.getSheetBySheetId('s1').getCellRaw(at, 0)?.v
+    }
     /** set one formula below the data, settle, return the raw value */
     const calc = async (formula: string) => {
       const at = cursor++
@@ -72,12 +80,22 @@ describe('GROUPBY and PIVOTBY', () => {
         value: { [at]: { 0: { f: formula } } },
       })
       await settle()
-      const workbook = injector.get(IUniverInstanceService).getUnit('wb1') as unknown as {
-        getSheetBySheetId(id: string): {
-          getCellRaw(row: number, column: number): { v?: unknown } | undefined
-        }
-      }
-      return workbook.getSheetBySheetId('s1').getCellRaw(at, 0)?.v
+      return rawAt(at)
+    }
+
+    /** the whole results of several formulas, cells joined by |, in one settle */
+    const spill = async (formulas: string[]) => {
+      const start = cursor
+      const value = formulas.map((f, i) => [start + i, { 0: { f: `=TEXTJOIN("|",FALSE,${f})` } }])
+      cursor += formulas.length
+      await commandService.executeCommand('sheet.command.set-range-values', {
+        unitId: 'wb1',
+        subUnitId: 's1',
+        range: { startRow: start, endRow: cursor, startColumn: 0, endColumn: 1 },
+        value: Object.fromEntries(value),
+      })
+      await settle()
+      return formulas.map((_, i) => rawAt(start + i))
     }
 
     // the bare SUM in the function position is the shape Excel writes; the
@@ -139,6 +157,50 @@ describe('GROUPBY and PIVOTBY', () => {
     // a GROUPBY total row over two row fields: the label cells past the first
     // are blanks a reader can touch without crashing
     expect(String(await calc('=INDEX(GROUPBY(A2:B4,C2:C4,SUM),4,2)'))).toBe('')
+    // sort numbers past the row fields name the values columns: -2 is the
+    // largest total first, as in Excel's own examples of both functions
+    const rows = 'A2:A6,C2:C6,SUM'
+    const fields = 'HSTACK(B2:B6,A2:A6),C2:C6,SUM'
+    const pivot = 'A2:A6,B2:B6,C2:C6,SUM'
+    const noNumber = 'A2:A6,IF(C2:C6=30,"x",C2:C6),AVERAGE'
+    expect(
+      await spill([
+        `GROUPBY(${rows},,,-2)`,
+        `GROUPBY(${rows},,,2)`,
+        'GROUPBY(A1:A6,C1:C6,SUM,3,0,-2)',
+        // equal totals keep the source order both ways
+        'GROUPBY(B2:B4,C2:C4,SUM,,0,-2)',
+        'GROUPBY(B2:B4,C2:C4,SUM,,0,2)',
+        // the second values column; a number past every column still sorts nothing
+        'GROUPBY(A2:A6,HSTACK(C2:C6,0-C2:C6),SUM,,0,3)',
+        `GROUPBY(${rows},,0,9)`,
+        // two row fields: Fruit (37) before Veg (35), though Carrot leads alone
+        `GROUPBY(${fields},,0,-3)`,
+        `GROUPBY(${fields},,0,3)`,
+        // a total that is an error comes last either way
+        `INDEX(GROUPBY(${noNumber},,0,-2),{1;5},1)`,
+        `INDEX(GROUPBY(${noNumber},,0,2),{1;5},1)`,
+        // PIVOTBY sorts each axis by its own totals
+        `PIVOTBY(${pivot},0,1,-2)`,
+        `INDEX(PIVOTBY(${pivot},0,1,1,1,-2),1,0)`,
+        `INDEX(PIVOTBY(${pivot},0,1,1,1,2),1,0)`,
+      ]),
+    ).toEqual([
+      'Carrot|30|Banana|20|Apple|10|Ambrosia|7|Durian|5|Total|72',
+      'Durian|5|Ambrosia|7|Apple|10|Banana|20|Carrot|30|Total|72',
+      'Product|Sales|Carrot|30|Banana|20|Apple|10|Ambrosia|7|Durian|5',
+      'Fruit|30|Veg|30',
+      'Fruit|30|Veg|30',
+      'Carrot|30|-30|Banana|20|-20|Apple|10|-10|Ambrosia|7|-7|Durian|5|-5',
+      'Apple|10|Banana|20|Carrot|30|Durian|5|Ambrosia|7',
+      'Fruit|Banana|20|Fruit|Apple|10|Fruit|Ambrosia|7|Veg|Carrot|30|Veg|Durian|5',
+      'Veg|Durian|5|Veg|Carrot|30|Fruit|Ambrosia|7|Fruit|Apple|10|Fruit|Banana|20',
+      'Banana|Carrot',
+      'Durian|Carrot',
+      '|Fruit|Veg|Total|Carrot||30|30|Banana|20||20|Apple|10||10|Ambrosia|7||7|Durian||5|5|Total|37|35|72',
+      '|Fruit|Veg|Total',
+      '|Veg|Fruit|Total',
+    ])
     // the workbook still calculates plainly afterwards
     expect(await calc('=SUM(C2:C4)')).toBe(60)
     univer.dispose()

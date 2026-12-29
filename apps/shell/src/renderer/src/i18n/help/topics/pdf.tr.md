@@ -52,10 +52,12 @@ Altı araç: **mürekkep, dikdörtgen, elips, ok, not** ve Açıklama sekmesinde
 - **Not aracı** bir raptiye bırakır ve metin için kenar boşluğunda bir kart açar (yazar adı yapılandırılabilir); onaylamak onu standart bir PDF Metin açıklaması olarak kaydeder.
 - Diziyi açmak için bir raptiyeye tıklayın: **yanıtla** (düz, WPS/Acrobat tarzı diziler), yorumunuzu **düzenle**, tek bir yorumu veya tüm diziyi **sil**.
 - Devam eden düzenlemeler, kaydetme yeni metni dosyadaki aynı açıklamaya geri yazana kadar korunur ve yanıt zincirleri bozulmaz.
+- **Yorum ve ek panelleri**, belgedeki tüm notları ve tüm gömülü dosyaları listeler (ekleme, dışa aktarma veya kaldırma); **Karşılaştır** sayfa sayfa metin düzeyinde fark verir, **Bates numaralandırması** sıralı sayfa kimlikleri damgalar ve kalibre edilmiş **Ölç** aracı gerçek uzunlukları okur.
 
 ## PDF içeriğini düzenleme (Düzenle)
 
 - **Metni düzenle**: metne tıklayarak blok blok düzenleyin (pdfium motoru; yazı tipleri elden geldiğince eşleştirilir).
+- **Metin kutuları**: kutusunu aşan metin korunur ve alttaki içeriğin üzerine taşar; kutular seçilebilir, taşınabilir ve yeniden boyutlandırılabilir, köprüler ise Düzenle ▸ Bağlantı üzerinden eklenebilir veya düzenlenebilir.
 - **Metin ekle**: seçtiğiniz yazı tipi/boyut/renkle aranabilir metin yerleştirin.
 - **Görsel / damga ekle**.
 - **OCR metin katmanı**: taranmış bir sayfada **Metni tanı** çalıştırmak aranabilir bir metin katmanı ekler; katman yerinde düzenlenebilir ve sayfa görüntüsü altında kalır (karşılaştırmak için göz simgesi).
@@ -85,6 +87,7 @@ Altı araç: **mürekkep, dikdörtgen, elips, ok, not** ve Açıklama sekmesinde
 
 - Dosya menüsünde **Word… / PowerPoint… / Excel… olarak dışa aktar** veya şeritteki **PDF Dönüştürücü**'den aynı üçü — hepsi yerel, yükleme yok. .pptx sayfa başına bir slayt, .xlsx sayfa başına bir çalışma sayfası olarak çıkar. Her biri nereye kaydedileceğini sorar.
 - **Yazdır**: geçerli sıra ve döndürmelerle sistem iletişim kutusu üzerinden; sayfa aralıkları desteklenir.
+- **Yazdırma iletişim kutusu**: broşür, afiş, çoklu sayfa yerleşimi, önizleme, Sayfa Kurulumu ve elle çift taraflı yazdırma; **Dosya boyutunu küçült** sıkıştırılmış bir kopya yazar ve sayfa dışa aktarma PNG'nin yanında JPG de sunar.
 
 ## Kaydetme
 

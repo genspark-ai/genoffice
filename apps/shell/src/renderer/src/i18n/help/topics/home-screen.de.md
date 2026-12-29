@@ -51,6 +51,7 @@ Was die einzelnen Karten tun:
 - **AI Slides** (.pptx): eine leere Präsentation im Slides-Editor.
 - **AI Markdown** (.md): ein leeres Markdown-Dokument im Markdown-Editor.
 - **AI HTML** (.html): eine leere Webseite im HTML-Editor.
+- **AI Whiteboard** (.board): ein leeres Board im Whiteboard-Editor, für Haftnotizen, Formen und von der KI gezeichnete Diagramme.
 - **AI PDF** (.pdf): anders als die übrigen — es erzeugt **sofort** eine echte leere einseitige PDF im Zielordner und öffnet sie als gewöhnliche Datei (der PDF-Editor arbeitet mit echten Dateien). Praktisch zum Kommentieren, Schwärzen oder Hinzufügen von Text; die Datei kann beim ersten Speichern automatisch aus ihrem Inhalt benannt werden.
 - **Lokale Datei öffnen**: eine Systemdateiauswahl für Word (.docx/.doc), Excel (.xlsx/.xlsm/.xls/.csv/.tsv), PowerPoint (.pptx/.ppt), PDF, Markdown (.md/.markdown) und Webseiten (.html/.htm). Mehrfachauswahl ist möglich; jede Datei bekommt ihren eigenen Tab. Textdateien (.txt, .json) lassen sich hier ebenfalls öffnen — sie landen in der Quelltextansicht des Markdown-Editors.
 
@@ -60,7 +61,7 @@ Was die einzelnen Karten tun:
 
 - Markieren Sie zuerst Dateien (jeden Typ, den die App liest); die Kopfzeile des Panels zählt den Bestand, und eine leere Wissensbasis bittet Sie, erst etwas zu markieren.
 - Antworten nennen die Herkunftsdateien; ein Klick auf eine Quelle öffnet die Datei in ihrem Editor.
-- Erfordert die Anmeldung bei Genspark. Die Unterhaltung lebt nur im Speicher — das Schließen der App beendet sie.
+- Erfordert die Anmeldung bei Genspark. Unterhaltungen werden lokal gespeichert und bleiben auch nach einem Neustart erhalten: die **Unterhaltungen**-Leiste oben listet Ihre Gesprächsverläufe nach ihrer ersten Frage auf, mit **Neue Unterhaltung** und einer Löschen-Schaltfläche auf jedem Chip. Jede Antwort lässt sich einzeln als Markdown oder Word speichern; jeder Chip exportiert seine Unterhaltung als JSON, und der Export-Button der Leiste packt alle Unterhaltungen in ein ZIP-Archiv.
 - Die Suche läuft über den lokalen Dateiindex wie die Start-Suche; verschwundene Dateien fallen still aus dem Bestand.
 - Gruppen ordnen nur die Markierungsliste — die Wissensbasis umfasst immer alle markierten Dateien.
 

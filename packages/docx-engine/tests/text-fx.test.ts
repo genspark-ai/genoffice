@@ -13,8 +13,8 @@ async function saved(runs: Run[], bodyXml = '<w:p><w:r><w:t>plain</w:t></w:r></w
 }
 
 const OUTLINE = { color: 'FF0000', widthPt: 1.5 }
-const SHADOW = { color: '000000', alpha: 0.6, blurPt: 4, distPt: 3, dirDeg: 45 }
-const GLOW = { color: '4472C4', radiusPt: 8, alpha: 0.6 }
+const SHADOW = { color: '000000', alpha: 0.4, blurPt: 4, distPt: 3, dirDeg: 45 }
+const GLOW = { color: '4472C4', radiusPt: 8, alpha: 0.4 }
 
 describe('text effects set in the editor (w14 outline, shadow, glow)', () => {
   it('writes the three effects on a new run and reads them back', async () => {
@@ -52,7 +52,7 @@ describe('text effects set in the editor (w14 outline, shadow, glow)', () => {
     const parsed = await parseDocx(await buildDocx({ bodyXml: body }))
     expect(parsed.blocks[0].runs?.[0].textShadow).toEqual({
       color: '112233',
-      alpha: 0.4,
+      alpha: 0.6,
       blurPt: 3,
       distPt: 2,
       dirDeg: 90,

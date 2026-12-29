@@ -46,6 +46,7 @@ The menu follows where you right-click:
 - Text boxes, shapes (fill/stroke/shadow), pictures (crop/replace), tables, charts (column/bar/line/pie..., editable data).
 - Masters and layouts: unify fonts, placeholders and backgrounds; new slides inherit the chosen layout.
 - Theme colors and fonts follow the theme.
+- **Slide size & master**: A4/A3 paper sizes, portrait orientation and custom slide sizes; the slide master has its own editing ribbon for text boxes, shapes and lines, and 4-/9-up handouts offer a slide-order option.
 
 ## AI generation
 
@@ -57,6 +58,7 @@ The menu follows where you right-click:
 
 - **Export to PDF**: page-by-page rasterization in a hidden window, with progress and a timeout watchdog for big decks.
 - Image export: PNG per page.
+- **Slide Show ▸ Record** narrates the show slide by slide; decks can carry real 3D models that turn in the editor, and image export offers JPG alongside PNG.
 - Full-screen presenting where the version provides it.
 
 ## Saving

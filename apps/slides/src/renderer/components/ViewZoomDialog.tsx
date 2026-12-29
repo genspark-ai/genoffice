@@ -2,11 +2,17 @@
  * View › Zoom…: the view's zoom as a list of fixed percents, Fit, or a typed
  * percent. Not the Insert › Zoom dialog (ZoomDialog), which makes slide zooms.
  */
-import { useState } from 'react'
+import { useId, useState } from 'react'
+import { SpinField, fieldLabel, stepOnGrid } from '@genoffice/ui'
+import { FieldError } from './FieldError'
 import { useModalDialog } from './modal-dialog'
+import { confirmOnEnter } from './TextDialogs'
+import { fieldReason, fieldReasons, typedNumber } from '../field-reason'
 import { useI18n } from '../i18n/locale'
 import { VIEW_ZOOM_PERCENTS, parseZoomPercent, type ViewZoomChoice } from '../view-zoom'
 import { ZOOM_MAX, ZOOM_MIN } from '../zoom-steps'
+
+const PERCENT_STEP = { step: 1, min: ZOOM_MIN * 100, max: ZOOM_MAX * 100 }
 
 export function ViewZoomDialog({
   zoom,
@@ -24,7 +30,13 @@ export function ViewZoomDialog({
   const [fit, setFit] = useState(fitted)
   const [text, setText] = useState(() => String(Math.round(zoom * 100)))
   const percent = parseZoomPercent(text, ZOOM_MIN, ZOOM_MAX)
+  const wrong = !fit && percent === null
+  const errorId = useId()
 
+  const type = (next: string) => {
+    setFit(false)
+    setText(next)
+  }
   const apply = () => {
     if (fit) onApply('fit')
     else if (percent !== null) onApply(percent)
@@ -32,45 +44,65 @@ export function ViewZoomDialog({
 
   return (
     <div className="modal-backdrop">
-      <div className="modal view-zoom-dlg" {...dialogProps} onClick={(e) => e.stopPropagation()}>
+      <div className="modal dlg txt-dlg txt-one view-zoom-dlg" {...dialogProps}>
         <h2 id={titleId}>{t('ribbonGroupZoom')}</h2>
-        <div className="view-zoom-list" role="radiogroup" aria-labelledby={titleId}>
-          <label className="dlg-radio">
-            <input type="radio" name="view-zoom" checked={fit} onChange={() => setFit(true)} />
-            {t('ribbonZoomFit')}
-          </label>
-          {VIEW_ZOOM_PERCENTS.map((p) => (
-            <label key={p} className="dlg-radio">
-              <input
-                type="radio"
-                name="view-zoom"
-                checked={!fit && percent === p}
-                onChange={() => {
-                  setFit(false)
-                  setText(String(p))
-                }}
+        <div className="dlg-body" onKeyDown={confirmOnEnter(apply)}>
+          <div className="dlg-panel">
+            <div
+              className="dlg-check-list view-zoom-list"
+              role="radiogroup"
+              aria-labelledby={titleId}
+            >
+              <label className="dlg-check">
+                <input type="radio" name="view-zoom" checked={fit} onChange={() => setFit(true)} />
+                {t('ribbonZoomFit')}
+              </label>
+              {VIEW_ZOOM_PERCENTS.map((p) => (
+                <label key={p} className="dlg-check">
+                  <input
+                    type="radio"
+                    name="view-zoom"
+                    checked={!fit && percent === p}
+                    onChange={() => type(String(p))}
+                  />
+                  {p}%
+                </label>
+              ))}
+            </div>
+            <div className="dlg-grid">
+              <label className="dlg-field">
+                <span className="dlg-label">{fieldLabel(t('ribbonZoomPercent'))}</span>
+                <SpinField
+                  onStep={(d) => {
+                    const shown = Math.round(zoom * 100)
+                    const from = fit ? shown : (percent ?? shown)
+                    type(String(stepOnGrid(from, d, PERCENT_STEP)))
+                  }}
+                >
+                  <input
+                    type="text"
+                    inputMode="decimal"
+                    value={fit ? String(Math.round(zoom * 100)) : text}
+                    aria-invalid={wrong}
+                    aria-describedby={wrong ? errorId : undefined}
+                    onChange={(e) => type(e.target.value)}
+                  />
+                </SpinField>
+              </label>
+              <FieldError
+                id={errorId}
+                error={
+                  wrong ? fieldReason(t, typedNumber(text.replace('%', '')), PERCENT_STEP) : null
+                }
+                sentences={fieldReasons(t, PERCENT_STEP)}
+                place="last"
               />
-              {p}%
-            </label>
-          ))}
+            </div>
+          </div>
         </div>
-        <label>
-          {t('ribbonZoomPercent')}
-          <input
-            type="text"
-            inputMode="decimal"
-            value={fit ? '' : text}
-            aria-invalid={!fit && percent === null}
-            onChange={(e) => {
-              setFit(false)
-              setText(e.target.value)
-            }}
-            onKeyDown={(e) => e.key === 'Enter' && apply()}
-          />
-        </label>
         <div className="modal-actions">
           <button onClick={onClose}>{t('ribbonCancel')}</button>
-          <button className="primary" disabled={!fit && percent === null} onClick={apply}>
+          <button className="primary" disabled={wrong} onClick={apply}>
             {t('ribbonOk')}
           </button>
         </div>

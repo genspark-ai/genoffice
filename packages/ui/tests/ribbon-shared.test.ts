@@ -28,8 +28,8 @@ describe('ribbon glyph tokens', () => {
   const dark = block(tokens, "[data-theme='dark'] {")
   const system = block(tokens, ":root:not([data-theme='light']):not([data-theme='dark']) {")
 
-  it('defines all 16 --wd-ico-* tokens in each of the three theme blocks', () => {
-    expect(light.size).toBe(16)
+  it('defines all 19 --wd-ico-* tokens in each of the three theme blocks', () => {
+    expect(light.size).toBe(19)
     expect([...dark].sort()).toEqual([...light].sort())
     expect([...system].sort()).toEqual([...light].sort())
   })

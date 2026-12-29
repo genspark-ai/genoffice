@@ -302,7 +302,7 @@ test('Change Picture works on a picture in a text box: the box keeps it in its l
     await expect(items.locator('.ctx-label')).toHaveText([
       'From a File…',
       'From Icons…',
-      'From Clipboard…',
+      'From Clipboard',
     ])
     await page.screenshot({ path: test.info().outputPath('box-change-picture-menu.png') })
     await items.nth(2).click()

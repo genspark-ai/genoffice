@@ -10,6 +10,7 @@ import { shownPictures } from './doc-utils'
 import { clipExcerpt, repliesOf, resolveCommentAnchor } from './comment-ops'
 import { redactTextBetween } from './redact-view'
 import { insertPictureAtSelection } from '../editor/insert-picture'
+import { storablePictureUrl, type StoredPictureMime } from '../editor/picture-decode'
 import { withAiScopeEnforced } from '../editor/ai-scope-guard'
 import {
   DEFAULT_TEXT_WIDTH_TWIPS,
@@ -149,7 +150,7 @@ export const AGENT_TOOLS: AgentToolDef[] = [
   {
     name: 'write_document',
     description:
-      '[For long new content: a whole document, a chapter, a full report, article or translation] Hands the writing to the system writer, which streams restricted HTML straight into the document while the user watches; you never write the text yourself. Give a concrete plan (title, section outline with the key points of each, tone, target length) and put every fact, figure, name and quote the text must use into context — the writer sees only the plan and context, not the conversation. Omit afterBlockIndex on a blank document; on a document with content, pass afterBlockIndex to insert after that block, or replaceDocument=true when the user asked to rewrite everything. Short additions (a paragraph or two) use insert_content instead.',
+      '[For long new content: a whole document, a chapter, a full report, article or translation] Hands the writing to the system writer, which streams restricted HTML straight into the document while the user watches; you never write the text yourself. Give a concrete plan (title, section outline with the key points of each, tone, target length) and put every fact, figure, name and quote the text must use into context. Use read_blocks to read any truncated source blocks in full first. The writer receives the current user request, plan and context, but no earlier conversation. Omit afterBlockIndex on a blank document; on a document with content, pass afterBlockIndex to insert after that block, or replaceDocument=true when the user asked to rewrite everything. Short additions (a paragraph or two) use insert_content instead.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -618,7 +619,7 @@ export const AGENT_TOOLS: AgentToolDef[] = [
     name: 'set_header_footer',
     description:
       'Set the page header or footer text (the current contents are listed in the message context). Plain text; \\n separates lines; the tokens {PAGE} and {NUMPAGES} become live page-number fields; an empty string clears the text. ' +
-      'Per-line alignment/styling of the existing header/footer is preserved; images in it are untouched. view "first"/"even" writes the different-first-page / even-page variant (enabling that setting if needed).',
+      'Per-line alignment/styling of the existing header/footer is preserved; images, text boxes, data-bound controls and table rows in it are not part of the text and are untouched (the context lists text-box and bound-control text as read-only; this call cannot set it). view "first"/"even" writes the different-first-page / even-page variant (enabling that setting if needed).',
     inputSchema: {
       type: 'object',
       properties: {
@@ -1070,17 +1071,39 @@ async function executeAsyncTool(
 
 /** magic-byte sniff: the fetch handler's content-type mapping defaults unknown
  *  types to jpeg, and a webp/svg mislabeled as jpeg breaks the exported docx */
-export function sniffImageMime(base64: string): 'image/png' | 'image/jpeg' | 'image/gif' | null {
+export function sniffImageMime(
+  base64: string,
+): StoredPictureMime | 'image/bmp' | 'image/webp' | 'image/tiff' | null {
   let head: string
   try {
-    head = atob(base64.slice(0, 12))
+    head = atob(base64.slice(0, 16))
   } catch {
     return null
   }
   if (head.startsWith('\x89PNG')) return 'image/png'
   if (head.startsWith('GIF8')) return 'image/gif'
   if (head.charCodeAt(0) === 0xff && head.charCodeAt(1) === 0xd8) return 'image/jpeg'
+  if (head.startsWith('RIFF') && head.slice(8, 12) === 'WEBP') return 'image/webp'
+  if (head.startsWith('BM')) return 'image/bmp'
+  if (head.startsWith('II*\0') || head.startsWith('MM\0*')) return 'image/tiff'
   return null
+}
+
+/**
+ * A fetched or generated picture in a form the document can hold: PNG, JPEG and
+ * GIF as they are; BMP, WebP and TIFF redrawn as PNG, as manual insertion does.
+ * Null for anything else, or bytes that cannot be read.
+ */
+export async function embeddablePicture(
+  base64: string,
+): Promise<{ base64: string; mime: StoredPictureMime } | null> {
+  const mime = sniffImageMime(base64)
+  if (!mime) return null
+  if (mime === 'image/png' || mime === 'image/jpeg' || mime === 'image/gif')
+    return { base64, mime }
+  const url = await storablePictureUrl(`data:${mime};base64,${base64}`)
+  if (!url) return null
+  return { base64: url.slice(url.indexOf(',') + 1), mime: 'image/png' }
 }
 
 /** set_watermark with an image: download / decode, then hand the measured bytes to the store */
@@ -1103,17 +1126,21 @@ async function setPictureWatermark(
       summary,
       'download failed (the image host refused or the link expired); do not retry this URL — pick a different result from the image search or search again',
     )
-  const mime = sniffImageMime(fetched.base64)
-  if (!mime) return fail(summary, 'unsupported image format (only png/jpg/gif can be embedded)')
+  const picture = await embeddablePicture(fetched.base64)
+  if (!picture)
+    return fail(
+      summary,
+      'unsupported image format (only png/jpg/gif/webp/bmp/tiff can be embedded)',
+    )
   let natural: { width: number; height: number }
   try {
-    natural = await imageSizeOf(`data:${mime};base64,${fetched.base64}`)
+    natural = await imageSizeOf(`data:${picture.mime};base64,${picture.base64}`)
   } catch {
     return fail(summary, 'the image could not be decoded')
   }
   const resolved = resolvePictureWatermark(call.input, {
-    base64: fetched.base64,
-    mime,
+    base64: picture.base64,
+    mime: picture.mime,
     widthPx: natural.width,
     heightPx: natural.height,
   })
@@ -1154,18 +1181,22 @@ async function insertPicture(
       summary,
       'download failed (the image host refused or the link expired); do not retry this URL — pick a different result from the image search or search again',
     )
-  const mime = sniffImageMime(fetched.base64)
-  if (!mime) return fail(summary, 'unsupported image format (only png/jpg/gif can be embedded)')
+  const picture = await embeddablePicture(fetched.base64)
+  if (!picture)
+    return fail(
+      summary,
+      'unsupported image format (only png/jpg/gif/webp/bmp/tiff can be embedded)',
+    )
   let natural: { width: number; height: number }
   try {
-    natural = await imageSizeOf(`data:${mime};base64,${fetched.base64}`)
+    natural = await imageSizeOf(`data:${picture.mime};base64,${picture.base64}`)
   } catch {
     return fail(summary, 'the image could not be decoded')
   }
   if (signal?.aborted) return fail(summary, 'stopped by the user; the picture was not inserted')
   const built = pictureNode({
-    base64: fetched.base64,
-    mime,
+    base64: picture.base64,
+    mime: picture.mime,
     naturalWidth: natural.width,
     naturalHeight: natural.height,
     width: call.input.width,
@@ -1205,14 +1236,14 @@ async function insertImageFromUrl(
       labels.failLabel,
       'download failed (the image host refused or the link expired); do not retry this URL — pick a different result from the image search or search again',
     )
-  const mime = sniffImageMime(fetched.base64)
-  if (!mime) {
+  const picture = await embeddablePicture(fetched.base64)
+  if (!picture) {
     return fail(
       labels.failLabel,
-      'unsupported image format (only png/jpg/gif can be embedded) — pick a different image',
+      'unsupported image format (only png/jpg/gif/webp/bmp/tiff can be embedded) — pick a different image',
     )
   }
-  const dataUrl = `data:${mime};base64,${fetched.base64}`
+  const dataUrl = `data:${picture.mime};base64,${picture.base64}`
   try {
     const natural = await imageSizeOf(dataUrl)
     if (signal?.aborted)
@@ -1227,8 +1258,8 @@ async function insertImageFromUrl(
     withAiScopeEnforced(editor, () =>
       insertPictureAtSelection(editor, {
         dataUrl,
-        base64: fetched.base64,
-        mime,
+        base64: picture.base64,
+        mime: picture.mime,
         widthPx: w,
         heightPx: h,
         label: labels.blockLabel,
@@ -1346,7 +1377,6 @@ async function writeDocument(
         plan,
         title: str(call.input.title),
         context: str(call.input.context),
-        instruction: '',
       },
       (html) => draft.update(html),
       signal,

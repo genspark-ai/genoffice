@@ -52,10 +52,12 @@ Six tools: **ink, rectangle, ellipse, arrow, note**, plus the **redaction box** 
 - The **note tool** drops a pin and opens a margin card for the text (author name configurable); confirming saves it as a standard PDF Text annotation.
 - Click a pin to open the thread: **reply** (flat WPS/Acrobat-style threads), **edit** your comment, **delete** one comment or a whole thread.
 - Edits in flight survive until the save writes the new text back into the same annotation in the file, keeping reply chains intact.
+- **Comments & attachments panels** list every note across the document and every embedded file (add, export or remove them); **Compare** gives a text-level diff page by page, **Bates numbering** stamps sequential page identifiers, and a calibrated **Measure** tool reads real lengths.
 
 ## Editing PDF content (Edit)
 
 - **Edit text**: click text to edit it block by block (pdfium engine; fonts matched best-effort).
+- **Text boxes**: text that outgrows its box is kept and grows over the content below; boxes can be picked, moved and resized, and hyperlinks can be added or edited from Edit ▸ Link.
 - **Insert text**: place searchable text with font/size/color of your choice.
 - **Insert image / stamp**.
 - **OCR text layer**: **Recognize text** on a scanned page adds a searchable text layer; the layer can be edited in place while the page image stays underneath (use the eye toggle to compare).
@@ -85,6 +87,7 @@ Six tools: **ink, rectangle, ellipse, arrow, note**, plus the **redaction box** 
 
 - **Export as Word… / PowerPoint… / Excel…** in the File menu, or the same three from **PDF Converter** on the ribbon — all local, no upload. The .pptx comes out one slide per page and the .xlsx one worksheet per page. Each asks where to save it.
 - **Print**: current order and rotations through the system dialog; page ranges supported.
+- **Print dialog**: booklet, poster, multiple-up, preview, Page Setup and two-sided by hand; **Reduce file size** writes a compressed copy, and page export offers JPG alongside PNG.
 
 ## Saving
 

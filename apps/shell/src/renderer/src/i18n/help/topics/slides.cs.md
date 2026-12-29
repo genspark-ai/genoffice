@@ -46,6 +46,7 @@ Nabídka závisí na místě, kde jste klikli pravým tlačítkem:
 - Textová pole, tvary (výplň/obrys/stín), obrázky (oříznutí/náhrada), tabulky, grafy (sloupcový/pákový/čárový/kruhový..., s editovatelnými daty).
 - Předlohy a rozvržení: sjednocují písma, zástupné symboly a pozadí; nové snímky dědí zvolené rozvržení.
 - Barvy a písma motivu se řídí motivem.
+- **Velikost snímku a předloha**: formáty papíru A4/A3, výšková orientace a vlastní velikosti snímků; předloha snímků má vlastní pásek pro textová pole, tvary a čáry a předlohy pro 4 a 9 snímků nabízejí volbu pořadí snímků.
 
 ## Generování pomocí AI
 
@@ -57,6 +58,7 @@ Nabídka závisí na místě, kde jste klikli pravým tlačítkem:
 
 - **Exportovat jako PDF**: rastrování stránka po stránce ve skrytém okně, s ukazatelem průběhu a časovým limitem pro velké prezentace.
 - Export obrázků: PNG na stránku.
+- **Prezentace ▸ Nahrát** vypráví prezentaci snímek po snímku; prezentace mohou obsahovat skutečné 3D modely, které se v editoru otáčejí, a export obrázků nabízí JPG vedle PNG.
 - Prezentace na celou obrazovku tam, kde ji verze poskytuje.
 
 ## Ukládání

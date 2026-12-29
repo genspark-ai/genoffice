@@ -1,5 +1,5 @@
 import { OPENABLE_FAMILIES } from '@genoffice/electron-utils/openable-files'
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
 import type {
   DragEvent as ReactDragEvent,
@@ -31,11 +31,14 @@ import { visiblePageCount } from './counts'
 import { useI18n } from './locale'
 import type { I18n, StringKey } from './locale'
 import { ConfirmDialog } from './ConfirmDialog'
-import { SettingsModal } from './SettingsModal'
 import type { SettingsTarget } from './SettingsModal'
-import { skillUpdateDue } from './IntegrationsPane'
+import { skillUpdateDue } from './skill-update'
 import { onFilesChanged } from './file-events'
 import { PersonIcon } from './PersonIcon'
+
+const SettingsModal = lazy(() =>
+  import('./SettingsModal').then((m) => ({ default: m.SettingsModal })),
+)
 
 import type { ProjectApi } from '@genoffice/project-store'
 
@@ -571,7 +574,7 @@ function FolderPicker({
   return (
     <div className="modal-overlay" onClick={onCancel}>
       <div
-        className="modal picker-modal"
+        className="home-modal picker-modal"
         role="dialog"
         aria-modal="true"
         aria-label={t('moveToFolderTitle')}
@@ -637,7 +640,7 @@ function ConflictPrompt({ names, onChoose }: ConflictPromptProps) {
   return (
     <div className="modal-overlay" onClick={() => onChoose('skip')}>
       <div
-        className="modal"
+        className="home-modal"
         role="dialog"
         aria-modal="true"
         aria-label={t('conflictTitle')}
@@ -708,7 +711,7 @@ function GroupPicker({ groups, count, onCancel, onPick, onCreate, onRemove }: Gr
   return (
     <div className="modal-overlay" onClick={onCancel}>
       <div
-        className="modal"
+        className="home-modal"
         role="dialog"
         aria-modal="true"
         aria-label={t('moveToGroupTitle')}
@@ -941,26 +944,28 @@ function AccountEntry({
   return (
     <div className="account-entry">
       {settingsOpen && (
-        <SettingsModal
-          status={status}
-          loggingOut={loggingOut}
-          loginWaiting={waiting}
-          loginUrl={authUrl}
-          urlCopied={urlCopied}
-          loginErrorText={errorText}
-          onOpenLoginUrl={openLoginUrl}
-          onCopyLoginUrl={copyLoginUrl}
-          onClose={() => setSettingsOpen(false)}
-          onFileSearchChange={onFileSearchSettingsChange}
-          onLogin={() => {
-            setSettingsOpen(false)
-            startLogin()
-          }}
-          onLogout={() => setConfirmSignOut(true)}
-          skillUpdateDue={skillUpdate}
-          onSkillUpdateDue={setSkillUpdate}
-          target={target}
-        />
+        <Suspense fallback={null}>
+          <SettingsModal
+            status={status}
+            loggingOut={loggingOut}
+            loginWaiting={waiting}
+            loginUrl={authUrl}
+            urlCopied={urlCopied}
+            loginErrorText={errorText}
+            onOpenLoginUrl={openLoginUrl}
+            onCopyLoginUrl={copyLoginUrl}
+            onClose={() => setSettingsOpen(false)}
+            onFileSearchChange={onFileSearchSettingsChange}
+            onLogin={() => {
+              setSettingsOpen(false)
+              startLogin()
+            }}
+            onLogout={() => setConfirmSignOut(true)}
+            skillUpdateDue={skillUpdate}
+            onSkillUpdateDue={setSkillUpdate}
+            target={target}
+          />
+        </Suspense>
       )}
       {confirmSignOut && (
         <ConfirmDialog
@@ -2676,7 +2681,7 @@ export function Home() {
             }
           }}
         >
-          <span className="col-check" onClick={(event) => event.stopPropagation()}>
+          <span className="col-check gs-controls" onClick={(event) => event.stopPropagation()}>
             <input
               type="checkbox"
               className="row-check"
@@ -3243,7 +3248,7 @@ export function Home() {
               className={`recent-table${folderSelectedPaths.length > 0 ? ' has-selection' : ''}`}
             >
               <div className="recent-columns">
-                <span className="col-check">
+                <span className="col-check gs-controls">
                   <input
                     type="checkbox"
                     checked={folderAllSelected}
@@ -3389,7 +3394,7 @@ export function Home() {
           ) : (
             <div className={`recent-table${selectedPaths.length > 0 ? ' has-selection' : ''}`}>
               <div className="recent-columns">
-                <span className="col-check">
+                <span className="col-check gs-controls">
                   <input
                     type="checkbox"
                     checked={allSelected}
@@ -3598,7 +3603,7 @@ export function Home() {
       {confirmDelete && (
         <div className="modal-overlay" onClick={() => setConfirmDelete(null)}>
           <div
-            className="modal"
+            className="home-modal"
             role="dialog"
             aria-modal="true"
             aria-label={t('deleteModalTitle')}
@@ -3639,7 +3644,7 @@ export function Home() {
       {confirmDeleteFolder && (
         <div className="modal-overlay" onClick={() => setConfirmDeleteFolder(null)}>
           <div
-            className="modal"
+            className="home-modal"
             role="dialog"
             aria-modal="true"
             aria-label={t('deleteFolderTitle')}
@@ -3666,7 +3671,7 @@ export function Home() {
       {confirmMissing && (
         <div className="modal-overlay" onClick={() => setConfirmMissing(null)}>
           <div
-            className="modal"
+            className="home-modal"
             role="dialog"
             aria-modal="true"
             aria-label={t('missingFileTitle')}

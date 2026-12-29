@@ -1,4 +1,4 @@
-import { textOf, turnOf, type Board } from '../shared/board'
+import { textOf, turnOf, type Canvas } from '../shared/board'
 import { libraryEntry } from '../renderer/shape-library'
 import { laneAt } from '../renderer/swimlanes'
 
@@ -30,7 +30,10 @@ export interface DescribeScope {
 }
 
 /** The objects as a model or a command sees them: where, what kind, what they say. Pictures are left out. */
-export function describeBoard(board: Board, scope: DescribeScope = {}): BoardObject[] {
+export function describeBoard(
+  board: Pick<Canvas, 'shapes'>,
+  scope: DescribeScope = {},
+): BoardObject[] {
   const { ids, maxObjects = 200, maxEach = 1000 } = scope
   let remaining = scope.maxText ?? 12000
   const lanes = board.shapes.filter((shape) => shape.type === 'lane')

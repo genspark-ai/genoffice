@@ -47,6 +47,8 @@ Le menu dépend de l’endroit du clic droit:
 - Masques et dispositions: unifier polices, espaces réservés et arrière-plans; les nouvelles diapositives héritent de la disposition choisie.
 - Les couleurs et polices du thème suivent le thème.
 
+- **Taille des diapositives et masque** : formats de papier A4/A3, orientation portrait et tailles de diapositives personnalisées ; le masque des diapositives possède son propre ruban d’édition pour zones de texte, formes et lignes, et les polycopiés 4 ou 9 par page proposent une option d’ordre des diapositives.
+
 ## Génération par IA
 
 - La carte AI Slides de l’accueil: donnez un sujet ou un plan et l’IA construit le diaporama; si la génération dans le cloud échoue, elle bascule sur la génération locale.
@@ -57,6 +59,7 @@ Le menu dépend de l’endroit du clic droit:
 
 - **Exporter en PDF**: rastérisation page par page dans une fenêtre masquée, avec progression et garde-fou de délai pour les gros diaporamas.
 - Export d’images: un PNG par page.
+- **Diaporama ▸ Enregistrer** fait le récit du diaporama diapositive par diapositive ; les présentations peuvent contenir de vrais modèles 3D qui tournent dans l’éditeur, et l’export d’images propose JPG en plus de PNG.
 - Présentation en plein écran là où la version le permet.
 
 ## Enregistrement

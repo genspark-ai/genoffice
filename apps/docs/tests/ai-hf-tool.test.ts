@@ -142,6 +142,22 @@ describe('header/footer context', () => {
     expect(ctx).toContain('multiple sections')
   })
 
+  it('lists text-box and bound-control text as read-only', () => {
+    const editor = createEditor()
+    const ctx = buildDocumentContext(
+      editor,
+      undefined,
+      emptyState({ header: 'Above', readOnly: { header: 'In the box\nBound title' } }),
+    )
+    expect(ctx).toContain('- header: "Above" | footer: (empty)')
+    expect(ctx).toContain(
+      '- read-only text of text boxes / bound controls (set_header_footer cannot change it): header "In the box\\nBound title"',
+    )
+    expect(buildDocumentContext(editor, undefined, emptyState({ header: 'Above' }))).not.toContain(
+      'read-only text',
+    )
+  })
+
   it('omits the section when no hf state is provided', () => {
     const editor = createEditor()
     expect(buildDocumentContext(editor)).not.toContain('Headers & footers')

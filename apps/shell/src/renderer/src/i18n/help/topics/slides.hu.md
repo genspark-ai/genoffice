@@ -46,6 +46,7 @@ A menü attól függ, hova kattintasz jobb gombbal:
 - Szövegdobozok, alakzatok (kitöltés/körvonal/árnyék), képek (körbevágás/csere), táblázatok, diagramok (oszlop/sáv/vonal/kör..., szerkeszthető adatokkal).
 - Minták és elrendezések: egységesítik a betűtípusokat, a helyőrzőket és a háttereket; az új diák a kiválasztott elrendezést öröklik.
 - A téma színei és betűtípusai a témát követik.
+- **Diaméret és diaminta**: A4/A3 papírméret, álló tájolás és egyedi diaméretek; a diamintának saját szerkesztő menüszalagja van szövegdobozokhoz, alakzatokhoz és vonalakhoz, a 4-es és 9-es kéziratok pedig kínálnak dia-sorrendi opciót.
 
 ## AI-generálás
 
@@ -57,6 +58,7 @@ A menü attól függ, hova kattintasz jobb gombbal:
 
 - **Exportálás PDF-ként**: oldalankénti raszterizálás rejtett ablakban, nagy bemutatóknál előrehaladásjelzővel és időtúllépés-figyelővel.
 - Exportálás képként: oldalankénti PNG.
+- **Diavetítés ▸ Felvétel** diaról diára meséli el a vetítést; a bemutatók valódi 3D-modelleket is tartalmazhatnak, amelyek a szerkesztőben forognak, a képexport pedig a PNG mellett JPG-t is kínál.
 - Teljes képernyős vetítés, ha az adott verzió támogatja.
 
 ## Mentés

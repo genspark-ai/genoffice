@@ -29,6 +29,9 @@ export interface VsdxDrawText {
   color: string
   bold?: boolean
   italic?: boolean
+  underline?: boolean
+  /** the height of a line as a share of the letter size; Visio's own when absent */
+  lineHeight?: number
   align: VisioTextAlign
   vertical: VisioTextVertical
   /** the block the text is laid out in, in page px; the shape's box when absent */
@@ -117,7 +120,20 @@ const IMAGE_TYPES: Record<string, { extension: string; compression: string }> = 
 }
 
 const DASH_PATTERN: Record<VisioDash, number> = { none: 0, solid: 1, dash: 2, dot: 3, dashDot: 4 }
-const ARROW_TYPE: Record<VisioArrowHead, number> = { open: 1, triangle: 4, oval: 10, diamond: 11 }
+const ARROW_TYPE: Record<VisioArrowHead, number> = {
+  open: 1,
+  triangle: 4,
+  oval: 10,
+  diamond: 11,
+  hollowTriangle: 14,
+  hollowDiamond: 22,
+  one: 24,
+  onlyOne: 25,
+  many: 27,
+  oneOrMany: 28,
+  zeroOrMany: 29,
+  zeroOrOne: 30,
+}
 const ALIGN: Record<VisioTextAlign, number> = { left: 0, center: 1, right: 2, justify: 3 }
 const VERTICAL: Record<VisioTextVertical, number> = { top: 0, middle: 1, bottom: 2 }
 
@@ -163,7 +179,11 @@ interface PageBuild {
   extensions: Set<string>
 }
 
-// A radial gradient is written as the legacy pattern that starts from the same corner.
+const corner = (gradient: Extract<VisioGradient, { kind: 'radial' }>): number | undefined =>
+  gradient.cx !== 0.5 || gradient.cy !== 0.5
+    ? (gradient.cx > 0.5 ? 1 : 0) + (gradient.cy > 0.5 ? 2 : 0)
+    : undefined
+
 function gradientCells(gradient: VisioGradient): Cells {
   if (gradient.kind === 'linear') {
     return [
@@ -172,13 +192,31 @@ function gradientCells(gradient: VisioGradient): Cells {
       ['FillGradientAngle', (gradient.angle * Math.PI) / 180],
     ]
   }
-  const { cx, cy } = gradient
-  const corner = cx !== 0.5 || cy !== 0.5
-  const at = (cx > 0.5 ? 1 : 0) + (cy > 0.5 ? 2 : 0)
+  const at = corner(gradient)
   return [
-    ['FillPattern', corner ? 36 + at : 40],
     ['FillGradientEnabled', 1],
-    ['FillGradientDir', corner ? [7, 6, 4, 3][at] : 5],
+    ['FillGradientDir', at === undefined ? 5 : [7, 6, 4, 3][at]],
+  ]
+}
+
+// the two-colour patterns of Visio before 2013, by the angle each runs at
+const LINEAR_PATTERN = [25, 31, 28, 32, 27, 34, 30, 33]
+
+// What a reader that knows no gradient stops draws instead: the nearest two-colour pattern,
+// from the shape's own fill to the last stop.
+function legacyFill(gradient: VisioGradient): Cells {
+  const to = color(gradient.stops.at(-1)?.color)
+  if (to === null) return [['FillPattern', 1]]
+  const at = gradient.kind === 'radial' ? corner(gradient) : undefined
+  const pattern =
+    gradient.kind === 'linear'
+      ? LINEAR_PATTERN[Math.round(gradient.angle / 45) % 8]
+      : at === undefined
+        ? 40
+        : 36 + at
+  return [
+    ['FillBkgnd', to],
+    ['FillPattern', pattern],
   ]
 }
 
@@ -233,12 +271,16 @@ function textCells(text: VsdxDrawText, block: VisioBox, origin: VisioPoint): Cel
 function textSections(text: VsdxDrawText): string {
   const character: Cells = [
     ['Color', color(text.color) ?? '#000000'],
-    ['Style', (text.bold ? 1 : 0) | (text.italic ? 2 : 0)],
+    ['Style', (text.bold ? 1 : 0) | (text.italic ? 2 : 0) | (text.underline ? 4 : 0)],
     ['Size', inches(Math.max(1, text.size))],
   ]
   return (
     `<Section N="Character">${row(0, character)}</Section>` +
-    `<Section N="Paragraph">${row(0, [['HorzAlign', ALIGN[text.align]]])}</Section>`
+    `<Section N="Paragraph">${row(0, [
+      ['HorzAlign', ALIGN[text.align]],
+      // a negative spacing is a share of the letter size
+      ...(text.lineHeight ? ([['SpLine', -text.lineHeight]] as Cells) : []),
+    ])}</Section>`
   )
 }
 
@@ -335,7 +377,8 @@ function shapeXml(page: PageBuild, shape: VsdxDrawShape, parent: VisioPoint): st
     )
   } else if (!shape.children) {
     if (fill) {
-      list.push(['FillForegnd', fill], ['FillPattern', 1])
+      list.push(['FillForegnd', fill])
+      list.push(...(shape.gradient ? legacyFill(shape.gradient) : ([['FillPattern', 1]] as Cells)))
       const opacity = shape.fillOpacity
       if (opacity !== undefined && opacity >= 0 && opacity < 1)
         list.push(['FillForegndTrans', 1 - opacity])

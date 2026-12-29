@@ -94,6 +94,8 @@ describe('an answer to the question whether to go ahead', () => {
     for (const said of [
       "don't delete",
       "I'm not sure",
+      "I'm OK",
+      'I am okay now',
       'am I sure',
       'do not delete it',
       'delete the other one',

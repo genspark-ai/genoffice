@@ -9,6 +9,8 @@
  * A bare reference to a cell whose model value is null (a cleared cell, or a
  * `{ v: null }` install) has the same gap: getFirstCell finds the cell object,
  * skips the missing-cell 0, and yields NullValueObject.
+ * VLOOKUP, IF, IFERROR and others return the empty cell in an array of one cell.
+ * A blank result isn't saved either: the file keeps the value from before.
  *
  * Coercing at the root keeps intermediate semantics intact: `=IFERROR(H19,
  * "NA")&""` still concatenates the emptiness to "" before the root ever sees
@@ -23,6 +25,8 @@ interface VariantLike {
   isReferenceObject?(): boolean
   isArray?(): boolean
   isNull?(): boolean
+  getRowCount?(): number
+  getColumnCount?(): number
   getRangePosition?(): {
     startRow: number
     endRow: number
@@ -35,6 +39,14 @@ interface VariantLike {
 export function coerceNullResult<T>(variant: T): T | NumberValueObject {
   const value = variant as VariantLike | null | undefined
   if (value?.isValueObject?.() && !value.isArray?.() && value.isNull?.()) {
+    return NumberValueObject.create(0)
+  }
+  if (
+    value?.isArray?.() &&
+    value.getRowCount?.() === 1 &&
+    value.getColumnCount?.() === 1 &&
+    value.getFirstCell?.()?.isNull?.()
+  ) {
     return NumberValueObject.create(0)
   }
   // Single-cell reference root resolving to an empty (style-only) cell:

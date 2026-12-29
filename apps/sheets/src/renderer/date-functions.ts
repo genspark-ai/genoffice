@@ -1,9 +1,15 @@
 /**
- * TODAY, EDATE and EOMONTH as in Excel.
+ * TODAY, YEAR, MONTH, DAY, EDATE and EOMONTH as in Excel.
  *
  * Univer's TODAY takes the UTC date, although its NOW takes the local time. So
  * TODAY is still yesterday in China until 8:00, and already tomorrow in New
  * York from 19:00 on.
+ *
+ * Its YEAR, MONTH and DAY only take a text like 2026-01-31, and 2026/1/31 is
+ * midnight in local time for them, of which they take the UTC date. So it was
+ * 30 January in China and in most of Europe. EDATE took no text at all. And a
+ * time without a date was on 31 December, where Excel says 0 January: with 8
+ * hours in A1, =DAY(A1)*24+HOUR(A1) was 752.
  *
  * Its EDATE goes past the end of a shorter month: one month after 31 January
  * is 3 March. Excel stops at 28 February. For a negative number of months with
@@ -41,10 +47,13 @@ function changeEach(value: BaseValueObject, change: Change): BaseValueObject {
   return value.isArray() ? value.mapValue(change) : change(value, 0, 0)
 }
 
-function wholeMonths(months: BaseValueObject): BaseValueObject {
-  return changeEach(months, (value) =>
-    value.isNumber() ? NumberValueObject.create(Math.trunc(Number(value.getValue()))) : value,
-  )
+/// Days or months without their fraction. A text is the number or the date that
+/// it is in a calculation.
+function whole(argument: BaseValueObject, round: (value: number) => number): BaseValueObject {
+  return changeEach(argument, (value) => {
+    const number = value.isString() ? value.convertToNumberObjectValue() : value
+    return number.isNumber() ? NumberValueObject.create(round(Number(number.getValue()))) : number
+  })
 }
 
 /// The cell of an argument that belongs to a cell of the result. A single row or
@@ -73,11 +82,24 @@ export function createDateFunctions(): BaseFunction[] {
     }
   }
 
+  const { YEAR, MONTH, DAY } = FUNCTION_NAMES_DATE
+  const parts = [YEAR, MONTH, DAY].flatMap((name) => {
+    const Part = builtin(name)
+    if (!Part) return []
+    class PartOfDay extends Part {
+      override calculate(date: BaseValueObject): Result {
+        return super.calculate(whole(date, Math.floor))
+      }
+    }
+    return new PartOfDay(name)
+  })
+
   class EdateWithinMonth extends Edate {
     override calculate(start: BaseValueObject, months: BaseValueObject): Result {
-      const result = super.calculate(start, wholeMonths(months)) as BaseValueObject
+      const date = whole(start, Math.floor)
+      const result = super.calculate(date, whole(months, Math.trunc)) as BaseValueObject
       return changeEach(result, (value, row, column) => {
-        const from = argumentAt(start, row, column)
+        const from = argumentAt(date, row, column)
         if (!value.isNumber() || !from.isNumber()) return value
         const serial = Number(value.getValue())
         const day = dayOfMonth(serial)
@@ -90,12 +112,13 @@ export function createDateFunctions(): BaseFunction[] {
 
   class EomonthOfWholeMonths extends Eomonth {
     override calculate(start: BaseValueObject, months: BaseValueObject): Result {
-      return super.calculate(start, wholeMonths(months))
+      return super.calculate(start, whole(months, Math.trunc))
     }
   }
 
   return [
     new LocalToday(FUNCTION_NAMES_DATE.TODAY),
+    ...parts,
     new EdateWithinMonth(FUNCTION_NAMES_DATE.EDATE),
     new EomonthOfWholeMonths(FUNCTION_NAMES_DATE.EOMONTH),
   ]

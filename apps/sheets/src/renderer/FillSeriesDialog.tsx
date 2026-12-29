@@ -9,6 +9,7 @@ import {
 } from './fill-series'
 import type { FillSeriesContext } from './fill-series-apply'
 import { type StringKey, useI18n } from './i18n/locale'
+import { type FieldFailure, useErrorSlot, useInputError } from './error-slot'
 import { useModalDialog } from './modal-dialog'
 
 const DIRECTIONS: readonly [FillSeriesDirection, string][] = [
@@ -48,15 +49,32 @@ export function FillSeriesDialog({
   const [trend, setTrend] = useState(false)
   const [step, setStep] = useState('1')
   const [stop, setStop] = useState('')
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useInputError<FieldFailure<'step' | 'stop'>>([
+    direction,
+    type,
+    dateUnit,
+    trend,
+    step,
+    stop,
+  ])
 
   const stepValue = parseSeriesNumber(step, false)
   const stopValue = parseSeriesNumber(stop, type === 'date', context.date1904)
   const trendable = type === 'linear' || type === 'growth'
-  const valid =
-    (trend && trendable) || (stepValue !== null && (stop.trim() === '' || stopValue !== null))
 
   const apply = (): void => {
+    if (!(trend && trendable)) {
+      if (stepValue === null) {
+        setError({ field: 'step', text: t('dlgSizeNumber') })
+        return
+      }
+      if (stop.trim() !== '' && stopValue === null) {
+        // the stop of a date series may be a date
+        const text = t(type === 'date' ? 'dlgAdvFilterNeedValue1' : 'dlgSizeNumber')
+        setError({ field: 'stop', text })
+        return
+      }
+    }
     const failure = onApply({
       direction,
       type,
@@ -66,10 +84,11 @@ export function FillSeriesDialog({
       stop: trend && trendable ? null : stopValue,
       date1904: context.date1904,
     })
-    if (failure) setError(failure)
+    if (failure) setError({ field: null, text: failure })
     else onClose()
   }
 
+  const { slot, invalid } = useErrorSlot(error)
   const modal = useModalDialog(onClose)
   const radioGroup = <T extends string>(
     name: string,
@@ -78,85 +97,99 @@ export function FillSeriesDialog({
     value: T,
     onChange: (next: T) => void,
     disabled = false,
+    after: React.ReactNode = null,
   ): React.JSX.Element => (
-    <fieldset className="dialog-fieldset" disabled={disabled}>
-      <legend>{label}</legend>
-      {choices.map(([choice, key]) => (
-        <label key={choice} className="dialog-check">
-          <input
-            type="radio"
-            name={name}
-            checked={value === choice}
-            onChange={() => onChange(choice)}
-          />
-          {t(key as StringKey)}
-        </label>
-      ))}
-    </fieldset>
+    <section className="dlg-group" role="radiogroup" aria-label={label}>
+      <h3>{label}</h3>
+      <div className="dlg-check-list">
+        {choices.map(([choice, key]) => (
+          <label key={choice} className="dlg-check">
+            <input
+              type="radio"
+              name={name}
+              checked={value === choice}
+              disabled={disabled}
+              onChange={() => onChange(choice)}
+            />
+            {t(key as StringKey)}
+          </label>
+        ))}
+      </div>
+      {after}
+    </section>
   )
 
   return (
-    <div className="dialog-backdrop" onClick={onClose}>
+    <div className="modal-backdrop dialog-backdrop">
       <div
-        className="format-cells-dialog fill-series-dialog"
+        className="modal dlg series-dlg"
         role="dialog"
         {...modal}
         aria-label={t('dlgFillSeriesTitle')}
-        onClick={(event) => event.stopPropagation()}
       >
-        <header>{t('dlgFillSeriesTitle')}</header>
-        <section className="dialog-body">
-          <div className="fill-series-groups">
-            {radioGroup('fs-direction', t('dlgFsSeriesIn'), DIRECTIONS, direction, setDirection)}
-            {radioGroup('fs-type', t('dlgFsType'), TYPES, type, setType)}
-            {radioGroup(
-              'fs-unit',
-              t('dlgFsDateUnit'),
-              DATE_UNITS,
-              dateUnit,
-              setDateUnit,
-              type !== 'date',
-            )}
+        <h2>{t('dlgFillSeriesTitle')}</h2>
+        <div className="dlg-body">
+          <div className="dlg-panel">
+            <div className="dlg-columns">
+              {radioGroup(
+                'fs-direction',
+                t('dlgFsSeriesIn'),
+                DIRECTIONS,
+                direction,
+                setDirection,
+                false,
+                <label className="dlg-check">
+                  <input
+                    type="checkbox"
+                    checked={trend && trendable}
+                    disabled={!trendable}
+                    onChange={(event) => setTrend(event.target.checked)}
+                  />
+                  {t('dlgFsTrend')}
+                </label>,
+              )}
+              {radioGroup('fs-type', t('dlgFsType'), TYPES, type, setType)}
+              {radioGroup(
+                'fs-unit',
+                t('dlgFsDateUnit'),
+                DATE_UNITS,
+                dateUnit,
+                setDateUnit,
+                type !== 'date',
+              )}
+            </div>
+            <div className="dlg-grid dlg-one series-values">
+              <label className="dlg-field">
+                <span className="dlg-label">{t('dlgFsStepValue')}</span>
+                <input
+                  autoFocus
+                  value={step}
+                  disabled={trend && trendable}
+                  {...invalid('step')}
+                  onChange={(event) => setStep(event.target.value)}
+                />
+              </label>
+              {slot('step')}
+              <label className="dlg-field">
+                <span className="dlg-label">{t('dlgFsStopValue')}</span>
+                <input
+                  value={stop}
+                  disabled={trend && trendable}
+                  {...invalid('stop')}
+                  onChange={(event) => setStop(event.target.value)}
+                />
+              </label>
+              {slot('stop')}
+            </div>
+            {slot('end')}
           </div>
-          <div className="dialog-grid">
-            <label className="dialog-check dialog-span">
-              <input
-                type="checkbox"
-                checked={trend && trendable}
-                disabled={!trendable}
-                onChange={(event) => setTrend(event.target.checked)}
-              />
-              {t('dlgFsTrend')}
-            </label>
-            <label>
-              {t('dlgFsStepValue')}
-              <input
-                autoFocus
-                value={step}
-                disabled={trend && trendable}
-                onChange={(event) => setStep(event.target.value)}
-              />
-            </label>
-            <label>
-              {t('dlgFsStopValue')}
-              <input
-                value={stop}
-                disabled={trend && trendable}
-                onChange={(event) => setStop(event.target.value)}
-              />
-            </label>
-          </div>
-          {error && (
-            <p className="dialog-note dialog-error" role="alert">
-              {error}
-            </p>
-          )}
-        </section>
-        <div className="dialog-actions">
-          <button className="secondary" onClick={onClose}>
+        </div>
+        <div className="modal-actions">
+          <span className="dlg-actions-gap" />
+          <button type="button" onClick={onClose}>
             {t('dlgCancel')}
           </button>
-          <button className="primary-action" disabled={!valid} onClick={apply}>
+          <button type="button" className="primary" disabled={error !== null} onClick={apply}>
             {t('dlgOk')}
           </button>
         </div>

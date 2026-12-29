@@ -79,7 +79,7 @@ test('zoom 10–500, zoom dialog, page counter, view buttons and track changes',
     await editor.locator('.ribbon-tab', { hasText: /^View$/ }).click()
     await editor.locator('.rb-big:not(.rb-group-fold)', { hasText: /^Zoom$/ }).click()
     await dialog.waitFor()
-    await dialog.locator('button[type="button"]').click()
+    await dialog.getByRole('button', { name: 'Cancel', exact: true }).click()
     await expect(dialog).toHaveCount(0)
 
     // ---- status bar view buttons ----

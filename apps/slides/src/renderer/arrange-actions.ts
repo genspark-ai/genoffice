@@ -276,9 +276,10 @@ export async function setObjectsLocked(
   sourceIds: string[],
   locked: boolean,
   aspect = false,
-): Promise<void> {
+): Promise<Map<string, string>> {
   const { slide, current } = ctx
-  if (!slide || sourceIds.length === 0) return
+  const renewed = new Map<string, string>()
+  if (!slide || sourceIds.length === 0) return renewed
   const places = ctx.selectedIds.map((id) => slide.nodes.findIndex((n) => n.sourceId === id))
   const updated = await window.slidesApi.setObjectsLocked({
     slideIndex: current,
@@ -286,13 +287,15 @@ export async function setObjectsLocked(
     locked,
     ...(aspect ? { aspect } : {}),
   })
-  if (!updated) return
+  if (!updated) return renewed
   ctx.applySlide(current, updated)
   const kept = updated.nodes.length === slide.nodes.length
   ctx.setSelectedIds(
     kept ? places.flatMap((at) => (at >= 0 ? [updated.nodes[at]!.sourceId] : [])) : [],
   )
   ctx.setDirty(true)
+  if (kept) slide.nodes.forEach((n, i) => renewed.set(n.sourceId, updated.nodes[i]!.sourceId))
+  return renewed
 }
 
 /**

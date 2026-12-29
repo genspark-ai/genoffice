@@ -1958,7 +1958,7 @@ export function IconChangeChartType(props: IconProps) {
   )
 }
 
-/** AI feature glyphs shared by the ribbon Home tab and the canvas AI bar.
+/** AI feature glyphs of the ribbon's Genspark menu.
  * Fixed 1.5-unit stroke (not pinnedStroke) to keep the ribbon rendering,
  * where CSS sizes them; `size` is for other hosts. */
 function AiFeatureSvg({ size, children }: IconProps & { children: ReactNode }) {

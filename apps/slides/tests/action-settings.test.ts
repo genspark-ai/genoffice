@@ -1,4 +1,8 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
+
+// drawing a slide needs a canvas
+vi.mock('../src/renderer/SlideThumb', () => ({ SlideThumb: () => null }))
+
 import { linkableShows, sideOp, sideState } from '../src/renderer/components/ActionSettingsDialog'
 import { clipPixels } from '../src/renderer/components/ScreenshotDialog'
 import { dblClickActionFor } from '../src/renderer/dblclick-action'

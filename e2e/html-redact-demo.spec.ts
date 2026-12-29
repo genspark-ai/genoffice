@@ -67,12 +67,13 @@ async function rightClickSelection(page: import('@playwright/test').Page) {
   await expect(page.locator('[role="menu"]')).toBeVisible({ timeout: 15_000 })
 }
 
-async function hideSelection(page: import('@playwright/test').Page, label: string) {
+async function hideSelection(page: import('@playwright/test').Page, label?: string) {
   await page.locator('[role="menuitem"]').first().click()
   const dialog = page.locator('.redact-dialog')
   await expect(dialog).toBeVisible()
   const input = dialog.locator('input').first()
-  await input.fill(label)
+  if (label) await input.fill(label)
+  else label = await input.inputValue()
   // the marker the model will be shown, live
   await expect(dialog).toContainText(`{{${label}}}`)
   await dialog.locator('button').last().click()
@@ -111,13 +112,13 @@ test('a reader can withhold a value in the source view without changing the page
     // ── a value inside a <script> ──
     await selectWord(page, SCRIPT_SECRET)
     await rightClickSelection(page)
-    await hideSelection(page, 'inline key')
+    await hideSelection(page)
     await page.screenshot({ path: screenshotPath('html-4-script-marked') })
 
     // ── an attribute value ──
     await selectWord(page, ATTR_SECRET)
     await rightClickSelection(page)
-    await hideSelection(page, 'meta key')
+    await hideSelection(page)
 
     // save the way the reader would: the file already has a path, so ⌘/Ctrl+S
     // writes in place through the same serializer the app uses
@@ -129,8 +130,9 @@ test('a reader can withhold a value in the source view without changing the page
     const after = await readFile(htmlPath, 'utf8')
     // the marks are in the file…
     expect(after).toContain(`data-gx-redact="${LABEL}"`)
-    expect(after).toContain('/*gx:redact:')
-    expect(after).toMatch(/data-gx-redact-content="/)
+    // …the last two under the default names, one each
+    expect(after).toContain('/*gx:redact:Hidden content 1*/')
+    expect(after).toContain('data-gx-redact-content="Hidden content 2"')
     // …and so are the original values, because a mark never removes anything
     expect(after).toContain(TEXT_SECRET)
     expect(after).toContain(ATTR_SECRET)

@@ -1,8 +1,9 @@
 import { useRef, useState } from 'react'
+import type { ReactNode } from 'react'
 import { withStepName } from '../commands/undo-names'
 import type { Editor } from '@tiptap/core'
 import type { StyleInfo, StyleParaProps } from '@genoffice/docx-engine'
-import { Dropdown } from '@genoffice/ui'
+import { Dropdown, SpinField, stepOnGrid } from '@genoffice/ui'
 import { useI18n, type StringKey } from '../i18n/locale'
 import { setParaAttrs, activeParaAttrs } from './ribbon-tabs'
 import {
@@ -11,12 +12,15 @@ import {
   setParagraphDirection,
   setSelectionAlign,
 } from '../editor/direction'
-import { effectiveSizeHalfPoints } from '../editor/text-style-resolve'
+import { effectiveSizeHalfPoints, selectedFonts } from '../editor/text-style-resolve'
 import { textHasCjk } from '../line-metrics'
+import { cssRunFontFamily } from '../text-layout/font-rules'
 import { runUiOps } from '../ai/ops'
 import { collapsedByDefaultAt, setCollapsedByDefault } from '../editor/heading-collapse'
 import { useModalKeys } from './modal-keys'
 import { LengthInput } from './LengthInput'
+import { sampleTextOf } from './dialog-preview'
+import { ParagraphPreview } from './DialogPreviews'
 import { useMeasurement } from '../use-measurement'
 import {
   pickByUnit,
@@ -75,14 +79,14 @@ const TAB_LABELS: Record<Tab, StringKey> = {
   asian: 'appParaTabAsian',
 }
 
+/** what one press of a field's arrows adds, as in Word */
+const SPACE_STEP = { step: 6, min: 0, max: 400 }
+const LINE_PT_STEP = { step: 0.5, min: 1, max: 1584 }
+const LINE_MULTIPLE_STEP = { step: 0.5, min: 0.06, max: 132 }
+const BY_CHARS_STEP = { step: 0.5, min: 0, max: 100 }
+
 const FLAG_KEYS = ['widowControl', 'keepNext', 'keepLines', 'suppressLineNumbers'] as const
 type FlagKey = (typeof FLAG_KEYS)[number]
-const FLAG_LABELS: Record<FlagKey, StringKey> = {
-  widowControl: 'appParaWidowControl',
-  keepNext: 'appParaKeepWithNext',
-  keepLines: 'appParaKeepLines',
-  suppressLineNumbers: 'appParaSuppressLineNumbers',
-}
 type StyleFlagKey =
   FlagKey | 'pageBreakBefore' | 'contextualSpacing' | 'suppressAutoHyphens' | 'adjustRightInd'
 const STYLE_FLAG_KEYS = [
@@ -163,7 +167,27 @@ export function ParagraphDialog({
   // Escape with the focus on neither dialog still only leaves the question
   const modalKeys = useModalKeys(askingScope ? leaveScope : onClose)
   const attrs = activeParaAttrs(editor)
+  const [sampled] = useState(() => {
+    const { fontLatin, fontEastAsia } = selectedFonts(editor, styles)
+    return {
+      text: sampleTextOf(editor),
+      sizePt: (effectiveSizeHalfPoints(editor, styles) ?? 22) / 2,
+      look:
+        fontLatin || fontEastAsia
+          ? { fontFamily: cssRunFontFamily(fontLatin, fontEastAsia) }
+          : undefined,
+    }
+  })
   const [tab, setTab] = useState<Tab>('indents')
+  // the first tab is the largest: the others keep its size, so the dialog stays in place
+  const panel = useRef<HTMLDivElement>(null)
+  const [panelSize, setPanelSize] = useState<{ minWidth: number; minHeight: number }>()
+  const pickTab = (next: Tab) => {
+    const el = panel.current
+    if (tab === 'indents' && el)
+      setPanelSize({ minWidth: el.offsetWidth, minHeight: el.offsetHeight })
+    setTab(next)
+  }
   const paraStyle =
     (typeof attrs.styleId === 'string' && styles?.get(attrs.styleId)) ||
     (styles && [...styles.values()].find((s) => s.type === 'paragraph' && s.isDefault)) ||
@@ -277,7 +301,7 @@ export function ParagraphDialog({
   }
 
   const check = (key: StyleFlagKey | OwnFlagKey, label: string) => (
-    <label className="font-check">
+    <label className="dlg-check">
       <input
         type="checkbox"
         name={key}
@@ -288,51 +312,275 @@ export function ParagraphDialog({
     </label>
   )
 
-  const indentInput = (
-    label: string,
-    value: number,
-    set: (v: number) => void,
-    min = -pageWidth,
-  ) => (
-    <label>
-      {label}
-      <span className="para-num">
+  const field = (label: string, control: ReactNode) => (
+    <label className="dlg-field">
+      <span className="dlg-label">{label}</span>
+      {control}
+    </label>
+  )
+
+  const indentInput = (label: string, value: number, set: (v: number) => void) =>
+    field(
+      label,
+      <SpinField>
         <LengthInput
           value={value}
-          min={min}
+          min={-pageWidth}
           max={pageWidth}
           ariaLabel={label}
           live
           onCommit={(twips) => set(twips ?? 0)}
         />
-      </span>
-    </label>
-  )
+      </SpinField>,
+    )
 
-  const numInput = (label: string, value: number, set: (v: number) => void) => (
-    <label>
-      {label}
-      <span className="para-num">
+  const numInput = (label: string, value: number, set: (v: number) => void) =>
+    field(
+      label,
+      <SpinField unit="pt" onStep={(d) => set(stepOnGrid(value, d, SPACE_STEP))}>
         <input
           type="number"
-          min={0}
-          max={400}
+          min={SPACE_STEP.min}
+          max={SPACE_STEP.max}
+          aria-label={label}
           value={value}
           onChange={(e) => set(Math.max(0, Number(e.target.value) || 0))}
         />
-        <span className="para-unit">pt</span>
-      </span>
-    </label>
+      </SpinField>,
+    )
+
+  const lineValueInput = () => {
+    const label = t('appLineValue')
+    if (line.choice === 'exact' || line.choice === 'atLeast')
+      return field(
+        label,
+        <SpinField
+          unit="pt"
+          onStep={(d) => setLine({ ...line, pt: stepOnGrid(line.pt, d, LINE_PT_STEP) })}
+        >
+          <input
+            type="number"
+            min={LINE_PT_STEP.min}
+            max={LINE_PT_STEP.max}
+            step={LINE_PT_STEP.step}
+            aria-label={label}
+            value={line.pt}
+            onChange={(e) => setLine({ ...line, pt: Math.max(0, Number(e.target.value) || 0) })}
+          />
+        </SpinField>,
+      )
+    const off = line.choice !== 'multiple'
+    return field(
+      label,
+      <SpinField
+        disabled={off}
+        onStep={(d) =>
+          setLine({ ...line, multiple: stepOnGrid(line.multiple, d, LINE_MULTIPLE_STEP) })
+        }
+      >
+        <input
+          type="number"
+          min={LINE_MULTIPLE_STEP.min}
+          max={LINE_MULTIPLE_STEP.max}
+          step={0.01}
+          aria-label={label}
+          disabled={off}
+          value={off ? '' : line.multiple}
+          onChange={(e) =>
+            setLine({
+              ...line,
+              multiple: Math.round(Math.max(0.06, Number(e.target.value) || 1) * 100) / 100,
+            })
+          }
+        />
+      </SpinField>,
+    )
+  }
+
+  const byInput = () => {
+    const label = t('appParaBy')
+    const off = special.special === 'none'
+    const setChars = (chars: number) =>
+      setSpecial((p) => ({ ...p, by: Math.round(Math.min(100, Math.max(0, chars)) * 100) }))
+    return field(
+      label,
+      <span className="dlg-by">
+        {special.unit === 'chars' ? (
+          <SpinField
+            disabled={off}
+            onStep={(d) => setChars(stepOnGrid(special.by / 100, d, BY_CHARS_STEP))}
+          >
+            <input
+              type="number"
+              min={0.01}
+              max={BY_CHARS_STEP.max}
+              step={BY_CHARS_STEP.step}
+              disabled={off}
+              aria-label={label}
+              value={special.by / 100}
+              onChange={(e) => setChars(Number(e.target.value) || 0)}
+            />
+          </SpinField>
+        ) : (
+          <SpinField disabled={off}>
+            <LengthInput
+              value={off ? null : special.by}
+              min={0}
+              max={pageWidth}
+              disabled={off}
+              ariaLabel={label}
+              live
+              onCommit={(twips) => setSpecial((prev) => ({ ...prev, by: twips ?? 0 }))}
+            />
+          </SpinField>
+        )}
+        <Dropdown
+          value={special.unit === 'chars' ? 'chars' : 'cm'}
+          ariaLabel={t('appParaUnitChars')}
+          disabled={special.special !== 'firstLine'}
+          options={[
+            // the absolute length, in the app-wide unit (an inch mark alone reads poorly)
+            { value: 'cm', label: measure.unit === 'in' ? 'in' : measure.suffix },
+            { value: 'chars', label: t('appParaUnitChars') },
+          ]}
+          onPick={(u) => setSpecial((prev) => pickByUnit(prev, u as SpecialByUnit))}
+        />
+      </span>,
+    )
+  }
+
+  const indentsTab = () => (
+    <>
+      <section className="dlg-group">
+        <h3>{t('ribbonPropGeneral')}</h3>
+        <div className="dlg-grid">
+          {field(
+            t('appAlignment'),
+            <Dropdown
+              value={align}
+              ariaLabel={t('appAlignment')}
+              options={ALIGN_OPTIONS.map((o) => ({ value: o.key, label: t(o.nameKey) }))}
+              onPick={setAlign}
+            />,
+          )}
+          {field(
+            t('appParaOutlineLevel'),
+            <Dropdown
+              value={String(outline)}
+              ariaLabel={t('appParaOutlineLevel')}
+              disabled={!initOutline.editable}
+              options={[
+                { value: '0', label: t('appParaOutlineBody') },
+                ...Array.from({ length: 9 }, (_, i) => ({
+                  value: String(i + 1),
+                  label: t('appParaOutlineLevelN', { n: i + 1 }),
+                })),
+              ]}
+              onPick={(v) => setOutline(Number(v))}
+            />,
+          )}
+          <label className="dlg-check dlg-beside">
+            <input
+              type="checkbox"
+              name="collapsed"
+              disabled={!canCollapse}
+              checked={canCollapse && collapsed}
+              onChange={(e) => setCollapsed(e.target.checked)}
+            />
+            {t('appParaCollapsedByDefault')}
+          </label>
+          {showDirection &&
+            field(
+              t('ribbonDocDirection'),
+              <Dropdown
+                value={rtl ? 'rtl' : 'ltr'}
+                ariaLabel={t('ribbonDocDirection')}
+                options={[
+                  { value: 'rtl', label: t('appDirRtl') },
+                  { value: 'ltr', label: t('appDirLtr') },
+                ]}
+                onPick={(v) => pickDirection(v === 'rtl')}
+              />,
+            )}
+        </div>
+      </section>
+      <section className="dlg-group">
+        <h3>{t('appParaGroupIndentation')}</h3>
+        <div className="dlg-grid para-pairs">
+          {indentInput(
+            t(flags.mirrorIndents ? 'ribbonMarginInside' : 'appIndentLeft'),
+            indentLeft,
+            setIndentLeft,
+          )}
+          {indentInput(
+            t(flags.mirrorIndents ? 'ribbonMarginOutside' : 'appIndentRight'),
+            indentRight,
+            setIndentRight,
+          )}
+          {field(
+            t('appParaSpecial'),
+            <Dropdown
+              value={special.special}
+              ariaLabel={t('appParaSpecial')}
+              options={SPECIAL_OPTIONS.map((o) => ({ value: o.key, label: t(o.nameKey) }))}
+              onPick={(kind) => setSpecial((prev) => pickSpecial(prev, kind))}
+            />,
+          )}
+          {byInput()}
+        </div>
+        <div className="dlg-check-list">
+          {check('mirrorIndents', t('appParaMirrorIndents'))}
+          {check('adjustRightInd', t('appParaAdjustRightInd'))}
+        </div>
+      </section>
+      <section className="dlg-group">
+        <h3>{t('appParaGroupSpacing')}</h3>
+        <div className="dlg-grid para-pairs">
+          {numInput(t('appParaBefore'), spaceBefore, setSpaceBefore)}
+          {numInput(t('appParaAfter'), spaceAfter, setSpaceAfter)}
+          {field(
+            t('appLineSpacingLabel'),
+            <Dropdown
+              value={line.choice}
+              ariaLabel={t('appLineSpacingLabel')}
+              options={LINE_SPACING_CHOICES.map((c) => ({ value: c.key, label: t(c.nameKey) }))}
+              onPick={(choice) => setLine((prev) => pickLineSpacing(prev, choice))}
+            />,
+          )}
+          {lineValueInput()}
+        </div>
+        <div className="dlg-check-list">
+          {check('contextualSpacing', t('appParaNoSpaceSameStyle'))}
+          {check('snapToGrid', t('appParaSnapToGrid'))}
+        </div>
+      </section>
+    </>
+  )
+
+  const breaksTab = () => (
+    <>
+      <section className="dlg-group">
+        <h3>{t('appParaGroupPagination')}</h3>
+        <div className="dlg-check-list">
+          {check('widowControl', t('appParaWidowControl'))}
+          {check('keepNext', t('appParaKeepWithNext'))}
+          {check('keepLines', t('appParaKeepLines'))}
+          {check('pageBreakBefore', t('appParaPageBreakBefore'))}
+        </div>
+      </section>
+      <section className="dlg-group">
+        <h3>{t('appParaGroupExceptions')}</h3>
+        <div className="dlg-check-list">
+          {check('suppressLineNumbers', t('appParaSuppressLineNumbers'))}
+          {check('suppressAutoHyphens', t('appParaDontHyphenate'))}
+        </div>
+      </section>
+    </>
   )
 
   return (
-    <div
-      className="modal-backdrop"
-      ref={modalKeys.ref}
-      onKeyDown={modalKeys.onKeyDown}
-      onMouseDown={(e) => e.target === e.currentTarget && onClose()}
-    >
-      <div className="modal">
+    <div className="modal-backdrop" ref={modalKeys.ref} onKeyDown={modalKeys.onKeyDown}>
+      <div className="modal dlg para-dialog" role="dialog" aria-label={t('appParagraph')}>
         <h2>{t('appParagraph')}</h2>
         <div className="dlg-tabs" role="tablist">
           {(['indents', 'breaks', 'asian'] as const).map((k) => (
@@ -342,208 +590,43 @@ export function ParagraphDialog({
               role="tab"
               aria-selected={tab === k}
               className={tab === k ? 'active' : ''}
-              onClick={() => setTab(k)}
+              onClick={() => pickTab(k)}
             >
               {t(TAB_LABELS[k])}
             </button>
           ))}
         </div>
-        {tab === 'asian' ? (
-          <ParagraphAsianTab state={asian} onChange={setAsian} typography={typography} />
-        ) : tab === 'breaks' ? (
-          <div className="para-checks">
-            {FLAG_KEYS.map((k) => check(k, t(FLAG_LABELS[k])))}
-            {check('pageBreakBefore', t('appParaPageBreakBefore'))}
-            {check('suppressAutoHyphens', t('appParaDontHyphenate'))}
-          </div>
-        ) : (
-          <>
-            <div className="font-dialog-row">
-              <label>
-                {t('appAlignment')}
-                <Dropdown
-                  value={align}
-                  ariaLabel={t('appAlignment')}
-                  options={ALIGN_OPTIONS.map((o) => ({ value: o.key, label: t(o.nameKey) }))}
-                  onPick={setAlign}
-                />
-              </label>
-              <label>
-                {t('appLineSpacingLabel')}
-                <Dropdown
-                  value={line.choice}
-                  ariaLabel={t('appLineSpacingLabel')}
-                  options={LINE_SPACING_CHOICES.map((c) => ({ value: c.key, label: t(c.nameKey) }))}
-                  onPick={(choice) => setLine((prev) => pickLineSpacing(prev, choice))}
-                />
-              </label>
-              <label>
-                {t('appParaOutlineLevel')}
-                <Dropdown
-                  value={String(outline)}
-                  ariaLabel={t('appParaOutlineLevel')}
-                  disabled={!initOutline.editable}
-                  options={[
-                    { value: '0', label: t('appParaOutlineBody') },
-                    ...Array.from({ length: 9 }, (_, i) => ({
-                      value: String(i + 1),
-                      label: t('appParaOutlineLevelN', { n: i + 1 }),
-                    })),
-                  ]}
-                  onPick={(v) => setOutline(Number(v))}
-                />
-              </label>
-            </div>
-            {showDirection && (
-              <div className="font-dialog-row">
-                <label>
-                  {t('ribbonDocDirection')}
-                  <Dropdown
-                    value={rtl ? 'rtl' : 'ltr'}
-                    ariaLabel={t('ribbonDocDirection')}
-                    options={[
-                      { value: 'rtl', label: t('appDirRtl') },
-                      { value: 'ltr', label: t('appDirLtr') },
-                    ]}
-                    onPick={(v) => pickDirection(v === 'rtl')}
-                  />
-                </label>
-              </div>
+        <div className="dlg-body">
+          <div
+            className="dlg-panel para-panel"
+            ref={panel}
+            style={tab === 'indents' ? undefined : panelSize}
+          >
+            {tab === 'asian' ? (
+              <ParagraphAsianTab state={asian} onChange={setAsian} typography={typography} />
+            ) : tab === 'breaks' ? (
+              breaksTab()
+            ) : (
+              indentsTab()
             )}
-            <div className="para-checks">
-              <label className="font-check">
-                <input
-                  type="checkbox"
-                  name="collapsed"
-                  disabled={!canCollapse}
-                  checked={canCollapse && collapsed}
-                  onChange={(e) => setCollapsed(e.target.checked)}
-                />
-                {t('appParaCollapsedByDefault')}
-              </label>
-            </div>
-            <div className="font-dialog-row">
-              {line.choice === 'exact' || line.choice === 'atLeast' ? (
-                <label>
-                  {t('appLineValue')}
-                  <span className="para-num">
-                    <input
-                      type="number"
-                      min={1}
-                      max={1584}
-                      step={0.5}
-                      value={line.pt}
-                      onChange={(e) =>
-                        setLine({ ...line, pt: Math.max(0, Number(e.target.value) || 0) })
-                      }
-                    />
-                    <span className="para-unit">pt</span>
-                  </span>
-                </label>
-              ) : (
-                <label>
-                  {t('appLineValue')}
-                  <span className="para-num">
-                    <input
-                      type="number"
-                      min={0.06}
-                      max={132}
-                      step={0.01}
-                      disabled={line.choice !== 'multiple'}
-                      value={line.choice === 'multiple' ? line.multiple : ''}
-                      onChange={(e) =>
-                        setLine({
-                          ...line,
-                          multiple:
-                            Math.round(Math.max(0.06, Number(e.target.value) || 1) * 100) / 100,
-                        })
-                      }
-                    />
-                    <span className="para-unit">×</span>
-                  </span>
-                </label>
-              )}
-            </div>
-            <div className="font-dialog-row">
-              {indentInput(
-                t(flags.mirrorIndents ? 'ribbonMarginInside' : 'appIndentLeft'),
-                indentLeft,
-                setIndentLeft,
-              )}
-              {indentInput(
-                t(flags.mirrorIndents ? 'ribbonMarginOutside' : 'appIndentRight'),
-                indentRight,
-                setIndentRight,
-              )}
-            </div>
-            <div className="para-checks">{check('mirrorIndents', t('appParaMirrorIndents'))}</div>
-            <div className="font-dialog-row">
-              <label>
-                {t('appParaSpecial')}
-                <Dropdown
-                  value={special.special}
-                  ariaLabel={t('appParaSpecial')}
-                  options={SPECIAL_OPTIONS.map((o) => ({ value: o.key, label: t(o.nameKey) }))}
-                  onPick={(kind) => setSpecial((prev) => pickSpecial(prev, kind))}
-                />
-              </label>
-              <label>
-                {t('appParaBy')}
-                <span className="para-num">
-                  {special.unit === 'chars' ? (
-                    <input
-                      type="number"
-                      min={0.01}
-                      max={100}
-                      step={0.5}
-                      disabled={special.special === 'none'}
-                      aria-label={t('appParaBy')}
-                      value={special.by / 100}
-                      onChange={(e) =>
-                        setSpecial((p) => ({
-                          ...p,
-                          by: Math.round(
-                            Math.min(100, Math.max(0, Number(e.target.value) || 0)) * 100,
-                          ),
-                        }))
-                      }
-                    />
-                  ) : (
-                    <LengthInput
-                      value={special.special === 'none' ? null : special.by}
-                      min={0}
-                      max={pageWidth}
-                      disabled={special.special === 'none'}
-                      ariaLabel={t('appParaBy')}
-                      live
-                      onCommit={(twips) => setSpecial((prev) => ({ ...prev, by: twips ?? 0 }))}
-                    />
-                  )}
-                  <Dropdown
-                    value={special.unit === 'chars' ? 'chars' : 'cm'}
-                    ariaLabel={t('appParaUnitChars')}
-                    disabled={special.special !== 'firstLine'}
-                    options={[
-                      // the absolute length, in the app-wide unit (an inch mark alone reads poorly)
-                      { value: 'cm', label: measure.unit === 'in' ? 'in' : measure.suffix },
-                      { value: 'chars', label: t('appParaUnitChars') },
-                    ]}
-                    onPick={(u) => setSpecial((prev) => pickByUnit(prev, u as SpecialByUnit))}
-                  />
-                </span>
-              </label>
-            </div>
-            <div className="font-dialog-row">
-              {numInput(t('appSpaceBefore'), spaceBefore, setSpaceBefore)}
-              {numInput(t('appSpaceAfter'), spaceAfter, setSpaceAfter)}
-            </div>
-            <div className="para-checks para-checks-wide">
-              {check('contextualSpacing', t('appParaNoSpaceSameStyle'))}
-              {check('adjustRightInd', t('appParaAdjustRightInd'))}
-              {check('snapToGrid', t('appParaSnapToGrid'))}
-            </div>
-          </>
-        )}
+          </div>
+          <ParagraphPreview
+            text={sampled.text}
+            look={sampled.look}
+            sample={{
+              sizePt: sampled.sizePt,
+              align,
+              rtl,
+              indentLeft,
+              indentRight,
+              firstLine: specialAttrs().indentFirstLine ?? 0,
+              spaceBefore,
+              spaceAfter,
+              ...lineSpacingAttrs(line),
+              pageWidth,
+            }}
+          />
+        </div>
         <div className="modal-actions">
           {onTabs && (
             <button
@@ -567,6 +650,7 @@ export function ParagraphDialog({
               {t('ribbonSetAsDefault')}
             </button>
           )}
+          <span className="dlg-actions-gap" />
           <button className="btn-ghost" onClick={onClose}>
             {t('appCancel')}
           </button>

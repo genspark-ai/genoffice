@@ -38,7 +38,7 @@ describe('w14:textOutline', () => {
     expect(doc.blocks[0].runs?.[0].textOutline).toEqual({
       color: 'FF0000',
       widthPt: 0.75,
-      alpha: 0.4,
+      alpha: 0.6,
     })
   })
 
@@ -54,7 +54,7 @@ describe('w14:textOutline', () => {
     expect(doc.styles.get('IntenseEmphasis')?.display?.textOutline).toEqual({
       color: 'FF0000',
       widthPt: 0.75,
-      alpha: 0.4,
+      alpha: 0.6,
     })
     expect(doc.blocks[0].runs?.[0].styleId).toBe('IntenseEmphasis')
   })

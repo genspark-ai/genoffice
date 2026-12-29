@@ -24,6 +24,7 @@ Világos / sötét / rendszer szerinti. A „rendszer szerinti” az operációs
 - **AI-panel megnyitása új dokumentumokban** — kikapcsolva az új dokumentum összecsukott panellel indul, és egy kattintással előhívható.
 - Az **Összes dokumentum automatikus mentése** minden szerkesztőben alapértelmezetten bekapcsolja az automatikus mentést; egy-egy ablakban továbbra is kikapcsolhatod.
 - **Kizárt mappák** — e mappák fájljai nem kerülnek a legutóbbiakba, a keresésbe és a munkamenet-helyreállításba.
+- **Mértékegység**: az egész alkalmazásra egyszer állítható be, és minden szerkesztő követi; a kijelölésnél megjelenő lebegő AI-szerkesztő chip elrejthető, az utolsó munkamenet dokumentumai és ablakhelyzete pedig indításkor visszaállnak.
 - **Mentési hely** egy **Módosítás** gombbal, valamint az **Alapértelmezett alkalmazás Office-dokumentumokhoz**, amellyel a .docx / .xlsx / .pptx fájlokat a GenOffice-hoz rendelheted.
 
 ## AI média és keresés
@@ -46,6 +47,7 @@ A Beállításokban a GenOffice beállítható alapértelmezett kezelőként a .
 
 - Súgó ▸ Harmadik felek közleményei: az alkalmazással szállított nyílt forráskódú összetevők teljes licenclistája.
 - Súgó ▸ Frissítések keresése: kézi ellenőrzést indít; ha van újabb verzió, felajánlja a telepítést.
+- **Csendes frissítések**: a frissítések a háttérben letölthetők és kilépéskor telepíthetők, illetve az automatikus frissítés-ellenőrzés teljesen kikapcsolható.
 
 ## Bejelentkezés a Gensparkba
 

@@ -22,6 +22,8 @@ Elke editor kan het AI-paneel oproepen: selecteer iets, geef een instructie en z
 - **Start ▸ Ask AI** antwoordt uit uw bestanden met ster en citeert ze — het kennisbank-paneel heeft een eigen sectie in het hoofdstuk Start, en het AI-paneel van Docs heeft dezelfde vaardigheid.
 - In het Ask-invoerveld opent het typen van **@** de bestandskiezer van de kennisbank, om een bestand in de vraag te refereren.
 
+- **Alleen selectie / Regio voor AI selecteren** in Docs en PDF beperkt een verzoek tot een gekozen gebied (Slides, HTML en Markdown verbergen selecties zoals hieronder beschreven); LaTeX-wiskunde in chatantwoorden wordt met KaTeX weergegeven, en het Ask-paneel van de kennisbank behoudt zijn gespreksdraad.
+
 ## Terugdraaien en veiligheid
 
 - Het paneel in Docs houdt een **versielijst** bij: één momentopname per beurt, je kunt naar elke terug en die terugstap is zelf met Ctrl+Z ongedaan te maken. Momentopnamen blijven bestaan als je het document opnieuw opent.

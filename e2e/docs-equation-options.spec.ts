@@ -3,7 +3,7 @@
  * n-ary limit placement (settings.xml m:mathPr) move the display equations that
  * do not set their own, are saved, and come back on reopen and in the PDF.
  */
-import { test, expect, type ElectronApplication, type Page } from '@playwright/test'
+import { test, expect, type ElectronApplication, type Page, type Locator } from '@playwright/test'
 import JSZip from 'jszip'
 import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -93,6 +93,10 @@ async function pdfTextLeft(path: string): Promise<number> {
   return Math.min(...lefts)
 }
 
+/** a control works on the tab that shows it */
+const showTab = (dialog: Locator, name: string) =>
+  dialog.getByRole('tab', { name, exact: true }).click()
+
 test('Equation Options moves the display equations that follow the document, saves and reopens', async () => {
   test.setTimeout(240_000)
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'genoffice-e2e-equation-options-')))
@@ -150,6 +154,7 @@ test('Equation Options moves the display equations that follow the document, sav
     await expect(dialog.locator('input[name="wrap"]').first()).toBeChecked()
 
     // each line centred on its own
+    await showTab(dialog, 'Display math')
     await dialog.locator('select[name="defJc"]').selectOption('center')
     await dialog.locator('button.primary').click()
     await expect(dialog).toBeHidden()
@@ -165,6 +170,7 @@ test('Equation Options moves the display equations that follow the document, sav
     // left, one inch in, n-ary limits to the side
     await clickMenu(launched.app, ['Format', 'Equation Options…'])
     await expect(dialog).toBeVisible()
+    await showTab(dialog, 'Display math')
     await dialog.locator('select[name="defJc"]').selectOption('left')
     const leftMargin = dialog.getByLabel('Left margin:', { exact: true })
     await leftMargin.fill('1in')
@@ -214,6 +220,7 @@ test('Equation Options moves the display equations that follow the document, sav
     await expect(dialog.locator('input[name="dispDef"]')).toBeChecked()
 
     // off: the defaults step back and the equations follow their (left-aligned) paragraphs
+    await showTab(dialog, 'Display math')
     await dialog.locator('input[name="dispDef"]').uncheck()
     await expect(dialog.locator('select[name="defJc"]')).toBeDisabled()
     await dialog.locator('button.primary').click()
@@ -222,6 +229,7 @@ test('Equation Options moves the display equations that follow the document, sav
     expect((await placed(page))[1].lines[0].right).toBe(0)
 
     await clickMenu(launched.app, ['Format', 'Equation Options…'])
+    await showTab(dialog, 'Display math')
     await dialog.locator('input[name="dispDef"]').check()
     await dialog.locator('button.primary').click()
     await expect.poll(async () => (await placed(page))[0].lines[0].left).toBe(INCH)

@@ -8,6 +8,8 @@ import {
   AiWorkSession,
   GensparkRetryIcon,
   planWorkSessions,
+  aiReplyStyleSuffix,
+  ReplyStylePicker,
 } from '@genoffice/ui'
 import React, { useEffect, useRef, useState } from 'react'
 import {
@@ -52,7 +54,7 @@ import {
   styleRequest,
 } from '@genoffice/pipelines/slides/prompts'
 import { parseDeckStyle } from '@genoffice/pipelines/slides/deck-style'
-import { generatePage, pagePromptVariant } from './page-generate'
+import { generatePage, pagePromptVariant, pageRequestsWithCap } from './page-generate'
 import { createPageDraftBoard, createPageDraftFeed, type PageDraft } from './page-draft'
 import {
   buildFontMenu,
@@ -1150,15 +1152,14 @@ export function AiPanel({
         try {
           const res = await generatePage(userMsg, {
             variant,
-            // No cap of its own: a page takes the output cap of the settings, as the style and the outline do
-            llm: (user) => {
+            llm: pageRequestsWithCap(settingsRef.current, (user, cap) => {
               if (!built) draft.restart()
-              return runLlmOnce(sys, user, 120000, args.signal, undefined, {
+              return runLlmOnce(sys, user, 120000, args.signal, cap, {
                 cachePrefixChars: sharedChars,
                 ...(args.onResponseStarted ? { onStarted: args.onResponseStarted } : {}),
                 ...(built ? {} : { onText: draft.push }),
               })
-            },
+            }),
             build: async (specJson) => {
               const page = await window.slidesApi.localGeneratePage({
                 specJson: specFonts(specJson),
@@ -1402,7 +1403,7 @@ export function AiPanel({
     accessRef.current = access
     loopRef.current = new AgentLoop({
       transport: createElectronTransport(() => settingsRef.current),
-      systemSuffix: aiLangDirective,
+      systemSuffix: () => aiReplyStyleSuffix(aiLangDirective),
       skill: composeSkills('slides+files', '', [
         createSlidesSkill(access),
         createFilesSkill(availableAttachments, (path) => readAttachmentPathsRef.current.add(path)),
@@ -1552,10 +1553,13 @@ export function AiPanel({
     })
   }
 
+  const presetNonceRef = useRef(0)
   useEffect(() => {
-    if (!preset) return
+    // once per nonce: a StrictMode double run would take the run it has just started for another one
+    if (!preset || preset.nonce === presetNonceRef.current) return
+    presetNonceRef.current = preset.nonce
     // Attachments from the start screen: merge into attachments first (ref updated synchronously so this runWith can read them),
-    // then trigger the run. Deduplicated by path, safe under StrictMode double runs.
+    // then trigger the run. Deduplicated by path.
     if (preset.attachments && preset.attachments.length > 0) {
       const seen = new Set(attachmentsRef.current.map((a) => a.path))
       const merged = [
@@ -1565,12 +1569,18 @@ export function AiPanel({
       attachmentsRef.current = merged
       setAttachments(merged)
     }
-    if (preset.autoRun)
+    const running = loopRef.current?.busy || runStartingRef.current || qcRunningRef.current
+    if (preset.autoRun && !running)
       runWith(preset.text, preset.displayText, {
         slideShot: preset.slideShot ?? false,
         ...(preset.scope ? { scope: preset.scope } : {}),
       })
-    else {
+    else if (preset.autoRun) {
+      // a run is under way: the request waits in the composer as the user phrased it, after what is typed there
+      const waiting = preset.displayText ?? preset.text
+      setInput((typed) => (typed.trim() ? `${typed}\n${waiting}` : waiting))
+      inputRef.current?.focus()
+    } else {
       setInput(preset.text)
       inputRef.current?.focus()
     }
@@ -1961,7 +1971,7 @@ export function AiPanel({
           transport,
           pageIndex: page,
           screenshot: shot,
-          systemSuffix: aiLangDirective,
+          systemSuffix: () => aiReplyStyleSuffix(aiLangDirective),
           signal: controller.signal,
         })
         if (shot && result.error && isUnsupportedImageInputError(result.error)) {
@@ -1971,7 +1981,7 @@ export function AiPanel({
             transport,
             pageIndex: page,
             screenshot: null,
-            systemSuffix: aiLangDirective,
+            systemSuffix: () => aiReplyStyleSuffix(aiLangDirective),
             signal: controller.signal,
           })
         }
@@ -2636,6 +2646,7 @@ export function AiPanel({
                 onAddFile={() => void pickAttachments()}
                 onManage={() => void window.slidesApi.openSkillsSettings?.().catch(() => {})}
               />
+              <ReplyStylePicker lang={lang} />
               <AiModelPicker bridge={MODEL_BRIDGE} lang={lang} />
               {busy ? (
                 <button

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { oleCaption, oleFrameStyle, oleRenderKind } from '../src/renderer/ole-visual'
+import { oleCaption, oleFrameStyle, oleOpenNotice, oleRenderKind } from '../src/renderer/ole-visual'
 import { isEditableFileVisual } from '../src/renderer/WorkbookVisuals'
 import { workbookFileSchema, type WorkbookVisualObject } from '../src/shared/desktop-api'
 
@@ -97,5 +97,15 @@ describe('oleFrameStyle', () => {
     expect(oleFrameStyle({})).toEqual({})
     expect(oleFrameStyle({ lineColor: 'none', fillColor: 'none' })).toEqual({})
     expect(oleFrameStyle({ lineColor: '#1F4E79' })).toEqual({ border: '1px solid #1F4E79' })
+  })
+})
+
+describe('oleOpenNotice', () => {
+  it('speaks only when nothing opened and no dialog said why', () => {
+    expect(oleOpenNotice('opened')).toBeNull()
+    expect(oleOpenNotice('asked')).toBeNull()
+    expect(oleOpenNotice('linked')).toBe('appObjectLinked')
+    expect(oleOpenNotice('unreadable')).toBe('appObjectNotOpened')
+    expect(oleOpenNotice('failed')).toBe('appObjectNotOpened')
   })
 })

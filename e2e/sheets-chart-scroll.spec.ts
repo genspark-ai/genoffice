@@ -158,9 +158,10 @@ test('chart frames follow row and column changes without switching sheets', asyn
     // The chart spans rows 30–48 and columns 1–8. Change only interior cells.
     const originalHeight = await height()
     const rowHeight = await sheet.evaluate((s) => s.getRowHeight(34))
-    // The fixture starts with 18 equal rows. Use the rendered scale so the
-    // assertion also works at different zoom levels.
-    const scale = originalHeight / (18 * rowHeight)
+    // The ratio the grid draws at, so the assertion works at any zoom. Not the
+    // frame's height over its rows: the frame is a fixed inset smaller than they are.
+    const scale = await sheet.evaluate((s) => s.getZoom())
+    expect(Math.abs(originalHeight - 18 * rowHeight * scale)).toBeLessThanOrEqual(2)
     const taller = originalHeight + 4 * (150 - rowHeight) * scale
     await sheet.evaluate((s) => void s.setRowHeights(34, 4, 150))
     await expect.poll(height).toBeCloseTo(taller, 0)

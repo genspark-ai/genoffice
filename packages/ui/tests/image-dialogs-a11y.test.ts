@@ -24,7 +24,9 @@ const LABELS: ImageDialogLabels = {
   processFailed: 'process failed',
   cutoutTitle: 'Remove background',
   tolerance: 'Tolerance',
-  cutoutHint: (pct) => `${pct}%`,
+  cutoutHint: 'cutout hint',
+  cutoutRemoved: (pct) => ` ${pct}% removed`,
+  cutoutAlmostAll: 'Almost all of it would go',
   cropTitle: 'Crop',
   cropHint: 'hint',
 }
@@ -263,6 +265,12 @@ describe('shared CropDialog keyboard and focus', () => {
     expect(onApply).not.toHaveBeenCalled()
   })
 
+  it('stays open on a press outside it', () => {
+    mountCrop()
+    act(() => (host.querySelector('.gs-imgdlg-mask') as HTMLElement).click())
+    expect(onCancel).not.toHaveBeenCalled()
+  })
+
   it('names the dialog and marks it modal', () => {
     mountCrop()
     const dialog = host.querySelector('[role="dialog"]')!
@@ -328,6 +336,164 @@ describe('shared CropDialog keyboard and focus', () => {
     act(() => root.unmount())
     expect(document.activeElement).toBe(trigger)
     trigger.remove()
+  })
+})
+
+describe('when the work on the picture fails', () => {
+  class LoadedImage {
+    onload: (() => void) | null = null
+    onerror: (() => void) | null = null
+    naturalWidth = 4
+    naturalHeight = 4
+    set src(_value: string) {
+      this.onload?.()
+    }
+  }
+  class BrokenImage extends LoadedImage {
+    override set src(_value: string) {
+      this.onerror?.()
+    }
+  }
+  const apply = () => [...host.querySelectorAll('button')].at(-1)!
+  const alert = () => host.querySelector('[role="alert"]')?.textContent ?? null
+  /** the sentence stands under the preview, never on it, and the preview names it */
+  const expectUnderPreview = () => {
+    const stage = host.querySelector('.gs-imgdlg-stage')!
+    const sentence = host.querySelector('[role="alert"]')!
+    expect(stage.contains(sentence)).toBe(false)
+    expect(stage.nextElementSibling!.contains(sentence)).toBe(true)
+    expect(stage.classList.contains('failed')).toBe(true)
+    expect(sentence.id).not.toBe('')
+    expect(stage.getAttribute('aria-describedby')).toBe(sentence.id)
+  }
+  const removed = () =>
+    [...host.querySelectorAll<HTMLElement>('.gs-imgdlg-hint span')].find((e) =>
+      e.textContent!.includes('% removed'),
+    )!
+
+  const mount = (dialog: typeof CropDialog | typeof CutoutDialog, image: typeof LoadedImage) => {
+    vi.useFakeTimers()
+    vi.stubGlobal('Image', image)
+    vi.stubGlobal(
+      'ImageData',
+      class {
+        constructor(readonly data: Uint8ClampedArray) {}
+      },
+    )
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
+      drawImage() {},
+      putImageData() {},
+      getImageData: () => ({ data: new Uint8ClampedArray(64) }),
+    } as unknown as CanvasRenderingContext2D)
+    vi.spyOn(HTMLCanvasElement.prototype, 'toDataURL').mockImplementation(() => {
+      throw new Error('no memory')
+    })
+    act(() =>
+      root.render(createElement(dialog, { labels: LABELS, image: 'data:,x', onApply, onCancel })),
+    )
+  }
+  const press = () =>
+    act(() => {
+      apply().click()
+      vi.advanceTimersByTime(50)
+    })
+  afterEach(() => vi.useRealTimers())
+
+  it.each([
+    ['crop', CropDialog],
+    ['cutout', CutoutDialog],
+  ])('the %s starts on Apply, and Enter on a button is that button alone', (_name, dialog) => {
+    mount(dialog, LoadedImage)
+    expect(document.activeElement).toBe(apply())
+    const cancel = [...host.querySelectorAll('button')].at(-2)!
+    for (const button of [cancel, apply()]) {
+      button.focus()
+      const enter = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })
+      act(() => {
+        button.dispatchEvent(enter)
+        vi.advanceTimersByTime(50)
+      })
+      // left to the browser, which presses the focused button
+      expect(enter.defaultPrevented).toBe(false)
+    }
+    expect(alert()).toBeNull()
+  })
+
+  it.each([
+    ['crop', CropDialog],
+    ['cutout', CutoutDialog],
+  ])(
+    'the %s leaves the focus of a user who has moved on before the picture is in',
+    (_n, dialog) => {
+      let load = () => {}
+      class SlowImage extends LoadedImage {
+        override set src(_value: string) {
+          load = () => this.onload?.()
+        }
+      }
+      const extra = document.createElement('input')
+      mount(dialog, SlowImage)
+      expect(document.activeElement!.textContent).toBe('Cancel')
+      host.querySelector('.gs-imgdlg-body')!.append(extra)
+      extra.focus()
+      act(() => load())
+      expect(apply().disabled).toBe(false)
+      expect(document.activeElement).toBe(extra)
+    },
+  )
+
+  it('keeps the picture of the crop beside the message and turns Apply off', () => {
+    mount(CropDialog, LoadedImage)
+    expect(alert()).toBeNull()
+    press()
+    expect(alert()).toBe('process failed')
+    expectUnderPreview()
+    expect(host.querySelector('.gs-imgdlg-crop-view img')).not.toBeNull()
+    expect(apply().disabled).toBe(true)
+    expect(onApply).not.toHaveBeenCalled()
+    key(edge(host, 'w'), 'ArrowRight')
+    expect(alert()).toBeNull()
+    expect(host.querySelector('.gs-imgdlg-stage')!.hasAttribute('aria-describedby')).toBe(false)
+    expect(host.querySelector('.gs-imgdlg-error-slot')).not.toBeNull()
+    expect(apply().disabled).toBe(false)
+  })
+
+  it('keeps the picture of the cutout and hides the percentage in its room', () => {
+    mount(CutoutDialog, LoadedImage)
+    expect(removed().style.visibility).toBe('')
+    press()
+    expect(alert()).toBe('process failed')
+    expect(host.querySelector<HTMLElement>('canvas')!.style.display).toBe('block')
+    expect(removed().style.visibility).toBe('hidden')
+    expect(apply().disabled).toBe(true)
+  })
+
+  it('says nothing about pixels when the picture cannot be read', () => {
+    mount(CutoutDialog, BrokenImage)
+    expect(alert()).toBe('load failed')
+    expectUnderPreview()
+    expect(removed().style.visibility).toBe('hidden')
+    expect(host.querySelector('.gs-imgdlg-hint')!.textContent).toContain('cutout hint')
+    expect(apply().disabled).toBe(true)
+  })
+
+  it('keeps the room of a picture of known size that cannot be read', () => {
+    vi.stubGlobal('Image', BrokenImage)
+    const props = {
+      labels: LABELS,
+      image: 'data:,x',
+      size: { width: 1040, height: 520 },
+      onApply,
+      onCancel,
+    }
+    act(() => root.render(createElement(CutoutDialog, props)))
+    const canvas = host.querySelector('canvas')!
+    expect([canvas.width, canvas.height]).toEqual([520, 260])
+    expect([canvas.style.display, canvas.style.visibility]).toEqual(['block', 'hidden'])
+    act(() => root.render(createElement(CropDialog, props)))
+    const room = host.querySelector<HTMLElement>('.gs-imgdlg-stage > div')!
+    expect([room.style.width, room.style.height]).toEqual(['520px', '260px'])
+    expect(alert()).toBe('load failed')
   })
 })
 

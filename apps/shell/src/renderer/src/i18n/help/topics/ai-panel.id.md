@@ -21,6 +21,7 @@ Setiap editor bisa memunculkan panel AI: pilih sesuatu, beri instruksi, dan liha
 - **Markdown / HTML**: menulis ulang, mengembangkan, menerjemahkan.
 - **Beranda ▸ Ask AI** menjawab dari berkas berbintang Anda dan mengutipnya — panel basis pengetahuan punya bagiannya sendiri di bab Beranda, dan panel AI Docs membawa keterampilan yang sama.
 - Di kotak pertanyaan, mengetik **@** membuka pemilih berkas basis pengetahuan untuk merujuk sebuah berkas dalam pertanyaan.
+- **Hanya seleksi / Pilih area untuk AI** di Docs dan PDF membatasi permintaan ke area tertentu (Slides, HTML dan Markdown menyembunyikan seleksi seperti dijelaskan di bawah); matematika LaTeX dalam balasan obrolan dirender dengan KaTeX, dan panel Tanya basis pengetahuan mempertahankan utas percakapannya.
 
 ## Pengembalian dan keamanan
 

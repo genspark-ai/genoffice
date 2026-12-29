@@ -1,0 +1,238 @@
+/* Sheets dialogs, layout of their own: page setup, header and footer, print. The shared look is in dialogs.css. */
+
+/* Page margins: each field on its side of the page, header and footer at the corners */
+.page-margins-fields {
+  display: grid;
+  /* the lower fields' line for an error */
+  padding-bottom: 8px;
+  grid-template-areas:
+    '. top header'
+    'left page right'
+    '. bottom footer';
+  grid-template-columns: repeat(3, minmax(150px, 1fr));
+  gap: 16px;
+  align-items: center;
+  /* left and right are the page's own in every language */
+  direction: ltr;
+}
+
+[dir='rtl'] .page-margins-fields > .dlg-field {
+  direction: rtl;
+}
+
+/* a field's error lies in the gap under it */
+.modal.dlg .page-margins-fields > .dlg-field {
+  position: relative;
+}
+
+.modal.dlg .page-margins-fields .dlg-error-slot {
+  position: absolute;
+  top: calc(100% + 2px);
+  width: 100%;
+  margin: 0;
+}
+
+/* the page keeps clear of an error of the upper fields */
+.page-margins-fields > .dlg-field:nth-child(-n + 2) {
+  margin-bottom: 6px;
+}
+
+.page-margins-preview {
+  grid-area: page;
+}
+
+.page-margins-preview path {
+  fill: none;
+  stroke-width: 0.6;
+}
+
+.page-margins-guides {
+  stroke: var(--dlg-paper-ink-faint);
+}
+
+.page-margins-cells {
+  stroke: var(--dlg-paper-rule);
+}
+
+/* Header and footer */
+.hf-sample {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  /* long text is cut instead of widening the dialog */
+  width: 0;
+  min-width: 100%;
+  min-height: 38px;
+  margin-top: 12px;
+  padding: 10px 14px;
+  font-size: 12px;
+  line-height: 16px;
+  direction: ltr;
+}
+
+.hf-sample span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hf-sample span:nth-child(2) {
+  text-align: center;
+}
+
+.hf-sample span:nth-child(3) {
+  text-align: right;
+}
+
+.hf-codes {
+  display: flex;
+  margin-top: 12px;
+  flex-wrap: wrap;
+  gap: 6px;
+  width: 0;
+  min-width: 100%;
+}
+
+.hf-sections {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(180px, 1fr));
+  gap: 12px;
+}
+
+/* Print: the settings scroll on their own, the page keeps the rest of the window */
+.modal.dlg.print-dialog {
+  width: min(1040px, calc(100vw - 48px));
+  height: min(720px, calc(100vh - 48px));
+}
+
+.print-dialog > .dlg-body {
+  display: grid;
+  flex: 1 1 auto;
+  grid-template-rows: minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) max-content;
+  gap: 16px;
+  overflow: hidden;
+}
+
+.print-dialog .dlg-panel {
+  grid-row: 1;
+  grid-column: 2;
+  grid-template-columns: max-content minmax(200px, 1fr);
+  min-height: 0;
+  margin: -4px;
+  padding: 4px;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+}
+
+.modal.dlg.print-dialog .dlg-field > .dlg-label {
+  grid-column: 1;
+  padding-inline-start: 0;
+}
+
+.modal.dlg.print-dialog .dlg-beside {
+  grid-column: 2;
+  padding-inline-start: 0;
+}
+
+/* a long printer name is cut instead of widening the column */
+.modal.dlg.print-dialog .dlg-field .gs-dd {
+  width: 0;
+  min-width: 100%;
+}
+
+.print-from-to {
+  display: flex;
+  gap: 12px;
+}
+
+.modal.dlg .print-from-to > label {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  color: var(--text);
+  font-size: 13px;
+}
+
+.print-from-to .number-spin {
+  flex: 1;
+  min-width: 56px;
+}
+
+.print-sample {
+  display: grid;
+  grid-row: 1;
+  grid-column: 1;
+  grid-template-rows: minmax(0, 1fr) auto;
+  gap: 8px;
+  min-width: 0;
+}
+
+/* PREVIEW_PADDING_PX in PrintDialog.tsx is this padding on both sides */
+.print-sample-pane {
+  display: grid;
+  place-items: safe center;
+  min-width: 0;
+  min-height: 0;
+  padding: 12px;
+  overflow: auto;
+  border-radius: 8px;
+  background: var(--color-bg-subtle);
+}
+
+.print-sample-page {
+  position: relative;
+  overflow: hidden;
+  background: var(--dlg-paper);
+  box-shadow: 0 0 0 1px var(--border-subtle);
+}
+
+.print-sample-page iframe {
+  position: absolute;
+  top: 0;
+  left: 0;
+  border: 0;
+  transform-origin: 0 0;
+  pointer-events: none;
+}
+
+.print-sample-bar {
+  display: grid;
+  grid-template-columns: 1fr auto auto auto 1fr;
+  align-items: center;
+  gap: 4px;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.print-sample-bar > :first-child {
+  grid-column: 2;
+}
+
+.print-sample-bar button {
+  min-width: 26px;
+  height: 26px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--text);
+}
+
+.print-sample-bar button:hover:not(:disabled) {
+  background: var(--dlg-hover);
+}
+
+.print-sample-bar button:focus-visible {
+  box-shadow: 0 0 0 3px var(--dlg-focus-ring);
+}
+
+.print-sample-bar .print-sample-zoom {
+  justify-self: end;
+}
+
+.modal.dlg.print-dialog > .dlg-error-slot {
+  flex: none;
+}

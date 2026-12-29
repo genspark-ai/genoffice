@@ -5,6 +5,10 @@ import { mkdtemp, readdir } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { launchShell, closeAndSaveVideo, waitForPageWithUrl, screenshotPath } from './helpers'
+import { pressCell } from './sheets-grid'
+
+// sheets-grid asks the grid engine where a cell is; exposed only under this env var
+process.env.GENOFFICE_DEBUG_HOOKS = '1'
 
 /**
  * Regression for "new spreadsheet cannot be saved" (feedback 2368785), updated
@@ -45,15 +49,7 @@ test.describe('sheets: new blank workbook', () => {
         : []
       expect(before).toHaveLength(0)
 
-      const grid = await sheets.evaluate(() => {
-        for (const canvas of document.querySelectorAll('canvas')) {
-          const rect = canvas.getBoundingClientRect()
-          if (rect.width > 500 && rect.height > 300) return { x: rect.x, y: rect.y }
-        }
-        return null
-      })
-      if (!grid) throw new Error('worksheet canvas not found')
-      await sheets.mouse.click(grid.x + 46 + 43, grid.y + 24 + 12)
+      await pressCell(sheets, 0, 0)
       await expect(sheets.locator('[data-u-comp="defined-name"] input')).toHaveValue('A1')
       await sheets.keyboard.type('42', { delay: 50 })
       await sheets.keyboard.press('Enter')

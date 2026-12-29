@@ -101,8 +101,8 @@ test('a Visio drawing opens as an unsaved whiteboard of editable objects', async
     expect(defaultPath).toBe(join(dir, 'approval.board'))
     const written = JSON.parse(await readFile(saved, 'utf8')) as Board
     const byText = (text: string) =>
-      written.shapes.find((item) => 'text' in item && item.text === text)
-    const arrow = written.shapes.find((item) => item.type === 'arrow')
+      written.pages[0].shapes.find((item) => 'text' in item && item.text === text)
+    const arrow = written.pages[0].shapes.find((item) => item.type === 'arrow')
     expect(arrow).toMatchObject({
       from: byText('Start')?.id,
       to: byText('Approved?')?.id,

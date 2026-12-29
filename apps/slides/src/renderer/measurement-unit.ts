@@ -31,3 +31,9 @@ export function unitSuffixes(t: TFunc): Record<MeasurementUnit, string> {
     string
   >
 }
+
+/** a number with its unit, for a sentence: 1", 2.54 cm */
+export function withUnit(t: TFunc, number: string, unit: MeasurementUnit): string {
+  const suffix = unitSuffixes(t)[unit]
+  return `${number}${/^\p{L}/u.test(suffix) ? ' ' : ''}${suffix}`
+}

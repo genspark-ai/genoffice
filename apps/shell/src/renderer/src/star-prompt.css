@@ -86,7 +86,7 @@
   padding: 7px 14px;
   border: none;
   border-radius: 8px;
-  background: var(--accent);
+  background: var(--color-btn-primary);
   color: var(--color-btn-primary-text);
   font-size: 13px;
   font-weight: 600;
@@ -94,7 +94,7 @@
 }
 
 .star-prompt-go:hover {
-  background: var(--accent-hover);
+  background: var(--color-btn-primary-hover);
 }
 
 .star-prompt-go svg {

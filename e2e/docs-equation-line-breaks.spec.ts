@@ -5,7 +5,7 @@
  * m:brkBin / m:brkBinSub / m:wrapIndent / m:wrapRight); the equation in the
  * file stays whole.
  */
-import { test, expect, type ElectronApplication, type Page } from '@playwright/test'
+import { test, expect, type ElectronApplication, type Page, type Locator } from '@playwright/test'
 import JSZip from 'jszip'
 import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -122,6 +122,10 @@ async function pdfText(path: string): Promise<{ text: string; maxRight: number; 
   }
 }
 
+/** a control works on the tab that shows it */
+const showTab = (dialog: Locator, name: string) =>
+  dialog.getByRole('tab', { name, exact: true }).click()
+
 test('an over-wide display equation wraps at its operators as Equation Options says, and the file keeps it whole', async () => {
   test.setTimeout(300_000)
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'genoffice-e2e-equation-breaks-')))
@@ -196,9 +200,11 @@ test('an over-wide display equation wraps at its operators as Equation Options s
     // only a repeated operator has a second sign to choose
     await expect(dialog.locator('select[name="brkBinSub"]')).toBeDisabled()
     await expect(dialog.locator('input[name="wrap"][value="indent"]')).toBeChecked()
+    await showTab(dialog, 'Display math')
     await expect(dialog.getByRole('textbox', { name: 'Indent wrapped lines by:' })).toHaveValue(
       /^(1"|2\.54 cm)$/,
     )
+    await showTab(dialog, 'General')
     await dialog.locator('select[name="brkBin"]').selectOption('after')
     await page.screenshot({ path: test.info().outputPath('equation-options-breaks.png') })
     await dialog.locator('button.primary').click()
@@ -222,6 +228,7 @@ test('an over-wide display equation wraps at its operators as Equation Options s
     expect(diff[0].text.slice(0, -1)).not.toContain('+')
 
     await apply(session, async (d) => {
+      await showTab(d, 'Display math')
       const indent = d.getByRole('textbox', { name: 'Indent wrapped lines by:' })
       await indent.fill('0.5in')
       await indent.blur()
@@ -234,6 +241,7 @@ test('an over-wide display equation wraps at its operators as Equation Options s
       .toBe(INCH / 2)
 
     await apply(session, async (d) => {
+      await showTab(d, 'Display math')
       await d.locator('input[name="wrap"][value="right"]').check()
     })
     await expect.poll(async () => (await wrapped(page, 1))[1].right).toBe(0)
@@ -273,8 +281,10 @@ test('an over-wide display equation wraps at its operators as Equation Options s
       await expect(d.locator('select[name="brkBin"]')).toHaveValue('repeat')
       await expect(d.locator('select[name="brkBinSub"]')).toHaveValue('-+')
       await expect(d.locator('input[name="wrap"][value="right"]')).toBeChecked()
+      await showTab(d, 'Display math')
       await expect(d.getByRole('textbox', { name: 'Indent wrapped lines by:' })).toBeDisabled()
       await d.locator('input[name="wrap"][value="indent"]').check()
+      await showTab(d, 'General')
       await d.locator('select[name="brkBin"]').selectOption('before')
     })
     await expect

@@ -5,6 +5,7 @@
  * stays open underneath.
  */
 import { useState } from 'react'
+import { Dropdown, fieldLabel } from '@genoffice/ui'
 import { useModalDialog } from './modal-dialog'
 import { useI18n } from '../i18n/locale'
 import { SYMBOL_SUBSETS, getRecentSymbols, pushRecentSymbol } from '../symbols'
@@ -43,40 +44,40 @@ export function SymbolDialog({
 
   return (
     <div className="modal-backdrop" data-keep-edit="">
-      <div className="modal symbol-dlg" {...dialogProps} onClick={(e) => e.stopPropagation()}>
+      <div className="modal dlg txt-dlg symbol-dlg" {...dialogProps}>
         <h2 id={titleId}>{t('ribbonSymbol')}</h2>
-        <label>
-          {t('ribbonSymSubset')}
-          <select
-            value={subset}
-            onChange={(e) => {
-              const next = Number(e.target.value)
-              setSubset(next)
-              setSymbol(SYMBOL_SUBSETS[next]!.chars[0]!)
-            }}
-          >
-            {SYMBOL_SUBSETS.map((s, i) => (
-              <option key={s.key} value={i}>
-                {t(s.key)}
-              </option>
-            ))}
-          </select>
-        </label>
-        <div className="symbol-grid" role="group" aria-label={t(SYMBOL_SUBSETS[subset]!.key)}>
-          {SYMBOL_SUBSETS[subset]!.chars.map((char) => cell(char, char))}
+        <div className="dlg-body">
+          <div className="symbol-subset">
+            <label className="dlg-field">
+              <span className="dlg-label">{fieldLabel(t('ribbonSymSubset'))}</span>
+              <Dropdown
+                value={String(subset)}
+                ariaLabel={fieldLabel(t('ribbonSymSubset'))}
+                options={SYMBOL_SUBSETS.map((s, i) => ({ value: String(i), label: t(s.key) }))}
+                onPick={(value) => {
+                  const next = Number(value)
+                  setSubset(next)
+                  setSymbol(SYMBOL_SUBSETS[next]!.chars[0]!)
+                }}
+              />
+            </label>
+          </div>
+          <div className="symbol-grid" role="group" aria-label={t(SYMBOL_SUBSETS[subset]!.key)}>
+            {SYMBOL_SUBSETS[subset]!.chars.map((char) => cell(char, char))}
+          </div>
+          {recent.length > 0 && (
+            <>
+              <div className="symbol-recent-label">{t('ribbonSymRecent')}</div>
+              <div
+                className="symbol-grid symbol-recent"
+                role="group"
+                aria-label={t('ribbonSymRecent')}
+              >
+                {recent.map((char) => cell(char, `recent-${char}`))}
+              </div>
+            </>
+          )}
         </div>
-        {recent.length > 0 && (
-          <>
-            <div className="symbol-recent-label">{t('ribbonSymRecent')}</div>
-            <div
-              className="symbol-grid symbol-recent"
-              role="group"
-              aria-label={t('ribbonSymRecent')}
-            >
-              {recent.map((char) => cell(char, `recent-${char}`))}
-            </div>
-          </>
-        )}
         <div className="modal-actions">
           <button onMouseDown={(e) => e.preventDefault()} onClick={onClose}>
             {t('paneCsdClose')}

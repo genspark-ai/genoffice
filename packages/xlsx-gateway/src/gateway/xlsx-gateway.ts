@@ -101,6 +101,7 @@ import {
   removePartOverride,
   removeRelationshipById,
   tableDisplayName,
+  renameSheetInFormula,
   renameSheetInPivotCacheSource,
   renameSheetReferencesInChart,
   renameSheetReferencesInDefinedNames,
@@ -171,6 +172,7 @@ import {
   StructuralShiftError,
   type TableColumnInsertion,
 } from './xlsx-structure'
+import { columnDefaultStyles, defaultCellStyle, rowDefaultStyle } from './xlsx-default-style'
 import { StylesheetEditor } from './xlsx-styles'
 
 /** Shared with the CLI's pre-open check so both layers accept the same files. */
@@ -1455,6 +1457,14 @@ export async function planCellEditsToXlsx(
   if (rekeyed !== null) await applyRedactionPart(pkg, touchedEntries, rekeyed)
 
   const editsBySheet = groupBySheet(edits)
+  // Only a final name that doubles as another tab's old name can be renamed twice.
+  const originalByFinal = new Map<string, string>()
+  if (sheetPlan && sheetPlan.renames.length > 1) {
+    const oldNames = new Set(sheetPlan.renames.map((r) => r.sheetName.toLowerCase()))
+    for (const { sheetName, newName } of sheetPlan.renames) {
+      if (oldNames.has(newName.toLowerCase())) originalByFinal.set(newName.toLowerCase(), sheetName)
+    }
+  }
   const fillsBySheet = groupBySheet(bulkConstantFills)
   // (stylesheet was created before the structural pass — see above)
   // Apply declarative fills and explicit edits in one worksheet pass. A
@@ -1466,13 +1476,16 @@ export async function planCellEditsToXlsx(
     const cellMutations = groupCellMutations(
       fillsBySheet.get(sheetName) ?? [],
       editsBySheet.get(sheetName) ?? [],
+      originalByFinal,
     )
     const materialized = materializeEditedSharedFormulaGroups(worksheetXml, cellMutations)
     const dimensionPatch = worksheetDimensionPatcher(cellMutations, materialized)
+    const columnStyle = columnDefaultStyles(materialized)
     const edited = transformWorksheetCells(
       materialized,
       cellMutations,
-      (cellXml, rowNumber, column, mutation) => {
+      (cellXml, rowNumber, column, mutation, rowOpenTag) => {
+        const defaultStyle = rowDefaultStyle(rowOpenTag) ?? columnStyle(column)
         let result = cellXml
         if (mutation.fill) {
           result = applyEditToCellXml(
@@ -1486,10 +1499,11 @@ export async function planCellEditsToXlsx(
               cell: { value: mutation.fill.value },
             },
             stylesheet,
+            defaultStyle,
           )
         }
         return mutation.edits
-          ? applyCellEdits(result, rowNumber, column, mutation.edits, stylesheet)
+          ? applyCellEdits(result, rowNumber, column, mutation.edits, stylesheet, defaultStyle)
           : result
       },
       true,
@@ -2229,20 +2243,26 @@ async function applySheetPlanToPackage(
   }
   for (const part of removedOwnedParts) pkg.remove(part)
 
-  // Renames rewrite every qualified reference in the surviving parts.
-  for (const rename of plan.renames) {
+  // The plan maps original names to final names. Applying it sequentially
+  // would send both A and B to C for A -> B, B -> C (or lose one side of a swap).
+  if (plan.renames.length > 0) {
+    const renames = new Map(
+      plan.renames.map(({ sheetName, newName }) => [sheetName.toLowerCase(), newName]),
+    )
     for (const path of survivingWorksheetPaths) {
       if (!(await pkg.canPatch(path))) {
-        if (await pkg.containsText(path, rename.sheetName)) {
-          throw new SheetEditError(
-            `${path} references "${rename.sheetName}" but is too large to rewrite — ` +
-              'renaming this sheet cannot be saved.',
-          )
+        for (const { sheetName } of plan.renames) {
+          if (await pkg.containsText(path, sheetName)) {
+            throw new SheetEditError(
+              `${path} references "${sheetName}" but is too large to rewrite — ` +
+                'renaming this sheet cannot be saved.',
+            )
+          }
         }
         continue
       }
       const xml = await pkg.readText(path)
-      const renamed = renameSheetReferencesInWorksheet(xml, rename.sheetName, rename.newName)
+      const renamed = renameSheetReferencesInWorksheet(xml, renames)
       if (renamed !== xml) {
         pkg.write(path, renamed)
         touchedEntries.add(path)
@@ -2253,7 +2273,7 @@ async function applySheetPlanToPackage(
       // package by this point — reading them would throw.
       if (removedOwnedParts.has(chartPath)) continue
       const xml = await pkg.readText(chartPath)
-      const renamed = renameSheetReferencesInChart(xml, rename.sheetName, rename.newName)
+      const renamed = renameSheetReferencesInChart(xml, renames)
       if (renamed !== xml) {
         pkg.write(chartPath, renamed)
         touchedEntries.add(chartPath)
@@ -2263,13 +2283,13 @@ async function applySheetPlanToPackage(
     // worksheetSource@sheet follows the rename.
     for (const cachePath of pivotCacheDefinitionPaths) {
       const xml = await pkg.readText(cachePath)
-      const renamed = renameSheetInPivotCacheSource(xml, rename.sheetName, rename.newName)
+      const renamed = renameSheetInPivotCacheSource(xml, renames)
       if (renamed !== xml) {
         pkg.write(cachePath, renamed)
         touchedEntries.add(cachePath)
       }
     }
-    workbookXml = renameSheetReferencesInDefinedNames(workbookXml, rename.sheetName, rename.newName)
+    workbookXml = renameSheetReferencesInDefinedNames(workbookXml, renames)
   }
 
   const relationshipsPath = 'xl/_rels/workbook.xml.rels'
@@ -2747,7 +2767,8 @@ function writeHeaderCellText(worksheetXml: string, address: string, text: string
       ? null
       : new RegExp(`<row\\b[^>]*\\br="${rowNumber}"[^>]*?(/>|>)`).exec(worksheetXml)
   if (!rowMatch) return patchCell(worksheetXml, address, { value: text })
-  const cell = `<c r="${address}" t="inlineStr">${body}</c>`
+  const inherited = defaultCellStyle(worksheetXml, address)
+  const cell = `<c r="${address}"${inherited === undefined ? '' : ` s="${inherited}"`} t="inlineStr">${body}</c>`
   const rowStart = rowMatch.index + rowMatch[0].length
   if (rowMatch[1] === '/>') {
     const opened = rowMatch[0].slice(0, -2) + '>'
@@ -2910,7 +2931,14 @@ function patchFormulaCachedValue(
 /// themselves. '' in = the cell does not exist; '' out = the cell is removed
 /// (or stays absent).
 type SheetCellItems<T> = Map<number, Map<number, T>>
-type CellItemApply<T> = (cellXml: string, rowNumber: number, column: number, item: T) => string
+type CellItemApply<T> = (
+  cellXml: string,
+  rowNumber: number,
+  column: number,
+  item: T,
+  /// '' when the file has no such row.
+  rowOpenTag: string,
+) => string
 
 /// One journaled edit applied to a single cell's XML — the same
 /// patchCellKeepingStyle / patchCellStyleOnly semantics the save path always
@@ -2920,13 +2948,21 @@ function applyEditToCellXml(
   address: string,
   edit: CellEdit,
   stylesheet: StylesheetEditor | null,
+  /// What the grid shows on a cell with no style of its own: the row's or
+  /// column's format, which a reset falls back to and a new cell starts from.
+  defaultStyle?: number,
 ): string {
   let styleOverride: number | undefined
   if (edit.styleReset) {
-    styleOverride = edit.style && stylesheet ? stylesheet.resolveStyle(0, edit.style) : 0
+    const baseIndex = defaultStyle ?? 0
+    styleOverride =
+      edit.style && stylesheet ? stylesheet.resolveStyle(baseIndex, edit.style) : baseIndex
   } else if (edit.style && stylesheet) {
-    const baseIndex = (cellXml === '' ? undefined : readCellStyleIndex(cellXml, address)) ?? 0
+    const baseIndex =
+      cellXml === '' ? (defaultStyle ?? 0) : (readCellStyleIndex(cellXml, address) ?? 0)
     styleOverride = stylesheet.resolveStyle(baseIndex, edit.style)
+  } else if (cellXml === '' && (edit.cell.value !== null || edit.cell.formula)) {
+    styleOverride = defaultStyle
   }
   if (edit.writeValue) {
     if (cellXml !== '') {
@@ -2997,6 +3033,7 @@ function materializeEditedSharedFormulaGroups(
 function groupCellMutations(
   fills: readonly BulkConstantFill[],
   edits: readonly CellEdit[],
+  originalByFinal: ReadonlyMap<string, string>,
 ): SheetCellItems<CellMutation> {
   const cells: SheetCellItems<CellMutation> = new Map()
   for (const fill of fills) {
@@ -3012,7 +3049,13 @@ function groupCellMutations(
       }
     }
   }
-  for (const edit of edits) {
+  for (let edit of edits) {
+    // Live formulas already use final names. Restore the original qualifiers
+    // before the package-wide pass renames them alongside the file formulas.
+    if (originalByFinal.size && edit.writeValue && edit.cell.formula) {
+      const formula = renameSheetInFormula(edit.cell.formula, originalByFinal)
+      if (formula !== edit.cell.formula) edit = { ...edit, cell: { ...edit.cell, formula } }
+    }
     const rowNumber = edit.row + 1
     let columns = cells.get(rowNumber)
     if (!columns) {
@@ -3038,11 +3081,14 @@ function applyCellEdits(
   column: number,
   item: CellEdit | CellEdit[],
   stylesheet: StylesheetEditor | null,
+  defaultStyle: number | undefined,
 ): string {
   const address = toA1Address(rowNumber - 1, column)
-  if (!Array.isArray(item)) return applyEditToCellXml(cellXml, address, item, stylesheet)
+  if (!Array.isArray(item)) {
+    return applyEditToCellXml(cellXml, address, item, stylesheet, defaultStyle)
+  }
   return item.reduce(
-    (current, edit) => applyEditToCellXml(current, address, edit, stylesheet),
+    (current, edit) => applyEditToCellXml(current, address, edit, stylesheet, defaultStyle),
     cellXml,
   )
 }
@@ -3090,7 +3136,7 @@ function transformWorksheetCells<T>(
     remainingRows.delete(rowNumber)
     const cells = [...rowItems.entries()]
       .sort((left, right) => left[0] - right[0])
-      .map(([column, item]) => applyItem('', rowNumber, column, item))
+      .map(([column, item]) => applyItem('', rowNumber, column, item, ''))
       .filter((cellXml) => cellXml !== '')
     return cells.length === 0 ? '' : `<row r="${rowNumber}">${cells.join('')}</row>`
   }
@@ -3186,7 +3232,7 @@ function transformRowCells<T>(
     const item = remaining.get(column)
     if (item === undefined) return ''
     remaining.delete(column)
-    return applyItem('', rowNumber, column, item)
+    return applyItem('', rowNumber, column, item, openTag)
   }
 
   const parts: string[] = []
@@ -3227,7 +3273,7 @@ function transformRowCells<T>(
       continue
     }
     remaining.delete(column)
-    parts.push(applyItem(cellXml, rowNumber, column, item))
+    parts.push(applyItem(cellXml, rowNumber, column, item, openTag))
   }
   parts.push(body.slice(cursor))
   if (insertMissing) {
@@ -3406,7 +3452,11 @@ function expandWorksheetDimensionToCells(worksheetXml: string): string {
   if (dimension) {
     return worksheetXml.replace(/(<dimension\b[^>]*\bref=")[^"]+("[^>]*\/?>)/, `$1${reference}$2`)
   }
-  return worksheetXml.replace(/(<worksheet\b[^>]*>)/, `$1<dimension ref="${reference}"/>`)
+  // CT_Worksheet order: sheetPr, then dimension.
+  return worksheetXml.replace(
+    /<worksheet\b[^>]*>(?:\s*(?:<sheetPr\b[^>]*\/>|<sheetPr\b[^>]*>[\s\S]*?<\/sheetPr\s*>))?/,
+    (opening) => `${opening}<dimension ref="${reference}"/>`,
+  )
 }
 
 function serializeStyledCell(

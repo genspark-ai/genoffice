@@ -210,6 +210,7 @@ const api: DesktopApi = {
   },
   reportMcpResult: (result) => ipcRenderer.send('docs:mcp-result', result),
   signalMcpReady: () => ipcRenderer.send('docs:mcp-ready'),
+  signalTabReady: () => ipcRenderer.send('app:tab-ready'),
   getRecentFiles: () => ipcRenderer.invoke('docs:recent'),
   pickImage: () => ipcRenderer.invoke('docs:pick-image'),
   pickDocx: () => ipcRenderer.invoke('docs:pick-docx'),

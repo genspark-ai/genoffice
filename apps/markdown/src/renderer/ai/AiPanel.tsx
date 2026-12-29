@@ -15,6 +15,7 @@ import {
   unmarkRolledBack,
   IconNewChat,
   IconSidebarCollapse,
+  aiReplyStyleSuffix,
 } from '@genoffice/ui'
 import {
   AI_PANEL_WIDTH_DEFAULT,
@@ -436,7 +437,7 @@ export function AiPanel({
         createSearchSkill(),
       ]),
       captureSnapshot: () => depsRef.current.getSnapshot(),
-      systemSuffix: () => aiLangDirective(langRef.current),
+      systemSuffix: () => aiReplyStyleSuffix(() => aiLangDirective(langRef.current)),
       events: {
         onText: (text) => patchLast({ text }),
         onToolStart: (call) => {
@@ -828,8 +829,11 @@ export function AiPanel({
   useEffect(() => {
     if (!preset || preset.nonce === presetNonceRef.current) return
     presetNonceRef.current = preset.nonce
-    if (loopRef.current?.busy) setPrompt(preset.text)
-    else send(preset.text)
+    if (busy || loopRef.current?.busy) {
+      // the request waits in the composer, after what is typed there
+      setPrompt((typed) => (typed.trim() ? `${typed}\n${preset.text}` : preset.text))
+      inputRef.current?.focus()
+    } else send(preset.text)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [preset])
 
@@ -1236,6 +1240,7 @@ export function AiPanel({
           />
         )}
         <AiComposer
+          replyStyleLang={lang}
           queueStrip={
             <AiQueueStrip
               items={msgQueue.queued}

@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom'
 import { useModalFocus } from './use-modal-focus'
 
 /**
- * Yes/no prompt in the shared `.modal` style, layered over whatever is open
+ * Yes/no prompt in the shared `.home-modal` style, layered over whatever is open
  * (including Settings). Tab stays inside it, focus returns to the opener on
  * close, and Escape closes only this prompt. A `danger` prompt opens on
  * Cancel so Enter alone never runs the destructive action.
@@ -36,7 +36,7 @@ export function ConfirmDialog({
     <div className="modal-overlay" onClick={onCancel}>
       <div
         ref={cardRef}
-        className="modal"
+        className="home-modal"
         role="alertdialog"
         aria-modal="true"
         aria-labelledby={titleId}

@@ -15,6 +15,7 @@ import {
   unmarkRolledBack,
   IconNewChat,
   IconSidebarCollapse,
+  aiReplyStyleSuffix,
 } from '@genoffice/ui'
 import {
   AI_PANEL_WIDTH_DEFAULT,
@@ -787,7 +788,7 @@ export const AiPanel = memo(function AiPanel({
         ),
       ]),
       captureSnapshot: () => depsRef.current.getSnapshot(),
-      systemSuffix: () => aiLangDirective(langRef.current),
+      systemSuffix: () => aiReplyStyleSuffix(() => aiLangDirective(langRef.current)),
       events: {
         onText: (text) => patchLast({ text }),
         onToolStart: (call) => {
@@ -1165,8 +1166,12 @@ export const AiPanel = memo(function AiPanel({
     if (!preset || preset.nonce === presetNonceRef.current) return
     presetNonceRef.current = preset.nonce
     // while a run is active the request lands in the composer as the user phrased it, never as protocol text
-    if (loopRef.current?.busy) setPrompt(preset.displayText ?? preset.text)
-    else send(preset.text, preset.displayText, false, undefined, preset.scope)
+    if (busy || loopRef.current?.busy) {
+      // it waits after what is typed there
+      const waiting = preset.displayText ?? preset.text
+      setPrompt((typed) => (typed.trim() ? `${typed}\n${waiting}` : waiting))
+      inputRef.current?.focus()
+    } else send(preset.text, preset.displayText, false, undefined, preset.scope)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [preset])
 
@@ -1700,6 +1705,7 @@ export const AiPanel = memo(function AiPanel({
         )}
         {attachNotice && <div className="ai-attach-notice">{attachNotice}</div>}
         <AiComposer
+          replyStyleLang={lang}
           queueStrip={
             <AiQueueStrip
               items={msgQueue.queued}

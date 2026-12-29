@@ -1,6 +1,6 @@
 import type { Glyph } from '../word-glyph'
 
-/** Word for Mac's glyphs for this tab (see word-icons.tsx for the grid and colour classes) */
+/** Docs' own drawings for this tab (see word-icons.tsx for the grid and colour classes) */
 export const DESIGN_GLYPHS = {
   // ---- Document Formatting ----
   // Themes: Word's composition - a large "Aa" over a row of three theme
@@ -16,7 +16,7 @@ export const DESIGN_GLYPHS = {
         <path d="M18 12.1c.5-.4 1.2-.6 2-.6 1.4 0 2.2.8 2.2 2.2v4.8M22.2 14.8h-2c-1.5 0-2.4.7-2.4 1.9s.8 1.8 1.9 1.8c1.2 0 2.2-.8 2.5-2" />
         <g style={{ stroke: 'none' }}>
           <rect className="wd-f-red" x="9" y="22" width="4" height="4" />
-          <rect className="wd-f-orange" x="14" y="22" width="4" height="4" />
+          <rect className="wd-f-orange-mark" x="14" y="22" width="4" height="4" />
           <rect className="wd-f-blue" x="19" y="22" width="4" height="4" />
         </g>
       </>
@@ -121,7 +121,7 @@ export const DESIGN_GLYPHS = {
         <path className="wd-f-paper" d="M13 10.5l5.5 5.5-5.5 4.5-4-4z" />
         <path className="wd-s-blue" d="M12.5 12.8l3.2 3.2" />
         <path
-          className="wd-f-blue"
+          className="wd-f-blue-mark"
           style={{ stroke: 'none' }}
           d="M21 19c.9 1.4 1.8 2.5 1.8 3.5a1.8 1.8 0 0 1-3.6 0c0-1 .9-2.1 1.8-3.5z"
         />
@@ -138,7 +138,7 @@ export const DESIGN_GLYPHS = {
         <path className="wd-f-paper" d="M6.5 2.5h13l6 6v21h-19z" />
         <path d="M19.5 2.5v6h6" />
         <path
-          className="wd-f-orange"
+          className="wd-f-orange-band"
           style={{ stroke: 'none', fillRule: 'evenodd' }}
           d="M8 4h10v6h6v18H8zM10 6v20h12V12h-6V6z"
         />

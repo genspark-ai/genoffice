@@ -152,6 +152,69 @@ describe('connectors', () => {
     expect(page.connectors[8].points).toHaveLength(2)
   })
 
+  it('draws the parts of a group whose master is laid out as a line, and no line for the group', async () => {
+    const part = (id: number, attrs: Record<string, number> = {}) =>
+      shape({
+        id,
+        attrs,
+        cells: {
+          PinX: 1,
+          PinY: 1,
+          BeginX: 0,
+          BeginY: 1,
+          EndX: 2,
+          EndY: 1,
+          Width: 2,
+          Height: 0,
+          EndArrow: 13,
+        },
+        body: geometry([
+          ['MoveTo', { X: 0, Y: 0 }],
+          ['LineTo', { X: 2, Y: 0 }],
+        ]),
+      })
+    const axis = {
+      id: 4,
+      nameU: 'x axis',
+      shapes: [
+        shape({
+          id: 5,
+          type: 'Group',
+          cells: {
+            PinX: 7,
+            PinY: 0.5,
+            Width: 2,
+            Height: 1,
+            BeginX: 6,
+            BeginY: 0.5,
+            EndX: 8,
+            EndY: 0.5,
+          },
+          children: [part(6)],
+        }),
+      ],
+    }
+    const instance = shape({
+      id: 1,
+      type: 'Group',
+      attrs: { Master: 4 },
+      cells: { PinX: 3, PinY: 5, Width: 2, Height: 1 },
+      children: [part(2, { MasterShape: 6 })],
+    })
+    const doc = await readVsdx(
+      await buildVsdx({ masters: [axis], pages: [{ shapes: [instance] }] }),
+    )
+    const [page] = doc.pages
+    expect(page.connectors).toHaveLength(1)
+    expect(page.connectors[0]).toMatchObject({
+      parentId: '1',
+      endArrow: true,
+      begin: { x: 192, y: 528 },
+      end: { x: 384, y: 528 },
+    })
+    expect(page.shapes).toMatchObject([{ id: '1', kind: 'group' }])
+  })
+
   it('follows the page route style and the dynamic connector master', async () => {
     const connector = {
       id: 4,
@@ -239,7 +302,7 @@ describe('connectors', () => {
 
   it('names the head each arrow end is drawn with', async () => {
     const page = await pageOf({
-      shapes: [1, 5, 10, 11, 22, 45].map((type, i) =>
+      shapes: [1, 5, 10, 11, 22, 45, 14, 24, 25, 27, 28, 29, 30].map((type, i) =>
         line(i + 1, [1, i + 1], [3, i + 1], { BeginArrow: type }),
       ),
     })
@@ -248,8 +311,15 @@ describe('connectors', () => {
       'triangle',
       'oval',
       'diamond',
-      'diamond',
+      'hollowDiamond',
       'open',
+      'hollowTriangle',
+      'one',
+      'onlyOne',
+      'many',
+      'oneOrMany',
+      'zeroOrMany',
+      'zeroOrOne',
     ])
   })
 })

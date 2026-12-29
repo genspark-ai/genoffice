@@ -141,7 +141,8 @@ const INDEXED = ['dk1', 'lt1', 'accent1', 'accent2', 'accent3', 'accent4', 'acce
 function indexedColor(theme: VisioTheme, quick: QuickStyle): string | undefined {
   if (quick.color >= 100) {
     const variation = theme.variationColors[quick.variationColor] ?? theme.variationColors[0]
-    return variation?.[quick.color - 100]
+    // 200 and up name the same seven colors as 100 and up.
+    return variation?.[quick.color % 100]
   }
   return theme.slots.get(quick.color === 8 ? 'bkgnd' : (INDEXED[quick.color] ?? ''))
 }
@@ -194,12 +195,16 @@ function fromHsl([h, s, l]: number[]): number[] {
   return [r + m, g + m, b + m]
 }
 
+const linear = (c: number): number => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4)
+const gamma = (c: number): number => (c <= 0.0031308 ? c * 12.92 : 1.055 * c ** (1 / 2.4) - 0.055)
+
 function modified(hex: string, mods: ColorSpec['mods']): string {
   let rgb: number[] = channels(hex)
   const clamp = (value: number): number => Math.max(0, Math.min(1, value))
   for (const [name, value] of mods) {
+    // a shade darkens the light, not the stored value: the line colours Visio caches say so
     if (name === 'tint') rgb = rgb.map((c) => c * value + (1 - value))
-    else if (name === 'shade') rgb = rgb.map((c) => c * value)
+    else if (name === 'shade') rgb = rgb.map((c) => gamma(linear(c) * value))
     else if (name === 'lumMod' || name === 'lumOff' || name === 'satMod') {
       const hsl = toHsl(rgb)
       if (name === 'lumMod') hsl[2] = clamp(hsl[2] * value)

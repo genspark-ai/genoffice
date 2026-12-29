@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { blankBoard, boardSchema, type ArrowShape, type Shape } from '../src/shared/board'
+import { boardSchema, type ArrowShape, type Shape } from '../src/shared/board'
+import { onePage, pageShapes } from './one-page'
 import { connectable, connectTarget, followConnectors } from '../src/renderer/connectors'
 import {
   align,
@@ -22,6 +23,7 @@ import {
   removeWithPools,
   swimlaneShapes,
   withPoolLinks,
+  poolRiders,
   withPools,
 } from '../src/renderer/swimlanes'
 
@@ -91,6 +93,21 @@ function aligned(shapes: Shape[]) {
   return lanes
 }
 
+describe('a pool whose title lies apart from its lanes', () => {
+  it('keeps the gap when a lane is resized or added', () => {
+    const apart = pool().map((shape) =>
+      shape.type === 'pool' ? { ...shape, y: shape.y - 20 } : shape,
+    )
+    const [title, first] = apart
+    const top = first.y
+    expect(top - (title.y + title.height)).toBe(20)
+    const resized = resizeLane(apart, first.id, 0, 30)
+    expect(poolLanes(resized, first.group!)[0].y).toBe(top)
+    const grown = addLane(apart, first.group!, first.id, 'new', 'Returns')
+    expect(poolLanes(grown, first.group!)[0].y).toBe(top)
+  })
+})
+
 describe('swimlanes', () => {
   it('builds a pool as a title bar over grouped lanes that touch', () => {
     const shapes = pool()
@@ -100,7 +117,7 @@ describe('swimlanes', () => {
     const lanes = aligned(shapes)
     expect(lanes.map((lane) => lane.text)).toEqual(['Customer', 'Sales', 'Warehouse'])
     expect(lanes.every((lane) => !lane.vertical)).toBe(true)
-    expect(boardSchema.parse({ ...blankBoard('x'), shapes }).shapes).toEqual(shapes)
+    expect(pageShapes(shapes)).toEqual(shapes)
     expect(shapes.some(connectable)).toBe(false)
     expect(connectTarget(shapes, { x: 400, y: 200 })).toBeUndefined()
     expect(poolGroup(shapes)).toBe(group(shapes))
@@ -145,7 +162,7 @@ describe('swimlanes', () => {
     const tiny = aligned(resizeLane(shapes, lanes[0].id, -5000, -5000))
     expect(tiny[0].height).toBe(60)
     expect(tiny[0].width).toBe(160)
-    expect(boardSchema.parse({ ...blankBoard('x'), shapes: next })).toBeTruthy()
+    expect(pageShapes(next)).toBeTruthy()
   })
 
   it('resizes the columns of a vertical pool the same way', () => {
@@ -174,7 +191,7 @@ describe('swimlanes', () => {
     expect(four[1]).toMatchObject({ text: 'Lane', height: lanes[0].height, group: group(start) })
     expect(pick(added, 'b').y).toBe(pick(shapes, 'b').y + lanes[0].height)
     expect(pick(added, 'a')).toBe(pick(shapes, 'a'))
-    expect(boardSchema.parse({ ...blankBoard('x'), shapes: added })).toBeTruthy()
+    expect(pageShapes(added)).toBeTruthy()
     expect(aligned(addLane(shapes, group(start), undefined, 'end', 'Lane'))[3].id).toBe('end')
 
     const removed = followConnectors(removeLane(shapes, lanes[1].id))
@@ -230,6 +247,253 @@ describe('swimlanes', () => {
     expect(withPools(shapes, alone)).toBe(alone)
   })
 
+  it('moves what lies wholly inside a frame with it, at any depth', () => {
+    const frame = (id: string, x: number, y: number, width: number, height: number, extra = {}) =>
+      ({ id, type: 'frame', x, y, width, height, color: '#64748b', text: id, ...extra }) as Shape
+    const loose: Shape = { ...link('in', 'deep'), id: 'loose', from: undefined, to: undefined }
+    const shapes = [
+      frame('outer', 0, 0, 600, 400),
+      frame('inner', 300, 50, 250, 300),
+      box('in', 20, 20),
+      box('deep', 320, 100),
+      box('across', 550, 350),
+      box('held', 20, 200, { locked: true }),
+      box('out', 700, 0),
+      link('in', 'deep'),
+      {
+        ...loose,
+        x: 30,
+        y: 100,
+        width: 50,
+        height: 50,
+        points: [
+          { x: 0, y: 0 },
+          { x: 50, y: 50 },
+        ],
+      },
+    ] as Shape[]
+    const carried = (id: string) => [...withPools(shapes, new Set([id]))].sort()
+    expect(carried('outer')).toEqual(['deep', 'in', 'inner', 'loose', 'outer'])
+    expect(carried('inner')).toEqual(['deep', 'inner'])
+    const alone = new Set(['in'])
+    expect(withPools(shapes, alone)).toBe(alone)
+    // a locked frame stays where it is, and so does what it holds
+    const locked = shapes.map((shape) =>
+      shape.id === 'outer' ? { ...shape, locked: true } : shape,
+    )
+    expect([...withPools(locked, new Set(['outer']))]).toEqual(['outer'])
+    // lined up with another object, the frame is the block and what it holds comes along
+    const lined = align(shapes, new Set(['outer', 'out']), 'bottom')
+    expect(pick(lined, 'out').y - pick(shapes, 'out').y).toBe(340)
+    expect(pick(lined, 'in')).toEqual(pick(shapes, 'in'))
+  })
+
+  it('moves what lies inside a box set to hold, as a frame does, and not inside a plain one', () => {
+    const shapes = [
+      box('panel', 0, 0, { width: 400, height: 300, holds: true } as Partial<Shape>),
+      box('plain', 500, 0, { width: 400, height: 300 }),
+      box('in', 20, 20),
+      box('on', 520, 20),
+    ] as Shape[]
+    expect([...withPools(shapes, new Set(['panel']))].sort()).toEqual(['in', 'panel'])
+    const plain = new Set(['plain'])
+    expect(withPools(shapes, plain)).toBe(plain)
+    const locked = shapes.map((shape) =>
+      shape.id === 'panel' ? { ...shape, locked: true } : shape,
+    )
+    expect([...withPools(locked, new Set(['panel']))]).toEqual(['panel'])
+    expect(boardSchema.safeParse(onePage(shapes)).success).toBe(true)
+  })
+
+  it('seats a box on its side in the lane it stands in, though its box as stored spans the lane', () => {
+    const [lane] = swimlaneShapes(
+      {
+        lanes: ['Row'],
+        orientation: 'horizontal',
+        origin: { x: 0, y: 0 },
+        laneSize: { length: 300, thickness: 200 },
+      },
+      () => `l${Math.random()}`,
+    )
+    // stored 400 wide and 220 high it would lie around the lane; it stands 220 wide, inside it
+    const side = box('side', -50, -10, {
+      width: 400,
+      height: 220,
+      rotation: 270,
+      holds: true,
+    } as Partial<Shape>)
+    const shapes = [lane, side] as Shape[]
+    expect([...withPools(shapes, new Set([lane.id]))].sort()).toEqual([lane.id, 'side'].sort())
+  })
+
+  it('leaves what a staying frame holds, and lines a frame up with all it holds as one block', () => {
+    const frame = (id: string, x: number, y: number, width: number, height: number, extra = {}) =>
+      ({ id, type: 'frame', x, y, width, height, color: '#64748b', text: id, ...extra }) as Shape
+    const shapes = [
+      frame('outer', 0, 0, 600, 400),
+      frame('held', 20, 20, 200, 150, { locked: true }),
+      box('in held', 40, 40),
+      frame('across', 400, 250, 300, 200),
+      box('in across', 420, 300),
+      frame('inner', 300, 20, 250, 200),
+      box('deep', 320, 60),
+      box('out', 900, 0),
+    ]
+    const carried = (...ids: string[]) => [...withPools(shapes, new Set(ids))].sort()
+    expect(carried('outer')).toEqual(['deep', 'inner', 'outer'])
+    // picked with its frame or not, what a frame holds stays in it when frames are lined up
+    for (const ids of [
+      ['outer', 'out'],
+      ['outer', 'inner', 'deep', 'out'],
+    ]) {
+      const lined = align(shapes, new Set(ids), 'right')
+      const by = (id: string) => pick(lined, id).x - pick(shapes, id).x
+      expect([by('outer'), by('inner'), by('deep'), by('out')]).toEqual([400, 400, 400, 0])
+      expect(by('in held')).toBe(0)
+    }
+  })
+
+  it('takes what a frame in a lane holds along with the pool, and lines up a pool in a frame', () => {
+    const parts = pool()
+    const lane = parts.find((shape) => shape.type === 'lane')!
+    const last = parts.filter((shape) => shape.type === 'lane').at(-1)!
+    const inLane = {
+      id: 'area',
+      type: 'frame',
+      x: last.x + 60,
+      y: last.y + 5,
+      width: 300,
+      height: last.height + 40,
+      color: '#64748b',
+      text: '',
+    } as Shape
+    // inside the frame, with its own middle below the pool
+    const low = box('low', inLane.x + 10, last.y + last.height - 25)
+    const withFrame = [...parts, inLane, low]
+    expect(withPools(withFrame, new Set([lane.id])).has('low')).toBe(true)
+
+    const around = bounds(parts)
+    const outer = {
+      ...inLane,
+      id: 'outer',
+      x: around.x - 20,
+      y: around.y - 20,
+      width: around.width + 40,
+      height: around.height + 40,
+    } as Shape
+    const shapes = [outer, ...parts, box('step', lane.x + 60, lane.y + 10), box('out', 2000, 0)]
+    const lined = align(shapes, new Set(['outer', 'out']), 'right')
+    const by = (id: string) => pick(lined, id).x - pick(shapes, id).x
+    expect(by('outer')).toBeGreaterThan(0)
+    expect([by(lane.id), by('step')]).toEqual([by('outer'), by('outer')])
+  })
+
+  it('takes a frame across two lanes along with the pool, with what it holds', () => {
+    const parts = pool()
+    const [first, second] = parts.filter((shape) => shape.type === 'lane')
+    const across = {
+      id: 'across',
+      type: 'frame',
+      x: first.x + 60,
+      y: first.y + 10,
+      width: 600,
+      height: first.height + second.height - 20,
+      color: '#64748b',
+      text: 'Phase',
+    } as Shape
+    const shapes = [...parts, across, box('step', across.x + 20, across.y + 20)]
+    expect(across.width * across.height).toBeGreaterThan(second.width * second.height)
+    const moving = withPools(shapes, new Set([first.id]))
+    expect(moving.has('across') && moving.has('step')).toBe(true)
+  })
+
+  it('takes a pool nested in a frame in a lane along with the outer pool', () => {
+    const outer = swimlaneShapes(
+      {
+        lanes: ['A', 'B'],
+        orientation: 'horizontal',
+        origin: { x: 0, y: 0 },
+        laneSize: { length: 1600, thickness: 600 },
+      },
+      ids(),
+    )
+    const next = ids()
+    const nested = swimlaneShapes(
+      {
+        lanes: ['C'],
+        orientation: 'horizontal',
+        origin: { x: 200, y: 100 },
+        laneSize: { length: 400, thickness: 150 },
+      },
+      () => `n${next()}`,
+    )
+    const frame = {
+      id: 'frame',
+      type: 'frame',
+      x: 150,
+      y: 50,
+      width: 600,
+      height: 300,
+      color: '#64748b',
+      text: '',
+    } as Shape
+    const shapes = [...outer, frame, ...nested, box('step', 300, 130)]
+    const moving = withPools(shapes, new Set([outer[0].id]))
+    expect(moving.size).toBe(shapes.length)
+    // what sits in the nested pool is that pool's, and the frame around it is not
+    const inner = [...withPools(shapes, new Set([nested[0].id]))].sort()
+    expect(inner).toEqual([...nested.map((shape) => shape.id), 'step'].sort())
+  })
+
+  it('never takes a frame to lie in a lane of a pool that lies in it', () => {
+    const part = (id: string, type: 'lane' | 'frame', x: number, y: number, w: number, h: number) =>
+      ({
+        id,
+        type,
+        x,
+        y,
+        width: w,
+        height: h,
+        color: '#64748b',
+        text: '',
+        group: `g${id}`,
+      }) as Shape
+    // each frame is around one lane and has its middle in the other
+    const shapes = [
+      { ...part('f1', 'frame', -1010, -10, 2410, 2120), group: undefined },
+      { ...part('f2', 'frame', -800, -1010, 2310, 2120), group: undefined },
+      part('la', 'lane', -1000, 0, 1400, 100),
+      part('lb', 'lane', 0, 1000, 1500, 100),
+      box('far', 5000, 5000),
+    ] as Shape[]
+    for (const id of ['f1', 'f2', 'la', 'lb']) {
+      expect(poolRiders(shapes, new Set([id])).has(id)).toBe(false)
+      expect(align(shapes, new Set([id, 'far']), 'left')).not.toBe(shapes)
+    }
+    expect([...withPools(shapes, new Set(['f1']))].sort()).toEqual(['f1', 'la'])
+    // a lane that belongs to no pool is in no lane either, itself included
+    const single = shapes.map((shape) => ({ ...shape, group: undefined }) as Shape)
+    expect([...withPools(single, new Set(['f1']))].sort()).toEqual(['f1', 'la'])
+  })
+
+  it('takes a pool lying in a frame whole, with what sits in its lanes', () => {
+    const parts = pool()
+    const around = bounds(parts)
+    const frame = {
+      id: 'frame',
+      type: 'frame',
+      x: around.x - 20,
+      y: around.y - 20,
+      width: around.width + 40,
+      height: around.height + 40,
+      color: '#64748b',
+      text: 'Area',
+    } as Shape
+    const lane = parts.find((shape) => shape.type === 'lane')!
+    const shapes = [frame, ...parts, box('step', lane.x + 60, lane.y + 10)]
+    expect(withPools(shapes, new Set(['frame'])).size).toBe(shapes.length)
+  })
+
   it('acts on the whole pool when only one lane of it is picked', () => {
     const { start, lanes, shapes } = filled()
     const one = withPools(shapes, new Set([lanes[1].id]))
@@ -278,7 +542,7 @@ describe('swimlanes', () => {
     const again = copyOffset(board, items)
     expect(again.y).toBeGreaterThan(offset.y)
     expect(copyOffset(shapes, [box('n', 0, 0)])).toEqual({ x: 24, y: 24 })
-    expect(boardSchema.parse({ ...blankBoard('x'), shapes: board })).toBeTruthy()
+    expect(pageShapes(board)).toBeTruthy()
   })
 
   it('copies a connector with one free end along with the pool, but not one that leaves it', () => {

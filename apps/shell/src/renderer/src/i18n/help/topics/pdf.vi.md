@@ -52,10 +52,12 @@ Sáu công cụ: **Vẽ, Hình chữ nhật, Hình elip, Mũi tên, Ghi chú**, 
 - **Công cụ ghi chú** đặt một ghim và mở một thẻ ở lề để viết văn bản (tên tác giả có thể đặt); xác nhận thì lưu thành chú thích văn bản PDF tiêu chuẩn.
 - Nhấp vào một ghim để mở chuỗi: **Trả lời** (chuỗi phẳng kiểu WPS/Acrobat), sửa bình luận của bạn, **Xóa** một bình luận hoặc cả chuỗi.
 - Nội dung đang sửa vẫn còn cho tới khi lưu ghi lại văn bản mới vào chính chú thích đó trong tệp, nên chuỗi trả lời được giữ nguyên.
+- **Ngăn Bình luận & Tệp đính kèm** liệt kê mọi ghi chú trong toàn tài liệu và mọi tệp nhúng (có thể thêm, xuất hoặc xóa); **So sánh** cho khác biệt văn bản theo từng trang, **Đánh số Bates** đóng dấu mã nhận dạng trang liên tiếp, và công cụ **Đo lường** đã hiệu chuẩn đọc độ dài thực tế.
 
 ## Chỉnh sửa nội dung PDF (Chỉnh sửa)
 
 - **Sửa văn bản**: nhấp vào văn bản để sửa theo từng khối (bộ xử lý pdfium; cố gắng khớp phông chữ).
+- **Hộp văn bản**: chữ vượt quá hộp không bị bỏ mà tiếp tục tràn lên nội dung bên dưới; hộp có thể chọn, di chuyển, đổi kích thước, và siêu liên kết có thể thêm hoặc sửa từ Edit ▸ Link.
 - **Chèn văn bản**: đặt văn bản có thể tìm kiếm với phông chữ/cỡ/màu tuỳ chọn.
 - **Chèn hình ảnh / dấu đóng dấu**.
 - **Lớp văn bản OCR**: **Nhận dạng văn bản** trên trang quét sẽ thêm lớp văn bản có thể tìm kiếm; lớp này sửa được tại chỗ và ảnh trang vẫn ở bên dưới (biểu tượng con mắt để so sánh).
@@ -85,6 +87,7 @@ Sáu công cụ: **Vẽ, Hình chữ nhật, Hình elip, Mũi tên, Ghi chú**, 
 
 - **Xuất dưới dạng Word… / PowerPoint… / Excel…** trong menu Tệp, hoặc lấy đúng ba mục đó từ **Chuyển đổi PDF** trên dải ruy-bâng — tất cả đều tại máy, không tải lên. Tệp .pptx ra một slide mỗi trang và tệp .xlsx ra một bảng tính mỗi trang. Mỗi mục đều hỏi lưu ở đâu.
 - **In**: qua hộp thoại hệ thống, theo thứ tự trang và góc xoay hiện tại; có thể chọn phạm vi trang.
+- **Hộp thoại In**: hỗ trợ in sổ nhỏ, áp phích, nhiều trang trên một tờ, xem trước, Thiết lập trang và in hai mặt thủ công; **Giảm kích thước tệp** ghi một bản sao nén, còn xuất trang cung cấp JPG bên cạnh PNG.
 
 ## Lưu
 

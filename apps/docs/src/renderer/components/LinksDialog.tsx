@@ -236,55 +236,94 @@ export function LinksDialog({
   }
 
   return (
-    <div
-      className="modal-backdrop"
-      ref={keys.ref}
-      onKeyDown={keys.onKeyDown}
-      onMouseDown={(e) => e.target === e.currentTarget && onClose()}
-    >
-      <div className="modal gs-form tco-dialog links-dialog" role="dialog" aria-modal="true">
+    <div className="modal-backdrop" ref={keys.ref} onKeyDown={keys.onKeyDown}>
+      <div
+        className="modal dlg ins gs-form tco-dialog links-dialog"
+        role="dialog"
+        aria-modal="true"
+      >
         <h2>{t('ribbonLinksTitle')}</h2>
-        <div className="links-body">
-          <div
-            className="links-list"
-            role="listbox"
-            aria-multiselectable="true"
-            aria-label={t('ribbonLinksTitle')}
-          >
-            <div className="links-row links-head" aria-hidden="true">
-              <span>{t('ribbonLinksSource')}</span>
-              <span>{t('ribbonLinksItem')}</span>
-              <span>{t('ribbonLinksType')}</span>
-              <span>{t('ribbonLinksUpdate')}</span>
+        <div className="dlg-body">
+          <div className="links-body">
+            <div
+              className="links-list dlg-list"
+              role="listbox"
+              aria-multiselectable="true"
+              aria-label={t('ribbonLinksTitle')}
+            >
+              <div className="links-row links-head" aria-hidden="true">
+                <span>{t('ribbonLinksSource')}</span>
+                <span>{t('ribbonLinksItem')}</span>
+                <span>{t('ribbonLinksType')}</span>
+                <span>{t('ribbonLinksUpdate')}</span>
+              </div>
+              {links.map((entry, i) => (
+                <button
+                  type="button"
+                  key={i}
+                  role="option"
+                  aria-selected={rows.includes(i)}
+                  className={`links-row${rows.includes(i) ? ' selected' : ''}`}
+                  onClick={(e) => pick(i, e)}
+                >
+                  <span title={linkSourceOf(entry)}>{fileName(linkSourceOf(entry))}</span>
+                  <span>{entry.type === 'picture' ? '' : entry.info.item}</span>
+                  <span>{t(TYPE_KEYS[linkTypeOf(entry)])}</span>
+                  <span className="links-update">
+                    {status[i]
+                      ? t(status[i])
+                      : entry.type !== 'picture' && entry.locked
+                        ? t('ribbonLinksLocked')
+                        : entry.type !== 'picture' && entry.info.automatic
+                          ? t('ribbonLinksAutomatic')
+                          : t('ribbonLinksManual')}
+                  </span>
+                </button>
+              ))}
             </div>
-            {links.map((entry, i) => (
-              <button
-                type="button"
-                key={i}
-                role="option"
-                aria-selected={rows.includes(i)}
-                className={`links-row${rows.includes(i) ? ' selected' : ''}`}
-                onClick={(e) => pick(i, e)}
-              >
-                <span title={linkSourceOf(entry)}>{fileName(linkSourceOf(entry))}</span>
-                <span>{entry.type === 'picture' ? '' : entry.info.item}</span>
-                <span>{t(TYPE_KEYS[linkTypeOf(entry)])}</span>
-                <span className="links-update">
-                  {status[i]
-                    ? t(status[i])
-                    : entry.type !== 'picture' && entry.locked
-                      ? t('ribbonLinksLocked')
-                      : entry.type !== 'picture' && entry.info.automatic
-                        ? t('ribbonLinksAutomatic')
-                        : t('ribbonLinksManual')}
-                </span>
-              </button>
-            ))}
+          </div>
+          <div className="links-detail">
+            <span className="dlg-label">{t('ribbonLinksSource')}</span>
+            <p className="links-source">{link ? linkSourceOf(link) : ''}</p>
+          </div>
+          <div className="links-options">
+            <span>{t('ribbonLinksUpdate')}</span>
+            <label className="tco-check dlg-check">
+              <input
+                type="checkbox"
+                name="links-locked"
+                checked={locked}
+                disabled={!editable || fields.length === 0}
+                onChange={(e) => setLocked(e.target.checked)}
+              />
+              {t('ribbonLinksLocked')}
+            </label>
+            <label className="tco-check dlg-check">
+              <input
+                type="radio"
+                name="links-update"
+                checked={automatic}
+                disabled={!editable || oles.length === 0}
+                onChange={() => setAutomatic(true)}
+              />
+              {t('ribbonLinksAutomatic')}
+            </label>
+            <label className="tco-check dlg-check">
+              <input
+                type="radio"
+                name="links-update"
+                checked={chosen.length > 0 && !automatic}
+                disabled={!editable || oles.length === 0}
+                onChange={() => setAutomatic(false)}
+              />
+              {t('ribbonLinksManual')}
+            </label>
           </div>
           <div className="links-actions">
             <button
               type="button"
               name="update"
+              className="dlg-options"
               disabled={!editable || !chosen.some(linkUpdatable)}
               onClick={() => void updateChosen()}
             >
@@ -292,15 +331,18 @@ export function LinksDialog({
             </button>
             <button
               type="button"
-              name="open"
-              disabled={!link || busy}
-              onClick={() => void openSource()}
+              name="break"
+              className="dlg-options"
+              disabled={!editable || chosen.length === 0}
+              onClick={breakLink}
             >
-              {t('ribbonLinksOpenSource')}
+              {t('ribbonLinksBreak')}
             </button>
+            <span className="dlg-actions-gap" />
             <button
               type="button"
               name="change"
+              className="dlg-options"
               disabled={!editable || !link}
               onClick={() => void changeSource()}
             >
@@ -308,47 +350,14 @@ export function LinksDialog({
             </button>
             <button
               type="button"
-              name="break"
-              disabled={!editable || chosen.length === 0}
-              onClick={breakLink}
+              name="open"
+              className="dlg-options"
+              disabled={!link || busy}
+              onClick={() => void openSource()}
             >
-              {t('ribbonLinksBreak')}
+              {t('ribbonLinksOpenSource')}
             </button>
           </div>
-        </div>
-        <p className="links-source">{link ? linkSourceOf(link) : ''}</p>
-        <div className="links-options">
-          <span>{t('ribbonLinksUpdate')}:</span>
-          <label className="tco-check">
-            <input
-              type="radio"
-              name="links-update"
-              checked={automatic}
-              disabled={!editable || oles.length === 0}
-              onChange={() => setAutomatic(true)}
-            />
-            {t('ribbonLinksAutomatic')}
-          </label>
-          <label className="tco-check">
-            <input
-              type="radio"
-              name="links-update"
-              checked={chosen.length > 0 && !automatic}
-              disabled={!editable || oles.length === 0}
-              onChange={() => setAutomatic(false)}
-            />
-            {t('ribbonLinksManual')}
-          </label>
-          <label className="tco-check">
-            <input
-              type="checkbox"
-              name="links-locked"
-              checked={locked}
-              disabled={!editable || fields.length === 0}
-              onChange={(e) => setLocked(e.target.checked)}
-            />
-            {t('ribbonLinksLocked')}
-          </label>
         </div>
         <div className="modal-actions">
           <span />

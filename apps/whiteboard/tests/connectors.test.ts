@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { blankBoard, boardSchema, type ArrowShape, type Shape } from '../src/shared/board'
+import { boardSchema, type ArrowShape, type Shape } from '../src/shared/board'
+import { onePage, pageShapes } from './one-page'
 import {
   attachedArrow,
   connectTarget,
@@ -7,7 +8,14 @@ import {
   midpoint,
   outlinePoint,
   removeShapes,
+  arrowThrough,
   routePoints,
+  SIDE_PORTS,
+  elbowRun,
+  sidePort,
+  sidePortPoint,
+  withPort,
+  withRunAt,
 } from '../src/renderer/connectors'
 import {
   align,
@@ -79,7 +87,7 @@ describe('connectors', () => {
     const [start, end] = ends(moved[2])
     expect(end.y).toBeLessThan(200)
     expect(start.y).toBeGreaterThan(30)
-    expect(boardSchema.parse({ ...blankBoard('x'), shapes: moved }).shapes).toHaveLength(3)
+    expect(pageShapes(moved)).toHaveLength(3)
   })
 
   it('keeps unchanged arrays and arrows as they were', () => {
@@ -122,13 +130,12 @@ describe('connectors', () => {
     for (let i = 1; i < headings.length; i++)
       expect(Math.abs(headings[i] - headings[i - 1])).toBeLessThan(0.2)
     expect(
-      boardSchema.safeParse({
-        ...blankBoard('t'),
-        shapes: [
+      boardSchema.safeParse(
+        onePage([
           ...byId.values(),
           followConnectors([...byId.values(), link('a', 'b', { route: 'curved' })])[2],
-        ],
-      }).success,
+        ]),
+      ).success,
     ).toBe(true)
   })
 
@@ -490,7 +497,7 @@ describe('AI diagrams', () => {
     expect(arrows.every((a) => a.from && a.to && a.route === 'elbow')).toBe(true)
     expect(arrows.map((a) => a.label).filter(Boolean)).toEqual(['Yes', 'No'])
     expect(shapes.filter((s) => s.type === 'diamond')).toHaveLength(1)
-    expect(boardSchema.parse({ ...blankBoard('x'), shapes }).shapes).toHaveLength(8)
+    expect(pageShapes(shapes)).toHaveLength(8)
   })
 
   it('runs a loop back beside the column instead of through the nodes between', () => {
@@ -640,7 +647,7 @@ describe('AI diagrams', () => {
   })
 
   it('accepts unknown node shapes as rectangles and rejects duplicate node ids', () => {
-    const odd = { answer: '', diagram: { nodes: [{ id: 'a', text: 'A', shape: 'hexagon' }] } }
+    const odd = { answer: '', diagram: { nodes: [{ id: 'a', text: 'A', shape: 'blob' }] } }
     expect(parseBoardReply(JSON.stringify(odd)).diagram?.nodes[0].shape).toBe('rectangle')
     const dup = {
       answer: '',
@@ -674,5 +681,143 @@ describe('AI diagrams', () => {
               a.y + a.height <= b.y ||
               b.y + b.height <= a.y,
           ).toBe(true)
+  })
+})
+
+describe('an end fixed to a side, and an elbow run set aside', () => {
+  const a = box('a', 0, 0)
+  const b = box('b', 300, 200)
+  const byId = new Map([a, b].map((shape) => [shape.id, shape]))
+  const route = (arrow: ArrowShape) => routePoints(arrow, byId)
+
+  it('offers the middle of each side, where a line meets the outline, on a round object too', () => {
+    expect(SIDE_PORTS.map((at) => sidePortPoint(a, at))).toEqual([
+      { x: 50, y: -4 },
+      { x: 104, y: 30 },
+      { x: 50, y: 64 },
+      { x: -4, y: 30 },
+    ])
+    const round = box('r', 0, 0, { type: 'ellipse' } as Partial<Shape>)
+    const top = sidePortPoint(round, SIDE_PORTS[0])
+    expect(top.x).toBeCloseTo(50)
+    expect(top.y).toBeCloseTo(-4)
+  })
+
+  it('takes the nearest side port within reach, and none beyond it', () => {
+    expect(sidePort(a, { x: 53, y: 4 }, 10)).toBe(SIDE_PORTS[0])
+    expect(sidePort(a, { x: 96, y: 34 }, 10)).toBe(SIDE_PORTS[1])
+    expect(sidePort(a, { x: 75, y: 15 }, 10)).toBeUndefined()
+  })
+
+  it('leaves and enters by the sides the ends are fixed to, wherever the objects are', () => {
+    const free = route(link('a', 'b', { route: 'elbow' }))
+    expect(free[0]).toEqual({ x: 104, y: 30 })
+    const fixed = withPort(
+      withPort(link('a', 'b', { route: 'elbow' }), 'start', SIDE_PORTS[2]),
+      'end',
+      SIDE_PORTS[0],
+    )
+    expect(fixed.fromAt).toEqual({ x: 0.5, y: 1 })
+    const points = route(fixed)
+    expect(points[0]).toEqual({ x: 50, y: 64 })
+    expect(points.at(-1)).toEqual({ x: 350, y: 196 })
+    expect(boardSchema.safeParse(onePage([a, b, arrowThrough(fixed, points)])).success).toBe(true)
+  })
+
+  it('keeps a port only on an end that holds an object, and frees it again', () => {
+    const loose = withPort({ ...link('a', 'b'), to: undefined }, 'end', SIDE_PORTS[0])
+    expect(loose.toAt).toBeUndefined()
+    const fixed = withPort(link('a', 'b'), 'end', SIDE_PORTS[0])
+    expect(withPort(fixed, 'end').toAt).toBeUndefined()
+    expect('toAt' in withPort(fixed, 'end')).toBe(false)
+  })
+
+  it('sets the middle run of an elbow aside, and back within the slack', () => {
+    const arrow = link('a', 'b', { route: 'elbow' })
+    const run = elbowRun(arrow, byId)!
+    expect(run.upright).toBe(true)
+    expect(run.a.x).toBe(200)
+    const moved = withRunAt(arrow, [a, b], { x: 140, y: 500 }, 6)
+    expect(moved.shift).toEqual({ x: -60 })
+    expect(route(moved).map((p) => p.x)).toEqual([104, 140, 140, 296])
+    expect(elbowRun(moved, byId)!.a.x).toBe(140)
+    const again = withRunAt(moved, [a, b], { x: 260, y: 0 }, 6)
+    expect(again.shift).toEqual({ x: 60 })
+    const back = withRunAt(again, [a, b], { x: 203, y: 0 }, 6)
+    expect('shift' in back).toBe(false)
+    expect(boardSchema.safeParse(onePage([a, b, arrowThrough(moved, route(moved))])).success).toBe(
+      true,
+    )
+  })
+
+  it('follows its objects with the run still set aside by as much', () => {
+    const moved = withRunAt(link('a', 'b', { route: 'elbow' }), [a, b], { x: 140, y: 0 }, 6)
+    const far = box('b', 500, 200)
+    const [, next] = followConnectors([a, far, moved]).slice(1) as ArrowShape[]
+    expect(routePoints(next, new Map([a, far].map((s) => [s.id, s])))[1].x).toBe(240)
+  })
+
+  it('applies the offset only while the run goes the way it was set for', () => {
+    const moved = withRunAt(link('a', 'b', { route: 'elbow' }), [a, b], { x: 140, y: 0 }, 6)
+    // the other object now below rather than beside: the run goes across, at its own halfway
+    const below = box('b', 40, 400)
+    const under = new Map([a, below].map((shape) => [shape.id, shape]))
+    const run = elbowRun(moved, under)!
+    expect(run.upright).toBe(false)
+    expect(run.a.y).toBe(230)
+    // set there, the offset is that run's, and the old one is gone
+    expect(withRunAt(moved, [a, below], { x: 0, y: 300 }, 6).shift).toEqual({ y: 70 })
+    // back beside it, the run is where it was set
+    expect(elbowRun(moved, byId)!.a.x).toBe(140)
+  })
+
+  it('has no run to set aside on a straight line, a single corner, a detour or a loop', () => {
+    expect(elbowRun(link('a', 'b'), byId)).toBeUndefined()
+    const corner = withPort(link('a', 'b', { route: 'elbow' }), 'end', SIDE_PORTS[0])
+    expect(route(corner)).toHaveLength(3)
+    expect(elbowRun(corner, byId)).toBeUndefined()
+    expect(withRunAt(corner, [a, b], { x: 0, y: 0 }, 6)).toBe(corner)
+    const beside = link('a', 'b', { route: 'elbow', detour: { side: 'right', offset: 24 } })
+    expect(elbowRun(beside, byId)).toBeUndefined()
+    expect(elbowRun(link('a', 'a', { route: 'elbow' }), byId)).toBeUndefined()
+  })
+
+  it('takes an end near a side port that lies outside the object, within reach', () => {
+    expect(connectTarget([a, b], { x: 50, y: -14 }, undefined)).toBeUndefined()
+    expect(connectTarget([a, b], { x: 50, y: -14 }, undefined, 20)).toBe(a)
+    expect(connectTarget([a, b], { x: 150, y: -14 }, undefined, 20)).toBeUndefined()
+  })
+
+  it('takes the object the end is on before a port of another nearby', () => {
+    const under = box('under', 0, 70)
+    const over = box('over', 0, 0)
+    // on `under`, and within reach of the bottom port of `over`, which is drawn above it
+    expect(connectTarget([under, over], { x: 50, y: 72 }, undefined, 20)).toBe(under)
+  })
+
+  it('keeps the run offset of an end that lets go, and drops it from a line joined over one', () => {
+    const moved = withRunAt(link('a', 'b', { route: 'elbow' }), [a, b], { x: 140, y: 0 }, 6)
+    const placed = followConnectors([a, b, moved])[2] as ArrowShape
+    const [left] = followConnectors([a, placed]).slice(1) as ArrowShape[]
+    expect(left.to).toBeUndefined()
+    // the line stays as it lay
+    expect(left.shift).toEqual({ x: -60 })
+    expect(routePoints(left, new Map([[a.id, a]]))[1].x).toBe(140)
+    const [copy] = copyShapes([placed], { x: 0, y: 0 }, () => 'n') as ArrowShape[]
+    expect(copy.shift).toEqual({ x: -60 })
+    const c = box('c', 600, 200)
+    const on = withRunAt(link('b', 'c', { route: 'elbow' }), [b, c], { x: 500, y: 300 }, 6)
+    const healed = removeShapes(followConnectors([a, b, c, placed, on]), new Set(['b']))
+    const joined = healed.filter((shape): shape is ArrowShape => shape.type === 'arrow')
+    expect(joined).toHaveLength(1)
+    expect([joined[0].from, joined[0].to]).toEqual(['a', 'c'])
+    expect('shift' in joined[0]).toBe(false)
+  })
+
+  it('drops the run offset when an end goes to another object', () => {
+    const moved = withRunAt(link('a', 'b', { route: 'elbow' }), [a, b], { x: 140, y: 0 }, 6)
+    const [start, end] = [route(moved)[0], route(moved).at(-1)!]
+    expect(attachedArrow(moved.id, start, end, 'a', 'b', moved).shift).toEqual({ x: -60 })
+    expect('shift' in attachedArrow(moved.id, start, end, 'a', 'c', moved)).toBe(false)
   })
 })

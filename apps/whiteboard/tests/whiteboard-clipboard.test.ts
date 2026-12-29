@@ -69,7 +69,10 @@ import {
   configureWhiteboard,
   createWhiteboardView,
   registerWhiteboardIpc,
+  whiteboardPage,
 } from '../src/main/whiteboard-main'
+import type { Board } from '../src/shared/board'
+import { pageWith } from './one-page'
 
 type Contents = InstanceType<typeof electron.module.WebContentsView>['webContents']
 const open = () => createWhiteboardView().webContents as unknown as Contents
@@ -79,6 +82,10 @@ const copy = (wc: Contents, shapes: unknown, picked: unknown, frame?: object) =>
   electron.handlers.get(ipc.copyObjects)!(event(wc, frame), shapes, picked)
 const held = (wc: Contents) =>
   electron.handlers.get(ipc.copiedObjects)!(event(wc)) as CopiedObjects | undefined
+const withShapes = (board: Board, shapes: unknown[]) => ({
+  ...board,
+  pages: [{ ...board.pages[0], shapes }],
+})
 const box = (id: string) => ({
   id,
   type: 'rectangle' as const,
@@ -153,7 +160,7 @@ describe('an address an object opens', () => {
     const { board } = await load(wc)
     const linked = (link: string) => ({ ...box('a'), link })
     const update = (shapes: unknown[]) =>
-      electron.handlers.get(ipc.update)!(event(wc), { ...board, shapes }, 1)
+      electron.handlers.get(ipc.update)!(event(wc), withShapes(board, shapes), 1)
     const follow = (link: unknown, frame?: object) =>
       electron.handlers.get(ipc.openLink)!(event(wc, frame), link)
     update([linked('https://example.com/a'), { ...box('b'), link: 'mailto:team@example.com' }])
@@ -214,16 +221,46 @@ describe('a picture of the selection', () => {
 describe('a Visio drawing of the selection', () => {
   const visio = async (wc: Contents, only?: unknown) => {
     const bytes = (await electron.handlers.get(ipc.exportVisio)!(event(wc), only)) as Uint8Array
-    return (await readVsdx(bytes)).pages[0].shapes.length
+    return (await readVsdx(bytes)).pages.map((page) => page.shapes.length)
   }
 
   it('holds only the objects named, and the whole board when none are', async () => {
     const wc = open()
     const { board } = await load(wc)
     const shapes = [box('a'), { ...box('b'), x: 300 }, { ...box('c'), x: 600 }]
-    electron.handlers.get(ipc.update)!(event(wc), { ...board, shapes }, 1)
-    expect(await visio(wc)).toBe(3)
-    expect(await visio(wc, ['a', 'c'])).toBe(2)
+    electron.handlers.get(ipc.update)!(event(wc), withShapes(board, shapes), 1)
+    expect(await visio(wc)).toEqual([3])
+    expect(await visio(wc, ['a', 'c'])).toEqual([2])
     await expect(visio(wc, 'a')).rejects.toThrow()
+  })
+
+  it('holds only the pages the objects named are on', async () => {
+    const wc = open()
+    const { board } = await load(wc)
+    const pages = [pageWith([box('a'), box('b')], 'one'), pageWith([box('c')], 'two')]
+    electron.handlers.get(ipc.update)!(event(wc), { ...board, pages }, 1)
+    expect(await visio(wc)).toEqual([2, 1])
+    expect(await visio(wc, ['c'])).toEqual([1])
+    expect(await visio(wc, ['a', 'c'])).toEqual([1, 1])
+  })
+})
+
+describe('the page a reader outside the editor is given', () => {
+  it('is the one the editor last said it shows, and the first until it says', async () => {
+    const wc = open()
+    const { board } = await load(wc)
+    const pages = [pageWith([box('a')], 'one'), { ...pageWith([box('b')], 'two'), name: 'Later' }]
+    electron.handlers.get(ipc.update)!(event(wc), { ...board, pages }, 1)
+    const read = () => whiteboardPage(wc as never)
+    const show = (id: unknown, frame?: object) =>
+      electron.handlers.get(ipc.showPage)!(event(wc, frame), id)
+    expect(await read()).toMatchObject({ page: 1, pages: 2, shapes: [box('a')] })
+    show('two', {})
+    show(2)
+    expect((await read()).page).toBe(1)
+    show('two')
+    expect(await read()).toMatchObject({ page: 2, pages: 2, name: 'Later', shapes: [box('b')] })
+    show('gone')
+    expect((await read()).page).toBe(1)
   })
 })

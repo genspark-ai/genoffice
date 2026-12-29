@@ -101,6 +101,28 @@ describe('rewriteCarriedValue', () => {
     expect(out.undoMutations[0]!.params.nested.list).toEqual([NEW_UNIT, 'other'])
   })
 
+  it('keeps one object that undo and redo share', () => {
+    const range = { startRow: 4, endRow: 5, startColumn: 0, endColumn: 9 }
+    const item = {
+      undoMutations: [{ id: 'insert', params: { unitId: OLD_UNIT, range } }],
+      redoMutations: [{ id: 'remove', params: { unitId: OLD_UNIT, range } }],
+    }
+    const out = rewriteCarriedValue(item, OLD_UNIT, NEW_UNIT, {}) as typeof item
+    const carried = out.undoMutations[0]!.params.range
+    expect(carried).toEqual(range)
+    expect(carried).not.toBe(range)
+    expect(out.redoMutations[0]!.params.range).toBe(carried)
+  })
+
+  it('gives each cell its own copy of a pooled style', () => {
+    const cells = { 0: { 0: { s: 'bold' }, 1: { s: 'bold' } } }
+    const out = rewriteCarriedValue(cells, OLD_UNIT, NEW_UNIT, { bold: { bl: 1 } }) as {
+      0: Record<number, { s: object }>
+    }
+    expect(out[0][0]!.s).toEqual({ bl: 1 })
+    expect(out[0][1]!.s).not.toBe(out[0][0]!.s)
+  })
+
   it('leaves unrelated strings and primitives untouched', () => {
     const value = { text: 'file-oldsha-suffix', v: 42, b: true, n: null }
     expect(rewriteCarriedValue(value, OLD_UNIT, NEW_UNIT, {})).toEqual(value)

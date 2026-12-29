@@ -3,6 +3,7 @@ import { NodeSelection, Plugin, PluginKey, type Transaction } from '@tiptap/pm/s
 import type { EditorView } from '@tiptap/pm/view'
 import { TableMap } from '@tiptap/pm/tables'
 import { t } from '../i18n/locale'
+import { paintedTableRect, paintedTableWidth } from './column-layout'
 import { paintPreview, restorePreview, scaleTableGrid, startPreview } from './table-column-drag'
 import { setTableGridAtCell, tableGridAtCell } from './table-sizing'
 import { ownRowHeight, previewRowHeights, rowChromePx } from './table-row-drag'
@@ -166,7 +167,7 @@ function tableHandlePlugin(): Plugin {
         if (!container) return
         const dom = view.nodeDOM(pos)
         if (!(dom instanceof HTMLElement)) return hideHandle()
-        const tableRect = dom.getBoundingClientRect()
+        const tableRect = paintedTableRect(dom)
         const containerRect = container.getBoundingClientRect()
         // DOMRect values are viewport pixels, absolute offsets inside the zoomed
         // page are layout pixels — divide the deltas so the handle scales once
@@ -182,7 +183,7 @@ function tableHandlePlugin(): Plugin {
       const placeResizer = (dom: HTMLElement) => {
         const container = host()
         if (!container) return
-        const tableRect = dom.getBoundingClientRect()
+        const tableRect = paintedTableRect(dom)
         const containerRect = container.getBoundingClientRect()
         const scale = container.offsetWidth ? containerRect.width / container.offsetWidth : 1
         resizer.style.display = 'flex'
@@ -325,13 +326,14 @@ function tableHandlePlugin(): Plugin {
 
         const start = grid.widths
         const startTotal = start.reduce((sum, width) => sum + width, 0)
-        const rect = table.getBoundingClientRect()
+        const rect = paintedTableRect(table)
         const screenPerModel = rect.width > 0 ? rect.width / startTotal : 1
-        const cssPerModel = table.offsetWidth > 0 ? table.offsetWidth / startTotal : 1
+        const cssPerModel = table.offsetWidth > 0 ? paintedTableWidth(table) / startTotal : 1
         const rows = rowStarts(view, tablePos)
         const rowHeights = rows.map((row) => row.cssHeight)
+        const boxHeight = table.getBoundingClientRect().height
         const screenPerCss =
-          rect.height > 0 && table.offsetHeight > 0 ? rect.height / table.offsetHeight : 1
+          boxHeight > 0 && table.offsetHeight > 0 ? boxHeight / table.offsetHeight : 1
         // the handle sits on the visual right edge whatever the text direction
         const startX = event.clientX
         const startY = event.clientY

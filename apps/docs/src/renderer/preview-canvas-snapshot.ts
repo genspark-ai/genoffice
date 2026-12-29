@@ -27,6 +27,7 @@ import {
   type AnchorBlock,
   type AnchorPoint,
 } from './editor/margin-annotations'
+import { COLUMN_TABLE_PARTS } from './editor/column-layout'
 import { unobserved } from './editor/unobserved'
 
 /** an open comment thread's anchor, in clone flow coordinates; `no` is the
@@ -372,7 +373,7 @@ export function shouldPruneClones(clones: number, blocks: number, elements: numb
 
 /**
  * Canvas block → clone HTML. Phantom table rows (page-gap / repeated-header
- * widgets) are removed and rowspans restored to their source values
+ * widgets, the parts of a table painted through columns) are removed and rowspans restored to their source values
  * (data-base-rowspan): the canvas grows rowspans to bridge the phantom rows,
  * but the clone hides/drops them, so the grown spans would swallow real rows.
  */
@@ -385,9 +386,8 @@ export function cloneBlockHtml(el: HTMLElement): string {
 
 function cleanedClone(el: HTMLElement): HTMLElement {
   const tmp = el.cloneNode(true) as HTMLElement
-  for (const tr of Array.from(tmp.querySelectorAll('tr.page-gap, tr.page-repeat-header'))) {
-    tr.remove()
-  }
+  const added = `tr.page-gap, tr.page-repeat-header, ${COLUMN_TABLE_PARTS}`
+  for (const el of Array.from(tmp.querySelectorAll(added))) el.remove()
   for (const td of Array.from(tmp.querySelectorAll('[data-base-rowspan]'))) {
     td.setAttribute('rowspan', td.getAttribute('data-base-rowspan')!)
   }

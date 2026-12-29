@@ -63,14 +63,9 @@ export function IconsDialog({
     )
 
   return (
-    <div
-      className="modal-backdrop"
-      ref={keys.ref}
-      onKeyDown={keys.onKeyDown}
-      onMouseDown={(e) => e.target === e.currentTarget && close()}
-    >
+    <div className="modal-backdrop" ref={keys.ref} onKeyDown={keys.onKeyDown}>
       <form
-        className="modal gs-form tco-dialog icons-dialog"
+        className="modal dlg ins gs-form tco-dialog icons-dialog"
         noValidate
         onSubmit={(e) => {
           e.preventDefault()
@@ -80,68 +75,74 @@ export function IconsDialog({
         }}
       >
         <h2>{t('ribbonIcons')}</h2>
-        <input
-          type="search"
-          className="icons-dialog-search"
-          value={query}
-          autoFocus
-          spellCheck={false}
-          placeholder={t('ribbonIconsSearch')}
-          aria-label={t('ribbonIconsSearch')}
-          onChange={(e) => setQuery(e.target.value)}
-        />
-        <div className="icons-dialog-body">
-          <div className="icons-dialog-categories" role="tablist" aria-orientation="vertical">
-            {ICON_CATEGORIES.map((id) => (
-              <button
-                key={id}
-                type="button"
-                role="tab"
-                data-category={id}
-                aria-selected={!searching && id === category}
-                className={!searching && id === category ? 'active' : ''}
-                onClick={() => {
-                  setCategory(id)
-                  setQuery('')
-                }}
-              >
-                {t(ICON_CATEGORY_LABEL[id])}
-              </button>
-            ))}
-          </div>
-          <div
-            className="icons-dialog-grid"
-            role="listbox"
-            aria-multiselectable={!single}
-            aria-label={t('ribbonIcons')}
-          >
-            {shown.map((icon) => {
-              const on = picked.includes(icon.name)
-              return (
+        <div className="dlg-body">
+          <input
+            type="search"
+            className="icons-dialog-search dlg-input"
+            value={query}
+            autoFocus
+            spellCheck={false}
+            placeholder={t('ribbonIconsSearch')}
+            aria-label={t('ribbonIconsSearch')}
+            onChange={(e) => setQuery(e.target.value)}
+          />
+          <div className="icons-dialog-body">
+            <div
+              className="icons-dialog-categories dlg-list"
+              role="tablist"
+              aria-orientation="vertical"
+            >
+              {ICON_CATEGORIES.map((id) => (
                 <button
-                  key={icon.name}
+                  key={id}
                   type="button"
-                  role="option"
-                  data-icon={icon.name}
-                  aria-selected={on}
-                  aria-label={icon.label}
-                  title={icon.label}
-                  className={on ? 'icons-dialog-cell active' : 'icons-dialog-cell'}
-                  onClick={() => toggle(icon.name)}
+                  role="tab"
+                  data-category={id}
+                  aria-selected={!searching && id === category}
+                  className={!searching && id === category ? 'active' : ''}
+                  onClick={() => {
+                    setCategory(id)
+                    setQuery('')
+                  }}
                 >
-                  <svg
-                    viewBox={`0 0 ${ICON_VIEW_BOX} ${ICON_VIEW_BOX}`}
-                    fill="currentColor"
-                    aria-hidden="true"
-                  >
-                    <path d={icon.path} />
-                  </svg>
+                  {t(ICON_CATEGORY_LABEL[id])}
                 </button>
-              )
-            })}
-            {icons && shown.length === 0 && (
-              <div className="icons-dialog-empty">{t('ribbonIconsNone')}</div>
-            )}
+              ))}
+            </div>
+            <div
+              className="icons-dialog-grid dlg-list"
+              role="listbox"
+              aria-multiselectable={!single}
+              aria-label={t('ribbonIcons')}
+            >
+              {shown.map((icon) => {
+                const on = picked.includes(icon.name)
+                return (
+                  <button
+                    key={icon.name}
+                    type="button"
+                    role="option"
+                    data-icon={icon.name}
+                    aria-selected={on}
+                    aria-label={icon.label}
+                    title={icon.label}
+                    className={on ? 'icons-dialog-cell active' : 'icons-dialog-cell'}
+                    onClick={() => toggle(icon.name)}
+                  >
+                    <svg
+                      viewBox={`0 0 ${ICON_VIEW_BOX} ${ICON_VIEW_BOX}`}
+                      fill="currentColor"
+                      aria-hidden="true"
+                    >
+                      <path d={icon.path} />
+                    </svg>
+                  </button>
+                )
+              })}
+              {icons && shown.length === 0 && (
+                <div className="icons-dialog-empty">{t('ribbonIconsNone')}</div>
+              )}
+            </div>
           </div>
         </div>
         <div className="modal-actions">

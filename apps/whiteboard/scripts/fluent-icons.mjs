@@ -43,6 +43,8 @@ export const ICONS = {
   // view
   fit: ['zoom_fit', 'regular'],
   map: ['map', 'regular'],
+  pagePrevious: ['chevron_left', 'regular'],
+  pageNext: ['chevron_right', 'regular'],
   help: ['question_circle', 'regular'],
   // selection
   // open the style panel: the palette, as on HTML's element toolbar

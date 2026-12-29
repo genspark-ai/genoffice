@@ -51,6 +51,7 @@ Co která karta dělá:
 - **AI Slides** (.pptx): prázdná prezentace v editoru Slides.
 - **AI Markdown** (.md): prázdný dokument Markdown v editoru Markdown.
 - **AI HTML** (.html): prázdná webová stránka v editoru HTML.
+- **AI Whiteboard** (.board): prázdná tabule v editoru Whiteboard pro lístky, tvary a diagramy nakreslené AI.
 - **AI PDF** (.pdf): ostatní se liší — **okamžitě** vytvoří skutečný prázdný jednostránkový PDF v cílové složce a otevře ho jako běžný soubor (editor PDF pracuje se skutečnými soubory). Hodí se pro poznámky, začernění nebo přidávání textu; při prvním uložení lze soubor automaticky přejmenovat podle jeho obsahu.
 - **Otevřít místní soubor**: systémový výběr souborů pro Word (.docx/.doc), Excel (.xlsx/.xlsm/.xls/.csv/.tsv), PowerPoint (.pptx/.ppt), PDF, Markdown (.md/.markdown) a webové stránky (.html/.htm). Lze vybrat více souborů; každý dostane vlastní kartu. Textové soubory (.txt, .json) se tu také otevírají — přistanou v zobrazení zdroje editoru Markdown.
 
@@ -60,7 +61,7 @@ Co která karta dělá:
 
 - Nejdřív dejte souborům hvězdičku (jakýkoli typ, který aplikace čte); hlavička panelu počítá korpus a prázdná báze vás vyzve, něco si označit.
 - Odpovědi citují zdrojové soubory; kliknutí na citaci otevře soubor v jeho editoru.
-- Vyžaduje přihlášení ke Genspark. Konverzace žije jen v paměti — zavření aplikace ji ukončí.
+- Vyžaduje přihlášení ke Genspark. Konverzace se ukládají místně a zůstávají i po restartu: lišta **Konverzace** nahoře vypisuje vaše vlákna podle první otázky, s tlačítkem **Nová konverzace** a tlačítkem pro smazání na každém čipu. Každou odpověď lze uložit samostatně jako Markdown nebo Word; každý čip exportuje svou konverzaci do JSON a tlačítko pro export na liště zabalí všechny konverzace do archivu ZIP.
 - Hledání běží na lokálním indexu souborů jako na Domově; zmizelé soubory z korpusu tiše vypadnou.
 - Skupiny organizují jen seznam S hvězdičkou — znalostní báze vždy zahrnuje všechny soubory s hvězdičkou.
 

@@ -8,6 +8,7 @@ import { copyFile, mkdtemp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { launchShell, closeAndSaveVideo, waitForPageWithUrl } from './helpers'
+import { cellCentre } from './sheets-grid'
 
 process.env.GENOFFICE_DEBUG_HOOKS = '1'
 
@@ -39,17 +40,10 @@ test('Backspace and Delete remove one character in an Arabic word', async () => 
       timeout: 30_000,
     })
     await sheets.waitForTimeout(1_500)
-    const grid = await sheets.evaluate(() => {
-      for (const canvas of document.querySelectorAll('canvas')) {
-        const rect = canvas.getBoundingClientRect()
-        if (rect.width > 500 && rect.height > 300) return { x: rect.x, y: rect.y }
-      }
-      return null
-    })
-    if (!grid) throw new Error('worksheet canvas not found')
     /** start editing column C of `row` (0-based) and type `text` */
     const edit = async (row: number, text: string) => {
-      await sheets.mouse.dblclick(grid.x + 46 + 88 * 2 + 40, grid.y + 24 + 20 * row + 10)
+      const { x, y } = await cellCentre(sheets, row, 2)
+      await sheets.mouse.dblclick(x, y)
       await sheets.waitForTimeout(400)
       await sheets.keyboard.insertText(text)
       await expect.poll(() => editorText(sheets)).toBe(text)

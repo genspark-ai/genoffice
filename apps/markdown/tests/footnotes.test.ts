@@ -213,6 +213,8 @@ describe('footnote probes', () => {
     expect(footnoteDefStart('a [^1]: x')).toBe(-1)
     expect(footnoteDefStart('no markers')).toBe(-1)
     expect(footnoteDefStart('text\nnot one\n[^2]: y')).toBe(13)
+    // an empty line ends the paragraph that is being cut
+    expect(footnoteDefStart('text\n\n[^2]: y')).toBe(-1)
   })
 
   it('footnoteRefStart finds references but not escaped ones', () => {

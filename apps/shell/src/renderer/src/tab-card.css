@@ -1,0 +1,95 @@
+/* A tab's hover card: the file's whole name, set to be read at a glance, and
+ * — only for a file that shares its name with another open tab — the folder
+ * that tells the two apart. The same quiet surface as the suite's screen tips
+ * — no arrow, no accent — sized to what it says. The window around it is
+ * transparent and click-through, so the page is the card plus the room its
+ * shadow needs. */
+:root {
+  --tab-card-shadow: 0 4px 14px rgb(0 0 0 / 14%);
+  /* the strip's own type (home.css), so a name reads the same in both places */
+  --ui-cjk: 'PingFang SC';
+}
+
+[data-theme='dark'] {
+  --tab-card-shadow: 0 4px 14px rgb(0 0 0 / 45%);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']):not([data-theme='dark']) {
+    --tab-card-shadow: 0 4px 14px rgb(0 0 0 / 45%);
+  }
+}
+
+:root:lang(ja) {
+  --ui-cjk: 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', 'Yu Gothic UI', 'Yu Gothic', 'Meiryo';
+}
+
+:root:lang(ko) {
+  --ui-cjk: 'Apple SD Gothic Neo', 'Malgun Gothic';
+}
+
+:root:lang(zh-TW) {
+  --ui-cjk: 'PingFang TC', 'Microsoft JhengHei';
+}
+
+html,
+body {
+  margin: 0;
+  background: transparent;
+  overflow: hidden;
+  pointer-events: none;
+  user-select: none;
+}
+
+body {
+  width: max-content;
+  padding: 4px 14px 18px;
+  font-family: -apple-system, var(--ui-cjk), 'Segoe UI', 'Microsoft YaHei', sans-serif;
+}
+
+.tab-card {
+  box-sizing: border-box;
+  width: max-content;
+  max-width: 340px;
+  padding: 9px 12px 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-8);
+  background: var(--surface);
+  box-shadow: var(--tab-card-shadow);
+  color: var(--text-primary);
+}
+
+/* the name is what the card is for: a size up from the strip and a weight
+ * heavier, whole on up to three lines (tab-card.ts cuts a longer one in the
+ * middle, so the end and the extension stay) */
+.tab-card-title {
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 20px;
+  overflow-wrap: anywhere;
+}
+
+.tab-card-folder {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 5px;
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.tab-card-folder[hidden] {
+  display: none;
+}
+
+.tab-card-folder svg {
+  flex: 0 0 auto;
+}
+
+.tab-card-folder-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

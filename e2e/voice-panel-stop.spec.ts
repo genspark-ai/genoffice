@@ -4,7 +4,7 @@ import type { AddressInfo } from 'node:net'
 import { mkdtemp, readFile, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { blankBoard } from '../apps/whiteboard/src/shared/board'
+import { onePage } from '../apps/whiteboard/tests/one-page'
 import { launchShell, closeAndSaveVideo, waitForPageWithUrl } from './helpers'
 
 /**
@@ -64,7 +64,7 @@ interface Logged {
 async function start(url: string, videoDir: string) {
   const userDataDir = await mkdtemp(join(tmpdir(), 'genoffice-voice-panel-'))
   const source = join(userDataDir, 'plan.whiteboard')
-  await writeFile(source, JSON.stringify(blankBoard('plan')))
+  await writeFile(source, JSON.stringify(onePage([], 'plan')))
   await writeFile(
     join(userDataDir, 'voice-models.json'),
     JSON.stringify({

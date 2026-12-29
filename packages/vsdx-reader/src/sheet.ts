@@ -106,6 +106,11 @@ export class Sheet {
     return undefined
   }
 
+  /** Set on the instance itself, not taken from its master. */
+  hasOwn(name: string): boolean {
+    return this.inst !== undefined && cellsOf(this.inst).get(name) !== undefined
+  }
+
   hasLocal(name: string): boolean {
     return this.local((node) => cellsOf(node).get(name)) !== undefined
   }

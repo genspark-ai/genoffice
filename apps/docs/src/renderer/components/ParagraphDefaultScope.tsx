@@ -26,7 +26,7 @@ export function ParagraphDefaultScope({
       }}
     >
       <form
-        className="modal gs-form tco-dialog hlc-dialog para-default-scope"
+        className="modal dlg fmt-dlg gs-form tco-dialog hlc-dialog para-default-scope"
         role="dialog"
         aria-label={t('ribbonSetAsDefault')}
         noValidate
@@ -36,28 +36,32 @@ export function ParagraphDefaultScope({
         }}
       >
         <h2>{t('ribbonSetAsDefault')}</h2>
-        <p className="modal-desc">{t('appParaDefaultAsk')}</p>
-        <label className="tco-check">
-          <input
-            type="radio"
-            name="para-default-scope"
-            value="document"
-            autoFocus
-            checked={scope === 'document'}
-            onChange={() => setScope('document')}
-          />
-          {t('appParaDefaultThisDoc')}
-        </label>
-        <label className="tco-check">
-          <input
-            type="radio"
-            name="para-default-scope"
-            value="newDocuments"
-            checked={scope === 'newDocuments'}
-            onChange={() => setScope('newDocuments')}
-          />
-          {t('appParaDefaultAllNew')}
-        </label>
+        <div className="dlg-body">
+          <p className="modal-desc">{t('appParaDefaultAsk')}</p>
+          <div className="fmt-checks">
+            <label className="tco-check dlg-check">
+              <input
+                type="radio"
+                name="para-default-scope"
+                value="document"
+                autoFocus
+                checked={scope === 'document'}
+                onChange={() => setScope('document')}
+              />
+              {t('appParaDefaultThisDoc')}
+            </label>
+            <label className="tco-check dlg-check">
+              <input
+                type="radio"
+                name="para-default-scope"
+                value="newDocuments"
+                checked={scope === 'newDocuments'}
+                onChange={() => setScope('newDocuments')}
+              />
+              {t('appParaDefaultAllNew')}
+            </label>
+          </div>
+        </div>
         <div className="modal-actions">
           <span />
           <div className="tco-actions-right">

@@ -184,7 +184,7 @@ describe('provider model catalog', () => {
     expect(kimi.needsBaseUrl).toBeUndefined()
   })
 
-  it('seeds Claude with Sonnet 5.6 as default and Gemini with 4 Argon ahead of 3.8 Flash', () => {
+  it('seeds Claude with Sonnet 5.6 as default and Gemini with Helium ahead of 4 Neon', () => {
     const anthropic = AI_PROVIDERS.find((provider) => provider.id === 'anthropic')!
     expect(anthropic.models.slice(0, 2)).toEqual(['claude-opus-5-6', 'claude-sonnet-5-6'])
     expect(anthropic.defaultModel).toBe('claude-sonnet-5-6')
@@ -196,8 +196,16 @@ describe('provider model catalog', () => {
     const openai = AI_PROVIDERS.find((provider) => provider.id === 'openai')!
     expect(openai.models.slice(0, 2)).toEqual(['gpt-6.1-terra', 'gpt-6.3-astra'])
     const gemini = AI_PROVIDERS.find((provider) => provider.id === 'gemini')!
-    expect(gemini.models.slice(0, 2)).toEqual(['gemini-4-argon', 'gemini-3.8-flash'])
-    expect(gemini.defaultModel).toBe('gemini-3.8-flash')
+    expect(gemini.models.slice(0, 3)).toEqual([
+      'gemini-helium',
+      'gemini-4-neon',
+      'gemini-4-hydrogen',
+    ])
+    expect(gemini.defaultModel).toBe('gemini-helium')
+    expect(gemini.keyPlaceholder).toBe('AQ....')
+    // retired/routed ids stay out of the picker
+    expect(gemini.models).not.toContain('gemini-4-argon')
+    expect(gemini.models).not.toContain('gemini-3.7-flash')
   })
 })
 
@@ -259,7 +267,7 @@ describe('resolveAiSettings', () => {
       {
         provider: 'gemini',
         providers: {
-          gemini: { apiKey: 'stored-gemini-key', model: 'gemini-2.5-pro' },
+          gemini: { apiKey: 'stored-gemini-key', model: 'gemini-4-neon' },
         } as never,
       },
       defaults,
@@ -267,7 +275,7 @@ describe('resolveAiSettings', () => {
     expect(resolved.provider).toBe('gemini')
     expect(resolved.providers.gemini).toEqual({
       apiKey: 'stored-gemini-key',
-      model: 'gemini-2.5-pro',
+      model: 'gemini-4-neon',
     })
     // provider not mentioned in stored.providers keeps the computed default
     expect(resolved.providers.anthropic.apiKey).toBe('preset-key')
@@ -330,6 +338,23 @@ describe('resolveAiSettings', () => {
       defaultAiSettings(),
     )
     expect(glm.providers.glm.model).toBe('glm-5.3-flash')
+  })
+
+  it('rewrites retired Gemini ids to the model the API now routes them to', () => {
+    const cases: Record<string, string> = {
+      'gemini-4-argon': 'gemini-4-carbon',
+      'gemini-3.7-flash': 'gemini-3.8-flash',
+      'gemini-3.5-flash': 'gemini-3.6-flash',
+      'gemini-2.5-pro': 'gemini-3.8-flash',
+      'gemini-2.5-flash': 'gemini-3.5-flash-lite',
+    }
+    for (const [model, expected] of Object.entries(cases)) {
+      const resolved = resolveAiSettings(
+        { providers: { gemini: { apiKey: 'AQ.user', model } } as never },
+        defaultAiSettings(),
+      )
+      expect(resolved.providers.gemini.model, model).toBe(expected)
+    }
   })
 
   it('leaves a still-supported model id alone', () => {

@@ -196,6 +196,7 @@ function resumeSeed(prev: PageSlice[], page: number, geoms: SectionGeom[]): Slic
     firstOfSection: !continued && (page === 0 || prev[page - 1].section !== p.section),
     continued,
     pageNo,
+    ...(p.noteCarry ? { noteCarry: p.noteCarry } : {}),
   }
 }
 
@@ -235,8 +236,11 @@ const colWrapCache = new WeakMap<HTMLElement, { sig: string; tables: ColWrapTabl
 
 /** Formatting the probe depends on: the paragraph's own text properties and the
  *  markup of its runs (inline sizes, indents); pagination widgets (the split
- *  float, in-block gaps) are layout state, not formatting. Width and height are
+ *  float, the cut and turn widgets, in-block gaps) are layout state, not formatting. Width and height are
  *  deliberately absent: the split itself changes both. */
+const COL_WIDGETS =
+  '.doc-col-split-float, .doc-col-cut-brk, .doc-col-cut-float, .doc-col-turn-float, .page-gap'
+
 function colWrapSig(el: HTMLElement, zoomFactor: number): string {
   const cs = getComputedStyle(el)
   const props = [
@@ -257,11 +261,7 @@ function colWrapSig(el: HTMLElement, zoomFactor: number): string {
   ].join('|')
   let h = 5381
   for (const n of Array.from(el.childNodes)) {
-    if (
-      n instanceof Element &&
-      (n.classList.contains('doc-col-split-float') || n.classList.contains('page-gap'))
-    )
-      continue
+    if (n instanceof Element && n.matches(COL_WIDGETS)) continue
     const text = n instanceof Element ? n.outerHTML : (n.textContent ?? '')
     for (let i = 0; i < text.length; i++) h = ((h << 5) + h + text.charCodeAt(i)) | 0
   }
@@ -372,9 +372,10 @@ export function probeColWrap(
     clone.removeAttribute('data-col-patch')
     clone.removeAttribute('data-idx')
     for (const g of Array.from(
-      clone.querySelectorAll('.page-gap, .page-gap-inline, .page-float-host, .doc-col-split-float'),
+      clone.querySelectorAll(`.page-gap-inline, .page-float-host, ${COL_WIDGETS}`),
     ))
       g.remove()
+    clone.classList.remove('doc-col-cut', 'doc-col-turn')
     clone.classList.add('doc-col-block')
     const wide = Math.max(headWidthPx, tailWidthPx)
     clone.style.setProperty('--col-w', `${Math.max(0, wide - blockInlineExtraPx(el))}px`)
@@ -691,7 +692,8 @@ export function fillLineBoxes(
       if (y > 0.5 && y < textH - 0.5 && (boundaries.length === 0 || y < boundaries[0] - 1.5))
         boundaries.unshift(y)
     }
-    if (boundaries.length > 0) {
+    // one line has no break point, but it can stay with the start of a long note
+    if (boundaries.length > 0 || block.noteBands?.some((band) => band.cut)) {
       block.lineBoxes = tileBoxes(
         boundaries,
         textH,

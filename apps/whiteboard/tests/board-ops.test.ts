@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { applyOps, describeBoard, opCatalogText, OP_CATALOG, parseOps } from '../src/ops'
 import { swimlaneShapes } from '../src/renderer/swimlanes'
-import { blankBoard, boardSchema, type Board, type Shape } from '../src/shared/board'
+import { boardSchema, type Page, type Shape } from '../src/shared/board'
+import { onePage, pageWith } from './one-page'
 
 const box = (id: string, x: number, y: number, extra: Partial<Shape> = {}): Shape =>
   ({
@@ -31,17 +32,35 @@ const link = (id: string, from: string, to: string, extra: object = {}): Shape =
   to,
   ...extra,
 })
-const boardOf = (...shapes: Shape[]): Board => ({ ...blankBoard('Test'), shapes })
+const boardOf = (...shapes: Shape[]): Page => pageWith(shapes)
+const valid = (page: Page) => boardSchema.safeParse(onePage(page.shapes)).success
 const ids = () => {
   let n = 0
   return () => `new${++n}`
 }
-const run = (board: Board, ops: unknown[], alias?: Map<string, string>) =>
+const run = (board: Page, ops: unknown[], alias?: Map<string, string>) =>
   applyOps(board, ops, { id: ids(), alias })
-const get = (board: Board, id: string) => board.shapes.find((shape) => shape.id === id)!
+const get = (board: Page, id: string) => board.shapes.find((shape) => shape.id === id)!
 
 describe('Board operations', () => {
   const base = boardOf(box('a', 0, 0), box('b', 300, 0), box('c', 600, 0, { locked: true }))
+
+  it('moves what lies inside a frame along with the frame', () => {
+    const frame = {
+      id: 'f',
+      type: 'frame',
+      x: -20,
+      y: -20,
+      width: 250,
+      height: 200,
+      color: '#64748b',
+    }
+    const board = boardOf(frame as Shape, box('a', 0, 0), box('b', 300, 0))
+    const moved = run(board, [{ op: 'move', id: 'f', dx: 40, dy: 10 }]).board
+    expect(get(moved, 'f')).toMatchObject({ x: 20, y: -10 })
+    expect(get(moved, 'a')).toMatchObject({ x: 40, y: 10 })
+    expect(get(moved, 'b')).toMatchObject({ x: 300, y: 0 })
+  })
 
   it('leaves the input board untouched and returns it when nothing applies', () => {
     const frozen = JSON.stringify(base)
@@ -49,7 +68,7 @@ describe('Board operations', () => {
     expect(JSON.stringify(base)).toBe(frozen)
     expect(moved.board).not.toBe(base)
     expect(run(base, [{ op: 'move', id: 'nope', dx: 1 }]).board).toBe(base)
-    expect(boardSchema.safeParse(moved.board).success).toBe(true)
+    expect(valid(moved.board)).toBe(true)
   })
 
   it('adds basic and library shapes with their defaults, text and color', () => {
@@ -67,7 +86,7 @@ describe('Board operations', () => {
     })
     expect(get(board, 'new2')).toMatchObject({ text: 'Ok?', color: '#EF4444' })
     expect(get(board, 'new3')).toMatchObject({ type: 'frame', width: 900, height: 500 })
-    expect(boardSchema.safeParse(board).success).toBe(true)
+    expect(valid(board)).toBe(true)
   })
 
   it('names an added object for later operations in the same list', () => {
@@ -115,7 +134,7 @@ describe('Board operations', () => {
     const curve = world(get(bent, 'l'))
     expect(curve.length).toBeGreaterThan(8)
     expect([curve[0], curve[curve.length - 1]]).toEqual(world(line))
-    expect(boardSchema.safeParse(bent).success).toBe(true)
+    expect(valid(bent)).toBe(true)
     const back = run(bent, [{ op: 'update', id: 'l', route: 'straight' }]).board
     expect(world(get(back, 'l'))).toEqual(world(line))
   })
@@ -203,7 +222,7 @@ describe('Board operations', () => {
       color: '#ef4444',
     })
     expect(arrow.x).toBeGreaterThanOrEqual(100)
-    expect(boardSchema.safeParse(made.board).success).toBe(true)
+    expect(valid(made.board)).toBe(true)
     const cut = run(made.board, [{ op: 'disconnect', from: 'b', to: 'a' }])
     expect(cut.board.shapes.some((shape) => shape.type === 'arrow')).toBe(false)
     expect(run(cut.board, [{ op: 'disconnect', from: 'a', to: 'b' }]).rejected[0].reason).toBe(
@@ -420,7 +439,7 @@ describe('Look and arrangement operations', () => {
       head: 'triangle',
     })
     expect(get(next, 'l')).not.toHaveProperty('stroke')
-    expect(boardSchema.safeParse(next).success).toBe(true)
+    expect(valid(next)).toBe(true)
   })
 
   it('drops a look set back to the default and keeps an imported text block', () => {
@@ -430,7 +449,7 @@ describe('Look and arrangement operations', () => {
     )
     const sheer = run(board, [{ op: 'style', id: 'a', fillOpacity: 0.5 }]).board
     expect(get(sheer, 'a')).toMatchObject({ fillOpacity: 0.5 })
-    expect(boardSchema.safeParse(sheer).success).toBe(true)
+    expect(valid(sheer)).toBe(true)
     const next = run(sheer, [
       {
         op: 'style',

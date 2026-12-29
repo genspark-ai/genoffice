@@ -280,7 +280,7 @@ export const TRANSITION_GLYPHS: Record<TransitionKind, Glyph> = {
       <>
         <Slide />
         <path className="wd-f-blue-soft wd-s-blue" d={sparkle(15.5, 16, 7)} />
-        <g className="wd-f-blue wd-s-blue">
+        <g className="wd-f-blue-mark wd-s-blue">
           <path d={sparkle(24, 11, 2.5)} />
           <path d={sparkle(8.5, 21.5, 2)} />
         </g>
@@ -513,7 +513,7 @@ export const TRANSITION_GLYPHS: Record<TransitionKind, Glyph> = {
     body: () => (
       <>
         <Slide />
-        <circle className="wd-f-blue" style={NO_STROKE} cx="16" cy="16" r="1.5" />
+        <circle className="wd-f-blue-mark" style={NO_STROKE} cx="16" cy="16" r="1.5" />
         <circle className="wd-s-blue" cx="16" cy="16" r="4.5" />
         <circle className="wd-s-blue" style={GREY} cx="16" cy="16" r="7.5" />
       </>
@@ -537,7 +537,7 @@ export const TRANSITION_GLYPHS: Record<TransitionKind, Glyph> = {
       <>
         <Slide />
         <path className="wd-f-blue-soft wd-s-blue" d={sparkle(17, 18, 4)} />
-        <g className="wd-f-blue wd-s-blue">
+        <g className="wd-f-blue-mark wd-s-blue">
           <path d={sparkle(9.5, 12, 2.5)} />
           <path d={sparkle(23.5, 11, 2)} />
           <path d={sparkle(9, 21.5, 1.5)} />
@@ -695,7 +695,7 @@ export const TRANSITION_GLYPHS: Record<TransitionKind, Glyph> = {
           style={{ strokeWidth: 1.5 }}
           d="M12.5 12.5a3.5 3.5 0 1 1 5 3.2c-1 .5-1.5 1.2-1.5 2.3v.5"
         />
-        <circle className="wd-f-blue" style={NO_STROKE} cx="16" cy="21.5" r="1" />
+        <circle className="wd-f-blue-mark" style={NO_STROKE} cx="16" cy="21.5" r="1" />
       </>
     ),
   },
@@ -720,7 +720,7 @@ export const TRANSITION_GLYPHS: Record<TransitionKind, Glyph> = {
         <path style={GREY} d="M12 25.5l4-10.5 4 10.5" />
         <circle cx="16" cy="15" r="6.5" />
         <path style={GREY} d="M16 8.5v13M9.5 15h13" />
-        <g className="wd-f-blue" style={NO_STROKE}>
+        <g className="wd-f-blue-mark" style={NO_STROKE}>
           <rect x="14.75" y="7.25" width="2.5" height="2.5" />
           <rect x="21.25" y="13.75" width="2.5" height="2.5" />
           <rect x="14.75" y="20.25" width="2.5" height="2.5" />
@@ -790,7 +790,7 @@ export const TRANSITION_GLYPHS: Record<TransitionKind, Glyph> = {
           rx="13"
           ry="5.5"
         />
-        <circle className="wd-f-blue" style={NO_STROKE} cx="27.5" cy="11.5" r="1.75" />
+        <circle className="wd-f-blue-mark" style={NO_STROKE} cx="27.5" cy="11.5" r="1.75" />
       </>
     ),
   },

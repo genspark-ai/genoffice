@@ -166,7 +166,7 @@
 }
 
 /* ---- split big buttons (Paste, New Slide, Genspark AI, Eraser, Preview) ----
- * glyph and ⌄ one pill on the 32px plate, the ⌄ half as tall as the glyph's */
+ * glyph and ⌄ side by side on the 32px plate, the ⌄ half as tall as the glyph's */
 .ribbon-body .rb-split .rb-split-main {
   padding: 0 4px;
 }
@@ -175,15 +175,9 @@
   width: 14px;
 }
 
-/* while a split's menu is open the whole pill stays lit (Docs) */
-.ribbon-body .rb-split:has(.rb-caret-hit.active) .rb-split-main {
-  background: var(--toolbar-hover);
-}
-
 /* the Genspark entry opens and closes the assistant, which shows for itself
    whether it is open: no pressed plate on the glyph half */
-.ribbon-body .rb-big.ai-entry.active:not(:hover) .rb-big-icon,
-.ribbon-body .rb-big.ai-entry.active .rb-split-main:not(:hover) {
+.ribbon-body .rb-big.ai-entry.active:not(:hover) .rb-big-icon {
   background: transparent;
 }
 
@@ -264,15 +258,15 @@
   color: var(--slides-caret-ink);
 }
 
-/* inline splits (Bullets, Numbering): glyph and ⌄ one pill, the half under
-   the pointer a step darker, the whole pill lit while its menu is open */
+/* inline splits (Bullets, Numbering): only the half under the pointer lights
+   up, on its own round plate; the ⌄ stays pressed while its menu is open */
 .rb-isplit {
   display: inline-flex;
   align-items: stretch;
 }
 
 .rb-isplit > .rb-icon {
-  border-radius: 5px 0 0 5px;
+  border-radius: 5px;
 }
 
 .rb-isplit-caret {
@@ -282,7 +276,7 @@
   width: 13px;
   padding: 0;
   border: none;
-  border-radius: 0 5px 5px 0;
+  border-radius: 5px;
   background: none;
   cursor: pointer;
 }
@@ -292,15 +286,13 @@
   cursor: default;
 }
 
-.rb-isplit:hover > .rb-icon:not(:disabled),
-.rb-isplit:hover > .rb-isplit-caret:not(:disabled),
-.rb-isplit:has(> .rb-isplit-caret.active) > .rb-icon:not(:disabled) {
+.rb-isplit > .rb-icon:hover:not(:disabled),
+.rb-isplit > .rb-isplit-caret:hover:not(:disabled) {
   background: var(--toolbar-hover);
 }
 
-.rb-isplit > .rb-icon:hover:not(:disabled),
-.rb-isplit > .rb-isplit-caret:hover:not(:disabled),
-.rb-isplit > .rb-isplit-caret.active {
+.rb-isplit > .rb-isplit-caret.active,
+.rb-isplit > .rb-isplit-caret.active:hover:not(:disabled) {
   background: var(--toolbar-pressed);
 }
 
@@ -528,15 +520,16 @@
 }
 
 /* ---- Draw ▸ Pens: Word's tray ----
- * the pens share one white hairline field; each slot is a 40 x 52 plate
- * holding one upright 20 x 50 barrel painted in its ink; Add stands outside */
+ * the pens share one white hairline field; each slot is a 40 x 56 plate, as
+ * tall as the field, with one pen hanging from its top edge; Add stands
+ * outside. The pens themselves are @genoffice/ui's (ink-pens.css). */
 .ribbon-body .ink-pens {
   gap: 0;
 }
 
 .ribbon-body .ink-pens > .rb-drop-wrap:has(> .ink-pen-slot) {
   align-self: center;
-  padding: 2px 1px;
+  padding: 0 1px;
   border: 1px solid var(--toolbar-field-border);
   border-inline-width: 0;
   background: var(--surface);
@@ -565,11 +558,11 @@
   align-items: center;
   justify-content: center;
   width: 40px;
-  height: 52px;
+  height: 56px;
   padding: 0;
   gap: 0;
   border: 0;
-  border-radius: 5px;
+  border-radius: 0;
   background: none;
   color: var(--toolbar-ink);
 }
@@ -590,11 +583,6 @@
   height: auto;
 }
 
-.ribbon-body .ink-pen-barrel {
-  display: block;
-  flex: none;
-}
-
 .ribbon-body .ink-pen-caret {
   position: absolute;
   right: 0;
@@ -605,7 +593,6 @@
   width: 11px;
   height: 18px;
   padding: 0;
-  border-radius: 0 0 5px 0;
   background: none;
 }
 
@@ -613,11 +600,7 @@
   background: var(--toolbar-hover);
 }
 
-/* compact: the same tray, barrels at 12 x 30 */
-.ribbon-compact .ribbon-body .ink-pens > .rb-drop-wrap:has(> .ink-pen-slot) {
-  padding-block: 0;
-}
-
+/* compact: the same tray, pens at 15 x 32 */
 .ribbon-compact .ribbon-body .ink-pen-slot,
 .ribbon-compact .ribbon-body .ink-pen-slot:not(:disabled):hover,
 .ribbon-compact .ribbon-body .ink-pen-slot.active {
@@ -626,8 +609,8 @@
 }
 
 .ribbon-compact .ribbon-body .ink-pen-barrel {
-  width: 12px;
-  height: 30px;
+  width: 15px;
+  height: 32px;
 }
 
 .ribbon-compact .ribbon-body .ink-pen-caret {

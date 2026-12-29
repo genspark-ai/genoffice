@@ -154,15 +154,12 @@ describe('preload whitelist names every sidecar wire field', () => {
     const sheets = expect.any(Array)
     expect(await exposed.desktopApi?.selectWorkbook()).toEqual({ ...file, sheets })
   })
-  it('hands on the answer to an AutoSave that left the workbook open', async () => {
-    await import('../src/preload/index')
-    const kept = {
-      canceled: false,
-      sessionKept: true,
-      touchedEntries: ['xl/worksheets/sheet1.xml'],
-    }
-    expect(workbookSaveResultSchema.parse(kept)).toEqual(kept)
-    invoke.mockResolvedValueOnce(kept)
+  const kept = {
+    canceled: false,
+    sessionKept: true,
+    touchedEntries: ['xl/worksheets/sheet1.xml'],
+  }
+  function saveRequest() {
     const lists = [
       'edits',
       'structuralOps',
@@ -186,7 +183,7 @@ describe('preload whitelist names every sidecar wire field', () => {
       'formulaValues',
       'protectedRangeStates',
     ]
-    const request = {
+    return {
       ...Object.fromEntries(lists.map((name) => [name, []])),
       sessionId: '5d4f6f7a-1c2b-4e3d-9a8f-0b1c2d3e4f5a',
       mode: 'save-as',
@@ -197,7 +194,23 @@ describe('preload whitelist names every sidecar wire field', () => {
       slicerState: null,
       externalLinkOps: null,
     }
-    expect(await exposed.desktopApi?.saveWorkbookEdits(request as never)).toEqual(kept)
+  }
+  it('hands on the answer to an AutoSave that left the workbook open', async () => {
+    await import('../src/preload/index')
+    expect(workbookSaveResultSchema.parse(kept)).toEqual(kept)
+    invoke.mockResolvedValueOnce(kept)
+    expect(await exposed.desktopApi?.saveWorkbookEdits(saveRequest() as never)).toEqual(kept)
+  })
+  it('passes on the names of a workbook, however many', async () => {
+    await import('../src/preload/index')
+    const names = Array.from({ length: 5_000 }, (_, i) => ({ name: `Item_${i}_x`, formula: 'A1' }))
+    const state = { names, preserveNames: names.map(({ name }) => ({ name, sheetIndex: 1 })) }
+    const save = (definedNamesState: unknown) =>
+      exposed.desktopApi?.saveWorkbookEdits({ ...saveRequest(), definedNamesState } as never)
+    invoke.mockResolvedValueOnce(kept)
+    expect(await save(state)).toEqual(kept)
+    const malformed = { names, preserveNames: [{ name: 'Item', sheetIndex: -1 }] }
+    await expect(async () => save(malformed)).rejects.toThrow(/defined names/)
   })
   it('accepts every create-document type the main process takes', () => {
     const { options } = workbookCreateDocumentRequestSchema.shape.type

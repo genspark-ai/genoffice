@@ -47,6 +47,8 @@ O menu depende de onde clicou com o botão direito:
 - Mestres e layouts: unificam fontes, marcadores e planos de fundo; os slides novos herdam o layout escolhido.
 - As cores e fontes do tema seguem o tema.
 
+- **Tamanho do slide e mestre**: formatos de papel A4/A3, orientação retrato e tamanhos de slide personalizados; o mestre de slides tem a sua própria faixa de edição para caixas de texto, formas e linhas, e os folhetos com 4 ou 9 slides oferecem uma opção de ordem dos slides.
+
 ## Geração com IA
 
 - O cartão AI Slides no Início: dê um tema ou um esquema e a IA monta a apresentação inteira; se a geração na nuvem falhar, o sistema recorre à geração local.
@@ -57,6 +59,7 @@ O menu depende de onde clicou com o botão direito:
 
 - **Exportar como PDF**: rasterização página a página em uma janela oculta, com progresso e um fiscalizador de tempo para apresentações grandes.
 - Exportação de imagens: PNG por página.
+- **Apresentação de Slides ▸ Gravar** narra a apresentação slide a slide; as apresentações podem conter modelos 3D reais que giram no editor, e a exportação de imagens oferece JPG além de PNG.
 - Apresentação em tela inteira onde a versão a disponibilize.
 
 ## Salvar

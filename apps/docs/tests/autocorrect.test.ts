@@ -1,6 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { Editor } from '@tiptap/core'
-import { buildBlankDocx, parseDocx, type StyleUpsert } from '@genoffice/docx-engine'
+import {
+  buildBlankDocx,
+  parseDocx,
+  type BlankDocxOptions,
+  type StyleUpsert,
+} from '@genoffice/docx-engine'
 import { blocksToPmDoc } from '../src/renderer/editor/convert'
 import {
   AUTOCORRECT_KEY,
@@ -880,9 +885,9 @@ describe('autocorrect: the smart button keeps what was corrected', () => {
 })
 
 describe('autocorrect: Date style and styles defined from formatting', () => {
-  async function styledEditor() {
+  async function styledEditor(template?: BlankDocxOptions) {
     const editor = await createEditor()
-    const parsed = await parseDocx(await buildBlankDocx())
+    const parsed = await parseDocx(await buildBlankDocx(template))
     editor.storage.listNumbering.styles = parsed.styles
     editor.storage.listNumbering.docDefaults = parsed.docDefaults
     const defined: StyleUpsert[] = []
@@ -1027,7 +1032,8 @@ describe('autocorrect: Date style and styles defined from formatting', () => {
 
   it('acts while Track Changes records: the heading is a tracked formatting change of the typed line', async () => {
     setAutocorrectPref('defineStyles', true)
-    const { editor, defined } = await styledEditor()
+    // a document whose headings are bold, Heading 5 at the size of body text
+    const { editor, defined } = await styledEditor({ plainHeadings: true })
     editor.commands.setContent({ type: 'doc', content: [{ type: 'docParagraph' }] })
     const storage = editor.storage.trackChanges as { enabled: boolean; author: string }
     storage.enabled = true
@@ -1052,6 +1058,24 @@ describe('autocorrect: Date style and styles defined from formatting', () => {
     const change = JSON.parse(String(head.attrs.pPrChange)) as { author: string }
     expect(change.author).toBe('Tester')
     storage.enabled = false
+  })
+
+  it('a bold line at the size of body text defines Heading 1 in a new document, whose headings are not bold', async () => {
+    setAutocorrectPref('defineStyles', true)
+    const { editor, defined } = await styledEditor()
+    editor.commands.setMark('bold')
+    type(editor, 'Quarterly results')
+    enterAndSplit(editor)
+    expect(blocks(editor)).toEqual([
+      { type: 'docHeading', styleId: 'Heading1', text: 'Quarterly results' },
+      { type: 'docParagraph', styleId: null, text: '' },
+    ])
+    expect(defined).toEqual([
+      expect.objectContaining({
+        styleId: 'Heading1',
+        rPr: expect.objectContaining({ bold: true, sizeHalfPoints: null, color: null }),
+      }),
+    ])
   })
 
   it('a second look takes the next free level; a sentence or plain text is left alone', async () => {

@@ -167,10 +167,11 @@ function installSparseStyleCache(): void {
     const columns = this.columnWidthAccumulation
     if (!viewport || !heights || !columns) return original.call(this, viewport)
     const cacheRange = this.getCacheRangeByViewport(viewport)
-    if (cacheRange.endRow - cacheRange.startRow < SPARSE_ROW_SPAN)
-      return original.call(this, viewport)
+    const sparse = cacheRange.endRow - cacheRange.startRow >= SPARSE_ROW_SPAN
+    // Keep Univer's per-run merge handling on ordinary sheets with merges.
+    if (!sparse && this.worksheet.getMergeData().length > 0) return original.call(this, viewport)
 
-    this.updateVisibleRange(viewport)
+    if (!this.updateVisibleRange(viewport)) return
     const partial =
       !viewport.isDirty &&
       !viewport.isForceDirty &&
@@ -188,13 +189,15 @@ function installSparseStyleCache(): void {
       if (endColumn < 0 || range.endRow < 0) continue
       const expandStart = Math.max(0, startColumn - 20)
       const expandEnd = Math.min(columns.length - 1, endColumn + 20)
-      for (const visible of visibleCellRanges(heights, range)) {
+      for (const visible of sparse ? visibleCellRanges(heights, range) : [range]) {
         for (let row = visible.startRow; row <= visible.endRow; row += 1) {
           if (!this.worksheet.getRowVisible(row)) continue
           for (let col = startColumn; col <= endColumn; col += 1) {
             skeleton._setStylesCacheForOneCell(row, col, { cacheItem: { bg: true, border: true } })
           }
-          for (let col = expandStart; col < endColumn; col += 1) {
+          // Left overflow stops at the first visible column. Univer scans through
+          // endColumn here, repeating the cell and style lookups just done above.
+          for (let col = expandStart; col < startColumn; col += 1) {
             skeleton._setStylesCacheForOneCell(row, col, {
               cacheItem: { bg: false, border: false },
             })
@@ -207,6 +210,7 @@ function installSparseStyleCache(): void {
           }
         }
       }
+      if (!sparse) continue
       for (const mergeRange of this.getCurrentRowColumnSegmentMergeData(range)) {
         if (mergedRangeHasHeight(heights, mergeRange)) {
           skeleton._setStylesCacheForOneCell(mergeRange.startRow, mergeRange.startColumn, {

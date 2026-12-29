@@ -51,6 +51,7 @@ Wat elke kaart doet:
 - **AI Slides** (.pptx): een lege presentatie in de Slides-editor.
 - **AI Markdown** (.md): een leeg Markdown-document in de Markdown-editor.
 - **AI HTML** (.html): een lege webpagina in de HTML-editor.
+- **AI Whiteboard** (.board): een leeg bord in de Whiteboard-editor, voor plakbriefjes, vormen en door de AI getekende diagrammen.
 - **AI PDF** (.pdf): anders dan de rest — maakt **onmiddellijk** een echt leeg pdf-bestand van één pagina in de doelmap en opent het als gewoon bestand (de pdf-editor werkt met echte bestanden). Handig om aantekeningen te maken, gebieden zwart te maken of tekst toe te voegen; bij de eerste keer opslaan kan het bestand automatisch op basis van de inhoud worden hernoemd.
 - **Lokaal bestand openen**: een systeemkiezer voor Word (.docx/.doc), Excel (.xlsx/.xlsm/.xls/.csv/.tsv), PowerPoint (.pptx/.ppt), pdf, Markdown (.md/.markdown) en webpagina's (.html/.htm). Je kunt meerdere bestanden selecteren; elk bestand krijgt een eigen tabblad. Tekstbestanden (.txt, .json) openen hier ook — ze landen in de bronweergave van de Markdown-editor.
 
@@ -60,7 +61,7 @@ Wat elke kaart doet:
 
 - Zet eerst een ster bij bestanden (elk type dat de app leest); de kop van het paneel telt het corpus, en een lege kennisbank vraagt u eerst een ster te zetten.
 - Antwoorden citeren de bronbestanden; klik op een citaat om het bestand in zijn editor te openen.
-- Vereist aanmelding bij Genspark. Het gesprek leeft alleen in het geheugen — de app sluiten beëindigt het.
+- Vereist aanmelding bij Genspark. Gesprekken worden lokaal opgeslagen en blijven behouden na een herstart: de **Gesprekken**-balk bovenaan toont uw gesprekken naar hun eerste vraag, met **Nieuw gesprek** en een verwijderknop op elke chip. Elk antwoord kan afzonderlijk worden opgeslagen als Markdown of Word; elke chip exporteert het bijbehorende gesprek als JSON, en de exportknop van de balk verpakt alle gesprekken in een ZIP-bestand.
 - Zoeken draait op de lokale bestandsindex, zoals bij Start; verdwenen bestanden vallen geruisloos uit het corpus.
 - Groepen organiseren alleen de Sterren-lijst — de kennisbank beslaat altijd alle bestanden met ster.
 

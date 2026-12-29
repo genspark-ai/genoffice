@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import { RibbonAiButton, type RibbonCollapse } from '@genoffice/ui'
 import { useI18n } from '../i18n/locale'
 import { useRibbonCommand, useRunCommand } from './ribbon-command'
 import type { RibbonFormatState } from './ribbon-format-state'
@@ -67,6 +68,20 @@ const ICON_MIND_MAP = glyph(
     <path d="M8.5 12h3.5M12 12V6.5h3.5M12 12v5.5h3.5" />
   </>,
 )
+
+/** the same entry on the tab row, while the ribbon is collapsed */
+export function AiTabRowButton({ collapse }: { collapse: RibbonCollapse }) {
+  const { t } = useI18n()
+  const aiEntry = useRibbonCommand('toggle-ai')
+  return (
+    <RibbonAiButton
+      state={collapse}
+      open={!!aiEntry.pressed}
+      tip={t(aiEntry.control.tip)}
+      onToggle={aiEntry.run}
+    />
+  )
+}
 
 export function AiRibbonGroup({
   hasDoc,

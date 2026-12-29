@@ -193,15 +193,12 @@ test('the menu bar greys what Word greys at a caret, on a selection, in a table,
     // a footnote makes View > Footnotes live, a chart Edit > Select Data
     await caretAtEnd(page, 'Tail')
     await clickMenu(app, ['Insert', 'Chart', 'Bar'])
-    const chart = page.locator('.modal-chart')
-    await chart.locator('.modal-actions .btn-primary').click()
-    await expect(chart).toBeHidden()
     await expect(page.locator('.doc-page .doc-chart-canvas')).toHaveCount(1)
     await plain(page).click()
     await expect.poll(() => enabledOf(app, [['Edit', 'Select Data…']])).toEqual([true])
-    // from the text it selects the chart, whose data then shows
+    // from the text it selects the chart and opens its data
     await clickMenu(app, ['Edit', 'Select Data…'])
-    await expect(page.locator('.doc-page .doc-chart-data')).toBeVisible()
+    await expect(page.locator('.chart-data-pop')).toBeVisible()
     await caretAtEnd(page, 'Plain paragraph here')
     await page.evaluate(() =>
       (

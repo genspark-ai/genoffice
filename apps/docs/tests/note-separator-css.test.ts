@@ -7,6 +7,7 @@
  * used to paint straight through the last body line like an underline.
  */
 import { readFileSync } from 'node:fs'
+import { NOTE_MARK_STYLE } from '../src/renderer/editor/note-dom'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { FOOTNOTE_SEPARATOR_H } from '../src/renderer/line-metrics'
@@ -47,8 +48,8 @@ describe('note separator CSS', () => {
   })
 
   it('note markers render at Word’s superscript scale', () => {
-    for (const sel of ['.doc-note-ref', '.pv-footnote sup', '.page-gap-note sup']) {
-      expect(ruleOf(sel)).toContain('font-size: 0.65em')
-    }
+    expect(ruleOf('.doc-note-ref')).toContain('font-size: 0.65em')
+    // the areas draw the number of an entry with its style inline, no line taller for it
+    expect(NOTE_MARK_STYLE).toMatchObject({ fontSize: '0.65em', lineHeight: '0' })
   })
 })

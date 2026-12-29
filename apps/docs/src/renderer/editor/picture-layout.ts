@@ -1,7 +1,8 @@
 import { anchorFramesOf } from '@genoffice/docx-engine'
 import type { EditorView } from '@tiptap/pm/view'
-import { quarterTurnInsetPx } from './image-rotation'
+import { turnOverhangPx } from './image-rotation'
 import { pageFrame, pageZoom } from './object-align'
+import { alongRoom } from './page-place'
 
 const EMU_PER_PX = 9525
 /** the gap the page draws beside a wrapped picture whose anchor names none (Word's 0.13 in) */
@@ -72,7 +73,7 @@ export function honouredWrapDistSides(facts: PictureLayoutFacts): WrapDistSide[]
     facts.relV === 'page' ||
     facts.relV === 'margin' ||
     facts.lineCenterV ||
-    quarterTurnInsetPx(facts.widthPx, facts.heightPx, facts.rotDeg) !== 0
+    turnOverhangPx(facts.widthPx, facts.heightPx, facts.rotDeg).y !== 0
   if (!outlined && !placedV) out.push('top')
   if (!outlined) out.push('bottom')
   if (side) out.push(side[2] === 'left' ? 'right' : 'left')
@@ -164,6 +165,41 @@ export function restatableAxes(facts: PictureLayoutFacts): { h: boolean; v: bool
   return {
     h: isOfferedFrameH(facts.frame.h),
     v: isOfferedFrameV(facts.frame.v) && !facts.lineCenterV && (overlay || !facts.inline),
+  }
+}
+
+/**
+ * The offsets, in its own frames, of a floating picture placed without any: at a preset place,
+ * or where its wrap puts it (the side of the text column, or its middle). Null where the page
+ * does not say, as below.
+ */
+export function placedOffsetPx(view: EditorView, pos: number): { x: number; y: number } | null {
+  const node = view.state.doc.nodeAt(pos)
+  if (!node) return null
+  const inline = node.type.name === 'docInlineImage'
+  const facts = pictureLayoutFacts(inline, node.attrs)
+  const { wrap, frame, widthPx, heightPx } = facts
+  if (!wrap) return null
+  const host = view.nodeDOM(inline ? view.state.doc.resolve(pos).before() : pos)
+  if (!(host instanceof HTMLElement) || host.parentElement?.closest('td, th')) return null
+  const zoom = pageZoom()
+  const rect = host.getBoundingClientRect()
+  const at = { left: rect.left, top: rect.top, width: 0, height: 0 }
+  const h = pageFrame(view, at, frame.h !== 'page', zoom)
+  const v = pageFrame(view, at, frame.v !== 'page', zoom)
+  if (!h || !v) return null
+  const { imagePosH, imagePosV } = node.attrs
+  const ownX = inline ? node.attrs.offsetXEmu : node.attrs.imageOffsetXEmu
+  const side = wrap.endsWith('-right') ? 'right' : wrap === 'topBottom' ? 'center' : 'left'
+  return {
+    x:
+      ownX != null
+        ? Number(ownX) / EMU_PER_PX
+        : alongRoom(imagePosH ?? side, h.width / zoom - widthPx),
+    y:
+      facts.offsetYEmu != null
+        ? facts.offsetYEmu / EMU_PER_PX
+        : alongRoom(imagePosV, v.height / zoom - heightPx),
   }
 }
 

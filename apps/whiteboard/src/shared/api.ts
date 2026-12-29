@@ -3,6 +3,7 @@ import type { Lang } from '@genoffice/i18n'
 import type { AiPanelPrefs, AiPanelSide } from '@genoffice/ui/ai-panel-prefs'
 import type { Board, Shape } from './board'
 import type { ExternalOpsRequest, ExternalOpsResult } from './external-ops'
+import type { PdfSheet } from './pdf-page'
 import type { VisioNote } from './visio'
 
 export type Theme = 'light' | 'dark' | 'system'
@@ -14,12 +15,22 @@ export interface AutoSaveDefault {
   on: boolean
   updatedAt: number
 }
+/** A picture of a Visio drawing that only the editor can draw: an EMF or WMF, at this size in px. */
+export interface MetafilePicture {
+  key: string
+  mime: string
+  bytes: Uint8Array
+  width: number
+  height: number
+}
 export interface Snapshot {
   board: Board
   dirty: boolean
   path?: string
   // what a Visio import simplified, reported once
   importNotes?: VisioNote[]
+  // pictures of the Visio drawing still to be drawn; the board has an empty box for each
+  metafiles?: MetafilePicture[]
   language: Lang
   theme: Theme
   aiModelSettings?: boolean
@@ -38,13 +49,20 @@ export interface CopiedObjects {
 export interface WhiteboardApi {
   ai: WhiteboardAiApi
   load(): Promise<Snapshot>
+  // the metafiles of a load as PNGs, for the board and notes with those pictures in place
+  drawnPictures(
+    pictures: { key: string; dataUrl: string }[],
+  ): Promise<Partial<Pick<Snapshot, 'board' | 'importNotes'>>>
   update(board: Board, revision: number): void
+  // the page on screen, which is the one a reader or a change from outside the editor gets
+  showPage(id: string): void
   save(asCopy?: boolean): Promise<boolean>
   // to the board's own file, without a word; false only when it could not be written
   autoSave(): Promise<boolean>
   getAutoSaveDefault(): Promise<AutoSaveDefault>
   onAutoSaveDefaultChanged(listener: (value: AutoSaveDefault) => void): () => void
-  exportPdf(svg: string, width: number, height: number): Promise<Uint8Array<ArrayBuffer>>
+  /** one sheet for each picture */
+  exportPdf(sheets: PdfSheet[]): Promise<Uint8Array<ArrayBuffer>>
   // the board as the main process last received it, as a Visio drawing
   // `only` keeps the drawing to those objects
   exportVisio(only?: string[]): Promise<Uint8Array<ArrayBuffer>>
@@ -59,6 +77,8 @@ export interface WhiteboardApi {
   copyObjects(shapes: Shape[], picked: string[]): void
   copiedObjects(): Promise<CopiedObjects | undefined>
   onCopied(listener: () => void): () => void
+  // the app did not keep the change just made: the board is outside what one can hold
+  onRefused(listener: () => void): () => void
   onSaved(listener: (revision: number) => void): () => void
   // the board's file, each time it gets one or another: after a save, and when it is renamed
   onPath(listener: (path: string) => void): () => void
@@ -76,7 +96,9 @@ export interface WhiteboardApi {
 
 export const WHITEBOARD_CHANNELS = {
   load: 'whiteboard:load',
+  drawnPictures: 'whiteboard:drawn-pictures',
   update: 'whiteboard:update',
+  showPage: 'whiteboard:show-page',
   save: 'whiteboard:save',
   autoSave: 'whiteboard:auto-save',
   exportPdf: 'whiteboard:export-pdf',
@@ -88,6 +110,7 @@ export const WHITEBOARD_CHANNELS = {
   copyObjects: 'whiteboard:copy-objects',
   copiedObjects: 'whiteboard:copied-objects',
   copied: 'whiteboard:copied',
+  refused: 'whiteboard:refused',
   saved: 'whiteboard:saved',
   path: 'whiteboard:path',
   chromePressed: 'app:chrome-pressed',

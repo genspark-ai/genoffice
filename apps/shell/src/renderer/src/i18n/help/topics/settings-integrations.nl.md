@@ -24,6 +24,7 @@ Licht / Donker / Systeem volgen. Systeem volgen volgt het uiterlijk van het best
 - **AI-paneel openen in nieuwe documenten** — uit, een nieuw document begint met het paneel ingeklapt, één klik verderop.
 - **Alle documenten automatisch opslaan** zet AutoSave standaard aan in elke editor; u kunt het voor één venster nog steeds uitschakelen.
 - **Uitgesloten mappen** — bestanden in deze mappen blijven buiten Recent, zoeken en sessieherstel.
+- **Meeteenheid** wordt één keer voor de hele app ingesteld en door elke editor gevolgd; het zwevende AI-bewerkingschip bij een selectie kan worden verborgen, en de documenten en vensterpositie van de laatste sessie worden bij het starten hersteld.
 - **Opslaglocatie** met de knop **Wijzigen** en **Standaardapp voor Office-documenten** om .docx / .xlsx / .pptx aan GenOffice toe te kennen.
 
 ## AI-media en zoeken
@@ -46,6 +47,8 @@ Met de instellingen kun je GenOffice registreren als verwerker van .docx / .xlsx
 
 - Help ▸ Kennisgevingen over software van derden: het volledige overzicht van opensourcelicenties dat met de app is meegeleverd.
 - Help ▸ Controleren op updates…: start een handmatige controle; bij een nieuwere versie wordt je gevraagd die te installeren.
+
+- **Stille updates**: updates kunnen op de achtergrond worden gedownload en bij het afsluiten worden geïnstalleerd, of automatische updatecontroles kunnen helemaal worden uitgeschakeld.
 
 ## Aanmelden bij Genspark
 

@@ -10,6 +10,7 @@
 - **自定义端点（BYOK）**：设置 ▸ AI 里为每家协议填 base URL 与 API key——OpenAI 兼容、Anthropic、Gemini、DeepSeek、DashScope(qwen) 等。key 存在本机的应用设置文件里，发送时只进请求头。 Atlas Cloud 也在内置协议之列。
 - 每类能力可选不同模型：对话/生成、图像生成、图像理解（看图）。
 - 图像生成除 image-01 外，还可以用 **MiniMax H3-Image** 和 **MiniMax H3-Image Highspeed**（一次编辑最多 16 张参考图）。
+- **思考强度与新模型**：自定义端点支持按模型设置推理力度（含 DeepSeek）以及 OpenAI Responses 协议；服务商包括 MiniMax、SiliconFlow、PPIO、Stability AI、FLUX 和 SearchApi，模型涵盖 Hy4、Ling 3.x 与 Kimi K3.1 Pro。
 - **连接测试**：保存前可测试端点连通与模型可见性。
 - base URL 支持带路径与查询串（如网关地址），App 会正确拼接端点路径。
 

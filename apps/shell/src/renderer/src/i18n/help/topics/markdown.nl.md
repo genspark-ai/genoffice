@@ -9,6 +9,9 @@ De Markdown-editor opent .md / .markdown — en .txt / .json, rechtstreeks in de
 - **Zoeken en vervangen**: ctrl+F zoekt in de bron; Alles vervangen schrijft het resultaat terug.
 - **AI**: voorinstellingsknoppen laten de assistent het document herschrijven, uitbreiden of vertalen. Een selectie kan voor de AI verborgen worden (zie het hoofdstuk over het AI-paneel).
 
+- **Kluisnavigatie**: `[[wiki links]]` worden opgelost en geopend zoals in Obsidian, met notenaanvulling na `[[` en `![[embeds]]`; gelinkte aliassen tonen alleen hun alias, en het **Backlinks**-paneel samen met een grafiekweergave brengt de onderling gelinkte notities in kaart.
+- **Notities & inline-markeringen**: een zijbalk **Tags** verzamelt elke `#tag` in de kluis, blok-ID's geven een kopieerbare link naar elk blok, en voetnoten (`[^label]`-verwijzingen met `[^label]:`-definities) en `==highlight==` vormen de inline-markeringen.
+
 ## De werkbalk
 
 Eén rij knoppen boven de editor (zweef voor tooltips):
@@ -25,6 +28,8 @@ Eén rij knoppen boven de editor (zweef voor tooltips):
 - **Overzicht**: springen op basis van de kopniveaus.
 - **Spellingcontrole**: de spellingcontrole voor dit document aan- of uitzetten.
 - **Afbeeldingshost-instellingen**: geplakte en gesleepte afbeeldingen gaan eerst naar uw eigen opslag — S3-compatibel (R2/OSS/COS/MinIO), SM.MS of GitHub — met de lokale assets-kopie als terugval.
+
+- **Papierthema's & paginaformaat**: kies een ingebouwd documentthema (Notion, Drake, Blubook, Nord, Newsprint) of voeg eigen CSS-bestanden toe in de themamap, en bepaal het papierformaat dat voor afdrukken wordt gebruikt.
 
 Drie snelle voorbeelden:
 
@@ -48,3 +53,4 @@ Het lint bevat een schakelaar **Bron** (vertalen mee met de app). Zet hem aan en
 - **Het is hetzelfde document.** Schakel rustig heen en weer; de bron is de eigen tekst van de editor, geen kopie die je zou moeten samenvoegen.
 - **De opmaakwerkbalk is niet beschikbaar** zolang de weergave open is, omdat de meeste van die knoppen editorconstructies invoegen die alleen aan de weergegeven kant betekenis hebben. Hij komt terug zodra je de weergave sluit.
 - **.txt en .json** openen hier direct in bronweergave: er is niets te renderen, dus de bron _is_ het document.
+- **Regels afbreken**: de kop van de bronweergave heeft een schakelaar **Regels afbreken** om lange regels binnen het paneel af te breken in plaats van zijwaarts te scrollen. Hij staat standaard uit zodat handmatig afgebroken Markdown, tabellen en code hun indeling houden; de keuze wordt onthouden in `markdown-settings.json`, en inschakelen verandert alleen de weergave van de tekst — bij opslaan worden de eigen regelafbrekingen van het bestand geschreven.

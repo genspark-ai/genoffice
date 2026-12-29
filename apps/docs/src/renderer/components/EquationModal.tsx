@@ -19,7 +19,7 @@ import {
 } from '../editor/equation'
 import { mathLimits } from '../editor/math-defaults'
 import { equationAutoCorrect } from './equation-autocorrect'
-import { useModalKeys } from './modal-keys'
+import { isSubmitEnter, useModalKeys } from './modal-keys'
 
 /** Built-in equation library (the common preset set for the "Insert Equation" dropdown) */
 export const BUILTIN_EQUATIONS: Array<{ name: string; nameKey: StringKey; latex: string }> = [
@@ -207,77 +207,81 @@ export function EquationModal({
   }
 
   return (
-    <div
-      className="modal-backdrop"
-      ref={modalKeys.ref}
-      onKeyDown={modalKeys.onKeyDown}
-      onMouseDown={(e) => e.target === e.currentTarget && onClose()}
-    >
-      <div className="modal equation-modal">
+    <div className="modal-backdrop" ref={modalKeys.ref} onKeyDown={modalKeys.onKeyDown}>
+      <div className="modal dlg ins ins-one equation-modal">
         <h2>{t(editTarget ? 'editorEquation' : 'appInsertEquation')}</h2>
-        {editTarget?.isMathType && (
-          <div className="equation-mathtype-note">{t('appMathTypeConvertNote')}</div>
-        )}
-        {editText && tokens.length > 0 && (
-          <fieldset className="equation-tokens">
-            <legend>{t('ribbonGroupText')}</legend>
-            {tokens.map((value, index) => (
-              <input
-                key={index}
-                aria-label={`${t('ribbonGroupText')} ${index + 1}`}
-                value={value}
-                onChange={(e) =>
-                  setDraftOmml(
-                    patchMathTokens(
-                      draftOmml!,
-                      tokens.map((token, i) => (i === index ? e.target.value : token)),
-                    ),
-                  )
-                }
-              />
-            ))}
-          </fieldset>
-        )}
-        {tokens.length > 0 && zones === 1 && (
-          <button
-            type="button"
-            className="btn-ghost"
-            aria-pressed={rewriting}
-            disabled={changedLatex && (!canInsert || mathTokensOf(preview.omml).length === 0)}
-            onClick={switchMode}
-          >
-            {rewriting ? t('ribbonGroupText') : t('editorEditFormulaLatex')}
-          </button>
-        )}
-        {!editText && (
-          <label>
-            LaTeX
-            <input
-              value={latex}
-              onChange={(e) => setLatex(equationAutoCorrect(latex, e.target.value))}
-              placeholder={t('appLatexPlaceholder')}
-              onKeyDown={(e) => e.key === 'Enter' && insert()}
-              autoFocus
-            />
-          </label>
-        )}
-        <div className="equation-preview">
-          {preview === null && (
-            <span className="equation-preview-hint">{t('appLatexPreviewHint')}</span>
-          )}
-          {preview !== null && 'error' in preview && (
-            <span className="equation-preview-error">{preview.error}</span>
-          )}
-          {preview !== null && 'mathml' in preview && (
-            <span dangerouslySetInnerHTML={{ __html: preview.mathml }} />
-          )}
+        <div className="dlg-body">
+          <div className="dlg-panel">
+            {editTarget?.isMathType && (
+              <div className="equation-mathtype-note">{t('appMathTypeConvertNote')}</div>
+            )}
+            {editText && tokens.length > 0 && (
+              <fieldset className="equation-tokens">
+                <legend>{t('ribbonGroupText')}</legend>
+                {tokens.map((value, index) => (
+                  <input
+                    key={index}
+                    className="dlg-input"
+                    aria-label={`${t('ribbonGroupText')} ${index + 1}`}
+                    value={value}
+                    onChange={(e) =>
+                      setDraftOmml(
+                        patchMathTokens(
+                          draftOmml!,
+                          tokens.map((token, i) => (i === index ? e.target.value : token)),
+                        ),
+                      )
+                    }
+                  />
+                ))}
+              </fieldset>
+            )}
+            {tokens.length > 0 && zones === 1 && (
+              <button
+                type="button"
+                className="btn-ghost dlg-options"
+                aria-pressed={rewriting}
+                disabled={changedLatex && (!canInsert || mathTokensOf(preview.omml).length === 0)}
+                onClick={switchMode}
+              >
+                {rewriting ? t('ribbonGroupText') : t('editorEditFormulaLatex')}
+              </button>
+            )}
+            {!editText && (
+              <label className="dlg-field">
+                <span className="dlg-label">LaTeX</span>
+                <input
+                  value={latex}
+                  onChange={(e) => setLatex(equationAutoCorrect(latex, e.target.value))}
+                  placeholder={t('appLatexPlaceholder')}
+                  onKeyDown={(e) => isSubmitEnter(e) && insert()}
+                  autoFocus
+                />
+              </label>
+            )}
+            <div className="equation-preview dlg-preview">
+              {preview === null && (
+                <span className="equation-preview-hint">{t('appLatexPreviewHint')}</span>
+              )}
+              {preview !== null && 'error' in preview && (
+                <span className="equation-preview-error">{preview.error}</span>
+              )}
+              {preview !== null && 'mathml' in preview && (
+                <span dangerouslySetInnerHTML={{ __html: preview.mathml }} />
+              )}
+            </div>
+            {!editTarget && (
+              <label className="equation-inline-toggle dlg-check">
+                <input
+                  type="checkbox"
+                  checked={inline}
+                  onChange={(e) => setInline(e.target.checked)}
+                />
+                {t('appInlineEquationToggle')}
+              </label>
+            )}
+          </div>
         </div>
-        {!editTarget && (
-          <label className="equation-inline-toggle">
-            <input type="checkbox" checked={inline} onChange={(e) => setInline(e.target.checked)} />
-            {t('appInlineEquationToggle')}
-          </label>
-        )}
         <div className="modal-actions">
           <button className="btn-ghost" onClick={onClose}>
             {t('appCancel')}

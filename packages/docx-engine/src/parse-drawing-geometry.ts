@@ -648,6 +648,16 @@ function w14ColorRgb(node: XNode, theme?: ThemeColors | null): number[] | null {
   return rgb
 }
 
+/** the colour Office's glow presets make of an accent colour (hex without '#'): 175% of its saturation */
+export function glowPresetColor(accent: string): string {
+  return rgbHex(
+    saturationModulate(
+      [0, 2, 4].map((i) => parseInt(accent.slice(i, i + 2), 16)),
+      1.75,
+    ),
+  )
+}
+
 /** HSL saturation modulation (a:satMod / w14:satMod semantics, clamped) */
 function saturationModulate(rgb: number[], mod: number): number[] {
   const [r, g, b] = rgb.map((c) => Math.min(255, Math.max(0, c)) / 255) as [number, number, number]
@@ -832,12 +842,7 @@ export function w14TextOutlineOf(rPr: XNode, theme?: ThemeColors | null): TextOu
   if (!rgb) return undefined
   const widthEmu = parseInt(attrsOf(outline)['w14:w'] ?? '', 10)
   if (!(widthEmu > 0)) return undefined
-  const colorNode = findChild(solid, 'w14:srgbClr') ?? findChild(solid, 'w14:schemeClr')
-  const alphaRaw = parseInt(
-    attrsOf(findChild(colorNode ?? {}, 'w14:alpha') ?? {})['w14:val'] ?? '',
-    10,
-  )
-  const alpha = alphaRaw >= 0 && alphaRaw < 100000 ? alphaRaw / 100000 : undefined
+  const alpha = w14OpacityOf(solid)
   return {
     color: rgbHex(rgb),
     widthPt: Math.round((widthEmu / 12700) * 100) / 100,
@@ -852,12 +857,7 @@ export function w14GlowOf(rPr: XNode, theme?: ThemeColors | null): TextGlow | un
   const rgb = w14ColorRgb(glow, theme)
   const radEmu = parseInt(attrsOf(glow)['w14:rad'] ?? '', 10)
   if (!rgb || !(radEmu > 0)) return undefined
-  const colorNode = findChild(glow, 'w14:srgbClr') ?? findChild(glow, 'w14:schemeClr')
-  const alphaRaw = parseInt(
-    attrsOf(findChild(colorNode ?? {}, 'w14:alpha') ?? {})['w14:val'] ?? '',
-    10,
-  )
-  const alpha = alphaRaw >= 0 && alphaRaw < 100000 ? alphaRaw / 100000 : undefined
+  const alpha = w14OpacityOf(glow)
   return {
     color: rgbHex(rgb),
     radiusPt: Math.round((radEmu / 12700) * 100) / 100,
@@ -873,20 +873,27 @@ export function w14ShadowOf(rPr: XNode, theme?: ThemeColors | null): TextShadow 
   if (!rgb) return undefined
   const attrs = attrsOf(shadow)
   const emu = (name: string) => parseInt(attrs[name] ?? '', 10) || 0
-  const colorNode = findChild(shadow, 'w14:srgbClr') ?? findChild(shadow, 'w14:schemeClr')
-  const alphaRaw = parseInt(
-    attrsOf(findChild(colorNode ?? {}, 'w14:alpha') ?? {})['w14:val'] ?? '',
-    10,
-  )
-  const alpha = alphaRaw >= 0 && alphaRaw < 100000 ? alphaRaw / 100000 : undefined
+  const alpha = w14OpacityOf(shadow)
+  const scale = (name: string) => parseInt(attrs[name] ?? '', 10) || 100000
+  const shape = {
+    sx: scale('w14:sx'),
+    sy: scale('w14:sy'),
+    kx: emu('w14:kx'),
+    ky: emu('w14:ky'),
+    algn: attrs['w14:algn'] ?? 'b',
+  }
   return {
     color: rgbHex(rgb),
     ...(alpha !== undefined ? { alpha } : {}),
     blurPt: Math.round((emu('w14:blurRad') / 12700) * 100) / 100,
     distPt: Math.round((emu('w14:dist') / 12700) * 100) / 100,
     dirDeg: Math.round(emu('w14:dir') / 60000),
+    ...(shape.sx !== 100000 || shape.sy !== 100000 || shape.kx || shape.ky ? { shape } : {}),
   }
 }
+
+/** the opacity Office's reflections fade out to, unless they say another */
+export const REFLECTION_END_ALPHA = 0.003
 
 /** w14:reflection (alphas and positions in 1000ths of a percent, blur and distance in EMU) */
 export function w14ReflectionOf(rPr: XNode): TextReflection | undefined {
@@ -896,12 +903,15 @@ export function w14ReflectionOf(rPr: XNode): TextReflection | undefined {
   const num = (name: string) => parseInt(attrs[name] ?? '', 10) || 0
   const startAlpha = num('w14:stA') / 100000
   const endPos = num('w14:endPos') / 100000
+  const endAlpha = Math.min(1, Math.max(0, num('w14:endA') / 100000))
   if (!(startAlpha > 0) || !(endPos > 0)) return undefined
   return {
     startAlpha: Math.min(1, startAlpha),
     endPos: Math.min(1, endPos),
+    ...(endAlpha !== REFLECTION_END_ALPHA ? { endAlpha } : {}),
     blurPt: Math.round((num('w14:blurRad') / 12700) * 100) / 100,
-    distPt: Math.round((num('w14:dist') / 12700) * 100) / 100,
+    // Office's own offsets, 29997 and 60007, are no hundredths of a point
+    distPt: Math.round((num('w14:dist') / 12700) * 1e5) / 1e5,
   }
 }
 

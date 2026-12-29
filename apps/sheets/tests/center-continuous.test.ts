@@ -1,16 +1,15 @@
 /**
- * Excel `horizontal="centerContinuous"` (Center Across Selection): the anchor
- * text centers across the run of trailing blank cells that share the format
- * (prod ref: a wrapText+centerContinuous title spans A:D on one line instead
- * of folding inside A). The loader must mark the run end on the anchor cell
- * and force CENTER + OVERFLOW so the render patch can widen the box.
+ * Excel `horizontal="centerContinuous"` (Center Across Selection): a cell's
+ * text centers across the run of trailing blank cells that share the format.
+ * The loader hands every such cell the grid's center-across alignment and
+ * never wraps it; the painter and the print layout find the run themselves.
  */
-import { HorizontalAlign, WrapStrategy, type ICellData, type IStyleData } from '@univerjs/core'
+import { WrapStrategy, type ICellData, type IStyleData } from '@univerjs/core'
 import { FontCache } from '@univerjs/engine-render'
 import { beforeAll, describe, expect, it } from 'vitest'
 
-import { CENTER_ACROSS_END_KEY } from '../src/renderer/center-continuous'
-import { patchWorksheetRangeInner } from '../src/renderer/univer-sync'
+import { CENTER_ACROSS_ALIGN, centerAcrossRunEnd, isBlankCell } from '../src/renderer/center-across'
+import { centerContinuousRunEnds, patchWorksheetRangeInner } from '../src/renderer/univer-sync'
 import type { WorkbookCellStyle, WorkbookRangeResult } from '../src/shared/desktop-api'
 
 const centerContinuous: WorkbookCellStyle = {
@@ -27,6 +26,7 @@ const centerContinuous: WorkbookCellStyle = {
 const plain: WorkbookCellStyle = { ...centerContinuous, horizontalAlignment: undefined }
 
 const COLUMN_WIDTH = 20
+const RANGE = { startRow: 0, endRow: 1, startColumn: 0, endColumn: 5 }
 
 function patchedMatrix(
   cells: WorkbookRangeResult['cells'],
@@ -41,58 +41,82 @@ function patchedMatrix(
     }),
     getSheet: () => ({ getMergedCell: () => null, getColumnWidth: () => COLUMN_WIDTH }),
   }
-  patchWorksheetRangeInner(
-    worksheet as never,
-    undefined,
-    { startRow: 0, endRow: 1, startColumn: 0, endColumn: 5 },
-    cells,
-    styles,
-    [],
-    [],
-    null,
-    false,
-  )
+  patchWorksheetRangeInner(worksheet as never, undefined, RANGE, cells, styles, [], [], null, false)
   return captured
 }
 
-describe('centerContinuous run marking', () => {
-  it('marks the anchor with the run end over trailing blank same-format cells', () => {
+describe('centerContinuous cells in the grid', () => {
+  it('carries the alignment on every cell of the run and leaves no run marker', () => {
     const matrix = patchedMatrix([
       { row: 0, column: 0, value: 'Title', styleIndex: 0 },
       { row: 0, column: 1, value: null, styleIndex: 0 },
       { row: 0, column: 2, value: null, styleIndex: 0 },
       { row: 0, column: 3, value: 'stops the run', styleIndex: 1 },
     ])
-    expect(matrix[0]?.[0]?.custom).toEqual({ [CENTER_ACROSS_END_KEY]: 2 })
-    expect(matrix[0]?.[1]?.custom).toBeUndefined()
+    for (const column of [0, 1, 2]) {
+      expect((matrix[0]?.[column]?.s as IStyleData).ht).toBe(CENTER_ACROSS_ALIGN)
+      expect(matrix[0]?.[column]?.custom).toBeUndefined()
+    }
+    expect((matrix[0]?.[3]?.s as IStyleData).ht).toBeUndefined()
   })
+
+  it('never wraps centerContinuous text', () => {
+    const matrix = patchedMatrix([{ row: 0, column: 0, value: 'Alone', styleIndex: 0 }])
+    // wrapText is set in the xf but Excel keeps the title on one line.
+    expect((matrix[0]?.[0]?.s as IStyleData).tb).toBe(WrapStrategy.OVERFLOW)
+  })
+})
+
+describe('the run a center-across cell centers over', () => {
+  it('takes the cells after it while they continue the run', () => {
+    const continues = new Set([1, 2, 4])
+    expect(centerAcrossRunEnd(0, 9, (column) => continues.has(column))).toBe(2)
+    expect(centerAcrossRunEnd(3, 9, (column) => continues.has(column))).toBe(4)
+    expect(centerAcrossRunEnd(5, 9, (column) => continues.has(column))).toBe(5)
+  })
+
+  it('stops at the last column', () => {
+    expect(centerAcrossRunEnd(0, 3, () => true)).toBe(3)
+  })
+
+  it('counts a formula, rich text or a value as content, an empty string as blank', () => {
+    expect(isBlankCell(null)).toBe(true)
+    expect(isBlankCell({})).toBe(true)
+    expect(isBlankCell({ v: '' })).toBe(true)
+    expect(isBlankCell({ v: 0 })).toBe(false)
+    expect(isBlankCell({ f: '=A1&""' })).toBe(false)
+    expect(isBlankCell({ si: 'x1' })).toBe(false)
+    expect(isBlankCell({ p: {} })).toBe(false)
+  })
+})
+
+describe('centerContinuous runs in the file cells', () => {
+  const ends = (cells: WorkbookRangeResult['cells']): Record<string, number> => {
+    const out: Record<string, number> = {}
+    for (const [row, rowEnds] of centerContinuousRunEnds(cells, RANGE, [centerContinuous, plain])) {
+      for (const [column, end] of rowEnds) out[`${row}:${column}`] = end
+    }
+    return out
+  }
 
   it('ends the run at the next content cell, which anchors its own run', () => {
-    const matrix = patchedMatrix([
-      { row: 0, column: 0, value: 'A', styleIndex: 0 },
-      { row: 0, column: 1, value: 'B', styleIndex: 0 },
-      { row: 0, column: 2, value: null, styleIndex: 0 },
-    ])
-    expect(matrix[0]?.[0]?.custom).toBeUndefined()
-    expect(matrix[0]?.[1]?.custom).toEqual({ [CENTER_ACROSS_END_KEY]: 2 })
-  })
-
-  it('leaves single-cell runs unmarked and never wraps centerContinuous text', () => {
-    const matrix = patchedMatrix([{ row: 0, column: 0, value: 'Alone', styleIndex: 0 }])
-    const style = matrix[0]?.[0]?.s as IStyleData
-    expect(matrix[0]?.[0]?.custom).toBeUndefined()
-    expect(style.ht).toBe(HorizontalAlign.CENTER)
-    // wrapText is set in the xf but Excel keeps the title on one line.
-    expect(style.tb).toBe(WrapStrategy.OVERFLOW)
+    expect(
+      ends([
+        { row: 0, column: 0, value: 'A', styleIndex: 0 },
+        { row: 0, column: 1, value: 'B', styleIndex: 0 },
+        { row: 0, column: 2, value: null, styleIndex: 0 },
+      ]),
+    ).toEqual({ '0:1': 2 })
   })
 
   it('treats formula cells as content that ends a run', () => {
-    const matrix = patchedMatrix([
-      { row: 0, column: 0, value: 'Title', styleIndex: 0 },
-      { row: 0, column: 1, value: null, styleIndex: 0 },
-      { row: 0, column: 2, value: null, formula: 'A1&""', styleIndex: 0 },
-    ])
-    expect(matrix[0]?.[0]?.custom).toEqual({ [CENTER_ACROSS_END_KEY]: 1 })
+    expect(
+      ends([
+        { row: 0, column: 0, value: 'Title', styleIndex: 0 },
+        { row: 0, column: 1, value: null, styleIndex: 0 },
+        { row: 0, column: 2, value: null, formula: 'A1&""', styleIndex: 0 },
+      ]),
+    ).toEqual({ '0:0': 1 })
   })
 })
 
@@ -134,7 +158,6 @@ describe('shrinkToFit on a centerContinuous anchor', () => {
       [shrinkAnchor],
     )
     expect((matrix[0]?.[0]?.s as IStyleData).fs).toBe(9)
-    expect(matrix[0]?.[0]?.custom).toEqual({ [CENTER_ACROSS_END_KEY]: 3 })
   })
 
   it('still shrinks a single-cell run against its own column', () => {

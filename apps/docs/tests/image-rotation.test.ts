@@ -15,9 +15,11 @@ import {
   acrossAxes,
   dragAlongAxes,
   extentShiftPx,
-  foldQuarterTurnMargins,
+  foldTurnMargins,
   handleAxesOf,
   quarterTurnInsetPx,
+  sizeFromFrame,
+  turnOverhangPx,
 } from '../src/renderer/editor/image-rotation'
 
 const PIC = (xfrmAttrs: string) =>
@@ -65,16 +67,44 @@ describe('quarterTurnInsetPx', () => {
   })
 })
 
-describe('foldQuarterTurnMargins', () => {
-  it('adds the inset to declared margins and leaves other declarations alone', () => {
-    expect(foldQuarterTurnMargins(50, 'margin-top:-12.0px;margin-left:146.0px')).toBe(
+describe('turnOverhangPx', () => {
+  it('is what the upright box of the turned picture has past its extent', () => {
+    expect(turnOverhangPx(200, 100, 90)).toEqual({ x: -50, y: 50 })
+    expect(turnOverhangPx(200, 100, -90)).toEqual({ x: -50, y: 50 })
+    expect(turnOverhangPx(200, 100, 180)).toEqual({ x: 0, y: 0 })
+    expect(turnOverhangPx(200, 100, null)).toEqual({ x: 0, y: 0 })
+    // 200 cos30 + 100 sin30 = 223.2, 200 sin30 + 100 cos30 = 186.6
+    const over = turnOverhangPx(200, 100, 30)
+    expect(over.x).toBeCloseTo(11.6, 1)
+    expect(over.y).toBeCloseTo(43.3, 1)
+  })
+})
+
+describe('sizeFromFrame', () => {
+  const axes = handleAxesOf(30, 'bounds')
+  const start = { w: 200, h: 100 }
+  it('scales an odd-angled picture with the corner of the box around it', () => {
+    const size = sizeFromFrame(axes, start, { w: 2 * 223.205, h: 2 * 186.603 }, true)
+    expect(size.w).toBeCloseTo(400, 1)
+    expect(size.h).toBeCloseTo(200, 1)
+  })
+  it('gives a side handle the pull on that side alone', () => {
+    const size = sizeFromFrame(axes, start, { w: 223.205 + 30, h: 186.603 }, false)
+    expect(size.w).toBeCloseTo(230, 1)
+    expect(size.h).toBeCloseTo(100, 1)
+  })
+})
+
+describe('foldTurnMargins', () => {
+  it('adds the overhang to declared margins and leaves other declarations alone', () => {
+    expect(foldTurnMargins({ x: -50, y: 50 }, 'margin-top:-12.0px;margin-left:146.0px')).toBe(
       'margin-top:38.0px;margin-right:-50.0px;margin-bottom:50.0px;margin-left:96.0px',
     )
-    expect(foldQuarterTurnMargins(50, 'margin-left:calc(28px + 1em)')).toBe(
+    expect(foldTurnMargins({ x: -50, y: 50 }, 'margin-left:calc(28px + 1em)')).toBe(
       'margin-top:50.0px;margin-right:-50.0px;margin-bottom:50.0px;margin-left:calc(28px + 1em + -50.0px)',
     )
-    expect(foldQuarterTurnMargins(0, 'margin-top:-12.0px')).toBe('margin-top:-12.0px')
-    expect(foldQuarterTurnMargins(0, '')).toBe('')
+    expect(foldTurnMargins({ x: 0, y: 0 }, 'margin-top:-12.0px')).toBe('margin-top:-12.0px')
+    expect(foldTurnMargins({ x: 0, y: 0 }, '')).toBe('')
   })
 })
 
@@ -212,6 +242,35 @@ describe('rotated pictures', () => {
     expect(img.style.maxWidth).toBe('none')
     editor.destroy()
   })
+
+  it('reserves the upright box of a picture turned by an odd angle, alone or in a line', async () => {
+    const odd = INLINE_ROTATED.replace('rot="5400000"', 'rot="1800000"')
+    const alone = await open('<w:p>' + odd + '</w:p>')
+    const block = alone.view.dom.querySelector<HTMLImageElement>(
+      '.doc-protected[data-doc-protected="image"] img',
+    )!
+    expect(block.style.margin).toBe('43.3px 11.6px')
+    alone.destroy()
+    const among = await open('<w:p><w:r><w:t>before</w:t></w:r>' + odd + '</w:p>')
+    const run = among.view.dom.querySelector<HTMLImageElement>('img.doc-inline-img')!
+    expect(parseFloat(run.style.marginTop)).toBeCloseTo(43.3, 1)
+    expect(parseFloat(run.style.marginLeft)).toBeCloseTo(11.6, 1)
+    among.destroy()
+  })
+
+  it('does not add the room the file notes for the turn to that box', async () => {
+    const at = (effect: string) =>
+      INLINE_ROTATED.replace('cy="952500"/>', `cy="952500"/><wp:effectExtent ${effect}/>`)
+    // as Word 2010 and later note it, and as Word 2007 and this app once did
+    for (const effect of ['l="0" t="0" r="0" b="0"', 'l="0" t="476250" r="0" b="476250"']) {
+      const parsed = await parseDocx(
+        await buildDocx({ bodyXml: '<w:p>' + at(effect) + '</w:p>', withImage: true }),
+      )
+      const image = parsed.blocks.find((b) => b.type === 'image')!
+      expect(image.imageEffectExtentTopPx).toBeUndefined()
+      expect(image.imageEffectExtentBottomPx).toBeUndefined()
+    }
+  })
 })
 
 describe('handle axes of a turned picture (genoffice#3091)', () => {
@@ -254,6 +313,17 @@ describe('handle axes of a turned picture (genoffice#3091)', () => {
     expect(shift(90, 'bounds', { east: true }, { w: 200, h: 140 })).toEqual({ x: 20, y: -20 })
     expect(shift(90, 'bounds', { west: true }, { w: 200, h: 140 })).toEqual({ x: -20, y: -20 })
     expect(shift(180, 'turned', { east: true }, { w: 240, h: 100 })).toEqual({ x: -40, y: 0 })
+  })
+
+  it.each([0, 30, 90])('keeps the centre of a picture turned %i° when sized about it', (rot) => {
+    const sides = { west: true, south: true }
+    const from = { w: 200, h: 100 }
+    const to = { w: 260, h: 130 }
+    for (const frame of ['bounds', 'turned'] as const)
+      expect(extentShiftPx(handleAxesOf(rot, frame), sides, from, to, true)).toEqual({
+        x: -30,
+        y: -15,
+      })
   })
 })
 

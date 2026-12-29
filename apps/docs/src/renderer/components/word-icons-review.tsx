@@ -1,7 +1,7 @@
 import type { Glyph } from '@genoffice/ui/word-glyph'
 
 /**
- * Word for Mac's Review / View / Draw glyphs (see word-icons.tsx for the grid
+ * Docs' own Review / View / Draw glyphs (see word-icons.tsx for the grid
  * and colour classes). 32-unit glyphs sit on big buttons and in the wide
  * (`data-wide`) stacks; 16-unit glyphs on the plain small stacks.
  */
@@ -123,7 +123,7 @@ function Pencil({
       />
       <path className={ink} d={`M-2 ${2.5 - end}h4M-2 ${body}h4`} />
       <path
-        className={tone ? 'wd-f-blue' : undefined}
+        className={tone ? 'wd-f-blue-mark' : undefined}
         style={{ fill: tone ? undefined : 'currentColor', stroke: 'none' }}
         d={`M-.9 ${body + tip - 2}h1.8L0 ${body + tip}z`}
       />
@@ -371,7 +371,7 @@ export const REVIEW_VIEW_DRAW_GLYPHS = {
     ),
     badge: () => (
       <>
-        <g className="wd-f-orange" style={{ stroke: 'none' }}>
+        <g className="wd-f-orange-mark" style={{ stroke: 'none' }}>
           <path d="M22.5 22v-4a3.5 3.5 0 0 1 7 0v4H28v-4a2 2 0 0 0-4 0v4z" />
           <rect x="21.5" y="21.5" width="9" height="9" rx="1.5" />
         </g>
@@ -384,7 +384,7 @@ export const REVIEW_VIEW_DRAW_GLYPHS = {
           height="7"
           rx="0.75"
         />
-        <g className="wd-f-orange" style={{ stroke: 'none' }}>
+        <g className="wd-f-orange-mark" style={{ stroke: 'none' }}>
           <circle cx="26" cy="25.5" r="1.1" />
           <rect x="25.5" y="25.5" width="1" height="2.5" />
         </g>

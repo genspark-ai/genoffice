@@ -1,9 +1,13 @@
 /** View › Grid and Guides › Grid Options…: snap to grid, the grid spacing, what shows on screen, and Set as Default */
-import { useState } from 'react'
-import type { MeasurementUnit } from '@genoffice/ui/measurement'
+import { useId, useState } from 'react'
+import { Dropdown, fieldLabel, SpinField, stepOnGrid } from '@genoffice/ui'
+import { UNIT_STEP, type MeasurementUnit } from '@genoffice/ui/measurement'
+import { FieldError } from './FieldError'
 import { useModalDialog } from './modal-dialog'
+import { onEnter } from './PickList'
+import { fieldReason, fieldReasons, typedNumber } from '../field-reason'
 import { useI18n } from '../i18n/locale'
-import { unitSuffixes, useMeasurementUnit } from '../measurement-unit'
+import { unitSuffixes, useMeasurementUnit, withUnit } from '../measurement-unit'
 import { saveDefaultNewGrid, type GridOptions } from '../use-grid-guides'
 
 const EMU_PER_UNIT: Record<MeasurementUnit, number> = {
@@ -22,7 +26,9 @@ export function parseGridSpacing(text: string, unit: MeasurementUnit): number | 
   const value = Number(text.trim().replace(',', '.'))
   if (!text.trim() || !Number.isFinite(value)) return null
   const emu = Math.round(value * EMU_PER_UNIT[unit])
-  return emu >= MIN_EMU && emu <= MAX_EMU ? emu : null
+  if (emu >= MIN_EMU && emu <= MAX_EMU) return emu
+  // a limit as the message shows it, rounded: 0.25 mm stands for 0.254
+  return [MIN_EMU, MAX_EMU].find((end) => Number(formatGridSpacing(end, unit)) === value) ?? null
 }
 
 const CM = EMU_PER_UNIT.cm
@@ -69,6 +75,19 @@ export function GridOptionsDialog({
   // pick's. The field rounds what it displays; only typing replaces the value with the text.
   const [exact, setExact] = useState({ text: shown, emu: options.gridSpacingEmu })
   const spacing = text === exact.text ? exact.emu : parseGridSpacing(text, unit)
+  const errorId = useId()
+  const range = { min: MIN_EMU, max: MAX_EMU }
+  const limit = (emu: number) => withUnit(t, formatGridSpacing(emu, unit), unit)
+  const reason = () => {
+    const n = typedNumber(text)
+    return fieldReason(t, n === null ? null : n * EMU_PER_UNIT[unit], range, limit)
+  }
+  const setSpacing = (emu: number) => {
+    const display = formatGridSpacing(emu, unit)
+    setExact({ text: display, emu })
+    setText(display)
+    setSavedDefault(false)
+  }
 
   const apply = () => {
     if (spacing !== null)
@@ -81,74 +100,113 @@ export function GridOptionsDialog({
       })
   }
 
+  const check = (label: string, on: boolean, set: (v: boolean) => void) => (
+    <label className="dlg-check">
+      <input type="checkbox" checked={on} onChange={(e) => set(e.target.checked)} />
+      {label}
+    </label>
+  )
+  const spacingLabel = fieldLabel(t('appGridDlgSpacing'))
+
   return (
     <div className="modal-backdrop">
-      <div className="modal grid-options-dlg" {...dialogProps} onClick={(e) => e.stopPropagation()}>
+      <div className="modal dlg grid-options-dlg" {...dialogProps}>
         <h2 id={titleId}>{t('appGridDlgTitle')}</h2>
-        <label className="dlg-check">
-          <input
-            type="checkbox"
-            checked={snap}
-            onChange={(e) => (setSnap(e.target.checked), setSavedDefault(false))}
-          />
-          {t('appGridDlgSnap')}
-        </label>
-        <label>
-          {t('appGridDlgSpacing')}
-          <span className="grid-options-spacing">
-            {(unit === 'cm' || unit === 'mm') && (
-              <select
-                name="grid-spacing-choice"
-                value={gridSpacingChoice(spacing)}
-                onChange={(e) => {
-                  const pick = GRID_SPACING_CHOICES.find((c) => c.key === e.target.value)
-                  // Custom leaves the field as it is, for a value to be typed
-                  if (pick) {
-                    const emu = choiceEmu(pick)
-                    const display = formatGridSpacing(emu, unit)
-                    setExact({ text: display, emu })
-                    setText(display)
-                  }
+        <div className="dlg-body" onKeyDown={onEnter(apply)}>
+          <div className="dlg-panel">
+            <section className="dlg-group">
+              <h3>{t('appGridDlgSnapTo')}</h3>
+              <div className="dlg-check-list">
+                {check(t('appGridDlgSnap'), snap, (on) => {
+                  setSnap(on)
                   setSavedDefault(false)
-                }}
-              >
-                {GRID_SPACING_CHOICES.map((c) => (
-                  <option key={c.key} value={c.key}>
-                    {c.perCm
-                      ? t('appGridDlgPerCm', { n: c.perCm })
-                      : `${c.cm}${unitSuffixes(t).cm}`}
-                  </option>
-                ))}
-                <option value="custom">{t('appPropsCustom')}</option>
-              </select>
-            )}
-            <input
-              type="text"
-              inputMode="decimal"
-              value={text}
-              aria-invalid={spacing === null}
-              onChange={(e) => (setText(e.target.value), setSavedDefault(false))}
-              onKeyDown={(e) => e.key === 'Enter' && apply()}
-            />
-            {unitSuffixes(t)[unit]}
-          </span>
-        </label>
-        <label className="dlg-check">
-          <input type="checkbox" checked={show} onChange={(e) => setShow(e.target.checked)} />
-          {t('appGridDlgShow')}
-        </label>
-        <label className="dlg-check">
-          <input type="checkbox" checked={guides} onChange={(e) => setGuides(e.target.checked)} />
-          {t('appGridDlgShowGuides')}
-        </label>
-        <label className="dlg-check">
-          <input type="checkbox" checked={smart} onChange={(e) => setSmart(e.target.checked)} />
-          {t('appGridDlgShowSmart')}
-        </label>
+                })}
+              </div>
+            </section>
+            <section className="dlg-group">
+              <h3>{t('appGridDlgGridSettings')}</h3>
+              <div className="dlg-grid">
+                <div className="dlg-field">
+                  <span className="dlg-label">{spacingLabel}</span>
+                  <span className="grid-options-spacing">
+                    {(unit === 'cm' || unit === 'mm') && (
+                      <Dropdown
+                        className="grid-spacing-choice"
+                        ariaLabel={spacingLabel}
+                        value={gridSpacingChoice(spacing)}
+                        options={[
+                          ...GRID_SPACING_CHOICES.map((c) => ({
+                            value: c.key,
+                            label: c.perCm
+                              ? t('appGridDlgPerCm', { n: c.perCm })
+                              : `${c.cm}${unitSuffixes(t).cm}`,
+                          })),
+                          { value: 'custom', label: t('appPropsCustom') },
+                        ]}
+                        onPick={(key) => {
+                          const pick = GRID_SPACING_CHOICES.find((c) => c.key === key)
+                          // Custom leaves the field as it is, for a value to be typed
+                          if (pick) setSpacing(choiceEmu(pick))
+                          setSavedDefault(false)
+                        }}
+                      />
+                    )}
+                    <SpinField
+                      unit={unitSuffixes(t)[unit]}
+                      onStep={(direction) => {
+                        if (spacing === null) return
+                        const per = EMU_PER_UNIT[unit]
+                        const next = stepOnGrid(spacing / per, direction, {
+                          step: UNIT_STEP[unit],
+                          min: MIN_EMU / per,
+                          max: MAX_EMU / per,
+                        })
+                        setSpacing(Math.round(next * per))
+                      }}
+                    >
+                      <input
+                        type="text"
+                        inputMode="decimal"
+                        aria-label={spacingLabel}
+                        value={text}
+                        aria-invalid={spacing === null}
+                        aria-describedby={spacing === null ? errorId : undefined}
+                        onChange={(e) => {
+                          setText(e.target.value)
+                          setSavedDefault(false)
+                        }}
+                      />
+                    </SpinField>
+                  </span>
+                </div>
+                <FieldError
+                  id={errorId}
+                  error={spacing === null ? reason() : null}
+                  sentences={fieldReasons(t, range, limit)}
+                  place="row"
+                />
+              </div>
+              <div className="dlg-check-list">{check(t('appGridDlgShow'), show, setShow)}</div>
+              <FieldError
+                id={errorId}
+                error={null}
+                sentences={fieldReasons(t, range, limit)}
+                place="end"
+                moved={spacing === null}
+              />
+            </section>
+            <section className="dlg-group">
+              <h3>{t('appGridDlgGuideSettings')}</h3>
+              <div className="dlg-check-list">
+                {check(t('appGridDlgShowGuides'), guides, setGuides)}
+                {check(t('appGridDlgShowSmart'), smart, setSmart)}
+              </div>
+            </section>
+          </div>
+        </div>
         <div className="modal-actions">
           {/* new blank presentations start with this snap and spacing; what shows is the app's already */}
           <button
-            className="modal-action-start"
             name="grid-set-default"
             disabled={spacing === null || savedDefault}
             onClick={() => {
@@ -159,6 +217,7 @@ export function GridOptionsDialog({
           >
             {t('appGridDlgSetDefault')}
           </button>
+          <span className="dlg-actions-gap" />
           <button onClick={onClose}>{t('ribbonCancel')}</button>
           <button className="primary" disabled={spacing === null} onClick={apply}>
             {t('ribbonOk')}

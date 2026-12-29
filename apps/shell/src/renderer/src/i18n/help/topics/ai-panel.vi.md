@@ -21,6 +21,7 @@ Mọi trình soạn thảo đều có thể gọi bảng AI: chọn một nội 
 - **Markdown / HTML**: viết lại, mở rộng, dịch.
 - **Trang chủ ▸ Ask AI** trả lời từ các tệp bạn đánh sao và trích dẫn chúng — bảng cơ sở tri thức có mục riêng trong chương Trang chủ, và bảng AI của Docs cũng mang kỹ năng ấy.
 - Trong ô nhập câu hỏi, gõ **@** để mở bộ chọn tệp cơ sở tri thức và tham chiếu tệp vào câu hỏi.
+- **Chỉ vùng chọn / Chọn vùng cho AI** trong Docs và PDF giới hạn yêu cầu vào một khu vực đã chọn (Slides, HTML và Markdown ẩn vùng chọn như mô tả bên dưới); biểu thức LaTeX trong câu trả lời của trò chuyện được kết xuất bằng KaTeX, và bảng Ask của cơ sở tri thức giữ nguyên chuỗi hội thoại.
 
 ## Quay lui và an toàn
 

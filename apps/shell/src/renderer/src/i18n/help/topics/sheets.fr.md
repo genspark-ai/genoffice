@@ -35,6 +35,7 @@ L’onglet Données, bouton par bouton (de gauche à droite sur l’image) :
 - **À partir de texte/CSV** : importe un .csv/.txt comme nouvelle feuille, en le séparant selon un délimiteur.
 - **Fusionner des classeurs** : amène les feuilles d’autres fichiers .xlsx dans celui-ci.
 - **Actualiser tout** : recalcule tous les tableaux croisés et jeux de données externes.
+- **Requêtes et connexions / Liens externes** : liste et actualise les requêtes web et texte du classeur, et liste, met à jour les valeurs ou rompt les liens vers d’autres classeurs (y compris un sélecteur de plage entre classeurs).
 - **Trier** (menu déroulant) : croissant / décroissant / tri personnalisé (règles sur plusieurs colonnes).
 - **Filtrer** : ajoute des menus ▼ à la ligne d’en-tête ; cochez les valeurs à conserver.
 - Les petits boutons empilés à côté : **Effacer** (revenir à toutes les lignes), **Réappliquer** (relancer le filtre courant), **Avancé** (filtrer avec une plage de critères).
@@ -78,6 +79,7 @@ L’onglet Formules, bouton par bouton :
 3. Pour des règles personnalisées (plusieurs colonnes, par couleur) : même chemin, **Tri personnalisé**.
 4. Filtrage : sélectionnez la ligne d’en-tête et cliquez sur **Trier et filtrer ▸ Filtrer** — chaque en-tête reçoit un menu ▼ où vous cochez les valeurs à garder ; effacer le filtre ramène tout.
 
+- **Tables de données What-If** (une ou deux variables) se trouvent à côté de la valeur cible, et les classeurs disposent d’une **vérification orthographique** ainsi que d’une option dans l’onglet Affichage pour une grille de droite à gauche.
 - Trier et filtrer.
 - Figer les volets.
 - .csv / .tsv : s’ouvrent directement comme une table (un tsv séparé par des tabulations est analysé comme une seule table) ; l’enregistrement réécrit au format d’origine.

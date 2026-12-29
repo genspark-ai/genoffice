@@ -174,8 +174,8 @@ export const HOME_GLYPHS = {
         cols={4}
         rows={4}
         fills={[
-          [2, 1, 'wd-f-red'],
-          [1, 3, 'wd-f-red'],
+          [2, 1, 'wd-f-red-fill'],
+          [1, 3, 'wd-f-red-fill'],
           [0, 2, 'wd-f-blue-soft'],
           [3, 0, 'wd-f-blue-soft'],
           [3, 2, 'wd-f-blue-soft'],

@@ -79,6 +79,30 @@ describe('code spans with backticks', () => {
   })
 })
 
+describe('pipes in table cells', () => {
+  const table = (cell: string) =>
+    `| Name | Value | Status |\n| --- | --- | --- |\n| Plan | ${cell} | TODO |`
+
+  it.each([
+    ['text', 'a \\| b'],
+    ['wiki link with an alias', '[[Note\\|Alias]]'],
+    ['inline math', '$a \\| b$'],
+    ['picture with a size in its alt text', '![x\\|100](a.png)'],
+    ['inline code', '`string \\| null`'],
+    ['bold code', '**`a \\| b`**'],
+  ])('stay escaped: %s', (_name, cell) => {
+    expect(roundTrip(table(cell))).toContain(`| Plan | ${cell} `)
+  })
+
+  it('escapes a pipe after an escaped backslash', () => {
+    roundTrip(table('\\\\$\\|a$'))
+  })
+
+  it('does not escape pipes outside tables', () => {
+    expect(roundTrip('see [[Note|Alias]] and `a | b`')).toBe('see [[Note|Alias]] and `a | b`')
+  })
+})
+
 describe('block-start escapes in paragraphs', () => {
   it.each([
     ['\\## foo', '\\## foo'],

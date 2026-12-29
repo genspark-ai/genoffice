@@ -1,0 +1,230 @@
+/* The spreadsheet engine's own boxes (sheet name error, input rejected, its Custom Sort, …) in the
+   look of @genoffice/ui/dialog.css. All of them, its confirms too, are drawn by one part of the
+   engine, whose card has no name of its own: it is the only dialog with .univer-max-w-lg. The
+   !important ones answer the engine's utility classes that carry it themselves. */
+
+body > [role='dialog'].univer-max-w-lg {
+  --dlg-field: var(--color-bg-subtle);
+  --dlg-field-hover: var(--active-bg);
+
+  gap: 0;
+  width: min(448px, calc(100vw - 48px));
+  /* long button names in some languages widen it */
+  min-width: min-content;
+  max-height: calc(100vh - 48px);
+  padding: 18px 24px 20px;
+  overflow-y: auto;
+  border: 0;
+  border-radius: 16px !important;
+  background: var(--surface) !important;
+  box-shadow: var(--dlg-shadow);
+  color: var(--text) !important;
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  animation: none;
+}
+
+/* no dimming behind a dialog, as in the shared look */
+body > .univer-fixed.univer-inset-0.univer-z-\[1080\] {
+  background: none;
+  animation: none;
+}
+
+body > [role='dialog'].univer-max-w-lg h2 {
+  margin: 0 0 14px;
+  color: var(--text) !important;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: normal;
+  letter-spacing: normal;
+  text-align: center;
+}
+
+/* Cancel and Escape close it; the cross stays only in a box without buttons */
+body > [role='dialog'].univer-max-w-lg:has([data-u-comp='button']) > button.univer-absolute {
+  display: none;
+}
+
+body > [role='dialog'].univer-max-w-lg > button.univer-absolute {
+  color: var(--text-secondary);
+}
+
+/* ---- buttons ---- */
+
+body > [role='dialog'].univer-max-w-lg footer,
+body > [role='dialog'].univer-max-w-lg > .univer-flex-col-reverse {
+  margin-top: 16px;
+}
+
+body > [role='dialog'].univer-max-w-lg > .univer-flex-col-reverse footer {
+  margin-top: 0;
+}
+
+body > [role='dialog'].univer-max-w-lg [data-u-comp='button'] {
+  height: 30px;
+  padding: 0 14px;
+  border: 1px solid var(--color-border-default) !important;
+  border-radius: 8px;
+  background: var(--color-bg-page) !important;
+  color: var(--color-text-primary) !important;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+body > [role='dialog'].univer-max-w-lg [data-u-comp='button']:hover {
+  background: var(--color-bg-subtle) !important;
+}
+
+body > [role='dialog'].univer-max-w-lg [data-u-comp='button']:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px var(--dlg-focus-ring);
+}
+
+body > [role='dialog'].univer-max-w-lg [data-u-comp='button'].univer-bg-primary-600 {
+  min-width: 68px;
+  border-color: var(--color-btn-primary) !important;
+  background: var(--color-btn-primary) !important;
+  color: var(--color-btn-primary-text) !important;
+}
+
+body > [role='dialog'].univer-max-w-lg [data-u-comp='button'].univer-bg-primary-600:hover {
+  border-color: var(--color-btn-primary-hover) !important;
+  background: var(--color-btn-primary-hover) !important;
+}
+
+/* ---- check boxes and radios: the input is invisible, its box is the span after it ---- */
+
+body > [role='dialog'].univer-max-w-lg :is([data-u-comp='checkbox'], [data-u-comp='radio']) {
+  color: var(--text) !important;
+  font-size: 13px;
+}
+
+body > [role='dialog'].univer-max-w-lg input:is([type='checkbox'], [type='radio']) + span {
+  border: 1.5px solid var(--color-border-strong) !important;
+  background: var(--surface) !important;
+}
+
+body > [role='dialog'].univer-max-w-lg input:is([type='checkbox'], [type='radio']):checked + span {
+  border-color: var(--color-btn-primary) !important;
+  background: var(--color-btn-primary) !important;
+}
+
+body
+  > [role='dialog'].univer-max-w-lg
+  input:is([type='checkbox'], [type='radio']):focus-visible
+  + span {
+  box-shadow: 0 0 0 3px var(--dlg-focus-ring);
+}
+
+body > [role='dialog'].univer-max-w-lg input[type='checkbox'] + span > svg {
+  color: var(--color-btn-primary-text);
+}
+
+body > [role='dialog'].univer-max-w-lg input[type='radio'] + span > span {
+  width: 6px;
+  height: 6px;
+  background: var(--color-btn-primary-text);
+}
+
+/* ---- text fields ---- */
+
+body > [role='dialog'].univer-max-w-lg [data-u-comp='input'] > input {
+  height: 28px;
+  padding: 0 10px;
+  border: 0 !important;
+  border-radius: 7px;
+  background: var(--dlg-field) !important;
+  box-shadow: none;
+  color: var(--text) !important;
+  font-family: inherit;
+  font-size: 13px;
+}
+
+body > [role='dialog'].univer-max-w-lg [data-u-comp='input'] > input:focus {
+  box-shadow: 0 0 0 2px var(--dlg-input-focus);
+}
+
+/* Select a data range: room for the focus ring, and Add another range as a quiet text button */
+body > [role='dialog'].univer-max-w-lg .univer-max-h-60 {
+  padding-block: 2px;
+}
+
+body
+  > [role='dialog'].univer-max-w-lg
+  .univer-max-h-60
+  [data-u-comp='button'].univer-bg-transparent {
+  margin-inline-start: -8px;
+  padding: 0 8px;
+  border-color: transparent !important;
+  background: none !important;
+  text-decoration: none;
+}
+
+body
+  > [role='dialog'].univer-max-w-lg
+  .univer-max-h-60
+  [data-u-comp='button'].univer-bg-transparent:hover {
+  background: var(--color-bg-subtle) !important;
+}
+
+/* ---- Custom Sort ---- */
+
+body > [role='dialog'].univer-max-w-lg .univer-cursor-pointer.univer-text-base {
+  color: var(--text);
+  font-size: 13px;
+}
+
+body > [role='dialog'].univer-max-w-lg .univer-cursor-pointer.univer-text-base > span {
+  font-size: 13px;
+}
+
+/* every column has its level: the engine leaves the entry there without a use */
+body > [role='dialog'].univer-max-w-lg .univer-cursor-pointer.univer-text-primary-500 {
+  opacity: 0.45;
+  cursor: default;
+}
+
+body > [role='dialog'].univer-max-w-lg .univer-ml-2.univer-w-full {
+  box-sizing: border-box;
+  height: 28px;
+  padding: 0 8px 0 10px;
+  border-radius: 7px;
+  background: var(--dlg-field);
+  color: var(--text) !important;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+body > [role='dialog'].univer-max-w-lg .univer-ml-2.univer-w-full:hover {
+  background: var(--dlg-field-hover);
+}
+
+body
+  > [role='dialog'].univer-max-w-lg
+  .univer-grid-cols-2
+  [data-u-comp='radio']
+  + [data-u-comp='radio'] {
+  margin-inline-start: 8px;
+}
+
+/* its open list, beside the card in the page */
+body:has(> [role='dialog'].univer-max-w-lg) [data-slot='popover-content'] > ul {
+  gap: 0;
+  padding: 4px;
+  border: 1px solid var(--color-border-default);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--text);
+}
+
+body:has(> [role='dialog'].univer-max-w-lg) [data-slot='popover-content'] > ul > li {
+  border-radius: 6px;
+  font-size: 13px;
+}
+
+body:has(> [role='dialog'].univer-max-w-lg) [data-slot='popover-content'] > ul > li:hover {
+  background: var(--color-bg-subtle) !important;
+}

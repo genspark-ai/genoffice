@@ -1,12 +1,21 @@
 import { Extension } from '@tiptap/core'
 import { moveSelectedBlocks, uiOp } from './ops'
 
+export interface BlockKeymapOptions {
+  /** ask for the address of a link on the selection */
+  onLink: () => void
+}
+
 /**
  * SecondBrain-parity block shortcuts: ⌘D duplicate, ⌘⇧⌫ delete,
  * ⌘⇧↑/↓ move the current top-level block, ⌘K link.
  */
-export const BlockKeymap = Extension.create({
+export const BlockKeymap = Extension.create<BlockKeymapOptions>({
   name: 'blockKeymap',
+
+  addOptions() {
+    return { onLink: () => {} }
+  },
 
   addKeyboardShortcuts() {
     return {
@@ -20,9 +29,8 @@ export const BlockKeymap = Extension.create({
         if (editor.isActive('link')) {
           return uiOp(editor, { op: 'setLink', target: 'selection', href: null })
         }
-        const href = window.prompt('URL:')
-        if (!href?.trim()) return true
-        return uiOp(editor, { op: 'setLink', target: 'selection', href: href.trim() })
+        this.options.onLink()
+        return true
       },
     }
   },

@@ -10,6 +10,7 @@ import {
   cellMarginsOf,
 } from '../src/renderer/table-actions'
 import { CellMarginsDialog } from '../src/renderer/components/TextDialogs'
+import { fieldLabel } from '@genoffice/ui'
 
 const IN = 914400
 const px = (emu: number, scale = 1) => (emu / IN) * 96 * scale
@@ -81,30 +82,41 @@ describe('the Cell Text Layout dialog (Custom Margins…)', () => {
     )
     roots.push({ root, container })
     const inputs = [...container.querySelectorAll<HTMLInputElement>('.modal input')]
-    const selects = [...container.querySelectorAll<HTMLSelectElement>('.modal select')]
+    const lists = [...container.querySelectorAll<HTMLButtonElement>('.modal .gs-dd-btn')]
     const ok = container.querySelector<HTMLButtonElement>('.modal-actions button.primary')!
-    const set = (field: HTMLInputElement | HTMLSelectElement, value: string) =>
+    const type = (field: HTMLInputElement, value: string) =>
       act(() => {
-        const proto =
-          field instanceof HTMLSelectElement
-            ? window.HTMLSelectElement.prototype
-            : window.HTMLInputElement.prototype
+        const proto = window.HTMLInputElement.prototype
         Object.getOwnPropertyDescriptor(proto, 'value')!.set!.call(field, value)
-        field.dispatchEvent(
-          new Event(field instanceof HTMLSelectElement ? 'change' : 'input', { bubbles: true }),
-        )
+        field.dispatchEvent(new Event('input', { bubbles: true }))
       })
-    return { onApply, inputs, selects, ok, type: set, container }
+    /** what a list offers, read with the list open */
+    const optionsOf = (list: HTMLButtonElement) => {
+      act(() => list.click())
+      const options = [...list.parentElement!.querySelectorAll<HTMLElement>('[role="option"]')]
+      const read = options.map((o) => ({ value: o.dataset.value, label: o.textContent }))
+      act(() => list.click())
+      return read
+    }
+    const pick = (list: HTMLButtonElement, value: string) => {
+      act(() => list.click())
+      act(() =>
+        list
+          .parentElement!.querySelector<HTMLElement>(`[role="option"][data-value="${value}"]`)!
+          .click(),
+      )
+    }
+    return { onApply, inputs, lists, ok, type, pick, optionsOf, container }
   }
 
   it("has PowerPoint's title, sections and fields, opened on the cells' values", () => {
-    const { inputs, selects, container } = open({ l: 91440, r: null, t: 45720, b: null })
+    const { inputs, lists, optionsOf, container } = open({ l: 91440, r: null, t: 45720, b: null })
     expect(container.querySelector('h2')!.textContent).toBe(t('ribbonCellTextLayout'))
-    expect([...container.querySelectorAll('legend')].map((l) => l.textContent)).toEqual([
+    expect([...container.querySelectorAll('h3')].map((l) => l.textContent)).toEqual([
       t('ribbonCellTextLayoutGroup'),
       t('ribbonCellInternalMargin'),
     ])
-    expect([...container.querySelectorAll('label')].map((l) => l.firstChild!.textContent)).toEqual(
+    expect([...container.querySelectorAll('.dlg-label')].map((l) => l.textContent)).toEqual(
       (
         [
           'ribbonCellVAlign',
@@ -114,11 +126,12 @@ describe('the Cell Text Layout dialog (Custom Margins…)', () => {
           'ribbonCellMarginTop',
           'ribbonCellMarginBottom',
         ] as const
-      ).map((key) => t(key)),
+      ).map((key) => fieldLabel(t(key))),
     )
-    expect(selects.map((s) => s.value)).toEqual(['top', 'horz'])
+    expect(lists.map((l) => l.dataset.value)).toEqual(['top', 'horz'])
+    const [anchors, directions] = lists.map(optionsOf)
     // PowerPoint's six alignments and five directions, in its order
-    expect([...selects[0]!.options].map((o) => o.textContent)).toEqual(
+    expect(anchors!.map((o) => o.label)).toEqual(
       (
         [
           'paneVAlignTop',
@@ -135,7 +148,7 @@ describe('the Cell Text Layout dialog (Custom Margins…)', () => {
       ribbonEn.ribbonCellVAlignMiddleCtr,
       ribbonEn.ribbonCellVAlignBottomCtr,
     ]).toEqual(['Top Centered', 'Middle Centered', 'Bottom Centered'])
-    expect([...selects[0]!.options].map((o) => o.value)).toEqual([
+    expect(anchors!.map((o) => o.value)).toEqual([
       'top',
       'middle',
       'bottom',
@@ -143,7 +156,7 @@ describe('the Cell Text Layout dialog (Custom Margins…)', () => {
       'middle-ctr',
       'bottom-ctr',
     ])
-    expect([...selects[1]!.options].map((o) => o.textContent)).toEqual(
+    expect(directions!.map((o) => o.label)).toEqual(
       (
         [
           'paneTextDirH',
@@ -154,7 +167,7 @@ describe('the Cell Text Layout dialog (Custom Margins…)', () => {
         ] as const
       ).map((key) => t(key)),
     )
-    expect([...selects[1]!.options].map((o) => o.value)).toEqual([
+    expect(directions!.map((o) => o.value)).toEqual([
       'horz',
       'vert270',
       'eaVert',
@@ -189,13 +202,18 @@ describe('the Cell Text Layout dialog (Custom Margins…)', () => {
   })
 
   it('applies only what was changed: the sides typed, in EMU, and the lists picked', () => {
-    const { inputs, selects, ok, type, onApply } = open({ l: 91440, r: null, t: 45720, b: null })
+    const { inputs, lists, ok, type, pick, onApply } = open({
+      l: 91440,
+      r: null,
+      t: 45720,
+      b: null,
+    })
     type(inputs[0]!, '0')
     type(inputs[2]!, '')
     act(() => ok.click())
     expect(onApply).toHaveBeenLastCalledWith({ margins: { l: 0 } })
-    type(selects[0]!, 'bottom')
-    type(selects[1]!, 'vert270')
+    pick(lists[0]!, 'bottom')
+    pick(lists[1]!, 'vert270')
     act(() => ok.click())
     expect(onApply).toHaveBeenLastCalledWith({
       margins: { l: 0 },
@@ -206,27 +224,28 @@ describe('the Cell Text Layout dialog (Custom Margins…)', () => {
   })
 
   it('a centred entry states the alignment and that it is centred; it opens on the one the cells have', () => {
-    const { selects, ok, type, onApply } = open(
+    const { lists, ok, pick, onApply } = open(
       { l: 91440, r: 91440, t: 45720, b: 45720 },
       { anchor: 'middle', centered: true, vert: 'horz' },
     )
-    expect(selects[0]!.value).toBe('middle-ctr')
+    expect(lists[0]!.dataset.value).toBe('middle-ctr')
     act(() => ok.click())
     expect(onApply).toHaveBeenLastCalledWith({})
-    type(selects[0]!, 'middle')
+    pick(lists[0]!, 'middle')
     act(() => ok.click())
     expect(onApply).toHaveBeenLastCalledWith({ anchor: 'middle', centered: false })
-    type(selects[0]!, 'top-ctr')
+    pick(lists[0]!, 'top-ctr')
     act(() => ok.click())
     expect(onApply).toHaveBeenLastCalledWith({ anchor: 'top', centered: true })
   })
 
   it('left as it opened, OK changes nothing; cells that differ show a blank entry that is not applied', () => {
-    const { selects, ok, onApply } = open(
+    const { lists, ok, onApply } = open(
       { l: 91440, r: 91440, t: 45720, b: 45720 },
       { anchor: null, centered: null, vert: null },
     )
-    expect(selects.map((s) => s.value)).toEqual(['', ''])
+    expect(lists.map((l) => l.dataset.value)).toEqual(['', ''])
+    expect(lists.map((l) => l.textContent)).toEqual(['', ''])
     act(() => ok.click())
     expect(onApply).toHaveBeenCalledWith({})
   })

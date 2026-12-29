@@ -5,7 +5,7 @@
  * Text on a picture in a line of text, and Scale and the preset places in
  * Size and Position. Each is checked on the page and in the saved file.
  */
-import { test, expect, type Page } from '@playwright/test'
+import { test, expect, type Page, type Locator } from '@playwright/test'
 import JSZip from 'jszip'
 import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -84,6 +84,10 @@ async function pictureItem(page: Page, nth: number, label: RegExp) {
   await item.click()
 }
 
+/** a control works on the tab that shows it */
+const showDialogTab = (dialog: Locator, name: string) =>
+  dialog.getByRole('tab', { name, exact: true }).click()
+
 test('a picture in a line of text is described; Size and Position scales a picture and puts it at a preset place', async () => {
   test.setTimeout(180_000)
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'genoffice-e2e-object-gaps-')))
@@ -158,6 +162,7 @@ test('a picture in a line of text is described; Size and Position scales a pictu
     await expect(scaleW).toHaveValue('250')
     // a preset place: against the right margin, at the bottom of the text area
     await expect(size.locator('input[name="place"][value="offset"]')).toBeChecked()
+    await showDialogTab(size, 'Position')
     await size.locator('input[name="place"][value="preset"]').check()
     await size.locator('select[name="presetH"]').selectOption('right')
     await size.locator('select[name="presetV"]').selectOption('bottom')

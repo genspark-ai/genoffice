@@ -35,7 +35,7 @@ import { ContextMenu } from './ContextMenu'
 import { buildShowMenu } from '../show-menu'
 import { usePointerRest } from '../show-pointer-rest'
 import { DEFAULT_LASER_COLOR } from '../show-ink'
-import { slideTitleText } from '../zoom-actions'
+import { deckSlideLabel } from '../slide-label'
 
 /** dataUrl → HTMLImageElement (picture elements/picture fills/background images, recursing into groups and table cells) */
 function useSlideImages(slides: RenderSlide[] | null): Map<string, HTMLImageElement> {
@@ -338,10 +338,7 @@ export function AudienceView() {
             hasInk: shown.hasInk,
             penColor: shown.penColor,
             laserColor,
-            titles: shown.order.map((idx) => {
-              const title = slides![idx] ? slideTitleText(slides![idx]!) : ''
-              return `${idx + 1} ${title || t('paneCsdSlideN', { n: idx + 1 })}`
-            }),
+            titles: shown.order.map((idx) => deckSlideLabel(t, slides!, idx)),
             customShows: shown.customShows,
             presenterView: { useSlideShow: !!shown.useSlideShow },
           },

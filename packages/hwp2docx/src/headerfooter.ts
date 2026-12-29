@@ -39,7 +39,7 @@ export interface HeaderFooterParts {
   footerDistTw: number | null
 }
 
-const FIELD_FORMAT: Record<string, string> = {
+export const FIELD_FORMAT: Record<string, string> = {
   ROMAN_CAPITAL: ' \\* ROMAN',
   ROMAN_SMALL: ' \\* roman',
   LATIN_CAPITAL: ' \\* ALPHABETIC',

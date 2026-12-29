@@ -24,6 +24,7 @@ Clair / Sombre / Suivre le système. Suivre le système suit l’apparence de l�
 - **Ouvrir le panneau IA dans les nouveaux documents** — désactivé, un nouveau document démarre avec le panneau replié, à un clic de là.
 - **Enregistrer automatiquement tous les documents** active l'enregistrement automatique par défaut dans tous les éditeurs ; vous pouvez toujours le désactiver pour une fenêtre.
 - **Dossiers exclus** — les fichiers de ces dossiers sont exclus des récents, de la recherche et de la restauration de session.
+- **Unité de mesure** est définie une seule fois pour toute l’application et suivie par chaque éditeur ; la pastille flottante d’édition IA sur une sélection peut être masquée, et les documents ainsi que la position de la fenêtre de la dernière session sont restaurés au lancement.
 - **Emplacement d'enregistrement** avec un bouton **Modifier** et **Application par défaut pour les documents Office** pour attribuer .docx / .xlsx / .pptx à GenOffice.
 
 ## Médias IA et recherche
@@ -46,6 +47,8 @@ Les paramètres peuvent enregistrer GenOffice comme gestionnaire de .docx / .xls
 
 - Aide ▸ Mentions relatives aux logiciels tiers : l’inventaire complet des licences open source livré avec l’application.
 - Aide ▸ Vérifier les mises à jour : déclenche une vérification manuelle ; une version plus récente propose l’installation.
+
+- **Mises à jour discrètes** : les mises à jour peuvent être téléchargées en arrière-plan et installées à la fermeture, ou les vérifications automatiques peuvent être complètement désactivées.
 
 ## Connexion à Genspark
 

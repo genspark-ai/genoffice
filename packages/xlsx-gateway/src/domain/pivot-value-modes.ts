@@ -65,6 +65,21 @@ export function showDataAsNeedsBaseItem(mode: PivotShowDataAs): boolean {
   return PIVOT_SHOW_DATA_AS_BASE_ITEM.includes(mode)
 }
 
+/// Modes that read a cell without numbers as 0, as LibreOffice does: a customer
+/// with no sales this year is down by all of last year's. The other modes leave
+/// such a cell blank.
+const EMPTY_AS_ZERO_MODES: readonly PivotShowDataAs[] = [
+  'percentOf',
+  'difference',
+  'percentDiff',
+  'runTotal',
+  'percentOfRunningTotal',
+]
+
+export function showDataAsReadsEmptyAsZero(mode: PivotShowDataAs): boolean {
+  return EMPTY_AS_ZERO_MODES.includes(mode)
+}
+
 /// OOXML dataField@showDataAs spelling: our "% Of…" mode is plain "percent" in
 /// the file (ECMA-376 ST_ShowDataAs); every other mode writes its own name.
 export function showDataAsToOoxml(mode: PivotShowDataAs): string {

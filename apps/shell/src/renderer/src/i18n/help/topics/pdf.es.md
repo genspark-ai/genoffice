@@ -53,9 +53,12 @@ Seis herramientas: **Dibujar, Rectángulo, Elipse, Flecha, Nota**, más **Censur
 - Haga clic en un chinchete para abrir la cadena: **Responder** (cadenas planas al estilo de WPS/Acrobat), **Editar** su comentario, **Eliminar** un comentario o una cadena entera.
 - Las ediciones en curso sobreviven hasta que el guardado escribe el texto nuevo en la misma anotación del archivo, con lo que se mantienen intactas las cadenas de respuestas.
 
+- **Paneles de comentarios y archivos adjuntos** enumeran todas las notas del documento y todos los archivos incrustados (para añadir, exportar o eliminar); **Comparar** ofrece un diff de texto página por página, la **Numeración Bates** estampa identificadores de página secuenciales y una herramienta **Medir** calibrada lee longitudes reales.
+
 ## Editar el contenido del PDF (Editar)
 
 - **Editar texto**: pulse el texto para editarlo bloque por bloque (motor pdfium; las fuentes se ajustan lo mejor posible).
+- **Cuadros de texto**: el texto que excede su cuadro se conserva y se extiende sobre el contenido inferior; los cuadros se pueden seleccionar, mover y redimensionar, y los hipervínculos se pueden añadir o editar desde Editar ▸ Vínculo.
 - **Insertar texto**: coloque texto localizable con la fuente, el tamaño y el color que elija.
 - **Insertar imagen / sello**.
 - **Capa de texto OCR**: **Reconocer texto** en una página escaneada añade una capa de texto buscable; la capa se edita en el sitio y la imagen de la página queda debajo (icono del ojo para comparar).
@@ -85,6 +88,8 @@ Seis herramientas: **Dibujar, Rectángulo, Elipse, Flecha, Nota**, más **Censur
 
 - **Exportar como Word… / PowerPoint… / Excel…** en el menú Archivo, o los mismos tres desde **Convertir PDF** en la cinta — todo local, sin subir nada. El .pptx sale con una diapositiva por página y el .xlsx con una hoja de cálculo por página. Cada uno pregunta dónde guardarlo.
 - **Imprimir**: el orden y las rotaciones actuales a través del cuadro de diálogo del sistema; admite intervalos de páginas.
+
+- **Cuadro de diálogo de impresión**: folleto, póster, varias páginas por hoja, vista previa, configuración de página y impresión a doble cara manual; **Reducir tamaño del archivo** escribe una copia comprimida, y la exportación de páginas ofrece JPG además de PNG.
 
 ## Guardar
 

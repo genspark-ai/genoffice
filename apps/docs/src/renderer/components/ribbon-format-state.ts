@@ -11,7 +11,7 @@ import { shapeWrapOf } from '../editor/floating-z-order'
 import { graphicSelected } from '../editor/graphics-fill'
 import { changePictureEditor, pictureEditSource } from '../editor/picture-bytes'
 import { selectedBoxIndex } from '../editor/selected-box'
-import { splitTableAtSelection, tableCellsSelection } from '../editor/table-ops'
+import { commandCellsSelection, splitTableAtSelection } from '../editor/table-ops'
 import { effectiveBidi, selectionHasBidi } from '../editor/direction'
 import {
   effectiveSizeHalfPoints,
@@ -340,7 +340,7 @@ export function computeFormatState(
   const ed = sub ?? editor
 
   // Select Table / the move handle: the ribbon reads a selected table as every cell selected (Word)
-  const cells = sub ? null : tableCellsSelection(editor.state)
+  const cells = sub ? null : commandCellsSelection(editor.state)
   const tableState = cells ? editor.state.apply(editor.state.tr.setSelection(cells)) : editor.state
   const inTable = !sub && isInTable(tableState)
   let cellKey: number | null = null

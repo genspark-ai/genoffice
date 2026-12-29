@@ -655,6 +655,8 @@ export interface DesktopApi {
   reportMcpResult(result: McpCommandResult): void
   /** MCP bridge: announce that this tab's editor is ready for commands */
   signalMcpReady(): void
+  /** tell the shell this view has painted its first frame (issue #3457) */
+  signalTabReady?(): void
   getRecentFiles(): Promise<string[]>
   pickImage(): Promise<PickImageResult | null>
   pickDocx(): Promise<PickDocxResult>

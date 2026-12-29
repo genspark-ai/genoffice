@@ -24,6 +24,7 @@ Sáng / Tối / Theo hệ thống. Khi chọn Theo hệ thống, giao diện bá
 - **Mở bảng AI trong tài liệu mới** — tắt, tài liệu mới sẽ bắt đầu với bảng AI đã thu gọn, chỉ một cú nhấp là mở ra.
 - **Tự động lưu tất cả tài liệu** bật AutoSave theo mặc định trong mọi trình soạn thảo; bạn vẫn có thể tắt nó cho một cửa sổ.
 - **Thư mục loại trừ** — tệp trong các thư mục này không vào danh sách gần đây, tìm kiếm và khôi phục phiên.
+- **Đơn vị đo lường** được đặt một lần cho toàn ứng dụng và mọi trình soạn thảo đều tuân theo; chip AI chỉnh sửa nổi trên vùng chọn có thể ẩn đi, và tài liệu cùng vị trí cửa sổ của phiên trước được khôi phục lúc khởi động.
 - **Vị trí lữu** kèm nút **Thay đổi**, và **Ứng dụng mặc định cho tài liệu Office** để nhận .docx / .xlsx / .pptx về cho GenOffice.
 
 ## Phương tiện AI & Tìm kiếm
@@ -46,6 +47,7 @@ Cài đặt có thể đăng ký GenOffice làm ứng dụng xử lý .docx / .x
 
 - Trợ giúp ▸ Thông báo của bên thứ ba: danh mục giấy phép nguồn mở đầy đủ đi kèm ứng dụng.
 - Trợ giúp ▸ Kiểm tra bản cập nhật: kích hoạt một lần kiểm tra thủ công; nếu có bản mới sẽ nhắc cài đặt.
+- **Cập nhật êm thấm**: bản cập nhật có thể tải xuống trong nền và cài đặt khi thoát, hoặc tắt hoàn toàn việc tự kiểm tra bản cập nhật.
 
 ## Đăng nhập Genspark
 

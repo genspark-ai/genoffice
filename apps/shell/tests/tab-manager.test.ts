@@ -368,6 +368,63 @@ describe('opening tabs', () => {
   })
 })
 
+describe('new documents that have no file yet', () => {
+  const titles = (): string[] =>
+    manager
+      .list()
+      .filter((tab) => tab.id !== 'home')
+      .map((tab) => tab.title)
+
+  it('numbers the later ones of a kind, so no two tabs read the same', () => {
+    manager.openDocsTab()
+    manager.openDocsTab()
+    manager.openDocsTab()
+    expect(titles()).toEqual(['GenOffice Docs', 'GenOffice Docs 2', 'GenOffice Docs 3'])
+  })
+
+  it('counts each kind on its own', () => {
+    manager.openDocsTab()
+    manager.openSlidesTab()
+    manager.openDocsTab()
+    manager.openSlidesTab()
+    expect(titles()).toEqual(['GenOffice Docs', 'AI Slides', 'GenOffice Docs 2', 'AI Slides 2'])
+  })
+
+  it('gives a closed tab’s number to the next new document, and never one in use', () => {
+    manager.openDocsTab()
+    const second = manager.openDocsTab()
+    manager.openDocsTab()
+    manager.closeTabWithoutPrompt(second)
+    manager.openDocsTab()
+    expect(titles()).toEqual(['GenOffice Docs', 'GenOffice Docs 3', 'GenOffice Docs 2'])
+    manager.openDocsTab()
+    expect(titles().at(-1)).toBe('GenOffice Docs 4')
+  })
+
+  it('leaves a document opened from a file with the file’s name', () => {
+    manager.openDocsTab()
+    manager.openDocsTab('/tmp/report.docx')
+    manager.openDocsTab()
+    expect(titles()).toEqual(['GenOffice Docs', 'report.docx', 'GenOffice Docs 2'])
+  })
+
+  it('uses the name in the interface language when the shell supplies one', () => {
+    const localized = new TabManager(
+      shellWindow as never,
+      () => onChanged(),
+      (kind) => applyMenuFor(kind),
+      (kind) => (kind === 'docs' ? 'Unbenanntes Dokument' : 'Unbenannt'),
+    )
+    localized.openDocsTab()
+    localized.openDocsTab()
+    expect(localized.list().map((tab) => tab.title)).toEqual([
+      'GenOffice',
+      'Unbenanntes Dokument',
+      'Unbenanntes Dokument 2',
+    ])
+  })
+})
+
 describe('spare sheets view', () => {
   it('does not warm Sheets during Home or Docs sessions', () => {
     vi.useFakeTimers()
@@ -1392,5 +1449,69 @@ describe('tab sleep (background renderers released to free memory)', () => {
     await manager.closeTab(a)
     expect(docsQueryDirty).not.toHaveBeenCalled()
     expect(manager.list().some((t) => t.id === a)).toBe(false)
+  })
+})
+
+describe('deferred reveal for dragged-in Docs files (#3457)', () => {
+  it('keeps the previous view visible until the renderer reports its first paint', () => {
+    const first = manager.openDocsTab('/first.docx')
+    const firstView = lastCreatedView(createDocsView)
+    firstView.setVisible.mockClear()
+
+    const second = manager.openDocsTab('/second.docx', { deferReveal: true })
+    const secondView = lastCreatedView(createDocsView)
+    expect(manager.list().find((t) => t.id === second)).toMatchObject({
+      active: true,
+      loading: true,
+      filePath: '/second.docx',
+    })
+    // neither view was hidden/shown by activation yet: the previous one stays on screen
+    expect(firstView.setVisible).not.toHaveBeenCalledWith(false)
+    expect(secondView.setVisible).not.toHaveBeenCalledWith(true)
+
+    manager.revealReadyTab(secondView.webContents.id)
+    expect(firstView.setVisible).toHaveBeenLastCalledWith(false)
+    expect(secondView.setVisible).toHaveBeenLastCalledWith(true)
+    expect(manager.list().find((t) => t.id === second)?.loading).toBeUndefined()
+    expect(manager.list().find((t) => t.id === first)?.active).toBe(false)
+  })
+
+  it('cancels a pending reveal when the user switches away', () => {
+    const first = manager.openDocsTab('/first.docx')
+    const second = manager.openDocsTab('/second.docx', { deferReveal: true })
+    const secondView = lastCreatedView(createDocsView)
+    manager.activateTab(first)
+    expect(manager.list().find((t) => t.id === second)?.loading).toBeUndefined()
+    manager.revealReadyTab(secondView.webContents.id)
+    expect(manager.list().find((t) => t.id === first)?.active).toBe(true)
+  })
+
+  it('cancels the earlier reveal when two Docs files are dropped together', () => {
+    vi.useFakeTimers()
+    try {
+      const first = manager.openDocsTab('/first.docx', { deferReveal: true })
+      const firstView = lastCreatedView(createDocsView)
+      const second = manager.openDocsTab('/second.docx', { deferReveal: true })
+      const secondView = lastCreatedView(createDocsView)
+
+      expect(manager.list().find((t) => t.id === first)?.loading).toBeUndefined()
+      expect(manager.list().find((t) => t.id === second)).toMatchObject({
+        active: true,
+        loading: true,
+      })
+      // only the newest drop's fallback timer stays armed
+      expect(vi.getTimerCount()).toBe(1)
+
+      manager.revealReadyTab(firstView.webContents.id)
+      expect(manager.list().find((t) => t.id === second)?.active).toBe(true)
+
+      manager.revealReadyTab(secondView.webContents.id)
+      expect(manager.list().find((t) => t.id === second)).toMatchObject({ active: true })
+      expect(manager.list().find((t) => t.id === second)?.loading).toBeUndefined()
+      vi.advanceTimersByTime(9000)
+      expect(manager.list().find((t) => t.id === first)?.loading).toBeUndefined()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

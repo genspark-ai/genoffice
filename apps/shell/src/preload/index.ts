@@ -205,6 +205,9 @@ const homeApi: HomeApi = {
   async kbCreateDocument(request) {
     return ipcRenderer.invoke('kb:create-document', request)
   },
+  async kbExportChats(request) {
+    return ipcRenderer.invoke('kb:export-chats', request)
+  },
   async kbCliContext(sessionId) {
     return ipcRenderer.invoke('kb:cli-context', sessionId)
   },
@@ -615,6 +618,12 @@ const homeApi: HomeApi = {
   async setAiPanelPrefs(patch) {
     return normalizeAiPanelPrefs(await ipcRenderer.invoke(HOME_CHANNELS.setAiPanelPrefs, patch))
   },
+  onAiPanelPrefsChanged(handler) {
+    const listener = (_event: unknown, prefs: unknown): void =>
+      handler(normalizeAiPanelPrefs(prefs))
+    ipcRenderer.on(HOME_CHANNELS.onAiPanelPrefsChanged, listener)
+    return () => ipcRenderer.removeListener(HOME_CHANNELS.onAiPanelPrefsChanged, listener)
+  },
   async getDefaultSaveDir() {
     const result: unknown = await ipcRenderer.invoke(HOME_CHANNELS.getDefaultSaveDir)
     return typeof result === 'string' ? result : ''
@@ -877,8 +886,8 @@ const tabsApi: TabsApi = {
   async close(id) {
     await ipcRenderer.invoke(TABS_CHANNELS.close, id)
   },
-  async showMenu(x, y) {
-    await ipcRenderer.invoke(TABS_CHANNELS.showMenu, x, y)
+  async showMenu(x, y, collapsedIds) {
+    await ipcRenderer.invoke(TABS_CHANNELS.showMenu, x, y, collapsedIds ? [...collapsedIds] : [])
   },
   async showNewMenu(x, y) {
     await ipcRenderer.invoke(TABS_CHANNELS.showNewMenu, x, y)
@@ -936,6 +945,12 @@ const tabsApi: TabsApi = {
     }
     ipcRenderer.on(TABS_CHANNELS.startRename, listener)
     return () => ipcRenderer.removeListener(TABS_CHANNELS.startRename, listener)
+  },
+  showHoverCard(id, left, right) {
+    ipcRenderer.send(TABS_CHANNELS.hoverCard, { id, left, right })
+  },
+  hideHoverCard() {
+    ipcRenderer.send(TABS_CHANNELS.hoverCard, null)
   },
 }
 

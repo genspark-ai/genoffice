@@ -46,6 +46,7 @@ Menü nereye sağ tıkladığınıza göre değişir:
 - Metin kutuları, şekiller (dolgu/kontur/gölge), resimler (kırp/değiştir), tablolar, grafikler (sütun/çubuk/çizgi/pasta..., düzenlenebilir veri).
 - Asıl slaytlar ve düzenler: yazı tiplerini, yer tutucuları ve arka planları birleştirin; yeni slaytlar seçilen düzeni devralır.
 - Tema renkleri ve yazı tipleri temayı izler.
+- **Slayt boyutu ve asıl slayt**: A4/A3 kâğıt boyutları, dikey yön ve özel slayt boyutları; asıl slaytın metin kutuları, şekiller ve çizgiler için kendi düzenleme şeridi vardır ve 4'lü / 9'lu el broşürleri slayt sırası seçeneği sunar.
 
 ## AI ile oluşturma
 
@@ -57,6 +58,7 @@ Menü nereye sağ tıkladığınıza göre değişir:
 
 - **PDF'ye Dışa Aktar**: gizli bir pencerede sayfa sayfa tarama, ilerleme ve büyük sunular için zaman aşımı gözcüsüyle.
 - Görsel dışa aktarma: sayfa başına PNG.
+- **Slayt Gösterisi ▸ Kaydet**, gösteriyi slayt slayt anlatır; sunular editörde dönen gerçek 3D modeller taşıyabilir ve görsel dışa aktarma PNG'nin yanında JPG de sunar.
 - Sürümün sağladığı yerlerde tam ekran sunum.
 
 ## Kaydetme

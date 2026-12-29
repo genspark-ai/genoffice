@@ -16,6 +16,7 @@ import {
   withTurn,
 } from '../src/renderer/rotate'
 import { boardSchema, turnOf, type ArrowShape, type Shape } from '../src/shared/board'
+import { onePage } from './one-page'
 
 const shape = (id: string, type: string, x: number, y: number, extra: object = {}): Shape =>
   ({ id, type, x, y, width: 200, height: 100, color: '#ffffff', text: id, ...extra }) as Shape
@@ -54,7 +55,7 @@ describe('Rotation', () => {
     expect(turnOf(withTurn(box, -90))).toBe(270)
     expect(turnOf(withTurn(box, 450))).toBe(90)
     expect(withTurn(withTurn(box, 30), 360)).not.toHaveProperty('rotation')
-    expect(boardSchema.shape.shapes.safeParse([withTurn(box, 33.3)]).success).toBe(true)
+    expect(boardSchema.safeParse(onePage([withTurn(box, 33.3)])).success).toBe(true)
   })
 
   it('measures an object at an angle by the upright box around it', () => {

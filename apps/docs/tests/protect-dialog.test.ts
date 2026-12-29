@@ -57,7 +57,22 @@ async function mount(partial: Partial<Props>) {
     expect(done()).toBe(true)
   }
   const applied = () => onApply.mock.calls.length > 0
-  const errorShown = () => host.querySelector('.fld-error') !== null
+  const errorShown = () => host.querySelector('[role="alert"]') !== null
+  const ok = () => host.querySelector<HTMLButtonElement>('.btn-primary')!
+  const pressEnter = async (input: HTMLInputElement) => {
+    await act(async () => {
+      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+    })
+  }
+  /** the marked fields; each must have its own message, and no message may be left over */
+  const wrong = () => {
+    const marked = [...host.querySelectorAll<HTMLInputElement>('input.invalid')]
+    const alerts = marked.map((input) =>
+      host.querySelector(`#${input.getAttribute('aria-describedby')} > [role="alert"]`),
+    )
+    expect(alerts).toEqual([...host.querySelectorAll('[role="alert"]')])
+    return marked
+  }
   const cleanup = async () => {
     await act(async () => root.unmount())
     host.remove()
@@ -72,6 +87,9 @@ async function mount(partial: Partial<Props>) {
     submit,
     applied,
     errorShown,
+    ok,
+    pressEnter,
+    wrong,
     cleanup,
   }
 }
@@ -100,8 +118,82 @@ describe('ProtectDialog', () => {
     const [open, openConfirm] = d.passwordInputs()
     await d.setValue(open, 'abc')
     await d.setValue(openConfirm, 'abd')
-    await d.submit(d.errorShown)
+    expect(d.ok().disabled).toBe(true)
+    await d.pressEnter(openConfirm)
     expect(d.onApply).not.toHaveBeenCalled()
+    await d.cleanup()
+  })
+
+  it('marks only the confirmation of the pair that differs, with the message under it', async () => {
+    const d = await mount({})
+    const [open, open2, modify, modify2] = d.passwordInputs()
+    expect(d.wrong()).toEqual([])
+    await d.setValue(open, 'abc')
+    await d.setValue(open2, 'abd')
+    expect(d.wrong()).toEqual([open2])
+    await d.setValue(modify, 'abc')
+    await d.setValue(modify2, 'abd')
+    expect(d.wrong()).toEqual([open2, modify2])
+    await d.setValue(open2, 'abc')
+    expect(d.wrong()).toEqual([modify2])
+    expect(d.ok().disabled).toBe(true)
+    await d.setValue(modify2, 'abc')
+    expect(d.wrong()).toEqual([])
+    expect(d.ok().disabled).toBe(false)
+    await d.cleanup()
+  })
+
+  it('a confirmation still being typed is not wrong until the field is left or Enter is pressed', async () => {
+    const d = await mount({})
+    const [open, open2, modify] = d.passwordInputs()
+    await act(async () => open.focus())
+    await d.setValue(open, 'abc')
+    expect(d.wrong()).toEqual([])
+    expect(d.ok().disabled).toBe(true)
+    await act(async () => open2.focus())
+    await d.setValue(open2, 'ab')
+    expect(d.wrong()).toEqual([])
+    await d.pressEnter(open2)
+    expect(d.wrong()).toEqual([open2])
+    await d.setValue(open2, 'a')
+    expect(d.wrong()).toEqual([])
+    await act(async () => modify.focus())
+    expect(d.wrong()).toEqual([open2])
+    await d.cleanup()
+  })
+
+  it('pressing the disabled OK shows what is wrong', async () => {
+    const d = await mount({})
+    const [open, open2] = d.passwordInputs()
+    await act(async () => open.focus())
+    await d.setValue(open, 'abc')
+    expect(d.wrong()).toEqual([])
+    await act(async () => {
+      d.ok().dispatchEvent(new Event('pointerdown', { bubbles: true }))
+    })
+    expect(d.wrong()).toEqual([open2])
+    await d.cleanup()
+  })
+
+  it('replacing an existing password marks its confirmation once the pair is left', async () => {
+    const d = await mount({ encrypted: true })
+    const [open, open2, modify] = d.passwordInputs()
+    await act(async () => open.focus())
+    await d.setValue(open, 'new')
+    expect(d.wrong()).toEqual([])
+    await act(async () => modify.focus())
+    expect(d.wrong()).toEqual([open2])
+    await d.cleanup()
+  })
+
+  it('keeps the room of every message while nothing is wrong', async () => {
+    const d = await mount({})
+    const slots = [...d.host.querySelectorAll('.protect-error')]
+    expect(slots.map((s) => s.id)).toEqual(['protect-open-error', 'protect-modify-error'])
+    for (const slot of slots) {
+      expect(slot.querySelector('[aria-hidden="true"]')!.textContent).toBeTruthy()
+      expect(slot.previousElementSibling!.querySelector('input')).toBeTruthy()
+    }
     await d.cleanup()
   })
 
@@ -201,6 +293,7 @@ describe('ProtectDialog', () => {
     const unlock = d.passwordInputs().at(-1)!
     await d.setValue(unlock, 'wrong')
     await d.submit(d.errorShown)
+    expect(d.wrong()).toEqual([unlock])
     expect(d.onApply).not.toHaveBeenCalled()
 
     await d.setValue(d.passwordInputs().at(-1)!, 'lock-pw')

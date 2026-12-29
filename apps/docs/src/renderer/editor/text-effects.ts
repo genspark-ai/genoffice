@@ -190,6 +190,7 @@ export function glowDecl(glow: TextGlow): string {
 }
 
 function glowShadows(glow: TextGlow): string {
+  if (!(glow.radiusPt > 0)) return ''
   const c = cssColor(glow.color, glow.alpha)
   return `0 0 ${glow.radiusPt / 2}pt ${c},0 0 ${glow.radiusPt}pt ${c}`
 }
@@ -225,6 +226,7 @@ export function parseTextShadowAttr(raw: string): TextShadow | undefined {
       blurPt: s.blurPt,
       distPt: s.distPt,
       dirDeg: s.dirDeg,
+      ...(s.shape && typeof s.shape === 'object' ? { shape: s.shape } : {}),
     }
   } catch {
     return undefined
@@ -251,6 +253,7 @@ export function parseReflectionAttr(raw: string): TextReflection | undefined {
     return {
       startAlpha: r.startAlpha,
       endPos: r.endPos,
+      ...(typeof r.endAlpha === 'number' ? { endAlpha: r.endAlpha } : {}),
       blurPt: typeof r.blurPt === 'number' ? r.blurPt : 0,
       distPt: typeof r.distPt === 'number' ? r.distPt : 0,
     }

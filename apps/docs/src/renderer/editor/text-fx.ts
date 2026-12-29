@@ -1,12 +1,16 @@
 import type { Editor } from '@tiptap/core'
-import type {
-  TextFill,
-  TextFillRect,
-  TextFxOwn,
-  TextGlow,
-  TextOutline,
-  TextReflection,
-  TextShadow,
+import type { EditorState } from '@tiptap/pm/state'
+import {
+  DEFAULT_THEME_COLORS,
+  glowPresetColor,
+  type TextFill,
+  type TextFillRect,
+  type TextFxOwn,
+  type TextGlow,
+  type TextOutline,
+  type TextReflection,
+  type TextShadow,
+  type ThemeColors,
 } from '@genoffice/docx-engine'
 import {
   glowAndShadowDecl,
@@ -19,6 +23,7 @@ import {
   textFillAttr,
   textFillDecls,
 } from './text-effects'
+import { allSelectedRanges, changedEveryRange, type MultiSelectRange } from './multi-select'
 import { parseTextOutlineAttr, textOutlineDecl } from './text-outline'
 
 /** the effects of the Text Effects dialog; null is "none" */
@@ -45,41 +50,99 @@ export const FX_COLORS = [
 export const OUTLINE_WIDTHS_PT = [0.75, 1, 1.5, 2.25] as const
 export const GLOW_SIZES_PT = [5, 8, 11, 18] as const
 
-/** Word's outer shadows thrown below the text: soft, 60% transparent black */
+/** the opacity of Office's shadow and glow presets */
+const PRESET_ALPHA = 0.4
+
+/** an outer shadow of Word's gallery: soft, 60% transparent black */
 const shadowTowards = (dirDeg: number): TextShadow => ({
   color: '000000',
-  alpha: 0.6,
+  alpha: PRESET_ALPHA,
   blurPt: 4,
   distPt: 3,
   dirDeg,
 })
 
+/** Word's outer shadows in the order of its gallery, three to a row; `id` is the side it falls to */
 export const SHADOW_PRESETS = [
-  { id: 'right', shadow: shadowTowards(45) },
-  { id: 'below', shadow: shadowTowards(90) },
-  { id: 'left', shadow: shadowTowards(135) },
-] as const
+  { id: 'br', shadow: shadowTowards(45) },
+  { id: 'b', shadow: shadowTowards(90) },
+  { id: 'bl', shadow: shadowTowards(135) },
+  { id: 'r', shadow: shadowTowards(0) },
+  {
+    id: 'center',
+    shadow: {
+      ...shadowTowards(0),
+      blurPt: 5,
+      distPt: 0,
+      shape: { sx: 102000, sy: 102000, kx: 0, ky: 0, algn: 'ctr' },
+    },
+  },
+  { id: 'l', shadow: shadowTowards(180) },
+  { id: 'tr', shadow: shadowTowards(315) },
+  { id: 't', shadow: shadowTowards(270) },
+  { id: 'tl', shadow: shadowTowards(225) },
+] as const satisfies ReadonlyArray<{ id: string; shadow: TextShadow }>
+export type ShadowPreset = (typeof SHADOW_PRESETS)[number]['id']
+
+/** the preset a shadow is, whatever its colour; undefined for one with numbers of its own */
+export function shadowPresetOf(shadow: TextShadow): ShadowPreset | undefined {
+  const numbers = (of: TextShadow) =>
+    JSON.stringify([of.alpha ?? 1, of.blurPt, of.distPt, of.dirDeg, of.shape ?? null])
+  return SHADOW_PRESETS.find((item) => numbers(item.shadow) === numbers(shadow))?.id
+}
 
 /** the glow of a size in a colour, as transparent as Word's glow presets */
 export const glowOf = (color: string, radiusPt: number): TextGlow => ({
   color,
   radiusPt,
-  alpha: 0.6,
+  alpha: PRESET_ALPHA,
 })
 
-const reflectionOf = (startAlpha: number, endPos: number): TextReflection => ({
-  startAlpha,
-  endPos,
-  blurPt: 0.5,
-  distPt: 0,
-})
-
-/** Word's reflections that touch the text: how much of it they show */
-export const REFLECTION_PRESETS = [
-  { id: 'tight', reflection: reflectionOf(0.52, 0.35) },
-  { id: 'half', reflection: reflectionOf(0.5, 0.55) },
-  { id: 'full', reflection: reflectionOf(0.5, 0.9) },
+export type ReflectionKind = 'tight' | 'half' | 'full'
+/** what Office calls 4 and 8 points below the text is this far below it */
+const REFLECTION_OFFSETS = [
+  { offsetPt: 0, distPt: 0 },
+  { offsetPt: 4, distPt: 2.36197 },
+  { offsetPt: 8, distPt: 4.72496 },
 ] as const
+
+const reflectionOf = (kind: ReflectionKind, distPt: number): TextReflection => {
+  const below = distPt > 0
+  const shape = {
+    tight: { startAlpha: below ? 0.5 : 0.55, endPos: below ? 0.5 : 0.455 },
+    half: { startAlpha: 0.6, endPos: below ? 0.6 : 0.58, endAlpha: 0.009 },
+    full: { startAlpha: 0.55, endPos: 0.85, endAlpha: 0.0005 },
+  }[kind]
+  return { ...shape, blurPt: 0.5, distPt }
+}
+
+/** Word's reflections in the order of its gallery: how much of the text they show, by how far below it */
+export const REFLECTION_PRESETS = REFLECTION_OFFSETS.flatMap(({ offsetPt, distPt }) =>
+  (['tight', 'half', 'full'] as const).map((kind) => ({
+    id: `${kind}-${offsetPt}`,
+    kind,
+    offsetPt,
+    reflection: reflectionOf(kind, distPt),
+  })),
+)
+
+/** the preset a reflection is; undefined for one with numbers of its own */
+export function reflectionPresetOf(reflection: TextReflection): string | undefined {
+  const numbers = (of: TextReflection) =>
+    JSON.stringify([of.startAlpha, of.endPos, of.endAlpha ?? null, of.blurPt, of.distPt])
+  return REFLECTION_PRESETS.find((item) => numbers(item.reflection) === numbers(reflection))?.id
+}
+
+/** the glow presets in the colours of a theme: a row for each size, a column for each accent colour */
+export const glowPresetsOf = (theme: ThemeColors | null | undefined) =>
+  GLOW_SIZES_PT.flatMap((radiusPt) =>
+    ACCENT_SLOTS.map((_, i) => ({
+      id: `${radiusPt}-${i + 1}`,
+      radiusPt,
+      accent: i + 1,
+      glow: glowOf(glowPresetColor(accentHexOf(theme, i)), radiusPt),
+    })),
+  )
 
 export type GradientFill = Extract<TextFill, { kind: 'gradient' }>
 
@@ -204,6 +267,15 @@ export const GRADIENT_PRESETS = [
 ] as const
 export type GradientPreset = (typeof GRADIENT_PRESETS)[number]
 export const GRADIENT_PRESET_ACCENTS = 6
+
+const ACCENT_SLOTS = ['accent1', 'accent2', 'accent3', 'accent4', 'accent5', 'accent6'] as const
+
+/** the document theme's accent colour in a column of the gallery, counted from 0 */
+export function accentHexOf(theme: ThemeColors | null | undefined, index: number): string {
+  const slot = ACCENT_SLOTS[index]!
+  const hex = (theme?.[slot] ?? '').replace(/^#/, '').toUpperCase()
+  return /^[0-9A-F]{6}$/.test(hex) ? hex : DEFAULT_THEME_COLORS[slot]!.toUpperCase()
+}
 
 const SPOTLIGHT_STOPS = [
   [0, 60],
@@ -356,7 +428,7 @@ export function withGradientAngle(fill: GradientFill, angleDeg: number): Gradien
   return { ...fill, angleDeg: (((Math.round(angleDeg * 10) / 10) % 360) + 360) % 360 }
 }
 
-const NO_FX: TextFx = { outline: null, shadow: null, glow: null, reflection: null }
+export const NO_FX: TextFx = { outline: null, shadow: null, glow: null, reflection: null }
 
 /** ready-made looks: a text colour with the effects that go with it */
 export const TEXT_FX_PRESETS: readonly { id: string; color: string; fx: TextFx }[] = [
@@ -384,9 +456,9 @@ export const TEXT_FX_PRESETS: readonly { id: string; color: string; fx: TextFx }
   },
 ]
 
-/** the effects the text at the selection shows */
-export function textFxOf(editor: Editor): TextFx {
-  const attrs = editor.getAttributes('docTextStyle')
+type StyleAttrs = Record<string, unknown>
+
+function fxOfAttrs(attrs: StyleAttrs): TextFx {
   return {
     outline: attrs.textOutline ? (parseTextOutlineAttr(String(attrs.textOutline)) ?? null) : null,
     shadow: attrs.textShadow ? (parseTextShadowAttr(String(attrs.textShadow)) ?? null) : null,
@@ -397,11 +469,17 @@ export function textFxOf(editor: Editor): TextFx {
   }
 }
 
-/** the colour the text at the selection is filled with, hex without '#'; null for the automatic colour */
-export function textFillOf(editor: Editor): string | null {
-  const color = editor.getAttributes('docTextStyle').color as unknown
+/** the effects the text at the selection shows */
+export const textFxOf = (editor: Editor): TextFx => fxOfAttrs(editor.getAttributes('docTextStyle'))
+
+const fillHexOf = (color: unknown): string | null => {
   const hex = typeof color === 'string' ? color.replace(/^#/, '').toUpperCase() : ''
   return /^[0-9A-F]{6}$/.test(hex) ? hex : null
+}
+
+/** the colour the text at the selection is filled with, hex without '#'; null for the automatic colour */
+export function textFillOf(editor: Editor): string | null {
+  return fillHexOf(editor.getAttributes('docTextStyle').color)
 }
 
 /** the fill of the text at the selection where it is more than a colour: a gradient, a transparent colour, no fill */
@@ -425,6 +503,98 @@ export function textFxDecls(fx: TextFx, fill?: TextFill | null): string[] {
   ]
 }
 
+/** single values of an effect */
+export interface TextFxParts {
+  shadow?: Partial<TextShadow>
+  reflection?: Partial<TextReflection>
+  glow?: Partial<TextGlow>
+}
+
+/** what an effect starts as when one value of it is set on text without it: Word's first preset */
+export const fxStart = (theme: ThemeColors | null | undefined) => ({
+  shadow: SHADOW_PRESETS[0].shadow,
+  reflection: REFLECTION_PRESETS[0]!.reflection,
+  glow: glowPresetsOf(theme)[0]!.glow,
+})
+
+/** a change to the effects or the fill of text; what it does not name stays as the text has it */
+export interface TextFxChange extends Partial<TextFx> {
+  /** some values of an effect: each piece of text keeps the others it has */
+  parts?: TextFxParts
+  /** the document's theme, for the colour a glow starts in */
+  theme?: ThemeColors | null | undefined
+  /** a solid fill: the text's colour; null is the automatic one */
+  color?: string | null | undefined
+  /** a fill over that colour; null takes it off */
+  fill?: TextFill | null | undefined
+  /** percent of a solid fill the page shows through, over the colour each piece of text has */
+  transparency?: number | undefined
+}
+
+const AUTO_COLOR = '000000'
+
+/** the change with its single values put into the effects of text that has `attrs` */
+function withParts(attrs: StyleAttrs, { parts, theme, ...change }: TextFxChange): TextFxChange {
+  if (!parts) return change
+  const was = fxOfAttrs(attrs)
+  const start = fxStart(theme)
+  const opaque = <T extends { alpha?: number }>({ alpha, ...rest }: T) =>
+    (alpha === undefined || alpha >= 1 ? rest : { ...rest, alpha }) as T
+  return {
+    ...change,
+    ...(parts.shadow
+      ? { shadow: opaque({ ...(was.shadow ?? start.shadow), ...parts.shadow }) }
+      : {}),
+    ...(parts.reflection
+      ? { reflection: { ...(was.reflection ?? start.reflection), ...parts.reflection } }
+      : {}),
+    ...(parts.glow ? { glow: opaque({ ...(was.glow ?? start.glow), ...parts.glow }) } : {}),
+  }
+}
+
+/** the attributes that put the change on text that has `attrs` */
+function changedAttrs(attrs: StyleAttrs, asked: TextFxChange): StyleAttrs {
+  const change = withParts(attrs, asked)
+  let { color, fill } = change
+  if (change.transparency !== undefined) {
+    if (change.transparency > 0) {
+      // a see-through fill lies over a colour: the automatic one becomes the one it was drawn in
+      const over = color ?? fillHexOf(attrs.color) ?? AUTO_COLOR
+      color = over
+      fill = { kind: 'solid', color: over, alpha: (100 - change.transparency) / 100 }
+    } else fill = null
+  }
+  const was = parseFxOwnAttr(attrs.fxOwn)
+  const base = color === undefined ? (fillHexOf(attrs.color) ?? undefined) : color
+  // a colour picked alone replaces a gradient, as in Word
+  const over = fill !== undefined ? fill : color !== undefined ? null : undefined
+  const solid = color !== undefined ? color : ((over !== undefined ? base : undefined) ?? was?.fill)
+  const { fill: _fill, textFill: _textFill, ...effects } = was ?? {}
+  const own: TextFxOwn = {
+    ...effects,
+    ...(change.outline !== undefined ? { outline: change.outline } : {}),
+    ...(change.shadow !== undefined ? { shadow: change.shadow } : {}),
+    ...(change.glow !== undefined ? { glow: change.glow } : {}),
+    ...(change.reflection !== undefined ? { reflection: change.reflection } : {}),
+    ...(solid !== undefined ? { fill: solid } : {}),
+    ...(over !== undefined
+      ? { textFill: over }
+      : was?.textFill !== undefined
+        ? { textFill: was.textFill }
+        : {}),
+  }
+  const json = (value: object | null) => (value ? JSON.stringify(value) : null)
+  return {
+    ...(change.outline !== undefined ? { textOutline: json(change.outline) } : {}),
+    ...(change.shadow !== undefined ? { textShadow: json(change.shadow) } : {}),
+    ...(change.glow !== undefined ? { glow: json(change.glow) } : {}),
+    ...(change.reflection !== undefined ? { textReflection: json(change.reflection) } : {}),
+    fxOwn: JSON.stringify(own),
+    ...(color !== undefined ? { color } : {}),
+    ...(over !== undefined ? { textFill: over ? textFillAttr(over, base ?? null) : null } : {}),
+  }
+}
+
 /**
  * Puts the effects on the selected text. All are written as the text's own:
  * one that is off is cleared on it, whatever its style says. `color` (hex
@@ -438,38 +608,133 @@ export function applyTextFx(
   color?: string,
   fill?: TextFill | null,
 ): boolean {
-  const was = parseFxOwnAttr(editor.getAttributes('docTextStyle').fxOwn)
-  const base = color ?? textFillOf(editor) ?? undefined
-  // a colour picked alone replaces a gradient, as in Word
-  const gradient = fill !== undefined ? fill : color ? null : undefined
-  const solid = color ?? (gradient !== undefined ? base : undefined) ?? was?.fill
-  const own: TextFxOwn = {
-    outline: fx.outline,
-    shadow: fx.shadow,
-    glow: fx.glow,
-    reflection: fx.reflection,
-    ...(solid !== undefined ? { fill: solid } : {}),
-    ...(gradient !== undefined
-      ? { textFill: gradient }
-      : was?.textFill !== undefined
-        ? { textFill: was.textFill }
-        : {}),
-  }
-  return editor
-    .chain()
-    .focus()
-    .setMark('docTextStyle', {
-      textOutline: fx.outline ? JSON.stringify(fx.outline) : null,
-      textShadow: fx.shadow ? JSON.stringify(fx.shadow) : null,
-      glow: fx.glow ? JSON.stringify(fx.glow) : null,
-      textReflection: fx.reflection ? JSON.stringify(fx.reflection) : null,
-      fxOwn: JSON.stringify(own),
-      ...(color ? { color } : {}),
-      ...(gradient !== undefined
-        ? { textFill: gradient ? textFillAttr(gradient, base ?? null) : null }
-        : {}),
+  const attrs = changedAttrs(editor.getAttributes('docTextStyle'), {
+    ...fx,
+    color: color || undefined,
+    fill,
+  })
+  return editor.chain().focus().setMark('docTextStyle', attrs).run()
+}
+
+/** the selected text: the live selection, with the ranges added to it; [] at a caret alone */
+function selectedText(state: EditorState): readonly MultiSelectRange[] {
+  const all = allSelectedRanges(state)
+  if (all.length > 0 || state.selection.empty) return all
+  return state.selection.ranges.map(({ $from, $to }) => ({ from: $from.pos, to: $to.pos }))
+}
+
+/**
+ * Puts one change on the selected text, each piece of it keeping what the
+ * change does not name; at a caret, on what is typed there next. The focus
+ * stays where it is.
+ */
+export function changeTextFx(editor: Editor, change: TextFxChange): boolean {
+  const ranges = selectedText(editor.state)
+  if (ranges.length === 0)
+    return editor.commands.setMark(
+      'docTextStyle',
+      changedAttrs(editor.getAttributes('docTextStyle'), change),
+    )
+  return editor.commands.command(({ tr, state }) => {
+    const type = state.schema.marks.docTextStyle!
+    for (const { from, to } of ranges)
+      state.doc.nodesBetween(from, to, (node, pos, parent) => {
+        if (!node.isInline || !parent?.type.allowsMarkType(type)) return
+        const attrs = node.marks.find((mark) => mark.type === type)?.attrs ?? {}
+        tr.addMark(
+          Math.max(pos, from),
+          Math.min(pos + node.nodeSize, to),
+          type.create({ ...attrs, ...changedAttrs(attrs, change) }),
+        )
+      })
+    changedEveryRange(tr)
+    return tr.docChanged
+  })
+}
+
+/** what all of the selected text agrees on; undefined where pieces of it differ */
+export type TextFxShown = { [K in keyof TextFx]: TextFx[K] | undefined } & {
+  color: string | null | undefined
+  /** a fill that is more than a colour; null for a plain one */
+  fill: TextFill | null | undefined
+  /** the single values the pieces agree on, whatever else differs; one without the effect has none */
+  parts: Required<TextFxParts>
+}
+
+const SHOWN_ATTRS = [
+  'textOutline',
+  'textShadow',
+  'glow',
+  'textReflection',
+  'color',
+  'textFill',
+] as const
+
+const withAlpha = <T extends { alpha?: number }>(effect: T) => ({
+  ...effect,
+  alpha: effect.alpha ?? 1,
+})
+
+/** the effects and the fill the selected text shows, or what is typed at the caret would */
+export function textFxShown(editor: Editor): TextFxShown {
+  const { doc } = editor.state
+  const kinds = new Map<string, StyleAttrs>()
+  const note = (attrs: StyleAttrs) =>
+    kinds.set(JSON.stringify(SHOWN_ATTRS.map((name) => attrs[name] ?? null)), attrs)
+  for (const { from, to } of selectedText(editor.state))
+    doc.nodesBetween(from, to, (node) => {
+      if (node.isText) note(node.marks.find((m) => m.type.name === 'docTextStyle')?.attrs ?? {})
     })
-    .run()
+  if (kinds.size === 0) note(editor.getAttributes('docTextStyle'))
+  const all = [...kinds.values()].map((attrs) => ({
+    ...fxOfAttrs(attrs),
+    color: fillHexOf(attrs.color),
+    fill: liveTextFill(attrs.textFill, attrs.color) ?? null,
+  }))
+  const agreed = <K extends keyof (typeof all)[number]>(name: K) => {
+    const first = JSON.stringify(all[0]![name])
+    return all.every((one) => JSON.stringify(one[name]) === first) ? all[0]![name] : undefined
+  }
+  const agreedParts = <T extends object>(effects: ReadonlyArray<T | null>): Partial<T> => {
+    const [first, ...rest] = effects
+    if (!first) return {}
+    const has = (one: T | null, name: string, value: unknown) =>
+      !!one && JSON.stringify((one as Record<string, unknown>)[name]) === JSON.stringify(value)
+    return Object.fromEntries(
+      Object.entries(first).filter(([name, value]) => rest.every((one) => has(one, name, value))),
+    ) as Partial<T>
+  }
+  return {
+    outline: agreed('outline'),
+    shadow: agreed('shadow'),
+    glow: agreed('glow'),
+    reflection: agreed('reflection'),
+    color: agreed('color'),
+    fill: agreed('fill'),
+    parts: {
+      shadow: agreedParts(all.map(({ shadow }) => shadow && withAlpha(shadow))),
+      reflection: agreedParts(all.map(({ reflection }) => reflection)),
+      glow: agreedParts(all.map(({ glow }) => glow && withAlpha(glow))),
+    },
+  }
+}
+
+/** the ready-made look the text has; undefined for one with a colour or effects of its own */
+export function textFxPresetOf(shown: TextFxShown): string | undefined {
+  const { outline, shadow, glow, reflection, color, fill } = shown
+  // a look is a plain colour: no gradient, no transparency
+  if (fill === undefined || (fill && (fill.kind !== 'solid' || (fill.alpha ?? 1) < 1))) return
+  const effects = [outline, shadow, glow, reflection]
+  if (effects.includes(undefined)) return
+  const looks = (one: Pick<TextFxShown, keyof TextFx>) =>
+    JSON.stringify([
+      one.outline && [one.outline.color, one.outline.widthPt, one.outline.alpha ?? 1],
+      one.shadow && [one.shadow.color, shadowPresetOf(one.shadow) ?? 'own'],
+      one.glow && [one.glow.color, one.glow.radiusPt, one.glow.alpha ?? 1],
+      one.reflection && (reflectionPresetOf(one.reflection) ?? 'own'),
+    ])
+  const now = looks(shown)
+  return TEXT_FX_PRESETS.find((item) => item.color === color && looks(item.fx) === now)?.id
 }
 
 /** puts one of the ready-made looks on the selected text; false when there is no such look */

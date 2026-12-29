@@ -8,6 +8,8 @@ Trình soạn Markdown mở .md / .markdown — và .txt / .json, thẳng vào c
 - **Lưu**: trung thành từng byte — BOM, CRLF và việc có dấu xuống dòng ở cuối hay không đều được giữ; lưu mà không sửa gì sẽ không ghi lại tệp.
 - **Tìm và thay thế**: ctrl+F tìm trong mã nguồn; Thay thế tất cả ghi lại vào tệp.
 - **AI**: các nút mẫu cho phép trợ lý viết lại, mở rộng hoặc dịch tài liệu. Vùng chọn có thể ẩn khỏi AI (xem chương bảng AI).
+- **Điều hướng kho ghi chú**: `[[wiki links]]` được phân giải và mở như Obsidian, có gợi ý ý ghi chú khi gõ `[[` và `![[embeds]]`; liên kết có bí danh chỉ hiện bí danh, còn ngăn **Liên kết ngược** cùng chế độ xem đồ thị biểu diễn các ghi chú liên kết với nhau.
+- **Ghi chú & dấu trong dòng**: thanh bên **Nhãn** gom mọi `#tag` trong kho, mã định danh khối cho liên kết có thể sao chép tới bất kỳ khối nào, và chú thích (tham chiếu `[^label]` với định nghĩa `[^label]:`) cùng `==highlight==` bổ sung vào các dấu trong dòng.
 
 ## Thanh công cụ
 
@@ -25,6 +27,7 @@ Một hàng nút phía trên trình soạn thảo ( rê chuột để xem chú t
 - **Mục lục**: nhảy theo thứ bậc tiêu đề.
 - **Chính tả**: bật/tắt kiểm tra chính tả cho tài liệu này.
 - **Cài đặt máy chủ ảnh**: ảnh dán và kéo thả đi trước vào kho của riêng bạn — tương thích S3 (R2/OSS/COS/MinIO), SM.MS hoặc GitHub — bản sao assets cục bộ giữ làm dự phòng.
+- **Chủ đề giấy & khổ trang**: chọn chủ đề tài liệu dựng sẵn (Notion, Drake, Blubook, Nord, Newsprint) hoặc thêm tệp CSS của riêng bạn vào thư mục chủ đề, và chọn khổ giấy dùng để in.
 
 Ba ví dụ nhanh:
 
@@ -48,3 +51,4 @@ Trên dải ruy-bâng có công tắc **Mã nguồn** (được bản địa hó
 - **Đây vẫn là cùng một tài liệu.** Chuyển qua lại tùy ý; mã nguồn chính là văn bản của trình soạn thảo, không phải một bản sao phải điều hợp.
 - **Thanh định dạng không dùng được** khi chế độ xem này đang mở, vì phần lớn các nút đó chèn những cấu trúc riêng của trình soạn thảo mà chỉ có ý nghĩa ở phần đã kết xuất. Nó trở lại khi bạn đóng chế độ xem.
 - **.txt và .json** mở ở đây thẳng trong chế độ mã nguồn: không có gì để render, nên mã nguồn _chính là_ tài liệu.
+- **Xuống dòng tự động**: đầu mục mã nguồn có công tắc **Xuống dòng tự động** để gập dòng dài trong khung thay vì cuộn ngang. Mặc định tắt để Markdown xuống dòng cứng, bảng và mã giữ nguyên bố cục; lựa chọn được lưu trong `markdown-settings.json`, và bật lên chỉ đổi cách hiển thị — khi lưu vẫn ghi đúng các dấu xuống dòng của tệp.

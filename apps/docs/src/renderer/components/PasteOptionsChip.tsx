@@ -27,7 +27,7 @@ import {
   type PastePayload,
   type PasteRestore,
 } from '../editor/paste-options'
-import { IconPaste } from './icons'
+import { WordIcon } from './word-icons'
 
 type ChipState = {
   payload: PastePayload
@@ -237,7 +237,7 @@ export function PasteOptionsChip({ editor }: { editor: Editor }) {
         aria-expanded={open}
         onClick={() => setOpen((v) => !v)}
       >
-        <IconPaste size={16} />
+        <WordIcon name="paste" size={16} />
         <span className="paste-chip-caret">▾</span>
       </button>
       {open && (

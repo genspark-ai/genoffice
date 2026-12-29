@@ -1,0 +1,1170 @@
+/* The Word-for-Mac look of every editor's dialogs: groups in order, labels beside borderless
+   fields. Import dialog-base.css before the app's own styles.css and this file right after it; the
+   lists and palettes also need dropdown.css and color-picker.css.
+
+   .modal-backdrop
+     .modal.dlg
+       h2
+       .dlg-tabs                  optional: button, the current one .active
+       .dlg-body                  the part that scrolls
+         .dlg-panel               the columns every group shares
+           .dlg-group             a rule stands between two groups
+             h3
+             .dlg-grid
+               label.dlg-field    .dlg-label + SpinField, NumberSpin, Dropdown, ColorDropdown,
+                                  input or select; two fields to a row
+             .dlg-check-list
+               label.dlg-check    checkbox or radio + its text
+       .modal-actions             button; the default one .btn-primary or .primary
+
+   A dialog keeps only its own layout in the app.
+
+   .gs-controls gives the same controls outside a dialog: on the root of a pane, a panel or a
+   floating bar, or on one <label> of a ribbon. Inside it
+     SpinField, NumberSpin, Dropdown, ColorDropdown     as they come
+     checkbox, radio                                    as they come, in their <label>
+     range, with rangeAt() as its style                 in a dialog as well
+     .gs-btn, .gs-btn.icon                              a push button, a square one with an icon;
+                                                        aria-pressed: chosen
+     .dlg-input                                         a plain text box or a text area
+   Fields are 24px high there, buttons 26px, with their corners in proportion; --ctl-height,
+   --ctl-radius, --ctl-inset, --ctl-button-height, --ctl-button-radius and --ctl-button-inset
+   change that, --ctl-font-size their 13px text. .gs-controls-side as well: its lists end where their field does. */
+
+/* As in Word, only what tabs switch sits on a grey plate; without tabs the content is on the
+   dialog's own white. A field is grey on white and white on the plate. */
+.modal {
+  --dlg-field: var(--color-bg-subtle);
+  --dlg-field-hover: var(--active-bg);
+  --dlg-field-edge: transparent;
+  --dlg-hover: var(--color-bg-subtle);
+}
+
+.modal > .dlg-tabs ~ .dlg-body {
+  --dlg-field: var(--surface);
+  --dlg-field-hover: var(--surface);
+  --dlg-field-edge: var(--color-border-default);
+  --dlg-hover: light-dark(#ededed, #363636);
+  --border-subtle: light-dark(#e2e2e2, #454545);
+}
+
+.gs-controls {
+  --dlg-field: var(--surface);
+  --dlg-field-hover: var(--surface);
+  --dlg-field-edge: var(--color-border-default);
+  --dlg-hover: var(--color-bg-subtle);
+  --ctl-height: 24px;
+  --ctl-radius: 6px;
+  --ctl-inset: 8px;
+  /* a list's arrow stands under the arrows of a number field */
+  --ctl-caret-inset: 4.5px;
+  --ctl-button-height: 26px;
+  --ctl-button-radius: 7px;
+  --ctl-button-inset: 10px;
+  --ctl-check-top: 0;
+}
+
+.modal.dlg {
+  display: flex;
+  flex-direction: column;
+  /* as wide as the labels, tabs and buttons need in the current language */
+  width: max-content;
+  max-width: calc(100vw - 48px);
+  max-height: calc(100vh - 48px);
+  padding: 18px 24px 20px;
+}
+
+.modal.dlg > h2 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  text-align: center;
+}
+
+.modal.dlg > .dlg-tabs {
+  flex: none;
+  gap: 0;
+  margin: 12px 0;
+  padding: 2px;
+  border: 0;
+  border-radius: 9px;
+  background: light-dark(var(--active-bg), var(--color-bg-subtle));
+}
+
+.modal.dlg > .dlg-tabs button {
+  flex: 1 1 auto;
+  margin: 0;
+  padding: 5px 8px;
+  border: 0;
+  border-radius: 7px;
+  white-space: nowrap;
+}
+
+.modal.dlg > .dlg-tabs button.active {
+  background: light-dark(var(--surface), var(--active-bg));
+  box-shadow: var(--ribbon-card-shadow);
+  color: var(--text);
+  font-weight: 500;
+}
+
+.modal.dlg > .dlg-tabs button:focus-visible {
+  outline: 2px solid var(--dlg-focus-ring);
+}
+
+/* a short window scrolls the fields; the title, tabs and buttons stay in view.
+   The 4px on each side leave room for a field's focus ring. */
+.dlg-body {
+  flex: 0 1 auto;
+  min-height: 0;
+  margin: 0 -4px;
+  padding: 4px;
+  overflow-y: auto;
+}
+
+.modal > .dlg-tabs ~ .dlg-body {
+  margin: 0;
+  padding: 16px;
+  border-radius: 10px;
+  background: var(--color-bg-subtle);
+}
+
+/* label, field, label, field: one set of columns for every group, so the fields line up */
+.dlg-panel {
+  display: grid;
+  grid-template-columns: max-content minmax(145px, 1fr) max-content minmax(145px, 1fr);
+  align-content: start;
+  column-gap: 8px;
+}
+
+.dlg-group,
+.dlg-grid {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+}
+
+.dlg-group > :not(.dlg-grid) {
+  grid-column: 1 / -1;
+}
+
+.dlg-group + .dlg-group {
+  margin-top: 18px;
+  padding-top: 18px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.dlg-group > h3 {
+  margin: 0 0 10px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.dlg-grid {
+  row-gap: 8px;
+  align-items: center;
+}
+
+.modal.dlg .dlg-field {
+  display: contents;
+}
+
+/* Word's labels end at their field */
+.dlg-label {
+  font-size: 13px;
+  color: var(--text);
+  text-align: end;
+  white-space: nowrap;
+}
+
+/* the right-hand pair stands clear of the left one */
+.dlg-field:nth-child(even) > .dlg-label,
+.modal.dlg .dlg-beside {
+  padding-inline-start: 16px;
+}
+
+.dlg-field:has(+ .dlg-beside) > .dlg-label {
+  grid-column: 1;
+  padding-inline-start: 0;
+}
+
+.modal.dlg .dlg-beside {
+  grid-column: 3 / -1;
+}
+
+.modal.dlg .color-dd,
+.modal.dlg .dlg-field .gs-dd {
+  margin: 0;
+}
+
+:is(.modal.dlg :is(.dlg-field, .color-dd), .gs-controls) .gs-dd-btn,
+.spin-field {
+  height: var(--ctl-height, 28px);
+  border: 0;
+  border-radius: var(--ctl-radius, 7px);
+  background: var(--dlg-field);
+  box-shadow: inset 0 0 0 1px var(--dlg-field-edge);
+  color: var(--text);
+  font-size: var(--ctl-font-size, 13px);
+}
+
+:is(.modal.dlg :is(.dlg-field, .color-dd), .gs-controls) .gs-dd-btn {
+  padding: 0 var(--ctl-caret-inset, 6px) 0 var(--ctl-inset, 10px);
+}
+
+:is(.modal.dlg :is(.dlg-field, .color-dd), .gs-controls) .gs-dd-value {
+  display: block;
+  text-align: start;
+  text-overflow: ellipsis;
+}
+
+:is(.modal.dlg :is(.dlg-field, .color-dd), .gs-controls) .gs-dd-btn:hover:not(:disabled),
+.spin-field:hover:not(.disabled, :focus-within) {
+  background: var(--dlg-field-hover);
+}
+
+:is(.modal.dlg :is(.dlg-field, .color-dd), .gs-controls) .gs-dd-btn:focus-visible,
+.spin-field:focus-within {
+  box-shadow: 0 0 0 2px var(--dlg-input-focus);
+}
+
+:is(.modal.dlg :is(.dlg-field, .color-dd), .gs-controls) .gs-dd-btn:disabled,
+.spin-field.disabled,
+.gs-controls .spin-field:has(input:disabled) {
+  opacity: 0.5;
+}
+
+/* the open list: the current choice carries a check, grey only follows the pointer or the arrow keys;
+   .gs-controls takes the same lists */
+:is(.modal.modal, .gs-controls) .gs-dd-pop {
+  gap: 0;
+  padding: 4px;
+  border-color: var(--color-border-default);
+  border-radius: 10px;
+}
+
+/* a pane at the window's edge: its lists end where their field does and grow inwards */
+.gs-controls-side .gs-dd .gs-dd-pop,
+.gs-controls-side .color-dd .gcp-palette.gcp-palette {
+  right: anchor(right);
+  left: auto;
+}
+
+[dir='rtl'] .gs-controls-side .gs-dd .gs-dd-pop,
+[dir='rtl'] .gs-controls-side .color-dd .gcp-palette.gcp-palette {
+  right: auto;
+  left: anchor(left);
+}
+
+:is(.modal.modal, .gs-controls) .gs-dd-item {
+  gap: 12px;
+  min-height: 28px;
+  padding: 0 8px 0 6px;
+  border-radius: 6px;
+  font-size: var(--ctl-font-size, 13px);
+  text-align: start;
+  white-space: nowrap;
+}
+
+:is(.modal.modal, .gs-controls) .gs-dd-item.selected {
+  background: none;
+}
+
+:is(.modal.modal, .gs-controls) .gs-dd-item.active {
+  background: var(--color-bg-subtle);
+}
+
+:is(.modal.modal, .gs-controls) .gs-dd-item.selected::after {
+  content: '';
+  flex: none;
+  width: 4px;
+  height: 8px;
+  margin-top: -2px;
+  margin-inline: auto 3px;
+  border: solid var(--color-text-primary);
+  border-width: 0 1.6px 1.6px 0;
+  transform: rotate(45deg);
+}
+
+.spin-field {
+  display: flex;
+  align-items: center;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+}
+
+:is(.modal.dlg, .gs-controls) .spin-field input {
+  flex: 1;
+  width: 0;
+  min-width: 0;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  padding-inline-start: var(--ctl-inset, 10px);
+  border: 0;
+  background: none;
+  color: inherit;
+  appearance: textfield;
+}
+
+.gs-controls .spin-field input {
+  outline: none;
+  font-size: inherit;
+}
+
+.spin-field input::-webkit-inner-spin-button,
+.spin-field input::-webkit-outer-spin-button {
+  appearance: none;
+  margin: 0;
+}
+
+.number-spin {
+  display: flex;
+  min-width: 0;
+}
+
+.spin-unit {
+  padding: 0 4px;
+  color: var(--text-dim);
+}
+
+.spin-arrows {
+  display: grid;
+  flex: none;
+  width: 20px;
+  height: 100%;
+}
+
+.spin-arrows button {
+  display: flex;
+  justify-content: center;
+  align-items: flex-end;
+  padding: 0 0 2px;
+  border: 0;
+  background: none;
+  color: var(--text-dim);
+  cursor: pointer;
+}
+
+.spin-arrows button:last-child {
+  align-items: flex-start;
+  padding: 2px 0 0;
+}
+
+.spin-arrows button:hover:not(:disabled) {
+  background: var(--toolbar-pressed);
+  color: var(--text);
+}
+
+.spin-arrows button:disabled {
+  cursor: default;
+}
+
+.dlg-by {
+  display: flex;
+  gap: 4px;
+}
+
+.modal.dlg .dlg-by .gs-dd {
+  flex: 0 0 auto;
+  width: auto;
+  max-width: 50%;
+}
+
+.dlg-check-list {
+  display: grid;
+  gap: 8px;
+  /* a long option wraps instead of widening the dialog */
+  width: 0;
+  min-width: 100%;
+}
+
+.dlg-grid + .dlg-check-list,
+.dlg-check-list + .dlg-grid {
+  margin-top: 14px;
+}
+
+.modal.dlg .dlg-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0;
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--text);
+}
+
+.modal.dlg .dlg-check:has(input:disabled) {
+  opacity: 0.45;
+}
+
+/* one shade for all that is disabled side by side */
+:is(.gs-controls label, label.gs-controls):has(
+  > input:is([type='checkbox'], [type='radio']):disabled
+) {
+  opacity: 0.5;
+}
+
+/* Genspark DS checkbox: a grey outline, solid black when checked */
+:is(.modal.dlg .dlg-check input, .gs-controls input:is([type='checkbox'], [type='radio'])) {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin: var(--ctl-check-top, 1px) 0 0;
+  padding: 0;
+  border: 1.5px solid var(--color-border-strong);
+  border-radius: 4px;
+  background: var(--surface);
+  appearance: none;
+}
+
+:is(.modal.dlg .dlg-check input, .gs-controls input:is([type='checkbox'], [type='radio'])):checked {
+  border-color: var(--color-btn-primary);
+  background: var(--color-btn-primary);
+}
+
+:is(
+    .modal.dlg .dlg-check input,
+    .gs-controls input:is([type='checkbox'], [type='radio'])
+  ):checked::after {
+  content: '';
+  width: 4px;
+  height: 8px;
+  margin-top: -2px;
+  border: solid var(--color-btn-primary-text);
+  border-width: 0 1.8px 1.8px 0;
+  transform: rotate(45deg);
+}
+
+/* some of what the box stands for is chosen: a bar in place of the tick */
+.gs-controls input[type='checkbox']:indeterminate {
+  border-color: var(--color-btn-primary);
+  background: var(--color-btn-primary);
+}
+
+.gs-controls input[type='checkbox']:indeterminate::after {
+  content: '';
+  width: 8px;
+  height: 0;
+  margin: 0;
+  border: solid var(--color-btn-primary-text);
+  border-width: 1.8px 0 0;
+  transform: none;
+}
+
+:is(
+  .modal.dlg .dlg-check input,
+  .gs-controls input:is([type='checkbox'], [type='radio'])
+):focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px var(--dlg-focus-ring);
+}
+
+.modal.dlg > .modal-actions {
+  flex: none;
+  margin-top: 16px;
+}
+
+.dlg-actions-gap {
+  flex: 1;
+}
+
+.modal.dlg > .modal-actions button,
+.dlg-options {
+  height: 30px;
+  padding: 0 14px;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.modal.dlg > .modal-actions .btn-primary {
+  min-width: 68px;
+}
+
+.gs-controls .gs-btn {
+  box-sizing: border-box;
+  height: var(--ctl-button-height);
+  padding: 0 var(--ctl-button-inset);
+  border-radius: var(--ctl-button-radius);
+  font: inherit;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.gs-controls .gs-btn.icon {
+  display: grid;
+  place-items: center;
+  width: calc(var(--ctl-button-height) + 2px);
+  padding: 0;
+}
+
+.gs-controls .gs-btn:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px var(--dlg-focus-ring);
+}
+
+.dlg-options {
+  justify-self: start;
+  margin-top: 14px;
+}
+
+.dlg-options,
+.gs-controls .gs-btn {
+  border: 1px solid var(--color-border-default);
+  background: var(--color-bg-page);
+  color: var(--color-text-primary);
+  cursor: pointer;
+}
+
+.dlg-options:hover:not(:disabled),
+.gs-controls .gs-btn:hover:not(:disabled) {
+  background: var(--dlg-hover);
+}
+
+/* the default button of a pane, as in a dialog's footer */
+.gs-controls .gs-btn.primary,
+.gs-controls .gs-btn.primary:hover:not(:disabled) {
+  border-color: var(--color-btn-primary);
+  background: var(--color-btn-primary);
+  color: var(--color-btn-primary-text);
+}
+
+.gs-controls .gs-btn.primary:hover:not(:disabled) {
+  border-color: var(--color-btn-primary-hover);
+  background: var(--color-btn-primary-hover);
+}
+
+/* the chosen one of a set of buttons, or one that stays down */
+.gs-controls .gs-btn[aria-pressed='true'] {
+  border-color: var(--color-border-strong);
+  background: var(--active-bg);
+}
+
+.dlg-options:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.gs-controls .gs-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+/* A thin rail with a white knob on it. How far along the value is, 0 to 1, comes from the
+   element as --range-at (rangeAt() in @genoffice/ui); without it the rail is one colour. */
+:is(.modal.modal, .gs-controls, .gs-imgdlg) input[type='range'] {
+  --range-rail: light-dark(#d6d6d6, #505050);
+  --range-done: light-dark(#8c8c8c, #a3a3a3);
+  --range-knob: light-dark(#ffffff, #cfcfcf);
+  --range-edge: light-dark(rgb(0 0 0 / 18%), rgb(0 0 0 / 40%));
+  --range-lift: 0 1px 2px light-dark(rgb(0 0 0 / 18%), rgb(0 0 0 / 45%));
+  --range-from: left;
+  height: 20px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+  appearance: none;
+}
+
+:is(.modal.modal, .gs-controls, .gs-imgdlg) input[type='range']:dir(rtl) {
+  --range-from: right;
+}
+
+:is(.modal.modal, .gs-controls, .gs-imgdlg) input[type='range']::-webkit-slider-runnable-track {
+  height: 3px;
+  border-radius: 2px;
+  /* the knob's middle goes from 7px inside one end to 7px inside the other */
+  background: linear-gradient(var(--range-done), var(--range-done)) var(--range-from) /
+    calc(7px + (100% - 14px) * var(--range-at, 0)) 100% no-repeat var(--range-rail);
+}
+
+:is(.modal.modal, .gs-controls, .gs-imgdlg) input[type='range']::-webkit-slider-thumb {
+  width: 14px;
+  height: 14px;
+  margin-top: -5.5px;
+  border-radius: 50%;
+  background: var(--range-knob);
+  box-shadow:
+    0 0 0 0.5px var(--range-edge),
+    var(--range-lift);
+  appearance: none;
+}
+
+:is(.modal.modal, .gs-controls, .gs-imgdlg) input[type='range']:is(:hover, :active):not(:disabled) {
+  --range-edge: light-dark(rgb(0 0 0 / 38%), rgb(0 0 0 / 70%));
+}
+
+:is(.modal.modal, .gs-controls, .gs-imgdlg) input[type='range']:focus-visible {
+  outline: none;
+}
+
+:is(.modal.modal, .gs-controls, .gs-imgdlg)
+  input[type='range']:focus-visible::-webkit-slider-thumb {
+  box-shadow:
+    0 0 0 0.5px var(--range-edge),
+    0 0 0 3px var(--dlg-focus-ring);
+}
+
+:is(.modal.modal, .gs-controls, .gs-imgdlg) input[type='range']:disabled {
+  opacity: 0.5;
+}
+
+/* a plain text box, a native list box and a text area look like the fields above */
+.modal.dlg .dlg-field > :is(input:not([type='color'], [type='checkbox'], [type='radio']), select),
+:is(.modal.dlg, .gs-controls) .dlg-input {
+  width: 100%;
+  box-sizing: border-box;
+  min-width: 0;
+  height: var(--ctl-height, 28px);
+  margin: 0;
+  padding: 0 var(--ctl-inset, 10px);
+  border: 0;
+  border-radius: var(--ctl-radius, 7px);
+  background: var(--dlg-field);
+  box-shadow: inset 0 0 0 1px var(--dlg-field-edge);
+  color: var(--text);
+  font-size: var(--ctl-font-size, 13px);
+}
+
+:is(.modal.dlg, .gs-controls) textarea.dlg-input {
+  height: auto;
+  padding: 6px var(--ctl-inset, 10px);
+}
+
+.modal.dlg .dlg-field > :is(input, select):focus,
+:is(.modal.dlg, .gs-controls) .dlg-input:focus {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--dlg-input-focus);
+}
+
+.modal.dlg .dlg-field > :is(input, select):disabled,
+:is(.modal.dlg, .gs-controls) .dlg-input:disabled {
+  opacity: 0.5;
+}
+
+/* a radio is the checkbox's round twin: black ring with a dot of the surface */
+:is(.modal.dlg .dlg-check, .gs-controls) input[type='radio'] {
+  border-radius: 50%;
+}
+
+:is(.modal.dlg .dlg-check, .gs-controls) input[type='radio']:checked::after {
+  width: 6px;
+  height: 6px;
+  margin: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--color-btn-primary-text);
+  transform: none;
+}
+
+/* a list to pick from, and the sample a dialog draws */
+.modal.dlg .dlg-list,
+.modal.dlg .dlg-preview {
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  background: var(--surface);
+}
+
+.modal.dlg .dlg-list {
+  display: flex;
+  flex-direction: column;
+  padding: 4px;
+  overflow-y: auto;
+}
+
+.modal.dlg .dlg-list > button {
+  flex: none;
+  min-height: 26px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--text);
+  font-size: 13px;
+  text-align: start;
+}
+
+.modal.dlg .dlg-list > button:hover {
+  background: var(--color-bg-subtle);
+}
+
+.modal.dlg .dlg-list > button.active {
+  background: var(--active-bg);
+}
+
+.modal.dlg .dlg-list > button:focus-visible {
+  outline: 2px solid var(--dlg-focus-ring);
+  outline-offset: -2px;
+}
+
+/* ---- dialogs not laid out with .dlg yet: the same look on their own markup ---- */
+
+.modal:not(.dlg) {
+  max-width: calc(100vw - 48px);
+  max-height: calc(100vh - 48px);
+  padding: 18px 24px 20px;
+  overflow-y: auto;
+}
+
+.modal:not(.dlg) h2 {
+  margin: 0 0 14px;
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: normal;
+  text-align: center;
+}
+
+.modal:not(.dlg) label {
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--text);
+}
+
+.modal:not(.dlg) .dlg-tabs {
+  gap: 0;
+  margin: 0 0 16px;
+  padding: 2px;
+  border: 0;
+  border-radius: 9px;
+  background: light-dark(var(--active-bg), var(--color-bg-subtle));
+}
+
+.modal:not(.dlg) .dlg-tabs button {
+  flex: 1 1 auto;
+  margin: 0;
+  padding: 5px 8px;
+  border: 0;
+  border-radius: 7px;
+  white-space: nowrap;
+}
+
+.modal:not(.dlg) .dlg-tabs button.active {
+  background: light-dark(var(--surface), var(--active-bg));
+  box-shadow: var(--ribbon-card-shadow);
+  color: var(--text);
+  font-weight: 500;
+}
+
+.modal:not(.dlg) fieldset {
+  min-width: 0;
+  margin: 0 0 16px;
+  padding: 0;
+  border: 0;
+}
+
+.modal:not(.dlg) legend {
+  margin: 0 0 10px;
+  padding: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.modal:not(.dlg)
+  input:not([type='color'], [type='checkbox'], [type='radio'], [type='file'], [type='range']),
+.modal:not(.dlg) select:not([size], [multiple]),
+.modal:not(.dlg) .gs-dd-btn {
+  height: 28px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 7px;
+  background-color: var(--dlg-field);
+  box-shadow: inset 0 0 0 1px var(--dlg-field-edge);
+  color: var(--text);
+  font-size: 13px;
+}
+
+/* the chevron of the shared dropdown, drawn from two strokes so it follows the theme */
+.modal:not(.dlg) select:not([size], [multiple]) {
+  padding-inline-end: 26px;
+  background-image:
+    linear-gradient(
+      45deg,
+      transparent calc(50% - 0.6px),
+      var(--text-dim) calc(50% - 0.6px) calc(50% + 0.6px),
+      transparent calc(50% + 0.6px)
+    ),
+    linear-gradient(
+      -45deg,
+      transparent calc(50% - 0.6px),
+      var(--text-dim) calc(50% - 0.6px) calc(50% + 0.6px),
+      transparent calc(50% + 0.6px)
+    );
+  background-position:
+    right 11.5px center,
+    right 8px center;
+  background-size: 3.5px 3.5px;
+  background-repeat: no-repeat;
+  appearance: none;
+}
+
+[dir='rtl'] .modal:not(.dlg) select:not([size], [multiple]) {
+  background-position:
+    left 8px center,
+    left 11.5px center;
+}
+
+.modal:not(.dlg)
+  :is(input:not([type='checkbox'], [type='radio']), select, textarea, .gs-dd-btn):focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--dlg-input-focus);
+}
+
+.modal:not(.dlg) textarea,
+.modal:not(.dlg) select:is([size], [multiple]) {
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 13px;
+}
+
+/* boxes drawn by their own .ctl stay hidden behind it */
+.modal:not(.dlg) :is(input[type='checkbox'], input[type='radio']):not(:has(+ .ctl)) {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  padding: 0;
+  border: 1.5px solid var(--color-border-strong);
+  border-radius: 4px;
+  background: var(--surface);
+  appearance: none;
+}
+
+.modal:not(.dlg) input[type='radio']:not(:has(+ .ctl)) {
+  border-radius: 50%;
+}
+
+.modal:not(.dlg) :is(input[type='checkbox'], input[type='radio']):checked:not(:has(+ .ctl)) {
+  border-color: var(--color-btn-primary);
+  background: var(--color-btn-primary);
+}
+
+.modal:not(.dlg) input[type='checkbox']:checked::after {
+  content: '';
+  width: 4px;
+  height: 8px;
+  margin-top: -2px;
+  border: solid var(--color-btn-primary-text);
+  border-width: 0 1.8px 1.8px 0;
+  transform: rotate(45deg);
+}
+
+.modal:not(.dlg) input[type='radio']:checked::after {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--color-btn-primary-text);
+}
+
+.modal:not(.dlg) .modal-actions button {
+  height: 30px;
+  padding: 0 14px;
+  border-radius: 8px;
+  white-space: nowrap;
+}
+
+.modal:not(.dlg):has(> .dlg-body) {
+  display: flex;
+  flex-direction: column;
+}
+
+.modal:not(.dlg) > :is(h2, .modal-actions) {
+  flex: none;
+}
+
+.modal:not(.dlg) > .dlg-body > :last-child {
+  margin-bottom: 0;
+}
+
+/* form controls do not take the interface's typeface by themselves; a rule that names one wins */
+:where(.modal, .gs-controls) :where(input, select, textarea, button) {
+  font-family: inherit;
+  letter-spacing: inherit;
+}
+
+.modal.modal > .modal-actions {
+  gap: 8px;
+}
+
+/* right to left, a measure such as 0.5" still reads from the left; words keep their own direction */
+[dir='rtl']
+  .modal
+  :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='color']), .gs-dd-value) {
+  unicode-bidi: plaintext;
+  text-align: right;
+}
+
+/* a colour well: the colour itself with a thin edge, no system frame */
+.modal.modal input[type='color'] {
+  width: 44px;
+  height: 28px;
+  padding: 0 !important;
+  overflow: hidden;
+  border: 0;
+  border-radius: 7px;
+  background: none;
+  appearance: none;
+}
+
+.modal.modal input[type='color']::-webkit-color-swatch-wrapper {
+  padding: 0;
+}
+
+.modal.modal input[type='color']::-webkit-color-swatch {
+  border: 0;
+  border-radius: 7px;
+  box-shadow: inset 0 0 0 1px var(--dlg-swatch-edge);
+}
+
+.modal.modal input[type='color']:disabled {
+  opacity: 0.4;
+}
+
+.modal.modal .dlg-tabs button:focus-visible {
+  outline: 2px solid var(--dlg-focus-ring);
+}
+
+.modal.modal > .modal-actions :is(.primary, .btn-primary) {
+  min-width: 68px;
+}
+
+/* tabs: a compact segmented control in the middle, as wide as its names */
+.modal.modal.modal.modal > .dlg-tabs {
+  --dlg-tab-shadow: 0 0 0 0.5px rgb(0 0 0 / 6%), 0 1px 2px rgb(0 0 0 / 12%);
+
+  display: flex;
+  align-self: center;
+  justify-self: center;
+  box-sizing: border-box;
+  width: max-content;
+  max-width: 100%;
+  height: 28px;
+  margin: 10px auto 12px;
+  padding: 2px;
+  border-radius: 7px;
+}
+
+.modal.modal.modal.modal > .dlg-tabs:first-child {
+  margin-top: 0;
+}
+
+.modal.modal.modal.modal > .dlg-tabs button {
+  flex: 0 1 auto;
+  min-width: 64px;
+  height: 24px;
+  margin: 0;
+  padding: 0 14px;
+  overflow: hidden;
+  border-radius: 5px;
+  font-size: 13px;
+  line-height: 24px;
+  text-overflow: ellipsis;
+}
+
+.modal.modal.modal.modal > .dlg-tabs button.active {
+  box-shadow: var(--dlg-tab-shadow);
+}
+
+/* no room under or over the field: the palette stands on the window's bottom edge */
+@position-try --dlg-palette-low {
+  top: auto;
+  bottom: 8px;
+}
+
+/* a colour list: the field shows the colour as a bar, its palette opens like any other list */
+.color-dd-bar {
+  flex: 1;
+  min-width: 0;
+  height: 12px;
+  border-radius: 3px;
+  box-shadow: inset 0 0 0 1px var(--dlg-swatch-edge);
+}
+
+:is(.modal, .gs-controls) .color-dd .gcp-palette {
+  position: fixed;
+  position-anchor: --gs-dd;
+  inset: auto;
+  top: calc(anchor(bottom) + 2px);
+  left: anchor(left);
+  margin: 0;
+  position-try-fallbacks:
+    flip-block,
+    flip-inline,
+    flip-block flip-inline,
+    --dlg-palette-low,
+    --dlg-palette-low flip-inline;
+  position-visibility: anchors-visible;
+  z-index: 80;
+  border-color: var(--color-border-default);
+  border-radius: 10px;
+}
+
+:is(.modal, .gs-controls) .color-dd .gcp-palette.gcp-palette .gcp-auto {
+  border-color: var(--color-border-default);
+  border-radius: 6px;
+}
+
+:is(.modal, .gs-controls) .color-dd .gcp-palette.gcp-palette .gcp-auto.selected {
+  background: var(--active-bg);
+}
+
+:is(.modal, .gs-controls) .color-dd .gcp-palette.gcp-palette .gcp-swatch {
+  border-color: var(--dlg-swatch-edge);
+}
+
+:is(.modal, .gs-controls) .color-dd .gcp-palette.gcp-palette .gcp-more {
+  margin-block: 12px -10px;
+  border-radius: 0 0 10px 10px;
+}
+
+/* the invisible input covers its whole row */
+:is(.modal.modal, .gs-controls) .color-dd .gcp-more input[type='color'] {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  border: 0;
+}
+
+/* ---- samples of the document: white paper and dark ink in both themes ---- */
+
+.dlg-sheet {
+  /* the paper is white in dark too, so an error on it keeps the light red */
+  --dlg-error: #d13438;
+
+  box-sizing: border-box;
+  overflow: hidden;
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  background: var(--dlg-paper);
+  color: var(--dlg-paper-ink);
+}
+
+.dlg-sheet-ink {
+  fill: var(--dlg-paper-ink);
+}
+
+.dlg-page {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  box-sizing: border-box;
+  padding: 8px;
+  border-radius: 8px;
+  background: var(--color-bg-subtle);
+}
+
+.dlg-page svg {
+  flex: none;
+  /* left and right are the page's own in every language */
+  direction: ltr;
+}
+
+/* on the grey plate of a tab dialog the page needs no plate of its own */
+.modal > .dlg-tabs ~ .dlg-body .dlg-page {
+  padding: 0;
+  background: none;
+}
+
+.dlg-page-paper {
+  fill: var(--dlg-paper);
+  stroke: var(--dlg-paper-ink-faint);
+}
+
+.dlg-page-line {
+  fill: var(--dlg-paper-ink-mid);
+}
+
+.dlg-page-gutter {
+  fill: var(--dlg-paper-rule);
+}
+
+.dlg-page-number {
+  fill: var(--dlg-paper-ink);
+  font-size: 9px;
+  font-weight: 600;
+}
+
+/* ---- Hide the selection from AI (RedactDialog.tsx) ---- */
+
+.modal.dlg.redact-dialog {
+  width: min(440px, calc(100vw - 48px));
+}
+
+/* outranks each app's own gap under a title: the five dialogs are one */
+.modal.modal.dlg.redact-dialog > h2 {
+  margin: 0 0 10px;
+}
+
+.modal.dlg.redact-dialog > .dlg-body {
+  margin-top: 0;
+}
+
+.redact-dialog .redact-dialog-note {
+  margin: 0 0 12px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-dim);
+}
+
+.redact-dialog .dlg-panel {
+  grid-template-columns: max-content minmax(0, 1fr);
+}
+
+.redact-dialog .dlg-field > .dlg-label {
+  padding-inline-start: 0;
+}
+
+/* read-only: the ground of a field, but plain text; four lines, then it scrolls */
+.redact-dialog-selection {
+  box-sizing: border-box;
+  max-height: 82px;
+  padding: 0 10px;
+  overflow-y: auto;
+  /* not padding: the text scrolls under that, and half a fifth line would show */
+  border: solid transparent;
+  border-width: 5px 0;
+  border-radius: 7px;
+  background: var(--dlg-field);
+  color: var(--text-dim);
+  font-size: 13px;
+  line-height: 18px;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.redact-dialog .dlg-field:has(> .redact-dialog-selection) > .dlg-label {
+  align-self: start;
+  line-height: 28px;
+}
+
+/* under a field, in line with its text */
+.redact-dialog .dlg-grid > :is(.redact-dialog-note, .redact-dialog-preview) {
+  grid-column: 2;
+  padding: 0 10px;
+}
+
+/* nearer to the row it is about than to the next one */
+.redact-dialog .dlg-grid > .redact-dialog-note {
+  margin: -4px 0 4px;
+}
+
+/* the marker as the model will see it, live as the name is typed */
+.redact-dialog-preview {
+  color: var(--text-dim);
+  font-family: 'SF Mono', Menlo, Consolas, monospace;
+  font-size: 12px;
+  line-height: 18px;
+  overflow-wrap: anywhere;
+}

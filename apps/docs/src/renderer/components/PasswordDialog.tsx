@@ -9,6 +9,7 @@
  * Value / error / busy state live in App's retry loop.
  */
 import { FieldError, PasswordInput } from './PasswordInput'
+import { isSubmitEnter, useModalKeys } from './modal-keys'
 
 export function PasswordDialog({
   title,
@@ -42,26 +43,34 @@ export function PasswordDialog({
   onSubmit: () => void
   onCancel: () => void
 }) {
+  const keys = useModalKeys(onCancel)
   return (
-    <div className="modal-backdrop">
-      <div className="modal gs-form pwd-dialog" role="dialog" aria-modal="true">
+    <div className="modal-backdrop" ref={keys.ref} onKeyDown={keys.onKeyDown}>
+      <div
+        className="modal dlg review-dlg gs-form pwd-dialog"
+        role="dialog"
+        aria-modal="true"
+        aria-label={title}
+      >
         <h2>{title}</h2>
         <p className="modal-desc">{body}</p>
-        <label className={`fld${error ? ' has-error' : ''}`}>
-          {label}
-          <PasswordInput
-            value={value}
-            placeholder={placeholder}
-            invalid={!!error}
-            autoFocus
-            disabled={busy}
-            onChange={onChange}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') onSubmit()
-            }}
-          />
-          {error && <FieldError>{error}</FieldError>}
-        </label>
+        <div className="dlg-body">
+          <label className={`fld${error ? ' has-error' : ''}`}>
+            {label}
+            <PasswordInput
+              value={value}
+              placeholder={placeholder}
+              invalid={!!error}
+              autoFocus
+              disabled={busy}
+              onChange={onChange}
+              onKeyDown={(e) => {
+                if (isSubmitEnter(e)) onSubmit()
+              }}
+            />
+            {error && <FieldError>{error}</FieldError>}
+          </label>
+        </div>
         <div className="modal-actions">
           <button onClick={onCancel}>{cancelLabel}</button>
           <button className="btn-primary" disabled={busy || !value} onClick={onSubmit}>

@@ -35,6 +35,7 @@ Thẻ "Dữ liệu", từng nút (theo ảnh, từ trái sang phải):
 - **Từ Văn bản/CSV**: nhập một tập tin .csv/.txt thành trang tính mới, tách theo dấu phân cách.
 - **Hợp nhất sổ làm việc**: lấy các trang tính từ tập tin .xlsx khác vào tập tin này.
 - **Làm mới tất cả**: tính toán lại mọi PivotTable và tập dữ liệu bên ngoài.
+- **Truy vấn & kết nối / Liên kết ngoài**: liệt kê và làm mới các truy vấn web cùng truy vấn văn bản của sổ làm việc, đồng thời liệt kê, cập nhật giá trị hoặc ngắt liên kết tới các sổ làm việc khác (kể cả bộ chọn vùng giữa hai sổ làm việc).
 - **Sắp xếp** (thả xuống): tăng dần / giảm dần / sắp xếp tùy chỉnh (quy tắc nhiều cột).
 - **Bộ lọc**: thêm mũi tên ▼ vào hàng tiêu đề; đánh dấu các giá trị muốn giữ.
 - Các nút nhỏ xếp chồng bên cạnh: **Xóa** (đưa mọi hàng trở lại), **Áp dụng lại** (chạy lại bộ lọc hiện tại), **Nâng cao** (lọc bằng một vùng tiêu chí).
@@ -78,6 +79,7 @@ Thẻ "Công thức", từng nút:
 3. Muốn dùng quy tắc riêng (nhiều cột, theo màu): đi cùng đường đó, chọn **Sắp xếp tùy chỉnh**.
 4. Bộ lọc: chọn hàng tiêu đề rồi nhấp **Sắp xếp & Lọc ▸ Bộ lọc** — mỗi tiêu đề có mũi tên ▼ để đánh dấu giá trị muốn giữ; xóa bộ lọc để đưa tất cả trở lại.
 
+- **Bảng dữ liệu What-If** (một hoặc hai biến) nằm cạnh Tìm kiếm mục tiêu, và sổ làm việc có **kiểm tra chính tả** cùng một công tắc ở thẻ Xem để đảo lưới từ phải sang trái.
 - Sắp xếp và lọc.
 - Cố định ngăn.
 - .csv / .tsv: mở thẳng dưới dạng bảng (tsv phân tách bằng tab được phân tích thành một bảng); khi lưu sẽ ghi lại đúng định dạng gốc.

@@ -72,9 +72,9 @@ test('text colour, highlight, clear formatting, alignment, line spacing and the 
     await clickMenu(app, ['Format', 'Paragraph…'])
     const dialog = page.locator('.modal', { hasText: 'Paragraph' })
     await expect(dialog).toBeVisible()
-    await dialog.getByLabel('Space before').fill('12')
-    await dialog.getByLabel('Space after').fill('6')
-    await dialog.getByLabel('Space after').blur()
+    await dialog.getByLabel('Before', { exact: true }).fill('12')
+    await dialog.getByLabel('After', { exact: true }).fill('6')
+    await dialog.getByLabel('After', { exact: true }).blur()
     await page.screenshot({ path: test.info().outputPath('paragraph-dialog.png') })
     await dialog.getByRole('button', { name: 'OK', exact: true }).click()
     await expect(dialog).toBeHidden()
@@ -175,7 +175,7 @@ test('a multilevel list, a new style, merged cells and an equation', async () =>
 
     // Table Layout > Merge Cells on the first row
     // whole cells select with a click and a Shift+click; a drag is a text selection
-    await page.locator('.styles-pane .nav-pane-close').click()
+    await page.locator('.styles-pane .pfp-close').click()
     // the table's tabs are there only while the caret is in the table
     await page.locator('.doc-page td', { hasText: 'north' }).click()
     await ribbonTab(page, 'Table Layout')

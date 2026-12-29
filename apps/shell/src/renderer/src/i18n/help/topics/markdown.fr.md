@@ -9,6 +9,9 @@ L'éditeur Markdown ouvre .md / .markdown — et .txt / .json, directement en vu
 - **Rechercher et remplacer** : ctrl+F cherche dans la source ; Remplacer tout réécrit.
 - **IA** : des boutons prédéfinis permettent à l’assistant de réécrire, de développer ou de traduire le document. Une sélection peut être masquée à l'IA (voir le chapitre du panneau IA).
 
+- **Navigation dans le coffre** : les `[[wiki links]]` se résolvent et s’ouvrent comme dans Obsidian, avec la complétion des notes après `[[` et les `![[embeds]]` ; les liens avec alias n’affichent que leur alias, et le panneau **Backlinks** ainsi qu’une vue graphe cartographient les notes qui se relient.
+- **Notes et marques en ligne** : une barre latérale **Tags** recueille chaque `#tag` du coffre, les identifiants de bloc donnent un lien copiable vers n’importe quel bloc, et les notes de bas de page (`[^label]` pour les références avec définitions `[^label]:`) ainsi que `==highlight==` complètent les marques en ligne.
+
 ## La barre d’outils
 
 Une rangée de boutons au-dessus de l’éditeur (survolez pour les infobulles) :
@@ -25,6 +28,8 @@ Une rangée de boutons au-dessus de l’éditeur (survolez pour les infobulles) 
 - **Plan** : navigation par hiérarchie de titres.
 - **Orthographe** : active ou désactive la vérification orthographique pour ce document.
 - **Réglages d'hébergeur d'images** : les images collées ou déposées partent d'abord vers votre propre stockage — compatible S3 (R2/OSS/COS/MinIO), SM.MS ou GitHub — la copie assets locale restant en repli.
+
+- **Thèmes de papier et format de page** : choisissez un thème de document intégré (Notion, Drake, Blubook, Nord, Newsprint) ou ajoutez vos propres fichiers CSS dans le dossier des thèmes, et sélectionnez le format de papier utilisé pour l’impression.
 
 Trois exemples rapides :
 
@@ -48,3 +53,4 @@ La barre d’outils porte un interrupteur **Source** (localisé avec l’applica
 - **C’est le même document.** Basculez librement dans les deux sens ; la source est le texte de l’éditeur lui-même, pas une copie qu’il faudrait fusionner.
 - **La barre de mise en forme est indisponible** tant que la vue est ouverte, parce que la plupart de ces boutons insèrent des constructions d’éditeur qui n’ont de sens que du côté rendu. Elle revient quand vous fermez la vue.
 - **.txt et .json** s'ouvrent ici directement en vue source : il n'y a rien à rendre, donc la source _est_ le document.
+- **Retour à la ligne** : l’en-tête de la vue source porte une bascule **Retour à la ligne** pour replier les lignes longues dans le volet au lieu de faire défiler horizontalement. Elle est désactivée par défaut afin que le Markdown à retour manuel, les tableaux et le code gardent leur mise en page ; le choix est mémorisé dans `markdown-settings.json`, et l’activer ne change que l’affichage du texte — un enregistrement écrit toujours les sauts de ligne propres au fichier.

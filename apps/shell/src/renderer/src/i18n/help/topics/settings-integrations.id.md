@@ -24,6 +24,7 @@ Terang / Gelap / Ikuti Sistem. Mode Ikuti Sistem mengikuti tampilan sistem opera
 - **Buka panel AI di dokumen baru** — nonaktif, dokumen baru dimulai dengan panel tertutup, sekali klik lagi.
 - **Simpan otomatis semua dokumen** menyalakan AutoSave secara default di setiap editor; Anda tetap bisa mematikannya untuk satu jendela.
 - **Folder yang dikecualikan** — berkas di folder ini tidak masuk daftar terbaru, pencarian, dan pemulihan sesi.
+- **Satuan ukuran** ditetapkan sekali untuk seluruh aplikasi dan diikuti oleh setiap editor; chip mengambang untuk suntingan AI pada seleksi dapat disembunyikan, dan dokumen serta posisi jendela dari sesi terakhir dipulihkan saat diluncurkan.
 - **Lokasi penyimpanan** dengan tombol **Ubah**, dan **Aplikasi default untuk dokumen Office** untuk mengambil alih .docx / .xlsx / .pptx bagi GenOffice.
 
 ## Media & Pencarian AI
@@ -46,6 +47,7 @@ Pengaturan dapat mendaftarkan GenOffice sebagai aplikasi penangan .docx / .xlsx 
 
 - Bantuan ▸ Pemberitahuan Perangkat Lunak Pihak Ketiga: inventaris lengkap lisensi OSS yang disertakan dengan aplikasi.
 - Bantuan ▸ Periksa Pembaruan…: memicu pemeriksaan manual; versi yang lebih baru menawarkan dipasang.
+- **Pembaruan senyap**: pembaruan dapat diunduh di latar belakang dan dipasang saat keluar, atau pemeriksaan pembaruan otomatis dapat dimatikan sepenuhnya.
 
 ## Masuk dengan Genspark
 

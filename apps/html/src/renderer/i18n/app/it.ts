@@ -168,7 +168,9 @@ export const it = {
   imageResetSize: 'Reimposta dimensioni',
   imageCutoutTolerance: 'Tolleranza',
   imageCutoutHint:
-    "I colori di sfondo vengono campionati dai bordi dell'immagine; una tolleranza più alta rimuove più colori simili. Circa il {pct}% dei pixel rimossi in questa anteprima.",
+    "I colori di sfondo vengono campionati dai bordi dell'immagine; una tolleranza più alta rimuove più colori simili.",
+  imageCutoutRemoved: ' Circa il {pct}% dei pixel rimossi in questa anteprima.',
+  imageCutoutAlmostAll: "Verrebbe rimossa quasi tutta l'immagine; riduci la tolleranza.",
   imageCropHint:
     "Trascina le maniglie o sposta il riquadro per scegliere l'area da mantenere; Invio per applicare, Esc per annullare",
   imageApply: 'Applica',

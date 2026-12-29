@@ -204,9 +204,20 @@ describe('Text Direction and Align Text', () => {
       }),
     )
 
-    // the shape being typed in, inside the group being edited
-    applyTextAnchor(() => makeCtx({ editing: { sourceId: 'kid' } }), 'bottom')
+    // the shape being typed in, inside the group being edited: its text is opened again
+    // after the change, which looks for it past the end of a test that never draws it
+    const editor = document.createElement('div')
+    editor.className = 'slide-text-editor'
+    editor.tabIndex = 0
+    editor.append(document.createElement('div'))
+    const startEdit = vi.fn(() => {
+      document.body.append(editor)
+      editor.focus()
+    })
+    applyTextAnchor(() => makeCtx({ editing: { sourceId: 'kid' }, startEdit }), 'bottom')
+    await vi.waitFor(() => expect(startEdit).toHaveBeenCalledOnce())
     await settle()
+    editor.remove()
     expect(api.setTextAnchor).toHaveBeenLastCalledWith(
       expect.objectContaining({ sourceIds: [], members: [{ sourceId: 'kid', groupId: 'grp' }] }),
     )

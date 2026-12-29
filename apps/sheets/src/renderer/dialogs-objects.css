@@ -1,0 +1,386 @@
+/* Sheets dialogs, layout of their own: pictures, charts, slicers, passwords, recovery. The shared look is in dialogs.css. */
+
+/* the sentence a question or a prompt opens with */
+.modal.dlg .dlg-message {
+  display: block;
+  width: 0;
+  min-width: 100%;
+  margin: 0;
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.modal.dlg .dlg-message + .dlg-grid {
+  margin-top: 14px;
+}
+
+/* Symbol */
+.modal.dlg .symbol-grid {
+  display: grid;
+  grid-template-columns: repeat(10, minmax(36px, 1fr));
+  gap: 4px;
+  max-height: none;
+  margin: 0;
+  overflow: visible;
+}
+
+.modal.dlg .symbol-grid button {
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 16px;
+  line-height: 1;
+}
+
+.modal.dlg .symbol-grid button:hover {
+  background: var(--active-bg);
+}
+
+/* Icons */
+.modal.dlg .icons-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 0;
+}
+
+.modal.dlg .icons-toolbar .dlg-input {
+  flex: 1;
+}
+
+.modal.dlg .icons-colors {
+  display: flex;
+  gap: 8px;
+}
+
+.modal.dlg .icons-colors button {
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 1px solid var(--dlg-swatch-edge);
+  border-radius: 50%;
+}
+
+.modal.dlg .icons-colors button.active {
+  outline: 2px solid var(--color-btn-primary);
+  outline-offset: 2px;
+}
+
+.modal.dlg .icons-columns {
+  display: grid;
+  grid-template-columns: max-content 432px;
+  gap: 12px;
+  height: min(300px, 50vh);
+  margin-top: 12px;
+}
+
+.modal.dlg .icons-shown {
+  /* the icons wear the colour they get on the sheet */
+  background: var(--dlg-paper);
+  color: var(--dlg-paper-ink-mid);
+  border-radius: 8px;
+  overflow-y: auto;
+}
+
+.modal.dlg .icons-grid {
+  display: grid;
+  grid-template-columns: repeat(9, 1fr);
+  gap: 4px;
+  max-height: none;
+  overflow: visible;
+}
+
+.modal.dlg .icons-grid button {
+  display: grid;
+  place-items: center;
+  height: 42px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: inherit;
+  font-size: 24px;
+}
+
+.modal.dlg .icons-grid button:hover:not(:disabled) {
+  background: var(--color-bg-subtle);
+}
+
+/* Screenshot */
+.screenshot-dialog .dlg-panel {
+  width: min(520px, calc(100vw - 96px));
+}
+
+.modal.dlg .screenshot-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  max-height: none;
+  margin: 0;
+  overflow: visible;
+}
+
+.modal.dlg .screenshot-grid button {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--color-bg-subtle);
+  color: var(--text);
+  font-size: 12px;
+}
+
+.modal.dlg .screenshot-grid button:hover:not(:disabled) {
+  background: var(--active-bg);
+}
+
+.screenshot-grid button.capturing {
+  opacity: 0.6;
+}
+
+.screenshot-grid img {
+  width: 100%;
+  height: 84px;
+  object-fit: contain;
+}
+
+.screenshot-grid span {
+  width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Insert Equation */
+.modal.dlg .equation-presets {
+  display: grid;
+  grid-template-columns: repeat(3, 172px);
+  gap: 8px;
+}
+
+.modal.dlg .equation-presets button {
+  display: grid;
+  place-items: center;
+  min-height: 52px;
+  padding: 4px;
+  overflow: hidden;
+  border: 0;
+  border-radius: 8px;
+  background: var(--color-bg-subtle);
+  color: var(--text);
+  font-family: 'STIX Two Math', 'Cambria Math', 'Latin Modern Math', serif;
+  font-size: 13px;
+}
+
+/* the long series shrink into their tile */
+.modal.dlg .equation-presets button:nth-child(n + 4) {
+  font-size: 9px;
+}
+
+.modal.dlg .equation-presets button:hover {
+  background: var(--active-bg);
+}
+
+.modal.dlg .equation-latex {
+  margin-top: 10px;
+  font-family: ui-monospace, monospace;
+}
+
+.modal.dlg .equation-preview {
+  display: grid;
+  place-items: safe center;
+  width: 0;
+  min-width: 100%;
+  min-height: 92px;
+  margin-top: 8px;
+  overflow: auto;
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+}
+
+.modal.dlg .equation-hint {
+  color: var(--dlg-paper-ink-mid);
+  font-size: 12px;
+}
+
+/* Recommended Charts */
+.modal.dlg .recommended-charts-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 196px);
+  gap: 8px;
+  max-height: none;
+  margin-top: 12px;
+  overflow: visible;
+}
+
+.modal.dlg .recommended-charts-grid button {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  color: var(--text);
+  font-size: 12px;
+  text-align: start;
+}
+
+.modal.dlg .recommended-charts-grid button:hover {
+  background: var(--color-bg-subtle);
+}
+
+.modal.dlg .recommended-charts-grid svg {
+  width: 100%;
+  height: auto;
+  margin-bottom: 4px;
+  background: var(--dlg-paper);
+}
+
+.modal.dlg .recommended-charts-grid strong {
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.modal.dlg
+  :is(.symbol-grid, .icons-grid, .screenshot-grid, .equation-presets, .recommended-charts-grid)
+  button:focus-visible {
+  outline: 2px solid var(--dlg-focus-ring);
+  outline-offset: -2px;
+  box-shadow: none;
+}
+
+/* Insert Slicer, Insert Timeline */
+.modal.dlg.slicer-picker {
+  min-width: 300px;
+}
+
+.modal.dlg .slicer-picker-fields {
+  display: grid;
+  gap: 8px;
+  max-height: 260px;
+  padding: 10px 12px;
+  overflow-y: auto;
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+}
+
+/* Alt Text, Hyperlink, Size and Properties */
+.visual-dialog .dlg-panel {
+  min-width: min(360px, calc(100vw - 96px));
+}
+
+.modal.dlg.visual-dialog textarea {
+  margin-top: 10px;
+  resize: vertical;
+}
+
+/* Select Data Source: the move arrows over the list, + and − and the switch under it */
+.modal.dlg .series-columns {
+  display: grid;
+  grid-template-columns: minmax(230px, max-content) minmax(max-content, 1fr);
+  gap: 20px;
+}
+
+.modal.dlg .series-columns > .dlg-grid {
+  grid-column: auto;
+  grid-template-columns: max-content minmax(200px, 1fr);
+  align-content: start;
+  padding-top: 34px;
+}
+
+.modal.dlg .series-side {
+  display: grid;
+  gap: 6px;
+  align-content: start;
+}
+
+.modal.dlg .series-side > .dlg-list {
+  height: 150px;
+}
+
+.modal.dlg .series-side > .dlg-list > button {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.modal.dlg .series-side > .dlg-list > button.wrong {
+  color: var(--dlg-error);
+}
+
+.modal.dlg .series-head,
+.modal.dlg .series-tools {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.modal.dlg .series-head > h3 {
+  flex: 1;
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.modal.dlg .series-tools > :last-child {
+  margin-inline-start: auto;
+}
+
+.modal.dlg .series-categories {
+  margin-top: 14px;
+}
+
+.modal.dlg.visual-dialog .dlg-one {
+  grid-template-columns: max-content minmax(260px, 1fr);
+}
+
+/* workbook passwords, and plain questions */
+.workbook-password-dialog .dlg-panel,
+.question-dialog .dlg-panel {
+  grid-template-columns: max-content minmax(0, 1fr);
+  min-width: min(400px, calc(100vw - 96px));
+}
+
+/* a reason of the main process has any length */
+.modal.dlg.workbook-password-dialog .dlg-error-slot:has(.dlg-error) {
+  height: auto;
+  min-height: 15px;
+}
+
+.modal.dlg.workbook-password-dialog .dlg-error-slot > .dlg-error {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.modal.dlg .question-file {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  width: 0;
+  min-width: 100%;
+  margin: 12px 0 0;
+  font-size: 13px;
+}
+
+.modal.dlg .question-file > strong {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.modal.dlg .question-file > span {
+  flex: none;
+  color: var(--text-secondary);
+  font-size: 12px;
+}

@@ -1,4 +1,4 @@
-import type { SelectionFormat } from './selection-format'
+import type { FormatSummary } from './format-summary'
 
 export type TriState = '' | 'on' | 'off'
 
@@ -10,7 +10,8 @@ export interface FormatCellsDraft {
   readonly size: string
   readonly bold: TriState
   readonly italic: TriState
-  readonly underline: TriState
+  /// 'double' only echoes what the cells have; the dialog offers no way to set it.
+  readonly underline: TriState | 'double'
   readonly strike: TriState
   readonly fontColor: string
   readonly border: string
@@ -19,6 +20,8 @@ export interface FormatCellsDraft {
   readonly borderStyle: string
   readonly fill: string
   readonly noFill: boolean
+  /// The cells have different fills, so clearing them is a change.
+  readonly mixedFill: boolean
   readonly hAlign: string
   readonly vAlign: string
   readonly wrapText: TriState
@@ -30,16 +33,19 @@ export interface FormatCellsDraft {
   readonly hidden: TriState
 }
 
-export function draftFromSelection(format: SelectionFormat | null): FormatCellsDraft {
+/// A field of the summary that is undefined is mixed and reads as unchanged ('').
+export function draftFromSelection(format: FormatSummary | null): FormatCellsDraft {
   const toTriState = (flag: boolean | undefined): TriState =>
     flag === undefined ? '' : flag ? 'on' : 'off'
+  const vertical = format ? format.verticalAlignment : undefined
+  const horizontal = format ? format.horizontalAlignment : undefined
   return {
     pattern: format?.numberFormat ?? '',
     family: format?.fontFamily ?? '',
     size: format?.fontSize != null ? String(format.fontSize) : '',
     bold: toTriState(format?.bold),
     italic: toTriState(format?.italic),
-    underline: toTriState(format?.underline),
+    underline: underlineOf(format),
     strike: toTriState(format?.strike),
     // Native color inputs report lowercase hex; store the same casing so
     // "user picked the value it already had" compares equal.
@@ -49,29 +55,29 @@ export function draftFromSelection(format: SelectionFormat | null): FormatCellsD
     borderStyle: 'thin',
     fill: format?.fillColor?.toLowerCase() ?? '',
     noFill: false,
-    hAlign: format?.horizontalAlignment ?? '',
-    vAlign: format?.verticalAlignment === 'center' ? 'middle' : (format?.verticalAlignment ?? ''),
+    mixedFill: format !== null && format.fillColor === undefined,
+    // a cell without an alignment of its own is General
+    hAlign: horizontal === undefined ? '' : (horizontal ?? 'general'),
+    vAlign: vertical === undefined ? '' : vertical === 'center' ? 'middle' : (vertical ?? 'bottom'),
     wrapText: toTriState(format?.wrap),
-    rotation: rotationPreset(format?.textRotation),
-    // 0 echoes as '' so an untouched dialog never emits an indent command.
-    indent: format?.indent ? String(format.indent) : '',
-    locked: '',
-    hidden: '',
+    rotation: rotationKey(format?.textRotation),
+    indent: format?.indent === undefined ? '' : String(format.indent),
+    locked: toTriState(format?.locked),
+    hidden: toTriState(format?.hidden),
   }
 }
 
-/// OOXML rotation value → the ribbon preset key it corresponds to; values
-/// between presets echo as unchanged.
-function rotationPreset(value: number | null | undefined): string {
-  if (value == null) return ''
-  const presets: Record<number, string> = {
-    45: '45',
-    135: '-45',
-    90: '90',
-    180: '-90',
-    255: 'vertical',
-  }
-  return presets[value] ?? ''
+function underlineOf(format: FormatSummary | null): FormatCellsDraft['underline'] {
+  if (format?.underline === undefined || format.doubleUnderline === undefined) return ''
+  return format.doubleUnderline ? 'double' : format.underline ? 'on' : 'off'
+}
+
+/// OOXML rotation value → the key of the ribbon's rotate command.
+function rotationKey(value: number | null | undefined): string {
+  if (value === undefined) return ''
+  if (value === null) return '0'
+  if (value === 255) return 'vertical'
+  return String(value > 90 ? 90 - value : value)
 }
 
 /// Ribbon command strings for exactly the settings the user changed relative
@@ -97,7 +103,7 @@ export function formatCellsCommands(initial: FormatCellsDraft, edited: FormatCel
     commands.push(`border:${edited.border}:${edited.borderColor}:${edited.borderStyle}`)
   }
   if (edited.noFill) {
-    if (initial.fill) commands.push('fill:none')
+    if (initial.fill || initial.mixedFill) commands.push('fill:none')
   } else if (edited.fill && edited.fill !== initial.fill) {
     commands.push(`fill:${edited.fill}`)
   }

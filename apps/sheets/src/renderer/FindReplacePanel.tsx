@@ -10,6 +10,7 @@ import {
   type IFindReplaceState,
   type IReplaceAllResult,
 } from '@univerjs/find-replace'
+import { dialogTitle, Dropdown, fieldLabel } from '@genoffice/ui'
 import type { RangeBounds } from '@genoffice/xlsx-gateway/domain/cell-address'
 
 import { useI18n } from './i18n/locale'
@@ -23,6 +24,7 @@ import {
   pushHistory,
   REPLACE_HISTORY_KEY,
 } from './find-replace-session'
+import { keepImeKeys } from './modal-dialog'
 import { PanelGlyph } from './panel-glyphs'
 
 /// Excel caps its own list around the tens of thousands; 500 keeps the DOM
@@ -63,6 +65,9 @@ function useFindReplaceState(service: IFindReplaceService): IFindReplaceState {
   return value
 }
 
+/// Excel keeps its Options open or closed until the app quits.
+let optionsWereOpen = false
+
 /**
  * Excel's Find and Replace dialog (Ctrl+F / Ctrl+H): a modeless, draggable
  * panel with Find/Replace tabs, the full option set Univer's service
@@ -88,6 +93,7 @@ export function FindReplacePanel({
    */
   readonly registerContainer: (element: HTMLElement) => () => void
 }): React.JSX.Element | null {
+  const [optionsOpen, setOptionsOpen] = useState(optionsWereOpen)
   const { t } = useI18n()
   const state = useFindReplaceState(service)
   const currentMatch = useObservableValue(service.currentMatch$, null)
@@ -297,10 +303,11 @@ export function FindReplacePanel({
   return (
     <div
       ref={panelRef}
-      className="find-replace-panel"
+      className="modal dlg find-replace-panel"
       role="dialog"
       aria-label={t('dlgFrTitle')}
       style={position ? { left: position.x, top: position.y, right: 'auto' } : undefined}
+      onKeyDownCapture={keepImeKeys}
       onKeyDown={(event) => {
         if (event.key === 'Escape') {
           event.stopPropagation()
@@ -308,18 +315,16 @@ export function FindReplacePanel({
         }
       }}
     >
-      <header onPointerDown={onHeaderPointerDown}>
-        {t('dlgFrTitle')}
-        <button type="button" className="fr-close" aria-label={t('dlgClose')} onClick={onClose}>
-          <PanelGlyph name="close" />
-        </button>
-      </header>
-      <div className="dialog-tabs" role="tablist">
+      <button type="button" className="fr-close" aria-label={t('dlgClose')} onClick={onClose}>
+        <PanelGlyph name="close" />
+      </button>
+      <h2 onPointerDown={onHeaderPointerDown}>{dialogTitle(t('dlgFrTitle'))}</h2>
+      <div className="dlg-tabs" role="tablist">
         <button
           type="button"
           role="tab"
           aria-selected={!replaceTab}
-          className={replaceTab ? '' : 'active'}
+          className={replaceTab ? undefined : 'active'}
           onClick={showFindTab}
         >
           {t('dlgFrTabFind')}
@@ -328,114 +333,140 @@ export function FindReplacePanel({
           type="button"
           role="tab"
           aria-selected={replaceTab}
-          className={replaceTab ? 'active' : ''}
+          className={replaceTab ? 'active' : undefined}
           onClick={showReplaceTab}
         >
           {t('dlgFrTabReplace')}
         </button>
       </div>
-      <div className="fr-grid">
-        <label>
-          {t('dlgFrFindWhat')}
-          <input
-            ref={findInputRef}
-            list="fr-find-history"
-            value={state.inputtingFindString}
-            onChange={(event) => onQueryChange(event.target.value)}
-            onCompositionStart={() => {
-              composingRef.current = true
-            }}
-            onCompositionEnd={(event) => {
-              composingRef.current = false
-              onQueryChange((event.target as HTMLInputElement).value)
-            }}
-            onKeyDown={(event) => {
-              if (event.key === 'Enter') findStep(event.shiftKey ? 'previous' : 'next')
-            }}
-          />
-        </label>
+      <div className="dlg-body">
+        <div className="dlg-panel fr-grid">
+          <section className="dlg-group">
+            <div className="dlg-grid fr-text-fields">
+              <label className="dlg-field">
+                <span className="dlg-label">{fieldLabel(t('dlgFrFindWhat'))}</span>
+                <input
+                  ref={findInputRef}
+                  list="fr-find-history"
+                  value={state.inputtingFindString}
+                  onChange={(event) => onQueryChange(event.target.value)}
+                  onCompositionStart={() => {
+                    composingRef.current = true
+                  }}
+                  onCompositionEnd={(event) => {
+                    composingRef.current = false
+                    onQueryChange((event.target as HTMLInputElement).value)
+                  }}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter') findStep(event.shiftKey ? 'previous' : 'next')
+                  }}
+                />
+              </label>
+              {replaceTab && (
+                <label className="dlg-field">
+                  <span className="dlg-label">{fieldLabel(t('dlgFrReplaceWith'))}</span>
+                  <input
+                    list="fr-replace-history"
+                    value={replaceString}
+                    onChange={(event) => {
+                      setReplaceReport(null)
+                      replaceStringRef.current = event.target.value
+                      setReplaceString(event.target.value)
+                      service.changeReplaceString(event.target.value)
+                    }}
+                    onKeyDown={(event) => {
+                      if (event.key === 'Enter') findStep(event.shiftKey ? 'previous' : 'next')
+                    }}
+                  />
+                </label>
+              )}
+            </div>
+            {optionsOpen && (
+              <div className="dlg-grid fr-scope" id="fr-options">
+                <label className="dlg-field">
+                  <span className="dlg-label">{fieldLabel(t('dlgFrScope'))}</span>
+                  <Dropdown<FindScope>
+                    ariaLabel={fieldLabel(t('dlgFrScope'))}
+                    value={state.findScope}
+                    options={[
+                      { value: FindScope.SUBUNIT, label: t('dlgFrScopeSheet') },
+                      { value: FindScope.UNIT, label: t('dlgFrScopeWorkbook') },
+                    ]}
+                    onPick={(value) => service.changeFindScope(value)}
+                  />
+                </label>
+                <label className="dlg-field">
+                  <span className="dlg-label">{fieldLabel(t('dlgFrOrder'))}</span>
+                  <Dropdown<FindDirection>
+                    ariaLabel={fieldLabel(t('dlgFrOrder'))}
+                    value={state.findDirection}
+                    options={[
+                      { value: FindDirection.ROW, label: t('dlgFrOrderRow') },
+                      { value: FindDirection.COLUMN, label: t('dlgFrOrderColumn') },
+                    ]}
+                    onPick={(value) => service.changeFindDirection(value)}
+                  />
+                </label>
+                <label className="dlg-field">
+                  <span className="dlg-label">{fieldLabel(t('dlgFrLookIn'))}</span>
+                  <Dropdown<FindBy>
+                    ariaLabel={fieldLabel(t('dlgFrLookIn'))}
+                    value={state.findBy}
+                    options={[
+                      { value: FindBy.VALUE, label: t('dlgFrLookInValue') },
+                      { value: FindBy.FORMULA, label: t('dlgFrLookInFormula') },
+                    ]}
+                    onPick={(value) => service.changeFindBy(value)}
+                  />
+                </label>
+                <div className="dlg-check-list">
+                  <label className="dlg-check">
+                    <input
+                      type="checkbox"
+                      checked={state.caseSensitive}
+                      onChange={(event) => service.changeCaseSensitive(event.target.checked)}
+                    />
+                    {t('dlgFrMatchCase')}
+                  </label>
+                  <label className="dlg-check">
+                    <input
+                      type="checkbox"
+                      checked={state.matchesTheWholeCell}
+                      onChange={(event) => service.changeMatchesTheWholeCell(event.target.checked)}
+                    />
+                    {t('dlgFrMatchCell')}
+                  </label>
+                </div>
+              </div>
+            )}
+            <button
+              type="button"
+              className="dlg-btn fr-options-toggle"
+              aria-expanded={optionsOpen}
+              aria-controls={optionsOpen ? 'fr-options' : undefined}
+              onClick={() => {
+                optionsWereOpen = !optionsOpen
+                setOptionsOpen(optionsWereOpen)
+              }}
+            >
+              {t('dlgFrOptions')}
+            </button>
+          </section>
+        </div>
         <datalist id="fr-find-history">
           {findHistory.map((entry) => (
             <option key={entry} value={entry} />
           ))}
         </datalist>
         {replaceTab && (
-          <>
-            <label>
-              {t('dlgFrReplaceWith')}
-              <input
-                list="fr-replace-history"
-                value={replaceString}
-                onChange={(event) => {
-                  setReplaceReport(null)
-                  replaceStringRef.current = event.target.value
-                  setReplaceString(event.target.value)
-                  service.changeReplaceString(event.target.value)
-                }}
-                onKeyDown={(event) => {
-                  if (event.key === 'Enter') findStep(event.shiftKey ? 'previous' : 'next')
-                }}
-              />
-            </label>
-            <datalist id="fr-replace-history">
-              {replaceHistory.map((entry) => (
-                <option key={entry} value={entry} />
-              ))}
-            </datalist>
-          </>
+          <datalist id="fr-replace-history">
+            {replaceHistory.map((entry) => (
+              <option key={entry} value={entry} />
+            ))}
+          </datalist>
         )}
-        <div className="fr-options">
-          <label>
-            {t('dlgFrScope')}
-            <select
-              value={state.findScope}
-              onChange={(event) => service.changeFindScope(event.target.value as FindScope)}
-            >
-              <option value={FindScope.SUBUNIT}>{t('dlgFrScopeSheet')}</option>
-              <option value={FindScope.UNIT}>{t('dlgFrScopeWorkbook')}</option>
-            </select>
-          </label>
-          <label>
-            {t('dlgFrOrder')}
-            <select
-              value={state.findDirection}
-              onChange={(event) => service.changeFindDirection(event.target.value as FindDirection)}
-            >
-              <option value={FindDirection.ROW}>{t('dlgFrOrderRow')}</option>
-              <option value={FindDirection.COLUMN}>{t('dlgFrOrderColumn')}</option>
-            </select>
-          </label>
-          <label>
-            {t('dlgFrLookIn')}
-            <select
-              value={state.findBy}
-              onChange={(event) => service.changeFindBy(event.target.value as FindBy)}
-            >
-              <option value={FindBy.VALUE}>{t('dlgFrLookInValue')}</option>
-              <option value={FindBy.FORMULA}>{t('dlgFrLookInFormula')}</option>
-            </select>
-          </label>
-        </div>
-        <div className="fr-checks">
-          <label className="dialog-check">
-            <input
-              type="checkbox"
-              checked={state.caseSensitive}
-              onChange={(event) => service.changeCaseSensitive(event.target.checked)}
-            />
-            {t('dlgFrMatchCase')}
-          </label>
-          <label className="dialog-check">
-            <input
-              type="checkbox"
-              checked={state.matchesTheWholeCell}
-              onChange={(event) => service.changeMatchesTheWholeCell(event.target.checked)}
-            />
-            {t('dlgFrMatchCell')}
-          </label>
-        </div>
       </div>
-      <div className="fr-status" role="status">
+      <div className="dlg-note fr-status" role="status">
         {replaceReport
           ? t('dlgFrReplacedAll', {
               count: String(replaceReport.success),
@@ -445,16 +476,42 @@ export function FindReplacePanel({
               : '')
           : matchesLabel}
       </div>
-      <div className="dialog-actions fr-actions">
-        <button type="button" disabled={findDisabled} onClick={onFindAll}>
-          {t('dlgFrFindAll')}
-        </button>
-        <button type="button" disabled={findDisabled} onClick={() => findStep('previous')}>
-          {t('dlgFrFindPrev')}
-        </button>
-        <button type="button" disabled={findDisabled} onClick={() => findStep('next')}>
-          {t('dlgFrFindNext')}
-        </button>
+      {showResults && results && (
+        <div className="fr-results">
+          <div className="dlg-table">
+            <table>
+              <thead>
+                <tr>
+                  <th>{t('dlgFrResultSheet')}</th>
+                  <th>{t('dlgFrResultCell')}</th>
+                  <th>{t('dlgFrResultValue')}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {results.rows.map((row) => (
+                  <tr
+                    key={`${row.sheetId}:${row.address}`}
+                    onClick={() => onJumpTo(row.sheetId, row.bounds)}
+                  >
+                    <td>{row.sheetName}</td>
+                    <td>{row.address}</td>
+                    <td className="fr-content">{row.content}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <div className="dlg-note">
+            {results.total > results.rows.length
+              ? t('dlgFrResultsTruncated', {
+                  shown: String(results.rows.length),
+                  count: String(results.total),
+                })
+              : t('dlgFrResultsCount', { count: String(results.total) })}
+          </div>
+        </div>
+      )}
+      <div className="modal-actions">
         {replaceTab && (
           <>
             <button type="button" disabled={replaceDisabled} onClick={onReplace}>
@@ -465,43 +522,24 @@ export function FindReplacePanel({
             </button>
           </>
         )}
+        <button type="button" disabled={findDisabled} onClick={onFindAll}>
+          {t('dlgFrFindAll')}
+        </button>
+        <button type="button" disabled={findDisabled} onClick={() => findStep('previous')}>
+          {t('appPrevious')}
+        </button>
+        <button
+          type="button"
+          className="primary"
+          disabled={findDisabled}
+          onClick={() => findStep('next')}
+        >
+          {t('appNext')}
+        </button>
         <button type="button" onClick={onClose}>
           {t('dlgClose')}
         </button>
       </div>
-      {showResults && results && (
-        <div className="fr-results">
-          <table>
-            <thead>
-              <tr>
-                <th>{t('dlgFrResultSheet')}</th>
-                <th>{t('dlgFrResultCell')}</th>
-                <th>{t('dlgFrResultValue')}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {results.rows.map((row) => (
-                <tr
-                  key={`${row.sheetId}:${row.address}`}
-                  onClick={() => onJumpTo(row.sheetId, row.bounds)}
-                >
-                  <td>{row.sheetName}</td>
-                  <td>{row.address}</td>
-                  <td>{row.content}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          <div className="fr-results-count">
-            {results.total > results.rows.length
-              ? t('dlgFrResultsTruncated', {
-                  shown: String(results.rows.length),
-                  count: String(results.total),
-                })
-              : t('dlgFrResultsCount', { count: String(results.total) })}
-          </div>
-        </div>
-      )}
     </div>
   )
 }

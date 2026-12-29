@@ -83,6 +83,15 @@ function setValue(input: HTMLInputElement, value: string) {
 const buttonWithText = (root: HTMLElement, text: string) =>
   [...root.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent === text)!
 
+async function pressEnter(input: HTMLInputElement) {
+  await act(async () => {
+    input.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }),
+    )
+  })
+  await flush()
+}
+
 function installApi(api: Record<string, unknown>) {
   ;(window as unknown as Record<string, unknown>).pdfApi = {
     listSystemCertificates: async () => ({ certs: [], issues: [] }),
@@ -93,11 +102,10 @@ function installApi(api: Record<string, unknown>) {
 
 /** The dialog opens on the system store; the file-based flows start by switching source */
 async function useFileSource(dialog: HTMLElement) {
-  const select = dialog.querySelector<HTMLSelectElement>('select')!
-  await act(async () => {
-    Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!.call(select, 'file')
-    select.dispatchEvent(new Event('change', { bubbles: true }))
-  })
+  await act(async () => dialog.querySelector<HTMLButtonElement>('.gs-dd-btn')!.click())
+  await act(async () =>
+    dialog.querySelector<HTMLButtonElement>('[role="option"][data-value="file"]')!.click(),
+  )
   await flush()
 }
 
@@ -137,7 +145,7 @@ describe('CertSignDialog', () => {
     expect(dialog.textContent).toContain('Alice')
     expect(buttonWithText(dialog, 'certSignButton').disabled).toBe(false)
 
-    const [reason] = dialog.querySelectorAll<HTMLInputElement>('input.pdf-modal-input:not([type])')
+    const [reason] = dialog.querySelectorAll<HTMLInputElement>('.dlg-field > input:not([type])')
     await act(async () => setValue(reason!, '  Approved  '))
     await act(async () => buttonWithText(dialog, 'certSignButton').click())
     await flush()
@@ -171,7 +179,113 @@ describe('CertSignDialog', () => {
     await act(async () => buttonWithText(dialog, 'certCheck').click())
     await flush()
     expect(dialog.querySelector('[role="alert"]')?.textContent).toBe('certErrPassword')
+    const password = dialog.querySelector<HTMLInputElement>('input[type="password"]')!
+    expect(password.getAttribute('aria-invalid')).toBe('true')
+    const line = password.closest('.dlg-field')!.nextElementSibling!
+    // the same password would fail again
+    expect(buttonWithText(dialog, 'certCheck').disabled).toBe(true)
+    expect(line.id).toBe(password.getAttribute('aria-describedby'))
+    expect(line.querySelector('[role="alert"]')!.textContent).toBe('certErrPassword')
+    expect(document.activeElement).toBe(password)
+    expect(dialog.querySelector('.pdf-dlg-note')!.textContent).toBe('certSignIntro')
+    // another password has not been judged yet
+    await act(async () => setValue(password, 'other'))
+    expect(dialog.querySelector('[role="alert"]')).toBeNull()
     expect(buttonWithText(dialog, 'certSignButton').disabled).toBe(true)
+  })
+
+  it('Enter in the password field checks first, then signs exactly once', async () => {
+    const inspectCertificate = vi.fn(async () => ({
+      ok: true as const,
+      signer: cert,
+      chain: [cert],
+    }))
+    const signWithCertificate = vi.fn(async () => ({ ok: true as const, path: '/docs/b.pdf' }))
+    installApi({
+      pickCertificate: async () => ({ certId: 'c1', fileName: 'me.p12' }),
+      inspectCertificate,
+      signWithCertificate,
+    })
+    const dialog = await mount(createElement(CertSignDialog, { ...props, onSigned: () => {} }))
+    await useFileSource(dialog)
+    await act(async () => buttonWithText(dialog, 'certChoose').click())
+    await flush()
+    const password = dialog.querySelector<HTMLInputElement>('input[type="password"]')!
+    await pressEnter(password)
+    expect(inspectCertificate).toHaveBeenCalledTimes(1)
+    expect(signWithCertificate).not.toHaveBeenCalled()
+    await pressEnter(password)
+    expect(inspectCertificate).toHaveBeenCalledTimes(1)
+    expect(signWithCertificate).toHaveBeenCalledTimes(1)
+  })
+
+  it('stays open on Escape while it signs, and says what is wrong with the page after a failure', async () => {
+    let finish: (result: unknown) => void = () => {}
+    installApi({
+      pickCertificate: async () => ({ certId: 'c1', fileName: 'me.p12' }),
+      inspectCertificate: async () => ({ ok: true, signer: cert, chain: [cert] }),
+      signWithCertificate: () => new Promise((resolve) => (finish = resolve)),
+    })
+    const onCancel = vi.fn()
+    const dialog = await mount(
+      createElement(CertSignDialog, { ...props, onCancel, onSigned: () => {} }),
+    )
+    const escape = () =>
+      act(async () => {
+        document.body.dispatchEvent(
+          new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
+        )
+      })
+    await useFileSource(dialog)
+    await act(async () => buttonWithText(dialog, 'certChoose').click())
+    await flush()
+    await act(async () => buttonWithText(dialog, 'certCheck').click())
+    await flush()
+    await act(async () => buttonWithText(dialog, 'certSignButton').click())
+    await escape()
+    expect(onCancel).not.toHaveBeenCalled()
+    await act(async () => finish({ ok: false, error: 'failed' }))
+    await flush()
+    const page = dialog.querySelector<HTMLInputElement>('input[type="number"]')!
+    await act(async () => setValue(page, '999'))
+    expect(buttonWithText(dialog, 'certSignButton').disabled).toBe(true)
+    expect(dialog.querySelector('#pdf-cert-page-error [role="alert"]')!.textContent).toContain(
+      'numberRangeErr',
+    )
+    await escape()
+    expect(onCancel).toHaveBeenCalledTimes(1)
+  })
+
+  it('Enter in the store password unlocks the store and does not sign', async () => {
+    const listSystemCertificates = vi.fn(async () => ({
+      certs: [
+        {
+          certId: 's1',
+          label: 'Alice',
+          commonName: 'Alice',
+          issuerCommonName: 'Alice',
+          validTo: '2027-01-01T00:00:00.000Z',
+          expired: false,
+        },
+      ],
+      issues: ['store-locked' as const],
+    }))
+    const signWithCertificate = vi.fn()
+    installApi({
+      listSystemCertificates,
+      inspectCertificate: async () => ({ ok: true, signer: cert, chain: [cert] }),
+      signWithCertificate,
+    })
+    const dialog = await mount(createElement(CertSignDialog, { ...props, onSigned: () => {} }))
+    await flush()
+    await act(async () => buttonWithText(dialog, 'certCheck').click())
+    await flush()
+    expect(buttonWithText(dialog, 'certSignButton').disabled).toBe(false)
+    const password = dialog.querySelector<HTMLInputElement>('input[type="password"]')!
+    await act(async () => setValue(password, 'pw'))
+    await pressEnter(password)
+    expect(listSystemCertificates).toHaveBeenLastCalledWith('pw')
+    expect(signWithCertificate).not.toHaveBeenCalled()
   })
 
   it('does not close or report an error when the save dialog is cancelled', async () => {
@@ -304,7 +418,7 @@ describe('SignaturesDialog', () => {
         ],
       }),
     )
-    const cards = dialog.querySelectorAll('.pdf-sig-card')
+    const cards = dialog.querySelectorAll('.sig-card')
     expect(cards).toHaveLength(2)
     expect(cards[0]!.classList.contains('valid')).toBe(true)
     expect(cards[1]!.classList.contains('invalid')).toBe(true)

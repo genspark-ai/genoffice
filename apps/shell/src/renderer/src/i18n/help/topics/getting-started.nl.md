@@ -1,6 +1,6 @@
 # Snel starten: de interface en de basis
 
-GenOffice is een kantoorsuite die volledig op je eigen computer draait: één venster, één rij tabbladen, met zes editors — Docs (tekstverwerking), Sheets (spreadsheets), Slides (presentaties), PDF, Markdown en HTML. De bestanden zijn echte .docx / .xlsx / .pptx / .pdf-bestanden, volledig uitwisselbaar met Word, Excel en PowerPoint. Er is geen netwerk nodig.
+GenOffice is een kantoorsuite die volledig op je eigen computer draait: één venster, één rij tabbladen, met zeven editors — Docs (tekstverwerking), Sheets (spreadsheets), Slides (presentaties), PDF, Markdown, HTML en Whiteboard (diagrammen). De bestanden zijn echte .docx / .xlsx / .pptx / .pdf-bestanden, volledig uitwisselbaar met Word, Excel en PowerPoint. Er is geen netwerk nodig.
 
 ## Overzicht van de interface
 

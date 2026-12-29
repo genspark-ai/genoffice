@@ -164,14 +164,16 @@ export const hu = {
   imageResetSize: 'Méret visszaállítása',
   imageCutoutTolerance: 'Tolerancia',
   imageCutoutHint:
-    'A háttérszínek a kép szélein alapulnak; magasabb tolerancia több hasonló színt távolít el. Az előnézetben eltávolított képpontok aránya: kb. {pct}%.',
+    'A háttérszínek a kép szélein alapulnak; magasabb tolerancia több hasonló színt távolít el.',
+  imageCutoutRemoved: ' Az előnézetben eltávolított képpontok aránya: kb. {pct}%.',
+  imageCutoutAlmostAll: 'Szinte a teljes kép eltűnne; csökkentse a toleranciát.',
   imageCropHint:
     'Húzd a fogantyúkat vagy mozgasd a dobozt a megtartandó terület kiválasztásához; Enter az alkalmazáshoz, Esc a megszakításhoz',
   imageApply: 'Alkalmaz',
   imageProcessing: 'Feldolgozás…',
   imageLoading: 'Betöltés…',
   imageLoadFail: 'Nem sikerült betölteni a képet',
-  imageProcessFail: 'A kép feldolgozása nem sikerült',
+  imageProcessFail: 'Nem sikerült feldolgozni a képet',
   cancel: 'Mégse',
   modePresent: 'Bemutatás',
   presentExit: 'Kilépés a bemutatóból (Esc)',

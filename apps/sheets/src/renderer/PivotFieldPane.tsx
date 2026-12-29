@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 
-import { Dropdown } from '@genoffice/ui'
+import { Dropdown, NumberSpin } from '@genoffice/ui'
 import type {
   PivotAggregation,
   PivotShowDataAs,
@@ -349,7 +349,6 @@ export function PivotFieldPane({
       </div>
     )
   }
-
   const renderArea = (area: PivotArea): React.JSX.Element => {
     const length = areaLength(model, area)
     const isOver = drag?.active === true && drag.over?.area === area
@@ -374,7 +373,6 @@ export function PivotFieldPane({
       </section>
     )
   }
-
   return (
     <div className="pivot-fields-pane" ref={paneRef} role="complementary">
       <header>
@@ -383,7 +381,7 @@ export function PivotFieldPane({
           <PanelGlyph name="close" />
         </button>
       </header>
-      <div className="pivot-field-list">
+      <div className="pivot-field-list gs-controls">
         <strong>{t('dlgPivotPaneFieldList')}</strong>
         <ul>
           {fields.map((field, fieldIndex) => (
@@ -415,7 +413,7 @@ export function PivotFieldPane({
           {error}
         </p>
       )}
-      <footer>
+      <footer className="gs-controls">
         <label>
           <input
             type="checkbox"
@@ -424,7 +422,7 @@ export function PivotFieldPane({
           />
           {t('dlgPivotDeferUpdate')}
         </label>
-        <button type="button" className="primary-action" disabled={!dirty} onClick={onUpdate}>
+        <button type="button" className="gs-btn primary" disabled={!dirty} onClick={onUpdate}>
           {t('dlgPivotUpdate')}
         </button>
       </footer>
@@ -476,6 +474,8 @@ export function PivotFieldPane({
   )
 }
 
+type ValueTab = 'summarize' | 'showAs' | 'filter'
+
 function ValueFieldSettingsDialog({
   fields,
   model,
@@ -494,6 +494,7 @@ function ValueFieldSettingsDialog({
   const { t } = useI18n()
   const [draft, setDraft] = useState<PivotValueSpec>(value)
   const modal = useModalDialog(onClose)
+  const [tab, setTab] = useState<ValueTab>(value.formula === undefined ? 'summarize' : 'showAs')
   const isCalc = draft.formula !== undefined
   const sourceName = isCalc ? (draft.calcName ?? '') : fieldLabel(t, fields, draft.fieldIndex)
   // Base-field modes: the picker lists the current row/column fields (Excel's
@@ -511,136 +512,192 @@ function ValueFieldSettingsDialog({
   const baseItem = usesBaseItem
     ? ((baseMembers.includes(draft.baseItem ?? '\u0000') ? draft.baseItem : baseMembers[0]) ?? '')
     : undefined
+  const option = (
+    key: string,
+    label: string,
+    active: boolean,
+    onPick: () => void,
+    disabled = false,
+  ): React.JSX.Element => (
+    <button
+      key={key}
+      type="button"
+      role="option"
+      aria-selected={active}
+      className={active ? 'active' : undefined}
+      disabled={disabled}
+      onClick={onPick}
+    >
+      {label}
+    </button>
+  )
+  const tabs = [
+    ...(isCalc ? [] : [{ id: 'summarize' as const, label: t('dlgPivotSummarizeBy') }]),
+    { id: 'showAs' as const, label: t('dlgPivotShowAs') },
+    { id: 'filter' as const, label: t('dlgPivotFilterTab') },
+  ]
+  const panels: Record<ValueTab, React.JSX.Element> = {
+    summarize: (
+      <div className="dlg-list" role="listbox" aria-label={t('dlgPivotSummarizeBy')}>
+        {AGG_OPTIONS.map(({ value: agg, labelKey, supported }) =>
+          option(
+            agg,
+            supported ? t(labelKey) : `${t(labelKey)} — ${t('dlgPivotNotSupportedYet')}`,
+            draft.agg === agg,
+            () => setDraft({ ...draft, agg: agg as PivotAggregation }),
+            !supported,
+          ),
+        )}
+      </div>
+    ),
+    showAs: (
+      <>
+        <div className="dlg-field">
+          <Dropdown
+            ariaLabel={t('dlgPivotShowAs')}
+            value={draft.showDataAs ?? ''}
+            options={SHOW_AS_OPTIONS.map((option) => ({
+              value: option.value,
+              label: option.supported
+                ? t(option.labelKey)
+                : `${t(option.labelKey)} — ${t('dlgPivotNotSupportedYet')}`,
+              disabled: !option.supported,
+            }))}
+            onPick={(mode) =>
+              setDraft({
+                ...draft,
+                showDataAs: mode === '' ? undefined : (mode as PivotShowDataAs),
+                // A new mode re-anchors the pickers: keep the base field for
+                // the modes that use one, drop it otherwise.
+                baseFieldIndex: mode === '' ? undefined : draft.baseFieldIndex,
+                baseItem: mode === '' ? undefined : draft.baseItem,
+              })
+            }
+          />
+        </div>
+        {/* like Excel, both lists stand there and wake up for the calculations that use them */}
+        <div className="pivot-base">
+          <div className="dlg-above">
+            <span className="dlg-label">{t('dlgPivotBaseField')}</span>
+            <div className="dlg-list" role="listbox" aria-label={t('dlgPivotBaseField')}>
+              {baseFieldCandidates.map((fieldIndex) =>
+                option(
+                  String(fieldIndex),
+                  fieldLabel(t, fields, fieldIndex),
+                  fieldIndex === baseFieldIndex,
+                  () => setDraft({ ...draft, baseFieldIndex: fieldIndex, baseItem: undefined }),
+                  !usesBaseField,
+                ),
+              )}
+            </div>
+          </div>
+          <div className="dlg-above">
+            <span className="dlg-label">{t('dlgPivotBaseItem')}</span>
+            <div className="dlg-list" role="listbox" aria-label={t('dlgPivotBaseItem')}>
+              {baseMembers.map((member) =>
+                option(
+                  `m${member}`,
+                  member === '' ? t('appBlank') : member,
+                  member === baseItem,
+                  () => setDraft({ ...draft, baseItem: member }),
+                ),
+              )}
+            </div>
+          </div>
+        </div>
+      </>
+    ),
+    filter: (
+      <ValueFilterFields
+        filter={draft.filter}
+        onChange={(filter) => setDraft({ ...draft, filter })}
+      />
+    ),
+  }
   return (
-    <div className="dialog-backdrop" onClick={onClose}>
+    <div className="modal-backdrop dialog-backdrop">
       <div
-        className="format-cells-dialog pivot-dialog"
+        className="modal dlg pivot-settings-dlg value-settings-dlg"
         role="dialog"
         {...modal}
         aria-label={t('dlgPivotValueFieldSettingsTitle', { name: sourceName })}
-        onClick={(event) => event.stopPropagation()}
       >
-        <header>{t('dlgPivotValueFieldSettingsTitle', { name: sourceName })}</header>
-        <div className="dialog-grid">
-          {isCalc ? (
-            <>
-              <label>
-                {t('dlgPivotCalcNamePlaceholder')}
-                <input
-                  type="text"
-                  className="cell-input"
-                  value={draft.calcName ?? ''}
-                  onChange={(event) => setDraft({ ...draft, calcName: event.target.value })}
-                />
-              </label>
-              <label>
-                {t('dlgPivotCalcFormulaPlaceholder')}
-                <input
-                  type="text"
-                  className="cell-input"
-                  value={draft.formula ?? ''}
-                  onChange={(event) => setDraft({ ...draft, formula: event.target.value })}
-                />
-              </label>
-            </>
-          ) : (
-            <p className="dialog-note dialog-span">
-              {t('dlgPivotSourceName', { name: sourceName })}
-            </p>
-          )}
-          <label className="dialog-span">
-            {t('dlgPivotCustomName')}
-            <input
-              type="text"
-              className="cell-input"
-              placeholder={valueCaption(t, fields, { ...draft, name: undefined })}
-              value={draft.name ?? ''}
-              onChange={(event) =>
-                setDraft({
-                  ...draft,
-                  name: event.target.value === '' ? undefined : event.target.value,
-                })
-              }
-            />
-          </label>
-          {!isCalc && (
-            <label>
-              {t('dlgPivotSummarizeBy')}
-              <Dropdown
-                value={draft.agg}
-                options={AGG_OPTIONS.map((option) => ({
-                  value: option.value,
-                  label: option.supported
-                    ? t(option.labelKey)
-                    : `${t(option.labelKey)} — ${t('dlgPivotNotSupportedYet')}`,
-                  disabled: !option.supported,
-                }))}
-                onPick={(agg) => setDraft({ ...draft, agg: agg as PivotAggregation })}
-              />
-            </label>
-          )}
-          <label>
-            {t('dlgPivotShowAs')}
-            <Dropdown
-              value={draft.showDataAs ?? ''}
-              options={SHOW_AS_OPTIONS.map((option) => ({
-                value: option.value,
-                label: option.supported
-                  ? t(option.labelKey)
-                  : `${t(option.labelKey)} — ${t('dlgPivotNotSupportedYet')}`,
-                disabled: !option.supported,
-              }))}
-              onPick={(mode) =>
-                setDraft({
-                  ...draft,
-                  showDataAs: mode === '' ? undefined : (mode as PivotShowDataAs),
-                  // A new mode re-anchors the pickers: keep the base field for
-                  // the modes that use one, drop it otherwise.
-                  baseFieldIndex: mode === '' ? undefined : draft.baseFieldIndex,
-                  baseItem: mode === '' ? undefined : draft.baseItem,
-                })
-              }
-            />
-          </label>
-          {usesBaseField && baseFieldIndex >= 0 && (
-            <label>
-              {t('dlgPivotBaseField')}
-              <Dropdown
-                value={String(baseFieldIndex)}
-                options={baseFieldCandidates.map((fieldIndex) => ({
-                  value: String(fieldIndex),
-                  label: fieldLabel(t, fields, fieldIndex),
-                }))}
-                onPick={(picked) =>
-                  setDraft({ ...draft, baseFieldIndex: Number(picked), baseItem: undefined })
+        <h2>{t('dlgPivotValueFieldSettingsTitle', { name: sourceName })}</h2>
+        <div className="pivot-field-head">
+          {!isCalc && <p>{t('dlgPivotSourceName', { name: sourceName })}</p>}
+          <div className="dlg-grid dlg-one">
+            {isCalc && (
+              <>
+                <label className="dlg-field">
+                  <span className="dlg-label">{t('dlgPivotCalcNamePlaceholder')}</span>
+                  <input
+                    type="text"
+                    value={draft.calcName ?? ''}
+                    onChange={(event) => setDraft({ ...draft, calcName: event.target.value })}
+                  />
+                </label>
+                <label className="dlg-field">
+                  <span className="dlg-label">{t('dlgPivotCalcFormulaPlaceholder')}</span>
+                  <input
+                    type="text"
+                    value={draft.formula ?? ''}
+                    onChange={(event) => setDraft({ ...draft, formula: event.target.value })}
+                  />
+                </label>
+              </>
+            )}
+            <label className="dlg-field">
+              <span className="dlg-label">{t('dlgPivotCustomName')}</span>
+              <input
+                type="text"
+                autoFocus
+                placeholder={valueCaption(t, fields, { ...draft, name: undefined })}
+                value={draft.name ?? ''}
+                onChange={(event) =>
+                  setDraft({
+                    ...draft,
+                    name: event.target.value === '' ? undefined : event.target.value,
+                  })
                 }
               />
             </label>
-          )}
-          {usesBaseItem && baseFieldIndex >= 0 && (
-            <label>
-              {t('dlgPivotBaseItem')}
-              <Dropdown
-                value={baseItem ?? ''}
-                options={baseMembers.map((member) => ({
-                  value: member,
-                  label: member === '' ? t('appBlank') : member,
-                }))}
-                onPick={(picked) => setDraft({ ...draft, baseItem: picked })}
-              />
-            </label>
-          )}
-          <ValueFilterFields
-            filter={draft.filter}
-            onChange={(filter) => setDraft({ ...draft, filter })}
-          />
+          </div>
         </div>
-        <div className="dialog-actions">
-          <button className="secondary" onClick={onClose}>
+        <div className="dlg-tabs" role="tablist">
+          {tabs.map(({ id, label }) => (
+            <button
+              key={id}
+              type="button"
+              role="tab"
+              aria-selected={id === tab}
+              className={id === tab ? 'active' : undefined}
+              onClick={() => setTab(id)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        <div className="dlg-body">
+          {tabs.map(({ id, label }) => (
+            <div
+              key={id}
+              className={id === tab ? 'dlg-panel' : 'dlg-panel tab-hidden'}
+              role="tabpanel"
+              aria-label={label}
+              aria-hidden={id !== tab}
+            >
+              {panels[id]}
+            </div>
+          ))}
+        </div>
+        <div className="modal-actions">
+          <span className="dlg-actions-gap" />
+          <button type="button" onClick={onClose}>
             {t('dlgCancel')}
           </button>
           <button
-            className="primary-action"
+            type="button"
+            className="primary"
             onClick={() => {
               onApply({
                 agg: draft.agg,
@@ -655,7 +712,7 @@ function ValueFieldSettingsDialog({
               onClose()
             }}
           >
-            {t('dlgApply')}
+            {t('dlgOk')}
           </button>
         </div>
       </div>
@@ -673,8 +730,8 @@ function ValueFilterFields({
   const { t } = useI18n()
   return (
     <>
-      <label>
-        {t('dlgPivotValueFilter')}
+      <label className="dlg-field dlg-above">
+        <span className="dlg-label">{t('dlgPivotValueFilter')}</span>
         <Dropdown
           value={filter?.op ?? ''}
           options={[
@@ -692,54 +749,72 @@ function ValueFilterFields({
           }}
         />
       </label>
-      {filter?.op === 'top' && (
-        <label>
-          {t('dlgPivotTopNCount')}
-          <input
-            type="number"
-            className="cell-input"
-            min={1}
-            value={filter.count ?? 10}
-            onChange={(event) => onChange({ op: 'top', count: Number(event.target.value) })}
-          />
-        </label>
-      )}
-      {filter?.op === 'greaterThan' && (
-        <label>
-          {t('dlgPivotGreaterThanValue')}
-          <input
-            type="number"
-            className="cell-input"
-            value={filter.from ?? 0}
-            onChange={(event) => onChange({ op: 'greaterThan', from: Number(event.target.value) })}
-          />
-        </label>
-      )}
-      {filter?.op === 'between' && (
-        <>
-          <label>
-            {t('dlgPivotBetweenFrom')}
-            <input
-              type="number"
-              className="cell-input"
-              value={filter.from ?? 0}
-              onChange={(event) =>
-                onChange({ op: 'between', from: Number(event.target.value), to: filter.to ?? 100 })
-              }
-            />
-          </label>
-          <label>
-            {t('dlgPivotBetweenTo')}
-            <input
-              type="number"
-              className="cell-input"
-              value={filter.to ?? 100}
-              onChange={(event) =>
-                onChange({ op: 'between', from: filter.from ?? 0, to: Number(event.target.value) })
-              }
-            />
-          </label>
-        </>
+      {filter && (
+        <div className="dlg-grid dlg-one">
+          {filter?.op === 'top' && (
+            <label className="dlg-field">
+              <span className="dlg-label">{t('dlgPivotTopNCount')}</span>
+              <NumberSpin>
+                <input
+                  type="number"
+                  min={1}
+                  value={filter.count ?? 10}
+                  onChange={(event) => onChange({ op: 'top', count: Number(event.target.value) })}
+                />
+              </NumberSpin>
+            </label>
+          )}
+          {filter?.op === 'greaterThan' && (
+            <label className="dlg-field">
+              <span className="dlg-label">{t('dlgPivotGreaterThanValue')}</span>
+              <NumberSpin>
+                <input
+                  type="number"
+                  value={filter.from ?? 0}
+                  onChange={(event) =>
+                    onChange({ op: 'greaterThan', from: Number(event.target.value) })
+                  }
+                />
+              </NumberSpin>
+            </label>
+          )}
+          {filter?.op === 'between' && (
+            <>
+              <label className="dlg-field">
+                <span className="dlg-label">{t('dlgPivotBetweenFrom')}</span>
+                <NumberSpin>
+                  <input
+                    type="number"
+                    value={filter.from ?? 0}
+                    onChange={(event) =>
+                      onChange({
+                        op: 'between',
+                        from: Number(event.target.value),
+                        to: filter.to ?? 100,
+                      })
+                    }
+                  />
+                </NumberSpin>
+              </label>
+              <label className="dlg-field">
+                <span className="dlg-label">{t('dlgPivotBetweenTo')}</span>
+                <NumberSpin>
+                  <input
+                    type="number"
+                    value={filter.to ?? 100}
+                    onChange={(event) =>
+                      onChange({
+                        op: 'between',
+                        from: filter.from ?? 0,
+                        to: Number(event.target.value),
+                      })
+                    }
+                  />
+                </NumberSpin>
+              </label>
+            </>
+          )}
+        </div>
       )}
     </>
   )
@@ -781,112 +856,117 @@ function FieldSettingsDialog({
   const groupingValue =
     grouping === null ? '' : grouping.kind === 'date' ? `date:${grouping.dateUnit}` : 'range'
   return (
-    <div className="dialog-backdrop" onClick={onClose}>
+    <div className="modal-backdrop dialog-backdrop">
       <div
-        className="format-cells-dialog pivot-dialog"
+        className="modal dlg pivot-settings-dlg"
         role="dialog"
         {...modal}
         aria-label={t('dlgPivotFieldSettingsTitle', { name })}
-        onClick={(event) => event.stopPropagation()}
       >
-        <header>{t('dlgPivotFieldSettingsTitle', { name })}</header>
-        <div className="dialog-grid">
-          {target.area === 'filters' ? (
-            <label className="dialog-span">
-              {t('dlgPivotReportFilterItem')}
-              <Dropdown
-                value={item ?? ALL_ITEMS}
-                options={[
-                  { value: ALL_ITEMS, label: t('dlgPivotAllItems') },
-                  ...members.map((member) => ({
-                    value: member,
-                    label: member === '' ? t('appBlank') : member,
-                  })),
-                ]}
-                onPick={(picked) => setItem(picked === ALL_ITEMS ? null : picked)}
-              />
-            </label>
-          ) : (
-            <>
-              <label>
-                {t('dlgPivotGrouping')}
-                <Dropdown
-                  value={groupingValue}
-                  options={[
-                    { value: '', label: t('dlgPivotGroupNone') },
-                    { value: 'date:year', label: t('dlgPivotGroupYear') },
-                    { value: 'date:quarter', label: t('dlgPivotGroupQuarter') },
-                    { value: 'date:month', label: t('dlgPivotGroupMonth') },
-                    { value: 'range', label: t('dlgPivotGroupRange') },
-                  ]}
-                  onPick={(picked) => {
-                    if (picked === '') setGrouping(null)
-                    else if (picked === 'range')
-                      setGrouping({
-                        kind: 'range',
-                        rangeStep: grouping?.kind === 'range' ? grouping.rangeStep : 100,
-                      })
-                    else
-                      setGrouping({
-                        kind: 'date',
-                        dateUnit: picked.slice('date:'.length) as 'year' | 'quarter' | 'month',
-                      })
-                  }}
-                />
-              </label>
-              {grouping?.kind === 'range' && (
-                <label>
-                  {t('dlgPivotRangeStep')}
-                  <input
-                    type="number"
-                    className="cell-input"
-                    min={1}
-                    value={grouping.rangeStep}
-                    onChange={(event) =>
-                      setGrouping({ kind: 'range', rangeStep: Number(event.target.value) })
-                    }
+        <h2>{t('dlgPivotFieldSettingsTitle', { name })}</h2>
+        <div className="dlg-body">
+          <div className="dlg-panel">
+            <div className="dlg-grid dlg-one">
+              {target.area === 'filters' ? (
+                <label className="dlg-field">
+                  <span className="dlg-label">{t('dlgPivotReportFilterItem')}</span>
+                  <Dropdown
+                    value={item ?? ALL_ITEMS}
+                    options={[
+                      { value: ALL_ITEMS, label: t('dlgPivotAllItems') },
+                      ...members.map((member) => ({
+                        value: member,
+                        label: member === '' ? t('appBlank') : member,
+                      })),
+                    ]}
+                    onPick={(picked) => setItem(picked === ALL_ITEMS ? null : picked)}
                   />
                 </label>
+              ) : (
+                <>
+                  <label className="dlg-field">
+                    <span className="dlg-label">{t('dlgPivotGrouping')}</span>
+                    <Dropdown
+                      value={groupingValue}
+                      options={[
+                        { value: '', label: t('dlgPivotGroupNone') },
+                        { value: 'date:year', label: t('dlgPivotGroupYear') },
+                        { value: 'date:quarter', label: t('dlgPivotGroupQuarter') },
+                        { value: 'date:month', label: t('dlgPivotGroupMonth') },
+                        { value: 'range', label: t('dlgPivotGroupRange') },
+                      ]}
+                      onPick={(picked) => {
+                        if (picked === '') setGrouping(null)
+                        else if (picked === 'range')
+                          setGrouping({
+                            kind: 'range',
+                            rangeStep: grouping?.kind === 'range' ? grouping.rangeStep : 100,
+                          })
+                        else
+                          setGrouping({
+                            kind: 'date',
+                            dateUnit: picked.slice('date:'.length) as 'year' | 'quarter' | 'month',
+                          })
+                      }}
+                    />
+                  </label>
+                  {grouping?.kind === 'range' && (
+                    <label className="dlg-field">
+                      <span className="dlg-label">{t('dlgPivotRangeStep')}</span>
+                      <NumberSpin>
+                        <input
+                          type="number"
+                          min={1}
+                          value={grouping.rangeStep}
+                          onChange={(event) =>
+                            setGrouping({ kind: 'range', rangeStep: Number(event.target.value) })
+                          }
+                        />
+                      </NumberSpin>
+                    </label>
+                  )}
+                  <label className="dlg-field">
+                    <span className="dlg-label">{t('dlgPivotLabelFilter')}</span>
+                    <Dropdown
+                      value={labelFilter?.op ?? ''}
+                      options={[
+                        { value: '', label: t('dlgPivotFilterNone') },
+                        { value: 'equal', label: t('dlgPivotFilterEqual') },
+                        { value: 'contains', label: t('dlgPivotFilterContains') },
+                        { value: 'beginsWith', label: t('dlgPivotFilterBeginsWith') },
+                      ]}
+                      onPick={(picked) => {
+                        const op = picked as PivotLabelFilterOption['op'] | ''
+                        setLabelFilter(op === '' ? null : { op, value: labelFilter?.value ?? '' })
+                      }}
+                    />
+                  </label>
+                  {labelFilter && (
+                    <label className="dlg-field">
+                      <span className="dlg-label">{t('dlgPivotLabelFilterText')}</span>
+                      <input
+                        type="text"
+                        placeholder={t('dlgPivotFilterTextPlaceholder')}
+                        value={labelFilter.value}
+                        onChange={(event) =>
+                          setLabelFilter({ op: labelFilter.op, value: event.target.value })
+                        }
+                      />
+                    </label>
+                  )}
+                </>
               )}
-              <label>
-                {t('dlgPivotLabelFilter')}
-                <Dropdown
-                  value={labelFilter?.op ?? ''}
-                  options={[
-                    { value: '', label: t('dlgPivotFilterNone') },
-                    { value: 'equal', label: t('dlgPivotFilterEqual') },
-                    { value: 'contains', label: t('dlgPivotFilterContains') },
-                    { value: 'beginsWith', label: t('dlgPivotFilterBeginsWith') },
-                  ]}
-                  onPick={(picked) => {
-                    const op = picked as PivotLabelFilterOption['op'] | ''
-                    setLabelFilter(op === '' ? null : { op, value: labelFilter?.value ?? '' })
-                  }}
-                />
-              </label>
-              {labelFilter && (
-                <label>
-                  {t('dlgPivotLabelFilterText')}
-                  <input
-                    type="text"
-                    className="cell-input"
-                    placeholder={t('dlgPivotFilterTextPlaceholder')}
-                    value={labelFilter.value}
-                    onChange={(event) =>
-                      setLabelFilter({ op: labelFilter.op, value: event.target.value })
-                    }
-                  />
-                </label>
-              )}
-            </>
-          )}
+            </div>
+          </div>
         </div>
-        <div className="dialog-actions">
-          <button className="secondary" onClick={onClose}>
+        <div className="modal-actions">
+          <span className="dlg-actions-gap" />
+          <button type="button" onClick={onClose}>
             {t('dlgCancel')}
           </button>
           <button
-            className="primary-action"
+            type="button"
+            className="primary"
             onClick={() => {
               if (target.area === 'filters') {
                 onModelChange(setPageItem(model, target.index, item))
@@ -902,7 +982,7 @@ function FieldSettingsDialog({
               onClose()
             }}
           >
-            {t('dlgApply')}
+            {t('dlgOk')}
           </button>
         </div>
       </div>

@@ -91,6 +91,8 @@ interface TabRecord {
   pinned?: boolean
   /** renderer destroyed to free memory; `view` is null until the tab is shown again */
   dormant?: boolean
+  /** file open waiting for the new WebContentsView to paint before it replaces the old one */
+  loading?: boolean
 }
 
 const HOME_ID = 'home'
@@ -125,6 +127,12 @@ export class TabManager {
   private spareSheetsView: WebContentsView | null = null
   private spareSheetsAttached = false
   private spareSheetsTimer: ReturnType<typeof setTimeout> | null = null
+  /** a file-backed Docs tab waiting for its renderer's first paint (issue #3457) */
+  private pendingDocsReveal: {
+    tabId: string
+    wcId: number
+    timer: ReturnType<typeof setTimeout>
+  } | null = null
 
   constructor(
     private readonly shellWindow: BrowserWindow,
@@ -223,8 +231,20 @@ export class TabManager {
     destroyView('sheets', spare.view)
   }
 
+  /**
+   * The name a new document's tab carries until the document has a file. Several
+   * new documents of one kind would all read the same on the strip, in the hover
+   * card and in the tab list, so the later ones are numbered: "Untitled Document",
+   * "Untitled Document 2", … — the lowest number no open tab has. The name is the
+   * tab's alone: nothing is saved under it and no file is named by it.
+   */
   private untitled(kind: TabKind, fallback: string): string {
-    return this.untitledTitleFor?.(kind) ?? fallback
+    const name = this.untitledTitleFor?.(kind) ?? fallback
+    const taken = new Set(this.tabs.map((tab) => tab.title))
+    if (!taken.has(name)) return name
+    let number = 2
+    while (taken.has(`${name} ${number}`)) number++
+    return `${name} ${number}`
   }
 
   private contentBounds(): Rectangle {
@@ -311,6 +331,7 @@ export class TabManager {
       active: t.id === this.activeId,
       ...(t.filePath ? { filePath: t.filePath } : {}),
       ...(t.dormant ? { dormant: true } : {}),
+      ...(t.loading ? { loading: true } : {}),
       ...(t.pinned ? { pinned: true } : {}),
     }))
   }
@@ -402,6 +423,8 @@ export class TabManager {
       aiContent?: AiDocContent
       resultDoc?: ResultDoc
       afterTabId?: string
+      /** hold the previous view visible until this renderer paints (OS file drops, #3457) */
+      deferReveal?: boolean
     },
   ): string {
     const view = createDocsView(openPath)
@@ -424,9 +447,51 @@ export class TabManager {
       view,
       title: openPath ? basename(openPath) : this.untitled('docs', 'GenOffice Docs'),
       filePath: openPath,
+      ...(openPath && options?.deferReveal ? { loading: true } : {}),
     })
+    if (openPath && options?.deferReveal) {
+      // Opening a file from the OS (drop / File > Open) creates a brand-new
+      // WebContentsView. Showing it before its first paint flashes a blank
+      // white screen, so keep the previous view on screen and reveal this one
+      // as soon as the Docs renderer says it has painted (issue #3457).
+      // A multi-file drop calls this once per file: cancel the previous
+      // pending reveal so its loading flag and fallback timer do not leak.
+      this.cancelPendingDocsReveal()
+      this.activeId = id
+      const wcId = view.webContents.id
+      this.pendingDocsReveal = {
+        tabId: id,
+        wcId,
+        timer: setTimeout(() => this.revealReadyTab(wcId), 8000),
+      }
+      this.refreshActiveTargets()
+      this.onChanged()
+      return id
+    }
     this.activateTab(id)
     return id
+  }
+
+  /** Reveal a file-backed Docs tab once its renderer has painted; no-op if the
+   *  user already switched away or the fallback timer fired first. */
+  revealReadyTab(wcId: number): void {
+    const pending = this.pendingDocsReveal
+    if (!pending || pending.wcId !== wcId) return
+    clearTimeout(pending.timer)
+    this.pendingDocsReveal = null
+    const tab = this.tabs.find((t) => t.id === pending.tabId)
+    if (!tab || tab.view === null) return
+    delete tab.loading
+    this.activateTab(pending.tabId)
+  }
+
+  private cancelPendingDocsReveal(): void {
+    if (!this.pendingDocsReveal) return
+    clearTimeout(this.pendingDocsReveal.timer)
+    const tab = this.tabs.find((t) => t.id === this.pendingDocsReveal!.tabId)
+    if (tab) delete tab.loading
+    this.pendingDocsReveal = null
+    this.onChanged()
   }
 
   openSheetsTab(openPath?: string, options?: { newBlank?: boolean }): string {
@@ -622,6 +687,9 @@ export class TabManager {
   }
 
   activateTab(id: string): void {
+    if (this.pendingDocsReveal && this.pendingDocsReveal.tabId !== id) {
+      this.cancelPendingDocsReveal()
+    }
     const target = this.tabs.find((t) => t.id === id)
     if (!target) return
     if (target.dormant) this.reviveTab(target)
@@ -877,6 +945,7 @@ export class TabManager {
 
   /** detach + drop one tab and re-activate a neighbour (no guards, no prompts) */
   private removeTab(id: string): void {
+    if (this.pendingDocsReveal?.tabId === id) this.cancelPendingDocsReveal()
     const idx = this.tabs.findIndex((t) => t.id === id)
     if (idx < 0) return
     if (this.htmlFullScreenId === id) this.htmlFullScreenId = null
@@ -1034,6 +1103,7 @@ export class TabManager {
     const idx = this.tabs.findIndex((t) => t.id === id)
     const tab = idx >= 0 ? this.tabs[idx] : undefined
     if (!tab?.view || tab.present || this.closingIds.has(id)) return null
+    if (this.pendingDocsReveal?.tabId === id) this.cancelPendingDocsReveal()
     this.tabs.splice(idx, 1)
     if (this.htmlFullScreenId === id) this.htmlFullScreenId = null
     const view = tab.view

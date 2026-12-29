@@ -5,6 +5,7 @@ import type { SectionInfo, SectionSettings, TextFlowDirection } from '@genoffice
 
 import { mirrorShiftPx } from './page-margins'
 import { hfHasVariant, hfVariantReservedPx, type HfVariant } from './pagination-hf'
+import { columnTableShape, measureTableGrid } from './pagination-column-table'
 import { columnLineSplits } from './pagination-slices'
 import type {
   BlockBox,
@@ -77,6 +78,15 @@ export function effectiveBottomPx(set: SectionSettings, footerPx: number): numbe
   return Math.max(twipsToPx(set.marginBottom), footerPx > 0 ? dist + footerPx : 0)
 }
 
+/** Where the body of a page ends, from the paper's bottom edge: its bottom margin,
+ *  or the top of a floating footer picture that stands above it */
+export function bodyBottomPx(
+  set: SectionSettings,
+  hf: { footerPx: number; footerRisePx?: number },
+): number {
+  return Math.max(effectiveBottomPx(set, hf.footerPx), hf.footerRisePx ?? 0)
+}
+
 /** Single-section slicing geometry of the first-page / even-page variants: the
  *  page renders the variant's strips (pageHfOf), so its capacity must follow
  *  their push-down. An even capacity equal to the default one is omitted. */
@@ -91,8 +101,7 @@ export function singleVariantGeomOf(
   | 'firstMarginBottomPx'
   | 'evenMarginBottomPx'
 > {
-  const bottom = (variant: HfVariant) =>
-    effectiveBottomPx(set, hfVariantReservedPx(hf, variant).footerPx)
+  const bottom = (variant: HfVariant) => bodyBottomPx(set, hfVariantReservedPx(hf, variant))
   const capacity = (variant: HfVariant) =>
     twipsToPx(set.pageHeight) -
     effectiveTopPx(set, hfVariantReservedPx(hf, variant).headerPx) -
@@ -354,6 +363,51 @@ export function sectionBidi(s: SectionInfo): boolean {
 }
 
 /**
+ * How the canvas paints a document's columns:
+ *  - 'mixed': some section has more than one column - per-block column-layout
+ *    decorations paint the engine's regions, page by page
+ *  - 'none': no multi-column sections.
+ * Equal columns shared by every section are painted the same way as any other
+ * column layout. They used to be one CSS multicol box over the whole document;
+ * the browser knows no pages there, so it balanced the whole text into long
+ * columns, each page gap sat inside one of them and bled over its neighbour,
+ * and lines ran on past the page bottom.
+ */
+export function canvasColumnMode(sections: SectionInfo[]): 'none' | 'mixed' {
+  return sections.some((s) => sectionColumns(s) > 1) ? 'mixed' : 'none'
+}
+
+/**
+ * The columns Read Mode shows a document in: one equal-width column layout
+ * shared by every section flows through the reading page as a whole (one CSS
+ * multicol box: there are no pages to turn at in Read Mode). Null when the
+ * document reads as one flow: no columns, columns of different widths,
+ * sections that disagree, columns that turn inside a page (a continuous or
+ * next-column section start) or fill right to left.
+ */
+export function readModeColumnFlow(
+  sections: SectionInfo[],
+): { cols: number; colWidthPx: number; gapPx: number } | null {
+  if (sections.length === 0 || sections.some(sectionBidi)) return null
+  if (
+    sections.some((s, i) => i > 0 && (s.startType === 'nextColumn' || s.startType === 'continuous'))
+  )
+    return null
+  const g0 = sectionColGeom(sections[0])
+  if (g0.cols <= 1 || !g0.equalWidth) return null
+  const shared = sections.every((s) => {
+    const g = sectionColGeom(s)
+    return (
+      g.cols === g0.cols &&
+      g.equalWidth &&
+      Math.abs(g.colWidthPx - g0.colWidthPx) < 0.5 &&
+      Math.abs(g.gapPx - g0.gapPx) < 0.5
+    )
+  })
+  return shared ? { cols: g0.cols, colWidthPx: g0.colWidthPx, gapPx: g0.gapPx } : null
+}
+
+/**
  * Mixed-column canvas placements: for every block on a regioned page, the
  * column width plus a per-column constant translate mapping its stacked
  * single-flow position into the column slot. dy = region top − the column
@@ -369,13 +423,16 @@ export function sectionBidi(s: SectionInfo): boolean {
  * one multicol box, head lines at the column bottom, tail lines at the next
  * column tops. `anchorOf` resolves where each tail starts in the DOM (call it
  * in the unsplit measuring state); without it the shape carries no anchors.
- * Floated/eless blocks are skipped.
+ * A table whose rows run on into further columns takes a table shape
+ * (columnTableShape); `tableGapPx` is the height of the in-table page gap that
+ * opens a page, when there is one. Floated/eless blocks are skipped.
  */
 export function columnLayoutSpecs(
   blocks: BlockBox[],
   slices: PageSlice[],
   sections: SectionInfo[],
   anchorOf?: (el: HTMLElement, offsetPx: number) => { node: Node; charOffset: number } | null,
+  tableGapPx?: (page: number) => number | undefined,
 ): ColumnBlockPlacement[] {
   const specs: ColumnBlockPlacement[] = []
   if (blocks.length === 0) return specs
@@ -417,6 +474,12 @@ export function columnLayoutSpecs(
     /** owning page and region (column runs a cut may cross) */
     page: number
     region: number
+    /** columns filling right to left: no cut or turn shape */
+    rtl?: boolean
+    /** place in the region, region top, repeated header rows above the column's text */
+    index: number
+    topPx: number
+    headerPx: number
   }
   const cols: Col[] = []
   slices.forEach((slice, page) => {
@@ -432,6 +495,9 @@ export function columnLayoutSpecs(
         natural: true,
         page,
         region: -1,
+        index: 0,
+        topPx: 0,
+        headerPx: 0,
       })
       return
     }
@@ -453,7 +519,11 @@ export function columnLayoutSpecs(
         const col = region.columns[c]
         const w = geom.widths[Math.min(c, geom.widths.length - 1)]
         const dx = geom.cols > 1 ? (rtl ? totalW - (xs[c] ?? 0) - w : (xs[c] ?? 0)) : 0
-        const dy = region.top - (col.start - slice.start)
+        // header rows a table repeats above the column's text; the ones above the
+        // page's first column are in the flow, below the page gap
+        const headerPx = col.repeatHeader?.height ?? 0
+        const dy =
+          region.top + headerPx - (slice.repeatHeader?.height ?? 0) - (col.start - slice.start)
         const widthPx = geom.cols > 1 ? w : undefined
         cols.push({
           start: col.start,
@@ -467,12 +537,28 @@ export function columnLayoutSpecs(
           natural: widthPx === undefined && Math.abs(dx) < 0.01 && Math.abs(dy) < 0.01,
           page,
           region: ri,
+          ...(rtl ? { rtl } : {}),
+          index: c,
+          topPx: region.top,
+          headerPx,
         })
       }
     })
   })
+  const pages = slices.map((s, p) => {
+    const headerPx = s.repeatHeader?.height ?? 0
+    const usedPx = s.end - s.start + headerPx
+    return {
+      start: s.start,
+      usedPx,
+      physPx: s.regions ? (s.physHeight ?? usedPx) : usedPx,
+      headerPx,
+      gapPx: tableGapPx?.(p),
+    }
+  })
   let bi = 0
   cols.forEach((col, k) => {
+    const at = `${col.region}.${col.index}`
     while (bi < blocks.length && blocks[bi].top < col.end - 0.5) {
       const b = blocks[bi]
       const split = splitOf.get(bi)
@@ -482,12 +568,51 @@ export function columnLayoutSpecs(
       let widthPx = col.widthPx
       if (split && widthPx !== undefined) {
         const { widthPx: w, ...shape } = split
+        // the tail belongs in the next column: on the same page as a cut, on
+        // the next page as a turn. Without either the tail stays under the
+        // head and runs off its column
+        const cut = col.rtl ? undefined : columnCutShape(b, cols, k, anchorOf, w)
+        const turn =
+          cut || col.rtl
+            ? undefined
+            : columnTurnShape(
+                b,
+                cols,
+                k,
+                nextFlowBlock(blocks, bi, slices[col.page + 1]),
+                anchorOf,
+                w,
+              )
         specs.push({
           el: b.el,
           widthPx: blockColumnWidth(b.el, w),
-          dx: col.dx,
+          // a cut whose head is the narrower part starts left of its column
+          // (the float fills the difference); a turned paragraph's box sits
+          // in the tail's column
+          dx: turn
+            ? cols[k + 1].dx
+            : col.dx - (cut?.narrow?.side === 'head' ? cut.narrow.widthPx : 0),
           dy: col.dy,
+          at,
           split: shape,
+          ...(cut ? { cut } : {}),
+          ...(turn ? { turn } : {}),
+        })
+        continue
+      }
+      const el = b.el
+      const table =
+        el.tagName === 'TABLE' && b.tableRows
+          ? columnTableShape(b, cols, k, pages, () => measureTableGrid(el, blockScale(el)))
+          : null
+      if (table) {
+        specs.push({
+          el,
+          ...(widthPx !== undefined ? { widthPx: blockColumnWidth(el, widthPx) } : {}),
+          dx: table.dx + tableLeftPx(el, col.widthPx ?? 0),
+          dy: table.dy,
+          at,
+          table: table.shape,
         })
         continue
       }
@@ -514,6 +639,7 @@ export function columnLayoutSpecs(
         // a turned paragraph's box sits in the tail's column, lifted with the head's
         dx: turn ? cols[k + 1].dx : col.dx,
         dy: col.dy,
+        at,
         ...(cut ? { cut } : {}),
         ...(turn ? { turn } : {}),
       })
@@ -530,7 +656,31 @@ export interface WidthPassState {
   prev: Map<HTMLElement, number>
   /** blocks caught ping-ponging between columns: pinned to the narrower width */
   forced: Map<HTMLElement, number>
+  /** what decided each block's line breaks in the last pass, and in the one before it */
+  wraps: Map<HTMLElement, string>
+  prevWraps: Map<HTMLElement, string>
+  /** the split shapes the last pass applied, by block */
+  splits: Map<HTMLElement, ColumnSplitShape>
+  /** paragraphs caught flipping between two split shapes: held at the one
+   *  that narrows more of their lines, for as long as the engine asks for
+   *  one of the two */
+  forcedSplit: Map<HTMLElement, { shape: ColumnSplitShape; between: string[] }>
+  /** the furthest place down the block list a pass has moved its first width
+   *  to (-1: none yet): the blocks above it have settled */
+  frontier: number
+  /** the last pass moved that place further down: it settled more of the
+   *  document, and its re-pass is not one of the bounded runs */
+  advanced: boolean
+  /** that place has moved down at least once: the document is settling */
+  moved: boolean
+  /** passes in a row whose first moved width sat at that same place */
+  stalls: number
+  /** the first block the last pass moved (null: none) */
+  lead: HTMLElement | null
 }
+
+/** passes a settling document may spend on the block it has reached */
+const MAX_FRONTIER_STALLS = 3
 
 export const newWidthPassState = (): WidthPassState => ({
   sig: '',
@@ -538,6 +688,15 @@ export const newWidthPassState = (): WidthPassState => ({
   last: new Map(),
   prev: new Map(),
   forced: new Map(),
+  wraps: new Map(),
+  prevWraps: new Map(),
+  splits: new Map(),
+  forcedSplit: new Map(),
+  frontier: -1,
+  advanced: false,
+  moved: false,
+  stalls: 0,
+  lead: null,
 })
 
 /** a document edit: the pins and the cycle history belong to the old flow */
@@ -546,6 +705,15 @@ export function resetWidthPassHistory(state: WidthPassState): void {
   state.last = new Map()
   state.prev = new Map()
   state.forced.clear()
+  state.wraps = new Map()
+  state.prevWraps = new Map()
+  state.splits = new Map()
+  state.forcedSplit.clear()
+  state.frontier = -1
+  state.advanced = false
+  state.moved = false
+  state.stalls = 0
+  state.lead = null
 }
 
 /**
@@ -556,11 +724,27 @@ export function resetWidthPassHistory(state: WidthPassState): void {
  * straddling the column boundary may have no fixed point (wide in the first
  * column it is short enough to start in the second, narrow there it is tall
  * enough to start in the first — Word rewraps it mid-paragraph, which one DOM
- * width cannot); once the widths repeat the pass before last, such blocks
- * are pinned to their narrower width, which wraps complete inside either
- * column instead of being clipped by the narrow one. Pins apply to `specs`
- * in place and hold until the caller resets the history (a document edit).
- * Bounded to maxRuns consecutive re-passes.
+ * width cannot); once such a block is back at its width of the pass before
+ * last, it is pinned to its narrower width, which wraps complete inside
+ * either column instead of being clipped by the narrow one. Only the first
+ * block a pass moves can be caught this way, and only when it was the first
+ * one the pass before moved too: the blocks below it change widths because
+ * it moved them, and a pass apart they look the same as a block flipping
+ * (the split shapes below are caught by the same rule). A paragraph cut between
+ * two columns can flip the same way between two split shapes (cut after n
+ * lines its tail leaves a widow and the cut moves up a line; cut there, the
+ * tail is long enough again): it is held at the shape that narrows more of
+ * its lines, the one whose every line fits the column it lands in. Pins apply
+ * to `specs` in place and hold until the caller resets the history (a
+ * document edit).
+ * Bounded to maxRuns consecutive re-passes, not counting the passes that
+ * settle the document further down: a block measured at its landing column's
+ * width moves the blocks after it, so the widths settle a column or two per
+ * pass, and the first width a pass moves sits further down the block list
+ * each time (state.frontier; state.advanced tells the caller; holding a
+ * flipping paragraph counts the same). A long
+ * document takes as many passes as it has seams to settle, and stopping
+ * short leaves the rest of it wrapped for columns it is not in.
  */
 export function widthPassGate(
   state: WidthPassState,
@@ -571,8 +755,18 @@ export function widthPassGate(
     for (const s of specs) {
       const f = state.forced.get(s.el)
       if (f !== undefined && !s.split && s.widthPx !== undefined && s.widthPx > f) s.widthPx = f
+      const held = state.forcedSplit.get(s.el)
+      if (!held || !s.split) continue
+      // held between the two shapes it flipped between only: once the flow
+      // above has moved the paragraph and it is cut somewhere else, it is free
+      if (held.between.includes(splitKey(s.split))) s.split = { ...held.shape }
+      else state.forcedSplit.delete(s.el)
     }
   }
+  const splitKey = (sp: ColumnSplitShape) =>
+    `${Math.round(sp.floatPx)}|${Math.round(sp.heightPx)}/${Math.round(sp.insetPx)}${sp.rtl ? 'r' : ''}`
+  const wrapOf = (s: ColumnBlockPlacement) =>
+    `${Math.round(s.widthPx ?? -1)}${s.split ? `|${Math.round(s.split.heightPx)}/${Math.round(s.split.insetPx)}` : ''}`
   const snapshot = () => new Map(specs.map((s) => [s.el, Math.round(s.widthPx ?? -1)]))
   const sigOf = (m: Map<HTMLElement, number>) => [...m.values()].join(',')
   // a split's float geometry changes line breaks like a width does
@@ -581,29 +775,111 @@ export function widthPassGate(
       ? `|${specs.map((s) => (s.split ? `${Math.round(s.split.heightPx)}/${Math.round(s.split.insetPx)}` : '')).join(',')}`
       : ''
   pin()
+  // the first block whose wrap (its width, or the float shape of its split)
+  // this pass moved: the blocks above it have settled, the ones below it move
+  // because it does
+  const firstMoved = () => specs.findIndex((s) => state.wraps.get(s.el) !== wrapOf(s))
+  // that block, when it was the first one the last pass moved as well: only
+  // then is a wrap back at the pass before last its own doing. A block the
+  // blocks above moved a pass ago looks the same from here
+  const leadIdx = state.wraps.size > 0 ? firstMoved() : -1
+  const flipper = leadIdx >= 0 && specs[leadIdx].el === state.lead ? specs[leadIdx] : undefined
+  // a split shape back at what the pass before last applied, after the last
+  // pass changed it: the paragraph has no shape that reproduces itself
+  let newlyHeld = false
+  for (const s of specs) {
+    if (s !== flipper) continue
+    if (!s.split || state.forcedSplit.has(s.el)) continue
+    const last = state.splits.get(s.el)
+    const now = wrapOf(s)
+    if (!last || !sameSplitColumns(last, s.split)) continue
+    if (now === state.wraps.get(s.el) || now !== state.prevWraps.get(s.el)) continue
+    const shape = narrowerSplit(last, s.split)
+    state.forcedSplit.set(s.el, { shape, between: [splitKey(last), splitKey(s.split)] })
+    s.split = { ...shape }
+    newlyHeld = true
+  }
   let cur = snapshot()
   let sig = sigOf(cur)
+  state.advanced = false
   if (`${sig}${splitSig()}` === state.sig) {
     state.runs = 0
+    state.frontier = -1
+    state.moved = false
+    state.stalls = 0
+    state.lead = null
     return false
   }
-  if (cur.size === state.prev.size && sig === sigOf(state.prev)) {
-    for (const [el, w] of cur) {
-      const before = state.last.get(el)
-      if (before !== undefined && before > 0 && w > 0 && before !== w) {
-        state.forced.set(el, Math.min(w, before))
-      }
+  // that block back at its width of the pass before last, whole both times:
+  // it is the one ping-ponging. The blocks below it are not pinned with it:
+  // they follow wherever it ends up
+  const lead = newlyHeld ? undefined : flipper
+  if (lead && !lead.split) {
+    const now = cur.get(lead.el)
+    const before = state.last.get(lead.el)
+    const whole = (wrap: string | undefined) => wrap !== undefined && !wrap.includes('|')
+    if (
+      now !== undefined &&
+      before !== undefined &&
+      before > 0 &&
+      now > 0 &&
+      before !== now &&
+      state.prev.get(lead.el) === now &&
+      whole(state.wraps.get(lead.el)) &&
+      whole(state.prevWraps.get(lead.el))
+    ) {
+      state.forced.set(lead.el, Math.min(now, before))
+      pin()
+      cur = snapshot()
+      sig = sigOf(cur)
     }
-    pin()
-    cur = snapshot()
-    sig = sigOf(cur)
   }
+  // where the settling has reached; the first comparison only marks where it starts
+  const wraps = new Map(specs.map((s) => [s.el, wrapOf(s)]))
+  const first = firstMoved()
+  if (state.wraps.size > 0 && first > state.frontier) {
+    state.advanced = state.frontier >= 0
+    if (state.advanced) state.moved = true
+    state.frontier = first
+    state.stalls = 0
+  } else if (state.moved && first === state.frontier && state.stalls < MAX_FRONTIER_STALLS) {
+    // the block the settling has reached may need a pass or two of its own
+    // (whole in one column, then cut, then cut a line further)
+    state.stalls++
+    state.advanced = true
+  }
+  // a paragraph just held is a loop taken out: its re-pass is not one of the
+  // runs either (each paragraph is held once)
+  if (newlyHeld) state.advanced = true
+  state.lead = first >= 0 ? specs[first].el : null
+  state.prevWraps = state.wraps
+  state.wraps = wraps
+  state.splits = new Map(specs.flatMap((s) => (s.split ? [[s.el, s.split] as const] : [])))
   state.prev = state.last
   state.last = cur
   state.sig = `${sig}${splitSig()}`
+  if (state.advanced) return true
   if (state.runs >= maxRuns) return false
   state.runs++
   return true
+}
+
+/** two split shapes of one paragraph between the same pair of columns */
+function sameSplitColumns(a: ColumnSplitShape, b: ColumnSplitShape): boolean {
+  return (
+    Math.abs(a.floatPx - b.floatPx) < 0.5 &&
+    !!a.rtl === !!b.rtl &&
+    a.insetPx > 0.5 === b.insetPx > 0.5
+  )
+}
+
+/** of two split shapes, the one that narrows more lines: a narrow tail that
+ *  starts higher, or a narrow head that reaches lower. A line narrowed for a
+ *  column it does not land in still fits there; a wide one in the narrow
+ *  column would run over its neighbour */
+function narrowerSplit(a: ColumnSplitShape, b: ColumnSplitShape): ColumnSplitShape {
+  if (a.insetPx > 0.5) return a.insetPx <= b.insetPx ? a : b
+  return a.heightPx >= b.heightPx ? a : b
 }
 
 /** what decides a block's line breaks among the widths a pass applies, by block */
@@ -639,6 +915,27 @@ export function changedWrapBlocks(
   return changed
 }
 
+/** screen px per CSS px where the block sits (the canvas zoom) */
+function blockScale(el: HTMLElement): number {
+  const root = el.parentElement ?? el
+  return root.offsetWidth > 0 ? root.getBoundingClientRect().width / root.offsetWidth || 1 : 1
+}
+
+/** how far a table starts from the left edge of a column `colW` wide: its own
+ *  indent, or its place when it is centered in the column */
+function tableLeftPx(el: HTMLElement, colW: number): number {
+  const root = el.parentElement
+  if (!root) return 0
+  const scale = blockScale(el)
+  const box = el.getBoundingClientRect()
+  if (el.style.marginLeft.includes('--doc-content-w')) return (colW - box.width / scale) / 2
+  // the translate the last pass gave it is no part of its place
+  const { transform } = getComputedStyle(el)
+  const shift = transform && transform !== 'none' ? new DOMMatrixReadOnly(transform).m41 : 0
+  const inset = parseFloat(getComputedStyle(root).paddingLeft) || 0
+  return (box.left - root.getBoundingClientRect().left) / scale - shift - inset
+}
+
 const isTableBlock = (el: HTMLElement) =>
   el.tagName === 'TABLE' || el.getAttribute('data-doc-protected') === 'table'
 
@@ -672,6 +969,9 @@ function columnCutShape(
   cols: CutCol[],
   k: number,
   anchorOf?: (el: HTMLElement, offsetPx: number) => { node: Node; charOffset: number } | null,
+  /** the block wraps between two columns of different widths (it is measured
+   *  at this, the wider one): one cut, into the next column */
+  splitWidthPx?: number,
 ): ColumnCutShape | undefined {
   const el = b.el
   const col = cols[k]
@@ -682,17 +982,24 @@ function columnCutShape(
   let last = k
   for (let j = k + 1; j < cols.length && cols[j].start < bottom - 0.5; j++) {
     const next = cols[j]
-    if (next.page !== col.page || next.region !== col.region || next.widthPx !== col.widthPx)
+    if (next.page !== col.page || next.region !== col.region || next.widthPx === undefined)
       return undefined
+    if (splitWidthPx === undefined ? next.widthPx !== col.widthPx : j > k + 1) return undefined
     cuts.push(next.start)
     last = j
   }
   // the tail runs past the region's last column (page turn): not realizable
   if (cuts.length === 0 || bottom > cols[last].end + 0.5) return undefined
-  const pitch = cols[k + 1].dx - col.dx
-  for (let j = k + 1; j <= last; j++)
-    if (Math.abs(cols[j].dx - cols[j - 1].dx - pitch) > 0.5) return undefined
-  const box = plainParagraphBox(b, col.widthPx)
+  // the fragments are as wide as the wider column: a narrower head sits at
+  // their right end, so the box starts that much left of the head's column
+  const tailWidthPx = cols[k + 1].widthPx ?? col.widthPx
+  const narrowPx = splitWidthPx === undefined ? 0 : Math.abs(tailWidthPx - col.widthPx)
+  const headNarrow = narrowPx > 0.5 && col.widthPx < tailWidthPx
+  const pitch = cols[k + 1].dx - col.dx + (headNarrow ? narrowPx : 0)
+  if (splitWidthPx === undefined)
+    for (let j = k + 1; j <= last; j++)
+      if (Math.abs(cols[j].dx - cols[j - 1].dx - pitch) > 0.5) return undefined
+  const box = plainParagraphBox(b, splitWidthPx ?? col.widthPx)
   if (!box) return undefined
   const { padTop, lineWidthPx, heightPx } = box
   const elTop = b.top + (b.spaceBeforePx ?? 0)
@@ -703,6 +1010,8 @@ function columnCutShape(
   const offsetsPx = cuts.map((y) => y - elTop)
   const liftsPx = cuts.map((y, i) => y + cols[k + 1 + i].dy - contentTop)
   const anchors = anchorOf ? offsetsPx.map((off) => anchorOf(el, off)) : undefined
+  const headPx = offsetsPx[0] - padTop
+  if (narrowPx > 0.5 && (headPx <= 1 || heightPx - headPx <= 1)) return undefined
   return {
     count: cuts.length + 1,
     lineWidthPx,
@@ -711,6 +1020,15 @@ function columnCutShape(
     offsetsPx,
     liftsPx,
     ...(anchors ? { anchors } : {}),
+    ...(narrowPx > 0.5
+      ? {
+          narrow: {
+            side: headNarrow ? ('head' as const) : ('tail' as const),
+            widthPx: narrowPx,
+            heightPx: headNarrow ? headPx : heightPx - headPx,
+          },
+        }
+      : {}),
   }
 }
 
@@ -806,6 +1124,9 @@ function columnTurnShape(
   k: number,
   next: BlockBox | null | undefined,
   anchorOf?: (el: HTMLElement, offsetPx: number) => { node: Node; charOffset: number } | null,
+  /** the block wraps between two columns of different widths (it is measured
+   *  at this, the wider one) */
+  splitWidthPx?: number,
 ): ColumnTurnShape | undefined {
   const el = b.el
   const col = cols[k]
@@ -819,14 +1140,17 @@ function columnTurnShape(
     tail.page !== col.page + 1 ||
     tail.region !== 0 ||
     tail.section !== col.section ||
-    tail.widthPx !== col.widthPx ||
+    tail.widthPx === undefined ||
+    (splitWidthPx === undefined && tail.widthPx !== col.widthPx) ||
     Math.abs(tail.dy) > 0.5
   )
     return undefined
   const shiftPx = col.dx - tail.dx
   const liftPx = -col.dy
-  const box = plainParagraphBox(b, col.widthPx)
-  if (!box || shiftPx <= box.lineWidthPx || liftPx <= 0.5) return undefined
+  const box = plainParagraphBox(b, splitWidthPx ?? col.widthPx)
+  // the tail's lines keep their own column's width inside the wider box
+  const tailLinePx = box ? box.lineWidthPx - Math.max(col.widthPx - tail.widthPx, 0) : 0
+  if (!box || shiftPx <= tailLinePx || liftPx <= 0.5) return undefined
   const { cs, padTop, heightPx } = box
   const offsetPx = tail.start - (b.top + (b.spaceBeforePx ?? 0))
   const headPx = offsetPx - padTop
@@ -838,6 +1162,10 @@ function columnTurnShape(
   const mt = next?.el ? parseFloat(getComputedStyle(next.el).marginTop) || 0 : 0
   if (mb < 0 || mt < 0) return undefined
   const anchor = anchorOf ? anchorOf(el, offsetPx) : undefined
+  // different widths: the element reaches from the tail column's left to the
+  // head column's right, and the tail float leaves the tail its own width
+  const delta = splitWidthPx === undefined ? 0 : col.widthPx - tail.widthPx
+  if (shiftPx + delta < -0.5) return undefined
   return {
     shiftPx,
     headPx,
@@ -846,6 +1174,9 @@ function columnTurnShape(
     marginBottomPx: (next ? Math.max(mb - mt, 0) : mb) - liftPx,
     offsetPx,
     ...(anchor !== undefined ? { anchor } : {}),
+    ...(Math.abs(delta) > 0.5
+      ? { spanPx: shiftPx + Math.min(delta, 0), tailFloatPx: Math.max(shiftPx + delta, 0) }
+      : {}),
   }
 }
 
@@ -1336,9 +1667,11 @@ export function sectionGeoms(
     const hfOf = (variant: HfVariant) =>
       hf ? hfVariantReservedPx(hf, variant) : { headerPx: 0, footerPx: 0 }
     const bodyHOf = (variant: HfVariant) => {
-      const { headerPx, footerPx } = hfOf(variant)
+      const reserved = hfOf(variant)
       return (
-        twipsToPx(set.pageHeight) - effectiveTopPx(set, headerPx) - effectiveBottomPx(set, footerPx)
+        twipsToPx(set.pageHeight) -
+        effectiveTopPx(set, reserved.headerPx) -
+        bodyBottomPx(set, reserved)
       )
     }
     const firstBodyH = hf && hfHasVariant(hf, 'first') ? bodyHOf('first') : undefined
@@ -1360,12 +1693,12 @@ export function sectionGeoms(
       ...(vertical ? { vertical } : {}),
       topPx: effectiveTopPx(set, hfOf('default').headerPx),
       pageHeightPx: twipsToPx(set.pageHeight),
-      marginBottomPx: effectiveBottomPx(set, hfOf('default').footerPx),
+      marginBottomPx: bodyBottomPx(set, hfOf('default')),
       ...(hf && hfHasVariant(hf, 'first')
-        ? { firstMarginBottomPx: effectiveBottomPx(set, hfOf('first').footerPx) }
+        ? { firstMarginBottomPx: bodyBottomPx(set, hfOf('first')) }
         : {}),
       ...(hf && hfHasVariant(hf, 'even')
-        ? { evenMarginBottomPx: effectiveBottomPx(set, hfOf('even').footerPx) }
+        ? { evenMarginBottomPx: bodyBottomPx(set, hfOf('even')) }
         : {}),
       forceBreak,
       startType: s.startType,

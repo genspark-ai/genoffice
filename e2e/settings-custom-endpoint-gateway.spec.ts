@@ -85,7 +85,7 @@ async function drive(
   await page.getByRole('option', { name: 'Custom', exact: true }).click()
   await page.getByRole('button', { name: 'Add endpoint', exact: true }).click()
   await page.locator('#set-ai-base-url').fill(base)
-  await page.getByLabel('API Key').fill('local-key')
+  await page.getByLabel('API Key', { exact: true }).fill('local-key')
   if (protocol !== 'openai-compatible') {
     await page.getByRole('button', { name: 'API protocol', exact: true }).click()
     await page.getByRole('option', { name: 'Anthropic Messages', exact: true }).click()

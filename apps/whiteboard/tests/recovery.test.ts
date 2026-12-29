@@ -3,13 +3,21 @@ import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { draftPathIn, fileNameOf, readRecovery, recoveryPathFor } from '../src/main/recovery'
-import { blankBoard, encodeBoard, type Board } from '../src/shared/board'
+import { encodeBoard, type Board, type Shape } from '../src/shared/board'
+import { onePage } from './one-page'
 
 const scratch = () => mkdtemp(join(tmpdir(), 'whiteboard-recovery-'))
-const edited = (board: Board): Board => ({
-  ...board,
-  shapes: [{ id: 'a', type: 'rectangle', x: 0, y: 0, width: 100, height: 60, color: '#bfdbfe' }],
-})
+const box: Shape = {
+  id: 'a',
+  type: 'rectangle',
+  x: 0,
+  y: 0,
+  width: 100,
+  height: 60,
+  color: '#bfdbfe',
+  text: '',
+}
+const edited = (board: Board): Board => onePage([box], board.title)
 
 describe('whiteboard recovery copies', () => {
   it('keeps one copy per file path', () => {
@@ -33,10 +41,10 @@ describe('whiteboard recovery copies', () => {
   it('offers a copy that differs from the file, with the time it was written', async () => {
     const dir = await scratch()
     const copy = join(dir, 'copy.whiteboard')
-    const saved = blankBoard('Plan')
+    const saved = onePage([], 'Plan')
     await writeFile(copy, encodeBoard(edited(saved)))
     const found = await readRecovery(copy, saved)
-    expect(found?.board.shapes).toHaveLength(1)
+    expect(found?.board.pages[0].shapes).toHaveLength(1)
     expect(found?.written).toBeGreaterThan(0)
     expect(await readdir(dir)).toEqual(['copy.whiteboard'])
   })
@@ -44,7 +52,7 @@ describe('whiteboard recovery copies', () => {
   it('removes a copy that says what the file says, or cannot be read', async () => {
     const dir = await scratch()
     const copy = join(dir, 'copy.whiteboard')
-    const saved = blankBoard('Plan')
+    const saved = onePage([], 'Plan')
     await writeFile(copy, encodeBoard(saved))
     expect(await readRecovery(copy, saved)).toBeUndefined()
     expect(await readdir(dir)).toEqual([])

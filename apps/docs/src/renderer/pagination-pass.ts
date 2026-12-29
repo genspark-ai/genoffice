@@ -58,7 +58,7 @@ export interface PassContext {
   /** measure as a full-width single flow: the geometry drops column flow to match */
   dropCols: boolean
   /** the canvas paints column regions through the mixed-column painter, which
-   *  realizes paragraph cuts at equal-width LTR column seams (SectionGeom.seamCuts) */
+   *  realizes paragraph cuts at LTR column seams (SectionGeom.seamCuts) */
   seamCuts?: boolean
   /** with seamCuts: the painter also realizes a cut at the page turn from a
    *  section's last column to the first column of its next page (SectionGeom.seamTurns) */
@@ -125,8 +125,8 @@ export function prepareFlow(inputs: PassInputs, ctx: PassContext): PreparedFlow 
     for (const g of geoms) if (g.cols) g.cols = undefined
   } else if (ctx.seamCuts) {
     geoms.forEach((g, i) => {
-      // RTL columns fill right to left: the painter's split shape is LTR only
-      if ((g.cols ?? 1) > 1 && !g.colWidths && !(secList?.[i] && sectionBidi(secList[i]))) {
+      // RTL columns fill right to left: the painter's cut and turn shapes are LTR only
+      if ((g.cols ?? 1) > 1 && !(secList?.[i] && sectionBidi(secList[i]))) {
         g.seamCuts = true
         if (ctx.seamTurns) g.seamTurns = true
       }

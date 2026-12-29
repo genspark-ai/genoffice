@@ -136,13 +136,15 @@ function setFitToPage(xml: string, enabled: boolean): string {
     return xml.replace(pageSetUpPr[0], updated)
   }
   if (!enabled) return xml
-  const sheetPr = /<sheetPr\b[^>]*(\/?)>/.exec(xml)
+  const sheetPr = /<sheetPr\b[^>]*?(\/?)>/.exec(xml)
   if (sheetPr) {
     if (sheetPr[1] === '/') {
       const expanded = `${sheetPr[0].slice(0, -2)}><pageSetUpPr fitToPage="1"/></sheetPr>`
       return xml.replace(sheetPr[0], expanded)
     }
-    const at = sheetPr.index + sheetPr[0].length
+    // CT_SheetPr order: tabColor, outlinePr, pageSetUpPr.
+    const at = xml.indexOf('</sheetPr', sheetPr.index)
+    if (at === -1) throw new PageSetupError('Worksheet has an unclosed sheetPr element.')
     return `${xml.slice(0, at)}<pageSetUpPr fitToPage="1"/>${xml.slice(at)}`
   }
   const worksheetOpen = /<worksheet\b[^>]*>/.exec(xml)

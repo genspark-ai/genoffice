@@ -10,6 +10,7 @@ import JSZip from 'jszip'
 import {
   buildBlankDocx,
   builtInHeadingStyleUpsert,
+  builtInQuickStyleUpsert,
   missingHeadingLevels,
   parseDocx,
   saveDocx,
@@ -80,27 +81,15 @@ describe('missingHeadingLevels', () => {
 })
 
 describe('builtInHeadingStyleUpsert', () => {
-  it('is the blank template heading, based on the document default style', () => {
-    expect(builtInHeadingStyleUpsert(2, 'a')).toEqual({
-      styleId: 'Heading2',
-      type: 'paragraph',
-      name: 'heading 2',
-      basedOn: 'a',
-      next: 'a',
-      quickFormat: true,
-      builtIn: true,
-      pPr: { keepNext: true, spaceBeforeTwips: 240, spaceAfterTwips: 120, outlineLevel: 2 },
-      rPr: { bold: true, sizeHalfPoints: 28 },
-    })
+  it('is the one the Styles pane offers, based on the document default style', () => {
+    const up = builtInHeadingStyleUpsert(2, 'a', true)
+    expect(up).toEqual(builtInQuickStyleUpsert('Heading2', 'a', true))
+    expect(up).toMatchObject({ styleId: 'Heading2', basedOn: 'a', next: 'a' })
   })
 
-  it('needs no default style, and deep levels get the smallest size and tighter spacing', () => {
-    const up = builtInHeadingStyleUpsert(7, undefined)
-    expect(up.basedOn).toBeUndefined()
-    expect(up.next).toBeUndefined()
-    expect(up.pPr?.spaceBeforeTwips).toBe(160)
-    expect(up.pPr?.outlineLevel).toBe(7)
-    expect(up.rPr?.sizeHalfPoints).toBe(22)
+  it('needs no default style, and a level past the last one is the last one', () => {
+    const up = builtInHeadingStyleUpsert(12, undefined, true)
+    expect(up).toMatchObject({ styleId: 'Heading9', basedOn: null, next: null })
   })
 })
 
@@ -133,8 +122,10 @@ describe('saveDocx creates the heading styles a document lacks', () => {
     expect(h1).toContain('<w:qFormat/>')
     expect(h1).toContain('<w:keepNext/>')
     expect(h1).toContain('<w:outlineLvl w:val="0"/>')
-    expect(h1).toContain('<w:b/>')
-    expect(h1).toContain('<w:sz w:val="32"/>')
+    // as Word has it: dark blue, not bold
+    expect(h1).toContain('<w:color w:val="0F4761"/>')
+    expect(h1).toContain('<w:sz w:val="40"/>')
+    expect(h1).not.toContain('<w:b/>')
     // Word's built-in headings are not custom styles
     expect(h1).not.toContain('w:customStyle')
     expect(STYLE_RE('Heading3').exec(styles)?.[0]).toContain('<w:outlineLvl w:val="2"/>')

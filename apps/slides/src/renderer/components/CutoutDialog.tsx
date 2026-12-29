@@ -9,47 +9,60 @@
  * Performance: slider preview computes on a ≤520px downsampled copy to stay smooth; clicking
  * "Apply" recomputes at the original resolution, and representative background colors are always
  * sampled from the original-resolution border.
- * Reuses SettingsModal's .modal-backdrop/.modal styles.
  */
-import React, { useCallback, useEffect, useRef, useState } from 'react'
-import { useEscOverlay } from '../esc-overlay'
+import { useCallback, useEffect, useId, useRef, useState } from 'react'
+import { SUBJECT_TOLERANCE, cutoutGuardOf, rangeAt, type CutoutGuard } from '@genoffice/ui'
 import { removeBackground, sampleBackgroundColors, type PixelImage, type RGB } from '../cutout'
 import { useI18n, type StringKey } from '../i18n/locale'
 import { setImageSource } from '../image-loader'
+import { FieldError } from './FieldError'
+import { useModalDialog } from './modal-dialog'
 
 /** Longest side of the preview canvas (px) */
 const PREVIEW_MAX = 520
 const DEFAULT_TOLERANCE = 30
 
-/** Checkerboard background: visualizes transparent areas */
-const CHECKERBOARD: React.CSSProperties = {
-  background: 'repeating-conic-gradient(#d5d5d5 0% 25%, #ffffff 0% 50%) 0 0 / 16px 16px',
-}
-
 interface Props {
   /** Original image dataUrl (full source, without crop) */
   dataUrl: string
+  /** its size, where known: keeps the preview's room while it loads and when it cannot */
+  size?: { width: number; height: number }
   /** Apply: the background-removed PNG dataUrl (with alpha channel) */
   onApply: (pngDataUrl: string) => void
   onCancel: () => void
 }
 
-export function CutoutDialog({ dataUrl, onApply, onCancel }: Props) {
-  useEscOverlay(true)
+export function CutoutDialog({ dataUrl, size, onApply, onCancel }: Props) {
+  const { titleId, dialogProps } = useModalDialog(onCancel)
   const { t } = useI18n()
   const [tolerance, setTolerance] = useState(DEFAULT_TOLERANCE)
   const [loaded, setLoaded] = useState(false)
   const [error, setError] = useState<StringKey | null>(null)
+  const errorId = useId()
   const [removedPct, setRemovedPct] = useState(0)
   const [applying, setApplying] = useState(false)
+  /** the result takes nearly the whole picture: Apply is refused, or the sentence alone is shown */
+  const [guard, setGuard] = useState<CutoutGuard | null>(null)
+
+  const [room] = useState(() => {
+    if (!size) return null
+    const scale = Math.min(1, PREVIEW_MAX / Math.max(size.width, size.height))
+    return {
+      width: Math.max(1, Math.round(size.width * scale)),
+      height: Math.max(1, Math.round(size.height * scale)),
+    }
+  })
 
   const canvasRef = useRef<HTMLCanvasElement>(null)
+  const rangeRef = useRef<HTMLInputElement>(null)
   /** Original-resolution pixels (used on apply) */
   const fullRef = useRef<PixelImage | null>(null)
   /** Downsampled pixels (for live slider preview) */
   const previewRef = useRef<PixelImage | null>(null)
   /** Representative background colors (sampled from the original-resolution border; shared by preview/apply for consistency) */
   const bgColorsRef = useRef<RGB[]>([])
+  /** judges a result against what the preview shows and what a plain background's tolerance leaves */
+  const guardOfRef = useRef<ReturnType<typeof cutoutGuardOf> | null>(null)
   const rafRef = useRef<number | null>(null)
 
   /** Recompute the preview at the current tolerance and draw it */
@@ -60,6 +73,7 @@ export function CutoutDialog({ dataUrl, onApply, onCancel }: Props) {
     const result = removeBackground(pv, tol, bgColorsRef.current)
     canvas.getContext('2d')!.putImageData(new ImageData(result.data, pv.width, pv.height), 0, 0)
     setRemovedPct(Math.round((result.removedCount / (pv.width * pv.height)) * 100))
+    setGuard(guardOfRef.current?.(result.data) ?? null)
   }, [])
 
   // Load the original → two pixel sets (original resolution + preview resolution), and draw the first preview frame
@@ -71,7 +85,7 @@ export function CutoutDialog({ dataUrl, onApply, onCancel }: Props) {
       const w = img.naturalWidth
       const h = img.naturalHeight
       if (!w || !h) {
-        setError('paneCutoutDecodeFail')
+        setError('paneCutoutLoadFail')
         return
       }
       const grab = (dw: number, dh: number): PixelImage => {
@@ -92,6 +106,18 @@ export function CutoutDialog({ dataUrl, onApply, onCancel }: Props) {
       fullRef.current = full
       previewRef.current = preview
       bgColorsRef.current = sampleBackgroundColors(full)
+      const colors = bgColorsRef.current
+      guardOfRef.current = cutoutGuardOf(
+        preview.data,
+        removeBackground(preview, SUBJECT_TOLERANCE, colors).data,
+        // a scaled-down preview: what it cannot be sure of is asked of the picture itself
+        preview === full
+          ? undefined
+          : {
+              data: full.data,
+              subject: () => removeBackground(full, SUBJECT_TOLERANCE, colors).data,
+            },
+      )
       const canvas = canvasRef.current
       if (canvas) {
         canvas.width = preview.width
@@ -109,9 +135,15 @@ export function CutoutDialog({ dataUrl, onApply, onCancel }: Props) {
     }
   }, [dataUrl, renderPreview])
 
+  // the slider is disabled while the picture loads, so the dialog opened with Cancel focused
+  useEffect(() => {
+    if (loaded) rangeRef.current?.focus()
+  }, [loaded])
+
   // Slider change → recompute the preview coalesced by rAF
   const onTolerance = (v: number) => {
     setTolerance(v)
+    setError(null)
     if (rafRef.current != null) cancelAnimationFrame(rafRef.current)
     rafRef.current = requestAnimationFrame(() => {
       rafRef.current = null
@@ -125,27 +157,26 @@ export function CutoutDialog({ dataUrl, onApply, onCancel }: Props) {
     [],
   )
 
-  // Esc cancels
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault()
-        onCancel()
-      }
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [onCancel])
+  const canApply = loaded && !error && !applying && guard !== 'block'
+  // what went wrong comes first: there is no result to say anything about
+  const said = error ? t(error) : guard ? t('paneCutoutAlmostAll') : null
+  const refused = !!error || guard === 'block'
 
   /** Apply: recompute at original resolution → PNG dataUrl with alpha */
   const apply = () => {
     const full = fullRef.current
-    if (!full || applying) return
+    if (!full || !canApply) return
     setApplying(true)
     // Let "Processing…" render first, then do the recomputation
     window.setTimeout(() => {
       try {
         const result = removeBackground(full, tolerance, bgColorsRef.current)
+        // what is applied is judged itself: the preview may be a frame behind the slider
+        if (guardOfRef.current?.refuses(result.data)) {
+          setGuard('block')
+          setApplying(false)
+          return
+        }
         const c = document.createElement('canvas')
         c.width = full.width
         c.height = full.height
@@ -160,71 +191,66 @@ export function CutoutDialog({ dataUrl, onApply, onCancel }: Props) {
 
   return (
     <div className="modal-backdrop">
-      <div
-        className="modal"
-        style={{ maxWidth: PREVIEW_MAX + 48 }}
-        onClick={(e) => e.stopPropagation()}
-      >
-        <h2>{t('paneCutoutTitle')}</h2>
-        <div
-          style={{
-            ...CHECKERBOARD,
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            minHeight: 160,
-            maxHeight: PREVIEW_MAX,
-            borderRadius: 4,
-            overflow: 'hidden',
-          }}
-        >
-          {error ? (
-            <span
-              style={{
-                color: 'var(--danger)',
-                background: 'var(--surface)',
-                padding: '4px 10px',
-                borderRadius: 4,
-              }}
-            >
-              {t(error)}
-            </span>
-          ) : (
+      <div className="modal dlg cutout-dlg" {...dialogProps}>
+        <h2 id={titleId}>{t('paneCutoutTitle')}</h2>
+        <div className="dlg-body">
+          <div
+            className={`cutout-preview${refused ? ' failed' : ''}`}
+            role="group"
+            aria-labelledby={titleId}
+            aria-describedby={said ? errorId : undefined}
+          >
             <canvas
               ref={canvasRef}
-              style={{
-                maxWidth: '100%',
-                maxHeight: PREVIEW_MAX,
-                display: loaded ? 'block' : 'none',
+              {...room}
+              hidden={!loaded && !room}
+              style={{ visibility: loaded ? undefined : 'hidden' }}
+            />
+            {!loaded && !error && <span className="cutout-message">{t('paneCutoutLoading')}</span>}
+          </div>
+          <FieldError
+            id={errorId}
+            error={said}
+            remark={!refused}
+            sentences={[
+              t('paneCutoutLoadFail'),
+              t('paneCutoutApplyFail'),
+              t('paneCutoutAlmostAll'),
+            ]}
+          />
+          <label className="cutout-tolerance">
+            <span className="dlg-label">{t('paneCutoutTolerance')}</span>
+            <input
+              ref={rangeRef}
+              type="range"
+              min={0}
+              max={100}
+              step={1}
+              value={tolerance}
+              style={rangeAt(tolerance, 0, 100)}
+              disabled={!loaded || applying}
+              onChange={(e) => onTolerance(Number(e.target.value))}
+              onKeyDown={(e) => {
+                if (e.key !== 'Enter') return
+                e.preventDefault()
+                apply()
               }}
             />
-          )}
-          {!loaded && !error && (
-            <span style={{ color: 'var(--text-secondary)' }}>{t('paneCutoutLoading')}</span>
-          )}
-        </div>
-        <label style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 12 }}>
-          <span style={{ whiteSpace: 'nowrap' }}>{t('paneCutoutTolerance')}</span>
-          <input
-            type="range"
-            min={0}
-            max={100}
-            step={1}
-            value={tolerance}
-            disabled={!loaded || applying}
-            onChange={(e) => onTolerance(Number(e.target.value))}
-            style={{ flex: 1 }}
-          />
-          <span style={{ width: 32, textAlign: 'right' }}>{tolerance}</span>
-        </label>
-        <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 4 }}>
-          {t('paneCutoutHint', { pct: removedPct })}
+            <span className="cutout-value">{tolerance}</span>
+          </label>
+          <p className="modal-note">
+            {t('paneCutoutHint')}
+            {/* no result, no percentage; its room stays */}
+            <span style={{ visibility: loaded && !error ? undefined : 'hidden' }}>
+              {t('paneCutoutRemoved', { pct: removedPct })}
+            </span>
+          </p>
         </div>
         <div className="modal-actions">
           <button onClick={onCancel} disabled={applying}>
             {t('paneCancel')}
           </button>
-          <button className="primary" onClick={apply} disabled={!loaded || !!error || applying}>
+          <button className="primary" onClick={apply} disabled={!canApply}>
             {applying ? t('paneCutoutApplying') : t('paneCutoutApply')}
           </button>
         </div>

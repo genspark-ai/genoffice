@@ -7,7 +7,7 @@ import { MAX_PASTED_IMAGE_BYTES } from '../../shared/ipc'
 import { fromRemoteImageUrl, toRemoteImageUrl } from '../../shared/remote-image-url'
 import { t } from '../i18n/locale'
 import { showToast } from '../components/toast-bus'
-import { getImageHostConfig } from '../imageHostCache'
+import { imageHostReady } from '../imageHostCache'
 
 /** Directory of the open .md file; relative image paths resolve against it for display */
 let imageBaseDir: string | null = null
@@ -117,8 +117,7 @@ async function persistAndInsert(
   // a configured image host gets the paste first (genoffice#388); the local
   // assets/ copy is the fallback when it is disabled or the upload fails, so
   // the note stays self-contained even offline
-  const host = await getImageHostConfig()
-  if (host) {
+  if (await imageHostReady()) {
     const up = await window.markdownApi.uploadImage({
       base64,
       ext: EXT_BY_MIME[file.type]!,

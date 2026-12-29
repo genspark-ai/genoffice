@@ -99,10 +99,10 @@ export function buildPositionMatrix(
 }
 
 /// COUNTIFS criteria for the value cells a label matches, mirroring what
-/// COUNTA and AVERAGE look at by position. An upper bound no cell reaches
-/// matches every number while skipping text and blanks.
+/// COUNTA and AVERAGE look at by position. A comparison with a number skips
+/// text and blanks, and the two of them together match every number.
 const NON_BLANK = '<>'
-const ANY_NUMBER = '<1e+307'
+const EVERY_NUMBER = ['<0', '>=0'] as const
 
 /// By left-column labels: rows are matched by their first-column value, in
 /// order of first appearance across areas. `areaLabels` holds each area's
@@ -133,7 +133,15 @@ export function buildLabelMatrix(
   const valueColumns = Math.max(...areas.map((area) => area.columns)) - 1
   const matrix: OutputCell[][] = []
   labels.forEach((label, index) => {
-    const criteria = `$${columnLabel(target.column)}${target.row + index + 1}`
+    const cell = `$${columnLabel(target.column)}${target.row + index + 1}`
+    // A label is matched as the text it is. One that a criterion reads as a comparison
+    // (">100") or a pattern ("East*") is spelt out as "equal to", its marks escaped.
+    // Not with a ~ in it: the grid and Excel read an escaped ~ differently, so that label
+    // stays as it was.
+    const criteria =
+      /^[=<>]|[*?]/.test(label) && !label.includes('~')
+        ? `"="&SUBSTITUTE(SUBSTITUTE(${cell},"*","~*"),"?","~?")`
+        : cell
     const line: OutputCell[] = [{ v: label }]
     for (let column = 0; column < valueColumns; column += 1) {
       const parts = areas
@@ -164,7 +172,7 @@ export function buildLabelMatrix(
           ? sumIfs.join('+')
           : fn === 'count'
             ? countCells(NON_BLANK)
-            : `(${sumIfs.join('+')})/MAX(1,${countCells(ANY_NUMBER)})`
+            : `(${sumIfs.join('+')})/MAX(1,${EVERY_NUMBER.map(countCells).join('+')})`
       line.push({ f: `=${formula}` })
     }
     matrix.push(line)

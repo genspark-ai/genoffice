@@ -8,6 +8,7 @@
 /// the same parts through the sidecar's richdata reader, and recent WPS
 /// builds display Excel pictures in cells.
 
+import { defaultCellStyle } from './xlsx-default-style'
 import {
   allocatePartPath,
   appendRelationship,
@@ -465,7 +466,7 @@ function patchCellAsRichImage(worksheetXml: string, address: string, vm: number)
   const existing = cellPattern.exec(worksheetXml)
   const style = existing
     ? readXmlAttribute(`${existing[1] ?? ''} ${existing[2] ?? ''}`, 's')
-    : undefined
+    : defaultCellStyle(worksheetXml, address)
   const styleAttribute = style === undefined ? '' : ` s="${style}"`
   const replacement = `<c r="${address}"${styleAttribute} t="e" vm="${vm}"><v>#VALUE!</v></c>`
   if (existing) return worksheetXml.replace(cellPattern, () => replacement)

@@ -166,7 +166,9 @@ export const fr = {
   imageResetSize: 'Rétablir la taille',
   imageCutoutTolerance: 'Tolérance',
   imageCutoutHint:
-    "La couleur d'arrière-plan est échantillonnée automatiquement sur les bords de l'image ; plus la tolérance est élevée, plus les couleurs proches sont supprimées. Environ {pct} % des pixels ont été supprimés dans cet aperçu.",
+    "La couleur d'arrière-plan est échantillonnée automatiquement sur les bords de l'image ; plus la tolérance est élevée, plus les couleurs proches sont supprimées.",
+  imageCutoutRemoved: ' Environ {pct} % des pixels ont été supprimés dans cet aperçu.',
+  imageCutoutAlmostAll: "Presque toute l'image serait supprimée ; réduisez la tolérance.",
   imageCropHint:
     'Faites glisser les poignées ou déplacez le cadre pour choisir la zone à conserver ; Entrée pour appliquer, Échap pour annuler',
   imageApply: 'Appliquer',

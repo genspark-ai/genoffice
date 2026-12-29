@@ -43,6 +43,7 @@ import {
 import { planFileTableRegistrations } from './file-tables'
 import { areasIntersect, fileTableArea, liveFileTables, optionsOfTableAdd } from './table-design'
 import { DEFAULT_TABLE_STYLE, builtinTablePalette, tableThemeJson } from './table-styles'
+import { FieldError } from './error-text'
 import { t } from './i18n/locale'
 import type { OoXmlPivotConfig, PivotField } from './PivotDialog'
 import type { PivotDefinition } from '@genoffice/xlsx-gateway/gateway/xlsx-pivot'
@@ -407,7 +408,7 @@ export function applyAiPivotAdd(
   const location = pivotOutputArea(anchor, layout)
   const block = { ...location, startRow: blockAnchor.row }
   if (targetSheetId === op.sheetId && areasOverlap(block, source)) {
-    throw new Error(t('appPivotOverlapSource'))
+    throw new FieldError('target', t('appPivotOverlapSource'))
   }
   const targetMeta = state.file.sheets.find((sheet) => sheet.id === targetSheetId)
   const sessionTarget =
@@ -425,12 +426,12 @@ export function applyAiPivotAdd(
     ) {
       continue
     }
-    if (areasOverlap(block, existing)) throw new Error(t('appPivotOverlapExisting'))
+    if (areasOverlap(block, existing)) throw new FieldError('target', t('appPivotOverlapExisting'))
   }
   for (const pivot of state.editJournal.pivotAdds) {
     if (pivot.sheetId !== targetSheetId || pivot.name === sessionTarget) continue
     if (areasOverlap(block, pivot.location)) {
-      throw new Error(t('appPivotOverlapSession', { name: pivot.name }))
+      throw new FieldError('target', t('appPivotOverlapSession', { name: pivot.name }))
     }
   }
 

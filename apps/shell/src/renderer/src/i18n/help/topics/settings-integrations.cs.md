@@ -24,6 +24,7 @@ Světlý / Tmavý / Podle systému. Volba Podle systému sleduje vzhled operačn
 - **Otevírat panel AI v nových dokumentech** — vypnuto, nový dokument začíná se složeným panelem, na jedno kliknutí.
 - **Automaticky ukládat všechny dokumenty** zapne ve výchozím stavu automatické ukládání v každém editoru; pro jedno okno ho můžete i nadále vypnout.
 - **Vyloučené složky** — soubory v těchto složkách se nezobrazují v nedávných, hledání ani v obnově relace.
+- **Jednotka měření** se nastavuje jednou pro celou aplikaci a řídí se podle ní každý editor; plovoucí čip pro úpravy AI při výběru lze skrýt a dokumenty i poloha okna z poslední relace se při spuštění obnoví.
 - **Umístění pro ukládání** s tlačítkem **Změnit** a **Výchozí aplikace pro dokumenty Office**, aby GenOffice přebíral .docx / .xlsx / .pptx.
 
 ## AI média a vyhledávání
@@ -46,6 +47,7 @@ Nastavení může zaregistrovat GenOffice jako aplikaci pro soubory .docx / .xls
 
 - Nápověda ▸ Informace o softwaru třetích stran: úplný přehled licencí open source dodávaných s aplikací.
 - Nápověda ▸ Zkontrolovat aktualizace…: spustí ruční kontrolu; novější verze vyzve k instalaci.
+- **Tiché aktualizace**: aktualizace se mohou stahovat na pozadí a instalovat při ukončení, nebo lze automatickou kontrolu aktualizací zcela vypnout.
 
 ## Přihlášení ke Genspark
 

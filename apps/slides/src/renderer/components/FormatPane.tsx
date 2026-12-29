@@ -41,7 +41,14 @@ import type {
   SetEffectsPatch,
   TextEffectsPatch,
 } from '../../shared/ipc'
-import { Dropdown, useDismissablePopover } from '@genoffice/ui'
+import {
+  Dropdown,
+  rangeAt,
+  SpinField,
+  useDismissablePopover,
+  useEscapeLayer,
+  type StepDirection,
+} from '@genoffice/ui'
 import {
   DECIMALS,
   EMU_PER,
@@ -55,6 +62,7 @@ import { useI18n } from '../i18n/locale'
 import { unitSuffixes as localUnitSuffixes, useMeasurementUnit } from '../measurement-unit'
 import { pathGradientCanvas } from '../konva-adapter'
 import { ColorWell } from './ColorWell'
+import { ValueField } from './ValueField'
 import { IconSidebarCollapse } from './icons'
 
 /** PPT "Offset: Bottom Right" style defaults for a freshly enabled shadow (60% transparency, 4pt blur, 3pt dist). */
@@ -127,6 +135,57 @@ function galTileShadow(key: string): React.CSSProperties | undefined {
   }
 }
 
+/** A field of the shared lists whose choices are pictures: `picture` on it, the tiles in its list. */
+function PresetGallery({
+  label,
+  now,
+  picture,
+  children,
+}: {
+  readonly label: string
+  /** the current choice, in words */
+  readonly now: string
+  readonly picture: React.ReactNode
+  readonly children: (close: () => void) => React.ReactNode
+}): React.JSX.Element {
+  const [open, setOpen] = useState(false)
+  const wrapRef = useRef<HTMLSpanElement>(null)
+  const close = () => setOpen(false)
+  useDismissablePopover(open, close, { inside: () => [wrapRef.current] })
+  useEscapeLayer(open, close)
+  return (
+    <span ref={wrapRef} className="gs-dd fp-gal">
+      <button
+        type="button"
+        className="gs-dd-btn"
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        aria-label={label}
+        title={now}
+        onClick={() => setOpen((v) => !v)}
+      >
+        {picture}
+        <span className="gs-dd-caret" aria-hidden="true">
+          <svg width="11" height="11" viewBox="0 0 24 24" fill="none">
+            <path
+              d="M5.5 9.25 12 15.75l6.5-6.5"
+              stroke="currentColor"
+              strokeWidth="2.6"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </svg>
+        </span>
+      </button>
+      {open && (
+        <div className="gs-dd-pop fp-gal-pop" role="listbox" aria-label={label}>
+          {children(close)}
+        </div>
+      )}
+    </span>
+  )
+}
+
 /** PPT-style shadow preset gallery: thumbnail trigger + grouped grid of live shadow tiles. */
 function ShadowPresetPicker({
   current,
@@ -136,9 +195,6 @@ function ShadowPresetPicker({
   readonly onPick: (key: string) => void
 }): React.JSX.Element {
   const { t } = useI18n()
-  const [open, setOpen] = useState(false)
-  const wrapRef = useRef<HTMLSpanElement>(null)
-  useDismissablePopover(open, () => setOpen(false), { inside: () => [wrapRef.current] })
   const dirLabel = (dir: string) =>
     dir === 'center'
       ? t('paneEffCenter')
@@ -160,7 +216,7 @@ function ShadowPresetPicker({
           : key.startsWith('in-')
             ? `${t('paneEffInner')}: ${dirLabel(key.slice(3))}`
             : dirLabel(key)
-  const tile = (key: string) => (
+  const tile = (key: string, close: () => void) => (
     <button
       key={key}
       type="button"
@@ -170,7 +226,7 @@ function ShadowPresetPicker({
       title={label(key)}
       className={`fp-galopt${current === key ? ' selected' : ''}`}
       onClick={() => {
-        setOpen(false)
+        close()
         onPick(key)
       }}
     >
@@ -178,43 +234,25 @@ function ShadowPresetPicker({
     </button>
   )
   return (
-    <span ref={wrapRef} className="fp-shadowgal">
-      <button
-        type="button"
-        className="fp-shadowgal-btn"
-        aria-haspopup="listbox"
-        aria-expanded={open}
-        aria-label={t('paneEffPreset')}
-        title={label(current)}
-        onClick={() => setOpen((v) => !v)}
-      >
-        {/* Fixed glyph: the trigger doesn't preview the current pick (matches PPT) */}
-        <span className="fp-galtile fp-galtile-cur" />
-        <span className="gs-dd-caret" aria-hidden="true">
-          <svg width="11" height="11" viewBox="0 0 24 24" fill="none">
-            <path
-              d="M5.5 9.25 12 15.75l6.5-6.5"
-              stroke="currentColor"
-              strokeWidth="2.6"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-          </svg>
-        </span>
-      </button>
-      {open && (
-        <div className="fp-shadowgal-pop" role="listbox" aria-label={t('paneEffPreset')}>
-          <div className="fp-shadowgal-group">{t('paneEffNoShadow')}</div>
-          {tile('none')}
-          <div className="fp-shadowgal-group">{t('paneEffOuter')}</div>
-          <div className="fp-shadowgal-grid">{SHADOW_GAL_OUTER.map((k) => tile(k))}</div>
-          <div className="fp-shadowgal-group">{t('paneEffInner')}</div>
-          <div className="fp-shadowgal-grid">{SHADOW_GAL_INNER.map((k) => tile(k))}</div>
-          <div className="fp-shadowgal-group">{t('paneEffPerspective')}</div>
-          <div className="fp-shadowgal-grid">{SHADOW_GAL_PERSP.map((k) => tile(k))}</div>
-        </div>
+    <PresetGallery
+      label={t('paneEffPreset')}
+      now={label(current)}
+      // a fixed picture: the field does not show the current choice (matches PPT)
+      picture={<span className="fp-galtile fp-galtile-cur" />}
+    >
+      {(close) => (
+        <>
+          <div className="fp-gal-group">{t('paneEffNoShadow')}</div>
+          <div className="fp-gal-grid">{tile('none', close)}</div>
+          <div className="fp-gal-group">{t('paneEffOuter')}</div>
+          <div className="fp-gal-grid">{SHADOW_GAL_OUTER.map((k) => tile(k, close))}</div>
+          <div className="fp-gal-group">{t('paneEffInner')}</div>
+          <div className="fp-gal-grid">{SHADOW_GAL_INNER.map((k) => tile(k, close))}</div>
+          <div className="fp-gal-group">{t('paneEffPerspective')}</div>
+          <div className="fp-gal-grid">{SHADOW_GAL_PERSP.map((k) => tile(k, close))}</div>
+        </>
       )}
-    </span>
+    </PresetGallery>
   )
 }
 
@@ -227,9 +265,6 @@ function ReflectionPresetPicker({
   readonly onPick: (key: string) => void
 }): React.JSX.Element {
   const { t } = useI18n()
-  const [open, setOpen] = useState(false)
-  const wrapRef = useRef<HTMLSpanElement>(null)
-  useDismissablePopover(open, () => setOpen(false), { inside: () => [wrapRef.current] })
   const label = (key: string) => {
     if (key === 'none') return t('paneEffNoReflection')
     const p = REFLECTION_PRESETS.find((x) => x.key === key)
@@ -238,7 +273,7 @@ function ReflectionPresetPicker({
       p.offsetPt ? `${p.offsetPt} ${t('paneFormatPt')}` : t('paneEffReflTouch')
     }`
   }
-  const tile = (key: string) => {
+  const tile = (key: string, close: () => void) => {
     const p = REFLECTION_PRESETS.find((x) => x.key === key)
     const endPos = p?.reflection.endPos ?? 0
     const row = (p?.offsetPt ?? 0) / 4
@@ -252,7 +287,7 @@ function ReflectionPresetPicker({
         title={label(key)}
         className={`fp-galopt${current === key ? ' selected' : ''}`}
         onClick={() => {
-          setOpen(false)
+          close()
           onPick(key)
         }}
       >
@@ -269,42 +304,26 @@ function ReflectionPresetPicker({
     )
   }
   return (
-    <span ref={wrapRef} className="fp-shadowgal">
-      <button
-        type="button"
-        className="fp-shadowgal-btn"
-        aria-haspopup="listbox"
-        aria-expanded={open}
-        aria-label={t('paneEffPreset')}
-        title={label(current)}
-        onClick={() => setOpen((v) => !v)}
-      >
-        {/* Fixed glyph (matches the shadow picker): a tile with a mirrored fade */}
+    <PresetGallery
+      label={t('paneEffPreset')}
+      now={label(current)}
+      // a fixed picture, as on the shadow field: a tile with a mirrored fade
+      picture={
         <span className="fp-refltile fp-refltile-cur">
           <span className="fp-galtile fp-refltile-face" />
           <span className="fp-refltile-fade" style={{ height: 6, marginTop: 1 }} />
         </span>
-        <span className="gs-dd-caret" aria-hidden="true">
-          <svg width="11" height="11" viewBox="0 0 24 24" fill="none">
-            <path
-              d="M5.5 9.25 12 15.75l6.5-6.5"
-              stroke="currentColor"
-              strokeWidth="2.6"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-          </svg>
-        </span>
-      </button>
-      {open && (
-        <div className="fp-shadowgal-pop" role="listbox" aria-label={t('paneEffPreset')}>
-          <div className="fp-shadowgal-group">{t('paneEffNoReflection')}</div>
-          {tile('none')}
-          <div className="fp-shadowgal-group">{t('paneEffPreset')}</div>
-          <div className="fp-shadowgal-grid">{REFLECTION_PRESETS.map((p) => tile(p.key))}</div>
-        </div>
+      }
+    >
+      {(close) => (
+        <>
+          <div className="fp-gal-group">{t('paneEffNoReflection')}</div>
+          <div className="fp-gal-grid">{tile('none', close)}</div>
+          <div className="fp-gal-group">{t('paneEffPreset')}</div>
+          <div className="fp-gal-grid">{REFLECTION_PRESETS.map((p) => tile(p.key, close))}</div>
+        </>
       )}
-    </span>
+    </PresetGallery>
   )
 }
 
@@ -482,21 +501,6 @@ const FOCUS_POINTS: Array<[string, number, number]> = [
   ['↖', 0, 0],
 ]
 
-/** Thin chevron for the width spinner (Lucide-style: currentColor, round caps). */
-function SpinChevron({ up }: { up: boolean }) {
-  return (
-    <svg width="11" height="11" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-      <path
-        d={up ? 'M5.5 14.75 12 8.25l6.5 6.5' : 'M5.5 9.25 12 15.75l6.5-6.5'}
-        stroke="currentColor"
-        strokeWidth="2.6"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  )
-}
-
 /**
  * PPT-style transparency control: slider + a text field showing "<value> %" —
  * the unit is part of the editable text, so selecting digits, digits+unit or
@@ -555,6 +559,14 @@ function SliderControl({
     setText(fmt(clamped))
     send(clamped, true)
   }
+  const step = (direction: StepDirection) => {
+    const num = parseFloat(text)
+    const typed = text !== fmt(cur) && !Number.isNaN(num)
+    const from = typed ? num : cur
+    // at the end of the range already
+    if (!typed && (direction > 0 ? cur >= max : cur <= min)) setText(fmt(cur))
+    else set(from + direction)
+  }
   return (
     <div className="fp-slider">
       <input
@@ -562,12 +574,7 @@ function SliderControl({
         min={min}
         max={max}
         value={Math.round(cur)}
-        // elapsed-track fill: the CSS gradient reads the current position from this var
-        style={
-          {
-            '--fp-pct': `${((cur - min) / Math.max(max - min, 1)) * 100}%`,
-          } as React.CSSProperties
-        }
+        style={rangeAt(cur, min, max)}
         onPointerDown={() => (dragging.current = true)}
         onPointerUp={() => {
           dragging.current = false
@@ -580,11 +587,13 @@ function SliderControl({
           send(v)
         }}
       />
-      <div className="fp-unitstep fp-unitstep-pct" onMouseDown={focusSpinnerField}>
+      <SpinField onStep={step}>
         <input
           type="text"
           inputMode="numeric"
           value={text}
+          // nothing half-typed here: Undo is the deck's
+          data-deck-undo-ready={text === fmt(cur) ? 'true' : undefined}
           onChange={(e) => {
             const raw = e.target.value
             // free-form while editing, but entries beyond the range are rejected as typed
@@ -593,9 +602,13 @@ function SliderControl({
             setText(raw)
           }}
           onKeyDown={(e) => {
-            if (e.key === 'Enter') (e.target as HTMLInputElement).blur()
+            if (e.key !== 'Enter') return
+            // taken here: past the blur it would open the text of the selected shape
+            e.preventDefault()
+            e.currentTarget.blur()
           }}
           onBlur={() => {
+            if (text === fmt(cur)) return
             const num = parseFloat(text)
             if (Number.isNaN(num)) {
               setText(fmt(cur))
@@ -604,25 +617,7 @@ function SliderControl({
             set(num)
           }}
         />
-        <span className="fp-unitstep-btns">
-          <button
-            type="button"
-            aria-label={`+1${unit}`}
-            disabled={cur >= max}
-            onClick={() => set(cur + 1)}
-          >
-            <SpinChevron up />
-          </button>
-          <button
-            type="button"
-            aria-label={`−1${unit}`}
-            disabled={cur <= min}
-            onClick={() => set(cur - 1)}
-          >
-            <SpinChevron up={false} />
-          </button>
-        </span>
-      </div>
+      </SpinField>
     </div>
   )
 }
@@ -639,17 +634,7 @@ function PctControl({ value, onChange }: { value: number; onChange: (pct: number
   )
 }
 
-/** Clicking anywhere in a spinner box except the buttons focuses the field and selects the value. */
-function focusSpinnerField(e: React.MouseEvent<HTMLDivElement>) {
-  const t = e.target as HTMLElement
-  if (t.closest('button') || t.tagName === 'INPUT') return
-  e.preventDefault()
-  const inp = e.currentTarget.querySelector('input')
-  if (inp) {
-    inp.focus()
-    inp.select()
-  }
-}
+const EMU_PER_TWIP = 635
 
 /** PowerPoint's line-width ceiling (pt); larger entries show a validation balloon. */
 const MAX_LINE_PT = 1584
@@ -1455,53 +1440,76 @@ export function FormatPane({
       : objectKey !== undefined && scaleBaseRef.current?.id === objectKey
         ? { w: scaleBaseRef.current.w, h: scaleBaseRef.current.h }
         : null
-  const commitScale = (raw: string, dim: 'w' | 'h') => {
-    const v = parseFloat(raw)
-    if (Number.isNaN(v) || v <= 0 || !box) return
-    sizeCommit({ [dim]: ((scaleBasis ? scaleBasis[dim] : box[dim]) * v) / 100 })
-  }
-  const stepScale = (dir: 1 | -1, dim: 'w' | 'h') => {
-    if (!box) return
-    const basis = scaleBasis ? scaleBasis[dim] : box[dim]
-    const curPct = Math.round((box[dim] / basis) * 100)
-    sizeCommit({ [dim]: (basis * Math.max(1, curPct + dir)) / 100 })
+  /** what Position counts from: the slide's corner, or where the object is when both centres meet */
+  const originOf = (axis: 'x' | 'y') => {
+    const [from, slideSize, size] =
+      axis === 'x' ? [posFromH, slideSizePx?.w, box?.w] : [posFromV, slideSizePx?.h, box?.h]
+    return from === 'center' && slideSize !== undefined ? (slideSize - (size ?? 0)) / 2 : 0
   }
 
-  /** PPT-style value row: label left, "<value> <unit>" spinner box right. */
-  const spinRow = (
-    label: string,
-    display: string,
-    commitText: (raw: string) => void,
-    onStep: (dir: 1 | -1) => void,
-  ) => (
+  /** PPT-style value row: label left, the number with its unit right. */
+  const valueRow = (label: string, field: React.ComponentProps<typeof ValueField>) => (
     <label className="fp-prow" key={label}>
       <span>{label}</span>
-      <div className="fp-unitstep" onMouseDown={focusSpinnerField}>
-        <input
-          key={`${node?.sourceId}:${label}:${display}`}
-          type="text"
-          inputMode="decimal"
-          defaultValue={display}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter') (e.target as HTMLInputElement).blur()
-          }}
-          onBlur={(e) => {
-            const raw = e.target.value.trim()
-            if (raw !== '' && raw !== display) commitText(raw)
-            e.target.value = display
-          }}
-        />
-        <span className="fp-unitstep-btns">
-          <button type="button" aria-label={`${label} +`} onClick={() => onStep(1)}>
-            <SpinChevron up />
-          </button>
-          <button type="button" aria-label={`${label} −`} onClick={() => onStep(-1)}>
-            <SpinChevron up={false} />
-          </button>
-        </span>
-      </div>
+      {/* not the sourceId: an edit can renew it while a value is being typed here */}
+      <ValueField key={`${objectKey}:${label}`} {...field} />
     </label>
   )
+  /** `value` in px, shown in the app-wide unit; `min`: what is typed has to be above it */
+  const lengthRow = (
+    label: string,
+    value: number,
+    onCommit: (px: number) => void,
+    min = -Infinity,
+  ) =>
+    valueRow(label, {
+      value,
+      format: fmtLen,
+      parse: (raw) => {
+        const v = parseLen(raw)
+        return v !== null && v > min ? v : null
+      },
+      next: (from, dir) => from + dir * stepPx,
+      onCommit,
+    })
+  const parseNumber = (raw: string): number | null => {
+    const v = parseFloat(raw)
+    return Number.isNaN(v) ? null : v
+  }
+  const wholeTurn = (deg: number) => ((deg % 360) + 360) % 360
+  const angleField = {
+    format: (v: number) => `${Math.round(v)}°`,
+    parse: (raw: string) => {
+      const v = parseNumber(raw)
+      return v === null ? null : wholeTurn(v)
+    },
+    next: (from: number, dir: StepDirection) => wholeTurn(from + dir),
+  }
+  /** `value` in EMU, shown in points */
+  const pointsRow = (label: string, value: number, onCommit: (emu: number) => void) =>
+    valueRow(label, {
+      value,
+      format: fmtEmuPt,
+      parse: (raw) => {
+        const v = parseNumber(raw)
+        return v === null ? null : ptToEmu(Math.max(0, v))
+      },
+      next: (from, dir) => Math.max(0, from + dir * 12700),
+      onCommit,
+    })
+  const scaleRow = (label: string, dim: 'w' | 'h', size: number) => {
+    const basis = scaleBasis?.[dim] ?? size
+    return valueRow(label, {
+      value: Math.round((size / basis) * 100),
+      format: (v) => `${v}%`,
+      parse: (raw) => {
+        const v = parseNumber(raw)
+        return v !== null && v > 0 ? v : null
+      },
+      next: (from, dir) => Math.max(1, from + dir),
+      onCommit: (v) => sizeCommit({ [dim]: (basis * v) / 100 }),
+    })
+  }
 
   const typeName =
     !node || effectsOnly
@@ -1527,7 +1535,7 @@ export function FormatPane({
     !!shape || !!pic || !!(node?.type === 'chart' && chartData && onChartPointColor)
 
   return (
-    <aside className="format-pane">
+    <aside className="format-pane gs-controls gs-controls-side">
       <div className="ai-panel-header">
         <span className="ai-panel-title">
           {typeName ? t('paneFormatTitleTyped', { type: typeName }) : t('paneFormatTitle')}
@@ -1642,45 +1650,15 @@ export function FormatPane({
               {secHeader(t('paneSizeSection'), sizeOpen, () => setSizeOpen((v) => !v))}
               {sizeOpen && (
                 <>
-                  {spinRow(
-                    t('paneSizeHeight'),
-                    fmtLen(box.h),
-                    (raw) => {
-                      const v = parseLen(raw)
-                      if (v !== null && v > 0) sizeCommit({ h: v })
-                    },
-                    (dir) => sizeCommit({ h: box.h + dir * stepPx }),
-                  )}
-                  {spinRow(
-                    t('paneSizeWidth'),
-                    fmtLen(box.w),
-                    (raw) => {
-                      const v = parseLen(raw)
-                      if (v !== null && v > 0) sizeCommit({ w: v })
-                    },
-                    (dir) => sizeCommit({ w: box.w + dir * stepPx }),
-                  )}
-                  {spinRow(
-                    t('paneSizeRotation'),
-                    `${Math.round(box.rotationDeg)}°`,
-                    (raw) => {
-                      const v = parseFloat(raw)
-                      if (!Number.isNaN(v)) commit({ rotationDeg: ((v % 360) + 360) % 360 })
-                    },
-                    (dir) => commit({ rotationDeg: (((box.rotationDeg + dir) % 360) + 360) % 360 }),
-                  )}
-                  {spinRow(
-                    t('paneSizeScaleH'),
-                    `${Math.round((box.h / (scaleBasis?.h ?? box.h)) * 100)}%`,
-                    (raw) => commitScale(raw, 'h'),
-                    (dir) => stepScale(dir, 'h'),
-                  )}
-                  {spinRow(
-                    t('paneSizeScaleW'),
-                    `${Math.round((box.w / (scaleBasis?.w ?? box.w)) * 100)}%`,
-                    (raw) => commitScale(raw, 'w'),
-                    (dir) => stepScale(dir, 'w'),
-                  )}
+                  {lengthRow(t('paneSizeHeight'), box.h, (h) => sizeCommit({ h }), 0)}
+                  {lengthRow(t('paneSizeWidth'), box.w, (w) => sizeCommit({ w }), 0)}
+                  {valueRow(t('paneSizeRotation'), {
+                    ...angleField,
+                    value: box.rotationDeg,
+                    onCommit: (rotationDeg) => commit({ rotationDeg }),
+                  })}
+                  {scaleRow(t('paneSizeScaleH'), 'h', box.h)}
+                  {scaleRow(t('paneSizeScaleW'), 'w', box.w)}
                   <label className="fp-checkrow">
                     <input
                       type="checkbox"
@@ -1707,29 +1685,13 @@ export function FormatPane({
               {secHeader(t('panePosSection'), posOpen, () => setPosOpen((v) => !v))}
               {posOpen && (
                 <>
-                  {spinRow(
-                    t('panePosH'),
-                    fmtLen(
-                      posFromH === 'center' && slideSizePx
-                        ? box.x + box.w / 2 - slideSizePx.w / 2
-                        : box.x,
-                    ),
-                    (raw) => {
-                      const v = parseLen(raw)
-                      if (v === null) return
-                      commit({
-                        x:
-                          posFromH === 'center' && slideSizePx
-                            ? slideSizePx.w / 2 + v - box.w / 2
-                            : v,
-                      })
-                    },
-                    (dir) => commit({ x: box.x + dir * stepPx }),
+                  {lengthRow(t('panePosH'), box.x - originOf('x'), (v) =>
+                    commit({ x: v + originOf('x') }),
                   )}
                   <div className="fp-prow">
                     <span>{t('panePosFrom')}</span>
                     <Dropdown
-                      className="fp-dd-narrow"
+                      className="fp-dd-wide"
                       value={posFromH}
                       ariaLabel={t('panePosFrom')}
                       options={(
@@ -1741,29 +1703,13 @@ export function FormatPane({
                       onPick={setPosFromH}
                     />
                   </div>
-                  {spinRow(
-                    t('panePosV'),
-                    fmtLen(
-                      posFromV === 'center' && slideSizePx
-                        ? box.y + box.h / 2 - slideSizePx.h / 2
-                        : box.y,
-                    ),
-                    (raw) => {
-                      const v = parseLen(raw)
-                      if (v === null) return
-                      commit({
-                        y:
-                          posFromV === 'center' && slideSizePx
-                            ? slideSizePx.h / 2 + v - box.h / 2
-                            : v,
-                      })
-                    },
-                    (dir) => commit({ y: box.y + dir * stepPx }),
+                  {lengthRow(t('panePosV'), box.y - originOf('y'), (v) =>
+                    commit({ y: v + originOf('y') }),
                   )}
                   <div className="fp-prow">
                     <span>{t('panePosFrom')}</span>
                     <Dropdown
-                      className="fp-dd-narrow"
+                      className="fp-dd-wide"
                       value={posFromV}
                       ariaLabel={t('panePosFrom')}
                       options={(
@@ -1786,7 +1732,7 @@ export function FormatPane({
               {picOpen && pictureAdjust && pic && (
                 <>
                   <div className="fp-prow">
-                    <span className="fp-plabel">{t('panePicTransparency')}</span>
+                    <span>{t('panePicTransparency')}</span>
                     <SliderControl
                       value={Math.round((1 - (pic.opacity ?? 1)) * 100)}
                       min={0}
@@ -1796,7 +1742,7 @@ export function FormatPane({
                     />
                   </div>
                   <div className="fp-prow">
-                    <span className="fp-plabel">{t('panePicSaturation')}</span>
+                    <span>{t('panePicSaturation')}</span>
                     <SliderControl
                       value={Math.round((pic.imgEffects?.saturation ?? 1) * 100)}
                       min={0}
@@ -1806,7 +1752,7 @@ export function FormatPane({
                     />
                   </div>
                   <div className="fp-prow">
-                    <span className="fp-plabel">{t('panePicTemperature')}</span>
+                    <span>{t('panePicTemperature')}</span>
                     <SliderControl
                       value={pic.imgEffects?.colorTemp ?? 6500}
                       min={1500}
@@ -1816,29 +1762,23 @@ export function FormatPane({
                     />
                   </div>
                   <div className="fp-prow">
-                    <span className="fp-plabel">{t('panePicArtistic')}</span>
-                    <select
-                      className="fp-select"
-                      aria-label={t('panePicArtistic')}
-                      value={pic.imgEffects?.artistic?.name ?? ''}
-                      onChange={(e) =>
-                        pictureAdjust.onEffects({
-                          artistic: e.target.value
-                            ? { name: e.target.value as ArtisticName }
-                            : null,
-                        })
+                    <span>{t('panePicArtistic')}</span>
+                    <Dropdown<ArtisticName | ''>
+                      typeToPick
+                      value={(pic.imgEffects?.artistic?.name as ArtisticName | undefined) ?? ''}
+                      ariaLabel={t('panePicArtistic')}
+                      options={ARTISTIC_PRESETS.map((p) => ({
+                        value: p.name ?? '',
+                        label: t(p.label),
+                      }))}
+                      onPick={(name) =>
+                        pictureAdjust.onEffects({ artistic: name ? { name } : null })
                       }
-                    >
-                      {ARTISTIC_PRESETS.map((p) => (
-                        <option key={p.label} value={p.name ?? ''}>
-                          {t(p.label)}
-                        </option>
-                      ))}
-                    </select>
+                    />
                   </div>
                   {pic.imgEffects?.artistic && (
                     <div className="fp-prow">
-                      <span className="fp-plabel">{t('panePicTransparencyLabel')}</span>
+                      <span>{t('panePicTransparencyLabel')}</span>
                       <SliderControl
                         value={Math.round((pic.imgEffects.artistic.trans ?? 0) * 100)}
                         min={0}
@@ -1857,7 +1797,7 @@ export function FormatPane({
                   )}
                   <div className="fp-prow fp-prow-end">
                     <button
-                      className="fp-btn"
+                      className="gs-btn"
                       disabled={!pic.imgEffects}
                       onClick={() =>
                         pictureAdjust.onEffects({
@@ -1874,11 +1814,11 @@ export function FormatPane({
               )}
               {picOpen && (
                 <div className="fp-prow fp-prow-end">
-                  <button className="fp-btn" onClick={() => onPictureCrop?.()}>
+                  <button className="gs-btn" onClick={() => onPictureCrop?.()}>
                     {t('paneFormatCrop')}
                   </button>
                   <button
-                    className="fp-btn"
+                    className="gs-btn"
                     disabled={!pictureCanCutout}
                     data-tip={pictureCanCutout ? t('paneFormatCutoutTip') : t('paneFormatCutoutNA')}
                     onClick={() => onPictureCutout?.()}
@@ -2015,11 +1955,10 @@ export function FormatPane({
                       {curPath === 'linear' && (
                         <div className="fp-prow">
                           <span>{t('paneGradientAngle')}</span>
-                          <div className={`fp-angle ${curPath !== 'linear' ? 'off' : ''}`}>
+                          <div className="fp-angle">
                             <button
                               type="button"
                               className="fp-dial"
-                              disabled={curPath !== 'linear'}
                               aria-label={t('paneGradientAngle')}
                               onPointerDown={onDialDown}
                             >
@@ -2028,64 +1967,29 @@ export function FormatPane({
                                 style={{ transform: `rotate(${curAngle}deg) translateX(6px)` }}
                               />
                             </button>
-                            <div className="fp-stepper">
-                              <button
-                                type="button"
-                                disabled={curPath !== 'linear'}
-                                aria-label="−10°"
-                                onClick={() =>
-                                  applyGradient({ angleDeg: normAngle(curAngle - 10) })
-                                }
-                              >
-                                −
-                              </button>
-                              <input
-                                key={`${node.sourceId}:gang:${curAngle}`}
-                                type="number"
-                                min={0}
-                                max={359.9}
-                                step={1}
-                                defaultValue={curAngle}
-                                // width hugs the text ('.' ≈ half a digit), so the value+° group truly centers
-                                style={{
-                                  width: `${
-                                    String(curAngle).replace(/[^0-9]/g, '').length +
-                                    (String(curAngle).includes('.') ? 0.5 : 0) +
-                                    0.2
-                                  }ch`,
-                                }}
-                                disabled={curPath !== 'linear'}
-                                onKeyDown={(e) => {
-                                  if (e.key === 'Enter') (e.target as HTMLInputElement).blur()
-                                }}
-                                onBlur={(e) => {
-                                  const v = Number(e.target.value)
-                                  if (!Number.isNaN(v)) applyGradient({ angleDeg: normAngle(v) })
-                                }}
-                              />
-                              <span className="fp-stepper-deg">°</span>
-                              <button
-                                type="button"
-                                disabled={curPath !== 'linear'}
-                                aria-label="+10°"
-                                onClick={() =>
-                                  applyGradient({ angleDeg: normAngle(curAngle + 10) })
-                                }
-                              >
-                                ＋
-                              </button>
-                            </div>
+                            <ValueField
+                              key={`${objectKey}:gang`}
+                              value={curAngle}
+                              format={(v) => `${v}°`}
+                              parse={(raw) => {
+                                const v = parseNumber(raw)
+                                return v === null ? null : normAngle(v)
+                              }}
+                              next={(from, dir) => normAngle(from + dir * 10)}
+                              keyNext={(from, dir) => normAngle(from + dir)}
+                              onCommit={(angleDeg) => applyGradient({ angleDeg })}
+                            />
                           </div>
                         </div>
                       )}
                       <div className="fp-prow">
                         <span>{t('paneGradientStops')}</span>
                         <div className="fp-btnrow">
-                          <button className="fp-btn" onClick={addStop} aria-label="+">
+                          <button className="gs-btn icon" onClick={addStop} aria-label="+">
                             ＋
                           </button>
                           <button
-                            className="fp-btn"
+                            className="gs-btn icon"
                             disabled={gradStops.length <= 2}
                             onClick={removeStop}
                             aria-label="−"
@@ -2133,21 +2037,16 @@ export function FormatPane({
                           }
                         />
                       </div>
-                      {spinRow(
-                        t('paneGradientPos'),
-                        `${Math.round(selStop.pos * 100)}%`,
-                        (raw) => {
-                          const v = parseFloat(raw)
-                          if (!Number.isNaN(v))
-                            setStop(selStopIdx, { pos: Math.max(0, Math.min(100, v)) / 100 })
+                      {valueRow(t('paneGradientPos'), {
+                        value: Math.round(selStop.pos * 100),
+                        format: (v) => `${v}%`,
+                        parse: (raw) => {
+                          const v = parseNumber(raw)
+                          return v === null ? null : Math.max(0, Math.min(100, v))
                         },
-                        (dir) => {
-                          const cur = Math.round(selStop.pos * 100)
-                          setStop(selStopIdx, {
-                            pos: Math.max(0, Math.min(100, cur + dir)) / 100,
-                          })
-                        },
-                      )}
+                        next: (from, dir) => Math.max(0, Math.min(100, from + dir)),
+                        onCommit: (v) => setStop(selStopIdx, { pos: v / 100 }),
+                      })}
                       <label className="fp-prow">
                         <span>{t('ribbonTransparency')}</span>
                         <PctControl
@@ -2161,7 +2060,7 @@ export function FormatPane({
                   )}
                   {fillKind === 'image' && onImageFill && (
                     <div className="fp-prow fp-prow-end">
-                      <button className="fp-btn" onClick={() => onImageFill(node.sourceId)}>
+                      <button className="gs-btn" onClick={() => onImageFill(node.sourceId)}>
                         {t('paneFormatImageFill')}
                       </button>
                     </div>
@@ -2184,7 +2083,8 @@ export function FormatPane({
                 ).map(([k, label]) => (
                   <button
                     key={k}
-                    className={`fp-btn ${(shape.text?.anchor ?? 'top') === k ? 'active' : ''}`}
+                    className="gs-btn"
+                    aria-pressed={(shape.text?.anchor ?? 'top') === k}
                     onClick={() => onTextAnchor(node.sourceId, k)}
                   >
                     {label}
@@ -2267,27 +2167,10 @@ export function FormatPane({
                           }
                         />
                       </div>
-                      {spinRow(
-                        t('paneGradientAngle'),
-                        `${Math.round(strokeGradient.angleDeg)}°`,
-                        (raw) => {
-                          const v = parseFloat(raw)
-                          if (!Number.isNaN(v))
-                            commitStroke(
-                              node.sourceId,
-                              {
-                                gradient: {
-                                  ...strokeGradEdge(
-                                    'from',
-                                    toHex6(strokeGradient.stops[0]?.color ?? strokeColor),
-                                  ),
-                                  angleDeg: ((v % 360) + 360) % 360,
-                                },
-                              },
-                              true,
-                            )
-                        },
-                        (dir) =>
+                      {valueRow(t('paneGradientAngle'), {
+                        ...angleField,
+                        value: Math.round(strokeGradient.angleDeg),
+                        onCommit: (angleDeg) =>
                           commitStroke(
                             node.sourceId,
                             {
@@ -2296,97 +2179,45 @@ export function FormatPane({
                                   'from',
                                   toHex6(strokeGradient.stops[0]?.color ?? strokeColor),
                                 ),
-                                angleDeg:
-                                  (((Math.round(strokeGradient.angleDeg) + dir) % 360) + 360) % 360,
+                                angleDeg,
                               },
                             },
                             true,
                           ),
-                      )}
+                      })}
                     </>
                   )}
                   {stroke && (
                     <>
                       <label className="fp-prow">
                         <span>{t('paneLineWidth')}</span>
-                        <div className="fp-unitstep" onMouseDown={focusSpinnerField}>
+                        <div className="fp-limit">
                           {widthLimitTip && (
                             <div className="fp-limit-tip" role="alert">
                               {t('paneLineWidthMax', { max: MAX_LINE_PT.toLocaleString() })}
                             </div>
                           )}
-                          <input
-                            key={`${node.sourceId}:sw:${strokeWidthPt}`}
-                            type="text"
-                            inputMode="decimal"
-                            defaultValue={`${strokeWidthPt} ${t('paneFormatPt')}`}
-                            onChange={(e) => {
-                              // PPT blocks entries over 1584pt as they are typed: the
-                              // offending keystroke is reverted and a balloon flashes
-                              const raw = e.target.value
-                              const v = parseFloat(raw)
-                              if (!Number.isNaN(v) && v > MAX_LINE_PT) {
-                                e.target.value =
-                                  e.target.dataset['prev'] ??
-                                  `${strokeWidthPt} ${t('paneFormatPt')}`
-                                flashWidthLimitTip()
-                              } else {
-                                e.target.dataset['prev'] = raw
-                                setWidthLimitTip(false)
-                              }
+                          <ValueField
+                            key={`${objectKey}:sw`}
+                            value={strokeWidthPt}
+                            format={(v) => `${v} ${t('paneFormatPt')}`}
+                            parse={(raw) => {
+                              const v = parseNumber(raw)
+                              return v !== null && v > 0 && v <= MAX_LINE_PT ? v : null
                             }}
-                            onKeyDown={(e) => {
-                              if (e.key === 'Enter') (e.target as HTMLInputElement).blur()
+                            next={(from, dir) =>
+                              Math.max(0.25, Math.min(MAX_LINE_PT, from + dir * 0.25))
+                            }
+                            // PPT blocks entries over 1584pt as they are typed: the
+                            // offending keystroke is reverted and a balloon flashes
+                            refuse={(raw) => {
+                              const over = (parseNumber(raw) ?? 0) > MAX_LINE_PT
+                              if (over) flashWidthLimitTip()
+                              else setWidthLimitTip(false)
+                              return over
                             }}
-                            onBlur={(e) => {
-                              const v = parseFloat(e.target.value)
-                              if (!Number.isNaN(v) && v > 0 && v <= MAX_LINE_PT)
-                                commitStroke(node.sourceId, { widthPt: v }, true)
-                              else e.target.value = `${strokeWidthPt} ${t('paneFormatPt')}`
-                            }}
+                            onCommit={(widthPt) => commitStroke(node.sourceId, { widthPt }, true)}
                           />
-                          <span className="fp-unitstep-btns">
-                            <button
-                              type="button"
-                              aria-label={`+0.25 ${t('paneFormatPt')}`}
-                              disabled={
-                                (strokeDraft.current?.widthPt ?? strokeWidthPt) >= MAX_LINE_PT
-                              }
-                              onClick={() =>
-                                commitStroke(
-                                  node.sourceId,
-                                  {
-                                    widthPt: Math.min(
-                                      MAX_LINE_PT,
-                                      (strokeDraft.current?.widthPt ?? strokeWidthPt) + 0.25,
-                                    ),
-                                  },
-                                  true,
-                                )
-                              }
-                            >
-                              <SpinChevron up />
-                            </button>
-                            <button
-                              type="button"
-                              aria-label={`−0.25 ${t('paneFormatPt')}`}
-                              disabled={(strokeDraft.current?.widthPt ?? strokeWidthPt) <= 0.25}
-                              onClick={() =>
-                                commitStroke(
-                                  node.sourceId,
-                                  {
-                                    widthPt: Math.max(
-                                      0.25,
-                                      (strokeDraft.current?.widthPt ?? strokeWidthPt) - 0.25,
-                                    ),
-                                  },
-                                  true,
-                                )
-                              }
-                            >
-                              <SpinChevron up={false} />
-                            </button>
-                          </span>
                         </div>
                       </label>
                       <div className="fp-prow">
@@ -2584,24 +2415,22 @@ export function FormatPane({
                       ['b', 'paneInsetB'],
                     ] as const
                   ).map(([side, key]) =>
-                    spinRow(
-                      t(key),
-                      fmtLen(shape.text!.insets[side]),
-                      (raw) => {
+                    valueRow(t(key), {
+                      value: pxToEmu(shape.text!.insets[side]),
+                      format: (emu) => formatLength(emu / EMU_PER_TWIP, unit, unitSuffixes[unit]),
+                      parse: (raw) => {
                         const emu = parseLengthEmu(raw, unit, unitSuffixes)
-                        if (emu !== null && emu >= 0)
-                          onTextBodyProps(node.sourceId, { insets: { [side]: emu } })
+                        return emu !== null && emu >= 0 ? emu : null
                       },
-                      (dir) => {
+                      next: (from, dir) => {
                         // step from the shown (rounded) value so clicks land on round numbers
-                        const cur = toUnit(toTwips(shape.text!.insets[side]), unit)
-                        const next = Math.max(0, cur + dir * UNIT_STEP[unit])
-                        const rounded = Number(next.toFixed(DECIMALS[unit]))
-                        onTextBodyProps(node.sourceId, {
-                          insets: { [side]: Math.round(rounded * EMU_PER[unit]) },
-                        })
+                        const shownValue = toUnit(from / EMU_PER_TWIP, unit)
+                        const next = Math.max(0, shownValue + dir * UNIT_STEP[unit])
+                        return Math.round(Number(next.toFixed(DECIMALS[unit])) * EMU_PER[unit])
                       },
-                    ),
+                      onCommit: (emu) =>
+                        onTextBodyProps(node.sourceId, { insets: { [side]: emu } }),
+                    }),
                   )}
                   <label className="fp-checkrow">
                     <input
@@ -2856,15 +2685,8 @@ export function FormatPane({
                       }
                     />
                   </label>
-                  {spinRow(
-                    t('paneEffSize'),
-                    fmtEmuPt(glowVals?.radius ?? 0),
-                    (raw) => {
-                      const v = parseFloat(raw)
-                      if (!Number.isNaN(v)) commitGlow({ radius: ptToEmu(Math.max(0, v)) })
-                    },
-                    (dir) =>
-                      commitGlow({ radius: Math.max(0, (glowVals?.radius ?? 0) + dir * 12700) }),
+                  {pointsRow(t('paneEffSize'), glowVals?.radius ?? 0, (radius) =>
+                    commitGlow({ radius }),
                   )}
                 </>
               )}
@@ -2896,14 +2718,8 @@ export function FormatPane({
                           }
                         />
                       </div>
-                      {spinRow(
-                        t('paneEffContourSize'),
-                        fmtEmuPt(curContour().w),
-                        (raw) => {
-                          const v = parseFloat(raw)
-                          if (!Number.isNaN(v)) commitContour({ w: ptToEmu(Math.max(0, v)) })
-                        },
-                        (dir) => commitContour({ w: Math.max(0, curContour().w + dir * 12700) }),
+                      {pointsRow(t('paneEffContourSize'), curContour().w, (w) =>
+                        commitContour({ w }),
                       )}
                     </>
                   )}

@@ -6,6 +6,7 @@
  * window-capture listener claims image-only transfers before it runs.
  */
 import { isGridKeyTarget } from './clear-selection-keyboard'
+import { isModalOpen } from './global-shortcuts'
 export const PICTURE_MAX_BYTES = 20 * 1024 * 1024
 const PICTURE_MEDIA_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif'])
 
@@ -128,6 +129,8 @@ export function installPictureTransfer(
     if (!file) return
     event.preventDefault()
     event.stopImmediatePropagation()
+    // a press beside an open dialog leaves the focus on the page
+    if (isModalOpen()) return
     host.insert(file, null)
   }
   const onDragOver = (event: DragEvent): void => {

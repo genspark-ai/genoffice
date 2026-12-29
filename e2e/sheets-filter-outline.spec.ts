@@ -1,6 +1,7 @@
 import { test, expect } from '@playwright/test'
 import type { Page } from '@playwright/test'
 import { launchShell, closeAndSaveVideo, waitForPageWithUrl, screenshotPath } from './helpers'
+import { cellRect, gridOrigin } from './sheets-grid'
 
 // the preload exposes window.__genofficeDebug only under this env var
 process.env.GENOFFICE_DEBUG_HOOKS = '1'
@@ -12,24 +13,17 @@ interface CellRect {
   bottom: number
 }
 
-function cellRect(page: Page, row: number, column: number): Promise<CellRect> {
-  return page.evaluate(
-    ([r, c]) => {
-      const debug = (window as unknown as Record<string, unknown>).__genofficeDebug as {
-        univerAPI: { getActiveWorkbook(): { getActiveSheet(): unknown } }
-      }
-      const sheet = debug.univerAPI.getActiveWorkbook().getActiveSheet() as {
-        getRange(row: number, column: number): { getCellRect(): CellRect }
-      }
-      const { left, top, right, bottom } = sheet.getRange(r, c).getCellRect()
-      return { left, top, right, bottom }
-    },
-    [row, column],
-  )
+/** a cell's box in canvas pixels, as drawn */
+async function drawnRect(page: Page, row: number, column: number): Promise<CellRect> {
+  const origin = await gridOrigin(page)
+  const rect = await cellRect(page, row, column)
+  const left = rect.x - origin.x
+  const top = rect.y - origin.y
+  return { left, top, right: left + rect.width, bottom: top + rect.height }
 }
 
 /**
- * Largest channel spread over a band of the worksheet canvas (sheet coords):
+ * Largest channel spread over a band of the worksheet canvas (canvas pixels):
  * gridlines, text and the page are grey, a SelectionControl border is not.
  */
 function maxSpread(page: Page, x: number, y: number, w: number, h: number): Promise<number> {
@@ -168,11 +162,11 @@ test.describe('sheets: no outline around a filtered range', () => {
 
       // positive control: the parked active cell's own selection border is
       // what the filter outline looked like, and the probe must see it
-      const parked = await cellRect(sheets, 19, 7)
+      const parked = await drawnRect(sheets, 19, 7)
       expect(await bottomEdge(sheets, parked)).toBeGreaterThan(80)
 
-      const topLeft = await cellRect(sheets, 0, 0)
-      const bottomRight = await cellRect(sheets, 2, 1)
+      const topLeft = await drawnRect(sheets, 0, 0)
+      const bottomRight = await drawnRect(sheets, 2, 1)
       const range = {
         left: topLeft.left,
         top: topLeft.top,

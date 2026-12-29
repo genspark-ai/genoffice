@@ -142,6 +142,11 @@ describe('an insert into a sheet with ranges down to its end', () => {
     )
   })
 
+  it('counts from the top of a range that is written from the bottom up', () => {
+    const rule = format('A1048576:A1', 'A1&lt;&gt;A1048576')
+    expect(applyStructuralOps(rule, [insertRows(7, 1)], 'Data')).toBe(rule)
+  })
+
   it.each([
     ['a value', '<row r="1048576"><c r="A1048576"><v>7</v></c></row>', INSERT_ROW],
     ['a formula', '<row r="1"><c r="XFD1" s="2"><f>1+1</f><v>2</v></c></row>', INSERT_COLUMN],

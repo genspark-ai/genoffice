@@ -1,0 +1,117 @@
+/* Sheets dialogs, layout of their own: data: sort, tables, names, links, pivot, find. The shared look is in dialogs.css. */
+
+/* Sort: Sort by / Then by in front of the Column and Order lists */
+.sort-dlg-levels {
+  display: grid;
+  grid-template-columns: max-content minmax(200px, 1fr) minmax(120px, max-content);
+  gap: 8px;
+  align-items: center;
+  margin-top: 14px;
+}
+
+.modal.dlg .sort-dlg-levels .dlg-label {
+  padding: 0;
+}
+
+.sort-dlg-head {
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.sort-dlg-column {
+  grid-column: 2;
+}
+
+/* as in Excel, the headers check box ends above the table's right edge */
+.sort-dlg .dlg-check-list {
+  justify-items: end;
+}
+
+/* Sort Warning: the sentence, then the two answers */
+.sort-warning-dialog .dlg-message + .dlg-check-list {
+  margin-top: 14px;
+}
+
+/* Create Table, Resize Table */
+.table-range-dlg .dlg-above + .dlg-check-list {
+  margin-top: 14px;
+}
+
+/* Row Height, Column Width */
+.modal.dlg.axis-size-dlg .dlg-panel {
+  grid-template-columns: max-content minmax(170px, 1fr);
+}
+
+/* its one field is the last thing over the buttons, whose gap takes part of the error's line */
+.modal.dlg.axis-size-dlg .dlg-error-slot {
+  margin-bottom: -9px;
+}
+
+/* Chart title, axis title */
+.modal.dlg.chart-text-dlg .dlg-one {
+  grid-template-columns: max-content minmax(260px, 1fr);
+}
+
+/* Insert Link */
+.modal.dlg.cell-link-dlg .dlg-one {
+  grid-template-columns: max-content minmax(320px, 1fr);
+}
+
+/* Go To */
+.goto-dlg .dlg-list {
+  height: 150px;
+}
+
+.modal.dlg.goto-dlg .dlg-list > button {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 24px;
+}
+
+.goto-dlg-ref {
+  color: var(--text-secondary);
+}
+
+.goto-dlg .dlg-above + .dlg-above {
+  margin-top: 14px;
+}
+
+/* Name Manager */
+.name-manager-dlg .dlg-table {
+  max-height: 200px;
+  margin-bottom: 18px;
+}
+
+.name-manager-dlg .dlg-table td {
+  max-width: 260px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.name-manager-dlg .dlg-table tbody tr:focus-visible {
+  outline: 2px solid var(--dlg-focus-ring);
+  outline-offset: -2px;
+}
+
+.modal.dlg .dlg-table .name-manager-none,
+.modal.dlg .dlg-table .name-manager-none:hover {
+  background: none;
+  color: var(--text-secondary);
+}
+
+.name-manager-add {
+  justify-self: end;
+  margin-top: 8px;
+}
+
+.name-manager-buttons {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+/* Create PivotTable: the fields of both groups line up */
+.modal.dlg.create-pivot-dlg .dlg-panel {
+  grid-template-columns: max-content minmax(300px, 1fr);
+}

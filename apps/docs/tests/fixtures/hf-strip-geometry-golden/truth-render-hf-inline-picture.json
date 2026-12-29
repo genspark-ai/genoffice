@@ -5,8 +5,8 @@
     "variant": "default",
     "ownerWidthPx": 642.5,
     "pageWidthPx": 642.5,
-    "estimatePx": 67,
-    "floorPx": 67,
+    "estimatePx": 67.5,
+    "floorPx": 67.5,
     "floats": [],
     "disagree": []
   },
@@ -27,8 +27,8 @@
     "variant": "default",
     "ownerWidthPx": 642.5,
     "pageWidthPx": 642.5,
-    "estimatePx": 67,
-    "floorPx": 67,
+    "estimatePx": 67.5,
+    "floorPx": 67.5,
     "floats": [],
     "disagree": []
   },
@@ -38,8 +38,8 @@
     "variant": "default",
     "ownerWidthPx": 642.5,
     "pageWidthPx": 642.5,
-    "estimatePx": 67,
-    "floorPx": 67,
+    "estimatePx": 80.8,
+    "floorPx": 80.8,
     "floats": [],
     "disagree": []
   },
@@ -60,8 +60,8 @@
     "variant": "default",
     "ownerWidthPx": 642.5,
     "pageWidthPx": 642.5,
-    "estimatePx": 40,
-    "floorPx": 40,
+    "estimatePx": 40.5,
+    "floorPx": 40.5,
     "floats": [],
     "disagree": []
   },
@@ -71,8 +71,8 @@
     "variant": "default",
     "ownerWidthPx": 642.5,
     "pageWidthPx": 642.5,
-    "estimatePx": 84.1,
-    "floorPx": 67,
+    "estimatePx": 84.6,
+    "floorPx": 67.5,
     "floats": [],
     "disagree": []
   }

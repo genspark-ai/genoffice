@@ -1,0 +1,251 @@
+/* Sheets dialogs, layout of their own: what-if, series, subtotal, consolidate, filter, sheets. The shared look is in dialogs.css. */
+
+.modal.dlg:is(.data-table-dlg, .goal-seek-dlg) .dlg-one {
+  grid-template-columns: max-content minmax(270px, 1fr);
+}
+
+.modal.dlg.protect-sheet-dialog .dlg-one {
+  grid-template-columns: max-content minmax(260px, 1fr);
+}
+
+/* Series */
+/* Trend stands on the row of the last type */
+.modal.dlg.series-dlg .dlg-columns > .dlg-group {
+  display: flex;
+  flex-direction: column;
+}
+
+.modal.dlg.series-dlg .dlg-columns > .dlg-group > .dlg-check {
+  margin-top: auto;
+}
+
+.modal.dlg.series-dlg .series-values {
+  grid-template-columns: max-content 110px;
+  margin-top: 18px;
+  padding-top: 18px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+/* the fields are narrower than an error */
+.modal.dlg.series-dlg .series-values > .dlg-error-slot {
+  width: max-content;
+}
+
+/* Subtotal */
+.modal.dlg.subtotal-dlg .dlg-above + .dlg-above {
+  margin-top: 12px;
+}
+
+.modal.dlg.subtotal-dlg .dlg-list {
+  gap: 6px;
+  max-height: 160px;
+  padding: 8px;
+}
+
+/* Consolidate: − and + at the lower right of the list, as in Excel */
+.modal.dlg.consolidate-dlg .dlg-one {
+  grid-template-columns: max-content minmax(260px, 1fr);
+}
+
+.modal.dlg.consolidate-dlg .dlg-above {
+  margin-top: 14px;
+}
+
+.consolidate-dlg .dlg-list {
+  height: 96px;
+}
+
+.consolidate-tools {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.modal.dlg.consolidate-dlg .dlg-check-list {
+  margin-top: 8px;
+}
+
+/* Advanced Filter */
+.custom-filter-rows {
+  display: grid;
+  grid-template-columns: minmax(200px, max-content) minmax(180px, 1fr);
+  gap: 10px 8px;
+  margin-top: 14px;
+}
+
+.modal.dlg .custom-filter-rows > .dlg-error-slot {
+  grid-column: 2;
+  /* the 10px between two rows, less 2px */
+  margin-top: -8px;
+}
+
+.custom-filter-join {
+  display: flex;
+  grid-column: 1 / -1;
+  gap: 20px;
+}
+
+/* Queries & Connections: the frame stands also without a query */
+.queries-dlg .dlg-table {
+  width: min(600px, calc(100vw - 96px));
+  height: 190px;
+}
+
+.modal.dlg.queries-dlg .dlg-panel {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.modal.dlg.queries-dlg .dlg-table td {
+  height: auto;
+  padding: 6px 10px;
+  overflow-wrap: anywhere;
+  vertical-align: baseline;
+  white-space: normal;
+}
+
+.queries-dlg th {
+  width: 24%;
+}
+
+.queries-dlg th:nth-child(3) {
+  width: 52%;
+}
+
+.queries-dlg tr[tabindex] {
+  cursor: pointer;
+}
+
+.queries-dlg tr[tabindex]:focus-visible {
+  outline: 2px solid var(--dlg-focus-ring);
+  outline-offset: -2px;
+}
+
+.modal.dlg .dlg-table .queries-none,
+.modal.dlg .dlg-table .queries-none:hover {
+  background: none;
+  color: var(--text-secondary);
+}
+
+/* Allow Edit Ranges */
+.modal.dlg.edit-ranges-dlg .dlg-one {
+  grid-template-columns: max-content minmax(240px, 1fr);
+}
+
+.edit-ranges-dlg .dlg-table {
+  max-height: 170px;
+  margin-top: 12px;
+}
+
+.edit-ranges-dlg .dlg-table tbody tr:focus-visible {
+  outline: 2px solid var(--dlg-focus-ring);
+  outline-offset: -2px;
+}
+
+.edit-ranges-lock {
+  margin-inline-start: 6px;
+  color: var(--text-secondary);
+}
+
+.edit-ranges-delete {
+  justify-self: start;
+  margin-top: 8px;
+}
+
+.edit-ranges-dlg .dlg-grid {
+  margin-top: 18px;
+}
+
+/* PivotTable field settings: the names over the tabs, every tab laid out so the size stays */
+.modal.dlg .pivot-field-head {
+  flex: none;
+  margin-top: 12px;
+  font-size: 13px;
+}
+
+.pivot-field-head > p {
+  margin: 0 0 8px;
+}
+
+.value-settings-dlg > .dlg-body {
+  display: grid;
+}
+
+.modal.dlg.value-settings-dlg > .dlg-body > .dlg-panel {
+  grid-area: 1 / 1;
+  grid-template-columns: minmax(340px, 1fr);
+}
+
+.value-settings-dlg .tab-hidden {
+  visibility: hidden;
+}
+
+.value-settings-dlg .dlg-list {
+  height: 218px;
+}
+
+.value-settings-dlg .pivot-base {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin-top: 12px;
+}
+
+.value-settings-dlg .pivot-base .dlg-list {
+  height: 140px;
+}
+
+.modal.dlg .pivot-base .dlg-list > button:disabled {
+  background: none;
+  color: var(--text-secondary);
+  opacity: 0.6;
+}
+
+.pivot-settings-dlg .dlg-above + .dlg-grid {
+  margin-top: 8px;
+}
+
+/* the value filter's label is a sentence */
+.modal.dlg.pivot-settings-dlg .dlg-above > .dlg-label {
+  width: 0;
+  min-width: 100%;
+  white-space: normal;
+}
+
+/* Insert, Move or Copy, Unhide */
+.modal.dlg.sheet-tab-dlg .dlg-panel {
+  grid-template-columns: minmax(280px, 1fr);
+}
+
+.modal.dlg .sheet-tab-names {
+  width: 100%;
+  height: auto;
+  margin: 0;
+  padding: 4px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 13px;
+}
+
+.modal.dlg .sheet-tab-names:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--dlg-input-focus);
+}
+
+.sheet-tab-names option {
+  padding: 4px 8px;
+  border-radius: 6px;
+}
+
+/* a gradient: the system's blue replaces a plain background while the list has the focus */
+.sheet-tab-names option:checked {
+  background: linear-gradient(var(--active-bg), var(--active-bg));
+  color: var(--text);
+  -webkit-text-fill-color: var(--text);
+}
+
+.sheet-tab-dlg .dlg-above + .dlg-check-list {
+  margin-top: 14px;
+}

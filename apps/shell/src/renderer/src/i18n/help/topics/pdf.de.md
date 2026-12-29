@@ -53,9 +53,12 @@ Sechs Werkzeuge: **Freihand, Rechteck, Ellipse, Pfeil, Notiz** sowie **Bereich s
 - Klicken Sie auf eine Stecknadel, um den Verlauf zu öffnen: **Antworten** (flache Verläufe im WPS-/Acrobat-Stil), **Bearbeiten** Ihres Kommentars, **Löschen** eines Kommentars oder eines ganzen Verlaufs.
 - In Bearbeitung befindliche Inhalte bleiben erhalten, bis das Speichern den neuen Text in dieselbe Annotierung der Datei zurückschreibt; so bleiben die Antwortketten intakt.
 
+- **Panels für Kommentare & Anhänge** listen alle Notizen im Dokument und alle eingebetteten Dateien (hinzufügen, exportieren oder entfernen); **Vergleichen** liefert einen Text-Diff Seite für Seite, die **Bates-Nummerierung** stempelt fortlaufende Seitenkennungen, und ein kalibriertes Werkzeug **Messen** liest echte Längen.
+
 ## PDF-Inhalte bearbeiten (Bearbeiten)
 
 - **Text bearbeiten**: Klicken Sie auf Text, um ihn Block für Block zu bearbeiten (pdfium-Engine; Schriften werden möglichst passend gewählt).
+- **Textfelder**: Text, der über sein Feld hinauswächst, bleibt erhalten und legt sich über den Inhalt darunter; Felder lassen sich auswählen, verschieben und in der Größe ändern, und Hyperlinks können über „Bearbeiten ▸ Link“ hinzugefügt oder bearbeitet werden.
 - **Text einfügen**: Setzen Sie durchsuchbaren Text mit Schriftart, Größe und Farbe Ihrer Wahl ab.
 - **Bild / Stempel einfügen**.
 - **OCR-Textebene**: **Text erkennen** fügt einer gescannten Seite eine durchsuchbare Textebene hinzu; die Ebene lässt sich direkt bearbeiten, das Seitenbild bleibt darunter (Augensymbol zum Vergleichen).
@@ -85,6 +88,8 @@ Sechs Werkzeuge: **Freihand, Rechteck, Ellipse, Pfeil, Notiz** sowie **Bereich s
 
 - **Als Word exportieren… / PowerPoint… / Excel…** im Menü Datei, oder dieselben drei über **PDF umwandeln** im Menüband — alles lokal, kein Upload. Die .pptx kommt mit einem Foliensatz pro Seite heraus, die .xlsx mit einem Arbeitsblatt pro Seite. Jede fragt nach dem Speicherort.
 - **Druck**: aktuelle Reihenfolge und Drehungen über den Systemdialog; Seitenbereiche werden unterstützt.
+
+- **Druckdialog**: Broschüre, Poster, mehrere Seiten pro Blatt, Vorschau, Seiteneinrichtung und beidseitiger Druck von Hand; **Dateigröße reduzieren** schreibt eine komprimierte Kopie, und der Seitenexport bietet JPG neben PNG an.
 
 ## Speichern
 

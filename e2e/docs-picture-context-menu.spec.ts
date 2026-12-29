@@ -72,7 +72,7 @@ test('picture context menu lists only Word picture items', async () => {
     await expect(menu.locator('.ctx-submenu .ctx-label')).toHaveText([
       'From a File…',
       'From Icons…',
-      'From Clipboard…',
+      'From Clipboard',
     ])
     await menu.locator('.ctx-item', { hasText: /^Crop$/ }).click()
     await expect(page.locator('.crop-modal')).toBeVisible()

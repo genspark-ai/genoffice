@@ -2,6 +2,8 @@ import type {
   ChartRecommendations,
   RecommendedKind,
 } from '@genoffice/xlsx-gateway/domain/chart-recommend'
+import { dialogTitle } from '@genoffice/ui'
+
 import { useI18n, type StringKey } from './i18n/locale'
 import { useModalDialog } from './modal-dialog'
 
@@ -105,7 +107,7 @@ function ChartPreview({
               <path key={index} d={slice.d} fill={slice.color} />
             ))}
             {kind === 'doughnut' && (
-              <circle cx={W / 2} cy={H / 2} r={(H / 2 - PAD) * 0.55} fill="var(--surface, #fff)" />
+              <circle cx={W / 2} cy={H / 2} r={(H / 2 - PAD) * 0.55} fill="var(--dlg-paper)" />
             )}
           </>
         )
@@ -194,7 +196,7 @@ function ChartPreview({
             <polygon
               points={Array.from({ length: count }, (_, index) => vertex(1, index)).join(' ')}
               fill="none"
-              stroke="var(--border, #ccc)"
+              stroke="var(--dlg-paper-ink-faint)"
             />
             {series.map((entry, seriesIndex) => (
               <polygon
@@ -262,8 +264,8 @@ function ChartPreview({
     }
   }
   return (
-    <svg viewBox={`0 0 ${W} ${H}`} aria-hidden="true">
-      <line x1={PAD} y1={H - PAD} x2={W - PAD} y2={H - PAD} stroke="var(--border, #ccc)" />
+    <svg className="dlg-sheet" viewBox={`0 0 ${W} ${H}`} aria-hidden="true">
+      <line x1={PAD} y1={H - PAD} x2={W - PAD} y2={H - PAD} stroke="var(--dlg-paper-ink-faint)" />
       {content()}
     </svg>
   )
@@ -281,17 +283,16 @@ export function RecommendedChartsDialog({
   const { t } = useI18n()
   const modal = useModalDialog(onClose)
   return (
-    <div className="dialog-backdrop" onClick={onClose}>
+    <div className="modal-backdrop dialog-backdrop">
       <div
-        className="format-cells-dialog recommended-charts-dialog"
+        className="modal dlg recommended-charts-dialog"
         role="dialog"
         {...modal}
         aria-label={t('dlgRecoTitle')}
-        onClick={(event) => event.stopPropagation()}
       >
-        <header>{t('dlgRecoTitle')}</header>
-        <section className="dialog-body">
-          <p className="dialog-note">{t('dlgRecoNote')}</p>
+        <h2>{dialogTitle(t('dlgRecoTitle'))}</h2>
+        <div className="dlg-body">
+          <p className="dlg-note">{t('dlgRecoNote')}</p>
           <div className="recommended-charts-grid">
             {recommendations.items.map((item) => (
               <button
@@ -308,9 +309,9 @@ export function RecommendedChartsDialog({
               </button>
             ))}
           </div>
-        </section>
-        <div className="dialog-actions">
-          <button className="secondary" onClick={onClose}>
+        </div>
+        <div className="modal-actions">
+          <button type="button" onClick={onClose}>
             {t('dlgClose')}
           </button>
         </div>

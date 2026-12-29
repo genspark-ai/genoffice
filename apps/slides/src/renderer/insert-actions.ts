@@ -4,7 +4,13 @@
  * header/footer, equations, media, 3D models, and screen recording.
  * Functions take the ActionCtx built fresh per call.
  */
-import { caretOffset, editCommitted, flushActiveEdit, restoreCaret } from './active-edit'
+import {
+  caretOffset,
+  editCommitted,
+  flushActiveEdit,
+  openedEditor,
+  restoreCaret,
+} from './active-edit'
 import type { ActionOp, InsertKind, LinkTargetOp, PageHeaderFooter } from '../shared/ipc'
 import { actionButtonOf } from '../shared/action-buttons'
 import { drawObjectIcon } from './object-icon'
@@ -30,7 +36,7 @@ import {
 import { t } from './i18n/locale'
 import { isLineDrawKind, type DrawRect } from './draw-shape'
 import { equationInsertFrame, graphicFrameInsertFrame } from './insert-defaults'
-import { defaultShapeStyle, defaultTextBoxStyle } from './default-shape'
+import { defaultShapeStyle, defaultTextBoxStyle, shapeTextStart } from './default-shape'
 import { fittedPictureFrame } from './picture-insert'
 import { tableInsertSpec } from './table-insert'
 import { textBoxInsertSpec } from './textbox-insert'
@@ -73,7 +79,9 @@ export async function insertShapeAt(
       wPx: Math.round(rect.w),
       hPx: Math.round(rect.h),
       fitWidthPx: FIT_WIDTH,
-      ...(isLine ? { stroke: { color: '#000000', widthPt: 1 } } : defaultShapeStyle()),
+      ...(isLine
+        ? { stroke: { color: '#000000', widthPt: 1 } }
+        : { ...defaultShapeStyle(), ...shapeTextStart() }),
     })
     if (!r) return
     let updated = r.slide
@@ -592,16 +600,6 @@ export function equationTargetNow(ctx: ActionCtx): EquationTarget | undefined {
     return { sourceId: cell.sourceId, cell: { row: cell.row, col: cell.col }, caret: caretOffset() }
   const sourceId = ctx.editing?.sourceId
   return sourceId ? { sourceId, caret: caretOffset() } : undefined
-}
-
-/** The text editor once it has mounted, filled and taken focus; null if it never does. */
-async function openedEditor(): Promise<HTMLElement | null> {
-  for (let i = 0; i < 40; i++) {
-    const root = document.querySelector<HTMLElement>('.slide-text-editor')
-    if (root?.childElementCount && document.activeElement === root) return root
-    await new Promise((r) => setTimeout(r, 25))
-  }
-  return null
 }
 
 /**

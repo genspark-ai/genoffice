@@ -1,4 +1,5 @@
 import type { ParsedDoc, TableModel } from '@genoffice/docx-engine'
+import { resolveDeclaredFace } from './font-resolve'
 import { textHasCjk } from './line-metrics'
 import { BUNDLED_FONTS, cssFontFamily, isBundledFont } from './text-layout/font-rules'
 
@@ -177,6 +178,28 @@ export function symbolFontCovers(family: string, text: string): boolean {
   return covers
 }
 
+/**
+ * Whether the declared family itself is on this machine or in the document. The
+ * bundled web fonts share their names with real families (Liberation Serif is a
+ * system font on most Linux desktops), so the canvas probe resolves those names
+ * everywhere; the installed-font index and the embedded faces tell them apart.
+ */
+function fontAliases(name: string): string[] {
+  return name
+    .split(';')
+    .map((part) => part.trim())
+    .filter(Boolean)
+}
+
+function declaredFontPresent(cx: CanvasRenderingContext2D, name: string): boolean {
+  const aliases = fontAliases(name)
+  if (aliases.length > 1) return aliases.some((alias) => declaredFontPresent(cx, alias))
+  if (!isBundledFont(name)) return fontAvailableIn(cx, name)
+  const face = resolveDeclaredFace(name)
+  if (!face || face.substituted) return false
+  return face.source === 'installed' || face.source === 'embedded'
+}
+
 export interface FontSubstitution {
   name: string
   /** first available family in the fallback chain, null = only bundled fallback left */
@@ -204,8 +227,7 @@ export function checkMissingFonts(
       out.push({ name, substitute: pick, chosen: true })
       continue
     }
-    // a declared bundled face resolves in canvas yet still renders the subset fallback — report it
-    if (!isBundledFont(name) && fontAvailableIn(cx, name)) continue
+    if (declaredFontPresent(cx, name)) continue
     const chain = cssFontFamily(name)
       .split(',')
       .map((s) => s.trim().replace(/^'|'$/g, ''))

@@ -774,25 +774,6 @@ export function IconPicture(props: IconProps) {
   )
 }
 
-export function IconRemoveBg(props: IconProps) {
-  return (
-    <Svg {...props}>
-      <rect x="3.02" y="3.85" width="9.96" height="8.3" rx="1" strokeDasharray="2.2 1.6" />
-      <circle cx="8" cy="6.92" r="1.41" />
-      <path d="M 5.43 12.15 c 0.33 -1.91 1.41 -2.9 2.57 -2.9 s 2.24 1 2.57 2.91" />
-    </Svg>
-  )
-}
-
-export function IconCrop(props: IconProps) {
-  return (
-    <Svg {...props}>
-      <path d="M5.33 3.17V9.67A1 1 0 0 0 6.33 10.67H12.83" />
-      <path d="M3.17 5.33H9.67A1 1 0 0 1 10.67 6.33V12.83" />
-    </Svg>
-  )
-}
-
 export function IconRotateRight(props: IconProps) {
   return (
     <Svg {...props}>
@@ -827,17 +808,6 @@ export function IconFlipV(props: IconProps) {
       <path d="M 2.6 8 h 10.8" strokeDasharray="1.7 1.5" />
       <path d="M 5.2 6 L 8 2.6 L 10.8 6 Z" />
       <path d="M 5.2 10 L 8 13.4 L 10.8 10 Z" fill="currentColor" />
-    </Svg>
-  )
-}
-
-export function IconReplacePicture(props: IconProps) {
-  return (
-    <Svg {...props}>
-      <rect x="2.87" y="6.03" width="7.11" height="6.32" rx="1" />
-      <circle cx="4.92" cy="8" r="0.71" />
-      <path d="M 3.26 11.79 l 2.13 -2.13 1.5 1.5 1.11 -1.11 1.42 1.42" />
-      <path d="M 9.19 3.73 h 3.63 m 0 0 -1.34 -1.26 m 1.34 1.26 -1.34 1.26" />
     </Svg>
   )
 }
@@ -1565,18 +1535,6 @@ export function IconSpellcheck(props: IconProps) {
       <ellipse cx="7.55" cy="5.95" rx="1.25" ry="1.45" />
       <path d="M12.3 4.95a1.35 1.45 0 1 0 0 2" />
       <path d="M5.4 11.3 7.7 13.3 12.4 8.9" />
-    </Svg>
-  )
-}
-
-export function IconSparkle(props: IconProps) {
-  return (
-    <Svg {...props}>
-      <path
-        d="M 8 3.03 C 8 5.78 10.22 8 12.97 8 C 10.22 8 8 10.22 8 12.97 C 8 10.22 5.78 8 3.03 8 C 5.78 8 8 5.78 8 3.03 Z"
-        fill="currentColor"
-        stroke="none"
-      />
     </Svg>
   )
 }

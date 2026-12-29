@@ -60,7 +60,7 @@ describe('Data Table dialog validation', () => {
       }),
     )
     const inputs = host.querySelectorAll<HTMLInputElement>('input')
-    const ok = host.querySelector<HTMLButtonElement>('button.primary-action')!
+    const ok = host.querySelector<HTMLButtonElement>('.modal-actions .primary')!
     expect(inputs[0]!.value).toBe('B4:C7')
     expect(ok.disabled).toBe(true)
     expect(host.textContent).toContain(
@@ -84,7 +84,7 @@ describe('Data Table dialog validation', () => {
       }),
     )
     const inputs = host.querySelectorAll<HTMLInputElement>('input')
-    const ok = host.querySelector<HTMLButtonElement>('button.primary-action')!
+    const ok = host.querySelector<HTMLButtonElement>('.modal-actions .primary')!
     type(inputs[0]!, 'B4-C7')
     type(inputs[2]!, 'D1')
     expect(ok.disabled).toBe(true)
@@ -109,7 +109,7 @@ describe('Data Table dialog validation', () => {
       }),
     )
     type(host.querySelectorAll<HTMLInputElement>('input')[2]!, 'd1')
-    const ok = host.querySelector<HTMLButtonElement>('button.primary-action')!
+    const ok = host.querySelector<HTMLButtonElement>('.modal-actions .primary')!
     click(ok)
 
     expect(applied).toHaveLength(1)
@@ -141,7 +141,7 @@ describe('Data Table dialog validation', () => {
       }),
     )
     type(host.querySelectorAll<HTMLInputElement>('input')[2]!, 'D1')
-    const ok = host.querySelector<HTMLButtonElement>('button.primary-action')!
+    const ok = host.querySelector<HTMLButtonElement>('.modal-actions .primary')!
     click(ok)
     await act(async () => {
       await Promise.resolve()

@@ -8,7 +8,7 @@ import {
 import type { DocFileInfo } from '../../shared/ipc'
 import type { HeadingRef } from '../editor/headings'
 import { useI18n, type StringKey } from '../i18n/locale'
-import { useModalKeys } from './modal-keys'
+import { isSubmitEnter, useModalKeys } from './modal-keys'
 import type { DocStats } from './WordCountDialog'
 
 /** the Summary fields of Word's Properties, in its order */
@@ -179,7 +179,7 @@ export function PropertiesDialog({
 }) {
   const { t, dateLocale } = useI18n()
   const keys = useModalKeys(onClose)
-  const [tab, setTab] = useState<TabId>('summary')
+  const [tab, setTab] = useState<TabId>('general')
   const [values] = useState(() => summaryValues(properties, pending))
   const [draft, setDraft] = useState(values)
   const [savedCustom] = useState(() => customEntries(properties, pending))
@@ -292,18 +292,18 @@ export function PropertiesDialog({
         ? new Date(item.value + 'T00:00:00').toLocaleDateString(dateLocale)
         : item.value
   const customTab = (
-    <>
+    <div className="properties-custom">
       <div
         className="properties-custom-form"
         // Enter adds the property, as Word's default button there does, instead of closing the dialog
         onKeyDown={(e) => {
-          if (e.key !== 'Enter') return
+          if (!isSubmitEnter(e)) return
           e.preventDefault()
           put()
         }}
       >
-        <label>
-          {t('ribbonStyleDialogName')}
+        <label className="dlg-field">
+          <span className="dlg-label">{t('ribbonStyleDialogName')}</span>
           <input
             name="customName"
             value={entry.name}
@@ -311,8 +311,17 @@ export function PropertiesDialog({
             onChange={(e) => setEntry((prev) => ({ ...prev, name: e.target.value }))}
           />
         </label>
-        <label>
-          {t('ribbonSortType')}
+        <button
+          type="button"
+          name="customAdd"
+          className="dlg-options"
+          disabled={!editable || !fits || unchanged}
+          onClick={put}
+        >
+          {t(existing ? 'ribbonPropModify' : 'ribbonAdd')}
+        </button>
+        <label className="dlg-field">
+          <span className="dlg-label">{t('ribbonSortType')}</span>
           <select
             name="customType"
             value={kind ?? ''}
@@ -333,7 +342,7 @@ export function PropertiesDialog({
         {kind === 'bool' ? (
           <div className="properties-yes-no">
             {(['true', 'false'] as const).map((value) => (
-              <label key={value} className="tco-check">
+              <label key={value} className="dlg-check tco-check">
                 <input
                   type="radio"
                   name="customValue"
@@ -347,8 +356,8 @@ export function PropertiesDialog({
             ))}
           </div>
         ) : (
-          <label>
-            {t('ribbonPropValue')}
+          <label className="dlg-field">
+            <span className="dlg-label">{t('ribbonPropValue')}</span>
             <input
               name="customValue"
               type={kind === 'date' ? 'date' : 'text'}
@@ -359,28 +368,8 @@ export function PropertiesDialog({
             />
           </label>
         )}
-        <div className="modal-actions properties-custom-actions">
-          <button
-            type="button"
-            name="customAdd"
-            disabled={!editable || !fits || unchanged}
-            onClick={put}
-          >
-            {t(existing ? 'ribbonPropModify' : 'ribbonAdd')}
-          </button>
-          <button
-            type="button"
-            name="customDelete"
-            disabled={!editable || !existing}
-            onClick={() => {
-              setCustom((prev) => prev.filter((item) => item.name !== name))
-              setEntry(BLANK_CUSTOM)
-            }}
-          >
-            {t('ribbonGroupDelete')}
-          </button>
-        </div>
       </div>
+      <span className="dlg-label properties-custom-label">{t('ribbonPropertiesTitle')}</span>
       <div className="recipients-table properties-custom-list">
         <table>
           <thead>
@@ -407,17 +396,30 @@ export function PropertiesDialog({
           </tbody>
         </table>
       </div>
-    </>
+      <button
+        type="button"
+        name="customDelete"
+        className="dlg-options"
+        disabled={!editable || !existing}
+        onClick={() => {
+          setCustom((prev) => prev.filter((item) => item.name !== name))
+          setEntry(BLANK_CUSTOM)
+        }}
+      >
+        {t('ribbonGroupDelete')}
+      </button>
+    </div>
   )
 
-  const summary = FIELDS.map((field) => {
+  const summaryFields = FIELDS.map((field) => {
     const id = fieldId(field)
     const set = (value: string) => setDraft((d) => ({ ...d, [id]: value }))
     return (
-      <label key={id}>
-        {t(field.label)}
+      <label key={id} className="dlg-field">
+        <span className="dlg-label">{t(field.label)}</span>
         {field.key === 'description' ? (
           <textarea
+            className="dlg-input"
             rows={3}
             name={id}
             value={draft[id]}
@@ -436,6 +438,12 @@ export function PropertiesDialog({
     )
   })
 
+  const summary = (
+    <div className="dlg-panel review-single">
+      <div className="dlg-grid">{summaryFields}</div>
+    </div>
+  )
+
   const panels: Record<TabId, React.ReactNode> = {
     general,
     summary,
@@ -444,14 +452,9 @@ export function PropertiesDialog({
     custom: customTab,
   }
   return (
-    <div
-      className="modal-backdrop"
-      ref={keys.ref}
-      onKeyDown={keys.onKeyDown}
-      onMouseDown={(e) => e.target === e.currentTarget && onClose()}
-    >
+    <div className="modal-backdrop" ref={keys.ref} onKeyDown={keys.onKeyDown}>
       <form
-        className="modal gs-form tco-dialog doc-dialog properties-dialog"
+        className="modal dlg review-dlg gs-form tco-dialog doc-dialog properties-dialog"
         noValidate
         onSubmit={(e) => {
           e.preventDefault()
@@ -464,7 +467,7 @@ export function PropertiesDialog({
         }}
       >
         <h2>{t('ribbonPropertiesTitle')}</h2>
-        <div className="bs-tabs" role="tablist">
+        <div className="bs-tabs dlg-tabs" role="tablist">
           {TABS.map(({ id, label }) => (
             <button
               key={id}
@@ -478,7 +481,7 @@ export function PropertiesDialog({
             </button>
           ))}
         </div>
-        <div className="properties-panel" role="tabpanel" data-tab={tab}>
+        <div className="dlg-body properties-panel" role="tabpanel" data-tab={tab}>
           {panels[tab]}
         </div>
         <div className="modal-actions">

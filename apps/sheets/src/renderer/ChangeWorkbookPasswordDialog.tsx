@@ -1,7 +1,11 @@
 import { useState } from 'react'
 
+import { dialogTitle, fieldLabel } from '@genoffice/ui'
+
 import { useI18n } from './i18n/locale'
-import { useModalDialog } from './modal-dialog'
+import { errorText } from './error-text'
+import { useErrorSlot, type FieldFailure } from './error-slot'
+import { onEnter, useModalDialog } from './modal-dialog'
 
 export function ChangeWorkbookPasswordDialog({
   onSubmit,
@@ -13,87 +17,92 @@ export function ChangeWorkbookPasswordDialog({
   const { t } = useI18n()
   const [password, setPassword] = useState('')
   const [confirmation, setConfirmation] = useState('')
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useState<FieldFailure<'confirmation'> | null>(null)
   const [busy, setBusy] = useState(false)
-  const modal = useModalDialog(onClose)
+  const { slot, invalid } = useErrorSlot(error)
+  const modal = useModalDialog(() => {
+    if (!busy) onClose()
+  })
 
   const submit = async (): Promise<void> => {
     if (busy || !password || !confirmation) return
     if (password !== confirmation) {
-      setError(t('appPasswordsMismatch'))
+      setError({ field: 'confirmation', text: t('appPasswordsMismatch') })
       return
     }
     setBusy(true)
     setError(null)
     try {
       const failure = await onSubmit(password)
-      if (failure) setError(failure)
+      if (failure) setError({ field: null, text: failure })
       else onClose()
     } catch (reason: unknown) {
-      setError(reason instanceof Error ? reason.message : t('appPasswordUpdateFailed'))
+      setError({ field: null, text: errorText(reason, t('appPasswordUpdateFailed')) })
     } finally {
       setBusy(false)
     }
   }
 
   return (
-    <div className="dialog-backdrop" onClick={busy ? undefined : onClose}>
+    <div className="modal-backdrop dialog-backdrop">
       <div
-        className="format-cells-dialog encrypted-workbook-password-dialog change-workbook-password-dialog"
+        className="modal dlg workbook-password-dialog"
         role="dialog"
         aria-labelledby="change-workbook-password-title"
         aria-describedby="change-workbook-password-copy"
         {...modal}
-        onClick={(event) => event.stopPropagation()}
       >
-        <header id="change-workbook-password-title">{t('appChangePasswordTitle')}</header>
-        <section className="dialog-body">
-          <p className="encrypted-workbook-password-copy" id="change-workbook-password-copy">
-            {t('appChangePasswordCopy')}
-          </p>
-          <label>
-            {t('appNewPasswordLabel')}
-            <input
-              autoFocus
-              autoComplete="new-password"
-              maxLength={1024}
-              type="password"
-              value={password}
-              disabled={busy}
-              onChange={(event) => setPassword(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === 'Enter') void submit()
-              }}
-            />
-          </label>
-          <label>
-            {t('appConfirmPasswordLabel')}
-            <input
-              autoComplete="new-password"
-              maxLength={1024}
-              type="password"
-              value={confirmation}
-              disabled={busy}
-              onChange={(event) => setConfirmation(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === 'Enter') void submit()
-              }}
-            />
-          </label>
-          {error && (
-            <p className="dialog-note dialog-error" role="alert">
-              {error}
+        <h2 id="change-workbook-password-title">{dialogTitle(t('appChangePasswordTitle'))}</h2>
+        <div className="dlg-body">
+          <div className="dlg-panel">
+            <p className="dlg-message" id="change-workbook-password-copy">
+              {t('appChangePasswordCopy')}
             </p>
-          )}
-        </section>
-        <div className="dialog-actions">
-          <button className="secondary" type="button" disabled={busy} onClick={onClose}>
+            <div className="dlg-grid dlg-one">
+              <label className="dlg-field">
+                <span className="dlg-label">{fieldLabel(t('appNewPasswordLabel'))}</span>
+                <input
+                  autoFocus
+                  autoComplete="new-password"
+                  maxLength={1024}
+                  type="password"
+                  value={password}
+                  disabled={busy}
+                  onChange={(event) => {
+                    setPassword(event.target.value)
+                    setError(null)
+                  }}
+                  onKeyDown={onEnter(() => void submit())}
+                />
+              </label>
+              <label className="dlg-field">
+                <span className="dlg-label">{fieldLabel(t('appConfirmPasswordLabel'))}</span>
+                <input
+                  autoComplete="new-password"
+                  maxLength={1024}
+                  type="password"
+                  value={confirmation}
+                  disabled={busy}
+                  {...invalid('confirmation')}
+                  onChange={(event) => {
+                    setConfirmation(event.target.value)
+                    setError(null)
+                  }}
+                  onKeyDown={onEnter(() => void submit())}
+                />
+              </label>
+              {slot(error?.field ?? 'end')}
+            </div>
+          </div>
+        </div>
+        <div className="modal-actions">
+          <button type="button" disabled={busy} onClick={onClose}>
             {t('dlgCancel')}
           </button>
           <button
-            className="primary-action"
             type="button"
-            disabled={busy || !password || !confirmation}
+            className="primary"
+            disabled={busy || !password || !confirmation || error?.field === 'confirmation'}
             onClick={() => void submit()}
           >
             {busy ? t('appPasswordUpdating') : t('appUpdatePassword')}

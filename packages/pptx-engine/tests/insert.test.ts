@@ -185,6 +185,20 @@ describe('insert-time shape options (genpptx parity)', () => {
     expect(grow.text!.autofit).toBe('resize')
   })
 
+  it('bodyPr anchor reaches the model as well as the XML', async () => {
+    const slide = (await openPptx(fx('01_standard_business.pptx'))).deck.slides[0]!
+    const add = (anchor?: 't' | 'ctr' | 'b') =>
+      addElement(slide, {
+        kind: 'rect',
+        offset: { ...OFF },
+        ...(anchor ? { bodyPr: { anchor } } : {}),
+      })
+    expect(add('ctr').text!.anchor).toBe('middle')
+    expect(add('b').text!.anchor).toBe('bottom')
+    expect(add('t').text!.anchor).toBeUndefined()
+    expect(add().text!.anchor).toBeUndefined()
+  })
+
   it('click-to-type text box: wrap="none" + spAutoFit round-trips at the PowerPoint 14.5x29pt size', async () => {
     const opened = await openPptx(fx('01_standard_business.pptx'))
     const slide = opened.deck.slides[0]!

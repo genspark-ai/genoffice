@@ -51,6 +51,7 @@ Az egyes kártyák működése:
 - **AI Slides** (.pptx): üres bemutató a Slides szerkesztőben.
 - **AI Markdown** (.md): üres Markdown-dokumentum a Markdown szerkesztőben.
 - **AI HTML** (.html): üres weblap a HTML szerkesztőben.
+- **AI Whiteboard** (.board): üres tábla a Whiteboard szerkesztőben ragadós lapokhoz, alakzatokhoz és AI által rajzolt diagramokhoz.
 - **AI PDF** (.pdf): eltér a többiektől — **azonnal** létrehoz egy valódi, üres, egyoldalas PDF-et a célmappában, és sima fájlként nyitja meg (a PDF-szerkesztő valódi fájlokkal dolgozik). Alkalmas széljegyzetekhez, kitakaráshoz vagy szöveg hozzáadásához; a fájl az első mentéskor automatikusan átnevezhető a tartalma alapján.
 - **Helyi fájlok megnyitása**: a rendszer fájlválasztóját nyitja meg Word (.docx/.doc), Excel (.xlsx/.xlsm/.xls/.csv/.tsv), PowerPoint (.pptx/.ppt), PDF, Markdown (.md/.markdown) és weblap (.html/.htm) fájlokhoz. Több fájlt is kijelölhetsz; mindegyik saját lapot kap. Az egyszerű szöveges fájlok (.txt, .json) is itt nyílnak meg — ezek a Markdown szerkesztő forrásnézetébe kerülnek.
 
@@ -60,7 +61,7 @@ Az egyes kártyák működése:
 
 - Először csillagozz fájlokat (bármilyen típusút, amit az alkalmazás be tud olvasni); a panel fejlécében látszik a tudásbázis mérete, az üres tudásbázis pedig arra kér, hogy csillagozz valamit.
 - A válaszok megnevezik azt a fájlt, amelyből származnak; kattints egy hivatkozásra, és a fájl a saját szerkesztőjében nyílik meg.
-- Bejelentkezés szükséges a Gensparkba. A beszélgetés csak a memóriában létezik — az alkalmazás bezárásával véget ér.
+- Bejelentkezés szükséges a Gensparkba. A beszélgetések helyben mentődnek, és az újraindítás után is megmaradnak: a fent látható **Beszélgetések** sáv az első kérdés alapján sorolja fel a szálakat, az **Új csevegés** gombbal és minden chipen egy törlőgombbal. Minden válasz külön-külön menthető Markdownként vagy Wordként; minden chip JSON-ként exportálja a saját beszélgetését, a sáv exportáló gombja pedig az összes beszélgetést ZIP-archívumba csomagolja.
 - A keresés a helyi fájlindexen fut, akárcsak a Kezdőképernyő keresése; az eltűnt fájlok szó nélkül kikerülnek a tudásbázisból.
 - A csoportok csak a Csillagozott listát rendszerezik — a tudásbázis mindig az összes csillagozott fájlt tartalmazza.
 

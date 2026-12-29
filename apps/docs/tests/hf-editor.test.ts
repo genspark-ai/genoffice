@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Editor } from '@tiptap/core'
 import {
   buildBlankDocx,
@@ -14,6 +14,7 @@ import { closeFieldCodes, insertFieldChars } from '../src/renderer/editor/field-
 import { hfPageNumberOnly } from '../src/renderer/editor/hf-dom'
 import {
   atHfCellEdge,
+  HF_LIVE_COMMIT_MS,
   hfDocJson,
   hfValueFromDoc,
   insertHfField,
@@ -116,6 +117,27 @@ describe('hfDocJson / hfValueFromDoc', () => {
     expect(back.paras!.map((p) => p.align)).toEqual([undefined, 'right', 'right', 'center'])
     expect(back.paras![2].runs[0].text).toBe('new')
     expect(back.text).toBe(`Report\tPage ${PAGE_MARK} of ${TOTAL_PAGES_MARK}newsecond line`)
+  })
+
+  it('a paragraph that shares its line with a drawing keeps that through the editor; a new one does not take it', () => {
+    const value: HeaderFooter = {
+      text: '',
+      paras: [
+        { runs: [{ text: 'Line above' }] },
+        { align: 'right', runs: [{ text: 'Text around the picture' }], source: { at: '1' } },
+      ],
+    }
+    const doc = hfDocJson(value)
+    expect(hfValueFromDoc(doc, value).paras!.map((p) => p.source?.at)).toEqual([undefined, '1'])
+    // typed above it, a paragraph of its own does not take the drawing of the last one
+    const fresh: PmNode = { type: 'docParagraph', content: [{ type: 'text', text: 'new' }] }
+    const back = hfValueFromDoc({ type: 'doc', content: [fresh, ...doc.content!] }, value)
+    expect(back.paras!.map((p) => p.runs[0].text)).toEqual([
+      'new',
+      'Line above',
+      'Text around the picture',
+    ])
+    expect(back.paras!.map((p) => p.source?.at)).toEqual([undefined, undefined, '1'])
   })
 
   it('an untouched row round-trips without a rewrite flag; an edited cell gets one', () => {
@@ -347,6 +369,29 @@ describe('mountHfEditor', () => {
       ['!', false, false],
     ])
     expect(commits[0].paras![0].runs[1].del).toMatchObject(rev)
+  })
+
+  it('commits at each pause in the typing, also when the text is taken back', () => {
+    vi.useFakeTimers()
+    try {
+      const commits: string[] = []
+      const { handle, editor } = mount({ text: 'Report' }, (next) =>
+        commits.push(next.paras![0].runs.map((r) => r.text).join('')),
+      )
+      const end = editor.state.selection.to
+      editor.commands.insertContent(' draft')
+      vi.advanceTimersByTime(HF_LIVE_COMMIT_MS)
+      expect(commits).toEqual(['Report draft'])
+      editor.commands.deleteRange({ from: end, to: editor.state.selection.to })
+      vi.advanceTimersByTime(HF_LIVE_COMMIT_MS)
+      expect(commits).toEqual(['Report draft', 'Report'])
+      // nothing is left to commit
+      expect(handle.changed()).toBeNull()
+      handle.exit()
+      expect(commits).toHaveLength(2)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('does not commit when nothing changed', () => {

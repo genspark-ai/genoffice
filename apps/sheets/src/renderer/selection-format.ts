@@ -1,5 +1,6 @@
 import { BaselineOffset, BooleanNumber, type IStyleData, WrapStrategy } from '@univerjs/core'
 
+import { CENTER_ACROSS_ALIGN } from './center-across'
 import { isAccountingPattern } from './numfmt-dialog'
 import { isCurrencyLiteral } from './regional-format'
 
@@ -67,6 +68,7 @@ const HORIZONTAL_NAMES: Record<number, string> = {
   3: 'right',
   4: 'justify',
   6: 'distributed',
+  [CENTER_ACROSS_ALIGN]: 'centerContinuous',
 }
 const VERTICAL_NAMES: Record<number, string> = { 1: 'top', 2: 'center', 3: 'bottom' }
 

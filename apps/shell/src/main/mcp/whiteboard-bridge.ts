@@ -1,8 +1,5 @@
 import { webContents } from 'electron'
-import {
-  applyWhiteboardOps,
-  whiteboardBoard,
-} from '../../../../whiteboard/src/main/whiteboard-main'
+import { applyWhiteboardOps, whiteboardPage } from '../../../../whiteboard/src/main/whiteboard-main'
 import type { OpenDocumentTab } from '../../shared/tabs-api'
 import type { OpenTargetDeps } from './open-documents-bridge'
 import { resolveOpenWhiteboard } from './tools/open-documents-tools'
@@ -23,8 +20,8 @@ function contentsOf(wcId: number): Electron.WebContents {
 
 export function createWhiteboardControl(): WhiteboardControl {
   return {
-    read: (wcId) => whiteboardBoard(contentsOf(wcId)),
-    applyOps: (wcId, ops, atomic) => applyWhiteboardOps(contentsOf(wcId), ops, atomic),
+    read: (wcId, page) => whiteboardPage(contentsOf(wcId), page),
+    applyOps: (wcId, ops, atomic, page) => applyWhiteboardOps(contentsOf(wcId), ops, atomic, page),
   }
 }
 

@@ -35,6 +35,7 @@ A guia Dados, botão a botão (da esquerda para a direita na figura):
 - **De Texto/CSV**: importa um .csv/.txt como uma folha nova, separando pelo delimitador.
 - **Mesclar pastas de trabalho**: traz planilhas de outros arquivos .xlsx para este.
 - **Atualizar Tudo**: recalcula todas as tabelas dinâmicas e todos os conjuntos de dados externos.
+- **Consultas e conexões / Links externos**: lista e atualiza as consultas web e de texto da pasta de trabalho, e lista, atualiza valores ou rompe links para outras pastas de trabalho (incluindo um seletor de intervalos entre pastas).
 - **Classificar** (menu suspenso): crescente / decrescente / classificação personalizada (regras de várias colunas).
 - **Filtro**: acrescenta menus ▼ à linha de cabeçalho; assinale os valores a manter.
 - Os pequenos botões empilhados ao lado: **Limpar** (trazer todas as linhas de volta), **Reaplicar** (executar outra vez o filtro atual), **Avançado** (filtrar com um intervalo de critérios).
@@ -78,6 +79,7 @@ A guia Fórmulas, botão a botão:
 3. Para as suas próprias regras (várias colunas, por cor): o mesmo caminho, escolha **Classificação Personalizada**.
 4. Filtro: selecione a linha de cabeçalho e clique **Classificar e Filtrar ▸ Filtro** — cada cabeçalho recebe um menu ▼ onde assina os valores a manter; limpar o filtro traz tudo de volta.
 
+- **Tabelas de dados What-If** (uma ou duas variáveis) ficam ao lado de Atingir meta, e as pastas de trabalho contam com uma **verificação ortográfica** e um interruptor na guia Exibir para uma grade da direita para a esquerda.
 - Classificar e filtrar.
 - Congelar painéis.
 - .csv / .tsv: abrem-se de imediato como tabela (um tsv separado por tabulações é analisado como uma só tabela); ao salvar, o formato original é reescrito.

@@ -35,6 +35,7 @@ Az Adatok lap, gombonként (a képen balról jobbra):
 - **Szövegből/CSV-ből**: .csv/.txt importálása új munkalapként, elválasztó karakter szerint felbontva.
 - **Munkafüzetek egyesítése**: munkalapok átvétele más .xlsx fájlokból ebbe a munkafüzetbe.
 - **Az összes frissítése**: minden kimutatás és külső adathalmaz frissítése.
+- **Lekérdezések és kapcsolatok / Külső hivatkozások**: felsorolják és frissítik a munkafüzet webes és szöveges lekérdezéseit, valamint felsorolják, frissítik az értékeket vagy megszakítják a más munkafüzetekre mutató hivatkozásokat (beleértve a munkafüzetek közötti tartományválasztót).
 - **Rendezés** (legördülő): növekvő / csökkenő / egyéni rendezés (több oszlopra vonatkozó szabályokkal).
 - **Szűrő**: ▼ legördülő nyilakat tesz a fejlécsorra; pipáld be a megtartandó értékeket.
 - Mellette a kis, egymás alatti gombok: **Törlés** (minden sor visszakerül), **Újraalkalmazás** (az aktuális szűrő újbóli futtatása), **Speciális** (szűrés feltételtartománnyal).
@@ -78,6 +79,7 @@ A Képletek lap, gombonként:
 3. Egyéni szabályokhoz (több oszlop, szín szerint): ugyanezen az úton, az **Egyéni rendezés** parancs.
 4. Szűrés: jelöld ki a fejlécsort, és kattints a **Rendezés és szűrés ▸ Szűrő** parancsra — minden fejléc kap egy ▼ legördülő nyilat, ahol pipával jelölheted a megtartandó értékeket; a szűrő törlésével minden visszakerül.
 
+- **Feltételezéses adattáblák** (egy vagy két változóval) a Célérték keresése mellett találhatók, a munkafüzetekben pedig van **helyesírás-ellenőrzés** és a Nézet lapon egy jobbról balra haladó rács kapcsolója.
 - Rendezés és szűrés.
 - Rögzített ablaktáblák.
 - .csv / .tsv: közvetlenül táblázatként nyílik meg (a tabulátorral tagolt .tsv is táblázatként értelmeződik); mentéskor az eredeti formátum íródik vissza.

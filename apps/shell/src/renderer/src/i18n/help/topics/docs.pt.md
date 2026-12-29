@@ -16,6 +16,7 @@ Guias: **Página Inicial / Inserir / Desenhar / Layout / Design / Referências /
 
   ![A guia Referências](img/docs-references.png)
 
+- **Correspondência**: mescla uma fonte de dados local em cartas, folhas de etiquetas e envelopes; **Zotero Quick Cite** em Referências insere citações da sua biblioteca Zotero, com um painel da biblioteca e a opção Atualizar ao Abrir.
 - **Revisão**: **Editor** revê a ortografia, a gramática e a pontuação de todo o documento; **Traduzir**; verificação ortográfica; comentários (**Comentários com IA** trata os que estão abertos); controlar alterações com as vistas Toda a Marcação / Marcação Simples, aceitar/rejeitar e **Resumo de revisões com IA**; contagem de palavras; **Comparar** com outro arquivo; **Proteger Documento**.
 - **Exibir**: cinco formas de ver o arquivo — **Layout de Impressão**, **Layout da Web**, **Estrutura de Tópicos**, **Modo de Leitura** e **Visualização de Páginas**; reduzir/ampliar/100 %/largura da página/uma página; **Painel de IA**; **Modo Escuro**; régua, linhas de grade e o painel de navegação; **Nova Guia**, **Dividir** e **Alternar Guias**; a janela pesquisável de **atalhos de teclado**.
   - O **Modo Escuro** escurece a página e a tela à volta dela, nunca a faixa de opções — a divisão do Word entre uma superfície de edição escura e uma janela escura. A escolha fica salva e, em qualquer caso, prevalece sobre o tema do aplicativo.

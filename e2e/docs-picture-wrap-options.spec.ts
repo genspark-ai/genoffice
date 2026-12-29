@@ -3,7 +3,7 @@
  * from text and the frame its offset measures from in Size and Position; the
  * picture stays where it is and the saved file says all three (genoffice#3193).
  */
-import { test, expect, type Page } from '@playwright/test'
+import { test, expect, type Page, type Locator } from '@playwright/test'
 import JSZip from 'jszip'
 import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -41,6 +41,10 @@ const wrapOf = (page: Page): Promise<string | null> =>
     })
     return wrap
   })
+
+/** a control works on the tab that shows it */
+const showTab = (dialog: Locator, name: string) =>
+  dialog.getByRole('tab', { name, exact: true }).click()
 
 test('a picture is wrapped tight, kept clear of the text and measured from the page', async () => {
   test.setTimeout(180_000)
@@ -86,6 +90,7 @@ test('a picture is wrapped tight, kept clear of the text and measured from the p
     // tight keeps the text away at the side it stands on, as in Word
     await expect(dialog.getByLabel(/^Distance from text: /)).toHaveCount(1)
     const gap = dialog.getByLabel('Distance from text: Right', { exact: true })
+    await showTab(dialog, 'Wrap Text')
     await gap.fill('18pt')
     await gap.blur()
     // a float beside the text starts at its anchor line: its vertical frame stays
@@ -94,6 +99,7 @@ test('a picture is wrapped tight, kept clear of the text and measured from the p
     await expect(frame).toHaveValue('column')
     const horizontal = dialog.locator('input[aria-label="Horizontal"]')
     const columnText = await horizontal.inputValue()
+    await showTab(dialog, 'Position')
     await frame.selectOption('page')
     await expect(horizontal).not.toHaveValue(columnText)
     await page.screenshot({ path: test.info().outputPath('size-position-frames.png') })

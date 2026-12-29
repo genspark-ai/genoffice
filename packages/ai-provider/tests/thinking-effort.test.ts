@@ -88,10 +88,17 @@ describe('thinkingShapeFor', () => {
     expect(thinkingShapeFor('claude-sonnet-4-6').kind).toBe('anthropic-adaptive')
   })
 
-  it('gemini 3/4: low, medium and high', () => {
+  it('gemini: 3.x/Carbon list three levels, Neon/Hydrogen add xhigh, Helium adds minimal', () => {
     expect(thinkingShapeFor('gemini-4-argon')).toEqual({
       kind: 'gemini-level',
       levels: ['low', 'medium', 'high'],
+    })
+    expect(thinkingShapeFor('gemini-4-carbon').levels).toEqual(['low', 'medium', 'high'])
+    expect(thinkingShapeFor('gemini-4-neon').levels).toEqual(['low', 'medium', 'high', 'xhigh'])
+    expect(thinkingShapeFor('gemini-4-hydrogen').levels).toEqual(['low', 'medium', 'high', 'xhigh'])
+    expect(thinkingShapeFor('gemini-helium')).toEqual({
+      kind: 'gemini-level',
+      levels: ['minimal', 'low', 'medium', 'high', 'xhigh'],
     })
     expect(thinkingShapeFor('gemini-3.8-flash').levels).toEqual(['low', 'medium', 'high'])
   })
@@ -220,6 +227,15 @@ describe('resolveThinkingEffort', () => {
     ).toBeUndefined()
     expect(
       resolveThinkingEffort({ model: 'gemini-4-argon', thinking: { 'gemini-4-argon': 'max' } }),
+    ).toBeUndefined()
+    expect(
+      resolveThinkingEffort({ model: 'gemini-helium', thinking: { 'gemini-helium': 'minimal' } }),
+    ).toBe('minimal')
+    expect(
+      resolveThinkingEffort({ model: 'gemini-4-neon', thinking: { 'gemini-4-neon': 'xhigh' } }),
+    ).toBe('xhigh')
+    expect(
+      resolveThinkingEffort({ model: 'gemini-4-carbon', thinking: { 'gemini-4-carbon': 'xhigh' } }),
     ).toBeUndefined()
     // none is not on any adaptive Claude ladder
     expect(

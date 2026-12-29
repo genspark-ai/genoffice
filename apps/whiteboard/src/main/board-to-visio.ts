@@ -1,4 +1,5 @@
 import type {
+  VisioArrowHead,
   VisioBox,
   VisioPath,
   VsdxDrawConnector,
@@ -7,10 +8,17 @@ import type {
   VsdxDrawShape,
   VsdxDrawText,
 } from '@genoffice/vsdx-reader'
-import { turnOf, type ArrowShape, type Board, type Shape } from '../shared/board'
+import {
+  lineEnds,
+  turnOf,
+  type ArrowShape,
+  type Board,
+  type LineEnd,
+  type Shape,
+} from '../shared/board'
 import { connectable, midpoint } from '../renderer/connectors'
 import { bounds } from '../renderer/geometry'
-import { layoutOf } from '../renderer/shape-layout'
+import { SECTION_SIDE, layoutOf, rulesPath, sectionsOf } from '../renderer/shape-layout'
 import { glyphBox } from '../renderer/shape-library'
 import { LANE_HEADER } from '../renderer/swimlanes'
 import { svgPath, type PathSegment } from './svg-path'
@@ -110,6 +118,7 @@ function textOf(shape: Shape, at: { x: number; y: number }): VsdxDrawText | unde
     color: shape.textColor ?? INK,
     bold: bold || shape.bold === true,
     ...(shape.italic ? { italic: true } : {}),
+    ...(shape.underline ? { underline: true } : {}),
   }
   if (turned) {
     return {
@@ -126,7 +135,7 @@ function textOf(shape: Shape, at: { x: number; y: number }): VsdxDrawText | unde
     ...common,
     size: glyph || lane ? 14 : layout.size,
     align: shape.align ?? (centered ? 'center' : 'left'),
-    vertical: centered && area.height > 0 ? 'middle' : 'top',
+    vertical: area.height > 0 ? layout.vertical : 'top',
     box: {
       x: at.x + area.x + side,
       y: at.y + area.y,
@@ -134,6 +143,47 @@ function textOf(shape: Shape, at: { x: number; y: number }): VsdxDrawText | unde
       height: Math.max(1, area.height),
     },
   }
+}
+
+// A class's or table's name and each section under it, as text blocks of their own: the name
+// is set apart from the rest and every section starts under its rule.
+function sectionTexts(
+  shape: Extract<Shape, { type: 'rectangle' }>,
+  split: NonNullable<ReturnType<typeof sectionsOf>>,
+  at: { x: number; y: number },
+): VsdxDrawShape[] {
+  const sections: (typeof split.rows)[] = []
+  for (const line of split.rows) {
+    if (line.y >= shape.height) continue
+    const index = split.rules.filter((rule) => rule <= line.y).length
+    ;(sections[index] ??= []).push(line)
+  }
+  return sections
+    .filter((lines) => lines.some((line) => line.text.trim()))
+    .map((lines) => {
+      const [{ title, y }] = lines
+      const box = {
+        x: at.x + SECTION_SIDE,
+        y: at.y + y,
+        width: Math.max(1, shape.width - SECTION_SIDE * 2),
+        height: lines.length * split.size * LINE,
+      }
+      return {
+        box,
+        text: {
+          value: lines.map((line) => line.text).join('\n'),
+          color: shape.textColor ?? INK,
+          bold: title || shape.bold === true,
+          ...(shape.italic ? { italic: true } : {}),
+          ...(shape.underline ? { underline: true } : {}),
+          size: split.size,
+          lineHeight: LINE,
+          align: title ? 'center' : (shape.align ?? 'left'),
+          vertical: 'top',
+          box,
+        },
+      }
+    })
 }
 
 type Filling = Pick<VsdxDrawShape, 'fillOpacity' | 'gradient'>
@@ -177,6 +227,24 @@ function runs(
     target.parts.push({ segments, filled: partFill !== null, stroked: partStroke !== null })
   }
   return found
+}
+
+// A painted frame's title bar is a shape of its own in Visio, as a container's is.
+function headingFor(shape: Extract<Shape, { type: 'frame' }>): VsdxDrawShape | undefined {
+  const bar = shape.container?.heading
+  if (!bar) return
+  const at = { x: shape.x, y: shape.y }
+  const height = Math.min(bar.height, shape.height)
+  const stroke = shape.stroke === 'none' ? null : (shape.stroke ?? STROKE)
+  const text = textOf(shape, at)
+  return {
+    key: `${shape.id}/heading`,
+    box: { ...at, width: shape.width, height },
+    paths: paths([{ segments: rect(shape.width, height), filled: true, stroked: true }], at),
+    fill: bar.color,
+    line: { color: stroke, weight: shape.strokeWidth ?? 1 },
+    ...(text ? { text } : {}),
+  }
 }
 
 function shapeFor(shape: Exclude<Shape, { points: unknown }>, skipped: () => void): VsdxDrawShape {
@@ -236,6 +304,18 @@ function shapeFor(shape: Exclude<Shape, { points: unknown }>, skipped: () => voi
   if (type === 'text') return { ...base, ...(text ? { text } : {}) }
   if (type === 'note' || type === 'comment') {
     return one([whole(rounded(width, height, 4))], { line: { color: null, weight: 0 } })
+  }
+  if (type === 'frame' && shape.container) {
+    const ground = shape.container.fill
+    const body = one(
+      [{ segments: rect(width, height), filled: ground !== undefined, stroked: true }],
+      {
+        fill: ground ?? null,
+      },
+    )
+    if (!shape.container.heading) return body
+    const { text: _, ...box } = body
+    return box
   }
   if (type === 'frame') {
     return one([{ segments: rect(width, height), filled: false, stroked: true }], {
@@ -302,18 +382,26 @@ function shapeFor(shape: Exclude<Shape, { points: unknown }>, skipped: () => voi
     )
   }
   if (layout.outline) {
-    return one([
+    const split = sectionsOf(shape)
+    const rules = split?.rules.filter((rule) => rule < height)
+    const detail = rules ? rulesPath(rules, width) : layout.outline.detail?.(width, height)
+    const drawn = one([
       whole(svgPath(layout.outline.path(width, height))),
-      ...(layout.outline.detail
+      ...(detail
         ? [
             {
-              segments: svgPath(layout.outline.detail(width, height)),
+              segments: svgPath(detail),
               filled: false,
               stroked: true,
             },
           ]
         : []),
     ])
+    if (!split || shape.type !== 'rectangle') return drawn
+    // lines stay glued to the outline, which is what the group is read back as
+    const { rotation: _, text: __, ...body } = drawn
+    const { key: ___, ...group } = base
+    return { ...group, children: [body, ...sectionTexts(shape, split, at)] }
   }
   return one([whole(layout.sized ? rect(width, height) : rounded(width, height, 3))])
 }
@@ -350,12 +438,16 @@ function connectorFor(
       color: arrow.textColor ?? INK,
       ...(arrow.bold ? { bold: true } : {}),
       ...(arrow.italic ? { italic: true } : {}),
+      ...(arrow.underline ? { underline: true } : {}),
       align: 'center',
       vertical: 'middle',
       background: '#ffffff',
       box: { x: middle.x - width / 2, y: middle.y - height / 2, width, height },
     }
   }
+  const marks = lineEnds(arrow)
+  const begin = visioHead(marks.start)
+  const finish = visioHead(marks.end)
   return {
     points,
     from: end(arrow.from),
@@ -364,51 +456,65 @@ function connectorFor(
       arrow.route === 'elbow' ? 'rightAngle' : arrow.route === 'curved' ? 'curved' : 'straight',
     // a line's own jumps are hidden with the board's, as the app draws none of them then
     ...(arrow.jump && !jumpsHidden ? { jump: arrow.jump } : {}),
-    beginArrow: arrow.ends === 'both',
-    endArrow: arrow.ends !== 'none',
-    ...(arrow.head && arrow.ends === 'both' ? { beginHead: arrow.head } : {}),
-    ...(arrow.head && arrow.ends !== 'none' ? { endHead: arrow.head } : {}),
+    beginArrow: begin !== undefined,
+    endArrow: finish !== undefined,
+    ...(begin && begin !== 'open' ? { beginHead: begin } : {}),
+    ...(finish && finish !== 'open' ? { endHead: finish } : {}),
     line,
     ...(text ? { text } : {}),
   }
 }
 
-/** The board as one Visio page sized around its objects, each drawn the way the editor draws it. */
+const visioHead = (mark: LineEnd): VisioArrowHead | undefined =>
+  mark === 'none' ? undefined : mark
+
+/** The board as a Visio drawing, page for page, each object drawn the way the editor draws it: a page the size it came with, or sized around its objects. */
 export function boardToVisio(board: Board): BoardToVisio {
   let skippedPictures = 0
-  const byId = new Map(board.shapes.map((shape) => [shape.id, shape]))
-  const around =
-    board.shapes.length > 0 ? bounds(board.shapes) : { x: 0, y: 0, width: 0, height: 0 }
-  // a frame's name is written above it
-  const top = board.shapes.some((shape) => shape.type === 'frame' && shape.text) ? 28 : 0
-  const dx = MARGIN - around.x
-  const dy = MARGIN + top - around.y
-  const items = board.shapes.flatMap((shape): (VsdxDrawShape | VsdxDrawConnector)[] => {
-    const placed = { ...shape, x: shape.x + dx, y: shape.y + dy } as Shape
-    const item =
-      'points' in placed
-        ? connectorFor(placed, byId, board.lineJumps?.hidden === true)
-        : shapeFor(placed, () => skippedPictures++)
-    return item ? [item] : []
-  })
-  return {
-    pages: [
-      {
-        name: board.title.trim() || 'Page-1',
-        width: Math.max(320, around.width + MARGIN * 2),
-        height: Math.max(200, around.height + MARGIN * 2 + top),
-        items,
-        // the board's line jumps are the page's; hidden ones are not drawn there either
-        ...(board.lineJumps && !board.lineJumps.hidden
-          ? {
-              lineJumps: {
-                style: board.lineJumps.style,
-                ...(board.lineJumps.on ? { on: board.lineJumps.on } : {}),
-              },
-            }
-          : {}),
-      },
-    ],
-    skippedPictures,
+  const names = new Set<string>()
+  const named = (wanted: string) => {
+    let name = wanted
+    for (let n = 2; names.has(name); n++) name = `${wanted} (${n})`
+    names.add(name)
+    return name
   }
+  const pages = board.pages.map((page, index) => {
+    const { shapes, lineJumps, size } = page
+    const byId = new Map(shapes.map((shape) => [shape.id, shape]))
+    const itemsAt = (dx: number, dy: number) =>
+      shapes.flatMap((shape): (VsdxDrawShape | VsdxDrawConnector)[] => {
+        const placed = { ...shape, x: shape.x + dx, y: shape.y + dy } as Shape
+        const item =
+          'points' in placed
+            ? connectorFor(placed, byId, lineJumps?.hidden === true)
+            : shapeFor(placed, () => skippedPictures++)
+        const bar = placed.type === 'frame' ? headingFor(placed) : undefined
+        return item ? (bar ? [item, bar] : [item]) : []
+      })
+    // hidden line jumps are not drawn in Visio either
+    const jumps =
+      lineJumps && !lineJumps.hidden
+        ? { lineJumps: { style: lineJumps.style, ...(lineJumps.on ? { on: lineJumps.on } : {}) } }
+        : {}
+    // the only page of a board without a name for it is named after the board
+    const name = named(
+      page.name?.trim() || (board.pages.length === 1 && board.title.trim()) || `Page-${index + 1}`,
+    )
+    if (size) return { name, ...size, items: itemsAt(0, 0), ...jumps }
+    const around = shapes.length > 0 ? bounds(shapes) : { x: 0, y: 0, width: 0, height: 0 }
+    // a frame's name is written above it, unless it has a title bar for it
+    const top = shapes.some(
+      (shape) => shape.type === 'frame' && shape.text && !shape.container?.heading,
+    )
+      ? 28
+      : 0
+    return {
+      name,
+      width: Math.max(320, around.width + MARGIN * 2),
+      height: Math.max(200, around.height + MARGIN * 2 + top),
+      items: itemsAt(MARGIN - around.x, MARGIN + top - around.y),
+      ...jumps,
+    }
+  })
+  return { pages, skippedPictures }
 }

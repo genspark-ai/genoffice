@@ -5,6 +5,9 @@ import { Editor } from '@tiptap/core'
 import { buildExtensions } from '../src/renderer/editor/extensions'
 import { hasRedactionIn, Redaction } from '../src/renderer/editor/Redaction'
 import { RedactMenu } from '../src/renderer/components/RedactMenu'
+import { REDACT_LABELS } from '@genoffice/ui'
+import { buildDocContext } from '../src/renderer/ai/tools'
+import { redactLabelsInSource } from '../src/renderer/editor/redact'
 import { t } from '../src/renderer/i18n/locale'
 
 /**
@@ -33,7 +36,7 @@ beforeEach(() => {
       }),
       Redaction,
     ],
-    content: `<p>Call ${SECRET} now</p>`,
+    content: `<p>Call ${SECRET} now, ask for Jane or Ann</p>`,
   })
   const container = document.createElement('div')
   document.body.appendChild(container)
@@ -174,7 +177,7 @@ describe('the right-click menu that withholds a selection', () => {
       item.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }))
       item.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
     })
-    const input = document.querySelector('.redact-dialog-input') as HTMLInputElement
+    const input = document.querySelector('.redact-dialog input') as HTMLInputElement
     expect(input).not.toBeNull()
     act(() => {
       const setter = Object.getOwnPropertyDescriptor(
@@ -184,7 +187,7 @@ describe('the right-click menu that withholds a selection', () => {
       setter.call(input, 'client phone')
       input.dispatchEvent(new Event('input', { bubbles: true }))
     })
-    const confirm = document.querySelector('.redact-dialog-btn.primary') as HTMLButtonElement
+    const confirm = document.querySelector('.redact-dialog .btn-primary') as HTMLButtonElement
     act(() => {
       confirm.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
     })
@@ -197,6 +200,64 @@ describe('the right-click menu that withholds a selection', () => {
         marked += node.text ?? ''
     })
     expect(marked).toBe(SECRET)
+  })
+})
+
+describe('hiding under the default name', () => {
+  const NAME = REDACT_LABELS.zh.defaultName
+  const input = () => document.querySelector<HTMLInputElement>('.redact-dialog input')!
+
+  function select(words: string): void {
+    editor!.state.doc.descendants((node, pos) => {
+      const at = node.isText ? node.text!.indexOf(words) : -1
+      if (at < 0) return
+      act(() => {
+        editor!.commands.setTextSelection({ from: pos + at, to: pos + at + words.length })
+      })
+    })
+  }
+
+  /** right-click the words and press Hide in the dialog as it stands */
+  function hideAsOffered(words: string): string {
+    select(words)
+    rightClick()
+    choose(menuItem(HIDE_LABEL)!)
+    const label = input().value
+    act(() => document.querySelector<HTMLButtonElement>('.redact-dialog .btn-primary')!.click())
+    return label
+  }
+
+  it('sends the model the names only, a new one for each place', () => {
+    expect(hideAsOffered(SECRET)).toBe(`${NAME} 1`)
+    expect(hideAsOffered('Jane')).toBe(`${NAME} 2`)
+    const context = buildDocContext(editor!)
+    expect(context).not.toContain(SECRET)
+    expect(context).not.toContain('Jane')
+    expect(context).toContain(`{{${NAME} 1}}`)
+    expect(context).toContain(`{{${NAME} 2}}`)
+  })
+
+  it('goes on counting in a file that was saved and opened again', () => {
+    hideAsOffered(SECRET)
+    hideAsOffered('Jane')
+    const saved = editor!.getMarkdown()
+    act(() => {
+      editor!.commands.setContent(saved, { contentType: 'markdown' })
+    })
+    expect(hideAsOffered('Ann')).toBe(`${NAME} 3`)
+  })
+
+  it('opens with the stored name over a span that is hidden already', () => {
+    withholdSecret()
+    rightClick()
+    choose(menuItem(HIDE_LABEL)!)
+    expect(input().value).toBe('client phone')
+  })
+
+  it('reads the names of spans the editor keeps as raw HTML', () => {
+    expect(
+      redactLabelsInSource(`<div>\n<span data-label='a b' data-redaction>x</span>\n</div>`),
+    ).toEqual(['a b'])
   })
 })
 

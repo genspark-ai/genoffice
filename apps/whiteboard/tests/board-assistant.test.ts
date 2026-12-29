@@ -1,14 +1,15 @@
 import { describe, expect, it } from 'vitest'
-import { blankBoard, boardSchema, type Board } from '../src/shared/board'
 import {
   buildBoardPrompt,
   makeReplyShapes,
   parseBoardReply,
+  type Titled,
 } from '../src/renderer/ai/board-assistant'
+import { pageShapes } from './one-page'
 
 const note = { x: 10, y: 10, width: 160, height: 120, color: '#ffffff', type: 'note' as const }
-const board: Board = {
-  ...blankBoard('Workshop'),
+const board: Titled = {
+  title: 'Workshop',
   shapes: [
     { ...note, id: 'selected', text: 'Shipping ideas' },
     { ...note, id: 'other', text: 'Private notes outside selection' },
@@ -64,9 +65,7 @@ describe('whiteboard assistant', () => {
     const shapes = makeReplyShapes(reply, { x: -20, y: 4 }, () => `new-${++id}`)
     expect(shapes.map((shape) => shape.type)).toEqual(['frame', 'note', 'note'])
     expect(shapes[0].height).toBeGreaterThan(shapes[2].height)
-    expect(
-      boardSchema.parse({ ...board, shapes: [...board.shapes, ...shapes] }).shapes,
-    ).toHaveLength(5)
+    expect(pageShapes([...board.shapes, ...shapes])).toHaveLength(5)
     expect(board.shapes).toHaveLength(2)
   })
 
@@ -77,7 +76,7 @@ describe('whiteboard assistant', () => {
       text: '\u0001'.repeat(1000),
     }))
     const big = {
-      ...blankBoard('Big'),
+      title: 'Big',
       shapes: [
         { ...note, id: 'first', text: 'First' },
         {
@@ -98,7 +97,7 @@ describe('whiteboard assistant', () => {
         ...filler,
         { ...note, id: 'last', text: 'Last' },
       ],
-    } as Board
+    } as Titled
     const objects = JSON.parse(buildBoardPrompt(big, new Set(), 'board', 'Tidy', [])).board
       .objects as { id: string; from?: string; to?: string }[]
     const sent = new Set(objects.map((object) => object.id))
@@ -106,5 +105,25 @@ describe('whiteboard assistant', () => {
     const arrow = objects.find((object) => object.from)!
     expect(sent.has(arrow.from!)).toBe(true)
     expect(arrow.to).toBeUndefined()
+  })
+
+  it('says which page the objects are on, where the board has more than one', () => {
+    const one = JSON.parse(buildBoardPrompt(board, new Set(), 'board', 'Summarize', []))
+    expect(one.board).not.toHaveProperty('page')
+    const page = { number: 2, of: 3, name: 'Risks' }
+    const paged = JSON.parse(buildBoardPrompt({ ...board, page }, new Set(), 'board', 'Sum', []))
+    expect(paged.board.page).toEqual(page)
+  })
+
+  it('reads a reply meant for a new page, and keeps the reply when that part is malformed', () => {
+    const reply = { answer: 'Done', groups: [{ title: 'Ideas', notes: ['One'] }] }
+    expect(
+      parseBoardReply(JSON.stringify({ ...reply, newPage: { name: ' Risks ' } })).newPage,
+    ).toEqual({ name: 'Risks' })
+    expect(parseBoardReply(JSON.stringify({ ...reply, newPage: {} })).newPage).toEqual({})
+    expect(parseBoardReply(JSON.stringify(reply)).newPage).toBeUndefined()
+    const bad = parseBoardReply(JSON.stringify({ ...reply, newPage: 'yes' }))
+    expect(bad.newPage).toBeUndefined()
+    expect(bad.groups).toHaveLength(1)
   })
 })

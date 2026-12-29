@@ -1,7 +1,9 @@
 import { useState } from 'react'
 
 import { useI18n } from './i18n/locale'
+import { useErrorSlot, type FieldFailure } from './error-slot'
 import { useModalDialog } from './modal-dialog'
+import { cellRefProblem, pivotTargetCell } from './pivot-target'
 
 /// Create PivotTable: source range (from the selection) and destination cell.
 /// The layout itself is edited in the PivotTable Fields pane that opens once
@@ -29,65 +31,79 @@ export function PivotDialog({
 }: {
   readonly hasFields: boolean
   readonly sourceRange: string
-  /// Returns an error message, or null on success.
-  readonly onCreate: (request: PivotCreateRequest) => string | null
+  /// Returns what is wrong, or null on success.
+  readonly onCreate: (request: PivotCreateRequest) => FieldFailure<'target'> | null
   readonly onClose: () => void
 }): React.JSX.Element {
   const { t } = useI18n()
   const [targetCell, setTargetCell] = useState('')
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useState<FieldFailure<'target'> | null>(null)
+  const { slot, invalid } = useErrorSlot(error)
   const modal = useModalDialog(onClose)
+  const create = (): void => {
+    const target = pivotTargetCell(targetCell)
+    const failure =
+      target === null
+        ? { field: 'target' as const, text: cellRefProblem(targetCell) }
+        : onCreate({ sourceRange, targetCell: target })
+    if (failure !== null) setError(failure)
+    else onClose()
+  }
   return (
-    <div className="dialog-backdrop" onClick={onClose}>
+    <div className="modal-backdrop dialog-backdrop">
       <div
-        className="format-cells-dialog pivot-dialog"
+        className="modal dlg create-pivot-dlg"
         role="dialog"
         {...modal}
         aria-label={t('dlgPivotCreateTitle')}
-        style={{ minWidth: 380 }}
-        onClick={(event) => event.stopPropagation()}
       >
-        <header>{t('dlgPivotCreateTitle')}</header>
-        {!hasFields ? (
-          <p className="dialog-note">{t('dlgPivotNoFields')}</p>
-        ) : (
-          <div className="dialog-grid">
-            <label>
-              {t('dlgPivotSourceRange')}
-              <input type="text" className="cell-input" value={sourceRange} readOnly />
-            </label>
-            <label>
-              {t('dlgPivotTargetCell')}
-              <input
-                type="text"
-                className="cell-input"
-                placeholder={t('dlgPivotTargetPlaceholder')}
-                value={targetCell}
-                onChange={(event) => setTargetCell(event.target.value.toUpperCase())}
-                style={{ width: 80 }}
-              />
-            </label>
-            <p className="dialog-note dialog-span">{t('dlgPivotCreateHint')}</p>
+        <h2>{t('dlgPivotCreateTitle')}</h2>
+        <div className="dlg-body">
+          <div className="dlg-panel">
+            {!hasFields ? (
+              <p className="dlg-note">{t('dlgPivotNoFields')}</p>
+            ) : (
+              <>
+                <section className="dlg-group">
+                  <h3>{t('dlgPivotChooseData')}</h3>
+                  <div className="dlg-grid">
+                    <label className="dlg-field">
+                      <span className="dlg-label">{t('dlgPivotSourceRange')}</span>
+                      <input type="text" value={sourceRange} readOnly />
+                    </label>
+                  </div>
+                </section>
+                <section className="dlg-group">
+                  <h3>{t('dlgPivotChoosePlace')}</h3>
+                  <div className="dlg-grid">
+                    <label className="dlg-field">
+                      <span className="dlg-label">{t('dlgPivotTargetCell')}</span>
+                      <input
+                        type="text"
+                        placeholder={t('dlgPivotTargetPlaceholder')}
+                        value={targetCell}
+                        {...invalid('target')}
+                        onChange={(event) => {
+                          setTargetCell(event.target.value.toUpperCase())
+                          setError(null)
+                        }}
+                      />
+                    </label>
+                    {slot(error?.field ?? 'end')}
+                  </div>
+                  <p className="dlg-note">{t('dlgPivotCreateHint')}</p>
+                </section>
+              </>
+            )}
           </div>
-        )}
-        {error && (
-          <p className="dialog-note dialog-error" role="alert">
-            {error}
-          </p>
-        )}
-        <div className="dialog-actions">
-          <button className="secondary" onClick={onClose}>
+        </div>
+        <div className="modal-actions">
+          <span className="dlg-actions-gap" />
+          <button type="button" onClick={onClose}>
             {t('dlgCancel')}
           </button>
           {hasFields && (
-            <button
-              className="primary-action"
-              onClick={() => {
-                const failure = onCreate({ sourceRange, targetCell: targetCell.trim() || 'A1' })
-                if (failure !== null) setError(failure)
-                else onClose()
-              }}
-            >
+            <button type="button" className="primary" disabled={error !== null} onClick={create}>
               {t('dlgCreate')}
             </button>
           )}

@@ -25,14 +25,9 @@ export function ChangeCaseDialog({
   const keys = useModalKeys(onClose)
   const [mode, setMode] = useState<CaseMode>('sentence')
   return (
-    <div
-      className="modal-backdrop"
-      ref={keys.ref}
-      onKeyDown={keys.onKeyDown}
-      onMouseDown={(e) => e.target === e.currentTarget && onClose()}
-    >
+    <div className="modal-backdrop" ref={keys.ref} onKeyDown={keys.onKeyDown}>
       <form
-        className="modal gs-form tco-dialog hlc-dialog case-dialog"
+        className="modal dlg fmt-dlg gs-form tco-dialog hlc-dialog case-dialog"
         noValidate
         onSubmit={(e) => {
           e.preventDefault()
@@ -41,17 +36,21 @@ export function ChangeCaseDialog({
         }}
       >
         <h2>{t('ribbonChangeCase')}</h2>
-        {MODES.map(([value, labelKey]) => (
-          <label key={value} className="tco-check">
-            <input
-              type="radio"
-              name="case"
-              checked={mode === value}
-              onChange={() => setMode(value)}
-            />
-            {t(labelKey)}
-          </label>
-        ))}
+        <div className="dlg-body">
+          <div className="fmt-checks case-modes">
+            {MODES.map(([value, labelKey]) => (
+              <label key={value} className="tco-check dlg-check">
+                <input
+                  type="radio"
+                  name="case"
+                  checked={mode === value}
+                  onChange={() => setMode(value)}
+                />
+                {t(labelKey)}
+              </label>
+            ))}
+          </div>
+        </div>
         <div className="modal-actions">
           <span />
           <div className="tco-actions-right">

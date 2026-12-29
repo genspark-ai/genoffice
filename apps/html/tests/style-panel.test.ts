@@ -3,7 +3,10 @@ import { createRoot, type Root } from 'react-dom/client'
 import type { MutableRefObject } from 'react'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { StylePanel } from '../src/renderer/components/StylePanel'
+import { strings as catalog } from '../src/renderer/i18n/strings'
 import type { ComputedSnapshot } from '../src/renderer/preview/inspector-protocol'
+
+const strings = catalog.zh
 
 const computed: ComputedSnapshot = {
   color: '#000000',
@@ -115,15 +118,15 @@ describe('StylePanel text alignment', () => {
     const onCustomCss = vi.fn()
     ;(computed as { textAlign: string }).textAlign = 'justify'
     const host = await renderPanel(draftRef, onCustomCss)
-    const select = [...host.querySelectorAll('select')].find((s) =>
-      [...s.options].some((o) => o.value === 'justify'),
+    const align = [...host.querySelectorAll('label')].find(
+      (l) => l.querySelector('span')?.textContent === strings.align,
     )!
-    expect(select).toBeTruthy()
-    const justifyOption = [...select.options].find((o) => o.value === 'justify')!
-    // label text follows the UI locale; only presence and value are invariant
-    expect(justifyOption.textContent).toBeTruthy()
+    const trigger = align.querySelector<HTMLButtonElement>('.gs-dd-btn')!
     // a justified element reports justify, not a fallback to left
-    expect(select.value).toBe('justify')
+    expect(trigger.textContent).toBe(strings.alignJustify)
+    await act(async () => trigger.click())
+    const options = [...document.querySelectorAll('[role="option"]')]
+    expect(options.map((o) => o.textContent)).toContain(strings.alignJustify)
     ;(computed as { textAlign: string }).textAlign = 'left'
   })
 })

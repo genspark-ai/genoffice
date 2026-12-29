@@ -47,6 +47,8 @@ Het menu volgt de plek waar je met de rechtermuisknop klikt:
 - Masters en indelingen: verenigen lettertypen, plaatshouders en achtergronden; nieuwe dia's overnemen de gekozen indeling.
 - Themakleuren en -lettertypen volgen het thema.
 
+- **Diavormaat & model**: papierformaten A4/A3, staande oriëntatie en aangepaste diaformaten; het diamodel heeft een eigen bewerkingslint voor tekstvakken, vormen en lijnen, en hand-outs met 4 of 9 dia's bieden een optie voor de diavolgorde.
+
 ## Genereren met AI
 
 - De AI-dia-kaart op Start: geef een onderwerp of een outline en de AI bouwt de presentatie; lukt genereren in de cloud niet, dan valt het terug op lokaal genereren.
@@ -57,6 +59,7 @@ Het menu volgt de plek waar je met de rechtermuisknop klikt:
 
 - **Exporteren als pdf**: pagina per pagina rasteren in een verborgen venster, met voortgangsindicatie en een time-outbewaking voor grote presentaties.
 - Afbeeldingen exporteren: png per pagina.
+- **Diavoorstelling ▸ Opnemen** vertelt de voorstelling dia voor dia toe; presentaties kunnen echte 3D-modellen bevatten die in de editor draaien, en afbeeldingsexport biedt JPG naast PNG aan.
 - Volledig scherm presenteren waar de versie dat biedt.
 
 ## Opslaan

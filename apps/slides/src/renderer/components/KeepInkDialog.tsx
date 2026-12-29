@@ -14,11 +14,11 @@ export function KeepInkDialog({
   const { titleId, dialogProps } = useModalDialog(onDiscard)
   return (
     <div className="modal-backdrop">
-      <div className="modal keep-ink-dlg" {...dialogProps}>
-        <p id={titleId}>{t('paneShowKeepInk')}</p>
+      <div className="modal dlg keep-ink-dlg" {...dialogProps}>
+        <h2 id={titleId}>{t('paneShowKeepInk')}</h2>
         <div className="modal-actions">
           <button onClick={onDiscard}>{t('paneShowKeepInkDiscard')}</button>
-          <button className="primary" onClick={onKeep}>
+          <button className="primary" autoFocus onClick={onKeep}>
             {t('paneShowKeepInkKeep')}
           </button>
         </div>

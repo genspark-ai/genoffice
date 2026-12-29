@@ -128,6 +128,8 @@ export type FromInspectorBody =
     }
   /** ctrl/meta + wheel inside the frame (trackpad pinch); the host owns the zoom level */
   | { type: 'gx:zoom'; delta: number }
+  /** the Find key was pressed inside the frame, which holds the keyboard then; it says that and no more */
+  | { type: 'gx:find' }
   | { type: 'gx:navigateBlocked'; href: string }
   | { type: 'gx:markClick'; sid: number }
   /** a resize handle or a sideways image slide was released: the frame already shows these inline styles */
@@ -151,6 +153,7 @@ const KNOWN_FROM_INSPECTOR = new Set([
   'gx:textEditCancel',
   'gx:keyCommand',
   'gx:zoom',
+  'gx:find',
   'gx:navigateBlocked',
   'gx:markClick',
   'gx:resize',

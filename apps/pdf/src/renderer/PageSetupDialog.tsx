@@ -5,7 +5,9 @@
  * paper, orientation and scale); Cancel leaves everything as it was.
  */
 import { useEffect, useState } from 'react'
+import { Dropdown, NumberSpin, dialogTitle, fieldLabel } from '@genoffice/ui'
 import { useI18n } from './i18n/locale'
+import { useModalDialog } from './modal-dialog'
 import { PRINT_SYSTEM_DIALOG, type PrintJobApi } from './usePrintJob'
 import type { PaperSize } from '../shared/ipc'
 
@@ -17,36 +19,9 @@ function mm(points: number): string {
   return String(Math.round(points * MM_PER_POINT))
 }
 
-/** A page outline with a figure on it, upright or turned (the Orientation buttons' icons) */
-function OrientationIcon({ landscape }: { landscape: boolean }) {
-  return (
-    <svg
-      width="18"
-      height="18"
-      viewBox="0 0 18 18"
-      aria-hidden="true"
-      fill="none"
-      stroke="currentColor"
-    >
-      {landscape ? (
-        <>
-          <rect x="1.5" y="4" width="15" height="10" rx="1.5" />
-          <circle cx="7" cy="9" r="1.6" />
-          <path d="M10 6.5v5" />
-        </>
-      ) : (
-        <>
-          <rect x="4" y="1.5" width="10" height="15" rx="1.5" />
-          <circle cx="9" cy="7" r="1.6" />
-          <path d="M6.5 12h5" />
-        </>
-      )}
-    </svg>
-  )
-}
-
 export function PageSetupDialog({ print, onClose }: { print: PrintJobApi; onClose: () => void }) {
   const { t } = useI18n()
+  const dialogRef = useModalDialog(onClose)
   const layout = print.printLayout
   const realPrinter = print.printDevice && print.printDevice !== PRINT_SYSTEM_DIALOG
   const [formatFor, setFormatFor] = useState(realPrinter ? print.printDevice : '')
@@ -109,120 +84,107 @@ export function PageSetupDialog({ print, onClose }: { print: PrintJobApi; onClos
     onClose()
   }
 
+  const title = dialogTitle(t('printPageSetup'))
   return (
-    <div
-      className="pdf-modal-mask pdf-page-setup-mask"
-      onClick={(e) => {
-        // rendered inside the print dialog's mask, which closes that dialog on a click
-        e.stopPropagation()
-        onClose()
-      }}
-    >
+    <div className="modal-backdrop">
       <div
-        className="pdf-modal pdf-page-setup"
+        ref={dialogRef}
+        className="modal dlg pdf-one pdf-page-setup"
         role="dialog"
-        aria-label={t('printPageSetup').replace(/…$/, '')}
-        onClick={(e) => e.stopPropagation()}
-        onKeyDown={(e) => {
-          if (e.key === 'Escape') {
-            e.stopPropagation()
-            onClose()
-          } else if (e.key === 'Enter' && (e.target as HTMLElement).tagName !== 'SELECT') apply()
-        }}
+        aria-modal="true"
+        aria-label={title}
       >
-        <div className="pdf-modal-title pdf-page-setup-title">
-          {t('printPageSetup').replace(/…$/, '')}
-        </div>
-        <div className="pdf-page-setup-body">
-          <div className="pdf-page-setup-picture">
+        <h2>{title}</h2>
+        <div className="dlg-body">
+          <div className="dlg-page pdf-setup-picture">
             <div
-              className="pdf-page-setup-sheet"
+              className="pdf-setup-sheet"
               style={{ width: `${width * fit}px`, height: `${height * fit}px` }}
             >
-              <div className="pdf-page-setup-margin" />
-              <span className="pdf-page-setup-sheet-name">{chosen?.label ?? ''}</span>
+              <span>{chosen?.label ?? ''}</span>
             </div>
           </div>
-          <div className="pdf-print-section pdf-page-setup-fields">
-            <label className="pdf-print-field">
-              <span>{t('printFormatFor')}</span>
-              <select
-                className="pdf-modal-input"
-                value={formatFor}
-                onChange={(e) => setFormatFor(e.target.value)}
-              >
-                <option value="">{t('printAnyPrinter')}</option>
-                {print.printers.map((p) => (
-                  <option key={p.name} value={p.name}>
-                    {p.displayName}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="pdf-print-field">
-              <span>{t('printPaperSize')}</span>
-              <select
-                className="pdf-modal-input"
-                value={chosen?.name ?? ''}
-                onChange={(e) => setPicked(e.target.value)}
-              >
-                {papers.map((p) => (
-                  <option key={p.name} value={p.name}>
-                    {p.label} · {mm(p.width)} × {mm(p.height)} mm
-                  </option>
-                ))}
-              </select>
-            </label>
-            <div className="pdf-print-field">
-              <span>{t('printOrientation')}</span>
-              <span className="pdf-print-row">
-                <label className="pdf-print-inline">
-                  <input
-                    type="radio"
-                    name="page-setup-orientation"
-                    checked={!landscape}
-                    onChange={() => setLandscape(false)}
+          <div className="dlg-panel">
+            <div className="dlg-group">
+              <div className="dlg-grid">
+                <label className="dlg-field">
+                  <span className="dlg-label">{fieldLabel(t('printFormatFor'))}</span>
+                  <Dropdown
+                    value={formatFor}
+                    ariaLabel={fieldLabel(t('printFormatFor'))}
+                    options={[
+                      { value: '', label: t('printAnyPrinter') },
+                      ...print.printers.map((p) => ({ value: p.name, label: p.displayName })),
+                    ]}
+                    onPick={setFormatFor}
                   />
-                  <OrientationIcon landscape={false} />
-                  <span>{t('printOrientationPortrait')}</span>
                 </label>
-                <label className="pdf-print-inline">
-                  <input
-                    type="radio"
-                    name="page-setup-orientation"
-                    checked={landscape}
-                    onChange={() => setLandscape(true)}
+                <label className="dlg-field">
+                  <span className="dlg-label">{fieldLabel(t('printPaperSize'))}</span>
+                  <Dropdown
+                    value={chosen?.name ?? ''}
+                    ariaLabel={fieldLabel(t('printPaperSize'))}
+                    options={papers.map((p) => ({
+                      value: p.name,
+                      label: `${p.label} · ${mm(p.width)} × ${mm(p.height)} mm`,
+                    }))}
+                    onPick={(name) => {
+                      if (name !== chosen?.name) setPicked(name)
+                    }}
                   />
-                  <OrientationIcon landscape />
-                  <span>{t('printOrientationLandscape')}</span>
                 </label>
-              </span>
+                <div className="dlg-field">
+                  <span className="dlg-label">{fieldLabel(t('printOrientation'))}</span>
+                  <div
+                    className="dlg-check-list pdf-setup-turn"
+                    role="radiogroup"
+                    aria-label={fieldLabel(t('printOrientation'))}
+                  >
+                    <label className="dlg-check">
+                      <input
+                        type="radio"
+                        name="page-setup-orientation"
+                        checked={!landscape}
+                        onChange={() => setLandscape(false)}
+                      />
+                      {t('printOrientationPortrait')}
+                    </label>
+                    <label className="dlg-check">
+                      <input
+                        type="radio"
+                        name="page-setup-orientation"
+                        checked={landscape}
+                        onChange={() => setLandscape(true)}
+                      />
+                      {t('printOrientationLandscape')}
+                    </label>
+                  </div>
+                </div>
+                <label className="dlg-field">
+                  <span className="dlg-label">{fieldLabel(t('printScaling'))}</span>
+                  <NumberSpin unit="%" disabled={!scaleApplies}>
+                    <input
+                      type="number"
+                      min={1}
+                      max={1000}
+                      value={scaling}
+                      disabled={!scaleApplies}
+                      onChange={(e) => {
+                        const n = Math.round(Number(e.target.value))
+                        if (Number.isFinite(n)) setScaling(Math.min(1000, Math.max(1, n)))
+                      }}
+                    />
+                  </NumberSpin>
+                </label>
+              </div>
             </div>
-            <label className="pdf-print-field">
-              <span>{t('printScaling')}</span>
-              <span className="pdf-print-inline">
-                <input
-                  className="pdf-modal-input pdf-print-number"
-                  type="number"
-                  min={1}
-                  max={1000}
-                  value={scaling}
-                  disabled={!scaleApplies}
-                  onChange={(e) => {
-                    const n = Math.round(Number(e.target.value))
-                    if (Number.isFinite(n)) setScaling(Math.min(1000, Math.max(1, n)))
-                  }}
-                />
-                <span className="pdf-print-unit">%</span>
-              </span>
-            </label>
           </div>
         </div>
-        <div className="pdf-modal-actions">
-          <button type="button" className="pdf-modal-btn" onClick={onClose}>
+        <div className="modal-actions">
+          <button type="button" onClick={onClose}>
             {t('cancel')}
           </button>
-          <button type="button" className="pdf-modal-btn primary" onClick={apply}>
+          <button type="button" className="btn-primary" onClick={apply}>
             {t('ok')}
           </button>
         </div>

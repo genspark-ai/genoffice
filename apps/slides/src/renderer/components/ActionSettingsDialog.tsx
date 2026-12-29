@@ -1,6 +1,8 @@
 /** Insert › Action Settings…: what a click on the object, or the pointer over it, does in the show */
-import { useState } from 'react'
-import { Dropdown } from '@genoffice/ui'
+import { useEffect, useId, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
+import { Dropdown, dialogTitle, fieldLabel } from '@genoffice/ui'
+import type { RenderSlide } from '@genoffice/pptx-render'
 import type {
   ActionFilePick,
   ActionInfo,
@@ -10,10 +12,15 @@ import type {
   ObjectActions,
 } from '../../shared/ipc'
 import { useI18n, type StringKey } from '../i18n/locale'
+import { loadImages } from '../linked-show'
+import { realTitle, slideLabel } from '../slide-label'
+import { SlideThumb } from '../SlideThumb'
 import type { CustomShow } from '../slideshow-utils'
 import { fileLinkName } from '../show-object-actions'
 import { transitionSoundLabel } from '../transition-sounds'
+import { FieldError } from './FieldError'
 import { useModalDialog } from './modal-dialog'
+import { onEnter, PickList } from './PickList'
 
 type Event = 'click' | 'hover'
 type NamedAction = Extract<LinkTargetOp, { kind: 'action' }>['action']
@@ -138,43 +145,41 @@ function LinkToCustomShowDialog({
 }) {
   const { titleId, dialogProps } = useModalDialog(onClose)
   const { t } = useI18n()
-  const [id, setId] = useState(
-    () => shows.find((s) => s.id === initialId)?.id ?? shows[0]?.id ?? null,
-  )
+  const [picked, setPicked] = useState(() => shows.findIndex((s) => s.id === initialId))
+  const heading = dialogTitle(t('ribbonActionCustomShow'))
   const [showReturn, setShowReturn] = useState(initialReturn)
+  const submit = (index: number) => {
+    const show = shows[index]
+    if (show) onPick(show.id, showReturn)
+  }
   return (
     <div className="modal-backdrop">
-      <div className="modal action-show-dlg" {...dialogProps} onClick={(e) => e.stopPropagation()}>
+      <div className="modal dlg ins action-pick-dlg" {...dialogProps}>
         <h2 id={titleId}>{t('ribbonActionLinkToCustomShow')}</h2>
-        <div className="csd-list action-show-list" role="listbox" aria-label={t('paneCsdTitle')}>
-          {shows.map((s) => (
-            <button
-              key={s.id}
-              role="option"
-              aria-selected={s.id === id}
-              className={`csd-item${s.id === id ? ' active' : ''}`}
-              onClick={() => setId(s.id)}
-              onDoubleClick={() => onPick(s.id, showReturn)}
-            >
-              {s.name}
-            </button>
-          ))}
-        </div>
-        <label className="dlg-check">
-          <input
-            type="checkbox"
-            checked={showReturn}
-            onChange={(e) => setShowReturn(e.target.checked)}
+        <div className="dlg-body" onKeyDown={onEnter(() => submit(picked))}>
+          <span className="dlg-label ins-above">{heading}</span>
+          <PickList
+            autoFocus
+            label={heading}
+            items={shows.map((s) => s.name)}
+            picked={picked}
+            onPick={setPicked}
+            onSubmit={submit}
           />
-          {t('ribbonActionShowAndReturn')}
-        </label>
+          <div className="dlg-check-list">
+            <label className="dlg-check">
+              <input
+                type="checkbox"
+                checked={showReturn}
+                onChange={(e) => setShowReturn(e.target.checked)}
+              />
+              {t('ribbonActionShowAndReturn')}
+            </label>
+          </div>
+        </div>
         <div className="modal-actions">
           <button onClick={onClose}>{t('ribbonCancel')}</button>
-          <button
-            className="primary"
-            disabled={id == null}
-            onClick={() => id != null && onPick(id, showReturn)}
-          >
+          <button className="primary" disabled={!shows[picked]} onClick={() => submit(picked)}>
             {t('ribbonOk')}
           </button>
         </div>
@@ -186,11 +191,13 @@ function LinkToCustomShowDialog({
 /** Hyperlink to Slide: which slide of the other presentation the link opens at */
 function LinkToSlideDialog({
   titles,
+  previews,
   initial,
   onPick,
   onClose,
 }: {
   titles: readonly string[]
+  previews?: readonly RenderSlide[]
   /** counted from 1 */
   initial: number
   onPick: (slide: number) => void
@@ -199,28 +206,45 @@ function LinkToSlideDialog({
   const { titleId, dialogProps } = useModalDialog(onClose)
   const { t } = useI18n()
   const [slide, setSlide] = useState(Math.min(Math.max(initial, 1), titles.length))
+  const shown = previews?.[slide - 1]
+  const [images, setImages] = useState<Map<string, HTMLImageElement>>(() => new Map())
+  useEffect(() => {
+    if (!shown) return
+    let stale = false
+    void loadImages([shown]).then((loaded) => {
+      if (!stale) setImages(loaded)
+    })
+    return () => {
+      stale = true
+    }
+  }, [shown])
   return (
     <div className="modal-backdrop">
-      <div className="modal action-show-dlg" {...dialogProps} onClick={(e) => e.stopPropagation()}>
+      <div className="modal dlg ins action-pick-dlg" {...dialogProps}>
         <h2 id={titleId}>{t('ribbonActionLinkToSlide')}</h2>
-        <div className="action-slide-label">{t('ribbonActionSlideTitle')}</div>
-        <div
-          className="csd-list action-show-list"
-          role="listbox"
-          aria-label={t('ribbonActionSlideTitle')}
-        >
-          {titles.map((title, i) => (
-            <button
-              key={i}
-              role="option"
-              aria-selected={i + 1 === slide}
-              className={`csd-item${i + 1 === slide ? ' active' : ''}`}
-              onClick={() => setSlide(i + 1)}
-              onDoubleClick={() => onPick(i + 1)}
-            >
-              {`${i + 1}. ${title}`}
-            </button>
-          ))}
+        <div className="dlg-body">
+          <span className="dlg-label ins-above">{fieldLabel(t('ribbonActionSlideTitle'))}</span>
+          <div className="action-slide-row">
+            <PickList
+              autoFocus
+              label={fieldLabel(t('ribbonActionSlideTitle'))}
+              items={titles.map((title, i) => slideLabel(t, i, realTitle(title)))}
+              picked={slide - 1}
+              onPick={(i) => setSlide(i + 1)}
+              onSubmit={(i) => onPick(i + 1)}
+            />
+            {shown && (
+              <div className="action-slide-preview" aria-hidden="true">
+                <div>
+                  <SlideThumb
+                    slide={shown}
+                    images={images}
+                    width={Math.min(238, (198 * shown.widthPx) / shown.heightPx)}
+                  />
+                </div>
+              </div>
+            )}
+          </div>
         </div>
         <div className="modal-actions">
           <button onClick={onClose}>{t('ribbonCancel')}</button>
@@ -236,6 +260,7 @@ function LinkToSlideDialog({
 export function ActionSettingsDialog({
   initial,
   slideCount,
+  slideTitles = [],
   currentSlide,
   customShows,
   onApply,
@@ -243,6 +268,8 @@ export function ActionSettingsDialog({
 }: {
   initial: ObjectActions
   slideCount: number
+  /** '' for a slide without a title */
+  slideTitles?: readonly string[]
   currentSlide: number
   customShows: readonly CustomShow[]
   onApply: (op: { click?: ActionOp | null; hover?: ActionOp | null }) => void
@@ -260,6 +287,15 @@ export function ActionSettingsDialog({
   }))
   const [sides, setSides] = useState(start)
   const [tab, setTab] = useState<Event>('click')
+  const radios = useId()
+  // a tab is at least as large as the one before it, so the dialog does not shrink under the pointer
+  const panel = useRef<HTMLDivElement>(null)
+  const [panelSize, setPanelSize] = useState<{ minWidth: number; minHeight: number }>()
+  const pickTab = (next: Event) => {
+    const el = panel.current
+    if (el) setPanelSize({ minWidth: el.offsetWidth, minHeight: el.offsetHeight })
+    setTab(next)
+  }
   const side = sides[tab]
   const patch = (next: Partial<ActionSideState>) =>
     setSides((all) => ({ ...all, [tab]: { ...all[tab], ...next } }))
@@ -280,9 +316,22 @@ export function ActionSettingsDialog({
     else patch({ choice: 'presentation', pres: { target: picked.target } })
   }
 
-  const invalid = urlMissing(sides.click) || urlMissing(sides.hover)
+  // the address of a side is judged once it was typed in, or OK pressed
+  const [askedUrl, setAskedUrl] = useState({ click: false, hover: false })
+  const urlField = useRef<HTMLInputElement>(null)
+  const addressMissing = askedUrl[tab] && urlMissing(side)
+  const errorId = useId()
   const apply = () => {
-    if (invalid) return
+    const missing = [tab, 'click' as const, 'hover' as const].find((key) => urlMissing(sides[key]))
+    if (missing) {
+      // it can be on the other tab: OK leads to it
+      flushSync(() => {
+        setAskedUrl((asked) => ({ ...asked, [missing]: true }))
+        if (missing !== tab) pickTab(missing)
+      })
+      urlField.current?.focus()
+      return
+    }
     const click = sideOp(sides.click, start.click)
     const hover = sideOp(sides.hover, start.hover)
     onApply({
@@ -292,188 +341,219 @@ export function ActionSettingsDialog({
   }
 
   const linkedShow = shows.find((s) => s.id === side.showId)
+  const radio = (mode: ActionSideState['mode'], label: string, onPick: () => void) => (
+    <label className="dlg-check">
+      <input type="radio" name={radios} checked={side.mode === mode} onChange={onPick} />
+      {label}
+    </label>
+  )
   return (
     <div className="modal-backdrop">
-      <div
-        className="modal action-settings-dlg"
-        {...dialogProps}
-        onClick={(e) => e.stopPropagation()}
-      >
+      <div className="modal dlg ins action-settings-dlg" {...dialogProps}>
         <h2 id={titleId}>{t('ribbonActionSettings')}</h2>
         <div className="dlg-tabs" role="tablist">
-          <button role="tab" aria-selected={tab === 'click'} onClick={() => setTab('click')}>
-            {t('ribbonActionMouseClick')}
-          </button>
-          <button role="tab" aria-selected={tab === 'hover'} onClick={() => setTab('hover')}>
-            {t('ribbonActionMouseOver')}
-          </button>
-        </div>
-        <label className="dlg-radio">
-          <input
-            type="radio"
-            checked={side.mode === 'none'}
-            onChange={() => patch({ mode: 'none' })}
-          />
-          {t('ribbonNone')}
-        </label>
-        <label className="dlg-radio">
-          <input
-            type="radio"
-            checked={side.mode === 'link'}
-            onChange={() => patch({ mode: 'link' })}
-          />
-          {t('ribbonActionHyperlinkTo')}
-        </label>
-        <div className="dlg-indent">
-          <Dropdown
-            value={side.choice}
-            ariaLabel={t('ribbonActionHyperlinkTo')}
-            disabled={side.mode !== 'link'}
-            options={LINK_CHOICES.map(([value, key]) => ({
-              value,
-              label: t(key),
-              disabled: value === 'customshow' && shows.length === 0,
-            }))}
-            onPick={(value) => {
-              if (value === 'customshow') setPickingShow(true)
-              else if (value === 'file' || value === 'presentation') void pickFile(value)
-              else patch({ choice: value as LinkChoice })
-            }}
-          />
-          {side.mode === 'link' && side.choice === 'file' && side.file && (
-            <div className="action-show-row">
-              <span className="action-show-name" title={side.file}>
-                {fileLinkName(side.file)}
-              </span>
-            </div>
-          )}
-          {side.mode === 'link' && side.choice === 'presentation' && side.pres && (
-            <div className="action-show-row">
-              <span className="action-show-name" title={side.pres.target}>
-                {fileLinkName(side.pres.target)}
-              </span>
-              {side.pres.slide != null && (
-                <span className="action-show-return">
-                  {t('ribbonSlideN', { n: side.pres.slide })}
-                  {side.pres.title ? `: ${side.pres.title}` : ''}
-                </span>
-              )}
-            </div>
-          )}
-          {side.mode === 'link' && side.choice === 'customshow' && (
-            <div className="action-show-row">
-              <span className="action-show-name">
-                {linkedShow?.name ?? t('ribbonActionShowMissing')}
-              </span>
-              {side.showReturn && (
-                <span className="action-show-return">{t('ribbonActionShowAndReturn')}</span>
-              )}
-            </div>
-          )}
-          {side.mode === 'link' && side.choice === 'slide' && (
-            <Dropdown
-              value={String(side.slideIndex)}
-              ariaLabel={t('ribbonDlgGoTo')}
-              options={Array.from({ length: slideCount }, (_, i) => ({
-                value: String(i),
-                label:
-                  t('ribbonSlideN', { n: i + 1 }) +
-                  (i === currentSlide ? t('ribbonCurrentSlideSuffix') : ''),
-              }))}
-              onPick={(value) => patch({ slideIndex: Number(value) })}
-            />
-          )}
-          {side.mode === 'link' && side.choice === 'url' && (
-            <input
-              type="text"
-              value={side.url}
-              aria-label={t('ribbonDlgAddress')}
-              aria-invalid={urlMissing(side)}
-              placeholder="https://example.com"
-              onChange={(e) => patch({ url: e.target.value })}
-              onKeyDown={(e) => e.key === 'Enter' && apply()}
-            />
-          )}
-        </div>
-        {start[tab].mode === 'other' && (
-          <label className="dlg-radio">
-            <input
-              type="radio"
-              checked={side.mode === 'other'}
-              onChange={() => patch({ ...start[tab] })}
-            />
-            {t('ribbonActionKeepOther')}
-          </label>
-        )}
-        <label className="dlg-check">
-          <input
-            type="checkbox"
-            checked={!!side.sound}
-            disabled={side.mode === 'other'}
-            onChange={(e) => (e.target.checked ? void pickSound() : patch({ sound: null }))}
-          />
-          {t('ribbonActionPlaySound')}
-        </label>
-        {side.sound && (
-          <div className="dlg-indent action-sound-row">
-            <span className="action-sound-name">{transitionSoundLabel(side.sound.name)}</span>
-            <button disabled={side.mode === 'other'} onClick={() => void pickSound()}>
-              {t('ribbonActionOtherSound')}
+          {(['click', 'hover'] as const).map((key) => (
+            <button
+              key={key}
+              type="button"
+              role="tab"
+              aria-selected={tab === key}
+              className={tab === key ? 'active' : undefined}
+              onClick={() => pickTab(key)}
+            >
+              {t(key === 'click' ? 'ribbonActionMouseClick' : 'ribbonActionMouseOver')}
             </button>
+          ))}
+        </div>
+        <div className="dlg-body" role="tabpanel" onKeyDown={onEnter(apply)}>
+          <div className="dlg-panel" ref={panel} style={panelSize}>
+            <section className="dlg-group">
+              <h3>{t(tab === 'click' ? 'ribbonActionOnClick' : 'ribbonActionOnOver')}</h3>
+              <div className="dlg-check-list">
+                {radio('none', t('ribbonNone'), () => patch({ mode: 'none' }))}
+                {radio('link', fieldLabel(t('ribbonActionHyperlinkTo')), () =>
+                  patch({ mode: 'link' }),
+                )}
+                <div className="ins-under">
+                  <div className="dlg-field">
+                    <Dropdown
+                      value={side.choice}
+                      ariaLabel={fieldLabel(t('ribbonActionHyperlinkTo'))}
+                      disabled={side.mode !== 'link'}
+                      options={LINK_CHOICES.map(([value, key]) => ({
+                        value,
+                        label: t(key),
+                        disabled: value === 'customshow' && shows.length === 0,
+                      }))}
+                      onPick={(value) => {
+                        if (value === 'customshow') setPickingShow(true)
+                        else if (value === 'file' || value === 'presentation') void pickFile(value)
+                        else patch({ choice: value as LinkChoice })
+                      }}
+                    />
+                  </div>
+                  {side.mode === 'link' && side.choice === 'file' && side.file && (
+                    <div className="action-show-row">
+                      <span className="action-show-name" title={side.file}>
+                        {fileLinkName(side.file)}
+                      </span>
+                    </div>
+                  )}
+                  {side.mode === 'link' && side.choice === 'presentation' && side.pres && (
+                    <div className="action-show-row">
+                      <span className="action-show-name" title={side.pres.target}>
+                        {fileLinkName(side.pres.target)}
+                      </span>
+                      {side.pres.slide != null && (
+                        <span className="action-show-return">
+                          {slideLabel(t, side.pres.slide - 1, realTitle(side.pres.title))}
+                        </span>
+                      )}
+                    </div>
+                  )}
+                  {side.mode === 'link' && side.choice === 'customshow' && (
+                    <div className="action-show-row">
+                      <span className="action-show-name">
+                        {linkedShow?.name ?? t('ribbonActionShowMissing')}
+                      </span>
+                      {side.showReturn && (
+                        <span className="action-show-return">{t('ribbonActionShowAndReturn')}</span>
+                      )}
+                    </div>
+                  )}
+                  {side.mode === 'link' && side.choice === 'slide' && (
+                    <div className="dlg-field">
+                      <Dropdown
+                        value={String(side.slideIndex)}
+                        ariaLabel={t('ribbonDlgGoTo')}
+                        options={Array.from({ length: slideCount }, (_, i) => ({
+                          value: String(i),
+                          label:
+                            slideLabel(t, i, slideTitles[i]) +
+                            (i === currentSlide ? t('ribbonCurrentSlideSuffix') : ''),
+                        }))}
+                        onPick={(value) => patch({ slideIndex: Number(value) })}
+                      />
+                    </div>
+                  )}
+                  {side.mode === 'link' && side.choice === 'url' && (
+                    <>
+                      <input
+                        ref={urlField}
+                        type="text"
+                        className="dlg-input"
+                        value={side.url}
+                        aria-label={t('ribbonDlgAddress')}
+                        aria-invalid={addressMissing}
+                        aria-describedby={addressMissing ? errorId : undefined}
+                        placeholder="https://example.com"
+                        onChange={(e) => {
+                          patch({ url: e.target.value })
+                          setAskedUrl((asked) => ({ ...asked, [tab]: true }))
+                        }}
+                      />
+                      <FieldError
+                        id={errorId}
+                        error={addressMissing ? t('ribbonFieldAddress') : null}
+                        place="end"
+                        along
+                      />
+                    </>
+                  )}
+                </div>
+                {start[tab].mode === 'other' &&
+                  radio('other', t('ribbonActionKeepOther'), () => patch({ ...start[tab] }))}
+              </div>
+            </section>
+            <section className="dlg-group">
+              <div className="dlg-check-list">
+                <label className="dlg-check">
+                  <input
+                    type="checkbox"
+                    checked={!!side.sound}
+                    disabled={side.mode === 'other'}
+                    onChange={(e) => (e.target.checked ? void pickSound() : patch({ sound: null }))}
+                  />
+                  {fieldLabel(t('ribbonActionPlaySound'))}
+                </label>
+                <div className="ins-under">
+                  <div className="dlg-field">
+                    <Dropdown
+                      value={side.sound ? 'current' : 'none'}
+                      ariaLabel={fieldLabel(t('ribbonActionPlaySound'))}
+                      disabled={!side.sound || side.mode === 'other'}
+                      options={[
+                        { value: 'none', label: t('ribbonTransSoundNone') },
+                        ...(side.sound
+                          ? [
+                              {
+                                value: 'current' as const,
+                                label: transitionSoundLabel(side.sound.name),
+                              },
+                            ]
+                          : []),
+                        { value: 'file', label: t('ribbonActionOtherSound') },
+                      ]}
+                      onPick={(value) => {
+                        if (value === 'none') patch({ sound: null })
+                        else if (value === 'file') void pickSound()
+                      }}
+                    />
+                  </div>
+                </div>
+                <label className="dlg-check">
+                  <input
+                    type="checkbox"
+                    checked={side.highlight}
+                    disabled={side.mode === 'other'}
+                    onChange={(e) => patch({ highlight: e.target.checked })}
+                  />
+                  {t(tab === 'click' ? 'ribbonActionHighlightClick' : 'ribbonActionHighlightOver')}
+                </label>
+              </div>
+            </section>
           </div>
-        )}
-        <label className="dlg-check">
-          <input
-            type="checkbox"
-            checked={side.highlight}
-            disabled={side.mode === 'other'}
-            onChange={(e) => patch({ highlight: e.target.checked })}
-          />
-          {t(tab === 'click' ? 'ribbonActionHighlightClick' : 'ribbonActionHighlightOver')}
-        </label>
+        </div>
         <div className="modal-actions">
           <button onClick={onClose}>{t('ribbonCancel')}</button>
-          <button className="primary" disabled={invalid} onClick={apply}>
+          <button className="primary" disabled={addressMissing} onClick={apply}>
             {t('ribbonOk')}
           </button>
         </div>
       </div>
       {pickingSlide && (
-        <div onClick={(e) => e.stopPropagation()}>
-          <LinkToSlideDialog
-            titles={pickingSlide.slides ?? []}
-            initial={side.pres?.target === pickingSlide.target ? (side.pres.slide ?? 1) : 1}
-            onPick={(slide) => {
-              const title = pickingSlide.slides?.[slide - 1]
-              const slideId = pickingSlide.slideIds?.[slide - 1]
-              setPickingSlide(null)
-              patch({
-                choice: 'presentation',
-                pres: {
-                  target: pickingSlide.target,
-                  slide,
-                  ...(title ? { title } : {}),
-                  ...(slideId ? { slideId } : {}),
-                },
-              })
-            }}
-            onClose={() => setPickingSlide(null)}
-          />
-        </div>
+        <LinkToSlideDialog
+          titles={pickingSlide.slides ?? []}
+          previews={pickingSlide.previews}
+          initial={side.pres?.target === pickingSlide.target ? (side.pres.slide ?? 1) : 1}
+          onPick={(slide) => {
+            const title = pickingSlide.slides?.[slide - 1]
+            const slideId = pickingSlide.slideIds?.[slide - 1]
+            setPickingSlide(null)
+            patch({
+              choice: 'presentation',
+              pres: {
+                target: pickingSlide.target,
+                slide,
+                ...(title ? { title } : {}),
+                ...(slideId ? { slideId } : {}),
+              },
+            })
+          }}
+          onClose={() => setPickingSlide(null)}
+        />
       )}
       {pickingShow && (
-        <div onClick={(e) => e.stopPropagation()}>
-          <LinkToCustomShowDialog
-            shows={shows}
-            initialId={side.choice === 'customshow' ? side.showId : null}
-            initialReturn={side.choice === 'customshow' && side.showReturn}
-            onPick={(showId, showReturn) => {
-              setPickingShow(false)
-              patch({ choice: 'customshow', showId, showReturn })
-            }}
-            onClose={() => setPickingShow(false)}
-          />
-        </div>
+        <LinkToCustomShowDialog
+          shows={shows}
+          initialId={side.choice === 'customshow' ? side.showId : null}
+          initialReturn={side.choice === 'customshow' && side.showReturn}
+          onPick={(showId, showReturn) => {
+            setPickingShow(false)
+            patch({ choice: 'customshow', showId, showReturn })
+          }}
+          onClose={() => setPickingShow(false)}
+        />
       )}
     </div>
   )

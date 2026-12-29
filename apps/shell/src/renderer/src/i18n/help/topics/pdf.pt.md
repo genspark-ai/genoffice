@@ -53,9 +53,12 @@ Seis ferramentas: **Desenho livre, Retângulo, Elipse, Seta, Nota**, mais a **Ce
 - Clique em um alfinete para abrir o fio: **Responder** (fios planos ao estilo do WPS/Acrobat), **Editar** o seu comentário, **Eliminar** um comentário ou o fio inteiro.
 - As edições em curso sobrevivem até o gravação escrever o novo texto na mesma anotação do arquivo, mantendo a cadeia de respostas intacta.
 
+- **Painéis de comentários e anexos** listam todas as notas do documento e todos os arquivos incorporados (para adicionar, exportar ou remover); **Comparar** mostra um diff de texto página a página, a **Numeração Bates** carimba identificadores de página sequenciais e uma ferramenta **Medir** calibrada lê comprimentos reais.
+
 ## Editar o conteúdo do PDF (Editar)
 
 - **Editar texto**: clique no texto para o editar por blocos (motor pdfium; as fontes são aproximadas tanto quanto possível).
+- **Caixas de texto**: o texto que ultrapassa a caixa é mantido e cresce sobre o conteúdo abaixo; as caixas podem ser selecionadas, movidas e redimensionadas, e hiperlinks podem ser adicionados ou editados em Editar ▸ Link.
 - **Inserir texto**: coloque texto pesquisável com a fonte, o tamanho e a cor que quiser.
 - **Inserir imagem / carimbo**.
 - **Camada de texto OCR**: **Reconhecer texto** em uma página digitalizada adiciona uma camada de texto pesquisável; a camada pode ser editada no local e a imagem da página permanece por baixo (ícone de olho para comparar).
@@ -85,6 +88,8 @@ Seis ferramentas: **Desenho livre, Retângulo, Elipse, Seta, Nota**, mais a **Ce
 
 - **Exportar como Word… / PowerPoint… / Excel…** no menu Arquivo, ou os mesmos três a partir de **Converter PDF** na faixa de opções — tudo local, sem envio. O .pptx sai com um slide por página e o .xlsx com uma planilha por página. Cada um pergunta onde salvar.
 - **Imprimir**: a ordem e as rotações atuais através da caixa de diálogo do sistema; são suportados intervalos de páginas.
+
+- **Caixa de diálogo de impressão**: folheto, pôster, várias páginas por folha, pré-visualização, configuração de página e impressão frente e verso manual; **Reduzir tamanho do arquivo** grava uma cópia comprimida, e a exportação de páginas oferece JPG além de PNG.
 
 ## Salvar
 

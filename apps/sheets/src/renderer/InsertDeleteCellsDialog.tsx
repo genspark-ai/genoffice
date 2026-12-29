@@ -1,5 +1,7 @@
 import { useState } from 'react'
 
+import { dialogTitle } from '@genoffice/ui'
+
 import { useI18n } from './i18n/locale'
 import { CELLS_CHOICES, DEFAULT_CELLS_CHOICE } from './insert-delete-cells'
 import type { CellsChoice, CellsMode } from './insert-delete-cells'
@@ -40,13 +42,12 @@ export function InsertDeleteCellsDialog({
   }
 
   return (
-    <div className="dialog-backdrop" onClick={onClose}>
+    <div className="modal-backdrop dialog-backdrop">
       <div
         {...modal}
-        className="format-cells-dialog cells-dialog"
+        className="modal dlg insert-delete-cells-dialog"
         role="dialog"
         aria-label={title}
-        onClick={(event) => event.stopPropagation()}
         onKeyDown={(event) => {
           // Buttons keep their own Enter (Cancel must not apply)
           if (event.key === 'Enter' && !(event.target instanceof HTMLButtonElement)) {
@@ -57,26 +58,32 @@ export function InsertDeleteCellsDialog({
           modal.onKeyDown(event)
         }}
       >
-        <header>{title}</header>
-        <section className="dialog-body cells-dialog-body" role="radiogroup" aria-label={title}>
-          {CELLS_CHOICES.map((option) => (
-            <label key={option} className="dialog-check">
-              <input
-                type="radio"
-                name="insert-delete-cells"
-                autoFocus={option === DEFAULT_CELLS_CHOICE}
-                checked={choice === option}
-                onChange={() => setChoice(option)}
-              />
-              {t(LABEL_KEYS[mode][option])}
-            </label>
-          ))}
-        </section>
-        <div className="dialog-actions">
-          <button className="secondary" onClick={onClose}>
+        <h2>{dialogTitle(title)}</h2>
+        <div className="dlg-body">
+          <div className="dlg-panel dlg-one">
+            <section className="dlg-group">
+              <div className="dlg-check-list" role="radiogroup" aria-label={title}>
+                {CELLS_CHOICES.map((option) => (
+                  <label key={option} className="dlg-check">
+                    <input
+                      type="radio"
+                      name="insert-delete-cells"
+                      autoFocus={option === DEFAULT_CELLS_CHOICE}
+                      checked={choice === option}
+                      onChange={() => setChoice(option)}
+                    />
+                    {t(LABEL_KEYS[mode][option])}
+                  </label>
+                ))}
+              </div>
+            </section>
+          </div>
+        </div>
+        <div className="modal-actions">
+          <button type="button" onClick={onClose}>
             {t('dlgCancel')}
           </button>
-          <button className="primary-action" onClick={apply}>
+          <button type="button" className="primary" onClick={apply}>
             {t('dlgOk')}
           </button>
         </div>

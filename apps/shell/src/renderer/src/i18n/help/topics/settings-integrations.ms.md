@@ -24,6 +24,7 @@ Tiga pilihan ialah Cerah, Gelap, dan Ikut Sistem. Mod Ikut Sistem mengikut rupa 
 - **Buka panel AI dalam dokumen baharu** — dimatikan, dokumen baharu bermula dengan panel tertutup, sekali klik sahaja.
 - **Simpan automatik semua dokumen** membolehkan AutoSave secara lalai dalam setiap editor; anda masih boleh mematikannya untuk satu tetingkap sahaja.
 - **Folder dikecualikan** — fail dalam folder ini tidak masuk senarai terkini, carian dan pemulihan sesi.
+- **Unit ukuran** ditetapkan sekali untuk keseluruhan aplikasi dan diikuti oleh setiap editor; cip terapung untuk suntingan AI pada pemilihan boleh disembunyikan, dan dokumen serta kedudukan tetingkap sesi terakhir dipulihkan semasa pelancaran.
 - **Lokasi simpanan** dengan butang **Tukar**, dan **Apl lalai untuk dokumen Office** untuk menuntut .docx / .xlsx / .pptx bagi GenOffice.
 
 ## Media & Carian AI
@@ -46,6 +47,7 @@ Tetapan boleh mendaftar GenOffice sebagai aplikasi yang mengendalikan fail .docx
 
 - Bantuan ▸ Notis Perisian Pihak Kedua memaparkan senarai penuh lesen perisian sumber terbuka yang disertakan dengan aplikasi.
 - Bantuan ▸ Semak Kemas Kini memulakan pemeriksaan secara manual. Jika terdapat versi yang lebih baharu, aplikasi akan meminta anda memasangnya.
+- **Kemas kini senyap**: kemas kini boleh dimuat turun di latar belakang dan dipasang semasa keluar, atau semakan kemas kini automatik boleh dimatikan sepenuhnya.
 
 ## Log masuk ke Genspark
 

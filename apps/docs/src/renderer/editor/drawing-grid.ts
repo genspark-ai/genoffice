@@ -227,6 +227,31 @@ const MAC = typeof navigator !== 'undefined' && /mac/i.test(navigator.platform)
 /** the key held to let go of the grid for this drag: Command on a Mac, Alt elsewhere */
 export const overridesSnap = (e: DragEvent): boolean => (MAC ? e.metaKey : e.altKey) === true
 
+/** the key held to size a picture about its centre: Option on a Mac, Ctrl elsewhere */
+export const sizesAboutCentre = (e: Pick<MouseEvent, 'altKey' | 'ctrlKey'>): boolean =>
+  MAC ? e.altKey : e.ctrlKey
+
+/**
+ * How far, in page px, an arrow key takes a box (client px) to the next grid line: the side that
+ * leads the move lands on it, as on a slide. Null while objects do not snap to the grid.
+ */
+export function gridNudge(
+  el: Element,
+  box: { left: number; top: number; width: number; height: number },
+  axis: 'x' | 'y',
+  dir: 1 | -1,
+): number | null {
+  const grid = snapsToGrid() ? clientGrid(el, box.top) : null
+  if (!grid) return null
+  const [start, size] = axis === 'x' ? [box.left, box.width] : [box.top, box.height]
+  const step = axis === 'x' ? grid.stepX : grid.stepY
+  const edge = (dir > 0 ? start + size : start) - grid[axis]
+  // a side already on a line, give or take what the layout rounds, goes on to the next one
+  const slack = Math.min(0.1, 0.5 / step)
+  const next = dir > 0 ? Math.floor(edge / step + slack) + 1 : Math.ceil(edge / step - slack) - 1
+  return (next * step - edge) / grid.zoom
+}
+
 interface Sides {
   x: number[]
   y: number[]
@@ -318,22 +343,27 @@ export interface ResizeDrag {
   min: { w: number; h: number }
 }
 
-/** the size of a handle drag, in page px, with its moving sides taken to the grid */
+/**
+ * The size of a handle drag, in page px, with its moving sides taken to the
+ * grid. About the centre, a side makes half of the growth.
+ */
 export function snappedResize(
   el: Element,
   drag: ResizeDrag,
   size: { w: number; h: number },
   e: DragEvent,
+  aboutCentre = false,
 ): { w: number; h: number } {
   const snap = snapperFor(el, e, drag.box.top)
   if (!snap) return size
   const { box, zoom, start } = drag
   let { w, h } = size
+  const share = aboutCentre ? 2 : 1
   if (drag.x) {
     const out = drag.x === 'right' ? 1 : -1
     const from = box[drag.x]
-    const to = snap.place('x', from + out * (w - start.w) * zoom, 0)
-    const next = start.w + (out * (to - from)) / zoom
+    const to = snap.place('x', from + (out * (w - start.w) * zoom) / share, 0)
+    const next = start.w + (share * out * (to - from)) / zoom
     if (next >= drag.min.w) {
       if (drag.locked) h = (h * next) / w
       w = next
@@ -342,8 +372,8 @@ export function snappedResize(
   if (drag.y && !(drag.locked && drag.x)) {
     const out = drag.y === 'bottom' ? 1 : -1
     const from = box[drag.y]
-    const to = snap.place('y', from + out * (h - start.h) * zoom, 0)
-    const next = start.h + (out * (to - from)) / zoom
+    const to = snap.place('y', from + (out * (h - start.h) * zoom) / share, 0)
+    const next = start.h + (share * out * (to - from)) / zoom
     if (next >= drag.min.h) {
       if (drag.locked) w = (w * next) / h
       h = next

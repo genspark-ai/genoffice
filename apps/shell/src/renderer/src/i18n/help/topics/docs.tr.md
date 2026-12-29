@@ -16,6 +16,7 @@ Sekmeler: **Giriş / Ekle / Çiz / Düzen / Tasarım / Başvurular / Gözden Ge�
 
   ![Başvurular sekmesi](img/docs-references.png)
 
+- **Posta birleştirme**: yerel bir veri kaynağını mektuplara, etiket sayfalarına ve zarflara birleştirir; Başvurular sekmesindeki **Zotero Quick Cite**, Zotero kitaplığınızdan alıntı ekler, kitaplık bölmesi ve Açılışta Yenile özelliğiyle.
 - **Gözden Geçir**: **Düzenleyici** tüm belgeyi yazım, dil bilgisi ve noktalama açısından denetler; **Çevir**; yazım denetimi; açıklamalar (**AI ile Açıklamaları Çöz** açık olanları sırayla işler); Tümü/Basit işaretleme görünümleriyle değişiklikleri izleme, kabul/ret ve **AI Düzeltme Özeti**; sözcük sayısı; başka bir dosyayla **Karşılaştır**; **Belgeyi Koru**.
 - **Görünüm**: dosyaya bakmanın beş yolu — **Sayfa Düzeni**, **Web Düzeni**, **Anahat**, **Okuma Modu** ve **Sayfa Önizleme**; uzaklaştır/yakınlaştır/%100/sayfa genişliği/tek sayfa; **AI Paneli**; **Koyu Mod**; cetvel, kılavuz çizgileri ve gezinti bölmesi; **Yeni Sekme**, **Böl** ve **Sekme Değiştir**; aranabilir **klavye kısayolları iletişim kutusu**.
   - **Koyu Mod** sayfayı ve çevresindeki tuvali karartır, şeridi asla — Word'ün koyu düzenleme yüzeyi ile koyu pencere arasındaki ayrımı. Seçim hatırlanır ve her durumda uygulama temasına üstün gelir.

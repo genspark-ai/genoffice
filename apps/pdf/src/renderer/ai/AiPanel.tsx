@@ -6,6 +6,7 @@ import {
   planWorkSessions,
   IconNewChat,
   IconSidebarCollapse,
+  aiReplyStyleSuffix,
 } from '@genoffice/ui'
 import {
   AI_PANEL_WIDTH_DEFAULT,
@@ -121,6 +122,7 @@ export function AiPanel({
   const attachedSkillsRef = useRef(attachedSkills)
   attachedSkillsRef.current = attachedSkills
   const [busy, setBusy] = useState(false)
+  const inputRef = useRef<HTMLTextAreaElement>(null)
   /** wall-clock start of the current run: the running work-session row counts up from it */
   const [workSince, setWorkSince] = useState<number | null>(null)
   /** messages queued while a reply runs; the pump re-runs them through send on settle */
@@ -449,7 +451,7 @@ export function AiPanel({
     loopRef.current = new AgentLoop({
       transport: createElectronTransport(() => settingsRef.current!),
       skill: createPdfSkill(deps),
-      systemSuffix: () => aiLangDirective(langRef.current),
+      systemSuffix: () => aiReplyStyleSuffix(() => aiLangDirective(langRef.current)),
       events: {
         onText: (text) => {
           setPhase('replying')
@@ -662,8 +664,11 @@ export function AiPanel({
   // preset lands in the composer instead of being dropped silently (markdown parity)
   useEffect(() => {
     if (!preset) return
-    if (loopRef.current?.busy) setPrompt(preset.text)
-    else send(preset.text)
+    if (busy || loopRef.current?.busy) {
+      // the request waits in the composer, after what is typed there
+      setPrompt((typed) => (typed.trim() ? `${typed}\n${preset.text}` : preset.text))
+      inputRef.current?.focus()
+    } else send(preset.text)
     // eslint-disable-next-line react-hooks/exhaustive-deps -- run once per nonce
   }, [preset?.nonce])
 
@@ -949,6 +954,7 @@ export function AiPanel({
 
       <div className="ai-composer">
         <AiComposer
+          replyStyleLang={lang}
           queueStrip={
             <AiQueueStrip
               items={msgQueue.queued}
@@ -1040,6 +1046,7 @@ export function AiPanel({
             </>
           }
           onChange={setPrompt}
+          textareaRef={inputRef}
           onSend={() => send(prompt, undefined, true)}
           onStop={stop}
         />

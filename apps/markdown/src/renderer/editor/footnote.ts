@@ -100,6 +100,9 @@ export function footnoteDefStart(src: string): number {
   while (br >= 0) {
     const lineStart = br + 1
     const next = src.indexOf('\n', lineStart)
+    // the paragraph being cut ends at an empty line; scanning on would read the
+    // rest of the document once per paragraph
+    if (next === lineStart) return -1
     const line = src.slice(lineStart, next < 0 ? undefined : next)
     if (DEF_OPEN_RE.test(line)) return lineStart
     br = next

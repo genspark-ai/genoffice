@@ -93,22 +93,22 @@ export const de = {
   paneCsdName: 'Name der Bildschirmpräsentation',
   paneCsdNamePlaceholder: 'Name der zielgruppenorientierten Präsentation',
   paneCsdAllSlides: 'Folien in der Präsentation',
-  paneCsdSlideN: 'Folie {n}',
   paneCsdOrder: 'Folien in der zielgruppenorientierten Präsentation',
   paneCsdOrderEmpty: 'Wählen Sie links die Folien für die Präsentation aus',
   paneCsdCreateHint:
     'Klicken Sie auf „Neu“, um eine zielgruppenorientierte Präsentation zu erstellen',
   paneCsdClose: 'Schließen',
-  paneCsdPlay: 'Diese zielgruppenorientierte Präsentation vorführen',
+  paneCsdPlay: 'Präsentation starten',
 
   paneCutoutTitle: 'Hintergrund entfernen',
-  paneCutoutDecodeFail: 'Bild konnte nicht decodiert werden',
   paneCutoutLoadFail: 'Bild konnte nicht geladen werden',
-  paneCutoutApplyFail: 'Entfernen des Hintergrunds fehlgeschlagen',
+  paneCutoutApplyFail: 'Bildverarbeitung fehlgeschlagen',
   paneCutoutLoading: 'Wird geladen…',
   paneCutoutTolerance: 'Toleranz',
   paneCutoutHint:
-    'Die Hintergrundfarbe wird automatisch an den Bildrändern ermittelt; je höher die Toleranz, desto mehr ähnliche Farben werden entfernt. In dieser Vorschau wurden etwa {pct} % der Pixel entfernt.',
+    'Die Hintergrundfarbe wird automatisch an den Bildrändern ermittelt; je höher die Toleranz, desto mehr ähnliche Farben werden entfernt.',
+  paneCutoutRemoved: ' In dieser Vorschau wurden etwa {pct} % der Pixel entfernt.',
+  paneCutoutAlmostAll: 'Fast das gesamte Bild würde entfernt; verringern Sie die Toleranz.',
   paneCutoutApplying: 'Wird verarbeitet…',
   paneCutoutApply: 'Anwenden',
 

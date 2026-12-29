@@ -16,7 +16,7 @@
  * unturned extent box and wraps by the turned bounding box (L93).
  */
 import type { HfImage, HfTextBox, TableModel, TextboxDisplay } from '@genoffice/docx-engine'
-import { quarterTurnInsetPx } from './image-rotation'
+import { turnOverhangPx, type TurnOverhang } from './image-rotation'
 
 export const EMU_PER_PX = 9525
 export const TWIPS_PER_PX = 15
@@ -100,8 +100,8 @@ export interface ResolvedAnchor {
   /** absolute page coordinates when the frame carries the band; alignment resolved against the band */
   pageX?: number
   pageY?: number
-  /** extent box and the quarter-turn inset the turned bounding box adds on each side */
-  box: { w: number; h: number; inset: number }
+  /** extent box and how far the box it covers once turned reaches past it */
+  box: { w: number; h: number; over: TurnOverhang }
   wrap: AnchorWrap
   side: 'left' | 'right' | null
   /** flow-exclusion rectangle in page coordinates (square / tight / through / topBottom with a frame) */
@@ -232,7 +232,7 @@ export function resolveAnchor(
   const yOrigin = yOriginOf(anchor.relV)
   const w = Math.max(0, Number(anchor.widthPx) || 0)
   const h = Math.max(0, Number(anchor.heightPx) || 0)
-  const inset = quarterTurnInsetPx(w, h, anchor.rotDeg)
+  const over = turnOverhangPx(w, h, anchor.rotDeg)
   const xAlign = anchor.xPx == null ? xAlignOf(anchor.xSpec) : null
   const yAlign = anchor.yPx == null ? yAlignOf(anchor.ySpec) : null
   const out: ResolvedAnchor = {
@@ -248,7 +248,7 @@ export function resolveAnchor(
       yOrigin === 'margin' ||
       yOrigin === 'topMargin' ||
       yOrigin === 'bottomMargin',
-    box: { w, h, inset },
+    box: { w, h, over },
     wrap: anchor.wrap ?? 'none',
     side: anchor.side ?? null,
   }
@@ -264,12 +264,12 @@ export function resolveAnchor(
     out.wrap !== 'none' &&
     out.wrap !== 'behind'
   ) {
-    // the turned bounding box excludes text (L93): same centre, swapped sides
+    // the turned bounding box excludes text (L93): same centre
     out.obstacle = {
-      left: out.pageX + inset,
-      top: out.pageY - inset,
-      right: out.pageX + w - inset,
-      bottom: out.pageY + h + inset,
+      left: out.pageX - over.x,
+      top: out.pageY - over.y,
+      right: out.pageX + w + over.x,
+      bottom: out.pageY + h + over.y,
     }
   }
   if (out.pageRelY && out.pageY !== undefined && frame.paragraph?.top !== undefined) {

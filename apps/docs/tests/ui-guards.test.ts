@@ -10,7 +10,7 @@ import {
   clampPictureTwips,
   PICTURE_TWIPS_MAX,
   PICTURE_TWIPS_MIN,
-} from '../src/renderer/components/Ribbon'
+} from '../src/renderer/editor/picture-size'
 
 function createEditor(text: string): Editor {
   return new Editor({

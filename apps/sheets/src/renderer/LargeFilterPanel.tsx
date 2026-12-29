@@ -14,6 +14,7 @@ import {
   readLargeFilterPage,
 } from './large-filter'
 import type { LazyWorkbookState, UniverRuntime, UniverWorksheet } from './univer-state'
+import { useErrorSlot } from './error-slot'
 import { largeFilterSelectValuesMessage } from './i18n/large-filter'
 import { t as appText } from './i18n/locale'
 import { formatNumberForDisplay } from './numfmt-fix'
@@ -243,8 +244,8 @@ function ValuesPanel({
           () => active,
         )
         if (active && page) setResult({ query, offset, page })
-      } catch (error: unknown) {
-        if (active) setError(String(error))
+      } catch {
+        if (active) setError(t('appLoadRangeFailed'))
       }
     }
     const timer = setTimeout(() => void request(), query ? 150 : 0)
@@ -259,6 +260,8 @@ function ValuesPanel({
   useEffect(() => {
     if (list.current) list.current.scrollTop = 0
   }, [page])
+
+  const { slot } = useErrorSlot(error === '' ? null : { field: null, text: error })
 
   async function apply(clear = false) {
     setBusy(true)
@@ -302,8 +305,8 @@ function ValuesPanel({
           ...(picked.has('') ? { blank: true } : {}),
         },
       })
-    } catch (error: unknown) {
-      if (mounted.current) setError(String(error))
+    } catch {
+      if (mounted.current) setError(t('appCommandFailed'))
     } finally {
       if (mounted.current) setBusy(false)
     }
@@ -322,7 +325,7 @@ function ValuesPanel({
   return (
     <div
       data-u-comp="sheets-filter-panel"
-      className="streamed-filter-panel"
+      className="streamed-filter-panel gs-controls"
       onKeyDown={(event) => {
         if (event.key === 'Escape') {
           event.stopPropagation()
@@ -345,6 +348,7 @@ function ValuesPanel({
           <button
             key={key}
             type="button"
+            className="gs-btn"
             aria-pressed={value === FilterBy.VALUES}
             onClick={() => void commands.executeCommand(CHANGE_BY, { filterBy: value })}
           >
@@ -353,7 +357,7 @@ function ValuesPanel({
         ))}
       </div>
       <input
-        className="streamed-filter-search"
+        className="dlg-input"
         type="search"
         aria-label={t('search-placeholder')}
         placeholder={t('search-placeholder')}
@@ -403,6 +407,7 @@ function ValuesPanel({
           <div className="streamed-filter-pages">
             <button
               type="button"
+              className="gs-btn"
               aria-label={appText('appPrevious')}
               disabled={!page || offset === 0 || busy}
               onClick={() => setOffset(offset - PAGE_SIZE)}
@@ -416,6 +421,7 @@ function ValuesPanel({
             </span>
             <button
               type="button"
+              className="gs-btn"
               aria-label={appText('appNext')}
               disabled={!page || offset + PAGE_SIZE >= page.total || busy}
               onClick={() => setOffset(offset + PAGE_SIZE)}
@@ -425,18 +431,23 @@ function ValuesPanel({
           </div>
         )}
       </div>
-      {error && <p role="alert">{error}</p>}
+      {slot('end')}
       <div className="streamed-filter-footer" data-u-comp="sheets-filter-panel-footer">
-        <button type="button" disabled={!criteria || busy} onClick={() => void apply(true)}>
+        <button
+          type="button"
+          className="gs-btn"
+          disabled={!criteria || busy}
+          onClick={() => void apply(true)}
+        >
           {t('clear-filter')}
         </button>
         <div>
-          <button type="button" onClick={close}>
+          <button type="button" className="gs-btn" onClick={close}>
             {t('cancel')}
           </button>
           <button
             type="button"
-            className="streamed-filter-confirm"
+            className="gs-btn primary"
             disabled={!result || busy || (!selection.all && !selection.values.size)}
             onClick={() => void apply()}
           >

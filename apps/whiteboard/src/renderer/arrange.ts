@@ -149,6 +149,29 @@ export function setLocked(shapes: Shape[], ids: ReadonlySet<string>, locked: boo
   })
 }
 
+// `outer` are the copies made so far: a line kept in the branch may end on any of them
+function copiedFold(branch: Shape[], outer: Map<string, string>, id: () => string): Shape[] {
+  const ids = new Map([...outer, ...branch.map((shape): [string, string] => [shape.id, id()])])
+  return branch.map((shape) => {
+    const copy = { ...shape, id: ids.get(shape.id)! }
+    delete copy.key
+    delete copy.table
+    delete copy.group
+    if (copy.folded) copy.folded = copiedFold(copy.folded as Shape[], ids, id)
+    if (copy.type === 'arrow') {
+      const from = copy.from && ids.get(copy.from)
+      const to = copy.to && ids.get(copy.to)
+      delete copy.from
+      delete copy.to
+      if (from) copy.from = from
+      else delete copy.fromAt
+      if (to) copy.to = to
+      else delete copy.toAt
+    }
+    return copy as Shape
+  })
+}
+
 /** Copies shifted by `offset` under new ids and groups; a connector stays attached to what is copied with it. */
 export function copyShapes(
   items: readonly Shape[],
@@ -159,10 +182,15 @@ export function copyShapes(
   const groups = new Map<string, string>()
   return items.map((shape) => {
     const copy = { ...shape, id: ids.get(shape.id)!, x: shape.x + offset.x, y: shape.y + offset.y }
+    // the row of a table stays with the object drawn from it, not with a copy
+    delete copy.key
+    delete copy.table
     if (shape.group) {
       if (!groups.has(shape.group)) groups.set(shape.group, id())
       copy.group = groups.get(shape.group)
     }
+    // a collapsed topic is copied with the branch it keeps, under ids of its own
+    if (copy.folded) copy.folded = copiedFold(copy.folded as Shape[], ids, id)
     if (copy.type === 'arrow') {
       const from = copy.from && ids.get(copy.from)
       const to = copy.to && ids.get(copy.to)

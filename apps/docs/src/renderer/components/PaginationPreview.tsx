@@ -9,6 +9,7 @@ import type {
 } from '@genoffice/docx-engine'
 import {
   pageTextEnds,
+  bodyBottomPx,
   effectiveBottomPx,
   effectiveHfRefs,
   effectiveTopPx,
@@ -44,7 +45,7 @@ import {
 } from '../pagination'
 import { applyFloatPullUps, sliceFlow, type PassContext } from '../pagination-pass'
 import type { PageLayout } from '../editor/goto'
-import { hfVariantHeightsPx, sectionHfHeights } from '../hf-heights'
+import { firstPageNoOf, hfVariantHeightsPx, sectionHfHeights } from '../hf-heights'
 import { pageMargins } from '../page-margins'
 import { noteSeparatorPx, noteSeparatorRulePx } from '../line-metrics'
 import {
@@ -54,7 +55,6 @@ import {
   noteColumnsStyle,
   type NoteColumns,
 } from '../note-columns'
-import { cssFontFamily } from '../text-layout/font-rules'
 import { syncPreviewLineNumbers } from '../editor/line-numbers'
 import { syncPreviewColumnRules } from '../editor/column-rules'
 import type { EditorView } from '@tiptap/pm/view'
@@ -65,16 +65,7 @@ import {
   pageBorderStyleOf,
   stampCutSpansAt,
 } from '../editor/pagination-gaps'
-import { textColorValue } from '../editor/text-color'
-import { textOutlineCssValue } from '../editor/text-outline'
-import { noteMarkText } from '../note-format'
-import {
-  hasInlineRefMark,
-  noteIsRtl,
-  noteRowBox,
-  noteRunClass,
-  noteRunRaise,
-} from '../editor/note-dom'
+import { noteIsRtl, noteRowBox } from '../editor/note-dom'
 import {
   exportProgress,
   requestExportCancel,
@@ -88,17 +79,14 @@ import {
   hfImageHangsOnPara,
   hfFloatTransform,
   hfStripGeom,
+  hfStripImages,
   hfWashoutFilter,
   wordArtSvgMarkup,
 } from '../editor/hf-dom'
 import { HeaderFooterArea } from './HeaderFooterArea'
-import { HyphenatedText } from './HyphenatedText'
+import { NoteContent } from './NoteContent'
 import { docHyphenationSig, onDocHyphenationChange } from '../editor/hyphenation'
-import {
-  STATIC_HYPH_CLASS,
-  enforceStaticLineRules,
-  hyphenPieces,
-} from '../editor/hyphenation-static'
+import { STATIC_HYPH_CLASS, enforceStaticLineRules } from '../editor/hyphenation-static'
 import { commentInitials } from '../editor/balloon-markers'
 
 /** Word's margin label, e.g. "Commented [A1]: ". A producer that omits the
@@ -110,16 +98,6 @@ export function commentBalloonLabel(
   prefix: string,
 ): string {
   return `${prefix} [${comment ? commentInitials(comment) : ''}${no}]: `
-}
-
-/** a note run's text, cut where the document hyphenates */
-function noteRunContent(para: ReadonlyArray<{ text: string }>, index: number): React.ReactNode {
-  const pieces = hyphenPieces(para.map((run) => run.text))
-  return pieces && pieces[index].length > 1 ? (
-    <HyphenatedText pieces={pieces[index]} />
-  ) : (
-    para[index].text
-  )
 }
 
 import {
@@ -401,7 +379,12 @@ function ExportProgressDialog({ progress }: { progress: ExportProgress }) {
       style={progress.backdrop ? { backgroundImage: `url(${progress.backdrop})` } : undefined}
     >
       <div className="pv-export-shade">
-        <div className="modal pv-export-dialog" role="dialog" aria-modal="true" aria-busy="true">
+        <div
+          className="modal pv-export-dialog pg-dlg"
+          role="dialog"
+          aria-modal="true"
+          aria-busy="true"
+        >
           <h2>{t('appExportingPdf')}</h2>
           <div className="pv-export-bar">
             <div
@@ -471,7 +454,6 @@ export function PaginationPreview({
   mirrorMargins = false,
   delSectBreaks,
   hfParts,
-  colFlow,
   colMode,
   hf,
   watermarkDirty,
@@ -505,10 +487,8 @@ export function PaginationPreview({
   delSectBreaks?: Set<number>
   /** rId → header/footer parts (multi-section picks by each section's references) */
   hfParts: Record<string, HfPartInfo>
-  /** Canvas column-flow geometry (non-null when the canvas column CSS is active): shared by the measuring state / clone wrap width */
-  colFlow: { cols: number; colWidthPx: number; gapPx: number } | null
-  /** canvas column mode: 'uniform' = whole-page CSS multicol, 'mixed' = per-block layout decorations */
-  colMode: 'none' | 'uniform' | 'mixed'
+  /** canvas column mode: 'mixed' = per-block layout decorations */
+  colMode: 'none' | 'mixed'
   hf: HfSet
   /** compatibilityMode < 15 header band rule (hfStripGeom) */
   legacyBands?: boolean
@@ -595,10 +575,9 @@ export function PaginationPreview({
   /** Settings of the page's section (single-section documents fall back to the canvas geometry) */
   const settingsOf = (slice: PageSlice): SectionSettings =>
     secs[Math.min(slice.section, secs.length - 1)]?.settings ?? section
-  /** Clone wrap width = the section's measurement width (columned canvas = column width);
-   *  differing-width sections wrap at their own content width (per-block width decorations ride the clone) */
+  /** Clone wrap width = the section's measurement width; differing-width sections wrap
+   *  at their own content width (per-block width decorations ride the clone) */
   const wrapWOf = (sectionIdx: number): number => {
-    if (colFlow) return colFlow.colWidthPx
     const w = sectionPageBox(
       secs[Math.min(sectionIdx, Math.max(secs.length - 1, 0))]?.settings ?? section,
     ).contentWidth
@@ -695,7 +674,7 @@ export function PaginationPreview({
                   images: part?.images?.length ? part.images : last ? hf.images?.[kind] : undefined,
                 }
               },
-          { titlePg: hf.titlePg, evenOddHf: hf.evenOddHf, legacyBands },
+          { titlePg: hf.titlePg, evenOddHf: hf.evenOddHf, legacyBands, mirrorMargins },
         )
       }
       const singleHfPx: SectionHfHeights = shadow
@@ -708,9 +687,14 @@ export function PaginationPreview({
                 : { value: strips.footer, images: strips.footerImages }
             },
             () => canvasContentW,
-            hfStripGeom(section, legacyBands),
-            hf.titlePg,
-            hf.evenOddHf,
+            section,
+            {
+              titlePg: hf.titlePg,
+              evenOddHf: hf.evenOddHf,
+              legacyBands,
+              mirrorMargins,
+              firstPageNo: firstPageNoOf(sections),
+            },
           )
         : pass.hfHeights[0]
       const singleGeom: SectionGeom = shadow
@@ -718,13 +702,12 @@ export function PaginationPreview({
             contentHeight:
               twipsToPx(section.pageHeight) -
               effectiveTopPx(section, singleHfPx.headerPx) -
-              effectiveBottomPx(section, singleHfPx.footerPx),
+              bodyBottomPx(section, singleHfPx),
             forceBreak: false,
             ...singleVariantGeomOf(section, singleHfPx),
             ...(sections[0]?.pageNumberStart !== undefined
               ? { pageNumberStart: sections[0].pageNumberStart }
               : {}),
-            ...(colFlow ? { cols: colFlow.cols } : {}),
           }
         : pass.geoms[0]
       const splitOut: SliceOutputs = { rowSplits: [], floatSplits: [] }
@@ -1236,7 +1219,9 @@ export function PaginationPreview({
           // header pushes the body down): the cut's reserved heights, as the slicer used them
           const mTop = effectiveTopPx(s, slice.hf.headerPx)
           const footerReservedPx = slice.hf.footerPx
-          const mBottom = effectiveBottomPx(s, footerReservedPx)
+          const mBottom = bodyBottomPx(s, slice.hf)
+          // pictures placed on the bottom margin keep to it when one of them ends the body higher up
+          const marginBottom = effectiveBottomPx(s, footerReservedPx)
           const contentH = pageH - mTop - mBottom
           const notes = pageNotes[i] ?? []
           const noteCols = notes[0]?.cols ?? null
@@ -1368,7 +1353,7 @@ export function PaginationPreview({
                     marginLeft: mL,
                     marginRight: mR,
                     marginTop: mTop,
-                    marginBottom: mBottom,
+                    marginBottom,
                     headerDist: pageBox.headerDist,
                     sectMarginTop: twipsToPx(s.marginTop),
                     sectMarginBottom: twipsToPx(s.marginBottom),
@@ -1420,7 +1405,7 @@ export function PaginationPreview({
                       marginLeft: mL,
                       marginRight: mR,
                       marginTop: mTop,
-                      marginBottom: mBottom,
+                      marginBottom,
                       headerDist: pageBox.headerDist,
                       sectMarginTop: twipsToPx(s.marginTop),
                       sectMarginBottom: twipsToPx(s.marginBottom),
@@ -1433,9 +1418,7 @@ export function PaginationPreview({
                   <HeaderFooterArea
                     kind="header"
                     value={parts.header ?? { text: '' }}
-                    images={parts.headerImages?.filter(
-                      (img) => !img.floating || hfImageHangsOnPara(img),
-                    )}
+                    images={hfStripImages(parts.headerImages)}
                     readOnly
                     onCommit={() => {}}
                     pageNo={pageNoText}
@@ -1482,7 +1465,7 @@ export function PaginationPreview({
                     const rSec = secs[Math.min(region.section, secs.length - 1)]
                     const rg = rSec
                       ? sectionColGeom(rSec)
-                      : (colFlow ?? { cols: 1, colWidthPx: canvasContentW, gapPx: 0 })
+                      : { cols: 1, colWidthPx: canvasContentW, gapPx: 0 }
                     const extent =
                       ri + 1 < slice.regions!.length
                         ? slice.regions![ri + 1].top - region.top
@@ -1683,7 +1666,9 @@ export function PaginationPreview({
                         ? { '--note-col-w': `${noteColumnWidth(pageW - mL - mR, noteCols)}px` }
                         : {}),
                       ...(noteArea.top === null
-                        ? { bottom: twipsToPx(s.marginBottom) }
+                        ? {
+                            bottom: Math.max(twipsToPx(s.marginBottom), slice.hf.footerRisePx ?? 0),
+                          }
                         : { top: noteArea.top }),
                     }}
                   >
@@ -1713,58 +1698,7 @@ export function PaginationPreview({
                             ...noteRowBox(n).style,
                           }}
                         >
-                          {!n.noRefMark && !hasInlineRefMark(n) && (
-                            <sup>{noteMarkText('footnote', n.no, n.fmt)}</sup>
-                          )}
-                          {n.richParas
-                            ? n.richParas.map((para, pi) => (
-                                <span key={pi}>
-                                  {pi > 0 && <br />}
-                                  {para.map((run, ri) =>
-                                    run.refMark ? (
-                                      pi === 0 && !n.noRefMark ? (
-                                        <sup key={ri} style={{ marginInlineEnd: 0 }}>
-                                          {noteMarkText('footnote', n.no, n.fmt)}
-                                        </sup>
-                                      ) : null
-                                    ) : (
-                                      <span
-                                        key={ri}
-                                        className={noteRunClass(run)}
-                                        style={{
-                                          fontWeight: run.bold ? 600 : undefined,
-                                          fontStyle: run.italic ? 'italic' : undefined,
-                                          textDecoration:
-                                            [
-                                              run.underline && 'underline',
-                                              run.strike && 'line-through',
-                                            ]
-                                              .filter(Boolean)
-                                              .join(' ') || undefined,
-                                          color: run.color ? textColorValue(run.color) : undefined,
-                                          fontSize: run.sizeHalfPoints
-                                            ? `${run.sizeHalfPoints / 2}pt`
-                                            : undefined,
-                                          ...noteRunRaise(run),
-                                          fontFamily: run.fontAscii
-                                            ? cssFontFamily(run.fontAscii)
-                                            : undefined,
-                                          WebkitTextStroke: run.textOutline
-                                            ? textOutlineCssValue(run.textOutline)
-                                            : undefined,
-                                          textTransform:
-                                            run.caps === 'all' ? 'uppercase' : undefined,
-                                          fontVariantCaps:
-                                            run.caps === 'small' ? 'small-caps' : undefined,
-                                        }}
-                                      >
-                                        {noteRunContent(para, ri)}
-                                      </span>
-                                    ),
-                                  )}
-                                </span>
-                              ))
-                            : noteRunContent([n], 0)}
+                          <NoteContent item={n} kind="footnote" />
                         </div>
                       )),
                     )}
@@ -1804,58 +1738,7 @@ export function PaginationPreview({
                               style={separatorVars('endnote')}
                             />
                           )}
-                          {!n.noRefMark && !hasInlineRefMark(n) && (
-                            <sup>{noteMarkText('endnote', n.no, n.fmt)}</sup>
-                          )}
-                          {n.richParas
-                            ? n.richParas.map((para, pi) => (
-                                <span key={pi}>
-                                  {pi > 0 && <br />}
-                                  {para.map((run, ri) =>
-                                    run.refMark ? (
-                                      pi === 0 && !n.noRefMark ? (
-                                        <sup key={ri} style={{ marginInlineEnd: 0 }}>
-                                          {noteMarkText('endnote', n.no, n.fmt)}
-                                        </sup>
-                                      ) : null
-                                    ) : (
-                                      <span
-                                        key={ri}
-                                        className={noteRunClass(run)}
-                                        style={{
-                                          fontWeight: run.bold ? 600 : undefined,
-                                          fontStyle: run.italic ? 'italic' : undefined,
-                                          textDecoration:
-                                            [
-                                              run.underline && 'underline',
-                                              run.strike && 'line-through',
-                                            ]
-                                              .filter(Boolean)
-                                              .join(' ') || undefined,
-                                          color: run.color ? textColorValue(run.color) : undefined,
-                                          fontSize: run.sizeHalfPoints
-                                            ? `${run.sizeHalfPoints / 2}pt`
-                                            : undefined,
-                                          ...noteRunRaise(run),
-                                          fontFamily: run.fontAscii
-                                            ? cssFontFamily(run.fontAscii)
-                                            : undefined,
-                                          WebkitTextStroke: run.textOutline
-                                            ? textOutlineCssValue(run.textOutline)
-                                            : undefined,
-                                          textTransform:
-                                            run.caps === 'all' ? 'uppercase' : undefined,
-                                          fontVariantCaps:
-                                            run.caps === 'small' ? 'small-caps' : undefined,
-                                        }}
-                                      >
-                                        {noteRunContent(para, ri)}
-                                      </span>
-                                    ),
-                                  )}
-                                </span>
-                              ))
-                            : noteRunContent([n], 0)}
+                          <NoteContent item={n} kind="endnote" />
                         </div>
                       ))}
                     </div>
@@ -1865,9 +1748,7 @@ export function PaginationPreview({
                   <HeaderFooterArea
                     kind="footer"
                     value={parts.footer ?? { text: '' }}
-                    images={parts.footerImages?.filter(
-                      (img) => !img.floating || hfImageHangsOnPara(img),
-                    )}
+                    images={hfStripImages(parts.footerImages)}
                     readOnly
                     onCommit={() => {}}
                     pageNo={pageNoText}

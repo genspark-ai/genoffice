@@ -275,4 +275,37 @@ describe('new image floating position on save', () => {
     expect(clone.image.wrap).toBe('square-left')
     expect(clone.image.posOffsetEmu).toEqual({ x: 914400, y: 457200 })
   })
+
+  it('keeps the crop of a second copy, under a drawing id of its own', async () => {
+    const cropped = FLOATING_PIC_PARA.replace(
+      /(<a:blip [^>]*\/>)/,
+      '$1<a:srcRect l="10000" t="0" r="20000" b="0"/>',
+    )
+    expect(cropped).not.toBe(FLOATING_PIC_PARA)
+    const parsed = await parseDocx(await buildDocx({ bodyXml: cropped, withImage: true }))
+    const editor = new Editor({
+      element: document.createElement('div'),
+      extensions: editorExtensions,
+      content: blocksToPmDoc(parsed.blocks) as never,
+    })
+    const picture = editor.state.doc.child(0)
+    expect(picture.attrs.imageCrop).toBeTruthy()
+    const copy = picture.type.create({
+      ...picture.attrs,
+      imageOffsetXEmu: 0,
+      imageOffsetYEmu: 9525,
+    })
+    editor.view.dispatch(editor.state.tr.insert(editor.state.doc.content.size, copy))
+    const { plan } = await save(editor, parsed)
+    const reopened = await parseDocx(await saveDocx(parsed, plan.saveBlocks))
+    const pictures = reopened.blocks.filter((b) => b.type === 'image')
+    expect(pictures.map((b) => b.imageCrop)).toEqual([
+      picture.attrs.imageCrop,
+      picture.attrs.imageCrop,
+    ])
+    expect(pictures[1]).toMatchObject({ imageOffsetXEmu: 0, imageOffsetYEmu: 9525 })
+    const ids = pictures.map((b) => /<wp:docPr[^>]*\sid="(\d+)"/.exec(b.originalXml ?? '')?.[1])
+    expect(ids[0]).not.toBe(ids[1])
+    editor.destroy()
+  })
 })

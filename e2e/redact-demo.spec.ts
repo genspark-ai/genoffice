@@ -106,7 +106,9 @@ test.describe('withholding a span from the model', () => {
       const dialog = page.locator('.modal', { hasText: 'Hide the selection from AI' })
       await expect(dialog).toBeVisible()
       const input = dialog.locator('input').first()
-      await expect(input).toHaveValue(SECRET.slice(0, 24))
+      // the name goes to the model, so the default has nothing of the number in it
+      await expect(input).toHaveValue('Hidden content 1')
+      await expect(dialog.locator('.redact-dialog-selection')).toHaveText(SECRET)
       await page.screenshot({ path: screenshotPath('docs-3-dialog') })
 
       await input.fill(LABEL)

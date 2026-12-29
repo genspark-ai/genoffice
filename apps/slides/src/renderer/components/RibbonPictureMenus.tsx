@@ -1,4 +1,5 @@
 import React, { useEffect, useState, type CSSProperties, type ReactNode } from 'react'
+import { Dropdown, fieldLabel } from '@genoffice/ui'
 import { formatLength, parseLengthEmu } from '@genoffice/ui/measurement'
 
 import type { PictureFormatPatch, PictureImageEffects } from '../../shared/ipc'
@@ -508,74 +509,87 @@ export function CompressPicturesDialog({
   const [deleteCropped, setDeleteCropped] = useState(lastCompressChoice.deleteCropped)
   const [selectedOnly, setSelectedOnly] = useState(hasSelection && lastCompressChoice.selectedOnly)
   const { titleId, dialogProps } = useModalDialog(onClose)
+  const qualityLabel = fieldLabel(t('ribbonPicCompressQuality'))
+  const optionsLabel = t('ribbonPicCompressOptions')
+  const scopeLabel = fieldLabel(t('ribbonPicCompressApplyTo'))
+  const apply = () => {
+    const { ppi, original } = QUALITY_CHOICES[quality]!
+    lastCompressChoice = {
+      quality,
+      deleteCropped,
+      // with nothing selected the choice could not be made: the last one stands
+      selectedOnly: hasSelection ? selectedOnly : lastCompressChoice.selectedOnly,
+    }
+    onApply({ ppi, deleteCropped, selectedOnly, ...(original ? { original } : {}) })
+  }
   return (
     <div className="modal-backdrop">
-      <div className="modal rb-pic-compress" {...dialogProps} onClick={(e) => e.stopPropagation()}>
+      <div className="modal dlg file-dlg rb-pic-compress" {...dialogProps}>
         <h2 id={titleId}>{t('ribbonPicCompressTitle')}</h2>
-        <p className="rb-pic-compress-intro">{t('ribbonPicCompressIntro')}</p>
-        <label className="rb-pic-compress-row">
-          <span>{t('ribbonPicCompressQuality')}</span>
-          <select
-            autoFocus
-            value={quality}
-            aria-label={t('ribbonPicCompressQuality')}
-            onChange={(e) => setQuality(Number(e.target.value))}
-          >
-            {QUALITY_CHOICES.map((q, i) => (
-              <option key={q.label} value={i}>
-                {t(q.label)}
-              </option>
-            ))}
-          </select>
-        </label>
-        <fieldset className="rb-pic-compress-scope">
-          <legend>{t('ribbonPicCompressOptions')}</legend>
-          <label className="dlg-check">
-            <input
-              type="checkbox"
-              checked={deleteCropped}
-              onChange={(e) => setDeleteCropped(e.target.checked)}
-            />
-            <span>{t('ribbonPicCompressDeleteCropped')}</span>
-          </label>
-        </fieldset>
-        <fieldset className="rb-pic-compress-scope">
-          <legend>{t('ribbonPicCompressApplyTo')}</legend>
-          <label className="dlg-radio">
-            <input
-              type="radio"
-              name="rb-pic-compress-scope"
-              checked={!selectedOnly}
-              onChange={() => setSelectedOnly(false)}
-            />
-            <span>{t('ribbonPicCompressAll')}</span>
-          </label>
-          <label className="dlg-radio">
-            <input
-              type="radio"
-              name="rb-pic-compress-scope"
-              checked={selectedOnly}
-              disabled={!hasSelection}
-              onChange={() => setSelectedOnly(true)}
-            />
-            <span>{t('ribbonPicCompressSelected')}</span>
-          </label>
-        </fieldset>
+        <p className="modal-note">{t('ribbonPicCompressIntro')}</p>
+        <div
+          className="dlg-body"
+          onKeyDown={(e) => {
+            if (e.key !== 'Enter' || !(e.target instanceof HTMLInputElement)) return
+            e.preventDefault()
+            apply()
+          }}
+        >
+          <div className="dlg-panel">
+            <section className="dlg-group" role="group" aria-label={optionsLabel}>
+              <h3>{optionsLabel}</h3>
+              <div className="dlg-grid">
+                <label className="dlg-field">
+                  <span className="dlg-label">{qualityLabel}</span>
+                  <Dropdown
+                    value={String(quality)}
+                    ariaLabel={qualityLabel}
+                    options={QUALITY_CHOICES.map((q, i) => ({
+                      value: String(i),
+                      label: t(q.label),
+                    }))}
+                    onPick={(v) => setQuality(Number(v))}
+                  />
+                </label>
+                <label className="dlg-check compress-under">
+                  <input
+                    type="checkbox"
+                    checked={deleteCropped}
+                    onChange={(e) => setDeleteCropped(e.target.checked)}
+                  />
+                  {t('ribbonPicCompressDeleteCropped')}
+                </label>
+                <div className="dlg-field">
+                  <span className="dlg-label">{scopeLabel}</span>
+                  <div className="dlg-check-list" role="radiogroup" aria-label={scopeLabel}>
+                    <label className="dlg-check">
+                      <input
+                        type="radio"
+                        name="rb-pic-compress-scope"
+                        checked={!selectedOnly}
+                        onChange={() => setSelectedOnly(false)}
+                      />
+                      {t('ribbonPicCompressAll')}
+                    </label>
+                    <label className="dlg-check">
+                      <input
+                        type="radio"
+                        name="rb-pic-compress-scope"
+                        checked={selectedOnly}
+                        disabled={!hasSelection}
+                        onChange={() => setSelectedOnly(true)}
+                      />
+                      {t('ribbonPicCompressSelected')}
+                    </label>
+                  </div>
+                </div>
+              </div>
+            </section>
+          </div>
+        </div>
         <div className="modal-actions">
           <button onClick={onClose}>{t('ribbonCancel')}</button>
-          <button
-            className="primary"
-            onClick={() => {
-              const { ppi, original } = QUALITY_CHOICES[quality]!
-              lastCompressChoice = {
-                quality,
-                deleteCropped,
-                // with nothing selected the choice could not be made: the last one stands
-                selectedOnly: hasSelection ? selectedOnly : lastCompressChoice.selectedOnly,
-              }
-              onApply({ ppi, deleteCropped, selectedOnly, ...(original ? { original } : {}) })
-            }}
-          >
+          <button className="primary" onClick={apply}>
             {t('ribbonOk')}
           </button>
         </div>
@@ -782,16 +796,19 @@ export function AltTextDialog({
   const { titleId, dialogProps } = useModalDialog(onClose)
   return (
     <div className="modal-backdrop">
-      <div className="modal rb-pic-alt" {...dialogProps} onClick={(e) => e.stopPropagation()}>
+      <div className="modal dlg file-dlg rb-pic-alt" {...dialogProps}>
         <h2 id={titleId}>{t('ribbonPicAltText')}</h2>
-        <p className="rb-pic-alt-hint">{t('ribbonPicAltTextHint')}</p>
-        <textarea
-          autoFocus
-          rows={5}
-          value={text}
-          aria-label={t('ribbonPicAltText')}
-          onChange={(e) => setText(e.target.value)}
-        />
+        <p className="modal-note">{t('ribbonPicAltTextHint')}</p>
+        <div className="dlg-body">
+          <textarea
+            className="dlg-input"
+            autoFocus
+            rows={5}
+            value={text}
+            aria-label={t('ribbonPicAltText')}
+            onChange={(e) => setText(e.target.value)}
+          />
+        </div>
         <div className="modal-actions">
           <button onClick={onClose}>{t('ribbonCancel')}</button>
           <button className="primary" onClick={() => onSave(text)}>

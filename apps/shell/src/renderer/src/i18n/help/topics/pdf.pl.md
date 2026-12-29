@@ -52,10 +52,12 @@ Sześć narzędzi: **tusz, prostokąt, elipsa, strzałka, notatka**, a ponadto *
 - **Narzędzie notatki** umieszcza pinezkę i otwiera kartę przy marginesie na tekst (imię autora można ustawić); po potwierdzeniu zapisuje się jako standardowa adnotacja tekstowa PDF.
 - Kliknij pinezkę, aby otworzyć wątek: **odpowiedz** (płaskie wątki w stylu WPS/Acrobata), **edytuj** własny komentarz, **usuń** pojedynczy komentarz lub cały wątek.
 - Trwające zmiany pozostają aktywne, dopóki zapis nie wpisze nowego tekstu do tej samej adnotacji w pliku, zachowując łańcuch odpowiedzi.
+- **Panele komentarzy i załączników** wyliczają wszystkie notatki w dokumencie i wszystkie osadzone pliki (można je dodawać, eksportować lub usuwać); **Porównaj** pokazuje różnice tekstowe strona po stronie, **numeracja Batesa** nanosi kolejne identyfikatory stron, a skalibrowane narzędzie **Pomiar** odczytuje rzeczywiste długości.
 
 ## Edycja zawartości PDF (Edycja)
 
 - **Edytuj tekst**: kliknij tekst, aby edytować go blokami (silnik pdfium; dopasowanie krojów najlepsze, jak to możliwe).
+- **Pola tekstowe**: tekst, który przekracza ramkę, jest zachowywany i rozlewa się nad treścią poniżej; ramki można zaznaczać, przesuwać i skalować, a hiperłącza dodawać lub edytować przez Edycja ▸ Łącze.
 - **Wstaw tekst**: wstawia przeszukiwalny tekst o wybranym kroju, rozmiarze i kolorze.
 - **Wstaw obraz / pieczęć**.
 - **Warstwa tekstowa OCR**: **Rozpoznaj tekst** na zeskanowanej stronie dodaje przeszukiwalną warstwę tekstu; warstwę można edytować na miejscu, a obraz strony pozostaje pod spodem (ikona oka do porównania).
@@ -85,6 +87,7 @@ Sześć narzędzi: **tusz, prostokąt, elipsa, strzałka, notatka**, a ponadto *
 
 - **Eksportuj jako Word… / PowerPoint… / Excel…** w menu Plik albo te same trzy z **Konwertuj PDF** na wstążce — wszystko lokalnie, bez wysyłania na serwer. Plik .pptx wychodzi ze slajdem na stronę, a .xlsx z arkuszem na stronę. Każdy z nich pyta, gdzie zapisać.
 - **Drukuj**: bieżąca kolejność i obroty przez okno systemowe; obsługiwane są zakresy stron.
+- **Okno dialogowe drukowania**: broszura, plakat, wiele stron na arkuszu, podgląd, ustawienia strony i ręczny druk dwustronny; **Zmniejsz rozmiar pliku** zapisuje skompresowaną kopię, a eksport stron oferuje JPG obok PNG.
 
 ## Zapisywanie
 

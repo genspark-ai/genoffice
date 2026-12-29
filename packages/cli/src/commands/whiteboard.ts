@@ -20,9 +20,14 @@ type Args = Parameters<CommandDef['run']>[0]
 export const whiteboardCommand: CommandDef = {
   name: 'whiteboard',
   summary:
-    'Read a whiteboard file (.board, or an older .whiteboard): its objects with ids, position, size, color, text and connectors; or edit it with the ops the in-app AI uses.',
+    'Read a whiteboard file (.board, or an older .whiteboard): its objects with ids, position, size, color, text and connectors; or edit it with the ops the in-app AI uses. A board with several pages is read and edited a page at a time (--page), and its ops can add, name and delete pages.',
   usage: 'whiteboard <read|apply> <file.board> [options]',
   options: [
+    {
+      name: 'page',
+      value: 'n',
+      description: 'the page to read, or the page apply starts on, counted from 1 (default 1)',
+    },
     { name: 'full', description: 'read: whole text of every object instead of previews' },
     {
       name: 'max-chars',
@@ -55,6 +60,18 @@ export const whiteboardCommand: CommandDef = {
   },
 }
 
+function pageNumber(args: Args): number {
+  const raw = flagString(args, 'page')
+  if (raw === undefined) return 1
+  const page = Number(raw)
+  if (!Number.isInteger(page) || page < 1) {
+    throw new CliError(EXIT.usage, `--page ${raw}: expected a page number from 1`, undefined, {
+      reason: 'invalid_argument',
+    })
+  }
+  return page
+}
+
 async function read(
   file: string | undefined,
   args: Args,
@@ -62,9 +79,11 @@ async function read(
 ): Promise<CommandResult> {
   const path = resolveInput(file, ctx)
   const max = previewChars(args, PREVIEW_CHARS)
-  const detail = boardDetail(openBoard(readInput(path), path), max)
+  const detail = boardDetail(openBoard(readInput(path), path), max, pageNumber(args))
   return {
-    summary: `${basename(path)}: ${detail.count} objects`,
+    summary: detail.pages
+      ? `${basename(path)}: page ${detail.page} of ${detail.pages}, ${detail.count} objects`
+      : `${basename(path)}: ${detail.count} objects`,
     detail: {
       ...detail,
       units:
@@ -83,7 +102,7 @@ async function apply(
   const { text, source } = readOpsInput(args, ctx)
   const ops = parseBoardOps(text, source)
   const board = openBoard(readInput(path), path)
-  const batch = runBoardOps(board, ops, mode)
+  const batch = runBoardOps(board, ops, mode, pageNumber(args))
   // an op refused on some of its objects counts as failed, also when it changed the others
   const failed = new Set(batch.failures.map((f) => f.index)).size
   const whole = batch.applied.length - batch.partial.length
@@ -134,6 +153,11 @@ async function apply(
   return finish({
     summary: `applied ${whole} of ${ops.length} ops to ${basename(output)}`,
     outputPath: output,
-    detail: { objects: batch.board.shapes.length },
+    detail: {
+      ...(batch.board.pages.length > 1
+        ? { page: batch.page, pages: batch.board.pages.length }
+        : {}),
+      objects: batch.board.pages[batch.page - 1]!.shapes.length,
+    },
   })
 }

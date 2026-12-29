@@ -1,13 +1,15 @@
 import { describe, expect, it } from 'vitest'
-import { blankBoard, boardSchema, type ArrowShape, type Shape } from '../src/shared/board'
+import { boardSchema, type ArrowShape, type Shape } from '../src/shared/board'
 import { applyReply } from '../src/renderer/ai/apply-reply'
 import { relayout } from '../src/renderer/ai/diagram-layout'
 import { followConnectors } from '../src/renderer/connectors'
+import { mindMapOf, withTopic } from '../src/renderer/mind-map'
 import {
   BOARD_SYSTEM_PROMPT,
   makeReplyShapes,
   parseBoardReply,
 } from '../src/renderer/ai/board-assistant'
+import { onePage, pageWith } from './one-page'
 
 const ids = () => {
   let next = 0
@@ -23,8 +25,7 @@ const arrowEnds = (arrow: ArrowShape) =>
 const middle = (shape: Shape) => shape.x + shape.width / 2
 const overlap = (a: Shape, b: Shape) =>
   a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height
-const valid = (shapes: Shape[]) =>
-  expect(boardSchema.safeParse({ ...blankBoard('t'), shapes }).success).toBe(true)
+const valid = (shapes: Shape[]) => expect(boardSchema.safeParse(onePage(shapes)).success).toBe(true)
 const node = (id: string, text: string, extra: object = {}) => ({ id, text, ...extra })
 const edge = (from: string, to: string, label?: string) => ({ from, to, label })
 
@@ -123,6 +124,173 @@ describe('mind map', () => {
       expect(named(after, text).y - named(after, 'Launch').y).toBe(named(drawn, text).y - root.y)
     }
     expect(arrows(after).every((arrow) => arrow.axis === 'horizontal' && !arrow.detour)).toBe(true)
+  })
+})
+
+describe('a mind map grown by hand', () => {
+  const reply = {
+    answer: '',
+    groups: [],
+    diagram: {
+      layout: 'mindmap',
+      nodes: [
+        node('r', 'Launch'),
+        node('a', 'Market'),
+        node('b', 'Build'),
+        node('c', 'Sell'),
+        node('a1', 'Ads'),
+        node('a2', 'Event'),
+      ],
+      edges: [edge('r', 'a'), edge('r', 'b'), edge('r', 'c'), edge('a', 'a1'), edge('a', 'a2')],
+    },
+  }
+  const side = (shapes: Shape[], shape: Shape) =>
+    Math.sign(middle(shape) - middle(named(shapes, 'Launch')))
+  let made = 0
+  const fresh = () => `m${++made}`
+  const grown = (shapes: Shape[], text: string, sibling = false) => {
+    const added = withTopic(shapes, named(shapes, text).id, sibling, fresh)!
+    return { shapes: added.shapes, topic: added.shapes.find((s) => s.id === added.topic)! }
+  }
+
+  it("adds a subtopic under the last of a topic's own, looking like them", () => {
+    const drawn = insert(reply)
+    expect(mindMapOf(drawn, named(drawn, 'Ads').id)?.root).toBe(named(drawn, 'Launch').id)
+    const { shapes, topic } = grown(drawn, 'Market')
+    valid(shapes)
+    expect(shapes).toHaveLength(drawn.length + 2)
+    const event = named(shapes, 'Event')
+    expect(topic).toMatchObject({
+      text: '',
+      type: event.type,
+      color: event.color,
+      width: event.width,
+      height: event.height,
+    })
+    expect(topic.x).toBe(event.x)
+    expect(topic.y).toBeGreaterThan(event.y + event.height)
+    const line = arrows(shapes).find((arrow) => arrow.to === topic.id)!
+    expect(line).toMatchObject({ from: named(shapes, 'Market').id, ends: 'none' })
+    // laid out again it is as it is: the new topic was placed by the layout
+    expect(relayout(shapes, new Set())).toBe(shapes)
+    expect(mindMapOf(shapes, topic.id)).toBeTruthy()
+  })
+
+  it('adds the first subtopic of a topic on its side of the centre', () => {
+    const drawn = insert(reply)
+    for (const text of ['Build', 'Sell', 'Ads']) {
+      const { shapes, topic } = grown(drawn, text)
+      valid(shapes)
+      expect(side(shapes, topic)).toBe(side(shapes, named(shapes, text)))
+      expect(Math.abs(middle(topic) - middle(named(shapes, 'Launch')))).toBeGreaterThan(
+        Math.abs(middle(named(shapes, text)) - middle(named(shapes, 'Launch'))),
+      )
+    }
+  })
+
+  it('adds a main topic on the side with fewer, in a colour of its own', () => {
+    const drawn = insert(reply)
+    const main = ['Market', 'Build', 'Sell']
+    const sides = (shapes: Shape[]) => main.map((text) => side(shapes, named(shapes, text)))
+    const fewer = -Math.sign(sides(drawn).reduce((sum, at) => sum + at, 0))
+    const { shapes, topic } = grown(drawn, 'Launch')
+    valid(shapes)
+    expect(side(shapes, topic)).toBe(fewer)
+    expect(sides(shapes)).toEqual(sides(drawn))
+    expect(topic.type).toBe('rectangle')
+    expect(main.map((text) => named(shapes, text).color)).not.toContain(topic.color)
+  })
+
+  it('adds a topic beside one, right after it, and none beside the centre', () => {
+    const drawn = insert(reply)
+    const { shapes, topic } = grown(drawn, 'Ads', true)
+    valid(shapes)
+    const order = ['Ads', '', 'Event'].map((text) => named(shapes, text).y)
+    expect(order).toEqual([...order].sort((a, b) => a - b))
+    expect(arrows(shapes).find((arrow) => arrow.to === topic.id)!.from).toBe(
+      named(shapes, 'Market').id,
+    )
+    expect(withTopic(drawn, named(drawn, 'Launch').id, true, ids())).toBeUndefined()
+  })
+
+  it('starts the other side beside the one main topic of a single branch, and stays a mind map', () => {
+    const one = insert({
+      answer: '',
+      groups: [],
+      diagram: {
+        layout: 'mindmap',
+        nodes: [node('r', 'Launch'), node('a', 'Market'), node('a1', 'Ads')],
+        edges: [edge('r', 'a'), edge('a', 'a1')],
+      },
+    })
+    const { shapes, topic } = grown(one, 'Market', true)
+    valid(shapes)
+    expect(side(shapes, topic)).toBe(-side(shapes, named(shapes, 'Market')))
+    expect(topic.color).not.toBe(named(shapes, 'Market').color)
+    expect(mindMapOf(shapes, topic.id)).toBeTruthy()
+    expect(relayout(shapes, new Set())).toBe(shapes)
+    // and takes more topics on either side after that
+    expect(grown(shapes, 'Market', true).shapes).toHaveLength(shapes.length + 2)
+  })
+
+  it('gives a picture among the topics a plain topic, not a picture without its file', () => {
+    const drawn = insert(reply)
+    const pictured = drawn.map((shape) =>
+      shape.id === named(drawn, 'Event').id || shape.id === named(drawn, 'Build').id
+        ? ({ ...shape, type: 'image', src: 'data:image/png;base64,AAAA' } as Shape)
+        : shape,
+    )
+    valid(pictured)
+    const at = (text: string) => pictured.find((shape) => shape.id === named(drawn, text).id)!
+    const add = (text: string, sibling = false) => {
+      const added = withTopic(pictured, at(text).id, sibling, fresh)!
+      valid(added.shapes)
+      return added.shapes.find((shape) => shape.id === added.topic)!
+    }
+    // under a topic whose last subtopic is a picture: like the worded one before it
+    expect(add('Market')).toMatchObject({ type: 'rectangle', color: at('Ads').color })
+    // under a picture: the map's plain topic, in a branch colour of its own as a main topic is
+    const under = add('Build')
+    expect(under).toMatchObject({ type: 'rectangle', text: '' })
+    // beside a picture that is a main topic: a main topic in the next branch colour
+    const main = add('Build', true)
+    expect(main.type).toBe('rectangle')
+    expect(main.color).not.toBe('#ffffff')
+    // beside a picture deeper in: like the worded topic it stands with
+    expect(add('Event', true)).toMatchObject({ type: 'rectangle', color: at('Ads').color })
+  })
+
+  it('leaves a single branch alone where a locked branch may stand on the other side', () => {
+    const drawn = insert(reply)
+    // of three main topics two are locked: the map reads as one branch, the others stay put
+    const held = drawn.map((shape) =>
+      ['Build', 'Sell'].includes('text' in shape ? shape.text : '')
+        ? { ...shape, locked: true }
+        : shape,
+    )
+    expect(mindMapOf(held, named(held, 'Market').id)?.pinned).toBe(true)
+    expect(withTopic(held, named(held, 'Market').id, true, fresh)).toBeUndefined()
+    // a subtopic is still added on its branch
+    expect(withTopic(held, named(held, 'Market').id, false, fresh)).toBeTruthy()
+  })
+
+  it('leaves a flowchart, a lone object and a locked topic alone', () => {
+    const flow = insert({
+      answer: '',
+      groups: [],
+      diagram: {
+        nodes: [node('s', 'Start'), node('t', 'Step'), node('e', 'End')],
+        edges: [edge('s', 't'), edge('t', 'e')],
+      },
+    })
+    expect(withTopic(flow, named(flow, 'Step').id, false, ids())).toBeUndefined()
+    const drawn = insert(reply)
+    const alone = [{ ...named(drawn, 'Ads'), id: 'alone' }]
+    expect(withTopic(alone, 'alone', false, ids())).toBeUndefined()
+    const locked = drawn.map((shape) =>
+      shape.id === named(drawn, 'Ads').id ? { ...shape, locked: true } : shape,
+    )
+    expect(withTopic(locked, named(drawn, 'Ads').id, false, ids())).toBeUndefined()
   })
 })
 
@@ -703,21 +871,18 @@ describe('sequence diagram', () => {
   })
 
   it('is inserted beside what is on the board, alongside any edits', () => {
-    const board = {
-      ...blankBoard('t'),
-      shapes: [
-        {
-          id: 'old',
-          type: 'rectangle',
-          x: 0,
-          y: 0,
-          width: 100,
-          height: 60,
-          color: '#ffffff',
-          text: 'Old',
-        } as Shape,
-      ],
-    }
+    const board = pageWith([
+      {
+        id: 'old',
+        type: 'rectangle',
+        x: 0,
+        y: 0,
+        width: 100,
+        height: 60,
+        color: '#ffffff',
+        text: 'Old',
+      } as Shape,
+    ])
     const reply = parseBoardReply(JSON.stringify(seq))
     const outcome = applyReply(board, reply, () => ({ x: 400, y: 0 }), ids())!
     expect(outcome.generated.length).toBeGreaterThan(8)

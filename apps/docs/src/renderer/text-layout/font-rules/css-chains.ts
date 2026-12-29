@@ -202,6 +202,29 @@ export function setFontAliasLookup(fn: (name: string) => readonly string[] | nul
 }
 
 export function cssFontFamily(font: string): string {
+  const aliases = font.includes(';')
+    ? font
+        .split(';')
+        .map((part) => part.trim())
+        .filter(Boolean)
+    : []
+  if (aliases.length > 1) {
+    const merged: string[] = []
+    const seen = new Set<string>()
+    let generic = 'sans-serif'
+    for (let i = 0; i < aliases.length; i++) {
+      const chain = cssFontFamily(aliases[i]!).split(',')
+      const tail = chain.pop()?.trim()
+      if (i === 0 && tail) generic = tail
+      for (const token of chain) {
+        const name = token.trim()
+        if (!name || seen.has(name)) continue
+        seen.add(name)
+        merged.push(name)
+      }
+    }
+    return `${merged.join(',')},${generic}`
+  }
   // a localized name the browser cannot match takes the face's first spelling
   // it can; a name that resolves itself keeps its own weight ("PingFang SC
   // Semibold" must not collapse to the family)

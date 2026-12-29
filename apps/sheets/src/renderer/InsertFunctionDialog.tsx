@@ -1,11 +1,12 @@
 import type { IFunctionInfo } from '@univerjs/engine-formula'
 import { useMemo, useState } from 'react'
 
-import { Dropdown } from '@genoffice/ui'
+import { dialogTitle, Dropdown, fieldLabel } from '@genoffice/ui'
 
 import {
   buildFunctionCatalog,
   FUNCTION_CATEGORIES,
+  searchFunctions,
   type FunctionCategory,
   type FunctionSpec,
 } from './function-catalog'
@@ -364,73 +365,97 @@ export function InsertFunctionDialog({
   const [picked, setPicked] = useState<FunctionSpec | null>(null)
 
   const matches = useMemo(() => {
-    const needle = query.trim().toUpperCase()
+    if (query.trim() !== '') return searchFunctions(catalog, query)
     const inCategory = (spec: FunctionSpec): boolean =>
       category === 'All' ||
       (category === 'Recent' ? recent.includes(spec.name) : spec.category === category)
-    const list = catalog.filter(
-      (spec) =>
-        (needle !== '' || inCategory(spec)) &&
-        (needle === '' ||
-          spec.name.includes(needle) ||
-          spec.abstract.toUpperCase().includes(needle)),
-    )
-    if (category !== 'Recent' || needle !== '') return list
+    const list = catalog.filter(inCategory)
+    if (category !== 'Recent') return list
     return [...list].sort((a, b) => recent.indexOf(a.name) - recent.indexOf(b.name))
   }, [catalog, query, category, recent])
 
   const modal = useModalDialog(onClose)
   return (
-    <div className="dialog-backdrop" onClick={onClose}>
+    <div className="modal-backdrop dialog-backdrop">
       <div
-        className="format-cells-dialog insert-function-dialog"
+        className="modal dlg insert-function-dialog"
         role="dialog"
         {...modal}
         aria-label={t('appInsertFunction')}
-        onClick={(event) => event.stopPropagation()}
       >
-        <header>{t('dlgFnTitle', { target: targetLabel })}</header>
-        <div className="fn-filter-row">
-          <input
-            autoFocus
-            placeholder={t('dlgFnSearchPlaceholder')}
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-          />
-          <Dropdown
-            value={category}
-            options={categories.map((name) => ({ value: name, label: t(CATEGORY_LABELS[name]) }))}
-            onPick={setCategory}
-          />
+        <h2>{dialogTitle(t('dlgFnTitle', { target: targetLabel }))}</h2>
+        <div className="dlg-body">
+          <div className="dlg-panel">
+            <section className="dlg-group">
+              <input
+                className="dlg-input"
+                autoFocus
+                aria-label={dialogTitle(t('dlgFnSearchPlaceholder'))}
+                placeholder={t('dlgFnSearchPlaceholder')}
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+              />
+              <div className="dlg-grid dlg-one">
+                <label className="dlg-field">
+                  <span className="dlg-label">{fieldLabel(t('dlgFnSelectCategory'))}</span>
+                  <Dropdown
+                    ariaLabel={fieldLabel(t('dlgFnSelectCategory'))}
+                    value={category}
+                    options={categories.map((name) => ({
+                      value: name,
+                      label: t(CATEGORY_LABELS[name]),
+                    }))}
+                    onPick={setCategory}
+                  />
+                </label>
+              </div>
+              <div className="fn-choice">
+                <span className="dlg-label">{fieldLabel(t('dlgFnSelectFunction'))}</span>
+                <div
+                  className="dlg-list fn-list"
+                  role="listbox"
+                  aria-label={fieldLabel(t('dlgFnSelectFunction'))}
+                >
+                  {matches.map((spec) => (
+                    <button
+                      key={spec.name}
+                      type="button"
+                      className={`fn-row${picked?.name === spec.name ? ' active' : ''}`}
+                      role="option"
+                      aria-selected={picked?.name === spec.name}
+                      onClick={() => setPicked(spec)}
+                      onDoubleClick={() => onPick(spec)}
+                    >
+                      <strong>{spec.name}</strong>
+                      <span>{spec.abstract}</span>
+                    </button>
+                  ))}
+                  {matches.length === 0 && <p className="dlg-note">{t('dlgFnNoMatch')}</p>}
+                </div>
+                {picked && (
+                  <div
+                    className="fn-syntax"
+                    onAnimationEnd={(event) =>
+                      event.currentTarget.parentElement
+                        ?.querySelector('.fn-row.active')
+                        ?.scrollIntoView({ block: 'nearest' })
+                    }
+                  >
+                    <strong>{picked.syntax}</strong>
+                    <p>{picked.description}</p>
+                  </div>
+                )}
+              </div>
+            </section>
+          </div>
         </div>
-        <div className="fn-list" role="listbox">
-          {matches.map((spec) => (
-            <button
-              key={spec.name}
-              className={`fn-row${picked?.name === spec.name ? ' active' : ''}`}
-              role="option"
-              aria-selected={picked?.name === spec.name}
-              onClick={() => setPicked(spec)}
-              onDoubleClick={() => onPick(spec)}
-            >
-              <strong>{spec.syntax}</strong>
-              <span>{spec.abstract}</span>
-            </button>
-          ))}
-          {matches.length === 0 && <p className="dialog-note">{t('dlgFnNoMatch')}</p>}
-        </div>
-        {picked && (
-          <p className="dialog-note fn-syntax">
-            <code>{picked.syntax}</code>
-            {picked.description !== picked.abstract && <span>{picked.description}</span>}
-          </p>
-        )}
-        <div className="dialog-actions">
-          <button className="secondary" onClick={onClose}>
+        <div className="modal-actions">
+          <button type="button" onClick={onClose}>
             {t('dlgCancel')}
           </button>
           <button
-            className="primary-action"
+            type="button"
+            className="primary"
             disabled={picked === null}
             onClick={() => picked && onPick(picked)}
           >

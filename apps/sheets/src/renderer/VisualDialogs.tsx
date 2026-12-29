@@ -4,6 +4,7 @@
  */
 import { useState } from 'react'
 
+import { dialogTitle, fieldLabel, NumberSpin } from '@genoffice/ui'
 import {
   DECIMALS,
   UNIT_SUFFIX,
@@ -17,6 +18,7 @@ import { useMeasurementUnit } from '@genoffice/ui/use-measurement-unit'
 
 import type { WorkbookVisualObject } from '../shared/desktop-api'
 import { useI18n } from './i18n/locale'
+import { useErrorSlot, type FieldFailure } from './error-slot'
 import { useModalDialog } from './modal-dialog'
 import type { VisualDialogKind } from './visual-arrange-actions'
 import { EMU_PER_PIXEL, type ShapeEditChanges } from './WorkbookVisuals'
@@ -55,23 +57,27 @@ function Frame({
   title,
   onClose,
   onApply,
+  applyDisabled = false,
+  secondary,
   children,
 }: {
   readonly title: string
   readonly onClose: () => void
   readonly onApply: () => void
+  readonly applyDisabled?: boolean
+  /// a button at the start of the footer
+  readonly secondary?: React.ReactNode
   readonly children: React.ReactNode
 }): React.JSX.Element {
   const { t } = useI18n()
   const modal = useModalDialog(onClose)
   return (
-    <div className="dialog-backdrop" onClick={onClose}>
+    <div className="modal-backdrop dialog-backdrop">
       <div
         {...modal}
-        className="format-cells-dialog visual-dialog"
+        className="modal dlg visual-dialog"
         role="dialog"
         aria-label={title}
-        onClick={(event) => event.stopPropagation()}
         onKeyDown={(event) => {
           modal.onKeyDown(event)
           if (
@@ -84,13 +90,21 @@ function Frame({
           }
         }}
       >
-        <header>{title}</header>
-        <section className="dialog-body">{children}</section>
-        <div className="dialog-actions">
-          <button className="secondary" onClick={onClose}>
+        <h2>{dialogTitle(title)}</h2>
+        <div className="dlg-body">
+          <div className="dlg-panel">{children}</div>
+        </div>
+        <div className="modal-actions">
+          {secondary && (
+            <>
+              {secondary}
+              <span className="dlg-actions-gap" />
+            </>
+          )}
+          <button type="button" onClick={onClose}>
             {t('dlgCancel')}
           </button>
-          <button className="primary-action" onClick={onApply}>
+          <button type="button" className="primary" disabled={applyDisabled} onClick={onApply}>
             {t('dlgOk')}
           </button>
         </div>
@@ -108,11 +122,12 @@ function AltTextDialog({ visual, onApply, onClose }: VisualDialogProps): React.J
   }
   return (
     <Frame title={t('dlgAltTextTitle')} onClose={onClose} onApply={apply}>
-      <p className="dialog-note">{t('dlgAltTextHint')}</p>
+      <p className="dlg-note">{t('dlgAltTextHint')}</p>
       <textarea
-        className="visual-dialog-textarea"
+        className="dlg-input"
         autoFocus
         rows={4}
+        aria-label={t('dlgAltTextTitle')}
         value={text}
         onChange={(event) => setText(event.target.value)}
       />
@@ -129,29 +144,36 @@ function HyperlinkDialog({ visual, onApply, onClose }: VisualDialogProps): React
     onClose()
   }
   return (
-    <Frame title={t('dlgHyperlinkTitle')} onClose={onClose} onApply={apply}>
-      <label className="visual-dialog-field">
-        <span>{t('dlgHyperlinkAddress')}</span>
-        <input
-          type="url"
-          autoFocus
-          value={address}
-          placeholder="https://"
-          onChange={(event) => setAddress(event.target.value)}
-        />
-      </label>
-      {visual.hyperlink && (
-        <button
-          type="button"
-          className="secondary visual-dialog-remove"
-          onClick={() => {
-            onApply({ hyperlink: '' })
-            onClose()
-          }}
-        >
-          {t('dlgHyperlinkRemove')}
-        </button>
-      )}
+    <Frame
+      title={t('dlgHyperlinkTitle')}
+      onClose={onClose}
+      onApply={apply}
+      secondary={
+        visual.hyperlink && (
+          <button
+            type="button"
+            onClick={() => {
+              onApply({ hyperlink: '' })
+              onClose()
+            }}
+          >
+            {t('dlgHyperlinkRemove')}
+          </button>
+        )
+      }
+    >
+      <div className="dlg-grid dlg-one">
+        <label className="dlg-field">
+          <span className="dlg-label">{fieldLabel(t('dlgHyperlinkAddress'))}</span>
+          <input
+            type="url"
+            autoFocus
+            value={address}
+            placeholder="https://"
+            onChange={(event) => setAddress(event.target.value)}
+          />
+        </label>
+      </div>
     </Frame>
   )
 }
@@ -175,19 +197,20 @@ function SizePropertiesDialog({
   // are one-cell/absolute anchors, which carry no placement mode.
   const initialEditAs = visual.editAs ?? (visual.id.startsWith('added-') ? 'twoCell' : undefined)
   const [editAs, setEditAs] = useState(initialEditAs)
-  const [error, setError] = useState(false)
+  const [error, setError] = useState<FieldFailure<'height' | 'width' | 'rotation'> | null>(null)
+  const { slot, invalid } = useErrorSlot(error)
   const ratio = frame && frame.height > 0 ? frame.width / frame.height : 1
   const stepAttr = String(10 ** -DECIMALS[unit])
 
   const onWidth = (value: string): void => {
     setWidth(value)
-    setError(false)
+    setError(null)
     const n = Number(value)
     if (lockAspect && Number.isFinite(n) && n > 0) setHeight(format(n / ratio, DECIMALS[unit]))
   }
   const onHeight = (value: string): void => {
     setHeight(value)
-    setError(false)
+    setError(null)
     const n = Number(value)
     if (lockAspect && Number.isFinite(n) && n > 0) setWidth(format(n * ratio, DECIMALS[unit]))
   }
@@ -196,12 +219,22 @@ function SizePropertiesDialog({
     const nextWidth = lengthToPx(Number(width), unit)
     const nextHeight = lengthToPx(Number(height), unit)
     const nextRotation = Number(rotation)
-    if (
-      (canResize && (!Number.isFinite(nextWidth) || nextWidth < 1)) ||
-      (canResize && (!Number.isFinite(nextHeight) || nextHeight < 1)) ||
-      !Number.isFinite(nextRotation)
-    ) {
-      setError(true)
+    const isLength = (px: number): boolean => Number.isFinite(px) && px >= 1
+    const field =
+      canResize && !isLength(nextHeight)
+        ? 'height'
+        : canResize && !isLength(nextWidth)
+          ? 'width'
+          : Number.isFinite(nextRotation)
+            ? null
+            : 'rotation'
+    if (field !== null) {
+      const digits = 10 ** DECIMALS[unit]
+      const min = Math.ceil(pxToLength(1, unit) * digits) / digits
+      setError({
+        field,
+        text: field === 'rotation' ? t('dlgSizeNumber') : t('dlgSizeMin', { min }),
+      })
       return
     }
     const result: SizeDialogResult = {}
@@ -218,7 +251,7 @@ function SizePropertiesDialog({
   }
 
   const placement = (value: NonNullable<WorkbookVisualObject['editAs']>, label: string) => (
-    <label className="dialog-check">
+    <label className="dlg-check">
       <input
         type="radio"
         name="visual-edit-as"
@@ -230,68 +263,82 @@ function SizePropertiesDialog({
   )
 
   return (
-    <Frame title={t('dlgSizeTitle')} onClose={onClose} onApply={apply}>
+    <Frame
+      title={t('dlgSizeTitle')}
+      onClose={onClose}
+      onApply={apply}
+      applyDisabled={error !== null}
+    >
       {canResize && (
-        <fieldset className="visual-dialog-size">
-          <legend>{t('dlgSizeSection')}</legend>
-          <label className="visual-dialog-field">
-            <span>{t('dlgSizeHeight')}</span>
-            <input
-              type="number"
-              step={stepAttr}
-              min={stepAttr}
-              autoFocus
-              value={height}
-              onChange={(event) => onHeight(event.target.value)}
-            />
-            <span>{UNIT_SUFFIX[unit]}</span>
-          </label>
-          <label className="visual-dialog-field">
-            <span>{t('dlgSizeWidth')}</span>
-            <input
-              type="number"
-              step={stepAttr}
-              min={stepAttr}
-              value={width}
-              onChange={(event) => onWidth(event.target.value)}
-            />
-            <span>{UNIT_SUFFIX[unit]}</span>
-          </label>
-          <label className="visual-dialog-field">
-            <span>{t('dlgSizeRotation')}</span>
-            <input
-              type="number"
-              step="1"
-              value={rotation}
-              onChange={(event) => {
-                setRotation(event.target.value)
-                setError(false)
-              }}
-            />
-            <span>°</span>
-          </label>
-          <label className="dialog-check">
-            <input
-              type="checkbox"
-              checked={lockAspect}
-              onChange={(event) => setLockAspect(event.target.checked)}
-            />
-            {t('dlgSizeLockAspect')}
-          </label>
-        </fieldset>
+        <section className="dlg-group">
+          <h3>{t('dlgSizeSection')}</h3>
+          <div className="dlg-grid dlg-one">
+            <label className="dlg-field">
+              <span className="dlg-label">{fieldLabel(t('dlgSizeHeight'))}</span>
+              <NumberSpin unit={UNIT_SUFFIX[unit]}>
+                <input
+                  type="number"
+                  step={stepAttr}
+                  min={stepAttr}
+                  autoFocus
+                  value={height}
+                  {...invalid('height')}
+                  onChange={(event) => onHeight(event.target.value)}
+                />
+              </NumberSpin>
+            </label>
+            {slot('height')}
+            <label className="dlg-field">
+              <span className="dlg-label">{fieldLabel(t('dlgSizeWidth'))}</span>
+              <NumberSpin unit={UNIT_SUFFIX[unit]}>
+                <input
+                  type="number"
+                  step={stepAttr}
+                  min={stepAttr}
+                  value={width}
+                  {...invalid('width')}
+                  onChange={(event) => onWidth(event.target.value)}
+                />
+              </NumberSpin>
+            </label>
+            {slot('width')}
+            <label className="dlg-field">
+              <span className="dlg-label">{fieldLabel(t('dlgSizeRotation'))}</span>
+              <NumberSpin unit="°">
+                <input
+                  type="number"
+                  step="1"
+                  value={rotation}
+                  {...invalid('rotation')}
+                  onChange={(event) => {
+                    setRotation(event.target.value)
+                    setError(null)
+                  }}
+                />
+              </NumberSpin>
+            </label>
+            {slot('rotation')}
+            <label className="dlg-check dlg-beside">
+              <input
+                type="checkbox"
+                checked={lockAspect}
+                onChange={(event) => setLockAspect(event.target.checked)}
+              />
+              {t('dlgSizeLockAspect')}
+            </label>
+            {slot('end')}
+          </div>
+        </section>
       )}
       {editAs !== undefined && (
-        <fieldset className="visual-dialog-placement">
-          <legend>{t('dlgSizeProperties')}</legend>
-          {placement('twoCell', t('dlgSizeMoveAndSize'))}
-          {placement('oneCell', t('dlgSizeMoveOnly'))}
-          {placement('absolute', t('dlgSizeFixed'))}
-        </fieldset>
-      )}
-      {error && (
-        <p className="dialog-note dialog-error" role="alert">
-          {t('dlgSizeInvalid')}
-        </p>
+        <section className="dlg-group">
+          <h3>{t('dlgSizeProperties')}</h3>
+          <div className="dlg-check-list" role="radiogroup" aria-label={t('dlgSizeProperties')}>
+            {placement('twoCell', t('dlgSizeMoveAndSize'))}
+            {placement('oneCell', t('dlgSizeMoveOnly'))}
+            {placement('absolute', t('dlgSizeFixed'))}
+          </div>
+        </section>
       )}
     </Frame>
   )

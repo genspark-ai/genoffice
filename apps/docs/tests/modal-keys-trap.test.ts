@@ -2,6 +2,7 @@ import { act, createElement } from 'react'
 import { createRoot } from 'react-dom/client'
 import { describe, expect, it, vi } from 'vitest'
 import { trapTab, useModalKeys } from '../src/renderer/components/modal-keys'
+import { BorderOptionsSheet } from '../src/renderer/components/PageBorderDialog'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -111,6 +112,62 @@ const windowEscape = () =>
   act(() => {
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
   })
+
+describe('useModalKeys first focus', () => {
+  it('starts on the open tab, not on the first one', () => {
+    function Tabs() {
+      const keys = useModalKeys(() => {})
+      const tab = (name: string, open: boolean) =>
+        createElement('button', { role: 'tab', 'aria-selected': open }, name)
+      return createElement(
+        'div',
+        { ref: keys.ref },
+        createElement('div', { className: 'dlg-tabs' }, tab('one', false), tab('two', true)),
+      )
+    }
+    const container = document.createElement('div')
+    document.body.appendChild(container)
+    const root = createRoot(container)
+    act(() => root.render(createElement(Tabs)))
+    expect(document.activeElement?.textContent).toBe('two')
+    act(() => root.unmount())
+    container.remove()
+  })
+})
+
+describe('a sheet over a dialog', () => {
+  it('Tab stays in the Border Options sheet', () => {
+    function Dialog() {
+      const keys = useModalKeys(() => {})
+      return createElement(
+        'div',
+        { ref: keys.ref, onKeyDown: keys.onKeyDown },
+        createElement('button', null, 'under'),
+        createElement(BorderOptionsSheet, {
+          sample: null,
+          children: createElement('input', { autoFocus: true }),
+          onOk: () => {},
+          onCancel: () => {},
+        }),
+      )
+    }
+    const container = document.createElement('div')
+    document.body.appendChild(container)
+    const root = createRoot(container)
+    act(() => root.render(createElement(Dialog)))
+    const sheet = container.querySelector('.pb-options-sheet')!
+    const last = [...sheet.querySelectorAll('button')].at(-1)!
+    last.focus()
+    act(() => {
+      last.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }),
+      )
+    })
+    expect(document.activeElement).toBe(sheet.querySelector('input'))
+    act(() => root.unmount())
+    container.remove()
+  })
+})
 
 describe('useModalKeys Escape fallback', () => {
   it('closes on Escape when focus has left the modal', () => {

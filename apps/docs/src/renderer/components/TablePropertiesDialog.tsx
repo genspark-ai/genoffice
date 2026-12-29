@@ -1,12 +1,24 @@
-import { useState } from 'react'
+import { fieldLabel, NumberSpin, SpinField } from '@genoffice/ui'
+import { Fragment, useState, type ReactNode } from 'react'
 import { withStepName } from '../commands/undo-names'
 import type { Editor } from '@tiptap/core'
-import type { Command } from '@tiptap/pm/state'
+import type { Command, Transaction } from '@tiptap/pm/state'
+import { closeHistory } from '@tiptap/pm/history'
 import { isInTable, selectedRect } from '@tiptap/pm/tables'
-import type { TableAutoFitMode } from '@genoffice/docx-engine'
+import type { TableAutoFitMode, TablePreferredWidth } from '@genoffice/docx-engine'
 import { useI18n, type StringKey } from '../i18n/locale'
-import { setTableAutoFit, updateSelectedTableAttrs } from '../editor/table-properties'
-import { setSelectedColumnPreferredWidth } from '../editor/table-sizing'
+import {
+  fixedTableWidthPx,
+  setTableAutoFit,
+  updateSelectedTableAttrs,
+} from '../editor/table-properties'
+import {
+  pinRenderedColumnWidths,
+  selectedTableWidthPx,
+  setSelectedColumnPreferredWidth,
+  setTablePreferredWidth,
+} from '../editor/table-sizing'
+import { preferredWidthOf, tableAutoFitModeOf } from '../table-layout'
 import {
   editableOrToast,
   moveCaretInTable,
@@ -14,10 +26,10 @@ import {
   setRowProps,
   type CellVAlign,
 } from '../editor/table-ops'
-import { useModalKeys } from './modal-keys'
+import { trapTab, useModalKeys } from './modal-keys'
+import { usePanelHeight } from './panel-height'
 import { LengthInput } from './LengthInput'
-import { UNIT_NAME_KEYS, useMeasurementUnit } from '../use-measurement'
-import { IconTableProperties } from './icons'
+import { UNIT_NAME_KEYS, useMeasurement } from '../use-measurement'
 import { Unavailable } from './Unavailable'
 
 export const TABLE_AUTO_FIT_OPTIONS: Array<[TableAutoFitMode, StringKey]> = [
@@ -43,6 +55,8 @@ type TableWrapMode = 'none' | 'left' | 'right'
 type TableAlign = 'left' | 'center' | 'right'
 
 export interface TableValue {
+  /** w:tblW; off = auto */
+  width: PreferredWidth & { on: boolean }
   autoFit: TableAutoFitMode
   align: TableAlign
   /** w:bidiVisual: the columns run right to left */
@@ -61,7 +75,92 @@ export interface TableValue {
 const cmOf = (value: unknown, fallback = 0) =>
   +((Number.isFinite(Number(value)) ? Number(value) : fallback) / TWIPS_PER_CM).toFixed(2)
 
-export function tableValueOf(attrs: Record<string, unknown>): TableValue {
+/** Word's widest table, 22 inches; a width needs to be more than nothing */
+const MAX_TABLE_TWIPS = 31680
+const MIN_TABLE_TWIPS = 15
+
+/** the table's own width as the field shows it: a percent is a share of the text column */
+function tableWidthOf(width: TablePreferredWidth, drawnPx: number, sectionPx: number) {
+  const tableCm = (sectionPx * 15) / TWIPS_PER_CM
+  const cm =
+    width.type === 'dxa'
+      ? width.twips / TWIPS_PER_CM
+      : width.type === 'pct'
+        ? (width.pct / 100) * tableCm
+        : (drawnPx * 15) / TWIPS_PER_CM
+  return {
+    on: width.type !== 'auto',
+    inPct: width.type === 'pct',
+    cm,
+    pct: width.type === 'pct' ? width.pct : +((cm / (tableCm || 1)) * 100).toFixed(1),
+    tableCm,
+  }
+}
+
+/**
+ * A table may be wider than the text column: a percent ends where the length does,
+ * to the 1/50 of a percent that w:tblW counts in.
+ */
+const maxTablePct = (tableCm: number) =>
+  Math.max(100, Math.round((MAX_TABLE_TWIPS / TWIPS_PER_CM / (tableCm || Infinity)) * 5000) / 50)
+
+export function tableWidthValid({ on, inPct, pct, cm, tableCm }: TableValue['width']): boolean {
+  if (!on) return true
+  const twips = Math.round(cm * TWIPS_PER_CM)
+  return inPct
+    ? pct >= 1 && pct <= maxTablePct(tableCm)
+    : twips >= MIN_TABLE_TWIPS && twips <= MAX_TABLE_TWIPS
+}
+
+/** AutoFit and the width say one thing: each mode picked brings the width it stands for */
+export function pickAutoFit(
+  value: TableValue,
+  mode: TableAutoFitMode,
+  widthTouched: boolean,
+  /** the width Fixed leaves the table at when no width goes with it */
+  gridCm = value.width.cm,
+) {
+  const { width } = value
+  const keepsWidth = widthTouched && width.on
+  const full = width.inPct && width.pct === 100
+  const next: TableValue['width'] =
+    mode === 'window'
+      ? { ...width, on: true, inPct: true, pct: 100 }
+      : mode === 'fixed'
+        ? // on its own it holds the grid as drawn, which is a length
+          keepsWidth
+          ? width
+          : { ...width, on: true, inPct: false, cm: gridCm }
+        : { ...width, on: keepsWidth && !full }
+  // what the mode itself does not set has to be applied after it
+  const applyWidth = mode === 'fixed' ? keepsWidth : mode === 'contents' && next.on
+  return { value: { ...value, autoFit: mode, width: next }, applyWidth }
+}
+
+/** a width edited off a fixed layout: 100% is AutoFit Window, any other one is not */
+export function pickTableWidth(value: TableValue, width: TableValue['width']): TableValue {
+  const window = width.on && width.inPct && width.pct === 100
+  const autoFit = value.autoFit === 'fixed' ? 'fixed' : window ? 'window' : 'contents'
+  return { ...value, width, autoFit }
+}
+
+/** dispatches everything one OK changes as one undo step, however long the layout takes */
+function oneStepDispatch(editor: Editor): (tr: Transaction) => void {
+  let first: Transaction | null = null
+  return (tr) => {
+    if (first) tr.setMeta('appendedTransaction', first)
+    else closeHistory(tr)
+    const before = editor.state.doc
+    editor.view.dispatch(tr)
+    if (!first && editor.state.doc !== before) first = tr
+  }
+}
+
+export function tableValueOf(
+  attrs: Record<string, unknown>,
+  sectionPx = 0,
+  drawnPx = Number(attrs.widthPx) || 0,
+): TableValue {
   const margins = (attrs.cellMar as Record<string, number> | null) ?? {}
   const distance = (attrs.tblFloatDistance as Record<string, number> | null) ?? {}
   const wrap: TableWrapMode =
@@ -71,8 +170,8 @@ export function tableValueOf(attrs: Record<string, unknown>): TableValue {
         ? attrs.tblFloatSource
         : 'none'
   return {
-    autoFit:
-      attrs.tblAutoFit === 'contents' || attrs.tblAutoFit === 'window' ? attrs.tblAutoFit : 'fixed',
+    width: tableWidthOf(preferredWidthOf(attrs), drawnPx, sectionPx),
+    autoFit: tableAutoFitModeOf(attrs),
     align: attrs.tblAlign === 'center' || attrs.tblAlign === 'right' ? attrs.tblAlign : 'left',
     rtl: attrs.bidiVisual === true,
     wrap,
@@ -87,7 +186,7 @@ export function tableValueOf(attrs: Record<string, unknown>): TableValue {
   }
 }
 
-type TableGroup = 'autoFit' | 'align' | 'direction' | 'wrap' | 'margins'
+type TableGroup = 'width' | 'autoFit' | 'align' | 'direction' | 'wrap' | 'margins'
 
 /** writes only the touched groups; the width measurement mirrors the ribbon's AutoFit path */
 export function applyTableValue(
@@ -95,14 +194,28 @@ export function applyTableValue(
   value: TableValue,
   touched: ReadonlySet<TableGroup>,
   sectionContentWidthPx: number,
+  dispatch: (tr: Transaction) => void = oneStepDispatch(editor),
 ): void {
   if (!isInTable(editor.state) || touched.size === 0) return
   const run = (command: Command) => {
     editor.view.focus()
-    command(editor.state, editor.view.dispatch)
+    command(editor.state, dispatch)
+  }
+  if (touched.has('autoFit')) {
+    run(setTableAutoFit(value.autoFit, sectionContentWidthPx))
+    // the fitted columns are what the save and a preferred width go by
+    if (value.autoFit === 'contents') pinRenderedColumnWidths(editor.view, dispatch)
+  }
+  if (touched.has('width') && tableWidthValid(value.width)) {
+    const { on, inPct, pct, cm } = value.width
+    const width: TablePreferredWidth = !on
+      ? { type: 'auto' }
+      : inPct
+        ? { type: 'pct', pct }
+        : { type: 'dxa', twips: Math.round(cm * TWIPS_PER_CM) }
+    run(setTablePreferredWidth(width, sectionContentWidthPx, value.autoFit))
   }
   const tableAttrs = editor.getAttributes('docTable')
-  if (touched.has('autoFit')) run(setTableAutoFit(value.autoFit, sectionContentWidthPx))
   const patch: Record<string, unknown> = {}
   if (touched.has('align')) patch.tblAlign = value.align
   if (touched.has('direction') && value.rtl !== (tableAttrs.bidiVisual === true)) {
@@ -213,11 +326,90 @@ export interface PreferredWidth {
 }
 
 /** Measure in: the width on screen is restated in the unit switched to */
-export function measureWidthIn(width: PreferredWidth, inPct: boolean): PreferredWidth {
+export function measureWidthIn(
+  width: PreferredWidth,
+  inPct: boolean,
+  maxPct = 100,
+): PreferredWidth {
   if (inPct === width.inPct || !(width.tableCm > 0)) return { ...width, inPct }
-  return inPct
-    ? { ...width, inPct, pct: +Math.min(100, (width.cm / width.tableCm) * 100).toFixed(1) }
-    : { ...width, inPct, cm: +((width.pct / 100) * width.tableCm).toFixed(2) }
+  const pct = (width.cm / width.tableCm) * 100
+  // one decimal, except that a width at the limit stays at the limit
+  if (inPct) return { ...width, inPct, pct: pct > maxPct - 0.05 ? maxPct : +pct.toFixed(1) }
+  // a percent nobody changed goes back to the length it was rounded from
+  if (Math.abs(pct - width.pct) <= 0.05) return { ...width, inPct }
+  return { ...width, inPct, cm: +((width.pct / 100) * width.tableCm).toFixed(2) }
+}
+
+const ALIGN_TILES: Array<[TableAlign, StringKey]> = [
+  ['left', 'ribbonMarginLeft'],
+  ['center', 'appTabCenter'],
+  ['right', 'ribbonMarginRight'],
+]
+const WRAP_TILES: Array<[TableWrapMode, StringKey]> = [
+  ['none', 'ribbonNone'],
+  ['left', 'ribbonMarginLeft'],
+  ['right', 'ribbonMarginRight'],
+]
+const V_ALIGN_TILES: Array<[CellVAlign, StringKey]> = [
+  ['top', 'ribbonMarginTop'],
+  ['center', 'appTabCenter'],
+  ['bottom', 'ribbonMarginBottom'],
+]
+
+/** a small table among lines of text; `beside` runs the middle lines next to it */
+function TableArt({ at, beside }: { at: TableAlign; beside?: boolean }) {
+  const x = { left: 4, center: 15, right: 26 }[at]
+  const text = at === 'left' ? 'M30 15h22M30 20h22M30 25h22' : 'M4 15h22M4 20h22M4 25h22'
+  return (
+    <svg viewBox="0 0 56 40" aria-hidden="true">
+      <path className="pg-tile-text" d="M4 4h48M4 9h48M4 31h48M4 36h48" />
+      {beside && <path className="pg-tile-text" d={text} />}
+      <path
+        className="pg-tile-ink"
+        d={`M${x + (at === 'right' && beside ? 4 : 0)} 14h${beside ? 22 : 26}v12h-${beside ? 22 : 26}zm0 6h${beside ? 22 : 26}m-${beside ? 11 : 13}-6v12`}
+      />
+    </svg>
+  )
+}
+
+/** a cell with two lines of text at its top, middle or bottom */
+function CellArt({ at }: { at: CellVAlign }) {
+  const y = { top: 9, center: 18, bottom: 27 }[at]
+  return (
+    <svg viewBox="0 0 56 40" aria-hidden="true">
+      <path className="pg-tile-ink" d="M8 4h40v32H8z" />
+      <path className="pg-tile-text" d={`M13 ${y}h30M13 ${y + 4}h20`} />
+    </svg>
+  )
+}
+
+function Tiles<T extends string>({
+  name,
+  label,
+  items,
+  value,
+  art,
+  onPick,
+}: {
+  name: string
+  label: string
+  items: Array<[T, StringKey]>
+  value: T
+  art: (item: T) => ReactNode
+  onPick: (item: T) => void
+}) {
+  const { t } = useI18n()
+  return (
+    <div className="pg-tiles" role="radiogroup" aria-label={label}>
+      {items.map(([item, labelKey]) => (
+        <label key={item} className="pg-tile">
+          <input type="radio" name={name} checked={value === item} onChange={() => onPick(item)} />
+          <span className="pg-tile-sample">{art(item)}</span>
+          <span className="pg-tile-name">{t(labelKey)}</span>
+        </label>
+      ))}
+    </div>
+  )
 }
 
 interface CellValue {
@@ -313,7 +505,18 @@ export function TablePropertiesDialog({
 }) {
   const { t } = useI18n()
   const [tab, setTab] = useState<TablePropertiesTab>(initialTab)
-  const [tableValue, setTableValue] = useState(() => tableValueOf(editor.getAttributes('docTable')))
+  const panel = usePanelHeight()
+  const pickTab = (next: TablePropertiesTab) => {
+    panel.hold()
+    setTab(next)
+  }
+  const [tableValue, setTableValue] = useState(() =>
+    tableValueOf(
+      editor.getAttributes('docTable'),
+      sectionContentWidthPx,
+      selectedTableWidthPx(editor.state, sectionContentWidthPx),
+    ),
+  )
   const [tableTouched, setTableTouched] = useState<Set<TableGroup>>(() => new Set())
   // the row / column / cell tabs follow the caret (prev/next commit and move, like Word)
   const [sel, setSel] = useState(() => selectionOf(editor, sectionContentWidthPx))
@@ -334,9 +537,22 @@ export function TablePropertiesDialog({
     setCellTouched(cellOptions.touched)
     setCellOptions(null)
   }
+  // the table's default cell margins sit behind the Table tab's Options button in the same way
+  const [tableOptions, setTableOptions] = useState<{
+    value: TableValue
+    touched: Set<TableGroup>
+  } | null>(null)
+  const cancelTableOptions = () => {
+    if (!tableOptions) return
+    setTableValue(tableOptions.value)
+    setTableTouched(tableOptions.touched)
+    setTableOptions(null)
+  }
   // Escape with the focus on neither dialog still only leaves Options
-  const keys = useModalKeys(cellOptions ? cancelCellOptions : onClose)
-  const unit = useMeasurementUnit()
+  const keys = useModalKeys(
+    cellOptions ? cancelCellOptions : tableOptions ? cancelTableOptions : onClose,
+  )
+  const { unit, format } = useMeasurement()
   const tableAttrs = editor.getAttributes('docTable')
   const [altTitle, setAltTitle] = useState(String(tableAttrs.tblCaption ?? ''))
   const [altDescription, setAltDescription] = useState(String(tableAttrs.tblDescription ?? ''))
@@ -363,9 +579,33 @@ export function TablePropertiesDialog({
     })
   }
 
+  const chooseAutoFit = (mode: TableAutoFitMode) => {
+    const picked = pickAutoFit(
+      tableValue,
+      mode,
+      tableTouched.has('width'),
+      (fixedTableWidthPx(editor.state, sectionContentWidthPx) * 15) / TWIPS_PER_CM,
+    )
+    const touched = new Set(tableTouched).add('autoFit')
+    touched.delete('width')
+    if (picked.applyWidth) touched.add('width')
+    setTableValue(picked.value)
+    setTableTouched(touched)
+  }
+  const updateTableWidth = (patch: Partial<TableValue['width']>) => {
+    const next = pickTableWidth(tableValue, { ...tableValue.width, ...patch })
+    const touched = new Set(tableTouched).add('width')
+    // a mode the width moved on from is no longer the one picked
+    if (next.autoFit !== tableValue.autoFit) touched.delete('autoFit')
+    setTableValue(next)
+    setTableTouched(touched)
+  }
+  const widthInvalid = tableTouched.has('width') && !tableWidthValid(tableValue.width)
+
+  let dispatch: (tr: Transaction) => void = editor.view.dispatch
   const run = (command: Command) => {
     editor.view.focus()
-    command(editor.state, editor.view.dispatch)
+    command(editor.state, dispatch)
   }
   const commitRow = () => {
     if (!row || rowTouched.size === 0) return
@@ -443,9 +683,11 @@ export function TablePropertiesDialog({
     reload()
   }
   const ok = () => {
+    if (widthInvalid) return
+    dispatch = oneStepDispatch(editor)
     if (editableOrToast(editor))
       withStepName('label:ribbonTableProperties', () => {
-        applyTableValue(editor, tableValue, tableTouched, sectionContentWidthPx)
+        applyTableValue(editor, tableValue, tableTouched, sectionContentWidthPx, dispatch)
         commitRow()
         commitColumn()
         commitCell()
@@ -458,59 +700,88 @@ export function TablePropertiesDialog({
   const cmInput = (
     value: number,
     onChange: (n: number) => void,
-    opts: { min?: number; label: string; disabled?: boolean },
+    opts: { min?: number; label: string; disabled?: boolean; autoFocus?: boolean },
   ) => (
-    <label>
-      {opts.label}
-      <span>
+    <label className="dlg-field">
+      <span className="dlg-label">{opts.label}</span>
+      <SpinField disabled={opts.disabled}>
         <LengthInput
           value={Math.round(value * TWIPS_PER_CM)}
           min={(opts.min ?? 0) * TWIPS_PER_CM}
           max={50 * TWIPS_PER_CM}
           disabled={opts.disabled}
           ariaLabel={opts.label}
+          autoFocus={opts.autoFocus}
           live
           onCommit={(twips) => onChange((twips ?? 0) / TWIPS_PER_CM)}
         />
-      </span>
+      </SpinField>
     </label>
   )
-  const widthField = (width: PreferredWidth, onChange: (next: PreferredWidth) => void) => (
-    <div className="table-properties-inline table-properties-width">
-      <label className="table-dialog-check">
-        <Unavailable id="table-properties.preferred-width-check">
-          <input type="checkbox" checked disabled readOnly />
-        </Unavailable>
+  const widthField = (
+    width: PreferredWidth,
+    onChange: (next: PreferredWidth) => void,
+    // the table's own width can be off, and its range is checked instead of clamped
+    box?: { on: boolean; toggle: (on: boolean) => void },
+  ) => (
+    <div className="table-properties-inline table-properties-width dlg-grid">
+      <label className={`table-dialog-check dlg-label${box ? ' dlg-check' : ''}`}>
+        {box ? (
+          <input
+            type="checkbox"
+            name="table-preferred-width"
+            checked={box.on}
+            onChange={(e) => box.toggle(e.target.checked)}
+          />
+        ) : (
+          <Unavailable id="table-properties.preferred-width-check">
+            <input type="checkbox" checked disabled readOnly />
+          </Unavailable>
+        )}
         {t('ribbonPreferredWidth')}
       </label>
       {width.inPct ? (
         <span className="table-properties-pct">
-          <input
-            type="number"
-            min={1}
-            max={100}
-            step={1}
-            aria-label={t('ribbonPreferredWidth')}
-            value={width.pct}
-            onChange={(e) => onChange({ ...width, pct: Number(e.target.value) || 0 })}
-          />
-          %
+          <NumberSpin unit="%" disabled={box && !box.on}>
+            <input
+              type="number"
+              disabled={box && !box.on}
+              min={1}
+              max={box ? maxTablePct(width.tableCm) : 100}
+              step={1}
+              aria-label={t('ribbonPreferredWidth')}
+              value={width.pct}
+              onChange={(e) => onChange({ ...width, pct: Number(e.target.value) || 0 })}
+            />
+          </NumberSpin>
         </span>
       ) : (
-        <LengthInput
-          value={Math.round(width.cm * TWIPS_PER_CM)}
-          min={0}
-          max={50 * TWIPS_PER_CM}
-          ariaLabel={t('ribbonPreferredWidth')}
-          live
-          onCommit={(twips) => onChange({ ...width, cm: (twips ?? 0) / TWIPS_PER_CM })}
-        />
+        <SpinField disabled={box && !box.on}>
+          <LengthInput
+            value={Math.round(width.cm * TWIPS_PER_CM)}
+            min={0}
+            max={box ? undefined : 50 * TWIPS_PER_CM}
+            disabled={box && !box.on}
+            ariaLabel={t('ribbonPreferredWidth')}
+            live
+            onCommit={(twips) => onChange({ ...width, cm: (twips ?? 0) / TWIPS_PER_CM })}
+          />
+        </SpinField>
       )}
-      <label>
-        {t('ribbonMeasureIn')}
+      <label className="dlg-field">
+        <span className="dlg-label">{fieldLabel(t('ribbonMeasureIn'))}</span>
         <select
           value={width.inPct ? 'pct' : 'len'}
-          onChange={(e) => onChange(measureWidthIn(width, e.target.value === 'pct'))}
+          disabled={box && !box.on}
+          onChange={(e) =>
+            onChange(
+              measureWidthIn(
+                width,
+                e.target.value === 'pct',
+                box ? maxTablePct(width.tableCm) : 100,
+              ),
+            )
+          }
         >
           <option value="len">{t(UNIT_NAME_KEYS[unit])}</option>
           <option value="pct">{t('ribbonZoomPercent')}</option>
@@ -522,19 +793,9 @@ export function TablePropertiesDialog({
     b - a > 1 ? t(many, { a: a + 1, b }) : t(one, { n: a + 1 })
 
   return (
-    <div
-      className="modal-backdrop"
-      ref={keys.ref}
-      onKeyDown={keys.onKeyDown}
-      onMouseDown={(e) => e.target === e.currentTarget && onClose()}
-    >
-      <div className="modal gs-form table-properties-dialog" role="dialog">
-        <div className="table-properties-header">
-          <span className="table-properties-header-icon" aria-hidden="true">
-            <IconTableProperties size={22} />
-          </span>
-          <h2>{t('ribbonTableProperties')}</h2>
-        </div>
+    <div className="modal-backdrop" ref={keys.ref} onKeyDown={keys.onKeyDown}>
+      <div className="modal gs-form table-properties-dialog dlg pg-dlg" role="dialog">
+        <h2>{t('ribbonTableProperties')}</h2>
         <div className="dlg-tabs" role="tablist">
           {TABS.map((k) => (
             <button
@@ -543,289 +804,304 @@ export function TablePropertiesDialog({
               role="tab"
               aria-selected={tab === k}
               className={tab === k ? 'active' : ''}
-              onClick={() => setTab(k)}
+              onClick={() => pickTab(k)}
             >
               {t(TAB_LABELS[k])}
             </button>
           ))}
         </div>
 
-        {tab === 'table' && (
-          <>
-            <section className="table-properties-card">
-              <h3>{t('ribbonAutoFit')}</h3>
-              <div className="table-properties-segments">
-                {TABLE_AUTO_FIT_OPTIONS.map(([mode, label]) => (
-                  <label key={mode} className="table-properties-segment">
-                    <input
-                      type="radio"
-                      name="table-autofit"
-                      checked={tableValue.autoFit === mode}
-                      onChange={() => updateTable('autoFit', { autoFit: mode })}
-                    />
-                    <span className="table-properties-segment-label">{t(label)}</span>
-                  </label>
-                ))}
-              </div>
-            </section>
-            <section className="table-properties-card">
-              <h3>{t('ribbonGroupTableAlign')}</h3>
-              <div className="table-properties-segments">
-                {(
-                  [
-                    ['left', 'appAlignLeft'],
-                    ['center', 'appAlignCenter'],
-                    ['right', 'appAlignRight'],
-                  ] as Array<[TableAlign, StringKey]>
-                ).map(([mode, label]) => (
-                  <label key={mode} className="table-properties-segment">
-                    <input
-                      type="radio"
-                      name="table-align"
-                      checked={tableValue.align === mode}
-                      onChange={() => updateTable('align', { align: mode })}
-                    />
-                    <span className="table-properties-segment-label">{t(label)}</span>
-                  </label>
-                ))}
-              </div>
-            </section>
-            <section className="table-properties-card">
-              <h3>{t('ribbonTableDirection')}</h3>
-              <div className="table-properties-segments">
-                {(
-                  [
-                    [true, 'appDirRtl'],
-                    [false, 'appDirLtr'],
-                  ] as Array<[boolean, StringKey]>
-                ).map(([rtl, label]) => (
-                  <label key={label} className="table-properties-segment">
-                    <input
-                      type="radio"
-                      name="table-direction"
-                      checked={tableValue.rtl === rtl}
-                      onChange={() => updateTable('direction', { rtl })}
-                    />
-                    <span className="table-properties-segment-label">{t(label)}</span>
-                  </label>
-                ))}
-              </div>
-            </section>
-            <section className="table-properties-card">
-              <h3>{t('ribbonWrapText')}</h3>
-              <div className="table-properties-segments">
-                {(
-                  [
-                    ['none', 'appWrapInline'],
-                    ['left', 'appWrapSquareLeft'],
-                    ['right', 'appWrapSquareRight'],
-                  ] as Array<[TableWrapMode, StringKey]>
-                ).map(([mode, label]) => (
-                  <label key={mode} className="table-properties-segment">
-                    <input
-                      type="radio"
-                      name="table-wrap"
-                      checked={tableValue.wrap === mode}
-                      onChange={() => updateTable('wrap', { wrap: mode })}
-                    />
-                    <span className="table-properties-segment-label">{t(label)}</span>
-                  </label>
-                ))}
-              </div>
-              {tableValue.wrap !== 'none' && (
-                <div className="table-properties-grid">
-                  {cmInput(tableValue.positionXCm, (n) => updateTable('wrap', { positionXCm: n }), {
-                    min: -50,
-                    label: t('ribbonHorizontalPosition'),
+        <div className="dlg-body">
+          <div className="dlg-panel" ref={panel.ref} style={panel.style}>
+            {tab === 'table' && (
+              <>
+                <section className="dlg-group">
+                  <h3>{t('ribbonTablePropsSize')}</h3>
+                  {widthField(tableValue.width, updateTableWidth, {
+                    on: tableValue.width.on,
+                    toggle: (on) => updateTableWidth({ on }),
                   })}
-                  {cmInput(tableValue.positionYCm, (n) => updateTable('wrap', { positionYCm: n }), {
-                    min: -50,
-                    label: t('ribbonVerticalPosition'),
-                  })}
-                  {cmInput(tableValue.distanceCm, (n) => updateTable('wrap', { distanceCm: n }), {
-                    label: t('ribbonDistanceFromText'),
-                  })}
+                  {widthInvalid && (
+                    <div className="modal-error" role="alert">
+                      {t('ribbonPreferredWidthOutOfRange', {
+                        min: tableValue.width.inPct ? '1%' : format(MIN_TABLE_TWIPS),
+                        max: tableValue.width.inPct
+                          ? `${maxTablePct(tableValue.width.tableCm)}%`
+                          : format(MAX_TABLE_TWIPS),
+                      })}
+                    </div>
+                  )}
+                </section>
+                <section className="dlg-group">
+                  <h3>{t('ribbonAutoFit')}</h3>
+                  <div className="table-properties-segments">
+                    {TABLE_AUTO_FIT_OPTIONS.map(([mode, label]) => (
+                      <label key={mode} className="table-properties-segment dlg-check">
+                        <input
+                          type="radio"
+                          name="table-autofit"
+                          checked={tableValue.autoFit === mode}
+                          onChange={() => chooseAutoFit(mode)}
+                        />
+                        <span className="table-properties-segment-label">{t(label)}</span>
+                      </label>
+                    ))}
+                  </div>
+                </section>
+                <section className="dlg-group">
+                  <h3>{t('ribbonGroupAlignment')}</h3>
+                  <Tiles
+                    name="table-align"
+                    label={t('ribbonGroupAlignment')}
+                    items={ALIGN_TILES}
+                    value={tableValue.align}
+                    art={(at) => <TableArt at={at} />}
+                    onPick={(align) => updateTable('align', { align })}
+                  />
+                </section>
+                <section className="dlg-group">
+                  <h3>{t('ribbonWrapText')}</h3>
+                  <Tiles
+                    name="table-wrap"
+                    label={t('ribbonWrapText')}
+                    items={WRAP_TILES}
+                    value={tableValue.wrap}
+                    art={(wrap) => (
+                      <TableArt at={wrap === 'none' ? 'left' : wrap} beside={wrap !== 'none'} />
+                    )}
+                    onPick={(wrap) => updateTable('wrap', { wrap })}
+                  />
+                  {tableValue.wrap !== 'none' && (
+                    <div className="table-properties-grid dlg-grid">
+                      {cmInput(
+                        tableValue.positionXCm,
+                        (n) => updateTable('wrap', { positionXCm: n }),
+                        {
+                          min: -50,
+                          label: t('ribbonHorizontalPosition'),
+                        },
+                      )}
+                      {cmInput(
+                        tableValue.positionYCm,
+                        (n) => updateTable('wrap', { positionYCm: n }),
+                        {
+                          min: -50,
+                          label: t('ribbonVerticalPosition'),
+                        },
+                      )}
+                      {cmInput(
+                        tableValue.distanceCm,
+                        (n) => updateTable('wrap', { distanceCm: n }),
+                        {
+                          label: t('ribbonDistanceFromText'),
+                        },
+                      )}
+                    </div>
+                  )}
+                </section>
+                <section className="dlg-group">
+                  <h3>{t('ribbonTableDirection')}</h3>
+                  <div className="table-properties-segments">
+                    {(
+                      [
+                        [true, 'appDirRtl'],
+                        [false, 'appDirLtr'],
+                      ] as Array<[boolean, StringKey]>
+                    ).map(([rtl, label]) => (
+                      <label key={label} className="table-properties-segment dlg-check">
+                        <input
+                          type="radio"
+                          name="table-direction"
+                          checked={tableValue.rtl === rtl}
+                          onChange={() => updateTable('direction', { rtl })}
+                        />
+                        <span className="table-properties-segment-label">{t(label)}</span>
+                      </label>
+                    ))}
+                  </div>
+                </section>
+                <section className="dlg-group">
+                  <div className="table-properties-nav">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setTableOptions({ value: tableValue, touched: new Set(tableTouched) })
+                      }
+                    >
+                      {t('ribbonPbOptions')}
+                    </button>
+                  </div>
+                </section>
+              </>
+            )}
+
+            {tab === 'row' && sel && row && (
+              <>
+                <section className="dlg-group">
+                  <p className="table-properties-which">
+                    {rangeLabel(sel.top, sel.bottom, 'ribbonRowN', 'ribbonRowsRange')}
+                  </p>
+                  <h3>{t('ribbonTablePropsSize')}</h3>
+                  <div className="table-properties-inline table-properties-height dlg-grid">
+                    <label className="table-dialog-check dlg-check dlg-label">
+                      <input
+                        type="checkbox"
+                        checked={row.specifyHeight}
+                        onChange={(e) => updateRow({ specifyHeight: e.target.checked })}
+                      />
+                      {t('ribbonRowSpecifyHeight')}
+                    </label>
+                    <SpinField disabled={!row.specifyHeight}>
+                      <LengthInput
+                        value={Math.round(row.heightCm * TWIPS_PER_CM)}
+                        min={0}
+                        max={50 * TWIPS_PER_CM}
+                        disabled={!row.specifyHeight}
+                        ariaLabel={t('ribbonRowHeight')}
+                        live
+                        onCommit={(twips) =>
+                          updateRow({ heightCm: (twips ?? 0) / TWIPS_PER_CM, specifyHeight: true })
+                        }
+                      />
+                    </SpinField>
+                    <label className="dlg-field">
+                      <span className="dlg-label">{t('ribbonRowHeightIs')}</span>
+                      <select
+                        value={row.rule}
+                        disabled={!row.specifyHeight}
+                        onChange={(e) => updateRow({ rule: e.target.value as RowValue['rule'] })}
+                      >
+                        <option value="atLeast">{t('ribbonHeightAtLeast')}</option>
+                        <option value="exact">{t('ribbonHeightExactly')}</option>
+                      </select>
+                    </label>
+                  </div>
+                </section>
+                <section className="dlg-group">
+                  <h3>{t('ribbonGroupHfOptions')}</h3>
+                  <div className="dlg-check-list">
+                    <label className="table-dialog-check dlg-check">
+                      <input
+                        type="checkbox"
+                        checked={row.allowBreak}
+                        onChange={(e) => updateRow({ allowBreak: e.target.checked })}
+                      />
+                      {t('ribbonAllowRowBreak')}
+                    </label>
+                    <label
+                      className={`table-dialog-check dlg-check${sel.top === 0 ? '' : ' disabled'}`}
+                    >
+                      <input
+                        type="checkbox"
+                        disabled={sel.top !== 0}
+                        checked={row.repeatHeader}
+                        onChange={(e) => updateRow({ repeatHeader: e.target.checked })}
+                      />
+                      {t('ribbonRepeatHeaderRows')}
+                    </label>
+                  </div>
+                </section>
+                <div className="table-properties-nav pg-center">
+                  <button type="button" disabled={sel.top === 0} onClick={() => step(-1, 0)}>
+                    {t('ribbonPreviousRow')}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={sel.bottom >= sel.rows}
+                    onClick={() => step(1, 0)}
+                  >
+                    {t('ribbonNextRow')}
+                  </button>
                 </div>
-              )}
-            </section>
-            <section className="table-properties-card">
-              <h3>{t('ribbonCellMargins')}</h3>
-              <div className="table-properties-grid">
-                {cmInput(
-                  tableValue.marginTopCm,
-                  (n) => updateTable('margins', { marginTopCm: n }),
-                  {
-                    label: t('ribbonMarginTop'),
-                  },
-                )}
-                {cmInput(
-                  tableValue.marginBottomCm,
-                  (n) => updateTable('margins', { marginBottomCm: n }),
-                  { label: t('ribbonMarginBottom') },
-                )}
-                {cmInput(
-                  tableValue.marginLeftCm,
-                  (n) => updateTable('margins', { marginLeftCm: n }),
-                  {
-                    label: t('ribbonMarginLeft'),
-                  },
-                )}
-                {cmInput(
-                  tableValue.marginRightCm,
-                  (n) => updateTable('margins', { marginRightCm: n }),
-                  { label: t('ribbonMarginRight') },
-                )}
-              </div>
-            </section>
-          </>
-        )}
+              </>
+            )}
 
-        {tab === 'row' && sel && row && (
-          <section className="table-properties-card">
-            <h3>{rangeLabel(sel.top, sel.bottom, 'ribbonRowN', 'ribbonRowsRange')}</h3>
-            <div className="table-properties-inline">
-              <label className="table-dialog-check">
-                <input
-                  type="checkbox"
-                  checked={row.specifyHeight}
-                  onChange={(e) => updateRow({ specifyHeight: e.target.checked })}
-                />
-                {t('ribbonRowSpecifyHeight')}
-              </label>
-              {cmInput(row.heightCm, (n) => updateRow({ heightCm: n, specifyHeight: true }), {
-                label: t('ribbonRowHeight'),
-                disabled: !row.specifyHeight,
-              })}
-              <label>
-                {t('ribbonRowHeightIs')}
-                <select
-                  value={row.rule}
-                  disabled={!row.specifyHeight}
-                  onChange={(e) => updateRow({ rule: e.target.value as RowValue['rule'] })}
-                >
-                  <option value="atLeast">{t('ribbonHeightAtLeast')}</option>
-                  <option value="exact">{t('ribbonHeightExactly')}</option>
-                </select>
-              </label>
-            </div>
-            <label className="table-dialog-check">
-              <input
-                type="checkbox"
-                checked={row.allowBreak}
-                onChange={(e) => updateRow({ allowBreak: e.target.checked })}
-              />
-              {t('ribbonAllowRowBreak')}
-            </label>
-            <label className={`table-dialog-check${sel.top === 0 ? '' : ' disabled'}`}>
-              <input
-                type="checkbox"
-                disabled={sel.top !== 0}
-                checked={row.repeatHeader}
-                onChange={(e) => updateRow({ repeatHeader: e.target.checked })}
-              />
-              {t('ribbonRepeatHeaderRows')}
-            </label>
-            <div className="table-properties-nav">
-              <button type="button" disabled={sel.top === 0} onClick={() => step(-1, 0)}>
-                {t('ribbonPreviousRow')}
-              </button>
-              <button type="button" disabled={sel.bottom >= sel.rows} onClick={() => step(1, 0)}>
-                {t('ribbonNextRow')}
-              </button>
-            </div>
-          </section>
-        )}
+            {tab === 'column' && sel && columnWidth && (
+              <section className="dlg-group">
+                <p className="table-properties-which">
+                  {rangeLabel(sel.left, sel.right, 'ribbonColumnN', 'ribbonColumnsRange')}
+                </p>
+                <h3>{t('ribbonTablePropsSize')}</h3>
+                {widthField(columnWidth, (next) => {
+                  setColumnWidth(next)
+                  setColumnTouched(true)
+                })}
+                <div className="table-properties-nav pg-center">
+                  <button type="button" disabled={sel.left === 0} onClick={() => step(0, -1)}>
+                    {t('ribbonPreviousColumn')}
+                  </button>
+                  <button type="button" disabled={sel.right >= sel.cols} onClick={() => step(0, 1)}>
+                    {t('ribbonNextColumn')}
+                  </button>
+                </div>
+              </section>
+            )}
 
-        {tab === 'column' && sel && columnWidth && (
-          <section className="table-properties-card">
-            <h3>{rangeLabel(sel.left, sel.right, 'ribbonColumnN', 'ribbonColumnsRange')}</h3>
-            {widthField(columnWidth, (next) => {
-              setColumnWidth(next)
-              setColumnTouched(true)
-            })}
-            <div className="table-properties-nav">
-              <button type="button" disabled={sel.left === 0} onClick={() => step(0, -1)}>
-                {t('ribbonPreviousColumn')}
-              </button>
-              <button type="button" disabled={sel.right >= sel.cols} onClick={() => step(0, 1)}>
-                {t('ribbonNextColumn')}
-              </button>
-            </div>
-          </section>
-        )}
+            {tab === 'cell' && sel && cell && (
+              <>
+                <section className="dlg-group">
+                  <h3>{t('ribbonTablePropsSize')}</h3>
+                  {widthField(cell.width, (next) => updateCell({ width: next }))}
+                </section>
+                <section className="dlg-group">
+                  <h3>{t('ribbonCellVAlign')}</h3>
+                  <Tiles
+                    name="cell-valign"
+                    label={t('ribbonCellVAlign')}
+                    items={V_ALIGN_TILES}
+                    value={cell.vAlign}
+                    art={(at) => <CellArt at={at} />}
+                    onPick={(vAlign) => updateCell({ vAlign })}
+                  />
+                </section>
+                <div className="table-properties-nav">
+                  <button
+                    type="button"
+                    onClick={() => setCellOptions({ cell, touched: new Set(cellTouched) })}
+                  >
+                    {t('ribbonPbOptions')}
+                  </button>
+                </div>
+              </>
+            )}
 
-        {tab === 'cell' && sel && cell && (
-          <>
-            <section className="table-properties-card">
-              <h3>{t('ribbonGroupCellSize')}</h3>
-              {widthField(cell.width, (next) => updateCell({ width: next }))}
-            </section>
-            <section className="table-properties-card">
-              <h3>{t('ribbonCellVAlign')}</h3>
-              <div className="table-properties-segments">
-                {(
-                  [
-                    ['top', 'ribbonAlignTop'],
-                    ['center', 'ribbonAlignMiddle'],
-                    ['bottom', 'ribbonAlignBottom'],
-                  ] as Array<[CellVAlign, StringKey]>
-                ).map(([mode, label]) => (
-                  <label key={mode} className="table-properties-segment">
-                    <input
-                      type="radio"
-                      name="cell-valign"
-                      checked={cell.vAlign === mode}
-                      onChange={() => updateCell({ vAlign: mode })}
-                    />
-                    <span className="table-properties-segment-label">{t(label)}</span>
-                  </label>
-                ))}
-              </div>
-            </section>
-            <div className="table-properties-nav">
-              <button
-                type="button"
-                onClick={() => setCellOptions({ cell, touched: new Set(cellTouched) })}
-              >
-                {t('ribbonPbOptions')}
-              </button>
-            </div>
-          </>
-        )}
-
-        {tab === 'alt' && (
-          <section className="table-properties-card table-alt-text">
-            <label>
-              {t('ribbonAltTitle')}
-              <input
-                type="text"
-                value={altTitle}
-                onChange={(e) => {
-                  setAltTitle(e.target.value)
-                  setAltTouched(true)
-                }}
-              />
-            </label>
-            <label>
-              {t('ribbonAltDescription')}
-              <textarea
-                rows={4}
-                value={altDescription}
-                onChange={(e) => {
-                  setAltDescription(e.target.value)
-                  setAltTouched(true)
-                }}
-              />
-            </label>
-            <p className="modal-desc">{t('ribbonAltTextHint')}</p>
-          </section>
-        )}
+            {tab === 'alt' && (
+              <section className="dlg-group table-alt-text">
+                <label>
+                  {t('ribbonAltTitle')}
+                  <input
+                    type="text"
+                    className="dlg-input"
+                    value={altTitle}
+                    onChange={(e) => {
+                      setAltTitle(e.target.value)
+                      setAltTouched(true)
+                    }}
+                  />
+                </label>
+                <label>
+                  {t('ribbonAltDescription')}
+                  <textarea
+                    className="dlg-input"
+                    rows={4}
+                    value={altDescription}
+                    onChange={(e) => {
+                      setAltDescription(e.target.value)
+                      setAltTouched(true)
+                    }}
+                  />
+                </label>
+                <p className="modal-desc">{t('ribbonAltTextHint')}</p>
+              </section>
+            )}
+          </div>
+        </div>
 
         <div className="modal-actions">
           <button type="button" onClick={onClose}>
             {t('ribbonCancel')}
           </button>
-          <button type="button" className="primary" onClick={ok}>
+          <button type="button" className="primary" disabled={widthInvalid} onClick={ok}>
             {t('ribbonOk')}
           </button>
         </div>
@@ -834,82 +1110,144 @@ export function TablePropertiesDialog({
         <div
           className="modal-backdrop"
           onKeyDown={(e) => {
-            if (e.key !== 'Escape') return
+            if (e.key !== 'Escape' && e.key !== 'Tab') return
+            // the dialog underneath has a Tab cycle of its own
             e.stopPropagation()
-            cancelCellOptions()
+            if (e.key === 'Tab') trapTab(e.currentTarget, e)
+            else cancelCellOptions()
           }}
         >
           <div
-            className="modal gs-form table-properties-dialog table-cell-options"
+            className="modal gs-form table-properties-dialog table-cell-options dlg pg-dlg"
             role="dialog"
             aria-label={t('ribbonCellOptionsTitle')}
           >
             <h2>{t('ribbonCellOptionsTitle')}</h2>
-            <section className="table-properties-card">
-              <h3>{t('ribbonCellMargins')}</h3>
-              <label className="table-dialog-check">
-                <input
-                  type="checkbox"
-                  autoFocus
-                  checked={cell.sameMargins}
-                  onChange={(e) => updateCell({ sameMargins: e.target.checked })}
-                />
-                {t('ribbonSameAsTable')}
-              </label>
-              <div className="table-properties-grid">
-                {cmInput(
-                  cell.marginTopCm,
-                  (n) => updateCell({ marginTopCm: n, sameMargins: false }),
-                  {
-                    label: t('ribbonMarginTop'),
-                    disabled: cell.sameMargins,
-                  },
-                )}
-                {cmInput(
-                  cell.marginBottomCm,
-                  (n) => updateCell({ marginBottomCm: n, sameMargins: false }),
-                  { label: t('ribbonMarginBottom'), disabled: cell.sameMargins },
-                )}
-                {cmInput(
-                  cell.marginLeftCm,
-                  (n) => updateCell({ marginLeftCm: n, sameMargins: false }),
-                  {
-                    label: t('ribbonMarginLeft'),
-                    disabled: cell.sameMargins,
-                  },
-                )}
-                {cmInput(
-                  cell.marginRightCm,
-                  (n) => updateCell({ marginRightCm: n, sameMargins: false }),
-                  { label: t('ribbonMarginRight'), disabled: cell.sameMargins },
-                )}
+            <div className="dlg-body">
+              <div className="dlg-panel">
+                <section className="dlg-group">
+                  <h3>{t('ribbonCellMarginsCmd')}</h3>
+                  <div className="dlg-check-list">
+                    <label className="table-dialog-check dlg-check">
+                      <input
+                        type="checkbox"
+                        autoFocus
+                        checked={cell.sameMargins}
+                        onChange={(e) => updateCell({ sameMargins: e.target.checked })}
+                      />
+                      {t('ribbonSameAsTable')}
+                    </label>
+                  </div>
+                  <div className="table-properties-grid dlg-grid">
+                    {cmInput(
+                      cell.marginTopCm,
+                      (n) => updateCell({ marginTopCm: n, sameMargins: false }),
+                      {
+                        label: t('ribbonMarginTop'),
+                        disabled: cell.sameMargins,
+                      },
+                    )}
+                    {cmInput(
+                      cell.marginLeftCm,
+                      (n) => updateCell({ marginLeftCm: n, sameMargins: false }),
+                      {
+                        label: t('ribbonMarginLeft'),
+                        disabled: cell.sameMargins,
+                      },
+                    )}
+                    {cmInput(
+                      cell.marginBottomCm,
+                      (n) => updateCell({ marginBottomCm: n, sameMargins: false }),
+                      { label: t('ribbonMarginBottom'), disabled: cell.sameMargins },
+                    )}
+                    {cmInput(
+                      cell.marginRightCm,
+                      (n) => updateCell({ marginRightCm: n, sameMargins: false }),
+                      { label: t('ribbonMarginRight'), disabled: cell.sameMargins },
+                    )}
+                  </div>
+                </section>
+                <section className="dlg-group">
+                  <h3>{t('ribbonGroupHfOptions')}</h3>
+                  <div className="dlg-check-list">
+                    <label className="table-dialog-check dlg-check">
+                      <input
+                        type="checkbox"
+                        checked={cell.wrap}
+                        onChange={(e) => updateCell({ wrap: e.target.checked })}
+                      />
+                      {t('ribbonCellWrapText')}
+                    </label>
+                    <label className="table-dialog-check dlg-check">
+                      <input
+                        type="checkbox"
+                        name="cell-fit-text"
+                        checked={cell.fitText}
+                        onChange={(e) => updateCell({ fitText: e.target.checked })}
+                      />
+                      {t('ribbonCellFitText')}
+                    </label>
+                  </div>
+                </section>
               </div>
-            </section>
-            <section className="table-properties-card">
-              <h3>{t('ribbonGroupHfOptions')}</h3>
-              <label className="table-dialog-check">
-                <input
-                  type="checkbox"
-                  checked={cell.wrap}
-                  onChange={(e) => updateCell({ wrap: e.target.checked })}
-                />
-                {t('ribbonCellWrapText')}
-              </label>
-              <label className="table-dialog-check">
-                <input
-                  type="checkbox"
-                  name="cell-fit-text"
-                  checked={cell.fitText}
-                  onChange={(e) => updateCell({ fitText: e.target.checked })}
-                />
-                {t('ribbonCellFitText')}
-              </label>
-            </section>
+            </div>
             <div className="modal-actions">
               <button type="button" onClick={cancelCellOptions}>
                 {t('ribbonCancel')}
               </button>
               <button type="button" className="primary" onClick={() => setCellOptions(null)}>
+                {t('ribbonOk')}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {tableOptions && (
+        <div
+          className="modal-backdrop"
+          onKeyDown={(e) => {
+            if (e.key !== 'Escape' && e.key !== 'Tab') return
+            // the dialog underneath has a Tab cycle of its own
+            e.stopPropagation()
+            if (e.key === 'Tab') trapTab(e.currentTarget, e)
+            else cancelTableOptions()
+          }}
+        >
+          <div
+            className="modal gs-form table-properties-dialog table-default-options dlg pg-dlg"
+            role="dialog"
+            aria-label={t('ribbonTableOptions')}
+          >
+            <h2>{t('ribbonTableOptions')}</h2>
+            <div className="dlg-body">
+              <div className="dlg-panel">
+                <section className="dlg-group">
+                  <h3>{t('ribbonCellMargins')}</h3>
+                  <div className="table-properties-grid dlg-grid">
+                    {(
+                      [
+                        ['marginTopCm', 'ribbonMarginTop'],
+                        ['marginLeftCm', 'ribbonMarginLeft'],
+                        ['marginBottomCm', 'ribbonMarginBottom'],
+                        ['marginRightCm', 'ribbonMarginRight'],
+                      ] as const
+                    ).map(([key, label]) => (
+                      <Fragment key={key}>
+                        {cmInput(tableValue[key], (n) => updateTable('margins', { [key]: n }), {
+                          label: t(label),
+                          autoFocus: key === 'marginTopCm',
+                        })}
+                      </Fragment>
+                    ))}
+                  </div>
+                </section>
+              </div>
+            </div>
+            <div className="modal-actions">
+              <button type="button" onClick={cancelTableOptions}>
+                {t('ribbonCancel')}
+              </button>
+              <button type="button" className="primary" onClick={() => setTableOptions(null)}>
                 {t('ribbonOk')}
               </button>
             </div>

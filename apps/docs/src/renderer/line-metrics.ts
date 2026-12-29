@@ -25,7 +25,7 @@
 
 import { isEastAsianFaceName, isJapaneseFaceName, isKoreanFaceName } from './text-layout/face-info'
 import { openDocumentText } from './text-layout/open-document'
-import type { DocGrid } from '@genoffice/docx-engine'
+import { turnedBoxOf, type DocGrid } from '@genoffice/docx-engine'
 import { LINE_GRIDS } from './char-grid'
 import {
   isCjkLetterChar,
@@ -1950,7 +1950,19 @@ interface HfRunLike {
   bold?: boolean
   italic?: boolean
   /** inline image on a layout-table cell run; its height joins the line box */
-  image?: { heightPx?: number }
+  image?: { heightPx?: number; widthPx?: number; rotDeg?: number }
+}
+
+/** the height a picture takes in its line: that of the upright box it covers once turned */
+function turnedPictureHeightPx(im: {
+  heightPx?: number
+  widthPx?: number
+  rotDeg?: number
+  rotationDeg?: number
+}): number {
+  const h = im.heightPx ?? 0
+  const rot = im.rotDeg ?? im.rotationDeg
+  return rot && im.widthPx && h ? turnedBoxOf(im.widthPx, h, rot).h : h
 }
 
 /** header push-down geometry of a section (twips → px) for estimateHfHeight's geom param */
@@ -1976,20 +1988,36 @@ const HF_SIDE_WRAP_SLIVER_PX = 36
 
 /** wider of the two gaps beside a floating header drawing in its text column (px); null = unknown */
 function hfSideRoomPx(
-  im: { widthPx?: number; posXPx?: number; posH?: string; posHRel?: string },
+  im: {
+    widthPx?: number
+    heightPx?: number
+    rotationDeg?: number
+    posXPx?: number
+    posH?: string
+    posHRel?: string
+    wrapDistPx?: { l: number; r: number }
+  },
   columnPx: number,
   marginLeftPx: number | undefined,
 ): number | null {
-  const w = im.widthPx
-  if (w == null) return null
+  const own = im.widthPx
+  if (own == null) return null
+  // beside a turned drawing the text keeps off the box it covers, about the same
+  // centre, and by the distance the drawing asks for on each side
+  const turned =
+    im.rotationDeg && im.heightPx ? turnedBoxOf(own, im.heightPx, im.rotationDeg).w : own
+  const distL = im.wrapDistPx?.l ?? 0
+  const w = turned + distL + (im.wrapDistPx?.r ?? 0)
+  const overX = (turned - own) / 2 + distL
   let x: number
   if (!im.posHRel || im.posHRel === 'margin') {
     x =
       im.posXPx ??
-      (im.posH === 'center' ? (columnPx - w) / 2 : im.posH === 'right' ? columnPx - w : 0)
+      (im.posH === 'center' ? (columnPx - own) / 2 : im.posH === 'right' ? columnPx - own : 0)
   } else if (im.posHRel === 'page' && marginLeftPx != null) {
     x = (im.posXPx ?? 0) - marginLeftPx
   } else return null
+  x -= overX
   return Math.max(x, columnPx - x - w)
 }
 
@@ -2042,7 +2070,10 @@ function hfFlowParaHeightsPx(part: HfPartLike, contentWidthPx: number): number[]
           declared,
           ...p.cells.map((c) =>
             (c.paras.length > 0 ? c.paras : [[]]).reduce((s, runs, k) => {
-              const imgH = Math.max(0, ...runs.map((r) => r.image?.heightPx ?? 0))
+              const imgH = Math.max(
+                0,
+                ...runs.map((r) => (r.image ? turnedPictureHeightPx(r.image) : 0)),
+              )
               return s + Math.max(lineH(runs, c.paraProps?.[k]), imgH)
             }, 0),
           ),
@@ -2055,7 +2086,7 @@ function hfFlowParaHeightsPx(part: HfPartLike, contentWidthPx: number): number[]
       p.runs.length === 0 && p.emptyRunSizeHalfPoints
         ? [{ text: '', sizeHalfPoints: p.emptyRunSizeHalfPoints, font: p.emptyRunFontFamily }]
         : p.runs
-    const imgH = Math.max(0, ...runs.map((r) => r.image?.heightPx ?? 0))
+    const imgH = Math.max(0, ...runs.map((r) => (r.image ? turnedPictureHeightPx(r.image) : 0)))
     let h = Math.max(lineH(runs, p, Math.max(1, contentWidthPx - indentPx)), imgH)
     // same-border neighbours form one Word border group: padded at its edges only
     const key = padKey(p)
@@ -2108,13 +2139,34 @@ export function estimateHfHeight(
     posH?: 'left' | 'center' | 'right'
     posHRel?: 'page' | 'margin' | 'leftMargin' | 'rightMargin'
     posVRel?: 'page' | 'margin' | 'paragraph' | 'topMargin' | 'bottomMargin'
+    /** the picture's turn: its line and the text around it keep the box it then covers */
+    rotationDeg?: number
+    /** how far the text beside a floating picture keeps off it (px) */
+    wrapDistPx?: { l: number; r: number; t: number; b: number }
+    /** the line a picture on a line of its own stands on, with its paragraph's spacing (twips) */
+    line?: { n: number; spaceBefore?: number; spaceAfter?: number }
   }> | null,
   /** header geometry (px): pass for headers so wrapped anchored images push the body below their bottom edge (Word); watermarks (wrapNone/behindDoc) still reserve nothing */
   geom?: HfFloorGeom,
 ): number {
   const inlineImages = (images ?? []).filter((im) => !im.floating && im.heightPx)
-  const imagesHeight =
-    inlineImages.length > 0 ? Math.max(...inlineImages.map((im) => im.heightPx!)) : 0
+  // a picture that tells its line stands in the flow: each such line is as tall as
+  // its tallest picture and half a pixel (hf-dom HF_PICTURE_LINE_EXTRA_PX), with
+  // its paragraph's spacing; the ones that tell no line share one line above the paragraphs
+  const lineHeights = new Map<number, number>()
+  const lineSpacing = new Map<number, number>()
+  let looseHeight = 0
+  for (const im of inlineImages) {
+    const h = turnedPictureHeightPx(im)
+    if (!im.line) {
+      looseHeight = Math.max(looseHeight, h)
+      continue
+    }
+    lineHeights.set(im.line.n, Math.max(lineHeights.get(im.line.n) ?? 0, h))
+    lineSpacing.set(im.line.n, ((im.line.spaceBefore ?? 0) + (im.line.spaceAfter ?? 0)) / 15)
+  }
+  let imagesHeight = looseHeight
+  for (const [n, h] of lineHeights) imagesHeight += h + 0.5 + (lineSpacing.get(n) ?? 0)
   if (!part) return Math.max(imagesHeight, hfAnchorFloorPx([], images, geom, contentWidthPx))
   const heights = hfFlowParaHeightsPx(part, contentWidthPx)
   const height = heights.reduce((a, b) => a + b, 0)
@@ -2182,8 +2234,10 @@ function hfAnchorFloorPx(
         : im.posVRel === 'margin'
           ? geom.marginTopPx + im.posYPx
           : geom.headerDistPx + im.posYPx
-    const bandTop = (geom.legacyBands ? Math.max(0, top) : top) - geom.headerDistPx
-    const bandBottom = bandTop + im.heightPx
+    // a turned drawing bands the upright box it covers, about the same centre
+    const overY = (turnedPictureHeightPx(im) - im.heightPx) / 2
+    const bandTop = (geom.legacyBands ? Math.max(0, top - overY) : top - overY) - geom.headerDistPx
+    const bandBottom = bandTop + im.heightPx + 2 * overY
     let pushed = 0
     if (im.wrap === 'topBottom' && !geom.legacyBands && paraHeights.length) {
       const at = Math.min(im.anchorPara ?? 0, paraHeights.length - 1)

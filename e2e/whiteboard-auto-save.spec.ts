@@ -2,14 +2,15 @@ import { test, expect } from '@playwright/test'
 import { mkdtemp, readFile, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { blankBoard, type Board } from '../apps/whiteboard/src/shared/board'
+import type { Board } from '../apps/whiteboard/src/shared/board'
+import { onePage } from '../apps/whiteboard/tests/one-page'
 import { launchShell, closeAndSaveVideo, waitForPageWithUrl } from './helpers'
 
 test('a board with auto save on writes its changes to its file when the window loses focus', async () => {
   test.setTimeout(120_000)
   const dir = await mkdtemp(join(tmpdir(), 'genoffice-whiteboard-auto-save-'))
   const source = join(dir, 'plan.whiteboard')
-  await writeFile(source, JSON.stringify(blankBoard('plan')))
+  await writeFile(source, JSON.stringify(onePage([], 'plan')))
   const launched = await launchShell({
     onboardingSeen: true,
     videoDir: 'whiteboard-auto-save',
@@ -42,22 +43,22 @@ test('a board with auto save on writes its changes to its file when the window l
     await expect(state).toHaveText('Unsaved changes')
     await leave()
     await board.waitForTimeout(500)
-    expect((await onDisk()).shapes).toHaveLength(0)
+    expect((await onDisk()).pages[0].shapes).toHaveLength(0)
 
     await board.locator('.autosave-toggle').click()
     await expect(toggle).toBeChecked()
     await leave()
     await expect(state).toHaveText('Saved locally')
-    expect((await onDisk()).shapes).toHaveLength(1)
+    expect((await onDisk()).pages[0].shapes).toHaveLength(1)
 
     // a file changed by something else is not written over, and the board says so
     await board.waitForTimeout(50)
-    await writeFile(source, JSON.stringify(blankBoard('other')))
+    await writeFile(source, JSON.stringify(onePage([], 'other')))
     await draw()
     await leave()
     await expect(state).toHaveText('Auto save failed')
     expect((await onDisk()).title).toBe('other')
-    expect((await onDisk()).shapes).toHaveLength(0)
+    expect((await onDisk()).pages[0].shapes).toHaveLength(0)
     await expect(board.getByRole('alert')).toHaveCount(0)
   } finally {
     await closeAndSaveVideo(launched)

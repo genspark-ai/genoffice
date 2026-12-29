@@ -52,10 +52,12 @@ Hat eszköz: **toll, téglalap, ellipszis, nyíl, jegyzet**, továbbá a **kitak
 - A **jegyzeteszköz** egy gombostűt helyez el, és a szöveg beírásához megnyit egy kártyát a margón (a szerző neve megadható); megerősítéskor szabványos PDF-szövegsíkú széljegyzetként (Text annotation) menti.
 - Kattints egy gombostűre a szál megnyitásához: **válasz** (egyszintű, WPS/Acrobat-stílusú szálak), a saját megjegyzésed **szerkesztése**, egy megjegyzés vagy egy egész szál **törlése**.
 - A folyamatban lévő szerkesztések addig megmaradnak, amíg a mentés az új szöveget vissza nem írja a fájlban ugyanabba a széljegyzetbe, így a válaszláncok érintetlenek maradnak.
+- **Megjegyzés- és mellékletpanelek** felsorolják a dokumentum minden cetlijét és minden beágyazott fájlt (hozzáadás, exportálás vagy eltávolítás); az **Összehasonlítás** oldalankénti szöveges különbséget mutat, a **Bates-számozás** egymás utáni oldalazonosítókat bélyegez, a kalibrált **Mérés** eszköz pedig valós hosszakat olvas ki.
 
 ## PDF-tartalom szerkesztése (Szerkesztés)
 
 - **Szöveg szerkesztése**: kattints a szövegre, és blokkonként szerkesztheted (pdfium motor; a betűtípusokat a program a lehető legjobban megközelíti).
+- **Szövegdobozok**: a dobozból kinövő szöveg megmarad, és ráfolyt az alatta lévő tartalomra; a dobozok kijelölhetők, mozgathatók és átméretezhetők, a hivatkozások pedig a Szerkesztés ▸ Hivatkozás menüből adhatók hozzá vagy szerkeszthetők.
 - **Szöveg beszúrása**: kereshető szöveget helyezhetsz el az általad választott betűtípussal, mérettel és színnel.
 - **Kép / bélyegző beszúrása**.
 - **OCR szövegréteg**: a **Szöveg felismerése** parancs beolvasott oldalon kereshető szövegréteget ad; a réteg helyben szerkeszthető, az oldalkép alatta marad (szem ikon az összehasonlításhoz).
@@ -85,6 +87,7 @@ Hat eszköz: **toll, téglalap, ellipszis, nyíl, jegyzet**, továbbá a **kitak
 
 - **Exportálás Wordbe… / PowerPointba… / Excelbe…** a Fájl menüben, vagy ugyanez a három a menüszalagon a **PDF-átalakító** alatt — mindegyik helyben fut, feltöltés nélkül. A .pptx-ben oldalanként egy dia lesz, a .xlsx-ben pedig oldalanként egy munkalap. Mindegyik megkérdezi, hová mentsd.
 - **Nyomtatás**: az aktuális oldalsorrenddel és elforgatásokkal, a rendszer nyomtatási párbeszédpaneljén keresztül; oldaltartományok is megadhatók.
+- **Nyomtatási párbeszédpanel**: füzet, plakát, több oldal egy lapon, előnézet, oldalbeállítás és kézi kétoldalas nyomtatás; a **Fájl méretének csökkentése** tömörített másolatot ír, az oldalexport pedig a PNG mellett JPG-t is kínál.
 
 ## Mentés
 

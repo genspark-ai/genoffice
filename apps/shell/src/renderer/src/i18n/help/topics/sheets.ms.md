@@ -35,6 +35,7 @@ Tab Data, butiran demi butiran (dari kiri ke kanan dalam gambar):
 - **Daripada teks/CSV**: mengimport fail .csv/.txt sebagai helaian baharu, dipecahkan mengikut pemisah.
 - **Gabung buku kerja**: menarik helaian daripada fail .xlsx lain ke dalam fail ini.
 - **Muat semula semua**: mengira semula setiap jadual berpivot dan sumber data luar.
+- **Pertanyaan & sambungan / Pautan luar**: menyenaraikan dan memuat semula pertanyaan web dan teks buku kerja, serta menyenaraikan, mengemas kini nilai atau memutuskan pautan ke buku kerja lain (termasuk pemilih julat merentas buku kerja).
 - **Isih** (senarai lungsur): menaik / menurun / isih tersuai (peraturan berbilang lajur).
 - **Tapis**: menambah lungsur ▼ pada baris tajuk. Tandakan nilai yang mahu dikekalkan.
 - Butang kecil bersusun di sebelahnya: **Kosongkan** (memulangkan semua baris), **Guna semula** (menjalankan penapis semasa sekali lagi), **Lanjutan** (menapis menggunakan julat kriteria).
@@ -78,6 +79,7 @@ Tab Formula, butiran demi butiran:
 3. Untuk peraturan tersuai (berbilang lajur, mengikut warna): laluan yang sama, pilih **Isih Tersuai**.
 4. Penapisan: pilih baris tajuk dan klik **Isih dan Tapis ▸ Tapis**. Setiap tajuk mendapat lungsur ▼, dan anda menanda nilai yang mahu dikekalkan. Mengosongkan penapis memulangkan semuanya.
 
+- **Jadual data what-if** (satu atau dua pembolehubah) terletak bersebelahan dengan Carian Sasaran, dan buku kerja mempunyai **semakan ejaan** serta togol pada tab PANDANGAN untuk grid kanan-ke-kiri.
 - Isih dan tapis.
 - Bekalkan beku.
 - .csv / .tsv: dibuka terus sebagai jadual, dan fail tsv yang dipisah dengan tab dibaca sebagai satu. Menyimpan menulis semula format asal.

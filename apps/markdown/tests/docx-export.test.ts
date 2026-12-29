@@ -196,7 +196,24 @@ describe('docx export', () => {
     expect(mapping.blocks.length).toBe(editor.state.doc.childCount)
   })
 
-  it('images inside list items keep their alt text', async () => {
+  it('keeps pictures in their list item and table cell when exporting to Word', async () => {
+    const editor = createEditor(
+      '1. See ![plot](p.png) below\n\n| Icon |\n| --- |\n| ![key](k.png) |',
+    )
+    const png = { base64: 'iVBORw0KGgo=', mime: 'image/png' as const, widthPx: 20, heightPx: 10 }
+    const bytes = await exportDocxBytes(editor.getJSON(), async () => png)
+    const { blocks } = await parseDocx(bytes)
+    const item = blocks.find((b) => b.type === 'listItem')
+    expect(item?.runs?.map((r) => (r.image ? 'picture' : r.text))).toEqual([
+      'See ',
+      'picture',
+      ' below',
+    ])
+    const cell = blocks.find((b) => b.type === 'table')?.table?.rows[1]?.[0]
+    expect(cell?.richParas?.[0]?.runs[0]?.image?.dataUrl).toContain(png.base64)
+  })
+
+  it('unavailable images inside list items keep their alt text', async () => {
     const parsed = await exportAndParse('- item ![icon](i.png) tail')
     const texts = parsed.blocks.map((b) => (b.runs ?? []).map((r) => r.text).join(''))
     expect(texts).toContain('item [icon] tail')
@@ -208,6 +225,25 @@ describe('docx export', () => {
     expect(mapping.options.numbering?.restartNums?.length).toBe(2)
     const numIds = mapping.options.numbering!.restartNums!.map((r) => r.numId)
     expect(new Set(numIds).size).toBe(2)
+  })
+
+  it.each([
+    ['1. a\n\n```\ncode\n```\n\n2. b\n\n```\ncode\n```\n\n3. c', [1, 2, 3]],
+    ['5. five\n6. six', [5]],
+  ])('an ordered list keeps its first number', async (md, starts) => {
+    const mapping = await mapDocToSaveBlocks(createEditor(md).getJSON(), noImages)
+    expect(mapping.options.numbering!.restartNums!.map((r) => r.startOverrides?.[0])).toEqual(
+      starts,
+    )
+  })
+
+  it('a nested ordered list keeps its first number on its own level', async () => {
+    const editor = createEditor('1. a\n   3. b')
+    const mapping = await mapDocToSaveBlocks(editor.getJSON(), noImages)
+    expect(mapping.options.numbering!.restartNums!.map((r) => r.startOverrides)).toEqual([
+      { 0: 1, 1: 1, 2: 1, 3: 1, 4: 1 },
+      { 0: 1, 1: 3, 2: 1, 3: 1, 4: 1 },
+    ])
   })
 })
 
