@@ -1,4 +1,10 @@
-import { preloadEntireWorkbook, preloadSheetNext, sheetFullyLoaded } from './univer-sync'
+import {
+  formulaClosureStatus,
+  preloadEntireWorkbook,
+  preloadSheetNext,
+  sheetFullyLoaded,
+} from './univer-sync'
+import { AUTO_FULL_LOAD_DELAY_MS } from './app-constants'
 import type { LazyWorkbookState, UniverRuntime } from './univer-state'
 import { progressiveFullLoadMode } from './load-budget'
 import { t } from './i18n/locale'
@@ -82,11 +88,51 @@ export function startSheetLoad(
 // As on eager open, a stale-cache flag only widens the formula budget
 // when the workbook fits the recalculation limits. The EOF counts may
 // have brought a sheet with an oversized declared dimension back under them.
-export function progressiveLoadMode(state: LazyWorkbookState) {
+function progressiveLoadMode(state: LazyWorkbookState) {
   return progressiveFullLoadMode(
     state.file.sheets,
     state.file.fullCalcOnLoad === true && !state.recalc.engineOverBudget,
   )
+}
+
+// Called after the first viewport, when final counts arrive and when formula
+// activation finishes. Whichever comes last can release the same pending load.
+export function createProgressiveLoadScheduler(
+  runtimeRef: { readonly current: UniverRuntime | null },
+  lazyWorkbookRef: { current: LazyWorkbookState | null },
+  state: LazyWorkbookState,
+  setMessage: (message: string) => void,
+  isCellEditing: () => boolean,
+): () => void {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const load = (): void => {
+    timer = undefined
+    const runtime = runtimeRef.current
+    if (!runtime || lazyWorkbookRef.current !== state || state.flags.preloadComplete) return
+    if (isCellEditing()) {
+      timer = setTimeout(load, AUTO_FULL_LOAD_DELAY_MS)
+      return
+    }
+    void startProgressiveFullLoad(runtime, lazyWorkbookRef, state, setMessage)
+  }
+  return () => {
+    if (lazyWorkbookRef.current !== state || state.flags.preloadComplete || fullLoadInFlight(state))
+      return
+    const mode = progressiveLoadMode(state)
+    if (!mode) return
+    // The delay gives viewport and formula reads priority. Once the closure
+    // is active, a value preload can fill the remaining cells for filtering.
+    const activeId = runtimeRef.current?.univerAPI
+      .getActiveWorkbook()
+      ?.getActiveSheet()
+      ?.getSheetId()
+    if (mode === 'values' && formulaClosureStatus(state, activeId) === 'active') {
+      clearTimeout(timer)
+      load()
+    } else if (timer === undefined) {
+      timer = setTimeout(load, AUTO_FULL_LOAD_DELAY_MS)
+    }
+  }
 }
 
 export async function startProgressiveFullLoad(

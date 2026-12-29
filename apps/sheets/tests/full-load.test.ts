@@ -1,10 +1,18 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { startFullLoad, startProgressiveFullLoad } from '../src/renderer/full-load'
+import { AUTO_FULL_LOAD_DELAY_MS } from '../src/renderer/app-constants'
+import {
+  createProgressiveLoadScheduler,
+  startFullLoad,
+  startProgressiveFullLoad,
+} from '../src/renderer/full-load'
 import type { LazyWorkbookState, UniverRuntime } from '../src/renderer/univer-state'
-import { preloadEntireWorkbook } from '../src/renderer/univer-sync'
+import { formulaClosureStatus, preloadEntireWorkbook } from '../src/renderer/univer-sync'
 
-vi.mock('../src/renderer/univer-sync', () => ({ preloadEntireWorkbook: vi.fn() }))
+vi.mock('../src/renderer/univer-sync', () => ({
+  preloadEntireWorkbook: vi.fn(),
+  formulaClosureStatus: vi.fn(),
+}))
 
 const runtime = {} as UniverRuntime
 
@@ -110,6 +118,70 @@ describe('startProgressiveFullLoad', () => {
     const state = progressiveState({ ...sheet, storedCellCount: 20_000 }, sheet)
     await startProgressiveFullLoad(runtime, { current: state }, state, vi.fn())
     expect(preloadEntireWorkbook).not.toHaveBeenCalled()
+  })
+
+  describe('background load timing', () => {
+    function scheduler(isEditing = () => false) {
+      const state = progressiveState({ ...sheet, storedCellCount: 100_000 })
+      const ref = { current: state }
+      const workbook = { getActiveSheet: () => ({ getSheetId: () => 'sheet-1' }) }
+      const current = {
+        univerAPI: { getActiveWorkbook: () => workbook },
+      } as unknown as UniverRuntime
+      const schedule = createProgressiveLoadScheduler({ current }, ref, state, vi.fn(), isEditing)
+      return { state, ref, schedule }
+    }
+    beforeEach(() => {
+      vi.useFakeTimers()
+      vi.mocked(formulaClosureStatus).mockReturnValue('pending')
+    })
+    afterEach(() => {
+      vi.useRealTimers()
+    })
+
+    it('starts a value preload once the closure is active and cancels the fallback timer', async () => {
+      const { state, schedule } = scheduler()
+      const preload = manualPreload(state)
+      schedule()
+      schedule()
+      expect(vi.getTimerCount()).toBe(1)
+      expect(formulaClosureStatus).toHaveBeenCalledWith(state, 'sheet-1')
+      expect(preloadEntireWorkbook).not.toHaveBeenCalled()
+      vi.mocked(formulaClosureStatus).mockReturnValue('active')
+      schedule()
+      schedule()
+      expect(vi.getTimerCount()).toBe(0)
+      expect(preloadEntireWorkbook).toHaveBeenCalledTimes(1)
+      preload.finish()
+      await vi.runAllTimersAsync()
+    })
+
+    it('waits for edits and drops a deferred load when the workbook changes', async () => {
+      let editing = true
+      const { ref, schedule } = scheduler(() => editing)
+      vi.mocked(formulaClosureStatus).mockReturnValue('active')
+      schedule()
+      await vi.advanceTimersByTimeAsync(AUTO_FULL_LOAD_DELAY_MS)
+      expect(preloadEntireWorkbook).not.toHaveBeenCalled()
+      editing = false
+      ref.current = lazyState()
+      await vi.advanceTimersByTimeAsync(AUTO_FULL_LOAD_DELAY_MS)
+      expect(preloadEntireWorkbook).not.toHaveBeenCalled()
+      expect(vi.getTimerCount()).toBe(0)
+    })
+
+    it('keeps the fallback deadline when the closure is still pending', async () => {
+      const { state, schedule } = scheduler()
+      const preload = manualPreload(state)
+      schedule()
+      vi.advanceTimersByTime(AUTO_FULL_LOAD_DELAY_MS - 1)
+      schedule()
+      expect(preloadEntireWorkbook).not.toHaveBeenCalled()
+      vi.advanceTimersByTime(1)
+      expect(preloadEntireWorkbook).toHaveBeenCalledTimes(1)
+      preload.finish()
+      await vi.runAllTimersAsync()
+    })
   })
 
   it.each([
