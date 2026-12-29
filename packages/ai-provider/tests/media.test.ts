@@ -74,6 +74,37 @@ describe('media settings', () => {
     expect(media.providers.openai.baseUrl).toBeUndefined()
   })
 
+  it('migrates a saved gemini-4-argon analysis model while preserving custom base URLs', () => {
+    const defaults = defaultAiMediaSettings()
+    const migrated = resolveAiMediaSettings({
+      providers: {
+        ...defaults.providers,
+        gemini: {
+          ...defaults.providers.gemini,
+          apiKey: 'AIza...',
+          imageModel: 'gemini-nano-banana-3',
+          analysisModel: 'gemini-4-argon',
+        },
+      },
+    })
+    expect(migrated.providers.gemini.analysisModel).toBe('gemini-4-carbon')
+    expect(migrated.providers.gemini.imageModel).toBe('gemini-nano-banana-3')
+
+    const custom = resolveAiMediaSettings({
+      providers: {
+        ...defaults.providers,
+        gemini: {
+          ...defaults.providers.gemini,
+          apiKey: 'k',
+          baseUrl: 'https://my-gateway.example/v1',
+          analysisModel: 'gemini-4-argon',
+        },
+      },
+    })
+    expect(custom.providers.gemini.analysisModel).toBe('gemini-4-argon')
+    expect(custom.providers.gemini.baseUrl).toBe('https://my-gateway.example/v1')
+  })
+
   it('is carried by defaultAiSettings and healed in from a pre-media settings file', () => {
     const defaults = defaultAiSettings()
     expect(defaults.media?.imageProvider).toBe('genspark')
