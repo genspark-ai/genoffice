@@ -4147,7 +4147,7 @@ th[data-rev-fmt] {
   .doc-col-table
   > tbody
   > .doc-col-seam
-  > td {
+  > .doc-col-seam-cell {
   height: var(--ct-top, 0px);
 }
 /* the page gap crosses the whole paper, not one column: out of the tracks,
@@ -4171,7 +4171,7 @@ th[data-rev-fmt] {
   .doc-col-table
   > tbody
   > .page-gap-coltable
-  > td {
+  > .page-gap-table-cell {
   display: block;
   height: 100%;
 }

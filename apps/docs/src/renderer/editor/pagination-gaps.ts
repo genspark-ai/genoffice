@@ -733,6 +733,7 @@ export function makeGapEl(m: GapMetrics, kind: GapKind, cols?: number): HTMLElem
     // a row that is not a header row, for the table styles' header-run selector
     gap.setAttribute('data-gap-row', '')
     const cell = document.createElement('td')
+    cell.className = 'page-gap-table-cell'
     // colSpan must equal the table's real column count: a larger span widens the
     // column grid, and in a fixed-layout table WITHOUT a <colgroup> (AI-inserted
     // tables carry no colWidthsPct) Chromium then splits width:100% across all
