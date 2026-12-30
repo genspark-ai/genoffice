@@ -505,8 +505,7 @@ describe('request wiring', () => {
     const noopCallbacks = {
       onDelta: () => {},
       onToolCall: () => {},
-      onDone: () => {},
-      onError: () => {},
+      signal: new AbortController().signal,
     }
 
     // built-in DeepSeek alias (deep-seek-v4.1-flash -> deepseek-flash)
@@ -546,7 +545,7 @@ describe('request wiring', () => {
         thinking: { 'deep-seek-v4.1-flash': 'low' },
       },
       'sys',
-      [{ role: 'user', content: 'hi' }],
+      [{ role: 'user', text: 'hi' }],
       [],
       1024,
       noopCallbacks,
@@ -592,7 +591,7 @@ describe('request wiring', () => {
       'custom',
       customConfig,
       'sys',
-      [{ role: 'user', content: 'hi' }],
+      [{ role: 'user', text: 'hi' }],
       [],
       1024,
       noopCallbacks,
