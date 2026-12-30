@@ -295,6 +295,7 @@ import {
   trackInlineCommit,
 } from './active-edit'
 import * as fileActions from './file-actions'
+import { restoreHistorySelection } from './history-selection'
 import * as clipboardActions from './clipboard-actions'
 import * as insertActions from './insert-actions'
 import * as model3dActions from './model3d/actions'
@@ -1416,14 +1417,22 @@ export function App() {
     return !!sel && !sel.isCollapsed
   }
 
-  /** Apply the full slides set after undo/redo, keeping the current slide when it still exists. */
+  /** Apply the full slides set after undo/redo, keeping the current slide and, when
+   *  the undone/redone object still exists, its selection (so the contextual ribbon
+   *  tab stays on the object instead of dropping back to Home, genoffice#3520). */
   const applyHistoryResult = useCallback(
-    (r: RenderSlide[] | null, current: number, partPath?: string) => {
+    (
+      r: RenderSlide[] | null,
+      current: number,
+      partPath?: string,
+      restoreIds?: readonly string[],
+    ) => {
       if (!r) return
+      const nextCurrent = currentAfterHistory(r, current, partPath)
       setSlides(r)
-      setCurrent(currentAfterHistory(r, current, partPath))
+      setCurrent(nextCurrent)
       setSelectedSlides([])
-      setSelectedIds([])
+      setSelectedIds(restoreIds?.length ? restoreHistorySelection(r[nextCurrent], restoreIds) : [])
       setEditing(null)
       setPasteFloater(null) // The paste the floater refers to may have just been undone
       notesDraftRef.current = null // Undo overrides the unsaved draft, avoiding writing an old draft back
@@ -1437,9 +1446,14 @@ export function App() {
     async (kind: 'undo' | 'redo') => {
       if (holdHistoryStep(() => ctxRef.current[kind]())) return
       const deckStep = async () => {
-        const { current, slide } = ctxRef.current
+        const { current, slide, selectedIds } = ctxRef.current
+        // Reparse can reassign sourceId, so carry durableId too when matching
+        // the object back after undo/redo.
+        const selectedDurable = (slide?.nodes ?? [])
+          .filter((n) => selectedIds.includes(n.sourceId) && n.durableId)
+          .map((n) => n.durableId!)
         const r = await window.slidesApi[kind]()
-        applyHistoryResult(r, current, slide?.partPath)
+        applyHistoryResult(r, current, slide?.partPath, [...selectedIds, ...selectedDurable])
         return r && r[currentAfterHistory(r, current, slide?.partPath)]
       }
       // Preserve native undo while typing. The cleared AI composer explicitly yields to deck undo.
