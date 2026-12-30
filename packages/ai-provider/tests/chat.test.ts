@@ -200,6 +200,61 @@ describe('chatForProvider', () => {
     expect(result).toEqual({ ok: false, error: 'AI returned an empty response' })
   })
 
+  it('openai: flattens array-of-parts message.content and rejects empty part arrays', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(
+        jsonResponse({
+          choices: [
+            {
+              message: {
+                content: [
+                  { type: 'text', text: 'hello ' },
+                  { type: 'text', text: 'world' },
+                ],
+              },
+            },
+          ],
+        }),
+      ),
+    )
+    const okResult = await chatForProvider(
+      'openai',
+      { apiKey: 'k', model: 'gpt-4.1-mini' },
+      'sys',
+      'hi',
+    )
+    expect(okResult).toEqual({ ok: true, content: 'hello world' })
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(jsonResponse({ choices: [{ message: { content: [] } }] })),
+    )
+    const emptyArr = await chatForProvider(
+      'openai',
+      { apiKey: 'k', model: 'gpt-4.1-mini' },
+      'sys',
+      'hi',
+    )
+    expect(emptyArr).toEqual({ ok: false, error: 'AI returned an empty response' })
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(
+        jsonResponse({
+          choices: [{ message: { content: [{ type: 'text', text: '' }] } }],
+        }),
+      ),
+    )
+    const emptyParts = await chatForProvider(
+      'openai',
+      { apiKey: 'k', model: 'gpt-4.1-mini' },
+      'sys',
+      'hi',
+    )
+    expect(emptyParts).toEqual({ ok: false, error: 'AI returned an empty response' })
+  })
+
   it('returns a capped error for an oversized one-shot body', async () => {
     let cancelled = false
     const body = new ReadableStream<Uint8Array>({
