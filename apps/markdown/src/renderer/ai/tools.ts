@@ -314,13 +314,14 @@ function applyOps(editor: Editor, input: unknown, fm?: FrontmatterAccess): ToolE
 function sniffImageExt(base64: string): string | null {
   let head: string
   try {
-    head = atob(base64.slice(0, 12))
+    head = atob(base64.slice(0, 16))
   } catch {
     return null
   }
   if (head.startsWith('\x89PNG')) return 'png'
   if (head.startsWith('GIF8')) return 'gif'
   if (head.charCodeAt(0) === 0xff && head.charCodeAt(1) === 0xd8) return 'jpg'
+  if (head.startsWith('RIFF') && head.slice(8, 12) === 'WEBP') return 'webp'
   return null
 }
 
@@ -339,7 +340,7 @@ async function insertImageFromUrl(
   const ext = sniffImageExt(fetched.base64)
   if (!ext) {
     return fail(
-      'unsupported image format (only png/jpg/gif can be embedded) — pick a different image',
+      'unsupported image format (only png/jpg/gif/webp can be embedded) — pick a different image',
       labels.fail,
     )
   }
