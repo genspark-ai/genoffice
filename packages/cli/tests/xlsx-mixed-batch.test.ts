@@ -19,7 +19,76 @@ async function comments(out: string): Promise<string[]> {
   return Promise.all(names.map((f) => zip.file(f)!.async('string')))
 }
 
+// A producer can use a namespace prefix on any one of these parts.
+async function prefixParts(out: string, names: string[]) {
+  const zip = await JSZip.loadAsync(readFileSync(out))
+  for (const name of names) {
+    const source = await zip.file(name)!.async('string')
+    const xml = source.replace(/<(\/?)([A-Za-z]+)(?=[\s/>])/g, '<$1x:$2')
+    zip.file(name, xml.replace(' xmlns="', ' xmlns:x="'))
+  }
+  writeFileSync(out, await zip.generateAsync({ type: 'nodebuffer' }))
+}
+
 describe('sheet apply: structural and content ops in one batch', () => {
+  it('keeps the existing tab order when adding a sheet to a prefixed workbook', async () => {
+    const dir = tempDir()
+    const out = await book(dir, [['original']])
+    await prefixParts(out, ['xl/workbook.xml', 'xl/_rels/workbook.xml.rels', SHEET1])
+    const original = await part(out, SHEET1)
+    const result = await apply(out, dir, [{ op: 'add_sheet', name: 'Totals' }])
+    expect(result.code).toBe(0)
+    expect(await part(out, 'xl/workbook.xml')).toMatch(
+      /<sheet name="table"[^>]*\/><sheet name="Totals"/,
+    )
+    expect(await part(out, SHEET1)).toBe(original)
+    expect(await part(out, 'xl/worksheets/sheet2.xml')).toContain('<sheetData')
+  })
+
+  it('uses the active tab of a prefixed workbook for an edit without a sheet name', async () => {
+    const dir = tempDir()
+    const out = await book(dir, [['original']])
+    expect((await apply(out, dir, [{ op: 'add_sheet', name: 'Data' }])).code).toBe(0)
+    const zip = await JSZip.loadAsync(readFileSync(out))
+    const workbook = await part(out, 'xl/workbook.xml')
+    zip.file(
+      'xl/workbook.xml',
+      workbook.replace('<sheets>', '<bookViews><workbookView activeTab="1"/></bookViews><sheets>'),
+    )
+    writeFileSync(out, await zip.generateAsync({ type: 'nodebuffer' }))
+    await prefixParts(out, ['xl/workbook.xml'])
+    const first = await part(out, SHEET1)
+    const result = await apply(out, dir, [{ op: 'set_cell', address: 'A1', value: 'updated' }])
+    expect(result.code).toBe(0)
+    expect(await part(out, SHEET1)).toBe(first)
+    expect((await cells(out, 'xl/worksheets/sheet2.xml')).get('A1')).toEqual({ value: 'updated' })
+  })
+
+  it('keeps existing notes when the note and relationship parts have prefixes', async () => {
+    const dir = tempDir()
+    const out = await book(dir, [['original']])
+    expect((await apply(out, dir, [{ op: 'set_note', address: 'A1', text: 'first' }])).code).toBe(0)
+    await prefixParts(out, ['xl/worksheets/_rels/sheet1.xml.rels', 'xl/comments1.xml'])
+    expect((await apply(out, dir, [{ op: 'set_note', address: 'B2', text: 'second' }])).code).toBe(
+      0,
+    )
+    const notes = (await comments(out)).join('')
+    expect(notes).toContain('first')
+    expect(notes).toContain('second')
+  })
+
+  it('checks a merge against the existing ranges in a prefixed worksheet', async () => {
+    const dir = tempDir()
+    const out = await book(dir, [['original']])
+    expect((await apply(out, dir, [{ op: 'merge_cells', range: 'A1:C1' }])).code).toBe(0)
+    await prefixParts(out, [SHEET1])
+    const original = readFileSync(out)
+    const result = await apply(out, dir, [{ op: 'merge_cells', range: 'B1:D1' }])
+    expect(result.json().error).toBe('op_rejected')
+    expect(result.json().message).toContain('overlaps the existing merged range A1:C1')
+    expect(readFileSync(out).equals(original)).toBe(true)
+  })
+
   it('fills a row inserted earlier in the batch; existing formulas shift', async () => {
     const dir = tempDir()
     const out = await book(dir, [

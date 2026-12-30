@@ -32,6 +32,7 @@ import {
   parseSheetElements,
   type SheetEditPlan,
 } from '@genoffice/xlsx-gateway/gateway/xlsx-sheets'
+import { normalizeOoxmlPartPrefix } from '@genoffice/xlsx-gateway/gateway/xlsx-namespace'
 import type { StructuralOp } from '@genoffice/xlsx-gateway/gateway/xlsx-structure'
 import type { DefinedNameEntry } from '@genoffice/xlsx-gateway/gateway/xlsx-defined-names'
 import type { SheetNote } from '@genoffice/xlsx-gateway/gateway/xlsx-notes'
@@ -831,6 +832,12 @@ interface WorkbookMeta extends WorkbookFileState {
   merges: Map<string, string[]>
 }
 
+// Read the same element names as readBasicWorkbook and the writer. Each
+// workbook, worksheet and relationship part can choose its own prefix.
+async function readMetaPart(zip: JSZip, path: string): Promise<string> {
+  return normalizeOoxmlPartPrefix((await zip.file(path)?.async('string')) ?? '')
+}
+
 /**
  * What readBasicWorkbook does not surface but the payloads need: the active
  * tab, merged ranges, and the per-sheet state the gateway rewrites as a whole
@@ -838,8 +845,8 @@ interface WorkbookMeta extends WorkbookFileState {
  */
 async function readWorkbookMeta(source: Buffer): Promise<WorkbookMeta> {
   const zip = await loadUserZip(source)
-  const workbook = (await zip.file('xl/workbook.xml')?.async('string')) ?? ''
-  const rels = (await zip.file('xl/_rels/workbook.xml.rels')?.async('string')) ?? ''
+  const workbook = await readMetaPart(zip, 'xl/workbook.xml')
+  const rels = await readMetaPart(zip, 'xl/_rels/workbook.xml.rels')
   const targets = new Map(
     parseRelationships(rels)
       .filter((r) => r.id !== undefined && !r.external)
@@ -854,7 +861,7 @@ async function readWorkbookMeta(source: Buffer): Promise<WorkbookMeta> {
   const states = new Map<string, SheetFileState>()
   for (const sheet of sheets) {
     if (!sheet.path) continue
-    const xml = await zip.file(sheet.path)?.async('string')
+    const xml = await readMetaPart(zip, sheet.path)
     if (!xml) continue
     const refs = [...xml.matchAll(/<mergeCell\b[^>]*\bref="([^"]+)"/g)].map((m) => m[1]!)
     if (refs.length) merges.set(sheet.name, refs)
@@ -874,7 +881,7 @@ async function readWorkbookMeta(source: Buffer): Promise<WorkbookMeta> {
   }
   const tableNames: string[] = []
   for (const path of Object.keys(zip.files).filter((f) => /^xl\/tables\/[^/]+\.xml$/.test(f))) {
-    const xml = await zip.file(path)!.async('string')
+    const xml = await readMetaPart(zip, path)
     const name = /<table\b[^>]*\b(?:displayName|name)="([^"]+)"/.exec(xml)?.[1]
     if (name) tableNames.push(unescapeXml(name))
   }
@@ -894,14 +901,15 @@ async function readPivots(
   sheetPath: string,
 ): Promise<{ name: string; range: RangeBounds }[]> {
   const relsPath = sheetPath.replace(/([^/]+)$/, '_rels/$1.rels')
-  const rels = await zip.file(relsPath)?.async('string')
+  const rels = await readMetaPart(zip, relsPath)
   if (!rels) return []
   const out: { name: string; range: RangeBounds }[] = []
   for (const rel of parseRelationships(rels)) {
     if (!/\/pivotTable$/.test(rel.type) || rel.external) continue
-    const xml = await zip
-      .file(normalizePath(`${sheetPath.replace(/[^/]+$/, '')}${rel.target}`))
-      ?.async('string')
+    const xml = await readMetaPart(
+      zip,
+      normalizePath(`${sheetPath.replace(/[^/]+$/, '')}${rel.target}`),
+    )
     if (!xml) continue
     const name = /<pivotTableDefinition\b[^>]*\bname="([^"]*)"/.exec(xml)?.[1]
     const ref = /<location\b[^>]*\bref="([^"]+)"/.exec(xml)?.[1]
@@ -913,7 +921,7 @@ async function readPivots(
 /** The comments part of a worksheet as gateway notes (the whole set is rewritten on save). */
 async function readNotes(zip: JSZip, sheetPath: string): Promise<SheetNote[]> {
   const relsPath = sheetPath.replace(/([^/]+)$/, '_rels/$1.rels')
-  const rels = await zip.file(relsPath)?.async('string')
+  const rels = await readMetaPart(zip, relsPath)
   if (!rels) return []
   const rel = parseRelationships(rels).find((r) => /\/comments$/.test(r.type))
   if (!rel) return []
@@ -921,7 +929,7 @@ async function readNotes(zip: JSZip, sheetPath: string): Promise<SheetNote[]> {
   const target = rel.target.startsWith('/')
     ? rel.target.slice(1)
     : normalizePath(`${dir}${rel.target}`)
-  const xml = await zip.file(target)?.async('string')
+  const xml = await readMetaPart(zip, target)
   if (!xml) return []
   const authors = [...xml.matchAll(/<author>([\s\S]*?)<\/author>/g)].map((m) => unescapeXml(m[1]!))
   const notes: SheetNote[] = []
