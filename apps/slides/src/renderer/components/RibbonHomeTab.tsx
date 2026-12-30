@@ -704,6 +704,8 @@ export function RibbonHomeTab({ rb }: { rb: RibbonTabCtx }) {
                     if (editing) saveEditSelection()
                   }}
                   onFocus={(e) => {
+                    // Keyboard/Tab focus bypasses onMouseDown, so save the Range here too
+                    if (editing) saveEditSelection()
                     setFontDraft(curFontFamily ?? '')
                     setFontFilter('')
                     e.target.select()
@@ -899,6 +901,7 @@ export function RibbonHomeTab({ rb }: { rb: RibbonTabCtx }) {
                     if (editing) saveEditSelection()
                   }}
                   onFocus={(e) => {
+                    if (editing) saveEditSelection()
                     setSizeDraft(curFontSizePt != null ? String(curFontSizePt) : '')
                     e.target.select()
                   }}

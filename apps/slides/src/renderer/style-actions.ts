@@ -41,6 +41,10 @@ export function onFormat(cmd: FormatCmd): void {
 // While editing, change the caret selection; with only an element selected, change it wholesale (applies to all the element's text runs)
 export function onFontFamily(ctx: ActionCtx, family: string): void {
   if (ctx.editing || ctx.editingCell) {
+    // The font combobox or its dropdown had focus: restore the saved text Range
+    // before execCommand('fontName') so the highlighted text is the target
+    // (genoffice#3520 item 10).
+    restoreEditSelection()
     applySelectionFontFamily(family)
     return
   }
@@ -60,6 +64,7 @@ export function onFontFamily(ctx: ActionCtx, family: string): void {
 
 export function onFontSize(ctx: ActionCtx, pt: number): void {
   if (ctx.editing || ctx.editingCell) {
+    restoreEditSelection()
     setSelectionFontSizePt(pt)
     return
   }
