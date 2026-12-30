@@ -72,6 +72,16 @@ function fontSizeStepFor(e: KeyboardEvent): FontSizeStep | null {
   return null
 }
 
+/** Letter of a modifier chord by physical key, so Ctrl+C still means copy
+ *  under an Arabic (or other non-Latin) keyboard layout where e.key is 'ؤ'.
+ *  AltGraph is excluded: AltGr letter combos must never become chords. */
+function shortcutKey(e: KeyboardEvent): string {
+  if (e.getModifierState?.('AltGraph')) return e.key.toLowerCase()
+  const code = e.code
+  if (typeof code === 'string' && /^Key[A-Z]$/.test(code)) return code.slice(3).toLowerCase()
+  return e.key.toLowerCase()
+}
+
 /** PowerPoint deletes/cuts/copies whole slides only while the thumbnail pane, outline pane or sorter has keyboard focus */
 export function slideRailHasFocus(): boolean {
   return !!document.activeElement?.closest('.slide-list, .outline-pane, .sorter-view')
@@ -113,7 +123,7 @@ export function handleGlobalKeydown(
   // Under a modal dialog no key reaches the deck, and a field keeps its own.
   // Elsewhere in the dialog the browser's ⌘A would select the whole page.
   if (isModalOpen()) {
-    const key = e.key.toLowerCase()
+    const key = shortcutKey(e)
     if (mod && !e.altKey && (key === 'f' || (key === 'a' && !inField))) e.preventDefault()
     return
   }
@@ -147,8 +157,8 @@ export function handleGlobalKeydown(
   if (
     mod &&
     !e.altKey &&
-    ((!mac && !e.shiftKey && (e.key === 'm' || e.key === 'M')) ||
-      (mac && e.metaKey && e.shiftKey && (e.key === 'n' || e.key === 'N')))
+    ((!mac && !e.shiftKey && shortcutKey(e) === 'm') ||
+      (mac && e.metaKey && e.shiftKey && shortcutKey(e) === 'n'))
   ) {
     if (e.defaultPrevented || ctx.viewMode === 'reading' || ctx.masterItems || ctx.cropTarget)
       return
@@ -161,7 +171,7 @@ export function handleGlobalKeydown(
   // Undo/redo (menu accelerators normally intercept; fallback for shell/menuless scenarios)
   const inText =
     isTypingHeld() || (!!ctx.editing && !!document.activeElement?.closest('.slide-text-editor'))
-  if (mod && !e.altKey && (e.key === 'z' || e.key === 'Z')) {
+  if (mod && !e.altKey && shortcutKey(e) === 'z') {
     if (inText) {
       e.preventDefault()
       void (e.shiftKey ? ctx.redo() : ctx.undo())
@@ -172,7 +182,7 @@ export function handleGlobalKeydown(
     void (e.shiftKey ? ctx.redo() : ctx.undo())
     return
   }
-  if (mod && !e.altKey && (e.key === 'y' || e.key === 'Y')) {
+  if (mod && !e.altKey && shortcutKey(e) === 'y') {
     if (inText) {
       e.preventDefault()
       void ctx.redo()
@@ -185,21 +195,21 @@ export function handleGlobalKeydown(
   }
   // ⌘F find/replace
   // ⇧⌘F is the menu bar's Bring to Front on macOS
-  if (mod && !e.altKey && !(mac && e.shiftKey) && (e.key === 'f' || e.key === 'F')) {
+  if (mod && !e.altKey && !(mac && e.shiftKey) && shortcutKey(e) === 'f') {
     if (editing) return
     e.preventDefault()
     openFindPanel(ctx.setFindOpen)
     return
   }
   // ⌘K: annotate the selection with an AI edit
-  if (mod && !e.altKey && !e.shiftKey && (e.key === 'k' || e.key === 'K')) {
+  if (mod && !e.altKey && !e.shiftKey && shortcutKey(e) === 'k') {
     if (editing || inField || selectedIds.length === 0) return
     e.preventDefault()
     ctx.openAskPopover()
     return
   }
   // ⌘P print
-  if (mod && !e.altKey && !e.shiftKey && (e.key === 'p' || e.key === 'P')) {
+  if (mod && !e.altKey && !e.shiftKey && shortcutKey(e) === 'p') {
     if (editing || inField) return
     e.preventDefault()
     ctx.setPrintDlgOpen(true)
@@ -297,7 +307,7 @@ export function handleGlobalKeydown(
   }
   // Element clipboard (text editing uses the native clipboard, not intercepted).
   // ⌃⌘V is the menu's Paste Special, not a paste.
-  if (mod && !e.altKey && !(e.metaKey && e.ctrlKey) && (e.key === 'v' || e.key === 'V')) {
+  if (mod && !e.altKey && !(e.metaKey && e.ctrlKey) && shortcutKey(e) === 'v') {
     if (e.shiftKey) {
       // ⌘⇧V: paste format
       e.preventDefault()
@@ -414,7 +424,7 @@ export function handleGlobalKeydown(
   }
   // ⌘A: every slide with the rail/sorter focused (PowerPoint), otherwise every
   // element on the page (excluding decoration layer/placeholder chips/full-page backgrounds)
-  if (mod && !e.altKey && (e.key === 'a' || e.key === 'A')) {
+  if (mod && !e.altKey && shortcutKey(e) === 'a') {
     e.preventDefault()
     if (slideRailHasFocus() && ctx.slides.length > 0) {
       ctx.setSelectedSlides(rangeSelection(0, ctx.slides.length - 1))
@@ -509,16 +519,16 @@ export function handleGlobalKeydown(
       void slideActions.deleteSlides(ctx, ctx.selectedSlides)
       return
     }
-    if (mod && !e.altKey && !e.shiftKey && (e.key === 'c' || e.key === 'C')) {
+    if (mod && !e.altKey && !e.shiftKey && shortcutKey(e) === 'c') {
       e.preventDefault()
       void clipboardActions.copySlides(ctx, ctx.selectedSlides)
-    } else if (mod && !e.altKey && !e.shiftKey && (e.key === 'x' || e.key === 'X')) {
+    } else if (mod && !e.altKey && !e.shiftKey && shortcutKey(e) === 'x') {
       e.preventDefault()
       void slideActions.cutSlides(ctx, ctx.selectedSlides)
     }
     return
   }
-  if (mod && !e.altKey && (e.key === 'c' || e.key === 'C')) {
+  if (mod && !e.altKey && shortcutKey(e) === 'c') {
     if (e.shiftKey) {
       // ⌘⇧C: copy format
       e.preventDefault()
@@ -529,20 +539,20 @@ export function handleGlobalKeydown(
     void clipboardActions.copySelected(ctx)
     return
   }
-  if (mod && !e.altKey && (e.key === 'x' || e.key === 'X')) {
+  if (mod && !e.altKey && shortcutKey(e) === 'x') {
     e.preventDefault()
     void clipboardActions.cutSelected(ctx)
     return
   }
   // ⌘D duplicate in place
   // ⇧⌘D is the menu bar's Duplicate Slide on macOS
-  if (mod && !e.altKey && !(mac && e.shiftKey) && (e.key === 'd' || e.key === 'D')) {
+  if (mod && !e.altKey && !(mac && e.shiftKey) && shortcutKey(e) === 'd') {
     e.preventDefault()
     void clipboardActions.duplicateSelected(ctx, selectedIds)
     return
   }
   // ⌘G group / ⌘⇧G ungroup
-  if (mod && !e.altKey && (e.key === 'g' || e.key === 'G')) {
+  if (mod && !e.altKey && shortcutKey(e) === 'g') {
     e.preventDefault()
     if (e.shiftKey) void arrangeActions.ungroupSelected(ctx)
     else void arrangeActions.groupSelected(ctx)
