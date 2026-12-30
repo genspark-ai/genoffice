@@ -928,6 +928,8 @@ export interface ExtractTextboxOpts {
   /** the paragraph sits before the first explicit page break: page-V-anchored
    *  cover art may pin to the page origin instead of the paragraph origin */
   firstPage?: boolean
+  /** host paragraph justification (w:jc), used to centre/right-align an inline wpg group */
+  align?: string
 }
 
 /** child-EMU → anchor-EMU affine transform of a wpg group (X = tx + x·sx) */
