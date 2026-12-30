@@ -2155,6 +2155,8 @@ export function paragraphInlineSegments(
         size: child.nodeSize,
         attrs: a
           ? {
+              charScalePct: a.charScaleX || a.fitText || a.eaLayout ? null : a.charScalePct,
+              charSpacingTwips: a.charSpacingTwips,
               font: a.font as string | null,
               fontAscii: a.fontAscii as string | null,
               eastAsiaFont: a.eastAsiaFont as string | null,

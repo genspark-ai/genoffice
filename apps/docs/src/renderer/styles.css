@@ -6761,6 +6761,18 @@ th[data-rev-fmt] {
   content: '\2060';
 }
 
+/* Each Han glyph keeps its own wrap opportunity. The run's letter-spacing
+   fallback would shrink the advance a second time. */
+.doc-page span.doc-scaled-han {
+  display: inline-block;
+  transform-origin: left center;
+  letter-spacing: normal;
+  text-align: left;
+  text-indent: 0;
+  white-space: nowrap;
+  line-height: inherit;
+}
+
 /* spaces Word never breaks at (inline-segments middleDotNoBreaks); the wrap mode
    alone, so the spaces collapse or stay as their context says */
 .doc-nobreak {
