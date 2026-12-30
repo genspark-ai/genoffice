@@ -1123,6 +1123,39 @@ describe('genoffice docs: comments, revisions, header/footer, images, charts', (
     expect(xml.match(/Bound title/g)).toHaveLength(1)
   })
 
+  it('keeps the cells of a table apart and marks a table inside a cell', async () => {
+    const dir = tempDir()
+    const { buildDocx } = await import(HELPERS)
+    const p = (text: string) => `<w:p><w:r><w:t>${text}</w:t></w:r></w:p>`
+    const tc = (content: string, pr = '') => `<w:tc><w:tcPr>${pr}</w:tcPr>${content}</w:tc>`
+    const table = (columns: number, ...rows: string[][]) =>
+      `<w:tbl><w:tblPr/><w:tblGrid>${'<w:gridCol w:w="2000"/>'.repeat(columns)}</w:tblGrid>` +
+      `${rows.map((cells) => `<w:tr>${cells.join('')}</w:tr>`).join('')}</w:tbl>`
+    const inner = table(1, [tc(p('Room'))])
+    const path = join(dir, 'tables.docx')
+    const bodyXml = [
+      table(2, [tc(p('2025')), tc(p('2026'))], [tc(p('Ward')), tc(p('North') + inner + p('open'))]),
+      // a merged cell leaves the columns beside it where they are
+      table(
+        3,
+        [tc(p('East'), '<w:vMerge w:val="restart"/>'), tc(p('27')), tc(p('19'))],
+        [tc(p(''), '<w:vMerge/>'), tc(p('25')), tc(p('17'))],
+        [tc(p('Total'), '<w:gridSpan w:val="2"/>'), tc(p('88'))],
+      ),
+      table(2, [tc(p('|')), tc(p(''))]),
+      table(2, [tc(p('')), tc(p(''))]),
+    ].join(p('between'))
+    writeFileSync(path, await buildDocx({ bodyXml }))
+    const { items } = (await run(['docs', 'read', path, '--json'])).json().detail
+    const tables = items.filter((item: { type: string }) => item.type === 'table')
+    expect(tables.map((item: { text: string }) => item.text)).toEqual([
+      '2025 | 2026\nWard | North [table] open',
+      'East | 27 | 19\n | 25 | 17\nTotal |  | 88',
+      '| | ',
+      '',
+    ])
+  })
+
   it('reads what a text box and an equation say', async () => {
     const dir = tempDir()
     const { buildDocx } = await import(HELPERS)

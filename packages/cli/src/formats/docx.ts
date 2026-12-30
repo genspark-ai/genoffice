@@ -637,7 +637,11 @@ export function describeDocument(
   for (let i = start; i <= Math.min(end, root.childCount - 1); i++) {
     const node = root.child(i)
     const { text, truncated } = clipText(
-      node.type.name === 'docProtected' ? protectedText(node.attrs) : editableText(node),
+      node.type.name === 'docProtected'
+        ? protectedText(node.attrs)
+        : node.type.name === 'docTable'
+          ? doc.mods.tableOps.tableText(node, editableText)
+          : editableText(node),
       maxChars,
     )
     const chart = node.attrs.chartDisplay as ChartDisplay | null | undefined
